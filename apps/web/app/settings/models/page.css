@@ -1,0 +1,402 @@
+.settingsShell {
+  background: #f5f7fb;
+  color: #171717;
+  display: grid;
+  grid-template-columns: 286px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.settingsSidebar {
+  background: #fbfcff;
+  border-right: 1px solid #dfe5ee;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 10px;
+}
+
+.workspacePicker {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  margin-bottom: 22px;
+}
+
+.workspaceIcon {
+  align-items: center;
+  background: linear-gradient(135deg, #2563eb, #10b981);
+  border-radius: 5px;
+  color: #fff;
+  display: flex;
+  font-size: 13px;
+  font-weight: 800;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.workspacePicker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarNav,
+.sidebarGroup,
+.sidebarFooter {
+  display: grid;
+  gap: 4px;
+}
+
+.sidebarNav {
+  margin-bottom: 18px;
+}
+
+.sidebarGroup {
+  margin-bottom: 18px;
+}
+
+.sidebarGroup > span {
+  color: #666;
+  font-size: 14px;
+  margin: 0 8px 8px;
+}
+
+.sidebarNav button,
+.sidebarNav a,
+.sidebarGroup button,
+.sidebarFooter button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: #1f2937;
+  display: flex;
+  font-size: 15px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.sidebarNav button:hover,
+.sidebarNav a:hover,
+.sidebarGroup button:hover,
+.sidebarFooter button:hover,
+.sidebarFooter button.active {
+  background: #eef3fb;
+}
+
+.sidebarFooter button.active {
+  color: #0f3f9c;
+  font-weight: 700;
+}
+
+.sidebarFooter {
+  margin-top: auto;
+}
+
+.settingsWorkspace {
+  min-width: 0;
+  overflow: auto;
+  padding: 10px 10px 28px 0;
+}
+
+.settingsHeader {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-left: 0;
+  border-radius: 10px 10px 0 0;
+  display: flex;
+  justify-content: space-between;
+  min-height: 96px;
+  padding: 18px 22px;
+}
+
+.settingsHeader span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.settingsHeader h1 {
+  font-size: 24px;
+  margin: 4px 0;
+}
+
+.settingsHeader p {
+  color: #64748b;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.backLink {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #dfe5ee;
+  border-radius: 7px;
+  color: #334155;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.settingsSummary {
+  background: #fff;
+  border-bottom: 1px solid #dfe5ee;
+  border-right: 1px solid #dfe5ee;
+  display: grid;
+  gap: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.settingsSummary article {
+  border-right: 1px solid #edf1f7;
+  display: grid;
+  gap: 5px;
+  min-height: 86px;
+  padding: 16px 22px;
+}
+
+.settingsSummary article:last-child {
+  border-right: 0;
+}
+
+.settingsSummary span,
+.settingsSummary small {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.settingsSummary strong {
+  color: #0f3f9c;
+  font-size: 20px;
+}
+
+.settingsContent {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 300px minmax(0, 1fr) 280px;
+  padding: 14px;
+}
+
+.providerPanel,
+.configPanel,
+.notePanel {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.05);
+  min-width: 0;
+  padding: 14px;
+}
+
+.panelTitle {
+  align-items: center;
+  color: #0f172a;
+  display: flex;
+  font-size: 14px;
+  font-weight: 800;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.providerList,
+.configPanel {
+  display: grid;
+  gap: 12px;
+}
+
+.providerButton {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #111827;
+  display: grid;
+  gap: 7px;
+  min-height: 104px;
+  padding: 12px;
+  text-align: left;
+}
+
+.providerButton.active {
+  background: #f0f6ff;
+  border-color: #2563eb;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.12);
+}
+
+.providerButton span,
+.providerButton small,
+.notePanel li {
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.providerButton small {
+  color: #0f3f9c;
+  font-weight: 800;
+}
+
+.configPanel label {
+  color: #475569;
+  display: grid;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 8px;
+}
+
+.configPanel input {
+  background: #fbfdff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #111827;
+  min-height: 42px;
+  outline: none;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.configPanel input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.secretInput {
+  align-items: center;
+  background: #fbfdff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+}
+
+.secretInput input {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.secretInput svg {
+  color: #64748b;
+  justify-self: center;
+}
+
+.secretInput button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: #64748b;
+  display: flex;
+  justify-content: center;
+}
+
+.numberGrid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.successBox,
+.settingsError {
+  border-radius: 8px;
+  display: flex;
+  gap: 8px;
+  padding: 11px 12px;
+}
+
+.successBox {
+  background: #ecfdf5;
+  border: 1px solid #bbf7d0;
+  color: #12805c;
+}
+
+.settingsError {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #c2410c;
+}
+
+.configActions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.testButton,
+.saveButton {
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  font-weight: 800;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.testButton {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.saveButton {
+  background: #16a34a;
+  color: #fff;
+}
+
+.notePanel ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 1180px) {
+  .settingsShell,
+  .settingsContent,
+  .settingsSummary {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsWorkspace {
+    padding: 10px;
+  }
+
+  .settingsSidebar {
+    min-height: auto;
+  }
+
+  .settingsHeader {
+    border-left: 1px solid #dfe5ee;
+    border-radius: 10px;
+  }
+
+  .settingsSummary {
+    border-left: 1px solid #dfe5ee;
+  }
+}
+
+@media (max-width: 620px) {
+  .settingsHeader,
+  .configActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .numberGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .testButton,
+  .saveButton,
+  .backLink {
+    justify-content: center;
+    width: 100%;
+  }
+}

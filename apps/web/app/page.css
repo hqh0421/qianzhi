@@ -1,0 +1,795 @@
+.simShell {
+  background: #f5f7fb;
+  color: #171717;
+  display: grid;
+  grid-template-columns: 286px minmax(0, 1fr);
+  height: 100vh;
+  overflow: hidden;
+}
+
+.simSidebar {
+  background: #fbfcff;
+  border-right: 1px solid #dfe5ee;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 10px;
+}
+
+.workspacePicker {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 22px minmax(0, 1fr) 16px 22px;
+  margin-bottom: 22px;
+}
+
+.workspaceIcon {
+  align-items: center;
+  background: linear-gradient(135deg, #2563eb, #10b981);
+  border-radius: 5px;
+  color: #fff;
+  display: flex;
+  font-size: 13px;
+  font-weight: 800;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.workspacePicker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.collapseIcon {
+  color: #555;
+}
+
+.sidebarNav,
+.sidebarGroup,
+.sidebarFooter {
+  display: grid;
+  gap: 4px;
+}
+
+.sidebarNav {
+  margin-bottom: 18px;
+}
+
+.sidebarGroup {
+  margin-bottom: 18px;
+}
+
+.sidebarGroup > span,
+.groupHeader > span {
+  color: #666;
+  font-size: 14px;
+  margin: 0 8px 8px;
+}
+
+.sidebarGroup p {
+  color: #8a94a6;
+  font-size: 13px;
+  margin: 6px 8px;
+}
+
+.sidebarNav button,
+.sidebarGroup button,
+.sidebarFooter button,
+.sidebarFooter a {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: #1f2937;
+  display: flex;
+  font-size: 15px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.sidebarNav button.active,
+.sidebarGroup button.active,
+.sidebarNav button:hover,
+.sidebarGroup button:hover,
+.sidebarFooter button:hover,
+.sidebarFooter a:hover {
+  background: #eef3fb;
+}
+
+.sidebarNav button.active,
+.sidebarGroup button.active {
+  color: #0f3f9c;
+  font-weight: 700;
+}
+
+.groupHeader {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.groupHeader div {
+  color: #555;
+  display: flex;
+  gap: 10px;
+}
+
+.workflowItem {
+  justify-content: flex-start;
+}
+
+.sidebarFooter {
+  margin-top: auto;
+}
+
+.workflowStudio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  height: 100vh;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.canvasPane {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 258px;
+  min-width: 0;
+}
+
+.workflowCanvasArea {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-left: 0;
+  border-radius: 10px 0 0 0;
+  margin: 10px 0 0;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.canvasHeader {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.94);
+  border-bottom: 1px solid #edf1f7;
+  display: flex;
+  height: 52px;
+  justify-content: space-between;
+  left: 0;
+  padding: 0 18px;
+  position: sticky;
+  right: 0;
+  top: 0;
+  z-index: 2;
+}
+
+.canvasHeader div:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.canvasHeader span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.canvasHeader strong {
+  font-size: 15px;
+}
+
+.canvasHeader div:last-child {
+  display: flex;
+  gap: 8px;
+}
+
+.canvasHeader button {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #dfe5ee;
+  border-radius: 7px;
+  color: #334155;
+  display: inline-flex;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.absoluteCanvas {
+  left: 50%;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.edgeLayer {
+  inset: 0;
+  overflow: visible;
+  position: absolute;
+}
+
+.edgePath {
+  fill: none;
+  stroke: #cfd8e6;
+  stroke-width: 2;
+}
+
+.simNode {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 6px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.07);
+  min-height: 78px;
+  padding: 9px;
+  position: absolute;
+  width: 150px;
+}
+
+.nodeHead {
+  align-items: center;
+  display: flex;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.nodeHead span {
+  align-items: center;
+  border-radius: 4px;
+  color: #fff;
+  display: flex;
+  height: 16px;
+  justify-content: center;
+  width: 16px;
+}
+
+.nodeHead strong {
+  font-size: 11px;
+}
+
+.simNode dl {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+
+.simNode dl div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.simNode dt,
+.simNode dd,
+.simNode small {
+  color: #666;
+  font-size: 9px;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.canvasControls {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 9px;
+  bottom: 22px;
+  display: flex;
+  gap: 8px;
+  left: 20px;
+  padding: 5px;
+  position: absolute;
+}
+
+.canvasControls button {
+  background: #fff;
+  border: 0;
+  border-radius: 7px;
+  height: 32px;
+  width: 32px;
+}
+
+.canvasEmpty {
+  align-items: center;
+  color: #666;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  justify-content: center;
+}
+
+.canvasEmpty strong {
+  color: #111;
+}
+
+.terminalPanel {
+  background: #fff;
+  border-right: 1px solid #dfe5ee;
+  border-top: 1px solid #dfe5ee;
+  min-width: 0;
+}
+
+.terminalTabs {
+  align-items: center;
+  border-bottom: 1px solid #dfe5ee;
+  display: flex;
+  gap: 22px;
+  height: 44px;
+  padding: 0 20px;
+}
+
+.terminalTabs button {
+  background: transparent;
+  border: 0;
+  font-size: 15px;
+  height: 44px;
+}
+
+.terminalTabs button.active {
+  border-bottom: 2px solid #2563eb;
+  color: #0f3f9c;
+  font-weight: 700;
+}
+
+.terminalActions {
+  align-items: center;
+  color: #666;
+  display: flex;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.terminalBody {
+  height: 213px;
+  overflow: auto;
+}
+
+.logsPane {
+  display: grid;
+  gap: 4px;
+  padding: 12px 20px;
+}
+
+.logsPane button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 22px minmax(0, 1fr) 70px;
+  min-height: 38px;
+  padding: 0 8px;
+  text-align: left;
+}
+
+.logsPane button:hover {
+  background: #f0f0f0;
+}
+
+.logIcon {
+  align-items: center;
+  background: #2563eb;
+  border-radius: 5px;
+  color: #fff;
+  display: flex;
+  font-size: 11px;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.logsPane small {
+  color: #666;
+  text-align: right;
+}
+
+.logsPane p,
+.outputPane pre,
+.inputPane {
+  color: #666;
+  margin: 0;
+  padding: 16px 20px;
+}
+
+.outputPane pre {
+  color: #111;
+  font-family: Consolas, monospace;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.inputPane textarea {
+  width: 100%;
+}
+
+.copilotPane {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 0 10px 10px 0;
+  display: grid;
+  grid-template-rows: 72px 52px minmax(0, 1fr);
+  margin: 10px 10px 10px 0;
+  min-width: 0;
+}
+
+.copilotTopActions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding: 18px 12px;
+}
+
+.copilotTopActions button,
+.rightTabs button {
+  border: 1px solid #dfe5ee;
+  border-radius: 7px;
+  min-height: 36px;
+  padding: 0 11px;
+}
+
+.copilotTopActions button:not(.deployButton):not(.runButton),
+.rightTabs button {
+  background: #fff;
+}
+
+.deployButton,
+.runButton {
+  align-items: center;
+  background: #16a34a;
+  border-color: #16a34a !important;
+  color: #fff;
+  display: inline-flex;
+  font-weight: 700;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.runButton {
+  margin-left: 0;
+}
+
+.rightTabs {
+  align-items: center;
+  border-bottom: 1px solid #dfe5ee;
+  display: flex;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.rightTabs button {
+  border-color: transparent;
+  font-size: 15px;
+}
+
+.rightTabs button.active {
+  border-color: #dfe5ee;
+  color: #0f3f9c;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.copilotContent {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.copilotTranscript {
+  overflow: auto;
+  padding: 12px 16px;
+}
+
+.copilotTranscript h2 {
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+
+.copilotTranscript p {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.copilotError,
+.errorBox {
+  align-items: center;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  color: #c2410c;
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+}
+
+.followUps {
+  display: grid;
+  gap: 7px;
+  margin-top: 24px;
+}
+
+.followUps > span {
+  color: #666;
+  font-size: 14px;
+}
+
+.followUps button {
+  align-items: center;
+  background: #fff;
+  border: 0;
+  border-bottom: 1px solid #eee;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  min-height: 40px;
+  text-align: left;
+}
+
+.followUps small {
+  color: #666;
+}
+
+.copilotComposer {
+  border: 1px solid #dfe5ee;
+  border-radius: 16px;
+  margin: 12px;
+  padding: 10px;
+}
+
+.copilotComposer textarea,
+textarea {
+  background: transparent;
+  border: 0;
+  color: #111;
+  font: inherit;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+  width: 100%;
+}
+
+.copilotComposer div {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+}
+
+.copilotComposer button {
+  background: transparent;
+  border: 0;
+}
+
+.sendButton {
+  align-items: center;
+  background: #2563eb !important;
+  border-radius: 999px;
+  color: #fff;
+  display: flex;
+  height: 34px;
+  justify-content: center;
+  margin-left: auto;
+  width: 34px;
+}
+
+.toolbarContent,
+.editorContent {
+  overflow: auto;
+  padding: 14px;
+}
+
+.toolbarContent section {
+  margin-bottom: 18px;
+}
+
+.toolbarContent h3,
+.editorContent h3 {
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.pluginGrid {
+  display: grid;
+  gap: 8px;
+}
+
+.pluginGrid button,
+.pluginListPage article {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  text-align: left;
+}
+
+.pluginGrid span,
+.pluginListPage article > span {
+  align-items: center;
+  border-radius: 6px;
+  color: #fff;
+  display: flex;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.pluginGrid small,
+.pluginListPage p,
+.pluginListPage small {
+  color: #666;
+  line-height: 1.45;
+}
+
+.editorContent pre,
+.agentModuleGrid pre {
+  background: #0f172a;
+  border-radius: 8px;
+  color: #e2e8f0;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: auto;
+  padding: 12px;
+  white-space: pre-wrap;
+}
+
+.modulePage {
+  height: 100vh;
+  overflow: auto;
+  padding: 24px;
+}
+
+.modulePage header {
+  margin-bottom: 18px;
+}
+
+.modulePage header span {
+  color: #0f3f9c;
+  font-weight: 800;
+}
+
+.modulePage h1 {
+  margin: 6px 0 0;
+}
+
+.agentModuleGrid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 280px minmax(0, 1fr) 420px;
+}
+
+.agentModuleGrid aside,
+.agentModuleGrid form,
+.agentModuleGrid section,
+.logsPage section {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+
+.agentModuleGrid aside button {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  text-align: left;
+}
+
+.agentModuleGrid aside button.active {
+  background: #f0f6ff;
+  border-color: #2563eb;
+}
+
+.agentModuleGrid label {
+  color: #475569;
+  display: grid;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 8px;
+}
+
+.agentModuleGrid small {
+  color: #666;
+}
+
+.toneOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toneOptions button,
+.primaryButton,
+.ghostButton,
+.wide {
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  font-weight: 800;
+  gap: 8px;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.toneOptions button {
+  background: #f1f5f9;
+}
+
+.toneOptions button.selected {
+  background: #eaf1ff;
+  color: #0f3f9c;
+}
+
+.wide {
+  width: 100%;
+}
+
+.pluginListPage {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+
+.logsPage {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.logsPage section div {
+  align-items: center;
+  border-bottom: 1px solid #eee;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 20px minmax(0, 1fr) 120px;
+  min-height: 38px;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1180px) {
+  .simShell,
+  .workflowStudio,
+  .agentModuleGrid,
+  .logsPage {
+    grid-template-columns: 1fr;
+  }
+
+  .simShell,
+  .workflowStudio {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .simSidebar {
+    min-height: auto;
+  }
+
+  .canvasPane {
+    grid-template-rows: 520px 258px;
+  }
+
+  .copilotPane {
+    border-radius: 10px;
+    margin: 0 10px 10px;
+    min-height: 620px;
+  }
+}

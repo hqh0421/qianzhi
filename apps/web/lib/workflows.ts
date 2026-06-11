@@ -1,0 +1,138 @@
+export type WorkflowNodeType =
+  | 'trigger'
+  | 'schedule'
+  | 'webhook'
+  | 'input'
+  | 'llm'
+  | 'tool'
+  | 'http'
+  | 'code'
+  | 'knowledge'
+  | 'condition'
+  | 'email'
+  | 'transform'
+  | 'output'
+
+export type WorkflowNode = {
+  id: string
+  type: WorkflowNodeType
+  title: string
+  description: string
+  config: {
+    prompt?: string
+    outputKey?: string
+    template?: string
+    [key: string]: unknown
+  }
+  position: {
+    x: number
+    y: number
+  }
+}
+
+export type WorkflowEdge = {
+  id: string
+  source: string
+  target: string
+}
+
+export type WorkflowDefinition = {
+  id: string
+  name: string
+  description: string
+  prompt: string
+  nodes: WorkflowNode[]
+  edges: WorkflowEdge[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type WorkflowRun = {
+  id: string
+  workflowId: string
+  workflowName: string
+  status: 'succeeded'
+  input: string
+  output: string
+  steps: Array<{
+    nodeId: string
+    title: string
+    type: WorkflowNodeType
+    status: 'succeeded'
+    output: string
+  }>
+  model: string
+  tokens: number
+  durationMs: number
+  createdAt: string
+}
+
+export function createFallbackWorkflow(prompt: string): WorkflowDefinition {
+  const now = new Date().toISOString()
+  const id = `wf_${Date.now()}`
+  const topic = prompt.trim() || '智能体任务'
+
+  return {
+    id,
+    name: inferWorkflowName(topic),
+    description: `根据自然语言需求生成的初版工作流：${topic}`,
+    prompt: topic,
+    createdAt: now,
+    updatedAt: now,
+    nodes: [
+      {
+        id: 'schedule',
+        type: 'schedule',
+        title: '计划触发',
+        description: '按计划或手动触发工作流。',
+        config: {},
+        position: { x: 60, y: 160 }
+      },
+      {
+        id: 'input',
+        type: 'input',
+        title: '整理输入',
+        description: '提取目标、背景、约束和期望输出。',
+        config: {
+          outputKey: 'brief'
+        },
+        position: { x: 300, y: 160 }
+      },
+      {
+        id: 'llm_plan',
+        type: 'llm',
+        title: '生成方案',
+        description: '调用模型生成结构化方案。',
+        config: {
+          prompt: `你是千智工作流节点。请根据用户输入完成任务：${topic}。先给出清晰结构，再给出可直接使用的结果。`
+        },
+        position: { x: 540, y: 160 }
+      },
+      {
+        id: 'output',
+        type: 'output',
+        title: '输出结果',
+        description: '汇总前序节点结果，返回给用户。',
+        config: {
+          template: '输出最终可用结果，并列出下一步建议。'
+        },
+        position: { x: 780, y: 160 }
+      }
+    ],
+    edges: [
+      { id: 'e_schedule_input', source: 'schedule', target: 'input' },
+      { id: 'e_input_llm_plan', source: 'input', target: 'llm_plan' },
+      { id: 'e_llm_plan_output', source: 'llm_plan', target: 'output' }
+    ]
+  }
+}
+
+function inferWorkflowName(prompt: string) {
+  if (prompt.includes('小红书') || prompt.includes('抖音')) return '内容种草生成工作流'
+  if (prompt.includes('会议')) return '会议纪要整理工作流'
+  if (prompt.includes('简历')) return '简历优化工作流'
+  if (prompt.includes('客服') || prompt.includes('回复')) return '客户自动回复工作流'
+  if (prompt.includes('知识库') || prompt.includes('文档')) return '知识库问答工作流'
+  if (prompt.includes('股票') || prompt.includes('监控')) return '业务监控提醒工作流'
+  return '智能任务执行工作流'
+}
