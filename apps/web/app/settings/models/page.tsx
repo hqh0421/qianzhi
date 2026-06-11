@@ -54,7 +54,7 @@ export default function ModelSettingsPage() {
     setTestError('')
 
     try {
-      const response = await fetch('/api/model-config', { cache: 'no-store' })
+      const response = await fetch('/api/v1/model/config', { cache: 'no-store' })
       const data = (await response.json()) as { config?: ModelConfig; error?: string }
 
       if (!response.ok || !data.config) {
@@ -104,7 +104,7 @@ export default function ModelSettingsPage() {
     setTestMessage('')
 
     try {
-      const response = await fetch('/api/model-config', {
+      const response = await fetch('/api/v1/model/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)
@@ -132,7 +132,7 @@ export default function ModelSettingsPage() {
     setTestError('')
 
     try {
-      const response = await fetch('/api/model-providers/test', {
+      const response = await fetch('/api/v1/model/providers/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)
@@ -323,8 +323,8 @@ export default function ModelSettingsPage() {
                 <input
                   max="8000"
                   min="256"
-                  onChange={(event) => updateConfig({ maxTokens: Number(event.target.value) })}
-                  step="128"
+                  onChange={(event) => updateConfig({ maxTokens: Math.round(Number(event.target.value)) })}
+                  step="1"
                   type="number"
                   value={config.maxTokens}
                 />

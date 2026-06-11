@@ -1,0 +1,33 @@
+"""模型 Provider 抽象层。
+
+参考 Dify 的模型适配层设计，通过 Protocol 定义统一接口，
+业务代码不直接依赖任何具体模型 SDK。
+"""
+
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
+
+
+@dataclass
+class ModelResponse:
+    """模型调用统一响应。"""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    cost_cents: int | None = None
+
+
+@runtime_checkable
+class ModelProvider(Protocol):
+    """模型 Provider 协议：所有 Provider 必须实现此接口。"""
+
+    async def chat_completion(
+        self,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float = 0.7,
+        max_tokens: int = 1600,
+    ) -> ModelResponse:
+        """调用模型 Chat Completion API。"""
+        ...

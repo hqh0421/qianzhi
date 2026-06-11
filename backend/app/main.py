@@ -1,0 +1,90 @@
+"""千智 FastAPI 应用入口。"""
+
+import logging
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+from app.libs.logging import get_logger, setup_logging
+from app.api.v1 import agent, model, run, workflow
+
+logger = get_logger("main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期：启动时初始化资源，关闭时清理。"""
+    setup_logging(level="DEBUG" if settings.debug else "INFO")
+    logger.info("=== Qianzhi API starting === env=%s debug=%s", settings.app_env, settings.debug)
+    logger.info("Database: %s", settings.database_url.split("@")[-1] if "@" in settings.database_url else settings.database_url)
+    logger.info("Redis: %s", settings.redis_url)
+
+    # 初始化 Session Factory（对标 Dify：启动时 configure 一次）
+    from app.db.session_factory import session_factory
+    session_factory.configure()
+    logger.info("Session factory initialized")
+
+    # TODO: 初始化 Redis 连接
+    yield
+
+    # TODO: 关闭 Redis 连接
+    logger.info("=== Qianzhi API stopped ===")
+
+
+app = FastAPI(
+    title=settings.app_name,
+    description="Qianzhi Agent Platform API",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+
+# ------------------------------------------
+# 请求/响应日志中间件
+# ------------------------------------------
+@app.middleware("http")
+async def logging_middleware(request: Request, call_next):
+    """记录每个请求的方法、路径、状态码、耗时。"""
+    start = time.time()
+    method = request.method
+    path = request.url.path
+    client = request.client.host if request.client else "unknown"
+
+    logger.info(">> %s %s from %s", method, path, client)
+
+    try:
+        response = await call_next(request)
+    except Exception as e:
+        duration_ms = (time.time() - start) * 1000
+        logger.error("<< %s %s FAILED %.1fms error=%s", method, path, duration_ms, str(e))
+        raise
+
+    duration_ms = (time.time() - start) * 1000
+    level = logging.WARNING if response.status_code >= 400 else logging.INFO
+    logger.log(level, "<< %s %s -> %d %.1fms", method, path, response.status_code, duration_ms)
+
+    return response
+
+
+# CORS 配置：允许前端跨域访问
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://localhost:3001"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 注册 API 路由
+app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
+app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
+app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])
+app.include_router(run.router, prefix="/api/v1/runs", tags=["Runs"])
+
+
+@app.get("/health")
+async def health_check():
+    return {"status": "ok", "service": "qianzhi-api"}

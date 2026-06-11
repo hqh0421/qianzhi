@@ -50,4 +50,26 @@ tmp/
 temp/
 *.tmp
 *.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+.venv/
+venv/
+.conda/
+.python-version
+uv.lock
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# 日志
+backend/logs/
+
+# Alembic
+backend/migrations/versions/*.pyc
 node_modules

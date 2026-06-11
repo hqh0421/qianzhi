@@ -152,6 +152,14 @@
   position: relative;
 }
 
+.workflowCanvasArea.fullscreenCanvas {
+  border-radius: 0;
+  inset: 0;
+  margin: 0;
+  position: fixed;
+  z-index: 30;
+}
+
 .canvasHeader {
   align-items: center;
   background: rgba(255, 255, 255, 0.94);
@@ -198,11 +206,38 @@
   padding: 0 10px;
 }
 
-.absoluteCanvas {
-  left: 50%;
+.canvasViewport {
+  background-image:
+    linear-gradient(#eef2f7 1px, transparent 1px),
+    linear-gradient(90deg, #eef2f7 1px, transparent 1px);
+  background-size: 28px 28px;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
   position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  right: 0;
+  top: 52px;
+  touch-action: none;
+  user-select: none;
+}
+
+.canvasViewport.mode-move {
+  cursor: grab;
+}
+
+.canvasViewport.mode-move:active {
+  cursor: grabbing;
+}
+
+.canvasViewport.mode-select {
+  cursor: crosshair;
+}
+
+.absoluteCanvas {
+  left: 0;
+  position: absolute;
+  top: 0;
+  transform-origin: 0 0;
 }
 
 .edgeLayer {
@@ -226,6 +261,19 @@
   padding: 9px;
   position: absolute;
   width: 150px;
+}
+
+.simNode.selected {
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14), 0 10px 26px rgba(15, 23, 42, 0.09);
+}
+
+.selectionBox {
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid #2563eb;
+  border-radius: 4px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 4;
 }
 
 .nodeHead {
@@ -280,14 +328,61 @@
   left: 20px;
   padding: 5px;
   position: absolute;
+  z-index: 5;
 }
 
 .canvasControls button {
+  align-items: center;
   background: #fff;
   border: 0;
   border-radius: 7px;
+  color: #475569;
+  display: inline-flex;
+  gap: 6px;
   height: 32px;
+  justify-content: center;
   width: 32px;
+}
+
+.canvasControls button:hover:not(:disabled),
+.canvasControls button.active {
+  background: #eef3fb;
+  color: #0f3f9c;
+}
+
+.canvasControls button:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+.canvasZoomValue {
+  color: #64748b;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 38px;
+  text-align: center;
+}
+
+.canvasModeMenu {
+  background: #f5f5f5;
+  border-radius: 8px;
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  position: absolute;
+  bottom: 42px;
+  left: 0;
+  width: 126px;
+}
+
+.canvasModeMenu button {
+  justify-content: flex-start;
+  padding: 0 10px;
+  width: 100%;
+}
+
+.canvasModeMenu span {
+  font-size: 13px;
 }
 
 .canvasEmpty {

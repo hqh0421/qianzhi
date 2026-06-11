@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, PointerEvent, WheelEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -12,21 +12,27 @@ import {
   Database,
   Files,
   HelpCircle,
+  Hand,
   Home,
   ListChecks,
   Logs,
+  Maximize2,
   MessageSquare,
   Mic,
+  Minus,
   MoreHorizontal,
+  MousePointer2,
   PanelLeft,
   Play,
   Plus,
+  Redo2,
   Search,
   Send,
   Settings,
   Sparkles,
   Table2,
   Trash2,
+  Undo2,
   Upload,
   Workflow,
   Wrench,
@@ -41,6 +47,20 @@ import './page.css'
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs'
 type RightPanelTab = 'copilot' | 'toolbar' | 'editor'
 type TerminalTab = 'logs' | 'output' | 'input'
+type CanvasMode = 'move' | 'select'
+
+type CanvasViewport = {
+  x: number
+  y: number
+  scale: number
+}
+
+type SelectionBox = {
+  x: number
+  y: number
+  width: number
+  height: number
+}
 
 const initialAgentInput = {
   goal: agents[0].example,
@@ -101,7 +121,7 @@ export default function HomePage() {
   }, [])
 
   async function loadWorkflows() {
-    const response = await fetch('/api/workflows', { cache: 'no-store' })
+    const response = await fetch('/api/v1/workflows', { cache: 'no-store' })
     const data = (await response.json()) as { workflows?: WorkflowDefinition[] }
     const loaded = data.workflows || []
     setWorkflows(loaded)
@@ -116,7 +136,7 @@ export default function HomePage() {
     setRightTab('copilot')
 
     try {
-      const response = await fetch('/api/workflows/generate', {
+      const response = await fetch('/api/v1/workflows/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: workflowPrompt })
@@ -143,7 +163,7 @@ export default function HomePage() {
     setTerminalTab('logs')
 
     try {
-      const response = await fetch('/api/workflows/run', {
+      const response = await fetch('/api/v1/workflows/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workflowId: workflow.id, input: workflowInput })
@@ -176,10 +196,10 @@ export default function HomePage() {
     setAgentError('')
 
     try {
-      const response = await fetch('/api/run', {
+      const response = await fetch(`/api/v1/agents/${selectedAgent.id}/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agentId: selectedAgent.id, input: { goal, context, tone } })
+        body: JSON.stringify({ input: { goal, context, tone } })
       })
       const data = (await response.json()) as { run?: AgentRun; error?: string }
 
@@ -370,10 +390,175 @@ function WorkflowStudio({
   onWorkflowInputChange: (value: string) => void
   onWorkflowPromptChange: (value: string) => void
 }) {
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  const interactionRef = useRef<{
+    pointerId: number
+    startClientX: number
+    startClientY: number
+    startViewport: CanvasViewport
+    startWorldX: number
+    startWorldY: number
+    type: 'pan' | 'select'
+  } | null>(null)
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>('move')
+  const [viewport, setViewport] = useState<CanvasViewport>({ x: 240, y: 150, scale: 1 })
+  const [undoStack, setUndoStack] = useState<CanvasViewport[]>([])
+  const [redoStack, setRedoStack] = useState<CanvasViewport[]>([])
+  const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null)
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
+  const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false)
+
+  function commitViewport(nextViewport: CanvasViewport) {
+    setUndoStack((current) => [...current.slice(-19), viewport])
+    setRedoStack([])
+    setViewport(nextViewport)
+  }
+
+  function clientToWorld(clientX: number, clientY: number) {
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return { x: 0, y: 0 }
+    return {
+      x: (clientX - rect.left - viewport.x) / viewport.scale,
+      y: (clientY - rect.top - viewport.y) / viewport.scale
+    }
+  }
+
+  function zoomCanvas(nextScale: number, focalClientX?: number, focalClientY?: number) {
+    const scale = Math.min(1.8, Math.max(0.45, Number(nextScale.toFixed(2))))
+    const rect = canvasRef.current?.getBoundingClientRect()
+    const focalX = focalClientX ?? (rect ? rect.left + rect.width / 2 : 0)
+    const focalY = focalClientY ?? (rect ? rect.top + rect.height / 2 : 0)
+    const worldPoint = clientToWorld(focalX, focalY)
+    const nextViewport = {
+      x: focalX - (rect?.left ?? 0) - worldPoint.x * scale,
+      y: focalY - (rect?.top ?? 0) - worldPoint.y * scale,
+      scale
+    }
+    commitViewport(nextViewport)
+  }
+
+  function handleCanvasWheel(event: WheelEvent<HTMLDivElement>) {
+    if (!event.ctrlKey) return
+    event.preventDefault()
+    const direction = event.deltaY > 0 ? -1 : 1
+    zoomCanvas(viewport.scale + direction * 0.1, event.clientX, event.clientY)
+  }
+
+  function handleCanvasPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('.simNode')) return
+    const worldPoint = clientToWorld(event.clientX, event.clientY)
+    interactionRef.current = {
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startViewport: viewport,
+      startWorldX: worldPoint.x,
+      startWorldY: worldPoint.y,
+      type: canvasMode === 'move' ? 'pan' : 'select'
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+
+    if (canvasMode === 'select') {
+      setSelectionBox({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 })
+      setSelectedNodeIds([])
+    }
+  }
+
+  function handleCanvasPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const interaction = interactionRef.current
+    if (!interaction || interaction.pointerId !== event.pointerId) return
+
+    if (interaction.type === 'pan') {
+      setViewport({
+        x: interaction.startViewport.x + event.clientX - interaction.startClientX,
+        y: interaction.startViewport.y + event.clientY - interaction.startClientY,
+        scale: interaction.startViewport.scale
+      })
+      return
+    }
+
+    const worldPoint = clientToWorld(event.clientX, event.clientY)
+    setSelectionBox({
+      x: Math.min(interaction.startWorldX, worldPoint.x),
+      y: Math.min(interaction.startWorldY, worldPoint.y),
+      width: Math.abs(worldPoint.x - interaction.startWorldX),
+      height: Math.abs(worldPoint.y - interaction.startWorldY)
+    })
+  }
+
+  function handleCanvasPointerUp(event: PointerEvent<HTMLDivElement>) {
+    const interaction = interactionRef.current
+    if (!interaction || interaction.pointerId !== event.pointerId) return
+
+    if (interaction.type === 'pan') {
+      const nextViewport = {
+        x: interaction.startViewport.x + event.clientX - interaction.startClientX,
+        y: interaction.startViewport.y + event.clientY - interaction.startClientY,
+        scale: interaction.startViewport.scale
+      }
+      if (
+        nextViewport.x !== interaction.startViewport.x ||
+        nextViewport.y !== interaction.startViewport.y
+      ) {
+        commitViewport(nextViewport)
+      }
+    }
+
+    if (interaction.type === 'select' && selectionBox && workflow) {
+      const selected = workflow.nodes
+        .filter((node) => {
+          const nodeBox = {
+            x: node.position.x,
+            y: node.position.y,
+            width: 150,
+            height: 92
+          }
+          return (
+            nodeBox.x < selectionBox.x + selectionBox.width &&
+            nodeBox.x + nodeBox.width > selectionBox.x &&
+            nodeBox.y < selectionBox.y + selectionBox.height &&
+            nodeBox.y + nodeBox.height > selectionBox.y
+          )
+        })
+        .map((node) => node.id)
+      setSelectedNodeIds(selected)
+      setSelectionBox(null)
+    }
+
+    interactionRef.current = null
+    event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
+  function undoCanvas() {
+    setUndoStack((current) => {
+      const previous = current.at(-1)
+      if (!previous) return current
+      setRedoStack((redo) => [...redo, viewport])
+      setViewport(previous)
+      return current.slice(0, -1)
+    })
+  }
+
+  function redoCanvas() {
+    setRedoStack((current) => {
+      const next = current.at(-1)
+      if (!next) return current
+      setUndoStack((undo) => [...undo, viewport])
+      setViewport(next)
+      return current.slice(0, -1)
+    })
+  }
+
+  function resetCanvasView() {
+    commitViewport({ x: 240, y: 150, scale: 1 })
+    setSelectedNodeIds([])
+    setSelectionBox(null)
+  }
+
   return (
     <section className="workflowStudio">
       <div className="canvasPane">
-        <div className="workflowCanvasArea">
+        <div className={isCanvasFullscreen ? 'workflowCanvasArea fullscreenCanvas' : 'workflowCanvasArea'}>
           <div className="canvasHeader">
             <div>
               <span>流程编排</span>
@@ -392,7 +577,22 @@ function WorkflowStudio({
           </div>
 
           {workflow ? (
-            <div className="absoluteCanvas" style={{ width: 1100, height: 420 }}>
+            <div
+              className={`canvasViewport mode-${canvasMode}`}
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={handleCanvasPointerUp}
+              onWheel={handleCanvasWheel}
+              ref={canvasRef}
+            >
+              <div
+                className="absoluteCanvas"
+                style={{
+                  width: 1100,
+                  height: 420,
+                  transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`
+                }}
+              >
               <svg className="edgeLayer" viewBox="0 0 1100 420">
                 {workflow.edges.map((edge) => {
                   const source = workflow.nodes.find((node) => node.id === edge.source)
@@ -411,17 +611,29 @@ function WorkflowStudio({
                   )
                 })}
               </svg>
+              {selectionBox ? (
+                <div
+                  className="selectionBox"
+                  style={{
+                    left: selectionBox.x,
+                    top: selectionBox.y,
+                    width: selectionBox.width,
+                    height: selectionBox.height
+                  }}
+                />
+              ) : null}
               {workflow.nodes.map((node) => {
                 const plugin = getWorkflowPlugin(node.type)
                 const Icon = plugin.icon
+                const selected = selectedNodeIds.includes(node.id)
                 return (
                   <div
-                    className="simNode"
+                    className={selected ? 'simNode selected' : 'simNode'}
                     key={node.id}
                     style={{
                       left: node.position.x,
                       top: node.position.y,
-                      borderColor: `${plugin.accent}40`
+                      borderColor: selected ? '#2563eb' : `${plugin.accent}40`
                     }}
                   >
                     <div className="nodeHead">
@@ -444,6 +656,7 @@ function WorkflowStudio({
                   </div>
                 )
               })}
+              </div>
             </div>
           ) : (
             <div className="canvasEmpty">
@@ -453,11 +666,35 @@ function WorkflowStudio({
             </div>
           )}
           <div className="canvasControls">
-            <button type="button">⌖</button>
-            <button type="button">⌄</button>
-            <button type="button">↶</button>
-            <button type="button">↷</button>
-            <button type="button">⛶</button>
+            <div className="canvasModeMenu">
+              <button className={canvasMode === 'move' ? 'active' : ''} onClick={() => setCanvasMode('move')} title="移动画板" type="button">
+                <Hand size={16} />
+                <span>移动</span>
+              </button>
+              <button className={canvasMode === 'select' ? 'active' : ''} onClick={() => setCanvasMode('select')} title="框选节点" type="button">
+                <MousePointer2 size={16} />
+                <span>框选</span>
+              </button>
+            </div>
+            <button disabled={!undoStack.length} onClick={undoCanvas} title="撤销视图移动" type="button">
+              <Undo2 size={17} />
+            </button>
+            <button disabled={!redoStack.length} onClick={redoCanvas} title="前进视图移动" type="button">
+              <Redo2 size={17} />
+            </button>
+            <button disabled={viewport.scale <= 0.45} onClick={() => zoomCanvas(viewport.scale - 0.1)} title="缩小画板" type="button">
+              <Minus size={17} />
+            </button>
+            <span className="canvasZoomValue">{Math.round(viewport.scale * 100)}%</span>
+            <button disabled={viewport.scale >= 1.8} onClick={() => zoomCanvas(viewport.scale + 0.1)} title="放大画板" type="button">
+              <Plus size={17} />
+            </button>
+            <button onClick={resetCanvasView} title="重置画板位置" type="button">
+              <Workflow size={17} />
+            </button>
+            <button onClick={() => setIsCanvasFullscreen((value) => !value)} title="全屏显示画板" type="button">
+              <Maximize2 size={17} />
+            </button>
           </div>
         </div>
 

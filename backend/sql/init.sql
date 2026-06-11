@@ -1,0 +1,133 @@
+-- 千智 (Qianzhi) 数据库初始化脚本
+-- 用法：连接 PostgreSQL 后执行此脚本
+-- psql -U postgres -d qianzhi -f sql/init.sql
+
+-- ------------------------------------------
+-- 模型配置表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS model_configs (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    provider_id     VARCHAR(50)   NOT NULL DEFAULT 'mock',
+    base_url        VARCHAR(500)  NOT NULL DEFAULT 'local://mock',
+    model           VARCHAR(100)  NOT NULL DEFAULT 'mock-deepseek-chat',
+    api_key         VARCHAR(500)  NOT NULL DEFAULT '',
+    temperature     FLOAT         NOT NULL DEFAULT 0.7,
+    max_tokens      INTEGER       NOT NULL DEFAULT 1600,
+    tenant_id       VARCHAR(100),
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ------------------------------------------
+-- Agent 定义表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS agents (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name            VARCHAR(200)  NOT NULL,
+    description     TEXT          NOT NULL DEFAULT '',
+    priority        VARCHAR(10)   NOT NULL DEFAULT 'P2',
+    audience        VARCHAR(200)  NOT NULL DEFAULT '',
+    promise         TEXT          NOT NULL DEFAULT '',
+    prompt_template TEXT          NOT NULL DEFAULT '',
+    tenant_id       VARCHAR(100),
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ------------------------------------------
+-- 工作流定义表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS workflows (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name            VARCHAR(200)  NOT NULL,
+    description     TEXT          NOT NULL DEFAULT '',
+    prompt          TEXT          NOT NULL DEFAULT '',
+    nodes           JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    edges           JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    tenant_id       VARCHAR(100),
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ------------------------------------------
+-- 工作流节点表（后续 DAG 升级用）
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS workflow_nodes (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(36)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    node_type       VARCHAR(50)   NOT NULL,
+    title           VARCHAR(200)  NOT NULL,
+    description     TEXT          NOT NULL DEFAULT '',
+    config          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    position_x      FLOAT         NOT NULL DEFAULT 0,
+    position_y      FLOAT         NOT NULL DEFAULT 0,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_nodes_workflow_id ON workflow_nodes(workflow_id);
+
+-- ------------------------------------------
+-- 工作流边表（后续 DAG 升级用）
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS workflow_edges (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(36)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    source_node_id  VARCHAR(36)   NOT NULL REFERENCES workflow_nodes(id) ON DELETE CASCADE,
+    target_node_id  VARCHAR(36)   NOT NULL REFERENCES workflow_nodes(id) ON DELETE CASCADE,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_edges_workflow_id ON workflow_edges(workflow_id);
+
+-- ------------------------------------------
+-- Agent 运行记录表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    agent_id        VARCHAR(36)   NOT NULL,
+    agent_name      VARCHAR(200)  NOT NULL DEFAULT '',
+    input_goal      TEXT          NOT NULL DEFAULT '',
+    input_context   TEXT          NOT NULL DEFAULT '',
+    input_tone      VARCHAR(100)  NOT NULL DEFAULT '',
+    output          TEXT          NOT NULL DEFAULT '',
+    status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
+    model           VARCHAR(100)  NOT NULL DEFAULT '',
+    tokens          INTEGER       NOT NULL DEFAULT 0,
+    cost_cents      INTEGER       NOT NULL DEFAULT 0,
+    duration_ms     INTEGER       NOT NULL DEFAULT 0,
+    tenant_id       VARCHAR(100),
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
+
+-- ------------------------------------------
+-- 工作流运行记录表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS workflow_runs (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(36)   NOT NULL,
+    workflow_name   VARCHAR(200)  NOT NULL DEFAULT '',
+    input           TEXT          NOT NULL DEFAULT '',
+    output          TEXT          NOT NULL DEFAULT '',
+    status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
+    steps           JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    model           VARCHAR(100)  NOT NULL DEFAULT '',
+    tokens          INTEGER       NOT NULL DEFAULT 0,
+    duration_ms     INTEGER       NOT NULL DEFAULT 0,
+    tenant_id       VARCHAR(100),
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow_id ON workflow_runs(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created_at DESC);
+
+-- ------------------------------------------
+-- 完成
+-- ------------------------------------------
+DO $$
+BEGIN
+    RAISE NOTICE 'Qianzhi database initialized successfully';
+END $$;

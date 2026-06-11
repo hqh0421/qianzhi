@@ -1,6 +1,7 @@
 # 参考项目调研索引
 
 创建时间：2026-06-10
+更新时间：2026-06-11（新增 Dify 后端架构深度调研）
 
 ## 本地路径
 
@@ -43,6 +44,91 @@
 - 前端工具：Vite / vite-plus，ESLint。
 - 适合作为参考的方向：LLM 应用平台、应用编排、数据集/知识库/RAG、模型供应商抽象、Python 后端与前端分离、Docker 化部署。
 
+## Dify 后端架构深度调研（2026-06-11）
+
+### 整体架构
+
+Dify 后端是 **Python Flask 应用**，参考价值极高（千智选择 FastAPI 替代 Flask，但架构模式照搬）。
+
+### 关键技术栈
+
+| 组件 | Dify 选择 | 千智选择 |
+| :--- | :--- | :--- |
+| Web 框架 | Flask + Gunicorn + gevent | FastAPI + Uvicorn |
+| ORM | SQLAlchemy | SQLAlchemy 2.0 |
+| 迁移 | Alembic | Alembic |
+| 异步任务 | Celery + Redis | Celery + Redis |
+| 数据库 | PostgreSQL | PostgreSQL |
+| 缓存 | Redis | Redis |
+| 包管理 | uv | uv |
+| 容器化 | Docker Compose | Docker Compose |
+
+### DDD 分层架构
+
+```text
+api/
+├── controllers/        # 控制器层：解析请求、调用服务、返回响应
+│   ├── console/        # 管理后台 API
+│   ├── service_api/    # 服务 API
+│   ├── web/            # 用户端 API
+│   └── openapi/        # 开放 API
+├── services/           # 服务层：编排业务逻辑
+│   ├── app_service.py
+│   ├── workflow_service.py
+│   └── ...
+├── core/               # 核心域：纯业务逻辑
+│   ├── agent/          # Agent 执行引擎
+│   ├── workflow/       # 工作流引擎
+│   ├── tools/          # 工具调用框架
+│   ├── rag/            # RAG 管线
+│   └── model/          # 模型 Provider 抽象
+├── models/             # SQLAlchemy ORM 模型
+├── fields/             # 序列化字段定义
+├── libs/               # 工具库（加密、SMTP、OAuth 等）
+├── extensions/         # Flask 扩展初始化
+├── migrations/         # Alembic 迁移
+└── tasks/              # Celery 异步任务
+```
+
+### 千智借鉴点
+
+1. **controller → service → core 分层**：API 层不含业务逻辑，服务层编排流程，核心域做纯计算。
+2. **SQLAlchemy 模式**：模型继承公共基类，用 context manager 管理 session，按 tenant_id 隔离查询。
+3. **Pydantic 做 DTO**：请求/响应用 Pydantic v2 模型校验，禁止 extra 字段。
+4. **Celery 任务分离**：耗时操作（模型调用、工作流执行、文档索引）放 Celery worker 异步处理。
+5. **加密存储**：API Key 通过 `libs/encryption.py` 加密后存储，不明文保存。
+6. **审计日志**：全链路调用记录，模型调用有 token 和成本追踪。
+7. **Docker 多服务**：nginx + api + worker + db + redis 独立容器，docker-compose.yaml 统一编排。
+
+### 千智不照搬的点
+
+1. **Flask → FastAPI**：千智选 FastAPI，原生 async 支持更好。
+2. **完整插件系统**：Dify 的 plugin daemon 太复杂，千智 MVP 不需要。
+3. **Python + Node 双后端**：Dify 后端 Python，前端 Next.js 分开部署。千智也是这个模式，但不引入 SDK 层。
+4. **gevent 补丁**：Flask 需要 gevent 补丁才能异步，FastAPI 不需要。
+5. **企业级 RAG 管线**：Dify 的 RAG 包含完整的切片、向量化、召回、重排链路，千智 MVP 先用简化版。
+
+### Dify Session Factory 模式落地（2026-06-11）
+
+已将 Dify 的数据库操作模式适配到千智的 async FastAPI 栈：
+
+| Dify 原版 | 千智适配 |
+| :--- | :--- |
+| `session_factory.py`（同步 `sessionmaker`） | `app/db/session_factory.py`（异步 `async_sessionmaker`） |
+| `session_factory.create_session()` → 同步 `Session` | `session_factory.create_session()` → 异步 `AsyncSession` |
+| `with session_factory.create_session() as session:` | `session = session_factory.create_session()` + `try/commit/rollback/close` |
+| `repositories/` 封装查询 | `app/repositories/model_repository.py` |
+| Service 接收 `session: Session` 参数 | Service 接收 `session: AsyncSession` 参数 |
+| Controller 用 `@with_session` 装饰器 | Controller 手动管理 session 生命周期（async 无法用同步装饰器） |
+
+落地文件：
+- `app/db/__init__.py` + `app/db/session_factory.py` — Session 工厂单例
+- `app/repositories/__init__.py` + `app/repositories/model_repository.py` — ModelConfig 仓储
+- `app/services/model_service.py` — 重构为 `ModelConfigService(session)` 类
+- `app/api/v1/model.py` — 薄 Controller，统一 session 生命周期
+- `app/api/v1/agent.py` + `app/api/v1/workflow.py` — 同步更新为新模式
+- `app/main.py` — lifespan 中 `session_factory.configure()`
+
 ## 后续重点调研维度
 
 1. 产品定位与信息架构
@@ -73,9 +159,3 @@
    - 画布编辑器密度、节点样式、侧边栏结构、属性面板。
    - 空状态、模板库、运行日志、调试面板、错误反馈。
    - 面向开发者还是业务用户的视觉语言差异。
-
-## 下一步建议
-
-- 先分别阅读三个项目的 README、Docker Compose、核心 app/package 结构。
-- 再针对“工作流数据模型”和“执行引擎”做代码级对比。
-- 最后抽取适合本产品的技术栈建议：前端、后端、数据库、队列、画布库、模型适配层、部署方式。
