@@ -1,4 +1,28 @@
 export type WorkflowNodeType =
+  | 'starter'
+  | 'end'
+  | 'agent'
+  | 'api'
+  | 'template'
+  | 'variable'
+  | 'loop'
+  | 'iteration'
+  | 'classifier'
+  | 'parallel'
+  | 'var-agg'
+  | 'param-extract'
+  | 'error'
+  | 'slack'
+  | 'gmail'
+  | 'wecom'
+  | 'datetime'
+  | 'subflow'
+  | 'file-search'
+  | 'calculator'
+  | 'weather'
+  | 'list'
+  | 'json'
+  | 'discord'
   | 'trigger'
   | 'schedule'
   | 'webhook'
@@ -28,12 +52,17 @@ export type WorkflowNode = {
     x: number
     y: number
   }
+  enabled?: boolean
+  outputs?: Record<string, unknown>
+  data?: Record<string, unknown>
 }
 
 export type WorkflowEdge = {
   id: string
   source: string
   target: string
+  sourceHandle?: string | null
+  targetHandle?: string | null
 }
 
 export type WorkflowDefinition = {

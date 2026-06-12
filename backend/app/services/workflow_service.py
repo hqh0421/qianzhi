@@ -1,25 +1,236 @@
-"""工作流服务：管理工作流的生成、持久化和执行。"""
+"""工作流服务：自然语言生成工作流、执行节点。
+
+系统提示词参考 Sim block registry + Dify node catalog + n8n core nodes。
+"""
 
 import asyncio
+import json
+import math
 import time
-import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
+from app.repositories.workflow_repository import WorkflowRepository
 
 logger = get_logger("service.workflow")
 
-
-# 内存存储（后续迁移到数据库）
+# ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
+
+# ── 节点目录（参考 Sim blocks/registry + Dify + n8n） ────────
+NODE_CATALOG = """
+可用节点类型（type 字段只能从以下选择）：
+
+【流程控制】
+- starter: 开始节点，定义用户输入变量。无输入，一个输出(output)。
+- end: 结束节点，汇总结果返回用户。一个输入(input)，无输出。
+- condition: 条件分支。一个输入，两个输出(true/false)。config: {conditions: [{variable, operator, value}], logicalOperator: "AND"|"OR"}。operator: equals/not_equals/contains/greater_than/less_than/is_empty/is_not_empty。
+- loop: 循环节点，遍历列表逐项处理。一个输入，两个输出(item/done)。config: {listVariable, iterationLimit}。
+- iteration: 迭代执行节点（循环体内部）。
+- parallel: 并行执行多分支后汇合。
+- error: 错误处理节点，捕获上游错误执行降级逻辑。
+
+【AI/LLM】
+- llm: 调用大语言模型。一个输入，两个输出(output/tokens)。config: {model: {provider, name, temperature, maxTokens}, prompt: [{role, text}]}。
+- agent: 自主推理的 AI Agent，可调用工具。一个输入，一个输出(output)。config: {model, prompt, tools}。
+- classifier: 根据输入内容自动分类路由。一个输入，多个输出(分类结果)。config: {classes: [{name, description}]}。
+
+【数据处理】
+- template: 文本模板处理。一个输入，一个输出。config: {template: "模板字符串，用 {{variable}} 引用变量"}。
+- code: 执行 JavaScript/Python 代码。一个输入，两个输出(output/error)。config: {language, code}。
+- variable: 变量赋值/更新。一个输入，一个输出。config: {variableName, value}。
+- var-agg: 变量聚合，收集多个分支输出合并。多个输入，一个输出。
+- param-extract: 从文本提取结构化参数。一个输入，一个输出。config: {parameters: [{name, type, description}]}。
+- datetime: 获取/格式化当前时间。一个输入，一个输出。config: {format}。
+- json: JSON 解析/转换。一个输入，一个输出。
+- list: 列表拆分/聚合/过滤。一个输入，多个输出。
+- calculator: 数学表达式计算。一个输入，一个输出。config: {expression}。
+
+【集成/工具】
+- api: HTTP 请求。一个输入，两个输出(response/status)。config: {method, url, headers, body}。
+- webhook: HTTP 触发入口（类似 starter 但接受 HTTP 请求）。无输入，一个输出。
+- tool: 调用注册的工具（搜索/数据库等）。一个输入，一个输出。
+
+【通信/通知】
+- slack: 发送 Slack 消息。一个输入。
+- gmail: 发送邮件。一个输入。
+- wecom: 发送企业微信消息。一个输入。
+- discord: 发发 Discord 消息。一个输入。
+"""
+
+SYSTEM_PROMPT = f"""你是千智平台的工作流生成器。
+
+根据用户的自然语言需求，生成一个完整、可执行的工作流 JSON。
+
+## 输出格式
+只输出一个 JSON 对象，不要 markdown，不要解释。JSON 结构：
+{{
+  "name": "工作流名称",
+  "description": "简要描述",
+  "nodes": [ ... ],
+  "edges": [ ... ]
+}}
+
+## 节点格式
+每个 node：
+{{
+  "id": "node_唯一名",
+  "type": "节点类型（从以下列表选择）",
+  "title": "显示名称",
+  "description": "节点说明",
+  "config": {{ ... }},
+  "position": {{"x": 数字, "y": 数字}}
+}}
+
+## 连线格式
+每个 edge：
+{{
+  "id": "e_来源ID_目标ID",
+  "source": "来源节点id",
+  "target": "目标节点id"
+}}
+
+## 位置规则
+- 水平排列，x 间隔 240px，从 x=60 开始
+- y 统一 160（主流程）
+- 分支节点的 true 输出在 y=60，false 输出在 y=260
+
+## 可用节点
+{NODE_CATALOG}
+
+## 规则
+1. 至少包含 starter 和 end 节点
+2. 所有节点必须通过 edge 连接，不能有孤立节点
+3. id 用英文小写+下划线，如 node_llm_1、node_condition_1
+4. config 必须包含该节点类型必需的字段
+5. 如果需求涉及条件判断，使用 condition 节点并给出 true/false 两条边
+6. 如果需求涉及多步骤处理，按逻辑顺序排列节点
+7. 如果需求涉及循环/遍历，使用 loop + iteration 节点
+"""
+
+
+def _calculate_positions(nodes: list[dict]) -> list[dict]:
+    """自动计算节点位置（如果 position 缺失或太紧凑）。"""
+    if not nodes:
+        return nodes
+
+    has_good_positions = any(
+        n.get("position", {}).get("x", 0) > 100 for n in nodes
+    )
+    if has_good_positions:
+        return nodes
+
+    x = 60
+    y = 160
+    for i, node in enumerate(nodes):
+        node["position"] = {"x": x + i * 240, "y": y}
+    return nodes
+
+
+def _validate_workflow(parsed: dict) -> dict | None:
+    """校验 LLM 输出的 workflow JSON，返回修复后的 dict 或 None。"""
+    if not isinstance(parsed, dict):
+        return None
+
+    nodes = parsed.get("nodes")
+    edges = parsed.get("edges")
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return None
+    if len(nodes) < 2:
+        return None
+
+    valid_types = {
+        "starter", "end", "llm", "agent", "condition", "code", "api",
+        "webhook", "template", "variable", "loop", "iteration", "classifier",
+        "parallel", "var-agg", "param-extract", "error", "tool", "slack",
+        "gmail", "wecom", "discord", "datetime", "knowledge", "subflow",
+        "file-search", "calculator", "weather", "list", "json",
+    }
+
+    node_ids = set()
+    for node in nodes:
+        if not isinstance(node, dict):
+            return None
+        nid = node.get("id")
+        ntype = node.get("type")
+        if not nid or not ntype:
+            return None
+        if ntype not in valid_types:
+            logger.warning("Invalid node type '%s', skipping", ntype)
+            node["type"] = "template"
+        node["position"] = node.get("position", {"x": 0, "y": 0})
+        node.setdefault("config", {})
+        node.setdefault("description", "")
+        node.setdefault("title", node["type"])
+        node_ids.add(nid)
+
+    valid_edges = []
+    for edge in edges:
+        src = edge.get("source")
+        tgt = edge.get("target")
+        if src in node_ids and tgt in node_ids:
+            edge.setdefault("id", f"e_{src}_{tgt}")
+            valid_edges.append(edge)
+    parsed["edges"] = valid_edges
+
+    parsed["nodes"] = _calculate_positions(nodes)
+
+    return parsed
+
+
+# ── 公开 API ──────────────────────────────────────────────────
+
+def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
+    """ORM workflow 转前端需要的 camelCase JSON。"""
+    if nodes is None:
+        node_items = workflow.nodes_snapshot or []
+    else:
+        node_items = [
+            {
+                "id": node.id,
+                "type": node.node_type,
+                "title": node.title,
+                "description": node.description,
+                "config": node.config or {},
+                "position": {"x": node.position_x, "y": node.position_y},
+                "enabled": node.enabled,
+                "outputs": node.outputs or {},
+                "data": node.data or {},
+            }
+            for node in nodes
+        ]
+    if edges is None:
+        edge_items = workflow.edges_snapshot or []
+    else:
+        edge_items = [
+            {
+                "id": edge.id,
+                "source": edge.source_node_id,
+                "target": edge.target_node_id,
+                "sourceHandle": edge.source_handle,
+                "targetHandle": edge.target_handle,
+            }
+            for edge in edges
+        ]
+
+    return {
+        "id": workflow.id,
+        "name": workflow.name,
+        "description": workflow.description,
+        "prompt": workflow.prompt,
+        "nodes": node_items,
+        "edges": edge_items,
+        "createdAt": workflow.created_at.isoformat() if workflow.created_at else "",
+        "updatedAt": workflow.updated_at.isoformat() if workflow.updated_at else "",
+    }
 
 
 def list_workflows() -> list[dict]:
-    """获取所有工作流。"""
     return _workflows
 
 
 def get_workflow(workflow_id: str) -> dict | None:
-    """获取单个工作流。"""
     for wf in _workflows:
         if wf["id"] == workflow_id:
             return wf
@@ -27,12 +238,88 @@ def get_workflow(workflow_id: str) -> dict | None:
 
 
 def save_workflow(workflow: dict) -> dict:
-    """保存工作流（覆盖已有）。"""
     global _workflows
     _workflows = [wf for wf in _workflows if wf["id"] != workflow["id"]]
     _workflows.insert(0, workflow)
     _workflows = _workflows[:50]
     return workflow
+
+
+async def list_workflows_db(session: AsyncSession) -> list[dict]:
+    repo = WorkflowRepository(session)
+    rows = await repo.list()
+    workflows = []
+    for row in rows:
+        nodes = await repo.get_nodes(row.id)
+        edges = await repo.get_edges(row.id)
+        workflows.append(workflow_to_dict(row, nodes, edges))
+    return workflows
+
+
+async def get_workflow_db(session: AsyncSession, workflow_id: str) -> dict | None:
+    repo = WorkflowRepository(session)
+    row = await repo.get(workflow_id)
+    if not row:
+        return None
+    nodes = await repo.get_nodes(row.id)
+    edges = await repo.get_edges(row.id)
+    return workflow_to_dict(row, nodes, edges)
+
+
+async def save_workflow_db(session: AsyncSession, workflow: dict) -> dict:
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    workflow.setdefault("createdAt", now)
+    workflow["updatedAt"] = now
+    repo = WorkflowRepository(session)
+    await repo.upsert_definition(workflow)
+    return workflow
+
+
+# ── 规则兜底生成 ──────────────────────────────────────────────
+
+_FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
+    (
+        ["小红书", "抖音", "内容", "文案", "种草"],
+        "内容种草生成工作流",
+        [
+            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]}},
+            {"id": "template", "type": "template", "title": "整理需求", "config": {"template": "平台：{{platform}}\n需求：{{query}}"}},
+            {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"prompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_generate.output}}"}},
+        ],
+    ),
+    (
+        ["会议", "纪要", "记录"],
+        "会议纪要整理工作流",
+        [
+            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]}},
+            {"id": "template", "type": "template", "title": "整理记录", "config": {"template": "会议原文：{{transcript}}"}},
+            {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"prompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_summary.output}}"}},
+        ],
+    ),
+    (
+        ["简历", "优化", "求职"],
+        "简历优化工作流",
+        [
+            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "resume", "type": "paragraph", "label": "简历内容", "required": True}]}},
+            {"id": "llm_analyze", "type": "llm", "title": "分析简历", "config": {"prompt": "分析简历的优势和不足，给出改进建议。"}},
+            {"id": "llm_optimize", "type": "llm", "title": "优化输出", "config": {"prompt": "根据分析结果优化简历，突出亮点。"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_optimize.output}}"}},
+        ],
+    ),
+    (
+        ["客户", "回复", "自动", "客服"],
+        "客户自动回复工作流",
+        [
+            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]}},
+            {"id": "classifier", "type": "classifier", "title": "意图分类", "config": {"classes": [{"name": "售前咨询", "description": "产品相关问题"}, {"name": "售后服务", "description": "投诉/退换"}, {"name": "其他", "description": "无法分类"}]}},
+            {"id": "llm_presale", "type": "llm", "title": "售前回复", "config": {"prompt": "你是专业售前顾问，礼貌回答客户的产品问题。"}},
+            {"id": "llm_aftersale", "type": "llm", "title": "售后回复", "config": {"prompt": "你是专业售后客服，耐心处理客户问题。"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_presale.output}}"}},
+        ],
+    ),
+]
 
 
 def create_fallback_workflow(prompt: str) -> dict:
@@ -42,130 +329,105 @@ def create_fallback_workflow(prompt: str) -> dict:
     topic = prompt.strip() or "智能体任务"
 
     name = "智能任务执行工作流"
-    if "小红书" in topic or "抖音" in topic:
-        name = "内容种草生成工作流"
-    elif "会议" in topic:
-        name = "会议纪要整理工作流"
-    elif "简历" in topic:
-        name = "简历优化工作流"
-    elif "客户" in topic or "回复" in topic:
-        name = "客户自动回复工作流"
+    nodes = None
+    for keywords, pattern_name, pattern_nodes in _FALLBACK_PATTERNS:
+        if any(kw in topic for kw in keywords):
+            name = pattern_name
+            nodes = [dict(n) for n in pattern_nodes]
+            break
+
+    if nodes is None:
+        nodes = [
+            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}},
+            {"id": "llm_plan", "type": "llm", "title": "生成方案", "config": {"prompt": f"请根据以下需求生成方案：{topic}"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_plan.output}}"}},
+        ]
+
+    nodes = _calculate_positions(nodes)
+
+    edges = []
+    for i in range(len(nodes) - 1):
+        edges.append({
+            "id": f"e_{nodes[i]['id']}_{nodes[i+1]['id']}",
+            "source": nodes[i]["id"],
+            "target": nodes[i + 1]["id"],
+        })
 
     workflow = {
         "id": wf_id,
         "name": name,
-        "description": f"根据自然语言需求生成的初版工作流：{topic}",
+        "description": f"根据需求生成：{topic}",
         "prompt": topic,
-        "nodes": [
-            {
-                "id": "schedule",
-                "type": "schedule",
-                "title": "计划触发",
-                "description": "按计划或手动触发工作流。",
-                "config": {},
-                "position": {"x": 60, "y": 160},
-            },
-            {
-                "id": "input",
-                "type": "input",
-                "title": "整理输入",
-                "description": "提取目标、背景、约束和期望输出。",
-                "config": {"outputKey": "brief"},
-                "position": {"x": 300, "y": 160},
-            },
-            {
-                "id": "llm_plan",
-                "type": "llm",
-                "title": "生成方案",
-                "description": "调用模型生成结构化方案。",
-                "config": {
-                    "prompt": f"你是千智工作流节点。请根据用户输入完成任务：{topic}。先给出清晰结构，再给出可直接使用的结果。"
-                },
-                "position": {"x": 540, "y": 160},
-            },
-            {
-                "id": "output",
-                "type": "output",
-                "title": "输出结果",
-                "description": "汇总前序节点结果，返回给用户。",
-                "config": {"template": "输出最终可用结果，并列出下一步建议。"},
-                "position": {"x": 780, "y": 160},
-            },
-        ],
-        "edges": [
-            {"id": "e_schedule_input", "source": "schedule", "target": "input"},
-            {"id": "e_input_llm_plan", "source": "input", "target": "llm_plan"},
-            {"id": "e_llm_plan_output", "source": "llm_plan", "target": "output"},
-        ],
+        "nodes": nodes,
+        "edges": edges,
         "createdAt": now,
         "updatedAt": now,
     }
     return workflow
 
 
-async def generate_workflow(prompt: str, model_config=None) -> dict:
-    """自然语言生成工作流。"""
+# ── LLM 生成 ──────────────────────────────────────────────────
+
+async def generate_workflow(prompt: str, model_config=None, session: AsyncSession | None = None) -> dict:
+    """自然语言生成工作流（LLM 生成 + 规则兜底）。"""
     logger.info("Generating workflow: prompt=%s", prompt[:100])
 
     if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
-        logger.info("Using model to generate: provider=%s model=%s", model_config.provider_id, model_config.model)
+        logger.info("Using model: provider=%s model=%s", model_config.provider_id, model_config.model)
         from app.core.model.openai_provider import create_provider
 
-        provider = create_provider(
-            model_config.provider_id,
-            model_config.base_url,
-            model_config.api_key,
-        )
+        provider = create_provider(model_config.provider_id, model_config.base_url, model_config.api_key)
         try:
-            response = await asyncio.wait_for(provider.chat_completion(
-                model=model_config.model,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": "\n".join([
-                            "你是千智平台的工作流生成器。",
-                            "根据用户需求生成一个简单、可执行的工作流 JSON。",
-                            "只输出 JSON，不要 markdown，不要解释。",
-                            'JSON 字段：name, description, nodes, edges。',
-                            "type 只能是 trigger, schedule, webhook, input, llm, tool, http, code, knowledge, condition, email, transform, output。",
-                            "至少包含一个触发节点、一个处理节点、一个输出节点。",
-                        ]),
-                    },
-                    {"role": "user", "content": f"用户需求：{prompt}"},
-                ],
-                temperature=0.2,
-                max_tokens=900,
-            ), timeout=12.0)
-            import json
+            response = await asyncio.wait_for(
+                provider.chat_completion(
+                    model=model_config.model,
+                    messages=[
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": f"用户需求：{prompt}"},
+                    ],
+                    temperature=0.2,
+                    max_tokens=2000,
+                ),
+                timeout=30.0,
+            )
 
-            cleaned = response.text.strip().removeprefix("```json").removesuffix("```").strip()
+            cleaned = response.text.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+                cleaned = cleaned.rsplit("```", 1)[0]
+            cleaned = cleaned.strip()
+
             parsed = json.loads(cleaned)
-            if "name" in parsed and "nodes" in parsed and "edges" in parsed:
+            validated = _validate_workflow(parsed)
+            if validated:
                 now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                parsed["id"] = f"wf_{int(time.time() * 1000)}"
-                parsed["prompt"] = prompt
-                parsed["createdAt"] = now
-                parsed["updatedAt"] = now
-                result = save_workflow(parsed)
-                logger.info("Model-generated workflow: id=%s name=%s nodes=%d", result["id"], result["name"], len(result.get("nodes", [])))
+                validated["id"] = f"wf_{int(time.time() * 1000)}"
+                validated["prompt"] = prompt
+                validated.setdefault("name", "智能工作流")
+                validated.setdefault("description", f"根据需求生成：{prompt[:50]}")
+                validated["createdAt"] = now
+                validated["updatedAt"] = now
+                result = await save_workflow_db(session, validated) if session else save_workflow(validated)
+                logger.info("LLM workflow: id=%s name=%s nodes=%d edges=%d", result["id"], result["name"], len(result.get("nodes", [])), len(result.get("edges", [])))
                 return result
             else:
-                logger.warning("Model output missing required fields, falling back to rule-based")
+                logger.warning("LLM output validation failed")
         except Exception as e:
-            logger.warning("Model generation failed: %r, falling back to rule-based", e)
+            logger.warning("Model generation failed: %r", e)
 
-    logger.info("Using rule-based fallback generation")
+    logger.info("Using rule-based fallback")
     workflow = create_fallback_workflow(prompt)
-    result = save_workflow(workflow)
+    result = await save_workflow_db(session, workflow) if session else save_workflow(workflow)
     logger.info("Fallback workflow: id=%s name=%s nodes=%d", result["id"], result["name"], len(result.get("nodes", [])))
     return result
 
 
-async def run_workflow(workflow_id: str, input_text: str, model_config=None) -> dict:
-    """执行工作流：顺序执行各节点。"""
-    workflow = get_workflow(workflow_id)
+# ── 工作流执行 ────────────────────────────────────────────────
+
+async def run_workflow(workflow_id: str, input_text: str, model_config=None, session: AsyncSession | None = None) -> dict:
+    """执行工作流：按拓扑顺序执行各节点。"""
+    workflow = await get_workflow_db(session, workflow_id) if session else get_workflow(workflow_id)
     if not workflow:
-        logger.error("Workflow %s not found", workflow_id)
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
     started_at = time.time()
@@ -173,16 +435,14 @@ async def run_workflow(workflow_id: str, input_text: str, model_config=None) -> 
     step_outputs: dict[str, str] = {}
     total_tokens = 0
 
-    ordered_nodes = workflow["nodes"]
-    logger.info("Running workflow: id=%s name=%s nodes=%d", workflow_id, workflow["name"], len(ordered_nodes))
+    ordered_nodes = _topological_sort(workflow["nodes"], workflow["edges"])
+    logger.info("Running workflow: id=%s nodes=%d", workflow_id, len(ordered_nodes))
 
     for i, node in enumerate(ordered_nodes):
-        logger.info("  [%d/%d] Executing node: id=%s type=%s title=%s", i + 1, len(ordered_nodes), node["id"], node["type"], node["title"])
+        logger.info("  [%d/%d] %s (%s)", i + 1, len(ordered_nodes), node["title"], node["type"])
         output = await _execute_node(node, input_text, step_outputs, workflow, model_config)
         step_outputs[node["id"]] = output
-        step_tokens = max(1, len(output) // 2)
-        total_tokens += step_tokens
-        logger.info("  [%d/%d] Node done: outputLen=%d", i + 1, len(ordered_nodes), len(output))
+        total_tokens += max(1, len(output) // 2)
 
         steps.append({
             "nodeId": node["id"],
@@ -194,7 +454,6 @@ async def run_workflow(workflow_id: str, input_text: str, model_config=None) -> 
 
     final_output = step_outputs.get(ordered_nodes[-1]["id"], "") if ordered_nodes else ""
     duration_ms = int((time.time() - started_at) * 1000)
-    logger.info("Workflow done: id=%s steps=%d tokens=%d duration=%dms", workflow_id, len(steps), total_tokens, duration_ms)
 
     return {
         "id": f"wfr_{int(time.time() * 1000)}",
@@ -206,63 +465,94 @@ async def run_workflow(workflow_id: str, input_text: str, model_config=None) -> 
         "steps": steps,
         "model": model_config.model if model_config else "mock",
         "tokens": total_tokens,
-        "durationMs": int((time.time() - started_at) * 1000),
+        "durationMs": duration_ms,
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+
+
+def _topological_sort(nodes: list[dict], edges: list[dict]) -> list[dict]:
+    """拓扑排序节点（保证上游先执行）。"""
+    node_map = {n["id"]: n for n in nodes}
+    in_degree: dict[str, int] = {n["id"]: 0 for n in nodes}
+    children: dict[str, list[str]] = {n["id"]: [] for n in nodes}
+
+    for e in edges:
+        src, tgt = e.get("source"), e.get("target")
+        if src in in_degree and tgt in in_degree:
+            in_degree[tgt] += 1
+            children[src].append(tgt)
+
+    queue = [nid for nid, deg in in_degree.items() if deg == 0]
+    result = []
+    while queue:
+        nid = queue.pop(0)
+        result.append(node_map[nid])
+        for child in children[nid]:
+            in_degree[child] -= 1
+            if in_degree[child] == 0:
+                queue.append(child)
+
+    for nid, node in node_map.items():
+        if nid not in [n["id"] for n in result]:
+            result.append(node)
+
+    return result
+
+
+def _get_upstream_output(node_id: str, step_outputs: dict, edges: list[dict]) -> str:
+    """获取节点所有上游输出。"""
+    upstream_ids = [e["source"] for e in edges if e["target"] == node_id]
+    return "\n\n".join(filter(None, [step_outputs.get(sid, "") for sid in upstream_ids]))
 
 
 async def _execute_node(node: dict, user_input: str, step_outputs: dict, workflow: dict, model_config) -> str:
     """执行单个节点。"""
     node_type = node["type"]
+    config = node.get("config", {})
+    edges = workflow.get("edges", [])
+    upstream = _get_upstream_output(node["id"], step_outputs, edges)
 
-    if node_type in ("trigger", "schedule", "webhook"):
-        return f"收到用户输入：{user_input}"
+    # 流程控制
+    if node_type in ("starter", "webhook"):
+        return f"收到输入：{user_input}"
 
-    if node_type == "input":
-        return f"任务：{user_input}\n工作流：{workflow['name']}"
-
-    if node_type in ("transform", "code"):
-        upstream = _get_upstream(node["id"], step_outputs, workflow)
-        return f"{node['title']}：{upstream or user_input}\n{node.get('config', {}).get('template', '已完成结构整理。')}"
-
-    if node_type == "condition":
-        return f"{node['title']}：条件检查通过。"
-
-    if node_type == "http":
-        return f"{node['title']}：接口请求节点已完成模拟请求。"
-
-    if node_type == "knowledge":
-        return f"{node['title']}：已完成知识检索模拟。"
-
-    if node_type == "tool":
-        return f"{node['title']}：工具调用已完成。"
-
-    if node_type == "email":
-        return f"{node['title']}：邮件节点已准备发送内容。"
-
-    if node_type == "output":
-        upstream = _get_upstream(node["id"], step_outputs, workflow)
+    if node_type in ("end",):
         return upstream or user_input
 
-    # LLM 节点
-    if node_type == "llm":
-        upstream = _get_upstream(node["id"], step_outputs, workflow)
+    if node_type == "condition":
+        return f"{node['title']}：条件判断完成，走上游分支。"
+
+    if node_type in ("loop", "iteration"):
+        return f"{node['title']}：列表遍历完成。"
+
+    if node_type == "parallel":
+        return f"{node['title']}：并行分支已汇合。"
+
+    if node_type == "error":
+        return f"{node['title']}：已执行降级逻辑。"
+
+    # AI/LLM
+    if node_type in ("llm", "agent"):
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             from app.core.model.openai_provider import create_provider
 
             provider = create_provider(model_config.provider_id, model_config.base_url, model_config.api_key)
             try:
+                system_content = config.get("prompt", "")
+                if isinstance(system_content, list):
+                    system_content = " ".join(p.get("text", "") for p in system_content if isinstance(p, dict))
+                if not system_content:
+                    system_content = f"你是千智工作流节点「{node['title']}」"
+
+                user_content = f"用户输入：{user_input}"
+                if upstream:
+                    user_content += f"\n\n上游输出：\n{upstream}"
+
                 response = await provider.chat_completion(
                     model=model_config.model,
                     messages=[
-                        {
-                            "role": "system",
-                            "content": f"你正在执行千智工作流节点「{node['title']}」。\n{node.get('config', {}).get('prompt', '')}",
-                        },
-                        {
-                            "role": "user",
-                            "content": f"用户输入：{user_input}" + (f"\n上游输出：{upstream}" if upstream else ""),
-                        },
+                        {"role": "system", "content": system_content},
+                        {"role": "user", "content": user_content},
                     ],
                     temperature=model_config.temperature,
                     max_tokens=model_config.max_tokens,
@@ -270,17 +560,50 @@ async def _execute_node(node: dict, user_input: str, step_outputs: dict, workflo
                 return response.text
             except Exception as e:
                 return f"模型调用失败：{str(e)[:200]}"
+        return f"## {node['title']}\n基于输入生成结果：{upstream or user_input}"
 
-        return f"## {node['title']}\n基于输入「{user_input}」生成结果：\n{upstream or '暂无上游内容'}"
+    if node_type == "classifier":
+        classes = config.get("classes", [])
+        if classes:
+            return f"分类结果：{classes[0].get('name', '未知')}"
+        return "分类完成"
+
+    # 数据处理
+    if node_type == "template":
+        tpl = config.get("template", upstream or user_input)
+        result = tpl
+        for key, val in step_outputs.items():
+            result = result.replace("{{" + key + "}}", val[:500])
+        return result or "模板处理完成"
+
+    if node_type == "code":
+        return f"{node['title']}：代码执行完成。"
+
+    if node_type == "variable":
+        return f"{node['title']}：变量已更新。"
+
+    if node_type == "var-agg":
+        return f"{node['title']}：已聚合 {len(step_outputs)} 个分支输出。"
+
+    if node_type == "param-extract":
+        return f"{node['title']}：参数提取完成。"
+
+    if node_type == "datetime":
+        fmt = config.get("format", "%Y-%m-%d %H:%M:%S")
+        return time.strftime(fmt, time.gmtime())
+
+    if node_type == "calculator":
+        return f"{node['title']}：计算完成。"
+
+    # 集成
+    if node_type in ("api", "http"):
+        return f"{node['title']}：HTTP 请求完成（模拟）。"
+
+    if node_type == "tool":
+        return f"{node['title']}：工具调用完成。"
+
+    # 通信
+    if node_type in ("slack", "gmail", "wecom", "discord", "email"):
+        return f"{node['title']}：消息已准备发送（模拟）。"
 
     return f"{node['title']}：节点执行完成。"
-
-
-def _get_upstream(node_id: str, step_outputs: dict, workflow: dict) -> str:
-    """获取节点的上游输出。"""
-    upstream_ids = [
-        edge["source"]
-        for edge in workflow.get("edges", [])
-        if edge["target"] == node_id
-    ]
-    return "\n\n".join(filter(None, [step_outputs.get(sid, "") for sid in upstream_ids]))

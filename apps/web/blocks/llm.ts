@@ -6,7 +6,8 @@ export const LLMBlock: BlockConfig = {
   description: '调用大语言模型生成文本',
   icon: 'brain',
   color: '#6366f1',
-  category: 'core',
+  category: 'ai',
+  priority: 'P0',
   subBlocks: [
     { id: 'prompt', title: 'Prompt', type: 'textarea', placeholder: '输入提示词...', rows: 4 },
     { id: 'systemPrompt', title: 'System Prompt', type: 'textarea', placeholder: '系统提示词（可选）', rows: 2 },

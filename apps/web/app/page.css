@@ -1330,6 +1330,280 @@ textarea {
   background: #ffedd5;
 }
 
+.nodePanel {
+  display: grid;
+  gap: 14px;
+  height: 100%;
+  overflow: auto;
+  padding: 14px;
+}
+
+.nodePanelEmpty {
+  color: #94a3b8;
+  font-size: 13px;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+.nodePanelHeader {
+  align-items: flex-start;
+  border-bottom: 1px solid #e5e7eb;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  padding-bottom: 14px;
+}
+
+.nodePanelHeader > span {
+  border-radius: 999px;
+  height: 9px;
+  margin-top: 11px;
+  width: 9px;
+}
+
+.nodeTitleInput {
+  background: transparent;
+  border: 0;
+  color: #111827;
+  font-size: 17px;
+  font-weight: 800;
+  outline: none;
+  padding: 0;
+  width: 100%;
+}
+
+.nodePanelHeader small,
+.nodeField small {
+  color: #94a3b8;
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+
+.nodeEnableToggle {
+  align-items: center;
+  color: #64748b;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.nodePanelSection {
+  border-bottom: 1px solid #eef2f7;
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.nodePanelSection h3 {
+  color: #334155;
+  font-size: 13px;
+  margin: 0;
+}
+
+.nodeForm {
+  display: grid;
+  gap: 12px;
+}
+
+.nodeField {
+  display: grid;
+  gap: 6px;
+}
+
+.nodeField > span {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nodeField input,
+.nodeField select,
+.nodeField textarea,
+.variableRow input,
+.variableRow select,
+.keyValueRow input {
+  background: #fff;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  color: #0f172a;
+  font: inherit;
+  min-height: 34px;
+  outline: none;
+  padding: 7px 9px;
+}
+
+.nodeField input:focus,
+.nodeField select:focus,
+.nodeField textarea:focus,
+.variableRow input:focus,
+.variableRow select:focus,
+.keyValueRow input:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+}
+
+.nodeField textarea {
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.codeTextarea {
+  font-family: Consolas, Monaco, monospace !important;
+}
+
+.nodeInfoRow {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #edf2f7;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.nodeInfoRow span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.nodeInfoRow strong {
+  color: #334155;
+  font-size: 12px;
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.variablesEditor,
+.keyValueEditor,
+.nodePortList {
+  display: grid;
+  gap: 8px;
+}
+
+.variableRow,
+.keyValueRow {
+  background: #f8fafc;
+  border: 1px solid #edf2f7;
+  border-radius: 8px;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+
+.variableRow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.variableRow select,
+.variableRow .compactCheck,
+.variableRow button {
+  grid-column: span 1;
+}
+
+.keyValueRow {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px;
+}
+
+.variableRow button,
+.keyValueRow button,
+.addFieldButton,
+.switchControl {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  color: #475569;
+  display: inline-flex;
+  font-size: 12px;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.variableRow button:hover,
+.keyValueRow button:hover {
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.addFieldButton:hover {
+  background: #eef6ff;
+  border-color: #bfdbfe;
+  color: #0f3f9c;
+}
+
+.compactCheck {
+  gap: 6px;
+}
+
+.switchControl {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.switchControl span {
+  background: #cbd5e1;
+  border-radius: 999px;
+  height: 16px;
+  position: relative;
+  width: 30px;
+}
+
+.switchControl span::after {
+  background: #fff;
+  border-radius: 999px;
+  content: '';
+  height: 12px;
+  left: 2px;
+  position: absolute;
+  top: 2px;
+  transition: transform 0.16s ease;
+  width: 12px;
+}
+
+.switchControl.active span {
+  background: #2563eb;
+}
+
+.switchControl.active span::after {
+  transform: translateX(14px);
+}
+
+.emptyHint {
+  color: #94a3b8;
+  font-size: 12px;
+  margin: 0;
+}
+
+.nodePortList > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nodePortList span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  margin-right: 2px;
+}
+
+.nodePortList em {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  color: #475569;
+  font-size: 12px;
+  font-style: normal;
+  padding: 3px 8px;
+}
+
 .nodeConfigForm pre {
   margin: 0;
 }

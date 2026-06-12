@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
@@ -26,6 +27,20 @@ async def lifespan(app: FastAPI):
     from app.db.session_factory import session_factory
     session_factory.configure()
     logger.info("Session factory initialized")
+
+    # 开发阶段自动确保 ORM 表存在；正式迁移后改为 Alembic 管理。
+    from app.db.session_factory import get_engine
+    from app.models import ModelConfig, Workflow, WorkflowEdge, WorkflowNode  # noqa: F401
+    from app.models.base import Base
+
+    async with get_engine().begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
+        await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS outputs JSONB NOT NULL DEFAULT '{}'::jsonb"))
+        await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS data JSONB NOT NULL DEFAULT '{}'::jsonb"))
+        await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS source_handle VARCHAR(100)"))
+        await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS target_handle VARCHAR(100)"))
+    logger.info("Database tables ensured")
 
     # TODO: 初始化 Redis 连接
     yield

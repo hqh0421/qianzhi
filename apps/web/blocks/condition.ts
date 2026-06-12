@@ -7,6 +7,7 @@ export const ConditionBlock: BlockConfig = {
   icon: 'git-branch',
   color: '#f59e0b',
   category: 'logic',
+  priority: 'P0',
   subBlocks: [
     { id: 'condition', title: '条件表达式', type: 'input', placeholder: '例如: input.length > 0' },
     { id: 'operator', title: '操作符', type: 'select', value: 'equals', options: [

@@ -239,20 +239,20 @@ class ModelProvider(Protocol):
 当前阶段：
 
 - 支持自然语言生成工作流。
-- 支持轻量节点结构和画布交互。
+- 支持 5 大类 30 个默认节点，节点配置采用 subBlocks schema。
 - 画布已具备节点拖拽、缩放、全屏、手动连线、连线选中与删除。
 - 支持工作流列表空白画布初始化、新建、复制、重命名和删除。
+- 画布节点、连线、配置已通过 `PUT /api/v1/workflows/{id}/state` 保存到 PostgreSQL。
 - 支持顺序执行。
-- 工作流服务当前仍是内存存储。
+- 工作流服务 DB 优先，内存兜底。
 
 下一步：
 
-- 持久化到 PostgreSQL。
-- 将节点位置、连线关系、节点名称等画布状态落库。
-- 节点配置 schema 化。
+- 补 Alembic migration，不依赖启动时 `create_all`。
+- 补 P0 节点真实执行器：starter/end/llm/agent/condition/code/api/webhook/template/variable/loop/iteration。
 - 记录 step 输入、输出、耗时、错误。
 - 再升级为 DAG 调度。
-- 让右侧配置面板直接编辑节点与连线信息。
+- 让右侧配置面板支持更完整的字段校验、变量引用和凭据选择。
 
 ## 10. 本地开发方式
 
@@ -276,15 +276,15 @@ class ModelProvider(Protocol):
 
 注意：
 
-- 当前 FastAPI app 仍有启动阻断点，需要先修复。
+- 当前开发阶段会在 FastAPI 启动时确保 ORM 表存在，生产化需要 Alembic migration。
 - Docker Compose 全服务模式还需要进一步验证。
 
 ## 11. 当前最高优先级
 
-1. 修复 FastAPI 启动。
-2. 统一 API 响应字段 camelCase。
-3. 清理后端和文档乱码。
-4. 补齐 SQLAlchemy models + Alembic。
-5. Agent / Workflow 迁移到 PostgreSQL。
-6. 补运行记录和错误结构。
+1. 补齐 Alembic migration，替代启动时 `create_all`。
+2. 补 P0 节点真实执行器。
+3. 统一 API 响应字段 camelCase。
+4. Agent 迁移到 PostgreSQL。
+5. 补运行记录和错误结构。
+6. 再接 Celery 异步任务。
 7. 再接 Celery 异步任务。

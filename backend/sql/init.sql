@@ -6,7 +6,7 @@
 -- 模型配置表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS model_configs (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     provider_id     VARCHAR(50)   NOT NULL DEFAULT 'mock',
     base_url        VARCHAR(500)  NOT NULL DEFAULT 'local://mock',
     model           VARCHAR(100)  NOT NULL DEFAULT 'mock-deepseek-chat',
@@ -53,14 +53,17 @@ CREATE TABLE IF NOT EXISTS workflows (
 -- 工作流节点表（后续 DAG 升级用）
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS workflow_nodes (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    workflow_id     VARCHAR(36)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
     node_type       VARCHAR(50)   NOT NULL,
     title           VARCHAR(200)  NOT NULL,
     description     TEXT          NOT NULL DEFAULT '',
     config          JSONB         NOT NULL DEFAULT '{}'::jsonb,
     position_x      FLOAT         NOT NULL DEFAULT 0,
     position_y      FLOAT         NOT NULL DEFAULT 0,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    outputs         JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    data            JSONB         NOT NULL DEFAULT '{}'::jsonb,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
@@ -71,10 +74,12 @@ CREATE INDEX IF NOT EXISTS idx_workflow_nodes_workflow_id ON workflow_nodes(work
 -- 工作流边表（后续 DAG 升级用）
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS workflow_edges (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    workflow_id     VARCHAR(36)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
-    source_node_id  VARCHAR(36)   NOT NULL REFERENCES workflow_nodes(id) ON DELETE CASCADE,
-    target_node_id  VARCHAR(36)   NOT NULL REFERENCES workflow_nodes(id) ON DELETE CASCADE,
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    source_node_id  VARCHAR(64)   NOT NULL,
+    target_node_id  VARCHAR(64)   NOT NULL,
+    source_handle   VARCHAR(100),
+    target_handle   VARCHAR(100),
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 

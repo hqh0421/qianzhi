@@ -14,6 +14,9 @@ class WorkflowNodeSchema(BaseSchema):
     description: str
     config: dict = Field(default_factory=dict)
     position: dict = Field(default_factory=lambda: {"x": 0, "y": 0})
+    enabled: bool = True
+    outputs: dict = Field(default_factory=dict)
+    data: dict = Field(default_factory=dict)
 
 
 class WorkflowEdgeSchema(BaseSchema):
@@ -22,6 +25,8 @@ class WorkflowEdgeSchema(BaseSchema):
     id: str
     source: str
     target: str
+    source_handle: str | None = None
+    target_handle: str | None = None
 
 
 class WorkflowGenerateRequest(BaseSchema):
@@ -35,6 +40,19 @@ class WorkflowRunRequest(BaseSchema):
 
     workflow_id: str
     input: str = Field(default="")
+
+
+class WorkflowSaveRequest(BaseSchema):
+    """保存工作流定义请求。"""
+
+    id: str
+    name: str
+    description: str = ""
+    prompt: str = ""
+    nodes: list[WorkflowNodeSchema] = Field(default_factory=list)
+    edges: list[WorkflowEdgeSchema] = Field(default_factory=list)
+    created_at: str = ""
+    updated_at: str = ""
 
 
 class WorkflowStepResult(BaseSchema):

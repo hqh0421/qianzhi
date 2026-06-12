@@ -16,56 +16,56 @@
 
 | 节点 | Sim | Dify | n8n | 千智 | 优先级 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 开始节点 | starter | start | Manual Trigger | 需新建 | P0 |
-| 结束/输出 | response | end/answer | Respond to Webhook | 需新建 | P0 |
-| 条件分支 | condition | IF/ELSE | IF / Switch | 已有基础 | P0 |
-| 循环 | loop + iteration | iteration + loop | Split In Batches | 需新建 | P1 |
-| 并行执行 | parallel | — | Merge | 需新建 | P1 |
-| 子流程 | subflow | — | — | 需新建 | P2 |
-| 错误处理 | — | — | Error Trigger | 需新建 | P1 |
+| 开始节点 | starter | start | Manual Trigger | 已建默认节点 | P0 |
+| 结束/输出 | response | end/answer | Respond to Webhook | 已建默认节点 | P0 |
+| 条件分支 | condition | IF/ELSE | IF / Switch | 已建默认节点 + 基础配置 | P0 |
+| 循环 | loop + iteration | iteration + loop | Split In Batches | 已建默认节点 | P0 |
+| 并行执行 | parallel | — | Merge | 已建默认节点 | P1 |
+| 子流程 | subflow | — | — | 已建默认节点 | P2 |
+| 错误处理 | — | — | Error Trigger | 已建默认节点 | P1 |
 
 ### 2. AI/LLM 类
 
 | 节点 | Sim | Dify | n8n | 千智 | 优先级 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| LLM 调用 | llm | LLM | OpenAI Agent | 已有基础 | P0 |
-| Agent | agent | Agent | AI Agent | 需新建 | P0 |
-| 分类器 | classifier | Question Classifier | — | 需新建 | P1 |
-| 知识库检索 | — | Knowledge Retrieval | Vector Store | 需新建 | P2 |
+| LLM 调用 | llm | LLM | OpenAI Agent | 已建默认节点 + 基础配置 | P0 |
+| Agent | agent | Agent | AI Agent | 已建默认节点 | P0 |
+| 分类器 | classifier | Question Classifier | — | 已建默认节点 | P1 |
+| 知识库检索 | — | Knowledge Retrieval | Vector Store | 已建默认节点 | P2 |
 
 ### 3. 数据处理类
 
 | 节点 | Sim | Dify | n8n | 千智 | 优先级 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 代码执行 | code | Code | Code | 已有基础 | P0 |
-| 文本处理 | text | Template | Edit Fields | 需新建 | P0 |
-| 变量赋值 | variable | Variable Assigner | Set | 需新建 | P1 |
-| 变量聚合 | — | Variable Aggregator | Merge | 需新建 | P1 |
-| 参数提取 | — | Parameter Extractor | — | 需新建 | P1 |
-| JSON 处理 | — | — | Code/Edit Fields | 需新建 | P1 |
-| 列表处理 | — | List Processor | Split Out/Aggregate | 需新建 | P2 |
+| 代码执行 | code | Code | Code | 已建默认节点 + 基础配置 | P0 |
+| 文本处理 | text | Template | Edit Fields | 已建默认节点 | P0 |
+| 变量赋值 | variable | Variable Assigner | Set | 已建默认节点 | P0 |
+| 变量聚合 | — | Variable Aggregator | Merge | 已建默认节点 | P1 |
+| 参数提取 | — | Parameter Extractor | — | 已建默认节点 | P1 |
+| JSON 处理 | — | — | Code/Edit Fields | 已建默认节点 | P2 |
+| 列表处理 | — | List Processor | Split Out/Aggregate | 已建默认节点 | P2 |
 
 ### 4. 集成/工具类
 
 | 节点 | Sim | Dify | n8n | 千智 | 优先级 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| HTTP 请求 | api | HTTP Request | HTTP Request | 已有基础 | P0 |
-| Webhook 触发 | webhook | — | Webhook | 需新建 | P0 |
-| 工具调用 | tool + tool-input | Tool | — | 需新建 | P1 |
-| 计算器 | calculator | — | Code | 需新建 | P2 |
-| 天气查询 | weather | — | HTTP Request | 需新建 | P2 |
-| 日期时间 | — | — | Code | 需新建 | P1 |
-| 文件搜索 | file-search | — | — | 需新建 | P2 |
+| HTTP 请求 | api | HTTP Request | HTTP Request | 已建默认节点 + 基础配置 | P0 |
+| Webhook 触发 | webhook | — | Webhook | 已建默认节点 | P0 |
+| 工具调用 | tool + tool-input | Tool | — | 已建默认节点 | P1 |
+| 计算器 | calculator | — | Code | 已建默认节点 | P2 |
+| 天气查询 | weather | — | HTTP Request | 已建默认节点 | P2 |
+| 日期时间 | — | — | Code | 已建默认节点 | P1 |
+| 文件搜索 | file-search | — | — | 已建默认节点 | P2 |
 
 ### 5. 通信/通知类
 
 | 节点 | Sim | Dify | n8n | 千智 | 优先级 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Slack | slack | Tool Plugin | Slack | 需新建 | P1 |
-| 邮件 | gmail | Tool Plugin | Gmail | 需新建 | P1 |
-| 企业微信 | — | Tool Plugin | — | 需新建 | P1 |
+| Slack | slack | Tool Plugin | Slack | 已建默认节点 | P1 |
+| 邮件 | gmail | Tool Plugin | Gmail | 已建默认节点 | P1 |
+| 企业微信 | — | Tool Plugin | — | 已建默认节点 | P1 |
 | 飞书 | — | Tool Plugin | — | 需新建 | P1 |
-| Discord | — | Tool Plugin | — | 需新建 | P2 |
+| Discord | — | Tool Plugin | — | 已建默认节点 | P2 |
 
 ---
 
@@ -74,6 +74,8 @@
 ### 第一批：P0 必须实现（12 个）
 
 产品能跑起来的最小集。
+
+当前状态：前端默认节点注册、节点库展示、画布拖拽创建、节点配置表单和 PostgreSQL 持久化已完成；后端 P0 节点真实执行器仍待补齐。
 
 | # | 节点类型 | type | 颜色 | 输入 | 输出 | 说明 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -192,10 +194,10 @@
 
 ---
 
-## 四、节点数据持久化（参考 Sim）
+## 四、节点数据持久化（参考 Sim，当前已落地）
 
 ```sql
--- workflow_blocks 表存储所有节点
+-- Sim 参考：workflow_blocks 表存储所有节点
 CREATE TABLE workflow_blocks (
   id VARCHAR PRIMARY KEY,
   workflow_id VARCHAR REFERENCES workflow(id),
@@ -210,7 +212,21 @@ CREATE TABLE workflow_blocks (
 );
 ```
 
-Zustand Store → debounce 300ms → PUT /api/workflows/{id}/state → PostgreSQL JSONB
+千智当前实现采用更贴近 SQLAlchemy Repository 的三表结构：
+
+```text
+workflows
+workflow_nodes
+workflow_edges
+```
+
+保存链路：
+
+```text
+Zustand workflow store → debounce 保存 → PUT /api/v1/workflows/{id}/state → WorkflowRepository → PostgreSQL
+```
+
+已保存内容：节点类型、标题、坐标、启用状态、subBlocks 配置、outputs/data、连线端点和 source/target handle。
 
 ---
 

@@ -25,6 +25,9 @@
 | 模型配置页 | 已统一为当前工作台风格，支持模型服务商、接口地址、模型名、访问密钥、测试连接、保存配置 | `apps/web/app/settings/models/page.tsx`, `apps/web/app/settings/models/page.css` |
 | 工作流交互增强 | 画布已支持移动/选择模式切换、缩放、全屏、节点拖拽、节点重命名、节点菜单、节点库拖出/点击创建、手动连线、连线选中与删除 | `apps/web/app/page.tsx`, `apps/web/app/page.css` |
 | 工作流列表操作 | 工作流列表已支持空白画布初始化、新建、重命名、复制、删除和右侧省略菜单 | `apps/web/app/page.tsx`, `apps/web/app/page.css` |
+| 默认节点库 | 已按 `NODE_ELEMENTS.md` 建立 5 大类 30 个默认节点，包含 P0/P1/P2 优先级和 subBlocks 配置 | `apps/web/blocks/registry.ts`, `doc/tech/NODE_ELEMENTS.md` |
+| 节点配置面板 | 已参考 Sim/Dify 的 schema-driven 方案，将 JSON 配置改为按 subBlocks 渲染的表单；变量、键值配置、选择器、开关等使用专门控件 | `apps/web/components/workflow/node-panel.tsx`, `apps/web/app/page.css` |
+| 工作流持久化 | 已新增 Workflow / WorkflowNode / WorkflowEdge ORM、Repository、`PUT /api/v1/workflows/{id}/state`，画布节点/连线/配置会 debounce 保存到 PostgreSQL | `backend/app/models/workflow.py`, `backend/app/repositories/workflow_repository.py`, `backend/app/api/v1/workflow.py`, `apps/web/app/page.tsx` |
 | 前端 API 切换 | 首页和模型配置页主要请求已切到 `/api/v1/*` | `apps/web/app/page.tsx`, `apps/web/app/settings/models/page.tsx` |
 | Next 代理 | 开发环境通过 rewrites 将 `/api/v1/*` 转发到 FastAPI | `apps/web/next.config.ts` |
 | FastAPI 骨架 | 已建立 `api / services / core / models / schemas / libs / tasks` 分层 | `backend/app/*` |
@@ -32,7 +35,7 @@
 | 模型 Provider 抽象 | 已有 Mock Provider 和 OpenAI-compatible Provider | `backend/app/core/model/*` |
 | 模型配置后端 | FastAPI 已提供读取、保存、测试连接接口；数据库优先、文件兜底 | `backend/app/api/v1/model.py`, `backend/app/services/model_service.py` |
 | Agent 后端原型 | FastAPI 已提供 Agent 列表和运行接口；当前 Agent 定义仍是静态配置 | `backend/app/api/v1/agent.py`, `backend/app/services/agent_service.py` |
-| 工作流后端原型 | FastAPI 已提供工作流列表、自然语言生成、运行接口；当前工作流仍是内存存储 | `backend/app/api/v1/workflow.py`, `backend/app/services/workflow_service.py` |
+| 工作流后端原型 | FastAPI 已提供工作流列表、自然语言生成、运行、状态保存接口；DB 优先，内存兜底 | `backend/app/api/v1/workflow.py`, `backend/app/services/workflow_service.py` |
 | 数据库初始化脚本 | 已规划核心表：模型配置、Agent、工作流、节点、边、运行记录 | `backend/sql/init.sql` |
 | Docker 基础设施 | 已规划 nginx、web、api、worker、PostgreSQL、Redis 六服务 | `docker/docker-compose.yaml`, `docker/nginx/nginx.conf` |
 | 本地启动脚本 | 一键启停（Docker db/redis + 后端 + 前端） | `dev.ps1`, `dev-stop.ps1` |
@@ -47,10 +50,10 @@
 | 模块 | Sim 现状 | 千智现状 | 差距判断 |
 | :--- | :--- | :--- | :--- |
 | 工作台布局 | `workspace/[workspaceId]/w/[workflowId]` 下按 action-bar、workflow-controls、workflow-block、workflow-edge、panel 等模块拆分 | 已有左侧导航、中央画布、右侧 Copilot/配置、底部日志，主要集中在 `apps/web/app/page.tsx` | 视觉框架接近，但工程结构需要拆分 |
-| 画布引擎 | 基于 React Flow，节点、边、选择、视口、拖拽、连线由成熟库承接 | 当前用自研 SVG/DOM 实现拖拽、缩放、连线、选中和删除 | MVP 可用，但生产化建议切到 React Flow |
-| 节点系统 | `blocks/registry.ts` + `blocks/types.ts` 管理大量 block、subBlock、工具和触发器 | 当前节点库是前端硬编码的轻量节点 | 可迁移类型设计，不宜直接全量搬 registry |
-| 右侧配置面板 | `components/panel` 下按 editor、sub-block、工具输入等拆分，支持复杂表单 | 当前面板能展示节点/连线基础信息，配置表单还不完整 | 需要参考 Sim 的 subBlock schema 化思路 |
-| 状态管理 | `stores/workflows`、`stores/canvas-mode`、`stores/undo-redo` 等 Zustand store | 当前主要是 React `useState` | 需要优先引入 Zustand 分层 store |
+| 画布引擎 | 基于 React Flow，节点、边、选择、视口、拖拽、连线由成熟库承接 | 已切换 React Flow，支持节点、边、拖拽、连线、选择和缩放 | 后续补快捷键、批量框选和运行态叠加 |
+| 节点系统 | `blocks/registry.ts` + `blocks/types.ts` 管理大量 block、subBlock、工具和触发器 | 已有 30 个默认节点，但执行逻辑仍未覆盖全部节点 | 继续补节点运行器和真实工具集成 |
+| 右侧配置面板 | `components/panel` 下按 editor、sub-block、工具输入等拆分，支持复杂表单 | 已按 subBlocks schema 渲染结构化表单，变量/键值配置不再直接暴露 JSON | 继续补条件显隐、凭据选择和变量引用 |
+| 状态管理 | `stores/workflows`、`stores/canvas-mode`、`stores/undo-redo` 等 Zustand store | 已有 workflow store 基础，页面局部状态仍较多 | 继续拆 execution/ui/undo-redo store |
 | Copilot | API、聊天、流式、任务状态、工作流修改链路完整 | 当前已有 AI 生成工作流 demo，但未形成完整操作协议 | 先参考协议设计，不能直接搬后端逻辑 |
 | UI 基础组件 | `components/ui`、`components/emcn`、icons 体系完整 | 当前主要使用自写 CSS 和 lucide 图标 | Button/Input/Select/Dropdown 可选择性迁移或重建 |
 
@@ -84,18 +87,18 @@
 | 工作台主页 | 有，但 Agent 列表是静态硬编码 |
 | 模型配置页 | 有，已联调后端 |
 | 左侧导航栏 | 有基础版 |
-| 工作流画布 | 有基础拖拽+连线，但无节点系统 |
+| 工作流画布 | 已切 React Flow，支持拖拽、连线、节点配置和 30 个默认节点 |
 
-### P0 缺失：核心功能（不实现则产品不可用）
+### P0 缺口：核心功能（不补齐则产品不可生产化）
 
 | 功能 | Sim 的实现 | 千智差距 | 建议 |
 | :--- | :--- | :--- | :--- |
-| 状态管理 | Zustand（15+ store：workflow/execution/chat/panel/sidebar/folders/variables/undo-redo） | 完全没有，全靠 useState | 建立 Zustand store 基础架构 |
-| Workflow 可视化编辑器 | React Flow + 自定义节点 + 边编辑 + 拖拽连线 | 仅有静态画布，不能编辑节点属性 | 引入 React Flow 替换现有画布 |
-| Block 节点系统 | 100+ 种节点（LLM/条件/代码/API/工具/循环等） | 只有5个硬编码 Agent，无节点系统 | 先做 LLM/条件/代码/API 4种核心节点 |
-| 执行引擎 | 前端 Executor 实时执行，节点状态可视化（运行中/成功/失败） | 后端只有 Mock，前端无状态展示 | 后端实现真实执行，前端展示节点状态 |
-| 运行日志/调试 | 节点级输入输出、耗时、token 消耗、错误追踪 | 仅有模拟日志文本 | 实现结构化日志面板 |
-| API 契约 | Zod schema 前后端共享类型，requestJson 统一调用 | 无，前后端类型靠手动对齐 | 后续可引入 Zod contract |
+| 状态管理 | Zustand（15+ store：workflow/execution/chat/panel/sidebar/folders/variables/undo-redo） | 已有 workflow store 基础，execution/ui/undo-redo 还未拆分 | 优先拆 execution store，承接运行态 |
+| Workflow 可视化编辑器 | React Flow + 自定义节点 + 边编辑 + 拖拽连线 | React Flow 画布、节点拖拽、连线、选择、配置已完成；高级快捷键和批量操作待补 | 进入细节打磨，不再作为 P0 阻塞 |
+| Block 节点系统 | 100+ 种节点（LLM/条件/代码/API/工具/循环等） | 已有 30 个默认节点和 schema 配置表单，真实执行器仍待补齐 | 优先补 P0 节点运行器 |
+| 执行引擎 | 前端 Executor 实时执行，节点状态可视化（运行中/成功/失败） | 工作流定义已落 PostgreSQL；运行仍偏 Mock，缺 DAG 校验、真实节点执行、错误分支 | 后端实现 P0 节点真实执行 |
+| 运行日志/调试 | 节点级输入输出、耗时、token 消耗、错误追踪 | 只有前端静态日志面板，缺 workflow_runs / step_runs 持久化和节点级状态 | 实现结构化运行记录与前端绑定 |
+| API 契约 | Zod schema 前后端共享类型，requestJson 统一调用 | 接口已能跑通，但字段风格、错误结构、类型契约仍靠手动对齐 | 统一 camelCase、错误响应和前端 API client |
 
 ### P1 缺失：体验功能（影响可用性但不阻塞核心）
 
@@ -124,14 +127,14 @@
 
 ### 第一阶段：工作流核心（产品能用）
 
-- [ ] **1.1 Zustand 状态管理架构** — 建立 workflow store / execution store / UI store 基础
-- [ ] **1.2 React Flow 工作流编辑器** — 引入 React Flow 替换现有画布，支持节点拖拽、连线、选择
-- [ ] **1.3 Block 节点系统** — 先做 4 种核心节点：LLM 调用、条件分支、代码执行、API 请求
-- [ ] **1.4 节点配置面板** — 右侧配置面板承接不同节点类型的参数表单
-- [ ] **1.5 后端执行引擎** — 工作流从内存迁移到 PostgreSQL，实现真实的节点顺序执行
+- [x] **1.1 Zustand 状态管理架构** — 已建立 workflow store 基础，后续再拆 execution/ui store
+- [x] **1.2 React Flow 工作流编辑器** — 已引入 React Flow，支持节点拖拽、连线、选择
+- [x] **1.3 Block 节点系统** — 已按节点文档注册 30 个默认节点
+- [x] **1.4 节点配置面板** — 右侧配置面板已承接 subBlocks 表单
+- [ ] **1.5 后端执行引擎** — 工作流定义已迁移到 PostgreSQL，下一步补 P0 节点真实执行、DAG 校验和错误处理
 - [ ] **1.6 前端执行状态** — 节点级运行状态可视化（运行中/成功/失败/跳过）
 - [ ] **1.7 运行日志面板** — 结构化日志：节点输入输出、耗时、token 消耗、错误信息
-- [ ] **1.8 节点连线持久化** — 画布节点位置、连线、配置保存到后端
+- [x] **1.8 节点连线持久化** — 画布节点位置、连线、配置已保存到后端 PostgreSQL
 
 ### 第二阶段：体验完善（产品好用）
 
@@ -155,8 +158,8 @@
 ### 后端待办（贯穿全程）
 
 - [ ] **B.1 Agent ORM + Repository** — 建 agents 表和 AgentRepository
-- [ ] **B.2 Workflow ORM + Repository** — 建 workflows/workflow_nodes/workflow_edges 表
-- [ ] **B.3 运行记录表** — 建 agent_runs / workflow_runs / workflow_step_runs
+- [x] **B.2 Workflow ORM + Repository** — 已建 workflows/workflow_nodes/workflow_edges ORM 和 Repository
+- [ ] **B.3 运行记录 ORM + Repository** — `init.sql` 已规划 agent_runs / workflow_runs / workflow_step_runs，仍需 ORM、Repository 和运行写入
 - [ ] **B.4 Alembic migration** — 不再只依赖 init.sql
 - [ ] **B.5 camelCase 统一** — 后端响应字段统一 camelCase
 

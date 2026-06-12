@@ -9,6 +9,7 @@ from app.schemas.workflow import (
     WorkflowGenerateRequest,
     WorkflowListResponse,
     WorkflowRunRequest,
+    WorkflowSaveRequest,
 )
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
@@ -27,7 +28,16 @@ class WorkflowRunWrapper(BaseModel):
 
 @router.get("", response_model=WorkflowListResponse)
 async def list_workflows():
-    workflows = workflow_service.list_workflows()
+    session = session_factory.create_session()
+    try:
+        workflows = await workflow_service.list_workflows_db(session)
+        await session.commit()
+    except Exception as e:
+        await session.rollback()
+        logger.warning("DB list_workflows failed, fallback memory: %s", str(e)[:160])
+        workflows = workflow_service.list_workflows()
+    finally:
+        await session.close()
     logger.info("GET /workflows -> %d workflows", len(workflows))
     return WorkflowListResponse(workflows=workflows)
 
@@ -35,11 +45,39 @@ async def list_workflows():
 @router.get("/{workflow_id}")
 async def get_workflow(workflow_id: str):
     logger.info("GET /workflows/%s", workflow_id)
-    workflow = workflow_service.get_workflow(workflow_id)
+    session = session_factory.create_session()
+    try:
+        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        await session.commit()
+    except Exception as e:
+        await session.rollback()
+        logger.warning("DB get_workflow failed, fallback memory: %s", str(e)[:160])
+        workflow = workflow_service.get_workflow(workflow_id)
+    finally:
+        await session.close()
     if not workflow:
         logger.warning("Workflow %s not found", workflow_id)
         return {"error": f"Workflow {workflow_id} not found"}
     return workflow
+
+
+@router.put("/{workflow_id}/state")
+async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest):
+    logger.info("PUT /workflows/%s/state nodes=%d edges=%d", workflow_id, len(body.nodes), len(body.edges))
+    workflow = body.model_dump(by_alias=True)
+    workflow["id"] = workflow_id
+
+    session = session_factory.create_session()
+    try:
+        saved = await workflow_service.save_workflow_db(session, workflow)
+        await session.commit()
+        return {"workflow": saved}
+    except Exception:
+        await session.rollback()
+        logger.exception("Save workflow state failed")
+        raise
+    finally:
+        await session.close()
 
 
 async def _load_model_config():
@@ -61,17 +99,26 @@ async def _load_model_config():
 @router.post("/generate")
 async def generate_workflow(body: WorkflowGenerateRequest):
     logger.info("POST /workflows/generate prompt=%s", body.prompt[:100])
-    config = await _load_model_config()
-    if config:
-        logger.info("Model: provider=%s model=%s", config.provider_id, config.model)
+    session = session_factory.create_session()
+    try:
+        config = await _load_model_config()
+        if config:
+            logger.info("Model: provider=%s model=%s", config.provider_id, config.model)
 
-    workflow = await workflow_service.generate_workflow(body.prompt, model_config=config)
-    logger.info(
-        "Workflow generated: id=%s name=%s nodes=%d edges=%d",
-        workflow.get("id"), workflow.get("name"),
-        len(workflow.get("nodes", [])), len(workflow.get("edges", [])),
-    )
-    return WorkflowGenerateWrapper(workflow=workflow)
+        workflow = await workflow_service.generate_workflow(body.prompt, model_config=config, session=session)
+        await session.commit()
+        logger.info(
+            "Workflow generated: id=%s name=%s nodes=%d edges=%d",
+            workflow.get("id"), workflow.get("name"),
+            len(workflow.get("nodes", [])), len(workflow.get("edges", [])),
+        )
+        return WorkflowGenerateWrapper(workflow=workflow)
+    except Exception:
+        await session.rollback()
+        logger.exception("Generate workflow failed")
+        raise
+    finally:
+        await session.close()
 
 
 @router.post("/run")
@@ -79,10 +126,19 @@ async def run_workflow(body: WorkflowRunRequest):
     logger.info("POST /workflows/run workflowId=%s input=%s", body.workflow_id, body.input[:80])
     config = await _load_model_config()
 
-    result = await workflow_service.run_workflow(body.workflow_id, body.input, model_config=config)
-    logger.info(
-        "Workflow run done: id=%s status=%s steps=%d tokens=%d duration=%dms",
-        result.get("id"), result.get("status"),
-        len(result.get("steps", [])), result.get("tokens", 0), result.get("durationMs", 0),
-    )
-    return WorkflowRunWrapper(run=result)
+    session = session_factory.create_session()
+    try:
+        result = await workflow_service.run_workflow(body.workflow_id, body.input, model_config=config, session=session)
+        await session.commit()
+        logger.info(
+            "Workflow run done: id=%s status=%s steps=%d tokens=%d duration=%dms",
+            result.get("id"), result.get("status"),
+            len(result.get("steps", [])), result.get("tokens", 0), result.get("durationMs", 0),
+        )
+        return WorkflowRunWrapper(run=result)
+    except Exception:
+        await session.rollback()
+        logger.exception("Run workflow failed")
+        raise
+    finally:
+        await session.close()

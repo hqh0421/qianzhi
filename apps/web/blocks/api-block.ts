@@ -7,6 +7,7 @@ export const ApiBlock: BlockConfig = {
   icon: 'globe',
   color: '#ec4899',
   category: 'integration',
+  priority: 'P0',
   subBlocks: [
     { id: 'method', title: '方法', type: 'select', value: 'GET', options: [
       { label: 'GET', value: 'GET' },

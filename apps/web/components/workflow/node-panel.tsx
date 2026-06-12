@@ -1,26 +1,38 @@
 'use client'
 
 /**
- * 节点配置面板（参考 Sim panel/editor 简化版）。
- * 选中节点后在右侧展示其 subBlock 配置项。
+ * 节点配置面板。
+ * 参考 Sim/Dify 的 schema-driven 思路：节点只声明 subBlocks，面板按字段类型渲染表单。
  */
 
-import { useWorkflowStore } from '@/stores/workflow'
+import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
+import { useWorkflowStore } from '@/stores/workflow'
+
+type VariableItem = {
+  id: string
+  type: string
+  label: string
+  required?: boolean
+}
+
+const VARIABLE_TYPES = [
+  { label: '短文本', value: 'text' },
+  { label: '长文本', value: 'paragraph' },
+  { label: '数字', value: 'number' },
+  { label: '布尔', value: 'boolean' },
+  { label: '文件', value: 'file' },
+]
 
 export function NodePanel() {
   const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
 
   if (!selectedNodeId) {
-    return (
-      <div style={{ padding: 20, color: '#9ca3af', fontSize: 13, textAlign: 'center' }}>
-        选择一个节点来编辑配置
-      </div>
-    )
+    return <EmptyState />
   }
 
-  const node = nodes.find((n) => n.id === selectedNodeId)
-  if (!node) return null
+  const node = nodes.find((item) => item.id === selectedNodeId)
+  if (!node) return <EmptyState />
 
   const { blockType, name, subBlockValues, color } = node.data as {
     blockType: string
@@ -30,7 +42,7 @@ export function NodePanel() {
   }
 
   const config = getBlock(blockType)
-  if (!config) return null
+  if (!config) return <EmptyState />
 
   const handleChange = (subBlockId: string, value: unknown) => {
     updateNodeData(node.id, {
@@ -38,104 +50,325 @@ export function NodePanel() {
     })
   }
 
+  const handleRename = (value: string) => {
+    updateNodeData(node.id, { name: value })
+  }
+
   return (
-    <div style={{ padding: 16, fontSize: 13 }}>
-      {/* 节点标题 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-        <div
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            background: color,
-          }}
-        />
-        <span style={{ fontWeight: 600, fontSize: 14, color: '#1f2937' }}>{name}</span>
-        <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#6b7280' }}>
+    <div className="nodePanel">
+      <div className="nodePanelHeader">
+        <span style={{ background: color }} />
+        <div>
           <input
+            aria-label="节点名称"
+            className="nodeTitleInput"
+            onChange={(event) => handleRename(event.target.value)}
+            value={name}
+          />
+          <small>{config.description}</small>
+        </div>
+        <label className="nodeEnableToggle">
+          <input
+            checked={(node.data as { enabled?: boolean }).enabled !== false}
+            onChange={(event) => updateNodeData(node.id, { enabled: event.target.checked })}
             type="checkbox"
-            checked={(node.data as any).enabled !== false}
-            onChange={(e) => updateNodeData(node.id, { enabled: e.target.checked })}
           />
           启用
         </label>
       </div>
 
-      {/* SubBlock 配置项 */}
-      {config.subBlocks.map((sb) => (
-        <div key={sb.id} style={{ marginBottom: 12 }}>
-          <label style={{ display: 'block', fontWeight: 500, color: '#374151', marginBottom: 4 }}>
-            {sb.title}
-          </label>
-          {sb.type === 'textarea' || sb.type === 'code' ? (
-            <textarea
-              value={(subBlockValues[sb.id] as string) ?? ''}
-              onChange={(e) => handleChange(sb.id, e.target.value)}
-              placeholder={sb.placeholder}
-              rows={sb.rows ?? 3}
-              style={{
-                width: '100%',
-                padding: '6px 8px',
-                border: '1px solid #d1d5db',
-                borderRadius: 6,
-                fontSize: 12,
-                fontFamily: sb.type === 'code' ? 'monospace' : 'inherit',
-                resize: 'vertical',
-                boxSizing: 'border-box',
-              }}
+      <div className="nodePanelSection">
+        <h3>基础信息</h3>
+        <InfoRow label="类型" value={config.name} />
+        <InfoRow label="优先级" value={config.priority} />
+        <InfoRow label="节点 ID" value={node.id} />
+      </div>
+
+      <div className="nodePanelSection">
+        <h3>配置</h3>
+        <div className="nodeForm">
+          {config.subBlocks.map((subBlock) => (
+            <ConfigField
+              key={subBlock.id}
+              subBlock={subBlock}
+              value={subBlockValues[subBlock.id] ?? subBlock.value ?? ''}
+              onChange={(value) => handleChange(subBlock.id, value)}
             />
-          ) : sb.type === 'select' ? (
-            <select
-              value={(subBlockValues[sb.id] as string) ?? ''}
-              onChange={(e) => handleChange(sb.id, e.target.value)}
-              style={{
-                width: '100%',
-                padding: '6px 8px',
-                border: '1px solid #d1d5db',
-                borderRadius: 6,
-                fontSize: 12,
-                boxSizing: 'border-box',
-              }}
-            >
-              {sb.options?.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          ) : sb.type === 'number' ? (
-            <input
-              type="number"
-              value={(subBlockValues[sb.id] as number) ?? ''}
-              onChange={(e) => handleChange(sb.id, parseFloat(e.target.value) || 0)}
-              placeholder={sb.placeholder}
-              style={{
-                width: '100%',
-                padding: '6px 8px',
-                border: '1px solid #d1d5db',
-                borderRadius: 6,
-                fontSize: 12,
-                boxSizing: 'border-box',
-              }}
-            />
-          ) : (
-            <input
-              type="text"
-              value={(subBlockValues[sb.id] as string) ?? ''}
-              onChange={(e) => handleChange(sb.id, e.target.value)}
-              placeholder={sb.placeholder}
-              style={{
-                width: '100%',
-                padding: '6px 8px',
-                border: '1px solid #d1d5db',
-                borderRadius: 6,
-                fontSize: 12,
-                boxSizing: 'border-box',
-              }}
-            />
-          )}
+          ))}
         </div>
-      ))}
+      </div>
+
+      <div className="nodePanelSection">
+        <h3>连接</h3>
+        <div className="nodePortList">
+          <PortList title="输入" items={config.inputs.map((item) => item.title)} empty="无输入" />
+          <PortList title="输出" items={config.outputs.map((item) => item.title)} empty="无输出" />
+        </div>
+      </div>
     </div>
   )
+}
+
+function ConfigField({
+  subBlock,
+  value,
+  onChange,
+}: {
+  subBlock: SubBlockConfig
+  value: unknown
+  onChange: (value: unknown) => void
+}) {
+  return (
+    <label className="nodeField">
+      <span>{subBlock.title}</span>
+      {renderField(subBlock, value, onChange)}
+      {subBlock.helper ? <small>{subBlock.helper}</small> : null}
+    </label>
+  )
+}
+
+function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value: unknown) => void) {
+  if (subBlock.type === 'select') {
+    return (
+      <select onChange={(event) => onChange(event.target.value)} value={stringValue(value)}>
+        {subBlock.options?.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    )
+  }
+
+  if (subBlock.type === 'number') {
+    return (
+      <input
+        onChange={(event) => onChange(Number(event.target.value))}
+        placeholder={subBlock.placeholder}
+        type="number"
+        value={typeof value === 'number' ? value : Number(value || 0)}
+      />
+    )
+  }
+
+  if (subBlock.type === 'switch') {
+    return (
+      <button
+        className={value ? 'switchControl active' : 'switchControl'}
+        onClick={() => onChange(!value)}
+        type="button"
+      >
+        <span />
+        {value ? '已开启' : '已关闭'}
+      </button>
+    )
+  }
+
+  if (subBlock.type === 'variables') {
+    return <VariablesEditor value={toVariables(value)} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'json') {
+    return <KeyValueEditor value={toObject(value)} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'textarea' || subBlock.type === 'code') {
+    return (
+      <textarea
+        className={subBlock.type === 'code' ? 'codeTextarea' : ''}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={subBlock.placeholder}
+        rows={subBlock.rows ?? 4}
+        value={stringValue(value)}
+      />
+    )
+  }
+
+  return (
+    <input
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={subBlock.placeholder}
+      type="text"
+      value={stringValue(value)}
+    />
+  )
+}
+
+function VariablesEditor({
+  value,
+  onChange,
+}: {
+  value: VariableItem[]
+  onChange: (value: VariableItem[]) => void
+}) {
+  const updateVariable = (index: number, patch: Partial<VariableItem>) => {
+    onChange(value.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)))
+  }
+
+  return (
+    <div className="variablesEditor">
+      {value.map((item, index) => (
+        <div className="variableRow" key={`${item.id}-${index}`}>
+          <input
+            aria-label="变量标识"
+            onChange={(event) => updateVariable(index, { id: event.target.value })}
+            placeholder="变量 ID"
+            value={item.id}
+          />
+          <input
+            aria-label="变量名称"
+            onChange={(event) => updateVariable(index, { label: event.target.value })}
+            placeholder="显示名称"
+            value={item.label}
+          />
+          <select
+            aria-label="变量类型"
+            onChange={(event) => updateVariable(index, { type: event.target.value })}
+            value={item.type}
+          >
+            {VARIABLE_TYPES.map((type) => (
+              <option key={type.value} value={type.value}>
+                {type.label}
+              </option>
+            ))}
+          </select>
+          <label className="compactCheck">
+            <input
+              checked={item.required !== false}
+              onChange={(event) => updateVariable(index, { required: event.target.checked })}
+              type="checkbox"
+            />
+            必填
+          </label>
+          <button
+            onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
+            type="button"
+          >
+            删除
+          </button>
+        </div>
+      ))}
+      <button
+        className="addFieldButton"
+        onClick={() => onChange([...value, { id: `var_${value.length + 1}`, label: '新变量', type: 'text', required: false }])}
+        type="button"
+      >
+        添加变量
+      </button>
+    </div>
+  )
+}
+
+function KeyValueEditor({
+  value,
+  onChange,
+}: {
+  value: Record<string, unknown>
+  onChange: (value: Record<string, unknown>) => void
+}) {
+  const rows = Object.entries(value)
+  const updateKey = (oldKey: string, nextKey: string) => {
+    const next = { ...value }
+    const oldValue = next[oldKey]
+    delete next[oldKey]
+    if (nextKey.trim()) next[nextKey.trim()] = oldValue
+    onChange(next)
+  }
+  const updateValue = (key: string, nextValue: string) => {
+    onChange({ ...value, [key]: nextValue })
+  }
+
+  return (
+    <div className="keyValueEditor">
+      {rows.length ? rows.map(([key, itemValue]) => (
+        <div className="keyValueRow" key={key}>
+          <input aria-label="配置名" onChange={(event) => updateKey(key, event.target.value)} placeholder="字段" value={key} />
+          <input aria-label="配置值" onChange={(event) => updateValue(key, event.target.value)} placeholder="值" value={stringValue(itemValue)} />
+          <button onClick={() => {
+            const next = { ...value }
+            delete next[key]
+            onChange(next)
+          }} type="button">
+            删除
+          </button>
+        </div>
+      )) : <p className="emptyHint">暂无扩展配置。</p>}
+      <button
+        className="addFieldButton"
+        onClick={() => onChange({ ...value, [`field_${rows.length + 1}`]: '' })}
+        type="button"
+      >
+        添加配置项
+      </button>
+    </div>
+  )
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="nodeInfoRow">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  )
+}
+
+function PortList({ title, items, empty }: { title: string; items: string[]; empty: string }) {
+  return (
+    <div>
+      <span>{title}</span>
+      {items.length ? items.map((item) => <em key={item}>{item}</em>) : <em>{empty}</em>}
+    </div>
+  )
+}
+
+function EmptyState() {
+  return (
+    <div className="nodePanelEmpty">
+      选择一个节点来编辑配置
+    </div>
+  )
+}
+
+function stringValue(value: unknown) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (value == null) return ''
+  return JSON.stringify(value)
+}
+
+function toObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  return {}
+}
+
+function toVariables(value: unknown): VariableItem[] {
+  if (Array.isArray(value)) return value.map(normalizeVariable)
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value)
+      return Array.isArray(parsed) ? parsed.map(normalizeVariable) : []
+    } catch {
+      return []
+    }
+  }
+  return []
+}
+
+function normalizeVariable(value: unknown): VariableItem {
+  const item = value && typeof value === 'object' ? value as Partial<VariableItem> : {}
+  return {
+    id: item.id || 'query',
+    label: item.label || '用户输入',
+    type: item.type || 'paragraph',
+    required: item.required !== false,
+  }
 }

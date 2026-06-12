@@ -7,6 +7,7 @@ export const CodeBlock: BlockConfig = {
   icon: 'code',
   color: '#10b981',
   category: 'core',
+  priority: 'P0',
   subBlocks: [
     { id: 'language', title: '语言', type: 'select', value: 'javascript', options: [
       { label: 'JavaScript', value: 'javascript' },

@@ -1,0 +1,99 @@
+"""Workflow 仓储层：持久化 workflow、nodes、edges。"""
+from __future__ import annotations
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.libs.logging import get_logger
+from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
+
+logger = get_logger("repo.workflow")
+
+
+class WorkflowRepository:
+    def __init__(self, session: AsyncSession):
+        self._session = session
+
+    async def list(self, tenant_id: str | None = None) -> list[Workflow]:
+        stmt = select(Workflow).order_by(Workflow.updated_at.desc())
+        if tenant_id:
+            stmt = stmt.where(Workflow.tenant_id == tenant_id)
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get(self, workflow_id: str) -> Workflow | None:
+        result = await self._session.execute(select(Workflow).where(Workflow.id == workflow_id))
+        return result.scalars().first()
+
+    async def get_nodes(self, workflow_id: str) -> list[WorkflowNode]:
+        result = await self._session.execute(
+            select(WorkflowNode).where(WorkflowNode.workflow_id == workflow_id).order_by(WorkflowNode.created_at.asc())
+        )
+        return list(result.scalars().all())
+
+    async def get_edges(self, workflow_id: str) -> list[WorkflowEdge]:
+        result = await self._session.execute(select(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id))
+        return list(result.scalars().all())
+
+    async def upsert_definition(self, workflow: dict, tenant_id: str | None = None) -> Workflow:
+        existing = await self.get(workflow["id"])
+        if existing:
+            existing.name = workflow.get("name", existing.name)
+            existing.description = workflow.get("description", "")
+            existing.prompt = workflow.get("prompt", "")
+            existing.nodes_snapshot = workflow.get("nodes", [])
+            existing.edges_snapshot = workflow.get("edges", [])
+            existing.tenant_id = tenant_id
+            row = existing
+        else:
+            row = Workflow(
+                id=workflow["id"],
+                name=workflow.get("name", "未命名工作流"),
+                description=workflow.get("description", ""),
+                prompt=workflow.get("prompt", ""),
+                nodes_snapshot=workflow.get("nodes", []),
+                edges_snapshot=workflow.get("edges", []),
+                tenant_id=tenant_id,
+            )
+            self._session.add(row)
+
+        await self._session.flush()
+        await self._replace_nodes_and_edges(workflow)
+        logger.info("Workflow upserted: id=%s nodes=%d edges=%d", workflow["id"], len(workflow.get("nodes", [])), len(workflow.get("edges", [])))
+        return row
+
+    async def _replace_nodes_and_edges(self, workflow: dict) -> None:
+        workflow_id = workflow["id"]
+        await self._session.execute(delete(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id))
+        await self._session.execute(delete(WorkflowNode).where(WorkflowNode.workflow_id == workflow_id))
+
+        for node in workflow.get("nodes", []):
+            position = node.get("position") or {}
+            self._session.add(
+                WorkflowNode(
+                    id=node["id"],
+                    workflow_id=workflow_id,
+                    node_type=node.get("type", "llm"),
+                    title=node.get("title") or node.get("name") or node.get("type", "节点"),
+                    description=node.get("description", ""),
+                    config=node.get("config", {}),
+                    position_x=float(position.get("x", 0)),
+                    position_y=float(position.get("y", 0)),
+                    enabled=node.get("enabled", True),
+                    outputs=node.get("outputs", {}),
+                    data=node.get("data", {}),
+                )
+            )
+
+        for edge in workflow.get("edges", []):
+            self._session.add(
+                WorkflowEdge(
+                    id=edge["id"],
+                    workflow_id=workflow_id,
+                    source_node_id=edge.get("source") or edge.get("sourceNodeId"),
+                    target_node_id=edge.get("target") or edge.get("targetNodeId"),
+                    source_handle=edge.get("sourceHandle"),
+                    target_handle=edge.get("targetHandle"),
+                )
+            )
+        await self._session.flush()

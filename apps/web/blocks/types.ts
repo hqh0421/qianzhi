@@ -6,11 +6,12 @@
 export interface SubBlockConfig {
   id: string
   title: string
-  type: 'input' | 'textarea' | 'select' | 'number' | 'code' | 'switch'
+  type: 'input' | 'textarea' | 'select' | 'number' | 'code' | 'switch' | 'json' | 'variables'
   placeholder?: string
-  value?: string | number | boolean
+  value?: unknown
   options?: { label: string; value: string }[]
   rows?: number
+  helper?: string
 }
 
 export interface BlockConfig {
@@ -19,7 +20,8 @@ export interface BlockConfig {
   description: string
   icon: string
   color: string
-  category: 'core' | 'logic' | 'integration'
+  category: 'trigger' | 'ai' | 'core' | 'logic' | 'integration' | 'communication'
+  priority: 'P0' | 'P1' | 'P2'
   subBlocks: SubBlockConfig[]
   inputs: { id: string; title: string }[]
   outputs: { id: string; title: string }[]

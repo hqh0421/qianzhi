@@ -10,15 +10,44 @@ import { useWorkflowStore } from '@/stores/workflow'
 
 const ICONS: Record<string, string> = {
   brain: '\u{1F9E0}',
+  bot: '\u{1F916}',
   'git-branch': '\u{1F500}',
   code: '\u{1F4BB}',
   globe: '\u{1F310}',
+  play: '\u25B6',
+  flag: '\u{1F3C1}',
+  webhook: '\u{1F517}',
+  text: '\u{1F4DD}',
+  variable: '{x}',
+  repeat: '\u{1F501}',
+  iteration: '\u{1F504}',
+  classifier: '\u{1F9ED}',
+  parallel: '\u2225',
+  merge: '\u{1F500}',
+  extract: '\u{1F50E}',
+  error: '!',
+  tool: '\u{1F6E0}',
+  slack: 'S',
+  gmail: 'M',
+  wecom: '\u4F01',
+  clock: '\u{1F552}',
+  database: '\u{1F5C4}',
+  subflow: '\u{1F9E9}',
+  'file-search': '\u{1F4C1}',
+  calculator: '\u{1F9EE}',
+  weather: '\u2601',
+  list: '\u2630',
+  json: '{}',
+  discord: 'D',
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
-  core: '\u{1F527} \u6838\u5FC3',
+  trigger: '\u25B6 \u89E6\u53D1',
+  ai: '\u{1F9E0} AI',
+  core: '\u{1F527} \u6570\u636E',
   logic: '\u{1F500} \u903B\u8F91',
   integration: '\u{1F517} \u96C6\u6210',
+  communication: '\u{1F4E8} \u901A\u77E5',
 }
 
 export function BlockPalette() {

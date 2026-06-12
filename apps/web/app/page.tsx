@@ -56,6 +56,8 @@ export default function HomePage() {
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
   const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
+  const canvasNodes = useWorkflowStore((state) => state.nodes)
+  const canvasEdges = useWorkflowStore((state) => state.edges)
 
   // ── Workflow state ──
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([])
@@ -120,6 +122,14 @@ export default function HomePage() {
     setCanvasEdges(edges)
   }, [setCanvasEdges, setCanvasNodes, setWorkflowName, workflow])
 
+  useEffect(() => {
+    if (!workflow) return
+    const timer = window.setTimeout(() => {
+      void saveWorkflowState()
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [canvasEdges, canvasNodes, workflow?.id])
+
   // ── Workflow actions ──
   async function loadWorkflows() {
     const res = await fetch('/api/v1/workflows', { cache: 'no-store' })
@@ -174,8 +184,12 @@ export default function HomePage() {
   }
 
   function toBlockType(type: string) {
-    if (type === 'llm' || type === 'condition' || type === 'code') return type
-    if (type === 'http' || type === 'tool' || type === 'webhook') return 'api'
+    if (getBlock(type)) return type
+    if (type === 'trigger' || type === 'schedule' || type === 'input') return 'starter'
+    if (type === 'http') return 'api'
+    if (type === 'email') return 'gmail'
+    if (type === 'output' || type === 'answer' || type === 'response') return 'end'
+    if (type === 'transform') return 'template'
     return 'llm'
   }
 
@@ -184,6 +198,52 @@ export default function HomePage() {
     setWorkflows((c) => [next, ...c])
     setWorkflow(next)
     setActiveModule('workflow')
+  }
+
+  async function saveWorkflowState() {
+    if (!workflow) return
+    const nextWorkflow: WorkflowDefinition = {
+      ...workflow,
+      nodes: canvasNodes.map((node) => {
+        const data = node.data as {
+          blockType?: string
+          name?: string
+          subBlockValues?: Record<string, unknown>
+          enabled?: boolean
+        }
+        const blockType = data.blockType || 'llm'
+        const block = getBlock(blockType)
+        return {
+          id: node.id,
+          type: blockType as WorkflowDefinition['nodes'][number]['type'],
+          title: data.name || block?.name || blockType,
+          description: block?.description || '',
+          config: data.subBlockValues || {},
+          enabled: data.enabled !== false,
+          position: node.position,
+        } as WorkflowDefinition['nodes'][number]
+      }),
+      edges: canvasEdges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle,
+        targetHandle: edge.targetHandle,
+      })),
+      updatedAt: new Date().toISOString(),
+    }
+
+    setWorkflow(nextWorkflow)
+    setWorkflows((items) => items.map((item) => item.id === nextWorkflow.id ? nextWorkflow : item))
+    try {
+      await fetch(`/api/v1/workflows/${nextWorkflow.id}/state`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextWorkflow),
+      })
+    } catch {
+      // 保存失败时不阻断画布操作，后续统一接全局 toast/error 状态。
+    }
   }
 
   function renameWorkflow(id: string) {
