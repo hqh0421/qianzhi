@@ -16,8 +16,10 @@
     "next": "15.1.8",
     "react": "19.0.0",
     "react-dom": "19.0.0",
+    "reactflow": "^11.11.4",
     "typescript": "5.8.3",
-    "zod": "3.25.67"
+    "zod": "3.25.67",
+    "zustand": "^5.0.14"
   },
   "devDependencies": {
     "eslint": "9.29.0",

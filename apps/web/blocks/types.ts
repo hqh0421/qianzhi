@@ -1,0 +1,35 @@
+/**
+ * Block 类型定义（参考 Sim blocks/types.ts 简化版）。
+ * Block = 工作流中的节点类型（LLM、条件、代码、API 等）。
+ */
+
+export interface SubBlockConfig {
+  id: string
+  title: string
+  type: 'input' | 'textarea' | 'select' | 'number' | 'code' | 'switch'
+  placeholder?: string
+  value?: string | number | boolean
+  options?: { label: string; value: string }[]
+  rows?: number
+}
+
+export interface BlockConfig {
+  type: string
+  name: string
+  description: string
+  icon: string
+  color: string
+  category: 'core' | 'logic' | 'integration'
+  subBlocks: SubBlockConfig[]
+  inputs: { id: string; title: string }[]
+  outputs: { id: string; title: string }[]
+}
+
+export interface BlockState {
+  id: string
+  type: string
+  name: string
+  position: { x: number; y: number }
+  subBlockValues: Record<string, unknown>
+  enabled: boolean
+}
