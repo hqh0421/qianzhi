@@ -25,6 +25,7 @@ import {
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import type { WorkflowDefinition, WorkflowRun } from '@/lib/workflows'
+import { fetchWorkflowRunDetail, fetchWorkflowRuns } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
@@ -59,6 +60,7 @@ export default function HomePage() {
   const [isBlockLibraryCollapsed, setIsBlockLibraryCollapsed] = useState(false)
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
+  const loadFromSnapshot = useWorkflowStore((state) => state.loadFromSnapshot)
   const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
   const canvasNodes = useWorkflowStore((state) => state.nodes)
@@ -71,6 +73,8 @@ export default function HomePage() {
   const [workflowPrompt, setWorkflowPrompt] = useState(initialWorkflowPrompt)
   const [workflowInput, setWorkflowInput] = useState('客户来源=官网表单；意向阈值=高；通知人=销售主管')
   const [workflowRun, setWorkflowRun] = useState<WorkflowRun | null>(null)
+  const [workflowRuns, setWorkflowRuns] = useState<WorkflowRun[]>([])
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
   const [isRunningWorkflow, setIsRunningWorkflow] = useState(false)
   const [isRunningNode, setIsRunningNode] = useState(false)
@@ -100,6 +104,15 @@ export default function HomePage() {
   )
 
   useEffect(() => { void loadWorkflows() }, [])
+
+  useEffect(() => {
+    if (!workflow?.id) {
+      setWorkflowRuns([])
+      setSelectedRunId(null)
+      return
+    }
+    void loadWorkflowRuns(workflow.id)
+  }, [workflow?.id])
 
   useEffect(() => {
     if (!workflow) {
@@ -133,12 +146,21 @@ export default function HomePage() {
       type: 'default',
     }))
 
+    // 比较新旧节点，仅在内容真正变化时才调用 loadFromSnapshot（避免 auto-save 触发清空 undo 栈）
+    const currentNodes = useWorkflowStore.getState().nodes
+    const nodesChanged =
+      nodes.length !== currentNodes.length ||
+      nodes.some((n, i) => !currentNodes[i] || n.id !== currentNodes[i].id || n.position.x !== currentNodes[i].position.x || n.position.y !== currentNodes[i].position.y)
+
     // 记录同步时间，auto-save 在 3 秒内跳过
     lastSyncTimeRef.current = Date.now()
     setWorkflowName(workflow.name)
-    setCanvasNodes(nodes)
-    setCanvasEdges(edges)
-  }, [setCanvasEdges, setCanvasNodes, setWorkflowName, workflow])
+
+    if (nodesChanged) {
+      // 内容真正变化（加载/切换工作流），用 loadFromSnapshot 重置 undo 栈
+      loadFromSnapshot(nodes, edges)
+    }
+  }, [loadFromSnapshot, setWorkflowName, workflow])
 
   useEffect(() => {
     if (!workflow) return
@@ -186,6 +208,34 @@ export default function HomePage() {
     setWorkflow((c) => c || loaded[0])
   }
 
+  async function loadWorkflowRuns(workflowId: string) {
+    try {
+      const runs = await fetchWorkflowRuns(workflowId)
+      setWorkflowRuns(runs)
+      if (runs.length) {
+        setSelectedRunId((current) => current && runs.some((run) => run.id === current) ? current : runs[0].id)
+        setWorkflowRun((current) => current ?? runs[0])
+      } else {
+        setSelectedRunId(null)
+        setWorkflowRun(null)
+      }
+    } catch (e) {
+      setWorkflowError(e instanceof Error ? e.message : '获取运行记录失败')
+    }
+  }
+
+  async function loadWorkflowRunDetail(runId: string) {
+    try {
+      const detail = await fetchWorkflowRunDetail(runId)
+      const run: WorkflowRun = { ...detail.run, steps: detail.steps }
+      setSelectedRunId(runId)
+      setWorkflowRun(run)
+      setWorkflowRuns((current) => current.map((item) => item.id === run.id ? run : item))
+    } catch (e) {
+      setWorkflowError(e instanceof Error ? e.message : '获取运行详情失败')
+    }
+  }
+
   async function generateWorkflow(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault()
     if (!workflowPrompt.trim() || isGeneratingWorkflow) return
@@ -230,6 +280,9 @@ export default function HomePage() {
       const data = (await res.json()) as { run?: WorkflowRun; error?: string }
       if (!res.ok || !data.run) throw new Error(data.error || '运行工作流失败')
       setWorkflowRun(data.run)
+      setSelectedRunId(data.run.id)
+      setWorkflowRuns((current) => [data.run!, ...current.filter((run) => run.id !== data.run!.id)])
+      void loadWorkflowRuns(workflow.id)
     } catch (e) { setWorkflowError(e instanceof Error ? e.message : '运行工作流失败') }
     finally { setIsRunningWorkflow(false) }
   }
@@ -250,6 +303,9 @@ export default function HomePage() {
       const data = (await res.json()) as { run?: WorkflowRun; error?: string }
       if (!res.ok || !data.run) throw new Error(data.error || `${mode === 'debug' ? '调试' : '执行'}节点失败`)
       setWorkflowRun(data.run)
+      setSelectedRunId(data.run.id)
+      setWorkflowRuns((current) => [data.run!, ...current.filter((run) => run.id !== data.run!.id)])
+      void loadWorkflowRuns(workflow.id)
       if (mode === 'debug') setTerminalTab('output')
     } catch (e) {
       setWorkflowError(e instanceof Error ? e.message : `${mode === 'debug' ? '调试' : '执行'}节点失败`)
@@ -461,8 +517,11 @@ export default function HomePage() {
               terminalTab={terminalTab}
               workflowInput={workflowInput}
               workflowRun={workflowRun}
+              workflowRuns={workflowRuns}
+              selectedRunId={selectedRunId}
               onTerminalTabChange={setTerminalTab}
               onWorkflowInputChange={setWorkflowInput}
+              onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
             />
           </div>
           <aside className="copilotPane">
@@ -517,7 +576,7 @@ export default function HomePage() {
       )}
 
       {activeModule === 'integrations' && <IntegrationsModule />}
-      {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} agentRuns={agentRuns} />}
+      {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={agentRuns} />}
     </main>
   )
 }

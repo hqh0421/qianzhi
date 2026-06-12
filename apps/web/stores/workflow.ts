@@ -1,22 +1,16 @@
 /**
- * Workflow Zustand Store（参考 Sim stores/workflows/workflow/store.ts 简化版）。
- * 管理画布上的节点、连线和选中状态，集成 Undo/Redo。
+ * Workflow Zustand Store（快照模式 Undo/Redo，参考 Sim 实现）。
+ * 每次画布变更前保存完整快照，撤销/重做直接恢复快照。
+ * 解决基于操作的 undo/redo 无法恢复 DB 加载节点的问题。
  */
 
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
-import type { Node, Edge, NodeChange, EdgeChange } from 'reactflow'
+import type { Node, Edge, NodeChange, EdgeChange, Connection } from 'reactflow'
 import { applyNodeChanges, applyEdgeChanges } from 'reactflow'
 import { getBlock } from '@/blocks/registry'
-import {
-  useUndoRedoStore,
-  type UndoOperation,
-  type AddNodeOp,
-  type RemoveNodeOp,
-  type MoveNodeOp,
-  type AddEdgeOp,
-  type RemoveEdgeOp,
-} from './undo-redo'
+import { useUndoRedoStore } from './undo-redo'
+import type { CanvasSnapshot } from './undo-redo'
 
 export interface WorkflowStore {
   nodes: Node[]
@@ -27,6 +21,7 @@ export interface WorkflowStore {
   // Actions
   setNodes: (nodes: Node[]) => void
   setEdges: (edges: Edge[]) => void
+  addEdge: (connection: Connection) => void
   onNodesChange: (changes: NodeChange[]) => void
   onEdgesChange: (changes: EdgeChange[]) => void
   addBlock: (type: string, position: { x: number; y: number }) => void
@@ -35,6 +30,7 @@ export interface WorkflowStore {
   updateNodeData: (id: string, data: Record<string, unknown>) => void
   setWorkflowName: (name: string) => void
   reset: () => void
+  loadFromSnapshot: (nodes: Node[], edges: Edge[]) => void
 
   // Undo/Redo
   undo: () => void
@@ -53,6 +49,27 @@ const initialState = {
   name: 'Untitled Workflow',
 }
 
+// ── 辅助：获取当前画布快照 ──
+function getSnapshot(state: { nodes: Node[]; edges: Edge[] }): CanvasSnapshot {
+  return {
+    nodes: state.nodes.map((n) => ({ ...n, data: { ...n.data } })),
+    edges: state.edges.map((e) => ({ ...e })),
+  }
+}
+
+// ── 辅助：恢复快照到 React Flow 兼容格式 ──
+function restoreSnapshot(snapshot: CanvasSnapshot): { nodes: Node[]; edges: Edge[] } {
+  return {
+    nodes: snapshot.nodes.map((n) => ({
+      ...n,
+      // 确保 position 是新对象，强制 React Flow 重新渲染
+      position: { x: n.position.x, y: n.position.y },
+      data: { ...n.data },
+    })),
+    edges: snapshot.edges.map((e) => ({ ...e })),
+  }
+}
+
 export const useWorkflowStore = create<WorkflowStore>()(
   devtools(
     (set, get) => ({
@@ -61,38 +78,87 @@ export const useWorkflowStore = create<WorkflowStore>()(
       setNodes: (nodes) => set({ nodes }),
       setEdges: (edges) => set({ edges }),
 
+      // 保存拖拽起始位置（只在 dragging=true 时记录一次）
+      _dragStartPositions: {} as Record<string, { x: number; y: number }>,
+
+      // 保存快照前的节点（用于比较拖拽前后是否变化）
+      _preChangeNodes: null as Node[] | null,
+
       onNodesChange: (changes) => {
         const state = get()
-        // 记录移动操作到 undo 栈
-        for (const change of changes) {
-          if (change.type === 'position' && change.position && change.dragging) {
-            const node = state.nodes.find((n) => n.id === change.id)
-            if (node && node.position) {
-              useUndoRedoStore.getState().push({
-                type: 'move_node',
-                nodeId: change.id,
-                from: { x: node.position.x, y: node.position.y },
-                to: { x: change.position.x, y: change.position.y },
-              })
+
+        // 节点删除（Delete 键 / 右键菜单）前保存快照
+        const hasRemove = changes.some((c) => c.type === 'remove')
+        if (hasRemove) {
+          useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+        }
+
+        // 检测是否是拖拽开始（dragging=true 且之前没记录）
+        const hasDragStart = changes.some(
+          (c) => c.type === 'position' && c.dragging && c.position
+        )
+        if (hasDragStart) {
+          // 保存拖拽前的快照（仅第一次）
+          const firstDrag = changes.find(
+            (c): c is Extract<typeof c, { type: 'position' }> =>
+              c.type === 'position' && !!c.dragging
+          )
+          if (firstDrag && !(firstDrag.id in (state as any)._dragStartPositions)) {
+            ;(state as any)._dragStartPositions[firstDrag.id] = {
+              x: firstDrag.position!.x,
+              y: firstDrag.position!.y,
             }
           }
         }
+
+        // 拖拽结束时（dragging=false）保存快照到 undo 栈
+        const hasDragEnd = changes.some(
+          (c) => c.type === 'position' && !c.dragging && c.position
+        )
+        if (hasDragEnd) {
+          const firstEnd = changes.find(
+            (c): c is Extract<typeof c, { type: 'position' }> =>
+              c.type === 'position' && !c.dragging && !!c.position
+          )
+          if (firstEnd) {
+            const startPos = (state as any)._dragStartPositions[firstEnd.id]
+            delete (state as any)._dragStartPositions[firstEnd.id]
+            if (startPos) {
+              const endPos = { x: firstEnd.position!.x, y: firstEnd.position!.y }
+              if (startPos.x !== endPos.x || startPos.y !== endPos.y) {
+                // 保存拖拽前的快照
+                useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+        
+              }
+            }
+          }
+        }
+
         set({ nodes: applyNodeChanges(changes, state.nodes) })
+      },
+
+      addEdge: (connection) => {
+        const state = get()
+        // 添加连线前保存快照
+        useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+        const newEdge: Edge = {
+          id: `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          source: connection.source || '',
+          target: connection.target || '',
+          sourceHandle: connection.sourceHandle || undefined,
+          targetHandle: connection.targetHandle || undefined,
+          type: 'default',
+          animated: false,
+        }
+        set({ edges: [...state.edges, newEdge] })
       },
 
       onEdgesChange: (changes) => {
         const state = get()
-        // 记录删除操作到 undo 栈
-        for (const change of changes) {
-          if (change.type === 'remove') {
-            const edge = state.edges.find((e) => e.id === change.id)
-            if (edge) {
-              useUndoRedoStore.getState().push({
-                type: 'remove_edge',
-                edge,
-              })
-            }
-          }
+        // 连线删除前保存快照
+        const hasRemove = changes.some((c) => c.type === 'remove')
+        if (hasRemove) {
+          useUndoRedoStore.getState().pushUndo(getSnapshot(state))
         }
         set({ edges: applyEdgeChanges(changes, state.edges) })
       },
@@ -100,6 +166,11 @@ export const useWorkflowStore = create<WorkflowStore>()(
       addBlock: (type, position) => {
         const config = getBlock(type)
         if (!config) return
+
+        const state = get()
+        // 添加前保存快照
+        useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+
 
         const id = getNextId()
         const subBlockValues: Record<string, unknown> = {}
@@ -121,29 +192,16 @@ export const useWorkflowStore = create<WorkflowStore>()(
           },
         }
 
-        // 记录到 undo 栈
-        useUndoRedoStore.getState().push({
-          type: 'add_node',
-          node: newNode,
-        })
-
-        set({ nodes: [...get().nodes, newNode] })
+        set({ nodes: [...state.nodes, newNode] })
       },
 
       removeBlock: (id) => {
         const state = get()
-        const node = state.nodes.find((n) => n.id === id)
-        if (!node) return
+        if (!state.nodes.find((n) => n.id === id)) return
 
-        // 记录到 undo 栈（包含关联的边）
-        const relatedEdges = state.edges.filter(
-          (e) => e.source === id || e.target === id
-        )
-        useUndoRedoStore.getState().push({
-          type: 'remove_node',
-          node,
-          edges: relatedEdges,
-        })
+        // 删除前保存快照
+        useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+
 
         set({
           nodes: state.nodes.filter((n) => n.id !== id),
@@ -155,8 +213,12 @@ export const useWorkflowStore = create<WorkflowStore>()(
       selectNode: (id) => set({ selectedNodeId: id }),
 
       updateNodeData: (id, data) => {
+        const state = get()
+        // 配置修改前保存快照
+        useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+
         set({
-          nodes: get().nodes.map((n) =>
+          nodes: state.nodes.map((n) =>
             n.id === id ? { ...n, data: { ...n.data, ...data } } : n
           ),
         })
@@ -164,130 +226,52 @@ export const useWorkflowStore = create<WorkflowStore>()(
 
       setWorkflowName: (name) => set({ name }),
 
-      reset: () => set(initialState),
+      // 加载工作流时保存初始快照（用于撤销回初始状态）
+      loadFromSnapshot: (nodes, edges) => {
 
-      // ── Undo ──
-      undo: () => {
-        const op = useUndoRedoStore.getState().undo()
-        if (!op) return
-
-        const state = get()
-        switch (op.type) {
-          case 'add_node':
-            // 撤销添加 = 删除节点
-            set({
-              nodes: state.nodes.filter((n) => n.id !== op.node.id),
-              edges: state.edges.filter(
-                (e) => e.source !== op.node.id && e.target !== op.node.id
-              ),
-            })
-            break
-
-          case 'remove_node':
-            // 撤销删除 = 恢复节点和边
-            set({
-              nodes: [...state.nodes, op.node],
-              edges: [...state.edges, ...op.edges],
-            })
-            break
-
-          case 'move_node':
-            // 撤销移动 = 恢复原位置
-            set({
-              nodes: state.nodes.map((n) =>
-                n.id === op.nodeId
-                  ? { ...n, position: { x: op.from.x, y: op.from.y } }
-                  : n
-              ),
-            })
-            break
-
-          case 'remove_edge':
-            // 撤销删除边 = 恢复边
-            set({ edges: [...state.edges, op.edge] })
-            break
-
-          case 'add_edge':
-            // 撤销添加边 = 删除边
-            set({
-              edges: state.edges.filter((e) => e.id !== op.edge.id),
-            })
-            break
-
-          case 'batch':
-            // 撤销批量 = 逆序执行每个操作的撤销
-            for (const subOp of [...op.operations].reverse()) {
-              useUndoRedoStore.getState().undo()
-              // 递归应用（简化处理：只处理常见类型）
-              if (subOp.type === 'add_node') {
-                set({
-                  nodes: get().nodes.filter((n) => n.id !== subOp.node.id),
-                })
-              } else if (subOp.type === 'remove_node') {
-                set({ nodes: [...get().nodes, subOp.node] })
-              }
-            }
-            break
-        }
+        set({ nodes, edges })
+        useUndoRedoStore.getState().clear()
+        useUndoRedoStore.getState().pushUndo(getSnapshot({ nodes, edges }))
       },
 
-      // ── Redo ──
+      reset: () => {
+        useUndoRedoStore.getState().clear()
+        set(initialState)
+      },
+
+      // ── Undo：保存当前快照到 redo 栈，从 undo 栈恢复 ──
+      undo: () => {
+        const current = get()
+        const currentSnapshot = getSnapshot(current)
+
+        const snapshot = useUndoRedoStore.getState().popUndo()
+        if (!snapshot) return
+
+        useUndoRedoStore.getState().pushRedo(currentSnapshot)
+
+        const restored = restoreSnapshot(snapshot)
+        set({
+          nodes: restored.nodes,
+          edges: restored.edges,
+          selectedNodeId: null,
+        })
+      },
+
+      // ── Redo：保存当前快照到 undo 栈，从 redo 栈恢复 ──
       redo: () => {
-        const op = useUndoRedoStore.getState().redo()
-        if (!op) return
+        const current = get()
+        const currentSnapshot = getSnapshot(current)
+        const snapshot = useUndoRedoStore.getState().popRedo()
+        if (!snapshot) return
 
-        const state = get()
-        switch (op.type) {
-          case 'add_node':
-            // 重做添加 = 重新添加节点
-            set({ nodes: [...state.nodes, op.node] })
-            break
+        useUndoRedoStore.getState().pushUndo(currentSnapshot)
 
-          case 'remove_node':
-            // 重做删除 = 再次删除节点
-            set({
-              nodes: state.nodes.filter((n) => n.id !== op.node.id),
-              edges: state.edges.filter(
-                (e) => e.source !== op.node.id && e.target !== op.node.id
-              ),
-            })
-            break
-
-          case 'move_node':
-            // 重做移动 = 移动到新位置
-            set({
-              nodes: state.nodes.map((n) =>
-                n.id === op.nodeId
-                  ? { ...n, position: { x: op.to.x, y: op.to.y } }
-                  : n
-              ),
-            })
-            break
-
-          case 'remove_edge':
-            // 重做删除边 = 再次删除边
-            set({
-              edges: state.edges.filter((e) => e.id !== op.edge.id),
-            })
-            break
-
-          case 'add_edge':
-            // 重做添加边 = 重新添加边
-            set({ edges: [...state.edges, op.edge] })
-            break
-
-          case 'batch':
-            for (const subOp of op.operations) {
-              if (subOp.type === 'add_node') {
-                set({ nodes: [...get().nodes, subOp.node] })
-              } else if (subOp.type === 'remove_node') {
-                set({
-                  nodes: get().nodes.filter((n) => n.id !== subOp.node.id),
-                })
-              }
-            }
-            break
-        }
+        const restored = restoreSnapshot(snapshot)
+        set({
+          nodes: restored.nodes,
+          edges: restored.edges,
+          selectedNodeId: null,
+        })
       },
     }),
     { name: 'workflow-store' }

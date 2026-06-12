@@ -12,7 +12,6 @@ import ReactFlow, {
   ReactFlowProvider,
   ReactFlowInstance,
   Connection,
-  addEdge,
   BackgroundVariant,
 } from 'reactflow'
 import 'reactflow/dist/style.css'
@@ -27,14 +26,14 @@ const edgeTypes = { default: WorkflowEdge }
 
 function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void }) {
   const [reactFlowInstance, setReactFlowInstance] = useState<ReactFlowInstance | null>(null)
-  const { nodes, edges, setNodes, setEdges, onNodesChange, onEdgesChange, addBlock, selectNode } =
+  const { nodes, edges, onNodesChange, onEdgesChange, addEdge: storeAddEdge, addBlock, selectNode } =
     useWorkflowStore()
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      setEdges(addEdge({ ...connection, type: 'default', animated: false }, edges))
+      storeAddEdge(connection)
     },
-    [edges, setEdges]
+    [storeAddEdge]
   )
 
   const onDragOver = useCallback((event: React.DragEvent) => {

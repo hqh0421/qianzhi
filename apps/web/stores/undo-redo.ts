@@ -1,78 +1,34 @@
 /**
- * Undo/Redo Zustand Store（参考 Sim stores/undo-redo 简化版）。
- * 记录画布操作栈，支持撤销和重做。
- *
- * 操作类型：
- * - add_node: 添加节点
- * - remove_node: 删除节点（保存完整节点数据）
- * - move_node: 移动节点位置（保存前后坐标）
- * - add_edge: 添加连线
- * - remove_edge: 删除连线（保存完整边数据）
- * - batch: 批量操作（如框选删除）
+ * Undo/Redo Store（纯栈管理，快照模式）。
+ * 只负责管理快照栈，具体恢复逻辑由 workflow store 处理。
  */
 
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type { Node, Edge } from 'reactflow'
 
-// ── 操作类型定义 ──
-
-export interface AddNodeOp {
-  type: 'add_node'
-  node: Node
-}
-
-export interface RemoveNodeOp {
-  type: 'remove_node'
-  node: Node
-  // 删除节点时关联的边
+export interface CanvasSnapshot {
+  nodes: Node[]
   edges: Edge[]
 }
 
-export interface MoveNodeOp {
-  type: 'move_node'
-  nodeId: string
-  from: { x: number; y: number }
-  to: { x: number; y: number }
-}
-
-export interface AddEdgeOp {
-  type: 'add_edge'
-  edge: Edge
-}
-
-export interface RemoveEdgeOp {
-  type: 'remove_edge'
-  edge: Edge
-}
-
-export interface BatchOp {
-  type: 'batch'
-  operations: UndoOperation[]
-}
-
-export type UndoOperation =
-  | AddNodeOp
-  | RemoveNodeOp
-  | MoveNodeOp
-  | AddEdgeOp
-  | RemoveEdgeOp
-  | BatchOp
-
-// ── Store 定义 ──
-
 interface UndoRedoStore {
-  undoStack: UndoOperation[]
-  redoStack: UndoOperation[]
+  undoStack: CanvasSnapshot[]
+  redoStack: CanvasSnapshot[]
   maxStackSize: number
 
-  // Actions
-  push: (operation: UndoOperation) => void
-  undo: () => UndoOperation | null
-  redo: () => UndoOperation | null
-  canUndo: () => boolean
-  canRedo: () => boolean
+  pushUndo: (snapshot: CanvasSnapshot) => void
+  popUndo: () => CanvasSnapshot | null
+  pushRedo: (snapshot: CanvasSnapshot) => void
+  popRedo: () => CanvasSnapshot | null
   clear: () => void
+}
+
+function deepCopySnapshot(s: CanvasSnapshot): CanvasSnapshot {
+  return {
+    nodes: s.nodes.map((n) => ({ ...n, position: { x: n.position.x, y: n.position.y }, data: { ...n.data } })),
+    edges: s.edges.map((e) => ({ ...e })),
+  }
 }
 
 export const useUndoRedoStore = create<UndoRedoStore>()(
@@ -82,38 +38,34 @@ export const useUndoRedoStore = create<UndoRedoStore>()(
       redoStack: [],
       maxStackSize: 50,
 
-      push: (operation) => {
+      pushUndo: (snapshot) => {
         const { undoStack, maxStackSize } = get()
-        const newStack = [...undoStack, operation]
-        // 限制栈大小
+        const copy = deepCopySnapshot(snapshot)
+        const newStack = [...undoStack, copy]
         if (newStack.length > maxStackSize) newStack.shift()
-        set({ undoStack: newStack, redoStack: [] }) // 新操作清空 redo 栈
+        set({ undoStack: newStack })
       },
 
-      undo: () => {
-        const { undoStack, redoStack } = get()
+      popUndo: () => {
+        const { undoStack } = get()
         if (!undoStack.length) return null
-        const op = undoStack[undoStack.length - 1]
-        set({
-          undoStack: undoStack.slice(0, -1),
-          redoStack: [...redoStack, op],
-        })
-        return op
+        const snapshot = undoStack[undoStack.length - 1]
+        set({ undoStack: undoStack.slice(0, -1) })
+        return snapshot
       },
 
-      redo: () => {
-        const { undoStack, redoStack } = get()
+      pushRedo: (snapshot) => {
+        const { redoStack } = get()
+        set({ redoStack: [...redoStack, deepCopySnapshot(snapshot)] })
+      },
+
+      popRedo: () => {
+        const { redoStack } = get()
         if (!redoStack.length) return null
-        const op = redoStack[redoStack.length - 1]
-        set({
-          redoStack: redoStack.slice(0, -1),
-          undoStack: [...undoStack, op],
-        })
-        return op
+        const snapshot = redoStack[redoStack.length - 1]
+        set({ redoStack: redoStack.slice(0, -1) })
+        return snapshot
       },
-
-      canUndo: () => get().undoStack.length > 0,
-      canRedo: () => get().redoStack.length > 0,
 
       clear: () => set({ undoStack: [], redoStack: [] }),
     }),
