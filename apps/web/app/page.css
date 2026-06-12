@@ -7,6 +7,10 @@
   overflow: hidden;
 }
 
+.simShell.sidebarCollapsed {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
 .simSidebar {
   background: #fbfcff;
   border-right: 1px solid #dfe5ee;
@@ -16,12 +20,56 @@
   padding: 16px 10px;
 }
 
+.sidebarCollapsed .simSidebar {
+  align-items: center;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
 .workspacePicker {
   align-items: center;
   display: grid;
   gap: 8px;
   grid-template-columns: 22px minmax(0, 1fr) 16px 22px;
   margin-bottom: 22px;
+}
+
+.sidebarCollapseButton {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #475569;
+  display: inline-flex;
+  height: 24px;
+  justify-content: center;
+  padding: 0;
+  width: 24px;
+}
+
+.sidebarCollapseButton:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
+}
+
+.sidebarCollapsed .workspacePicker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.sidebarCollapsed .workspacePicker span,
+.sidebarCollapsed .workspacePicker > svg,
+.sidebarCollapsed .sidebarGroup > span,
+.sidebarCollapsed .sidebarGroup p,
+.sidebarCollapsed .groupHeader > span,
+.sidebarCollapsed .workflowItem,
+.sidebarCollapsed .sidebarNav button span,
+.sidebarCollapsed .sidebarGroup button span,
+.sidebarCollapsed .sidebarFooter button span,
+.sidebarCollapsed .sidebarFooter a span {
+  display: none;
 }
 
 .workspaceIcon {
@@ -92,6 +140,41 @@
   text-align: left;
 }
 
+.sidebarCollapsed .sidebarNav,
+.sidebarCollapsed .sidebarGroup,
+.sidebarCollapsed .sidebarFooter {
+  align-items: center;
+  width: 100%;
+}
+
+.sidebarCollapsed .sidebarNav button,
+.sidebarCollapsed .sidebarGroup button,
+.sidebarCollapsed .sidebarFooter button,
+.sidebarCollapsed .sidebarFooter a {
+  justify-content: center;
+  padding: 0;
+  width: 40px;
+}
+
+.sidebarCollapsed .groupHeader {
+  justify-content: center;
+  width: 100%;
+}
+
+.sidebarCollapsed .groupHeader div {
+  gap: 4px;
+}
+
+.sidebarCollapsed .workflowListRow {
+  display: flex;
+  justify-content: center;
+  width: 40px;
+}
+
+.sidebarCollapsed .workflowMenuButton {
+  display: none;
+}
+
 .sidebarNav button.active,
 .sidebarGroup button.active,
 .sidebarNav button:hover,
@@ -119,8 +202,101 @@
   gap: 10px;
 }
 
+.groupHeader button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #475569;
+  display: inline-flex;
+  height: 26px;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0;
+  width: 26px;
+}
+
+.groupHeader button:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
+}
+
+.workflowListRow {
+  align-items: center;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  min-height: 36px;
+  position: relative;
+}
+
+.workflowListRow.active,
+.workflowListRow:hover {
+  background: #eef3fb;
+}
+
+.workflowListRow.active .workflowItem {
+  color: #0f3f9c;
+  font-weight: 700;
+}
+
 .workflowItem {
+  background: transparent !important;
   justify-content: flex-start;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflowMenuButton {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #64748b;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0;
+  width: 28px;
+}
+
+.workflowMenuButton:hover {
+  background: #e2e8f0;
+  color: #0f3f9c;
+}
+
+.workflowMenu {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
+  display: grid;
+  gap: 2px;
+  min-width: 104px;
+  padding: 5px;
+  position: absolute;
+  right: 4px;
+  top: 32px;
+  z-index: 10;
+}
+
+.workflowMenu button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #334155;
+  font-size: 13px;
+  min-height: 30px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.workflowMenu button:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
 }
 
 .sidebarFooter {
@@ -139,6 +315,102 @@
   display: grid;
   grid-template-rows: minmax(0, 1fr) 258px;
   min-width: 0;
+  overflow: hidden;
+}
+
+.workflowMainGrid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.workflowMainGrid.blockLibraryCollapsed {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.blockLibraryPane {
+  background: #fbfcff;
+  border-right: 1px solid #dfe5ee;
+  min-height: 0;
+  overflow: auto;
+}
+
+.blockLibraryCollapsed .blockLibraryPane {
+  overflow: hidden;
+}
+
+.panelSectionHeader {
+  align-items: center;
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 14px;
+}
+
+.panelSectionHeader button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #64748b;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.panelSectionHeader button:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
+}
+
+.blockLibraryCollapsed .panelSectionHeader {
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px;
+}
+
+.blockLibraryCollapsed .panelSectionHeader div {
+  display: none;
+}
+
+.blockLibraryCollapsed .panelSectionHeader button {
+  transform: rotate(180deg);
+}
+
+.blockLibraryBody {
+  min-height: 0;
+}
+
+.blockLibraryCollapsed .blockLibraryBody {
+  display: none;
+}
+
+.panelSectionHeader div {
+  display: grid;
+  gap: 2px;
+}
+
+.panelSectionHeader strong {
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.panelSectionHeader span {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.reactFlowCanvasPane {
+  background: #fff;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .workflowCanvasArea {
@@ -252,19 +524,72 @@
   stroke-width: 2;
 }
 
+.edgePath.preview {
+  stroke: #94a3b8;
+  stroke-dasharray: 6 5;
+}
+
+.edgePath.selected {
+  stroke: #2563eb;
+}
+
+.edgeHit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+.edgeHit.selected {
+  stroke: rgba(37, 99, 235, 0.12);
+}
+
 .simNode {
   background: #fff;
   border: 1px solid #dfe5ee;
   border-radius: 6px;
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.07);
+  cursor: grab;
   min-height: 78px;
   padding: 9px;
   position: absolute;
   width: 150px;
 }
 
+.simNode:active {
+  cursor: grabbing;
+}
+
 .simNode.selected {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14), 0 10px 26px rgba(15, 23, 42, 0.09);
+}
+
+.nodePort {
+  background: #fff;
+  border: 2px solid #94a3b8;
+  border-radius: 999px;
+  height: 12px;
+  padding: 0;
+  position: absolute;
+  top: 34px;
+  width: 12px;
+  z-index: 6;
+}
+
+.nodePort:hover,
+.nodePort.connecting {
+  background: #2563eb;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
+}
+
+.inputPort {
+  left: -7px;
+}
+
+.outputPort {
+  right: -7px;
 }
 
 .selectionBox {
@@ -295,6 +620,68 @@
 
 .nodeHead strong {
   font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nodeActions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.nodeActions button {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  color: #475569;
+  display: flex;
+  height: 20px;
+  justify-content: center;
+  padding: 0;
+  width: 20px;
+}
+
+.nodeActions button:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
+}
+
+.nodeMenu {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
+  display: grid;
+  gap: 2px;
+  min-width: 110px;
+  padding: 5px;
+  position: absolute;
+  right: 8px;
+  top: 34px;
+  z-index: 8;
+}
+
+.nodeMenu button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #334155;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  text-align: left;
+}
+
+.nodeMenu button:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
 }
 
 .simNode dl {
@@ -502,12 +889,43 @@
 
 .copilotPane {
   background: #fff;
-  border: 1px solid #dfe5ee;
-  border-radius: 0 10px 10px 0;
+  border-left: 1px solid #dfe5ee;
   display: grid;
-  grid-template-rows: 72px 52px minmax(0, 1fr);
-  margin: 10px 10px 10px 0;
+  grid-template-rows: 48px minmax(0, 1fr);
+  height: 100vh;
   min-width: 0;
+  overflow: hidden;
+}
+
+.rightPanelHeader {
+  align-items: end;
+  border-bottom: 1px solid #dfe5ee;
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px 0;
+}
+
+.rightPanelHeader button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px 7px 0 0;
+  color: #475569;
+  font-size: 14px;
+  height: 36px;
+  padding: 0 12px;
+}
+
+.rightPanelHeader button.active {
+  background: #fff;
+  border-color: #dfe5ee;
+  border-bottom-color: #fff;
+  color: #0f3f9c;
+  font-weight: 700;
+}
+
+.rightPanelBody {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .copilotTopActions {
@@ -568,6 +986,7 @@
 .copilotContent {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
   min-height: 0;
 }
 
@@ -669,6 +1088,7 @@ textarea {
 
 .toolbarContent,
 .editorContent {
+  height: 100%;
   overflow: auto;
   padding: 14px;
 }
@@ -685,7 +1105,7 @@ textarea {
 
 .pluginGrid {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pluginGrid button,
@@ -697,6 +1117,20 @@ textarea {
   gap: 6px;
   padding: 10px;
   text-align: left;
+}
+
+.pluginGrid button {
+  align-items: center;
+  grid-template-columns: 28px minmax(0, 1fr);
+  min-height: 42px;
+  padding: 7px 9px;
+}
+
+.pluginGrid button strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pluginGrid span,
@@ -728,6 +1162,176 @@ textarea {
   overflow: auto;
   padding: 12px;
   white-space: pre-wrap;
+}
+
+.nodeConfigHeader {
+  align-items: center;
+  border-bottom: 1px solid #e5e7eb;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  padding-bottom: 12px;
+}
+
+.nodeConfigHeader > span {
+  align-items: center;
+  border-radius: 8px;
+  color: #fff;
+  display: flex;
+  height: 32px;
+  justify-content: center;
+  width: 32px;
+}
+
+.edgeBadge {
+  background: #2563eb;
+}
+
+.nodeConfigHeader h3 {
+  font-size: 18px;
+  margin: 0;
+}
+
+.nodeConfigHeader small {
+  color: #64748b;
+}
+
+.nodeConfigTabs {
+  border-bottom: 1px solid #e5e7eb;
+  display: flex;
+  gap: 18px;
+  margin: 12px 0;
+}
+
+.nodeConfigTabs button {
+  background: transparent;
+  border: 0;
+  color: #64748b;
+  font-weight: 700;
+  min-height: 34px;
+  padding: 0;
+}
+
+.nodeConfigTabs button.active {
+  border-bottom: 2px solid #2563eb;
+  color: #0f3f9c;
+}
+
+.nodeConfigForm {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 22px;
+}
+
+.nodeRelationSection {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+}
+
+.nodeRelationSection strong {
+  color: #334155;
+  font-size: 13px;
+}
+
+.nodeRelationSection summary {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #475569;
+  cursor: pointer;
+  font-size: 12px;
+  list-style: none;
+  padding: 9px 10px;
+}
+
+.nodeRelationSection summary::-webkit-details-marker {
+  display: none;
+}
+
+.nodeRelationSection summary::before {
+  color: #94a3b8;
+  content: '+';
+  display: inline-block;
+  font-weight: 800;
+  margin-right: 8px;
+}
+
+.nodeRelationSection details[open] summary {
+  border-color: #bfdbfe;
+  color: #0f3f9c;
+}
+
+.quickAddRow {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 8px;
+}
+
+.quickAddRow button {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 7px;
+  color: #334155;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 5px;
+  justify-content: center;
+  min-height: 30px;
+  overflow: hidden;
+  padding: 0 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quickAddRow button:hover {
+  background: #eef3fb;
+  color: #0f3f9c;
+}
+
+.nodeConfigForm label {
+  color: #334155;
+  display: grid;
+  font-size: 13px;
+  font-weight: 800;
+  gap: 7px;
+}
+
+.nodeConfigForm input,
+.nodeConfigForm textarea {
+  background: #f8fafc;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #0f172a;
+  font: inherit;
+  padding: 10px;
+  resize: vertical;
+}
+
+.dangerButton {
+  align-items: center;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 8px;
+  color: #c2410c;
+  display: inline-flex;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.dangerButton:hover {
+  background: #ffedd5;
+}
+
+.nodeConfigForm pre {
+  margin: 0;
 }
 
 .modulePage {
@@ -882,9 +1486,14 @@ textarea {
     grid-template-rows: 520px 258px;
   }
 
+  .workflowMainGrid {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
   .copilotPane {
-    border-radius: 10px;
-    margin: 0 10px 10px;
+    border-left: 0;
+    border-top: 1px solid #dfe5ee;
+    height: auto;
     min-height: 620px;
   }
 }

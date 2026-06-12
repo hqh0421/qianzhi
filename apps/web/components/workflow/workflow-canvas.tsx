@@ -5,11 +5,10 @@
  * 基于 React Flow，集成 Zustand store 的节点和连线。
  */
 
-import { useCallback, useRef } from 'react'
+import { useCallback, useState } from 'react'
 import ReactFlow, {
   Background,
   Controls,
-  MiniMap,
   ReactFlowProvider,
   ReactFlowInstance,
   Connection,
@@ -26,8 +25,8 @@ import { WorkflowEdge } from './workflow-edge'
 const nodeTypes = { 'workflow-block': WorkflowBlock }
 const edgeTypes = { default: WorkflowEdge }
 
-function CanvasInner() {
-  const reactFlowWrapper = useRef<HTMLDivElement>(null)
+function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void }) {
+  const [reactFlowInstance, setReactFlowInstance] = useState<ReactFlowInstance | null>(null)
   const { nodes, edges, setNodes, setEdges, onNodesChange, onEdgesChange, addBlock, selectNode } =
     useWorkflowStore()
 
@@ -47,10 +46,7 @@ function CanvasInner() {
     (event: React.DragEvent) => {
       event.preventDefault()
       const type = event.dataTransfer.getData('application/reactflow')
-      if (!type) return
-
-      const reactFlowInstance = (reactFlowWrapper.current as any)?.__reactFlowInstance as ReactFlowInstance
-      if (!reactFlowInstance) return
+      if (!type || !reactFlowInstance) return
 
       const position = reactFlowInstance.screenToFlowPosition({
         x: event.clientX,
@@ -59,14 +55,15 @@ function CanvasInner() {
 
       addBlock(type, position)
     },
-    [addBlock]
+    [addBlock, reactFlowInstance]
   )
 
   const onNodeClick = useCallback(
     (_: React.MouseEvent, node: { id: string }) => {
       selectNode(node.id)
+      onNodeSelect?.(node.id)
     },
-    [selectNode]
+    [onNodeSelect, selectNode]
   )
 
   const onPaneClick = useCallback(() => {
@@ -74,7 +71,7 @@ function CanvasInner() {
   }, [selectNode])
 
   return (
-    <div ref={reactFlowWrapper} style={{ width: '100%', height: '100%' }}>
+    <div style={{ width: '100%', height: '100%' }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -84,30 +81,26 @@ function CanvasInner() {
         onDragOver={onDragOver}
         onDrop={onDrop}
         onNodeClick={onNodeClick}
+        onInit={setReactFlowInstance}
         onPaneClick={onPaneClick}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         fitView
+        proOptions={{ hideAttribution: true }}
         deleteKeyCode="Delete"
         defaultEdgeOptions={{ type: 'default', animated: false }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#e5e7eb" />
         <Controls />
-        <MiniMap
-          nodeStrokeWidth={3}
-          zoomable
-          pannable
-          style={{ border: '1px solid #e5e7eb', borderRadius: 8 }}
-        />
       </ReactFlow>
     </div>
   )
 }
 
-export function WorkflowCanvas() {
+export function WorkflowCanvas({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void }) {
   return (
     <ReactFlowProvider>
-      <CanvasInner />
+      <CanvasInner onNodeSelect={onNodeSelect} />
     </ReactFlowProvider>
   )
 }

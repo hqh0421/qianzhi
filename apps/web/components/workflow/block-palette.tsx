@@ -6,6 +6,7 @@
  */
 
 import { getAllBlocks } from '@/blocks/registry'
+import { useWorkflowStore } from '@/stores/workflow'
 
 const ICONS: Record<string, string> = {
   brain: '\u{1F9E0}',
@@ -22,6 +23,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 export function BlockPalette() {
   const blocks = getAllBlocks()
+  const addBlock = useWorkflowStore((state) => state.addBlock)
 
   const grouped = blocks.reduce(
     (acc, block) => {
@@ -35,6 +37,13 @@ export function BlockPalette() {
   const onDragStart = (event: React.DragEvent, blockType: string) => {
     event.dataTransfer.setData('application/reactflow', blockType)
     event.dataTransfer.effectAllowed = 'move'
+  }
+
+  const onAddBlock = (blockType: string) => {
+    addBlock(blockType, {
+      x: 140 + Math.random() * 160,
+      y: 120 + Math.random() * 120,
+    })
   }
 
   return (
@@ -51,6 +60,7 @@ export function BlockPalette() {
               <div
                 key={block.type}
                 draggable
+                onClick={() => onAddBlock(block.type)}
                 onDragStart={(e) => onDragStart(e, block.type)}
                 style={{
                   display: 'flex',
@@ -68,9 +78,8 @@ export function BlockPalette() {
                 onMouseLeave={(e) => (e.currentTarget.style.background = `${block.color}08`)}
               >
                 <span>{ICONS[block.icon] ?? '\u{1F4E6}'}</span>
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 500, color: '#1f2937' }}>{block.name}</div>
-                  <div style={{ color: '#9ca3af', fontSize: 11 }}>{block.description}</div>
                 </div>
               </div>
             ))}

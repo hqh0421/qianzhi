@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useState } from 'react'
+import type { Edge, Node } from 'reactflow'
 import {
   Bot,
   ChevronDown,
@@ -22,12 +23,15 @@ import {
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import type { WorkflowDefinition, WorkflowRun } from '@/lib/workflows'
+import { getBlock } from '@/blocks/registry'
+import { useWorkflowStore } from '@/stores/workflow'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
 import { AgentsModule } from '@/components/workspace/agents-module'
 import { IntegrationsModule } from '@/components/workspace/integrations-module'
 import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
+import { BlockPalette } from '@/components/workflow/block-palette'
 import { NodePanel } from '@/components/workflow/node-panel'
 import './page.css'
 
@@ -46,6 +50,12 @@ export default function HomePage() {
   // ── Module navigation ──
   const [activeModule, setActiveModule] = useState<WorkspaceModule>('workflow')
   const [terminalTab, setTerminalTab] = useState<'logs' | 'output' | 'input'>('logs')
+  const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+  const [isBlockLibraryCollapsed, setIsBlockLibraryCollapsed] = useState(false)
+  const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
+  const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
+  const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
 
   // ── Workflow state ──
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([])
@@ -72,6 +82,43 @@ export default function HomePage() {
   )
 
   useEffect(() => { void loadWorkflows() }, [])
+
+  useEffect(() => {
+    if (!workflow) {
+      setCanvasNodes([])
+      setCanvasEdges([])
+      return
+    }
+
+    const nodes: Node[] = workflow.nodes.map((node) => {
+      const blockType = toBlockType(node.type)
+      const block = getBlock(blockType)
+      return {
+        id: node.id,
+        type: 'workflow-block',
+        position: node.position,
+        data: {
+          blockType,
+          name: node.title,
+          color: block?.color ?? '#6366f1',
+          icon: block?.icon ?? 'brain',
+          subBlockValues: node.config,
+          enabled: true,
+        },
+      }
+    })
+
+    const edges: Edge[] = workflow.edges.map((edge) => ({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      type: 'default',
+    }))
+
+    setWorkflowName(workflow.name)
+    setCanvasNodes(nodes)
+    setCanvasEdges(edges)
+  }, [setCanvasEdges, setCanvasNodes, setWorkflowName, workflow])
 
   // ── Workflow actions ──
   async function loadWorkflows() {
@@ -126,6 +173,12 @@ export default function HomePage() {
     return { id: `wf_${Date.now()}`, name, description: '手动创建的空白画布。', prompt: '', nodes: [], edges: [], createdAt: now, updatedAt: now }
   }
 
+  function toBlockType(type: string) {
+    if (type === 'llm' || type === 'condition' || type === 'code') return type
+    if (type === 'http' || type === 'tool' || type === 'webhook') return 'api'
+    return 'llm'
+  }
+
   function createNewWorkflow() {
     const next = createBlankWorkflow(`空白工作流 ${workflows.length + 1}`)
     setWorkflows((c) => [next, ...c])
@@ -176,31 +229,33 @@ export default function HomePage() {
 
   // ── Render ──
   return (
-    <main className="simShell">
+    <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}`}>
       {/* ── 左侧导航 ── */}
       <aside className="simSidebar">
         <div className="workspacePicker">
           <div className="workspaceIcon">千</div>
           <span>千智企业工作台</span>
           <ChevronDown size={15} />
-          <PanelLeft className="collapseIcon" size={17} />
+          <button className="sidebarCollapseButton" onClick={() => setIsSidebarCollapsed((value) => !value)} title={isSidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'} type="button">
+            <PanelLeft className="collapseIcon" size={17} />
+          </button>
         </div>
 
         <nav className="sidebarNav">
-          <button className={activeModule === 'workflow' ? 'active' : ''} onClick={() => setActiveModule('workflow')} type="button"><Home size={17} />工作流</button>
-          <button className={activeModule === 'agents' ? 'active' : ''} onClick={() => setActiveModule('agents')} type="button"><Bot size={17} />智能体</button>
-          <button type="button"><Search size={17} />全局搜索</button>
+          <button className={activeModule === 'workflow' ? 'active' : ''} onClick={() => setActiveModule('workflow')} title="工作流" type="button"><Home size={17} /><span>工作流</span></button>
+          <button className={activeModule === 'agents' ? 'active' : ''} onClick={() => setActiveModule('agents')} title="智能体" type="button"><Bot size={17} /><span>智能体</span></button>
+          <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
         </nav>
 
-        <div className="sidebarGroup"><span>协作</span><button type="button"><MessageSquare size={17} />对话记录</button><p>暂无团队会话</p></div>
+        <div className="sidebarGroup"><span>协作</span><button title="对话记录" type="button"><MessageSquare size={17} /><span>对话记录</span></button><p>暂无团队会话</p></div>
 
         <div className="sidebarGroup">
           <span>资源</span>
-          <button type="button"><Table2 size={17} />数据表</button>
-          <button type="button"><Files size={17} />文件库</button>
-          <button type="button"><Database size={17} />知识库</button>
-          <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} type="button"><Wrench size={17} />集成插件</button>
-          <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} type="button"><Logs size={17} />运行日志</button>
+          <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
+          <button title="文件库" type="button"><Files size={17} /><span>文件库</span></button>
+          <button title="知识库" type="button"><Database size={17} /><span>知识库</span></button>
+          <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} title="集成插件" type="button"><Wrench size={17} /><span>集成插件</span></button>
+          <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
         </div>
 
         <div className="sidebarGroup workflowsGroup">
@@ -227,38 +282,62 @@ export default function HomePage() {
         </div>
 
         <div className="sidebarFooter">
-          <button type="button"><HelpCircle size={17} />帮助中心</button>
-          <Link href="/settings/models"><Settings size={17} />模型配置</Link>
+          <button title="帮助中心" type="button"><HelpCircle size={17} /><span>帮助中心</span></button>
+          <Link href="/settings/models" title="模型配置"><Settings size={17} /><span>模型配置</span></Link>
         </div>
       </aside>
 
       {/* ── 内容区 ── */}
       {activeModule === 'workflow' && (
-        <div className="canvasPane">
-          {/* ReactFlow 画布 + Block面板 + 节点配置 */}
-          <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-            <div style={{ flex: 1 }}><WorkflowCanvas /></div>
-            <div style={{ width: 280, borderLeft: '1px solid #e5e7eb', overflow: 'auto', flexShrink: 0 }}><NodePanel /></div>
-          </div>
-          {/* 右侧 Copilot */}
-          <aside className="copilotPane">
-            <CopilotPanel
-              workflow={workflow}
-              workflowPrompt={workflowPrompt}
-              workflowError={workflowError}
-              isGeneratingWorkflow={isGeneratingWorkflow}
-              onGenerateWorkflow={generateWorkflow}
-              onWorkflowPromptChange={setWorkflowPrompt}
+        <div className="workflowStudio">
+          <div className="canvasPane">
+            <div className={`workflowMainGrid${isBlockLibraryCollapsed ? ' blockLibraryCollapsed' : ''}`}>
+              <aside className="blockLibraryPane">
+                <div className="panelSectionHeader">
+                  <div>
+                    <strong>节点库</strong>
+                    <span>拖到画布或点击添加</span>
+                  </div>
+                  <button onClick={() => setIsBlockLibraryCollapsed((value) => !value)} title={isBlockLibraryCollapsed ? '展开节点库' : '折叠节点库'} type="button">
+                    <PanelLeft size={16} />
+                  </button>
+                </div>
+                <div className="blockLibraryBody">
+                  <BlockPalette />
+                </div>
+              </aside>
+              <section className="reactFlowCanvasPane">
+                <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
+              </section>
+            </div>
+            <TerminalPanel
+              terminalTab={terminalTab}
+              workflowInput={workflowInput}
+              workflowRun={workflowRun}
+              onTerminalTabChange={setTerminalTab}
+              onWorkflowInputChange={setWorkflowInput}
             />
+          </div>
+          <aside className="copilotPane">
+            <div className="rightPanelHeader">
+              <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>
+              <button className={rightTab === 'config' ? 'active' : ''} onClick={() => setRightTab('config')} type="button">配置</button>
+            </div>
+            <div className="rightPanelBody">
+              {rightTab === 'copilot' ? (
+                <CopilotPanel
+                  workflow={workflow}
+                  workflowPrompt={workflowPrompt}
+                  workflowError={workflowError}
+                  isGeneratingWorkflow={isGeneratingWorkflow}
+                  onGenerateWorkflow={generateWorkflow}
+                  onWorkflowPromptChange={setWorkflowPrompt}
+                />
+              ) : (
+                <NodePanel />
+              )}
+            </div>
           </aside>
-          {/* 底部终端 */}
-          <TerminalPanel
-            terminalTab={terminalTab}
-            workflowInput={workflowInput}
-            workflowRun={workflowRun}
-            onTerminalTabChange={setTerminalTab}
-            onWorkflowInputChange={setWorkflowInput}
-          />
         </div>
       )}
 

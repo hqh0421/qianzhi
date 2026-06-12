@@ -1,6 +1,6 @@
 # 千智项目进度台账
 
-更新时间：2026-06-11
+更新时间：2026-06-12
 
 ## 当前阶段
 
@@ -37,6 +37,41 @@
 | Docker 基础设施 | 已规划 nginx、web、api、worker、PostgreSQL、Redis 六服务 | `docker/docker-compose.yaml`, `docker/nginx/nginx.conf` |
 | 本地启动脚本 | 一键启停（Docker db/redis + 后端 + 前端） | `dev.ps1`, `dev-stop.ps1` |
 | 日志系统 | 按服务分文件（api/service/model/db + error.log），北京时间 | `backend/app/libs/logging.py` |
+
+## 现有 UI 与 Sim 组件复用评估
+
+结论：当前千智 UI 已经接近 Sim 的工作台信息架构，但仍是单文件原型实现。后续不建议继续在 `apps/web/app/page.tsx` 里堆功能，应按 Sim 的模块边界拆分，并选择性迁移可复用组件。
+
+### 当前 UI 对比
+
+| 模块 | Sim 现状 | 千智现状 | 差距判断 |
+| :--- | :--- | :--- | :--- |
+| 工作台布局 | `workspace/[workspaceId]/w/[workflowId]` 下按 action-bar、workflow-controls、workflow-block、workflow-edge、panel 等模块拆分 | 已有左侧导航、中央画布、右侧 Copilot/配置、底部日志，主要集中在 `apps/web/app/page.tsx` | 视觉框架接近，但工程结构需要拆分 |
+| 画布引擎 | 基于 React Flow，节点、边、选择、视口、拖拽、连线由成熟库承接 | 当前用自研 SVG/DOM 实现拖拽、缩放、连线、选中和删除 | MVP 可用，但生产化建议切到 React Flow |
+| 节点系统 | `blocks/registry.ts` + `blocks/types.ts` 管理大量 block、subBlock、工具和触发器 | 当前节点库是前端硬编码的轻量节点 | 可迁移类型设计，不宜直接全量搬 registry |
+| 右侧配置面板 | `components/panel` 下按 editor、sub-block、工具输入等拆分，支持复杂表单 | 当前面板能展示节点/连线基础信息，配置表单还不完整 | 需要参考 Sim 的 subBlock schema 化思路 |
+| 状态管理 | `stores/workflows`、`stores/canvas-mode`、`stores/undo-redo` 等 Zustand store | 当前主要是 React `useState` | 需要优先引入 Zustand 分层 store |
+| Copilot | API、聊天、流式、任务状态、工作流修改链路完整 | 当前已有 AI 生成工作流 demo，但未形成完整操作协议 | 先参考协议设计，不能直接搬后端逻辑 |
+| UI 基础组件 | `components/ui`、`components/emcn`、icons 体系完整 | 当前主要使用自写 CSS 和 lucide 图标 | Button/Input/Select/Dropdown 可选择性迁移或重建 |
+
+### 组件复用优先级
+
+| 复用级别 | Sim 目录/模块 | 处理方式 | 原因 |
+| :--- | :--- | :--- | :--- |
+| 可直接参考/局部迁移 | `apps/sim/components/ui/*`、`apps/sim/components/emcn/icons/*` | 挑 Button、Select、Dropdown、Tooltip、图标封装等低业务组件迁移或按同样 API 重写 | 业务耦合低，能快速统一 UI 质感 |
+| 改造后迁移 | `app/workspace/[workspaceId]/w/[workflowId]/components/workflow-controls`、`canvas-menu`、`action-bar` | 保留交互布局，替换为千智的路由、状态和中文文案 | 工具栏/菜单体验成熟，但依赖 Sim store |
+| 改造后迁移 | `app/workspace/[workspaceId]/w/[workflowId]/components/panel` | 参考面板结构和 subBlock 渲染方式，先做千智自己的节点 schema | Sim 面板强依赖 block registry、credential、workspace 权限 |
+| 只参考，不直接搬 | `stores/workflows/*`、`stores/undo-redo/*` | 参考 store 分层、undo/redo operation 设计，按千智数据模型重写 | Sim 数据结构很重，直接搬会绑定其 block/edge/权限模型 |
+| 只参考，不直接搬 | `blocks/registry.ts`、`blocks/blocks/*` | 先抽 LLM、条件、代码、HTTP、知识检索、直接回复 6 类核心节点 | Sim 节点数量大，直接搬会引入大量工具依赖和授权逻辑 |
+| 只参考，不直接搬 | `app/api/copilot/*`、`lib/copilot/*` | 参考流式事件、消息持久化、工作流修改意图协议 | 当前后端是 FastAPI，不能直接迁移 Next Route Handler |
+
+### 前端重构建议
+
+1. 先把当前 `page.tsx` 拆成 `components/workbench`、`components/workflow-canvas`、`components/workflow-panel`、`components/copilot-panel`、`stores/workflow`。
+2. 引入 Zustand，建立 `workflowStore`、`canvasStore`、`selectionStore`、`executionStore`，再考虑 undo/redo。
+3. 画布层优先切 React Flow；节点、边、视口、框选、连线、快捷键交给库处理。
+4. 节点配置走 schema 驱动，参考 Sim 的 `SubBlockConfig`，但字段命名和后端协议使用千智自己的模型。
+5. UI 低层组件可以先复用 Sim 的视觉尺寸和交互习惯，但中文企业版文案、颜色和信息密度按千智调整。
 
 ## Sim 对标分析：前端功能差距
 
