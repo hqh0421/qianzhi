@@ -411,6 +411,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  position: relative;
 }
 
 .workflowCanvasArea {
@@ -891,7 +892,7 @@
   background: #fff;
   border-left: 1px solid #dfe5ee;
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-rows: 56px 48px minmax(0, 1fr);
   height: 100vh;
   min-width: 0;
   overflow: hidden;
@@ -928,19 +929,75 @@
   overflow: hidden;
 }
 
-.copilotTopActions {
+/* ── 画布工具栏（撤销/重做）── */
+.canvasToolbar {
   align-items: center;
   display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+}
+
+.canvasToolbarButton {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  height: 28px;
+  justify-content: center;
+  transition: all 0.15s ease;
+  width: 28px;
+}
+
+.canvasToolbarButton:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.canvasToolbarButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.copilotTopActions {
+  align-items: center;
+  border-bottom: 1px solid #edf2f7;
+  display: grid;
   gap: 8px;
-  padding: 18px 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  min-width: 0;
+  padding: 8px 12px;
 }
 
 .copilotTopActions button,
 .rightTabs button {
+  align-items: center;
   border: 1px solid #dfe5ee;
   border-radius: 7px;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+  justify-content: center;
   min-height: 36px;
+  min-width: 0;
+  overflow: hidden;
   padding: 0 11px;
+  white-space: nowrap;
+}
+
+.copilotTopActions button {
+  width: 100%;
+}
+
+.copilotTopActions button svg {
+  flex: 0 0 auto;
 }
 
 .copilotTopActions button:not(.deployButton):not(.runButton),
@@ -957,7 +1014,8 @@
   display: inline-flex;
   font-weight: 700;
   gap: 6px;
-  margin-left: auto;
+  margin-left: 0;
+  min-width: 116px;
 }
 
 .runButton {
@@ -1624,6 +1682,65 @@ textarea {
   margin: 0;
 }
 
+.nodeQuickActions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.nodeActionButton {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  color: #334155;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 700;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+.nodeActionButton.primary {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+.nodeActionButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.nodeLastRunPreview {
+  display: grid;
+  gap: 8px;
+}
+
+.nodeLastRunPreview > span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.nodeLastRunPreview pre {
+  background: #f8fafc;
+  border: 1px solid #edf2f7;
+  border-radius: 8px;
+  color: #334155;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+  max-height: 180px;
+  min-height: 90px;
+  overflow: auto;
+  padding: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .nodeForm {
   display: grid;
   gap: 12px;
@@ -1669,6 +1786,134 @@ textarea {
 .nodeField textarea {
   line-height: 1.55;
   resize: vertical;
+}
+
+/* ── 变量选择器 ── */
+.variableSelector {
+  position: relative;
+  width: 100%;
+}
+
+.variableSelectorInput {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  display: flex;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.variableSelectorInput:focus-within {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.12);
+}
+
+.variableIcon {
+  color: #6366f1;
+  flex-shrink: 0;
+}
+
+.variableSelectorInput input {
+  background: transparent;
+  border: none;
+  flex: 1;
+  font-size: 13px;
+  min-width: 0;
+  outline: none;
+  padding: 8px 0;
+}
+
+.variableSelectorToggle {
+  align-items: center;
+  background: none;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  flex-shrink: 0;
+  padding: 4px;
+}
+
+.variableSelectorToggle:hover {
+  color: #64748b;
+}
+
+.variableSelectorDropdown {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  left: 0;
+  margin-top: 4px;
+  max-height: 240px;
+  overflow: hidden;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 50;
+}
+
+.variableSelectorFilter {
+  border-bottom: 1px solid #f1f5f9;
+  padding: 8px;
+}
+
+.variableSelectorFilter input {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 12px;
+  outline: none;
+  padding: 6px 8px;
+  width: 100%;
+}
+
+.variableSelectorFilter input:focus {
+  border-color: #6366f1;
+}
+
+.variableSelectorList {
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.variableSelectorItem {
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+.variableSelectorItem:hover {
+  background: #f0f5ff;
+}
+
+.variableSelectorItemLabel {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.variableSelectorItemRef {
+  color: #6366f1;
+  font-family: Consolas, Monaco, monospace;
+  font-size: 11px;
+}
+
+.variableSelectorEmpty {
+  color: #94a3b8;
+  font-size: 12px;
+  padding: 16px;
+  text-align: center;
 }
 
 .codeTextarea {

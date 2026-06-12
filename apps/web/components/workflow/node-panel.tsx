@@ -8,6 +8,7 @@
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
+import { VariableSelector } from './variable-selector'
 
 type VariableItem = {
   id: string
@@ -24,7 +25,17 @@ const VARIABLE_TYPES = [
   { label: '文件', value: 'file' },
 ]
 
-export function NodePanel() {
+export function NodePanel({
+  isRunningNode = false,
+  lastStepOutput = null,
+  onDebugNode,
+  onRunNode,
+}: {
+  isRunningNode?: boolean
+  lastStepOutput?: string | null
+  onDebugNode?: () => void
+  onRunNode?: () => void
+}) {
   const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
 
   if (!selectedNodeId) {
@@ -75,6 +86,22 @@ export function NodePanel() {
           />
           启用
         </label>
+      </div>
+
+      <div className="nodePanelSection">
+        <h3>调试</h3>
+        <div className="nodeQuickActions">
+          <button className="nodeActionButton" disabled={!onDebugNode || isRunningNode} onClick={onDebugNode} type="button">
+            {isRunningNode ? '调试中...' : '调试当前节点'}
+          </button>
+          <button className="nodeActionButton primary" disabled={!onRunNode || isRunningNode} onClick={onRunNode} type="button">
+            {isRunningNode ? '执行中...' : '执行当前节点'}
+          </button>
+        </div>
+        <div className="nodeLastRunPreview">
+          <span>上次结果</span>
+          <pre>{lastStepOutput || '当前节点还没有运行记录。'}</pre>
+        </div>
       </div>
 
       <div className="nodePanelSection">
@@ -161,6 +188,16 @@ function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value:
         <span />
         {value ? '已开启' : '已关闭'}
       </button>
+    )
+  }
+
+  if (subBlock.type === 'variable') {
+    return (
+      <VariableSelector
+        value={stringValue(value)}
+        onChange={onChange}
+        placeholder={subBlock.placeholder}
+      />
     )
   }
 

@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
   Bot,
+  Bug,
   ChevronDown,
   Database,
   Files,
@@ -14,6 +15,7 @@ import {
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
+  Play,
   Plus,
   Search,
   Settings,
@@ -25,6 +27,7 @@ import { agents } from '@/lib/agents'
 import type { WorkflowDefinition, WorkflowRun } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
+import { useUndoRedoStore } from '@/stores/undo-redo'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
 import { AgentsModule } from '@/components/workspace/agents-module'
@@ -33,6 +36,7 @@ import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
 import { BlockPalette } from '@/components/workflow/block-palette'
 import { NodePanel } from '@/components/workflow/node-panel'
+import { CanvasToolbar } from '@/components/workflow/canvas-toolbar'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs'
@@ -56,6 +60,7 @@ export default function HomePage() {
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
   const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
+  const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
   const canvasNodes = useWorkflowStore((state) => state.nodes)
   const canvasEdges = useWorkflowStore((state) => state.edges)
 
@@ -67,6 +72,8 @@ export default function HomePage() {
   const [workflowInput, setWorkflowInput] = useState('客户来源=官网表单；意向阈值=高；通知人=销售主管')
   const [workflowRun, setWorkflowRun] = useState<WorkflowRun | null>(null)
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
+  const [isRunningWorkflow, setIsRunningWorkflow] = useState(false)
+  const [isRunningNode, setIsRunningNode] = useState(false)
   const [workflowError, setWorkflowError] = useState('')
 
   // ── Agent state ──
@@ -77,6 +84,12 @@ export default function HomePage() {
   const [agentRuns, setAgentRuns] = useState<AgentRun[]>([])
   const [isRunningAgent, setIsRunningAgent] = useState(false)
   const [agentError, setAgentError] = useState('')
+
+  // ── Undo/Redo ──
+  const undoStack = useUndoRedoStore((s) => s.undoStack)
+  const redoStack = useUndoRedoStore((s) => s.redoStack)
+  const canUndo = undoStack.length > 0
+  const canRedo = redoStack.length > 0
 
   // ── canvas 同步时间戳：加载/生成/切换工作流后 3 秒内跳过 auto-save ──
   const lastSyncTimeRef = useRef(0)
@@ -137,6 +150,27 @@ export default function HomePage() {
     return () => window.clearTimeout(timer)
   }, [canvasEdges, canvasNodes, workflow?.id])
 
+  // ── Keyboard shortcuts: Cmd+Z undo, Cmd+Shift+Z redo ──
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        useWorkflowStore.getState().undo()
+      }
+      if (mod && e.key === 'z' && e.shiftKey) {
+        e.preventDefault()
+        useWorkflowStore.getState().redo()
+      }
+      if (mod && e.key === 'y') {
+        e.preventDefault()
+        useWorkflowStore.getState().redo()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
   // ── Workflow actions ──
   async function loadWorkflows() {
     const res = await fetch('/api/v1/workflows', { cache: 'no-store' })
@@ -186,7 +220,9 @@ export default function HomePage() {
     if (!workflow) return
     setTerminalTab('logs')
     setWorkflowError('')
+    setIsRunningWorkflow(true)
     try {
+      await saveWorkflowState()
       const res = await fetch('/api/v1/workflows/run', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workflowId: workflow.id, input: workflowInput })
@@ -195,6 +231,31 @@ export default function HomePage() {
       if (!res.ok || !data.run) throw new Error(data.error || '运行工作流失败')
       setWorkflowRun(data.run)
     } catch (e) { setWorkflowError(e instanceof Error ? e.message : '运行工作流失败') }
+    finally { setIsRunningWorkflow(false) }
+  }
+
+  async function runSelectedNode(mode: 'run' | 'debug' = 'run') {
+    if (!workflow || !selectedNodeId) return
+    setTerminalTab('logs')
+    setRightTab('config')
+    setWorkflowError('')
+    setIsRunningNode(true)
+    try {
+      await saveWorkflowState()
+      const res = await fetch('/api/v1/workflows/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workflowId: workflow.id, input: workflowInput, nodeId: selectedNodeId })
+      })
+      const data = (await res.json()) as { run?: WorkflowRun; error?: string }
+      if (!res.ok || !data.run) throw new Error(data.error || `${mode === 'debug' ? '调试' : '执行'}节点失败`)
+      setWorkflowRun(data.run)
+      if (mode === 'debug') setTerminalTab('output')
+    } catch (e) {
+      setWorkflowError(e instanceof Error ? e.message : `${mode === 'debug' ? '调试' : '执行'}节点失败`)
+    } finally {
+      setIsRunningNode(false)
+    }
   }
 
   function createBlankWorkflow(name = '空白工作流'): WorkflowDefinition {
@@ -311,6 +372,8 @@ export default function HomePage() {
   }
 
   // ── Render ──
+  const selectedStep = workflowRun?.steps.find((step) => step.nodeId === selectedNodeId) ?? null
+
   return (
     <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}`}>
       {/* ── 左侧导航 ── */}
@@ -390,6 +453,7 @@ export default function HomePage() {
                 </div>
               </aside>
               <section className="reactFlowCanvasPane">
+                <CanvasToolbar />
                 <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
               </section>
             </div>
@@ -402,6 +466,20 @@ export default function HomePage() {
             />
           </div>
           <aside className="copilotPane">
+            <div className="copilotTopActions">
+              <button disabled={!selectedNodeId || isRunningNode} onClick={() => void runSelectedNode('debug')} type="button">
+                <Bug size={15} />
+                {isRunningNode ? '调试中' : '调试节点'}
+              </button>
+              <button disabled={!selectedNodeId || isRunningNode} onClick={() => void runSelectedNode('run')} type="button">
+                <Play size={15} />
+                {isRunningNode ? '执行中' : '执行节点'}
+              </button>
+              <button className="runButton" disabled={!workflow || isRunningWorkflow} onClick={() => void runWorkflow()} type="button">
+                <Play size={15} />
+                {isRunningWorkflow ? '运行中' : '运行流程'}
+              </button>
+            </div>
             <div className="rightPanelHeader">
               <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>
               <button className={rightTab === 'config' ? 'active' : ''} onClick={() => setRightTab('config')} type="button">配置</button>
@@ -417,7 +495,12 @@ export default function HomePage() {
                   onWorkflowPromptChange={setWorkflowPrompt}
                 />
               ) : (
-                <NodePanel />
+                <NodePanel
+                  isRunningNode={isRunningNode}
+                  lastStepOutput={selectedStep?.output ?? null}
+                  onDebugNode={() => void runSelectedNode('debug')}
+                  onRunNode={() => void runSelectedNode('run')}
+                />
               )}
             </div>
           </aside>
