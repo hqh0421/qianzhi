@@ -6,10 +6,13 @@
 import asyncio
 import json
 import math
+import re
 import time
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.nodes import NodeExecutionContext, create_default_node_registry
+from app.core.workflow import GraphPlanner
 from app.libs.logging import get_logger
 from app.repositories.workflow_repository import WorkflowRepository
 
@@ -433,8 +436,14 @@ async def generate_workflow(prompt: str, model_config=None, session: AsyncSessio
 
 # ── 工作流执行 ────────────────────────────────────────────────
 
-async def run_workflow(workflow_id: str, input_text: str, model_config=None, session: AsyncSession | None = None) -> dict:
-    """执行工作流：按拓扑顺序执行各节点。"""
+async def run_workflow(
+    workflow_id: str,
+    input_text: str,
+    model_config=None,
+    session: AsyncSession | None = None,
+    target_node_id: str | None = None,
+) -> dict:
+    """执行工作流：按执行计划运行各节点。"""
     workflow = await get_workflow_db(session, workflow_id) if session else get_workflow(workflow_id)
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
@@ -442,33 +451,68 @@ async def run_workflow(workflow_id: str, input_text: str, model_config=None, ses
     started_at = time.time()
     steps = []
     step_outputs: dict[str, str] = {}
+    variables: dict[str, object] = {"input": input_text, "query": input_text}
     total_tokens = 0
 
-    ordered_nodes = _topological_sort(workflow["nodes"], workflow["edges"])
-    logger.info("Running workflow: id=%s nodes=%d", workflow_id, len(ordered_nodes))
+    registry = create_default_node_registry()
+    planner = GraphPlanner(registry)
+    plan = planner.build_plan(workflow["nodes"], workflow["edges"], target_node_id)
+    active_edge_ids: set[str] = set()
+    logger.info("Running workflow: id=%s nodes=%d target=%s", workflow_id, len(plan.nodes), target_node_id or "all")
 
-    for i, node in enumerate(ordered_nodes):
-        logger.info("  [%d/%d] %s (%s)", i + 1, len(ordered_nodes), node["title"], node["type"])
-        output = await _execute_node(node, input_text, step_outputs, workflow, model_config)
-        step_outputs[node["id"]] = output
+    for i, node in enumerate(plan.nodes):
+        node_id = node["id"]
+        if not _node_should_run(node_id, node, plan.incoming_edges, active_edge_ids):
+            steps.append({
+                "nodeId": node_id,
+                "title": node["title"],
+                "type": node["type"],
+                "status": "skipped",
+                "output": "未命中当前执行路径，节点已跳过。",
+            })
+            continue
+
+        logger.info("  [%d/%d] %s (%s)", i + 1, len(plan.nodes), node["title"], node["type"])
+        handler = registry.get(node["type"])
+        if not handler:
+            raise ValueError(f"节点 {node['title']} 的类型 {node['type']} 暂无后端执行器。")
+        execution_workflow = {**workflow, "nodes": plan.nodes, "edges": plan.edges}
+        context = NodeExecutionContext(
+            node=node,
+            workflow=execution_workflow,
+            user_input=input_text,
+            step_outputs=step_outputs,
+            variables=variables,
+            model_config=model_config,
+        )
+        node_result = await handler.execute(context)
+        result = node_result.to_step_output()
+        output = result["output"]
+        step_outputs[node_id] = output
+        _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
         total_tokens += max(1, len(output) // 2)
 
         steps.append({
-            "nodeId": node["id"],
+            "nodeId": node_id,
             "title": node["title"],
             "type": node["type"],
-            "status": "succeeded",
+            "status": result.get("status", "succeeded"),
             "output": output,
         })
 
-    final_output = step_outputs.get(ordered_nodes[-1]["id"], "") if ordered_nodes else ""
+    if target_node_id:
+        final_output = step_outputs.get(target_node_id, "")
+    else:
+        succeeded_steps = [step for step in steps if step["status"] == "succeeded"]
+        final_output = succeeded_steps[-1]["output"] if succeeded_steps else ""
     duration_ms = int((time.time() - started_at) * 1000)
+    status = "failed" if any(step["status"] == "failed" for step in steps) else "succeeded"
 
     return {
         "id": f"wfr_{int(time.time() * 1000)}",
         "workflowId": workflow_id,
         "workflowName": workflow["name"],
-        "status": "succeeded",
+        "status": status,
         "input": input_text,
         "output": final_output,
         "steps": steps,
@@ -508,13 +552,181 @@ def _topological_sort(nodes: list[dict], edges: list[dict]) -> list[dict]:
     return result
 
 
+def _collect_required_node_ids(nodes: list[dict], edges: list[dict], target_node_id: str | None) -> set[str]:
+    node_ids = {node["id"] for node in nodes}
+    if not target_node_id or target_node_id not in node_ids:
+        return node_ids
+
+    required = {target_node_id}
+    reverse_edges: dict[str, list[str]] = {}
+    for edge in edges:
+        reverse_edges.setdefault(edge["target"], []).append(edge["source"])
+
+    stack = [target_node_id]
+    while stack:
+        current = stack.pop()
+        for parent in reverse_edges.get(current, []):
+            if parent not in required:
+                required.add(parent)
+                stack.append(parent)
+    return required
+
+
+def _group_edges_by_target(edges: list[dict]) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for edge in edges:
+        grouped.setdefault(edge["target"], []).append(edge)
+    return grouped
+
+
+def _group_edges_by_source(edges: list[dict]) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for edge in edges:
+        grouped.setdefault(edge["source"], []).append(edge)
+    return grouped
+
+
+def _node_should_run(node_id: str, node: dict, incoming_edges: dict[str, list[dict]], active_edge_ids: set[str]) -> bool:
+    if not node.get("enabled", True):
+        return False
+    incoming = incoming_edges.get(node_id, [])
+    if not incoming:
+        return True
+    return any(edge["id"] in active_edge_ids for edge in incoming)
+
+
+def _activate_outgoing_edges(
+    node_id: str,
+    outgoing_edges: dict[str, list[dict]],
+    active_edge_ids: set[str],
+    selected_handles: set[str] | None = None,
+):
+    for edge in outgoing_edges.get(node_id, []):
+        handle = edge.get("sourceHandle")
+        if selected_handles is not None and handle and handle not in selected_handles:
+            continue
+        active_edge_ids.add(edge["id"])
+
+
 def _get_upstream_output(node_id: str, step_outputs: dict, edges: list[dict]) -> str:
     """获取节点所有上游输出。"""
     upstream_ids = [e["source"] for e in edges if e["target"] == node_id]
     return "\n\n".join(filter(None, [step_outputs.get(sid, "") for sid in upstream_ids]))
 
 
-async def _execute_node(node: dict, user_input: str, step_outputs: dict, workflow: dict, model_config) -> str:
+def _render_template(template: object, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]) -> str:
+    if not isinstance(template, str):
+        return "" if template is None else str(template)
+
+    context: dict[str, object] = {
+        "input": user_input,
+        "query": user_input,
+        "prev": {"output": next(reversed(step_outputs.values()), "")} if step_outputs else {"output": ""},
+        **variables,
+    }
+    for node_id, output in step_outputs.items():
+        context[node_id] = {"output": output}
+
+    def replace(match: re.Match[str]) -> str:
+        path = match.group(1).strip()
+        value = _resolve_path(context, path)
+        return "" if value is None else str(value)
+
+    return re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
+
+
+def _resolve_path(data: object, path: str) -> object:
+    current = data
+    for part in path.split("."):
+        if isinstance(current, dict):
+            current = current.get(part)
+        else:
+            current = getattr(current, part, None)
+        if current is None:
+            return None
+    return current
+
+
+def _evaluate_condition(config: dict, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]) -> bool:
+    conditions = config.get("conditions")
+    if isinstance(conditions, list) and conditions:
+        results = []
+        for item in conditions:
+            if not isinstance(item, dict):
+                continue
+            variable_name = item.get("variable") or item.get("left")
+            left = _render_template("{{" + str(variable_name) + "}}", user_input, step_outputs, variables) if variable_name else ""
+            right = _render_template(item.get("value", ""), user_input, step_outputs, variables)
+            operator = str(item.get("operator", "equals"))
+            results.append(_compare_values(left, right, operator))
+        if not results:
+            return False
+        return all(results) if str(config.get("logicalOperator", "AND")).upper() == "AND" else any(results)
+
+    expression = config.get("condition") or config.get("expression")
+    rendered = _render_template(expression or "", user_input, step_outputs, variables).strip()
+    return _evaluate_simple_expression(rendered)
+
+
+def _compare_values(left: str, right: str, operator: str) -> bool:
+    if operator == "equals":
+        return left == right
+    if operator == "not_equals":
+        return left != right
+    if operator == "contains":
+        return right in left
+    if operator == "is_empty":
+        return not left.strip()
+    if operator == "is_not_empty":
+        return bool(left.strip())
+    if operator in {"greater_than", "less_than"}:
+        try:
+            left_num = float(left)
+            right_num = float(right)
+        except ValueError:
+            return False
+        return left_num > right_num if operator == "greater_than" else left_num < right_num
+    return False
+
+
+def _evaluate_simple_expression(expression: str) -> bool:
+    lowered = expression.lower()
+    if lowered in {"true", "yes", "1"}:
+        return True
+    if lowered in {"false", "no", "0", ""}:
+        return False
+
+    match = re.match(r"^(.*?)\s*(==|!=|>=|<=|>|<)\s*(.*?)$", expression)
+    if not match:
+        return bool(expression)
+
+    left, operator, right = [part.strip().strip("'\"") for part in match.groups()]
+    if operator == "==":
+        return left == right
+    if operator == "!=":
+        return left != right
+    try:
+        left_num = float(left)
+        right_num = float(right)
+    except ValueError:
+        return False
+    if operator == ">":
+        return left_num > right_num
+    if operator == "<":
+        return left_num < right_num
+    if operator == ">=":
+        return left_num >= right_num
+    return left_num <= right_num
+
+
+async def _execute_node(
+    node: dict,
+    user_input: str,
+    step_outputs: dict,
+    workflow: dict,
+    model_config,
+    variables: dict[str, object],
+) -> dict:
     """执行单个节点。"""
     node_type = node["type"]
     config = node.get("config", {})
@@ -523,22 +735,49 @@ async def _execute_node(node: dict, user_input: str, step_outputs: dict, workflo
 
     # 流程控制
     if node_type in ("starter", "webhook"):
-        return f"收到输入：{user_input}"
+        starter_variables = config.get("variables", [])
+        if isinstance(starter_variables, list):
+            for item in starter_variables:
+                if isinstance(item, dict) and item.get("id"):
+                    variables[str(item["id"])] = user_input
+        return {"status": "succeeded", "output": f"收到输入：{user_input}"}
 
     if node_type in ("end",):
-        return upstream or user_input
+        answer = config.get("answer")
+        output = _render_template(answer, user_input, step_outputs, variables) if answer else (upstream or user_input)
+        return {"status": "succeeded", "output": output}
 
     if node_type == "condition":
-        return f"{node['title']}：条件判断完成，走上游分支。"
+        matched = _evaluate_condition(config, user_input, step_outputs, variables)
+        branch = "true" if matched else "false"
+        return {
+            "status": "succeeded",
+            "output": f"{node['title']}：条件判断结果为 {branch}。",
+            "selectedHandles": {branch},
+        }
 
     if node_type in ("loop", "iteration"):
-        return f"{node['title']}：列表遍历完成。"
+        list_expr = config.get("listVariable") or config.get("items") or upstream or user_input
+        rendered = _render_template(list_expr, user_input, step_outputs, variables)
+        count = 0
+        try:
+            parsed = json.loads(rendered)
+            if isinstance(parsed, list):
+                count = len(parsed)
+        except Exception:
+            count = 0 if not rendered.strip() else 1
+        variables["loopCount"] = count
+        return {
+            "status": "succeeded",
+            "output": f"{node['title']}：检测到 {count} 个待处理项，当前按简化模式完成循环。",
+            "selectedHandles": {"done"},
+        }
 
     if node_type == "parallel":
-        return f"{node['title']}：并行分支已汇合。"
+        return {"status": "succeeded", "output": f"{node['title']}：并行分支已汇合。"}
 
     if node_type == "error":
-        return f"{node['title']}：已执行降级逻辑。"
+        return {"status": "succeeded", "output": f"{node['title']}：已执行降级逻辑。"}
 
     # AI/LLM
     if node_type in ("llm", "agent"):
@@ -566,53 +805,65 @@ async def _execute_node(node: dict, user_input: str, step_outputs: dict, workflo
                     temperature=model_config.temperature,
                     max_tokens=model_config.max_tokens,
                 )
-                return response.text
+                return {"status": "succeeded", "output": response.text}
             except Exception as e:
-                return f"模型调用失败：{str(e)[:200]}"
-        return f"## {node['title']}\n基于输入生成结果：{upstream or user_input}"
+                return {"status": "failed", "output": f"模型调用失败：{str(e)[:200]}"}
+        prompt = _render_template(config.get("prompt", ""), user_input, step_outputs, variables)
+        mock_output = f"## {node['title']}\n基于输入生成结果：{upstream or user_input}"
+        if prompt:
+            mock_output += f"\n\n指令：{prompt}"
+        return {"status": "succeeded", "output": mock_output}
 
     if node_type == "classifier":
         classes = config.get("classes", [])
         if classes:
-            return f"分类结果：{classes[0].get('name', '未知')}"
-        return "分类完成"
+            return {"status": "succeeded", "output": f"分类结果：{classes[0].get('name', '未知')}"}
+        return {"status": "succeeded", "output": "分类完成"}
 
     # 数据处理
     if node_type == "template":
         tpl = config.get("template", upstream or user_input)
-        result = tpl
-        for key, val in step_outputs.items():
-            result = result.replace("{{" + key + "}}", val[:500])
-        return result or "模板处理完成"
+        result = _render_template(tpl, user_input, step_outputs, variables)
+        return {"status": "succeeded", "output": result or "模板处理完成"}
 
     if node_type == "code":
-        return f"{node['title']}：代码执行完成。"
+        language = config.get("language", "javascript")
+        return {"status": "succeeded", "output": f"{node['title']}：{language} 代码执行完成。"}
 
     if node_type == "variable":
-        return f"{node['title']}：变量已更新。"
+        variable_name = config.get("variableName") or config.get("name") or "value"
+        value = _render_template(config.get("value", upstream or user_input), user_input, step_outputs, variables)
+        variables[str(variable_name)] = value
+        return {"status": "succeeded", "output": f"{node['title']}：变量 {variable_name} 已更新为 {value}"}
 
     if node_type == "var-agg":
-        return f"{node['title']}：已聚合 {len(step_outputs)} 个分支输出。"
+        return {"status": "succeeded", "output": f"{node['title']}：已聚合 {len(step_outputs)} 个分支输出。"}
 
     if node_type == "param-extract":
-        return f"{node['title']}：参数提取完成。"
+        return {"status": "succeeded", "output": f"{node['title']}：参数提取完成。"}
 
     if node_type == "datetime":
         fmt = config.get("format", "%Y-%m-%d %H:%M:%S")
-        return time.strftime(fmt, time.gmtime())
+        value = time.strftime(fmt, time.gmtime())
+        variables["datetime"] = value
+        return {"status": "succeeded", "output": value}
 
     if node_type == "calculator":
-        return f"{node['title']}：计算完成。"
+        expression = _render_template(config.get("expression", ""), user_input, step_outputs, variables)
+        return {"status": "succeeded", "output": f"{node['title']}：计算完成。表达式：{expression or '未提供'}"}
 
     # 集成
     if node_type in ("api", "http"):
-        return f"{node['title']}：HTTP 请求完成（模拟）。"
+        method = config.get("method", "GET")
+        url = _render_template(config.get("url", ""), user_input, step_outputs, variables)
+        return {"status": "succeeded", "output": f"{node['title']}：{method} {url or '未配置 URL'} 请求完成（模拟）。"}
 
     if node_type == "tool":
-        return f"{node['title']}：工具调用完成。"
+        return {"status": "succeeded", "output": f"{node['title']}：工具调用完成。"}
 
     # 通信
     if node_type in ("slack", "gmail", "wecom", "discord", "email"):
-        return f"{node['title']}：消息已准备发送（模拟）。"
+        recipient = _render_template(config.get("recipient", ""), user_input, step_outputs, variables)
+        return {"status": "succeeded", "output": f"{node['title']}：消息已准备发送到 {recipient or '默认目标'}（模拟）。"}
 
-    return f"{node['title']}：节点执行完成。"
+    return {"status": "succeeded", "output": f"{node['title']}：节点执行完成。"}

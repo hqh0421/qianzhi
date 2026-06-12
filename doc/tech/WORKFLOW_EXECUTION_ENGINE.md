@@ -1,0 +1,176 @@
+# 工作流执行引擎生产化方案与排期
+
+更新时间：2026-06-12
+
+## 当前结论
+
+当前执行逻辑可以作为 MVP 骨架复用，但还不能保证后续新增节点都稳定执行。
+
+已经可复用的部分：
+
+- 工作流从数据库读取，前端节点和连线可以保存到 PostgreSQL。
+- 后端已经具备基础 DAG 执行骨架：入口节点、按激活边流转、条件分支、单节点执行、上游依赖收集、模板变量渲染、步骤状态返回。
+- 前端已经有单节点执行、调试节点、运行整条流程的入口。
+
+当前风险：
+
+- 节点执行仍集中在 `WorkflowService._execute_node()` 的分支判断里，新增节点容易漏后端 handler。
+- 前端节点库和后端执行能力还不是同一个注册源，存在“前端能拖出来，后端不能执行”的风险。
+- 没有完整 DAG 校验、端口校验、循环检测、缺失 handler 校验。
+- `api/code/tool/integration` 等节点部分仍是 mock 或简化实现。
+- 运行记录还没有完整落库到 `workflow_runs / workflow_step_runs`，不利于调试、重试、审计和高可用恢复。
+- 还没有异步 worker、超时、取消、重试、并发控制、幂等键、失败策略和告警。
+
+所以，当前可以继续让用户测试 P0 基础节点，但在生产化之前必须补执行引擎抽象和运行记录。
+
+## 参考项目通用做法
+
+### Dify
+
+Dify 的核心思路是“图执行器 + 节点类 + 运行状态 + 事件持久化”：
+
+- 每类节点是独立 class，声明 `node_type`、输入输出和 `_run()`。
+- `_run()` 统一返回 `NodeRunResult`，包含状态、输入、输出、错误。
+- 图执行过程维护 `GraphRuntimeState` 和变量池。
+- 运行事件通过 persistence layer 写入 workflow execution 和 node execution。
+- 长任务可交给异步任务队列处理，便于恢复和高可用。
+
+对千智的启发：节点不能继续堆在一个大 switch 里，要拆成可注册、可测试的 handler。
+
+### n8n
+
+n8n 的核心思路是“节点类型契约 + 执行栈 + 运行数据”：
+
+- 每个节点类型实现统一的 `execute()` 契约。
+- `WorkflowExecute` 负责构建执行栈、处理 start node、destination node、run node filter、pin data、取消信号和运行数据。
+- 节点运行结果写入统一的 execution data。
+- 针对单节点执行、禁用节点、目标节点执行、失败分支有大量测试。
+
+对千智的启发：单节点执行和整流执行不应该是两套逻辑，而应该是同一个 executor 的不同执行计划。
+
+### Sim
+
+Sim 的核心思路是“block registry 是 UI 和工具协议的基础”：
+
+- `blocks/registry.ts` 管理 block、subBlocks、工具访问、输入输出、触发器。
+- 有测试确保 block 配置完整、工具访问合法、ID 稳定。
+- Copilot 通过节点/工具 schema 理解可创建和可编辑的工作流。
+
+对千智的启发：节点库、配置表单、Copilot schema、后端执行 handler 应该围绕同一份节点定义生成或校验，避免前后端漂移。
+
+## 目标架构
+
+```text
+api/v1/workflow.py
+  -> WorkflowRunService
+    -> WorkflowExecutor
+      -> GraphPlanner / DAGValidator
+      -> NodeRegistry
+      -> NodeHandler.execute(context)
+      -> WorkflowRunRepository / WorkflowStepRunRepository
+      -> EventBus / SSE（后续）
+```
+
+建议新增或重构的后端模块：
+
+```text
+backend/app/core/workflow/executor.py       # 执行器，统一处理整流/单节点/调试
+backend/app/core/workflow/planner.py        # DAG 校验、拓扑排序、目标节点执行计划
+backend/app/core/workflow/context.py        # 变量池、输入输出、运行上下文
+backend/app/core/workflow/events.py         # 运行事件，后续推送 SSE / 写日志
+backend/app/core/nodes/base.py              # NodeHandler 抽象契约
+backend/app/core/nodes/registry.py          # 节点注册表
+backend/app/core/nodes/handlers/*.py        # 每类节点一个 handler
+backend/app/models/workflow_run.py          # workflow_runs / workflow_step_runs ORM
+backend/app/repositories/workflow_run_repository.py
+```
+
+建议的节点 handler 契约：
+
+```python
+class NodeHandler(Protocol):
+    node_type: str
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        ...
+```
+
+统一结果结构：
+
+```python
+class NodeExecutionResult:
+    status: Literal["succeeded", "failed", "skipped"]
+    inputs: dict
+    outputs: dict
+    error: str | None
+    metrics: dict
+    activated_outputs: list[str]
+```
+
+## 新增节点的生产化准入标准
+
+新增节点必须同时满足：
+
+- 节点定义注册到 `NodeRegistry`。
+- 前端配置表单由节点 schema 渲染，不手写孤立 JSON。
+- 后端有对应 `NodeHandler`。
+- handler 输入输出结构明确。
+- 至少有单元测试覆盖成功、失败、缺参三种情况。
+- 如果节点会访问外部服务，必须有 timeout、错误映射和重试策略。
+- 如果节点涉及凭证，必须走 credentials/secret 管理，不允许明文塞在 workflow config。
+
+没有 handler 的节点允许出现在节点库，但运行前必须明确报错，不能静默跳过或伪成功。
+
+## 排期
+
+### P0-1：执行核心抽象（已完成基础版）
+
+- 已新增 `NodeHandler`、`NodeRegistry`、`NodeExecutionContext`、`NodeExecutionResult`。
+- 已把当前 `starter/end/template/variable/condition/llm/api` 等执行逻辑从 `WorkflowService` 拆到 handler。
+- 保持现有 API 不变，前端不用改调用方式。
+- 当前交付：当前能跑通的工作流仍能跑通，新增节点如果没有 handler 会返回明确错误。
+
+### P0-2：DAG 校验和执行计划（基础版已完成，细节待补）
+
+- 已新增 `GraphPlanner`。
+- 已校验缺失节点、重复 ID、孤儿边、环路、自连接、无 handler、目标节点不存在。
+- 单节点执行和整流执行已使用同一个 planner。
+- 已支持 disabled/skipped 的确定性处理。
+- 待补：端口合法性、入口规则、复杂 disabled 分支策略。
+
+### P0-3：运行记录落库（1-2 天）
+
+- 建立 `workflow_runs`、`workflow_step_runs` ORM 和 Repository。
+- 每次运行记录 `status/input/output/error/duration/tokens/node_id/run_id`。
+- API 返回 `runId` 和步骤明细。
+- 前端运行日志面板改为读取真实运行记录。
+- 交付标准：刷新页面后仍能看到历史运行结果和节点级输入输出。
+
+### P0-4：P0 节点真实执行（2-3 天）
+
+- LLM 节点接入模型配置和 OpenAI-compatible provider。
+- HTTP/API 节点支持 method、url、headers、query、body、timeout。
+- 条件、变量、模板、结束节点补齐输入输出协议。
+- Code 节点先做安全策略：默认禁用真实执行或只允许受控沙箱，避免直接执行任意代码。
+- Webhook/Start 节点支持外部输入。
+- 交付标准：P0 节点不再依赖 mock，失败时有明确错误和可复现输入。
+
+### P0-5：高可用执行（2-3 天）
+
+- 接入 Celery/Redis 作为异步执行通道。
+- 支持取消、超时、重试、并发限制、幂等键。
+- 长任务和外部调用必须在 worker 执行，API 只负责创建 run 和查询状态。
+- 运行过程事件写入数据库，后续可推 SSE。
+- 交付标准：后端重启后可查询历史运行；重复点击运行不会造成不可控重复执行；失败节点可以定位。
+
+### P1：可观测和协作体验（3-5 天）
+
+- SSE/轮询推送节点运行中、成功、失败、跳过状态。
+- 前端节点高亮运行状态。
+- 运行日志支持搜索、复制、下载。
+- 接入 credentials 管理和工具插件权限。
+- 增加 executor 单元测试、集成测试、回归用例。
+
+## 最近建议
+
+下一步不建议继续大量扩节点 UI。应该先完成 P0-2 的端口细校验，然后进入 P0-3 运行记录落库。否则节点库越丰富，前后端执行能力漂移越严重，后续返工成本会很高。
