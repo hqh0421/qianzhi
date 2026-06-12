@@ -130,6 +130,30 @@ CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow_id ON workflow_runs(workfl
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created_at DESC);
 
 -- ------------------------------------------
+-- 工作流节点级运行记录表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS workflow_step_runs (
+    id              VARCHAR(100) PRIMARY KEY,
+    run_id          VARCHAR(64)   NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+    workflow_id     VARCHAR(64)   NOT NULL,
+    node_id         VARCHAR(64)   NOT NULL,
+    node_title      VARCHAR(200)  NOT NULL DEFAULT '',
+    node_type       VARCHAR(50)   NOT NULL DEFAULT '',
+    status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
+    input           TEXT          NOT NULL DEFAULT '',
+    output          TEXT          NOT NULL DEFAULT '',
+    error           TEXT          NOT NULL DEFAULT '',
+    duration_ms     INTEGER       NOT NULL DEFAULT 0,
+    data            JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_run_id ON workflow_step_runs(run_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_workflow_id ON workflow_step_runs(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_node_id ON workflow_step_runs(node_id);
+
+-- ------------------------------------------
 -- 完成
 -- ------------------------------------------
 DO $$

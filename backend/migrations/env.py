@@ -10,6 +10,8 @@ from app.models.base import Base
 
 # 导入所有模型，确保 Alembic 能检测到
 from app.models.model_config import ModelConfig  # noqa: F401
+from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode  # noqa: F401
+from app.models.workflow_run import WorkflowRun, WorkflowStepRun  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

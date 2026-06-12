@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.nodes import NodeExecutionContext, create_default_node_registry
 from app.core.workflow import GraphPlanner
 from app.libs.logging import get_logger
+from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
 
 logger = get_logger("service.workflow")
@@ -508,7 +509,7 @@ async def run_workflow(
     duration_ms = int((time.time() - started_at) * 1000)
     status = "failed" if any(step["status"] == "failed" for step in steps) else "succeeded"
 
-    return {
+    result = {
         "id": f"wfr_{int(time.time() * 1000)}",
         "workflowId": workflow_id,
         "workflowName": workflow["name"],
@@ -521,6 +522,9 @@ async def run_workflow(
         "durationMs": duration_ms,
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+    if session:
+        await WorkflowRunRepository(session).create_with_steps(result)
+    return result
 
 
 def _topological_sort(nodes: list[dict], edges: list[dict]) -> list[dict]:
