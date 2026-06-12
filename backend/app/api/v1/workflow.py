@@ -61,6 +61,40 @@ async def get_workflow(workflow_id: str):
     return workflow
 
 
+@router.get("/{workflow_id}/runs")
+async def list_workflow_runs(workflow_id: str, limit: int = 20):
+    logger.info("GET /workflows/%s/runs limit=%d", workflow_id, limit)
+    session = session_factory.create_session()
+    try:
+        runs = await workflow_service.list_workflow_runs_db(session, workflow_id, limit=limit)
+        await session.commit()
+        return {"runs": runs}
+    except Exception:
+        await session.rollback()
+        logger.exception("List workflow runs failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/runs/{run_id}/steps")
+async def get_workflow_run_steps(run_id: str):
+    logger.info("GET /workflows/runs/%s/steps", run_id)
+    session = session_factory.create_session()
+    try:
+        result = await workflow_service.get_workflow_run_steps_db(session, run_id)
+        await session.commit()
+        if not result:
+            return {"error": f"Workflow run {run_id} not found"}
+        return result
+    except Exception:
+        await session.rollback()
+        logger.exception("Get workflow run steps failed")
+        raise
+    finally:
+        await session.close()
+
+
 @router.put("/{workflow_id}/state")
 async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest):
     logger.info("PUT /workflows/%s/state nodes=%d edges=%d", workflow_id, len(body.nodes), len(body.edges))
@@ -146,7 +180,13 @@ async def run_workflow(body: WorkflowRunRequest):
 
     session = session_factory.create_session()
     try:
-        result = await workflow_service.run_workflow(body.workflow_id, body.input, model_config=config, session=session)
+        result = await workflow_service.run_workflow(
+            body.workflow_id,
+            body.input,
+            model_config=config,
+            session=session,
+            target_node_id=body.node_id,
+        )
         await session.commit()
         logger.info(
             "Workflow run done: id=%s status=%s steps=%d tokens=%d duration=%dms",

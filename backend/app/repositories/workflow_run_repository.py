@@ -63,6 +63,10 @@ class WorkflowRunRepository:
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def get(self, run_id: str) -> WorkflowRun | None:
+        result = await self._session.execute(select(WorkflowRun).where(WorkflowRun.id == run_id))
+        return result.scalars().first()
+
     async def list_steps(self, run_id: str) -> list[WorkflowStepRun]:
         stmt = (
             select(WorkflowStepRun)

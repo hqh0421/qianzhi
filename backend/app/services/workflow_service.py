@@ -288,6 +288,67 @@ async def delete_workflow_db(session: AsyncSession, workflow_id: str) -> bool:
     return deleted
 
 
+async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: int = 20) -> list[dict]:
+    repo = WorkflowRunRepository(session)
+    rows = await repo.list_by_workflow(workflow_id, limit=limit)
+    return [
+        {
+            "id": row.id,
+            "workflowId": row.workflow_id,
+            "workflowName": row.workflow_name,
+            "input": row.input,
+            "output": row.output,
+            "status": row.status,
+            "steps": row.steps or [],
+            "model": row.model,
+            "tokens": row.tokens,
+            "durationMs": row.duration_ms,
+            "createdAt": row.created_at.isoformat() if row.created_at else "",
+        }
+        for row in rows
+    ]
+
+
+async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict | None:
+    repo = WorkflowRunRepository(session)
+    run = await repo.get(run_id)
+    if not run:
+        return None
+    steps = await repo.list_steps(run_id)
+    return {
+        "run": {
+            "id": run.id,
+            "workflowId": run.workflow_id,
+            "workflowName": run.workflow_name,
+            "input": run.input,
+            "output": run.output,
+            "status": run.status,
+            "model": run.model,
+            "tokens": run.tokens,
+            "durationMs": run.duration_ms,
+            "createdAt": run.created_at.isoformat() if run.created_at else "",
+        },
+        "steps": [
+            {
+                "id": step.id,
+                "runId": step.run_id,
+                "workflowId": step.workflow_id,
+                "nodeId": step.node_id,
+                "title": step.node_title,
+                "type": step.node_type,
+                "status": step.status,
+                "input": step.input,
+                "output": step.output,
+                "error": step.error,
+                "durationMs": step.duration_ms,
+                "data": step.data or {},
+                "createdAt": step.created_at.isoformat() if step.created_at else "",
+            }
+            for step in steps
+        ],
+    }
+
+
 # ── 规则兜底生成 ──────────────────────────────────────────────
 
 _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [

@@ -139,13 +139,14 @@ class NodeExecutionResult:
 - 已补开始节点不能有入边、结束节点不能有出边、整流执行必须有入口和终点、条件/循环节点必须使用合法 sourceHandle。
 - 待补：分类器动态分支、插件自定义输出端口、复杂 disabled 分支策略。
 
-### P0-3：运行记录落库（基础写入已完成，查询待补）
+### P0-3：运行记录落库（后端基础版已完成，前端绑定待补）
 
 - 已建立 `workflow_runs`、`workflow_step_runs` ORM 和 Repository。
 - 已补 `init.sql` 和 Alembic migration。
 - 已在工作流执行完成后写入 run 和 step 明细。
 - API 已返回 `runId` 和步骤明细。
-- 待补：运行历史查询 API、前端运行日志面板读取真实运行记录。
+- 已补运行历史查询 API：`GET /api/v1/workflows/{workflow_id}/runs` 和 `GET /api/v1/workflows/runs/{run_id}/steps`。
+- 待补：前端运行日志面板读取真实运行记录。
 - 交付标准：刷新页面后仍能看到历史运行结果和节点级输入输出。
 
 ### P0-4：P0 节点真实执行（2-3 天）
@@ -175,4 +176,4 @@ class NodeExecutionResult:
 
 ## 最近建议
 
-下一步不建议继续大量扩节点 UI。应该补 P0-3 运行历史查询 API 和前端绑定，然后再进入 P0-4 真实节点执行。否则节点库越丰富，前后端执行能力漂移越严重，后续返工成本会很高。
+下一步不建议继续大量扩节点 UI。应该补 P0-3 前端日志面板绑定，然后再进入 P0-4 真实节点执行。否则节点库越丰富，前后端执行能力漂移越严重，后续返工成本会很高。
