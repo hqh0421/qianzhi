@@ -1007,6 +1007,12 @@
   opacity: 0.35;
 }
 
+.canvasToolbarButton.active {
+  background: #f0f5ff;
+  border-color: #6366f1;
+  color: #6366f1;
+}
+
 .canvasToolbarDivider {
   background: #e2e8f0;
   height: 16px;

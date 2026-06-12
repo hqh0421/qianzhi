@@ -1,14 +1,15 @@
 'use client'
 
 /**
- * 画布工具栏组件（参考 Sim action-bar.tsx 简化版）。
- * 包含撤销/重做、保存、自动保存开关、保存状态。
+ * 画布工具栏组件（参考 Sim action-bar + Dify 模式切换）。
+ * 包含撤销/重做、保存、手/鼠标模式切换、自动保存开关。
  */
 
 import { useState, useCallback, useEffect, useSyncExternalStore } from 'react'
-import { Redo2, Save, Undo2 } from 'lucide-react'
+import { MousePointer2, Hand, Redo2, Save, Undo2 } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
+import { useCanvasStore } from '@/stores/canvas'
 
 // ── 自动保存开关：localStorage 持久化 ──
 const AUTO_SAVE_KEY = 'qianzhi:auto-save'
@@ -16,7 +17,7 @@ const AUTO_SAVE_KEY = 'qianzhi:auto-save'
 function getAutoSaveInitial(): boolean {
   if (typeof window === 'undefined') return true
   const v = localStorage.getItem(AUTO_SAVE_KEY)
-  return v !== 'false' // 默认开启
+  return v !== 'false'
 }
 
 function subscribeAutoSave(callback: () => void): () => void {
@@ -41,7 +42,7 @@ export function setAutoSave(value: boolean) {
   window.dispatchEvent(new StorageEvent('storage', { key: AUTO_SAVE_KEY }))
 }
 
-// ── 保存状态：供 saveWorkflowState 回调 ──
+// ── 保存状态回调 ──
 let _saveStatusCallback: ((status: 'saving' | 'saved' | 'error' | 'idle') => void) | null = null
 
 export function notifySaveStatus(status: 'saving' | 'saved' | 'error' | 'idle') {
@@ -58,6 +59,8 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
   const canUndo = useUndoRedoStore((s) => s.undoStack.length > 0)
   const canRedo = useUndoRedoStore((s) => s.redoStack.length > 0)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const mode = useCanvasStore((s) => s.mode)
+  const setMode = useCanvasStore((s) => s.setMode)
   const autoSave = useAutoSave()
 
   // 注册保存状态回调
@@ -89,8 +92,31 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
     setAutoSave(!autoSave)
   }, [autoSave])
 
+
+
   return (
     <div className="canvasToolbar">
+      {/* 模式切换 */}
+      <button
+        className={`canvasToolbarButton ${mode === 'hand' ? 'active' : ''}`}
+        onClick={() => setMode('hand')}
+        title="拖动画布 (H)"
+        type="button"
+      >
+        <Hand size={15} />
+      </button>
+      <button
+        className={`canvasToolbarButton ${mode === 'pointer' ? 'active' : ''}`}
+        onClick={() => setMode('pointer')}
+        title="框选模式 (V)"
+        type="button"
+      >
+        <MousePointer2 size={15} />
+      </button>
+
+      <div className="canvasToolbarDivider" />
+
+      {/* 撤销/重做 */}
       <button
         className="canvasToolbarButton"
         disabled={!canUndo}
@@ -109,7 +135,10 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
       >
         <Redo2 size={15} />
       </button>
+
       <div className="canvasToolbarDivider" />
+
+      {/* 保存 */}
       <button
         className="canvasToolbarButton"
         disabled={saveStatus === 'saving'}
@@ -126,13 +155,15 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
       >
         <Save size={15} />
       </button>
-      {/* 保存状态文字 */}
       <span className="saveStatusText">
         {saveStatus === 'saving' && '保存中...'}
         {saveStatus === 'saved' && '已保存'}
         {saveStatus === 'error' && '保存失败'}
       </span>
+
       <div className="canvasToolbarDivider" />
+
+      {/* 自动保存开关 */}
       <label className="autoSaveToggle" title={autoSave ? '自动保存已开启' : '自动保存已关闭'}>
         <input
           checked={autoSave}

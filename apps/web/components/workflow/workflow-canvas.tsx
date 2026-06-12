@@ -1,11 +1,11 @@
 'use client'
 
 /**
- * 工作流画布组件（参考 Sim canvas.tsx 简化版）。
- * 基于 React Flow，集成 Zustand store 的节点和连线。
+ * 工作流画布组件（参考 Sim canvas.tsx + Dify 模式切换）。
+ * 基于 React Flow，集成 Zustand store，支持手/框选模式切换。
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import ReactFlow, {
   Background,
   Controls,
@@ -17,10 +17,10 @@ import ReactFlow, {
 import 'reactflow/dist/style.css'
 
 import { useWorkflowStore } from '@/stores/workflow'
+import { useCanvasStore } from '@/stores/canvas'
 import { WorkflowBlock } from './workflow-block'
 import { WorkflowEdge } from './workflow-edge'
 
-// 注册自定义节点和连线类型
 const nodeTypes = { 'workflow-block': WorkflowBlock }
 const edgeTypes = { default: WorkflowEdge }
 
@@ -28,6 +28,8 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
   const [reactFlowInstance, setReactFlowInstance] = useState<ReactFlowInstance | null>(null)
   const { nodes, edges, onNodesChange, onEdgesChange, addEdge: storeAddEdge, addBlock, selectNode } =
     useWorkflowStore()
+  const mode = useCanvasStore((s) => s.mode)
+  const setMode = useCanvasStore((s) => s.setMode)
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -69,8 +71,19 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
     selectNode(null)
   }, [selectNode])
 
+  // 键盘快捷键：H 切换手模式，V 切换框选模式
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.key === 'h' || e.key === 'H') setMode('hand')
+      if (e.key === 'v' || e.key === 'V') setMode('pointer')
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [setMode])
+
   return (
-    <div style={{ width: '100%', height: '100%' }}>
+    <div style={{ width: '100%', height: '100%', cursor: mode === 'hand' ? 'grab' : 'default' }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -87,6 +100,12 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
         fitView
         proOptions={{ hideAttribution: true }}
         deleteKeyCode="Delete"
+        // 手模式：拖拽平移画布；框选模式：拖拽框选节点
+        panOnDrag={mode === 'hand'}
+        selectionOnDrag={mode === 'pointer'}
+        panOnScroll={mode === 'pointer'}
+        selectionKeyCode={null}
+        multiSelectionKeyCode="Meta"
         defaultEdgeOptions={{ type: 'default', animated: false }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#e5e7eb" />
