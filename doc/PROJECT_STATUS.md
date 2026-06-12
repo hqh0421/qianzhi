@@ -152,6 +152,58 @@
 - [ ] **3.2 Trigger 触发器** — Webhook + Polling 触发工作流
 - [ ] **3.3 变量系统** — 全局/环境/模板变量
 - [ ] **3.4 知识库/RAG** — 文档上传 + 检索
+
+### 第四阶段：Copilot 智能助手（对标 Sim Copilot）
+
+> 当前 MVP 阶段：系统提示词 + 节点目录硬编码，一次性生成工作流 JSON。
+> 完整目标：对标 Sim 的迭代式 Copilot（聊天驱动 + 工具调用 + 工作流编辑）。
+
+#### 架构对比
+
+| 维度 | 当前 MVP | Sim Copilot | 千智目标 |
+| :--- | :--- | :--- | :--- |
+| 生成方式 | 一次性生成完整 JSON | 迭代式：LLM 调用工具逐步修改 | 先一次性，后迭代 |
+| 节点定义 | 后端 NODE_CATALOG 硬编码字符串 | 前端 `blocks/*.ts` → 自动生成 `tool-schemas-v1.ts` | 建立 Node Registry，自动生成 LLM schema |
+| LLM 输入 | system prompt 里塞节点目录 | 工具 schema（JSON Schema）+ 工具 catalog | 工具 schema 自动生成 |
+| 编辑工具 | 无 | `edit_workflow`（add/edit/delete/insert 操作） | 建立 edit_workflow 工具 |
+| 流式输出 | 无 | SSE stream（mothership 事件） | 后续接入 |
+| 会话管理 | 无 | Copilot chat 持久化（chats/checkpoints） | 后续接入 |
+| 异步确认 | 无 | async tool confirmation（用户确认后执行） | 后续接入 |
+
+#### 4.1 Node Registry（节点注册表）
+
+- [ ] 建立 `backend/app/core/nodes/registry.py` — 节点定义唯一真相源
+- [ ] 每个节点类型一个文件：`llm.py`, `condition.py`, `code.py` 等
+- [ ] 包含：type, name, description, inputs, outputs, config_schema
+- [ ] 自动生成 LLM 工具 schema（JSON Schema）供 Copilot 使用
+- [ ] 前端 Block 定义从后端 Registry 同步（或共享 types）
+- [ ] 新增节点只需在 registry 加一个文件，Copilot 自动识别
+
+#### 4.2 edit_workflow 工具
+
+- [ ] LLM 可调用的工具：add/edit/delete/insert 节点和边
+- [ ] 输入：操作类型 + 节点/边数据
+- [ ] 输出：修改后的完整工作流 JSON
+- [ ] 参考 Sim `lib/copilot/tools/server/workflow/edit-workflow/engine.ts`
+
+#### 4.3 Copilot 聊天会话
+
+- [ ] Copilot chat 持久化（存数据库）
+- [ ] 每次对话保存 checkpoint（可回滚）
+- [ ] SSE 流式输出（LLM 回复实时推送到前端）
+- [ ] 参考 Sim `api/copilot/chat/stream/route.ts`
+
+#### 4.4 异步工具确认
+
+- [ ] 危险操作（删除节点、部署等）需要用户确认
+- [ ] async tool confirmation 机制
+- [ ] 参考 Sim `lib/copilot/async-runs/lifecycle.ts`
+
+#### 4.5 MCP 集成
+
+- [ ] 支持 MCP（Model Context Protocol）服务器
+- [ ] Copilot 可调用外部 MCP 工具
+- [ ] 参考 Sim `lib/mcp/` 目录
 - [ ] **3.5 模板市场** — 预置工作流模板
 - [ ] **3.6 Celery 异步任务** — 耗时操作异步化
 
