@@ -23,6 +23,15 @@ class ExecutionPlan:
 class GraphPlanner:
     """构建执行计划，保证单节点执行和整流执行共用同一套校验。"""
 
+    _REQUIRED_SOURCE_HANDLE_RULES: dict[str, set[str]] = {
+        "condition": {"true", "false"},
+        "loop": {"item", "done"},
+        "iteration": {"item", "done"},
+    }
+    _NO_INCOMING_TYPES = {"starter", "webhook"}
+    _NO_OUTGOING_TYPES = {"end"}
+    _ENTRY_TYPES = {"starter", "webhook"}
+
     def __init__(self, registry: NodeRegistry):
         self.registry = registry
 
@@ -34,6 +43,7 @@ class GraphPlanner:
     ) -> ExecutionPlan:
         self._validate_nodes(nodes, target_node_id)
         self._validate_edges(nodes, edges)
+        self._validate_ports_and_entry(nodes, edges, target_node_id)
 
         required_node_ids = self._collect_required_node_ids(nodes, edges, target_node_id)
         plan_nodes = [node for node in nodes if node["id"] in required_node_ids]
@@ -90,6 +100,64 @@ class GraphPlanner:
                 raise WorkflowValidationError(f"连线 {edge_id} 的目标节点不存在：{target}")
             if source == target:
                 raise WorkflowValidationError(f"连线 {edge_id} 不能连接节点自身。")
+
+    def _validate_ports_and_entry(
+        self,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]],
+        target_node_id: str | None,
+    ):
+        node_map = {node["id"]: node for node in nodes}
+        incoming_count: dict[str, int] = {node["id"]: 0 for node in nodes}
+        outgoing_count: dict[str, int] = {node["id"]: 0 for node in nodes}
+
+        for edge in edges:
+            source_id = edge["source"]
+            target_id = edge["target"]
+            source_node = node_map[source_id]
+            target_node = node_map[target_id]
+            source_type = str(source_node["type"])
+            target_type = str(target_node["type"])
+            incoming_count[target_id] += 1
+            outgoing_count[source_id] += 1
+
+            source_handle = edge.get("sourceHandle")
+            allowed_source_handles = self._REQUIRED_SOURCE_HANDLE_RULES.get(source_type)
+            if allowed_source_handles is not None:
+                if not source_handle:
+                    raise WorkflowValidationError(
+                        f"连线 {edge['id']} 从 {source_node.get('title', source_id)} 出来时必须指定 sourceHandle。"
+                    )
+                if source_handle not in allowed_source_handles:
+                    allowed = ", ".join(sorted(allowed_source_handles))
+                    raise WorkflowValidationError(
+                        f"连线 {edge['id']} 的 sourceHandle={source_handle} 不合法，节点 {source_node.get('title', source_id)} 只支持：{allowed}"
+                    )
+
+            if target_type in self._NO_INCOMING_TYPES:
+                raise WorkflowValidationError(f"入口节点 {target_node.get('title', target_id)} 不能有上游连线。")
+            if source_type in self._NO_OUTGOING_TYPES:
+                raise WorkflowValidationError(f"结束节点 {source_node.get('title', source_id)} 不能有下游连线。")
+
+        if target_node_id:
+            return
+
+        enabled_nodes = [node for node in nodes if node.get("enabled", True)]
+        entry_nodes = [
+            node
+            for node in enabled_nodes
+            if incoming_count[node["id"]] == 0 and node["type"] in self._ENTRY_TYPES
+        ]
+        if not entry_nodes:
+            raise WorkflowValidationError("工作流必须包含至少一个没有上游连线的开始或 Webhook 入口节点。")
+
+        terminal_nodes = [
+            node
+            for node in enabled_nodes
+            if outgoing_count[node["id"]] == 0 and node["type"] == "end"
+        ]
+        if not terminal_nodes:
+            raise WorkflowValidationError("工作流必须包含至少一个没有下游连线的结束节点。")
 
     def _collect_required_node_ids(
         self,

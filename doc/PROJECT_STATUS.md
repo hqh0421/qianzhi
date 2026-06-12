@@ -65,7 +65,7 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 对前端输出 |
 | :--- | :--- | :--- | :--- | :--- |
-| 工作流执行引擎 | P0 | 部分完成 | NodeHandler、NodeRegistry、基础 DAG 校验、执行计划已接入；端口细校验和运行记录待补 | run API、node schema、错误结构 |
+| 工作流执行引擎 | P0 | 部分完成 | NodeHandler、NodeRegistry、DAG 校验、端口/入口基础规则和执行计划已接入；运行记录待补 | run API、node schema、错误结构 |
 | 运行记录 | P0 | 未完成 | `workflow_runs / workflow_step_runs` ORM、Repository、写入逻辑 | runId、步骤状态、输入输出、耗时、错误 |
 | P0 节点真实执行 | P0 | 部分完成 | LLM、HTTP、条件、变量、模板、Webhook 等 handler | 节点执行结果和错误详情 |
 | 高可用执行 | P0 | 未完成 | Celery/Redis、取消、超时、重试、幂等、并发控制 | 异步运行状态查询 API |
@@ -168,7 +168,7 @@
 | 激活边执行 | P0 | 部分完成 | 条件分支后只运行激活路径 | `backend/app/services/workflow_service.py` |
 | skipped 步骤状态 | P0 | 已完成 | 前后端类型已支持 skipped | `apps/web/lib/workflows.ts` |
 | P0 节点真实执行 | P0 | 部分完成 | LLM/条件/模板/变量等部分可用，HTTP/工具/集成仍需真实化 | `doc/tech/WORKFLOW_EXECUTION_ENGINE.md` |
-| DAG 校验 | P0 | 部分完成 | 已校验缺失节点、重复 ID、孤儿边、环路、自连接、无 handler；端口合法性和入口规则待补 | `backend/app/core/workflow/planner.py` |
+| DAG 校验 | P0 | 部分完成 | 已校验缺失节点、重复 ID、孤儿边、环路、自连接、无 handler、开始/结束节点规则、条件/循环端口；动态端口细化待补 | `backend/app/core/workflow/planner.py` |
 | NodeHandler 抽象 | P0 | 已完成 | 已拆出节点执行上下文、统一结果和处理器契约 | `backend/app/core/nodes/base.py` |
 | NodeRegistry | P0 | 已完成 | 已注册当前 P0/P1 默认节点的后端处理器，缺 handler 会提前报错 | `backend/app/core/nodes/registry.py` |
 | 运行记录落库 | P0 | 未完成 | `workflow_runs / workflow_step_runs` ORM 和 Repository 待补 | `backend/sql/init.sql` |
@@ -177,7 +177,7 @@
 详细排期：
 
 - P0-1：执行核心抽象，已完成。
-- P0-2：DAG 校验和执行计划，基础完成，端口细校验待补。
+- P0-2：DAG 校验和执行计划，端口/入口基础规则已完成，动态端口细化待补。
 - P0-3：运行记录落库，1-2 天。
 - P0-4：P0 节点真实执行，2-3 天。
 - P0-5：高可用执行，2-3 天。
@@ -273,10 +273,10 @@
 
 ## 当前优先开发顺序
 
-1. **P0-2 DAG 校验补细节**：端口合法性、入口规则、禁用节点策略。
-2. **P0-3 运行记录落库**：workflow_runs、workflow_step_runs。
-3. **P0-4 P0 节点真实执行**：LLM、HTTP、条件、变量、模板、Webhook。
-4. **P0-5 高可用执行**：Celery、取消、超时、重试、幂等。
+1. **P0-3 运行记录落库**：workflow_runs、workflow_step_runs。
+2. **P0-4 P0 节点真实执行**：LLM、HTTP、条件、变量、模板、Webhook。
+3. **P0-5 高可用执行**：Celery、取消、超时、重试、幂等。
+4. **P1 动态端口细化**：分类器动态分支、插件自定义输出端口、禁用节点策略。
 
 ## 后续原则
 
