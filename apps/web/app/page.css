@@ -1007,6 +1007,43 @@
   opacity: 0.35;
 }
 
+.canvasToolbarDivider {
+  background: #e2e8f0;
+  height: 16px;
+  margin: 0 2px;
+  width: 1px;
+}
+
+.autoSaveToggle {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 4px;
+  user-select: none;
+}
+
+.autoSaveToggle input[type='checkbox'] {
+  accent-color: #6366f1;
+  cursor: pointer;
+  height: 14px;
+  margin: 0;
+  width: 14px;
+}
+
+.autoSaveLabel {
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.saveStatusText {
+  color: #94a3b8;
+  font-size: 11px;
+  min-width: 48px;
+  transition: color 0.2s ease;
+  white-space: nowrap;
+}
+
 .copilotTopActions {
   align-items: center;
   border-bottom: 1px solid #edf2f7;

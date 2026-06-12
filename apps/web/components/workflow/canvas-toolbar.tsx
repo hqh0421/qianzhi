@@ -2,18 +2,92 @@
 
 /**
  * 画布工具栏组件（参考 Sim action-bar.tsx 简化版）。
- * 包含撤销/重做、缩放控制等画布操作按钮。
+ * 包含撤销/重做、保存、自动保存开关、保存状态。
  */
 
-import { Redo2, Undo2 } from 'lucide-react'
+import { useState, useCallback, useEffect, useSyncExternalStore } from 'react'
+import { Redo2, Save, Undo2 } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 
-export function CanvasToolbar() {
+// ── 自动保存开关：localStorage 持久化 ──
+const AUTO_SAVE_KEY = 'qianzhi:auto-save'
+
+function getAutoSaveInitial(): boolean {
+  if (typeof window === 'undefined') return true
+  const v = localStorage.getItem(AUTO_SAVE_KEY)
+  return v !== 'false' // 默认开启
+}
+
+function subscribeAutoSave(callback: () => void): () => void {
+  window.addEventListener('storage', callback)
+  return () => window.removeEventListener('storage', callback)
+}
+
+function getAutoSaveSnapshot(): boolean {
+  return getAutoSaveInitial()
+}
+
+function getAutoSaveServerSnapshot(): boolean {
+  return true
+}
+
+export function useAutoSave() {
+  return useSyncExternalStore(subscribeAutoSave, getAutoSaveSnapshot, getAutoSaveServerSnapshot)
+}
+
+export function setAutoSave(value: boolean) {
+  localStorage.setItem(AUTO_SAVE_KEY, String(value))
+  window.dispatchEvent(new StorageEvent('storage', { key: AUTO_SAVE_KEY }))
+}
+
+// ── 保存状态：供 saveWorkflowState 回调 ──
+let _saveStatusCallback: ((status: 'saving' | 'saved' | 'error' | 'idle') => void) | null = null
+
+export function notifySaveStatus(status: 'saving' | 'saved' | 'error' | 'idle') {
+  _saveStatusCallback?.(status)
+}
+
+interface CanvasToolbarProps {
+  onSave?: () => Promise<void>
+}
+
+export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
   const undo = useWorkflowStore((s) => s.undo)
   const redo = useWorkflowStore((s) => s.redo)
   const canUndo = useUndoRedoStore((s) => s.undoStack.length > 0)
   const canRedo = useUndoRedoStore((s) => s.redoStack.length > 0)
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const autoSave = useAutoSave()
+
+  // 注册保存状态回调
+  useEffect(() => {
+    _saveStatusCallback = setSaveStatus
+    return () => { _saveStatusCallback = null }
+  }, [])
+
+  // saved 状态 2 秒后自动恢复
+  useEffect(() => {
+    if (saveStatus === 'saved') {
+      const t = setTimeout(() => setSaveStatus('idle'), 2000)
+      return () => clearTimeout(t)
+    }
+  }, [saveStatus])
+
+  const handleSave = useCallback(async () => {
+    if (!onSave || saveStatus === 'saving') return
+    setSaveStatus('saving')
+    try {
+      await onSave()
+      setSaveStatus('saved')
+    } catch {
+      setSaveStatus('error')
+    }
+  }, [onSave, saveStatus])
+
+  const toggleAutoSave = useCallback(() => {
+    setAutoSave(!autoSave)
+  }, [autoSave])
 
   return (
     <div className="canvasToolbar">
@@ -35,6 +109,38 @@ export function CanvasToolbar() {
       >
         <Redo2 size={15} />
       </button>
+      <div className="canvasToolbarDivider" />
+      <button
+        className="canvasToolbarButton"
+        disabled={saveStatus === 'saving'}
+        onClick={handleSave}
+        title="保存工作流 (Ctrl+S)"
+        type="button"
+        style={
+          saveStatus === 'saved'
+            ? { color: '#22c55e', borderColor: '#22c55e' }
+            : saveStatus === 'error'
+              ? { color: '#ef4444', borderColor: '#fecaca' }
+              : undefined
+        }
+      >
+        <Save size={15} />
+      </button>
+      {/* 保存状态文字 */}
+      <span className="saveStatusText">
+        {saveStatus === 'saving' && '保存中...'}
+        {saveStatus === 'saved' && '已保存'}
+        {saveStatus === 'error' && '保存失败'}
+      </span>
+      <div className="canvasToolbarDivider" />
+      <label className="autoSaveToggle" title={autoSave ? '自动保存已开启' : '自动保存已关闭'}>
+        <input
+          checked={autoSave}
+          onChange={toggleAutoSave}
+          type="checkbox"
+        />
+        <span className="autoSaveLabel">自动保存</span>
+      </label>
     </div>
   )
 }

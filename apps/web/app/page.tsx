@@ -37,7 +37,9 @@ import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
 import { BlockPalette } from '@/components/workflow/block-palette'
 import { NodePanel } from '@/components/workflow/node-panel'
-import { CanvasToolbar } from '@/components/workflow/canvas-toolbar'
+import { CanvasToolbar, useAutoSave, notifySaveStatus } from '@/components/workflow/canvas-toolbar'
+import { ToastContainer } from '@/components/ui/toast-container'
+import { useToastStore } from '@/stores/toast'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs'
@@ -62,6 +64,7 @@ export default function HomePage() {
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
   const loadFromSnapshot = useWorkflowStore((state) => state.loadFromSnapshot)
   const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
+  const autoSave = useAutoSave()
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
   const canvasNodes = useWorkflowStore((state) => state.nodes)
   const canvasEdges = useWorkflowStore((state) => state.edges)
@@ -163,14 +166,14 @@ export default function HomePage() {
   }, [loadFromSnapshot, setWorkflowName, workflow])
 
   useEffect(() => {
-    if (!workflow) return
+    if (!workflow || !autoSave) return
     // 跳过：加载/生成/切换工作流后 3 秒内不回写 DB（ReactFlow 内部 onChange 也会触发此 effect）
     if (Date.now() - lastSyncTimeRef.current < 3000) return
     const timer = window.setTimeout(() => {
       void saveWorkflowState()
     }, 1500)
     return () => window.clearTimeout(timer)
-  }, [canvasEdges, canvasNodes, workflow?.id])
+  }, [autoSave, canvasEdges, canvasNodes, workflow?.id])
 
   // ── Keyboard shortcuts: Cmd+Z undo, Cmd+Shift+Z redo ──
   useEffect(() => {
@@ -187,6 +190,10 @@ export default function HomePage() {
       if (mod && e.key === 'y') {
         e.preventDefault()
         useWorkflowStore.getState().redo()
+      }
+      if (mod && e.key === 's') {
+        e.preventDefault()
+        void saveWorkflowState()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -214,7 +221,7 @@ export default function HomePage() {
       setWorkflowRuns(runs)
       if (runs.length) {
         setSelectedRunId((current) => current && runs.some((run) => run.id === current) ? current : runs[0].id)
-        setWorkflowRun((current) => current ?? runs[0])
+        setWorkflowRun((current) => current && runs.some((run) => run.id === current.id) ? current : runs[0])
       } else {
         setSelectedRunId(null)
         setWorkflowRun(null)
@@ -371,14 +378,22 @@ export default function HomePage() {
 
     setWorkflow(nextWorkflow)
     setWorkflows((items) => items.map((item) => item.id === nextWorkflow.id ? nextWorkflow : item))
+    notifySaveStatus('saving')
     try {
-      await fetch(`/api/v1/workflows/${nextWorkflow.id}/state`, {
+      const res = await fetch(`/api/v1/workflows/${nextWorkflow.id}/state`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextWorkflow),
       })
+      if (res.ok) {
+        notifySaveStatus('saved')
+      } else {
+        notifySaveStatus('error')
+        useToastStore.getState().addToast('error', `保存失败 (${res.status})`)
+      }
     } catch {
-      // 保存失败时不阻断画布操作，后续统一接全局 toast/error 状态。
+      notifySaveStatus('error')
+      useToastStore.getState().addToast('error', '保存失败，请检查网络连接')
     }
   }
 
@@ -509,7 +524,7 @@ export default function HomePage() {
                 </div>
               </aside>
               <section className="reactFlowCanvasPane">
-                <CanvasToolbar />
+                <CanvasToolbar onSave={saveWorkflowState} />
                 <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
               </section>
             </div>
@@ -577,6 +592,7 @@ export default function HomePage() {
 
       {activeModule === 'integrations' && <IntegrationsModule />}
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={agentRuns} />}
+      <ToastContainer />
     </main>
   )
 }
