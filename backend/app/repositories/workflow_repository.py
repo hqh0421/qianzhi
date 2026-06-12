@@ -35,6 +35,16 @@ class WorkflowRepository:
         result = await self._session.execute(select(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id))
         return list(result.scalars().all())
 
+    async def delete(self, workflow_id: str) -> bool:
+        """删除工作流及其关联的 nodes、edges（CASCADE 由 DB 级联删除）。"""
+        row = await self.get(workflow_id)
+        if not row:
+            return False
+        await self._session.delete(row)
+        await self._session.flush()
+        logger.info("Workflow deleted: id=%s", workflow_id)
+        return True
+
     async def upsert_definition(self, workflow: dict, tenant_id: str | None = None) -> Workflow:
         existing = await self.get(workflow["id"])
         if existing:
@@ -67,6 +77,7 @@ class WorkflowRepository:
         await self._session.execute(delete(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id))
         await self._session.execute(delete(WorkflowNode).where(WorkflowNode.workflow_id == workflow_id))
 
+        # 先添加并 flush nodes，确保外键引用的节点已入库
         for node in workflow.get("nodes", []):
             position = node.get("position") or {}
             self._session.add(
@@ -84,14 +95,22 @@ class WorkflowRepository:
                     data=node.get("data", {}),
                 )
             )
+        await self._session.flush()
 
+        # nodes 已入库，再添加 edges（过滤掉引用不存在节点的边）
+        node_ids = {n["id"] for n in workflow.get("nodes", [])}
         for edge in workflow.get("edges", []):
+            src = edge.get("source") or edge.get("sourceNodeId")
+            tgt = edge.get("target") or edge.get("targetNodeId")
+            if src not in node_ids or tgt not in node_ids:
+                logger.warning("Skipping edge %s: source=%s or target=%s not in nodes", edge.get("id"), src, tgt)
+                continue
             self._session.add(
                 WorkflowEdge(
                     id=edge["id"],
                     workflow_id=workflow_id,
-                    source_node_id=edge.get("source") or edge.get("sourceNodeId"),
-                    target_node_id=edge.get("target") or edge.get("targetNodeId"),
+                    source_node_id=src,
+                    target_node_id=tgt,
                     source_handle=edge.get("sourceHandle"),
                     target_handle=edge.get("targetHandle"),
                 )

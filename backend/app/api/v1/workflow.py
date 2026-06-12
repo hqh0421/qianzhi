@@ -96,6 +96,24 @@ async def _load_model_config():
         await session.close()
 
 
+@router.delete("/{workflow_id}")
+async def delete_workflow(workflow_id: str):
+    logger.info("DELETE /workflows/%s", workflow_id)
+    session = session_factory.create_session()
+    try:
+        deleted = await workflow_service.delete_workflow_db(session, workflow_id)
+        await session.commit()
+        if not deleted:
+            return {"error": f"Workflow {workflow_id} not found"}
+        return {"ok": True}
+    except Exception:
+        await session.rollback()
+        logger.exception("Delete workflow failed")
+        raise
+    finally:
+        await session.close()
+
+
 @router.post("/generate")
 async def generate_workflow(body: WorkflowGenerateRequest):
     logger.info("POST /workflows/generate prompt=%s", body.prompt[:100])

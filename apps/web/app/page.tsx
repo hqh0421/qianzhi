@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
   Bot,
@@ -78,6 +78,9 @@ export default function HomePage() {
   const [isRunningAgent, setIsRunningAgent] = useState(false)
   const [agentError, setAgentError] = useState('')
 
+  // ── canvas 同步时间戳：加载/生成/切换工作流后 3 秒内跳过 auto-save ──
+  const lastSyncTimeRef = useRef(0)
+
   const selectedAgent = useMemo(
     () => agents.find((a) => a.id === selectedAgentId) ?? agents[0],
     [selectedAgentId]
@@ -117,6 +120,8 @@ export default function HomePage() {
       type: 'default',
     }))
 
+    // 记录同步时间，auto-save 在 3 秒内跳过
+    lastSyncTimeRef.current = Date.now()
     setWorkflowName(workflow.name)
     setCanvasNodes(nodes)
     setCanvasEdges(edges)
@@ -124,9 +129,11 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!workflow) return
+    // 跳过：加载/生成/切换工作流后 3 秒内不回写 DB（ReactFlow 内部 onChange 也会触发此 effect）
+    if (Date.now() - lastSyncTimeRef.current < 3000) return
     const timer = window.setTimeout(() => {
       void saveWorkflowState()
-    }, 500)
+    }, 1500)
     return () => window.clearTimeout(timer)
   }, [canvasEdges, canvasNodes, workflow?.id])
 
@@ -147,19 +154,31 @@ export default function HomePage() {
 
   async function generateWorkflow(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault()
+    if (!workflowPrompt.trim() || isGeneratingWorkflow) return
     setIsGeneratingWorkflow(true)
     setWorkflowError('')
     setWorkflowRun(null)
     try {
-      const res = await fetch('/api/v1/workflows/generate', {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 120000) // 120s 超时
+      // 直接调后端，绕过 Next.js proxy（proxy 对长耗时请求可能超时）
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
+      const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: workflowPrompt })
+        body: JSON.stringify({ prompt: workflowPrompt }),
+        signal: controller.signal,
       })
-      const data = (await res.json()) as { workflow?: WorkflowDefinition; error?: string }
-      if (!res.ok || !data.workflow) throw new Error(data.error || '生成工作流失败')
+      clearTimeout(timeout)
+      const text = await res.text()
+      let data: { workflow?: WorkflowDefinition; error?: string }
+      try { data = JSON.parse(text) } catch { throw new Error(`服务响应异常 (${res.status})`) }
+      if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
       setWorkflow(data.workflow)
       setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
-    } catch (e) { setWorkflowError(e instanceof Error ? e.message : '生成工作流失败') }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') setWorkflowError('生成超时，请稍后重试')
+      else setWorkflowError(e instanceof Error ? e.message : '生成工作流失败')
+    }
     finally { setIsGeneratingWorkflow(false) }
   }
 
@@ -261,10 +280,14 @@ export default function HomePage() {
     setWorkflows((i) => [copied, ...i]); setWorkflow(copied); setActiveModule('workflow')
   }
 
-  function deleteWorkflow(id: string) {
+  async function deleteWorkflow(id: string) {
     const next = workflows.filter((i) => i.id !== id)
     const fb = next[0] ?? createBlankWorkflow()
-    setWorkflows(next.length ? next : [fb]); if (workflow?.id === id) setWorkflow(fb)
+    setWorkflows(next.length ? next : [fb])
+    if (workflow?.id === id) setWorkflow(fb)
+    try {
+      await fetch(`/api/v1/workflows/${id}`, { method: 'DELETE' })
+    } catch { /* 删除失败不阻断 UI */ }
   }
 
   // ── Agent actions ──

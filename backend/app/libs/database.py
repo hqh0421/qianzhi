@@ -5,6 +5,3 @@
 """
 
 from app.db.session_factory import get_engine, session_factory  # noqa: F401
-
-# 向后兼容：get_db 供旧代码过渡
-from app.db.session_factory import session_factory as _sf  # noqa: F401

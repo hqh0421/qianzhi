@@ -41,7 +41,7 @@ class OpenAICompatibleProvider:
         started = time.time()
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
                 response = await client.post(url, json=payload, headers=headers)
                 duration_ms = (time.time() - started) * 1000
 

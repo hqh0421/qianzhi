@@ -275,6 +275,15 @@ async def save_workflow_db(session: AsyncSession, workflow: dict) -> dict:
     return workflow
 
 
+async def delete_workflow_db(session: AsyncSession, workflow_id: str) -> bool:
+    """删除工作流（DB + 内存）。"""
+    repo = WorkflowRepository(session)
+    deleted = await repo.delete(workflow_id)
+    global _workflows
+    _workflows = [wf for wf in _workflows if wf["id"] != workflow_id]
+    return deleted
+
+
 # ── 规则兜底生成 ──────────────────────────────────────────────
 
 _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
@@ -388,7 +397,7 @@ async def generate_workflow(prompt: str, model_config=None, session: AsyncSessio
                     temperature=0.2,
                     max_tokens=2000,
                 ),
-                timeout=30.0,
+                timeout=120.0,
             )
 
             cleaned = response.text.strip()

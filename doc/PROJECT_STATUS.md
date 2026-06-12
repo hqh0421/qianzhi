@@ -27,7 +27,7 @@
 | 工作流列表操作 | 工作流列表已支持空白画布初始化、新建、重命名、复制、删除和右侧省略菜单 | `apps/web/app/page.tsx`, `apps/web/app/page.css` |
 | 默认节点库 | 已按 `NODE_ELEMENTS.md` 建立 5 大类 30 个默认节点，包含 P0/P1/P2 优先级和 subBlocks 配置 | `apps/web/blocks/registry.ts`, `doc/tech/NODE_ELEMENTS.md` |
 | 节点配置面板 | 已参考 Sim/Dify 的 schema-driven 方案，将 JSON 配置改为按 subBlocks 渲染的表单；变量、键值配置、选择器、开关等使用专门控件 | `apps/web/components/workflow/node-panel.tsx`, `apps/web/app/page.css` |
-| 工作流持久化 | 已新增 Workflow / WorkflowNode / WorkflowEdge ORM、Repository、`PUT /api/v1/workflows/{id}/state`，画布节点/连线/配置会 debounce 保存到 PostgreSQL | `backend/app/models/workflow.py`, `backend/app/repositories/workflow_repository.py`, `backend/app/api/v1/workflow.py`, `apps/web/app/page.tsx` |
+| 工作流持久化 | 已新增 Workflow / WorkflowNode / WorkflowEdge ORM、Repository、`PUT /api/v1/workflows/{id}/state`，画布节点/连线/配置会 debounce 保存到 PostgreSQL；支持 `DELETE /api/v1/workflows/{id}` 级联删除 | `backend/app/models/workflow.py`, `backend/app/repositories/workflow_repository.py`, `backend/app/api/v1/workflow.py`, `apps/web/app/page.tsx` |
 | 前端 API 切换 | 首页和模型配置页主要请求已切到 `/api/v1/*` | `apps/web/app/page.tsx`, `apps/web/app/settings/models/page.tsx` |
 | Next 代理 | 开发环境通过 rewrites 将 `/api/v1/*` 转发到 FastAPI | `apps/web/next.config.ts` |
 | FastAPI 骨架 | 已建立 `api / services / core / models / schemas / libs / tasks` 分层 | `backend/app/*` |
@@ -35,7 +35,13 @@
 | 模型 Provider 抽象 | 已有 Mock Provider 和 OpenAI-compatible Provider | `backend/app/core/model/*` |
 | 模型配置后端 | FastAPI 已提供读取、保存、测试连接接口；数据库优先、文件兜底 | `backend/app/api/v1/model.py`, `backend/app/services/model_service.py` |
 | Agent 后端原型 | FastAPI 已提供 Agent 列表和运行接口；当前 Agent 定义仍是静态配置 | `backend/app/api/v1/agent.py`, `backend/app/services/agent_service.py` |
-| 工作流后端原型 | FastAPI 已提供工作流列表、自然语言生成、运行、状态保存接口；DB 优先，内存兜底 | `backend/app/api/v1/workflow.py`, `backend/app/services/workflow_service.py` |
+| 工作流后端原型 | FastAPI 已提供工作流列表、自然语言生成、运行、状态保存、删除接口；DB 优先，内存兜底 | `backend/app/api/v1/workflow.py`, `backend/app/services/workflow_service.py` |
+| 工作流生成交互 | 前端 Copilot 面板生成工作流时展示 5 步渐进动画（分析需求→规划节点→编排流程→连接节点→优化配置），底部骨架脉冲，完成后绿色勾动画 | `apps/web/components/workspace/copilot-panel.tsx`, `apps/web/app/page.css` |
+| auto-save 防护 | 修复 auto-save 空画布覆盖 DB 数据：时间戳方案（加载/生成/切换工作流后 3 秒内跳过所有 auto-save），防抖 1500ms，ReactFlow 内部 onChange 不再误触回写 | `apps/web/app/page.tsx` |
+| generate 错误处理 | generate 请求绕过 Next.js proxy 直连后端（proxy 对 30s+ 长请求超时返回 502 HTML），120s AbortController 超时，先 res.text() 再 JSON.parse 避免 HTML 解析崩溃，显示具体状态码 | `apps/web/app/page.tsx` |
+| workflow FK 修复 | `_replace_nodes_and_edges()` 分两步 flush（先 nodes 再 edges），解决 asyncpg 批量插入时 edges 引用未入库 nodes 的 ForeignKeyViolationError | `backend/app/repositories/workflow_repository.py` |
+| 模型调用超时 | httpx timeout 从 20s 增大到 90s，asyncio.wait_for 从 30s 增大到 60s，解决 mimo-v2.5 响应慢导致的 TimeoutError | `backend/app/core/model/openai_provider.py`, `backend/app/services/workflow_service.py` |
+| DELETE 接口 | 后端新增 `DELETE /api/v1/workflows/{id}` 级联删除 Workflow+Nodes+Edges，前端 deleteWorkflow 调用后端 API | `backend/app/repositories/workflow_repository.py`, `backend/app/services/workflow_service.py`, `backend/app/api/v1/workflow.py` |
 | 数据库初始化脚本 | 已规划核心表：模型配置、Agent、工作流、节点、边、运行记录 | `backend/sql/init.sql` |
 | Docker 基础设施 | 已规划 nginx、web、api、worker、PostgreSQL、Redis 六服务 | `docker/docker-compose.yaml`, `docker/nginx/nginx.conf` |
 | 本地启动脚本 | 一键启停（Docker db/redis + 后端 + 前端） | `dev.ps1`, `dev-stop.ps1` |
@@ -219,11 +225,16 @@
 
 | 项目 | 结果 |
 | :--- | :--- |
-| 前端 `pnpm build` | 通过 |
+| 前端 `pnpm build` / tsc | 通过，零错误 |
 | FastAPI app 导入 | 通过 |
-| Dify 分层架构重构（Session Factory + Repository + Service） | 通过 |
-| 模型配置 DB 读写 | 通过，数据已持久化到 PostgreSQL |
+| Dify 分层架构重构 | 通过 |
+| 模型配置 DB 读写 | 通过 |
 | 模型连接测试 | 通过 |
+| 工作流生成（LLM + fallback） | 通过，nodes/edges 正确入库 |
+| 工作流删除（DB 级联） | 通过 |
+| auto-save 防护（时间戳方案） | 通过，空画布不再覆盖 DB 数据 |
+| generate 绕过 proxy 直连 | 通过，30s+ 长请求不再 502 |
+| FK 约束（两步 flush） | 通过，edges 不再引用未入库 nodes |
 | Git v1 分支提交 | 已提交 54 个文件 |
 
 ## 本地入口

@@ -1005,6 +1005,227 @@
   line-height: 1.65;
 }
 
+/* ── 工作流生成动画 ── */
+.copilotGenerating .copilotTranscript {
+  scroll-behavior: smooth;
+}
+
+.generationContainer {
+  animation: fadeInUp 0.4s ease-out;
+}
+
+.generationHeader {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.generationAvatar {
+  align-items: center;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  border-radius: 12px;
+  color: #fff;
+  display: flex;
+  height: 36px;
+  justify-content: center;
+  min-width: 36px;
+  width: 36px;
+}
+
+.generationTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.generationSubtitle {
+  color: #94a3b8;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.generationSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding-left: 4px;
+}
+
+.generationStep {
+  align-items: center;
+  border-radius: 8px;
+  display: flex;
+  gap: 10px;
+  padding: 8px 12px;
+  transition: all 0.3s ease;
+}
+
+.generationStep.active {
+  background: #f0f5ff;
+}
+
+.generationStep.completed {
+  opacity: 0.6;
+}
+
+.generationStep.pending {
+  opacity: 0.35;
+}
+
+.stepIcon {
+  align-items: center;
+  border-radius: 50%;
+  display: flex;
+  height: 26px;
+  justify-content: center;
+  min-width: 26px;
+  transition: all 0.3s ease;
+  width: 26px;
+}
+
+.generationStep.pending .stepIcon {
+  background: #f1f5f9;
+  color: #94a3b8;
+}
+
+.generationStep.active .stepIcon {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.generationStep.completed .stepIcon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.stepContent {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.stepLabel {
+  font-size: 13px;
+  font-weight: 500;
+  color: #334155;
+}
+
+.generationStep.pending .stepLabel {
+  color: #94a3b8;
+}
+
+.stepDesc {
+  color: #64748b;
+  font-size: 12px;
+  margin-top: 1px;
+  animation: fadeIn 0.3s ease;
+}
+
+.stepDone {
+  color: #16a34a;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* 骨架动画 */
+.generationSkeleton {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.skeletonNode {
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+  background: linear-gradient(135deg, #e2e8f0, #f1f5f9);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  height: 40px;
+  width: 80px;
+}
+
+.skeletonNode.sn2 {
+  animation-delay: 0.3s;
+}
+
+.skeletonNode.sn3 {
+  animation-delay: 0.6s;
+}
+
+.skeletonEdge {
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+  background: #e2e8f0;
+  border-radius: 2px;
+  height: 2px;
+  width: 24px;
+}
+
+.skeletonEdge.se2 {
+  animation-delay: 0.3s;
+}
+
+/* 完成动画 */
+.generationComplete {
+  align-items: center;
+  animation: fadeInUp 0.4s ease-out;
+  color: #16a34a;
+  display: flex;
+  font-weight: 600;
+  gap: 10px;
+  padding: 16px 0;
+}
+
+.completeIcon {
+  align-items: center;
+  background: #dcfce7;
+  border-radius: 50%;
+  color: #16a34a;
+  display: flex;
+  height: 32px;
+  justify-content: center;
+  width: 32px;
+}
+
+/* Composer 禁用态 */
+.composerDisabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.sendButtonLoading {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes skeletonPulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
+}
+
 .copilotError,
 .errorBox {
   align-items: center;
