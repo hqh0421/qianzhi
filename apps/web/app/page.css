@@ -1407,6 +1407,66 @@
   color: #666;
 }
 
+/* ── 对话消息气泡 ── */
+.messageBubble {
+  align-items: flex-start;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 0 4px;
+}
+
+.messageAvatar {
+  align-items: center;
+  background: #f1f5f9;
+  border-radius: 50%;
+  display: flex;
+  flex-shrink: 0;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.messageUser .messageAvatar {
+  background: #6366f1;
+  color: #fff;
+}
+
+.messageAssistant .messageAvatar {
+  background: #f0fdf4;
+  color: #22c55e;
+}
+
+.messageContent {
+  flex: 1;
+  min-width: 0;
+}
+
+.messageText {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 10px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.messageUser .messageText {
+  background: #6366f1;
+  border-color: #6366f1;
+  color: #fff;
+}
+
+.messageTime {
+  color: #94a3b8;
+  font-size: 11px;
+  margin-top: 4px;
+  padding-left: 4px;
+}
+
 .copilotComposer {
   border: 1px solid #dfe5ee;
   border-radius: 16px;

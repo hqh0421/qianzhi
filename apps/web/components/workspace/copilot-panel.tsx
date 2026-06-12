@@ -1,9 +1,15 @@
 'use client'
 
-import { FormEvent, useEffect, useState, useRef } from 'react'
+/**
+ * Copilot 助手面板（参考 Sim copilot-panel + Dify conversation UX）。
+ * 支持多轮对话、消息历史、新对话、追问。
+ */
+
+import { FormEvent, useEffect, useRef } from 'react'
 import {
   Activity,
   AlertTriangle,
+  Bot,
   Check,
   Cpu,
   FileJson,
@@ -15,8 +21,10 @@ import {
   Sparkles,
   Upload,
   Workflow,
+  User,
 } from 'lucide-react'
 import type { WorkflowDefinition } from '@/lib/workflows'
+import { useConversationStore, type Message } from '@/stores/conversation'
 
 const workflowSuggestions = ['接入企业微信通知', '增加知识库检索节点', '改成工作日 9 点运行', '把结果写入客户表']
 
@@ -28,6 +36,23 @@ const GENERATION_STEPS = [
   { icon: FileJson, label: '优化配置', desc: '校验参数与输出...' },
 ]
 
+function MessageBubble({ message }: { message: Message }) {
+  const isUser = message.role === 'user'
+  return (
+    <div className={`messageBubble ${isUser ? 'messageUser' : 'messageAssistant'}`}>
+      <div className="messageAvatar">
+        {isUser ? <User size={16} /> : <Bot size={16} />}
+      </div>
+      <div className="messageContent">
+        <div className="messageText">{message.content}</div>
+        <div className="messageTime">
+          {new Date(message.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function CopilotPanel({
   workflow,
   workflowPrompt,
@@ -35,6 +60,7 @@ export function CopilotPanel({
   isGeneratingWorkflow,
   onGenerateWorkflow,
   onWorkflowPromptChange,
+  onNewConversation,
 }: {
   workflow: WorkflowDefinition | null
   workflowPrompt: string
@@ -42,82 +68,45 @@ export function CopilotPanel({
   isGeneratingWorkflow: boolean
   onGenerateWorkflow: (event?: FormEvent<HTMLFormElement>) => void
   onWorkflowPromptChange: (value: string) => void
+  onNewConversation: () => void
 }) {
-  const [activeStep, setActiveStep] = useState(-1)
-  const [completedSteps, setCompletedSteps] = useState<number[]>([])
-  const [showResult, setShowResult] = useState(false)
+  const messages = useConversationStore((s) => s.messages)
   const transcriptRef = useRef<HTMLDivElement>(null)
-
-  // 生成进度动画
-  useEffect(() => {
-    if (!isGeneratingWorkflow) {
-      if (activeStep >= 0) {
-        // 生成完成，快速完成剩余步骤
-        setCompletedSteps(GENERATION_STEPS.map((_, i) => i))
-        setActiveStep(-1)
-        setTimeout(() => setShowResult(true), 400)
-        setTimeout(() => {
-          setCompletedSteps([])
-          setShowResult(false)
-        }, 2000)
-      }
-      return
-    }
-
-    // 重置状态
-    setActiveStep(0)
-    setCompletedSteps([])
-    setShowResult(false)
-
-    let step = 0
-    const timers: NodeJS.Timeout[] = []
-
-    const scheduleNext = () => {
-      if (step < GENERATION_STEPS.length - 1) {
-        const delay = 800 + Math.random() * 1200
-        timers.push(
-          setTimeout(() => {
-            setCompletedSteps((prev) => [...prev, step])
-            step++
-            setActiveStep(step)
-            scheduleNext()
-          }, delay)
-        )
-      }
-    }
-    scheduleNext()
-
-    return () => timers.forEach(clearTimeout)
-  }, [isGeneratingWorkflow])
 
   // 自动滚动到底部
   useEffect(() => {
     if (transcriptRef.current) {
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
     }
-  }, [activeStep, completedSteps, showResult])
+  }, [messages, isGeneratingWorkflow])
 
   const generating = isGeneratingWorkflow
+  const hasMessages = messages.length > 0
 
   return (
     <div className={`copilotContent ${generating ? 'copilotGenerating' : ''}`}>
       <div className="copilotTranscript" ref={transcriptRef}>
-        {/* ── 生成前/完成后的内容 ── */}
-        {!generating && (
+        {/* ── 欢迎页（无消息时）── */}
+        {!hasMessages && !generating && (
           <>
             <h2>{workflow?.name || '千智工作流助手'}</h2>
-            {workflow && !showResult ? (
+            {workflow ? (
               <>
                 <p>{workflow.description}</p>
                 <p>
                   我已经把你的需求拆成 {workflow.nodes.length} 个可执行节点，并连接成一条初版流程。你可以继续让我增加企业微信、知识库、审批、邮件或数据表节点。
                 </p>
               </>
-            ) : !showResult ? (
+            ) : (
               <p>告诉我你想自动化的业务流程，我会生成工作流节点、连接关系和可运行的初始配置。</p>
-            ) : null}
+            )}
           </>
         )}
+
+        {/* ── 消息历史 ── */}
+        {messages.map((msg) => (
+          <MessageBubble key={msg.id} message={msg} />
+        ))}
 
         {/* ── 生成中动画 ── */}
         {generating && (
@@ -135,35 +124,19 @@ export function CopilotPanel({
             <div className="generationSteps">
               {GENERATION_STEPS.map((step, index) => {
                 const StepIcon = step.icon
-                const isCompleted = completedSteps.includes(index)
-                const isActive = activeStep === index
-                const isPending = index > activeStep && !isCompleted
-
                 return (
-                  <div
-                    key={index}
-                    className={`generationStep ${isCompleted ? 'completed' : ''} ${isActive ? 'active' : ''} ${isPending ? 'pending' : ''}`}
-                  >
+                  <div key={index} className="generationStep active">
                     <div className="stepIcon">
-                      {isCompleted ? (
-                        <Check size={14} />
-                      ) : isActive ? (
-                        <Loader2 size={14} className="spin" />
-                      ) : (
-                        <StepIcon size={14} />
-                      )}
+                      {index === 0 ? <Loader2 size={14} className="spin" /> : <StepIcon size={14} />}
                     </div>
                     <div className="stepContent">
                       <span className="stepLabel">{step.label}</span>
-                      {isActive && <span className="stepDesc">{step.desc}</span>}
                     </div>
-                    {isCompleted && <span className="stepDone">完成</span>}
                   </div>
                 )
               })}
             </div>
 
-            {/* 节点骨架动画 */}
             <div className="generationSkeleton">
               <div className="skeletonNode sn1" />
               <div className="skeletonEdge se1" />
@@ -174,16 +147,6 @@ export function CopilotPanel({
           </div>
         )}
 
-        {/* ── 生成完成动画 ── */}
-        {showResult && (
-          <div className="generationComplete">
-            <div className="completeIcon">
-              <Check size={20} />
-            </div>
-            <span>工作流生成完成</span>
-          </div>
-        )}
-
         {workflowError ? (
           <div className="copilotError">
             <AlertTriangle size={16} />
@@ -191,11 +154,12 @@ export function CopilotPanel({
           </div>
         ) : null}
 
-        {!generating && !showResult && (
+        {/* ── 常用追问（无消息时显示）── */}
+        {!hasMessages && !generating && (
           <div className="followUps">
             <span>常用追问</span>
             {workflowSuggestions.map((suggestion, index) => (
-              <button key={suggestion} onClick={() => onWorkflowPromptChange(`${workflowPrompt}\n${suggestion}`)} type="button">
+              <button key={suggestion} onClick={() => onWorkflowPromptChange(suggestion)} type="button">
                 <small>{index + 1}</small>
                 {suggestion}
                 <span>&rarr;</span>
@@ -214,7 +178,9 @@ export function CopilotPanel({
           disabled={generating}
         />
         <div>
-          <button type="button" disabled={generating}><Plus size={17} /></button>
+          <button type="button" disabled={generating} onClick={onNewConversation} title="新对话">
+            <Plus size={17} />
+          </button>
           <button type="button" disabled={generating}><Upload size={17} /></button>
           <button type="button" disabled={generating}>/</button>
           <button type="button" disabled={generating}><Mic size={17} /></button>

@@ -40,6 +40,7 @@ import { NodePanel } from '@/components/workflow/node-panel'
 import { CanvasToolbar, useAutoSave, notifySaveStatus } from '@/components/workflow/canvas-toolbar'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
+import { useConversationStore } from '@/stores/conversation'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs'
@@ -246,17 +247,21 @@ export default function HomePage() {
   async function generateWorkflow(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault()
     if (!workflowPrompt.trim() || isGeneratingWorkflow) return
+    const prompt = workflowPrompt.trim()
+    const conversation = useConversationStore.getState()
+    conversation.addUserMessage(prompt)
+    conversation.setGenerating(true)
     setIsGeneratingWorkflow(true)
     setWorkflowError('')
     setWorkflowRun(null)
+    setWorkflowPrompt('')
     try {
       const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 120000) // 120s 超时
-      // 直接调后端，绕过 Next.js proxy（proxy 对长耗时请求可能超时）
+      const timeout = setTimeout(() => controller.abort(), 120000)
       const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
       const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: workflowPrompt }),
+        body: JSON.stringify({ prompt }),
         signal: controller.signal,
       })
       clearTimeout(timeout)
@@ -266,11 +271,21 @@ export default function HomePage() {
       if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
       setWorkflow(data.workflow)
       setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
+      conversation.addAssistantMessage(`已为你生成「${data.workflow.name}」，包含 ${data.workflow.nodes.length} 个节点。你可以继续让我修改或补充。`)
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') setWorkflowError('生成超时，请稍后重试')
-      else setWorkflowError(e instanceof Error ? e.message : '生成工作流失败')
+      const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
+      setWorkflowError(errMsg)
+      conversation.addAssistantMessage(`抱歉，${errMsg}`)
     }
-    finally { setIsGeneratingWorkflow(false) }
+    finally {
+      setIsGeneratingWorkflow(false)
+      conversation.setGenerating(false)
+    }
+  }
+
+  function newConversation() {
+    useConversationStore.getState().clear()
+    setWorkflowPrompt('')
   }
 
   async function runWorkflow() {
@@ -567,6 +582,7 @@ export default function HomePage() {
                   isGeneratingWorkflow={isGeneratingWorkflow}
                   onGenerateWorkflow={generateWorkflow}
                   onWorkflowPromptChange={setWorkflowPrompt}
+                  onNewConversation={newConversation}
                 />
               ) : (
                 <NodePanel
