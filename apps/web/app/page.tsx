@@ -30,6 +30,7 @@ import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
+import { ChatView } from '@/components/workspace/chat-view'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
 import { AgentsModule } from '@/components/workspace/agents-module'
 import { IntegrationsModule } from '@/components/workspace/integrations-module'
@@ -43,7 +44,7 @@ import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
 import './page.css'
 
-type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs'
+type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs' | 'chat'
 
 const initialAgentInput = {
   goal: agents[0].example,
@@ -56,7 +57,7 @@ const initialWorkflowPrompt =
 
 export default function HomePage() {
   // ── Module navigation ──
-  const [activeModule, setActiveModule] = useState<WorkspaceModule>('workflow')
+  const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
   const [terminalTab, setTerminalTab] = useState<'logs' | 'output' | 'input'>('logs')
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
@@ -288,6 +289,47 @@ export default function HomePage() {
     setWorkflowPrompt('')
   }
 
+  function newChat() {
+    useConversationStore.getState().clear()
+    setActiveModule('chat')
+  }
+
+  async function handleChatSend(prompt: string) {
+    const conversation = useConversationStore.getState()
+    conversation.addUserMessage(prompt)
+    conversation.setGenerating(true)
+    setIsGeneratingWorkflow(true)
+    setWorkflowError('')
+    setWorkflowPrompt('')
+    try {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 120000)
+      const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
+      const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+        signal: controller.signal,
+      })
+      clearTimeout(timeout)
+      const text = await res.text()
+      let data: { workflow?: WorkflowDefinition; error?: string }
+      try { data = JSON.parse(text) } catch { throw new Error(`服务响应异常 (${res.status})`) }
+      if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
+      setWorkflow(data.workflow)
+      setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
+      conversation.addAssistantMessage(`已为你生成「${data.workflow.name}」，包含 ${data.workflow.nodes.length} 个节点。已切换到画布编辑模式。`)
+      // 生成完成后自动切换到工作流画布
+      setTimeout(() => setActiveModule('workflow'), 500)
+    } catch (e) {
+      const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
+      setWorkflowError(errMsg)
+      conversation.addAssistantMessage(`抱歉，${errMsg}`)
+    } finally {
+      setIsGeneratingWorkflow(false)
+      conversation.setGenerating(false)
+    }
+  }
+
   async function runWorkflow() {
     if (!workflow) return
     setTerminalTab('logs')
@@ -474,6 +516,7 @@ export default function HomePage() {
         </div>
 
         <nav className="sidebarNav">
+          <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><MessageSquare size={17} /><span>新对话</span></button>
           <button className={activeModule === 'workflow' ? 'active' : ''} onClick={() => setActiveModule('workflow')} title="工作流" type="button"><Home size={17} /><span>工作流</span></button>
           <button className={activeModule === 'agents' ? 'active' : ''} onClick={() => setActiveModule('agents')} title="智能体" type="button"><Bot size={17} /><span>智能体</span></button>
           <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
@@ -594,6 +637,12 @@ export default function HomePage() {
               )}
             </div>
           </aside>
+        </div>
+      )}
+
+      {activeModule === 'chat' && (
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+          <ChatView onSend={handleChatSend} isGenerating={isGeneratingWorkflow} />
         </div>
       )}
 

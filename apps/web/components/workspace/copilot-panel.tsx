@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useRef } from 'react'
 import {
   Activity,
   AlertTriangle,
+  ArrowUp,
   Bot,
   Check,
   Cpu,
@@ -16,10 +17,10 @@ import {
   Link2,
   Loader2,
   Mic,
+  Paperclip,
   Plus,
-  Send,
+  Slash,
   Sparkles,
-  Upload,
   Workflow,
   User,
 } from 'lucide-react'
@@ -177,16 +178,18 @@ export function CopilotPanel({
           value={workflowPrompt}
           disabled={generating}
         />
-        <div>
-          <button type="button" disabled={generating} onClick={onNewConversation} title="新对话">
-            <Plus size={17} />
-          </button>
-          <button type="button" disabled={generating}><Upload size={17} /></button>
-          <button type="button" disabled={generating}>/</button>
-          <button type="button" disabled={generating}><Mic size={17} /></button>
-          <button className={`sendButton ${generating ? 'sendButtonLoading' : ''}`} disabled={generating} type="submit">
-            {generating ? <Activity className="spin" size={17} /> : <Send size={17} />}
-          </button>
+        <div className="copilotToolbar">
+          <div className="chatToolbarLeft">
+            <button type="button" disabled={generating} onClick={onNewConversation} title="新对话"><Plus size={17} /></button>
+            <button type="button" disabled={generating} title="附件"><Paperclip size={17} /></button>
+            <button type="button" disabled={generating} title="斜杠命令"><Slash size={17} /></button>
+          </div>
+          <div className="chatToolbarRight">
+            <button type="button" disabled={generating} title="语音"><Mic size={17} /></button>
+            <button className="chatSendCircle" disabled={generating} type="submit" title="发送">
+              {generating ? <Activity className="spin" size={18} /> : <ArrowUp size={18} strokeWidth={2.5} />}
+            </button>
+          </div>
         </div>
       </form>
     </div>

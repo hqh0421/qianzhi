@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-06-12 18:00
+更新时间：2026-06-12 20:30
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -19,8 +19,8 @@
 
 | 模块 | 优先级 | 状态 | Sim 对标完成度 |
 | :--- | :--- | :--- | :--- |
-| 1. 工作台外壳 | P0 | 已完成 | 85% |
-| 2. 工作流画布 | P0 | 已完成 | 85% |
+| 1. 工作台外壳 | P0 | 已完成 | 90% |
+| 2. 工作流画布 | P0 | 已完成 | 90% |
 | 3. 节点库与配置 | P0 | 部分完成 | 60% |
 | 4. Copilot 生成 | P0 | 部分完成 | 50% |
 | 5. 执行状态可视化 | P0 | 未完成 | 0% |
@@ -50,8 +50,10 @@
 | 工作流列表操作 | ✅ 已完成 | `workflow-list` | 新建、重命名、复制、删除、省略菜单 |
 | 空白工作流初始化 | ✅ 已完成 | `workflow-editor` | 默认空白画布，不显示文字说明页 |
 | 底部帮助/模型配置入口 | ✅ 已完成 | — | 左侧导航底部 |
-| 顶部"新对话"入口 | ✅ 已完成 | — | 输入框旁 + 按钮，点击清空对话历史 |
+| 顶部"新对话"入口 | ✅ 已完成 | — | 左侧导航栏顶部，点击进入独立聊天界面 |
 | 多轮任务会话面板 | ✅ 已完成 | — | 消息气泡 + AI/用户头像 + 生成动画 + 追问 |
+| 独立聊天界面 | ✅ 已完成 | — | Sim "New chat" 风格，居中问候 + 建议操作 + 底部工具栏 |
+| 首页默认 = 新对话 | ✅ 已完成 | — | 打开页面默认显示聊天界面 |
 
 **剩余工作**：无，后续随整体组件化迁移自然优化。
 
@@ -281,6 +283,7 @@
 | CanvasToolbar | `components/workflow/canvas-toolbar.tsx` | — | 画布工具栏（撤销/重做/保存/模式切换） |
 | VariableSelector | `components/workflow/variable-selector.tsx` | — | 变量选择器 |
 | ToastContainer | `components/ui/toast-container.tsx` | — | Toast 通知容器 |
+| ChatView | `components/workspace/chat-view.tsx` | — | 独立聊天界面（Sim "New chat" 风格） |
 | CopilotPanel | `components/workspace/copilot-panel.tsx` | — | AI 助手面板 |
 | TerminalPanel | `components/workspace/terminal-panel.tsx` | — | 终端/日志面板 |
 | AgentsModule | `components/workspace/agents-module.tsx` | — | 智能体模块 |
