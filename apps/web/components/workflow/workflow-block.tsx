@@ -7,7 +7,7 @@
 
 import { memo, useCallback, useRef, useState, useEffect } from 'react'
 import { Handle, Position, type NodeProps } from 'reactflow'
-import { MoreHorizontal, Copy, Trash2, Power } from 'lucide-react'
+import { MoreHorizontal, Copy, Trash2, Power, Check, X, Minus, Loader2 } from 'lucide-react'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 
@@ -18,13 +18,16 @@ const ICONS: Record<string, string> = {
   globe: '\u{1F310}',
 }
 
+type StepStatus = 'succeeded' | 'failed' | 'skipped' | 'running' | null
+
 function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
-  const { blockType, name, color, icon, enabled } = data as {
+  const { blockType, name, color, icon, enabled, stepStatus } = data as {
     blockType: string
     name: string
     color: string
     icon: string
     enabled: boolean
+    stepStatus: StepStatus
   }
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -69,16 +72,40 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
     updateNodeData(id, { enabled: !enabled })
   }, [id, enabled, updateNodeData])
 
+  // 根据运行状态计算边框和背景色
+  const statusStyles: Record<string, { border: string; background: string; boxShadow: string }> = {
+    succeeded: { border: '#22c55e', background: '#f0fdf4', boxShadow: '0 0 0 1px rgba(34,197,94,0.3)' },
+    failed: { border: '#ef4444', background: '#fef2f2', boxShadow: '0 0 0 1px rgba(239,68,68,0.3)' },
+    skipped: { border: '#d1d5db', background: '#f9fafb', boxShadow: 'none' },
+    running: { border: '#3b82f6', background: '#eff6ff', boxShadow: '0 0 8px rgba(59,130,246,0.4)' },
+  }
+  const statusInfo = stepStatus ? statusStyles[stepStatus] : null
+  const borderColor = selected ? '#3b82f6' : statusInfo?.border || color
+  const bgColor = statusInfo?.background || '#fff'
+
+  const StatusIcon = stepStatus === 'succeeded' ? Check
+    : stepStatus === 'failed' ? X
+    : stepStatus === 'skipped' ? Minus
+    : stepStatus === 'running' ? Loader2
+    : null
+  const statusColor = stepStatus === 'succeeded' ? '#22c55e'
+    : stepStatus === 'failed' ? '#ef4444'
+    : stepStatus === 'skipped' ? '#9ca3af'
+    : stepStatus === 'running' ? '#3b82f6'
+    : null
+
   return (
     <div
+      className={stepStatus === 'running' ? 'nodeStatusRunning' : ''}
       style={{
         opacity: enabled ? 1 : 0.5,
-        border: `2px solid ${selected ? '#3b82f6' : color}`,
+        border: `2px solid ${borderColor}`,
         borderRadius: 8,
-        background: '#fff',
+        background: bgColor,
         minWidth: 180,
-        boxShadow: selected ? '0 0 0 2px rgba(59,130,246,0.3)' : '0 1px 3px rgba(0,0,0,0.1)',
+        boxShadow: selected ? '0 0 0 2px rgba(59,130,246,0.3)' : statusInfo?.boxShadow || '0 1px 3px rgba(0,0,0,0.1)',
         fontSize: 13,
+        transition: 'border-color 0.2s, background 0.2s, box-shadow 0.2s',
       }}
     >
       {/* Header */}
@@ -98,6 +125,14 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
         <span style={{ color: '#1f2937', flex: 1 }}>{name}</span>
         {!enabled && (
           <span style={{ fontSize: 10, color: '#9ca3af' }}>OFF</span>
+        )}
+        {StatusIcon && statusColor && (
+          <span style={{ display: 'flex', alignItems: 'center', color: statusColor }}>
+            <StatusIcon
+              size={14}
+              className={stepStatus === 'running' ? 'nodeStatusSpinner' : ''}
+            />
+          </span>
         )}
         {/* 省略菜单按钮 */}
         <div ref={menuRef} style={{ position: 'relative' }}>

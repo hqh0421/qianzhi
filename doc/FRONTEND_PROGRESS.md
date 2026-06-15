@@ -163,12 +163,12 @@
 
 ---
 
-### FP-5：执行状态可视化 ❌
+### FP-5：执行状态可视化 🔄
 
 | 子功能 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| 节点边框状态样式 | 未完成 | 运行中（蓝脉冲）/成功（绿勾）/失败（红叉）/跳过（灰） |
-| 节点状态绑定 | 未完成 | 从 run API 读取 step_runs 映射到节点 |
+| 节点边框状态样式 | ✅ 已完成 | 运行中（蓝脉冲）/成功（绿勾）/失败（红叉）/跳过（灰） |
+| 节点状态绑定 | ✅ 已完成 | 从 run API 读取 step_runs 映射到节点 |
 | 运行进度条 | 未完成 | 顶部显示当前执行第几个节点 |
 | 执行按钮状态 | 未完成 | 有运行按钮，缺 loading/禁用态 |
 | 单节点调试状态 | 未完成 | 调试单节点时的状态展示 |
@@ -366,6 +366,19 @@
 - `activeModule` 初始化为 `'chat'`（服务端和客户端一致），`useEffect` 中从 localStorage 读取并恢复。
 - `workflowId` 在切换工作流时写入 localStorage，加载时优先恢复。
 - `hydrated` 状态控制：hydration 前返回空白 `<main>`，hydration 完成后渲染主内容。
+
+### 已验证
+- `pnpm --filter @qianzhi/web type-check` 通过。
+
+## 2026-06-15 FP-5 执行状态可视化（节点状态绑定）
+
+### 已完成
+- `WorkflowBlock` 组件新增 `stepStatus` prop，支持 `succeeded/failed/skipped/running` 四种状态。
+- 节点边框和背景色根据运行状态动态变化：成功绿色、失败红色、跳过灰色、运行中蓝色。
+- 运行中节点添加蓝色脉冲动画（`nodeStatusPulse`）。
+- 节点右上角显示状态图标：成功勾、失败叉、跳过横线、运行中旋转圈。
+- `page.tsx` 中构建 `stepStatusMap`，将 `workflowRun.steps` 的状态映射到画布节点 data。
+- 正在执行时所有节点显示 `running` 状态，执行完成后显示最终状态。
 
 ### 已验证
 - `pnpm --filter @qianzhi/web type-check` 通过。

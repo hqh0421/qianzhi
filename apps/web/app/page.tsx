@@ -164,6 +164,16 @@ export default function HomePage() {
       return
     }
 
+    // 构建 stepStatusMap：nodeId -> status
+    const stepStatusMap: Record<string, string> = {}
+    if (workflowRun?.steps) {
+      for (const step of workflowRun.steps) {
+        stepStatusMap[step.nodeId] = step.status
+      }
+    }
+    // 如果正在运行，所有节点显示 running
+    const isRunning = isRunningWorkflow || isRunningNode
+
     const nodes: Node[] = workflow.nodes.map((node) => {
       const blockType = toBlockType(node.type)
       const block = getBlock(blockType)
@@ -178,6 +188,7 @@ export default function HomePage() {
           icon: block?.icon ?? 'brain',
           subBlockValues: node.config,
           enabled: true,
+          stepStatus: isRunning ? 'running' as const : (stepStatusMap[node.id] as 'succeeded' | 'failed' | 'skipped' | null) || null,
         },
       }
     })
@@ -203,7 +214,7 @@ export default function HomePage() {
       // 内容真正变化（加载/切换工作流），用 loadFromSnapshot 重置 undo 栈
       loadFromSnapshot(nodes, edges)
     }
-  }, [loadFromSnapshot, setWorkflowName, workflow])
+  }, [loadFromSnapshot, setWorkflowName, workflow, workflowRun, isRunningWorkflow, isRunningNode])
 
   useEffect(() => {
     if (!workflow || !autoSave) return

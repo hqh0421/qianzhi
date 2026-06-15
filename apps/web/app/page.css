@@ -3113,3 +3113,22 @@ textarea {
   0%, 60%, 100% { transform: translateY(0); }
   30% { transform: translateY(-6px); }
 }
+
+/* ── 节点运行状态 ── */
+.nodeStatusRunning {
+  animation: nodeStatusPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes nodeStatusPulse {
+  0%, 100% { box-shadow: 0 0 8px rgba(59,130,246,0.4); }
+  50% { box-shadow: 0 0 16px rgba(59,130,246,0.6); }
+}
+
+.nodeStatusSpinner {
+  animation: nodeStatusSpin 1s linear infinite;
+}
+
+@keyframes nodeStatusSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
