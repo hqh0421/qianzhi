@@ -203,7 +203,7 @@ const blocks: Record<string, BlockConfig> = {
   slack: notifyBlock('slack', 'Slack 通知', '发送 Slack 消息', '#4A154B', 'P1'),
   gmail: notifyBlock('gmail', '邮件', '发送邮件', '#EA4335', 'P1'),
   wecom: notifyBlock('wecom', '企业微信', '发送企业微信消息', '#07C160', 'P1'),
-  datetime: simpleBlock('datetime', '日期时间', '获取或格式化当前时间', 'clock', '#6366F1', 'core', 'P1', [], ['output']),
+  datetime: simpleBlock('datetime', '日期时间', '获取或格式化当前时间', 'clock', '#6366F1', 'core', 'P1', ['input'], ['output']),
   knowledge: simpleBlock('knowledge', '知识库检索', '从向量库检索相关文档', 'database', '#22C55E', 'ai', 'P2', ['query'], ['documents']),
   subflow: simpleBlock('subflow', '子流程', '调用另一个工作流', 'subflow', '#64748B', 'logic', 'P2', ['input'], ['output']),
   'file-search': simpleBlock('file-search', '文件搜索', '搜索文件库', 'file-search', '#A3E635', 'integration', 'P2', ['query'], ['files']),
