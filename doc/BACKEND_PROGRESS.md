@@ -560,3 +560,23 @@
 - retry 目前仍是同步请求内等待，不具备 worker 级恢复能力。
 - 还没有按错误类型配置 retry 策略，例如仅超时重试、仅 5xx 重试。
 - 执行取消、幂等键、并发限制仍未做。
+
+---
+
+## 2026-06-15 BP-5 运行请求幂等键小模块
+
+### 已完成
+- `POST /api/v1/workflows/run` 请求体新增 `idempotencyKey`，前端可在用户点击“运行流程”时传入一次性 key。
+- 后端按 `workflowId + input + targetNodeId + idempotencyKey` 生成缓存键，避免不同输入或单节点执行互相污染。
+- `run_workflow()` 外层新增短 TTL 内存幂等缓存，TTL 300 秒。
+- 首次请求正常执行并返回 `idempotentReplay=false`；重复请求直接返回第一次结果并标记 `idempotentReplay=true`。
+- 支持 in-flight 等待：如果同一个幂等请求正在执行，后续请求等待第一次执行结果，不重复跑节点。
+
+### 已验证
+- 后端导入检查通过。
+- 后端内存执行自测通过：使用同一个 `idempotencyKey` 连续执行两次，确认 handler 只调用一次，第二次结果为 `idempotentReplay=true`。
+
+### 后续未完成
+- 当前幂等缓存仍是单进程内存，生产环境需要迁移到 Redis 或数据库。
+- 还没有给前端运行按钮自动生成并传递 `idempotencyKey`。
+- 执行取消、并发限制仍未做。

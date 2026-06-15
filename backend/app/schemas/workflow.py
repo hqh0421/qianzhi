@@ -41,6 +41,7 @@ class WorkflowRunRequest(BaseSchema):
     workflow_id: str
     input: str = Field(default="")
     node_id: str | None = None
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 class WorkflowSaveRequest(BaseSchema):

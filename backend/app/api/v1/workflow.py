@@ -187,6 +187,7 @@ async def run_workflow(body: WorkflowRunRequest):
             model_config=config,
             session=session,
             target_node_id=body.node_id,
+            idempotency_key=body.idempotency_key,
         )
         await session.commit()
         logger.info(

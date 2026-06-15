@@ -26,6 +26,7 @@ MAX_NODE_TIMEOUT_SECONDS = 180
 DEFAULT_NODE_RETRY_DELAY_MS = 300
 MAX_NODE_RETRY_COUNT = 3
 MAX_NODE_RETRY_DELAY_MS = 5000
+IDEMPOTENCY_CACHE_TTL_SECONDS = 300
 
 
 def _node_timeout_seconds(node: dict) -> float:
@@ -78,6 +79,58 @@ def _node_retry_delay_ms(node: dict) -> int:
     except (TypeError, ValueError):
         return DEFAULT_NODE_RETRY_DELAY_MS
     return min(MAX_NODE_RETRY_DELAY_MS, max(0, value))
+
+
+_idempotency_lock = asyncio.Lock()
+_idempotency_cache: dict[str, dict] = {}
+
+
+def _run_idempotency_cache_key(
+    workflow_id: str,
+    input_text: str,
+    target_node_id: str | None,
+    idempotency_key: str,
+) -> str:
+    payload = json.dumps(
+        {
+            "workflowId": workflow_id,
+            "input": input_text,
+            "targetNodeId": target_node_id or "",
+            "idempotencyKey": idempotency_key,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _clone_run_result(result: dict) -> dict:
+    return json.loads(json.dumps(result, ensure_ascii=False))
+
+
+async def _get_or_create_idempotency_entry(cache_key: str) -> tuple[asyncio.Future, bool]:
+    now = time.time()
+    async with _idempotency_lock:
+        expired_keys = [
+            key for key, entry in _idempotency_cache.items()
+            if entry["expiresAt"] <= now and entry["future"].done()
+        ]
+        for key in expired_keys:
+            _idempotency_cache.pop(key, None)
+        entry = _idempotency_cache.get(cache_key)
+        if entry and entry["expiresAt"] > now:
+            return entry["future"], False
+        future = asyncio.get_running_loop().create_future()
+        _idempotency_cache[cache_key] = {
+            "future": future,
+            "expiresAt": now + IDEMPOTENCY_CACHE_TTL_SECONDS,
+        }
+        return future, True
+
+
+async def _drop_idempotency_entry(cache_key: str) -> None:
+    async with _idempotency_lock:
+        _idempotency_cache.pop(cache_key, None)
 
 # ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
@@ -704,6 +757,38 @@ async def generate_workflow(prompt: str, model_config=None, session: AsyncSessio
 # ── 工作流执行 ────────────────────────────────────────────────
 
 async def run_workflow(
+    workflow_id: str,
+    input_text: str,
+    model_config=None,
+    session: AsyncSession | None = None,
+    target_node_id: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict:
+    if not idempotency_key:
+        return await _run_workflow_uncached(workflow_id, input_text, model_config, session, target_node_id)
+
+    cache_key = _run_idempotency_cache_key(workflow_id, input_text, target_node_id, idempotency_key)
+    future, is_owner = await _get_or_create_idempotency_entry(cache_key)
+    if not is_owner:
+        cached_result = await future
+        result = _clone_run_result(cached_result)
+        result["idempotentReplay"] = True
+        return result
+
+    try:
+        result = await _run_workflow_uncached(workflow_id, input_text, model_config, session, target_node_id)
+        result["idempotencyKey"] = idempotency_key
+        result["idempotentReplay"] = False
+        future.set_result(_clone_run_result(result))
+        return result
+    except Exception as error:
+        if not future.done():
+            future.set_exception(error)
+        await _drop_idempotency_entry(cache_key)
+        raise
+
+
+async def _run_workflow_uncached(
     workflow_id: str,
     input_text: str,
     model_config=None,
