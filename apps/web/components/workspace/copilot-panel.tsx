@@ -10,7 +10,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowUp,
-  Bot,
   Check,
   Cpu,
   FileJson,
@@ -22,7 +21,6 @@ import {
   Slash,
   Sparkles,
   Workflow,
-  User,
 } from 'lucide-react'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { useConversationStore, type Message } from '@/stores/conversation'
@@ -42,17 +40,13 @@ function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === 'user'
   return (
     <div className={`messageBubble ${isUser ? 'messageUser' : 'messageAssistant'}`}>
-      <div className="messageAvatar">
-        {isUser ? <User size={16} /> : <Bot size={16} />}
-      </div>
-      <div className="messageContent">
-        <div className="messageText">
-          {isUser ? message.content : <MarkdownRenderer content={message.content} />}
+      {isUser ? (
+        <div className="messageUserBubble">{message.content}</div>
+      ) : (
+        <div className="messageAssistantText">
+          <MarkdownRenderer content={message.content} />
         </div>
-        <div className="messageTime">
-          {new Date(message.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
-        </div>
-      </div>
+      )}
     </div>
   )
 }
