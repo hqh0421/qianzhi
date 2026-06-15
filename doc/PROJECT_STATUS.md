@@ -107,10 +107,11 @@
 | 顶部“新对话”入口 | P0 | 未完成 | 工作台最上方新增“新对话”按钮/对话框，支持像 Codex 一样围绕任务多轮对话 | 待开发 |
 | 多轮任务会话面板 | P0 | 未完成 | 参考 Dify/Sim 成熟前端方案，承载消息流、上下文、工作流生成/编辑确认 | 待开发 |
 | 空白工作流初始化 | P0 | 已完成 | 默认进入空白画布，不显示文字说明页阻挡画布 | http://localhost:3000 |
+| 页面刷新保持当前子页面 | P0 | 已完成 | 刷新后保持当前模块和工作流，不跳回默认页 | http://localhost:3000 |
 
 下一步：
 
-- 补顶部“新对话”入口和多轮任务会话面板。
+- 补顶部”新对话”入口和多轮任务会话面板。
 - 将 `apps/web/app/page.tsx` 继续拆分为更细的工作台组件，降低单文件复杂度。
 
 ## 2. 工作流画布
@@ -285,6 +286,7 @@
 | generate 绕过 proxy 直连 | 通过，长请求不再 502 |
 | workflow FK 修复 | 通过，edges 不再引用未入库 nodes |
 | 工作流画布 UI | 最近已浏览器检查，右侧操作按钮不再重叠 |
+| 页面刷新保持状态 | 通过，刷新后保持当前模块和工作流，无闪烁 |
 
 ## 当前优先开发顺序
 
@@ -328,7 +330,7 @@
 | 需求 | 负责 | 优先级 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | 每个工作流独立助手会话 | 前端 + 后端 | P0 | 未完成 | 会话必须绑定 workflowId，切换工作流时隔离消息历史 |
-| 会话/消息持久化 | 后端 | P0 | 未完成 | conversations/messages 表或等价模型，保存多轮消息、工具调用、确认结果 |
+| 会话/消息持久化 | 后端 | P0 | 部分完成 | conversations/messages 表、Repository、API 已完成 MVP，前端绑定和 memory 压缩待做 |
 | 前端按 workflowId 加载会话 | 前端 | P0 | 未完成 | CopilotPanel 进入当前工作流时加载对应会话，不复用全局 conversationStore |
 | 上下文压缩摘要 | 后端 | P1 | 未完成 | 长对话生成 summary，后续请求带 summary + 最近消息 |
 | 工作流记忆 | 后端 | P1 | 未完成 | 保存业务目标、用户偏好、关键约束、已确认决策 |
@@ -336,3 +338,19 @@
 | Sim Copilot 对标 | 前端 + 后端 | P0/P1 | 未完成 | 参考 Sim 的 workflow 级 chat、checkpoint、edit_workflow 工具调用 |
 
 当前判断：原有“多轮任务会话 / Copilot 会话持久化”已经部分覆盖这个方向，但没有明确到工作流级隔离、上下文压缩、记忆和生成可用性兜底；现在升级为明确 P0/P1 排期。
+
+## 2026-06-15 Agent 核心能力优先级调整
+
+调研 Sim Agent 后，Agent 能力从 P1 上调为 P0。Agent 是 AI 生产工作流的核心运行时，不只是静态智能体页面。
+
+新的优先级顺序：
+1. 工作流级会话/消息持久化，按 workflowId 隔离。
+2. NodeRegistry schema API，统一前端节点库、后端 handler、Copilot/Agent schema。
+3. ToolRegistry MVP，统一工具 schema、执行器、参数校验、工具结果。
+4. workflow edit tools，支持 add/edit/delete/connect/validate/preview/apply。
+5. AgentRuntime MVP，支持 messages/model/tool loop/response format/tool trace。
+6. Agent 节点接入工作流执行器。
+7. Agent 运行日志和 toolCalls 可视化。
+8. Copilot 从一次性生成 JSON 升级为 Agent 调用工具增量编辑工作流。
+
+技术方案见：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`

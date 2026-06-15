@@ -76,6 +76,7 @@ function getCaughtErrorMessage(error: unknown, fallback: string) {
 export default function HomePage() {
   // ── Module navigation ──
   const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
+  const [hydrated, setHydrated] = useState(false)
   const [terminalTab, setTerminalTab] = useState<'logs' | 'output' | 'input'>('logs')
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
@@ -127,6 +128,25 @@ export default function HomePage() {
   )
 
   useEffect(() => { void loadWorkflows() }, [])
+
+  // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
+  useEffect(() => {
+    const saved = localStorage.getItem('qianzhi_activeModule') as WorkspaceModule | null
+    if (saved) setActiveModule(saved)
+    setHydrated(true)
+  }, [])
+
+  // 持久化当前模块和工作流 ID 到 localStorage
+  useEffect(() => {
+    if (!hydrated) return
+    localStorage.setItem('qianzhi_activeModule', activeModule)
+  }, [activeModule, hydrated])
+
+  useEffect(() => {
+    if (workflow?.id) {
+      localStorage.setItem('qianzhi_workflowId', workflow.id)
+    }
+  }, [workflow?.id])
 
   useEffect(() => {
     if (!workflow?.id) {
@@ -232,6 +252,16 @@ export default function HomePage() {
       return
     }
     setWorkflows(loaded)
+
+    // 恢复之前选中的工作流
+    const savedWorkflowId = localStorage.getItem('qianzhi_workflowId')
+    if (savedWorkflowId) {
+      const savedWorkflow = loaded.find((w) => w.id === savedWorkflowId)
+      if (savedWorkflow) {
+        setWorkflow(savedWorkflow)
+        return
+      }
+    }
     setWorkflow((c) => c || loaded[0])
   }
 
@@ -519,6 +549,9 @@ export default function HomePage() {
 
   // ── Render ──
   const selectedStep = workflowRun?.steps.find((step) => step.nodeId === selectedNodeId) ?? null
+
+  // hydration 期间不渲染任何内容，避免闪烁
+  if (!hydrated) return <main className="simShell" />
 
   return (
     <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}`}>

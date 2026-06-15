@@ -352,3 +352,20 @@
 - 刷新页面后，当前工作流的助手会话能恢复。
 - 用户多轮修改工作流时，前端能展示“建议变更 -> 用户确认 -> 应用结果”的闭环。
 - 生成失败或模型输出不可用时，前端必须展示可理解的兜底说明和可继续操作入口。
+
+## 2026-06-15 页面刷新保持当前子页面
+
+### 已完成
+- 页面刷新后保持当前模块（新对话/工作流/智能体/集成/日志）不跳回默认页。
+- 刷新后保持当前选中的工作流，不回退到第一个工作流。
+- 使用 localStorage 持久化 `activeModule` 和 `workflowId`。
+- 修复 SSR hydration 不匹配：`activeModule` 初始化为 `'chat'`，hydrated 后从 localStorage 恢复。
+- hydration 期间渲染空白占位，避免闪烁。
+
+### 实现细节
+- `activeModule` 初始化为 `'chat'`（服务端和客户端一致），`useEffect` 中从 localStorage 读取并恢复。
+- `workflowId` 在切换工作流时写入 localStorage，加载时优先恢复。
+- `hydrated` 状态控制：hydration 前返回空白 `<main>`，hydration 完成后渲染主内容。
+
+### 已验证
+- `pnpm --filter @qianzhi/web type-check` 通过。
