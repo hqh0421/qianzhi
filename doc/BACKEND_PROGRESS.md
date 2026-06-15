@@ -520,3 +520,23 @@
 - AI 多轮编辑能基于当前工作流历史、摘要和记忆继续。
 - 模型返回坏 JSON、超长 id、缺 sourceHandle、节点类型不支持时，不会直接生成不可运行工作流。
 - 生成失败时接口返回明确错误和 fallback 结果，前端可继续操作。
+
+---
+
+## 2026-06-15 BP-5 节点级 timeout 小模块
+
+### 已完成
+- 在 `run_workflow()` 的节点执行公共层接入 `asyncio.wait_for`，所有通过 NodeRegistry handler 执行的节点默认继承超时保护。
+- 支持从节点 `config.timeoutSeconds`、`config.timeout`、`config.timeoutSec` 或节点根字段 `timeoutSeconds` 读取超时配置。
+- 默认超时 30 秒，最小 1 秒，最大 180 秒，避免误填 0 或超大值导致执行器不可控。
+- 节点超时时返回结构化失败结果：`status=failed`、`error`、`inputs.timeoutSeconds`、`outputs.timeout=true`、`durationMs`，前端日志可以展示用户可理解的失败原因。
+
+### 已验证
+- FastAPI/workflow service 导入检查通过。
+- 后端内存执行自测通过：构造慢节点，配置 `timeoutSeconds=1`，确认运行结果为 `failed`，step 带 `outputs.timeout=true`、`inputs.timeoutSeconds=1`、`durationMs≈1s`。
+- 未改动当前已有前端未提交文件。
+
+### 后续未完成
+- 节点级 retry 策略仍未做。
+- 执行取消、幂等键、并发限制仍未做。
+- 异步 worker/队列化仍未做，长任务高可用还需要 BP-13/BP-14 继续推进。

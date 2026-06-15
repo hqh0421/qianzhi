@@ -12,7 +12,7 @@ import time
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.nodes import NodeExecutionContext, create_default_node_registry
+from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.libs.logging import get_logger
 from app.repositories.workflow_run_repository import WorkflowRunRepository
@@ -20,6 +20,32 @@ from app.repositories.workflow_repository import WorkflowRepository
 
 logger = get_logger("service.workflow")
 MAX_WORKFLOW_EDGE_ID_LENGTH = 36
+DEFAULT_NODE_TIMEOUT_SECONDS = 30
+MIN_NODE_TIMEOUT_SECONDS = 1
+MAX_NODE_TIMEOUT_SECONDS = 180
+
+
+def _node_timeout_seconds(node: dict) -> float:
+    config = node.get("config") or {}
+    raw_timeout = (
+        config.get("timeoutSeconds")
+        or config.get("timeout")
+        or config.get("timeoutSec")
+        or node.get("timeoutSeconds")
+    )
+    if raw_timeout in (None, ""):
+        return DEFAULT_NODE_TIMEOUT_SECONDS
+    try:
+        value = float(raw_timeout)
+    except (TypeError, ValueError):
+        return DEFAULT_NODE_TIMEOUT_SECONDS
+    return min(MAX_NODE_TIMEOUT_SECONDS, max(MIN_NODE_TIMEOUT_SECONDS, value))
+
+
+def _format_timeout_seconds(timeout_seconds: float) -> str:
+    if float(timeout_seconds).is_integer():
+        return str(int(timeout_seconds))
+    return f"{timeout_seconds:.1f}".rstrip("0").rstrip(".")
 
 # ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
@@ -700,7 +726,31 @@ async def run_workflow(
             model_config=model_config,
         )
         step_started_at = time.time()
-        node_result = await handler.execute(context)
+        timeout_seconds = _node_timeout_seconds(node)
+        try:
+            node_result = await asyncio.wait_for(handler.execute(context), timeout=timeout_seconds)
+        except asyncio.TimeoutError:
+            timeout_label = _format_timeout_seconds(timeout_seconds)
+            timeout_message = (
+                f"节点「{node.get('title') or node_id}」执行超时：超过 {timeout_label} 秒未完成。"
+                "请检查节点配置、外部服务状态，或调大 timeoutSeconds。"
+            )
+            node_result = NodeExecutionResult(
+                status="failed",
+                output=timeout_message,
+                inputs={
+                    "input": input_text,
+                    "variables": variables.copy(),
+                    "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+                    "timeoutSeconds": timeout_seconds,
+                },
+                outputs={
+                    "output": timeout_message,
+                    "timeout": True,
+                    "timeoutSeconds": timeout_seconds,
+                },
+                error=timeout_message,
+            )
         step_duration_ms = int((time.time() - step_started_at) * 1000)
         result = node_result.to_step_output()
         output = result["output"]
