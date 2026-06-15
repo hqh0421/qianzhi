@@ -80,7 +80,8 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
     running: { border: '#3b82f6', background: '#eff6ff', boxShadow: '0 0 8px rgba(59,130,246,0.4)' },
   }
   const statusInfo = stepStatus ? statusStyles[stepStatus] : null
-  const borderColor = selected ? '#3b82f6' : statusInfo?.border || color
+  // 默认灰色边框，执行状态时用状态颜色，选中时用蓝色
+  const borderColor = selected ? '#3b82f6' : statusInfo?.border || '#e5e7eb'
   const bgColor = statusInfo?.background || '#fff'
 
   const StatusIcon = stepStatus === 'succeeded' ? Check
@@ -112,8 +113,8 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
       <div
         style={{
           padding: '8px 12px',
-          borderBottom: `1px solid ${color}20`,
-          background: `${color}08`,
+          borderBottom: '1px solid #e5e7eb',
+          background: '#f9fafb',
           borderRadius: '6px 6px 0 0',
           display: 'flex',
           alignItems: 'center',
