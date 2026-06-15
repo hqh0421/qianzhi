@@ -75,7 +75,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 工作流执行引擎 | P0 | 部分完成 | NodeHandler、NodeRegistry、DAG 校验、端口/入口基础规则、执行计划和运行记录写入已接入 | run API、node schema、错误结构 |
 | 运行记录 | P0 | 部分完成 | `workflow_runs / workflow_step_runs` ORM、Repository、迁移、写入和查询 API 已完成；前端绑定待补 | runId、步骤状态、输入输出、耗时、错误 |
-| P0 节点真实执行 | P0 | 部分完成 | LLM、HTTP、条件、变量、模板、Webhook 等 handler | 节点执行结果和错误详情 |
+| P0 节点真实执行 | P0 | 部分完成 | LLM/条件/变量/模板/日期时间已真实执行；code/api/classifier/calculator 等仍为模拟 | 节点执行结果和错误详情 |
 | 高可用执行 | P0 | 未完成 | Celery/Redis、取消、超时、重试、幂等、并发控制 | 异步运行状态查询 API |
 | 模型配置 | P0/P1 | 已完成 | 后续补多 Provider、默认模型、成本记录 | Provider 列表、模型列表、成本字段 |
 | Agent 能力 | P1 | 部分完成 | Agent ORM、Repository、运行记录 | Agent 列表、详情、运行历史 API |
@@ -354,3 +354,40 @@
 8. Copilot 从一次性生成 JSON 升级为 Agent 调用工具增量编辑工作流。
 
 技术方案见：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
+
+## 2026-06-15 更新：NodeRegistry schema API
+
+| 模块 | 优先级 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 后端 NodeRegistry schema API | P0 | 部分完成 | 已提供 `/api/v1/workflows/node-schemas` 与单节点 schema 查询，前端尚未全量改接 |
+
+当前已验证：
+- uv/3.12 环境下后端 NodeRegistry 可返回 32 个默认节点定义。
+- 节点 schema 路由已注册成功。
+- schema 序列化已兼容 `subBlocks` / `handlerAvailable` 输出。
+
+当前未完成：
+- 前端节点库与节点配置仍有本地静态定义，尚未完全切到后端 schema。
+- 动态端口、凭据字段、变量引用规则尚未进入统一 schema。
+
+## 2026-06-15 更新：ToolRegistry MVP 阶段进度
+
+| 模块 | 优先级 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 后端 ToolRegistry MVP | P0 | 部分完成 | 已有工具注册器、workflow tools、工具执行协议和基础 API；AgentRuntime 与真实 DB 闭环待补 |
+
+当前已完成：
+- 工具注册器骨架已落地。
+- 首批 workflow tools 已落地。
+- Agent tools 查询/调用 API 已落地。
+- mutation 工具已支持 dryRun + workflowDiff 预览。
+
+当前已验证：
+- uv/3.12 环境下工具列表可正常构建。
+- tools 路由已注册。
+- 工具结果协议序列化正常。
+
+当前未完成：
+- 真实数据库落库闭环自测未完成。
+- 尚未接入 AgentRuntime。
+- 尚未扩展 plugin tools / MCP tools。

@@ -27,7 +27,7 @@
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
 | 8. Copilot 工作流生成 | P0 | 部分完成 | 35% |
-| 9. Agent 能力 | P1 | 部分完成 | 20% |
+| 9. Agent 能力 | P0 | 部分完成 | 20% |
 | 10. 插件与工具集成 | P1 | 未完成 | 10% |
 | 11. 认证、租户与权限 | P1 | 未完成 | 0% |
 | 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
@@ -189,6 +189,34 @@
 | 缺 handler 报错 | ✅ 已完成 | validation | 运行前明确失败 |
 | 前后端 schema 同步 | ❌ 未完成 | Sim block schema | 后端 registry 还未输出给前端 |
 
+**节点真实执行情况**：
+
+| 节点 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| starter / webhook | ✅ 真实 | 设置输入变量 |
+| end | ✅ 真实 | 渲染模板返回结果 |
+| condition | ✅ 真实 | 条件判断分流 |
+| loop / iteration | ✅ 真实 | 解析列表计数 |
+| llm / agent | ✅ 真实 | 调用模型 API（有 mock 兜底） |
+| template | ✅ 真实 | 模板渲染 |
+| variable | ✅ 真实 | 变量赋值 |
+| datetime | ✅ 真实 | 获取当前时间 |
+| code | ❌ 模拟 | 返回"代码执行完成"，不执行代码 |
+| api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
+| classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
+| parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
+| error | ❌ 模拟 | 返回"已执行降级逻辑"，不捕获错误 |
+| var-agg | ❌ 模拟 | 返回聚合数量，不合并数据 |
+| param-extract | ❌ 模拟 | 返回"参数提取完成"，不提取参数 |
+| calculator | ❌ 模拟 | 返回表达式文本，不计算 |
+| tool | ❌ 模拟 | 返回"工具调用完成"，不调用工具 |
+| slack/gmail/wecom | ❌ 模拟 | 返回"消息已准备发送（模拟）" |
+| knowledge | ❌ 模拟 | 返回"知识库检索完成（模拟）" |
+| subflow | ❌ 模拟 | 返回"子流程调用完成" |
+| file-search | ❌ 模拟 | 返回"文件检索完成（模拟）" |
+| weather | ❌ 模拟 | 返回"天气查询完成（模拟）" |
+| json / list | ❌ 模拟 | 返回固定消息，不处理数据 |
+
 **剩余工作**：
 
 | 子功能 | 状态 | 优先级 | 说明 |
@@ -197,6 +225,13 @@
 | handler 单元测试 | 未完成 | P0 | 每类节点成功/失败/缺参 |
 | 节点输入输出类型 | 未完成 | P0 | inputs/outputs 明确协议 |
 | 节点配置校验 | 未完成 | P0 | 后端按 schema 校验 config |
+| code 节点真实执行 | 未完成 | P0 | JS/Python 代码沙箱执行 |
+| api/http 节点真实执行 | 未完成 | P0 | 发送 HTTP 请求 |
+| classifier 节点真实执行 | 未完成 | P1 | LLM 分类路由 |
+| calculator 节点真实执行 | 未完成 | P1 | 数学表达式计算 |
+| tool 节点真实执行 | 未完成 | P1 | 工具调用框架 |
+| 通知节点真实执行 | 未完成 | P1 | Slack/邮件/企微 API |
+| json/list 节点真实执行 | 未完成 | P1 | 数据处理逻辑 |
 
 ---
 
@@ -599,3 +634,123 @@
 - 当前并发限制仍是单进程内存，生产环境需要迁移到 Redis、数据库锁或队列系统。
 - 还没有按用户、租户、节点类型设置更细粒度并发限制。
 - 执行取消仍未做。
+
+---
+
+## 2026-06-15 Agent 优先级调整
+
+### 调整结论
+- Agent 能力从 P1 上调为 P0。
+- Agent 不再只被视为“智能体页面”或静态模板能力，而是 AI 生产工作流的核心运行时。
+- 参考 Sim Agent block，Agent 需要承担：模型调用、工具调用、工作流编辑工具、memory、skills、response format、tool trace 和日志可视化。
+
+### 新的优先级排序
+1. **BP-17 工作流级会话/消息持久化**：conversations/messages，按 workflowId 隔离。
+2. **BP-7 NodeRegistry schema API**：统一前端节点库、后端 handler、Copilot/Agent schema。
+3. **BP-9 ToolRegistry MVP**：工具 schema、执行器、参数校验、工具结果协议。
+4. **BP-8 workflow edit tools**：add/edit/delete/connect/validate/preview/apply。
+5. **BP-9 AgentRuntime MVP**：messages/model/tool loop/response format/tool trace。
+6. **BP-9 Agent 节点接入工作流**：AgentNodeHandler 调用 AgentRuntime。
+7. **BP-6 Agent 运行日志**：展示模型调用、toolCalls、tokens、错误详情。
+8. **BP-8 Copilot 改用 Agent 增量编辑**：从一次性生成 JSON 升级为工具化编辑工作流。
+
+### 新增技术文档
+- `doc/tech/AGENT_TECH_IMPLEMENTATION.md`
+
+---
+
+## 2026-06-15 BP-17 工作流级会话/消息持久化 MVP
+
+### 已完成
+- 新增 `conversations` / `conversation_messages` ORM 模型，支持按 `workflowId + key` 隔离默认会话。
+- 新增 `ConversationRepository`，支持获取/创建默认会话、会话列表、追加消息、读取消息。
+- 新增 `/api/v1/conversations` 路由：
+  - `GET /workflows/{workflowId}/conversations`
+  - `POST /workflows/{workflowId}/conversations/default`
+  - `GET /conversations/{conversationId}/messages`
+  - `POST /conversations/{conversationId}/messages`
+- 消息支持 `role/content/toolCalls/workflowDiff/metadata`，为后续 Agent tool trace 和工作流变更确认预留字段。
+- `backend/sql/init.sql` 已补 conversations/messages 初始化表。
+
+### 已验证
+- FastAPI 导入检查通过：`CONVERSATION_IMPORT_OK`。
+- Python 编译检查通过。
+- Repository 真实自测通过：`CONVERSATION_REPOSITORY_SELFTEST_OK`，确认默认会话幂等创建、消息写入、消息读取和 workflowId 绑定。
+
+### 后续未完成
+- 前端 CopilotPanel 还未按 workflowId 加载/保存会话。
+- 会话摘要压缩和 memory 字段自动更新未做。
+- conversation API 还未接用户/工作区权限校验。
+- AgentRuntime 尚未消费 conversation messages。
+
+---
+
+## 2026-06-15 BP-7 NodeRegistry schema API MVP
+
+### 已完成
+- 新增 `backend/app/core/nodes/catalog.py`，提供后端统一节点定义源，包含 `type/name/category/priority/inputs/outputs/subBlocks`。
+- `NodeRegistry` 新增 `definition()` 和 `definitions()`，返回可直接给前端和 Agent/Copilot 使用的 schema，同时打上 `handlerAvailable` 标记。
+- `workflow` API 新增节点 schema 接口：
+  - `GET /api/v1/workflows/node-schemas`
+  - `GET /api/v1/workflows/node-schemas/{nodeType}`
+- 新增 Pydantic 响应 schema，将 `subBlocks`、`handlerAvailable` 等字段以前端兼容 alias 输出。
+
+### 已验证
+- 使用 uv/3.12 环境自测通过：`NODE_REGISTRY_OK 32 Agent`。
+- 节点 schema 路由注册检查通过：
+  - `/node-schemas`
+  - `/node-schemas/{node_type}`
+- `WorkflowNodeDefinitionSchema` alias 序列化自测通过，可正确输出 `subBlocks` / `handlerAvailable`。
+
+### 后续未完成
+- 前端节点库、节点配置表单还没有全面改用这个后端 schema。
+- `NODE_CATALOG` 目前仍是后端手写定义，还没有做到从 NodeHandler/ToolRegistry 自动生成。
+- 还没有将凭据、变量引用、动态端口规则收进 schema 层。
+
+---
+
+## 2026-06-15 BP-9 ToolRegistry MVP（阶段性记录）
+
+### 2026-06-15 下午 BP-9 ToolRegistry 完善
+
+### 当前进度
+- `backend/app/core/agent/tools/registry.py` 完成 Agent 工具注册器。
+- `backend/app/core/agent/tools/workflow.py` 完成 13 个 workflow tools：
+  - `get_workflow` — 获取工作流详情（含节点类型统计）
+  - `list_nodes` — 查看节点和连接
+  - `search_nodes` — 按关键词搜索节点（支持类型过滤）
+  - `add_node` — 新增节点
+  - `update_node_config` — 更新节点配置（支持 merge）
+  - `rename_node` — 重命名节点
+  - `delete_node` — 删除节点及相关连线
+  - `move_node` — 移动节点位置
+  - `duplicate_node` — 复制节点（含配置和偏移）
+  - `connect_nodes` — 连接两个节点
+  - `disconnect_nodes` — 删除连接
+  - `batch_update_config` — 批量更新多个节点配置
+  - `validate_workflow` — DAG 校验
+- `backend/app/schemas/agent_tool.py` 统一工具列表与执行结果协议。
+- `backend/app/api/v1/agent.py` 补充：
+  - `GET /api/v1/agents/tools` — 工具列表
+  - `GET /api/v1/agents/tools/categories` — 按分类查看工具
+  - `POST /api/v1/agents/tools/{toolName}/invoke` — 单工具调用
+  - `POST /api/v1/agents/tools/batch` — 批量工具调用（支持 stopOnFailure）
+- mutation 类工具已支持 `dryRun`，可以先返回 `workflowDiff` 预览，再决定是否真正落库。
+- 修复 `registry.py` 中 `model_dump(by_alias=True)` → `model_dump()`，确保 executor 接收 snake_case 键名。
+
+### 已验证
+- uv/3.12 环境下，ToolRegistry 注册成功，当前可列出 13 个 workflow tools。
+- 所有 13 个工具的参数校验和执行逻辑自测通过。
+- Agent tools 路由注册成功（共 7 条路由）。
+- FastAPI 应用导入正常（31 条路由）。
+
+### 未完成 / 下一步
+- 还未把 ToolRegistry 接入 AgentRuntime，当前只是独立可调用工具层。
+- 还未扩展 builtin tools / plugin tools / MCP tools，当前只落了 workflow tools。
+- 还未补前端联调与页面入口。
+- 真实数据库链路（落库 -> 调 tool -> 校验结果）闭环需在有 DB 的环境下验证。
+
+### 下一步建议
+1. 接 AgentRuntime MVP（messages + model + tool loop）。
+2. Copilot 从一次性生成 JSON 改成 Agent + workflow tools 增量编辑。
+3. 扩展 plugin tools（HTTP 请求、企业微信、邮件等）。
