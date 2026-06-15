@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import hashlib
 import json
 import math
 import re
@@ -12,12 +13,13 @@ import time
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.nodes import NodeExecutionContext, create_default_node_registry
-from app.core.workflow import GraphPlanner
+from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.libs.logging import get_logger
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
 
 logger = get_logger("service.workflow")
+MAX_WORKFLOW_EDGE_ID_LENGTH = 36
 
 # ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
@@ -181,6 +183,128 @@ def _validate_workflow(parsed: dict) -> dict | None:
     parsed["nodes"] = _calculate_positions(nodes)
 
     return parsed
+
+
+def _normalize_generated_workflow(workflow: dict) -> dict:
+    """Make LLM generated node/edge ids and branch handles executable."""
+    workflow_id = workflow.get("id", f"wf_{int(time.time() * 1000)}")
+    nodes = workflow.get("nodes", [])
+    edges = workflow.get("edges", [])
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return workflow
+
+    id_map: dict[str, str] = {}
+    used_node_ids: set[str] = set()
+    for index, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            continue
+        old_id = str(node.get("id") or f"node_{index + 1}")
+        base = re.sub(r"[^a-zA-Z0-9_-]+", "_", old_id).strip("_") or f"node_{index + 1}"
+        new_id = f"{workflow_id}_{base}"
+        dedupe = 2
+        while new_id in used_node_ids:
+            new_id = f"{workflow_id}_{base}_{dedupe}"
+            dedupe += 1
+        id_map[old_id] = new_id
+        used_node_ids.add(new_id)
+        node["id"] = new_id
+
+    node_type_by_id = {node.get("id"): str(node.get("type", "")) for node in nodes if isinstance(node, dict)}
+    outgoing_index: dict[str, int] = {}
+    branch_defaults = {
+        "condition": ["true", "false"],
+        "loop": ["item", "done"],
+        "iteration": ["item", "done"],
+    }
+
+    normalized_edges: list[dict] = []
+    used_edge_ids: set[str] = set()
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        old_source = str(edge.get("source") or edge.get("sourceNodeId") or "")
+        old_target = str(edge.get("target") or edge.get("targetNodeId") or "")
+        source = id_map.get(old_source, old_source)
+        target = id_map.get(old_target, old_target)
+        if source not in node_type_by_id or target not in node_type_by_id:
+            continue
+        edge["source"] = source
+        edge["target"] = target
+
+        source_type = node_type_by_id.get(source, "")
+        defaults = branch_defaults.get(source_type)
+        if defaults and not edge.get("sourceHandle"):
+            index = outgoing_index.get(source, 0)
+            edge["sourceHandle"] = defaults[min(index, len(defaults) - 1)]
+            outgoing_index[source] = index + 1
+
+        raw_edge_id = str(edge.get("id") or f"e_{source}_{target}")
+        digest = hashlib.sha1(f"{workflow_id}:{raw_edge_id}:{source}:{target}".encode("utf-8")).hexdigest()[:16]
+        base_edge_id = f"e_{digest}"
+        edge_id = base_edge_id
+        dedupe = 2
+        while edge_id in used_edge_ids:
+            suffix = f"_{dedupe}"
+            edge_id = f"{base_edge_id[:MAX_WORKFLOW_EDGE_ID_LENGTH - len(suffix)]}{suffix}"
+            dedupe += 1
+        edge["id"] = edge_id
+        used_edge_ids.add(edge_id)
+        normalized_edges.append(edge)
+
+    workflow["edges"] = normalized_edges
+    return workflow
+
+
+def _repair_missing_branch_handles(workflow: dict) -> dict:
+    nodes = workflow.get("nodes", [])
+    edges = workflow.get("edges", [])
+    if not isinstance(nodes, list) or not isinstance(edges, list):
+        return workflow
+
+    node_type_by_id = {node.get("id"): str(node.get("type", "")) for node in nodes if isinstance(node, dict)}
+    branch_defaults = {
+        "condition": ["true", "false"],
+        "loop": ["item", "done"],
+        "iteration": ["item", "done"],
+    }
+    outgoing_index: dict[str, int] = {}
+    repaired_edges: list[dict] = []
+    changed = False
+    for edge in edges:
+        if not isinstance(edge, dict):
+            repaired_edges.append(edge)
+            continue
+        repaired = dict(edge)
+        source = repaired.get("source")
+        source_type = node_type_by_id.get(source, "")
+        defaults = branch_defaults.get(source_type)
+        if defaults and not repaired.get("sourceHandle"):
+            index = outgoing_index.get(source, 0)
+            repaired["sourceHandle"] = defaults[min(index, len(defaults) - 1)]
+            outgoing_index[source] = index + 1
+            changed = True
+        repaired_edges.append(repaired)
+
+    if changed:
+        workflow = {**workflow, "edges": repaired_edges}
+    return workflow
+
+
+def make_workflow_error_message(error: Exception) -> str:
+    """Return a user-facing workflow execution error message."""
+    message = str(error)
+    if isinstance(error, WorkflowValidationError):
+        if "sourceHandle" in message:
+            return (
+                "工作流连线配置不完整：条件分支或循环节点的出口没有指定分支。"
+                "请打开相关节点，确认每条下游连线分别连接到“是/否”或“继续/完成”等出口后再运行。"
+            )
+        if "至少一个" in message or "入口" in message or "结束" in message:
+            return f"工作流结构不完整：{message}"
+        return f"工作流结构校验失败：{message}"
+    if isinstance(error, ValueError):
+        return message
+    return "工作流运行失败：服务暂时无法完成本次执行，请稍后重试；如果仍失败，请检查节点配置和模型配置。"
 
 
 # ── 公开 API ──────────────────────────────────────────────────
@@ -503,6 +627,7 @@ async def generate_workflow(prompt: str, model_config=None, session: AsyncSessio
                 validated.setdefault("description", f"根据需求生成：{prompt[:50]}")
                 validated["createdAt"] = now
                 validated["updatedAt"] = now
+                validated = _normalize_generated_workflow(validated)
                 result = await save_workflow_db(session, validated) if session else save_workflow(validated)
                 logger.info("LLM workflow: id=%s name=%s nodes=%d edges=%d", result["id"], result["name"], len(result.get("nodes", [])), len(result.get("edges", [])))
                 return result
@@ -532,6 +657,7 @@ async def run_workflow(
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
+    workflow = _repair_missing_branch_handles(workflow)
     started_at = time.time()
     steps = []
     step_outputs: dict[str, str] = {}

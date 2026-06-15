@@ -45,6 +45,7 @@ import { useConversationStore } from '@/stores/conversation'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs' | 'chat'
+type ApiErrorPayload = { error?: string; detail?: string; message?: string }
 
 const initialAgentInput = {
   goal: agents[0].example,
@@ -54,6 +55,23 @@ const initialAgentInput = {
 
 const initialWorkflowPrompt =
   '当有新的高意向客户提交表单时，自动在企业微信群通知销售主管，并创建跟进任务，3 天后未跟进自动提醒。'
+
+function getApiErrorMessage(data: ApiErrorPayload | null | undefined, fallback: string) {
+  const raw = data?.error || data?.detail || data?.message || fallback
+  if (/sourceHandle/i.test(raw)) {
+    return '工作流连线配置不完整：条件分支或循环节点的出口没有指定分支。请检查相关节点的下游连线，分别连接到“是/否”或“继续/完成”等出口后再运行。'
+  }
+  if (/unexpected|failed to fetch|networkerror/i.test(raw)) {
+    return '工作流运行失败：服务响应异常或网络连接中断，请稍后重试；如果仍失败，请检查后端服务和节点配置。'
+  }
+  return raw
+}
+
+function getCaughtErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof DOMException && error.name === 'AbortError') return '请求超时，请稍后重试。'
+  if (error instanceof Error) return getApiErrorMessage({ error: error.message }, fallback)
+  return fallback
+}
 
 export default function HomePage() {
   // ── Module navigation ──
@@ -341,13 +359,13 @@ export default function HomePage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workflowId: workflow.id, input: workflowInput })
       })
-      const data = (await res.json()) as { run?: WorkflowRun; error?: string }
-      if (!res.ok || !data.run) throw new Error(data.error || '运行工作流失败')
+      const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
+      if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, '运行工作流失败'))
       setWorkflowRun(data.run)
       setSelectedRunId(data.run.id)
       setWorkflowRuns((current) => [data.run!, ...current.filter((run) => run.id !== data.run!.id)])
       void loadWorkflowRuns(workflow.id)
-    } catch (e) { setWorkflowError(e instanceof Error ? e.message : '运行工作流失败') }
+    } catch (e) { setWorkflowError(getCaughtErrorMessage(e, '运行工作流失败')) }
     finally { setIsRunningWorkflow(false) }
   }
 
@@ -364,15 +382,15 @@ export default function HomePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workflowId: workflow.id, input: workflowInput, nodeId: selectedNodeId })
       })
-      const data = (await res.json()) as { run?: WorkflowRun; error?: string }
-      if (!res.ok || !data.run) throw new Error(data.error || `${mode === 'debug' ? '调试' : '执行'}节点失败`)
+      const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
+      if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, `${mode === 'debug' ? '调试' : '执行'}节点失败`))
       setWorkflowRun(data.run)
       setSelectedRunId(data.run.id)
       setWorkflowRuns((current) => [data.run!, ...current.filter((run) => run.id !== data.run!.id)])
       void loadWorkflowRuns(workflow.id)
       if (mode === 'debug') setTerminalTab('output')
     } catch (e) {
-      setWorkflowError(e instanceof Error ? e.message : `${mode === 'debug' ? '调试' : '执行'}节点失败`)
+      setWorkflowError(getCaughtErrorMessage(e, `${mode === 'debug' ? '调试' : '执行'}节点失败`))
     } finally {
       setIsRunningNode(false)
     }

@@ -1,6 +1,6 @@
 """工作流 API：列表、生成、执行。"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.db.session_factory import session_factory
@@ -11,6 +11,7 @@ from app.schemas.workflow import (
     WorkflowRunRequest,
     WorkflowSaveRequest,
 )
+from app.core.workflow import WorkflowValidationError
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
 
@@ -194,9 +195,19 @@ async def run_workflow(body: WorkflowRunRequest):
             len(result.get("steps", [])), result.get("tokens", 0), result.get("durationMs", 0),
         )
         return WorkflowRunWrapper(run=result)
-    except Exception:
+    except WorkflowValidationError as e:
+        await session.rollback()
+        friendly_error = workflow_service.make_workflow_error_message(e)
+        logger.warning("Run workflow validation failed: %s", friendly_error)
+        raise HTTPException(status_code=400, detail=friendly_error)
+    except ValueError as e:
+        await session.rollback()
+        friendly_error = workflow_service.make_workflow_error_message(e)
+        logger.warning("Run workflow failed: %s", friendly_error)
+        raise HTTPException(status_code=400, detail=friendly_error)
+    except Exception as e:
         await session.rollback()
         logger.exception("Run workflow failed")
-        raise
+        raise HTTPException(status_code=500, detail=workflow_service.make_workflow_error_message(e))
     finally:
         await session.close()
