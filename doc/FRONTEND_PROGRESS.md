@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-06-15 21:00
+更新时间：2026-06-15
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -222,7 +222,44 @@
 
 ---
 
-## 四、P1 需求池
+## 四、需求池
+
+### FP-20：节点库（集成插件重构）🔄
+
+**需求**：侧边栏"集成插件"改为"节点库"，统一管理所有可用节点来源。
+
+| 来源 | 说明 |
+| :--- | :--- |
+| 默认插件 | 已注册的 workflowPlugins（定时触发、Webhook、LLM、知识库等） |
+| Skills | 预置技能（文件读写、代码执行、数据分析等） |
+| MCP | Model Context Protocol 工具（外部服务接入） |
+| 用户自定义 | 用户自行导入的插件（留按钮入口） |
+
+**前端改动**：
+
+| 改动项 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| 侧边栏按钮重命名 | `app/page.tsx` | "集成插件" → "节点库"，图标改为 Blocks |
+| IntegrationsModule 重构 | `components/workspace/integrations-module.tsx` | 分组展示：插件/Skills/MCP/自定义 |
+| 导入插件按钮 | `integrations-module.tsx` | 底部"导入插件"按钮（跳转配置页或弹窗） |
+| 节点库分类折叠 | `integrations-module.tsx` | 每个分类可折叠展开 |
+| 节点拖拽到画布 | `integrations-module.tsx` | 支持拖拽节点到画布创建 |
+
+**后端改动**：
+
+| 改动项 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| 插件注册表 | `plugins.py` / `models.py` | 新增 `plugins` 表（id, name, type, config, user_id） |
+| 插件 CRUD API | `routers/plugins.py` | GET /plugins, POST /plugins, DELETE /plugins/{id} |
+| 用户导入插件 | `routers/plugins.py` | POST /plugins/import（上传配置文件） |
+| MCP 工具发现 | `routers/mcp.py` | GET /mcp/tools（发现可用 MCP 工具） |
+| Skills 列表 | `routers/skills.py` | GET /skills（获取预置技能列表） |
+
+**预估工作量**：前端 1 天，后端 1 天
+
+---
+
+### P1 需求池
 
 | 编号 | 功能 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -279,3 +316,39 @@
 | CSS 未模块化 | 中 | 所有样式在 page.css，应拆分到组件级 CSS Module |
 | 无单元测试 | 高 | blocks、stores、lib 均无测试 |
 | 无 E2E 测试 | 中 | 关键流程无自动化测试 |
+## 2026-06-15 执行错误友好提示
+
+### 已完成
+- 工作流运行和单节点执行现在兼容后端 `{detail}` 错误字段。
+- 对 `sourceHandle`、`unexpected`、网络中断等常见底层错误增加用户可理解的中文提示。
+- 条件分支缺出口时，前端提示会说明需要检查“是/否”或“继续/完成”等下游出口，而不是直接显示英文异常。
+
+### 已验证
+- `pnpm --filter @qianzhi/web type-check` 通过。
+- 后端真实重跑闹钟工作流已成功，前端后续可直接展示成功结果或友好错误。
+
+### 后续待优化
+- 错误提示需要继续做成可点击的错误卡片：支持跳转到问题节点、问题连线。
+- 运行日志里失败节点应增加“修复建议”区域，区分配置缺失、模型失败、网络失败、凭据缺失、工作流结构错误。
+## 2026-06-15 新增需求：工作流级助手会话隔离
+
+### 当前判断
+- 前端已有 `conversationStore` 和 `CopilotPanel` 原型，能做多轮 UI 展示。
+- 当前会话仍偏全局状态，没有严格按 workflowId 隔离，也没有从后端加载/保存会话历史。
+- 这个需求已在“Copilot 会话持久化”里部分覆盖，但需要拆成 P0/P1 明确排期。
+
+### 新增排期
+| 子功能 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| Copilot 会话按 workflowId 隔离 | 未完成 | P0 | 切换工作流时加载当前工作流会话，不串历史消息 |
+| 会话列表/新会话入口 | 未完成 | P0 | 每个工作流允许一个默认会话，后续支持多个会话 |
+| 消息历史加载与保存 | 未完成 | P0 | 调后端 conversations/messages API |
+| 上下文摘要展示 | 未完成 | P1 | 长对话压缩后，在 UI 上可查看摘要来源 |
+| 工作流记忆提示 | 未完成 | P1 | 显示已记住的业务目标、偏好、约束和确认决策 |
+| Sim Copilot 交互对标 | 未完成 | P0/P1 | 对标 workflow 级 chat、checkpoint、edit_workflow 工具过程展示 |
+
+### 后续验收标准
+- A 工作流的助手消息不会出现在 B 工作流。
+- 刷新页面后，当前工作流的助手会话能恢复。
+- 用户多轮修改工作流时，前端能展示“建议变更 -> 用户确认 -> 应用结果”的闭环。
+- 生成失败或模型输出不可用时，前端必须展示可理解的兜底说明和可继续操作入口。

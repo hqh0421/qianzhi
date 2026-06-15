@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-06-12  
+更新时间：2026-06-15  
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -388,6 +388,42 @@
 
 ---
 
+## FP-20：插件/Skills/MCP 管理（节点库后端）
+
+### 数据模型
+
+| 表 | 字段 | 说明 |
+| :--- | :--- | :--- |
+| `plugins` | id, name, type, config, user_id, created_at | 用户自定义插件 |
+| `skills` | id, name, description, handler, params_schema | 预置技能（只读） |
+| `mcp_tools` | id, name, server, description, input_schema | MCP 工具注册（动态发现） |
+
+### API 接口
+
+| 接口 | 方法 | 说明 |
+| :--- | :--- | :--- |
+| `/api/v1/plugins` | GET | 获取插件列表（默认 + 用户自定义） |
+| `/api/v1/plugins` | POST | 注册新插件 |
+| `/api/v1/plugins/{id}` | DELETE | 删除用户自定义插件 |
+| `/api/v1/plugins/import` | POST | 导入插件配置文件 |
+| `/api/v1/skills` | GET | 获取预置技能列表 |
+| `/api/v1/mcp/tools` | GET | 发现可用 MCP 工具 |
+| `/api/v1/mcp/tools/{id}/call` | POST | 调用 MCP 工具 |
+
+### 实现文件
+
+| 文件 | 说明 |
+| :--- | :--- |
+| `models/plugin.py` | Plugin ORM 模型 |
+| `models/skill.py` | Skill ORM 模型（预置数据） |
+| `repositories/plugin_repo.py` | 插件 CRUD Repository |
+| `routers/plugins.py` | 插件 API 路由 |
+| `routers/skills.py` | 技能 API 路由 |
+| `routers/mcp.py` | MCP 工具 API 路由 |
+| `services/mcp_client.py` | MCP 协议客户端 |
+
+---
+
 ## 本轮进度记录
 
 ### 已完成
@@ -441,3 +477,46 @@
 ### 下一步小目标
 
 运行记录闭环已经跑通。下一步可以进入 P0 节点真实执行补强：优先补 HTTP/API 节点真实请求、节点级错误结构、timeout/retry 配置。
+## 2026-06-15 闹钟工作流执行错误修复
+
+### 已完成
+- 定位闹钟提醒工作流 `wf_1781494565442` 执行失败原因：条件分支节点的下游连线缺少 `sourceHandle`，后端 GraphPlanner 校验失败。
+- 生成工作流保存前增加规范化：节点/连线 id 加工作流前缀，降低不同工作流之间节点 id 冲突风险。
+- 生成工作流保存前自动补齐条件/循环/迭代节点缺失的默认出口：`condition=true/false`，`loop=item/done`，`iteration=item/done`。
+- 执行已有旧工作流前增加轻量修复：如果历史数据里的分支连线缺少 `sourceHandle`，运行前自动补齐，避免旧画布直接失败。
+- `/api/v1/workflows/run` 对工作流校验错误返回 400 和用户可读 `detail`，不再直接抛 FastAPI 默认 500。
+
+### 已验证
+- 后端虚拟环境导入检查通过：`BACKEND_IMPORT_OK`。
+- 真实重跑闹钟工作流 `wf_1781494565442` 成功，生成 runId `wfr_1781495425063`，状态 `succeeded`。
+- `GET /api/v1/workflows/wf_1781494565442/runs?limit=5` 返回 200。
+
+### 后续待优化
+- 继续统一 API 错误结构，建议固定为 `{errorCode, message, suggestion, details}`。
+- 继续补前端节点级错误定位：错误提示里能直接跳到问题节点/问题连线。
+- 分支端口自动修复当前是兜底策略，后续仍要从生成提示词和前端连线交互上保证 `sourceHandle` 正确生成。
+## 2026-06-15 新增需求：工作流级 Copilot 会话与生成兜底
+
+### 当前判断
+- 后端已有 `/api/v1/workflows/generate`，并有 LLM 生成 + 规则 fallback 原型。
+- 后端已有“多轮任务会话 / Copilot 会话持久化”条目，但尚未落到 workflowId 级隔离、上下文压缩、长期记忆和 checkpoint。
+- 生成可用性兜底已经部分开始：已有规则 fallback、分支端口修复、运行前轻量修复；还缺完整的生成后验证、自动修复报告和不可修复时模板兜底。
+
+### 新增排期
+| 子功能 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| conversations 表/模型 | 未完成 | P0 | 绑定 workflowId、workspaceId、userId、title、summary、memory |
+| conversation_messages 表/模型 | 未完成 | P0 | 保存 role、content、tool_calls、workflow_diff、created_at |
+| 工作流级会话 API | 未完成 | P0 | list/create/get/add_message，必须按 workflowId 隔离 |
+| 上下文压缩 | 未完成 | P1 | 长对话压缩为 summary，生成/编辑时带 summary + 最近消息 |
+| 工作流记忆 | 未完成 | P1 | 保存业务目标、偏好、限制条件、用户确认过的决策 |
+| checkpoint/变更确认记录 | 未完成 | P1 | 保存每次 AI 建议变更、用户确认/拒绝、应用结果 |
+| edit_workflow 工具协议 | 未完成 | P0 | 对标 Sim：add/edit/delete/insert 节点和边，不直接整流覆盖 |
+| 生成后完整校验 | 部分完成 | P0 | 校验节点类型、必填配置、边端口、入口/出口、DB 字段长度 |
+| 自动修复与模板 fallback | 部分完成 | P0 | 可修复则修复，不可修复则返回可运行模板工作流 |
+
+### 后续验收标准
+- 同一用户切换工作流时，会话上下文互不污染。
+- AI 多轮编辑能基于当前工作流历史、摘要和记忆继续。
+- 模型返回坏 JSON、超长 id、缺 sourceHandle、节点类型不支持时，不会直接生成不可运行工作流。
+- 生成失败时接口返回明确错误和 fallback 结果，前端可继续操作。
