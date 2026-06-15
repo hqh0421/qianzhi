@@ -206,6 +206,10 @@ async def run_workflow(body: WorkflowRunRequest):
         friendly_error = workflow_service.make_workflow_error_message(e)
         logger.warning("Run workflow failed: %s", friendly_error)
         raise HTTPException(status_code=400, detail=friendly_error)
+    except workflow_service.WorkflowConcurrencyLimitError as e:
+        await session.rollback()
+        logger.warning("Run workflow rejected by concurrency limit: %s", e)
+        raise HTTPException(status_code=429, detail=str(e))
     except Exception as e:
         await session.rollback()
         logger.exception("Run workflow failed")

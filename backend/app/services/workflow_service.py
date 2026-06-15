@@ -27,6 +27,14 @@ DEFAULT_NODE_RETRY_DELAY_MS = 300
 MAX_NODE_RETRY_COUNT = 3
 MAX_NODE_RETRY_DELAY_MS = 5000
 IDEMPOTENCY_CACHE_TTL_SECONDS = 300
+MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
+
+
+class WorkflowConcurrencyLimitError(RuntimeError):
+    def __init__(self, workflow_id: str, limit: int):
+        self.workflow_id = workflow_id
+        self.limit = limit
+        super().__init__(f"工作流 {workflow_id} 当前运行数已达到上限 {limit}，请稍后再试。")
 
 
 def _node_timeout_seconds(node: dict) -> float:
@@ -83,6 +91,8 @@ def _node_retry_delay_ms(node: dict) -> int:
 
 _idempotency_lock = asyncio.Lock()
 _idempotency_cache: dict[str, dict] = {}
+_workflow_run_limit_lock = asyncio.Lock()
+_workflow_active_run_counts: dict[str, int] = {}
 
 
 def _run_idempotency_cache_key(
@@ -131,6 +141,23 @@ async def _get_or_create_idempotency_entry(cache_key: str) -> tuple[asyncio.Futu
 async def _drop_idempotency_entry(cache_key: str) -> None:
     async with _idempotency_lock:
         _idempotency_cache.pop(cache_key, None)
+
+
+async def _acquire_workflow_run_slot(workflow_id: str) -> None:
+    async with _workflow_run_limit_lock:
+        active_count = _workflow_active_run_counts.get(workflow_id, 0)
+        if active_count >= MAX_CONCURRENT_RUNS_PER_WORKFLOW:
+            raise WorkflowConcurrencyLimitError(workflow_id, MAX_CONCURRENT_RUNS_PER_WORKFLOW)
+        _workflow_active_run_counts[workflow_id] = active_count + 1
+
+
+async def _release_workflow_run_slot(workflow_id: str) -> None:
+    async with _workflow_run_limit_lock:
+        active_count = _workflow_active_run_counts.get(workflow_id, 0)
+        if active_count <= 1:
+            _workflow_active_run_counts.pop(workflow_id, None)
+            return
+        _workflow_active_run_counts[workflow_id] = active_count - 1
 
 # ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
@@ -796,6 +823,20 @@ async def _run_workflow_uncached(
     target_node_id: str | None = None,
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
+    await _acquire_workflow_run_slot(workflow_id)
+    try:
+        return await _run_workflow_with_slot(workflow_id, input_text, model_config, session, target_node_id)
+    finally:
+        await _release_workflow_run_slot(workflow_id)
+
+
+async def _run_workflow_with_slot(
+    workflow_id: str,
+    input_text: str,
+    model_config=None,
+    session: AsyncSession | None = None,
+    target_node_id: str | None = None,
+) -> dict:
     workflow = await get_workflow_db(session, workflow_id) if session else get_workflow(workflow_id)
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
