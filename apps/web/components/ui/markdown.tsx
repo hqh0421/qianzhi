@@ -8,12 +8,13 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
+import type { Plugin } from 'unified'
 
-export function MarkdownRenderer({ content }: { content: string }) {
+export function MarkdownRenderer({ content, remarkPlugins = [] }: { content: string; remarkPlugins?: Plugin[] }) {
   return (
     <div className="markdown-body">
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, ...remarkPlugins]}
         rehypePlugins={[rehypeHighlight]}
       >
         {content}

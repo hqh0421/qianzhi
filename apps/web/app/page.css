@@ -802,6 +802,7 @@
   height: 44px;
   justify-content: space-between;
   padding: 0 16px 0 20px;
+  position: relative;
 }
 
 .terminalTabGroup {
@@ -943,6 +944,158 @@
 .runStepHeader span:first-child {
   grid-column: 1 / 3;
 }
+
+.logSearchBox {
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  display: flex;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 5px 8px;
+}
+
+.logSearchBox svg {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.logSearchBox input {
+  border: none;
+  flex: 1;
+  font-size: 12px;
+  outline: none;
+  background: transparent;
+  color: #334155;
+}
+
+.contentSearchBar {
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  display: flex;
+  gap: 4px;
+  margin: 0 12px 8px;
+  padding: 4px 8px;
+}
+
+.contentSearchInput {
+  border: none;
+  flex: 1;
+  font-size: 12px;
+  min-width: 80px;
+  outline: none;
+  background: transparent;
+  color: #334155;
+}
+
+.contentSearchInput::placeholder {
+  color: #94a3b8;
+}
+
+.contentSearchCount {
+  color: #94a3b8;
+  font-size: 11px;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.contentSearchBtn {
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: 3px;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  height: 22px;
+  justify-content: center;
+  padding: 0;
+  width: 22px;
+}
+
+.contentSearchBtn:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.contentSearchBtn:disabled {
+  color: #cbd5e1;
+  cursor: default;
+}
+
+.contentSearchBtn:disabled:hover {
+  background: none;
+}
+
+.contentSearchBtn.active {
+  background: #ede9fe;
+  color: #6366f1;
+}
+
+.terminalActions {
+  align-items: center;
+  display: flex;
+  gap: 0;
+}
+
+.terminalActions button {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 4px;
+  width: 28px;
+  justify-content: center;
+}
+
+.terminalActions button:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.terminalActions button.active {
+  background: #ede9fe;
+  color: #6366f1;
+}
+
+.contentSearchFloat {
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  position: absolute;
+  right: 8px;
+  top: 100%;
+  z-index: 10;
+}
+
+mark.searchHighlight {
+  background: #fef08a;
+  border-radius: 2px;
+  color: inherit;
+  padding: 0 1px;
+}
+
+mark.searchHighlightCurrent {
+  background: #f97316;
+  color: #fff;
+  outline: 2px solid #f97316;
+}
+
+.searchMatch {
+  background: #fffbeb;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+
 
 .runStepRow {
   background: transparent;
