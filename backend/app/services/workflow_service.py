@@ -23,6 +23,9 @@ MAX_WORKFLOW_EDGE_ID_LENGTH = 36
 DEFAULT_NODE_TIMEOUT_SECONDS = 30
 MIN_NODE_TIMEOUT_SECONDS = 1
 MAX_NODE_TIMEOUT_SECONDS = 180
+DEFAULT_NODE_RETRY_DELAY_MS = 300
+MAX_NODE_RETRY_COUNT = 3
+MAX_NODE_RETRY_DELAY_MS = 5000
 
 
 def _node_timeout_seconds(node: dict) -> float:
@@ -46,6 +49,35 @@ def _format_timeout_seconds(timeout_seconds: float) -> str:
     if float(timeout_seconds).is_integer():
         return str(int(timeout_seconds))
     return f"{timeout_seconds:.1f}".rstrip("0").rstrip(".")
+
+
+def _node_retry_count(node: dict) -> int:
+    config = node.get("config") or {}
+    raw_retry_count = (
+        config.get("retryCount")
+        or config.get("maxRetries")
+        or config.get("retries")
+        or node.get("retryCount")
+    )
+    if raw_retry_count in (None, ""):
+        return 0
+    try:
+        value = int(raw_retry_count)
+    except (TypeError, ValueError):
+        return 0
+    return min(MAX_NODE_RETRY_COUNT, max(0, value))
+
+
+def _node_retry_delay_ms(node: dict) -> int:
+    config = node.get("config") or {}
+    raw_delay = config.get("retryDelayMs") or config.get("retryDelay") or node.get("retryDelayMs")
+    if raw_delay in (None, ""):
+        return DEFAULT_NODE_RETRY_DELAY_MS
+    try:
+        value = int(raw_delay)
+    except (TypeError, ValueError):
+        return DEFAULT_NODE_RETRY_DELAY_MS
+    return min(MAX_NODE_RETRY_DELAY_MS, max(0, value))
 
 # ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
@@ -727,30 +759,86 @@ async def run_workflow(
         )
         step_started_at = time.time()
         timeout_seconds = _node_timeout_seconds(node)
-        try:
-            node_result = await asyncio.wait_for(handler.execute(context), timeout=timeout_seconds)
-        except asyncio.TimeoutError:
-            timeout_label = _format_timeout_seconds(timeout_seconds)
-            timeout_message = (
-                f"节点「{node.get('title') or node_id}」执行超时：超过 {timeout_label} 秒未完成。"
-                "请检查节点配置、外部服务状态，或调大 timeoutSeconds。"
-            )
-            node_result = NodeExecutionResult(
-                status="failed",
-                output=timeout_message,
-                inputs={
-                    "input": input_text,
-                    "variables": variables.copy(),
-                    "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
-                    "timeoutSeconds": timeout_seconds,
-                },
-                outputs={
-                    "output": timeout_message,
-                    "timeout": True,
-                    "timeoutSeconds": timeout_seconds,
-                },
-                error=timeout_message,
-            )
+        retry_count = _node_retry_count(node)
+        retry_delay_ms = _node_retry_delay_ms(node)
+        attempt_count = retry_count + 1
+        last_error = ""
+        for attempt in range(1, attempt_count + 1):
+            try:
+                node_result = await asyncio.wait_for(handler.execute(context), timeout=timeout_seconds)
+                if node_result.status != "failed" or attempt == attempt_count:
+                    break
+                last_error = node_result.error or node_result.output or "节点执行失败。"
+            except asyncio.TimeoutError:
+                timeout_label = _format_timeout_seconds(timeout_seconds)
+                last_error = (
+                    f"节点「{node.get('title') or node_id}」执行超时：超过 {timeout_label} 秒未完成。"
+                    "请检查节点配置、外部服务状态，或调大 timeoutSeconds。"
+                )
+                node_result = NodeExecutionResult(
+                    status="failed",
+                    output=last_error,
+                    inputs={
+                        "input": input_text,
+                        "variables": variables.copy(),
+                        "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+                        "timeoutSeconds": timeout_seconds,
+                        "attempt": attempt,
+                        "maxAttempts": attempt_count,
+                    },
+                    outputs={
+                        "output": last_error,
+                        "timeout": True,
+                        "timeoutSeconds": timeout_seconds,
+                        "attempt": attempt,
+                        "maxAttempts": attempt_count,
+                    },
+                    error=last_error,
+                )
+            except Exception as error:
+                last_error = (
+                    f"节点「{node.get('title') or node_id}」执行失败：{str(error)[:200]}。"
+                    "请检查节点配置或外部服务状态。"
+                )
+                node_result = NodeExecutionResult(
+                    status="failed",
+                    output=last_error,
+                    inputs={
+                        "input": input_text,
+                        "variables": variables.copy(),
+                        "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+                        "attempt": attempt,
+                        "maxAttempts": attempt_count,
+                    },
+                    outputs={
+                        "output": last_error,
+                        "exception": type(error).__name__,
+                        "attempt": attempt,
+                        "maxAttempts": attempt_count,
+                    },
+                    error=last_error,
+                )
+            if attempt < attempt_count:
+                logger.warning(
+                    "Node execution failed, retrying: workflow=%s node=%s attempt=%s/%s error=%s",
+                    workflow_id,
+                    node_id,
+                    attempt,
+                    attempt_count,
+                    last_error,
+                )
+                if retry_delay_ms > 0:
+                    await asyncio.sleep(retry_delay_ms / 1000)
+        if retry_count > 0:
+            if not node_result.inputs:
+                node_result.inputs = {}
+            if not node_result.outputs:
+                node_result.outputs = {}
+            node_result.inputs.setdefault("attempts", attempt)
+            node_result.inputs.setdefault("maxAttempts", attempt_count)
+            node_result.outputs.setdefault("attempts", attempt)
+            node_result.outputs.setdefault("maxAttempts", attempt_count)
+            node_result.outputs.setdefault("retried", attempt > 1)
         step_duration_ms = int((time.time() - step_started_at) * 1000)
         result = node_result.to_step_output()
         output = result["output"]

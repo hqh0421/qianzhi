@@ -540,3 +540,23 @@
 - 节点级 retry 策略仍未做。
 - 执行取消、幂等键、并发限制仍未做。
 - 异步 worker/队列化仍未做，长任务高可用还需要 BP-13/BP-14 继续推进。
+
+---
+
+## 2026-06-15 BP-5 节点级 retry 小模块
+
+### 已完成
+- 在 `run_workflow()` 的节点执行公共层接入 retry，所有通过 NodeRegistry handler 执行的节点可按配置重试。
+- 支持从节点 `config.retryCount`、`config.maxRetries`、`config.retries` 或节点根字段 `retryCount` 读取重试次数。
+- 支持 `config.retryDelayMs`、`config.retryDelay` 或节点根字段 `retryDelayMs` 配置重试间隔。
+- 默认不重试；最大重试 3 次，最大间隔 5000ms，避免错误配置导致请求被长时间占用。
+- retry 覆盖三类失败：节点返回 `status=failed`、节点执行超时、handler 抛异常。
+- 执行结果写入 `inputs/outputs.attempts`、`maxAttempts`、`retried`，方便前端日志展示“第几次成功/失败”。
+
+### 已验证
+- 后端内存执行自测通过：构造前两次失败、第三次成功的节点，配置 `retryCount=2`，确认 workflow 最终 `succeeded`，step 带 `attempts=3`、`retried=true`。
+
+### 后续未完成
+- retry 目前仍是同步请求内等待，不具备 worker 级恢复能力。
+- 还没有按错误类型配置 retry 策略，例如仅超时重试、仅 5xx 重试。
+- 执行取消、幂等键、并发限制仍未做。
