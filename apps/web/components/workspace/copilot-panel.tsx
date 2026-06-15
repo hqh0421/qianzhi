@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { useConversationStore, type Message } from '@/stores/conversation'
+import { MarkdownRenderer } from '@/components/ui/markdown'
 
 const workflowSuggestions = ['接入企业微信通知', '增加知识库检索节点', '改成工作日 9 点运行', '把结果写入客户表']
 
@@ -45,7 +46,9 @@ function MessageBubble({ message }: { message: Message }) {
         {isUser ? <User size={16} /> : <Bot size={16} />}
       </div>
       <div className="messageContent">
-        <div className="messageText">{message.content}</div>
+        <div className="messageText">
+          {isUser ? message.content : <MarkdownRenderer content={message.content} />}
+        </div>
         <div className="messageTime">
           {new Date(message.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
         </div>

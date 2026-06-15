@@ -265,10 +265,54 @@
 | FP-16 | SSE 流式输出 | 未完成 | `copilot-stream` | Copilot 和运行状态实时推送 |
 | FP-17 | 文件夹管理 | 未完成 | `folders` | 工作流组织层级 |
 | FP-18 | 搜索面板 | 未完成 | `cmdk` | Cmd+K 全局搜索 |
+| FP-19 | AI 回复 Markdown 渲染 | ✅ 已完成 | `copilot-markdown` | 聊天/助手面板 AI 回复渲染 markdown，公共组件 + GFM + 代码高亮 |
 
 ---
 
-## 四、组件清单与文件映射
+## 四、需求评估：FP-19 AI 回复 Markdown 渲染
+
+### 问题描述
+大模型生成的结果（工作流描述、节点说明、追问回复等）都带着 `###`、`***`、`-`、`1.` 等原始 markdown 标识符，直接显示为纯文本，用户交互体验差。
+
+### 参考项目方案
+| 项目 | 方案 |
+| :--- | :--- |
+| Dify | 前端 `react-markdown` 渲染 AI 回复，支持 GFM、代码高亮、表格 |
+| Sim | 前端 markdown 渲染 + 流式输出逐段渲染 |
+
+### 渲染范围（全场景覆盖）
+
+| 场景 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| 聊天界面 AI 回复 | `components/workspace/chat-view.tsx` | 用户消息保持纯文本，AI 回复渲染 markdown |
+| 助手面板 AI 回复 | `components/workspace/copilot-panel.tsx` | 同上 |
+| 运行日志面板 | `components/workspace/logs-module.tsx` | 日志输出渲染 markdown（代码块、列表） |
+| 日志面板输出 | `components/workspace/terminal-panel.tsx` | 输出结果渲染 markdown |
+| 节点配置描述 | `components/workflow/workflow-block.tsx` | 节点 body 描述渲染 markdown |
+| 节点配置面板 | `components/workflow/node-panel.tsx` | 配置项中的 AI 生成内容渲染 markdown |
+
+### 前端改动
+
+| 改动项 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| 安装 `react-markdown` | `package.json` | 轻量 markdown 渲染库（~30KB gzipped） |
+| 安装 `remark-gfm` | `package.json` | 支持 GFM（表格、删除线、任务列表） |
+| 安装 `rehype-highlight` | `package.json` | 代码块语法高亮 |
+| Markdown 组件 | `components/ui/markdown.tsx` | 抽取公共 `<Markdown>` 组件，所有场景复用 |
+| 各场景替换 | 上述 6 个文件 | AI 内容从 `{text}` 改为 `<Markdown>{text}</Markdown>` |
+| Markdown 样式 | `app/page.css` | 渲染后的 h1-h6、p、ul/ol、code、pre、table、blockquote 样式 |
+
+### 后端改动
+| 改动项 | 说明 |
+| :--- | :--- |
+| 无需改动 | 后端直接返回 LLM 原始输出（含 markdown），前端负责渲染 |
+
+### 预估工作量
+纯前端，2-3 小时（抽取公共组件 + 6 处替换 + 样式）。
+
+---
+
+## 五、组件清单与文件映射
 
 ### 已有组件
 

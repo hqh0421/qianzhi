@@ -8,6 +8,7 @@
 import { FormEvent, useEffect, useRef } from 'react'
 import { ArrowUp, Bot, Mic, Paperclip, Plus, Sparkles, Slash, User } from 'lucide-react'
 import { useConversationStore, type Message } from '@/stores/conversation'
+import { MarkdownRenderer } from '@/components/ui/markdown'
 
 const suggestedActions = [
   { icon: '🔗', label: '接入企业微信通知' },
@@ -24,7 +25,9 @@ function MessageBubble({ message }: { message: Message }) {
         {isUser ? <User size={16} /> : <Bot size={16} />}
       </div>
       <div className="chatMessageBody">
-        <div className="chatMessageText">{message.content}</div>
+        <div className="chatMessageText">
+          {isUser ? message.content : <MarkdownRenderer content={message.content} />}
+        </div>
         <div className="chatMessageTime">
           {new Date(message.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
         </div>
