@@ -80,20 +80,59 @@ export type WorkflowRun = {
   id: string
   workflowId: string
   workflowName: string
-  status: 'succeeded'
+  status: 'succeeded' | 'failed' | 'running' | 'pending'
   input: string
   output: string
   steps: Array<{
     nodeId: string
     title: string
     type: WorkflowNodeType
-    status: 'succeeded'
+    status: 'succeeded' | 'failed' | 'skipped'
     output: string
+    inputs?: Record<string, unknown>
+    outputs?: Record<string, unknown>
+    error?: string
+    durationMs?: number
   }>
+  currentStep?: string | null
+  progress?: {
+    total: number
+    succeeded: number
+    failed: number
+    skipped: number
+  }
   model: string
   tokens: number
   durationMs: number
   createdAt: string
+}
+
+export type WorkflowRunStepDetail = WorkflowRun['steps'][number] & {
+  id: string
+  runId: string
+  workflowId: string
+  input: string
+  data?: Record<string, unknown>
+  createdAt: string
+}
+
+export type WorkflowRunDetail = {
+  run: Omit<WorkflowRun, 'steps'>
+  steps: WorkflowRunStepDetail[]
+}
+
+export async function fetchWorkflowRuns(workflowId: string, limit = 20): Promise<WorkflowRun[]> {
+  const res = await fetch(`/api/v1/workflows/${workflowId}/runs?limit=${limit}`, { cache: 'no-store' })
+  const data = (await res.json()) as { runs?: WorkflowRun[]; error?: string }
+  if (!res.ok) throw new Error(data.error || '获取运行记录失败')
+  return data.runs || []
+}
+
+export async function fetchWorkflowRunDetail(runId: string): Promise<WorkflowRunDetail> {
+  const res = await fetch(`/api/v1/workflows/runs/${runId}/steps`, { cache: 'no-store' })
+  const data = (await res.json()) as WorkflowRunDetail & { error?: string }
+  if (!res.ok || data.error) throw new Error(data.error || '获取运行详情失败')
+  return data
 }
 
 export function createFallbackWorkflow(prompt: string): WorkflowDefinition {

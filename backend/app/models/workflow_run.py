@@ -1,11 +1,13 @@
-from sqlalchemy import ForeignKey, Integer, String, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base
 
 
-class WorkflowRun(TimestampMixin, Base):
+class WorkflowRun(Base):
     """工作流运行记录。"""
 
     __tablename__ = "workflow_runs"
@@ -21,6 +23,7 @@ class WorkflowRun(TimestampMixin, Base):
     tokens: Mapped[int] = mapped_column(Integer, default=0)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     step_runs: Mapped[list["WorkflowStepRun"]] = relationship(
         back_populates="run",
@@ -29,7 +32,7 @@ class WorkflowRun(TimestampMixin, Base):
     )
 
 
-class WorkflowStepRun(TimestampMixin, Base):
+class WorkflowStepRun(Base):
     """工作流节点级运行记录。"""
 
     __tablename__ = "workflow_step_runs"
@@ -46,5 +49,6 @@ class WorkflowStepRun(TimestampMixin, Base):
     error: Mapped[str] = mapped_column(Text, default="")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     data: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     run: Mapped[WorkflowRun] = relationship(back_populates="step_runs")

@@ -40,6 +40,7 @@ class WorkflowRunRequest(BaseSchema):
 
     workflow_id: str
     input: str = Field(default="")
+    node_id: str | None = None
 
 
 class WorkflowSaveRequest(BaseSchema):

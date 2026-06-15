@@ -34,6 +34,8 @@ class NodeExecutionResult:
             "status": self.status,
             "output": self.output,
             "selectedHandles": self.selected_handles,
+            "inputs": self.inputs,
+            "outputs": self.outputs,
             "error": self.error,
         }
 

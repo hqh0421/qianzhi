@@ -300,6 +300,8 @@ async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: 
             "output": row.output,
             "status": row.status,
             "steps": row.steps or [],
+            "currentStep": _infer_current_step(row.steps or []),
+            "progress": _calculate_run_progress(row.steps or []),
             "model": row.model,
             "tokens": row.tokens,
             "durationMs": row.duration_ms,
@@ -323,6 +325,8 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict 
             "input": run.input,
             "output": run.output,
             "status": run.status,
+            "currentStep": _infer_current_step(run.steps or []),
+            "progress": _calculate_run_progress(run.steps or []),
             "model": run.model,
             "tokens": run.tokens,
             "durationMs": run.duration_ms,
@@ -342,11 +346,29 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict 
                 "error": step.error,
                 "durationMs": step.duration_ms,
                 "data": step.data or {},
+                "inputs": (step.data or {}).get("inputs", {}),
+                "outputs": (step.data or {}).get("outputs", {"output": step.output}),
                 "createdAt": step.created_at.isoformat() if step.created_at else "",
             }
             for step in steps
         ],
     }
+
+
+def _calculate_run_progress(steps: list[dict]) -> dict:
+    return {
+        "total": len(steps),
+        "succeeded": len([step for step in steps if step.get("status") == "succeeded"]),
+        "failed": len([step for step in steps if step.get("status") == "failed"]),
+        "skipped": len([step for step in steps if step.get("status") == "skipped"]),
+    }
+
+
+def _infer_current_step(steps: list[dict]) -> str | None:
+    if not steps:
+        return None
+    failed = next((step for step in steps if step.get("status") == "failed"), None)
+    return (failed or steps[-1]).get("nodeId")
 
 
 # ── 规则兜底生成 ──────────────────────────────────────────────
@@ -531,6 +553,10 @@ async def run_workflow(
                 "type": node["type"],
                 "status": "skipped",
                 "output": "未命中当前执行路径，节点已跳过。",
+                "inputs": {},
+                "outputs": {},
+                "error": "",
+                "durationMs": 0,
             })
             continue
 
@@ -547,12 +573,23 @@ async def run_workflow(
             variables=variables,
             model_config=model_config,
         )
+        step_started_at = time.time()
         node_result = await handler.execute(context)
+        step_duration_ms = int((time.time() - step_started_at) * 1000)
         result = node_result.to_step_output()
         output = result["output"]
         step_outputs[node_id] = output
         _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
         total_tokens += max(1, len(output) // 2)
+        step_inputs = result.get("inputs") or {
+            "input": input_text,
+            "variables": variables.copy(),
+            "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+        }
+        step_outputs_structured = result.get("outputs") or {
+            "output": output,
+            "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
+        }
 
         steps.append({
             "nodeId": node_id,
@@ -560,6 +597,10 @@ async def run_workflow(
             "type": node["type"],
             "status": result.get("status", "succeeded"),
             "output": output,
+            "inputs": step_inputs,
+            "outputs": step_outputs_structured,
+            "error": result.get("error") or "",
+            "durationMs": step_duration_ms,
         })
 
     if target_node_id:
@@ -578,6 +619,8 @@ async def run_workflow(
         "input": input_text,
         "output": final_output,
         "steps": steps,
+        "currentStep": _infer_current_step(steps),
+        "progress": _calculate_run_progress(steps),
         "model": model_config.model if model_config else "mock",
         "tokens": total_tokens,
         "durationMs": duration_ms,
