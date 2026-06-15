@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react'
 import type { WorkflowRun } from '@/lib/workflows'
+import { MarkdownRenderer } from '@/components/ui/markdown'
 
 type TerminalTab = 'logs' | 'output' | 'input'
 type DetailTab = 'output' | 'input' | 'error' | 'raw'
@@ -90,6 +91,8 @@ function ResultValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
             </div>
             {isRecord(item) || Array.isArray(item) ? (
               <ResultValue depth={depth + 1} value={item} />
+            ) : typeof item === 'string' ? (
+              <MarkdownRenderer content={item} />
             ) : (
               <p>{stringifyInline(item)}</p>
             )}
@@ -99,6 +102,9 @@ function ResultValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
     )
   }
 
+  if (typeof value === 'string') {
+    return <MarkdownRenderer content={value} />
+  }
   return <p className="resultScalar">{stringifyInline(value)}</p>
 }
 
