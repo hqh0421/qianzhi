@@ -878,9 +878,364 @@
 | weather | ⚠️ 模拟 | 返回固定消息 |
 | slack/gmail/wecom | ⚠️ 模拟 | 返回固定消息 |
 
+---
+
+## 2026-06-15 Browser Use Tool 实现
+
+### 已完成
+
+1. **Browser Use Tool 实现**（Agent Tool 集成）
+   - 使用开源 `browser-use` 库（MIT 许可证，GitHub 73k+ stars）
+   - 无需 API Key，直接在本地运行
+   - 支持多种 LLM（OpenAI、Anthropic、Google）
+
+2. **新增工具**：
+   - `browser_use_run_task` — 执行浏览器自动化任务
+   - `browser_use_extract` — 提取网页内容
+   - `browser_use_screenshot` — 网页截图
+
+3. **依赖添加**：`browser-use>=0.12.0,<1.0.0`
+
+### 工具详情
+
+| 工具 | 说明 | 示例 |
+|------|------|------|
+| `browser_use_run_task` | 执行自然语言描述的浏览器任务 | "访问百度搜索千智" |
+| `browser_use_extract` | 提取指定网页内容 | "提取页面中的文章标题" |
+| `browser_use_screenshot` | 截取网页截图 | "截取当前页面" |
+
+### 使用方式
+
+Agent 节点调用工具：
+```json
+{
+  "tool": "browser_use_run_task",
+  "payload": {
+    "task": "访问 https://example.com 并提取页面标题",
+    "model": "gpt-4o",
+    "maxSteps": 5,
+    "headless": true
+  }
+}
+```
+
+### 安装依赖
+
+```bash
+pip install browser-use
+playwright install chromium
+```
+
+---
+
 ### 未完成 / 下一步
 - 实现 **分类器节点（classifier）** 真实执行：使用 LLM 进行文本分类
 - 实现 **天气查询节点（weather）** 真实执行：调用天气 API
 - 实现 **通知节点（slack/gmail/wecom）** 真实执行：发送真实消息
 - 实现 **JSON 处理节点（json）** 真实执行：解析、转换、提取
 - 实现 **列表处理节点（list）** 真实执行：拆分、聚合、过滤
+
+---
+
+## 2026-06-15 新增需求：执行沙箱
+
+### 需求背景
+
+当前代码节点使用 Python `exec` 在主进程内执行用户代码，存在安全风险。需要引入沙箱隔离机制，确保：
+1. 用户代码与主进程隔离
+2. 资源限制（CPU、内存、执行时间）
+3. 网络访问控制
+4. 文件系统隔离
+
+### 参考项目沙箱实现
+
+| 平台 | 沙箱技术 | 特点 |
+|------|----------|------|
+| **Dify** | Docker 容器 + 代码沙箱服务 | 独立 `sandbox` 容器，支持 Python/JS |
+| **Sim** | E2B (Firecracker microVM) | 完整 Linux 环境，支持 Git、文件系统、网络 |
+| **n8n** | Docker 容器 | 节点在隔离容器中执行 |
+
+### 行业主流沙箱方案
+
+| 方案 | 隔离级别 | 启动时间 | 适用场景 |
+|------|----------|----------|----------|
+| **Docker 容器** | 进程级 | 1-3s | 通用代码执行 |
+| **Firecracker microVM** | 硬件级 | ~150ms | 高安全要求 |
+| **gVisor** | 用户空间内核 | <1s | 平衡性能与安全 |
+| **浏览器沙箱** | 浏览器隔离 | ~0ms | 前端代码、Web 自动化 |
+
+### 千智沙箱需求
+
+#### 1. 代码执行沙箱（Python/JavaScript）
+
+**当前实现**：Python `exec` 在主进程执行（不安全）
+
+**目标实现**：
+- Python 代码在 Docker 容器中执行
+- JavaScript 代码在 Node.js 沙箱中执行
+- 支持依赖安装（pip、npm）
+- 资源限制：CPU、内存、执行时间
+
+**参考 Dify 实现**：
+```yaml
+# docker-compose.yaml
+services:
+  sandbox:
+    image: langgenius/sandbox:latest
+    environment:
+      - API_KEY=${SANDBOX_API_KEY}
+    volumes:
+      - sandbox_data:/var/sandbox
+```
+
+#### 2. 浏览器沙箱（Web 自动化）
+
+**适用节点**：网页抓取、UI 自动化、截图
+
+**参考 Sim 实现**：Browserbase + Browser Use
+
+**目标实现**：
+- 使用 Browserbase 云浏览器基础设施
+- 使用 Browser Use 框架进行浏览器自动化
+- 支持 headless 浏览器
+- 页面截图、内容提取、表单填写
+- 网络请求拦截
+- 会话管理和持久化
+
+**Browserbase 特点**：
+- 云托管浏览器实例，毫秒级启动
+- 内置反检测、验证码解决、代理支持
+- 支持 Playwright/Puppeteer 框架
+- 会话录制和回放
+- 文件下载和上传 API
+
+**Browser Use 特点**：
+- AI 驱动的浏览器自动化框架
+- 自然语言指令控制浏览器
+- 支持多种 LLM（GPT、Claude、Gemini）
+- 视觉理解和 DOM 解析
+- GitHub 78,000+ stars
+
+**参考实现**：
+```python
+# Browserbase + Browser Use 集成
+from browserbase import Browserbase
+from browser_use import Browser
+
+async def browser_sandbox(url: str, task: str) -> dict:
+    browser = Browser()
+    page = await browser.new_page()
+    await page.goto(url)
+    
+    # AI 驱动的浏览器操作
+    result = await page.ai_act(task)
+    
+    # 提取内容
+    content = await page.content()
+    screenshot = await page.screenshot()
+    
+    await browser.close()
+    return {"html": content, "screenshot": screenshot, "result": result}
+```
+
+#### 3. Java/Go 代码沙箱（未来扩展）
+
+**适用场景**：企业级应用、高性能计算
+
+**目标实现**：
+- Java 代码在 JVM 沙箱中执行
+- Go 代码编译后在隔离环境运行
+- 支持 Maven/Go modules 依赖
+
+#### 4. 数据处理沙箱
+
+**适用节点**：数据分析、机器学习
+
+**目标实现**：
+- Python 数据处理（pandas、numpy）
+- 支持大型数据集
+- GPU 加速（可选）
+
+### 技术方案选型
+
+#### 方案 A：Docker 容器沙箱（推荐 MVP）
+
+**优点**：
+- 实现简单，Docker 生态成熟
+- 资源隔离较好
+- 易于部署和扩展
+
+**缺点**：
+- 启动时间 1-3s
+- 隔离级别为进程级
+
+**实现步骤**：
+1. 创建沙箱 Docker 镜像（Python、Node.js）
+2. 实现沙箱管理器（创建、执行、销毁）
+3. 集成到 CodeNodeHandler
+4. 添加资源限制配置
+
+#### 方案 B：E2B Firecracker（推荐生产）
+
+**优点**：
+- 硬件级隔离，最安全
+- 启动快（~150ms）
+- 支持持久化
+
+**缺点**：
+- 需要 E2B 账号或自建
+- 成本较高
+
+#### 方案 C：gVisor（平衡方案）
+
+**优点**：
+- 用户空间内核，性能好
+- 安全性介于 Docker 和 Firecracker 之间
+- Google Cloud Run 使用
+
+### 实现优先级
+
+| 优先级 | 沙箱类型 | 适用节点 | 预计工作量 |
+|--------|----------|----------|------------|
+| **P0** | Python 代码沙箱 | code、calculator | 2-3 天 |
+| **P0** | JavaScript 代码沙箱 | code | 1-2 天 |
+| **P1** | 浏览器沙箱 | 新增 browser 节点 | 3-5 天 |
+| **P2** | Java 代码沙箱 | code（扩展） | 5-7 天 |
+| **P2** | 数据处理沙箱 | 新增 data-processing 节点 | 3-5 天 |
+
+### 配置示例
+
+```yaml
+# 沙箱配置
+sandbox:
+  enabled: true
+  provider: docker  # docker | e2b | gvisor
+  
+  # Python 沙箱
+  python:
+    image: qianzhi/sandbox-python:latest
+    timeout: 30  # 秒
+    memory_limit: "512m"
+    cpu_limit: "1.0"
+    network: false  # 禁止网络访问
+    
+  # JavaScript 沙箱
+  javascript:
+    image: qianzhi/sandbox-node:latest
+    timeout: 30
+    memory_limit: "256m"
+    cpu_limit: "0.5"
+    network: false
+    
+  # 浏览器沙箱（Browserbase）
+  browser:
+    provider: browserbase  # browserbase | local
+    api_key: ${BROWSERBASE_API_KEY}
+    project_id: ${BROWSERBASE_PROJECT_ID}
+    timeout: 60
+    stealth: true  # 反检测模式
+    proxies: true  # 代理支持
+```
+
+### 与 Sim/Dify 对齐
+
+| 功能 | Sim | Dify | 千智（目标） |
+|------|-----|------|-------------|
+| Python 执行 | ✅ E2B | ✅ Docker | ✅ Docker/E2B |
+| JavaScript 执行 | ✅ E2B | ✅ Docker | ✅ Docker |
+| 浏览器自动化 | ✅ Browserbase + Browser Use | ❌ | ✅ Browserbase + Browser Use |
+| Java 执行 | ❌ | ❌ | ✅（P2） |
+| 文件系统 | ✅ 持久化 | ✅ 临时 | ✅ 临时 |
+| 网络控制 | ✅ 可配置 | ✅ 禁止 | ✅ 可配置 |
+| 资源限制 | ✅ | ✅ | ✅ |
+
+---
+
+## 2026-06-15 工作总结
+
+### 今日完成
+
+1. **BP-9 ToolRegistry 完善**
+   - 新增 5 个工具：`get_workflow`、`search_nodes`、`move_node`、`duplicate_node`、`batch_update_config`
+   - 修复 `model_dump(by_alias=True)` → `model_dump()` 键名问题
+   - 新增 API：`GET /agents/tools/categories`、`POST /agents/tools/batch`
+   - 当前共 16 个工具（13 workflow + 3 browser）
+
+2. **节点真实执行实现**
+   - HTTP 请求节点（api/http）：使用 httpx 发送真实请求
+   - 代码执行节点（code）：Python exec 安全沙箱
+   - 计算器节点（calculator）：Python eval 安全沙箱
+   - 日期时间节点（datetime）：增强格式选择和时区支持
+
+3. **Browser Use Tool 实现**
+   - 使用开源 `browser-use` 库（MIT 许可证）
+   - 新增 3 个工具：`browser_use_run_task`、`browser_use_extract`、`browser_use_screenshot`
+   - 从数据库读取模型配置
+
+4. **Copilot 生成逻辑改进**
+   - 更新 prompt，让大模型能生成正确的代码节点 config
+   - 支持日期时间、数学计算等场景自动选择代码节点
+
+5. **文档同步**
+   - 更新 BACKEND_PROGRESS.md
+   - 更新 NODE_ELEMENTS.md
+   - 新增执行沙箱需求
+
+### 已知问题
+
+#### 1. Browser Use Windows 兼容性问题（P1）
+
+**问题描述**：browser-use 在 Windows 上启动 Chromium 时遇到 asyncio 子进程不支持的问题。
+
+**错误日志**：
+```
+NotImplementedError: [WinError 87] 参数不正确。
+```
+
+**根本原因**：Windows 上的 asyncio 不支持 `subprocess_exec`，导致浏览器无法启动。
+
+**解决方案**：
+- 短期：在 Docker 容器中运行后端服务
+- 长期：部署到 Linux 服务器
+
+**影响范围**：`browser_use_run_task`、`browser_use_extract`、`browser_use_screenshot` 三个工具
+
+#### 2. datetime 节点前端配置问题（已修复）
+
+**问题描述**：前端 `SubBlockConfig` 类型没有定义 `condition` 字段，导致自定义格式输入框不显示。
+
+**解决方案**：
+- 更新 `types.ts` 添加 `condition` 字段
+- 更新 `node-panel.tsx` 实现条件渲染
+
+### 明日计划
+
+1. **P0 节点真实执行补强**
+   - HTTP 节点：支持认证（Bearer Token、Basic Auth）
+   - 代码节点：沙箱隔离（Docker）
+
+2. **P1 浏览器工具修复**
+   - Docker 部署解决 Windows 兼容性问题
+   - 或使用 Browserbase 云服务
+
+3. **P1 Agent Runtime MVP**
+   - messages + model + tool loop
+   - 集成 ToolRegistry
+
+### 修改的文件清单
+
+| 文件 | 修改内容 |
+|------|----------|
+| `backend/app/core/agent/tools/browser.py` | 新增 Browser Use 工具 |
+| `backend/app/core/agent/tools/registry.py` | 注册浏览器工具，修复 model_dump |
+| `backend/app/core/agent/tools/workflow.py` | 新增 5 个工具 |
+| `backend/app/core/nodes/handlers.py` | 实现 HTTP/Code/Calculator/Datetime 真实执行 |
+| `backend/app/api/v1/agent.py` | 新增 batch API 和 categories API |
+| `backend/app/services/workflow_service.py` | 改进节点 inputs 填充逻辑 |
+| `backend/pyproject.toml` | 添加 browser-use 依赖 |
+| `apps/web/blocks/registry.ts` | 日期节点配置界面 |
+| `apps/web/blocks/types.ts` | 添加 condition 字段 |
+| `apps/web/components/workflow/node-panel.tsx` | 实现条件渲染 |
+| `apps/web/lib/workflow-generator.ts` | 改进 Copilot prompt |
+| `doc/BACKEND_PROGRESS.md` | 更新进度文档 |
+| `doc/tech/NODE_ELEMENTS.md` | 更新节点文档 |

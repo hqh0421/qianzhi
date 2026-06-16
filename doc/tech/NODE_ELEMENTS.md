@@ -237,3 +237,89 @@ Zustand workflow store → debounce 保存 → PUT /api/v1/workflows/{id}/state 
 | 第一批 | 当前 | 12 | starter, end, llm, agent, condition, code, api, webhook, template, variable, loop, iteration |
 | 第二批 | +2周 | 10 | classifier, parallel, var-agg, param-extract, error, tool, slack, gmail, wecom, datetime |
 | 第三批 | +1月 | 8 | knowledge, subflow, file-search, calculator, weather, list, json, discord |
+
+---
+
+## 六、执行沙箱需求（2026-06-15 新增）
+
+### 沙箱类型
+
+| 沙箱类型 | 适用节点 | 技术方案 | 优先级 |
+| :--- | :--- | :--- | :--- |
+| **Python 代码沙箱** | code, calculator | Docker 容器 / E2B | P0 |
+| **JavaScript 代码沙箱** | code | Docker 容器 / Node.js 沙箱 | P0 |
+| **浏览器沙箱** | 新增 browser 节点 | Browserbase + Browser Use | P1 |
+| **Java 代码沙箱** | code（扩展） | JVM 沙箱 / Docker | P2 |
+| **数据处理沙箱** | 新增 data-processing 节点 | Python + pandas/numpy | P2 |
+
+### 沙箱配置
+
+```yaml
+sandbox:
+  enabled: true
+  provider: docker  # docker | e2b | gvisor
+  
+  python:
+    image: qianzhi/sandbox-python:latest
+    timeout: 30
+    memory_limit: "512m"
+    cpu_limit: "1.0"
+    network: false
+    
+  javascript:
+    image: qianzhi/sandbox-node:latest
+    timeout: 30
+    memory_limit: "256m"
+    cpu_limit: "0.5"
+    network: false
+    
+  browser:
+    provider: browserbase  # browserbase | local
+    api_key: ${BROWSERBASE_API_KEY}
+    project_id: ${BROWSERBASE_PROJECT_ID}
+    timeout: 60
+    stealth: true
+    proxies: true
+```
+
+### 与 Sim/Dify 对齐
+
+| 功能 | Sim | Dify | 千智（目标） |
+| :--- | :--- | :--- | :--- |
+| Python 执行 | ✅ E2B | ✅ Docker | ✅ Docker/E2B |
+| JavaScript 执行 | ✅ E2B | ✅ Docker | ✅ Docker |
+| 浏览器自动化 | ✅ Browser Use（Tool 集成） | ❌ | ✅ Browser Use（Tool 集成） |
+| Java 执行 | ❌ | ❌ | ✅（P2） |
+| 文件系统 | ✅ 持久化 | ✅ 临时 | ✅ 临时 |
+| 网络控制 | ✅ 可配置 | ✅ 禁止 | ✅ 可配置 |
+| 资源限制 | ✅ | ✅ | ✅ |
+
+---
+
+## 七、Browser Use Tool 实现（2026-06-15）
+
+### 已完成
+
+使用开源 `browser-use` 库（MIT 许可证）实现浏览器自动化工具，作为 Agent 的 Tool 集成。
+
+### 工具列表
+
+| 工具名 | 说明 | 输入参数 |
+| :--- | :--- | :--- |
+| `browser_use_run_task` | 执行浏览器任务 | task, url, model, maxSteps, headless |
+| `browser_use_extract` | 提取网页内容 | url, instruction, model |
+| `browser_use_screenshot` | 网页截图 | url, fullPage |
+
+### 依赖
+
+```toml
+# pyproject.toml
+"browser-use>=0.12.0,<1.0.0"
+```
+
+### 安装
+
+```bash
+pip install browser-use
+playwright install chromium
+```

@@ -120,6 +120,7 @@ export function NodePanel({
               subBlock={subBlock}
               value={subBlockValues[subBlock.id] ?? subBlock.value ?? ''}
               onChange={(value) => handleChange(subBlock.id, value)}
+              allValues={subBlockValues}
             />
           ))}
         </div>
@@ -140,11 +141,20 @@ function ConfigField({
   subBlock,
   value,
   onChange,
+  allValues,
 }: {
   subBlock: SubBlockConfig
   value: unknown
   onChange: (value: unknown) => void
+  allValues?: Record<string, unknown>
 }) {
+  if (subBlock.condition && allValues) {
+    const { field, value: requiredValue } = subBlock.condition
+    if (allValues[field] !== requiredValue) {
+      return null
+    }
+  }
+
   return (
     <label className="nodeField">
       <span>{subBlock.title}</span>
