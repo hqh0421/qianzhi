@@ -1,7 +1,7 @@
 """Workflow 仓储层：持久化 workflow、nodes、edges。"""
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
@@ -11,8 +11,22 @@ logger = get_logger("repo.workflow")
 
 
 class WorkflowRepository:
+    _schema_checked = False
+
     def __init__(self, session: AsyncSession):
         self._session = session
+
+    async def _ensure_schema(self) -> None:
+        if WorkflowRepository._schema_checked:
+            return
+        await self._session.execute(text("ALTER TABLE workflows ALTER COLUMN id TYPE VARCHAR(64)"))
+        await self._session.execute(text("ALTER TABLE workflow_nodes ALTER COLUMN id TYPE VARCHAR(64)"))
+        await self._session.execute(text("ALTER TABLE workflow_nodes ALTER COLUMN workflow_id TYPE VARCHAR(64)"))
+        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN id TYPE VARCHAR(64)"))
+        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN workflow_id TYPE VARCHAR(64)"))
+        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN source_node_id TYPE VARCHAR(64)"))
+        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN target_node_id TYPE VARCHAR(64)"))
+        WorkflowRepository._schema_checked = True
 
     async def list(self, tenant_id: str | None = None) -> list[Workflow]:
         stmt = select(Workflow).order_by(Workflow.updated_at.desc())
@@ -46,6 +60,7 @@ class WorkflowRepository:
         return True
 
     async def upsert_definition(self, workflow: dict, tenant_id: str | None = None) -> Workflow:
+        await self._ensure_schema()
         existing = await self.get(workflow["id"])
         if existing:
             existing.name = workflow.get("name", existing.name)

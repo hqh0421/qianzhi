@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from app.core.nodes.agent_handler import AgentNodeHandler
 from app.core.nodes.base import NodeHandler
+from app.core.nodes.catalog import get_node_definition, list_node_definitions
 from app.core.nodes.handlers import (
-    AgentNodeHandler,
     ApiNodeHandler,
     CalculatorNodeHandler,
     ClassifierNodeHandler,
@@ -52,6 +53,20 @@ class NodeRegistry:
 
     def supported_types(self) -> set[str]:
         return set(self._handlers)
+
+    def definition(self, node_type: str) -> dict[str, object] | None:
+        definition = get_node_definition(node_type)
+        if not definition:
+            return None
+        definition["handlerAvailable"] = self.has(node_type)
+        return definition
+
+    def definitions(self) -> list[dict[str, object]]:
+        definitions = []
+        for definition in list_node_definitions():
+            definition["handlerAvailable"] = self.has(str(definition["type"]))
+            definitions.append(definition)
+        return definitions
 
 
 def create_default_node_registry() -> NodeRegistry:

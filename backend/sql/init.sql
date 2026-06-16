@@ -109,11 +109,46 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
 
 -- ------------------------------------------
+-- Agent/Copilot 工作流级会话表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS conversations (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(64)   NOT NULL,
+    workspace_id    VARCHAR(100),
+    user_id         VARCHAR(100),
+    key             VARCHAR(100)  NOT NULL DEFAULT 'default',
+    title           VARCHAR(200)  NOT NULL DEFAULT '新对话',
+    summary         TEXT          NOT NULL DEFAULT '',
+    memory          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_conversations_workflow_key UNIQUE (workflow_id, key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_workflow_id ON conversations(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_workspace_id ON conversations(workspace_id);
+
+CREATE TABLE IF NOT EXISTS conversation_messages (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    conversation_id VARCHAR(64)   NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    workflow_id     VARCHAR(64)   NOT NULL,
+    role            VARCHAR(20)   NOT NULL,
+    content         TEXT          NOT NULL DEFAULT '',
+    tool_calls      JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    workflow_diff   JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    metadata        JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_id ON conversation_messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_workflow_id ON conversation_messages(workflow_id);
+
+-- ------------------------------------------
 -- 工作流运行记录表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS workflow_runs (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    workflow_id     VARCHAR(36)   NOT NULL,
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(128)  NOT NULL,
     workflow_name   VARCHAR(200)  NOT NULL DEFAULT '',
     input           TEXT          NOT NULL DEFAULT '',
     output          TEXT          NOT NULL DEFAULT '',
@@ -133,10 +168,10 @@ CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created
 -- 工作流节点级运行记录表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS workflow_step_runs (
-    id              VARCHAR(100) PRIMARY KEY,
+    id              VARCHAR(160) PRIMARY KEY,
     run_id          VARCHAR(64)   NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
-    workflow_id     VARCHAR(64)   NOT NULL,
-    node_id         VARCHAR(64)   NOT NULL,
+    workflow_id     VARCHAR(128)  NOT NULL,
+    node_id         VARCHAR(128)  NOT NULL,
     node_title      VARCHAR(200)  NOT NULL DEFAULT '',
     node_type       VARCHAR(50)   NOT NULL DEFAULT '',
     status          VARCHAR(20)   NOT NULL DEFAULT 'pending',

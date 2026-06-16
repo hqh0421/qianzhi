@@ -1,0 +1,132 @@
+"""Agent node handler.
+
+This module keeps workflow-node adaptation separate from the Agent runtime.
+The handler translates a workflow node context into an AgentRuntime request and
+maps the runtime response back to the common NodeExecutionResult contract.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.agent.runtime import AgentRuntime
+from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
+from app.core.nodes.utils import get_upstream_output, render_template
+from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
+
+
+class AgentNodeHandler:
+    node_type = "agent"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = context.node.get("config", {}) or {}
+        upstream = get_upstream_output(context.node["id"], context.step_outputs, context.workflow.get("edges", []))
+        workflow_id = str(context.workflow.get("id") or context.workflow.get("workflowId") or "")
+
+        request = AgentRuntimeRunRequest(
+            messages=self._build_messages(config, context, upstream),
+            tools=self._build_tools(config),
+            workflowId=workflow_id or None,
+            model=config.get("model") or None,
+            maxSteps=int(config.get("maxSteps") or config.get("max_steps") or 5),
+            responseFormat=config.get("responseFormat") or config.get("response_format"),
+        )
+        response = await AgentRuntime().run(
+            request,
+            model_config=context.model_config,
+            session=context.session,
+        )
+
+        tool_calls = [call.model_dump(by_alias=True) for call in response.tool_calls]
+        outputs: dict[str, Any] = {
+            "output": response.content,
+            "model": response.model,
+            "tokens": response.tokens,
+            "toolCalls": tool_calls,
+            "structured": response.structured,
+            "errors": response.errors,
+        }
+        return NodeExecutionResult(
+            status=response.status,
+            output=response.content,
+            inputs={
+                "messages": [message.model_dump() for message in request.messages],
+                "tools": [tool.model_dump(by_alias=True) for tool in request.tools],
+                "workflowId": request.workflow_id,
+                "upstream": upstream,
+            },
+            outputs=outputs,
+            error="; ".join(response.errors) if response.errors else None,
+        )
+
+    def _build_messages(
+        self,
+        config: dict[str, Any],
+        context: NodeExecutionContext,
+        upstream: str,
+    ) -> list[AgentRuntimeMessage]:
+        raw_messages = config.get("messages") or []
+        messages: list[AgentRuntimeMessage] = []
+        if isinstance(raw_messages, list):
+            for item in raw_messages:
+                if isinstance(item, dict):
+                    role = str(item.get("role") or "user")
+                    content = render_template(str(item.get("content") or ""), context.user_input, context.step_outputs, context.variables)
+                    if role in {"system", "user", "assistant", "tool"} and content:
+                        messages.append(AgentRuntimeMessage(role=role, content=content))
+        elif isinstance(raw_messages, str) and raw_messages.strip():
+            messages.append(
+                AgentRuntimeMessage(
+                    role="user",
+                    content=render_template(raw_messages, context.user_input, context.step_outputs, context.variables),
+                )
+            )
+
+        prompt = config.get("prompt")
+        if prompt:
+            messages.insert(
+                0,
+                AgentRuntimeMessage(
+                    role="system",
+                    content=render_template(str(prompt), context.user_input, context.step_outputs, context.variables),
+                ),
+            )
+        if not messages:
+            messages.append(
+                AgentRuntimeMessage(
+                    role="system",
+                    content=f"You are a workflow agent node named {context.node.get('title') or context.node['id']}.",
+                )
+            )
+
+        user_parts = [f"User input:\n{context.user_input}"]
+        if upstream:
+            user_parts.append(f"Upstream output:\n{upstream}")
+        messages.append(AgentRuntimeMessage(role="user", content="\n\n".join(user_parts)))
+        return messages
+
+    def _build_tools(self, config: dict[str, Any]) -> list[AgentRuntimeToolConfig]:
+        raw_tools = config.get("tools") or []
+        tools: list[AgentRuntimeToolConfig] = []
+        if not isinstance(raw_tools, list):
+            return tools
+        for item in raw_tools:
+            if isinstance(item, str):
+                tools.append(AgentRuntimeToolConfig(name=item, params={}, usageControl="auto"))
+                continue
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name") or item.get("tool") or item.get("id")
+            if not name:
+                continue
+            params = item.get("params") or item.get("arguments") or {}
+            if not isinstance(params, dict):
+                params = {}
+            tools.append(
+                AgentRuntimeToolConfig(
+                    name=str(name),
+                    params=params,
+                    usageControl=str(item.get("usageControl") or item.get("usage_control") or "auto"),
+                )
+            )
+        return tools

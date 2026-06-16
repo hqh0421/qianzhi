@@ -1,0 +1,45 @@
+"""Agent runtime schemas."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import Field
+
+from app.schemas.model import BaseSchema
+
+
+class AgentRuntimeMessage(BaseSchema):
+    role: str = Field(pattern="^(system|user|assistant|tool)$")
+    content: str = ""
+
+
+class AgentRuntimeToolConfig(BaseSchema):
+    name: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    usage_control: str = Field(default="auto", alias="usageControl")
+
+
+class AgentRuntimeRunRequest(BaseSchema):
+    messages: list[AgentRuntimeMessage] = Field(default_factory=list)
+    tools: list[AgentRuntimeToolConfig] = Field(default_factory=list)
+    workflow_id: str | None = Field(default=None, alias="workflowId")
+    model: str | None = None
+    max_steps: int = Field(default=5, alias="maxSteps", ge=0, le=20)
+    response_format: dict[str, Any] | None = Field(default=None, alias="responseFormat")
+
+
+class AgentRuntimeToolCall(BaseSchema):
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentRuntimeRunResponse(BaseSchema):
+    content: str
+    status: str
+    model: str
+    tokens: dict[str, int]
+    tool_calls: list[AgentRuntimeToolCall] = Field(default_factory=list, alias="toolCalls")
+    structured: dict[str, Any] = Field(default_factory=dict)
+    errors: list[str] = Field(default_factory=list)

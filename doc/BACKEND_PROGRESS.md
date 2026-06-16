@@ -1,6 +1,6 @@
-# 千智后端开发进度台账
+﻿# 千智后端开发进度台账
 
-更新时间：2026-06-15  
+更新时间：2026-06-16
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -754,3 +754,133 @@
 1. 接 AgentRuntime MVP（messages + model + tool loop）。
 2. Copilot 从一次性生成 JSON 改成 Agent + workflow tools 增量编辑。
 3. 扩展 plugin tools（HTTP 请求、企业微信、邮件等）。
+
+---
+
+## 2026-06-16 BP-9 AgentRuntime / ToolRegistry 测试闭环
+
+### 本轮测试结果
+- FastAPI 导入通过：`FASTAPI_IMPORT_OK 28`。
+- AgentRuntime 路由注册通过：`AGENT_RUNTIME_ROUTE_OK True`。
+- ToolRegistry 注册通过：`TOOL_REGISTRY_OK 13`，当前可用 13 个 workflow tools。
+- AgentRuntime schema 校验通过：`AGENT_RUNTIME_SCHEMA_OK wf_test`。
+- ToolRegistry 内存闭环通过：`AGENT_TOOL_REGISTRY_MEMORY_SELFTEST_OK 13`。
+- AgentRuntime 内存闭环通过：`AGENT_RUNTIME_MEMORY_SELFTEST_OK 2 succeeded`。
+- ToolRegistry 真实 DB 闭环通过：`AGENT_TOOL_REGISTRY_DB_SELFTEST_OK`。
+- AgentRuntime 真实 DB 闭环通过：`AGENT_RUNTIME_DB_SELFTEST_OK`。
+- `git diff --check` 通过，仅有 CRLF 换行提示。
+
+### 本轮修复
+- 真实 DB 闭环首次暴露旧库字段长度问题：`workflow_nodes.id` 仍是 `varchar(36)`，保存 ToolRegistry 新增节点时会触发 `StringDataRightTruncationError`。
+- 已在 `WorkflowRepository` 增加幂等 schema 保护，保存 workflow 前自动把 `workflows/workflow_nodes/workflow_edges` 相关 id 字段扩到 `VARCHAR(64)`。
+
+### 当前状态
+- ToolRegistry MVP 已完成最小闭环：内存和真实 DB 均已验证。
+- AgentRuntime MVP 已完成最小闭环：可通过 tools 调用修改工作流，并返回 `toolCalls`。
+
+### 下一步
+1. 将 Copilot 从一次性生成 JSON 改为 `AgentRuntime + workflow tools` 增量编辑。
+2. 补 Agent tool trace 的前端日志展示。
+3. 后续再补 OpenAI function/tool calling 完整协议、plugin tools / MCP tools。
+
+---
+
+## 2026-06-16 BP-9 Agent 节点接入 AgentRuntime
+
+### 本轮完成
+- 新增 `backend/app/core/nodes/agent_handler.py`，Agent 节点适配逻辑独立成模块，避免继续堆到 `handlers.py`。
+- `AgentNodeHandler` 已从继承 LLM 节点改为调用 `AgentRuntime`。
+- `NodeExecutionContext` 增加可选 `session`，工作流执行时把当前 DB session 透传给节点。
+- Agent 节点输出已包含 `toolCalls`、`tokens`、`structured`、`errors`，后续前端日志面板可直接展示。
+
+### 本轮测试结果
+- Agent handler 注册检查通过：`AGENT_HANDLER app.core.nodes.agent_handler AgentNodeHandler`。
+- FastAPI 导入通过：`FASTAPI_IMPORT_OK 32`。
+- Agent 节点内存执行闭环通过：`AGENT_NODE_MEMORY_SELFTEST_OK succeeded 3 mock-agent`。
+- Agent 节点真实 DB 执行闭环通过：`AGENT_NODE_DB_SELFTEST_OK succeeded 3 succeeded`。
+- Agent 节点调用 workflow tool 真实 DB 闭环通过：`AGENT_NODE_TOOL_DB_SELFTEST_OK succeeded list_nodes True`。
+
+### 本轮补充修复
+- 真实 DB 回归测试发现旧库 `workflow_runs.workflow_id`、`workflow_step_runs.workflow_id/node_id/id` 字段长度仍可能不足。
+- 已在 `WorkflowRunRepository` 的幂等 schema 保护、ORM model 和 `init.sql` 中同步扩容，避免长 workflowId / nodeId 写入运行记录时报 `StringDataRightTruncationError`。
+
+### 当前状态
+- Agent 节点已经接入 AgentRuntime，可在工作流执行链路中调用 workflow tools。
+- 本轮只做了后端接入和自测，前端日志样式仍沿用现状。
+
+### 下一步
+1. Copilot 改用 `AgentRuntime + workflow tools` 做增量编辑。
+2. 补 Agent tool trace 的前端日志展示。
+3. 后续再扩展 plugin tools / MCP tools。
+
+---
+
+## 2026-06-15 节点真实执行实现
+
+### 已完成
+
+1. **HTTP 请求节点（api/http）真实执行**
+   - 使用 httpx 发送真实 HTTP 请求（GET/POST/PUT/PATCH/DELETE）
+   - 支持自定义 Headers（JSON 格式）
+   - 支持请求 Body（JSON 或文本）
+   - 支持模板变量渲染（URL、Headers、Body 均支持 `{{variable}}`）
+   - 返回完整响应信息：状态码、响应头、响应体
+   - 将响应数据写入变量供下游节点使用
+   - 超时配置支持（默认 30 秒）
+   - 错误处理：超时、网络错误、HTTP 异常
+
+2. **代码执行节点（code）真实执行**
+   - 支持 Python 代码执行（通过 `exec`）
+   - 安全沙箱环境：限制 `__builtins__`，仅暴露常用内置函数
+   - 输入数据通过 `input` 字典传入：`userInput`、`upstreamOutput`、`variables`、`nodeId`
+   - 支持 `result` 返回值和 `print` 输出捕获
+   - 支持 `error` 变量返回错误状态
+   - 自动将局部变量写入工作流变量供下游使用
+   - 完整错误堆栈输出
+
+3. **计算器节点（calculator）真实执行**
+   - 使用 Python `eval` 执行数学表达式（安全沙箱）
+   - 支持数学函数：`sqrt`、`log`、`sin`、`cos`、`ceil`、`floor` 等
+   - 支持常量：`pi`、`e`
+   - 支持模板变量渲染
+   - 错误处理：除零、语法错误、类型错误
+
+### 已验证
+- 所有节点处理器自测通过：
+  - Calculator：基本运算、数学函数、除零错误
+  - Code：返回值、print 输出、错误处理、空代码、不支持语言
+  - Template：变量替换
+  - Variable：变量赋值
+- FastAPI 应用导入正常
+
+### 当前真实执行节点状态
+
+| 节点类型 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| starter | ✅ 真实执行 | 工作流入口，定义变量 |
+| end | ✅ 真实执行 | 工作流出口，模板渲染 |
+| llm | ✅ 真实执行 | 调用真实模型 Provider |
+| agent | ✅ 真实执行 | 继承 LLM |
+| condition | ✅ 真实执行 | 条件判断 |
+| loop | ✅ 真实执行 | 列表检测 |
+| iteration | ✅ 真实执行 | 继承 loop |
+| template | ✅ 真实执行 | 模板渲染 |
+| variable | ✅ 真实执行 | 变量赋值 |
+| datetime | ✅ 真实执行 | 获取当前时间 |
+| **api/http** | ✅ **真实执行** | HTTP 请求（新增） |
+| **code** | ✅ **真实执行** | Python 代码执行（新增） |
+| **calculator** | ✅ **真实执行** | 数学计算（新增） |
+| classifier | ⚠️ 模拟 | 返回第一个分类 |
+| parallel | ⚠️ 模拟 | 返回固定消息 |
+| error | ⚠️ 模拟 | 返回固定消息 |
+| tool | ⚠️ 模拟 | 返回固定消息 |
+| knowledge | ⚠️ 模拟 | 返回固定消息 |
+| weather | ⚠️ 模拟 | 返回固定消息 |
+| slack/gmail/wecom | ⚠️ 模拟 | 返回固定消息 |
+
+### 未完成 / 下一步
+- 实现 **分类器节点（classifier）** 真实执行：使用 LLM 进行文本分类
+- 实现 **天气查询节点（weather）** 真实执行：调用天气 API
+- 实现 **通知节点（slack/gmail/wecom）** 真实执行：发送真实消息
+- 实现 **JSON 处理节点（json）** 真实执行：解析、转换、提取
+- 实现 **列表处理节点（list）** 真实执行：拆分、聚合、过滤

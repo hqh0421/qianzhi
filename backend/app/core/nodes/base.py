@@ -16,6 +16,7 @@ class NodeExecutionContext:
     step_outputs: dict[str, str]
     variables: dict[str, Any]
     model_config: Any = None
+    session: Any = None
 
 
 @dataclass

@@ -8,9 +8,12 @@ from app.libs.logging import get_logger
 from app.schemas.workflow import (
     WorkflowGenerateRequest,
     WorkflowListResponse,
+    WorkflowNodeDefinitionListResponse,
+    WorkflowNodeDefinitionSchema,
     WorkflowRunRequest,
     WorkflowSaveRequest,
 )
+from app.core.nodes import create_default_node_registry
 from app.core.workflow import WorkflowValidationError
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
@@ -27,6 +30,14 @@ class WorkflowRunWrapper(BaseModel):
     run: dict | None = None
 
 
+def _node_definition_sort_key(node: dict) -> tuple[str, str, str]:
+    return (
+        str(node.get("priority", "P9")),
+        str(node.get("category", "")),
+        str(node.get("name", "")),
+    )
+
+
 @router.get("", response_model=WorkflowListResponse)
 async def list_workflows():
     session = session_factory.create_session()
@@ -41,6 +52,24 @@ async def list_workflows():
         await session.close()
     logger.info("GET /workflows -> %d workflows", len(workflows))
     return WorkflowListResponse(workflows=workflows)
+
+
+@router.get("/node-schemas", response_model=WorkflowNodeDefinitionListResponse)
+async def list_node_schemas():
+    registry = create_default_node_registry()
+    nodes = sorted(registry.definitions(), key=_node_definition_sort_key)
+    return WorkflowNodeDefinitionListResponse(
+        nodes=[WorkflowNodeDefinitionSchema.model_validate(node) for node in nodes]
+    )
+
+
+@router.get("/node-schemas/{node_type}", response_model=WorkflowNodeDefinitionSchema)
+async def get_node_schema(node_type: str):
+    registry = create_default_node_registry()
+    node = registry.definition(node_type)
+    if not node:
+        raise HTTPException(status_code=404, detail=f"Node schema {node_type} not found")
+    return WorkflowNodeDefinitionSchema.model_validate(node)
 
 
 @router.get("/{workflow_id}")

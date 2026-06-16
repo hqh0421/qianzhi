@@ -1,4 +1,6 @@
-"""工作流 Schemas。"""
+"""Workflow schemas."""
+
+from __future__ import annotations
 
 from pydantic import ConfigDict, Field
 
@@ -6,8 +8,6 @@ from app.schemas.model import BaseSchema
 
 
 class WorkflowNodeSchema(BaseSchema):
-    """工作流节点。"""
-
     id: str
     type: str
     title: str
@@ -20,8 +20,6 @@ class WorkflowNodeSchema(BaseSchema):
 
 
 class WorkflowEdgeSchema(BaseSchema):
-    """工作流边。"""
-
     id: str
     source: str
     target: str
@@ -30,14 +28,10 @@ class WorkflowEdgeSchema(BaseSchema):
 
 
 class WorkflowGenerateRequest(BaseSchema):
-    """自然语言生成工作流请求。"""
-
     prompt: str = Field(..., min_length=1, max_length=5000)
 
 
 class WorkflowRunRequest(BaseSchema):
-    """工作流执行请求。"""
-
     workflow_id: str
     input: str = Field(default="")
     node_id: str | None = None
@@ -45,8 +39,6 @@ class WorkflowRunRequest(BaseSchema):
 
 
 class WorkflowSaveRequest(BaseSchema):
-    """保存工作流定义请求。"""
-
     id: str
     name: str
     description: str = ""
@@ -58,8 +50,6 @@ class WorkflowSaveRequest(BaseSchema):
 
 
 class WorkflowStepResult(BaseSchema):
-    """工作流单步执行结果。"""
-
     node_id: str
     title: str
     type: str
@@ -68,8 +58,6 @@ class WorkflowStepResult(BaseSchema):
 
 
 class WorkflowRunResponse(BaseSchema):
-    """工作流执行响应。"""
-
     id: str
     workflow_id: str
     workflow_name: str
@@ -84,8 +72,6 @@ class WorkflowRunResponse(BaseSchema):
 
 
 class WorkflowDefinitionResponse(BaseSchema):
-    """工作流定义响应。"""
-
     id: str
     name: str
     description: str
@@ -97,6 +83,39 @@ class WorkflowDefinitionResponse(BaseSchema):
 
 
 class WorkflowListResponse(BaseSchema):
-    """工作流列表响应。"""
-
     workflows: list[WorkflowDefinitionResponse]
+
+
+class WorkflowNodePortSchema(BaseSchema):
+    id: str
+    title: str
+
+
+class WorkflowNodeSubBlockSchema(BaseSchema):
+    id: str
+    title: str
+    type: str
+    default_value: object | None = Field(default=None, alias="defaultValue")
+    placeholder: str | None = None
+    options: list[str] = Field(default_factory=list)
+    required: bool = False
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class WorkflowNodeDefinitionSchema(BaseSchema):
+    type: str
+    name: str
+    description: str
+    category: str
+    priority: str
+    inputs: list[WorkflowNodePortSchema] = Field(default_factory=list)
+    outputs: list[WorkflowNodePortSchema] = Field(default_factory=list)
+    sub_blocks: list[WorkflowNodeSubBlockSchema] = Field(default_factory=list, alias="subBlocks")
+    handler_available: bool = Field(default=False, alias="handlerAvailable")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class WorkflowNodeDefinitionListResponse(BaseSchema):
+    nodes: list[WorkflowNodeDefinitionSchema]

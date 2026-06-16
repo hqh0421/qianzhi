@@ -131,6 +131,8 @@ class WorkflowRunRepository:
         )
 
         for ddl in (
+            "ALTER TABLE workflow_runs ALTER COLUMN id TYPE VARCHAR(64)",
+            "ALTER TABLE workflow_runs ALTER COLUMN workflow_id TYPE VARCHAR(128)",
             "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS workflow_name VARCHAR(200) DEFAULT ''",
             "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS input TEXT DEFAULT ''",
             "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS output TEXT DEFAULT ''",
@@ -142,6 +144,10 @@ class WorkflowRunRepository:
             "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS tenant_id VARCHAR(100)",
             "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW()",
             "ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",
+            "ALTER TABLE workflow_step_runs ALTER COLUMN id TYPE VARCHAR(160)",
+            "ALTER TABLE workflow_step_runs ALTER COLUMN run_id TYPE VARCHAR(64)",
+            "ALTER TABLE workflow_step_runs ALTER COLUMN workflow_id TYPE VARCHAR(128)",
+            "ALTER TABLE workflow_step_runs ALTER COLUMN node_id TYPE VARCHAR(128)",
             "ALTER TABLE workflow_step_runs ADD COLUMN IF NOT EXISTS input TEXT DEFAULT ''",
             "ALTER TABLE workflow_step_runs ADD COLUMN IF NOT EXISTS output TEXT DEFAULT ''",
             "ALTER TABLE workflow_step_runs ADD COLUMN IF NOT EXISTS error TEXT DEFAULT ''",

@@ -13,6 +13,7 @@ import time
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
+from app.core.nodes.utils import get_upstream_output
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.libs.logging import get_logger
 from app.repositories.workflow_run_repository import WorkflowRunRepository
@@ -882,6 +883,7 @@ async def _run_workflow_with_slot(
             step_outputs=step_outputs,
             variables=variables,
             model_config=model_config,
+            session=session,
         )
         step_started_at = time.time()
         timeout_seconds = _node_timeout_seconds(node)
@@ -971,11 +973,23 @@ async def _run_workflow_with_slot(
         step_outputs[node_id] = output
         _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
         total_tokens += max(1, len(output) // 2)
-        step_inputs = result.get("inputs") or {
-            "input": input_text,
-            "variables": variables.copy(),
-            "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
-        }
+
+        upstream_node_ids = [edge["source"] for edge in plan.incoming_edges.get(node_id, [])]
+        upstream_output = get_upstream_output(node_id, step_outputs, plan.edges)
+
+        if result.get("inputs"):
+            step_inputs = result["inputs"]
+        elif upstream_output:
+            step_inputs = {
+                "upstreamOutput": upstream_output,
+                "upstreamNodeIds": upstream_node_ids,
+            }
+        else:
+            step_inputs = {
+                "nodeType": node["type"],
+                "nodeTitle": node.get("title", ""),
+            }
+
         step_outputs_structured = result.get("outputs") or {
             "output": output,
             "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],

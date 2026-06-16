@@ -1,6 +1,6 @@
 # 千智项目进度台账
 
-更新时间：2026-06-15
+更新时间：2026-06-16
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 已验证，进入“工作流核心生产化 + 细节补齐”阶段
 
@@ -388,6 +388,45 @@
 - 工具结果协议序列化正常。
 
 当前未完成：
-- 真实数据库落库闭环自测未完成。
-- 尚未接入 AgentRuntime。
+- 真实数据库落库闭环自测已完成，旧库 id 字段长度问题已做 Repository 级幂等修复。
+- AgentRuntime MVP 已完成内存和真实 DB 最小闭环，但尚未正式接入 Agent 节点与 Copilot。
 - 尚未扩展 plugin tools / MCP tools。
+
+## 2026-06-16 更新：后端 AgentRuntime / ToolRegistry 测试闭环
+
+| 模块 | 优先级 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 后端 ToolRegistry MVP | P0 | 已完成最小闭环 | 13 个 workflow tools 已通过内存和真实 DB 闭环测试 |
+| 后端 AgentRuntime MVP | P0 | 部分完成 | 已通过内存和真实 DB 闭环测试，可调用 tools 修改工作流；AgentNodeHandler 已接入，Copilot 待改造 |
+
+本轮验证：
+- FastAPI 导入和 AgentRuntime 路由注册通过。
+- ToolRegistry 注册、schema、内存闭环、真实 DB 闭环通过。
+- AgentRuntime 内存闭环、真实 DB 闭环通过。
+
+本轮修复：
+- 修复旧库 `workflow_nodes/workflow_edges` 相关 id 字段仍为 `varchar(36)` 导致的保存失败，Repository 保存前会幂等扩容到 `VARCHAR(64)`。
+
+当前未完成：
+- Copilot 尚未改成 AgentRuntime + workflow tools 增量编辑。
+- OpenAI function/tool calling 完整协议、tool trace 落库和前端展示待补。
+- plugin tools / MCP tools 尚未接入 AgentRuntime。
+
+## 2026-06-16 更新：Agent 节点接入 AgentRuntime
+
+| 模块 | 优先级 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| Agent 节点执行 | P0 | 已完成后端最小闭环 | 工作流执行到 Agent 节点时会调用 AgentRuntime，并写回 toolCalls、tokens、structured、errors |
+| Agent 工具调用 | P0 | 已完成最小闭环 | Agent 节点可在真实 DB session 下调用 workflow tools，已用 `list_nodes` 验证 |
+
+本轮验证：
+- Agent handler 注册检查通过。
+- FastAPI 导入通过。
+- Agent 节点内存执行闭环通过。
+- Agent 节点真实 DB 执行闭环通过。
+- Agent 节点调用 workflow tool 真实 DB 闭环通过。
+
+当前未完成：
+- Copilot 仍是一次性生成工作流，尚未切换到 AgentRuntime 增量编辑。
+- Agent tool trace 前端展示还未优化。
+- plugin tools / MCP tools 尚未接入。

@@ -146,10 +146,6 @@ class LlmNodeHandler(BaseNodeHandler):
         return NodeExecutionResult(output=mock_output)
 
 
-class AgentNodeHandler(LlmNodeHandler):
-    node_type = "agent"
-
-
 class ClassifierNodeHandler(BaseNodeHandler):
     node_type = "classifier"
 
@@ -173,8 +169,118 @@ class CodeNodeHandler(BaseNodeHandler):
     node_type = "code"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        language = self.config(context).get("language", "javascript")
-        return NodeExecutionResult(output=f"{context.node['title']}：{language} 代码执行完成。")
+        import json
+        import sys
+        import traceback
+        from io import StringIO
+
+        config = self.config(context)
+        language = config.get("language", "python")
+        code = config.get("code", "")
+
+        if not code:
+            return NodeExecutionResult(
+                status="failed",
+                output="未提供代码",
+                error="代码执行节点必须提供代码",
+            )
+
+        if language.lower() != "python":
+            return NodeExecutionResult(
+                output=f"当前仅支持 Python 代码执行，检测到语言：{language}",
+                error=f"不支持的语言：{language}",
+            )
+
+        upstream = self.upstream(context)
+        input_data = {
+            "userInput": context.user_input,
+            "upstreamOutput": upstream,
+            "variables": dict(context.variables),
+            "nodeId": context.node["id"],
+            "nodeTitle": context.node.get("title", ""),
+        }
+
+        safe_builtins = {
+            "print": print,
+            "len": len,
+            "range": range,
+            "int": int,
+            "float": float,
+            "str": str,
+            "bool": bool,
+            "list": list,
+            "dict": dict,
+            "tuple": tuple,
+            "set": set,
+            "type": type,
+            "isinstance": isinstance,
+            "enumerate": enumerate,
+            "zip": zip,
+            "map": map,
+            "filter": filter,
+            "sorted": sorted,
+            "reversed": reversed,
+            "min": min,
+            "max": max,
+            "sum": sum,
+            "abs": abs,
+            "round": round,
+            "json": json,
+            "True": True,
+            "False": False,
+            "None": None,
+        }
+
+        old_stdout = sys.stdout
+        sys.stdout = captured_output = StringIO()
+
+        try:
+            exec_globals = {"__builtins__": safe_builtins, "input": input_data}
+            exec_locals = {}
+
+            exec(code, exec_globals, exec_locals)
+
+            result = exec_locals.get("result")
+            output_var = exec_locals.get("output")
+            error_var = exec_locals.get("error")
+
+            if error_var:
+                return NodeExecutionResult(
+                    status="failed",
+                    output=f"代码执行返回错误：{error_var}",
+                    error=str(error_var),
+                )
+
+            printed = captured_output.getvalue()
+            result_parts = []
+            if printed:
+                result_parts.append(f"**输出**:\n```\n{printed}\n```")
+            if result is not None:
+                result_str = json.dumps(result, ensure_ascii=False, indent=2) if isinstance(result, (dict, list)) else str(result)
+                result_parts.append(f"**返回值**:\n```\n{result_str}\n```")
+
+            output = f"## {context.node['title']}（Python）\n\n" + "\n\n".join(result_parts) if result_parts else f"## {context.node['title']}（Python）\n执行完成，无输出。"
+
+            if result is not None:
+                context.variables[f"{context.node['id']}_result"] = result
+
+            for key, value in exec_locals.items():
+                if key.startswith("_") or key in ("input",):
+                    continue
+                if isinstance(value, (str, int, float, bool, list, dict)):
+                    context.variables[f"{context.node['id']}_{key}"] = value
+
+            return NodeExecutionResult(output=output, outputs={"result": result, "stdout": printed})
+        except Exception as exc:
+            tb = traceback.format_exc()
+            error_msg = f"代码执行失败：{type(exc).__name__}: {str(exc)[:200]}"
+            return NodeExecutionResult(
+                status="failed",
+                output=f"## {context.node['title']}（Python）\n\n**错误**:\n```\n{tb[-1000:]}\n```",
+                error=error_msg,
+            )
+        finally:
+            sys.stdout = old_stdout
 
 
 class VariableNodeHandler(BaseNodeHandler):
@@ -203,28 +309,217 @@ class ParamExtractNodeHandler(StaticMessageNodeHandler):
 class DatetimeNodeHandler(BaseNodeHandler):
     node_type = "datetime"
 
+    TIMEZONE_OFFSETS = {
+        "utc": 0,
+        "beijing": 8,
+        "tokyo": 9,
+        "newyork": -5,
+        "london": 0,
+    }
+
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        value = utc_now(self.config(context).get("format", "%Y-%m-%d %H:%M:%S"))
-        context.variables["datetime"] = value
-        return NodeExecutionResult(output=value)
+        import calendar
+        from datetime import datetime, timedelta, timezone
+
+        config = self.config(context)
+        format_type = config.get("format", "%Y-%m-%d %H:%M:%S")
+        timezone_name = config.get("timezone", "utc")
+
+        if format_type == "custom":
+            format_string = config.get("customFormat", "%Y-%m-%d %H:%M:%S")
+            if not format_string:
+                format_string = "%Y-%m-%d %H:%M:%S"
+        else:
+            format_string = format_type
+
+        offset_hours = self.TIMEZONE_OFFSETS.get(timezone_name, 0)
+        tz = timezone(timedelta(hours=offset_hours))
+        now = datetime.now(tz)
+
+        try:
+            datetime_string = now.strftime(format_string)
+        except Exception:
+            datetime_string = now.strftime("%Y-%m-%d %H:%M:%S")
+
+        timestamp = int(calendar.timegm(now.utctimetuple()))
+
+        context.variables["datetime"] = datetime_string
+        context.variables["timestamp"] = timestamp
+        context.variables[f"{context.node['id']}_datetime"] = datetime_string
+        context.variables[f"{context.node['id']}_timestamp"] = timestamp
+
+        output = (
+            f"## {context.node['title']}\n\n"
+            f"**时区**: {timezone_name.title()}\n\n"
+            f"**日期时间**: `{datetime_string}`\n\n"
+            f"**时间戳**: `{timestamp}`"
+        )
+
+        return NodeExecutionResult(
+            output=output,
+            inputs={
+                "format": format_string,
+                "timezone": timezone_name,
+            },
+            outputs={
+                "datetime": datetime_string,
+                "timestamp": timestamp,
+            },
+        )
 
 
 class CalculatorNodeHandler(BaseNodeHandler):
     node_type = "calculator"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        expression = render_template(self.config(context).get("expression", ""), context.user_input, context.step_outputs, context.variables)
-        return NodeExecutionResult(output=f"{context.node['title']}：计算完成。表达式：{expression or '未提供'}")
+        import math
+
+        config = self.config(context)
+        expression = render_template(config.get("expression", ""), context.user_input, context.step_outputs, context.variables)
+
+        if not expression:
+            return NodeExecutionResult(
+                status="failed",
+                output="未提供表达式",
+                error="计算器节点必须提供数学表达式",
+            )
+
+        safe_math = {
+            "abs": abs,
+            "round": round,
+            "min": min,
+            "max": max,
+            "sum": sum,
+            "pow": pow,
+            "int": int,
+            "float": float,
+            "pi": math.pi,
+            "e": math.e,
+            "sqrt": math.sqrt,
+            "log": math.log,
+            "log10": math.log10,
+            "log2": math.log2,
+            "sin": math.sin,
+            "cos": math.cos,
+            "tan": math.tan,
+            "asin": math.asin,
+            "acos": math.acos,
+            "atan": math.atan,
+            "ceil": math.ceil,
+            "floor": math.floor,
+            "factorial": math.factorial,
+            "gcd": math.gcd,
+            "radians": math.radians,
+            "degrees": math.degrees,
+        }
+
+        try:
+            result = eval(expression, {"__builtins__": {}}, safe_math)
+
+            result_str = f"{result:.6g}" if isinstance(result, float) else str(result)
+
+            output = (
+                f"## {context.node['title']}\n\n"
+                f"**表达式**: `{expression}`\n\n"
+                f"**结果**: `{result_str}`"
+            )
+
+            context.variables[f"{context.node['id']}_result"] = result
+
+            return NodeExecutionResult(
+                output=output,
+                outputs={"expression": expression, "result": result},
+            )
+        except ZeroDivisionError:
+            error = f"除零错误：{expression}"
+            return NodeExecutionResult(status="failed", output=error, error=error)
+        except Exception as exc:
+            error = f"计算失败：{expression} -> {type(exc).__name__}: {str(exc)[:100]}"
+            return NodeExecutionResult(status="failed", output=error, error=error)
 
 
 class ApiNodeHandler(BaseNodeHandler):
     node_type = "api"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        import json
+
+        import httpx
+
         config = self.config(context)
-        method = config.get("method", "GET")
+        method = config.get("method", "GET").upper()
         url = render_template(config.get("url", ""), context.user_input, context.step_outputs, context.variables)
-        return NodeExecutionResult(output=f"{context.node['title']}：{method} {url or '未配置 URL'} 请求完成（模拟）。")
+
+        if not url:
+            return NodeExecutionResult(
+                status="failed",
+                output="未配置 URL",
+                error="HTTP 请求节点必须配置 URL",
+            )
+
+        headers_raw = config.get("headers", "")
+        headers = {}
+        if headers_raw:
+            try:
+                headers = json.loads(headers_raw) if isinstance(headers_raw, str) else headers_raw
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        body = config.get("body", "")
+        if body:
+            body = render_template(str(body), context.user_input, context.step_outputs, context.variables)
+            try:
+                body = json.loads(body)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        timeout_seconds = float(config.get("timeout", 30))
+
+        try:
+            async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True) as client:
+                request_kwargs = {"method": method, "url": url, "headers": headers}
+                if method in ("POST", "PUT", "PATCH") and body is not None:
+                    request_kwargs["json"] = body if isinstance(body, (dict, list)) else None
+                    if not isinstance(body, (dict, list)):
+                        request_kwargs["content"] = str(body)
+                        del request_kwargs["json"]
+                        headers.setdefault("Content-Type", "text/plain")
+
+                response = await client.request(**request_kwargs)
+                response_text = response.text
+                try:
+                    response_data = response.json()
+                    response_body = json.dumps(response_data, ensure_ascii=False, indent=2)
+                except (json.JSONDecodeError, ValueError):
+                    response_body = response_text
+
+                output = (
+                    f"## {context.node['title']}\n"
+                    f"**{method}** `{url}`\n\n"
+                    f"**状态码**: {response.status_code}\n\n"
+                    f"**响应体**:\n```\n{response_body[:2000]}\n```"
+                )
+
+                context.variables[f"{context.node['id']}_status"] = response.status_code
+                context.variables[f"{context.node['id']}_response"] = response_body[:5000]
+
+                return NodeExecutionResult(
+                    output=output,
+                    outputs={
+                        "statusCode": response.status_code,
+                        "headers": dict(response.headers),
+                        "body": response_data if isinstance(response_data, (dict, list)) else response_text[:5000],
+                    },
+                )
+        except httpx.TimeoutException:
+            error = f"HTTP 请求超时（{timeout_seconds}s）：{method} {url}"
+            return NodeExecutionResult(status="failed", output=error, error=error)
+        except httpx.RequestError as exc:
+            error = f"HTTP 请求失败：{str(exc)[:300]}"
+            return NodeExecutionResult(status="failed", output=error, error=error)
+        except Exception as exc:
+            error = f"HTTP 请求异常：{str(exc)[:300]}"
+            return NodeExecutionResult(status="failed", output=error, error=error)
 
 
 class HttpNodeHandler(ApiNodeHandler):
