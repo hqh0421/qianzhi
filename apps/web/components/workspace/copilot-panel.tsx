@@ -38,6 +38,8 @@ const GENERATION_STEPS = [
 
 function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === 'user'
+  const addedNodes = message.workflowDiff?.addedNodes || []
+  const toolCalls = message.toolCalls || []
   return (
     <div className={`messageBubble ${isUser ? 'messageUser' : 'messageAssistant'}`}>
       {isUser ? (
@@ -45,6 +47,22 @@ function MessageBubble({ message }: { message: Message }) {
       ) : (
         <div className="messageAssistantText">
           <MarkdownRenderer content={message.content} />
+          {toolCalls.length > 0 || addedNodes.length > 0 ? (
+            <div className="copilotChangeSummary">
+              {toolCalls.length > 0 ? (
+                <div className="copilotChangeLine">
+                  <Check size={13} />
+                  调用 {toolCalls.length} 个工作流工具
+                </div>
+              ) : null}
+              {addedNodes.length > 0 ? (
+                <div className="copilotChangeLine">
+                  <Workflow size={13} />
+                  新增 {addedNodes.length} 个节点：{addedNodes.map((node) => node.title).join('、')}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
     </div>
@@ -80,6 +98,7 @@ export function CopilotPanel({
 
   const generating = isGeneratingWorkflow
   const hasMessages = messages.length > 0
+  const modeLabel = workflow ? '修改当前工作流' : '生成新工作流'
 
   return (
     <div className={`copilotContent ${generating ? 'copilotGenerating' : ''}`}>
@@ -170,7 +189,7 @@ export function CopilotPanel({
       <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={onGenerateWorkflow}>
         <textarea
           onChange={(event) => onWorkflowPromptChange(event.target.value)}
-          placeholder={generating ? '正在生成工作流...' : '给千智发送消息，描述你要自动化的业务流程'}
+          placeholder={generating ? '正在处理工作流...' : `${modeLabel}：输入你希望 Copilot 完成的调整`}
           rows={3}
           value={workflowPrompt}
           disabled={generating}

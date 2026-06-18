@@ -15,6 +15,8 @@ from app.schemas.workflow import (
 )
 from app.core.nodes import create_default_node_registry
 from app.core.workflow import WorkflowValidationError
+from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
+from app.services import copilot_service
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
 
@@ -28,6 +30,10 @@ class WorkflowGenerateWrapper(BaseModel):
 
 class WorkflowRunWrapper(BaseModel):
     run: dict | None = None
+
+
+class WorkflowCopilotEditWrapper(BaseModel):
+    result: WorkflowCopilotEditResponse
 
 
 def _node_definition_sort_key(node: dict) -> tuple[str, str, str]:
@@ -198,6 +204,35 @@ async def generate_workflow(body: WorkflowGenerateRequest):
     except Exception:
         await session.rollback()
         logger.exception("Generate workflow failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/{workflow_id}/copilot/edit", response_model=WorkflowCopilotEditWrapper)
+async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEditRequest):
+    logger.info("POST /workflows/%s/copilot/edit prompt=%s", workflow_id, body.prompt[:100])
+    config = await _load_model_config()
+    session = session_factory.create_session()
+    try:
+        result = await copilot_service.edit_workflow_with_copilot(
+            session,
+            workflow_id,
+            body,
+            model_config=config,
+        )
+        if result.status == "succeeded":
+            await session.commit()
+        else:
+            await session.rollback()
+        return WorkflowCopilotEditWrapper(result=result)
+    except ValueError as e:
+        await session.rollback()
+        logger.warning("Copilot edit failed: %s", str(e)[:200])
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        await session.rollback()
+        logger.exception("Copilot edit failed")
         raise
     finally:
         await session.close()

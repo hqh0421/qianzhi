@@ -106,6 +106,10 @@ class AddNodeInput(WorkflowToolBaseInput):
     position: dict[str, float] = Field(default_factory=dict)
 
 
+class InsertNodeBeforeEndInput(AddNodeInput):
+    end_node_id: str | None = Field(default=None, alias="endNodeId")
+
+
 class UpdateNodeConfigInput(WorkflowToolBaseInput):
     node_id: str = Field(alias="nodeId")
     config: dict[str, Any] = Field(default_factory=dict)
@@ -226,6 +230,62 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
     return AgentToolExecutionResult(
         ok=True,
         summary=f"已{'预览' if payload.get('dry_run') else '新增'}节点 {payload['title']}",
+        data={"node": node, "workflowId": workflow["id"], "persisted": not payload.get("dry_run")},
+        workflow_diff=diff,
+    )
+
+
+async def _insert_node_before_end(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    workflow = await _load_workflow(session, payload["workflow_id"])
+    before = copy.deepcopy(workflow)
+    definition = _validate_node_type(payload["node_type"])
+    node_id = _node_id(workflow["id"], payload["node_type"])
+    position = payload.get("position") or {}
+    node = {
+        "id": node_id,
+        "type": payload["node_type"],
+        "title": payload["title"],
+        "description": payload.get("description", ""),
+        "config": payload.get("config", {}),
+        "position": {"x": float(position.get("x", 120)), "y": float(position.get("y", 120))},
+        "enabled": True,
+        "outputs": {},
+        "data": {"category": definition.get("category", "")},
+    }
+    workflow.setdefault("nodes", []).append(node)
+
+    end_node = None
+    if payload.get("end_node_id"):
+        end_node = _find_node(workflow, payload["end_node_id"])
+    else:
+        end_node = next((item for item in workflow.get("nodes", []) if item.get("type") == "end"), None)
+
+    if end_node:
+        end_id = end_node["id"]
+        incoming_edges = [edge for edge in workflow.get("edges", []) if edge.get("target") == end_id]
+        workflow["edges"] = [edge for edge in workflow.get("edges", []) if edge.get("target") != end_id]
+        if incoming_edges:
+            for edge in incoming_edges:
+                source_id = edge.get("source")
+                if source_id:
+                    workflow["edges"].append({
+                        "id": _edge_id(workflow["id"], source_id, node_id, edge.get("sourceHandle")),
+                        "source": source_id,
+                        "target": node_id,
+                    })
+        workflow["edges"].append({
+            "id": _edge_id(workflow["id"], node_id, end_id, None),
+            "source": node_id,
+            "target": end_id,
+        })
+
+    _validate_workflow_definition(workflow)
+    diff = _workflow_diff(before, workflow)
+    if not payload.get("dry_run"):
+        await _persist_workflow(session, workflow)
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=f"已{'预览' if payload.get('dry_run') else '插入'}节点 {payload['title']}",
         data={"node": node, "workflowId": workflow["id"], "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -489,6 +549,16 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
             category="workflow",
             input_model=AddNodeInput,
             executor=_add_node,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="insert_node_before_end",
+            title="插入结束前节点",
+            description="新增一个节点，并自动插入到结束节点之前，适合 Copilot 增量添加流程步骤。",
+            category="workflow",
+            input_model=InsertNodeBeforeEndInput,
+            executor=_insert_node_before_end,
         )
     )
     registry.register(

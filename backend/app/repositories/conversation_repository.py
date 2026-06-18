@@ -1,8 +1,9 @@
-"""工作流级 Agent/Copilot 会话仓储。"""
+﻿"""Workflow-scoped Agent/Copilot conversation repository."""
 
 from __future__ import annotations
 
 import time
+import uuid
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,7 +34,7 @@ class ConversationRepository:
             return existing
 
         row = Conversation(
-            id=f"conv_{int(time.time() * 1000)}",
+            id=f"conv_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}",
             workflow_id=workflow_id,
             workspace_id=workspace_id,
             user_id=user_id,
@@ -80,7 +81,7 @@ class ConversationRepository:
     ) -> ConversationMessage:
         await self._ensure_schema()
         row = ConversationMessage(
-            id=f"msg_{int(time.time() * 1000)}",
+            id=f"msg_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}",
             conversation_id=conversation.id,
             workflow_id=conversation.workflow_id,
             role=role,
@@ -117,7 +118,7 @@ class ConversationRepository:
                 """
                 CREATE TABLE IF NOT EXISTS conversations (
                     id VARCHAR(64) PRIMARY KEY,
-                    workflow_id VARCHAR(64) NOT NULL,
+                    workflow_id VARCHAR(128) NOT NULL,
                     workspace_id VARCHAR(100),
                     user_id VARCHAR(100),
                     key VARCHAR(100) NOT NULL DEFAULT 'default',
@@ -137,7 +138,7 @@ class ConversationRepository:
                 CREATE TABLE IF NOT EXISTS conversation_messages (
                     id VARCHAR(64) PRIMARY KEY,
                     conversation_id VARCHAR(64) NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-                    workflow_id VARCHAR(64) NOT NULL,
+                    workflow_id VARCHAR(128) NOT NULL,
                     role VARCHAR(20) NOT NULL,
                     content TEXT DEFAULT '',
                     tool_calls JSONB DEFAULT '[]'::jsonb,
@@ -148,6 +149,15 @@ class ConversationRepository:
                 """
             )
         )
+
+        for ddl in (
+            "ALTER TABLE conversations ALTER COLUMN id TYPE VARCHAR(80)",
+            "ALTER TABLE conversations ALTER COLUMN workflow_id TYPE VARCHAR(128)",
+            "ALTER TABLE conversation_messages ALTER COLUMN id TYPE VARCHAR(80)",
+            "ALTER TABLE conversation_messages ALTER COLUMN conversation_id TYPE VARCHAR(80)",
+            "ALTER TABLE conversation_messages ALTER COLUMN workflow_id TYPE VARCHAR(128)",
+        ):
+            await self._session.execute(text(ddl))
 
         await self._session.execute(text("CREATE INDEX IF NOT EXISTS idx_conversations_workflow_id ON conversations(workflow_id)"))
         await self._session.execute(text("CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_id ON conversation_messages(conversation_id)"))

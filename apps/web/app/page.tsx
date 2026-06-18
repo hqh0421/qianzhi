@@ -24,11 +24,12 @@ import {
 } from 'lucide-react'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
-import type { WorkflowDefinition, WorkflowRun } from '@/lib/workflows'
-import { fetchWorkflowRunDetail, fetchWorkflowRuns } from '@/lib/workflows'
+import type { WorkflowDefinition } from '@/lib/workflows'
+import { editWorkflowWithCopilot } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
+import { useExecutionStore } from '@/stores/execution'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import { ChatView } from '@/components/workspace/chat-view'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
@@ -45,7 +46,6 @@ import { useConversationStore } from '@/stores/conversation'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs' | 'chat'
-type ApiErrorPayload = { error?: string; detail?: string; message?: string }
 
 const initialAgentInput = {
   goal: agents[0].example,
@@ -56,31 +56,33 @@ const initialAgentInput = {
 const initialWorkflowPrompt =
   '当有新的高意向客户提交表单时，自动在企业微信群通知销售主管，并创建跟进任务，3 天后未跟进自动提醒。'
 
-function getApiErrorMessage(data: ApiErrorPayload | null | undefined, fallback: string) {
-  const raw = data?.error || data?.detail || data?.message || fallback
-  if (/sourceHandle/i.test(raw)) {
-    return '工作流连线配置不完整：条件分支或循环节点的出口没有指定分支。请检查相关节点的下游连线，分别连接到“是/否”或“继续/完成”等出口后再运行。'
-  }
-  if (/unexpected|failed to fetch|networkerror/i.test(raw)) {
-    return '工作流运行失败：服务响应异常或网络连接中断，请稍后重试；如果仍失败，请检查后端服务和节点配置。'
-  }
-  return raw
-}
-
-function getCaughtErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof DOMException && error.name === 'AbortError') return '请求超时，请稍后重试。'
-  if (error instanceof Error) return getApiErrorMessage({ error: error.message }, fallback)
-  return fallback
+function RunProgressBar({ steps, totalNodes }: { steps: Array<{ nodeId: string; title: string; status: string }>; totalNodes: number }) {
+  if (!totalNodes) return null
+  const done = steps.filter((s) => s.status === 'succeeded' || s.status === 'failed' || s.status === 'skipped').length
+  const current = steps.find((s) => s.status === 'running')
+  const pct = Math.round((done / totalNodes) * 100)
+  return (
+    <div className="runProgressBar">
+      <div className="runProgressTrack">
+        <div className="runProgressFill" style={{ width: `${pct}%` }} />
+      </div>
+      <span className="runProgressText">
+        {current ? `正在执行：${current.title}` : `已完成 ${done}/${totalNodes} 个节点`}
+        <span className="runProgressPct">{pct}%</span>
+      </span>
+    </div>
+  )
 }
 
 export default function HomePage() {
   // ── Module navigation ──
   const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
   const [hydrated, setHydrated] = useState(false)
-  const [terminalTab, setTerminalTab] = useState<'logs' | 'output' | 'input'>('logs')
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const [isBlockLibraryCollapsed, setIsBlockLibraryCollapsed] = useState(false)
+
+  // ── Workflow canvas store ──
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
   const loadFromSnapshot = useWorkflowStore((state) => state.loadFromSnapshot)
@@ -90,19 +92,28 @@ export default function HomePage() {
   const canvasNodes = useWorkflowStore((state) => state.nodes)
   const canvasEdges = useWorkflowStore((state) => state.edges)
 
-  // ── Workflow state ──
-  const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([])
-  const [workflow, setWorkflow] = useState<WorkflowDefinition | null>(null)
+  // ── Execution store (moved from page.tsx) ──
+  const {
+    workflow, setWorkflow,
+    workflowRuns, setWorkflowRuns,
+    selectedRunId, setSelectedRunId,
+    workflowRun, setWorkflowRun,
+    isRunningWorkflow,
+    isRunningNode,
+    workflowError, setWorkflowError,
+    terminalTab, setTerminalTab,
+    workflowInput, setWorkflowInput,
+    workflows, setWorkflows,
+    loadWorkflowRuns,
+    loadWorkflowRunDetail,
+    runWorkflow: execRunWorkflow,
+    runSelectedNode: execRunSelectedNode,
+  } = useExecutionStore()
+
+  // ── Local state (kept in page.tsx) ──
   const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
   const [workflowPrompt, setWorkflowPrompt] = useState(initialWorkflowPrompt)
-  const [workflowInput, setWorkflowInput] = useState('客户来源=官网表单；意向阈值=高；通知人=销售主管')
-  const [workflowRun, setWorkflowRun] = useState<WorkflowRun | null>(null)
-  const [workflowRuns, setWorkflowRuns] = useState<WorkflowRun[]>([])
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
-  const [isRunningWorkflow, setIsRunningWorkflow] = useState(false)
-  const [isRunningNode, setIsRunningNode] = useState(false)
-  const [workflowError, setWorkflowError] = useState('')
 
   // ── Agent state ──
   const [selectedAgentId, setSelectedAgentId] = useState<AgentId>(agents[0].id)
@@ -121,6 +132,9 @@ export default function HomePage() {
 
   // ── canvas 同步时间戳：加载/生成/切换工作流后 3 秒内跳过 auto-save ──
   const lastSyncTimeRef = useRef(0)
+
+  // ── 节点复制粘贴剪贴板 ──
+  const clipboardRef = useRef<Array<{ blockType: string; name: string; subBlockValues: Record<string, unknown> }>>([])
 
   const selectedAgent = useMemo(
     () => agents.find((a) => a.id === selectedAgentId) ?? agents[0],
@@ -146,6 +160,10 @@ export default function HomePage() {
     if (workflow?.id) {
       localStorage.setItem('qianzhi_workflowId', workflow.id)
     }
+  }, [workflow?.id])
+
+  useEffect(() => {
+    useConversationStore.getState().setWorkflowContext(workflow?.id || null)
   }, [workflow?.id])
 
   useEffect(() => {
@@ -202,9 +220,25 @@ export default function HomePage() {
 
     // 比较新旧节点，仅在内容真正变化时才调用 loadFromSnapshot（避免 auto-save 触发清空 undo 栈）
     const currentNodes = useWorkflowStore.getState().nodes
+    const currentEdges = useWorkflowStore.getState().edges
     const nodesChanged =
       nodes.length !== currentNodes.length ||
-      nodes.some((n, i) => !currentNodes[i] || n.id !== currentNodes[i].id || n.position.x !== currentNodes[i].position.x || n.position.y !== currentNodes[i].position.y)
+      nodes.some((n, i) => {
+        const current = currentNodes[i]
+        if (!current) return true
+        return (
+          n.id !== current.id ||
+          n.position.x !== current.position.x ||
+          n.position.y !== current.position.y ||
+          JSON.stringify(n.data) !== JSON.stringify(current.data)
+        )
+      })
+    const edgesChanged =
+      edges.length !== currentEdges.length ||
+      edges.some((e, i) => {
+        const current = currentEdges[i]
+        return !current || e.id !== current.id || e.source !== current.source || e.target !== current.target
+      })
 
     // 记录同步时间，auto-save 在 3 秒内跳过
     lastSyncTimeRef.current = Date.now()
@@ -226,7 +260,7 @@ export default function HomePage() {
     return () => window.clearTimeout(timer)
   }, [autoSave, canvasEdges, canvasNodes, workflow?.id])
 
-  // ── Keyboard shortcuts: Cmd+Z undo, Cmd+Shift+Z redo ──
+  // ── Keyboard shortcuts: Cmd+Z undo, Cmd+Shift+Z redo, Cmd+C copy, Cmd+V paste ──
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const mod = e.metaKey || e.ctrlKey
@@ -245,6 +279,30 @@ export default function HomePage() {
       if (mod && e.key === 's') {
         e.preventDefault()
         void saveWorkflowState()
+      }
+      // ── Cmd+C: 复制选中节点 ──
+      if (mod && e.key === 'c' && !window.getSelection()?.toString()) {
+        const { nodes, selectedNodeId } = useWorkflowStore.getState()
+        const selected = selectedNodeId ? nodes.filter((n) => n.id === selectedNodeId) : nodes.filter((n) => (n as any).selected)
+        if (selected.length) {
+          clipboardRef.current = selected.map((n) => {
+            const data = n.data as { blockType: string; name: string; subBlockValues: Record<string, unknown> }
+            return { blockType: data.blockType, name: data.name, subBlockValues: { ...data.subBlockValues } }
+          })
+        }
+      }
+      // ── Cmd+V: 粘贴节点 ──
+      if (mod && e.key === 'v' && clipboardRef.current.length) {
+        e.preventDefault()
+        const { addBlock, nodes } = useWorkflowStore.getState()
+        const offsetX = 40
+        const offsetY = 40
+        for (const item of clipboardRef.current) {
+          // 粘贴到画布中心偏移位置
+          const avgX = nodes.length ? nodes.reduce((s, n) => s + n.position.x, 0) / nodes.length : 200
+          const avgY = nodes.length ? nodes.reduce((s, n) => s + n.position.y, 0) / nodes.length : 200
+          addBlock(item.blockType, { x: avgX + offsetX, y: avgY + offsetY })
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -273,35 +331,7 @@ export default function HomePage() {
         return
       }
     }
-    setWorkflow((c) => c || loaded[0])
-  }
-
-  async function loadWorkflowRuns(workflowId: string) {
-    try {
-      const runs = await fetchWorkflowRuns(workflowId)
-      setWorkflowRuns(runs)
-      if (runs.length) {
-        setSelectedRunId((current) => current && runs.some((run) => run.id === current) ? current : runs[0].id)
-        setWorkflowRun((current) => current && runs.some((run) => run.id === current.id) ? current : runs[0])
-      } else {
-        setSelectedRunId(null)
-        setWorkflowRun(null)
-      }
-    } catch (e) {
-      setWorkflowError(e instanceof Error ? e.message : '获取运行记录失败')
-    }
-  }
-
-  async function loadWorkflowRunDetail(runId: string) {
-    try {
-      const detail = await fetchWorkflowRunDetail(runId)
-      const run: WorkflowRun = { ...detail.run, steps: detail.steps }
-      setSelectedRunId(runId)
-      setWorkflowRun(run)
-      setWorkflowRuns((current) => current.map((item) => item.id === run.id ? run : item))
-    } catch (e) {
-      setWorkflowError(e instanceof Error ? e.message : '获取运行详情失败')
-    }
+    setWorkflow(workflow || loaded[0])
   }
 
   async function generateWorkflow(event?: FormEvent<HTMLFormElement>) {
@@ -309,6 +339,9 @@ export default function HomePage() {
     if (!workflowPrompt.trim() || isGeneratingWorkflow) return
     const prompt = workflowPrompt.trim()
     const conversation = useConversationStore.getState()
+    const currentWorkflow = workflow
+    const currentConversationId = conversation.workflowId === currentWorkflow?.id ? conversation.conversationId : null
+    conversation.setWorkflowContext(currentWorkflow?.id || null, currentConversationId)
     conversation.addUserMessage(prompt)
     conversation.setGenerating(true)
     setIsGeneratingWorkflow(true)
@@ -318,26 +351,47 @@ export default function HomePage() {
     try {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 120000)
-      const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
-      const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
-        signal: controller.signal,
-      })
-      clearTimeout(timeout)
-      const text = await res.text()
-      let data: { workflow?: WorkflowDefinition; error?: string }
-      try { data = JSON.parse(text) } catch { throw new Error(`服务响应异常 (${res.status})`) }
-      if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
-      setWorkflow(data.workflow)
-      setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
-      conversation.addAssistantMessage(`已为你生成「${data.workflow.name}」，包含 ${data.workflow.nodes.length} 个节点。你可以继续让我修改或补充。`)
+      if (currentWorkflow) {
+        await saveWorkflowState()
+        const result = await editWorkflowWithCopilot(currentWorkflow.id, prompt, {
+          conversationId: currentConversationId,
+          apply: true,
+          maxSteps: 5,
+        })
+        clearTimeout(timeout)
+        if (result.workflow) {
+          setWorkflow(result.workflow)
+          setWorkflows((c) => [result.workflow!, ...c.filter((i) => i.id !== result.workflow!.id)])
+        }
+        conversation.setWorkflowContext(currentWorkflow.id, result.conversationId)
+        conversation.addAssistantMessage(result.content, {
+          toolCalls: result.toolCalls,
+          workflowDiff: result.workflowDiff,
+          metadata: { mode: 'edit', status: result.status },
+        })
+        void loadWorkflowRuns(currentWorkflow.id)
+      } else {
+        const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
+        const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt }),
+          signal: controller.signal,
+        })
+        clearTimeout(timeout)
+        const text = await res.text()
+        let data: { workflow?: WorkflowDefinition; error?: string }
+        try { data = JSON.parse(text) } catch { throw new Error(`服务响应异常 (${res.status})`) }
+        if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
+        setWorkflow(data.workflow)
+        setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
+        conversation.setWorkflowContext(data.workflow.id, null)
+        conversation.addAssistantMessage(`已为你生成「${data.workflow.name}」，包含 ${data.workflow.nodes.length} 个节点。你可以继续让我修改或补充。`)
+      }
     } catch (e) {
       const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
       setWorkflowError(errMsg)
       conversation.addAssistantMessage(`抱歉，${errMsg}`)
-    }
-    finally {
+    } finally {
       setIsGeneratingWorkflow(false)
       conversation.setGenerating(false)
     }
@@ -389,52 +443,16 @@ export default function HomePage() {
     }
   }
 
-  async function runWorkflow() {
-    if (!workflow) return
-    setTerminalTab('logs')
-    setWorkflowError('')
-    setIsRunningWorkflow(true)
-    try {
-      await saveWorkflowState()
-      const res = await fetch('/api/v1/workflows/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workflowId: workflow.id, input: workflowInput })
-      })
-      const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
-      if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, '运行工作流失败'))
-      setWorkflowRun(data.run)
-      setSelectedRunId(data.run.id)
-      setWorkflowRuns((current) => [data.run!, ...current.filter((run) => run.id !== data.run!.id)])
-      void loadWorkflowRuns(workflow.id)
-    } catch (e) { setWorkflowError(getCaughtErrorMessage(e, '运行工作流失败')) }
-    finally { setIsRunningWorkflow(false) }
+  // ── Wrapper: 运行工作流 ──
+  function runWorkflow() {
+    void execRunWorkflow(saveWorkflowState)
   }
 
-  async function runSelectedNode(mode: 'run' | 'debug' = 'run') {
-    if (!workflow || !selectedNodeId) return
-    setTerminalTab('logs')
+  // ── Wrapper: 调试/执行节点 ──
+  function runSelectedNode(mode: 'run' | 'debug' = 'run') {
+    if (!selectedNodeId) return
     setRightTab('config')
-    setWorkflowError('')
-    setIsRunningNode(true)
-    try {
-      await saveWorkflowState()
-      const res = await fetch('/api/v1/workflows/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workflowId: workflow.id, input: workflowInput, nodeId: selectedNodeId })
-      })
-      const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
-      if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, `${mode === 'debug' ? '调试' : '执行'}节点失败`))
-      setWorkflowRun(data.run)
-      setSelectedRunId(data.run.id)
-      setWorkflowRuns((current) => [data.run!, ...current.filter((run) => run.id !== data.run!.id)])
-      void loadWorkflowRuns(workflow.id)
-      if (mode === 'debug') setTerminalTab('output')
-    } catch (e) {
-      setWorkflowError(getCaughtErrorMessage(e, `${mode === 'debug' ? '调试' : '执行'}节点失败`))
-    } finally {
-      setIsRunningNode(false)
-    }
+    void execRunSelectedNode(selectedNodeId, saveWorkflowState, mode)
   }
 
   function createBlankWorkflow(name = '空白工作流'): WorkflowDefinition {
@@ -645,6 +663,12 @@ export default function HomePage() {
               </aside>
               <section className="reactFlowCanvasPane">
                 <CanvasToolbar onSave={saveWorkflowState} />
+                {isRunningWorkflow && (
+                  <RunProgressBar
+                    steps={workflowRun?.steps ?? []}
+                    totalNodes={workflow?.nodes.length ?? 0}
+                  />
+                )}
                 <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
               </section>
             </div>
@@ -661,15 +685,15 @@ export default function HomePage() {
           </div>
           <aside className="copilotPane">
             <div className="copilotTopActions">
-              <button disabled={!selectedNodeId || isRunningNode} onClick={() => void runSelectedNode('debug')} type="button">
+              <button disabled={!selectedNodeId || isRunningNode} onClick={() => runSelectedNode('debug')} type="button">
                 <Bug size={15} />
                 {isRunningNode ? '调试中' : '调试节点'}
               </button>
-              <button disabled={!selectedNodeId || isRunningNode} onClick={() => void runSelectedNode('run')} type="button">
+              <button disabled={!selectedNodeId || isRunningNode} onClick={() => runSelectedNode('run')} type="button">
                 <Play size={15} />
                 {isRunningNode ? '执行中' : '执行节点'}
               </button>
-              <button className="runButton" disabled={!workflow || isRunningWorkflow} onClick={() => void runWorkflow()} type="button">
+              <button className="runButton" disabled={!workflow || isRunningWorkflow} onClick={() => runWorkflow()} type="button">
                 <Play size={15} />
                 {isRunningWorkflow ? '运行中' : '运行流程'}
               </button>
@@ -693,8 +717,8 @@ export default function HomePage() {
                 <NodePanel
                   isRunningNode={isRunningNode}
                   lastStepOutput={selectedStep?.output ?? null}
-                  onDebugNode={() => void runSelectedNode('debug')}
-                  onRunNode={() => void runSelectedNode('run')}
+                  onDebugNode={() => runSelectedNode('debug')}
+                  onRunNode={() => runSelectedNode('run')}
                 />
               )}
             </div>

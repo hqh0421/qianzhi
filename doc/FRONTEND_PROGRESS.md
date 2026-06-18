@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-06-15
+更新时间：2026-06-18
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -19,15 +19,15 @@
 | 模块 | 优先级 | 状态 | Sim 对标完成度 |
 | :--- | :--- | :--- | :--- |
 | 1. 工作台外壳 | P0 | 已完成 | 90% |
-| 2. 工作流画布 | P0 | 已完成 | 90% |
-| 3. 节点库与配置 | P0 | 部分完成 | 60% |
-| 4. Copilot 生成 | P0 | 部分完成 | 50% |
-| 5. 执行状态可视化 | P0 | 未完成 | 0% |
-| 6. 运行日志面板 | P0 | 部分完成 | 60% |
-| 7. 状态管理架构 | P0 | 部分完成 | 50% |
+| 2. 工作流画布 | P0 | 已完成 | 95% |
+| 3. 节点库与配置 | P0 | 部分完成 | 70% |
+| 4. Copilot 生成 | P0 | 部分完成 | 55% |
+| 5. 执行状态可视化 | P0 | 部分完成 | 40% |
+| 6. 运行日志面板 | P0 | 部分完成 | 70% |
+| 7. 状态管理架构 | P0 | 部分完成 | 70% |
 | 8. Undo/Redo | P0 | 已完成 | 95% |
 | 9. 变量引用系统 | P0 | 部分完成 | 55% |
-| 10. 快捷键体系 | P1 | 已完成 | 70% |
+| 10. 快捷键体系 | P1 | 已完成 | 80% |
 | 11. 模型配置 | P0 | 已完成 | 60% |
 | 12. AI 回复渲染 | P0 | 已完成 | 80% |
 
@@ -73,7 +73,7 @@
 | 画布撤销/前进 | ✅ 已完成 | CanvasToolbar 撤销/重做按钮 + Ctrl+Z/Shift+Z |
 | 保存工作流 | ✅ 已完成 | 画布工具栏保存按钮 + Ctrl+S + 自动保存开关 + Toast |
 | 键盘快捷键 | ✅ 已完成 | Ctrl+Z/Shift+Z/S、H/V 模式切换、Delete 删除 |
-| 节点复制粘贴 | 未完成 | Cmd+C 复制、Cmd+V 粘贴到画布 |
+| 节点复制粘贴 | ✅ 已完成 | Cmd+C 复制选中节点、Cmd+V 粘贴到画布中心偏移位置 |
 
 ---
 
@@ -115,6 +115,8 @@
 | H | ✅ 已完成 | 切换到拖拽模式 |
 | V | ✅ 已完成 | 切换到框选模式 |
 | Delete | ✅ 已完成 | 删除选中节点/连线 |
+| Cmd+C | ✅ 已完成 | 复制选中节点 |
+| Cmd+V | ✅ 已完成 | 粘贴节点到画布 |
 
 ---
 
@@ -140,9 +142,9 @@
 | 配置面板 | ✅ 已完成 | — | schema 表单渲染 |
 | 变量选择器 | ✅ 已完成 | — | 输入 {{ 触发变量选择 |
 | 启用/禁用开关 | ✅ 已完成 | — | 切换节点启用状态 |
-| 条件显隐 | 未完成 | P0 | 根据上游选择动态显示配置项 |
+| 条件显隐 | ✅ 已完成 | — | SubBlockConfig.condition 按字段值动态显隐（datetime 已验证） |
 | 凭据选择器 | 未完成 | P1 | 密钥不明文，选择已保存的凭据 |
-| 节点配置校验 | 未完成 | P0 | 必填字段、类型校验、实时反馈 |
+| 节点配置校验 | ✅ 已完成 | — | SubBlockConfig.required + validateSubBlock() 实时校验 + 红色边框/错误提示 |
 
 ---
 
@@ -155,8 +157,8 @@
 | 自动保存到 DB | ✅ 已完成 | — | 生成完成后自动保存 |
 | 错误处理 | ✅ 已完成 | — | 超时、解析失败、业务错误 |
 | 防重复提交 | ✅ 已完成 | — | loading 态禁用发送 |
-| 增量编辑工作流 | 未完成 | P0 | 对已有工作流做修改（加/删/改节点） |
-| 工具调用过程展示 | 未完成 | P0 | 显示 Copilot 调用的工具和参数 |
+| 增量编辑工作流 | 部分完成 | P0 | 当前有工作流时改走 `/workflows/{workflowId}/copilot/edit`，在现有画布上增量修改 |
+| 工具调用过程展示 | 部分完成 | P0 | 助手消息下方展示工具调用数量和新增节点摘要，详细参数展示待补 |
 | 变更预览与确认 | 未完成 | P0 | 显示即将执行的变更，用户确认 |
 | SSE 流式输出 | 未完成 | P1 | Copilot 回复实时显示 |
 | Copilot 会话持久化 | 未完成 | P1 | 聊天记录和 checkpoint 入库 |
@@ -169,9 +171,9 @@
 | :--- | :--- | :--- |
 | 节点边框状态样式 | ✅ 已完成 | 运行中（蓝脉冲）/成功（绿勾）/失败（红叉）/跳过（灰） |
 | 节点状态绑定 | ✅ 已完成 | 从 run API 读取 step_runs 映射到节点 |
-| 运行进度条 | 未完成 | 顶部显示当前执行第几个节点 |
-| 执行按钮状态 | 未完成 | 有运行按钮，缺 loading/禁用态 |
-| 单节点调试状态 | 未完成 | 调试单节点时的状态展示 |
+| 运行进度条 | ✅ 已完成 | RunProgressBar 组件，画布顶部居中显示当前节点名和进度百分比 |
+| 执行按钮状态 | 部分完成 | 右侧面板按钮已有 disabled 态，画布工具栏缺 loading |
+| 单节点调试状态 | 部分完成 | 右侧面板有调试/执行按钮和状态反馈 |
 
 **依赖**：后端 `workflow_runs` / `workflow_step_runs` 表 + API
 
@@ -187,7 +189,7 @@
 | 节点级输入输出 | ✅ 已完成 | 字段化视图 |
 | Markdown 渲染 | ✅ 已完成 | 输出结果渲染 markdown |
 | 运行耗时和 token | 未完成 | 总耗时、每节点耗时、token |
-| 日志搜索 | 未完成 | 日志内容可搜索 |
+| 日志搜索 | ✅ 已完成 | terminal-panel 内置搜索框 + 高亮 + 上下导航 + 大小写切换 |
 | 日志复制 | 未完成 | 日志内容可复制 |
 | 错误堆栈展示 | 未完成 | 错误详情和堆栈 |
 
@@ -203,10 +205,10 @@
 | toastStore | ✅ 已完成 | — | 全局通知 |
 | conversationStore | ✅ 已完成 | — | 对话消息管理 |
 | page.tsx 组件化 | ✅ 已完成 | — | 从 2000 行拆到 ~400 行 |
-| executionStore | 未完成 | P0 | 运行状态、当前 runId、节点状态 |
+| executionStore | ✅ 已完成 | — | 运行状态、workflowRun、isRunning、workflowError、terminalTab、workflowInput + runWorkflow/runSelectedNode API 逻辑 |
 | copilotStore | 未完成 | P1 | Copilot 输入、生成状态、会话历史 |
 | uiStore | 未完成 | P1 | 面板折叠、菜单状态 |
-| page.tsx useState 迁移 | 未完成 | P0 | 剩余 useState 全部迁到对应 store |
+| page.tsx useState 迁移 | ✅ 已完成 | — | 运行相关状态迁到 executionStore，page.tsx 从 ~754 行减到 ~700 行 |
 
 ---
 
@@ -286,6 +288,7 @@
 | BlockPalette | `components/workflow/block-palette.tsx` | 节点库侧边栏 |
 | NodePanel | `components/workflow/node-panel.tsx` | 节点配置面板 |
 | CanvasToolbar | `components/workflow/canvas-toolbar.tsx` | 画布工具栏 |
+| RunProgressBar | `app/page.tsx`（内联） | 运行进度条 |
 | VariableSelector | `components/workflow/variable-selector.tsx` | 变量选择器 |
 | MarkdownRenderer | `components/ui/markdown.tsx` | Markdown 渲染组件 |
 | ToastContainer | `components/ui/toast-container.tsx` | Toast 通知容器 |
@@ -304,7 +307,8 @@
 | undoRedoStore | `stores/undo-redo.ts` | 快照栈管理 |
 | canvasStore | `stores/canvas.ts` | 手/框选模式 |
 | toastStore | `stores/toast.ts` | 全局通知 |
-| conversationStore | `stores/conversation.ts` | 对话消息管理 |
+| conversationStore | `stores/conversation.ts` | 对话消息管理 + workflow 上下文 |
+| executionStore | `stores/execution.ts` | 运行状态、workflowRun、isRunning、API 调用 |
 
 ---
 
@@ -312,10 +316,40 @@
 
 | 项目 | 严重度 | 说明 |
 | :--- | :--- | :--- |
-| page.tsx 仍有 ~400 行 | 中 | 需继续拆分到独立组件和 store |
+| page.tsx 仍有 ~700 行 | 中 | 运行状态已迁到 executionStore，剩余 generateWorkflow/handleChatSave 等可继续拆分 |
 | CSS 未模块化 | 中 | 所有样式在 page.css，应拆分到组件级 CSS Module |
 | 无单元测试 | 高 | blocks、stores、lib 均无测试 |
 | 无 E2E 测试 | 中 | 关键流程无自动化测试 |
+
+## 2026-06-18 P0 需求批量开发（第一轮）
+
+### 本轮完成
+1. **executionStore 抽取**（FP-7）
+   - 新建 `stores/execution.ts`，管理 workflow/workflowRun/isRunning/workflowError/terminalTab/workflowInput 等状态
+   - 抽取 runWorkflow/runSelectedNode/loadWorkflowRuns/loadWorkflowRunDetail API 逻辑到 store
+   - page.tsx 从 ~754 行减到 ~700 行，运行相关 useState 全部迁移
+2. **节点配置校验**（FP-3）
+   - `SubBlockConfig` 新增 `required?: boolean`
+   - LLM prompt、Agent 指令、条件表达式、代码、HTTP URL、文本模板 标记为必填
+   - `validateSubBlock()` 实时校验 + 红色边框 + 错误提示
+3. **节点复制粘贴**（FP-2 / FP-11）
+   - Cmd+C 复制选中节点到 clipboardRef
+   - Cmd+V 粘贴到画布中心偏移位置
+4. **运行进度条**（FP-5）
+   - `RunProgressBar` 组件，运行时显示在画布顶部居中
+   - 显示当前执行节点名 + 进度百分比 + 进度条动画
+
+### 已验证
+- `pnpm --filter @qianzhi/web type-check` 通过。
+
+### 后续待开发
+- #7 执行按钮 loading/disabled 完善
+- #9 变量类型提示 + 引用高亮
+- #8 运行日志增强（耗时/token 汇总、复制、错误堆栈）
+- #10 FP-20 节点库重构
+- #11 错误卡片跳转 + 修复建议
+- #12 工作流级助手会话隔离
+
 ## 2026-06-15 执行错误友好提示
 
 ### 已完成
@@ -340,12 +374,48 @@
 ### 新增排期
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| Copilot 会话按 workflowId 隔离 | 未完成 | P0 | 切换工作流时加载当前工作流会话，不串历史消息 |
+| Copilot 会话按 workflowId 隔离 | 部分完成 | P0 | 前端本地会话已按 workflowId 切换隔离，后端历史消息加载待补 |
 | 会话列表/新会话入口 | 未完成 | P0 | 每个工作流允许一个默认会话，后续支持多个会话 |
 | 消息历史加载与保存 | 未完成 | P0 | 调后端 conversations/messages API |
 | 上下文摘要展示 | 未完成 | P1 | 长对话压缩后，在 UI 上可查看摘要来源 |
 | 工作流记忆提示 | 未完成 | P1 | 显示已记住的业务目标、偏好、约束和确认决策 |
 | Sim Copilot 交互对标 | 未完成 | P0/P1 | 对标 workflow 级 chat、checkpoint、edit_workflow 工具过程展示 |
+
+---
+
+## 2026-06-18 FP-4 Copilot 增量编辑接入
+
+### 本轮完成
+- `CopilotPanel` 输入框根据上下文切换模式：
+  - 无当前工作流：生成新工作流。
+  - 有当前工作流：修改当前工作流。
+- `page.tsx` 的 Copilot 提交逻辑已改为：
+  - 当前有 workflow 时，先保存当前画布，再调用 `/api/v1/workflows/{workflowId}/copilot/edit`。
+  - 后端返回 workflow 后，更新当前工作流列表和画布状态。
+  - 没有 workflow 时，仍保留 `/api/v1/workflows/generate` 生成新工作流。
+- `conversationStore` 增加 workflow 上下文：
+  - `workflowId`
+  - `conversationId`
+  - `toolCalls`
+  - `workflowDiff`
+  - `metadata`
+- 助手消息新增非 JSON 的变更摘要：
+  - 显示调用了几个工作流工具。
+  - 显示新增了哪些节点。
+- 新增 `editWorkflowWithCopilot` 前端 API helper。
+
+### 本轮验证
+- `pnpm type-check` 通过。
+- 浏览器验证通过：
+  - 进入工作流页后右侧输入框显示“修改当前工作流”。
+  - 输入 `add email notification node` 后走增量编辑接口。
+  - 右侧助手返回“已插入节点 邮件通知”。
+  - 消息下方展示“调用 1 个工作流工具 / 新增 1 个节点：邮件通知”。
+
+### 后续未完成
+- 前端还未从后端拉取历史 conversation messages。
+- toolCalls 目前只展示摘要，后续需要可展开查看工具名、参数、结果和 workflowDiff。
+- 还未做变更预览/确认流，当前默认直接 apply。
 
 ### 后续验收标准
 - A 工作流的助手消息不会出现在 B 工作流。

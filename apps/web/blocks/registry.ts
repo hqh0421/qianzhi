@@ -51,7 +51,7 @@ const blocks: Record<string, BlockConfig> = {
     subBlocks: [
       { id: 'model', title: '模型', type: 'input', placeholder: '使用模型配置页默认模型' },
       { id: 'systemPrompt', title: 'System Prompt', type: 'textarea', placeholder: '系统提示词', rows: 3 },
-      { id: 'prompt', title: 'Prompt', type: 'textarea', placeholder: '输入提示词，可使用 {{query}}', rows: 5 },
+      { id: 'prompt', title: 'Prompt', type: 'textarea', placeholder: '输入提示词，可使用 {{query}}', rows: 5, required: true },
       { id: 'temperature', title: 'Temperature', type: 'number', value: 0.7 },
       { id: 'maxTokens', title: 'Max Tokens', type: 'number', value: 2000 },
     ],
@@ -67,7 +67,7 @@ const blocks: Record<string, BlockConfig> = {
     category: 'ai',
     priority: 'P0',
     subBlocks: [
-      { id: 'instruction', title: 'Agent 指令', type: 'textarea', placeholder: '描述 Agent 的角色、目标和约束', rows: 5 },
+      { id: 'instruction', title: 'Agent 指令', type: 'textarea', placeholder: '描述 Agent 的角色、目标和约束', rows: 5, required: true },
       { id: 'tools', title: '可用工具', type: 'textarea', placeholder: 'search, database, http...', rows: 3 },
       { id: 'maxSteps', title: '最大步数', type: 'number', value: 5 },
     ],
@@ -83,7 +83,7 @@ const blocks: Record<string, BlockConfig> = {
     category: 'logic',
     priority: 'P0',
     subBlocks: [
-      { id: 'condition', title: '条件表达式', type: 'input', placeholder: '例如：{{score}} > 80' },
+      { id: 'condition', title: '条件表达式', type: 'input', placeholder: '例如：{{score}} > 80', required: true },
       { id: 'logicalOperator', title: '逻辑关系', type: 'select', value: 'AND', options: [{ label: 'AND', value: 'AND' }, { label: 'OR', value: 'OR' }] },
     ],
     inputs: [{ id: 'input', title: '输入' }],
@@ -99,7 +99,7 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P0',
     subBlocks: [
       { id: 'language', title: '语言', type: 'select', value: 'javascript', options: [{ label: 'JavaScript', value: 'javascript' }, { label: 'Python', value: 'python' }] },
-      { id: 'code', title: '代码', type: 'code', placeholder: 'return { result: input }', rows: 8 },
+      { id: 'code', title: '代码', type: 'code', placeholder: 'return { result: input }', rows: 8, required: true },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }, { id: 'error', title: '错误' }],
@@ -114,7 +114,7 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P0',
     subBlocks: [
       { id: 'method', title: '方法', type: 'select', value: 'GET', options: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((value) => ({ label: value, value })) },
-      { id: 'url', title: 'URL', type: 'input', placeholder: 'https://api.example.com/data' },
+      { id: 'url', title: 'URL', type: 'input', placeholder: 'https://api.example.com/data', required: true },
       { id: 'headers', title: 'Headers JSON', type: 'textarea', placeholder: '{"Content-Type":"application/json"}', rows: 3 },
       { id: 'body', title: 'Body', type: 'textarea', placeholder: '{{prev.output}}', rows: 4 },
     ],
@@ -145,7 +145,7 @@ const blocks: Record<string, BlockConfig> = {
     category: 'core',
     priority: 'P0',
     subBlocks: [
-      { id: 'template', title: '文本模板', type: 'textarea', placeholder: '客户：{{customer.name}}\\n需求：{{query}}', rows: 5 },
+      { id: 'template', title: '文本模板', type: 'textarea', placeholder: '客户：{{customer.name}}\\n需求：{{query}}', rows: 5, required: true },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],

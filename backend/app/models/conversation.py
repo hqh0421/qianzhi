@@ -15,8 +15,8 @@ class Conversation(Base):
         UniqueConstraint("workflow_id", "key", name="uq_conversations_workflow_key"),
     )
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    workflow_id: Mapped[str] = mapped_column(String(64), index=True)
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    workflow_id: Mapped[str] = mapped_column(String(128), index=True)
     workspace_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     key: Mapped[str] = mapped_column(String(100), default="default")
@@ -38,9 +38,9 @@ class ConversationMessage(Base):
 
     __tablename__ = "conversation_messages"
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    conversation_id: Mapped[str] = mapped_column(String(64), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
-    workflow_id: Mapped[str] = mapped_column(String(64), index=True)
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String(80), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    workflow_id: Mapped[str] = mapped_column(String(128), index=True)
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text, default="")
     tool_calls: Mapped[list] = mapped_column(JSONB, default=list)

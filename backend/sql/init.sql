@@ -112,8 +112,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DE
 -- Agent/Copilot 工作流级会话表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (
-    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    workflow_id     VARCHAR(64)   NOT NULL,
+    id              VARCHAR(80) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(128)  NOT NULL,
     workspace_id    VARCHAR(100),
     user_id         VARCHAR(100),
     key             VARCHAR(100)  NOT NULL DEFAULT 'default',
@@ -129,9 +129,9 @@ CREATE INDEX IF NOT EXISTS idx_conversations_workflow_id ON conversations(workfl
 CREATE INDEX IF NOT EXISTS idx_conversations_workspace_id ON conversations(workspace_id);
 
 CREATE TABLE IF NOT EXISTS conversation_messages (
-    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    conversation_id VARCHAR(64)   NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    workflow_id     VARCHAR(64)   NOT NULL,
+    id              VARCHAR(80) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    conversation_id VARCHAR(80)   NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    workflow_id     VARCHAR(128)  NOT NULL,
     role            VARCHAR(20)   NOT NULL,
     content         TEXT          NOT NULL DEFAULT '',
     tool_calls      JSONB         NOT NULL DEFAULT '[]'::jsonb,

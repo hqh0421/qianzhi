@@ -114,15 +114,20 @@ export function NodePanel({
       <div className="nodePanelSection">
         <h3>配置</h3>
         <div className="nodeForm">
-          {config.subBlocks.map((subBlock) => (
-            <ConfigField
-              key={subBlock.id}
-              subBlock={subBlock}
-              value={subBlockValues[subBlock.id] ?? subBlock.value ?? ''}
-              onChange={(value) => handleChange(subBlock.id, value)}
-              allValues={subBlockValues}
-            />
-          ))}
+          {config.subBlocks.map((subBlock) => {
+            const rawValue = subBlockValues[subBlock.id] ?? subBlock.value ?? ''
+            const error = validateSubBlock(subBlock, rawValue)
+            return (
+              <ConfigField
+                key={subBlock.id}
+                subBlock={subBlock}
+                value={rawValue}
+                onChange={(value) => handleChange(subBlock.id, value)}
+                allValues={subBlockValues}
+                error={error}
+              />
+            )
+          })}
         </div>
       </div>
 
@@ -137,16 +142,26 @@ export function NodePanel({
   )
 }
 
+/** 校验单个字段，返回错误消息或 undefined */
+function validateSubBlock(subBlock: SubBlockConfig, value: unknown): string | undefined {
+  if (!subBlock.required) return undefined
+  const v = stringValue(value).trim()
+  if (!v || v === '0') return `${subBlock.title}不能为空`
+  return undefined
+}
+
 function ConfigField({
   subBlock,
   value,
   onChange,
   allValues,
+  error,
 }: {
   subBlock: SubBlockConfig
   value: unknown
   onChange: (value: unknown) => void
   allValues?: Record<string, unknown>
+  error?: string
 }) {
   if (subBlock.condition && allValues) {
     const { field, value: requiredValue } = subBlock.condition
@@ -157,17 +172,23 @@ function ConfigField({
 
   return (
     <label className="nodeField">
-      <span>{subBlock.title}</span>
-      {renderField(subBlock, value, onChange)}
+      <span>
+        {subBlock.title}
+        {subBlock.required ? <span className="nodeFieldRequired"> *</span> : null}
+      </span>
+      {renderField(subBlock, value, onChange, error)}
+      {error ? <span className="nodeFieldError">{error}</span> : null}
       {subBlock.helper ? <small>{subBlock.helper}</small> : null}
     </label>
   )
 }
 
-function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value: unknown) => void) {
+function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value: unknown) => void, error?: string) {
+  const errorStyle = error ? { borderColor: '#ef4444' } : undefined
+
   if (subBlock.type === 'select') {
     return (
-      <select onChange={(event) => onChange(event.target.value)} value={stringValue(value)}>
+      <select onChange={(event) => onChange(event.target.value)} style={errorStyle} value={stringValue(value)}>
         {subBlock.options?.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -182,6 +203,7 @@ function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value:
       <input
         onChange={(event) => onChange(Number(event.target.value))}
         placeholder={subBlock.placeholder}
+        style={errorStyle}
         type="number"
         value={typeof value === 'number' ? value : Number(value || 0)}
       />
@@ -226,6 +248,7 @@ function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value:
         onChange={(event) => onChange(event.target.value)}
         placeholder={subBlock.placeholder}
         rows={subBlock.rows ?? 4}
+        style={errorStyle}
         value={stringValue(value)}
       />
     )
@@ -235,6 +258,7 @@ function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value:
     <input
       onChange={(event) => onChange(event.target.value)}
       placeholder={subBlock.placeholder}
+      style={errorStyle}
       type="text"
       value={stringValue(value)}
     />

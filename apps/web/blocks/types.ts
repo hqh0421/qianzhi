@@ -12,6 +12,7 @@ export interface SubBlockConfig {
   options?: { label: string; value: string }[]
   rows?: number
   helper?: string
+  required?: boolean
   condition?: { field: string; value: string }
 }
 

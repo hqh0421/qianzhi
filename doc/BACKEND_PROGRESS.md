@@ -1,6 +1,6 @@
 ﻿# 千智后端开发进度台账
 
-更新时间：2026-06-16
+更新时间：2026-06-18
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -26,14 +26,14 @@
 | 5. 工作流执行引擎 | P0 | 部分完成 | 45% |
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
-| 8. Copilot 工作流生成 | P0 | 部分完成 | 35% |
-| 9. Agent 能力 | P0 | 部分完成 | 20% |
+| 8. Copilot 工作流生成 | P0 | 部分完成 | 45% |
+| 9. Agent 能力 | P0 | 部分完成 | 30% |
 | 10. 插件与工具集成 | P1 | 未完成 | 10% |
 | 11. 认证、租户与权限 | P1 | 未完成 | 0% |
 | 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
 | 13. 运维、迁移与可观测 | P1 | 部分完成 | 35% |
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
-| 15. 多轮任务会话 | P0 | 未完成 | 0% |
+| 15. 多轮任务会话 | P0 | 部分完成 | 25% |
 
 ---
 
@@ -244,8 +244,8 @@
 | 生成结果入库 | ✅ 已完成 | workflow persistence | 生成后保存 workflow |
 | 生成错误处理 | ✅ 已完成 | long request | 120s timeout，前端直连后端 |
 | 节点目录 prompt | ✅ 已完成 | node catalog | 当前仍是 prompt 字符串 |
-| edit_workflow 工具 | ❌ 未完成 | Sim edit_workflow | 增量编辑待做 |
-| Copilot 会话 | ❌ 未完成 | chats/checkpoints | 待入库 |
+| edit_workflow 工具 | 🔄 部分完成 | Sim edit_workflow | 已有 `insert_node_before_end` MVP，完整 operation 引擎待做 |
+| Copilot 会话 | 🔄 部分完成 | chats/checkpoints | user/assistant 消息已落库，历史加载、summary、checkpoint 待做 |
 | “新对话”会话 API | ❌ 未完成 | Dify/Sim chat API | 支持工作台顶部新对话入口，创建任务会话并保存多轮消息 |
 | 会话上下文绑定 | ❌ 未完成 | conversation context | 会话需绑定当前工作流、用户指令、工具调用和变更确认结果 |
 | SSE stream | ❌ 未完成 | stream events | 待做 |
@@ -257,7 +257,7 @@
 | NodeRegistry 生成 LLM schema | 未完成 | P0 | 替换硬编码 NODE_CATALOG |
 | edit_workflow 协议 | 未完成 | P0 | add/edit/delete/insert 节点和边 |
 | 变更预览/确认 | 未完成 | P0 | 危险操作确认 |
-| Copilot 消息持久化 | 未完成 | P1 | chats/checkpoints |
+| Copilot 消息持久化 | 部分完成 | P0 | messages 已写入，待补读取、压缩摘要、checkpoint |
 | “新对话”会话/消息模型 | 未完成 | P0 | conversations/messages 表或等价模型，支持多轮任务会话 |
 | 会话上下文与工作流变更记录 | 未完成 | P0 | 记录当前 workflowId、工具调用、建议变更、用户确认/拒绝结果 |
 
@@ -333,61 +333,56 @@
 
 ## 五、开发优先级排序
 
-### 当前下一个小目标：BP-6 运行记录联调数据补齐（0.5-1 天）
+### 当前下一个小目标：Sim Copilot P0-1 文档/编码修复 + P0-2 会话上下文闭环（0.5-1 天）
 
-目标：让前端日志面板可以直接读取真实运行记录，不再依赖静态数据。
+目标：先把 Sim Copilot 对齐主线落到可维护文档和后端上下文链路上，避免后续继续靠关键词规则堆功能。
 
 范围控制：
 
-- 不做 Celery。
 - 不做 SSE。
-- 不做复杂实时状态。
-- 不改前端 UI。
-- 只把后端 run/step 数据结构补到前端好接。
+- 不做 checkpoint/resume。
+- 不做完整 MCP。
+- 不改数据库大结构，优先复用现有 conversations/messages。
+- 先把“每个 workflow 的历史消息进入 AgentRuntime”闭环跑通。
 
 交付项：
 
 | 子任务 | 优先级 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| step 输入输出结构化 | P0 | 待做 | `workflow_step_runs.data` 中明确保存 `inputs/outputs/error/selectedHandles` |
-| step duration 记录 | P0 | 待做 | 每个节点执行前后计算耗时，写入 step 明细 |
-| run history 响应整理 | P0 | 待做 | `/workflows/{id}/runs` 返回前端列表需要的轻量字段 |
-| run detail 响应整理 | P0 | 待做 | `/workflows/runs/{run_id}/steps` 返回完整 step 详情 |
-| 轮询状态字段预留 | P0 | 待做 | 响应中保留 `status/currentStep/progress`，先不做实时推送 |
-| 自测 | P0 | 待做 | 内存执行自测 + FastAPI 导入检查 + 前端 type-check |
+| 文档乱码修复 | P0 | 已完成 | `PROJECT_STATUS.md`、`AGENT_TECH_IMPLEMENTATION.md` 已恢复可读中文 |
+| Sim Copilot 对齐文档 | P0 | 已完成 | 新增 `doc/tech/SIM_COPILOT_ALIGNMENT.md` |
+| Copilot 中文字符串修复 | P0 | 已完成 | 已修复 `copilot_service.py` 内 prompt、错误文案、关键词乱码 |
+| 会话历史读取 | P0 | 待做 | `ConversationRepository` 增加按 workflowId 获取最近消息 |
+| AgentRuntime 注入历史 | P0 | 待做 | Copilot edit 构造 messages 时注入历史 user/assistant |
+| 自测 | P0 | 待做 | uv/3.12 下 FastAPI 导入、Copilot edit DB 闭环、中文多轮编辑测试 |
 
 验收标准：
 
-- 前端只调用 `GET /api/v1/workflows/{workflowId}/runs` 就能渲染运行列表。
-- 前端只调用 `GET /api/v1/workflows/runs/{runId}/steps` 就能渲染节点输入、输出、错误、耗时。
-- 运行成功、失败、跳过节点都有明确状态。
-- 当前同步执行模式不变，不引入 worker。
+- 后端 Copilot 中文提示、错误、关键词都可读。
+- 同一个 workflow 的第二轮 Copilot 请求能读取第一轮 assistant/tool 结果。
+- 切换 workflow 后不会串会话。
+- 现有规则 fallback 仍可用。
 
-### 第一批：运行记录前端联调支持（1 天）
+### 第一批：Sim Copilot 生产化对齐（P0）
 
-1. **BP-6 前端日志绑定支持** — 后端 API 已有，前端接入即可
-2. **BP-6 节点级输入输出补精细字段** — step inputs/outputs/error 结构更完整
-3. **BP-14 运行状态轮询协议** — 先轮询，后 SSE
+1. **P0-1 文档和编码修复** — 修复乱码文档和 Copilot 中文字符串。
+2. **P0-2 Copilot 会话上下文闭环** — 按 workflowId 加载历史消息并注入 AgentRuntime。
+3. **P0-3 LLM Tool Planner** — 模型基于工具 schema 输出 toolCalls，规则 planner 仅兜底。
+4. **P0-4 Sim 风格 `edit_workflow` 工具** — add/edit/delete/connect/disconnect/update/validate operations。
+5. **P0-5 Workflow Lint 与可用性兜底** — 保存前校验并返回用户可读错误。
+6. **P0-6 变更预览与确认** — `apply=false` dryRun，确认后 apply。
 
-### 第二批：P0 节点真实执行（2-3 天）
+### 第二批：执行与日志继续补强（P0）
 
-4. **BP-7 handler 测试** — 为真实执行铺底
-5. **BP-5 HTTP/API 真实执行** — method/url/headers/body/timeout/error
-6. **BP-5 LLM 节点协议补齐** — token、cost、model override
-7. **BP-5 Webhook/Start 输入协议** — 外部输入标准化
+7. **BP-6 节点级运行日志细化** — step inputs/outputs/error/duration 展示继续优化。
+8. **BP-7 节点真实执行补强** — HTTP/API、LLM token/cost、Webhook 输入协议。
+9. **BP-5 执行控制** — timeout/retry/idempotency/cancel。
 
-### 第三批：高可用执行（3-5 天）
+### 第三批：高可用和实时体验（P1）
 
-8. **BP-13 Celery worker** — 长任务异步化
-9. **BP-5 cancel/timeout/retry/idempotency** — 生产化执行控制
-10. **BP-14 SSE/轮询事件** — 前端运行态实时更新
-
-### 第四批：Copilot 增量编辑（3-4 天）
-
-11. **BP-8 NodeRegistry -> LLM schema** — 自动生成可用节点 schema
-12. **BP-8 edit_workflow 工具** — add/edit/delete/insert
-13. **BP-8 Copilot 会话与 checkpoint** — 支持回滚和历史
-14. **BP-17 多轮任务会话 API** — 支持工作台顶部“新对话”的会话创建、消息追加、上下文绑定和变更确认
+10. **BP-13 Celery worker** — 长任务异步化。
+11. **BP-14 SSE/轮询事件** — Copilot 和执行状态统一事件流。
+12. **BP-8 checkpoint/resume** — 对齐 Sim 长流程恢复能力。
 
 ---
 
@@ -779,7 +774,7 @@
 - AgentRuntime MVP 已完成最小闭环：可通过 tools 调用修改工作流，并返回 `toolCalls`。
 
 ### 下一步
-1. 将 Copilot 从一次性生成 JSON 改为 `AgentRuntime + workflow tools` 增量编辑。
+1. 前端 CopilotPanel 改接 `/workflows/{workflow_id}/copilot/edit`。
 2. 补 Agent tool trace 的前端日志展示。
 3. 后续再补 OpenAI function/tool calling 完整协议、plugin tools / MCP tools。
 
@@ -809,9 +804,71 @@
 - 本轮只做了后端接入和自测，前端日志样式仍沿用现状。
 
 ### 下一步
-1. Copilot 改用 `AgentRuntime + workflow tools` 做增量编辑。
+1. 前端 CopilotPanel 改接 `/workflows/{workflow_id}/copilot/edit`。
 2. 补 Agent tool trace 的前端日志展示。
 3. 后续再扩展 plugin tools / MCP tools。
+
+---
+
+## 2026-06-18 BP-8 Copilot 增量编辑 MVP
+
+### 本轮完成
+- 新增 `backend/app/services/copilot_service.py`，把工作流级 Copilot 编辑逻辑独立成服务层。
+- 新增 `backend/app/schemas/copilot.py`，定义 `WorkflowCopilotEditRequest/Response`。
+- 新增接口：`POST /api/v1/workflows/{workflow_id}/copilot/edit`。
+- 第一版支持规则兜底规划，将自然语言映射为 AgentRuntime workflow tools：
+  - 企业微信 / 企微 / wecom -> `insert_node_before_end(wecom)`。
+  - 邮件 / email -> `insert_node_before_end(email)`。
+  - HTTP/API/接口/请求 -> `insert_node_before_end(api)`。
+  - 大模型/LLM/总结/生成 -> `insert_node_before_end(llm)`。
+  - 代码/Python/JavaScript/脚本 -> `insert_node_before_end(code)`。
+  - 变量/赋值 -> `insert_node_before_end(variable)`。
+  - 校验/检查/验证 -> `validate_workflow`。
+- 新增 workflow tool：`insert_node_before_end`，会新增节点并自动插入到结束节点之前，避免 Copilot 新增节点后游离在主流程之外。
+- Copilot 编辑会写入工作流级 conversation：
+  - 用户消息保存为 `user`。
+  - 助手结果保存为 `assistant`。
+  - `toolCalls/workflowDiff/status/tokens` 写入消息元数据。
+- 会话表字段长度和消息 ID 生成方式做了兼容增强，避免长 workflowId 或同毫秒连续写消息导致落库失败。
+
+### 本轮测试结果
+- FastAPI 导入和路由注册通过：`FASTAPI_IMPORT_OK 33`，`/api/v1/workflows/{workflow_id}/copilot/edit` 已注册。
+- Copilot 服务导入通过：`COPILOT_IMPORT_OK`。
+- workflow tool 注册检查通过：`TOOL_HAS_INSERT True 17`。
+- Copilot 增量编辑真实 DB 闭环通过：`COPILOT_EDIT_DB_SELFTEST_OK succeeded 3 2 2 insert_node_before_end`。
+- 中文关键词规划通过：`COPILOT_CHINESE_PLAN_OK insert_node_before_end wecom`。
+
+### 当前状态
+- 后端已具备“当前工作流 + 用户指令 -> AgentRuntime workflow tool -> workflowDiff -> 会话落库”的最小闭环。
+- 目前 planner 仍是规则兜底，不是完整 LLM function calling；这是为了先保证可用性和可测性。
+
+### 下一步
+1. 前端 CopilotPanel 改接 `/workflows/{workflow_id}/copilot/edit`，展示 toolCalls 和 workflowDiff。
+2. 后端补完整 LLM tool planning：让模型输出 `toolCalls`，规则 planner 作为兜底。
+3. 增加变更预览/确认模式：`apply=false` 返回 dryRun diff，用户确认后再 apply。
+
+---
+
+## 2026-06-18 Sim Copilot P0-1 文档/编码修复
+
+### 本轮完成
+- 新增 `doc/tech/SIM_COPILOT_ALIGNMENT.md`，明确 Sim Copilot 的会话、工具调用、`edit_workflow`、checkpoint 对齐路线。
+- 重写 `doc/PROJECT_STATUS.md`，恢复为可读中文，并把总优先级切换到 Sim Copilot 生产化对齐。
+- 重写 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`，恢复为可读中文，并与 Sim Copilot 对齐文档互相引用。
+- 修复 `backend/app/services/copilot_service.py` 的中文 prompt、错误提示、规则关键词、默认节点配置乱码。
+- 修复 `backend/app/repositories/conversation_repository.py` 的默认会话标题和建表 SQL 中文乱码。
+- 上述中文文档和含中文源码已按 Windows 本机读取习惯转为 UTF-8 with BOM。
+
+### 本轮测试结果
+- Copilot 服务导入通过：`COPILOT_IMPORT_OK`。
+- 中文规则规划通过：`COPILOT_CHINESE_PLAN_OK insert_node_before_end wecom 企业微信通知`。
+- ConversationRepository 导入通过：`CONVERSATION_REPO_IMPORT_OK ConversationRepository`。
+- FastAPI 导入和 Copilot 路由检查通过：`FASTAPI_IMPORT_OK 33`，`COPILOT_ROUTE_OK True`。
+- `git diff --check` 通过，仅有 CRLF 换行提示。
+
+### 当前状态
+- P0-1 文档/编码修复已完成。
+- 下一步进入 P0-2：Copilot 会话上下文闭环，让同一 workflow 的历史 user/assistant/tool 结果进入 AgentRuntime。
 
 ---
 

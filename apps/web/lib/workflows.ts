@@ -121,6 +121,59 @@ export type WorkflowRunDetail = {
   steps: WorkflowRunStepDetail[]
 }
 
+export type WorkflowCopilotToolCall = {
+  name: string
+  arguments: Record<string, unknown>
+  result: {
+    ok?: boolean
+    summary?: string
+    data?: Record<string, unknown>
+    workflowDiff?: WorkflowDiff
+    errors?: string[]
+  }
+}
+
+export type WorkflowDiff = {
+  workflowId?: string
+  addedNodes?: WorkflowNode[]
+  updatedNodes?: Array<{ before: WorkflowNode; after: WorkflowNode }>
+  removedNodeIds?: string[]
+  addedEdges?: WorkflowEdge[]
+  updatedEdges?: Array<{ before: WorkflowEdge; after: WorkflowEdge }>
+  removedEdgeIds?: string[]
+}
+
+export type WorkflowCopilotEditResult = {
+  workflowId: string
+  conversationId: string
+  content: string
+  status: 'succeeded' | 'failed'
+  toolCalls: WorkflowCopilotToolCall[]
+  workflowDiff: WorkflowDiff
+  workflow?: WorkflowDefinition
+  errors: string[]
+}
+
+export async function editWorkflowWithCopilot(
+  workflowId: string,
+  prompt: string,
+  options: { conversationId?: string | null; apply?: boolean; maxSteps?: number } = {}
+): Promise<WorkflowCopilotEditResult> {
+  const res = await fetch(`/api/v1/workflows/${workflowId}/copilot/edit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      prompt,
+      conversationId: options.conversationId || undefined,
+      apply: options.apply ?? true,
+      maxSteps: options.maxSteps ?? 5,
+    }),
+  })
+  const data = (await res.json()) as { result?: WorkflowCopilotEditResult; error?: string; detail?: string; message?: string }
+  if (!res.ok || !data.result) throw new Error(data.error || data.detail || data.message || 'Copilot 修改工作流失败')
+  return data.result
+}
+
 export async function fetchWorkflowRuns(workflowId: string, limit = 20): Promise<WorkflowRun[]> {
   const res = await fetch(`/api/v1/workflows/${workflowId}/runs?limit=${limit}`, { cache: 'no-store' })
   const data = (await res.json()) as { runs?: WorkflowRun[]; error?: string }

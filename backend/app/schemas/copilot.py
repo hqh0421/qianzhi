@@ -1,0 +1,28 @@
+"""Workflow Copilot schemas."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import Field
+
+from app.schemas.agent_runtime import AgentRuntimeToolCall
+from app.schemas.model import BaseSchema
+
+
+class WorkflowCopilotEditRequest(BaseSchema):
+    prompt: str = Field(..., min_length=1, max_length=5000)
+    conversation_id: str | None = Field(default=None, alias="conversationId")
+    apply: bool = True
+    max_steps: int = Field(default=5, alias="maxSteps", ge=1, le=20)
+
+
+class WorkflowCopilotEditResponse(BaseSchema):
+    workflow_id: str = Field(alias="workflowId")
+    conversation_id: str = Field(alias="conversationId")
+    content: str
+    status: str
+    tool_calls: list[AgentRuntimeToolCall] = Field(default_factory=list, alias="toolCalls")
+    workflow_diff: dict[str, Any] = Field(default_factory=dict, alias="workflowDiff")
+    workflow: dict[str, Any] | None = None
+    errors: list[str] = Field(default_factory=list)
