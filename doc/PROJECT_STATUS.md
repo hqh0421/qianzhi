@@ -54,6 +54,7 @@
 | 8. 模型配置 | 前端 + 后端 | P0 | 已完成 | 保存、加载、测试连接和后端 API 已打通 |
 | 9. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | 外观和配置表单有基础；真实 credentials、MCP、插件执行待补 |
 | 10. 用户与工作区 | 前端 + 后端 | P1 | 未完成 | 登录、租户、权限、用量统计待规划开发 |
+| 11. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 启动配置已修复；后续按 Sim 分层，env 管系统配置，DB 加密管用户/插件密钥 |
 
 ## 前后端分工
 
@@ -77,6 +78,7 @@
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |
 | AgentRuntime | P0 | 部分完成 | 多步 tool loop、tool result 回灌、trace | tool trace |
 | 执行引擎 | P0 | 部分完成 | 节点真实执行、错误结构、timeout/retry | run/step 数据 |
+| 配置体系 | P0 | 部分完成 | 梳理 env / DB / public 配置边界，模型 BYOK 和插件凭据加密 | 脱敏配置、凭据引用 |
 
 ## 当前优先级排序
 
@@ -89,8 +91,10 @@
 5. **Workflow Lint 与可用性兜底**：编辑后校验、自动修复可修项、返回用户可读错误。
 6. **变更预览与确认**：`apply=false` dryRun，确认后 apply。
 7. **SSE / checkpoint / resume**：在同步多步循环稳定后再做。
+8. **配置体系与密钥管理对齐 Sim**：系统配置走 env，用户模型 Key / 插件凭据走 DB 加密。
 
 详细方案见：`doc/tech/SIM_COPILOT_ALIGNMENT.md`
+配置方案见：`doc/tech/CONFIGURATION_STRATEGY.md`
 
 ## 最近验证记录
 
@@ -112,6 +116,7 @@
 | 前端还未加载后端历史会话 | P0 | 会话上下文闭环一起做 |
 | `edit_workflow` 不是完整 operation 引擎 | P0 | 按 Sim 拆模块实现 |
 | 日志详情渲染仍偏工程化 | P1 | 后续继续对齐 Sim 的字段化展示 |
+| 配置体系尚未完全对齐 Sim | P0 | 已记录方案；后续做 API Key 加密、Credentials 表、BYOK 改造 |
 
 ## 后续原则
 

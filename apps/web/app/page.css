@@ -1888,6 +1888,66 @@ mark.searchHighlightCurrent {
   flex: 0 0 auto;
 }
 
+.copilotToolTimeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  white-space: normal;
+}
+
+.copilotToolStep {
+  align-items: flex-start;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.copilotToolStep.toolStepError {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.toolStepIndex {
+  align-items: center;
+  background: #2563eb;
+  border-radius: 999px;
+  color: #fff;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  height: 20px;
+  justify-content: center;
+  line-height: 1;
+  width: 20px;
+}
+
+.toolStepError .toolStepIndex {
+  background: #f97316;
+}
+
+.toolStepBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.toolStepBody strong {
+  color: #1e293b;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.toolStepBody span {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .copilotComposer {
   border: 1px solid #dfe5ee;
   border-radius: 16px;

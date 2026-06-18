@@ -34,6 +34,7 @@
 | 13. 运维、迁移与可观测 | P1 | 部分完成 | 35% |
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
 | 15. 多轮任务会话 | P0 | 部分完成 | 25% |
+| 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
 
 ---
 
@@ -100,6 +101,7 @@
 | 默认模型策略 | 未完成 | P1 | 工作流/Agent 默认模型 |
 | token/cost 记录 | 未完成 | P1 | 运行记录和计费依赖 |
 | 密钥加密 | 未完成 | P1 | API Key 需要加密存储 |
+| Sim BYOK 对齐 | 未完成 | P0 | 平台托管 Key 走 env，用户自带模型 Key 入库加密并脱敏回显 |
 
 ---
 
@@ -1296,3 +1298,30 @@ NotImplementedError: [WinError 87] 参数不正确。
 | `apps/web/lib/workflow-generator.ts` | 改进 Copilot prompt |
 | `doc/BACKEND_PROGRESS.md` | 更新进度文档 |
 | `doc/tech/NODE_ELEMENTS.md` | 更新节点文档 |
+
+---
+
+## 2026-06-18：Copilot 增量编辑后端修复
+
+| 项目 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 时间类修改 Planner | 已完成 | P0 | 识别“闹钟时间改到八点半”等需求，优先定位时间/条件节点，并规划 rename_node、update_node_config、validate_workflow。 |
+| 工具异常友好化 | 已完成 | P0 | AgentToolRegistry 捕获参数校验和工具执行异常，返回中文 summary/errors，避免前端只看到 unexpected。 |
+| 工具摘要 UTF-8 修复 | 已完成 | P0 | 修复 workflow tools 中读取节点、更新配置、重命名、校验等用户可见摘要。 |
+| 继续优化项 | 未完成 | P0 | 需要引入真正的多步意图识别、工具计划解释、变更确认、失败回滚和流式进度事件。 |
+
+---
+
+## 2026-06-18：配置体系与密钥管理排期
+
+参考 Sim 的配置方式，后续按“部署级 env + 用户级 DB 加密”分层推进。
+
+| 项目 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 本地启动配置修复 | 已完成 | P0 | `config.py` 修复为稳定配置入口，本地 PostgreSQL/Redis 改为 `15432/16379`。 |
+| 配置策略文档 | 已完成 | P0 | 新增 `doc/tech/CONFIGURATION_STRATEGY.md`。 |
+| 配置清单梳理 | 未完成 | P0 | 梳理所有 env、DB、public 配置，清理代码内硬编码。 |
+| API Key 加密工具 | 未完成 | P0 | 参考 Sim `API_ENCRYPTION_KEY`，实现 encrypt/decrypt/mask。 |
+| 模型配置 BYOK 改造 | 未完成 | P0 | 用户自带模型 Key 入库加密，前端只显示脱敏值。 |
+| Credentials 表 | 未完成 | P1 | 插件、MCP、OAuth token 统一凭据表管理。 |
+| Docker/env 分层模板 | 未完成 | P1 | 区分本机开发、Docker 内部、生产部署三套配置模板。 |

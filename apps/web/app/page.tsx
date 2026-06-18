@@ -1,4 +1,4 @@
-'use client'
+﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -244,8 +244,7 @@ export default function HomePage() {
     lastSyncTimeRef.current = Date.now()
     setWorkflowName(workflow.name)
 
-    if (nodesChanged) {
-      // 内容真正变化（加载/切换工作流），用 loadFromSnapshot 重置 undo 栈
+    if (nodesChanged || edgesChanged) {
       loadFromSnapshot(nodes, edges)
     }
   }, [loadFromSnapshot, setWorkflowName, workflow, workflowRun, isRunningWorkflow, isRunningNode])

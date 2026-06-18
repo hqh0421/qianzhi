@@ -1,4 +1,4 @@
-"""Workflow editing tools for Agent/Copilot."""
+﻿"""Workflow editing tools for Agent/Copilot."""
 
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ async def _list_nodes(payload: dict[str, Any], session: AsyncSession | None) -> 
     workflow = await _load_workflow(session, payload["workflow_id"])
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已读取工作流 {workflow['name']} 的 {len(workflow.get('nodes', []))} 个节点",
+        summary=f"已读取工作流 {workflow.get('name', workflow['id'])} 的 {len(workflow.get('nodes', []))} 个节点",
         data={
             "workflow": {"id": workflow["id"], "name": workflow.get("name", "")},
             "nodes": workflow.get("nodes", []),
@@ -229,7 +229,7 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '新增'}节点 {payload['title']}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已新增'}节点 {payload['title']}",
         data={"node": node, "workflowId": workflow["id"], "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -285,7 +285,7 @@ async def _insert_node_before_end(payload: dict[str, Any], session: AsyncSession
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '插入'}节点 {payload['title']}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已插入'}节点 {payload['title']}",
         data={"node": node, "workflowId": workflow["id"], "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -302,7 +302,7 @@ async def _update_node_config(payload: dict[str, Any], session: AsyncSession | N
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '更新'}节点 {node['title']} 配置",
+        summary=f"{'已预览' if payload.get('dry_run') else '已更新'}节点 {node['title']} 配置",
         data={"node": node, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -319,7 +319,7 @@ async def _rename_node(payload: dict[str, Any], session: AsyncSession | None) ->
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '重命名'}节点 {old_title} -> {payload['title']}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已重命名'}节点 {old_title} -> {payload['title']}",
         data={"node": node, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -341,7 +341,7 @@ async def _delete_node(payload: dict[str, Any], session: AsyncSession | None) ->
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '删除'}节点 {node.get('title', node_id)}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已删除'}节点 {node.get('title', node_id)}",
         data={"nodeId": node_id, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -379,7 +379,7 @@ async def _connect_nodes(payload: dict[str, Any], session: AsyncSession | None) 
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '连接'}节点",
+        summary=f"{'已预览' if payload.get('dry_run') else '已连接'}节点",
         data={"edge": edge, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -411,7 +411,7 @@ async def _disconnect_nodes(payload: dict[str, Any], session: AsyncSession | Non
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '删除'}连接 {edge_to_remove.get('id')}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已删除'}连接 {edge_to_remove.get('id')}",
         data={"edgeId": edge_to_remove.get("id"), "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -449,7 +449,7 @@ async def _move_node(payload: dict[str, Any], session: AsyncSession | None) -> A
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '移动'}节点 {node.get('title', node['id'])}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已移动'}节点 {node.get('title', node['id'])}",
         data={"node": node, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -465,7 +465,7 @@ async def _duplicate_node(payload: dict[str, Any], session: AsyncSession | None)
     new_node = {
         "id": new_node_id,
         "type": source_node.get("type"),
-        "title": payload.get("title") or f"{source_node.get('title', '')} 副本",
+        "title": payload.get("title") or f"{source_node.get('title', '')} 鍓湰",
         "description": source_node.get("description", ""),
         "config": copy.deepcopy(source_node.get("config", {})),
         "position": {
@@ -482,7 +482,7 @@ async def _duplicate_node(payload: dict[str, Any], session: AsyncSession | None)
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '复制'}节点 {source_node.get('title', source_node['id'])} -> {new_node['title']}",
+        summary=f"{'已预览' if payload.get('dry_run') else '已复制'}节点 {source_node.get('title', source_node['id'])} -> {new_node['title']}",
         data={"sourceNode": source_node, "newNode": new_node, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )
@@ -510,7 +510,7 @@ async def _batch_update_config(payload: dict[str, Any], session: AsyncSession | 
         await _persist_workflow(session, workflow)
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已{'预览' if payload.get('dry_run') else '批量更新'} {len(results)} 个节点配置",
+        summary=f"{'已预览' if payload.get('dry_run') else '已批量更新'} {len(results)} 个节点配置",
         data={"results": results, "persisted": not payload.get("dry_run")},
         workflow_diff=diff,
     )

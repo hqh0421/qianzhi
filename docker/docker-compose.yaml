@@ -93,7 +93,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ../backend/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     ports:
-      - "5432:5432"
+      - "15432:5432"
     restart: unless-stopped
 
   # Redis 缓存 + Celery Broker
@@ -102,7 +102,7 @@ services:
     volumes:
       - redisdata:/data
     ports:
-      - "6379:6379"
+      - "16379:6379"
     restart: unless-stopped
 
 volumes:
