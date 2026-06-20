@@ -86,13 +86,6 @@ def _find_node(workflow: dict[str, Any], node_id: str) -> dict[str, Any]:
     raise ValueError(f"节点 {node_id} 不存在")
 
 
-def _edge_id(source: str, target: str) -> str:
-    """生成短 edge ID（hash 截断，保证 <= 64 字符）。"""
-    raw = f"{source}:{target}"
-    h = hashlib.sha1(raw.encode()).hexdigest()[:12]
-    return f"e_{h}"
-
-
 def _validate_workflow_definition(workflow: dict[str, Any]) -> None:
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
@@ -238,21 +231,32 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
     # 自动连线：找到 end 节点的前置节点，断开后改为 新节点→end
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
+    wf_id = workflow["id"]
     end_node = next((n for n in nodes if n["type"] == "end"), None)
     if end_node and payload["node_type"] != "starter":
-        # 找到所有指向 end 的边的 source
-        predecessors = [e["source"] for e in edges if e.get("target") == end_node["id"]]
+        # 找到所有指向 end 的边的 source + sourceHandle
+        predecessor_edges = [
+            (e["source"], e.get("sourceHandle"))
+            for e in edges
+            if e.get("target") == end_node["id"]
+        ]
         # 移除旧的 predecessor→end 边
-        workflow["edges"] = [e for e in edges if not (e.get("target") == end_node["id"] and e["source"] in predecessors)]
+        workflow["edges"] = [
+            e for e in edges
+            if not (e.get("target") == end_node["id"] and e["source"] in [p[0] for p in predecessor_edges])
+        ]
         # 添加 predecessor→新节点 和 新节点→end
-        for pred in predecessors:
-            workflow["edges"].append({
-                "id": _edge_id(pred, node_id),
+        for pred, source_handle in predecessor_edges:
+            new_edge: dict[str, Any] = {
+                "id": _edge_id(wf_id, pred, node_id, source_handle),
                 "source": pred,
                 "target": node_id,
-            })
+            }
+            if source_handle:
+                new_edge["sourceHandle"] = source_handle
+            workflow["edges"].append(new_edge)
         workflow["edges"].append({
-            "id": _edge_id(node_id, end_node["id"]),
+            "id": _edge_id(wf_id, node_id, end_node["id"], None),
             "source": node_id,
             "target": end_node["id"],
         })
@@ -260,7 +264,7 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
         # starter 节点：连接到 end（如果没有其他节点的话）
         if end_node and not any(e["source"] == node_id for e in workflow.get("edges", [])):
             workflow["edges"].append({
-                "id": _edge_id(node_id, end_node["id"]),
+                "id": _edge_id(wf_id, node_id, end_node["id"], None),
                 "source": node_id,
                 "target": end_node["id"],
             })
