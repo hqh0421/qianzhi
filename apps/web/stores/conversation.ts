@@ -18,17 +18,30 @@ export interface Message {
   metadata?: Record<string, unknown>
 }
 
+export interface GenerationStep {
+  stepId: string
+  label: string
+  description: string
+  status: 'pending' | 'running' | 'completed' | 'error'
+  detail?: string
+  error?: string
+}
+
 interface ConversationStore {
   messages: Message[]
   isGenerating: boolean
   workflowId: string | null
   conversationId: string | null
+  generationSteps: GenerationStep[]
 
   addUserMessage: (content: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
   updateLastAssistantMessage: (content: string) => void
   setWorkflowContext: (workflowId: string | null, conversationId?: string | null) => void
   setGenerating: (v: boolean) => void
+  setGenerationSteps: (steps: GenerationStep[]) => void
+  updateGenerationStep: (stepId: string, update: Partial<GenerationStep>) => void
+  clearGenerationSteps: () => void
   clear: () => void
 }
 
@@ -39,6 +52,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
   isGenerating: false,
   workflowId: null,
   conversationId: null,
+  generationSteps: [],
 
   addUserMessage: (content) => {
     const msg: Message = {
@@ -87,6 +101,15 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
   },
 
   setGenerating: (v) => set({ isGenerating: v }),
+
+  setGenerationSteps: (steps) => set({ generationSteps: steps }),
+
+  updateGenerationStep: (stepId, update) => {
+    const steps = get().generationSteps.map((s) => (s.stepId === stepId ? { ...s, ...update } : s))
+    set({ generationSteps: steps })
+  },
+
+  clearGenerationSteps: () => set({ generationSteps: [] }),
 
   clear: () => {
     msgId = 0

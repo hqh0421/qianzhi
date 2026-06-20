@@ -14,6 +14,7 @@
 import { useCallback, useRef } from 'react'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
+import { useConversationStore } from '@/stores/conversation'
 
 interface GenerateStreamCallbacks {
   onWorkflow?: (workflow: WorkflowDefinition, generationTime: number) => void
@@ -71,6 +72,33 @@ export function useGenerateStream() {
                 useExecutionStore.getState().setWorkflow(wf)
                 useExecutionStore.getState().setWorkflows((c) => [wf, ...c.filter((i) => i.id !== wf.id)])
                 callbacks?.onWorkflow?.(wf, genTime)
+                break
+              }
+              case 'step:started': {
+                const conv = useConversationStore.getState()
+                const existing = conv.generationSteps.find((s) => s.stepId === event.data.stepId)
+                if (!existing) {
+                  conv.setGenerationSteps([
+                    ...conv.generationSteps,
+                    {
+                      stepId: event.data.stepId as string,
+                      label: event.data.label as string,
+                      description: event.data.description as string,
+                      status: 'running',
+                    },
+                  ])
+                } else {
+                  conv.updateGenerationStep(event.data.stepId as string, { status: 'running' })
+                }
+                break
+              }
+              case 'step:completed': {
+                const conv = useConversationStore.getState()
+                conv.updateGenerationStep(event.data.stepId as string, {
+                  status: (event.data.status as string) === 'error' ? 'error' : 'completed',
+                  detail: event.data.detail as string | undefined,
+                  error: event.data.error as string | undefined,
+                })
                 break
               }
               case 'chunk': {

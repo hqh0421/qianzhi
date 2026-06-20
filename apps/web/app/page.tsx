@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -444,10 +444,12 @@ export default function HomePage() {
       },
       onDone: () => {
         conversation.setGenerating(false)
+        conversation.clearGenerationSteps()
       },
       onError: (err) => {
         conversation.addAssistantMessage(`抱歉，${err}`)
         conversation.setGenerating(false)
+        conversation.clearGenerationSteps()
       },
     })
   }

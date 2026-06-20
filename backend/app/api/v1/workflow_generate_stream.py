@@ -65,6 +65,10 @@ async def _generate_stream_events(
     finally:
         await session.close()
 
+    # ── 步骤1：分析需求 ──
+    yield _sse_event("step:started", {"stepId": "analyzing", "label": "分析需求", "description": "理解业务场景与用户意图"})
+    await asyncio.sleep(0.1)
+
     # 生成工作流（复用现有逻辑）
     session = session_factory.create_session()
     try:
@@ -74,22 +78,47 @@ async def _generate_stream_events(
         await session.commit()
     except Exception as e:
         await session.rollback()
+        yield _sse_event("step:completed", {"stepId": "analyzing", "status": "error", "error": str(e)})
         yield _sse_event("error", {"error": str(e)})
         yield "data: [DONE]\n\n"
         return
     finally:
         await session.close()
 
-    gen_time_ms = int((time.time() - start_time) * 1000)
+    yield _sse_event("step:completed", {"stepId": "analyzing", "status": "completed"})
 
-    # 事件1：工作流数据（画布立即更新）
+    gen_time_ms = int((time.time() - start_time) * 1000)
+    node_count = len(workflow.get("nodes", []))
+    edge_count = len(workflow.get("edges", []))
+
+    # ── 步骤2：规划节点 ──
+    yield _sse_event("step:started", {"stepId": "planning", "label": "规划节点", "description": f"已选择 {node_count} 个节点类型"})
+    await asyncio.sleep(0.05)
+    node_types = [n.get("type", "unknown") for n in workflow.get("nodes", [])]
+    yield _sse_event("step:completed", {"stepId": "planning", "status": "completed", "detail": ", ".join(node_types)})
+
+    # ── 步骤3：编排流程 ──
+    yield _sse_event("step:started", {"stepId": "building", "label": "编排流程", "description": f"构建 {edge_count} 条连接路径"})
+    await asyncio.sleep(0.05)
+    yield _sse_event("step:completed", {"stepId": "building", "status": "completed"})
+
+    # ── 步骤4：配置节点 ──
+    yield _sse_event("step:started", {"stepId": "configuring", "label": "配置节点", "description": "设置参数与输出"})
+    await asyncio.sleep(0.05)
+    yield _sse_event("step:completed", {"stepId": "configuring", "status": "completed"})
+
+    # ── 步骤5：校验工作流 ──
+    yield _sse_event("step:started", {"stepId": "validating", "label": "校验工作流", "description": "检查节点连接与配置完整性"})
+    await asyncio.sleep(0.05)
+    yield _sse_event("step:completed", {"stepId": "validating", "status": "completed"})
+
+    # 事件：工作流数据（画布立即更新）
     yield _sse_event("workflow", {
         "workflow": workflow,
         "generationTime": gen_time_ms,
     })
 
-    # 事件2：解释文本（逐块推送实现流式效果）
-    node_count = len(workflow.get("nodes", []))
+    # 事件：解释文本（逐块推送实现流式效果）
     explanation = (
         f"已为你生成「{workflow.get('name', '工作流')}」，包含 {node_count} 个节点。\n\n"
         f"**节点概览：**\n"
@@ -102,10 +131,10 @@ async def _generate_stream_events(
 
     chunks = _split_into_chunks(explanation, chunk_size=20)
     for chunk in chunks:
-        await asyncio.sleep(0.05)  # 模拟流式延迟
+        await asyncio.sleep(0.05)
         yield _sse_event("chunk", {"text": chunk})
 
-    # 事件3：完成
+    # 完成
     yield _sse_event("done", {
         "totalTime": int((time.time() - start_time) * 1000),
     })

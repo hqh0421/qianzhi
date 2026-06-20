@@ -28,13 +28,13 @@ const workflowSuggestions = [
   '把结果写入客户表',
 ]
 
-const GENERATION_STEPS = [
-  { icon: Sparkles, label: '分析需求', desc: '理解业务场景' },
-  { icon: Cpu, label: '规划节点', desc: '选择合适节点' },
-  { icon: Workflow, label: '编排流程', desc: '生成工作流结构' },
-  { icon: Link2, label: '连接节点', desc: '配置执行路径' },
-  { icon: FileJson, label: '校验配置', desc: '检查参数与输出' },
-]
+const STEP_ICONS: Record<string, typeof Sparkles> = {
+  analyzing: Sparkles,
+  planning: Cpu,
+  building: Workflow,
+  configuring: Link2,
+  validating: FileJson,
+}
 
 const TOOL_LABELS: Record<string, string> = {
   get_workflow: '读取工作流',
@@ -169,13 +169,14 @@ export function CopilotPanel({
   onNewConversation: () => void
 }) {
   const messages = useConversationStore((s) => s.messages)
+  const generationSteps = useConversationStore((s) => s.generationSteps)
   const transcriptRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (transcriptRef.current) {
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
     }
-  }, [messages, isGeneratingWorkflow])
+  }, [messages, isGeneratingWorkflow, generationSteps])
 
   const generating = isGeneratingWorkflow
   const hasMessages = messages.length > 0
@@ -215,20 +216,31 @@ export function CopilotPanel({
             </div>
 
             <div className="generationSteps">
-              {GENERATION_STEPS.map((step, index) => {
-                const StepIcon = step.icon
+              {generationSteps.length > 0 ? generationSteps.map((step) => {
+                const StepIcon = STEP_ICONS[step.stepId] || Sparkles
+                const isRunning = step.status === 'running'
+                const isCompleted = step.status === 'completed'
+                const isError = step.status === 'error'
                 return (
-                  <div key={step.label} className="generationStep active">
+                  <div key={step.stepId} className={`generationStep ${isCompleted ? 'completed' : ''} ${isError ? 'error' : ''}`}>
                     <div className="stepIcon">
-                      {index === 0 ? <Loader2 size={14} className="spin" /> : <StepIcon size={14} />}
+                      {isRunning ? <Loader2 size={14} className="spin" /> : isCompleted ? <Check size={14} /> : isError ? <AlertTriangle size={14} /> : <StepIcon size={14} />}
                     </div>
                     <div className="stepContent">
                       <span className="stepLabel">{step.label}</span>
-                      <span className="stepDesc">{step.desc}</span>
+                      <span className="stepDesc">{step.error || step.detail || step.description}</span>
                     </div>
                   </div>
                 )
-              })}
+              }) : (
+                <div className="generationStep active">
+                  <div className="stepIcon"><Loader2 size={14} className="spin" /></div>
+                  <div className="stepContent">
+                    <span className="stepLabel">准备中</span>
+                    <span className="stepDesc">正在启动 Agent...</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="generationSkeleton">

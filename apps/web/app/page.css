@@ -1628,6 +1628,11 @@ mark.searchHighlightCurrent {
   opacity: 0.6;
 }
 
+.generationStep.error .stepIcon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
 .generationStep.pending {
   opacity: 0.35;
 }
