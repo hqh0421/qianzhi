@@ -1,6 +1,6 @@
-﻿﻿# 千智前端开发进度台账
+﻿﻿﻿﻿# 千智前端开发进度台账
 
-更新时间：2026-06-18
+更新时间：2026-06-20
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -527,3 +527,28 @@
 - Workflow Execution Snapshot（后端保存执行时工作流定义快照）
 - 连线执行结果着色（自定义 Edge 组件）
 - 多工作流并发执行隔离
+
+## 2026-06-20：LLM Tool Calling + AutoLayout + 节点配置增强
+
+### 本轮完成
+
+| 功能 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| starter 变量默认值输入 | `node-panel.tsx` | VariablesEditor 新增 `defaultValue` 输入框，VariableItem 类型扩展 |
+| generating 状态修复 | `page.tsx` | 移除 `isStreamingPath` 条件判断，`finally` 块始终执行 `setIsGeneratingWorkflow(false)` |
+| 后端 starter 节点输出结构化 | 后端 `handlers.py` | starter 输出 JSON `{"query":"用户输入"}`，支持 `defaultValue` 回退 |
+
+### 前端待跟进
+- starter 变量默认值已在 UI 可配置，后端已支持读取
+- 节点库仍缺 `knowledge`/`wecom`/`email`/`slack`/`discord`/`schedule` 等类型的配置注册
+- 工具调用过程展示（tool_call_start / tool_call_result 实时流）待做
+
+### 后端今日变更摘要（影响前端）
+
+| 变更 | 影响 |
+| :--- | :--- |
+| LLM Tool Calling 模式上线 | Copilot 编辑走 tool calling，不再走规则 planner |
+| AutoLayout 自动布局 | 后端每次保存自动重排节点位置，前端无需手动计算坐标 |
+| add_node 自动连线 | 新增节点自动插入到 end 前，前端画布自动更新连线 |
+| edge ID hash 截断 | edge ID 从 79 字符缩短到 14 字符，DB 字段 VARCHAR(128) |
+| asyncpg 缓存禁用 | DB schema 变更后不再报 InvalidCachedStatementError |

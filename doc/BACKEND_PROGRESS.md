@@ -1,6 +1,6 @@
 ﻿# 千智后端开发进度台账
 
-更新时间：2026-06-18
+更新时间：2026-06-20
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -1340,3 +1340,54 @@ NotImplementedError: [WinError 87] 参数不正确。
 | 本机验证 | 已完成 | P0 | `qianzhi-sandbox` 已启动并映射 `localhost:8194`；Python `result=42` 和 JavaScript `hi42` 均通过 adapter 执行成功。 |
 | 输出 schema 校验 | 未完成 | P0 | 还未完整迁移 Dify CodeNode 的输出类型、长度、数字范围、深度校验。 |
 | 依赖安装/网络策略 | 未完成 | P1 | 需要按 Dify sandbox 的 `/dependencies`、`ENABLE_NETWORK`、代理/SSRF 策略继续收敛。 |
+
+## 2026-06-20：LLM Tool Calling + AutoLayout + 工具链闭环
+
+### 本轮完成（12 个提交）
+
+| 模块 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| P0-3 LLM Tool Calling | **已完成** | AgentRuntime 支持 OpenAI function calling，LLM 自主决定工具调用 |
+| P0-4 edit_workflow 引擎 | **已完成** | 12 个增量编辑工具（add/edit/delete/connect/disconnect/search/move/validate/insert_before_end） |
+| AutoLayout | **已完成** | `autolayout.py` — DAG 拓扑排序分层 + 同层垂直排列 + 重叠检测 |
+| 自动连线 | **已完成** | `_add_node` 自动插入到 end 前（断开旧连线→新连线），condition 节点保留 sourceHandle |
+| 节点配置 Schema | **已完成** | System prompt 注入完整节点 config 字段说明（2005 字符） |
+| /generate 统一路径 | **已完成** | 初始生成走 tool calling（创建空白 + tool calling 填充），删除旧 `_parse_llm_json` |
+| /generate/stream SSE | **已完成** | 适配新逻辑（创建空白工作流 + tool calling 填充） |
+| starter 节点输出 | **已修复** | 输出结构化 JSON `{"query":"用户输入"}`，支持 `defaultValue` 回退 |
+| edge ID | **已修复** | hash 截断（14字符），DB 字段 VARCHAR(128) |
+| asyncpg 缓存 | **已修复** | 禁用 prepared statement 缓存，避免 schema 变更后报错 |
+| Pydantic 属性名 | **已修复** | `tool_calls`（属性）vs `toolCalls`（alias） |
+| 技术文档 | **已更新** | AGENT_TECH_IMPLEMENTATION.md + SIM_COPILOT_ALIGNMENT.md |
+
+### 关键文件
+
+| 文件 | 职责 |
+| :--- | :--- |
+| `app/core/agent/runtime.py` | AgentRuntime — 多步 tool calling 循环 |
+| `app/core/agent/tools/workflow.py` | Workflow tools — 12 个增量编辑工具 + 自动连线 |
+| `app/core/workflow/autolayout.py` | AutoLayout — DAG 布局算法 |
+| `app/core/model/openai_provider.py` | OpenAI 兼容 Provider + tool_calls 解析 |
+| `app/core/nodes/handlers.py` | StarterNodeHandler — 结构化输出 + defaultValue |
+| `app/services/copilot_service.py` | CopilotService — LLM tool planner 编排 |
+| `app/db/session_factory.py` | 禁用 asyncpg prepared statement 缓存 |
+
+### 删除的旧代码（约 800 行）
+
+| 模块 | 说明 |
+| :--- | :--- |
+| `SYSTEM_PROMPT` | LLM 原始 JSON 生成的 system prompt |
+| `_parse_llm_json` | 3 层 JSON 修复函数 |
+| `generate_workflow` | 旧的 LLM raw JSON 生成函数 |
+| `_validate_workflow` | JSON 结构校验 |
+| `_normalize_generated_workflow` | ID 归一化 |
+
+### 下一步优先级
+
+| 优先级 | 任务 |
+| :--- | :--- |
+| P1 | Tool Schema 自动生成（从 node catalog） |
+| P1 | Tool 执行上下文（userId + envVars） |
+| P2 | Tool Trace 体系 |
+| P2 | SSE 流式 tool call 输出 |
+| P3 | Workflow Lint + 异步 Run + Checkpoint |
