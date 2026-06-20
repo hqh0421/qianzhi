@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.runtime import AgentRuntime
+from app.core.nodes.catalog import list_node_definitions
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
 from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
@@ -41,10 +42,40 @@ COPILOT_SYSTEM_PROMPT = """你是千智工作流 Copilot。你通过工具调用
 - search_nodes: 搜索节点
 - move_node: 移动节点位置
 
-## 节点类型
-可用节点类型：starter(开始), end(结束), llm(大模型), api(HTTP请求), code(代码执行),
-variable(变量赋值), condition(条件判断), wecom(企业微信), email(邮件),
-slack, discord, schedule(定时触发), knowledge(知识库), iteration(迭代)
+## 节点类型与配置（add_node 时 config 必须包含这些字段）
+
+### trigger
+- **starter** (开始): config.variables=[{id, type:"paragraph", label, required:true}]
+- **webhook** (Webhook): config.method, config.path, config.headers
+- **schedule** (定时): config.cron, config.timezone
+
+### ai
+- **llm** (大模型): config.model, config.prompt, config.temperature, config.maxTokens, config.systemMessage
+- **agent** (Agent): config.messages, config.model, config.tools, config.memoryType, config.maxSteps
+
+### flow
+- **condition** (条件): config.variable, config.operator(==,!=,>,<,contains), config.value — 有 true/false 分支
+- **loop** (循环): config.items, config.maxIterations
+- **iteration** (迭代): config.items, config.maxConcurrency
+- **parallel** (并行): config.branches
+
+### data
+- **variable** (变量赋值): config.assignments=[{variable, expression}]
+- **code** (代码): config.language(python/javascript), config.code
+- **template** (模板): config.template
+
+### integration
+- **api** (API): config.method, config.url, config.headers, config.body
+- **knowledge** (知识库): config.knowledgeBaseId, config.query
+
+### output
+- **end** (结束): config.answer — 支持 {{nodeId.output}} 引用上游输出
+- **wecom** (企业微信): config.webhookUrl, config.message
+- **email** (邮件): config.to, config.subject, config.body
+
+### utility
+- **error** (错误处理): config.errorMessage
+- **datetime** (时间): config.operation, config.format
 
 ## 工作流程
 1. 先用 list_nodes 了解当前工作流结构
