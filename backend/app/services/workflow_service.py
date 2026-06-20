@@ -745,16 +745,24 @@ async def generate_workflow(prompt: str, model_config=None, session: AsyncSessio
                         {"role": "user", "content": f"用户需求：{prompt}"},
                     ],
                     temperature=0.2,
-                    max_tokens=2000,
+                    max_tokens=40000,
                 ),
                 timeout=120.0,
             )
 
             cleaned = response.text.strip()
+            # 去除 markdown 代码块包裹
             if cleaned.startswith("```"):
                 cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
                 cleaned = cleaned.rsplit("```", 1)[0]
             cleaned = cleaned.strip()
+            # 去除 JS 风格注释（LLM 有时会生成）
+            cleaned = re.sub(r'//.*?$', '', cleaned, flags=re.MULTILINE)
+            cleaned = re.sub(r'/\*.*?\*/', '', cleaned, flags=re.DOTALL)
+            # 去除尾逗号（JSON 不允许）
+            cleaned = re.sub(r',\s*([}\]])', r'\1', cleaned)
+            # 去除控制字符
+            cleaned = re.sub(r'[\x00-\x1f\x7f]', ' ', cleaned)
 
             parsed = json.loads(cleaned)
             validated = _validate_workflow(parsed)
