@@ -18,6 +18,16 @@ class Settings(BaseSettings):
     default_model_provider: str = "mock"
     default_model_name: str = "mock-deepseek-chat"
 
+    code_sandbox_enabled: bool = True
+    code_sandbox_provider: str = "qianzhi"
+    code_execution_endpoint: str = "http://localhost:8194"
+    code_execution_api_key: str = "dify-sandbox"
+    code_execution_ssl_verify: bool = True
+    code_execution_connect_timeout: float = 10
+    code_execution_read_timeout: float = 60
+    code_execution_write_timeout: float = 10
+    code_execution_enable_network: bool = True
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 

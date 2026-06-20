@@ -1,0 +1,19 @@
+app:
+  port: 8194
+  debug: false
+  key: dify-sandbox
+
+max_workers: 4
+max_requests: 50
+worker_timeout: 15
+
+python_path: /usr/local/bin/python3
+enable_network: true
+
+# Keep this empty unless we maintain a reviewed seccomp allowlist.
+allowed_syscalls:
+
+proxy:
+  socks5: ""
+  http: ""
+  https: ""

@@ -1,15 +1,16 @@
 'use client'
 
 import { getWorkflowPlugin, workflowPlugins } from '@/lib/plugins'
+import { NodeConfigForm } from './node-config-form'
 import type { WorkflowDefinition, WorkflowNode, WorkflowNodeType } from '@/lib/workflows'
 
 export function EditorPanel({
-  downstreamNodes, onAddAfter, onAddBefore, onRenameNode, onDeleteEdge,
+  downstreamNodes, onAddAfter, onAddBefore, onRenameNode, onDeleteEdge, onUpdateNodeConfig,
   selectedNode, selectedEdge, upstreamNodes, workflow
 }: {
   downstreamNodes: WorkflowNode[]; onAddAfter: (type: WorkflowNodeType) => void
   onAddBefore: (type: WorkflowNodeType) => void; onRenameNode: (nodeId: string, title: string) => void
-  onDeleteEdge: (edgeId: string) => void
+  onDeleteEdge: (edgeId: string) => void; onUpdateNodeConfig: (nodeId: string, config: Record<string, unknown>) => void
   selectedNode: WorkflowDefinition['nodes'][number] | null
   selectedEdge: WorkflowDefinition['edges'][number] | null
   upstreamNodes: WorkflowNode[]; workflow: WorkflowDefinition | null
@@ -72,7 +73,11 @@ export function EditorPanel({
             <label>节点名称<input onChange={(e) => onRenameNode(selectedNode.id, e.target.value)} value={selectedNode.title} /></label>
             <label>节点类型<input readOnly value={plugin.label} /></label>
             <label>描述<textarea readOnly rows={3} value={selectedNode.description} /></label>
-            <label>配置 JSON<pre>{JSON.stringify(selectedNode.config || {}, null, 2)}</pre></label>
+            <NodeConfigForm
+              nodeType={selectedNode.type}
+              config={selectedNode.config || {}}
+              onChange={(config) => onUpdateNodeConfig(selectedNode.id, config)}
+            />
           </div>
         </>
       ) : (

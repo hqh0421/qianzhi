@@ -1,24 +1,25 @@
-﻿# Qianzhi Local Dev Startup Script
+# Qianzhi Local Dev Startup Script
 # Usage: .\dev.ps1
 # Stop: .\dev-stop.ps1 or close the backend/frontend terminal windows
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# 1. Start Docker infrastructure (PostgreSQL + Redis)
+# 1. Start Docker infrastructure (PostgreSQL + Redis + Dify Sandbox)
 Write-Host ""
 Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/3] Starting Docker (PostgreSQL + Redis)..."
-docker compose -f "$root\docker\docker-compose.yaml" up -d db redis
+Write-Host "[1/3] Starting Docker (PostgreSQL + Redis + Dify Sandbox)..."
+docker compose -f "$root\docker\docker-compose.yaml" up -d db redis qianzhi-sandbox
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
 }
-Write-Host "  PostgreSQL: localhost:5432" -ForegroundColor Green
-Write-Host "  Redis:      localhost:6379" -ForegroundColor Green
+Write-Host "  PostgreSQL: localhost:15432" -ForegroundColor Green
+Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
+Write-Host "  Sandbox:    http://localhost:8194" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
@@ -45,7 +46,7 @@ Write-Host ""
 Write-Host "[3/3] Starting frontend (Next.js + pnpm dev)..."
 $webDir = "$root\apps\web"
 
-$frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev' -ForegroundColor Yellow; pnpm dev"
+$frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev --hostname 0.0.0.0' -ForegroundColor Yellow; pnpm dev --hostname 0.0.0.0"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $frontendCmd) -WindowStyle Normal
 
 Write-Host "  Frontend: http://localhost:3000" -ForegroundColor Green
@@ -59,8 +60,9 @@ Write-Host ""
 Write-Host "  Frontend:   http://localhost:3000"
 Write-Host "  Backend:    http://localhost:8000"
 Write-Host "  Swagger:    http://localhost:8000/docs"
-Write-Host "  PostgreSQL: localhost:5432"
-Write-Host "  Redis:      localhost:6379"
+Write-Host "  Sandbox:    http://localhost:8194"
+Write-Host "  PostgreSQL: localhost:15432"
+Write-Host "  Redis:      localhost:16379"
 Write-Host ""
 Write-Host "  Stop: .\dev-stop.ps1"
 Write-Host ""

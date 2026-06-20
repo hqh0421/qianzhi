@@ -13,6 +13,7 @@
 
 import logging
 import logging.handlers
+import json
 import sys
 from datetime import datetime, timezone, timedelta
 
@@ -132,3 +133,16 @@ def setup_logging(level: str = "INFO") -> None:
 def get_logger(name: str) -> logging.Logger:
     """获取模块专属 logger。"""
     return logging.getLogger(name)
+
+
+def safe_log_preview(value, limit: int = 300) -> str:
+    """Return a compact, bounded preview for structured log fields."""
+    try:
+        if isinstance(value, (dict, list, tuple)):
+            text = json.dumps(value, ensure_ascii=False, default=str)
+        else:
+            text = str(value)
+    except Exception:
+        text = repr(value)
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit] + "..."

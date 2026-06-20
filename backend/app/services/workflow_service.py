@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
 from app.core.nodes.utils import get_upstream_output
 from app.core.workflow import GraphPlanner, WorkflowValidationError
-from app.libs.logging import get_logger
+from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
 
@@ -628,11 +628,33 @@ async def _run_workflow_with_slot(
     planner = GraphPlanner(registry)
     plan = planner.build_plan(workflow["nodes"], workflow["edges"], target_node_id)
     active_edge_ids: set[str] = set()
-    logger.info("Running workflow: id=%s nodes=%d target=%s", workflow_id, len(plan.nodes), target_node_id or "all")
+    logger.info(
+        "Running workflow: id=%s name=%s nodes=%d edges=%d target=%s inputLen=%d model=%s",
+        workflow_id,
+        workflow.get("name"),
+        len(plan.nodes),
+        len(plan.edges),
+        target_node_id or "all",
+        len(input_text or ""),
+        model_config.model if model_config else "mock",
+    )
+    logger.info(
+        "Workflow plan ready: id=%s orderedNodes=%s",
+        workflow_id,
+        [node.get("id") for node in plan.nodes],
+    )
 
     for i, node in enumerate(plan.nodes):
         node_id = node["id"]
         if not _node_should_run(node_id, node, plan.incoming_edges, active_edge_ids):
+            logger.info(
+                "Workflow node skipped: workflow=%s node=%s title=%s type=%s activeEdges=%s",
+                workflow_id,
+                node_id,
+                node.get("title"),
+                node.get("type"),
+                sorted(active_edge_ids),
+            )
             steps.append({
                 "nodeId": node_id,
                 "title": node["title"],
@@ -646,7 +668,19 @@ async def _run_workflow_with_slot(
             })
             continue
 
-        logger.info("  [%d/%d] %s (%s)", i + 1, len(plan.nodes), node["title"], node["type"])
+        logger.info(
+            "Workflow node start: workflow=%s order=%d/%d node=%s title=%s type=%s upstream=%s downstream=%s timeout=%s retries=%s",
+            workflow_id,
+            i + 1,
+            len(plan.nodes),
+            node_id,
+            node.get("title"),
+            node.get("type"),
+            [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+            [edge["target"] for edge in plan.outgoing_edges.get(node_id, [])],
+            _node_timeout_seconds(node),
+            _node_retry_count(node),
+        )
         handler = registry.get(node["type"])
         if not handler:
             raise ValueError(f"节点 {node['title']} 的类型 {node['type']} 暂无后端执行器。")
@@ -781,6 +815,28 @@ async def _run_workflow_with_slot(
             "error": result.get("error") or "",
             "durationMs": step_duration_ms,
         })
+        if result.get("status") == "failed":
+            logger.warning(
+                "Workflow node failed: workflow=%s node=%s title=%s durationMs=%d error=%s inputs=%s outputs=%s",
+                workflow_id,
+                node_id,
+                node.get("title"),
+                step_duration_ms,
+                safe_log_preview(result.get("error") or output),
+                safe_log_preview(step_inputs),
+                safe_log_preview(step_outputs_structured),
+            )
+        else:
+            logger.info(
+                "Workflow node done: workflow=%s node=%s title=%s status=%s durationMs=%d selectedHandles=%s output=%s",
+                workflow_id,
+                node_id,
+                node.get("title"),
+                result.get("status", "succeeded"),
+                step_duration_ms,
+                sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
+                safe_log_preview(output),
+            )
 
     if target_node_id:
         final_output = step_outputs.get(target_node_id, "")
@@ -807,6 +863,16 @@ async def _run_workflow_with_slot(
     }
     if session:
         await WorkflowRunRepository(session).create_with_steps(result)
+    logger.info(
+        "Workflow run finished: id=%s run=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
+        workflow_id,
+        result["id"],
+        status,
+        len(steps),
+        duration_ms,
+        total_tokens,
+        safe_log_preview(final_output),
+    )
     return result
 
 

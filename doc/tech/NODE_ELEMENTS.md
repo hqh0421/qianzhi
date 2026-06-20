@@ -294,6 +294,16 @@ sandbox:
 | 网络控制 | ✅ 可配置 | ✅ 禁止 | ✅ 可配置 |
 | 资源限制 | ✅ | ✅ | ✅ |
 
+### 当前实现状态（2026-06-20）
+
+| 项目 | 当前状态 | 说明 |
+| :--- | :--- | :--- |
+| CodeNodeHandler | 已接入 | 后端 code 节点已改为调用 `app.services.code_sandbox`，不再在 FastAPI 主进程直接 `exec`。 |
+| Qianzhi sandbox 服务 | 已接入 | v1 采用项目内服务名 `qianzhi-sandbox`，底层复用开源 `langgenius/dify-sandbox:0.2.12`，后端通过 HTTP `/v1/sandbox/run` 调用，不再自写 `docker run` 逻辑。 |
+| Python/JavaScript 执行 | 部分完成 | 按 Dify 方式包装 `main(...)` 入口，解析 `<<RESULT>>...<<RESULT>>` 输出。 |
+| 本机验证 | 已完成 | `qianzhi-sandbox` 已启动；Python 与 JavaScript 最小代码均已通过 adapter 执行成功。 |
+| 输出 schema 校验 | 未完成 | 还未完整迁移 Dify CodeNode 的类型、长度、数字范围和深度校验。 |
+
 ---
 
 ## 七、Browser Use Tool 实现（2026-06-15）

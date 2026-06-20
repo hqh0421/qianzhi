@@ -203,7 +203,7 @@
 | template | ✅ 真实 | 模板渲染 |
 | variable | ✅ 真实 | 变量赋值 |
 | datetime | ✅ 真实 | 获取当前时间 |
-| code | ❌ 模拟 | 返回"代码执行完成"，不执行代码 |
+| code | 🔄 部分完成 | 已改为对接 Dify 开源 `langgenius/dify-sandbox` HTTP 服务；需要启动 sandbox 容器 |
 | api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
 | classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
 | parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
@@ -1325,3 +1325,18 @@ NotImplementedError: [WinError 87] 参数不正确。
 | 模型配置 BYOK 改造 | 未完成 | P0 | 用户自带模型 Key 入库加密，前端只显示脱敏值。 |
 | Credentials 表 | 未完成 | P1 | 插件、MCP、OAuth token 统一凭据表管理。 |
 | Docker/env 分层模板 | 未完成 | P1 | 区分本机开发、Docker 内部、生产部署三套配置模板。 |
+
+---
+
+## 2026-06-20：代码节点 Dify Sandbox
+
+| 项目 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| CodeNodeHandler 沙箱化 | 已完成 | P0 | code 节点不再默认在 FastAPI 主进程 `exec`，改为调用 `app.services.code_sandbox`。 |
+| Qianzhi sandbox HTTP client | 已完成 | P0 | 参考 Dify `CodeExecutor`，通过 `/v1/sandbox/run` + `X-Api-Key` 调用；项目内服务名统一为 `qianzhi-sandbox`，底层镜像复用 `langgenius/dify-sandbox`。 |
+| Python 执行 | 部分完成 | P0 | 按 Dify 方式包装 `main(...)` 入口，解析 `<<RESULT>>...<<RESULT>>` 输出。 |
+| JavaScript 执行 | 部分完成 | P0 | 按 Dify 方式包装 `function main(input)`，通过 sandbox `nodejs` 运行。 |
+| Docker Compose sandbox 服务 | 已完成 | P0 | `docker/docker-compose.yaml` 增加 `qianzhi-sandbox` 服务，api/worker 通过 `CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:8194` 调用。 |
+| 本机验证 | 已完成 | P0 | `qianzhi-sandbox` 已启动并映射 `localhost:8194`；Python `result=42` 和 JavaScript `hi42` 均通过 adapter 执行成功。 |
+| 输出 schema 校验 | 未完成 | P0 | 还未完整迁移 Dify CodeNode 的输出类型、长度、数字范围、深度校验。 |
+| 依赖安装/网络策略 | 未完成 | P1 | 需要按 Dify sandbox 的 `/dependencies`、`ENABLE_NETWORK`、代理/SSRF 策略继续收敛。 |
