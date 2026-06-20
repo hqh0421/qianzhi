@@ -24,6 +24,9 @@ def configure(engine=None):
             echo=False,
             pool_size=20,
             max_overflow=10,
+            # 禁用 asyncpg prepared statement 缓存，避免 DB schema 变更后报
+            # InvalidCachedStatementError
+            connect_args={"prepared_statement_cache_size": 0},
         )
     else:
         _engine = engine
