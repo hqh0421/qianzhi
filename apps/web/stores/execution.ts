@@ -32,7 +32,7 @@ function getCaughtErrorMessage(error: unknown, fallback: string) {
 }
 
 // ── 对齐 Sim：从运行步骤构建节点/连线执行结果 Map ──
-type BlockRunStatus = 'success' | 'error'
+type BlockRunStatus = 'running' | 'success' | 'error'
 type EdgeRunStatus = 'success' | 'error'
 
 function buildRunPath(

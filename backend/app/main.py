@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
-from app.api.v1 import agent, conversation, model, run, workflow
+from app.api.v1 import agent, conversation, model, run, workflow, workflow_stream
 
 logger = get_logger("main")
 
@@ -98,6 +98,7 @@ app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
 app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])
+app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Workflow Stream"])
 app.include_router(run.router, prefix="/api/v1/runs", tags=["Runs"])
 
 

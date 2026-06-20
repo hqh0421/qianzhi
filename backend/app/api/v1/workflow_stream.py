@@ -1,0 +1,255 @@
+"""工作流 SSE 流式执行端点。
+
+对齐 Sim 的 execution-events 架构：
+- 后端逐节点推送 block:started / block:completed / block:error / execution:completed
+- 前端 useWorkflowStream hook 接收并实时更新节点着色
+"""
+
+import asyncio
+import json
+import time
+from typing import AsyncGenerator
+
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+
+from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
+from app.schemas.workflow import WorkflowRunRequest
+from app.services import workflow_service
+from app.services.model_service import ModelConfigService
+
+logger = get_logger("api.workflow.stream")
+router = APIRouter()
+
+
+def _sse_event(event_type: str, data: dict) -> str:
+    """格式化为 SSE 事件格式。"""
+    payload = json.dumps({"type": event_type, "data": data}, ensure_ascii=False)
+    return f"data: {payload}\n\n"
+
+
+async def _execute_with_streaming(
+    session,
+    workflow_id: str,
+    input_text: str,
+    model_config,
+    target_node_id: str | None,
+    execution_id: str,
+    event_queue: asyncio.Queue,
+) -> dict:
+    """执行工作流，通过 queue 推送事件。对齐 Sim 的 callback 模式。"""
+    from app.core.workflow import (
+        build_runnable_plan,
+        load_workflow_for_run,
+    )
+    from app.core.nodes import NodeExecutionContext, NodeExecutionResult
+
+    workflow = await load_workflow_for_run(workflow_id, session=session)
+    if not workflow:
+        raise ValueError(f"工作流 {workflow_id} 不存在")
+
+    input_text = input_text or ""
+    variables: dict[str, object] = {}
+    for part in input_text.split("；"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            variables[k.strip()] = v.strip()
+
+    plan = build_runnable_plan(workflow)
+    registry = workflow_service._get_node_registry()
+    step_outputs: dict[str, object] = {}
+    steps = []
+    active_edge_ids: set[str] = set()
+
+    for i, node in enumerate(plan.nodes):
+        node_id = node["id"]
+        node_title = node["title"]
+
+        if not workflow_service._node_should_run(node_id, node, plan.incoming_edges, active_edge_ids):
+            steps.append({
+                "nodeId": node_id, "title": node_title, "type": node["type"],
+                "status": "skipped", "output": "未命中当前执行路径，节点已跳过。",
+                "inputs": {}, "outputs": {}, "error": "", "durationMs": 0,
+            })
+            continue
+
+        # block:started — 对齐 Sim 的 BlockStartedEvent
+        await event_queue.put(_sse_event("block:started", {
+            "executionId": execution_id, "blockId": node_id,
+            "blockName": node_title, "blockType": node["type"],
+            "executionOrder": i,
+        }))
+
+        handler = registry.get(node["type"])
+        if not handler:
+            raise ValueError(f"节点 {node_title} 的类型 {node['type']} 暂无后端执行器。")
+
+        execution_workflow = {**workflow, "nodes": plan.nodes, "edges": plan.edges}
+        context = NodeExecutionContext(
+            node=node, workflow=execution_workflow, user_input=input_text,
+            step_outputs=step_outputs, variables=variables,
+            model_config=model_config, session=session,
+        )
+        step_started_at = time.time()
+        timeout_seconds = workflow_service._node_timeout_seconds(node)
+        retry_count = workflow_service._node_retry_count(node)
+        attempt_count = retry_count + 1
+        last_error = ""
+
+        for attempt in range(1, attempt_count + 1):
+            try:
+                node_result = await asyncio.wait_for(handler.execute(context), timeout=timeout_seconds)
+                if node_result.status != "failed" or attempt == attempt_count:
+                    break
+                last_error = node_result.error or node_result.output or "节点执行失败。"
+            except asyncio.TimeoutError:
+                timeout_label = workflow_service._format_timeout_seconds(timeout_seconds)
+                last_error = f"节点「{node_title}」执行超时：超过 {timeout_label} 秒未完成。"
+                node_result = NodeExecutionResult(
+                    status="failed", output=last_error,
+                    inputs={"input": input_text, "variables": variables.copy(),
+                            "upstreamNodeIds": [e["source"] for e in plan.incoming_edges.get(node_id, [])]},
+                )
+            except Exception as exc:
+                last_error = str(exc)
+                node_result = NodeExecutionResult(
+                    status="failed", output=last_error,
+                    inputs={"input": input_text, "variables": variables.copy(),
+                            "upstreamNodeIds": [e["source"] for e in plan.incoming_edges.get(node_id, [])]},
+                )
+            if attempt < attempt_count:
+                await asyncio.sleep(workflow_service._node_retry_delay_ms(node) / 1000)
+
+        step_duration_ms = int((time.time() - step_started_at) * 1000)
+        result = node_result.to_step_output()
+        output = result["output"]
+        step_outputs[node_id] = output
+
+        if node_result.status == "failed":
+            error_msg = str(output) if output else last_error or "节点执行失败"
+            active_edge_ids.add(f"__fail__:{node_id}")
+            steps.append({
+                "nodeId": node_id, "title": node_title, "type": node["type"],
+                "status": "failed", "output": "", "inputs": result.get("input", {}),
+                "outputs": result.get("output", {}), "error": error_msg, "durationMs": step_duration_ms,
+                "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
+            })
+            await event_queue.put(_sse_event("block:error", {
+                "executionId": execution_id, "blockId": node_id,
+                "blockName": node_title, "blockType": node["type"],
+                "error": error_msg, "durationMs": step_duration_ms, "executionOrder": i,
+            }))
+            break
+
+        for edge in plan.outgoing_edges.get(node_id, []):
+            if edge["sourceHandle"] in (result.get("selectedHandles") or ["default"]):
+                active_edge_ids.add(edge["id"])
+
+        steps.append({
+            "nodeId": node_id, "title": node_title, "type": node["type"],
+            "status": "succeeded", "output": str(output)[:500], "inputs": result.get("input", {}),
+            "outputs": result.get("output", {}),
+            "durationMs": step_duration_ms,
+            "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
+        })
+        await event_queue.put(_sse_event("block:completed", {
+            "executionId": execution_id, "blockId": node_id,
+            "blockName": node_title, "blockType": node["type"],
+            "output": str(output)[:200], "durationMs": step_duration_ms, "executionOrder": i,
+        }))
+
+    final_status = "completed" if steps and all(s["status"] != "failed" for s in steps) else "failed"
+    total_tokens = sum(s.get("tokens", 0) for s in steps)
+    total_duration_ms = sum(s.get("durationMs", 0) for s in steps)
+
+    return {
+        "id": execution_id,
+        "workflowId": workflow_id,
+        "status": final_status,
+        "input": input_text,
+        "output": steps[-1].get("output", "") if steps else "",
+        "tokens": total_tokens,
+        "durationMs": total_duration_ms,
+        "steps": steps,
+    }
+
+
+async def _stream_workflow_events(
+    request: WorkflowRunRequest,
+) -> AsyncGenerator[str, None]:
+    """生成器：包装工作流执行，通过 queue 中转 SSE 事件。"""
+    execution_id = f"exec_{int(time.time() * 1000)}"
+    start_time = time.time()
+    event_queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def _producer():
+        """在后台线程执行工作流，通过 queue 推送事件。"""
+        config = None
+        session = session_factory.create_session()
+        try:
+            service = ModelConfigService(session)
+            config = await service.get_config()
+            await session.commit()
+        except Exception:
+            await session.rollback()
+        finally:
+            await session.close()
+
+        session = session_factory.create_session()
+        try:
+            result = await _execute_with_streaming(
+                session=session, workflow_id=request.workflow_id,
+                input_text=request.input, model_config=config,
+                target_node_id=request.node_id, execution_id=execution_id,
+                event_queue=event_queue,
+            )
+            duration_ms = int((time.time() - start_time) * 1000)
+            await event_queue.put(_sse_event("execution:completed", {
+                "executionId": execution_id, "workflowId": request.workflow_id,
+                "success": result.get("status") == "completed",
+                "output": result.get("output"), "duration": duration_ms,
+                "steps": result.get("steps", []),
+            }))
+        except Exception as e:
+            await event_queue.put(_sse_event("execution:error", {
+                "executionId": execution_id, "workflowId": request.workflow_id,
+                "error": str(e), "duration": int((time.time() - start_time) * 1000),
+            }))
+        finally:
+            await session.close()
+            await event_queue.put(None)  # 信号：结束
+
+    # 启动后台生产者
+    producer_task = asyncio.create_task(_producer())
+
+    # 发送 execution:started
+    yield _sse_event("execution:started", {
+        "executionId": execution_id,
+        "workflowId": request.workflow_id,
+        "startTime": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+    })
+
+    # 从 queue 消费事件
+    while True:
+        event = await event_queue.get()
+        if event is None:
+            break
+        yield event
+
+    yield "data: [DONE]\n\n"
+
+
+@router.post("/run/stream")
+async def run_workflow_stream(body: WorkflowRunRequest):
+    """SSE 流式执行工作流。对齐 Sim 的 block:started/completed/error 事件推送。"""
+    logger.info("POST /workflows/run/stream workflowId=%s input=%s", body.workflow_id, body.input[:80])
+    return StreamingResponse(
+        _stream_workflow_events(body),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

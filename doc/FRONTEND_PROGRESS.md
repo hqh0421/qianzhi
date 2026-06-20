@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿# 千智前端开发进度台账
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿# 千智前端开发进度台账
 
 更新时间：2026-06-18
 参考项目：Sim（GitHub）、Dify（GitHub）
@@ -269,7 +269,7 @@
 | FP-13 | 插件配置页 | 部分完成 | 有节点外观，需专属配置表单 |
 | FP-14 | 用户认证 | 未完成 | 登录/注册 + 多租户隔离 |
 | FP-15 | UI 组件库 | 未完成 | Button/Input/Select/Dropdown 统一组件 |
-| FP-16 | SSE 流式输出 | 未完成 | Copilot 和运行状态实时推送 |
+| FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 流式输出待做 |
 | FP-17 | 文件夹管理 | 未完成 | 工作流组织层级 |
 | FP-18 | 搜索面板 | 未完成 | Cmd+K 全局搜索 |
 
@@ -464,6 +464,41 @@
 | WorkflowDiff 结果摘要 | 已完成 | P0 | 助手会汇总新增、更新、删除节点和连线，方便用户确认修改结果。 |
 | 画布同步刷新 | 已完成 | P0 | 工作流节点标题、配置或连线变化后会重新同步 React Flow 画布，修复后端已返回新 workflow 但前端不更新的问题。 |
 | 继续优化项 | 未完成 | P1 | 工具过程后续需要做成更接近 Sim 的流式步骤、局部高亮和可回滚确认。 |
+
+## 2026-06-19：SSE 流式执行推送（对齐 Sim execution-events）
+
+### 问题
+工作流执行时所有节点同时着色（并发），无法看到执行顺序。原因是后端一次性返回所有结果，前端批量渲染。
+
+### 解决方案（对齐 Sim 架构）
+1. **后端 SSE 端点**（`/api/v1/workflows/run/stream`）
+   - `workflow_stream.py`：新增 `StreamingResponse` + `text/event-stream`
+   - `_execute_with_streaming()`：复用 `workflow_service` 的执行循环，每节点执行前后推送 `block:started` / `block:completed` / `block:error`
+   - 事件格式对齐 Sim 的 `ExecutionEvent`（`execution:started` → `block:*` → `execution:completed` → `[DONE]`）
+   - 使用 `asyncio.Queue` 实现 producer-consumer 模式
+
+2. **前端 `useWorkflowStream` hook**（`hooks/use-workflow-stream.ts`）
+   - 复用 Sim 的 `processSSEStream` 模式：`fetch` + `response.body.getReader()` + 按 `\n\n` 分割
+   - `onBlockStarted` → `lastRunPath.set(blockId, 'running')` → 节点蓝色脉冲
+   - `onBlockCompleted` → `lastRunPath.set(blockId, 'success')` → 节点绿色边框
+   - `onBlockError` → `lastRunPath.set(blockId, 'error')` → 节点红色边框
+   - `onExecutionCompleted` → 更新 `workflowRun` + 停止 loading
+   - 支持 `AbortController` 取消
+
+3. **executionStore 升级**
+   - `BlockRunStatus` 类型扩展为 `'running' | 'success' | 'error'`
+   - page.tsx 节点着色逻辑：SSE 模式用 `lastRunPath` 逐节点着色，非 SSE 模式 fallback 到全局 `isRunning`
+
+4. **main.py 路由注册**
+   - `workflow_stream.router` 注册到 `/api/v1/workflows`
+
+### 已验证
+- `pnpm --filter @qianzhi/web type-check` 通过
+
+### 后续可优化
+- 非 SSE 端点（`/run`）保留作为 fallback
+- 重连机制（Sim 的 `reconnect` 功能）
+- Agent 流式输出（`stream:chunk` / `stream:done` 事件）
 
 ## 2026-06-19：执行状态管理对齐 Sim
 

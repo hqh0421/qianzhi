@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -27,6 +27,7 @@ import { agents } from '@/lib/agents'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { editWorkflowWithCopilot } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
+import { useWorkflowStream } from '@/hooks/use-workflow-stream'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
@@ -111,6 +112,9 @@ export default function HomePage() {
     runSelectedNode: execRunSelectedNode,
   } = useExecutionStore()
 
+  // ── SSE 流式执行（对齐 Sim useExecutionStream） ──
+  const { execute: executeStream } = useWorkflowStream()
+
   // ── Local state (kept in page.tsx) ──
   const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
   const [workflowPrompt, setWorkflowPrompt] = useState(initialWorkflowPrompt)
@@ -189,15 +193,17 @@ export default function HomePage() {
     const nodes: Node[] = workflow.nodes.map((node) => {
       const blockType = toBlockType(node.type)
       const block = getBlock(blockType)
-      // 对齐 Sim：优先用 lastRunPath（执行完后持久保持），running 时覆盖
+      // 对齐 Sim：SSE 模式下用 lastRunPath 逐节点着色，非 SSE 模式下 isRunning 全局着色
       const lastStatus = lastRunPath.get(node.id)
       let stepStatus: 'succeeded' | 'failed' | 'running' | null = null
-      if (isRunning) {
+      if (lastRunPath.size > 0) {
+        // SSE 模式：按 lastRunPath 逐节点着色（running/success/error/null）
+        if (lastStatus === 'running') stepStatus = 'running'
+        else if (lastStatus === 'success') stepStatus = 'succeeded'
+        else if (lastStatus === 'error') stepStatus = 'failed'
+      } else if (isRunning) {
+        // 非 SSE 模式：所有节点统一显示 running
         stepStatus = 'running'
-      } else if (lastStatus === 'success') {
-        stepStatus = 'succeeded'
-      } else if (lastStatus === 'error') {
-        stepStatus = 'failed'
       }
       return {
         id: node.id,
@@ -446,16 +452,26 @@ export default function HomePage() {
     }
   }
 
-  // ── Wrapper: 运行工作流 ──
-  function runWorkflow() {
-    void execRunWorkflow(saveWorkflowState)
+  // ── Wrapper: 运行工作流（SSE 流式） ──
+  async function runWorkflow() {
+    if (!workflow) return
+    await saveWorkflowState()
+    executeStream({
+      workflowId: workflow.id,
+      input: workflowInput,
+    })
   }
 
-  // ── Wrapper: 调试/执行节点 ──
-  function runSelectedNode(mode: 'run' | 'debug' = 'run') {
-    if (!selectedNodeId) return
+  // ── Wrapper: 调试/执行节点（SSE 流式） ──
+  async function runSelectedNode(mode: 'run' | 'debug' = 'run') {
+    if (!selectedNodeId || !workflow) return
     setRightTab('config')
-    void execRunSelectedNode(selectedNodeId, saveWorkflowState, mode)
+    await saveWorkflowState()
+    executeStream({
+      workflowId: workflow.id,
+      input: workflowInput,
+      nodeId: selectedNodeId,
+    })
   }
 
   function createBlankWorkflow(name = '空白工作流'): WorkflowDefinition {
