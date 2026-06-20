@@ -39,6 +39,13 @@ def _encode_inputs(input_data: dict[str, Any]) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
+def _build_http_error_message(status_code: int, body: str) -> str:
+    body_preview = (body or "")[:300]
+    if status_code == 502 and not body_preview.strip():
+        return "Qianzhi sandbox returned HTTP 502 with empty body; the sandbox service is reachable, but the runtime or upstream network request failed"
+    return f"Qianzhi sandbox returned HTTP {status_code}: {body_preview}"
+
+
 def _build_python_runner(code: str, input_data: dict[str, Any]) -> str:
     encoded_inputs = _encode_inputs(input_data)
     if "def main" not in code:
@@ -50,12 +57,35 @@ def _build_python_runner(code: str, input_data: dict[str, Any]) -> str:
     return (
         f"{code}\n"
         "import json\n"
+        "import inspect\n"
         "from base64 import b64decode\n\n"
         f"inputs_obj = json.loads(b64decode('{encoded_inputs}').decode('utf-8'))\n\n"
-        "try:\n"
-        "    output_obj = main(**inputs_obj)\n"
-        "except TypeError:\n"
-        "    output_obj = main(inputs_obj)\n\n"
+        "signature = inspect.signature(main)\n"
+        "parameters = list(signature.parameters.values())\n"
+        "can_accept_kwargs = any(param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters)\n"
+        "positional_parameters = [\n"
+        "    param for param in parameters\n"
+        "    if param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)\n"
+        "]\n"
+        "keyword_parameters = [\n"
+        "    param for param in parameters\n"
+        "    if param.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)\n"
+        "]\n\n"
+        "if not parameters:\n"
+        "    output_obj = main()\n"
+        "elif len(positional_parameters) == 1 and len(keyword_parameters) == 1 and not can_accept_kwargs:\n"
+        "    output_obj = main(inputs_obj)\n"
+        "else:\n"
+        "    call_kwargs = {}\n"
+        "    for param in keyword_parameters:\n"
+        "        if param.name in inputs_obj:\n"
+        "            call_kwargs[param.name] = inputs_obj[param.name]\n"
+        "    if can_accept_kwargs:\n"
+        "        output_obj = main(**inputs_obj)\n"
+        "    elif call_kwargs:\n"
+        "        output_obj = main(**call_kwargs)\n"
+        "    else:\n"
+        "        output_obj = main(inputs_obj)\n\n"
         "output_json = json.dumps(output_obj, ensure_ascii=False, indent=4)\n"
         "print(f'<<RESULT>>{output_json}<<RESULT>>')\n"
     )
@@ -169,7 +199,7 @@ class QianzhiCodeSandbox:
             raise CodeSandboxError("Qianzhi sandbox service is unavailable")
         if response.status_code != 200:
             logger.warning("Sandbox bad status: url=%s status=%d body=%s", url, response.status_code, safe_log_preview(response.text))
-            raise CodeSandboxError(f"Qianzhi sandbox returned HTTP {response.status_code}: {response.text[:300]}")
+            raise CodeSandboxError(_build_http_error_message(response.status_code, response.text))
 
         try:
             response_data = response.json()
