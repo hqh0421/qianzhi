@@ -51,6 +51,18 @@ def _build_http_error_message(status_code: int, body: str) -> str:
     return f"Qianzhi sandbox returned HTTP {status_code}: {body_preview}"
 
 
+_SSL_CERT_INIT = """\
+import os as _os, ssl as _ssl
+for _p in ('/etc/ssl/certs/ca-certificates.crt', '/etc/ssl/cert.pem'):
+    if _os.path.isfile(_p):
+        _os.environ.setdefault('SSL_CERT_FILE', _p)
+        _os.environ.setdefault('REQUESTS_CA_BUNDLE', _p)
+        try: _ssl._DEFAULT_CERT_FILE = _p
+        except AttributeError: pass
+        break
+"""
+
+
 def _build_python_runner(code: str, input_data: dict[str, Any]) -> str:
     encoded_inputs = _encode_inputs(input_data)
     if "def main" not in code:
@@ -60,6 +72,7 @@ def _build_python_runner(code: str, input_data: dict[str, Any]) -> str:
             + "\n    return locals().get('result', locals().get('output'))\n"
         )
     return (
+        f"{_SSL_CERT_INIT}\n"
         f"{code}\n"
         "import json\n"
         "import inspect\n"
@@ -193,7 +206,7 @@ class QianzhiCodeSandbox:
         last_error: CodeSandboxError | None = None
         for attempt in range(1, SANDBOX_MAX_ATTEMPTS + 1):
             try:
-                async with httpx.AsyncClient(verify=settings.code_execution_ssl_verify, timeout=timeout) as client:
+                async with httpx.AsyncClient(verify=settings.code_execution_ssl_verify, timeout=timeout, trust_env=False) as client:
                     response = await client.post(url, json=payload, headers=headers)
             except httpx.TimeoutException as exc:
                 logger.warning("Sandbox request timeout: url=%s language=%s attempt=%d/%d error=%s", url, language, attempt, SANDBOX_MAX_ATTEMPTS, repr(exc))

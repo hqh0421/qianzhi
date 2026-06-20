@@ -203,7 +203,7 @@
 | template | ✅ 真实 | 模板渲染 |
 | variable | ✅ 真实 | 变量赋值 |
 | datetime | ✅ 真实 | 获取当前时间 |
-| code | 🔄 部分完成 | 已改为对接 Dify 开源 `langgenius/dify-sandbox` HTTP 服务；需要启动 sandbox 容器 |
+| code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务，已修复 Windows 代理/Docker DNS/SSL 证书三个阻塞问题，端到端执行通过 |
 | api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
 | classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
 | parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
@@ -1328,18 +1328,32 @@ NotImplementedError: [WinError 87] 参数不正确。
 
 ---
 
-## 2026-06-20：代码节点 Dify Sandbox
+## 2026-06-20：代码节点 Dify Sandbox（已端到端打通）
 
 | 项目 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| CodeNodeHandler 沙箱化 | 已完成 | P0 | code 节点不再默认在 FastAPI 主进程 `exec`，改为调用 `app.services.code_sandbox`。 |
-| Qianzhi sandbox HTTP client | 已完成 | P0 | 参考 Dify `CodeExecutor`，通过 `/v1/sandbox/run` + `X-Api-Key` 调用；项目内服务名统一为 `qianzhi-sandbox`，底层镜像复用 `langgenius/dify-sandbox`。 |
-| Python 执行 | 部分完成 | P0 | 按 Dify 方式包装 `main(...)` 入口，解析 `<<RESULT>>...<<RESULT>>` 输出。 |
-| JavaScript 执行 | 部分完成 | P0 | 按 Dify 方式包装 `function main(input)`，通过 sandbox `nodejs` 运行。 |
-| Docker Compose sandbox 服务 | 已完成 | P0 | `docker/docker-compose.yaml` 增加 `qianzhi-sandbox` 服务，api/worker 通过 `CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:8194` 调用。 |
-| 本机验证 | 已完成 | P0 | `qianzhi-sandbox` 已启动并映射 `localhost:8194`；Python `result=42` 和 JavaScript `hi42` 均通过 adapter 执行成功。 |
-| 输出 schema 校验 | 未完成 | P0 | 还未完整迁移 Dify CodeNode 的输出类型、长度、数字范围、深度校验。 |
-| 依赖安装/网络策略 | 未完成 | P1 | 需要按 Dify sandbox 的 `/dependencies`、`ENABLE_NETWORK`、代理/SSRF 策略继续收敛。 |
+| CodeNodeHandler 沙箱化 | ✅ 已完成 | P0 | code 节点不再在 FastAPI 主进程 `exec`，改为调用 `app.services.code_sandbox`。 |
+| Qianzhi sandbox HTTP client | ✅ 已完成 | P0 | 参考 Dify `CodeExecutor`，通过 `/v1/sandbox/run` + `X-Api-Key` 调用；底层镜像 `langgenius/dify-sandbox:0.2.12`。 |
+| Python 执行 | ✅ 已完成 | P0 | 按 Dify 方式包装 `main(...)` 入口，解析 `<<RESULT>>...<<RESULT>>` 输出。 |
+| JavaScript 执行 | 🔄 部分完成 | P0 | 按 Dify 方式包装 `function main(input)`，通过 sandbox `nodejs` 运行。 |
+| Docker Compose sandbox 服务 | ✅ 已完成 | P0 | `docker-compose.yaml` 增加 `qianzhi-sandbox` 服务，api/worker 通过 `CODE_EXECUTION_ENDPOINT` 调用。 |
+| 本机验证 | ✅ 已完成 | P0 | `qianzhi-sandbox` 已启动并映射 `localhost:8194`；Python `result=42` 和 JavaScript `hi42` 均通过 adapter 执行成功。 |
+| **Windows 代理绕过** | ✅ 已完成 | P0 | httpx 默认读取 Windows 系统代理（`127.0.0.1:12334`），导致沙箱请求 502；修复：`httpx.AsyncClient(trust_env=False)` + 默认端点改为 `127.0.0.1:8194`。 |
+| **Docker DNS 修复** | ✅ 已完成 | P0 | 沙箱容器无法解析外部域名（502/超时）；修复：docker-compose 添加 `dns: [8.8.8.8, 8.8.4.4, 114.114.114.114]`。 |
+| **SSL 证书 chroot 兼容** | ✅ 已完成 | P0 | Dify sandbox 用 chroot 隔离 Python，chroot 内缺少 `/usr/lib/ssl/cert.pem` 符号链接导致 HTTPS 失败；修复：`config.yaml` 增加 `python_lib_path` 包含 SSL 共享库 + 后端 runner 注入 `SSL_CERT_FILE` 环境变量。 |
+| 输出 schema 校验 | ❌ 未完成 | P0 | 还未完整迁移 Dify CodeNode 的输出类型、长度、数字范围、深度校验。 |
+| 预装常用 Python 库 | ❌ 未完成 | P1 | 沙箱仅内置 requests/httpx/Jinja2 等基础库，缺少 pandas/numpy/beautifulsoup4 等；需在 `/dependencies` 挂载 `requirements.txt`。 |
+| 依赖安装/网络策略 | ❌ 未完成 | P1 | 需要按 Dify sandbox 的 `/dependencies`、`ENABLE_NETWORK`、代理/SSRF 策略继续收敛。 |
+
+### 修复的关键问题链
+
+```
+用户工作流执行 code 节点 → httpx 连接 sandbox
+  → Windows 系统代理 (127.0.0.1:12334) 拦截 → 502（根因）
+  + Docker 容器 DNS 不通 → 外部请求超时
+  + chroot 内 SSL 证书缺失 → HTTPS 握手失败
+  → 三个问题叠加导致"HTTP 502 with empty body"
+```
 
 ## 2026-06-20：LLM Tool Calling + AutoLayout + 工具链闭环
 
