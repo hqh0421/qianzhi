@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import hashlib
 import json
 import re
 import time
@@ -17,6 +19,9 @@ from app.libs.logging import get_logger, safe_log_preview
 
 logger = get_logger("service.sandbox")
 RESULT_PATTERN = re.compile(r"<<RESULT>>(.*?)<<RESULT>>", re.DOTALL)
+SANDBOX_RETRYABLE_STATUS_CODES = {502, 503}
+SANDBOX_MAX_ATTEMPTS = 3
+SANDBOX_RETRY_DELAY_SECONDS = 0.25
 
 
 @dataclass
@@ -175,42 +180,54 @@ class QianzhiCodeSandbox:
             pool=None,
         )
         logger.info(
-            "Sandbox request: url=%s language=%s runnerCodeLen=%d network=%s timeout=(connect:%s read:%s write:%s)",
+            "Sandbox request: url=%s language=%s runnerCodeLen=%d runnerHash=%s network=%s timeout=(connect:%s read:%s write:%s)",
             url,
             language,
             len(code or ""),
+            hashlib.sha256((code or "").encode("utf-8")).hexdigest()[:16],
             settings.code_execution_enable_network,
             settings.code_execution_connect_timeout,
             settings.code_execution_read_timeout,
             settings.code_execution_write_timeout,
         )
-        try:
-            async with httpx.AsyncClient(verify=settings.code_execution_ssl_verify, timeout=timeout) as client:
-                response = await client.post(url, json=payload, headers=headers)
-        except httpx.TimeoutException as exc:
-            logger.warning("Sandbox request timeout: url=%s language=%s error=%s", url, language, repr(exc))
-            raise CodeSandboxError("Qianzhi sandbox request timed out") from exc
-        except httpx.HTTPError as exc:
-            logger.warning("Sandbox request http error: url=%s language=%s error=%s", url, language, repr(exc))
-            raise CodeSandboxError(f"Cannot connect to Qianzhi sandbox service: {exc}") from exc
+        last_error: CodeSandboxError | None = None
+        for attempt in range(1, SANDBOX_MAX_ATTEMPTS + 1):
+            try:
+                async with httpx.AsyncClient(verify=settings.code_execution_ssl_verify, timeout=timeout) as client:
+                    response = await client.post(url, json=payload, headers=headers)
+            except httpx.TimeoutException as exc:
+                logger.warning("Sandbox request timeout: url=%s language=%s attempt=%d/%d error=%s", url, language, attempt, SANDBOX_MAX_ATTEMPTS, repr(exc))
+                last_error = CodeSandboxError("Qianzhi sandbox request timed out")
+            except httpx.HTTPError as exc:
+                logger.warning("Sandbox request http error: url=%s language=%s attempt=%d/%d error=%s", url, language, attempt, SANDBOX_MAX_ATTEMPTS, repr(exc))
+                last_error = CodeSandboxError(f"Cannot connect to Qianzhi sandbox service: {exc}")
+            else:
+                if response.status_code == 200:
+                    try:
+                        response_data = response.json()
+                    except ValueError as exc:
+                        logger.warning("Sandbox invalid json: url=%s status=%d body=%s", url, response.status_code, safe_log_preview(response.text))
+                        raise CodeSandboxError("Qianzhi sandbox returned invalid JSON") from exc
 
-        if response.status_code == 503:
-            logger.warning("Sandbox unavailable: url=%s status=503 body=%s", url, safe_log_preview(response.text))
-            raise CodeSandboxError("Qianzhi sandbox service is unavailable")
-        if response.status_code != 200:
-            logger.warning("Sandbox bad status: url=%s status=%d body=%s", url, response.status_code, safe_log_preview(response.text))
-            raise CodeSandboxError(_build_http_error_message(response.status_code, response.text))
+                    if response_data.get("code") != 0:
+                        logger.warning("Sandbox execution rejected: url=%s response=%s", url, safe_log_preview(response_data))
+                        raise CodeSandboxError(str(response_data.get("message") or "Qianzhi sandbox execution failed"))
+                    return response_data
 
-        try:
-            response_data = response.json()
-        except ValueError as exc:
-            logger.warning("Sandbox invalid json: url=%s status=%d body=%s", url, response.status_code, safe_log_preview(response.text))
-            raise CodeSandboxError("Qianzhi sandbox returned invalid JSON") from exc
+                if response.status_code == 503:
+                    logger.warning("Sandbox unavailable: url=%s status=503 attempt=%d/%d body=%s", url, attempt, SANDBOX_MAX_ATTEMPTS, safe_log_preview(response.text))
+                    last_error = CodeSandboxError("Qianzhi sandbox service is unavailable")
+                else:
+                    logger.warning("Sandbox bad status: url=%s status=%d attempt=%d/%d body=%s", url, response.status_code, attempt, SANDBOX_MAX_ATTEMPTS, safe_log_preview(response.text))
+                    last_error = CodeSandboxError(_build_http_error_message(response.status_code, response.text))
 
-        if response_data.get("code") != 0:
-            logger.warning("Sandbox execution rejected: url=%s response=%s", url, safe_log_preview(response_data))
-            raise CodeSandboxError(str(response_data.get("message") or "Qianzhi sandbox execution failed"))
-        return response_data
+                if response.status_code not in SANDBOX_RETRYABLE_STATUS_CODES:
+                    raise last_error
+
+            if attempt < SANDBOX_MAX_ATTEMPTS:
+                await asyncio.sleep(SANDBOX_RETRY_DELAY_SECONDS * attempt)
+
+        raise last_error or CodeSandboxError("Qianzhi sandbox request failed")
 
     def _parse_result(self, stdout: str) -> Any:
         match = RESULT_PATTERN.search(stdout)
