@@ -58,7 +58,7 @@ class WorkflowEdge(Base):
 
     __tablename__ = "workflow_edges"
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
     workflow_id: Mapped[str] = mapped_column(String(64), ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
     source_node_id: Mapped[str] = mapped_column(String(64))
     target_node_id: Mapped[str] = mapped_column(String(64))

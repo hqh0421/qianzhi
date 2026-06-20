@@ -75,7 +75,7 @@ CREATE INDEX IF NOT EXISTS idx_workflow_nodes_workflow_id ON workflow_nodes(work
 -- 工作流边表（后续 DAG 升级用）
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS workflow_edges (
-    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    id              VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
     source_node_id  VARCHAR(64)   NOT NULL,
     target_node_id  VARCHAR(64)   NOT NULL,

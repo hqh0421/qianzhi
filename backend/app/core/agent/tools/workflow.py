@@ -86,6 +86,13 @@ def _find_node(workflow: dict[str, Any], node_id: str) -> dict[str, Any]:
     raise ValueError(f"节点 {node_id} 不存在")
 
 
+def _edge_id(source: str, target: str) -> str:
+    """生成短 edge ID（hash 截断，保证 <= 64 字符）。"""
+    raw = f"{source}:{target}"
+    h = hashlib.sha1(raw.encode()).hexdigest()[:12]
+    return f"e_{h}"
+
+
 def _validate_workflow_definition(workflow: dict[str, Any]) -> None:
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
@@ -240,12 +247,12 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
         # 添加 predecessor→新节点 和 新节点→end
         for pred in predecessors:
             workflow["edges"].append({
-                "id": f"e_{pred}_{node_id}",
+                "id": _edge_id(pred, node_id),
                 "source": pred,
                 "target": node_id,
             })
         workflow["edges"].append({
-            "id": f"e_{node_id}_{end_node['id']}",
+            "id": _edge_id(node_id, end_node["id"]),
             "source": node_id,
             "target": end_node["id"],
         })
@@ -253,7 +260,7 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
         # starter 节点：连接到 end（如果没有其他节点的话）
         if end_node and not any(e["source"] == node_id for e in workflow.get("edges", [])):
             workflow["edges"].append({
-                "id": f"e_{node_id}_{end_node['id']}",
+                "id": _edge_id(node_id, end_node["id"]),
                 "source": node_id,
                 "target": end_node["id"],
             })
