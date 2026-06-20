@@ -1,4 +1,4 @@
-﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -104,6 +104,7 @@ export default function HomePage() {
     terminalTab, setTerminalTab,
     workflowInput, setWorkflowInput,
     workflows, setWorkflows,
+    lastRunPath,
     loadWorkflowRuns,
     loadWorkflowRunDetail,
     runWorkflow: execRunWorkflow,
@@ -182,19 +183,22 @@ export default function HomePage() {
       return
     }
 
-    // 构建 stepStatusMap：nodeId -> status
-    const stepStatusMap: Record<string, string> = {}
-    if (workflowRun?.steps) {
-      for (const step of workflowRun.steps) {
-        stepStatusMap[step.nodeId] = step.status
-      }
-    }
     // 如果正在运行，所有节点显示 running
     const isRunning = isRunningWorkflow || isRunningNode
 
     const nodes: Node[] = workflow.nodes.map((node) => {
       const blockType = toBlockType(node.type)
       const block = getBlock(blockType)
+      // 对齐 Sim：优先用 lastRunPath（执行完后持久保持），running 时覆盖
+      const lastStatus = lastRunPath.get(node.id)
+      let stepStatus: 'succeeded' | 'failed' | 'running' | null = null
+      if (isRunning) {
+        stepStatus = 'running'
+      } else if (lastStatus === 'success') {
+        stepStatus = 'succeeded'
+      } else if (lastStatus === 'error') {
+        stepStatus = 'failed'
+      }
       return {
         id: node.id,
         type: 'workflow-block',
@@ -206,7 +210,7 @@ export default function HomePage() {
           icon: block?.icon ?? 'brain',
           subBlockValues: node.config,
           enabled: true,
-          stepStatus: isRunning ? 'running' as const : (stepStatusMap[node.id] as 'succeeded' | 'failed' | 'skipped' | null) || null,
+          stepStatus,
         },
       }
     })
@@ -247,7 +251,7 @@ export default function HomePage() {
     if (nodesChanged || edgesChanged) {
       loadFromSnapshot(nodes, edges)
     }
-  }, [loadFromSnapshot, setWorkflowName, workflow, workflowRun, isRunningWorkflow, isRunningNode])
+  }, [loadFromSnapshot, setWorkflowName, workflow, isRunningWorkflow, isRunningNode, lastRunPath])
 
   useEffect(() => {
     if (!workflow || !autoSave) return

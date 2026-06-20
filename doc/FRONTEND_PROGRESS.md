@@ -1,4 +1,4 @@
-﻿﻿﻿﻿# 千智前端开发进度台账
+﻿﻿﻿﻿﻿﻿﻿﻿﻿# 千智前端开发进度台账
 
 更新时间：2026-06-18
 参考项目：Sim（GitHub）、Dify（GitHub）
@@ -205,7 +205,7 @@
 | toastStore | ✅ 已完成 | — | 全局通知 |
 | conversationStore | ✅ 已完成 | — | 对话消息管理 |
 | page.tsx 组件化 | ✅ 已完成 | — | 从 2000 行拆到 ~400 行 |
-| executionStore | ✅ 已完成 | — | 运行状态、workflowRun、isRunning、workflowError、terminalTab、workflowInput + runWorkflow/runSelectedNode API 逻辑 |
+| executionStore | ✅ 已完成 | — | 运行状态 + lastRunPath/lastRunEdges（对齐 Sim 持久着色）+ runWorkflow/runSelectedNode + buildRunPath |
 | copilotStore | 未完成 | P1 | Copilot 输入、生成状态、会话历史 |
 | uiStore | 未完成 | P1 | 面板折叠、菜单状态 |
 | page.tsx useState 迁移 | ✅ 已完成 | — | 运行相关状态迁到 executionStore，page.tsx 从 ~754 行减到 ~700 行 |
@@ -308,7 +308,8 @@
 | canvasStore | `stores/canvas.ts` | 手/框选模式 |
 | toastStore | `stores/toast.ts` | 全局通知 |
 | conversationStore | `stores/conversation.ts` | 对话消息管理 + workflow 上下文 |
-| executionStore | `stores/execution.ts` | 运行状态、workflowRun、isRunning、API 调用 |
+| executionStore | `stores/execution.ts` | 运行状态 + lastRunPath + API 调用 |
+| idb（工具） | `lib/idb.ts` | 轻量 IndexedDB 封装，预留日志持久化 |
 
 ---
 
@@ -463,3 +464,31 @@
 | WorkflowDiff 结果摘要 | 已完成 | P0 | 助手会汇总新增、更新、删除节点和连线，方便用户确认修改结果。 |
 | 画布同步刷新 | 已完成 | P0 | 工作流节点标题、配置或连线变化后会重新同步 React Flow 画布，修复后端已返回新 workflow 但前端不更新的问题。 |
 | 继续优化项 | 未完成 | P1 | 工具过程后续需要做成更接近 Sim 的流式步骤、局部高亮和可回滚确认。 |
+
+## 2026-06-19：执行状态管理对齐 Sim
+
+### 调研结论（基于 Dify / Sim 源码分析）
+- **Dify**：执行状态纯内存 Zustand，刷新清空；运行历史 PostgreSQL；前端几乎不用 localStorage
+- **Sim**：执行状态纯内存 Zustand + Map<workflowId> 隔离；`lastRunPath`/`lastRunEdges` 执行完后持久保持节点着色；IndexedDB 持久化 terminal console 和 undo-redo；`workflow_execution_snapshots` 表保存执行时工作流定义快照
+
+### 本轮完成
+1. **executionStore 升级**（FP-7）
+   - 新增 `lastRunPath: Map<string, 'success' | 'error'>` — 每个节点的执行结果
+   - 新增 `lastRunEdges: Map<string, 'success' | 'error'>` — 每条连线的执行结果
+   - 新增 `buildRunPath()` — 从 workflowRun.steps 构建结果 Map
+   - `runWorkflow`/`runSelectedNode` 执行完后自动构建 lastRunPath
+   - `loadWorkflowRuns` 加载最近一次执行时同步恢复 lastRunPath
+   - `loadWorkflowRunDetail` 加载历史记录时恢复 lastRunPath
+   - 新增 `clearRunPath()` 清除方法
+2. **节点着色对齐 Sim**（FP-5）
+   - page.tsx useEffect 用 `lastRunPath` 替代临时 `stepStatusMap`
+   - 执行完后节点颜色持续保持（成功=绿、失败=红），刷新页面后从 DB 恢复
+   - `lastRunPath` 加入 useEffect 依赖，状态变化时自动重渲染
+3. **新增 idb.ts 工具**（为后续 IndexedDB 持久化预留）
+   - 轻量 IndexedDB 封装（get/set/del），无外部依赖
+
+### 后续待实现
+- IndexedDB 持久化终端日志（需前端实时 console 输出支持，当前日志由后端 DB 管理）
+- Workflow Execution Snapshot（后端保存执行时工作流定义快照）
+- 连线执行结果着色（自定义 Edge 组件）
+- 多工作流并发执行隔离

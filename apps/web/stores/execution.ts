@@ -1,6 +1,8 @@
 /**
  * Execution Store（运行状态管理）。
- * 从 page.tsx 迁移出来，管理工作流执行状态、运行记录、日志 Tab 等。
+ * 对齐 Sim 的执行状态管理：
+ * - lastRunPath / lastRunEdges：执行完成后记录每个节点/连线的结果，刷新后仍保持着色
+ * - loadWorkflowRunDetail：加载历史运行记录时也恢复节点着色
  */
 
 import { create } from 'zustand'
@@ -29,6 +31,25 @@ function getCaughtErrorMessage(error: unknown, fallback: string) {
   return fallback
 }
 
+// ── 对齐 Sim：从运行步骤构建节点/连线执行结果 Map ──
+type BlockRunStatus = 'success' | 'error'
+type EdgeRunStatus = 'success' | 'error'
+
+function buildRunPath(
+  steps: WorkflowRun['steps'],
+): { blockPath: Map<string, BlockRunStatus>; edgePath: Map<string, EdgeRunStatus> } {
+  const blockPath = new Map<string, BlockRunStatus>()
+  const edgePath = new Map<string, EdgeRunStatus>()
+  for (const step of steps) {
+    if (step.status === 'succeeded') {
+      blockPath.set(step.nodeId, 'success')
+    } else if (step.status === 'failed' || step.status === 'skipped') {
+      blockPath.set(step.nodeId, 'error')
+    }
+  }
+  return { blockPath, edgePath }
+}
+
 type TerminalTab = 'logs' | 'output' | 'input'
 
 interface ExecutionState {
@@ -43,6 +64,10 @@ interface ExecutionState {
   terminalTab: TerminalTab
   workflowInput: string
 
+  // ── 对齐 Sim：上次运行结果，刷新后仍保持节点着色 ──
+  lastRunPath: Map<string, BlockRunStatus>
+  lastRunEdges: Map<string, EdgeRunStatus>
+
   // Actions — State setters
   setWorkflow: (workflow: WorkflowDefinition | null) => void
   setWorkflowRuns: (runs: WorkflowRun[]) => void
@@ -54,6 +79,7 @@ interface ExecutionState {
   setTerminalTab: (tab: TerminalTab) => void
   setWorkflowInput: (input: string) => void
   clearError: () => void
+  clearRunPath: () => void
 
   // Actions — Workflow list (local, synced to page.tsx)
   workflows: WorkflowDefinition[]
@@ -80,6 +106,8 @@ export const useExecutionStore = create<ExecutionState>()(
       terminalTab: 'logs',
       workflowInput: '客户来源=官网表单；意向阈值=高；通知人=销售主管',
       workflows: [],
+      lastRunPath: new Map(),
+      lastRunEdges: new Map(),
 
       // ── Setters ──
       setWorkflow: (workflow) => set({ workflow }),
@@ -92,6 +120,7 @@ export const useExecutionStore = create<ExecutionState>()(
       setTerminalTab: (terminalTab) => set({ terminalTab }),
       setWorkflowInput: (workflowInput) => set({ workflowInput }),
       clearError: () => set({ workflowError: '' }),
+      clearRunPath: () => set({ lastRunPath: new Map(), lastRunEdges: new Map() }),
       setWorkflows: (workflows) => {
         if (typeof workflows === 'function') {
           set((state) => ({ workflows: workflows(state.workflows) }))
@@ -106,16 +135,25 @@ export const useExecutionStore = create<ExecutionState>()(
           const runs = await fetchWorkflowRuns(workflowId)
           set({ workflowRuns: runs })
           if (runs.length) {
-            set((state) => ({
-              selectedRunId: state.selectedRunId && runs.some((r) => r.id === state.selectedRunId)
+            const latest = runs[0]
+            set((state) => {
+              const newSelectedId = state.selectedRunId && runs.some((r) => r.id === state.selectedRunId)
                 ? state.selectedRunId
-                : runs[0].id,
-              workflowRun: state.workflowRun && runs.some((r) => r.id === state.workflowRun!.id)
+                : latest.id
+              const newRun = state.workflowRun && runs.some((r) => r.id === state.workflowRun!.id)
                 ? state.workflowRun
-                : runs[0],
-            }))
+                : latest
+              // 对齐 Sim：加载最近一次执行的 lastRunPath
+              const { blockPath, edgePath } = buildRunPath(newRun.steps || [])
+              return {
+                selectedRunId: newSelectedId,
+                workflowRun: newRun,
+                lastRunPath: blockPath,
+                lastRunEdges: edgePath,
+              }
+            })
           } else {
-            set({ selectedRunId: null, workflowRun: null })
+            set({ selectedRunId: null, workflowRun: null, lastRunPath: new Map(), lastRunEdges: new Map() })
           }
         } catch (e) {
           set({ workflowError: e instanceof Error ? e.message : '获取运行记录失败' })
@@ -127,10 +165,14 @@ export const useExecutionStore = create<ExecutionState>()(
         try {
           const detail: WorkflowRunDetail = await fetchWorkflowRunDetail(runId)
           const run: WorkflowRun = { ...detail.run, steps: detail.steps }
+          // 对齐 Sim：加载历史运行记录时恢复节点着色
+          const { blockPath, edgePath } = buildRunPath(detail.steps)
           set((state) => ({
             selectedRunId: runId,
             workflowRun: run,
             workflowRuns: state.workflowRuns.map((item) => (item.id === run.id ? run : item)),
+            lastRunPath: blockPath,
+            lastRunEdges: edgePath,
           }))
         } catch (e) {
           set({ workflowError: e instanceof Error ? e.message : '获取运行详情失败' })
@@ -151,10 +193,14 @@ export const useExecutionStore = create<ExecutionState>()(
           })
           const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
           if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, '运行工作流失败'))
+          // 对齐 Sim：执行完成后构建 lastRunPath
+          const { blockPath, edgePath } = buildRunPath(data.run.steps || [])
           set((state) => ({
             workflowRun: data.run!,
             selectedRunId: data.run!.id,
             workflowRuns: [data.run!, ...state.workflowRuns.filter((r) => r.id !== data.run!.id)],
+            lastRunPath: blockPath,
+            lastRunEdges: edgePath,
           }))
           void get().loadWorkflowRuns(workflow.id)
         } catch (e) {
@@ -169,11 +215,7 @@ export const useExecutionStore = create<ExecutionState>()(
         const { workflow, workflowInput } = get()
         if (!workflow || !selectedNodeId) return
         beforeRun?.()
-        set({
-          terminalTab: 'logs',
-          workflowError: '',
-          isRunningNode: true,
-        })
+        set({ terminalTab: 'logs', workflowError: '', isRunningNode: true })
         try {
           await saveWorkflowState()
           const res = await fetch('/api/v1/workflows/run', {
@@ -185,10 +227,14 @@ export const useExecutionStore = create<ExecutionState>()(
           if (!res.ok || !data.run) {
             throw new Error(getApiErrorMessage(data, `${mode === 'debug' ? '调试' : '执行'}节点失败`))
           }
+          // 对齐 Sim：执行完成后构建 lastRunPath
+          const { blockPath, edgePath } = buildRunPath(data.run.steps || [])
           set((state) => ({
             workflowRun: data.run!,
             selectedRunId: data.run!.id,
             workflowRuns: [data.run!, ...state.workflowRuns.filter((r) => r.id !== data.run!.id)],
+            lastRunPath: blockPath,
+            lastRunEdges: edgePath,
           }))
           void get().loadWorkflowRuns(workflow.id)
           if (mode === 'debug') set({ terminalTab: 'output' })
