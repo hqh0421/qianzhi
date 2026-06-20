@@ -31,13 +31,21 @@ class StartNodeHandler(BaseNodeHandler):
     node_type = "starter"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        import json as _json
         config = self.config(context)
         starter_variables = config.get("variables", [])
+        result: dict[str, Any] = {}
         if isinstance(starter_variables, list):
             for item in starter_variables:
                 if isinstance(item, dict) and item.get("id"):
-                    context.variables[str(item["id"])] = context.user_input
-        return NodeExecutionResult(output=f"收到输入：{context.user_input}")
+                    var_id = str(item["id"])
+                    # 优先用用户输入，没有则用 defaultValue
+                    value = context.user_input or item.get("defaultValue", "")
+                    context.variables[var_id] = value
+                    result[var_id] = value
+        # 输出结构化 JSON，下游节点可通过 {{starter.output}} 引用
+        output = _json.dumps(result, ensure_ascii=False) if result else context.user_input
+        return NodeExecutionResult(output=output)
 
 
 class WebhookNodeHandler(StartNodeHandler):
