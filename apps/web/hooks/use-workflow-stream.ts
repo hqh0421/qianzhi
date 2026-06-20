@@ -56,6 +56,9 @@ interface ExecutionCompletedData {
     status: string
     output: string
     durationMs: number
+    inputs?: Record<string, unknown>
+    outputs?: Record<string, unknown>
+    error?: string
   }>
 }
 
@@ -209,9 +212,9 @@ export function useWorkflowStream() {
                 status: s.status,
                 output: s.output,
                 durationMs: s.durationMs,
-                inputs: {},
-                outputs: {},
-                error: s.status === 'failed' ? s.output : '',
+                inputs: s.inputs || {},
+                outputs: s.outputs || {},
+                error: s.error || '',
               })),
             }
             store.setWorkflowRun(run as any)

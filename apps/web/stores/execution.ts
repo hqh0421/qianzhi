@@ -34,6 +34,13 @@ function getCaughtErrorMessage(error: unknown, fallback: string) {
 // ── 对齐 Sim：从运行步骤构建节点/连线执行结果 Map ──
 type BlockRunStatus = 'running' | 'success' | 'error'
 type EdgeRunStatus = 'success' | 'error'
+type WorkflowInputValues = Record<string, string>
+
+function serializeWorkflowInput(values: WorkflowInputValues) {
+  return Object.entries(values)
+    .map(([key, value]) => `${key}=${(value || '').trim()}`)
+    .join('；')
+}
 
 function buildRunPath(
   steps: WorkflowRun['steps'],
@@ -62,7 +69,7 @@ interface ExecutionState {
   isRunningNode: boolean
   workflowError: string
   terminalTab: TerminalTab
-  workflowInput: string
+  workflowInput: WorkflowInputValues
 
   // ── 对齐 Sim：上次运行结果，刷新后仍保持节点着色 ──
   lastRunPath: Map<string, BlockRunStatus>
@@ -77,7 +84,7 @@ interface ExecutionState {
   setIsRunningNode: (v: boolean) => void
   setWorkflowError: (error: string) => void
   setTerminalTab: (tab: TerminalTab) => void
-  setWorkflowInput: (input: string) => void
+  setWorkflowInput: (input: WorkflowInputValues) => void
   clearError: () => void
   clearRunPath: () => void
 
@@ -104,7 +111,7 @@ export const useExecutionStore = create<ExecutionState>()(
       isRunningNode: false,
       workflowError: '',
       terminalTab: 'logs',
-      workflowInput: '客户来源=官网表单；意向阈值=高；通知人=销售主管',
+      workflowInput: {},
       workflows: [],
       lastRunPath: new Map(),
       lastRunEdges: new Map(),
@@ -189,7 +196,7 @@ export const useExecutionStore = create<ExecutionState>()(
           const res = await fetch('/api/v1/workflows/run', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workflowId: workflow.id, input: workflowInput }),
+            body: JSON.stringify({ workflowId: workflow.id, input: serializeWorkflowInput(workflowInput) }),
           })
           const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
           if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, '运行工作流失败'))
@@ -221,7 +228,7 @@ export const useExecutionStore = create<ExecutionState>()(
           const res = await fetch('/api/v1/workflows/run', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workflowId: workflow.id, input: workflowInput, nodeId: selectedNodeId }),
+            body: JSON.stringify({ workflowId: workflow.id, input: serializeWorkflowInput(workflowInput), nodeId: selectedNodeId }),
           })
           const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
           if (!res.ok || !data.run) {

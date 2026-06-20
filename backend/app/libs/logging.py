@@ -39,6 +39,10 @@ MAX_BYTES = 10 * 1024 * 1024
 BACKUP_COUNT = 5
 
 
+def beijing_timestamp() -> str:
+    return datetime.now(TZ_BEIJING).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
+
 class ColorFormatter(logging.Formatter):
     """带颜色的控制台格式。"""
 
@@ -54,7 +58,7 @@ class ColorFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         color = self.COLORS.get(record.levelname, "")
         reset = self.RESET
-        timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        timestamp = beijing_timestamp()
         module = record.name.split(".")[-1]
         line = record.lineno
         msg = record.getMessage()
@@ -67,7 +71,7 @@ class FileFormatter(logging.Formatter):
     """文件格式（无颜色，含完整模块路径）。"""
 
     def format(self, record: logging.LogRecord) -> str:
-        timestamp = datetime.now(TZ_BEIJING).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        timestamp = beijing_timestamp()
         msg = record.getMessage()
         if record.exc_info and record.exc_info[1]:
             msg += f"\n{self.formatException(record.exc_info)}"

@@ -25,15 +25,14 @@ from app.core.nodes.handlers import (
     NotifyNodeHandler,
     ParallelNodeHandler,
     ParamExtractNodeHandler,
-    StartNodeHandler,
     SubflowNodeHandler,
     TemplateNodeHandler,
     ToolNodeHandler,
     VarAggNodeHandler,
     VariableNodeHandler,
     WeatherNodeHandler,
-    WebhookNodeHandler,
 )
+from app.core.nodes.start_handlers import PatchedStartNodeHandler, PatchedWebhookNodeHandler
 
 
 class NodeRegistry:
@@ -72,8 +71,8 @@ class NodeRegistry:
 def create_default_node_registry() -> NodeRegistry:
     registry = NodeRegistry()
     handlers: list[NodeHandler] = [
-        StartNodeHandler(),
-        WebhookNodeHandler(),
+        PatchedStartNodeHandler(),
+        PatchedWebhookNodeHandler(),
         EndNodeHandler(),
         ConditionNodeHandler(),
         LoopNodeHandler(),

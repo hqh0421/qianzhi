@@ -50,6 +50,8 @@ async def _execute_with_streaming(
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
+    workflow = workflow_service._repair_missing_branch_handles(workflow)
+
     logger.info(
         "Stream execution workflow loaded: execution=%s workflow=%s name=%s nodes=%d edges=%d target=%s inputLen=%d",
         execution_id,
@@ -61,13 +63,13 @@ async def _execute_with_streaming(
         len(input_text or ""),
     )
     input_text = input_text or ""
-    variables: dict[str, object] = {}
+    variables = workflow_service.build_initial_variables(input_text)
     for part in input_text.split("；"):
         if "=" in part:
             k, v = part.split("=", 1)
             variables[k.strip()] = v.strip()
 
-    plan = build_runnable_plan(workflow)
+    plan = build_runnable_plan(workflow, target_node_id)
     registry = create_default_node_registry()
     step_outputs: dict[str, object] = {}
     steps = []
@@ -220,9 +222,12 @@ async def _execute_with_streaming(
             }))
             break
 
-        for edge in plan.outgoing_edges.get(node_id, []):
-            if edge["sourceHandle"] in (result.get("selectedHandles") or ["default"]):
-                active_edge_ids.add(edge["id"])
+        workflow_service._activate_outgoing_edges(
+            node_id,
+            plan.outgoing_edges,
+            active_edge_ids,
+            result.get("selectedHandles"),
+        )
 
         steps.append({
             "nodeId": node_id, "title": node_title, "type": node["type"],

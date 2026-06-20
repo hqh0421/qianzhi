@@ -240,6 +240,32 @@ def _repair_missing_branch_handles(workflow: dict) -> dict:
     return workflow
 
 
+def build_initial_variables(input_text: str) -> dict[str, object]:
+    normalized_input = input_text or ""
+    variables: dict[str, object] = {
+        "input": normalized_input,
+        "query": normalized_input,
+    }
+
+    for part in re.split(r"[;\n；]+", normalized_input):
+        item = part.strip()
+        if not item:
+            continue
+        if "=" in item:
+            key, value = item.split("=", 1)
+        elif ":" in item:
+            key, value = item.split(":", 1)
+        elif "：" in item:
+            key, value = item.split("：", 1)
+        else:
+            continue
+        key = key.strip()
+        value = value.strip()
+        if key:
+            variables[key] = value
+    return variables
+
+
 def make_workflow_error_message(error: Exception) -> str:
     """Return a user-facing workflow execution error message."""
     message = str(error)
@@ -621,7 +647,7 @@ async def _run_workflow_with_slot(
     started_at = time.time()
     steps = []
     step_outputs: dict[str, str] = {}
-    variables: dict[str, object] = {"input": input_text, "query": input_text}
+    variables = build_initial_variables(input_text)
     total_tokens = 0
 
     registry = create_default_node_registry()
@@ -978,7 +1004,15 @@ def _render_template(template: object, user_input: str, step_outputs: dict[str, 
         **variables,
     }
     for node_id, output in step_outputs.items():
-        context[node_id] = {"output": output}
+        node_context: dict[str, object] = {"output": output}
+        if isinstance(output, str):
+            try:
+                parsed_output = json.loads(output)
+            except Exception:
+                parsed_output = None
+            if isinstance(parsed_output, dict):
+                node_context.update(parsed_output)
+        context[node_id] = node_context
 
     def replace(match: re.Match[str]) -> str:
         path = match.group(1).strip()

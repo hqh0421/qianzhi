@@ -57,6 +57,15 @@ export type WorkflowNode = {
   data?: Record<string, unknown>
 }
 
+export type WorkflowStarterVariable = {
+  id: string
+  type: string
+  label: string
+  required?: boolean
+  defaultValue?: string
+  options?: string[]
+}
+
 export type WorkflowEdge = {
   id: string
   source: string
