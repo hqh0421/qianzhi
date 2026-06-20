@@ -183,6 +183,7 @@ export function TerminalPanel({
   workflowRuns,
   onTerminalTabChange,
   onWorkflowInputChange,
+  onClearLogs,
 }: {
   terminalTab: TerminalTab
   workflowInput: string
@@ -192,6 +193,7 @@ export function TerminalPanel({
   onTerminalTabChange: (tab: TerminalTab) => void
   onWorkflowInputChange: (value: string) => void
   onSelectRun: (runId: string) => void
+  onClearLogs?: () => void
 }) {
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<DetailTab>('output')
@@ -296,7 +298,7 @@ export function TerminalPanel({
           >
             <Search size={16} />
           </button>
-          <button title="清空" type="button"><Trash2 size={16} /></button>
+          <button onClick={() => { setSelectedStepKey(null); onClearLogs?.() }} title="清空" type="button"><Trash2 size={16} /></button>
           <button title="导出" type="button"><Upload size={16} /></button>
           <button title="更多" type="button"><MoreHorizontal size={16} /></button>
           <button title="收起" type="button"><ChevronDown size={16} /></button>

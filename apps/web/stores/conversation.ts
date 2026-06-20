@@ -26,6 +26,7 @@ interface ConversationStore {
 
   addUserMessage: (content: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
+  updateLastAssistantMessage: (content: string) => void
   setWorkflowContext: (workflowId: string | null, conversationId?: string | null) => void
   setGenerating: (v: boolean) => void
   clear: () => void
@@ -60,6 +61,19 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       metadata: meta?.metadata,
     }
     set({ messages: [...get().messages, msg] })
+  },
+
+  updateLastAssistantMessage: (content) => {
+    const messages = get().messages
+    const lastIdx = messages.length - 1
+    if (lastIdx >= 0 && messages[lastIdx].role === 'assistant') {
+      const updated = [...messages]
+      updated[lastIdx] = { ...updated[lastIdx], content }
+      set({ messages: updated })
+    } else {
+      const msg: Message = { id: `msg-${++msgId}`, role: 'assistant', content, timestamp: Date.now() }
+      set({ messages: [...messages, msg] })
+    }
   },
 
   setWorkflowContext: (workflowId, conversationId) => {

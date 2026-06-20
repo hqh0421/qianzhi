@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -28,6 +28,7 @@ import type { WorkflowDefinition } from '@/lib/workflows'
 import { editWorkflowWithCopilot } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
+import { useGenerateStream } from '@/hooks/use-generate-stream'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
@@ -114,6 +115,7 @@ export default function HomePage() {
 
   // ── SSE 流式执行（对齐 Sim useExecutionStream） ──
   const { execute: executeStream } = useWorkflowStream()
+  const { generate: generateStream } = useGenerateStream()
 
   // ── Local state (kept in page.tsx) ──
   const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
@@ -254,6 +256,7 @@ export default function HomePage() {
     lastSyncTimeRef.current = Date.now()
     setWorkflowName(workflow.name)
 
+    console.log('[page] useEffect workflow sync:', { nodesCount: nodes.length, edgesCount: edges.length, nodesChanged, edgesChanged, workflowName: workflow?.name })
     if (nodesChanged || edgesChanged) {
       loadFromSnapshot(nodes, edges)
     }
@@ -357,10 +360,11 @@ export default function HomePage() {
     setWorkflowError('')
     setWorkflowRun(null)
     setWorkflowPrompt('')
+    let isStreamingPath = false
     try {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 120000)
-      if (currentWorkflow) {
+      if (currentWorkflow && currentWorkflow.nodes.length > 0) {
         await saveWorkflowState()
         const result = await editWorkflowWithCopilot(currentWorkflow.id, prompt, {
           conversationId: currentConversationId,
@@ -380,29 +384,35 @@ export default function HomePage() {
         })
         void loadWorkflowRuns(currentWorkflow.id)
       } else {
-        const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
-        const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt }),
-          signal: controller.signal,
-        })
+        // SSE 流式生成：工作流立即上画布，对话文本逐块推送
+        isStreamingPath = true
         clearTimeout(timeout)
-        const text = await res.text()
-        let data: { workflow?: WorkflowDefinition; error?: string }
-        try { data = JSON.parse(text) } catch { throw new Error(`服务响应异常 (${res.status})`) }
-        if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
-        setWorkflow(data.workflow)
-        setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
-        conversation.setWorkflowContext(data.workflow.id, null)
-        conversation.addAssistantMessage(`已为你生成「${data.workflow.name}」，包含 ${data.workflow.nodes.length} 个节点。你可以继续让我修改或补充。`)
+        let streamedText = ''
+        await generateStream(prompt, {
+          onWorkflow: (wf) => {
+            // 先添加空的 assistant 消息，后续 chunk 逐块更新
+            conversation.addAssistantMessage('')
+            setTimeout(() => setActiveModule('workflow'), 300)
+          },
+          onChunk: (text) => {
+            streamedText += text
+            conversation.updateLastAssistantMessage(streamedText)
+          },
+          onError: (err) => {
+            conversation.addAssistantMessage(`抱歉，${err}`)
+          },
+        })
+        return
       }
     } catch (e) {
       const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
       setWorkflowError(errMsg)
       conversation.addAssistantMessage(`抱歉，${errMsg}`)
     } finally {
-      setIsGeneratingWorkflow(false)
-      conversation.setGenerating(false)
+      if (!isStreamingPath) {
+        setIsGeneratingWorkflow(false)
+        conversation.setGenerating(false)
+      }
     }
   }
 
@@ -420,36 +430,26 @@ export default function HomePage() {
     const conversation = useConversationStore.getState()
     conversation.addUserMessage(prompt)
     conversation.setGenerating(true)
-    setIsGeneratingWorkflow(true)
     setWorkflowError('')
     setWorkflowPrompt('')
-    try {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 120000)
-      const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
-      const res = await fetch(`${apiBase}/api/v1/workflows/generate`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
-        signal: controller.signal,
-      })
-      clearTimeout(timeout)
-      const text = await res.text()
-      let data: { workflow?: WorkflowDefinition; error?: string }
-      try { data = JSON.parse(text) } catch { throw new Error(`服务响应异常 (${res.status})`) }
-      if (!res.ok || !data.workflow) throw new Error(data.error || `生成失败 (${res.status})`)
-      setWorkflow(data.workflow)
-      setWorkflows((c) => [data.workflow!, ...c.filter((i) => i.id !== data.workflow!.id)])
-      conversation.addAssistantMessage(`已为你生成「${data.workflow.name}」，包含 ${data.workflow.nodes.length} 个节点。已切换到画布编辑模式。`)
-      // 生成完成后自动切换到工作流画布
-      setTimeout(() => setActiveModule('workflow'), 500)
-    } catch (e) {
-      const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
-      setWorkflowError(errMsg)
-      conversation.addAssistantMessage(`抱歉，${errMsg}`)
-    } finally {
-      setIsGeneratingWorkflow(false)
-      conversation.setGenerating(false)
-    }
+    let streamedText = ''
+    await generateStream(prompt, {
+      onWorkflow: () => {
+        conversation.addAssistantMessage('')
+        setTimeout(() => setActiveModule('workflow'), 300)
+      },
+      onChunk: (text) => {
+        streamedText += text
+        conversation.updateLastAssistantMessage(streamedText)
+      },
+      onDone: () => {
+        conversation.setGenerating(false)
+      },
+      onError: (err) => {
+        conversation.addAssistantMessage(`抱歉，${err}`)
+        conversation.setGenerating(false)
+      },
+    })
   }
 
   // ── Wrapper: 运行工作流（SSE 流式） ──
@@ -700,6 +700,7 @@ export default function HomePage() {
               onTerminalTabChange={setTerminalTab}
               onWorkflowInputChange={setWorkflowInput}
               onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
+              onClearLogs={() => { setWorkflowRun(null); setSelectedRunId(null); setWorkflowRuns([]) }}
             />
           </div>
           <aside className="copilotPane">

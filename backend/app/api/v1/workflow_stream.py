@@ -13,6 +13,7 @@ from typing import AsyncGenerator
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
+from app.core.nodes import create_default_node_registry
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.workflow import WorkflowRunRequest
@@ -57,7 +58,7 @@ async def _execute_with_streaming(
             variables[k.strip()] = v.strip()
 
     plan = build_runnable_plan(workflow)
-    registry = workflow_service._get_node_registry()
+    registry = create_default_node_registry()
     step_outputs: dict[str, object] = {}
     steps = []
     active_edge_ids: set[str] = set()
