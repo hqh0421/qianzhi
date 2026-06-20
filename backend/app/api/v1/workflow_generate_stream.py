@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.workflow import WorkflowGenerateRequest
-from app.services import workflow_service
+from app.services import copilot_service, workflow_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow.generate_stream")
@@ -65,16 +65,15 @@ async def _generate_stream_events(
     finally:
         await session.close()
 
-    # ── 步骤1：分析需求 ──
-    yield _sse_event("step:started", {"stepId": "analyzing", "label": "分析需求", "description": "理解业务场景与用户意图"})
+    # ── 步骤1：创建空白工作流 ──
+    yield _sse_event("step:started", {"stepId": "analyzing", "label": "创建工作流", "description": "初始化工作流框架"})
     await asyncio.sleep(0.1)
 
-    # 生成工作流（复用现有逻辑）
     session = session_factory.create_session()
     try:
-        workflow = await workflow_service.generate_workflow(
-            body.prompt, model_config=config, session=session
-        )
+        blank = workflow_service.create_blank_workflow(body.prompt)
+        saved = await workflow_service.save_workflow_db(session, blank)
+        workflow_id = saved["id"]
         await session.commit()
     except Exception as e:
         await session.rollback()
@@ -86,6 +85,36 @@ async def _generate_stream_events(
         await session.close()
 
     yield _sse_event("step:completed", {"stepId": "analyzing", "status": "completed"})
+
+    # ── 步骤2：LLM Tool Calling 填充节点 ──
+    yield _sse_event("step:started", {"stepId": "planning", "label": "规划节点", "description": "LLM 分析需求并选择节点"})
+    await asyncio.sleep(0.05)
+
+    session = session_factory.create_session()
+    try:
+        from app.schemas.copilot import WorkflowCopilotEditRequest
+        copilot_request = WorkflowCopilotEditRequest(prompt=body.prompt, apply=True, max_steps=8)
+        await copilot_service.edit_workflow_with_copilot(
+            session, workflow_id, copilot_request, model_config=config
+        )
+        await session.commit()
+    except Exception as e:
+        await session.rollback()
+        yield _sse_event("step:completed", {"stepId": "planning", "status": "error", "error": str(e)})
+        yield _sse_event("error", {"error": str(e)})
+        yield "data: [DONE]\n\n"
+        return
+    finally:
+        await session.close()
+
+    yield _sse_event("step:completed", {"stepId": "planning", "status": "completed"})
+
+    # 获取最终工作流
+    session = session_factory.create_session()
+    try:
+        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+    finally:
+        await session.close()
 
     gen_time_ms = int((time.time() - start_time) * 1000)
     node_count = len(workflow.get("nodes", []))

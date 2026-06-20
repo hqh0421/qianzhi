@@ -186,21 +186,38 @@ async def delete_workflow(workflow_id: str):
 
 @router.post("/generate")
 async def generate_workflow(body: WorkflowGenerateRequest):
+    """LLM Tool Calling 模式生成工作流。
+
+    流程：创建空白工作流(starter+end) → AgentRuntime tool calling 填充节点 → 返回。
+    """
     logger.info("POST /workflows/generate prompt=%s", body.prompt[:100])
     session = session_factory.create_session()
     try:
         config = await _load_model_config()
-        if config:
-            logger.info("Model: provider=%s model=%s", config.provider_id, config.model)
 
-        workflow = await workflow_service.generate_workflow(body.prompt, model_config=config, session=session)
+        # 1. 创建空白工作流（starter + end）
+        blank = workflow_service.create_blank_workflow(body.prompt)
+        saved = await workflow_service.save_workflow_db(session, blank)
+        workflow_id = saved["id"]
         await session.commit()
+        logger.info("Created blank workflow: id=%s", workflow_id)
+
+        # 2. 用 copilot tool calling 填充节点
+        from app.schemas.copilot import WorkflowCopilotEditRequest
+        copilot_request = WorkflowCopilotEditRequest(prompt=body.prompt, apply=True, max_steps=8)
+        result = await copilot_service.edit_workflow_with_copilot(
+            session, workflow_id, copilot_request, model_config=config
+        )
+        await session.commit()
+
+        # 3. 返回最终工作流
+        final_workflow = await workflow_service.get_workflow_db(session, workflow_id)
         logger.info(
             "Workflow generated: id=%s name=%s nodes=%d edges=%d",
-            workflow.get("id"), workflow.get("name"),
-            len(workflow.get("nodes", [])), len(workflow.get("edges", [])),
+            final_workflow.get("id"), final_workflow.get("name"),
+            len(final_workflow.get("nodes", [])), len(final_workflow.get("edges", [])),
         )
-        return WorkflowGenerateWrapper(workflow=workflow)
+        return WorkflowGenerateWrapper(workflow=final_workflow)
     except Exception:
         await session.rollback()
         logger.exception("Generate workflow failed")

@@ -204,195 +204,6 @@ NODE_CATALOG = """
 - discord: 发发 Discord 消息。一个输入。
 """
 
-SYSTEM_PROMPT = f"""你是千智平台的工作流生成器。
-
-根据用户的自然语言需求，生成一个完整、可执行的工作流 JSON。
-
-## 输出格式
-只输出一个 JSON 对象，不要 markdown，不要解释。JSON 结构：
-{{
-  "name": "工作流名称",
-  "description": "简要描述",
-  "nodes": [ ... ],
-  "edges": [ ... ]
-}}
-
-## 节点格式
-每个 node：
-{{
-  "id": "node_唯一名",
-  "type": "节点类型（从以下列表选择）",
-  "title": "显示名称",
-  "description": "节点说明",
-  "config": {{ ... }},
-  "position": {{"x": 数字, "y": 数字}}
-}}
-
-## 连线格式
-每个 edge：
-{{
-  "id": "e_来源ID_目标ID",
-  "source": "来源节点id",
-  "target": "目标节点id"
-}}
-
-## 位置规则
-- 水平排列，x 间隔 240px，从 x=60 开始
-- y 统一 160（主流程）
-- 分支节点的 true 输出在 y=60，false 输出在 y=260
-
-## 可用节点
-{NODE_CATALOG}
-
-## 规则
-1. 至少包含 starter 和 end 节点
-2. 所有节点必须通过 edge 连接，不能有孤立节点
-3. id 用英文小写+下划线，如 node_llm_1、node_condition_1
-4. config 必须包含该节点类型必需的字段
-5. 如果需求涉及条件判断，使用 condition 节点并给出 true/false 两条边
-6. 如果需求涉及多步骤处理，按逻辑顺序排列节点
-7. 如果需求涉及循环/遍历，使用 loop + iteration 节点
-"""
-
-
-def _calculate_positions(nodes: list[dict]) -> list[dict]:
-    """自动计算节点位置（如果 position 缺失或太紧凑）。"""
-    if not nodes:
-        return nodes
-
-    has_good_positions = any(
-        n.get("position", {}).get("x", 0) > 100 for n in nodes
-    )
-    if has_good_positions:
-        return nodes
-
-    x = 60
-    y = 160
-    for i, node in enumerate(nodes):
-        node["position"] = {"x": x + i * 240, "y": y}
-    return nodes
-
-
-def _validate_workflow(parsed: dict) -> dict | None:
-    """校验 LLM 输出的 workflow JSON，返回修复后的 dict 或 None。"""
-    if not isinstance(parsed, dict):
-        return None
-
-    nodes = parsed.get("nodes")
-    edges = parsed.get("edges")
-    if not isinstance(nodes, list) or not isinstance(edges, list):
-        return None
-    if len(nodes) < 2:
-        return None
-
-    valid_types = {
-        "starter", "end", "llm", "agent", "condition", "code", "api",
-        "webhook", "template", "variable", "loop", "iteration", "classifier",
-        "parallel", "var-agg", "param-extract", "error", "tool", "slack",
-        "gmail", "wecom", "discord", "datetime", "knowledge", "subflow",
-        "file-search", "calculator", "weather", "list", "json",
-    }
-
-    node_ids = set()
-    for node in nodes:
-        if not isinstance(node, dict):
-            return None
-        nid = node.get("id")
-        ntype = node.get("type")
-        if not nid or not ntype:
-            return None
-        if ntype not in valid_types:
-            logger.warning("Invalid node type '%s', skipping", ntype)
-            node["type"] = "template"
-        node["position"] = node.get("position", {"x": 0, "y": 0})
-        node.setdefault("config", {})
-        node.setdefault("description", "")
-        node.setdefault("title", node["type"])
-        node_ids.add(nid)
-
-    valid_edges = []
-    for edge in edges:
-        src = edge.get("source")
-        tgt = edge.get("target")
-        if src in node_ids and tgt in node_ids:
-            edge.setdefault("id", f"e_{src}_{tgt}")
-            valid_edges.append(edge)
-    parsed["edges"] = valid_edges
-
-    parsed["nodes"] = _calculate_positions(nodes)
-
-    return parsed
-
-
-def _normalize_generated_workflow(workflow: dict) -> dict:
-    """Make LLM generated node/edge ids and branch handles executable."""
-    workflow_id = workflow.get("id", f"wf_{int(time.time() * 1000)}")
-    nodes = workflow.get("nodes", [])
-    edges = workflow.get("edges", [])
-    if not isinstance(nodes, list) or not isinstance(edges, list):
-        return workflow
-
-    id_map: dict[str, str] = {}
-    used_node_ids: set[str] = set()
-    for index, node in enumerate(nodes):
-        if not isinstance(node, dict):
-            continue
-        old_id = str(node.get("id") or f"node_{index + 1}")
-        base = re.sub(r"[^a-zA-Z0-9_-]+", "_", old_id).strip("_") or f"node_{index + 1}"
-        new_id = f"{workflow_id}_{base}"
-        dedupe = 2
-        while new_id in used_node_ids:
-            new_id = f"{workflow_id}_{base}_{dedupe}"
-            dedupe += 1
-        id_map[old_id] = new_id
-        used_node_ids.add(new_id)
-        node["id"] = new_id
-
-    node_type_by_id = {node.get("id"): str(node.get("type", "")) for node in nodes if isinstance(node, dict)}
-    outgoing_index: dict[str, int] = {}
-    branch_defaults = {
-        "condition": ["true", "false"],
-        "loop": ["item", "done"],
-        "iteration": ["item", "done"],
-    }
-
-    normalized_edges: list[dict] = []
-    used_edge_ids: set[str] = set()
-    for edge in edges:
-        if not isinstance(edge, dict):
-            continue
-        old_source = str(edge.get("source") or edge.get("sourceNodeId") or "")
-        old_target = str(edge.get("target") or edge.get("targetNodeId") or "")
-        source = id_map.get(old_source, old_source)
-        target = id_map.get(old_target, old_target)
-        if source not in node_type_by_id or target not in node_type_by_id:
-            continue
-        edge["source"] = source
-        edge["target"] = target
-
-        source_type = node_type_by_id.get(source, "")
-        defaults = branch_defaults.get(source_type)
-        if defaults and not edge.get("sourceHandle"):
-            index = outgoing_index.get(source, 0)
-            edge["sourceHandle"] = defaults[min(index, len(defaults) - 1)]
-            outgoing_index[source] = index + 1
-
-        raw_edge_id = str(edge.get("id") or f"e_{source}_{target}")
-        digest = hashlib.sha1(f"{workflow_id}:{raw_edge_id}:{source}:{target}".encode("utf-8")).hexdigest()[:16]
-        base_edge_id = f"e_{digest}"
-        edge_id = base_edge_id
-        dedupe = 2
-        while edge_id in used_edge_ids:
-            suffix = f"_{dedupe}"
-            edge_id = f"{base_edge_id[:MAX_WORKFLOW_EDGE_ID_LENGTH - len(suffix)]}{suffix}"
-            dedupe += 1
-        edge["id"] = edge_id
-        used_edge_ids.add(edge_id)
-        normalized_edges.append(edge)
-
-    workflow["edges"] = normalized_edges
-    return workflow
-
 
 def _repair_missing_branch_handles(workflow: dict) -> dict:
     nodes = workflow.get("nodes", [])
@@ -681,6 +492,25 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
 ]
 
 
+def create_blank_workflow(prompt: str) -> dict:
+    """创建空白工作流（starter + end），用于 tool calling 填充。"""
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    wf_id = f"wf_{int(time.time() * 1000)}"
+    return {
+        "id": wf_id,
+        "name": "智能工作流",
+        "description": f"根据需求生成：{prompt[:50]}",
+        "prompt": prompt,
+        "nodes": [
+            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}, "position": {"x": 60, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "trigger"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"answer": ""}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
+        ],
+        "edges": [{"id": "e_starter_end", "source": "starter", "target": "end"}],
+        "createdAt": now,
+        "updatedAt": now,
+    }
+
+
 def create_fallback_workflow(prompt: str) -> dict:
     """规则兜底生成工作流（不依赖模型）。"""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -726,119 +556,6 @@ def create_fallback_workflow(prompt: str) -> dict:
 
 
 # ── LLM 生成 ──────────────────────────────────────────────────
-
-def _parse_llm_json(raw_text: str) -> dict:
-    """解析 LLM 输出的 JSON，自动修复常见格式问题。
-
-    处理：markdown 代码块、注释、尾逗号、缺少逗号、控制字符。
-    """
-    cleaned = raw_text.strip()
-    # 去除 markdown 代码块包裹
-    if cleaned.startswith("```"):
-        cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
-        cleaned = cleaned.rsplit("```", 1)[0]
-    cleaned = cleaned.strip()
-    # 去除 JS 风格注释
-    cleaned = re.sub(r'//.*?$', '', cleaned, flags=re.MULTILINE)
-    cleaned = re.sub(r'/\*.*?\*/', '', cleaned, flags=re.DOTALL)
-    # 去除尾逗号
-    cleaned = re.sub(r',\s*([}\]])', r'\1', cleaned)
-    # 去除控制字符
-    cleaned = re.sub(r'[\x00-\x1f\x7f]', ' ', cleaned)
-
-    # 第一次尝试：直接解析
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        pass
-
-    # 第二次尝试：修复缺少逗号
-    # ] 或 } 或 " 后面跟 " 或 [ 或 { 时插入逗号
-    fixed = re.sub(r'([\]}\"])\s*([\[{"])', lambda m: m.group(1) + ',' + m.group(2), cleaned)
-    # 数字后面跟 " 时插入逗号
-    fixed = re.sub(r'([\d])\s*(")', r'\1,\2', fixed)
-    # 清理多余逗号
-    fixed = re.sub(r',\s*([}\]])', r'\1', fixed)
-    fixed = re.sub(r',\s*,', ',', fixed)
-    try:
-        return json.loads(fixed)
-    except json.JSONDecodeError:
-        pass
-
-    # 第三次尝试：用正则提取 nodes 和 edges 数组
-    nodes_match = re.search(r'"nodes"\s*:\s*(\[.*?\])\s*,', cleaned, re.DOTALL)
-    edges_match = re.search(r'"edges"\s*:\s*(\[.*?\])', cleaned, re.DOTALL)
-    if nodes_match:
-        nodes_str = nodes_match.group(1)
-        # 修复 nodes 中的尾逗号
-        nodes_str = re.sub(r',\s*\]', ']', nodes_str)
-        nodes = json.loads(nodes_str)
-        edges = []
-        if edges_match:
-            edges_str = edges_match.group(1)
-            edges_str = re.sub(r',\s*\]', ']', edges_str)
-            edges = json.loads(edges_str)
-        # 提取 name/description
-        name_match = re.search(r'"name"\s*:\s*"([^"]*)"', cleaned)
-        desc_match = re.search(r'"description"\s*:\s*"([^"]*)"', cleaned)
-        return {
-            "name": name_match.group(1) if name_match else "智能工作流",
-            "description": desc_match.group(1) if desc_match else "",
-            "nodes": nodes,
-            "edges": edges,
-        }
-
-    raise json.JSONDecodeError("无法修复 LLM 输出的 JSON", raw_text, 0)
-
-
-async def generate_workflow(prompt: str, model_config=None, session: AsyncSession | None = None) -> dict:
-    """自然语言生成工作流（LLM 生成 + 规则兜底）。"""
-    logger.info("Generating workflow: prompt=%s", prompt[:100])
-
-    if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
-        logger.info("Using model: provider=%s model=%s", model_config.provider_id, model_config.model)
-        from app.core.model.openai_provider import create_provider
-
-        provider = create_provider(model_config.provider_id, model_config.base_url, model_config.api_key)
-        try:
-            response = await asyncio.wait_for(
-                provider.chat_completion(
-                    model=model_config.model,
-                    messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": f"用户需求：{prompt}"},
-                    ],
-                    temperature=0.2,
-                    max_tokens=40000,
-                ),
-                timeout=120.0,
-            )
-
-            parsed = _parse_llm_json(response.text)
-            validated = _validate_workflow(parsed)
-            if validated:
-                now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                validated["id"] = f"wf_{int(time.time() * 1000)}"
-                validated["prompt"] = prompt
-                validated.setdefault("name", "智能工作流")
-                validated.setdefault("description", f"根据需求生成：{prompt[:50]}")
-                validated["createdAt"] = now
-                validated["updatedAt"] = now
-                validated = _normalize_generated_workflow(validated)
-                result = await save_workflow_db(session, validated) if session else save_workflow(validated)
-                logger.info("LLM workflow: id=%s name=%s nodes=%d edges=%d", result["id"], result["name"], len(result.get("nodes", [])), len(result.get("edges", [])))
-                return result
-            else:
-                logger.warning("LLM output validation failed")
-        except Exception as e:
-            logger.warning("Model generation failed: %r", e)
-
-    logger.info("Using rule-based fallback")
-    workflow = create_fallback_workflow(prompt)
-    result = await save_workflow_db(session, workflow) if session else save_workflow(workflow)
-    logger.info("Fallback workflow: id=%s name=%s nodes=%d", result["id"], result["name"], len(result.get("nodes", [])))
-    return result
-
 
 # ── 工作流执行 ────────────────────────────────────────────────
 
