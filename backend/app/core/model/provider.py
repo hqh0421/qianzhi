@@ -4,8 +4,10 @@
 业务代码不直接依赖任何具体模型 SDK。
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Dict, List, Optional, Protocol, runtime_checkable
 
 
 @dataclass
@@ -15,7 +17,8 @@ class ModelResponse:
     text: str
     input_tokens: int
     output_tokens: int
-    cost_cents: int | None = None
+    cost_cents: Optional[int] = None
+    tool_calls: Optional[List[Dict]] = None  # OpenAI function calling 格式
 
 
 @runtime_checkable
@@ -25,9 +28,10 @@ class ModelProvider(Protocol):
     async def chat_completion(
         self,
         model: str,
-        messages: list[dict[str, str]],
+        messages: List[Dict[str, str]],
         temperature: float = 0.7,
         max_tokens: int = 1600,
+        tools: Optional[List[Dict]] = None,
     ) -> ModelResponse:
         """调用模型 Chat Completion API。"""
         ...

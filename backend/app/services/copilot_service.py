@@ -1,4 +1,4 @@
-﻿"""Workflow Copilot service.
+"""Workflow Copilot service.
 
 This service coordinates workflow-scoped Copilot editing. It keeps the API
 layer thin, persists the conversation trail, and delegates executable changes
@@ -19,10 +19,38 @@ from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditR
 from app.services import workflow_service
 
 
-COPILOT_SYSTEM_PROMPT = """你是千智工作流 Copilot。
-你需要参考当前工作流结构，通过 workflow tools 做小步、可审计、可回滚的增量修改。
-不要整流覆盖 workflow JSON。优先保持已有节点和连线，只新增或修改用户明确要求的部分。
-如果无法安全修改，返回简短中文说明和下一步建议。"""
+COPILOT_SYSTEM_PROMPT = """你是千智工作流 Copilot。你通过工具调用（function calling）来编辑工作流。
+
+## 核心规则
+1. 使用 workflow tools 做增量修改，不要整流覆盖 workflow JSON
+2. 优先保持已有节点和连线，只新增或修改用户明确要求的部分
+3. 一次可以调用多个工具（如先 add_node 再 connect_nodes）
+4. 修改完成后调用 validate_workflow 校验
+
+## 可用工具
+你有以下 workflow tools 可用：
+- list_nodes: 查看当前工作流的节点和连接
+- add_node: 新增节点（需要指定 nodeType, title, config）
+- insert_node_before_end: 在结束节点前插入节点
+- edit_node: 编辑节点配置
+- rename_node: 重命名节点
+- delete_node: 删除节点
+- connect_nodes: 连接两个节点
+- disconnect_nodes: 删除连接
+- validate_workflow: 校验工作流
+- search_nodes: 搜索节点
+- move_node: 移动节点位置
+
+## 节点类型
+可用节点类型：starter(开始), end(结束), llm(大模型), api(HTTP请求), code(代码执行),
+variable(变量赋值), condition(条件判断), wecom(企业微信), email(邮件),
+slack, discord, schedule(定时触发), knowledge(知识库), iteration(迭代)
+
+## 工作流程
+1. 先用 list_nodes 了解当前工作流结构
+2. 根据用户需求选择合适的工具执行修改
+3. 连接节点时确保 source → target 方向正确
+4. 最后调用 validate_workflow 确认可运行"""
 
 
 async def edit_workflow_with_copilot(
@@ -52,14 +80,15 @@ async def edit_workflow_with_copilot(
         metadata={"source": "workflow_copilot_edit"},
     )
 
-    planned_tools = _plan_workflow_tools(workflow, request)
+    # LLM tool calling 模式：不传 tools，让模型自主决定调用哪些工具
+    # 规则 fallback 已移至 AgentRuntime 内部
     runtime_request = AgentRuntimeRunRequest(
         workflowId=workflow_id,
         messages=[
             AgentRuntimeMessage(role="system", content=COPILOT_SYSTEM_PROMPT),
             AgentRuntimeMessage(role="user", content=_build_user_message(workflow, request.prompt)),
         ],
-        tools=planned_tools,
+        tools=[],
         maxSteps=request.max_steps,
     )
     runtime_response = await AgentRuntime().run(runtime_request, model_config=model_config, session=session)

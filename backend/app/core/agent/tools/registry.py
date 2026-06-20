@@ -1,14 +1,14 @@
-﻿"""Agent tool registry and execution protocol."""
+"""Agent tool registry and execution protocol."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Dict
 
 from pydantic import BaseModel, ValidationError
 
 
-ToolExecutor = Callable[[dict[str, Any], Any | None], Awaitable["AgentToolExecutionResult"]]
+ToolExecutor = Callable[[Dict[str, Any], Any], Awaitable["AgentToolExecutionResult"]]
 
 
 @dataclass

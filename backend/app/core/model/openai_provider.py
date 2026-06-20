@@ -1,6 +1,9 @@
 """OpenAI 兼容 Provider：支持 DeepSeek、OpenAI、硅基流动等兼容 API。"""
 
+from __future__ import annotations
+
 import time
+from typing import Dict, List, Optional
 
 import httpx
 
@@ -20,22 +23,26 @@ class OpenAICompatibleProvider:
     async def chat_completion(
         self,
         model: str,
-        messages: list[dict[str, str]],
+        messages: List[Dict[str, str]],
         temperature: float = 0.7,
         max_tokens: int = 1600,
+        tools: Optional[List[Dict]] = None,
     ) -> ModelResponse:
         url = f"{self.base_url}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        payload = {
+        payload: dict = {
             "model": model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": False,
         }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
 
         logger.info("Model call: url=%s model=%s msgs=%d temp=%.1f maxTokens=%d", url, model, len(messages), temperature, max_tokens)
         started = time.time()
@@ -62,22 +69,46 @@ class OpenAICompatibleProvider:
             logger.error("Model call http error: duration=%.1fms error=%r", duration_ms, e)
             raise
 
-        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        message = data.get("choices", [{}])[0].get("message", {})
+        content = message.get("content", "") or ""
         usage = data.get("usage", {})
         input_tokens = usage.get("prompt_tokens", 0)
         output_tokens = usage.get("completion_tokens", 0)
 
+        # 解析 OpenAI function calling 格式的 tool_calls
+        raw_tool_calls = message.get("tool_calls")
+        tool_calls = None
+        if raw_tool_calls and isinstance(raw_tool_calls, list):
+            tool_calls = []
+            for tc in raw_tool_calls:
+                fn = tc.get("function", {})
+                args_str = fn.get("arguments", "{}")
+                try:
+                    import json as _json
+                    args = _json.loads(args_str)
+                except Exception:
+                    args = {}
+                tool_calls.append({
+                    "id": tc.get("id", ""),
+                    "name": fn.get("name", ""),
+                    "arguments": args,
+                })
+
         logger.info(
-            "Model call done: model=%s inputTokens=%d outputTokens=%d duration=%.1fms",
-            model, input_tokens, output_tokens, duration_ms,
+            "Model call done: model=%s inputTokens=%d outputTokens=%d toolCalls=%d duration=%.1fms",
+            model, input_tokens, output_tokens, len(tool_calls or []), duration_ms,
         )
-        logger.debug("Model output (first 200 chars): %s", content[:200])
+        if content:
+            logger.debug("Model output (first 200 chars): %s", content[:200])
+        if tool_calls:
+            logger.info("Tool calls: %s", [tc["name"] for tc in tool_calls])
 
         return ModelResponse(
             text=content,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_cents=None,
+            tool_calls=tool_calls,
         )
 
 
