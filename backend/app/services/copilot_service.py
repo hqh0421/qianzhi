@@ -137,7 +137,7 @@ async def edit_workflow_with_copilot(
             "source": "workflow_copilot_edit",
             "status": runtime_response.status,
             "tokens": runtime_response.tokens,
-            "plannedToolCount": len(planned_tools),
+            "toolCallCount": len(runtime_response.toolCalls or []),
         },
     )
 
