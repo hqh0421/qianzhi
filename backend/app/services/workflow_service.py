@@ -727,6 +727,70 @@ def create_fallback_workflow(prompt: str) -> dict:
 
 # ── LLM 生成 ──────────────────────────────────────────────────
 
+def _parse_llm_json(raw_text: str) -> dict:
+    """解析 LLM 输出的 JSON，自动修复常见格式问题。
+
+    处理：markdown 代码块、注释、尾逗号、缺少逗号、控制字符。
+    """
+    cleaned = raw_text.strip()
+    # 去除 markdown 代码块包裹
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
+        cleaned = cleaned.rsplit("```", 1)[0]
+    cleaned = cleaned.strip()
+    # 去除 JS 风格注释
+    cleaned = re.sub(r'//.*?$', '', cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r'/\*.*?\*/', '', cleaned, flags=re.DOTALL)
+    # 去除尾逗号
+    cleaned = re.sub(r',\s*([}\]])', r'\1', cleaned)
+    # 去除控制字符
+    cleaned = re.sub(r'[\x00-\x1f\x7f]', ' ', cleaned)
+
+    # 第一次尝试：直接解析
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+
+    # 第二次尝试：修复缺少逗号
+    # ] 或 } 或 " 后面跟 " 或 [ 或 { 时插入逗号
+    fixed = re.sub(r'([\]}\"])\s*([\[{"])', lambda m: m.group(1) + ',' + m.group(2), cleaned)
+    # 数字后面跟 " 时插入逗号
+    fixed = re.sub(r'([\d])\s*(")', r'\1,\2', fixed)
+    # 清理多余逗号
+    fixed = re.sub(r',\s*([}\]])', r'\1', fixed)
+    fixed = re.sub(r',\s*,', ',', fixed)
+    try:
+        return json.loads(fixed)
+    except json.JSONDecodeError:
+        pass
+
+    # 第三次尝试：用正则提取 nodes 和 edges 数组
+    nodes_match = re.search(r'"nodes"\s*:\s*(\[.*?\])\s*,', cleaned, re.DOTALL)
+    edges_match = re.search(r'"edges"\s*:\s*(\[.*?\])', cleaned, re.DOTALL)
+    if nodes_match:
+        nodes_str = nodes_match.group(1)
+        # 修复 nodes 中的尾逗号
+        nodes_str = re.sub(r',\s*\]', ']', nodes_str)
+        nodes = json.loads(nodes_str)
+        edges = []
+        if edges_match:
+            edges_str = edges_match.group(1)
+            edges_str = re.sub(r',\s*\]', ']', edges_str)
+            edges = json.loads(edges_str)
+        # 提取 name/description
+        name_match = re.search(r'"name"\s*:\s*"([^"]*)"', cleaned)
+        desc_match = re.search(r'"description"\s*:\s*"([^"]*)"', cleaned)
+        return {
+            "name": name_match.group(1) if name_match else "智能工作流",
+            "description": desc_match.group(1) if desc_match else "",
+            "nodes": nodes,
+            "edges": edges,
+        }
+
+    raise json.JSONDecodeError("无法修复 LLM 输出的 JSON", raw_text, 0)
+
+
 async def generate_workflow(prompt: str, model_config=None, session: AsyncSession | None = None) -> dict:
     """自然语言生成工作流（LLM 生成 + 规则兜底）。"""
     logger.info("Generating workflow: prompt=%s", prompt[:100])
@@ -750,21 +814,7 @@ async def generate_workflow(prompt: str, model_config=None, session: AsyncSessio
                 timeout=120.0,
             )
 
-            cleaned = response.text.strip()
-            # 去除 markdown 代码块包裹
-            if cleaned.startswith("```"):
-                cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
-                cleaned = cleaned.rsplit("```", 1)[0]
-            cleaned = cleaned.strip()
-            # 去除 JS 风格注释（LLM 有时会生成）
-            cleaned = re.sub(r'//.*?$', '', cleaned, flags=re.MULTILINE)
-            cleaned = re.sub(r'/\*.*?\*/', '', cleaned, flags=re.DOTALL)
-            # 去除尾逗号（JSON 不允许）
-            cleaned = re.sub(r',\s*([}\]])', r'\1', cleaned)
-            # 去除控制字符
-            cleaned = re.sub(r'[\x00-\x1f\x7f]', ' ', cleaned)
-
-            parsed = json.loads(cleaned)
+            parsed = _parse_llm_json(response.text)
             validated = _validate_workflow(parsed)
             if validated:
                 now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
