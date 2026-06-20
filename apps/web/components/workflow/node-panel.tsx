@@ -15,6 +15,7 @@ type VariableItem = {
   type: string
   label: string
   required?: boolean
+  defaultValue?: string
 }
 
 const VARIABLE_TYPES = [
@@ -303,6 +304,12 @@ function VariablesEditor({
               </option>
             ))}
           </select>
+          <input
+            aria-label="默认值"
+            onChange={(event) => updateVariable(index, { defaultValue: event.target.value })}
+            placeholder="默认值（可选）"
+            value={item.defaultValue ?? ''}
+          />
           <label className="compactCheck">
             <input
               checked={item.required !== false}
@@ -441,5 +448,6 @@ function normalizeVariable(value: unknown): VariableItem {
     label: item.label || '用户输入',
     type: item.type || 'paragraph',
     required: item.required !== false,
+    defaultValue: item.defaultValue,
   }
 }
