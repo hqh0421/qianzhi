@@ -1,4 +1,4 @@
-﻿"""Workflow editing tools for Agent/Copilot."""
+"""Workflow editing tools for Agent/Copilot."""
 
 from __future__ import annotations
 
@@ -50,6 +50,9 @@ async def _load_workflow(session: AsyncSession | None, workflow_id: str) -> dict
 
 
 async def _persist_workflow(session: AsyncSession | None, workflow: dict[str, Any]) -> dict[str, Any]:
+    # 自动布局：每次保存前重排节点位置
+    from app.core.workflow.autolayout import apply_autolayout_to_workflow
+    workflow = apply_autolayout_to_workflow(workflow)
     if session:
         return await workflow_service.save_workflow_db(session, workflow)
     return workflow_service.save_workflow(workflow)
@@ -224,6 +227,37 @@ async def _add_node(payload: dict[str, Any], session: AsyncSession | None) -> Ag
         "data": {"category": definition.get("category", "")},
     }
     workflow.setdefault("nodes", []).append(node)
+
+    # 自动连线：找到 end 节点的前置节点，断开后改为 新节点→end
+    nodes = workflow.get("nodes", [])
+    edges = workflow.get("edges", [])
+    end_node = next((n for n in nodes if n["type"] == "end"), None)
+    if end_node and payload["node_type"] != "starter":
+        # 找到所有指向 end 的边的 source
+        predecessors = [e["source"] for e in edges if e.get("target") == end_node["id"]]
+        # 移除旧的 predecessor→end 边
+        workflow["edges"] = [e for e in edges if not (e.get("target") == end_node["id"] and e["source"] in predecessors)]
+        # 添加 predecessor→新节点 和 新节点→end
+        for pred in predecessors:
+            workflow["edges"].append({
+                "id": f"e_{pred}_{node_id}",
+                "source": pred,
+                "target": node_id,
+            })
+        workflow["edges"].append({
+            "id": f"e_{node_id}_{end_node['id']}",
+            "source": node_id,
+            "target": end_node["id"],
+        })
+    elif payload["node_type"] == "starter":
+        # starter 节点：连接到 end（如果没有其他节点的话）
+        if end_node and not any(e["source"] == node_id for e in workflow.get("edges", [])):
+            workflow["edges"].append({
+                "id": f"e_{node_id}_{end_node['id']}",
+                "source": node_id,
+                "target": end_node["id"],
+            })
+
     diff = _workflow_diff(before, workflow)
     if not payload.get("dry_run"):
         await _persist_workflow(session, workflow)
