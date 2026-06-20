@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS workflows (
 -- 工作流节点表（后续 DAG 升级用）
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS workflow_nodes (
-    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    id              VARCHAR(64)   NOT NULL,
     workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
     node_type       VARCHAR(50)   NOT NULL,
     title           VARCHAR(200)  NOT NULL,
@@ -65,7 +65,8 @@ CREATE TABLE IF NOT EXISTS workflow_nodes (
     outputs         JSONB         NOT NULL DEFAULT '{}'::jsonb,
     data            JSONB         NOT NULL DEFAULT '{}'::jsonb,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (workflow_id, id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_workflow_nodes_workflow_id ON workflow_nodes(workflow_id);

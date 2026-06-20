@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Float, ForeignKey, String, Text
+from sqlalchemy import Boolean, Float, ForeignKey, PrimaryKeyConstraint, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,8 +34,11 @@ class WorkflowNode(TimestampMixin, Base):
     """工作流节点。配置字段采用 JSONB，对齐 Sim subBlocks 模式。"""
 
     __tablename__ = "workflow_nodes"
+    __table_args__ = (
+        PrimaryKeyConstraint("workflow_id", "id"),
+    )
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[str] = mapped_column(String(64))
     workflow_id: Mapped[str] = mapped_column(String(64), ForeignKey("workflows.id", ondelete="CASCADE"), index=True)
     node_type: Mapped[str] = mapped_column(String(50))
     title: Mapped[str] = mapped_column(String(200))
