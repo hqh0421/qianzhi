@@ -1,10 +1,10 @@
-﻿# Sim Copilot 对齐方案
+# Sim Copilot 对齐方案
 
-更新时间：2026-06-18
+更新时间：2026-06-20
 
 ## 1. 调研结论
 
-Sim 的多轮工作流生成/编辑不是先做一个独立的“意图识别分类器”，而是采用：
+Sim 的多轮工作流生成/编辑不是先做一个独立的"意图识别分类器"，而是采用：
 
 1. 工作流/工作区级会话隔离。
 2. 历史消息、当前资源上下文、当前 workflow 状态一起进入 agent。
@@ -14,151 +14,121 @@ Sim 的多轮工作流生成/编辑不是先做一个独立的“意图识别分
 6. 工具结果回灌给 agent，必要时继续下一轮工具调用。
 7. 最终把 assistant 消息、toolCalls、workflowDiff、运行状态持久化。
 
-Sim 中存在 `file-intent-store`，但它是文件编辑/续写场景的临时意图缓存，不是工作流生成的通用 intent classifier。工作流生成的核心是 agentic tool calling。
+## 2. 已完成项 (2026-06-20)
 
-## 2. Sim 关键模块映射
+| 功能 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| P0-3 LLM Tool Planner | **已完成** | AgentRuntime 支持 OpenAI function calling，LLM 自主决定工具调用 |
+| P0-4 edit_workflow 引擎 | **已完成** | add/edit/delete/connect/disconnect 等增量操作 |
+| P0-2 会话上下文 | **已完成** | 每个 workflow 独立会话，历史消息注入 agent |
+| 节点配置 Schema | **已完成** | System prompt 包含完整节点 config 字段说明 |
+| /generate 统一路径 | **已完成** | 初始生成也走 tool calling（创建空白 + tool calling 填充） |
+| JSON 解析问题 | **已修复** | `_parse_llm_json` 已删除，不再需要（LLM 输出 tool_calls） |
+| Tool Schema 自动生成 | **已完成** | `_build_openai_tools()` 从 ToolRegistry 自动生成 OpenAI tools 参数 |
 
-| Sim 模块 | 作用 | 千智当前状态 | 对齐动作 |
+## 3. 与 Sim 的差距分析
+
+### 3.1 工具覆盖度
+
+| 类别 | Sim 工具 | 千智当前 | 差距 |
 | :--- | :--- | :--- | :--- |
-| `copilot/chat/post.ts` | 统一聊天入口，解析 workflow/workspace 分支 | 已有 `/copilot/edit` MVP | 补 workflow 级历史消息加载和请求上下文 |
-| `copilot/chat/lifecycle.ts` | chat 创建、读取、消息加载 | 已有 conversations/messages MVP | 补按 workflowId 拉取默认会话消息 |
-| `copilot/chat/payload.ts` | 构造模型请求、工具 schema、上下文 | 当前还是规则 planner | 改为 LLM tool planner，规则仅兜底 |
-| `tools/server/router.ts` | 服务端工具 registry、校验、鉴权、执行 | 已有 ToolRegistry MVP | 补工具 schema、权限、危险操作标记 |
-| `workflow/edit-workflow/*` | operation 增量编辑 workflow | 只有 `insert_node_before_end` | 新增 `edit_workflow` operation 引擎 |
-| `request/lifecycle/run.ts` | checkpoint loop / resume | 未做 | MVP 先同步多步循环，后续 SSE/resume |
-| `request/tools/executor.ts` | tool 执行、结果回灌、状态记录 | 部分完成 | 统一 tool trace / result 协议 |
+| **工作流编辑** | edit_workflow (add/edit/delete/connect/subflow) | add/edit/delete/connect/disconnect + 12 个工具 | 基本对齐 |
+| **文件管理** | create/edit/delete/rename/move file + folders | 无 | **缺失** |
+| **知识库** | knowledge_base (search/create/update) | knowledge 节点（仅查询） | **缺失** |
+| **媒体生成** | generate_image/audio/video, ffmpeg | 无 | **缺失** |
+| **搜索** | search_online, search_documentation | 无 | **缺失** |
+| **部署** | deploy (deploy/rollback/status) | 无 | **缺失** |
+| **表格** | user_table (create/update/delete rows) | 无 | **缺失** |
+| **凭据** | get_credentials, manage_credential | 无 | **缺失** |
+| **MCP 工具** | manage_mcp_tool (注册/调用外部工具) | 无 | **缺失** |
+| **自定义工具** | manage_custom_tool | 无 | **缺失** |
+| **环境变量** | set_environment_variables | 无 | **缺失** |
+| **块元数据** | get_blocks_metadata, get_trigger_blocks | 无 | **缺失** |
 
-## 3. 千智目标架构
+**结论**：工作流编辑核心工具已对齐，但 Sim 的工具生态（文件/知识库/媒体/搜索/部署）远超千智。
 
-```mermaid
-flowchart LR
-  User["用户输入"] --> CopilotAPI["Workflow Copilot API"]
-  CopilotAPI --> Conversation["Conversation Memory"]
-  CopilotAPI --> AgentRuntime["AgentRuntime"]
-  AgentRuntime --> ModelProvider["Model Provider"]
-  AgentRuntime --> ToolPlanner["LLM Tool Planner"]
-  ToolPlanner --> ToolRegistry["ToolRegistry"]
-  ToolRegistry --> WorkflowEdit["edit_workflow"]
-  WorkflowEdit --> Validator["Workflow Validator"]
-  Validator --> Repository["Workflow Repository"]
-  AgentRuntime --> Trace["Tool Trace / Diff"]
-  Trace --> Conversation
-```
+### 3.2 架构差异
 
-## 4. 功能点拆解
+| 特性 | Sim | 千智 | 差距 |
+| :--- | :--- | :--- | :--- |
+| **Tool Schema 来源** | 自动生成（从 node catalog + tool catalog） | System prompt 静态文本 | **差距大** — 应从 catalog 自动生成 |
+| **Tool 执行上下文** | userId + workspaceId + workflowId + chatId + envVars | workflowId | **缺失** — 缺用户/环境上下文 |
+| **Tool Trace** | 完整 trace collector（span、duration、token usage） | toolCalls 列表 | **差距大** — 缺 trace 体系 |
+| **Tool 结果格式** | 结构化（status + data + metadata） | AgentToolExecutionResult（ok + output + errors） | 基本对齐 |
+| **Tool 危险操作标记** | destructive/promptBeforeExecute 标记 | 无 | **缺失** |
+| **Tool 超时/取消** | abortSignal + timeout | 无 | **缺失** |
+| **Tool 并发执行** | 部分工具可并行 | 串行执行 | **缺失** |
 
-### P0-1：文档和编码修复
+### 3.3 运行时差异
 
-目标：保证后续中文文档、中文 prompt、中文错误提示不再乱码。
+| 特性 | Sim | 千智 | 差距 |
+| :--- | :--- | :--- | :--- |
+| **异步 Run** | async run lifecycle + checkpoint + resume | 同步多步循环 | **缺失** — 长流程会超时 |
+| **SSE 流式输出** | text + tool_call + tool_result + complete 全程流式 | workflow + chunk + done | **差距大** — 缺 tool_call 实时流 |
+| **会话持久化** | 消息 + toolCalls + workflowDiff + runStatus 全持久化 | messages 持久化 | **部分** — 缺 toolCalls/workflowDiff 持久化 |
+| **运行中断/恢复** | abort + resume（最多 3 次） | 无 | **缺失** |
+| **Billing 集成** | 工具调用计费限制 | 无（不需要） | 不需要 |
 
-验收：
-- `doc/PROJECT_STATUS.md`、`doc/tech/AGENT_TECH_IMPLEMENTATION.md` 恢复可读中文。
-- 后端 Copilot 中文提示和关键词不再乱码。
+### 3.4 Prompt 差异
 
-### P0-2：Copilot 会话上下文闭环
+| 特性 | Sim | 千智 | 差距 |
+| :--- | :--- | :--- | :--- |
+| **System Prompt** | 动态生成（含 workflow 状态、工具描述、环境变量） | 静态文本 + 节点配置 | **差距大** — 缺动态上下文 |
+| **Workflow 上下文** | 完整 workflow JSON 注入 messages | 仅注入 list_nodes 结果 | **差距大** |
+| **历史消息** | 最近 N 条 user/assistant/tool 消息 | 最近 10 条 user/assistant | **部分** — 缺 tool 消息 |
+| **Tool 描述生成** | getCopilotToolDescription() 动态生成 | 静态 description | **差距** |
 
-目标：每个 workflow 有独立 Copilot 会话，模型请求可以读取历史消息。
+## 4. 下一步优先级
 
-后端任务：
-- `ConversationRepository` 增加按 workflowId 获取默认会话和最近消息。
-- `CopilotService` 构造 AgentRuntime messages 时注入最近 N 条 user/assistant 消息。
-- 保存 toolCalls/workflowDiff 到 assistant message。
+### P1：Tool Schema 自动生成（高优先级）
 
-前端任务：
-- 进入工作流时加载后端历史消息。
-- 切换 workflow 时隔离 conversationId 和 messages。
+从 node catalog 自动生成 tools JSON Schema，替代静态 system prompt 文本。
 
-### P0-3：LLM Tool Planner
+任务：
+- 改造 `_build_openai_tools()` 从 `NodeCatalog` 读取字段定义
+- 每种节点类型生成 `add_node_<type>` 工具（含精确的 config 参数 schema）
+- 删除 system prompt 中的静态节点配置文本
 
-目标：参考 Sim，不再只靠关键词规则判断用户意图。
+### P2：Tool 执行上下文（高优先级）
 
-后端任务：
-- 将 ToolRegistry 的工具 schema 注入 AgentRuntime prompt。
-- 让模型输出标准 `toolCalls` JSON。
-- 规则 planner 仅作为模型不可用或输出非法时的 fallback。
-- 每次工具调用后可继续下一步，直到 maxSteps 或无工具调用。
+任务：
+- AgentRuntime 传递 userId + workflowId + envVars
+- 工具可访问环境变量（如 API key）
+- 工具结果包含更丰富的 metadata
 
-验收：
-- 用户说“把售后回复后面加一个企微通知，再把结果写入客户表”，模型至少能规划多个 toolCalls。
-- 模型不可用时仍能通过规则 fallback 做单节点新增。
+### P3：Tool Trace 体系（中优先级）
 
-### P0-4：Sim 风格 `edit_workflow` 工具
+任务：
+- 每次 tool call 记录 trace（name, duration, token usage, input, output）
+- 保存到 ConversationMessage.toolCalls
+- 前端展示 tool call timeline
 
-目标：从单个 `insert_node_before_end` 升级为 operation 引擎。
+### P4：SSE 流式 tool call 输出（中优先级）
 
-首批 operation：
-- `add_node`
-- `edit_node`
-- `rename_node`
-- `delete_node`
-- `connect_nodes`
-- `disconnect_nodes`
-- `update_node_config`
-- `validate_workflow`
+任务：
+- /copilot/edit 改为 SSE 流式
+- 实时推送 text_chunk / tool_call_start / tool_call_result / complete
+- 前端展示实时执行过程
 
-执行规则：
-- 不允许整流覆盖 workflow JSON。
-- 每个 operation 返回可审计 diff。
-- 保存前必须 validate。
-- 失败返回结构化错误，不直接暴露底层异常。
+### P5：异步 Run + Checkpoint（低优先级）
 
-### P0-5：Workflow Lint 与可用性兜底
+任务：
+- AgentRuntime 支持异步执行（后台任务）
+- checkpoint 表保存每步状态
+- 支持中断后 resume
 
-目标：AI 生成/编辑后的工作流尽量可运行。
+### P6：工具生态扩展（低优先级）
 
-校验项：
-- 至少一个开始节点。
-- 至少一个结束节点。
-- 无孤立主流程节点。
-- 无重复节点 ID。
-- 无无效边。
-- 无环路。
-- 节点类型必须有 handler。
-- 必填配置缺失要提示用户。
+按需添加：
+- 文件管理工具
+- 知识库工具
+- 搜索工具
+- MCP 工具注册
+- 自定义工具
 
-兜底策略：
-- 可自动修复的直接修复，如补默认位置、补默认 title、移除无效边。
-- 不可自动修复的返回用户可读错误和建议。
-
-### P0-6：变更预览与确认
-
-目标：危险操作先预览，用户确认后应用。
-
-范围：
-- 删除节点。
-- 删除边。
-- 覆盖关键配置。
-- 批量新增/删除。
-
-MVP：
-- 后端支持 `apply=false` 返回 dryRun diff。
-- 前端展示“建议变更”卡片。
-- 用户确认后再次调用 apply。
-
-### P1：SSE / checkpoint / resume
-
-目标：对齐 Sim 的长流程体验。
-
-MVP 后再做：
-- SSE 输出文本、tool call、tool result、complete/error。
-- run/checkpoint 表。
-- 中断后 resume。
-- 工具执行中取消。
-
-## 5. 当前优先级
-
-1. P0-1 文档和编码修复。
-2. P0-2 Copilot 会话上下文闭环。
-3. P0-3 LLM Tool Planner。
-4. P0-4 `edit_workflow` operation 引擎。
-5. P0-5 Workflow Lint 与可用性兜底。
-6. P0-6 变更预览与确认。
-7. P1 SSE / checkpoint / resume。
-
-## 6. 本阶段不做
+## 5. 本阶段不做
 
 - 不直接迁移 Sim 的 Go 后端。
-- 不直接整流覆盖 workflow JSON。
 - 不先做完整 MCP 市场。
 - 不先做复杂多用户权限。
-- 不先做完整 SSE/checkpoint，除非同步多步循环已经稳定。
+- 不先做异步 run/checkpoint（等同步循环稳定后）。
