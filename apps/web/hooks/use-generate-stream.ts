@@ -27,7 +27,7 @@ export function useGenerateStream() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const generate = useCallback(async (prompt: string, callbacks?: GenerateStreamCallbacks) => {
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8500'
 
     abortControllerRef.current?.abort()
     const abortController = new AbortController()

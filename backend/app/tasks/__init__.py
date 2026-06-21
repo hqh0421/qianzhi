@@ -20,3 +20,6 @@ celery_app.conf.update(
     task_time_limit=300,
     task_soft_time_limit=240,
 )
+
+# 显式导入任务模块，确保任务被注册
+from app.tasks import knowledge_tasks  # noqa: F401, E402

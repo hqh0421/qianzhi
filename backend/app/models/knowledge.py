@@ -1,0 +1,132 @@
+"""知识库数据模型（对标 Dify Dataset/Document/DocumentSegment）。
+
+提供知识库、文档、文档片段的 ORM 定义。
+"""
+
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, PrimaryKeyConstraint, String, Text, Index
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, TimestampMixin
+
+
+class KnowledgeBase(TimestampMixin, Base):
+    """知识库定义。"""
+
+    __tablename__ = "knowledge_bases"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    embedding_model: Mapped[str] = mapped_column(String(100), default="")
+    embedding_provider: Mapped[str] = mapped_column(String(100), default="")
+    retrieval_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    indexing_technique: Mapped[str] = mapped_column(String(20), default="high_quality")  # high_quality / economy
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    documents: Mapped[list["KnowledgeDocument"]] = relationship(
+        back_populates="knowledge_base",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class KnowledgeDocument(TimestampMixin, Base):
+    """知识库文档。"""
+
+    __tablename__ = "knowledge_documents"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(500))
+    content: Mapped[str] = mapped_column(Text, default="")
+    file_id: Mapped[str] = mapped_column(String(64), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(50), default="manual")  # upload / url / manual
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / processing / completed / error
+    word_count: Mapped[int] = mapped_column(Integer, default=0)
+    token_count: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    knowledge_base: Mapped["KnowledgeBase"] = relationship(back_populates="documents")
+    segments: Mapped[list["DocumentSegment"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class DocumentSegment(TimestampMixin, Base):
+    """文档片段（索引后的 chunk）。"""
+
+    __tablename__ = "document_segments"
+    __table_args__ = (
+        PrimaryKeyConstraint("knowledge_base_id", "id"),
+        Index("idx_segments_knowledge", "knowledge_base_id", "enabled"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64))
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        index=True,
+    )
+    document_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("knowledge_documents.id", ondelete="CASCADE"),
+        index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    content: Mapped[str] = mapped_column(Text)
+    token_count: Mapped[int] = mapped_column(Integer, default=0)
+    keywords: Mapped[list] = mapped_column(JSONB, default=list)
+    vector_id: Mapped[str] = mapped_column(String(100), default="")
+    hit_count: Mapped[int] = mapped_column(Integer, default=0)
+    score: Mapped[float] = mapped_column(Float, nullable=True)  # 检索时临时存储分数
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    document: Mapped["KnowledgeDocument"] = relationship(back_populates="segments")
+
+
+class KnowledgeProcessRule(TimestampMixin, Base):
+    """知识库处理规则（对标 Dify DatasetProcessRule）。"""
+
+    __tablename__ = "knowledge_process_rules"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    mode: Mapped[str] = mapped_column(String(20), default="automatic")  # automatic / custom
+    rules: Mapped[dict] = mapped_column(JSONB, default=dict)  # 切分规则配置
+
+    knowledge_base: Mapped["KnowledgeBase"] = relationship()
+
+
+class KnowledgeQuery(TimestampMixin, Base):
+    """知识库查询记录（对标 Dify DatasetQuery）。"""
+
+    __tablename__ = "knowledge_queries"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    content: Mapped[str] = mapped_column(Text)  # 查询内容
+    source: Mapped[str] = mapped_column(String(50), default="api")  # api / explorer / workflow
+    source_app_id: Mapped[str] = mapped_column(String(64), nullable=True)
+    created_by_role: Mapped[str] = mapped_column(String(50), default="user")
+    created_by: Mapped[str] = mapped_column(String(64), default="")

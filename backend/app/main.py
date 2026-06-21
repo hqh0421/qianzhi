@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
-from app.api.v1 import agent, conversation, model, run, workflow, workflow_generate_stream, workflow_stream
+from app.api.v1 import agent, conversation, knowledge, model, run, workflow, workflow_generate_stream, workflow_stream
 
 logger = get_logger("main")
 
@@ -31,6 +31,7 @@ async def lifespan(app: FastAPI):
     # 开发阶段自动确保 ORM 表存在；正式迁移后改为 Alembic 管理。
     from app.db.session_factory import get_engine
     from app.models import ModelConfig, Workflow, WorkflowEdge, WorkflowNode  # noqa: F401
+    from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment, KnowledgeProcessRule, KnowledgeQuery  # noqa: F401
     from app.models.base import Base
 
     async with get_engine().begin() as conn:
@@ -101,6 +102,7 @@ app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows
 app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Workflow Stream"])
 app.include_router(workflow_generate_stream.router, prefix="/api/v1/workflows", tags=["Workflow Generate Stream"])
 app.include_router(run.router, prefix="/api/v1/runs", tags=["Runs"])
+app.include_router(knowledge.router, prefix="/api/v1/knowledge-bases", tags=["Knowledge"])
 
 
 @app.get("/health")

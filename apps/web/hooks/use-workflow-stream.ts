@@ -133,7 +133,7 @@ export function useWorkflowStream() {
 
   const execute = useCallback(async (options: ExecuteStreamOptions) => {
     const { workflowId, input, nodeId, callbacks = {} } = options
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000'
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8500'
 
     // 取消之前的流
     abortControllerRef.current?.abort()

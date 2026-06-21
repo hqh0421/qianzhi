@@ -326,10 +326,21 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "name": "知识库检索",
         "description": "从知识库检索相关文档。",
         "category": "ai",
-        "priority": "P2",
+        "priority": "P0",
         "inputs": [_port("query", "查询")],
         "outputs": [_port("documents", "文档")],
-        "subBlocks": [_field("knowledgeBaseId", "知识库", "input", placeholder="knowledge base id")],
+        "subBlocks": [
+            _field("knowledgeBaseId", "知识库 ID", "input", placeholder="knowledge base id", required=True),
+            _field("query", "查询文本", "textarea", placeholder="{{输入变量}}", required=True),
+            _field("topK", "返回数量", "number", placeholder="5"),
+            _field("scoreThreshold", "分数阈值", "number", placeholder="0.0"),
+            _field("retrievalMethod", "检索方法", "select", options=[
+                {"value": "semantic_search", "label": "语义检索"},
+                {"value": "full_text_search", "label": "全文检索"},
+                {"value": "hybrid_search", "label": "混合检索"},
+                {"value": "keyword_search", "label": "关键词检索"},
+            ]),
+        ],
     },
     "subflow": {
         "type": "subflow",
