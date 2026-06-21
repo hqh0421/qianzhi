@@ -37,20 +37,12 @@ const STEP_ICONS: Record<string, typeof Sparkles> = {
 }
 
 const TOOL_LABELS: Record<string, string> = {
+  edit_workflow: '编辑工作流',
   get_workflow: '读取工作流',
   list_nodes: '查看当前节点',
   search_nodes: '查找相关节点',
-  add_node: '新增节点',
-  insert_node_before_end: '插入节点',
-  update_node_config: '更新节点配置',
-  rename_node: '重命名节点',
-  connect_nodes: '连接节点',
-  disconnect_nodes: '断开连线',
-  delete_node: '删除节点',
-  duplicate_node: '复制节点',
-  move_node: '移动节点',
-  batch_update_config: '批量更新配置',
-  validate_workflow: '校验工作流',
+  get_workflow_run_options: '获取运行入口',
+  get_node_upstream_references: '获取上游引用',
 }
 
 function looksLikeRawJson(content: string) {

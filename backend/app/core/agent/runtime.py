@@ -105,11 +105,12 @@ class AgentRuntime:
                         request.workflow_id or "",
                         step + 1,
                         name,
-                        safe_log_preview(arguments),
+                        arguments,
                     )
                     result = await registry.execute(name, arguments, session=session)
                     result_dict = result.to_dict()
-                    logger.info(
+                    log_fn = logger.info if result.ok else logger.warning
+                    log_fn(
                         "Agent runtime tool done: workflow=%s step=%d tool=%s ok=%s summary=%s result=%s",
                         request.workflow_id or "",
                         step + 1,

@@ -25,8 +25,8 @@ Sim 的关键设计：
 | 会话隔离 | `chatId + workflowId/workspaceId` | **已完成** | ✅ 对齐 |
 | 多轮上下文 | 读取历史消息、资源上下文、当前 workflow | **已完成** | ✅ 对齐 |
 | 意图处理 | agent tool calling | **已完成** | ✅ 对齐 |
-| 工具目录 | 统一 tool catalog/schema | 12 个工具 | ✅ 基本对齐 |
-| 工作流编辑 | `edit_workflow` operation 增量修改 | **已完成** | ✅ 对齐 |
+| 工具目录 | 统一 tool catalog/schema | 9 个工具（含 edit_workflow） | ✅ 对齐 |
+| 工作流编辑 | `edit_workflow` operation 增量修改 | **已完成**（单工具 batch operations，对齐 Sim） | ✅ 对齐 |
 | AutoLayout | DAG 拓扑排序 + 目标布局 | **已完成** | ✅ 对齐 |
 | 自动连线 | add_node 自动插入 | **已完成** | ✅ 对齐 |
 | 工具执行 | 校验、权限、执行、结果回灌 | **已完成** | ✅ 对齐 |
@@ -211,30 +211,27 @@ flowchart LR
 
 说明：
 
-- 当前 exposed built-in tools 共 19 个。
-- 其中 workflow 类 16 个，browser 类 3 个。
-- 当前主能力仍然集中在“工作流编辑/查询 + 浏览器辅助”，距离 sim 的完整工具生态还有明显差距。
+- 当前 exposed built-in tools 共 **9 个**。
+- 其中 workflow 类 6 个（1 个编辑 + 5 个只读），browser 类 3 个。
+- 当前主能力仍然集中在“工作流编辑/查询 + 浏览器辅助”，已合并为单一 edit_workflow 工具。
 
 ### 8.1 Workflow Tools
 
+#### 编辑工具
+
 | 工具 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| `edit_workflow` | **已完成** | **统一编辑工具**（对齐 Sim），支持 add/edit/delete 操作，batch operations 模式。操作按 delete→add→edit 顺序执行，连线延迟到所有节点创建后处理。包含 DAG 校验 + lint 报告。 |
+
+#### 只读查询工具
+
+| 工具 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| `get_workflow` | **已完成** | 读取完整工作流快照（节点、边、类型统计） |
 | `list_nodes` | **已完成** | 查看当前工作流节点和连接 |
-| `add_node` | **已完成** | 新增节点并自动插入主链 |
-| `insert_node_before_end` | **已完成** | 在结束节点前插入新节点 |
-| `update_node_config` | **已完成** | 更新节点配置 |
-| `rename_node` | **已完成** | 重命名节点 |
-| `delete_node` | **已完成** | 删除节点 |
-| `connect_nodes` | **已完成** | 连接两个节点 |
-| `disconnect_nodes` | **已完成** | 删除连接 |
-| `validate_workflow` | **已完成** | 校验工作流结构和主路径可达性 |
+| `search_nodes` | **已完成** | 按关键词/类型搜索节点 |
 | `get_workflow_run_options` | **已完成** | 读取开始节点/Webhook 的真实运行入口和输入结构 |
-| `get_node_upstream_references` | **已完成** | 查询节点可引用的上游输出 |
-| `get_workflow` | **已完成** | 读取完整工作流快照 |
-| `search_nodes` | **已完成** | 按类型/关键词搜索节点 |
-| `move_node` | **已完成** | 移动节点位置 |
-| `duplicate_node` | **已完成** | 复制节点 |
-| `batch_update_config` | **已完成** | 批量更新多个节点配置 |
+| `get_node_upstream_references` | **已完成** | 查询节点可引用的上游输出和变量 |
 
 ### 8.2 Browser Tools
 
@@ -248,7 +245,7 @@ flowchart LR
 
 | 类别 | Sim | 千智当前 | 判断 |
 | :--- | :--- | :--- | :--- |
-| 工作流编辑主协议 | `edit_workflow` 单工具 + operations 协议 | 多个细粒度 workflow tools | 能用，但协议层还没完全对齐 |
+| 工作流编辑主协议 | `edit_workflow` 单工具 + operations 协议 | `edit_workflow` 单工具 + operations 协议 | ✅ 已对齐 |
 | 工作流读取/校验 | 有 | 有 | 基本对齐 |
 | 浏览器辅助 | 有类似外部能力接入 | 有 3 个 browser tools | 基本可用 |
 | 文件工具 | create/edit/delete/move file/folder | 无 | 缺口 P4 |
@@ -275,7 +272,8 @@ flowchart LR
 4. ~~`edit_workflow` operation 引擎~~ ✅
 5. ~~AutoLayout + 自动连线~~ ✅
 6. ~~静态 prompt 下的节点配置说明~~ ✅（已由动态 catalog/context 替代）
-7. Copilot catalog / prompt builder 拆层，对齐 sim 架构
+7. ~~Copilot catalog / prompt builder 拆层，对齐 sim 架构~~ ✅（已动态化 tool catalog + node catalog）
+8. ~~`edit_workflow` 单工具架构对齐 Sim~~ ✅（batch operations + deferred connections + pending connections + DAG 校验 + lint）
 8. Tool 执行上下文（userId + envVars）
 9. Workflow Lint 与可用性兜底
 10. Tool Trace 体系
