@@ -7,10 +7,12 @@ maps the runtime response back to the common NodeExecutionResult contract.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from app.core.agent.runtime import AgentRuntime
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
+
+if TYPE_CHECKING:
+    from app.core.agent.runtime import AgentRuntime
 from app.core.nodes.utils import get_upstream_output, render_template
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
 
@@ -19,6 +21,8 @@ class AgentNodeHandler:
     node_type = "agent"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        from app.core.agent.runtime import AgentRuntime
+
         config = context.node.get("config", {}) or {}
         upstream = get_upstream_output(context.node["id"], context.step_outputs, context.workflow.get("edges", []))
         workflow_id = str(context.workflow.get("id") or context.workflow.get("workflowId") or "")

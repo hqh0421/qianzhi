@@ -10,7 +10,7 @@ const configSchema = z.object({
   model: z.string().min(1),
   apiKey: z.string().optional().default(''),
   temperature: z.number().min(0).max(2),
-  maxTokens: z.number().min(1).max(32000)
+  maxTokens: z.number().min(1).max(128000)
 })
 
 export async function GET() {

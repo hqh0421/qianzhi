@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.agent.runtime import AgentRuntime
+from app.core.agent.tool_catalog import build_exposed_tool_catalog
 from app.core.agent.tools import create_default_agent_tool_registry
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
@@ -60,7 +61,7 @@ async def list_agents():
 async def list_agent_tools():
     registry = create_default_agent_tool_registry()
     return AgentToolListResponse(
-        tools=[AgentToolSchema.model_validate(tool.to_dict()) for tool in registry.list()]
+        tools=[AgentToolSchema.model_validate(tool) for tool in build_exposed_tool_catalog(registry)]
     )
 
 
@@ -68,12 +69,12 @@ async def list_agent_tools():
 async def list_tool_categories():
     registry = create_default_agent_tool_registry()
     categories: dict[str, list[dict]] = {}
-    for tool in registry.list():
-        cat = tool.category or "other"
+    for tool in build_exposed_tool_catalog(registry):
+        cat = str(tool.get("category") or "other")
         if cat not in categories:
             categories[cat] = []
-        categories[cat].append(tool.to_dict())
-    return {"categories": categories, "totalCount": len(registry.list())}
+        categories[cat].append(tool)
+    return {"categories": categories, "totalCount": sum(len(items) for items in categories.values())}
 
 
 @router.post("/tools/{tool_name}/invoke", response_model=AgentToolExecuteResponse)

@@ -14,5 +14,5 @@ class ModelConfig(UUIDMixin, TimestampMixin, Base):
     model: Mapped[str] = mapped_column(String(100), default="mock-deepseek-chat")
     api_key: Mapped[str] = mapped_column(String(500), default="")
     temperature: Mapped[float] = mapped_column(Float, default=0.7)
-    max_tokens: Mapped[int] = mapped_column(Integer, default=1600)
+    max_tokens: Mapped[int] = mapped_column(Integer, default=80000)
     tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)

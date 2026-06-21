@@ -10,6 +10,7 @@ from app.core.nodes.utils import (
     render_template,
     utc_now,
 )
+from app.services.code_sandbox import CodeSandboxError, run_code_in_sandbox
 
 
 class BaseNodeHandler:
@@ -30,13 +31,21 @@ class StartNodeHandler(BaseNodeHandler):
     node_type = "starter"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        import json as _json
         config = self.config(context)
         starter_variables = config.get("variables", [])
+        result: dict[str, Any] = {}
         if isinstance(starter_variables, list):
             for item in starter_variables:
                 if isinstance(item, dict) and item.get("id"):
-                    context.variables[str(item["id"])] = context.user_input
-        return NodeExecutionResult(output=f"收到输入：{context.user_input}")
+                    var_id = str(item["id"])
+                    # 优先用用户输入，没有则用 defaultValue
+                    value = context.user_input or item.get("defaultValue", "")
+                    context.variables[var_id] = value
+                    result[var_id] = value
+        # 输出结构化 JSON，下游节点可通过 {{starter.output}} 引用
+        output = _json.dumps(result, ensure_ascii=False) if result else context.user_input
+        return NodeExecutionResult(output=output)
 
 
 class WebhookNodeHandler(StartNodeHandler):
@@ -170,25 +179,17 @@ class CodeNodeHandler(BaseNodeHandler):
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         import json
-        import sys
-        import traceback
-        from io import StringIO
 
         config = self.config(context)
-        language = config.get("language", "python")
-        code = config.get("code", "")
+        language = str(config.get("language") or "python").lower()
+        code = str(config.get("code") or "")
 
-        if not code:
+        if not code.strip():
             return NodeExecutionResult(
                 status="failed",
-                output="未提供代码",
-                error="代码执行节点必须提供代码",
-            )
-
-        if language.lower() != "python":
-            return NodeExecutionResult(
-                output=f"当前仅支持 Python 代码执行，检测到语言：{language}",
-                error=f"不支持的语言：{language}",
+                output="未提供代码。",
+                error="代码执行节点必须提供 code 配置。",
+                selected_handles={"error"},
             )
 
         upstream = self.upstream(context)
@@ -200,87 +201,70 @@ class CodeNodeHandler(BaseNodeHandler):
             "nodeTitle": context.node.get("title", ""),
         }
 
-        safe_builtins = {
-            "print": print,
-            "len": len,
-            "range": range,
-            "int": int,
-            "float": float,
-            "str": str,
-            "bool": bool,
-            "list": list,
-            "dict": dict,
-            "tuple": tuple,
-            "set": set,
-            "type": type,
-            "isinstance": isinstance,
-            "enumerate": enumerate,
-            "zip": zip,
-            "map": map,
-            "filter": filter,
-            "sorted": sorted,
-            "reversed": reversed,
-            "min": min,
-            "max": max,
-            "sum": sum,
-            "abs": abs,
-            "round": round,
-            "json": json,
-            "True": True,
-            "False": False,
-            "None": None,
-        }
-
-        old_stdout = sys.stdout
-        sys.stdout = captured_output = StringIO()
-
         try:
-            exec_globals = {"__builtins__": safe_builtins, "input": input_data}
-            exec_locals = {}
-
-            exec(code, exec_globals, exec_locals)
-
-            result = exec_locals.get("result")
-            output_var = exec_locals.get("output")
-            error_var = exec_locals.get("error")
-
-            if error_var:
-                return NodeExecutionResult(
-                    status="failed",
-                    output=f"代码执行返回错误：{error_var}",
-                    error=str(error_var),
-                )
-
-            printed = captured_output.getvalue()
-            result_parts = []
-            if printed:
-                result_parts.append(f"**输出**:\n```\n{printed}\n```")
-            if result is not None:
-                result_str = json.dumps(result, ensure_ascii=False, indent=2) if isinstance(result, (dict, list)) else str(result)
-                result_parts.append(f"**返回值**:\n```\n{result_str}\n```")
-
-            output = f"## {context.node['title']}（Python）\n\n" + "\n\n".join(result_parts) if result_parts else f"## {context.node['title']}（Python）\n执行完成，无输出。"
-
-            if result is not None:
-                context.variables[f"{context.node['id']}_result"] = result
-
-            for key, value in exec_locals.items():
-                if key.startswith("_") or key in ("input",):
-                    continue
-                if isinstance(value, (str, int, float, bool, list, dict)):
-                    context.variables[f"{context.node['id']}_{key}"] = value
-
-            return NodeExecutionResult(output=output, outputs={"result": result, "stdout": printed})
-        except Exception as exc:
-            tb = traceback.format_exc()
-            error_msg = f"代码执行失败：{type(exc).__name__}: {str(exc)[:200]}"
+            sandbox_result = await run_code_in_sandbox(
+                language=language,
+                code=code,
+                input_data=input_data,
+            )
+        except CodeSandboxError as exc:
+            message = f"代码沙箱执行失败：{exc}"
             return NodeExecutionResult(
                 status="failed",
-                output=f"## {context.node['title']}（Python）\n\n**错误**:\n```\n{tb[-1000:]}\n```",
-                error=error_msg,
+                output=message,
+                inputs={"language": language, "input": input_data},
+                outputs={"sandbox": "docker", "error": str(exc)},
+                error=message,
+                selected_handles={"error"},
             )
-        finally:
-            sys.stdout = old_stdout
+
+        if not sandbox_result.ok:
+            message = sandbox_result.error or "代码执行失败"
+            return NodeExecutionResult(
+                status="failed",
+                output=f"## {context.node.get('title', '代码执行')}（{language}）\n\n**错误**:\n```\n{message}\n```",
+                inputs={"language": language, "input": input_data},
+                outputs={
+                    "sandbox": sandbox_result.runtime,
+                    "image": sandbox_result.image,
+                    "stdout": sandbox_result.stdout,
+                    "error": message,
+                    "traceback": sandbox_result.traceback,
+                },
+                error=message,
+                selected_handles={"error"},
+            )
+
+        result = sandbox_result.result
+        if result is not None:
+            context.variables[f"{context.node['id']}_result"] = result
+
+        result_text = (
+            json.dumps(result, ensure_ascii=False, indent=2)
+            if isinstance(result, (dict, list))
+            else "" if result is None else str(result)
+        )
+        sections = []
+        if sandbox_result.stdout:
+            sections.append(f"**输出**:\n```\n{sandbox_result.stdout}\n```")
+        if result is not None:
+            sections.append(f"**返回值**:\n```\n{result_text}\n```")
+        output = (
+            f"## {context.node.get('title', '代码执行')}（{language} / Docker 沙箱）\n\n" + "\n\n".join(sections)
+            if sections
+            else f"## {context.node.get('title', '代码执行')}（{language} / Docker 沙箱）\n\n执行完成，无输出。"
+        )
+        return NodeExecutionResult(
+            output=output,
+            inputs={"language": language, "input": input_data},
+            outputs={
+                "sandbox": sandbox_result.runtime,
+                "image": sandbox_result.image,
+                "stdout": sandbox_result.stdout,
+                "result": result,
+            },
+            selected_handles={"output"},
+        )
 
 
 class VariableNodeHandler(BaseNodeHandler):

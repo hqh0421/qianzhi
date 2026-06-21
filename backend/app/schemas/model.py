@@ -39,7 +39,7 @@ class ModelConfigRequest(BaseSchema):
     model: str = Field(default="mock-deepseek-chat", max_length=100)
     api_key: str = Field(default="", max_length=500)
     temperature: float = Field(default=0.7, ge=0, le=2)
-    max_tokens: int = Field(default=1600, ge=1, le=128000)
+    max_tokens: int = Field(default=80000, ge=1, le=128000)
 
 
 class ModelConfigResponse(BaseSchema):
@@ -66,7 +66,7 @@ class ModelTestRequest(BaseSchema):
     model: str
     api_key: str = ""
     temperature: float = 0.7
-    max_tokens: int = 1600
+    max_tokens: int = 80000
 
 
 class ModelTestResponse(BaseSchema):

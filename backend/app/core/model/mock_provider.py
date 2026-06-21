@@ -14,7 +14,7 @@ class MockProvider:
         model: str,
         messages: list[dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 1600,
+        max_tokens: int = 80000,
     ) -> ModelResponse:
         user_content = ""
         for msg in messages:

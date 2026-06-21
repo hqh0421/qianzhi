@@ -1,26 +1,25 @@
-﻿﻿﻿﻿﻿# Qianzhi Local Dev Startup Script
+# Qianzhi Local Dev Startup Script
 # Usage: .\dev.ps1
 # Stop: .\dev-stop.ps1 or close the backend/frontend terminal windows
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# 1. Start Docker infrastructure (PostgreSQL + Redis + MinIO)
+# 1. Start Docker infrastructure (PostgreSQL + Redis + Dify Sandbox)
 Write-Host ""
 Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/4] Starting Docker (PostgreSQL + Redis + MinIO)..."
-docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio
+Write-Host "[1/3] Starting Docker (PostgreSQL + Redis + Dify Sandbox)..."
+docker compose -f "$root\docker\docker-compose.yaml" up -d db redis qianzhi-sandbox
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
 }
 Write-Host "  PostgreSQL: localhost:15432" -ForegroundColor Green
 Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
-Write-Host "  MinIO API:  localhost:9000" -ForegroundColor Green
-Write-Host "  MinIO Console: http://localhost:9001" -ForegroundColor Green
+Write-Host "  Sandbox:    http://localhost:8194" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
@@ -55,7 +54,7 @@ Write-Host ""
 Write-Host "[4/4] Starting frontend (Next.js + pnpm dev)..."
 $webDir = "$root\apps\web"
 
-$frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev' -ForegroundColor Yellow; pnpm dev"
+$frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev --hostname 0.0.0.0' -ForegroundColor Yellow; pnpm dev --hostname 0.0.0.0"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $frontendCmd) -WindowStyle Normal
 
 Write-Host "  Frontend: http://localhost:8080" -ForegroundColor Green
@@ -66,13 +65,12 @@ Write-Host "========================================"
 Write-Host "  All services started!"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "  Frontend:      http://localhost:8080"
-Write-Host "  Backend:       http://localhost:8500"
-Write-Host "  Swagger:       http://localhost:8500/docs"
-Write-Host "  PostgreSQL:    localhost:15432"
-Write-Host "  Redis:         localhost:16379"
-Write-Host "  MinIO API:     localhost:9000"
-Write-Host "  MinIO Console: http://localhost:9001"
+Write-Host "  Frontend:   http://localhost:3000"
+Write-Host "  Backend:    http://localhost:8000"
+Write-Host "  Swagger:    http://localhost:8000/docs"
+Write-Host "  Sandbox:    http://localhost:8194"
+Write-Host "  PostgreSQL: localhost:15432"
+Write-Host "  Redis:      localhost:16379"
 Write-Host ""
 Write-Host "  Stop: .\dev-stop.ps1"
 Write-Host ""

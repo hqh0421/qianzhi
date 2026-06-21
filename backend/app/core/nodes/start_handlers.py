@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
+from app.core.nodes.handlers import BaseNodeHandler
+
+
+class PatchedStartNodeHandler(BaseNodeHandler):
+    node_type = "starter"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = self.config(context)
+        starter_variables = config.get("variables", [])
+        variable_items = (
+            [item for item in starter_variables if isinstance(item, dict) and item.get("id")]
+            if isinstance(starter_variables, list)
+            else []
+        )
+        result: dict[str, Any] = {}
+        raw_user_input = (context.user_input or "").strip()
+        allow_raw_input_fallback = len(variable_items) == 1 and bool(raw_user_input)
+        missing_required_labels: list[str] = []
+
+        for item in variable_items:
+            var_id = str(item["id"])
+            current_value = context.variables.get(var_id)
+            default_value = item.get("defaultValue", "")
+            if current_value not in (None, ""):
+                value = current_value
+            elif default_value not in (None, ""):
+                value = default_value
+            elif allow_raw_input_fallback:
+                value = context.user_input
+            else:
+                value = ""
+
+            context.variables[var_id] = value
+            result[var_id] = value
+
+            if item.get("required") and value in (None, ""):
+                missing_required_labels.append(str(item.get("label") or var_id))
+
+        if missing_required_labels:
+            message = f"开始节点缺少必填输入：{', '.join(missing_required_labels)}。请先在输入数据中填写后再执行。"
+            return NodeExecutionResult(
+                status="failed",
+                output=message,
+                error=message,
+                inputs={"userInput": context.user_input, "variables": dict(context.variables)},
+                outputs={"missingRequiredInputs": missing_required_labels},
+            )
+
+        output = json.dumps(result, ensure_ascii=False) if result else context.user_input
+        return NodeExecutionResult(
+            output=output,
+            outputs={"output": output, **result} if result else {"output": output},
+        )
+
+
+class PatchedWebhookNodeHandler(PatchedStartNodeHandler):
+    node_type = "webhook"

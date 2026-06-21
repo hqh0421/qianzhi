@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 
 from app.core.nodes import create_default_node_registry
 from app.db.session_factory import session_factory
-from app.libs.logging import get_logger
+from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.workflow import WorkflowRunRequest
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
@@ -50,24 +50,52 @@ async def _execute_with_streaming(
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
+    workflow = workflow_service._repair_missing_branch_handles(workflow)
+
+    logger.info(
+        "Stream execution workflow loaded: execution=%s workflow=%s name=%s nodes=%d edges=%d target=%s inputLen=%d",
+        execution_id,
+        workflow_id,
+        workflow.get("name"),
+        len(workflow.get("nodes", [])),
+        len(workflow.get("edges", [])),
+        target_node_id or "all",
+        len(input_text or ""),
+    )
     input_text = input_text or ""
-    variables: dict[str, object] = {}
+    variables = workflow_service.build_initial_variables(input_text)
     for part in input_text.split("；"):
         if "=" in part:
             k, v = part.split("=", 1)
             variables[k.strip()] = v.strip()
 
-    plan = build_runnable_plan(workflow)
+    plan = build_runnable_plan(workflow, target_node_id)
     registry = create_default_node_registry()
     step_outputs: dict[str, object] = {}
     steps = []
     active_edge_ids: set[str] = set()
+    logger.info(
+        "Stream execution plan ready: execution=%s workflow=%s orderedNodes=%s edgeCount=%d",
+        execution_id,
+        workflow_id,
+        [node.get("id") for node in plan.nodes],
+        len(plan.edges),
+    )
 
     for i, node in enumerate(plan.nodes):
         node_id = node["id"]
         node_title = node["title"]
 
         if not workflow_service._node_should_run(node_id, node, plan.incoming_edges, active_edge_ids):
+            logger.info(
+                "Stream node skipped: execution=%s workflow=%s node=%s title=%s type=%s activeEdges=%s",
+                execution_id,
+                workflow_id,
+                node_id,
+                node_title,
+                node.get("type"),
+                sorted(active_edge_ids),
+            )
             steps.append({
                 "nodeId": node_id, "title": node_title, "type": node["type"],
                 "status": "skipped", "output": "未命中当前执行路径，节点已跳过。",
@@ -86,6 +114,20 @@ async def _execute_with_streaming(
         if not handler:
             raise ValueError(f"节点 {node_title} 的类型 {node['type']} 暂无后端执行器。")
 
+        upstream_node_ids = [e["source"] for e in plan.incoming_edges.get(node_id, [])]
+        downstream_node_ids = [e["target"] for e in plan.outgoing_edges.get(node_id, [])]
+        logger.info(
+            "Stream node start: execution=%s workflow=%s order=%d/%d node=%s title=%s type=%s upstream=%s downstream=%s",
+            execution_id,
+            workflow_id,
+            i + 1,
+            len(plan.nodes),
+            node_id,
+            node_title,
+            node.get("type"),
+            upstream_node_ids,
+            downstream_node_ids,
+        )
         execution_workflow = {**workflow, "nodes": plan.nodes, "edges": plan.edges}
         context = NodeExecutionContext(
             node=node, workflow=execution_workflow, user_input=input_text,
@@ -104,6 +146,16 @@ async def _execute_with_streaming(
                 if node_result.status != "failed" or attempt == attempt_count:
                     break
                 last_error = node_result.error or node_result.output or "节点执行失败。"
+                logger.warning(
+                    "Stream node attempt failed: execution=%s workflow=%s node=%s attempt=%d/%d status=%s error=%s",
+                    execution_id,
+                    workflow_id,
+                    node_id,
+                    attempt,
+                    attempt_count,
+                    node_result.status,
+                    safe_log_preview(last_error),
+                )
             except asyncio.TimeoutError:
                 timeout_label = workflow_service._format_timeout_seconds(timeout_seconds)
                 last_error = f"节点「{node_title}」执行超时：超过 {timeout_label} 秒未完成。"
@@ -112,12 +164,29 @@ async def _execute_with_streaming(
                     inputs={"input": input_text, "variables": variables.copy(),
                             "upstreamNodeIds": [e["source"] for e in plan.incoming_edges.get(node_id, [])]},
                 )
+                logger.warning(
+                    "Stream node timeout: execution=%s workflow=%s node=%s attempt=%d/%d timeoutSeconds=%s",
+                    execution_id,
+                    workflow_id,
+                    node_id,
+                    attempt,
+                    attempt_count,
+                    timeout_seconds,
+                )
             except Exception as exc:
                 last_error = str(exc)
                 node_result = NodeExecutionResult(
                     status="failed", output=last_error,
                     inputs={"input": input_text, "variables": variables.copy(),
                             "upstreamNodeIds": [e["source"] for e in plan.incoming_edges.get(node_id, [])]},
+                )
+                logger.exception(
+                    "Stream node exception: execution=%s workflow=%s node=%s attempt=%d/%d",
+                    execution_id,
+                    workflow_id,
+                    node_id,
+                    attempt,
+                    attempt_count,
                 )
             if attempt < attempt_count:
                 await asyncio.sleep(workflow_service._node_retry_delay_ms(node) / 1000)
@@ -130,10 +199,20 @@ async def _execute_with_streaming(
         if node_result.status == "failed":
             error_msg = str(output) if output else last_error or "节点执行失败"
             active_edge_ids.add(f"__fail__:{node_id}")
+            logger.warning(
+                "Stream node failed: execution=%s workflow=%s node=%s durationMs=%d error=%s inputs=%s outputs=%s",
+                execution_id,
+                workflow_id,
+                node_id,
+                step_duration_ms,
+                safe_log_preview(error_msg),
+                safe_log_preview(result.get("inputs", {})),
+                safe_log_preview(result.get("outputs", {})),
+            )
             steps.append({
                 "nodeId": node_id, "title": node_title, "type": node["type"],
-                "status": "failed", "output": "", "inputs": result.get("input", {}),
-                "outputs": result.get("output", {}), "error": error_msg, "durationMs": step_duration_ms,
+                "status": "failed", "output": "", "inputs": result.get("inputs", {}),
+                "outputs": result.get("outputs", {}), "error": error_msg, "durationMs": step_duration_ms,
                 "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
             })
             await event_queue.put(_sse_event("block:error", {
@@ -143,17 +222,30 @@ async def _execute_with_streaming(
             }))
             break
 
-        for edge in plan.outgoing_edges.get(node_id, []):
-            if edge["sourceHandle"] in (result.get("selectedHandles") or ["default"]):
-                active_edge_ids.add(edge["id"])
+        workflow_service._activate_outgoing_edges(
+            node_id,
+            plan.outgoing_edges,
+            active_edge_ids,
+            result.get("selectedHandles"),
+        )
 
         steps.append({
             "nodeId": node_id, "title": node_title, "type": node["type"],
-            "status": "succeeded", "output": str(output)[:500], "inputs": result.get("input", {}),
-            "outputs": result.get("output", {}),
+            "status": "succeeded", "output": str(output)[:500], "inputs": result.get("inputs", {}),
+            "outputs": result.get("outputs", {}),
             "durationMs": step_duration_ms,
             "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
         })
+        logger.info(
+            "Stream node done: execution=%s workflow=%s node=%s status=%s durationMs=%d selectedHandles=%s output=%s",
+            execution_id,
+            workflow_id,
+            node_id,
+            node_result.status,
+            step_duration_ms,
+            sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
+            safe_log_preview(output),
+        )
         await event_queue.put(_sse_event("block:completed", {
             "executionId": execution_id, "blockId": node_id,
             "blockName": node_title, "blockType": node["type"],
@@ -163,6 +255,15 @@ async def _execute_with_streaming(
     final_status = "completed" if steps and all(s["status"] != "failed" for s in steps) else "failed"
     total_tokens = sum(s.get("tokens", 0) for s in steps)
     total_duration_ms = sum(s.get("durationMs", 0) for s in steps)
+    logger.info(
+        "Stream execution finished: execution=%s workflow=%s status=%s steps=%d durationMs=%d output=%s",
+        execution_id,
+        workflow_id,
+        final_status,
+        len(steps),
+        total_duration_ms,
+        safe_log_preview(steps[-1].get("output", "") if steps else ""),
+    )
 
     return {
         "id": execution_id,
@@ -192,8 +293,18 @@ async def _stream_workflow_events(
             service = ModelConfigService(session)
             config = await service.get_config()
             await session.commit()
+            if config:
+                logger.info(
+                    "Stream model config loaded: execution=%s provider=%s model=%s",
+                    execution_id,
+                    config.provider_id,
+                    config.model,
+                )
+            else:
+                logger.info("Stream model config missing: execution=%s using fallback/mock", execution_id)
         except Exception:
             await session.rollback()
+            logger.exception("Stream model config load failed: execution=%s", execution_id)
         finally:
             await session.close()
 
@@ -213,6 +324,12 @@ async def _stream_workflow_events(
                 "steps": result.get("steps", []),
             }))
         except Exception as e:
+            logger.exception(
+                "Stream execution failed: execution=%s workflow=%s durationMs=%d",
+                execution_id,
+                request.workflow_id,
+                int((time.time() - start_time) * 1000),
+            )
             await event_queue.put(_sse_event("execution:error", {
                 "executionId": execution_id, "workflowId": request.workflow_id,
                 "error": str(e), "duration": int((time.time() - start_time) * 1000),

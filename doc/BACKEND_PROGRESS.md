@@ -1,8 +1,119 @@
-﻿# 千智后端开发进度台账
+# 千智后端开发进度台账
 
-更新时间：2026-06-18
+更新时间：2026-06-21
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
+
+---
+
+## 2026-06-21：Copilot 动态化收口 + Sim 架构对齐第一轮完成
+
+| 项目 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 原路径收口 | ✅ 已完成 | P0 | Copilot active 路径统一保留在 `backend/app/services/copilot_service.py`，移除临时分叉实现 |
+| 静态 Prompt 清理 | ✅ 已完成 | P0 | 删除原先 `COPILOT_SYSTEM_PROMPT` 静态大段文本和基于关键词的静态 fallback 规划逻辑 |
+| 动态 Tool Catalog | ✅ 已完成 | P0 | 运行时从 `AgentToolRegistry` 生成工具目录、参数摘要和提示上下文 |
+| 动态 Node Catalog | ✅ 已完成 | P0 | 运行时从 `list_node_definitions()` 生成节点类型、输入输出、配置字段描述 |
+| 动态 Workflow Snapshot | ✅ 已完成 | P0 | 当前工作流完整快照（nodes/edges/config/sourceHandle）注入 Copilot user message |
+| 运行入口查询工具 | ✅ 已完成 | P0 | 新增 `get_workflow_run_options`，让 Copilot 先读开始节点 / Webhook 的真实输入结构 |
+| 上游引用查询工具 | ✅ 已完成 | P0 | 新增 `get_node_upstream_references`，让 Copilot 先读上游可引用输出，避免乱写变量 |
+| 主路径连通性校验 | ✅ 已完成 | P0 | `GraphPlanner` 增加 reachable / dead-end / orphan-end 校验，结束节点未接入会直接失败 |
+| 运维日志补齐 | ✅ 已完成 | P0 | 记录 promptMeta、contextMeta、workflow snapshot 预览、runtime 响应摘要、workflowDiff |
+| 内置 Tool Catalog 对齐 Sim | ✅ 已完成 | P0 | 新增 `tool_descriptions.py`、`tool_catalog.py`，内置工具统一经 exposed catalog 输出给 API / runtime / copilot |
+| 内置 Node Catalog 对齐 Sim | ✅ 已完成 | P0 | 新增 `node_catalog.py`，内置节点统一经 exposed catalog 输出给 API / copilot |
+
+### 本轮结论
+
+- Copilot active 路径已经不再依赖静态 prompt 常量，新增节点和工具不需要再同步改一份大段文案。
+- 当前仍未完全对齐 sim：tool catalog 和 node catalog 已独立，但 trace、用户/环境上下文和确认流还没完全补齐。
+- 第二轮重点应转向"架构对齐"，继续把 catalog/context/logging 从 service 内拆开，而不是继续堆提示词。
+
+---
+
+## 2026-06-21：edit_workflow 单工具架构对齐 Sim + LLM 防御层
+
+### 背景
+
+原先 Copilot 有 11 个独立编辑工具（add_node/insert_node_before_end/update_node_config/rename_node/delete_node/connect_nodes/disconnect_nodes/move_node/duplicate_node/batch_update_config/validate_workflow），LLM 需要在多步对话中选择正确工具并拼装参数，mimo-v2.5 模型经常选错工具或参数格式不对。
+
+对齐 Sim 的 `edit_workflow` 单工具 batch operations 架构：一个工具接收 `operations` 数组，按 delete → add → edit 排序执行，支持 deferred connections 和 pending connections。
+
+### 已完成
+
+| 项目 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| 统一 edit_workflow 工具 | ✅ 已完成 | 替代原 11 个独立工具，单工具 batch operations 模式 |
+| operations 排序 | ✅ 已完成 | delete → add → edit，对齐 Sim engine.ts |
+| Deferred connections | ✅ 已完成 | 前向引用延迟到所有节点创建后处理 |
+| Pending connections | ✅ 已完成 | 跨 batch 引用写入 block.data.pendingConnections |
+| ID 归一化 | ✅ 已完成 | normalizeBlockIdsInOperations 对齐 Sim |
+| Handle 归一化 | ✅ 已完成 | success → source 对齐 Sim |
+| Edge 校验 | ✅ 已完成 | createValidatedEdge 对齐 Sim |
+| DAG 校验 | ✅ 已完成 | GraphPlanner.build_plan 对齐 Sim |
+| Lint 报告 | ✅ 已完成 | orphan/dead-end/dangling 校验对齐 Sim |
+| Skipped items | ✅ 已完成 | logSkippedItem + DEFERRED_SKIPPED_ITEM_TYPES 对齐 Sim |
+| 扁平 schema | ✅ 已完成 | EDIT_WORKFLOW_FLAT_SCHEMA（无 $defs/$ref），LLM 友好 |
+| tool_choice: required | ✅ 已完成 | 强制模型必须调用工具，不输出解释文本 |
+| System prompt 精简 | ✅ 已完成 | 4672 → 1987 字符，node catalog 只列类型名 |
+| LLM 参数 coerce | ✅ 已完成 | _coerce_operations 解析 JSON 字符串/camelCase/非标格式 |
+| model_validator 防御 | ✅ 已完成 | pydantic 校验前自动修复 LLM 输出格式 |
+| ON CONFLICT DO NOTHING | ✅ 已完成 | 修复 asyncpg DELETE+INSERT 同事务可见性问题 |
+| 超时调整 | ✅ 已完成 | httpx 120s → 300s，适配工具调用+复杂 schema |
+| agent_handler 循环导入修复 | ✅ 已完成 | AgentRuntime 改为 TYPE_CHECKING + 延迟导入 |
+
+### 与 Sim 的对齐差距（已对齐 16 维度）
+
+| 维度 | Sim | 千智 | 状态 |
+| :--- | :--- | :--- | :--- |
+| 工具架构 | 单一 edit_workflow | 单一 edit_workflow | ✅ |
+| Schema | 扁平 operation_type/block_id/params | 一致 | ✅ |
+| 操作排序 | delete → extract → add → insert → edit | delete → add → edit | ✅ |
+| Deferred connections | 延迟到所有节点创建后处理 | 一致 | ✅ |
+| Pending connections | block.data.pendingConnections | 一致 | ✅ |
+| ID 归一化 | normalizeBlockIdsInOperations | 一致 | ✅ |
+| Handle 归一化 | normalizeHandle (success→source) | 一致 | ✅ |
+| Edge 校验 | createValidatedEdge | 一致 | ✅ |
+| Block 创建 | createBlockFromParams | _create_block_from_params | ✅ |
+| DAG 校验 | validateWorkflowState | GraphPlanner.build_plan | ✅ |
+| Lint | lintEditedWorkflowState | _lint_workflow | ✅ |
+| Skipped items | logSkippedItem + DEFERRED_SKIPPED_ITEM_TYPES | 一致 | ✅ |
+| Return value | lintMessage/inputValidationErrors/skippedItems/deferredMessage | 一致 | ✅ |
+| tool_choice | Gemini SDK 内置 | "required" | ✅ |
+| Schema 传给 LLM | 完整 JSON Schema | EDIT_WORKFLOW_FLAT_SCHEMA（扁平） | ✅ |
+| LLM 防御 | 无（Sim LLM 较强） | _coerce_operations + model_validator | ✅ 额外 |
+
+### 未对齐（Sim 特有，暂不需要）
+
+| 维度 | 说明 |
+| :--- | :--- |
+| 权限校验 | 千智无权限系统 |
+| Credential 验证 | 千智无托管模型 |
+| Resource references | 千智无 OAuth/API keys 资源引用 |
+| Custom tools | 千智无自定义工具 |
+| Loop/Parallel 生成 | 千智无循环/并行 block 生成 |
+| Field issues lint | 千智无字段级校验 |
+| Targeted autolayout | 千智用全量 autolayout 简化版 |
+| Socket 通知 | 千智无 socket-server |
+| LastSynced 时间戳 | 可后续补 |
+
+### LLM 防御机制（Sim 没有，千智额外加）
+
+因 mimo-v2.5 模型工具调用能力弱于 Sim 的 Gemini，千智额外加了 6 层防御：
+
+1. **model_validator**: pydantic 校验前自动解析 JSON 字符串、camelCase、LLM 非标格式
+2. **_coerce_operations**: 统一转为 snake_case（operation_type/block_id/params）
+3. **完整参数日志**: runtime 打印 LLM 原始参数（不截断）
+4. **tool_choice: "required"**: 强制模型必须调用工具
+5. **扁平 schema**: 避免 $defs/$ref 对 LLM 造成困惑
+6. **system prompt 精简**: 1987 字符（node catalog 只列类型名，不列 config 字段）
+
+### 已知问题和教训
+
+1. **Python 方法名遮蔽**: model_validator 方法名不能与模块级函数同名，否则递归调用自身
+2. **双重 coerce**: model_validator 已做 coerce 后，executor 不能再调 _coerce_operations
+3. **asyncpg DELETE 可见性**: DELETE + INSERT 在同一事务中可能有可见性问题，用 ON CONFLICT DO NOTHING 兜底
+4. **max_tokens**: 工具调用 + 复杂 schema 需要更多 token，120s 超时不够，改为 300s
+5. **node catalog 太长**: 32 个节点的 config 定义占 4433 字符，精简为按分类列出类型名（~200 字符）
 
 ## 状态说明
 
@@ -35,6 +146,12 @@
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
 | 15. 多轮任务会话 | P0 | 部分完成 | 25% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
+
+### Agent 工具明细索引
+
+- Agent 当前内置 6 个工具（edit_workflow + 5 个只读查询工具），替代原 11 个独立编辑工具。
+- 完整工具清单、Sim 对齐差距、LLM 防御层说明统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md` 的"当前 Agent Tool 清单（2026-06-21）"章节。
+- 后续新增或补齐内置工具时，先更新该技术文档，再回写本进度台账，避免进度和实际工具面不一致。
 
 ---
 
@@ -203,7 +320,7 @@
 | template | ✅ 真实 | 模板渲染 |
 | variable | ✅ 真实 | 变量赋值 |
 | datetime | ✅ 真实 | 获取当前时间 |
-| code | ❌ 模拟 | 返回"代码执行完成"，不执行代码 |
+| code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务，已修复 Windows 代理/Docker DNS/SSL 证书三个阻塞问题，端到端执行通过 |
 | api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
 | classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
 | parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
@@ -246,7 +363,7 @@
 | 生成结果入库 | ✅ 已完成 | workflow persistence | 生成后保存 workflow |
 | 生成错误处理 | ✅ 已完成 | long request | 120s timeout，前端直连后端 |
 | 节点目录 prompt | ✅ 已完成 | node catalog | 当前仍是 prompt 字符串 |
-| edit_workflow 工具 | 🔄 部分完成 | Sim edit_workflow | 已有 `insert_node_before_end` MVP，完整 operation 引擎待做 |
+| edit_workflow 工具 | ✅ 已完成 | Sim edit_workflow | 单工具 batch operations 架构，对齐 Sim 16 维度，含 LLM 防御层 |
 | Copilot 会话 | 🔄 部分完成 | chats/checkpoints | user/assistant 消息已落库，历史加载、summary、checkpoint 待做 |
 | “新对话”会话 API | ❌ 未完成 | Dify/Sim chat API | 支持工作台顶部新对话入口，创建任务会话并保存多轮消息 |
 | 会话上下文绑定 | ❌ 未完成 | conversation context | 会话需绑定当前工作流、用户指令、工具调用和变更确认结果 |
@@ -309,6 +426,11 @@
 | `backend/app/core/nodes/registry.py` | ✅ 已完成 | NodeRegistry |
 | `backend/app/core/nodes/handlers.py` | 🔄 部分完成 | 内置节点 handler |
 | `backend/app/core/workflow/planner.py` | 🔄 部分完成 | DAG 校验和执行计划 |
+| `backend/app/core/agent/tools/edit_workflow.py` | ✅ 已完成 | 统一编辑工具（对齐 Sim engine.ts/operations.ts） |
+| `backend/app/core/agent/tools/workflow.py` | ✅ 已完成 | 只读查询工具（5 个） |
+| `backend/app/core/agent/copilot_payload.py` | ✅ 已完成 | system prompt 构建 + OpenAI tool schema |
+| `backend/app/core/agent/tool_catalog.py` | ✅ 已完成 | 动态 tool catalog |
+| `backend/app/core/agent/runtime.py` | ✅ 已完成 | AgentRuntime 多步 tool calling 循环 |
 
 ### Model / Repository 层
 
@@ -1325,3 +1447,83 @@ NotImplementedError: [WinError 87] 参数不正确。
 | 模型配置 BYOK 改造 | 未完成 | P0 | 用户自带模型 Key 入库加密，前端只显示脱敏值。 |
 | Credentials 表 | 未完成 | P1 | 插件、MCP、OAuth token 统一凭据表管理。 |
 | Docker/env 分层模板 | 未完成 | P1 | 区分本机开发、Docker 内部、生产部署三套配置模板。 |
+
+---
+
+## 2026-06-20：代码节点 Dify Sandbox（已端到端打通）
+
+| 项目 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| CodeNodeHandler 沙箱化 | ✅ 已完成 | P0 | code 节点不再在 FastAPI 主进程 `exec`，改为调用 `app.services.code_sandbox`。 |
+| Qianzhi sandbox HTTP client | ✅ 已完成 | P0 | 参考 Dify `CodeExecutor`，通过 `/v1/sandbox/run` + `X-Api-Key` 调用；底层镜像 `langgenius/dify-sandbox:0.2.12`。 |
+| Python 执行 | ✅ 已完成 | P0 | 按 Dify 方式包装 `main(...)` 入口，解析 `<<RESULT>>...<<RESULT>>` 输出。 |
+| JavaScript 执行 | 🔄 部分完成 | P0 | 按 Dify 方式包装 `function main(input)`，通过 sandbox `nodejs` 运行。 |
+| Docker Compose sandbox 服务 | ✅ 已完成 | P0 | `docker-compose.yaml` 增加 `qianzhi-sandbox` 服务，api/worker 通过 `CODE_EXECUTION_ENDPOINT` 调用。 |
+| 本机验证 | ✅ 已完成 | P0 | `qianzhi-sandbox` 已启动并映射 `localhost:8194`；Python `result=42` 和 JavaScript `hi42` 均通过 adapter 执行成功。 |
+| **Windows 代理绕过** | ✅ 已完成 | P0 | httpx 默认读取 Windows 系统代理（`127.0.0.1:12334`），导致沙箱请求 502；修复：`httpx.AsyncClient(trust_env=False)` + 默认端点改为 `127.0.0.1:8194`。 |
+| **Docker DNS 修复** | ✅ 已完成 | P0 | 沙箱容器无法解析外部域名（502/超时）；修复：docker-compose 添加 `dns: [8.8.8.8, 8.8.4.4, 114.114.114.114]`。 |
+| **SSL 证书 chroot 兼容** | ✅ 已完成 | P0 | Dify sandbox 用 chroot 隔离 Python，chroot 内缺少 `/usr/lib/ssl/cert.pem` 符号链接导致 HTTPS 失败；修复：`config.yaml` 增加 `python_lib_path` 包含 SSL 共享库 + 后端 runner 注入 `SSL_CERT_FILE` 环境变量。 |
+| 输出 schema 校验 | ❌ 未完成 | P0 | 还未完整迁移 Dify CodeNode 的输出类型、长度、数字范围、深度校验。 |
+| 预装常用 Python 库 | ❌ 未完成 | P1 | 沙箱仅内置 requests/httpx/Jinja2 等基础库，缺少 pandas/numpy/beautifulsoup4 等；需在 `/dependencies` 挂载 `requirements.txt`。 |
+| 依赖安装/网络策略 | ❌ 未完成 | P1 | 需要按 Dify sandbox 的 `/dependencies`、`ENABLE_NETWORK`、代理/SSRF 策略继续收敛。 |
+
+### 修复的关键问题链
+
+```
+用户工作流执行 code 节点 → httpx 连接 sandbox
+  → Windows 系统代理 (127.0.0.1:12334) 拦截 → 502（根因）
+  + Docker 容器 DNS 不通 → 外部请求超时
+  + chroot 内 SSL 证书缺失 → HTTPS 握手失败
+  → 三个问题叠加导致"HTTP 502 with empty body"
+```
+
+## 2026-06-20：LLM Tool Calling + AutoLayout + 工具链闭环
+
+### 本轮完成（12 个提交）
+
+| 模块 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| P0-3 LLM Tool Calling | **已完成** | AgentRuntime 支持 OpenAI function calling，LLM 自主决定工具调用 |
+| P0-4 edit_workflow 引擎 | **已完成** | 12 个增量编辑工具（add/edit/delete/connect/disconnect/search/move/validate/insert_before_end） |
+| AutoLayout | **已完成** | `autolayout.py` — DAG 拓扑排序分层 + 同层垂直排列 + 重叠检测 |
+| 自动连线 | **已完成** | `_add_node` 自动插入到 end 前（断开旧连线→新连线），condition 节点保留 sourceHandle |
+| 节点配置 Schema | **已完成** | System prompt 注入完整节点 config 字段说明（2005 字符） |
+| /generate 统一路径 | **已完成** | 初始生成走 tool calling（创建空白 + tool calling 填充），删除旧 `_parse_llm_json` |
+| /generate/stream SSE | **已完成** | 适配新逻辑（创建空白工作流 + tool calling 填充） |
+| starter 节点输出 | **已修复** | 输出结构化 JSON `{"query":"用户输入"}`，支持 `defaultValue` 回退 |
+| edge ID | **已修复** | hash 截断（14字符），DB 字段 VARCHAR(128) |
+| asyncpg 缓存 | **已修复** | 禁用 prepared statement 缓存，避免 schema 变更后报错 |
+| Pydantic 属性名 | **已修复** | `tool_calls`（属性）vs `toolCalls`（alias） |
+| 技术文档 | **已更新** | AGENT_TECH_IMPLEMENTATION.md + SIM_COPILOT_ALIGNMENT.md |
+
+### 关键文件
+
+| 文件 | 职责 |
+| :--- | :--- |
+| `app/core/agent/runtime.py` | AgentRuntime — 多步 tool calling 循环 |
+| `app/core/agent/tools/workflow.py` | Workflow tools — 12 个增量编辑工具 + 自动连线 |
+| `app/core/workflow/autolayout.py` | AutoLayout — DAG 布局算法 |
+| `app/core/model/openai_provider.py` | OpenAI 兼容 Provider + tool_calls 解析 |
+| `app/core/nodes/handlers.py` | StarterNodeHandler — 结构化输出 + defaultValue |
+| `app/services/copilot_service.py` | CopilotService — LLM tool planner 编排 |
+| `app/db/session_factory.py` | 禁用 asyncpg prepared statement 缓存 |
+
+### 删除的旧代码（约 800 行）
+
+| 模块 | 说明 |
+| :--- | :--- |
+| `SYSTEM_PROMPT` | LLM 原始 JSON 生成的 system prompt |
+| `_parse_llm_json` | 3 层 JSON 修复函数 |
+| `generate_workflow` | 旧的 LLM raw JSON 生成函数 |
+| `_validate_workflow` | JSON 结构校验 |
+| `_normalize_generated_workflow` | ID 归一化 |
+
+### 下一步优先级
+
+| 优先级 | 任务 |
+| :--- | :--- |
+| P1 | Tool Schema 自动生成（从 node catalog） |
+| P1 | Tool 执行上下文（userId + envVars） |
+| P2 | Tool Trace 体系 |
+| P2 | SSE 流式 tool call 输出 |
+| P3 | Workflow Lint + 异步 Run + Checkpoint |
