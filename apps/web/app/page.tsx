@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -629,7 +629,7 @@ export default function HomePage() {
           <span>资源</span>
           <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
           <button title="文件库" type="button"><Files size={17} /><span>文件库</span></button>
-          <button title="知识库" type="button"><Database size={17} /><span>知识库</span></button>
+          <button title="知识库" type="button" onClick={() => window.location.href = '/knowledge'}><Database size={17} /><span>知识库</span></button>
           <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} title="集成插件" type="button"><Wrench size={17} /><span>集成插件</span></button>
           <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
         </div>

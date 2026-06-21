@@ -1,4 +1,4 @@
-﻿# Qianzhi Local Dev Stop Script
+# Qianzhi Local Dev Stop Script
 # Usage: .\dev-stop.ps1
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -14,15 +14,24 @@ Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object {
     Write-Host "  Killing PID $($_.Id)"
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
-# Also kill any leftover python processes from uvicorn
+
+# 2. Kill Celery worker
+Write-Host "Stopping Celery worker..."
 Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.MainModule.FileName -match "uvicorn|qianzhi" } catch { $false }
+    try { $_.CommandLine -match "celery" } catch { $false }
+} | ForEach-Object {
+    Write-Host "  Killing PID $($_.Id)"
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+}
+# Also kill any leftover python processes from celery
+Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object {
+    try { $_.MainModule.FileName -match "celery|qianzhi" } catch { $false }
 } | ForEach-Object {
     Write-Host "  Killing PID $($_.Id)"
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
 
-# 2. Kill pnpm / node (frontend)
+# 3. Kill pnpm / node (frontend)
 Write-Host "Stopping frontend (pnpm dev)..."
 Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object {
     try { $_.CommandLine -match "next-server|pnpm|qianzhi" } catch { $false }
@@ -35,20 +44,20 @@ Get-Process -Name pnpm -ErrorAction SilentlyContinue | ForEach-Object {
     Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
 
-# 3. Kill backend/frontend terminal windows
+# 4. Kill backend/frontend terminal windows
 Write-Host "Closing dev terminal windows..."
 Get-Process powershell -ErrorAction SilentlyContinue | Where-Object {
     $_.Id -ne $PID -and $_.MainWindowTitle -ne ""
 } | ForEach-Object {
     $title = $_.MainWindowTitle
-    if ($title -match "uvicorn|pnpm|Backend|Frontend|backend|frontend") {
+    if ($title -match "uvicorn|celery|pnpm|Backend|Frontend|backend|frontend|Worker") {
         Write-Host "  Closing window: $title"
         Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
     }
 }
 
-# 4. Stop Docker services
-Write-Host "Stopping Docker services (db, redis)..."
+# 5. Stop Docker services
+Write-Host "Stopping Docker services (db, redis, minio)..."
 docker compose -f "$root\docker\docker-compose.yaml" down
 Write-Host "Docker stopped." -ForegroundColor Green
 

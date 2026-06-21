@@ -1,0 +1,271 @@
+.kbDetailPage {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #171717;
+}
+
+.kbDetailShell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 32px 28px;
+}
+
+.kdBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #6b7280;
+  margin-bottom: 24px;
+}
+
+.kdBreadcrumb a { color: #6b7280; text-decoration: none; display: flex; align-items: center; gap: 4px; }
+.kdBreadcrumb a:hover { color: #2563eb; }
+.kdBreadcrumb .current { color: #171717; font-weight: 600; }
+
+.kdHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.kdHeaderLeft { display: flex; align-items: center; gap: 14px; }
+
+.kdHeaderIcon {
+  width: 42px; height: 42px;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  color: #4f46e5;
+}
+
+.kdHeaderTitle { font-size: 22px; font-weight: 700; color: #171717; margin: 0; }
+.kdHeaderDesc { font-size: 13px; color: #6b7280; margin: 2px 0 0; }
+
+.kdHeaderBtns { display: flex; gap: 10px; }
+
+.kdBtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: all 0.15s; border: 0;
+}
+
+.kdBtnOutline { background: #fff; color: #374151; border: 1px solid #e5e7eb; }
+.kdBtnOutline:hover { background: #f9fafb; }
+.kdBtnOutline.active { border-color: #a5b4fc; background: #eef2ff; color: #4f46e5; }
+.kdBtnPrimary { background: #4f46e5; color: #fff; }
+.kdBtnPrimary:hover { background: #4338ca; }
+
+/* Retrieval Test */
+.kdRetrieval {
+  background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+  padding: 20px; margin-bottom: 24px;
+}
+
+.kdRetrieval h3 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
+
+.kdRetrievalInput {
+  display: flex; gap: 10px;
+}
+
+.kdRetrievalInput input {
+  flex: 1; padding: 9px 14px; border: 1px solid #e5e7eb; border-radius: 8px;
+  font-size: 14px; outline: none;
+}
+
+.kdRetrievalInput input:focus { border-color: #4f46e5; }
+
+.kdRetrievalResults { margin-top: 14px; }
+.kdRetrievalResults p { font-size: 12px; color: #6b7280; margin: 0 0 10px; }
+
+.kdRetrievalItem {
+  background: #f9fafb; border: 1px solid #f1f5f9; border-radius: 8px;
+  padding: 14px; margin-bottom: 8px;
+}
+
+.kdRetrievalMeta {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+}
+
+.kdRetrievalScore {
+  font-size: 11px; font-family: monospace; color: #4f46e5;
+  background: #eef2ff; padding: 2px 8px; border-radius: 4px;
+}
+
+.kdRetrievalSource { font-size: 11px; color: #9ca3af; }
+.kdRetrievalContent { font-size: 13px; color: #374151; line-height: 1.6; margin: 0; }
+
+/* Tabs */
+.kdTabs {
+  display: flex; gap: 2px; background: #f1f5f9; border-radius: 8px;
+  padding: 3px; width: fit-content; margin-bottom: 20px;
+}
+
+.kdTab {
+  padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: all 0.15s; border: 0; background: transparent; color: #6b7280;
+}
+
+.kdTab:hover { color: #374151; }
+.kdTab.active { background: #fff; color: #171717; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+
+/* Content area */
+.kdContent { display: flex; gap: 24px; }
+
+.kdDocList {
+  flex: 1; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+}
+
+.kdDocListHeader {
+  padding: 14px 20px; border-bottom: 1px solid #f1f5f9;
+  font-size: 14px; font-weight: 600; color: #171717;
+}
+
+.kdDocItem {
+  padding: 14px 20px; cursor: pointer; transition: background 0.1s;
+  border-bottom: 1px solid #f9fafb;
+}
+
+.kdDocItem:hover { background: #f9fafb; }
+.kdDocItem.selected { background: #eef2ff; }
+
+.kdDocItemTop {
+  display: flex; align-items: flex-start; justify-content: space-between;
+}
+
+.kdDocItemInfo { flex: 1; min-width: 0; }
+
+.kdDocItemName {
+  font-size: 14px; font-weight: 600; color: #171717;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; align-items: center; gap: 8px;
+}
+
+.kdDocItemMeta {
+  display: flex; align-items: center; gap: 10px; margin-top: 4px;
+  font-size: 11px; color: #9ca3af;
+}
+
+.kdDocItemDelete {
+  padding: 4px; background: transparent; border: 0;
+  color: #9ca3af; cursor: pointer; border-radius: 6px;
+}
+
+.kdDocItemDelete:hover { color: #dc2626; background: #fef2f2; }
+
+/* Status badges */
+.kdBadge {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 11px; padding: 2px 8px; border-radius: 10px;
+}
+
+.kdBadgeDone { color: #16a34a; background: #dcfce7; }
+.kdBadgeProcessing { color: #2563eb; background: #dbeafe; }
+.kdBadgePending { color: #ca8a04; background: #fef9c3; }
+.kdBadgeError { color: #dc2626; background: #fee2e2; }
+
+/* Segments panel */
+.kdSegPanel {
+  width: 380px; background: #fff; border: 1px solid #e5e7eb;
+  border-radius: 12px; flex-shrink: 0;
+}
+
+.kdSegPanelHeader {
+  padding: 14px 20px; border-bottom: 1px solid #f1f5f9;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 600; color: #171717;
+}
+
+.kdSegPanelClose {
+  background: transparent; border: 0; color: #9ca3af; cursor: pointer; padding: 2px;
+}
+
+.kdSegPanelClose:hover { color: #374151; }
+
+.kdSegList { max-height: 560px; overflow-y: auto; }
+
+.kdSegItem {
+  padding: 12px 20px; border-bottom: 1px solid #f9fafb;
+}
+
+.kdSegItemHead {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.kdSegItemPos { font-size: 11px; color: #9ca3af; }
+.kdSegItemTokens { font-size: 11px; color: #9ca3af; }
+
+.kdSegItemContent {
+  font-size: 13px; color: #374151; line-height: 1.6;
+  display: -webkit-box; -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* Settings */
+.kdSettings {
+  background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+  padding: 24px; max-width: 640px;
+}
+
+.kdSettings h3 { font-size: 16px; font-weight: 600; margin: 0 0 16px; }
+
+.kdField { margin-bottom: 16px; }
+
+.kdField label {
+  display: block; font-size: 13px; font-weight: 600;
+  color: #374151; margin-bottom: 4px;
+}
+
+.kdField input,
+.kdField textarea {
+  width: 100%; padding: 9px 12px; border: 1px solid #e5e7eb;
+  border-radius: 8px; font-size: 14px; outline: none;
+}
+
+.kdField input:focus,
+.kdField textarea:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+}
+
+.kdFieldGrid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+}
+
+.kdFieldReadonly {
+  padding: 9px 12px; background: #f9fafb; border-radius: 8px;
+  font-size: 13px; color: #374151;
+}
+
+/* Empty state */
+.kdEmpty {
+  text-align: center; padding: 48px 20px; color: #9ca3af;
+}
+
+.kdEmpty svg { margin-bottom: 10px; }
+.kdEmpty p { margin: 0; font-size: 13px; }
+
+/* Loader */
+.kdLoader {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 400px;
+}
+
+/* Modal */
+.kdModal {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
+  display: flex; align-items: center; justify-content: center; z-index: 50;
+}
+
+.kdModalBox {
+  background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+  width: 100%; max-width: 500px; padding: 24px;
+}
+
+.kdModalTitle { font-size: 16px; font-weight: 600; margin: 0 0 16px; }
+
+.kdModalBtns {
+  display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px;
+}

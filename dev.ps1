@@ -1,30 +1,32 @@
-﻿# Qianzhi Local Dev Startup Script
+﻿﻿﻿﻿﻿# Qianzhi Local Dev Startup Script
 # Usage: .\dev.ps1
 # Stop: .\dev-stop.ps1 or close the backend/frontend terminal windows
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# 1. Start Docker infrastructure (PostgreSQL + Redis)
+# 1. Start Docker infrastructure (PostgreSQL + Redis + MinIO)
 Write-Host ""
 Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/3] Starting Docker (PostgreSQL + Redis)..."
-docker compose -f "$root\docker\docker-compose.yaml" up -d db redis
+Write-Host "[1/4] Starting Docker (PostgreSQL + Redis + MinIO)..."
+docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
 }
-Write-Host "  PostgreSQL: localhost:5432" -ForegroundColor Green
-Write-Host "  Redis:      localhost:6379" -ForegroundColor Green
+Write-Host "  PostgreSQL: localhost:15432" -ForegroundColor Green
+Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
+Write-Host "  MinIO API:  localhost:9000" -ForegroundColor Green
+Write-Host "  MinIO Console: http://localhost:9001" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
 # 2. Start backend (FastAPI)
 Write-Host ""
-Write-Host "[2/3] Starting backend (FastAPI + uvicorn --reload)..."
+Write-Host "[2/4] Starting backend (FastAPI + uvicorn --reload)..."
 $backendDir = "$root\backend"
 
 if (-not (Test-Path "$backendDir\.venv\Scripts\activate.ps1")) {
@@ -34,21 +36,29 @@ if (-not (Test-Path "$backendDir\.venv\Scripts\activate.ps1")) {
     uv sync
 }
 
-$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000"
+$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8500"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $backendCmd) -WindowStyle Normal
 
-Write-Host "  Backend:  http://localhost:8000" -ForegroundColor Green
-Write-Host "  Swagger:  http://localhost:8000/docs" -ForegroundColor Green
+Write-Host "  Backend:  http://localhost:8500" -ForegroundColor Green
+Write-Host "  Swagger:  http://localhost:8500/docs" -ForegroundColor Green
 
-# 3. Start frontend (Next.js)
+# 3. Start Celery Worker
 Write-Host ""
-Write-Host "[3/3] Starting frontend (Next.js + pnpm dev)..."
+Write-Host "[3/4] Starting Celery Worker..."
+$workerCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Celery Worker: starting...' -ForegroundColor Yellow; uv run celery -A app.tasks worker --loglevel=info --pool=solo"
+Start-Process powershell -ArgumentList @("-NoExit", "-Command", $workerCmd) -WindowStyle Normal
+
+Write-Host "  Celery Worker started in new window" -ForegroundColor Green
+
+# 4. Start frontend (Next.js)
+Write-Host ""
+Write-Host "[4/4] Starting frontend (Next.js + pnpm dev)..."
 $webDir = "$root\apps\web"
 
 $frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev' -ForegroundColor Yellow; pnpm dev"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $frontendCmd) -WindowStyle Normal
 
-Write-Host "  Frontend: http://localhost:3000" -ForegroundColor Green
+Write-Host "  Frontend: http://localhost:8080" -ForegroundColor Green
 
 # Done
 Write-Host ""
@@ -56,11 +66,13 @@ Write-Host "========================================"
 Write-Host "  All services started!"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "  Frontend:   http://localhost:3000"
-Write-Host "  Backend:    http://localhost:8000"
-Write-Host "  Swagger:    http://localhost:8000/docs"
-Write-Host "  PostgreSQL: localhost:5432"
-Write-Host "  Redis:      localhost:6379"
+Write-Host "  Frontend:      http://localhost:8080"
+Write-Host "  Backend:       http://localhost:8500"
+Write-Host "  Swagger:       http://localhost:8500/docs"
+Write-Host "  PostgreSQL:    localhost:15432"
+Write-Host "  Redis:         localhost:16379"
+Write-Host "  MinIO API:     localhost:9000"
+Write-Host "  MinIO Console: http://localhost:9001"
 Write-Host ""
 Write-Host "  Stop: .\dev-stop.ps1"
 Write-Host ""

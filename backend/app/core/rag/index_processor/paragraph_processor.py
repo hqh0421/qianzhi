@@ -1,0 +1,101 @@
+"""段落索引处理器（对标 Dify core/rag/index_processor/processor/paragraph_index_processor.py）。
+
+最通用的索引方式：文档 → 切分为段落/块 → 向量化 → 存储。
+"""
+
+import uuid
+from typing import Any
+
+from app.core.rag.embedding.base import BaseEmbedding
+from app.core.rag.entities.document import Document
+from app.core.rag.entities.processing_config import ProcessingRule
+from app.core.rag.extractor.clean_processor import CleanProcessor
+from app.core.rag.extractor.extract_processor import ExtractProcessor
+from app.core.rag.index_processor.base import BaseIndexProcessor
+from app.core.rag.keyword.base import BaseKeywordStore
+from app.core.rag.splitter.recursive_splitter import RecursiveCharacterSplitter
+from app.core.rag.vector_store.base import BaseVectorStore
+from app.libs.logging import get_logger
+
+logger = get_logger("rag.index_processor")
+
+
+class ParagraphIndexProcessor(BaseIndexProcessor):
+    """段落索引处理器。"""
+
+    def __init__(
+        self,
+        vector_store: BaseVectorStore,
+        keyword_store: BaseKeywordStore | None,
+        embedding: BaseEmbedding,
+    ):
+        self.vector_store = vector_store
+        self.keyword_store = keyword_store
+        self.embedding = embedding
+
+    async def extract(self, file_path: str) -> list[Document]:
+        """提取文档内容。"""
+        return ExtractProcessor.extract(file_path)
+
+    async def transform(
+        self,
+        documents: list[Document],
+        rule: ProcessingRule,
+    ) -> list[Document]:
+        """转换文档：清洗 + 切分。"""
+        all_chunks = []
+
+        for doc in documents:
+            # 1. 清洗
+            if rule.pre_processing_rules:
+                rules = [{"id": r.id, "enabled": r.enabled} for r in rule.pre_processing_rules]
+            else:
+                rules = None
+            cleaned = CleanProcessor.clean(doc.page_content, rules)
+            doc.page_content = cleaned
+
+            # 2. 切分
+            seg = rule.segmentation
+            splitter = RecursiveCharacterSplitter(
+                chunk_size=seg.max_tokens,
+                chunk_overlap=seg.chunk_overlap,
+                separators=[seg.separator, "\n\n", "\n", "。", ". ", " ", ""],
+            )
+            chunks = splitter.split_documents([doc])
+            all_chunks.extend(chunks)
+
+        logger.info("Transformed %d documents into %d chunks", len(documents), len(all_chunks))
+        return all_chunks
+
+    async def load(
+        self,
+        knowledge_base_id: str,
+        documents: list[Document],
+        embeddings: list[list[float]] | None = None,
+        **kwargs: Any,
+    ) -> list[str]:
+        """加载到向量/关键词存储。"""
+        # 1. 生成 doc_id 和 hash
+        for doc in documents:
+            if "doc_id" not in doc.metadata:
+                doc.metadata["doc_id"] = str(uuid.uuid4())
+            if "doc_hash" not in doc.metadata:
+                import hashlib
+                doc.metadata["doc_hash"] = hashlib.md5(doc.page_content.encode()).hexdigest()
+
+        doc_ids = [doc.metadata["doc_id"] for doc in documents]
+
+        # 2. 向量化（如果没有提供预计算的向量）
+        if embeddings is None:
+            texts = [doc.page_content for doc in documents]
+            embeddings = await self.embedding.embed_documents(texts)
+
+        # 3. 存储到向量库
+        await self.vector_store.create(documents, embeddings)
+
+        # 4. 存储到关键词索引（如果启用）
+        if self.keyword_store:
+            await self.keyword_store.add_texts(documents)
+
+        logger.info("Loaded %d chunks to knowledge base %s", len(documents), knowledge_base_id)
+        return doc_ids

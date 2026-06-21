@@ -2,6 +2,9 @@
 -- 用法：连接 PostgreSQL 后执行此脚本
 -- psql -U postgres -d qianzhi -f sql/init.sql
 
+-- 启用 pgvector 扩展
+CREATE EXTENSION IF NOT EXISTS vector;
+
 -- ------------------------------------------
 -- 模型配置表
 -- ------------------------------------------

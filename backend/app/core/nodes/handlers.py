@@ -549,9 +549,106 @@ class ListNodeHandler(StaticMessageNodeHandler):
     message = "列表处理完成。"
 
 
-class KnowledgeNodeHandler(StaticMessageNodeHandler):
+class KnowledgeNodeHandler(BaseNodeHandler):
+    """知识库检索节点（对标 Dify KnowledgeRetrieval 节点）。
+
+    从工作流输入/上游获取查询文本，检索指定知识库，返回检索结果。
+    配置项：
+      - knowledgeBaseId: 知识库 ID
+      - query: 查询文本（支持 {{变量}} 引用）
+      - topK: 返回数量（默认 5）
+      - scoreThreshold: 分数阈值（默认 0.0）
+      - retrievalMethod: 检索方法（默认 hybrid_search）
+    """
+
     node_type = "knowledge"
-    message = "知识库检索完成（模拟）。"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = self.config(context)
+        kb_id = config.get("knowledgeBaseId") or config.get("knowledgeBaseId", "")
+
+        if not kb_id:
+            return NodeExecutionResult(
+                status="failed",
+                output=f"{context.node['title']}：未配置知识库 ID。",
+                error="Missing knowledgeBaseId",
+            )
+
+        # 查询文本：优先用 query 配置，fallback 到上游输出
+        raw_query = config.get("query") or config.get("query") or ""
+        query = render_template(raw_query, context.user_input, context.step_outputs, context.variables)
+        if not query:
+            query = context.user_input
+
+        if not query or not query.strip():
+            return NodeExecutionResult(
+                status="failed",
+                output=f"{context.node['title']}：查询文本为空。",
+                error="Empty query",
+            )
+
+        top_k = config.get("topK", 5)
+        score_threshold = config.get("scoreThreshold", 0.0)
+        retrieval_method = config.get("retrievalMethod", "hybrid_search")
+
+        try:
+            from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod
+            from app.core.rag.retrieval.retrieval_service import RetrievalService
+            from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
+            from app.core.rag.vector_store.pgvector_store import PgVectorStore
+            from app.core.rag.keyword.pg_keyword import PgKeywordStore
+            from app.config import settings
+
+            # 构建 RAG 组件
+            embedding = OpenAIEmbedding(
+                base_url=getattr(settings, "model_base_url", "https://api.openai.com/v1"),
+                api_key=getattr(settings, "model_api_key", ""),
+                model="text-embedding-3-small",
+            )
+            vector_store = PgVectorStore(collection_name=kb_id, dimension=1536)
+            keyword_store = PgKeywordStore(collection_name=kb_id)
+
+            retrieval_svc = RetrievalService(
+                vector_store=vector_store,
+                keyword_store=keyword_store,
+                embedding=embedding,
+            )
+
+            config_obj = RetrievalConfig(
+                search_method=RetrievalMethod(retrieval_method),
+                top_k=top_k,
+                score_threshold=score_threshold,
+                score_threshold_enabled=score_threshold > 0,
+            )
+
+            results = await retrieval_svc.retrieve(query, config_obj)
+
+            if not results:
+                output = f"{context.node['title']}：未检索到相关文档。"
+            else:
+                docs_text = "\n".join(
+                    f"[{i+1}] {doc.page_content[:200]}..." if len(doc.page_content) > 200 else f"[{i+1}] {doc.page_content}"
+                    for i, doc in enumerate(results)
+                )
+                output = f"{context.node['title']}：检索到 {len(results)} 条相关文档：\n\n{docs_text}"
+
+            return NodeExecutionResult(
+                output=output,
+                inputs={"query": query, "knowledgeBaseId": kb_id},
+                outputs={
+                    "documents": [
+                        {"content": doc.page_content, "score": doc.metadata.get("score", 0)}
+                        for doc in results
+                    ],
+                    "count": len(results),
+                },
+            )
+        except Exception as e:
+            return NodeExecutionResult(
+                status="failed",
+                output=f"{context.node['title']}：知识库检索失败。",
+                error=str(e),
+            )
 
 
 class SubflowNodeHandler(StaticMessageNodeHandler):

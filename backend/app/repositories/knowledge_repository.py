@@ -1,0 +1,220 @@
+"""知识库 Repository 层。"""
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment
+from app.libs.logging import get_logger
+
+logger = get_logger("repo.knowledge")
+
+
+class KnowledgeRepository:
+    """知识库数据访问层。"""
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    # ── KnowledgeBase ──────────────────────────────────────────────────
+
+    async def create_kb(self, kb: KnowledgeBase) -> KnowledgeBase:
+        self.session.add(kb)
+        await self.session.flush()
+        return kb
+
+    async def get_kb(self, kb_id: str, workspace_id: str) -> KnowledgeBase | None:
+        stmt = select(KnowledgeBase).where(
+            KnowledgeBase.id == kb_id,
+            KnowledgeBase.workspace_id == workspace_id,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def list_kbs(self, workspace_id: str, page: int = 1, page_size: int = 20) -> tuple[list[KnowledgeBase], int]:
+        offset = (page - 1) * page_size
+
+        count_stmt = select(func.count()).select_from(KnowledgeBase).where(
+            KnowledgeBase.workspace_id == workspace_id,
+        )
+        count_result = await self.session.execute(count_stmt)
+        total = count_result.scalar() or 0
+
+        list_stmt = (
+            select(KnowledgeBase)
+            .where(KnowledgeBase.workspace_id == workspace_id)
+            .order_by(KnowledgeBase.created_at.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+        result = await self.session.execute(list_stmt)
+        items = list(result.scalars().all())
+
+        return items, total
+
+    async def update_kb(self, kb_id: str, workspace_id: str, **kwargs) -> KnowledgeBase | None:
+        kb = await self.get_kb(kb_id, workspace_id)
+        if not kb:
+            return None
+        for key, value in kwargs.items():
+            if hasattr(kb, key):
+                setattr(kb, key, value)
+        await self.session.flush()
+        return kb
+
+    async def delete_kb(self, kb_id: str, workspace_id: str) -> bool:
+        kb = await self.get_kb(kb_id, workspace_id)
+        if not kb:
+            return False
+        await self.session.delete(kb)
+        await self.session.flush()
+        return True
+
+    # ── KnowledgeDocument ──────────────────────────────────────────────
+
+    async def create_document(self, doc: KnowledgeDocument) -> KnowledgeDocument:
+        self.session.add(doc)
+        await self.session.flush()
+        return doc
+
+    async def get_document(self, doc_id: str, workspace_id: str) -> KnowledgeDocument | None:
+        stmt = select(KnowledgeDocument).where(
+            KnowledgeDocument.id == doc_id,
+            KnowledgeDocument.workspace_id == workspace_id,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def list_documents(
+        self,
+        knowledge_base_id: str,
+        workspace_id: str,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[KnowledgeDocument], int]:
+        offset = (page - 1) * page_size
+
+        count_stmt = select(func.count()).select_from(KnowledgeDocument).where(
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+            KnowledgeDocument.workspace_id == workspace_id,
+        )
+        count_result = await self.session.execute(count_stmt)
+        total = count_result.scalar() or 0
+
+        list_stmt = (
+            select(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+            )
+            .order_by(KnowledgeDocument.created_at.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+        result = await self.session.execute(list_stmt)
+        items = list(result.scalars().all())
+
+        return items, total
+
+    async def delete_document(self, doc_id: str, workspace_id: str) -> bool:
+        doc = await self.get_document(doc_id, workspace_id)
+        if not doc:
+            return False
+        await self.session.delete(doc)
+        await self.session.flush()
+        return True
+
+    async def update_document_status(self, doc_id: str, workspace_id: str, status: str, error_message: str = "") -> bool:
+        stmt = (
+            update(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.id == doc_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+            )
+            .values(status=status, error_message=error_message)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount > 0
+
+    # ── DocumentSegment ────────────────────────────────────────────────
+
+    async def create_segment(self, segment: DocumentSegment) -> DocumentSegment:
+        self.session.add(segment)
+        await self.session.flush()
+        return segment
+
+    async def list_segments(
+        self,
+        document_id: str,
+        workspace_id: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> tuple[list[DocumentSegment], int]:
+        offset = (page - 1) * page_size
+
+        count_stmt = select(func.count()).select_from(DocumentSegment).where(
+            DocumentSegment.document_id == document_id,
+            DocumentSegment.workspace_id == workspace_id,
+        )
+        count_result = await self.session.execute(count_stmt)
+        total = count_result.scalar() or 0
+
+        list_stmt = (
+            select(DocumentSegment)
+            .where(
+                DocumentSegment.document_id == document_id,
+                DocumentSegment.workspace_id == workspace_id,
+            )
+            .order_by(DocumentSegment.position)
+            .offset(offset)
+            .limit(page_size)
+        )
+        result = await self.session.execute(list_stmt)
+        items = list(result.scalars().all())
+
+        return items, total
+
+    async def update_segment_enabled(self, segment_id: str, workspace_id: str, enabled: bool) -> bool:
+        stmt = (
+            update(DocumentSegment)
+            .where(
+                DocumentSegment.id == segment_id,
+                DocumentSegment.workspace_id == workspace_id,
+            )
+            .values(enabled=enabled)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount > 0
+
+    async def list_segments_by_kb(
+        self,
+        knowledge_base_id: str,
+        workspace_id: str,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> tuple[list[DocumentSegment], int]:
+        """按知识库列出所有片段。"""
+        offset = (page - 1) * page_size
+
+        count_stmt = select(func.count()).select_from(DocumentSegment).where(
+            DocumentSegment.knowledge_base_id == knowledge_base_id,
+            DocumentSegment.workspace_id == workspace_id,
+        )
+        count_result = await self.session.execute(count_stmt)
+        total = count_result.scalar() or 0
+
+        list_stmt = (
+            select(DocumentSegment)
+            .where(
+                DocumentSegment.knowledge_base_id == knowledge_base_id,
+                DocumentSegment.workspace_id == workspace_id,
+            )
+            .order_by(DocumentSegment.created_at.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+        result = await self.session.execute(list_stmt)
+        items = list(result.scalars().all())
+
+        return items, total
