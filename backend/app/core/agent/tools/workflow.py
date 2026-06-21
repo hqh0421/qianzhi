@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.nodes import create_default_node_registry
+from app.core.nodes.catalog import list_node_definitions
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.schemas.model import BaseSchema
 from app.services import workflow_service
@@ -168,6 +169,15 @@ class BatchUpdateConfigInput(WorkflowToolBaseInput):
 
 class ValidateWorkflowInput(BaseSchema):
     workflow_id: str
+
+
+class GetWorkflowRunOptionsInput(BaseSchema):
+    workflow_id: str
+
+
+class GetNodeUpstreamReferencesInput(BaseSchema):
+    workflow_id: str
+    node_ids: list[str] = Field(default_factory=list, alias="nodeIds")
 
 
 async def _get_workflow(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
@@ -575,6 +585,174 @@ async def _validate_workflow(payload: dict[str, Any], session: AsyncSession | No
     )
 
 
+def _node_catalog_map() -> dict[str, dict[str, Any]]:
+    return {item["type"]: item for item in list_node_definitions()}
+
+
+def _normalize_ref_name(value: str) -> str:
+    return "".join(ch.lower() if ch.isalnum() else "_" for ch in value).strip("_")
+
+
+def _node_reference_tags(node: dict[str, Any], catalog_map: dict[str, dict[str, Any]]) -> list[str]:
+    node_id = str(node.get("id") or "")
+    node_title = str(node.get("title") or node_id)
+    node_type = str(node.get("type") or "")
+    definition = catalog_map.get(node_type, {})
+    outputs = definition.get("outputs") or []
+    base_names = [candidate for candidate in {_normalize_ref_name(node_title), _normalize_ref_name(node_id)} if candidate]
+    tags: list[str] = []
+    for output in outputs:
+        port_id = str(output.get("id") or "output")
+        for base_name in base_names:
+            tags.append(f"{base_name}.{port_id}")
+        if node_id:
+            tags.append(f"{node_id}.{port_id}")
+    # 去重并保持顺序
+    seen: set[str] = set()
+    result: list[str] = []
+    for tag in tags:
+        if tag and tag not in seen:
+            seen.add(tag)
+            result.append(tag)
+    return result
+
+
+def _workflow_variable_tags(workflow: dict[str, Any]) -> list[dict[str, str]]:
+    variables: dict[str, dict[str, str]] = {}
+    for node in workflow.get("nodes", []):
+        if node.get("type") != "starter":
+            continue
+        for item in node.get("config", {}).get("variables", []) or []:
+            if not isinstance(item, dict):
+                continue
+            var_id = str(item.get("id") or "").strip()
+            label = str(item.get("label") or var_id).strip()
+            if not var_id:
+                continue
+            variables[var_id] = {
+                "id": var_id,
+                "label": label or var_id,
+                "type": str(item.get("type") or "paragraph"),
+                "tag": var_id,
+            }
+    return list(variables.values())
+
+
+async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    workflow = await _load_workflow(session, payload["workflow_id"])
+    triggers: list[dict[str, Any]] = []
+    for node in workflow.get("nodes", []):
+        node_type = str(node.get("type") or "")
+        if node_type not in {"starter", "webhook"}:
+            continue
+        config = node.get("config", {}) or {}
+        variables = []
+        input_schema = {"type": "object", "properties": {}, "required": []}
+        if node_type == "starter":
+            for item in config.get("variables", []) or []:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                field_id = str(item["id"])
+                field_type = str(item.get("type") or "paragraph")
+                label = str(item.get("label") or field_id)
+                required = bool(item.get("required"))
+                variables.append({
+                    "id": field_id,
+                    "label": label,
+                    "type": field_type,
+                    "required": required,
+                })
+                input_schema["properties"][field_id] = {
+                    "type": "string",
+                    "title": label,
+                    "description": f"{label}（{field_type}）",
+                }
+                if required:
+                    input_schema["required"].append(field_id)
+        else:
+            path = str(config.get("path") or "")
+            method = str(config.get("method") or "POST").upper()
+            variables = [{"id": "payload", "label": "Webhook Payload", "type": "json", "required": False}]
+            input_schema = {
+                "type": "object",
+                "properties": {"payload": {"type": "object", "title": "Webhook Payload"}},
+                "required": [],
+            }
+            triggers.append({
+                "nodeId": node["id"],
+                "nodeType": node_type,
+                "title": node.get("title", ""),
+                "isDefault": len(triggers) == 0,
+                "method": method,
+                "path": path,
+                "variables": variables,
+                "inputSchema": input_schema,
+            })
+            continue
+
+        triggers.append({
+            "nodeId": node["id"],
+            "nodeType": node_type,
+            "title": node.get("title", ""),
+            "isDefault": len(triggers) == 0,
+            "variables": variables,
+            "inputSchema": input_schema,
+        })
+
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=f"已读取工作流 {workflow.get('name', workflow['id'])} 的 {len(triggers)} 个运行入口",
+        data={
+            "workflowId": workflow["id"],
+            "defaultTriggerNodeId": triggers[0]["nodeId"] if triggers else None,
+            "triggers": triggers,
+        },
+    )
+
+
+async def _get_node_upstream_references(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    workflow = await _load_workflow(session, payload["workflow_id"])
+    edges = workflow.get("edges", [])
+    nodes = workflow.get("nodes", [])
+    node_map = {str(node.get("id")): node for node in nodes}
+    catalog_map = _node_catalog_map()
+    variables = _workflow_variable_tags(workflow)
+    graph_edges = [{"source": edge.get("source"), "target": edge.get("target")} for edge in edges]
+    planner = GraphPlanner(create_default_node_registry())
+    results: list[dict[str, Any]] = []
+
+    for node_id in payload.get("node_ids") or []:
+        node = node_map.get(node_id)
+        if not node:
+            continue
+        ancestor_ids = planner._walk_graph({edge["target"]: [edge["source"]] for edge in graph_edges}, node_id)
+        ancestor_ids.discard(node_id)
+        accessible_blocks = []
+        for ancestor_id in ancestor_ids:
+            ancestor = node_map.get(ancestor_id)
+            if not ancestor:
+                continue
+            accessible_blocks.append({
+                "nodeId": ancestor_id,
+                "title": ancestor.get("title", ""),
+                "type": ancestor.get("type", ""),
+                "outputs": _node_reference_tags(ancestor, catalog_map),
+            })
+        results.append({
+            "nodeId": node_id,
+            "title": node.get("title", ""),
+            "type": node.get("type", ""),
+            "accessibleNodes": accessible_blocks,
+            "variables": variables,
+        })
+
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=f"已读取 {len(results)} 个节点的上游引用信息",
+        data={"workflowId": workflow["id"], "results": results},
+    )
+
+
 def register_workflow_tools(registry: AgentToolRegistry) -> None:
     registry.register(
         AgentToolDefinition(
@@ -664,6 +842,26 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
             category="workflow",
             input_model=ValidateWorkflowInput,
             executor=_validate_workflow,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="get_workflow_run_options",
+            title="获取工作流运行入口",
+            description="读取工作流可运行入口、每个入口的输入字段和必填项，供 Copilot 在修改或运行前确认触发方式。",
+            category="workflow",
+            input_model=GetWorkflowRunOptionsInput,
+            executor=_get_workflow_run_options,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="get_node_upstream_references",
+            title="获取节点上游引用",
+            description="读取目标节点可引用的上游节点输出和开始节点变量，避免引用不存在的输入或输出。",
+            category="workflow",
+            input_model=GetNodeUpstreamReferencesInput,
+            executor=_get_node_upstream_references,
         )
     )
     registry.register(

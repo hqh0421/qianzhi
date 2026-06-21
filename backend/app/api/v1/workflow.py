@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.core.agent.node_catalog import build_exposed_node_catalog, get_node_schema as build_node_schema_by_type
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.workflow import (
@@ -36,14 +37,6 @@ class WorkflowCopilotEditWrapper(BaseModel):
     result: WorkflowCopilotEditResponse
 
 
-def _node_definition_sort_key(node: dict) -> tuple[str, str, str]:
-    return (
-        str(node.get("priority", "P9")),
-        str(node.get("category", "")),
-        str(node.get("name", "")),
-    )
-
-
 @router.get("", response_model=WorkflowListResponse)
 async def list_workflows():
     session = session_factory.create_session()
@@ -63,7 +56,7 @@ async def list_workflows():
 @router.get("/node-schemas", response_model=WorkflowNodeDefinitionListResponse)
 async def list_node_schemas():
     registry = create_default_node_registry()
-    nodes = sorted(registry.definitions(), key=_node_definition_sort_key)
+    nodes = build_exposed_node_catalog(registry)
     return WorkflowNodeDefinitionListResponse(
         nodes=[WorkflowNodeDefinitionSchema.model_validate(node) for node in nodes]
     )
@@ -72,7 +65,7 @@ async def list_node_schemas():
 @router.get("/node-schemas/{node_type}", response_model=WorkflowNodeDefinitionSchema)
 async def get_node_schema(node_type: str):
     registry = create_default_node_registry()
-    node = registry.definition(node_type)
+    node = build_node_schema_by_type(node_type, registry)
     if not node:
         raise HTTPException(status_code=404, detail=f"Node schema {node_type} not found")
     return WorkflowNodeDefinitionSchema.model_validate(node)

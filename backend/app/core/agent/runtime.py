@@ -15,40 +15,13 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.tools import create_default_agent_tool_registry
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
 
 logger = get_logger("agent.runtime")
-
-
-def _build_openai_tools(registry) -> list[dict]:
-    """将 ToolRegistry 转为 OpenAI tools 参数格式。"""
-    tools = []
-    for tool_def in registry.list():
-        schema = tool_def.input_model.model_json_schema()
-        # 去掉 Pydantic 的 title/description 冗余字段，对齐 OpenAI 格式
-        properties = schema.get("properties", {})
-        required = schema.get("required", [])
-        # 移除 workflow_id 和 dryRun（由运行时自动注入）
-        for key in ("workflow_id", "workflowId", "dry_run", "dryRun"):
-            properties.pop(key, None)
-            if key in required:
-                required.remove(key)
-        tools.append({
-            "type": "function",
-            "function": {
-                "name": tool_def.name,
-                "description": tool_def.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": properties,
-                    "required": required,
-                },
-            },
-        })
-    return tools
 
 
 class AgentRuntime:
@@ -65,7 +38,7 @@ class AgentRuntime:
         messages = [message.model_dump() for message in request.messages]
 
         registry = create_default_agent_tool_registry()
-        openai_tools = _build_openai_tools(registry)
+        openai_tools = build_openai_tool_schemas(registry)
         logger.info(
             "Agent runtime start: workflow=%s model=%s messages=%d tools=%d maxSteps=%d",
             request.workflow_id or "",

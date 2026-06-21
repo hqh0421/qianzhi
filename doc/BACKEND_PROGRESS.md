@@ -1,8 +1,32 @@
 ﻿# 千智后端开发进度台账
 
-更新时间：2026-06-20
+更新时间：2026-06-21
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
+
+---
+
+## 2026-06-21：Copilot 动态化收口 + Sim 架构对齐第一轮完成
+
+| 项目 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 原路径收口 | ✅ 已完成 | P0 | Copilot active 路径统一保留在 `backend/app/services/copilot_service.py`，移除临时分叉实现 |
+| 静态 Prompt 清理 | ✅ 已完成 | P0 | 删除原先 `COPILOT_SYSTEM_PROMPT` 静态大段文本和基于关键词的静态 fallback 规划逻辑 |
+| 动态 Tool Catalog | ✅ 已完成 | P0 | 运行时从 `AgentToolRegistry` 生成工具目录、参数摘要和提示上下文 |
+| 动态 Node Catalog | ✅ 已完成 | P0 | 运行时从 `list_node_definitions()` 生成节点类型、输入输出、配置字段描述 |
+| 动态 Workflow Snapshot | ✅ 已完成 | P0 | 当前工作流完整快照（nodes/edges/config/sourceHandle）注入 Copilot user message |
+| 运行入口查询工具 | ✅ 已完成 | P0 | 新增 `get_workflow_run_options`，让 Copilot 先读开始节点 / Webhook 的真实输入结构 |
+| 上游引用查询工具 | ✅ 已完成 | P0 | 新增 `get_node_upstream_references`，让 Copilot 先读上游可引用输出，避免乱写变量 |
+| 主路径连通性校验 | ✅ 已完成 | P0 | `GraphPlanner` 增加 reachable / dead-end / orphan-end 校验，结束节点未接入会直接失败 |
+| 运维日志补齐 | ✅ 已完成 | P0 | 记录 promptMeta、contextMeta、workflow snapshot 预览、runtime 响应摘要、workflowDiff |
+| 内置 Tool Catalog 对齐 Sim | ✅ 已完成 | P0 | 新增 `tool_descriptions.py`、`tool_catalog.py`，内置工具统一经 exposed catalog 输出给 API / runtime / copilot |
+| 内置 Node Catalog 对齐 Sim | ✅ 已完成 | P0 | 新增 `node_catalog.py`，内置节点统一经 exposed catalog 输出给 API / copilot |
+
+### 本轮结论
+
+- Copilot active 路径已经不再依赖静态 prompt 常量，新增节点和工具不需要再同步改一份大段文案。
+- 当前仍未完全对齐 sim：tool catalog 和 node catalog 已独立，但 trace、用户/环境上下文和确认流还没完全补齐。
+- 第二轮重点应转向“架构对齐”，继续把 catalog/context/logging 从 service 内拆开，而不是继续堆提示词。
 
 ## 状态说明
 
@@ -35,6 +59,11 @@
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
 | 15. 多轮任务会话 | P0 | 部分完成 | 25% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
+
+### Agent 工具明细索引
+
+- Agent 当前内置工具清单、Sim 对齐差距、后续补齐原则统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md` 的“当前 Agent Tool 清单（2026-06-21）”章节。
+- 后续新增或补齐内置工具时，先更新该技术文档，再回写本进度台账，避免进度和实际工具面不一致。
 
 ---
 

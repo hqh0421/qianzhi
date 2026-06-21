@@ -14,7 +14,13 @@ class AgentToolSchema(BaseSchema):
     title: str
     description: str
     category: str
+    service: str | None = None
     input_schema: dict[str, Any] = Field(alias="inputSchema")
+    defer_loading: bool = Field(default=True, alias="deferLoading")
+    execute_locally: bool = Field(default=False, alias="executeLocally")
+    params: dict[str, Any] = Field(default_factory=dict)
+    oauth: dict[str, Any] | None = None
+    exposed: bool = True
 
 
 class AgentToolListResponse(BaseSchema):

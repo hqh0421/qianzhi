@@ -37,15 +37,12 @@ class AgentToolDefinition:
     category: str
     input_model: type[BaseModel]
     executor: ToolExecutor
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "title": self.title,
-            "description": self.description,
-            "category": self.category,
-            "inputSchema": self.input_model.model_json_schema(),
-        }
+    service: str | None = None
+    defer_loading: bool = True
+    execute_locally: bool = False
+    params: dict[str, Any] | None = None
+    oauth: dict[str, Any] | None = None
+    exposed: bool = True
 
 
 class AgentToolRegistry:
