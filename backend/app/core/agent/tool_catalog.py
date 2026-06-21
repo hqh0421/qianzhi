@@ -1,0 +1,56 @@
+"""Built-in Copilot tool catalog.
+
+对齐 sim：从 registry 导出一份标准化的 exposed tool catalog，供 API、runtime、copilot payload 共用。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.agent.tool_descriptions import get_copilot_tool_description
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
+
+
+def strip_tool_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(schema, dict):
+        return {}
+    copied = dict(schema)
+    copied.pop("title", None)
+    copied.pop("$defs", None)
+    properties = dict(copied.get("properties") or {})
+    required = list(copied.get("required") or [])
+    for key in ("workflow_id", "workflowId", "dry_run", "dryRun"):
+        properties.pop(key, None)
+        if key in required:
+            required.remove(key)
+    cleaned: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+    }
+    if required:
+        cleaned["required"] = required
+    return cleaned
+
+
+def build_tool_schema(tool: AgentToolDefinition) -> dict[str, Any]:
+    return {
+        "name": tool.name,
+        "title": tool.title,
+        "description": get_copilot_tool_description(tool),
+        "category": tool.category,
+        "service": tool.service or tool.category,
+        "inputSchema": strip_tool_input_schema(tool.input_model.model_json_schema()),
+        "deferLoading": tool.defer_loading,
+        "executeLocally": tool.execute_locally,
+        "params": dict(tool.params or {}),
+        "oauth": dict(tool.oauth or {}) if tool.oauth else None,
+        "exposed": tool.exposed,
+    }
+
+
+def get_exposed_tools(registry: AgentToolRegistry) -> list[AgentToolDefinition]:
+    return [tool for tool in registry.list() if tool.exposed]
+
+
+def build_exposed_tool_catalog(registry: AgentToolRegistry) -> list[dict[str, Any]]:
+    return [build_tool_schema(tool) for tool in get_exposed_tools(registry)]

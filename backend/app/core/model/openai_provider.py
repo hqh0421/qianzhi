@@ -25,7 +25,7 @@ class OpenAICompatibleProvider:
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 1600,
+        max_tokens: int = 80000,
         tools: Optional[List[Dict]] = None,
     ) -> ModelResponse:
         url = f"{self.base_url}/chat/completions"
@@ -42,13 +42,13 @@ class OpenAICompatibleProvider:
         }
         if tools:
             payload["tools"] = tools
-            payload["tool_choice"] = "auto"
+            payload["tool_choice"] = "required"
 
         logger.info("Model call: url=%s model=%s msgs=%d temp=%.1f maxTokens=%d", url, model, len(messages), temperature, max_tokens)
         started = time.time()
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0)) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0)) as client:
                 response = await client.post(url, json=payload, headers=headers)
                 duration_ms = (time.time() - started) * 1000
 

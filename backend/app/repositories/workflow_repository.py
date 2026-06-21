@@ -1,7 +1,8 @@
 """Workflow 仓储层：持久化 workflow、nodes、edges。"""
 from __future__ import annotations
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, insert, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
@@ -91,6 +92,7 @@ class WorkflowRepository:
         workflow_id = workflow["id"]
         await self._session.execute(delete(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id))
         await self._session.execute(delete(WorkflowNode).where(WorkflowNode.workflow_id == workflow_id))
+        await self._session.flush()
 
         # 先添加并 flush nodes，确保外键引用的节点已入库
         for node in workflow.get("nodes", []):
@@ -112,7 +114,7 @@ class WorkflowRepository:
             )
         await self._session.flush()
 
-        # nodes 已入库，再添加 edges（过滤掉引用不存在节点的边）
+        # nodes 已入库，再添加 edges（过滤掉引用不存在节点的边，ON CONFLICT 忽略重复）
         node_ids = {n["id"] for n in workflow.get("nodes", [])}
         for edge in workflow.get("edges", []):
             src = edge.get("source") or edge.get("sourceNodeId")
@@ -120,14 +122,13 @@ class WorkflowRepository:
             if src not in node_ids or tgt not in node_ids:
                 logger.warning("Skipping edge %s: source=%s or target=%s not in nodes", edge.get("id"), src, tgt)
                 continue
-            self._session.add(
-                WorkflowEdge(
-                    id=edge["id"],
-                    workflow_id=workflow_id,
-                    source_node_id=src,
-                    target_node_id=tgt,
-                    source_handle=edge.get("sourceHandle"),
-                    target_handle=edge.get("targetHandle"),
-                )
-            )
+            stmt = pg_insert(WorkflowEdge).values(
+                id=edge["id"],
+                workflow_id=workflow_id,
+                source_node_id=src,
+                target_node_id=tgt,
+                source_handle=edge.get("sourceHandle"),
+                target_handle=edge.get("targetHandle"),
+            ).on_conflict_do_nothing(index_elements=["id"])
+            await self._session.execute(stmt)
         await self._session.flush()

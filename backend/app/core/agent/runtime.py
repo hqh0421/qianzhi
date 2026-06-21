@@ -15,40 +15,13 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.tools import create_default_agent_tool_registry
 from app.core.model.openai_provider import create_provider
-from app.libs.logging import get_logger
+from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
 
 logger = get_logger("agent.runtime")
-
-
-def _build_openai_tools(registry) -> list[dict]:
-    """将 ToolRegistry 转为 OpenAI tools 参数格式。"""
-    tools = []
-    for tool_def in registry.list():
-        schema = tool_def.input_model.model_json_schema()
-        # 去掉 Pydantic 的 title/description 冗余字段，对齐 OpenAI 格式
-        properties = schema.get("properties", {})
-        required = schema.get("required", [])
-        # 移除 workflow_id 和 dryRun（由运行时自动注入）
-        for key in ("workflow_id", "workflowId", "dry_run", "dryRun"):
-            properties.pop(key, None)
-            if key in required:
-                required.remove(key)
-        tools.append({
-            "type": "function",
-            "function": {
-                "name": tool_def.name,
-                "description": tool_def.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": properties,
-                    "required": required,
-                },
-            },
-        })
-    return tools
 
 
 class AgentRuntime:
@@ -65,7 +38,15 @@ class AgentRuntime:
         messages = [message.model_dump() for message in request.messages]
 
         registry = create_default_agent_tool_registry()
-        openai_tools = _build_openai_tools(registry)
+        openai_tools = build_openai_tool_schemas(registry)
+        logger.info(
+            "Agent runtime start: workflow=%s model=%s messages=%d tools=%d maxSteps=%d",
+            request.workflow_id or "",
+            model_name,
+            len(messages),
+            len(openai_tools),
+            request.max_steps,
+        )
 
         # ── 多步 tool calling 循环 ──
         all_tool_calls: list[AgentRuntimeToolCall] = []
@@ -74,6 +55,13 @@ class AgentRuntime:
         last_content = ""
 
         for step in range(request.max_steps):
+            logger.info(
+                "Agent runtime model step start: workflow=%s step=%d/%d messages=%d",
+                request.workflow_id or "",
+                step + 1,
+                request.max_steps,
+                len(messages),
+            )
             # 调用模型（带 tools）
             content, tokens, api_tool_calls = await self._call_model(
                 messages, model_name, model_config, openai_tools
@@ -81,6 +69,15 @@ class AgentRuntime:
             last_content = content
             for k in total_tokens:
                 total_tokens[k] += tokens.get(k, 0)
+            logger.info(
+                "Agent runtime model step done: workflow=%s step=%d contentLen=%d toolCalls=%s tokens=%s content=%s",
+                request.workflow_id or "",
+                step + 1,
+                len(content or ""),
+                [call.get("name") for call in (api_tool_calls or [])],
+                tokens,
+                safe_log_preview(content),
+            )
 
             # 如果模型返回了 tool_calls，执行它们
             if api_tool_calls:
@@ -103,8 +100,25 @@ class AgentRuntime:
                     if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
                         arguments["workflowId"] = request.workflow_id
 
+                    logger.info(
+                        "Agent runtime tool start: workflow=%s step=%d tool=%s args=%s",
+                        request.workflow_id or "",
+                        step + 1,
+                        name,
+                        arguments,
+                    )
                     result = await registry.execute(name, arguments, session=session)
                     result_dict = result.to_dict()
+                    log_fn = logger.info if result.ok else logger.warning
+                    log_fn(
+                        "Agent runtime tool done: workflow=%s step=%d tool=%s ok=%s summary=%s result=%s",
+                        request.workflow_id or "",
+                        step + 1,
+                        name,
+                        result.ok,
+                        safe_log_preview(result.summary),
+                        safe_log_preview(result_dict),
+                    )
                     all_tool_calls.append(AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict))
 
                     # 将 tool 结果加入 messages
@@ -131,6 +145,15 @@ class AgentRuntime:
             structured["toolCalls"] = [call.model_dump(by_alias=True) for call in all_tool_calls]
         status = "failed" if all_errors else "succeeded"
         summary = last_content.strip() or self._fallback_content(all_tool_calls, all_errors)
+        logger.info(
+            "Agent runtime finished: workflow=%s status=%s toolCalls=%d errors=%d tokens=%s summary=%s",
+            request.workflow_id or "",
+            status,
+            len(all_tool_calls),
+            len(all_errors),
+            total_tokens,
+            safe_log_preview(summary),
+        )
 
         return AgentRuntimeRunResponse(
             content=summary,

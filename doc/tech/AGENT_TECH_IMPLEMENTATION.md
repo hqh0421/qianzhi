@@ -1,6 +1,6 @@
 # Agent 技术实现调研与落地方案
 
-更新时间：2026-06-20
+更新时间：2026-06-21
 
 ## 1. 结论
 
@@ -16,7 +16,7 @@ Agent 已上调为 P0 核心能力。它不是单独的“智能体页面”，�
 
 - Sim Agent 文档：https://docs.sim.ai/agents
 - 本地参考代码：`reference-projects/sim/apps/sim`
-- 详细 Copilot 对齐方案：`doc/tech/SIM_COPILOT_ALIGNMENT.md`
+- Copilot 对齐索引：`doc/tech/SIM_COPILOT_ALIGNMENT.md`
 
 Sim 的关键设计：
 
@@ -25,19 +25,30 @@ Sim 的关键设计：
 | 会话隔离 | `chatId + workflowId/workspaceId` | **已完成** | ✅ 对齐 |
 | 多轮上下文 | 读取历史消息、资源上下文、当前 workflow | **已完成** | ✅ 对齐 |
 | 意图处理 | agent tool calling | **已完成** | ✅ 对齐 |
-| 工具目录 | 统一 tool catalog/schema | 12 个工具 | ✅ 基本对齐 |
-| 工作流编辑 | `edit_workflow` operation 增量修改 | **已完成** | ✅ 对齐 |
+| 工具目录 | 统一 tool catalog/schema | 9 个工具（含 edit_workflow） | ✅ 对齐 |
+| 工作流编辑 | `edit_workflow` operation 增量修改 | **已完成**（单工具 batch operations，对齐 Sim） | ✅ 对齐 |
 | AutoLayout | DAG 拓扑排序 + 目标布局 | **已完成** | ✅ 对齐 |
 | 自动连线 | add_node 自动插入 | **已完成** | ✅ 对齐 |
 | 工具执行 | 校验、权限、执行、结果回灌 | **已完成** | ✅ 对齐 |
-| Tool Schema 自动生成 | 从 node catalog 生成 | 静态文本 | **差距 P1** |
+| Tool Schema / Prompt 生成 | 从 node catalog + tool catalog 生成 | Active 路径已动态化，但仍写在 `copilot_service.py` | **差距 P1** |
 | 工具上下文 | userId + envVars | 仅 workflowId | **差距 P1** |
 | Tool Trace | trace collector | 无 | **差距 P2** |
 | SSE 流式 tool call | 全程流式 | 仅 workflow + chunk | **差距 P2** |
 | checkpoint | stream + tool call + resume | 同步循环 | **差距 P3** |
 | 工具生态 | 文件/知识库/搜索/部署/MCP | 仅工作流编辑 | **差距 P4** |
 
-## 3. 当前实现状态 (2026-06-20)
+### 工具覆盖度补充
+
+| 类别 | Sim 工具 | 千智当前 | 差距 |
+| :--- | :--- | :--- | :--- |
+| 工作流编辑 | `edit_workflow` 等增量编辑 | 已覆盖主链 | 基本对齐 |
+| 文件管理 | create/edit/delete/rename/move file + folders | 无 | P4 |
+| 知识库 | knowledge_base (search/create/update) | knowledge 节点仅查询 | P4 |
+| 搜索 | search_online, search_documentation | 无 | P4 |
+| 凭据 / 环境 | get_credentials, manage_credential, set_environment_variables | 无 | P1-P4 |
+| MCP / 自定义工具 | manage_mcp_tool, manage_custom_tool | 无 | P4 |
+
+## 3. 当前实现状态 (2026-06-21)
 
 ### 已完成
 
@@ -48,34 +59,43 @@ Sim 的关键设计：
 | AutoLayout | **已完成** | DAG 拓扑排序分层 + 同层垂直排列 + 重叠检测，每次保存自动应用 |
 | 自动连线 | **已完成** | add_node 自动插入到 end 节点前（断开旧连线→新连线） |
 | 会话上下文 | **已完成** | 每个 workflow 独立会话，历史消息注入 agent |
-| 节点配置 Schema | **已完成** | System prompt 包含完整节点 config 字段说明 |
+| 动态 Prompt / Context | **已完成** | `copilot_service.py` 运行时动态生成 tool catalog、node catalog、workflow snapshot，不再依赖静态 prompt 常量 |
+| 内置 Tool Catalog | **已完成** | 新增 `tool_descriptions.py`、`tool_catalog.py`，API / runtime / copilot 共用一份 exposed built-in catalog |
+| 内置 Node Catalog | **已完成** | 新增 `node_catalog.py`，`/workflows/node-schemas` 与 Copilot 节点目录共用一份 exposed built-in node catalog |
 | /generate 统一路径 | **已完成** | 初始生成走 tool calling（创建空白 + tool calling 填充） |
 | /generate/stream SSE | **已完成** | 步骤进度事件（analyzing/planning/building/configuring/validating） |
 | Provider 抽象层 | **已完成** | OpenAI 兼容 + Mock + tool_calls 解析 |
+| 运行入口 / 引用查询工具 | **已完成** | 新增 `get_workflow_run_options`、`get_node_upstream_references` |
+| 主路径连通性校验 | **已完成** | Planner 增加 reachable / dead-end / orphan-end 校验 |
+| 运维日志增强 | **已完成** | prompt 元数据、workflow snapshot、tool 调用结果、workflowDiff 均落日志和消息 metadata |
 
 ### 关键文件
 
 | 文件 | 职责 |
 | :--- | :--- |
 | `backend/app/core/agent/runtime.py` | AgentRuntime — 多步 tool calling 循环 |
+| `backend/app/core/agent/tool_descriptions.py` | Tool description builder — Copilot 工具描述生成 |
+| `backend/app/core/agent/tool_catalog.py` | Tool catalog builder — exposed built-in tools / schema 标准化输出 |
+| `backend/app/core/agent/node_catalog.py` | Node catalog builder — exposed built-in nodes / schema 标准化输出 |
 | `backend/app/core/agent/tools/registry.py` | ToolRegistry — 工具注册、schema、执行 |
-| `backend/app/core/agent/tools/workflow.py` | Workflow tools — 12 个增量编辑工具 |
+| `backend/app/core/agent/tools/workflow.py` | Workflow tools — 增量编辑 + 运行入口查询 + 上游引用查询 |
 | `backend/app/core/workflow/autolayout.py` | AutoLayout — DAG 布局算法 |
+| `backend/app/core/workflow/planner.py` | GraphPlanner — DAG 校验、执行计划、主路径连通性校验 |
 | `backend/app/core/model/provider.py` | ModelProvider 协议 + ModelResponse |
 | `backend/app/core/model/openai_provider.py` | OpenAI 兼容 Provider |
-| `backend/app/services/copilot_service.py` | CopilotService — 工作流级 Copilot 编排 |
+| `backend/app/services/copilot_service.py` | CopilotService — 工作流级 Copilot 编排，当前也承担动态 catalog/context 构造 |
 | `backend/app/services/workflow_service.py` | WorkflowService — CRUD + 空白工作流创建 |
 
 ### 当前不足
 
 | 问题 | 优先级 | 说明 |
 | :--- | :--- | :--- |
-| Tool Schema 静态文本 | P1 | 应从 node catalog 自动生成 JSON Schema |
+| prompt rules 仍在 payload builder 中 | P1 | tool/node catalog 已独立，但系统提示词规则与上下文拼装还可继续细拆 |
 | 缺 userId/envVars 上下文 | P1 | 工具无法访问 API key 等环境变量 |
 | 缺 Tool Trace | P2 | 无法追踪每次工具调用的耗时/输入/输出 |
 | SSE 缺 tool_call 实时流 | P2 | 用户看不到工具执行过程 |
 | 同步循环无 checkpoint | P3 | 长流程可能超时 |
-| 缺 workflow lint | P3 | 无环路/孤立节点/必填配置校验 |
+| workflow lint 仍不完整 | P3 | 已补主路径连通性，但缺更细的节点配置 / 数据引用校验 |
 | 工具生态不足 | P4 | 缺文件/知识库/搜索/部署/MCP 工具 |
 
 ## 4. 目标架构
@@ -111,7 +131,38 @@ flowchart LR
 
 原则：CopilotService 只做编排，planner、memory、edit engine、lint 都拆独立模块。
 
-## 6. AgentRuntime 输入输出协议
+## 6. 与 Sim 的详细差距
+
+### 架构差距
+
+| 特性 | Sim | 千智 | 差距 |
+| :--- | :--- | :--- | :--- |
+| Tool Schema 来源 | 自动生成（从 node catalog + tool catalog） | 已改为 tool catalog + node catalog 双 catalog 驱动，但 prompt rules 仍未完全独立 | P1 |
+| Tool 执行上下文 | userId + workspaceId + workflowId + chatId + envVars | workflowId | P1 |
+| Tool Trace | 完整 trace collector（span、duration、token usage） | toolCalls 列表 | P2 |
+| Tool 危险操作标记 | destructive / promptBeforeExecute | 无 | P2 |
+| Tool 超时 / 取消 | abortSignal + timeout | 无 | P2-P3 |
+| Tool 并发执行 | 部分工具可并行 | 串行执行 | P3 |
+
+### 运行时差距
+
+| 特性 | Sim | 千智 | 差距 |
+| :--- | :--- | :--- | :--- |
+| 异步 Run | async lifecycle + checkpoint + resume | 同步多步循环 | P3 |
+| SSE 流式输出 | text + tool_call + tool_result + complete | workflow + chunk + done | P2 |
+| 会话持久化 | 消息 + toolCalls + workflowDiff + runStatus 全持久化 | messages 为主 | P2-P3 |
+| 运行中断/恢复 | abort + resume | 无 | P3 |
+
+### Prompt / Context 差距
+
+| 特性 | Sim | 千智 | 差距 |
+| :--- | :--- | :--- | :--- |
+| System Prompt | 动态生成（含 workflow 状态、工具描述、环境变量） | 已动态生成 tool catalog + node catalog | 基本对齐，仍缺 env/user/workspace |
+| Workflow 上下文 | 完整 workflow JSON 注入 messages | 已注入 workflow snapshot | 基本对齐 |
+| 历史消息 | 最近 N 条 user/assistant/tool 消息 | 最近 user/assistant 为主 | P2 |
+| Tool 描述生成 | `getCopilotToolDescription()` 独立构造 | 已拆 `tool_descriptions.py` | 基本对齐 |
+
+## 7. AgentRuntime 输入输出协议
 
 ### 输入
 
@@ -156,33 +207,73 @@ flowchart LR
 }
 ```
 
-## 7. Workflow Tools（已完成）
+## 8. 当前 Agent Tool 清单（2026-06-21）
+
+说明：
+
+- 当前 exposed built-in tools 共 **9 个**。
+- 其中 workflow 类 6 个（1 个编辑 + 5 个只读），browser 类 3 个。
+- 当前主能力仍然集中在“工作流编辑/查询 + 浏览器辅助”，已合并为单一 edit_workflow 工具。
+
+### 8.1 Workflow Tools
+
+#### 编辑工具
 
 | 工具 | 状态 | 说明 |
 | :--- | :--- | :--- |
+| `edit_workflow` | **已完成** | **统一编辑工具**（对齐 Sim），支持 add/edit/delete 操作，batch operations 模式。操作按 delete→add→edit 顺序执行，连线延迟到所有节点创建后处理。包含 DAG 校验 + lint 报告。 |
+
+#### 只读查询工具
+
+| 工具 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| `get_workflow` | **已完成** | 读取完整工作流快照（节点、边、类型统计） |
 | `list_nodes` | **已完成** | 查看当前工作流节点和连接 |
-| `add_node` | **已完成** | 新增节点 + 自动连线（插入到 end 前） |
-| `insert_node_before_end` | **已完成** | 在结束节点前插入 |
-| `edit_node` | **已完成** | 编辑节点配置 |
-| `rename_node` | **已完成** | 重命名节点 |
-| `delete_node` | **已完成** | 删除节点 |
-| `connect_nodes` | **已完成** | 连接两个节点 |
-| `disconnect_nodes` | **已完成** | 删除连接 |
-| `search_nodes` | **已完成** | 按类型/关键词搜索节点 |
-| `move_node` | **已完成** | 移动节点位置 |
-| `validate_workflow` | **已完成** | 校验工作流结构 |
+| `search_nodes` | **已完成** | 按关键词/类型搜索节点 |
+| `get_workflow_run_options` | **已完成** | 读取开始节点/Webhook 的真实运行入口和输入结构 |
+| `get_node_upstream_references` | **已完成** | 查询节点可引用的上游输出和变量 |
+
+### 8.2 Browser Tools
+
+| 工具 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| `browser_use_run_task` | **已完成** | 执行浏览器任务 |
+| `browser_use_extract` | **已完成** | 从页面提取结构化内容 |
+| `browser_use_screenshot` | **已完成** | 浏览器截图 |
+
+### 8.3 与 Sim 的工具面对比
+
+| 类别 | Sim | 千智当前 | 判断 |
+| :--- | :--- | :--- | :--- |
+| 工作流编辑主协议 | `edit_workflow` 单工具 + operations 协议 | `edit_workflow` 单工具 + operations 协议 | ✅ 已对齐 |
+| 工作流读取/校验 | 有 | 有 | 基本对齐 |
+| 浏览器辅助 | 有类似外部能力接入 | 有 3 个 browser tools | 基本可用 |
+| 文件工具 | create/edit/delete/move file/folder | 无 | 缺口 P4 |
+| 搜索工具 | `search_online`、`search_documentation` | 无 | 缺口 P4 |
+| 知识库工具 | `knowledge_base` | 无统一 agent tool，仅节点侧能力 | 缺口 P4 |
+| 环境/凭据工具 | `set_environment_variables`、credentials 相关 | 无 | 缺口 P1-P4 |
+| MCP / 自定义工具 | `manage_mcp_tool`、`manage_custom_tool` | 无 | 缺口 P4 |
+| 部署类工具 | deploy / redeploy / publish | 无 | 缺口 P4 |
+
+### 8.4 后续补齐原则
+
+1. 先补 sim 主链必需工具，不先扩散到用户自定义 skill/tool。
+2. 优先补“统一协议层”而不是继续堆静态 prompt 规则。
+3. 新增工具必须同步进入 `tool_catalog.py` 的标准化输出层，避免再次出现 runtime、API、prompt 各自维护一份描述。
+4. 每个工具后续都要补齐日志字段：输入摘要、执行耗时、结果摘要、失败原因、是否需要确认。
 
 所有工具执行后自动调用 AutoLayout 重排节点位置。
 
-## 8. 当前排期
+## 9. 当前排期
 
 1. ~~修复文档和 Copilot 中文乱码~~ ✅
 2. ~~Copilot 会话上下文闭环~~ ✅
 3. ~~LLM Tool Planner~~ ✅
 4. ~~`edit_workflow` operation 引擎~~ ✅
 5. ~~AutoLayout + 自动连线~~ ✅
-6. ~~节点配置 Schema 注入 system prompt~~ ✅
-7. Tool Schema 自动生成（从 node catalog）
+6. ~~静态 prompt 下的节点配置说明~~ ✅（已由动态 catalog/context 替代）
+7. ~~Copilot catalog / prompt builder 拆层，对齐 sim 架构~~ ✅（已动态化 tool catalog + node catalog）
+8. ~~`edit_workflow` 单工具架构对齐 Sim~~ ✅（batch operations + deferred connections + pending connections + DAG 校验 + lint）
 8. Tool 执行上下文（userId + envVars）
 9. Workflow Lint 与可用性兜底
 10. Tool Trace 体系
@@ -190,7 +281,15 @@ flowchart LR
 12. 变更预览与确认（dryRun）
 13. 异步 Run + Checkpoint / Resume
 
-## 9. MVP 验收标准
+## 10. 本阶段不做
+
+- 不直接迁移 Sim 的 Go 后端
+- 不先做完整 MCP 市场
+- 不先做复杂多用户权限
+- 不先做异步 run/checkpoint，等同步循环与工具链继续稳定
+- 不在本轮实现用户自定义 skill / tool，先把内置 catalog 与运行链路做稳
+
+## 11. MVP 验收标准
 
 1. 每个 workflow 有独立助手会话，切换工作流不串消息。
 2. 用户说“给这个流程加一个企业微信通知节点”，Agent 通过工具增量修改，而不是整流覆盖。
@@ -199,7 +298,7 @@ flowchart LR
 5. 编辑后 workflow 通过校验；不通过时返回用户能理解的错误。
 6. 模型不可用时，规则 fallback 仍能完成最小单节点新增。
 
-## 10. 技术风险
+## 12. 技术风险
 
 | 风险 | 处理方式 |
 | :--- | :--- |

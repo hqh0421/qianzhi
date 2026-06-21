@@ -795,6 +795,15 @@
   overflow: hidden;
 }
 
+.terminalErrorBanner {
+  background: #fff7ed;
+  border-bottom: 1px solid #fed7aa;
+  color: #c2410c;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 10px 16px;
+}
+
 .terminalTabs {
   align-items: center;
   border-bottom: 1px solid #dfe5ee;
@@ -835,6 +844,58 @@
 .terminalBody {
   height: 213px;
   overflow: hidden;
+}
+
+.inputPane {
+  height: 100%;
+  overflow: auto;
+  padding: 14px 18px;
+}
+
+.workflowInputForm {
+  display: grid;
+  gap: 12px;
+}
+
+.workflowInputField {
+  display: grid;
+  gap: 6px;
+}
+
+.workflowInputField > span {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workflowInputField > span em {
+  color: #ef4444;
+  font-style: normal;
+}
+
+.workflowInputField input,
+.workflowInputField select,
+.workflowInputField textarea {
+  background: #fff;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  color: #0f172a;
+  font: inherit;
+  min-height: 36px;
+  outline: none;
+  padding: 8px 10px;
+}
+
+.workflowInputField textarea {
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.workflowInputField input:focus,
+.workflowInputField select:focus,
+.workflowInputField textarea:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
 }
 
 .runLogLayout {

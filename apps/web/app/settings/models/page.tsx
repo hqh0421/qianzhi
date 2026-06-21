@@ -321,7 +321,7 @@ export default function ModelSettingsPage() {
               <label>
                 <span>最大输出长度</span>
                 <input
-                  max="8000"
+                  max="128000"
                   min="256"
                   onChange={(event) => updateConfig({ maxTokens: Math.round(Number(event.target.value)) })}
                   step="1"

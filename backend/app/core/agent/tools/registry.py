@@ -7,6 +7,10 @@ from typing import Any, Awaitable, Callable, Dict
 
 from pydantic import BaseModel, ValidationError
 
+from app.libs.logging import get_logger, safe_log_preview
+
+logger = get_logger("agent.tools.registry")
+
 
 ToolExecutor = Callable[[Dict[str, Any], Any], Awaitable["AgentToolExecutionResult"]]
 
@@ -37,15 +41,12 @@ class AgentToolDefinition:
     category: str
     input_model: type[BaseModel]
     executor: ToolExecutor
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "title": self.title,
-            "description": self.description,
-            "category": self.category,
-            "inputSchema": self.input_model.model_json_schema(),
-        }
+    service: str | None = None
+    defer_loading: bool = True
+    execute_locally: bool = False
+    params: dict[str, Any] | None = None
+    oauth: dict[str, Any] | None = None
+    exposed: bool = True
 
 
 class AgentToolRegistry:
@@ -73,11 +74,22 @@ class AgentToolRegistry:
         try:
             validated = definition.input_model.model_validate(payload)
         except ValidationError as exc:
-            message = exc.errors()[0].get("msg", str(exc)) if exc.errors() else str(exc)
+            error_details = exc.errors()
+            messages = []
+            for err in error_details:
+                loc = " → ".join(str(x) for x in err.get("loc", []))
+                msg = err.get("msg", "")
+                messages.append(f"[{loc}] {msg}" if loc else msg)
+            logger.warning(
+                "Tool validation failed: tool=%s payload=%s errors=%s",
+                tool_name,
+                safe_log_preview(payload, 500),
+                messages,
+            )
             return AgentToolExecutionResult(
                 ok=False,
                 summary=f"工具 {tool_name} 参数不完整",
-                errors=[f"请检查工具参数：{message}"],
+                errors=messages or [str(exc)],
             )
         try:
             return await definition.executor(validated.model_dump(), session)
@@ -91,9 +103,11 @@ class AgentToolRegistry:
 
 def create_default_agent_tool_registry() -> AgentToolRegistry:
     from app.core.agent.tools.browser import register_browser_tools
+    from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
     from app.core.agent.tools.workflow import register_workflow_tools
 
     registry = AgentToolRegistry()
     register_workflow_tools(registry)
+    register_edit_workflow_tool(registry)
     register_browser_tools(registry)
     return registry

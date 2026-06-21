@@ -48,7 +48,7 @@ def _default_config_response() -> ModelConfigResponse:
         model="mock-deepseek-chat",
         api_key="",
         temperature=0.7,
-        max_tokens=1600,
+        max_tokens=80000,
     )
 
 

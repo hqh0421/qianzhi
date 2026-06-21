@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
-import type { WorkflowDefinition } from '@/lib/workflows'
+import type { WorkflowDefinition, WorkflowStarterVariable } from '@/lib/workflows'
 import { editWorkflowWithCopilot } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
@@ -57,6 +57,58 @@ const initialAgentInput = {
 
 const initialWorkflowPrompt =
   '当有新的高意向客户提交表单时，自动在企业微信群通知销售主管，并创建跟进任务，3 天后未跟进自动提醒。'
+
+type StarterVariableConfig = {
+  id?: string
+  label?: string
+  required?: boolean
+  defaultValue?: string
+  type?: string
+  options?: string[]
+}
+
+function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStarterVariable[] {
+  if (!workflow) return []
+  const starterNode = workflow.nodes.find((node) => node.type === 'starter' || node.type === 'webhook')
+  if (!starterNode) return []
+  const variables = Array.isArray(starterNode.config?.variables) ? (starterNode.config.variables as StarterVariableConfig[]) : []
+  return variables
+    .filter((item): item is WorkflowStarterVariable => !!item?.id && !!item?.label && !!item?.type)
+    .map((item) => ({
+      id: item.id!,
+      label: item.label!,
+      type: item.type!,
+      required: item.required !== false,
+      defaultValue: item.defaultValue || '',
+      options: item.options || [],
+    }))
+}
+
+function getWorkflowInputError(workflow: WorkflowDefinition | null, input: Record<string, string>) {
+  const requiredVariables = getStarterVariables(workflow).filter((item) => item.required)
+  if (!requiredVariables.length) return ''
+  const missing = requiredVariables.filter((item) => !(input[item.id] || '').trim() && !(item.defaultValue || '').trim())
+  if (!missing.length) return ''
+  return `缺少必填输入：${missing.map((item) => item.label || item.id).join('、')}。请先在开始节点对应的输入表单中填写后再执行。`
+}
+
+function serializeWorkflowInputs(workflow: WorkflowDefinition | null, input: Record<string, string>) {
+  const starterVariables = getStarterVariables(workflow)
+  if (!starterVariables.length) return ''
+  return starterVariables
+    .map((item) => `${item.id}=${(input[item.id] || item.defaultValue || '').trim()}`)
+    .join('；')
+}
+
+function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record<string, string>) {
+  const starterVariables = getStarterVariables(workflow)
+  if (!starterVariables.length) return {}
+  const next: Record<string, string> = {}
+  for (const item of starterVariables) {
+    next[item.id] = current[item.id] ?? item.defaultValue ?? ''
+  }
+  return next
+}
 
 function RunProgressBar({ steps, totalNodes }: { steps: Array<{ nodeId: string; title: string; status: string }>; totalNodes: number }) {
   if (!totalNodes) return null
@@ -181,6 +233,10 @@ export default function HomePage() {
     }
     void loadWorkflowRuns(workflow.id)
   }, [workflow?.id])
+
+  useEffect(() => {
+    setWorkflowInput(syncWorkflowInputs(workflow, workflowInput))
+  }, [workflow?.id, workflow?.updatedAt])
 
   useEffect(() => {
     if (!workflow) {
@@ -398,7 +454,15 @@ export default function HomePage() {
             streamedText += text
             conversation.updateLastAssistantMessage(streamedText)
           },
+          onDone: () => {
+            setIsGeneratingWorkflow(false)
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
+          },
           onError: (err) => {
+            setIsGeneratingWorkflow(false)
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
             conversation.addAssistantMessage(`抱歉，${err}`)
           },
         })
@@ -407,11 +471,14 @@ export default function HomePage() {
     } catch (e) {
       const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
       setWorkflowError(errMsg)
+      conversation.setGenerating(false)
+      conversation.clearGenerationSteps()
       conversation.addAssistantMessage(`抱歉，${errMsg}`)
     } finally {
       if (!isStreamingPath) {
         setIsGeneratingWorkflow(false)
         conversation.setGenerating(false)
+        conversation.clearGenerationSteps()
       }
     }
   }
@@ -457,10 +524,16 @@ export default function HomePage() {
   // ── Wrapper: 运行工作流（SSE 流式） ──
   async function runWorkflow() {
     if (!workflow) return
+    const inputError = getWorkflowInputError(workflow, workflowInput)
+    if (inputError) {
+      setTerminalTab('logs')
+      setWorkflowError(inputError)
+      return
+    }
     await saveWorkflowState()
     executeStream({
       workflowId: workflow.id,
-      input: workflowInput,
+      input: serializeWorkflowInputs(workflow, workflowInput),
     })
   }
 
@@ -468,6 +541,12 @@ export default function HomePage() {
   async function runSelectedNode(mode: 'run' | 'debug' = 'run') {
     if (!selectedNodeId || !workflow) return
     setRightTab('config')
+    const inputError = getWorkflowInputError(workflow, workflowInput)
+    if (inputError) {
+      setTerminalTab('logs')
+      setWorkflowError(inputError)
+      return
+    }
     await saveWorkflowState()
     executeStream({
       workflowId: workflow.id,
@@ -629,7 +708,7 @@ export default function HomePage() {
           <span>资源</span>
           <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
           <button title="文件库" type="button"><Files size={17} /><span>文件库</span></button>
-          <button title="知识库" type="button" onClick={() => window.location.href = '/knowledge'}><Database size={17} /><span>知识库</span></button>
+          <button title="知识库" type="button"><Database size={17} /><span>知识库</span></button>
           <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} title="集成插件" type="button"><Wrench size={17} /><span>集成插件</span></button>
           <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
         </div>
@@ -696,7 +775,9 @@ export default function HomePage() {
             <TerminalPanel
               terminalTab={terminalTab}
               workflowInput={workflowInput}
+              workflowInputFields={getStarterVariables(workflow)}
               workflowRun={workflowRun}
+              workflowError={workflowError}
               workflowRuns={workflowRuns}
               selectedRunId={selectedRunId}
               onTerminalTabChange={setTerminalTab}
@@ -738,7 +819,7 @@ export default function HomePage() {
               ) : (
                 <NodePanel
                   isRunningNode={isRunningNode}
-                  lastStepOutput={selectedStep?.output ?? null}
+                  lastStepOutput={selectedStep?.error || selectedStep?.output || null}
                   onDebugNode={() => runSelectedNode('debug')}
                   onRunNode={() => runSelectedNode('run')}
                 />

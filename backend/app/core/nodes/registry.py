@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.core.nodes.agent_handler import AgentNodeHandler
 from app.core.nodes.base import NodeHandler
-from app.core.nodes.catalog import get_node_definition, list_node_definitions
+from app.core.nodes.catalog import get_node_definition
 from app.core.nodes.handlers import (
     ApiNodeHandler,
     CalculatorNodeHandler,
@@ -25,15 +25,14 @@ from app.core.nodes.handlers import (
     NotifyNodeHandler,
     ParallelNodeHandler,
     ParamExtractNodeHandler,
-    StartNodeHandler,
     SubflowNodeHandler,
     TemplateNodeHandler,
     ToolNodeHandler,
     VarAggNodeHandler,
     VariableNodeHandler,
     WeatherNodeHandler,
-    WebhookNodeHandler,
 )
+from app.core.nodes.start_handlers import PatchedStartNodeHandler, PatchedWebhookNodeHandler
 
 
 class NodeRegistry:
@@ -61,19 +60,12 @@ class NodeRegistry:
         definition["handlerAvailable"] = self.has(node_type)
         return definition
 
-    def definitions(self) -> list[dict[str, object]]:
-        definitions = []
-        for definition in list_node_definitions():
-            definition["handlerAvailable"] = self.has(str(definition["type"]))
-            definitions.append(definition)
-        return definitions
-
 
 def create_default_node_registry() -> NodeRegistry:
     registry = NodeRegistry()
     handlers: list[NodeHandler] = [
-        StartNodeHandler(),
-        WebhookNodeHandler(),
+        PatchedStartNodeHandler(),
+        PatchedWebhookNodeHandler(),
         EndNodeHandler(),
         ConditionNodeHandler(),
         LoopNodeHandler(),

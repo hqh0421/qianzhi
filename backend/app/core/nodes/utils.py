@@ -30,7 +30,15 @@ def render_template(
         **variables,
     }
     for node_id, output in step_outputs.items():
-        context[node_id] = {"output": output}
+        node_context: dict[str, Any] = {"output": output}
+        if isinstance(output, str):
+            try:
+                parsed_output = json.loads(output)
+            except Exception:
+                parsed_output = None
+            if isinstance(parsed_output, dict):
+                node_context.update(parsed_output)
+        context[node_id] = node_context
 
     def replace(match: re.Match[str]) -> str:
         path = match.group(1).strip()

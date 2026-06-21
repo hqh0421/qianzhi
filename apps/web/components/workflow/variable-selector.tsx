@@ -20,6 +20,11 @@ interface VariableOption {
   label: string
 }
 
+type StarterVariable = {
+  id?: string
+  label?: string
+}
+
 interface VariableSelectorProps {
   value: string
   onChange: (value: string) => void
@@ -60,7 +65,21 @@ export function VariableSelector({ value, onChange, placeholder }: VariableSelec
       const nodeName = data.name || block?.name || blockType
 
       // 添加节点的所有输出
-      const outputs = block?.outputs || [{ id: 'output', title: '输出' }]
+      const starterVariables = Array.isArray(data.subBlockValues?.variables)
+        ? (data.subBlockValues?.variables as StarterVariable[])
+        : []
+      const dynamicOutputs = (blockType === 'starter' || blockType === 'webhook')
+        ? [
+            ...starterVariables
+              .filter((item) => item?.id)
+              .map((item) => ({
+                id: String(item.id),
+                title: item.label || String(item.id),
+              })),
+            { id: 'output', title: '输出' },
+          ]
+        : null
+      const outputs = dynamicOutputs || block?.outputs || [{ id: 'output', title: '输出' }]
       for (const output of outputs) {
         const varName = `${node.id}.${output.id}`
         result.push({

@@ -44,6 +44,7 @@ class GraphPlanner:
         self._validate_nodes(nodes, target_node_id)
         self._validate_edges(nodes, edges)
         self._validate_ports_and_entry(nodes, edges, target_node_id)
+        self._validate_connectivity(nodes, edges, target_node_id)
 
         required_node_ids = self._collect_required_node_ids(nodes, edges, target_node_id)
         plan_nodes = [node for node in nodes if node["id"] in required_node_ids]
@@ -183,6 +184,61 @@ class GraphPlanner:
                     stack.append(parent)
         return required
 
+    def _validate_connectivity(
+        self,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]],
+        target_node_id: str | None,
+    ):
+        if target_node_id:
+            return
+
+        enabled_nodes = [node for node in nodes if node.get("enabled", True)]
+        incoming_edges = self._group_edges_by_target(edges)
+        outgoing_edges = self._group_edges_by_source(edges)
+        entry_node_ids = {
+            node["id"]
+            for node in enabled_nodes
+            if node.get("type") in self._ENTRY_TYPES and not incoming_edges.get(node["id"])
+        }
+        end_node_ids = {
+            node["id"]
+            for node in enabled_nodes
+            if node.get("type") == "end" and not outgoing_edges.get(node["id"])
+        }
+
+        reachable_from_entry = self._walk_graph(entry_node_ids, outgoing_edges, "target")
+        unreachable_nodes = [
+            node for node in enabled_nodes
+            if node["id"] not in reachable_from_entry
+        ]
+        if unreachable_nodes:
+            titles = "，".join(node.get("title", node["id"]) for node in unreachable_nodes[:5])
+            raise WorkflowValidationError(
+                f"存在开始节点无法到达的节点：{titles}。请检查这些节点是否已正确连接到工作流主路径。"
+            )
+
+        nodes_that_can_reach_end = self._walk_graph(end_node_ids, incoming_edges, "source")
+        dead_end_nodes = [
+            node for node in enabled_nodes
+            if node.get("type") != "end" and node["id"] in reachable_from_entry and node["id"] not in nodes_that_can_reach_end
+        ]
+        if dead_end_nodes:
+            titles = "，".join(node.get("title", node["id"]) for node in dead_end_nodes[:5])
+            raise WorkflowValidationError(
+                f"存在无法流向结束节点的节点：{titles}。请把这些节点继续连接到后续节点或结束节点。"
+            )
+
+        orphan_end_nodes = [
+            node for node in enabled_nodes
+            if node.get("type") == "end" and node["id"] not in reachable_from_entry
+        ]
+        if orphan_end_nodes:
+            titles = "，".join(node.get("title", node["id"]) for node in orphan_end_nodes[:5])
+            raise WorkflowValidationError(
+                f"存在未接入主路径的结束节点：{titles}。请确保至少有一条执行路径能到达结束节点。"
+            )
+
     def _topological_sort(self, nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
         node_map = {node["id"]: node for node in nodes}
         in_degree: dict[str, int] = {node["id"]: 0 for node in nodes}
@@ -222,3 +278,20 @@ class GraphPlanner:
         for edge in edges:
             grouped.setdefault(edge["source"], []).append(edge)
         return grouped
+
+    def _walk_graph(
+        self,
+        start_node_ids: set[str],
+        grouped_edges: dict[str, list[dict[str, Any]]],
+        next_key: str,
+    ) -> set[str]:
+        visited = set(start_node_ids)
+        stack = list(start_node_ids)
+        while stack:
+            current = stack.pop()
+            for edge in grouped_edges.get(current, []):
+                next_node_id = edge.get(next_key)
+                if next_node_id and next_node_id not in visited:
+                    visited.add(next_node_id)
+                    stack.append(next_node_id)
+        return visited
