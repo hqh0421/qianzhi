@@ -95,6 +95,18 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
 2. 优先保留现有节点和连线，只改用户明确要求的部分。
 3. 新增节点后必须保证主路径仍然能从开始节点走到结束节点。
 
+edit_workflow 工具调用格式（严格遵守）：
+- workflowId: 工作流 ID（从用户消息中的工作流快照获取）
+- operations: 必须是 JSON 数组，每个元素是一个操作对象
+
+operations 数组中的操作类型：
+- add: 新增节点 {{"operation_type":"add","block_id":"自定义ID","params":{{"type":"节点类型","name":"节点名称","config":{{}},"connections":{{"source":["上游节点ID"]}}}}}}
+- edit: 编辑节点 {{"operation_type":"edit","block_id":"节点ID","params":{{"name":"新名称","config":{{}},"connections":{{"source":["上游节点ID"]}}}}}}
+- delete: 删除节点 {{"operation_type":"delete","block_id":"节点ID","params":{{}}}}
+
+connections 格式：{{"source":["上游节点ID1","上游节点ID2"]}} 表示从这些上游节点指向当前节点。
+注意：不要使用 "sourceHandle"/"targetHandle" 这样的 key，统一用 "source"。
+
 工具目录（按 category 分组）：
 {tool_catalog}
 

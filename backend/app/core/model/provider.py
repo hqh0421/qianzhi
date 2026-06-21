@@ -30,7 +30,7 @@ class ModelProvider(Protocol):
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 1600,
+        max_tokens: int = 80000,
         tools: Optional[List[Dict]] = None,
     ) -> ModelResponse:
         """调用模型 Chat Completion API。"""

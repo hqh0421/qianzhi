@@ -51,8 +51,9 @@ class EditWorkflowOperation(BaseModel):
         default=None,
         description=(
             "Parameters for the operation (optional).\n"
-            'For add: {"type": "llm", "name": "My LLM", "inputs": {"prompt": "..."}}\n'
-            'For edit: {"inputs": {"temperature": 0.5}} or {"connections": {"source": ["target_id"]}}\n'
+            'For add: {"type": "llm", "name": "节点名称", "config": {"prompt": "..."}}\n'
+            'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
+            'connections.source = 上游节点列表，边方向: source → 当前节点\n'
             "For delete: omit params entirely (none needed)"
         ),
     )
@@ -99,8 +100,9 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                         "type": ["object", "null"],
                         "description": (
                             "Parameters for the operation (optional).\n"
-                            'For add: {"type": "llm", "name": "My LLM", "inputs": {"prompt": "..."}}\n'
-                            'For edit: {"inputs": {"temperature": 0.5}} or {"connections": {"source": ["target_id"]}}\n'
+                            'For add: {"type": "llm", "name": "节点名称", "config": {"prompt": "..."}}\n'
+                            'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
+                            'connections.source = 上游节点列表，边方向: source → 当前节点\n'
                             "For delete: omit params entirely (none needed)"
                         ),
                     },
@@ -195,7 +197,7 @@ def _create_block_from_params(
 ) -> dict[str, Any]:
     """从 params 创建节点（对齐 Sim createBlockFromParams）。"""
     node_type = params.get("type")
-    name = params.get("name", "")
+    name = (params.get("name") or params.get("title") or "").strip()
 
     if not node_type:
         _log_skipped(skipped, {
@@ -227,9 +229,8 @@ def _create_block_from_params(
         })
         return {}
 
-    # 构建 config（从 inputs 映射）
-    inputs = params.get("inputs") or {}
-    config = dict(inputs)
+    # 构建 config（兼容 inputs 和 config 两种写法）
+    config = dict(params.get("inputs") or params.get("config") or {})
 
     node: dict[str, Any] = {
         "id": block_id,
@@ -312,12 +313,14 @@ def _add_connections_as_edges(
     connections: dict[str, Any],
     skipped: list[dict[str, Any]],
 ) -> None:
-    """将 connections 参数转换为边（对齐 Sim addConnectionsAsEdges）。"""
+    """将 connections 参数转换为边。
+
+    connections 语义：connections.source = 上游节点列表。
+    例：{"source": ["starter"]} 表示 edge: starter → block_id。
+    """
     for raw_handle, targets in connections.items():
         if targets is None:
             continue
-
-        source_handle = _normalize_handle(raw_handle)
 
         target_list: list[Any] = []
         if isinstance(targets, str):
@@ -331,15 +334,14 @@ def _add_connections_as_edges(
 
         for target in target_list:
             if isinstance(target, str):
-                target_id = target
-                target_handle = "target"
+                upstream_id = target
             elif isinstance(target, dict) and target.get("block"):
-                target_id = target["block"]
-                target_handle = target.get("handle", "target")
+                upstream_id = target["block"]
             else:
                 continue
 
-            _create_validated_edge(workflow, block_id, target_id, source_handle, target_handle, skipped)
+            # connections.source 里的节点是上游，edge 方向: upstream → block_id
+            _create_validated_edge(workflow, upstream_id, block_id, "source", "target", skipped)
 
 
 # ── Operation Handlers（对齐 Sim operations.ts）────────────────
@@ -402,8 +404,8 @@ def _handle_edit(
     if "enabled" in params:
         node["enabled"] = params["enabled"]
 
-    # 更新 inputs → config（对齐 Sim handleEditOperation 的 inputs 处理）
-    inputs = params.get("inputs")
+    # 更新 inputs/config → node config（兼容两种写法）
+    inputs = params.get("inputs") or params.get("config")
     if inputs is not None:
         merge = params.get("merge", True)
         if merge:
@@ -411,10 +413,11 @@ def _handle_edit(
         else:
             node["config"] = inputs
 
-    # connections：替换该节点所有出边，延迟到 pass 2
+    # connections：替换该节点所有入边，延迟到 pass 2
     connections = params.get("connections")
     if connections is not None:
-        workflow["edges"] = [e for e in workflow.get("edges", []) if e.get("source") != op.block_id]
+        # connections.source 里的节点是上游，所以删的是 target == block_id 的边（入边）
+        workflow["edges"] = [e for e in workflow.get("edges", []) if e.get("target") != op.block_id]
         # 清除 pending connections（对齐 Sim）
         node_data = node.get("data") or {}
         node_data.pop("pendingConnections", None)
@@ -690,8 +693,15 @@ def _apply_operations(
     # Pass 3：resolve pending connections（对齐 Sim resolvePendingConnections）
     _resolve_pending_connections(workflow, ctx["skipped_items"])
 
-    # Pass 4：DAG 校验
-    _validate_workflow_definition(workflow)
+    # Pass 4：DAG 校验（软警告：记录错误但不阻断，让 LLM 在下一步自我修正）
+    try:
+        _validate_workflow_definition(workflow)
+    except WorkflowValidationError as exc:
+        logger.warning("DAG validation failed (non-blocking): %s", exc)
+        ctx["validation_errors"].append({
+            "blockId": "",
+            "error": str(exc),
+        })
 
     # Pass 5：Lint
     lint = _lint_workflow(workflow)
@@ -710,6 +720,79 @@ def _apply_operations(
 # ── Tool Executor ──────────────────────────────────────────────
 
 
+def _lenient_json_loads(text: str) -> Any:
+    """容错 JSON 解析，处理 mimo 等弱模型输出的格式瑕疵。
+
+    策略：
+    1. 直接 json.loads
+    2. 去掉尾部逗号重试
+    3. 逐字符补全未闭合的括号/引号重试
+    """
+    import json as _json
+
+    # 1. 直接解析
+    try:
+        result = _json.loads(text)
+        logger.debug("_lenient_json_loads: direct parse OK")
+        return result
+    except (ValueError, TypeError) as e:
+        logger.debug("_lenient_json_loads: direct parse failed: %s", e)
+
+    # 2. 去掉尾部逗号（数组/对象最后一个元素后的逗号）
+    import re
+    fixed = re.sub(r',\s*([}\]])', r'\1', text)
+    try:
+        result = _json.loads(fixed)
+        logger.debug("_lenient_json_loads: trailing-comma fix OK")
+        return result
+    except (ValueError, TypeError):
+        pass
+
+    # 3. 逐字符补全未闭合的括号和引号
+    # 统计未闭合的括号
+    stack = []
+    in_string = False
+    escape_next = False
+    for ch in text:
+        if escape_next:
+            escape_next = False
+            continue
+        if ch == '\\' and in_string:
+            escape_next = True
+            continue
+        if ch == '"' and not escape_next:
+            in_string = not in_string
+            continue
+        if not in_string:
+            if ch in ('{', '['):
+                stack.append(ch)
+            elif ch == '}' and stack and stack[-1] == '{':
+                stack.pop()
+            elif ch == ']' and stack and stack[-1] == '[':
+                stack.pop()
+
+    # 如果在字符串中被截断，先关闭字符串
+    suffix = ''
+    if in_string:
+        suffix += '"'
+
+    # 补全未闭合的括号（反向闭合）
+    for bracket in reversed(stack):
+        suffix += '}' if bracket == '{' else ']'
+
+    if suffix:
+        attempt = text + suffix
+        try:
+            result = _json.loads(attempt)
+            logger.warning("_lenient_json_loads: bracket-fix OK, added suffix=%r", suffix)
+            return result
+        except (ValueError, TypeError):
+            pass
+
+    logger.warning("_lenient_json_loads: all attempts failed, input=%s", repr(text)[:300])
+    return text  # 返回原始字符串，让上层处理
+
+
 def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
     """兼容解析 LLM 发送的非标 operations 格式。
 
@@ -718,12 +801,10 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
     - 使用 op/type/nodeId/nodeType/title/config 而非 operationType/blockId/inputs
     - operations 嵌套在其他字段里
     """
+    logger.debug("_coerce_operations input: type=%s, repr=%s", type(raw).__name__, repr(raw)[:500])
     if isinstance(raw, str):
         import json as _json
-        try:
-            raw = _json.loads(raw)
-        except (ValueError, TypeError):
-            return []
+        raw = _lenient_json_loads(raw)
 
     if isinstance(raw, dict):
         # LLM 可能把 operations 包在一个对象里
@@ -867,12 +948,23 @@ async def _edit_workflow_executor(
     genuine_skipped = [s for s in skipped if not _is_deferred_skipped(s)]
     deferred_items = [s for s in skipped if _is_deferred_skipped(s)]
 
+    # 分离 DAG 校验错误和输入校验错误
+    dag_errors = [e for e in validation_errors if not e.get("blockId")]
+    input_error_items = [e for e in validation_errors if e.get("blockId")]
+
     # 构建输入校验错误消息
     input_errors = None
     input_message = None
-    if validation_errors:
-        input_errors = [f'Block "{e["blockId"]}": {e["error"]}' for e in validation_errors]
+    if input_error_items:
+        input_errors = [f'Block "{e["blockId"]}": {e["error"]}' for e in input_error_items]
         input_message = f"{len(input_errors)} 个输入因校验错误被拒绝。工作流已用有效输入更新。错误：{'; '.join(input_errors)}"
+
+    # 构建 DAG 校验错误消息
+    dag_errors_list = None
+    dag_message = None
+    if dag_errors:
+        dag_errors_list = [e["error"] for e in dag_errors]
+        dag_message = "工作流连接存在问题：" + "; ".join(dag_errors_list) + "。请在下一步修复节点连线。"
 
     # 构建 skipped 消息
     skipped_message = None
@@ -910,6 +1002,9 @@ async def _edit_workflow_executor(
     if input_errors:
         result_data["inputValidationErrors"] = input_errors
         result_data["inputValidationMessage"] = input_message
+    if dag_errors_list:
+        result_data["dagValidationErrors"] = dag_errors_list
+        result_data["dagValidationMessage"] = dag_message
     if genuine_skipped:
         result_data["skippedItems"] = genuine_skipped
         result_data["skippedItemsMessage"] = skipped_message
@@ -917,9 +1012,13 @@ async def _edit_workflow_executor(
         result_data["deferredConnections"] = deferred_items
         result_data["deferredMessage"] = deferred_message
 
+    summary_text = f"已执行 {len(operations)} 个操作，工作流包含 {len(wf.get('nodes', []))} 个节点、{len(wf.get('edges', []))} 条连线"
+    if dag_message:
+        summary_text += f"。⚠ {dag_message}"
+
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"已执行 {len(operations)} 个操作，工作流包含 {len(wf.get('nodes', []))} 个节点、{len(wf.get('edges', []))} 条连线",
+        summary=summary_text,
         data=result_data,
         workflow_diff=result["diff"],
     )

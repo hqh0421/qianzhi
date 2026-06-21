@@ -518,13 +518,28 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
 ]
 
 
+def _infer_workflow_name(prompt: str) -> str:
+    """从用户 prompt 推断工作流名称（取前 20 字符，去掉尾部标点）。"""
+    import re
+    text = prompt.strip()
+    if not text:
+        return "智能工作流"
+    # 去掉首尾标点和空白
+    text = re.sub(r'^[\s，,。.！!？?、；;：:]+', '', text)
+    text = re.sub(r'[\s，,。.！!？?、；;：:]+$', '', text)
+    # 截断到 20 字符
+    if len(text) > 20:
+        text = text[:20].rsplit('，', 1)[0].rsplit(' ', 1)[0]
+    return text + "工作流" if text else "智能工作流"
+
+
 def create_blank_workflow(prompt: str) -> dict:
     """创建空白工作流（starter + end），用于 tool calling 填充。"""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     wf_id = f"wf_{int(time.time() * 1000)}"
     return {
         "id": wf_id,
-        "name": "智能工作流",
+        "name": _infer_workflow_name(prompt),
         "description": f"根据需求生成：{prompt[:50]}",
         "prompt": prompt,
         "nodes": [

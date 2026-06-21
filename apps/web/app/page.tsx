@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿'use client'
 
 import Link from 'next/link'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
@@ -454,7 +454,15 @@ export default function HomePage() {
             streamedText += text
             conversation.updateLastAssistantMessage(streamedText)
           },
+          onDone: () => {
+            setIsGeneratingWorkflow(false)
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
+          },
           onError: (err) => {
+            setIsGeneratingWorkflow(false)
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
             conversation.addAssistantMessage(`抱歉，${err}`)
           },
         })
@@ -463,11 +471,14 @@ export default function HomePage() {
     } catch (e) {
       const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
       setWorkflowError(errMsg)
+      conversation.setGenerating(false)
+      conversation.clearGenerationSteps()
       conversation.addAssistantMessage(`抱歉，${errMsg}`)
     } finally {
       if (!isStreamingPath) {
         setIsGeneratingWorkflow(false)
         conversation.setGenerating(false)
+        conversation.clearGenerationSteps()
       }
     }
   }
@@ -546,7 +557,20 @@ export default function HomePage() {
 
   function createBlankWorkflow(name = '空白工作流'): WorkflowDefinition {
     const now = new Date().toISOString()
-    return { id: `wf_${Date.now()}`, name, description: '手动创建的空白画布。', prompt: '', nodes: [], edges: [], createdAt: now, updatedAt: now }
+    const id = `wf_${Date.now()}`
+    return {
+      id,
+      name,
+      description: '手动创建的空白画布。',
+      prompt: '',
+      nodes: [
+        { id: 'starter', type: 'starter', title: '开始', description: '定义用户输入变量。', config: { variables: [{ id: 'query', type: 'paragraph', label: '用户输入', required: true }] }, position: { x: 60, y: 160 }, enabled: true },
+        { id: 'end', type: 'end', title: '结束', description: '汇总结果返回用户。', config: { answer: '' }, position: { x: 540, y: 160 }, enabled: true },
+      ],
+      edges: [{ id: 'e_starter_end', source: 'starter', target: 'end' }],
+      createdAt: now,
+      updatedAt: now,
+    }
   }
 
   function toBlockType(type: string) {

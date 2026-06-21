@@ -25,7 +25,7 @@ class OpenAICompatibleProvider:
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 1600,
+        max_tokens: int = 80000,
         tools: Optional[List[Dict]] = None,
     ) -> ModelResponse:
         url = f"{self.base_url}/chat/completions"

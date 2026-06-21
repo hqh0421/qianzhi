@@ -51,7 +51,7 @@ export const defaultModelConfig: ModelConfig = {
   model: 'mock-deepseek-chat',
   apiKey: '',
   temperature: 0.7,
-  maxTokens: 1600
+  maxTokens: 80000
 }
 
 export function getProviderPreset(providerId: ModelProviderId) {
