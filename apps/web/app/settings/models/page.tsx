@@ -30,6 +30,7 @@ import {
   ModelProviderId,
   modelProviderPresets
 } from '@/lib/model-config'
+import { publicApiUrl } from '@/lib/api-config'
 import './page.css'
 
 export default function ModelSettingsPage() {
@@ -54,7 +55,7 @@ export default function ModelSettingsPage() {
     setTestError('')
 
     try {
-      const response = await fetch('/api/v1/model/config', { cache: 'no-store' })
+      const response = await fetch(publicApiUrl('/model/config'), { cache: 'no-store' })
       const data = (await response.json()) as { config?: ModelConfig; error?: string }
 
       if (!response.ok || !data.config) {
@@ -104,7 +105,7 @@ export default function ModelSettingsPage() {
     setTestMessage('')
 
     try {
-      const response = await fetch('/api/v1/model/config', {
+      const response = await fetch(publicApiUrl('/model/config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)
@@ -132,7 +133,7 @@ export default function ModelSettingsPage() {
     setTestError('')
 
     try {
-      const response = await fetch('/api/v1/model/providers/test', {
+      const response = await fetch(publicApiUrl('/model/providers/test'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config)

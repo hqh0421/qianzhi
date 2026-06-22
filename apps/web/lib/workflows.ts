@@ -1,3 +1,5 @@
+import { publicApiUrl } from '@/lib/api-config'
+
 export type WorkflowNodeType =
   | 'starter'
   | 'end'
@@ -168,7 +170,7 @@ export async function editWorkflowWithCopilot(
   prompt: string,
   options: { conversationId?: string | null; apply?: boolean; maxSteps?: number } = {}
 ): Promise<WorkflowCopilotEditResult> {
-  const res = await fetch(`/api/v1/workflows/${workflowId}/copilot/edit`, {
+  const res = await fetch(publicApiUrl(`/workflows/${workflowId}/copilot/edit`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -184,14 +186,14 @@ export async function editWorkflowWithCopilot(
 }
 
 export async function fetchWorkflowRuns(workflowId: string, limit = 20): Promise<WorkflowRun[]> {
-  const res = await fetch(`/api/v1/workflows/${workflowId}/runs?limit=${limit}`, { cache: 'no-store' })
+  const res = await fetch(publicApiUrl(`/workflows/${workflowId}/runs?limit=${limit}`), { cache: 'no-store' })
   const data = (await res.json()) as { runs?: WorkflowRun[]; error?: string }
   if (!res.ok) throw new Error(data.error || '获取运行记录失败')
   return data.runs || []
 }
 
 export async function fetchWorkflowRunDetail(runId: string): Promise<WorkflowRunDetail> {
-  const res = await fetch(`/api/v1/workflows/runs/${runId}/steps`, { cache: 'no-store' })
+  const res = await fetch(publicApiUrl(`/workflows/runs/${runId}/steps`), { cache: 'no-store' })
   const data = (await res.json()) as WorkflowRunDetail & { error?: string }
   if (!res.ok || data.error) throw new Error(data.error || '获取运行详情失败')
   return data

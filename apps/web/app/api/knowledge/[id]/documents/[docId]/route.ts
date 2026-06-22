@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-
-const API_BASE = process.env.BACKEND_API_URL || 'http://localhost:8500'
+import { backendApiUrl } from '@/lib/api-config'
 
 export async function DELETE(
   _request: NextRequest,
@@ -8,7 +7,7 @@ export async function DELETE(
 ) {
   try {
     const { id, docId } = await params
-    const res = await fetch(`${API_BASE}/api/v1/knowledge-bases/${id}/documents/${docId}`, {
+    const res = await fetch(backendApiUrl(`/knowledge-bases/${id}/documents/${docId}`), {
       method: 'DELETE',
     })
 

@@ -24,14 +24,14 @@ services:
     working_dir: /app
     command: sh -c "corepack enable && pnpm install && pnpm dev"
     expose:
-      - "3000"
+      - "8080"
     ports:
-      - "3000:3000"
+      - "8080:8080"
     volumes:
       - ../apps/web:/app
       - web_node_modules:/app/node_modules
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost/api
+      - BACKEND_API_URL=http://api:8000
     restart: unless-stopped
 
   # FastAPI 后端（开发模式：挂载源码 + uvicorn --reload）
@@ -166,8 +166,8 @@ services:
     volumes:
       - minio_data:/data
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web 控制台
+      - "19000:9000"  # S3 API（避开 Hyper-V 保留范围 8965-9064）
+      - "19001:9001"  # Web 控制台
     restart: unless-stopped
 
 volumes:

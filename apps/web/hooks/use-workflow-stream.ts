@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useRef } from 'react'
+import { publicApiUrl } from '@/lib/api-config'
 import { useExecutionStore } from '@/stores/execution'
 
 type BlockRunStatus = 'success' | 'error'
@@ -136,7 +137,6 @@ export function useWorkflowStream() {
 
   const execute = useCallback(async (options: ExecuteStreamOptions) => {
     const { workflowId, input, nodeId, callbacks = {} } = options
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8500'
 
     // 取消之前的流
     abortControllerRef.current?.abort()
@@ -155,7 +155,7 @@ export function useWorkflowStream() {
       const body: Record<string, unknown> = { workflowId, input }
       if (nodeId) body.nodeId = nodeId
 
-      const response = await fetch(`${apiBase}/api/v1/workflows/run/stream`, {
+      const response = await fetch(publicApiUrl('/workflows/run/stream'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

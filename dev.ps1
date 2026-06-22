@@ -17,10 +17,10 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
 }
-Write-Host "  PostgreSQL: localhost:5432" -ForegroundColor Green
-Write-Host "  Redis:      localhost:6379" -ForegroundColor Green
-Write-Host "  MinIO API:  localhost:9000" -ForegroundColor Green
-Write-Host "  MinIO Console: http://localhost:9001" -ForegroundColor Green
+Write-Host "  PostgreSQL: localhost:15432" -ForegroundColor Green
+Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
+Write-Host "  MinIO API:  localhost:19000" -ForegroundColor Green
+Write-Host "  MinIO Console: http://localhost:19001" -ForegroundColor Green
 Write-Host "  Sandbox:    http://localhost:8194" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3

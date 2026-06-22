@@ -66,7 +66,9 @@
 .sidebarCollapsed .groupHeader > span,
 .sidebarCollapsed .workflowItem,
 .sidebarCollapsed .sidebarNav button span,
+.sidebarCollapsed .sidebarNav a span,
 .sidebarCollapsed .sidebarGroup button span,
+.sidebarCollapsed .sidebarGroup a span,
 .sidebarCollapsed .sidebarFooter button span,
 .sidebarCollapsed .sidebarFooter a span {
   display: none;
@@ -124,7 +126,9 @@
 }
 
 .sidebarNav button,
+.sidebarNav a,
 .sidebarGroup button,
+.sidebarGroup a,
 .sidebarFooter button,
 .sidebarFooter a {
   align-items: center;
@@ -138,6 +142,7 @@
   min-height: 36px;
   padding: 0 10px;
   text-align: left;
+  text-decoration: none;
 }
 
 .sidebarCollapsed .sidebarNav,
@@ -148,7 +153,9 @@
 }
 
 .sidebarCollapsed .sidebarNav button,
+.sidebarCollapsed .sidebarNav a,
 .sidebarCollapsed .sidebarGroup button,
+.sidebarCollapsed .sidebarGroup a,
 .sidebarCollapsed .sidebarFooter button,
 .sidebarCollapsed .sidebarFooter a {
   justify-content: center;
@@ -176,16 +183,22 @@
 }
 
 .sidebarNav button.active,
+.sidebarNav a.active,
 .sidebarGroup button.active,
+.sidebarGroup a.active,
 .sidebarNav button:hover,
+.sidebarNav a:hover,
 .sidebarGroup button:hover,
+.sidebarGroup a:hover,
 .sidebarFooter button:hover,
 .sidebarFooter a:hover {
   background: #eef3fb;
 }
 
 .sidebarNav button.active,
-.sidebarGroup button.active {
+.sidebarNav a.active,
+.sidebarGroup button.active,
+.sidebarGroup a.active {
   color: #0f3f9c;
   font-weight: 700;
 }

@@ -25,6 +25,10 @@ class AgentNodeHandler:
 
         config = context.node.get("config", {}) or {}
         upstream = get_upstream_output(context.node["id"], context.step_outputs, context.workflow.get("edges", []))
+        if isinstance(context.inputs.get("resolvedConfig"), dict):
+            config = context.inputs["resolvedConfig"]
+        if isinstance(context.inputs.get("upstreamOutput"), str):
+            upstream = context.inputs["upstreamOutput"]
         workflow_id = str(context.workflow.get("id") or context.workflow.get("workflowId") or "")
 
         request = AgentRuntimeRunRequest(
@@ -58,6 +62,7 @@ class AgentNodeHandler:
                 "tools": [tool.model_dump(by_alias=True) for tool in request.tools],
                 "workflowId": request.workflow_id,
                 "upstream": upstream,
+                **context.inputs,
             },
             outputs=outputs,
             error="; ".join(response.errors) if response.errors else None,

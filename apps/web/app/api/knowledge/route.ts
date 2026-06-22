@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-
-const API_BASE = process.env.BACKEND_API_URL || 'http://localhost:8500'
+import { backendApiUrl } from '@/lib/api-config'
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,7 +8,7 @@ export async function GET(request: NextRequest) {
     const pageSize = searchParams.get('page_size') || '20'
 
     const res = await fetch(
-      `${API_BASE}/api/v1/knowledge-bases?page=${page}&page_size=${pageSize}`,
+      backendApiUrl(`/knowledge-bases?page=${page}&page_size=${pageSize}`),
       { cache: 'no-store' }
     )
 
@@ -28,7 +27,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
 
-    const res = await fetch(`${API_BASE}/api/v1/knowledge-bases`, {
+    const res = await fetch(backendApiUrl('/knowledge-bases'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

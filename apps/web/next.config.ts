@@ -1,15 +1,14 @@
 import type { NextConfig } from 'next'
+import { backendApiUrl } from './lib/api-config'
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
 
   async rewrites() {
-    // Proxy /api/v1/* to Python FastAPI backend
-    // TS Route Handlers remain at /api/* as backup
     return [
       {
         source: '/api/v1/:path*',
-        destination: 'http://localhost:8500/api/v1/:path*',
+        destination: `${backendApiUrl()}/:path*`,
       },
     ]
   },

@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react'
+import type { BlockConfig } from '@/blocks/types'
 import type { WorkflowRun, WorkflowStarterVariable } from '@/lib/workflows'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
@@ -180,6 +181,7 @@ export function TerminalPanel({
   terminalTab,
   workflowInput,
   workflowInputFields,
+  selectedBlockConfig,
   workflowRun,
   workflowError,
   workflowRuns,
@@ -190,6 +192,7 @@ export function TerminalPanel({
   terminalTab: TerminalTab
   workflowInput: Record<string, string>
   workflowInputFields: WorkflowStarterVariable[]
+  selectedBlockConfig?: BlockConfig | null
   workflowRun: WorkflowRun | null
   workflowError?: string
   workflowRuns: WorkflowRun[]
@@ -269,6 +272,13 @@ export function TerminalPanel({
         : selectedRaw
 
   const matchCount = contentSearch ? countMatches(detailValue, contentSearch, searchCaseSensitive) : 0
+  const selectedNodeAcceptsInput = selectedBlockConfig ? selectedBlockConfig.inputs.length > 0 : true
+  const inputEmptyTextMessage = selectedBlockConfig && !selectedNodeAcceptsInput
+    ? `当前节点「${selectedBlockConfig.name}」没有输入端口，但会继续按固定配置执行。`
+    : '当前工作流没有配置开始节点输入变量。'
+  const inputEmptyText = selectedBlockConfig && !selectedNodeAcceptsInput
+    ? `当前节点「${selectedBlockConfig.name}」不需要输入。`
+    : '当前工作流没有配置开始节点输入变量。'
 
   // 上下导航滚动到匹配项
   useEffect(() => {
@@ -427,7 +437,7 @@ export function TerminalPanel({
         )}
         {terminalTab === 'input' && (
           <div className="inputPane">
-            {workflowInputFields.length ? (
+            {selectedNodeAcceptsInput && workflowInputFields.length ? (
               <div className="workflowInputForm">
                 {workflowInputFields.map((field) => (
                   <label className="workflowInputField" key={field.id}>
@@ -477,7 +487,7 @@ export function TerminalPanel({
                 ))}
               </div>
             ) : (
-              <p className="terminalEmpty">当前工作流没有配置开始节点输入变量。</p>
+              <p className="terminalEmpty">{inputEmptyTextMessage}</p>
             )}
           </div>
         )}

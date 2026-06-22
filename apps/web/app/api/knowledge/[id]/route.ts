@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-
-const API_BASE = process.env.BACKEND_API_URL || 'http://localhost:8500'
+import { backendApiUrl } from '@/lib/api-config'
 
 export async function GET(
   _request: NextRequest,
@@ -8,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const res = await fetch(`${API_BASE}/api/v1/knowledge-bases/${id}`, { cache: 'no-store' })
+    const res = await fetch(backendApiUrl(`/knowledge-bases/${id}`), { cache: 'no-store' })
 
     if (!res.ok) {
       return NextResponse.json({ error: 'Not found' }, { status: res.status })
@@ -29,7 +28,7 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json()
 
-    const res = await fetch(`${API_BASE}/api/v1/knowledge-bases/${id}`, {
+    const res = await fetch(backendApiUrl(`/knowledge-bases/${id}`), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -52,7 +51,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params
-    const res = await fetch(`${API_BASE}/api/v1/knowledge-bases/${id}`, {
+    const res = await fetch(backendApiUrl(`/knowledge-bases/${id}`), {
       method: 'DELETE',
     })
 

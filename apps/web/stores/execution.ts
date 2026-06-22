@@ -9,6 +9,7 @@ import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type { WorkflowDefinition, WorkflowRun, WorkflowRunDetail } from '@/lib/workflows'
 import { fetchWorkflowRuns, fetchWorkflowRunDetail } from '@/lib/workflows'
+import { publicApiUrl } from '@/lib/api-config'
 import { useToastStore } from './toast'
 
 // ── API 错误消息映射 ──
@@ -193,7 +194,7 @@ export const useExecutionStore = create<ExecutionState>()(
         set({ terminalTab: 'logs', workflowError: '', isRunningWorkflow: true })
         try {
           await saveWorkflowState()
-          const res = await fetch('/api/v1/workflows/run', {
+          const res = await fetch(publicApiUrl('/workflows/run'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ workflowId: workflow.id, input: serializeWorkflowInput(workflowInput) }),
@@ -225,7 +226,7 @@ export const useExecutionStore = create<ExecutionState>()(
         set({ terminalTab: 'logs', workflowError: '', isRunningNode: true })
         try {
           await saveWorkflowState()
-          const res = await fetch('/api/v1/workflows/run', {
+          const res = await fetch(publicApiUrl('/workflows/run'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ workflowId: workflow.id, input: serializeWorkflowInput(workflowInput), nodeId: selectedNodeId }),

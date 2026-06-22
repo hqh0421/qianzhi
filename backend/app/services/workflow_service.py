@@ -13,7 +13,7 @@ import time
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
-from app.core.nodes.utils import get_upstream_output
+from app.core.nodes.utils import build_node_inputs, get_upstream_output
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.workflow_run_repository import WorkflowRunRepository
@@ -726,12 +726,20 @@ async def _run_workflow_with_slot(
         if not handler:
             raise ValueError(f"节点 {node['title']} 的类型 {node['type']} 暂无后端执行器。")
         execution_workflow = {**workflow, "nodes": plan.nodes, "edges": plan.edges}
+        node_inputs = build_node_inputs(
+            node=node,
+            workflow=execution_workflow,
+            user_input=input_text,
+            step_outputs=step_outputs,
+            variables=variables,
+        )
         context = NodeExecutionContext(
             node=node,
             workflow=execution_workflow,
             user_input=input_text,
             step_outputs=step_outputs,
             variables=variables,
+            inputs=node_inputs,
             model_config=model_config,
             session=session,
         )
@@ -757,9 +765,7 @@ async def _run_workflow_with_slot(
                     status="failed",
                     output=last_error,
                     inputs={
-                        "input": input_text,
-                        "variables": variables.copy(),
-                        "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+                        **node_inputs,
                         "timeoutSeconds": timeout_seconds,
                         "attempt": attempt,
                         "maxAttempts": attempt_count,
@@ -782,9 +788,7 @@ async def _run_workflow_with_slot(
                     status="failed",
                     output=last_error,
                     inputs={
-                        "input": input_text,
-                        "variables": variables.copy(),
-                        "upstreamNodeIds": [edge["source"] for edge in plan.incoming_edges.get(node_id, [])],
+                        **node_inputs,
                         "attempt": attempt,
                         "maxAttempts": attempt_count,
                     },
@@ -829,16 +833,14 @@ async def _run_workflow_with_slot(
 
         if result.get("inputs"):
             step_inputs = result["inputs"]
-        elif upstream_output:
-            step_inputs = {
-                "upstreamOutput": upstream_output,
-                "upstreamNodeIds": upstream_node_ids,
-            }
         else:
-            step_inputs = {
-                "nodeType": node["type"],
-                "nodeTitle": node.get("title", ""),
-            }
+            step_inputs = build_node_inputs(
+                node=node,
+                workflow=execution_workflow,
+                user_input=input_text,
+                step_outputs=step_outputs,
+                variables=variables,
+            )
 
         step_outputs_structured = result.get("outputs") or {
             "output": output,
@@ -1245,9 +1247,33 @@ async def _execute_node(
         return {"status": "succeeded", "output": f"{node['title']}：参数提取完成。"}
 
     if node_type == "datetime":
-        fmt = config.get("format", "%Y-%m-%d %H:%M:%S")
-        value = time.strftime(fmt, time.gmtime())
+        from datetime import UTC, datetime
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        fmt = config.get("format") or "%Y-%m-%d %H:%M:%S"
+        if fmt == "custom":
+            fmt = config.get("customFormat") or "%Y-%m-%d %H:%M:%S"
+        timezone_name = config.get("timezone") or "Asia/Shanghai"
+        timezone_aliases = {
+            "utc": "UTC",
+            "beijing": "Asia/Shanghai",
+            "tokyo": "Asia/Tokyo",
+            "newyork": "America/New_York",
+            "london": "Europe/London",
+        }
+        resolved_timezone_name = timezone_aliases.get(str(timezone_name), str(timezone_name))
+        try:
+            tz = UTC if resolved_timezone_name == "UTC" else ZoneInfo(resolved_timezone_name)
+        except ZoneInfoNotFoundError:
+            return {
+                "status": "failed",
+                "output": f"Invalid timezone: {timezone_name}",
+                "error": f"Invalid timezone: {timezone_name}",
+            }
+        now = datetime.now(tz)
+        value = now.strftime(fmt)
         variables["datetime"] = value
+        variables["timestamp"] = int(now.timestamp())
         return {"status": "succeeded", "output": value}
 
     if node_type == "calculator":

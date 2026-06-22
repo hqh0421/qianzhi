@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-
-const API_BASE = process.env.BACKEND_API_URL || 'http://localhost:8500'
+import { backendApiUrl } from '@/lib/api-config'
 
 export async function POST(
   request: NextRequest,
@@ -10,7 +9,7 @@ export async function POST(
     const { id } = await params
     const body = await request.json()
 
-    const res = await fetch(`${API_BASE}/api/v1/knowledge-bases/${id}/retrieve`, {
+    const res = await fetch(backendApiUrl(`/knowledge-bases/${id}/retrieve`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

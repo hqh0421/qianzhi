@@ -14,6 +14,92 @@ def get_upstream_output(node_id: str, step_outputs: dict[str, str], edges: list[
     return "\n\n".join(filter(None, [step_outputs.get(source_id, "") for source_id in upstream_ids]))
 
 
+def get_upstream_node_ids(node_id: str, edges: list[dict]) -> list[str]:
+    return [str(edge["source"]) for edge in edges if edge.get("target") == node_id and edge.get("source")]
+
+
+def parse_execution_output(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except Exception:
+        return value
+
+
+def render_template_value(
+    value: Any,
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> Any:
+    if isinstance(value, str):
+        return render_template(value, user_input, step_outputs, variables)
+    if isinstance(value, list):
+        return [render_template_value(item, user_input, step_outputs, variables) for item in value]
+    if isinstance(value, dict):
+        return {
+            str(key): render_template_value(item, user_input, step_outputs, variables)
+            for key, item in value.items()
+        }
+    return value
+
+
+def build_node_inputs(
+    node: dict[str, Any],
+    workflow: dict[str, Any],
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> dict[str, Any]:
+    edges = workflow.get("edges", []) or []
+    config = node.get("config", {}) or {}
+    upstream_node_ids = get_upstream_node_ids(str(node.get("id") or ""), edges)
+    upstream_output = get_upstream_output(str(node.get("id") or ""), step_outputs, edges)
+    upstream_outputs = {
+        node_id: {
+            "raw": step_outputs.get(node_id, ""),
+            "parsed": parse_execution_output(step_outputs.get(node_id, "")),
+        }
+        for node_id in upstream_node_ids
+    }
+    port_inputs: dict[str, Any] = {}
+    for edge in edges:
+        if edge.get("target") != node.get("id"):
+            continue
+        port_id = str(edge.get("targetHandle") or "input")
+        source_id = str(edge.get("source") or "")
+        raw_value = step_outputs.get(source_id, "")
+        parsed_value = parse_execution_output(raw_value)
+        if port_id not in port_inputs:
+            port_inputs[port_id] = parsed_value
+            continue
+        existing = port_inputs[port_id]
+        if not isinstance(existing, list):
+            existing = [existing]
+        existing.append(parsed_value)
+        port_inputs[port_id] = existing
+
+    resolved_config = render_template_value(config, user_input, step_outputs, variables)
+    primary_input = upstream_output if upstream_output else user_input
+    inputs: dict[str, Any] = {
+        "nodeId": node.get("id"),
+        "nodeType": node.get("type"),
+        "nodeTitle": node.get("title", ""),
+        "config": config,
+        "resolvedConfig": resolved_config,
+        "userInput": user_input,
+        "input": primary_input,
+        "upstreamOutput": upstream_output,
+        "upstreamOutputs": upstream_outputs,
+        "upstreamNodeIds": upstream_node_ids,
+        "ports": port_inputs,
+        "variables": dict(variables),
+    }
+    inputs.update(port_inputs)
+    return inputs
+
+
 def render_template(
     template: object,
     user_input: str,

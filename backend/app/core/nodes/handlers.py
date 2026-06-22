@@ -19,7 +19,14 @@ class BaseNodeHandler:
     def config(self, context: NodeExecutionContext) -> dict:
         return context.node.get("config", {}) or {}
 
+    def resolved_config(self, context: NodeExecutionContext) -> dict:
+        resolved = context.inputs.get("resolvedConfig")
+        return resolved if isinstance(resolved, dict) else self.config(context)
+
     def upstream(self, context: NodeExecutionContext) -> str:
+        upstream = context.inputs.get("upstreamOutput")
+        if isinstance(upstream, str):
+            return upstream
         return get_upstream_output(
             context.node["id"],
             context.step_outputs,
@@ -32,7 +39,7 @@ class StartNodeHandler(BaseNodeHandler):
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         import json as _json
-        config = self.config(context)
+        config = self.resolved_config(context)
         starter_variables = config.get("variables", [])
         result: dict[str, Any] = {}
         if isinstance(starter_variables, list):
@@ -56,22 +63,24 @@ class EndNodeHandler(BaseNodeHandler):
     node_type = "end"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        config = self.config(context)
+        config = self.resolved_config(context)
         answer = config.get("answer")
         upstream = self.upstream(context)
-        output = render_template(answer, context.user_input, context.step_outputs, context.variables) if answer else (upstream or context.user_input)
-        return NodeExecutionResult(output=output)
+        output = answer if answer else (upstream or context.user_input)
+        return NodeExecutionResult(output=output, inputs=context.inputs)
 
 
 class ConditionNodeHandler(BaseNodeHandler):
     node_type = "condition"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        matched = evaluate_condition(self.config(context), context.user_input, context.step_outputs, context.variables)
+        matched = evaluate_condition(self.resolved_config(context), context.user_input, context.step_outputs, context.variables)
         branch = "true" if matched else "false"
         return NodeExecutionResult(
             output=f"{context.node['title']}：条件判断结果为 {branch}。",
             selected_handles={branch},
+            inputs=context.inputs,
+            outputs={"matched": matched, "selectedHandle": branch},
         )
 
 
@@ -79,14 +88,16 @@ class LoopNodeHandler(BaseNodeHandler):
     node_type = "loop"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        config = self.config(context)
+        config = self.resolved_config(context)
         list_expr = config.get("listVariable") or config.get("items") or self.upstream(context) or context.user_input
-        rendered = render_template(list_expr, context.user_input, context.step_outputs, context.variables)
+        rendered = list_expr if isinstance(list_expr, str) else str(list_expr)
         count = parse_list_count(rendered)
         context.variables["loopCount"] = count
         return NodeExecutionResult(
             output=f"{context.node['title']}：检测到 {count} 个待处理项，当前按简化模式完成循环。",
             selected_handles={"done"},
+            inputs=context.inputs,
+            outputs={"count": count, "selectedHandle": "done"},
         )
 
 
@@ -116,7 +127,7 @@ class LlmNodeHandler(BaseNodeHandler):
     node_type = "llm"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        config = self.config(context)
+        config = self.resolved_config(context)
         upstream = self.upstream(context)
         model_config = context.model_config
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
@@ -148,11 +159,11 @@ class LlmNodeHandler(BaseNodeHandler):
                 message = f"模型调用失败：{str(exc)[:200]}"
                 return NodeExecutionResult(status="failed", output=message, error=message)
 
-        prompt = render_template(config.get("prompt", ""), context.user_input, context.step_outputs, context.variables)
+        prompt = str(config.get("prompt", "") or "")
         mock_output = f"## {context.node['title']}\n基于输入生成结果：{upstream or context.user_input}"
         if prompt:
             mock_output += f"\n\n指令：{prompt}"
-        return NodeExecutionResult(output=mock_output)
+        return NodeExecutionResult(output=mock_output, inputs=context.inputs, outputs={"prompt": prompt})
 
 
 class ClassifierNodeHandler(BaseNodeHandler):
@@ -169,9 +180,9 @@ class TemplateNodeHandler(BaseNodeHandler):
     node_type = "template"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        template = self.config(context).get("template", self.upstream(context) or context.user_input)
-        result = render_template(template, context.user_input, context.step_outputs, context.variables)
-        return NodeExecutionResult(output=result or "模板处理完成")
+        template = self.resolved_config(context).get("template", self.upstream(context) or context.user_input)
+        result = template if isinstance(template, str) else str(template)
+        return NodeExecutionResult(output=result or "模板处理完成", inputs=context.inputs, outputs={"result": result})
 
 
 class CodeNodeHandler(BaseNodeHandler):
@@ -180,7 +191,7 @@ class CodeNodeHandler(BaseNodeHandler):
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         import json
 
-        config = self.config(context)
+        config = self.resolved_config(context)
         language = str(config.get("language") or "python").lower()
         code = str(config.get("code") or "")
 
@@ -193,13 +204,8 @@ class CodeNodeHandler(BaseNodeHandler):
             )
 
         upstream = self.upstream(context)
-        input_data = {
-            "userInput": context.user_input,
-            "upstreamOutput": upstream,
-            "variables": dict(context.variables),
-            "nodeId": context.node["id"],
-            "nodeTitle": context.node.get("title", ""),
-        }
+        input_data = dict(context.inputs)
+        input_data["variables"] = dict(context.variables)
 
         try:
             sandbox_result = await run_code_in_sandbox(
@@ -212,7 +218,7 @@ class CodeNodeHandler(BaseNodeHandler):
             return NodeExecutionResult(
                 status="failed",
                 output=message,
-                inputs={"language": language, "input": input_data},
+                inputs={**context.inputs, "language": language, "sandboxInput": input_data},
                 outputs={"sandbox": "docker", "error": str(exc)},
                 error=message,
                 selected_handles={"error"},
@@ -223,7 +229,7 @@ class CodeNodeHandler(BaseNodeHandler):
             return NodeExecutionResult(
                 status="failed",
                 output=f"## {context.node.get('title', '代码执行')}（{language}）\n\n**错误**:\n```\n{message}\n```",
-                inputs={"language": language, "input": input_data},
+                inputs={**context.inputs, "language": language, "sandboxInput": input_data},
                 outputs={
                     "sandbox": sandbox_result.runtime,
                     "image": sandbox_result.image,
@@ -256,7 +262,7 @@ class CodeNodeHandler(BaseNodeHandler):
         )
         return NodeExecutionResult(
             output=output,
-            inputs={"language": language, "input": input_data},
+            inputs={**context.inputs, "language": language, "sandboxInput": input_data},
             outputs={
                 "sandbox": sandbox_result.runtime,
                 "image": sandbox_result.image,
@@ -271,9 +277,9 @@ class VariableNodeHandler(BaseNodeHandler):
     node_type = "variable"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        config = self.config(context)
+        config = self.resolved_config(context)
         variable_name = config.get("variableName") or config.get("name") or "value"
-        value = render_template(config.get("value", self.upstream(context) or context.user_input), context.user_input, context.step_outputs, context.variables)
+        value = config.get("value", self.upstream(context) or context.user_input)
         context.variables[str(variable_name)] = value
         return NodeExecutionResult(output=f"{context.node['title']}：变量 {variable_name} 已更新为 {value}")
 
@@ -302,12 +308,12 @@ class DatetimeNodeHandler(BaseNodeHandler):
     }
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        import calendar
-        from datetime import datetime, timedelta, timezone
+        from datetime import UTC, datetime
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-        config = self.config(context)
-        format_type = config.get("format", "%Y-%m-%d %H:%M:%S")
-        timezone_name = config.get("timezone", "utc")
+        config = self.resolved_config(context)
+        format_type = config.get("format") or "%Y-%m-%d %H:%M:%S"
+        timezone_name = config.get("timezone") or "Asia/Shanghai"
 
         if format_type == "custom":
             format_string = config.get("customFormat", "%Y-%m-%d %H:%M:%S")
@@ -316,16 +322,31 @@ class DatetimeNodeHandler(BaseNodeHandler):
         else:
             format_string = format_type
 
-        offset_hours = self.TIMEZONE_OFFSETS.get(timezone_name, 0)
-        tz = timezone(timedelta(hours=offset_hours))
+        timezone_aliases = {
+            "utc": "UTC",
+            "beijing": "Asia/Shanghai",
+            "tokyo": "Asia/Tokyo",
+            "newyork": "America/New_York",
+            "london": "Europe/London",
+        }
+        resolved_timezone_name = timezone_aliases.get(str(timezone_name), str(timezone_name))
+        try:
+            tz = UTC if resolved_timezone_name == "UTC" else ZoneInfo(resolved_timezone_name)
+        except ZoneInfoNotFoundError:
+            return NodeExecutionResult(
+                status="failed",
+                output=f"Invalid timezone: {timezone_name}",
+                error=f"Invalid timezone: {timezone_name}",
+            )
         now = datetime.now(tz)
 
         try:
             datetime_string = now.strftime(format_string)
         except Exception:
+            format_string = "%Y-%m-%d %H:%M:%S"
             datetime_string = now.strftime("%Y-%m-%d %H:%M:%S")
 
-        timestamp = int(calendar.timegm(now.utctimetuple()))
+        timestamp = int(now.timestamp())
 
         context.variables["datetime"] = datetime_string
         context.variables["timestamp"] = timestamp
@@ -576,20 +597,37 @@ class KnowledgeNodeHandler(BaseNodeHandler):
         retrieval_method = config.get("retrievalMethod", "hybrid_search")
 
         try:
-            from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod
-            from app.core.rag.retrieval.retrieval_service import RetrievalService
             from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
-            from app.core.rag.vector_store.pgvector_store import PgVectorStore
+            from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod
             from app.core.rag.keyword.pg_keyword import PgKeywordStore
-            from app.config import settings
+            from app.core.rag.retrieval.retrieval_service import RetrievalService
+            from app.core.rag.vector_store.pgvector_store import PgVectorStore
+            from app.models.knowledge import KnowledgeBase
+            from app.services.model_service import ModelConfigService
 
-            # 构建 RAG 组件
+            kb = await context.session.get(KnowledgeBase, kb_id) if context.session else None
+            embedding_provider = getattr(kb, "embedding_provider", "") if kb else ""
+            embedding_model = getattr(kb, "embedding_model", "") if kb else ""
+
+            resolved = None
+            if context.session:
+                service = ModelConfigService(context.session)
+                resolved = await service.resolve_config(
+                    model_type="text-embedding",
+                    provider_id=embedding_provider or None,
+                    model=embedding_model or None,
+                )
+
+            if not resolved:
+                raise ValueError("未找到可用的 text embedding 模型配置。")
+
+            dimension = 1024 if "bge" in resolved.model.lower() else (3072 if "large" in resolved.model.lower() else 1536)
             embedding = OpenAIEmbedding(
-                base_url=getattr(settings, "model_base_url", "https://api.openai.com/v1"),
-                api_key=getattr(settings, "model_api_key", ""),
-                model="text-embedding-3-small",
+                base_url=resolved.base_url,
+                api_key=resolved.api_key,
+                model=resolved.model,
             )
-            vector_store = PgVectorStore(collection_name=kb_id, dimension=1536)
+            vector_store = PgVectorStore(collection_name=kb_id, dimension=dimension)
             keyword_store = PgKeywordStore(collection_name=kb_id)
 
             retrieval_svc = RetrievalService(

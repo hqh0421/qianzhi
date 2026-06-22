@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-
-const API_BASE = process.env.BACKEND_API_URL || 'http://localhost:8500'
+import { backendApiUrl } from '@/lib/api-config'
 
 export async function GET(
   _request: NextRequest,
@@ -9,7 +8,7 @@ export async function GET(
   try {
     const { docId } = await params
     const res = await fetch(
-      `${API_BASE}/api/v1/knowledge-bases/documents/${docId}/segments`,
+      backendApiUrl(`/knowledge-bases/documents/${docId}/segments`),
       { cache: 'no-store' }
     )
 

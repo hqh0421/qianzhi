@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useRef } from 'react'
+import { publicApiUrl } from '@/lib/api-config'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
 import { useConversationStore } from '@/stores/conversation'
@@ -27,14 +28,12 @@ export function useGenerateStream() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const generate = useCallback(async (prompt: string, callbacks?: GenerateStreamCallbacks) => {
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8500'
-
     abortControllerRef.current?.abort()
     const abortController = new AbortController()
     abortControllerRef.current = abortController
 
     try {
-      const response = await fetch(`${apiBase}/api/v1/workflows/generate/stream`, {
+      const response = await fetch(publicApiUrl('/workflows/generate/stream'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt }),

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
+import { publicApiUrl } from '@/lib/api-config'
 import type { WorkflowDefinition, WorkflowStarterVariable } from '@/lib/workflows'
 import { editWorkflowWithCopilot } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
@@ -379,7 +380,7 @@ export default function HomePage() {
 
   // ── Workflow actions ──
   async function loadWorkflows() {
-    const res = await fetch('/api/v1/workflows', { cache: 'no-store' })
+    const res = await fetch(publicApiUrl('/workflows'), { cache: 'no-store' })
     const data = (await res.json()) as { workflows?: WorkflowDefinition[] }
     const loaded = data.workflows || []
     if (!loaded.length) {
@@ -550,7 +551,7 @@ export default function HomePage() {
     await saveWorkflowState()
     executeStream({
       workflowId: workflow.id,
-      input: workflowInput,
+      input: serializeWorkflowInputs(workflow, workflowInput),
       nodeId: selectedNodeId,
     })
   }
@@ -614,7 +615,7 @@ export default function HomePage() {
     setWorkflows((items) => items.map((item) => item.id === nextWorkflow.id ? nextWorkflow : item))
     notifySaveStatus('saving')
     try {
-      const res = await fetch(`/api/v1/workflows/${nextWorkflow.id}/state`, {
+      const res = await fetch(publicApiUrl(`/workflows/${nextWorkflow.id}/state`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextWorkflow),
@@ -652,7 +653,7 @@ export default function HomePage() {
     setWorkflows(next.length ? next : [fb])
     if (workflow?.id === id) setWorkflow(fb)
     try {
-      await fetch(`/api/v1/workflows/${id}`, { method: 'DELETE' })
+      await fetch(publicApiUrl(`/workflows/${id}`), { method: 'DELETE' })
     } catch { /* 删除失败不阻断 UI */ }
   }
 
@@ -665,7 +666,7 @@ export default function HomePage() {
   async function runAgent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setIsRunningAgent(true); setAgentError('')
     try {
-      const res = await fetch(`/api/v1/agents/${selectedAgent.id}/run`, {
+      const res = await fetch(publicApiUrl(`/agents/${selectedAgent.id}/run`), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ input: { goal, context, tone } })
       })
@@ -708,7 +709,7 @@ export default function HomePage() {
           <span>资源</span>
           <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
           <button title="文件库" type="button"><Files size={17} /><span>文件库</span></button>
-          <button title="知识库" type="button" onClick={() => window.location.href = '/knowledge'}><Database size={17} /><span>知识库</span></button>
+          <Link href="/knowledge" title="知识库"><Database size={17} /><span>知识库</span></Link>
           <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} title="集成插件" type="button"><Wrench size={17} /><span>集成插件</span></button>
           <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
         </div>
