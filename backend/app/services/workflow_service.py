@@ -1188,7 +1188,12 @@ async def _execute_node(
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             from app.core.model.openai_provider import create_provider
 
-            provider = create_provider(model_config.provider_id, model_config.base_url, model_config.api_key)
+            provider = create_provider(
+                model_config.provider_id,
+                model_config.base_url,
+                model_config.api_key,
+                is_full_url=getattr(model_config, "is_full_url", False),
+            )
             try:
                 system_content = config.get("prompt", "")
                 if isinstance(system_content, list):

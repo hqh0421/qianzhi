@@ -36,11 +36,18 @@ async def lifespan(app: FastAPI):
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS model_type VARCHAR(50) NOT NULL DEFAULT 'llm'"))
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS name VARCHAR(200) NOT NULL DEFAULT ''"))
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS is_full_url BOOLEAN NOT NULL DEFAULT false"))
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false"))
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS outputs JSONB NOT NULL DEFAULT '{}'::jsonb"))
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS data JSONB NOT NULL DEFAULT '{}'::jsonb"))
         await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS source_handle VARCHAR(100)"))
         await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS target_handle VARCHAR(100)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type)"))
     logger.info("Database tables ensured")
 
     # TODO: 初始化 Redis 连接

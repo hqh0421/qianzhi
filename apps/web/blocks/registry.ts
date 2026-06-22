@@ -239,7 +239,7 @@ const blocks: Record<string, BlockConfig> = {
         id: 'timezone',
         title: '时区',
         type: 'select',
-        value: 'utc',
+        value: 'beijing',
         options: [
           { label: 'UTC', value: 'utc' },
           { label: '北京时间 (UTC+8)', value: 'beijing' },
@@ -249,7 +249,7 @@ const blocks: Record<string, BlockConfig> = {
         ],
       },
     ],
-    inputs: [{ id: 'input', title: '输入' }],
+    inputs: [],
     outputs: [{ id: 'datetime', title: '日期时间' }, { id: 'timestamp', title: '时间戳' }],
   },
   knowledge: simpleBlock('knowledge', '知识库检索', '从向量库检索相关文档', 'database', '#22C55E', 'ai', 'P2', ['query'], ['documents']),

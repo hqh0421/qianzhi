@@ -1,8 +1,8 @@
-"""ModelConfig 仓储层：封装所有 ORM 查询操作。"""
+"""ModelConfig 仓储层。"""
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
@@ -17,59 +17,94 @@ class ModelConfigRepository:
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def get_latest(self, tenant_id: str | None = None) -> ModelConfig | None:
-        stmt = select(ModelConfig).order_by(ModelConfig.created_at.desc())
+    async def list_all(self, tenant_id: str | None = None) -> list[ModelConfig]:
+        stmt = select(ModelConfig).order_by(
+            ModelConfig.model_type.asc(),
+            ModelConfig.is_default.desc(),
+            ModelConfig.created_at.desc(),
+        )
         if tenant_id:
             stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
         result = await self._session.execute(stmt)
-        config = result.scalars().first()
-        if config:
-            logger.info("Repo get_latest: id=%s provider=%s model=%s", config.id, config.provider_id, config.model)
-        else:
-            logger.info("Repo get_latest: no config found")
-        return config
+        return list(result.scalars().all())
+
+    async def get_default_by_type(self, model_type: str, tenant_id: str | None = None) -> ModelConfig | None:
+        stmt = select(ModelConfig).where(
+            ModelConfig.model_type == model_type,
+            ModelConfig.enabled.is_(True),
+        ).order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc())
+        if tenant_id:
+            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+        result = await self._session.execute(stmt)
+        return result.scalars().first()
+
+    async def find_by_provider_model(
+        self,
+        provider_id: str,
+        model: str,
+        model_type: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ModelConfig | None:
+        stmt = select(ModelConfig).where(
+            ModelConfig.provider_id == provider_id,
+            ModelConfig.model == model,
+            ModelConfig.enabled.is_(True),
+        )
+        if model_type:
+            stmt = stmt.where(ModelConfig.model_type == model_type)
+        if tenant_id:
+            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+        stmt = stmt.order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc()).limit(1)
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def create(
         self,
         provider_id: str,
+        model_type: str,
+        name: str,
         base_url: str,
+        is_full_url: bool,
         model: str,
         api_key: str,
         temperature: float,
         max_tokens: int,
+        is_default: bool,
+        enabled: bool,
         tenant_id: str | None = None,
     ) -> ModelConfig:
         config = ModelConfig(
             id=str(uuid.uuid4()),
             provider_id=provider_id,
+            model_type=model_type,
+            name=name,
             base_url=base_url,
+            is_full_url=is_full_url,
             model=model,
             api_key=api_key,
             temperature=temperature,
             max_tokens=max_tokens,
+            is_default=is_default,
+            enabled=enabled,
             tenant_id=tenant_id,
         )
         self._session.add(config)
         await self._session.flush()
-        logger.info("Repo create: id=%s provider=%s model=%s", config.id, provider_id, model)
+        logger.info("Repo create: id=%s provider=%s type=%s model=%s", config.id, provider_id, model_type, model)
         return config
 
-    async def update(
-        self,
-        config: ModelConfig,
-        provider_id: str,
-        base_url: str,
-        model: str,
-        api_key: str,
-        temperature: float,
-        max_tokens: int,
-    ) -> ModelConfig:
-        config.provider_id = provider_id
-        config.base_url = base_url
-        config.model = model
-        config.api_key = api_key
-        config.temperature = temperature
-        config.max_tokens = max_tokens
-        await self._session.flush()
-        logger.info("Repo update: id=%s provider=%s model=%s", config.id, provider_id, model)
-        return config
+    async def delete_all(self, tenant_id: str | None = None) -> None:
+        stmt = delete(ModelConfig)
+        if tenant_id:
+            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+        await self._session.execute(stmt)
+
+    async def clear_default_flags(self, model_type: str, tenant_id: str | None = None) -> None:
+        stmt = (
+            update(ModelConfig)
+            .where(ModelConfig.model_type == model_type)
+            .values(is_default=False)
+        )
+        if tenant_id:
+            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+        await self._session.execute(stmt)

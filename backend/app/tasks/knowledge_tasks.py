@@ -92,12 +92,30 @@ def index_document_task(
             stmt = select(ModelConfig).where(
                 ModelConfig.provider_id == embedding_provider,
                 ModelConfig.model == embedding_model_name,
+                ModelConfig.model_type == "text-embedding",
+                ModelConfig.enabled.is_(True),
             ).limit(1)
             result = session.execute(stmt)
             mc = result.scalar_one_or_none()
-            if mc:
-                base_url = mc.base_url or base_url
-                api_key = mc.api_key or api_key
+            if not mc:
+                fallback_stmt = (
+                    select(ModelConfig)
+                    .where(
+                        ModelConfig.model_type == "text-embedding",
+                        ModelConfig.enabled.is_(True),
+                    )
+                    .order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc())
+                    .limit(1)
+                )
+                mc = session.execute(fallback_stmt).scalar_one_or_none()
+        if mc:
+            embedding_provider = mc.provider_id or embedding_provider
+            embedding_model_name = mc.model or embedding_model_name
+            base_url = mc.base_url or base_url
+            api_key = mc.api_key or api_key
+            is_full_url = getattr(mc, "is_full_url", False)
+        else:
+            is_full_url = False
 
         logger.info("Using embedding model: provider=%s model=%s base_url=%s", embedding_provider, embedding_model_name, base_url)
 
@@ -120,7 +138,12 @@ def index_document_task(
         )
         configure_sf(new_engine)
 
-        embedding = OpenAIEmbedding(base_url=base_url, api_key=api_key, model=embedding_model_name)
+        embedding = OpenAIEmbedding(
+            base_url=base_url,
+            is_full_url=is_full_url,
+            api_key=api_key,
+            model=embedding_model_name,
+        )
 
         # 向量维度根据模型设置
         dimension = 1024 if "bge" in embedding_model_name else (3072 if "large" in embedding_model_name else 1536)

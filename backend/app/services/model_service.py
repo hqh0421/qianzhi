@@ -1,23 +1,130 @@
-"""模型配置服务（对标 Dify Service 层：接收 session，不含 session 管理）。"""
+"""模型配置服务。"""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.libs.logging import get_logger
-from app.repositories.model_repository import ModelConfigRepository
+from app.core.model.auth import mask_api_key, normalize_api_key
+from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
+from app.core.rag.entities.document import Document
+from app.core.rag.rerank.rerank_model import ModelReranker
 from app.core.model.provider import ModelResponse
 from app.core.model.openai_provider import create_provider
+from app.libs.logging import get_logger
+from app.repositories.model_repository import ModelConfigRepository
+from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
 
 logger = get_logger("service.model")
 
+DEFAULT_PROVIDER_META = {
+    "openai": {
+        "name": "OpenAI",
+        "description": "适合通用文本生成与 embedding，默认保留入口。",
+        "shortLabel": "O",
+        "vendor": "openai",
+        "supportedTypes": ["llm", "text-embedding", "rerank"],
+        "credentialBaseUrl": "https://api.openai.com/v1",
+        "credentialFullUrl": False,
+        "docsUrl": "https://platform.openai.com/docs",
+    },
+    "anthropic": {
+        "name": "Anthropic",
+        "description": "适合高质量对话和长上下文场景，默认保留入口。",
+        "shortLabel": "A",
+        "vendor": "anthropic",
+        "supportedTypes": ["llm", "text-embedding", "rerank"],
+        "credentialBaseUrl": "https://api.anthropic.com",
+        "credentialFullUrl": False,
+        "docsUrl": "https://docs.anthropic.com",
+    },
+    "ollama": {
+        "name": "Ollama",
+        "description": "本地模型服务，适合离线或内网部署场景。",
+        "shortLabel": "Ol",
+        "vendor": "ollama",
+        "supportedTypes": ["llm", "text-embedding", "rerank"],
+        "credentialBaseUrl": "http://localhost:11434/v1",
+        "credentialFullUrl": False,
+        "docsUrl": "https://ollama.com/library",
+    },
+}
+
 
 class ModelConfigService:
-    """模型配置业务逻辑（session 由调用方注入）。"""
+    """模型配置业务逻辑。"""
 
     def __init__(self, session: AsyncSession):
         self._repo = ModelConfigRepository(session)
 
     async def get_config(self, tenant_id: str | None = None):
-        return await self._repo.get_latest(tenant_id)
+        """兼容旧接口：返回默认 llm。"""
+        return await self.get_default_config("llm", tenant_id)
+
+    async def get_default_config(self, model_type: str, tenant_id: str | None = None):
+        return await self._repo.get_default_by_type(model_type, tenant_id)
+
+    async def resolve_config(
+        self,
+        model_type: str,
+        provider_id: str | None = None,
+        model: str | None = None,
+        tenant_id: str | None = None,
+    ):
+        if provider_id and model:
+            matched = await self._repo.find_by_provider_model(
+                provider_id=provider_id,
+                model=model,
+                model_type=model_type,
+                tenant_id=tenant_id,
+            )
+            if matched:
+                return matched
+        return await self.get_default_config(model_type, tenant_id)
+
+    async def get_catalog(self, tenant_id: str | None = None) -> ModelCatalogResponse:
+        configs = await self._repo.list_all(tenant_id)
+        providers = []
+        for provider_id, meta in DEFAULT_PROVIDER_META.items():
+            provider_models = []
+            provider_configs = [item for item in configs if item.provider_id == provider_id]
+            credential_base_url = meta["credentialBaseUrl"]
+            credential_full_url = meta["credentialFullUrl"]
+            credential_api_key = ""
+            if provider_configs:
+                latest = sorted(provider_configs, key=lambda item: item.updated_at, reverse=True)[0]
+                credential_base_url = latest.base_url or credential_base_url
+                credential_full_url = latest.is_full_url
+                credential_api_key = latest.api_key or ""
+
+            for item in provider_configs:
+                provider_models.append({
+                    "id": item.id,
+                    "name": item.name or item.model,
+                    "type": item.model_type,
+                    "modelId": item.model,
+                    "baseUrl": item.base_url,
+                    "fullUrl": item.is_full_url,
+                    "apiKey": item.api_key,
+                    "enabled": item.enabled,
+                    "createdAt": item.created_at.isoformat(),
+                })
+
+            providers.append({
+                "id": provider_id,
+                "name": meta["name"],
+                "description": meta["description"],
+                "shortLabel": meta["shortLabel"],
+                "vendor": meta["vendor"],
+                "supportedTypes": meta["supportedTypes"],
+                "credentialBaseUrl": credential_base_url,
+                "credentialFullUrl": credential_full_url,
+                "credentialApiKey": credential_api_key,
+                "docsUrl": meta["docsUrl"],
+                "models": provider_models,
+            })
+
+        return ModelCatalogResponse.model_validate({
+            "providers": providers,
+            "updatedAt": max((item.updated_at.isoformat() for item in configs), default=""),
+        })
 
     async def save_config(
         self,
@@ -29,38 +136,103 @@ class ModelConfigService:
         max_tokens: int,
         tenant_id: str | None = None,
     ):
-        existing = await self._repo.get_latest(tenant_id)
-        if existing:
-            logger.info("Updating existing config id=%s", existing.id)
-            return await self._repo.update(
-                existing, provider_id, base_url, model, api_key, temperature, max_tokens
-            )
-        logger.info("Creating new config provider=%s model=%s", provider_id, model)
+        await self._repo.clear_default_flags("llm", tenant_id)
         return await self._repo.create(
-            provider_id, base_url, model, api_key, temperature, max_tokens, tenant_id
+            provider_id=provider_id,
+            model_type="llm",
+            name=model,
+            base_url=base_url,
+            is_full_url=False,
+            model=model,
+            api_key=normalize_api_key(api_key),
+            temperature=temperature,
+            max_tokens=max_tokens,
+            is_default=True,
+            enabled=True,
+            tenant_id=tenant_id,
         )
+
+    async def save_catalog(self, body: ModelCatalogRequest, tenant_id: str | None = None) -> ModelCatalogResponse:
+        await self._repo.delete_all(tenant_id)
+        for provider in body.providers:
+            credential_base_url = provider.credential_base_url.strip()
+            credential_full_url = provider.credential_full_url
+            credential_api_key = provider.credential_api_key.strip()
+            default_marked_types: set[str] = set()
+            for item in provider.models:
+                is_default = item.type not in default_marked_types
+                if item.enabled:
+                    default_marked_types.add(item.type)
+                await self._repo.create(
+                    provider_id=provider.id,
+                    model_type=item.type,
+                    name=item.name.strip(),
+                    base_url=(item.base_url or credential_base_url).strip(),
+                    is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
+                    model=item.model_id.strip(),
+                    api_key=normalize_api_key(item.api_key or credential_api_key),
+                    temperature=0.7,
+                    max_tokens=80000,
+                    is_default=is_default and item.enabled,
+                    enabled=item.enabled,
+                    tenant_id=tenant_id,
+                )
+        return await self.get_catalog(tenant_id)
 
 
 async def test_model_connection(
     provider_id: str,
+    model_type: str,
     base_url: str,
+    is_full_url: bool,
     model: str,
     api_key: str,
     temperature: float,
     max_tokens: int,
 ) -> tuple[bool, str]:
     """测试模型连接。返回 (是否成功, 消息)。不依赖 DB session。"""
-    if provider_id == "mock":
-        logger.info("Mock test: returning success")
-        return True, "Mock 模式连接测试通过，不消耗真实额度。"
+    normalized_api_key = normalize_api_key(api_key)
+    if provider_id == "ollama" and not normalized_api_key:
+        normalized_api_key = "ollama"
 
-    if not api_key.strip():
+    if not normalized_api_key:
         logger.warning("Test failed: missing API key for provider=%s", provider_id)
         return False, "缺少访问密钥。"
 
-    provider = create_provider(provider_id, base_url, api_key)
     try:
-        logger.info("Testing connection: provider=%s model=%s base_url=%s", provider_id, model, base_url)
+        logger.info(
+            "Testing connection: provider=%s type=%s model=%s base_url=%s apiKey=%s",
+            provider_id,
+            model_type,
+            model,
+            base_url,
+            mask_api_key(normalized_api_key),
+        )
+        if model_type == "text-embedding":
+            embedding = OpenAIEmbedding(
+                base_url=base_url,
+                is_full_url=is_full_url,
+                api_key=normalized_api_key,
+                model=model,
+            )
+            vector = await embedding.embed_query("test connection")
+            return True, f"Embedding 连接测试通过。向量维度 {len(vector)}。"
+
+        if model_type == "rerank":
+            reranker = ModelReranker(
+                base_url=base_url,
+                is_full_url=is_full_url,
+                api_key=normalized_api_key,
+                model=model,
+            )
+            docs = [
+                Document(page_content="苹果是一种水果。", metadata={}),
+                Document(page_content="模型连接测试文档。", metadata={}),
+            ]
+            reranked = await reranker.rerank("水果", docs, top_k=1)
+            return True, f"Rerank 连接测试通过。返回 {len(reranked)} 条结果。"
+
+        provider = create_provider(provider_id, base_url, normalized_api_key, is_full_url=is_full_url)
         response: ModelResponse = await provider.chat_completion(
             model=model,
             messages=[{"role": "user", "content": "Hello, reply with one word."}],
@@ -68,7 +240,7 @@ async def test_model_connection(
             max_tokens=50,
         )
         logger.info("Test passed: model=%s", model)
-        return True, f"连接测试通过。模型返回：{response.text[:100]}"
+        return True, f"LLM 连接测试通过。模型返回：{response.text[:100]}"
     except Exception as e:
         logger.error("Test failed: provider=%s error=%s", provider_id, str(e)[:200])
         return False, f"连接测试失败：{str(e)[:200]}"

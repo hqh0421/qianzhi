@@ -174,7 +174,12 @@ class AgentRuntime:
     ) -> tuple[str, dict[str, int], list[dict] | None]:
         """调用模型，返回 (content, tokens, tool_calls)。"""
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
-            provider = create_provider(model_config.provider_id, model_config.base_url, model_config.api_key)
+            provider = create_provider(
+                model_config.provider_id,
+                model_config.base_url,
+                model_config.api_key,
+                is_full_url=getattr(model_config, "is_full_url", False),
+            )
             response = await provider.chat_completion(
                 model=model_name,
                 messages=messages,

@@ -6,6 +6,7 @@ const testSchema = z.object({
   providerId: z.enum(['openai', 'anthropic', 'ollama']),
   modelType: z.enum(['llm', 'text-embedding', 'rerank']).optional().default('llm'),
   baseUrl: z.string().min(1),
+  fullUrl: z.boolean().optional().default(false),
   model: z.string().min(1),
   apiKey: z.string().optional(),
   temperature: z.number().optional(),
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '模型配置不完整。' }, { status: 400 })
   }
 
-  const { providerId, modelType, baseUrl, model, apiKey, temperature, maxTokens } = parsed.data
+  const { providerId, modelType, baseUrl, fullUrl, model, apiKey, temperature, maxTokens } = parsed.data
 
   if (providerId !== 'ollama' && !apiKey?.trim()) {
     return NextResponse.json({ error: '真实模型服务需要填写访问密钥。' }, { status: 400 })
@@ -36,6 +37,7 @@ export async function POST(request: NextRequest) {
         providerId,
         modelType,
         baseUrl,
+        fullUrl,
         model,
         apiKey: apiKey?.trim() || '',
         temperature: temperature ?? 0.7,

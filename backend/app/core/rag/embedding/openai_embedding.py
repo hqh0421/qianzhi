@@ -2,6 +2,7 @@
 
 import httpx
 
+from app.core.model.auth import normalize_api_key
 from app.core.rag.embedding.base import BaseEmbedding
 from app.libs.logging import get_logger
 
@@ -15,11 +16,13 @@ class OpenAIEmbedding(BaseEmbedding):
         self,
         base_url: str,
         api_key: str,
+        is_full_url: bool = False,
         model: str = "text-embedding-3-small",
         timeout: float = 120.0,
     ):
         self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
+        self.is_full_url = is_full_url
+        self.api_key = normalize_api_key(api_key)
         self.model = model
         self.timeout = timeout
         self._dimension = 0
@@ -59,7 +62,7 @@ class OpenAIEmbedding(BaseEmbedding):
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         """调用 OpenAI 兼容 API 进行向量化。"""
-        url = f"{self.base_url}/embeddings"
+        url = self.base_url if self.is_full_url else f"{self.base_url}/embeddings"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",

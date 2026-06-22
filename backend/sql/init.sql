@@ -11,15 +11,23 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS model_configs (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     provider_id     VARCHAR(50)   NOT NULL DEFAULT 'mock',
+    model_type      VARCHAR(50)   NOT NULL DEFAULT 'llm',
+    name            VARCHAR(200)  NOT NULL DEFAULT '',
     base_url        VARCHAR(500)  NOT NULL DEFAULT 'local://mock',
+    is_full_url     BOOLEAN       NOT NULL DEFAULT false,
     model           VARCHAR(100)  NOT NULL DEFAULT 'mock-deepseek-chat',
     api_key         VARCHAR(500)  NOT NULL DEFAULT '',
     temperature     FLOAT         NOT NULL DEFAULT 0.7,
     max_tokens      INTEGER       NOT NULL DEFAULT 1600,
+    is_default      BOOLEAN       NOT NULL DEFAULT false,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
     tenant_id       VARCHAR(100),
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled);
+CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type);
 
 -- ------------------------------------------
 -- Agent 定义表

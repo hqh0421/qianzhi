@@ -33,10 +33,6 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
   const [createdKbId, setCreatedKbId] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // 嵌入模型配置
-  const [embeddingProvider, setEmbeddingProvider] = useState<'openai' | 'ollama'>('openai')
-  const [embeddingModel, setEmbeddingModel] = useState('text-embedding-3-small')
-
   // Step 2: 分段配置
   const [separator, setSeparator] = useState('\\n\\n')
   const [maxTokens, setMaxTokens] = useState(500)
@@ -88,8 +84,6 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
         body: JSON.stringify({
           name,
           description,
-          embedding_provider: embeddingProvider,
-          embedding_model: embeddingModel,
           indexing_technique: indexingTechnique,
           retrieval_model: {
             search_method: indexingTechnique === 'high_quality' ? 'semantic_search' : 'keyword_search',
@@ -188,52 +182,10 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
               <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="可选描述..." rows={2} style={{ resize: 'none' }} />
             </div>
 
-            <div className="wizardSectionTitle">嵌入模型</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
-              <div className="wizardField">
-                <label>模型来源</label>
-                <select
-                  value={embeddingProvider}
-                  onChange={e => {
-                    const v = e.target.value as 'openai' | 'ollama'
-                    setEmbeddingProvider(v)
-                    setEmbeddingModel(v === 'ollama' ? 'bge-m3' : 'text-embedding-3-small')
-                  }}
-                  style={{ padding: '8px 12px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}
-                >
-                  <option value="openai">OpenAI (需要 API Key)</option>
-                  <option value="ollama">Ollama (本地免费)</option>
-                </select>
-              </div>
-              <div className="wizardField">
-                <label>嵌入模型</label>
-                <select
-                  value={embeddingModel}
-                  onChange={e => setEmbeddingModel(e.target.value)}
-                  style={{ padding: '8px 12px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}
-                >
-                  {embeddingProvider === 'openai' ? (
-                    <>
-                      <option value="text-embedding-3-small">text-embedding-3-small (推荐)</option>
-                      <option value="text-embedding-3-large">text-embedding-3-large</option>
-                      <option value="text-embedding-ada-002">text-embedding-ada-002</option>
-                    </>
-                  ) : (
-                    <>
-                      <option value="bge-m3">bge-m3 (推荐)</option>
-                      <option value="nomic-embed-text">nomic-embed-text</option>
-                      <option value="all-minilm">all-minilm</option>
-                    </>
-                  )}
-                </select>
-              </div>
+            <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: 8, marginBottom: 20, fontSize: 12, color: '#1d4ed8' }}>
+              <strong>嵌入模型说明：</strong>知识库会自动使用当前默认的 <strong>Text Embedding</strong> 模型。
+              如需切换，请到 <a href="/settings/models" style={{ color: '#2563eb', textDecoration: 'underline' }}>模型供应商</a> 页面调整。
             </div>
-            {embeddingProvider === 'openai' && (
-              <div style={{ padding: '10px 14px', background: '#fef3c7', borderRadius: 8, marginBottom: 20, fontSize: 12, color: '#92400e' }}>
-                <strong>提示：</strong>使用 OpenAI 嵌入模型需要在 <a href="/settings/models" style={{ color: '#d97706', textDecoration: 'underline' }}>模型设置</a> 中配置 API Key。
-                如无需消耗额度，可选择 <strong>Ollama (本地免费)</strong>。
-              </div>
-            )}
 
             <div className="wizardSectionTitle">选择数据源</div>
             <div className="wizardSourceGrid">

@@ -1,10 +1,4 @@
-"""模型配置 API（对标 Dify Controller 层：薄路由 + 统一 session 生命周期）。
-
-数据库可用时从 PostgreSQL 读写，不可用时回退到 data/model-config.json 文件。
-"""
-
-import json
-from pathlib import Path
+"""模型配置 API。"""
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -12,6 +6,8 @@ from pydantic import BaseModel
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.model import (
+    ModelCatalogRequest,
+    ModelCatalogResponse,
     ModelConfigRequest,
     ModelConfigResponse,
     ModelTestRequest,
@@ -21,10 +17,6 @@ from app.services.model_service import ModelConfigService, test_model_connection
 
 logger = get_logger("api.model")
 router = APIRouter()
-
-# 文件回退路径
-_DATA_DIR = Path(__file__).resolve().parent.parent.parent.parent / "data"
-_CONFIG_PATH = _DATA_DIR / "model-config.json"
 
 
 # ── Response wrappers ──────────────────────────────────────────────────
@@ -38,82 +30,45 @@ class SaveConfigWrapper(BaseModel):
     config: ModelConfigResponse | None = None
 
 
-# ── File fallback helpers ──────────────────────────────────────────────
-
 def _default_config_response() -> ModelConfigResponse:
     return ModelConfigResponse(
         id="",
         provider_id="mock",
+        model_type="llm",
+        name="mock-deepseek-chat",
         base_url="local://mock",
         model="mock-deepseek-chat",
         api_key="",
         temperature=0.7,
         max_tokens=80000,
+        is_default=True,
+        enabled=True,
     )
 
-
-def _read_config_file() -> dict | None:
-    if not _CONFIG_PATH.exists():
-        return None
-    try:
-        return json.loads(_CONFIG_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-
-
-def _write_config_file(data: dict) -> None:
-    _DATA_DIR.mkdir(parents=True, exist_ok=True)
-    _CONFIG_PATH.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-
-
-def _file_to_response(data: dict) -> ModelConfigResponse:
-    return ModelConfigResponse(
-        id="file",
-        provider_id=data.get("providerId", "mock"),
-        base_url=data.get("baseUrl", "local://mock"),
-        model=data.get("model", "mock-deepseek-chat"),
-        api_key=data.get("apiKey", ""),
-        temperature=data.get("temperature", 0.7),
-        max_tokens=data.get("maxTokens", 1600),
-    )
-
-
-# ── Routes ─────────────────────────────────────────────────────────────
 
 @router.get("/config")
 async def get_model_config():
     logger.info("GET /model/config")
-
-    # 尝试数据库
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
         config = await service.get_config()
         await session.commit()
         if config:
-            logger.info("Config loaded from DB: provider=%s model=%s", config.provider_id, config.model)
+            logger.info("Default llm loaded: provider=%s model=%s", config.provider_id, config.model)
             return ConfigWrapper(config=ModelConfigResponse.model_validate(config))
     except Exception as e:
         await session.rollback()
-        logger.warning("DB read failed: %s", str(e)[:100])
+        logger.warning("Load default llm failed: %s", str(e)[:100])
     finally:
         await session.close()
 
-    # 回退到文件
-    data = _read_config_file()
-    if data:
-        logger.info("Config loaded from file: provider=%s model=%s", data.get("providerId"), data.get("model"))
-        return ConfigWrapper(config=_file_to_response(data))
-
-    logger.info("No config found, returning default")
     return ConfigWrapper(config=_default_config_response())
 
 
 @router.post("/config")
 async def save_model_config(body: ModelConfigRequest):
     logger.info("POST /model/config provider=%s model=%s", body.provider_id, body.model)
-
-    # 尝试数据库
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
@@ -126,34 +81,58 @@ async def save_model_config(body: ModelConfigRequest):
             max_tokens=body.max_tokens,
         )
         await session.commit()
-        logger.info("Config saved to DB: id=%s", config.id)
+        logger.info("Default llm saved: id=%s", config.id)
         return SaveConfigWrapper(config=ModelConfigResponse.model_validate(config))
     except Exception as e:
         await session.rollback()
-        logger.warning("DB write failed: %s", str(e)[:100])
+        logger.warning("Save default llm failed: %s", str(e)[:100])
+        raise
     finally:
         await session.close()
 
-    # 回退到文件
-    data = {
-        "providerId": body.provider_id,
-        "baseUrl": body.base_url,
-        "model": body.model,
-        "apiKey": body.api_key,
-        "temperature": body.temperature,
-        "maxTokens": body.max_tokens,
-    }
-    _write_config_file(data)
-    logger.info("Config saved to file")
-    return SaveConfigWrapper(config=_file_to_response(data))
+ 
+@router.get("/catalog")
+async def get_model_catalog():
+    logger.info("GET /model/catalog")
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        catalog = await service.get_catalog()
+        await session.commit()
+        return {"catalog": ModelCatalogResponse.model_validate(catalog)}
+    except Exception:
+        await session.rollback()
+        logger.exception("Load model catalog failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.put("/catalog")
+async def save_model_catalog(body: ModelCatalogRequest):
+    logger.info("PUT /model/catalog providers=%d", len(body.providers))
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        catalog = await service.save_catalog(body)
+        await session.commit()
+        return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
+    except Exception:
+        await session.rollback()
+        logger.exception("Save model catalog failed")
+        raise
+    finally:
+        await session.close()
 
 
 @router.post("/providers/test", response_model=ModelTestResponse)
 async def test_model(body: ModelTestRequest):
-    logger.info("POST /model/providers/test provider=%s model=%s", body.provider_id, body.model)
+    logger.info("POST /model/providers/test provider=%s type=%s model=%s", body.provider_id, body.model_type, body.model)
     ok, message = await test_model_connection(
         provider_id=body.provider_id,
+        model_type=body.model_type,
         base_url=body.base_url,
+        is_full_url=body.is_full_url,
         model=body.model,
         api_key=body.api_key,
         temperature=body.temperature,

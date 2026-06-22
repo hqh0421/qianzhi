@@ -6,6 +6,7 @@
 
 import httpx
 
+from app.core.model.auth import normalize_api_key
 from app.core.rag.entities.document import Document
 from app.libs.logging import get_logger
 
@@ -21,12 +22,14 @@ class ModelReranker:
     def __init__(
         self,
         base_url: str = "",
+        is_full_url: bool = False,
         api_key: str = "",
         model: str = "rerank-multilingual-v3.0",
         timeout: float = 30.0,
     ):
         self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
+        self.is_full_url = is_full_url
+        self.api_key = normalize_api_key(api_key)
         self.model = model
         self.timeout = timeout
 
@@ -50,7 +53,7 @@ class ModelReranker:
         try:
             texts = [doc.page_content for doc in documents]
 
-            url = f"{self.base_url}/rerank"
+            url = self.base_url if self.is_full_url else f"{self.base_url}/rerank"
             headers = {
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",

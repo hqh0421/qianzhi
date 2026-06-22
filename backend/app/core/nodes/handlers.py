@@ -133,7 +133,12 @@ class LlmNodeHandler(BaseNodeHandler):
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             from app.core.model.openai_provider import create_provider
 
-            provider = create_provider(model_config.provider_id, model_config.base_url, model_config.api_key)
+            provider = create_provider(
+                model_config.provider_id,
+                model_config.base_url,
+                model_config.api_key,
+                is_full_url=getattr(model_config, "is_full_url", False),
+            )
             try:
                 system_content = config.get("prompt", "")
                 if isinstance(system_content, list):
@@ -624,6 +629,7 @@ class KnowledgeNodeHandler(BaseNodeHandler):
             dimension = 1024 if "bge" in resolved.model.lower() else (3072 if "large" in resolved.model.lower() else 1536)
             embedding = OpenAIEmbedding(
                 base_url=resolved.base_url,
+                is_full_url=getattr(resolved, "is_full_url", False),
                 api_key=resolved.api_key,
                 model=resolved.model,
             )

@@ -104,6 +104,7 @@ async def run_agent(
             model_config.provider_id,
             model_config.base_url,
             model_config.api_key,
+            is_full_url=getattr(model_config, "is_full_url", False),
         )
         response = await provider.chat_completion(
             model=model_config.model,

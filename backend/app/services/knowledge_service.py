@@ -17,6 +17,7 @@ from app.core.rag.vector_store.pgvector_store import PgVectorStore
 from app.db.session_factory import session_factory
 from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment
 from app.repositories.knowledge_repository import KnowledgeRepository
+from app.services.model_service import ModelConfigService
 from app.schemas.knowledge import (
     CreateKnowledgeBaseRequest,
     RetrieveRequest,
@@ -44,7 +45,18 @@ class KnowledgeService:
     def __init__(self):
         self._embedding_cache: dict[str, OpenAIEmbedding] = {}
 
-    def _get_embedding(self, provider: str, model: str) -> OpenAIEmbedding:
+    async def _resolve_embedding_config(self, provider: str, model: str):
+        async with session_factory.create_session() as session:
+            service = ModelConfigService(session)
+            resolved = await service.resolve_config(
+                model_type="text-embedding",
+                provider_id=provider or None,
+                model=model or None,
+            )
+            await session.commit()
+            return resolved
+
+    async def _get_embedding(self, provider: str, model: str) -> OpenAIEmbedding:
         """获取或创建嵌入模型实例（缓存）。"""
         cache_key = f"{provider}:{model}"
         if cache_key not in self._embedding_cache:
@@ -56,21 +68,9 @@ class KnowledgeService:
                 base_url = settings.model_base_url if hasattr(settings, "model_base_url") else "https://api.openai.com/v1"
                 api_key = settings.model_api_key if hasattr(settings, "model_api_key") else ""
 
-            # 优先从 model_configs 表读取
-            import asyncio
-            async def _from_db():
-                async with session_factory.create_session() as session:
-                    from sqlalchemy import select
-                    from app.models.model_config import ModelConfig
-                    stmt = select(ModelConfig).where(
-                        ModelConfig.provider_id == provider,
-                        ModelConfig.model == model,
-                    ).limit(1)
-                    result = await session.execute(stmt)
-                    return result.scalar_one_or_none()
-
+            mc = None
             try:
-                mc = asyncio.get_event_loop().run_until_complete(_from_db())
+                mc = await self._resolve_embedding_config(provider, model)
                 if mc:
                     base_url = mc.base_url or base_url
                     api_key = mc.api_key or api_key
@@ -79,14 +79,15 @@ class KnowledgeService:
 
             self._embedding_cache[cache_key] = OpenAIEmbedding(
                 base_url=base_url,
+                is_full_url=getattr(mc, "is_full_url", False),
                 api_key=api_key,
                 model=model,
             )
         return self._embedding_cache[cache_key]
 
-    def _build_rag_components(self, kb: KnowledgeBase):
+    async def _build_rag_components(self, kb: KnowledgeBase):
         """构建 RAG 组件（向量存储、关键词存储、嵌入模型、处理器）。"""
-        embedding = self._get_embedding(kb.embedding_provider, kb.embedding_model)
+        embedding = await self._get_embedding(kb.embedding_provider, kb.embedding_model)
 
         # 根据模型设置向量维度
         model_name = kb.embedding_model or ""
@@ -128,13 +129,23 @@ class KnowledgeService:
         if req.processing_rule:
             retrieval_config["processing_rule"] = req.processing_rule
 
+        embedding_provider = req.embedding_provider
+        embedding_model = req.embedding_model
+        resolved_embedding = await self._resolve_embedding_config(embedding_provider, embedding_model)
+        if resolved_embedding:
+            embedding_provider = resolved_embedding.provider_id
+            embedding_model = resolved_embedding.model
+        else:
+            embedding_provider = embedding_provider or "openai"
+            embedding_model = embedding_model or "text-embedding-3-small"
+
         kb = KnowledgeBase(
             id=str(uuid.uuid4()),
             workspace_id=workspace_id,
             name=req.name,
             description=req.description,
-            embedding_model=req.embedding_model,
-            embedding_provider=req.embedding_provider,
+            embedding_model=embedding_model,
+            embedding_provider=embedding_provider,
             indexing_technique=req.indexing_technique,
             retrieval_config=retrieval_config,
         )
@@ -350,7 +361,7 @@ class KnowledgeService:
         content: str | None = None,
     ) -> None:
         """索引文档内容。"""
-        _, _, _, index_processor, _ = self._build_rag_components(kb)
+        _, _, _, index_processor, _ = await self._build_rag_components(kb)
 
         # 1. 提取文档
         if file_path:
@@ -404,7 +415,7 @@ class KnowledgeService:
         if not kb:
             raise ValueError(f"Knowledge base {kb_id} not found")
 
-        _, _, _, _, retrieval_svc = self._build_rag_components(kb)
+        _, _, _, _, retrieval_svc = await self._build_rag_components(kb)
 
         config = RetrievalConfig(
             search_method=RetrievalMethod(req.search_method),

@@ -1,15 +1,10 @@
-"""模型配置 Schemas。
-
-使用 camelCase alias 确保 JSON 输出与前端 TypeScript 类型一致：
-provider_id -> providerId, base_url -> baseUrl, api_key -> apiKey, max_tokens -> maxTokens
-"""
+"""模型配置 Schemas。"""
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 
 class BaseSchema(BaseModel):
-    """Schema 基类：camelCase 序列化 + 禁止 extra 字段。"""
     model_config = ConfigDict(
         extra="forbid",
         alias_generator=to_camel,
@@ -17,19 +12,8 @@ class BaseSchema(BaseModel):
     )
 
 
-class ModelProviderPreset(BaseSchema):
-    """模型服务商预设信息。"""
-
-    id: str
-    name: str
-    description: str
-    base_url: str
-    default_model: str
-    key_hint: str
-
-
 class ModelConfigRequest(BaseSchema):
-    """保存模型配置的请求体。"""
+    """兼容旧单模型配置保存接口，实际写入默认 llm。"""
 
     model_config = ConfigDict(extra="ignore", alias_generator=to_camel, populate_by_name=True)
 
@@ -43,26 +27,65 @@ class ModelConfigRequest(BaseSchema):
 
 
 class ModelConfigResponse(BaseSchema):
-    """模型配置响应。输出 camelCase：providerId, baseUrl, apiKey, maxTokens。"""
-
     model_config = ConfigDict(from_attributes=True, alias_generator=to_camel, populate_by_name=True)
 
     id: str
     provider_id: str
+    model_type: str = "llm"
+    name: str = ""
     base_url: str
+    is_full_url: bool = Field(default=False, alias="fullUrl")
     model: str
     api_key: str
     temperature: float
     max_tokens: int
+    is_default: bool = False
+    enabled: bool = True
+
+
+class CatalogModelItem(BaseSchema):
+    id: str
+    name: str = Field(..., min_length=1, max_length=200)
+    type: str = Field(..., pattern="^(llm|text-embedding|rerank)$")
+    model_id: str = Field(..., min_length=1, max_length=100, alias="modelId")
+    base_url: str = Field(default="", max_length=500, alias="baseUrl")
+    is_full_url: bool | None = Field(default=None, alias="fullUrl")
+    api_key: str = Field(default="", max_length=500, alias="apiKey")
+    enabled: bool = True
+    created_at: str = Field(..., min_length=1, alias="createdAt")
+
+
+class CatalogProviderItem(BaseSchema):
+    id: str = Field(..., pattern="^(openai|anthropic|ollama)$")
+    name: str
+    description: str
+    short_label: str = Field(..., alias="shortLabel")
+    vendor: str
+    supported_types: list[str] = Field(..., alias="supportedTypes")
+    credential_base_url: str = Field(..., alias="credentialBaseUrl")
+    credential_full_url: bool = Field(default=False, alias="credentialFullUrl")
+    credential_api_key: str = Field(default="", alias="credentialApiKey")
+    docs_url: str = Field(..., alias="docsUrl")
+    models: list[CatalogModelItem]
+
+
+class ModelCatalogRequest(BaseSchema):
+    providers: list[CatalogProviderItem]
+    updated_at: str = Field(default="", alias="updatedAt")
+
+
+class ModelCatalogResponse(BaseSchema):
+    providers: list[CatalogProviderItem]
+    updated_at: str = Field(default="", alias="updatedAt")
 
 
 class ModelTestRequest(BaseSchema):
-    """模型连接测试请求。"""
-
     model_config = ConfigDict(extra="ignore", alias_generator=to_camel, populate_by_name=True)
 
     provider_id: str
+    model_type: str = Field(default="llm")
     base_url: str
+    is_full_url: bool = Field(default=False, alias="fullUrl")
     model: str
     api_key: str = ""
     temperature: float = 0.7
@@ -70,7 +93,5 @@ class ModelTestRequest(BaseSchema):
 
 
 class ModelTestResponse(BaseSchema):
-    """模型连接测试响应。"""
-
     ok: bool
     message: str = ""

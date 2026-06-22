@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 class CreateKnowledgeBaseRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
-    embedding_model: str = Field(default="text-embedding-3-small")
-    embedding_provider: str = Field(default="openai")
+    embedding_model: str = Field(default="")
+    embedding_provider: str = Field(default="")
     indexing_technique: str = Field(default="high_quality")  # high_quality / economy
     processing_rule: dict | None = Field(default=None, description="分段规则配置")
 
