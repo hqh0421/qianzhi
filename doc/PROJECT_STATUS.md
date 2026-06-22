@@ -1,4 +1,4 @@
-﻿# 千智项目进度总览
+# 千智项目进度总览
 
 更新时间：2026-06-18
 
@@ -126,3 +126,16 @@
 - Agent/Copilot 相关代码必须模块化，避免把 planner、memory、tool loop 都堆到一个文件。
 - 新增节点必须同步节点定义、前端 schema、后端 handler、运行测试。
 - 文档、接口、页面都保持 UTF-8 中文，避免乱码扩散。
+
+## 2026-06-21：前端 API 配置层对齐 Dify 架构
+
+### 本轮完成
+- `lib/api-config.ts` 清理：`publicApiUrl()` 改为返回相对路径，前端统一走 Next.js rewrite 代理
+- `lib/api.ts` 新增：对齐 Dify `service/base.ts`，封装 `apiGet/apiPost/apiPut/apiDelete/apiSsePost`
+- 迁移 `page.tsx`、`stores/execution.ts`、`lib/workflows.ts` 共 9 处 `fetch(publicApiUrl(...))` 调用
+- 修复 `model-providers/test/route.ts` 硬编码 URL
+
+### 架构原则（新增）
+- 前端 API 调用统一通过 `lib/api.ts` 的 `apiGet/apiPost/apiPut/apiDelete`，不再直接写 `fetch`
+- `publicApiUrl()` 返回相对路径（`/api/v1/xxx`），通过 Next.js rewrite 代理到后端
+- `backendApiUrl()` 仅在 API route 服务端调后端时使用

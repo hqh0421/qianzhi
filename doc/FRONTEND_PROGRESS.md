@@ -1,6 +1,6 @@
-﻿﻿# 千智前端开发进度台账
+﻿# 千智前端开发进度台账
 
-更新时间：2026-06-20
+更新时间：2026-06-21
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -552,3 +552,46 @@
 | add_node 自动连线 | 新增节点自动插入到 end 前，前端画布自动更新连线 |
 | edge ID hash 截断 | edge ID 从 79 字符缩短到 14 字符，DB 字段 VARCHAR(128) |
 | asyncpg 缓存禁用 | DB schema 变更后不再报 InvalidCachedStatementError |
+
+## 2026-06-21：API 配置层对齐 Dify 架构
+
+### 问题
+千智前端的 API 请求层存在重复和不一致：
+- `publicApiUrl()` 返回完整 URL（含 origin），但 `next.config.ts` 已有 rewrite `/api/v1/:path*` → 后端，前端其实可以用相对路径
+- 每个 `fetch` 调用都重复写 `headers: { 'Content-Type': 'application/json' }`、`res.json()`、错误处理
+- API route（knowledge、model-catalog）只是薄代理，增加了维护成本
+
+### 本轮完成
+
+| 功能 | 文件 | 说明 |
+| :--- | :--- | :--- |
+| 清理 api-config.ts | `lib/api-config.ts` | 对齐 Dify `config/index.ts` 模式，`publicApiUrl()` 改为返回相对路径（通过 rewrite 代理），新增 `API_PREFIX` 常量 |
+| 新增 lib/api.ts | `lib/api.ts` | 对齐 Dify `service/base.ts` 模式，封装 `apiGet/apiPost/apiPut/apiDelete/apiSsePost`，自动处理 Content-Type、JSON 解析、错误提取 |
+| 迁移 page.tsx | `app/page.tsx` | 4 处 `fetch(publicApiUrl(...))` → `apiGet/apiPut/apiDelete/apiPost` |
+| 迁移 stores/execution.ts | `stores/execution.ts` | 2 处 `fetch(publicApiUrl(...))` → `apiPost` |
+| 迁移 lib/workflows.ts | `lib/workflows.ts` | 3 处 `fetch(publicApiUrl(...))` → `apiPost/apiGet` |
+| 修复 model-providers/test | `app/api/model-providers/test/route.ts` | 硬编码 URL → `backendApiUrl()` |
+
+### 架构对齐
+
+| Dify 模式 | 千智对齐后 |
+| :--- | :--- |
+| `API_PREFIX` 从环境变量读 | `API_PREFIX = '/api/v1'` + Next.js rewrite 代理 |
+| `base()` fetch 封装 | `lib/api.ts` — 自动处理 Content-Type、JSON 解析、错误提取 |
+| `get/post/put/del` 便捷方法 | `apiGet/apiPost/apiPut/apiDelete` |
+| `ssePost` 流式 | `apiSsePost`（stream hook 保持自定义 SSE 解析） |
+| 前端用相对路径 | `publicApiUrl()` 返回 `/api/v1/xxx`，通过 rewrite 代理到后端 |
+
+### 保持不变
+
+- `backendApiUrl()` — API route 服务端调后端用
+- `next.config.ts` rewrite — 核心代理机制
+- stream hooks — 自定义 SSE 解析逻辑不替换（use-workflow-stream、use-generate-stream）
+
+### 已验证
+- `pnpm --filter @qianzhi/web type-check` 通过（待验证）
+
+### 后续可优化
+- SSE 流式调用统一到 `apiSsePost`（当前 stream hook 保持自定义解析）
+- CSRF 防护（后续加 cookie 认证时需要）
+- Token 刷新机制

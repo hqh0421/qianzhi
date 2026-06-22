@@ -9,7 +9,8 @@ import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type { WorkflowDefinition, WorkflowRun, WorkflowRunDetail } from '@/lib/workflows'
 import { fetchWorkflowRuns, fetchWorkflowRunDetail } from '@/lib/workflows'
-import { publicApiUrl } from '@/lib/api-config'
+import { getBlock } from '@/blocks/registry'
+import { apiPost } from '@/lib/api'
 import { useToastStore } from './toast'
 
 // ── API 错误消息映射 ──
@@ -41,6 +42,13 @@ function serializeWorkflowInput(values: WorkflowInputValues) {
   return Object.entries(values)
     .map(([key, value]) => `${key}=${(value || '').trim()}`)
     .join('；')
+}
+
+function nodeAcceptsInput(workflow: WorkflowDefinition, nodeId: string) {
+  const node = workflow.nodes.find((item) => item.id === nodeId)
+  if (!node) return true
+  const block = getBlock(node.type)
+  return block ? block.inputs.length > 0 : true
 }
 
 function buildRunPath(
@@ -194,13 +202,10 @@ export const useExecutionStore = create<ExecutionState>()(
         set({ terminalTab: 'logs', workflowError: '', isRunningWorkflow: true })
         try {
           await saveWorkflowState()
-          const res = await fetch(publicApiUrl('/workflows/run'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workflowId: workflow.id, input: serializeWorkflowInput(workflowInput) }),
+          const data = await apiPost<{ run?: WorkflowRun } & ApiErrorPayload>('/workflows/run', {
+            workflowId: workflow.id, input: serializeWorkflowInput(workflowInput),
           })
-          const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
-          if (!res.ok || !data.run) throw new Error(getApiErrorMessage(data, '运行工作流失败'))
+          if (!data.run) throw new Error(getApiErrorMessage(data, '运行工作流失败'))
           // 对齐 Sim：执行完成后构建 lastRunPath
           const { blockPath, edgePath } = buildRunPath(data.run.steps || [])
           set((state) => ({
@@ -222,17 +227,17 @@ export const useExecutionStore = create<ExecutionState>()(
       runSelectedNode: async (selectedNodeId, saveWorkflowState, mode = 'run', beforeRun) => {
         const { workflow, workflowInput } = get()
         if (!workflow || !selectedNodeId) return
+        const acceptsInput = nodeAcceptsInput(workflow, selectedNodeId)
         beforeRun?.()
         set({ terminalTab: 'logs', workflowError: '', isRunningNode: true })
         try {
           await saveWorkflowState()
-          const res = await fetch(publicApiUrl('/workflows/run'), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ workflowId: workflow.id, input: serializeWorkflowInput(workflowInput), nodeId: selectedNodeId }),
+          const data = await apiPost<{ run?: WorkflowRun } & ApiErrorPayload>('/workflows/run', {
+            workflowId: workflow.id,
+            input: acceptsInput ? serializeWorkflowInput(workflowInput) : '',
+            nodeId: selectedNodeId,
           })
-          const data = (await res.json()) as { run?: WorkflowRun } & ApiErrorPayload
-          if (!res.ok || !data.run) {
+          if (!data.run) {
             throw new Error(getApiErrorMessage(data, `${mode === 'debug' ? '调试' : '执行'}节点失败`))
           }
           // 对齐 Sim：执行完成后构建 lastRunPath

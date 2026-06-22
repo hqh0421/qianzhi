@@ -1,4 +1,4 @@
-import { publicApiUrl } from '@/lib/api-config'
+import { apiPost, apiGet } from '@/lib/api'
 
 export type WorkflowNodeType =
   | 'starter'
@@ -170,32 +170,26 @@ export async function editWorkflowWithCopilot(
   prompt: string,
   options: { conversationId?: string | null; apply?: boolean; maxSteps?: number } = {}
 ): Promise<WorkflowCopilotEditResult> {
-  const res = await fetch(publicApiUrl(`/workflows/${workflowId}/copilot/edit`), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const data = await apiPost<{ result?: WorkflowCopilotEditResult; error?: string; detail?: string; message?: string }>(
+    `/workflows/${workflowId}/copilot/edit`,
+    {
       prompt,
       conversationId: options.conversationId || undefined,
       apply: options.apply ?? true,
       maxSteps: options.maxSteps ?? 5,
-    }),
-  })
-  const data = (await res.json()) as { result?: WorkflowCopilotEditResult; error?: string; detail?: string; message?: string }
-  if (!res.ok || !data.result) throw new Error(data.error || data.detail || data.message || 'Copilot 修改工作流失败')
+    },
+  )
+  if (!data.result) throw new Error(data.error || data.detail || data.message || 'Copilot 修改工作流失败')
   return data.result
 }
 
 export async function fetchWorkflowRuns(workflowId: string, limit = 20): Promise<WorkflowRun[]> {
-  const res = await fetch(publicApiUrl(`/workflows/${workflowId}/runs?limit=${limit}`), { cache: 'no-store' })
-  const data = (await res.json()) as { runs?: WorkflowRun[]; error?: string }
-  if (!res.ok) throw new Error(data.error || '获取运行记录失败')
+  const data = await apiGet<{ runs?: WorkflowRun[] }>(`/workflows/${workflowId}/runs?limit=${limit}`)
   return data.runs || []
 }
 
 export async function fetchWorkflowRunDetail(runId: string): Promise<WorkflowRunDetail> {
-  const res = await fetch(publicApiUrl(`/workflows/runs/${runId}/steps`), { cache: 'no-store' })
-  const data = (await res.json()) as WorkflowRunDetail & { error?: string }
-  if (!res.ok || data.error) throw new Error(data.error || '获取运行详情失败')
+  const data = await apiGet<WorkflowRunDetail>(`/workflows/runs/${runId}/steps`)
   return data
 }
 

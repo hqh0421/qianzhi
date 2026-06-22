@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
-import { publicApiUrl } from '@/lib/api-config'
+import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
 import type { WorkflowDefinition, WorkflowStarterVariable } from '@/lib/workflows'
 import { editWorkflowWithCopilot } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
@@ -146,6 +146,11 @@ export default function HomePage() {
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
   const canvasNodes = useWorkflowStore((state) => state.nodes)
   const canvasEdges = useWorkflowStore((state) => state.edges)
+  const selectedCanvasNode = selectedNodeId ? canvasNodes.find((node) => node.id === selectedNodeId) : null
+  const selectedBlockType = selectedCanvasNode
+    ? ((selectedCanvasNode.data as { blockType?: string }).blockType || selectedCanvasNode.type)
+    : null
+  const selectedBlockConfig = selectedBlockType ? getBlock(toBlockType(selectedBlockType)) ?? null : null
 
   // ── Execution store (moved from page.tsx) ──
   const {
@@ -380,8 +385,7 @@ export default function HomePage() {
 
   // ── Workflow actions ──
   async function loadWorkflows() {
-    const res = await fetch(publicApiUrl('/workflows'), { cache: 'no-store' })
-    const data = (await res.json()) as { workflows?: WorkflowDefinition[] }
+    const data = await apiGet<{ workflows?: WorkflowDefinition[] }>('/workflows')
     const loaded = data.workflows || []
     if (!loaded.length) {
       const blank = createBlankWorkflow()
@@ -542,7 +546,8 @@ export default function HomePage() {
   async function runSelectedNode(mode: 'run' | 'debug' = 'run') {
     if (!selectedNodeId || !workflow) return
     setRightTab('config')
-    const inputError = getWorkflowInputError(workflow, workflowInput)
+    const nodeAcceptsInput = selectedBlockConfig ? selectedBlockConfig.inputs.length > 0 : true
+    const inputError = nodeAcceptsInput ? getWorkflowInputError(workflow, workflowInput) : ''
     if (inputError) {
       setTerminalTab('logs')
       setWorkflowError(inputError)
@@ -551,7 +556,7 @@ export default function HomePage() {
     await saveWorkflowState()
     executeStream({
       workflowId: workflow.id,
-      input: serializeWorkflowInputs(workflow, workflowInput),
+      input: nodeAcceptsInput ? serializeWorkflowInputs(workflow, workflowInput) : '',
       nodeId: selectedNodeId,
     })
   }
@@ -615,20 +620,12 @@ export default function HomePage() {
     setWorkflows((items) => items.map((item) => item.id === nextWorkflow.id ? nextWorkflow : item))
     notifySaveStatus('saving')
     try {
-      const res = await fetch(publicApiUrl(`/workflows/${nextWorkflow.id}/state`), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextWorkflow),
-      })
-      if (res.ok) {
-        notifySaveStatus('saved')
-      } else {
-        notifySaveStatus('error')
-        useToastStore.getState().addToast('error', `保存失败 (${res.status})`)
-      }
-    } catch {
+      await apiPut(`/workflows/${nextWorkflow.id}/state`, nextWorkflow)
+      notifySaveStatus('saved')
+    } catch (e) {
       notifySaveStatus('error')
-      useToastStore.getState().addToast('error', '保存失败，请检查网络连接')
+      const msg = e instanceof Error ? e.message : '保存失败，请检查网络连接'
+      useToastStore.getState().addToast('error', msg)
     }
   }
 
@@ -653,7 +650,7 @@ export default function HomePage() {
     setWorkflows(next.length ? next : [fb])
     if (workflow?.id === id) setWorkflow(fb)
     try {
-      await fetch(publicApiUrl(`/workflows/${id}`), { method: 'DELETE' })
+      await apiDelete(`/workflows/${id}`)
     } catch { /* 删除失败不阻断 UI */ }
   }
 
@@ -666,12 +663,11 @@ export default function HomePage() {
   async function runAgent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setIsRunningAgent(true); setAgentError('')
     try {
-      const res = await fetch(publicApiUrl(`/agents/${selectedAgent.id}/run`), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: { goal, context, tone } })
-      })
-      const data = (await res.json()) as { run?: AgentRun; error?: string }
-      if (!res.ok || !data.run) throw new Error(data.error || '运行失败')
+      const data = await apiPost<{ run?: AgentRun; error?: string }>(
+        `/agents/${selectedAgent.id}/run`,
+        { input: { goal, context, tone } },
+      )
+      if (!data.run) throw new Error(data.error || '运行失败')
       setAgentRuns((c) => [data.run!, ...c].slice(0, 8))
     } catch (e) { setAgentError(e instanceof Error ? e.message : '运行失败') }
     finally { setIsRunningAgent(false) }
@@ -777,6 +773,7 @@ export default function HomePage() {
               terminalTab={terminalTab}
               workflowInput={workflowInput}
               workflowInputFields={getStarterVariables(workflow)}
+              selectedBlockConfig={selectedBlockConfig}
               workflowRun={workflowRun}
               workflowError={workflowError}
               workflowRuns={workflowRuns}
