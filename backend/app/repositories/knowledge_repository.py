@@ -1,6 +1,6 @@
 """知识库 Repository 层。"""
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment
@@ -186,6 +186,27 @@ class KnowledgeRepository:
         result = await self.session.execute(stmt)
         await self.session.flush()
         return result.rowcount > 0
+
+    async def list_segment_vector_ids(self, document_id: str, workspace_id: str) -> list[str]:
+        stmt = (
+            select(DocumentSegment.vector_id)
+            .where(
+                DocumentSegment.document_id == document_id,
+                DocumentSegment.workspace_id == workspace_id,
+                DocumentSegment.vector_id != "",
+            )
+        )
+        result = await self.session.execute(stmt)
+        return [value for value in result.scalars().all() if value]
+
+    async def delete_segments_by_document(self, document_id: str, workspace_id: str) -> int:
+        stmt = delete(DocumentSegment).where(
+            DocumentSegment.document_id == document_id,
+            DocumentSegment.workspace_id == workspace_id,
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount or 0
 
     async def list_segments_by_kb(
         self,

@@ -45,8 +45,9 @@ Write-Host "  Swagger:  http://localhost:8500/docs" -ForegroundColor Green
 
 # 3. Start Celery Worker
 Write-Host ""
-Write-Host "[3/4] Starting Celery Worker..."
-$workerCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Celery Worker: starting...' -ForegroundColor Yellow; uv run celery -A app.tasks worker --loglevel=info --pool=solo"
+Write-Host "[3/4] Starting Celery Worker (watchfiles reload)..."
+$workerScript = "$root\dev-celery-worker.ps1"
+$workerCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Celery Worker: watchfiles reload enabled' -ForegroundColor Yellow; .\.venv\Scripts\python.exe -m watchfiles --filter python --ignore-paths '.venv,logs,uploads,__pycache__,.pytest_cache' --target-type command 'powershell -ExecutionPolicy Bypass -File ""$workerScript""' app"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $workerCmd) -WindowStyle Normal
 
 Write-Host "  Celery Worker started in new window" -ForegroundColor Green

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     celery_result_backend: str = "redis://localhost:16379/2"
 
     # MinIO 对象存储配置
-    minio_endpoint: str = "localhost:9000"
+    minio_endpoint: str = "localhost:19000"
     minio_access_key: str = "minioadmin"
     minio_secret_key: str = "minioadmin"
     minio_bucket: str = "qianzhi"

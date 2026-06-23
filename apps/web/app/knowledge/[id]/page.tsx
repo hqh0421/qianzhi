@@ -40,21 +40,40 @@ export default function KnowledgeDetailPage() {
   const [kbName, setKbName] = useState('')
   const [kbDesc, setKbDesc] = useState('')
   const [saving, setSaving] = useState(false)
+  const [polling, setPolling] = useState(false)
 
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/knowledge/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description) } } catch {}
   }, [kbId])
-  const loadDocs = useCallback(async () => {
-    setLoading(true)
-    try { const r = await fetch(`/api/knowledge/${kbId}/documents`); const d = await r.json(); setDocs(d.items || []) } catch {} finally { setLoading(false) }
+  const loadDocs = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    try {
+      const r = await fetch(`/api/knowledge/${kbId}/documents`, { cache: 'no-store' })
+      const d = await r.json()
+      setDocs(d.items || [])
+    } catch {} finally {
+      if (!silent) setLoading(false)
+    }
   }, [kbId])
 
   useEffect(() => { loadKb(); loadDocs() }, [loadKb, loadDocs])
 
+  useEffect(() => {
+    const shouldPoll = docs.some(doc => doc.status === 'pending' || doc.status === 'processing')
+    setPolling(shouldPoll)
+    if (!shouldPoll) return
+
+    const timer = window.setInterval(() => {
+      loadDocs(true)
+    }, 2000)
+
+    return () => window.clearInterval(timer)
+  }, [docs, loadDocs])
+
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
     setUploading(true)
-    try { const fd = new FormData(); fd.append('file', file); await fetch(`/api/knowledge/${kbId}/documents`, { method: 'POST', body: fd }); loadDocs() }
+    try { const fd = new FormData(); fd.append('file', file); await fetch(`/api/knowledge/${kbId}/documents`, { method: 'POST', body: fd }); await loadDocs(true) }
     finally { setUploading(false); e.target.value = '' }
   }
 
@@ -64,12 +83,13 @@ export default function KnowledgeDetailPage() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: manualName, content: manualContent }),
     })
-    setShowManual(false); setManualName(''); setManualContent(''); loadDocs()
+    setShowManual(false); setManualName(''); setManualContent(''); await loadDocs(true)
   }
 
   async function delDoc(id: string) {
     if (!confirm('确定删除该文档？')) return
-    await fetch(`/api/knowledge/${kbId}/documents/${id}`, { method: 'DELETE' }); loadDocs()
+    await fetch(`/api/knowledge/${kbId}/documents/${id}`, { method: 'DELETE' })
+    await loadDocs(true)
   }
 
   async function viewSegs(doc: Doc) {
@@ -167,7 +187,7 @@ export default function KnowledgeDetailPage() {
         {tab === 'documents' && (
           <div className="kdContent">
             <div className="kdDocList">
-              <div className="kdDocListHeader">文档列表 ({docs.length})</div>
+              <div className="kdDocListHeader">文档列表 ({docs.length}){polling ? ' · 自动刷新中' : ''}</div>
               {loading ? (
                 <div className="kdLoader"><div className="kbSpinner" /></div>
               ) : docs.length === 0 ? (

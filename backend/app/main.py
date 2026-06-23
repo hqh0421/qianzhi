@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
 from app.api.v1 import agent, conversation, knowledge, model, run, workflow, workflow_generate_stream, workflow_stream
+from app.services.object_storage_service import ObjectStorageService
 
 logger = get_logger("main")
 
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
     from app.models.base import Base
 
     async with get_engine().begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS model_type VARCHAR(50) NOT NULL DEFAULT 'llm'"))
         await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS name VARCHAR(200) NOT NULL DEFAULT ''"))
@@ -49,6 +51,10 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type)"))
     logger.info("Database tables ensured")
+
+    storage_service = ObjectStorageService()
+    await storage_service.ensure_bucket()
+    logger.info("MinIO bucket ensured: %s", settings.minio_bucket)
 
     # TODO: 初始化 Redis 连接
     yield

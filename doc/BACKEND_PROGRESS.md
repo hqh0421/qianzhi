@@ -1527,3 +1527,53 @@ NotImplementedError: [WinError 87] å‚æ•°ä¸æ­£ç¡®ã€‚
 | P2 | Tool Trace ä½“ç³» |
 | P2 | SSE æµå¼ tool call è¾“å‡º |
 | P3 | Workflow Lint + å¼‚æ­¥ Run + Checkpoint |
+
+## 2026-06-23£ºÖªÊ¶¿âºó¶ËÁ´Â·ÊÕ¿Ú
+
+### ±¾ÂÖÍê³É
+
+- ÖªÊ¶¿âºó¶ËÖ÷Á´Â·ÒÑ±Õ»·£º´´½¨ÖªÊ¶¿â¡¢ÉÏ´«ÎÄ¼ş¡¢ÊÖ¶¯Â¼Èë¡¢Òì²½Ë÷Òı¡¢ÇĞ·ÖÈë¿â¡¢PgVector ¼ìË÷¡¢É¾³ıÎÄµµ¡¢É¾³ıÖªÊ¶¿â¾ùÒÑ´òÍ¨¡£
+- ÉÏ´«Á´Â·ÒÑ´Ó±¾µØ `backend/uploads/` ÇĞ»»µ½ MinIO£¬¶ÔÏó key ¹æÔòÎª `knowledge_uploads/{kb_id}/{file_id}_{filename}`¡£
+- Worker Ë÷ÒıÊ±²»ÔÙÖ±½Ó¶ÁÈ¡±¾µØ³Ö¾Ã»¯ÎÄ¼ş£¬¶øÊÇ´Ó MinIO ÏÂÔØµ½ÁÙÊ±ÎÄ¼şºó½âÎö£¬ÔÙÁ¢¼´É¾³ıÁÙÊ±ÎÄ¼ş¡£
+- ¼ìË÷Á´Â·ÒÑÍ³Ò»´Ó `model_configs` ½âÎö embedding ÔËĞĞÊ±ÅäÖÃ£¬ÖªÊ¶¿â±í½ö±£´æ provider/model °ó¶¨¡£
+- ÎÄµµÉ¾³ıÁ´Â·ÒÑ²¹ÆëÏòÁ¿ÇåÀí£ºÉ¾³ıÎÄµµÊ±»áÍ¬²½É¾³ı `document_segments`¡¢`rag_vectors_{kb_id}` ¶ÔÓ¦ÏòÁ¿¼ÇÂ¼ÒÔ¼° MinIO ¶ÔÏó£¬±ÜÃâ¼ìË÷ÃüÖĞÒÑÉ¾³ıÄÚÈİ¡£
+
+### µ±Ç°ÖªÊ¶¿âºó¶ËÊµ¼ÊÂä¿â
+
+- `knowledge_bases`
+  - ĞÂ½¨ÖªÊ¶¿âÊ±²åÈëÖ÷¼ÇÂ¼£¬±£´æÖªÊ¶¿âÃû³Æ¡¢ÃèÊö¡¢°ó¶¨µÄ embedding provider/model¡¢indexing technique¡¢retrieval_config¡£
+- `knowledge_documents`
+  - ÉÏ´«ÎÄ¼ş»òÊÖ¶¯Â¼ÈëÊ±²åÈëÎÄµµÖ÷¼ÇÂ¼¡£
+  - Ë÷Òı¹ı³ÌÖĞ¸üĞÂ `status`£º`pending -> processing -> completed/error`¡£
+  - Ë÷ÒıÍê³Éºó»ØĞ´ÍêÕûÕıÎÄ `content`¡¢`word_count`¡¢`token_count`¡£
+- `document_segments`
+  - Ã¿¸ö chunk Ò»Ìõ¼ÇÂ¼£¬±£´æ `document_id`¡¢`knowledge_base_id`¡¢`content`¡¢`token_count`¡¢`vector_id`¡¢`position`¡£
+- `rag_vectors_{kb_id}`
+  - Ã¿¸öÖªÊ¶¿âÒ»ÕÅÏòÁ¿±í£¬´æ chunk µÄÏòÁ¿¡¢ÎÄ±¾ºÍ metadata¡£
+  - ÏòÁ¿±í»áÔÚÊ×´ÎĞ´ÈëÊ±°´ÖªÊ¶¿â id ÀÁ´´½¨¡£
+- `model_configs`
+  - µ±Ç°Ë÷ÒıºÍ¼ìË÷¶¼»á´ÓÕâÀï½âÎöÕæÊµ embedding ÅäÖÃ¡£
+- `knowledge_queries` / `knowledge_process_rules`
+  - Ä£ĞÍÒÑ¶¨Òå£¬µ«µ±Ç°Ö÷Á÷³ÌÉĞÎ´Êµ¼ÊĞ´Èë»ò¶ÁÈ¡¡£
+
+### µ±Ç°´úÂëÈë¿Ú
+
+- API£º`backend/app/api/v1/knowledge.py`
+- Service£º`backend/app/services/knowledge_service.py`
+- Repository£º`backend/app/repositories/knowledge_repository.py`
+- Celery ÈÎÎñ£º`backend/app/tasks/knowledge_tasks.py`
+- ÏòÁ¿´æ´¢£º`backend/app/core/rag/vector_store/pgvector_store.py`
+- ¶ÔÏó´æ´¢£º`backend/app/services/object_storage_service.py`
+- Æô¶¯³õÊ¼»¯£º`backend/app/main.py`
+
+### ÒÑÑéÖ¤
+
+- ºó¶Ëµ¼Èë¼ì²éÍ¨¹ı£º`app.main`¡¢`app.api.v1.knowledge`¡¢`app.tasks.knowledge_tasks` ¿ÉÕı³£ import¡£
+- MinIO ×îĞ¡¶ÁĞ´×Ô²âÍ¨¹ı£º¿É½¨Í°¡¢ÉÏ´«¶ÔÏó¡¢ÏÂÔØ¶ÔÏó¡¢É¾³ı¶ÔÏó¡£
+- É¾³ıÎÄµµÁ´Â·µ¼Èë¼ì²éÍ¨¹ı£º`KnowledgeService.delete_document()` Óë `KnowledgeRepository` ĞÂÔöÇåÀí·½·¨¿ÉÕı³£¼ÓÔØ¡£
+
+### µ±Ç°ÒÑÖª±ß½ç
+
+- `knowledge_queries` »¹Î´½ÓÈë²éÑ¯ÈÕÖ¾Âä¿â¡£
+- `knowledge_process_rules` »¹Î´ÕæÕıÇı¶¯ÇĞ·Ö¹æÔò£¬µ±Ç°ÈÔÊ¹ÓÃ´úÂëÖĞµÄ `DEFAULT_PROCESSING_RULE`¡£
+- ¼ìË÷Ö÷Á÷³Ìµ±Ç°ÒÔÏòÁ¿/¹Ø¼ü´ÊÕÙ»ØÎªÖ÷£¬»¹Î´½ÓÈëÖØÅÅÄ£ĞÍ¡£
