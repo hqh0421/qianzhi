@@ -1,263 +1,568 @@
-# 千智工作流节点元素调研
+# 千智工作流节点体系梳理
 
-版本：v0.1  
-日期：2026-06-11  
-来源：Sim (56 blocks)、Dify (14+ nodes)、n8n (1000+ nodes / 14 核心)
+版本：v0.2  
+日期：2026-06-23  
+对照来源：
 
-## 调研结论
+- `reference-projects/sim/apps/sim/blocks/registry.ts`
+- `reference-projects/sim/apps/sim/blocks/types.ts`
+- `reference-projects/sim/packages/workflow-types/src/blocks.ts`
+- `reference-projects/dify/web/app/components/workflow/types.ts`
+- `apps/web/blocks/registry.ts`
+- `apps/web/lib/plugins.ts`
 
-三个平台的节点可以归纳为 **5 大类 30 个核心节点**。千智按优先级分三批集成。
+## 一、这次梳理的目标
 
----
+这份文档不再把“当前前端已经注册过的所有节点”直接当成产品节点规划，而是把三个层面分开：
 
-## 一、三平台节点全景对比
+1. `Sim / Dify` 现有代码里，真实有哪些节点形态。
+2. 千智现阶段为了覆盖大部分通用业务流程，最应该先稳定哪一组节点。
+3. 哪些能力不应该继续内建成核心节点，而应该转成插件化扩展。
 
-### 1. 流程控制类
+核心原则：
 
-| 节点 | Sim | Dify | n8n | 千智 | 优先级 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 开始节点 | starter | start | Manual Trigger | 已建默认节点 | P0 |
-| 结束/输出 | response | end/answer | Respond to Webhook | 已建默认节点 | P0 |
-| 条件分支 | condition | IF/ELSE | IF / Switch | 已建默认节点 + 基础配置 | P0 |
-| 循环 | loop + iteration | iteration + loop | Split In Batches | 已建默认节点 | P0 |
-| 并行执行 | parallel | — | Merge | 已建默认节点 | P1 |
-| 子流程 | subflow | — | — | 已建默认节点 | P2 |
-| 错误处理 | — | — | Error Trigger | 已建默认节点 | P1 |
-
-### 2. AI/LLM 类
-
-| 节点 | Sim | Dify | n8n | 千智 | 优先级 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| LLM 调用 | llm | LLM | OpenAI Agent | 已建默认节点 + 基础配置 | P0 |
-| Agent | agent | Agent | AI Agent | 已建默认节点 | P0 |
-| 分类器 | classifier | Question Classifier | — | 已建默认节点 | P1 |
-| 知识库检索 | — | Knowledge Retrieval | Vector Store | 已建默认节点 | P2 |
-
-### 3. 数据处理类
-
-| 节点 | Sim | Dify | n8n | 千智 | 优先级 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 代码执行 | code | Code | Code | 已建默认节点 + 基础配置 | P0 |
-| 文本处理 | text | Template | Edit Fields | 已建默认节点 | P0 |
-| 变量赋值 | variable | Variable Assigner | Set | 已建默认节点 | P0 |
-| 变量聚合 | — | Variable Aggregator | Merge | 已建默认节点 | P1 |
-| 参数提取 | — | Parameter Extractor | — | 已建默认节点 | P1 |
-| JSON 处理 | — | — | Code/Edit Fields | 已建默认节点 | P2 |
-| 列表处理 | — | List Processor | Split Out/Aggregate | 已建默认节点 | P2 |
-
-### 4. 集成/工具类
-
-| 节点 | Sim | Dify | n8n | 千智 | 优先级 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| HTTP 请求 | api | HTTP Request | HTTP Request | 已建默认节点 + 基础配置 | P0 |
-| Webhook 触发 | webhook | — | Webhook | 已建默认节点 | P0 |
-| 工具调用 | tool + tool-input | Tool | — | 已建默认节点 | P1 |
-| 计算器 | calculator | — | Code | 已建默认节点 | P2 |
-| 天气查询 | weather | — | HTTP Request | 已建默认节点 | P2 |
-| 日期时间 | — | — | Code | 已建默认节点 | P1 |
-| 文件搜索 | file-search | — | — | 已建默认节点 | P2 |
-
-### 5. 通信/通知类
-
-| 节点 | Sim | Dify | n8n | 千智 | 优先级 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Slack | slack | Tool Plugin | Slack | 已建默认节点 | P1 |
-| 邮件 | gmail | Tool Plugin | Gmail | 已建默认节点 | P1 |
-| 企业微信 | — | Tool Plugin | — | 已建默认节点 | P1 |
-| 飞书 | — | Tool Plugin | — | 需新建 | P1 |
-| Discord | — | Tool Plugin | — | 已建默认节点 | P2 |
+- 触发器要独立成一层，不再混在普通节点里理解。
+- 核心节点控制在“能覆盖大部分通用场景”的规模，不追求一开始做大而全。
+- 外部系统、通知、垂直工具优先走插件化，而不是继续往核心节点注册表里堆。
+- 前端节点库、Copilot 节点目录、后端 NodeRegistry、运行时 handler，后续都应围绕同一份节点定义收敛。
 
 ---
 
-## 二、千智核心节点清单（30 个）
+## 二、Sim 与 Dify 的节点体系差异
 
-### 第一批：P0 必须实现（12 个）
+### 1. Sim 的特点
 
-产品能跑起来的最小集。
+Sim 不是简单的“固定十几个工作流节点”，而是明显分成三层：
 
-当前状态：前端默认节点注册、节点库展示、画布拖拽创建、节点配置表单和 PostgreSQL 持久化已完成；后端 P0 节点真实执行器仍待补齐。
+- `triggers`
+  - 如 `starter`、`manual_trigger`、`start_trigger`、`input_trigger`、`chat_trigger`、`api_trigger`、`schedule`、`generic_webhook`
+- `blocks`
+  - 如 `agent`、`api`、`knowledge`、`loops`、`parallel_ai`、`response`
+- `tools`
+  - 如 `slack`、`gmail`、各类业务工具、MCP 工具、知识库工具、文件工具
 
-| # | 节点类型 | type | 颜色 | 输入 | 输出 | 说明 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **开始** | `starter` | #4CAF50 | — | output | 工作流入口，定义用户输入变量 |
-| 2 | **结束** | `end` | #9E9E9E | input | — | 工作流出口，定义输出变量 |
-| 3 | **LLM** | `llm` | #6366f1 | input | output, tokens | 调用大语言模型 |
-| 4 | **Agent** | `agent` | #8B5CF6 | input | output | 自主推理的 AI Agent |
-| 5 | **条件分支** | `condition` | #F59E0B | input | true, false | 条件判断分流 |
-| 6 | **代码执行** | `code` | #10B981 | input | output, error | 执行 JS/Python 代码 |
-| 7 | **HTTP 请求** | `api` | #EC4899 | input | response, status | 调用外部 API |
-| 8 | **Webhook** | `webhook` | #3B82F6 | — | output | HTTP 触发入口 |
-| 9 | **文本处理** | `template` | #06B6D4 | input | output | 模板渲染/文本拼接 |
-| 10 | **变量赋值** | `variable` | #F97316 | input | output | 设置/更新变量值 |
-| 11 | **循环** | `loop` | #A855F7 | input | item, done | 遍历列表逐项处理 |
-| 12 | **迭代** | `iteration` | #7C3AED | input | output | 循环体内部执行 |
+Sim 的关键不是“块很多”，而是它把这三类能力拆开了：
 
-### 第二批：P1 体验增强（10 个）
+- 触发器负责“怎么进来”
+- 核心块负责“流程怎么跑”
+- 工具负责“连接什么外部能力”
 
-提升可用性和灵活性。
+这套拆法更适合千智后续演进，因为它天然支持：
 
-| # | 节点类型 | type | 颜色 | 说明 |
-| :--- | :--- | :--- | :--- | :--- |
-| 13 | **分类器** | `classifier` | #14B8A6 | 根据输入内容自动分类路由 |
-| 14 | **并行** | `parallel` | #64748B | 多分支并行执行后汇合 |
-| 15 | **变量聚合** | `var-agg` | #D97706 | 收集多个分支的输出合并 |
-| 16 | **参数提取** | `param-extract` | #0891B2 | 从文本中提取结构化参数 |
-| 17 | **错误处理** | `error` | #EF4444 | 捕获上游错误执行降级逻辑 |
-| 18 | **工具调用** | `tool` | #7C3AED | 调用注册的工具（搜索/数据库等） |
-| 19 | **Slack 通知** | `slack` | #4A154B | 发送 Slack 消息 |
-| 20 | **邮件** | `gmail` | #EA4335 | 发送邮件 |
-| 21 | **企业微信** | `wecom` #07C160 | 发送企业微信消息 |
-| 22 | **日期时间** | `datetime` | #6366F1 | 获取/格式化当前时间 |
+- 画布里保留少量核心节点
+- 外部能力以工具/插件持续扩展
+- Copilot 通过 catalog 理解哪些是核心块，哪些是外部工具
 
-### 第三批：P2 扩展能力（8 个）
+### 2. Dify 的特点
 
-长期目标。
+Dify 的工作流节点更收敛，重点是“AI 编排工作流”而不是“全量自动化平台”。
 
-| # | 节点类型 | type | 颜色 | 说明 |
-| :--- | :--- | :--- | :--- | :--- |
-| 23 | **知识库检索** | `knowledge` | #22C55E | 从向量库检索相关文档 |
-| 24 | **子流程** | `subflow` | #64748B | 调用另一个工作流 |
-| 25 | **文件搜索** | `file-search` | #A3E635 | 搜索文件库 |
-| 26 | **计算器** | `calculator` | #FBBF24 | 数学表达式计算 |
-| 27 | **天气查询** | `weather` | #38BDF8 | 查询天气信息 |
-| 28 | **列表处理** | `list` | #FB923C | 列表拆分/聚合/过滤 |
-| 29 | **JSON 处理** | `json` | #4ADE80 | JSON 解析/转换 |
-| 30 | **Discord** | `discord` | #5865F2 | 发送 Discord 消息 |
+从 `BlockEnum` 看，Dify 当前主工作流节点可归纳为：
 
----
+- 触发入口
+  - `start`
+  - `trigger-schedule`
+  - `trigger-webhook`
+  - `trigger-plugin`
+- 输出节点
+  - `end`
+  - `answer`
+- AI 核心
+  - `llm`
+  - `agent`
+  - `knowledge-retrieval`
+  - `question-classifier`
+  - `parameter-extractor`
+- 逻辑控制
+  - `if-else`
+  - `iteration`
+  - `loop`
+  - `human-input`
+- 数据处理 / 集成
+  - `code`
+  - `template-transform`
+  - `http-request`
+  - `variable-assigner`
+  - `variable-aggregator`
+  - `tool`
+  - `list-operator`
+  - `document-extractor`
+- RAG / 数据集相关专用块
+  - `datasource`
+  - `knowledge-index`
 
-## 三、节点配置参数（subBlocks 设计）
+Dify 的启发非常明确：
 
-每个节点的配置项参考 Sim 的 subBlocks JSONB 模式。
+- 触发器已经不是只有一个 `start`，而是“开始节点 + 外部触发器”并存。
+- 通用场景并不需要太多节点，关键是把 AI 主链路做深。
+- 知识库、参数提取、分类器、变量聚合，这些都是非常实用的中层节点。
 
-### starter 节点
+### 3. 对千智的直接结论
 
-```json
-{
-  "variables": [
-    { "id": "query", "type": "paragraph", "label": "用户输入", "required": true }
-  ]
-}
-```
+千智后续不应该简单照抄 Sim 的“大而全”，也不应该只照抄 Dify 的“AI 编排”。
 
-### llm 节点
+更合适的方向是：
 
-```json
-{
-  "model": { "provider": "openai", "name": "gpt-4", "temperature": 0.7, "maxTokens": 2000 },
-  "prompt": [
-    { "role": "system", "text": "你是..." },
-    { "role": "user", "text": "{{query}}" }
-  ]
-}
-```
-
-### condition 节点
-
-```json
-{
-  "conditions": [
-    { "variable": "{{score}}", "operator": ">", "value": "80" }
-  ],
-  "logicalOperator": "AND"
-}
-```
-
-### code 节点
-
-```json
-{
-  "language": "javascript",
-  "code": "return { result: input.data.length }"
-}
-```
-
-### api 节点
-
-```json
-{
-  "method": "POST",
-  "url": "https://api.example.com/data",
-  "headers": { "Content-Type": "application/json" },
-  "body": "{{prev.output}}"
-}
-```
-
-### loop 节点
-
-```json
-{
-  "listVariable": "{{items}}",
-  "iterationLimit": 100
-}
-```
+- 节点体系结构参考 `Sim`
+  - 触发器、核心节点、插件能力分层
+- 核心节点集合参考 `Dify`
+  - 保持收敛，先把高频节点做深做稳
+- 面向企业场景补齐千智自己的节点
+  - 企业微信、邮件、HTTP、知识库、代码、表单输入、审批/人工介入
 
 ---
 
-## 四、节点数据持久化（参考 Sim，当前已落地）
+## 三、推荐的节点分层
 
-```sql
--- Sim 参考：workflow_blocks 表存储所有节点
-CREATE TABLE workflow_blocks (
-  id VARCHAR PRIMARY KEY,
-  workflow_id VARCHAR REFERENCES workflow(id),
-  type VARCHAR NOT NULL,          -- 'llm' | 'condition' | 'code' 等
-  name VARCHAR NOT NULL,
-  position_x FLOAT,
-  position_y FLOAT,
-  enabled BOOLEAN DEFAULT true,
-  sub_blocks JSONB DEFAULT '{}',  -- 节点配置（核心字段）
-  outputs JSONB DEFAULT '{}',
-  data JSONB DEFAULT '{}'
-);
-```
+现阶段建议把节点体系分成 5 层来管理，而不是继续按“有没有注册过”来堆列表。
 
-千智当前实现采用更贴近 SQLAlchemy Repository 的三表结构：
+### 1. 触发器
+
+负责定义流程从哪里开始。
+
+推荐节点：
+
+- `starter`
+- `webhook`
+- `schedule`
+- `trigger-plugin`
+
+说明：
+
+- `starter` 用于手动调试、表单输入、Copilot 生成后的默认入口。
+- `webhook` 用于外部系统推送。
+- `schedule` 用于定时任务。
+- `trigger-plugin` 用于后续插件化触发器，比如企微消息、邮箱事件、第三方业务事件。
+
+### 2. 核心 AI
+
+负责 AI 生成、推理、检索、结构化理解。
+
+推荐节点：
+
+- `llm`
+- `agent`
+- `knowledge`
+- `classifier`
+- `param-extract`
+
+说明：
+
+- `llm` 是最基础、最高频节点。
+- `agent` 是更高阶的工具编排节点，但必须控制好可用工具集合。
+- `knowledge` 是企业知识库问答、文档摘要、检索增强的核心。
+- `classifier` 很适合意图分流、工单分派、命中不同流程。
+- `param-extract` 很适合从自然语言里提取结构化字段。
+
+### 3. 逻辑控制
+
+负责流程路由与控制流。
+
+推荐节点：
+
+- `end`
+- `condition`
+- `loop`
+- `iteration`
+- `parallel`
+- `error`
+- `subflow`
+
+说明：
+
+- `end` 是统一出口，不建议一个流程没有明确输出节点。
+- `condition` / `classifier` 的职责要分开：
+  - `condition` 偏规则判断
+  - `classifier` 偏模型分类
+- `loop` / `iteration` 适合批量处理数据。
+- `parallel` 用于多分支并发。
+- `error` 用于降级和补偿链路。
+- `subflow` 适合复用公共流程，但可以放到后续阶段。
+
+### 4. 数据处理
+
+负责输入整理、变量转换、格式组装。
+
+推荐节点：
+
+- `template`
+- `variable`
+- `var-agg`
+- `json`
+- `list`
+- `datetime`
+- `code`
+- `input`
+
+说明：
+
+- `template` 是最轻量的文本拼装能力。
+- `variable` / `var-agg` 解决流程状态管理问题。
+- `json` / `list` 是结构化处理刚需。
+- `datetime` 是大量企业流程里的高频辅助节点。
+- `code` 应保留，但必须放在受控沙箱里。
+- `input` 代表表单输入 / 人工输入 / 手动变量补充，适合对照 Dify 的 `human-input`。
+
+### 5. 集成与通知
+
+这层建议尽量插件化，不再把所有外部系统都做成“核心节点”。
+
+推荐节点：
+
+- `api`
+- `tool`
+- `email`
+- `wecom`
+- `slack`
+
+后续插件扩展：
+
+- `feishu`
+- `discord`
+- `sms`
+- `database`
+- `browser`
+- `mcp-tool`
+- 行业专用工具
+
+---
+
+## 四、千智现阶段建议的“通用场景基线节点包”
+
+这个基线的目标不是覆盖全部场景，而是覆盖大多数通用企业流程：
+
+- 表单/人工输入
+- 定时触发
+- Webhook 接入
+- LLM 生成
+- 知识库检索
+- 条件判断
+- 数据转换
+- HTTP 集成
+- 邮件 / 企业微信通知
+
+建议的基线节点包控制在 `15 ~ 18` 个，已经足够支撑大部分场景。
+
+### A. 触发器基线
+
+| 节点 | 类型 | 是否纳入基线 | 原因 |
+| :--- | :--- | :--- | :--- |
+| 开始 | `starter` | 是 | 默认入口、调试入口、最基础 |
+| Webhook | `webhook` | 是 | 外部系统接入高频 |
+| 定时触发 | `schedule` | 是 | 自动化任务高频 |
+| 插件触发器 | `trigger-plugin` | 否，预留 | 结构要留，但首批不必做很多 |
+
+### B. 核心 AI 基线
+
+| 节点 | 类型 | 是否纳入基线 | 原因 |
+| :--- | :--- | :--- | :--- |
+| LLM | `llm` | 是 | 所有 AI 流程基础 |
+| Agent | `agent` | 是 | 复杂任务、多步规划 |
+| 知识库检索 | `knowledge` | 是 | 企业知识问答刚需 |
+| 分类器 | `classifier` | 是 | 分流高频 |
+| 参数提取 | `param-extract` | 是 | 非结构化转结构化高频 |
+
+### C. 逻辑控制基线
+
+| 节点 | 类型 | 是否纳入基线 | 原因 |
+| :--- | :--- | :--- | :--- |
+| 结束 | `end` | 是 | 明确输出 |
+| 条件分支 | `condition` | 是 | 规则流转基础 |
+| 循环 | `loop` | 是 | 列表处理高频 |
+| 迭代 | `iteration` | 是 | 和循环配套 |
+| 错误处理 | `error` | 是 | 企业流程必须可降级 |
+| 并行 | `parallel` | 否，第二阶段 | 重要但不必第一优先 |
+| 子流程 | `subflow` | 否，第二阶段 | 复用需求后期更明显 |
+
+### D. 数据处理基线
+
+| 节点 | 类型 | 是否纳入基线 | 原因 |
+| :--- | :--- | :--- | :--- |
+| 文本处理 | `template` | 是 | 文本拼装高频 |
+| 变量赋值 | `variable` | 是 | 流程状态管理基础 |
+| 变量聚合 | `var-agg` | 是 | 多分支汇总实用 |
+| JSON 处理 | `json` | 是 | 接口数据转换高频 |
+| 列表处理 | `list` | 是 | 遍历、筛选、聚合高频 |
+| 日期时间 | `datetime` | 是 | 企业流程高频工具 |
+| 代码执行 | `code` | 是 | 最后兜底能力 |
+| 输入节点 | `input` | 是 | 对齐 Dify human-input，补人工输入场景 |
+
+### E. 集成与通知基线
+
+| 节点 | 类型 | 是否纳入基线 | 原因 |
+| :--- | :--- | :--- | :--- |
+| HTTP 请求 | `api` | 是 | 所有外部集成基础 |
+| 工具调用 | `tool` | 是 | 搜索、数据库、MCP 的统一入口 |
+| 邮件 | `email` / `gmail` | 是 | 高通用性 |
+| 企业微信 | `wecom` | 是 | 千智企业场景高频 |
+| Slack | `slack` | 否，可选 | 海外/技术团队场景 |
+
+### 结论
+
+如果只保留一套“现阶段最值得做深做稳”的核心节点包，建议是下面这一组：
 
 ```text
-workflows
-workflow_nodes
-workflow_edges
+starter
+webhook
+schedule
+llm
+agent
+knowledge
+classifier
+param-extract
+end
+condition
+loop
+iteration
+error
+template
+variable
+var-agg
+json
+list
+datetime
+code
+api
+tool
+email
+wecom
 ```
 
-保存链路：
+如果再继续收缩成 `MVP 必备包`，建议优先保留这 14 个：
 
 ```text
-Zustand workflow store → debounce 保存 → PUT /api/v1/workflows/{id}/state → WorkflowRepository → PostgreSQL
+starter
+webhook
+llm
+knowledge
+condition
+end
+template
+variable
+json
+datetime
+code
+api
+email
+wecom
 ```
 
-已保存内容：节点类型、标题、坐标、启用状态、subBlocks 配置、outputs/data、连线端点和 source/target handle。
+---
+
+## 五、千智当前代码状态和建议收敛
+
+### 1. 当前前端已经注册的节点
+
+当前 `apps/web/blocks/registry.ts` 已注册：
+
+- `starter`
+- `end`
+- `llm`
+- `agent`
+- `condition`
+- `code`
+- `api`
+- `webhook`
+- `template`
+- `variable`
+- `loop`
+- `iteration`
+- `classifier`
+- `parallel`
+- `var-agg`
+- `param-extract`
+- `error`
+- `tool`
+- `slack`
+- `gmail`
+- `wecom`
+- `datetime`
+- `knowledge`
+- `subflow`
+- `file-search`
+- `calculator`
+- `weather`
+- `list`
+- `json`
+- `discord`
+
+这说明“前端节点库外观”已经比真正需要的核心节点包更大了。
+
+问题不在于节点数量多，而在于：
+
+- 前端有的节点，后端不一定已经具备真实执行能力
+- 有些节点更适合作为插件，而不是长期放在核心节点库里
+- 节点注册、Copilot catalog、后端 handler 还没有完全统一
+
+### 2. 当前建议的收敛策略
+
+建议把节点分成三档管理：
+
+#### 第一档：核心内建节点
+
+长期保留在主节点库第一页，必须有：
+
+- 明确 schema
+- 明确 handler
+- 明确运行日志输出
+- 明确测试
+
+建议包含：
+
+- `starter`
+- `webhook`
+- `schedule`
+- `llm`
+- `agent`
+- `knowledge`
+- `classifier`
+- `param-extract`
+- `end`
+- `condition`
+- `loop`
+- `iteration`
+- `error`
+- `template`
+- `variable`
+- `var-agg`
+- `json`
+- `list`
+- `datetime`
+- `code`
+- `api`
+- `tool`
+
+#### 第二档：场景内建节点
+
+对千智业务有价值，但不一定所有用户都高频：
+
+- `wecom`
+- `email`
+- `slack`
+- `subflow`
+
+#### 第三档：插件节点
+
+不建议继续做成“产品核心节点”，优先走插件：
+
+- `weather`
+- `calculator`
+- `file-search`
+- `discord`
+- 各类 SaaS 连接器
+- 浏览器自动化
+- 数据库连接器
+- MCP 工具
+- 行业专用接口
 
 ---
 
-## 五、集成路线
+## 六、后续节点体系的产品与技术要求
 
-| 阶段 | 时间 | 节点数 | 内容 |
-| :--- | :--- | :--- | :--- |
-| 第一批 | 当前 | 12 | starter, end, llm, agent, condition, code, api, webhook, template, variable, loop, iteration |
-| 第二批 | +2周 | 10 | classifier, parallel, var-agg, param-extract, error, tool, slack, gmail, wecom, datetime |
-| 第三批 | +1月 | 8 | knowledge, subflow, file-search, calculator, weather, list, json, discord |
+### 1. 节点定义要统一来源
+
+后续要逐步做到：
+
+- 前端节点库来自统一定义
+- 右侧配置面板来自统一 schema
+- Copilot 节点目录来自统一定义
+- 后端 NodeRegistry / handler 绑定统一定义
+
+避免继续出现：
+
+- 前端能拖出来，后端不能跑
+- Copilot 能生成，但前端没有配置表单
+- 前端有配置项，后端根本不认
+
+### 2. 触发器要单独治理
+
+触发器不是普通节点，后续应单独管理：
+
+- 入口协议
+- 鉴权方式
+- 外部回调地址
+- 定时配置
+- 启停状态
+- 运行入口 UI
+
+这块可参考 Dify 对 `TriggerSchedule / TriggerWebhook / TriggerPlugin` 的处理方式。
+
+### 3. 插件能力不要继续硬编码进核心节点表
+
+后续外部系统能力建议统一收敛成：
+
+- `tool` 节点
+- `trigger-plugin` 节点
+- 插件市场 / 插件配置页
+- 凭据管理
+
+也就是说：
+
+- 一个新外部系统如果只是“调用一下接口”，优先作为工具接入
+- 一个新外部系统如果既有触发又有动作，优先做成插件包
+- 不要每接一个系统就往核心节点库加一个常驻节点
+
+### 4. 新增节点的准入标准
+
+新增一个正式节点，至少要满足：
+
+1. 有统一节点定义
+2. 有前端 schema 表单
+3. 有后端 handler
+4. 有运行日志输入输出
+5. 有最小化测试
+6. 涉及外部服务时有 timeout / retry / 错误映射
+7. 涉及凭据时不能明文放 workflow config
 
 ---
 
-## 六、执行沙箱需求（2026-06-15 新增）
+## 七、建议的下一步实施顺序
 
-### 沙箱类型
+### P0：先把核心基线节点做稳
 
-| 沙箱类型 | 适用节点 | 技术方案 | 优先级 |
-| :--- | :--- | :--- | :--- |
-| **Python 代码沙箱** | code, calculator | Docker 容器 / E2B | P0 |
-| **JavaScript 代码沙箱** | code | Docker 容器 / Node.js 沙箱 | P0 |
-| **浏览器沙箱** | 新增 browser 节点 | Browserbase + Browser Use | P1 |
-| **Java 代码沙箱** | code（扩展） | JVM 沙箱 / Docker | P2 |
-| **数据处理沙箱** | 新增 data-processing 节点 | Python + pandas/numpy | P2 |
+优先补齐真实执行、配置校验、日志渲染、测试：
 
-### 沙箱配置
+- `schedule`
+- `knowledge`
+- `classifier`
+- `param-extract`
+- `json`
+- `list`
+- `error`
+- `tool`
 
-```yaml
-sandbox:
-  enabled: true
-  provider: docker  # docker | e2b | gvisor
+### P1：把通知和外部触发做成插件化框架
+
+优先做：
+
+- `trigger-plugin`
+- `tool` 的统一协议
+- 插件凭据管理
+- 企业微信 / 邮件第一批插件
+
+### P2：把“节点库”收敛成两层视图
+
+前端建议改成：
+
+- `核心节点`
+- `插件节点`
+
+而不是继续把所有能力混在一个大列表里。
+
+这样用户更容易理解，后续维护成本也更低。
+
+---
+
+## 八、一句话结论
+
+参考 Sim 和 Dify 之后，千智现阶段最合理的路线不是继续扩“大而全节点库”，而是：
+
+- 用 Sim 的分层思路治理节点体系
+- 用 Dify 的收敛思路定义核心节点包
+- 先把 `15 ~ 20` 个高频节点做深做稳
+- 把外部工具、通知、行业能力逐步迁移到插件层
+
+这样才能既满足大部分通用场景，又不把后续维护复杂度做爆。
   
   python:
     image: qianzhi/sandbox-python:latest

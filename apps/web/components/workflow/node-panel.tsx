@@ -5,9 +5,12 @@
  * 参考 Sim/Dify 的 schema-driven 思路：节点只声明 subBlocks，面板按字段类型渲染表单。
  */
 
+import { useEffect, useState } from 'react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
+import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
+import { NodeNextStep } from './node-next-step'
 import { VariableSelector } from './variable-selector'
 
 type VariableItem = {
@@ -27,17 +30,18 @@ const VARIABLE_TYPES = [
 ]
 
 export function NodePanel({
-  isRunningNode = false,
-  lastStepOutput = null,
-  onDebugNode,
-  onRunNode,
+  lastRun = null,
+  lastStep = null,
 }: {
-  isRunningNode?: boolean
-  lastStepOutput?: string | null
-  onDebugNode?: () => void
-  onRunNode?: () => void
+  lastRun?: WorkflowRun | null
+  lastStep?: WorkflowRun['steps'][number] | null
 }) {
   const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
+  const [panelTab, setPanelTab] = useState<'settings' | 'last-run'>('settings')
+
+  useEffect(() => {
+    setPanelTab('settings')
+  }, [selectedNodeId])
 
   if (!selectedNodeId) {
     return <EmptyState />
@@ -89,58 +93,112 @@ export function NodePanel({
         </label>
       </div>
 
-      <div className="nodePanelSection">
-        <h3>调试</h3>
-        <div className="nodeQuickActions">
-          <button className="nodeActionButton" disabled={!onDebugNode || isRunningNode} onClick={onDebugNode} type="button">
-            {isRunningNode ? '调试中...' : '调试当前节点'}
-          </button>
-          <button className="nodeActionButton primary" disabled={!onRunNode || isRunningNode} onClick={onRunNode} type="button">
-            {isRunningNode ? '执行中...' : '执行当前节点'}
-          </button>
-        </div>
-        <div className="nodeLastRunPreview">
-          <span>上次结果</span>
-          <pre>{lastStepOutput || '当前节点还没有运行记录。'}</pre>
-        </div>
+      <div className="nodePanelTabs">
+        <button className={panelTab === 'settings' ? 'active' : ''} onClick={() => setPanelTab('settings')} type="button">
+          设置
+        </button>
+        <button className={panelTab === 'last-run' ? 'active' : ''} onClick={() => setPanelTab('last-run')} type="button">
+          上次运行
+        </button>
       </div>
 
-      <div className="nodePanelSection">
-        <h3>基础信息</h3>
-        <InfoRow label="类型" value={config.name} />
-        <InfoRow label="优先级" value={config.priority} />
-        <InfoRow label="节点 ID" value={node.id} />
-      </div>
+      {panelTab === 'settings' ? (
+        <>
+          <div className="nodePanelSection">
+            <h3>基础信息</h3>
+            <InfoRow label="类型" value={config.name} />
+            <InfoRow label="优先级" value={config.priority} />
+            <InfoRow label="节点 ID" value={node.id} />
+          </div>
 
-      <div className="nodePanelSection">
-        <h3>配置</h3>
-        <div className="nodeForm">
-          {config.subBlocks.map((subBlock) => {
-            const rawValue = subBlockValues[subBlock.id] ?? subBlock.value ?? ''
-            const error = validateSubBlock(subBlock, rawValue)
-            return (
-              <ConfigField
-                key={subBlock.id}
-                subBlock={subBlock}
-                value={rawValue}
-                onChange={(value) => handleChange(subBlock.id, value)}
-                allValues={subBlockValues}
-                error={error}
-              />
-            )
-          })}
-        </div>
-      </div>
+          <div className="nodePanelSection">
+            <h3>配置</h3>
+            <div className="nodeForm">
+              {config.subBlocks.map((subBlock) => {
+                const rawValue = subBlockValues[subBlock.id] ?? subBlock.value ?? ''
+                const error = validateSubBlock(subBlock, rawValue)
+                return (
+                  <ConfigField
+                    key={subBlock.id}
+                    subBlock={subBlock}
+                    value={rawValue}
+                    onChange={(value) => handleChange(subBlock.id, value)}
+                    allValues={subBlockValues}
+                    error={error}
+                  />
+                )
+              })}
+            </div>
+          </div>
 
-      <div className="nodePanelSection">
-        <h3>连接</h3>
-        <div className="nodePortList">
-          <PortList title="输入" items={config.inputs.map((item) => item.title)} empty="无输入" />
-          <PortList title="输出" items={config.outputs.map((item) => item.title)} empty="无输出" />
+          <div className="nodePanelSection">
+            <h3>下一步</h3>
+            <div className="nodeNextStepSection">
+              {config.outputs.length ? (
+                <NodeNextStep
+                  nodeId={node.id}
+                  blockType={blockType}
+                  sourceLabel={name}
+                />
+              ) : (
+                <div className="nodeNextStepEmpty">当前节点暂时没有可添加的下游节点。</div>
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="nodePanelSection nodePanelSectionLastRun">
+          <h3>运行结果</h3>
+          {lastStep ? (
+            <div className="nodeLastRunView">
+              <div className={`nodeLastRunStatus ${lastStep.status}`}>
+                <InfoRow label="状态" value={String(lastStep.status).toUpperCase()} />
+                <InfoRow label="运行时间" value={formatDuration(lastStep.durationMs)} />
+                <InfoRow label="总 TOKEN 数" value={String(lastRun?.tokens ?? 0)} />
+              </div>
+              <div className="nodeLastRunBlock">
+                <span>输入</span>
+                <pre>{formatJson(lastStep.inputs)}</pre>
+              </div>
+              <div className="nodeLastRunBlock">
+                <span>输出</span>
+                <pre>{formatJson(lastStep.outputs ?? lastStep.output)}</pre>
+              </div>
+              <div className="nodeLastRunMeta">
+                <InfoRow label="开始时间" value={lastRun?.createdAt || 'N/A'} />
+                <InfoRow label="模型" value={lastRun?.model || 'N/A'} />
+                <InfoRow label="运行 ID" value={lastRun?.id || 'N/A'} />
+              </div>
+              {lastStep.error ? (
+                <div className="nodeLastRunBlock error">
+                  <span>错误</span>
+                  <pre>{lastStep.error}</pre>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="nodeLastRunEmpty">当前节点还没有运行记录。</div>
+          )}
         </div>
-      </div>
+      )}
     </div>
   )
+}
+
+function formatDuration(ms?: number) {
+  if (!ms) return '0ms'
+  if (ms < 1000) return `${ms}ms`
+  return `${(ms / 1000).toFixed(3)}s`
+}
+
+function formatJson(value: unknown) {
+  if (value === undefined || value === null || value === '') return '暂无数据'
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
 }
 
 /** 校验单个字段，返回错误消息或 undefined */

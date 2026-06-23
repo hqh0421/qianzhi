@@ -66,8 +66,6 @@ function buildRunPath(
   return { blockPath, edgePath }
 }
 
-type TerminalTab = 'logs' | 'output' | 'input'
-
 interface ExecutionState {
   // State
   workflow: WorkflowDefinition | null
@@ -77,7 +75,6 @@ interface ExecutionState {
   isRunningWorkflow: boolean
   isRunningNode: boolean
   workflowError: string
-  terminalTab: TerminalTab
   workflowInput: WorkflowInputValues
 
   // ── 对齐 Sim：上次运行结果，刷新后仍保持节点着色 ──
@@ -92,7 +89,6 @@ interface ExecutionState {
   setIsRunningWorkflow: (v: boolean) => void
   setIsRunningNode: (v: boolean) => void
   setWorkflowError: (error: string) => void
-  setTerminalTab: (tab: TerminalTab) => void
   setWorkflowInput: (input: WorkflowInputValues) => void
   clearError: () => void
   clearRunPath: () => void
@@ -119,7 +115,6 @@ export const useExecutionStore = create<ExecutionState>()(
       isRunningWorkflow: false,
       isRunningNode: false,
       workflowError: '',
-      terminalTab: 'logs',
       workflowInput: {},
       workflows: [],
       lastRunPath: new Map(),
@@ -133,7 +128,6 @@ export const useExecutionStore = create<ExecutionState>()(
       setIsRunningWorkflow: (isRunningWorkflow) => set({ isRunningWorkflow }),
       setIsRunningNode: (isRunningNode) => set({ isRunningNode }),
       setWorkflowError: (workflowError) => set({ workflowError }),
-      setTerminalTab: (terminalTab) => set({ terminalTab }),
       setWorkflowInput: (workflowInput) => set({ workflowInput }),
       clearError: () => set({ workflowError: '' }),
       clearRunPath: () => set({ lastRunPath: new Map(), lastRunEdges: new Map() }),
@@ -199,7 +193,7 @@ export const useExecutionStore = create<ExecutionState>()(
       runWorkflow: async (saveWorkflowState) => {
         const { workflow, workflowInput } = get()
         if (!workflow) return
-        set({ terminalTab: 'logs', workflowError: '', isRunningWorkflow: true })
+        set({ workflowError: '', isRunningWorkflow: true })
         try {
           await saveWorkflowState()
           const data = await apiPost<{ run?: WorkflowRun } & ApiErrorPayload>('/workflows/run', {
@@ -229,7 +223,7 @@ export const useExecutionStore = create<ExecutionState>()(
         if (!workflow || !selectedNodeId) return
         const acceptsInput = nodeAcceptsInput(workflow, selectedNodeId)
         beforeRun?.()
-        set({ terminalTab: 'logs', workflowError: '', isRunningNode: true })
+        set({ workflowError: '', isRunningNode: true })
         try {
           await saveWorkflowState()
           const data = await apiPost<{ run?: WorkflowRun } & ApiErrorPayload>('/workflows/run', {
@@ -250,7 +244,6 @@ export const useExecutionStore = create<ExecutionState>()(
             lastRunEdges: edgePath,
           }))
           void get().loadWorkflowRuns(workflow.id)
-          if (mode === 'debug') set({ terminalTab: 'output' })
         } catch (e) {
           set({ workflowError: getCaughtErrorMessage(e, `${mode === 'debug' ? '调试' : '执行'}节点失败`) })
         } finally {

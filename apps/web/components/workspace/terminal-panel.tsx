@@ -2,16 +2,13 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react'
-import type { BlockConfig } from '@/blocks/types'
-import type { WorkflowRun, WorkflowStarterVariable } from '@/lib/workflows'
+import type { WorkflowRun } from '@/lib/workflows'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
-type TerminalTab = 'logs' | 'output' | 'input'
 type DetailTab = 'output' | 'input' | 'error' | 'raw'
 type Step = WorkflowRun['steps'][number]
 type JsonRecord = Record<string, unknown>
 
-const terminalLabels: Record<TerminalTab, string> = { logs: '运行日志', output: '输出结果', input: '输入数据' }
 const statusLabels: Record<string, string> = {
   idle: '等待',
   pending: '等待',
@@ -178,28 +175,14 @@ function ResultValue({ value, depth = 0, search = '', caseSensitive = false }: {
 }
 
 export function TerminalPanel({
-  terminalTab,
-  workflowInput,
-  workflowInputFields,
-  selectedBlockConfig,
   workflowRun,
   workflowError,
   workflowRuns,
-  onTerminalTabChange,
-  onWorkflowInputChange,
   onClearLogs,
 }: {
-  terminalTab: TerminalTab
-  workflowInput: Record<string, string>
-  workflowInputFields: WorkflowStarterVariable[]
-  selectedBlockConfig?: BlockConfig | null
   workflowRun: WorkflowRun | null
   workflowError?: string
   workflowRuns: WorkflowRun[]
-  selectedRunId: string | null
-  onTerminalTabChange: (tab: TerminalTab) => void
-  onWorkflowInputChange: (value: Record<string, string>) => void
-  onSelectRun: (runId: string) => void
   onClearLogs?: () => void
 }) {
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null)
@@ -272,14 +255,6 @@ export function TerminalPanel({
         : selectedRaw
 
   const matchCount = contentSearch ? countMatches(detailValue, contentSearch, searchCaseSensitive) : 0
-  const selectedNodeAcceptsInput = selectedBlockConfig ? selectedBlockConfig.inputs.length > 0 : true
-  const inputEmptyTextMessage = selectedBlockConfig && !selectedNodeAcceptsInput
-    ? `当前节点「${selectedBlockConfig.name}」没有输入端口，但会继续按固定配置执行。`
-    : '当前工作流没有配置开始节点输入变量。'
-  const inputEmptyText = selectedBlockConfig && !selectedNodeAcceptsInput
-    ? `当前节点「${selectedBlockConfig.name}」不需要输入。`
-    : '当前工作流没有配置开始节点输入变量。'
-
   // 上下导航滚动到匹配项
   useEffect(() => {
     if (!contentSearch || matchCount === 0) return
@@ -296,14 +271,8 @@ export function TerminalPanel({
   return (
     <div className="terminalPanel">
       {workflowError ? <div className="terminalErrorBanner">{workflowError}</div> : null}
-      <div className="terminalTabs">
-        <div className="terminalTabGroup">
-          {(['logs', 'output', 'input'] as const).map((tab) => (
-            <button className={terminalTab === tab ? 'active' : ''} key={tab} onClick={() => onTerminalTabChange(tab)} type="button">
-              {terminalLabels[tab]}
-            </button>
-          ))}
-        </div>
+      <div className="terminalHeader">
+        <div className="terminalTitle">运行日志</div>
         <div className="terminalActions">
           <button
             className={showContentSearch ? 'active' : ''}
@@ -378,8 +347,7 @@ export function TerminalPanel({
         )}
       </div>
       <div className="terminalBody">
-        {terminalTab === 'logs' && (
-          <div className="runLogLayout">
+        <div className="runLogLayout">
             <section className="runStepList">
               <div className="runStepHeader">
                 <span>节点</span>
@@ -431,66 +399,6 @@ export function TerminalPanel({
               </div>
             </section>
           </div>
-        )}
-        {terminalTab === 'output' && (
-          <div className="outputPane"><ResultValue value={activeRun?.output} /></div>
-        )}
-        {terminalTab === 'input' && (
-          <div className="inputPane">
-            {selectedNodeAcceptsInput && workflowInputFields.length ? (
-              <div className="workflowInputForm">
-                {workflowInputFields.map((field) => (
-                  <label className="workflowInputField" key={field.id}>
-                    <span>
-                      {field.label}
-                      {field.required ? <em> *</em> : null}
-                    </span>
-                    {field.type === 'paragraph' ? (
-                      <textarea
-                        onChange={(event) => onWorkflowInputChange({ ...workflowInput, [field.id]: event.target.value })}
-                        rows={4}
-                        value={workflowInput[field.id] || ''}
-                      />
-                    ) : field.type === 'number' ? (
-                      <input
-                        onChange={(event) => onWorkflowInputChange({ ...workflowInput, [field.id]: event.target.value })}
-                        type="number"
-                        value={workflowInput[field.id] || ''}
-                      />
-                    ) : field.type === 'boolean' ? (
-                      <select
-                        onChange={(event) => onWorkflowInputChange({ ...workflowInput, [field.id]: event.target.value })}
-                        value={workflowInput[field.id] || ''}
-                      >
-                        <option value="">请选择</option>
-                        <option value="true">True</option>
-                        <option value="false">False</option>
-                      </select>
-                    ) : field.type === 'select' && field.options?.length ? (
-                      <select
-                        onChange={(event) => onWorkflowInputChange({ ...workflowInput, [field.id]: event.target.value })}
-                        value={workflowInput[field.id] || ''}
-                      >
-                        <option value="">请选择</option>
-                        {field.options.map((option) => (
-                          <option key={option} value={option}>{option}</option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        onChange={(event) => onWorkflowInputChange({ ...workflowInput, [field.id]: event.target.value })}
-                        type="text"
-                        value={workflowInput[field.id] || ''}
-                      />
-                    )}
-                  </label>
-                ))}
-              </div>
-            ) : (
-              <p className="terminalEmpty">{inputEmptyTextMessage}</p>
-            )}
-          </div>
-        )}
       </div>
     </div>
   )

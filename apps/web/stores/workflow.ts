@@ -22,6 +22,7 @@ export interface WorkflowStore {
   setNodes: (nodes: Node[]) => void
   setEdges: (edges: Edge[]) => void
   addEdge: (connection: Connection) => void
+  addConnectedBlock: (params: { prevNodeId: string; blockType: string; sourceHandle?: string }) => void
   onNodesChange: (changes: NodeChange[]) => void
   onEdgesChange: (changes: EdgeChange[]) => void
   addBlock: (type: string, position: { x: number; y: number }) => void
@@ -151,6 +152,60 @@ export const useWorkflowStore = create<WorkflowStore>()(
           animated: false,
         }
         set({ edges: [...state.edges, newEdge] })
+      },
+
+      addConnectedBlock: ({ prevNodeId, blockType, sourceHandle }) => {
+        const config = getBlock(blockType)
+        if (!config) return
+
+        const state = get()
+        const prevNode = state.nodes.find((node) => node.id === prevNodeId)
+        if (!prevNode) return
+
+        useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+
+        const id = getNextId()
+        const subBlockValues: Record<string, unknown> = {}
+        config.subBlocks.forEach((sb) => {
+          subBlockValues[sb.id] = sb.value ?? ''
+        })
+
+        const outputIndex = Math.max(
+          0,
+          sourceHandle ? (getBlock((prevNode.data as { blockType?: string }).blockType || '')?.outputs.findIndex((item) => item.id === sourceHandle) ?? 0) : 0
+        )
+        const newNode: Node = {
+          id,
+          type: 'workflow-block',
+          position: {
+            x: prevNode.position.x + 300,
+            y: prevNode.position.y + outputIndex * 140,
+          },
+          data: {
+            blockType,
+            name: config.name,
+            color: config.color,
+            icon: config.icon,
+            subBlockValues,
+            enabled: true,
+          },
+        }
+
+        const newEdge: Edge = {
+          id: `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          source: prevNodeId,
+          target: id,
+          sourceHandle: sourceHandle || undefined,
+          targetHandle: config.inputs[0]?.id || undefined,
+          type: 'default',
+          animated: false,
+        }
+
+        set({
+          nodes: [...state.nodes, newNode],
+          edges: [...state.edges, newEdge],
+          selectedNodeId: id,
+        })
       },
 
       onEdgesChange: (changes) => {

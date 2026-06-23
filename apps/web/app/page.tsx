@@ -5,7 +5,6 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
   Bot,
-  Bug,
   ChevronDown,
   Database,
   Files,
@@ -15,7 +14,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
-  Play,
   Plus,
   Search,
   Settings,
@@ -33,7 +31,6 @@ import { useGenerateStream } from '@/hooks/use-generate-stream'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
-import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import { ChatView } from '@/components/workspace/chat-view'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
 import { AgentsModule } from '@/components/workspace/agents-module'
@@ -41,7 +38,7 @@ import { IntegrationsModule } from '@/components/workspace/integrations-module'
 import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
 import { BlockPalette } from '@/components/workflow/block-palette'
-import { NodePanel } from '@/components/workflow/node-panel'
+import { WorkflowRightPanel } from '@/components/workflow/workflow-right-panel'
 import { CanvasToolbar, useAutoSave, notifySaveStatus } from '@/components/workflow/canvas-toolbar'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
@@ -161,7 +158,6 @@ export default function HomePage() {
     isRunningWorkflow,
     isRunningNode,
     workflowError, setWorkflowError,
-    terminalTab, setTerminalTab,
     workflowInput, setWorkflowInput,
     workflows, setWorkflows,
     lastRunPath,
@@ -531,7 +527,6 @@ export default function HomePage() {
     if (!workflow) return
     const inputError = getWorkflowInputError(workflow, workflowInput)
     if (inputError) {
-      setTerminalTab('logs')
       setWorkflowError(inputError)
       return
     }
@@ -549,7 +544,6 @@ export default function HomePage() {
     const nodeAcceptsInput = selectedBlockConfig ? selectedBlockConfig.inputs.length > 0 : true
     const inputError = nodeAcceptsInput ? getWorkflowInputError(workflow, workflowInput) : ''
     if (inputError) {
-      setTerminalTab('logs')
       setWorkflowError(inputError)
       return
     }
@@ -770,60 +764,30 @@ export default function HomePage() {
               </section>
             </div>
             <TerminalPanel
-              terminalTab={terminalTab}
-              workflowInput={workflowInput}
-              workflowInputFields={getStarterVariables(workflow)}
-              selectedBlockConfig={selectedBlockConfig}
               workflowRun={workflowRun}
               workflowError={workflowError}
               workflowRuns={workflowRuns}
-              selectedRunId={selectedRunId}
-              onTerminalTabChange={setTerminalTab}
-              onWorkflowInputChange={setWorkflowInput}
-              onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
               onClearLogs={() => { setWorkflowRun(null); setSelectedRunId(null); setWorkflowRuns([]) }}
             />
           </div>
-          <aside className="copilotPane">
-            <div className="copilotTopActions">
-              <button disabled={!selectedNodeId || isRunningNode} onClick={() => runSelectedNode('debug')} type="button">
-                <Bug size={15} />
-                {isRunningNode ? '调试中' : '调试节点'}
-              </button>
-              <button disabled={!selectedNodeId || isRunningNode} onClick={() => runSelectedNode('run')} type="button">
-                <Play size={15} />
-                {isRunningNode ? '执行中' : '执行节点'}
-              </button>
-              <button className="runButton" disabled={!workflow || isRunningWorkflow} onClick={() => runWorkflow()} type="button">
-                <Play size={15} />
-                {isRunningWorkflow ? '运行中' : '运行流程'}
-              </button>
-            </div>
-            <div className="rightPanelHeader">
-              <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>
-              <button className={rightTab === 'config' ? 'active' : ''} onClick={() => setRightTab('config')} type="button">配置</button>
-            </div>
-            <div className="rightPanelBody">
-              {rightTab === 'copilot' ? (
-                <CopilotPanel
-                  workflow={workflow}
-                  workflowPrompt={workflowPrompt}
-                  workflowError={workflowError}
-                  isGeneratingWorkflow={isGeneratingWorkflow}
-                  onGenerateWorkflow={generateWorkflow}
-                  onWorkflowPromptChange={setWorkflowPrompt}
-                  onNewConversation={newConversation}
-                />
-              ) : (
-                <NodePanel
-                  isRunningNode={isRunningNode}
-                  lastStepOutput={selectedStep?.error || selectedStep?.output || null}
-                  onDebugNode={() => runSelectedNode('debug')}
-                  onRunNode={() => runSelectedNode('run')}
-                />
-              )}
-            </div>
-          </aside>
+          <WorkflowRightPanel
+            rightTab={rightTab}
+            setRightTab={setRightTab}
+            selectedNodeId={selectedNodeId}
+            isRunningNode={isRunningNode}
+            isRunningWorkflow={isRunningWorkflow}
+            workflow={workflow}
+            workflowPrompt={workflowPrompt}
+            workflowError={workflowError}
+            isGeneratingWorkflow={isGeneratingWorkflow}
+            workflowRun={workflowRun}
+            selectedStep={selectedStep}
+            onRunSelectedNode={runSelectedNode}
+            onRunWorkflow={runWorkflow}
+            onGenerateWorkflow={generateWorkflow}
+            onWorkflowPromptChange={setWorkflowPrompt}
+            onNewConversation={newConversation}
+          />
         </div>
       )}
 

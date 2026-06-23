@@ -1,6 +1,6 @@
 ﻿# 千智前端开发进度台账
 
-更新时间：2026-06-22
+更新时间：2026-06-23
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -20,11 +20,11 @@
 | :--- | :--- | :--- | :--- |
 | 1. 工作台外壳 | P0 | 已完成 | 90% |
 | 2. 工作流画布 | P0 | 已完成 | 95% |
-| 3. 节点库与配置 | P0 | 部分完成 | 70% |
+| 3. 节点库与配置 | P0 | 部分完成 | 80% |
 | 4. Copilot 生成 | P0 | 部分完成 | 55% |
 | 5. 执行状态可视化 | P0 | 部分完成 | 40% |
-| 6. 运行日志面板 | P0 | 部分完成 | 70% |
-| 7. 状态管理架构 | P0 | 部分完成 | 70% |
+| 6. 运行日志面板 | P0 | 部分完成 | 80% |
+| 7. 状态管理架构 | P0 | 部分完成 | 80% |
 | 8. Undo/Redo | P0 | 已完成 | 95% |
 | 9. 变量引用系统 | P0 | 部分完成 | 55% |
 | 10. 快捷键体系 | P1 | 已完成 | 80% |
@@ -113,10 +113,12 @@
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
 | 节点库（30个） | ✅ 已完成 | — | 折叠、拖拽/点击添加 |
-| 配置面板 | ✅ 已完成 | — | schema 表单渲染 |
+| 配置面板 | ✅ 已完成 | — | schema 表单渲染 + 右侧面板拆分为独立组件 |
 | 变量选择器 | ✅ 已完成 | — | 输入 {{ 触发变量选择 |
 | 启用/禁用开关 | ✅ 已完成 | — | 切换节点启用状态 |
 | 条件显隐 | ✅ 已完成 | — | SubBlockConfig.condition 按字段值动态显隐（datetime 已验证） |
+| 节点上次运行视图 | ✅ 已完成 | — | 右侧面板拆出“设置 / 上次运行”，运行结果与配置分离 |
+| 下一步节点交互 | ✅ 已完成 | — | 右侧配置面板读取真实画布连线，显示当前链路并支持继续添加并行节点 |
 | 凭据选择器 | 未完成 | P1 | 密钥不明文，选择已保存的凭据 |
 | 节点配置校验 | ✅ 已完成 | — | SubBlockConfig.required + validateSubBlock() 实时校验 + 红色边框/错误提示 |
 
@@ -146,8 +148,8 @@
 | 节点边框状态样式 | ✅ 已完成 | 运行中（蓝脉冲）/成功（绿勾）/失败（红叉）/跳过（灰） |
 | 节点状态绑定 | ✅ 已完成 | 从 run API 读取 step_runs 映射到节点 |
 | 运行进度条 | ✅ 已完成 | RunProgressBar 组件，画布顶部居中显示当前节点名和进度百分比 |
-| 执行按钮状态 | 部分完成 | 右侧面板按钮已有 disabled 态，画布工具栏缺 loading |
-| 单节点调试状态 | 部分完成 | 右侧面板有调试/执行按钮和状态反馈 |
+| 执行按钮状态 | 部分完成 | 顶部工具栏按钮已有 disabled/运行中文案，细粒度 loading 仍可继续优化 |
+| 单节点调试状态 | 部分完成 | 顶部工具栏提供调试/执行入口，右侧冗余调试区已删除 |
 
 **依赖**：后端 `workflow_runs` / `workflow_step_runs` 表 + API
 
@@ -158,9 +160,10 @@
 | 子功能 | 状态 | 说明 |
 | :--- | :--- | :--- |
 | 底部日志面板 | ✅ 已完成 | 可折叠面板 |
-| Tab 切换 | ✅ 已完成 | 运行日志/输出结果/输入数据 |
+| 外层 Tab 简化 | ✅ 已完成 | 底部改为纯“运行日志”，移除冗余“输入数据/输出结果”外层切换 |
 | 运行记录列表 | ✅ 已完成 | 左侧历史记录列表 |
 | 节点级输入输出 | ✅ 已完成 | 字段化视图；对无输入端口节点显示固定配置执行态，不再强制用户填表 |
+| 右侧节点运行结果 | ✅ 已完成 | 节点面板内可查看上次运行状态、输入、输出、错误、运行元数据 |
 | Markdown 渲染 | ✅ 已完成 | 输出结果渲染 markdown |
 | 运行耗时和 token | 未完成 | 总耗时、每节点耗时、token |
 | 日志搜索 | ✅ 已完成 | terminal-panel 内置搜索框 + 高亮 + 上下导航 + 大小写切换 |
@@ -178,11 +181,11 @@
 | canvasStore | ✅ 已完成 | — | 手/框选模式 |
 | toastStore | ✅ 已完成 | — | 全局通知 |
 | conversationStore | ✅ 已完成 | — | 对话消息管理 |
-| page.tsx 组件化 | ✅ 已完成 | — | 从 2000 行拆到 ~400 行 |
+| page.tsx 组件化 | ✅ 已完成 | — | 右侧面板、日志面板、运行状态已持续外提，主页面只保留组合与业务编排 |
 | executionStore | ✅ 已完成 | — | 运行状态 + lastRunPath/lastRunEdges（对齐 Sim 持久着色）+ runWorkflow/runSelectedNode + buildRunPath |
 | copilotStore | 未完成 | P1 | Copilot 输入、生成状态、会话历史 |
 | uiStore | 未完成 | P1 | 面板折叠、菜单状态 |
-| page.tsx useState 迁移 | ✅ 已完成 | — | 运行相关状态迁到 executionStore，page.tsx 从 ~754 行减到 ~700 行 |
+| page.tsx useState 迁移 | ✅ 已完成 | — | 运行相关状态迁到 executionStore；右侧工作流面板拆到 `workflow-right-panel.tsx` |
 
 ---
 
@@ -261,6 +264,8 @@
 | WorkflowEdge | `components/workflow/workflow-edge.tsx` | 自定义连线 |
 | BlockPalette | `components/workflow/block-palette.tsx` | 节点库侧边栏 |
 | NodePanel | `components/workflow/node-panel.tsx` | 节点配置面板 |
+| WorkflowRightPanel | `components/workflow/workflow-right-panel.tsx` | 右侧“助手 / 配置”容器 |
+| NodeNextStep | `components/workflow/node-next-step.tsx` | 节点下游链路展示与并行追加入口 |
 | CanvasToolbar | `components/workflow/canvas-toolbar.tsx` | 画布工具栏 |
 | RunProgressBar | `app/page.tsx`（内联） | 运行进度条 |
 | VariableSelector | `components/workflow/variable-selector.tsx` | 变量选择器 |
@@ -291,7 +296,7 @@
 
 | 项目 | 严重度 | 说明 |
 | :--- | :--- | :--- |
-| page.tsx 仍有 ~700 行 | 中 | 运行状态已迁到 executionStore，剩余 generateWorkflow/handleChatSave 等可继续拆分 |
+| page.tsx 仍有较多业务编排逻辑 | 中 | 右侧面板已拆分，剩余 generateWorkflow/handleChatSave 等仍可继续外提 |
 | CSS 未模块化 | 中 | 所有样式在 page.css，应拆分到组件级 CSS Module |
 | 无单元测试 | 高 | blocks、stores、lib 均无测试 |
 | 无 E2E 测试 | 中 | 关键流程无自动化测试 |
