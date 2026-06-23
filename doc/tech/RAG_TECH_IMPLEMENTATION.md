@@ -906,252 +906,41 @@ vectors = await embedding.embed_documents(texts)
 - Dify æ•°æ®æ¨¡å‹ï¼š`reference-projects/dify/api/models/dataset.py`
 - Dify RAG ç®¡çº¿ï¼š`reference-projects/dify/api/core/rag/index_processor/`
 - Dify æ£€ç´¢æœåŠ¡ï¼š`reference-projects/dify/api/core/rag/retrieval/dataset_retrieval.py`
+## 19. å½“å‰å®ç°åŸºçº¿
 
-## 2026-06-22 è¿è¡Œæ—¶è¯´æ˜
+### 19.1 æ–‡ä»¶å­˜å‚¨
 
-- `knowledge_bases.embedding_provider` ä¸ `knowledge_bases.embedding_model` åªæ˜¯çŸ¥è¯†åº“ä¾§çš„æ¨¡å‹é€‰æ‹©å­—æ®µï¼Œä¸æ˜¯å®Œæ•´è¿è¡Œæ—¶æ¨¡å‹é…ç½®æ¥æºã€‚
-- å®é™… embedding è¿è¡Œæ—¶é…ç½®ï¼ˆ`base_url`ã€`api_key`ã€`is_full_url`ã€å¯ç”¨/é»˜è®¤é€‰æ‹©ï¼‰åœ¨ç´¢å¼•ä¸æ£€ç´¢ä¸¤ä¸ªé˜¶æ®µéƒ½ç»Ÿä¸€ä» `model_configs` è§£æã€‚
-- Pgvector ä»ç„¶æ˜¯â€œä¸€å¼ è¡¨å›ºå®šä¸€ä¸ªç»´åº¦â€ï¼Œå› ä¸º PostgreSQL `vector(n)` è¦æ±‚ç»´åº¦å›ºå®šï¼›ç°åœ¨å®ç°æ”¹ä¸ºæŒ‰çœŸå® embedding é•¿åº¦åšè¿è¡Œæ—¶æ ¡éªŒï¼Œå› æ­¤ä¸åŒçŸ¥è¯†åº“ä½¿ç”¨ä¸åŒç»´åº¦æ¨¡å‹ä¹Ÿèƒ½å®‰å…¨å…±å­˜ã€‚
-- å¦‚æœæŸçŸ¥è¯†åº“ç°æœ‰å‘é‡è¡¨ç»´åº¦ä¸æ­£ç¡®ä½†è¡¨å†…æ²¡æœ‰æ•°æ®ï¼Œä¼šè‡ªåŠ¨æŒ‰æ­£ç¡®ç»´åº¦é‡å»ºï¼›å¦‚æœè¡¨å†…å·²æœ‰æ•°æ®ï¼Œåç«¯ä¼šæ˜ç¡®æŠ›å‡ºç»´åº¦ä¸åŒ¹é…é”™è¯¯ï¼Œé¿å…æ··å…¥ä¸å…¼å®¹å‘é‡ã€‚
+| èƒ½åŠ› | å½“å‰å®ç° |
+| :--- | :--- |
+| ä¸Šä¼ ä½ç½® | ä¸Šä¼ æ–‡ä»¶ä¿å­˜åˆ° MinIO |
+| å¯¹è±¡è·¯å¾„ | `knowledge_uploads/{kb_id}/{file_id}_{filename}` |
+| è·¯å¾„è½åº“ | `knowledge_documents.path` ä¿å­˜ MinIO object name |
+| Worker è¯»å– | Celery Worker ä» MinIO ä¸‹è½½ä¸´æ—¶æ–‡ä»¶åè§£æ |
+| åŸå§‹æ–‡ä»¶å›æº¯ | å·²é¢„ç•™ `path` å­—æ®µï¼Œè¯»å–æ¥å£å’Œå‰ç«¯å±•ç¤ºå¾…å®ç° |
 
-## 2026-06-22 MinIO ¶ÔÏó´æ´¢ÊµÏÖ
+### 19.2 æ¨¡å‹é…ç½®
 
-- ĞÂÔö `backend/app/services/object_storage_service.py`£¬·â×° MinIO ¿Í»§¶Ë¡¢½¨Í°¡¢ÉÏ´«×Ö½ÚÁ÷¡¢ÏÂÔØµ½ÁÙÊ±ÎÄ¼ş¡¢É¾³ı¶ÔÏóµÈ»ù´¡ÄÜÁ¦¡£
-- ÉÏ´«½×¶Î£º`backend/app/api/v1/knowledge.py` ¶ÁÈ¡ `UploadFile` ºóÖ±½ÓĞ´Èë MinIO£¬²»ÔÙÒÀÀµ±¾µØ³Ö¾Ã»¯Ä¿Â¼¡£
-- ±àÅÅ½×¶Î£º`backend/app/services/knowledge_service.py` ¸ºÔğÉú³É `file_id` / `object_name`£¬´´½¨ `KnowledgeDocument` ¼ÇÂ¼£¬²¢°Ñ `object_name` ´«¸ø Celery ÈÎÎñ¡£
-- Ë÷Òı½×¶Î£º`backend/app/tasks/knowledge_tasks.py` Ê¹ÓÃ `ObjectStorageService.download_to_temporary_path()` ½«¶ÔÏóÏÂÔØµ½ÏµÍ³ÁÙÊ±Ä¿Â¼£¬ÔÙ¸´ÓÃÏÖÓĞ `ParagraphIndexProcessor.extract()` ½âÎöÎÄ¼ş¡£
-- ÇåÀí½×¶Î£ºÁÙÊ±ÏÂÔØÎÄ¼şÔÚÈÎÎñÄÚÁ¢¼´É¾³ı£»ÖªÊ¶¿âÎÄµµÉ¾³ıÊ±£¬»á¸ù¾İ `knowledge_base_id + file_id + name` ·´ÍÆ³ö¶ÔÏó key ²¢É¾³ı MinIO ÎÄ¼ş¡£
-- Æô¶¯½×¶Î£º`backend/app/main.py` ÔÚÓ¦ÓÃÆô¶¯Ê±Ö´ĞĞ `ensure_bucket()`£¬±ÜÃâÊ×´ÎÉÏ´«Òò bucket ²»´æÔÚÊ§°Ü¡£
+| èƒ½åŠ› | å½“å‰å®ç° |
+| :--- | :--- |
+| çŸ¥è¯†åº“æ¨¡å‹ç»‘å®š | `knowledge_bases.embedding_provider` / `embedding_model` |
+| å®é™…è¿æ¥é…ç½® | ä» `model_configs` è§£æ `base_url`ã€`api_key`ã€`is_full_url` |
+| embedding ç»´åº¦ | å†™å…¥å‘é‡å‰æŒ‰å®é™… embedding ç»´åº¦æ ¡éªŒ |
 
-## 2026-06-23 ÖªÊ¶¿âÍêÕûÊı¾İÁ÷
+### 19.3 åˆ é™¤æ¸…ç†
 
-### 1. Ó¦ÓÃÆô¶¯½×¶Î
+| åœºæ™¯ | å½“å‰å®ç° |
+| :--- | :--- |
+| åˆ é™¤æ–‡æ¡£ | åˆ é™¤æ–‡æ¡£ä¸»è¡¨ã€`document_segments`ã€å¯¹åº”å‘é‡è®°å½•ã€MinIO å¯¹è±¡ |
+| åˆ é™¤çŸ¥è¯†åº“ | åˆ é™¤çŸ¥è¯†åº“ä¸‹æ–‡æ¡£ã€ç‰‡æ®µã€å‘é‡ã€å…³é”®è¯è¡¨ã€MinIO å¯¹è±¡ |
+| è€æ•°æ®å…¼å®¹ | å¦‚æœå†å²æ–‡æ¡£æ²¡æœ‰ `path`ï¼Œå›é€€ç”¨ `knowledge_base_id + file_id + name` æ‹¼å¯¹è±¡è·¯å¾„ |
 
-- `backend/app/main.py`
-- Æô¶¯Ê±Ö´ĞĞ `CREATE EXTENSION IF NOT EXISTS vector`£¬È·±£ PostgreSQL ¿ÉÓÃ pgvector¡£
-- Æô¶¯Ê±Ö´ĞĞ `Base.metadata.create_all`£¬»á×Ô¶¯È·±£ÖªÊ¶¿âÏà¹Ø ORM ±í´æÔÚ¡£
-- Æô¶¯Ê±×Ô¶¯È·±£ MinIO bucket ´æÔÚ£¬bucket ÃûÀ´×Ô `settings.minio_bucket`¡£
+### 19.4 åç»­ç»“æ„è°ƒæ•´
 
-### 2. µ±Ç°ºËĞÄÊı¾İ±í
-
-- `knowledge_bases`
-  - ´æÖªÊ¶¿âÖ÷¼ÇÂ¼£º`id`¡¢`workspace_id`¡¢`name`¡¢`description`
-  - ´æÖªÊ¶¿â°ó¶¨µÄ embedding Ñ¡Ôñ£º`embedding_provider`¡¢`embedding_model`
-  - ´æ¼ìË÷/´¦ÀíÅäÖÃ£º`retrieval_config`¡¢`indexing_technique`¡¢`enabled`
-- `knowledge_documents`
-  - ´æÎÄµµÖ÷¼ÇÂ¼£º`id`¡¢`knowledge_base_id`¡¢`workspace_id`¡¢`name`
-  - ´æÎÄµµÀ´Ô´£º`source_type`£¨`upload` / `manual`£©
-  - ´æÉÏ´«¶ÔÏó±êÊ¶£º`file_id`
-  - ´æË÷Òı×´Ì¬£º`status`¡¢`error_message`
-  - ´æ½âÎöºóµÄÍêÕûÕıÎÄ£º`content`
-  - ´æÍ³¼ÆÖµ£º`word_count`¡¢`token_count`
-- `document_segments`
-  - Ò»ĞĞ¶ÔÓ¦Ò»¸ö chunk
-  - ´æ `document_id`¡¢`knowledge_base_id`¡¢`workspace_id`
-  - ´æÇĞ·ÖºóµÄ `content`
-  - ´æÏòÁ¿±íÖ÷¼üÓ³Éä `vector_id`
-  - ´æ `token_count`¡¢`position`¡¢`enabled`
-- `rag_vectors_{kb_id}`
-  - Ã¿¸öÖªÊ¶¿âÒ»ÕÅ¶ÀÁ¢ÏòÁ¿±í
-  - ×Ö¶Î°üº¬ `id`¡¢`collection`¡¢`embedding`¡¢`content`¡¢`metadata`
-  - ÆäÖĞ `id` »á»ØÌîµ½ `document_segments.vector_id`
-- `knowledge_queries`
-  - Ä£ĞÍÒÑ¶¨Òå£¬µ«µ±Ç°¼ìË÷Ö÷Á÷³Ì»¹Ã»ÓĞÊµ¼ÊĞ´Èë²éÑ¯ÈÕÖ¾
-- `knowledge_process_rules`
-  - Ä£ĞÍÒÑ¶¨Òå£¬µ«µ±Ç°Ö÷Á÷³ÌÄ¬ÈÏÖ±½ÓÊ¹ÓÃ´úÂëÀïµÄ `DEFAULT_PROCESSING_RULE`
-
-### 3. ĞÂ½¨ÖªÊ¶¿âÊ±×öÁËÊ²Ã´
-
-Èë¿Ú£º`POST /api/v1/knowledge-bases`
-
-´úÂëÁ´Â·£º
-- `backend/app/api/v1/knowledge.py:create_knowledge_base()`
-- `backend/app/services/knowledge_service.py:create_kb()`
-- `backend/app/repositories/knowledge_repository.py:create_kb()`
-
-¾ßÌåÂß¼­£º
-- ½Ó¿Ú½ÓÊÕÃû³Æ¡¢ÃèÊö¡¢embedding provider/model¡¢indexing technique µÈ²ÎÊı¡£
-- Service »áÏÈµ÷ÓÃ `ModelConfigService.resolve_config()`£¬´Ó `model_configs` ±íÀï½âÎöÕæÕıÆôÓÃµÄ embedding Ä£ĞÍÅäÖÃ¡£
-- Èç¹ûÄÜ½âÎöµ½£¬¾Í°Ñ `knowledge_bases.embedding_provider` / `embedding_model` °ó¶¨Îª½âÎöºóµÄ provider/model¡£
-- Èç¹û½âÎö²»µ½£¬¾Í»ØÍËµ½Ä¬ÈÏÖµ£º`openai` + `text-embedding-3-small`¡£
-- È»ºó¹¹ÔìÒ»Ìõ `KnowledgeBase` ORM ¼ÇÂ¼£¬Éú³ÉĞÂµÄ `kb.id`¡£
-- ×îÖÕÏò `knowledge_bases` Ö´ĞĞÒ»Ìõ `INSERT`¡£
-- ÕâÒ»²½²»»áÁ¢¼´´´½¨ÏòÁ¿±í£»ÏòÁ¿±íÊÇÔÚÊ×´ÎË÷ÒıĞ´ÈëÊ±°´ÖªÊ¶¿â id ÀÁ´´½¨¡£
-
-### 4. ÉÏ´«ÎÄ¼şÊ±×öÁËÊ²Ã´
-
-Èë¿Ú£º`POST /api/v1/knowledge-bases/{kb_id}/documents/upload`
-
-´úÂëÁ´Â·£º
-- `backend/app/api/v1/knowledge.py:upload_document()`
-- `backend/app/services/object_storage_service.py`
-- `backend/app/services/knowledge_service.py:upload_document()`
-
-¾ßÌåÂß¼­£º
-- API ²ãÏÈĞ£ÑéÎÄ¼şÀ©Õ¹ÃûÊÇ·ñÔÚÖ§³ÖÁĞ±íÀï¡£
-- Éú³É `file_id`£¬È»ºó¹¹Ôì MinIO object key£º`knowledge_uploads/{kb_id}/{file_id}_{filename}`¡£
-- ÎÄ¼ş×Ö½ÚÁ÷»áÏÈÖ±½ÓÉÏ´«µ½ MinIO£¬²»ÔÙÂä±¾µØ´ÅÅÌ¡£
-- ÉÏ´«³É¹¦ºó£¬Service ´´½¨Ò»Ìõ `knowledge_documents` ¼ÇÂ¼£º
-  - `source_type='upload'`
-  - `status='pending'`
-  - `file_id=<±¾´ÎÉú³ÉµÄ file_id>`
-  - `name=<Ô­Ê¼ÎÄ¼şÃû>`
-- ÕâÀï»áÏò `knowledge_documents` Ö´ĞĞÒ»Ìõ `INSERT`¡£
-- È»ºóÍ¶µİ Celery ÈÎÎñ `index_document_task`£¬°Ñ `knowledge_base_id`¡¢`document_id`¡¢`file_name`¡¢`file_id`¡¢`object_name` ´«¸ø Worker¡£
-
-### 5. ÊÖ¶¯´´½¨ÎÄµµÊ±×öÁËÊ²Ã´
-
-Èë¿Ú£º`POST /api/v1/knowledge-bases/{kb_id}/documents/manual`
-
-´úÂëÁ´Â·£º
-- `backend/app/api/v1/knowledge.py:create_manual_document()`
-- `backend/app/services/knowledge_service.py:create_manual_document()`
-
-¾ßÌåÂß¼­£º
-- Ö±½Ó´´½¨Ò»Ìõ `knowledge_documents` ¼ÇÂ¼£º
-  - `source_type='manual'`
-  - `status='pending'`
-  - `content=<ÓÃ»§ÊäÈëÕıÎÄ>`
-  - `word_count` / `token_count` ÏÈ×ö´ÖÂÔ¹ÀËã
-- Ïò `knowledge_documents` Ö´ĞĞÒ»Ìõ `INSERT`¡£
-- È»ºó°Ñ `content` Ö±½Ó´«¸ø Celery ÈÎÎñ£¬²»¾­¹ı MinIO¡£
-
-### 6. Òì²½Ë÷ÒıÊ±×öÁËÊ²Ã´
-
-Èë¿Ú£º`backend/app/tasks/knowledge_tasks.py:index_document_task()`
-
-¾ßÌåÂß¼­£º
-- ÏÈ°Ñµ±Ç°ÎÄµµ×´Ì¬¸üĞÂÎª `processing`£º
-  - ¶Ô `knowledge_documents` Ö´ĞĞ `UPDATE status='processing', error_message=''`
-- ÔÙ¶ÁÒ»´Î `knowledge_bases`£¬ÄÃµ½¸ÃÖªÊ¶¿â°ó¶¨µÄ embedding provider/model¡£
-- ÔÙ´Ó `model_configs` Àï½âÎöÊµ¼ÊÆôÓÃµÄ embedding ÔËĞĞÊ±ÅäÖÃ£º`base_url`¡¢`api_key`¡¢`is_full_url`¡£
-- ¸ù¾İÄ£ĞÍÃûÍÆ¶ÏÄ¬ÈÏÎ¬¶È£º`bge -> 1024`£¬`large -> 3072`£¬ÆäËûÄ¬ÈÏ `1536`¡£
-- ¹¹Ôì£º
-  - `OpenAIEmbedding`
-  - `PgVectorStore(collection_name=kb.id)`
-  - `PgKeywordStore(collection_name=kb.id)`
-  - `ParagraphIndexProcessor`
-- Èç¹ûÊÇÉÏ´«ÎÄµµ£º
-  - ÏÈ´Ó MinIO ÏÂÔØ `object_name` µ½ÏµÍ³ÁÙÊ±ÎÄ¼ş
-  - ÔÙµ÷ÓÃ `index_processor.extract(temp_path)` ½âÎöÎÄ¼ş
-  - ½âÎöÍêÁ¢¼´É¾³ı±¾µØÁÙÊ±ÎÄ¼ş
-- Èç¹ûÊÇÊÖ¶¯ÎÄµµ£º
-  - Ö±½Ó°ÑÕıÎÄ°ü×°³ÉÒ»¸ö `Document`
-- È»ºóÖ´ĞĞ£º
-  - `transform()`£º°´ `DEFAULT_PROCESSING_RULE` ÇĞ·Ö chunk
-  - `load()`£ºĞ´ÏòÁ¿±íºÍ¹Ø¼ü´Ê±í
-
-### 7. ÏòÁ¿ºÍÆ¬¶ÎÊÇÔõÃ´Èë¿âµÄ
-
-ÔÚ `KnowledgeService._index_document()` / `knowledge_tasks.py` ÖĞ£¬Êı¾İ»á±»Ğ´ÈëÁ½²ã£º
-
-1. ÏòÁ¿±í `rag_vectors_{kb_id}`
-- `PgVectorStore._ensure_table()` »á¼ì²é±íÊÇ·ñ´æÔÚ¡¢Î¬¶ÈÊÇ·ñÆ¥Åä¡£
-- Èç¹û±í²»´æÔÚ£¬»á´´½¨£º
-  - `id`
-  - `collection`
-  - `embedding vector(n)`
-  - `content`
-  - `metadata`
-- `add_texts()` »á¶ÔÃ¿¸ö chunk Ö´ĞĞ `INSERT ... ON CONFLICT DO UPDATE`¡£
-- ²åÈëºóµÄÖ÷¼ü id »á·µ»Ø¸øÉÏ²ã£¬×÷Îª `vector_id`¡£
-
-2. ÒµÎñ±í `document_segments`
-- ¶ÔÃ¿¸ö chunk ´´½¨Ò»Ìõ `DocumentSegment` ¼ÇÂ¼£º
-  - `id`
-  - `knowledge_base_id`
-  - `document_id`
-  - `workspace_id`
-  - `content`
-  - `token_count`
-  - `vector_id`
-  - `position`
-- Ò²¾ÍÊÇÃ¿¸ö chunk ÔÚÒµÎñ±íÀïÓĞÒ»Ìõ¼ÇÂ¼£¬ÔÚÏòÁ¿±íÀïÒ²ÓĞÒ»Ìõ¼ÇÂ¼£¬Á½±ßÍ¨¹ı `vector_id` ¶ÔÓ¦¡£
-- ×îºóÔÙ°Ñ `knowledge_documents` ¸üĞÂÎª£º
-  - `status='completed'`
-  - `content=<ÍêÕûÕıÎÄ>`
-  - `word_count`
-  - `token_count`
-
-### 8. ¼ìË÷Ê±×öÁËÊ²Ã´
-
-Èë¿Ú£º`POST /api/v1/knowledge-bases/{kb_id}/retrieve`
-
-´úÂëÁ´Â·£º
-- `backend/app/api/v1/knowledge.py:retrieve()`
-- `backend/app/services/knowledge_service.py:retrieve()`
-- `backend/app/core/rag/retrieval/retrieval_service.py`
-
-¾ßÌåÂß¼­£º
-- ÏÈ¶Á `knowledge_bases`£¬ÄÃµ½µ±Ç°ÖªÊ¶¿â°ó¶¨µÄ embedding provider/model¡£
-- ÔÙÍ¨¹ı `_get_embedding()` È¥ `model_configs` ½âÎöÊµ¼ÊÔËĞĞÊ±Ä£ĞÍÅäÖÃ£¬²¢°´ÍêÕûÅäÖÃ×ö»º´æ¡£
-- ¹¹Ôì `RetrievalConfig`£º`search_method`¡¢`top_k`¡¢`score_threshold`¡£
-- `RetrievalService` »áÏÈ¶Ô query Éú³É embedding¡£
-- `PgVectorStore.search_by_vector()` »á²é `rag_vectors_{kb_id}`£¬°´ÏòÁ¿¾àÀëÅÅĞò¡£
-- ·µ»Ø½á¹û»á×é×°³É API ÏìÓ¦£¬×Ö¶Î°üÀ¨£º
-  - `content`
-  - `score`
-  - `document_name`
-  - `metadata`
-- µ±Ç°ÕâÌõÖ÷Á÷³Ì»¹Ã»ÓĞ°Ñ²éÑ¯Ğ´Èë `knowledge_queries` ±í¡£
-
-### 9. É¾³ıÎÄµµÊ±×öÁËÊ²Ã´
-
-Èë¿Ú£º`DELETE /api/v1/knowledge-bases/{kb_id}/documents/{doc_id}`
-
-´úÂëÁ´Â·£º
-- `backend/app/api/v1/knowledge.py:delete_document()`
-- `backend/app/services/knowledge_service.py:delete_document()`
-- `backend/app/repositories/knowledge_repository.py`
-
-¾ßÌåÂß¼­£º
-- ÏÈ²é³ö¸ÃÎÄµµÖ÷¼ÇÂ¼ `knowledge_documents`¡£
-- ÔÙ²é¸ÃÎÄµµËùÓĞ `document_segments.vector_id`¡£
-- Èç¹ûÓĞ `vector_id`£¬ÏÈµ÷ÓÃ `PgVectorStore.delete_by_ids()` ´Ó `rag_vectors_{kb_id}` É¾³ı¶ÔÓ¦ÏòÁ¿ĞĞ¡£
-- ÔÙÏÔÊ½É¾³ı `document_segments` ÀïµÄ¸ÃÎÄµµÆ¬¶Î¼ÇÂ¼¡£
-- ÔÙÉ¾³ı `knowledge_documents` Ö÷¼ÇÂ¼¡£
-- Èç¹û¸ÃÎÄµµÊÇ `upload` ÇÒ´æÔÚ `file_id`£¬ÔÙ¸ù¾İ `knowledge_base_id + file_id + name` ·´ÍÆ³ö MinIO object key ²¢É¾³ı¶ÔÏóÎÄ¼ş¡£
-- ÕâÑùÏÖÔÚÉ¾³ıÎÄµµ»áÍ¬Ê±ÇåÀí£º
-  - ÎÄµµÖ÷¼ÇÂ¼
-  - chunk ÒµÎñ¼ÇÂ¼
-  - ÏòÁ¿±í¼ÇÂ¼
-  - MinIO ÎÄ¼ş
-
-### 10. É¾³ıÖªÊ¶¿âÊ±×öÁËÊ²Ã´
-
-Èë¿Ú£º`DELETE /api/v1/knowledge-bases/{kb_id}`
-
-¾ßÌåÂß¼­£º
-- ÏÈÉ¾³ı `knowledge_bases` Ö÷¼ÇÂ¼¡£
-- `knowledge_documents` / `document_segments` ÒÀÀµÍâ¼ü `ondelete='CASCADE'` ¸ú×ÅÉ¾³ı¡£
-- Service ²ã¶îÍâµ÷ÓÃ `PgVectorStore.delete_collection()`£¬°Ñ `rag_vectors_{kb_id}` ±íÀï¸Ã collection µÄÏòÁ¿Êı¾İÇå¿Õ¡£
-- µ±Ç°²»»áÖ÷¶¯É¾³ıÕû¸öÎïÀíÏòÁ¿±í½á¹¹£¬Ö»»áÉ¾³ı¸Ã collection ÏÂµÄÊı¾İĞĞ¡£
-
-### 11. µ±Ç°»¹Ã»×ö»òÖ»×öÁËÒ»°ëµÄ²¿·Ö
-
-- `knowledge_queries` ±íÒÑ½¨Ä££¬µ«¼ìË÷Á÷³ÌÔİÎ´Ğ´Èë²éÑ¯ÈÕÖ¾¡£
-- `knowledge_process_rules` ±íÒÑ½¨Ä££¬µ«µ±Ç°Ä¬ÈÏÈÔÖ±½ÓÊ¹ÓÃ´úÂëÖĞµÄ `DEFAULT_PROCESSING_RULE`¡£
-- µ±Ç°¼ìË÷½á¹ûÖ÷Á÷³ÌÒÔÏòÁ¿ + ¹Ø¼ü´ÊÕÙ»ØÎªÖ÷£¬Ã»ÓĞµ¥¶À½ÓÈëÖØÅÅÄ£ĞÍ¡£
-- ÏòÁ¿Î¬¶ÈÄ¿Ç°°´Ä£ĞÍÃû¹æÔòÍÆ¶ÏÄ¬ÈÏÖµ£¬µ«½¨±í/Ğ´ÈëÊ±ÒÑ¾­Ôö¼ÓÁË°´ÕæÊµ embedding ³¤¶ÈĞ£ÑéµÄ±£»¤Âß¼­¡£
-
-## 2026-06-23 ºóĞø´æ´¢¼Ü¹¹ĞèÇó
-
-- µ±Ç°ÊµÏÖÖĞ£¬ÏòÁ¿Êı¾İ°´ÖªÊ¶¿â·ÖÉ¢ÔÚ `rag_vectors_{kb_id}`£¬¹Ø¼ü´ÊË÷ÒıÒ²°´ÖªÊ¶¿â¸ôÀë¡£
-- ÒÑ¼ÇÂ¼ºóĞøÖØ¹¹ĞèÇó£ºÏòÁ¿´æ´¢Óë¹Ø¼ü´Ê´æ´¢¶¼ÒªÊÕÁ²³ÉÍ³Ò»×Ü±í£¬¶ø²»ÊÇ¼ÌĞø°´ÖªÊ¶¿â¶¯Ì¬½¨±í¡£
-- ÖØ¹¹Ä¿±ê£º
-  - ÏòÁ¿×Ü±íÖĞÏÔÊ½±£´æ `knowledge_base_id`¡¢`document_id`¡¢`segment_id`¡¢`workspace_id`¡¢`embedding_model`¡¢`embedding_dim` µÈ×Ö¶Î¡£
-  - ¹Ø¼ü´Ê×Ü±íÖĞÏÔÊ½±£´æ `knowledge_base_id`¡¢`document_id`¡¢`segment_id`¡¢`workspace_id`¡¢`keyword/tsvector` µÈ×Ö¶Î¡£
-  - ¼ìË÷Ê±Í¨¹ı `WHERE knowledge_base_id = :kb_id` »ò¸ü¸ß²ã¹ıÂËÌõ¼şÏŞ¶¨×÷ÓÃÓò¡£
-- µ±Ç°°æ±¾±£ÁôÏÖ×´£¬Ô­ÒòÊÇÏÖÓĞÉÏ´«¡¢Ë÷Òı¡¢¼ìË÷¡¢É¾³ıÁ´Â·¸ÕÍê³ÉÁªµ÷£¬²»ÊÊºÏÔÚÕâÒ»ÂÖ¼ÌĞø×öµ×²ã´æ´¢ÖØ¹¹¡£
-
-## 2026-06-23 çŸ¥è¯†åº“åŸºçº¿ç‰ˆæœ¬
-
-- ç°é˜¶æ®µçŸ¥è¯†åº“èƒ½åŠ›ä»¥æœ¬æ¬¡ç‰ˆæœ¬ä½œä¸ºåç»­è¿­ä»£åŸºçº¿ã€‚
-- åŸºçº¿èŒƒå›´åŒ…æ‹¬ï¼š
-  - `knowledge_bases` / `knowledge_documents` / `document_segments` ä¸»é“¾è·¯å·²æ‰“é€š
-  - ä¸Šä¼ æ–‡ä»¶å·²åˆ‡æ¢åˆ° MinIOï¼Œå¯¹è±¡è·¯å¾„è½åº“åˆ° `knowledge_documents.path`
-  - è§£æä»»åŠ¡æ”¯æŒä» MinIO ä¸‹è½½ä¸´æ—¶æ–‡ä»¶åå†æŠ½å–ã€åˆ‡åˆ†ã€å‘é‡åŒ–
-  - æ£€ç´¢é˜¶æ®µ embedding é…ç½®ç»Ÿä¸€ä» `model_configs` è§£æ
-  - åˆ é™¤å•æ–‡æ¡£æ—¶ä¼šåŒæ­¥åˆ é™¤ `document_segments`ã€å¯¹åº”å‘é‡è®°å½•å’Œ MinIO å¯¹è±¡
-  - åˆ é™¤æ•´ä¸ªçŸ¥è¯†åº“æ—¶ä¼šåŒæ­¥æ¸…ç†ç‰‡æ®µã€å‘é‡ã€å…³é”®è¯è¡¨ã€MinIO å¯¹è±¡ï¼Œå¹¶åˆ é™¤çŸ¥è¯†åº“ä¸»è®°å½•
-- åç»­æ–°éœ€æ±‚é»˜è®¤åŸºäºè¿™å¥—é“¾è·¯ç»§ç»­æ”¶æ•›ï¼Œä¸å†å›åˆ°æœ¬åœ° `uploads/` æˆ–åˆ†å‰çš„ä¸´æ—¶å®ç°ã€‚
+| éœ€æ±‚ | ä¼˜å…ˆçº§ | è¯´æ˜ |
+| :--- | :--- | :--- |
+| åŸå§‹æ–‡ä»¶å›æº¯æ¥å£ | P0 | åŸºäº `knowledge_documents.path` ä» MinIO è¯»å–åŸå§‹æ–‡ä»¶ |
+| æŸ¥è¯¢æ—¥å¿— | P1 | å†™å…¥ `knowledge_queries` |
+| è‡ªå®šä¹‰åˆ‡åˆ†è§„åˆ™ | P1 | æ¥å…¥ `knowledge_process_rules` |
+| rerank | P1 | æ£€ç´¢åæ¥å…¥ rerank æ¨¡å‹ |
+| ç»Ÿä¸€å‘é‡æ€»è¡¨ | P1 | æ›¿ä»£å½“å‰ `rag_vectors_{kb_id}` åŠ¨æ€è¡¨ |
+| ç»Ÿä¸€å…³é”®è¯æ€»è¡¨ | P1 | æ›¿ä»£å½“å‰æŒ‰çŸ¥è¯†åº“æ‹†åˆ†çš„å…³é”®è¯è¡¨ |
