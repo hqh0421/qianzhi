@@ -192,3 +192,8 @@ class PgVectorStore(BaseVectorStore):
         async with session_factory.create_session() as session:
             await session.execute(text(f"DELETE FROM {self.table_name} WHERE collection = :collection"), {"collection": self.collection_name})
             await session.commit()
+
+    async def drop_table(self) -> None:
+        async with session_factory.create_session() as session:
+            await session.execute(text(f"DROP TABLE IF EXISTS {self.table_name}"))
+            await session.commit()

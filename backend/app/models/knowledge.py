@@ -47,6 +47,7 @@ class KnowledgeDocument(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(500))
     content: Mapped[str] = mapped_column(Text, default="")
     file_id: Mapped[str] = mapped_column(String(64), nullable=True)
+    path: Mapped[str] = mapped_column(String(1000), default="")
     source_type: Mapped[str] = mapped_column(String(50), default="manual")  # upload / url / manual
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending / processing / completed / error
     word_count: Mapped[int] = mapped_column(Integer, default=0)

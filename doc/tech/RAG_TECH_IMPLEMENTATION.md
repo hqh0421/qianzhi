@@ -1143,3 +1143,15 @@ vectors = await embedding.embed_documents(texts)
   - �ؼ����ܱ�����ʽ���� `knowledge_base_id`��`document_id`��`segment_id`��`workspace_id`��`keyword/tsvector` ���ֶΡ�
   - ����ʱͨ�� `WHERE knowledge_base_id = :kb_id` ����߲���������޶�������
 - ��ǰ�汾������״��ԭ���������ϴ���������������ɾ����·��������������ʺ�����һ�ּ������ײ�洢�ع���
+
+## 2026-06-23 知识库基线版本
+
+- 现阶段知识库能力以本次版本作为后续迭代基线。
+- 基线范围包括：
+  - `knowledge_bases` / `knowledge_documents` / `document_segments` 主链路已打通
+  - 上传文件已切换到 MinIO，对象路径落库到 `knowledge_documents.path`
+  - 解析任务支持从 MinIO 下载临时文件后再抽取、切分、向量化
+  - 检索阶段 embedding 配置统一从 `model_configs` 解析
+  - 删除单文档时会同步删除 `document_segments`、对应向量记录和 MinIO 对象
+  - 删除整个知识库时会同步清理片段、向量、关键词表、MinIO 对象，并删除知识库主记录
+- 后续新需求默认基于这套链路继续收敛，不再回到本地 `uploads/` 或分叉的临时实现。

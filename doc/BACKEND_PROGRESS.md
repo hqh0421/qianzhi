@@ -1577,3 +1577,13 @@ NotImplementedError: [WinError 87] 参数不正确。
 - `knowledge_queries` ��δ�����ѯ��־��⡣
 - `knowledge_process_rules` ��δ���������зֹ��򣬵�ǰ��ʹ�ô����е� `DEFAULT_PROCESSING_RULE`��
 - ���������̵�ǰ������/�ؼ����ٻ�Ϊ������δ��������ģ�͡�
+
+## 2026-06-23 知识库后端基线
+
+- 知识库后端当前版本已作为基线冻结。
+- 基线内容：
+  - MinIO 上传链路稳定，`knowledge_documents.path` 已保存对象路径
+  - Worker 按对象路径下载源文件并执行解析
+  - embedding 运行时配置统一从 `model_configs` 解析
+  - 删除文档与删除知识库都已具备显式数据清理逻辑，不再只依赖业务主表删除
+- 后续后端改动应以这套数据流为准继续演进，避免再次引入并行实现。

@@ -115,6 +115,18 @@ class KnowledgeRepository:
 
         return items, total
 
+    async def list_documents_by_kb(self, knowledge_base_id: str, workspace_id: str) -> list[KnowledgeDocument]:
+        stmt = (
+            select(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+            )
+            .order_by(KnowledgeDocument.created_at.desc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
+
     async def delete_document(self, doc_id: str, workspace_id: str) -> bool:
         doc = await self.get_document(doc_id, workspace_id)
         if not doc:
@@ -202,6 +214,27 @@ class KnowledgeRepository:
     async def delete_segments_by_document(self, document_id: str, workspace_id: str) -> int:
         stmt = delete(DocumentSegment).where(
             DocumentSegment.document_id == document_id,
+            DocumentSegment.workspace_id == workspace_id,
+        )
+        result = await self.session.execute(stmt)
+        await self.session.flush()
+        return result.rowcount or 0
+
+    async def list_segment_vector_ids_by_kb(self, knowledge_base_id: str, workspace_id: str) -> list[str]:
+        stmt = (
+            select(DocumentSegment.vector_id)
+            .where(
+                DocumentSegment.knowledge_base_id == knowledge_base_id,
+                DocumentSegment.workspace_id == workspace_id,
+                DocumentSegment.vector_id != "",
+            )
+        )
+        result = await self.session.execute(stmt)
+        return [value for value in result.scalars().all() if value]
+
+    async def delete_segments_by_kb(self, knowledge_base_id: str, workspace_id: str) -> int:
+        stmt = delete(DocumentSegment).where(
+            DocumentSegment.knowledge_base_id == knowledge_base_id,
             DocumentSegment.workspace_id == workspace_id,
         )
         result = await self.session.execute(stmt)

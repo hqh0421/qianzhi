@@ -48,6 +48,7 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS data JSONB NOT NULL DEFAULT '{}'::jsonb"))
         await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS source_handle VARCHAR(100)"))
         await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS target_handle VARCHAR(100)"))
+        await conn.execute(text("ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS path VARCHAR(1000) NOT NULL DEFAULT ''"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type)"))
     logger.info("Database tables ensured")

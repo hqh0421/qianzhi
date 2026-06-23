@@ -43,6 +43,14 @@ class KnowledgeService:
         self._embedding_cache: dict[str, OpenAIEmbedding] = {}
         self._object_storage = ObjectStorageService()
 
+    @staticmethod
+    def _get_document_object_path(doc: KnowledgeDocument) -> str:
+        if doc.path:
+            return doc.path
+        if doc.file_id:
+            return build_knowledge_upload_object_name(doc.knowledge_base_id, doc.file_id, doc.name)
+        return ""
+
     async def _resolve_embedding_config(self, provider: str, model: str):
         async with session_factory.create_session() as session:
             service = ModelConfigService(session)
@@ -175,15 +183,45 @@ class KnowledgeService:
     async def delete_kb(self, kb_id: str, workspace_id: str) -> bool:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
+            kb = await repo.get_kb(kb_id, workspace_id)
+            if not kb:
+                return False
+
+            documents = await repo.list_documents_by_kb(kb_id, workspace_id)
+            vector_ids = await repo.list_segment_vector_ids_by_kb(kb_id, workspace_id)
+
+            if vector_ids:
+                vector_store = PgVectorStore(collection_name=kb_id)
+                try:
+                    await vector_store.delete_by_ids(vector_ids)
+                except Exception as exc:
+                    logger.warning("Failed to delete vectors for knowledge base %s: %s", kb_id, exc)
+                    raise
+
+            await repo.delete_segments_by_kb(kb_id, workspace_id)
+
+            for doc in documents:
+                object_path = self._get_document_object_path(doc)
+                if doc.source_type == "upload" and object_path:
+                    try:
+                        await self._object_storage.delete_object(object_path)
+                    except Exception as exc:
+                        logger.warning("Failed to delete uploaded object %s: %s", object_path, exc)
+
             result = await repo.delete_kb(kb_id, workspace_id)
             await session.commit()
 
             if result:
                 vector_store = PgVectorStore(collection_name=kb_id)
+                keyword_store = PgKeywordStore(collection_name=kb_id)
                 try:
-                    await vector_store.delete_collection()
+                    await vector_store.drop_table()
                 except Exception as exc:
-                    logger.warning("Failed to delete vector collection: %s", exc)
+                    logger.warning("Failed to drop vector table for knowledge base %s: %s", kb_id, exc)
+                try:
+                    await keyword_store.drop_table()
+                except Exception as exc:
+                    logger.warning("Failed to drop keyword table for knowledge base %s: %s", kb_id, exc)
             return result
 
     async def upload_document(
@@ -206,6 +244,7 @@ class KnowledgeService:
             workspace_id=workspace_id,
             name=file_name,
             file_id=file_id,
+            path=object_name,
             source_type="upload",
             status="pending",
         )
@@ -312,12 +351,12 @@ class KnowledgeService:
             result = await repo.delete_document(doc_id, workspace_id)
             await session.commit()
 
-            if result and doc.source_type == "upload" and doc.file_id:
-                object_name = build_knowledge_upload_object_name(doc.knowledge_base_id, doc.file_id, doc.name)
+            object_path = self._get_document_object_path(doc)
+            if result and doc.source_type == "upload" and object_path:
                 try:
-                    await self._object_storage.delete_object(object_name)
+                    await self._object_storage.delete_object(object_path)
                 except Exception as exc:
-                    logger.warning("Failed to delete uploaded object %s: %s", object_name, exc)
+                    logger.warning("Failed to delete uploaded object %s: %s", object_path, exc)
             return result
 
     async def _index_document_from_object(self, kb: KnowledgeBase, doc: KnowledgeDocument, object_name: str) -> None:

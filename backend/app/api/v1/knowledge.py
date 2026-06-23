@@ -57,6 +57,7 @@ def _doc_to_response(doc) -> KnowledgeDocumentResponse:
         id=doc.id,
         knowledge_base_id=doc.knowledge_base_id,
         name=doc.name,
+        path=doc.path or "",
         source_type=doc.source_type,
         status=doc.status,
         word_count=doc.word_count,
@@ -152,6 +153,7 @@ async def upload_document(kb_id: str, file: UploadFile = File(...)):
         return UploadDocumentResponse(
             id=doc.id,
             name=doc.name,
+            path=doc.path or "",
             status=doc.status,
             word_count=doc.word_count,
             token_count=doc.token_count,
@@ -168,6 +170,7 @@ async def create_manual_document(kb_id: str, req: CreateManualDocumentRequest):
     return UploadDocumentResponse(
         id=doc.id,
         name=doc.name,
+        path=doc.path or "",
         status=doc.status,
         word_count=doc.word_count,
         token_count=doc.token_count,

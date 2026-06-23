@@ -140,3 +140,9 @@ class PgKeywordStore(BaseKeywordStore):
                 {"ids": ids, "collection": self.collection_name},
             )
             await session.commit()
+
+    async def drop_table(self) -> None:
+        """删除当前知识库对应的关键词表。"""
+        async with session_factory.create_session() as session:
+            await session.execute(text(f"DROP TABLE IF EXISTS {self.table_name}"))
+            await session.commit()

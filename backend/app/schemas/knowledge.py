@@ -54,6 +54,7 @@ class CreateManualDocumentRequest(BaseModel):
 class UploadDocumentResponse(BaseModel):
     id: str
     name: str
+    path: str = ""
     status: str
     word_count: int
     token_count: int
@@ -66,6 +67,7 @@ class KnowledgeDocumentResponse(BaseModel):
     id: str
     knowledge_base_id: str
     name: str
+    path: str
     source_type: str
     status: str
     word_count: int
