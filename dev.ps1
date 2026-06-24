@@ -21,7 +21,7 @@ Write-Host "  PostgreSQL: localhost:15432" -ForegroundColor Green
 Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
 Write-Host "  MinIO API:  localhost:19000" -ForegroundColor Green
 Write-Host "  MinIO Console: http://localhost:19001" -ForegroundColor Green
-Write-Host "  Sandbox:    http://localhost:8194" -ForegroundColor Green
+Write-Host "  Sandbox:    http://localhost:18194" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
@@ -71,7 +71,7 @@ Write-Host ""
 Write-Host "  Frontend:      http://localhost:3001"
 Write-Host "  Backend:       http://localhost:8000"
 Write-Host "  Swagger:       http://localhost:8000/docs"
-Write-Host "  Sandbox:    http://localhost:8194"
+Write-Host "  Sandbox:    http://localhost:18194"
 Write-Host "  PostgreSQL:    localhost:15432"
 Write-Host "  Redis:         localhost:16379"
 Write-Host "  MinIO API:     localhost:9000"
