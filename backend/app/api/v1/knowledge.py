@@ -39,7 +39,7 @@ def _format_datetime(dt) -> str:
     return dt.isoformat() if dt else ""
 
 
-def _kb_to_response(kb) -> KnowledgeBaseResponse:
+def _kb_to_response(kb, document_count: int = 0) -> KnowledgeBaseResponse:
     return KnowledgeBaseResponse(
         id=kb.id,
         workspace_id=kb.workspace_id,
@@ -50,6 +50,7 @@ def _kb_to_response(kb) -> KnowledgeBaseResponse:
         indexing_technique=kb.indexing_technique,
         retrieval_config=kb.retrieval_config or {},
         enabled=kb.enabled,
+        document_count=document_count,
         created_at=_format_datetime(kb.created_at),
         updated_at=_format_datetime(kb.updated_at),
     )
@@ -99,7 +100,7 @@ async def list_knowledge_bases(
 ):
     items, total = await service.list_kbs(DEFAULT_WORKSPACE_ID, page, page_size)
     return KnowledgeBaseListResponse(
-        items=[_kb_to_response(kb) for kb in items],
+        items=[_kb_to_response(item["kb"], document_count=item["document_count"]) for item in items],
         total=total,
         page=page,
         page_size=page_size,
@@ -202,6 +203,87 @@ async def delete_document(kb_id: str, doc_id: str):
     if not result:
         raise HTTPException(status_code=404, detail="Document not found")
     return {"ok": True}
+
+
+@router.post("/{kb_id}/documents/{doc_id}/reindex")
+async def reindex_document(kb_id: str, doc_id: str):
+    """重新索引文档（更新向量元数据中的文件名）。
+
+    用于修复旧文档的 source_name 问题，将向量存储中的临时文件名
+    更新为实际的文档名称。
+    """
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    from app.db.session_factory import session_factory
+    from app.repositories.knowledge_repository import KnowledgeRepository
+
+    async with session_factory.create_session() as session:
+        repo = KnowledgeRepository(session)
+        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+        if not doc or doc.knowledge_base_id != kb_id:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        # 先删除旧的向量数据
+        vector_ids = await repo.list_segment_vector_ids(doc_id, DEFAULT_WORKSPACE_ID)
+        if vector_ids:
+            from app.core.rag.vector_store.pgvector_store import PgVectorStore
+            vector_store = PgVectorStore(collection_name=kb_id)
+            try:
+                await vector_store.delete_by_ids(vector_ids)
+            except Exception as exc:
+                logger.warning("Failed to delete old vectors: %s", exc)
+
+        # 删除旧的片段记录
+        await repo.delete_segments_by_document(doc_id, DEFAULT_WORKSPACE_ID)
+        await session.commit()
+
+    # 重新索引
+    if doc.source_type == "upload" and doc.path:
+        await service._index_document_from_object(kb, doc, object_name=doc.path)
+    elif doc.source_type == "manual" and doc.content:
+        await service._index_document(kb, doc, content=doc.content)
+    else:
+        raise HTTPException(status_code=400, detail="Document has no content to reindex")
+
+    return {"ok": True, "message": "Document reindexed successfully"}
+
+
+@router.post("/{kb_id}/reindex-all")
+async def reindex_all_documents(kb_id: str):
+    """重新索引知识库中的所有文档。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    docs, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID, page=1, page_size=1000)
+    reindexed = 0
+    errors = []
+
+    for doc in docs:
+        try:
+            # 删除旧的向量数据
+            async with session_factory.create_session() as session:
+                repo = KnowledgeRepository(session)
+                vector_ids = await repo.list_segment_vector_ids(doc.id, DEFAULT_WORKSPACE_ID)
+                if vector_ids:
+                    from app.core.rag.vector_store.pgvector_store import PgVectorStore
+                    vector_store = PgVectorStore(collection_name=kb_id)
+                    await vector_store.delete_by_ids(vector_ids)
+                await repo.delete_segments_by_document(doc.id, DEFAULT_WORKSPACE_ID)
+                await session.commit()
+
+            # 重新索引
+            if doc.source_type == "upload" and doc.path:
+                await service._index_document_from_object(kb, doc, object_name=doc.path)
+            elif doc.source_type == "manual" and doc.content:
+                await service._index_document(kb, doc, content=doc.content)
+            reindexed += 1
+        except Exception as exc:
+            errors.append({"doc_id": doc.id, "error": str(exc)})
+
+    return {"ok": True, "reindexed": reindexed, "total": total, "errors": errors}
 
 
 @router.get("/documents/{doc_id}/segments", response_model=DocumentSegmentListResponse)

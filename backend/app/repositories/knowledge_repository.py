@@ -30,7 +30,12 @@ class KnowledgeRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def list_kbs(self, workspace_id: str, page: int = 1, page_size: int = 20) -> tuple[list[KnowledgeBase], int]:
+    async def list_kbs(self, workspace_id: str, page: int = 1, page_size: int = 20) -> tuple[list[dict], int]:
+        """列出知识库，包含文档数量。
+
+        Returns:
+            (items, total) 其中 items 为 dict 列表，包含 kb 对象和 document_count
+        """
         offset = (page - 1) * page_size
 
         count_stmt = select(func.count()).select_from(KnowledgeBase).where(
@@ -39,15 +44,32 @@ class KnowledgeRepository:
         count_result = await self.session.execute(count_stmt)
         total = count_result.scalar() or 0
 
+        # 使用子查询统计每个知识库的文档数量
+        doc_count_subq = (
+            select(
+                KnowledgeDocument.knowledge_base_id,
+                func.count(KnowledgeDocument.id).label("doc_count"),
+            )
+            .where(KnowledgeDocument.workspace_id == workspace_id)
+            .group_by(KnowledgeDocument.knowledge_base_id)
+            .subquery()
+        )
+
         list_stmt = (
-            select(KnowledgeBase)
+            select(KnowledgeBase, doc_count_subq.c.doc_count.label("document_count"))
+            .outerjoin(doc_count_subq, KnowledgeBase.id == doc_count_subq.c.knowledge_base_id)
             .where(KnowledgeBase.workspace_id == workspace_id)
             .order_by(KnowledgeBase.created_at.desc())
             .offset(offset)
             .limit(page_size)
         )
         result = await self.session.execute(list_stmt)
-        items = list(result.scalars().all())
+        rows = result.all()
+
+        items = [
+            {"kb": row[0], "document_count": row[1] or 0}
+            for row in rows
+        ]
 
         return items, total
 

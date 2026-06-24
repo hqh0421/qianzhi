@@ -45,6 +45,10 @@ export default function KnowledgeDetailPage() {
   const [docPage, setDocPage] = useState(1)
   const [docTotal, setDocTotal] = useState(0)
 
+  // Reindex
+  const [reindexing, setReindexing] = useState(false)
+  const [reindexResult, setReindexResult] = useState<{ ok: boolean; reindexed?: number; total?: number; error?: string } | null>(null)
+
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/knowledge/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description) } } catch {}
   }, [kbId])
@@ -106,6 +110,25 @@ export default function KnowledgeDetailPage() {
     setSaving(true)
     try { await fetch(`/api/knowledge/${kbId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: kbName, description: kbDesc }) }); loadKb() }
     finally { setSaving(false) }
+  }
+
+  async function reindexAll() {
+    if (!confirm('确定要重新索引所有文档吗？这将删除旧的向量数据并重新生成。')) return
+    setReindexing(true)
+    setReindexResult(null)
+    try {
+      const res = await fetch(`/api/knowledge/${kbId}/reindex-all`, { method: 'POST' })
+      const data = await res.json()
+      if (res.ok) {
+        setReindexResult({ ok: true, reindexed: data.reindexed, total: data.total })
+      } else {
+        setReindexResult({ ok: false, error: data.error || '重新索引失败' })
+      }
+    } catch {
+      setReindexResult({ ok: false, error: '网络错误' })
+    } finally {
+      setReindexing(false)
+    }
   }
 
   function badge(s: string) {
@@ -248,6 +271,23 @@ export default function KnowledgeDetailPage() {
                   <div className="kdField"><label>嵌入模型</label><div className="kdFieldReadonly">{kb.embedding_model || '未配置'}</div></div>
                   <div className="kdField"><label>索引技术</label><div className="kdFieldReadonly">{kb.indexing_technique === 'high_quality' ? '高质量' : '经济'}</div></div>
                 </div>
+              </div>
+              <div className="kdSettingsSection">
+                <h4>索引维护</h4>
+                <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
+                  如果召回测试中显示的文件名不正确（如临时文件名），可以重新索引文档以更新向量元数据。
+                </p>
+                <button className="kdBtn kdBtnOutline" onClick={reindexAll} disabled={reindexing}>
+                  {reindexing ? '重新索引中...' : '重新索引所有文档'}
+                </button>
+                {reindexResult && (
+                  <div style={{ marginTop: 12, padding: 12, background: reindexResult.ok ? '#dcfce7' : '#fee2e2', borderRadius: 8, fontSize: 13 }}>
+                    {reindexResult.ok
+                      ? `成功重新索引 ${reindexResult.reindexed} / ${reindexResult.total} 个文档`
+                      : `重新索引失败: ${reindexResult.error}`
+                    }
+                  </div>
+                )}
               </div>
             </div>
           )}

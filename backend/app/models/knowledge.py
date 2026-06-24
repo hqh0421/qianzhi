@@ -5,6 +5,7 @@
 
 from sqlalchemy import Boolean, Float, ForeignKey, Integer, PrimaryKeyConstraint, String, Text, Index
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -30,6 +31,11 @@ class KnowledgeBase(TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+    @hybrid_property
+    def document_count(self) -> int:
+        """文档数量（仅在加载了 relationship 后有效）。"""
+        return len(self.documents) if self.documents is not None else 0
 
 
 class KnowledgeDocument(TimestampMixin, Base):
