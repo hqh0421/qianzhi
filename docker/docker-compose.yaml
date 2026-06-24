@@ -41,11 +41,11 @@ services:
     command: >
       sh -c "pip install uv &&
              uv sync &&
-             uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+             uv run uvicorn app.main:app --host 0.0.0.0 --port 8888 --reload"
     expose:
-      - "8000"
+      - "8888"
     ports:
-      - "8500:8000"
+      - "8888:8888"
     depends_on:
       - db
       - redis
@@ -65,7 +65,7 @@ services:
       - DEBUG=true
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
-      - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:8194
+      - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
       - CODE_EXECUTION_API_KEY=dify-sandbox
       - CODE_EXECUTION_SSL_VERIFY=true
       - CODE_EXECUTION_CONNECT_TIMEOUT=10
@@ -84,7 +84,7 @@ services:
       - GIN_MODE=release
       - WORKER_TIMEOUT=15
       - ENABLE_NETWORK=true
-      - SANDBOX_PORT=8194
+      - SANDBOX_PORT=18194
       - SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
       - SSL_CERT_DIR=/etc/ssl/certs
       - REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
@@ -97,7 +97,7 @@ services:
       - ./volumes/sandbox/dependencies:/dependencies
       - ./volumes/sandbox/conf:/conf
     ports:
-      - "8194:8194"
+      - "18194:18194"
     restart: unless-stopped
 
   worker:
@@ -124,7 +124,7 @@ services:
       - MINIO_BUCKET=qianzhi
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
-      - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:8194
+      - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
       - CODE_EXECUTION_API_KEY=dify-sandbox
       - CODE_EXECUTION_SSL_VERIFY=true
       - CODE_EXECUTION_CONNECT_TIMEOUT=10

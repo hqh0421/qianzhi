@@ -21,7 +21,7 @@ Write-Host "  PostgreSQL: localhost:15432" -ForegroundColor Green
 Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
 Write-Host "  MinIO API:  localhost:19000" -ForegroundColor Green
 Write-Host "  MinIO Console: http://localhost:19001" -ForegroundColor Green
-Write-Host "  Sandbox:    http://localhost:8194" -ForegroundColor Green
+Write-Host "  Sandbox:    http://localhost:18194" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
@@ -37,11 +37,11 @@ if (-not (Test-Path "$backendDir\.venv\Scripts\activate.ps1")) {
     uv sync
 }
 
-$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8500"
+$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8888"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $backendCmd) -WindowStyle Normal
 
-Write-Host "  Backend:  http://localhost:8500" -ForegroundColor Green
-Write-Host "  Swagger:  http://localhost:8500/docs" -ForegroundColor Green
+Write-Host "  Backend:  http://localhost:8888" -ForegroundColor Green
+Write-Host "  Swagger:  http://localhost:8888/docs" -ForegroundColor Green
 
 # 3. Start Celery Worker
 Write-Host ""
@@ -60,7 +60,7 @@ $webDir = "$root\apps\web"
 $frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev' -ForegroundColor Yellow; pnpm dev"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $frontendCmd) -WindowStyle Normal
 
-Write-Host "  Frontend: http://localhost:8080" -ForegroundColor Green
+Write-Host "  Frontend: http://localhost:8800" -ForegroundColor Green
 
 # Done
 Write-Host ""
@@ -68,10 +68,10 @@ Write-Host "========================================"
 Write-Host "  All services started!"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "  Frontend:      http://localhost:8080"
-Write-Host "  Backend:       http://localhost:8500"
-Write-Host "  Swagger:       http://localhost:8500/docs"
-Write-Host "  Sandbox:    http://localhost:8194"
+Write-Host "  Frontend:      http://localhost:8800"
+Write-Host "  Backend:       http://localhost:8888"
+Write-Host "  Swagger:       http://localhost:8888/docs"
+Write-Host "  Sandbox:    http://localhost:18194"
 Write-Host "  PostgreSQL:    localhost:15432"
 Write-Host "  Redis:         localhost:16379"
 Write-Host "  MinIO API:     localhost:9000"

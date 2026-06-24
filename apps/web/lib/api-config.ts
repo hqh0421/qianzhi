@@ -7,7 +7,7 @@
  * API route（app/api/）需要直连后端时使用 backendApiUrl()。
  */
 
-const DEFAULT_BACKEND_ORIGIN = 'http://localhost:8500'
+const DEFAULT_BACKEND_ORIGIN = 'http://localhost:8888'
 
 function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, '')
