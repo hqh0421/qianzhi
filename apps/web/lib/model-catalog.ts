@@ -10,6 +10,10 @@ export type CatalogModel = {
   baseUrl: string
   fullUrl?: boolean | null
   apiKey: string
+  temperature: number
+  maxTokens: number
+  contextWindow: number
+  thinkingMode: boolean
   enabled: boolean
   createdAt: string
 }

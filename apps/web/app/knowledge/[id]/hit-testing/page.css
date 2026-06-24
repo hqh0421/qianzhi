@@ -282,7 +282,7 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  overflow-y: auto;
+  overflow: hidden;
   min-width: 0;
 }
 
@@ -339,13 +339,23 @@
   border: 1px solid #e5e7eb;
   border-radius: 12px;
   padding: 16px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
 }
 
 .kdHitTestRecordsTitle {
-  font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 12px;
+  font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 12px; flex-shrink: 0;
 }
 
-.kdRecordTable { display: flex; flex-direction: column; }
+.kdRecordTable {
+  display: flex; flex-direction: column;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+}
 
 .kdRecordRow {
   display: flex; align-items: center;
@@ -359,6 +369,19 @@
 
 .kdRecordCol { display: flex; align-items: center; }
 .kdRecordQuery { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #374151; }
+
+.kdRecordRowClickable {
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.kdRecordRowClickable:hover {
+  background: #f9fafb;
+}
+
+.kdRecordRowClickable:hover .kdRecordQuery {
+  color: #4f46e5;
+}
 
 /* Results Panel */
 .kdHitTestResults {
@@ -388,16 +411,37 @@
   border: 1px solid #f1f5f9;
   border-radius: 10px;
   padding: 14px;
+  transition: all 0.15s;
+}
+
+.kdHitTestResultItem:hover {
+  background: #fff;
+  border-color: #4f46e5;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.1);
 }
 
 .kdHitTestResultHeader {
-  display: flex; justify-content: space-between;
+  display: flex; justify-content: space-between; align-items: center;
   font-size: 11px; color: #9ca3af; margin-bottom: 8px;
 }
+
+.kdHitTestExpandBtn {
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 4px;
+  background: transparent; border: none; color: #9ca3af;
+  cursor: pointer; transition: all 0.15s;
+}
+
+.kdHitTestExpandBtn:hover { background: #e5e7eb; color: #4f46e5; }
 
 .kdHitTestResultContent {
   font-size: 13px; color: #374151; line-height: 1.6;
   margin-bottom: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kdHitTestResultContentCollapsed {
   display: -webkit-box;
   -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
@@ -413,6 +457,17 @@
   font-size: 12px; color: #374151;
 }
 
+.kdHitTestDocLink {
+  display: inline-flex; align-items: center;
+  cursor: pointer; color: #4f46e5;
+  transition: color 0.15s;
+}
+
+.kdHitTestDocLink:hover {
+  color: #4338ca;
+  text-decoration: underline;
+}
+
 .kdHitTestResultTags { display: flex; gap: 6px; }
 
 .kdHitTestTag {
@@ -421,3 +476,95 @@
 }
 
 .kdSpin { animation: kdSpin 0.8s linear infinite; }
+
+/* 分块详情模态框 */
+.kdChunkModal {
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 100;
+}
+
+.kdChunkModalBox {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+  width: 90%;
+  max-width: 700px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kdChunkModalHeader {
+  padding: 20px 24px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex; justify-content: space-between; align-items: flex-start;
+}
+
+.kdChunkModalTitle {
+  font-size: 16px; font-weight: 600; color: #171717; margin: 0;
+  display: flex; align-items: center; gap: 8px;
+}
+
+.kdChunkModalPos {
+  font-size: 12px; font-weight: 500; color: #dc2626;
+  padding: 2px 8px; background: #fee2e2; border-radius: 4px;
+}
+
+.kdChunkModalMeta {
+  display: flex; align-items: center; gap: 12px;
+  margin-top: 8px; font-size: 12px; color: #6b7280;
+}
+
+.kdChunkModalDoc {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: #4f46e5;
+}
+
+.kdChunkModalCount {
+  color: #9ca3af;
+}
+
+.kdChunkModalClose {
+  background: none; border: none; color: #9ca3af;
+  cursor: pointer; padding: 4px;
+  transition: color 0.15s;
+}
+
+.kdChunkModalClose:hover { color: #374151; }
+
+.kdChunkModalContent {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: #374151;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.kdChunkModalKeywords {
+  padding: 16px 24px;
+  border-top: 1px solid #f1f5f9;
+  background: #f9fafb;
+}
+
+.kdChunkModalKeywordsLabel {
+  font-size: 12px; font-weight: 600; color: #6b7280;
+  text-transform: uppercase; margin-bottom: 8px; display: block;
+}
+
+.kdChunkModalKeywordList {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+
+.kdChunkModalKeyword {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #eef2ff;
+  color: #4f46e5;
+}

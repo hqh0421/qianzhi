@@ -103,6 +103,10 @@ class ModelConfigService:
                     "baseUrl": item.base_url,
                     "fullUrl": item.is_full_url,
                     "apiKey": item.api_key,
+                    "temperature": item.temperature,
+                    "maxTokens": item.max_tokens,
+                    "contextWindow": item.context_window,
+                    "thinkingMode": item.thinking_mode,
                     "enabled": item.enabled,
                     "createdAt": item.created_at.isoformat(),
                 })
@@ -135,6 +139,8 @@ class ModelConfigService:
         temperature: float,
         max_tokens: int,
         tenant_id: str | None = None,
+        context_window: int = 128000,
+        thinking_mode: bool = False,
     ):
         await self._repo.clear_default_flags("llm", tenant_id)
         return await self._repo.create(
@@ -147,6 +153,8 @@ class ModelConfigService:
             api_key=normalize_api_key(api_key),
             temperature=temperature,
             max_tokens=max_tokens,
+            context_window=context_window,
+            thinking_mode=thinking_mode,
             is_default=True,
             enabled=True,
             tenant_id=tenant_id,
@@ -171,8 +179,10 @@ class ModelConfigService:
                     is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
                     model=item.model_id.strip(),
                     api_key=normalize_api_key(item.api_key or credential_api_key),
-                    temperature=0.7,
-                    max_tokens=80000,
+                    temperature=item.temperature,
+                    max_tokens=item.max_tokens,
+                    context_window=item.context_window,
+                    thinking_mode=item.thinking_mode,
                     is_default=is_default and item.enabled,
                     enabled=item.enabled,
                     tenant_id=tenant_id,

@@ -208,6 +208,15 @@ class KnowledgeRepository:
 
         return items, total
 
+    async def get_segment(self, segment_id: str, workspace_id: str) -> DocumentSegment | None:
+        """获取单个分段。"""
+        stmt = select(DocumentSegment).where(
+            DocumentSegment.id == segment_id,
+            DocumentSegment.workspace_id == workspace_id,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def update_segment_enabled(self, segment_id: str, workspace_id: str, enabled: bool) -> bool:
         stmt = (
             update(DocumentSegment)

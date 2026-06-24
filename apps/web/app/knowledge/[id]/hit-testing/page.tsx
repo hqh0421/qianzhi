@@ -5,7 +5,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import {
   ArrowLeft, Database, Search, Target, FileText,
-  CheckCircle2, XCircle, Loader2,
+  CheckCircle2, XCircle, Loader2, ChevronDown, ChevronUp,
 } from 'lucide-react'
 import './page.css'
 
@@ -20,6 +20,14 @@ interface RetrievalResult {
 interface QueryRecord {
   id: string; content: string; source: string; created_at: string; result_count: number;
 }
+interface ChunkDetail {
+  position: number;
+  content: string;
+  document_name: string;
+  document_id: string;
+  keywords: string[];
+  word_count: number;
+}
 
 export default function HitTestingPage() {
   const params = useParams()
@@ -33,6 +41,60 @@ export default function HitTestingPage() {
   const [searchMethod, setSearchMethod] = useState('hybrid_search')
   const [topK, setTopK] = useState(5)
   const [scoreThreshold, setScoreThreshold] = useState(0.0)
+
+  // 展开状态：记录哪个结果被展开
+  const [expandedResults, setExpandedResults] = useState<Set<number>>(new Set())
+
+  // 分块详情模态框
+  const [chunkDetail, setChunkDetail] = useState<ChunkDetail | null>(null)
+
+  // 切换结果展开/折叠
+  function toggleResult(index: number) {
+    setExpandedResults(prev => {
+      const next = new Set(prev)
+      if (next.has(index)) {
+        next.delete(index)
+      } else {
+        next.add(index)
+      }
+      return next
+    })
+  }
+
+  // 点击记录回显查询文本
+  function handleRecordClick(record: QueryRecord) {
+    setQuery(record.content)
+    // 滚动到查询框
+    const textarea = document.querySelector('.kdHitTestTextarea')
+    if (textarea) {
+      textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      ;(textarea as HTMLTextAreaElement).focus()
+    }
+  }
+
+  // 打开分块详情
+  function openChunkDetail(result: RetrievalResult, index: number) {
+    const keywords = result.metadata?.keywords || []
+    // 优先使用 source，如果没有则从 metadata 中获取其他可能的字段
+    const docName = result.document_name ||
+                    result.metadata?.source ||
+                    result.metadata?.document_name ||
+                    result.document_id ||
+                    '未知文档'
+    setChunkDetail({
+      position: index + 1,
+      content: result.content,
+      document_name: docName,
+      document_id: result.document_id,
+      keywords: Array.isArray(keywords) ? keywords : [],
+      word_count: result.content.length,
+    })
+  }
+
+  // 关闭分块详情
+  function closeChunkDetail() {
+    setChunkDetail(null)
+  }
 
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/knowledge/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d) } } catch {}
@@ -158,7 +220,7 @@ export default function HitTestingPage() {
                     <div className="kdRecordCol" style={{ width: 140 }}>时间</div>
                   </div>
                   {records.map(r => (
-                    <div key={r.id} className="kdRecordRow">
+                    <div key={r.id} className="kdRecordRow kdRecordRowClickable" onClick={() => handleRecordClick(r)}>
                       <div className="kdRecordCol" style={{ flex: 1, fontSize: 12 }}>
                         <span className="kdRecordQuery">{r.content}</span>
                       </div>
@@ -188,30 +250,80 @@ export default function HitTestingPage() {
               </div>
             ) : (
               <div className="kdHitTestResultsList">
-                {results.map((r, i) => (
-                  <div key={i} className="kdHitTestResultItem">
-                    <div className="kdHitTestResultHeader">
-                      <span className="kdHitTestResultChunk">段落 #{i + 1}</span>
-                      <span className="kdHitTestResultTokens">{r.content.length} 字符</span>
-                    </div>
-                    <div className="kdHitTestResultContent">{r.content}</div>
-                    <div className="kdHitTestResultMeta">
-                      <div className="kdHitTestResultSource">
-                        <FileText size={12} style={{ color: '#6366f1' }} />
-                        <span>{r.document_name}</span>
+                {results.map((r, i) => {
+                  const isExpanded = expandedResults.has(i)
+                  return (
+                    <div key={i} className="kdHitTestResultItem" onClick={() => openChunkDetail(r, i)} style={{ cursor: 'pointer' }}>
+                      <div className="kdHitTestResultHeader">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="kdHitTestResultChunk">段落 #{i + 1}</span>
+                          <span className="kdHitTestResultTokens">{r.content.length} 字符</span>
+                        </div>
+                        <button className="kdHitTestExpandBtn" onClick={(e) => { e.stopPropagation(); toggleResult(i) }}>
+                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
                       </div>
-                      <div className="kdHitTestResultTags">
-                        <span className="kdHitTestTag">工作区</span>
-                        {r.score > 0 && <span className="kdHitTestTag">分数: {r.score.toFixed(3)}</span>}
+                      <div className={`kdHitTestResultContent ${isExpanded ? '' : 'kdHitTestResultContentCollapsed'}`}>
+                        {r.content}
+                      </div>
+                      <div className="kdHitTestResultMeta">
+                        <div className="kdHitTestResultSource">
+                          <FileText size={12} style={{ color: '#6366f1' }} />
+                          <span className="kdHitTestDocLink">
+                            {r.document_name}
+                          </span>
+                        </div>
+                        <div className="kdHitTestResultTags">
+                          <span className="kdHitTestTag">工作区</span>
+                          {r.score > 0 && <span className="kdHitTestTag">分数: {r.score.toFixed(3)}</span>}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
         </div>
       </div>
+
+      {/* 分块详情模态框 */}
+      {chunkDetail && (
+        <div className="kdChunkModal" onClick={closeChunkDetail}>
+          <div className="kdChunkModalBox" onClick={e => e.stopPropagation()}>
+            <div className="kdChunkModalHeader">
+              <div>
+                <h3 className="kdChunkModalTitle">段落详情</h3>
+                <div className="kdChunkModalMeta">
+                  <span className="kdChunkModalDoc">
+                    <FileText size={12} />
+                    {chunkDetail.document_name}
+                  </span>
+                  <span className="kdChunkModalCount">{chunkDetail.word_count} 字符</span>
+                </div>
+              </div>
+              <button className="kdChunkModalClose" onClick={closeChunkDetail}>
+                <XCircle size={20} />
+              </button>
+            </div>
+
+            <div className="kdChunkModalContent">
+              {chunkDetail.content}
+            </div>
+
+            {chunkDetail.keywords && chunkDetail.keywords.length > 0 && (
+              <div className="kdChunkModalKeywords">
+                <span className="kdChunkModalKeywordsLabel">关键词</span>
+                <div className="kdChunkModalKeywordList">
+                  {chunkDetail.keywords.map((k, i) => (
+                    <span key={i} className="kdChunkModalKeyword">{k}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

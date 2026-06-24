@@ -112,7 +112,9 @@ class DocumentSegmentListResponse(BaseModel):
 
 
 class UpdateSegmentRequest(BaseModel):
-    enabled: bool
+    enabled: bool | None = None
+    content: str | None = None
+    keywords: list[str] | None = None
 
 
 # ── Retrieval ─────────────────────────────────────────────────────────

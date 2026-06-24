@@ -44,6 +44,8 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS is_full_url BOOLEAN NOT NULL DEFAULT false"))
         await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false"))
         await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000"))
+        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false"))
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS outputs JSONB NOT NULL DEFAULT '{}'::jsonb"))
         await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS data JSONB NOT NULL DEFAULT '{}'::jsonb"))

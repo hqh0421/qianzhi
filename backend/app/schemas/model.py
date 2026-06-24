@@ -24,6 +24,8 @@ class ModelConfigRequest(BaseSchema):
     api_key: str = Field(default="", max_length=500)
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_tokens: int = Field(default=80000, ge=1, le=128000)
+    context_window: int = Field(default=128000, ge=1, le=10000000)
+    thinking_mode: bool = Field(default=False)
 
 
 class ModelConfigResponse(BaseSchema):
@@ -39,6 +41,8 @@ class ModelConfigResponse(BaseSchema):
     api_key: str
     temperature: float
     max_tokens: int
+    context_window: int = 128000
+    thinking_mode: bool = False
     is_default: bool = False
     enabled: bool = True
 
@@ -51,6 +55,10 @@ class CatalogModelItem(BaseSchema):
     base_url: str = Field(default="", max_length=500, alias="baseUrl")
     is_full_url: bool | None = Field(default=None, alias="fullUrl")
     api_key: str = Field(default="", max_length=500, alias="apiKey")
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    max_tokens: int = Field(default=80000, ge=1, le=128000)
+    context_window: int = Field(default=128000, ge=1, le=10000000)
+    thinking_mode: bool = Field(default=False)
     enabled: bool = True
     created_at: str = Field(..., min_length=1, alias="createdAt")
 

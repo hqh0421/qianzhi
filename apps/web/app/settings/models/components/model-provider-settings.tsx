@@ -103,6 +103,10 @@ export default function ModelProviderSettings() {
       baseUrl: provider.credentialBaseUrl,
       fullUrl: provider.credentialFullUrl,
       apiKey: provider.credentialApiKey,
+      temperature: 0.7,
+      maxTokens: 80000,
+      contextWindow: 128000,
+      thinkingMode: false,
     })
   }
 
@@ -117,6 +121,10 @@ export default function ModelProviderSettings() {
       baseUrl: model.baseUrl || provider.credentialBaseUrl,
       fullUrl: model.fullUrl ?? provider.credentialFullUrl,
       apiKey: model.apiKey || provider.credentialApiKey,
+      temperature: model.temperature,
+      maxTokens: model.maxTokens,
+      contextWindow: model.contextWindow,
+      thinkingMode: model.thinkingMode,
     })
   }
 
@@ -177,6 +185,10 @@ export default function ModelProviderSettings() {
                   baseUrl: normalizedBaseUrl,
                   fullUrl: normalizedFullUrl,
                   apiKey: normalizedApiKey,
+                  temperature: modelForm.temperature,
+                  maxTokens: modelForm.maxTokens,
+                  contextWindow: modelForm.contextWindow,
+                  thinkingMode: modelForm.thinkingMode,
                 }
               : model,
           ),
@@ -194,6 +206,10 @@ export default function ModelProviderSettings() {
             baseUrl: normalizedBaseUrl,
             fullUrl: normalizedFullUrl,
             apiKey: normalizedApiKey,
+            temperature: modelForm.temperature,
+            maxTokens: modelForm.maxTokens,
+            contextWindow: modelForm.contextWindow,
+            thinkingMode: modelForm.thinkingMode,
             enabled: true,
             createdAt: new Date().toISOString(),
           },
