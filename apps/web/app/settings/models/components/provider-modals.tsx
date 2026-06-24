@@ -11,6 +11,10 @@ export type ModelFormState = {
   baseUrl: string
   fullUrl: boolean
   apiKey: string
+  temperature: number
+  maxTokens: number
+  contextWindow: number
+  thinkingMode: boolean
 }
 
 export type CredentialFormState = {
@@ -102,6 +106,55 @@ export function ModelConfigModal({
               placeholder="sk-..."
               type="password"
             />
+          </label>
+
+          <div className="paramSection">
+            <span className="paramSectionTitle">运行参数</span>
+          </div>
+          <label>
+            <span>温度 (Temperature)</span>
+            <input
+              type="number"
+              min={0}
+              max={2}
+              step={0.1}
+              value={form.temperature}
+              onChange={event => onChange({ ...form, temperature: Number(event.target.value) })}
+            />
+            <small className="fieldHint">控制输出随机性，0 为确定性最高，2 为最高随机性。推荐 0.7。</small>
+          </label>
+          <label>
+            <span>最大输出 Token</span>
+            <input
+              type="number"
+              min={1}
+              max={128000}
+              step={1000}
+              value={form.maxTokens}
+              onChange={event => onChange({ ...form, maxTokens: Number(event.target.value) })}
+            />
+            <small className="fieldHint">模型单次回复的最大 Token 数。</small>
+          </label>
+          <label>
+            <span>上下文窗口 (Context Window)</span>
+            <input
+              type="number"
+              min={1}
+              max={10000000}
+              step={1000}
+              value={form.contextWindow}
+              onChange={event => onChange({ ...form, contextWindow: Number(event.target.value) })}
+            />
+            <small className="fieldHint">模型支持的最大上下文 Token 数，用于运行时预算估算。</small>
+          </label>
+          <label className="checkboxField">
+            <input
+              checked={form.thinkingMode}
+              onChange={event => onChange({ ...form, thinkingMode: event.target.checked })}
+              type="checkbox"
+            />
+            <span>启用 Thinking 模式（思维链推理）</span>
+            <small className="fieldHint">启用后模型会进行内部推理再回复，适合复杂推理任务。部分模型（如 Qwen3）会自动启用。</small>
           </label>
         </div>
 

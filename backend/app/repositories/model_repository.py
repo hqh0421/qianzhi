@@ -72,6 +72,8 @@ class ModelConfigRepository:
         is_default: bool,
         enabled: bool,
         tenant_id: str | None = None,
+        context_window: int = 128000,
+        thinking_mode: bool = False,
     ) -> ModelConfig:
         config = ModelConfig(
             id=str(uuid.uuid4()),
@@ -84,6 +86,8 @@ class ModelConfigRepository:
             api_key=api_key,
             temperature=temperature,
             max_tokens=max_tokens,
+            context_window=context_window,
+            thinking_mode=thinking_mode,
             is_default=is_default,
             enabled=enabled,
             tenant_id=tenant_id,

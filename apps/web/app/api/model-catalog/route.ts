@@ -14,6 +14,10 @@ const modelSchema = z.object({
   baseUrl: z.string(),
   fullUrl: z.boolean().nullable().optional(),
   apiKey: z.string(),
+  temperature: z.number().min(0).max(2).default(0.7),
+  maxTokens: z.number().min(1).max(128000).default(80000),
+  contextWindow: z.number().min(1).max(10000000).default(128000),
+  thinkingMode: z.boolean().default(false),
   enabled: z.boolean(),
   createdAt: z.string().min(1),
 })

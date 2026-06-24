@@ -76,6 +76,12 @@ export default function ProviderCard({
                 <small>{model.baseUrl || provider.credentialBaseUrl}</small>
                 <div className="inheritHint">{(model.fullUrl ?? provider.credentialFullUrl) ? '完整地址模式' : '根地址补全模式'}</div>
                 {!model.apiKey ? <div className="inheritHint">当前继承供应商凭据</div> : null}
+                <div className="modelParamRow">
+                  <span title="温度">Temp: {model.temperature}</span>
+                  <span title="最大输出 Token">MaxTok: {model.maxTokens}</span>
+                  <span title="上下文窗口">Ctx: {model.contextWindow}</span>
+                  {model.thinkingMode ? <span className="thinkingBadge" title="Thinking 模式已启用">Think</span> : null}
+                </div>
                 {testResults?.[model.id] && testingModelId !== model.id ? (
                   <div className={`testFeedback ${testResults[model.id].ok ? 'success' : 'error'}`}>{testResults[model.id].message}</div>
                 ) : null}

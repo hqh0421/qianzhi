@@ -176,6 +176,42 @@ def _find_node(workflow: dict[str, Any], node_id: str) -> dict[str, Any] | None:
     return None
 
 
+def _normalize_start_variables_config(config: dict[str, Any]) -> dict[str, Any]:
+    variables = config.get("variables")
+    if not isinstance(variables, list):
+        return config
+
+    normalized_variables: list[dict[str, Any]] = []
+    changed = False
+    for item in variables:
+        if not isinstance(item, dict):
+            normalized_variables.append(item)
+            continue
+        next_item = dict(item)
+        if next_item.get("type") == "select" and isinstance(next_item.get("options"), list):
+            raw_options = next_item["options"]
+            compact_options: list[str] = []
+            for option in raw_options:
+                if isinstance(option, str):
+                    compact_options.append(option)
+                elif isinstance(option, dict):
+                    value = option.get("value")
+                    label = option.get("label")
+                    if isinstance(value, str) and value.strip():
+                        compact_options.append(value.strip())
+                    elif isinstance(label, str) and label.strip():
+                        compact_options.append(label.strip())
+            if compact_options and compact_options != raw_options:
+                next_item["options"] = compact_options
+                changed = True
+        normalized_variables.append(next_item)
+
+    if changed:
+        logger.info("Normalized start variables config: compacted select options to string array")
+        return {**config, "variables": normalized_variables}
+    return config
+
+
 def _validate_workflow_definition(workflow: dict[str, Any]) -> None:
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
@@ -233,6 +269,8 @@ def _create_block_from_params(
 
     # 构建 config（兼容 inputs 和 config 两种写法）
     config = dict(params.get("inputs") or params.get("config") or {})
+    if node_type == "start":
+        config = _normalize_start_variables_config(config)
 
     node: dict[str, Any] = {
         "id": block_id,
@@ -456,6 +494,8 @@ def _handle_edit(
     # 更新 inputs/config → node config（兼容两种写法）
     inputs = params.get("inputs") or params.get("config")
     if inputs is not None:
+        if node.get("type") == "start" and isinstance(inputs, dict):
+            inputs = _normalize_start_variables_config(inputs)
         merge = params.get("merge", True)
         if merge:
             node["config"] = {**(node.get("config") or {}), **inputs}
@@ -797,8 +837,37 @@ def _lenient_json_loads(text: str) -> Any:
     except (ValueError, TypeError):
         pass
 
+    def _close_fragment(fragment: str) -> Any:
+        stack = []
+        in_string = False
+        escape_next = False
+        for ch in fragment:
+            if escape_next:
+                escape_next = False
+                continue
+            if ch == '\\' and in_string:
+                escape_next = True
+                continue
+            if ch == '"' and not escape_next:
+                in_string = not in_string
+                continue
+            if not in_string:
+                if ch in ('{', '['):
+                    stack.append(ch)
+                elif ch == '}' and stack and stack[-1] == '{':
+                    stack.pop()
+                elif ch == ']' and stack and stack[-1] == '[':
+                    stack.pop()
+
+        suffix = ''
+        if in_string:
+            suffix += '"'
+        for bracket in reversed(stack):
+            suffix += '}' if bracket == '{' else ']'
+        attempt = fragment + suffix
+        return _json.loads(attempt), suffix
+
     # 3. 逐字符补全未闭合的括号和引号
-    # 统计未闭合的括号
     stack = []
     in_string = False
     escape_next = False
@@ -820,23 +889,41 @@ def _lenient_json_loads(text: str) -> Any:
             elif ch == ']' and stack and stack[-1] == '[':
                 stack.pop()
 
-    # 如果在字符串中被截断，先关闭字符串
-    suffix = ''
-    if in_string:
-        suffix += '"'
-
-    # 补全未闭合的括号（反向闭合）
-    for bracket in reversed(stack):
-        suffix += '}' if bracket == '{' else ']'
-
+    suffix = ('"' if in_string else '') + ''.join('}' if bracket == '{' else ']' for bracket in reversed(stack))
     if suffix:
-        attempt = text + suffix
         try:
-            result = _json.loads(attempt)
-            logger.warning("_lenient_json_loads: bracket-fix OK, added suffix=%r", suffix)
+            result, added_suffix = _close_fragment(text)
+            logger.warning("_lenient_json_loads: bracket-fix OK, added suffix=%r", added_suffix)
             return result
         except (ValueError, TypeError):
             pass
+
+    # 4. 针对尾部损坏/截断：回退到报错位置前最后一个安全分隔符，再补全括号
+    try:
+        _json.loads(text)
+    except _json.JSONDecodeError as exc:
+        if exc.pos and exc.pos < len(text):
+            prefix = text[:exc.pos]
+            candidates: list[str] = []
+            for sep in [',', '{', '[']:
+                idx = prefix.rfind(sep)
+                if idx > 0:
+                    candidate = prefix[:idx]
+                    candidate = candidate.rstrip(', \r\n\t')
+                    if candidate:
+                        candidates.append(candidate)
+            for candidate in candidates:
+                try:
+                    result, added_suffix = _close_fragment(candidate)
+                    logger.warning(
+                        "_lenient_json_loads: truncation-recovery OK, errorPos=%d trimmedChars=%d added suffix=%r",
+                        exc.pos,
+                        len(text) - len(candidate),
+                        added_suffix,
+                    )
+                    return result
+                except (ValueError, TypeError):
+                    continue
 
     logger.warning("_lenient_json_loads: all attempts failed, input=%s", repr(text)[:300])
     return text  # 返回原始字符串，让上层处理

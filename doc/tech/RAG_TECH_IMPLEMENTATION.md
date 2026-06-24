@@ -127,6 +127,26 @@ class ChildDocument(BaseModel):
     metadata: dict[str, Any] = {}
 ```
 
+### 2.5 混合文档解析新需求
+
+新的知识库需求不是单纯“支持 DOC/DOCX 上传”，而是要高精度解析混合文档，尤其是同时包含文字、表格、图片的 Word/PDF/扫描件。
+
+典型输入：
+
+- 正文 + 表格 + 内嵌图片 + 页眉页脚的 DOCX
+- 含截图、流程图、统计图的 PDF
+- 扫描版合同、财报、制度文档
+- 表格跨页、合并单元格、标题层级复杂的长文档
+
+如果仍按“纯文本抽取”处理，会有 4 类明显问题：
+
+1. 阅读顺序错乱：多栏、浮动元素、页眉页脚污染正文。
+2. 表格结构丢失：只能召回文本，不能准确回答单元格关系。
+3. 图片语义缺失：图表、截图、流程图无法进入索引。
+4. Chunk 边界错误：切分发生在字符串层，不是语义块/版面块层。
+
+因此需要把该能力定义为“文档理解 + 结构化抽取 + 多模态索引”，而不是继续给现有提取器打补丁。
+
 ## 3. 索引构建管线
 
 ### 3.1 索引处理器架构
@@ -629,6 +649,48 @@ class AttachmentDocument(BaseModel):
 - 多模态向量化（支持图片和文本联合检索）
 - 文件引用管理（`build_file_reference`）
 
+### 11.3 对混合文档解析的启发
+
+结合 `reference-projects/dify` 和 `reference-projects/sim`，可以得出一个比较明确的判断：
+
+#### Sim
+
+- Sim 知识库文档已支持 PDF、DOC/DOCX、XLS/XLSX、PPT/PPTX、CSV 等上传。
+- Sim 文档明确写了 PDF OCR，支持配置 Azure OCR 或 Mistral OCR 处理扫描件和混合内容 PDF。
+- 但本地实现 `apps/sim/lib/copilot/tools/server/files/doc-extract.ts` 仍以 `pdfplumber / python-docx / openpyxl / python-pptx` 的文本与表格提取为主。
+
+结论：Sim 更像“知识库产品能力 + OCR 服务接入”，不是完整的高保真文档理解引擎。
+
+#### Dify
+
+- `word_extractor.py` 已经支持 DOCX 文本、表格、图片抽取。
+- `paragraph_index_processor.py` 已经支持 `AttachmentDocument`、`attachments`、`create_multimodal()`。
+- 当数据集开启 `is_multimodal` 且模型支持 vision 时，Dify 可以对图片做多模态向量化，并把图片一起送入 summary 生成链路。
+
+结论：Dify 已把“文档中的图片”接入索引和摘要链路，但核心仍是“文本提取 + 附件增强”，并不是完整的版面理解平台。
+
+#### 市面可选方案
+
+按技术路线分 3 类：
+
+1. 云文档智能服务
+   - Azure Document Intelligence
+   - Google Document AI
+   - AWS Textract
+2. 开源文档理解引擎
+   - Docling
+   - MinerU
+   - Unstructured
+3. SaaS/API 解析服务
+   - LlamaParse
+   - Mistral OCR / Parse 类能力
+   - Reducto 等
+
+综合判断：
+
+- 想快速上线，可以走“高精度外部解析 + 我们自己的索引管线”。
+- 想沉淀长期能力，需要建设统一文档解析层，保留版面、表格、图片和阅读顺序。
+
 ## 12. 知识库工具集成
 
 Dify 将知识库检索封装为 Agent 工具：
@@ -697,13 +759,19 @@ Extract → Clean → Split → Embed → Store → Retrieve → PostProcess
 
 | 模块 | MVP 方案 | 说明 |
 | :--- | :--- | :--- |
-| 文档提取 | 支持 PDF/TXT/Markdown | 覆盖最常用格式 |
+| 文档提取 | 轻量提取器 + 高精度混合文档解析层 | 普通文本走轻量链路，复杂文档走高级解析 |
 | 文本切分 | RecursiveCharacterTextSplitter | 递归字符切分 |
 | 嵌入模型 | OpenAI 兼容 API | 复用现有 Provider 抽象 |
 | 向量存储 | PgVector / Qdrant | 优先 PgVector（已有 PostgreSQL） |
 | 关键词检索 | PostgreSQL 全文检索 | 利用 PG tsvector |
 | 检索方法 | 语义检索 + 混合检索 | 支持向量+全文 |
 | 重排 | 分数阈值过滤 | MVP 暂不引入重排模型 |
+
+补充说明：
+
+- 简单文档：TXT / Markdown / 结构简单的 Office 文档，继续走现有轻量提取器。
+- 复杂文档：图片、表格、扫描件占比较高的 PDF/DOCX，走高精度解析链路。
+- 目标不是所有文档都走重解析，而是按复杂度和文件类型路由。
 
 ### 16.2 技术选型
 
@@ -714,6 +782,13 @@ Extract → Clean → Split → Embed → Store → Retrieve → PostProcess
 | 分词器 | Jieba（中文） | PG 内置分词 |
 | 异步任务 | Celery + Redis | 已有基础设施 |
 | 文件存储 | 本地存储 / S3 | 已有基础设施 |
+| 高精度解析引擎 | **Docling / MinerU** | Unstructured, Azure Document Intelligence |
+
+高精度解析选型建议：
+
+1. 主线优先评估 `Docling` 与 `MinerU`
+2. `Unstructured` 作为通用兜底解析器
+3. `Azure Document Intelligence` 作为云侧高精度兜底
 
 ### 16.3 数据表设计
 
@@ -772,6 +847,11 @@ backend/app/core/rag/
 ├── extractor/              # 文档提取器
 │   ├── __init__.py
 │   ├── base.py            # 抽象基类
+│   ├── advanced_parser/   # 高精度混合文档解析层
+│   │   ├── parser_base.py
+│   │   ├── docling_parser.py
+│   │   ├── mineru_parser.py
+│   │   └── unstructured_parser.py
 │   ├── pdf_extractor.py
 │   ├── text_extractor.py
 │   ├── markdown_extractor.py
@@ -799,12 +879,33 @@ backend/app/core/rag/
 ├── entities/               # 实体定义
 │   ├── __init__.py
 │   ├── document.py
+│   ├── parsed_block.py
 │   ├── retrieval_config.py
 │   └── processing_config.py
+├── multimodal/
+│   ├── __init__.py
+│   └── vision_summarizer.py
 └── pipeline/               # 管线编排
     ├── __init__.py
     ├── index_pipeline.py
     └── retrieval_pipeline.py
+```
+
+建议新增统一中间表示：
+
+```python
+class ParsedBlock(BaseModel):
+    block_id: str
+    block_type: str          # title / paragraph / table / figure / caption ...
+    text: str | None = None
+    markdown: str | None = None
+    html: str | None = None
+    page: int | None = None
+    bbox: list[float] | None = None
+    reading_order: int = 0
+    parent_block_id: str | None = None
+    asset_id: str | None = None
+    metadata: dict[str, Any] = {}
 ```
 
 ### 16.5 API 设计
@@ -838,10 +939,12 @@ PUT    /api/v1/knowledge-bases/{id}/segments/{segId} # 更新片段（启用/禁
 | | - 文档提取器（PDF/TXT/MD） | |
 | | - 文本切分器 | |
 | | - 嵌入模型集成 | |
+| | - 高精度解析接口抽象（parser route） | |
 | **第二阶段** | 存储与检索 | P0 |
 | | - PgVector 向量存储 | |
 | | - PG 全文检索 | |
 | | - 检索服务 API | |
+| | - 表格 / 图片 / 正文分类索引 | |
 | **第三阶段** | 工作流集成 | P1 |
 | | - 知识库检索节点 | |
 | | - 检索结果注入 LLM | |
@@ -849,7 +952,16 @@ PUT    /api/v1/knowledge-bases/{id}/segments/{segId} # 更新片段（启用/禁
 | **第四阶段** | 增强能力 | P2 |
 | | - 重排模型 | |
 | | - 多模态支持 | |
+| | - 视觉摘要（figure/image summary） | |
 | | - 更多文档格式 | |
+
+建议将混合文档解析拆成单独专项：
+
+1. P0：接入一个高精度 parser，先打通复杂 PDF/DOCX 的结构化输出
+2. P0：表格保留 `html + plain_text` 双表达
+3. P0：图片保留文件引用，并生成 `vision_summary`
+4. P1：按 `title/paragraph/table/figure` 做 block-aware chunking
+5. P1：前端展示检索命中的块类型，而不是只显示纯文本片段
 
 ### 16.7 与现有架构集成
 
@@ -895,10 +1007,16 @@ vectors = await embedding.embed_documents(texts)
 | 索引类型 | 段落/QA/父子 | MVP 段落索引 |
 | 检索方法 | 语义/全文/混合/关键词 | 语义+混合 |
 | 重排 | 模型重排 + 加权分数 | MVP 仅分数阈值 |
-| 多模态 | 支持图片嵌入 | 暂不支持 |
+| 多模态 | 支持图片嵌入 + 图片参与摘要 | 目标支持图片、表格、正文的结构化索引 |
 | 外部知识库 | 支持 | 暂不支持 |
 | 异步索引 | Celery 任务 | Celery 任务（已有） |
 | 前端知识库管理 | 完整知识库工作台 | 简化版管理 |
+
+补充判断：
+
+- Sim：更偏产品级知识库 + OCR 服务接入
+- Dify：更偏成熟 RAG 管线 + 多模态增强
+- 千智下一步重点：不是单纯补格式支持，而是补“混合文档理解层”
 
 ## 18. 参考资料
 
@@ -938,9 +1056,13 @@ vectors = await embedding.embed_documents(texts)
 
 | 需求 | 优先级 | 说明 |
 | :--- | :--- | :--- |
+| 混合文档高精度解析层 | P0 | 为 DOCX/PDF/扫描件输出结构化 `ParsedBlock`，不再只返回纯文本 |
+| 表格结构保真索引 | P0 | 表格至少保留 `html + text` 双表达，避免结构丢失 |
+| 图片语义索引 | P0 | 提取图片附件并生成 `vision_summary`，进入检索与摘要链路 |
 | 原始文件回溯接口 | P0 | 基于 `knowledge_documents.path` 从 MinIO 读取原始文件 |
 | 查询日志 | P1 | 写入 `knowledge_queries` |
 | 自定义切分规则 | P1 | 接入 `knowledge_process_rules` |
+| 结构感知切分 | P1 | 基于标题、段落、表格、图片块做 block-aware chunking |
 | rerank | P1 | 检索后接入 rerank 模型 |
 | 统一向量总表 | P1 | 替代当前 `rag_vectors_{kb_id}` 动态表 |
 | 统一关键词总表 | P1 | 替代当前按知识库拆分的关键词表 |

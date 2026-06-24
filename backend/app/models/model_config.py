@@ -18,6 +18,8 @@ class ModelConfig(UUIDMixin, TimestampMixin, Base):
     api_key: Mapped[str] = mapped_column(String(500), default="")
     temperature: Mapped[float] = mapped_column(Float, default=0.7)
     max_tokens: Mapped[int] = mapped_column(Integer, default=80000)
+    context_window: Mapped[int] = mapped_column(Integer, default=128000)
+    thinking_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)

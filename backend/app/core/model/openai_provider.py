@@ -46,7 +46,8 @@ class OpenAICompatibleProvider:
         }
         if tools:
             payload["tools"] = tools
-            payload["tool_choice"] = "required"
+            # Qwen3 thinking mode 不支持 tool_choice: "required"，用 "auto" 兼容所有模型
+            payload["tool_choice"] = "auto"
 
         logger.info(
             "OpenAI-compatible call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s",
