@@ -48,7 +48,7 @@ export async function generateWorkflow(prompt: string, modelConfig: ModelConfig)
               '- variable: config={name:"变量名", value:"值"}',
               '- calculator: config={expression:"数学表达式，如2+3*4"}',
               '- datetime: config={format:"%Y-%m-%d %H:%M:%S", timezone:"utc/beijing"}',
-              '- output/end: config={template:"输出模板，支持{{variable}}"}',
+              '- output/end: config={outputs:[{variable:"result", value:"{{llm.output}}"}]}',
               '',
               '如果用户需求涉及日期时间、数学计算、字符串处理等，优先使用 code 节点并写好 Python 代码。',
               '如果用户提到定时、邮件、API、知识库、条件判断，请优先使用对应节点。'

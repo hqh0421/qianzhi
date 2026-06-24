@@ -1,640 +1,797 @@
-# 千智工作流节点体系梳理
+# 千智工作流工具技术文档
 
-版本：v0.2  
+版本：v0.3  
 日期：2026-06-23  
+用途：替代原“节点体系梳理”，统一记录工作流里的能力来源、注册方式、运行边界与参考实现。  
+
 对照来源：
 
 - `reference-projects/sim/apps/sim/blocks/registry.ts`
-- `reference-projects/sim/apps/sim/blocks/types.ts`
-- `reference-projects/sim/packages/workflow-types/src/blocks.ts`
-- `reference-projects/dify/web/app/components/workflow/types.ts`
-- `apps/web/blocks/registry.ts`
-- `apps/web/lib/plugins.ts`
+- `reference-projects/sim/apps/sim/tools/registry.ts`
+- `reference-projects/sim/apps/sim/lib/copilot/chat/workspace-context.ts`
+- `reference-projects/sim/apps/sim/lib/workflows/custom-tools/operations.ts`
+- `reference-projects/sim/apps/sim/lib/workflows/skills/operations.ts`
+- `reference-projects/sim/apps/sim/lib/mcp/workflow-tool-schema.ts`
+- `reference-projects/sim/apps/sim/lib/mcp/orchestration/workflow-mcp-lifecycle.ts`
+- `reference-projects/dify/api/core/workflow/node_factory.py`
+- `reference-projects/dify/api/core/workflow/node_runtime.py`
+- `reference-projects/dify/web/app/components/workflow/nodes/components.ts`
+- `backend/app/core/nodes/catalog.py`
+- `backend/app/core/agent/tools/edit_workflow.py`
 
-## 一、这次梳理的目标
+## 一、文档目标
 
-这份文档不再把“当前前端已经注册过的所有节点”直接当成产品节点规划，而是把三个层面分开：
+这份文档不再以“节点清单”为中心，而是以“工具能力如何进入工作流”作为中心问题，回答四件事：
 
-1. `Sim / Dify` 现有代码里，真实有哪些节点形态。
-2. 千智现阶段为了覆盖大部分通用业务流程，最应该先稳定哪一组节点。
-3. 哪些能力不应该继续内建成核心节点，而应该转成插件化扩展。
+1. 工作流里的能力来源有哪些。
+2. 每类能力是静态注册还是动态发现。
+3. `sim` 和 `dify` 如何处理用户新增的 `skill`、`custom tool`、`MCP` 工具。
+4. 千智后续应如何把“节点库”收敛成“核心节点 + 动态工具生态”。
 
-核心原则：
+一句话结论：
 
-- 触发器要独立成一层，不再混在普通节点里理解。
-- 核心节点控制在“能覆盖大部分通用场景”的规模，不追求一开始做大而全。
-- 外部系统、通知、垂直工具优先走插件化，而不是继续往核心节点注册表里堆。
-- 前端节点库、Copilot 节点目录、后端 NodeRegistry、运行时 handler，后续都应围绕同一份节点定义收敛。
-
----
-
-## 二、Sim 与 Dify 的节点体系差异
-
-### 1. Sim 的特点
-
-Sim 不是简单的“固定十几个工作流节点”，而是明显分成三层：
-
-- `triggers`
-  - 如 `starter`、`manual_trigger`、`start_trigger`、`input_trigger`、`chat_trigger`、`api_trigger`、`schedule`、`generic_webhook`
-- `blocks`
-  - 如 `agent`、`api`、`knowledge`、`loops`、`parallel_ai`、`response`
-- `tools`
-  - 如 `slack`、`gmail`、各类业务工具、MCP 工具、知识库工具、文件工具
-
-Sim 的关键不是“块很多”，而是它把这三类能力拆开了：
-
-- 触发器负责“怎么进来”
-- 核心块负责“流程怎么跑”
-- 工具负责“连接什么外部能力”
-
-这套拆法更适合千智后续演进，因为它天然支持：
-
-- 画布里保留少量核心节点
-- 外部能力以工具/插件持续扩展
-- Copilot 通过 catalog 理解哪些是核心块，哪些是外部工具
-
-### 2. Dify 的特点
-
-Dify 的工作流节点更收敛，重点是“AI 编排工作流”而不是“全量自动化平台”。
-
-从 `BlockEnum` 看，Dify 当前主工作流节点可归纳为：
-
-- 触发入口
-  - `start`
-  - `trigger-schedule`
-  - `trigger-webhook`
-  - `trigger-plugin`
-- 输出节点
-  - `end`
-  - `answer`
-- AI 核心
-  - `llm`
-  - `agent`
-  - `knowledge-retrieval`
-  - `question-classifier`
-  - `parameter-extractor`
-- 逻辑控制
-  - `if-else`
-  - `iteration`
-  - `loop`
-  - `human-input`
-- 数据处理 / 集成
-  - `code`
-  - `template-transform`
-  - `http-request`
-  - `variable-assigner`
-  - `variable-aggregator`
-  - `tool`
-  - `list-operator`
-  - `document-extractor`
-- RAG / 数据集相关专用块
-  - `datasource`
-  - `knowledge-index`
-
-Dify 的启发非常明确：
-
-- 触发器已经不是只有一个 `start`，而是“开始节点 + 外部触发器”并存。
-- 通用场景并不需要太多节点，关键是把 AI 主链路做深。
-- 知识库、参数提取、分类器、变量聚合，这些都是非常实用的中层节点。
-
-### 3. 对千智的直接结论
-
-千智后续不应该简单照抄 Sim 的“大而全”，也不应该只照抄 Dify 的“AI 编排”。
-
-更合适的方向是：
-
-- 节点体系结构参考 `Sim`
-  - 触发器、核心节点、插件能力分层
-- 核心节点集合参考 `Dify`
-  - 保持收敛，先把高频节点做深做稳
-- 面向企业场景补齐千智自己的节点
-  - 企业微信、邮件、HTTP、知识库、代码、表单输入、审批/人工介入
+- `sim` 和 `dify` 都不是“所有节点都动态注册”。
+- 两者的共同模式都是“固定节点壳 + 动态能力源”。
+- 千智不应继续把所有外部能力做成新的核心节点类型，而应把它们收敛到统一工具体系。
 
 ---
 
-## 三、推荐的节点分层
+## 二、工具能力分层
 
-现阶段建议把节点体系分成 5 层来管理，而不是继续按“有没有注册过”来堆列表。
+建议把工作流能力分成 4 层。
 
-### 1. 触发器
+### 1. 内置核心节点
 
-负责定义流程从哪里开始。
+这是流程骨架，必须由产品自己维护。
 
-推荐节点：
+典型类型：
 
 - `starter`
 - `webhook`
-- `schedule`
+- `llm`
+- `agent`
+- `knowledge`
+- `condition`
+- `template`
+- `variable`
+- `json`
+- `list`
+- `code`
+- `end`
+
+特点：
+
+- 画布上有固定节点壳。
+- 前端配置面板和后端执行器都要长期维护。
+- Copilot 必须稳定理解其 schema。
+
+### 2. 内置工具节点
+
+这是“统一外部能力入口”，而不是每个系统一个核心节点。
+
+典型类型：
+
+- `tool`
+- `api`
+- 后续可扩到 `trigger-plugin`
+
+特点：
+
+- 节点壳是静态的。
+- 节点内部挂载的 provider / tool / 参数 schema 可以动态变化。
+
+### 3. Workspace 级动态工具
+
+这是用户或工作区管理员新增的能力，通常存在数据库中。
+
+典型来源：
+
+- `custom tool`
+- `skill`
+- 工作区级凭据绑定后的 provider 能力
+
+特点：
+
+- 不是新增一个新的节点类型。
+- 而是让已有的 `tool` / `agent` / Copilot 在当前 workspace 内感知到新能力。
+
+### 4. MCP 工具 / 外部协议工具
+
+这是通过统一协议接入的能力层。
+
+典型来源：
+
+- 外部 MCP server 暴露的 tools
+- 把工作流自身发布成 MCP tool
+
+特点：
+
+- schema 动态发现。
+- 权限、预算、缓存、同步要单独治理。
+
+---
+
+## 三、内置节点对照
+
+这一节只看“平台自带、承担流程语义”的节点，不把 Gmail、Slack、Notion 这类集成型工具块混进来。
+
+先给一个判断标准：
+
+- 如果它定义的是流程骨架、分支、循环、结束、LLM 推理、变量传递，这属于内置节点。
+- 如果它本质上是在调用某个外部系统能力，即使在画布上表现成 block，也更适合归到工具能力层。
+
+### 3.1 千智当前内置节点
+
+千智当前后端节点目录在 `backend/app/core/nodes/catalog.py`，已经明确写死了一批内置节点。
+
+按能力可分为：
+
+1. 触发入口
+- `starter`
+- `webhook`
+
+2. AI 推理
+- `llm`
+- `agent`
+- `classifier`
+- `param-extract`
+
+3. 流程控制
+- `condition`
+- `loop`
+- `iteration`
+- `parallel`
+- `error`
+- `end`
+
+4. 数据与转换
+- `template`
+- `code`
+- `variable`
+- `var-agg`
+- `datetime`
+- `calculator`
+
+5. 外部能力入口
+- `http`
+- `tool`
+
+这里最重要的一点是：
+
+- 千智现在其实已经把 `http`、`tool` 单独抽成统一入口了。
+- 这个方向是对的，后面不应该再把每个外部系统都做成新的核心 node type。
+
+补充说明：
+
+- 当前代码里的开始节点已统一收敛为 `start`。
+- 这里保留“开始节点”这个语义描述，但后续技术实现和注册逻辑都应以 `start` 为准。
+
+### 3.2 Dify 的内置节点
+
+`Dify` 前端固定 node 壳映射在 `reference-projects/dify/web/app/components/workflow/nodes/components.ts`，可视为它当前主工作流支持的内置节点集合。
+
+按能力可分为：
+
+1. 触发入口
+- `start`
+- `trigger-schedule`
+- `trigger-webhook`
 - `trigger-plugin`
 
-说明：
+2. 输出终点
+- `end`
+- `answer`
 
-- `starter` 用于手动调试、表单输入、Copilot 生成后的默认入口。
-- `webhook` 用于外部系统推送。
-- `schedule` 用于定时任务。
-- `trigger-plugin` 用于后续插件化触发器，比如企微消息、邮箱事件、第三方业务事件。
-
-### 2. 核心 AI
-
-负责 AI 生成、推理、检索、结构化理解。
-
-推荐节点：
-
+3. AI 推理
 - `llm`
 - `agent`
-- `knowledge`
-- `classifier`
-- `param-extract`
+- `knowledge-retrieval`
+- `question-classifier`
+- `parameter-extractor`
+- `document-extractor`
 
-说明：
-
-- `llm` 是最基础、最高频节点。
-- `agent` 是更高阶的工具编排节点，但必须控制好可用工具集合。
-- `knowledge` 是企业知识库问答、文档摘要、检索增强的核心。
-- `classifier` 很适合意图分流、工单分派、命中不同流程。
-- `param-extract` 很适合从自然语言里提取结构化字段。
-
-### 3. 逻辑控制
-
-负责流程路由与控制流。
-
-推荐节点：
-
-- `end`
-- `condition`
-- `loop`
+4. 流程控制
+- `if-else`
 - `iteration`
-- `parallel`
-- `error`
-- `subflow`
-
-说明：
-
-- `end` 是统一出口，不建议一个流程没有明确输出节点。
-- `condition` / `classifier` 的职责要分开：
-  - `condition` 偏规则判断
-  - `classifier` 偏模型分类
-- `loop` / `iteration` 适合批量处理数据。
-- `parallel` 用于多分支并发。
-- `error` 用于降级和补偿链路。
-- `subflow` 适合复用公共流程，但可以放到后续阶段。
-
-### 4. 数据处理
-
-负责输入整理、变量转换、格式组装。
-
-推荐节点：
-
-- `template`
-- `variable`
-- `var-agg`
-- `json`
-- `list`
-- `datetime`
-- `code`
-- `input`
-
-说明：
-
-- `template` 是最轻量的文本拼装能力。
-- `variable` / `var-agg` 解决流程状态管理问题。
-- `json` / `list` 是结构化处理刚需。
-- `datetime` 是大量企业流程里的高频辅助节点。
-- `code` 应保留，但必须放在受控沙箱里。
-- `input` 代表表单输入 / 人工输入 / 手动变量补充，适合对照 Dify 的 `human-input`。
-
-### 5. 集成与通知
-
-这层建议尽量插件化，不再把所有外部系统都做成“核心节点”。
-
-推荐节点：
-
-- `api`
-- `tool`
-- `email`
-- `wecom`
-- `slack`
-
-后续插件扩展：
-
-- `feishu`
-- `discord`
-- `sms`
-- `database`
-- `browser`
-- `mcp-tool`
-- 行业专用工具
-
----
-
-## 四、千智现阶段建议的“通用场景基线节点包”
-
-这个基线的目标不是覆盖全部场景，而是覆盖大多数通用企业流程：
-
-- 表单/人工输入
-- 定时触发
-- Webhook 接入
-- LLM 生成
-- 知识库检索
-- 条件判断
-- 数据转换
-- HTTP 集成
-- 邮件 / 企业微信通知
-
-建议的基线节点包控制在 `15 ~ 18` 个，已经足够支撑大部分场景。
-
-### A. 触发器基线
-
-| 节点 | 类型 | 是否纳入基线 | 原因 |
-| :--- | :--- | :--- | :--- |
-| 开始 | `starter` | 是 | 默认入口、调试入口、最基础 |
-| Webhook | `webhook` | 是 | 外部系统接入高频 |
-| 定时触发 | `schedule` | 是 | 自动化任务高频 |
-| 插件触发器 | `trigger-plugin` | 否，预留 | 结构要留，但首批不必做很多 |
-
-### B. 核心 AI 基线
-
-| 节点 | 类型 | 是否纳入基线 | 原因 |
-| :--- | :--- | :--- | :--- |
-| LLM | `llm` | 是 | 所有 AI 流程基础 |
-| Agent | `agent` | 是 | 复杂任务、多步规划 |
-| 知识库检索 | `knowledge` | 是 | 企业知识问答刚需 |
-| 分类器 | `classifier` | 是 | 分流高频 |
-| 参数提取 | `param-extract` | 是 | 非结构化转结构化高频 |
-
-### C. 逻辑控制基线
-
-| 节点 | 类型 | 是否纳入基线 | 原因 |
-| :--- | :--- | :--- | :--- |
-| 结束 | `end` | 是 | 明确输出 |
-| 条件分支 | `condition` | 是 | 规则流转基础 |
-| 循环 | `loop` | 是 | 列表处理高频 |
-| 迭代 | `iteration` | 是 | 和循环配套 |
-| 错误处理 | `error` | 是 | 企业流程必须可降级 |
-| 并行 | `parallel` | 否，第二阶段 | 重要但不必第一优先 |
-| 子流程 | `subflow` | 否，第二阶段 | 复用需求后期更明显 |
-
-### D. 数据处理基线
-
-| 节点 | 类型 | 是否纳入基线 | 原因 |
-| :--- | :--- | :--- | :--- |
-| 文本处理 | `template` | 是 | 文本拼装高频 |
-| 变量赋值 | `variable` | 是 | 流程状态管理基础 |
-| 变量聚合 | `var-agg` | 是 | 多分支汇总实用 |
-| JSON 处理 | `json` | 是 | 接口数据转换高频 |
-| 列表处理 | `list` | 是 | 遍历、筛选、聚合高频 |
-| 日期时间 | `datetime` | 是 | 企业流程高频工具 |
-| 代码执行 | `code` | 是 | 最后兜底能力 |
-| 输入节点 | `input` | 是 | 对齐 Dify human-input，补人工输入场景 |
-
-### E. 集成与通知基线
-
-| 节点 | 类型 | 是否纳入基线 | 原因 |
-| :--- | :--- | :--- | :--- |
-| HTTP 请求 | `api` | 是 | 所有外部集成基础 |
-| 工具调用 | `tool` | 是 | 搜索、数据库、MCP 的统一入口 |
-| 邮件 | `email` / `gmail` | 是 | 高通用性 |
-| 企业微信 | `wecom` | 是 | 千智企业场景高频 |
-| Slack | `slack` | 否，可选 | 海外/技术团队场景 |
-
-### 结论
-
-如果只保留一套“现阶段最值得做深做稳”的核心节点包，建议是下面这一组：
-
-```text
-starter
-webhook
-schedule
-llm
-agent
-knowledge
-classifier
-param-extract
-end
-condition
-loop
-iteration
-error
-template
-variable
-var-agg
-json
-list
-datetime
-code
-api
-tool
-email
-wecom
-```
-
-如果再继续收缩成 `MVP 必备包`，建议优先保留这 14 个：
-
-```text
-starter
-webhook
-llm
-knowledge
-condition
-end
-template
-variable
-json
-datetime
-code
-api
-email
-wecom
-```
-
----
-
-## 五、千智当前代码状态和建议收敛
-
-### 1. 当前前端已经注册的节点
-
-当前 `apps/web/blocks/registry.ts` 已注册：
-
-- `starter`
-- `end`
-- `llm`
-- `agent`
-- `condition`
-- `code`
-- `api`
-- `webhook`
-- `template`
-- `variable`
 - `loop`
-- `iteration`
-- `classifier`
-- `parallel`
-- `var-agg`
-- `param-extract`
-- `error`
+- `human-input`
+
+5. 数据与转换
+- `code`
+- `template-transform`
+- `variable-assigner`
+- `variable-aggregator`
+- `assigner`
+- `list-operator`
+- `datasource`
+- `knowledge-index`
+
+6. 外部能力入口
+- `http-request`
 - `tool`
-- `slack`
-- `gmail`
-- `wecom`
-- `datetime`
-- `knowledge`
-- `subflow`
-- `file-search`
-- `calculator`
-- `weather`
-- `list`
-- `json`
-- `discord`
 
-这说明“前端节点库外观”已经比真正需要的核心节点包更大了。
+`Dify` 的关键特征是：
 
-问题不在于节点数量多，而在于：
+- 内置节点集合是固定的，前端 UI 壳和配置面板都是代码注册。
+- 后端不是手写一个 `if/else` 列表，而是通过 `reference-projects/dify/api/core/workflow/node_factory.py` 统一导入 `graphon.nodes` 和 `core.workflow.nodes`，让节点类自注册。
+- 也就是说，`Dify` 是“代码级动态装配”，不是“用户运行时随便新增任意 node type”。
 
-- 前端有的节点，后端不一定已经具备真实执行能力
-- 有些节点更适合作为插件，而不是长期放在核心节点库里
-- 节点注册、Copilot catalog、后端 handler 还没有完全统一
+### 3.3 Sim 的内置节点
 
-### 2. 当前建议的收敛策略
+`Sim` 要比 `Dify` 更容易看花，因为它把“流程节点”和“集成工具块”都放进了 `blocks/registry.ts`。
 
-建议把节点分成三档管理：
+从 block category 来看，它分成：
 
-#### 第一档：核心内建节点
+- `blocks`
+- `tools`
+- `triggers`
 
-长期保留在主节点库第一页，必须有：
+其中真正该对标“内置节点”的，主要是 `blocks` 和一小部分 `triggers` 里的基础流程块。
 
-- 明确 schema
-- 明确 handler
-- 明确运行日志输出
-- 明确测试
+可以抽出这几类：
 
-建议包含：
-
+1. 触发入口
 - `starter`
-- `webhook`
+- `manual_trigger`
+- `input_trigger`
+- `api_trigger`
+- `chat_trigger`
 - `schedule`
-- `llm`
+- `generic_webhook`
+
+2. AI 与推理
 - `agent`
 - `knowledge`
-- `classifier`
-- `param-extract`
-- `end`
+- `search`
+- `evaluator`
+- `image_generator`
+- `vision`
+
+3. 流程控制
 - `condition`
-- `loop`
-- `iteration`
-- `error`
-- `template`
-- `variable`
-- `var-agg`
-- `json`
-- `list`
-- `datetime`
-- `code`
+- `router`
+- `response`
+- `human_in_the_loop`
+- `workflow`
+- `wait`
+
+4. 数据与转换
+- `function`
+- `file`
+- `variables`
+- `table`
+- `translate`
+- `thinking`
+- `memory`
+- `note`
+- `logs`
+
+5. 外部能力统一入口
 - `api`
-- `tool`
+- `mcp`
+- 以及部分数据库/协议类 block，例如 `postgresql`、`mysql`、`ssh`、`sftp`、`smtp`
 
-#### 第二档：场景内建节点
+这里要特别说明两点：
 
-对千智业务有价值，但不一定所有用户都高频：
+1. `Sim` 的 `tools` category 不是“内置流程节点”，而是“集成型工具块”
+例如 Gmail、Slack、Google Sheets、GitHub、Notion。
 
-- `wecom`
-- `email`
-- `slack`
-- `subflow`
+2. `Sim` 的 `blocks` category 里也混入了一些“可被视为工具入口”的 block
+例如 `api`、`mcp`、数据库类 block。说明它的历史演进里，“节点”和“工具”边界没有完全收敛。
 
-#### 第三档：插件节点
+### 3.4 三方对照后的结论
 
-不建议继续做成“产品核心节点”，优先走插件：
+如果只看“值得千智先对接的内置节点能力”，三方交集其实比较清晰。
 
-- `weather`
+第一层，最核心、必须优先对齐的内置节点是：
+
+- 开始/触发：`starter` / `start`
+- 结束/响应：`end` / `response` / `answer`
+- LLM：`llm`
+- Agent：`agent`
+- 条件分支：`condition` / `if-else` / `router`
+- 循环：`loop` / `iteration`
+- 代码执行：`code` / `function`
+- 模板转换：`template` / `template-transform`
+- 变量处理：`variable` / `variable-assigner` / `variable-aggregator`
+- 知识检索/知识输入：`knowledge` / `knowledge-retrieval`
+- 工具调用入口：`tool` / `http` / `api`
+
+第二层，可以作为增强能力，但不必第一阶段就完全对齐：
+
+- `human-input`
+- `document-extractor`
+- `list-operator`
+- `parallel`
+- `error`
+- `datetime`
 - `calculator`
-- `file-search`
-- `discord`
-- 各类 SaaS 连接器
-- 浏览器自动化
-- 数据库连接器
-- MCP 工具
-- 行业专用接口
+- `wait`
+- `mcp`
 
----
+第三层，不建议继续作为“核心节点类型”扩张：
 
-## 六、后续节点体系的产品与技术要求
+- Gmail / Slack / GitHub / Notion / Google Sheets 这类面向具体 SaaS 的 block
 
-### 1. 节点定义要统一来源
-
-后续要逐步做到：
-
-- 前端节点库来自统一定义
-- 右侧配置面板来自统一 schema
-- Copilot 节点目录来自统一定义
-- 后端 NodeRegistry / handler 绑定统一定义
-
-避免继续出现：
-
-- 前端能拖出来，后端不能跑
-- Copilot 能生成，但前端没有配置表单
-- 前端有配置项，后端根本不认
-
-### 2. 触发器要单独治理
-
-触发器不是普通节点，后续应单独管理：
-
-- 入口协议
-- 鉴权方式
-- 外部回调地址
-- 定时配置
-- 启停状态
-- 运行入口 UI
-
-这块可参考 Dify 对 `TriggerSchedule / TriggerWebhook / TriggerPlugin` 的处理方式。
-
-### 3. 插件能力不要继续硬编码进核心节点表
-
-后续外部系统能力建议统一收敛成：
+这些能力更适合放进：
 
 - `tool` 节点
-- `trigger-plugin` 节点
-- 插件市场 / 插件配置页
-- 凭据管理
+- `agent.tools`
+- MCP 动态工具目录
+
+### 3.5 对千智的直接建议
+
+如果我们现在先做“内置节点能力对接”，推荐先收敛成一套最小稳定集合：
+
+1. 触发与结束
+- `start`
+- `webhook`
+- `end`
+
+2. AI 核心
+- `llm`
+- `agent`
+- `classifier`
+- `param-extract`
+
+3. 编排控制
+- `condition`
+- `loop`
+- `iteration`
+
+4. 数据处理
+- `template`
+- `code`
+- `variable`
+- `var-agg`
+
+5. 统一外部能力入口
+- `http`
+- `tool`
+
+这套集合的好处是：
+
+- 能覆盖 `Dify` 和 `Sim` 的主要工作流骨架能力。
+- 不会过早把外部集成做成几十个 node type。
+- 后续接 `skill`、MCP、custom tool 时，依然可以挂到 `tool` / `agent` 体系，不会推翻节点模型。
+
+### 3.6 内置节点对齐进度
+
+| 状态 | 含义 |
+| :--- | :--- |
+| 已完成 | 定义、注册、基础运行入口已统一到当前规范 |
+| 进行中 | 已明确对齐目标，尚未完成定义或注册或运行链路 |
+| 未开始 | 仅完成调研，尚未进入实现 |
+
+| 节点 | 对齐目标 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `start` | 对齐 `Dify start`，吸收 `Sim starter/input trigger` 的基础输入入口能力 | 已完成 | 已统一为单一 `start` 节点；后端 catalog、registry、planner、workflow service 与前端 block registry 已完成收敛 |
+| `end` | 对齐 `Dify end/answer` 与 `Sim response/end` 的终点语义 | 已完成 | 已从单一 `answer` 模板收敛为 `outputs` 列表配置；前端面板、block schema 与后端执行输出已完成基础对齐 |
+| `llm` | 对齐 `Dify llm` 与 `Sim agent/llm` 的基础文本推理配置 | 未开始 | 当前已有实现，后续按现有节点继续补齐配置字段 |
+| `agent` | 对齐 `Dify agent` 与 `Sim agent` 的工具调用型推理节点 | 未开始 | 当前已有实现，后续重点是工具目录与运行语义补齐 |
+| `condition` | 对齐 `Dify if-else` 与 `Sim condition/router` | 未开始 | 当前已有 `condition`，后续补齐更完整的分支 schema |
+| `loop` / `iteration` | 对齐 `Dify iteration/loop` 与 `Sim workflow loop` | 未开始 | 当前已有基础节点，后续在现有结构上增强，不重做体系 |
+| `template` | 对齐 `Dify template-transform` | 未开始 | 当前已有基础文本模板节点 |
+| `variable` / `var-agg` | 对齐 `Dify variable-assigner/variable-aggregator` | 未开始 | 当前已有节点，后续补齐变量 schema 与引用体验 |
+| `knowledge` | 对齐 `Dify knowledge-retrieval` 与 `Sim knowledge` | 未开始 | 当前已有节点类型，后续补齐检索配置与输出结构 |
+| `tool` / `http` | 统一承接外部能力入口，对齐 `Dify tool/http-request` 与 `Sim api/mcp/tool` 思路 | 未开始 | 当前方向已确定，但动态工具层还未补齐 |
+
+---
+
+## 四、Sim 的实现方式
+
+### 4.1 核心结论
+
+Sim 不是全动态系统。它的核心 block 和核心 tool 仍然是代码注册表，但 workspace 级工具能力是动态扩展的。
+
+可以把它概括成：
+
+- 核心 block：静态注册
+- 内置 tool：静态注册
+- custom tool：动态入库
+- skill：动态入库 + 内置模板混合
+- MCP：动态 server / dynamic tool metadata
+
+### 4.2 内置 block：静态注册
+
+Sim 的 block registry 是显式代码注册，不是运行时从数据库自动拼出来。
+
+关键点：
+
+- `reference-projects/sim/apps/sim/blocks/registry.ts`
+- `BLOCK_REGISTRY: Record<string, BlockConfig>`
+
+这意味着：
+
+- 新 block 类型必须写代码。
+- UI 外观、subBlocks、输入输出、模板、meta 都在代码里定义。
+- Copilot 和工作流编辑器围绕这份 registry 工作。
+
+### 4.3 内置 tool：静态注册
+
+Sim 的内置工具同样是显式 import 后进入总 registry。
+
+关键点：
+
+- `reference-projects/sim/apps/sim/tools/registry.ts`
+
+这意味着：
+
+- 一个内置 Gmail/Slack/GitHub 工具不是“运行时发现”的。
+- 它先是代码里的 tool definition，然后才被 Copilot 和 runtime 暴露。
+
+### 4.4 Custom Tool：workspace 级动态能力
+
+Sim 对用户手动新增工具的做法，不是创建一个新 block type，而是把工具当作工作区数据。
+
+关键点：
+
+- API：`reference-projects/sim/apps/sim/app/api/tools/custom/route.ts`
+- 持久化：`reference-projects/sim/apps/sim/lib/workflows/custom-tools/operations.ts`
+
+存储结构的核心字段：
+
+- `title`
+- `schema`
+- `code`
+- `workspaceId`
+- `userId`
+
+这说明 Sim 的 custom tool 本质是：
+
+- 一个动态工具定义
+- 附带执行代码
+- 附带输入 schema
+- 作用域是 workspace
+
+重要含义：
+
+- 用户“手动添加工具”后，不是多了一个新的画布节点类别。
+- 而是已有的工具系统在当前 workspace 多了一个可调用项。
+
+### 4.5 Skill：workspace 级动态说明能力
+
+Sim 的 skill 也是动态对象，但它和 custom tool 不一样。
+
+关键点：
+
+- API：`reference-projects/sim/apps/sim/app/api/skills/route.ts`
+- 持久化：`reference-projects/sim/apps/sim/lib/workflows/skills/operations.ts`
+
+核心字段：
+
+- `name`
+- `description`
+- `content`
+- `workspaceId`
+
+同时它还有 built-in skill 模板：
+
+- `BUILTIN_SKILLS`
+- `listSkills({ includeBuiltins })`
+
+这说明 skill 在 Sim 里的角色不是“新的执行节点”，而是：
+
+- 供 Copilot / agent 读取的一段能力说明或策略说明
+- 可以是代码内置模板
+- 也可以是 workspace 自定义内容
+
+更关键的是，Copilot 上下文会显式把 workspace skills 暴露出来：
+
+- `reference-projects/sim/apps/sim/lib/copilot/chat/workspace-context.ts`
 
 也就是说：
 
-- 一个新外部系统如果只是“调用一下接口”，优先作为工具接入
-- 一个新外部系统如果既有触发又有动作，优先做成插件包
-- 不要每接一个系统就往核心节点库加一个常驻节点
+- skill 的核心用途是进入上下文和能力目录
+- 不是直接替代 block registry
 
-### 4. 新增节点的准入标准
+### 4.6 MCP：动态 server 和动态 tool metadata
 
-新增一个正式节点，至少要满足：
+Sim 的 MCP 不是简单“存一个地址就完了”，而是有一套完整的 server/tool 生命周期。
 
-1. 有统一节点定义
-2. 有前端 schema 表单
-3. 有后端 handler
-4. 有运行日志输入输出
-5. 有最小化测试
-6. 涉及外部服务时有 timeout / retry / 错误映射
-7. 涉及凭据时不能明文放 workflow config
+关键点：
+
+- schema 生成：`reference-projects/sim/apps/sim/lib/mcp/workflow-tool-schema.ts`
+- 生命周期：`reference-projects/sim/apps/sim/lib/mcp/orchestration/workflow-mcp-lifecycle.ts`
+
+这里至少做了 5 类事情：
+
+1. 把工作流输入格式转成 MCP tool input schema  
+2. 校验 workflow 是否可发布为 MCP tool  
+3. 限制一个 server 上的 tool 数量和 schema 元数据预算  
+4. 用锁避免并发更新 server/tool 时打架  
+5. 发布变更事件和审计日志
+
+这说明 Sim 的 MCP 不是一个“节点类型”，而是一种协议化工具来源。
+
+对“用户手动添加 MCP 工具”的处理方式是：
+
+- 用户注册 server
+- server 暴露 tools
+- 工作流里的能力目录动态感知这些 tools
+- 运行时通过 MCP bridge/metadata 调用
+
+所以 MCP 依旧属于“动态工具层”，不是“新增节点类型”。
+
+### 4.7 Sim 的总模式
+
+Sim 实际上采用的是这套结构：
+
+| 层 | 形式 | 注册方式 |
+| :--- | :--- | :--- |
+| block | 画布核心节点 | 静态代码注册 |
+| builtin tool | 内置工具 | 静态代码注册 |
+| custom tool | 工作区级动态工具 | 数据库存储 |
+| skill | 工作区级动态说明能力 | 内置模板 + 数据库存储 |
+| MCP tool | 协议化动态工具 | server/tool 动态发现 |
 
 ---
 
-## 七、建议的下一步实施顺序
+## 五、Dify 的实现方式
 
-### P0：先把核心基线节点做稳
+### 5.1 核心结论
 
-优先补齐真实执行、配置校验、日志渲染、测试：
+Dify 也不是全动态节点系统。它是“静态节点壳 + 动态 provider/plugin”。
 
+### 5.2 前端节点壳：静态注册
+
+关键点：
+
+- `reference-projects/dify/web/app/components/workflow/nodes/components.ts`
+
+这里明确维护了：
+
+- `NodeComponentMap`
+- `PanelComponentMap`
+
+说明：
+
+- `llm`
+- `tool`
+- `data-source`
+- `trigger-plugin`
+- `http`
+- `agent`
+
+这些前端壳都是固定组件，不是运行时自动出现。
+
+### 5.3 后端节点类：注册式发现
+
+关键点：
+
+- `reference-projects/dify/api/core/workflow/node_factory.py`
+
+Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，而是：
+
+- import `graphon.nodes`
+- import `core.workflow.nodes`
+- 通过类自注册进入 live registry
+
+但注意，这仍然不是“用户运行时定义任意新节点”。
+
+它只是：
+
+- 代码级节点类通过 import side effect 注册
+- factory 运行时读取 live registry
+
+所以 Dify 是“代码模块动态装配”，不是“终端用户动态建新节点类型”。
+
+### 5.4 Dify 真正动态的是 provider/plugin/tool
+
+关键点：
+
+- `reference-projects/dify/api/core/workflow/node_runtime.py`
+
+`tool` 节点运行时会根据：
+
+- `provider_type`
+- `provider_id`
+- `provider_name`
+- `plugin_id`
+
+去解析真正可调用的工具。
+
+这说明：
+
+- `tool` 节点壳固定
+- 节点里挂什么 provider/tool 是动态的
+
+同理：
+
+- `trigger-plugin` 是固定节点壳
+- 具体触发器来自插件元数据
+
+所以 Dify 的“用户新增插件工具”路径，和 Sim 的总体思路是一致的：
+
+- 固定少量节点壳
+- 动态加载壳内可选能力
+
+---
+
+## 六、对千智的直接启发
+
+### 6.1 不要把新增能力等同于新增节点类型
+
+用户新增：
+
+- MCP 工具
+- Skill
+- Custom tool
+- 第三方 SaaS provider
+
+都不应该自动变成一个新的核心节点类型。
+
+更合适的做法是：
+
+- 节点壳仍然由我们控制
+- 节点内部可选能力动态发现
+
+### 6.2 千智建议的能力模型
+
+建议把千智工作流能力收敛成下表：
+
+| 类别 | 建议形式 | 注册方式 |
+| :--- | :--- | :--- |
+| 核心节点 | `starter/llm/agent/condition/...` | 代码注册 |
+| 统一工具入口 | `tool` 节点 | 代码注册 |
+| 自定义工具 | workspace tool record | DB 动态 |
+| skill | workspace skill / builtin skill | 内置模板 + DB 动态 |
+| MCP 工具 | MCP server + tool metadata | 动态发现 |
+| 外部触发器 | `trigger-plugin` 节点壳 + provider | 节点壳静态，provider 动态 |
+
+---
+
+## 七、千智当前状态
+
+### 7.1 当前已完成
+
+千智当前已经有一个不错的基础：
+
+- 内置节点目录：`backend/app/core/nodes/catalog.py`
+- Copilot 编辑协议：`backend/app/core/agent/tools/edit_workflow.py`
+- 节点配置可写入 `node.config`
+- `llm` 节点的 `prompt/model/temperature/maxTokens` 等字段已在 catalog 中显式定义
+
+这意味着：
+
+- 对已注册节点，Copilot 已经具备稳定编辑能力
+- 新节点只要进入 catalog/registry，并沿用 `config` 结构，就能被同一套 edit 引擎修改
+
+### 7.2 当前缺口
+
+与 Sim/Dify 对比，千智当前的核心缺口不是“没有更多节点”，而是“没有动态工具层”。
+
+主要缺口：
+
+1. 没有 workspace 级 custom tool 存储和发现层  
+2. 没有 skill registry 和 skill 注入上下文层  
+3. 没有 MCP server/tool discovery 层  
+4. `tool` 节点还没有成为真正统一的动态能力入口  
+5. Copilot prompt 里还没有系统化暴露 workspace tools / skills / MCP tools
+
+---
+
+## 八、建议的文档化工具分层
+
+后续技术文档和实现都建议按下面结构组织，而不是继续用“节点总表”。
+
+### 8.1 内置核心节点
+
+目标：
+
+- 定义流程骨架
+- 保证可运行、可测试、可编辑
+
+建议保留：
+
+- `starter`
+- `webhook`
 - `schedule`
+- `llm`
+- `agent`
 - `knowledge`
 - `classifier`
 - `param-extract`
+- `condition`
+- `loop`
+- `iteration`
+- `template`
+- `variable`
 - `json`
 - `list`
-- `error`
+- `datetime`
+- `code`
+- `end`
+
+### 8.2 动态工具入口
+
+目标：
+
+- 统一承接外部能力
+
+建议节点壳：
+
 - `tool`
-
-### P1：把通知和外部触发做成插件化框架
-
-优先做：
-
 - `trigger-plugin`
-- `tool` 的统一协议
-- 插件凭据管理
-- 企业微信 / 邮件第一批插件
 
-### P2：把“节点库”收敛成两层视图
+这两个壳本身是产品固定资产，但内部 provider/tool/source 动态发现。
 
-前端建议改成：
+### 8.3 Workspace 工具源
 
-- `核心节点`
-- `插件节点`
+目标：
 
-而不是继续把所有能力混在一个大列表里。
+- 让用户或管理员给当前 workspace 添加能力，而不改代码
 
-这样用户更容易理解，后续维护成本也更低。
+建议对象：
 
----
+- `custom_tools`
+- `skills`
+- `mcp_servers`
+- `mcp_tools`
 
-## 八、一句话结论
+### 8.4 Copilot 上下文源
 
-参考 Sim 和 Dify 之后，千智现阶段最合理的路线不是继续扩“大而全节点库”，而是：
+Copilot 需要感知的不只是 workflow snapshot，还要感知：
 
-- 用 Sim 的分层思路治理节点体系
-- 用 Dify 的收敛思路定义核心节点包
-- 先把 `15 ~ 20` 个高频节点做深做稳
-- 把外部工具、通知、行业能力逐步迁移到插件层
+- 当前 workspace 可用 custom tools
+- 当前 workspace skills
+- 当前 workspace MCP servers / tools
+- 当前 workflow 的 trigger 和 input schema
 
-这样才能既满足大部分通用场景，又不把后续维护复杂度做爆。
-  
-  python:
-    image: qianzhi/sandbox-python:latest
-    timeout: 30
-    memory_limit: "512m"
-    cpu_limit: "1.0"
-    network: false
-    
-  javascript:
-    image: qianzhi/sandbox-node:latest
-    timeout: 30
-    memory_limit: "256m"
-    cpu_limit: "0.5"
-    network: false
-    
-  browser:
-    provider: browserbase  # browserbase | local
-    api_key: ${BROWSERBASE_API_KEY}
-    project_id: ${BROWSERBASE_PROJECT_ID}
-    timeout: 60
-    stealth: true
-    proxies: true
-```
-
-### 与 Sim/Dify 对齐
-
-| 功能 | Sim | Dify | 千智（目标） |
-| :--- | :--- | :--- | :--- |
-| Python 执行 | ✅ E2B | ✅ Docker | ✅ Docker/E2B |
-| JavaScript 执行 | ✅ E2B | ✅ Docker | ✅ Docker |
-| 浏览器自动化 | ✅ Browser Use（Tool 集成） | ❌ | ✅ Browser Use（Tool 集成） |
-| Java 执行 | ❌ | ❌ | ✅（P2） |
-| 文件系统 | ✅ 持久化 | ✅ 临时 | ✅ 临时 |
-| 网络控制 | ✅ 可配置 | ✅ 禁止 | ✅ 可配置 |
-| 资源限制 | ✅ | ✅ | ✅ |
-
-### 当前实现状态（2026-06-20）
-
-| 项目 | 当前状态 | 说明 |
-| :--- | :--- | :--- |
-| CodeNodeHandler | 已接入 | 后端 code 节点已改为调用 `app.services.code_sandbox`，不再在 FastAPI 主进程直接 `exec`。 |
-| Qianzhi sandbox 服务 | 已接入 | v1 采用项目内服务名 `qianzhi-sandbox`，底层复用开源 `langgenius/dify-sandbox:0.2.12`，后端通过 HTTP `/v1/sandbox/run` 调用，不再自写 `docker run` 逻辑。 |
-| Python/JavaScript 执行 | 部分完成 | 按 Dify 方式包装 `main(...)` 入口，解析 `<<RESULT>>...<<RESULT>>` 输出。 |
-| 本机验证 | 已完成 | `qianzhi-sandbox` 已启动；Python 与 JavaScript 最小代码均已通过 adapter 执行成功。 |
-| 输出 schema 校验 | 未完成 | 还未完整迁移 Dify CodeNode 的类型、长度、数字范围和深度校验。 |
+这块更接近 Sim 的 `workspace-context.ts` 思路。
 
 ---
 
-## 七、Browser Use Tool 实现（2026-06-15）
+## 九、建议的后续实现顺序
 
-### 已完成
+### P0：先把工具模型定义出来
 
-使用开源 `browser-use` 库（MIT 许可证）实现浏览器自动化工具，作为 Agent 的 Tool 集成。
+先定义统一对象，而不是先写执行器。
 
-### 工具列表
+建议最少有：
 
-| 工具名 | 说明 | 输入参数 |
-| :--- | :--- | :--- |
-| `browser_use_run_task` | 执行浏览器任务 | task, url, model, maxSteps, headless |
-| `browser_use_extract` | 提取网页内容 | url, instruction, model |
-| `browser_use_screenshot` | 网页截图 | url, fullPage |
+- `BuiltinNodeDefinition`
+- `BuiltinToolDefinition`
+- `WorkspaceCustomTool`
+- `WorkspaceSkill`
+- `WorkspaceMcpServer`
+- `WorkspaceMcpTool`
 
-### 依赖
+### P1：让 `tool` 节点接动态目录
 
-```toml
-# pyproject.toml
-"browser-use>=0.12.0,<1.0.0"
-```
+优先打通：
 
-### 安装
+- `tool` 节点 UI 选择器
+- 后端 tool resolver
+- custom tool / MCP tool / builtin tool 的统一调用接口
 
-```bash
-pip install browser-use
-playwright install chromium
-```
+### P2：让 Copilot 感知 workspace 工具生态
+
+优先打通：
+
+- workspace context builder
+- tool catalog builder
+- skill catalog builder
+- MCP catalog builder
+
+### P3：再考虑是否需要新增节点壳
+
+只有满足下面条件时，才新增新的节点类型：
+
+1. 这个能力不是现有 `tool` 节点能优雅承载的  
+2. 它需要独立的运行语义  
+3. 它需要专门的变量引用/调试/UI 面板  
+4. 它是高频核心路径，而不是边缘扩展
+
+---
+
+## 十、一句话结论
+
+对照 Sim 和 Dify，千智后续不应继续把“节点库”理解成“越来越多的节点类型”，而应改成：
+
+- 少量稳定的核心节点壳
+- 一个统一的动态工具层
+- workspace 级的 `skill/custom tool/MCP` 目录
+- Copilot 基于动态 catalog 理解和编辑工作流
+
+这条路线更贴近参考项目，也更适合千智当前的 AgentRuntime 和 `edit_workflow` 架构。

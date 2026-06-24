@@ -48,7 +48,7 @@
 | 1. 工作台外壳 | 前端 | P0 | 已完成 | 中文工作台、新对话、工作流列表、模型配置入口已形成稳定基线 |
 | 2. 工作流画布 | 前端 | P0 | 已完成 | 节点、连线、缩放、拖拽、选择、保存、撤销/重做、批量操作已可日常使用 |
 | 3. 节点库与配置 | 前端 + 后端 | P0 | 部分完成 | 前端节点库、右侧配置面板、上次运行视图、下一步节点交互已可日常测试；后端 NodeRegistry schema 输出和凭据选择仍待补齐 |
-| 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通；仍需会话持久化、确认流、工具 trace |
+| 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通，SSE 阶段反馈、thinking 对话流、当前画布复用已完成；仍需会话持久化、确认流、工具 trace |
 | 5. AgentRuntime | 后端 | P0 | 部分完成 | 已有工具目录、节点目录和 edit_workflow 主链路；多步 tool loop 和 memory 仍待补 |
 | 6. 工作流执行引擎 | 后端 | P0 | 部分完成 | run/step 记录、SSE 状态流、部分真实节点已具备；异步、重试、取消、更多真实节点待补 |
 | 7. 运行日志 | 前端 + 后端 | P0 | 部分完成 | 底部运行日志已简化为日志主视图，节点上次运行结果可在右侧查看；错误卡片、复制、耗时/token 统计待补 |
@@ -65,7 +65,7 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 依赖 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话 UI | P0 | 部分完成 | 按 workflowId 加载后端历史消息，展示 toolCalls/workflowDiff 详情 | 后端 conversation API |
+| Copilot 会话 UI | P0 | 部分完成 | 已支持生成期 thinking 对话流、阶段反馈、模型摘要、工具结果摘要；后续继续补历史消息和确认流 | 后端 conversation API |
 | 变更预览/确认 | P0 | 未完成 | 展示 Copilot 建议变更，支持确认/取消 | 后端 dryRun/apply |
 | 工作流画布 | P0 | 已完成基线 | 在稳定基线上继续收敛细节和交互一致性 | 无 |
 | 节点配置 | P0 | 部分完成 | 右侧面板已拆分、下一步链路已读取真实画布连接；继续优化 schema 表单、变量引用、凭据选择 | 后端 NodeRegistry schema |
@@ -76,7 +76,7 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 输出给前端 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立会话，AgentRuntime 注入历史消息 | conversationId、messages |
+| Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立会话，空白画布生成时也会传 `workflowId` 复用当前画布，AgentRuntime 注入历史消息 | conversationId、messages |
 | LLM Tool Planner | P0 | 未完成 | 模型基于工具 schema 规划 toolCalls，规则 planner 仅兜底 | toolCalls、assistant content |
 | edit_workflow 工具 | P0 | 部分完成 | 从单节点插入升级为 operation 引擎 | workflowDiff、lint、errors |
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |

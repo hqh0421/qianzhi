@@ -14,7 +14,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from app.core.nodes import create_default_node_registry
-from app.db.session_factory import session_factory
+from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.workflow import WorkflowRunRequest
 from app.services import workflow_service
@@ -306,7 +306,7 @@ async def _stream_workflow_events(
             await session.rollback()
             logger.exception("Stream model config load failed: execution=%s", execution_id)
         finally:
-            await session.close()
+            await close_session_safely(session)
 
         session = session_factory.create_session()
         try:
@@ -335,7 +335,7 @@ async def _stream_workflow_events(
                 "error": str(e), "duration": int((time.time() - start_time) * 1000),
             }))
         finally:
-            await session.close()
+            await close_session_safely(session)
             await event_queue.put(None)  # 信号：结束
 
     # 启动后台生产者
@@ -349,11 +349,22 @@ async def _stream_workflow_events(
     })
 
     # 从 queue 消费事件
-    while True:
-        event = await event_queue.get()
-        if event is None:
-            break
-        yield event
+    try:
+        while True:
+            event = await event_queue.get()
+            if event is None:
+                break
+            yield event
+    except asyncio.CancelledError:
+        producer_task.cancel()
+        raise
+    finally:
+        if not producer_task.done():
+            producer_task.cancel()
+        try:
+            await producer_task
+        except asyncio.CancelledError:
+            pass
 
     yield "data: [DONE]\n\n"
 

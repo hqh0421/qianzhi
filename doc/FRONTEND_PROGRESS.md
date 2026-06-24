@@ -128,15 +128,16 @@
 
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 自然语言生成工作流 | ✅ 已完成 | — | 调后端 /generate 接口 |
-| 生成步骤动画 | ✅ 已完成 | — | 5 步进度动画 |
+| 自然语言生成工作流 | ✅ 已完成 | — | 新建空白画布时优先复用当前 workflowId，不再额外创建新画布 |
+| 生成步骤反馈 | ✅ 已完成 | — | 5 步阶段（analyzing/planning/building/configuring/validating）+ activity 摘要 |
 | 自动保存到 DB | ✅ 已完成 | — | 生成完成后自动保存 |
 | 错误处理 | ✅ 已完成 | — | 超时、解析失败、业务错误 |
 | 防重复提交 | ✅ 已完成 | — | loading 态禁用发送 |
 | 增量编辑工作流 | 部分完成 | P0 | 当前有工作流时改走 `/workflows/{workflowId}/copilot/edit`，在现有画布上增量修改 |
-| 工具调用过程展示 | 部分完成 | P0 | 助手消息下方展示工具调用数量和新增节点摘要，详细参数展示待补 |
+| 工具调用过程展示 | 部分完成 | P0 | 对话流里显示 thinking、阶段切换、模型输出摘要和节点编辑结果，详细参数展示待补 |
 | 变更预览与确认 | 未完成 | P0 | 显示即将执行的变更，用户确认 |
-| SSE 流式输出 | 未完成 | P1 | Copilot 回复实时显示 |
+| SSE 流式输出 | ✅ 已完成 | P1 | 前端通过 `/api/workflows/generate/stream` 接收实时 chunk、step、activity 事件 |
+| 同阶段 heartbeat 折叠 | ✅ 已完成 | — | 同一 step 的“持续处理中”会合并更新，不再重复刷屏 |
 | Copilot 会话持久化 | 未完成 | P1 | 聊天记录和 checkpoint 入库 |
 
 ---
@@ -246,7 +247,7 @@
 | FP-13 | 插件配置页 | 部分完成 | 有节点外观，需专属配置表单 |
 | FP-14 | 用户认证 | 未完成 | 登录/注册 + 多租户隔离 |
 | FP-15 | UI 组件库 | 未完成 | Button/Input/Select/Dropdown 统一组件 |
-| FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 流式输出待做 |
+| FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 生成流已支持 step/activity/chunk；后续仍可补更细粒度 tool trace |
 | FP-17 | 文件夹管理 | 未完成 | 工作流组织层级 |
 | FP-18 | 搜索面板 | 未完成 | Cmd+K 全局搜索 |
 

@@ -67,7 +67,7 @@ type StarterVariableConfig = {
 
 function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStarterVariable[] {
   if (!workflow) return []
-  const starterNode = workflow.nodes.find((node) => node.type === 'starter' || node.type === 'webhook')
+  const starterNode = workflow.nodes.find((node) => node.type === 'start' || node.type === 'webhook')
   if (!starterNode) return []
   const variables = Array.isArray(starterNode.config?.variables) ? (starterNode.config.variables as StarterVariableConfig[]) : []
   return variables
@@ -444,6 +444,9 @@ export default function HomePage() {
         // SSE 流式生成：工作流立即上画布，对话文本逐块推送
         isStreamingPath = true
         clearTimeout(timeout)
+        if (currentWorkflow) {
+          await saveWorkflowState()
+        }
         let streamedText = ''
         await generateStream(prompt, {
           onWorkflow: (wf) => {
@@ -466,7 +469,7 @@ export default function HomePage() {
             conversation.clearGenerationSteps()
             conversation.addAssistantMessage(`抱歉，${err}`)
           },
-        })
+        }, { workflowId: currentWorkflow?.id || null })
         return
       }
     } catch (e) {
@@ -562,7 +565,7 @@ export default function HomePage() {
 
   function toBlockType(type: string) {
     if (getBlock(type)) return type
-    if (type === 'trigger' || type === 'schedule' || type === 'input') return 'starter'
+    if (type === 'trigger' || type === 'schedule' || type === 'input') return 'start'
     if (type === 'http') return 'api'
     if (type === 'email') return 'gmail'
     if (type === 'output' || type === 'answer' || type === 'response') return 'end'

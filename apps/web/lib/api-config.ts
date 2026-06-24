@@ -46,3 +46,20 @@ export function publicApiUrl(path = '') {
   }
   return `${API_PREFIX}${normalizedPath === '/' ? '' : normalizedPath}`
 }
+
+// ── 浏览器流式接口 URL ──
+// SSE/fetch streaming 只有在显式配置 NEXT_PUBLIC_API_BASE 时才跨源直连后端；
+// 否则保持同源 /api/v1，兼容 Docker/Nginx/反向代理部署。
+export function publicStreamApiUrl(path = '') {
+  const normalizedPath = ensureLeadingSlash(path)
+  const fullPath = normalizedPath.startsWith(API_PREFIX)
+    ? normalizedPath
+    : `${API_PREFIX}${normalizedPath === '/' ? '' : normalizedPath}`
+
+  if (typeof window === 'undefined') return fullPath
+
+  const explicitBase = process.env.NEXT_PUBLIC_API_BASE?.trim()
+  if (explicitBase) return `${trimTrailingSlash(explicitBase)}${fullPath}`
+
+  return fullPath
+}

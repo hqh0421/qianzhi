@@ -27,12 +27,22 @@ export interface GenerationStep {
   error?: string
 }
 
+export interface GenerationActivity {
+  id: string
+  title: string
+  detail: string
+  kind: 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat'
+  stepId?: string
+  timestamp: number
+}
+
 interface ConversationStore {
   messages: Message[]
   isGenerating: boolean
   workflowId: string | null
   conversationId: string | null
   generationSteps: GenerationStep[]
+  generationActivities: GenerationActivity[]
 
   addUserMessage: (content: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
@@ -41,6 +51,8 @@ interface ConversationStore {
   setGenerating: (v: boolean) => void
   setGenerationSteps: (steps: GenerationStep[]) => void
   updateGenerationStep: (stepId: string, update: Partial<GenerationStep>) => void
+  upsertGenerationStep: (step: GenerationStep) => void
+  appendGenerationActivity: (activity: Omit<GenerationActivity, 'id'>) => void
   clearGenerationSteps: () => void
   clear: () => void
 }
@@ -53,6 +65,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
   workflowId: null,
   conversationId: null,
   generationSteps: [],
+  generationActivities: [],
 
   addUserMessage: (content) => {
     const msg: Message = {
@@ -109,10 +122,46 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     set({ generationSteps: steps })
   },
 
-  clearGenerationSteps: () => set({ generationSteps: [] }),
+  upsertGenerationStep: (step) => {
+    const steps = get().generationSteps
+    const index = steps.findIndex((item) => item.stepId === step.stepId)
+    if (index >= 0) {
+      const next = [...steps]
+      next[index] = { ...next[index], ...step }
+      set({ generationSteps: next })
+      return
+    }
+    set({ generationSteps: [...steps, step] })
+  },
+
+  appendGenerationActivity: (activity) => {
+    const current = get().generationActivities
+    const nextActivity: GenerationActivity = {
+      ...activity,
+      id: `gen-${Date.now()}-${current.length + 1}`,
+    }
+    const shouldCoalesce = activity.kind === 'heartbeat' || activity.title === '持续处理中'
+    if (shouldCoalesce) {
+      const existingIndex = [...current].reverse().findIndex((item) => (
+        (item.kind === 'heartbeat' || item.title === '持续处理中') &&
+        (item.stepId || '') === (activity.stepId || '')
+      ))
+      if (existingIndex >= 0) {
+        const index = current.length - 1 - existingIndex
+        const next = [...current]
+        next[index] = { ...next[index], ...activity, timestamp: activity.timestamp }
+        set({ generationActivities: next })
+        return
+      }
+    }
+    const trimmed = [...current, nextActivity].slice(-40)
+    set({ generationActivities: trimmed })
+  },
+
+  clearGenerationSteps: () => set({ generationSteps: [], generationActivities: [] }),
 
   clear: () => {
     msgId = 0
-    set({ messages: [], isGenerating: false, conversationId: null })
+    set({ messages: [], isGenerating: false, conversationId: null, generationActivities: [], generationSteps: [] })
   },
 }))

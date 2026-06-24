@@ -28,9 +28,9 @@ class GraphPlanner:
         "loop": {"item", "done"},
         "iteration": {"item", "done"},
     }
-    _NO_INCOMING_TYPES = {"starter", "webhook"}
+    _NO_INCOMING_TYPES = {"start", "webhook"}
     _NO_OUTGOING_TYPES = {"end"}
-    _ENTRY_TYPES = {"starter", "webhook"}
+    _ENTRY_TYPES = {"start", "webhook"}
 
     def __init__(self, registry: NodeRegistry):
         self.registry = registry

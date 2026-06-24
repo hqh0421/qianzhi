@@ -252,13 +252,15 @@
 | 自然语言生成工作流 | ✅ 已完成 | Sim Copilot 原型 | `POST /api/v1/workflows/generate` |
 | LLM 生成 + fallback | ✅ 已完成 | robust fallback | 模型失败时规则兜底 |
 | 生成结果入库 | ✅ 已完成 | workflow persistence | 生成后保存 workflow |
-| 生成错误处理 | ✅ 已完成 | long request | 120s timeout，前端直连后端 |
+| 当前画布复用 | ✅ 已完成 | workflow context | `/generate/stream` 支持 `workflowId`，空白画布生成时复用当前画布 id |
+| 生成错误处理 | ✅ 已完成 | long request | 120s timeout，SSE 失败会返回 error 事件 |
 | 节点目录 prompt | ✅ 已完成 | node catalog | 当前仍是 prompt 字符串 |
 | edit_workflow 工具 | ✅ 已完成 | Sim edit_workflow | 单工具 batch operations 架构，对齐 Sim 16 维度，含 LLM 防御层 |
 | Copilot 会话 | 🔄 部分完成 | chats/checkpoints | user/assistant 消息已落库，历史加载、summary、checkpoint 待做 |
 | “新对话”会话 API | ❌ 未完成 | Dify/Sim chat API | 支持工作台顶部新对话入口，创建任务会话并保存多轮消息 |
 | 会话上下文绑定 | ❌ 未完成 | conversation context | 会话需绑定当前工作流、用户指令、工具调用和变更确认结果 |
-| SSE stream | ❌ 未完成 | stream events | 待做 |
+| SSE stream | ✅ 已完成 | stream events | `steps:init`、`step:*`、`activity`、`heartbeat`、`workflow`、`chunk`、`done`、`error` |
+| Agent token / 上下文预算日志 | ✅ 已完成 | observability | 每轮 step 记录估算输入 token、真实 usage、finishReason、上下文窗口和输出预算风险 |
 
 **剩余工作**：
 

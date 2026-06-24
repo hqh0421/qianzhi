@@ -29,6 +29,9 @@ class WorkflowEdgeSchema(BaseSchema):
 
 class WorkflowGenerateRequest(BaseSchema):
     prompt: str = Field(..., min_length=1, max_length=5000)
+    workflow_id: str | None = Field(default=None, alias="workflowId")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class WorkflowRunRequest(BaseSchema):

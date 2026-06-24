@@ -8,7 +8,7 @@ from app.core.nodes.handlers import BaseNodeHandler
 
 
 class PatchedStartNodeHandler(BaseNodeHandler):
-    node_type = "starter"
+    node_type = "start"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         config = self.config(context)

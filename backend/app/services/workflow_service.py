@@ -168,7 +168,7 @@ NODE_CATALOG = """
 可用节点类型（type 字段只能从以下选择）：
 
 【流程控制】
-- starter: 开始节点，定义用户输入变量。无输入，一个输出(output)。
+- start: 开始节点，定义用户输入变量。无输入，一个输出(output)。
 - end: 结束节点，汇总结果返回用户。一个输入(input)，无输出。
 - condition: 条件分支。一个输入，两个输出(true/false)。config: {conditions: [{variable, operator, value}], logicalOperator: "AND"|"OR"}。operator: equals/not_equals/contains/greater_than/less_than/is_empty/is_not_empty。
 - loop: 循环节点，遍历列表逐项处理。一个输入，两个输出(item/done)。config: {listVariable, iterationLimit}。
@@ -194,7 +194,7 @@ NODE_CATALOG = """
 
 【集成/工具】
 - api: HTTP 请求。一个输入，两个输出(response/status)。config: {method, url, headers, body}。
-- webhook: HTTP 触发入口（类似 starter 但接受 HTTP 请求）。无输入，一个输出。
+- webhook: HTTP 触发入口（类似 start 但接受 HTTP 请求）。无输入，一个输出。
 - tool: 调用注册的工具（搜索/数据库等）。一个输入，一个输出。
 
 【通信/通知】
@@ -228,11 +228,19 @@ def _repair_missing_branch_handles(workflow: dict) -> dict:
         source = repaired.get("source")
         source_type = node_type_by_id.get(source, "")
         defaults = branch_defaults.get(source_type)
-        if defaults and not repaired.get("sourceHandle"):
+        current_handle = repaired.get("sourceHandle")
+        if defaults and not current_handle:
             index = outgoing_index.get(source, 0)
             repaired["sourceHandle"] = defaults[min(index, len(defaults) - 1)]
             outgoing_index[source] = index + 1
             changed = True
+        elif defaults and current_handle not in defaults:
+            index = outgoing_index.get(source, 0)
+            repaired["sourceHandle"] = defaults[min(index, len(defaults) - 1)]
+            outgoing_index[source] = index + 1
+            changed = True
+        elif defaults:
+            outgoing_index[source] = outgoing_index.get(source, 0) + 1
         repaired_edges.append(repaired)
 
     if changed:
@@ -478,41 +486,41 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         ["小红书", "抖音", "内容", "文案", "种草"],
         "内容种草生成工作流",
         [
-            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]}},
+            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]}},
             {"id": "template", "type": "template", "title": "整理需求", "config": {"template": "平台：{{platform}}\n需求：{{query}}"}},
             {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"prompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_generate.output}}"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_generate.output}}"}]}},
         ],
     ),
     (
         ["会议", "纪要", "记录"],
         "会议纪要整理工作流",
         [
-            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]}},
+            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]}},
             {"id": "template", "type": "template", "title": "整理记录", "config": {"template": "会议原文：{{transcript}}"}},
             {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"prompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_summary.output}}"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_summary.output}}"}]}},
         ],
     ),
     (
         ["简历", "优化", "求职"],
         "简历优化工作流",
         [
-            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "resume", "type": "paragraph", "label": "简历内容", "required": True}]}},
+            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "resume", "type": "paragraph", "label": "简历内容", "required": True}]}},
             {"id": "llm_analyze", "type": "llm", "title": "分析简历", "config": {"prompt": "分析简历的优势和不足，给出改进建议。"}},
             {"id": "llm_optimize", "type": "llm", "title": "优化输出", "config": {"prompt": "根据分析结果优化简历，突出亮点。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_optimize.output}}"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_optimize.output}}"}]}},
         ],
     ),
     (
         ["客户", "回复", "自动", "客服"],
         "客户自动回复工作流",
         [
-            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]}},
+            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]}},
             {"id": "classifier", "type": "classifier", "title": "意图分类", "config": {"classes": [{"name": "售前咨询", "description": "产品相关问题"}, {"name": "售后服务", "description": "投诉/退换"}, {"name": "其他", "description": "无法分类"}]}},
             {"id": "llm_presale", "type": "llm", "title": "售前回复", "config": {"prompt": "你是专业售前顾问，礼貌回答客户的产品问题。"}},
             {"id": "llm_aftersale", "type": "llm", "title": "售后回复", "config": {"prompt": "你是专业售后客服，耐心处理客户问题。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_presale.output}}"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_presale.output}}"}]}},
         ],
     ),
 ]
@@ -534,7 +542,7 @@ def _infer_workflow_name(prompt: str) -> str:
 
 
 def create_blank_workflow(prompt: str) -> dict:
-    """创建空白工作流（starter + end），用于 tool calling 填充。"""
+    """创建空白工作流（start + end），用于 tool calling 填充。"""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     wf_id = f"wf_{int(time.time() * 1000)}"
     return {
@@ -543,10 +551,10 @@ def create_blank_workflow(prompt: str) -> dict:
         "description": f"根据需求生成：{prompt[:50]}",
         "prompt": prompt,
         "nodes": [
-            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}, "position": {"x": 60, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "trigger"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"answer": ""}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
+            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}, "position": {"x": 60, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "trigger"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{start.output}}"}]}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
         ],
-        "edges": [{"id": "e_starter_end", "source": "starter", "target": "end"}],
+        "edges": [{"id": "e_start_end", "source": "start", "target": "end"}],
         "createdAt": now,
         "updatedAt": now,
     }
@@ -568,9 +576,9 @@ def create_fallback_workflow(prompt: str) -> dict:
 
     if nodes is None:
         nodes = [
-            {"id": "starter", "type": "starter", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}},
+            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}},
             {"id": "llm_plan", "type": "llm", "title": "生成方案", "config": {"prompt": f"请根据以下需求生成方案：{topic}"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"answer": "{{llm_plan.output}}"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_plan.output}}"}]}},
         ]
 
     nodes = _calculate_positions(nodes)
@@ -1138,7 +1146,7 @@ async def _execute_node(
     upstream = _get_upstream_output(node["id"], step_outputs, edges)
 
     # 流程控制
-    if node_type in ("starter", "webhook"):
+    if node_type in ("start", "webhook"):
         starter_variables = config.get("variables", [])
         if isinstance(starter_variables, list):
             for item in starter_variables:
@@ -1147,9 +1155,21 @@ async def _execute_node(
         return {"status": "succeeded", "output": f"收到输入：{user_input}"}
 
     if node_type in ("end",):
-        answer = config.get("answer")
-        output = _render_template(answer, user_input, step_outputs, variables) if answer else (upstream or user_input)
-        return {"status": "succeeded", "output": output}
+        outputs_config = config.get("outputs") or []
+        rendered_outputs: dict[str, str] = {}
+        if isinstance(outputs_config, list):
+            for item in outputs_config:
+                if not isinstance(item, dict):
+                    continue
+                variable_name = str(item.get("variable") or item.get("name") or "").strip()
+                value_template = str(item.get("value") or item.get("valueTemplate") or "").strip()
+                if not variable_name or not value_template:
+                    continue
+                rendered_outputs[variable_name] = _render_template(value_template, user_input, step_outputs, variables)
+        if rendered_outputs:
+            return {"status": "succeeded", "output": json.dumps(rendered_outputs, ensure_ascii=False), "outputs": rendered_outputs}
+        output = upstream or user_input
+        return {"status": "succeeded", "output": output, "outputs": {"output": output}}
 
     if node_type == "condition":
         matched = _evaluate_condition(config, user_input, step_outputs, variables)

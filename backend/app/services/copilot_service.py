@@ -33,6 +33,7 @@ async def edit_workflow_with_copilot(
     request: WorkflowCopilotEditRequest,
     *,
     model_config=None,
+    progress_callback=None,
 ) -> WorkflowCopilotEditResponse:
     workflow = await workflow_service.get_workflow_db(session, workflow_id)
     if not workflow:
@@ -92,7 +93,12 @@ async def edit_workflow_with_copilot(
         tools=[],
         maxSteps=request.max_steps,
     )
-    runtime_response = await AgentRuntime().run(runtime_request, model_config=model_config, session=session)
+    runtime_response = await AgentRuntime().run(
+        runtime_request,
+        model_config=model_config,
+        session=session,
+        progress_callback=progress_callback,
+    )
     workflow_diff = _merge_workflow_diffs([call.result.get("workflowDiff", {}) for call in runtime_response.tool_calls])
     updated_workflow = await workflow_service.get_workflow_db(session, workflow_id)
 

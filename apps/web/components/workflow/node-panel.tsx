@@ -21,6 +21,11 @@ type VariableItem = {
   defaultValue?: string
 }
 
+type EndOutputItem = {
+  variable: string
+  value: string
+}
+
 const VARIABLE_TYPES = [
   { label: '短文本', value: 'text' },
   { label: '长文本', value: 'paragraph' },
@@ -203,6 +208,12 @@ function formatJson(value: unknown) {
 
 /** 校验单个字段，返回错误消息或 undefined */
 function validateSubBlock(subBlock: SubBlockConfig, value: unknown): string | undefined {
+  if (subBlock.type === 'end-outputs') {
+    const outputs = toEndOutputs(value)
+    if (!outputs.length) return `${subBlock.title}不能为空`
+    const invalidItem = outputs.find((item) => !item.variable.trim() || !item.value.trim())
+    return invalidItem ? `${subBlock.title}不能为空` : undefined
+  }
   if (!subBlock.required) return undefined
   const v = stringValue(value).trim()
   if (!v || v === '0') return `${subBlock.title}不能为空`
@@ -294,6 +305,10 @@ function renderField(subBlock: SubBlockConfig, value: unknown, onChange: (value:
 
   if (subBlock.type === 'variables') {
     return <VariablesEditor value={toVariables(value)} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'end-outputs') {
+    return <EndOutputsEditor value={toEndOutputs(value)} onChange={onChange} />
   }
 
   if (subBlock.type === 'json') {
@@ -390,6 +405,51 @@ function VariablesEditor({
         type="button"
       >
         添加变量
+      </button>
+    </div>
+  )
+}
+
+function EndOutputsEditor({
+  value,
+  onChange,
+}: {
+  value: EndOutputItem[]
+  onChange: (value: EndOutputItem[]) => void
+}) {
+  const updateItem = (index: number, patch: Partial<EndOutputItem>) => {
+    onChange(value.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)))
+  }
+
+  return (
+    <div className="variablesEditor">
+      {value.map((item, index) => (
+        <div className="variableRow" key={`${item.variable}-${index}`}>
+          <input
+            aria-label="输出字段名"
+            onChange={(event) => updateItem(index, { variable: event.target.value })}
+            placeholder="字段名，例如 result"
+            value={item.variable}
+          />
+          <VariableSelector
+            onChange={(nextValue) => updateItem(index, { value: String(nextValue) })}
+            placeholder="例如：{{llm.output}}"
+            value={item.value}
+          />
+          <button
+            onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
+            type="button"
+          >
+            删除
+          </button>
+        </div>
+      ))}
+      <button
+        className="addFieldButton"
+        onClick={() => onChange([...value, { variable: `field_${value.length + 1}`, value: '' }])}
+        type="button"
+      >
+        添加输出
       </button>
     </div>
   )
@@ -497,6 +557,16 @@ function toVariables(value: unknown): VariableItem[] {
     }
   }
   return []
+}
+
+function toEndOutputs(value: unknown): EndOutputItem[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    .map((item) => ({
+      variable: String(item.variable ?? ''),
+      value: String(item.value ?? ''),
+    }))
 }
 
 function normalizeVariable(value: unknown): VariableItem {

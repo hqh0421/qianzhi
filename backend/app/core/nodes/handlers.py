@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.utils import (
     evaluate_condition,
@@ -35,7 +37,7 @@ class BaseNodeHandler:
 
 
 class StartNodeHandler(BaseNodeHandler):
-    node_type = "starter"
+    node_type = "start"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         import json as _json
@@ -50,7 +52,7 @@ class StartNodeHandler(BaseNodeHandler):
                     value = context.user_input or item.get("defaultValue", "")
                     context.variables[var_id] = value
                     result[var_id] = value
-        # 输出结构化 JSON，下游节点可通过 {{starter.output}} 引用
+        # 输出结构化 JSON，下游节点可通过 {{start.output}} 引用
         output = _json.dumps(result, ensure_ascii=False) if result else context.user_input
         return NodeExecutionResult(output=output)
 
@@ -64,10 +66,31 @@ class EndNodeHandler(BaseNodeHandler):
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         config = self.resolved_config(context)
-        answer = config.get("answer")
+        outputs_config = config.get("outputs") or []
+        rendered_outputs: dict[str, str] = {}
+
+        if isinstance(outputs_config, list):
+            for item in outputs_config:
+                if not isinstance(item, dict):
+                    continue
+                variable_name = str(item.get("variable") or item.get("name") or "").strip()
+                value_template = str(item.get("value") or item.get("valueTemplate") or "").strip()
+                if not variable_name or not value_template:
+                    continue
+                rendered_outputs[variable_name] = render_template(
+                    value_template,
+                    context.user_input,
+                    context.step_outputs,
+                    context.variables,
+                )
+
+        if rendered_outputs:
+            output = json.dumps(rendered_outputs, ensure_ascii=False)
+            return NodeExecutionResult(output=output, inputs=context.inputs, outputs=rendered_outputs)
+
         upstream = self.upstream(context)
-        output = answer if answer else (upstream or context.user_input)
-        return NodeExecutionResult(output=output, inputs=context.inputs)
+        output = upstream or context.user_input
+        return NodeExecutionResult(output=output, inputs=context.inputs, outputs={"output": output})
 
 
 class ConditionNodeHandler(BaseNodeHandler):

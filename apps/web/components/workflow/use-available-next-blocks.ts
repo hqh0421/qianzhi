@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import { getAllBlocks, getBlock } from '@/blocks/registry'
 
-const ENTRY_BLOCKS = new Set(['starter', 'webhook', 'schedule', 'trigger', 'trigger-plugin'])
+const ENTRY_BLOCKS = new Set(['start', 'webhook', 'schedule', 'trigger', 'trigger-plugin'])
 const TERMINAL_BLOCKS = new Set(['end'])
 
 export function useAvailableNextBlocks(blockType?: string) {

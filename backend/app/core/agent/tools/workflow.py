@@ -71,7 +71,7 @@ def _node_reference_tags(node: dict[str, Any], catalog_map: dict[str, dict[str, 
 def _workflow_variable_tags(workflow: dict[str, Any]) -> list[dict[str, str]]:
     variables: dict[str, dict[str, str]] = {}
     for node in workflow.get("nodes", []):
-        if node.get("type") != "starter":
+        if node.get("type") != "start":
             continue
         for item in node.get("config", {}).get("variables", []) or []:
             if not isinstance(item, dict):
@@ -182,12 +182,12 @@ async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSessi
     triggers: list[dict[str, Any]] = []
     for node in workflow.get("nodes", []):
         node_type = str(node.get("type") or "")
-        if node_type not in {"starter", "webhook"}:
+        if node_type not in {"start", "webhook"}:
             continue
         config = node.get("config", {}) or {}
         variables = []
         input_schema: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
-        if node_type == "starter":
+        if node_type == "start":
             for item in config.get("variables", []) or []:
                 if not isinstance(item, dict) or not item.get("id"):
                     continue

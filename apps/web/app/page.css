@@ -1572,194 +1572,178 @@ mark.searchHighlightCurrent {
   line-height: 1.65;
 }
 
-/* ── 工作流生成动画 ── */
+/* ── 工作流生成对话反馈 ── */
 .copilotGenerating .copilotTranscript {
   scroll-behavior: smooth;
 }
 
-.generationContainer {
-  animation: fadeInUp 0.4s ease-out;
+.liveGenerationMessage {
+  animation: fadeInUp 0.25s ease-out;
 }
 
-.generationHeader {
-  align-items: center;
-  display: flex;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.generationAvatar {
-  align-items: center;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
-  border-radius: 12px;
-  color: #fff;
-  display: flex;
-  height: 36px;
-  justify-content: center;
-  min-width: 36px;
-  width: 36px;
-}
-
-.generationTitle {
-  font-size: 15px;
-  font-weight: 600;
-  color: #1e293b;
-}
-
-.generationSubtitle {
-  color: #94a3b8;
-  font-size: 12px;
-  margin-top: 2px;
-}
-
-.generationSteps {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 20px;
-  padding-left: 4px;
-}
-
-.generationStep {
-  align-items: center;
-  border-radius: 8px;
+.thinkingLine {
+  align-items: flex-start;
   display: flex;
   gap: 10px;
-  padding: 8px 12px;
-  transition: all 0.3s ease;
 }
 
-.generationStep.active {
-  background: #f0f5ff;
+.thinkingBrain {
+  align-items: center;
+  background: #eef5ff;
+  border: 1px solid #d9e7ff;
+  border-radius: 999px;
+  color: #2457d6;
+  display: flex;
+  height: 32px;
+  justify-content: center;
+  min-width: 32px;
+  position: relative;
+  width: 32px;
 }
 
-.generationStep.completed {
-  opacity: 0.6;
+.thinkingBrain::after {
+  animation: thinkingPulse 1.6s ease-out infinite;
+  border: 1px solid #93b8ff;
+  border-radius: inherit;
+  content: "";
+  inset: -5px;
+  position: absolute;
 }
 
-.generationStep.error .stepIcon {
+.thinkingCopy {
+  min-width: 0;
+}
+
+.thinkingTitle {
+  align-items: center;
+  color: #2457d6;
+  display: flex;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 6px;
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+}
+
+.thinkingDetail {
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  gap: 2px;
+  line-height: 1.5;
+}
+
+.thinkingDetail strong {
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.thinkingSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 10px 42px;
+}
+
+.thinkingStep {
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  color: #64748b;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 5px;
+  padding: 4px 8px;
+}
+
+.thinkingStep.running {
+  background: #eef5ff;
+  border-color: #bfd5ff;
+  color: #2457d6;
+}
+
+.thinkingStep.completed {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #15803d;
+}
+
+.thinkingStep.error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.thinkingStep.pending {
+  opacity: 0.45;
+}
+
+.thinkingStepIcon {
+  align-items: center;
+  display: inline-flex;
+}
+
+.thinkingActivityList {
+  border-left: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 16px;
+  padding-left: 25px;
+}
+
+.thinkingActivityItem {
+  align-items: flex-start;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+
+.thinkingActivityIcon {
+  align-items: center;
+  background: #eaf2ff;
+  border-radius: 999px;
+  color: #2457d6;
+  display: flex;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.thinkingActivityItem.kind-success .thinkingActivityIcon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.thinkingActivityItem.kind-error .thinkingActivityIcon {
   background: #fee2e2;
   color: #dc2626;
 }
 
-.generationStep.pending {
-  opacity: 0.35;
+.thinkingActivityItem.kind-analysis .thinkingActivityIcon {
+  background: #fef3c7;
+  color: #b45309;
 }
 
-.stepIcon {
-  align-items: center;
-  border-radius: 50%;
-  display: flex;
-  height: 26px;
-  justify-content: center;
-  min-width: 26px;
-  transition: all 0.3s ease;
-  width: 26px;
-}
-
-.generationStep.pending .stepIcon {
-  background: #f1f5f9;
-  color: #94a3b8;
-}
-
-.generationStep.active .stepIcon {
-  background: #dbeafe;
-  color: #2563eb;
-}
-
-.generationStep.completed .stepIcon {
-  background: #dcfce7;
-  color: #16a34a;
-}
-
-.stepContent {
+.thinkingActivityBody {
   display: flex;
   flex-direction: column;
-  flex: 1;
   min-width: 0;
 }
 
-.stepLabel {
+.thinkingActivityTitle {
+  color: #0f172a;
   font-size: 13px;
-  font-weight: 500;
-  color: #334155;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
-.generationStep.pending .stepLabel {
-  color: #94a3b8;
-}
-
-.stepDesc {
+.thinkingActivityDetail {
   color: #64748b;
   font-size: 12px;
-  margin-top: 1px;
-  animation: fadeIn 0.3s ease;
-}
-
-.stepDone {
-  color: #16a34a;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-/* 骨架动画 */
-.generationSkeleton {
-  align-items: center;
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  margin-top: 16px;
-}
-
-.skeletonNode {
-  animation: skeletonPulse 1.5s ease-in-out infinite;
-  background: linear-gradient(135deg, #e2e8f0, #f1f5f9);
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  height: 40px;
-  width: 80px;
-}
-
-.skeletonNode.sn2 {
-  animation-delay: 0.3s;
-}
-
-.skeletonNode.sn3 {
-  animation-delay: 0.6s;
-}
-
-.skeletonEdge {
-  animation: skeletonPulse 1.5s ease-in-out infinite;
-  background: #e2e8f0;
-  border-radius: 2px;
-  height: 2px;
-  width: 24px;
-}
-
-.skeletonEdge.se2 {
-  animation-delay: 0.3s;
-}
-
-/* 完成动画 */
-.generationComplete {
-  align-items: center;
-  animation: fadeInUp 0.4s ease-out;
-  color: #16a34a;
-  display: flex;
-  font-weight: 600;
-  gap: 10px;
-  padding: 16px 0;
-}
-
-.completeIcon {
-  align-items: center;
-  background: #dcfce7;
-  border-radius: 50%;
-  color: #16a34a;
-  display: flex;
-  height: 32px;
-  justify-content: center;
-  width: 32px;
+  line-height: 1.5;
+  word-break: break-word;
 }
 
 /* Composer 禁用态 */
@@ -1788,9 +1772,15 @@ mark.searchHighlightCurrent {
   to { opacity: 1; }
 }
 
-@keyframes skeletonPulse {
-  0%, 100% { opacity: 0.4; }
-  50% { opacity: 1; }
+@keyframes thinkingPulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
 }
 
 @keyframes pulse {

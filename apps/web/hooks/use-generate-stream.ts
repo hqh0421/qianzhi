@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useRef } from 'react'
-import { publicApiUrl } from '@/lib/api-config'
+import { publicApiUrl, publicStreamApiUrl } from '@/lib/api-config'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
 import { useConversationStore } from '@/stores/conversation'
@@ -24,22 +24,45 @@ interface GenerateStreamCallbacks {
   onError?: (error: string) => void
 }
 
+interface GenerateStreamOptions {
+  workflowId?: string | null
+}
+
 export function useGenerateStream() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  const generate = useCallback(async (prompt: string, callbacks?: GenerateStreamCallbacks) => {
+  const generate = useCallback(async (prompt: string, callbacks?: GenerateStreamCallbacks, options?: GenerateStreamOptions) => {
     abortControllerRef.current?.abort()
     const abortController = new AbortController()
     abortControllerRef.current = abortController
 
-    try {
-      const response = await fetch(publicApiUrl('/workflows/generate/stream'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
-        signal: abortController.signal,
-      })
+    const backendStreamPath = '/workflows/generate/stream'
+    const localStreamUrl = '/api/workflows/generate/stream'
+    const primaryUrl = publicStreamApiUrl(backendStreamPath)
+    const fallbackUrl = publicApiUrl(backendStreamPath)
+    const urls = Array.from(new Set([localStreamUrl, primaryUrl, fallbackUrl]))
 
+    try {
+      let response: Response | null = null
+      let lastFetchError: unknown = null
+      for (const url of urls) {
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt, workflowId: options?.workflowId || undefined }),
+            signal: abortController.signal,
+          })
+          break
+        } catch (fetchError) {
+          lastFetchError = fetchError
+          if (process.env.NODE_ENV === 'development') {
+            console.warn('[useGenerateStream] fetch failed, trying fallback:', url, fetchError)
+          }
+        }
+      }
+
+      if (!response) throw lastFetchError instanceof Error ? lastFetchError : new Error('生成工作流请求失败')
       if (!response.ok) throw new Error(`请求失败 (${response.status})`)
       if (!response.body) throw new Error('无响应体')
 
@@ -51,8 +74,11 @@ export function useGenerateStream() {
         const { done, value } = await reader.read()
         if (done) break
 
+        if (process.env.NODE_ENV === 'development') {
+          console.debug('[useGenerateStream] raw chunk bytes:', value?.byteLength || 0)
+        }
         buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n\n')
+        const lines = buffer.split(/\r?\n\r?\n/)
         buffer = lines.pop() || ''
 
         for (const line of lines) {
@@ -62,7 +88,29 @@ export function useGenerateStream() {
 
           try {
             const event = JSON.parse(data) as { type: string; data: Record<string, unknown> }
+            if (process.env.NODE_ENV === 'development' && (
+              event.type === 'steps:init' ||
+              event.type.startsWith('step:') ||
+              event.type === 'activity' ||
+              event.type === 'heartbeat'
+            )) {
+              console.debug('[useGenerateStream] event:', event.type, event.data)
+            }
+
             switch (event.type) {
+              case 'steps:init': {
+                const steps = (event.data.steps as Array<Record<string, unknown>> | undefined) || []
+                const normalized = steps.map((step) => ({
+                  stepId: String(step.stepId || ''),
+                  label: String(step.label || ''),
+                  description: String(step.description || ''),
+                  status: (step.status as 'pending' | 'running' | 'completed' | 'error') || 'pending',
+                  detail: typeof step.detail === 'string' ? step.detail : undefined,
+                  error: typeof step.error === 'string' ? step.error : undefined,
+                }))
+                useConversationStore.getState().setGenerationSteps(normalized)
+                break
+              }
               case 'workflow': {
                 const wf = event.data.workflow as WorkflowDefinition
                 const genTime = event.data.generationTime as number
@@ -91,12 +139,43 @@ export function useGenerateStream() {
                 }
                 break
               }
+              case 'step:updated': {
+                const conv = useConversationStore.getState()
+                conv.upsertGenerationStep({
+                  stepId: event.data.stepId as string,
+                  label: (event.data.label as string) || '',
+                  description: (event.data.description as string) || '',
+                  status: (event.data.status as 'pending' | 'running' | 'completed' | 'error') || 'running',
+                  detail: event.data.detail as string | undefined,
+                  error: event.data.error as string | undefined,
+                })
+                break
+              }
               case 'step:completed': {
                 const conv = useConversationStore.getState()
                 conv.updateGenerationStep(event.data.stepId as string, {
                   status: (event.data.status as string) === 'error' ? 'error' : 'completed',
                   detail: event.data.detail as string | undefined,
                   error: event.data.error as string | undefined,
+                })
+                break
+              }
+              case 'activity': {
+                const conv = useConversationStore.getState()
+                conv.appendGenerationActivity({
+                  title: (event.data.title as string) || '处理中',
+                  detail: (event.data.detail as string) || '',
+                  kind: ((event.data.kind as string) || 'info') as 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat',
+                  stepId: (event.data.stepId as string) || undefined,
+                  timestamp: Number(event.data.timestamp || Date.now()),
+                })
+                break
+              }
+              case 'heartbeat': {
+                const conv = useConversationStore.getState()
+                conv.updateGenerationStep(event.data.stepId as string, {
+                  detail: event.data.message as string | undefined,
+                  status: 'running',
                 })
                 break
               }

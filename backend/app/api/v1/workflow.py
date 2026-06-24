@@ -181,14 +181,14 @@ async def delete_workflow(workflow_id: str):
 async def generate_workflow(body: WorkflowGenerateRequest):
     """LLM Tool Calling 模式生成工作流。
 
-    流程：创建空白工作流(starter+end) → AgentRuntime tool calling 填充节点 → 返回。
+    流程：创建空白工作流(start+end) → AgentRuntime tool calling 填充节点 → 返回。
     """
     logger.info("POST /workflows/generate prompt=%s", body.prompt[:100])
     session = session_factory.create_session()
     try:
         config = await _load_model_config()
 
-        # 1. 创建空白工作流（starter + end）
+        # 1. 创建空白工作流（start + end）
         blank = workflow_service.create_blank_workflow(body.prompt)
         saved = await workflow_service.save_workflow_db(session, blank)
         workflow_id = saved["id"]

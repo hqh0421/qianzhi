@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,63 @@ from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunRes
 
 logger = get_logger("agent.runtime")
 
+ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+
+DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000
+CONTEXT_WINDOW_BY_MODEL_KEYWORD = [
+    ("gpt-4.1", 1_047_576),
+    ("gpt-4o", 128_000),
+    ("o4", 200_000),
+    ("o3", 200_000),
+    ("o1", 200_000),
+    ("claude", 200_000),
+    ("deepseek", 64_000),
+    ("qwen-long", 1_000_000),
+    ("qwen", 128_000),
+]
+
+
+async def _emit_progress(callback: ProgressCallback | None, event: dict[str, Any]) -> None:
+    if callback is None:
+        return
+    result = callback(event)
+    if result is not None:
+        await result
+
+
+def _infer_context_window(model_name: str, model_config: Any | None) -> tuple[int, str]:
+    configured = getattr(model_config, "context_window", None) or getattr(model_config, "contextWindow", None)
+    if isinstance(configured, int) and configured > 0:
+        return configured, "model_config.context_window"
+
+    normalized = (model_name or "").lower()
+    for keyword, window in CONTEXT_WINDOW_BY_MODEL_KEYWORD:
+        if keyword in normalized:
+            return window, f"model_keyword:{keyword}"
+    return DEFAULT_CONTEXT_WINDOW_TOKENS, "fallback"
+
+
+def _completion_budget(model_config: Any | None) -> int:
+    configured = getattr(model_config, "max_tokens", None)
+    if isinstance(configured, int) and configured > 0:
+        return configured
+    return 80_000
+
+
+def _estimate_payload_tokens(messages: list[dict], tools: list[dict] | None) -> dict[str, int]:
+    message_text = json.dumps(messages, ensure_ascii=False, default=str)
+    tool_text = json.dumps(tools or [], ensure_ascii=False, default=str)
+    # Heuristic only: Chinese-heavy prompts are closer to 1-2 chars/token, JSON/English closer to 3-4.
+    message_tokens = max(1, len(message_text) // 3)
+    tool_tokens = max(0, len(tool_text) // 3)
+    return {
+        "messages": message_tokens,
+        "tools": tool_tokens,
+        "total": message_tokens + tool_tokens,
+        "messageChars": len(message_text),
+        "toolChars": len(tool_text),
+    }
+
 
 class AgentRuntime:
     """Runs an agentic loop: model → tool_calls → execute → feed back → repeat."""
@@ -33,6 +90,7 @@ class AgentRuntime:
         *,
         model_config=None,
         session: AsyncSession | None = None,
+        progress_callback: ProgressCallback | None = None,
     ) -> AgentRuntimeRunResponse:
         model_name = request.model or (model_config.model if model_config else "mock-agent")
         messages = [message.model_dump() for message in request.messages]
@@ -53,8 +111,57 @@ class AgentRuntime:
         all_errors: list[str] = []
         total_tokens = {"prompt": 0, "completion": 0, "total": 0}
         last_content = ""
+        context_window, context_window_source = _infer_context_window(model_name, model_config)
+        max_completion_tokens = _completion_budget(model_config)
 
         for step in range(request.max_steps):
+            estimated_tokens = _estimate_payload_tokens(messages, openai_tools)
+            estimated_total_with_completion = estimated_tokens["total"] + max_completion_tokens
+            input_budget = max(0, context_window - max_completion_tokens)
+            input_budget_remaining = input_budget - estimated_tokens["total"]
+            context_remaining_after_request = context_window - estimated_total_with_completion
+            budget_risk = (
+                estimated_total_with_completion > context_window
+                or (input_budget > 0 and estimated_tokens["total"] > int(input_budget * 0.85))
+            )
+            token_log_fn = logger.warning if budget_risk else logger.info
+            token_log_fn(
+                "Agent runtime token budget: workflow=%s step=%d/%d model=%s messages=%d tools=%d "
+                "estimatedInputTokens=%d estimatedMessageTokens=%d estimatedToolTokens=%d "
+                "maxCompletionTokens=%d contextWindow=%d contextWindowSource=%s "
+                "inputBudgetRemaining=%d contextRemainingAfterMaxCompletion=%d risk=%s messageChars=%d toolChars=%d",
+                request.workflow_id or "",
+                step + 1,
+                request.max_steps,
+                model_name,
+                len(messages),
+                len(openai_tools),
+                estimated_tokens["total"],
+                estimated_tokens["messages"],
+                estimated_tokens["tools"],
+                max_completion_tokens,
+                context_window,
+                context_window_source,
+                input_budget_remaining,
+                context_remaining_after_request,
+                budget_risk,
+                estimated_tokens["messageChars"],
+                estimated_tokens["toolChars"],
+            )
+            await _emit_progress(progress_callback, {
+                "type": "model_step_started",
+                "step": step + 1,
+                "maxSteps": request.max_steps,
+                "workflowId": request.workflow_id,
+                "messageCount": len(messages),
+                "tokenBudget": {
+                    "estimatedInputTokens": estimated_tokens["total"],
+                    "maxCompletionTokens": max_completion_tokens,
+                    "contextWindow": context_window,
+                    "inputBudgetRemaining": input_budget_remaining,
+                    "risk": budget_risk,
+                },
+            })
             logger.info(
                 "Agent runtime model step start: workflow=%s step=%d/%d messages=%d",
                 request.workflow_id or "",
@@ -63,12 +170,74 @@ class AgentRuntime:
                 len(messages),
             )
             # 调用模型（带 tools）
-            content, tokens, api_tool_calls = await self._call_model(
+            content, tokens, api_tool_calls, finish_reason = await self._call_model(
                 messages, model_name, model_config, openai_tools
             )
             last_content = content
             for k in total_tokens:
                 total_tokens[k] += tokens.get(k, 0)
+            completion_budget_pct = round(tokens.get("completion", 0) * 100 / max_completion_tokens, 2) if max_completion_tokens else 0
+            prompt_context_remaining = context_window - tokens.get("prompt", 0) - max_completion_tokens
+            logger.info(
+                "Agent runtime token usage: workflow=%s step=%d/%d model=%s "
+                "promptTokens=%d completionTokens=%d totalTokens=%d cumulativePromptTokens=%d "
+                "cumulativeCompletionTokens=%d cumulativeTotalTokens=%d completionBudgetPct=%.2f "
+                "contextWindow=%d promptContextRemainingAfterMaxCompletion=%d finishReason=%s",
+                request.workflow_id or "",
+                step + 1,
+                request.max_steps,
+                model_name,
+                tokens.get("prompt", 0),
+                tokens.get("completion", 0),
+                tokens.get("total", 0),
+                total_tokens["prompt"],
+                total_tokens["completion"],
+                total_tokens["total"],
+                completion_budget_pct,
+                context_window,
+                prompt_context_remaining,
+                finish_reason or "",
+            )
+            if (finish_reason or "").lower() in {"length", "max_tokens", "max_output_tokens"}:
+                logger.warning(
+                    "Agent runtime model output stopped by token limit: workflow=%s step=%d/%d model=%s "
+                    "finishReason=%s completionTokens=%d maxCompletionTokens=%d. Tool arguments may be incomplete.",
+                    request.workflow_id or "",
+                    step + 1,
+                    request.max_steps,
+                    model_name,
+                    finish_reason,
+                    tokens.get("completion", 0),
+                    max_completion_tokens,
+                )
+            if tokens.get("completion", 0) >= int(max_completion_tokens * 0.9):
+                logger.warning(
+                    "Agent runtime completion budget nearly exhausted: workflow=%s step=%d/%d model=%s "
+                    "completionTokens=%d maxCompletionTokens=%d pct=%.2f toolCalls=%s. "
+                    "Tool arguments may be truncated; consider increasing max_tokens or splitting the workflow edit.",
+                    request.workflow_id or "",
+                    step + 1,
+                    request.max_steps,
+                    model_name,
+                    tokens.get("completion", 0),
+                    max_completion_tokens,
+                    completion_budget_pct,
+                    [call.get("name") for call in (api_tool_calls or [])],
+                )
+            if tokens.get("prompt", 0) + max_completion_tokens > context_window:
+                logger.warning(
+                    "Agent runtime context window insufficient: workflow=%s step=%d/%d model=%s "
+                    "promptTokens=%d maxCompletionTokens=%d contextWindow=%d overflowTokens=%d. "
+                    "The provider may truncate context or reject/clip the request.",
+                    request.workflow_id or "",
+                    step + 1,
+                    request.max_steps,
+                    model_name,
+                    tokens.get("prompt", 0),
+                    max_completion_tokens,
+                    context_window,
+                    tokens.get("prompt", 0) + max_completion_tokens - context_window,
+                )
             logger.info(
                 "Agent runtime model step done: workflow=%s step=%d contentLen=%d toolCalls=%s tokens=%s content=%s",
                 request.workflow_id or "",
@@ -78,6 +247,23 @@ class AgentRuntime:
                 tokens,
                 safe_log_preview(content),
             )
+            await _emit_progress(progress_callback, {
+                "type": "model_step_completed",
+                "step": step + 1,
+                "maxSteps": request.max_steps,
+                "workflowId": request.workflow_id,
+                "toolCalls": [call.get("name") for call in (api_tool_calls or [])],
+                "tokens": tokens,
+                "finishReason": finish_reason,
+                "tokenBudget": {
+                    "estimatedInputTokens": estimated_tokens["total"],
+                    "maxCompletionTokens": max_completion_tokens,
+                    "contextWindow": context_window,
+                    "completionBudgetPct": completion_budget_pct,
+                    "cumulativeTokens": dict(total_tokens),
+                },
+                "contentPreview": safe_log_preview(content, 240),
+            })
 
             # 如果模型返回了 tool_calls，执行它们
             if api_tool_calls:
@@ -101,12 +287,20 @@ class AgentRuntime:
                         arguments["workflowId"] = request.workflow_id
 
                     logger.info(
-                        "Agent runtime tool start: workflow=%s step=%d tool=%s args=%s",
+                        "Agent runtime tool start: workflow=%s step=%d tool=%s argsChars=%d args=%s",
                         request.workflow_id or "",
                         step + 1,
                         name,
-                        arguments,
+                        len(json.dumps(arguments, ensure_ascii=False, default=str)),
+                        safe_log_preview(arguments, 2000),
                     )
+                    await _emit_progress(progress_callback, {
+                        "type": "tool_started",
+                        "step": step + 1,
+                        "workflowId": request.workflow_id,
+                        "tool": name,
+                        "arguments": arguments,
+                    })
                     result = await registry.execute(name, arguments, session=session)
                     result_dict = result.to_dict()
                     log_fn = logger.info if result.ok else logger.warning
@@ -119,6 +313,15 @@ class AgentRuntime:
                         safe_log_preview(result.summary),
                         safe_log_preview(result_dict),
                     )
+                    await _emit_progress(progress_callback, {
+                        "type": "tool_completed",
+                        "step": step + 1,
+                        "workflowId": request.workflow_id,
+                        "tool": name,
+                        "ok": result.ok,
+                        "summary": result.summary,
+                        "errors": result.errors or [],
+                    })
                     all_tool_calls.append(AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict))
 
                     # 将 tool 结果加入 messages
@@ -154,6 +357,14 @@ class AgentRuntime:
             total_tokens,
             safe_log_preview(summary),
         )
+        await _emit_progress(progress_callback, {
+            "type": "runtime_completed",
+            "workflowId": request.workflow_id,
+            "status": status,
+            "toolCallCount": len(all_tool_calls),
+            "errorCount": len(all_errors),
+            "tokens": total_tokens,
+        })
 
         return AgentRuntimeRunResponse(
             content=summary,
@@ -171,8 +382,8 @@ class AgentRuntime:
         model_name: str,
         model_config,
         tools: list[dict] | None = None,
-    ) -> tuple[str, dict[str, int], list[dict] | None]:
-        """调用模型，返回 (content, tokens, tool_calls)。"""
+    ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
+        """调用模型，返回 (content, tokens, tool_calls, finish_reason)。"""
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             provider = create_provider(
                 model_config.provider_id,
@@ -191,7 +402,7 @@ class AgentRuntime:
                 "prompt": response.input_tokens,
                 "completion": response.output_tokens,
                 "total": response.input_tokens + response.output_tokens,
-            }, response.tool_calls
+            }, response.tool_calls, response.finish_reason
 
         provider = create_provider("mock", "local://mock", "")
         response = await provider.chat_completion(model=model_name, messages=messages)
@@ -199,7 +410,7 @@ class AgentRuntime:
             "prompt": response.input_tokens,
             "completion": response.output_tokens,
             "total": response.input_tokens + response.output_tokens,
-        }, response.tool_calls
+        }, response.tool_calls, response.finish_reason
 
     def _extract_structured(self, content: str) -> dict[str, Any]:
         parsed = self._extract_json(content)

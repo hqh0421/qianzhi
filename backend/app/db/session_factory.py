@@ -4,6 +4,8 @@
 调用方负责 commit / rollback / close。
 """
 
+import asyncio
+
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
@@ -50,6 +52,19 @@ def get_session_maker() -> async_sessionmaker[AsyncSession]:
     if _session_maker is None:
         raise RuntimeError("Session factory not configured. Call configure() first.")
     return _session_maker
+
+
+async def close_session_safely(session: AsyncSession | None) -> None:
+    """Shield session close from request cancellation to reduce noisy asyncpg errors."""
+    if session is None:
+        return
+    try:
+        await asyncio.shield(session.close())
+    except asyncio.CancelledError:
+        logger.warning("Session close was cancelled while cleaning up a request")
+        raise
+    except Exception:
+        logger.exception("Session close failed during cleanup")
 
 
 class SessionFactory:

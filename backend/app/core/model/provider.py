@@ -19,6 +19,7 @@ class ModelResponse:
     output_tokens: int
     cost_cents: Optional[int] = None
     tool_calls: Optional[List[Dict]] = None  # OpenAI function calling 格式
+    finish_reason: Optional[str] = None
 
 
 @runtime_checkable

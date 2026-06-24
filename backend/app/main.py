@@ -1,5 +1,6 @@
 """千智 FastAPI 应用入口。"""
 
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -87,6 +88,10 @@ async def logging_middleware(request: Request, call_next):
 
     try:
         response = await call_next(request)
+    except asyncio.CancelledError:
+        duration_ms = (time.time() - start) * 1000
+        logger.warning("<< %s %s cancelled %.1fms", method, path, duration_ms)
+        raise
     except Exception as e:
         duration_ms = (time.time() - start) * 1000
         logger.error("<< %s %s FAILED %.1fms error=%s", method, path, duration_ms, str(e))

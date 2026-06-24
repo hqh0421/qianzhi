@@ -39,8 +39,8 @@ def _field(
 
 
 NODE_CATALOG: Dict[str, NodeDefinition] = {
-    "starter": {
-        "type": "starter",
+    "start": {
+        "type": "start",
         "name": "开始",
         "description": "工作流入口，定义输入变量。",
         "category": "trigger",
@@ -78,7 +78,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P0",
         "inputs": [_port("input", "输入")],
         "outputs": [],
-        "subBlocks": [_field("answer", "输出模板", "textarea", placeholder="{{llm.output}}")],
+        "subBlocks": [_field("outputs", "输出变量", "end-outputs", default_value=[], required=True)],
     },
     "llm": {
         "type": "llm",
@@ -423,7 +423,6 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "subBlocks": [_field("recipient", "收件人", "input"), _field("message", "消息内容", "textarea")],
     },
 }
-
 
 def get_node_definition(node_type: str) -> Dict[str, Any] | None:
     definition = NODE_CATALOG.get(node_type)

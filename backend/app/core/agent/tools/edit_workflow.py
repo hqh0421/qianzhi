@@ -53,7 +53,8 @@ class EditWorkflowOperation(BaseModel):
             "Parameters for the operation (optional).\n"
             'For add: {"type": "llm", "name": "节点名称", "config": {"prompt": "..."}}\n'
             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
-            'connections.source = 上游节点列表，边方向: source → 当前节点\n'
+            'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
+            '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'
             "For delete: omit params entirely (none needed)"
         ),
     )
@@ -102,7 +103,8 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                             "Parameters for the operation (optional).\n"
                             'For add: {"type": "llm", "name": "节点名称", "config": {"prompt": "..."}}\n'
                             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
-                            'connections.source = 上游节点列表，边方向: source → 当前节点\n'
+                            'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
+                            '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'
                             "For delete: omit params entirely (none needed)"
                         ),
                     },
@@ -260,6 +262,49 @@ def _normalize_handle(raw_handle: str | None) -> str:
     return raw_handle
 
 
+def _node_output_handles(node: dict[str, Any]) -> list[str]:
+    registry = create_default_node_registry()
+    definition = registry.definition(str(node.get("type") or ""))
+    if not definition:
+        return []
+    outputs = definition.get("outputs") or []
+    handles: list[str] = []
+    for item in outputs:
+        if isinstance(item, dict):
+            handle_id = str(item.get("id") or "").strip()
+            if handle_id:
+                handles.append(handle_id)
+    return handles
+
+
+def _resolve_source_handle(
+    workflow: dict[str, Any],
+    source_id: str,
+    requested_handle: str | None,
+) -> str:
+    handle = _normalize_handle(requested_handle)
+    source_node = _find_node(workflow, source_id)
+    if not source_node:
+        return handle
+
+    available = _node_output_handles(source_node)
+    if not available:
+        return handle
+    if handle in available:
+        return handle
+    if handle not in {"source", "success", "output"}:
+        return handle
+    if len(available) == 1:
+        return available[0]
+
+    used_count = sum(
+        1
+        for edge in workflow.get("edges", [])
+        if edge.get("source") == source_id and edge.get("sourceHandle") in available
+    )
+    return available[min(used_count, len(available) - 1)]
+
+
 # ── Edge Creation（对齐 Sim builders.ts createValidatedEdge）───
 
 
@@ -315,8 +360,9 @@ def _add_connections_as_edges(
 ) -> None:
     """将 connections 参数转换为边。
 
-    connections 语义：connections.source = 上游节点列表。
-    例：{"source": ["starter"]} 表示 edge: starter → block_id。
+    connections 语义：key 是上游 sourceHandle，value 是上游节点列表。
+    例：{"source": ["start"]} 表示 edge: start(source) → block_id。
+    例：{"true": ["condition_1"]} 表示 edge: condition_1(true) → block_id。
     """
     for raw_handle, targets in connections.items():
         if targets is None:
@@ -333,15 +379,18 @@ def _add_connections_as_edges(
             continue
 
         for target in target_list:
+            explicit_source_handle = None
             if isinstance(target, str):
                 upstream_id = target
             elif isinstance(target, dict) and target.get("block"):
                 upstream_id = target["block"]
+                explicit_source_handle = target.get("sourceHandle")
             else:
                 continue
 
-            # connections.source 里的节点是上游，edge 方向: upstream → block_id
-            _create_validated_edge(workflow, upstream_id, block_id, "source", "target", skipped)
+            requested_handle = explicit_source_handle or raw_handle
+            source_handle = _resolve_source_handle(workflow, upstream_id, requested_handle)
+            _create_validated_edge(workflow, upstream_id, block_id, source_handle, "target", skipped)
 
 
 # ── Operation Handlers（对齐 Sim operations.ts）────────────────
@@ -590,7 +639,7 @@ def _lint_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
     orphan_blocks = [
         {"blockId": n["id"], "blockName": n.get("title", ""), "blockType": n.get("type", "")}
         for n in nodes
-        if n.get("type") not in ("starter", "webhook") and incoming.get(n["id"], 0) == 0
+        if n.get("type") not in ("start", "webhook") and incoming.get(n["id"], 0) == 0
     ]
 
     # 死路节点（无出边的非结束节点）

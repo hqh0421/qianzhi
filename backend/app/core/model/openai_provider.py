@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -11,7 +12,7 @@ from openai import AsyncOpenAI
 
 from app.core.model.auth import mask_api_key, normalize_api_key
 from app.core.model.provider import ModelResponse
-from app.libs.logging import get_logger
+from app.libs.logging import get_logger, safe_log_preview
 
 logger = get_logger("model.openai")
 
@@ -56,10 +57,13 @@ class OpenAICompatibleProvider:
             max_tokens,
             mask_api_key(self.api_key),
         )
+        started_at = time.perf_counter()
 
         if self.is_full_url:
             response_payload = await self._request_full_url(payload)
-            message = response_payload.get("choices", [{}])[0].get("message", {})
+            choice = response_payload.get("choices", [{}])[0]
+            message = choice.get("message", {})
+            finish_reason = choice.get("finish_reason")
             content = message.get("content", "") or ""
             usage = response_payload.get("usage", {})
             input_tokens = usage.get("prompt_tokens", 0)
@@ -67,7 +71,9 @@ class OpenAICompatibleProvider:
             tool_calls = self._extract_openai_tool_calls(message.get("tool_calls"))
         else:
             response = await self.client.chat.completions.create(**payload)
-            message = response.choices[0].message if response.choices else None
+            choice = response.choices[0] if response.choices else None
+            message = choice.message if choice else None
+            finish_reason = getattr(choice, "finish_reason", None) if choice else None
             content = message.content or "" if message else ""
             usage = response.usage
             input_tokens = usage.prompt_tokens if usage else 0
@@ -79,7 +85,15 @@ class OpenAICompatibleProvider:
                     args_str = tc.function.arguments or "{}"
                     try:
                         args = json.loads(args_str)
-                    except Exception:
+                    except Exception as exc:
+                        logger.warning(
+                            "OpenAI-compatible tool arguments invalid JSON: model=%s tool=%s argChars=%d args=%s error=%s",
+                            model,
+                            tc.function.name,
+                            len(args_str),
+                            safe_log_preview(args_str, 1000),
+                            str(exc),
+                        )
                         args = {}
                     tool_calls.append({
                         "id": tc.id,
@@ -87,7 +101,16 @@ class OpenAICompatibleProvider:
                         "arguments": args,
                     })
 
-        logger.info("OpenAI-compatible call done: model=%s inputTokens=%d outputTokens=%d toolCalls=%d", model, input_tokens, output_tokens, len(tool_calls or []))
+        duration_ms = int((time.perf_counter() - started_at) * 1000)
+        logger.info(
+            "OpenAI-compatible call done: model=%s inputTokens=%d outputTokens=%d toolCalls=%d finishReason=%s durationMs=%d",
+            model,
+            input_tokens,
+            output_tokens,
+            len(tool_calls or []),
+            finish_reason or "",
+            duration_ms,
+        )
 
         return ModelResponse(
             text=content,
@@ -95,6 +118,7 @@ class OpenAICompatibleProvider:
             output_tokens=output_tokens,
             cost_cents=None,
             tool_calls=tool_calls,
+            finish_reason=finish_reason,
         )
 
     async def _request_full_url(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -116,7 +140,14 @@ class OpenAICompatibleProvider:
             args_str = fn.get("arguments", "{}")
             try:
                 args = json.loads(args_str)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "OpenAI-compatible full-url tool arguments invalid JSON: tool=%s argChars=%d args=%s error=%s",
+                    fn.get("name", ""),
+                    len(args_str),
+                    safe_log_preview(args_str, 1000),
+                    str(exc),
+                )
                 args = {}
             tool_calls.append({
                 "id": tc.get("id", ""),
@@ -178,6 +209,7 @@ class AnthropicProvider:
             max_tokens,
             mask_api_key(self.api_key),
         )
+        started_at = time.perf_counter()
         if self.is_full_url:
             response_payload = await self._request_full_url(payload)
             text_parts = []
@@ -192,12 +224,24 @@ class AnthropicProvider:
                         "arguments": block.get("input", {}) or {},
                     })
             usage = response_payload.get("usage", {})
+            finish_reason = response_payload.get("stop_reason")
+            duration_ms = int((time.perf_counter() - started_at) * 1000)
+            logger.info(
+                "Anthropic call done: model=%s inputTokens=%d outputTokens=%d toolCalls=%d finishReason=%s durationMs=%d",
+                model,
+                usage.get("input_tokens", 0),
+                usage.get("output_tokens", 0),
+                len(tool_calls),
+                finish_reason or "",
+                duration_ms,
+            )
             return ModelResponse(
                 text="".join(text_parts),
                 input_tokens=usage.get("input_tokens", 0),
                 output_tokens=usage.get("output_tokens", 0),
                 cost_cents=None,
                 tool_calls=tool_calls or None,
+                finish_reason=finish_reason,
             )
 
         response = await self.client.messages.create(**payload)
@@ -215,12 +259,24 @@ class AnthropicProvider:
                 })
 
         usage = response.usage
+        finish_reason = getattr(response, "stop_reason", None)
+        duration_ms = int((time.perf_counter() - started_at) * 1000)
+        logger.info(
+            "Anthropic call done: model=%s inputTokens=%d outputTokens=%d toolCalls=%d finishReason=%s durationMs=%d",
+            model,
+            getattr(usage, "input_tokens", 0),
+            getattr(usage, "output_tokens", 0),
+            len(tool_calls),
+            finish_reason or "",
+            duration_ms,
+        )
         return ModelResponse(
             text="".join(text_parts),
             input_tokens=getattr(usage, "input_tokens", 0),
             output_tokens=getattr(usage, "output_tokens", 0),
             cost_cents=None,
             tool_calls=tool_calls or None,
+            finish_reason=finish_reason,
         )
 
     async def _request_full_url(self, payload: dict[str, Any]) -> dict[str, Any]:

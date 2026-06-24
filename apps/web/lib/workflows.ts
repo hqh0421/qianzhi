@@ -1,7 +1,7 @@
 import { apiPost, apiGet } from '@/lib/api'
 
 export type WorkflowNodeType =
-  | 'starter'
+  | 'start'
   | 'end'
   | 'agent'
   | 'api'

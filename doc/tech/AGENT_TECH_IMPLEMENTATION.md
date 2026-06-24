@@ -63,11 +63,12 @@ Sim 的关键设计：
 | 内置 Tool Catalog | **已完成** | 新增 `tool_descriptions.py`、`tool_catalog.py`，API / runtime / copilot 共用一份 exposed built-in catalog |
 | 内置 Node Catalog | **已完成** | 新增 `node_catalog.py`，`/workflows/node-schemas` 与 Copilot 节点目录共用一份 exposed built-in node catalog |
 | /generate 统一路径 | **已完成** | 初始生成走 tool calling（创建空白 + tool calling 填充） |
-| /generate/stream SSE | **已完成** | 步骤进度事件（analyzing/planning/building/configuring/validating） |
+| /generate/stream SSE | **已完成** | 步骤进度事件（analyzing/planning/building/configuring/validating）+ activity/heartbeat/workflow/chunk/done/error |
+| 当前画布复用 | **已完成** | `/generate/stream` 支持 `workflowId`，空白画布生成会复用当前 workflow 而不是新建第二张画布 |
 | Provider 抽象层 | **已完成** | OpenAI 兼容 + Mock + tool_calls 解析 |
 | 运行入口 / 引用查询工具 | **已完成** | 新增 `get_workflow_run_options`、`get_node_upstream_references` |
 | 主路径连通性校验 | **已完成** | Planner 增加 reachable / dead-end / orphan-end 校验 |
-| 运维日志增强 | **已完成** | prompt 元数据、workflow snapshot、tool 调用结果、workflowDiff 均落日志和消息 metadata |
+| 运维日志增强 | **已完成** | prompt 元数据、workflow snapshot、tool 调用结果、workflowDiff、activity 事件、token/context 预算均落日志 |
 
 ### 关键文件
 
@@ -85,6 +86,7 @@ Sim 的关键设计：
 | `backend/app/core/model/openai_provider.py` | OpenAI 兼容 Provider |
 | `backend/app/services/copilot_service.py` | CopilotService — 工作流级 Copilot 编排，当前也承担动态 catalog/context 构造 |
 | `backend/app/services/workflow_service.py` | WorkflowService — CRUD + 空白工作流创建 |
+| `apps/web/app/api/workflows/generate/stream/route.ts` | Next 本地流式代理，绕过 `/api/v1` rewrite 缓冲，透传 SSE |
 
 ### 当前不足
 
@@ -92,8 +94,8 @@ Sim 的关键设计：
 | :--- | :--- | :--- |
 | prompt rules 仍在 payload builder 中 | P1 | tool/node catalog 已独立，但系统提示词规则与上下文拼装还可继续细拆 |
 | 缺 userId/envVars 上下文 | P1 | 工具无法访问 API key 等环境变量 |
-| 缺 Tool Trace | P2 | 无法追踪每次工具调用的耗时/输入/输出 |
-| SSE 缺 tool_call 实时流 | P2 | 用户看不到工具执行过程 |
+| 缺 Tool Trace 持久化 | P2 | 日志里已有 tool 调用结果和 token 预算，但尚未落库做历史查询 |
+| SSE 仍是语义级事件流 | P2 | 已有阶段、activity、模型摘要和 tool 结果，但未做到 token 级 text/tool_call 原样流 |
 | 同步循环无 checkpoint | P3 | 长流程可能超时 |
 | workflow lint 仍不完整 | P3 | 已补主路径连通性，但缺更细的节点配置 / 数据引用校验 |
 | 工具生态不足 | P4 | 缺文件/知识库/搜索/部署/MCP 工具 |

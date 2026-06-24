@@ -104,8 +104,11 @@ operations 数组中的操作类型：
 - edit: 编辑节点 {{"operation_type":"edit","block_id":"节点ID","params":{{"name":"新名称","config":{{}},"connections":{{"source":["上游节点ID"]}}}}}}
 - delete: 删除节点 {{"operation_type":"delete","block_id":"节点ID","params":{{}}}}
 
-connections 格式：{{"source":["上游节点ID1","上游节点ID2"]}} 表示从这些上游节点指向当前节点。
-注意：不要使用 "sourceHandle"/"targetHandle" 这样的 key，统一用 "source"。
+connections 格式：
+- 默认入边：{{"source":["上游节点ID1","上游节点ID2"]}} 表示从这些上游节点指向当前节点。
+- 分支入边：如果上游节点是 condition / loop 等多出口节点，必须使用对应出口名作为 key，例如 {{ "true": ["condition_node"] }}、{{ "false": ["condition_node"] }}、{{ "item": ["loop_node"] }}、{{ "done": ["loop_node"] }}。
+- 也可以写成对象数组显式指定上游出口：{{"source":[{{"block":"condition_node","sourceHandle":"true"}}]}}
+注意：只有单出口节点才使用 "source"。多出口节点不要把 true/false/item/done 写成 "source"。
 
 工具目录（按 category 分组）：
 {tool_catalog}

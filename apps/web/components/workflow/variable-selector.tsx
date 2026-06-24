@@ -68,7 +68,7 @@ export function VariableSelector({ value, onChange, placeholder }: VariableSelec
       const starterVariables = Array.isArray(data.subBlockValues?.variables)
         ? (data.subBlockValues?.variables as StarterVariable[])
         : []
-      const dynamicOutputs = (blockType === 'starter' || blockType === 'webhook')
+      const dynamicOutputs = (blockType === 'start' || blockType === 'webhook')
         ? [
             ...starterVariables
               .filter((item) => item?.id)

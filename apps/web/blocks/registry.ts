@@ -6,8 +6,8 @@
 import type { BlockConfig } from './types'
 
 const blocks: Record<string, BlockConfig> = {
-  starter: {
-    type: 'starter',
+  start: {
+    type: 'start',
     name: '开始',
     description: '工作流入口，定义用户输入变量',
     icon: 'play',
@@ -35,7 +35,7 @@ const blocks: Record<string, BlockConfig> = {
     category: 'logic',
     priority: 'P0',
     subBlocks: [
-      { id: 'answer', title: '输出模板', type: 'textarea', placeholder: '例如：{{llm.output}}', rows: 3 },
+      { id: 'outputs', title: '输出变量', type: 'end-outputs', value: [{ variable: 'result', value: '{{start.output}}' }], required: true, helper: '定义最终返回字段。每一项包含字段名和变量引用，例如 {{llm.output}}。' },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [],

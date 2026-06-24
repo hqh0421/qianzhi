@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+logs/
+uploads/
+.env
+.env.*
+!.env.example
+migrations/
+sql/
+tests/
+docs/
+*.md
+.vscode/
+.idea/

@@ -5,8 +5,10 @@ import {
   Activity,
   AlertTriangle,
   ArrowUp,
+  Brain,
   Check,
   Cpu,
+  Dot,
   FileJson,
   Link2,
   Loader2,
@@ -18,7 +20,7 @@ import {
   Workflow,
 } from 'lucide-react'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
-import { useConversationStore, type Message } from '@/stores/conversation'
+import { useConversationStore, type GenerationActivity, type GenerationStep, type Message } from '@/stores/conversation'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
 const workflowSuggestions = [
@@ -34,6 +36,15 @@ const STEP_ICONS: Record<string, typeof Sparkles> = {
   building: Workflow,
   configuring: Link2,
   validating: FileJson,
+}
+
+const ACTIVITY_ICONS: Record<GenerationActivity['kind'], typeof Sparkles> = {
+  start: Sparkles,
+  info: Dot,
+  analysis: Cpu,
+  success: Check,
+  error: AlertTriangle,
+  heartbeat: Activity,
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -143,6 +154,94 @@ function MessageBubble({ message }: { message: Message }) {
   )
 }
 
+function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
+  if (!activities.length) return null
+  const visibleActivities = activities.filter((activity, index) => {
+    if (activity.kind !== 'heartbeat' && activity.title !== '持续处理中') return true
+    return !activities.slice(index + 1).some((item) => (
+      (item.kind === 'heartbeat' || item.title === '持续处理中') &&
+      (item.stepId || '') === (activity.stepId || '')
+    ))
+  })
+  return (
+    <div className="thinkingActivityList">
+      {visibleActivities.slice(-6).map((activity) => {
+        const Icon = ACTIVITY_ICONS[activity.kind] || Sparkles
+        return (
+          <div key={activity.id} className={`thinkingActivityItem kind-${activity.kind}`}>
+            <div className="thinkingActivityIcon">
+              <Icon size={14} />
+            </div>
+            <div className="thinkingActivityBody">
+              <div className="thinkingActivityTitle">{activity.title}</div>
+              <div className="thinkingActivityDetail">{activity.detail}</div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function LiveGenerationMessage({
+  steps,
+  activities,
+}: {
+  steps: GenerationStep[]
+  activities: GenerationActivity[]
+}) {
+  const runningStep = steps.find((step) => step.status === 'running')
+  const latestActivity = activities[activities.length - 1]
+  const currentLabel = latestActivity?.title || runningStep?.label || 'Thinking'
+  const currentDetail = latestActivity?.detail || runningStep?.detail || runningStep?.description || '正在启动 Agent...'
+
+  return (
+    <div className="messageBubble messageAssistant liveGenerationMessage">
+      <div className="messageAssistantText">
+        <div className="thinkingLine">
+          <div className="thinkingBrain">
+            <Brain size={17} />
+          </div>
+          <div className="thinkingCopy">
+            <div className="thinkingTitle">
+              <span>Thinking</span>
+              <Loader2 className="spin" size={13} />
+            </div>
+            <div className="thinkingDetail">
+              <strong>{currentLabel}</strong>
+              <span>{currentDetail}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="thinkingSteps">
+          {steps.length > 0 ? steps.map((step) => {
+            const StepIcon = STEP_ICONS[step.stepId] || Sparkles
+            const isRunning = step.status === 'running'
+            const isCompleted = step.status === 'completed'
+            const isError = step.status === 'error'
+            return (
+              <div key={step.stepId} className={`thinkingStep ${step.status}`}>
+                <span className="thinkingStepIcon">
+                  {isRunning ? <Loader2 size={12} className="spin" /> : isCompleted ? <Check size={12} /> : isError ? <AlertTriangle size={12} /> : <StepIcon size={12} />}
+                </span>
+                <span>{step.label}</span>
+              </div>
+            )
+          }) : (
+            <div className="thinkingStep running">
+              <span className="thinkingStepIcon"><Loader2 size={12} className="spin" /></span>
+              <span>启动 Agent</span>
+            </div>
+          )}
+        </div>
+
+        <ActivityFeed activities={activities} />
+      </div>
+    </div>
+  )
+}
+
 export function CopilotPanel({
   workflow,
   workflowPrompt,
@@ -162,13 +261,14 @@ export function CopilotPanel({
 }) {
   const messages = useConversationStore((s) => s.messages)
   const generationSteps = useConversationStore((s) => s.generationSteps)
+  const generationActivities = useConversationStore((s) => s.generationActivities)
   const transcriptRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (transcriptRef.current) {
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
     }
-  }, [messages, isGeneratingWorkflow, generationSteps])
+  }, [messages, isGeneratingWorkflow, generationSteps, generationActivities])
 
   const generating = isGeneratingWorkflow
   const hasMessages = messages.length > 0
@@ -195,55 +295,7 @@ export function CopilotPanel({
           <MessageBubble key={msg.id} message={msg} />
         ))}
 
-        {generating && (
-          <div className="generationContainer">
-            <div className="generationHeader">
-              <div className="generationAvatar">
-                <Sparkles size={18} />
-              </div>
-              <div>
-                <div className="generationTitle">千智正在处理工作流</div>
-                <div className="generationSubtitle">正在分析需求、查找节点并执行修改</div>
-              </div>
-            </div>
-
-            <div className="generationSteps">
-              {generationSteps.length > 0 ? generationSteps.map((step) => {
-                const StepIcon = STEP_ICONS[step.stepId] || Sparkles
-                const isRunning = step.status === 'running'
-                const isCompleted = step.status === 'completed'
-                const isError = step.status === 'error'
-                return (
-                  <div key={step.stepId} className={`generationStep ${isCompleted ? 'completed' : ''} ${isError ? 'error' : ''}`}>
-                    <div className="stepIcon">
-                      {isRunning ? <Loader2 size={14} className="spin" /> : isCompleted ? <Check size={14} /> : isError ? <AlertTriangle size={14} /> : <StepIcon size={14} />}
-                    </div>
-                    <div className="stepContent">
-                      <span className="stepLabel">{step.label}</span>
-                      <span className="stepDesc">{step.error || step.detail || step.description}</span>
-                    </div>
-                  </div>
-                )
-              }) : (
-                <div className="generationStep active">
-                  <div className="stepIcon"><Loader2 size={14} className="spin" /></div>
-                  <div className="stepContent">
-                    <span className="stepLabel">准备中</span>
-                    <span className="stepDesc">正在启动 Agent...</span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="generationSkeleton">
-              <div className="skeletonNode sn1" />
-              <div className="skeletonEdge se1" />
-              <div className="skeletonNode sn2" />
-              <div className="skeletonEdge se2" />
-              <div className="skeletonNode sn3" />
-            </div>
-          </div>
-        )}
+        {generating && <LiveGenerationMessage steps={generationSteps} activities={generationActivities} />}
 
         {workflowError ? (
           <div className="copilotError">
