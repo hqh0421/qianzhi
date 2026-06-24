@@ -163,7 +163,7 @@ def index_document_task(
                 suffix = Path(file_name or "").suffix
                 temp_path = loop.run_until_complete(storage.download_to_temporary_path(object_name, suffix=suffix))
                 try:
-                    documents = loop.run_until_complete(index_processor.extract(temp_path))
+                    documents = loop.run_until_complete(index_processor.extract(temp_path, source_name=file_name))
                 finally:
                     storage.cleanup_temporary_path(temp_path)
             elif content:

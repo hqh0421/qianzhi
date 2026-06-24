@@ -143,7 +143,7 @@ class DirectImageExtractor(BaseExtractor):
         from app.core.rag.entities.document import Document
 
         return [Document(
-            page_content=f"[Image: {self.file_path.name}]",
+            page_content=f"[Image: {self.source_name}]",
             metadata={
                 "type": "image",
                 "mime_type": mime_type,

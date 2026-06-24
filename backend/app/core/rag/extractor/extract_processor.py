@@ -39,11 +39,12 @@ class ExtractProcessor:
     """文档提取调度器。根据文件类型自动选择提取器。"""
 
     @classmethod
-    def extract(cls, file_path: str | Path) -> list[Document]:
+    def extract(cls, file_path: str | Path, source_name: str | None = None) -> list[Document]:
         """提取文档内容。
 
         Args:
             file_path: 文件路径
+            source_name: 原始文件名（可选，用于替代 file_path.name）
 
         Returns:
             Document 列表
@@ -59,8 +60,9 @@ class ExtractProcessor:
             supported = ", ".join(EXTRACTOR_MAP.keys())
             raise ValueError(f"Unsupported file format: {suffix}. Supported: {supported}")
 
-        logger.info("Extracting file: %s with %s", file_path.name, extractor_cls.__name__)
-        extractor = extractor_cls(file_path)
+        display_name = source_name or file_path.name
+        logger.info("Extracting file: %s with %s", display_name, extractor_cls.__name__)
+        extractor = extractor_cls(file_path, source_name=display_name)
         return extractor.extract()
 
     @classmethod

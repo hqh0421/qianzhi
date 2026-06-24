@@ -22,4 +22,4 @@ class PdfExtractor(BaseExtractor):
         doc.close()
 
         content = "\n\n".join(pages)
-        return [Document(page_content=content, metadata={"source": self.file_path.name, "pages": len(pages)})]
+        return [Document(page_content=content, metadata={"source": self.source_name, "pages": len(pages)})]

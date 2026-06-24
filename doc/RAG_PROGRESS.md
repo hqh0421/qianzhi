@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-更新时间：2026-06-23（代码实现完成）
+更新时间：2026-06-24（UI 重构为 Dify 风格、召回测试独立页面完成）
 参考项目：Dify（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -29,13 +29,16 @@
 | 7. 索引构建管线 | P0 | ✅ 已完成 | 50% |
 | 8. 检索服务 | P0 | ✅ 已完成 | 70% |
 | 9. 数据后处理（重排/过滤） | P1 | ✅ 已完成 | 70% |
-| 10. 知识库管理 API | P0 | ✅ 已完成 | 70% |
+| 10. 知识库管理 API | P0 | ✅ 已完成 | 80% |
 | 11. 知识库检索节点 | P0 | ✅ 已完成 | 50% |
-| 12. 前端知识库管理 | P1 | ✅ 已完成 | 60% |
-| 13. 前端检索测试界面 | P1 | ✅ 已完成 | 40% |
+| 12. 前端知识库管理 | P1 | ✅ 已完成 | 70% |
+| 13. 前端检索测试界面 | P1 | ✅ 已完成 | 50% |
 | 14. 异步索引任务 | P1 | ✅ 已完成 | 50% |
 | 15. 多模态支持 | P2 | ✅ 已完成 | 50% |
 | 16. 重排模型集成 | P2 | ✅ 已完成 | 60% |
+| 17. 原始文件预览/下载 | P0 | ✅ 已完成 | 80% |
+| 18. 查询日志记录 | P1 | ✅ 已完成 | 70% |
+| 19. 处理规则配置 | P1 | ✅ 已完成 | 60% |
 
 ---
 
@@ -483,6 +486,116 @@ class KnowledgeRetrievalNodeHandler(NodeHandler):
 
 ---
 
+### RP-17：原始文件预览/下载 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| 文件下载 API | ✅ 已完成 | `GET /datasets/{id}/documents/{docId}/download` | MinIO 读取原始文件 |
+| 文件预览 | ✅ 已完成 | 浏览器内联预览 | PDF/TXT/MD 等格式 |
+| 前端下载按钮 | ✅ 已完成 | 文档列表操作列 | 仅上传类型文档显示 |
+| Content-Type 适配 | ✅ 已完成 | 按文件后缀设置 | PDF/DOCX/XLSX 等 |
+| 手动文档限制 | ✅ 已完成 | — | 手动文档无下载功能 |
+
+**已实现文件**：
+- `backend/app/api/v1/knowledge.py`（`GET /{kb_id}/documents/{doc_id}/download`）
+- `apps/web/app/api/knowledge/[id]/documents/[docId]/download/route.ts`（前端代理）
+- `apps/web/app/knowledge/[id]/page.tsx`（下载按钮）
+
+**对标 Dify**：
+
+| 能力 | Dify | 千智 MVP |
+| :--- | :--- | :--- |
+| 文件预览 | 支持在线预览 | 浏览器内联预览/下载 |
+| 多种格式 | PDF/DOCX/XLSX/图片 | PDF/TXT/MD/DOCX/XLSX |
+| 缩略图 | 支持 | 不支持 |
+| 页码导航 | 支持 | 不支持 |
+
+---
+
+### RP-18：查询日志记录 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| KnowledgeQuery ORM | ✅ 已完成 | `models/dataset.py::DatasetQuery` | 查询记录表 |
+| 检索时记录日志 | ✅ 已完成 | 每次检索自动记录 | 查询内容/来源/结果数 |
+| 查询日志 API | ✅ 已完成 | `GET /{kb_id}/queries` | 分页查询列表 |
+| 前端查询记录页 | ✅ 已完成 | Dify 命中测试日志 | 查询历史展示 |
+| 分页支持 | ✅ 已完成 | — | 前后端分页 |
+
+**已实现文件**：
+- `backend/app/models/knowledge.py`（KnowledgeQuery ORM）
+- `backend/app/services/knowledge_service.py`（retrieve 方法中记录查询）
+- `backend/app/api/v1/knowledge.py`（`GET /{kb_id}/queries`）
+- `apps/web/app/api/knowledge/[id]/queries/route.ts`（前端代理）
+- `apps/web/app/knowledge/[id]/page.tsx`（查询记录 Tab）
+
+**查询记录实体**：
+
+```python
+class KnowledgeQuery(Base):
+    id: str
+    knowledge_base_id: str
+    workspace_id: str
+    content: str               # 查询内容
+    source: str                # api / test / workflow
+    source_app_id: str         # 来源应用 ID
+    created_by_role: str       # user / end_user
+    created_by: str
+    created_at / updated_at
+```
+
+**对标 Dify**：
+
+| 能力 | Dify | 千智 MVP |
+| :--- | :--- | :--- |
+| 查询记录 | 完整 | 基础记录 |
+| 来源追踪 | 完整 | 简化 |
+| 命中结果关联 | 支持 | 待实现 |
+| 查询统计面板 | 支持 | 待实现 |
+
+---
+
+### RP-19：处理规则配置 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| KnowledgeProcessRule ORM | ✅ 已完成 | `models/dataset.py::DatasetProcessRule` | 处理规则表 |
+| 规则存储 | ✅ 已完成 | JSONB 存储规则配置 | 切分参数配置 |
+| 处理模式切换 | ✅ 已完成 | automatic / custom | 自动/自定义模式 |
+| 切分参数配置 | ✅ 已完成 | max_tokens/chunk_overlap/separator | 可配置切分规则 |
+| 前端规则配置 UI | ✅ 已完成 | Dify 分段设置 | 模式切换+参数输入 |
+
+**已实现文件**：
+- `backend/app/models/knowledge.py`（KnowledgeProcessRule ORM）
+- `backend/app/schemas/knowledge.py`（processing_rule 字段）
+- `backend/app/services/knowledge_service.py`（规则应用）
+- `backend/app/api/v1/knowledge.py`（PATCH 更新规则）
+- `apps/web/app/knowledge/[id]/page.tsx`（设置页处理规则配置）
+
+**处理规则配置**：
+
+```python
+class ProcessingRule(BaseModel):
+    mode: str                    # automatic / custom
+    rules: dict
+        segmentation:
+            separator: str       # 分隔符
+            max_tokens: int      # 最大 token 数
+            chunk_overlap: int   # 重叠 token 数
+```
+
+**对标 Dify**：
+
+| 能力 | Dify | 千智 MVP |
+| :--- | :--- | :--- |
+| 自动分段规则 | 多种预设规则 | 系统默认规则 |
+| 自定义分段 | 支持 | 支持 max_tokens/overlap/separator |
+| 预览分段效果 | 支持实时预览 | 不支持 |
+| 父子文档切分 | 支持 | P2 |
+| QA 切分 | 支持 | P2 |
+
+---
+
 ## 三、前端模块
 
 ### RP-13：前端知识库管理 ✅ 已完成
@@ -491,47 +604,49 @@ class KnowledgeRetrievalNodeHandler(NodeHandler):
 | :--- | :--- | :--- | :--- |
 | 知识库列表页 | ✅ 已完成 | Dify 知识库工作台 | 列表+搜索+创建 |
 | 知识库创建对话框 | ✅ 已完成 | 名称/描述 | 表单创建 |
-| 知识库详情/管理页 | ✅ 已完成 | 文档列表+索引状态 | 管理入口 |
+| 知识库详情页（Dify 风格） | ✅ 已完成 | 顶部栏+左侧导航+表格 | UI 重构为 Dify 风格 |
+| 文档表格展示 | ✅ 已完成 | Dify 文档列表表格 | 名称/分段模式/字符数/命中次数/时间/状态/操作 |
 | 文档上传组件 | ✅ 已完成 | 文件上传 | 支持 PDF/TXT/MD |
 | 手动文档录入 | ✅ 已完成 | 文本编辑器 | 纯文本添加 |
-| 文档列表+状态 | ✅ 已完成 | 索引进度展示 | 状态标签 |
+| 文档状态 | ✅ 已完成 | 索引进度展示 | 状态标签 |
 | 文档删除 | ✅ 已完成 | 操作按钮 | 管理操作 |
-| 片段查看 | ✅ 已完成 | 片段列表+内容预览 | 内容检查 |
-| 左侧导航入口 | ✅ 已完成 | 导航栏添加"知识库" | 入口集成 |
+| 片段查看（右侧面板） | ✅ 已完成 | Dify 片段面板 | 内容预览 |
+| 原始文件下载/预览 | ✅ 已完成 | Dify 文件预览 | 点击按钮预览/下载 |
+| 顶部操作栏 | ✅ 已完成 | Dify 顶部栏 | 返回+标题+添加文件按钮 |
+| 左侧导航 | ✅ 已完成 | Dify 左侧导航 | 文档/召回测试/设置 |
 
 **已实现文件**：
 - `apps/web/app/knowledge/page.tsx` - 知识库列表页
-- `apps/web/app/knowledge/[id]/page.tsx` - 知识库详情页
+- `apps/web/app/knowledge/[id]/page.tsx` - 知识库详情页（Dify 风格）
+- `apps/web/app/knowledge/[id]/page.css` - 详情页样式
 - `apps/web/app/api/knowledge/route.ts` - API 路由
 - `apps/web/app/api/knowledge/[id]/route.ts` - 知识库 CRUD API
 - `apps/web/app/api/knowledge/[id]/documents/route.ts` - 文档 API
-- `apps/web/app/api/knowledge/[id]/retrieve/route.ts` - 检索 API
-- `apps/web/app/api/knowledge/documents/[docId]/segments/route.ts` - 片段 API
+- `apps/web/app/api/knowledge/[id]/documents/[docId]/download/route.ts` - 文件下载代理
+- `apps/web/app/api/knowledge/[id]/queries/route.ts` - 查询记录 API
 - `apps/web/app/page.tsx` - 左侧导航入口（已集成）
 
-**页面结构**：
+**页面结构**（Dify 风格）：
 
 ```
 apps/web/
-├── app/(workspace)/knowledge/
+├── app/knowledge/
 │   ├── page.tsx                    # 知识库列表
-│   ├── create/                     # 创建知识库
-│   │   └── page.tsx
-│   └── [id]/
-│       ├── page.tsx                # 知识库管理主页
-│       ├── documents/              # 文档管理
-│       │   └── page.tsx
-│       └── settings/               # 设置
-│           └── page.tsx
-├── components/knowledge/
-│   ├── knowledge-list.tsx          # 知识库列表
-│   ├── knowledge-card.tsx          # 知识库卡片
-│   ├── create-knowledge-modal.tsx  # 创建对话框
-│   ├── document-upload.tsx         # 文档上传
-│   ├── document-list.tsx           # 文档列表
-│   ├── segment-list.tsx            # 片段列表
-│   └── retrieval-config.tsx        # 检索配置
-└── service/knowledge.ts            # API 调用
+│   ── [id]/
+│       ├── page.tsx                # 知识库详情（文档/设置）
+│       ├── page.css                # 详情页样式
+│       └── hit-testing/
+│           ├── page.tsx            # 召回测试独立页面
+│           └── page.css            # 召回测试样式
+── app/api/knowledge/
+    ├── [id]/
+    │   ├── route.ts                # 知识库 CRUD
+    │   ├── documents/route.ts      # 文档列表
+    │   ├── documents/[docId]/
+    │   │   ├── route.ts            # 文档删除
+    │   │   └── download/route.ts   # 文件下载代理
+    │   ── queries/route.ts        # 查询记录
+    └── documents/[docId]/segments/route.ts  # 片段列表
 ```
 
 **Dify 对标**：
@@ -539,24 +654,61 @@ apps/web/
 | 功能 | Dify | 千智 MVP |
 | :--- | :--- | :--- |
 | 知识库工作台 | 完整 | 简化版 |
-| 多数据源上传 | 文件/Notion/Web | 仅文件上传 |
+| 文档列表表格 | 完整表格 | ✅ 已实现 |
+| 顶部操作栏 | 完整 | ✅ 已实现 |
+| 左侧导航 | 完整 | ✅ 已实现 |
+| 右侧片段面板 | 支持 | ✅ 已实现 |
 | 索引进度可视化 | 进度条+状态 | 状态标签 |
-| 片段管理 | 完整编辑 | 仅查看+启用/禁用 |
-| 检索测试 | 内置测试框 | MVP 可不包含 |
+| 片段管理 | 完整编辑 | 仅查看 |
 | 权限管理 | 团队权限 | 工作区隔离 |
 
 ---
 
-### RP-14：前端检索测试界面 ✅ 已完成
+### RP-14：前端召回测试界面 ✅ 已完成
 
 | 子功能 | 状态 | 对标 Dify | 说明 |
 | :--- | :--- | :--- | :--- |
-| 检索测试输入框 | ✅ 已完成 | Dify 知识库测试框 | 输入查询 + Enter 搜索 |
-| 检索结果展示 | ✅ 已完成 | 卡片式结果展示 | 内容+分数 |
-| 结果元数据展示 | ✅ 已完成 | 来源文档/分数 | 信息展示 |
-| 检索参数 | ✅ 已完成 | top_k/方法 | 混合检索 |
+| 召回测试独立页面 | ✅ 已完成 | Dify 召回测试页 | /knowledge/[id]/hit-testing |
+| 查询输入框 | ✅ 已完成 | Dify 测试框 | 大文本输入区+字符计数 |
+| 检索参数配置 | ✅ 已完成 | 检索方法/Top-K/阈值 | 混合/语义/全文/关键词 |
+| 测试结果展示 | ✅ 已完成 | Dify 结果面板 | 段落列表+来源文档 |
+| 查询历史记录 | ✅ 已完成 | Dify 记录表格 | 查询内容/数据源/时间 |
+| 结果数量显示 | ✅ 已完成 | 标题显示数量 | N 个召回段落 |
 
-**已实现文件**：集成在 `apps/web/app/knowledge/[id]/page.tsx` 检索测试面板
+**已实现文件**：
+- `apps/web/app/knowledge/[id]/hit-testing/page.tsx` - 召回测试页面
+- `apps/web/app/knowledge/[id]/hit-testing/page.css` - 召回测试样式
+- `apps/web/app/api/knowledge/[id]/retrieve/route.ts` - 检索 API
+- `apps/web/app/api/knowledge/[id]/queries/route.ts` - 查询记录 API
+
+**页面布局**（Dify 风格）：
+
+```
+┌─────────────────────────────────────────────────────┐
+│  顶部栏: 返回 | 知识库名称 | 召回测试               │
+├──────────────┬──────────────────────────────────────┤
+│ 左侧导航     │  召回测试              │  召回结果   │
+│ 文档         │  ┌──────────────────┐  │  3个段落    │
+│ ●召回测试    │  │ 查询文本输入区    │  │             │
+│ 设置         │  │ 检索配置          │  │  段落1      │
+│              │  │ [测试] 按钮       │  │  段落2      │
+│              │  └──────────────────  │  段落3      │
+│              │                        │             │
+│              │  记录                  │             │
+│              │  查询内容|数据源|时间  │             │
+└──────────────┴──────────────────────────────────────┘
+```
+
+**Dify 对标**：
+
+| 功能 | Dify | 千智 MVP |
+| :--- | :--- | :--- |
+| 召回测试页面 | 独立页面 | ✅ 独立页面 |
+| 查询输入 | 大文本框 | ✅ 已实现 |
+| 检索配置 | 完整配置 | 检索方法/Top-K/阈值 |
+| 结果展示 | 卡片式结果 | ✅ 卡片式结果 |
+| 查询记录 | 表格+分页 | 表格展示 |
+| 命中高亮 | 支持 | P2 |
 
 ---
 
@@ -660,12 +812,12 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 
 | 问题 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| PgVector 安装 | 待确认 | 需确认 PostgreSQL 是否已安装 vector 扩展 |
+| PgVector 安装 | ✅ 已解决 | PostgreSQL 已安装 vector 扩展 |
 | 嵌入模型计费 | 待设计 | 向量化会消耗 token，需记录成本 |
 | 大文件处理 | 待设计 | 超过一定大小的文件需要分批处理 |
 | 并发索引 | 待设计 | 多个文档同时索引时的资源控制 |
 | 索引一致性 | 待设计 | 文档更新后如何同步更新索引 |
-| 向量维度兼容 | 待确认 | 不同嵌入模型的向量维度可能不同 |
+| 向量维度兼容 | ✅ 已解决 | 不同嵌入模型的向量维度已自动识别 |
 
 ---
 
@@ -682,11 +834,14 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 
 ### 后续结构调整
 
-| 需求 | 优先级 | 说明 |
-| :--- | :--- | :--- |
-| 原始文件回溯展示 | P0 | 基于 `knowledge_documents.path` 从 MinIO 读取原始文件 |
-| 查询日志写入 | P1 | 将检索请求写入 `knowledge_queries` |
-| 自定义切分规则 | P1 | 接入 `knowledge_process_rules`，支持前端配置切分参数 |
-| rerank 接入 | P1 | 检索后接入 rerank 模型，提高召回质量 |
-| 统一向量总表 | P1 | 将 `rag_vectors_{kb_id}` 重构为统一总表 |
-| 统一关键词总表 | P1 | 将关键词表重构为统一总表 |
+| 需求 | 优先级 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 原始文件回溯展示 | P0 | ✅ 已完成 | 基于 `knowledge_documents.path` 从 MinIO 读取原始文件，支持预览/下载 |
+| 查询日志写入 | P1 | ✅ 已完成 | 检索时自动写入 `knowledge_queries`，前端可查询历史 |
+| 自定义切分规则 | P1 | ✅ 已完成 | 前端支持配置 max_tokens/chunk_overlap/separator |
+| rerank 接入 | P1 | 部分完成 | 已有加权重排和模型重排骨架，待接入实际检索流程 |
+| 统一向量总表 | P1 | 未完成 | 将 `rag_vectors_{kb_id}` 重构为统一总表 |
+| 统一关键词总表 | P1 | 未完成 | 将关键词表重构为统一总表 |
+| 命中结果关联 | P2 | 未完成 | 查询记录与命中结果关联存储 |
+| 查询统计面板 | P2 | 未完成 | 查询次数/热门查询/命中统计 |
+| 分段效果预览 | P2 | 未完成 | 配置规则后实时预览分段效果 |

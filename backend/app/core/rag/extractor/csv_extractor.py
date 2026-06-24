@@ -24,5 +24,5 @@ class CsvExtractor(BaseExtractor):
 
         return [Document(
             page_content=content,
-            metadata={"source": self.file_path.name, "format": "csv"},
+            metadata={"source": self.source_name, "format": "csv"},
         )]

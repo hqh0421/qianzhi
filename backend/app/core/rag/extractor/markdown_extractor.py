@@ -11,4 +11,4 @@ class MarkdownExtractor(BaseExtractor):
 
     def extract(self) -> list[Document]:
         content = self.file_path.read_text(encoding="utf-8")
-        return [Document(page_content=content, metadata={"source": self.file_path.name})]
+        return [Document(page_content=content, metadata={"source": self.source_name})]

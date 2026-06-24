@@ -1,4 +1,4 @@
-﻿"""Knowledge service coordinating repository and RAG pipeline."""
+"""Knowledge service coordinating repository and RAG pipeline."""
 
 from pathlib import Path
 
@@ -406,7 +406,7 @@ class KnowledgeService:
         _, _, _, index_processor, _ = await self._build_rag_components(kb)
 
         if file_path:
-            documents = await index_processor.extract(file_path)
+            documents = await index_processor.extract(file_path, source_name=doc.name)
         elif content:
             documents = [Document(page_content=content, metadata={"source": doc.name})]
         else:
@@ -462,4 +462,24 @@ class KnowledgeService:
             )
             for doc in documents
         ]
+
+        # 记录查询日志（对标 Dify DatasetQuery）
+        try:
+            import uuid
+            from app.models.knowledge import KnowledgeQuery
+            from app.db.session_factory import session_factory
+
+            query_record = KnowledgeQuery(
+                id=str(uuid.uuid4()),
+                knowledge_base_id=kb_id,
+                workspace_id=workspace_id,
+                content=req.query,
+                source="test",  # 前端测试检索
+            )
+            async with session_factory.create_session() as session:
+                session.add(query_record)
+                await session.commit()
+        except Exception as exc:
+            logger.warning("Failed to record query: %s", exc)
+
         return RetrieveResponse(query=req.query, results=results, total=len(results))

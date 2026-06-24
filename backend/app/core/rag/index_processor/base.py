@@ -11,7 +11,7 @@ class BaseIndexProcessor(ABC):
     """索引处理器接口。"""
 
     @abstractmethod
-    async def extract(self, file_path: str) -> list[Document]:
+    async def extract(self, file_path: str, source_name: str | None = None) -> list[Document]:
         """提取文档内容。"""
         raise NotImplementedError
 

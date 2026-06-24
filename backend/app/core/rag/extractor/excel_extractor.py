@@ -36,5 +36,5 @@ class ExcelExtractor(BaseExtractor):
 
         return [Document(
             page_content=content,
-            metadata={"source": self.file_path.name, "format": "excel"},
+            metadata={"source": self.source_name, "format": "excel"},
         )]

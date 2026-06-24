@@ -33,9 +33,9 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         self.keyword_store = keyword_store
         self.embedding = embedding
 
-    async def extract(self, file_path: str) -> list[Document]:
+    async def extract(self, file_path: str, source_name: str | None = None) -> list[Document]:
         """提取文档内容。"""
-        return ExtractProcessor.extract(file_path)
+        return ExtractProcessor.extract(file_path, source_name=source_name)
 
     async def transform(
         self,

@@ -21,5 +21,5 @@ class DocxExtractor(BaseExtractor):
 
         return [Document(
             page_content=content,
-            metadata={"source": self.file_path.name, "format": "docx"},
+            metadata={"source": self.source_name, "format": "docx"},
         )]

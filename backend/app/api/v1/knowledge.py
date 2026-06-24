@@ -1,8 +1,11 @@
 """Knowledge base API routes."""
 
+import asyncio
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 
 from app.libs.logging import get_logger
 from app.schemas.knowledge import (
@@ -227,3 +230,193 @@ async def update_segment(segment_id: str, req: UpdateSegmentRequest):
 @router.post("/{kb_id}/retrieve", response_model=RetrieveResponse)
 async def retrieve(kb_id: str, req: RetrieveRequest):
     return await service.retrieve(kb_id, DEFAULT_WORKSPACE_ID, req)
+
+
+@router.get("/{kb_id}/documents/{doc_id}/download")
+async def download_document(kb_id: str, doc_id: str):
+    """下载/预览原始文件（对标 Dify 文件预览功能）。
+
+    从 MinIO 读取上传的原始文件，以流式返回供浏览器下载或预览。
+    仅对上传类型的文档有效，手动添加的文档无原始文件。
+    """
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    from app.db.session_factory import session_factory
+    from app.repositories.knowledge_repository import KnowledgeRepository
+
+    async with session_factory.create_session() as session:
+        repo = KnowledgeRepository(session)
+        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+        if not doc or doc.knowledge_base_id != kb_id:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        if doc.source_type != "upload":
+            raise HTTPException(status_code=400, detail="Manual documents cannot be downloaded")
+
+        object_path = service._get_document_object_path(doc)
+        if not object_path:
+            raise HTTPException(status_code=404, detail="Original file not found")
+
+        try:
+            file_data = await asyncio.to_thread(
+                storage_service.client.get_object,
+                storage_service.bucket,
+                object_path,
+            )
+            content = file_data.read()
+            file_data.close()
+
+            suffix = Path(doc.name or "").suffix.lower()
+            content_type_map = {
+                ".pdf": "application/pdf",
+                ".txt": "text/plain; charset=utf-8",
+                ".md": "text/plain; charset=utf-8",
+                ".markdown": "text/plain; charset=utf-8",
+                ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                ".csv": "text/csv; charset=utf-8",
+                ".html": "text/html; charset=utf-8",
+                ".htm": "text/html; charset=utf-8",
+            }
+            content_type = content_type_map.get(suffix, "application/octet-stream")
+
+            # 使用 RFC 5987 编码处理中文文件名（HTTP 头部默认 latin-1 不支持中文）
+            filename_ascii = doc.name.encode("ascii", errors="ignore").decode("ascii") or "document"
+            filename_encoded = quote(doc.name, safe="")
+
+            return Response(
+                content=content,
+                media_type=content_type,
+                headers={
+                    "Content-Disposition": f'inline; filename="{filename_ascii}"; filename*=UTF-8\'\'{filename_encoded}',
+                    "Cache-Control": "private, max-age=3600",
+                },
+            )
+        except Exception as exc:
+            logger.error("Failed to download document %s: %s", doc_id, exc)
+            raise HTTPException(status_code=500, detail=f"Failed to download file: {str(exc)}")
+
+
+@router.get("/{kb_id}/queries")
+async def list_queries(
+    kb_id: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """查询知识库的检索历史记录（对标 Dify DatasetQuery 日志）。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    from app.db.session_factory import session_factory
+    from app.models.knowledge import KnowledgeQuery
+    from sqlalchemy import func, select
+
+    async with session_factory.create_session() as session:
+        stmt = (
+            select(KnowledgeQuery)
+            .where(
+                KnowledgeQuery.knowledge_base_id == kb_id,
+                KnowledgeQuery.workspace_id == DEFAULT_WORKSPACE_ID,
+            )
+            .order_by(KnowledgeQuery.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        result = await session.execute(stmt)
+        items = result.scalars().all()
+
+        count_stmt = (
+            select(func.count(KnowledgeQuery.id))
+            .where(
+                KnowledgeQuery.knowledge_base_id == kb_id,
+                KnowledgeQuery.workspace_id == DEFAULT_WORKSPACE_ID,
+            )
+        )
+        total_result = await session.execute(count_stmt)
+        total = total_result.scalar() or 0
+
+    return {
+        "items": [
+            {
+                "id": q.id,
+                "content": q.content,
+                "source": q.source,
+                "created_at": q.created_at.isoformat() if q.created_at else "",
+                "result_count": getattr(q, "result_count", 0),
+            }
+            for q in items
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@router.get("/{kb_id}/documents/{doc_id}/debug")
+async def debug_document(kb_id: str, doc_id: str):
+    """调试端点：查看文档的 MinIO 存储信息和向量元数据。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    from app.db.session_factory import session_factory
+    from app.repositories.knowledge_repository import KnowledgeRepository
+    from sqlalchemy import select
+    from app.models.knowledge import DocumentSegment
+
+    async with session_factory.create_session() as session:
+        repo = KnowledgeRepository(session)
+        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+        if not doc or doc.knowledge_base_id != kb_id:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        object_path = service._get_document_object_path(doc)
+        minio_info = None
+        if object_path:
+            try:
+                stat = await asyncio.to_thread(
+                    storage_service.client.stat_object,
+                    storage_service.bucket,
+                    object_path,
+                )
+                minio_info = {
+                    "object_name": object_path,
+                    "size": stat.size,
+                    "last_modified": stat.last_modified.isoformat() if stat.last_modified else None,
+                    "content_type": stat.content_type,
+                }
+            except Exception as exc:
+                minio_info = {"error": str(exc)}
+
+        # 获取片段元数据
+        stmt = (
+            select(DocumentSegment)
+            .where(DocumentSegment.document_id == doc_id)
+            .limit(3)
+        )
+        result = await session.execute(stmt)
+        segments = result.scalars().all()
+
+        segment_info = [
+            {
+                "id": s.id,
+                "vector_id": s.vector_id,
+                "content_preview": s.content[:100] if s.content else "",
+            }
+            for s in segments
+        ]
+
+    return {
+        "document": {
+            "id": doc.id,
+            "name": doc.name,
+            "source_type": doc.source_type,
+            "path": doc.path,
+            "object_path": object_path,
+        },
+        "minio": minio_info,
+        "segments": segment_info,
+    }
