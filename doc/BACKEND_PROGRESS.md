@@ -207,11 +207,11 @@
 | end | ✅ 真实 | 渲染模板返回结果 |
 | condition | ✅ 真实 | 条件判断分流 |
 | loop / iteration | ✅ 真实 | 解析列表计数 |
-| llm / agent | ✅ 真实 | 调用模型 API（有 mock 兜底） |
+| llm / agent | ✅ 真实 | 调用模型 API（有 mock 兜底）；LLM 节点支持按节点选择已配置的 LLM 模型 |
 | template | ✅ 真实 | 模板渲染 |
 | variable | ✅ 真实 | 变量赋值 |
 | datetime | ✅ 真实 | 获取当前时间 |
-| code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务，已修复 Windows 代理/Docker DNS/SSL 证书三个阻塞问题，端到端执行通过 |
+| code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务，schema 已收敛为 `code/language/timeoutSeconds`，端到端执行通过 |
 | api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
 | classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
 | parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
@@ -235,7 +235,6 @@
 | handler 单元测试 | 未完成 | P0 | 每类节点成功/失败/缺参 |
 | 节点输入输出类型 | 部分完成 | P0 | inputs/outputs 已统一到执行结果，后续可继续细化各节点 schema |
 | 节点配置校验 | 未完成 | P0 | 后端按 schema 校验 config |
-| code 节点真实执行 | 未完成 | P0 | JS/Python 代码沙箱执行 |
 | api/http 节点真实执行 | 未完成 | P0 | 发送 HTTP 请求 |
 | classifier 节点真实执行 | 未完成 | P1 | LLM 分类路由 |
 | calculator 节点真实执行 | 未完成 | P1 | 数学表达式计算 |

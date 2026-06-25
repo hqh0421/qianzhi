@@ -367,11 +367,12 @@
 | :--- | :--- | :--- | :--- |
 | `start` | 对齐 `Dify start`，吸收 `Sim starter/input trigger` 的基础输入入口能力 | 已完成 | 已统一为单一 `start` 节点；后端 catalog、registry、planner、workflow service 与前端 block registry 已完成收敛 |
 | `end` | 对齐 `Dify end/answer` 与 `Sim response/end` 的终点语义 | 已完成 | 已从单一 `answer` 模板收敛为 `outputs` 列表配置；前端面板、block schema 与后端执行输出已完成基础对齐 |
-| `llm` | 对齐 `Dify llm` 与 `Sim agent/llm` 的基础文本推理配置 | 未开始 | 当前已有实现，后续按现有节点继续补齐配置字段 |
+| `llm` | 对齐独立 LLM 文本推理节点，配置格式沿用千智当前扁平 schema | 已完成 | 已统一为 `systemPrompt` 系统提示词、LLM 模型下拉、上下文/视觉/结构化输出开关、温度和最大输出 token；画布出口只保留 `output` |
 | `agent` | 对齐 `Dify agent` 与 `Sim agent` 的工具调用型推理节点 | 未开始 | 当前已有实现，后续重点是工具目录与运行语义补齐 |
 | `condition` | 对齐 `Dify if-else` 与 `Sim condition/router` | 未开始 | 当前已有 `condition`，后续补齐更完整的分支 schema |
 | `loop` / `iteration` | 对齐 `Dify iteration/loop` 与 `Sim workflow loop` | 未开始 | 当前已有基础节点，后续在现有结构上增强，不重做体系 |
 | `template` | 对齐 `Dify template-transform` | 未开始 | 当前已有基础文本模板节点 |
+| `code` | 对齐 `Sim function` 的代码执行配置 | 已完成 | 已统一为 `code`、`language`、`timeoutSeconds`；运行失败写入节点运行结果，画布只保留 `output` 出口 |
 | `variable` / `var-agg` | 对齐 `Dify variable-assigner/variable-aggregator` | 未开始 | 当前已有节点，后续补齐变量 schema 与引用体验 |
 | `knowledge` | 对齐 `Dify knowledge-retrieval` 与 `Sim knowledge` | 未开始 | 当前已有节点类型，后续补齐检索配置与输出结构 |
 | `tool` / `http` | 统一承接外部能力入口，对齐 `Dify tool/http-request` 与 `Sim api/mcp/tool` 思路 | 未开始 | 当前方向已确定，但动态工具层还未补齐 |
@@ -650,12 +651,56 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 - 内置节点目录：`backend/app/core/nodes/catalog.py`
 - Copilot 编辑协议：`backend/app/core/agent/tools/edit_workflow.py`
 - 节点配置可写入 `node.config`
-- `llm` 节点的 `prompt/model/temperature/maxTokens` 等字段已在 catalog 中显式定义
+- `llm` 节点的 `systemPrompt/model/contextEnabled/contextVariable/visionEnabled/visionVariable/structuredOutputEnabled/responseFormat/temperature/maxTokens` 等字段已在 catalog 中显式定义
+- `code` 节点的 `code/language/timeoutSeconds` 字段已按当前 schema 显式定义
 
 这意味着：
 
 - 对已注册节点，Copilot 已经具备稳定编辑能力
 - 新节点只要进入 catalog/registry，并沿用 `config` 结构，就能被同一套 edit 引擎修改
+
+### 7.1.1 LLM 节点当前契约
+
+`llm` 是独立文本推理节点，不与 `agent` 节点混用。当前配置采用千智工作流的扁平 `config` 结构：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `systemPrompt` | `textarea` | 系统提示词，用于设定模型角色、任务要求和输出格式 |
+| `model` | `model-select` | 可选，保存模型配置记录 `id`；为空时使用全局默认 LLM |
+| `contextEnabled` | `switch` | 是否启用额外上下文 |
+| `contextVariable` | `variable` | 启用上下文后引用的变量，例如 `{{knowledge.documents}}` |
+| `visionEnabled` | `switch` | 是否启用视觉输入 |
+| `visionVariable` | `variable` | 启用视觉后引用的文件或图片变量 |
+| `structuredOutputEnabled` | `switch` | 是否启用结构化输出解析 |
+| `responseFormat` | `json/code` | JSON Schema，供结构化输出和后续 Agent 编辑使用 |
+| `temperature` | `number` | 节点级采样温度，覆盖所选模型配置默认值 |
+| `maxTokens` | `number` | 节点级最大输出 token，覆盖所选模型配置默认值 |
+
+运行时规则：
+
+- 后端优先读取 `systemPrompt`，并自动追加用户输入和上游节点输出。
+- `model` 若为模型配置 `id`，后端按该记录读取 provider、base URL、API key 和 model id。
+- `model` 为空或未命中时，回退到全局默认 LLM 配置。
+- 旧工作流中的 `messages`、`prompt_template`、`prompt`、`system_prompt` 仍保留兼容读取。
+- 画布连接点只暴露一个输出端口 `output`；token、结构化结果等作为运行结果数据记录，不作为连接端口。
+
+### 7.1.2 Code 节点当前契约
+
+`code` 是内置代码执行节点，对齐 Sim 的 `function` block 字段结构，但节点类型继续使用千智已有的 `code`。当前配置采用扁平 `config`：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `code` | `code` | 要执行的 JavaScript 或 Python 代码，必填 |
+| `language` | `dropdown` | 运行语言，当前支持 `javascript` / `python` |
+| `timeoutSeconds` | `number` | 节点执行超时时间，默认 30 秒 |
+
+运行时规则：
+
+- 后端执行器读取 `language` 和 `code`，交给代码沙箱执行。
+- `timeoutSeconds` 走工作流节点通用超时控制。
+- 成功时运行结果输出 `stdout`、`result`、沙箱 runtime 和镜像信息。
+- 失败时节点状态为 `failed`，错误写入运行结果的 `error` 和 `outputs.error`。
+- 画布连接点只暴露一个输出端口 `output`；错误不再作为单独画布出口。
 
 ### 7.2 当前缺口
 

@@ -61,6 +61,14 @@ class ModelConfigService:
     async def get_default_config(self, model_type: str, tenant_id: str | None = None):
         return await self._repo.get_default_by_type(model_type, tenant_id)
 
+    async def get_config_by_id(
+        self,
+        config_id: str,
+        model_type: str | None = None,
+        tenant_id: str | None = None,
+    ):
+        return await self._repo.get_enabled_by_id(config_id, model_type, tenant_id)
+
     async def resolve_config(
         self,
         model_type: str,

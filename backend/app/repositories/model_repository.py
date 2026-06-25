@@ -38,6 +38,23 @@ class ModelConfigRepository:
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
+    async def get_enabled_by_id(
+        self,
+        config_id: str,
+        model_type: str | None = None,
+        tenant_id: str | None = None,
+    ) -> ModelConfig | None:
+        stmt = select(ModelConfig).where(
+            ModelConfig.id == config_id,
+            ModelConfig.enabled.is_(True),
+        )
+        if model_type:
+            stmt = stmt.where(ModelConfig.model_type == model_type)
+        if tenant_id:
+            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def find_by_provider_model(
         self,
         provider_id: str,

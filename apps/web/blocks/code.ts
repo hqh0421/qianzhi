@@ -9,12 +9,13 @@ export const CodeBlock: BlockConfig = {
   category: 'core',
   priority: 'P0',
   subBlocks: [
-    { id: 'language', title: '语言', type: 'select', value: 'javascript', options: [
+    { id: 'code', title: 'Code', type: 'code', placeholder: 'return { result: input }', rows: 10, required: true },
+    { id: 'language', title: 'Language', type: 'dropdown', value: 'javascript', options: [
       { label: 'JavaScript', value: 'javascript' },
       { label: 'Python', value: 'python' },
     ]},
-    { id: 'code', title: '代码', type: 'code', placeholder: '// 在这里编写代码\nreturn input;', rows: 8 },
+    { id: 'timeoutSeconds', title: 'Timeout Seconds', type: 'number', value: 30, helper: '节点执行超时时间，超过后工作流会标记该节点失败。' },
   ],
   inputs: [{ id: 'input', title: '输入' }],
-  outputs: [{ id: 'output', title: '输出' }, { id: 'error', title: '错误' }],
+  outputs: [{ id: 'output', title: '输出' }],
 }

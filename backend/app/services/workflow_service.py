@@ -177,13 +177,13 @@ NODE_CATALOG = """
 - error: 错误处理节点，捕获上游错误执行降级逻辑。
 
 【AI/LLM】
-- llm: 调用大语言模型。一个输入，两个输出(output/tokens)。config: {model: {provider, name, temperature, maxTokens}, prompt: [{role, text}]}。
+- llm: 调用大语言模型。一个输入，一个输出(output)。config: {systemPrompt, model, contextEnabled, contextVariable, visionEnabled, visionVariable, structuredOutputEnabled, responseFormat, temperature, maxTokens}。
 - agent: 自主推理的 AI Agent，可调用工具。一个输入，一个输出(output)。config: {model, prompt, tools}。
 - classifier: 根据输入内容自动分类路由。一个输入，多个输出(分类结果)。config: {classes: [{name, description}]}。
 
 【数据处理】
 - template: 文本模板处理。一个输入，一个输出。config: {template: "模板字符串，用 {{variable}} 引用变量"}。
-- code: 执行 JavaScript/Python 代码。一个输入，两个输出(output/error)。config: {language, code}。
+- code: 执行 JavaScript/Python 代码。一个输入，一个输出(output)。config: {code, language, timeoutSeconds}。运行失败时错误写入节点运行结果，不作为画布出口。
 - variable: 变量赋值/更新。一个输入，一个输出。config: {variableName, value}。
 - var-agg: 变量聚合，收集多个分支输出合并。多个输入，一个输出。
 - param-extract: 从文本提取结构化参数。一个输入，一个输出。config: {parameters: [{name, type, description}]}。
@@ -488,7 +488,7 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]}},
             {"id": "template", "type": "template", "title": "整理需求", "config": {"template": "平台：{{platform}}\n需求：{{query}}"}},
-            {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"prompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
+            {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"systemPrompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_generate.output}}"}]}},
         ],
     ),
@@ -498,7 +498,7 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]}},
             {"id": "template", "type": "template", "title": "整理记录", "config": {"template": "会议原文：{{transcript}}"}},
-            {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"prompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
+            {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"systemPrompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_summary.output}}"}]}},
         ],
     ),
@@ -507,8 +507,8 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         "简历优化工作流",
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "resume", "type": "paragraph", "label": "简历内容", "required": True}]}},
-            {"id": "llm_analyze", "type": "llm", "title": "分析简历", "config": {"prompt": "分析简历的优势和不足，给出改进建议。"}},
-            {"id": "llm_optimize", "type": "llm", "title": "优化输出", "config": {"prompt": "根据分析结果优化简历，突出亮点。"}},
+            {"id": "llm_analyze", "type": "llm", "title": "分析简历", "config": {"systemPrompt": "分析简历的优势和不足，给出改进建议。"}},
+            {"id": "llm_optimize", "type": "llm", "title": "优化输出", "config": {"systemPrompt": "根据分析结果优化简历，突出亮点。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_optimize.output}}"}]}},
         ],
     ),
@@ -518,8 +518,8 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]}},
             {"id": "classifier", "type": "classifier", "title": "意图分类", "config": {"classes": [{"name": "售前咨询", "description": "产品相关问题"}, {"name": "售后服务", "description": "投诉/退换"}, {"name": "其他", "description": "无法分类"}]}},
-            {"id": "llm_presale", "type": "llm", "title": "售前回复", "config": {"prompt": "你是专业售前顾问，礼貌回答客户的产品问题。"}},
-            {"id": "llm_aftersale", "type": "llm", "title": "售后回复", "config": {"prompt": "你是专业售后客服，耐心处理客户问题。"}},
+            {"id": "llm_presale", "type": "llm", "title": "售前回复", "config": {"systemPrompt": "你是专业售前顾问，礼貌回答客户的产品问题。"}},
+            {"id": "llm_aftersale", "type": "llm", "title": "售后回复", "config": {"systemPrompt": "你是专业售后客服，耐心处理客户问题。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_presale.output}}"}]}},
         ],
     ),
@@ -577,7 +577,7 @@ def create_fallback_workflow(prompt: str) -> dict:
     if nodes is None:
         nodes = [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}},
-            {"id": "llm_plan", "type": "llm", "title": "生成方案", "config": {"prompt": f"请根据以下需求生成方案：{topic}"}},
+            {"id": "llm_plan", "type": "llm", "title": "生成方案", "config": {"systemPrompt": f"请根据以下需求生成方案：{topic}"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_plan.output}}"}]}},
         ]
 
@@ -1059,6 +1059,85 @@ def _resolve_path(data: object, path: str) -> object:
     return current
 
 
+def _truthy(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() in {"1", "true", "yes", "on", "enabled"}
+    return bool(value)
+
+
+def _parse_json_like(value: object) -> object | None:
+    if isinstance(value, str) and value.strip():
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return None
+    if isinstance(value, (dict, list)):
+        return value
+    return None
+
+
+def _build_llm_messages(
+    node: dict,
+    config: dict,
+    user_input: str,
+    upstream: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, object],
+) -> list[dict[str, str]]:
+    raw_messages = config.get("messages")
+    if isinstance(raw_messages, str) and raw_messages.strip():
+        try:
+            raw_messages = json.loads(raw_messages)
+        except json.JSONDecodeError:
+            raw_messages = [{"role": "user", "content": raw_messages}]
+    if raw_messages is None and config.get("prompt_template") is not None:
+        raw_messages = config.get("prompt_template")
+
+    messages: list[dict[str, str]] = []
+    if isinstance(raw_messages, list):
+        for item in raw_messages:
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role") or "user")
+            content = item.get("content", item.get("text", item.get("jinja2_text", "")))
+            rendered = _render_template(str(content or ""), user_input, step_outputs, variables).strip()
+            if role in {"system", "user", "assistant", "tool"} and rendered:
+                messages.append({"role": role, "content": rendered})
+    elif isinstance(raw_messages, dict):
+        role = str(raw_messages.get("role") or "user")
+        content = raw_messages.get("content", raw_messages.get("text", raw_messages.get("jinja2_text", "")))
+        rendered = _render_template(str(content or ""), user_input, step_outputs, variables).strip()
+        if role in {"system", "user", "assistant"} and rendered:
+            messages.append({"role": role, "content": rendered})
+
+    system_prompt = config.get("systemPrompt") or config.get("system_prompt")
+    legacy_prompt = config.get("prompt")
+    if system_prompt:
+        messages.insert(0, {"role": "system", "content": _render_template(str(system_prompt), user_input, step_outputs, variables)})
+    elif legacy_prompt:
+        messages.insert(0, {"role": "system", "content": _render_template(str(legacy_prompt), user_input, step_outputs, variables)})
+
+    context_text = ""
+    context_config = config.get("context") if isinstance(config.get("context"), dict) else {}
+    if _truthy(config.get("contextEnabled") or context_config.get("enabled")):
+        selector = config.get("contextVariable") or context_config.get("variable_selector") or ""
+        if isinstance(selector, list):
+            selector = ".".join(str(item) for item in selector if item)
+        context_text = _render_template(str(selector), user_input, step_outputs, variables).strip()
+
+    user_parts = [f"用户输入：{user_input}"]
+    if upstream:
+        user_parts.append(f"上游输出：\n{upstream}")
+    if context_text:
+        user_parts.append(f"上下文：\n{context_text}")
+    if not messages:
+        messages.append({"role": "system", "content": f"你是千智工作流节点「{node['title']}」。"})
+    messages.append({"role": "user", "content": "\n\n".join(user_parts)})
+    return messages
+
+
 def _evaluate_condition(config: dict, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]) -> bool:
     conditions = config.get("conditions")
     if isinstance(conditions, list) and conditions:
@@ -1204,7 +1283,25 @@ async def _execute_node(
         return {"status": "succeeded", "output": f"{node['title']}：已执行降级逻辑。"}
 
     # AI/LLM
-    if node_type in ("llm", "agent"):
+    if node_type == "llm":
+        messages = _build_llm_messages(node, config, user_input, upstream, step_outputs, variables)
+        model_name = model_config.model if model_config else "mock"
+        raw_model = config.get("model")
+        if isinstance(raw_model, dict):
+            model_name = str(raw_model.get("name") or raw_model.get("model") or model_name)
+        elif raw_model:
+            model_name = str(raw_model)
+        try:
+            temperature = float(config.get("temperature", getattr(model_config, "temperature", 0.7) if model_config else 0.7))
+        except (TypeError, ValueError):
+            temperature = getattr(model_config, "temperature", 0.7) if model_config else 0.7
+        try:
+            max_tokens = int(config.get("maxTokens") or config.get("max_tokens") or (getattr(model_config, "max_tokens", 4096) if model_config else 4096))
+        except (TypeError, ValueError):
+            max_tokens = getattr(model_config, "max_tokens", 4096) if model_config else 4096
+        response_format = _parse_json_like(config.get("responseFormat") or config.get("response_format"))
+        structured_enabled = _truthy(config.get("structuredOutputEnabled") or config.get("structured_output_enabled"))
+
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             from app.core.model.openai_provider import create_provider
 
@@ -1215,28 +1312,54 @@ async def _execute_node(
                 is_full_url=getattr(model_config, "is_full_url", False),
             )
             try:
-                system_content = config.get("prompt", "")
-                if isinstance(system_content, list):
-                    system_content = " ".join(p.get("text", "") for p in system_content if isinstance(p, dict))
-                if not system_content:
-                    system_content = f"你是千智工作流节点「{node['title']}」"
-
-                user_content = f"用户输入：{user_input}"
-                if upstream:
-                    user_content += f"\n\n上游输出：\n{upstream}"
-
                 response = await provider.chat_completion(
-                    model=model_config.model,
-                    messages=[
-                        {"role": "system", "content": system_content},
-                        {"role": "user", "content": user_content},
-                    ],
-                    temperature=model_config.temperature,
-                    max_tokens=model_config.max_tokens,
+                    model=model_name,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
                 )
-                return {"status": "succeeded", "output": response.text}
+                structured = None
+                if structured_enabled and response_format:
+                    try:
+                        structured = json.loads(response.text)
+                    except json.JSONDecodeError:
+                        structured = None
+                return {
+                    "status": "succeeded",
+                    "output": response.text,
+                    "inputs": {
+                        "messages": messages,
+                        "model": model_name,
+                        "temperature": temperature,
+                        "maxTokens": max_tokens,
+                    },
+                    "outputs": {
+                        "output": response.text,
+                        "model": model_name,
+                        "tokens": (response.input_tokens or 0) + (response.output_tokens or 0),
+                        "structured": structured,
+                    },
+                }
             except Exception as e:
                 return {"status": "failed", "output": f"模型调用失败：{str(e)[:200]}"}
+        prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
+        mock_output = f"## {node['title']}\n基于输入生成结果：{upstream or user_input}"
+        if prompt:
+            mock_output += f"\n\n指令：{prompt}"
+        structured = None
+        if structured_enabled and response_format:
+            try:
+                structured = json.loads(mock_output)
+            except json.JSONDecodeError:
+                structured = None
+        return {
+            "status": "succeeded",
+            "output": mock_output,
+            "inputs": {"messages": messages, "model": model_name, "temperature": temperature, "maxTokens": max_tokens},
+            "outputs": {"output": mock_output, "model": model_name, "tokens": 0, "structured": structured},
+        }
+
+    if node_type == "agent":
         prompt = _render_template(config.get("prompt", ""), user_input, step_outputs, variables)
         mock_output = f"## {node['title']}\n基于输入生成结果：{upstream or user_input}"
         if prompt:

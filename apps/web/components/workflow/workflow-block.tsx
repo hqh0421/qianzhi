@@ -20,6 +20,8 @@ const ICONS: Record<string, string> = {
 
 type StepStatus = 'succeeded' | 'failed' | 'skipped' | 'running' | null
 
+const MULTI_OUTPUT_BLOCK_TYPES = new Set(['condition', 'loop', 'parallel'])
+
 function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const { blockType, name, color, icon, enabled, stepStatus } = data as {
     blockType: string
@@ -40,6 +42,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const config = getBlock(blockType)
   const inputs = config?.inputs ?? []
   const outputs = config?.outputs ?? []
+  const renderedOutputs = MULTI_OUTPUT_BLOCK_TYPES.has(blockType) ? outputs : outputs.slice(0, 1)
 
   // 点击外部关闭菜单
   useEffect(() => {
@@ -195,7 +198,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
       ))}
 
       {/* Output Handles */}
-      {outputs.map((output, i) => (
+      {renderedOutputs.map((output, i) => (
         <Handle
           key={`output-${output.id}`}
           type="source"
