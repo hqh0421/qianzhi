@@ -7,7 +7,7 @@ import {
   ArrowLeft, Database, FileText, Upload, Plus, Trash2,
   CheckCircle2, XCircle, Clock, Search, Eye,
   Settings, Loader2, FileDown, Target, MoreHorizontal,
-  RefreshCw,
+  RefreshCw, ChevronRight, Edit3, Save, X, Copy,
 } from 'lucide-react'
 import './page.css'
 
@@ -21,7 +21,10 @@ interface Doc {
   word_count: number; token_count: number; hit_count: number;
   error_message: string; enabled: boolean; created_at: string; path: string;
 }
-interface Seg { id: string; content: string; token_count: number; hit_count: number; enabled: boolean; position: number; created_at: string; }
+interface Seg {
+  id: string; content: string; token_count: number; hit_count: number;
+  enabled: boolean; position: number; created_at: string; keywords: string[];
+}
 type Tab = 'documents' | 'hitTesting' | 'settings'
 
 export default function KnowledgeDetailPage() {
@@ -44,6 +47,16 @@ export default function KnowledgeDetailPage() {
   const [polling, setPolling] = useState(false)
   const [docPage, setDocPage] = useState(1)
   const [docTotal, setDocTotal] = useState(0)
+
+  // 文档搜索
+  const [docSearch, setDocSearch] = useState('')
+
+  // 分块详情视图
+  const [showSegDetail, setShowSegDetail] = useState(false)
+  const [editingSeg, setEditingSeg] = useState<Seg | null>(null)
+  const [editContent, setEditContent] = useState('')
+  const [editKeywords, setEditKeywords] = useState('')
+  const [savingSeg, setSavingSeg] = useState(false)
 
   // Reindex
   const [reindexing, setReindexing] = useState(false)
@@ -81,6 +94,21 @@ export default function KnowledgeDetailPage() {
     finally { setUploading(false); e.target.value = '' }
   }
 
+  // 从工具栏上传文件（支持多文件）
+  async function uploadFileFromToolbar(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files; if (!files || files.length === 0) return
+    setUploading(true)
+    try {
+      for (const file of Array.from(files)) {
+        const fd = new FormData(); fd.append('file', file)
+        await fetch(`/api/knowledge/${kbId}/documents`, { method: 'POST', body: fd })
+      }
+      await loadDocs(true)
+    } finally {
+      setUploading(false); e.target.value = ''
+    }
+  }
+
   async function addManual() {
     if (!manualName.trim() || !manualContent.trim()) return
     await fetch(`/api/knowledge/${kbId}/documents/manual`, {
@@ -104,6 +132,64 @@ export default function KnowledgeDetailPage() {
 
   function downloadFile(doc: Doc) {
     window.open(`/api/knowledge/${kbId}/documents/${doc.id}/download`, '_blank')
+  }
+
+  // 打开分块详情（编辑模式）
+  function openSegDetail(seg: Seg) {
+    setEditingSeg(seg)
+    setEditContent(seg.content)
+    setEditKeywords((seg.keywords || []).join(', '))
+    setShowSegDetail(true)
+  }
+
+  // 关闭分块详情
+  function closeSegDetail() {
+    setShowSegDetail(false)
+    setEditingSeg(null)
+  }
+
+  // 保存分块编辑
+  async function saveSegEdit() {
+    if (!editingSeg || !editContent.trim()) return
+    setSavingSeg(true)
+    try {
+      const keywords = editKeywords.split(',').map(k => k.trim()).filter(Boolean)
+      const res = await fetch(`/api/knowledge/segments/${editingSeg.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: editContent, keywords }),
+      })
+      if (res.ok) {
+        // 更新本地状态
+        setSegs(prev => prev.map(s => s.id === editingSeg.id ? { ...s, content: editContent, keywords } : s))
+        closeSegDetail()
+        // 刷新分段列表
+        if (selDoc) viewSegs(selDoc)
+      }
+    } catch (err) {
+      console.error('保存分段失败:', err)
+    } finally {
+      setSavingSeg(false)
+    }
+  }
+
+  // 切换分块启用状态
+  async function toggleSegEnabled(seg: Seg) {
+    try {
+      await fetch(`/api/knowledge/segments/${seg.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !seg.enabled }),
+      })
+      setSegs(prev => prev.map(s => s.id === seg.id ? { ...s, enabled: !s.enabled } : s))
+    } catch (err) {
+      console.error('切换分段状态失败:', err)
+    }
+  }
+
+  // 复制分块内容
+  function copySegContent(content: string) {
+    navigator.clipboard.writeText(content)
   }
 
   async function saveSettings() {
@@ -138,6 +224,11 @@ export default function KnowledgeDetailPage() {
     if (s === 'error') return <span className="kdBadge kdBadgeError"><XCircle size={11} /> 错误</span>
     return <span>{s}</span>
   }
+
+  // 过滤文档列表
+  const filteredDocs = docSearch.trim()
+    ? docs.filter(doc => doc.name.toLowerCase().includes(docSearch.toLowerCase()))
+    : docs
 
   if (!kb) return <div className="kdLoader"><div className="kbSpinner" /></div>
 
@@ -182,9 +273,23 @@ export default function KnowledgeDetailPage() {
               <div className="kdDocToolbar">
                 <div className="kdDocSearch">
                   <Search size={14} />
-                  <input placeholder="搜索" />
+                  <input
+                    placeholder="搜索文档名称..."
+                    value={docSearch}
+                    onChange={e => setDocSearch(e.target.value)}
+                  />
                 </div>
                 <div className="kdDocActions">
+                  <label className="kdBtn kdBtnOutline" style={{ cursor: 'pointer' }}>
+                    <Plus size={14} /> 添加文件
+                    <input
+                      type="file"
+                      accept=".txt,.md,.pdf,.docx,.xlsx,.html,.csv"
+                      onChange={uploadFileFromToolbar}
+                      style={{ display: 'none' }}
+                      multiple
+                    />
+                  </label>
                   <button className="kdBtn kdBtnOutline" onClick={() => setShowManual(true)}>
                     <Plus size={14} /> 添加文本
                   </button>
@@ -205,23 +310,27 @@ export default function KnowledgeDetailPage() {
 
                 {loading ? (
                   <div className="kdLoader" style={{ minHeight: 200 }}><div className="kbSpinner" /></div>
-                ) : docs.length === 0 ? (
+                ) : filteredDocs.length === 0 ? (
                   <div className="kdEmpty">
                     <FileText size={48} style={{ color: '#d1d5db' }} />
-                    <p style={{ color: '#9ca3af', marginTop: 12 }}>暂无文档</p>
-                    <p style={{ color: '#d1d5db', fontSize: 12, marginTop: 4 }}>点击「添加文件」或「添加文本」开始</p>
+                    <p style={{ color: '#9ca3af', marginTop: 12 }}>
+                      {docSearch ? '未找到匹配的文档' : '暂无文档'}
+                    </p>
+                    <p style={{ color: '#d1d5db', fontSize: 12, marginTop: 4 }}>
+                      {docSearch ? '尝试其他搜索词' : '点击顶部「添加文件」或工具栏「添加文本」开始'}
+                    </p>
                   </div>
                 ) : (
-                  docs.map(doc => (
+                  filteredDocs.map(doc => (
                     <div key={doc.id} className="kdDocTableRow">
                       <div className="kdDocCol" style={{ width: 40 }}>
                         <input type="checkbox" className="kdCheckbox" />
                       </div>
                       <div className="kdDocCol" style={{ flex: 1 }}>
-                        <div className="kdDocFileName" onClick={() => viewSegs(doc)} style={{ cursor: 'pointer' }}>
+                        <Link href={`/knowledge/${kbId}/documents/${doc.id}`} className="kdDocFileName">
                           <FileText size={14} style={{ color: '#6366f1', flexShrink: 0 }} />
                           <span className="kdDocName">{doc.name}</span>
-                        </div>
+                        </Link>
                       </div>
                       <div className="kdDocCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>
                         {kb.retrieval_config?.processing_rule?.mode === 'custom' ? '自定义' : '通用'}
@@ -294,31 +403,55 @@ export default function KnowledgeDetailPage() {
         </div>
 
         {/* Right Panel - Segments */}
-        {selDoc && (
-          <div className="kdRightPanel">
-            <div className="kdRightPanelHeader">
-              <span className="kdRightPanelTitle">
-                <Eye size={14} style={{ marginRight: 6 }} />
-                {selDoc.name}
-              </span>
-              <button className="kdRightPanelClose" onClick={() => setSelDoc(null)}><XCircle size={16} /></button>
-            </div>
-            <div className="kdRightPanelContent">
-              {segsLoading ? <div className="kdLoader" style={{ minHeight: 200 }}><div className="kbSpinner" /></div>
-                : segs.length === 0 ? <div className="kdEmpty" style={{ padding: 24 }}><p>暂无片段</p></div>
-                : segs.map(s => (
-                  <div key={s.id} className="kdSegCard">
-                    <div className="kdSegCardHeader">
-                      <span className="kdSegCardPos">段落 #{s.position + 1}</span>
-                      <span className="kdSegCardTokens">{s.token_count} tokens</span>
+          {selDoc && (
+            <div className="kdRightPanel">
+              <div className="kdRightPanelHeader">
+                <span className="kdRightPanelTitle">
+                  <Eye size={14} style={{ marginRight: 6 }} />
+                  {selDoc.name}
+                </span>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <span style={{ fontSize: 11, color: '#9ca3af' }}>{segs.length} 个分段</span>
+                  <button className="kdRightPanelClose" onClick={() => setSelDoc(null)}><XCircle size={16} /></button>
+                </div>
+              </div>
+              <div className="kdRightPanelContent">
+                {segsLoading ? <div className="kdLoader" style={{ minHeight: 200 }}><div className="kbSpinner" /></div>
+                  : segs.length === 0 ? <div className="kdEmpty" style={{ padding: 24 }}><p>暂无片段</p></div>
+                  : segs.map(s => (
+                    <div key={s.id} className={`kdSegCard ${!s.enabled ? 'kdSegCardDisabled' : ''}`}>
+                      <div className="kdSegCardHeader">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span className="kdSegCardPos">段落 #{s.position + 1}</span>
+                          <span className="kdSegCardTokens">{s.token_count} tokens</span>
+                          {!s.enabled && <span className="kdSegDisabledBadge">已禁用</span>}
+                        </div>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button className="kdSegAction" onClick={() => openSegDetail(s)} title="编辑">
+                            <Edit3 size={12} />
+                          </button>
+                          <button className="kdSegAction" onClick={() => toggleSegEnabled(s)} title={s.enabled ? '禁用' : '启用'}>
+                            {s.enabled ? <X size={12} /> : <CheckCircle2 size={12} />}
+                          </button>
+                          <button className="kdSegAction" onClick={() => copySegContent(s.content)} title="复制">
+                            <Copy size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="kdSegCardContent">{s.content}</div>
+                      {s.keywords && s.keywords.length > 0 && (
+                        <div className="kdSegKeywords">
+                          {s.keywords.map((k, i) => (
+                            <span key={i} className="kdSegKeyword">{k}</span>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <div className="kdSegCardContent">{s.content}</div>
-                  </div>
-                ))
-              }
+                  ))
+                }
+              </div>
             </div>
-          </div>
-        )}
+          )}
       </div>
 
       {showManual && (
@@ -330,6 +463,51 @@ export default function KnowledgeDetailPage() {
             <div className="kdModalBtns">
               <button className="kdBtn kdBtnOutline" onClick={() => { setShowManual(false); setManualName(''); setManualContent('') }}>取消</button>
               <button className="kdBtn kdBtnPrimary" onClick={addManual} disabled={!manualName.trim() || !manualContent.trim()}>添加</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 分段编辑模态框 */}
+      {showSegDetail && editingSeg && (
+        <div className="kdModal kdModalLarge" onClick={closeSegDetail}>
+          <div className="kdModalBox kdModalSegEdit" onClick={e => e.stopPropagation()}>
+            <div className="kdModalSegHeader">
+              <div>
+                <h2 className="kdModalTitle" style={{ margin: 0 }}>编辑分段 #{editingSeg.position + 1}</h2>
+                <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0' }}>
+                  {editingSeg.token_count} tokens · {selDoc?.name}
+                </p>
+              </div>
+              <button className="kdRightPanelClose" onClick={closeSegDetail}><XCircle size={20} /></button>
+            </div>
+
+            <div className="kdModalSegBody">
+              <div className="kdField">
+                <label>分段内容</label>
+                <textarea
+                  value={editContent}
+                  onChange={e => setEditContent(e.target.value)}
+                  rows={12}
+                  style={{ resize: 'vertical', fontFamily: 'monospace', fontSize: 13, lineHeight: 1.6 }}
+                />
+              </div>
+
+              <div className="kdField">
+                <label>关键词（逗号分隔）</label>
+                <input
+                  value={editKeywords}
+                  onChange={e => setEditKeywords(e.target.value)}
+                  placeholder="例如：考试, 职业教育, 联合考试"
+                />
+              </div>
+            </div>
+
+            <div className="kdModalBtns">
+              <button className="kdBtn kdBtnOutline" onClick={closeSegDetail}>取消</button>
+              <button className="kdBtn kdBtnPrimary" onClick={saveSegEdit} disabled={savingSeg || !editContent.trim()}>
+                {savingSeg ? <><Loader2 size={14} className="kdSpin" /> 保存中...</> : <><Save size={14} /> 保存</>}
+              </button>
             </div>
           </div>
         </div>

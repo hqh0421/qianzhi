@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "dev": "next dev -p 8800",
+    "dev": "next dev -p 3000",
     "build": "next build",
     "lint": "next lint",
     "type-check": "tsc --noEmit -p tsconfig.check.json"

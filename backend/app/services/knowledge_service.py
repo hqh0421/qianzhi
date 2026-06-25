@@ -396,6 +396,66 @@ class KnowledgeService:
             await session.commit()
             return result
 
+    async def update_segment(
+        self,
+        segment_id: str,
+        workspace_id: str,
+        enabled: bool | None = None,
+        content: str | None = None,
+        keywords: list[str] | None = None,
+    ) -> bool:
+        """更新分段内容、关键词或启用状态。"""
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+
+            # 获取分段信息
+            segment = await repo.get_segment(segment_id, workspace_id)
+            if not segment:
+                return False
+
+            # 更新字段
+            if enabled is not None:
+                segment.enabled = enabled
+            if content is not None:
+                segment.content = content
+                segment.token_count = len(content) // 2
+            if keywords is not None:
+                segment.keywords = keywords
+
+            await session.commit()
+
+            # 如果内容变更，需要更新向量存储
+            if content is not None:
+                try:
+                    # 获取知识库信息
+                    kb = await self.get_kb(segment.knowledge_base_id, workspace_id)
+                    if not kb:
+                        return True  # 知识库不存在，但至少更新了数据库
+
+                    _, _, _, _, retrieval_svc = await self._build_rag_components(kb)
+                    if retrieval_svc and segment.vector_id:
+                        # 删除旧向量
+                        await retrieval_svc.vector_store.delete_by_ids([segment.vector_id])
+                        # 创建新向量
+                        from app.core.rag.entities.document import Document
+                        new_doc = Document(
+                            page_content=content,
+                            metadata={"source": segment.document.name if segment.document else ""},
+                        )
+                        chunks = await retrieval_svc.index_processor.transform([new_doc], DEFAULT_PROCESSING_RULE)
+                        if chunks:
+                            doc_ids = await retrieval_svc.vector_store.add_documents(
+                                retrieval_svc.knowledge_base_id,
+                                chunks,
+                            )
+                            if doc_ids:
+                                segment.vector_id = doc_ids[0]
+                                await session.commit()
+                except Exception as e:
+                    logger.warning("Failed to update vector for segment %s: %s", segment_id, str(e))
+
+            return True
+
     async def _index_document(
         self,
         kb: KnowledgeBase,

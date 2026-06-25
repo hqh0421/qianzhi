@@ -303,7 +303,13 @@ async def list_segments(
 
 @router.put("/segments/{segment_id}")
 async def update_segment(segment_id: str, req: UpdateSegmentRequest):
-    result = await service.update_segment_enabled(segment_id, DEFAULT_WORKSPACE_ID, req.enabled)
+    result = await service.update_segment(
+        segment_id,
+        DEFAULT_WORKSPACE_ID,
+        enabled=req.enabled,
+        content=req.content,
+        keywords=req.keywords,
+    )
     if not result:
         raise HTTPException(status_code=404, detail="Segment not found")
     return {"ok": True}

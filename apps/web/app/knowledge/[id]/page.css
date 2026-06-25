@@ -82,7 +82,11 @@
 }
 
 /* Document Page */
-.kdDocPage { max-width: 1000px; }
+.kdDocPage {
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
 
 .kdDocToolbar {
   display: flex; align-items: center; justify-content: space-between;
@@ -123,7 +127,16 @@
 
 .kdDocTableRow:hover { background: #f9fafb; }
 
-.kdDocFileName { display: flex; align-items: center; gap: 8px; }
+.kdDocFileName {
+  display: flex; align-items: center; gap: 8px;
+  color: #171717; text-decoration: none;
+  transition: color 0.15s;
+}
+
+.kdDocFileName:hover {
+  color: #4f46e5;
+}
+
 .kdDocName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #171717; }
 
 .kdDocRowActions { display: flex; gap: 4px; }
@@ -190,6 +203,60 @@
 .kdSegCardContent {
   font-size: 13px; color: #374151; line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.kdSegCardDisabled {
+  opacity: 0.6;
+  background: #f3f4f6;
+}
+
+.kdSegDisabledBadge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.kdSegAction {
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 4px;
+  background: transparent; border: none; color: #9ca3af;
+  cursor: pointer; transition: all 0.15s;
+}
+
+.kdSegAction:hover { background: #e5e7eb; color: #4f46e5; }
+
+.kdSegKeywords {
+  display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px;
+}
+
+.kdSegKeyword {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+/* 模态框 - 大尺寸 */
+.kdModalLarge .kdModalBox {
+  max-width: 700px;
+}
+
+.kdModalSegEdit {
+  max-width: 700px;
+}
+
+.kdModalSegHeader {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 16px;
+}
+
+.kdModalSegBody {
+  display: flex; flex-direction: column; gap: 16px;
 }
 
 /* Buttons */
