@@ -8,7 +8,6 @@ class Settings(BaseSettings):
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
     debug: bool = True
-    server_port: int = 18080
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:15432/qianzhi"
 
