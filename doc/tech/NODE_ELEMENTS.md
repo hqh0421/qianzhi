@@ -1,7 +1,7 @@
 # 千智工作流工具技术文档
 
-版本：v0.3  
-日期：2026-06-23  
+版本：v0.4
+日期：2026-06-25
 用途：替代原“节点体系梳理”，统一记录工作流里的能力来源、注册方式、运行边界与参考实现。  
 
 对照来源：
@@ -653,6 +653,8 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 - 节点配置可写入 `node.config`
 - `llm` 节点的 `systemPrompt/model/contextEnabled/contextVariable/visionEnabled/visionVariable/structuredOutputEnabled/responseFormat/temperature/maxTokens` 等字段已在 catalog 中显式定义
 - `code` 节点的 `code/language/timeoutSeconds` 字段已按当前 schema 显式定义
+- 带输入端口的节点支持 `useUpstreamInput`，用于控制是否把连线上游输出作为当前节点输入；关闭后连线只控制执行顺序，不会自动注入上游输出。
+- 运行日志的 `inputs` 只展示节点配置输入和显式启用的上游输入，不展示内部 `userInput`、`variables`、`resolvedConfig` 等执行上下文字段。
 
 这意味着：
 
@@ -665,7 +667,8 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `systemPrompt` | `textarea` | 系统提示词，用于设定模型角色、任务要求和输出格式 |
+| `systemPrompt` | `textarea` | 系统提示词，用于设定模型角色、任务要求和输出格式；运行时自动追加用户输入和上游节点输出 |
+| `useUpstreamInput` | `switch` | 是否使用上游输入（默认 true）。关闭后连线只控制执行顺序，不会把上游输出作为当前节点输入 |
 | `model` | `model-select` | 可选，保存模型配置记录 `id`；为空时使用全局默认 LLM |
 | `contextEnabled` | `switch` | 是否启用额外上下文 |
 | `contextVariable` | `variable` | 启用上下文后引用的变量，例如 `{{knowledge.documents}}` |
@@ -678,11 +681,12 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 
 运行时规则：
 
-- 后端优先读取 `systemPrompt`，并自动追加用户输入和上游节点输出。
+- 后端读取 `systemPrompt`，并自动追加用户输入和上游节点输出。
 - `model` 若为模型配置 `id`，后端按该记录读取 provider、base URL、API key 和 model id。
 - `model` 为空或未命中时，回退到全局默认 LLM 配置。
-- 旧工作流中的 `messages`、`prompt_template`、`prompt`、`system_prompt` 仍保留兼容读取。
+- 旧字段 `messages`、`prompt_template`、`prompt`、`system_prompt` 已移除，不再兼容读取。
 - 画布连接点只暴露一个输出端口 `output`；token、结构化结果等作为运行结果数据记录，不作为连接端口。
+- 输出包含 `tokens`（估算值 ≈ len/3）、`inputTokens`、`outputTokens`、`structured`。
 
 ### 7.1.2 Code 节点当前契约
 
@@ -691,16 +695,23 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
 | `code` | `code` | 要执行的 JavaScript 或 Python 代码，必填 |
-| `language` | `dropdown` | 运行语言，当前支持 `javascript` / `python` |
-| `timeoutSeconds` | `number` | 节点执行超时时间，默认 30 秒 |
+| `useUpstreamInput` | `switch` | 是否使用上游输入（默认 true）。关闭后连线只控制执行顺序 |
+| `language` | `dropdown` | 运行语言，当前支持 `javascript` / `python`，默认 `javascript` |
+| `timeoutSeconds` | `number` | 节点执行超时时间，默认 30 秒；传递到沙箱作为 HTTP 读超时 |
 
 运行时规则：
 
-- 后端执行器读取 `language` 和 `code`，交给代码沙箱执行。
-- `timeoutSeconds` 走工作流节点通用超时控制。
-- 成功时运行结果输出 `stdout`、`result`、沙箱 runtime 和镜像信息。
+- 后端执行器读取 `language` 和 `code`，交给代码沙箱（`dify-sandbox`）执行。
+- `language` 默认 `javascript`。JavaScript 代码按 `async function main(input)` 执行，可使用 `await`，沙箱内包装了 async IIFE + 错误捕获。
+- `timeoutSeconds` 同时作用于工作流节点通用超时和沙箱 HTTP 读超时。
+- 成功时运行结果输出对齐 Sim 的 `result`、`stdout`。
 - 失败时节点状态为 `failed`，错误写入运行结果的 `error` 和 `outputs.error`。
 - 画布连接点只暴露一个输出端口 `output`；错误不再作为单独画布出口。
+- `displayInputs` 只展示节点配置和显式启用的上游输入，不暴露内部执行上下文。
+
+**沙箱预装依赖**（`python-requirements.txt`）：
+
+requests, httpx, urllib3, numpy, pandas, openpyxl, xlrd, pyarrow, beautifulsoup4, lxml, regex, jinja2, pyyaml, toml, python-dateutil, pytz, Pillow, sympy, scipy, pydantic, email-validator, cryptography, bcrypt, pymysql, psycopg2-binary, loguru, chardet, defusedxml
 
 ### 7.2 当前缺口
 

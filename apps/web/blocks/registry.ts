@@ -59,6 +59,13 @@ const blocks: Record<string, BlockConfig> = {
         helper: '设置模型的角色、任务要求和输出格式。运行时会自动附带用户输入和上游节点输出。',
       },
       {
+        id: 'useUpstreamInput',
+        title: '使用上游输入',
+        type: 'switch',
+        value: true,
+        helper: '关闭后，即使节点有连线，也不会把上游输出作为当前节点输入。',
+      },
+      {
         id: 'model',
         title: '模型',
         type: 'model-select',
@@ -138,6 +145,7 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P0',
     subBlocks: [
       { id: 'code', title: 'Code', type: 'code', placeholder: 'return { result: input }', rows: 10, required: true },
+      { id: 'useUpstreamInput', title: '使用上游输入', type: 'switch', value: true, helper: '关闭后，即使节点有连线，也不会把上游输出作为当前节点输入。' },
       { id: 'language', title: 'Language', type: 'dropdown', value: 'javascript', options: [{ label: 'JavaScript', value: 'javascript' }, { label: 'Python', value: 'python' }] },
       { id: 'timeoutSeconds', title: 'Timeout Seconds', type: 'number', value: 30, helper: '节点执行超时时间，超过后工作流会标记该节点失败。' },
     ],

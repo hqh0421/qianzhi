@@ -96,6 +96,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                 default_value="你是一个可靠的工作流 LLM 节点。",
                 required=True,
             ),
+            _field("useUpstreamInput", "使用上游输入", "switch", default_value=True),
             _field("model", "模型", "model-select", placeholder="留空使用全局模型配置"),
             _field("contextEnabled", "启用上下文", "switch", default_value=False),
             _field("contextVariable", "上下文变量", "variable", placeholder="{{knowledge.documents}}"),
@@ -217,6 +218,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("output", "输出")],
         "subBlocks": [
             _field("code", "Code", "code", placeholder="return { result: input }", required=True),
+            _field("useUpstreamInput", "使用上游输入", "switch", default_value=True),
             _field("language", "Language", "dropdown", default_value="javascript", options=["javascript", "python"]),
             _field("timeoutSeconds", "Timeout Seconds", "number", default_value=30),
         ],

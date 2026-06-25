@@ -48,15 +48,19 @@ class PatchedStartNodeHandler(BaseNodeHandler):
                 status="failed",
                 output=message,
                 error=message,
-                inputs={"userInput": context.user_input, "variables": dict(context.variables)},
+                inputs={"displayInputs": self._display_inputs(result)},
                 outputs={"missingRequiredInputs": missing_required_labels},
             )
 
         output = json.dumps(result, ensure_ascii=False) if result else context.user_input
         return NodeExecutionResult(
             output=output,
+            inputs={"displayInputs": self._display_inputs(result)},
             outputs={"output": output, **result} if result else {"output": output},
         )
+
+    def _display_inputs(self, result: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in result.items() if value not in (None, "")}
 
 
 class PatchedWebhookNodeHandler(PatchedStartNodeHandler):

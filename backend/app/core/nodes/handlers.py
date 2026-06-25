@@ -193,6 +193,7 @@ class LlmNodeHandler(BaseNodeHandler):
                 return NodeExecutionResult(
                     output=response.text,
                     inputs={
+                        "displayInputs": context.inputs.get("displayInputs", {}),
                         "messages": messages,
                         "model": model_name,
                         "temperature": temperature,
@@ -211,9 +212,12 @@ class LlmNodeHandler(BaseNodeHandler):
         if prompt:
             mock_output += f"\n\n指令：{prompt}"
         structured = self._extract_structured_output(mock_output, response_format) if structured_enabled else None
+        estimated_input_tokens = self._estimate_tokens(prompt)
+        estimated_output_tokens = self._estimate_tokens(mock_output)
         return NodeExecutionResult(
             output=mock_output,
             inputs={
+                "displayInputs": context.inputs.get("displayInputs", {}),
                 "messages": messages,
                 "model": model_name,
                 "temperature": temperature,
@@ -222,7 +226,14 @@ class LlmNodeHandler(BaseNodeHandler):
                 "vision": {"enabled": vision_enabled, "variable": config.get("visionVariable")},
                 **context.inputs,
             },
-            outputs={"output": mock_output, "model": model_name, "tokens": 0, "structured": structured},
+            outputs={
+                "output": mock_output,
+                "model": model_name,
+                "tokens": estimated_input_tokens + estimated_output_tokens,
+                "inputTokens": estimated_input_tokens,
+                "outputTokens": estimated_output_tokens,
+                "structured": structured,
+            },
         )
 
     def _build_messages(
@@ -231,45 +242,12 @@ class LlmNodeHandler(BaseNodeHandler):
         context: NodeExecutionContext,
         upstream: str,
     ) -> list[dict[str, str]]:
-        raw_messages = config.get("messages")
-        if isinstance(raw_messages, str) and raw_messages.strip():
-            try:
-                raw_messages = json.loads(raw_messages)
-            except json.JSONDecodeError:
-                raw_messages = [{"role": "user", "content": raw_messages}]
-
-        prompt_template = config.get("prompt_template")
-        if raw_messages is None and prompt_template is not None:
-            raw_messages = prompt_template
-
         messages: list[dict[str, str]] = []
-        if isinstance(raw_messages, list):
-            for item in raw_messages:
-                if not isinstance(item, dict):
-                    continue
-                role = str(item.get("role") or "user")
-                content = item.get("content", item.get("text", item.get("jinja2_text", "")))
-                rendered = render_template(str(content or ""), context.user_input, context.step_outputs, context.variables).strip()
-                if role in {"system", "user", "assistant", "tool"} and rendered:
-                    messages.append({"role": role, "content": rendered})
-        elif isinstance(raw_messages, dict):
-            role = str(raw_messages.get("role") or "user")
-            content = raw_messages.get("content", raw_messages.get("text", raw_messages.get("jinja2_text", "")))
-            rendered = render_template(str(content or ""), context.user_input, context.step_outputs, context.variables).strip()
-            if role in {"system", "user", "assistant"} and rendered:
-                messages.append({"role": role, "content": rendered})
-
-        system_prompt = config.get("systemPrompt") or config.get("system_prompt")
-        legacy_prompt = config.get("prompt")
+        system_prompt = config.get("systemPrompt")
         if system_prompt:
             messages.insert(
                 0,
                 {"role": "system", "content": render_template(str(system_prompt), context.user_input, context.step_outputs, context.variables)},
-            )
-        elif legacy_prompt:
-            messages.insert(
-                0,
-                {"role": "system", "content": render_template(str(legacy_prompt), context.user_input, context.step_outputs, context.variables)},
             )
 
         context_text = self._resolve_context_text(config, context)
@@ -359,6 +337,9 @@ class LlmNodeHandler(BaseNodeHandler):
         except (TypeError, ValueError):
             return fallback
 
+    def _estimate_tokens(self, text: str) -> int:
+        return max(1, len(text or "") // 3)
+
 
 class ClassifierNodeHandler(BaseNodeHandler):
     node_type = "classifier"
@@ -386,8 +367,9 @@ class CodeNodeHandler(BaseNodeHandler):
         import json
 
         config = self.resolved_config(context)
-        language = str(config.get("language") or "python").lower()
+        language = str(config.get("language") or "javascript").lower()
         code = str(config.get("code") or "")
+        timeout_seconds = self._coerce_timeout_seconds(config.get("timeoutSeconds") or config.get("timeout"))
 
         if not code.strip():
             return NodeExecutionResult(
@@ -406,6 +388,7 @@ class CodeNodeHandler(BaseNodeHandler):
                 language=language,
                 code=code,
                 input_data=input_data,
+                timeout_seconds=timeout_seconds,
             )
         except CodeSandboxError as exc:
             message = f"代码沙箱执行失败：{exc}"
@@ -413,7 +396,7 @@ class CodeNodeHandler(BaseNodeHandler):
                 status="failed",
                 output=message,
                 inputs={**context.inputs, "language": language, "sandboxInput": input_data},
-                outputs={"sandbox": "docker", "error": str(exc)},
+                outputs={"result": None, "stdout": "", "error": str(exc)},
                 error=message,
                 selected_handles={"error"},
             )
@@ -425,8 +408,7 @@ class CodeNodeHandler(BaseNodeHandler):
                 output=f"## {context.node.get('title', '代码执行')}（{language}）\n\n**错误**:\n```\n{message}\n```",
                 inputs={**context.inputs, "language": language, "sandboxInput": input_data},
                 outputs={
-                    "sandbox": sandbox_result.runtime,
-                    "image": sandbox_result.image,
+                    "result": None,
                     "stdout": sandbox_result.stdout,
                     "error": message,
                     "traceback": sandbox_result.traceback,
@@ -458,13 +440,18 @@ class CodeNodeHandler(BaseNodeHandler):
             output=output,
             inputs={**context.inputs, "language": language, "sandboxInput": input_data},
             outputs={
-                "sandbox": sandbox_result.runtime,
-                "image": sandbox_result.image,
-                "stdout": sandbox_result.stdout,
                 "result": result,
+                "stdout": sandbox_result.stdout,
             },
             selected_handles={"output"},
         )
+
+    def _coerce_timeout_seconds(self, value: Any) -> float | None:
+        try:
+            timeout = float(value)
+        except (TypeError, ValueError):
+            return None
+        return timeout if timeout > 0 else None
 
 
 class VariableNodeHandler(BaseNodeHandler):

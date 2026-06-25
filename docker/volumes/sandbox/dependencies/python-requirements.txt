@@ -1,1 +1,59 @@
+# ============================================================
+# Qianzhi Sandbox — Python Dependencies
+# 参考 Dify / Sim 项目 + 常见工作流场景预装
+# 修改后需重新构建 sandbox 镜像：docker compose build sandbox
+# ============================================================
 
+# ── HTTP / 网络 ──
+requests
+httpx
+urllib3
+
+# ── 数据处理 ──
+numpy
+pandas
+openpyxl
+xlrd
+pyarrow
+
+# ── 文本 / 正则 ──
+beautifulsoup4
+lxml
+regex
+
+# ── 模板引擎 ──
+jinja2
+
+# ── YAML / TOML ──
+pyyaml
+toml
+
+# ── 日期时间 ──
+python-dateutil
+pytz
+
+# ── 图像处理 ──
+Pillow
+
+# ── 数学 / 科学计算 ──
+sympy
+scipy
+
+# ── 数据校验 ──
+pydantic
+email-validator
+
+# ── 加密 / 哈希 ──
+cryptography
+bcrypt
+
+# ── 数据库客户端（连接外部数据库）──
+pymysql
+psycopg2-binary
+
+# ── 日志 ──
+loguru
+
+# ── 文件格式 ──
+chardet
+defusedxml

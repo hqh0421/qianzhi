@@ -113,24 +113,36 @@ def _build_node_runner(code: str, input_data: dict[str, Any]) -> str:
     encoded_inputs = _encode_inputs(input_data)
     if "function main" not in code and "const main" not in code and "let main" not in code:
         code = (
-            "function main(input) {\n"
+            "async function main(input) {\n"
             + "\n".join(f"  {line}" if line.strip() else line for line in code.splitlines())
             + "\n  return typeof result !== 'undefined' ? result : (typeof output !== 'undefined' ? output : undefined)\n"
             + "}\n"
         )
     return (
+        "(async () => {\n"
         f"{code}\n"
         f"const inputsObj = JSON.parse(Buffer.from('{encoded_inputs}', 'base64').toString('utf-8'))\n"
-        "const outputObj = main(inputsObj)\n"
+        "const outputObj = await main(inputsObj)\n"
         "const outputJson = JSON.stringify(outputObj)\n"
         "console.log(`<<RESULT>>${outputJson}<<RESULT>>`)\n"
+        "})().catch((error) => {\n"
+        "  console.error(error && error.stack ? error.stack : error)\n"
+        "  process.exit(1)\n"
+        "})\n"
     )
 
 
 class QianzhiCodeSandbox:
     """Execute code through Qianzhi sandbox, backed by the open-source Dify runtime."""
 
-    async def run(self, *, language: str, code: str, input_data: dict[str, Any]) -> CodeSandboxResult:
+    async def run(
+        self,
+        *,
+        language: str,
+        code: str,
+        input_data: dict[str, Any],
+        timeout_seconds: float | None = None,
+    ) -> CodeSandboxResult:
         started_at = time.time()
         normalized = language.lower().strip()
         if normalized in {"python", "py", "python3"}:
@@ -151,7 +163,7 @@ class QianzhiCodeSandbox:
             sorted(input_data.keys()),
             safe_log_preview(input_data),
         )
-        response_data = await self._request(language=running_language, code=runner)
+        response_data = await self._request(language=running_language, code=runner, timeout_seconds=timeout_seconds)
         data = response_data.get("data") or {}
         stdout = str(data.get("stdout") or "")
         error = data.get("error")
@@ -177,7 +189,7 @@ class QianzhiCodeSandbox:
         )
         return CodeSandboxResult(ok=True, stdout=visible_stdout, result=result)
 
-    async def _request(self, *, language: str, code: str) -> dict[str, Any]:
+    async def _request(self, *, language: str, code: str, timeout_seconds: float | None = None) -> dict[str, Any]:
         url = settings.code_execution_endpoint.rstrip("/") + "/v1/sandbox/run"
         headers = {"X-Api-Key": settings.code_execution_api_key}
         payload = {
@@ -186,9 +198,10 @@ class QianzhiCodeSandbox:
             "preload": "",
             "enable_network": settings.code_execution_enable_network,
         }
+        read_timeout = timeout_seconds or settings.code_execution_read_timeout
         timeout = httpx.Timeout(
             connect=settings.code_execution_connect_timeout,
-            read=settings.code_execution_read_timeout,
+            read=read_timeout,
             write=settings.code_execution_write_timeout,
             pool=None,
         )
@@ -200,7 +213,7 @@ class QianzhiCodeSandbox:
             hashlib.sha256((code or "").encode("utf-8")).hexdigest()[:16],
             settings.code_execution_enable_network,
             settings.code_execution_connect_timeout,
-            settings.code_execution_read_timeout,
+            read_timeout,
             settings.code_execution_write_timeout,
         )
         last_error: CodeSandboxError | None = None
@@ -255,9 +268,20 @@ class QianzhiCodeSandbox:
             raise CodeSandboxError(f"Qianzhi sandbox returned invalid result JSON: {raw_result[:300]}") from exc
 
 
-async def run_code_in_sandbox(*, language: str, code: str, input_data: dict[str, Any]) -> CodeSandboxResult:
+async def run_code_in_sandbox(
+    *,
+    language: str,
+    code: str,
+    input_data: dict[str, Any],
+    timeout_seconds: float | None = None,
+) -> CodeSandboxResult:
     if not settings.code_sandbox_enabled:
         raise CodeSandboxError("Code sandbox is disabled")
     if settings.code_sandbox_provider != "qianzhi":
         raise CodeSandboxError(f"Unsupported code sandbox provider: {settings.code_sandbox_provider}")
-    return await QianzhiCodeSandbox().run(language=language, code=code, input_data=input_data)
+    return await QianzhiCodeSandbox().run(
+        language=language,
+        code=code,
+        input_data=input_data,
+        timeout_seconds=timeout_seconds,
+    )

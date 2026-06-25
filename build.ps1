@@ -1,10 +1,15 @@
-# Qianzhi One-Click Build Script
+# Qianzhi Bundle Build Script
+# Purpose:
+#   - Build custom web/backend images
+#   - Pull third-party dependency images used by compose
+#   - Export all images + compose/config files into one downloadable bundle
+#
 # Usage:
-#   .\build.ps1                        # Build qianzhi:latest
-#   .\build.ps1 -Version 1.0           # Also tag qianzhi:1.0
-#   .\build.ps1 -Save                  # Build and export tar to dist/
-#   .\build.ps1 -Version 1.0 -Save     # Build + tag + export
-#   .\build.ps1 -NoCache               # Build without cache
+#   .\build.ps1
+#   .\build.ps1 -Version 1.0
+#   .\build.ps1 -Save
+#   .\build.ps1 -Version 1.0 -Save
+#   .\build.ps1 -NoCache
 
 param(
     [string]$Version = "",
@@ -14,88 +19,180 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$imageName = "qianzhi"
+$tag = if ($Version) { $Version } else { "latest" }
 
-Write-Host ""
-Write-Host "========================================"
-Write-Host "  Qianzhi All-in-One Image Builder"
-Write-Host "========================================"
-Write-Host ""
+$backendImageLatest = "qianzhi-backend:latest"
+$webImageLatest = "qianzhi-web:latest"
+$backendImageVersion = "qianzhi-backend:$tag"
+$webImageVersion = "qianzhi-web:$tag"
 
-# Build args
-$buildArgs = @("build", "-f", "$root\docker\Dockerfile", "-t", "${imageName}:latest")
-if ($NoCache) {
-    $buildArgs += "--no-cache"
-}
-$buildArgs += $root
+$thirdPartyImages = @(
+    "nginx:alpine",
+    "langgenius/dify-sandbox:0.2.12",
+    "docker.1ms.run/pgvector/pgvector:pg16",
+    "redis:7-alpine",
+    "minio/minio:latest"
+)
 
-# Build image
-Write-Host "[1/2] Building ${imageName}:latest ..."
-if ($NoCache) {
-    Write-Host "  (no cache)" -ForegroundColor DarkGray
-}
-Write-Host ""
+$bundleImages = @(
+    $backendImageLatest,
+    $webImageLatest
+) + $thirdPartyImages
 
-docker @buildArgs
+function Invoke-Docker {
+    param(
+        [string[]]$CommandArgs,
+        [string]$ErrorMessage
+    )
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Host ""
-    Write-Host "  Build failed!" -ForegroundColor Red
-    exit 1
-}
-
-Write-Host ""
-Write-Host "  Build succeeded: ${imageName}:latest" -ForegroundColor Green
-
-# Version tag
-if ($Version) {
-    docker tag "${imageName}:latest" "${imageName}:${Version}"
-    Write-Host "  Tagged: ${imageName}:${Version}" -ForegroundColor Green
-}
-
-# Export to tar
-if ($Save) {
-    $saveDir = "$root\dist"
-    if (-not (Test-Path $saveDir)) {
-        New-Item -ItemType Directory -Path $saveDir | Out-Null
-    }
-
-    Write-Host ""
-    Write-Host "[2/2] Saving images to $saveDir ..."
-    Write-Host ""
-
-    $saveFile = "$saveDir\${imageName}-latest.tar"
-    docker save -o $saveFile "${imageName}:latest"
+    docker @CommandArgs
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "  Save failed!" -ForegroundColor Red
+        Write-Host ""
+        Write-Host "  $ErrorMessage" -ForegroundColor Red
         exit 1
     }
-    $size = [math]::Round((Get-Item $saveFile).Length / 1MB, 1)
-    Write-Host "  $saveFile ($size MB)" -ForegroundColor Green
-
-    if ($Version) {
-        $versionFile = "$saveDir\${imageName}-${Version}.tar"
-        docker save -o $versionFile "${imageName}:${Version}"
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "  Save failed!" -ForegroundColor Red
-            exit 1
-        }
-        $vsize = [math]::Round((Get-Item $versionFile).Length / 1MB, 1)
-        Write-Host "  $versionFile ($vsize MB)" -ForegroundColor Green
-    }
-} else {
-    Write-Host ""
-    Write-Host "[2/2] Skipping save (use -Save to export tar)" -ForegroundColor DarkGray
 }
 
-# Show image info
-Write-Host ""
-Write-Host "========================================"
-Write-Host "  Image Info"
-Write-Host "========================================"
-Write-Host ""
-docker images $imageName --format "table {{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}"
+function Copy-BundleFile {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+
+    $destDir = Split-Path -Parent $Destination
+    if (-not (Test-Path $destDir)) {
+        New-Item -ItemType Directory -Path $destDir | Out-Null
+    }
+    Copy-Item -Path $Source -Destination $Destination -Force
+}
 
 Write-Host ""
-Write-Host "  Next: .\deploy.ps1"
+Write-Host "========================================"
+Write-Host "  Qianzhi Stack Bundle Builder"
+Write-Host "========================================"
+Write-Host ""
+
+Write-Host "[1/4] Building backend image ..."
+$backendArgs = @("build", "-f", "$root\backend\Dockerfile", "-t", $backendImageLatest)
+if ($NoCache) {
+    $backendArgs += "--no-cache"
+    Write-Host "  backend: no cache" -ForegroundColor DarkGray
+}
+$backendArgs += "$root\backend"
+Invoke-Docker -CommandArgs $backendArgs -ErrorMessage "Backend image build failed!"
+Write-Host "  Built: $backendImageLatest" -ForegroundColor Green
+
+Write-Host ""
+Write-Host "[2/4] Building web image ..."
+$webArgs = @("build", "-f", "$root\apps\web\Dockerfile", "-t", $webImageLatest)
+if ($NoCache) {
+    $webArgs += "--no-cache"
+    Write-Host "  web: no cache" -ForegroundColor DarkGray
+}
+$webArgs += $root
+Invoke-Docker -CommandArgs $webArgs -ErrorMessage "Web image build failed!"
+Write-Host "  Built: $webImageLatest" -ForegroundColor Green
+
+Write-Host ""
+Write-Host "[3/4] Pulling third-party images ..."
+foreach ($image in $thirdPartyImages) {
+    docker image inspect $image *> $null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "  Using local image: $image" -ForegroundColor DarkGray
+        continue
+    }
+
+    Write-Host "  Pulling: $image" -ForegroundColor DarkGray
+    Invoke-Docker -CommandArgs @("pull", $image) -ErrorMessage "Failed to pull image $image"
+}
+Write-Host "  Dependency images ready." -ForegroundColor Green
+
+if ($Version) {
+    docker tag $backendImageLatest $backendImageVersion
+    docker tag $webImageLatest $webImageVersion
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ""
+        Write-Host "  Version tag failed!" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host ""
+    Write-Host "  Tagged: $backendImageVersion" -ForegroundColor Green
+    Write-Host "  Tagged: $webImageVersion" -ForegroundColor Green
+}
+
+if (-not $Save) {
+    Write-Host ""
+    Write-Host "[4/4] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
+} else {
+    $distDir = Join-Path $root "dist"
+    $bundleDir = Join-Path $distDir "qianzhi-stack-$tag"
+    $zipFile = Join-Path $distDir "qianzhi-stack-$tag.zip"
+    $imagesTar = Join-Path $bundleDir "images.tar"
+    $readmeFile = Join-Path $bundleDir "README.txt"
+
+    if (Test-Path $bundleDir) {
+        Remove-Item -LiteralPath $bundleDir -Recurse -Force
+    }
+    if (Test-Path $zipFile) {
+        Remove-Item -LiteralPath $zipFile -Force
+    }
+    if (-not (Test-Path $distDir)) {
+        New-Item -ItemType Directory -Path $distDir | Out-Null
+    }
+    New-Item -ItemType Directory -Path $bundleDir | Out-Null
+
+    Write-Host ""
+    Write-Host "[4/4] Exporting stack bundle ..."
+    $saveArgs = @("save", "-o", $imagesTar) + $bundleImages
+    Invoke-Docker -CommandArgs $saveArgs -ErrorMessage "Image bundle export failed!"
+
+    Copy-BundleFile -Source (Join-Path $root "docker\docker-compose.bundle.yaml") -Destination (Join-Path $bundleDir "docker-compose.yaml")
+    Copy-BundleFile -Source (Join-Path $root "docker\nginx\nginx.conf") -Destination (Join-Path $bundleDir "nginx\nginx.conf")
+    Copy-BundleFile -Source (Join-Path $root "docker\volumes\sandbox\conf\config.yaml") -Destination (Join-Path $bundleDir "volumes\sandbox\conf\config.yaml")
+    Copy-BundleFile -Source (Join-Path $root "docker\volumes\sandbox\dependencies\python-requirements.txt") -Destination (Join-Path $bundleDir "volumes\sandbox\dependencies\python-requirements.txt")
+    Copy-BundleFile -Source (Join-Path $root "backend\sql\init.sql") -Destination (Join-Path $bundleDir "backend\sql\init.sql")
+
+    @"
+Qianzhi stack bundle
+
+1. docker load -i images.tar
+2. docker compose -f docker-compose.yaml up -d
+
+Included custom images:
+- $backendImageLatest
+- $webImageLatest
+
+Included third-party images:
+- nginx:alpine
+- langgenius/dify-sandbox:0.2.12
+- docker.1ms.run/pgvector/pgvector:pg16
+- redis:7-alpine
+- minio/minio:latest
+"@ | Set-Content -Path $readmeFile -Encoding UTF8
+
+    # Compress-Archive 有文件大小限制（~2GB），images.tar 通常更大，改用 tar 创建 zip
+    Push-Location $distDir
+    tar -a -c -f $zipFile (Split-Path $bundleDir -Leaf)
+    Pop-Location
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ""
+        Write-Host "  Zip creation failed!" -ForegroundColor Red
+        exit 1
+    }
+
+    $tarSize = [math]::Round((Get-Item $imagesTar).Length / 1MB, 1)
+    $zipSize = [math]::Round((Get-Item $zipFile).Length / 1MB, 1)
+    Write-Host "  images.tar ($tarSize MB)" -ForegroundColor Green
+    Write-Host "  $zipFile ($zipSize MB)" -ForegroundColor Green
+}
+
+Write-Host ""
+Write-Host "========================================"
+Write-Host "  Stack Images"
+Write-Host "========================================"
+Write-Host ""
+docker images --format "table {{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}" | Select-String "qianzhi-backend|qianzhi-web|nginx|dify-sandbox|pgvector|redis|minio"
+
+Write-Host ""
+Write-Host "  Build complete."
 Write-Host ""

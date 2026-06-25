@@ -51,7 +51,7 @@ class EditWorkflowOperation(BaseModel):
         default=None,
         description=(
             "Parameters for the operation (optional).\n"
-            'For add: {"type": "llm", "name": "节点名称", "config": {"prompt": "..."}}\n'
+            'For add: {"type": "llm", "name": "节点名称", "config": {"systemPrompt": "系统提示词"}}\n'
             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
             'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
             '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'
@@ -101,7 +101,7 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                         "type": ["object", "null"],
                         "description": (
                             "Parameters for the operation (optional).\n"
-                            'For add: {"type": "llm", "name": "节点名称", "config": {"prompt": "..."}}\n'
+                            'For add: {"type": "llm", "name": "节点名称", "config": {"systemPrompt": "系统提示词"}}\n'
                             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
                             'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
                             '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'

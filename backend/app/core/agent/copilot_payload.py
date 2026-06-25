@@ -96,6 +96,7 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
 3. 新增节点后必须保证主路径仍然能从开始节点走到结束节点。
 4. 控制 tool 参数体积：优先小步修改，避免一次 edit 塞入超长 config。
 5. start 节点里的变量定义保持简洁；如果变量是 select，options 优先使用字符串数组，如 ["中文","英文"]，不要生成 {{"label":"中文","value":"zh"}} 这类对象数组，除非当前工作流快照里已经明确存在同样结构。
+6. LLM 节点的提示词字段必须使用 config.systemPrompt；不要再使用旧字段 config.prompt。修改 LLM 提示词时只编辑目标 LLM 节点的 config.systemPrompt，保留原有 model 等其他配置。
 
 edit_workflow 工具调用格式（严格遵守）：
 - workflowId: 工作流 ID（从用户消息中的工作流快照获取）

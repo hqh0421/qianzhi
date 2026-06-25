@@ -10,6 +10,7 @@ export const CodeBlock: BlockConfig = {
   priority: 'P0',
   subBlocks: [
     { id: 'code', title: 'Code', type: 'code', placeholder: 'return { result: input }', rows: 10, required: true },
+    { id: 'useUpstreamInput', title: '使用上游输入', type: 'switch', value: true, helper: '关闭后，即使节点有连线，也不会把上游输出作为当前节点输入。' },
     { id: 'language', title: 'Language', type: 'dropdown', value: 'javascript', options: [
       { label: 'JavaScript', value: 'javascript' },
       { label: 'Python', value: 'python' },

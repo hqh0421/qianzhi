@@ -9,11 +9,13 @@ import json
 import math
 import re
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
-from app.core.nodes.utils import build_node_inputs, get_upstream_output
+from app.core.nodes.utils import build_node_inputs
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.workflow_run_repository import WorkflowRunRepository
@@ -456,6 +458,10 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict 
                 "data": step.data or {},
                 "inputs": (step.data or {}).get("inputs", {}),
                 "outputs": (step.data or {}).get("outputs", {"output": step.output}),
+                "tokens": _coerce_int((step.data or {}).get("tokens", 0)),
+                "inputTokens": _coerce_int((step.data or {}).get("inputTokens", 0)),
+                "outputTokens": _coerce_int((step.data or {}).get("outputTokens", 0)),
+                "startedAt": (step.data or {}).get("startedAt", ""),
                 "createdAt": step.created_at.isoformat() if step.created_at else "",
             }
             for step in steps
@@ -752,6 +758,7 @@ async def _run_workflow_with_slot(
             session=session,
         )
         step_started_at = time.time()
+        step_started_at_iso = _current_node_time_iso()
         timeout_seconds = _node_timeout_seconds(node)
         retry_count = _node_retry_count(node)
         retry_delay_ms = _node_retry_delay_ms(node)
@@ -834,21 +841,10 @@ async def _run_workflow_with_slot(
         output = result["output"]
         step_outputs[node_id] = output
         _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
-        total_tokens += max(1, len(output) // 2)
+        step_tokens = _step_token_count(result)
+        total_tokens += step_tokens
 
-        upstream_node_ids = [edge["source"] for edge in plan.incoming_edges.get(node_id, [])]
-        upstream_output = get_upstream_output(node_id, step_outputs, plan.edges)
-
-        if result.get("inputs"):
-            step_inputs = result["inputs"]
-        else:
-            step_inputs = build_node_inputs(
-                node=node,
-                workflow=execution_workflow,
-                user_input=input_text,
-                step_outputs=step_outputs,
-                variables=variables,
-            )
+        step_inputs = _visible_step_inputs(result.get("inputs")) or _visible_step_inputs(node_inputs)
 
         step_outputs_structured = result.get("outputs") or {
             "output": output,
@@ -864,6 +860,10 @@ async def _run_workflow_with_slot(
             "inputs": step_inputs,
             "outputs": step_outputs_structured,
             "error": result.get("error") or "",
+            "tokens": step_tokens,
+            "inputTokens": _coerce_int(step_outputs_structured.get("inputTokens")),
+            "outputTokens": _coerce_int(step_outputs_structured.get("outputTokens")),
+            "startedAt": step_started_at_iso,
             "durationMs": step_duration_ms,
         })
         if result.get("status") == "failed":
@@ -999,6 +999,42 @@ def _node_should_run(node_id: str, node: dict, incoming_edges: dict[str, list[di
     return any(edge["id"] in active_edge_ids for edge in incoming)
 
 
+def _visible_step_inputs(inputs: object) -> dict:
+    if not isinstance(inputs, dict):
+        return {}
+    display_inputs = inputs.get("displayInputs")
+    return display_inputs if isinstance(display_inputs, dict) else {}
+
+
+def _step_token_count(result: dict) -> int:
+    outputs = result.get("outputs")
+    if isinstance(outputs, dict):
+        token_value = outputs.get("tokens")
+        try:
+            return max(0, int(token_value or 0))
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def _coerce_int(value: object) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _current_node_time_iso() -> str:
+    try:
+        return datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _estimate_tokens(text: str) -> int:
+    return max(1, len(text or "") // 3)
+
+
 def _activate_outgoing_edges(
     node_id: str,
     outgoing_edges: dict[str, list[dict]],
@@ -1025,7 +1061,7 @@ def _render_template(template: object, user_input: str, step_outputs: dict[str, 
     context: dict[str, object] = {
         "input": user_input,
         "query": user_input,
-        "prev": {"output": next(reversed(step_outputs.values()), "")} if step_outputs else {"output": ""},
+        "prev": {"output": ""},
         **variables,
     }
     for node_id, output in step_outputs.items():
@@ -1086,38 +1122,10 @@ def _build_llm_messages(
     step_outputs: dict[str, str],
     variables: dict[str, object],
 ) -> list[dict[str, str]]:
-    raw_messages = config.get("messages")
-    if isinstance(raw_messages, str) and raw_messages.strip():
-        try:
-            raw_messages = json.loads(raw_messages)
-        except json.JSONDecodeError:
-            raw_messages = [{"role": "user", "content": raw_messages}]
-    if raw_messages is None and config.get("prompt_template") is not None:
-        raw_messages = config.get("prompt_template")
-
     messages: list[dict[str, str]] = []
-    if isinstance(raw_messages, list):
-        for item in raw_messages:
-            if not isinstance(item, dict):
-                continue
-            role = str(item.get("role") or "user")
-            content = item.get("content", item.get("text", item.get("jinja2_text", "")))
-            rendered = _render_template(str(content or ""), user_input, step_outputs, variables).strip()
-            if role in {"system", "user", "assistant", "tool"} and rendered:
-                messages.append({"role": role, "content": rendered})
-    elif isinstance(raw_messages, dict):
-        role = str(raw_messages.get("role") or "user")
-        content = raw_messages.get("content", raw_messages.get("text", raw_messages.get("jinja2_text", "")))
-        rendered = _render_template(str(content or ""), user_input, step_outputs, variables).strip()
-        if role in {"system", "user", "assistant"} and rendered:
-            messages.append({"role": role, "content": rendered})
-
-    system_prompt = config.get("systemPrompt") or config.get("system_prompt")
-    legacy_prompt = config.get("prompt")
+    system_prompt = config.get("systemPrompt")
     if system_prompt:
         messages.insert(0, {"role": "system", "content": _render_template(str(system_prompt), user_input, step_outputs, variables)})
-    elif legacy_prompt:
-        messages.insert(0, {"role": "system", "content": _render_template(str(legacy_prompt), user_input, step_outputs, variables)})
 
     context_text = ""
     context_config = config.get("context") if isinstance(config.get("context"), dict) else {}
@@ -1337,6 +1345,8 @@ async def _execute_node(
                         "output": response.text,
                         "model": model_name,
                         "tokens": (response.input_tokens or 0) + (response.output_tokens or 0),
+                        "inputTokens": response.input_tokens,
+                        "outputTokens": response.output_tokens,
                         "structured": structured,
                     },
                 }
@@ -1352,11 +1362,20 @@ async def _execute_node(
                 structured = json.loads(mock_output)
             except json.JSONDecodeError:
                 structured = None
+        estimated_input_tokens = _estimate_tokens(prompt)
+        estimated_output_tokens = _estimate_tokens(mock_output)
         return {
             "status": "succeeded",
             "output": mock_output,
             "inputs": {"messages": messages, "model": model_name, "temperature": temperature, "maxTokens": max_tokens},
-            "outputs": {"output": mock_output, "model": model_name, "tokens": 0, "structured": structured},
+            "outputs": {
+                "output": mock_output,
+                "model": model_name,
+                "tokens": estimated_input_tokens + estimated_output_tokens,
+                "inputTokens": estimated_input_tokens,
+                "outputTokens": estimated_output_tokens,
+                "structured": structured,
+            },
         }
 
     if node_type == "agent":

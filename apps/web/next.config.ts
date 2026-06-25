@@ -3,6 +3,7 @@ import { backendApiUrl } from './lib/api-config'
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  output: 'standalone',
 
   async rewrites() {
     return [

@@ -18,6 +18,7 @@ export const LLMBlock: BlockConfig = {
       value: '你是一个可靠的工作流 LLM 节点。',
       helper: '设置模型的角色、任务要求和输出格式。运行时会自动附带用户输入和上游节点输出。',
     },
+    { id: 'useUpstreamInput', title: '使用上游输入', type: 'switch', value: true, helper: '关闭后，即使节点有连线，也不会把上游输出作为当前节点输入。' },
     { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
     { id: 'contextEnabled', title: '启用上下文', type: 'switch', value: false },
     { id: 'contextVariable', title: '上下文变量', type: 'variable', placeholder: '{{knowledge.documents}}', condition: { field: 'contextEnabled', value: 'true' } },

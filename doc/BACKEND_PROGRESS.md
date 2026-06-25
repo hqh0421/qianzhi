@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-06-22
+更新时间：2026-06-25
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -211,7 +211,7 @@
 | template | ✅ 真实 | 模板渲染 |
 | variable | ✅ 真实 | 变量赋值 |
 | datetime | ✅ 真实 | 获取当前时间 |
-| code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务，schema 已收敛为 `code/language/timeoutSeconds`，端到端执行通过 |
+| code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务；schema 收敛为 `code/language/timeoutSeconds/useUpstreamInput`；默认语言改为 `javascript`；输出契约对齐 Sim 的 `result/stdout`；沙箱支持节点级超时；JS runner 支持 async/await |
 | api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
 | classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
 | parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
@@ -297,6 +297,7 @@
 | 文件 | 状态 | 职责 |
 | :--- | :--- | :--- |
 | `backend/app/api/v1/workflow.py` | ✅ 已完成 | 工作流列表、详情、生成、保存、运行、运行历史 |
+| `backend/app/api/v1/workflow_stream.py` | ✅ 已完成 | 工作流 SSE 流式执行（含 token/step metadata） |
 | `backend/app/api/v1/model.py` | ✅ 已完成 | 模型配置读取、保存、测试连接 |
 | `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent 列表和运行原型 |
 | `backend/app/api/v1/run.py` | 🔄 部分完成 | 运行相关旧接口/预留 |
@@ -343,7 +344,9 @@
 | `backend/migrations/env.py` | 🔄 部分完成 | Alembic 环境 |
 | `backend/migrations/versions/20260612_0001_workflow_run_records.py` | ✅ 已完成 | 运行记录迁移 |
 | `docker/docker-compose.yaml` | 🔄 部分完成 | 本地/部署服务编排 |
+| `docker/docker-compose.bundle.yaml` | ✅ 已完成 | 生产交付多容器编排 |
 | `dev.ps1`, `dev-stop.ps1` | ✅ 已完成 | 本地一键启停 |
+| `build.ps1` | ✅ 已完成 | 多镜像 bundle 构建 + ZIP 导出 |
 
 ---
 
@@ -472,11 +475,24 @@
 
 ## 本轮进度记录
 
+### 2026-06-25 变更
+
+- **`useUpstreamInput` 开关**：LLM 和 Code 节点新增 `useUpstreamInput`（switch，默认 true）。关闭后连线只控制执行顺序，不会自动注入上游输出作为节点输入。
+- **`displayInputs` 结构化输入**：节点运行日志的 `inputs` 改为 `displayInputs`，只展示节点配置和显式启用的上游输入，不再暴露内部 `userInput`/`variables`/`resolvedConfig` 等执行上下文字段。
+- **LLM 节点精简**：移除旧字段 `messages`/`prompt_template`/`prompt`/`system_prompt` 的兼容读取，统一使用 `systemPrompt`；LLM handler 输出增加 `inputTokens`/`outputTokens` 估算。
+- **Code 节点增强**：默认语言从 `python` 改为 `javascript`；新增 `timeoutSeconds` 传递到沙箱；JS runner 改为 `async function main` + `await`，增加错误捕获和堆栈输出；outputs 对齐为 `result/stdout`（移除 `sandbox/image`）。
+- **API 容错**：`api.ts` 新增 Content-Type 检查，后端返回 HTML 时不再抛 `JSON.parse` 异常，改为友好错误提示。
+- **构建脚本重构**：`build.ps1` 从单镜像构建改为多镜像 bundle 构建（`qianzhi-backend` + `qianzhi-web` + 第三方镜像），输出 `dist/qianzhi-stack-<tag>.zip`；zip 打包改用 `tar -a` 避免 `Compress-Archive` 2GB 限制。
+- **生产交付**：新增 `docker-compose.bundle.yaml`，前后端独立容器，同一 backend 镜像通过不同 command 运行 Web 服务和 Celery worker。
+- **Dockerfile 优化**：后端 Dockerfile 改用 `pip install uv` + `COPY uv.lock`；前端 Dockerfile 适配 pnpm workspace 结构；`next.config.ts` 新增 `output: 'standalone'`。
+- **Sandbox 配置**：`config.yaml` 调整 Python 路径适配 `dify-sandbox:0.2.12` 官方镜像；`python-requirements.txt` 预装 25 个常用包（requests/pandas/numpy/bs4/pillow 等）。
+- **模板渲染**：`render_template` 新增 `prev_output` 参数，模板中 `{{prev.output}}` 引用前一个节点的输出。
+
 ### 已完成
 
-- 运行记录接口继续补齐到结构化数据，`run` / `step` 返回里已经带上 `inputs`、`outputs`、`error`、`durationMs`、`currentStep`、`progress`。
+- 运行记录接口继续补齐到结构化数据，`run` / `step` 返回里已经带上 `inputs`、`outputs`、`error`、`durationMs`、`currentStep`、`progress`、`tokens`、`inputTokens`、`outputTokens`、`startedAt`。
 - `WorkflowRun` 和 `WorkflowStepRun` 模型已按当前本地库做兼容调整，避免旧表结构导致写入失败。
-- `workflow_step_runs` 在仓储层增加了本地开发环境兼容建表逻辑，减少“代码改了但库没迁移”带来的阻塞。
+- `workflow_step_runs` 在仓储层增加了本地开发环境兼容建表逻辑，减少"代码改了但库没迁移"带来的阻塞。
 - 运行历史查询 API 和步骤详情 API 已经保留，后端链路是通的。
 
 ### 已验证

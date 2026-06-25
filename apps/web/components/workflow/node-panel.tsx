@@ -209,18 +209,20 @@ export function NodePanel({
               <div className={`nodeLastRunStatus ${lastStep.status}`}>
                 <InfoRow label="状态" value={String(lastStep.status).toUpperCase()} />
                 <InfoRow label="运行时间" value={formatDuration(lastStep.durationMs)} />
-                <InfoRow label="总 TOKEN 数" value={String(lastRun?.tokens ?? 0)} />
+                <InfoRow label="总 TOKEN 数" value={String(lastStep.tokens ?? getOutputNumber(lastStep.outputs, 'tokens') ?? 0)} />
               </div>
-              <div className="nodeLastRunBlock">
-                <span>输入</span>
-                <pre>{formatJson(lastStep.inputs)}</pre>
-              </div>
+              {hasMeaningfulValue(lastStep.inputs) ? (
+                <div className="nodeLastRunBlock">
+                  <span>输入</span>
+                  <pre>{formatJson(lastStep.inputs)}</pre>
+                </div>
+              ) : null}
               <div className="nodeLastRunBlock">
                 <span>输出</span>
                 <pre>{formatJson(lastStep.outputs ?? lastStep.output)}</pre>
               </div>
               <div className="nodeLastRunMeta">
-                <InfoRow label="开始时间" value={lastRun?.createdAt || 'N/A'} />
+                <InfoRow label="开始时间" value={lastStep.startedAt || lastRun?.createdAt || 'N/A'} />
                 <InfoRow label="模型" value={lastRun?.model || 'N/A'} />
                 <InfoRow label="运行 ID" value={lastRun?.id || 'N/A'} />
               </div>
@@ -254,6 +256,24 @@ function formatJson(value: unknown) {
   } catch {
     return String(value)
   }
+}
+
+function hasMeaningfulValue(value: unknown) {
+  if (value === undefined || value === null || value === '') return false
+  if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
+  return true
+}
+
+function getOutputNumber(outputs: unknown, key: string) {
+  if (!outputs || typeof outputs !== 'object') return undefined
+  const value = (outputs as Record<string, unknown>)[key]
+  if (typeof value === 'number') return value
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : undefined
+  }
+  return undefined
 }
 
 /** 校验单个字段，返回错误消息或 undefined */

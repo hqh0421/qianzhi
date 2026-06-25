@@ -50,77 +50,83 @@ pnpm dev
 - 后端 API：http://localhost:8500
 - Swagger 文档：http://localhost:8500/docs
 
-### All-in-One 镜像部署（推荐）
+### 交付部署：单 ZIP，多容器启动
 
-所有服务打包在一个镜像里，拉一个镜像就能跑。
+生产交付不再使用 all-in-one 单容器，而是：
+
+- 前端、后端构建为你自己的镜像
+- Nginx、PostgreSQL、Redis、MinIO、Sandbox 继续使用现成官方镜像
+- 最终把整套镜像和 compose 配置打成一个 ZIP 给用户下载
+- 用户解压一次，然后用 `docker compose` 启动多个独立容器
+
+#### 构建交付包
 
 ```powershell
-# 一键构建 + 启动
-.\deploy.ps1
+.\build.ps1 -Save
+.\build.ps1 -Version 1.0 -Save
+.\build.ps1 -Version 1.0 -Save -NoCache
+```
+
+构建内容：
+
+- 自研镜像：`qianzhi-web`、`qianzhi-backend`
+- 第三方镜像：`nginx`、`pgvector`、`redis`、`minio`、`langgenius/dify-sandbox`
+- 交付文件：`dist/qianzhi-stack-<version>.zip`
+
+ZIP 内包含：
+
+- `images.tar`：整套镜像离线包
+- `docker-compose.yaml`：交付用多容器编排文件
+- `nginx/nginx.conf`
+- `volumes/sandbox/conf/config.yaml`
+- `volumes/sandbox/dependencies/python-requirements.txt`
+- `backend/sql/init.sql`
+- `README.txt`
+
+#### 用户如何部署 ZIP
+
+1. 安装 Docker Desktop，确保 `docker` 和 `docker compose` 可用。
+2. 解压 `qianzhi-stack-<version>.zip` 到任意目录，例如 `D:\qianzhi-stack`。
+3. 进入解压目录。
+
+```powershell
+cd D:\qianzhi-stack
+```
+
+4. 导入整套镜像。
+
+```powershell
+docker load -i images.tar
+```
+
+5. 启动所有容器。
+
+```powershell
+docker compose -f docker-compose.yaml up -d
+```
+
+6. 打开系统。
+
+- 主入口：http://localhost
+- Sandbox：http://localhost:18194
+- PostgreSQL：`localhost:15432`
+- Redis：`localhost:16379`
+- MinIO：`http://localhost:19001`
+
+常用命令：
+
+```powershell
+# 查看状态
+docker compose -f docker-compose.yaml ps
+
+# 查看日志
+docker compose -f docker-compose.yaml logs -f
 
 # 停止
-.\deploy.ps1 -Stop
-```
+docker compose -f docker-compose.yaml down
 
-启动后访问 http://localhost 即可。
-
-#### 镜像内容
-
-| 组件 | 说明 |
-| :--- | :--- |
-| Nginx | 反向代理，统一入口（端口 80） |
-| Next.js 前端 | 静态文件 + standalone server |
-| FastAPI 后端 | gunicorn + uvicorn worker |
-| Celery Worker | 异步任务 |
-| PostgreSQL | 数据库（pgvector 扩展） |
-| Redis | 缓存 + Celery Broker |
-| MinIO | 对象存储（S3 兼容） |
-| Dify Sandbox | 代码沙箱 |
-
-#### 构建镜像（build.ps1）
-
-```powershell
-.\build.ps1                        # 构建 qianzhi:latest
-.\build.ps1 -Version 1.0           # 同时打 qianzhi:1.0 标签
-.\build.ps1 -Save                  # 构建并导出 tar 到 dist/
-.\build.ps1 -Version 1.0 -Save     # 构建 + 版本标签 + 导出
-.\build.ps1 -NoCache               # 不使用缓存重新构建
-```
-
-构建产物：
-- `qianzhi:latest` — Docker 本地镜像
-- `qianzhi:<version>` — 版本标签镜像（可选）
-- `dist/qianzhi-latest.tar` — 离线部署包（可选）
-
-#### 部署脚本（deploy.ps1）
-
-```powershell
-.\deploy.ps1                    # 构建镜像 + 启动容器
-.\deploy.ps1 -Version 1.0       # 构建指定版本 + 启动
-.\deploy.ps1 -Stop              # 停止并移除容器
-.\deploy.ps1 -Restart           # 重启容器
-.\deploy.ps1 -Logs              # 查看容器日志
-.\deploy.ps1 -Port 8888         # 指定端口启动
-.\deploy.ps1 -DataDir /mnt/data # 指定数据目录
-```
-
-自定义密码：
-
-```powershell
-$env:POSTGRES_PASSWORD = "mypassword"
-$env:MINIO_ROOT_PASSWORD = "mypassword"
-.\deploy.ps1
-```
-
-#### 导出离线部署包
-
-```powershell
-.\build.ps1 -Version 1.0 -Save
-# 产出：dist/qianzhi-1.0.tar
-
-# 目标机器加载镜像
-docker load -i dist/qianzhi-1.0.tar
-docker run -d -p 80:80 -v qianzhi-data:/data qianzhi:1.0
+# 停止并删除数据卷
+docker compose -f docker-compose.yaml down -v
 ```
 
 #### 开发模式（多容器）
@@ -148,14 +154,15 @@ qianzhi/
 │   │   └── config.py  # 配置（环境变量读取）
 │   ├── sql/           # 数据库初始化
 │   └── Dockerfile
-├── docker/            # Docker 部署配置
-│   ├── Dockerfile           # All-in-One 镜像
-│   ├── docker-compose.yaml  # 开发模式（多容器）
-│   ├── start-all.sh         # 容器内启动脚本
-│   └── nginx/               # Nginx 配置
+├── docker/            # Docker 配置
+│   ├── docker-compose.yaml         # 开发模式（多容器）
+│   ├── docker-compose.bundle.yaml  # 交付模式（多容器）
+│   └── nginx/                      # Nginx 配置
+├── apps/
+│   └── web/
+│       └── Dockerfile              # 前端生产镜像
 ├── doc/               # 项目文档
-├── build.ps1          # 一键构建镜像
-├── deploy.ps1         # 一键部署（构建 + 启动）
+├── build.ps1          # 构建并导出 ZIP 交付包
 ├── dev.ps1            # 本地开发一键启停
 └── dev-stop.ps1       # 停止开发服务
 ```

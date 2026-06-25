@@ -104,6 +104,10 @@ export type WorkflowRun = {
     outputs?: Record<string, unknown>
     error?: string
     durationMs?: number
+    tokens?: number
+    inputTokens?: number
+    outputTokens?: number
+    startedAt?: string
   }>
   currentStep?: string | null
   progress?: {
@@ -230,7 +234,7 @@ export function createFallbackWorkflow(prompt: string): WorkflowDefinition {
         title: '生成方案',
         description: '调用模型生成结构化方案。',
         config: {
-          prompt: `你是千智工作流节点。请根据用户输入完成任务：${topic}。先给出清晰结构，再给出可直接使用的结果。`
+          systemPrompt: `你是千智工作流节点。请根据用户输入完成任务：${topic}。先给出清晰结构，再给出可直接使用的结果。`
         },
         position: { x: 540, y: 160 }
       },

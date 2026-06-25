@@ -8,16 +8,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 uv 包管理器
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+RUN pip install --no-cache-dir uv
 
 # 复制依赖文件
-COPY pyproject.toml .
+COPY pyproject.toml uv.lock ./
 
 # 安装依赖
 RUN uv sync --frozen --no-dev
 
 # 复制应用代码
 COPY . .
+
+ENV PATH="/app/.venv/bin:${PATH}"
 
 EXPOSE 8000
 

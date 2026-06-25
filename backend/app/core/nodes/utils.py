@@ -32,14 +32,15 @@ def render_template_value(
     user_input: str,
     step_outputs: dict[str, str],
     variables: dict[str, Any],
+    prev_output: str = "",
 ) -> Any:
     if isinstance(value, str):
-        return render_template(value, user_input, step_outputs, variables)
+        return render_template(value, user_input, step_outputs, variables, prev_output=prev_output)
     if isinstance(value, list):
-        return [render_template_value(item, user_input, step_outputs, variables) for item in value]
+        return [render_template_value(item, user_input, step_outputs, variables, prev_output) for item in value]
     if isinstance(value, dict):
         return {
-            str(key): render_template_value(item, user_input, step_outputs, variables)
+            str(key): render_template_value(item, user_input, step_outputs, variables, prev_output)
             for key, item in value.items()
         }
     return value
@@ -80,8 +81,12 @@ def build_node_inputs(
         existing.append(parsed_value)
         port_inputs[port_id] = existing
 
-    resolved_config = render_template_value(config, user_input, step_outputs, variables)
-    primary_input = upstream_output if upstream_output else user_input
+    resolved_config = render_template_value(config, user_input, step_outputs, variables, upstream_output)
+    use_upstream_input = coerce_bool(config.get("useUpstreamInput"), True)
+    effective_upstream_output = upstream_output if use_upstream_input else ""
+    effective_ports = port_inputs if use_upstream_input else {}
+    primary_input = effective_upstream_output if upstream_node_ids and use_upstream_input else ""
+    display_inputs = build_display_inputs(resolved_config, effective_upstream_output, effective_ports)
     inputs: dict[str, Any] = {
         "nodeId": node.get("id"),
         "nodeType": node.get("type"),
@@ -90,14 +95,55 @@ def build_node_inputs(
         "resolvedConfig": resolved_config,
         "userInput": user_input,
         "input": primary_input,
-        "upstreamOutput": upstream_output,
-        "upstreamOutputs": upstream_outputs,
+        "upstreamOutput": effective_upstream_output,
+        "upstreamOutputs": upstream_outputs if use_upstream_input else {},
         "upstreamNodeIds": upstream_node_ids,
-        "ports": port_inputs,
+        "ports": effective_ports,
         "variables": dict(variables),
+        "displayInputs": display_inputs,
     }
-    inputs.update(port_inputs)
+    inputs.update(effective_ports)
     return inputs
+
+
+def coerce_bool(value: Any, default: bool) -> bool:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() in {"1", "true", "yes", "on", "enabled"}
+    return bool(value)
+
+
+def build_display_inputs(
+    resolved_config: Any,
+    upstream_output: str,
+    port_inputs: dict[str, Any],
+) -> dict[str, Any]:
+    display: dict[str, Any] = {}
+    if isinstance(resolved_config, dict):
+        for key, value in resolved_config.items():
+            if key in {"useUpstreamInput"}:
+                continue
+            if not has_display_value(value):
+                continue
+            display[key] = value
+    if upstream_output:
+        display["input"] = upstream_output
+    for key, value in port_inputs.items():
+        if not has_display_value(value):
+            continue
+        display[key] = value
+    return display
+
+
+def has_display_value(value: Any) -> bool:
+    if value in (None, ""):
+        return False
+    if isinstance(value, (list, tuple, set, dict)):
+        return bool(value)
+    return True
 
 
 def render_template(
@@ -105,6 +151,8 @@ def render_template(
     user_input: str,
     step_outputs: dict[str, str],
     variables: dict[str, Any],
+    *,
+    prev_output: str = "",
 ) -> str:
     if not isinstance(template, str):
         return "" if template is None else str(template)
@@ -112,7 +160,7 @@ def render_template(
     context: dict[str, Any] = {
         "input": user_input,
         "query": user_input,
-        "prev": {"output": next(reversed(step_outputs.values()), "")} if step_outputs else {"output": ""},
+        "prev": {"output": prev_output},
         **variables,
     }
     for node_id, output in step_outputs.items():

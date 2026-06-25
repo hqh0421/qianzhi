@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from app.core.nodes import create_default_node_registry
+from app.core.nodes.utils import build_node_inputs
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.workflow import WorkflowRunRequest
@@ -129,12 +130,20 @@ async def _execute_with_streaming(
             downstream_node_ids,
         )
         execution_workflow = {**workflow, "nodes": plan.nodes, "edges": plan.edges}
+        node_inputs = build_node_inputs(
+            node=node,
+            workflow=execution_workflow,
+            user_input=input_text,
+            step_outputs=step_outputs,
+            variables=variables,
+        )
         context = NodeExecutionContext(
             node=node, workflow=execution_workflow, user_input=input_text,
             step_outputs=step_outputs, variables=variables,
-            model_config=model_config, session=session,
+            inputs=node_inputs, model_config=model_config, session=session,
         )
         step_started_at = time.time()
+        step_started_at_iso = workflow_service._current_node_time_iso()
         timeout_seconds = workflow_service._node_timeout_seconds(node)
         retry_count = workflow_service._node_retry_count(node)
         attempt_count = retry_count + 1
@@ -161,8 +170,7 @@ async def _execute_with_streaming(
                 last_error = f"节点「{node_title}」执行超时：超过 {timeout_label} 秒未完成。"
                 node_result = NodeExecutionResult(
                     status="failed", output=last_error,
-                    inputs={"input": input_text, "variables": variables.copy(),
-                            "upstreamNodeIds": [e["source"] for e in plan.incoming_edges.get(node_id, [])]},
+                    inputs={**node_inputs, "timeoutSeconds": timeout_seconds, "attempt": attempt, "maxAttempts": attempt_count},
                 )
                 logger.warning(
                     "Stream node timeout: execution=%s workflow=%s node=%s attempt=%d/%d timeoutSeconds=%s",
@@ -177,8 +185,7 @@ async def _execute_with_streaming(
                 last_error = str(exc)
                 node_result = NodeExecutionResult(
                     status="failed", output=last_error,
-                    inputs={"input": input_text, "variables": variables.copy(),
-                            "upstreamNodeIds": [e["source"] for e in plan.incoming_edges.get(node_id, [])]},
+                    inputs={**node_inputs, "attempt": attempt, "maxAttempts": attempt_count},
                 )
                 logger.exception(
                     "Stream node exception: execution=%s workflow=%s node=%s attempt=%d/%d",
@@ -194,6 +201,9 @@ async def _execute_with_streaming(
         step_duration_ms = int((time.time() - step_started_at) * 1000)
         result = node_result.to_step_output()
         output = result["output"]
+        step_inputs = workflow_service._visible_step_inputs(result.get("inputs")) or workflow_service._visible_step_inputs(node_inputs)
+        step_outputs_structured = result.get("outputs", {})
+        step_tokens = workflow_service._step_token_count(result)
         step_outputs[node_id] = output
 
         if node_result.status == "failed":
@@ -211,8 +221,12 @@ async def _execute_with_streaming(
             )
             steps.append({
                 "nodeId": node_id, "title": node_title, "type": node["type"],
-                "status": "failed", "output": "", "inputs": result.get("inputs", {}),
-                "outputs": result.get("outputs", {}), "error": error_msg, "durationMs": step_duration_ms,
+                "status": "failed", "output": "", "inputs": step_inputs,
+                "outputs": step_outputs_structured, "error": error_msg, "durationMs": step_duration_ms,
+                "tokens": step_tokens,
+                "inputTokens": workflow_service._coerce_int(step_outputs_structured.get("inputTokens")) if isinstance(step_outputs_structured, dict) else 0,
+                "outputTokens": workflow_service._coerce_int(step_outputs_structured.get("outputTokens")) if isinstance(step_outputs_structured, dict) else 0,
+                "startedAt": step_started_at_iso,
                 "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
             })
             await event_queue.put(_sse_event("block:error", {
@@ -231,9 +245,13 @@ async def _execute_with_streaming(
 
         steps.append({
             "nodeId": node_id, "title": node_title, "type": node["type"],
-            "status": "succeeded", "output": str(output)[:500], "inputs": result.get("inputs", {}),
-            "outputs": result.get("outputs", {}),
+            "status": "succeeded", "output": str(output)[:500], "inputs": step_inputs,
+            "outputs": step_outputs_structured,
             "durationMs": step_duration_ms,
+            "tokens": step_tokens,
+            "inputTokens": workflow_service._coerce_int(step_outputs_structured.get("inputTokens")) if isinstance(step_outputs_structured, dict) else 0,
+            "outputTokens": workflow_service._coerce_int(step_outputs_structured.get("outputTokens")) if isinstance(step_outputs_structured, dict) else 0,
+            "startedAt": step_started_at_iso,
             "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
         })
         logger.info(
@@ -273,6 +291,7 @@ async def _execute_with_streaming(
         "output": steps[-1].get("output", "") if steps else "",
         "tokens": total_tokens,
         "durationMs": total_duration_ms,
+        "createdAt": workflow_service._current_node_time_iso(),
         "steps": steps,
     }
 
@@ -321,6 +340,8 @@ async def _stream_workflow_events(
                 "executionId": execution_id, "workflowId": request.workflow_id,
                 "success": result.get("status") == "completed",
                 "output": result.get("output"), "duration": duration_ms,
+                "tokens": result.get("tokens", 0),
+                "createdAt": result.get("createdAt", ""),
                 "steps": result.get("steps", []),
             }))
         except Exception as e:

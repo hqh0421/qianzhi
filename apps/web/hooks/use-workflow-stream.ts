@@ -50,6 +50,8 @@ interface ExecutionCompletedData {
   success: boolean
   output: unknown
   duration: number
+  tokens?: number
+  createdAt?: string
   steps?: Array<{
     nodeId: string
     title: string
@@ -60,6 +62,10 @@ interface ExecutionCompletedData {
     inputs?: Record<string, unknown>
     outputs?: Record<string, unknown>
     error?: string
+    tokens?: number
+    inputTokens?: number
+    outputTokens?: number
+    startedAt?: string
   }>
 }
 
@@ -205,6 +211,9 @@ export function useWorkflowStream() {
               status: data.success ? 'completed' : 'failed',
               input: input,
               output: typeof data.output === 'string' ? data.output : JSON.stringify(data.output || ''),
+              tokens: data.tokens || 0,
+              durationMs: data.duration,
+              createdAt: data.createdAt || new Date().toISOString(),
               steps: data.steps.map((s) => ({
                 nodeId: s.nodeId,
                 title: s.title,
@@ -215,6 +224,10 @@ export function useWorkflowStream() {
                 inputs: s.inputs || {},
                 outputs: s.outputs || {},
                 error: s.error || '',
+                tokens: s.tokens || 0,
+                inputTokens: s.inputTokens || 0,
+                outputTokens: s.outputTokens || 0,
+                startedAt: s.startedAt || '',
               })),
             }
             store.setWorkflowRun(run as any)

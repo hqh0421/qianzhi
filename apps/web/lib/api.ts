@@ -52,6 +52,24 @@ async function request<T>(
   })
 
   const text = await response.text()
+
+  // 后端未启动或返回 HTML 错误页时，给出友好提示
+  const contentType = response.headers.get('content-type') || ''
+  if (!contentType.includes('application/json')) {
+    if (!response.ok) {
+      throw {
+        status: response.status,
+        message: `后端服务不可用 (${response.status})`,
+        body: text,
+      } satisfies ApiError
+    }
+    throw {
+      status: response.status,
+      message: '后端返回了非 JSON 响应，请检查后端服务是否正常运行',
+      body: text,
+    } satisfies ApiError
+  }
+
   const parsed = text ? JSON.parse(text) : undefined
 
   if (!response.ok) {
@@ -119,8 +137,13 @@ export async function apiSsePost(
 
   if (!response.ok) {
     const text = await response.text()
-    const parsed = text ? JSON.parse(text) : undefined
-    callbacks.onError?.(extractMessage(parsed, `流式请求失败 (${response.status})`))
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('application/json')) {
+      callbacks.onError?.(`后端服务不可用 (${response.status})`)
+    } else {
+      const parsed = text ? JSON.parse(text) : undefined
+      callbacks.onError?.(extractMessage(parsed, `流式请求失败 (${response.status})`))
+    }
     return
   }
 
