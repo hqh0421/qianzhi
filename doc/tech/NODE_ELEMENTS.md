@@ -1,6 +1,6 @@
 # 千智工作流工具技术文档
 
-版本：v0.4
+版本：v0.5
 日期：2026-06-25
 用途：替代原“节点体系梳理”，统一记录工作流里的能力来源、注册方式、运行边界与参考实现。  
 
@@ -713,9 +713,39 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 
 requests, httpx, urllib3, numpy, pandas, openpyxl, xlrd, pyarrow, beautifulsoup4, lxml, regex, jinja2, pyyaml, toml, python-dateutil, pytz, Pillow, sympy, scipy, pydantic, email-validator, cryptography, bcrypt, pymysql, psycopg2-binary, loguru, chardet, defusedxml
 
+### 7.1.3 API/HTTP 节点当前契约
+
+`api`（和别名 `http`）是内置 HTTP 请求节点，对齐 Sim 的 `api` block + `http_request` tool。当前配置采用扁平 `config`：
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `method` | `select` | HTTP 方法：GET/POST/PUT/PATCH/DELETE，默认 GET |
+| `url` | `input` | 目标 URL，支持 `{{变量}}` 模板 |
+| `headers` | `textarea` | JSON 格式请求头，如 `{"Content-Type": "application/json"}` |
+| `body` | `textarea` | 请求体，支持模板变量；JSON 字符串会自动解析 |
+| `useInput` | `switch` | 是否将上游输出作为请求体（默认 true） |
+| `cookies` | `textarea` | JSON 格式 Cookie |
+| `authentication` | `select` | 认证方式：none / basic / bearer / api_key |
+| `authUsername` | `input` | Basic Auth 用户名 |
+| `authPassword` | `input` | Basic Auth 密码或 Bearer Token |
+| `saveTo` | `input` | 保存响应到指定变量名，供后续节点通过 `{{变量名}}` 引用 |
+| `output` | `select` | 输出内容：fullResponse（完整响应）/ selectedData（仅 data 字段）/ none |
+| `timeout` | `number` | 请求超时秒数，默认 30 |
+
+运行时规则：
+
+- 后端使用 `httpx.AsyncClient` 发送真实 HTTP 请求，支持自动重定向。
+- **认证**：basic 使用 `httpx.BasicAuth`；bearer 在 `Authorization` 头加 `Bearer {token}`；api_key 在 `x-api-key` 头传递。
+- **Body 编码**：dict/list → JSON；XML Content-Type → 原始字节；其他 → 尝试 JSON 解析，失败则 text/plain。
+- **useInput**：开启时，上游节点输出自动作为请求体（覆盖手动填写的 body）。
+- **saveTo**：将响应数据保存到全局变量，后续节点可通过 `{{saveTo变量名}}` 引用。
+- **output 模式**：`fullResponse` 返回整个响应；`selectedData` 只返回 JSON 响应的 data 字段；`none` 不向下传递数据。
+- 输出结构：`{ status: number, headers: object, output: any }`。
+- 失败时状态为 `failed`，错误信息包含超时/网络异常详情。
+
 ### 7.2 当前缺口
 
-与 Sim/Dify 对比，千智当前的核心缺口不是“没有更多节点”，而是“没有动态工具层”。
+与 Sim/Dify 对比，千智当前的核心缺口不是"没有更多节点"，而是"没有动态工具层"。
 
 主要缺口：
 

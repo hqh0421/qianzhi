@@ -21,8 +21,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $tag = if ($Version) { $Version } else { "latest" }
 
-$backendImageLatest = "qianzhi-backend:latest"
-$webImageLatest = "qianzhi-web:latest"
+$backendImageLatest = "qianzhi-backend:v1"
+$webImageLatest = "qianzhi-web:v1"
 $backendImageVersion = "qianzhi-backend:$tag"
 $webImageVersion = "qianzhi-web:$tag"
 
@@ -150,7 +150,7 @@ if (-not $Save) {
     Copy-BundleFile -Source (Join-Path $root "docker\nginx\nginx.conf") -Destination (Join-Path $bundleDir "nginx\nginx.conf")
     Copy-BundleFile -Source (Join-Path $root "docker\volumes\sandbox\conf\config.yaml") -Destination (Join-Path $bundleDir "volumes\sandbox\conf\config.yaml")
     Copy-BundleFile -Source (Join-Path $root "docker\volumes\sandbox\dependencies\python-requirements.txt") -Destination (Join-Path $bundleDir "volumes\sandbox\dependencies\python-requirements.txt")
-    Copy-BundleFile -Source (Join-Path $root "backend\sql\init.sql") -Destination (Join-Path $bundleDir "backend\sql\init.sql")
+    Copy-BundleFile -Source (Join-Path $root "backend\sql\init.sql") -Destination (Join-Path $bundleDir "volumes\db\init.sql")
 
     @"
 Qianzhi stack bundle

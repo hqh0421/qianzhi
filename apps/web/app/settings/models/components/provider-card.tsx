@@ -1,4 +1,4 @@
-import { CirclePlus, KeyRound, Loader2, Pencil, PlugZap } from 'lucide-react'
+import { CirclePlus, KeyRound, Loader2, Pencil, PlugZap, Star } from 'lucide-react'
 import { modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
 
 function providerModelCount(provider: CatalogProvider, type: CatalogModelType) {
@@ -13,6 +13,7 @@ export default function ProviderCard({
   onRemoveModel,
   onEditModel,
   onTestModel,
+  onSetDefault,
   testingModelId,
   testResults,
 }: {
@@ -23,6 +24,7 @@ export default function ProviderCard({
   onRemoveModel: (providerId: CatalogProviderId, modelId: string) => void
   onEditModel: (provider: CatalogProvider, model: CatalogModel) => void
   onTestModel: (provider: CatalogProvider, model: CatalogModel) => void
+  onSetDefault?: (model: CatalogModel) => void
   testingModelId?: string
   testResults?: Record<string, { ok: boolean; message: string }>
 }) {
@@ -71,6 +73,7 @@ export default function ProviderCard({
                 <div className="providerModelTitleRow">
                   <strong>{model.name}</strong>
                   <span className="typeChip subtle">{modelTypeLabels[model.type]}</span>
+                  {model.isDefault && <span className="defaultBadge"><Star size={11} /> 默认</span>}
                 </div>
                 <span>{model.modelId}</span>
                 <small>{model.baseUrl || provider.credentialBaseUrl}</small>
@@ -87,6 +90,17 @@ export default function ProviderCard({
                 ) : null}
               </div>
               <div className="providerModelActions">
+                {!model.isDefault && onSetDefault && (
+                  <button
+                    className="setDefaultButton"
+                    onClick={() => onSetDefault(model)}
+                    type="button"
+                    title={`设为 ${modelTypeLabels[model.type]} 默认模型`}
+                  >
+                    <Star size={14} />
+                    设为默认
+                  </button>
+                )}
                 <button
                   className="editModelButton"
                   onClick={() => onEditModel(provider, model)}

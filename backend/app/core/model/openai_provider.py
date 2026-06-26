@@ -20,6 +20,9 @@ logger = get_logger("model.openai")
 class OpenAICompatibleProvider:
     """OpenAI SDK provider for OpenAI-compatible APIs."""
 
+    # 缓存不支持 tool_choice="required" 的模型（key = base_url/model），避免重复试错
+    _tool_choice_unsupported: set[str] = set()
+
     def __init__(self, base_url: str, api_key: str, is_full_url: bool = False):
         self.base_url = base_url.rstrip("/")
         self.is_full_url = is_full_url
@@ -44,10 +47,14 @@ class OpenAICompatibleProvider:
             "max_completion_tokens": max_tokens,
             "stream": False,
         }
+        cache_key = f"{self.base_url}/{model}"
         if tools:
             payload["tools"] = tools
-            # Qwen3 thinking mode 不支持 tool_choice: "required"，用 "auto" 兼容所有模型
-            payload["tool_choice"] = "auto"
+            # 优先用 "required" 强制模型调用工具；不支持时自动降级到 "auto"
+            if cache_key not in self._tool_choice_unsupported:
+                payload["tool_choice"] = "required"
+            else:
+                payload["tool_choice"] = "auto"
 
         logger.info(
             "OpenAI-compatible call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s",
@@ -60,47 +67,79 @@ class OpenAICompatibleProvider:
         )
         started_at = time.perf_counter()
 
-        if self.is_full_url:
-            response_payload = await self._request_full_url(payload)
-            choice = response_payload.get("choices", [{}])[0]
-            message = choice.get("message", {})
-            finish_reason = choice.get("finish_reason")
-            content = message.get("content", "") or ""
-            usage = response_payload.get("usage", {})
-            input_tokens = usage.get("prompt_tokens", 0)
-            output_tokens = usage.get("completion_tokens", 0)
-            tool_calls = self._extract_openai_tool_calls(message.get("tool_calls"))
-        else:
-            response = await self.client.chat.completions.create(**payload)
-            choice = response.choices[0] if response.choices else None
-            message = choice.message if choice else None
-            finish_reason = getattr(choice, "finish_reason", None) if choice else None
-            content = message.content or "" if message else ""
-            usage = response.usage
-            input_tokens = usage.prompt_tokens if usage else 0
-            output_tokens = usage.completion_tokens if usage else 0
-            tool_calls = None
-            if message and message.tool_calls:
-                tool_calls = []
-                for tc in message.tool_calls:
-                    args_str = tc.function.arguments or "{}"
-                    try:
-                        args = json.loads(args_str)
-                    except Exception as exc:
-                        logger.warning(
-                            "OpenAI-compatible tool arguments invalid JSON: model=%s tool=%s argChars=%d args=%s error=%s",
-                            model,
-                            tc.function.name,
-                            len(args_str),
-                            safe_log_preview(args_str, 1000),
-                            str(exc),
-                        )
-                        args = {}
-                    tool_calls.append({
-                        "id": tc.id,
-                        "name": tc.function.name,
-                        "arguments": args,
-                    })
+        async def _do_request() -> tuple[Any, str]:
+            """执行 API 请求，返回 (response_data, source)。source 标识走哪个分支。"""
+            if self.is_full_url:
+                resp = await self._request_full_url(payload)
+                return resp, "full_url"
+            else:
+                resp = await self.client.chat.completions.create(**payload)
+                return resp, "sdk"
+
+        async def _parse_response(raw: Any, source: str) -> tuple[str, dict, str, list | None, int, int]:
+            """从原始响应中提取字段，返回 (content, usage_dict, finish_reason, tool_calls, input_tokens, output_tokens)。"""
+            if source == "full_url":
+                choice = raw.get("choices", [{}])[0]
+                message = choice.get("message", {})
+                finish_reason = choice.get("finish_reason")
+                content = message.get("content", "") or ""
+                usage = raw.get("usage", {})
+                input_tokens = usage.get("prompt_tokens", 0)
+                output_tokens = usage.get("completion_tokens", 0)
+                tool_calls = self._extract_openai_tool_calls(message.get("tool_calls"))
+                return content, usage, finish_reason, tool_calls, input_tokens, output_tokens
+            else:
+                choice = raw.choices[0] if raw.choices else None
+                message = choice.message if choice else None
+                finish_reason = getattr(choice, "finish_reason", None) if choice else None
+                content = message.content or "" if message else ""
+                usage = raw.usage
+                input_tokens = usage.prompt_tokens if usage else 0
+                output_tokens = usage.completion_tokens if usage else 0
+                tool_calls = None
+                if message and message.tool_calls:
+                    tool_calls = []
+                    for tc in message.tool_calls:
+                        args_str = tc.function.arguments or "{}"
+                        try:
+                            args = json.loads(args_str)
+                        except Exception as exc:
+                            logger.warning(
+                                "OpenAI-compatible tool arguments invalid JSON: model=%s tool=%s argChars=%d args=%s error=%s",
+                                model,
+                                tc.function.name,
+                                len(args_str),
+                                safe_log_preview(args_str, 1000),
+                                str(exc),
+                            )
+                            args = {}
+                        tool_calls.append({
+                            "id": tc.id,
+                            "name": tc.function.name,
+                            "arguments": args,
+                        })
+                return content, {}, finish_reason, tool_calls, input_tokens, output_tokens
+
+        # ── 带 tool_choice 降级的请求 ──
+        try:
+            raw, source = await _do_request()
+            content, _, finish_reason, tool_calls, input_tokens, output_tokens = await _parse_response(raw, source)
+        except Exception as exc:
+            # 检测 tool_choice 不支持的情况（HTTP 400 + 关键词）
+            err_str = str(exc).lower()
+            if payload.get("tool_choice") == "required" and (
+                "tool_choice" in err_str or "400" in err_str or "bad request" in err_str
+            ):
+                logger.warning(
+                    "tool_choice=required not supported by %s/%s, falling back to auto: %s",
+                    self.base_url, model, str(exc)[:200],
+                )
+                self._tool_choice_unsupported.add(cache_key)
+                payload["tool_choice"] = "auto"
+                raw, source = await _do_request()
+                content, _, finish_reason, tool_calls, input_tokens, output_tokens = await _parse_response(raw, source)
+            else:
+                raise
 
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         logger.info(

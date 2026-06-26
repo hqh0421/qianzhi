@@ -36,7 +36,7 @@ export default function KnowledgePage() {
   async function loadKbs() {
     setLoading(true)
     try {
-      const res = await fetch('/api/knowledge?page=1&page_size=50')
+      const res = await fetch('/api/v1/knowledge-bases?page=1&page_size=50')
       const data = await res.json()
       setKbs(data.items || [])
     } catch {} finally {
@@ -47,7 +47,7 @@ export default function KnowledgePage() {
   async function deleteKb(id: string, e: React.MouseEvent) {
     e.preventDefault(); e.stopPropagation()
     if (!confirm('确定要删除该知识库吗？此操作不可恢复。')) return
-    await fetch(`/api/knowledge/${id}`, { method: 'DELETE' })
+    await fetch(`/api/v1/knowledge-bases/${id}`, { method: 'DELETE' })
     loadKbs()
   }
 

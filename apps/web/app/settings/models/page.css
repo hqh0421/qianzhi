@@ -180,6 +180,46 @@
   padding: 0 14px;
 }
 
+/* ── 默认模型标识 ── */
+
+.defaultBadge {
+  align-items: center;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 6px;
+  color: #92400e;
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 3px;
+  line-height: 1;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.setDefaultButton {
+  align-items: center;
+  background: transparent;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  color: #6b7280;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 4px;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  transition: all 0.15s ease;
+}
+
+.setDefaultButton:hover {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
 .saveButton {
   background: #2563eb;
   color: #fff;

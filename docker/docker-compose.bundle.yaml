@@ -11,7 +11,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: qianzhi-web:latest
+    image: qianzhi-web:v1
     environment:
       - NODE_ENV=production
       - PORT=8080
@@ -21,7 +21,9 @@ services:
     restart: unless-stopped
 
   backend:
-    image: qianzhi-backend:latest
+    image: qianzhi-backend:v1
+    working_dir: /app
+    command: ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     depends_on:
       - db
       - redis
@@ -48,18 +50,22 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+    volumes:
+      - ../../backend:/app
+      - backend_venv:/app/.venv
     expose:
       - "8000"
     restart: unless-stopped
 
   worker:
-    image: qianzhi-backend:latest
+    image: qianzhi-backend:v1
+    working_dir: /app
+    command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info", "--autoreload"]
     depends_on:
       - db
       - redis
       - minio
       - qianzhi-sandbox
-    command: ["celery", "-A", "app.tasks", "worker", "--loglevel=info"]
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
       - REDIS_URL=redis://redis:6379/0
@@ -81,6 +87,9 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+    volumes:
+      - ../../backend:/app
+      - backend_venv:/app/.venv
     restart: unless-stopped
 
   qianzhi-sandbox:
@@ -116,7 +125,7 @@ services:
       - "15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./backend/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./volumes/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     restart: unless-stopped
 
   redis:
@@ -144,3 +153,4 @@ volumes:
   pgdata:
   redisdata:
   minio_data:
+  backend_venv:

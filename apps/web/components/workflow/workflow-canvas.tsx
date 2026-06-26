@@ -8,7 +8,6 @@
 import { useCallback, useState, useEffect } from 'react'
 import ReactFlow, {
   Background,
-  Controls,
   ReactFlowProvider,
   ReactFlowInstance,
   Connection,
@@ -25,7 +24,7 @@ const nodeTypes = { 'workflow-block': WorkflowBlock }
 const edgeTypes = { default: WorkflowEdge }
 
 function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void }) {
-  const [reactFlowInstance, setReactFlowInstance] = useState<ReactFlowInstance | null>(null)
+  const setReactFlowInstance = useCanvasStore((s) => s.setReactFlowInstance)
   const { nodes, edges, onNodesChange, onEdgesChange, addEdge: storeAddEdge, addBlock, selectNode } =
     useWorkflowStore()
   const mode = useCanvasStore((s) => s.mode)
@@ -47,16 +46,17 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
     (event: React.DragEvent) => {
       event.preventDefault()
       const type = event.dataTransfer.getData('application/reactflow')
-      if (!type || !reactFlowInstance) return
+      const instance = useCanvasStore.getState().reactFlowInstance
+      if (!type || !instance) return
 
-      const position = reactFlowInstance.screenToFlowPosition({
+      const position = instance.screenToFlowPosition({
         x: event.clientX,
         y: event.clientY,
       })
 
       addBlock(type, position)
     },
-    [addBlock, reactFlowInstance]
+    [addBlock]
   )
 
   const onNodeClick = useCallback(
@@ -93,7 +93,7 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
         onDragOver={onDragOver}
         onDrop={onDrop}
         onNodeClick={onNodeClick}
-        onInit={setReactFlowInstance}
+        onInit={(instance) => setReactFlowInstance(instance)}
         onPaneClick={onPaneClick}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
@@ -109,7 +109,6 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
         defaultEdgeOptions={{ type: 'default', animated: false }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#e5e7eb" />
-        <Controls />
       </ReactFlow>
     </div>
   )

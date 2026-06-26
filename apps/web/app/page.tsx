@@ -20,6 +20,7 @@ import {
   Table2,
   Wrench
 } from 'lucide-react'
+import { useCanvasStore } from '@/stores/canvas'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
@@ -37,7 +38,7 @@ import { AgentsModule } from '@/components/workspace/agents-module'
 import { IntegrationsModule } from '@/components/workspace/integrations-module'
 import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
-import { BlockPalette } from '@/components/workflow/block-palette'
+import { FloatingBlockPalette } from '@/components/workflow/floating-block-palette'
 import { WorkflowRightPanel } from '@/components/workflow/workflow-right-panel'
 import { CanvasToolbar, useAutoSave, notifySaveStatus } from '@/components/workflow/canvas-toolbar'
 import { ToastContainer } from '@/components/ui/toast-container'
@@ -132,7 +133,8 @@ export default function HomePage() {
   const [hydrated, setHydrated] = useState(false)
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
-  const [isBlockLibraryCollapsed, setIsBlockLibraryCollapsed] = useState(false)
+  const [showFloatingPalette, setShowFloatingPalette] = useState(false)
+  const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
   // ── Workflow canvas store ──
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
@@ -372,6 +374,13 @@ export default function HomePage() {
           const avgX = nodes.length ? nodes.reduce((s, n) => s + n.position.x, 0) / nodes.length : 200
           const avgY = nodes.length ? nodes.reduce((s, n) => s + n.position.y, 0) / nodes.length : 200
           addBlock(item.blockType, { x: avgX + offsetX, y: avgY + offsetY })
+        }
+      }
+      // ── Esc: 退出全屏 ──
+      if (e.key === 'Escape') {
+        const canvasState = useCanvasStore.getState()
+        if (canvasState.isFullscreen) {
+          canvasState.setFullscreen(false)
         }
       }
     }
@@ -677,9 +686,9 @@ export default function HomePage() {
   if (!hydrated) return <main className="simShell" />
 
   return (
-    <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}`}>
+    <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}${isFullscreen ? ' canvasFullscreen' : ''}`}>
       {/* ── 左侧导航 ── */}
-      <aside className="simSidebar">
+      {!isFullscreen && <aside className="simSidebar">
         <div className="workspacePicker">
           <div className="workspaceIcon">千</div>
           <span>千智企业工作台</span>
@@ -734,29 +743,19 @@ export default function HomePage() {
           <button title="帮助中心" type="button"><HelpCircle size={17} /><span>帮助中心</span></button>
           <Link href="/settings/models" title="模型配置"><Settings size={17} /><span>模型配置</span></Link>
         </div>
-      </aside>
+      </aside>}
 
       {/* ── 内容区 ── */}
       {activeModule === 'workflow' && (
         <div className="workflowStudio">
           <div className="canvasPane">
-            <div className={`workflowMainGrid${isBlockLibraryCollapsed ? ' blockLibraryCollapsed' : ''}`}>
-              <aside className="blockLibraryPane">
-                <div className="panelSectionHeader">
-                  <div>
-                    <strong>节点库</strong>
-                    <span>拖到画布或点击添加</span>
-                  </div>
-                  <button onClick={() => setIsBlockLibraryCollapsed((value) => !value)} title={isBlockLibraryCollapsed ? '展开节点库' : '折叠节点库'} type="button">
-                    <PanelLeft size={16} />
-                  </button>
-                </div>
-                <div className="blockLibraryBody">
-                  <BlockPalette />
-                </div>
-              </aside>
+            <div className="workflowMainGrid blockLibraryCollapsed">
               <section className="reactFlowCanvasPane">
-                <CanvasToolbar onSave={saveWorkflowState} />
+                <CanvasToolbar
+                  onSave={saveWorkflowState}
+                  onAddNode={() => setShowFloatingPalette((v) => !v)}
+                  workflowId={workflow?.id}
+                />
                 {isRunningWorkflow && (
                   <RunProgressBar
                     steps={workflowRun?.steps ?? []}
@@ -764,6 +763,10 @@ export default function HomePage() {
                   />
                 )}
                 <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
+                <FloatingBlockPalette
+                  open={showFloatingPalette}
+                  onClose={() => setShowFloatingPalette(false)}
+                />
               </section>
             </div>
             <TerminalPanel
@@ -773,24 +776,26 @@ export default function HomePage() {
               onClearLogs={() => { setWorkflowRun(null); setSelectedRunId(null); setWorkflowRuns([]) }}
             />
           </div>
-          <WorkflowRightPanel
-            rightTab={rightTab}
-            setRightTab={setRightTab}
-            selectedNodeId={selectedNodeId}
-            isRunningNode={isRunningNode}
-            isRunningWorkflow={isRunningWorkflow}
-            workflow={workflow}
-            workflowPrompt={workflowPrompt}
-            workflowError={workflowError}
-            isGeneratingWorkflow={isGeneratingWorkflow}
-            workflowRun={workflowRun}
-            selectedStep={selectedStep}
-            onRunSelectedNode={runSelectedNode}
-            onRunWorkflow={runWorkflow}
-            onGenerateWorkflow={generateWorkflow}
-            onWorkflowPromptChange={setWorkflowPrompt}
-            onNewConversation={newConversation}
-          />
+          {!isFullscreen && (
+            <WorkflowRightPanel
+              rightTab={rightTab}
+              setRightTab={setRightTab}
+              selectedNodeId={selectedNodeId}
+              isRunningNode={isRunningNode}
+              isRunningWorkflow={isRunningWorkflow}
+              workflow={workflow}
+              workflowPrompt={workflowPrompt}
+              workflowError={workflowError}
+              isGeneratingWorkflow={isGeneratingWorkflow}
+              workflowRun={workflowRun}
+              selectedStep={selectedStep}
+              onRunSelectedNode={runSelectedNode}
+              onRunWorkflow={runWorkflow}
+              onGenerateWorkflow={generateWorkflow}
+              onWorkflowPromptChange={setWorkflowPrompt}
+              onNewConversation={newConversation}
+            />
+          )}
         </div>
       )}
 

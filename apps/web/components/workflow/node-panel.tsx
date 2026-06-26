@@ -62,7 +62,7 @@ export function NodePanel({
 
     async function loadLlmModels() {
       try {
-        const response = await fetch('/api/model-catalog', { cache: 'no-store' })
+        const response = await fetch('/api/v1/model/catalog', { cache: 'no-store' })
         const data = await response.json() as { catalog?: ModelCatalog; error?: string }
         if (!response.ok || !data.catalog)
           throw new Error(data.error || '读取模型配置失败')

@@ -97,13 +97,13 @@ export default function HitTestingPage() {
   }
 
   const loadKb = useCallback(async () => {
-    try { const r = await fetch(`/api/knowledge/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d) } } catch {}
+    try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d) } } catch {}
   }, [kbId])
 
   const loadRecords = useCallback(async () => {
     setRecordsLoading(true)
     try {
-      const r = await fetch(`/api/knowledge/${kbId}/queries?page=1&page_size=20`)
+      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/queries?page=1&page_size=20`)
       const d = await r.json()
       setRecords(d.items || [])
     } catch {} finally {
@@ -117,7 +117,7 @@ export default function HitTestingPage() {
     if (!query.trim()) return
     setLoading(true)
     try {
-      const r = await fetch(`/api/knowledge/${kbId}/retrieve`, {
+      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/retrieve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, search_method: searchMethod, top_k: topK, score_threshold: scoreThreshold }),

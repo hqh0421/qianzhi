@@ -40,20 +40,40 @@ class ObjectStorageService:
     async def upload_bytes(self, object_name: str, data: bytes, content_type: str | None = None) -> None:
         from io import BytesIO
 
-        stream = BytesIO(data)
-        await asyncio.to_thread(
-            self.client.put_object,
-            self.bucket,
-            object_name,
-            stream,
-            len(data),
-            content_type=content_type or "application/octet-stream",
-        )
-        logger.info("Uploaded object to MinIO: bucket=%s object=%s size=%d", self.bucket, object_name, len(data))
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                stream = BytesIO(data)
+                await asyncio.to_thread(
+                    self.client.put_object,
+                    self.bucket,
+                    object_name,
+                    stream,
+                    len(data),
+                    content_type=content_type or "application/octet-stream",
+                )
+                logger.info("Uploaded object to MinIO: bucket=%s object=%s size=%d", self.bucket, object_name, len(data))
+                return
+            except Exception as e:
+                last_error = e
+                logger.warning("MinIO upload attempt %d/3 failed: %s", attempt, str(e)[:120])
+                if attempt < 3:
+                    await asyncio.sleep(1)
+        raise last_error
 
     async def download_to_path(self, object_name: str, destination: str) -> None:
-        await asyncio.to_thread(self.client.fget_object, self.bucket, object_name, destination)
-        logger.info("Downloaded object from MinIO: bucket=%s object=%s path=%s", self.bucket, object_name, destination)
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                await asyncio.to_thread(self.client.fget_object, self.bucket, object_name, destination)
+                logger.info("Downloaded object from MinIO: bucket=%s object=%s path=%s", self.bucket, object_name, destination)
+                return
+            except Exception as e:
+                last_error = e
+                logger.warning("MinIO download attempt %d/3 failed: %s", attempt, str(e)[:120])
+                if attempt < 3:
+                    await asyncio.sleep(1)
+        raise last_error
 
     async def delete_object(self, object_name: str) -> None:
         try:

@@ -63,12 +63,12 @@ export default function KnowledgeDetailPage() {
   const [reindexResult, setReindexResult] = useState<{ ok: boolean; reindexed?: number; total?: number; error?: string } | null>(null)
 
   const loadKb = useCallback(async () => {
-    try { const r = await fetch(`/api/knowledge/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description) } } catch {}
+    try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description) } } catch {}
   }, [kbId])
   const loadDocs = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const r = await fetch(`/api/knowledge/${kbId}/documents`, { cache: 'no-store' })
+      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/documents`, { cache: 'no-store' })
       const d = await r.json()
       setDocs(d.items || [])
       setDocTotal(d.total || 0)
@@ -90,7 +90,7 @@ export default function KnowledgeDetailPage() {
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
     setUploading(true)
-    try { const fd = new FormData(); fd.append('file', file); await fetch(`/api/knowledge/${kbId}/documents`, { method: 'POST', body: fd }); await loadDocs(true) }
+    try { const fd = new FormData(); fd.append('file', file); await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, { method: 'POST', body: fd }); await loadDocs(true) }
     finally { setUploading(false); e.target.value = '' }
   }
 
@@ -101,7 +101,7 @@ export default function KnowledgeDetailPage() {
     try {
       for (const file of Array.from(files)) {
         const fd = new FormData(); fd.append('file', file)
-        await fetch(`/api/knowledge/${kbId}/documents`, { method: 'POST', body: fd })
+        await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, { method: 'POST', body: fd })
       }
       await loadDocs(true)
     } finally {
@@ -111,7 +111,7 @@ export default function KnowledgeDetailPage() {
 
   async function addManual() {
     if (!manualName.trim() || !manualContent.trim()) return
-    await fetch(`/api/knowledge/${kbId}/documents/manual`, {
+    await fetch(`/api/v1/knowledge-bases/${kbId}/documents/manual`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: manualName, content: manualContent }),
     })
@@ -120,13 +120,13 @@ export default function KnowledgeDetailPage() {
 
   async function delDoc(id: string) {
     if (!confirm('确定删除该文档？')) return
-    await fetch(`/api/knowledge/${kbId}/documents/${id}`, { method: 'DELETE' })
+    await fetch(`/api/v1/knowledge-bases/${kbId}/documents/${id}`, { method: 'DELETE' })
     await loadDocs(true)
   }
 
   async function viewSegs(doc: Doc) {
     setSelDoc(doc); setSegsLoading(true)
-    try { const r = await fetch(`/api/knowledge/documents/${doc.id}/segments`); const d = await r.json(); setSegs(d.items || []) }
+    try { const r = await fetch(`/api/v1/knowledge-bases/documents/${doc.id}/segments`); const d = await r.json(); setSegs(d.items || []) }
     catch { setSegs([]) } finally { setSegsLoading(false) }
   }
 
@@ -154,7 +154,7 @@ export default function KnowledgeDetailPage() {
     setSavingSeg(true)
     try {
       const keywords = editKeywords.split(',').map(k => k.trim()).filter(Boolean)
-      const res = await fetch(`/api/knowledge/segments/${editingSeg.id}`, {
+      const res = await fetch(`/api/v1/knowledge-bases/segments/${editingSeg.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: editContent, keywords }),
@@ -176,7 +176,7 @@ export default function KnowledgeDetailPage() {
   // 切换分块启用状态
   async function toggleSegEnabled(seg: Seg) {
     try {
-      await fetch(`/api/knowledge/segments/${seg.id}`, {
+      await fetch(`/api/v1/knowledge-bases/segments/${seg.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !seg.enabled }),
@@ -194,7 +194,7 @@ export default function KnowledgeDetailPage() {
 
   async function saveSettings() {
     setSaving(true)
-    try { await fetch(`/api/knowledge/${kbId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: kbName, description: kbDesc }) }); loadKb() }
+    try { await fetch(`/api/v1/knowledge-bases/${kbId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: kbName, description: kbDesc }) }); loadKb() }
     finally { setSaving(false) }
   }
 
@@ -203,7 +203,7 @@ export default function KnowledgeDetailPage() {
     setReindexing(true)
     setReindexResult(null)
     try {
-      const res = await fetch(`/api/knowledge/${kbId}/reindex-all`, { method: 'POST' })
+      const res = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, { method: 'POST' })
       const data = await res.json()
       if (res.ok) {
         setReindexResult({ ok: true, reindexed: data.reindexed, total: data.total })

@@ -59,6 +59,7 @@ class CatalogModelItem(BaseSchema):
     max_tokens: int = Field(default=80000, ge=1, le=128000)
     context_window: int = Field(default=128000, ge=1, le=10000000)
     thinking_mode: bool = Field(default=False)
+    is_default: bool = Field(default=False, alias="isDefault")
     enabled: bool = True
     created_at: str = Field(..., min_length=1, alias="createdAt")
 

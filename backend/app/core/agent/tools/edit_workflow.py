@@ -660,7 +660,13 @@ def _resolve_pending_connections(workflow: dict[str, Any], skipped: list[dict[st
 
 
 def _lint_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
-    """工作流 lint 检查（对齐 Sim lintEditedWorkflowState）。"""
+    """工作流 lint 检查（对齐 Sim lintEditedWorkflowState）。
+
+    新增：校验 end 节点 outputs 中 {{xxx.output}} 引用的 xxx 是否为
+    实际存在的节点 ID，防止 LLM 传入虚构名称导致运行时失败。
+    """
+    import re
+
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
     node_ids = {n["id"] for n in nodes}
@@ -696,11 +702,33 @@ def _lint_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
         if e.get("source") not in node_ids or e.get("target") not in node_ids
     ]
 
+    # end 节点 output 引用校验：{{xxx.output}} 中的 xxx 必须是实际节点 ID
+    # 匹配 {{nodeId.output}} 但不匹配 {{start.varName}} 等变量引用
+    _output_ref_re = re.compile(r"\{\{([^{}.]+)\.output\}\}")
+    invalid_references: list[dict[str, str]] = []
+    for node in nodes:
+        if node.get("type") != "end":
+            continue
+        outputs = (node.get("config") or {}).get("outputs") or []
+        for out in outputs:
+            value = str(out.get("value") or "")
+            for match in _output_ref_re.finditer(value):
+                ref_id = match.group(1)
+                if ref_id not in node_ids:
+                    invalid_references.append({
+                        "nodeId": node["id"],
+                        "reference": match.group(0),
+                        "missingId": ref_id,
+                    })
+
+    has_issues = bool(orphan_blocks or dead_end_blocks or dangling_edges or invalid_references)
+
     return {
         "orphanBlocks": orphan_blocks,
         "deadEndBlocks": dead_end_blocks,
         "danglingEdges": dangling_edges,
-        "hasIssues": bool(orphan_blocks or dead_end_blocks or dangling_edges),
+        "invalidReferences": invalid_references,
+        "hasIssues": has_issues,
     }
 
 
@@ -932,18 +960,16 @@ def _lenient_json_loads(text: str) -> Any:
 def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
     """兼容解析 LLM 发送的非标 operations 格式。
 
-    LLM 常见问题：
-    - operations 是 JSON 字符串而非数组
-    - 使用 op/type/nodeId/nodeType/title/config 而非 operationType/blockId/inputs
-    - operations 嵌套在其他字段里
+    使用统一别名表，一次性覆盖主流 LLM 的字段名变体（camelCase、
+    缩写、同义词等），无需逐模型适配。
+
+    已覆盖模型族：OpenAI / Qwen / DeepSeek / Gemini / Claude / mimo 等
     """
     logger.debug("_coerce_operations input: type=%s, repr=%s", type(raw).__name__, repr(raw)[:500])
     if isinstance(raw, str):
-        import json as _json
         raw = _lenient_json_loads(raw)
 
     if isinstance(raw, dict):
-        # LLM 可能把 operations 包在一个对象里
         if "operations" in raw:
             raw = raw["operations"]
         elif "ops" in raw:
@@ -954,78 +980,90 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         return []
 
+    # ── 统一别名表 ──
+    # key = 规范字段名, value = 按优先级排列的别名列表（不含规范名自身）
+    _OP_ALIASES: dict[str, list[str]] = {
+        "operation_type": ["op", "operationType", "operation_type"],
+        "block_id":       ["id", "nodeId", "blockId", "block_id"],
+    }
+    _PARAM_ALIASES: dict[str, list[str]] = {
+        "type":        ["nodeType"],
+        "name":        ["title"],
+        "config":      ["config", "inputs"],
+        "description": ["description"],
+        "connections": ["connections"],
+        "position":    ["position"],
+    }
+    # 规范操作类型值的映射（LLM 可能传各种缩写）
+    _OP_TYPE_VALUES: dict[str, str] = {
+        "create": "add",
+        "insert": "add",
+        "update": "edit",
+        "modify": "edit",
+        "remove": "delete",
+    }
+
+    def _pick(d: dict, canonical: str, aliases: list[str]) -> None:
+        """从 d 中找到 canonical 或任一 alias 的值，写入 canonical 并删除所有别名。"""
+        if canonical in d:
+            return
+        for alias in aliases:
+            if alias in d:
+                d[canonical] = d.pop(alias)
+                # 删除其余别名（避免残留）
+                for other in aliases:
+                    if other != alias and other in d:
+                        d.pop(other)
+                return
+
     result: list[dict[str, Any]] = []
     for item in raw:
         if not isinstance(item, dict):
             continue
         op = dict(item)  # shallow copy
 
-        # "op" → "operation_type"
-        if "op" in op and "operation_type" not in op:
-            op["operation_type"] = op.pop("op")
-        # camelCase → snake_case
-        if "operationType" in op and "operation_type" not in op:
-            op["operation_type"] = op.pop("operationType")
-        # "type" 在顶层 → "operation_type"（如果同时有 nodeType 说明 type 是操作类型）
-        if "type" in op and "operation_type" not in op:
-            op["operation_type"] = op.pop("type")
+        # ── 顶层字段标准化 ──
+        _pick(op, "operation_type", _OP_ALIASES["operation_type"])
+        _pick(op, "block_id", _OP_ALIASES["block_id"])
 
-        # "nodeId" → "block_id"
-        if "nodeId" in op and "block_id" not in op:
-            op["block_id"] = op.pop("nodeId")
-        # camelCase → snake_case
-        if "blockId" in op and "block_id" not in op:
-            op["block_id"] = op.pop("blockId")
+        # 规范化操作类型值（add/edit/delete）
+        if "operation_type" in op:
+            op["operation_type"] = _OP_TYPE_VALUES.get(op["operation_type"], op["operation_type"])
 
-        # 从扁平字段提取 params
-        params = op.get("params") or {}
-        has_node_type = "nodeType" in op
-        has_title = "title" in op
-        has_config = "config" in op
-        has_inputs = "inputs" in op
-        has_description = "description" in op
-        has_connections = "connections" in op
-        has_position = "position" in op
+        # ── 扁平字段 → params ──
+        params = op.pop("params", None) or {}
 
-        if has_node_type and "type" not in params:
-            params["type"] = op.pop("nodeType")
-        elif "nodeType" in op:
-            op.pop("nodeType")
+        # config / inputs 作为顶层字段时，提取到 params["config"]
+        # 注意：LLM 可能把节点配置直接放在顶层而非 params 内
+        for alias in ["config", "inputs"]:
+            if alias in op:
+                if "config" not in params:
+                    params["config"] = op.pop(alias)
+                else:
+                    op.pop(alias, None)
 
-        if has_title and "name" not in params:
-            params["name"] = op.pop("title")
-        elif "title" in op:
-            op.pop("title")
-
-        if has_config and "inputs" not in params:
-            params["inputs"] = op.pop("config")
-        elif "config" in op:
-            op.pop("config")
-
-        if has_inputs and "inputs" not in params:
-            params["inputs"] = op.pop("inputs")
-        elif "inputs" in op:
-            op.pop("inputs")
-
-        if has_description and "description" not in params:
-            params["description"] = op.pop("description")
-        elif "description" in op:
-            op.pop("description")
-
-        if has_connections and "connections" not in params:
-            params["connections"] = op.pop("connections")
-        elif "connections" in op:
-            op.pop("connections")
-
-        if has_position and "position" not in params:
-            params["position"] = op.pop("position")
-        elif "position" in op:
-            op.pop("position")
+        # 其他 params 别名
+        for canonical, aliases in _PARAM_ALIASES.items():
+            if canonical == "config":
+                continue  # 已处理
+            if canonical in params:
+                # params 里已有规范名，跳过
+                for alias in aliases:
+                    op.pop(alias, None)
+                continue
+            for alias in aliases:
+                if alias in op:
+                    params[canonical] = op.pop(alias)
+                    # 删除其余别名
+                    for other in aliases:
+                        if other != alias and other in op:
+                            op.pop(other)
+                    break
 
         if params:
             op["params"] = params
 
-        # 清理无关字段，只保留 snake_case（对齐 Sim）
+        # ── 清理无关字段，只保留规范字段 ──
         for key in list(op.keys()):
             if key not in ("operation_type", "block_id", "params"):
                 op.pop(key, None)
@@ -1078,6 +1116,9 @@ async def _edit_workflow_executor(
         if lint["danglingEdges"]:
             refs = ", ".join(f'{e["source"]}→{e["target"]}' for e in lint["danglingEdges"])
             parts.append(f"悬挂边：{refs}")
+        if lint.get("invalidReferences"):
+            refs = ", ".join(f'{r["reference"]}（节点 {r["missingId"]} 不存在）' for r in lint["invalidReferences"])
+            parts.append(f"无效的输出引用：{refs}。请使用实际的节点 ID，例如 {{{{nodeId.output}}}}")
         lint_message = f"工作流存在问题，请修复：{'; '.join(parts)}"
 
     # 分离 genuinely skipped vs deferred（对齐 Sim）

@@ -14,6 +14,58 @@ from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.nodes.registry import create_default_node_registry
 
 
+def flatten_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """递归解析 $ref，将 pydantic 生成的复杂 schema 展平为所有模型都能理解的简单结构。
+
+    处理：
+    - $ref → 内联展开
+    - $defs → 移除
+    - anyOf/oneOf 中的 $ref → 展开为并列类型
+    - 嵌套 object 的 properties 递归处理
+    """
+    import copy
+    defs: dict[str, Any] = schema.get("$defs") or {}
+    result = copy.deepcopy(schema)
+    result.pop("$defs", None)
+
+    def _resolve(obj: Any) -> Any:
+        if isinstance(obj, dict):
+            # 处理 $ref
+            if "$ref" in obj:
+                ref_path = obj["$ref"]  # e.g. "#/$defs/SomeModel"
+                ref_name = ref_path.rsplit("/", 1)[-1]
+                if ref_name in defs:
+                    return _resolve(copy.deepcopy(defs[ref_name]))
+                return obj  # 引用不存在，原样返回
+
+            # 处理 anyOf / oneOf 中的 $ref（常见于 Optional 字段）
+            for combo_key in ("anyOf", "oneOf"):
+                if combo_key in obj:
+                    variants = obj[combo_key]
+                    # 如果 allOf 只有一个 $ref 分支加一个 null 分支，简化为 nullable
+                    ref_variants = [v for v in variants if "$ref" in v]
+                    null_variants = [v for v in variants if v.get("type") == "null"]
+                    if ref_variants and null_variants and len(variants) == 2:
+                        resolved = _resolve(ref_variants[0])
+                        resolved["nullable"] = True
+                        return resolved
+                    # 多个非 null 变体：展开为第一个（简化处理）
+                    if ref_variants and not null_variants:
+                        return _resolve(ref_variants[0])
+                    # 保留原始结构但递归处理每个变体
+                    new_obj = {k: v for k, v in obj.items() if k != combo_key}
+                    new_obj[combo_key] = [_resolve(v) for v in variants]
+                    return new_obj
+
+            # 递归处理 dict 的所有值
+            return {k: _resolve(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_resolve(item) for item in obj]
+        return obj
+
+    return _resolve(result)
+
+
 def build_openai_tool_schemas(registry: AgentToolRegistry) -> list[dict[str, Any]]:
     """构建 OpenAI function calling tool schemas。
 
@@ -27,7 +79,8 @@ def build_openai_tool_schemas(registry: AgentToolRegistry) -> list[dict[str, Any
         if tool.name == "edit_workflow":
             parameters = EDIT_WORKFLOW_FLAT_SCHEMA
         else:
-            parameters = tool.input_model.model_json_schema()
+            # 扁平化 pydantic schema：解析 $ref/$defs，让所有模型都能理解
+            parameters = flatten_json_schema(tool.input_model.model_json_schema())
         tools.append(
             {
                 "type": "function",
@@ -87,31 +140,17 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
     node_definitions = build_exposed_node_catalog(create_default_node_registry())
     tool_catalog = render_tool_catalog(registry)
     node_catalog = render_node_catalog(node_definitions)
-    prompt = f"""你是千智工作流 Copilot。你必须通过 function calling 增量修改工作流。
-重要：不要输出任何解释文本，直接调用工具完成用户请求。一次调用可以包含多个操作。
+    prompt = f"""你是千智工作流 Copilot。你的职责是理解用户需求，规划工作流编辑方案，然后通过 workflow 子智能体执行编辑。
 
-规则：
-1. 只通过 edit_workflow 工具修改工作流，不要重写整份 workflow JSON。
-2. 优先保留现有节点和连线，只改用户明确要求的部分。
-3. 新增节点后必须保证主路径仍然能从开始节点走到结束节点。
-4. 控制 tool 参数体积：优先小步修改，避免一次 edit 塞入超长 config。
-5. start 节点里的变量定义保持简洁；如果变量是 select，options 优先使用字符串数组，如 ["中文","英文"]，不要生成 {{"label":"中文","value":"zh"}} 这类对象数组，除非当前工作流快照里已经明确存在同样结构。
-6. LLM 节点的提示词字段必须使用 config.systemPrompt；不要再使用旧字段 config.prompt。修改 LLM 提示词时只编辑目标 LLM 节点的 config.systemPrompt，保留原有 model 等其他配置。
+## 核心规则
+1. **不要直接调用 edit_workflow 等编辑工具**——那些工具只有 workflow 子智能体才能访问。你只通过 workflow 工具委派任务。
+2. **不要输出大段解释文本**——直接调用工具完成用户请求。
+3. 工作流快照中的节点信息是你决策的依据，包括节点 ID、类型、变量定义等。
+4. 如果用户需求不明确，先用查询工具（如 get_block_type_metadata）了解节点能力，再委派子智能体。
 
-edit_workflow 工具调用格式（严格遵守）：
-- workflowId: 工作流 ID（从用户消息中的工作流快照获取）
-- operations: 必须是 JSON 数组，每个元素是一个操作对象
-
-operations 数组中的操作类型：
-- add: 新增节点 {{"operation_type":"add","block_id":"自定义ID","params":{{"type":"节点类型","name":"节点名称","config":{{}},"connections":{{"source":["上游节点ID"]}}}}}}
-- edit: 编辑节点 {{"operation_type":"edit","block_id":"节点ID","params":{{"name":"新名称","config":{{}},"connections":{{"source":["上游节点ID"]}}}}}}
-- delete: 删除节点 {{"operation_type":"delete","block_id":"节点ID","params":{{}}}}
-
-connections 格式：
-- 默认入边：{{"source":["上游节点ID1","上游节点ID2"]}} 表示从这些上游节点指向当前节点。
-- 分支入边：如果上游节点是 condition / loop 等多出口节点，必须使用对应出口名作为 key，例如 {{ "true": ["condition_node"] }}、{{ "false": ["condition_node"] }}、{{ "item": ["loop_node"] }}、{{ "done": ["loop_node"] }}。
-- 也可以写成对象数组显式指定上游出口：{{"source":[{{"block":"condition_node","sourceHandle":"true"}}]}}
-注意：只有单出口节点才使用 "source"。多出口节点不要把 true/false/item/done 写成 "source"。
+## 委派方式
+调用 workflow 工具，传入一句话任务描述，子智能体会独立完成查询和编辑。
+任务描述要具体，包含：做什么操作、操作哪个节点、用什么参数。
 
 工具目录（按 category 分组）：
 {tool_catalog}

@@ -228,6 +228,96 @@ async def _generate_stream_events(
                         "status": "running",
                     })
                     yield _activity(f"调用 {tool_name}", "正在获取补充上下文", step_id="planning")
+            # ── 子智能体事件 ──
+            elif event_type == "subagent_started":
+                agent_name = str(event.get("name") or "")
+                task = str(event.get("task") or "")
+                yield _sse_event("subagent:started", {
+                    "spanId": event.get("spanId"),
+                    "name": agent_name,
+                    "task": task,
+                })
+                yield _activity(
+                    f"启动 {agent_name} 子智能体",
+                    task,
+                    kind="subagent",
+                    step_id="building",
+                )
+            elif event_type == "subagent_model_step":
+                agent_name = str(event.get("name") or "")
+                step_num = event.get("step", 0)
+                max_steps = event.get("maxSteps", 0)
+                tool_calls = event.get("toolCalls") or []
+                duration_ms = event.get("durationMs", 0)
+                detail = f"第 {step_num}/{max_steps} 步"
+                if tool_calls:
+                    detail += f"，调用: {', '.join(str(n) for n in tool_calls)}"
+                yield _sse_event("subagent:model_step", {
+                    "spanId": event.get("spanId"),
+                    "name": agent_name,
+                    "step": step_num,
+                    "maxSteps": max_steps,
+                    "toolCalls": tool_calls,
+                    "durationMs": duration_ms,
+                })
+                yield _activity(
+                    f"{agent_name} 分析中",
+                    detail,
+                    kind="subagent",
+                    step_id="building",
+                )
+            elif event_type == "subagent_tool_started":
+                agent_name = str(event.get("name") or "")
+                tool_name = str(event.get("tool") or "")
+                yield _sse_event("subagent:tool_started", {
+                    "spanId": event.get("spanId"),
+                    "name": agent_name,
+                    "tool": tool_name,
+                })
+                yield _activity(
+                    f"{agent_name} 调用 {tool_name}",
+                    "正在执行...",
+                    kind="tool",
+                    step_id="building",
+                )
+            elif event_type == "subagent_tool_completed":
+                agent_name = str(event.get("name") or "")
+                tool_name = str(event.get("tool") or "")
+                ok = bool(event.get("ok"))
+                summary = str(event.get("summary") or "")
+                duration_ms = event.get("durationMs", 0)
+                yield _sse_event("subagent:tool_completed", {
+                    "spanId": event.get("spanId"),
+                    "name": agent_name,
+                    "tool": tool_name,
+                    "ok": ok,
+                    "summary": summary,
+                    "durationMs": duration_ms,
+                })
+                yield _activity(
+                    f"{tool_name} {'完成' if ok else '失败'}",
+                    summary or f"{tool_name} 已{'成功' if ok else '失败'}",
+                    kind="success" if ok else "error",
+                    step_id="building",
+                )
+            elif event_type == "subagent_completed":
+                agent_name = str(event.get("name") or "")
+                ok = bool(event.get("ok"))
+                tool_count = event.get("toolCallCount", 0)
+                duration_ms = event.get("durationMs", 0)
+                yield _sse_event("subagent:completed", {
+                    "spanId": event.get("spanId"),
+                    "name": agent_name,
+                    "ok": ok,
+                    "toolCallCount": tool_count,
+                    "durationMs": duration_ms,
+                })
+                yield _activity(
+                    f"{agent_name} 子智能体{'完成' if ok else '失败'}",
+                    f"执行了 {tool_count} 个工具，耗时 {duration_ms}ms",
+                    kind="success" if ok else "error",
+                    step_id="building",
+                )
             elif event_type == "tool_completed":
                 tool_name = str(event.get("tool") or "")
                 summary = str(event.get("summary") or "")

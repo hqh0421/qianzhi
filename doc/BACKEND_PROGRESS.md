@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-06-25
+更新时间：2026-06-26
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -25,11 +25,11 @@
 | 2. 数据库与 Repository 分层 | P0 | 部分完成 | 55% |
 | 3. 模型配置与 Provider | P0 | 已完成 | 60% |
 | 4. 工作流定义持久化 | P0 | 已完成 | 70% |
-| 5. 工作流执行引擎 | P0 | 部分完成 | 45% |
+| 5. 工作流执行引擎 | P0 | 部分完成 | 55% |
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
 | 8. Copilot 工作流生成 | P0 | 部分完成 | 45% |
-| 9. Agent 能力 | P0 | 部分完成 | 30% |
+| 9. Agent 能力 | P0 | 已完成 | 65% |
 | 10. 插件与工具集成 | P1 | 未完成 | 10% |
 | 11. 认证、租户与权限 | P1 | 未完成 | 0% |
 | 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
@@ -40,9 +40,10 @@
 
 ### Agent 工具明细索引
 
-- Agent 当前内置 6 个工具（edit_workflow + 5 个只读查询工具），替代原 11 个独立编辑工具。
-- 完整工具清单、Sim 对齐差距、LLM 防御层说明统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md` 的"当前 Agent Tool 清单（2026-06-21）"章节。
-- 后续新增或补齐内置工具时，先更新该技术文档，再回写本进度台账，避免进度和实际工具面不一致。
+- Agent 采用**主从多智能体架构**：主智能体只做意图识别和委派，workflow 子智能体独立完成工作流编辑。
+- workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），主智能体直接工具 3 个（browser）。
+- 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
+- 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
 
 ---
 
@@ -212,7 +213,7 @@
 | variable | ✅ 真实 | 变量赋值 |
 | datetime | ✅ 真实 | 获取当前时间 |
 | code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务；schema 收敛为 `code/language/timeoutSeconds/useUpstreamInput`；默认语言改为 `javascript`；输出契约对齐 Sim 的 `result/stdout`；沙箱支持节点级超时；JS runner 支持 async/await |
-| api / http | ❌ 模拟 | 返回"请求完成（模拟）"，不发 HTTP |
+| api / http | ✅ 真实 | 对齐 Sim：httpx 发真实请求，支持认证/basic/bearer/api_key、cookies、useInput、saveTo、output 模式 |
 | classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
 | parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
 | error | ❌ 模拟 | 返回"已执行降级逻辑"，不捕获错误 |
@@ -235,7 +236,7 @@
 | handler 单元测试 | 未完成 | P0 | 每类节点成功/失败/缺参 |
 | 节点输入输出类型 | 部分完成 | P0 | inputs/outputs 已统一到执行结果，后续可继续细化各节点 schema |
 | 节点配置校验 | 未完成 | P0 | 后端按 schema 校验 config |
-| api/http 节点真实执行 | 未完成 | P0 | 发送 HTTP 请求 |
+| api/http 节点真实执行 | ✅ 已完成 | P0 | httpx 真实请求，支持认证/cookies/useInput/saveTo/output 模式 |
 | classifier 节点真实执行 | 未完成 | P1 | LLM 分类路由 |
 | calculator 节点真实执行 | 未完成 | P1 | 数学表达式计算 |
 | tool 节点真实执行 | 未完成 | P1 | 工具调用框架 |
@@ -278,7 +279,7 @@
 
 | 编号 | 功能 | 状态 | 对标 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| BP-9 | Agent ORM 与运行历史 | 部分完成 | Dify app/service | 当前 Agent 仍偏静态 |
+| BP-9 | Agent 多智能体架构 | ✅ 已完成 | Sim multi-agent | 主从进程内调度 + workflow 子智能体 + 追踪日志 |
 | BP-10 | 插件与工具集成 | 未完成 | n8n nodes / Sim tools | HTTP、企业微信、邮件、MCP |
 | BP-11 | Credentials 管理 | 未完成 | n8n credentials | 密钥加密和授权 |
 | BP-12 | 用户认证与租户 | 未完成 | Dify tenant/workspace | 登录、workspace、权限 |
@@ -309,6 +310,8 @@
 | `backend/app/services/workflow_service.py` | 🔄 部分完成 | 工作流生成、执行、保存、运行历史 |
 | `backend/app/services/model_service.py` | ✅ 已完成 | 模型配置与测试连接 |
 | `backend/app/services/agent_service.py` | 🔄 部分完成 | Agent 原型服务 |
+| `backend/app/services/object_storage_service.py` | ✅ 已完成 | MinIO 对象存储（上传/下载/删除/预签名 + 重试 3 次） |
+| `backend/app/services/knowledge_service.py` | ✅ 已完成 | 知识库 CRUD + 文档上传 + 语义搜索 |
 
 ### Core 层
 
@@ -323,7 +326,12 @@
 | `backend/app/core/agent/tools/workflow.py` | ✅ 已完成 | 只读查询工具（5 个） |
 | `backend/app/core/agent/copilot_payload.py` | ✅ 已完成 | system prompt 构建 + OpenAI tool schema |
 | `backend/app/core/agent/tool_catalog.py` | ✅ 已完成 | 动态 tool catalog |
-| `backend/app/core/agent/runtime.py` | ✅ 已完成 | AgentRuntime 多步 tool calling 循环 |
+| `backend/app/core/agent/runtime.py` | ✅ 已完成 | AgentRuntime 多步 tool calling 循环 + 错误回灌自修正 |
+| `backend/app/core/agent/tools/registry.py` | ✅ 已完成 | 工具注册 + 参数防御（_strip_unknown_fields） |
+| `backend/app/core/agent/subagent.py` | ✅ 已完成 | 子智能体框架（SubAgentDefinition + SubAgentRegistry + run_subagent + 追踪） |
+| `backend/app/core/agent/agents/__init__.py` | ✅ 已完成 | 子智能体注册中心 |
+| `backend/app/core/agent/agents/workflow_agent.py` | ✅ 已完成 | workflow 子智能体定义 |
+| `backend/app/api/v1/model.py` | ✅ 已完成 | 默认模型设置 API（PUT /model/catalog/default） |
 
 ### Model / Repository 层
 
@@ -381,6 +389,38 @@
 - 同一个 workflow 的第二轮 Copilot 请求能读取第一轮 assistant/tool 结果。
 - 切换 workflow 后不会串会话。
 - 现有规则 fallback 仍可用。
+
+---
+
+## 六、Agent 稳定性优化（2026-06-26）
+
+### BP-10：工具参数防御（Harness Engineering）
+
+| 子功能 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| _strip_unknown_fields | ✅ 已完成 | registry.py 验证前自动剥离 schema 未声明的 extra 字段，解决 mimo 多传 workflowId 导致校验失败 |
+| System prompt 参数约束 | ✅ 已完成 | copilot_payload.py 新增规则 8：只传工具声明的参数，运行时自动注入 |
+| 缺失 import 修复 | ✅ 已完成 | workflow.py 补全 get_node_definition 导入 |
+
+**根因**：mimo 工具调用能力弱，调用 `get_block_type_metadata` 时额外传了 `workflowId`；同时 runtime.py 第 285 行会往所有工具调用注入 `workflowId`。`BaseSchema(extra="forbid")` 直接拒绝多余字段。
+
+**Sim 对比**：Sim 将上下文数据放入 `params._context` 字段隔离，且用 Claude/GPT-4 强模型，不存在此问题。
+
+### BP-11：Agent Loop 错误自修正
+
+| 子功能 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| 工具失败不中断循环 | ✅ 已完成 | 错误结果回灌 messages，LLM 可在下一轮自我修正 |
+| 连续失败保护 | ✅ 已完成 | consecutive_failures 计数器，连续 3 轮全部工具失败才停止 |
+| 计数器重置 | ✅ 已完成 | 任意工具成功即归零 |
+
+**之前**：工具失败 → break → 循环结束 → 返回错误
+**之后**：工具失败 → 结果回灌 → 继续循环让 LLM 修正 → 直到成功或达到终止条件
+
+**终止条件**（满足任一即停）：
+1. 模型不再返回 tool_calls
+2. 达到 maxSteps 上限（默认 5）
+3. 连续 3 轮全部工具失败
 
 ### 第一批：Sim Copilot 生产化对齐（P0）
 
@@ -475,18 +515,11 @@
 
 ## 本轮进度记录
 
-### 2026-06-25 变更
+### 2026-06-25 API/HTTP 节点对齐
 
-- **`useUpstreamInput` 开关**：LLM 和 Code 节点新增 `useUpstreamInput`（switch，默认 true）。关闭后连线只控制执行顺序，不会自动注入上游输出作为节点输入。
-- **`displayInputs` 结构化输入**：节点运行日志的 `inputs` 改为 `displayInputs`，只展示节点配置和显式启用的上游输入，不再暴露内部 `userInput`/`variables`/`resolvedConfig` 等执行上下文字段。
-- **LLM 节点精简**：移除旧字段 `messages`/`prompt_template`/`prompt`/`system_prompt` 的兼容读取，统一使用 `systemPrompt`；LLM handler 输出增加 `inputTokens`/`outputTokens` 估算。
-- **Code 节点增强**：默认语言从 `python` 改为 `javascript`；新增 `timeoutSeconds` 传递到沙箱；JS runner 改为 `async function main` + `await`，增加错误捕获和堆栈输出；outputs 对齐为 `result/stdout`（移除 `sandbox/image`）。
-- **API 容错**：`api.ts` 新增 Content-Type 检查，后端返回 HTML 时不再抛 `JSON.parse` 异常，改为友好错误提示。
-- **构建脚本重构**：`build.ps1` 从单镜像构建改为多镜像 bundle 构建（`qianzhi-backend` + `qianzhi-web` + 第三方镜像），输出 `dist/qianzhi-stack-<tag>.zip`；zip 打包改用 `tar -a` 避免 `Compress-Archive` 2GB 限制。
-- **生产交付**：新增 `docker-compose.bundle.yaml`，前后端独立容器，同一 backend 镜像通过不同 command 运行 Web 服务和 Celery worker。
-- **Dockerfile 优化**：后端 Dockerfile 改用 `pip install uv` + `COPY uv.lock`；前端 Dockerfile 适配 pnpm workspace 结构；`next.config.ts` 新增 `output: 'standalone'`。
-- **Sandbox 配置**：`config.yaml` 调整 Python 路径适配 `dify-sandbox:0.2.12` 官方镜像；`python-requirements.txt` 预装 25 个常用包（requests/pandas/numpy/bs4/pillow 等）。
-- **模板渲染**：`render_template` 新增 `prev_output` 参数，模板中 `{{prev.output}}` 引用前一个节点的输出。
+- **API/HTTP 节点真实执行**：对齐 Sim 的 api block + http_request tool，httpx 发送真实请求。支持认证（basic/bearer/api_key）、cookies、useInput、saveTo、output 模式。输出 `{status, headers, output}`。
+- **`get_block_type_metadata` 工具**：新增 Copilot 只读工具，LLM 可动态查询任意节点类型的完整 schema，从 `catalog.py` 读取，不在 system prompt 中硬编码字段。
+- **Copilot 规则 7**：引导 LLM 用 `get_block_type_metadata` 查询节点字段，不猜测。
 
 ### 已完成
 

@@ -49,6 +49,23 @@ class AgentToolDefinition:
     exposed: bool = True
 
 
+def _strip_unknown_fields(model_cls: type[BaseModel], payload: dict[str, Any]) -> dict[str, Any]:
+    """从 payload 中剥离 model_cls 未声明的字段。
+
+    LLM（尤其是 mimo）经常在调用工具时多传上下文字段（如 workflowId），
+    而 BaseSchema 的 extra="forbid" 会直接拒绝。此函数根据 schema 的字段定义
+    动态计算合法 key 集合（包含 alias），仅保留合法字段。
+    """
+    valid_keys: set[str] = set()
+    for field_name, field_info in model_cls.model_fields.items():
+        valid_keys.add(field_name)
+        if field_info.alias:
+            valid_keys.add(field_info.alias)
+        if field_info.validation_alias:
+            valid_keys.add(field_info.validation_alias)
+    return {k: v for k, v in payload.items() if k in valid_keys}
+
+
 class AgentToolRegistry:
     def __init__(self):
         self._tools: dict[str, AgentToolDefinition] = {}
@@ -71,8 +88,11 @@ class AgentToolRegistry:
                 summary=f"工具 {tool_name} 不存在",
                 errors=[f"未注册工具：{tool_name}", f"当前可用工具：{supported}"],
             )
+        # 防御：LLM 可能传入 schema 未定义的额外字段（如 workflowId），
+        # 在验证前自动剥离，避免 extra="forbid" 导致校验失败。
+        cleaned = _strip_unknown_fields(definition.input_model, payload)
         try:
-            validated = definition.input_model.model_validate(payload)
+            validated = definition.input_model.model_validate(cleaned)
         except ValidationError as exc:
             error_details = exc.errors()
             messages = []

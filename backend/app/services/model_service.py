@@ -115,6 +115,7 @@ class ModelConfigService:
                     "maxTokens": item.max_tokens,
                     "contextWindow": item.context_window,
                     "thinkingMode": item.thinking_mode,
+                    "isDefault": item.is_default,
                     "enabled": item.enabled,
                     "createdAt": item.created_at.isoformat(),
                 })
@@ -170,15 +171,38 @@ class ModelConfigService:
 
     async def save_catalog(self, body: ModelCatalogRequest, tenant_id: str | None = None) -> ModelCatalogResponse:
         await self._repo.delete_all(tenant_id)
+        # 收集用户显式标记的 is_default，按类型去重：每类型只保留一个 default
+        default_marked_types: set[str] = set()
+        for provider in body.providers:
+            for item in provider.models:
+                if item.is_default and item.enabled:
+                    if item.type in default_marked_types:
+                        # 同类型已有默认，取消当前
+                        item.is_default = False
+                    else:
+                        default_marked_types.add(item.type)
+
         for provider in body.providers:
             credential_base_url = provider.credential_base_url.strip()
             credential_full_url = provider.credential_full_url
             credential_api_key = provider.credential_api_key.strip()
-            default_marked_types: set[str] = set()
+            # 如果该 provider 的某个类型没有任何 default，自动选第一个 enabled 的
+            fallback_marked_types: set[str] = set()
             for item in provider.models:
-                is_default = item.type not in default_marked_types
-                if item.enabled:
+                if item.is_default:
+                    fallback_marked_types.add(item.type)
+
+            for item in provider.models:
+                # 自动兜底：该类型没有 default 且是第一个 enabled 的
+                auto_default = (
+                    item.enabled
+                    and item.type not in default_marked_types
+                    and item.type not in fallback_marked_types
+                )
+                if auto_default:
                     default_marked_types.add(item.type)
+                    fallback_marked_types.add(item.type)
+
                 await self._repo.create(
                     provider_id=provider.id,
                     model_type=item.type,
@@ -191,7 +215,7 @@ class ModelConfigService:
                     max_tokens=item.max_tokens,
                     context_window=item.context_window,
                     thinking_mode=item.thinking_mode,
-                    is_default=is_default and item.enabled,
+                    is_default=item.is_default or auto_default,
                     enabled=item.enabled,
                     tenant_id=tenant_id,
                 )

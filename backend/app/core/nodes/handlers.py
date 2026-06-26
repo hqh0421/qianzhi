@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.utils import (
+    coerce_bool,
     evaluate_condition,
     get_upstream_output,
     parse_list_count,
@@ -625,6 +626,21 @@ class CalculatorNodeHandler(BaseNodeHandler):
 
 
 class ApiNodeHandler(BaseNodeHandler):
+    """HTTP 请求节点，对齐 Sim 的 api block + http_request tool。
+
+    功能覆盖：
+    - method: GET/POST/PUT/PATCH/DELETE
+    - url: 支持模板变量
+    - headers: JSON 格式
+    - body: 支持 JSON/Text/XML，模板变量渲染
+    - useInput: 是否将上游输出作为请求体
+    - cookies: JSON 格式
+    - authentication: none/basic/bearer/api_key
+    - authUsername/authPassword: Basic Auth 凭据
+    - saveTo: 保存响应到变量
+    - output: fullResponse/selectedData/none
+    - timeout: 请求超时秒数
+    """
     node_type = "api"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
@@ -643,59 +659,143 @@ class ApiNodeHandler(BaseNodeHandler):
                 error="HTTP 请求节点必须配置 URL",
             )
 
+        # --- Headers ---
         headers_raw = config.get("headers", "")
-        headers = {}
+        headers: dict[str, str] = {}
         if headers_raw:
             try:
-                headers = json.loads(headers_raw) if isinstance(headers_raw, str) else headers_raw
+                parsed = json.loads(headers_raw) if isinstance(headers_raw, str) else headers_raw
+                if isinstance(parsed, dict):
+                    headers = {str(k): str(v) for k, v in parsed.items()}
             except (json.JSONDecodeError, TypeError):
                 pass
 
-        body = config.get("body", "")
-        if body:
-            body = render_template(str(body), context.user_input, context.step_outputs, context.variables)
+        # --- Body ---
+        body: str | dict | list | None = None
+        raw_body = config.get("body", "")
+        if raw_body:
+            rendered = render_template(str(raw_body), context.user_input, context.step_outputs, context.variables)
             try:
-                body = json.loads(body)
+                body = json.loads(rendered)
+            except (json.JSONDecodeError, TypeError):
+                body = rendered
+
+        # --- useInput: 将上游输出作为请求体 ---
+        use_input = coerce_bool(config.get("useInput", True), True)
+        if use_input and context.step_outputs:
+            upstream = get_upstream_output(str(context.node.get("id") or ""), context.step_outputs, context.edges)
+            if upstream:
+                try:
+                    body = json.loads(upstream)
+                except (json.JSONDecodeError, TypeError):
+                    body = upstream
+
+        # --- Cookies ---
+        cookies_raw = config.get("cookies", "")
+        cookies: dict[str, str] = {}
+        if cookies_raw:
+            try:
+                parsed = json.loads(cookies_raw) if isinstance(cookies_raw, str) else cookies_raw
+                if isinstance(parsed, dict):
+                    cookies = {str(k): str(v) for k, v in parsed.items()}
             except (json.JSONDecodeError, TypeError):
                 pass
 
+        # --- Authentication ---
+        auth_type = str(config.get("authentication", "none")).lower()
+        auth_username = config.get("authUsername", "")
+        auth_password = config.get("authPassword", "")
+        auth: httpx.Auth | None = None
+        if auth_type == "basic" and auth_username:
+            auth = httpx.BasicAuth(str(auth_username), str(auth_password or ""))
+        elif auth_type == "bearer":
+            token = str(auth_password or auth_username or "")
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+        elif auth_type == "api_key":
+            key = str(auth_password or auth_username or "")
+            if key:
+                headers["x-api-key"] = key
+
+        # --- Timeout ---
         timeout_seconds = float(config.get("timeout", 30))
 
         try:
-            async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True) as client:
-                request_kwargs = {"method": method, "url": url, "headers": headers}
-                if method in ("POST", "PUT", "PATCH") and body is not None:
-                    request_kwargs["json"] = body if isinstance(body, (dict, list)) else None
-                    if not isinstance(body, (dict, list)):
-                        request_kwargs["content"] = str(body)
-                        del request_kwargs["json"]
-                        headers.setdefault("Content-Type", "text/plain")
+            async with httpx.AsyncClient(
+                timeout=timeout_seconds, follow_redirects=True, auth=auth
+            ) as client:
+                request_kwargs: dict[str, Any] = {"method": method, "url": url, "headers": headers}
+                if cookies:
+                    request_kwargs["cookies"] = cookies
+
+                # --- Body encoding ---
+                if method not in ("GET", "HEAD") and body is not None:
+                    if isinstance(body, (dict, list)):
+                        request_kwargs["json"] = body
+                        headers.setdefault("Content-Type", "application/json")
+                    else:
+                        body_str = str(body)
+                        # 自动检测内容类型
+                        ct_lower = headers.get("Content-Type", "").lower()
+                        if "xml" in ct_lower:
+                            request_kwargs["content"] = body_str.encode("utf-8")
+                            headers.setdefault("Content-Type", "application/xml")
+                        else:
+                            # JSON 字符串
+                            try:
+                                request_kwargs["json"] = json.loads(body_str)
+                                headers.setdefault("Content-Type", "application/json")
+                            except (json.JSONDecodeError, TypeError):
+                                request_kwargs["content"] = body_str.encode("utf-8")
+                                headers.setdefault("Content-Type", "text/plain; charset=utf-8")
 
                 response = await client.request(**request_kwargs)
                 response_text = response.text
+
+                # 解析响应
                 try:
                     response_data = response.json()
-                    response_body = json.dumps(response_data, ensure_ascii=False, indent=2)
                 except (json.JSONDecodeError, ValueError):
-                    response_body = response_text
+                    response_data = None
 
-                output = (
+                # --- output 模式 ---
+                output_mode = str(config.get("output", "fullResponse")).lower()
+                if output_mode == "none":
+                    output_value = None
+                elif output_mode == "selectedData" and isinstance(response_data, dict):
+                    output_value = response_data
+                else:
+                    output_value = response_data if response_data is not None else response_text[:5000]
+
+                # --- saveTo: 保存到变量 ---
+                save_to = config.get("saveTo", "")
+                if save_to:
+                    context.variables[str(save_to)] = output_value if output_value is not None else response_text[:5000]
+                # 同时保存到节点级变量，供 {{nodeId.status}} 等引用
+                context.variables[f"{context.node['id']}_status"] = response.status_code
+                context.variables[f"{context.node['id']}_response"] = output_value if output_value is not None else response_text[:5000]
+
+                # --- 构建输出 ---
+                output_data = {
+                    "status": response.status_code,
+                    "headers": dict(response.headers),
+                    "output": output_value,
+                }
+
+                display = (
                     f"## {context.node['title']}\n"
                     f"**{method}** `{url}`\n\n"
                     f"**状态码**: {response.status_code}\n\n"
-                    f"**响应体**:\n```\n{response_body[:2000]}\n```"
                 )
-
-                context.variables[f"{context.node['id']}_status"] = response.status_code
-                context.variables[f"{context.node['id']}_response"] = response_body[:5000]
+                if output_value is not None:
+                    body_str = json.dumps(output_value, ensure_ascii=False, indent=2) if isinstance(output_value, (dict, list)) else str(output_value)
+                    display += f"**响应**:\n```\n{body_str[:2000]}\n```"
+                else:
+                    display += "**响应**: 已忽略"
 
                 return NodeExecutionResult(
-                    output=output,
-                    outputs={
-                        "statusCode": response.status_code,
-                        "headers": dict(response.headers),
-                        "body": response_data if isinstance(response_data, (dict, list)) else response_text[:5000],
-                    },
+                    output=display,
+                    outputs=output_data,
                 )
         except httpx.TimeoutException:
             error = f"HTTP 请求超时（{timeout_seconds}s）：{method} {url}"

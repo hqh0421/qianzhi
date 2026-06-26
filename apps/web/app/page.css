@@ -340,7 +340,7 @@
 }
 
 .workflowMainGrid.blockLibraryCollapsed {
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: 1fr;
 }
 
 .blockLibraryPane {
@@ -420,11 +420,11 @@
 }
 
 .reactFlowCanvasPane {
+  position: relative;
   background: #fff;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  position: relative;
 }
 
 .workflowCanvasArea {
@@ -1719,6 +1719,16 @@ mark.searchHighlightCurrent {
 .thinkingActivityItem.kind-error .thinkingActivityIcon {
   background: #fee2e2;
   color: #dc2626;
+}
+
+.thinkingActivityItem.kind-subagent .thinkingActivityIcon {
+  background: #ede9fe;
+  color: #7c3aed;
+}
+
+.thinkingActivityItem.kind-tool .thinkingActivityIcon {
+  background: #e0e7ff;
+  color: #4338ca;
 }
 
 .thinkingActivityItem.kind-analysis .thinkingActivityIcon {
@@ -3547,4 +3557,138 @@ textarea {
 @keyframes nodeStatusSpin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   全屏画布模式（参考 Dify fullscreen canvas）
+   ════════════════════════════════════════════════════════════════ */
+
+.canvasFullscreen {
+  grid-template-columns: 1fr !important;
+}
+
+.canvasFullscreen .workflowStudio {
+  grid-template-columns: 1fr !important;
+}
+
+.canvasFullscreen .workflowMainGrid {
+  grid-template-columns: 1fr !important;
+}
+
+.canvasFullscreen .blockLibraryPane {
+  display: none;
+}
+
+.canvasFullscreen .terminalPanel {
+  display: none;
+}
+
+/* ── 浮动节点库面板 ── */
+
+.floatingBlockPalette {
+  position: absolute;
+  bottom: 80px;
+  left: 24px;
+  z-index: 20;
+  width: 260px;
+  max-height: 420px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.06);
+  border: 1px solid #e5e7eb;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: floatingPaletteIn 0.18s ease-out;
+}
+
+@keyframes floatingPaletteIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.floatingPaletteHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid #f0f1f3;
+  flex-shrink: 0;
+}
+
+.floatingPaletteTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.floatingPaletteClose {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.floatingPaletteClose:hover {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.floatingPaletteBody {
+  overflow-y: auto;
+  padding: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.floatingPaletteCategory {
+  margin-bottom: 8px;
+}
+
+.floatingPaletteCatLabel {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 4px 8px 2px;
+}
+
+.floatingPaletteItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  transition: background 0.12s;
+  font-size: 13px;
+  color: #374151;
+}
+
+.floatingPaletteItem:hover {
+  background: #f3f4f6;
+}
+
+.floatingPaletteItem:active {
+  background: #e5e7eb;
+}
+
+.floatingPaletteIcon {
+  font-size: 15px;
+  width: 22px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.floatingPaletteName {
+  font-weight: 500;
 }

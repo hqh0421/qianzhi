@@ -177,6 +177,48 @@ async def delete_workflow(workflow_id: str):
         await session.close()
 
 
+@router.post("/{workflow_id}/autolayout")
+async def autolayout_workflow(workflow_id: str):
+    """自动调整工作流节点布局（对齐 Sim autolayout API）。"""
+    from app.core.workflow.autolayout import apply_autolayout
+
+    logger.info("POST /workflows/%s/autolayout", workflow_id)
+    session = session_factory.create_session()
+    try:
+        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        if not workflow:
+            raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
+        await session.commit()
+    except HTTPException:
+        raise
+    except Exception as e:
+        await session.rollback()
+        logger.warning("DB get_workflow for autolayout failed: %s", str(e)[:160])
+        workflow = workflow_service.get_workflow(workflow_id)
+        if not workflow:
+            raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
+    finally:
+        await session.close()
+
+    nodes = workflow.get("nodes", [])
+    edges = workflow.get("edges", [])
+    layouted_nodes = apply_autolayout(nodes, edges)
+
+    # 保存布局后的节点位置
+    workflow["nodes"] = layouted_nodes
+    session = session_factory.create_session()
+    try:
+        await workflow_service.save_workflow_db(session, workflow)
+        await session.commit()
+    except Exception as e:
+        await session.rollback()
+        logger.warning("Save autolayout failed: %s", str(e)[:160])
+    finally:
+        await session.close()
+
+    return {"nodes": layouted_nodes, "edges": edges}
+
+
 @router.post("/generate")
 async def generate_workflow(body: WorkflowGenerateRequest):
     """LLM Tool Calling 模式生成工作流。

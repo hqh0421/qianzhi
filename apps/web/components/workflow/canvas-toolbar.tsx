@@ -6,7 +6,8 @@
  */
 
 import { useState, useCallback, useEffect, useSyncExternalStore } from 'react'
-import { MousePointer2, Hand, Redo2, Save, Undo2 } from 'lucide-react'
+import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid } from 'lucide-react'
+import { apiPost } from '@/lib/api'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useCanvasStore } from '@/stores/canvas'
@@ -51,9 +52,11 @@ export function notifySaveStatus(status: 'saving' | 'saved' | 'error' | 'idle') 
 
 interface CanvasToolbarProps {
   onSave?: () => Promise<void>
+  onAddNode?: () => void
+  workflowId?: string | null
 }
 
-export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
+export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarProps) {
   const undo = useWorkflowStore((s) => s.undo)
   const redo = useWorkflowStore((s) => s.redo)
   const canUndo = useUndoRedoStore((s) => s.undoStack.length > 0)
@@ -61,6 +64,8 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const mode = useCanvasStore((s) => s.mode)
   const setMode = useCanvasStore((s) => s.setMode)
+  const isFullscreen = useCanvasStore((s) => s.isFullscreen)
+  const toggleFullscreen = useCanvasStore((s) => s.toggleFullscreen)
   const autoSave = useAutoSave()
 
   // 注册保存状态回调
@@ -92,6 +97,32 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
     setAutoSave(!autoSave)
   }, [autoSave])
 
+  // ── 自动布局 ──
+  const [isLayouting, setIsLayouting] = useState(false)
+  const handleAutoLayout = useCallback(async () => {
+    if (!workflowId || isLayouting) return
+    setIsLayouting(true)
+    try {
+      const data = await apiPost<{ nodes: Array<{ id: string; position: { x: number; y: number } }> }>(
+        `/workflows/${workflowId}/autolayout`,
+        {},
+      )
+      if (data.nodes) {
+        const currentNodes = useWorkflowStore.getState().nodes
+        const posMap = new Map(data.nodes.map((n) => [n.id, n.position]))
+        const updated = currentNodes.map((node) => {
+          const pos = posMap.get(node.id)
+          return pos ? { ...node, position: pos } : node
+        })
+        useWorkflowStore.getState().setNodes(updated)
+      }
+    } catch (e) {
+      console.error('Auto layout failed:', e)
+    } finally {
+      setIsLayouting(false)
+    }
+  }, [workflowId, isLayouting])
+
 
 
   return (
@@ -112,6 +143,57 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
         type="button"
       >
         <MousePointer2 size={15} />
+      </button>
+      <button
+        className="canvasToolbarButton"
+        onClick={handleAutoLayout}
+        disabled={isLayouting || !workflowId}
+        title="自动调整布局"
+        type="button"
+      >
+        <LayoutGrid size={15} />
+      </button>
+
+      <div className="canvasToolbarDivider" />
+
+      {/* 添加节点 */}
+      {onAddNode && (
+        <button
+          className="canvasToolbarButton"
+          onClick={onAddNode}
+          title="添加节点"
+          type="button"
+        >
+          <Plus size={15} />
+        </button>
+      )}
+
+      <div className="canvasToolbarDivider" />
+
+      {/* 缩放控制 */}
+      <button
+        className="canvasToolbarButton"
+        onClick={() => useCanvasStore.getState().reactFlowInstance?.zoomIn()}
+        title="放大"
+        type="button"
+      >
+        <ZoomIn size={15} />
+      </button>
+      <button
+        className="canvasToolbarButton"
+        onClick={() => useCanvasStore.getState().reactFlowInstance?.zoomOut()}
+        title="缩小"
+        type="button"
+      >
+        <ZoomOut size={15} />
+      </button>
+      <button
+        className="canvasToolbarButton"
+        onClick={() => useCanvasStore.getState().reactFlowInstance?.fitView({ padding: 0.2 })}
+        title="适应画布"
+        type="button"
+      >
+        <Maximize size={15} />
       </button>
 
       <div className="canvasToolbarDivider" />
@@ -160,6 +242,18 @@ export function CanvasToolbar({ onSave }: CanvasToolbarProps) {
         {saveStatus === 'saved' && '已保存'}
         {saveStatus === 'error' && '保存失败'}
       </span>
+
+      <div className="canvasToolbarDivider" />
+
+      {/* 全屏切换 */}
+      <button
+        className={`canvasToolbarButton ${isFullscreen ? 'active' : ''}`}
+        onClick={toggleFullscreen}
+        title={isFullscreen ? '退出全屏 (Esc)' : '全屏画布'}
+        type="button"
+      >
+        {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+      </button>
 
       <div className="canvasToolbarDivider" />
 

@@ -57,8 +57,18 @@ async def lifespan(app: FastAPI):
     logger.info("Database tables ensured")
 
     storage_service = ObjectStorageService()
-    await storage_service.ensure_bucket()
-    logger.info("MinIO bucket ensured: %s", settings.minio_bucket)
+    for attempt in range(1, 4):
+        try:
+            await storage_service.ensure_bucket()
+            logger.info("MinIO bucket ensured: %s", settings.minio_bucket)
+            break
+        except Exception as e:
+            logger.warning("MinIO connect attempt %d/3 failed: %s", attempt, str(e)[:120])
+            if attempt < 3:
+                import asyncio
+                await asyncio.sleep(2)
+            else:
+                logger.error("MinIO not available after 3 attempts, file upload will fail")
 
     # TODO: 初始化 Redis 连接
     yield

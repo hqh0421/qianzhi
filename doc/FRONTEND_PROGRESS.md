@@ -1,6 +1,6 @@
-﻿# 千智前端开发进度台账
+# 千智前端开发进度台账
 
-更新时间：2026-06-23
+更新时间：2026-06-26
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -74,6 +74,10 @@
 | 保存工作流 | ✅ 已完成 | 画布工具栏保存按钮 + Ctrl+S + 自动保存开关 + Toast |
 | 键盘快捷键 | ✅ 已完成 | Ctrl+Z/Shift+Z/S、H/V 模式切换、Delete 删除 |
 | 节点复制粘贴 | ✅ 已完成 | Cmd+C 复制选中节点、Cmd+V 粘贴到画布中心偏移位置 |
+| 全屏画布 | ✅ 已完成 | 工具栏全屏按钮切换，Esc 退出；全屏隐藏所有侧边栏 |
+| 浮动节点库 | ✅ 已完成 | 工具栏 "+" 按钮触发浮动面板，替代原侧边栏；点击/拖拽添加节点 |
+| 缩放控制 | ✅ 已完成 | 工具栏放大/缩小/适应画布按钮，替代原左下角 Controls |
+| 单输出点 | ✅ 已完成 | 所有节点统一一个输出点，不管定义了几个输出端口（条件分支等） |
 
 ---
 
@@ -103,7 +107,7 @@
 | 多模型类型 | ✅ 已完成 | 支持 LLM / Text Embedding / Rerank |
 | 模型编辑能力 | ✅ 已完成 | 支持新增、编辑、删除、测试连接 |
 | 地址模式切换 | ✅ 已完成 | 支持根地址补全和完整地址直连 |
-| 默认模型选择 | 部分完成 | 后端按模型类型选默认记录，前端未单独做默认模型交互 |
+| 默认模型选择 | ✅ 已完成 | 每种类型（LLM/Text Embedding/Rerank）可选默认模型，前端设为默认按钮 + 星标标识 + 工具栏总览 |
 | 调用成本记录 | 未完成 | 记录 token 消耗和费用 |
 
 ## 三、未完成模块
@@ -137,7 +141,8 @@
 | 工具调用过程展示 | 部分完成 | P0 | 对话流里显示 thinking、阶段切换、模型输出摘要和节点编辑结果，详细参数展示待补 |
 | 变更预览与确认 | 未完成 | P0 | 显示即将执行的变更，用户确认 |
 | SSE 流式输出 | ✅ 已完成 | P1 | 前端通过 `/api/workflows/generate/stream` 接收实时 chunk、step、activity 事件 |
-| 同阶段 heartbeat 折叠 | ✅ 已完成 | — | 同一 step 的“持续处理中”会合并更新，不再重复刷屏 |
+| 同阶段 heartbeat 折叠 | ✅ 已完成 | — | 同一 step 的"持续处理中"会合并更新，不再重复刷屏 |
+| 子智能体事件渲染 | ✅ 已完成 | — | subagent:started/model_step/tool_started/tool_completed/completed 五种事件，Bot/Wrench 图标 |
 | Copilot 会话持久化 | 未完成 | P1 | 聊天记录和 checkpoint 入库 |
 
 ---
@@ -181,9 +186,9 @@
 | :--- | :--- | :--- | :--- |
 | workflowStore | ✅ 已完成 | — | 节点、边、选中、名称 |
 | undoRedoStore | ✅ 已完成 | — | 快照栈管理 |
-| canvasStore | ✅ 已完成 | — | 手/框选模式 |
+| canvasStore | ✅ 已完成 | — | 手/框选模式 + 全屏状态 + reactFlowInstance 缩放控制 |
 | toastStore | ✅ 已完成 | — | 全局通知 |
-| conversationStore | ✅ 已完成 | — | 对话消息管理 |
+| conversationStore | ✅ 已完成 | — | 对话消息管理 + workflow 上下文 |
 | page.tsx 组件化 | ✅ 已完成 | — | 右侧面板、日志面板、运行状态已持续外提，主页面只保留组合与业务编排 |
 | executionStore | ✅ 已完成 | — | 运行状态 + lastRunPath/lastRunEdges（对齐 Sim 持久着色）+ runWorkflow/runSelectedNode + buildRunPath |
 | copilotStore | 未完成 | P1 | Copilot 输入、生成状态、会话历史 |
@@ -265,7 +270,8 @@
 | WorkflowCanvas | `components/workflow/workflow-canvas.tsx` | React Flow 画布 |
 | WorkflowBlock | `components/workflow/workflow-block.tsx` | 自定义节点 + 省略菜单 |
 | WorkflowEdge | `components/workflow/workflow-edge.tsx` | 自定义连线 |
-| BlockPalette | `components/workflow/block-palette.tsx` | 节点库侧边栏 |
+| BlockPalette | `components/workflow/block-palette.tsx` | 节点库侧边栏（已废弃，由浮动面板替代） |
+| FloatingBlockPalette | `components/workflow/floating-block-palette.tsx` | 浮动节点库面板（全屏/普通模式通用） |
 | NodePanel | `components/workflow/node-panel.tsx` | 节点配置面板 |
 | WorkflowRightPanel | `components/workflow/workflow-right-panel.tsx` | 右侧“助手 / 配置”容器 |
 | NodeNextStep | `components/workflow/node-next-step.tsx` | 节点下游链路展示与并行追加入口 |
@@ -295,7 +301,17 @@
 
 ---
 
-## 六、技术债
+## 六、设计原则
+
+| 编号 | 原则 | 说明 |
+| :--- | :--- | :--- |
+| DP-1 | 统一单输出点 | 所有节点只渲染一个输出 Handle，不管定义了几个输出端口（条件分支 true/false、循环 exit 等）。连线从同一个点出去，画布更整洁。边的 sourceHandle 在渲染时忽略，统一连接到默认输出点。 |
+| DP-2 | 浮动面板优先 | 节点库等辅助面板优先使用浮动弹出形式，而非固定侧边栏，最大化画布可视区域。工具栏按钮触发，点击外部/Esc 关闭。 |
+| DP-3 | 大模型不可信（Harness Engineering） | Agent 工具调用参数校验在 registry 层统一做防御：自动剥离 schema 未声明的 extra 字段（_strip_unknown_fields），LLM 多传参数不会导致校验失败。System prompt 也明确要求只传工具声明的参数。 |
+
+---
+
+## 七、技术债
 
 | 项目 | 严重度 | 说明 |
 | :--- | :--- | :--- |

@@ -37,10 +37,9 @@ export function useGenerateStream() {
     abortControllerRef.current = abortController
 
     const backendStreamPath = '/workflows/generate/stream'
-    const localStreamUrl = '/api/workflows/generate/stream'
     const primaryUrl = publicStreamApiUrl(backendStreamPath)
     const fallbackUrl = publicApiUrl(backendStreamPath)
-    const urls = Array.from(new Set([localStreamUrl, primaryUrl, fallbackUrl]))
+    const urls = Array.from(new Set([primaryUrl, fallbackUrl]))
 
     try {
       let response: Response | null = null
@@ -176,6 +175,61 @@ export function useGenerateStream() {
                 conv.updateGenerationStep(event.data.stepId as string, {
                   detail: event.data.message as string | undefined,
                   status: 'running',
+                })
+                break
+              }
+              case 'subagent:started': {
+                const conv = useConversationStore.getState()
+                conv.appendGenerationActivity({
+                  title: `启动 ${event.data.name} 子智能体`,
+                  detail: String(event.data.task || ''),
+                  kind: 'subagent',
+                  timestamp: Date.now(),
+                })
+                break
+              }
+              case 'subagent:model_step': {
+                const conv = useConversationStore.getState()
+                const toolCalls = (event.data.toolCalls as string[]) || []
+                let detail = `第 ${event.data.step}/${event.data.maxSteps} 步`
+                if (toolCalls.length) detail += `，调用: ${toolCalls.join(', ')}`
+                conv.appendGenerationActivity({
+                  title: `${event.data.name} 分析中`,
+                  detail,
+                  kind: 'subagent',
+                  timestamp: Date.now(),
+                })
+                break
+              }
+              case 'subagent:tool_started': {
+                const conv = useConversationStore.getState()
+                conv.appendGenerationActivity({
+                  title: `${event.data.name} 调用 ${event.data.tool}`,
+                  detail: '正在执行...',
+                  kind: 'tool',
+                  timestamp: Date.now(),
+                })
+                break
+              }
+              case 'subagent:tool_completed': {
+                const conv = useConversationStore.getState()
+                const ok = Boolean(event.data.ok)
+                conv.appendGenerationActivity({
+                  title: `${event.data.tool} ${ok ? '完成' : '失败'}`,
+                  detail: String(event.data.summary || `${event.data.tool} 已${ok ? '成功' : '失败'}`),
+                  kind: ok ? 'success' : 'error',
+                  timestamp: Date.now(),
+                })
+                break
+              }
+              case 'subagent:completed': {
+                const conv = useConversationStore.getState()
+                const ok = Boolean(event.data.ok)
+                conv.appendGenerationActivity({
+                  title: `${event.data.name} 子智能体${ok ? '完成' : '失败'}`,
+                  detail: `执行了 ${event.data.toolCallCount} 个工具，耗时 ${event.data.durationMs}ms`,
+                  kind: ok ? 'success' : 'error',
+                  timestamp: Date.now(),
                 })
                 break
               }

@@ -5,6 +5,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowUp,
+  Bot,
   Brain,
   Check,
   Cpu,
@@ -17,6 +18,7 @@ import {
   Plus,
   Slash,
   Sparkles,
+  Wrench,
   Workflow,
 } from 'lucide-react'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
@@ -45,6 +47,8 @@ const ACTIVITY_ICONS: Record<GenerationActivity['kind'], typeof Sparkles> = {
   success: Check,
   error: AlertTriangle,
   heartbeat: Activity,
+  subagent: Bot,
+  tool: Wrench,
 }
 
 const TOOL_LABELS: Record<string, string> = {

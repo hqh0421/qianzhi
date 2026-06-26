@@ -20,7 +20,7 @@ const ICONS: Record<string, string> = {
 
 type StepStatus = 'succeeded' | 'failed' | 'skipped' | 'running' | null
 
-const MULTI_OUTPUT_BLOCK_TYPES = new Set(['condition', 'loop', 'parallel'])
+// 所有节点统一单输出点，不管有几个输出端口
 
 function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const { blockType, name, color, icon, enabled, stepStatus } = data as {
@@ -41,8 +41,6 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
 
   const config = getBlock(blockType)
   const inputs = config?.inputs ?? []
-  const outputs = config?.outputs ?? []
-  const renderedOutputs = MULTI_OUTPUT_BLOCK_TYPES.has(blockType) ? outputs : outputs.slice(0, 1)
 
   // 点击外部关闭菜单
   useEffect(() => {
@@ -180,7 +178,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
         </div>
       </div>
 
-      {/* Input Handles */}
+      {/* Input Handles（居中对齐 output handle） */}
       {inputs.map((input, i) => (
         <Handle
           key={`input-${input.id}`}
@@ -192,27 +190,23 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
             height: 10,
             background: color,
             border: '2px solid #fff',
-            top: `${30 + i * 20}%`,
+            top: '50%',
           }}
         />
       ))}
 
-      {/* Output Handles */}
-      {renderedOutputs.map((output, i) => (
-        <Handle
-          key={`output-${output.id}`}
-          type="source"
-          position={Position.Right}
-          id={output.id}
-          style={{
-            width: 10,
-            height: 10,
-            background: color,
-            border: '2px solid #fff',
-            top: `${30 + i * 20}%`,
-          }}
-        />
-      ))}
+      {/* Output Handle（居中，与 input handle 对称） */}
+      <Handle
+        type="source"
+        position={Position.Right}
+        style={{
+          width: 10,
+          height: 10,
+          background: color,
+          border: '2px solid #fff',
+          top: '50%',
+        }}
+      />
 
       {/* Body */}
       <div style={{ padding: '8px 12px', color: '#6b7280', fontSize: 12 }}>

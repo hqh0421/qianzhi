@@ -4,7 +4,7 @@ import { cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type Cata
 import ProviderCard from './provider-card'
 import { CredentialConfigModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
 
-const pageHint = '当前版本先完成供应商与模型目录管理，运行时默认模型仍沿用旧单模型配置链路。'
+const pageHint = '每个模型类型（LLM / Text Embedding / Rerank）可选择一个默认模型，供 Agent、知识库等模块使用。'
 
 function providerConfigured(provider: CatalogProvider) {
   return provider.models.length > 0
@@ -43,7 +43,7 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const response = await fetch('/api/model-catalog', { cache: 'no-store' })
+      const response = await fetch('/api/v1/model/catalog', { cache: 'no-store' })
       const data = (await response.json()) as { catalog?: ModelCatalog; error?: string }
 
       if (!response.ok || !data.catalog)
@@ -65,7 +65,7 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const response = await fetch('/api/model-catalog', {
+      const response = await fetch('/api/v1/model/catalog', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(nextCatalog),
@@ -210,6 +210,7 @@ export default function ModelProviderSettings() {
             maxTokens: modelForm.maxTokens,
             contextWindow: modelForm.contextWindow,
             thinkingMode: modelForm.thinkingMode,
+            isDefault: false,
             enabled: true,
             createdAt: new Date().toISOString(),
           },
@@ -236,12 +237,31 @@ export default function ModelProviderSettings() {
     await persistCatalog(nextCatalog)
   }
 
+  async function setDefaultModel(model: CatalogModel) {
+    setError('')
+    try {
+      const response = await fetch('/api/v1/model/catalog/default', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId: model.id, modelType: model.type }),
+      })
+      const data = (await response.json()) as { ok?: boolean; catalog?: ModelCatalog; error?: string }
+      if (!response.ok || !data.ok)
+        throw new Error(data.error || '设置默认模型失败')
+      if (data.catalog)
+        setCatalog(data.catalog)
+    }
+    catch (err) {
+      setError(err instanceof Error ? err.message : '设置默认模型失败')
+    }
+  }
+
   async function testModelConnection(provider: CatalogProvider, model: CatalogModel) {
     setTestingModelId(model.id)
     setError('')
 
     try {
-      const response = await fetch('/api/model-providers/test', {
+      const response = await fetch('/api/v1/model/providers/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -295,6 +315,18 @@ export default function ModelProviderSettings() {
   const pendingProviders = filteredProviders.filter(provider => !providerConfigured(provider))
   const totalModels = catalog.providers.reduce((sum, provider) => sum + provider.models.length, 0)
 
+  // 收集每种类型的默认模型名称
+  const defaultsByType = useMemo(() => {
+    const result: Record<string, string> = {}
+    for (const provider of catalog.providers) {
+      for (const model of provider.models) {
+        if (model.isDefault && model.enabled)
+          result[model.type] = `${model.name} (${provider.name})`
+      }
+    }
+    return result
+  }, [catalog.providers])
+
   return (
     <>
       <header className="providerHeader">
@@ -327,8 +359,14 @@ export default function ModelProviderSettings() {
           <small>当前支持 LLM / Text Embedding / Rerank</small>
         </article>
         <article>
-          <span>最后保存时间</span>
-          <strong>{savedAt ? new Date(savedAt).toLocaleString('zh-CN') : '未保存'}</strong>
+          <span>默认模型</span>
+          <strong>
+            {(['llm', 'text-embedding', 'rerank'] as const).map(type => (
+              <span key={type} style={{ marginRight: 12, fontSize: 13, fontWeight: 500 }}>
+                {modelTypeLabels[type]}: {defaultsByType[type] || <em style={{ color: '#9ca3af' }}>未设置</em>}
+              </span>
+            ))}
+          </strong>
           <small>{pageHint}</small>
         </article>
       </section>
@@ -355,6 +393,7 @@ export default function ModelProviderSettings() {
               onRemoveModel={removeModel}
               onEditModel={openEditModel}
               onTestModel={testModelConnection}
+              onSetDefault={setDefaultModel}
               testingModelId={testingModelId}
               testResults={testResults}
             />

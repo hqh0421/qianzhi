@@ -4,6 +4,8 @@
  */
 
 import { create } from 'zustand'
+
+let activitySeq = 0
 import type { WorkflowCopilotToolCall, WorkflowDiff } from '@/lib/workflows'
 
 export type MessageRole = 'user' | 'assistant' | 'system'
@@ -31,7 +33,7 @@ export interface GenerationActivity {
   id: string
   title: string
   detail: string
-  kind: 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat'
+  kind: 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat' | 'subagent' | 'tool'
   stepId?: string
   timestamp: number
 }
@@ -138,7 +140,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     const current = get().generationActivities
     const nextActivity: GenerationActivity = {
       ...activity,
-      id: `gen-${Date.now()}-${current.length + 1}`,
+      id: `gen-${Date.now()}-${++activitySeq}`,
     }
     const shouldCoalesce = activity.kind === 'heartbeat' || activity.title === '持续处理中'
     if (shouldCoalesce) {

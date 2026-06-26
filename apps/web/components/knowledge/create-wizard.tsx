@@ -78,7 +78,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
         ],
       }
 
-      const kbRes = await fetch('/api/knowledge', {
+      const kbRes = await fetch('/api/v1/knowledge-bases', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -105,7 +105,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
         for (const file of files) {
           const formData = new FormData()
           formData.append('file', file)
-          const uploadRes = await fetch(`/api/knowledge/${kbData.id}/documents`, { method: 'POST', body: formData })
+          const uploadRes = await fetch(`/api/v1/knowledge-bases/${kbData.id}/documents/upload`, { method: 'POST', body: formData })
           if (!uploadRes.ok) {
             const err = await uploadRes.json().catch(() => ({}))
             uploadErrors.push(`${file.name}: ${err.error || err.detail || '上传失败'}`)
@@ -118,7 +118,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
           return
         }
       } else if (dataSource === 'manual' && manualContent.trim()) {
-        const manualRes = await fetch(`/api/knowledge/${kbData.id}/documents/manual`, {
+        const manualRes = await fetch(`/api/v1/knowledge-bases/${kbData.id}/documents/manual`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: manualName || 'Manual Document', content: manualContent }),

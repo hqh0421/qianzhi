@@ -16,6 +16,8 @@ from typing import Any, Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.copilot_payload import build_openai_tool_schemas
+from app.core.agent.subagent import SubAgentRegistry, SubAgentInput, run_subagent
+from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.tools import create_default_agent_tool_registry
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
@@ -81,6 +83,21 @@ def _estimate_payload_tokens(messages: list[dict], tools: list[dict] | None) -> 
     }
 
 
+def _build_subagent_tool_schemas(subagent_registry: SubAgentRegistry) -> list[dict[str, Any]]:
+    """为每个子智能体生成一个主智能体可调用的工具 schema。"""
+    tools = []
+    for agent in subagent_registry.list():
+        tools.append({
+            "type": "function",
+            "function": {
+                "name": agent.name,
+                "description": agent.description,
+                "parameters": SubAgentInput.model_json_schema(),
+            },
+        })
+    return tools
+
+
 class AgentRuntime:
     """Runs an agentic loop: model → tool_calls → execute → feed back → repeat."""
 
@@ -96,7 +113,18 @@ class AgentRuntime:
         messages = [message.model_dump() for message in request.messages]
 
         registry = create_default_agent_tool_registry()
-        openai_tools = build_openai_tool_schemas(registry)
+        subagent_registry = create_default_subagent_registry()
+        # 收集所有子智能体内部使用的工具名（主智能体不直接暴露）
+        subagent_internal_tools: set[str] = set()
+        for agent in subagent_registry.list():
+            subagent_internal_tools.update(agent.tools)
+        # 主智能体只看到非子智能体内部的工具 + 子智能体委派工具
+        openai_tools = [
+            tool_schema for tool_schema in build_openai_tool_schemas(registry)
+            if tool_schema["function"]["name"] not in subagent_internal_tools
+        ]
+        subagent_tool_schemas = _build_subagent_tool_schemas(subagent_registry)
+        openai_tools.extend(subagent_tool_schemas)
         logger.info(
             "Agent runtime start: workflow=%s model=%s messages=%d tools=%d maxSteps=%d",
             request.workflow_id or "",
@@ -109,6 +137,7 @@ class AgentRuntime:
         # ── 多步 tool calling 循环 ──
         all_tool_calls: list[AgentRuntimeToolCall] = []
         all_errors: list[str] = []
+        consecutive_failures = 0  # 连续失败计数器，防止无限重试
         total_tokens = {"prompt": 0, "completion": 0, "total": 0}
         last_content = ""
         context_window, context_window_source = _infer_context_window(model_name, model_config)
@@ -301,8 +330,39 @@ class AgentRuntime:
                         "tool": name,
                         "arguments": arguments,
                     })
-                    result = await registry.execute(name, arguments, session=session)
-                    result_dict = result.to_dict()
+                    # 子智能体调度：检测是否为子智能体工具
+                    subagent_def = subagent_registry.get(name)
+                    if subagent_def:
+                        sub_result = await run_subagent(
+                            subagent_def,
+                            arguments.get("task", ""),
+                            tool_registry=registry,
+                            model_name=model_name,
+                            model_config=model_config,
+                            workflow_id=request.workflow_id,
+                            session=session,
+                            progress_callback=progress_callback,
+                        )
+                        result_dict = {
+                            "ok": sub_result.ok,
+                            "summary": sub_result.content,
+                            "data": {"toolCalls": sub_result.tool_calls},
+                            "workflowDiff": {},
+                            "errors": sub_result.errors,
+                        }
+                        # 将子智能体的 token 消耗计入总量
+                        for k in total_tokens:
+                            total_tokens[k] += sub_result.tokens.get(k, 0)
+                        from app.core.agent.tools.registry import AgentToolExecutionResult
+                        result = AgentToolExecutionResult(
+                            ok=sub_result.ok,
+                            summary=sub_result.content,
+                            data={"toolCalls": sub_result.tool_calls},
+                            errors=sub_result.errors or None,
+                        )
+                    else:
+                        result = await registry.execute(name, arguments, session=session)
+                        result_dict = result.to_dict()
                     log_fn = logger.info if result.ok else logger.warning
                     log_fn(
                         "Agent runtime tool done: workflow=%s step=%d tool=%s ok=%s summary=%s result=%s",
@@ -324,7 +384,7 @@ class AgentRuntime:
                     })
                     all_tool_calls.append(AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict))
 
-                    # 将 tool 结果加入 messages
+                    # 将 tool 结果加入 messages（无论成功失败都回灌，让 LLM 自我修正）
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
@@ -333,11 +393,20 @@ class AgentRuntime:
 
                     if not result.ok:
                         all_errors.extend(result.errors or [result.summary])
-                        break
 
-                # 如果有错误，停止循环
-                if all_errors:
-                    break
+                # 连续失败保护：如果本轮所有工具都失败，累计连续失败次数
+                step_ok = any(call.result.get("ok") for call in all_tool_calls[-len(api_tool_calls):])
+                if step_ok:
+                    consecutive_failures = 0
+                else:
+                    consecutive_failures += 1
+                    if consecutive_failures >= 3:
+                        logger.warning(
+                            "Agent runtime stopping: %d consecutive steps with all tools failing, workflow=%s",
+                            consecutive_failures,
+                            request.workflow_id or "",
+                        )
+                        break
             else:
                 # 模型没有返回 tool_calls，循环结束
                 break

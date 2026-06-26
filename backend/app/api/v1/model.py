@@ -1,10 +1,11 @@
 """模型配置 API。"""
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
+
 from app.schemas.model import (
     ModelCatalogRequest,
     ModelCatalogResponse,
@@ -140,3 +141,47 @@ async def test_model(body: ModelTestRequest):
     )
     logger.info("Test result: ok=%s msg=%s", ok, message[:100])
     return ModelTestResponse(ok=ok, message=message)
+
+
+# ── 设置默认模型 ──────────────────────────────────────────────────
+
+class SetDefaultRequest(BaseModel):
+    model_config = {"alias_generator": lambda name: ''.join(word.capitalize() if i else word for i, word in enumerate(name.split('_'))), "populate_by_name": True}
+    model_id: str = Field(..., description="要设为默认的 model config id")
+    model_type: str = Field(..., description="模型类型：llm / text-embedding / rerank")
+
+
+@router.put("/catalog/default")
+async def set_default_model(body: SetDefaultRequest):
+    """将指定模型设为该类型的默认模型，同时清除同类型其他模型的默认标记。"""
+    logger.info("PUT /model/catalog/default model_id=%s type=%s", body.model_id, body.model_type)
+    session = session_factory.create_session()
+    try:
+        from sqlalchemy import update
+        from app.models.model_config import ModelConfig
+
+        # 清除同类型所有默认标记
+        await session.execute(
+            update(ModelConfig)
+            .where(ModelConfig.model_type == body.model_type)
+            .values(is_default=False)
+        )
+        # 设置目标模型为默认
+        await session.execute(
+            update(ModelConfig)
+            .where(ModelConfig.id == body.model_id)
+            .values(is_default=True)
+        )
+        await session.commit()
+        logger.info("Default model set: id=%s type=%s", body.model_id, body.model_type)
+
+        # 返回更新后的 catalog
+        service = ModelConfigService(session)
+        catalog = await service.get_catalog()
+        return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
+    except Exception:
+        await session.rollback()
+        logger.exception("Set default model failed")
+        raise
+    finally:
+        await session.close()

@@ -50,14 +50,14 @@ export default function DocumentDetailPage() {
 
   const loadKb = useCallback(async () => {
     try {
-      const r = await fetch(`/api/knowledge/${kbId}`)
+      const r = await fetch(`/api/v1/knowledge-bases/${kbId}`)
       if (r.ok) { const d = await r.json(); setKb(d) }
     } catch {}
   }, [kbId])
 
   const loadDoc = useCallback(async () => {
     try {
-      const r = await fetch(`/api/knowledge/${kbId}/documents`)
+      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/documents`)
       if (r.ok) {
         const d = await r.json()
         const found = (d.items || []).find((item: Document) => item.id === docId)
@@ -69,7 +69,7 @@ export default function DocumentDetailPage() {
   const loadSegments = useCallback(async () => {
     setSegmentsLoading(true)
     try {
-      const r = await fetch(`/api/knowledge/documents/${docId}/segments?page=1&page_size=200`)
+      const r = await fetch(`/api/v1/knowledge-bases/documents/${docId}/segments?page=1&page_size=200`)
       if (r.ok) {
         const d = await r.json()
         setSegments(d.items || [])
@@ -105,7 +105,7 @@ export default function DocumentDetailPage() {
     setSavingSegment(true)
     try {
       const keywords = editKeywords.split(',').map(k => k.trim()).filter(Boolean)
-      const res = await fetch(`/api/knowledge/segments/${editingSegment.id}`, {
+      const res = await fetch(`/api/v1/knowledge-bases/segments/${editingSegment.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: editContent, keywords }),
@@ -127,7 +127,7 @@ export default function DocumentDetailPage() {
   // 切换分段启用状态
   async function toggleSegmentEnabled(seg: Segment) {
     try {
-      await fetch(`/api/knowledge/segments/${seg.id}`, {
+      await fetch(`/api/v1/knowledge-bases/segments/${seg.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !seg.enabled }),
@@ -144,7 +144,7 @@ export default function DocumentDetailPage() {
   async function deleteSegment(seg: Segment) {
     if (!confirm('确定删除该分段吗？')) return
     try {
-      await fetch(`/api/knowledge/segments/${seg.id}`, { method: 'DELETE' })
+      await fetch(`/api/v1/knowledge-bases/segments/${seg.id}`, { method: 'DELETE' })
       setSegments(prev => prev.filter(s => s.id !== seg.id))
       loadSegments()
     } catch (err) {

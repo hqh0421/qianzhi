@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.nodes import create_default_node_registry
-from app.core.nodes.catalog import list_node_definitions
+from app.core.nodes.catalog import get_node_definition, list_node_definitions
 from app.core.workflow import GraphPlanner
 from app.schemas.model import BaseSchema
 from app.services import workflow_service
@@ -110,6 +110,10 @@ class GetWorkflowRunOptionsInput(BaseSchema):
     workflow_id: str
 
 
+class GetBlockTypeMetadataInput(BaseSchema):
+    block_type: str = Field(description="节点类型，如 api、llm、code、condition 等")
+
+
 class GetNodeUpstreamReferencesInput(BaseSchema):
     workflow_id: str
     node_ids: list[str] = Field(default_factory=list, alias="nodeIds")
@@ -174,6 +178,23 @@ async def _search_nodes(payload: dict[str, Any], session: AsyncSession | None) -
         ok=True,
         summary=f"搜索到 {len(matched)} 个匹配节点",
         data={"keyword": payload["keyword"], "matchedNodes": matched, "totalNodes": len(workflow.get("nodes", []))},
+    )
+
+
+async def _get_block_type_metadata(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    block_type = payload["block_type"]
+    definition = get_node_definition(block_type)
+    if not definition:
+        available = [item.get("type") for item in list_node_definitions()]
+        return AgentToolExecutionResult(
+            ok=False,
+            summary=f"节点类型 {block_type} 不存在",
+            errors=[f"可用类型: {', '.join(str(t) for t in available)}"],
+        )
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=f"已获取节点类型 {block_type} 的元数据",
+        data=definition,
     )
 
 
@@ -305,6 +326,16 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
             category="workflow",
             input_model=SearchNodesInput,
             executor=_search_nodes,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="get_block_type_metadata",
+            title="获取节点类型元数据",
+            description="查询指定节点类型的完整 schema，包括所有 subBlock 字段定义、输入输出端口等。用于了解某个节点类型支持哪些 config 字段。",
+            category="workflow",
+            input_model=GetBlockTypeMetadataInput,
+            executor=_get_block_type_metadata,
         )
     )
     registry.register(
