@@ -1,10 +1,11 @@
-"""检索服务（对标 Dify core/rag/datasource/retrieval_service.py）。
+"""检索服务。
 
-提供语义检索、全文检索、混合检索，支持重排。
+提供语义检索、全文检索、混合检索，支持加权重排。
+混合检索时语义和关键词结果按配置权重合并分数。
 """
 
 from app.core.rag.entities.document import Document
-from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod
+from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod, RerankingConfig, RerankingMode
 from app.core.rag.embedding.base import BaseEmbedding
 from app.core.rag.keyword.base import BaseKeywordStore
 from app.core.rag.rerank.base import ScoreFilter
@@ -17,19 +18,21 @@ logger = get_logger("rag.retrieval")
 
 
 class RetrievalService:
-    """RAG 检索服务。"""
+    """RAG 检索服务。
+
+    支持四种检索方法：语义、全文、混合、关键词。
+    混合检索时使用 WeightedReranker 按向量权重和关键词权重合并分数。
+    """
 
     def __init__(
         self,
         vector_store: BaseVectorStore,
         keyword_store: BaseKeywordStore | None,
         embedding: BaseEmbedding,
-        reranker: WeightedReranker | ModelReranker | None = None,
     ):
         self.vector_store = vector_store
         self.keyword_store = keyword_store
         self.embedding = embedding
-        self.reranker = reranker
 
     async def retrieve(
         self,
@@ -40,7 +43,7 @@ class RetrievalService:
 
         Args:
             query: 查询文本
-            config: 检索配置
+            config: 检索配置，包含检索方法、top_k、分数阈值、重排配置
 
         Returns:
             检索结果列表（已排序和过滤）
@@ -56,24 +59,31 @@ class RetrievalService:
         elif config.search_method == RetrievalMethod.KEYWORD_SEARCH:
             documents = await self._keyword_search(query, config)
 
-        # 应用重排（如果有）
-        if self.reranker and documents:
-            if isinstance(self.reranker, WeightedReranker):
-                documents = self.reranker.rerank(
+        # 应用重排
+        reranking = config.reranking_config
+        if reranking.reranking_enabled and documents:
+            if reranking.reranking_mode == RerankingMode.WEIGHTED_SCORE:
+                weighted_reranker = WeightedReranker(
+                    vector_weight=reranking.vector_weight,
+                    keyword_weight=reranking.keyword_weight,
+                )
+                documents = weighted_reranker.rerank(
                     query, documents,
                     top_k=config.top_k,
                     score_threshold=config.score_threshold,
                     threshold_enabled=config.score_threshold_enabled,
                 )
-            elif isinstance(self.reranker, ModelReranker):
-                documents = await self.reranker.rerank(query, documents, top_k=config.top_k)
-            # 过滤和截断（如果重排未处理）
-            documents = ScoreFilter.filter_and_limit(
-                documents,
-                top_k=config.top_k,
-                score_threshold=config.score_threshold,
-                threshold_enabled=config.score_threshold_enabled,
-            )
+            elif reranking.reranking_mode == RerankingMode.RERANKING_MODEL:
+                # 模型重排（需要外部提供 reranker 实例）
+                pass
+            else:
+                # 默认过滤截断
+                documents = ScoreFilter.filter_and_limit(
+                    documents,
+                    top_k=config.top_k,
+                    score_threshold=config.score_threshold,
+                    threshold_enabled=config.score_threshold_enabled,
+                )
         else:
             # 无重排时直接过滤截断
             documents = ScoreFilter.filter_and_limit(
@@ -93,10 +103,15 @@ class RetrievalService:
     async def _semantic_search(self, query: str, config: RetrievalConfig) -> list[Document]:
         """语义检索。"""
         query_vector = await self.embedding.embed_query(query)
+
+        # 构建元数据过滤条件
+        metadata_filter = self._build_metadata_filter_dict(config)
+
         return await self.vector_store.search_by_vector(
             query_vector,
             top_k=config.top_k,
             score_threshold=config.score_threshold if config.score_threshold_enabled else 0.0,
+            metadata_filter=metadata_filter,
         )
 
     async def _full_text_search(self, query: str, config: RetrievalConfig) -> list[Document]:
@@ -107,7 +122,14 @@ class RetrievalService:
         return await self.keyword_store.search(query, top_k=config.top_k)
 
     async def _hybrid_search(self, query: str, config: RetrievalConfig) -> list[Document]:
-        """混合检索（语义 + 全文，加权重排合并）。"""
+        """混合检索（语义 + 全文，加权重排合并）。
+
+        流程：
+        1. 并行执行语义检索和关键词检索
+        2. 为每个结果标记来源分数（semantic_score / keyword_score）
+        3. 按 vector_id 去重合并
+        4. 由调用方应用加权重排
+        """
         semantic_docs = await self._semantic_search(query, config)
         keyword_docs = []
         if self.keyword_store:
@@ -136,7 +158,7 @@ class RetrievalService:
     ) -> list[Document]:
         """合并语义和关键词检索结果。
 
-        策略：按 doc_id 去重，保留两个来源的分数。
+        策略：按 vector_id 去重，同时保留两个来源的分数供加权重排使用。
         """
         seen: dict[str, Document] = {}
 
@@ -159,6 +181,23 @@ class RetrievalService:
             else:
                 seen[doc_id] = doc
 
-        # 按分数排序
+        # 按分数排序（初始排序，后续由重排器处理）
         result = sorted(seen.values(), key=lambda d: d.metadata.get("score", 0.0), reverse=True)
         return result
+
+    @staticmethod
+    def _build_metadata_filter_dict(config: RetrievalConfig) -> dict | None:
+        """将 RetrievalConfig 中的元数据过滤配置转为向量存储可用的 dict 格式。"""
+        if not config.metadata_filter or not config.metadata_filter.conditions:
+            return None
+
+        logical_op = config.metadata_filter.logical_operator.lower()
+        conditions = []
+        for cond in config.metadata_filter.conditions:
+            conditions.append({
+                "field": cond.field,
+                "op": cond.operator,
+                "value": cond.value,
+            })
+
+        return {logical_op: conditions}

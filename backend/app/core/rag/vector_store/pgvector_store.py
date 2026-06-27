@@ -149,9 +149,37 @@ class PgVectorStore(BaseVectorStore):
         logger.info("Added %d vectors to %s", len(doc_ids), self.collection_name)
         return doc_ids
 
-    async def search_by_vector(self, query_vector: list[float], top_k: int = 5, score_threshold: float = 0.0) -> list[Document]:
+    async def search_by_vector(
+        self,
+        query_vector: list[float],
+        top_k: int = 5,
+        score_threshold: float = 0.0,
+        metadata_filter: dict | None = None,
+    ) -> list[Document]:
+        """按向量相似度搜索。
+
+        Args:
+            query_vector: 查询向量
+            top_k: 返回结果数量
+            score_threshold: 分数阈值
+            metadata_filter: 元数据过滤条件，格式：
+                {"and": [{"field": "source", "op": "eq", "value": "doc1"}]}
+                或 {"or": [...]}
+
+        Returns:
+            匹配的文档列表
+        """
         dimension = len(query_vector) if query_vector else self.dimension
         await self._ensure_table(dimension_override=dimension)
+
+        where_clause = "WHERE collection = :collection"
+        params: dict = {"query_vector": str(query_vector), "collection": self.collection_name, "top_k": top_k}
+
+        # 构建元数据过滤 SQL
+        if metadata_filter:
+            filter_sql = self._build_metadata_filter_sql(metadata_filter, params)
+            if filter_sql:
+                where_clause += f" AND {filter_sql}"
 
         async with session_factory.create_session() as session:
             result = await session.execute(
@@ -160,12 +188,12 @@ class PgVectorStore(BaseVectorStore):
                     SELECT id, content, metadata,
                            1 - (embedding <=> CAST(:query_vector AS vector)) / 2 AS score
                     FROM {self.table_name}
-                    WHERE collection = :collection
+                    {where_clause}
                     ORDER BY embedding <=> CAST(:query_vector AS vector)
                     LIMIT :top_k
                     """
                 ),
-                {"query_vector": str(query_vector), "collection": self.collection_name, "top_k": top_k},
+                params,
             )
             rows = result.fetchall()
 
@@ -173,9 +201,76 @@ class PgVectorStore(BaseVectorStore):
         for row in rows:
             score = float(row.score)
             if score >= score_threshold:
-                documents.append(Document(page_content=row.content, metadata={**(row.metadata or {}), "score": score, "vector_id": row.id}))
+                documents.append(
+                    Document(
+                        page_content=row.content,
+                        metadata={**(row.metadata or {}), "score": score, "vector_id": row.id},
+                    )
+                )
 
         return documents
+
+    @staticmethod
+    def _build_metadata_filter_sql(metadata_filter: dict, params: dict) -> str | None:
+        """构建元数据过滤 SQL 条件。
+
+        支持的操作符：
+        - eq: 等于 (metadata->>'field' = 'value')
+        - ne: 不等于
+        - in: 包含在列表中
+        - not_in: 不包含在列表中
+        - contains: JSONB 包含
+        - gt/lt/gte/lte: 数值比较
+        """
+        logical_op = "AND"
+        conditions = []
+
+        if "and" in metadata_filter:
+            logical_op = "AND"
+            conditions = metadata_filter["and"]
+        elif "or" in metadata_filter:
+            logical_op = "OR"
+            conditions = metadata_filter["or"]
+        else:
+            return None
+
+        if not conditions:
+            return None
+
+        sql_parts = []
+        for i, cond in enumerate(conditions):
+            field = cond.get("field", "")
+            op = cond.get("op", "eq")
+            value = cond.get("value")
+
+            param_name = f"meta_{i}"
+
+            if op == "eq":
+                sql_parts.append(f"metadata->>'{field}' = :{param_name}")
+                params[param_name] = str(value)
+            elif op == "ne":
+                sql_parts.append(f"(metadata->>'{field}' IS NULL OR metadata->>'{field}' != :{param_name})")
+                params[param_name] = str(value)
+            elif op == "in":
+                # value 应该是列表
+                params[param_name] = [str(v) for v in value]
+                sql_parts.append(f"metadata->>'{field}' = ANY(:{param_name})")
+            elif op == "not_in":
+                params[param_name] = [str(v) for v in value]
+                sql_parts.append(f"(metadata->>'{field}' IS NULL OR metadata->>'{field}' != ALL(:{param_name}))")
+            elif op == "contains":
+                # JSONB 包含操作
+                params[param_name] = json.dumps({field: value})
+                sql_parts.append(f"metadata @> :{param_name}")
+            elif op in ("gt", "lt", "gte", "lte"):
+                op_map = {"gt": ">", "lt": "<", "gte": ">=", "lte": "<="}
+                sql_parts.append(f"(metadata->>'{field}')::float {op_map[op]} :{param_name}")
+                params[param_name] = float(value)
+
+        if not sql_parts:
+            return None
+
+        return f"({f' {logical_op} '.join(sql_parts)})"
 
     async def delete_by_ids(self, ids: list[str]) -> None:
         if not ids:

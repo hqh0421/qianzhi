@@ -2,7 +2,10 @@
 
 from pathlib import Path
 
+import redis
+
 from app.config import settings
+from app.core.rag.embedding.cached_embedding import CachedEmbedding
 from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
 from app.core.rag.entities.document import Document
 from app.core.rag.entities.processing_config import ProcessingRule, SegmentationConfig
@@ -62,7 +65,7 @@ class KnowledgeService:
             await session.commit()
             return resolved
 
-    async def _get_embedding(self, provider: str, model: str) -> OpenAIEmbedding:
+    async def _get_embedding(self, provider: str, model: str) -> CachedEmbedding:
         """Resolve the active embedding config from model_configs and cache by full config."""
         if provider == "ollama":
             base_url = "http://localhost:11434/v1"
@@ -94,11 +97,29 @@ class KnowledgeService:
                 base_url,
                 is_full_url,
             )
-            self._embedding_cache[cache_key] = OpenAIEmbedding(
+            raw_embedding = OpenAIEmbedding(
                 base_url=base_url,
                 is_full_url=is_full_url,
                 api_key=api_key,
                 model=resolved_model,
+            )
+            # 尝试获取 Redis 连接用于查询缓存
+            try:
+                redis_client = redis.from_url(
+                    settings.redis_url,
+                    decode_responses=False,
+                    socket_timeout=2,
+                    socket_connect_timeout=2,
+                )
+                redis_client.ping()
+            except Exception:
+                redis_client = None
+
+            self._embedding_cache[cache_key] = CachedEmbedding(
+                embedding=raw_embedding,
+                provider_name=resolved_provider,
+                model_name=resolved_model,
+                redis_client=redis_client,
             )
         return self._embedding_cache[cache_key]
 
@@ -172,6 +193,12 @@ class KnowledgeService:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             return await repo.list_kbs(workspace_id, page, page_size)
+
+    async def get_kb_statistics(self, kb_id: str, workspace_id: str) -> dict:
+        """获取知识库统计信息。"""
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            return await repo.get_kb_statistics(kb_id, workspace_id)
 
     async def update_kb(self, kb_id: str, workspace_id: str, **kwargs) -> KnowledgeBase | None:
         async with session_factory.create_session() as session:
@@ -504,11 +531,44 @@ class KnowledgeService:
             raise ValueError(f"Knowledge base {kb_id} not found")
 
         _, _, _, _, retrieval_svc = await self._build_rag_components(kb)
+
+        # 构建重排配置
+        from app.core.rag.entities.retrieval_config import MetadataCondition, MetadataFilter, RerankingConfig, RerankingMode
+
+        if req.reranking_config:
+            reranking_config = RerankingConfig(
+                reranking_enabled=req.reranking_config.reranking_enabled,
+                reranking_mode=RerankingMode(req.reranking_config.reranking_mode),
+                vector_weight=req.reranking_config.vector_weight,
+                keyword_weight=req.reranking_config.keyword_weight,
+            )
+        else:
+            reranking_config = RerankingConfig()
+
+        # 构建元数据过滤配置
+        if req.metadata_filter and req.metadata_filter.conditions:
+            metadata_conditions = [
+                MetadataCondition(
+                    field=cond.field,
+                    operator=cond.operator,
+                    value=cond.value,
+                )
+                for cond in req.metadata_filter.conditions
+            ]
+            metadata_filter = MetadataFilter(
+                conditions=metadata_conditions,
+                logical_operator=req.metadata_filter.logical_operator,
+            )
+        else:
+            metadata_filter = None
+
         config = RetrievalConfig(
             search_method=RetrievalMethod(req.search_method),
             top_k=req.top_k,
             score_threshold=req.score_threshold,
             score_threshold_enabled=req.score_threshold_enabled,
+            reranking_config=reranking_config,
+            metadata_filter=metadata_filter,
         )
 
         documents = await retrieval_svc.retrieve(req.query, config)

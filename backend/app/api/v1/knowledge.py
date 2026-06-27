@@ -15,6 +15,7 @@ from app.schemas.knowledge import (
     DocumentSegmentResponse,
     KnowledgeBaseListResponse,
     KnowledgeBaseResponse,
+    KnowledgeBaseStatisticsResponse,
     KnowledgeDocumentListResponse,
     KnowledgeDocumentResponse,
     RetrieveRequest,
@@ -113,6 +114,16 @@ async def get_knowledge_base(kb_id: str):
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     return _kb_to_response(kb)
+
+
+@router.get("/{kb_id}/statistics", response_model=KnowledgeBaseStatisticsResponse)
+async def get_knowledge_base_statistics(kb_id: str):
+    """获取知识库统计信息（文档数/片段数/总 token 数等）。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    stats = await service.get_kb_statistics(kb_id, DEFAULT_WORKSPACE_ID)
+    return KnowledgeBaseStatisticsResponse(**stats)
 
 
 @router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)

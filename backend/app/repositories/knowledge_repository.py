@@ -303,3 +303,71 @@ class KnowledgeRepository:
         items = list(result.scalars().all())
 
         return items, total
+
+    async def get_kb_statistics(self, knowledge_base_id: str, workspace_id: str) -> dict:
+        """获取知识库统计信息。
+
+        Returns:
+            包含 document_count, completed_document_count, segment_count,
+            total_token_count, total_word_count 的字典
+        """
+        # 文档统计
+        doc_count_stmt = select(func.count()).select_from(KnowledgeDocument).where(
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+            KnowledgeDocument.workspace_id == workspace_id,
+        )
+        doc_count_result = await self.session.execute(doc_count_stmt)
+        document_count = doc_count_result.scalar() or 0
+
+        # 已完成文档统计
+        completed_doc_stmt = select(func.count()).select_from(KnowledgeDocument).where(
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+            KnowledgeDocument.workspace_id == workspace_id,
+            KnowledgeDocument.status == "completed",
+        )
+        completed_doc_result = await self.session.execute(completed_doc_stmt)
+        completed_document_count = completed_doc_result.scalar() or 0
+
+        # 片段统计（通过 document 关联）
+        seg_count_stmt = (
+            select(func.count())
+            .select_from(DocumentSegment)
+            .join(KnowledgeDocument, DocumentSegment.document_id == KnowledgeDocument.id)
+            .where(
+                DocumentSegment.knowledge_base_id == knowledge_base_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+            )
+        )
+        seg_count_result = await self.session.execute(seg_count_stmt)
+        segment_count = seg_count_result.scalar() or 0
+
+        # token 统计
+        token_stmt = (
+            select(func.coalesce(func.sum(DocumentSegment.token_count), 0))
+            .join(KnowledgeDocument, DocumentSegment.document_id == KnowledgeDocument.id)
+            .where(
+                DocumentSegment.knowledge_base_id == knowledge_base_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+            )
+        )
+        token_result = await self.session.execute(token_stmt)
+        total_token_count = int(token_result.scalar() or 0)
+
+        # 字数统计（使用文档表的 word_count）
+        word_stmt = (
+            select(func.coalesce(func.sum(KnowledgeDocument.word_count), 0))
+            .where(
+                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+            )
+        )
+        word_result = await self.session.execute(word_stmt)
+        total_word_count = int(word_result.scalar() or 0)
+
+        return {
+            "document_count": document_count,
+            "completed_document_count": completed_document_count,
+            "segment_count": segment_count,
+            "total_token_count": total_token_count,
+            "total_word_count": total_word_count,
+        }

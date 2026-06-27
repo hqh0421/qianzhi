@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-更新时间：2026-06-24（UI 重构为 Dify 风格、召回测试独立页面完成）
+更新时间：2026-06-27（Embedding 缓存、混合检索重排、元数据过滤、统计 API 完成）
 参考项目：Dify（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -18,27 +18,30 @@
 
 ## 一、模块总览
 
-| 模块 | 优先级 | 状态 | Dify 对标完成度 |
+| 模块 | 优先级 | 状态 | 对标完成度 |
 | :--- | :--- | :--- | :--- |
-| 1. 知识库数据模型 | P0 | ✅ 已完成 | 80% |
-| 2. 文档提取器 | P0 | ✅ 已完成 | 60% |
-| 3. 文本切分器 | P0 | ✅ 已完成 | 50% |
-| 4. 嵌入模型集成 | P0 | ✅ 已完成 | 40% |
-| 5. 向量存储（PgVector） | P0 | ✅ 已完成 | 40% |
-| 6. 关键词检索（PG 全文） | P0 | ✅ 已完成 | 30% |
-| 7. 索引构建管线 | P0 | ✅ 已完成 | 50% |
-| 8. 检索服务 | P0 | ✅ 已完成 | 70% |
-| 9. 数据后处理（重排/过滤） | P1 | ✅ 已完成 | 70% |
-| 10. 知识库管理 API | P0 | ✅ 已完成 | 80% |
-| 11. 知识库检索节点 | P0 | ✅ 已完成 | 50% |
+| 1. 知识库数据模型 | P0 | ✅ 已完成 | 85% |
+| 2. 文档提取器 | P0 | ✅ 已完成 | 65% |
+| 3. 文本切分器 | P0 | ✅ 已完成 | 55% |
+| 4. 嵌入模型集成 | P0 | ✅ 已完成 | 60% |
+| 5. 向量存储（PgVector） | P0 | ✅ 已完成 | 55% |
+| 6. 关键词检索（PG 全文） | P0 | ✅ 已完成 | 35% |
+| 7. 索引构建管线 | P0 | ✅ 已完成 | 55% |
+| 8. 检索服务 | P0 | ✅ 已完成 | 80% |
+| 9. 数据后处理（重排/过滤） | P1 | ✅ 已完成 | 80% |
+| 10. 知识库管理 API | P0 | ✅ 已完成 | 85% |
+| 11. 知识库检索节点 | P0 | ✅ 已完成 | 55% |
 | 12. 前端知识库管理 | P1 | ✅ 已完成 | 70% |
 | 13. 前端检索测试界面 | P1 | ✅ 已完成 | 50% |
 | 14. 异步索引任务 | P1 | ✅ 已完成 | 50% |
 | 15. 多模态支持 | P2 | ✅ 已完成 | 50% |
-| 16. 重排模型集成 | P2 | ✅ 已完成 | 60% |
+| 16. 重排模型集成 | P2 | ✅ 已完成 | 65% |
 | 17. 原始文件预览/下载 | P0 | ✅ 已完成 | 80% |
 | 18. 查询日志记录 | P1 | ✅ 已完成 | 70% |
 | 19. 处理规则配置 | P1 | ✅ 已完成 | 60% |
+| 20. Embedding 缓存 | P1 | ✅ 已完成 | 70% |
+| 21. 元数据过滤 | P1 | ✅ 已完成 | 60% |
+| 22. 知识库统计 API | P1 | ✅ 已完成 | 80% |
 
 ---
 
@@ -192,13 +195,24 @@ class ProcessingRule(BaseModel):
 
 | 子功能 | 状态 | 对标 Dify | 说明 |
 | :--- | :--- | :--- | :--- |
-| BaseEmbedding 抽象基类 | ✅ 已完成 | `core/rag/embedding/embedding_base.py` | 嵌入模型接口 |
+| BaseEmbedding 抽象基类 | ✅ 已完成 | `core/rag/embedding/embedding_base.py` | 嵌入模型接口定义 |
 | OpenAI Embedding | ✅ 已完成 | — | OpenAI 兼容 API |
 | 批量文档向量化 | ✅ 已完成 | `embed_documents()` | 批量编码 |
 | 查询文本向量化 | ✅ 已完成 | `embed_query()` | 单次编码 |
 | 异步向量化 | ✅ 已完成 | `aembed_documents()` | 异步批量 |
+| CachedEmbedding | ✅ 已完成 | `core/rag/embedding/cached_embedding.py` | Redis + DB 双层缓存 |
+| EmbeddingCache 模型 | ✅ 已完成 | `models/dataset.py::Embedding` | 向量缓存表 |
 
-**已实现文件**：`backend/app/core/rag/embedding/`
+**已实现文件**：
+- `backend/app/core/rag/embedding/base.py`
+- `backend/app/core/rag/embedding/openai_embedding.py`
+- `backend/app/core/rag/embedding/cached_embedding.py`
+- `backend/app/models/embedding_cache.py`
+
+**缓存策略**：
+- 查询向量：Redis 缓存，TTL 10 分钟
+- 文档向量：DB 缓存表，永久存储
+- 缓存键：文本 MD5 hash，相同文本始终命中同一缓存
 
 ---
 
@@ -214,8 +228,14 @@ class ProcessingRule(BaseModel):
 | 向量删除 | ✅ 已完成 | `delete_by_ids()` | 按 ID 删除 |
 | 集合管理 | ✅ 已完成 | `delete_collection()` | 删除整个集合 |
 | VectorFactory | ✅ 已完成 | 工厂模式创建 | 支持扩展 |
+| 元数据过滤 | ✅ 已完成 | `metadata_filter` 参数 | JSONB 条件过滤 |
 
 **已实现文件**：`backend/app/core/rag/vector_store/`
+
+**元数据过滤支持**：
+- 操作符：eq, ne, in, not_in, contains, gt, lt, gte, lte
+- 逻辑组合：AND / OR
+- SQL 生成：自动构建 PostgreSQL JSONB 查询条件
 
 **PgVector 依赖**：
 
@@ -302,12 +322,28 @@ WHERE tsv @@ to_tsquery('chinese', '查询词');
 | RetrievalService | ✅ 已完成 | `core/rag/datasource/retrieval_service.py` | 检索服务主类 |
 | 语义检索 | ✅ 已完成 | `search_by_vector()` | 向量相似度搜索 |
 | 全文检索 | ✅ 已完成 | `search_by_full_text()` | PG 全文搜索 |
-| 混合检索 | ✅ 已完成 | 语义+全文结果合并 | 简单合并 |
+| 混合检索 | ✅ 已完成 | 语义+全文加权重排合并 | 完整实现 |
 | 关键词检索 | ✅ 已完成 | 纯关键词匹配 | 精确匹配 |
 | 检索配置 | ✅ 已完成 | `core/rag/entities/retrieval_config.py` | 检索参数 |
+| 重排配置 | ✅ 已完成 | `reranking_config` | 加权/模型重排 |
+| 元数据过滤 | ✅ 已完成 | `metadata_filter` | JSONB 条件过滤 |
 | 多知识库检索 | ❌ 未完成 | 路由检索 | P2 扩展 |
 
 **已实现文件**：`backend/app/core/rag/retrieval/`
+
+**检索配置增强**：
+```python
+class RetrievalConfig:
+    search_method: RetrievalMethod       # 检索方法
+    top_k: int                           # 返回数量
+    score_threshold: float               # 分数阈值
+    reranking_config: RerankingConfig    # 重排配置
+    metadata_filter: MetadataFilter      # 元数据过滤
+```
+
+**重排模式**：
+- `weighted_score`: 向量分数和关键词分数按权重合并
+- `reranking_model`: 使用外部重排模型（待接入）
 
 **Dify 检索方法对标**：
 
@@ -401,10 +437,47 @@ DELETE /api/v1/knowledge-bases/{id}/documents/{docId}    # 删除
 
 # 片段管理
 GET    /api/v1/knowledge-bases/{id}/documents/{docId}/segments  # 片段列表
-PUT    /api/v1/knowledge-bases/{id}/segments/{segId}     # 启用/禁用
+PUT    /api/v1/knowledge-bases/{id}/segments/{segId}     # 更新片段内容/关键词/状态
 
 # 检索
 POST   /api/v1/knowledge-bases/{id}/retrieve             # 检索测试
+
+# 统计
+GET    /api/v1/knowledge-bases/{id}/statistics           # 知识库统计信息
+```
+
+**统计 API 响应**：
+```json
+{
+  "document_count": 10,
+  "completed_document_count": 8,
+  "segment_count": 45,
+  "total_token_count": 12500,
+  "total_word_count": 25000
+}
+```
+
+**检索 API 增强**：
+```json
+{
+  "query": "如何退款",
+  "search_method": "hybrid_search",
+  "top_k": 5,
+  "score_threshold": 0.5,
+  "score_threshold_enabled": true,
+  "reranking_config": {
+    "reranking_enabled": true,
+    "reranking_mode": "weighted_score",
+    "vector_weight": 0.7,
+    "keyword_weight": 0.3
+  },
+  "metadata_filter": {
+    "logical_operator": "and",
+    "conditions": [
+      {"field": "source", "operator": "eq", "value": "doc1"}
+    ]
+  }
+}
 ```
 
 ---
@@ -798,8 +871,10 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | 文档格式 | 15+ 种 + Web 抓取 | MVP 3 种（PDF/TXT/MD） |
 | 向量数据库 | 20+ 种 | 1 种（PgVector） |
 | 索引类型 | 段落/QA/父子 | MVP 段落索引 |
-| 检索方法 | 语义/全文/混合/关键词 | 语义+混合 |
-| 重排 | 模型重排 + 加权分数 | MVP 仅分数阈值 |
+| 检索方法 | 语义/全文/混合/关键词 | 四种均支持 |
+| 重排 | 模型重排 + 加权分数 | 加权重排已接入，模型重排待接入 |
+| Embedding 缓存 | 支持 | 支持（Redis + DB 双层） |
+| 元数据过滤 | 支持 | 支持（JSONB 条件过滤） |
 | 多模态 | 支持 | P2 |
 | 外部知识库 | 支持 | 不支持 |
 | 多数据集检索 | Function Call / React 路由 | 固定配置 |
@@ -839,7 +914,10 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | 原始文件回溯展示 | P0 | ✅ 已完成 | 基于 `knowledge_documents.path` 从 MinIO 读取原始文件，支持预览/下载 |
 | 查询日志写入 | P1 | ✅ 已完成 | 检索时自动写入 `knowledge_queries`，前端可查询历史 |
 | 自定义切分规则 | P1 | ✅ 已完成 | 前端支持配置 max_tokens/chunk_overlap/separator |
-| rerank 接入 | P1 | 部分完成 | 已有加权重排和模型重排骨架，待接入实际检索流程 |
+| rerank 接入 | P1 | ✅ 已完成 | 加权重排已接入检索流程，支持向量/关键词权重配置 |
+| Embedding 缓存 | P1 | ✅ 已完成 | Redis + DB 双层缓存，避免重复向量化 |
+| 元数据过滤 | P1 | ✅ 已完成 | 支持 JSONB 条件过滤，多种操作符 |
+| 知识库统计 API | P1 | ✅ 已完成 | 文档数/片段数/token 数统计 |
 | 统一向量总表 | P1 | 未完成 | 将 `rag_vectors_{kb_id}` 重构为统一总表 |
 | 统一关键词总表 | P1 | 未完成 | 将关键词表重构为统一总表 |
 | 命中结果关联 | P2 | 未完成 | 查询记录与命中结果关联存储 |

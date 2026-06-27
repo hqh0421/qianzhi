@@ -6,7 +6,9 @@
 
 import asyncio
 
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 from app.libs.logging import get_logger
@@ -15,6 +17,8 @@ logger = get_logger("db")
 
 _engine = None
 _session_maker: async_sessionmaker[AsyncSession] | None = None
+_sync_engine = None
+_sync_session_maker: sessionmaker[Session] | None = None
 
 
 def configure(engine=None):
@@ -67,6 +71,30 @@ async def close_session_safely(session: AsyncSession | None) -> None:
         logger.exception("Session close failed during cleanup")
 
 
+def _configure_sync_session_factory():
+    """配置同步 Session 工厂（供缓存查询等场景使用）。"""
+    global _sync_engine, _sync_session_maker
+    if _sync_engine is None:
+        sync_url = settings.database_url.replace("+asyncpg", "").replace("asyncpg", "psycopg2")
+        _sync_engine = create_engine(
+            sync_url,
+            echo=False,
+            pool_size=5,
+            max_overflow=2,
+            pool_pre_ping=True,
+        )
+        _sync_session_maker = sessionmaker(bind=_sync_engine, expire_on_commit=False)
+
+
+def get_sync_session_maker() -> sessionmaker[Session]:
+    """获取同步 Session 工厂（懒加载）。"""
+    if _sync_session_maker is None:
+        _configure_sync_session_factory()
+    if _sync_session_maker is None:
+        raise RuntimeError("Sync session factory not configured.")
+    return _sync_session_maker
+
+
 class SessionFactory:
     """全局 Session 工厂单例（对标 Dify 的 SessionFactory）。"""
 
@@ -81,6 +109,11 @@ class SessionFactory:
     @staticmethod
     def create_session() -> AsyncSession:
         return get_session_maker()()
+
+    @staticmethod
+    def create_sync_session() -> Session:
+        """创建同步 Session（供缓存查询等场景使用）。"""
+        return get_sync_session_maker()()
 
 
 # 全局单例，应用启动后可直接使用
