@@ -201,6 +201,156 @@ CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_workflow_id ON workflow_step_r
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_node_id ON workflow_step_runs(node_id);
 
 -- ------------------------------------------
+-- 知识库定义表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS knowledge_bases (
+    id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    name                VARCHAR(200)  NOT NULL,
+    description         TEXT          NOT NULL DEFAULT '',
+    embedding_model     VARCHAR(100)  NOT NULL DEFAULT '',
+    embedding_provider  VARCHAR(100)  NOT NULL DEFAULT '',
+    retrieval_config    JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    indexing_technique  VARCHAR(20)   NOT NULL DEFAULT 'high_quality',
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_bases_workspace_id ON knowledge_bases(workspace_id);
+
+-- ------------------------------------------
+-- 知识库文档表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS knowledge_documents (
+    id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    name                VARCHAR(500)  NOT NULL,
+    content             TEXT          NOT NULL DEFAULT '',
+    file_id             VARCHAR(64),
+    path                VARCHAR(1000) NOT NULL DEFAULT '',
+    source_type         VARCHAR(50)   NOT NULL DEFAULT 'manual',
+    status              VARCHAR(20)   NOT NULL DEFAULT 'pending',
+    word_count          INTEGER       NOT NULL DEFAULT 0,
+    token_count         INTEGER       NOT NULL DEFAULT 0,
+    error_message       TEXT          NOT NULL DEFAULT '',
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_documents_knowledge_base_id ON knowledge_documents(knowledge_base_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_documents_workspace_id ON knowledge_documents(workspace_id);
+
+-- ------------------------------------------
+-- 文档片段表（索引后的 chunk）
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS document_segments (
+    id                  VARCHAR(64)   NOT NULL,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    document_id         VARCHAR(64)   NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    content             TEXT          NOT NULL,
+    token_count         INTEGER       NOT NULL DEFAULT 0,
+    keywords            JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    vector_id           VARCHAR(100)  NOT NULL DEFAULT '',
+    hit_count           INTEGER       NOT NULL DEFAULT 0,
+    score               FLOAT,
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    position            INTEGER       NOT NULL DEFAULT 0,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (knowledge_base_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_segments_knowledge ON document_segments(knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_segments_document ON document_segments(document_id);
+CREATE INDEX IF NOT EXISTS idx_segments_workspace ON document_segments(workspace_id);
+
+-- ------------------------------------------
+-- 知识库处理规则表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS knowledge_process_rules (
+    id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    mode                VARCHAR(20)   NOT NULL DEFAULT 'automatic',
+    rules               JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_knowledge_base_id ON knowledge_process_rules(knowledge_base_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_workspace_id ON knowledge_process_rules(workspace_id);
+
+-- ------------------------------------------
+-- 知识库查询记录表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS knowledge_queries (
+    id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    content             TEXT          NOT NULL,
+    source              VARCHAR(50)   NOT NULL DEFAULT 'api',
+    source_app_id       VARCHAR(64),
+    created_by_role     VARCHAR(50)   NOT NULL DEFAULT 'user',
+    created_by          VARCHAR(64)   NOT NULL DEFAULT '',
+    hit_results         JSONB         DEFAULT '[]'::jsonb,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_queries_knowledge_base_id ON knowledge_queries(knowledge_base_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_queries_workspace_id ON knowledge_queries(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_knowledge_queries_created_at ON knowledge_queries(created_at DESC);
+
+-- ------------------------------------------
+-- 统一向量总表（所有知识库共享）
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS rag_vectors (
+    id                  VARCHAR(64) PRIMARY KEY,
+    knowledge_base_id   VARCHAR(64)   NOT NULL,
+    embedding           vector(1024),
+    content             TEXT          NOT NULL,
+    metadata            JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vectors_kb ON rag_vectors(knowledge_base_id);
+CREATE INDEX IF NOT EXISTS idx_vectors_kb_embedding
+    ON rag_vectors USING hnsw (embedding vector_cosine_ops)
+    WHERE knowledge_base_id IS NOT NULL;
+
+-- ------------------------------------------
+-- 统一关键词总表（所有知识库共享）
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS rag_keywords (
+    id                  VARCHAR(64) PRIMARY KEY,
+    knowledge_base_id   VARCHAR(64)   NOT NULL,
+    content             TEXT          NOT NULL,
+    tsv                 tsvector,
+    metadata            JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_keywords_kb ON rag_keywords(knowledge_base_id);
+CREATE INDEX IF NOT EXISTS idx_keywords_tsv ON rag_keywords USING GIN(tsv);
+
+-- ------------------------------------------
+-- Embedding 缓存表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS embedding_caches (
+    model_name          VARCHAR(255)  NOT NULL,
+    hash                VARCHAR(32)   NOT NULL,
+    provider_name       VARCHAR(255)  NOT NULL,
+    embedding           BYTEA,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (model_name, hash, provider_name)
+);
+
+-- ------------------------------------------
 -- 完成
 -- ------------------------------------------
 DO $$
