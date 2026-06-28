@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-  更新时间：2026-06-28（前端完善：查询统计面板、多知识库检索、召回测试增强完成）
+  更新时间：2026-06-28（RAPTOR 递归摘要树索引实现完成）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -57,6 +57,7 @@
 | 35. 检索结果格式化 | P2 | ✅ 已完成 | 85% |
 | 36. 多解析器路由 | P2 | ✅ 已完成 | 80% |
 | 37. 模型重排增强 | P2 | ✅ 已完成 | 85% |
+| 38. RAPTOR 递归摘要 | P2 | ✅ 已完成 | 80% |
 
 ---
 
@@ -1306,8 +1307,8 @@ docs = await router.parse("document.pdf")
 | RP-41 检索结果格式化 | ✅ 已完成 | 结构化输出+引用来源 |
 | RP-42 多解析器路由 | ✅ 已完成 | 按文件类型自动选择 |
 | RP-43 模型重排增强 | ✅ 已完成 | Cohere/Jina/BGE 支持 |
+| RAPTOR | ✅ 已完成 | 递归摘要树索引 |
 | GraphRAG | 未完成 | 知识图谱提取+检索 |
-| RAPTOR | 未完成 | 递归摘要树索引 |
 | 版面分析 | 未完成 | PDF 版面分析 |
 | 表格结构识别 | 未完成 | PDF 表格提取 |
 | OCR 集成 | 未完成 | 图片/PDF OCR 提取 |
@@ -1373,7 +1374,7 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | OCR | 不支持 | 支持 | 不支持 |
 | 表格识别 | 不支持 | 支持 | 不支持 |
 | GraphRAG | 不支持 | 支持 | 不支持 |
-| RAPTOR | 不支持 | 支持 | 不支持 |
+| RAPTOR | 不支持 | 支持 | ✅ 已完成（简化版） |
 | 检索方法 | 语义/全文/混合/关键词 | 语义/全文/混合/图谱 | 语义/全文/混合/关键词 |
 | 重排 | 模型重排 + 加权分数 + 工厂模式 | 加权分数 | 工厂模式+加权重排+模型重排均支持 |
 | 后处理管道 | 完整 | 完整 | 统一管道（去重→重排→过滤→截断） |
@@ -1496,15 +1497,57 @@ RAGFlow 内置 GraphRAG 能力：
 | 图谱检索 | 基于图谱的关系推理检索 | 未实现 | P2 |
 | 查询改写 | LLM 改写查询适配图谱 | 未实现 | P2 |
 
-### 9.4 RAPTOR（递归树文档索引）
+### 9.4 RAPTOR（递归树文档索引）✅ 已完成
 
-RAGFlow 支持 RAPTOR 递归摘要索引：
+RAGFlow 支持 RAPTOR 递归摘要索引，千智已实现简化版：
 
 | 能力 | 说明 | 千智状态 | 优先级 |
 | :--- | :--- | :--- | :--- |
-| 递归摘要 | 对文档块逐层生成摘要 | 未实现 | P2 |
-| 树形索引 | 摘要树构建和检索 | 未实现 | P2 |
-| 长文档优化 | 超长文档的树形检索 | 未实现 | P2 |
+| 递归摘要 | 对文档块逐层生成摘要 | ✅ 已完成 | P2 |
+| 树形索引 | 摘要树构建和检索 | ✅ 已完成 | P2 |
+| 长文档优化 | 超长文档的树形检索 | ✅ 已完成 | P2 |
+
+**已实现文件**：
+- `backend/app/core/rag/raptor/service.py`（RaptorService）
+- `backend/app/core/rag/raptor/__init__.py`（模块导出）
+
+**使用示例**：
+```python
+from app.core.rag.raptor import RaptorService, RaptorConfig
+
+# 创建服务
+service = RaptorService(
+    embedding_fn=embedding_model.encode,
+    llm_fn=llm_model.chat,
+    config=RaptorConfig(max_cluster=32, max_token=512),
+)
+
+# 处理文本块
+result = await service.process(chunks=text_chunks)
+
+# 结果包含：
+# - result.chunks: [(原始文本, 向量), (摘要1, 向量), (摘要2, 向量), ...]
+# - result.layers: [层0(原始), 层1(一级摘要), 层2(二级摘要), ...]
+# - result.summary_count: 生成的摘要数量
+```
+
+**工作原理**：
+```
+原始文本块 → 向量化 → 聚类 (K-Means/AHC) → LLM 生成摘要
+     ↓
+摘要再次向量化 → 聚类 → 生成更高层摘要
+     ↓
+重复直到只剩一个摘要或无法继续
+```
+
+**对标 RAGFlow**：
+| 能力 | RAGFlow | 千智 MVP |
+| :--- | :--- | :--- |
+| 聚类算法 | GMM / AHC | K-Means / AHC |
+| 降维 | UMAP | 不需要（直接聚类） |
+| Psi 树构建 | 支持 | 不支持 |
+| 并行摘要 | 支持 | 支持 |
+| 错误重试 | 支持 | 支持 |
 
 ### 9.5 NLP 基础工具
 
@@ -1557,7 +1600,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 | # | 内容 | 状态 | 说明 | 参考 |
 | :--- | :--- | :--- | :--- | :--- |
 | 11 | GraphRAG | 未完成 | 知识图谱提取+图谱检索 | RAGFlow GraphRAG |
-| 12 | RAPTOR | 未完成 | 递归摘要树索引 | RAGFlow RAPTOR |
+| 12 | RAPTOR | ✅ 已完成 | 递归摘要树索引 | RAGFlow RAPTOR |
 | 13 | 模型重排接入 | ✅ 已完成 | 接入 Cohere/Jina/BGE 等重排模型 | Dify rerank model |
 | 14 | 多模态支持增强 | 未完成 | 图片/音频解析+多模态检索 | RAGFlow picture.py |
 | 15 | OCR 集成 | 未完成 | 图片/PDF 中文字 OCR 提取 | RAGFlow PaddleOCR |
