@@ -18,8 +18,13 @@ from app.schemas.knowledge import (
     KnowledgeBaseStatisticsResponse,
     KnowledgeDocumentListResponse,
     KnowledgeDocumentResponse,
+    QueryLogListResponse,
+    QueryLogResponse,
     RetrieveRequest,
     RetrieveResponse,
+    SegmentationPreviewItem,
+    SegmentationPreviewRequest,
+    SegmentationPreviewResponse,
     UpdateKnowledgeBaseRequest,
     UpdateSegmentRequest,
     UploadDocumentResponse,
@@ -124,6 +129,44 @@ async def get_knowledge_base_statistics(kb_id: str):
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     stats = await service.get_kb_statistics(kb_id, DEFAULT_WORKSPACE_ID)
     return KnowledgeBaseStatisticsResponse(**stats)
+
+
+@router.post("/segmentation/preview", response_model=SegmentationPreviewResponse)
+async def preview_segmentation(req: SegmentationPreviewRequest):
+    """分段效果预览（配置规则后实时预览分段效果，不保存到数据库）。"""
+    segments, total = await service.preview_segmentation(req)
+    return SegmentationPreviewResponse(segments=segments, total_segments=total)
+
+
+def _query_log_to_response(item) -> QueryLogResponse:
+    hit_results = item.hit_results or []
+    return QueryLogResponse(
+        id=item.id,
+        knowledge_base_id=item.knowledge_base_id,
+        content=item.content,
+        source=item.source,
+        hit_count=len(hit_results),
+        created_at=item.created_at.isoformat() if item.created_at else "",
+    )
+
+
+@router.get("/{kb_id}/queries", response_model=QueryLogListResponse)
+async def list_query_logs(
+    kb_id: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """列出知识库的查询日志（含命中结果数）。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    items, total = await service.list_query_logs(kb_id, DEFAULT_WORKSPACE_ID, page, page_size)
+    return QueryLogListResponse(
+        items=[_query_log_to_response(item) for item in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)

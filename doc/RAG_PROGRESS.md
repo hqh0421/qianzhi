@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-更新时间：2026-06-27（Embedding 缓存、混合检索重排、元数据过滤、统计 API 完成）
+更新时间：2026-06-27（统一向量/关键词总表、命中结果关联、分段预览、查询日志 API 完成）
 参考项目：Dify（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -20,16 +20,16 @@
 
 | 模块 | 优先级 | 状态 | 对标完成度 |
 | :--- | :--- | :--- | :--- |
-| 1. 知识库数据模型 | P0 | ✅ 已完成 | 85% |
+| 1. 知识库数据模型 | P0 | ✅ 已完成 | 90% |
 | 2. 文档提取器 | P0 | ✅ 已完成 | 65% |
 | 3. 文本切分器 | P0 | ✅ 已完成 | 55% |
 | 4. 嵌入模型集成 | P0 | ✅ 已完成 | 60% |
-| 5. 向量存储（PgVector） | P0 | ✅ 已完成 | 55% |
-| 6. 关键词检索（PG 全文） | P0 | ✅ 已完成 | 35% |
-| 7. 索引构建管线 | P0 | ✅ 已完成 | 55% |
-| 8. 检索服务 | P0 | ✅ 已完成 | 80% |
+| 5. 向量存储（PgVector） | P0 | ✅ 已完成 | 75% |
+| 6. 关键词检索（PG 全文） | P0 | ✅ 已完成 | 65% |
+| 7. 索引构建管线 | P0 | ✅ 已完成 | 60% |
+| 8. 检索服务 | P0 | ✅ 已完成 | 85% |
 | 9. 数据后处理（重排/过滤） | P1 | ✅ 已完成 | 80% |
-| 10. 知识库管理 API | P0 | ✅ 已完成 | 85% |
+| 10. 知识库管理 API | P0 | ✅ 已完成 | 90% |
 | 11. 知识库检索节点 | P0 | ✅ 已完成 | 55% |
 | 12. 前端知识库管理 | P1 | ✅ 已完成 | 70% |
 | 13. 前端检索测试界面 | P1 | ✅ 已完成 | 50% |
@@ -37,11 +37,16 @@
 | 15. 多模态支持 | P2 | ✅ 已完成 | 50% |
 | 16. 重排模型集成 | P2 | ✅ 已完成 | 65% |
 | 17. 原始文件预览/下载 | P0 | ✅ 已完成 | 80% |
-| 18. 查询日志记录 | P1 | ✅ 已完成 | 70% |
+| 18. 查询日志记录 | P1 | ✅ 已完成 | 85% |
 | 19. 处理规则配置 | P1 | ✅ 已完成 | 60% |
 | 20. Embedding 缓存 | P1 | ✅ 已完成 | 70% |
-| 21. 元数据过滤 | P1 | ✅ 已完成 | 60% |
+| 21. 元数据过滤 | P1 | ✅ 已完成 | 70% |
 | 22. 知识库统计 API | P1 | ✅ 已完成 | 80% |
+| 23. 统一向量总表 | P1 | ✅ 已完成 | 85% |
+| 24. 统一关键词总表 | P1 | ✅ 已完成 | 85% |
+| 25. 命中结果关联存储 | P1 | ✅ 已完成 | 75% |
+| 26. 分段效果预览 API | P1 | ✅ 已完成 | 80% |
+| 27. 查询日志列表 API | P1 | ✅ 已完成 | 85% |
 
 ---
 
@@ -222,6 +227,7 @@ class ProcessingRule(BaseModel):
 | :--- | :--- | :--- | :--- |
 | BaseVectorStore 抽象基类 | ✅ 已完成 | `core/rag/datasource/vdb/vector_base.py` | 向量存储接口 |
 | PgVectorStore 实现 | ✅ 已完成 | PostgreSQL + pgvector | 余弦相似度搜索 |
+| 统一向量总表 | ✅ 已完成 | `rag_vectors` 单表 + kb_id 隔离 | 替代按 KB 建表方案 |
 | 向量创建 | ✅ 已完成 | `create()` | 批量创建向量 |
 | 向量添加 | ✅ 已完成 | `add_texts()` | 添加新向量 |
 | 向量相似度搜索 | ✅ 已完成 | `search_by_vector()` | 余弦相似度 |
@@ -232,10 +238,10 @@ class ProcessingRule(BaseModel):
 
 **已实现文件**：`backend/app/core/rag/vector_store/`
 
-**元数据过滤支持**：
-- 操作符：eq, ne, in, not_in, contains, gt, lt, gte, lte
-- 逻辑组合：AND / OR
-- SQL 生成：自动构建 PostgreSQL JSONB 查询条件
+**统一总表架构**：
+- 所有知识库共享 `rag_vectors` 单表，通过 `knowledge_base_id` 字段隔离
+- 统一 HNSW 索引，支持跨库全局向量检索
+- 删除知识库时仅删除该库的向量数据，不影响其他库
 
 **PgVector 依赖**：
 
@@ -264,11 +270,16 @@ pip install pgvector psycopg2-binary
 | :--- | :--- | :--- | :--- |
 | BaseKeywordStore 抽象基类 | ✅ 已完成 | `core/rag/datasource/keyword/keyword_base.py` | 关键词检索接口 |
 | PG 全文检索实现 | ✅ 已完成 | `core/rag/datasource/keyword/jieba/` | tsvector + tsquery |
+| 统一关键词总表 | ✅ 已完成 | `rag_keywords` 单表 + kb_id 隔离 | 替代按 KB 建表方案 |
 | 关键词索引构建 | ✅ 已完成 | `add_texts()` | 构建倒排索引 |
 | 关键词搜索 | ✅ 已完成 | `search()` | 全文匹配 |
 | 关键词删除 | ✅ 已完成 | `delete_by_ids()` | 清理索引 |
 
 **已实现文件**：`backend/app/core/rag/keyword/`
+
+**统一总表架构**：
+- 所有知识库共享 `rag_keywords` 单表，通过 `knowledge_base_id` 字段隔离
+- 统一 GIN 索引，支持跨库全局关键词检索
 
 **PG 全文检索方案**：
 
@@ -444,6 +455,12 @@ POST   /api/v1/knowledge-bases/{id}/retrieve             # 检索测试
 
 # 统计
 GET    /api/v1/knowledge-bases/{id}/statistics           # 知识库统计信息
+
+# 分段预览
+POST   /api/v1/knowledge-bases/segmentation/preview      # 分段效果预览
+
+# 查询日志
+GET    /api/v1/knowledge-bases/{id}/queries              # 查询日志列表
 ```
 
 **统计 API 响应**：
@@ -870,6 +887,7 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | :--- | :--- | :--- |
 | 文档格式 | 15+ 种 + Web 抓取 | MVP 3 种（PDF/TXT/MD） |
 | 向量数据库 | 20+ 种 | 1 种（PgVector） |
+| 向量表架构 | 统一总表 | 统一总表（已完成） |
 | 索引类型 | 段落/QA/父子 | MVP 段落索引 |
 | 检索方法 | 语义/全文/混合/关键词 | 四种均支持 |
 | 重排 | 模型重排 + 加权分数 | 加权重排已接入，模型重排待接入 |
@@ -878,6 +896,8 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | 多模态 | 支持 | P2 |
 | 外部知识库 | 支持 | 不支持 |
 | 多数据集检索 | Function Call / React 路由 | 固定配置 |
+| 分段预览 | 支持 | 支持（预览 API） |
+| 查询日志 | 完整 | 基础（含命中关联） |
 | 前端管理 | 完整知识库工作台 | 简化版管理 |
 | 异步索引 | 完整 Celery 任务体系 | 基础 Celery 任务 |
 
@@ -918,8 +938,11 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | Embedding 缓存 | P1 | ✅ 已完成 | Redis + DB 双层缓存，避免重复向量化 |
 | 元数据过滤 | P1 | ✅ 已完成 | 支持 JSONB 条件过滤，多种操作符 |
 | 知识库统计 API | P1 | ✅ 已完成 | 文档数/片段数/token 数统计 |
-| 统一向量总表 | P1 | 未完成 | 将 `rag_vectors_{kb_id}` 重构为统一总表 |
-| 统一关键词总表 | P1 | 未完成 | 将关键词表重构为统一总表 |
-| 命中结果关联 | P2 | 未完成 | 查询记录与命中结果关联存储 |
+| 统一向量总表 | P1 | ✅ 已完成 | 所有 KB 共享 `rag_vectors` 单表 + kb_id 隔离 |
+| 统一关键词总表 | P1 | ✅ 已完成 | 所有 KB 共享 `rag_keywords` 单表 + kb_id 隔离 |
+| 命中结果关联 | P1 | ✅ 已完成 | 查询记录存储命中 segment_id + score |
+| 分段效果预览 | P1 | ✅ 已完成 | 配置规则后实时预览分段效果 |
+| 查询日志列表 API | P1 | ✅ 已完成 | GET /{kb_id}/queries 分页查询日志 |
 | 查询统计面板 | P2 | 未完成 | 查询次数/热门查询/命中统计 |
-| 分段效果预览 | P2 | 未完成 | 配置规则后实时预览分段效果 |
+| 多知识库检索 | P2 | 未完成 | Function Call / React 路由 |
+| 多模态支持 | P2 | 未完成 | 图片/音频解析 |

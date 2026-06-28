@@ -1,4 +1,8 @@
-"""PgVector vector store implementation."""
+"""PgVector 统一向量存储。
+
+所有知识库共享同一张向量总表，通过 knowledge_base_id 隔离数据。
+相比每张知识库一张独立表的方案，统一总表更利于全局管理和统计。
+"""
 
 import json
 import re
@@ -13,14 +17,21 @@ from app.libs.logging import get_logger
 
 logger = get_logger("rag.vector_store")
 
+# 统一向量总表名
+UNIFIED_TABLE = "rag_vectors"
+
 
 class PgVectorStore(BaseVectorStore):
-    """Vector store backed by PostgreSQL + pgvector."""
+    """基于 PostgreSQL + pgvector 的统一向量存储。
+
+    所有知识库共享 rag_vectors 总表，通过 knowledge_base_id 字段隔离。
+    collection_name 参数对应 knowledge_base_id。
+    """
 
     def __init__(self, collection_name: str, dimension: int = 1536):
         super().__init__(collection_name)
         self.dimension = dimension
-        self.table_name = f"rag_vectors_{collection_name.lower().replace('-', '_')}"
+        self.table_name = UNIFIED_TABLE
 
     async def _ensure_extension(self) -> None:
         async with session_factory.create_session() as session:
@@ -28,6 +39,7 @@ class PgVectorStore(BaseVectorStore):
             await session.commit()
 
     async def _get_existing_dimension(self) -> int | None:
+        """查询现有表的向量维度。"""
         async with session_factory.create_session() as session:
             result = await session.execute(
                 text(
@@ -55,27 +67,44 @@ class PgVectorStore(BaseVectorStore):
 
     async def _get_row_count(self) -> int:
         async with session_factory.create_session() as session:
-            result = await session.execute(text(f"SELECT COUNT(*) FROM {self.table_name}"))
+            result = await session.execute(
+                text(f"SELECT COUNT(*) FROM {self.table_name} WHERE knowledge_base_id = :kb_id"),
+                {"kb_id": self.collection_name},
+            )
             return int(result.scalar_one())
 
     async def _create_table(self) -> None:
+        """创建统一向量总表（如果不存在）。"""
         stmts = [
-            f"CREATE TABLE IF NOT EXISTS {self.table_name} ("
-            f"id VARCHAR(64) PRIMARY KEY, "
-            f"collection VARCHAR(100) NOT NULL, "
-            f"embedding vector({self.dimension}), "
-            f"content TEXT NOT NULL, "
-            f"metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb, "
-            f"created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
-            f")",
-            f"CREATE INDEX IF NOT EXISTS idx_{self.table_name}_collection ON {self.table_name}(collection)",
+            f"""
+            CREATE TABLE IF NOT EXISTS {self.table_name} (
+                id VARCHAR(64) PRIMARY KEY,
+                knowledge_base_id VARCHAR(64) NOT NULL,
+                embedding vector({self.dimension}),
+                content TEXT NOT NULL,
+                metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """,
+            f"""
+            CREATE INDEX IF NOT EXISTS idx_vectors_kb
+            ON {self.table_name}(knowledge_base_id)
+            """,
+            f"""
+            CREATE INDEX IF NOT EXISTS idx_vectors_kb_embedding
+            ON {self.table_name} USING hnsw (embedding vector_cosine_ops)
+            WHERE knowledge_base_id IS NOT NULL
+            """,
         ]
         async with session_factory.create_session() as session:
             for sql in stmts:
                 await session.execute(text(sql))
             await session.commit()
 
+        logger.info("Unified vector table %s created", self.table_name)
+
     async def _recreate_table(self, dimension: int) -> None:
+        """重建表（仅在空表且维度不一致时执行）。"""
         async with session_factory.create_session() as session:
             await session.execute(text(f"DROP TABLE IF EXISTS {self.table_name}"))
             await session.commit()
@@ -83,6 +112,7 @@ class PgVectorStore(BaseVectorStore):
         await self._create_table()
 
     async def _ensure_table(self, dimension_override: int | None = None) -> None:
+        """确保表和索引存在，维度兼容。"""
         await self._ensure_extension()
         if dimension_override is not None:
             self.dimension = dimension_override
@@ -95,7 +125,11 @@ class PgVectorStore(BaseVectorStore):
         if existing_dimension == self.dimension:
             return
 
-        row_count = await self._get_row_count()
+        # 仅当表为空时才允许变更维度
+        async with session_factory.create_session() as session:
+            result = await session.execute(text(f"SELECT COUNT(*) FROM {self.table_name}"))
+            row_count = int(result.scalar_one())
+
         if row_count == 0:
             logger.warning(
                 "Recreating empty vector table %s with dimension %d (was %d)",
@@ -111,11 +145,13 @@ class PgVectorStore(BaseVectorStore):
         )
 
     async def create(self, documents: list[Document], embeddings: list[list[float]]) -> list[str]:
+        """批量创建向量。"""
         dimension = len(embeddings[0]) if embeddings else self.dimension
         await self._ensure_table(dimension_override=dimension)
         return await self.add_texts(documents, embeddings)
 
     async def add_texts(self, documents: list[Document], embeddings: list[list[float]]) -> list[str]:
+        """批量添加文本向量到总表。"""
         dimension = len(embeddings[0]) if embeddings else self.dimension
         await self._ensure_table(dimension_override=dimension)
 
@@ -128,8 +164,10 @@ class PgVectorStore(BaseVectorStore):
                 await session.execute(
                     text(
                         f"""
-                        INSERT INTO {self.table_name} (id, collection, embedding, content, metadata)
-                        VALUES (:id, :collection, CAST(:embedding AS vector), :content, :metadata)
+                        INSERT INTO {self.table_name}
+                            (id, knowledge_base_id, embedding, content, metadata)
+                        VALUES
+                            (:id, :kb_id, CAST(:embedding AS vector), :content, :metadata)
                         ON CONFLICT (id) DO UPDATE SET
                             content = EXCLUDED.content,
                             metadata = EXCLUDED.metadata,
@@ -138,7 +176,7 @@ class PgVectorStore(BaseVectorStore):
                     ),
                     {
                         "id": doc_id,
-                        "collection": self.collection_name,
+                        "kb_id": self.collection_name,
                         "embedding": str(embedding),
                         "content": doc.page_content,
                         "metadata": json.dumps(doc.metadata),
@@ -146,7 +184,7 @@ class PgVectorStore(BaseVectorStore):
                 )
             await session.commit()
 
-        logger.info("Added %d vectors to %s", len(doc_ids), self.collection_name)
+        logger.info("Added %d vectors to knowledge base %s", len(doc_ids), self.collection_name)
         return doc_ids
 
     async def search_by_vector(
@@ -172,8 +210,8 @@ class PgVectorStore(BaseVectorStore):
         dimension = len(query_vector) if query_vector else self.dimension
         await self._ensure_table(dimension_override=dimension)
 
-        where_clause = "WHERE collection = :collection"
-        params: dict = {"query_vector": str(query_vector), "collection": self.collection_name, "top_k": top_k}
+        where_clause = "WHERE knowledge_base_id = :kb_id"
+        params: dict = {"query_vector": str(query_vector), "kb_id": self.collection_name, "top_k": top_k}
 
         # 构建元数据过滤 SQL
         if metadata_filter:
@@ -252,14 +290,12 @@ class PgVectorStore(BaseVectorStore):
                 sql_parts.append(f"(metadata->>'{field}' IS NULL OR metadata->>'{field}' != :{param_name})")
                 params[param_name] = str(value)
             elif op == "in":
-                # value 应该是列表
                 params[param_name] = [str(v) for v in value]
                 sql_parts.append(f"metadata->>'{field}' = ANY(:{param_name})")
             elif op == "not_in":
                 params[param_name] = [str(v) for v in value]
                 sql_parts.append(f"(metadata->>'{field}' IS NULL OR metadata->>'{field}' != ALL(:{param_name}))")
             elif op == "contains":
-                # JSONB 包含操作
                 params[param_name] = json.dumps({field: value})
                 sql_parts.append(f"metadata @> :{param_name}")
             elif op in ("gt", "lt", "gte", "lte"):
@@ -273,22 +309,31 @@ class PgVectorStore(BaseVectorStore):
         return f"({f' {logical_op} '.join(sql_parts)})"
 
     async def delete_by_ids(self, ids: list[str]) -> None:
+        """按 ID 删除向量（同时校验 knowledge_base_id）。"""
         if not ids:
             return
 
         async with session_factory.create_session() as session:
             await session.execute(
-                text(f"DELETE FROM {self.table_name} WHERE id = ANY(:ids) AND collection = :collection"),
-                {"ids": ids, "collection": self.collection_name},
+                text(
+                    f"DELETE FROM {self.table_name}"
+                    " WHERE id = ANY(:ids) AND knowledge_base_id = :kb_id"
+                ),
+                {"ids": ids, "kb_id": self.collection_name},
             )
             await session.commit()
 
     async def delete_collection(self) -> None:
+        """删除指定知识库的所有向量。"""
         async with session_factory.create_session() as session:
-            await session.execute(text(f"DELETE FROM {self.table_name} WHERE collection = :collection"), {"collection": self.collection_name})
+            await session.execute(
+                text(f"DELETE FROM {self.table_name} WHERE knowledge_base_id = :kb_id"),
+                {"kb_id": self.collection_name},
+            )
             await session.commit()
 
     async def drop_table(self) -> None:
+        """删除整个向量总表（谨慎使用，会删除所有知识库的向量数据）。"""
         async with session_factory.create_session() as session:
             await session.execute(text(f"DROP TABLE IF EXISTS {self.table_name}"))
             await session.commit()

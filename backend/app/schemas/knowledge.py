@@ -54,6 +54,49 @@ class KnowledgeBaseStatisticsResponse(BaseModel):
     total_word_count: int = Field(description="总字数")
 
 
+# ── Segmentation Preview ─────────────────────────────────────────────
+
+class SegmentationPreviewRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500000, description="要预览的文本内容")
+    mode: str = Field(default="automatic", description="automatic / custom")
+    rules: dict | None = Field(default=None, description="自定义分段规则")
+
+
+class SegmentationPreviewItem(BaseModel):
+    content: str = Field(description="分段内容")
+    char_count: int = Field(description="字符数")
+    word_count: int = Field(description="词数")
+    token_count: int = Field(description="token 数")
+    index: int = Field(description="分段序号")
+
+
+class SegmentationPreviewResponse(BaseModel):
+    segments: list[SegmentationPreviewItem] = Field(description="分段结果")
+    total_segments: int = Field(description="分段总数")
+
+
+# ── Query Log ─────────────────────────────────────────────────────────
+
+class QueryLogResponse(BaseModel):
+    """查询日志记录。"""
+
+    id: str
+    knowledge_base_id: str
+    content: str = Field(description="查询内容")
+    source: str = Field(description="来源：api/explorer/workflow/test")
+    hit_count: int = Field(description="命中结果数")
+    created_at: str = Field(description="查询时间")
+
+
+class QueryLogListResponse(BaseModel):
+    """查询日志列表。"""
+
+    items: list[QueryLogResponse]
+    total: int
+    page: int
+    page_size: int
+
+
 # ── KnowledgeDocument ─────────────────────────────────────────────────
 
 class CreateManualDocumentRequest(BaseModel):

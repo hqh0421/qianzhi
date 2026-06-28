@@ -1,4 +1,8 @@
-"""PostgreSQL 全文检索实现（基于 tsvector/tsquery）。"""
+"""PostgreSQL 统一关键词索引存储。
+
+所有知识库共享同一张关键词总表，通过 knowledge_base_id 隔离数据。
+使用 PostgreSQL tsvector/tsquery 实现全文检索。
+"""
 
 import json
 import uuid
@@ -12,42 +16,43 @@ from app.libs.logging import get_logger
 
 logger = get_logger("rag.keyword")
 
-_CREATE_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS {table} (
-    id VARCHAR(64) PRIMARY KEY,
-    collection VARCHAR(100) NOT NULL,
-    content TEXT NOT NULL,
-    tsv tsvector,
-    metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_{table}_collection ON {table}(collection);
-CREATE INDEX IF NOT EXISTS idx_{table}_tsv ON {table} USING GIN(tsv);
-"""
+# 统一关键词总表名
+UNIFIED_KEYWORD_TABLE = "rag_keywords"
 
 
 class PgKeywordStore(BaseKeywordStore):
-    """基于 PostgreSQL 全文检索的关键词存储。"""
+    """基于 PostgreSQL 全文检索的统一关键词存储。
+
+    所有知识库共享 rag_keywords 总表，通过 knowledge_base_id 字段隔离。
+    collection_name 参数对应 knowledge_base_id。
+    """
 
     def __init__(self, collection_name: str, language: str = "simple"):
         super().__init__(collection_name)
         self.language = language
-        self.table_name = f"rag_keywords_{collection_name.lower().replace('-', '_')}"
+        self.table_name = UNIFIED_KEYWORD_TABLE
 
     async def _ensure_table(self) -> None:
-        """确保关键词表存在（逐条执行 SQL，asyncpg 不支持多语句）。"""
-        table = self.table_name
+        """确保统一关键词总表存在。"""
         stmts = [
-            f"CREATE TABLE IF NOT EXISTS {table} ("
-            f"id VARCHAR(64) PRIMARY KEY, "
-            f"collection VARCHAR(100) NOT NULL, "
-            f"content TEXT NOT NULL, "
-            f"tsv tsvector, "
-            f"metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb, "
-            f"created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
-            f")",
-            f"CREATE INDEX IF NOT EXISTS idx_{table}_collection ON {table}(collection)",
-            f"CREATE INDEX IF NOT EXISTS idx_{table}_tsv ON {table} USING GIN(tsv)",
+            f"""
+            CREATE TABLE IF NOT EXISTS {self.table_name} (
+                id VARCHAR(64) PRIMARY KEY,
+                knowledge_base_id VARCHAR(64) NOT NULL,
+                content TEXT NOT NULL,
+                tsv tsvector,
+                metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """,
+            f"""
+            CREATE INDEX IF NOT EXISTS idx_keywords_kb
+            ON {self.table_name}(knowledge_base_id)
+            """,
+            f"""
+            CREATE INDEX IF NOT EXISTS idx_keywords_tsv
+            ON {self.table_name} USING GIN(tsv)
+            """,
         ]
         async with session_factory.create_session() as session:
             for sql in stmts:
@@ -55,7 +60,7 @@ class PgKeywordStore(BaseKeywordStore):
             await session.commit()
 
     async def add_texts(self, documents: list[Document]) -> list[str]:
-        """添加文本到关键词索引。"""
+        """添加文本到统一关键词索引。"""
         await self._ensure_table()
 
         doc_ids = []
@@ -67,10 +72,12 @@ class PgKeywordStore(BaseKeywordStore):
                 await session.execute(
                     text(
                         f"""
-                        INSERT INTO {self.table_name} (id, collection, content, tsv, metadata)
-                        VALUES (:id, :collection, :content,
-                                to_tsvector('{self.language}', :content),
-                                :metadata)
+                        INSERT INTO {self.table_name}
+                            (id, knowledge_base_id, content, tsv, metadata)
+                        VALUES
+                            (:id, :kb_id, :content,
+                             to_tsvector('{self.language}', :content),
+                             :metadata)
                         ON CONFLICT (id) DO UPDATE SET
                             content = EXCLUDED.content,
                             tsv = to_tsvector('{self.language}', EXCLUDED.content),
@@ -79,21 +86,21 @@ class PgKeywordStore(BaseKeywordStore):
                     ),
                     {
                         "id": doc_id,
-                        "collection": self.collection_name,
+                        "kb_id": self.collection_name,
                         "content": doc.page_content,
                         "metadata": json.dumps(doc.metadata),
                     },
                 )
             await session.commit()
 
-        logger.info("Added %d keyword entries to %s", len(doc_ids), self.collection_name)
+        logger.info("Added %d keyword entries to knowledge base %s", len(doc_ids), self.collection_name)
         return doc_ids
 
     async def search(self, query: str, top_k: int = 5) -> list[Document]:
-        """全文检索。"""
+        """全文检索（仅限当前知识库）。"""
         await self._ensure_table()
 
-        # 将查询转换为 tsquery 格式
+        # 将查询转为 tsquery 格式：空格分隔的词用 AND 连接
         tsquery = " & ".join(query.split())
 
         async with session_factory.create_session() as session:
@@ -103,7 +110,7 @@ class PgKeywordStore(BaseKeywordStore):
                     SELECT id, content, metadata,
                            ts_rank(tsv, to_tsquery('{self.language}', :tsquery)) AS score
                     FROM {self.table_name}
-                    WHERE collection = :collection
+                    WHERE knowledge_base_id = :kb_id
                       AND tsv @@ to_tsquery('{self.language}', :tsquery)
                     ORDER BY ts_rank(tsv, to_tsquery('{self.language}', :tsquery)) DESC
                     LIMIT :top_k
@@ -111,7 +118,7 @@ class PgKeywordStore(BaseKeywordStore):
                 ),
                 {
                     "tsquery": tsquery,
-                    "collection": self.collection_name,
+                    "kb_id": self.collection_name,
                     "top_k": top_k,
                 },
             )
@@ -128,21 +135,31 @@ class PgKeywordStore(BaseKeywordStore):
         return documents
 
     async def delete_by_ids(self, ids: list[str]) -> None:
-        """按 ID 删除。"""
+        """按 ID 删除（同时校验 knowledge_base_id）。"""
         if not ids:
             return
 
         async with session_factory.create_session() as session:
             await session.execute(
                 text(
-                    f"DELETE FROM {self.table_name} WHERE id = ANY(:ids) AND collection = :collection"
+                    f"DELETE FROM {self.table_name}"
+                    " WHERE id = ANY(:ids) AND knowledge_base_id = :kb_id"
                 ),
-                {"ids": ids, "collection": self.collection_name},
+                {"ids": ids, "kb_id": self.collection_name},
+            )
+            await session.commit()
+
+    async def delete_collection(self) -> None:
+        """删除指定知识库的所有关键词数据。"""
+        async with session_factory.create_session() as session:
+            await session.execute(
+                text(f"DELETE FROM {self.table_name} WHERE knowledge_base_id = :kb_id"),
+                {"kb_id": self.collection_name},
             )
             await session.commit()
 
     async def drop_table(self) -> None:
-        """删除当前知识库对应的关键词表。"""
+        """删除整个关键词总表（谨慎使用）。"""
         async with session_factory.create_session() as session:
             await session.execute(text(f"DROP TABLE IF EXISTS {self.table_name}"))
             await session.commit()

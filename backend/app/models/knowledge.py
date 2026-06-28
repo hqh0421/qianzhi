@@ -137,3 +137,4 @@ class KnowledgeQuery(TimestampMixin, Base):
     source_app_id: Mapped[str] = mapped_column(String(64), nullable=True)
     created_by_role: Mapped[str] = mapped_column(String(50), default="user")
     created_by: Mapped[str] = mapped_column(String(64), default="")
+    hit_results: Mapped[list] = mapped_column(JSONB, default=list, nullable=True)  # 命中结果（segment_id + score）

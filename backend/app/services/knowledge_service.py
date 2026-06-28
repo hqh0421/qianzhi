@@ -200,6 +200,12 @@ class KnowledgeService:
             repo = KnowledgeRepository(session)
             return await repo.get_kb_statistics(kb_id, workspace_id)
 
+    async def list_query_logs(self, kb_id: str, workspace_id: str, page: int = 1, page_size: int = 20) -> tuple:
+        """列出知识库的查询日志。"""
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            return await repo.list_query_logs(kb_id, workspace_id, page, page_size)
+
     async def update_kb(self, kb_id: str, workspace_id: str, **kwargs) -> KnowledgeBase | None:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
@@ -239,16 +245,17 @@ class KnowledgeService:
             await session.commit()
 
             if result:
+                # 统一总表模式下：删除指定知识库的向量/关键词数据，而非删除整表
                 vector_store = PgVectorStore(collection_name=kb_id)
                 keyword_store = PgKeywordStore(collection_name=kb_id)
                 try:
-                    await vector_store.drop_table()
+                    await vector_store.delete_collection()
                 except Exception as exc:
-                    logger.warning("Failed to drop vector table for knowledge base %s: %s", kb_id, exc)
+                    logger.warning("Failed to delete vectors for knowledge base %s: %s", kb_id, exc)
                 try:
-                    await keyword_store.drop_table()
+                    await keyword_store.delete_collection()
                 except Exception as exc:
-                    logger.warning("Failed to drop keyword table for knowledge base %s: %s", kb_id, exc)
+                    logger.warning("Failed to delete keywords for knowledge base %s: %s", kb_id, exc)
             return result
 
     async def upload_document(
@@ -583,7 +590,17 @@ class KnowledgeService:
             for doc in documents
         ]
 
-        # 记录查询日志（对标 Dify DatasetQuery）
+        # 构建命中结果（segment_id + score）
+        hit_results = []
+        for doc in documents:
+            hit_results.append({
+                "segment_id": doc.metadata.get("segment_id", ""),
+                "document_id": doc.metadata.get("document_id", ""),
+                "score": doc.metadata.get("score", 0.0),
+                "content_preview": doc.page_content[:200],
+            })
+
+        # 记录查询日志（含命中结果关联）
         try:
             import uuid
             from app.models.knowledge import KnowledgeQuery
@@ -595,6 +612,7 @@ class KnowledgeService:
                 workspace_id=workspace_id,
                 content=req.query,
                 source="test",  # 前端测试检索
+                hit_results=hit_results,
             )
             async with session_factory.create_session() as session:
                 session.add(query_record)
@@ -603,3 +621,57 @@ class KnowledgeService:
             logger.warning("Failed to record query: %s", exc)
 
         return RetrieveResponse(query=req.query, results=results, total=len(results))
+
+    async def preview_segmentation(self, req) -> tuple:
+        """分段效果预览。
+
+        根据给定的文本和处理规则，实时预览分段效果，不保存到数据库。
+        """
+        from app.core.rag.splitter.text_splitter import TextSplitter
+
+        # 构建分段配置
+        if req.mode == "custom" and req.rules:
+            rules = ProcessingRule.model_validate(req.rules)
+            segmentation_config = SegmentationConfig(
+                mode="custom",
+                parent_mode=rules.parent_mode,
+                rules=rules,
+            )
+        else:
+            segmentation_config = SegmentationConfig(
+                mode="automatic",
+                parent_mode="paragraph",
+                rules=ProcessingRule(
+                    parent_mode="paragraph",
+                    rules={
+                        "segmentation_type": "automatic",
+                        "max_tokens": 500,
+                        "chunk_overlap": 50,
+                    },
+                ),
+            )
+
+        # 获取切分器
+        text_splitter = TextSplitter.get_splitter(segmentation_config)
+
+        # 执行切分（不保存）
+        documents = text_splitter.split_documents([Document(page_content=req.text)])
+
+        # 构建预览结果
+        from app.schemas.knowledge import SegmentationPreviewItem
+
+        segments = []
+        for i, doc in enumerate(documents):
+            content = doc.page_content
+            char_count = len(content)
+            word_count = len(content.split())
+            token_count = text_splitter._num_tokens_from_string(content)
+            segments.append(SegmentationPreviewItem(
+                content=content,
+                char_count=char_count,
+                word_count=word_count,
+                token_count=token_count,
+                index=i + 1,
+            ))
+
+        return segments, len(segments)

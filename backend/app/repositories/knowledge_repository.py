@@ -371,3 +371,43 @@ class KnowledgeRepository:
             "total_token_count": total_token_count,
             "total_word_count": total_word_count,
         }
+
+    async def list_query_logs(
+        self,
+        knowledge_base_id: str,
+        workspace_id: str,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list, int]:
+        """列出知识库的查询日志。"""
+        from app.models.knowledge import KnowledgeQuery
+
+        offset = (page - 1) * page_size
+
+        # 总数
+        count_stmt = (
+            select(func.count())
+            .select_from(KnowledgeQuery)
+            .where(
+                KnowledgeQuery.knowledge_base_id == knowledge_base_id,
+                KnowledgeQuery.workspace_id == workspace_id,
+            )
+        )
+        count_result = await self.session.execute(count_stmt)
+        total = count_result.scalar() or 0
+
+        # 列表
+        list_stmt = (
+            select(KnowledgeQuery)
+            .where(
+                KnowledgeQuery.knowledge_base_id == knowledge_base_id,
+                KnowledgeQuery.workspace_id == workspace_id,
+            )
+            .order_by(KnowledgeQuery.created_at.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+        result = await self.session.execute(list_stmt)
+        items = list(result.scalars().all())
+
+        return items, total
