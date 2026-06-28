@@ -75,13 +75,18 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         **kwargs: Any,
     ) -> list[str]:
         """加载到向量/关键词存储。"""
-        # 1. 生成 doc_id 和 hash
+        # 1. 生成 doc_id 和 hash，设置 segment_id 和 document_id
         for doc in documents:
             if "doc_id" not in doc.metadata:
                 doc.metadata["doc_id"] = str(uuid.uuid4())
             if "doc_hash" not in doc.metadata:
                 import hashlib
                 doc.metadata["doc_hash"] = hashlib.md5(doc.page_content.encode()).hexdigest()
+
+            # 设置 segment_id 和 document_id（用于查询日志关联）
+            doc.metadata["segment_id"] = doc.metadata["doc_id"]
+            doc.metadata["document_id"] = doc.metadata.get("source", "")
+            doc.metadata["document_name"] = doc.metadata.get("source", "")
 
         doc_ids = [doc.metadata["doc_id"] for doc in documents]
 

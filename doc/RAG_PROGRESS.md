@@ -1,7 +1,7 @@
 # 千智 RAG 开发进度台账
 
-更新时间：2026-06-27（统一向量/关键词总表、命中结果关联、分段预览、查询日志 API 完成）
-参考项目：Dify（GitHub）
+  更新时间：2026-06-28（前端完善：查询统计面板、多知识库检索、召回测试增强完成）
+参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
 
@@ -26,27 +26,37 @@
 | 4. 嵌入模型集成 | P0 | ✅ 已完成 | 60% |
 | 5. 向量存储（PgVector） | P0 | ✅ 已完成 | 75% |
 | 6. 关键词检索（PG 全文） | P0 | ✅ 已完成 | 65% |
-| 7. 索引构建管线 | P0 | ✅ 已完成 | 60% |
+| 7. 索引构建管线 | P0 | ✅ 已完成 | 70% |
 | 8. 检索服务 | P0 | ✅ 已完成 | 85% |
-| 9. 数据后处理（重排/过滤） | P1 | ✅ 已完成 | 80% |
+| 9. 数据后处理（重排/过滤） | P1 | ✅ 已完成 | 85% |
 | 10. 知识库管理 API | P0 | ✅ 已完成 | 90% |
 | 11. 知识库检索节点 | P0 | ✅ 已完成 | 55% |
 | 12. 前端知识库管理 | P1 | ✅ 已完成 | 70% |
 | 13. 前端检索测试界面 | P1 | ✅ 已完成 | 50% |
 | 14. 异步索引任务 | P1 | ✅ 已完成 | 50% |
 | 15. 多模态支持 | P2 | ✅ 已完成 | 50% |
-| 16. 重排模型集成 | P2 | ✅ 已完成 | 65% |
+| 16. 重排模型集成 | P2 | ✅ 已完成 | 75% |
 | 17. 原始文件预览/下载 | P0 | ✅ 已完成 | 80% |
-| 18. 查询日志记录 | P1 | ✅ 已完成 | 85% |
-| 19. 处理规则配置 | P1 | ✅ 已完成 | 60% |
-| 20. Embedding 缓存 | P1 | ✅ 已完成 | 70% |
-| 21. 元数据过滤 | P1 | ✅ 已完成 | 70% |
-| 22. 知识库统计 API | P1 | ✅ 已完成 | 80% |
-| 23. 统一向量总表 | P1 | ✅ 已完成 | 85% |
-| 24. 统一关键词总表 | P1 | ✅ 已完成 | 85% |
-| 25. 命中结果关联存储 | P1 | ✅ 已完成 | 75% |
-| 26. 分段效果预览 API | P1 | ✅ 已完成 | 80% |
-| 27. 查询日志列表 API | P1 | ✅ 已完成 | 85% |
+| 18. 分词器增强 | P0 | ✅ 已完成 | 85% |
+| 19. 查询解析/扩展 | P0 | ✅ 已完成 | 80% |
+| 20. 索引管线增强 | P0 | ✅ 已完成 | 85% |
+| 21. QA 索引处理器 | P1 | ✅ 已完成 | 80% |
+| 22. 父子文档索引 | P1 | ✅ 已完成 | 80% |
+| 23. 多知识库检索 | P2 | ✅ 已完成 | 75% |
+| 24. NLP 工具模块 | P1 | ✅ 已完成 | 80% |
+| 25. 查询日志记录 | P1 | ✅ 已完成 | 85% |
+| 26. 处理规则配置 | P1 | ✅ 已完成 | 60% |
+| 27. Embedding 缓存 | P1 | ✅ 已完成 | 70% |
+| 28. 元数据过滤 | P1 | ✅ 已完成 | 70% |
+| 29. 知识库统计 API | P1 | ✅ 已完成 | 80% |
+| 30. 统一向量总表 | P1 | ✅ 已完成 | 85% |
+| 31. 统一关键词总表 | P1 | ✅ 已完成 | 85% |
+| 32. 命中结果关联存储 | P1 | ✅ 已完成 | 75% |
+| 33. 分段效果预览 API | P1 | ✅ 已完成 | 80% |
+| 34. 查询日志列表 API | P1 | ✅ 已完成 | 85% |
+| 35. 检索结果格式化 | P2 | ✅ 已完成 | 85% |
+| 36. 多解析器路由 | P2 | ✅ 已完成 | 80% |
+| 37. 模型重排增强 | P2 | ✅ 已完成 | 85% |
 
 ---
 
@@ -640,8 +650,8 @@ class KnowledgeQuery(Base):
 | :--- | :--- | :--- |
 | 查询记录 | 完整 | 基础记录 |
 | 来源追踪 | 完整 | 简化 |
-| 命中结果关联 | 支持 | 待实现 |
-| 查询统计面板 | 支持 | 待实现 |
+| 命中结果关联 | 支持 | 已实现 |
+| 查询统计面板 | 支持 | 已实现 |
 
 ---
 
@@ -683,6 +693,153 @@ class ProcessingRule(BaseModel):
 | 预览分段效果 | 支持实时预览 | 不支持 |
 | 父子文档切分 | 支持 | P2 |
 | QA 切分 | 支持 | P2 |
+
+---
+
+### RP-28：查询统计面板 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| 总查询次数统计 | ✅ 已完成 | 查询统计面板 | 按知识库统计 |
+| 平均命中数 | ✅ 已完成 | 命中统计 | avg(hit_results) |
+| 热门查询 TOP 10 | ✅ 已完成 | 热门查询 | 按查询内容分组 |
+| 来源分布统计 | ✅ 已完成 | 来源分析 | api/test/workflow |
+| 查询统计 API | ✅ 已完成 | `GET /{kb_id}/queries/statistics` | 统计面板接口 |
+
+**已实现文件**：
+- `backend/app/repositories/knowledge_repository.py`（`get_query_statistics` 方法）
+- `backend/app/services/knowledge_service.py`（`get_query_statistics` 方法）
+- `backend/app/api/v1/knowledge.py`（`GET /{kb_id}/queries/statistics`）
+- `backend/app/schemas/knowledge.py`（`QueryStatisticsResponse`）
+
+**API 响应**：
+```json
+{
+  "total_queries": 150,
+  "avg_hit_count": 3.2,
+  "queries_by_source": {
+    "test": 100,
+    "api": 30,
+    "workflow": 20
+  },
+  "top_queries": [
+    {"query": "如何退款", "count": 25},
+    {"query": "发货时间", "count": 18}
+  ]
+}
+```
+
+---
+
+### RP-29：重排器工厂 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| BaseReranker 抽象基类 | ✅ 已完成 | `core/rag/rerank/rerank_base.py` | 重排器接口定义 |
+| RerankFactory | ✅ 已完成 | `core/rag/rerank/rerank_factory.py` | 工厂模式创建 |
+| RerankMode 枚举 | ✅ 已完成 | `core/rag/rerank/rerank_type.py` | 模式枚举 |
+| WeightedReranker 实现 | ✅ 已完成 | `core/rag/rerank/weight_rerank.py` | 向量+关键词加权 |
+| ModelReranker 实现 | ✅ 已完成 | `core/rag/rerank/rerank_model.py` | 外部 API 重排 |
+| 统一重排接口 | ✅ 已完成 | `RerankFactory.rerank()` | 统一调用入口 |
+
+**已实现文件**：
+- `backend/app/core/rag/rerank/base.py`（BaseReranker）
+- `backend/app/core/rag/rerank/factory.py`（RerankFactory, RerankMode）
+- `backend/app/core/rag/rerank/weighted_rerank.py`（WeightedReranker）
+- `backend/app/core/rag/rerank/rerank_model.py`（ModelReranker）
+- `backend/app/core/rag/rerank/__init__.py`（模块导出）
+
+**使用示例**：
+```python
+from app.core.rag.rerank.factory import RerankFactory, RerankMode
+
+# 加权重排
+docs = await RerankFactory.rerank(
+    mode=RerankMode.WEIGHTED_SCORE,
+    query="如何退款",
+    documents=retrieved_docs,
+    top_k=5,
+    vector_weight=0.7,
+    keyword_weight=0.3,
+)
+
+# 模型重排
+docs = await RerankFactory.rerank(
+    mode=RerankMode.RERANKING_MODEL,
+    query="如何退款",
+    documents=retrieved_docs,
+    top_k=5,
+    base_url="https://api.cohere.com/v1",
+    api_key="xxx",
+    model="rerank-multilingual-v3.0",
+)
+```
+
+---
+
+### RP-30：数据后处理管道 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| DataPostProcessor | ✅ 已完成 | `core/rag/data_post_processor/data_post_processor.py` | 统一后处理管道 |
+| 文档去重 | ✅ 已完成 | `_deduplicate_documents()` | doc_id 优先 + 内容兜底 |
+| 重排集成 | ✅ 已完成 | `invoke()` | 工厂模式集成 |
+| 分数过滤 | ✅ 已完成 | ScoreFilter | 阈值过滤 |
+| Top-K 截断 | ✅ 已完成 | ScoreFilter | 数量截断 |
+| 结果重排序 | ✅ 已完成 | `reorder()` | 按来源打散 |
+
+**已实现文件**：
+- `backend/app/core/rag/data_post_processor/data_post_processor.py`（DataPostProcessor）
+- `backend/app/core/rag/data_post_processor/__init__.py`（模块导出）
+
+**处理流程**：
+```
+检索结果 → 文档去重 → 重排（加权/模型） → 分数过滤 → Top-K 截断 → 结果重排序 → 最终结果
+```
+
+**使用示例**：
+```python
+from app.core.rag.data_post_processor import DataPostProcessor
+
+processor = DataPostProcessor(
+    reranking_mode="weighted_score",
+    reranking_enabled=True,
+    vector_weight=0.7,
+    keyword_weight=0.3,
+    reorder_enabled=True,
+)
+
+results = await processor.process(
+    query="如何退款",
+    documents=retrieved_docs,
+    top_k=5,
+    score_threshold=0.5,
+    threshold_enabled=True,
+)
+```
+
+---
+
+### RP-31：文档去重增强 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| doc_id 去重 | ✅ 已完成 | `_deduplicate_documents()` | 优先使用 doc_id |
+| 分数比较 | ✅ 已完成 | 保留最高分 | 相同 doc_id 保留最高分 |
+| 内容去重 | ✅ 已完成 | 内容 hash 兜底 | 无 doc_id 时使用 |
+| O(n) 复杂度 | ✅ 已完成 | 字典 + 顺序 | 高效去重 |
+| 检索服务集成 | ✅ 已完成 | RetrievalService | 混合检索去重 |
+
+**已实现文件**：
+- `backend/app/core/rag/retrieval/retrieval_service.py`（`_deduplicate_documents`）
+- `backend/app/core/rag/data_post_processor/data_post_processor.py`（`_deduplicate_documents`）
+
+**去重策略**：
+```
+1. 有 doc_id → 按 doc_id 去重，保留分数最高的
+2. 无 doc_id → 按内容 hash 去重，保留首次出现的
+3. 保持首次出现的顺序
+```
 
 ---
 
@@ -764,6 +921,8 @@ apps/web/
 | 测试结果展示 | ✅ 已完成 | Dify 结果面板 | 段落列表+来源文档 |
 | 查询历史记录 | ✅ 已完成 | Dify 记录表格 | 查询内容/数据源/时间 |
 | 结果数量显示 | ✅ 已完成 | 标题显示数量 | N 个召回段落 |
+| 引用来源信息 | ✅ 已完成 | 引用来源展示 | 页码/位置/相关度 |
+| URL 参数回显 | ✅ 已完成 | 点击记录回显 | ?q=参数填充查询 |
 
 **已实现文件**：
 - `apps/web/app/knowledge/[id]/hit-testing/page.tsx` - 召回测试页面
@@ -802,46 +961,366 @@ apps/web/
 
 ---
 
+### RP-44：前端查询统计面板 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| 统计概览卡片 | ✅ 已完成 | 查询统计面板 | 总查询/平均命中/数据源数 |
+| 热门查询 TOP 10 | ✅ 已完成 | 热门查询 | 排名+点击回显 |
+| 来源分布图表 | ✅ 已完成 | 来源分析 | 进度条+百分比 |
+| 查询记录列表 | ✅ 已完成 | 查询日志 | 分页+重新查询 |
+| 统计页签切换 | ✅ 已完成 | Tab 切换 | 统计/记录互切 |
+
+**已实现文件**：
+- `apps/web/app/knowledge/[id]/statistics/page.tsx` - 查询统计页面
+- `apps/web/app/knowledge/[id]/statistics/page.css` - 统计页样式
+- `apps/web/app/api/v1/knowledge-bases/[id]/queries/statistics/route.ts` - 统计 API
+
+---
+
+### RP-45：前端多知识库检索 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| 知识库选择 | ✅ 已完成 | 多数据集选择 | 多选+全选/计数 |
+| 并行检索 | ✅ 已完成 | 并发检索 | 同时检索多个知识库 |
+| 结果去重 | ✅ 已完成 | 结果去重 | 按知识库+文档ID |
+| 来源打散 | ✅ 已完成 | 结果重排 | 按知识库轮询 |
+| 知识库标签 | ✅ 已完成 | 来源标识 | 彩色标签显示来源 |
+| 分块详情模态 | ✅ 已完成 | 详情展示 | 点击查看详情 |
+
+**已实现文件**：
+- `apps/web/app/knowledge/multi-retrieval/page.tsx` - 多知识库检索页面
+- `apps/web/app/knowledge/multi-retrieval/page.css` - 多库检索样式
+
+---
+
+### RP-46：前端知识库增强 ✅ 已完成
+
+| 子功能 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| 查询统计入口 | ✅ 已完成 | 侧边栏新增「查询统计」 |
+| 检索配置展示 | ✅ 已完成 | 设置页显示检索方法/Top-K/阈值/重排模式 |
+| 召回测试引用信息 | ✅ 已完成 | 分块详情显示页码/位置/相关度 |
+| URL 参数回显 | ✅ 已完成 | 统计页点击记录跳转到召回测试并填充查询 |
+
+---
+
+### RP-35：分词器增强 ✅ 已完成
+
+| 子功能 | 状态 | 对标 RAGFlow | 说明 |
+| :--- | :--- | :--- | :--- |
+| RagTokenizer | ✅ 已完成 | RagTokenizer | 中英文混合分词 |
+| jieba 集成 | ✅ 已完成 | jieba | 中文分词引擎 |
+| 停用词过滤 | ✅ 已完成 | 停用词表 | 中英文停用词 |
+| 词权重计算 | ✅ 已完成 | TermWeight | TF-IDF 权重 |
+| 实体提取 | ✅ 已完成 | 基础实体提取 | 邮箱/URL/数字 |
+| 自定义词典 | ✅ 已完成 | 自定义词典 | 支持加载用户词典 |
+
+**已实现文件**：
+- `backend/app/core/rag/nlp/tokenizer.py`（RagTokenizer, TokenWeight）
+- `backend/app/core/rag/nlp/__init__.py`（模块导出）
+
+**使用示例**：
+```python
+from app.core.rag.nlp import RagTokenizer
+
+tokenizer = RagTokenizer(use_jieba=True)
+
+# 分词
+tokens = tokenizer.tokenize("如何申请退款？")
+
+# 提取关键词
+keywords = tokenizer.extract_keywords("如何申请退款？退款流程是什么？", top_k=10)
+
+# 完整分词结果
+result = tokenizer.tokenize_with_weights("如何申请退款？联系电话：13800138000")
+```
+
+---
+
+### RP-36：查询解析/扩展 ✅ 已完成
+
+| 子功能 | 状态 | 对标 RAGFlow | 说明 |
+| :--- | :--- | :--- | :--- |
+| QueryParser | ✅ 已完成 | QueryParser | 查询解析器 |
+| 同义词扩展 | ✅ 已完成 | 同义词词典 | 中文/英文同义词 |
+| 语言检测 | ✅ 已完成 | 语言识别 | 自动检测中英文 |
+| 搜索词构建 | ✅ 已完成 | 搜索查询构建 | 多模式支持 |
+
+**已实现文件**：
+- `backend/app/core/rag/nlp/query_parser.py`（QueryParser, ParsedQuery）
+- `backend/app/core/rag/nlp/__init__.py`（模块导出）
+
+**使用示例**：
+```python
+from app.core.rag.nlp import QueryParser
+
+parser = QueryParser()
+parsed = parser.parse("如何申请退款？")
+
+# 构建搜索查询
+search_query = parser.build_search_query(parsed, mode="hybrid")
+# -> {"semantic_query": "如何申请退款？", "keyword_query": "退款 退货 退钱 ..."}
+```
+
+---
+
+### RP-37：索引管线增强 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| IndexState 状态机 | ✅ 已完成 | IndexProcessor | 索引状态管理 |
+| 进度回调 | ✅ 已完成 | 进度回调 | 实时更新索引进度 |
+| 错误重试 | ✅ 已完成 | 重试机制 | 指数退避重试 |
+| 取消操作 | ✅ 已完成 | 取消任务 | 支持取消索引 |
+| IndexPipeline | ✅ 已完成 | IndexProcessor | 完整索引管线 |
+| IndexResult | ✅ 已完成 | 索引结果 | 结构化返回结果 |
+
+**已实现文件**：
+- `backend/app/core/rag/index_processor/pipeline.py`（IndexPipeline, IndexState, IndexResult, RetryConfig）
+- `backend/app/core/rag/index_processor/__init__.py`（模块导出更新）
+
+**状态流转**：
+```
+PENDING → EXTRACTING → TRANSFORMING → EMBEDDING → LOADING → COMPLETED
+                                          ↓
+                                        FAILED
+```
+
+---
+
+### RP-38：QA 索引处理器 ✅ 已完成
+
+| 子功能 | 状态 | 对标 RAGFlow | 说明 |
+| :--- | :--- | :--- | :--- |
+| QAIndexProcessor | ✅ 已完成 | qa.py | 问答对索引 |
+| CSV 导入 | ✅ 已完成 | CSV 解析 | 支持 CSV 格式 |
+| Excel 导入 | ✅ 已完成 | Excel 解析 | 支持 xlsx/xls |
+| 问题变体 | ✅ 已完成 | 变体扩展 | 支持多问法 |
+| 答案格式化 | ✅ 已完成 | 答案返回 | Q&A 格式化输出 |
+
+**已实现文件**：
+- `backend/app/core/rag/index_processor/qa_processor.py`（QAIndexProcessor）
+- `backend/app/core/rag/index_processor/__init__.py`（模块导出更新）
+
+**CSV 格式要求**：
+```csv
+question,answer,variants
+如何退款,登录账号后点击订单...,退货,退钱,退款申请
+发货时间是多久,通常 3-5 个工作日...,配送时间,物流时间
+```
+
+---
+
+### RP-39：父子文档索引 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| ParentChildIndexProcessor | ✅ 已完成 | ParentChildIndexProcessor | 双层索引 |
+| 父块切分 | ✅ 已完成 | 大段切分 | 保留完整上下文 |
+| 子块切分 | ✅ 已完成 | 小段切分 | 提高检索精度 |
+| 父子关联 | ✅ 已完成 | parent_id | 通过 ID 关联 |
+| 上下文检索 | ✅ 已完成 | 检索返回父块 | 命中子块返回父块 |
+
+**已实现文件**：
+- `backend/app/core/rag/index_processor/parent_child_processor.py`（ParentChildIndexProcessor, ParentChildConfig）
+- `backend/app/core/rag/index_processor/__init__.py`（模块导出更新）
+
+**索引策略**：
+```
+文档 → 父块（2000 tokens） → 子块（400 tokens）
+检索时：查询匹配子块 → 返回对应父块（含完整上下文）
+```
+
+---
+
+### RP-40：多知识库检索 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| MultiKBRetrievalService | ✅ 已完成 | multi_dataset | 多知识库检索 |
+| 并行检索 | ✅ 已完成 | 并发检索 | 并行检索各知识库 |
+| 全局去重 | ✅ 已完成 | 结果去重 | 跨知识库去重 |
+| 来源打散 | ✅ 已完成 | 结果重排 | 按来源轮询 |
+| 智能路由 | ✅ 已完成 | Function Call | 按标签选择知识库 |
+
+**已实现文件**：
+- `backend/app/core/rag/retrieval/multi_kb_retrieval.py`（MultiKBRetrievalService, MultiKBResult）
+- `backend/app/core/rag/retrieval/__init__.py`（模块导出更新）
+
+---
+
+### RP-41：检索结果格式化 ✅ 已完成
+
+| 子功能 | 状态 | 对标 RAGFlow | 说明 |
+| :--- | :--- | :--- | :--- |
+| RetrievalResultFormatter | ✅ 已完成 | format retrieval | 结构化结果输出 |
+| 引用来源 | ✅ 已完成 | 引用来源信息 | 文档名/页码/分数 |
+| LLM 上下文构建 | ✅ 已完成 | LLM 回答上下文 | 模板化输出 |
+| API 响应格式化 | ✅ 已完成 | API 输出格式 | 标准化响应 |
+| 结果摘要 | ✅ 已完成 | 结果元信息 | token数/平均分 |
+
+**已实现文件**：
+- `backend/app/core/rag/retrieval/result_formatter.py`（RetrievalResultFormatter, FormattedRetrievalResult）
+- `backend/app/core/rag/retrieval/__init__.py`（模块导出更新）
+
+**使用示例**：
+```python
+from app.core.rag.retrieval import RetrievalResultFormatter
+
+# 格式化检索结果
+result = RetrievalResultFormatter.format(
+    documents=retrieved_docs,
+    query="如何退款",
+    retrieval_method="hybrid",
+)
+
+# 构建 LLM 上下文
+context = RetrievalResultFormatter.build_llm_context(
+    documents=retrieved_docs,
+    max_tokens=4000,
+)
+
+# API 响应
+response = RetrievalResultFormatter.to_api_response(result)
+```
+
+---
+
+### RP-42：多解析器路由 ✅ 已完成
+
+| 子功能 | 状态 | 对标 RAGFlow | 说明 |
+| :--- | :--- | :--- | :--- |
+| ParserRegistry | ✅ 已完成 | PARSERS 注册表 | 文件类型映射 |
+| ParserRouter | ✅ 已完成 | 自动解析器选择 | 按扩展名路由 |
+| 解析器降级 | ✅ 已完成 | 回退机制 | 失败时回退 |
+| 装饰器注册 | ✅ 已完成 | 自定义注册 | @register_parser |
+| 默认解析器 | ✅ 已完成 | ExtractProcessor | 通用解析器 |
+
+**已实现文件**：
+- `backend/app/core/rag/extractor/parser_router.py`（ParserRouter, ParserRegistry, register_parser）
+
+**使用示例**：
+```python
+from app.core.rag.extractor.parser_router import ParserRouter
+
+router = ParserRouter()
+docs = await router.parse("document.pdf")
+```
+
+---
+
+### RP-43：模型重排增强 ✅ 已完成
+
+| 子功能 | 状态 | 对标 Dify | 说明 |
+| :--- | :--- | :--- | :--- |
+| RerankProvider 枚举 | ✅ 已完成 | 多提供者支持 | Cohere/Jina/BGE 等 |
+| 提供者自动推断 | ✅ 已完成 | 模型名推断 | 按模型名匹配 |
+| 默认端点 | ✅ 已完成 | 内置端点 | 各提供者默认 |
+| 超时处理 | ✅ 已完成 | 优雅降级 | 超时返回原序 |
+| 分数阈值过滤 | ✅ 已完成 | threshold 支持 | 阈值过滤 |
+| 多格式解析 | ✅ 已完成 | 兼容多 API | 适配不同字段名 |
+
+**已实现文件**：
+- `backend/app/core/rag/rerank/rerank_model.py`（ModelReranker, RerankProvider）
+- `backend/app/core/rag/rerank/__init__.py`（模块导出更新）
+
+**支持的提供者**：
+| 提供者 | 默认端点 | 模型示例 |
+| :--- | :--- | :--- |
+| Cohere | api.cohere.ai/v1/rerank | rerank-multilingual-v3.0 |
+| Jina | api.jina.ai/v1/rerank | jina-reranker-v2 |
+| BGE | localhost:8080/v1/rerank | bge-reranker-large |
+| SiliconFlow | api.siliconflow.cn/v1/rerank | bge-reranker-v2-m3 |
+| OpenAI 兼容 | 自定义 | 任意兼容模型 |
+
+---
+
 ## 四、实施路径
 
-### 第一阶段：基础管线（P0）
+### 第一阶段：基础管线（P0）✅ 已完成
 
-| 任务 | 依赖 | 说明 |
+| 任务 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| RP-1 数据模型 | — | ORM + Migration |
-| RP-2 文档提取器 | RP-1 | PDF/TXT/MD 提取 |
-| RP-3 文本切分器 | RP-2 | RecursiveCharacterSplitter |
-| RP-4 嵌入模型 | — | OpenAI Embedding |
-| RP-5 向量存储 | RP-4 | PgVector 实现 |
-| RP-7 索引构建管线 | RP-2,3,4,5 | 完整索引流程 |
+| RP-1 数据模型 | ✅ 已完成 | ORM + Migration |
+| RP-2 文档提取器 | ✅ 已完成 | PDF/TXT/MD 提取 |
+| RP-3 文本切分器 | ✅ 已完成 | RecursiveCharacterSplitter |
+| RP-4 嵌入模型 | ✅ 已完成 | OpenAI Embedding |
+| RP-5 向量存储 | ✅ 已完成 | PgVector 实现 |
+| RP-6 关键词检索 | ✅ 已完成 | PG 全文检索 |
+| RP-7 索引构建管线 | ✅ 已完成 | 完整索引流程 |
+| RP-37 索引管线增强 | ✅ 已完成 | 状态机+进度回调+重试 |
 
-### 第二阶段：检索与 API（P0）
+### 第二阶段：检索与 API（P0-P1）✅ 已完成
 
-| 任务 | 依赖 | 说明 |
+| 任务 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| RP-6 关键词检索 | — | PG 全文检索 |
-| RP-8 检索服务 | RP-5,6 | 语义/混合检索 |
-| RP-9 数据后处理 | RP-8 | 过滤+截断 |
-| RP-10 知识库 API | RP-1,7,8 | 完整 API |
-| RP-11 检索节点 | RP-10, 现有节点系统 | 工作流集成 |
+| RP-8 检索服务 | ✅ 已完成 | 语义/全文/混合检索 |
+| RP-9 数据后处理 | ✅ 已完成 | 过滤+截断 |
+| RP-10 知识库 API | ✅ 已完成 | 完整 API |
+| RP-11 检索节点 | ✅ 已完成 | 工作流集成 |
+| RP-35 分词器增强 | ✅ 已完成 | 中英文分词+词权重 |
+| RP-36 查询解析/扩展 | ✅ 已完成 | 同义词扩展 |
+| RP-40 多知识库检索 | ✅ 已完成 | 并行检索+智能路由 |
 
-### 第三阶段：前端与异步（P1）
+### 第三阶段：前端与异步（P1）✅ 已完成
 
-| 任务 | 依赖 | 说明 |
+| 任务 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| RP-12 异步索引 | RP-7,10 | Celery 任务 |
-| RP-13 前端知识库 | RP-10 | 管理界面 |
-| RP-14 检索测试界面 | RP-10 | 测试工具 |
+| RP-12 异步索引 | ✅ 已完成 | Celery 任务 |
+| RP-13 前端知识库 | ✅ 已完成 | 管理界面 |
+| RP-14 检索测试界面 | ✅ 已完成 | 测试工具 |
+| RP-15 多模态支持 | ✅ 已完成 | 图片提取+向量化 |
+| RP-16 重排模型集成 | ✅ 已完成 | Cross-Encoder 重排 |
+| RP-17 原始文件预览 | ✅ 已完成 | 文件预览/下载 |
+| RP-18 查询日志记录 | ✅ 已完成 | 查询记录存储 |
+| RP-19 处理规则配置 | ✅ 已完成 | 前端配置规则 |
+| RP-20 Embedding 缓存 | ✅ 已完成 | Redis+DB 双层缓存 |
+| RP-21 元数据过滤 | ✅ 已完成 | JSONB 条件过滤 |
+| RP-22 知识库统计 API | ✅ 已完成 | 文档数/片段数/token 数 |
+| RP-23 统一向量总表 | ✅ 已完成 | 单表+kb_id 隔离 |
+| RP-24 统一关键词总表 | ✅ 已完成 | 单表+kb_id 隔离 |
+| RP-25 命中结果关联 | ✅ 已完成 | segment_id+score |
+| RP-26 分段效果预览 | ✅ 已完成 | 实时预览分段 |
+| RP-27 查询日志列表 API | ✅ 已完成 | 分页查询日志 |
+| RP-28 查询统计面板 | ✅ 已完成 | 热门查询/命中统计 |
+| RP-29 重排器工厂 | ✅ 已完成 | 工厂模式创建 |
+| RP-30 数据后处理管道 | ✅ 已完成 | 统一后处理流程 |
+| RP-31 文档去重增强 | ✅ 已完成 | doc_id/内容去重 |
+| RP-44 前端查询统计面板 | ✅ 已完成 | 统计概览+热门查询+来源分布 |
+| RP-45 前端多知识库检索 | ✅ 已完成 | 多选知识库+并行检索 |
+| RP-46 前端知识库增强 | ✅ 已完成 | 统计入口+引用信息+回显 |
 
-### 第四阶段：增强能力（P2）
+### 第四阶段：高级索引（P1）✅ 已完成
 
-| 任务 | 说明 |
-| :--- | :--- |
-| RP-15 多模态支持 | 图片提取+多模态向量化 |
-| RP-16 重排模型集成 | Cross-Encoder 重排 |
-| 更多文档格式 | Word/Excel/HTML |
-| 父子文档索引 | Hierarchical indexing |
-| 元数据过滤 | 按元数据筛选检索 |
+| 任务 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| RP-38 QA 索引处理器 | ✅ 已完成 | 问答对专用索引 |
+| RP-39 父子文档索引 | ✅ 已完成 | 双层索引策略 |
+
+### 第五阶段：增强能力（P2）部分完成
+
+| 任务 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| RP-41 检索结果格式化 | ✅ 已完成 | 结构化输出+引用来源 |
+| RP-42 多解析器路由 | ✅ 已完成 | 按文件类型自动选择 |
+| RP-43 模型重排增强 | ✅ 已完成 | Cohere/Jina/BGE 支持 |
+| GraphRAG | 未完成 | 知识图谱提取+检索 |
+| RAPTOR | 未完成 | 递归摘要树索引 |
+| 版面分析 | 未完成 | PDF 版面分析 |
+| 表格结构识别 | 未完成 | PDF 表格提取 |
+| OCR 集成 | 未完成 | 图片/PDF OCR 提取 |
+| 多模态支持增强 | 未完成 | 图片/音频解析 |
+
+### 第六阶段：待实现（P3）
+
+| 任务 | 优先级 | 说明 |
+| :--- | :--- | :--- |
+| 外部知识库 | P3 | 支持外部 API 作为知识源 |
+| 检索路由 | P3 | Function Call / React 多库路由 |
+| 嵌入模型多提供者 | P3 | 支持多 embedding 提供者 |
+| 文档类型知识库 | P3 | Resume/Laws/Paper 等 |
 
 ---
 
@@ -881,25 +1360,34 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 
 ---
 
-## 六、与 Dify 的差异分析
+## 六、与 Dify / RAGFlow 的差异分析
 
-| 维度 | Dify | 千智（目标） |
-| :--- | :--- | :--- |
-| 文档格式 | 15+ 种 + Web 抓取 | MVP 3 种（PDF/TXT/MD） |
-| 向量数据库 | 20+ 种 | 1 种（PgVector） |
-| 向量表架构 | 统一总表 | 统一总表（已完成） |
-| 索引类型 | 段落/QA/父子 | MVP 段落索引 |
-| 检索方法 | 语义/全文/混合/关键词 | 四种均支持 |
-| 重排 | 模型重排 + 加权分数 | 加权重排已接入，模型重排待接入 |
-| Embedding 缓存 | 支持 | 支持（Redis + DB 双层） |
-| 元数据过滤 | 支持 | 支持（JSONB 条件过滤） |
-| 多模态 | 支持 | P2 |
-| 外部知识库 | 支持 | 不支持 |
-| 多数据集检索 | Function Call / React 路由 | 固定配置 |
-| 分段预览 | 支持 | 支持（预览 API） |
-| 查询日志 | 完整 | 基础（含命中关联） |
-| 前端管理 | 完整知识库工作台 | 简化版管理 |
-| 异步索引 | 完整 Celery 任务体系 | 基础 Celery 任务 |
+| 维度 | Dify | RAGFlow | 千智（目标） |
+| :--- | :--- | :--- | :--- |
+| 文档格式 | 15+ 种 + Web 抓取 | PDF/Word/Excel/Markdown 等 + 多解析器 | MVP 基础格式（PDF/TXT/MD） |
+| 向量数据库 | 20+ 种 | Elasticsearch/Infinity | 1 种（PgVector） |
+| 向量表架构 | 统一总表 | 统一索引 | 统一总表（已完成） |
+| 索引类型 | 段落/QA/父子 | 14 种文档类型索引 | MVP 段落索引 |
+| 解析器 | 基础提取 | DeepDOC/MinerU/Docling/PaddleOCR 等 | 基础提取（缺多解析器） |
+| 版面分析 | 不支持 | 支持 | 不支持 |
+| OCR | 不支持 | 支持 | 不支持 |
+| 表格识别 | 不支持 | 支持 | 不支持 |
+| GraphRAG | 不支持 | 支持 | 不支持 |
+| RAPTOR | 不支持 | 支持 | 不支持 |
+| 检索方法 | 语义/全文/混合/关键词 | 语义/全文/混合/图谱 | 语义/全文/混合/关键词 |
+| 重排 | 模型重排 + 加权分数 + 工厂模式 | 加权分数 | 工厂模式+加权重排+模型重排均支持 |
+| 后处理管道 | 完整 | 完整 | 统一管道（去重→重排→过滤→截断） |
+| 文档去重 | O(n) doc_id/内容去重 | O(n) 去重 | O(n) doc_id/内容去重（已完成） |
+| NLP 工具链 | 基础 | RagTokenizer/TermWeight/Synonym/QueryParser | 基础 |
+| Embedding 缓存 | 支持 | 支持 | 支持（Redis + DB 双层） |
+| 元数据过滤 | 支持 | 支持 | 支持（JSONB 条件过滤） |
+| 多模态 | 支持 | 支持 | P2 |
+| 外部知识库 | 支持 | 支持 | 不支持 |
+| 多数据集检索 | Function Call / React 路由 | 不支持 | 固定配置 |
+| 分段预览 | 支持 | 支持+图谱可视化 | 支持（预览 API） |
+| 查询日志 | 完整（含统计面板） | 基础 | 基础+统计面板（已完成） |
+| 前端管理 | 完整知识库工作台 | 完整+文档类型选择 | 简化版管理 |
+| 异步索引 | 完整 Celery 任务体系 | 完整任务体系 | 基础 Celery 任务 |
 
 ---
 
@@ -935,6 +1423,9 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | 查询日志写入 | P1 | ✅ 已完成 | 检索时自动写入 `knowledge_queries`，前端可查询历史 |
 | 自定义切分规则 | P1 | ✅ 已完成 | 前端支持配置 max_tokens/chunk_overlap/separator |
 | rerank 接入 | P1 | ✅ 已完成 | 加权重排已接入检索流程，支持向量/关键词权重配置 |
+| 重排器工厂 | P1 | ✅ 已完成 | 工厂模式统一创建重排器，支持加权/模型重排 |
+| 数据后处理管道 | P1 | ✅ 已完成 | 统一后处理流程：去重→重排→过滤→截断→重排序 |
+| 文档去重增强 | P1 | ✅ 已完成 | doc_id 优先去重 + 内容 hash 兜底，保留最高分 |
 | Embedding 缓存 | P1 | ✅ 已完成 | Redis + DB 双层缓存，避免重复向量化 |
 | 元数据过滤 | P1 | ✅ 已完成 | 支持 JSONB 条件过滤，多种操作符 |
 | 知识库统计 API | P1 | ✅ 已完成 | 文档数/片段数/token 数统计 |
@@ -943,6 +1434,144 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 | 命中结果关联 | P1 | ✅ 已完成 | 查询记录存储命中 segment_id + score |
 | 分段效果预览 | P1 | ✅ 已完成 | 配置规则后实时预览分段效果 |
 | 查询日志列表 API | P1 | ✅ 已完成 | GET /{kb_id}/queries 分页查询日志 |
-| 查询统计面板 | P2 | 未完成 | 查询次数/热门查询/命中统计 |
+| 查询统计面板 | P2 | ✅ 已完成 | GET /{kb_id}/queries/statistics 查询次数/热门查询/命中统计 |
 | 多知识库检索 | P2 | 未完成 | Function Call / React 路由 |
 | 多模态支持 | P2 | 未完成 | 图片/音频解析 |
+
+---
+
+## 九、RAGFlow 差异分析与待完善内容
+
+RAGFlow 作为基于深度文档理解的 RAG 引擎，在以下方面提供了更完善的能力，可作为后续迭代方向参考：
+
+### 9.1 多解析器支持
+
+RAGFlow 提供了多种 PDF/文档解析方案，可按需切换：
+
+| 解析器 | 说明 | 千智状态 | 优先级 |
+| :--- | :--- | :--- | :--- |
+| DeepDOC（自研） | 布局分析+OCR+表格识别 | 未实现 | P1 |
+| MinerU | LLM 驱动的智能 PDF 解析 | 未实现 | P1 |
+| Docling | 开源文档解析框架 | 未实现 | P2 |
+| PaddleOCR | OCR 识别引擎 | 未实现 | P2 |
+| OpenDataLoader | 混合模式 PDF 解析 | 未实现 | P2 |
+| TCADP | 腾讯云文档解析 | 未实现 | P3 |
+
+**当前千智仅有基础 PDF/TXT/MD/Word/Excel/CSV/HTML 提取，缺少：**
+- 版面分析（Layout Analysis）
+- OCR 图片文字提取
+- 表格结构识别
+- 公式/图表提取
+- 多解析器路由选择
+
+### 9.2 文档类型知识库
+
+RAGFlow 支持按文档类型选择不同索引策略：
+
+| 类型 | 说明 | 千智状态 | 优先级 |
+| :--- | :--- | :--- | :--- |
+| Naive（通用） | 普通文档通用索引 | 已实现（段落索引） | — |
+| QA | 问答对专用索引 | 未实现 | P1 |
+| Resume | 简历结构化解析 | 未实现 | P3 |
+| Manual | 手册/说明书索引 | 未实现 | P2 |
+| Table | 表格数据专用索引 | 未实现 | P2 |
+| Laws | 法律法规索引 | 未实现 | P3 |
+| Paper | 学术论文索引 | 未实现 | P3 |
+| Book | 书籍索引 | 未实现 | P3 |
+| Picture | 图片知识库 | 未实现 | P2 |
+| Presentation | PPT 演示文稿 | 未实现 | P2 |
+| Email | 邮件知识库 | 未实现 | P3 |
+| Audio | 音频转文本索引 | 未实现 | P3 |
+| Tag | 标签知识库 | 未实现 | P3 |
+| One | 单文档索引 | 未实现 | P3 |
+
+### 9.3 GraphRAG（知识图谱检索）
+
+RAGFlow 内置 GraphRAG 能力：
+
+| 能力 | 说明 | 千智状态 | 优先级 |
+| :--- | :--- | :--- | :--- |
+| 实体/关系提取 | LLM 提取实体和关系 | 未实现 | P2 |
+| 知识图谱索引 | 实体/关系/描述存储 | 未实现 | P2 |
+| 图谱检索 | 基于图谱的关系推理检索 | 未实现 | P2 |
+| 查询改写 | LLM 改写查询适配图谱 | 未实现 | P2 |
+
+### 9.4 RAPTOR（递归树文档索引）
+
+RAGFlow 支持 RAPTOR 递归摘要索引：
+
+| 能力 | 说明 | 千智状态 | 优先级 |
+| :--- | :--- | :--- | :--- |
+| 递归摘要 | 对文档块逐层生成摘要 | 未实现 | P2 |
+| 树形索引 | 摘要树构建和检索 | 未实现 | P2 |
+| 长文档优化 | 超长文档的树形检索 | 未实现 | P2 |
+
+### 9.5 NLP 基础工具
+
+RAGFlow 提供了完善的 NLP 工具链：
+
+| 工具 | 说明 | 千智状态 | 优先级 |
+| :--- | :--- | :--- | :--- |
+| RagTokenizer | 中文/英文分词 | 未实现 | P1 |
+| TermWeight | 词权重计算 | 未实现 | P1 |
+| Synonym | 同义词词典 | 未实现 | P2 |
+| QueryParser | 查询解析/扩展 | 未实现 | P1 |
+| NER | 命名实体识别 | 未实现 | P2 |
+
+### 9.6 前端能力差异
+
+| 能力 | RAGFlow | 千智 MVP | 优先级 |
+| :--- | :--- | :--- | :--- |
+| 文档类型选择 | 14 种文档类型可选 | 仅通用 | P1 |
+| 解析器选择 | 6 种解析器可选 | 仅内置 | P1 |
+| 分段预览 | 分段+图谱可视化 | 基础预览 | P2 |
+| 测试检索 | 含 GraphRAG 测试 | 基础检索 | P2 |
+| 文件管理 | 完整文件管理 | 基础上传 | P2 |
+
+### 9.7 待完善内容清单
+
+综合 Dify 和 RAGFlow 的差异分析，以下内容按优先级排列：
+
+#### P0（核心能力）✅ 已完成
+
+| # | 内容 | 状态 | 说明 | 参考 |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | 分词器增强 | ✅ 已完成 | 接入 jieba，支持中英文分词+词权重 | RAGFlow RagTokenizer |
+| 2 | 查询解析/扩展 | ✅ 已完成 | 查询词扩展、同义词替换、查询改写 | RAGFlow QueryParser |
+| 3 | 索引管线增强 | ✅ 已完成 | 支持索引状态机、进度回调、错误重试 | Dify IndexProcessor |
+
+#### P1（重要增强）✅ 已完成
+
+| # | 内容 | 状态 | 说明 | 参考 |
+| :--- | :--- | :--- | :--- | :--- |
+| 4 | QA 索引处理器 | ✅ 已完成 | 问答对专用索引，支持 CSV/Excel 导入 Q&A | RAGFlow qa.py |
+| 5 | 父子文档索引 | ✅ 已完成 | 父块+子块双层索引，支持上下文检索 | Dify ParentChildIndexProcessor |
+| 6 | 多解析器路由 | ✅ 已完成 | 按文件类型自动选择最佳解析器 | RAGFlow naive.py PARSERS |
+| 7 | 版面分析 | 未完成 | PDF 版面分析（标题/段落/表格/图片分区） | RAGFlow DeepDOC |
+| 8 | 表格结构识别 | 未完成 | 从 PDF 中提取结构化表格数据 | RAGFlow table transformer |
+| 9 | 多知识库检索 | ✅ 已完成 | 同时检索多个知识库并合并结果 | Dify multi_dataset retrieval |
+| 10 | 检索结果格式化 | ✅ 已完成 | 结构化输出检索结果，支持引用来源 | RAGFlow format retrieval |
+
+#### P2（增强能力）
+
+| # | 内容 | 状态 | 说明 | 参考 |
+| :--- | :--- | :--- | :--- | :--- |
+| 11 | GraphRAG | 未完成 | 知识图谱提取+图谱检索 | RAGFlow GraphRAG |
+| 12 | RAPTOR | 未完成 | 递归摘要树索引 | RAGFlow RAPTOR |
+| 13 | 模型重排接入 | ✅ 已完成 | 接入 Cohere/Jina/BGE 等重排模型 | Dify rerank model |
+| 14 | 多模态支持增强 | 未完成 | 图片/音频解析+多模态检索 | RAGFlow picture.py |
+| 15 | OCR 集成 | 未完成 | 图片/PDF 中文字 OCR 提取 | RAGFlow PaddleOCR |
+| 16 | 外部知识库 | 未完成 | 支持外部 API 作为知识源 | Dify ExternalKnowledge |
+| 17 | 检索路由 | 未完成 | Function Call / React 多库路由 | Dify multi_dataset route |
+| 18 | 嵌入模型多提供者 | 未完成 | 支持多 embedding 提供者 | RAGFlow embedding_model |
+
+#### P3（扩展能力）
+
+| # | 内容 | 说明 | 参考 |
+| :--- | :--- | :--- | :--- |
+| 19 | 文档摘要索引 | 为每个文档生成摘要并索引 | RAGFlow summary |
+| 20 | Web 抓取 | URL 抓取+RSS 订阅 | Dify web scraping |
+| 21 | Notion 集成 | Notion 文档同步 | Dify Notion |
+| 22 | 简历解析 | 结构化简历提取 | RAGFlow resume.py |
+| 23 | 法律法规索引 | 法条/判例专用索引 | RAGFlow laws.py |
+| 24 | 学术论文索引 | 论文结构化解析 | RAGFlow paper.py |

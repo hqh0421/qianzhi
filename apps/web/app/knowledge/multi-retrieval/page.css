@@ -1,0 +1,157 @@
+/* Multi-Knowledge-Base Retrieval Page */
+
+.kdMultiRetContent {
+  flex: 1;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.kdMultiRetLayout {
+  display: grid;
+  grid-template-columns: 400px 1fr;
+  gap: 24px;
+  height: calc(100vh - 140px);
+}
+
+.kdMultiRetLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+/* KB Selector */
+.kdMultiRetKbSelector {
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  padding: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.kdMultiRetKbHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.kdMultiRetKbActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kdMultiRetSelectAll {
+  font-size: 12px;
+  color: #6366f1;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.kdMultiRetSelectAll:hover {
+  background: #f3f4f6;
+}
+
+.kdMultiRetKbCount {
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.kdMultiRetKbList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.kdMultiRetKbItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.kdMultiRetKbItem:hover {
+  border-color: #c7d2fe;
+  background: #fafafe;
+}
+
+.kdMultiRetKbItem.selected {
+  border-color: #6366f1;
+  background: #f5f3ff;
+}
+
+.kdMultiRetKbInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.kdMultiRetKbName {
+  font-size: 13px;
+  font-weight: 500;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kdMultiRetKbDesc {
+  font-size: 11px;
+  color: #9ca3af;
+  margin-top: 2px;
+}
+
+/* Query box adjustments */
+.kdMultiRetLeft .kdHitTestQueryBox {
+  flex-shrink: 0;
+}
+
+/* KB Tag in Results */
+.kdMultiRetKbTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #fff;
+}
+
+/* Chunk Modal KB Tag */
+.kdChunkModalKbTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid;
+  margin-right: 8px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .kdMultiRetLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .kdMultiRetLeft {
+    max-height: none;
+  }
+
+  .kdMultiRetKbList {
+    max-height: 160px;
+  }
+}

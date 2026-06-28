@@ -7,7 +7,7 @@ import {
   ArrowLeft, Database, FileText, Upload, Plus, Trash2,
   CheckCircle2, XCircle, Clock, Search, Eye,
   Settings, Loader2, FileDown, Target, MoreHorizontal,
-  RefreshCw, ChevronRight, Edit3, Save, X, Copy,
+  RefreshCw, ChevronRight, Edit3, Save, X, Copy, BarChart3,
 } from 'lucide-react'
 import './page.css'
 
@@ -25,7 +25,7 @@ interface Seg {
   id: string; content: string; token_count: number; hit_count: number;
   enabled: boolean; position: number; created_at: string; keywords: string[];
 }
-type Tab = 'documents' | 'hitTesting' | 'settings'
+type Tab = 'documents' | 'hitTesting' | 'statistics' | 'settings'
 
 export default function KnowledgeDetailPage() {
   const params = useParams()
@@ -60,7 +60,7 @@ export default function KnowledgeDetailPage() {
 
   // Reindex
   const [reindexing, setReindexing] = useState(false)
-  const [reindexResult, setReindexResult] = useState<{ ok: boolean; reindexed?: number; total?: number; error?: string } | null>(null)
+  const [reindexResult, setReindexResult] = useState<{ ok: boolean; reindexed?: number; total?: number; errors?: Array<{ doc_id: string; error: string }>; message?: string } | null>(null)
 
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description) } } catch {}
@@ -205,13 +205,16 @@ export default function KnowledgeDetailPage() {
     try {
       const res = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, { method: 'POST' })
       const data = await res.json()
-      if (res.ok) {
-        setReindexResult({ ok: true, reindexed: data.reindexed, total: data.total })
-      } else {
-        setReindexResult({ ok: false, error: data.error || '重新索引失败' })
-      }
+      setReindexResult({
+        ok: true,
+        reindexed: data.reindexed,
+        total: data.total,
+        message: data.message,
+      })
+      // 等待一段时间后刷新文档列表
+      setTimeout(() => loadDocs(true), 5000)
     } catch {
-      setReindexResult({ ok: false, error: '网络错误' })
+      setReindexResult({ ok: false, errors: [{ doc_id: '', error: '网络错误' }] })
     } finally {
       setReindexing(false)
     }
@@ -260,6 +263,9 @@ export default function KnowledgeDetailPage() {
           </button>
           <Link href={`/knowledge/${kbId}/hit-testing`} className={`kdSidebarItem ${tab === 'hitTesting' ? 'active' : ''}`}>
             <Target size={16} /> 召回测试
+          </Link>
+          <Link href={`/knowledge/${kbId}/statistics`} className={`kdSidebarItem ${tab === 'statistics' ? 'active' : ''}`}>
+            <BarChart3 size={16} /> 查询统计
           </Link>
           <button className={`kdSidebarItem ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
             <Settings size={16} /> 设置
@@ -364,7 +370,8 @@ export default function KnowledgeDetailPage() {
           )}
 
           {tab === 'settings' && (
-            <div className="kdSettingsPage">
+            <div className="kdSettingsPageWrapper">
+              <div className="kdSettingsPage">
               <h3 className="kdSettingsTitle">知识库设置</h3>
               <div className="kdSettingsSection">
                 <h4>基本信息</h4>
@@ -382,6 +389,40 @@ export default function KnowledgeDetailPage() {
                 </div>
               </div>
               <div className="kdSettingsSection">
+                <h4>检索配置</h4>
+                <div className="kdFieldGrid">
+                  <div className="kdField">
+                    <label>默认检索方法</label>
+                    <select
+                      className="kdSelect"
+                      value={kb.retrieval_config?.retrieval_method || 'hybrid_search'}
+                      onChange={(e) => {}}
+                      disabled
+                    >
+                      <option value="semantic_search">语义检索</option>
+                      <option value="full_text_search">全文检索</option>
+                      <option value="hybrid_search">混合检索</option>
+                      <option value="keyword_search">关键词检索</option>
+                    </select>
+                  </div>
+                  <div className="kdField">
+                    <label>默认 Top K</label>
+                    <div className="kdFieldReadonly">{kb.retrieval_config?.top_k || 5}</div>
+                  </div>
+                  <div className="kdField">
+                    <label>分数阈值</label>
+                    <div className="kdFieldReadonly">{kb.retrieval_config?.score_threshold ?? 0.0}</div>
+                  </div>
+                  <div className="kdField">
+                    <label>重排模式</label>
+                    <div className="kdFieldReadonly">{kb.retrieval_config?.reranking?.reranking_mode || 'weighted_score'}</div>
+                  </div>
+                </div>
+                <p style={{ fontSize: 12, color: '#9ca3af', marginTop: 8 }}>
+                  检索配置可在召回测试页面临时修改，永久配置需通过 API 更新
+                </p>
+              </div>
+              <div className="kdSettingsSection">
                 <h4>索引维护</h4>
                 <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
                   如果召回测试中显示的文件名不正确（如临时文件名），可以重新索引文档以更新向量元数据。
@@ -390,13 +431,37 @@ export default function KnowledgeDetailPage() {
                   {reindexing ? '重新索引中...' : '重新索引所有文档'}
                 </button>
                 {reindexResult && (
-                  <div style={{ marginTop: 12, padding: 12, background: reindexResult.ok ? '#dcfce7' : '#fee2e2', borderRadius: 8, fontSize: 13 }}>
-                    {reindexResult.ok
-                      ? `成功重新索引 ${reindexResult.reindexed} / ${reindexResult.total} 个文档`
-                      : `重新索引失败: ${reindexResult.error}`
-                    }
+                  <div style={{
+                    marginTop: 12,
+                    padding: 12,
+                    background: reindexResult.ok ? '#dcfce7' : '#fee2e2',
+                    borderRadius: 8,
+                    fontSize: 13,
+                  }}>
+                    {reindexResult.ok ? (
+                      <div style={{ color: '#16a34a' }}>
+                        {reindexResult.message || `重新索引任务已启动，共 ${reindexResult.total} 个文档。请稍后刷新查看结果。`}
+                      </div>
+                    ) : (
+                      <div>
+                        <div style={{ color: '#dc2626', marginBottom: 8 }}>
+                          重新索引失败：{reindexResult.reindexed || 0} / {reindexResult.total} 个文档成功
+                        </div>
+                        {reindexResult.errors && reindexResult.errors.length > 0 && (
+                          <div style={{ color: '#6b7280', fontSize: 12 }}>
+                            {reindexResult.errors.map((e, i) => (
+                              <div key={i} style={{ marginBottom: 4 }}>
+                                <span style={{ color: '#9ca3af' }}>{e.doc_id ? `${e.doc_id.slice(0, 8)}...` : ''}</span>
+                                {e.error}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
+              </div>
               </div>
             </div>
           )}

@@ -97,6 +97,15 @@ class QueryLogListResponse(BaseModel):
     page_size: int
 
 
+class QueryStatisticsResponse(BaseModel):
+    """查询统计面板。"""
+
+    total_queries: int = Field(description="总查询次数")
+    avg_hit_count: float = Field(description="平均命中数")
+    queries_by_source: dict = Field(description="按来源统计")
+    top_queries: list = Field(description="热门查询 TOP 10")
+
+
 # ── KnowledgeDocument ─────────────────────────────────────────────────
 
 class CreateManualDocumentRequest(BaseModel):

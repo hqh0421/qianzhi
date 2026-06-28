@@ -1,0 +1,480 @@
+/* Query Statistics Page - Unified Dify/RAGFlow Style */
+
+.kdStatContent {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.kdStatPage {
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* Toolbar & Tabs */
+.kdStatToolbar {
+  margin-bottom: 16px;
+}
+
+.kdStatTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  background: #e5e7eb;
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.kdStatTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b7280;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.kdStatTab:hover {
+  color: #374151;
+}
+
+.kdStatTab.active {
+  background: #fff;
+  color: #111827;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Stat Cards */
+.kdStatCards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.kdStatCard {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: all 0.15s;
+}
+
+.kdStatCard:hover {
+  border-color: #d1d5db;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.kdStatCardLabel {
+  font-size: 13px;
+  color: #6b7280;
+  margin-bottom: 6px;
+}
+
+.kdStatCardValue {
+  font-size: 28px;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1;
+}
+
+.kdStatCardRight {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+/* Stat Grid */
+.kdStatGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.kdStatPanel {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.kdStatPanelTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.kdStatEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 0;
+  font-size: 13px;
+  color: #9ca3af;
+  gap: 8px;
+}
+
+/* Top Query List */
+.kdTopQueryList {
+  display: flex;
+  flex-direction: column;
+}
+
+.kdTopQueryItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f9fafb;
+  transition: background 0.1s;
+}
+
+.kdTopQueryItem:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.kdTopQueryItem:first-child {
+  padding-top: 0;
+}
+
+.kdTopQueryRank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f3f4f6;
+  color: #9ca3af;
+  flex-shrink: 0;
+}
+
+.kdTopQueryItem:nth-child(1) .kdTopQueryRank {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.kdTopQueryItem:nth-child(2) .kdTopQueryRank {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.kdTopQueryItem:nth-child(3) .kdTopQueryRank {
+  background: #fed7aa;
+  color: #ea580c;
+}
+
+.kdTopQueryContent {
+  flex: 1;
+  font-size: 13px;
+  color: #374151;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s;
+}
+
+.kdTopQueryContent:hover {
+  color: #4f46e5;
+}
+
+.kdTopQueryCount {
+  font-size: 13px;
+  color: #9ca3af;
+  font-weight: 500;
+  min-width: 32px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* Source List */
+.kdSourceList {
+  display: flex;
+  flex-direction: column;
+}
+
+.kdSourceItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f9fafb;
+}
+
+.kdSourceItem:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.kdSourceItem:first-child {
+  padding-top: 0;
+}
+
+.kdSourceInfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 90px;
+}
+
+.kdSourceDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.kdSourceName {
+  font-size: 13px;
+  color: #374151;
+}
+
+.kdSourceBar {
+  flex: 1;
+  height: 6px;
+  background: #f3f4f6;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.kdSourceBarFill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.kdSourceCount {
+  font-size: 13px;
+  color: #6b7280;
+  min-width: 72px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.kdSourcePct {
+  color: #9ca3af;
+}
+
+/* Records Table - unified panel style */
+.kdRecordTable {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.kdRecordRow {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  transition: background 0.1s;
+}
+
+.kdRecordHeader {
+  height: 40px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f9fafb;
+  font-weight: 600;
+  color: #6b7280;
+  font-size: 12px;
+}
+
+.kdRecordRow:not(.kdRecordHeader):hover {
+  background: #fafbfc;
+}
+
+.kdRecordRow:not(.kdRecordHeader) {
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.kdRecordRow:not(.kdRecordHeader):last-child {
+  border-bottom: none;
+}
+
+/* Column widths */
+.kdRecordCol {
+  display: flex;
+  align-items: center;
+}
+
+.kdRecordIdx {
+  width: 50px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.kdRecordQueryCol {
+  flex: 1;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.kdRecordHitsCol {
+  width: 70px;
+  font-size: 12px;
+}
+
+.kdRecordSourceCol {
+  width: 90px;
+  font-size: 12px;
+}
+
+.kdRecordTimeCol {
+  width: 150px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.kdRecordActionCol {
+  width: 36px;
+  justify-content: center;
+}
+
+.kdRecordQuery {
+  cursor: pointer;
+  color: #374151;
+  transition: color 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kdRecordQuery:hover {
+  color: #4f46e5;
+}
+
+.kdRecordHits {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  background: #f0f9ff;
+  color: #0284c7;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.kdSourceBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  color: #6b7280;
+}
+
+.kdSourceBadgeDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.kdRecordAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  color: #9ca3af;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.kdRecordAction:hover {
+  background: #f3f4f6;
+  color: #4f46e5;
+}
+
+/* Pagination */
+.kdPagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.kdPaginationBtn {
+  padding: 6px 14px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #374151;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.kdPaginationBtn:hover:not(:disabled) {
+  border-color: #d1d5db;
+  background: #f9fafb;
+}
+
+.kdPaginationBtn:disabled {
+  color: #d1d5db;
+  cursor: not-allowed;
+}
+
+.kdPaginationInfo {
+  font-size: 13px;
+  color: #6b7280;
+  padding: 0 8px;
+}
+
+/* Loading */
+.kdSpin {
+  animation: kdSpinAnim 1s linear infinite;
+}
+
+@keyframes kdSpinAnim {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .kdStatCards {
+    grid-template-columns: 1fr;
+  }
+
+  .kdStatGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .kdRecordTimeCol {
+    display: none;
+  }
+}

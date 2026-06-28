@@ -2,13 +2,16 @@
 
 提供语义检索、全文检索、混合检索，支持加权重排。
 混合检索时语义和关键词结果按配置权重合并分数。
+支持文档去重（doc_id 优先 + 内容兜底）。
 """
 
+from app.core.rag.data_post_processor import DataPostProcessor
 from app.core.rag.entities.document import Document
 from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod, RerankingConfig, RerankingMode
 from app.core.rag.embedding.base import BaseEmbedding
 from app.core.rag.keyword.base import BaseKeywordStore
 from app.core.rag.rerank.base import ScoreFilter
+from app.core.rag.rerank.factory import RerankFactory, RerankMode as FactoryRerankMode
 from app.core.rag.rerank.weighted_rerank import WeightedReranker
 from app.core.rag.rerank.rerank_model import ModelReranker
 from app.core.rag.vector_store.base import BaseVectorStore
@@ -21,7 +24,7 @@ class RetrievalService:
     """RAG 检索服务。
 
     支持四种检索方法：语义、全文、混合、关键词。
-    混合检索时使用 WeightedReranker 按向量权重和关键词权重合并分数。
+    混合检索时使用加权/模型重排合并分数。
     """
 
     def __init__(
@@ -59,31 +62,17 @@ class RetrievalService:
         elif config.search_method == RetrievalMethod.KEYWORD_SEARCH:
             documents = await self._keyword_search(query, config)
 
-        # 应用重排
+        # 应用重排和后处理
         reranking = config.reranking_config
         if reranking.reranking_enabled and documents:
-            if reranking.reranking_mode == RerankingMode.WEIGHTED_SCORE:
-                weighted_reranker = WeightedReranker(
-                    vector_weight=reranking.vector_weight,
-                    keyword_weight=reranking.keyword_weight,
-                )
-                documents = weighted_reranker.rerank(
-                    query, documents,
-                    top_k=config.top_k,
-                    score_threshold=config.score_threshold,
-                    threshold_enabled=config.score_threshold_enabled,
-                )
-            elif reranking.reranking_mode == RerankingMode.RERANKING_MODEL:
-                # 模型重排（需要外部提供 reranker 实例）
-                pass
-            else:
-                # 默认过滤截断
-                documents = ScoreFilter.filter_and_limit(
-                    documents,
-                    top_k=config.top_k,
-                    score_threshold=config.score_threshold,
-                    threshold_enabled=config.score_threshold_enabled,
-                )
+            documents = await self._apply_reranking(
+                query=query,
+                documents=documents,
+                reranking_config=reranking,
+                top_k=config.top_k,
+                score_threshold=config.score_threshold,
+                threshold_enabled=config.score_threshold_enabled,
+            )
         else:
             # 无重排时直接过滤截断
             documents = ScoreFilter.filter_and_limit(
@@ -184,6 +173,73 @@ class RetrievalService:
         # 按分数排序（初始排序，后续由重排器处理）
         result = sorted(seen.values(), key=lambda d: d.metadata.get("score", 0.0), reverse=True)
         return result
+
+    async def _apply_reranking(
+        self,
+        query: str,
+        documents: list[Document],
+        reranking_config: RerankingConfig,
+        top_k: int,
+        score_threshold: float,
+        threshold_enabled: bool,
+    ) -> list[Document]:
+        """应用重排逻辑（使用工厂模式）。"""
+        # 映射重排模式
+        mode = reranking_config.reranking_mode
+        if mode == RerankingMode.WEIGHTED_SCORE:
+            factory_mode = FactoryRerankMode.WEIGHTED_SCORE
+        elif mode == RerankingMode.RERANKING_MODEL:
+            factory_mode = FactoryRerankMode.RERANKING_MODEL
+        else:
+            factory_mode = FactoryRerankMode.WEIGHTED_SCORE
+
+        return await RerankFactory.rerank(
+            mode=factory_mode,
+            query=query,
+            documents=documents,
+            top_k=top_k,
+            score_threshold=score_threshold,
+            threshold_enabled=threshold_enabled,
+            vector_weight=reranking_config.vector_weight,
+            keyword_weight=reranking_config.keyword_weight,
+        )
+
+    @staticmethod
+    def _deduplicate_documents(documents: list[Document]) -> list[Document]:
+        """文档去重（O(n) 复杂度）。
+
+        规则：
+        - 优先使用 doc_id 去重，保留分数最高的
+        - 无 doc_id 时使用内容去重，保留首次出现的
+        """
+        if not documents:
+            return documents
+
+        chosen: dict[str, Document] = {}
+        order: list[str] = []
+
+        for doc in documents:
+            doc_id = (doc.metadata or {}).get("doc_id")
+
+            if doc_id:
+                key = f"doc:{doc_id}"
+                if key not in chosen:
+                    chosen[key] = doc
+                    order.append(key)
+                else:
+                    # 保留分数更高的
+                    new_score = float((doc.metadata or {}).get("score", 0.0))
+                    old_score = float((chosen[key].metadata or {}).get("score", 0.0))
+                    if new_score > old_score:
+                        chosen[key] = doc
+            else:
+                # 内容去重
+                content_key = f"content:{hash(doc.page_content)}"
+                if content_key not in chosen:
+                    chosen[content_key] = doc
+                    order.append(content_key)
+
+        return [chosen[k] for k in order]
 
     @staticmethod
     def _build_metadata_filter_dict(config: RetrievalConfig) -> dict | None:

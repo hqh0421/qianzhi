@@ -1,12 +1,16 @@
-"""加权重排器（对标 Dify core/rag/rerank/weight_rerank.py）。"""
+"""加权重排器（对标 Dify core/rag/rerank/weight_rerank.py）。
+
+根据向量分数和关键词分数按权重合并计算综合分数。
+"""
 
 from app.core.rag.entities.document import Document
+from app.core.rag.rerank.base import BaseReranker
 from app.libs.logging import get_logger
 
 logger = get_logger("rag.rerank")
 
 
-class WeightedReranker:
+class WeightedReranker(BaseReranker):
     """基于向量分数 + 关键词分数的加权重排。
 
     当混合检索时，语义分数和关键词分数可以按权重合并。
@@ -20,7 +24,7 @@ class WeightedReranker:
         self.vector_weight = vector_weight
         self.keyword_weight = keyword_weight
 
-    def rerank(
+    async def rerank(
         self,
         query: str,
         documents: list[Document],

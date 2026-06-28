@@ -1,6 +1,41 @@
-"""重排处理器。"""
+"""重排处理器。
+
+提供重排接口定义和基础后处理工具。
+"""
+
+from abc import ABC, abstractmethod
 
 from app.core.rag.entities.document import Document
+
+
+class BaseReranker(ABC):
+    """重排器抽象基类。
+
+    所有重排实现都需要继承此类并实现 rerank 方法。
+    """
+
+    @abstractmethod
+    async def rerank(
+        self,
+        query: str,
+        documents: list[Document],
+        top_k: int = 5,
+        score_threshold: float = 0.0,
+        threshold_enabled: bool = False,
+    ) -> list[Document]:
+        """对检索结果进行重排序。
+
+        Args:
+            query: 查询文本
+            documents: 待重排的文档列表
+            top_k: 返回数量
+            score_threshold: 分数阈值
+            threshold_enabled: 是否启用阈值
+
+        Returns:
+            重排后的文档列表
+        """
+        ...
 
 
 class ScoreFilter:

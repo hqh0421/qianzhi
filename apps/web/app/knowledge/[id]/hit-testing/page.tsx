@@ -2,10 +2,11 @@
 
 import Link from 'next/link'
 import { useEffect, useState, useCallback } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft, Database, Search, Target, FileText,
   CheckCircle2, XCircle, Loader2, ChevronDown, ChevronUp,
+  Copy, Quote, MapPin, Hash,
 } from 'lucide-react'
 import './page.css'
 
@@ -27,13 +28,17 @@ interface ChunkDetail {
   document_id: string;
   keywords: string[];
   word_count: number;
+  page_number?: number;
+  position_str?: string;
+  score?: number;
 }
 
 export default function HitTestingPage() {
   const params = useParams()
+  const searchParams = useSearchParams()
   const kbId = params.id as string
   const [kb, setKb] = useState<KnowledgeBase | null>(null)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(searchParams.get('q') || '')
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<RetrievalResult[]>([])
   const [records, setRecords] = useState<QueryRecord[]>([])
@@ -75,7 +80,6 @@ export default function HitTestingPage() {
   // 打开分块详情
   function openChunkDetail(result: RetrievalResult, index: number) {
     const keywords = result.metadata?.keywords || []
-    // 优先使用 source，如果没有则从 metadata 中获取其他可能的字段
     const docName = result.document_name ||
                     result.metadata?.source ||
                     result.metadata?.document_name ||
@@ -88,6 +92,9 @@ export default function HitTestingPage() {
       document_id: result.document_id,
       keywords: Array.isArray(keywords) ? keywords : [],
       word_count: result.content.length,
+      page_number: result.metadata?.page_number,
+      position_str: result.metadata?.position,
+      score: result.score,
     })
   }
 
@@ -305,6 +312,28 @@ export default function HitTestingPage() {
               <button className="kdChunkModalClose" onClick={closeChunkDetail}>
                 <XCircle size={20} />
               </button>
+            </div>
+
+            {/* 引用信息 */}
+            <div className="kdChunkCitationInfo">
+              {chunkDetail.page_number && (
+                <div className="kdChunkCitationItem">
+                  <MapPin size={13} />
+                  <span>第 {chunkDetail.page_number} 页</span>
+                </div>
+              )}
+              {chunkDetail.position_str && (
+                <div className="kdChunkCitationItem">
+                  <Quote size={13} />
+                  <span>{chunkDetail.position_str}</span>
+                </div>
+              )}
+              {chunkDetail.score !== undefined && chunkDetail.score > 0 && (
+                <div className="kdChunkCitationItem">
+                  <Hash size={13} />
+                  <span>相关度: {(chunkDetail.score * 100).toFixed(1)}%</span>
+                </div>
+              )}
             </div>
 
             <div className="kdChunkModalContent">

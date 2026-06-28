@@ -206,6 +206,12 @@ class KnowledgeService:
             repo = KnowledgeRepository(session)
             return await repo.list_query_logs(kb_id, workspace_id, page, page_size)
 
+    async def get_query_statistics(self, kb_id: str, workspace_id: str) -> dict:
+        """获取知识库查询统计面板数据。"""
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            return await repo.get_query_statistics(kb_id, workspace_id)
+
     async def update_kb(self, kb_id: str, workspace_id: str, **kwargs) -> KnowledgeBase | None:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
@@ -617,6 +623,7 @@ class KnowledgeService:
             async with session_factory.create_session() as session:
                 session.add(query_record)
                 await session.commit()
+            logger.info("Recorded query log: %d hits for '%s'", len(hit_results), req.query[:50])
         except Exception as exc:
             logger.warning("Failed to record query: %s", exc)
 

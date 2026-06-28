@@ -20,6 +20,7 @@ from app.schemas.knowledge import (
     KnowledgeDocumentResponse,
     QueryLogListResponse,
     QueryLogResponse,
+    QueryStatisticsResponse,
     RetrieveRequest,
     RetrieveResponse,
     SegmentationPreviewItem,
@@ -31,6 +32,7 @@ from app.schemas.knowledge import (
 )
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
+from app.db.session_factory import session_factory
 
 logger = get_logger("api.knowledge")
 router = APIRouter()
@@ -167,6 +169,16 @@ async def list_query_logs(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get("/{kb_id}/queries/statistics", response_model=QueryStatisticsResponse)
+async def get_query_statistics(kb_id: str):
+    """获取知识库查询统计面板（总查询次数/平均命中/热门查询/来源分布）。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    stats = await service.get_query_statistics(kb_id, DEFAULT_WORKSPACE_ID)
+    return QueryStatisticsResponse(**stats)
 
 
 @router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)
@@ -306,38 +318,44 @@ async def reindex_document(kb_id: str, doc_id: str):
 
 @router.post("/{kb_id}/reindex-all")
 async def reindex_all_documents(kb_id: str):
-    """重新索引知识库中的所有文档。"""
+    """重新索引知识库中的所有文档（后台异步执行）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
     docs, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID, page=1, page_size=1000)
-    reindexed = 0
-    errors = []
 
-    for doc in docs:
-        try:
-            # 删除旧的向量数据
-            async with session_factory.create_session() as session:
-                repo = KnowledgeRepository(session)
-                vector_ids = await repo.list_segment_vector_ids(doc.id, DEFAULT_WORKSPACE_ID)
-                if vector_ids:
-                    from app.core.rag.vector_store.pgvector_store import PgVectorStore
-                    vector_store = PgVectorStore(collection_name=kb_id)
-                    await vector_store.delete_by_ids(vector_ids)
-                await repo.delete_segments_by_document(doc.id, DEFAULT_WORKSPACE_ID)
-                await session.commit()
+    async def _do_reindex():
+        reindexed = 0
+        errors = []
+        for doc in docs:
+            try:
+                from app.repositories.knowledge_repository import KnowledgeRepository
 
-            # 重新索引
-            if doc.source_type == "upload" and doc.path:
-                await service._index_document_from_object(kb, doc, object_name=doc.path)
-            elif doc.source_type == "manual" and doc.content:
-                await service._index_document(kb, doc, content=doc.content)
-            reindexed += 1
-        except Exception as exc:
-            errors.append({"doc_id": doc.id, "error": str(exc)})
+                async with session_factory.create_session() as session:
+                    repo = KnowledgeRepository(session)
+                    vector_ids = await repo.list_segment_vector_ids(doc.id, DEFAULT_WORKSPACE_ID)
+                    if vector_ids:
+                        from app.core.rag.vector_store.pgvector_store import PgVectorStore
+                        vector_store = PgVectorStore(collection_name=kb_id)
+                        await vector_store.delete_by_ids(vector_ids)
+                    await repo.delete_segments_by_document(doc.id, DEFAULT_WORKSPACE_ID)
+                    await session.commit()
 
-    return {"ok": True, "reindexed": reindexed, "total": total, "errors": errors}
+                if doc.source_type == "upload" and doc.path:
+                    await service._index_document_from_object(kb, doc, object_name=doc.path)
+                elif doc.source_type == "manual" and doc.content:
+                    await service._index_document(kb, doc, content=doc.content)
+                reindexed += 1
+            except Exception as exc:
+                errors.append({"doc_id": doc.id, "error": str(exc)})
+
+        result = {"ok": len(errors) == 0, "reindexed": reindexed, "total": total, "errors": errors}
+        logger.info("Reindex all done: %s", result)
+
+    # 在后台执行，立即返回
+    asyncio.create_task(_do_reindex())
+    return {"ok": True, "reindexed": 0, "total": total, "message": "重新索引任务已启动，正在后台执行"}
 
 
 @router.get("/documents/{doc_id}/segments", response_model=DocumentSegmentListResponse)
@@ -439,62 +457,6 @@ async def download_document(kb_id: str, doc_id: str):
         except Exception as exc:
             logger.error("Failed to download document %s: %s", doc_id, exc)
             raise HTTPException(status_code=500, detail=f"Failed to download file: {str(exc)}")
-
-
-@router.get("/{kb_id}/queries")
-async def list_queries(
-    kb_id: str,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-):
-    """查询知识库的检索历史记录（对标 Dify DatasetQuery 日志）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
-    if not kb:
-        raise HTTPException(status_code=404, detail="Knowledge base not found")
-
-    from app.db.session_factory import session_factory
-    from app.models.knowledge import KnowledgeQuery
-    from sqlalchemy import func, select
-
-    async with session_factory.create_session() as session:
-        stmt = (
-            select(KnowledgeQuery)
-            .where(
-                KnowledgeQuery.knowledge_base_id == kb_id,
-                KnowledgeQuery.workspace_id == DEFAULT_WORKSPACE_ID,
-            )
-            .order_by(KnowledgeQuery.created_at.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-        result = await session.execute(stmt)
-        items = result.scalars().all()
-
-        count_stmt = (
-            select(func.count(KnowledgeQuery.id))
-            .where(
-                KnowledgeQuery.knowledge_base_id == kb_id,
-                KnowledgeQuery.workspace_id == DEFAULT_WORKSPACE_ID,
-            )
-        )
-        total_result = await session.execute(count_stmt)
-        total = total_result.scalar() or 0
-
-    return {
-        "items": [
-            {
-                "id": q.id,
-                "content": q.content,
-                "source": q.source,
-                "created_at": q.created_at.isoformat() if q.created_at else "",
-                "result_count": getattr(q, "result_count", 0),
-            }
-            for q in items
-        ],
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-    }
 
 
 @router.get("/{kb_id}/documents/{doc_id}/debug")

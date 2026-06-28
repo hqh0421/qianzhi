@@ -411,3 +411,60 @@ class KnowledgeRepository:
         items = list(result.scalars().all())
 
         return items, total
+
+    async def get_query_statistics(self, knowledge_base_id: str, workspace_id: str) -> dict:
+        """获取知识库查询统计信息。
+
+        Returns:
+            包含 total_queries, avg_hit_count, top_queries, queries_by_source 的字典
+        """
+        from app.models.knowledge import KnowledgeQuery
+
+        # 总查询次数
+        total_stmt = select(func.count()).select_from(KnowledgeQuery).where(
+            KnowledgeQuery.knowledge_base_id == knowledge_base_id,
+            KnowledgeQuery.workspace_id == workspace_id,
+        )
+        total_result = await self.session.execute(total_stmt)
+        total_queries = total_result.scalar() or 0
+
+        # 平均命中数
+        avg_hit_stmt = select(func.avg(func.jsonb_array_length(KnowledgeQuery.hit_results))).where(
+            KnowledgeQuery.knowledge_base_id == knowledge_base_id,
+            KnowledgeQuery.workspace_id == workspace_id,
+        )
+        avg_hit_result = await self.session.execute(avg_hit_stmt)
+        avg_hit_count = float((avg_hit_result.scalar() or 0))
+
+        # 按来源统计
+        source_stmt = (
+            select(KnowledgeQuery.source, func.count().label("count"))
+            .where(
+                KnowledgeQuery.knowledge_base_id == knowledge_base_id,
+                KnowledgeQuery.workspace_id == workspace_id,
+            )
+            .group_by(KnowledgeQuery.source)
+        )
+        source_result = await self.session.execute(source_stmt)
+        queries_by_source = {row[0]: row[1] for row in source_result.all()}
+
+        # 热门查询（按内容分组统计）
+        top_stmt = (
+            select(KnowledgeQuery.content, func.count().label("count"))
+            .where(
+                KnowledgeQuery.knowledge_base_id == knowledge_base_id,
+                KnowledgeQuery.workspace_id == workspace_id,
+            )
+            .group_by(KnowledgeQuery.content)
+            .order_by(func.count().desc())
+            .limit(10)
+        )
+        top_result = await self.session.execute(top_stmt)
+        top_queries = [{"query": row[0], "count": row[1]} for row in top_result.all()]
+
+        return {
+            "total_queries": total_queries,
+            "avg_hit_count": round(avg_hit_count, 2),
+            "queries_by_source": queries_by_source,
+            "top_queries": top_queries,
+        }
