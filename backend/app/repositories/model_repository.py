@@ -90,6 +90,7 @@ class ModelConfigRepository:
         enabled: bool,
         tenant_id: str | None = None,
         context_window: int = 128000,
+        dimension: int | None = None,
         thinking_mode: bool = False,
     ) -> ModelConfig:
         config = ModelConfig(
@@ -104,6 +105,7 @@ class ModelConfigRepository:
             temperature=temperature,
             max_tokens=max_tokens,
             context_window=context_window,
+            dimension=dimension,
             thinking_mode=thinking_mode,
             is_default=is_default,
             enabled=enabled,

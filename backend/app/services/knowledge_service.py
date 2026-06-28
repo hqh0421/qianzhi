@@ -126,13 +126,29 @@ class KnowledgeService:
     async def _build_rag_components(self, kb: KnowledgeBase):
         embedding = await self._get_embedding(kb.embedding_provider, kb.embedding_model)
 
-        model_name = kb.embedding_model or ""
-        if "large" in model_name:
-            dimension = 3072
-        elif "bge-m3" in model_name:
-            dimension = 1024
-        else:
-            dimension = 1536
+        # 从模型配置获取向量维度
+        dimension = kb.embedding_dimension
+        if not dimension:
+            # 回退：从缓存的 embedding 对象获取维度（如果已初始化）
+            try:
+                test_vector = await embedding.get_embedding().embed_query("test")
+                dimension = len(test_vector)
+            except Exception:
+                # 最后回退：根据模型名称推断
+                model_name = kb.embedding_model or ""
+                if "large" in model_name:
+                    dimension = 3072
+                elif "bge-m3" in model_name:
+                    dimension = 1024
+                else:
+                    dimension = 1536
+
+        logger.info(
+            "Building RAG components for kb=%s: model=%s dimension=%d",
+            kb.id,
+            kb.embedding_model,
+            dimension,
+        )
 
         vector_store = PgVectorStore(collection_name=kb.id, dimension=dimension)
         keyword_store = PgKeywordStore(collection_name=kb.id)
@@ -157,10 +173,13 @@ class KnowledgeService:
 
         embedding_provider = req.embedding_provider
         embedding_model = req.embedding_model
+        embedding_dimension = None
+
         resolved_embedding = await self._resolve_embedding_config(embedding_provider, embedding_model)
         if resolved_embedding:
             embedding_provider = resolved_embedding.provider_id
             embedding_model = resolved_embedding.model
+            embedding_dimension = getattr(resolved_embedding, "dimension", None)
         else:
             embedding_provider = embedding_provider or "openai"
             embedding_model = embedding_model or "text-embedding-3-small"
@@ -172,6 +191,7 @@ class KnowledgeService:
             description=req.description,
             embedding_model=embedding_model,
             embedding_provider=embedding_provider,
+            embedding_dimension=embedding_dimension,
             indexing_technique=req.indexing_technique,
             retrieval_config=retrieval_config,
         )
@@ -181,7 +201,10 @@ class KnowledgeService:
             kb = await repo.create_kb(kb)
             await session.commit()
 
-        logger.info("Created knowledge base: %s (%s)", kb.name, kb.id)
+        logger.info(
+            "Created knowledge base: %s (%s) model=%s dimension=%s",
+            kb.name, kb.id, kb.embedding_model, kb.embedding_dimension,
+        )
         return kb
 
     async def get_kb(self, kb_id: str, workspace_id: str) -> KnowledgeBase | None:

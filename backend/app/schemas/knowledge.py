@@ -27,6 +27,7 @@ class KnowledgeBaseResponse(BaseModel):
     description: str
     embedding_model: str
     embedding_provider: str
+    embedding_dimension: int | None = None
     indexing_technique: str
     retrieval_config: dict
     enabled: bool

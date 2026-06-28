@@ -129,7 +129,7 @@ async def save_model_catalog(body: ModelCatalogRequest):
 @router.post("/providers/test", response_model=ModelTestResponse)
 async def test_model(body: ModelTestRequest):
     logger.info("POST /model/providers/test provider=%s type=%s model=%s", body.provider_id, body.model_type, body.model)
-    ok, message = await test_model_connection(
+    ok, message, dimension = await test_model_connection(
         provider_id=body.provider_id,
         model_type=body.model_type,
         base_url=body.base_url,
@@ -139,7 +139,7 @@ async def test_model(body: ModelTestRequest):
         temperature=body.temperature,
         max_tokens=body.max_tokens,
     )
-    logger.info("Test result: ok=%s msg=%s", ok, message[:100])
+    logger.info("Test result: ok=%s msg=%s dimension=%s", ok, message[:100], dimension)
     return ModelTestResponse(ok=ok, message=message)
 
 

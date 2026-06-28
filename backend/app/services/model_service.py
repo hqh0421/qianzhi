@@ -112,10 +112,11 @@ class ModelConfigService:
                     "fullUrl": item.is_full_url,
                     "apiKey": item.api_key,
                     "temperature": item.temperature,
-                    "maxTokens": item.max_tokens,
-                    "contextWindow": item.context_window,
-                    "thinkingMode": item.thinking_mode,
-                    "isDefault": item.is_default,
+                    "max_tokens": item.max_tokens,
+                    "context_window": item.context_window,
+                    "dimension": item.dimension,
+                    "thinking_mode": item.thinking_mode,
+                    "is_default": item.is_default,
                     "enabled": item.enabled,
                     "createdAt": item.created_at.isoformat(),
                 })
@@ -214,6 +215,7 @@ class ModelConfigService:
                     temperature=item.temperature,
                     max_tokens=item.max_tokens,
                     context_window=item.context_window,
+                    dimension=item.dimension,
                     thinking_mode=item.thinking_mode,
                     is_default=item.is_default or auto_default,
                     enabled=item.enabled,
@@ -258,7 +260,8 @@ async def test_model_connection(
                 model=model,
             )
             vector = await embedding.embed_query("test connection")
-            return True, f"Embedding 连接测试通过。向量维度 {len(vector)}。"
+            dimension = len(vector)
+            return True, f"Embedding 连接测试通过。向量维度 {dimension}。", dimension
 
         if model_type == "rerank":
             reranker = ModelReranker(
@@ -282,7 +285,7 @@ async def test_model_connection(
             max_tokens=50,
         )
         logger.info("Test passed: model=%s", model)
-        return True, f"LLM 连接测试通过。模型返回：{response.text[:100]}"
+        return True, f"LLM 连接测试通过。模型返回：{response.text[:100]}", None
     except Exception as e:
         logger.error("Test failed: provider=%s error=%s", provider_id, str(e)[:200])
-        return False, f"连接测试失败：{str(e)[:200]}"
+        return False, f"连接测试失败：{str(e)[:200]}", None

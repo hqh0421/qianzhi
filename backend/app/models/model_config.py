@@ -19,6 +19,7 @@ class ModelConfig(UUIDMixin, TimestampMixin, Base):
     temperature: Mapped[float] = mapped_column(Float, default=0.7)
     max_tokens: Mapped[int] = mapped_column(Integer, default=80000)
     context_window: Mapped[int] = mapped_column(Integer, default=128000)
+    dimension: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)  # 嵌入模型向量维度
     thinking_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
