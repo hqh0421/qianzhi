@@ -422,6 +422,19 @@
 2. 达到 maxSteps 上限（默认 5）
 3. 连续 3 轮全部工具失败
 
+### BP-12：多模型兼容性改造 ✅
+
+| 子功能 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| `_coerce_operations` 别名表化 | ✅ 已完成 | 统一别名表，覆盖 OpenAI/Qwen/DeepSeek/Gemini/Claude/mimo 等字段名变体 |
+| `tool_choice` 自动降级 | ✅ 已完成 | 优先 `"required"`，API 400 时降级 `"auto"` 并缓存 |
+| `_lint_workflow` invalidReferences | ✅ 已完成 | 校验 end 节点 `{{xxx.output}}` 引用的节点 ID 是否存在 |
+| LLM 节点默认值去硬编码 | ✅ 已完成 | temperature/maxTokens 改为 placeholder，fallback 到配置中心 |
+| 主智能体 prompt 精简 | ✅ 已完成 | 精简为规划调度（4 条规则），编辑细节下沉到子智能体 |
+| 子智能体 prompt 完善 | ✅ 已完成 | 新增编辑规则（操作格式、connections、LLM 变量引用等） |
+| autolayout API | ✅ 已完成 | `POST /workflows/{id}/autolayout`，复用 `autolayout.py` |
+| 知识库检索节点重构 | ✅ 已完成 | 改为调用 `KnowledgeService.retrieve()` API，移除底层 RAG 模块直接 import，输出增加 document_id/document_name |
+
 ### 第一批：Sim Copilot 生产化对齐（P0）
 
 1. **P0-1 文档和编码修复** — 修复乱码文档和 Copilot 中文字符串。

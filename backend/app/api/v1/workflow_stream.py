@@ -245,7 +245,7 @@ async def _execute_with_streaming(
 
         steps.append({
             "nodeId": node_id, "title": node_title, "type": node["type"],
-            "status": "succeeded", "output": str(output)[:500], "inputs": step_inputs,
+            "status": "succeeded", "output": str(output)[:3000], "inputs": step_inputs,
             "outputs": step_outputs_structured,
             "durationMs": step_duration_ms,
             "tokens": step_tokens,
@@ -386,6 +386,18 @@ async def _stream_workflow_events(
             await producer_task
         except asyncio.CancelledError:
             pass
+        # 清理本次执行产生的临时文件
+        try:
+            from app.services.object_storage_service import ObjectStorageService
+            storage = ObjectStorageService()
+            from app.api.v1.file import TEMP_PREFIX
+            objects = await asyncio.to_thread(
+                storage.client.list_objects, storage.bucket, prefix=TEMP_PREFIX,
+            )
+            for obj in objects:
+                await storage.delete_object(obj.object_name)
+        except Exception:
+            logger.warning("清理临时文件失败: execution=%s", execution_id)
 
     yield "data: [DONE]\n\n"
 

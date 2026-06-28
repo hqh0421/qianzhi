@@ -1,0 +1,49 @@
+"""Knowledge 知识库检索节点处理器。"""
+
+from __future__ import annotations
+
+from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
+from app.core.nodes.handlers._base import BaseNodeHandler
+from app.core.nodes.utils import render_template
+
+
+class KnowledgeNodeHandler(BaseNodeHandler):
+    node_type = "knowledge"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = self.config(context)
+        kb_id = (config.get("knowledgeBaseId") or "").strip()
+        if not kb_id:
+            return NodeExecutionResult(status="failed", output=f"{context.node['title']}：未配置知识库 ID。", error="Missing knowledgeBaseId")
+
+        raw_query = (config.get("query") or "").strip()
+        query = render_template(raw_query, context.user_input, context.step_outputs, context.variables) if raw_query else ""
+        if not query:
+            query = context.user_input
+        if not query or not query.strip():
+            return NodeExecutionResult(status="failed", output=f"{context.node['title']}：查询文本为空。", error="Empty query")
+
+        top_k = int(config.get("topK") or 5)
+        score_threshold = float(config.get("scoreThreshold") or 0.0)
+        retrieval_method = config.get("retrievalMethod") or "hybrid_search"
+
+        try:
+            from app.schemas.knowledge import RetrieveRequest
+            from app.services.knowledge_service import KnowledgeService
+
+            kb_service = KnowledgeService()
+            req = RetrieveRequest(query=query, search_method=retrieval_method, top_k=top_k, score_threshold=score_threshold, score_threshold_enabled=score_threshold > 0)
+            resp = await kb_service.retrieve(kb_id, "default", req)
+
+            if not resp.results:
+                output = f"{context.node['title']}：未检索到相关文档。"
+            else:
+                docs_text = "\n".join(f"[{i+1}] {r.content[:200]}{'...' if len(r.content) > 200 else ''}" for i, r in enumerate(resp.results))
+                output = f"{context.node['title']}：检索到 {resp.total} 条相关文档：\n\n{docs_text}"
+
+            return NodeExecutionResult(
+                output=output, inputs={"query": query, "knowledgeBaseId": kb_id},
+                outputs={"output": output, "documents": [{"content": r.content, "score": r.score, "document_id": r.document_id, "document_name": r.document_name} for r in resp.results], "count": resp.total},
+            )
+        except Exception as e:
+            return NodeExecutionResult(status="failed", output=f"{context.node['title']}：知识库检索失败。", error=str(e))

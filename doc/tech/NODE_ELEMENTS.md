@@ -21,18 +21,75 @@
 
 ## 一、文档目标
 
-这份文档不再以“节点清单”为中心，而是以“工具能力如何进入工作流”作为中心问题，回答四件事：
+本节以"工具能力如何进入工作流"为中心，回答四件事：
 
 1. 工作流里的能力来源有哪些。
 2. 每类能力是静态注册还是动态发现。
 3. `sim` 和 `dify` 如何处理用户新增的 `skill`、`custom tool`、`MCP` 工具。
-4. 千智后续应如何把“节点库”收敛成“核心节点 + 动态工具生态”。
+4. 千智后续应如何把"节点库"收敛成"核心节点 + 动态工具生态"。
 
 一句话结论：
 
-- `sim` 和 `dify` 都不是“所有节点都动态注册”。
-- 两者的共同模式都是“固定节点壳 + 动态能力源”。
+- `sim` 和 `dify` 都不是"所有节点都动态注册"。
+- 两者的共同模式都是"固定节点壳 + 动态能力源"。
 - 千智不应继续把所有外部能力做成新的核心节点类型，而应把它们收敛到统一工具体系。
+
+## 二、当前架构（2026-06-28）
+
+### 目录结构
+
+```
+backend/app/core/nodes/
+├── __init__.py        # 包入口
+├── base.py            # NodeContext/NodeResult 数据类
+├── utils.py           # 共享工具函数（render_template, evaluate_condition 等）
+├── catalog.py         # 节点 schema 定义（copilot 动态注册提示词的数据源）
+├── registry.py        # 运行时注册表（handler 实例 → execute 调用）
+└── handlers/          # 所有节点 handler（每个节点一个文件）
+    ├── __init__.py    # 统一导出（对外接口不变）
+    ├── _base.py       # BaseNodeHandler 基类 + 工具函数
+    ├── _start.py      # StartNodeHandler, WebhookNodeHandler, Patched 版本
+    ├── _agent.py      # AgentNodeHandler
+    ├── _llm.py        # LlmNodeHandler
+    ├── _api.py        # ApiNodeHandler（HTTP 请求）
+    ├── _code.py       # CodeNodeHandler（Docker 沙箱）
+    ├── _template.py   # TemplateNodeHandler
+    ├── _condition.py  # ConditionNodeHandler
+    ├── _loop.py       # LoopNodeHandler, IterationNodeHandler
+    ├── _variable.py   # VariableNodeHandler, VarAggNodeHandler, ParamExtractNodeHandler
+    ├── _classifier.py # ClassifierNodeHandler
+    ├── _datetime.py   # DatetimeNodeHandler
+    ├── _calculator.py # CalculatorNodeHandler
+    ├── _knowledge.py  # KnowledgeNodeHandler
+    ├── _router.py     # RouterNodeHandler（LLM 智能路由）
+    ├── _wait.py       # WaitNodeHandler（延迟等待）
+    ├── _search.py     # SearchNodeHandler（网络搜索）
+    ├── _translate.py  # TranslateNodeHandler（翻译）
+    ├── _evaluator.py  # EvaluatorNodeHandler（LLM 评分）
+    ├── _notify.py     # NotifyNodeHandler + 5 个渠道子类
+    └── _stubs.py      # 10 个 stub handler
+```
+
+### 动态注册链路
+
+```
+catalog.py (NODE_CATALOG dict)
+    ↓
+node_catalog.py::build_exposed_node_catalog()  — 读 NODE_CATALOG，生成分类摘要
+    ↓
+copilot_payload.py::render_node_catalog()  — 渲染为文本写入主智能体 system prompt
+    ↓
+LLM 看到节点类型列表 → 需要 config 详情时调用 get_block_type_metadata 工具
+```
+
+### 新增节点三步走
+
+1. `handlers/_xxx.py` — 写执行逻辑
+2. `handlers/__init__.py` — 导出
+3. `registry.py` — 注册
+4. `catalog.py` — schema（copilot 动态提示词）
+
+前端 `registry.ts` 的 schema 是可选的（用户在画布上手动添加节点时才需要）。
 
 ---
 
@@ -355,27 +412,54 @@
 - 不会过早把外部集成做成几十个 node type。
 - 后续接 `skill`、MCP、custom tool 时，依然可以挂到 `tool` / `agent` 体系，不会推翻节点模型。
 
-### 3.6 内置节点对齐进度
+### 3.6 内置节点对齐进度（2026-06-28 更新）
 
 | 状态 | 含义 |
 | :--- | :--- |
-| 已完成 | 定义、注册、基础运行入口已统一到当前规范 |
-| 进行中 | 已明确对齐目标，尚未完成定义或注册或运行链路 |
-| 未开始 | 仅完成调研，尚未进入实现 |
+| 已完成 | 定义、注册、执行逻辑、catalog schema、前端 schema 全部就绪 |
+| stub | 有 handler + catalog + 前端 schema，但执行逻辑为占位（待实现） |
+| 未开始 | 仅调研，尚未实现 |
 
 | 节点 | 对齐目标 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `start` | 对齐 `Dify start`，吸收 `Sim starter/input trigger` 的基础输入入口能力 | 已完成 | 已统一为单一 `start` 节点；后端 catalog、registry、planner、workflow service 与前端 block registry 已完成收敛 |
-| `end` | 对齐 `Dify end/answer` 与 `Sim response/end` 的终点语义 | 已完成 | 已从单一 `answer` 模板收敛为 `outputs` 列表配置；前端面板、block schema 与后端执行输出已完成基础对齐 |
-| `llm` | 对齐独立 LLM 文本推理节点，配置格式沿用千智当前扁平 schema | 已完成 | 已统一为 `systemPrompt` 系统提示词、LLM 模型下拉、上下文/视觉/结构化输出开关、温度和最大输出 token；画布出口只保留 `output` |
-| `agent` | 对齐 `Dify agent` 与 `Sim agent` 的工具调用型推理节点 | 未开始 | 当前已有实现，后续重点是工具目录与运行语义补齐 |
-| `condition` | 对齐 `Dify if-else` 与 `Sim condition/router` | 未开始 | 当前已有 `condition`，后续补齐更完整的分支 schema |
-| `loop` / `iteration` | 对齐 `Dify iteration/loop` 与 `Sim workflow loop` | 未开始 | 当前已有基础节点，后续在现有结构上增强，不重做体系 |
-| `template` | 对齐 `Dify template-transform` | 未开始 | 当前已有基础文本模板节点 |
-| `code` | 对齐 `Sim function` 的代码执行配置 | 已完成 | 已统一为 `code`、`language`、`timeoutSeconds`；运行失败写入节点运行结果，画布只保留 `output` 出口 |
-| `variable` / `var-agg` | 对齐 `Dify variable-assigner/variable-aggregator` | 未开始 | 当前已有节点，后续补齐变量 schema 与引用体验 |
-| `knowledge` | 对齐 `Dify knowledge-retrieval` 与 `Sim knowledge` | 未开始 | 当前已有节点类型，后续补齐检索配置与输出结构 |
-| `tool` / `http` | 统一承接外部能力入口，对齐 `Dify tool/http-request` 与 `Sim api/mcp/tool` 思路 | 未开始 | 当前方向已确定，但动态工具层还未补齐 |
+| `start` | Sim `start_trigger` / Dify `START` | **已完成** | 支持变量定义、必填校验、默认值回退 |
+| `webhook` | Sim `generic_webhook` | **已完成** | 继承 start |
+| `end` | Sim `response` / Dify `END` | **已完成** | 支持 outputs 列表、模板渲染 |
+| `llm` | Sim `agent`(llm 部分) / Dify `LLM` | **已完成** | 模型调用、多轮对话、视觉、结构化输出 |
+| `agent` | Sim `agent` / Dify `AGENT` | **已完成** | 工具调用、runtime、多步骤 |
+| `code` | Sim `function` / Dify `CODE` | **已完成** | Docker 沙箱、JS/Python |
+| `template` | Dify `TEMPLATE_TRANSFORM` | **已完成** | Jinja2 模板 |
+| `api` | Sim `api` / Dify `HTTP_REQUEST` | **已完成** | 对齐 Sim：query params、path params、form data、retry、body 大小限制 |
+| `condition` | Sim `condition` / Dify `IF_ELSE` | **已完成** | 多条件比较、嵌套 |
+| `variable` | Sim `variables` / Dify `VARIABLE` | **已完成** | 变量读写 |
+| `knowledge` | Sim `search` / Dify `KNOWLEDGE_RETRIEVAL` | **已完成** | 检索 API |
+| `datetime` | 千智独有 | **已完成** | 时区/格式化 |
+| `calculator` | Sim `evaluator` 简化版 | **已完成** | 数学表达式求值 |
+| `router` | Sim `router` | **已完成** | LLM 智能路由选分支 |
+| `wait` | Sim `wait` | **已完成** | 延迟等待（上限 5 分钟） |
+| `search` | Sim `search` | **已完成** | Tavily API 搜索 |
+| `translate` | Sim `translate` | **已完成** | LLM 翻译 |
+| `evaluator` | Sim `evaluator` | **已完成** | LLM 按指标评分 |
+| `loop` / `iteration` | Sim `condition`(loop) / Dify `ITERATION` | **已完成** | 简化版循环 |
+| `classifier` | Dify `QUESTION_CLASSIFIER` | **已完成** | 简化分类 |
+| `parallel` | Dify `PARALLEL` | **stub** | 并行分支汇合 |
+| `error` | 千智独有 | **stub** | 错误降级 |
+| `var-agg` | Dify `VARIABLE_AGGREGATOR` | **stub** | 分支变量合并 |
+| `param-extract` | Dify `PARAMETER_EXTRACTOR` | **stub** | LLM 参数提取 |
+| `tool` | Sim `tool` / Dify `TOOL` | **stub** | 注册工具调用 |
+| `human_in_the_loop` | Sim `human_in_the_loop` / Dify `HUMAN_INPUT` | **stub** | 人工审批 |
+| `tts` | Sim `tts` | **stub** | 文本转语音 |
+| `json` / `list` | 千智独有 | **stub** | 数据处理 |
+| `subflow` | 千智独有 | **stub** | 子流程 |
+| `file-search` | Sim `file` / Dify `DOCUMENT_EXTRACTOR` | **stub** | 文件检索 |
+| `weather` | 千智独有 | **stub** | 天气查询 |
+| `notify` (×5) | 千智独有 | **stub** | Slack/Gmail/WeCom/Discord/Email |
+
+### 3.7 已删除节点
+
+| 节点 | 原因 |
+| :--- | :--- |
+| `http` | 与 `api` 完全重复（`HttpNodeHandler` 直接继承 `ApiNodeHandler`），已删除。前端 `page.tsx` 保留兼容映射。 |
 
 ---
 
@@ -676,8 +760,8 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 | `visionVariable` | `variable` | 启用视觉后引用的文件或图片变量 |
 | `structuredOutputEnabled` | `switch` | 是否启用结构化输出解析 |
 | `responseFormat` | `json/code` | JSON Schema，供结构化输出和后续 Agent 编辑使用 |
-| `temperature` | `number` | 节点级采样温度，覆盖所选模型配置默认值 |
-| `maxTokens` | `number` | 节点级最大输出 token，覆盖所选模型配置默认值 |
+| `temperature` | `number` | 节点级采样温度，覆盖所选模型配置默认值。**留空时 fallback 到配置中心** |
+| `maxTokens` | `number` | 节点级最大输出 token，覆盖所选模型配置默认值。**留空时 fallback 到配置中心** |
 
 运行时规则：
 

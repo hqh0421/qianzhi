@@ -2877,59 +2877,169 @@ textarea {
 .keyValueEditor,
 .nodePortList {
   display: grid;
+  gap: 12px;
+}
+
+/* ── 变量/字段卡片 ── */
+.variableCard,
+.keyValueRow {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  transition: border-color 0.15s;
+}
+
+.variableCard:hover,
+.keyValueRow:hover {
+  border-color: #cbd5e1;
+}
+
+/* 卡片头部：序号 + 删除按钮 */
+.variableCardHeader,
+.keyValueHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.variableCardHeader span,
+.keyValueHeader span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.variableCardHeader button,
+.keyValueHeader button {
+  align-items: center;
+  background: none;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  padding: 2px;
+  transition: color 0.15s;
+}
+
+.variableCardHeader button:hover,
+.keyValueHeader button:hover {
+  color: #ef4444;
+}
+
+/* 字段行：label + input 纵向排列 */
+.fieldRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fieldRow label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.fieldRow input,
+.fieldRow select,
+.fieldRow textarea {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 13px;
+  min-height: 34px;
+  padding: 6px 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.fieldRow input:focus,
+.fieldRow select:focus,
+.fieldRow textarea:focus {
+  background: #fff;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.1);
+  outline: none;
+}
+
+/* 横向排列（如 Name + Type 并排） */
+.fieldRowInline {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
-.variableRow,
-.keyValueRow {
-  background: #f8fafc;
-  border: 1px solid #edf2f7;
-  border-radius: 8px;
-  display: grid;
-  gap: 6px;
-  padding: 8px;
+.fieldRowInline .fieldRow {
+  min-width: 0;
 }
 
-.variableRow {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+/* 必填标记 */
+.fieldRequired {
+  color: #ef4444;
+  margin-left: 2px;
 }
 
-.variableRow select,
-.variableRow .compactCheck,
-.variableRow button {
-  grid-column: span 1;
-}
-
-.keyValueRow {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px;
-}
-
-.variableRow button,
-.keyValueRow button,
-.addFieldButton,
-.switchControl {
+/* 添加按钮 */
+.addFieldButton {
   align-items: center;
-  background: #fff;
-  border: 1px solid #d9e1ec;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
   border-radius: 8px;
-  color: #475569;
-  display: inline-flex;
-  font-size: 12px;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
   justify-content: center;
-  min-height: 34px;
-  padding: 0 10px;
-}
-
-.variableRow button:hover,
-.keyValueRow button:hover {
-  border-color: #fecaca;
-  color: #dc2626;
+  min-height: 40px;
+  padding: 0 12px;
+  transition: all 0.15s;
 }
 
 .addFieldButton:hover {
-  background: #eef6ff;
-  border-color: #bfdbfe;
-  color: #0f3f9c;
+  background: #eff6ff;
+  border-color: #3b82f6;
+  color: #2563eb;
+}
+
+/* 兼容旧样式 */
+.variableRow {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  position: relative;
+}
+
+.variableRow button {
+  align-items: center;
+  background: none;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  padding: 2px;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  transition: color 0.15s;
+}
+
+.variableRow button:hover {
+  color: #ef4444;
+}
+
+.keyValueRow {
+  grid-template-columns: 1fr;
 }
 
 .compactCheck {
@@ -2937,8 +3047,31 @@ textarea {
 }
 
 .switchControl {
+  align-items: center;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 10px;
   justify-content: flex-start;
-  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  transition: all 0.2s;
+}
+
+.switchControl:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.switchControl.active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
 }
 
 .switchControl span {
@@ -2967,6 +3100,281 @@ textarea {
 
 .switchControl.active span::after {
   transform: translateX(14px);
+}
+
+/* ── 变量选择下拉（Dify 风格） ── */
+.varDropdown {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  min-width: 260px;
+  max-height: 340px;
+  overflow: hidden;
+  position: absolute;
+  z-index: 100;
+}
+
+.varDropdownSearch {
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.varDropdownSearch input {
+  border: none;
+  flex: 1;
+  font-size: 13px;
+  outline: none;
+  color: #1e293b;
+}
+
+.varDropdownSearch input::placeholder {
+  color: #94a3b8;
+}
+
+.varDropdownList {
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.varDropdownGroup {
+  padding: 4px 0;
+}
+
+.varDropdownGroupLabel {
+  align-items: center;
+  color: #64748b;
+  display: flex;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 6px;
+  letter-spacing: 0.3px;
+  padding: 6px 12px 4px;
+  text-transform: uppercase;
+}
+
+.varDropdownGroupDot {
+  border-radius: 50%;
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+}
+
+.varDropdownItem {
+  align-items: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  padding: 7px 12px;
+  text-align: left;
+  transition: background 0.1s;
+  width: 100%;
+}
+
+.varDropdownItem:hover {
+  background: #f1f5f9;
+}
+
+.varDropdownItemIcon {
+  align-items: center;
+  background: #f1f5f9;
+  border-radius: 4px;
+  display: flex;
+  font-size: 11px;
+  font-weight: 600;
+  height: 22px;
+  justify-content: center;
+  min-width: 22px;
+}
+
+.varDropdownItemName {
+  flex: 1;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.varDropdownItemType {
+  font-size: 11px;
+  font-family: monospace;
+}
+
+.varDropdownEmpty {
+  color: #94a3b8;
+  font-size: 13px;
+  padding: 16px 12px;
+  text-align: center;
+}
+
+/* ── 文件上传组件 ── */
+.fileValueHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.fileValueHeader label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.fileUploadBtn {
+  align-items: center;
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 5px;
+  padding: 5px 12px;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.3);
+  transition: all 0.2s;
+}
+
+.fileUploadBtn:hover {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
+  transform: translateY(-1px);
+}
+
+.fileUploadBtn:active {
+  transform: translateY(0);
+}
+
+.fileModeSwitch {
+  display: flex;
+  gap: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.fileModeSwitch button {
+  background: #f8fafc;
+  border: none;
+  border-right: 1px solid #e2e8f0;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 10px;
+  transition: all 0.15s;
+}
+
+.fileModeSwitch button:last-child {
+  border-right: none;
+}
+
+.fileModeSwitch button.active {
+  background: #3b82f6;
+  color: #fff;
+}
+
+.fileModeSwitch button:hover:not(.active) {
+  background: #e2e8f0;
+}
+
+.fileUploadZone {
+  min-height: 60px;
+}
+
+.fileUploadHint {
+  align-items: center;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  gap: 6px;
+  justify-content: center;
+  min-height: 60px;
+  transition: all 0.15s;
+}
+
+.fileUploadHint:hover,
+.fileUploadHint.dragging {
+  border-color: #3b82f6;
+  color: #3b82f6;
+  background: #eff6ff;
+}
+
+.fileUploadHint.dragging {
+  border-style: solid;
+  transform: scale(1.01);
+}
+
+.fileUploadHint.uploading {
+  border-color: #93c5fd;
+  color: #64748b;
+  cursor: wait;
+  pointer-events: none;
+}
+
+.fileUploadSpinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #e2e8f0;
+  border-top-color: #3b82f6;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.filePreview {
+  align-items: center;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  color: #16a34a;
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 12px;
+}
+
+.filePreview span {
+  flex: 1;
+}
+
+.filePreviewUrl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-family: monospace;
+}
+
+.filePreview button {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 6px;
+  transition: color 0.15s;
+}
+
+.filePreview button:hover {
+  color: #ef4444;
 }
 
 .emptyHint {

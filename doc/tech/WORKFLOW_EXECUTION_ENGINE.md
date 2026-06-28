@@ -80,7 +80,11 @@ backend/app/core/workflow/context.py        # 变量池、输入输出、运行�
 backend/app/core/workflow/events.py         # 运行事件，后续推送 SSE / 写日志
 backend/app/core/nodes/base.py              # NodeHandler 抽象契约
 backend/app/core/nodes/registry.py          # 节点注册表
-backend/app/core/nodes/handlers/*.py        # 每类节点一个 handler
+backend/app/core/nodes/catalog.py           # 节点 schema（copilot 动态注册提示词的数据源）
+backend/app/core/nodes/handlers/            # 所有节点 handler（每个节点一个文件）
+backend/app/core/nodes/handlers/__init__.py # 统一导出
+backend/app/core/nodes/handlers/_base.py    # BaseNodeHandler 基类
+backend/app/core/nodes/handlers/_xxx.py     # 每类节点一个 handler 文件
 backend/app/models/workflow_run.py          # workflow_runs / workflow_step_runs ORM
 backend/app/repositories/workflow_run_repository.py
 ```

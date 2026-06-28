@@ -78,6 +78,8 @@
 | 浮动节点库 | ✅ 已完成 | 工具栏 "+" 按钮触发浮动面板，替代原侧边栏；点击/拖拽添加节点 |
 | 缩放控制 | ✅ 已完成 | 工具栏放大/缩小/适应画布按钮，替代原左下角 Controls |
 | 单输出点 | ✅ 已完成 | 所有节点统一一个输出点，不管定义了几个输出端口（条件分支等） |
+| **elkjs 自动布局** | ✅ 已完成 | 工具栏网格布局按钮，用 ELK layered 算法（BRANDES_KOEPF + LAYER_SWEEP），对齐 Dify |
+| **节点 handle 对齐** | ✅ 已完成 | input/output handle 统一居中（50%），连线水平对齐 |
 
 ---
 
@@ -138,6 +140,7 @@
 | 错误处理 | ✅ 已完成 | — | 超时、解析失败、业务错误 |
 | 防重复提交 | ✅ 已完成 | — | loading 态禁用发送 |
 | 增量编辑工作流 | 部分完成 | P0 | 当前有工作流时改走 `/workflows/{workflowId}/copilot/edit`，在现有画布上增量修改 |
+| **多模型兼容** | ✅ 已完成 | — | schema 扁平化（`flatten_json_schema`）、别名表化 coercion、tool_choice 降级 |
 | 工具调用过程展示 | 部分完成 | P0 | 对话流里显示 thinking、阶段切换、模型输出摘要和节点编辑结果，详细参数展示待补 |
 | 变更预览与确认 | 未完成 | P0 | 显示即将执行的变更，用户确认 |
 | SSE 流式输出 | ✅ 已完成 | P1 | 前端通过 `/api/workflows/generate/stream` 接收实时 chunk、step、activity 事件 |

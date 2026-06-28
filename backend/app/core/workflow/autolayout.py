@@ -1,18 +1,16 @@
-"""AutoLayout 算法 — 对齐 Sim 的 DAG 布局引擎。
+"""AutoLayout 算法 — 对齐 Sim 的 DAG 布局引擎（开花式分支布局）。
 
 核心思路：
 1. 拓扑排序分配层（column）
-2. 同层节点按 Y 排列
-3. 跨层按连线 handle 位置对齐（对齐 Sim getSourceHandleYOffset）
-4. 处理分支/循环的特殊布局
+2. 识别分支：1-N 连接产生分支，N-1 连接是汇合
+3. 按分支分配纵向空间，分支内节点在各自空间内均匀分布
+4. 汇合节点取所有来源分支的中心
 5. Grid 对齐 + 位置归一化
 
-对齐维度：
-- assignLayers: 拓扑排序分层 ✅
-- calculatePositions: handle-to-handle 对齐 ✅（新增）
-- resolveVerticalOverlaps: 迭代重叠解决 ✅
-- normalizePositions: 位置归一化 ✅（新增）
-- snapNodesToGrid: Grid 对齐 ✅（新增）
+关键效果：
+- 条件节点的多个输出分支"开花"式均匀纵向展开
+- 分支的下游节点保持在各自分支的空间内
+- 汇合点居中对齐所有来源分支
 """
 
 from __future__ import annotations
@@ -20,40 +18,33 @@ from __future__ import annotations
 from typing import Any, Dict, List, Set, Tuple
 
 # ── 常量（对齐 Sim constants.ts + block-dimensions.ts）──
-HORIZONTAL_SPACING = 180          # Sim: DEFAULT_HORIZONTAL_SPACING = 180
-VERTICAL_SPACING = 80             # Sim: DEFAULT_VERTICAL_SPACING = 80
-PADDING_X = 150                   # Sim: ROOT_PADDING_X = 150
-PADDING_Y = 150                   # Sim: ROOT_PADDING_Y = 150
+HORIZONTAL_SPACING = 160
+VERTICAL_SPACING = 80
+PADDING_X = 150
+PADDING_Y = 150
 DEFAULT_NODE_WIDTH = 200
 DEFAULT_NODE_HEIGHT = 80
-MAX_OVERLAP_ITERATIONS = 20       # Sim: MAX_OVERLAP_ITERATIONS = 20
-GRID_SIZE = 10                    # Sim: gridSize（可配置）
+MAX_OVERLAP_ITERATIONS = 20
+GRID_SIZE = 10
 
 # Handle 位置常量（对齐 Sim block-dimensions.ts HANDLE_POSITIONS）
-CONDITION_HANDLE_START_Y = 60     # condition 分支 handle 起始 Y
-CONDITION_ROW_HEIGHT = 29         # condition 每行高度
+CONDITION_HANDLE_START_Y = 60
+CONDITION_ROW_HEIGHT = 29
 
-# 节点类型（对齐 Sim AUTO_LAYOUT_EXCLUDED_TYPES）
+# 节点类型
 EXCLUDED_NODE_TYPES = {"note"}
 
 
 def _get_node_dims(node: dict) -> Tuple[float, float]:
-    """获取节点宽高（从 data 或默认值）。"""
     data = node.get("data", {})
-    w = data.get("width", DEFAULT_NODE_WIDTH)
-    h = data.get("height", DEFAULT_NODE_HEIGHT)
-    return float(w), float(h)
+    return float(data.get("width", DEFAULT_NODE_WIDTH)), float(data.get("height", DEFAULT_NODE_HEIGHT))
 
 
-def _build_graph(
-    nodes: List[dict], edges: List[dict]
-) -> Tuple[Dict[str, Set[str]], Dict[str, Set[str]]]:
-    """构建邻接表。"""
+def _build_graph(nodes: List[dict], edges: List[dict]) -> Tuple[Dict[str, Set[str]], Dict[str, Set[str]]]:
     outgoing: Dict[str, Set[str]] = {n["id"]: set() for n in nodes}
     incoming: Dict[str, Set[str]] = {n["id"]: set() for n in nodes}
     for edge in edges:
-        src = edge.get("source", "")
-        tgt = edge.get("target", "")
+        src, tgt = edge.get("source", ""), edge.get("target", "")
         if src in outgoing and tgt in incoming:
             outgoing[src].add(tgt)
             incoming[tgt].add(src)
@@ -61,18 +52,15 @@ def _build_graph(
 
 
 def _assign_layers(nodes: List[dict], edges: List[dict]) -> Dict[str, int]:
-    """拓扑排序分配层号。无入边节点在 layer 0。"""
     outgoing, incoming = _build_graph(nodes, edges)
     node_ids = {n["id"] for n in nodes}
     in_degree = {nid: len(incoming[nid]) for nid in node_ids}
     layers: Dict[str, int] = {}
-
     queue = [nid for nid, deg in in_degree.items() if deg == 0]
     if not queue and node_ids:
         queue = [next(iter(node_ids))]
     for nid in queue:
         layers[nid] = 0
-
     processed: Set[str] = set()
     while queue:
         nid = queue.pop(0)
@@ -84,21 +72,69 @@ def _assign_layers(nodes: List[dict], edges: List[dict]) -> Dict[str, int]:
             layers[target] = max(layers.get(target, 0), layers[nid] + 1)
             if in_degree[target] == 0:
                 queue.append(target)
-
     for nid in node_ids:
         if nid not in layers:
             layers[nid] = 0
     return layers
 
 
-def _get_source_handle_y(node: dict, edge_index: int = 0, total_branches: int = 1) -> float:
-    """计算 source (输出) handle 的 Y 偏移（对齐 Sim getSourceHandleYOffset）。
+def _assign_branches(
+    nodes: List[dict], edges: List[dict], layers: Dict[str, int]
+) -> Dict[str, str]:
+    """为每个节点分配 branch_id。
 
-    condition 节点的每个分支有独立的 handle 位置：
-    - 第一个分支：CONDITION_HANDLE_START_Y
-    - 后续分支：CONDITION_HANDLE_START_Y + index * CONDITION_ROW_HEIGHT
-    - 非 condition 节点：节点高度的 50%（居中，与 input handle 对称）
+    - 根节点 → "main"
+    - 1→1 连接 → 子节点继承父节点的 branch
+    - 1→N 连接（分支）→ 每个子节点得到唯一 branch（用子节点 ID）
+    - N→1 连接（汇合）→ 子节点标记为 "converge"
     """
+    outgoing, incoming = _build_graph(nodes, edges)
+    node_branch: Dict[str, str] = {}
+
+    # 根节点
+    for n in nodes:
+        if not incoming.get(n["id"]):
+            node_branch[n["id"]] = "main"
+
+    # 按层传播
+    sorted_layers = sorted(set(layers.get(n["id"], 0) for n in nodes))
+    for layer in sorted_layers:
+        layer_nodes = [n for n in nodes if layers.get(n["id"], 0) == layer]
+        for node in layer_nodes:
+            nid = node["id"]
+            if nid not in node_branch:
+                continue
+            targets = outgoing.get(nid, set())
+            if len(targets) <= 1:
+                # 1→1：子节点继承父 branch
+                for t in targets:
+                    if t not in node_branch:
+                        node_branch[t] = node_branch[nid]
+            else:
+                # 1→N：每个子节点得到独立 branch
+                for t in targets:
+                    if t not in node_branch:
+                        node_branch[t] = t  # 用子节点 ID 作为 branch key
+
+    # 处理 N→1 汇合节点
+    for n in nodes:
+        nid = n["id"]
+        if nid in node_branch:
+            continue
+        srcs = incoming.get(nid, set())
+        if not srcs:
+            node_branch[nid] = "main"
+            continue
+        src_branches = {node_branch.get(s, "main") for s in srcs}
+        if len(src_branches) == 1:
+            node_branch[nid] = src_branches.pop()
+        else:
+            node_branch[nid] = "converge"
+
+    return node_branch
+
+
+def _get_source_handle_y(node: dict, edge_index: int = 0, total_branches: int = 1) -> float:
     node_type = node.get("type", "")
     _, h = _get_node_dims(node)
     if node_type == "condition" and total_branches > 1:
@@ -106,24 +142,18 @@ def _get_source_handle_y(node: dict, edge_index: int = 0, total_branches: int = 
     return h * 0.50
 
 
-def _get_target_handle_y(node: dict, input_index: int = 0) -> float:
-    """计算 target (输入) handle 的 Y 偏移。
-
-    前端 workflow-block.tsx 中 input handle 统一定位在 top: 50%（居中）。
-    """
+def _get_target_handle_y(node: dict) -> float:
     _, h = _get_node_dims(node)
     return h * 0.50
 
 
 def _resolve_overlaps(
-    layer_nodes: List[Tuple[str, float, float, float]],
-    vertical_spacing: float,
+    items: List[Tuple[str, float, float, float]], vertical_spacing: float
 ) -> List[Tuple[str, float, float, float]]:
-    """解决同层节点的垂直重叠，返回修正后的列表。"""
-    result = list(layer_nodes)
+    result = list(items)
     for _ in range(MAX_OVERLAP_ITERATIONS):
         has_overlap = False
-        result.sort(key=lambda x: x[2])  # 按 y 排序
+        result.sort(key=lambda x: x[2])
         for i in range(len(result) - 1):
             _, _, y1, h1 = result[i]
             nid2, w2, y2, h2 = result[i + 1]
@@ -136,10 +166,9 @@ def _resolve_overlaps(
     return result
 
 
-def _normalize_positions(nodes: List[dict]) -> Tuple[float, float]:
-    """归一化位置：确保所有节点坐标 >= padding，返回 (min_x, min_y)。"""
+def _normalize_positions(nodes: List[dict]) -> None:
     if not nodes:
-        return 0.0, 0.0
+        return
     min_x = min(n.get("position", {}).get("x", 0) for n in nodes)
     min_y = min(n.get("position", {}).get("y", 0) for n in nodes)
     offset_x = max(0, PADDING_X - min_x)
@@ -149,17 +178,26 @@ def _normalize_positions(nodes: List[dict]) -> Tuple[float, float]:
             pos = n.get("position", {})
             pos["x"] = pos.get("x", 0) + offset_x
             pos["y"] = pos.get("y", 0) + offset_y
-    return min_x + offset_x, min_y + offset_y
 
 
 def _snap_to_grid(nodes: List[dict], grid_size: float = GRID_SIZE) -> None:
-    """将所有节点坐标对齐到 grid（对齐 Sim snapNodesToGrid）。"""
     if grid_size <= 0:
         return
     for n in nodes:
         pos = n.get("position", {})
         pos["x"] = round(pos.get("x", 0) / grid_size) * grid_size
         pos["y"] = round(pos.get("y", 0) / grid_size) * grid_size
+
+
+def _count_downstream(node_id: str, outgoing: Dict[str, Set[str]], visited: Set[str]) -> int:
+    """计算节点的下游节点总数（用于分配纵向空间权重）。"""
+    count = 0
+    for t in outgoing.get(node_id, set()):
+        if t not in visited:
+            visited.add(t)
+            count += 1
+            count += _count_downstream(t, outgoing, visited)
+    return count
 
 
 def apply_autolayout(
@@ -169,16 +207,14 @@ def apply_autolayout(
     vertical_spacing: float = VERTICAL_SPACING,
     grid_size: float = GRID_SIZE,
 ) -> List[dict]:
-    """对工作流节点执行自动布局（对齐 Sim layoutBlocksCore）。
+    """对工作流节点执行自动布局 — 开花式分支分布。
 
-    流程：
-    1. 拓扑排序分层
-    2. 按层计算 X 位置（累加宽度 + 间距）
-    3. 按层计算 Y 位置（handle-to-handle 对齐）
-    4. 解决重叠
-    5. 归一化 + Grid 对齐
+    核心改进：
+    - 分支节点（1→N）的子节点均匀纵向分布
+    - 分支的下游节点保持在各自分支的空间内
+    - 汇合节点（N→1）取来源分支的中心
+    - 连线不会穿过其他节点
     """
-    # 排除 note 等不需要布局的节点
     layout_nodes = [n for n in nodes if n.get("type") not in EXCLUDED_NODE_TYPES]
     if len(layout_nodes) <= 1:
         return nodes
@@ -186,8 +222,9 @@ def apply_autolayout(
     # 1. 拓扑排序分层
     layers = _assign_layers(layout_nodes, edges)
 
-    # 2. 构建邻接表（用于 handle 对齐）
-    outgoing, _ = _build_graph(layout_nodes, edges)
+    # 2. 构建图 + 分配分支
+    outgoing, incoming = _build_graph(layout_nodes, edges)
+    node_branch = _assign_branches(layout_nodes, edges, layers)
 
     # 3. 按层分组
     nodes_by_layer: Dict[int, List[dict]] = {}
@@ -195,74 +232,94 @@ def apply_autolayout(
         layer = layers.get(node["id"], 0)
         nodes_by_layer.setdefault(layer, []).append(node)
 
-    # 4. 计算每层的最大宽度
-    layer_max_width: Dict[int, float] = {}
-    for layer, layer_nodes in nodes_by_layer.items():
-        max_w = max(_get_node_dims(n)[0] for n in layer_nodes)
-        layer_max_width[layer] = max_w
-
-    # 5. 计算每层的 X 起始位置
+    # 4. 计算 X 位置
     sorted_layers = sorted(nodes_by_layer.keys())
     layer_x: Dict[int, float] = {}
     x = PADDING_X
     for layer in sorted_layers:
         layer_x[layer] = x
-        x += layer_max_width[layer] + horizontal_spacing
+        max_w = max(_get_node_dims(n)[0] for n in nodes_by_layer[layer])
+        x += max_w + horizontal_spacing
 
-    # 6. 计算 Y 位置（handle-to-handle 对齐）
-    #    对齐 Sim calculatePositions：根据 source handle Y 位置对齐目标节点
+    # 5. 计算 Y 位置 — 按分支分配空间
     all_node_map = {n["id"]: n for n in layout_nodes}
-    # 构建 edge 索引：target → [(source, source_handle)]
+    # target → [(source_id, source_handle)]
     incoming_edges: Dict[str, List[Tuple[str, str | None]]] = {}
     for edge in edges:
-        tgt = edge.get("target", "")
-        src = edge.get("source", "")
+        tgt, src = edge.get("target", ""), edge.get("source", "")
         if tgt in all_node_map and src in all_node_map:
             incoming_edges.setdefault(tgt, []).append((src, edge.get("sourceHandle")))
+
+    # 跟踪每个 branch 在每个 layer 占用的 Y 范围
+    branch_layer_occupancy: Dict[Tuple[str, int], List[Tuple[float, float]]] = {}
 
     for layer in sorted_layers:
         layer_nodes = nodes_by_layer[layer]
         dims = [_get_node_dims(n) for n in layer_nodes]
 
         if layer == 0:
-            # layer 0：从 padding.y 开始，无 handle 对齐
+            # Layer 0：简单垂直排列
             y = PADDING_Y
             node_positions: Dict[str, float] = {}
             for n, (w, h) in zip(layer_nodes, dims):
                 node_positions[n["id"]] = y
                 y += h + vertical_spacing
         else:
-            # 非 layer 0：根据 source handle Y 位置对齐（对齐 Sim）
+            # 按 branch 分组
+            branch_nodes: Dict[str, List[Tuple[dict, float]]] = {}
+            for n, (w, h) in zip(layer_nodes, dims):
+                branch = node_branch.get(n["id"], "main")
+                branch_nodes.setdefault(branch, []).append((n, h))
+
+            # 计算每个 branch 需要的总高度
+            branch_heights: Dict[str, float] = {}
+            for branch, bnodes in branch_nodes.items():
+                total_h = sum(h for _, h in bnodes) + vertical_spacing * (len(bnodes) - 1)
+                branch_heights[branch] = max(total_h, DEFAULT_NODE_HEIGHT)
+
+            # 分配纵向空间：所有 branch 均匀分布
+            total_height = sum(branch_heights.values()) + vertical_spacing * (len(branch_heights) - 1)
+            branch_start_y: Dict[str, float] = {}
+            y_offset = PADDING_Y
+            for branch in sorted(branch_heights.keys()):
+                branch_start_y[branch] = y_offset
+                y_offset += branch_heights[branch] + vertical_spacing
+
+            # 在每个 branch 的空间内放置节点
             node_positions = {}
+            for branch, bnodes in branch_nodes.items():
+                start_y = branch_start_y[branch]
+                total_bh = branch_heights[branch]
+                # 居中放置
+                content_h = sum(h for _, h in bnodes) + vertical_spacing * (len(bnodes) - 1)
+                cur_y = start_y + (total_bh - content_h) / 2
+                for n, h in bnodes:
+                    node_positions[n["id"]] = cur_y
+                    cur_y += h + vertical_spacing
+
+            # 汇合节点：用 source handle Y 对齐
             for n, (w, h) in zip(layer_nodes, dims):
                 nid = n["id"]
+                if node_branch.get(nid) != "converge":
+                    continue
                 src_edges = incoming_edges.get(nid, [])
-
-                if src_edges:
-                    # 找到最佳 source handle Y，然后减去 target input handle 偏移
-                    # 使得 target 的 input handle 与 source 的 output handle 在同一 Y
-                    best_y = -1.0
-                    for src_id, _src_handle in src_edges:
-                        src_node = all_node_map.get(src_id)
-                        if src_node:
-                            src_outgoing = outgoing.get(src_id, set())
-                            total_branches = len(src_outgoing)
-                            sorted_targets = sorted(src_outgoing)
-                            edge_idx = sorted_targets.index(nid) if nid in sorted_targets else 0
-                            source_handle_y = src_node.get("position", {}).get("y", PADDING_Y) + \
-                                _get_source_handle_y(src_node, edge_idx, total_branches)
-                            if source_handle_y > best_y:
-                                best_y = source_handle_y
-
-                    if best_y >= 0:
-                        # target_node.y = source_handle_y - target_input_handle_offset
-                        # 这样 target 的 input handle 恰好对齐 source 的 output handle
-                        target_input_offset = _get_target_handle_y(n, input_index=0)
-                        node_positions[nid] = best_y - target_input_offset
-                    else:
-                        node_positions[nid] = PADDING_Y
-                else:
-                    node_positions[nid] = PADDING_Y
+                if not src_edges:
+                    continue
+                target_offset = _get_target_handle_y(n)
+                best_y = -1.0
+                for src_id, _ in src_edges:
+                    src_node = all_node_map.get(src_id)
+                    if src_node:
+                        src_out = outgoing.get(src_id, set())
+                        total_b = len(src_out)
+                        sorted_tgt = sorted(src_out)
+                        eidx = sorted_tgt.index(nid) if nid in sorted_tgt else 0
+                        sh_y = src_node.get("position", {}).get("y", PADDING_Y) + \
+                            _get_source_handle_y(src_node, eidx, total_b)
+                        if sh_y > best_y:
+                            best_y = sh_y
+                if best_y >= 0:
+                    node_positions[nid] = best_y - target_offset
 
         # 解决重叠
         layer_info = [(n["id"], w, node_positions[n["id"]], h)
@@ -272,25 +329,23 @@ def apply_autolayout(
             node_positions[nid] = ny
 
         # 设置 position
+        max_w = max(_get_node_dims(n)[0] for n in layer_nodes)
         for n in layer_nodes:
             nid = n["id"]
             w, h = _get_node_dims(n)
             n["position"] = {
-                "x": layer_x[layer] + (layer_max_width[layer] - w) / 2,
+                "x": layer_x[layer] + (max_w - w) / 2,
                 "y": node_positions[nid],
             }
 
-    # 7. 归一化位置（对齐 Sim normalizePositions）
+    # 6. 归一化 + Grid 对齐
     _normalize_positions(layout_nodes)
-
-    # 8. Grid 对齐（对齐 Sim snapNodesToGrid）
     _snap_to_grid(layout_nodes, grid_size)
 
     return nodes
 
 
 def apply_autolayout_to_workflow(workflow: dict) -> dict:
-    """对整个工作流执行自动布局（修改 nodes 的 position）。"""
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
     if not nodes:

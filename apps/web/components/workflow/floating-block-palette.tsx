@@ -5,10 +5,11 @@
  * 参考 Dify 的浮动节点添加面板，点击画布上的 "+" 按钮弹出。
  */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { getAllBlocks } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
+import type { NodeCategory } from '@/blocks/types'
 
 const ICONS: Record<string, string> = {
   brain: '\u{1F9E0}',
@@ -41,6 +42,11 @@ const ICONS: Record<string, string> = {
   list: '\u2630',
   json: '{}',
   discord: 'D',
+  search: '\u{1F50D}',
+  languages: '\u{1F310}',
+  'bar-chart': '\u{1F4CA}',
+  'user-check': '\u{1F64A}',
+  'volume-2': '\u{1F50A}',
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -52,6 +58,11 @@ const CATEGORY_LABELS: Record<string, string> = {
   communication: '\u{1F4E8} \u901A\u77E5',
 }
 
+const NODE_CATEGORY_LABELS: Record<NodeCategory, string> = {
+  blocks: '\u8282\u70B9',
+  tools: '\u5DE5\u5177',
+}
+
 interface FloatingBlockPaletteProps {
   open: boolean
   onClose: () => void
@@ -59,6 +70,7 @@ interface FloatingBlockPaletteProps {
 
 export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+  const [activeTab, setActiveTab] = useState<NodeCategory>('blocks')
   const blocks = getAllBlocks()
   const addBlock = useWorkflowStore((state) => state.addBlock)
 
@@ -83,7 +95,9 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
 
   if (!open) return null
 
-  const grouped = blocks.reduce(
+  const filteredBlocks = blocks.filter((block) => block.nodeCategory === activeTab)
+
+  const grouped = filteredBlocks.reduce(
     (acc, block) => {
       acc[block.category] = acc[block.category] || []
       acc[block.category].push(block)
@@ -112,6 +126,29 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
         <button className="floatingPaletteClose" onClick={onClose} type="button">
           <X size={14} />
         </button>
+      </div>
+      {/* Tab 切换：节点 / 工具 */}
+      <div style={{ display: 'flex', borderBottom: '1px solid #e5e7eb' }}>
+        {(Object.keys(NODE_CATEGORY_LABELS) as NodeCategory[]).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            style={{
+              flex: 1,
+              padding: '8px 0',
+              fontSize: 13,
+              fontWeight: 600,
+              color: activeTab === tab ? '#3b82f6' : '#6b7280',
+              background: 'none',
+              border: 'none',
+              borderBottom: activeTab === tab ? '2px solid #3b82f6' : '2px solid transparent',
+              cursor: 'pointer',
+              transition: 'all 0.15s',
+            }}
+          >
+            {NODE_CATEGORY_LABELS[tab]}
+          </button>
+        ))}
       </div>
       <div className="floatingPaletteBody">
         {Object.entries(CATEGORY_LABELS).map(([cat, label]) => {

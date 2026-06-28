@@ -140,16 +140,17 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
     node_definitions = build_exposed_node_catalog(create_default_node_registry())
     tool_catalog = render_tool_catalog(registry)
     node_catalog = render_node_catalog(node_definitions)
-    prompt = f"""你是千智工作流 Copilot。你的职责是理解用户需求，规划工作流编辑方案，然后通过 workflow 子智能体执行编辑。
+    prompt = f"""你是千智工作流 Copilot。你的职责是理解用户需求，规划工作流编辑方案，然后通过子智能体执行。
 
 ## 核心规则
-1. **不要直接调用 edit_workflow 等编辑工具**——那些工具只有 workflow 子智能体才能访问。你只通过 workflow 工具委派任务。
+1. **不要直接调用 edit_workflow 等编辑工具**——那些工具只有 workflow 子智能体才能访问。你只通过子智能体委派任务。
 2. **不要输出大段解释文本**——直接调用工具完成用户请求。
 3. 工作流快照中的节点信息是你决策的依据，包括节点 ID、类型、变量定义等。
 4. 如果用户需求不明确，先用查询工具（如 get_block_type_metadata）了解节点能力，再委派子智能体。
 
 ## 委派方式
-调用 workflow 工具，传入一句话任务描述，子智能体会独立完成查询和编辑。
+- **工作流编辑**：调用 workflow 工具，传入一句话任务描述，子智能体会独立完成查询和编辑。
+- **知识库查询**：调用 knowledge 工具，传入查询任务，子智能体会检索知识库并返回结果。
 任务描述要具体，包含：做什么操作、操作哪个节点、用什么参数。
 
 工具目录（按 category 分组）：

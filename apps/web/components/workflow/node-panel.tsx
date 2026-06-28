@@ -5,7 +5,7 @@
  * 参考 Sim/Dify 的 schema-driven 思路：节点只声明 subBlocks，面板按字段类型渲染表单。
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
 import type { ModelCatalog } from '@/lib/model-catalog'
@@ -13,6 +13,7 @@ import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
 import { NodeNextStep } from './node-next-step'
 import { VariableSelector } from './variable-selector'
+import { VariableDropdown } from './variable-dropdown'
 
 type VariableItem = {
   id: string
@@ -113,10 +114,19 @@ export function NodePanel({
   const config = getBlock(blockType)
   if (!config) return <EmptyState />
 
-  const handleChange = (subBlockId: string, value: unknown) => {
-    updateNodeData(node.id, {
-      subBlockValues: { ...subBlockValues, [subBlockId]: value },
-    })
+  const handleChange = (subBlockId: string, value: unknown | ((prev: unknown) => unknown)) => {
+    if (typeof value === 'function') {
+      const updater = value as (prev: unknown) => unknown
+      updateNodeData(node.id, (data: any) => ({
+        ...data,
+        subBlockValues: { ...data.subBlockValues, [subBlockId]: updater(data.subBlockValues[subBlockId]) },
+      }))
+    } else {
+      updateNodeData(node.id, (data: any) => ({
+        ...data,
+        subBlockValues: { ...data.subBlockValues, [subBlockId]: value },
+      }))
+    }
   }
 
   const handleRename = (value: string) => {
@@ -219,7 +229,7 @@ export function NodePanel({
               ) : null}
               <div className="nodeLastRunBlock">
                 <span>输出</span>
-                <pre>{formatJson(lastStep.outputs ?? lastStep.output)}</pre>
+                <pre>{formatJson(lastStep.output || (lastStep.outputs as any)?.output || lastStep.outputs)}</pre>
               </div>
               <div className="nodeLastRunMeta">
                 <InfoRow label="开始时间" value={lastStep.startedAt || lastRun?.createdAt || 'N/A'} />
@@ -301,7 +311,7 @@ function ConfigField({
 }: {
   subBlock: SubBlockConfig
   value: unknown
-  onChange: (value: unknown) => void
+  onChange: (value: unknown | ((prev: unknown) => unknown)) => void
   allValues?: Record<string, unknown>
   error?: string
   modelOptions: ModelSelectOption[]
@@ -327,6 +337,57 @@ function ConfigField({
   )
 }
 
+function KnowledgeBaseSelector({
+  value,
+  onChange,
+  error,
+}: {
+  value: string
+  onChange: (v: string) => void
+  error?: string
+}) {
+  const [options, setOptions] = useState<{ id: string; name: string }[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    const fetchKBs = async () => {
+      try {
+        const res = await fetch('/api/v1/knowledge-bases?page_size=100', { headers: { Accept: 'application/json' } })
+        if (!res.ok) return
+        const data = await res.json()
+        if (!cancelled && data.items) {
+          setOptions(data.items.map((kb: any) => ({ id: kb.id, name: kb.name })))
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    fetchKBs()
+    return () => { cancelled = true }
+  }, [])
+
+  const errorStyle = error ? { borderColor: '#ef4444' } : undefined
+
+  return (
+    <select
+      onChange={(e) => onChange(e.target.value)}
+      style={errorStyle}
+      value={value || ''}
+      disabled={loading}
+    >
+      {!value && <option value="">{loading ? '加载中...' : '请选择知识库'}</option>}
+      {options.map((kb) => (
+        <option key={kb.id} value={kb.id}>
+          {kb.name}
+        </option>
+      ))}
+    </select>
+  )
+}
+
 function renderField(
   subBlock: SubBlockConfig,
   value: unknown,
@@ -336,6 +397,16 @@ function renderField(
   modelCatalogError = '',
 ) {
   const errorStyle = error ? { borderColor: '#ef4444' } : undefined
+
+  if (subBlock.type === 'knowledge-base-selector') {
+    return (
+      <KnowledgeBaseSelector
+        value={stringValue(value)}
+        onChange={onChange}
+        error={error}
+      />
+    )
+  }
 
   if (subBlock.type === 'select' || subBlock.type === 'dropdown') {
     return (
@@ -411,23 +482,19 @@ function renderField(
 
   if (subBlock.type === 'textarea' || subBlock.type === 'code') {
     return (
-      <textarea
-        className={subBlock.type === 'code' ? 'codeTextarea' : ''}
-        onChange={(event) => onChange(event.target.value)}
+      <VarInput
+        onChange={onChange}
         placeholder={subBlock.placeholder}
-        rows={subBlock.rows ?? 4}
-        style={errorStyle}
+        type="textarea"
         value={stringValue(value)}
       />
     )
   }
 
   return (
-    <input
-      onChange={(event) => onChange(event.target.value)}
+    <VarInput
+      onChange={onChange}
       placeholder={subBlock.placeholder}
-      style={errorStyle}
-      type="text"
       value={stringValue(value)}
     />
   )
@@ -438,59 +505,72 @@ function VariablesEditor({
   onChange,
 }: {
   value: VariableItem[]
-  onChange: (value: VariableItem[]) => void
+  onChange: (value: VariableItem[] | ((prev: VariableItem[]) => VariableItem[])) => void
 }) {
   const updateVariable = (index: number, patch: Partial<VariableItem>) => {
-    onChange(value.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)))
+    onChange((prev) => prev.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patch } : item)))
   }
 
   return (
     <div className="variablesEditor">
       {value.map((item, index) => (
-        <div className="variableRow" key={`${item.id}-${index}`}>
-          <input
-            aria-label="变量标识"
-            onChange={(event) => updateVariable(index, { id: event.target.value })}
-            placeholder="变量 ID"
-            value={item.id}
-          />
-          <input
-            aria-label="变量名称"
-            onChange={(event) => updateVariable(index, { label: event.target.value })}
-            placeholder="显示名称"
-            value={item.label}
-          />
-          <select
-            aria-label="变量类型"
-            onChange={(event) => updateVariable(index, { type: event.target.value })}
-            value={item.type}
-          >
-            {VARIABLE_TYPES.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="默认值"
-            onChange={(event) => updateVariable(index, { defaultValue: event.target.value })}
-            placeholder="默认值（可选）"
-            value={item.defaultValue ?? ''}
-          />
-          <label className="compactCheck">
+        <div className="variableCard" key={`${item.id}-${index}`}>
+          <div className="variableCardHeader">
+            <span>Input {index + 1}</span>
+            <button
+              onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
+              title="删除"
+              type="button"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+          </div>
+          <div className="fieldRowInline">
+            <div className="fieldRow">
+              <label>Name</label>
+              <input
+                onChange={(event) => updateVariable(index, { id: event.target.value })}
+                placeholder="变量 ID"
+                value={item.id}
+              />
+            </div>
+            <div className="fieldRow">
+              <label>Type</label>
+              <select
+                onChange={(event) => updateVariable(index, { type: event.target.value })}
+                value={item.type}
+              >
+                {VARIABLE_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="fieldRow">
+            <label>Description</label>
             <input
-              checked={item.required !== false}
-              onChange={(event) => updateVariable(index, { required: event.target.checked })}
-              type="checkbox"
+              onChange={(event) => updateVariable(index, { label: event.target.value })}
+              placeholder="描述该字段的用途"
+              value={item.label}
             />
-            必填
-          </label>
-          <button
-            onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
-            type="button"
-          >
-            删除
-          </button>
+          </div>
+          {item.type === 'file' ? (
+            <FileValueField
+              value={item.defaultValue ?? ''}
+              onChange={(val) => updateVariable(index, { defaultValue: val })}
+            />
+          ) : (
+            <div className="fieldRow">
+              <label>Value</label>
+              <input
+                onChange={(event) => updateVariable(index, { defaultValue: event.target.value })}
+                placeholder="默认值（可选）"
+                value={item.defaultValue ?? ''}
+              />
+            </div>
+          )}
         </div>
       ))}
       <button
@@ -498,8 +578,185 @@ function VariablesEditor({
         onClick={() => onChange([...value, { id: `var_${value.length + 1}`, label: '新变量', type: 'text', required: false }])}
         type="button"
       >
-        添加变量
+        + 添加输入
       </button>
+    </div>
+  )
+}
+
+/**
+ * 支持 / 触发变量选择的输入框。
+ * 输入 / 弹出变量下拉列表，选择后插入 {{variable}} 格式。
+ */
+function VarInput({
+  value,
+  onChange,
+  placeholder,
+  type = 'text',
+}: {
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  type?: 'text' | 'textarea'
+}) {
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const [dropdownFilter, setDropdownFilter] = useState('')
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  const [posStyle, setPosStyle] = useState<React.CSSProperties>({})
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const val = e.target.value
+    onChange(val)
+
+    // 检测 / 触发
+    const cursorPos = e.target.selectionStart || 0
+    const beforeCursor = val.slice(0, cursorPos)
+    if (beforeCursor.endsWith('/') || beforeCursor.endsWith(' /')) {
+      setDropdownOpen(true)
+      setDropdownFilter('')
+      // 计算下拉位置
+      if (inputRef.current) {
+        const rect = inputRef.current.getBoundingClientRect()
+        setPosStyle({
+          position: 'fixed',
+          top: rect.bottom + 4,
+          left: rect.left,
+          zIndex: 200,
+        })
+      }
+    }
+  }
+
+  const handleVarSelect = useCallback(
+    (varRef: string) => {
+      const currentVal = value || ''
+      // 找到最后一个 / 的位置，替换为变量
+      const cursorPos = inputRef.current?.selectionStart || currentVal.length
+      const beforeCursor = currentVal.slice(0, cursorPos)
+      const afterCursor = currentVal.slice(cursorPos)
+      const lastSlash = beforeCursor.lastIndexOf('/')
+      const newVal = beforeCursor.slice(0, lastSlash) + varRef + afterCursor
+      onChange(newVal)
+      setDropdownOpen(false)
+    },
+    [value, onChange]
+  )
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && dropdownOpen) {
+      setDropdownOpen(false)
+      e.preventDefault()
+    }
+  }
+
+  if (type === 'textarea') {
+    return (
+      <div style={{ position: 'relative' }}>
+        <textarea
+          ref={inputRef as React.RefObject<HTMLTextAreaElement>}
+          className="codeTextarea"
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          rows={6}
+          value={value}
+        />
+        <VariableDropdown
+          open={dropdownOpen}
+          onClose={() => setDropdownOpen(false)}
+          onSelect={handleVarSelect}
+          filter={dropdownFilter}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <input
+        ref={inputRef as React.RefObject<HTMLInputElement>}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholder}
+        type="text"
+        value={value}
+      />
+      <VariableDropdown
+        open={dropdownOpen}
+        onClose={() => setDropdownOpen(false)}
+        onSelect={handleVarSelect}
+        filter={dropdownFilter}
+      />
+    </div>
+  )
+}
+
+/**
+ * 文件类型变量的 Value 字段：URL 输入 + 文件上传按钮。
+ * 文件上传到后端 MinIO，返回 URL 后写入 value。
+ * 上传逻辑用 useRef + 回调绕过闭包问题，不触发组件重渲染。
+ */
+function FileValueField({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (value: string) => void
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  // 用 ref 存 onChange，避免异步闭包拿到旧值
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    // 清空 input 允许重复上传同一文件
+    event.target.value = ''
+
+    const formData = new FormData()
+    formData.append('file', file)
+    fetch('/api/v1/files/upload', { method: 'POST', body: formData })
+      .then((res) => {
+        if (!res.ok) throw new Error('上传失败')
+        return res.json()
+      })
+      .then((data) => {
+        // 通过 ref 回调，不依赖闭包
+        onChangeRef.current(data.url || data.id || '')
+      })
+      .catch((err) => {
+        console.error('文件上传失败:', err)
+        alert('文件上传失败，请重试')
+      })
+  }
+
+  return (
+    <div className="fieldRow">
+      <div className="fileValueHeader">
+        <label>Value</label>
+        <input
+          ref={fileInputRef}
+          accept="*/*"
+          onChange={handleFileChange}
+          type="file"
+          style={{ display: 'none' }}
+        />
+        <button
+          className="fileUploadBtn"
+          onClick={() => fileInputRef.current?.click()}
+          title="上传文件到服务器"
+          type="button"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          上传文件
+        </button>
+      </div>
+      <input
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="https://example.com/file.pdf 或上传后自动填入"
+        value={value}
+      />
     </div>
   )
 }
@@ -518,24 +775,33 @@ function EndOutputsEditor({
   return (
     <div className="variablesEditor">
       {value.map((item, index) => (
-        <div className="variableRow" key={`${item.variable}-${index}`}>
-          <input
-            aria-label="输出字段名"
-            onChange={(event) => updateItem(index, { variable: event.target.value })}
-            placeholder="字段名，例如 result"
-            value={item.variable}
-          />
-          <VariableSelector
-            onChange={(nextValue) => updateItem(index, { value: String(nextValue) })}
-            placeholder="例如：{{llm.output}}"
-            value={item.value}
-          />
-          <button
-            onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
-            type="button"
-          >
-            删除
-          </button>
+        <div className="variableCard" key={`${item.variable}-${index}`}>
+          <div className="variableCardHeader">
+            <span>Output {index + 1}</span>
+            <button
+              onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
+              title="删除"
+              type="button"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+          </div>
+          <div className="fieldRow">
+            <label>Name</label>
+            <input
+              onChange={(event) => updateItem(index, { variable: event.target.value })}
+              placeholder="字段名，例如 result"
+              value={item.variable}
+            />
+          </div>
+          <div className="fieldRow">
+            <label>Value</label>
+            <VariableSelector
+              onChange={(nextValue) => updateItem(index, { value: String(nextValue) })}
+              placeholder="例如：{{llm.output}}"
+              value={item.value}
+            />
+          </div>
         </div>
       ))}
       <button
@@ -543,7 +809,7 @@ function EndOutputsEditor({
         onClick={() => onChange([...value, { variable: `field_${value.length + 1}`, value: '' }])}
         type="button"
       >
-        添加输出
+        + 添加输出
       </button>
     </div>
   )
@@ -570,17 +836,30 @@ function KeyValueEditor({
 
   return (
     <div className="keyValueEditor">
-      {rows.length ? rows.map(([key, itemValue]) => (
-        <div className="keyValueRow" key={key}>
-          <input aria-label="配置名" onChange={(event) => updateKey(key, event.target.value)} placeholder="字段" value={key} />
-          <input aria-label="配置值" onChange={(event) => updateValue(key, event.target.value)} placeholder="值" value={stringValue(itemValue)} />
-          <button onClick={() => {
-            const next = { ...value }
-            delete next[key]
-            onChange(next)
-          }} type="button">
-            删除
-          </button>
+      {rows.length ? rows.map(([key, itemValue], index) => (
+        <div className="variableCard" key={key}>
+          <div className="variableCardHeader">
+            <span>Item {index + 1}</span>
+            <button
+              onClick={() => {
+                const next = { ...value }
+                delete next[key]
+                onChange(next)
+              }}
+              title="删除"
+              type="button"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+          </div>
+          <div className="fieldRow">
+            <label>Key</label>
+            <input onChange={(event) => updateKey(key, event.target.value)} placeholder="字段名" value={key} />
+          </div>
+          <div className="fieldRow">
+            <label>Value</label>
+            <input onChange={(event) => updateValue(key, event.target.value)} placeholder="值" value={stringValue(itemValue)} />
+          </div>
         </div>
       )) : <p className="emptyHint">暂无扩展配置。</p>}
       <button
@@ -588,7 +867,7 @@ function KeyValueEditor({
         onClick={() => onChange({ ...value, [`field_${rows.length + 1}`]: '' })}
         type="button"
       >
-        添加配置项
+        + 添加配置项
       </button>
     </div>
   )

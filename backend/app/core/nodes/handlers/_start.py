@@ -1,13 +1,39 @@
+"""Start / Webhook 节点处理器。"""
+
 from __future__ import annotations
 
 import json
 from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
-from app.core.nodes.handlers import BaseNodeHandler
+from app.core.nodes.handlers._base import BaseNodeHandler
+
+
+class StartNodeHandler(BaseNodeHandler):
+    """简化版 Start，用于 mock / 测试。"""
+    node_type = "start"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = self.resolved_config(context)
+        starter_variables = config.get("variables", [])
+        result: dict[str, Any] = {}
+        if isinstance(starter_variables, list):
+            for item in starter_variables:
+                if isinstance(item, dict) and item.get("id"):
+                    var_id = str(item["id"])
+                    value = context.user_input or item.get("defaultValue", "")
+                    context.variables[var_id] = value
+                    result[var_id] = value
+        output = json.dumps(result, ensure_ascii=False) if result else context.user_input
+        return NodeExecutionResult(output=output)
+
+
+class WebhookNodeHandler(StartNodeHandler):
+    node_type = "webhook"
 
 
 class PatchedStartNodeHandler(BaseNodeHandler):
+    """生产版 Start：支持必填校验、默认值回退、displayInputs。"""
     node_type = "start"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:

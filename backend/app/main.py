@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
-from app.api.v1 import agent, conversation, knowledge, model, run, workflow, workflow_generate_stream, workflow_stream
+from app.api.v1 import agent, conversation, file, knowledge, model, run, workflow, workflow_generate_stream, workflow_stream
 from app.services.object_storage_service import ObjectStorageService
 
 logger = get_logger("main")
@@ -134,6 +134,7 @@ app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Wo
 app.include_router(workflow_generate_stream.router, prefix="/api/v1/workflows", tags=["Workflow Generate Stream"])
 app.include_router(run.router, prefix="/api/v1/runs", tags=["Runs"])
 app.include_router(knowledge.router, prefix="/api/v1/knowledge-bases", tags=["Knowledge"])
+app.include_router(file.router, prefix="/api/v1/files", tags=["Files"])
 
 
 @app.get("/health")

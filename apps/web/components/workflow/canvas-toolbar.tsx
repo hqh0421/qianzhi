@@ -7,7 +7,7 @@
 
 import { useState, useCallback, useEffect, useSyncExternalStore } from 'react'
 import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid } from 'lucide-react'
-import { apiPost } from '@/lib/api'
+import ELK from 'elkjs'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useCanvasStore } from '@/stores/canvas'
@@ -97,31 +97,56 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarPr
     setAutoSave(!autoSave)
   }, [autoSave])
 
-  // ── 自动布局 ──
+  // ── 自动布局（elkjs 前端布局，对齐 Dify） ──
   const [isLayouting, setIsLayouting] = useState(false)
   const handleAutoLayout = useCallback(async () => {
-    if (!workflowId || isLayouting) return
+    if (isLayouting) return
     setIsLayouting(true)
     try {
-      const data = await apiPost<{ nodes: Array<{ id: string; position: { x: number; y: number } }> }>(
-        `/workflows/${workflowId}/autolayout`,
-        {},
-      )
-      if (data.nodes) {
-        const currentNodes = useWorkflowStore.getState().nodes
-        const posMap = new Map(data.nodes.map((n) => [n.id, n.position]))
-        const updated = currentNodes.map((node) => {
-          const pos = posMap.get(node.id)
-          return pos ? { ...node, position: pos } : node
-        })
-        useWorkflowStore.getState().setNodes(updated)
+      const { nodes, edges } = useWorkflowStore.getState()
+      if (!nodes.length) return
+
+      const elk = new ELK()
+      const elkGraph: any = {
+        id: 'root',
+        layoutOptions: {
+          'elk.algorithm': 'layered',
+          'elk.direction': 'RIGHT',
+          'elk.layered.spacing.nodeNodeBetweenLayers': '180',
+          'elk.spacing.nodeNode': '80',
+          'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+          'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
+        },
+        children: nodes.map((n: any) => ({
+          id: n.id,
+          width: n.measured?.width ?? n.data?.width ?? 200,
+          height: n.measured?.height ?? n.data?.height ?? 80,
+        })),
+        edges: edges.map((e: any, i: number) => ({
+          id: e.id ?? `e${i}`,
+          sources: [e.source],
+          targets: [e.target],
+        })),
       }
+
+      const layoutedGraph = await elk.layout(elkGraph)
+
+      const posMap = new Map<string, { x: number; y: number }>()
+      for (const n of layoutedGraph.children ?? []) {
+        posMap.set(n.id, { x: n.x ?? 0, y: n.y ?? 0 })
+      }
+
+      const updated = nodes.map((node: any) => {
+        const pos = posMap.get(node.id)
+        return pos ? { ...node, position: pos } : node
+      })
+      useWorkflowStore.getState().setNodes(updated)
     } catch (e) {
       console.error('Auto layout failed:', e)
     } finally {
       setIsLayouting(false)
     }
-  }, [workflowId, isLayouting])
+  }, [isLayouting])
 
 
 
@@ -147,7 +172,7 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarPr
       <button
         className="canvasToolbarButton"
         onClick={handleAutoLayout}
-        disabled={isLayouting || !workflowId}
+        disabled={isLayouting}
         title="自动调整布局"
         type="button"
       >

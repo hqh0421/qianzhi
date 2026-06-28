@@ -7,11 +7,13 @@
 
 from app.core.agent.subagent import SubAgentRegistry
 from app.core.agent.agents.workflow_agent import DEFINITION as WORKFLOW_DEFINITION
+from app.core.agent.agents.knowledge_agent import DEFINITION as KNOWLEDGE_DEFINITION
 
 
 def register_default_subagents(registry: SubAgentRegistry) -> None:
     """注册所有内置子智能体。"""
     registry.register(WORKFLOW_DEFINITION)
+    registry.register(KNOWLEDGE_DEFINITION)
 
 
 def create_default_subagent_registry() -> SubAgentRegistry:

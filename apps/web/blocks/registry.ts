@@ -3,7 +3,7 @@
  * 默认节点来自 doc/tech/NODE_ELEMENTS.md，并参考 Sim/Dify/n8n 的节点分层。
  */
 
-import type { BlockConfig } from './types'
+import type { BlockConfig, NodeCategory } from './types'
 
 const blocks: Record<string, BlockConfig> = {
   start: {
@@ -13,6 +13,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'play',
     color: '#4CAF50',
     category: 'trigger',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       {
@@ -33,6 +34,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'flag',
     color: '#9E9E9E',
     category: 'logic',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'outputs', title: '输出变量', type: 'end-outputs', value: [{ variable: 'result', value: '{{start.output}}' }], required: true, helper: '定义最终返回字段。每一项包含字段名和变量引用，例如 {{llm.output}}。' },
@@ -47,6 +49,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'brain',
     color: '#6366f1',
     category: 'ai',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       {
@@ -111,6 +114,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'bot',
     color: '#8B5CF6',
     category: 'ai',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'instruction', title: 'Agent 指令', type: 'textarea', placeholder: '描述 Agent 的角色、目标和约束', rows: 5, required: true },
@@ -127,6 +131,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'git-branch',
     color: '#F59E0B',
     category: 'logic',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'condition', title: '条件表达式', type: 'input', placeholder: '例如：{{score}} > 80', required: true },
@@ -142,6 +147,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'code',
     color: '#10B981',
     category: 'core',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'code', title: 'Code', type: 'code', placeholder: 'return { result: input }', rows: 10, required: true },
@@ -159,12 +165,16 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'globe',
     color: '#EC4899',
     category: 'integration',
+    nodeCategory: 'tools',
     priority: 'P0',
     subBlocks: [
       { id: 'method', title: '方法', type: 'select', value: 'GET', options: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((value) => ({ label: value, value })) },
       { id: 'url', title: 'URL', type: 'input', placeholder: 'https://api.example.com/data', required: true },
       { id: 'headers', title: 'Headers JSON', type: 'textarea', placeholder: '{"Content-Type":"application/json"}', rows: 3 },
+      { id: 'params', title: 'Query Params', type: 'textarea', placeholder: '{"key":"value"}', rows: 2 },
+      { id: 'pathParams', title: 'Path Params', type: 'textarea', placeholder: '{"id":"123"}', rows: 2 },
       { id: 'body', title: 'Body', type: 'textarea', placeholder: '{{prev.output}}', rows: 4 },
+      { id: 'formData', title: 'Form Data', type: 'textarea', placeholder: '{"field":"value"}', rows: 3 },
       { id: 'useInput', title: '使用输入内容', type: 'switch', value: true },
       { id: 'cookies', title: 'Cookies JSON', type: 'textarea', placeholder: '{"session":"abc123"}', rows: 2 },
       { id: 'authentication', title: '认证方式', type: 'select', value: 'none', options: [{ label: '无', value: 'none' }, { label: 'Basic Auth', value: 'basic' }, { label: 'Bearer Token', value: 'bearer' }, { label: 'API Key', value: 'api_key' }] },
@@ -172,7 +182,11 @@ const blocks: Record<string, BlockConfig> = {
       { id: 'authPassword', title: '密码 / Token', type: 'input', placeholder: 'Basic Auth 密码或 Bearer Token' },
       { id: 'saveTo', title: '保存变量', type: 'input', placeholder: '可选，保存响应到变量名' },
       { id: 'output', title: '输出内容', type: 'select', value: 'fullResponse', options: [{ label: '完整响应', value: 'fullResponse' }, { label: '选中数据', value: 'selectedData' }, { label: '无', value: 'none' }] },
-      { id: 'timeout', title: '超时秒数', type: 'number', value: 30 },
+      { id: 'timeout', title: '超时毫秒', type: 'number', value: 300000 },
+      { id: 'retries', title: '重试次数', type: 'number', value: 0 },
+      { id: 'retryDelayMs', title: '重试延迟毫秒', type: 'number', value: 500 },
+      { id: 'retryMaxDelayMs', title: '最大重试延迟毫秒', type: 'number', value: 30000 },
+      { id: 'retryNonIdempotent', title: '重试非幂等方法', type: 'switch', value: false },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }, { id: 'status', title: '状态码' }],
@@ -184,6 +198,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'webhook',
     color: '#3B82F6',
     category: 'trigger',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'path', title: '路径', type: 'input', placeholder: '/webhook/customer-created' },
@@ -199,6 +214,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'text',
     color: '#06B6D4',
     category: 'core',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'template', title: '文本模板', type: 'textarea', placeholder: '客户：{{customer.name}}\\n需求：{{query}}', rows: 5, required: true },
@@ -213,6 +229,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'variable',
     color: '#F97316',
     category: 'core',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'name', title: '变量名', type: 'input', placeholder: 'score' },
@@ -228,6 +245,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'repeat',
     color: '#A855F7',
     category: 'logic',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'listVariable', title: '列表变量', type: 'input', placeholder: '{{items}}' },
@@ -243,6 +261,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'iteration',
     color: '#7C3AED',
     category: 'logic',
+    nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
       { id: 'itemVariable', title: '当前项变量', type: 'input', value: 'item' },
@@ -256,6 +275,121 @@ const blocks: Record<string, BlockConfig> = {
   'param-extract': simpleBlock('param-extract', '参数提取', '从文本中提取结构化参数', 'extract', '#0891B2', 'ai', 'P1', ['input'], ['params']),
   error: simpleBlock('error', '错误处理', '捕获上游错误并执行降级逻辑', 'error', '#EF4444', 'logic', 'P1', ['input'], ['output']),
   tool: simpleBlock('tool', '工具调用', '调用注册工具，如搜索、数据库或 MCP 工具', 'tool', '#7C3AED', 'integration', 'P1', ['input'], ['output']),
+  router: {
+    type: 'router',
+    name: '智能路由',
+    description: '使用 LLM 分析输入，自动选择最佳分支路径',
+    icon: 'git-branch',
+    color: '#F59E0B',
+    category: 'logic',
+    nodeCategory: 'blocks',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'systemPrompt', title: '路由提示词', type: 'textarea', placeholder: '描述每个分支的用途，让模型自动选择', rows: 4, required: true },
+      { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
+      { id: 'temperature', title: 'Temperature', type: 'number', value: 0.3 },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }, { id: 'selectedPath', title: '选中路径' }],
+  },
+  wait: {
+    type: 'wait',
+    name: '等待',
+    description: '暂停工作流执行一段时间',
+    icon: 'clock',
+    color: '#F59E0B',
+    category: 'logic',
+    nodeCategory: 'blocks',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'timeValue', title: '等待时长', type: 'number', value: 10, required: true },
+      { id: 'timeUnit', title: '时间单位', type: 'select', value: 'seconds', options: [{ label: '秒', value: 'seconds' }, { label: '分钟', value: 'minutes' }, { label: '小时', value: 'hours' }, { label: '天', value: 'days' }] },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }],
+  },
+  search: {
+    type: 'search',
+    name: '网络搜索',
+    description: '搜索互联网获取实时信息',
+    icon: 'search',
+    color: '#3B82F6',
+    category: 'integration',
+    nodeCategory: 'tools',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'query', title: '搜索查询', type: 'textarea', placeholder: '输入搜索关键词', rows: 3, required: true },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }, { id: 'results', title: '搜索结果' }],
+  },
+  translate: {
+    type: 'translate',
+    name: '翻译',
+    description: '使用 LLM 将文本翻译为目标语言',
+    icon: 'languages',
+    color: '#FF4B4B',
+    category: 'ai',
+    nodeCategory: 'blocks',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'text', title: '待翻译文本', type: 'textarea', placeholder: '输入要翻译的文本', rows: 4, required: true },
+      { id: 'targetLanguage', title: '目标语言', type: 'input', placeholder: '例如：英语、日语、法语', required: true },
+      { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }],
+  },
+  evaluator: {
+    type: 'evaluator',
+    name: '评估器',
+    description: '使用 LLM 对内容按指标进行评分评估',
+    icon: 'bar-chart',
+    color: '#8B5CF6',
+    category: 'ai',
+    nodeCategory: 'blocks',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'content', title: '待评估内容', type: 'textarea', placeholder: '输入要评估的内容', rows: 4, required: true },
+      { id: 'metrics', title: '评估指标', type: 'textarea', placeholder: '[{"name":"质量","description":"内容质量","range":{"min":1,"max":10}}]', rows: 3, required: true },
+      { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
+      { id: 'temperature', title: 'Temperature', type: 'number', value: 0.3 },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }, { id: 'scores', title: '评分结果' }],
+  },
+  human_in_the_loop: {
+    type: 'human_in_the_loop',
+    name: '人工审批',
+    description: '暂停工作流等待人工审批后继续',
+    icon: 'user-check',
+    color: '#10B981',
+    category: 'logic',
+    nodeCategory: 'blocks',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'prompt', title: '审批说明', type: 'textarea', placeholder: '描述需要审批的内容', rows: 3, required: true },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }, { id: 'approval', title: '审批结果' }],
+  },
+  tts: {
+    type: 'tts',
+    name: '文本转语音',
+    description: '将文本转换为语音音频',
+    icon: 'volume-2',
+    color: '#181C1E',
+    category: 'ai',
+    nodeCategory: 'tools',
+    priority: 'P2',
+    subBlocks: [
+      { id: 'text', title: '文本内容', type: 'textarea', placeholder: '输入要转换为语音的文本', rows: 4, required: true },
+      { id: 'provider', title: '语音服务商', type: 'select', value: 'openai', options: [{ label: 'OpenAI', value: 'openai' }, { label: 'ElevenLabs', value: 'elevenlabs' }, { label: 'Azure', value: 'azure' }] },
+      { id: 'voice', title: '音色', type: 'input', placeholder: '例如：alloy, echo, fable' },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }, { id: 'audio', title: '音频' }],
+  },
   slack: notifyBlock('slack', 'Slack 通知', '发送 Slack 消息', '#4A154B', 'P1'),
   gmail: notifyBlock('gmail', '邮件', '发送邮件', '#EA4335', 'P1'),
   wecom: notifyBlock('wecom', '企业微信', '发送企业微信消息', '#07C160', 'P1'),
@@ -266,6 +400,7 @@ const blocks: Record<string, BlockConfig> = {
     icon: 'clock',
     color: '#6366F1',
     category: 'core',
+    nodeCategory: 'blocks',
     priority: 'P1',
     subBlocks: [
       {
@@ -308,7 +443,59 @@ const blocks: Record<string, BlockConfig> = {
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'datetime', title: '日期时间' }, { id: 'timestamp', title: '时间戳' }],
   },
-  knowledge: simpleBlock('knowledge', '知识库检索', '从向量库检索相关文档', 'database', '#22C55E', 'ai', 'P2', ['query'], ['documents']),
+  knowledge: {
+    type: 'knowledge',
+    name: '知识库检索',
+    description: '从知识库检索相关文档，支持语义、全文、混合和关键词检索',
+    icon: 'database',
+    color: '#22C55E',
+    category: 'ai',
+    nodeCategory: 'blocks',
+    priority: 'P0',
+    subBlocks: [
+      {
+        id: 'knowledgeBaseId',
+        title: '知识库',
+        type: 'knowledge-base-selector',
+        placeholder: '选择知识库',
+        required: true,
+      },
+      {
+        id: 'query',
+        title: '查询文本',
+        type: 'textarea',
+        placeholder: '输入搜索查询，支持 {{变量}} 引用',
+        required: true,
+      },
+      {
+        id: 'retrievalMethod',
+        title: '检索方法',
+        type: 'select',
+        value: 'hybrid_search',
+        options: [
+          { value: 'semantic_search', label: '语义检索' },
+          { value: 'full_text_search', label: '全文检索' },
+          { value: 'hybrid_search', label: '混合检索' },
+          { value: 'keyword_search', label: '关键词检索' },
+        ],
+      },
+      {
+        id: 'topK',
+        title: '返回数量',
+        type: 'number',
+        value: 5,
+        placeholder: '返回结果数量（默认 5）',
+      },
+      {
+        id: 'scoreThreshold',
+        title: '分数阈值',
+        type: 'number',
+        placeholder: '低于此分数的结果会被过滤（默认 0.0）',
+      },
+    ],
+    inputs: [{ id: 'query', title: '查询' }],
+    outputs: [{ id: 'documents', title: '文档' }],
+  },
   subflow: simpleBlock('subflow', '子流程', '调用另一个工作流', 'subflow', '#64748B', 'logic', 'P2', ['input'], ['output']),
   'file-search': simpleBlock('file-search', '文件搜索', '搜索文件库', 'file-search', '#A3E635', 'integration', 'P2', ['query'], ['files']),
   calculator: simpleBlock('calculator', '计算器', '数学表达式计算', 'calculator', '#FBBF24', 'core', 'P2', ['input'], ['result']),
@@ -327,7 +514,8 @@ function simpleBlock(
   category: BlockConfig['category'],
   priority: BlockConfig['priority'],
   inputs: string[],
-  outputs: string[]
+  outputs: string[],
+  nodeCategory: NodeCategory = 'blocks',
 ): BlockConfig {
   return {
     type,
@@ -336,6 +524,7 @@ function simpleBlock(
     icon,
     color,
     category,
+    nodeCategory,
     priority,
     subBlocks: [
       { id: 'config', title: '配置项', type: 'json', value: {}, helper: '使用键值对维护该节点的扩展配置。' },
@@ -359,6 +548,7 @@ function notifyBlock(
     icon: type,
     color,
     category: 'communication',
+    nodeCategory: 'tools',
     priority,
     subBlocks: [
       { id: 'recipient', title: '接收人/频道', type: 'input', placeholder: 'user@example.com 或群机器人地址' },
@@ -379,6 +569,10 @@ export function getAllBlocks(): BlockConfig[] {
 
 export function getBlocksByCategory(category: BlockConfig['category']): BlockConfig[] {
   return Object.values(blocks).filter((block) => block.category === category)
+}
+
+export function getBlocksByNodeCategory(nodeCategory: NodeCategory): BlockConfig[] {
+  return Object.values(blocks).filter((block) => block.nodeCategory === nodeCategory)
 }
 
 export function getAllBlockTypes(): string[] {

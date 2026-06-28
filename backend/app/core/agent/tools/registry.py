@@ -124,10 +124,12 @@ class AgentToolRegistry:
 def create_default_agent_tool_registry() -> AgentToolRegistry:
     from app.core.agent.tools.browser import register_browser_tools
     from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
+    from app.core.agent.tools.knowledge import register_knowledge_tools
     from app.core.agent.tools.workflow import register_workflow_tools
 
     registry = AgentToolRegistry()
     register_workflow_tools(registry)
     register_edit_workflow_tool(registry)
     register_browser_tools(registry)
+    register_knowledge_tools(registry)
     return registry

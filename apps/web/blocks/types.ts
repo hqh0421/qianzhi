@@ -6,7 +6,7 @@
 export interface SubBlockConfig {
   id: string
   title: string
-  type: 'input' | 'textarea' | 'select' | 'dropdown' | 'number' | 'code' | 'switch' | 'json' | 'variables' | 'variable' | 'model-select' | 'end-outputs'
+  type: 'input' | 'textarea' | 'select' | 'dropdown' | 'number' | 'code' | 'switch' | 'json' | 'variables' | 'variable' | 'model-select' | 'end-outputs' | 'knowledge-base-selector'
   placeholder?: string
   value?: unknown
   options?: { label: string; value: string }[]
@@ -16,6 +16,8 @@ export interface SubBlockConfig {
   condition?: { field: string; value: string }
 }
 
+export type NodeCategory = 'blocks' | 'tools'
+
 export interface BlockConfig {
   type: string
   name: string
@@ -23,6 +25,7 @@ export interface BlockConfig {
   icon: string
   color: string
   category: 'trigger' | 'ai' | 'core' | 'logic' | 'integration' | 'communication'
+  nodeCategory: NodeCategory
   priority: 'P0' | 'P1' | 'P2'
   subBlocks: SubBlockConfig[]
   inputs: { id: string; title: string }[]

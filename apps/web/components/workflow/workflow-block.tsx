@@ -195,18 +195,20 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
         />
       ))}
 
-      {/* Output Handle（居中，与 input handle 对称） */}
-      <Handle
-        type="source"
-        position={Position.Right}
-        style={{
-          width: 10,
-          height: 10,
-          background: color,
-          border: '2px solid #fff',
-          top: '50%',
-        }}
-      />
+      {/* Output Handle（居中，与 input handle 对称）— 结束节点无输出 */}
+      {config?.outputs && config.outputs.length > 0 && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          style={{
+            width: 10,
+            height: 10,
+            background: color,
+            border: '2px solid #fff',
+            top: '50%',
+          }}
+        />
+      )}
 
       {/* Body */}
       <div style={{ padding: '8px 12px', color: '#6b7280', fontSize: 12 }}>

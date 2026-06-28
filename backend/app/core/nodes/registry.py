@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.core.nodes.agent_handler import AgentNodeHandler
+from app.core.nodes.handlers._agent import AgentNodeHandler
 from app.core.nodes.base import NodeHandler
 from app.core.nodes.catalog import get_node_definition
 from app.core.nodes.handlers import (
@@ -14,8 +14,9 @@ from app.core.nodes.handlers import (
     DatetimeNodeHandler,
     EndNodeHandler,
     ErrorNodeHandler,
+    EvaluatorNodeHandler,
     FileSearchNodeHandler,
-    HttpNodeHandler,
+    HumanInTheLoopNodeHandler,
     IterationNodeHandler,
     JsonNodeHandler,
     KnowledgeNodeHandler,
@@ -25,14 +26,19 @@ from app.core.nodes.handlers import (
     NotifyNodeHandler,
     ParallelNodeHandler,
     ParamExtractNodeHandler,
+    RouterNodeHandler,
+    SearchNodeHandler,
     SubflowNodeHandler,
     TemplateNodeHandler,
+    TranslateNodeHandler,
     ToolNodeHandler,
+    TtsNodeHandler,
     VarAggNodeHandler,
     VariableNodeHandler,
+    WaitNodeHandler,
     WeatherNodeHandler,
 )
-from app.core.nodes.start_handlers import PatchedStartNodeHandler, PatchedWebhookNodeHandler
+from app.core.nodes.handlers._start import PatchedStartNodeHandler, PatchedWebhookNodeHandler
 
 
 class NodeRegistry:
@@ -83,8 +89,14 @@ def create_default_node_registry() -> NodeRegistry:
         DatetimeNodeHandler(),
         CalculatorNodeHandler(),
         ApiNodeHandler(),
-        HttpNodeHandler(),
         ToolNodeHandler(),
+        RouterNodeHandler(),
+        WaitNodeHandler(),
+        SearchNodeHandler(),
+        TranslateNodeHandler(),
+        EvaluatorNodeHandler(),
+        HumanInTheLoopNodeHandler(),
+        TtsNodeHandler(),
         JsonNodeHandler(),
         ListNodeHandler(),
         KnowledgeNodeHandler(),

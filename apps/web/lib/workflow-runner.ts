@@ -79,7 +79,7 @@ async function executeNode(
     return [`${node.title}：条件检查通过。`, upstream || userInput].join('\n')
   }
 
-  if (node.type === 'http') {
+  if (node.type === 'api') {
     return [`${node.title}：接口请求节点已完成模拟请求。`, upstream || userInput, '生产版将接入真实地址、鉴权和重试策略。'].join('\n')
   }
 

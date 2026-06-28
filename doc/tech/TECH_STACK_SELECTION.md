@@ -21,6 +21,17 @@ ORM：SQLAlchemy 2.0
 
 前端继续沿用现有中文企业工作台，不做大重构；后端从 Next.js Route Handlers 迁移到独立 FastAPI 服务。
 
+### 前端核心依赖（截至 2026-06-26）
+
+| 依赖 | 版本 | 用途 |
+| :--- | :--- | :--- |
+| Next.js | 15 | 框架 |
+| React | 19 | UI |
+| React Flow | 11 | 画布引擎 |
+| Zustand | 5 | 状态管理 |
+| **elkjs** | **0.11** | **画布自动布局（ELK layered 算法，对齐 Dify）** |
+| web-worker | 1.5 | elkjs 依赖 |
+
 ## 2. 架构图
 
 ```text

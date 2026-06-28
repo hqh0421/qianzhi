@@ -1,0 +1,146 @@
+"""知识库检索工具 — 对齐 Sim knowledge_search tool。
+
+注册到 agent tool registry，节点和 copilot 子智能体都能调用。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from app.libs.logging import get_logger
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+
+logger = get_logger("agent.tools.knowledge")
+
+
+class KnowledgeSearchInput(BaseModel):
+    knowledge_base_id: str = Field(..., alias="knowledgeBaseId", description="知识库 ID")
+    query: str = Field(..., description="搜索查询文本")
+    top_k: int = Field(default=5, alias="topK", ge=1, le=20, description="返回结果数量")
+    search_method: str = Field(
+        default="hybrid_search",
+        alias="searchMethod",
+        description="检索方法：semantic_search / full_text_search / hybrid_search / keyword_search",
+    )
+    score_threshold: float = Field(
+        default=0.0,
+        alias="scoreThreshold",
+        ge=0.0,
+        le=1.0,
+        description="分数阈值，低于此分数的结果会被过滤",
+    )
+
+
+async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
+    """执行知识库检索。"""
+    kb_id = payload.get("knowledge_base_id", "").strip()
+    query = payload.get("query", "").strip()
+
+    if not kb_id:
+        return AgentToolExecutionResult(ok=False, summary="缺少 knowledge_base_id 参数")
+    if not query:
+        return AgentToolExecutionResult(ok=False, summary="缺少 query 参数")
+
+    top_k = payload.get("top_k", 5)
+    search_method = payload.get("search_method", "hybrid_search")
+    score_threshold = payload.get("score_threshold", 0.0)
+
+    try:
+        from app.schemas.knowledge import RetrieveRequest
+        from app.services.knowledge_service import KnowledgeService
+
+        kb_service = KnowledgeService()
+        req = RetrieveRequest(
+            query=query,
+            search_method=search_method,
+            top_k=top_k,
+            score_threshold=score_threshold,
+            score_threshold_enabled=score_threshold > 0,
+        )
+        resp = await kb_service.retrieve(kb_id, "default", req)
+
+        results = [
+            {
+                "content": r.content,
+                "score": r.score,
+                "document_id": r.document_id,
+                "document_name": r.document_name,
+            }
+            for r in resp.results
+        ]
+
+        summary = f"检索到 {resp.total} 条相关文档" if results else "未检索到相关文档"
+        return AgentToolExecutionResult(
+            ok=True,
+            summary=summary,
+            data={
+                "query": resp.query,
+                "results": results,
+                "total": resp.total,
+            },
+        )
+    except Exception as e:
+        logger.error("Knowledge search failed: %s", str(e)[:200])
+        return AgentToolExecutionResult(ok=False, summary=f"知识库检索失败：{str(e)[:200]}")
+
+
+class ListKnowledgeBasesInput(BaseModel):
+    page: int = Field(default=1, ge=1, description="页码")
+    page_size: int = Field(default=20, alias="pageSize", ge=1, le=100, description="每页数量")
+
+
+async def _list_knowledge_bases(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
+    """列出所有可用知识库。"""
+    try:
+        from app.services.knowledge_service import KnowledgeService
+
+        kb_service = KnowledgeService()
+        page = payload.get("page", 1)
+        page_size = payload.get("page_size", 20)
+        items, total = await kb_service.list_kbs("default", page, page_size)
+
+        kb_list = [
+            {
+                "id": item["kb"].id,
+                "name": item["kb"].name,
+                "description": item["kb"].description,
+                "document_count": item["document_count"],
+            }
+            for item in items
+        ]
+
+        summary = f"找到 {total} 个知识库" if kb_list else "没有可用的知识库"
+        return AgentToolExecutionResult(
+            ok=True,
+            summary=summary,
+            data={"knowledge_bases": kb_list, "total": total},
+        )
+    except Exception as e:
+        logger.error("List knowledge bases failed: %s", str(e)[:200])
+        return AgentToolExecutionResult(ok=False, summary=f"获取知识库列表失败：{str(e)[:200]}")
+
+
+def register_knowledge_tools(registry) -> None:
+    """注册知识库工具到 Agent 工具注册表。"""
+    registry.register(
+        AgentToolDefinition(
+            name="knowledge_search",
+            title="知识库检索",
+            description="从指定知识库中检索与查询文本相关的文档片段。支持语义检索、全文检索、混合检索和关键词检索。",
+            category="knowledge",
+            input_model=KnowledgeSearchInput,
+            executor=_knowledge_search,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="list_knowledge_bases",
+            title="列出知识库",
+            description="获取所有可用知识库的列表，包含 ID、名称、描述和文档数量。在搜索知识库前应先调用此工具了解有哪些知识库可用。",
+            category="knowledge",
+            input_model=ListKnowledgeBasesInput,
+            executor=_list_knowledge_bases,
+        )
+    )

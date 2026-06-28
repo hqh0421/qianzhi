@@ -98,7 +98,7 @@ export const workflowPlugins: WorkflowPlugin[] = [
     icon: Code2
   },
   {
-    type: 'http',
+    type: 'api',
     label: '接口请求',
     description: '请求外部接口，读取系统数据或写入业务系统。',
     group: '系统集成',

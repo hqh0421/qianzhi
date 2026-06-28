@@ -28,7 +28,7 @@ export interface WorkflowStore {
   addBlock: (type: string, position: { x: number; y: number }) => void
   removeBlock: (id: string) => void
   selectNode: (id: string | null) => void
-  updateNodeData: (id: string, data: Record<string, unknown>) => void
+  updateNodeData: (id: string, data: Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>)) => void
   setWorkflowName: (name: string) => void
   reset: () => void
   loadFromSnapshot: (nodes: Node[], edges: Edge[]) => void
@@ -273,9 +273,13 @@ export const useWorkflowStore = create<WorkflowStore>()(
         useUndoRedoStore.getState().pushUndo(getSnapshot(state))
 
         set({
-          nodes: state.nodes.map((n) =>
-            n.id === id ? { ...n, data: { ...n.data, ...data } } : n
-          ),
+          nodes: state.nodes.map((n) => {
+            if (n.id !== id) return n
+            if (typeof data === 'function') {
+              return { ...n, data: data(n.data) }
+            }
+            return { ...n, data: { ...n.data, ...data } }
+          }),
         })
       },
 

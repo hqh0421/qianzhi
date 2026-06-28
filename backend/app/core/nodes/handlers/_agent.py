@@ -1,20 +1,15 @@
-"""Agent node handler.
-
-This module keeps workflow-node adaptation separate from the Agent runtime.
-The handler translates a workflow node context into an AgentRuntime request and
-maps the runtime response back to the common NodeExecutionResult contract.
-"""
+"""Agent 节点处理器。"""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
+from app.core.nodes.utils import get_upstream_output, render_template
+from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
 
 if TYPE_CHECKING:
     from app.core.agent.runtime import AgentRuntime
-from app.core.nodes.utils import get_upstream_output, render_template
-from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
 
 
 class AgentNodeHandler:
