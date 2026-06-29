@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useRef } from 'react'
 import { ArrowUp, Bot, Mic, Paperclip, Plus, Sparkles, Slash, User } from 'lucide-react'
 import { useConversationStore, type Message } from '@/stores/conversation'
 import { MarkdownRenderer } from '@/components/ui/markdown'
+import { LiveGenerationMessage } from '@/components/workspace/copilot-panel'
 
 const suggestedActions = [
   { icon: '🔗', label: '接入企业微信通知' },
@@ -44,6 +45,8 @@ export function ChatView({
   isGenerating: boolean
 }) {
   const messages = useConversationStore((s) => s.messages)
+  const generationSteps = useConversationStore((s) => s.generationSteps)
+  const generationActivities = useConversationStore((s) => s.generationActivities)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
@@ -51,7 +54,7 @@ export function ChatView({
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isGenerating])
+  }, [messages, isGenerating, generationSteps, generationActivities])
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -75,18 +78,22 @@ export function ChatView({
             <MessageBubble key={msg.id} message={msg} />
           ))}
           {isGenerating && (
-            <div className="chatMessage chatMessageAssistant">
-              <div className="chatMessageAvatar chatAvatarAssistant">
-                <Sparkles size={16} />
-              </div>
-              <div className="chatMessageBody">
-                <div className="chatMessageText chatTyping">
-                  <span className="typingDot" />
-                  <span className="typingDot" />
-                  <span className="typingDot" />
+            generationSteps.length > 0 || generationActivities.length > 0 ? (
+              <LiveGenerationMessage activities={generationActivities} />
+            ) : (
+              <div className="chatMessage chatMessageAssistant">
+                <div className="chatMessageAvatar chatAvatarAssistant">
+                  <Sparkles size={16} />
+                </div>
+                <div className="chatMessageBody">
+                  <div className="chatMessageText chatTyping">
+                    <span className="typingDot" />
+                    <span className="typingDot" />
+                    <span className="typingDot" />
+                  </div>
                 </div>
               </div>
-            </div>
+            )
           )}
           <div ref={messagesEndRef} />
         </div>

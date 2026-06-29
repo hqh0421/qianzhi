@@ -10,8 +10,6 @@ import {
   Check,
   Cpu,
   Dot,
-  FileJson,
-  Link2,
   Loader2,
   Mic,
   Paperclip,
@@ -25,20 +23,19 @@ import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '
 import { useConversationStore, type GenerationActivity, type GenerationStep, type Message } from '@/stores/conversation'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
-const workflowSuggestions = [
+const newWorkflowSuggestions = [
+  '生成一个客户线索分配流程',
+  '创建一个日报汇总自动化',
+  '搭建一个知识库问答流程',
+  '设计一个审批提醒工作流',
+]
+
+const editWorkflowSuggestions = [
   '接入企业微信通知',
   '增加知识库检索节点',
   '改成工作日 9 点运行',
   '把结果写入客户表',
 ]
-
-const STEP_ICONS: Record<string, typeof Sparkles> = {
-  analyzing: Sparkles,
-  planning: Cpu,
-  building: Workflow,
-  configuring: Link2,
-  validating: FileJson,
-}
 
 const ACTIVITY_ICONS: Record<GenerationActivity['kind'], typeof Sparkles> = {
   start: Sparkles,
@@ -169,7 +166,7 @@ function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
   })
   return (
     <div className="thinkingActivityList">
-      {visibleActivities.slice(-6).map((activity) => {
+      {visibleActivities.slice(-15).map((activity) => {
         const Icon = ACTIVITY_ICONS[activity.kind] || Sparkles
         return (
           <div key={activity.id} className={`thinkingActivityItem kind-${activity.kind}`}>
@@ -187,17 +184,15 @@ function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
   )
 }
 
-function LiveGenerationMessage({
-  steps,
+export function LiveGenerationMessage({
   activities,
 }: {
-  steps: GenerationStep[]
+  steps?: GenerationStep[]
   activities: GenerationActivity[]
 }) {
-  const runningStep = steps.find((step) => step.status === 'running')
   const latestActivity = activities[activities.length - 1]
-  const currentLabel = latestActivity?.title || runningStep?.label || 'Thinking'
-  const currentDetail = latestActivity?.detail || runningStep?.detail || runningStep?.description || '正在启动 Agent...'
+  const currentLabel = latestActivity?.title || 'Thinking'
+  const currentDetail = latestActivity?.detail || '正在启动 Agent...'
 
   return (
     <div className="messageBubble messageAssistant liveGenerationMessage">
@@ -209,6 +204,11 @@ function LiveGenerationMessage({
           <div className="thinkingCopy">
             <div className="thinkingTitle">
               <span>Thinking</span>
+              {activities.length > 0 && (
+                <span style={{ fontSize: 11, color: '#94a3b8', fontWeight: 400, marginLeft: 4 }}>
+                  ({activities.length} events)
+                </span>
+              )}
               <Loader2 className="spin" size={13} />
             </div>
             <div className="thinkingDetail">
@@ -216,28 +216,6 @@ function LiveGenerationMessage({
               <span>{currentDetail}</span>
             </div>
           </div>
-        </div>
-
-        <div className="thinkingSteps">
-          {steps.length > 0 ? steps.map((step) => {
-            const StepIcon = STEP_ICONS[step.stepId] || Sparkles
-            const isRunning = step.status === 'running'
-            const isCompleted = step.status === 'completed'
-            const isError = step.status === 'error'
-            return (
-              <div key={step.stepId} className={`thinkingStep ${step.status}`}>
-                <span className="thinkingStepIcon">
-                  {isRunning ? <Loader2 size={12} className="spin" /> : isCompleted ? <Check size={12} /> : isError ? <AlertTriangle size={12} /> : <StepIcon size={12} />}
-                </span>
-                <span>{step.label}</span>
-              </div>
-            )
-          }) : (
-            <div className="thinkingStep running">
-              <span className="thinkingStepIcon"><Loader2 size={12} className="spin" /></span>
-              <span>启动 Agent</span>
-            </div>
-          )}
         </div>
 
         <ActivityFeed activities={activities} />
@@ -276,22 +254,30 @@ export function CopilotPanel({
 
   const generating = isGeneratingWorkflow
   const hasMessages = messages.length > 0
-  const modeLabel = workflow ? '修改当前工作流' : '生成新工作流'
+  const isEditingWorkflow = Boolean(workflow)
+  const suggestions = isEditingWorkflow ? editWorkflowSuggestions : newWorkflowSuggestions
+  const assistantTitle = isEditingWorkflow ? (workflow?.name || '继续修改当前工作流') : '创建一个新工作流'
   const emptyDescription = useMemo(() => {
-    if (!workflow) return '告诉我你想自动化的业务流程，我会生成可编辑、可运行的工作流。'
-    return workflow.description || '当前工作流已加载，你可以继续让我增加节点、调整条件、修改通知方式或优化配置。'
+    if (!workflow) return '描述你想自动化的业务流程，我会从零生成可编辑、可运行的工作流。'
+    return workflow.description || '当前工作流已加载。你可以继续让我增加节点、调整条件、修改通知方式或优化配置。'
   }, [workflow])
+  const modeHint = isEditingWorkflow
+    ? '我会先读取当前节点和会话历史，再通过小步工具调用完成修改，并把变更同步到画布。'
+    : '我会根据你的业务目标规划节点、连线和基础配置，然后直接生成到画布。'
+  const composerPlaceholder = generating
+    ? '正在处理工作流...'
+    : isEditingWorkflow
+      ? '修改当前工作流：例如“把通知方式改成企业微信”'
+      : '生成新工作流：描述你要自动化的业务流程'
 
   return (
     <div className={`copilotContent ${generating ? 'copilotGenerating' : ''}`}>
       <div className="copilotTranscript" ref={transcriptRef}>
         {!hasMessages && !generating && (
           <>
-            <h2>{workflow?.name || '千智工作流助手'}</h2>
+            <h2>{assistantTitle}</h2>
             <p>{emptyDescription}</p>
-            {workflow ? (
-              <p>我会先查看当前节点，再通过小步工具完成修改，并把变更同步到画布。</p>
-            ) : null}
+            <p>{modeHint}</p>
           </>
         )}
 
@@ -299,7 +285,7 @@ export function CopilotPanel({
           <MessageBubble key={msg.id} message={msg} />
         ))}
 
-        {generating && <LiveGenerationMessage steps={generationSteps} activities={generationActivities} />}
+        {generating && <LiveGenerationMessage activities={generationActivities} />}
 
         {workflowError ? (
           <div className="copilotError">
@@ -310,8 +296,8 @@ export function CopilotPanel({
 
         {!hasMessages && !generating && (
           <div className="followUps">
-            <span>常用追问</span>
-            {workflowSuggestions.map((suggestion, index) => (
+            <span>{isEditingWorkflow ? '常用修改' : '常用创建'}</span>
+            {suggestions.map((suggestion, index) => (
               <button key={suggestion} onClick={() => onWorkflowPromptChange(suggestion)} type="button">
                 <small>{index + 1}</small>
                 {suggestion}
@@ -325,7 +311,7 @@ export function CopilotPanel({
       <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={onGenerateWorkflow}>
         <textarea
           onChange={(event) => onWorkflowPromptChange(event.target.value)}
-          placeholder={generating ? '正在处理工作流...' : `${modeLabel}：输入你希望 Copilot 完成的调整`}
+          placeholder={composerPlaceholder}
           rows={3}
           value={workflowPrompt}
           disabled={generating}

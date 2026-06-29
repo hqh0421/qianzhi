@@ -341,10 +341,15 @@ def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
 
 
 def list_workflows() -> list[dict]:
+    # Deprecated dev fallback:
+    # 这是 DB 不可用时给 API 层兜底的内存工作流列表。
+    # 当前主链路已经以 PostgreSQL 为准，待 Alembic baseline 和本地初始化彻底稳定后可移除。
     return _workflows
 
 
 def get_workflow(workflow_id: str) -> dict | None:
+    # Deprecated dev fallback:
+    # 保留给少量 DB fallback 调用，后续和 list_workflows/save_workflow 一起清理。
     for wf in _workflows:
         if wf["id"] == workflow_id:
             return wf
@@ -352,6 +357,8 @@ def get_workflow(workflow_id: str) -> dict | None:
 
 
 def save_workflow(workflow: dict) -> dict:
+    # Deprecated dev fallback:
+    # 仅用于 DB 写失败时的临时内存保存，不应继续扩散到新链路。
     global _workflows
     _workflows = [wf for wf in _workflows if wf["id"] != workflow["id"]]
     _workflows.insert(0, workflow)

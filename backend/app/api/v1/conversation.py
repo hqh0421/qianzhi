@@ -93,6 +93,28 @@ async def get_or_create_default_conversation(workflow_id: str, body: Conversatio
         await session.close()
 
 
+@router.post("/workflows/{workflow_id}/conversations")
+async def create_conversation(workflow_id: str, body: ConversationCreateRequest | None = None):
+    session = session_factory.create_session()
+    try:
+        payload = body or ConversationCreateRequest(workflow_id=workflow_id)
+        repo = ConversationRepository(session)
+        row = await repo.create(
+            workflow_id,
+            workspace_id=payload.workspace_id,
+            user_id=payload.user_id,
+            title=payload.title,
+        )
+        await session.commit()
+        return ConversationWrapper(conversation=_conversation_to_dict(row))
+    except Exception:
+        await session.rollback()
+        logger.exception("Create conversation failed")
+        raise
+    finally:
+        await session.close()
+
+
 @router.get("/conversations/{conversation_id}/messages")
 async def list_messages(conversation_id: str, limit: int = 50):
     session = session_factory.create_session()

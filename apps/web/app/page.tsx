@@ -24,8 +24,8 @@ import { useCanvasStore } from '@/stores/canvas'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
-import type { WorkflowDefinition, WorkflowStarterVariable } from '@/lib/workflows'
-import { editWorkflowWithCopilot } from '@/lib/workflows'
+import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowStarterVariable } from '@/lib/workflows'
+import { createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
 import { useGenerateStream } from '@/hooks/use-generate-stream'
@@ -54,8 +54,7 @@ const initialAgentInput = {
   tone: agents[0].fields.toneOptions[0]
 }
 
-const initialWorkflowPrompt =
-  '当有新的高意向客户提交表单时，自动在企业微信群通知销售主管，并创建跟进任务，3 天后未跟进自动提醒。'
+const initialWorkflowPrompt = ''
 
 type StarterVariableConfig = {
   id?: string
@@ -107,6 +106,69 @@ function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record
     next[item.id] = current[item.id] ?? item.defaultValue ?? ''
   }
   return next
+}
+
+function toConversationStoreMessages(messages: Awaited<ReturnType<typeof fetchConversationMessages>>) {
+  return messages
+    .filter((message) => message.role === 'user' || message.role === 'assistant' || message.role === 'system')
+    .map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content || '',
+      timestamp: message.createdAt ? new Date(message.createdAt).getTime() : Date.now(),
+      toolCalls: message.toolCalls || [],
+      workflowDiff: message.workflowDiff || {},
+      metadata: message.metadata || {},
+    }))
+}
+
+function getConversationStorageKey(workflowId: string) {
+  return `qianzhi_conversationId:${workflowId}`
+}
+
+function normalizeBlockType(type: string) {
+  return type === 'input' ? 'start' : type
+}
+
+function toCanvasSnapshot(workflow: WorkflowDefinition, lastRunPath?: Map<string, string>, isRunning = false) {
+  const nodes: Node[] = workflow.nodes.map((node) => {
+    const blockType = normalizeBlockType(node.type)
+    const block = getBlock(blockType)
+    const lastStatus = lastRunPath?.get(node.id)
+    let stepStatus: 'succeeded' | 'failed' | 'running' | null = null
+    if (lastRunPath && lastRunPath.size > 0) {
+      if (lastStatus === 'running') stepStatus = 'running'
+      else if (lastStatus === 'success') stepStatus = 'succeeded'
+      else if (lastStatus === 'error') stepStatus = 'failed'
+    } else if (isRunning) {
+      stepStatus = 'running'
+    }
+    return {
+      id: node.id,
+      type: 'workflow-block',
+      position: node.position,
+      data: {
+        blockType,
+        name: node.title,
+        color: block?.color ?? '#6366f1',
+        icon: block?.icon ?? 'brain',
+        subBlockValues: node.config,
+        enabled: true,
+        stepStatus,
+      },
+    }
+  })
+
+  const edges: Edge[] = workflow.edges.map((edge) => ({
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle || undefined,
+    targetHandle: edge.targetHandle || undefined,
+    type: 'default',
+  }))
+
+  return { nodes, edges }
 }
 
 function RunProgressBar({ steps, totalNodes }: { steps: Array<{ nodeId: string; title: string; status: string }>; totalNodes: number }) {
@@ -226,7 +288,53 @@ export default function HomePage() {
   }, [workflow?.id])
 
   useEffect(() => {
-    useConversationStore.getState().setWorkflowContext(workflow?.id || null)
+    let cancelled = false
+
+    async function loadConversationContext() {
+      const conversation = useConversationStore.getState()
+      if (!workflow?.id) {
+        conversation.setWorkflowContext(null, null)
+        conversation.replaceMessages([])
+        return
+      }
+
+      conversation.setWorkflowContext(workflow.id, null)
+      try {
+        const savedConversationId = localStorage.getItem(getConversationStorageKey(workflow.id))
+        const conversationRecord = savedConversationId
+          ? { id: savedConversationId }
+          : await getOrCreateDefaultConversation(workflow.id)
+        if (cancelled) return
+        const history = await fetchConversationMessages(conversationRecord.id, 50)
+        if (cancelled) return
+        const nextConversation = useConversationStore.getState()
+        nextConversation.setWorkflowContext(workflow.id, conversationRecord.id)
+        nextConversation.replaceMessages(toConversationStoreMessages(history))
+        localStorage.setItem(getConversationStorageKey(workflow.id), conversationRecord.id)
+      } catch (error) {
+        if (cancelled) return
+        try {
+          const fallback = await getOrCreateDefaultConversation(workflow.id)
+          if (cancelled) return
+          const history = await fetchConversationMessages(fallback.id, 50)
+          if (cancelled) return
+          const nextConversation = useConversationStore.getState()
+          nextConversation.setWorkflowContext(workflow.id, fallback.id)
+          nextConversation.replaceMessages(toConversationStoreMessages(history))
+          localStorage.setItem(getConversationStorageKey(workflow.id), fallback.id)
+        } catch (fallbackError) {
+          console.error('加载工作流会话失败', error, fallbackError)
+          const nextConversation = useConversationStore.getState()
+          nextConversation.setWorkflowContext(workflow.id, null)
+          nextConversation.replaceMessages([])
+        }
+      }
+    }
+
+    void loadConversationContext()
+    return () => {
+      cancelled = true
+    }
   }, [workflow?.id])
 
   useEffect(() => {
@@ -252,43 +360,7 @@ export default function HomePage() {
     // 如果正在运行，所有节点显示 running
     const isRunning = isRunningWorkflow || isRunningNode
 
-    const nodes: Node[] = workflow.nodes.map((node) => {
-      const blockType = toBlockType(node.type)
-      const block = getBlock(blockType)
-      // 对齐 Sim：SSE 模式下用 lastRunPath 逐节点着色，非 SSE 模式下 isRunning 全局着色
-      const lastStatus = lastRunPath.get(node.id)
-      let stepStatus: 'succeeded' | 'failed' | 'running' | null = null
-      if (lastRunPath.size > 0) {
-        // SSE 模式：按 lastRunPath 逐节点着色（running/success/error/null）
-        if (lastStatus === 'running') stepStatus = 'running'
-        else if (lastStatus === 'success') stepStatus = 'succeeded'
-        else if (lastStatus === 'error') stepStatus = 'failed'
-      } else if (isRunning) {
-        // 非 SSE 模式：所有节点统一显示 running
-        stepStatus = 'running'
-      }
-      return {
-        id: node.id,
-        type: 'workflow-block',
-        position: node.position,
-        data: {
-          blockType,
-          name: node.title,
-          color: block?.color ?? '#6366f1',
-          icon: block?.icon ?? 'brain',
-          subBlockValues: node.config,
-          enabled: true,
-          stepStatus,
-        },
-      }
-    })
-
-    const edges: Edge[] = workflow.edges.map((edge) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
-      type: 'default',
-    }))
+    const { nodes, edges } = toCanvasSnapshot(workflow, lastRunPath, isRunning)
 
     // 比较新旧节点，仅在内容真正变化时才调用 loadFromSnapshot（避免 auto-save 触发清空 undo 栈）
     const currentNodes = useWorkflowStore.getState().nodes
@@ -309,7 +381,14 @@ export default function HomePage() {
       edges.length !== currentEdges.length ||
       edges.some((e, i) => {
         const current = currentEdges[i]
-        return !current || e.id !== current.id || e.source !== current.source || e.target !== current.target
+        return (
+          !current ||
+          e.id !== current.id ||
+          e.source !== current.source ||
+          e.target !== current.target ||
+          (e.sourceHandle || '') !== (current.sourceHandle || '') ||
+          (e.targetHandle || '') !== (current.targetHandle || '')
+        )
       })
 
     // 记录同步时间，auto-save 在 3 秒内跳过
@@ -431,30 +510,96 @@ export default function HomePage() {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 120000)
       if (currentWorkflow && currentWorkflow.nodes.length > 0) {
-        await saveWorkflowState()
-        const result = await editWorkflowWithCopilot(currentWorkflow.id, prompt, {
-          conversationId: currentConversationId,
-          apply: true,
-          maxSteps: 5,
-        })
+        await saveWorkflowState({ throwOnError: true })
+        isStreamingPath = true
         clearTimeout(timeout)
-        if (result.workflow) {
-          setWorkflow(result.workflow)
-          setWorkflows((c) => [result.workflow!, ...c.filter((i) => i.id !== result.workflow!.id)])
+        let streamedText = ''
+        let assistantStarted = false
+        let editMeta: {
+          conversationId?: string
+          workflowDiff?: WorkflowDiff
+          toolCalls?: WorkflowCopilotToolCall[]
+          status?: string
+        } = {}
+        conversation.setGenerationSteps([
+          { stepId: 'analyzing', label: '读取上下文', description: '读取当前工作流和会话历史', status: 'running' },
+          { stepId: 'planning', label: '分析修改', description: '理解本轮指令并规划工具调用', status: 'pending' },
+          { stepId: 'building', label: '应用修改', description: '调用工具更新节点和连线', status: 'pending' },
+          { stepId: 'configuring', label: '整理结果', description: '整理本轮修改摘要和最新工作流', status: 'pending' },
+          { stepId: 'validating', label: '同步结果', description: '返回最新工作流和助手回复', status: 'pending' },
+        ])
+        conversation.appendGenerationActivity({
+          title: '收到修改指令',
+          detail: prompt,
+          kind: 'start',
+          stepId: 'analyzing',
+          timestamp: Date.now(),
+        })
+        const ensureAssistantMessage = () => {
+          if (assistantStarted) return
+          conversation.addAssistantMessage('')
+          assistantStarted = true
         }
-        conversation.setWorkflowContext(currentWorkflow.id, result.conversationId)
-        conversation.addAssistantMessage(result.content, {
-          toolCalls: result.toolCalls,
-          workflowDiff: result.workflowDiff,
-          metadata: { mode: 'edit', status: result.status },
+        await generateStream(prompt, {
+          onWorkflow: (updatedWorkflow, _generationTime, meta) => {
+            editMeta = { ...editMeta, ...meta }
+            setWorkflow(updatedWorkflow)
+            setWorkflows((c) => [updatedWorkflow, ...c.filter((i) => i.id !== updatedWorkflow.id)])
+            const snapshot = toCanvasSnapshot(updatedWorkflow)
+            lastSyncTimeRef.current = Date.now()
+            setWorkflowName(updatedWorkflow.name)
+            loadFromSnapshot(snapshot.nodes, snapshot.edges)
+            setTimeout(() => setActiveModule('workflow'), 300)
+          },
+          onChunk: (text) => {
+            ensureAssistantMessage()
+            streamedText += text
+            conversation.updateLastAssistantMessage(streamedText)
+          },
+          onDone: (_totalTime, meta) => {
+            editMeta = { ...editMeta, ...meta }
+            if (editMeta.conversationId) {
+              conversation.setWorkflowContext(currentWorkflow.id, editMeta.conversationId)
+              localStorage.setItem(getConversationStorageKey(currentWorkflow.id), editMeta.conversationId)
+            }
+            const assistantMeta = {
+              toolCalls: editMeta.toolCalls,
+              workflowDiff: editMeta.workflowDiff,
+              metadata: { mode: 'edit', status: editMeta.status || 'succeeded' },
+            }
+            if (!assistantStarted) {
+              conversation.addAssistantMessage('已完成本轮修改。', assistantMeta)
+            } else {
+              conversation.updateLastAssistantMessage(streamedText || '已完成本轮修改。', assistantMeta)
+            }
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
+            setIsGeneratingWorkflow(false)
+          },
+          onError: (err) => {
+            setWorkflowError(err)
+            conversation.addAssistantMessage(`抱歉，${err}`)
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
+            setIsGeneratingWorkflow(false)
+          },
+        }, {
+          workflowId: currentWorkflow.id,
+          requestBody: {
+            prompt,
+            workflowId: currentWorkflow.id,
+            conversationId: currentConversationId || undefined,
+            maxSteps: 5,
+          },
         })
         void loadWorkflowRuns(currentWorkflow.id)
+        return
       } else {
         // SSE 流式生成：工作流立即上画布，对话文本逐块推送
         isStreamingPath = true
         clearTimeout(timeout)
         if (currentWorkflow) {
-          await saveWorkflowState()
+          await saveWorkflowState({ throwOnError: true })
         }
         let streamedText = ''
         await generateStream(prompt, {
@@ -496,9 +641,25 @@ export default function HomePage() {
     }
   }
 
-  function newConversation() {
-    useConversationStore.getState().clear()
-    setWorkflowPrompt('')
+  async function newConversation() {
+    if (!workflow?.id) {
+      useConversationStore.getState().clear()
+      setWorkflowPrompt('')
+      return
+    }
+    try {
+      const conversation = await createConversation(workflow.id, `新对话 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`)
+      const store = useConversationStore.getState()
+      store.setWorkflowContext(workflow.id, conversation.id)
+      store.replaceMessages([])
+      store.clearGenerationSteps()
+      store.setGenerating(false)
+      localStorage.setItem(getConversationStorageKey(workflow.id), conversation.id)
+      setWorkflowPrompt('')
+      setWorkflowError('')
+    } catch (error) {
+      setWorkflowError(error instanceof Error ? error.message : '创建新对话失败')
+    }
   }
 
   function newChat() {
@@ -589,7 +750,7 @@ export default function HomePage() {
     setActiveModule('workflow')
   }
 
-  async function saveWorkflowState() {
+  async function saveWorkflowState(options?: { throwOnError?: boolean }) {
     if (!workflow) return
     const nextWorkflow: WorkflowDefinition = {
       ...workflow,
@@ -632,6 +793,9 @@ export default function HomePage() {
       notifySaveStatus('error')
       const msg = e instanceof Error ? e.message : '保存失败，请检查网络连接'
       useToastStore.getState().addToast('error', msg)
+      if (options?.throwOnError) {
+        throw e instanceof Error ? e : new Error(msg)
+      }
     }
   }
 

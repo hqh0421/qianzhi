@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS model_configs (
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
+-- 兼容已存在的旧表：补充缺失列
+ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window  INTEGER NOT NULL DEFAULT 128000;
+ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS dimension       INTEGER;
+ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode   BOOLEAN NOT NULL DEFAULT false;
+
 CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled);
 CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type);
 
@@ -58,10 +63,16 @@ CREATE TABLE IF NOT EXISTS workflows (
     prompt          TEXT          NOT NULL DEFAULT '',
     nodes           JSONB         NOT NULL DEFAULT '[]'::jsonb,
     edges           JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    nodes_snapshot  JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    edges_snapshot  JSONB         NOT NULL DEFAULT '[]'::jsonb,
     tenant_id       VARCHAR(100),
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
+
+-- 兼容已存在的旧表：补充缺失列
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS nodes_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS edges_snapshot JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 -- ------------------------------------------
 -- 工作流节点表（后续 DAG 升级用）
@@ -221,6 +232,9 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
+-- 兼容已存在的旧表：补充缺失列
+ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS embedding_dimension INT;
+
 CREATE INDEX IF NOT EXISTS idx_knowledge_bases_workspace_id ON knowledge_bases(workspace_id);
 
 -- ------------------------------------------
@@ -304,6 +318,9 @@ CREATE TABLE IF NOT EXISTS knowledge_queries (
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
+
+-- 兼容已存在的旧表：补充缺失列
+ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS hit_results JSONB DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_knowledge_base_id ON knowledge_queries(knowledge_base_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_workspace_id ON knowledge_queries(workspace_id);

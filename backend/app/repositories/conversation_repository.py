@@ -1,4 +1,4 @@
-﻿"""Workflow-scoped Agent/Copilot conversation repository."""
+"""Workflow-scoped Agent/Copilot conversation repository."""
 
 from __future__ import annotations
 
@@ -46,6 +46,31 @@ class ConversationRepository:
         self._session.add(row)
         await self._session.flush()
         logger.info("Conversation created: id=%s workflow=%s", row.id, workflow_id)
+        return row
+
+    async def create(
+        self,
+        workflow_id: str,
+        *,
+        workspace_id: str | None = None,
+        user_id: str | None = None,
+        title: str = "新对话",
+        key: str | None = None,
+    ) -> Conversation:
+        await self._ensure_schema()
+        row = Conversation(
+            id=f"conv_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}",
+            workflow_id=workflow_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            key=key or f"chat_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}",
+            title=title,
+            summary="",
+            memory={},
+        )
+        self._session.add(row)
+        await self._session.flush()
+        logger.info("Conversation created: id=%s workflow=%s key=%s", row.id, workflow_id, row.key)
         return row
 
     async def get_by_workflow_and_key(self, workflow_id: str, key: str = "default") -> Conversation | None:

@@ -48,8 +48,9 @@ interface ConversationStore {
 
   addUserMessage: (content: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
-  updateLastAssistantMessage: (content: string) => void
+  updateLastAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
   setWorkflowContext: (workflowId: string | null, conversationId?: string | null) => void
+  replaceMessages: (messages: Message[]) => void
   setGenerating: (v: boolean) => void
   setGenerationSteps: (steps: GenerationStep[]) => void
   updateGenerationStep: (stepId: string, update: Partial<GenerationStep>) => void
@@ -92,15 +93,29 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     set({ messages: [...get().messages, msg] })
   },
 
-  updateLastAssistantMessage: (content) => {
+  updateLastAssistantMessage: (content, meta) => {
     const messages = get().messages
     const lastIdx = messages.length - 1
     if (lastIdx >= 0 && messages[lastIdx].role === 'assistant') {
       const updated = [...messages]
-      updated[lastIdx] = { ...updated[lastIdx], content }
+      updated[lastIdx] = {
+        ...updated[lastIdx],
+        content,
+        toolCalls: meta?.toolCalls ?? updated[lastIdx].toolCalls,
+        workflowDiff: meta?.workflowDiff ?? updated[lastIdx].workflowDiff,
+        metadata: meta?.metadata ? { ...updated[lastIdx].metadata, ...meta.metadata } : updated[lastIdx].metadata,
+      }
       set({ messages: updated })
     } else {
-      const msg: Message = { id: `msg-${++msgId}`, role: 'assistant', content, timestamp: Date.now() }
+      const msg: Message = {
+        id: `msg-${++msgId}`,
+        role: 'assistant',
+        content,
+        timestamp: Date.now(),
+        toolCalls: meta?.toolCalls,
+        workflowDiff: meta?.workflowDiff,
+        metadata: meta?.metadata,
+      }
       set({ messages: [...messages, msg] })
     }
   },
@@ -113,6 +128,11 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       return
     }
     set({ workflowId, conversationId: conversationId ?? current.conversationId })
+  },
+
+  replaceMessages: (messages) => {
+    msgId = messages.length
+    set({ messages })
   },
 
   setGenerating: (v) => set({ isGenerating: v }),

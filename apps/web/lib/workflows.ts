@@ -175,6 +175,31 @@ export type WorkflowCopilotEditResult = {
   errors: string[]
 }
 
+export type ConversationRecord = {
+  id: string
+  workflowId: string
+  workspaceId?: string | null
+  userId?: string | null
+  key: string
+  title: string
+  summary: string
+  memory: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+export type ConversationMessageRecord = {
+  id: string
+  conversationId: string
+  workflowId: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  toolCalls: WorkflowCopilotToolCall[]
+  workflowDiff: WorkflowDiff
+  metadata: Record<string, unknown>
+  createdAt: string
+}
+
 export async function editWorkflowWithCopilot(
   workflowId: string,
   prompt: string,
@@ -191,6 +216,28 @@ export async function editWorkflowWithCopilot(
   )
   if (!data.result) throw new Error(data.error || data.detail || data.message || 'Copilot 修改工作流失败')
   return data.result
+}
+
+export async function getOrCreateDefaultConversation(workflowId: string): Promise<ConversationRecord> {
+  const data = await apiPost<{ conversation?: ConversationRecord }>(`/conversations/workflows/${workflowId}/conversations/default`, {
+    workflowId,
+  })
+  if (!data.conversation) throw new Error('获取默认会话失败')
+  return data.conversation
+}
+
+export async function createConversation(workflowId: string, title = '新对话'): Promise<ConversationRecord> {
+  const data = await apiPost<{ conversation?: ConversationRecord }>(`/conversations/workflows/${workflowId}/conversations`, {
+    workflowId,
+    title,
+  })
+  if (!data.conversation) throw new Error('创建会话失败')
+  return data.conversation
+}
+
+export async function fetchConversationMessages(conversationId: string, limit = 50): Promise<ConversationMessageRecord[]> {
+  const data = await apiGet<{ messages?: ConversationMessageRecord[] }>(`/conversations/conversations/${conversationId}/messages?limit=${limit}`)
+  return data.messages || []
 }
 
 export async function fetchWorkflowRuns(workflowId: string, limit = 20): Promise<WorkflowRun[]> {

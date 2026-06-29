@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
+from app.schemas.copilot import WorkflowCopilotEditRequest
 from app.schemas.workflow import WorkflowGenerateRequest
 from app.services import copilot_service, workflow_service
 from app.services.model_service import ModelConfigService
@@ -30,7 +31,6 @@ DEFAULT_GENERATION_STEPS = [
     {"stepId": "configuring", "label": "整理配置", "description": "整理节点配置和工作流名称", "status": "pending"},
     {"stepId": "validating", "label": "校验结果", "description": "检查连线与出口是否合法", "status": "pending"},
 ]
-
 
 def _sse_event(event_type: str, data: dict) -> str:
     payload = json.dumps({"type": event_type, "data": data}, ensure_ascii=False)
@@ -141,8 +141,6 @@ async def _generate_stream_events(
     building_started = False
     building_failed = False
     try:
-        from app.schemas.copilot import WorkflowCopilotEditRequest
-
         async def _push_progress(event: dict) -> None:
             await progress_queue.put(event)
 
@@ -452,10 +450,313 @@ async def _generate_stream_events(
     yield "data: [DONE]\n\n"
 
 
+async def _edit_stream_events(
+    workflow_id: str,
+    body: WorkflowCopilotEditRequest,
+) -> AsyncGenerator[str, None]:
+    _EDIT_STEPS = [
+        {"stepId": "analyzing", "label": "读取上下文", "description": "读取当前工作流和会话历史", "status": "pending"},
+        {"stepId": "planning", "label": "分析修改", "description": "理解本轮指令并规划工具调用", "status": "pending"},
+        {"stepId": "building", "label": "应用修改", "description": "调用工具更新节点和连线", "status": "pending"},
+        {"stepId": "configuring", "label": "整理结果", "description": "整理本轮修改摘要和最新工作流", "status": "pending"},
+        {"stepId": "validating", "label": "同步结果", "description": "返回最新工作流和助手回复", "status": "pending"},
+    ]
+    start_time = time.time()
+    yield _sse_event("steps:init", {"steps": _EDIT_STEPS})
+    yield _activity("收到修改指令", body.prompt[:120], kind="start", step_id="analyzing")
+    await asyncio.sleep(0.05)
+
+    config = None
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        config = await service.get_config()
+        await session.commit()
+    except Exception:
+        await session.rollback()
+    finally:
+        await close_session_safely(session)
+
+    yield _sse_event("step:started", {"stepId": "analyzing", "label": "读取上下文", "description": "准备当前工作流和会话历史"})
+    await asyncio.sleep(0.05)
+    session = session_factory.create_session()
+    copilot_task = None
+    progress_queue: asyncio.Queue[dict] = asyncio.Queue()
+    copilot_started_at = time.time()
+    planning_done = False
+    building_started = False
+    building_failed = False
+    response = None
+
+    try:
+        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        if not workflow:
+            raise ValueError(f"工作流 {workflow_id} 不存在")
+        yield _sse_event("step:completed", {"stepId": "analyzing", "status": "completed", "detail": workflow.get("name", "工作流")})
+        yield _activity("上下文已就绪", f"{len(workflow.get('nodes', []))} 个节点，{len(workflow.get('edges', []))} 条连线", kind="success", step_id="analyzing")
+        yield _sse_event("step:started", {"stepId": "planning", "label": "分析修改", "description": "Agent 正在分析本轮修改意图"})
+        await asyncio.sleep(0.05)
+
+        async def _push_progress(event: dict) -> None:
+            await progress_queue.put(event)
+
+        async def _run_copilot():
+            return await copilot_service.edit_workflow_with_copilot(
+                session,
+                workflow_id,
+                body,
+                model_config=config,
+                progress_callback=_push_progress,
+            )
+
+        copilot_task = asyncio.create_task(_run_copilot())
+        heartbeat_index = 0
+
+        def _start_building(detail: str) -> list[str]:
+            nonlocal planning_done, building_started
+            events: list[str] = []
+            if not planning_done:
+                planning_done = True
+                events.append(_sse_event("step:completed", {"stepId": "planning", "status": "completed", "detail": "已完成修改规划"}))
+                events.append(_activity("规划完成", "开始调用工具应用修改", kind="success", step_id="planning"))
+            if not building_started:
+                building_started = True
+                events.append(_sse_event("step:started", {"stepId": "building", "label": "应用修改", "description": "正在更新工作流结构"}))
+            events.append(_sse_event("step:updated", {"stepId": "building", "detail": detail, "status": "running"}))
+            return events
+
+        while not copilot_task.done():
+            try:
+                event = await asyncio.wait_for(progress_queue.get(), timeout=1)
+            except asyncio.TimeoutError:
+                heartbeat_index += 1
+                step_id = "building" if building_started else "planning"
+                message = "正在应用工作流修改" if building_started else "正在分析修改意图"
+                yield _sse_event("heartbeat", {
+                    "stepId": step_id,
+                    "elapsedMs": int((time.time() - copilot_started_at) * 1000),
+                    "message": message,
+                    "heartbeatIndex": heartbeat_index,
+                })
+                yield _activity("持续处理中", message, kind="heartbeat", step_id=step_id)
+                continue
+
+            event_type = event.get("type")
+            if event_type == "model_step_started":
+                yield _sse_event("step:updated", {
+                    "stepId": "planning",
+                    "detail": f"第 {event.get('step', 1)} 轮分析中",
+                    "status": "running",
+                })
+                yield _activity(f"第 {event.get('step', 1)} 轮分析", "模型正在结合当前工作流和历史对话规划修改", step_id="planning")
+            elif event_type == "model_step_completed":
+                tool_calls = event.get("toolCalls") or []
+                detail = f"模型已规划下一步动作：{', '.join(str(name) for name in tool_calls)}" if tool_calls else "模型已完成本轮分析"
+                yield _sse_event("step:updated", {"stepId": "planning", "detail": detail, "status": "running"})
+                content_preview = str(event.get("contentPreview") or "").strip()
+                if content_preview:
+                    yield _activity("模型输出", content_preview, kind="analysis", step_id="planning")
+            elif event_type == "tool_started":
+                tool_name = str(event.get("tool") or "")
+                for payload in _start_building("正在执行工作流修改工具"):
+                    yield payload
+                yield _activity(f"调用 {tool_name}", "正在执行工具", step_id="building")
+            elif event_type == "tool_completed":
+                tool_name = str(event.get("tool") or "")
+                ok = bool(event.get("ok"))
+                summary = str(event.get("summary") or "")
+                if not ok:
+                    building_failed = True
+                yield _sse_event("step:updated", {
+                    "stepId": "building",
+                    "detail": summary or f"{tool_name} 已返回结果",
+                    "status": "running" if ok else "error",
+                })
+                yield _activity(
+                    f"{tool_name} {'完成' if ok else '失败'}",
+                    summary or f"{tool_name} 已{'成功' if ok else '失败'}",
+                    kind="success" if ok else "error",
+                    step_id="building",
+                )
+            elif event_type == "subagent_started":
+                for payload in _start_building(f"已委派 {event.get('name')} 子智能体开始处理"):
+                    yield payload
+                yield _sse_event("subagent:started", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "task": event.get("task"),
+                })
+                yield _activity(f"启动 {event.get('name')} 子智能体", str(event.get("task") or ""), kind="subagent", step_id="building")
+            elif event_type == "subagent_model_step":
+                for payload in _start_building(f"{event.get('name')} 子智能体正在分析并规划工具调用"):
+                    yield payload
+                yield _sse_event("subagent:model_step", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "step": event.get("step"),
+                    "maxSteps": event.get("maxSteps"),
+                    "toolCalls": event.get("toolCalls") or [],
+                    "durationMs": event.get("durationMs", 0),
+                })
+                detail = f"第 {event.get('step', 0)}/{event.get('maxSteps', 0)} 步"
+                tool_calls = event.get("toolCalls") or []
+                if tool_calls:
+                    detail += f"，调用: {', '.join(str(name) for name in tool_calls)}"
+                yield _activity(f"{event.get('name')} 分析中", detail, kind="subagent", step_id="building")
+            elif event_type == "subagent_tool_started":
+                for payload in _start_building(f"{event.get('name')} 正在调用 {event.get('tool')}"):
+                    yield payload
+                yield _sse_event("subagent:tool_started", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "tool": event.get("tool"),
+                })
+                yield _activity(f"{event.get('name')} 调用 {event.get('tool')}", "正在执行...", kind="tool", step_id="building")
+            elif event_type == "subagent_tool_completed":
+                ok = bool(event.get("ok"))
+                if not ok:
+                    building_failed = True
+                yield _sse_event("subagent:tool_completed", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "tool": event.get("tool"),
+                    "ok": ok,
+                    "summary": event.get("summary"),
+                    "durationMs": event.get("durationMs", 0),
+                })
+                yield _activity(
+                    f"{event.get('tool')} {'完成' if ok else '失败'}",
+                    str(event.get("summary") or ""),
+                    kind="success" if ok else "error",
+                    step_id="building",
+                )
+            elif event_type == "subagent_completed":
+                ok = bool(event.get("ok"))
+                if not ok:
+                    building_failed = True
+                yield _sse_event("subagent:completed", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "ok": ok,
+                    "toolCallCount": event.get("toolCallCount", 0),
+                    "durationMs": event.get("durationMs", 0),
+                })
+                yield _activity(
+                    f"{event.get('name')} 子智能体{'完成' if ok else '失败'}",
+                    f"执行了 {event.get('toolCallCount', 0)} 个工具，耗时 {event.get('durationMs', 0)}ms",
+                    kind="success" if ok else "error",
+                    step_id="building",
+                )
+
+        response = await copilot_task
+        if response.status == "succeeded":
+            await session.commit()
+        else:
+            await session.rollback()
+            error_message = (response.errors or [response.content or "Copilot 修改工作流失败"])[0]
+            raise ValueError(error_message)
+
+        if not planning_done:
+            yield _sse_event("step:completed", {"stepId": "planning", "status": "completed"})
+        if building_started:
+            yield _sse_event("step:completed", {
+                "stepId": "building",
+                "status": "error" if building_failed else "completed",
+                "detail": "工作流修改已应用" if not building_failed else "修改过程中出现错误",
+            })
+            yield _activity(
+                "修改已应用" if not building_failed else "修改流程结束",
+                "正在同步最新画布" if not building_failed else "将返回错误信息供前端展示",
+                kind="success" if not building_failed else "error",
+                step_id="building",
+            )
+
+        workflow = response.workflow or await workflow_service.get_workflow_db(session, workflow_id)
+        yield _sse_event("step:started", {"stepId": "configuring", "label": "整理结果", "description": "整理本轮修改摘要和最新工作流"})
+        yield _activity("整理修改结果", "正在汇总本轮变更和最新画布状态", step_id="configuring")
+        yield _sse_event("step:completed", {
+            "stepId": "configuring",
+            "status": "completed",
+            "detail": workflow.get("name", "工作流"),
+        })
+        yield _activity("修改结果已整理", workflow.get("name", "工作流"), kind="success", step_id="configuring")
+        yield _sse_event("step:started", {"stepId": "validating", "label": "同步结果", "description": "返回最新工作流和助手回复"})
+        yield _sse_event("workflow", {
+            "workflow": workflow,
+            "generationTime": int((time.time() - start_time) * 1000),
+            "conversationId": response.conversation_id,
+            "workflowDiff": response.workflow_diff,
+            "toolCalls": [call.model_dump(by_alias=True) for call in response.tool_calls],
+            "status": response.status,
+        })
+        yield _activity("工作流已同步", "你可以继续追问修改", kind="success", step_id="validating")
+        yield _sse_event("step:completed", {"stepId": "validating", "status": "completed", "detail": "画布与对话已同步"})
+
+        for chunk in _split_into_chunks(response.content or "已完成本轮修改。", chunk_size=20):
+            await asyncio.sleep(0.03)
+            yield _sse_event("chunk", {"text": chunk})
+
+        yield _sse_event("done", {
+            "totalTime": int((time.time() - start_time) * 1000),
+            "conversationId": response.conversation_id,
+            "status": response.status,
+        })
+        yield "data: [DONE]\n\n"
+    except asyncio.CancelledError:
+        if copilot_task and not copilot_task.done():
+            copilot_task.cancel()
+            try:
+                await copilot_task
+            except asyncio.CancelledError:
+                pass
+        await session.rollback()
+        raise
+    except Exception as e:
+        await session.rollback()
+        yield _sse_event("step:completed", {"stepId": "planning", "status": "error", "error": str(e)})
+        yield _activity("修改失败", str(e), kind="error", step_id="planning")
+        yield _sse_event("error", {"error": str(e)})
+        yield "data: [DONE]\n\n"
+    finally:
+        await close_session_safely(session)
+
+
 @router.post("/generate/stream")
 async def generate_workflow_stream(body: WorkflowGenerateRequest):
-    """SSE 流式生成工作流。先返回工作流数据，再流式推送解释文本。"""
-    logger.info("POST /workflows/generate/stream prompt=%s", body.prompt[:100])
+    """SSE 流式生成/编辑工作流。
+
+    当请求包含 conversation_id 时走编辑路径（复用 generate/stream 的 SSE 代理避免缓冲），
+    否则走生成路径。
+    """
+    logger.info(
+        "POST /workflows/generate/stream prompt=%s workflowId=%s conversationId=%s",
+        body.prompt[:100],
+        body.workflow_id or "-",
+        body.conversation_id or "-",
+    )
+
+    # Deprecated compatibility path:
+    # 旧前端通过 /generate/stream + conversationId/workflowId 复用编辑流。
+    # 当前主路径已经迁移到 /workflows/{workflow_id}/copilot/edit/stream，
+    # 后续在前端全部切换并完成回归后可删除该分支。
+    # 编辑模式：有 conversation_id + workflow_id → 走编辑流
+    if body.conversation_id and body.workflow_id:
+        edit_body = WorkflowCopilotEditRequest(
+            prompt=body.prompt,
+            conversation_id=body.conversation_id,
+            apply=True,
+            max_steps=body.max_steps,
+        )
+        return StreamingResponse(
+            _edit_stream_events(body.workflow_id, edit_body),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     return StreamingResponse(
         _generate_stream_events(body),
         media_type="text/event-stream",
@@ -465,3 +766,5 @@ async def generate_workflow_stream(body: WorkflowGenerateRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+

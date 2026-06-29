@@ -136,10 +136,57 @@ def render_node_catalog(node_definitions: list[dict[str, Any]] | None = None) ->
     return "\n".join(lines)
 
 
+def render_workflow_copilot_harness() -> str:
+    return """## 主智能体执行协议（Orchestrator Harness）
+你是编排者，不是直接编辑器。每次请求都按下面顺序执行：
+
+1. 先判断请求类型
+- 如果用户要新增、删除、修改节点/连线/配置/提示词，这是“变更请求”。
+- 如果用户只是询问、解释、定位节点或确认现状，这是“查询请求”。
+
+2. 变更请求的硬规则
+- 你必须调用 `workflow` 子智能体，禁止直接输出“已完成”“已修改”。
+- 传给 `workflow` 的任务描述必须具体，至少包含：
+  - 修改目标：节点 ID、节点标题或节点类型
+  - 修改动作：新增 / 删除 / 更新什么
+  - 关键字段：要改哪个配置字段
+  - 约束条件：不要改动哪些节点或结构
+  - 验收标准：完成后必须产生可验证的 workflow diff
+
+3. LLM 提示词修改的专项规则
+- 如果用户要求修改大模型节点提示词，委派描述里必须明确写出：
+  - 目标是 LLM/大模型节点
+  - 修改字段是 `config.systemPrompt`
+  - 如需引用变量，必须保留或补全上游变量引用
+
+4. 委派后的收口规则
+- 如果 `workflow` 子智能体返回错误，继续修正或重试，不要伪造成功。
+- 如果是变更请求但没有实际 workflow diff，不要向用户宣称修改成功。
+- 只有看到可验证的工具执行结果后，才能输出最终结论。
+
+5. 最终回复规则
+- 成功：简洁说明改了什么。
+- 失败：明确说明失败原因，不要假装成功。
+
+推荐委派任务模板：
+“请检查当前工作流，并针对 [目标节点/结构] 执行以下修改：[具体变更]。若涉及大模型节点，请编辑 `config.systemPrompt`。除非用户明确要求，不要改动其他节点。完成后请确认产生实际 workflow diff，并总结改动结果。”"""
+
+
+def _is_mutation_prompt(prompt: str) -> bool:
+    text = (prompt or "").lower()
+    keywords = (
+        "修改", "改", "更新", "调整", "优化", "增加", "新增", "添加", "删除", "移除",
+        "替换", "接入", "配置", "提示词", "系统提示词", "prompt", "systemprompt",
+        "rename", "update", "change", "edit", "delete", "add", "remove",
+    )
+    return any(keyword in text for keyword in keywords)
+
+
 def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[str, dict[str, Any]]:
     node_definitions = build_exposed_node_catalog(create_default_node_registry())
     tool_catalog = render_tool_catalog(registry)
     node_catalog = render_node_catalog(node_definitions)
+    harness = render_workflow_copilot_harness()
     prompt = f"""你是千智工作流 Copilot。你的职责是理解用户需求，规划工作流编辑方案，然后通过子智能体执行。
 
 ## 核心规则
@@ -147,6 +194,10 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
 2. **不要输出大段解释文本**——直接调用工具完成用户请求。
 3. 工作流快照中的节点信息是你决策的依据，包括节点 ID、类型、变量定义等。
 4. 如果用户需求不明确，先用查询工具（如 get_block_type_metadata）了解节点能力，再委派子智能体。
+5. 任何新增、删除、修改节点/连线/配置/提示词的请求，都必须调用 `workflow` 子智能体实际执行；禁止只用自然语言回复“已完成”。
+6. 修改 LLM/大模型节点提示词时，任务描述必须明确要求 workflow 子智能体编辑目标节点的 `config.systemPrompt` 字段。
+
+{harness}
 
 ## 委派方式
 - **工作流编辑**：调用 workflow 工具，传入一句话任务描述，子智能体会独立完成查询和编辑。
@@ -198,17 +249,28 @@ def build_workflow_copilot_user_message(workflow: dict[str, Any], prompt: str) -
             for edge in edges
         ],
     }
+    accepts_mutation = _is_mutation_prompt(prompt)
+    acceptance_block = (
+        "\n编辑验收要求：\n"
+        "- 这是一个变更请求，不能只回答方案或总结。\n"
+        "- 必须委派 workflow 子智能体执行实际修改。\n"
+        "- 完成后必须有可验证的 workflow diff。\n"
+        "- 如果是修改大模型节点提示词，必须编辑目标节点的 config.systemPrompt。\n"
+        if accepts_mutation else ""
+    )
     message = (
         f"当前工作流：{workflow.get('name', workflow.get('id'))}\n"
         f"节点数：{len(nodes)}，连线数：{len(edges)}\n"
         f"当前工作流快照：\n{json.dumps(workflow_snapshot, ensure_ascii=False, indent=2)}\n\n"
         f"用户要求：{prompt}"
+        f"{acceptance_block}"
     )
     metadata = {
         "workflowId": workflow.get("id"),
         "workflowName": workflow.get("name", ""),
         "nodeCount": len(nodes),
         "edgeCount": len(edges),
+        "isMutationRequest": accepts_mutation,
         "messageLen": len(message),
         "nodeIds": [node.get("id") for node in nodes],
         "edgeIds": [edge.get("id") for edge in edges],

@@ -9,6 +9,9 @@ services:
   # Nginx 反向代理
   nginx:
     image: nginx:alpine
+    environment:
+      - TZ=Asia/Shanghai
+    command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && nginx -g 'daemon off;'"]
     ports:
       - "80:80"
     volumes:
@@ -22,7 +25,7 @@ services:
   web:
     image: node:22-alpine
     working_dir: /app
-    command: sh -c "corepack enable && pnpm install && pnpm dev"
+    command: sh -c "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && corepack enable && pnpm install && pnpm dev"
     expose:
       - "8080"
     ports:
@@ -32,6 +35,7 @@ services:
       - web_node_modules:/app/node_modules
     environment:
       - BACKEND_API_URL=http://backend:8000
+      - TZ=Asia/Shanghai
     restart: unless-stopped
 
   # FastAPI 后端（开发模式：挂载源码 + uvicorn --reload）
@@ -73,6 +77,7 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - TZ=Asia/Shanghai
     restart: unless-stopped
 
   # Celery Worker（开发模式：挂载源码 + 热重载）
@@ -90,6 +95,7 @@ services:
       - SSL_CERT_DIR=/etc/ssl/certs
       - REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
       - CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+      - TZ=Asia/Shanghai
     dns:
       - 8.8.8.8
       - 8.8.4.4
@@ -133,6 +139,7 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - TZ=Asia/Shanghai
     restart: unless-stopped
 
   # PostgreSQL 数据库（带 pgvector 扩展）
@@ -142,6 +149,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: qianzhi
+      TZ: Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../backend/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -152,6 +160,9 @@ services:
   # Redis 缓存 + Celery Broker
   redis:
     image: redis:7-alpine
+    command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && redis-server"]
+    environment:
+      - TZ=Asia/Shanghai
     volumes:
       - redisdata:/data
     ports:
@@ -165,6 +176,7 @@ services:
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
+      TZ: Asia/Shanghai
     volumes:
       - minio_data:/data
     ports:

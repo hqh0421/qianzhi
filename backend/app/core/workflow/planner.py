@@ -21,7 +21,12 @@ class ExecutionPlan:
 
 
 class GraphPlanner:
-    """构建执行计划，保证单节点执行和整流执行共用同一套校验。"""
+    """构建执行计划，保证单节点执行和整流执行共用同一套校验。
+
+    约定：
+    - 未指定 target_node_id：整流执行，按主路径/分支规则构建完整计划。
+    - 指定 target_node_id：单点执行，只执行当前节点本身，不自动补跑上游祖先节点。
+    """
 
     _REQUIRED_SOURCE_HANDLE_RULES: dict[str, set[str]] = {
         "condition": {"true", "false"},
@@ -170,19 +175,9 @@ class GraphPlanner:
         if not target_node_id:
             return node_ids
 
-        required = {target_node_id}
-        reverse_edges: dict[str, list[str]] = {}
-        for edge in edges:
-            reverse_edges.setdefault(edge["target"], []).append(edge["source"])
-
-        stack = [target_node_id]
-        while stack:
-            current = stack.pop()
-            for parent in reverse_edges.get(current, []):
-                if parent not in required:
-                    required.add(parent)
-                    stack.append(parent)
-        return required
+        # 单点执行语义：只运行当前选中的节点，而不是“执行到该节点”。
+        # 上游依赖是否可用交给节点自己的输入解析和前端交互提示处理。
+        return {target_node_id}
 
     def _validate_connectivity(
         self,

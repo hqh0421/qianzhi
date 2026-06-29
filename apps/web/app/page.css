@@ -1756,6 +1756,131 @@ mark.searchHighlightCurrent {
   word-break: break-word;
 }
 
+.executionTrace {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px;
+}
+
+.executionTraceHeader {
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.executionTraceList {
+  display: grid;
+  gap: 8px;
+}
+
+.executionTraceItem {
+  align-items: flex-start;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 20px 20px minmax(0, 1fr);
+  padding: 9px 10px;
+}
+
+.executionTraceItem.kind-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.executionTraceItem.kind-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.executionTraceItem.kind-subagent {
+  border-color: #ddd6fe;
+  background: #faf5ff;
+}
+
+.executionTraceItem.kind-tool {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+}
+
+.executionTraceItem.kind-analysis {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.executionTraceIndex,
+.executionTraceIcon {
+  align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.executionTraceIndex {
+  background: #0f172a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.executionTraceIcon {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.executionTraceItem.kind-success .executionTraceIcon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.executionTraceItem.kind-error .executionTraceIcon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.executionTraceItem.kind-subagent .executionTraceIcon {
+  background: #ede9fe;
+  color: #7c3aed;
+}
+
+.executionTraceItem.kind-tool .executionTraceIcon {
+  background: #c7d2fe;
+  color: #4338ca;
+}
+
+.executionTraceItem.kind-analysis .executionTraceIcon {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.executionTraceBody {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.executionTraceTitle {
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.executionTraceDetail {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
 /* Composer 禁用态 */
 .composerDisabled {
   opacity: 0.6;

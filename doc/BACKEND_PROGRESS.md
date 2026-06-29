@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-06-26
+更新时间：2026-06-29
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -28,20 +28,20 @@
 | 5. 工作流执行引擎 | P0 | 部分完成 | 55% |
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
-| 8. Copilot 工作流生成 | P0 | 部分完成 | 45% |
+| 8. Copilot 工作流生成 | P0 | 部分完成 | 60% |
 | 9. Agent 能力 | P0 | 已完成 | 65% |
 | 10. 插件与工具集成 | P1 | 未完成 | 10% |
 | 11. 认证、租户与权限 | P1 | 未完成 | 0% |
 | 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
 | 13. 运维、迁移与可观测 | P1 | 部分完成 | 35% |
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
-| 15. 多轮任务会话 | P0 | 部分完成 | 25% |
+| 15. 多轮任务会话 | P0 | 部分完成 | 55% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
 
 ### Agent 工具明细索引
 
 - Agent 采用**主从多智能体架构**：主智能体只做意图识别和委派，workflow 子智能体独立完成工作流编辑。
-- workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），主智能体直接工具 3 个（browser）。
+- workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search），主智能体直接工具 3 个（browser）。
 - 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
 
@@ -256,22 +256,24 @@
 | 生成错误处理 | ✅ 已完成 | long request | 120s timeout，SSE 失败会返回 error 事件 |
 | 节点目录 prompt | ✅ 已完成 | node catalog | 当前仍是 prompt 字符串 |
 | edit_workflow 工具 | ✅ 已完成 | Sim edit_workflow | 单工具 batch operations 架构，对齐 Sim 16 维度，含 LLM 防御层 |
-| Copilot 会话 | 🔄 部分完成 | chats/checkpoints | user/assistant 消息已落库，历史加载、summary、checkpoint 待做 |
-| “新对话”会话 API | ❌ 未完成 | Dify/Sim chat API | 支持工作台顶部新对话入口，创建任务会话并保存多轮消息 |
-| 会话上下文绑定 | ❌ 未完成 | conversation context | 会话需绑定当前工作流、用户指令、工具调用和变更确认结果 |
+| Copilot 会话 | 🔄 部分完成 | chats/checkpoints | conversations / conversation_messages 已落库，支持默认会话、历史读取和新建会话；summary、checkpoint、memory 压缩待做 |
+| “新对话”会话 API | ✅ 已完成 | Dify/Sim chat API | `POST /api/v1/conversations/workflows/{workflow_id}/conversations` |
+| 会话上下文绑定 | ✅ 已完成 | conversation context | 每个 workflow 独立 conversation，上下文消息注入 AgentRuntime，assistant 消息写入 toolCalls / workflowDiff / metadata |
 | SSE stream | ✅ 已完成 | stream events | `steps:init`、`step:*`、`activity`、`heartbeat`、`workflow`、`chunk`、`done`、`error` |
 | Agent token / 上下文预算日志 | ✅ 已完成 | observability | 每轮 step 记录估算输入 token、真实 usage、finishReason、上下文窗口和输出预算风险 |
+| 编辑流前端专用 stream 端点 | ✅ 已完成 | Sim stream proxy | `POST /workflows/{workflow_id}/copilot/edit/stream` + Next.js 专用 streaming proxy |
+| Copilot 监督与自动重试 | ✅ 已完成 | post-tool verification | 无 tool/no diff/未进入 workflow 链路时自动 retry 1 次，避免自然语言假成功 |
 
 **剩余工作**：
 
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| NodeRegistry 生成 LLM schema | 未完成 | P0 | 替换硬编码 NODE_CATALOG |
-| edit_workflow 协议 | 未完成 | P0 | add/edit/delete/insert 节点和边 |
+| NodeRegistry 生成 LLM schema | 已完成 | P0 | `build_exposed_node_catalog()` + `get_block_type_metadata` 动态输出节点目录与 schema |
+| edit_workflow 协议 | 部分完成 | P0 | 已支持 add/edit/delete、deferred/pending connections、insert/update 别名；仍缺显式 connect/disconnect/validate 操作类型 |
 | 变更预览/确认 | 未完成 | P0 | 危险操作确认 |
-| Copilot 消息持久化 | 部分完成 | P0 | messages 已写入，待补读取、压缩摘要、checkpoint |
-| “新对话”会话/消息模型 | 未完成 | P0 | conversations/messages 表或等价模型，支持多轮任务会话 |
-| 会话上下文与工作流变更记录 | 未完成 | P0 | 记录当前 workflowId、工具调用、建议变更、用户确认/拒绝结果 |
+| Copilot 消息持久化 | 部分完成 | P0 | messages 已支持读取/写入与前端回放，待补 summary、checkpoint、memory 压缩 |
+| “新对话”会话/消息模型 | ✅ 已完成 | P0 | `conversations` / `conversation_messages` 已通过 repository 自建表并提供 API |
+| 会话上下文与工作流变更记录 | 部分完成 | P0 | 已记录 workflowId、toolCalls、workflowDiff、status/supervision；确认/拒绝结果待补 |
 
 ---
 
@@ -284,10 +286,10 @@
 | BP-11 | Credentials 管理 | 未完成 | n8n credentials | 密钥加密和授权 |
 | BP-12 | 用户认证与租户 | 未完成 | Dify tenant/workspace | 登录、workspace、权限 |
 | BP-13 | Celery 异步执行 | 未完成 | Dify task queue | 长任务 worker 化 |
-| BP-14 | SSE/轮询状态推送 | 未完成 | streaming events | 前端运行态依赖 |
+| BP-14 | SSE/轮询状态推送 | 部分完成 | streaming events | 工作流执行 SSE + Copilot generate/edit SSE 已有，统一事件总线和持久化 trace 待补 |
 | BP-15 | API 契约统一 | 部分完成 | typed API | camelCase、错误结构 |
 | BP-16 | Alembic 完整迁移 | 部分完成 | migration | 需要 baseline |
-| BP-17 | 多轮任务会话 | 未完成 | Dify/Sim conversation | “新对话”入口依赖会话、消息、上下文和工作流变更确认 API |
+| BP-17 | 多轮任务会话 | 部分完成 | Dify/Sim conversation | 会话/消息 API、默认会话、新对话、历史加载、上下文注入已完成；summary/checkpoint/确认流待补 |
 
 ---
 
@@ -301,7 +303,8 @@
 | `backend/app/api/v1/workflow_stream.py` | ✅ 已完成 | 工作流 SSE 流式执行（含 token/step metadata） |
 | `backend/app/api/v1/model.py` | ✅ 已完成 | 模型配置读取、保存、测试连接 |
 | `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent 列表和运行原型 |
-| `backend/app/api/v1/run.py` | 🔄 部分完成 | 运行相关旧接口/预留 |
+| `backend/app/api/v1/conversation.py` | ✅ 已完成 | 工作流级会话列表 / 默认会话 / 新会话 / 消息历史 |
+| `backend/app/api/v1/workflow_generate_stream.py` | ✅ 已完成 | 工作流生成 SSE + 工作流编辑 SSE |
 
 ### Service 层
 
@@ -310,6 +313,7 @@
 | `backend/app/services/workflow_service.py` | 🔄 部分完成 | 工作流生成、执行、保存、运行历史 |
 | `backend/app/services/model_service.py` | ✅ 已完成 | 模型配置与测试连接 |
 | `backend/app/services/agent_service.py` | 🔄 部分完成 | Agent 原型服务 |
+| `backend/app/services/copilot_service.py` | ✅ 已完成 | Copilot 编辑编排、历史消息注入、监督与自动重试 |
 | `backend/app/services/object_storage_service.py` | ✅ 已完成 | MinIO 对象存储（上传/下载/删除/预签名 + 重试 3 次） |
 | `backend/app/services/knowledge_service.py` | ✅ 已完成 | 知识库 CRUD + 文档上传 + 语义搜索 |
 
@@ -331,6 +335,7 @@
 | `backend/app/core/agent/subagent.py` | ✅ 已完成 | 子智能体框架（SubAgentDefinition + SubAgentRegistry + run_subagent + 追踪） |
 | `backend/app/core/agent/agents/__init__.py` | ✅ 已完成 | 子智能体注册中心 |
 | `backend/app/core/agent/agents/workflow_agent.py` | ✅ 已完成 | workflow 子智能体定义 |
+| `backend/app/core/agent/agents/knowledge_agent.py` | ✅ 已完成 | knowledge 子智能体定义 |
 | `backend/app/api/v1/model.py` | ✅ 已完成 | 默认模型设置 API（PUT /model/catalog/default） |
 
 ### Model / Repository 层
@@ -343,6 +348,7 @@
 | `backend/app/repositories/model_repository.py` | ✅ 已完成 | 模型配置仓储 |
 | `backend/app/repositories/workflow_repository.py` | ✅ 已完成 | 工作流定义仓储 |
 | `backend/app/repositories/workflow_run_repository.py` | ✅ 已完成 | 工作流运行记录仓储 |
+| `backend/app/repositories/conversation_repository.py` | ✅ 已完成 | 会话/消息仓储 + 自建 conversations 表结构 |
 
 ### DB / 运维
 
@@ -360,35 +366,34 @@
 
 ## 五、开发优先级排序
 
-### 当前下一个小目标：Sim Copilot P0-1 文档/编码修复 + P0-2 会话上下文闭环（0.5-1 天）
+### 已标注的旧兼容代码（后续重构可删除）
 
-目标：先把 Sim Copilot 对齐主线落到可维护文档和后端上下文链路上，避免后续继续靠关键词规则堆功能。
+| 位置 | 当前作用 | 是否主路径 | 删除前提 |
+| :--- | :--- | :--- | :--- |
+| `backend/app/api/v1/workflow_generate_stream.py` 中 `POST /generate/stream` 的 `conversation_id + workflow_id` 编辑分支 | 兼容旧前端仍通过生成 SSE 入口复用编辑流 | 否 | 前端完全切到 `/workflows/{workflow_id}/copilot/edit/stream`，并完成编辑链路回归 |
+| `backend/app/services/workflow_service.py` 的 `list_workflows/get_workflow/save_workflow` 内存实现 | DB 失败时的开发期 fallback | 否 | Alembic baseline、DB 初始化和本地环境稳定后，API 层不再需要 memory fallback |
+| `backend/app/services/model_service.py` 的 `get_config()` | 兼容旧“单默认 llm 配置”取值方式 | 否 | 调用方全部迁移到 `get_default_config(model_type)` 或 `resolve_config()` |
 
-范围控制：
+说明：
 
-- 不做 SSE。
-- 不做 checkpoint/resume。
-- 不做完整 MCP。
-- 不改数据库大结构，优先复用现有 conversations/messages。
-- 先把“每个 workflow 的历史消息进入 AgentRuntime”闭环跑通。
+- 这些点位已经在源码附近加了 `Deprecated compatibility` / `Deprecated dev fallback` 注释。
+- 现阶段先标注，不直接删；避免误伤仍在跑的兼容链路。
+
+### 当前下一个小目标：Copilot 生产化补齐（2026-06-29）
+
+目标：在当前主从 Agent + SSE + 多轮会话基线上，继续补齐 Sim 风格编辑闭环缺口，重点解决确认流、checkpoint 和更完整的 edit_workflow 协议。
 
 交付项：
 
 | 子任务 | 优先级 | 状态 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 文档乱码修复 | P0 | 已完成 | `PROJECT_STATUS.md`、`AGENT_TECH_IMPLEMENTATION.md` 已恢复可读中文 |
-| Sim Copilot 对齐文档 | P0 | 已完成 | 新增 `doc/tech/SIM_COPILOT_ALIGNMENT.md` |
-| Copilot 中文字符串修复 | P0 | 已完成 | 已修复 `copilot_service.py` 内 prompt、错误文案、关键词乱码 |
-| 会话历史读取 | P0 | 待做 | `ConversationRepository` 增加按 workflowId 获取最近消息 |
-| AgentRuntime 注入历史 | P0 | 待做 | Copilot edit 构造 messages 时注入历史 user/assistant |
-| 自测 | P0 | 待做 | uv/3.12 下 FastAPI 导入、Copilot edit DB 闭环、中文多轮编辑测试 |
-
-验收标准：
-
-- 后端 Copilot 中文提示、错误、关键词都可读。
-- 同一个 workflow 的第二轮 Copilot 请求能读取第一轮 assistant/tool 结果。
-- 切换 workflow 后不会串会话。
-- 现有规则 fallback 仍可用。
+| 会话历史读取 | P0 | 已完成 | `ConversationRepository.list_messages()` + 前端按 workflowId 加载历史 |
+| AgentRuntime 注入历史 | P0 | 已完成 | Copilot edit 构造 messages 时注入历史 user/assistant |
+| 编辑 SSE 流 | P0 | 已完成 | `POST /workflows/{workflow_id}/copilot/edit/stream` 输出步骤、活动、子智能体、工具事件 |
+| 监督与自动重试 | P0 | 已完成 | 未调用 workflow / edit_workflow 或无 diff 时自动 retry 1 次 |
+| 变更预览/确认 | P0 | 待做 | `apply=false` / dryRun 与用户确认 |
+| checkpoint / summary / memory 压缩 | P0 | 待做 | 长对话上下文压缩与恢复 |
+| edit_workflow 显式 connect/disconnect/validate | P0 | 待做 | 对齐 Sim 更完整操作协议 |
 
 ---
 
@@ -467,7 +472,7 @@
 | 运行记录 | Dify workflow/node execution persistence | 已写 run/step | 缺运行中事件和前端绑定 |
 | 节点定义源 | Sim block registry | 前后端各自定义 | 需要统一 NodeRegistry/schema |
 | 工具集成 | n8n 大量 nodes / Sim tools | 只有模拟 handler | 真实工具和 credentials 待补 |
-| Copilot | Sim edit_workflow + stream | 一次性生成 JSON | 缺增量编辑、SSE、checkpoint |
+| Copilot | Sim edit_workflow + stream | 已有生成/编辑 SSE、主从子智能体、会话历史注入与监督重试 | 缺 dryRun/confirm、checkpoint、summary/memory 压缩、显式 connect/disconnect |
 | 高可用 | Dify Celery / n8n queue mode | 同步执行 | 需要 worker 和队列 |
 | 认证租户 | Dify workspace/tenant | 无 | 登录和隔离未开始 |
 

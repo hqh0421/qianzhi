@@ -1,6 +1,9 @@
 services:
   nginx:
     image: nginx:alpine
+    environment:
+      - TZ=Asia/Shanghai
+    command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && nginx -g 'daemon off;'"]
     depends_on:
       - web
       - backend
@@ -16,6 +19,7 @@ services:
       - NODE_ENV=production
       - PORT=8080
       - BACKEND_API_URL=http://backend:8000
+      - TZ=Asia/Shanghai
     expose:
       - "8080"
     restart: unless-stopped
@@ -50,6 +54,7 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - TZ=Asia/Shanghai
     volumes:
       - ../../backend:/app
       - backend_venv:/app/.venv
@@ -87,6 +92,7 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - TZ=Asia/Shanghai
     volumes:
       - ../../backend:/app
       - backend_venv:/app/.venv
@@ -104,6 +110,7 @@ services:
       - SSL_CERT_DIR=/etc/ssl/certs
       - REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
       - CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
+      - TZ=Asia/Shanghai
     dns:
       - 8.8.8.8
       - 8.8.4.4
@@ -121,6 +128,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: qianzhi
+      TZ: Asia/Shanghai
     ports:
       - "15432:5432"
     volumes:
@@ -130,6 +138,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && redis-server"]
+    environment:
+      - TZ=Asia/Shanghai
     ports:
       - "16379:6379"
     volumes:
@@ -142,6 +153,7 @@ services:
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
+      TZ: Asia/Shanghai
     ports:
       - "19000:9000"
       - "19001:9001"

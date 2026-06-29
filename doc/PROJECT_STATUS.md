@@ -1,6 +1,6 @@
 # 千智项目进度总览
 
-更新时间：2026-06-26
+更新时间：2026-06-29
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入“工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐”阶段。
@@ -48,8 +48,8 @@
 | 1. 工作台外壳 | 前端 | P0 | 已完成 | 中文工作台、新对话、工作流列表、模型配置入口已形成稳定基线 |
 | 2. 工作流画布 | 前端 | P0 | 已完成 | 节点、连线、缩放、拖拽、选择、保存、撤销/重做、批量操作已可日常使用 |
 | 3. 节点库与配置 | 前端 + 后端 | P0 | 部分完成 | 前端节点库、右侧配置面板、上次运行视图、下一步节点交互已可日常测试；后端 NodeRegistry schema 输出和凭据选择仍待补齐 |
-| 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通，SSE 阶段反馈、thinking 对话流、当前画布复用已完成；**多模型兼容性改造完成**（别名表化 coercion、schema 扁平化、tool_choice 自动降级、LLM 变量引用规则）；仍需会话持久化、确认流 |
-| 5. AgentRuntime | 后端 | P0 | 部分完成 | 已有工具目录、节点目录和 edit_workflow 主链路；**lint 新增 invalidReferences 校验**；多步 tool loop 和 memory 仍待补 |
+| 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通；工作流级会话、新对话、SSE 阶段反馈、thinking 对话流、当前画布复用、主从子智能体展示已接入；仍需 dryRun/确认流、checkpoint、summary/memory 压缩 |
+| 5. AgentRuntime | 后端 | P0 | 部分完成 | 已有工具目录、节点目录、主从子智能体、tool loop、监督重试和 trace；memory 压缩、并行工具执行、更多子智能体仍待补 |
 | 6. 工作流执行引擎 | 后端 | P0 | 部分完成 | run/step 记录、SSE 状态流、部分真实节点已具备；异步、重试、取消、更多真实节点待补 |
 | 7. 运行日志 | 前端 + 后端 | P0 | 部分完成 | 底部运行日志已简化为日志主视图，节点上次运行结果可在右侧查看；错误卡片、复制、耗时/token 统计待补 |
 | 8. 模型配置 | 前端 + 后端 | P0 | 已完成 | 保存、加载、测试连接和后端 API 已打通 |
@@ -65,7 +65,7 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 依赖 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话 UI | P0 | 部分完成 | 已支持生成期 thinking 对话流、阶段反馈、模型摘要、工具结果摘要；后续继续补历史消息和确认流 | 后端 conversation API |
+| Copilot 会话 UI | P0 | 部分完成 | 已支持历史消息加载、新对话、thinking 对话流、阶段反馈、主/子智能体与工具调用展示；后续继续补确认流和 checkpoint 体验 | 后端 conversation API |
 | 变更预览/确认 | P0 | 未完成 | 展示 Copilot 建议变更，支持确认/取消 | 后端 dryRun/apply |
 | 工作流画布 | P0 | 已完成基线 | 在稳定基线上继续收敛细节和交互一致性 | 无 |
 | 节点配置 | P0 | 部分完成 | 右侧面板已拆分、下一步链路已读取真实画布连接；继续优化 schema 表单、变量引用、凭据选择 | 后端 NodeRegistry schema |
@@ -76,9 +76,9 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 输出给前端 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立会话，空白画布生成时也会传 `workflowId` 复用当前画布，AgentRuntime 注入历史消息 | conversationId、messages |
-| LLM Tool Planner | P0 | 未完成 | 模型基于工具 schema 规划 toolCalls，规则 planner 仅兜底 | toolCalls、assistant content |
-| edit_workflow 工具 | P0 | 部分完成 | 从单节点插入升级为 operation 引擎 | workflowDiff、lint、errors |
+| Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立 conversation，支持默认会话、新建会话、历史消息加载，AgentRuntime 注入历史 user/assistant 消息 | conversationId、messages、toolCalls、workflowDiff |
+| LLM Tool Planner | P0 | 已完成基线 | 主 Agent 已基于工具 schema 自主规划 toolCalls，规则主要下沉为监督/兜底，不再是主路径 planner | toolCalls、assistant content |
+| edit_workflow 工具 | P0 | 部分完成 | 已是 operation 引擎，支持 add/edit/delete + deferred/pending connections + lint；仍缺显式 connect/disconnect/validate 操作类型 | workflowDiff、lint、errors |
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |
 | AgentRuntime | P0 | 部分完成 | 多步 tool loop、tool result 回灌、trace | tool trace |
 | 执行引擎 | P0 | 部分完成 | 节点真实执行、错误结构、timeout/retry | run/step 数据 |
@@ -90,13 +90,12 @@
 当前主线为“知识库基线稳定 + 工作流核心能力补齐 + Copilot 生产化对齐”，按小模块逐个交付：
 
 1. **知识库基线收口**：原始文件回溯、查询日志、切分规则、统一向量/关键词总表方案。
-2. **Copilot 会话上下文闭环**：按 workflowId 加载历史消息并注入 AgentRuntime。
-3. **LLM Tool Planner**：让模型基于工具 schema 输出 toolCalls，规则 planner 只做 fallback。
-4. **Sim 风格 `edit_workflow` 工具**：支持 add/edit/delete/connect/disconnect/update/validate operations。
+2. **Copilot 确认流**：`apply=false` dryRun、危险操作确认、前端变更预览。
+3. **Copilot 长会话压缩**：summary / memory / checkpoint / resume。
+4. **Sim 风格 `edit_workflow` 工具补齐**：显式 connect/disconnect/validate 等操作类型。
 5. **Workflow Lint 与可用性兜底**：编辑后校验、自动修复可修项、返回用户可读错误。
-6. **变更预览与确认**：`apply=false` dryRun，确认后 apply。
-7. **执行引擎生产化**：timeout/retry/cancel/幂等/并发控制。
-8. **配置体系与密钥管理对齐 Sim**：系统配置走 env，用户模型 Key / 插件凭据走 DB 加密。
+6. **执行引擎生产化**：timeout/retry/cancel/幂等/并发控制。
+7. **配置体系与密钥管理对齐 Sim**：系统配置走 env，用户模型 Key / 插件凭据走 DB 加密。
 
 详细方案见：`doc/tech/SIM_COPILOT_ALIGNMENT.md`
 配置方案见：`doc/tech/CONFIGURATION_STRATEGY.md`
@@ -108,7 +107,7 @@
 | 前端 type-check | 通过 |
 | FastAPI app 导入 | 通过 |
 | Copilot 增量编辑后端 MVP | 通过 |
-| Copilot 增量编辑前端接入 | 通过浏览器手测 |
+| Copilot 增量编辑前端接入 | 已接入生成/编辑双 SSE 路径与 Next 流式代理，仍需继续手测实时展示细节 |
 | 工作流 run/step 记录 | 已具备后端查询能力 |
 | 日志节点级详情 | 已有基础，底部日志与右侧上次运行已拆开，样式仍可继续优化 |
 | 知识库上传解析 | 通过 |
@@ -120,9 +119,9 @@
 
 | 问题 | 优先级 | 处理方式 |
 | :--- | :--- | :--- |
-| Copilot planner 仍是规则兜底 | P0 | 下一步做 LLM tool planner |
-| 前端还未加载后端历史会话 | P0 | 会话上下文闭环一起做 |
-| `edit_workflow` 不是完整 operation 引擎 | P0 | 按 Sim 拆模块实现 |
+| Copilot 缺 dryRun/确认流 | P0 | 继续补 apply=false、变更预览、确认/拒绝 |
+| 长会话缺 summary/checkpoint | P0 | 增加 memory 压缩与恢复 |
+| `edit_workflow` 缺显式 connect/disconnect/validate 操作类型 | P0 | 继续向 Sim 协议靠拢 |
 | 日志详情渲染仍偏工程化 | P1 | 后续继续对齐 Sim 的字段化展示 |
 | 配置体系尚未完全对齐 Sim | P0 | 已记录方案；后续做 API Key 加密、Credentials 表、BYOK 改造 |
 | 知识库查询日志尚未落库 | P1 | 接入 `knowledge_queries` |

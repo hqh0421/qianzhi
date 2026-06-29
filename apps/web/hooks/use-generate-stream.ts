@@ -13,19 +13,32 @@
 
 import { useCallback, useRef } from 'react'
 import { publicApiUrl, publicStreamApiUrl } from '@/lib/api-config'
-import type { WorkflowDefinition } from '@/lib/workflows'
+import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
 import { useConversationStore } from '@/stores/conversation'
 
 interface GenerateStreamCallbacks {
-  onWorkflow?: (workflow: WorkflowDefinition, generationTime: number) => void
+  onWorkflow?: (workflow: WorkflowDefinition, generationTime: number, meta?: GenerateWorkflowMeta) => void
   onChunk?: (text: string) => void
-  onDone?: (totalTime: number) => void
+  onDone?: (totalTime: number, meta?: GenerateDoneMeta) => void
   onError?: (error: string) => void
 }
 
 interface GenerateStreamOptions {
   workflowId?: string | null
+  requestBody?: Record<string, unknown>
+}
+
+interface GenerateWorkflowMeta {
+  conversationId?: string
+  workflowDiff?: WorkflowDiff
+  toolCalls?: WorkflowCopilotToolCall[]
+  status?: string
+}
+
+interface GenerateDoneMeta {
+  conversationId?: string
+  status?: string
 }
 
 export function useGenerateStream() {
@@ -49,7 +62,7 @@ export function useGenerateStream() {
           response = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt, workflowId: options?.workflowId || undefined }),
+            body: JSON.stringify(options?.requestBody || { prompt, workflowId: options?.workflowId || undefined }),
             signal: abortController.signal,
           })
           break
@@ -87,6 +100,10 @@ export function useGenerateStream() {
 
           try {
             const event = JSON.parse(data) as { type: string; data: Record<string, unknown> }
+            // 始终打印 activity 事件，方便调试 SSE 数据流
+            if (event.type === 'activity' || event.type === 'heartbeat' || event.type === 'subagent:started' || event.type === 'subagent:tool_started') {
+              console.log('[SSE]', event.type, event.data?.title || event.data?.name || '')
+            }
             if (process.env.NODE_ENV === 'development' && (
               event.type === 'steps:init' ||
               event.type.startsWith('step:') ||
@@ -117,7 +134,12 @@ export function useGenerateStream() {
                 // 画布立即更新
                 useExecutionStore.getState().setWorkflow(wf)
                 useExecutionStore.getState().setWorkflows((c) => [wf, ...c.filter((i) => i.id !== wf.id)])
-                callbacks?.onWorkflow?.(wf, genTime)
+                callbacks?.onWorkflow?.(wf, genTime, {
+                  conversationId: event.data.conversationId as string | undefined,
+                  workflowDiff: event.data.workflowDiff as WorkflowDiff | undefined,
+                  toolCalls: event.data.toolCalls as WorkflowCopilotToolCall[] | undefined,
+                  status: event.data.status as string | undefined,
+                })
                 break
               }
               case 'step:started': {
@@ -238,7 +260,10 @@ export function useGenerateStream() {
                 break
               }
               case 'done': {
-                callbacks?.onDone?.(event.data.totalTime as number)
+                callbacks?.onDone?.(event.data.totalTime as number, {
+                  conversationId: event.data.conversationId as string | undefined,
+                  status: event.data.status as string | undefined,
+                })
                 break
               }
               case 'error': {
