@@ -14,7 +14,6 @@ export type ModelFormState = {
   temperature: number
   maxTokens: number
   contextWindow: number
-  dimension?: number | null
   thinkingMode: boolean
 }
 
@@ -148,23 +147,6 @@ export function ModelConfigModal({
             />
             <small className="fieldHint">模型支持的最大上下文 Token 数，用于运行时预算估算。</small>
           </label>
-          {form.type === 'text-embedding' && (
-            <label>
-              <span>向量维度 (Dimension)</span>
-              <input
-                type="number"
-                min={1}
-                max={10000}
-                value={form.dimension ?? ''}
-                onChange={event => {
-                  const val = event.target.value ? Number(event.target.value) : null
-                  onChange({ ...form, dimension: val })
-                }}
-                placeholder="测试连接后自动填充"
-              />
-              <small className="fieldHint">嵌入模型的向量维度，测试连接后可自动获取。用于向量数据库表结构初始化。</small>
-            </label>
-          )}
           <label className="checkboxField">
             <input
               checked={form.thinkingMode}

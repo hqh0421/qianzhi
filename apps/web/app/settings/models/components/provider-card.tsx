@@ -83,9 +83,6 @@ export default function ProviderCard({
                   <span title="温度">Temp: {model.temperature}</span>
                   <span title="最大输出 Token">MaxTok: {model.maxTokens}</span>
                   <span title="上下文窗口">Ctx: {model.contextWindow}</span>
-                  {model.type === 'text-embedding' && model.dimension ? (
-                    <span title="向量维度" style={{ color: '#10b981' }}>Dim: {model.dimension}</span>
-                  ) : null}
                   {model.thinkingMode ? <span className="thinkingBadge" title="Thinking 模式已启用">Think</span> : null}
                 </div>
                 {testResults?.[model.id] && testingModelId !== model.id ? (

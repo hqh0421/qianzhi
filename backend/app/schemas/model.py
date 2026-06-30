@@ -42,7 +42,6 @@ class ModelConfigResponse(BaseSchema):
     temperature: float
     max_tokens: int
     context_window: int = 128000
-    dimension: int | None = None
     thinking_mode: bool = False
     is_default: bool = False
     enabled: bool = True
@@ -59,7 +58,6 @@ class CatalogModelItem(BaseSchema):
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_tokens: int = Field(default=80000, ge=1, le=128000)
     context_window: int = Field(default=128000, ge=1, le=10000000)
-    dimension: int | None = Field(default=None, ge=1, le=10000)
     thinking_mode: bool = Field(default=False)
     is_default: bool = Field(default=False, alias="isDefault")
     enabled: bool = True
@@ -106,4 +104,3 @@ class ModelTestRequest(BaseSchema):
 class ModelTestResponse(BaseSchema):
     ok: bool
     message: str = ""
-    dimension: int | None = None

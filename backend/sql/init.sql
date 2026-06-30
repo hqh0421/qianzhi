@@ -20,7 +20,6 @@ CREATE TABLE IF NOT EXISTS model_configs (
     temperature     FLOAT         NOT NULL DEFAULT 0.7,
     max_tokens      INTEGER       NOT NULL DEFAULT 1600,
     context_window  INTEGER       NOT NULL DEFAULT 128000,
-    dimension       INTEGER,
     thinking_mode   BOOLEAN       NOT NULL DEFAULT false,
     is_default      BOOLEAN       NOT NULL DEFAULT false,
     enabled         BOOLEAN       NOT NULL DEFAULT true,

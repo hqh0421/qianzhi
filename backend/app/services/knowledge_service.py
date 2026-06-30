@@ -173,16 +173,32 @@ class KnowledgeService:
 
         embedding_provider = req.embedding_provider
         embedding_model = req.embedding_model
-        embedding_dimension = None
 
+        # 解析模型配置
         resolved_embedding = await self._resolve_embedding_config(embedding_provider, embedding_model)
         if resolved_embedding:
             embedding_provider = resolved_embedding.provider_id
             embedding_model = resolved_embedding.model
-            embedding_dimension = getattr(resolved_embedding, "dimension", None)
         else:
             embedding_provider = embedding_provider or "openai"
             embedding_model = embedding_model or "text-embedding-3-small"
+
+        # 直接调用 embedding 获取维度
+        embedding_dimension = None
+        try:
+            embedding = await self._get_embedding(embedding_provider, embedding_model)
+            test_vector = await embedding.get_embedding().embed_query("test")
+            embedding_dimension = len(test_vector)
+            logger.info("Resolved embedding dimension for %s: %d", embedding_model, embedding_dimension)
+        except Exception as e:
+            logger.warning("Failed to get embedding dimension: %s, using fallback", e)
+            # 回退：根据模型名称推断
+            if "large" in embedding_model:
+                embedding_dimension = 3072
+            elif "bge-m3" in embedding_model:
+                embedding_dimension = 1024
+            else:
+                embedding_dimension = 1536
 
         kb = KnowledgeBase(
             id=str(uuid.uuid4()),
