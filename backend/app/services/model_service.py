@@ -55,12 +55,7 @@ class ModelConfigService:
         self._repo = ModelConfigRepository(session)
 
     async def get_config(self, tenant_id: str | None = None):
-        """兼容旧接口：返回默认 llm。
-
-        Deprecated compatibility shim:
-        新代码应优先使用 get_default_config(model_type) / resolve_config(...)。
-        当前保留它是为了兼容仍按“单默认 LLM 配置”取值的旧调用点。
-        """
+        """兼容旧接口：返回默认 llm。"""
         return await self.get_default_config("llm", tenant_id)
 
     async def get_default_config(self, model_type: str, tenant_id: str | None = None):
