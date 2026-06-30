@@ -310,6 +310,11 @@ class KnowledgeService:
         file_name: str,
         file_id: str,
         object_name: str,
+        extraction_strategy: str = "auto",
+        use_ocr: bool = False,
+        use_layout: bool = False,
+        use_table: bool = True,
+        ocr_lang: str = "ch",
     ) -> KnowledgeDocument:
         kb = await self.get_kb(kb_id, workspace_id)
         if not kb:
@@ -344,11 +349,23 @@ class KnowledgeService:
                 file_id=file_id,
                 object_name=object_name,
                 source_type="upload",
+                extraction_strategy=extraction_strategy,
+                use_ocr=use_ocr,
+                use_layout=use_layout,
+                use_table=use_table,
+                ocr_lang=ocr_lang,
             )
         except Exception as exc:
             logger.warning("Celery unavailable, falling back to sync indexing: %s", str(exc))
             try:
-                await self._index_document_from_object(kb, doc, object_name=object_name)
+                await self._index_document_from_object(
+                    kb, doc, object_name=object_name,
+                    extraction_strategy=extraction_strategy,
+                    use_ocr=use_ocr,
+                    use_layout=use_layout,
+                    use_table=use_table,
+                    ocr_lang=ocr_lang,
+                )
             except Exception as fallback_exc:
                 logger.error("Failed to index document %s: %s", doc.id, str(fallback_exc))
                 async with session_factory.create_session() as session:
@@ -438,11 +455,28 @@ class KnowledgeService:
                     logger.warning("Failed to delete uploaded object %s: %s", object_path, exc)
             return result
 
-    async def _index_document_from_object(self, kb: KnowledgeBase, doc: KnowledgeDocument, object_name: str) -> None:
+    async def _index_document_from_object(
+        self,
+        kb: KnowledgeBase,
+        doc: KnowledgeDocument,
+        object_name: str,
+        extraction_strategy: str = "auto",
+        use_ocr: bool = False,
+        use_layout: bool = False,
+        use_table: bool = True,
+        ocr_lang: str = "ch",
+    ) -> None:
         suffix = Path(doc.name or "").suffix
         temp_path = await self._object_storage.download_to_temporary_path(object_name, suffix=suffix)
         try:
-            await self._index_document(kb, doc, file_path=temp_path)
+            await self._index_document(
+                kb, doc, file_path=temp_path,
+                extraction_strategy=extraction_strategy,
+                use_ocr=use_ocr,
+                use_layout=use_layout,
+                use_table=use_table,
+                ocr_lang=ocr_lang,
+            )
         finally:
             self._object_storage.cleanup_temporary_path(temp_path)
 
@@ -541,11 +575,33 @@ class KnowledgeService:
         doc: KnowledgeDocument,
         file_path: str | None = None,
         content: str | None = None,
+        extraction_strategy: str = "auto",
+        use_ocr: bool = False,
+        use_layout: bool = False,
+        use_table: bool = True,
+        ocr_lang: str = "ch",
     ) -> None:
         _, _, _, index_processor, _ = await self._build_rag_components(kb)
 
         if file_path:
-            documents = await index_processor.extract(file_path, source_name=doc.name)
+            from pathlib import Path
+            suffix = Path(file_path).suffix.lower()
+
+            # PDF 文件使用 DeepPdfExtractor 进行深度提取
+            if suffix == ".pdf" and extraction_strategy != "auto":
+                from app.core.rag.extractor.deep_pdf_extractor import DeepPdfExtractor
+                extractor = DeepPdfExtractor(
+                    file_path,
+                    source_name=doc.name,
+                    strategy=extraction_strategy,
+                    use_ocr=use_ocr,
+                    use_layout=use_layout,
+                    use_table=use_table,
+                    ocr_lang=ocr_lang,
+                )
+                documents = extractor.extract()
+            else:
+                documents = await index_processor.extract(file_path, source_name=doc.name)
         elif content:
             documents = [Document(page_content=content, metadata={"source": doc.name})]
         else:

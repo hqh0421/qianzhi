@@ -58,6 +58,7 @@
 | 36. 多解析器路由 | P2 | ✅ 已完成 | 80% |
 | 37. 模型重排增强 | P2 | ✅ 已完成 | 85% |
 | 38. RAPTOR 递归摘要 | P2 | ✅ 已完成 | 80% |
+| 47. 文档解析增强 | P1 | ✅ 已完成 | 70% |
 
 ---
 
@@ -167,6 +168,130 @@ backend/app/core/rag/extractor/
 | Excel (.xlsx) | 后续 | P1 |
 | HTML | 后续 | P1 |
 | CSV | 后续 | P2 |
+
+---
+
+### RP-47：文档解析增强 ✅ 已完成
+
+| 子功能 | 状态 | 对标 RAGFlow | 说明 |
+| :--- | :--- | :--- | :--- |
+| OCR 引擎（PaddleOCR） | ✅ 已完成 | `deepdoc/vision/ocr.py` | 中英文文字识别 |
+| 版面分析器 | ✅ 已完成 | `deepdoc/vision/layout_recognizer.py` | 文本/标题/表格/图片识别 |
+| 表格结构识别 | ✅ 已完成 | `deepdoc/vision/table_structure_recognizer.py` | 表格提取+HTML/Markdown 输出 |
+| 深度 PDF 提取器 | ✅ 已完成 | `deepdoc/parser/pdf_parser.py` | OCR+版面+表格整合 |
+| 提取策略配置 | ✅ 已完成 | — | auto/native/ocr/layout 策略 |
+| ExtractProcessor 增强 | ✅ 已完成 | — | 支持深度提取模式 |
+| API 提取策略参数 | ✅ 已完成 | — | 上传接口接收策略表单 |
+| Celery 任务策略传递 | ✅ 已完成 | — | 异步索引传递配置 |
+| 前端上传策略对话框 | ✅ 已完成 | — | PDF 上传时弹出策略选择 |
+
+**已实现文件**：
+- `backend/app/core/rag/extractor/ocr_engine.py`（OcrEngine, OcrResult）
+- `backend/app/core/rag/extractor/layout_analyzer.py`（LayoutAnalyzer, LayoutBlock, LayoutType）
+- `backend/app/core/rag/extractor/table_recognizer.py`（TableRecognizer, TableData, TableCell）
+- `backend/app/core/rag/extractor/deep_pdf_extractor.py`（DeepPdfExtractor）
+- `backend/app/core/rag/extractor/extract_processor.py`（增强版 extract 方法）
+- `backend/app/schemas/knowledge.py`（ExtractionStrategy, ExtractionConfig）
+- `backend/app/api/v1/knowledge.py`（上传接口接收策略参数）
+- `backend/app/services/knowledge_service.py`（服务层传递配置）
+- `backend/app/tasks/knowledge_tasks.py`（Celery 任务使用配置）
+- `apps/web/app/knowledge/[id]/page.tsx`（前端策略选择对话框）
+
+**OCR 引擎能力**：
+
+```python
+from app.core.rag.extractor.ocr_engine import get_ocr_engine
+
+ocr = get_ocr_engine(lang="ch")
+# 图片识别
+results = ocr.recognize_image("scanned_page.png")
+# PDF 页面识别
+results = ocr.recognize_pdf_page("document.pdf", page_num=0, dpi=200)
+# 纯文本提取
+text = ocr.extract_text("image.jpg", min_confidence=0.5)
+```
+
+**版面分析能力**：
+
+```python
+from app.core.rag.extractor.layout_analyzer import LayoutAnalyzer, LayoutType
+
+analyzer = LayoutAnalyzer(use_model=False)  # 规则模式
+# 结合 OCR 进行版面分析
+blocks = analyzer.analyze_pdf_with_ocr("document.pdf", page_num=0)
+# 过滤页眉页脚
+clean_blocks = analyzer.filter_garbage(blocks)
+# 合并相邻块
+merged_blocks = analyzer.merge_blocks(blocks)
+```
+
+**表格识别能力**：
+
+```python
+from app.core.rag.extractor.table_recognizer import TableRecognizer
+
+recognizer = TableRecognizer()
+# PDF 原生表格提取
+tables = recognizer.extract_table_from_pdf("report.pdf", page_num=0)
+for table in tables:
+    html = table.to_html()       # HTML 输出
+    md = table.to_markdown()     # Markdown 输出
+    text = table.to_plain_text() # 纯文本输出
+```
+
+**深度 PDF 提取器**：
+
+```python
+from app.core.rag.extractor import DeepPdfExtractor
+
+# 自动策略（检测 PDF 类型自动选择）
+extractor = DeepPdfExtractor("document.pdf", strategy="auto")
+docs = extractor.extract()
+
+# 强制 OCR 策略
+extractor = DeepPdfExtractor("scanned.pdf", strategy="ocr", ocr_lang="ch")
+docs = extractor.extract()
+
+# 版面感知策略
+extractor = DeepPdfExtractor("report.pdf", strategy="layout", use_table=True)
+docs = extractor.extract()
+```
+
+**提取策略说明**：
+
+| 策略 | 说明 | 适用场景 |
+| :--- | :--- | :--- |
+| `auto` | 自动检测 PDF 类型，选择最佳提取方式 | 通用场景 |
+| `native` | 仅使用 PyMuPDF 原生文本提取 | 文字型 PDF |
+| `ocr` | 使用 PaddleOCR 识别文字 | 扫描件/图片型 PDF |
+| `layout` | 结合版面分析+表格识别 | 复杂排版文档 |
+
+**依赖说明**：
+
+```toml
+# 核心依赖（已安装）
+pdfplumber>=0.10.0  # 表格提取
+
+# OCR & 版面分析（可选，按需安装）
+paddlepaddle>=2.5.0       # CPU 版本
+paddlepaddle-gpu>=2.5.0   # GPU 版本
+paddleocr>=2.7.0          # OCR 引擎
+layoutparser>=0.3.0       # 版面分析
+opencv-python>=4.8.0      # 图像处理
+Pillow>=10.0.0            # 图片处理
+```
+
+**对标 RAGFlow**：
+
+| 能力 | RAGFlow DeepDOC | 千智 MVP |
+| :--- | :--- | :--- |
+| OCR 引擎 | PaddleOCR + 自研优化 | PaddleOCR（封装） |
+| 版面分析 | 自研 LayoutRecognizer（YOLO） | 规则模式 + LayoutParser（可选） |
+| 表格识别 | TableStructureRecognizer + HTML 构建 | pdfplumber + OCR 表格 |
+| PDF 解析 | 完整管线（OCR+版面+表格+旋转校正） | 简化版（OCR+版面+表格） |
+| 模型下载 | HuggingFace 自动下载 | 本地模型（需手动安装） |
+| 表格旋转校正 | 支持 | 不支持 |
+| 公式识别 | 支持 | 不支持 |
 | PPT/PPTX | 后续 | P2 |
 | Web 抓取 | 后续 | P2 |
 | Notion | 后续 | P3 |
@@ -1308,10 +1433,8 @@ docs = await router.parse("document.pdf")
 | RP-42 多解析器路由 | ✅ 已完成 | 按文件类型自动选择 |
 | RP-43 模型重排增强 | ✅ 已完成 | Cohere/Jina/BGE 支持 |
 | RAPTOR | ✅ 已完成 | 递归摘要树索引 |
+| RP-47 文档解析增强 | ✅ 已完成 | OCR+版面分析+表格识别 |
 | GraphRAG | 未完成 | 知识图谱提取+检索 |
-| 版面分析 | 未完成 | PDF 版面分析 |
-| 表格结构识别 | 未完成 | PDF 表格提取 |
-| OCR 集成 | 未完成 | 图片/PDF OCR 提取 |
 | 多模态支持增强 | 未完成 | 图片/音频解析 |
 
 ### 第六阶段：待实现（P3）
@@ -1451,19 +1574,20 @@ RAGFlow 提供了多种 PDF/文档解析方案，可按需切换：
 
 | 解析器 | 说明 | 千智状态 | 优先级 |
 | :--- | :--- | :--- | :--- |
-| DeepDOC（自研） | 布局分析+OCR+表格识别 | 未实现 | P1 |
+| DeepDOC（自研） | 布局分析+OCR+表格识别 | ✅ 已完成（简化版） | P1 |
 | MinerU | LLM 驱动的智能 PDF 解析 | 未实现 | P1 |
 | Docling | 开源文档解析框架 | 未实现 | P2 |
-| PaddleOCR | OCR 识别引擎 | 未实现 | P2 |
+| PaddleOCR | OCR 识别引擎 | ✅ 已完成 | P2 |
 | OpenDataLoader | 混合模式 PDF 解析 | 未实现 | P2 |
 | TCADP | 腾讯云文档解析 | 未实现 | P3 |
 
-**当前千智仅有基础 PDF/TXT/MD/Word/Excel/CSV/HTML 提取，缺少：**
-- 版面分析（Layout Analysis）
-- OCR 图片文字提取
-- 表格结构识别
-- 公式/图表提取
-- 多解析器路由选择
+**千智文档解析能力**：
+- ✅ 基础提取：PDF/TXT/MD/Word/Excel/CSV/HTML 提取
+- ✅ 版面分析（Layout Analysis）：文本/标题/表格/图片/页眉页脚识别
+- ✅ OCR 集成（PaddleOCR）：中英文文字识别，支持扫描件 PDF
+- ✅ 表格结构识别：PDF 原生表格提取 + OCR 表格识别，输出 HTML/Markdown/纯文本
+- ✅ 深度 PDF 提取器：整合 OCR + 版面分析 + 表格识别，支持 auto/native/ocr/layout 策略
+- 缺少：公式/图表提取、多解析器路由选择
 
 ### 9.2 文档类型知识库
 
@@ -1590,8 +1714,8 @@ RAGFlow 提供了完善的 NLP 工具链：
 | 4 | QA 索引处理器 | ✅ 已完成 | 问答对专用索引，支持 CSV/Excel 导入 Q&A | RAGFlow qa.py |
 | 5 | 父子文档索引 | ✅ 已完成 | 父块+子块双层索引，支持上下文检索 | Dify ParentChildIndexProcessor |
 | 6 | 多解析器路由 | ✅ 已完成 | 按文件类型自动选择最佳解析器 | RAGFlow naive.py PARSERS |
-| 7 | 版面分析 | 未完成 | PDF 版面分析（标题/段落/表格/图片分区） | RAGFlow DeepDOC |
-| 8 | 表格结构识别 | 未完成 | 从 PDF 中提取结构化表格数据 | RAGFlow table transformer |
+| 7 | 版面分析 | ✅ 已完成 | PDF 版面分析（标题/段落/表格/图片分区） | RAGFlow DeepDOC |
+| 8 | 表格结构识别 | ✅ 已完成 | 从 PDF 中提取结构化表格数据 | RAGFlow table transformer |
 | 9 | 多知识库检索 | ✅ 已完成 | 同时检索多个知识库并合并结果 | Dify multi_dataset retrieval |
 | 10 | 检索结果格式化 | ✅ 已完成 | 结构化输出检索结果，支持引用来源 | RAGFlow format retrieval |
 
@@ -1603,7 +1727,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 | 12 | RAPTOR | ✅ 已完成 | 递归摘要树索引 | RAGFlow RAPTOR |
 | 13 | 模型重排接入 | ✅ 已完成 | 接入 Cohere/Jina/BGE 等重排模型 | Dify rerank model |
 | 14 | 多模态支持增强 | 未完成 | 图片/音频解析+多模态检索 | RAGFlow picture.py |
-| 15 | OCR 集成 | 未完成 | 图片/PDF 中文字 OCR 提取 | RAGFlow PaddleOCR |
+| 15 | OCR 集成 | ✅ 已完成 | 图片/PDF 中文字 OCR 提取 | RAGFlow PaddleOCR |
 | 16 | 外部知识库 | 未完成 | 支持外部 API 作为知识源 | Dify ExternalKnowledge |
 | 17 | 检索路由 | 未完成 | Function Call / React 多库路由 | Dify multi_dataset route |
 | 18 | 嵌入模型多提供者 | 未完成 | 支持多 embedding 提供者 | RAGFlow embedding_model |

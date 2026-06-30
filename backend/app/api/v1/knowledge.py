@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
 from app.libs.logging import get_logger
@@ -13,6 +13,7 @@ from app.schemas.knowledge import (
     CreateManualDocumentRequest,
     DocumentSegmentListResponse,
     DocumentSegmentResponse,
+    ExtractionStrategy,
     KnowledgeBaseListResponse,
     KnowledgeBaseResponse,
     KnowledgeBaseStatisticsResponse,
@@ -198,7 +199,15 @@ async def delete_knowledge_base(kb_id: str):
 
 
 @router.post("/{kb_id}/documents/upload", response_model=UploadDocumentResponse)
-async def upload_document(kb_id: str, file: UploadFile = File(...)):
+async def upload_document(
+    kb_id: str,
+    file: UploadFile = File(...),
+    extraction_strategy: ExtractionStrategy = Form(ExtractionStrategy.AUTO),
+    use_ocr: bool = Form(False),
+    use_layout: bool = Form(False),
+    use_table: bool = Form(True),
+    ocr_lang: str = Form("ch"),
+):
     suffix = Path(file.filename or "").suffix.lower()
     supported = {".txt", ".md", ".markdown", ".mdx", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".htm", ".html", ".csv"}
     if suffix not in supported:
@@ -219,6 +228,11 @@ async def upload_document(kb_id: str, file: UploadFile = File(...)):
             file_name=file_name,
             file_id=file_id,
             object_name=object_name,
+            extraction_strategy=extraction_strategy.value,
+            use_ocr=use_ocr,
+            use_layout=use_layout,
+            use_table=use_table,
+            ocr_lang=ocr_lang,
         )
         return UploadDocumentResponse(
             id=doc.id,

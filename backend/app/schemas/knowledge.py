@@ -1,6 +1,28 @@
 """知识库 API 请求/响应 Schema。"""
 
+from enum import Enum
 from pydantic import BaseModel, Field
+
+
+# ── Extraction Strategy ───────────────────────────────────────────────
+
+class ExtractionStrategy(str, Enum):
+    """文档提取策略。"""
+
+    AUTO = "auto"          # 自动检测 PDF 类型
+    NATIVE = "native"      # 仅原生文本提取
+    OCR = "ocr"            # 强制 OCR
+    LAYOUT = "layout"      # 版面感知提取
+
+
+class ExtractionConfig(BaseModel):
+    """提取配置。"""
+
+    strategy: ExtractionStrategy = Field(default=ExtractionStrategy.AUTO, description="提取策略")
+    use_ocr: bool = Field(default=False, description="是否启用 OCR")
+    use_layout: bool = Field(default=False, description="是否启用版面分析")
+    use_table: bool = Field(default=True, description="是否启用表格识别")
+    ocr_lang: str = Field(default="ch", description="OCR 语言")
 
 
 # ── KnowledgeBase ──────────────────────────────────────────────────────
