@@ -13,6 +13,7 @@ export type CatalogModel = {
   temperature: number
   maxTokens: number
   contextWindow: number
+  dimension?: number | null
   thinkingMode: boolean
   isDefault: boolean
   enabled: boolean

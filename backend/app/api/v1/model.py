@@ -140,7 +140,7 @@ async def test_model(body: ModelTestRequest):
         max_tokens=body.max_tokens,
     )
     logger.info("Test result: ok=%s msg=%s dimension=%s", ok, message[:100], dimension)
-    return ModelTestResponse(ok=ok, message=message)
+    return ModelTestResponse(ok=ok, message=message, dimension=dimension)
 
 
 # ── 设置默认模型 ──────────────────────────────────────────────────

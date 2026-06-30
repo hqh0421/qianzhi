@@ -106,6 +106,7 @@ export default function ModelProviderSettings() {
       temperature: 0.7,
       maxTokens: 80000,
       contextWindow: 128000,
+      dimension: null,
       thinkingMode: false,
     })
   }
@@ -124,6 +125,7 @@ export default function ModelProviderSettings() {
       temperature: model.temperature,
       maxTokens: model.maxTokens,
       contextWindow: model.contextWindow,
+      dimension: model.dimension ?? null,
       thinkingMode: model.thinkingMode,
     })
   }
@@ -188,6 +190,7 @@ export default function ModelProviderSettings() {
                   temperature: modelForm.temperature,
                   maxTokens: modelForm.maxTokens,
                   contextWindow: modelForm.contextWindow,
+                  dimension: modelForm.dimension,
                   thinkingMode: modelForm.thinkingMode,
                 }
               : model,
@@ -209,6 +212,7 @@ export default function ModelProviderSettings() {
             temperature: modelForm.temperature,
             maxTokens: modelForm.maxTokens,
             contextWindow: modelForm.contextWindow,
+            dimension: modelForm.dimension,
             thinkingMode: modelForm.thinkingMode,
             isDefault: false,
             enabled: true,
@@ -273,13 +277,26 @@ export default function ModelProviderSettings() {
           apiKey: model.apiKey || provider.credentialApiKey,
         }),
       })
-      const data = await response.json() as { ok?: boolean; message?: string; error?: string }
+      const data = await response.json() as { ok?: boolean; message?: string; error?: string; dimension?: number | null }
       if (!response.ok || !data.ok)
         throw new Error(data.error || data.message || '连接测试失败')
 
+      // 如果是 embedding 模型且返回了维度，自动保存
+      let updatedModel = model
+      if (model.type === 'text-embedding' && data.dimension) {
+        const nextCatalog = buildNextCatalog(provider.id, p => ({
+          ...p,
+          models: p.models.map(m =>
+            m.id === model.id ? { ...m, dimension: data.dimension } : m,
+          ),
+        }))
+        await persistCatalog(nextCatalog)
+        updatedModel = { ...model, dimension: data.dimension }
+      }
+
       setTestResults(current => ({
         ...current,
-        [model.id]: { ok: true, message: data.message || '连接测试通过。' },
+        [updatedModel.id]: { ok: true, message: data.message || '连接测试通过。' },
       }))
     }
     catch (err) {
@@ -290,9 +307,8 @@ export default function ModelProviderSettings() {
       }))
     }
     finally {
-    setTestingModelId('')
-  }
-
+      setTestingModelId('')
+    }
   }
 
   const filteredProviders = useMemo(() => {

@@ -106,3 +106,4 @@ class ModelTestRequest(BaseSchema):
 class ModelTestResponse(BaseSchema):
     ok: bool
     message: str = ""
+    dimension: int | None = None
