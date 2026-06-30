@@ -10,6 +10,7 @@ import { useCallback, useMemo, useState, useRef, useEffect } from 'react'
 import { ChevronDown, Variable } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { getBlock } from '@/blocks/registry'
+import { resolveVariableReferenceDisplay } from './variable-reference'
 
 interface VariableOption {
   nodeId: string
@@ -38,6 +39,7 @@ export function VariableSelector({ value, onChange, placeholder }: VariableSelec
   const dropdownRef = useRef<HTMLDivElement>(null)
 
   const { nodes, edges, selectedNodeId } = useWorkflowStore()
+  const currentReference = useMemo(() => resolveVariableReferenceDisplay(value, nodes), [value, nodes])
 
   // 计算当前节点的上游节点
   const upstreamNodes = useMemo(() => {
@@ -167,6 +169,21 @@ export function VariableSelector({ value, onChange, placeholder }: VariableSelec
           <ChevronDown size={14} />
         </button>
       </div>
+      {currentReference && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            gap: 8,
+            padding: '6px 10px 0',
+            fontSize: 12,
+            color: '#64748b',
+          }}
+        >
+          <span>{currentReference.displayLabel}</span>
+          <code style={{ color: '#94a3b8' }}>{`${currentReference.nodeId}.${currentReference.outputId}`}</code>
+        </div>
+      )}
 
       {isOpen && (
         <div className="variableSelectorDropdown">

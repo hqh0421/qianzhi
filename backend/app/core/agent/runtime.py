@@ -15,6 +15,7 @@ from typing import Any, Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.subagent import SubAgentRegistry, SubAgentInput, run_subagent
 from app.core.agent.agents import create_default_subagent_registry
@@ -64,8 +65,8 @@ def _infer_context_window(model_name: str, model_config: Any | None) -> tuple[in
 def _completion_budget(model_config: Any | None) -> int:
     configured = getattr(model_config, "max_tokens", None)
     if isinstance(configured, int) and configured > 0:
-        return configured
-    return 80_000
+        return min(configured, settings.agent_max_completion_tokens)
+    return settings.agent_max_completion_tokens
 
 
 def _estimate_payload_tokens(messages: list[dict], tools: list[dict] | None) -> dict[str, int]:

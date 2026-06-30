@@ -20,6 +20,7 @@ from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
+from app.repositories.conversation_repository import ConversationRepository
 
 logger = get_logger("service.workflow")
 MAX_WORKFLOW_EDGE_ID_LENGTH = 36
@@ -184,7 +185,7 @@ NODE_CATALOG = """
 - classifier: 根据输入内容自动分类路由。一个输入，多个输出(分类结果)。config: {classes: [{name, description}]}。
 
 【数据处理】
-- template: 文本模板处理。一个输入，一个输出。config: {template: "模板字符串，用 {{variable}} 引用变量"}。
+- template: 文本模板处理。一个输入，一个输出。config: {template: "模板字符串，节点输出用 {{nodeId.output}} / {{nodeId.字段}}，开始节点输入可用 {{start.query}}"}。
 - code: 执行 JavaScript/Python 代码。一个输入，一个输出(output)。config: {code, language, timeoutSeconds}。运行失败时错误写入节点运行结果，不作为画布出口。
 - variable: 变量赋值/更新。一个输入，一个输出。config: {variableName, value}。
 - var-agg: 变量聚合，收集多个分支输出合并。多个输入，一个输出。
@@ -398,6 +399,9 @@ async def save_workflow_db(session: AsyncSession, workflow: dict) -> dict:
 
 async def delete_workflow_db(session: AsyncSession, workflow_id: str) -> bool:
     """删除工作流（DB + 内存）。"""
+    conversation_repo = ConversationRepository(session)
+    await conversation_repo.delete_by_workflow(workflow_id)
+
     repo = WorkflowRepository(session)
     deleted = await repo.delete(workflow_id)
     global _workflows
@@ -500,7 +504,7 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         "内容种草生成工作流",
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]}},
-            {"id": "template", "type": "template", "title": "整理需求", "config": {"template": "平台：{{platform}}\n需求：{{query}}"}},
+            {"id": "template", "type": "template", "title": "整理需求", "config": {"template": "需求：{{start.query}}\n请补充投放平台信息。"}},
             {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"systemPrompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_generate.output}}"}]}},
         ],
@@ -510,7 +514,7 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
         "会议纪要整理工作流",
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]}},
-            {"id": "template", "type": "template", "title": "整理记录", "config": {"template": "会议原文：{{transcript}}"}},
+            {"id": "template", "type": "template", "title": "整理记录", "config": {"template": "会议原文：{{start.transcript}}"}},
             {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"systemPrompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_summary.output}}"}]}},
         ],
@@ -565,7 +569,7 @@ def create_blank_workflow(prompt: str) -> dict:
         "prompt": prompt,
         "nodes": [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}, "position": {"x": 60, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "trigger"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{start.output}}"}]}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
+            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{start.query}}"}]}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
         ],
         "edges": [{"id": "e_start_end", "source": "start", "target": "end"}],
         "createdAt": now,

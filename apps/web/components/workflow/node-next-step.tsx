@@ -4,15 +4,18 @@ import { ArrowRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
+import { getNodeOutputPorts } from './dynamic-outputs'
 import { useAvailableNextBlocks } from './use-available-next-blocks'
 
 export function NodeNextStep({
   nodeId,
   blockType,
+  sourceHandle,
   sourceLabel,
 }: {
   nodeId: string
   blockType: string
+  sourceHandle: string
   sourceLabel: string
 }) {
   const addConnectedBlock = useWorkflowStore((state) => state.addConnectedBlock)
@@ -51,13 +54,18 @@ export function NodeNextStep({
     return String((sourceNode?.data as { name?: string } | undefined)?.name || sourceLabel)
   }, [nodeId, nodes, sourceLabel])
 
-  const defaultSourceHandle = useMemo(() => {
-    return getBlock(blockType)?.outputs[0]?.id
-  }, [blockType])
+  const sourceNode = useMemo(() => nodes.find((node) => node.id === nodeId), [nodeId, nodes])
+  const outputPorts = useMemo(() => {
+    return getNodeOutputPorts(
+      blockType,
+      (sourceNode?.data as { subBlockValues?: Record<string, unknown> } | undefined)?.subBlockValues,
+    )
+  }, [blockType, sourceNode])
+  const currentPort = useMemo(() => outputPorts.find((item) => item.id === sourceHandle), [outputPorts, sourceHandle])
 
   const connectedNodes = useMemo(() => {
     return edges
-      .filter((edge) => edge.source === nodeId)
+      .filter((edge) => edge.source === nodeId && (edge.sourceHandle || outputPorts[0]?.id || '') === sourceHandle)
       .map((edge) => {
         const targetNode = nodes.find((node) => node.id === edge.target)
         return targetNode ? {
@@ -69,13 +77,13 @@ export function NodeNextStep({
         } : null
       })
       .filter((item): item is NonNullable<typeof item> => !!item)
-  }, [edges, nodeId, nodes])
+  }, [edges, nodeId, nodes, outputPorts, sourceHandle])
 
-  if (!options.length || !defaultSourceHandle) {
+  if (!options.length || !currentPort) {
     return (
       <div className="nodeNextStepCard disabled">
         <div className="nodeNextStepInline">
-          <div className="nodeNextStepPort">{sourceLabel}</div>
+          <div className="nodeNextStepPort">{currentPort?.title || sourceLabel}</div>
           <div className="nodeNextStepPlaceholder">暂无可选节点</div>
         </div>
       </div>
@@ -121,13 +129,13 @@ export function NodeNextStep({
               addConnectedBlock({
                 prevNodeId: nodeId,
                 blockType: nextType,
-                sourceHandle: defaultSourceHandle,
+                sourceHandle,
               })
               setSelectedType('')
             }}
             value={selectedType}
           >
-          <option value="">{connectedNodes.length ? '添加并行节点' : '选择下一步节点'}</option>
+          <option value="">{connectedNodes.length ? `从 ${currentPort.title} 添加并行节点` : `选择 ${currentPort.title} 的下一步节点`}</option>
           {Object.entries(grouped).map(([group, blocks]) => (
             <optgroup key={group} label={group}>
               {blocks.map((block) => (

@@ -25,6 +25,16 @@ class Settings(BaseSettings):
     default_model_provider: str = "mock"
     default_model_name: str = "mock-deepseek-chat"
 
+    model_http_connect_timeout: float = 15
+    model_http_read_timeout: float = 300
+    model_http_write_timeout: float = 30
+    model_http_pool_timeout: float = 30
+    model_http_max_retries: int = 2
+    model_http_retry_base_delay_ms: int = 500
+    model_http_retry_max_delay_ms: int = 8000
+    model_http_trust_env: bool = False
+    agent_max_completion_tokens: int = 12000
+
     code_sandbox_enabled: bool = True
     code_sandbox_provider: str = "qianzhi"
     code_execution_endpoint: str = "http://127.0.0.1:18194"

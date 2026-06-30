@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import random
 import time
 from typing import Any, Dict, List, Optional
 
@@ -10,24 +12,92 @@ import httpx
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
+from app.config import settings
 from app.core.model.auth import mask_api_key, normalize_api_key
 from app.core.model.provider import ModelResponse
 from app.libs.logging import get_logger, safe_log_preview
 
 logger = get_logger("model.openai")
 
+RETRYABLE_STATUS_CODES = {408, 409, 429, 500, 502, 503, 504}
+
+
+def _build_timeout() -> httpx.Timeout:
+    return httpx.Timeout(
+        connect=settings.model_http_connect_timeout,
+        read=settings.model_http_read_timeout,
+        write=settings.model_http_write_timeout,
+        pool=settings.model_http_pool_timeout,
+    )
+
+
+def _build_http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=_build_timeout(),
+        trust_env=settings.model_http_trust_env,
+    )
+
+
+def _parse_retry_after_ms(value: str | None) -> int | None:
+    if not value:
+        return None
+    try:
+        seconds = int(value.strip())
+    except (TypeError, ValueError):
+        return None
+    if seconds <= 0:
+        return None
+    return seconds * 1000
+
+
+def _retry_delay_ms(attempt: int, retry_after_ms: int | None) -> int:
+    if retry_after_ms and retry_after_ms > 0:
+        return retry_after_ms
+    base = max(100, settings.model_http_retry_base_delay_ms)
+    capped = min(
+        settings.model_http_retry_max_delay_ms,
+        int(base * (2 ** max(0, attempt - 1))),
+    )
+    return capped + random.randint(0, base)
+
+
+def _is_retryable_error(error: Exception) -> tuple[bool, str, int | None]:
+    if isinstance(error, (httpx.TimeoutException, httpx.NetworkError)):
+        return True, error.__class__.__name__, None
+
+    status_code = getattr(error, "status_code", None)
+    response = getattr(error, "response", None)
+    if status_code is None and response is not None:
+        status_code = getattr(response, "status_code", None)
+    if status_code in RETRYABLE_STATUS_CODES:
+        retry_after = None
+        headers = getattr(response, "headers", None)
+        if headers is not None:
+            retry_after = _parse_retry_after_ms(headers.get("retry-after"))
+        return True, f"status_{status_code}", retry_after
+
+    message = str(error).lower()
+    if any(keyword in message for keyword in ("timeout", "temporarily unavailable", "connection reset")):
+        return True, "message_match", None
+    return False, "", None
+
 
 class OpenAICompatibleProvider:
     """OpenAI SDK provider for OpenAI-compatible APIs."""
 
-    # 缓存不支持 tool_choice="required" 的模型（key = base_url/model），避免重复试错
     _tool_choice_unsupported: set[str] = set()
 
     def __init__(self, base_url: str, api_key: str, is_full_url: bool = False):
         self.base_url = base_url.rstrip("/")
         self.is_full_url = is_full_url
         self.api_key = normalize_api_key(api_key)
-        kwargs: dict[str, Any] = {"api_key": self.api_key}
+        self.http_client = _build_http_client()
+        kwargs: dict[str, Any] = {
+            "api_key": self.api_key,
+            "timeout": _build_timeout(),
+            "max_retries": 0,
+            "http_client": self.http_client,
+        }
         if self.base_url and not self.is_full_url:
             kwargs["base_url"] = self.base_url
         self.client = AsyncOpenAI(**kwargs)
@@ -50,34 +120,32 @@ class OpenAICompatibleProvider:
         cache_key = f"{self.base_url}/{model}"
         if tools:
             payload["tools"] = tools
-            # 优先用 "required" 强制模型调用工具；不支持时自动降级到 "auto"
-            if cache_key not in self._tool_choice_unsupported:
-                payload["tool_choice"] = "required"
-            else:
-                payload["tool_choice"] = "auto"
+            payload["tool_choice"] = "required" if cache_key not in self._tool_choice_unsupported else "auto"
 
         logger.info(
-            "OpenAI-compatible call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s",
+            "OpenAI-compatible call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s timeout=(connect:%s read:%s write:%s pool:%s) trustEnv=%s",
             self.base_url,
             model,
             len(messages),
             temperature,
             max_tokens,
             mask_api_key(self.api_key),
+            settings.model_http_connect_timeout,
+            settings.model_http_read_timeout,
+            settings.model_http_write_timeout,
+            settings.model_http_pool_timeout,
+            settings.model_http_trust_env,
         )
         started_at = time.perf_counter()
 
         async def _do_request() -> tuple[Any, str]:
-            """执行 API 请求，返回 (response_data, source)。source 标识走哪个分支。"""
             if self.is_full_url:
                 resp = await self._request_full_url(payload)
                 return resp, "full_url"
-            else:
-                resp = await self.client.chat.completions.create(**payload)
-                return resp, "sdk"
+            resp = await self.client.chat.completions.create(**payload)
+            return resp, "sdk"
 
         async def _parse_response(raw: Any, source: str) -> tuple[str, dict, str, list | None, int, int]:
-            """从原始响应中提取字段，返回 (content, usage_dict, finish_reason, tool_calls, input_tokens, output_tokens)。"""
             if source == "full_url":
                 choice = raw.get("choices", [{}])[0]
                 message = choice.get("message", {})
@@ -88,58 +156,76 @@ class OpenAICompatibleProvider:
                 output_tokens = usage.get("completion_tokens", 0)
                 tool_calls = self._extract_openai_tool_calls(message.get("tool_calls"))
                 return content, usage, finish_reason, tool_calls, input_tokens, output_tokens
-            else:
-                choice = raw.choices[0] if raw.choices else None
-                message = choice.message if choice else None
-                finish_reason = getattr(choice, "finish_reason", None) if choice else None
-                content = message.content or "" if message else ""
-                usage = raw.usage
-                input_tokens = usage.prompt_tokens if usage else 0
-                output_tokens = usage.completion_tokens if usage else 0
-                tool_calls = None
-                if message and message.tool_calls:
-                    tool_calls = []
-                    for tc in message.tool_calls:
-                        args_str = tc.function.arguments or "{}"
-                        try:
-                            args = json.loads(args_str)
-                        except Exception as exc:
-                            logger.warning(
-                                "OpenAI-compatible tool arguments invalid JSON: model=%s tool=%s argChars=%d args=%s error=%s",
-                                model,
-                                tc.function.name,
-                                len(args_str),
-                                safe_log_preview(args_str, 1000),
-                                str(exc),
-                            )
-                            args = {}
-                        tool_calls.append({
-                            "id": tc.id,
-                            "name": tc.function.name,
-                            "arguments": args,
-                        })
-                return content, {}, finish_reason, tool_calls, input_tokens, output_tokens
 
-        # ── 带 tool_choice 降级的请求 ──
-        try:
-            raw, source = await _do_request()
-            content, _, finish_reason, tool_calls, input_tokens, output_tokens = await _parse_response(raw, source)
-        except Exception as exc:
-            # 检测 tool_choice 不支持的情况（HTTP 400 + 关键词）
-            err_str = str(exc).lower()
-            if payload.get("tool_choice") == "required" and (
-                "tool_choice" in err_str or "400" in err_str or "bad request" in err_str
-            ):
-                logger.warning(
-                    "tool_choice=required not supported by %s/%s, falling back to auto: %s",
-                    self.base_url, model, str(exc)[:200],
-                )
-                self._tool_choice_unsupported.add(cache_key)
-                payload["tool_choice"] = "auto"
+            choice = raw.choices[0] if raw.choices else None
+            message = choice.message if choice else None
+            finish_reason = getattr(choice, "finish_reason", None) if choice else None
+            content = message.content or "" if message else ""
+            usage = raw.usage
+            input_tokens = usage.prompt_tokens if usage else 0
+            output_tokens = usage.completion_tokens if usage else 0
+            tool_calls = None
+            if message and message.tool_calls:
+                tool_calls = []
+                for tc in message.tool_calls:
+                    args_str = tc.function.arguments or "{}"
+                    try:
+                        args = json.loads(args_str)
+                    except Exception as exc:
+                        logger.warning(
+                            "OpenAI-compatible tool arguments invalid JSON: model=%s tool=%s argChars=%d args=%s error=%s",
+                            model,
+                            tc.function.name,
+                            len(args_str),
+                            safe_log_preview(args_str, 1000),
+                            str(exc),
+                        )
+                        args = {}
+                    tool_calls.append({
+                        "id": tc.id,
+                        "name": tc.function.name,
+                        "arguments": args,
+                    })
+            return content, {}, finish_reason, tool_calls, input_tokens, output_tokens
+
+        attempt = 0
+        max_attempts = max(1, settings.model_http_max_retries + 1)
+        while True:
+            try:
                 raw, source = await _do_request()
                 content, _, finish_reason, tool_calls, input_tokens, output_tokens = await _parse_response(raw, source)
-            else:
-                raise
+                break
+            except Exception as exc:
+                err_str = str(exc).lower()
+                if payload.get("tool_choice") == "required" and (
+                    "tool_choice" in err_str or "400" in err_str or "bad request" in err_str
+                ):
+                    logger.warning(
+                        "tool_choice=required not supported by %s/%s, falling back to auto: %s",
+                        self.base_url,
+                        model,
+                        str(exc)[:200],
+                    )
+                    self._tool_choice_unsupported.add(cache_key)
+                    payload["tool_choice"] = "auto"
+                    continue
+
+                retryable, retry_reason, retry_after_ms = _is_retryable_error(exc)
+                if not retryable or attempt + 1 >= max_attempts:
+                    raise
+                attempt += 1
+                delay_ms = _retry_delay_ms(attempt, retry_after_ms)
+                logger.warning(
+                    "OpenAI-compatible call retry: baseUrl=%s model=%s attempt=%d/%d reason=%s delayMs=%d error=%s",
+                    self.base_url,
+                    model,
+                    attempt,
+                    max_attempts - 1,
+                    retry_reason,
+                    delay_ms,
+                    str(exc)[:300],
+                )
+                await asyncio.sleep(delay_ms / 1000)
 
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         logger.info(
@@ -166,7 +252,7 @@ class OpenAICompatibleProvider:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0)) as client:
+        async with _build_http_client() as client:
             response = await client.post(self.base_url, json=payload, headers=headers)
             response.raise_for_status()
             return response.json()
@@ -204,7 +290,13 @@ class AnthropicProvider:
         self.base_url = base_url.rstrip("/")
         self.is_full_url = is_full_url
         self.api_key = normalize_api_key(api_key)
-        kwargs: dict[str, Any] = {"api_key": self.api_key}
+        self.http_client = _build_http_client()
+        kwargs: dict[str, Any] = {
+            "api_key": self.api_key,
+            "timeout": _build_timeout(),
+            "max_retries": 0,
+            "http_client": self.http_client,
+        }
         if self.base_url and not self.is_full_url:
             kwargs["base_url"] = self.base_url
         self.client = AsyncAnthropic(**kwargs)
@@ -241,13 +333,18 @@ class AnthropicProvider:
             ]
 
         logger.info(
-            "Anthropic call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s",
+            "Anthropic call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s timeout=(connect:%s read:%s write:%s pool:%s) trustEnv=%s",
             self.base_url or "<default>",
             model,
             len(anthropic_messages),
             temperature,
             max_tokens,
             mask_api_key(self.api_key),
+            settings.model_http_connect_timeout,
+            settings.model_http_read_timeout,
+            settings.model_http_write_timeout,
+            settings.model_http_pool_timeout,
+            settings.model_http_trust_env,
         )
         started_at = time.perf_counter()
         if self.is_full_url:
@@ -325,7 +422,7 @@ class AnthropicProvider:
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0)) as client:
+        async with _build_http_client() as client:
             response = await client.post(self.base_url, json=payload, headers=headers)
             response.raise_for_status()
             return response.json()

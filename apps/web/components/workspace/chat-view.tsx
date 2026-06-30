@@ -69,6 +69,15 @@ export function ChatView({
     onSend(label)
   }
 
+  function handleInputKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    const input = inputRef.current
+    if (!input || !input.value.trim() || isGenerating) return
+    onSend(input.value.trim())
+    input.value = ''
+  }
+
   return (
     <div className="chatView">
       {/* ── 消息列表（有消息时显示）── */}
@@ -109,11 +118,12 @@ export function ChatView({
 
       {/* ── 输入区 ── */}
       <div className="chatInputArea">
-        <form className="chatInputForm" onSubmit={handleSubmit}>
+        <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
           <textarea
             ref={inputRef}
             className="chatInput"
             disabled={isGenerating}
+            onKeyDown={handleInputKeyDown}
             placeholder="给千智发送消息，描述你要自动化的业务流程"
             rows={2}
           />

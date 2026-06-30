@@ -38,10 +38,22 @@ edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - 分支入边：condition/loop 等多出口节点用出口名作 key，如 {{"true": ["cond"], "false": ["cond"]}}
 - 注意：只有单出口节点才用 "source"，多出口节点不要把 true/false 写成 "source"
 
+### condition 节点 schema
+- condition 节点必须使用 `config.ifElseConfig`
+- `ifElseConfig` 必须对齐 Dify `IF_ELSE` 结构，根字段使用：`_targetBranches`、`logical_operator`、`cases`
+- 推荐最小结构：
+  {{"_targetBranches":[{{"id":"true","name":"IF"}},{{"id":"false","name":"ELSE"}}],"logical_operator":"and","cases":[{{"case_id":"true","logical_operator":"and","conditions":[{{"id":"condition-1","variable_selector":["start","query"],"comparison_operator":"contains","value":"xxx"}}]}}]}}
+- 每条 condition 使用 Dify 字段：`id`、`variable_selector`、`comparison_operator`、`value`
+- `variable_selector` 必须是数组，如 `["start","query"]`、`["llm_1","output"]`
+- `comparison_operator` 使用 Dify 风格值：`contains`、`not contains`、`start with`、`end with`、`is`、`is not`、`empty`、`not empty`、`in`、`not in`、`=`、`>`、`<`、`>=`、`<=`
+- 不要再生成旧字段：`condition`、`expression`、`conditions[].variable`、`conditions[].operator`、`logicalOperator`
+- 当前运行时按 `cases` 顺序判断；命中哪个 `case_id` 就走哪个 sourceHandle；都不命中则走 `false`
+
 ### LLM 节点配置要点
 - 提示词字段使用 config.systemPrompt（不是 config.prompt）
 - **systemPrompt 中必须引用上游节点变量**，语法：{{nodeId.变量ID}}
 - 示例：start 节点有变量 query，则 systemPrompt 应包含 {{start.query}}
+- 不要把“节点名称”当作稳定引用键；运行时按节点 ID 解析变量，不按标题解析
 - 如果不引用变量，LLM 执行时将无法获取用户输入，导致输出为空
 
 ### start 节点变量

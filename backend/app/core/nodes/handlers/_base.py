@@ -8,7 +8,6 @@ from typing import Any
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.utils import (
     coerce_bool,
-    evaluate_condition,
     get_upstream_output,
     parse_list_count,
     render_template,

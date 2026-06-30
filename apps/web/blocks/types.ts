@@ -6,7 +6,7 @@
 export interface SubBlockConfig {
   id: string
   title: string
-  type: 'input' | 'textarea' | 'select' | 'dropdown' | 'number' | 'code' | 'switch' | 'json' | 'variables' | 'variable' | 'model-select' | 'end-outputs' | 'knowledge-base-selector'
+  type: 'input' | 'textarea' | 'select' | 'dropdown' | 'number' | 'code' | 'switch' | 'json' | 'variables' | 'variable' | 'model-select' | 'end-outputs' | 'knowledge-base-selector' | 'condition-builder'
   placeholder?: string
   value?: unknown
   options?: { label: string; value: string }[]

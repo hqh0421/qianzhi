@@ -730,7 +730,43 @@ export default function HomePage() {
 
   function createBlankWorkflow(name = '空白工作流'): WorkflowDefinition {
     const now = new Date().toISOString()
-    return { id: `wf_${Date.now()}`, name, description: '手动创建的空白画布。', prompt: '', nodes: [], edges: [], createdAt: now, updatedAt: now }
+    return {
+      id: `wf_${Date.now()}`,
+      name,
+      description: '手动创建的空白画布。',
+      prompt: '',
+      nodes: [
+        {
+          id: 'start',
+          type: 'start',
+          title: '开始',
+          description: '工作流入口，定义用户输入变量。',
+          config: {
+            variables: [{ id: 'query', type: 'paragraph', label: '用户输入', required: true }],
+          },
+          position: { x: 60, y: 160 },
+          enabled: true,
+          outputs: {},
+          data: { category: 'trigger' },
+        },
+        {
+          id: 'end',
+          type: 'end',
+          title: '结束',
+          description: '工作流出口，定义最终输出。',
+          config: {
+            outputs: [{ variable: 'result', value: '{{start.query}}' }],
+          },
+          position: { x: 540, y: 160 },
+          enabled: true,
+          outputs: {},
+          data: { category: 'output' },
+        },
+      ],
+      edges: [{ id: 'e_start_end', source: 'start', target: 'end' }],
+      createdAt: now,
+      updatedAt: now,
+    }
   }
 
   function toBlockType(type: string) {

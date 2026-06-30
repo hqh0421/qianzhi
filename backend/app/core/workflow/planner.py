@@ -28,8 +28,7 @@ class GraphPlanner:
     - 指定 target_node_id：单点执行，只执行当前节点本身，不自动补跑上游祖先节点。
     """
 
-    _REQUIRED_SOURCE_HANDLE_RULES: dict[str, set[str]] = {
-        "condition": {"true", "false"},
+    _STATIC_REQUIRED_SOURCE_HANDLE_RULES: dict[str, set[str]] = {
         "loop": {"item", "done"},
         "iteration": {"item", "done"},
     }
@@ -128,7 +127,7 @@ class GraphPlanner:
             outgoing_count[source_id] += 1
 
             source_handle = edge.get("sourceHandle")
-            allowed_source_handles = self._REQUIRED_SOURCE_HANDLE_RULES.get(source_type)
+            allowed_source_handles = self._get_allowed_source_handles(source_node)
             if allowed_source_handles is not None:
                 if not source_handle:
                     raise WorkflowValidationError(
@@ -273,6 +272,37 @@ class GraphPlanner:
         for edge in edges:
             grouped.setdefault(edge["source"], []).append(edge)
         return grouped
+
+    def _get_allowed_source_handles(self, node: dict[str, Any]) -> set[str] | None:
+        node_type = str(node.get("type") or "")
+        if node_type == "condition":
+            return self._get_condition_source_handles(node)
+        return self._STATIC_REQUIRED_SOURCE_HANDLE_RULES.get(node_type)
+
+    def _get_condition_source_handles(self, node: dict[str, Any]) -> set[str]:
+        config = node.get("config") or {}
+        if_else_config = config.get("ifElseConfig")
+        if isinstance(if_else_config, dict):
+            config = if_else_config
+        elif isinstance(if_else_config, str) and if_else_config.strip():
+            try:
+                import json
+                parsed = json.loads(if_else_config)
+                if isinstance(parsed, dict):
+                    config = parsed
+            except Exception:
+                config = {}
+
+        handles: set[str] = set()
+        cases = config.get("cases")
+        if isinstance(cases, list):
+            for item in cases:
+                if isinstance(item, dict):
+                    case_id = str(item.get("case_id") or "").strip()
+                    if case_id:
+                        handles.add(case_id)
+        handles.add("false")
+        return handles
 
     def _walk_graph(
         self,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime
 from typing import Any
 
 
@@ -200,45 +201,245 @@ def evaluate_condition(
     step_outputs: dict[str, str],
     variables: dict[str, Any],
 ) -> bool:
+    matched, _ = evaluate_condition_branch(config, user_input, step_outputs, variables)
+    return matched
+
+
+def evaluate_condition_branch(
+    config: dict,
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> tuple[bool, str]:
+    config = _normalize_condition_config(config)
+    case_handle = _evaluate_if_else_cases(config, user_input, step_outputs, variables)
+    if case_handle is not None:
+        return case_handle != "false", case_handle
+
     conditions = config.get("conditions")
     if isinstance(conditions, list) and conditions:
-        results = []
-        for item in conditions:
-            if not isinstance(item, dict):
-                continue
-            variable_name = item.get("variable") or item.get("left")
-            left = render_template("{{" + str(variable_name) + "}}", user_input, step_outputs, variables) if variable_name else ""
-            right = render_template(item.get("value", ""), user_input, step_outputs, variables)
-            operator = str(item.get("operator", "equals"))
-            results.append(compare_values(left, right, operator))
-        if not results:
-            return False
-        return all(results) if str(config.get("logicalOperator", "AND")).upper() == "AND" else any(results)
+        matched = _evaluate_legacy_conditions(conditions, config, user_input, step_outputs, variables)
+        return matched, "true" if matched else "false"
 
     expression = config.get("condition") or config.get("expression")
     rendered = render_template(expression or "", user_input, step_outputs, variables).strip()
-    return evaluate_simple_expression(rendered)
+    matched = evaluate_simple_expression(rendered)
+    return matched, "true" if matched else "false"
 
 
-def compare_values(left: str, right: str, operator: str) -> bool:
-    if operator == "equals":
-        return left == right
-    if operator == "not_equals":
-        return left != right
-    if operator == "contains":
-        return right in left
-    if operator == "is_empty":
-        return not left.strip()
-    if operator == "is_not_empty":
-        return bool(left.strip())
-    if operator in {"greater_than", "less_than"}:
-        try:
-            left_num = float(left)
-            right_num = float(right)
-        except ValueError:
-            return False
-        return left_num > right_num if operator == "greater_than" else left_num < right_num
+def _normalize_condition_config(config: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(config, dict):
+        return {}
+    if "ifElseConfig" in config:
+        nested = config.get("ifElseConfig")
+        if isinstance(nested, dict):
+            return nested
+        if isinstance(nested, str) and nested.strip():
+            try:
+                parsed = json.loads(nested)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                return {}
+    return config
+
+
+def _evaluate_if_else_cases(
+    config: dict[str, Any],
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> str | None:
+    cases = config.get("cases")
+    if not isinstance(cases, list) or not cases:
+        return None
+
+    for case in cases:
+        if not isinstance(case, dict):
+            continue
+        case_id = str(case.get("case_id") or "").strip()
+        if not case_id:
+            continue
+        conditions = case.get("conditions")
+        if not isinstance(conditions, list):
+            continue
+        if _evaluate_dify_conditions(conditions, case.get("logical_operator"), user_input, step_outputs, variables):
+            return case_id
+    return "false"
+
+
+def _evaluate_dify_conditions(
+    conditions: list[Any],
+    logical_operator: Any,
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> bool:
+    results: list[bool] = []
+    for item in conditions:
+        if not isinstance(item, dict):
+            continue
+        left = _resolve_condition_left_operand(item, user_input, step_outputs, variables)
+        operator = str(item.get("comparison_operator") or item.get("operator") or "is").strip()
+        right = _resolve_condition_right_operand(item.get("value"), user_input, step_outputs, variables)
+        results.append(compare_values(left, right, operator, value_type=item.get("value_type")))
+    if not results:
+        return False
+    return all(results) if str(logical_operator or "and").lower() == "and" else any(results)
+
+
+def _evaluate_legacy_conditions(
+    conditions: list[Any],
+    config: dict[str, Any],
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> bool:
+    results: list[bool] = []
+    for item in conditions:
+        if not isinstance(item, dict):
+            continue
+        variable_name = item.get("variable") or item.get("left")
+        left = render_template("{{" + str(variable_name) + "}}", user_input, step_outputs, variables) if variable_name else ""
+        right = _resolve_condition_right_operand(item.get("value", ""), user_input, step_outputs, variables)
+        operator = str(item.get("operator", "equals"))
+        results.append(compare_values(left, right, operator))
+    if not results:
+        return False
+    return all(results) if str(config.get("logicalOperator", "AND")).upper() == "AND" else any(results)
+
+
+def _resolve_condition_left_operand(
+    item: dict[str, Any],
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> Any:
+    selector = item.get("variable_selector")
+    if isinstance(selector, list) and selector:
+        path = ".".join(str(part) for part in selector if str(part).strip())
+        if path:
+            return render_template("{{" + path + "}}", user_input, step_outputs, variables)
+
+    variable_name = item.get("variable") or item.get("left") or item.get("key") or item.get("name")
+    if variable_name:
+        return render_template("{{" + str(variable_name) + "}}", user_input, step_outputs, variables)
+    return ""
+
+
+def _resolve_condition_right_operand(
+    value: Any,
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+) -> Any:
+    if isinstance(value, str):
+        return render_template(value, user_input, step_outputs, variables)
+    if isinstance(value, list):
+        return [_resolve_condition_right_operand(item, user_input, step_outputs, variables) for item in value]
+    return value
+
+
+def compare_values(left: Any, right: Any, operator: str, value_type: Any | None = None) -> bool:
+    normalized_operator = operator.strip().lower().replace("_", " ")
+    left_text = "" if left is None else str(left)
+
+    if normalized_operator in {"equals", "is", "="}:
+        return left_text == _coerce_text(right)
+    if normalized_operator in {"not equals", "not_equals", "is not", "!="}:
+        return left_text != _coerce_text(right)
+    if normalized_operator == "contains":
+        return _contains(left, right)
+    if normalized_operator == "not contains":
+        return not _contains(left, right)
+    if normalized_operator == "start with":
+        return left_text.startswith(_coerce_text(right))
+    if normalized_operator == "end with":
+        return left_text.endswith(_coerce_text(right))
+    if normalized_operator in {"is empty", "empty"}:
+        return not left_text.strip()
+    if normalized_operator in {"is not empty", "not empty"}:
+        return bool(left_text.strip())
+    if normalized_operator == "in":
+        return _in_membership(left, right)
+    if normalized_operator == "not in":
+        return not _in_membership(left, right)
+    if normalized_operator in {"greater than", ">", "after"}:
+        if str(value_type or "").lower() == "datetime":
+            return _compare_datetimes(left, right, lambda a, b: a > b)
+        return _compare_numbers(left, right, lambda a, b: a > b)
+    if normalized_operator in {"less than", "<", "before"}:
+        if str(value_type or "").lower() == "datetime":
+            return _compare_datetimes(left, right, lambda a, b: a < b)
+        return _compare_numbers(left, right, lambda a, b: a < b)
+    if normalized_operator in {"greater than or equal", ">=", "≥"}:
+        if str(value_type or "").lower() == "datetime":
+            return _compare_datetimes(left, right, lambda a, b: a >= b)
+        return _compare_numbers(left, right, lambda a, b: a >= b)
+    if normalized_operator in {"less than or equal", "<=", "≤"}:
+        if str(value_type or "").lower() == "datetime":
+            return _compare_datetimes(left, right, lambda a, b: a <= b)
+        return _compare_numbers(left, right, lambda a, b: a <= b)
     return False
+
+
+def _coerce_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return ",".join("" if item is None else str(item) for item in value)
+    return str(value)
+
+
+def _contains(left: Any, right: Any) -> bool:
+    if isinstance(left, list):
+        right_text = _coerce_text(right)
+        return any(str(item) == right_text for item in left)
+    return _coerce_text(right) in _coerce_text(left)
+
+
+def _in_membership(left: Any, right: Any) -> bool:
+    if isinstance(right, list):
+        left_text = _coerce_text(left)
+        return any(left_text == _coerce_text(item) for item in right)
+    if isinstance(left, list):
+        right_text = _coerce_text(right)
+        return any(_coerce_text(item) == right_text for item in left)
+    return _coerce_text(left) == _coerce_text(right)
+
+
+def _compare_numbers(left: Any, right: Any, predicate: Any) -> bool:
+    try:
+        left_num = float(_coerce_text(left))
+        right_num = float(_coerce_text(right))
+    except ValueError:
+        return False
+    return bool(predicate(left_num, right_num))
+
+
+def _compare_datetimes(left: Any, right: Any, predicate: Any) -> bool:
+    left_dt = _parse_datetime_value(left)
+    right_dt = _parse_datetime_value(right)
+    if left_dt is None or right_dt is None:
+        return False
+    return bool(predicate(left_dt, right_dt))
+
+
+def _parse_datetime_value(value: Any) -> datetime | None:
+    text = _coerce_text(value).strip()
+    if not text:
+        return None
+    normalized = text.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
 
 
 def evaluate_simple_expression(expression: str) -> bool:

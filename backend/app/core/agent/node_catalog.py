@@ -32,6 +32,8 @@ def _clone_sub_block(field: dict[str, Any]) -> dict[str, Any]:
         copied["placeholder"] = str(field.get("placeholder"))
     if field.get("options") is not None:
         copied["options"] = list(field.get("options") or [])
+    if field.get("helper") is not None:
+        copied["helper"] = str(field.get("helper"))
     return copied
 
 

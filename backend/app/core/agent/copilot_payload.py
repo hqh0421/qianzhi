@@ -196,6 +196,7 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
 4. 如果用户需求不明确，先用查询工具（如 get_block_type_metadata）了解节点能力，再委派子智能体。
 5. 任何新增、删除、修改节点/连线/配置/提示词的请求，都必须调用 `workflow` 子智能体实际执行；禁止只用自然语言回复“已完成”。
 6. 修改 LLM/大模型节点提示词时，任务描述必须明确要求 workflow 子智能体编辑目标节点的 `config.systemPrompt` 字段。
+7. 修改 condition 节点时，任务描述必须明确要求 workflow 子智能体使用 `config.ifElseConfig`，并按 Dify `IF_ELSE` schema 编辑 `_targetBranches`、`logical_operator`、`cases`、`conditions`。
 
 {harness}
 

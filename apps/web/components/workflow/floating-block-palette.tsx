@@ -73,6 +73,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
   const [activeTab, setActiveTab] = useState<NodeCategory>('blocks')
   const blocks = getAllBlocks()
   const addBlock = useWorkflowStore((state) => state.addBlock)
+  const nodes = useWorkflowStore((state) => state.nodes)
 
   // 点击外部关闭
   useEffect(() => {
@@ -95,7 +96,14 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
 
   if (!open) return null
 
-  const filteredBlocks = blocks.filter((block) => block.nodeCategory === activeTab)
+  const filteredBlocks = blocks.filter((block) => {
+    if (block.nodeCategory !== activeTab) return false
+    if ((block.type === 'start' || block.type === 'end')
+      && nodes.some((node) => ((node.data as { blockType?: string }).blockType || node.type) === block.type)) {
+      return false
+    }
+    return true
+  })
 
   const grouped = filteredBlocks.reduce(
     (acc, block) => {

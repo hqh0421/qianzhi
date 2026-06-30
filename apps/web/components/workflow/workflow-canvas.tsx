@@ -67,10 +67,6 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
     [onNodeSelect, selectNode]
   )
 
-  const onPaneClick = useCallback(() => {
-    selectNode(null)
-  }, [selectNode])
-
   // 键盘快捷键：H 切换手模式，V 切换框选模式
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -94,7 +90,6 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
         onDrop={onDrop}
         onNodeClick={onNodeClick}
         onInit={(instance) => setReactFlowInstance(instance)}
-        onPaneClick={onPaneClick}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         fitView

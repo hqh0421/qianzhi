@@ -269,6 +269,12 @@ export function CopilotPanel({
     : isEditingWorkflow
       ? '修改当前工作流：例如“把通知方式改成企业微信”'
       : '生成新工作流：描述你要自动化的业务流程'
+  const handleComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    if (!workflowPrompt.trim() || generating) return
+    onGenerateWorkflow()
+  }
 
   return (
     <div className={`copilotContent ${generating ? 'copilotGenerating' : ''}`}>
@@ -311,6 +317,7 @@ export function CopilotPanel({
       <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={onGenerateWorkflow}>
         <textarea
           onChange={(event) => onWorkflowPromptChange(event.target.value)}
+          onKeyDown={handleComposerKeyDown}
           placeholder={composerPlaceholder}
           rows={3}
           value={workflowPrompt}

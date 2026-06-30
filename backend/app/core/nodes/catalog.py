@@ -20,6 +20,7 @@ def _field(
     default_value: object | None = None,
     placeholder: str | None = None,
     options: list[str] | None = None,
+    helper: str | None = None,
     required: bool = False,
 ) -> Dict[str, Any]:
     field: Dict[str, Any] = {
@@ -33,6 +34,8 @@ def _field(
         field["placeholder"] = placeholder
     if options is not None:
         field["options"] = options
+    if helper is not None:
+        field["helper"] = helper
     if required:
         field["required"] = True
     return field
@@ -156,13 +159,48 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "condition": {
         "type": "condition",
         "name": "条件分支",
-        "description": "根据条件命中不同分支。",
+        "description": "对齐 Dify IF_ELSE 的条件分支节点，按 case 顺序命中并落到 true/false 分支。",
         "category": "logic",
         "nodeCategory": "blocks",
         "priority": "P0",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("true", "True"), _port("false", "False")],
-        "subBlocks": [_field("conditions", "条件", "json", default_value={"conditions": [], "logicalOperator": "AND"})],
+        "subBlocks": [
+            _field(
+                "ifElseConfig",
+                "IF_ELSE 配置",
+                "json",
+                default_value={
+                    "_targetBranches": [{"id": "true", "name": "IF"}, {"id": "false", "name": "ELSE"}],
+                    "logical_operator": "and",
+                    "cases": [
+                        {
+                            "case_id": "true",
+                            "logical_operator": "and",
+                            "conditions": [
+                                {
+                                    "id": "condition-1",
+                                    "variable_selector": ["start", "query"],
+                                    "comparison_operator": "contains",
+                                    "value": "示例",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                placeholder=(
+                    '{"_targetBranches":[{"id":"true","name":"IF"},{"id":"false","name":"ELSE"}],'
+                    '"logical_operator":"and","cases":[{"case_id":"true","logical_operator":"and",'
+                    '"conditions":[{"id":"condition-1","variable_selector":["start","query"],'
+                    '"comparison_operator":"contains","value":"示例"}]}]}'
+                ),
+                helper=(
+                    "使用 Dify IF_ELSE 结构。根字段：_targetBranches、logical_operator、cases。"
+                    "条件项使用 variable_selector 数组和 comparison_operator，如 contains / is / > / empty。"
+                ),
+                required=True,
+            )
+        ],
     },
     "loop": {
         "type": "loop",
@@ -174,7 +212,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "inputs": [_port("input", "输入")],
         "outputs": [_port("item", "Item"), _port("done", "Done")],
         "subBlocks": [
-            _field("listVariable", "列表变量", "input", placeholder="{{items}}"),
+            _field("listVariable", "列表变量", "input", placeholder="{{list_node.items}}"),
             _field("iterationLimit", "迭代上限", "number", default_value=100),
         ],
     },
@@ -220,7 +258,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P0",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("output", "输出")],
-        "subBlocks": [_field("template", "模板", "textarea", placeholder="{{query}}")],
+        "subBlocks": [_field("template", "模板", "textarea", placeholder="{{start.query}}\n{{llm.output}}")],
     },
     "code": {
         "type": "code",
@@ -294,7 +332,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P2",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("result", "结果")],
-        "subBlocks": [_field("expression", "表达式", "input", placeholder="{{a}} + {{b}}")],
+        "subBlocks": [_field("expression", "表达式", "input", placeholder="{{calc_a.output}} + {{calc_b.output}}")],
     },
     "api": {
         "type": "api",
@@ -311,7 +349,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
             _field("headers", "Headers", "textarea", placeholder='{"Content-Type": "application/json"}'),
             _field("params", "Query Params", "textarea", placeholder='{"key": "value"}'),
             _field("pathParams", "Path Params", "textarea", placeholder='{"id": "123"}'),
-            _field("body", "Body", "textarea", placeholder="{{prev.output}}"),
+            _field("body", "Body", "textarea", placeholder="{{llm.output}}"),
             _field("formData", "Form Data", "textarea", placeholder='{"field": "value"}'),
             _field("useInput", "使用输入内容", "switch", default_value=True),
             _field("cookies", "Cookies", "textarea", placeholder='{"session": "abc123"}'),
@@ -371,7 +409,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("documents", "文档")],
         "subBlocks": [
             _field("knowledgeBaseId", "知识库 ID", "input", placeholder="knowledge base id", required=True),
-            _field("query", "查询文本", "textarea", placeholder="{{输入变量}}", required=True),
+            _field("query", "查询文本", "textarea", placeholder="{{start.query}}", required=True),
             _field("topK", "返回数量", "number", placeholder="5"),
             _field("scoreThreshold", "分数阈值", "number", placeholder="0.0"),
             _field("retrievalMethod", "检索方法", "select", options=[

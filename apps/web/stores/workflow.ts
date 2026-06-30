@@ -9,6 +9,7 @@ import { devtools } from 'zustand/middleware'
 import type { Node, Edge, NodeChange, EdgeChange, Connection } from 'reactflow'
 import { applyNodeChanges, applyEdgeChanges } from 'reactflow'
 import { getBlock } from '@/blocks/registry'
+import { getNodeOutputPorts } from '@/components/workflow/dynamic-outputs'
 import { useUndoRedoStore } from './undo-redo'
 import type { CanvasSnapshot } from './undo-redo'
 
@@ -41,6 +42,17 @@ export interface WorkflowStore {
 let nodeIdCounter = 0
 function getNextId(): string {
   return `block-${Date.now()}-${++nodeIdCounter}`
+}
+
+function isSingletonBlockType(type: string): boolean {
+  return type === 'start' || type === 'end'
+}
+
+function hasBlockType(nodes: Node[], type: string): boolean {
+  return nodes.some((node) => {
+    const data = node.data as { blockType?: string }
+    return (data.blockType || node.type) === type
+  })
 }
 
 const initialState = {
@@ -159,6 +171,7 @@ export const useWorkflowStore = create<WorkflowStore>()(
         if (!config) return
 
         const state = get()
+        if (isSingletonBlockType(blockType) && hasBlockType(state.nodes, blockType)) return
         const prevNode = state.nodes.find((node) => node.id === prevNodeId)
         if (!prevNode) return
 
@@ -170,9 +183,14 @@ export const useWorkflowStore = create<WorkflowStore>()(
           subBlockValues[sb.id] = sb.value ?? ''
         })
 
+        const prevBlockType = (prevNode.data as { blockType?: string }).blockType || ''
+        const outputPorts = getNodeOutputPorts(
+          prevBlockType,
+          (prevNode.data as { subBlockValues?: Record<string, unknown> }).subBlockValues,
+        )
         const outputIndex = Math.max(
           0,
-          sourceHandle ? (getBlock((prevNode.data as { blockType?: string }).blockType || '')?.outputs.findIndex((item) => item.id === sourceHandle) ?? 0) : 0
+          sourceHandle ? outputPorts.findIndex((item) => item.id === sourceHandle) : 0
         )
         const newNode: Node = {
           id,
@@ -223,6 +241,7 @@ export const useWorkflowStore = create<WorkflowStore>()(
         if (!config) return
 
         const state = get()
+        if (isSingletonBlockType(type) && hasBlockType(state.nodes, type)) return
         // 添加前保存快照
         useUndoRedoStore.getState().pushUndo(getSnapshot(state))
 

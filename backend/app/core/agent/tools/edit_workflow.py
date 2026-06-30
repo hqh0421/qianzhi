@@ -55,6 +55,7 @@ class EditWorkflowOperation(BaseModel):
             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
             'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
             '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'
+            'condition 节点必须使用 config.ifElseConfig，并对齐 Dify IF_ELSE schema：{"_targetBranches":[{"id":"true","name":"IF"},{"id":"false","name":"ELSE"}],"logical_operator":"and","cases":[{"case_id":"true","logical_operator":"and","conditions":[{"id":"condition-1","variable_selector":["start","query"],"comparison_operator":"contains","value":"xxx"}]}]}\n'
             "For delete: omit params entirely (none needed)"
         ),
     )
@@ -105,6 +106,7 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
                             'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
                             '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'
+                            'condition 节点必须使用 config.ifElseConfig，并对齐 Dify IF_ELSE schema：{"_targetBranches":[{"id":"true","name":"IF"},{"id":"false","name":"ELSE"}],"logical_operator":"and","cases":[{"case_id":"true","logical_operator":"and","conditions":[{"id":"condition-1","variable_selector":["start","query"],"comparison_operator":"contains","value":"xxx"}]}]}\n'
                             "For delete: omit params entirely (none needed)"
                         ),
                     },

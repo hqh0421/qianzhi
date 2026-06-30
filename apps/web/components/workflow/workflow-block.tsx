@@ -10,6 +10,7 @@ import { Handle, Position, type NodeProps } from 'reactflow'
 import { MoreHorizontal, Copy, Trash2, Power, Check, X, Minus, Loader2 } from 'lucide-react'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
+import { getNodeOutputPorts } from './dynamic-outputs'
 
 const ICONS: Record<string, string> = {
   brain: '\u{1F9E0}',
@@ -30,6 +31,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
     icon: string
     enabled: boolean
     stepStatus: StepStatus
+    subBlockValues?: Record<string, unknown>
   }
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -41,6 +43,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
 
   const config = getBlock(blockType)
   const inputs = config?.inputs ?? []
+  const outputs = getNodeOutputPorts(blockType, (data as { subBlockValues?: Record<string, unknown> }).subBlockValues)
 
   // 点击外部关闭菜单
   useEffect(() => {
@@ -195,20 +198,27 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
         />
       ))}
 
-      {/* Output Handle（居中，与 input handle 对称）— 结束节点无输出 */}
-      {config?.outputs && config.outputs.length > 0 && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          style={{
-            width: 10,
-            height: 10,
-            background: color,
-            border: '2px solid #fff',
-            top: '50%',
-          }}
-        />
-      )}
+      {/* Output Handles — condition 等多出口节点按端口数量动态分布 */}
+      {outputs.map((output, index) => {
+        const top = outputs.length === 1
+          ? '50%'
+          : `${22 + (56 * index) / Math.max(outputs.length - 1, 1)}%`
+        return (
+          <Handle
+            key={`output-${output.id}`}
+            type="source"
+            position={Position.Right}
+            id={output.id}
+            style={{
+              width: 10,
+              height: 10,
+              background: color,
+              border: '2px solid #fff',
+              top,
+            }}
+          />
+        )
+      })}
 
       {/* Body */}
       <div style={{ padding: '8px 12px', color: '#6b7280', fontSize: 12 }}>

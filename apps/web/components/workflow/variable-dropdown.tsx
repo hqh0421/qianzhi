@@ -242,7 +242,12 @@ export function VariableDropdown({ open, onClose, onSelect, filter = '' }: Varia
                 <span className="varDropdownItemIcon" style={{ color: GROUP_COLORS[group] }}>
                   {opt.group === 'input' ? 'x' : opt.group === 'system' ? 'S' : '→'}
                 </span>
-                <span className="varDropdownItemName">{opt.outputTitle}</span>
+                <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
+                  <span className="varDropdownItemName">{opt.outputTitle}</span>
+                  <span style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+                    {`${opt.nodeName} / ${opt.outputTitle}`}
+                  </span>
+                </span>
                 <span className="varDropdownItemType" style={{ color: TYPE_COLORS[opt.type] || '#64748b' }}>
                   {opt.type}
                 </span>

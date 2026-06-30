@@ -27,6 +27,9 @@ from app.services import workflow_service
 
 logger = get_logger("service.copilot")
 
+COPILOT_HISTORY_TURNS = 10
+COPILOT_HISTORY_MESSAGE_LIMIT = COPILOT_HISTORY_TURNS * 2
+
 
 async def edit_workflow_with_copilot(
     session: AsyncSession,
@@ -55,7 +58,10 @@ async def edit_workflow_with_copilot(
         content=request.prompt,
         metadata={"source": "workflow_copilot_edit"},
     )
-    history_rows = await conversation_repo.list_messages(conversation.id, limit=20)
+    history_rows = await conversation_repo.list_messages(
+        conversation.id,
+        limit=COPILOT_HISTORY_MESSAGE_LIMIT + 1,
+    )
     history_messages = _build_history_messages(history_rows[:-1])
 
     registry = create_default_agent_tool_registry()

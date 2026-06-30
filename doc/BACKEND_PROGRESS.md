@@ -199,6 +199,7 @@
 | 内置 handler | ✅ 已完成 | built-in nodes | starter/end/condition/llm/template/api 等 |
 | 缺 handler 报错 | ✅ 已完成 | validation | 运行前明确失败 |
 | 前后端 schema 同步 | ❌ 未完成 | Sim block schema | 后端 registry 还未输出给前端 |
+| 变量引用协议收敛 | 🔄 部分完成 | Dify/Sim 的节点 ID 取值思路 | 运行时正式协议已按 `{{nodeId.output}} / {{nodeId.字段}}` 生效，前后端占位文案与 Copilot 提示已改为节点 ID 导向，旧别名仍保留兼容 |
 
 **节点真实执行情况**：
 

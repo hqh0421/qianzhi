@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
@@ -126,13 +126,24 @@ class ConversationRepository:
 
     async def list_messages(self, conversation_id: str, limit: int = 50) -> list[ConversationMessage]:
         await self._ensure_schema()
+        # 先取最近 N 条，再反转为时间正序，确保注入模型的是“最近窗口”而不是“最早窗口”。
         result = await self._session.execute(
             select(ConversationMessage)
             .where(ConversationMessage.conversation_id == conversation_id)
-            .order_by(ConversationMessage.created_at.asc())
+            .order_by(ConversationMessage.created_at.desc())
             .limit(limit)
         )
-        return list(result.scalars().all())
+        return list(reversed(list(result.scalars().all())))
+
+    async def delete_by_workflow(self, workflow_id: str) -> int:
+        await self._ensure_schema()
+        result = await self._session.execute(
+            delete(Conversation).where(Conversation.workflow_id == workflow_id)
+        )
+        deleted = result.rowcount or 0
+        if deleted:
+            logger.info("Conversations deleted with workflow: workflow=%s count=%d", workflow_id, deleted)
+        return deleted
 
     async def _ensure_schema(self) -> None:
         if ConversationRepository._schema_checked:

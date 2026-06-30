@@ -37,7 +37,7 @@ const blocks: Record<string, BlockConfig> = {
     nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
-      { id: 'outputs', title: '输出变量', type: 'end-outputs', value: [{ variable: 'result', value: '{{start.output}}' }], required: true, helper: '定义最终返回字段。每一项包含字段名和变量引用，例如 {{llm.output}}。' },
+      { id: 'outputs', title: '输出变量', type: 'end-outputs', value: [{ variable: 'result', value: '{{start.query}}' }], required: true, helper: '定义最终返回字段。节点输出请使用 {{节点ID.输出字段}}，例如 {{llm.output}}。开始节点输入可用 {{start.query}}。' },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [],
@@ -127,15 +127,38 @@ const blocks: Record<string, BlockConfig> = {
   condition: {
     type: 'condition',
     name: '条件分支',
-    description: '根据条件表达式分流执行',
+    description: '按 Dify IF_ELSE 结构配置条件并分流执行',
     icon: 'git-branch',
     color: '#F59E0B',
     category: 'logic',
     nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
-      { id: 'condition', title: '条件表达式', type: 'input', placeholder: '例如：{{score}} > 80', required: true },
-      { id: 'logicalOperator', title: '逻辑关系', type: 'select', value: 'AND', options: [{ label: 'AND', value: 'AND' }, { label: 'OR', value: 'OR' }] },
+      {
+        id: 'ifElseConfig',
+        title: 'IF_ELSE 配置',
+        type: 'condition-builder',
+        required: true,
+        value: {
+          _targetBranches: [{ id: 'true', name: 'IF' }, { id: 'false', name: 'ELSE' }],
+          logical_operator: 'and',
+          cases: [
+            {
+              case_id: 'true',
+              logical_operator: 'and',
+              conditions: [
+                {
+                  id: 'condition-1',
+                  variable_selector: ['start', 'query'],
+                  comparison_operator: 'contains',
+                  value: '示例',
+                },
+              ],
+            },
+          ],
+        },
+        helper: '使用 Dify IF_ELSE schema：_targetBranches、logical_operator、cases、conditions、variable_selector、comparison_operator。',
+      },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'true', title: 'True' }, { id: 'false', title: 'False' }],
@@ -173,7 +196,7 @@ const blocks: Record<string, BlockConfig> = {
       { id: 'headers', title: 'Headers JSON', type: 'textarea', placeholder: '{"Content-Type":"application/json"}', rows: 3 },
       { id: 'params', title: 'Query Params', type: 'textarea', placeholder: '{"key":"value"}', rows: 2 },
       { id: 'pathParams', title: 'Path Params', type: 'textarea', placeholder: '{"id":"123"}', rows: 2 },
-      { id: 'body', title: 'Body', type: 'textarea', placeholder: '{{prev.output}}', rows: 4 },
+      { id: 'body', title: 'Body', type: 'textarea', placeholder: '{{llm.output}}', rows: 4 },
       { id: 'formData', title: 'Form Data', type: 'textarea', placeholder: '{"field":"value"}', rows: 3 },
       { id: 'useInput', title: '使用输入内容', type: 'switch', value: true },
       { id: 'cookies', title: 'Cookies JSON', type: 'textarea', placeholder: '{"session":"abc123"}', rows: 2 },
@@ -217,7 +240,7 @@ const blocks: Record<string, BlockConfig> = {
     nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
-      { id: 'template', title: '文本模板', type: 'textarea', placeholder: '客户：{{customer.name}}\\n需求：{{query}}', rows: 5, required: true },
+      { id: 'template', title: '文本模板', type: 'textarea', placeholder: '客户需求：{{start.query}}\\n模型结果：{{llm.output}}', rows: 5, required: true },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],
@@ -248,7 +271,7 @@ const blocks: Record<string, BlockConfig> = {
     nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
-      { id: 'listVariable', title: '列表变量', type: 'input', placeholder: '{{items}}' },
+      { id: 'listVariable', title: '列表变量', type: 'input', placeholder: '{{list_node.items}}' },
       { id: 'iterationLimit', title: '迭代上限', type: 'number', value: 100 },
     ],
     inputs: [{ id: 'input', title: '输入' }],
@@ -464,7 +487,7 @@ const blocks: Record<string, BlockConfig> = {
         id: 'query',
         title: '查询文本',
         type: 'textarea',
-        placeholder: '输入搜索查询，支持 {{变量}} 引用',
+        placeholder: '输入搜索查询，支持 {{start.query}} 或 {{节点ID.输出字段}} 引用',
         required: true,
       },
       {
@@ -552,7 +575,7 @@ function notifyBlock(
     priority,
     subBlocks: [
       { id: 'recipient', title: '接收人/频道', type: 'input', placeholder: 'user@example.com 或群机器人地址' },
-      { id: 'message', title: '消息内容', type: 'textarea', placeholder: '{{prev.output}}', rows: 4 },
+      { id: 'message', title: '消息内容', type: 'textarea', placeholder: '{{llm.output}}', rows: 4 },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'sent', title: '已发送' }],

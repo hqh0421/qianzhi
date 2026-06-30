@@ -200,6 +200,62 @@ def _count_downstream(node_id: str, outgoing: Dict[str, Set[str]], visited: Set[
     return count
 
 
+def _minimize_crossings(
+    nodes_by_layer: Dict[int, List[dict]],
+    edges: List[dict],
+    all_node_map: Dict[str, dict],
+) -> Dict[int, List[dict]]:
+    """使用重心法（barycenter heuristic）最小化层内节点排序导致的连线交叉。
+
+    核心思路：
+    - 从左到右逐层处理
+    - 对每层节点，计算其所有前驱节点（上一层）的平均 Y 位置（重心）
+    - 按重心值排序，使连线尽可能平行，减少交叉
+    - 对第一层（无前驱），保持原始顺序
+    """
+    # 构建前驱映射：target → [source_ids]
+    predecessors: Dict[str, List[str]] = {}
+    for edge in edges:
+        src, tgt = edge.get("source", ""), edge.get("target", "")
+        if src and tgt:
+            predecessors.setdefault(tgt, []).append(src)
+
+    # 逐层处理（从第二层开始，第一层保持原序）
+    sorted_layers = sorted(nodes_by_layer.keys())
+    for i, layer in enumerate(sorted_layers):
+        if i == 0:
+            continue  # 第一层无前驱，保持原序
+
+        layer_nodes = nodes_by_layer[layer]
+        # 计算每个节点的重心（前驱节点的平均 Y）
+        node_barycenter: Dict[str, float] = {}
+        for n in layer_nodes:
+            nid = n["id"]
+            preds = predecessors.get(nid, [])
+            if not preds:
+                # 无前驱节点，放在中间
+                node_barycenter[nid] = 0.0
+                continue
+            # 计算前驱节点的平均 Y 位置
+            pred_ys = []
+            for pred_id in preds:
+                pred_node = all_node_map.get(pred_id)
+                if pred_node and "position" in pred_node:
+                    pred_y = pred_node["position"].get("y", 0)
+                    pred_h = _get_node_dims(pred_node)[1]
+                    pred_ys.append(pred_y + pred_h / 2)  # 中心点
+            if pred_ys:
+                node_barycenter[nid] = sum(pred_ys) / len(pred_ys)
+            else:
+                node_barycenter[nid] = 0.0
+
+        # 按重心排序
+        layer_nodes.sort(key=lambda n: node_barycenter.get(n["id"], 0.0))
+        nodes_by_layer[layer] = layer_nodes
+
+    return nodes_by_layer
+
+
 def apply_autolayout(
     nodes: List[dict],
     edges: List[dict],
@@ -277,11 +333,29 @@ def apply_autolayout(
                 total_h = sum(h for _, h in bnodes) + vertical_spacing * (len(bnodes) - 1)
                 branch_heights[branch] = max(total_h, DEFAULT_NODE_HEIGHT)
 
-            # 分配纵向空间：所有 branch 均匀分布
+            # 分配纵向空间：按来源节点 Y 位置排序分支（减少连线交叉）
+            # 计算每个 branch 的来源节点平均 Y 位置
+            branch_source_y: Dict[str, float] = {}
+            for branch in branch_heights.keys():
+                # 找到该 branch 中所有节点的前驱节点
+                branch_node_ids = [n["id"] for n, _ in branch_nodes.get(branch, [])]
+                pred_ys = []
+                for nid in branch_node_ids:
+                    for src_id, _ in incoming_edges.get(nid, []):
+                        src_node = all_node_map.get(src_id)
+                        if src_node and "position" in src_node:
+                            src_y = src_node["position"].get("y", 0)
+                            src_h = _get_node_dims(src_node)[1]
+                            pred_ys.append(src_y + src_h / 2)
+                branch_source_y[branch] = sum(pred_ys) / len(pred_ys) if pred_ys else 0.0
+
+            # 按来源 Y 位置排序分支
+            sorted_branches = sorted(branch_heights.keys(), key=lambda b: branch_source_y.get(b, 0.0))
+
             total_height = sum(branch_heights.values()) + vertical_spacing * (len(branch_heights) - 1)
             branch_start_y: Dict[str, float] = {}
             y_offset = PADDING_Y
-            for branch in sorted(branch_heights.keys()):
+            for branch in sorted_branches:
                 branch_start_y[branch] = y_offset
                 y_offset += branch_heights[branch] + vertical_spacing
 
@@ -338,7 +412,89 @@ def apply_autolayout(
                 "y": node_positions[nid],
             }
 
-    # 6. 归一化 + Grid 对齐
+    # 6. 后处理：多次迭代重心法进一步减少连线交叉
+    # 重新构建 nodes_by_layer（此时节点已有 position）
+    nodes_by_layer_final: Dict[int, List[dict]] = {}
+    for node in layout_nodes:
+        layer = layers.get(node["id"], 0)
+        nodes_by_layer_final.setdefault(layer, []).append(node)
+
+    # 迭代 3 次重心法排序 + 重新计算 Y 位置
+    for _iteration in range(3):
+        nodes_by_layer_final = _minimize_crossings(nodes_by_layer_final, edges, all_node_map)
+
+        # 重新计算每层的 Y 位置（保持 X 不变）
+        for layer in sorted_layers:
+            layer_nodes = nodes_by_layer_final[layer]
+            if not layer_nodes:
+                continue
+
+            dims = [_get_node_dims(n) for n in layer_nodes]
+
+            # 按 branch 分组
+            branch_nodes: Dict[str, List[Tuple[dict, float]]] = {}
+            for n, (w, h) in zip(layer_nodes, dims):
+                branch = node_branch.get(n["id"], "main")
+                branch_nodes.setdefault(branch, []).append((n, h))
+
+            # 计算每个 branch 高度
+            branch_heights: Dict[str, float] = {}
+            for branch, bnodes in branch_nodes.items():
+                total_h = sum(h for _, h in bnodes) + vertical_spacing * (len(bnodes) - 1)
+                branch_heights[branch] = max(total_h, DEFAULT_NODE_HEIGHT)
+
+            # 按来源 Y 位置排序分支
+            branch_source_y: Dict[str, float] = {}
+            for branch in branch_heights.keys():
+                branch_node_ids = [n["id"] for n, _ in branch_nodes.get(branch, [])]
+                pred_ys = []
+                for nid in branch_node_ids:
+                    for src_id, _ in incoming_edges.get(nid, []):
+                        src_node = all_node_map.get(src_id)
+                        if src_node and "position" in src_node:
+                            src_y = src_node["position"].get("y", 0)
+                            src_h = _get_node_dims(src_node)[1]
+                            pred_ys.append(src_y + src_h / 2)
+                branch_source_y[branch] = sum(pred_ys) / len(pred_ys) if pred_ys else 0.0
+
+            sorted_branches = sorted(branch_heights.keys(), key=lambda b: branch_source_y.get(b, 0.0))
+
+            # 分配 Y 空间
+            total_height = sum(branch_heights.values()) + vertical_spacing * (len(branch_heights) - 1)
+            branch_start_y: Dict[str, float] = {}
+            y_offset = PADDING_Y
+            for branch in sorted_branches:
+                branch_start_y[branch] = y_offset
+                y_offset += branch_heights[branch] + vertical_spacing
+
+            # 放置节点
+            node_positions: Dict[str, float] = {}
+            for branch, bnodes in branch_nodes.items():
+                start_y = branch_start_y[branch]
+                total_bh = branch_heights[branch]
+                content_h = sum(h for _, h in bnodes) + vertical_spacing * (len(bnodes) - 1)
+                cur_y = start_y + (total_bh - content_h) / 2
+                for n, h in bnodes:
+                    node_positions[n["id"]] = cur_y
+                    cur_y += h + vertical_spacing
+
+            # 解决重叠
+            layer_info = [(n["id"], w, node_positions.get(n["id"], 0), h)
+                          for n, (w, h) in zip(layer_nodes, dims)]
+            layer_info = _resolve_overlaps(layer_info, vertical_spacing)
+            for nid, _, ny, _ in layer_info:
+                node_positions[nid] = ny
+
+            # 更新 position（X 保持不变）
+            for n in layer_nodes:
+                nid = n["id"]
+                w, h = _get_node_dims(n)
+                n["position"] = {
+                    "x": layer_x[layer] + (max(_get_node_dims(ln)[0] for ln in layer_nodes) - w) / 2,
+                    "y": node_positions[nid],
+                }
+
+    # 7. 归一化 + Grid 对齐
     _normalize_positions(layout_nodes)
     _snap_to_grid(layout_nodes, grid_size)
 

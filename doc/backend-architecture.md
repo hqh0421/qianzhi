@@ -352,11 +352,19 @@ core/agent/
 当前结构要点：
 - `registry.py`：NodeRegistry
 - `catalog.py`：节点目录输出
+- `utils.py`：模板变量渲染、上游输入拼装、条件表达式求值
 - `handlers/*`：各节点执行器
 
 当前状态：
 - 基础节点、LLM、template、datetime、condition、api/http、code 等已有真实执行基线。
 - 仍有一批节点只是占位或模拟执行。
+
+变量引用规则（按当前真实代码）：
+- 模板渲染入口在 `app/core/nodes/utils.py::render_template(...)`。
+- 节点输出的正式引用协议是 `{{nodeId.output}}` 或 `{{nodeId.字段名}}`。
+- `start` 节点输入变量可直接通过 `{{start.query}}`、`{{start.transcript}}` 这类 `start.<变量ID>` 访问。
+- 运行时仍兼容 `{{query}}`、`{{input}}`、`{{prev.output}}` 这类便捷别名，但它们不是前端与 Copilot 应继续主推的协议。
+- 当前运行时不会按“节点名称/标题”解析模板变量；节点标题仅用于展示和 Copilot 辅助理解，不是稳定引用键。
 
 ### 4.7 `app/core/workflow/`
 
