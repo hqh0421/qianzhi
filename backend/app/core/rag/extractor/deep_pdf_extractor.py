@@ -212,6 +212,9 @@ class DeepPdfExtractor(BaseExtractor):
     def _extract_with_layout(self, doc) -> list[str]:
         """版面感知提取。
 
+        使用 fitz（PyMuPDF）提取文本和表格，避免与 pdfplumber 同时
+        打开同一文件导致 Windows 文件锁冲突。
+
         Args:
             doc: PyMuPDF 文档对象
 
@@ -221,10 +224,8 @@ class DeepPdfExtractor(BaseExtractor):
         import fitz
         import numpy as np
         from app.core.rag.extractor.ocr_engine import get_ocr_engine
-        from app.core.rag.extractor.table_recognizer import TableRecognizer
 
         ocr_engine = get_ocr_engine(lang=self.ocr_lang)
-        table_recognizer = TableRecognizer()
         use_ocr = ocr_engine.is_available()
 
         pages = []
@@ -249,19 +250,25 @@ class DeepPdfExtractor(BaseExtractor):
             # 3. 提取表格（如果启用）
             if self.use_table:
                 try:
-                    import pdfplumber
-                    import io
-
-                    # 需要 PDF 路径
-                    with pdfplumber.open(str(self.file_path)) as pdf:
-                        if i < len(pdf.pages):
-                            pdf_page = pdf.pages[i]
-                            tables = pdf_page.find_tables()
-                            for table in tables:
-                                table_data = table_recognizer._convert_pdf_table(table, i)
-                                table_text = table_data.to_plain_text()
-                                if table_text.strip():
-                                    page_texts.append(table_text)
+                    # 使用 fitz 的 find_tables API（避免 pdfplumber 文件锁冲突）
+                    tables = page.find_tables()
+                    for table in tables:
+                        extracted = table.extract()
+                        if not extracted:
+                            continue
+                        rows = len(extracted)
+                        cols = max(len(row) for row in extracted) if extracted else 0
+                        # 构建纯文本表格
+                        lines = []
+                        for row_idx, row in enumerate(extracted):
+                            cells = [str(cell).strip() if cell else "" for cell in row]
+                            if row_idx == 0:
+                                lines.append(" | ".join(cells))
+                                lines.append("-|-".join(["---"] * len(cells)))
+                            else:
+                                lines.append(" | ".join(cells))
+                        if lines:
+                            page_texts.append("\n".join(lines))
                 except Exception as e:
                     logger.debug("Table extraction failed for page %d: %s", i, e)
 
