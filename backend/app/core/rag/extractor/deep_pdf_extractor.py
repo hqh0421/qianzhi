@@ -78,7 +78,11 @@ class DeepPdfExtractor(BaseExtractor):
         """
         import fitz  # PyMuPDF
 
-        doc = fitz.open(str(self.file_path))
+        # Windows 上直接 open 文件路径会导致文件锁，改用内存流方式
+        pdf_bytes = Path(self.file_path).read_bytes()
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        del pdf_bytes  # 释放字节引用
+
         total_pages = len(doc)
         logger.info("Extracting PDF: %s (%d pages, strategy=%s)", self.source_name, total_pages, self.strategy)
 
@@ -102,6 +106,7 @@ class DeepPdfExtractor(BaseExtractor):
                 pages = self._extract_native(doc)
 
         doc.close()
+        del doc
 
         if not pages:
             return [Document(page_content="", metadata={"source": self.source_name, "pages": 0, "pdf_type": pdf_type})]
@@ -306,6 +311,7 @@ class DeepPdfExtractor(BaseExtractor):
                 ))
 
         doc.close()
+        del doc
         return documents
 
     @staticmethod
