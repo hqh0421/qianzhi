@@ -170,7 +170,7 @@ def index_document_task(
                 temp_path = loop.run_until_complete(storage.download_to_temporary_path(object_name, suffix=suffix))
                 try:
                     # PDF 文件使用 DeepPdfExtractor 进行深度提取
-                    if suffix.lower() == ".pdf" and extraction_strategy != "auto":
+                    if suffix.lower() == ".pdf":
                         from app.core.rag.extractor.deep_pdf_extractor import DeepPdfExtractor
                         extractor = DeepPdfExtractor(
                             temp_path,

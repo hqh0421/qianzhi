@@ -588,7 +588,7 @@ class KnowledgeService:
             suffix = Path(file_path).suffix.lower()
 
             # PDF 文件使用 DeepPdfExtractor 进行深度提取
-            if suffix == ".pdf" and extraction_strategy != "auto":
+            if suffix == ".pdf":
                 from app.core.rag.extractor.deep_pdf_extractor import DeepPdfExtractor
                 extractor = DeepPdfExtractor(
                     file_path,
