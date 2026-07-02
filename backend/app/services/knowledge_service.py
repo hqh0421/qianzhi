@@ -17,7 +17,7 @@ from app.core.rag.retrieval.retrieval_service import RetrievalService
 from app.core.rag.vector_store.pgvector_store import PgVectorStore
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
-from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument
+from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.schemas.knowledge import (
     CreateKnowledgeBaseRequest,
@@ -216,6 +216,26 @@ class KnowledgeService:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             kb = await repo.create_kb(kb)
+
+            # 创建处理规则记录（对标 RAGFlow parser_config）
+            if req.processing_rule:
+                rules = req.processing_rule
+                # 提取分段配置
+                seg = rules.get("segmentation", {})
+                process_rule = KnowledgeProcessRule(
+                    id=str(uuid.uuid4()),
+                    knowledge_base_id=kb.id,
+                    workspace_id=workspace_id,
+                    mode="custom",
+                    rules={
+                        "chunk_token_num": seg.get("max_tokens", 1500),
+                        "chunk_overlap": seg.get("chunk_overlap", 100),
+                        "separator": seg.get("separator", "\n"),
+                        "token_unit": seg.get("token_unit", "characters"),
+                    },
+                )
+                session.add(process_rule)
+
             await session.commit()
 
         logger.info(
