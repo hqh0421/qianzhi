@@ -33,6 +33,10 @@ class AgentNodeHandler:
             model=config.get("model") or None,
             maxSteps=int(config.get("maxSteps") or config.get("max_steps") or 5),
             responseFormat=config.get("responseFormat") or config.get("response_format"),
+            reasoningEffort=config.get("reasoningEffort") or config.get("reasoning_effort"),
+            verbosity=config.get("verbosity") or None,
+            thinkingLevel=config.get("thinkingLevel") or config.get("thinking_level"),
+            previousInteractionId=config.get("previousInteractionId") or config.get("previous_interaction_id"),
         )
         response = await AgentRuntime().run(
             request,
@@ -56,6 +60,10 @@ class AgentNodeHandler:
                 "messages": [message.model_dump() for message in request.messages],
                 "tools": [tool.model_dump(by_alias=True) for tool in request.tools],
                 "workflowId": request.workflow_id,
+                "reasoningEffort": request.reasoning_effort,
+                "verbosity": request.verbosity,
+                "thinkingLevel": request.thinking_level,
+                "previousInteractionId": request.previous_interaction_id,
                 "upstream": upstream,
                 **context.inputs,
             },

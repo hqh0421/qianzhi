@@ -1,0 +1,37 @@
+"""Generic agent chat/execute schemas."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import Field
+
+from app.schemas.agent_runtime import AgentRuntimeToolCall
+from app.schemas.agent_session import AgentAttachmentSchema, AgentResourceRefSchema, AgentSurface
+from app.schemas.model import BaseSchema
+
+
+class AgentChatRequest(BaseSchema):
+    surface: AgentSurface = "workflow_copilot"
+    prompt: str = Field(..., min_length=1, max_length=5000)
+    workflow_id: str | None = Field(default=None, alias="workflowId")
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
+    conversation_id: str | None = Field(default=None, alias="conversationId")
+    attachments: list[AgentAttachmentSchema] = Field(default_factory=list)
+    resource_refs: list[AgentResourceRefSchema] = Field(default_factory=list, alias="resourceRefs")
+    apply: bool = True
+    max_steps: int = Field(default=5, alias="maxSteps", ge=1, le=20)
+
+
+class AgentChatResponse(BaseSchema):
+    surface: AgentSurface
+    workflow_id: str | None = Field(default=None, alias="workflowId")
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
+    conversation_id: str = Field(alias="conversationId")
+    content: str
+    status: str
+    tool_calls: list[AgentRuntimeToolCall] = Field(default_factory=list, alias="toolCalls")
+    workflow_diff: dict[str, Any] = Field(default_factory=dict, alias="workflowDiff")
+    workflow: dict[str, Any] | None = None
+    errors: list[str] = Field(default_factory=list)
+

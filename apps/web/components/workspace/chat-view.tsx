@@ -1,38 +1,67 @@
 'use client'
 
 /**
- * 独立聊天界面（参考 Sim "New chat" 视图）。
+ * 独立聊天界面。
  * 居中问候 + 输入框 + 建议操作 + 消息历史。
  */
 
-import { FormEvent, useEffect, useRef } from 'react'
-import { ArrowUp, Bot, Mic, Paperclip, Plus, Sparkles, Slash, User } from 'lucide-react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUp, Loader2, Mic, Paperclip, Plus, Slash, X } from 'lucide-react'
 import { useConversationStore, type Message } from '@/stores/conversation'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 import { LiveGenerationMessage } from '@/components/workspace/copilot-panel'
+import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
+import { ResourcePalette } from '@/components/workspace/resource-palette'
+import type { WorkflowDefinition } from '@/lib/workflows'
+import type { AgentResourceRef, AgentSurface } from '@/hooks/use-agent-chat'
+
+/** 根据选中资源自动推导 surface */
+function deriveSurface(refs: AgentResourceRef[]): AgentSurface {
+  if (!refs.length) return 'workspace_agent'
+  const types = new Set(refs.map((r) => r.type))
+  if (types.has('file') || types.has('attachment')) return 'file_agent'
+  if (types.has('knowledge')) return 'knowledge_agent'
+  return 'workspace_agent'
+}
 
 const suggestedActions = [
   { icon: '🔗', label: '接入企业微信通知' },
-  { icon: '📚', label: '增加知识库检索节点' },
+  { icon: '', label: '增加知识库检索节点' },
   { icon: '⏰', label: '改成工作日 9 点运行' },
-  { icon: '📊', label: '把结果写入客户表' },
+  { icon: '', label: '把结果写入客户表' },
 ]
 
 function MessageBubble({ message }: { message: Message }) {
   const isUser = message.role === 'user'
   return (
     <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
-      <div className={`chatMessageAvatar ${isUser ? 'chatAvatarUser' : 'chatAvatarAssistant'}`}>
-        {isUser ? <User size={16} /> : <Bot size={16} />}
-      </div>
-      <div className="chatMessageBody">
-        <div className="chatMessageText">
-          {isUser ? message.content : <MarkdownRenderer content={message.content} />}
+      {isUser ? (
+        <div className="chatMessageUserBubble">{message.content}</div>
+      ) : (
+        <div className="chatMessageAssistantText">
+          <MarkdownRenderer content={message.content} />
         </div>
-        <div className="chatMessageTime">
-          {new Date(message.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
-        </div>
+      )}
+    </div>
+  )
+}
+
+function AttachedFile({ file, onRemove }: { file: UploadedFile; onRemove: () => void }) {
+  return (
+    <div className="attachedFile">
+      <div className="attachedFileIcon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+          <polyline points="10 9 9 9 8 9" />
+        </svg>
       </div>
+      <span className="attachedFileName" title={file.name}>{file.name}</span>
+      <button type="button" className="attachedFileRemove" onClick={onRemove} title="移除">
+        <X size={12} />
+      </button>
     </div>
   )
 }
@@ -40,32 +69,55 @@ function MessageBubble({ message }: { message: Message }) {
 export function ChatView({
   onSend,
   isGenerating,
+  onCancel,
+  workflows = [],
+  onSelectWorkflow,
 }: {
-  onSend: (prompt: string) => void
+  onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface) => void
   isGenerating: boolean
+  onCancel?: () => void
+  workflows?: WorkflowDefinition[]
+  onSelectWorkflow?: (workflow: WorkflowDefinition) => void
 }) {
   const messages = useConversationStore((s) => s.messages)
+  const orderedMessages = useMemo(
+    () => [...messages].sort((a, b) => a.timestamp - b.timestamp),
+    [messages],
+  )
+  const storeGenerating = useConversationStore((s) => s.isGenerating)
   const generationSteps = useConversationStore((s) => s.generationSteps)
   const generationActivities = useConversationStore((s) => s.generationActivities)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
+  const [selectedResourceRefs, setSelectedResourceRefs] = useState<AgentResourceRef[]>([])
+  const [showResourcePalette, setShowResourcePalette] = useState(false)
 
-  const hasMessages = messages.length > 0
+  const { uploading, error, fileInputRef, handleFileChange } = useFileUpload()
+
+  // 优先用 store 的 generating 状态（chat 和 copilot 都会设置），prop 作为 fallback
+  const generating = storeGenerating || isGenerating
+
+  const hasMessages = orderedMessages.length > 0
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isGenerating, generationSteps, generationActivities])
+  }, [orderedMessages, generating, generationSteps, generationActivities])
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
     const input = inputRef.current
-    if (!input || !input.value.trim() || isGenerating) return
-    onSend(input.value.trim())
+    if (!input || !input.value.trim() || generating) return
+    const refs = selectedResourceRefs.length > 0 ? selectedResourceRefs : undefined
+    const surface: AgentSurface = deriveSurface(selectedResourceRefs)
+    onSend(input.value.trim(), attachedFiles.length > 0 ? attachedFiles : undefined, refs, surface)
     input.value = ''
+    setAttachedFiles([])
+    setSelectedResourceRefs([])
   }
 
   function handleSuggestionClick(label: string) {
-    if (isGenerating) return
+    if (generating) return
     onSend(label)
   }
 
@@ -73,33 +125,51 @@ export function ChatView({
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     const input = inputRef.current
-    if (!input || !input.value.trim() || isGenerating) return
-    onSend(input.value.trim())
+    if (!input || !input.value.trim() || generating) return
+    const refs = selectedResourceRefs.length > 0 ? selectedResourceRefs : undefined
+    const surface: AgentSurface = deriveSurface(selectedResourceRefs)
+    onSend(input.value.trim(), attachedFiles.length > 0 ? attachedFiles : undefined, refs, surface)
     input.value = ''
+    setAttachedFiles([])
+    setSelectedResourceRefs([])
+  }
+
+  function handleFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    handleFileChange(event, (file) => {
+      setAttachedFiles((prev) => [...prev, file])
+    })
+  }
+
+  function removeAttachedFile(index: number) {
+    setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
   }
 
   return (
     <div className="chatView">
+      {/* 隐藏的文件输入 */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        style={{ display: 'none' }}
+        onChange={handleFileSelected}
+        accept="*/*"
+      />
+
       {/* ── 消息列表（有消息时显示）── */}
       {hasMessages && (
         <div className="chatMessages">
-          {messages.map((msg) => (
+          {orderedMessages.map((msg) => (
             <MessageBubble key={msg.id} message={msg} />
           ))}
-          {isGenerating && (
+          {generating && (
             generationSteps.length > 0 || generationActivities.length > 0 ? (
               <LiveGenerationMessage activities={generationActivities} />
             ) : (
               <div className="chatMessage chatMessageAssistant">
-                <div className="chatMessageAvatar chatAvatarAssistant">
-                  <Sparkles size={16} />
-                </div>
-                <div className="chatMessageBody">
-                  <div className="chatMessageText chatTyping">
-                    <span className="typingDot" />
-                    <span className="typingDot" />
-                    <span className="typingDot" />
-                  </div>
+                <div className="chatMessageAssistantText chatTyping">
+                  <span className="typingDot" />
+                  <span className="typingDot" />
+                  <span className="typingDot" />
                 </div>
               </div>
             )
@@ -118,36 +188,92 @@ export function ChatView({
 
       {/* ── 输入区 ── */}
       <div className="chatInputArea">
+        {/* 资源面板 */}
+        <div style={{ position: 'relative', display: 'inline-block' }}>
+          <ResourcePalette
+            open={showResourcePalette}
+            onClose={() => setShowResourcePalette(false)}
+            workflows={workflows}
+            selectedRefs={selectedResourceRefs}
+            onSelectResource={(ref) => setSelectedResourceRefs((prev) => [...prev, ref])}
+            onDeselectResource={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))}
+            onSelectWorkflow={onSelectWorkflow}
+          />
+        </div>
+
+        {/* 附件列表 */}
+        {attachedFiles.length > 0 && (
+          <div className="attachedFilesList">
+            {attachedFiles.map((file, index) => (
+              <AttachedFile key={file.id} file={file} onRemove={() => removeAttachedFile(index)} />
+            ))}
+          </div>
+        )}
+
         <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
           <textarea
             ref={inputRef}
             className="chatInput"
-            disabled={isGenerating}
+            disabled={generating}
             onKeyDown={handleInputKeyDown}
-            placeholder="给千智发送消息，描述你要自动化的业务流程"
+            placeholder="需要千智做什么呢？"
             rows={2}
           />
         </form>
         <div className="chatInputToolbar">
           <div className="chatToolbarLeft">
-            <button type="button" className="chatToolbarBtn" title="添加"><Plus size={17} /></button>
-            <button type="button" className="chatToolbarBtn" title="附件"><Paperclip size={17} /></button>
+            <button
+              type="button"
+              className="chatToolbarBtn"
+              title="添加资源"
+              onClick={() => setShowResourcePalette((v) => !v)}
+            >
+              <Plus size={17} />
+            </button>
+            <button
+              type="button"
+              className="chatToolbarBtn"
+              title={uploading ? '上传中...' : '上传附件'}
+              disabled={uploading || generating}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? <Loader2 size={17} className="spin" /> : <Paperclip size={17} />}
+            </button>
             <button type="button" className="chatToolbarBtn" title="斜杠命令"><Slash size={17} /></button>
           </div>
           <div className="chatToolbarRight">
             <button type="button" className="chatToolbarBtn" title="语音"><Mic size={17} /></button>
-            <button
-              type="submit"
-              className="chatSendCircle"
-              disabled={isGenerating}
-              form="chat-form"
-              title="发送"
-              onClick={handleSubmit}
-            >
-              <ArrowUp size={18} strokeWidth={2.5} />
-            </button>
+            {generating ? (
+              <button
+                type="button"
+                className="chatSendCircle"
+                title="中止回答"
+                onClick={onCancel}
+              >
+                <X size={18} strokeWidth={2.5} />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="chatSendCircle"
+                form="chat-form"
+                title="发送"
+              >
+                <ArrowUp size={18} strokeWidth={2.5} />
+              </button>
+            )}
           </div>
         </div>
+
+        {/* 上传错误提示 */}
+        {error && (
+          <div className="uploadError">
+            {error}
+            <button type="button" onClick={() => {}} className="uploadErrorClose">
+              <X size={12} />
+            </button>
+          </div>
+        )}
 
         {/* ── 建议操作 ── */}
         {!hasMessages && (
@@ -158,7 +284,7 @@ export function ChatView({
                 <button
                   key={action.label}
                   className="chatSuggestionItem"
-                  disabled={isGenerating}
+                  disabled={generating}
                   onClick={() => handleSuggestionClick(action.label)}
                   type="button"
                 >

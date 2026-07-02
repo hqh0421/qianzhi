@@ -1,6 +1,6 @@
 /**
  * Block 注册表。
- * 默认节点来自 doc/tech/NODE_ELEMENTS.md，并参考 Sim/Dify/n8n 的节点分层。
+ * 默认节点来自 doc/tech/NODE_ELEMENTS.md。
  */
 
 import type { BlockConfig, NodeCategory } from './types'
@@ -62,13 +62,6 @@ const blocks: Record<string, BlockConfig> = {
         helper: '设置模型的角色、任务要求和输出格式。运行时会自动附带用户输入和上游节点输出。',
       },
       {
-        id: 'useUpstreamInput',
-        title: '使用上游输入',
-        type: 'switch',
-        value: true,
-        helper: '关闭后，即使节点有连线，也不会把上游输出作为当前节点输入。',
-      },
-      {
         id: 'model',
         title: '模型',
         type: 'model-select',
@@ -120,6 +113,40 @@ const blocks: Record<string, BlockConfig> = {
       { id: 'instruction', title: 'Agent 指令', type: 'textarea', placeholder: '描述 Agent 的角色、目标和约束', rows: 5, required: true },
       { id: 'tools', title: '可用工具', type: 'textarea', placeholder: 'search, database, http...', rows: 3 },
       { id: 'maxSteps', title: '最大步数', type: 'number', value: 5 },
+      {
+        id: 'reasoningEffort',
+        title: 'Reasoning Effort',
+        type: 'dropdown',
+        value: 'medium',
+        options: [
+          { label: 'Minimal', value: 'minimal' },
+          { label: 'Medium', value: 'medium' },
+          { label: 'High', value: 'high' },
+        ],
+      },
+      {
+        id: 'verbosity',
+        title: 'Verbosity',
+        type: 'dropdown',
+        value: 'medium',
+        options: [
+          { label: 'Low', value: 'low' },
+          { label: 'Medium', value: 'medium' },
+          { label: 'High', value: 'high' },
+        ],
+      },
+      {
+        id: 'thinkingLevel',
+        title: 'Thinking Level',
+        type: 'dropdown',
+        value: 'medium',
+        options: [
+          { label: 'Off', value: 'off' },
+          { label: 'Medium', value: 'medium' },
+          { label: 'High', value: 'high' },
+        ],
+      },
+      { id: 'previousInteractionId', title: 'Previous Interaction ID', type: 'input', placeholder: '可选：串联上一轮 agent 交互' },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],
@@ -127,7 +154,7 @@ const blocks: Record<string, BlockConfig> = {
   condition: {
     type: 'condition',
     name: '条件分支',
-    description: '按 Dify IF_ELSE 结构配置条件并分流执行',
+    description: '按 IF_ELSE 结构配置条件并分流执行',
     icon: 'git-branch',
     color: '#F59E0B',
     category: 'logic',
@@ -157,7 +184,7 @@ const blocks: Record<string, BlockConfig> = {
             },
           ],
         },
-        helper: '使用 Dify IF_ELSE schema：_targetBranches、logical_operator、cases、conditions、variable_selector、comparison_operator。',
+        helper: '使用 IF_ELSE schema：_targetBranches、logical_operator、cases、conditions、variable_selector、comparison_operator。',
       },
     ],
     inputs: [{ id: 'input', title: '输入' }],
@@ -174,7 +201,6 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P0',
     subBlocks: [
       { id: 'code', title: 'Code', type: 'code', placeholder: 'return { result: input }', rows: 10, required: true },
-      { id: 'useUpstreamInput', title: '使用上游输入', type: 'switch', value: true, helper: '关闭后，即使节点有连线，也不会把上游输出作为当前节点输入。' },
       { id: 'language', title: 'Language', type: 'dropdown', value: 'javascript', options: [{ label: 'JavaScript', value: 'javascript' }, { label: 'Python', value: 'python' }] },
       { id: 'timeoutSeconds', title: 'Timeout Seconds', type: 'number', value: 30, helper: '节点执行超时时间，超过后工作流会标记该节点失败。' },
     ],
@@ -526,6 +552,31 @@ const blocks: Record<string, BlockConfig> = {
   list: simpleBlock('list', '列表处理', '列表拆分、聚合或过滤', 'list', '#FB923C', 'core', 'P2', ['input'], ['output']),
   json: simpleBlock('json', 'JSON 处理', 'JSON 解析、转换和提取', 'json', '#4ADE80', 'core', 'P2', ['input'], ['output']),
   discord: notifyBlock('discord', 'Discord', '发送 Discord 消息', '#5865F2', 'P2'),
+  file_parser: {
+    type: 'file_parser',
+    name: '文件解析',
+    description: '解析 PDF、DOCX、XLSX、PPTX 等文件，提取文本内容',
+    icon: 'file-text',
+    color: '#8B5CF6',
+    category: 'integration',
+    nodeCategory: 'tools',
+    priority: 'P1',
+    subBlocks: [
+      {
+        id: 'fileUrl',
+        title: '文件 URL',
+        type: 'input',
+        placeholder: '输入文件 URL 或从上游获取',
+        required: true,
+      },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [
+      { id: 'output', title: '输出' },
+      { id: 'content', title: '解析内容' },
+      { id: 'metadata', title: '元数据' },
+    ],
+  },
 }
 
 function simpleBlock(

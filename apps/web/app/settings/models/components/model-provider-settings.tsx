@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Save, Search } from 'lucide-react'
-import { cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
+import { cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import ProviderCard from './provider-card'
 import { CredentialConfigModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
 
@@ -33,10 +33,63 @@ export default function ModelProviderSettings() {
   const [credentialForm, setCredentialForm] = useState<CredentialFormState | null>(null)
   const [testingModelId, setTestingModelId] = useState('')
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({})
+  const [autoTesting, setAutoTesting] = useState(false)
+  const [autoTestTrigger, setAutoTestTrigger] = useState(0)
+  const pendingAutoTests = useRef<Array<{ providerId: CatalogProviderId; resultKey: string; modelType: CatalogModelType; baseUrl: string; fullUrl: boolean | null; model: string; apiKey: string }>>([])
 
   useEffect(() => {
     void loadCatalog()
   }, [])
+
+  // Auto-test after save: process pending tests sequentially
+  useEffect(() => {
+    if (autoTestTrigger === 0 || pendingAutoTests.current.length === 0) return
+
+    let cancelled = false
+    const runNext = async () => {
+      setAutoTesting(true)
+      while (pendingAutoTests.current.length > 0 && !cancelled) {
+        const test = pendingAutoTests.current.shift()!
+        setTestingModelId(test.resultKey)
+        setError('')
+        try {
+          const response = await fetch('/api/v1/model/providers/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              providerId: test.providerId,
+              modelType: test.modelType,
+              baseUrl: test.baseUrl,
+              fullUrl: test.fullUrl,
+              model: test.model,
+              apiKey: test.apiKey,
+            }),
+          })
+          const data = await response.json() as { ok?: boolean; message?: string; error?: string }
+          if (!response.ok || !data.ok)
+            throw new Error(data.error || data.message || '连接测试失败')
+
+          setTestResults(current => ({
+            ...current,
+            [test.resultKey]: { ok: true, message: `✅ ${data.message || '连接测试通过'}` },
+          }))
+        }
+        catch (err) {
+          const message = err instanceof Error ? err.message : '连接测试失败'
+          setTestResults(current => ({
+            ...current,
+            [test.resultKey]: { ok: false, message: ` ${message}` },
+          }))
+        }
+        finally {
+          setTestingModelId('')
+        }
+      }
+      if (!cancelled) setAutoTesting(false)
+    }
+    void runNext()
+    return () => { cancelled = true }
+  }, [autoTestTrigger])
 
   async function loadCatalog() {
     setLoading(true)
@@ -141,6 +194,23 @@ export default function ModelProviderSettings() {
     if (!credentialForm)
       return
 
+    // Capture model info for auto-test before closing modal
+    const provider = catalog.providers.find(p => p.id === credentialForm.providerId)
+    const autoTestInfos: Array<{ providerId: CatalogProviderId; resultKey: string; modelType: CatalogModelType; baseUrl: string; fullUrl: boolean | null; model: string; apiKey: string }> = []
+    if (provider) {
+      for (const model of provider.models) {
+        autoTestInfos.push({
+          providerId: credentialForm.providerId,
+          resultKey: `${credentialForm.providerId}:${model.modelId}`,
+          modelType: model.type,
+          baseUrl: credentialForm.baseUrl.trim(),
+          fullUrl: credentialForm.fullUrl ?? provider.credentialFullUrl ?? null,
+          model: model.modelId,
+          apiKey: credentialForm.apiKey.trim() || provider.credentialApiKey || '',
+        })
+      }
+    }
+
     const nextCatalog = buildNextCatalog(credentialForm.providerId, provider => ({
       ...provider,
       credentialBaseUrl: credentialForm.baseUrl.trim(),
@@ -156,6 +226,12 @@ export default function ModelProviderSettings() {
 
     setCredentialForm(null)
     await persistCatalog(nextCatalog)
+
+    // Queue auto-test for all models of this provider after save succeeds
+    if (autoTestInfos.length > 0) {
+      pendingAutoTests.current.push(...autoTestInfos)
+      setAutoTestTrigger(t => t + 1)
+    }
   }
 
   async function saveModel() {
@@ -165,6 +241,22 @@ export default function ModelProviderSettings() {
     if (!modelForm.name.trim() || !modelForm.modelId.trim() || !modelForm.baseUrl.trim()) {
       setError('模型名称、模型标识和基础 URL 不能为空。')
       return
+    }
+
+    // Capture model info for auto-test before closing modal
+    const provider = catalog.providers.find(p => p.id === modelForm.providerId)
+    const resolvedBaseUrl = modelForm.baseUrl.trim() || provider?.credentialBaseUrl || ''
+    const resolvedApiKey = modelForm.apiKey.trim() || provider?.credentialApiKey || ''
+    const resolvedFullUrl = modelForm.fullUrl ?? provider?.credentialFullUrl ?? null
+    const modelIdentifier = modelForm.modelId.trim()
+    const autoTestInfo = {
+      providerId: modelForm.providerId,
+      resultKey: `${modelForm.providerId}:${modelIdentifier}`,
+      modelType: modelForm.type,
+      baseUrl: resolvedBaseUrl,
+      fullUrl: resolvedBaseUrl ? resolvedFullUrl : null,
+      model: modelIdentifier,
+      apiKey: resolvedApiKey,
     }
 
     const nextCatalog = buildNextCatalog(modelForm.providerId, (provider) => {
@@ -195,11 +287,12 @@ export default function ModelProviderSettings() {
         }
       }
 
+      const newModelId = createModelId()
       return {
         ...provider,
         models: [
           {
-            id: createModelId(),
+            id: newModelId,
             name: modelForm.name.trim(),
             modelId: modelForm.modelId.trim(),
             type: modelForm.type,
@@ -221,6 +314,12 @@ export default function ModelProviderSettings() {
 
     setModelForm(null)
     await persistCatalog(nextCatalog)
+
+    // Queue auto-test after save succeeds
+    if (autoTestInfo.resultKey) {
+      pendingAutoTests.current.push(autoTestInfo)
+      setAutoTestTrigger(t => t + 1)
+    }
   }
 
   async function removeModel(providerId: CatalogProviderId, modelId: string) {
@@ -257,7 +356,8 @@ export default function ModelProviderSettings() {
   }
 
   async function testModelConnection(provider: CatalogProvider, model: CatalogModel) {
-    setTestingModelId(model.id)
+    const resultKey = `${provider.id}:${model.modelId}`
+    setTestingModelId(resultKey)
     setError('')
 
     try {
@@ -279,14 +379,14 @@ export default function ModelProviderSettings() {
 
       setTestResults(current => ({
         ...current,
-        [model.id]: { ok: true, message: data.message || '连接测试通过。' },
+        [resultKey]: { ok: true, message: data.message || '连接测试通过。' },
       }))
     }
     catch (err) {
       const message = err instanceof Error ? err.message : '连接测试失败'
       setTestResults(current => ({
         ...current,
-        [model.id]: { ok: false, message },
+        [resultKey]: { ok: false, message },
       }))
     }
     finally {

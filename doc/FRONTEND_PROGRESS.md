@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-06-26
+更新时间：2026-07-02
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -32,6 +32,41 @@
 | 12. AI 回复渲染 | P0 | 已完成 | 80% |
 
 ---
+
+## 2026-07-02 关键同步
+
+### 本轮已落地
+
+- 新对话页已接入通用 `useAgentChat()`，可以调用 `/api/v1/agents/chat`
+- 已新增资源/附件基础能力：
+  - `apps/web/hooks/use-agent-chat.ts`
+  - `apps/web/hooks/use-file-upload.ts`
+  - `apps/web/components/workspace/resource-palette.tsx`
+- 已新增 workspace 历史会话组件：`conversation-history.tsx`
+- 日志页已拆分为 run list / overview / trace 等子模块
+- 工作流运行 trace 已可在前端日志面板查看
+
+### 当前判断
+
+- 工作流编辑区、条件分支、运行日志、trace 首版体验已具备试用条件
+- “新对话页”和“助手页”仍不是同一套聊天组件体系
+- workspace chat 虽已接到通用 agent 接口，但历史会话、组件复用、资源链路还没完全收口
+
+### 当前最需要补的 P0
+
+- 统一新对话页与助手页的聊天 UI，避免 `chat-view.tsx` 和 `copilot-panel.tsx` 双份实现继续漂移
+- 把 `conversation-history.tsx` 真正接入新对话主界面
+- 把资源选择补到真实 `resourceRefs` 参数链路
+- 补齐 workspace 历史会话：列表、切换、回放、新建
+- 继续补 agent 级 trace 展示、错误详情卡片、导出/复制能力
+
+### 营销自动化场景新增 P0 需求（来自推广方案）
+
+- 需要面向真实运营场景补前端承载，不只是画布编辑器：选题、脚本、成片任务、发布任务、评论私信、线索、试用、日报告警都需要可见入口和状态展示
+- 评论 / 私信 / 企微培育 / 试用开通链路必须前端可追踪，至少能看到消息、决策分支、trace、人工接管状态
+- 长任务必须有任务态展示：成片、发布、数据回采、试用开通不能只在 run 日志里看一次
+- 人工校准 / 人工审核 / 高意向转人工必须有可操作的 UI 落点，不能只靠后端 stub
+- 对外演示要能直接展示营销自动化模板，不应要求客户先理解底层节点再拼流程
 
 ## 二、已完成模块
 
@@ -173,6 +208,7 @@
 | 运行记录列表 | ✅ 已完成 | 左侧历史记录列表 |
 | 节点级输入输出 | ✅ 已完成 | 字段化视图；对无输入端口节点显示固定配置执行态，不再强制用户填表 |
 | 右侧节点运行结果 | ✅ 已完成 | 节点面板内可查看上次运行状态、输入、输出、错误、运行元数据 |
+| Logs Trace 面板 | ✅ 已完成（首版） | 日志侧边栏已支持 Overview / Trace，工作流 run 可查看树形 trace spans 与详情 pane |
 | Markdown 渲染 | ✅ 已完成 | 输出结果渲染 markdown |
 | LLM 节点配置 | ✅ 已完成 | 右侧配置面板使用系统提示词文本框、LLM 模型下拉、上下文/视觉/结构化输出开关；模型下拉只展示已启用的 LLM 类型模型 |
 | Code 节点配置 | ✅ 已完成 | 按 Sim function 结构收敛为 Code、Language、Timeout Seconds；画布只保留一个输出连接点 |
@@ -214,7 +250,18 @@
 
 ## 四、需求池
 
-### FP-20：节点库（集成插件重构）🔄
+### 营销自动化场景 P0 需求池（新增）
+
+| 编号 | 功能 | 状态 | 说明 |
+| :--- | :--- | :--- | :--- |
+| FP-20 | 营销自动化模板入口 | 未完成 | 需要把选题采集、脚本生成、发布回采、评论私信、私域培育、日报告警沉淀成可直接创建的模板入口 |
+| FP-21 | 长任务状态看板 | 未完成 | 需要展示成片任务、发布任务、试用开通、回采任务的状态、耗时、错误和重试入口 |
+| FP-22 | 互动消息与线索追踪视图 | 未完成 | 需要展示评论/私信消息流、意图分类、高意向标记、线索同步状态、人工接管状态 |
+| FP-23 | Agent Trace 审计面板增强 | 部分完成 | 当前只有 workflow run trace，仍需补 agent 会话 trace、消息治理快照、导出/复制、筛选 |
+| FP-24 | 人工介入操作 UI | 未完成 | 需要承载人工校准、脚本审核、高意向人工接管、异常任务恢复等动作 |
+| FP-25 | 业务实体详情页 / 抽屉 | 未完成 | 需要统一查看 topic/script/render task/publish task/lead/trial/report snapshot 等业务对象 |
+
+### FP-26：节点库（集成插件重构）🔄
 
 **需求**：侧边栏"集成插件"改为"节点库"，统一管理所有可用节点来源。
 
@@ -288,7 +335,8 @@
 | TerminalPanel | `components/workspace/terminal-panel.tsx` | 终端/日志面板 |
 | AgentsModule | `components/workspace/agents-module.tsx` | 智能体模块 |
 | IntegrationsModule | `components/workspace/integrations-module.tsx` | 集成模块 |
-| LogsModule | `components/workspace/logs-module.tsx` | 日志模块 |
+| LogsModule | `components/workspace/logs-module.tsx` | 日志模块入口 |
+| Workflow Logs 子模块 | `components/workspace/logs/*` | run list / overview / trace tree / utils 模块化拆分 |
 
 ### Store
 
@@ -322,3 +370,6 @@
 | CSS 未模块化 | 中 | 所有样式在 page.css，应拆分到组件级 CSS Module |
 | 无单元测试 | 高 | blocks、stores、lib 均无测试 |
 | 无 E2E 测试 | 中 | 关键流程无自动化测试 |
+| 缺营销自动化业务视图 | 高 | 当前强在工作流画布，弱在任务板、线索、互动、试用等运营视图 |
+| 长任务前端承载不足 | 高 | 成片、发布、回采、试用开通缺任务态和重试/恢复入口 |
+| 人工介入 UI 缺失 | 高 | 人工校准、审核、接管还没有稳定产品形态 |

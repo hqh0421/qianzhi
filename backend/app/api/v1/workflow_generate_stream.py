@@ -16,9 +16,10 @@ from fastapi.responses import StreamingResponse
 
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
+from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.copilot import WorkflowCopilotEditRequest
 from app.schemas.workflow import WorkflowGenerateRequest
-from app.services import copilot_service, workflow_service
+from app.services import agent_chat_service, workflow_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow.generate_stream")
@@ -145,11 +146,15 @@ async def _generate_stream_events(
             await progress_queue.put(event)
 
         async def _run_copilot() -> None:
-            copilot_request = WorkflowCopilotEditRequest(prompt=body.prompt, apply=True, max_steps=8)
-            response = await copilot_service.edit_workflow_with_copilot(
+            response = await agent_chat_service.execute_agent_chat(
                 session,
-                workflow_id,
-                copilot_request,
+                AgentChatRequest(
+                    surface="workflow_copilot",
+                    prompt=body.prompt,
+                    workflowId=workflow_id,
+                    apply=True,
+                    maxSteps=8,
+                ),
                 model_config=config,
                 progress_callback=_push_progress,
             )
@@ -501,10 +506,16 @@ async def _edit_stream_events(
             await progress_queue.put(event)
 
         async def _run_copilot():
-            return await copilot_service.edit_workflow_with_copilot(
+            return await agent_chat_service.execute_agent_chat(
                 session,
-                workflow_id,
-                body,
+                AgentChatRequest(
+                    surface="workflow_copilot",
+                    prompt=body.prompt,
+                    workflowId=workflow_id,
+                    conversationId=body.conversation_id,
+                    apply=body.apply,
+                    maxSteps=body.max_steps,
+                ),
                 model_config=config,
                 progress_callback=_push_progress,
             )

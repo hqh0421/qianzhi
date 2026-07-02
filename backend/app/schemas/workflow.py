@@ -32,6 +32,7 @@ class WorkflowGenerateRequest(BaseSchema):
     workflow_id: str | None = Field(default=None, alias="workflowId")
     conversation_id: str | None = Field(default=None, alias="conversationId")
     max_steps: int = Field(default=5, alias="maxSteps")
+    attachments: list[dict] = Field(default_factory=list)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -62,6 +63,50 @@ class WorkflowStepResult(BaseSchema):
     output: str
 
 
+class WorkflowTraceTokenSchema(BaseSchema):
+    input: int = 0
+    output: int = 0
+    total: int = 0
+
+
+class WorkflowTraceModelToolCallSchema(BaseSchema):
+    id: str
+    name: str
+    arguments: dict | str = Field(default_factory=dict)
+
+
+class WorkflowTraceSpanSchema(BaseSchema):
+    id: str
+    name: str
+    type: str
+    duration: int = 0
+    start_time: str = Field(default="", alias="startTime")
+    end_time: str = Field(default="", alias="endTime")
+    children: list["WorkflowTraceSpanSchema"] = Field(default_factory=list)
+    status: str = "success"
+    tokens: WorkflowTraceTokenSchema = Field(default_factory=WorkflowTraceTokenSchema)
+    block_id: str | None = Field(default=None, alias="blockId")
+    execution_order: int | None = Field(default=None, alias="executionOrder")
+    input: dict = Field(default_factory=dict)
+    output: dict = Field(default_factory=dict)
+    model: str | None = None
+    provider: str | None = None
+    finish_reason: str | None = Field(default=None, alias="finishReason")
+    model_tool_calls: list[WorkflowTraceModelToolCallSchema] = Field(default_factory=list, alias="modelToolCalls")
+    tool_call_id: str | None = Field(default=None, alias="toolCallId")
+    error_type: str | None = Field(default=None, alias="errorType")
+    error_message: str | None = Field(default=None, alias="errorMessage")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class WorkflowTraceSummarySchema(BaseSchema):
+    span_count: int = Field(default=0, alias="spanCount")
+    has_errors: bool = Field(default=False, alias="hasErrors")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class WorkflowRunResponse(BaseSchema):
     id: str
     workflow_id: str
@@ -74,6 +119,8 @@ class WorkflowRunResponse(BaseSchema):
     tokens: int
     duration_ms: int
     created_at: str
+    trace_spans: list[WorkflowTraceSpanSchema] = Field(default_factory=list, alias="traceSpans")
+    trace_summary: WorkflowTraceSummarySchema = Field(default_factory=WorkflowTraceSummarySchema, alias="traceSummary")
 
 
 class WorkflowDefinitionResponse(BaseSchema):
@@ -124,3 +171,6 @@ class WorkflowNodeDefinitionSchema(BaseSchema):
 
 class WorkflowNodeDefinitionListResponse(BaseSchema):
     nodes: list[WorkflowNodeDefinitionSchema]
+
+
+WorkflowTraceSpanSchema.model_rebuild()

@@ -1,4 +1,4 @@
-"""工作流级 Agent/Copilot 会话 Schemas。"""
+"""Generic Agent/Copilot conversation schemas."""
 
 from pydantic import Field
 
@@ -6,7 +6,10 @@ from app.schemas.model import BaseSchema
 
 
 class ConversationCreateRequest(BaseSchema):
-    workflow_id: str
+    surface: str = Field(default="workflow_copilot", max_length=50)
+    scope_type: str = Field(default="workflow", max_length=32)
+    scope_id: str | None = Field(default=None, max_length=128)
+    workflow_id: str | None = None
     title: str = Field(default="新对话", max_length=200)
     workspace_id: str | None = None
     user_id: str | None = None
@@ -22,7 +25,10 @@ class ConversationMessageCreateRequest(BaseSchema):
 
 class ConversationResponse(BaseSchema):
     id: str
-    workflow_id: str
+    surface: str = "workflow_copilot"
+    scope_type: str = "workflow"
+    scope_id: str = ""
+    workflow_id: str | None = None
     workspace_id: str | None = None
     user_id: str | None = None
     key: str
@@ -36,7 +42,10 @@ class ConversationResponse(BaseSchema):
 class ConversationMessageResponse(BaseSchema):
     id: str
     conversation_id: str
-    workflow_id: str
+    surface: str = "workflow_copilot"
+    scope_type: str = "workflow"
+    scope_id: str = ""
+    workflow_id: str | None = None
     role: str
     content: str
     tool_calls: list = Field(default_factory=list)

@@ -5,6 +5,9 @@ from __future__ import annotations
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.handlers._base import BaseNodeHandler
 from app.core.nodes.utils import render_template
+from app.libs.logging import get_logger
+
+logger = get_logger("node.knowledge")
 
 
 class KnowledgeNodeHandler(BaseNodeHandler):
@@ -27,6 +30,11 @@ class KnowledgeNodeHandler(BaseNodeHandler):
         score_threshold = float(config.get("scoreThreshold") or 0.0)
         retrieval_method = config.get("retrievalMethod") or "hybrid_search"
 
+        logger.info(
+            "Knowledge node executing: node=%s kb_id=%s query=%s top_k=%d method=%s config=%s",
+            context.node.get("title", ""), kb_id, query[:100], top_k, retrieval_method, config,
+        )
+
         try:
             from app.schemas.knowledge import RetrieveRequest
             from app.services.knowledge_service import KnowledgeService
@@ -34,6 +42,11 @@ class KnowledgeNodeHandler(BaseNodeHandler):
             kb_service = KnowledgeService()
             req = RetrieveRequest(query=query, search_method=retrieval_method, top_k=top_k, score_threshold=score_threshold, score_threshold_enabled=score_threshold > 0)
             resp = await kb_service.retrieve(kb_id, "default", req)
+
+            logger.info(
+                "Knowledge node retrieved: node=%s results=%d",
+                context.node.get("title", ""), len(resp.results),
+            )
 
             if not resp.results:
                 output = f"{context.node['title']}：未检索到相关文档。"
@@ -46,4 +59,5 @@ class KnowledgeNodeHandler(BaseNodeHandler):
                 outputs={"output": output, "documents": [{"content": r.content, "score": r.score, "document_id": r.document_id, "document_name": r.document_name} for r in resp.results], "count": resp.total},
             )
         except Exception as e:
-            return NodeExecutionResult(status="failed", output=f"{context.node['title']}：知识库检索失败。", error=str(e))
+            logger.exception("Knowledge node failed: node=%s error=%s", context.node.get("title", ""), str(e))
+            return NodeExecutionResult(status="failed", output=f"{context.node['title']}：知识库检索失败：{str(e)}", error=str(e))

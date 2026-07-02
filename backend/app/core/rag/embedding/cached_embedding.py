@@ -128,6 +128,11 @@ class CachedEmbedding(BaseEmbedding):
                 cached = self._redis.get(cache_key)
                 if cached:
                     self._redis.expire(cache_key, self._REDIS_TTL)
+                    # 写入时用了 base64 编码，读取时需要先解码
+                    if isinstance(cached, bytes):
+                        cached = base64.b64decode(cached)
+                    else:
+                        cached = base64.b64decode(cached.encode("utf-8"))
                     embedding = self._bytes_to_embedding(cached)
                     logger.debug("Redis cache hit for query embedding")
                     return embedding

@@ -1,0 +1,91 @@
+/**
+ * useAgentChat — 通用 Agent 对话 Hook。
+ *
+ * 对接 POST /agents/chat，支持 workspace_agent / file_agent / knowledge_agent 等 surface。
+ * 与 useGenerateStream 分离：generate 走 SSE 流式生成工作流，chat 走普通 JSON 对话。
+ */
+
+import { useCallback, useRef } from 'react'
+import { apiPost } from '@/lib/api'
+
+export type AgentSurface = 'workflow_copilot' | 'workspace_agent' | 'file_agent' | 'knowledge_agent'
+
+export interface AgentAttachment {
+  id: string
+  url: string
+  name: string
+  size: number
+  contentType: string
+}
+
+export interface AgentResourceRef {
+  type: string
+  id: string
+  title?: string | null
+  active?: boolean | null
+}
+
+export interface AgentChatInput {
+  surface: AgentSurface
+  prompt: string
+  workflowId?: string | null
+  workspaceId?: string | null
+  conversationId?: string | null
+  attachments?: AgentAttachment[]
+  resourceRefs?: AgentResourceRef[]
+  maxSteps?: number
+}
+
+export interface AgentChatResult {
+  surface: AgentSurface
+  workflowId?: string | null
+  workspaceId?: string | null
+  conversationId: string
+  content: string
+  status: string
+  toolCalls?: Array<{ name: string; arguments?: Record<string, unknown>; result?: Record<string, unknown> }>
+  workflowDiff?: Record<string, unknown>
+  workflow?: Record<string, unknown> | null
+  errors?: string[]
+}
+
+interface AgentChatCallbacks {
+  onSuccess?: (result: AgentChatResult) => void
+  onError?: (error: string) => void
+}
+
+export function useAgentChat() {
+  const abortControllerRef = useRef<AbortController | null>(null)
+
+  const send = useCallback(async (input: AgentChatInput, callbacks?: AgentChatCallbacks) => {
+    abortControllerRef.current?.abort()
+    const ac = new AbortController()
+    abortControllerRef.current = ac
+
+    try {
+      const body: Record<string, unknown> = {
+        surface: input.surface,
+        prompt: input.prompt,
+      }
+      if (input.workflowId) body.workflowId = input.workflowId
+      if (input.workspaceId) body.workspaceId = input.workspaceId
+      if (input.conversationId) body.conversationId = input.conversationId
+      if (input.attachments?.length) body.attachments = input.attachments
+      if (input.resourceRefs?.length) body.resourceRefs = input.resourceRefs
+      if (input.maxSteps) body.maxSteps = input.maxSteps
+
+      const wrapper = await apiPost<{ result: AgentChatResult }>('/agents/chat', body, { signal: ac.signal })
+      callbacks?.onSuccess?.(wrapper.result)
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      const msg = err instanceof Error ? err.message : (err as { message?: string })?.message || '对话请求失败'
+      callbacks?.onError?.(msg)
+    }
+  }, [])
+
+  const cancel = useCallback(() => {
+    abortControllerRef.current?.abort()
+  }, [])
+
+  return { send, cancel }
+}

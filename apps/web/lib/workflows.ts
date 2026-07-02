@@ -126,6 +126,11 @@ export type WorkflowRun = {
   tokens: number
   durationMs: number
   createdAt: string
+  traceSpans?: WorkflowTraceSpan[]
+  traceSummary?: {
+    spanCount: number
+    hasErrors: boolean
+  }
 }
 
 export type WorkflowRunStepDetail = WorkflowRun['steps'][number] & {
@@ -140,6 +145,29 @@ export type WorkflowRunStepDetail = WorkflowRun['steps'][number] & {
 export type WorkflowRunDetail = {
   run: Omit<WorkflowRun, 'steps'>
   steps: WorkflowRunStepDetail[]
+}
+
+export type WorkflowTraceSpan = {
+  id: string
+  name: string
+  type: string
+  duration: number
+  startTime: string
+  endTime: string
+  children?: WorkflowTraceSpan[]
+  status?: 'success' | 'error'
+  tokens?: { input?: number; output?: number; total?: number }
+  blockId?: string
+  executionOrder?: number
+  input?: Record<string, unknown>
+  output?: Record<string, unknown>
+  model?: string
+  provider?: string
+  finishReason?: string
+  modelToolCalls?: Array<{ id: string; name: string; arguments: Record<string, unknown> | string }>
+  toolCallId?: string
+  errorType?: string
+  errorMessage?: string | null
 }
 
 export type WorkflowCopilotToolCall = {

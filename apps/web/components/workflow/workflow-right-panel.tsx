@@ -20,8 +20,10 @@ export function WorkflowRightPanel({
   onRunSelectedNode,
   onRunWorkflow,
   onGenerateWorkflow,
+  onCancelGeneration,
   onWorkflowPromptChange,
   onNewConversation,
+  workflows = [],
 }: {
   rightTab: 'copilot' | 'config'
   setRightTab: (tab: 'copilot' | 'config') => void
@@ -37,8 +39,10 @@ export function WorkflowRightPanel({
   onRunSelectedNode: (mode: 'run' | 'debug') => void
   onRunWorkflow: () => void
   onGenerateWorkflow: () => void
+  onCancelGeneration: () => void
   onWorkflowPromptChange: (value: string) => void
   onNewConversation: () => void
+  workflows?: WorkflowDefinition[]
 }) {
   return (
     <aside className="copilotPane">
@@ -68,8 +72,10 @@ export function WorkflowRightPanel({
             workflowError={workflowError ?? ''}
             isGeneratingWorkflow={isGeneratingWorkflow}
             onGenerateWorkflow={onGenerateWorkflow}
+            onCancelGeneration={onCancelGeneration}
             onWorkflowPromptChange={onWorkflowPromptChange}
             onNewConversation={onNewConversation}
+            workflows={workflows}
           />
         ) : (
           <NodePanel

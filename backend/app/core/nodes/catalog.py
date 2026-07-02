@@ -105,7 +105,6 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                 default_value="你是一个可靠的工作流 LLM 节点。",
                 required=True,
             ),
-            _field("useUpstreamInput", "使用上游输入", "switch", default_value=True),
             _field("model", "模型", "model-select", placeholder="留空使用全局模型配置"),
             _field("contextEnabled", "启用上下文", "switch", default_value=False),
             _field("contextVariable", "上下文变量", "variable", placeholder="{{knowledge.documents}}"),
@@ -140,6 +139,10 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
             _field("conversationId", "Conversation ID", "input", placeholder="workflow:{workflowId}:default"),
             _field("responseFormat", "Response Format", "json", placeholder='{"type":"object"}'),
             _field("maxSteps", "最大工具步数", "number", default_value=5),
+            _field("reasoningEffort", "Reasoning Effort", "select", default_value="medium", options=["minimal", "medium", "high"]),
+            _field("verbosity", "Verbosity", "select", default_value="medium", options=["low", "medium", "high"]),
+            _field("thinkingLevel", "Thinking Level", "select", default_value="medium", options=["off", "medium", "high"]),
+            _field("previousInteractionId", "Previous Interaction ID", "input", placeholder="可选：串联上一轮 agent 交互"),
         ],
     },
     "classifier": {
@@ -271,7 +274,6 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("output", "输出")],
         "subBlocks": [
             _field("code", "Code", "code", placeholder="return { result: input }", required=True),
-            _field("useUpstreamInput", "使用上游输入", "switch", default_value=True),
             _field("language", "Language", "dropdown", default_value="javascript", options=["javascript", "python"]),
             _field("timeoutSeconds", "Timeout Seconds", "number", default_value=30),
         ],
@@ -508,7 +510,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("output", "输出")],
         "subBlocks": [_field("recipient", "收件人", "input"), _field("message", "消息内容", "textarea")],
     },
-    # ── Sim 核心节点对齐 ──
+    
     "router": {
         "type": "router",
         "name": "智能路由",
@@ -608,6 +610,19 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
             _field("text", "文本内容", "textarea", placeholder="输入要转换为语音的文本", required=True),
             _field("provider", "语音服务商", "select", default_value="openai", options=["openai", "elevenlabs", "azure"]),
             _field("voice", "音色", "input", placeholder="例如：alloy, echo, fable"),
+        ],
+    },
+    "file_parser": {
+        "type": "file_parser",
+        "name": "文件解析",
+        "description": "解析 PDF、DOCX、XLSX、PPTX 等文件，提取文本内容。",
+        "category": "tools",
+        "nodeCategory": "tools",
+        "priority": "P1",
+        "inputs": [_port("input", "输入")],
+        "outputs": [_port("output", "输出"), _port("content", "解析内容"), _port("metadata", "元数据")],
+        "subBlocks": [
+            _field("fileUrl", "文件 URL", "input", placeholder="输入文件 URL 或从上游获取", required=True),
         ],
     },
 }

@@ -1,0 +1,196 @@
+﻿"""Knowledge-agent handler for the generic agent chat dispatcher."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
+from app.schemas.knowledge import RetrieveRequest
+from app.services.agent_branch_resolver import AgentBranch
+from app.services.agent_chat_handlers.common import (
+    build_history_messages,
+    complete_text_turn,
+    log_agent_turn_end,
+    log_agent_turn_start,
+    summarize_attachments,
+    summarize_resource_refs,
+)
+from app.services.agent_session_service import resolve_agent_session
+from app.services.knowledge_service import KnowledgeService
+
+KNOWLEDGE_HISTORY_LIMIT = 16
+
+
+async def handle_knowledge_agent_chat(
+    session: AsyncSession,
+    branch: AgentBranch,
+    request: AgentChatRequest,
+    model_config: Any | None = None,
+    progress_callback=None,
+) -> AgentChatResponse:
+    """Execute a knowledge-scoped generic assistant turn."""
+
+    del progress_callback
+    if not branch.workspace_id:
+        raise ValueError("knowledge_agent 需要 workspaceId")
+
+    session_context = await resolve_agent_session(
+        session,
+        surface=branch.surface,
+        workflow_id=branch.workflow_id,
+        workspace_id=branch.workspace_id,
+        conversation_id=request.conversation_id,
+        title="知识库助手",
+    )
+    started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
+    attachment_summary = summarize_attachments(request.attachments)
+    resource_summary = summarize_resource_refs(request.resource_refs)
+
+    await session_context.repository.add_message(
+        session_context.conversation,
+        role="user",
+        content=request.prompt,
+        metadata={
+            "source": "knowledge_agent_chat",
+            "attachments": attachment_summary,
+            "resourceRefs": resource_summary,
+        },
+    )
+
+    knowledge_context = await _resolve_knowledge_context(branch.workspace_id, request)
+    history_rows = await session_context.repository.list_messages(
+        session_context.conversation.id,
+        limit=KNOWLEDGE_HISTORY_LIMIT + 1,
+    )
+    history_messages = build_history_messages(history_rows[:-1])
+    messages = _build_knowledge_messages(history_messages, request.prompt, knowledge_context)
+
+    response_text, token_count, model_name = await complete_text_turn(
+        messages=messages,
+        model_config=model_config,
+        mock_text=_build_mock_knowledge_response(request.prompt, knowledge_context),
+    )
+    trace = log_agent_turn_end(
+        branch,
+        session_context.conversation.id,
+        "succeeded",
+        response_text,
+        started_at=started_at,
+        token_count=token_count,
+        extra={
+            "model": model_name,
+            "knowledgeBaseIds": [item["knowledgeBaseId"] for item in knowledge_context],
+            "hitCount": sum(len(item["hits"]) for item in knowledge_context),
+        },
+    )
+
+    await session_context.repository.add_message(
+        session_context.conversation,
+        role="assistant",
+        content=response_text,
+        metadata={
+            "source": "knowledge_agent_chat",
+            "model": model_name,
+            "tokens": token_count,
+            "trace": trace,
+            "attachments": attachment_summary,
+            "resourceRefs": resource_summary,
+            "knowledgeContext": knowledge_context,
+        },
+    )
+
+    return AgentChatResponse(
+        surface=branch.surface,
+        workflowId=branch.workflow_id,
+        workspaceId=branch.workspace_id,
+        conversationId=session_context.conversation.id,
+        content=response_text,
+        status="succeeded",
+        toolCalls=[],
+        workflowDiff={},
+        workflow=None,
+        errors=[],
+    )
+
+
+async def _resolve_knowledge_context(workspace_id: str, request: AgentChatRequest) -> list[dict[str, Any]]:
+    service = KnowledgeService()
+    target_ids = []
+    for ref in request.resource_refs:
+        payload = ref.model_dump(by_alias=True) if hasattr(ref, "model_dump") else ref
+        if str(payload.get("type") or "") == "knowledgebase" and payload.get("id"):
+            target_ids.append(str(payload["id"]))
+    if not target_ids:
+        items, _ = await service.list_kbs(workspace_id, page=1, page_size=3)
+        target_ids = [item.id for item in items[:3]]
+
+    contexts: list[dict[str, Any]] = []
+    for kb_id in target_ids[:3]:
+        try:
+            result = await service.retrieve(
+                kb_id,
+                workspace_id,
+                RetrieveRequest(query=request.prompt, top_k=3, search_method="hybrid_search"),
+            )
+            contexts.append(
+                {
+                    "knowledgeBaseId": kb_id,
+                    "hits": [
+                        {
+                            "documentId": item.document_id,
+                            "documentName": item.document_name,
+                            "score": item.score,
+                            "content": item.content[:1200],
+                        }
+                        for item in result.results
+                    ],
+                }
+            )
+        except Exception as exc:
+            contexts.append(
+                {
+                    "knowledgeBaseId": kb_id,
+                    "hits": [],
+                    "error": str(exc)[:300],
+                }
+            )
+    return contexts
+
+
+def _build_knowledge_messages(history_messages, prompt: str, knowledge_context: list[dict[str, Any]]) -> list[dict[str, str]]:
+    system = (
+        "你是千智知识库助手。\n"
+        "你的职责是基于知识库检索结果回答问题、做摘要和引用整理。\n"
+        "优先依据检索命中内容作答，不要脱离资料臆测。\n"
+        "如果检索结果不足，要明确说明。\n"
+        "输出必须使用中文。"
+    )
+    context_blocks = []
+    for item in knowledge_context:
+        hit_blocks = []
+        for hit in item.get("hits", []):
+            hit_blocks.append(
+                f"文档: {hit.get('documentName') or hit.get('documentId')}\n分数: {hit.get('score')}\n内容: {hit.get('content')}"
+            )
+        context_blocks.append(
+            f"知识库: {item.get('knowledgeBaseId')}\n" + ("\n\n".join(hit_blocks) if hit_blocks else f"错误: {item.get('error') or '无命中'}")
+        )
+    user_content = prompt.strip() + "\n\n" + "\n\n".join(context_blocks)
+    messages: list[dict[str, str]] = [{"role": "system", "content": system}]
+    messages.extend({"role": item.role, "content": item.content} for item in history_messages)
+    messages.append({"role": "user", "content": user_content})
+    return messages
+
+
+def _build_mock_knowledge_response(prompt: str, knowledge_context: list[dict[str, Any]]) -> str:
+    kb_ids = "、".join(item.get("knowledgeBaseId", "") for item in knowledge_context) or "无知识库"
+    hit_count = sum(len(item.get("hits", [])) for item in knowledge_context)
+    return (
+        "## 知识库助手\n\n"
+        f"知识库: {kb_ids}\n"
+        f"命中数: {hit_count}\n\n"
+        f"你的问题: {prompt[:300]}\n\n"
+        "当前已接入真实知识库检索链路，后续继续补引用高亮、结果过滤和 trace 细化。"
+    )

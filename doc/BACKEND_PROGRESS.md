@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-06-29
+更新时间：2026-07-02
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -46,6 +46,42 @@
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
 
 ---
+
+## 2026-07-02 关键同步
+
+### 本轮已落地
+
+- 新增统一 Agent Chat 主入口：`POST /api/v1/agents/chat`
+- 新增通用 Session 解析入口：`backend/app/api/v1/agent_session.py`
+- Agent Chat 主链已拆成 `dispatcher + handler registry`
+- 已接入 `workflow_copilot / workspace_agent / file_agent / knowledge_agent` 四个 surface
+- 会话 scope 已泛化为 `surface / scope_type / scope_id`
+- `file_agent` 已能真实消费附件，`knowledge_agent` 已能真实消费知识库检索
+- workflow run trace 已可落库，并通过 `workflow_trace_service.py` 统一输出 `traceSpans / traceSummary`
+- agent turn 日志已补 `surface / scope / attachments / resourceRefs / model / tokens / durationMs`
+
+### 当前判断
+
+- 工作流 Copilot 主链可用，可进入真实业务试用
+- 通用 Agent 后端已具备首版闭环，但还未达到企业级稳态
+- 最大缺口不在“能不能跑”，而在“长会话治理、可恢复性、统一审计链路”
+
+### 上线试用前仍缺的 P0
+
+- abort / resume / checkpoint 生命周期未统一
+- agent 独立 trace tree 还未像 workflow run 一样完整持久化
+- message governance 还缺快照、脱敏、导出检索
+- 会话相关 Alembic 基线不完整，当前仍偏 `init.sql + 兼容建表`
+- 缺统一错误码和稳定错误响应结构
+- 缺最小集成测试，尤其是 `/agents/chat`、会话、trace、附件解析主链
+
+### 营销自动化场景新增 P0 需求（来自推广方案）
+
+- 需要明确支持“选题采集 -> 脚本生成 -> 成片任务 -> 发布回采 -> 评论私信 -> 留资同步 -> 试用开通 -> 日报周报告警”的全链路编排
+- 外部系统对接必须沉淀成稳定的 `API + Webhook + Callback + Retry + Idempotency` 主链，而不是一次性 demo 集成
+- 不能只依赖 `workflow_runs` 做留痕，必须补业务实体层：选题、脚本、成片任务、发布任务、互动消息、线索、试用开通、报表快照
+- 评论 / 私信 / 企微培育 / 试用开通场景必须可审计、可追踪、可重放，不能是黑盒自动回复
+- 长任务与人工介入必须进入 P0：成片、发布回采、人工校准、人工审核、高意向转人工都属于真实业务刚需
 
 ## 二、P0 需求详表（必须完成才能生产化）
 
@@ -188,6 +224,30 @@
 
 ---
 
+### BP-6A：营销自动化业务实体层 ❌ 未完成
+
+| 子功能 | 状态 | 对标 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 选题实体（topic） | ❌ 未完成 | 营销内容池 | 需要沉淀来源、栏目、痛点、评分、审核状态 |
+| 脚本实体（script） | ❌ 未完成 | 内容生产中台 | 需要沉淀结构化脚本 JSON、校验结果、版本 |
+| 成片任务实体（render task） | ❌ 未完成 | 长任务系统 | 需要沉淀外部渲染任务 ID、状态、回调、重试 |
+| 发布任务实体（publish task） | ❌ 未完成 | 分发中台 | 需要沉淀平台、账号、排期、回采窗口、发布结果 |
+| 互动消息实体（interaction message） | ❌ 未完成 | 消息治理 | 需要沉淀评论/私信原文、意图、回复、trace、人工接管状态 |
+| 线索实体（lead） | ❌ 未完成 | CRM 前置层 | 需要沉淀来源、标签、意向等级、同步状态 |
+| 试用开通实体（trial） | ❌ 未完成 | 用户生命周期 | 需要沉淀开通状态、有效期、行为回流、销售跟进状态 |
+| 报表快照实体（report snapshot） | ❌ 未完成 | 运营复盘 | 需要沉淀日报/周报/告警快照，支持回放和导出 |
+
+**剩余工作**：
+
+| 子功能 | 状态 | 优先级 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 统一营销业务数据模型 | 未完成 | P0 | 至少补 topic/script/render_task/publish_task/interaction/lead/trial/report_snapshot |
+| 业务实体 Repository | 未完成 | P0 | 不能全部堆在 workflow run metadata |
+| 业务实体与 workflow run 关联 | 未完成 | P0 | 需要 run_id、trace_id、external_task_id 级关联 |
+| init.sql / migration 补齐 | 未完成 | P0 | 新表必须同步 `backend/sql/init.sql` 与 Alembic |
+
+---
+
 ### BP-7：节点运行时与 NodeRegistry 🔄 部分完成
 
 | 子功能 | 状态 | 对标 | 说明 |
@@ -264,6 +324,7 @@
 | Agent token / 上下文预算日志 | ✅ 已完成 | observability | 每轮 step 记录估算输入 token、真实 usage、finishReason、上下文窗口和输出预算风险 |
 | 编辑流前端专用 stream 端点 | ✅ 已完成 | Sim stream proxy | `POST /workflows/{workflow_id}/copilot/edit/stream` + Next.js 专用 streaming proxy |
 | Copilot 监督与自动重试 | ✅ 已完成 | post-tool verification | 无 tool/no diff/未进入 workflow 链路时自动 retry 1 次，避免自然语言假成功 |
+| 运行日志 Trace 出参 | ✅ 已完成 | Sim Logs Trace（首版） | `workflow runs` / `run detail` 已返回 `traceSpans` + `traceSummary`，前端日志侧边栏可展示树形 trace；现已落库到 `workflow_runs.trace_spans / trace_summary` |
 
 **剩余工作**：
 
@@ -275,6 +336,30 @@
 | Copilot 消息持久化 | 部分完成 | P0 | messages 已支持读取/写入与前端回放，待补 summary、checkpoint、memory 压缩 |
 | “新对话”会话/消息模型 | ✅ 已完成 | P0 | `conversations` / `conversation_messages` 已通过 repository 自建表并提供 API |
 | 会话上下文与工作流变更记录 | 部分完成 | P0 | 已记录 workflowId、toolCalls、workflowDiff、status/supervision；确认/拒绝结果待补 |
+| 运行日志 Trace 深度对齐 | 部分完成 | P0 | 当前已提供可视化 `traceSpans` 出参并接前端日志面板；仍待补真正持久化的 iteration trace、消息治理快照、PII 脱敏、导出/检索能力 |
+
+**Trace 首版说明（更新于 2026-07-01）**
+
+- `GET /api/v1/workflows/{workflow_id}/runs` 与 `GET /api/v1/workflows/runs/{run_id}/steps` 已返回 `traceSpans`、`traceSummary`。
+- 当前 `traceSpans` 已持久化到数据库，字段为：
+  - `workflow_runs.trace_spans`
+  - `workflow_runs.trace_summary`
+- 首版 `traceSpans` 仍为**推导后持久化**：
+  - 根 span 为 `Workflow Execution`
+  - 子 span 来自 `workflow steps`
+  - `agent` 节点会继续展开 model/tool 子 span，并尽量递归展开子 agent 内部 `toolCalls`
+- 该方案优点是能立即打通企业侧日志检索和前端 trace 面板；限制是生成时机仍依赖运行结果汇总，还不是原生事件流逐条落库。
+
+**Trace 后续继续对接项**
+
+- AgentRuntime 每轮 `model_step_started/completed`、`finishReason`、`tokenBudget`、消息治理结果单独落库，而不是仅从最终 `steps` 推导。
+- workflow stream / copilot stream 的 progress event 统一沉淀成同一份 trace schema，避免“前端实时看到、历史日志看不到”。
+- trace 增加消息治理快照：
+  - 原始 messages 数
+  - 归一化后 messages
+  - 被丢弃/合并的 system 消息摘要
+- trace 增加 PII 脱敏与导出策略，避免企业日志直接暴露敏感输入/输出。
+- agent 独立运行（非 workflow node）补齐结构化 trace，目前前端只展示 run 概览，还没有 trace tree。
 
 ---
 
@@ -288,9 +373,13 @@
 | BP-12 | 用户认证与租户 | 未完成 | Dify tenant/workspace | 登录、workspace、权限 |
 | BP-13 | Celery 异步执行 | 未完成 | Dify task queue | 长任务 worker 化 |
 | BP-14 | SSE/轮询状态推送 | 部分完成 | streaming events | 工作流执行 SSE + Copilot generate/edit SSE 已有，统一事件总线和持久化 trace 待补 |
+| BP-18 | 运行日志 Trace 持久化与审计 | 部分完成 | Sim execution logging | 已接首版 trace API / 前端展示，`workflow_runs` 已持久化 `trace_spans / trace_summary`；细粒度 iteration trace、消息治理快照、独立 trace store、PII 脱敏与导出仍待补 |
 | BP-15 | API 契约统一 | 部分完成 | typed API | camelCase、错误结构 |
 | BP-16 | Alembic 完整迁移 | 部分完成 | migration | 需要 baseline |
 | BP-17 | 多轮任务会话 | 部分完成 | Dify/Sim conversation | 会话/消息 API、默认会话、新对话、历史加载、上下文注入已完成；summary/checkpoint/确认流待补 |
+| BP-19 | 通用 Agent Session / Lifecycle 入口 | 部分完成 | Sim mothership/copilot lifecycle | 已补 `/agents/sessions`、`/agents/chat`、`agent_branch_resolver`、`agent_session_service`、`agent_chat_service`，且 workflow generate/edit/edit-stream 已转为兼容 facade；仍待 workspace/file/knowledge branch、统一 abort/resume、完整 lifecycle trace |
+| BP-20 | 营销自动化长任务与外部回调编排 | 未完成 | 渲染/发布/试用任务系统 | 需要统一 callback 接入、状态机、幂等、补偿、人工挂起恢复 |
+| BP-21 | 营销自动化场景模板与字段协议 | 部分完成 | 内容运营模板库 | 需要把 F1-F7 场景沉淀成可复用模板和稳定 schema |
 
 ---
 
@@ -303,7 +392,8 @@
 | `backend/app/api/v1/workflow.py` | ✅ 已完成 | 工作流列表、详情、生成、保存、运行、运行历史 |
 | `backend/app/api/v1/workflow_stream.py` | ✅ 已完成 | 工作流 SSE 流式执行（含 token/step metadata） |
 | `backend/app/api/v1/model.py` | ✅ 已完成 | 模型配置读取、保存、测试连接 |
-| `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent 列表和运行原型 |
+| `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent 列表、runtime 原型、通用 `POST /agents/chat` |
+| `backend/app/api/v1/agent_session.py` | ✅ 已完成 | 通用 agent session resolve API（Phase 1） |
 | `backend/app/api/v1/conversation.py` | ✅ 已完成 | 工作流级会话列表 / 默认会话 / 新会话 / 消息历史 |
 | `backend/app/api/v1/workflow_generate_stream.py` | ✅ 已完成 | 工作流生成 SSE + 工作流编辑 SSE |
 
@@ -315,6 +405,13 @@
 | `backend/app/services/model_service.py` | ✅ 已完成 | 模型配置与测试连接 |
 | `backend/app/services/agent_service.py` | 🔄 部分完成 | Agent 原型服务 |
 | `backend/app/services/copilot_service.py` | ✅ 已完成 | Copilot 编辑编排、历史消息注入、监督与自动重试 |
+| `backend/app/services/copilot/session_service.py` | ✅ 已完成 | Workflow Copilot 会话解析与历史消息投影 |
+| `backend/app/services/copilot/runtime_service.py` | ✅ 已完成 | Workflow Copilot 对 AgentRuntime 的薄封装 |
+| `backend/app/services/copilot/supervision_service.py` | ✅ 已完成 | Workflow diff 收集、验收与自动重试判断 |
+| `backend/app/services/copilot/response_service.py` | ✅ 已完成 | Workflow Copilot assistant 内容整形 |
+| `backend/app/services/agent_branch_resolver.py` | ✅ 已完成 | 通用 agent branch resolver 骨架（Phase 1：workflow_copilot） |
+| `backend/app/services/agent_session_service.py` | ✅ 已完成 | 通用 agent session resolver 骨架（Phase 1：复用 conversations） |
+| `backend/app/services/agent_chat_service.py` | ✅ 已完成 | 通用 agent chat 主链（Phase 1：workflow_copilot 已接入） |
 | `backend/app/services/object_storage_service.py` | ✅ 已完成 | MinIO 对象存储（上传/下载/删除/预签名 + 重试 3 次） |
 | `backend/app/services/knowledge_service.py` | ✅ 已完成 | 知识库 CRUD + 文档上传 + 语义搜索 |
 
@@ -493,6 +590,9 @@
 | 前后端节点 schema 未统一 | 中 | 节点库和后端 handler 存在漂移风险 |
 | Repository 集成测试缺失 | 中 | DB 写入可靠性依赖手测 |
 | API 文档缺少业务示例 | 低 | OpenAPI 有基础 schema，缺真实业务样例 |
+| 缺营销业务实体层 | 高 | 当前更多是通用 workflow 数据，没有选题/脚本/线索/试用等标准实体 |
+| 缺统一 callback / task state 体系 | 高 | 成片、发布、试用开通都需要生产级长任务机制 |
+| 审计链路未贯通到营销闭环 | 高 | 评论私信、留资、试用、告警链路还缺企业级回查能力 |
 
 ---
 
@@ -533,6 +633,16 @@
 ---
 
 ## 本轮进度记录
+
+### 2026-07-01 Agent 通用入口继续对齐 Sim
+
+- **前端无感兼容**：保留 `POST /api/v1/workflows/generate/stream`、`POST /api/v1/workflows/{workflow_id}/copilot/edit`、`POST /api/v1/workflows/{workflow_id}/copilot/edit/stream` 三条既有工作流入口，继续作为兼容 facade，不要求前端调整用户习惯。
+- **通用入口主链**：新增 `/api/v1/agents/chat` 作为统一 agent chat 入口，工作流 copilot 已通过该主链执行。
+- **Dispatcher + Handler Registry**：`backend/app/services/agent_chat_service.py` 已改为 branch dispatcher，`backend/app/services/agent_chat_handlers/workflow_copilot_handler.py` 承载 `workflow_copilot` 分支逻辑，后续可继续挂 `workspace_agent`、`file_agent`、`knowledge_agent`。
+- **workspace_agent 首版闭环**：已新增 `backend/app/services/agent_chat_handlers/workspace_agent_handler.py`，工作区级通用对话可通过 `/api/v1/agents/chat` + `surface=workspace_agent` 走通；会话 scope 同步泛化到 `surface/scope_type/scope_id`。
+- **file_agent / knowledge_agent 首版闭环**：已新增 `file_agent_handler.py` 与 `knowledge_agent_handler.py`；`file_agent` 真实解析上传附件，`knowledge_agent` 真实调用知识库检索。
+- **日志补强**：agent turn 已补 `surface/scope/attachments/resourceRefs/model/tokens/durationMs` 级别日志，并同步落到 conversation message metadata，便于后续排错和运维追踪。
+- **当前仍未完全对齐 Sim 的部分**：缺统一 abort/resume/checkpoint lifecycle、跨 surface 的统一持久化 trace tree、消息治理快照/PII 脱敏/导出检索、前端级 workspace 通用 chat 体验整合。
 
 ### 2026-06-25 API/HTTP 节点对齐
 

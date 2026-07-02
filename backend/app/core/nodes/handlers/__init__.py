@@ -33,6 +33,7 @@ from app.core.nodes.handlers._stubs import (
     FileSearchNodeHandler, WeatherNodeHandler,
     HumanInTheLoopNodeHandler, TtsNodeHandler,
 )
+from app.core.nodes.handlers._file_parser import FileParserNodeHandler
 
 __all__ = [
     "BaseNodeHandler", "StaticMessageNodeHandler",
@@ -52,4 +53,5 @@ __all__ = [
     "JsonNodeHandler", "ListNodeHandler", "SubflowNodeHandler",
     "FileSearchNodeHandler", "WeatherNodeHandler",
     "HumanInTheLoopNodeHandler", "TtsNodeHandler",
+    "FileParserNodeHandler",
 ]

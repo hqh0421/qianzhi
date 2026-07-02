@@ -18,6 +18,7 @@ import {
   Search,
   Settings,
   Table2,
+  Trash2,
   Wrench
 } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvas'
@@ -29,6 +30,8 @@ import { createConversation, fetchConversationMessages, getOrCreateDefaultConver
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
 import { useGenerateStream } from '@/hooks/use-generate-stream'
+import { type AgentResourceRef, type AgentSurface } from '@/hooks/use-agent-chat'
+import { useAgentChatStream } from '@/hooks/use-agent-chat-stream'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
@@ -44,6 +47,7 @@ import { CanvasToolbar, useAutoSave, notifySaveStatus } from '@/components/workf
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
+import type { UploadedFile } from '@/hooks/use-file-upload'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs' | 'chat'
@@ -103,7 +107,12 @@ function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record
   if (!starterVariables.length) return {}
   const next: Record<string, string> = {}
   for (const item of starterVariables) {
-    next[item.id] = current[item.id] ?? item.defaultValue ?? ''
+    // 如果是文件类型且 defaultValue 有值，优先使用 defaultValue（支持重新上传）
+    if (item.type === 'file' && item.defaultValue) {
+      next[item.id] = item.defaultValue
+    } else {
+      next[item.id] = current[item.id] ?? item.defaultValue ?? ''
+    }
   }
   return next
 }
@@ -130,18 +139,16 @@ function normalizeBlockType(type: string) {
   return type === 'input' ? 'start' : type
 }
 
-function toCanvasSnapshot(workflow: WorkflowDefinition, lastRunPath?: Map<string, string>, isRunning = false) {
+function toCanvasSnapshot(workflow: WorkflowDefinition, lastRunPath?: Map<string, string>) {
   const nodes: Node[] = workflow.nodes.map((node) => {
     const blockType = normalizeBlockType(node.type)
     const block = getBlock(blockType)
     const lastStatus = lastRunPath?.get(node.id)
     let stepStatus: 'succeeded' | 'failed' | 'running' | null = null
-    if (lastRunPath && lastRunPath.size > 0) {
+    if (lastRunPath) {
       if (lastStatus === 'running') stepStatus = 'running'
       else if (lastStatus === 'success') stepStatus = 'succeeded'
       else if (lastStatus === 'error') stepStatus = 'failed'
-    } else if (isRunning) {
-      stepStatus = 'running'
     }
     return {
       id: node.id,
@@ -198,6 +205,11 @@ export default function HomePage() {
   const [showFloatingPalette, setShowFloatingPalette] = useState(false)
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
+  // ── Sidebar conversation history ──
+  const [sidebarConversations, setSidebarConversations] = useState<Array<{ id: string; title: string; surface: string; createdAt: string; updatedAt: string }>>([])
+  const [sidebarConversationsLoading, setSidebarConversationsLoading] = useState(false)
+  const currentConversationId = useConversationStore((s) => s.conversationId)
+
   // ── Workflow canvas store ──
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
@@ -231,9 +243,10 @@ export default function HomePage() {
     runSelectedNode: execRunSelectedNode,
   } = useExecutionStore()
 
-  // ── SSE 流式执行（对齐 Sim useExecutionStream） ──
+  // ── SSE 流式执行 ──
   const { execute: executeStream } = useWorkflowStream()
-  const { generate: generateStream } = useGenerateStream()
+  const { generate: generateStream, cancel: cancelGenerateStream } = useGenerateStream()
+  const { send: agentChatSend, cancel: cancelAgentChat } = useAgentChatStream()
 
   // ── Local state (kept in page.tsx) ──
   const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
@@ -257,6 +270,7 @@ export default function HomePage() {
 
   // ── canvas 同步时间戳：加载/生成/切换工作流后 3 秒内跳过 auto-save ──
   const lastSyncTimeRef = useRef(0)
+  const skipConversationLoadRef = useRef(false)
 
   // ── 节点复制粘贴剪贴板 ──
   const clipboardRef = useRef<Array<{ blockType: string; name: string; subBlockValues: Record<string, unknown> }>>([])
@@ -281,6 +295,11 @@ export default function HomePage() {
     localStorage.setItem('qianzhi_activeModule', activeModule)
   }, [activeModule, hydrated])
 
+  // 切换到对话模块时加载侧边栏对话历史
+  useEffect(() => {
+    if (activeModule === 'chat') void loadSidebarConversations()
+  }, [activeModule])
+
   useEffect(() => {
     if (workflow?.id) {
       localStorage.setItem('qianzhi_workflowId', workflow.id)
@@ -291,6 +310,14 @@ export default function HomePage() {
     let cancelled = false
 
     async function loadConversationContext() {
+      // 刚发送完消息触发了 workflow 变化，跳过本次加载避免重复
+      // skipConversationLoadRef 在 React 18 StrictMode 双重触发下会被第一次消费掉，
+      // 因此额外检查 isGenerating：正在对话时不覆盖内存中的消息
+      if (skipConversationLoadRef.current) {
+        skipConversationLoadRef.current = false
+        return
+      }
+      if (useConversationStore.getState().isGenerating) return
       const conversation = useConversationStore.getState()
       if (!workflow?.id) {
         conversation.setWorkflowContext(null, null)
@@ -299,35 +326,43 @@ export default function HomePage() {
       }
 
       conversation.setWorkflowContext(workflow.id, null)
+      const storageKey = getConversationStorageKey(workflow.id)
+
+      // 尝试从缓存的 conversationId 加载历史消息
+      const savedConversationId = localStorage.getItem(storageKey)
+      if (savedConversationId) {
+        try {
+          const history = await fetchConversationMessages(savedConversationId, 50)
+          if (cancelled) return
+          const nextConversation = useConversationStore.getState()
+          nextConversation.setWorkflowContext(workflow.id, savedConversationId)
+          nextConversation.replaceMessages(toConversationStoreMessages(history))
+          return
+        } catch (cachedErr) {
+          // 缓存的 conversationId 已失效，清除后走 fallback
+          const msg = cachedErr instanceof Error ? cachedErr.message : String(cachedErr)
+          console.warn('[loadConversationContext] 缓存会话加载失败，清除并重建:', msg)
+          localStorage.removeItem(storageKey)
+        }
+      }
+
+      // 没有缓存或缓存失效：创建/获取默认会话
       try {
-        const savedConversationId = localStorage.getItem(getConversationStorageKey(workflow.id))
-        const conversationRecord = savedConversationId
-          ? { id: savedConversationId }
-          : await getOrCreateDefaultConversation(workflow.id)
+        const record = await getOrCreateDefaultConversation(workflow.id)
         if (cancelled) return
-        const history = await fetchConversationMessages(conversationRecord.id, 50)
+        const history = await fetchConversationMessages(record.id, 50)
         if (cancelled) return
         const nextConversation = useConversationStore.getState()
-        nextConversation.setWorkflowContext(workflow.id, conversationRecord.id)
+        nextConversation.setWorkflowContext(workflow.id, record.id)
         nextConversation.replaceMessages(toConversationStoreMessages(history))
-        localStorage.setItem(getConversationStorageKey(workflow.id), conversationRecord.id)
-      } catch (error) {
+        localStorage.setItem(storageKey, record.id)
+      } catch (err) {
         if (cancelled) return
-        try {
-          const fallback = await getOrCreateDefaultConversation(workflow.id)
-          if (cancelled) return
-          const history = await fetchConversationMessages(fallback.id, 50)
-          if (cancelled) return
-          const nextConversation = useConversationStore.getState()
-          nextConversation.setWorkflowContext(workflow.id, fallback.id)
-          nextConversation.replaceMessages(toConversationStoreMessages(history))
-          localStorage.setItem(getConversationStorageKey(workflow.id), fallback.id)
-        } catch (fallbackError) {
-          console.error('加载工作流会话失败', error, fallbackError)
-          const nextConversation = useConversationStore.getState()
-          nextConversation.setWorkflowContext(workflow.id, null)
-          nextConversation.replaceMessages([])
-        }
+        const msg = err instanceof Error ? err.message : String(err)
+        console.error('[loadConversationContext] 会话加载失败:', msg)
+        const nextConversation = useConversationStore.getState()
+        nextConversation.setWorkflowContext(workflow.id, null)
+        nextConversation.replaceMessages([])
       }
     }
 
@@ -357,10 +392,7 @@ export default function HomePage() {
       return
     }
 
-    // 如果正在运行，所有节点显示 running
-    const isRunning = isRunningWorkflow || isRunningNode
-
-    const { nodes, edges } = toCanvasSnapshot(workflow, lastRunPath, isRunning)
+    const { nodes, edges } = toCanvasSnapshot(workflow, lastRunPath)
 
     // 比较新旧节点，仅在内容真正变化时才调用 loadFromSnapshot（避免 auto-save 触发清空 undo 栈）
     const currentNodes = useWorkflowStore.getState().nodes
@@ -399,7 +431,7 @@ export default function HomePage() {
     if (nodesChanged || edgesChanged) {
       loadFromSnapshot(nodes, edges)
     }
-  }, [loadFromSnapshot, setWorkflowName, workflow, isRunningWorkflow, isRunningNode, lastRunPath])
+  }, [loadFromSnapshot, setWorkflowName, workflow, lastRunPath])
 
   useEffect(() => {
     if (!workflow || !autoSave) return
@@ -491,7 +523,7 @@ export default function HomePage() {
     setWorkflow(workflow || loaded[0])
   }
 
-  async function generateWorkflow(event?: FormEvent<HTMLFormElement>) {
+  async function generateWorkflow(event?: FormEvent<HTMLFormElement>, attachments?: UploadedFile[]) {
     event?.preventDefault()
     if (!workflowPrompt.trim() || isGeneratingWorkflow) return
     const prompt = workflowPrompt.trim()
@@ -543,6 +575,7 @@ export default function HomePage() {
         await generateStream(prompt, {
           onWorkflow: (updatedWorkflow, _generationTime, meta) => {
             editMeta = { ...editMeta, ...meta }
+            skipConversationLoadRef.current = true
             setWorkflow(updatedWorkflow)
             setWorkflows((c) => [updatedWorkflow, ...c.filter((i) => i.id !== updatedWorkflow.id)])
             const snapshot = toCanvasSnapshot(updatedWorkflow)
@@ -567,14 +600,16 @@ export default function HomePage() {
               workflowDiff: editMeta.workflowDiff,
               metadata: { mode: 'edit', status: editMeta.status || 'succeeded' },
             }
+            // 先清除生成状态（隐藏 LiveGenerationMessage），再更新消息（添加 toolCalls）
+            // 避免 ToolTimeline 和 LiveGenerationMessage 同时渲染导致工具调用显示两次
+            conversation.setGenerating(false)
+            conversation.clearGenerationSteps()
+            setIsGeneratingWorkflow(false)
             if (!assistantStarted) {
               conversation.addAssistantMessage('已完成本轮修改。', assistantMeta)
             } else {
               conversation.updateLastAssistantMessage(streamedText || '已完成本轮修改。', assistantMeta)
             }
-            conversation.setGenerating(false)
-            conversation.clearGenerationSteps()
-            setIsGeneratingWorkflow(false)
           },
           onError: (err) => {
             setWorkflowError(err)
@@ -602,9 +637,14 @@ export default function HomePage() {
           await saveWorkflowState({ throwOnError: true })
         }
         let streamedText = ''
+        let assistantStarted = false
         await generateStream(prompt, {
           onWorkflow: (wf) => {
+            if (assistantStarted) return
+            assistantStarted = true
             // 先添加空的 assistant 消息，后续 chunk 逐块更新
+            skipConversationLoadRef.current = true
+            setWorkflow(wf)
             conversation.addAssistantMessage('')
             setTimeout(() => setActiveModule('workflow'), 300)
           },
@@ -641,6 +681,15 @@ export default function HomePage() {
     }
   }
 
+  function cancelWorkflowGeneration() {
+    cancelGenerateStream()
+    setIsGeneratingWorkflow(false)
+    const conversation = useConversationStore.getState()
+    conversation.setGenerating(false)
+    conversation.clearGenerationSteps()
+    setWorkflowError('已中止本次回答')
+  }
+
   async function newConversation() {
     if (!workflow?.id) {
       useConversationStore.getState().clear()
@@ -662,28 +711,118 @@ export default function HomePage() {
     }
   }
 
-  function newChat() {
-    useConversationStore.getState().clear()
-    setActiveModule('chat')
+  // ── Sidebar conversation history ──
+  async function loadSidebarConversations() {
+    setSidebarConversationsLoading(true)
+    try {
+      const data = await apiGet<{ conversations: Array<{ id: string; title: string; surface: string; createdAt: string; updatedAt: string }> }>(
+        '/conversations/conversations?surface=workspace_agent&limit=30',
+      )
+      setSidebarConversations(data.conversations || [])
+    } catch {
+      setSidebarConversations([])
+    } finally {
+      setSidebarConversationsLoading(false)
+    }
   }
 
-  async function handleChatSend(prompt: string) {
+  async function deleteSidebarConversation(convId: string) {
+    try {
+      await apiDelete(`/conversations/conversations/${convId}`)
+      setSidebarConversations((prev) => prev.filter((c) => c.id !== convId))
+      // 如果删除的是当前对话，清空聊天
+      const current = useConversationStore.getState()
+      if (current.conversationId === convId) {
+        current.clear()
+      }
+    } catch { /* 删除失败不阻断 */ }
+  }
+
+  function selectSidebarConversation(conv: { id: string; surface: string }) {
+    useConversationStore.getState().setWorkflowContext(null, conv.id)
+    setActiveModule('chat')
+    void (async () => {
+      try {
+        const data = await apiGet<{ messages: Array<{ id: string; role: string; content: string; toolCalls?: unknown[]; workflowDiff?: unknown; metadata?: Record<string, unknown>; createdAt?: string }> }>(
+          `/conversations/conversations/${conv.id}/messages`,
+        )
+        useConversationStore.getState().replaceMessages(
+          (data.messages || [])
+            .filter((m) => m.role === 'user' || m.role === 'assistant')
+            .map((m) => ({
+              id: m.id,
+              role: m.role as 'user' | 'assistant',
+              content: m.content || '',
+              timestamp: m.createdAt ? new Date(m.createdAt).getTime() : Date.now(),
+              toolCalls: (m.toolCalls as any[]) || [],
+              workflowDiff: (m.workflowDiff as any) || undefined,
+              metadata: m.metadata || {},
+            })),
+        )
+      } catch {
+        useConversationStore.getState().replaceMessages([])
+      }
+    })()
+  }
+
+  async function newChat() {
+    setActiveModule('chat')
+    const store = useConversationStore.getState()
+    store.clear()
+    try {
+      const data = await apiPost<{ conversation: { id: string } }>('/conversations/conversations', {
+        surface: 'workspace_agent',
+        scopeType: 'workspace',
+        scopeId: 'default',
+        workspaceId: 'default',
+        title: `新对话 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`,
+      })
+      if (data.conversation?.id) {
+        store.setWorkflowContext(null, data.conversation.id)
+        void loadSidebarConversations()
+      }
+    } catch {
+      store.setWorkflowContext(null, null)
+    }
+  }
+
+  async function handleChatSend(prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface: AgentSurface = 'workspace_agent') {
     const conversation = useConversationStore.getState()
     conversation.addUserMessage(prompt)
     conversation.setGenerating(true)
     setWorkflowError('')
     setWorkflowPrompt('')
+    conversation.addAssistantMessage('')
     let streamedText = ''
-    await generateStream(prompt, {
-      onWorkflow: () => {
-        conversation.addAssistantMessage('')
-        setTimeout(() => setActiveModule('workflow'), 300)
-      },
+
+    agentChatSend({
+      surface,
+      prompt,
+      workspaceId: 'default',
+      conversationId: conversation.conversationId,
+      attachments: attachments?.map((f) => ({ id: f.id, url: f.url, name: f.name, size: f.size, contentType: f.contentType })),
+      resourceRefs,
+    }, {
       onChunk: (text) => {
         streamedText += text
         conversation.updateLastAssistantMessage(streamedText)
       },
-      onDone: () => {
+      onDone: (meta) => {
+        if (meta?.conversationId) {
+          conversation.setWorkflowContext(null, meta.conversationId)
+          void loadSidebarConversations()
+        }
+        conversation.updateLastAssistantMessage(streamedText || '回复为空', {
+          toolCalls: meta?.toolCalls as any,
+          workflowDiff: meta?.workflowDiff as any,
+        })
+        if (meta?.workflow) {
+          const wf = meta.workflow as unknown as WorkflowDefinition
+          skipConversationLoadRef.current = true
+          setWorkflow(wf)
+          setWorkflows((current) => [wf, ...current.filter((item) => item.id !== wf.id)])
+          setTimeout(() => setActiveModule('workflow'), 300)
+        }
         conversation.setGenerating(false)
         conversation.clearGenerationSteps()
       },
@@ -905,7 +1044,29 @@ export default function HomePage() {
           <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
         </nav>
 
-        <div className="sidebarGroup"><span>协作</span><button title="对话记录" type="button"><MessageSquare size={17} /><span>对话记录</span></button><p>暂无团队会话</p></div>
+        <div className="sidebarGroup sidebarConversationsGroup">
+          <div className="groupHeader">
+            <span>对话记录</span>
+            <button onClick={newChat} title="新对话" type="button"><Plus size={15} /></button>
+          </div>
+          {sidebarConversationsLoading && sidebarConversations.length === 0 && (
+            <p>加载中...</p>
+          )}
+          {!sidebarConversationsLoading && sidebarConversations.length === 0 && (
+            <p>暂无对话记录</p>
+          )}
+          {sidebarConversations.map((conv) => (
+            <div className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}`} key={conv.id}>
+              <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={conv.title} type="button">
+                <MessageSquare size={14} className="sidebarConversationIcon" />
+                <span className="sidebarConversationTitle">{conv.title || '未命名对话'}</span>
+              </button>
+              <button className="sidebarConversationDelete" onClick={(e) => { e.stopPropagation(); deleteSidebarConversation(conv.id) }} title="删除" type="button">
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+        </div>
 
         <div className="sidebarGroup">
           <span>资源</span>
@@ -992,8 +1153,10 @@ export default function HomePage() {
               onRunSelectedNode={runSelectedNode}
               onRunWorkflow={runWorkflow}
               onGenerateWorkflow={generateWorkflow}
+              onCancelGeneration={cancelWorkflowGeneration}
               onWorkflowPromptChange={setWorkflowPrompt}
               onNewConversation={newConversation}
+              workflows={workflows}
             />
           )}
         </div>
@@ -1001,7 +1164,22 @@ export default function HomePage() {
 
       {activeModule === 'chat' && (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-          <ChatView onSend={handleChatSend} isGenerating={isGeneratingWorkflow} />
+          <ChatView
+            onSend={handleChatSend}
+            isGenerating={isGeneratingWorkflow}
+            onCancel={() => {
+              cancelAgentChat()
+              setIsGeneratingWorkflow(false)
+              const conversation = useConversationStore.getState()
+              conversation.setGenerating(false)
+              conversation.clearGenerationSteps()
+            }}
+            workflows={workflows}
+            onSelectWorkflow={(wf) => {
+              setWorkflow(wf)
+              setActiveModule('workflow')
+            }}
+          />
         </div>
       )}
 

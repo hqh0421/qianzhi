@@ -68,13 +68,18 @@ class LlmNodeHandler(BaseNodeHandler):
 
     def _build_messages(self, config, context, upstream):
         messages = []
+        rendered_system = ""
         system_prompt = config.get("systemPrompt")
         if system_prompt:
-            messages.insert(0, {"role": "system", "content": render_template(str(system_prompt), context.user_input, context.step_outputs, context.variables)})
+            rendered_system = render_template(str(system_prompt), context.user_input, context.step_outputs, context.variables)
+            messages.insert(0, {"role": "system", "content": rendered_system})
         context_text = self._resolve_context_text(config, context)
         user_parts = [f"用户输入：{context.user_input}"]
         if upstream:
             user_parts.append(f"上游输出：\n{upstream}")
+        # 避免上下文内容重复：如果 system prompt 已包含相同内容则跳过
+        if context_text and rendered_system and context_text[:80] in rendered_system:
+            context_text = ""
         if context_text:
             user_parts.append(f"上下文：\n{context_text}")
         if not messages:

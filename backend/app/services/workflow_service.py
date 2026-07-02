@@ -1,6 +1,6 @@
 """工作流服务：自然语言生成工作流、执行节点。
 
-系统提示词参考 Sim block registry + Dify node catalog + n8n core nodes。
+
 """
 
 import asyncio
@@ -21,17 +21,35 @@ from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
 from app.repositories.conversation_repository import ConversationRepository
+from app.services.workflow_trace_service import build_run_trace_payload
 
 logger = get_logger("service.workflow")
 MAX_WORKFLOW_EDGE_ID_LENGTH = 36
-DEFAULT_NODE_TIMEOUT_SECONDS = 30
+DEFAULT_NODE_TIMEOUT_SECONDS = 120
 MIN_NODE_TIMEOUT_SECONDS = 1
-MAX_NODE_TIMEOUT_SECONDS = 180
+MAX_NODE_TIMEOUT_SECONDS = 1800
 DEFAULT_NODE_RETRY_DELAY_MS = 300
 MAX_NODE_RETRY_COUNT = 3
 MAX_NODE_RETRY_DELAY_MS = 5000
 IDEMPOTENCY_CACHE_TTL_SECONDS = 300
 MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
+
+# 按节点类型分级的默认超时（参考 Sim 的 plan-based timeout 思路）
+# AI 类节点调用外部 LLM API，延迟不可控，需要更宽松的超时
+_NODE_TYPE_TIMEOUT_SECONDS: dict[str, int] = {
+    "llm": 600,
+    "agent": 600,
+    "router": 300,
+    "translate": 300,
+    "evaluator": 300,
+    "search": 180,
+    "knowledge": 180,
+    "code": 120,
+    "api": 180,
+    "wait": 600,
+    "loop": 600,
+    "iteration": 600,
+}
 
 
 class WorkflowConcurrencyLimitError(RuntimeError):
@@ -42,6 +60,12 @@ class WorkflowConcurrencyLimitError(RuntimeError):
 
 
 def _node_timeout_seconds(node: dict) -> float:
+    """获取节点超时秒数。
+
+    优先级：节点配置 > 节点类型默认值 > 全局默认值。
+    按节点类型动态调整：AI 类节点（LLM/Agent 等）300s，
+    网络类节点（API/Search/Knowledge）60s，其余 30s。
+    """
     config = node.get("config") or {}
     raw_timeout = (
         config.get("timeoutSeconds")
@@ -49,13 +73,15 @@ def _node_timeout_seconds(node: dict) -> float:
         or config.get("timeoutSec")
         or node.get("timeoutSeconds")
     )
-    if raw_timeout in (None, ""):
-        return DEFAULT_NODE_TIMEOUT_SECONDS
-    try:
-        value = float(raw_timeout)
-    except (TypeError, ValueError):
-        return DEFAULT_NODE_TIMEOUT_SECONDS
-    return min(MAX_NODE_TIMEOUT_SECONDS, max(MIN_NODE_TIMEOUT_SECONDS, value))
+    if raw_timeout not in (None, ""):
+        try:
+            value = float(raw_timeout)
+            return min(MAX_NODE_TIMEOUT_SECONDS, max(MIN_NODE_TIMEOUT_SECONDS, value))
+        except (TypeError, ValueError):
+            pass
+
+    node_type = (node.get("type") or "").strip()
+    return _NODE_TYPE_TIMEOUT_SECONDS.get(node_type, DEFAULT_NODE_TIMEOUT_SECONDS)
 
 
 def _format_timeout_seconds(timeout_seconds: float) -> str:
@@ -414,19 +440,26 @@ async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: 
     rows = await repo.list_by_workflow(workflow_id, limit=limit)
     return [
         {
-            "id": row.id,
-            "workflowId": row.workflow_id,
-            "workflowName": row.workflow_name,
-            "input": row.input,
-            "output": row.output,
-            "status": row.status,
-            "steps": row.steps or [],
-            "currentStep": _infer_current_step(row.steps or []),
-            "progress": _calculate_run_progress(row.steps or []),
-            "model": row.model,
-            "tokens": row.tokens,
-            "durationMs": row.duration_ms,
-            "createdAt": row.created_at.isoformat() if row.created_at else "",
+            **{
+                "id": row.id,
+                "workflowId": row.workflow_id,
+                "workflowName": row.workflow_name,
+                "input": row.input,
+                "output": row.output,
+                "status": row.status,
+                "steps": row.steps or [],
+                "currentStep": _infer_current_step(row.steps or []),
+                "progress": _calculate_run_progress(row.steps or []),
+                "model": row.model,
+                "tokens": row.tokens,
+                "durationMs": row.duration_ms,
+                "createdAt": row.created_at.isoformat() if row.created_at else "",
+            },
+            **(
+                {"traceSpans": row.trace_spans or [], "traceSummary": row.trace_summary or {}}
+                if (row.trace_spans or row.trace_summary)
+                else build_run_trace_payload(row.steps or [], row.input, row.output, row.status, row.duration_ms, row.model, row.tokens)
+            ),
         }
         for row in rows
     ]
@@ -438,45 +471,53 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict 
     if not run:
         return None
     steps = await repo.list_steps(run_id)
+    trace_steps = [
+        {
+            "id": step.id,
+            "runId": step.run_id,
+            "workflowId": step.workflow_id,
+            "nodeId": step.node_id,
+            "title": step.node_title,
+            "type": step.node_type,
+            "status": step.status,
+            "input": step.input,
+            "output": step.output,
+            "error": step.error,
+            "durationMs": step.duration_ms,
+            "data": step.data or {},
+            "inputs": (step.data or {}).get("inputs", {}),
+            "outputs": (step.data or {}).get("outputs", {"output": step.output}),
+            "tokens": _coerce_int((step.data or {}).get("tokens", 0)),
+            "inputTokens": _coerce_int((step.data or {}).get("inputTokens", 0)),
+            "outputTokens": _coerce_int((step.data or {}).get("outputTokens", 0)),
+            "startedAt": (step.data or {}).get("startedAt", ""),
+            "createdAt": step.created_at.isoformat() if step.created_at else "",
+        }
+        for step in steps
+    ]
     return {
         "run": {
-            "id": run.id,
-            "workflowId": run.workflow_id,
-            "workflowName": run.workflow_name,
-            "input": run.input,
-            "output": run.output,
-            "status": run.status,
-            "currentStep": _infer_current_step(run.steps or []),
-            "progress": _calculate_run_progress(run.steps or []),
-            "model": run.model,
-            "tokens": run.tokens,
-            "durationMs": run.duration_ms,
-            "createdAt": run.created_at.isoformat() if run.created_at else "",
+            **{
+                "id": run.id,
+                "workflowId": run.workflow_id,
+                "workflowName": run.workflow_name,
+                "input": run.input,
+                "output": run.output,
+                "status": run.status,
+                "currentStep": _infer_current_step(run.steps or []),
+                "progress": _calculate_run_progress(run.steps or []),
+                "model": run.model,
+                "tokens": run.tokens,
+                "durationMs": run.duration_ms,
+                "createdAt": run.created_at.isoformat() if run.created_at else "",
+            },
+            **(
+                {"traceSpans": run.trace_spans or [], "traceSummary": run.trace_summary or {}}
+                if (run.trace_spans or run.trace_summary)
+                else build_run_trace_payload(trace_steps, run.input, run.output, run.status, run.duration_ms, run.model, run.tokens)
+            ),
         },
-        "steps": [
-            {
-                "id": step.id,
-                "runId": step.run_id,
-                "workflowId": step.workflow_id,
-                "nodeId": step.node_id,
-                "title": step.node_title,
-                "type": step.node_type,
-                "status": step.status,
-                "input": step.input,
-                "output": step.output,
-                "error": step.error,
-                "durationMs": step.duration_ms,
-                "data": step.data or {},
-                "inputs": (step.data or {}).get("inputs", {}),
-                "outputs": (step.data or {}).get("outputs", {"output": step.output}),
-                "tokens": _coerce_int((step.data or {}).get("tokens", 0)),
-                "inputTokens": _coerce_int((step.data or {}).get("inputTokens", 0)),
-                "outputTokens": _coerce_int((step.data or {}).get("outputTokens", 0)),
-                "startedAt": (step.data or {}).get("startedAt", ""),
-                "createdAt": step.created_at.isoformat() if step.created_at else "",
-            }
-            for step in steps
-        ],
+        "steps": trace_steps,
     }
 
 
@@ -494,6 +535,8 @@ def _infer_current_step(steps: list[dict]) -> str | None:
         return None
     failed = next((step for step in steps if step.get("status") == "failed"), None)
     return (failed or steps[-1]).get("nodeId")
+
+
 
 
 # ── 规则兜底生成 ──────────────────────────────────────────────
@@ -850,7 +893,6 @@ async def _run_workflow_with_slot(
         step_duration_ms = int((time.time() - step_started_at) * 1000)
         result = node_result.to_step_output()
         output = result["output"]
-        step_outputs[node_id] = output
         _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
         step_tokens = _step_token_count(result)
         total_tokens += step_tokens
@@ -861,6 +903,16 @@ async def _run_workflow_with_slot(
             "output": output,
             "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
         }
+
+        # 存储结构化输出为 JSON，使 render_template 能解析 node.field 路径
+        # 例如 condition 节点引用 knowledge.documents、start.user_input 等
+        extra_fields = {k: v for k, v in step_outputs_structured.items()
+                        if k not in ("output", "selectedHandles") and v not in (None, "", [], {})}
+        if extra_fields:
+            import json as _json
+            step_outputs[node_id] = _json.dumps(step_outputs_structured, ensure_ascii=False, default=str)
+        else:
+            step_outputs[node_id] = output
 
         steps.append({
             "nodeId": node_id,

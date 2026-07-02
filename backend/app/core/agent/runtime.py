@@ -42,6 +42,34 @@ CONTEXT_WINDOW_BY_MODEL_KEYWORD = [
 ]
 
 
+def _normalize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    system_seen = False
+
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "").strip()
+        if role not in {"system", "user", "assistant", "tool"}:
+            continue
+
+        normalized_msg = dict(msg)
+        content = normalized_msg.get("content")
+        if content is None:
+            normalized_msg["content"] = ""
+        elif not isinstance(content, str):
+            normalized_msg["content"] = json.dumps(content, ensure_ascii=False, default=str)
+
+        if role == "system":
+            if system_seen:
+                logger.warning("Agent runtime dropped duplicate system message from history")
+                continue
+            system_seen = True
+
+        normalized.append(normalized_msg)
+    return normalized
+
+
 async def _emit_progress(callback: ProgressCallback | None, event: dict[str, Any]) -> None:
     if callback is None:
         return
@@ -111,7 +139,7 @@ class AgentRuntime:
         progress_callback: ProgressCallback | None = None,
     ) -> AgentRuntimeRunResponse:
         model_name = request.model or (model_config.model if model_config else "mock-agent")
-        messages = [message.model_dump() for message in request.messages]
+        messages = _normalize_messages([message.model_dump() for message in request.messages])
 
         registry = create_default_agent_tool_registry()
         subagent_registry = create_default_subagent_registry()
@@ -201,7 +229,7 @@ class AgentRuntime:
             )
             # 调用模型（带 tools）
             content, tokens, api_tool_calls, finish_reason = await self._call_model(
-                messages, model_name, model_config, openai_tools
+                messages, model_name, model_config, openai_tools, request
             )
             last_content = content
             for k in total_tokens:
@@ -452,6 +480,7 @@ class AgentRuntime:
         model_name: str,
         model_config,
         tools: list[dict] | None = None,
+        request: AgentRuntimeRunRequest | None = None,
     ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
         """调用模型，返回 (content, tokens, tool_calls, finish_reason)。"""
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
@@ -467,6 +496,11 @@ class AgentRuntime:
                 temperature=model_config.temperature,
                 max_tokens=model_config.max_tokens,
                 tools=tools,
+                response_format=request.response_format if request else None,
+                reasoning_effort=request.reasoning_effort if request else None,
+                verbosity=request.verbosity if request else None,
+                thinking_level=request.thinking_level if request else None,
+                previous_interaction_id=request.previous_interaction_id if request else None,
             )
             return response.text, {
                 "prompt": response.input_tokens,
@@ -475,7 +509,15 @@ class AgentRuntime:
             }, response.tool_calls, response.finish_reason
 
         provider = create_provider("mock", "local://mock", "")
-        response = await provider.chat_completion(model=model_name, messages=messages)
+        response = await provider.chat_completion(
+            model=model_name,
+            messages=messages,
+            response_format=request.response_format if request else None,
+            reasoning_effort=request.reasoning_effort if request else None,
+            verbosity=request.verbosity if request else None,
+            thinking_level=request.thinking_level if request else None,
+            previous_interaction_id=request.previous_interaction_id if request else None,
+        )
         return response.text, {
             "prompt": response.input_tokens,
             "completion": response.output_tokens,

@@ -85,8 +85,8 @@ export default function ProviderCard({
                   <span title="上下文窗口">Ctx: {model.contextWindow}</span>
                   {model.thinkingMode ? <span className="thinkingBadge" title="Thinking 模式已启用">Think</span> : null}
                 </div>
-                {testResults?.[model.id] && testingModelId !== model.id ? (
-                  <div className={`testFeedback ${testResults[model.id].ok ? 'success' : 'error'}`}>{testResults[model.id].message}</div>
+                {testResults?.[`${provider.id}:${model.modelId}`] && testingModelId !== `${provider.id}:${model.modelId}` ? (
+                  <div className={`testFeedback ${testResults[`${provider.id}:${model.modelId}`].ok ? 'success' : 'error'}`}>{testResults[`${provider.id}:${model.modelId}`].message}</div>
                 ) : null}
               </div>
               <div className="providerModelActions">
@@ -111,12 +111,12 @@ export default function ProviderCard({
                 </button>
                 <button
                   className="testModelButton"
-                  disabled={testingModelId === model.id}
+                  disabled={testingModelId === `${provider.id}:${model.modelId}`}
                   onClick={() => onTestModel(provider, model)}
                   type="button"
                 >
-                  {testingModelId === model.id ? <Loader2 size={14} className="spinIcon" /> : <PlugZap size={14} />}
-                  {testingModelId === model.id ? '测试中' : '测试连接'}
+                  {testingModelId === `${provider.id}:${model.modelId}` ? <Loader2 size={14} className="spinIcon" /> : <PlugZap size={14} />}
+                  {testingModelId === `${provider.id}:${model.modelId}` ? '测试中' : '测试连接'}
                 </button>
                 <button className="removeModelButton" onClick={() => void onRemoveModel(provider.id, model.id)} type="button">
                   删除

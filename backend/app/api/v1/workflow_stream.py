@@ -40,7 +40,7 @@ async def _execute_with_streaming(
     execution_id: str,
     event_queue: asyncio.Queue,
 ) -> dict:
-    """执行工作流，通过 queue 推送事件。对齐 Sim 的 callback 模式。"""
+    """执行工作流，通过 queue 推送事件。"""
     from app.core.workflow import (
         build_runnable_plan,
         load_workflow_for_run,
@@ -104,7 +104,7 @@ async def _execute_with_streaming(
             })
             continue
 
-        # block:started — 对齐 Sim 的 BlockStartedEvent
+        # block:started
         await event_queue.put(_sse_event("block:started", {
             "executionId": execution_id, "blockId": node_id,
             "blockName": node_title, "blockType": node["type"],
@@ -204,7 +204,15 @@ async def _execute_with_streaming(
         step_inputs = workflow_service._visible_step_inputs(result.get("inputs")) or workflow_service._visible_step_inputs(node_inputs)
         step_outputs_structured = result.get("outputs", {})
         step_tokens = workflow_service._step_token_count(result)
-        step_outputs[node_id] = output
+
+        # 存储结构化输出为 JSON，使 render_template 能解析 node.field 路径
+        extra_fields = {k: v for k, v in (step_outputs_structured or {}).items()
+                        if k not in ("output", "selectedHandles") and v not in (None, "", [], {})}
+        if extra_fields:
+            import json as _json
+            step_outputs[node_id] = _json.dumps(step_outputs_structured, ensure_ascii=False, default=str)
+        else:
+            step_outputs[node_id] = output
 
         if node_result.status == "failed":
             error_msg = str(output) if output else last_error or "节点执行失败"
@@ -387,24 +395,25 @@ async def _stream_workflow_events(
         except asyncio.CancelledError:
             pass
         # 清理本次执行产生的临时文件
-        try:
-            from app.services.object_storage_service import ObjectStorageService
-            storage = ObjectStorageService()
-            from app.api.v1.file import TEMP_PREFIX
-            objects = await asyncio.to_thread(
-                storage.client.list_objects, storage.bucket, prefix=TEMP_PREFIX,
-            )
-            for obj in objects:
-                await storage.delete_object(obj.object_name)
-        except Exception:
-            logger.warning("清理临时文件失败: execution=%s", execution_id)
+        # TODO: 目前会删除所有临时文件，需要改为只删除本次执行创建的文件
+        # try:
+        #     from app.services.object_storage_service import ObjectStorageService
+        #     storage = ObjectStorageService()
+        #     from app.api.v1.file import TEMP_PREFIX
+        #     objects = await asyncio.to_thread(
+        #         storage.client.list_objects, storage.bucket, prefix=TEMP_PREFIX,
+        #     )
+        #     for obj in objects:
+        #         await storage.delete_object(obj.object_name)
+        # except Exception:
+        #     logger.warning("清理临时文件失败: execution=%s", execution_id)
 
     yield "data: [DONE]\n\n"
 
 
 @router.post("/run/stream")
 async def run_workflow_stream(body: WorkflowRunRequest):
-    """SSE 流式执行工作流。对齐 Sim 的 block:started/completed/error 事件推送。"""
+    """SSE 流式执行工作流。"""
     logger.info("POST /workflows/run/stream workflowId=%s input=%s", body.workflow_id, body.input[:80])
     return StreamingResponse(
         _stream_workflow_events(body),

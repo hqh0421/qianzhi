@@ -109,6 +109,11 @@ class OpenAICompatibleProvider:
         temperature: float = 0.7,
         max_tokens: int = 80000,
         tools: Optional[List[Dict]] = None,
+        response_format: Optional[Dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
+        verbosity: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        previous_interaction_id: Optional[str] = None,
     ) -> ModelResponse:
         payload: dict[str, Any] = {
             "model": model,
@@ -117,6 +122,14 @@ class OpenAICompatibleProvider:
             "max_completion_tokens": max_tokens,
             "stream": False,
         }
+        advanced_fields = {
+            "response_format": response_format,
+            "reasoning_effort": reasoning_effort,
+            "verbosity": verbosity,
+            "thinking": {"type": "enabled", "level": thinking_level} if thinking_level else None,
+            "previous_response_id": previous_interaction_id,
+        }
+        payload.update({key: value for key, value in advanced_fields.items() if value is not None})
         cache_key = f"{self.base_url}/{model}"
         if tools:
             payload["tools"] = tools
@@ -190,6 +203,7 @@ class OpenAICompatibleProvider:
 
         attempt = 0
         max_attempts = max(1, settings.model_http_max_retries + 1)
+        stripped_advanced_fields = False
         while True:
             try:
                 raw, source = await _do_request()
@@ -197,6 +211,29 @@ class OpenAICompatibleProvider:
                 break
             except Exception as exc:
                 err_str = str(exc).lower()
+                if not stripped_advanced_fields and any(
+                    keyword in err_str
+                    for keyword in (
+                        "response_format",
+                        "reasoning_effort",
+                        "verbosity",
+                        "thinking",
+                        "previous_response_id",
+                        "unknown parameter",
+                        "extra fields not permitted",
+                        "unexpected keyword",
+                    )
+                ):
+                    stripped_advanced_fields = True
+                    for field_name in ("response_format", "reasoning_effort", "verbosity", "thinking", "previous_response_id"):
+                        payload.pop(field_name, None)
+                    logger.warning(
+                        "OpenAI-compatible call advanced fields unsupported by %s/%s, retrying without them: %s",
+                        self.base_url,
+                        model,
+                        str(exc)[:300],
+                    )
+                    continue
                 if payload.get("tool_choice") == "required" and (
                     "tool_choice" in err_str or "400" in err_str or "bad request" in err_str
                 ):
@@ -308,6 +345,11 @@ class AnthropicProvider:
         temperature: float = 0.7,
         max_tokens: int = 80000,
         tools: Optional[List[Dict]] = None,
+        response_format: Optional[Dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
+        verbosity: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        previous_interaction_id: Optional[str] = None,
     ) -> ModelResponse:
         system_messages = [m.get("content", "") for m in messages if m.get("role") == "system"]
         anthropic_messages = [
@@ -322,6 +364,8 @@ class AnthropicProvider:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if thinking_level:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": max(1024, min(max_tokens // 2, 8192))}
         if tools:
             payload["tools"] = [
                 {

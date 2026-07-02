@@ -1,17 +1,20 @@
 """千智 FastAPI 应用入口。"""
 
 import asyncio
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
-from app.api.v1 import agent, conversation, file, knowledge, model, workflow, workflow_generate_stream, workflow_stream
+from app.api.v1 import agent, agent_session, conversation, file, knowledge, model, workflow, workflow_generate_stream, workflow_stream
 from app.services.object_storage_service import ObjectStorageService
 
 logger = get_logger("main")
@@ -85,6 +88,28 @@ app = FastAPI(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(request: Request, exc: RequestValidationError):
+    """记录 422 请求体验证错误，便于排查前后端字段不一致。"""
+    try:
+        raw_body = await request.body()
+        decoded_body = raw_body.decode("utf-8", errors="replace")
+    except Exception:
+        decoded_body = "<failed-to-read-body>"
+
+    logger.warning(
+        "Request validation failed: method=%s path=%s errors=%s body=%s",
+        request.method,
+        request.url.path,
+        json.dumps(exc.errors(), ensure_ascii=False),
+        decoded_body[:4000],
+    )
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors()},
+    )
+
+
 # ------------------------------------------
 # 请求/响应日志中间件
 # ------------------------------------------
@@ -128,6 +153,7 @@ app.add_middleware(
 # 注册 API 路由
 app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
 app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
+app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])
 app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Workflow Stream"])

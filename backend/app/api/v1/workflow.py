@@ -16,8 +16,9 @@ from app.schemas.workflow import (
 )
 from app.core.nodes import create_default_node_registry
 from app.core.workflow import WorkflowValidationError
+from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
-from app.services import copilot_service
+from app.services import agent_chat_service
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
 
@@ -238,10 +239,16 @@ async def generate_workflow(body: WorkflowGenerateRequest):
         logger.info("Created blank workflow: id=%s", workflow_id)
 
         # 2. 用 copilot tool calling 填充节点
-        from app.schemas.copilot import WorkflowCopilotEditRequest
-        copilot_request = WorkflowCopilotEditRequest(prompt=body.prompt, apply=True, max_steps=8)
-        result = await copilot_service.edit_workflow_with_copilot(
-            session, workflow_id, copilot_request, model_config=config
+        result = await agent_chat_service.execute_agent_chat(
+            session,
+            AgentChatRequest(
+                surface="workflow_copilot",
+                prompt=body.prompt,
+                workflowId=workflow_id,
+                apply=True,
+                maxSteps=8,
+            ),
+            model_config=config,
         )
         await session.commit()
 
@@ -267,17 +274,34 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
     config = await _load_model_config()
     session = session_factory.create_session()
     try:
-        result = await copilot_service.edit_workflow_with_copilot(
+        result = await agent_chat_service.execute_agent_chat(
             session,
-            workflow_id,
-            body,
+            AgentChatRequest(
+                surface="workflow_copilot",
+                prompt=body.prompt,
+                workflowId=workflow_id,
+                conversationId=body.conversation_id,
+                apply=body.apply,
+                maxSteps=body.max_steps,
+            ),
             model_config=config,
         )
         if result.status == "succeeded":
             await session.commit()
         else:
             await session.rollback()
-        return WorkflowCopilotEditWrapper(result=result)
+        return WorkflowCopilotEditWrapper(
+            result=WorkflowCopilotEditResponse(
+                workflowId=result.workflow_id or workflow_id,
+                conversationId=result.conversation_id,
+                content=result.content,
+                status=result.status,
+                toolCalls=result.tool_calls,
+                workflowDiff=result.workflow_diff,
+                workflow=result.workflow,
+                errors=result.errors,
+            )
+        )
     except ValueError as e:
         await session.rollback()
         logger.warning("Copilot edit failed: %s", str(e)[:200])

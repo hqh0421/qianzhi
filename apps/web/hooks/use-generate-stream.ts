@@ -27,6 +27,7 @@ interface GenerateStreamCallbacks {
 interface GenerateStreamOptions {
   workflowId?: string | null
   requestBody?: Record<string, unknown>
+  attachments?: Array<{ id: string; url: string; name: string; size: number; contentType: string }>
 }
 
 interface GenerateWorkflowMeta {
@@ -57,12 +58,16 @@ export function useGenerateStream() {
     try {
       let response: Response | null = null
       let lastFetchError: unknown = null
+      const requestPayload = {
+        ...(options?.requestBody || { prompt, workflowId: options?.workflowId || undefined }),
+        ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
+      }
       for (const url of urls) {
         try {
           response = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(options?.requestBody || { prompt, workflowId: options?.workflowId || undefined }),
+            body: JSON.stringify(requestPayload),
             signal: abortController.signal,
           })
           break

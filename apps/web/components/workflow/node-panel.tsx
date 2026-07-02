@@ -396,7 +396,7 @@ function KnowledgeBaseSelector({
       value={value || ''}
       disabled={loading}
     >
-      {!value && <option value="">{loading ? '加载中...' : '请选择知识库'}</option>}
+      <option value="" disabled>{loading ? '加载中...' : '请选择知识库'}</option>
       {options.map((kb) => (
         <option key={kb.id} value={kb.id}>
           {kb.name}

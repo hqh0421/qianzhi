@@ -1,9 +1,39 @@
 # 千智项目进度总览
 
-更新时间：2026-06-29
+更新时间：2026-07-02
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入“工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐”阶段。
+
+## 2026-07-02 阶段判断
+
+当前可以进入“真实场景试用”，但还不适合直接按“企业级稳定版”承诺交付。
+
+### 已基本具备试用条件的能力
+
+- 工作流生成与增量编辑
+- 条件分支编排与连线
+- 工作流运行日志与首版 trace
+- 附件上传与文件解析首链路
+- 知识库检索主链路
+- 通用 agent chat 后端主入口
+
+### 试用前必须明确的边界
+
+- 新对话页和助手页样式/组件体系尚未完全统一
+- workspace 历史会话入口还不完整
+- agent trace 的持久化和调试闭环还弱于 workflow run
+- 中止、恢复、checkpoint 仍未完全对齐 Sim
+- 凭据治理、脱敏审计、导出检索仍未完成
+
+### 接下来最急需做的事情
+
+1. 前端统一聊天体验：新对话页与助手页彻底复用同一套聊天组件
+2. 补齐 workspace 历史会话：列表、切换、回放、新建
+3. 把 agent trace 做成和 workflow run 同等级的持久化与展示
+4. 补 abort / resume / checkpoint 生命周期
+5. 补最小回归测试集，至少覆盖真实试用要走的 5 条主链
+6. 补错误码、日志字段、导出能力，便于一线排障和运维
 
 ## 文档维护规则
 
@@ -69,7 +99,7 @@
 | 变更预览/确认 | P0 | 未完成 | 展示 Copilot 建议变更，支持确认/取消 | 后端 dryRun/apply |
 | 工作流画布 | P0 | 已完成基线 | 在稳定基线上继续收敛细节和交互一致性 | 无 |
 | 节点配置 | P0 | 部分完成 | 右侧面板已拆分、下一步链路已读取真实画布连接；继续优化 schema 表单、变量引用、凭据选择 | 后端 NodeRegistry schema |
-| 运行日志 | P0 | 部分完成 | 底部日志与右侧上次运行已分层；继续优化字段化渲染和耗时/token 展示 | 后端 step detail |
+| 运行日志 | P0 | 部分完成 | 底部日志与右侧上次运行已分层，日志侧边栏已支持 Overview / Trace；agent iteration trace、导出/脱敏仍待补 | 后端 step detail + trace persistence |
 | 知识库页面 | P0 | 已完成基线 | 增加原始文件回溯、检索结果体验、切分规则 UI | 后端知识库扩展 API |
 
 ### 后端
@@ -80,7 +110,7 @@
 | LLM Tool Planner | P0 | 已完成基线 | 主 Agent 已基于工具 schema 自主规划 toolCalls，规则主要下沉为监督/兜底，不再是主路径 planner | toolCalls、assistant content |
 | edit_workflow 工具 | P0 | 部分完成 | 已是 operation 引擎，支持 add/edit/delete + deferred/pending connections + lint；仍缺显式 connect/disconnect/validate 操作类型 | workflowDiff、lint、errors |
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |
-| AgentRuntime | P0 | 部分完成 | 多步 tool loop、tool result 回灌、trace | tool trace |
+| AgentRuntime | P0 | 部分完成 | 多步 tool loop、tool result 回灌、trace；workflow run trace 已持久化，agent iteration trace 仍待补 | tool trace |
 | 执行引擎 | P0 | 部分完成 | 节点真实执行、错误结构、timeout/retry | run/step 数据 |
 | 知识库 / RAG | P0 | 已完成基线 | 保持 MinIO 上传、索引、检索、删除链路稳定，并继续补查询日志、切分规则、统一总表 | 文档、片段、检索结果、状态 |
 | 配置体系 | P0 | 部分完成 | 梳理 env / DB / public 配置边界，模型 BYOK 和插件凭据加密 | 脱敏配置、凭据引用 |

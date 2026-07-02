@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from starlette.responses import StreamingResponse
 
 from app.core.agent.runtime import AgentRuntime
 from app.core.agent.tool_catalog import build_exposed_tool_catalog
@@ -11,9 +14,10 @@ from app.core.agent.tools import create_default_agent_tool_registry
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent import AgentInput
+from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse
 from app.schemas.agent_tool import AgentToolExecuteRequest, AgentToolExecuteResponse, AgentToolListResponse, AgentToolSchema
-from app.services import agent_service
+from app.services import agent_chat_service, agent_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent")
@@ -48,6 +52,10 @@ class BatchToolCallResponse(BaseModel):
     total: int
     succeeded: int
     failed: int
+
+
+class AgentChatWrapper(BaseModel):
+    result: AgentChatResponse
 
 
 @router.get("")
@@ -198,6 +206,115 @@ async def run_agent_runtime(body: AgentRuntimeRunRequest):
         raise
     finally:
         await session.close()
+
+
+@router.post("/chat", response_model=AgentChatWrapper)
+async def run_agent_chat(body: AgentChatRequest):
+    logger.info(
+        "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d",
+        body.surface,
+        body.workflow_id or "-",
+        body.workspace_id or "-",
+        body.conversation_id or "-",
+        len(body.attachments),
+        len(body.resource_refs),
+    )
+    config = None
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        config = await service.get_config()
+        result = await agent_chat_service.execute_agent_chat(
+            session,
+            body,
+            model_config=config,
+        )
+        if result.status == "succeeded":
+            await session.commit()
+        else:
+            await session.rollback()
+        return AgentChatWrapper(result=result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Agent chat failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/chat/stream")
+async def run_agent_chat_stream(body: AgentChatRequest):
+    """Stream a generic agent chat response over SSE and persist the same turn."""
+
+    async def event_stream():
+        logger.info(
+            "POST /agents/chat/stream surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d",
+            body.surface,
+            body.workflow_id or "-",
+            body.workspace_id or "-",
+            body.conversation_id or "-",
+            len(body.attachments),
+            len(body.resource_refs),
+        )
+        session = session_factory.create_session()
+        try:
+            service = ModelConfigService(session)
+            config = await service.get_config()
+            result = await agent_chat_service.execute_agent_chat(
+                session,
+                body,
+                model_config=config,
+            )
+            if result.status == "succeeded":
+                await session.commit()
+            else:
+                await session.rollback()
+
+            for chunk in _chunk_text(result.content or ""):
+                yield _sse_data({"type": "chunk", "data": {"text": chunk}})
+
+            payload = result.model_dump(by_alias=True)
+            yield _sse_data(
+                {
+                    "type": "done",
+                    "data": {
+                        "conversationId": payload.get("conversationId"),
+                        "surface": payload.get("surface"),
+                        "status": payload.get("status"),
+                        "toolCalls": payload.get("toolCalls", []),
+                        "workflowDiff": payload.get("workflowDiff", {}),
+                        "workflow": payload.get("workflow"),
+                        "errors": payload.get("errors", []),
+                    },
+                }
+            )
+        except ValueError as exc:
+            await session.rollback()
+            logger.warning("Agent chat stream validation failed: %s", str(exc)[:300])
+            yield _sse_data({"type": "error", "data": {"error": str(exc)}})
+        except Exception as exc:
+            await session.rollback()
+            logger.exception("Agent chat stream failed")
+            yield _sse_data({"type": "error", "data": {"error": f"对话失败: {str(exc)[:200]}"}})
+        finally:
+            await session.close()
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+def _chunk_text(text: str, size: int = 12):
+    for start in range(0, len(text), size):
+        yield text[start:start + size]
+
+
+def _sse_data(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 @router.get("/{agent_id}")

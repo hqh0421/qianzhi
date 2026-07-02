@@ -1,0 +1,80 @@
+'use client'
+
+import { useRef, useState } from 'react'
+
+export interface UploadedFile {
+  id: string
+  url: string
+  name: string
+  size: number
+  contentType: string
+}
+
+/**
+ * 文件上传 Hook，用于对话附件上传。
+ * 上传到 chat_attachments/ 前缀，持久化存储。
+ */
+export function useFileUpload() {
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const uploadFile = async (file: File): Promise<UploadedFile | null> => {
+    setUploading(true)
+    setError(null)
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+
+      const response = await fetch('/api/v1/files/upload-attachment', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.detail || '上传失败')
+      }
+
+      const data: UploadedFile = await response.json()
+      return data
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '上传失败'
+      setError(message)
+      console.error('文件上传失败:', err)
+      return null
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const triggerUpload = () => {
+    fileInputRef.current?.click()
+  }
+
+  const handleFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+    onUploaded: (file: UploadedFile) => void,
+  ) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    // 清空 input 值，允许重复上传同一文件
+    event.target.value = ''
+
+    const result = await uploadFile(file)
+    if (result) {
+      onUploaded(result)
+    }
+  }
+
+  return {
+    uploading,
+    error,
+    fileInputRef,
+    uploadFile,
+    triggerUpload,
+    handleFileChange,
+  }
+}

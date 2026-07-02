@@ -157,6 +157,9 @@ export function useWorkflowStream() {
     // 清除上次着色，准备实时着色
     store.clearRunPath()
 
+    // 实时进度追踪 ID，用于 onBlockStarted 时初始化 workflowRun
+    const liveExecutionId = `exec_${Date.now()}`
+
     try {
       const body: Record<string, unknown> = { workflowId, input }
       if (nodeId) body.nodeId = nodeId
@@ -183,21 +186,86 @@ export function useWorkflowStream() {
           const state = useExecutionStore.getState()
           const newMap = new Map(state.lastRunPath)
           newMap.set(data.blockId, 'running' as BlockRunStatus)
-          useExecutionStore.setState({ lastRunPath: newMap })
+          // 实时追加运行步骤（进度条 + 日志面板）
+          const currentRun = state.workflowRun
+          const runningStep = {
+            nodeId: data.blockId,
+            title: data.blockName,
+            type: data.blockType,
+            status: 'running',
+            output: '',
+            durationMs: 0,
+            inputs: {},
+            outputs: {},
+            error: '',
+            tokens: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            startedAt: new Date().toISOString(),
+          }
+          if (currentRun) {
+            useExecutionStore.setState({
+              lastRunPath: newMap,
+              workflowRun: { ...currentRun, steps: [...currentRun.steps, runningStep] } as any,
+            })
+          } else {
+            useExecutionStore.setState({
+              lastRunPath: newMap,
+              workflowRun: {
+                id: data.executionId || liveExecutionId,
+                workflowId,
+                status: 'running',
+                input: input,
+                output: '',
+                tokens: 0,
+                durationMs: 0,
+                createdAt: new Date().toISOString(),
+                steps: [runningStep],
+              } as any,
+            })
+          }
         },
         onBlockCompleted: (data) => {
           // 对齐 Sim：节点执行成功时着色为 success
           const state = useExecutionStore.getState()
           const newMap = new Map(state.lastRunPath)
           newMap.set(data.blockId, 'success')
-          useExecutionStore.setState({ lastRunPath: newMap })
+          // 实时更新运行步骤状态
+          const currentRun = state.workflowRun
+          if (currentRun) {
+            const updatedSteps = currentRun.steps.map((s) =>
+              s.nodeId === data.blockId
+                ? { ...s, status: 'succeeded', output: String(data.output || ''), durationMs: data.durationMs || 0 }
+                : s,
+            )
+            useExecutionStore.setState({
+              lastRunPath: newMap,
+              workflowRun: { ...currentRun, steps: updatedSteps } as any,
+            })
+          } else {
+            useExecutionStore.setState({ lastRunPath: newMap })
+          }
         },
         onBlockError: (data) => {
           // 对齐 Sim：节点执行失败时着色为 error
           const state = useExecutionStore.getState()
           const newMap = new Map(state.lastRunPath)
           newMap.set(data.blockId, 'error')
-          useExecutionStore.setState({ lastRunPath: newMap })
+          // 实时更新运行步骤状态
+          const currentRun = state.workflowRun
+          if (currentRun) {
+            const updatedSteps = currentRun.steps.map((s) =>
+              s.nodeId === data.blockId
+                ? { ...s, status: 'failed', error: data.error || '', durationMs: data.durationMs || 0 }
+                : s,
+            )
+            useExecutionStore.setState({
+              lastRunPath: newMap,
+              workflowRun: { ...currentRun, steps: updatedSteps } as any,
+            })
+          } else {
+            useExecutionStore.setState({ lastRunPath: newMap })
+          }
         },
         onExecutionCompleted: (data) => {
           const store = useExecutionStore.getState()

@@ -15,6 +15,12 @@ class MockProvider:
         messages: list[dict[str, str]],
         temperature: float = 0.7,
         max_tokens: int = 80000,
+        tools: list[dict] | None = None,
+        response_format: dict | None = None,
+        reasoning_effort: str | None = None,
+        verbosity: str | None = None,
+        thinking_level: str | None = None,
+        previous_interaction_id: str | None = None,
     ) -> ModelResponse:
         user_content = ""
         for msg in messages:

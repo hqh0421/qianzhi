@@ -27,6 +27,10 @@ class AgentRuntimeRunRequest(BaseSchema):
     model: str | None = None
     max_steps: int = Field(default=5, alias="maxSteps", ge=0, le=20)
     response_format: dict[str, Any] | None = Field(default=None, alias="responseFormat")
+    reasoning_effort: str | None = Field(default=None, alias="reasoningEffort")
+    verbosity: str | None = None
+    thinking_level: str | None = Field(default=None, alias="thinkingLevel")
+    previous_interaction_id: str | None = Field(default=None, alias="previousInteractionId")
 
 
 class AgentRuntimeToolCall(BaseSchema):

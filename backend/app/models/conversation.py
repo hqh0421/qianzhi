@@ -8,15 +8,18 @@ from app.models.base import Base
 
 
 class Conversation(Base):
-    """工作流级 Agent/Copilot 会话。"""
+    """Generic Agent/Copilot conversation session."""
 
     __tablename__ = "conversations"
     __table_args__ = (
-        UniqueConstraint("workflow_id", "key", name="uq_conversations_workflow_key"),
+        UniqueConstraint("surface", "scope_type", "scope_id", "key", name="uq_conversations_scope_key"),
     )
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
-    workflow_id: Mapped[str] = mapped_column(String(128), index=True)
+    surface: Mapped[str] = mapped_column(String(50), default="workflow_copilot", index=True)
+    scope_type: Mapped[str] = mapped_column(String(32), default="workflow", index=True)
+    scope_id: Mapped[str] = mapped_column(String(128), default="", index=True)
+    workflow_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     workspace_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     key: Mapped[str] = mapped_column(String(100), default="default")
@@ -34,13 +37,16 @@ class Conversation(Base):
 
 
 class ConversationMessage(Base):
-    """Agent/Copilot 会话消息。"""
+    """Generic Agent/Copilot conversation message."""
 
     __tablename__ = "conversation_messages"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
     conversation_id: Mapped[str] = mapped_column(String(80), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
-    workflow_id: Mapped[str] = mapped_column(String(128), index=True)
+    surface: Mapped[str] = mapped_column(String(50), default="workflow_copilot", index=True)
+    scope_type: Mapped[str] = mapped_column(String(32), default="workflow", index=True)
+    scope_id: Mapped[str] = mapped_column(String(128), default="", index=True)
+    workflow_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text, default="")
     tool_calls: Mapped[list] = mapped_column(JSONB, default=list)

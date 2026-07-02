@@ -19,6 +19,8 @@ class WorkflowRun(Base):
     output: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="pending")
     steps: Mapped[list] = mapped_column(JSONB, default=list)
+    trace_spans: Mapped[list] = mapped_column(JSONB, default=list)
+    trace_summary: Mapped[dict] = mapped_column(JSONB, default=dict)
     model: Mapped[str] = mapped_column(String(100), default="")
     tokens: Mapped[int] = mapped_column(Integer, default=0)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)

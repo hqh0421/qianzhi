@@ -83,11 +83,8 @@ def build_node_inputs(
         port_inputs[port_id] = existing
 
     resolved_config = render_template_value(config, user_input, step_outputs, variables, upstream_output)
-    use_upstream_input = coerce_bool(config.get("useUpstreamInput"), True)
-    effective_upstream_output = upstream_output if use_upstream_input else ""
-    effective_ports = port_inputs if use_upstream_input else {}
-    primary_input = effective_upstream_output if upstream_node_ids and use_upstream_input else ""
-    display_inputs = build_display_inputs(resolved_config, effective_upstream_output, effective_ports)
+    primary_input = upstream_output if upstream_node_ids else ""
+    display_inputs = build_display_inputs(resolved_config, upstream_output, port_inputs)
     inputs: dict[str, Any] = {
         "nodeId": node.get("id"),
         "nodeType": node.get("type"),
@@ -96,14 +93,14 @@ def build_node_inputs(
         "resolvedConfig": resolved_config,
         "userInput": user_input,
         "input": primary_input,
-        "upstreamOutput": effective_upstream_output,
-        "upstreamOutputs": upstream_outputs if use_upstream_input else {},
+        "upstreamOutput": upstream_output,
+        "upstreamOutputs": upstream_outputs,
         "upstreamNodeIds": upstream_node_ids,
-        "ports": effective_ports,
+        "ports": port_inputs,
         "variables": dict(variables),
         "displayInputs": display_inputs,
     }
-    inputs.update(effective_ports)
+    inputs.update(port_inputs)
     return inputs
 
 
@@ -125,8 +122,6 @@ def build_display_inputs(
     display: dict[str, Any] = {}
     if isinstance(resolved_config, dict):
         for key, value in resolved_config.items():
-            if key in {"useUpstreamInput"}:
-                continue
             if not has_display_value(value):
                 continue
             display[key] = value

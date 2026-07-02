@@ -15,6 +15,7 @@ from app.core.nodes.handlers import (
     EndNodeHandler,
     ErrorNodeHandler,
     EvaluatorNodeHandler,
+    FileParserNodeHandler,
     FileSearchNodeHandler,
     HumanInTheLoopNodeHandler,
     IterationNodeHandler,
@@ -103,6 +104,7 @@ def create_default_node_registry() -> NodeRegistry:
         SubflowNodeHandler(),
         FileSearchNodeHandler(),
         WeatherNodeHandler(),
+        FileParserNodeHandler(),
     ]
     for handler in handlers:
         registry.register(handler)

@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useEffect, useMemo, useRef } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -18,10 +18,13 @@ import {
   Sparkles,
   Wrench,
   Workflow,
+  X,
 } from 'lucide-react'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
 import { useConversationStore, type GenerationActivity, type GenerationStep, type Message } from '@/stores/conversation'
 import { MarkdownRenderer } from '@/components/ui/markdown'
+import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
+import { ResourcePalette } from '@/components/workspace/resource-palette'
 
 const newWorkflowSuggestions = [
   '生成一个客户线索分配流程',
@@ -155,7 +158,7 @@ function MessageBubble({ message }: { message: Message }) {
   )
 }
 
-function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
+function ActivityFeed({ activities, excludeLast }: { activities: GenerationActivity[]; excludeLast?: boolean }) {
   if (!activities.length) return null
   const visibleActivities = activities.filter((activity, index) => {
     if (activity.kind !== 'heartbeat' && activity.title !== '持续处理中') return true
@@ -164,9 +167,13 @@ function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
       (item.stepId || '') === (activity.stepId || '')
     ))
   })
+  // 排除最新的一条（已在 header 中展示），避免重复
+  const feedItems = excludeLast && visibleActivities.length > 1
+    ? visibleActivities.slice(0, -1)
+    : visibleActivities
   return (
     <div className="thinkingActivityList">
-      {visibleActivities.slice(-15).map((activity) => {
+      {feedItems.slice(-15).map((activity) => {
         const Icon = ACTIVITY_ICONS[activity.kind] || Sparkles
         return (
           <div key={activity.id} className={`thinkingActivityItem kind-${activity.kind}`}>
@@ -218,7 +225,7 @@ export function LiveGenerationMessage({
           </div>
         </div>
 
-        <ActivityFeed activities={activities} />
+        <ActivityFeed activities={activities} excludeLast />
       </div>
     </div>
   )
@@ -230,30 +237,42 @@ export function CopilotPanel({
   workflowError,
   isGeneratingWorkflow,
   onGenerateWorkflow,
+  onCancelGeneration,
   onWorkflowPromptChange,
   onNewConversation,
+  workflows = [],
 }: {
   workflow: WorkflowDefinition | null
   workflowPrompt: string
   workflowError: string
   isGeneratingWorkflow: boolean
-  onGenerateWorkflow: (event?: FormEvent<HTMLFormElement>) => void
+  onGenerateWorkflow: (event?: FormEvent<HTMLFormElement>, attachments?: UploadedFile[]) => void
+  onCancelGeneration: () => void
   onWorkflowPromptChange: (value: string) => void
   onNewConversation: () => void
+  workflows?: WorkflowDefinition[]
 }) {
   const messages = useConversationStore((s) => s.messages)
+  const orderedMessages = useMemo(
+    () => [...messages].sort((a, b) => a.timestamp - b.timestamp),
+    [messages],
+  )
   const generationSteps = useConversationStore((s) => s.generationSteps)
   const generationActivities = useConversationStore((s) => s.generationActivities)
   const transcriptRef = useRef<HTMLDivElement>(null)
+  const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
+  const [showResourcePalette, setShowResourcePalette] = useState(false)
+
+  const { uploading, error, fileInputRef, handleFileChange } = useFileUpload()
 
   useEffect(() => {
     if (transcriptRef.current) {
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
     }
-  }, [messages, isGeneratingWorkflow, generationSteps, generationActivities])
+  }, [orderedMessages, isGeneratingWorkflow, generationSteps, generationActivities])
 
   const generating = isGeneratingWorkflow
-  const hasMessages = messages.length > 0
+  const hasMessages = orderedMessages.length > 0
   const isEditingWorkflow = Boolean(workflow)
   const suggestions = isEditingWorkflow ? editWorkflowSuggestions : newWorkflowSuggestions
   const assistantTitle = isEditingWorkflow ? (workflow?.name || '继续修改当前工作流') : '创建一个新工作流'
@@ -266,14 +285,30 @@ export function CopilotPanel({
     : '我会根据你的业务目标规划节点、连线和基础配置，然后直接生成到画布。'
   const composerPlaceholder = generating
     ? '正在处理工作流...'
-    : isEditingWorkflow
-      ? '修改当前工作流：例如“把通知方式改成企业微信”'
-      : '生成新工作流：描述你要自动化的业务流程'
+    : '需要千智做什么呢？'
   const handleComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     if (!workflowPrompt.trim() || generating) return
-    onGenerateWorkflow()
+    onGenerateWorkflow(undefined, attachedFiles.length > 0 ? attachedFiles : undefined)
+    setAttachedFiles([])
+  }
+
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!workflowPrompt.trim() || generating) return
+    onGenerateWorkflow(event, attachedFiles.length > 0 ? attachedFiles : undefined)
+    setAttachedFiles([])
+  }
+
+  function handleFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    handleFileChange(event, (file) => {
+      setAttachedFiles((prev) => [...prev, file])
+    })
+  }
+
+  function removeAttachedFile(index: number) {
+    setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
   }
 
   return (
@@ -287,7 +322,7 @@ export function CopilotPanel({
           </>
         )}
 
-        {messages.map((msg) => (
+        {orderedMessages.map((msg) => (
           <MessageBubble key={msg.id} message={msg} />
         ))}
 
@@ -314,7 +349,60 @@ export function CopilotPanel({
         )}
       </div>
 
-      <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={onGenerateWorkflow}>
+      {/* 隐藏的文件输入 */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        style={{ display: 'none' }}
+        onChange={handleFileSelected}
+        accept="*/*"
+      />
+
+      {/* 资源面板 */}
+      <div style={{ position: 'relative', display: 'inline-block' }}>
+        <ResourcePalette
+          open={showResourcePalette}
+          onClose={() => setShowResourcePalette(false)}
+          workflows={workflows}
+          selectedRefs={attachedFiles.map((f) => ({ type: 'file', id: f.id, title: f.name, active: true }))}
+          onSelectResource={(ref) => {
+            if (ref.type === 'file') {
+              setAttachedFiles((prev) => [
+                ...prev,
+                { id: ref.id, url: '', name: ref.title || ref.id, size: 0, contentType: '' },
+              ])
+            }
+          }}
+          onDeselectResource={(refId) => {
+            setAttachedFiles((prev) => prev.filter((f) => f.id !== refId))
+          }}
+        />
+      </div>
+
+      <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={handleFormSubmit}>
+        {/* 附件列表 */}
+        {attachedFiles.length > 0 && (
+          <div className="attachedFilesList">
+            {attachedFiles.map((file, index) => (
+              <div key={file.id} className="attachedFile">
+                <div className="attachedFileIcon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                    <line x1="16" y1="17" x2="8" y2="17" />
+                    <polyline points="10 9 9 9 8 9" />
+                  </svg>
+                </div>
+                <span className="attachedFileName" title={file.name}>{file.name}</span>
+                <button type="button" className="attachedFileRemove" onClick={() => removeAttachedFile(index)} title="移除">
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <textarea
           onChange={(event) => onWorkflowPromptChange(event.target.value)}
           onKeyDown={handleComposerKeyDown}
@@ -325,11 +413,21 @@ export function CopilotPanel({
         />
         <div className="copilotToolbar">
           <div className="chatToolbarLeft">
-            <button type="button" disabled={generating} onClick={onNewConversation} title="新对话">
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => setShowResourcePalette((v) => !v)}
+              title="添加资源"
+            >
               <Plus size={17} />
             </button>
-            <button type="button" disabled={generating} title="附件">
-              <Paperclip size={17} />
+            <button
+              type="button"
+              disabled={generating || uploading}
+              title={uploading ? '上传中...' : '上传附件'}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? <Loader2 size={17} className="spin" /> : <Paperclip size={17} />}
             </button>
             <button type="button" disabled={generating} title="快捷命令">
               <Slash size={17} />
@@ -339,11 +437,27 @@ export function CopilotPanel({
             <button type="button" disabled={generating} title="语音">
               <Mic size={17} />
             </button>
-            <button className="chatSendCircle" disabled={generating} type="submit" title="发送">
-              {generating ? <Activity className="spin" size={18} /> : <ArrowUp size={18} strokeWidth={2.5} />}
-            </button>
+            {generating ? (
+              <button className="chatSendCircle" onClick={onCancelGeneration} type="button" title="中止回答">
+                <X size={18} strokeWidth={2.5} />
+              </button>
+            ) : (
+              <button className="chatSendCircle" type="submit" title="发送">
+                <ArrowUp size={18} strokeWidth={2.5} />
+              </button>
+            )}
           </div>
         </div>
+
+        {/* 上传错误提示 */}
+        {error && (
+          <div className="uploadError">
+            {error}
+            <button type="button" onClick={() => {}} className="uploadErrorClose">
+              <X size={12} />
+            </button>
+          </div>
+        )}
       </form>
     </div>
   )

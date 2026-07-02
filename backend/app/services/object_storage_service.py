@@ -93,3 +93,99 @@ class ObjectStorageService:
 
     def cleanup_temporary_path(self, temp_path: str) -> None:
         Path(temp_path).unlink(missing_ok=True)
+
+    async def download_bytes(self, object_name: str) -> tuple[bytes, str]:
+        """直接从 MinIO 下载对象字节内容。
+
+        Args:
+            object_name: MinIO 中的对象名称
+
+        Returns:
+            tuple[bytes, str]: (字节内容, 对象名称)
+        """
+        import asyncio
+        from io import BytesIO
+
+        async def _download():
+            response = await asyncio.to_thread(
+                self.client.get_object,
+                self.bucket,
+                object_name,
+            )
+            try:
+                data = response.read()
+            finally:
+                response.close()
+                response.release_conn()
+            return data
+
+        data = await _download()
+        logger.info("Downloaded bytes from MinIO: bucket=%s object=%s size=%d", self.bucket, object_name, len(data))
+        return data, object_name
+
+    def generate_presigned_url(self, object_name: str, expires_hours: int = 24) -> str:
+        """生成 MinIO 对象的 presigned URL。
+
+        Args:
+            object_name: MinIO 中的对象名称
+            expires_hours: URL 有效期（小时），默认 24 小时
+
+        Returns:
+            str: 可公开访问的 presigned URL
+        """
+        from datetime import timedelta
+
+        url = self.client.presigned_get_object(
+            self.bucket,
+            object_name,
+            expires=timedelta(hours=expires_hours),
+        )
+        logger.debug("Generated presigned URL: object=%s expires_hours=%d", object_name, expires_hours)
+        return url
+
+    def is_minio_url(self, url: str) -> bool:
+        """检查 URL 是否是 MinIO 存储的对象 URL。
+
+        支持两种格式：
+        - minio://bucket/object_name（内部协议）
+        - http(s)://endpoint/bucket/object_name（HTTP URL）
+
+        Args:
+            url: 要检查的 URL
+
+        Returns:
+            bool: 是否是 MinIO URL
+        """
+        if url.startswith("minio://"):
+            return True
+        # 检查 URL 是否包含 MinIO endpoint 和 bucket
+        endpoint = settings.minio_endpoint
+        bucket = settings.minio_bucket
+        endpoint_clean = endpoint.replace("http://", "").replace("https://", "")
+        return endpoint_clean in url and f"/{bucket}/" in url
+
+    def extract_object_name_from_url(self, url: str) -> str | None:
+        """从 MinIO URL 中提取对象名称。
+
+        Args:
+            url: MinIO URL（minio:// 或 http:// 格式）
+
+        Returns:
+            str | None: 对象名称，如果无法提取则返回 None
+        """
+        # minio://bucket/object_name 格式
+        if url.startswith("minio://"):
+            # 去掉 minio:// 后，格式为 bucket/object_name
+            path = url[len("minio://"):]
+            parts = path.split("/", 1)
+            if len(parts) > 1:
+                return parts[1]
+            return None
+        # http(s)://endpoint/bucket/object_name 格式
+        bucket = settings.minio_bucket
+        bucket_marker = f"/{bucket}/"
+        if bucket_marker in url:
+            parts = url.split(bucket_marker, 1)
+            if len(parts) > 1:
+                return parts[1].split("?")[0]
+        return None

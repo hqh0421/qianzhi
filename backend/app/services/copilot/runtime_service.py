@@ -1,0 +1,42 @@
+"""Workflow Copilot runtime execution helpers."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.agent.runtime import AgentRuntime
+from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest
+
+
+async def run_workflow_copilot_runtime(
+    *,
+    workflow_id: str,
+    system_prompt: str,
+    history_messages: list[AgentRuntimeMessage],
+    user_message: str,
+    max_steps: int,
+    model_config: Any | None = None,
+    session: AsyncSession | None = None,
+    progress_callback=None,
+):
+    """Execute the generic AgentRuntime for a workflow-copilot turn."""
+
+    runtime_request = AgentRuntimeRunRequest(
+        workflowId=workflow_id,
+        messages=[
+            AgentRuntimeMessage(role="system", content=system_prompt),
+            *history_messages,
+            AgentRuntimeMessage(role="user", content=user_message),
+        ],
+        tools=[],
+        maxSteps=max_steps,
+    )
+    return await AgentRuntime().run(
+        runtime_request,
+        model_config=model_config,
+        session=session,
+        progress_callback=progress_callback,
+    )
+
