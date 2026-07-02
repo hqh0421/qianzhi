@@ -18,6 +18,8 @@ def _clean_html_tags(text: str) -> str:
     """
     # 去除所有 HTML 标签
     text = re.sub(r'<[^>]+>', ' ', text)
+    # 去除控制字符（保留换行和制表符）
+    text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', text)
     # 压缩多个空格
     text = re.sub(r'\s+', ' ', text)
     return text.strip()
@@ -52,25 +54,27 @@ class OpenAIEmbedding(BaseEmbedding):
         if not texts:
             return []
 
-        # 对标 RAGFlow：向量化前去除 HTML 标签
+        # 对标 RAGFlow：向量化前去除 HTML 标签和控制字符
         cleaned_texts = [_clean_html_tags(t) for t in texts]
 
-        # 分批处理，Ollama 需要更小的批量
-        batch_size = 3 if "ollama" in self.base_url.lower() or self.api_key == "ollama" else 20
+        # 截断超长文本（Ollama 上下文窗口限制）
+        MAX_CHUNK_CHARS = 4000
+        for idx, t in enumerate(cleaned_texts):
+            if len(t) > MAX_CHUNK_CHARS:
+                logger.warning(
+                    "Chunk %d truncated from %d to %d chars",
+                    idx, len(t), MAX_CHUNK_CHARS,
+                )
+                cleaned_texts[idx] = t[:MAX_CHUNK_CHARS]
+
+        # Ollama 逐个处理避免批量失败（每批 1 个）
+        is_ollama = "ollama" in self.base_url.lower() or self.api_key == "ollama"
+        batch_size = 1 if is_ollama else 20
         all_embeddings = []
 
         for i in range(0, len(cleaned_texts), batch_size):
             batch = cleaned_texts[i : i + batch_size]
-
-            # 计算批量总 token 数，避免超出 Ollama 上下文限制
-            total_chars = sum(len(t) for t in batch)
-            if total_chars > 8000:
-                logger.warning(
-                    "Batch %d too large (%d chars), reducing batch size",
-                    i // batch_size, total_chars,
-                )
-                batch_size = max(1, batch_size // 2)
-                batch = cleaned_texts[i : i + batch_size]
+            chunk_idx = i // batch_size
 
             # 重试机制
             for attempt in range(3):
@@ -83,36 +87,19 @@ class OpenAIEmbedding(BaseEmbedding):
                         import asyncio
                         wait = (attempt + 1) * 2
                         logger.warning(
-                            "Embedding batch %d failed (attempt %d), retrying in %ds: %s",
-                            i // batch_size, attempt + 1, wait, str(e)[:200],
+                            "Chunk %d embedding failed (attempt %d), retrying in %ds",
+                            chunk_idx, attempt + 1, wait,
                         )
                         await asyncio.sleep(wait)
                     else:
-                        # 单个 chunk 失败降级处理
-                        if len(batch) == 1:
-                            logger.error(
-                                "Single chunk embedding failed after 3 attempts. "
-                                "Chunk length: %d chars. Skipping this chunk.",
-                                len(batch[0]),
-                            )
-                            # 返回空向量，避免整个任务失败
-                            all_embeddings.append([0.0] * 1024)
-                        else:
-                            # 批量失败，逐个处理
-                            logger.warning(
-                                "Batch %d failed, falling back to per-chunk embedding",
-                                i // batch_size,
-                            )
-                            for j, text in enumerate(batch):
-                                try:
-                                    emb = await self._embed_batch([text])
-                                    all_embeddings.extend(emb)
-                                except Exception as e2:
-                                    logger.error(
-                                        "Chunk %d in batch %d failed: %s",
-                                        j, i // batch_size, str(e2)[:200],
-                                    )
-                                    all_embeddings.append([0.0] * 1024)
+                        # 完全失败，记录并跳过
+                        logger.error(
+                            "Chunk %d embedding failed after 3 attempts. "
+                            "Length: %d chars. Preview: %s",
+                            chunk_idx, len(batch[0]) if batch else 0,
+                            batch[0][:100] if batch else "",
+                        )
+                        all_embeddings.append([0.0] * 1024)
                         break
 
         return all_embeddings
