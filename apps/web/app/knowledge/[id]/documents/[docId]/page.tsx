@@ -9,6 +9,7 @@ import {
   Edit3, Save, X, Copy, Trash2, FileDown, ChevronDown,
   ChevronUp, Tag, Info,
 } from 'lucide-react'
+import { formatDateTime } from '@/lib/datetime'
 import './page.css'
 
 interface KnowledgeBase {
@@ -336,13 +337,13 @@ export default function DocumentDetailPage() {
             <div className="kdDocDetailMetaItem">
               <span className="kdDocDetailMetaLabel">上传日期</span>
               <span className="kdDocDetailMetaValue">
-                {new Date(doc.created_at).toLocaleString('zh-CN')}
+                {formatDateTime(doc.created_at)}
               </span>
             </div>
             <div className="kdDocDetailMetaItem">
               <span className="kdDocDetailMetaLabel">最后更新日期</span>
               <span className="kdDocDetailMetaValue">
-                {new Date(doc.updated_at).toLocaleString('zh-CN')}
+                {formatDateTime(doc.updated_at)}
               </span>
             </div>
             <div className="kdDocDetailMetaItem">

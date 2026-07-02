@@ -22,6 +22,7 @@ from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
 from app.repositories.conversation_repository import ConversationRepository
 from app.services.workflow_trace_service import build_run_trace_payload
+from app.utils.datetime import format_datetime
 
 logger = get_logger("service.workflow")
 MAX_WORKFLOW_EDGE_ID_LENGTH = 36
@@ -362,8 +363,8 @@ def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
         "prompt": workflow.prompt,
         "nodes": node_items,
         "edges": edge_items,
-        "createdAt": workflow.created_at.isoformat() if workflow.created_at else "",
-        "updatedAt": workflow.updated_at.isoformat() if workflow.updated_at else "",
+        "createdAt": format_datetime(workflow.created_at),
+        "updatedAt": format_datetime(workflow.updated_at),
     }
 
 
@@ -453,7 +454,7 @@ async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: 
                 "model": row.model,
                 "tokens": row.tokens,
                 "durationMs": row.duration_ms,
-                "createdAt": row.created_at.isoformat() if row.created_at else "",
+                "createdAt": format_datetime(row.created_at),
             },
             **(
                 {"traceSpans": row.trace_spans or [], "traceSummary": row.trace_summary or {}}
@@ -491,7 +492,7 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict 
             "inputTokens": _coerce_int((step.data or {}).get("inputTokens", 0)),
             "outputTokens": _coerce_int((step.data or {}).get("outputTokens", 0)),
             "startedAt": (step.data or {}).get("startedAt", ""),
-            "createdAt": step.created_at.isoformat() if step.created_at else "",
+            "createdAt": format_datetime(step.created_at),
         }
         for step in steps
     ]
@@ -509,7 +510,7 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict 
                 "model": run.model,
                 "tokens": run.tokens,
                 "durationMs": run.duration_ms,
-                "createdAt": run.created_at.isoformat() if run.created_at else "",
+                "createdAt": format_datetime(run.created_at),
             },
             **(
                 {"traceSpans": run.trace_spans or [], "traceSummary": run.trace_summary or {}}

@@ -36,6 +36,7 @@ from app.schemas.knowledge import (
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
 from app.db.session_factory import session_factory
+from app.utils.datetime import format_datetime
 
 logger = get_logger("api.knowledge")
 router = APIRouter()
@@ -47,7 +48,7 @@ storage_service = ObjectStorageService()
 
 
 def _format_datetime(dt) -> str:
-    return dt.isoformat() if dt else ""
+    return format_datetime(dt)
 
 
 def _kb_to_response(kb, document_count: int = 0) -> KnowledgeBaseResponse:
@@ -154,7 +155,7 @@ def _query_log_to_response(item) -> QueryLogResponse:
         content=item.content,
         source=item.source,
         hit_count=len(hit_results),
-        created_at=item.created_at.isoformat() if item.created_at else "",
+        created_at=format_datetime(item.created_at),
     )
 
 

@@ -8,6 +8,7 @@ import {
   CheckCircle2, XCircle, Loader2, ChevronDown, ChevronUp,
   Copy, Quote, MapPin, Hash,
 } from 'lucide-react'
+import { formatDateTime } from '@/lib/datetime'
 import './page.css'
 
 interface KnowledgeBase {
@@ -236,7 +237,7 @@ export default function HitTestingPage() {
                         {r.source === 'test' ? 'Retrieval Test' : r.source}
                       </div>
                       <div className="kdRecordCol" style={{ width: 140, fontSize: 12, color: '#6b7280' }}>
-                        {new Date(r.created_at).toLocaleString('zh-CN')}
+                        {formatDateTime(r.created_at)}
                       </div>
                     </div>
                   ))}

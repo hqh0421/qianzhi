@@ -32,7 +32,10 @@ def configure(engine=None):
             max_overflow=10,
             # 禁用 asyncpg prepared statement 缓存，避免 DB schema 变更后报
             # InvalidCachedStatementError
-            connect_args={"prepared_statement_cache_size": 0},
+            connect_args={
+                "prepared_statement_cache_size": 0,
+                "server_settings": {"timezone": settings.app_timezone},
+            },
             pool_pre_ping=True,
             pool_recycle=300,
         )
@@ -82,6 +85,7 @@ def _configure_sync_session_factory():
             pool_size=5,
             max_overflow=2,
             pool_pre_ping=True,
+            connect_args={"options": f"-c timezone={settings.app_timezone}"},
         )
         _sync_session_maker = sessionmaker(bind=_sync_engine, expire_on_commit=False)
 

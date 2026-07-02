@@ -9,6 +9,7 @@ import {
   Settings, Loader2, FileDown, Target, MoreHorizontal,
   RefreshCw, ChevronRight, Edit3, Save, X, Copy, BarChart3,
 } from 'lucide-react'
+import { formatDateTime } from '@/lib/datetime'
 import './page.css'
 
 interface KnowledgeBase {
@@ -486,7 +487,7 @@ export default function KnowledgeDetailPage() {
                       </div>
                       <div className="kdDocCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>{doc.word_count}</div>
                       <div className="kdDocCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>{doc.hit_count || 0}</div>
-                      <div className="kdDocCol" style={{ width: 160, fontSize: 12, color: '#6b7280' }}>{new Date(doc.created_at).toLocaleString('zh-CN')}</div>
+                      <div className="kdDocCol" style={{ width: 160, fontSize: 12, color: '#6b7280' }}>{formatDateTime(doc.created_at)}</div>
                       <div className="kdDocCol" style={{ width: 80 }}>{badge(doc.status)}</div>
                       <div className="kdDocCol" style={{ width: 100 }}>
                         <div className="kdDocRowActions">

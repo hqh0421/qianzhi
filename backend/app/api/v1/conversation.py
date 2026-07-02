@@ -7,6 +7,7 @@ from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.conversation import ConversationCreateRequest, ConversationMessageCreateRequest
+from app.utils.datetime import format_datetime
 
 logger = get_logger("api.conversation")
 router = APIRouter()
@@ -41,8 +42,8 @@ def _conversation_to_dict(row) -> dict:
         "title": row.title,
         "summary": row.summary or "",
         "memory": row.memory or {},
-        "createdAt": row.created_at.isoformat() if row.created_at else "",
-        "updatedAt": row.updated_at.isoformat() if row.updated_at else "",
+        "createdAt": format_datetime(row.created_at),
+        "updatedAt": format_datetime(row.updated_at),
     }
 
 
@@ -59,7 +60,7 @@ def _message_to_dict(row) -> dict:
         "toolCalls": row.tool_calls or [],
         "workflowDiff": row.workflow_diff or {},
         "metadata": row.metadata_ or {},
-        "createdAt": row.created_at.isoformat() if row.created_at else "",
+        "createdAt": format_datetime(row.created_at),
     }
 
 

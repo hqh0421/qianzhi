@@ -11,6 +11,7 @@ from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger
 from app.repositories.model_repository import ModelConfigRepository
 from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
+from app.utils.datetime import format_datetime
 
 logger = get_logger("service.model")
 
@@ -117,7 +118,7 @@ class ModelConfigService:
                     "thinking_mode": item.thinking_mode,
                     "is_default": item.is_default,
                     "enabled": item.enabled,
-                    "createdAt": item.created_at.isoformat(),
+                    "createdAt": format_datetime(item.created_at),
                 })
 
             providers.append({
@@ -136,7 +137,7 @@ class ModelConfigService:
 
         return ModelCatalogResponse.model_validate({
             "providers": providers,
-            "updatedAt": max((item.updated_at.isoformat() for item in configs), default=""),
+            "updatedAt": max((format_datetime(item.updated_at) for item in configs), default=""),
         })
 
     async def save_config(

@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react'
 import { MessageSquare, Plus } from 'lucide-react'
 import { apiGet } from '@/lib/api'
+import { formatRelativeTime } from '@/lib/datetime'
 
 interface ConversationInfo {
   id: string
@@ -54,19 +55,6 @@ export function ConversationHistory({
     }
   }
 
-  function formatTime(dateStr: string) {
-    if (!dateStr) return ''
-    const d = new Date(dateStr)
-    const now = new Date()
-    const diff = now.getTime() - d.getTime()
-    const hours = Math.floor(diff / 3600000)
-    if (hours < 1) return '刚刚'
-    if (hours < 24) return `${hours}小时前`
-    const days = Math.floor(hours / 24)
-    if (days < 7) return `${days}天前`
-    return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
-  }
-
   return (
     <div className="conversationHistory">
       <div className="conversationHistoryHeader">
@@ -93,7 +81,7 @@ export function ConversationHistory({
             <MessageSquare size={14} className="conversationHistoryIcon" />
             <div className="conversationHistoryContent">
               <span className="conversationHistoryTitle">{conv.title || '未命名对话'}</span>
-              <span className="conversationHistoryTime">{formatTime(conv.updatedAt || conv.createdAt)}</span>
+              <span className="conversationHistoryTime">{formatRelativeTime(conv.updatedAt || conv.createdAt)}</span>
             </div>
           </button>
         ))}

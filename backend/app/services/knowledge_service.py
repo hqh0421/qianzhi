@@ -28,6 +28,7 @@ from app.schemas.knowledge import (
 )
 from app.services.model_service import ModelConfigService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
+from app.utils.datetime import format_datetime_or_none
 
 logger = get_logger("service.knowledge")
 
@@ -614,8 +615,8 @@ class KnowledgeService:
                     "knowledge_base_id": rule.knowledge_base_id,
                     "mode": rule.mode,
                     "rules": rule.rules or {},
-                    "created_at": rule.created_at.isoformat() if rule.created_at else None,
-                    "updated_at": rule.updated_at.isoformat() if rule.updated_at else None,
+                    "created_at": format_datetime_or_none(rule.created_at),
+                    "updated_at": format_datetime_or_none(rule.updated_at),
                 }
             else:
                 # 返回默认配置
@@ -661,8 +662,8 @@ class KnowledgeService:
                 "knowledge_base_id": rule.knowledge_base_id,
                 "mode": rule.mode,
                 "rules": rule.rules or {},
-                "created_at": rule.created_at.isoformat() if rule.created_at else None,
-                "updated_at": rule.updated_at.isoformat() if rule.updated_at else None,
+                "created_at": format_datetime_or_none(rule.created_at),
+                "updated_at": format_datetime_or_none(rule.updated_at),
             }
 
     @staticmethod

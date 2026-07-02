@@ -12,6 +12,7 @@ import {
   Loader2,
 } from 'lucide-react'
 import CreateWizard from '@/components/knowledge/create-wizard'
+import { formatDate } from '@/lib/datetime'
 import './page.css'
 
 interface KnowledgeBase {
@@ -122,7 +123,7 @@ export default function KnowledgePage() {
                     <FileText size={12} /> {kb.document_count || 0} 个文档
                   </span>
                   <span>{kb.indexing_technique === 'high_quality' ? '高质量' : '经济'}索引</span>
-                  <span>{new Date(kb.created_at).toLocaleDateString('zh-CN')}</span>
+                  <span>{formatDate(kb.created_at)}</span>
                 </div>
               </Link>
             ))}

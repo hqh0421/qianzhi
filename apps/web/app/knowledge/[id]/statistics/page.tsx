@@ -7,6 +7,7 @@ import {
   ArrowLeft, Database, Target, FileText, Settings, Search,
   TrendingUp, BarChart3, Clock, PieChart, Loader2, Eye,
 } from 'lucide-react'
+import { formatDateTime } from '@/lib/datetime'
 import '../page.css'
 import './page.css'
 
@@ -284,7 +285,7 @@ export default function QueryStatisticsPage() {
                           </div>
                         </div>
                         <div className="kdRecordCol kdRecordTimeCol">
-                          {new Date(r.created_at).toLocaleString('zh-CN')}
+                          {formatDateTime(r.created_at)}
                         </div>
                         <div className="kdRecordCol kdRecordActionCol">
                           <button className="kdRecordAction" onClick={() => handleRecordClick(r.content)} title="重新查询">

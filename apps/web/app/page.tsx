@@ -48,6 +48,7 @@ import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
 import type { UploadedFile } from '@/hooks/use-file-upload'
+import { formatTime } from '@/lib/datetime'
 import './page.css'
 
 type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs' | 'chat'
@@ -697,7 +698,7 @@ export default function HomePage() {
       return
     }
     try {
-      const conversation = await createConversation(workflow.id, `新对话 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`)
+      const conversation = await createConversation(workflow.id, `新对话 ${formatTime(new Date())}`)
       const store = useConversationStore.getState()
       store.setWorkflowContext(workflow.id, conversation.id)
       store.replaceMessages([])
@@ -775,7 +776,7 @@ export default function HomePage() {
         scopeType: 'workspace',
         scopeId: 'default',
         workspaceId: 'default',
-        title: `新对话 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`,
+        title: `新对话 ${formatTime(new Date())}`,
       })
       if (data.conversation?.id) {
         store.setWorkflowContext(null, data.conversation.id)

@@ -1,5 +1,7 @@
 'use client'
 
+import { formatDateTime } from '@/lib/datetime'
+
 export function formatDuration(durationMs?: number) {
   const value = Number(durationMs || 0)
   if (value < 1000) return `${value}ms`
@@ -7,12 +9,7 @@ export function formatDuration(durationMs?: number) {
 }
 
 export function formatTime(value?: string) {
-  if (!value) return '—'
-  try {
-    return new Date(value).toLocaleString('zh-CN', { hour12: false })
-  } catch {
-    return value
-  }
+  return formatDateTime(value)
 }
 
 export function statusClass(status?: string) {

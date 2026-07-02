@@ -145,6 +145,7 @@ services:
   # PostgreSQL 数据库（带 pgvector 扩展）
   db:
     image: docker.1ms.run/pgvector/pgvector:pg16
+    command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

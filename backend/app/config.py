@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
     debug: bool = True
+    app_timezone: str = "Asia/Shanghai"
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:15432/qianzhi"
 
