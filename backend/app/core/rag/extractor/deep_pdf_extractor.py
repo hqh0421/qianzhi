@@ -103,7 +103,8 @@ class DeepPdfExtractor(BaseExtractor):
             elif pdf_type == "mixed":
                 pages = self._extract_with_layout(doc)
             else:
-                pages = self._extract_native(doc)
+                # text 类型也提取表格
+                pages = self._extract_text_with_tables(doc)
 
         doc.close()
         del doc
@@ -169,6 +170,59 @@ class DeepPdfExtractor(BaseExtractor):
             text = page.get_text()
             if text.strip():
                 pages.append(text)
+        return pages
+
+    def _extract_text_with_tables(self, doc) -> list[str]:
+        """原生文本提取 + 表格提取（用于文字型 PDF）。
+
+        Args:
+            doc: PyMuPDF 文档对象
+
+        Returns:
+            每页文本列表（包含 HTML 表格）
+        """
+        pages = []
+        for i in range(len(doc)):
+            page = doc[i]
+            page_texts = []
+
+            # 1. 提取原生文本
+            text = page.get_text()
+
+            # 2. 提取表格
+            if self.use_table:
+                try:
+                    tables = page.find_tables()
+                    for table in tables:
+                        extracted = table.extract()
+                        if not extracted:
+                            continue
+                        # 构建 HTML 表格
+                        html_lines = ['<table>']
+                        for row_idx, row in enumerate(extracted):
+                            cells = [str(cell).strip() if cell else "" for cell in row]
+                            if row_idx == 0:
+                                html_lines.append("<tr>")
+                                for cell in cells:
+                                    html_lines.append(f"<th>{cell}</th>")
+                                html_lines.append("</tr>")
+                            else:
+                                html_lines.append("<tr>")
+                                for cell in cells:
+                                    html_lines.append(f"<td>{cell}</td>")
+                                html_lines.append("</tr>")
+                        html_lines.append("</table>")
+                        if len(html_lines) > 2:
+                            page_texts.append("\n".join(html_lines))
+                except Exception as e:
+                    logger.debug("Table extraction failed for page %d: %s", i, e)
+
+            # 3. 合并文本和表格
+            if text.strip():
+                page_texts.append(text)
+            if page_texts:
+                pages.append("\n\n".join(page_texts))
+
         return pages
 
     def _extract_ocr(self, doc) -> list[str]:
