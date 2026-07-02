@@ -26,8 +26,22 @@ interface Document {
 }
 
 interface Segment {
-  id: string; content: string; token_count: number; hit_count: number;
+  id: string; content: string; content_type?: string; token_count: number; hit_count: number;
   enabled: boolean; position: number; created_at: string; keywords: string[];
+}
+
+// 内容类型配置（对标 RAGFlow 10 种版面类型）
+const CONTENT_TYPE_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
+  text: { label: 'Text', color: '#6366f1', bg: '#f0f0ff', border: '#c7d2fe' },
+  table: { label: 'Table', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
+  figure: { label: 'Figure', color: '#ea580c', bg: '#fff7ed', border: '#fed7aa' },
+  figure_caption: { label: 'Figure Caption', color: '#c2410c', bg: '#fef3c7', border: '#fde68a' },
+  title: { label: 'Title', color: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
+  table_caption: { label: 'Table Caption', color: '#0891b2', bg: '#ecfeff', border: '#a5f3fc' },
+  header: { label: 'Header', color: '#6b7280', bg: '#f9fafb', border: '#e5e7eb' },
+  footer: { label: 'Footer', color: '#6b7280', bg: '#f9fafb', border: '#e5e7eb' },
+  reference: { label: 'Reference', color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
+  equation: { label: 'Equation', color: '#be185d', bg: '#fdf2f8', border: '#fbcfe8' },
 }
 
 export default function DocumentDetailPage() {
@@ -282,9 +296,34 @@ export default function DocumentDetailPage() {
                       <div className="kdSegmentContent">
                         <div className="kdSegmentContentHeader">
                           <span className="kdSegmentPos">段落 #{seg.position + 1}</span>
+                          {/* 内容类型标签 */}
+                          {(() => {
+                            const ct = seg.content_type || 'text'
+                            const typeConf = CONTENT_TYPE_CONFIG[ct] || CONTENT_TYPE_CONFIG.text
+                            return (
+                              <span className="kdSegTypeBadge" style={{
+                                color: typeConf.color,
+                                background: typeConf.bg,
+                                border: `1px solid ${typeConf.border}`,
+                              }}>
+                                {typeConf.label}
+                              </span>
+                            )
+                          })()}
                           {!seg.enabled && <span className="kdSegDisabledBadge">已禁用</span>}
                         </div>
-                        <div className="kdSegmentContentText">{seg.content}</div>
+                        {/* 根据内容类型渲染 */}
+                        {(() => {
+                          const ct = seg.content_type || 'text'
+                          if (ct === 'table') {
+                            return <div className="kdSegCardContent kdSegCardContentTable" dangerouslySetInnerHTML={{ __html: seg.content }} />
+                          } else if (ct === 'figure') {
+                            return <div className="kdSegCardContent kdSegContentFigure" dangerouslySetInnerHTML={{ __html: seg.content }} />
+                          } else if (ct === 'equation') {
+                            return <div className="kdSegCardContent kdSegContentEquation">{seg.content}</div>
+                          }
+                          return <div className="kdSegmentContentText">{seg.content}</div>
+                        })()}
                         {seg.keywords && seg.keywords.length > 0 && (
                           <div className="kdSegmentTags">
                             {seg.keywords.map((k, i) => (
