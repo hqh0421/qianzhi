@@ -1,10 +1,26 @@
 """OpenAI 兼容嵌入模型（复用现有 Provider 模式）。"""
 
+import re
 import httpx
 
 from app.core.model.auth import normalize_api_key
 from app.core.rag.embedding.base import BaseEmbedding
 from app.libs.logging import get_logger
+
+
+def _clean_html_tags(text: str) -> str:
+    """去除 HTML 标签，对标 RAGFlow 的 tokenize 处理。
+
+    RAGFlow 在向量化前会去除 HTML 标签，只保留纯文本：
+    t = re.sub(r"</?(table|td|caption|tr|th)( [^<>]{0,12})?>", " ", txt)
+
+    这里做更通用的 HTML 标签清理。
+    """
+    # 去除所有 HTML 标签
+    text = re.sub(r'<[^>]+>', ' ', text)
+    # 压缩多个空格
+    text = re.sub(r'\s+', ' ', text)
+    return text.strip()
 
 logger = get_logger("rag.embedding")
 
@@ -28,16 +44,23 @@ class OpenAIEmbedding(BaseEmbedding):
         self._dimension = 0
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """批量文档向量化。"""
+        """批量文档向量化。
+
+        对标 RAGFlow：向量化前去除 HTML 标签，只保留纯文本。
+        原始 HTML 保留在 Document.page_content 中用于前端展示。
+        """
         if not texts:
             return []
+
+        # 对标 RAGFlow：向量化前去除 HTML 标签
+        cleaned_texts = [_clean_html_tags(t) for t in texts]
 
         # 分批处理，Ollama 需要更小的批量
         batch_size = 5 if "ollama" in self.base_url.lower() or self.api_key == "ollama" else 20
         all_embeddings = []
 
-        for i in range(0, len(texts), batch_size):
-            batch = texts[i : i + batch_size]
+        for i in range(0, len(cleaned_texts), batch_size):
+            batch = cleaned_texts[i : i + batch_size]
             # 重试机制
             for attempt in range(3):
                 try:
@@ -56,8 +79,12 @@ class OpenAIEmbedding(BaseEmbedding):
         return all_embeddings
 
     async def embed_query(self, text: str) -> list[float]:
-        """查询文本向量化。"""
-        embeddings = await self._embed_batch([text])
+        """查询文本向量化。
+
+        对标 RAGFlow：向量化前去除 HTML 标签。
+        """
+        cleaned = _clean_html_tags(text)
+        embeddings = await self._embed_batch([cleaned])
         return embeddings[0] if embeddings else []
 
     async def _embed_batch(self, texts: list[str]) -> list[list[float]]:
