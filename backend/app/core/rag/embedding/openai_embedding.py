@@ -28,55 +28,58 @@ class OpenAIEmbedding(BaseEmbedding):
         self._dimension = 0
 
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """批量文档向量化。"""
+        """批量文档向量化。支持逐 chunk 降级。"""
         if not texts:
             return []
 
         # 分批处理，Ollama 需要更小的批量
         batch_size = 5 if "ollama" in self.base_url.lower() or self.api_key == "ollama" else 20
-        all_embeddings = []
+        all_embeddings: list[list[float] | None] = [None] * len(texts)
+        failed_indices: list[int] = []
 
+        # 第一阶段：批量处理
         for i in range(0, len(texts), batch_size):
             batch = texts[i : i + batch_size]
             batch_indices = list(range(i, i + batch_size))
-            # 重试机制
-            for attempt in range(3):
-                try:
-                    embeddings = await self._embed_batch(batch)
-                    all_embeddings.extend(embeddings)
-                    break
-                except Exception as e:
-                    if attempt < 2:
-                        import asyncio
-                        wait = (attempt + 1) * 2
-                        # 打印失败批次的详细信息用于诊断
-                        batch_content_preview = []
-                        for j, t in enumerate(batch):
-                            preview = t[:100] + "..." if len(t) > 100 else t
-                            batch_content_preview.append(f"  [{batch_indices[j]}] len={len(t)}: {preview}")
-                        logger.error(
-                            "Embedding batch [%d-%d] failed (attempt %d):\n%s\nError: %s",
-                            i, i + batch_size - 1,
-                            attempt + 1,
-                            "\n".join(batch_content_preview),
-                            str(e),
-                        )
-                        await asyncio.sleep(wait)
-                    else:
-                        # 最后一次失败，抛出包含批次信息的异常
-                        batch_content_preview = []
-                        for j, t in enumerate(batch):
-                            preview = t[:100] + "..." if len(t) > 100 else t
-                            batch_content_preview.append(f"  [{batch_indices[j]}] len={len(t)}: {preview}")
-                        error_msg = (
-                            f"Embedding batch [{i}-{i + batch_size - 1}] failed after 3 attempts.\n"
-                            f"Batch content preview:\n" + "\n".join(batch_content_preview) + "\n"
-                            f"Original error: {str(e)}"
-                        )
-                        logger.error(error_msg)
-                        raise RuntimeError(error_msg) from e
+            try:
+                embeddings = await self._embed_batch(batch)
+                for j, emb in enumerate(embeddings):
+                    all_embeddings[batch_indices[j]] = emb
+            except Exception as e:
+                # 批量失败，记录需要逐 chunk 重试的索引
+                failed_indices.extend(batch_indices)
+                batch_content_preview = []
+                for j, t in enumerate(batch):
+                    preview = t[:80] + "..." if len(t) > 80 else t
+                    batch_content_preview.append(f"  [{batch_indices[j]}] len={len(t)}: {preview}")
+                logger.warning(
+                    "Embedding batch [%d-%d] failed, falling back to per-chunk:\n%s",
+                    i, i + batch_size - 1,
+                    "\n".join(batch_content_preview),
+                )
 
-        return all_embeddings
+        # 第二阶段：逐 chunk 处理失败的批次
+        if failed_indices:
+            logger.info("Retrying %d failed chunks individually", len(failed_indices))
+            for idx in failed_indices:
+                try:
+                    emb = await self._embed_batch([texts[idx]])
+                    all_embeddings[idx] = emb[0]
+                except Exception as e:
+                    preview = texts[idx][:80] + "..." if len(texts[idx]) > 80 else texts[idx]
+                    logger.error(
+                        "Chunk [%d] embedding failed (skipping): len=%d, preview=%s, error=%s",
+                        idx, len(texts[idx]), preview, str(e),
+                    )
+                    # 保留 None，上层会跳过
+
+        # 过滤掉失败的 chunk
+        valid_results = [e for e in all_embeddings if e is not None]
+        skipped = len(texts) - len(valid_results)
+        if skipped > 0:
+            logger.warning("Skipped %d/%d chunks due to embedding failures", skipped, len(texts))
+
+        return valid_results
 
     async def embed_query(self, text: str) -> list[float]:
         """查询文本向量化。"""

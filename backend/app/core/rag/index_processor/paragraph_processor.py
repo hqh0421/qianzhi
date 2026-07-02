@@ -95,6 +95,24 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             texts = [doc.page_content for doc in documents]
             embeddings = await self.embedding.embed_documents(texts)
 
+        # 处理 embeddings 数量不匹配的情况（部分 chunk embedding 失败）
+        if len(embeddings) != len(documents):
+            logger.warning(
+                "Embedding count mismatch: %d docs vs %d embeddings, filtering failed chunks",
+                len(documents), len(embeddings),
+            )
+            # 只保留成功 embedding 的 documents
+            valid_docs = []
+            valid_ids = []
+            emb_idx = 0
+            for doc, doc_id in zip(documents, doc_ids):
+                if emb_idx < len(embeddings):
+                    valid_docs.append(doc)
+                    valid_ids.append(doc_id)
+                    emb_idx += 1
+            documents = valid_docs
+            doc_ids = valid_ids
+
         # 3. 存储到向量库
         await self.vector_store.create(documents, embeddings)
 
