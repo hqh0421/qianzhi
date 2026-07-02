@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import redis
+from sqlalchemy import select
 
 from app.config import settings
 from app.core.rag.embedding.cached_embedding import CachedEmbedding
