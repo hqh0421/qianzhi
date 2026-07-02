@@ -56,11 +56,22 @@ class OpenAIEmbedding(BaseEmbedding):
         cleaned_texts = [_clean_html_tags(t) for t in texts]
 
         # 分批处理，Ollama 需要更小的批量
-        batch_size = 5 if "ollama" in self.base_url.lower() or self.api_key == "ollama" else 20
+        batch_size = 3 if "ollama" in self.base_url.lower() or self.api_key == "ollama" else 20
         all_embeddings = []
 
         for i in range(0, len(cleaned_texts), batch_size):
             batch = cleaned_texts[i : i + batch_size]
+
+            # 计算批量总 token 数，避免超出 Ollama 上下文限制
+            total_chars = sum(len(t) for t in batch)
+            if total_chars > 8000:
+                logger.warning(
+                    "Batch %d too large (%d chars), reducing batch size",
+                    i // batch_size, total_chars,
+                )
+                batch_size = max(1, batch_size // 2)
+                batch = cleaned_texts[i : i + batch_size]
+
             # 重试机制
             for attempt in range(3):
                 try:
@@ -71,10 +82,38 @@ class OpenAIEmbedding(BaseEmbedding):
                     if attempt < 2:
                         import asyncio
                         wait = (attempt + 1) * 2
-                        logger.warning("Embedding batch failed (attempt %d), retrying in %ds: %s", attempt + 1, wait, str(e))
+                        logger.warning(
+                            "Embedding batch %d failed (attempt %d), retrying in %ds: %s",
+                            i // batch_size, attempt + 1, wait, str(e)[:200],
+                        )
                         await asyncio.sleep(wait)
                     else:
-                        raise
+                        # 单个 chunk 失败降级处理
+                        if len(batch) == 1:
+                            logger.error(
+                                "Single chunk embedding failed after 3 attempts. "
+                                "Chunk length: %d chars. Skipping this chunk.",
+                                len(batch[0]),
+                            )
+                            # 返回空向量，避免整个任务失败
+                            all_embeddings.append([0.0] * 1024)
+                        else:
+                            # 批量失败，逐个处理
+                            logger.warning(
+                                "Batch %d failed, falling back to per-chunk embedding",
+                                i // batch_size,
+                            )
+                            for j, text in enumerate(batch):
+                                try:
+                                    emb = await self._embed_batch([text])
+                                    all_embeddings.extend(emb)
+                                except Exception as e2:
+                                    logger.error(
+                                        "Chunk %d in batch %d failed: %s",
+                                        j, i // batch_size, str(e2)[:200],
+                                    )
+                                    all_embeddings.append([0.0] * 1024)
+                        break
 
         return all_embeddings
 
