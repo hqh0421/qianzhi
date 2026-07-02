@@ -203,6 +203,80 @@
   font-size: 11px; font-weight: 600; color: #6b7280;
 }
 
+/* 内容类型标签 */
+.kdSegTypeBadge {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+/* 表格内容渲染样式 */
+.kdSegCardContentTable {
+  white-space: normal;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.kdSegCardContentTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 0;
+}
+
+.kdSegCardContentTable th,
+.kdSegCardContentTable td {
+  border: 1px solid #e5e7eb;
+  padding: 6px 10px;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.kdSegCardContentTable th {
+  background: #f9fafb;
+  font-weight: 600;
+  color: #374151;
+}
+
+.kdSegCardContentTable tr:nth-child(even) {
+  background: #fafafa;
+}
+
+.kdSegCardContentTable tr:hover {
+  background: #f0f7ff;
+}
+
+/* 图片内容渲染样式 */
+.kdSegContentFigure {
+  white-space: normal;
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.kdSegContentFigure img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+}
+
+/* 公式内容渲染样式 */
+.kdSegContentEquation {
+  white-space: normal;
+  font-family: 'KaTeX_Math', 'Times New Roman', serif;
+  font-style: italic;
+  color: #be185d;
+  padding: 8px 12px;
+  background: #fdf2f8;
+  border-radius: 6px;
+  border-left: 3px solid #be185d;
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
 .kdSegmentContentText {
   font-size: 13px; color: #374151; line-height: 1.6;
   margin-bottom: 8px;
