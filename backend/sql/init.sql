@@ -384,6 +384,33 @@ BEGIN
 END $$;
 
 -- ------------------------------------------
+-- 处理规则表（对标 RAGFlow parser_config）
+-- ------------------------------------------
+-- 为已有数据库添加 knowledge_process_rules 表（如果不存在）
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public'
+        AND table_name = 'knowledge_process_rules'
+    ) THEN
+        CREATE TABLE knowledge_process_rules (
+            id                  VARCHAR(64)   NOT NULL,
+            knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+            workspace_id        VARCHAR(64)   NOT NULL,
+            mode                VARCHAR(20)   NOT NULL DEFAULT 'automatic',  -- automatic / custom
+            rules               JSONB         NOT NULL DEFAULT '{}'::jsonb,  -- {chunk_token_num, chunk_overlap, separator}
+            created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+            updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (knowledge_base_id, id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_knowledge_base_id ON knowledge_process_rules(knowledge_base_id);
+        CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_workspace_id ON knowledge_process_rules(workspace_id);
+        RAISE NOTICE 'Added knowledge_process_rules table';
+    END IF;
+END $$;
+
+-- ------------------------------------------
 -- 完成
 -- ------------------------------------------
 DO $$
