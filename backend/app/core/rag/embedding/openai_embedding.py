@@ -87,17 +87,20 @@ class OpenAIEmbedding(BaseEmbedding):
                         import asyncio
                         wait = (attempt + 1) * 2
                         logger.warning(
-                            "Chunk %d embedding failed (attempt %d), retrying in %ds",
+                            "Chunk %d embedding failed (attempt %d), retrying in %ds. "
+                            "Length: %d chars. Preview: %s",
                             chunk_idx, attempt + 1, wait,
+                            len(batch[0]) if batch else 0,
+                            repr(batch[0][:100]) if batch else "",
                         )
                         await asyncio.sleep(wait)
                     else:
                         # 完全失败，记录并跳过
                         logger.error(
                             "Chunk %d embedding failed after 3 attempts. "
-                            "Length: %d chars. Preview: %s",
+                            "Length: %d chars. Full content: %s",
                             chunk_idx, len(batch[0]) if batch else 0,
-                            batch[0][:100] if batch else "",
+                            repr(batch[0]) if batch else "",
                         )
                         all_embeddings.append([0.0] * 1024)
                         break
