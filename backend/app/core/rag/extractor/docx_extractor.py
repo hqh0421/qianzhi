@@ -27,10 +27,10 @@ class DocxExtractor(BaseExtractor):
         from docx import Document as DocxDoc
 
         doc = DocxDoc(str(self.file_path))
-        result = []
+        text_blocks: list[str] = []  # 累积文本块
+        result: list[Document] = []
 
         # 遍历文档的所有元素（段落和表格交错）
-        # docx 文档的 body 包含 paragraph 和 table 元素
         body = doc.element.body
         for child in body:
             tag = child.tag
@@ -43,14 +43,18 @@ class DocxExtractor(BaseExtractor):
                         para = p
                         break
                 if para and para.text.strip():
-                    result.append(Document(
-                        page_content=para.text.strip(),
-                        content_type="text",
-                        metadata={"element_type": "paragraph"},
-                    ))
+                    text_blocks.append(para.text.strip())
 
-            # 表格
+            # 表格：先 flush 累积的文本
             elif tag.endswith('}tbl'):
+                if text_blocks:
+                    result.append(Document(
+                        page_content="\n\n".join(text_blocks),
+                        content_type="text",
+                        metadata={"element_type": "text_block"},
+                    ))
+                    text_blocks = []
+
                 table_doc = None
                 for tb in doc.tables:
                     if tb._element is child:
@@ -64,6 +68,14 @@ class DocxExtractor(BaseExtractor):
                             content_type="table",
                             metadata={"element_type": "table"},
                         ))
+
+        # flush 剩余文本
+        if text_blocks:
+            result.append(Document(
+                page_content="\n\n".join(text_blocks),
+                content_type="text",
+                metadata={"element_type": "text_block"},
+            ))
 
         # 如果没有通过 body 遍历到内容（兼容模式），回退到传统方式
         if not result:
