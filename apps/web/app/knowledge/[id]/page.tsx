@@ -95,6 +95,13 @@ export default function KnowledgeDetailPage() {
   const [editKeywords, setEditKeywords] = useState('')
   const [savingSeg, setSavingSeg] = useState(false)
 
+  // 分段配置（对标 RAGFlow parser_config）
+  const [processRule, setProcessRule] = useState({
+    mode: 'automatic',
+    rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
+  })
+  const [savingRule, setSavingRule] = useState(false)
+
   // Reindex
   const [reindexing, setReindexing] = useState(false)
   const [reindexResult, setReindexResult] = useState<{ ok: boolean; reindexed?: number; total?: number; errors?: Array<{ doc_id: string; error: string }>; message?: string } | null>(null)
@@ -123,6 +130,13 @@ export default function KnowledgeDetailPage() {
     const timer = window.setInterval(() => { loadDocs(true) }, 2000)
     return () => window.clearInterval(timer)
   }, [docs, loadDocs])
+
+  // 切换到设置页时加载分段配置
+  useEffect(() => {
+    if (tab === 'settings') {
+      loadProcessRule()
+    }
+  }, [tab])
 
   // 顶部栏上传（单文件）
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -290,6 +304,41 @@ export default function KnowledgeDetailPage() {
     setSaving(true)
     try { await fetch(`/api/v1/knowledge-bases/${kbId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: kbName, description: kbDesc }) }); loadKb() }
     finally { setSaving(false) }
+  }
+
+  // 加载分段配置
+  async function loadProcessRule() {
+    try {
+      const res = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`)
+      const data = await res.json()
+      setProcessRule({
+        mode: data.mode || 'automatic',
+        rules: data.rules || { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
+      })
+    } catch (err) {
+      console.error('加载分段配置失败:', err)
+    }
+  }
+
+  // 保存分段配置
+  async function saveProcessRule() {
+    setSavingRule(true)
+    try {
+      await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: processRule.mode,
+          rules: processRule.rules,
+        }),
+      })
+      alert('分段配置已保存！修改后对新上传的文档生效。')
+    } catch (err) {
+      console.error('保存分段配置失败:', err)
+      alert('保存失败')
+    } finally {
+      setSavingRule(false)
+    }
   }
 
   async function reindexAll() {
@@ -480,6 +529,92 @@ export default function KnowledgeDetailPage() {
                 <div className="kdFieldGrid">
                   <div className="kdField"><label>嵌入模型</label><div className="kdFieldReadonly">{kb.embedding_model || '未配置'}</div></div>
                   <div className="kdField"><label>索引技术</label><div className="kdFieldReadonly">{kb.indexing_technique === 'high_quality' ? '高质量' : '经济'}</div></div>
+                </div>
+              </div>
+
+              {/* 分段配置（对标 RAGFlow parser_config） */}
+              <div className="kdSettingsSection">
+                <h4>分段配置</h4>
+                <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
+                  配置文档切分规则，影响上传文档的分段大小。修改后对新上传的文档生效。
+                </p>
+                <div className="kdFieldGrid">
+                  <div className="kdField">
+                    <label>处理模式</label>
+                    <select
+                      className="kdSelect"
+                      value={processRule.mode}
+                      onChange={(e) => setProcessRule(p => ({ ...p, mode: e.target.value }))}
+                    >
+                      <option value="automatic">自动</option>
+                      <option value="custom">自定义</option>
+                    </select>
+                  </div>
+                  {processRule.mode === 'custom' && (
+                    <>
+                      <div className="kdField">
+                        <label>分段最大长度（字符）</label>
+                        <input
+                          type="number"
+                          min={100}
+                          max={10000}
+                          step={100}
+                          value={processRule.rules.chunk_token_num || 1500}
+                          onChange={(e) => setProcessRule(p => ({
+                            ...p,
+                            rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
+                          }))}
+                        />
+                      </div>
+                      <div className="kdField">
+                        <label>分段重叠长度（字符）</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1000}
+                          step={10}
+                          value={processRule.rules.chunk_overlap || 100}
+                          onChange={(e) => setProcessRule(p => ({
+                            ...p,
+                            rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
+                          }))}
+                        />
+                      </div>
+                      <div className="kdField">
+                        <label>分段标识符</label>
+                        <input
+                          value={processRule.rules.separator || '\n'}
+                          onChange={(e) => setProcessRule(p => ({
+                            ...p,
+                            rules: { ...p.rules, separator: e.target.value },
+                          }))}
+                          placeholder="如 \n\n 表示空行分段"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+                {processRule.mode === 'automatic' && (
+                  <div style={{
+                    marginTop: 8,
+                    padding: 10,
+                    background: '#f9fafb',
+                    borderRadius: 6,
+                    fontSize: 12,
+                    color: '#6b7280',
+                  }}>
+                    <strong>自动模式：</strong>系统将根据文档类型自动选择最优分段策略。
+                    默认最大长度 1500 字符，重叠 100 字符。
+                  </div>
+                )}
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    className="kdBtn kdBtnPrimary"
+                    onClick={saveProcessRule}
+                    disabled={savingRule}
+                  >
+                    {savingRule ? '保存中...' : '保存分段配置'}
+                  </button>
                 </div>
               </div>
               <div className="kdSettingsSection">

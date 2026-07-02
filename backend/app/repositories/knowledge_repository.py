@@ -3,7 +3,7 @@
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment, KnowledgeProcessRule
 from app.libs.logging import get_logger
 
 logger = get_logger("repo.knowledge")
@@ -90,6 +90,16 @@ class KnowledgeRepository:
         await self.session.delete(kb)
         await self.session.flush()
         return True
+
+    # ── KnowledgeProcessRule ───────────────────────────────────────────
+
+    async def get_process_rule(self, kb_id: str, workspace_id: str) -> KnowledgeProcessRule | None:
+        stmt = select(KnowledgeProcessRule).where(
+            KnowledgeProcessRule.knowledge_base_id == kb_id,
+            KnowledgeProcessRule.workspace_id == workspace_id,
+        ).limit(1)
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
 
     # ── KnowledgeDocument ──────────────────────────────────────────────
 

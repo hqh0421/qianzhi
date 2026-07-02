@@ -3,6 +3,7 @@
 import asyncio
 import re
 from pathlib import Path
+from sqlalchemy import select, update
 
 
 def _detect_content_type(content: str) -> str:
@@ -87,7 +88,7 @@ def index_document_task(
 
     session_factory = _get_sync_session_factory()
 
-    from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument
+    from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule
 
     try:
         with session_factory() as session:
@@ -218,9 +219,34 @@ def index_document_task(
             else:
                 raise ValueError("No object_name or content provided")
 
+            # 读取知识库的处理规则配置
+            with session_factory() as session:
+                stmt = select(KnowledgeProcessRule).where(
+                    KnowledgeProcessRule.knowledge_base_id == knowledge_base_id,
+                    KnowledgeProcessRule.workspace_id == workspace_id,
+                ).limit(1)
+                result = session.execute(stmt)
+                db_rule = result.scalar_one_or_none()
+
+            if db_rule and db_rule.rules:
+                rules = db_rule.rules
+                separator = rules.get("separator", "\n")
+                max_tokens = rules.get("chunk_token_num", 1500)
+                chunk_overlap = rules.get("chunk_overlap", 100)
+                mode = db_rule.mode
+            else:
+                separator = "\n"
+                max_tokens = 1500
+                chunk_overlap = 100
+                mode = "automatic"
+
             rule = ProcessingRule(
-                mode="automatic",
-                segmentation=SegmentationConfig(separator="\n", max_tokens=1500, chunk_overlap=100),
+                mode=mode,
+                segmentation=SegmentationConfig(
+                    separator=separator,
+                    max_tokens=max_tokens,
+                    chunk_overlap=chunk_overlap,
+                ),
             )
             chunks = loop.run_until_complete(index_processor.transform(documents, rule))
             doc_ids = loop.run_until_complete(index_processor.load(kb.id, chunks))

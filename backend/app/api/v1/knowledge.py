@@ -30,6 +30,8 @@ from app.schemas.knowledge import (
     UpdateKnowledgeBaseRequest,
     UpdateSegmentRequest,
     UploadDocumentResponse,
+    ProcessRuleResponse,
+    UpdateProcessRuleRequest,
 )
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
@@ -471,6 +473,30 @@ async def download_document(kb_id: str, doc_id: str):
         except Exception as exc:
             logger.error("Failed to download document %s: %s", doc_id, exc)
             raise HTTPException(status_code=500, detail=f"Failed to download file: {str(exc)}")
+
+
+# ── Process Rule (Parser Config) ──────────────────────────────────────
+
+@router.get("/{kb_id}/process-rule", response_model=ProcessRuleResponse)
+async def get_process_rule(kb_id: str):
+    """获取知识库的处理规则配置（对标 RAGFlow parser_config）。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    rule = await service.get_process_rule(kb_id, DEFAULT_WORKSPACE_ID)
+    return ProcessRuleResponse(**rule)
+
+
+@router.patch("/{kb_id}/process-rule", response_model=ProcessRuleResponse)
+async def update_process_rule(kb_id: str, req: UpdateProcessRuleRequest):
+    """更新知识库的处理规则配置。"""
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    if not kb:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    rule = await service.update_process_rule(kb_id, DEFAULT_WORKSPACE_ID, req.mode, req.rules)
+    return ProcessRuleResponse(**rule)
 
 
 @router.get("/{kb_id}/documents/{doc_id}/debug")

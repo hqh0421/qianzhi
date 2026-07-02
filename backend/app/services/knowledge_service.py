@@ -570,6 +570,75 @@ class KnowledgeService:
 
             return True
 
+    async def get_process_rule(self, kb_id: str, workspace_id: str) -> dict:
+        """获取知识库的处理规则配置。
+
+        返回默认配置如果尚未创建。
+        """
+        async with session_factory.create_session() as session:
+            stmt = select(KnowledgeProcessRule).where(
+                KnowledgeProcessRule.knowledge_base_id == kb_id
+            ).limit(1)
+            result = await session.execute(stmt)
+            rule = result.scalar_one_or_none()
+
+            if rule:
+                return {
+                    "id": rule.id,
+                    "knowledge_base_id": rule.knowledge_base_id,
+                    "mode": rule.mode,
+                    "rules": rule.rules or {},
+                    "created_at": rule.created_at.isoformat() if rule.created_at else None,
+                    "updated_at": rule.updated_at.isoformat() if rule.updated_at else None,
+                }
+            else:
+                # 返回默认配置
+                return {
+                    "id": None,
+                    "knowledge_base_id": kb_id,
+                    "mode": "automatic",
+                    "rules": {
+                        "chunk_token_num": 1500,
+                        "chunk_overlap": 100,
+                        "separator": "\n",
+                    },
+                    "created_at": None,
+                    "updated_at": None,
+                }
+
+    async def update_process_rule(
+        self, kb_id: str, workspace_id: str, mode: str, rules: dict
+    ) -> dict:
+        """更新知识库的处理规则配置。"""
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            rule = await repo.get_process_rule(kb_id, workspace_id)
+
+            if rule:
+                rule.mode = mode
+                rule.rules = rules
+            else:
+                rule = KnowledgeProcessRule(
+                    id=str(uuid.uuid4()),
+                    knowledge_base_id=kb_id,
+                    workspace_id=workspace_id,
+                    mode=mode,
+                    rules=rules,
+                )
+                session.add(rule)
+
+            await session.commit()
+            await session.refresh(rule)
+
+            return {
+                "id": rule.id,
+                "knowledge_base_id": rule.knowledge_base_id,
+                "mode": rule.mode,
+                "rules": rule.rules or {},
+                "created_at": rule.created_at.isoformat() if rule.created_at else None,
+                "updated_at": rule.updated_at.isoformat() if rule.updated_at else None,
+            }
+
     @staticmethod
     def _detect_content_type(content: str) -> str:
         """检测内容类型（对标 RAGFlow 10 种版面类型）。

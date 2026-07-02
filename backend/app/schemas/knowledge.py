@@ -94,6 +94,26 @@ class KnowledgeBaseStatisticsResponse(BaseModel):
     total_word_count: int = Field(description="总字数")
 
 
+# ── Process Rule (Parser Config) ──────────────────────────────────────
+
+class ProcessRuleResponse(BaseModel):
+    """处理规则配置（对标 RAGFlow parser_config）。"""
+
+    id: str | None = None
+    knowledge_base_id: str
+    mode: str = Field(default="automatic", description="automatic / custom")
+    rules: dict = Field(default_factory=dict, description="分段规则：{chunk_token_num, chunk_overlap, separator, ...}")
+    created_at: str | None = None
+    updated_at: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class UpdateProcessRuleRequest(BaseModel):
+    mode: str = Field(default="automatic", description="automatic / custom")
+    rules: dict = Field(default_factory=dict)
+
+
 # ── Segmentation Preview ─────────────────────────────────────────────
 
 class SegmentationPreviewRequest(BaseModel):
