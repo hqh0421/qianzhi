@@ -34,8 +34,8 @@ DEFAULT_PROCESSING_RULE = ProcessingRule(
     mode="automatic",
     segmentation=SegmentationConfig(
         separator="\n",
-        max_tokens=500,
-        chunk_overlap=50,
+        max_tokens=1500,
+        chunk_overlap=100,
     ),
 )
 
@@ -799,8 +799,8 @@ class KnowledgeService:
                     parent_mode="paragraph",
                     rules={
                         "segmentation_type": "automatic",
-                        "max_tokens": 500,
-                        "chunk_overlap": 50,
+                        "max_tokens": 1500,
+                        "chunk_overlap": 100,
                     },
                 ),
             )

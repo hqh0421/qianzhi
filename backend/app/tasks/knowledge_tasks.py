@@ -220,7 +220,7 @@ def index_document_task(
 
             rule = ProcessingRule(
                 mode="automatic",
-                segmentation=SegmentationConfig(separator="\n", max_tokens=500, chunk_overlap=50),
+                segmentation=SegmentationConfig(separator="\n", max_tokens=1500, chunk_overlap=100),
             )
             chunks = loop.run_until_complete(index_processor.transform(documents, rule))
             doc_ids = loop.run_until_complete(index_processor.load(kb.id, chunks))
