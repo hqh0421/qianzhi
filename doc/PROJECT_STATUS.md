@@ -17,23 +17,26 @@
 - 附件上传与文件解析首链路
 - 知识库检索主链路
 - 通用 agent chat 后端主入口
+- 新对话页首版流式展示、workspace 历史会话落库与回放
+- 前后端时间展示与数据库会话时区已统一到 `Asia/Shanghai`
 
 ### 试用前必须明确的边界
 
-- 新对话页和助手页样式/组件体系尚未完全统一
-- workspace 历史会话入口还不完整
+- 新对话页和助手页样式已开始收敛，但底层组件抽象尚未完全统一
+- workspace 历史会话已具备列表、新建、回放主链路，重命名、删除确认、错误重试等治理能力仍需补
+- Agent Chat 当前是接口/UI 层 chunk 流式，provider token 级真实流式仍未完全打通
 - agent trace 的持久化和调试闭环还弱于 workflow run
 - 中止、恢复、checkpoint 仍未完全对齐 Sim
 - 凭据治理、脱敏审计、导出检索仍未完成
 
 ### 接下来最急需做的事情
 
-1. 前端统一聊天体验：新对话页与助手页彻底复用同一套聊天组件
-2. 补齐 workspace 历史会话：列表、切换、回放、新建
-3. 把 agent trace 做成和 workflow run 同等级的持久化与展示
-4. 补 abort / resume / checkpoint 生命周期
-5. 补最小回归测试集，至少覆盖真实试用要走的 5 条主链
-6. 补错误码、日志字段、导出能力，便于一线排障和运维
+1. 前端继续抽公共聊天组件：消息列表、输入框、附件区、停止回答、错误态复用同一套实现
+2. 把 agent trace 做成和 workflow run 同等级的持久化与展示
+3. 补 provider token 级流式、abort / resume / checkpoint 生命周期
+4. 补最小回归测试集，至少覆盖真实试用要走的 5 条主链
+5. 补错误码、日志字段、导出能力，便于一线排障和运维
+6. 继续收口模型配置和凭据治理：用户 Key 入库加密、脱敏回显、配置变更审计
 
 ## 文档维护规则
 
@@ -95,7 +98,7 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 依赖 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话 UI | P0 | 部分完成 | 已支持历史消息加载、新对话、thinking 对话流、阶段反馈、主/子智能体与工具调用展示；后续继续补确认流和 checkpoint 体验 | 后端 conversation API |
+| Copilot 会话 UI | P0 | 部分完成 | 已支持历史消息加载、新对话、thinking 对话流、阶段反馈、主/子智能体与工具调用展示；workspace 新对话已接历史会话和首版流式；后续继续补公共组件抽象、确认流和 checkpoint 体验 | 后端 conversation API |
 | 变更预览/确认 | P0 | 未完成 | 展示 Copilot 建议变更，支持确认/取消 | 后端 dryRun/apply |
 | 工作流画布 | P0 | 已完成基线 | 在稳定基线上继续收敛细节和交互一致性 | 无 |
 | 节点配置 | P0 | 部分完成 | 右侧面板已拆分、下一步链路已读取真实画布连接；继续优化 schema 表单、变量引用、凭据选择 | 后端 NodeRegistry schema |
@@ -106,7 +109,7 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 输出给前端 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立 conversation，支持默认会话、新建会话、历史消息加载，AgentRuntime 注入历史 user/assistant 消息 | conversationId、messages、toolCalls、workflowDiff |
+| Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立 conversation，支持默认会话、新建会话、历史消息加载，AgentRuntime 注入历史 user/assistant 消息；workspace_agent conversation 已可独立落库回放 | conversationId、messages、toolCalls、workflowDiff |
 | LLM Tool Planner | P0 | 已完成基线 | 主 Agent 已基于工具 schema 自主规划 toolCalls，规则主要下沉为监督/兜底，不再是主路径 planner | toolCalls、assistant content |
 | edit_workflow 工具 | P0 | 部分完成 | 已是 operation 引擎，支持 add/edit/delete + deferred/pending connections + lint；仍缺显式 connect/disconnect/validate 操作类型 | workflowDiff、lint、errors |
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |
@@ -119,11 +122,11 @@
 
 当前主线为“知识库基线稳定 + 工作流核心能力补齐 + Copilot 生产化对齐”，按小模块逐个交付：
 
-1. **知识库基线收口**：原始文件回溯、查询日志、切分规则、统一向量/关键词总表方案。
-2. **Copilot 确认流**：`apply=false` dryRun、危险操作确认、前端变更预览。
-3. **Copilot 长会话压缩**：summary / memory / checkpoint / resume。
-4. **Sim 风格 `edit_workflow` 工具补齐**：显式 connect/disconnect/validate 等操作类型。
-5. **Workflow Lint 与可用性兜底**：编辑后校验、自动修复可修项、返回用户可读错误。
+1. **真实试用回归**：新对话、助手编辑、知识库问答、附件解析、工作流运行日志 5 条主链做最小自动化/手工回归。
+2. **Agent Trace 生产化**：agent iteration trace、消息治理快照、PII 脱敏、导出检索。
+3. **Copilot 确认流**：`apply=false` dryRun、危险操作确认、前端变更预览。
+4. **Copilot 长会话压缩**：summary / memory / checkpoint / resume。
+5. **Sim 风格 `edit_workflow` 工具补齐**：显式 connect/disconnect/validate 等操作类型。
 6. **执行引擎生产化**：timeout/retry/cancel/幂等/并发控制。
 7. **配置体系与密钥管理对齐 Sim**：系统配置走 env，用户模型 Key / 插件凭据走 DB 加密。
 

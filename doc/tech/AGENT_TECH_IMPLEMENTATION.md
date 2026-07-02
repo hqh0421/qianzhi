@@ -31,17 +31,23 @@
 以上结论需要更新一部分：
 
 - 统一入口已经补上第一版：`POST /api/v1/agents/chat`
+- 流式入口已经补上第一版：`POST /api/v1/agents/chat/stream`
 - 通用 session resolve 入口也已补上：`/api/v1/agent/sessions/resolve`
+- 通用 conversation API 已支持 `surface/scope_type/scope_id`，`workspace_agent` 新对话可以独立落库、列表、回放
+- 会话消息读取已修复同时间戳下的 user/assistant 展示顺序问题
 - 当前已经不是“只有 workflow 专用入口”，而是：
   - `workflow` 旧入口继续保留为兼容 facade
   - `agents/chat` 作为新的统一主入口
+  - `agents/chat/stream` 作为前端无感流式入口
 
 ### 已落地的统一层
 
 | 能力 | 文件/接口 | 当前状态 |
 | :--- | :--- | :--- |
 | 通用 Agent Chat | `backend/app/api/v1/agent.py` `POST /agents/chat` | 已落地 |
+| 通用 Agent Chat Stream | `backend/app/api/v1/agent.py` `POST /agents/chat/stream` | 已落地首版，provider token 级流式待补 |
 | 通用 Session Resolve | `backend/app/api/v1/agent_session.py` | 已落地 |
+| 通用 Conversation API | `backend/app/api/v1/conversation.py` | 已支持 workflow/workspace 等 surface |
 | Branch Resolver | `backend/app/services/agent_branch_resolver.py` | 已落地首版 |
 | Chat Dispatcher | `backend/app/services/agent_chat_service.py` | 已落地首版 |
 | Branch Handlers | `backend/app/services/agent_chat_handlers/*` | 已落地首版 |
@@ -56,8 +62,9 @@
 ### 仍未完全对齐 Sim 的关键点
 
 - lifecycle 只有首版，没有完整 abort / resume / checkpoint
+- `/agents/chat/stream` 当前是最终结果分块输出，不是 provider token 级真实流式
 - trace 只有 workflow run 侧较完整，agent 独立 trace 仍偏弱
-- 前端 workspace chat 还没有把通用 session / history / resource context 全部对齐
+- 前端 workspace chat 已接通通用 session/history 首版，resource context 与 agent trace 仍需继续收口
 - message governance 与企业级审计链路还没补完
 
 ## 2. 当前实现梳理

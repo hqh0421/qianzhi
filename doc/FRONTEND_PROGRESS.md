@@ -37,27 +37,31 @@
 
 ### 本轮已落地
 
-- 新对话页已接入通用 `useAgentChat()`，可以调用 `/api/v1/agents/chat`
+- 新对话页已接入通用 Agent Chat，并通过 `use-agent-chat-stream.ts` 调用 `/api/v1/agents/chat/stream`
 - 已新增资源/附件基础能力：
   - `apps/web/hooks/use-agent-chat.ts`
+  - `apps/web/hooks/use-agent-chat-stream.ts`
   - `apps/web/hooks/use-file-upload.ts`
   - `apps/web/components/workspace/resource-palette.tsx`
-- 已新增 workspace 历史会话组件：`conversation-history.tsx`
+- 已新增并接入 workspace 历史会话组件：`conversation-history.tsx`
+- 新对话页会主动创建 `workspace_agent` conversation，消息落库后可在历史会话中回放
+- 用户消息先入队、助手消息流式更新，前端展示顺序已按消息序列修正
+- 前端日期展示统一通过 `apps/web/lib/datetime.ts` 使用 `Asia/Shanghai`
 - 日志页已拆分为 run list / overview / trace 等子模块
 - 工作流运行 trace 已可在前端日志面板查看
 
 ### 当前判断
 
 - 工作流编辑区、条件分支、运行日志、trace 首版体验已具备试用条件
-- “新对话页”和“助手页”仍不是同一套聊天组件体系
-- workspace chat 虽已接到通用 agent 接口，但历史会话、组件复用、资源链路还没完全收口
+- “新对话页”和“助手页”样式已开始收敛，但还不是完全同一套组件抽象
+- workspace chat 已接到通用 agent stream 和历史会话链路，资源链路与 agent trace 仍需继续收口
+- 当前流式体验是前端可见的 chunk 流，后端 provider token 级真实流式仍待补齐
 
 ### 当前最需要补的 P0
 
-- 统一新对话页与助手页的聊天 UI，避免 `chat-view.tsx` 和 `copilot-panel.tsx` 双份实现继续漂移
-- 把 `conversation-history.tsx` 真正接入新对话主界面
+- 抽出新对话页与助手页的共用消息列表、输入框、附件区组件，避免 `chat-view.tsx` 和 `copilot-panel.tsx` 双份实现继续漂移
 - 把资源选择补到真实 `resourceRefs` 参数链路
-- 补齐 workspace 历史会话：列表、切换、回放、新建
+- 继续打磨 workspace 历史会话：重命名、删除确认、空状态、错误重试
 - 继续补 agent 级 trace 展示、错误详情卡片、导出/复制能力
 
 ### 营销自动化场景新增 P0 需求（来自推广方案）
@@ -332,6 +336,8 @@
 | ToastContainer | `components/ui/toast-container.tsx` | Toast 通知容器 |
 | ChatView | `components/workspace/chat-view.tsx` | 独立聊天界面 |
 | CopilotPanel | `components/workspace/copilot-panel.tsx` | AI 助手面板 |
+| ConversationHistory | `components/workspace/conversation-history.tsx` | workspace 会话列表、切换、回放入口 |
+| ResourcePalette | `components/workspace/resource-palette.tsx` | 文件/知识库等资源选择入口 |
 | TerminalPanel | `components/workspace/terminal-panel.tsx` | 终端/日志面板 |
 | AgentsModule | `components/workspace/agents-module.tsx` | 智能体模块 |
 | IntegrationsModule | `components/workspace/integrations-module.tsx` | 集成模块 |
@@ -356,7 +362,7 @@
 
 | 编号 | 原则 | 说明 |
 | :--- | :--- | :--- |
-| DP-1 | 统一单输出点 | 所有节点只渲染一个输出 Handle，不管定义了几个输出端口（条件分支 true/false、循环 exit 等）。连线从同一个点出去，画布更整洁。边的 sourceHandle 在渲染时忽略，统一连接到默认输出点。 |
+| DP-1 | 按节点语义渲染输出点 | 普通节点默认单输出点；条件分支等多分支节点必须按 IF / ELIF / ELSE 渲染可变输出点，新增分支时同步新增可连线 handle。不能把所有节点强行压成单输出点。 |
 | DP-2 | 浮动面板优先 | 节点库等辅助面板优先使用浮动弹出形式，而非固定侧边栏，最大化画布可视区域。工具栏按钮触发，点击外部/Esc 关闭。 |
 | DP-3 | 大模型不可信（Harness Engineering） | Agent 工具调用参数校验在 registry 层统一做防御：自动剥离 schema 未声明的 extra 字段（_strip_unknown_fields），LLM 多传参数不会导致校验失败。System prompt 也明确要求只传工具声明的参数。 |
 

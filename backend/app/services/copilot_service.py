@@ -121,8 +121,9 @@ async def edit_workflow_with_copilot(
     runtime_errors.extend(supervision["errors"])
     updated_workflow = await workflow_service.get_workflow_db(session, workflow_id)
 
-    # 如果工作流名称是通用名称，根据用户 prompt 更新为有意义的名称
-    if updated_workflow and updated_workflow.get("name") in ("空白工作流", "智能工作流", "未命名工作流"):
+    # 如果工作流名称是通用名称，根据用户 prompt 更新为有意义的名称（含带编号的变体如"空白工作流 3"）
+    _wf_name = updated_workflow.get("name", "") if updated_workflow else ""
+    if _wf_name in ("空白工作流", "智能工作流", "未命名工作流") or _wf_name.startswith(("空白工作流 ", "智能工作流 ", "未命名工作流 ")):
         new_name = workflow_service._infer_workflow_name(request.prompt)
         updated_workflow["name"] = new_name
         await workflow_service.save_workflow_db(session, updated_workflow)

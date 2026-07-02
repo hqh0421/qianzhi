@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Save, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import ProviderCard from './provider-card'
 import { CredentialConfigModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
@@ -474,10 +474,6 @@ export default function ModelProviderSettings() {
         <div className="providerMain">
           <div className="sectionHead">
             <strong>模型列表</strong>
-            <button className="saveButton" disabled={saving} onClick={() => void persistCatalog(catalog)} type="button">
-              <Save size={15} />
-              {saving ? '保存中' : '保存页面配置'}
-            </button>
           </div>
 
           {loading ? <div className="pageNotice">正在读取模型供应商配置...</div> : null}

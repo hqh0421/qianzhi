@@ -3,6 +3,12 @@
 -- 用法: psql -U postgres -d qianzhi -f db/init.sql
 -- =============================================
 
+-- 统一数据库默认时区为北京时间。PostgreSQL TIMESTAMPTZ 内部仍保存绝对时间，
+-- 但数据库会话、NOW() 和直接查询显示统一按 Asia/Shanghai 输出。
+SET TIME ZONE 'Asia/Shanghai';
+ALTER DATABASE qianzhi SET timezone TO 'Asia/Shanghai';
+ALTER ROLE postgres SET timezone TO 'Asia/Shanghai';
+
 -- 向量扩展（pgvector）
 CREATE EXTENSION IF NOT EXISTS vector;
 

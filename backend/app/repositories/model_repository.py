@@ -114,6 +114,46 @@ class ModelConfigRepository:
         logger.info("Repo create: id=%s provider=%s type=%s model=%s", config.id, provider_id, model_type, model)
         return config
 
+    async def upsert(
+        self,
+        existing: ModelConfig,
+        provider_id: str,
+        model_type: str,
+        name: str,
+        base_url: str,
+        is_full_url: bool,
+        model: str,
+        api_key: str,
+        temperature: float,
+        max_tokens: int,
+        is_default: bool,
+        enabled: bool,
+        context_window: int = 128000,
+        thinking_mode: bool = False,
+    ) -> ModelConfig:
+        """更新已有配置（保留 created_at，仅更新字段值）。"""
+        existing.provider_id = provider_id
+        existing.model_type = model_type
+        existing.name = name
+        existing.base_url = base_url
+        existing.is_full_url = is_full_url
+        existing.model = model
+        existing.api_key = api_key
+        existing.temperature = temperature
+        existing.max_tokens = max_tokens
+        existing.context_window = context_window
+        existing.thinking_mode = thinking_mode
+        existing.is_default = is_default
+        existing.enabled = enabled
+        await self._session.flush()
+        return existing
+
+    async def delete_by_ids(self, ids: list[str]) -> None:
+        if not ids:
+            return
+        stmt = delete(ModelConfig).where(ModelConfig.id.in_(ids))
+        await self._session.execute(stmt)
+
     async def delete_all(self, tenant_id: str | None = None) -> None:
         stmt = delete(ModelConfig)
         if tenant_id:

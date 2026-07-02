@@ -2,6 +2,12 @@
 -- 用法：连接 PostgreSQL 后执行此脚本
 -- psql -U postgres -d qianzhi -f sql/init.sql
 
+-- 统一数据库默认时区为北京时间。PostgreSQL TIMESTAMPTZ 内部仍保存绝对时间，
+-- 但数据库会话、NOW() 和直接查询显示统一按 Asia/Shanghai 输出。
+SET TIME ZONE 'Asia/Shanghai';
+ALTER DATABASE qianzhi SET timezone TO 'Asia/Shanghai';
+ALTER ROLE postgres SET timezone TO 'Asia/Shanghai';
+
 -- 启用 pgvector 扩展
 CREATE EXTENSION IF NOT EXISTS vector;
 

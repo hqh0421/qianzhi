@@ -395,8 +395,9 @@ async def _generate_stream_events(
     session = session_factory.create_session()
     try:
         workflow = await workflow_service.get_workflow_db(session, workflow_id)
-        # 根据用户 prompt 更新工作流名称
-        if workflow and workflow.get("name") in ("空白工作流", "智能工作流", "未命名工作流"):
+        # 根据用户 prompt 更新工作流名称（匹配所有通用名称前缀，含带编号的变体如"空白工作流 3"）
+        _blank_name = workflow.get("name", "") if workflow else ""
+        if _blank_name in ("空白工作流", "智能工作流", "未命名工作流") or _blank_name.startswith(("空白工作流 ", "智能工作流 ", "未命名工作流 ")):
             new_name = workflow_service._infer_workflow_name(body.prompt)
             workflow["name"] = new_name
             await workflow_service.save_workflow_db(session, workflow)

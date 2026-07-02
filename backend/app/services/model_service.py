@@ -171,14 +171,16 @@ class ModelConfigService:
         )
 
     async def save_catalog(self, body: ModelCatalogRequest, tenant_id: str | None = None) -> ModelCatalogResponse:
-        await self._repo.delete_all(tenant_id)
+        # 加载已有配置，用于 upsert 时保留 created_at
+        existing_configs = await self._repo.list_all(tenant_id)
+        existing_map = {(c.provider_id, c.model): c for c in existing_configs}
+
         # 收集用户显式标记的 is_default，按类型去重：每类型只保留一个 default
         default_marked_types: set[str] = set()
         for provider in body.providers:
             for item in provider.models:
                 if item.is_default and item.enabled:
                     if item.type in default_marked_types:
-                        # 同类型已有默认，取消当前
                         item.is_default = False
                     else:
                         default_marked_types.add(item.type)
@@ -187,14 +189,12 @@ class ModelConfigService:
             credential_base_url = provider.credential_base_url.strip()
             credential_full_url = provider.credential_full_url
             credential_api_key = provider.credential_api_key.strip()
-            # 如果该 provider 的某个类型没有任何 default，自动选第一个 enabled 的
             fallback_marked_types: set[str] = set()
             for item in provider.models:
                 if item.is_default:
                     fallback_marked_types.add(item.type)
 
             for item in provider.models:
-                # 自动兜底：该类型没有 default 且是第一个 enabled 的
                 auto_default = (
                     item.enabled
                     and item.type not in default_marked_types
@@ -204,22 +204,51 @@ class ModelConfigService:
                     default_marked_types.add(item.type)
                     fallback_marked_types.add(item.type)
 
-                await self._repo.create(
-                    provider_id=provider.id,
-                    model_type=item.type,
-                    name=item.name.strip(),
-                    base_url=(item.base_url or credential_base_url).strip(),
-                    is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
-                    model=item.model_id.strip(),
-                    api_key=normalize_api_key(item.api_key or credential_api_key),
-                    temperature=item.temperature,
-                    max_tokens=item.max_tokens,
-                    context_window=item.context_window,
-                    thinking_mode=item.thinking_mode,
-                    is_default=item.is_default or auto_default,
-                    enabled=item.enabled,
-                    tenant_id=tenant_id,
-                )
+                key = (provider.id, item.model_id.strip())
+                existing = existing_map.pop(key, None)
+
+                if existing:
+                    # 已有配置：更新字段，保留 created_at
+                    await self._repo.upsert(
+                        existing=existing,
+                        provider_id=provider.id,
+                        model_type=item.type,
+                        name=item.name.strip(),
+                        base_url=(item.base_url or credential_base_url).strip(),
+                        is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
+                        model=item.model_id.strip(),
+                        api_key=normalize_api_key(item.api_key or credential_api_key),
+                        temperature=item.temperature,
+                        max_tokens=item.max_tokens,
+                        context_window=item.context_window,
+                        thinking_mode=item.thinking_mode,
+                        is_default=item.is_default or auto_default,
+                        enabled=item.enabled,
+                    )
+                else:
+                    # 新增配置
+                    new_config = await self._repo.create(
+                        provider_id=provider.id,
+                        model_type=item.type,
+                        name=item.name.strip(),
+                        base_url=(item.base_url or credential_base_url).strip(),
+                        is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
+                        model=item.model_id.strip(),
+                        api_key=normalize_api_key(item.api_key or credential_api_key),
+                        temperature=item.temperature,
+                        max_tokens=item.max_tokens,
+                        context_window=item.context_window,
+                        thinking_mode=item.thinking_mode,
+                        is_default=item.is_default or auto_default,
+                        enabled=item.enabled,
+                        tenant_id=tenant_id,
+                    )
+
+        # 删除不再存在的配置
+        removed_ids = [c.id for c in existing_map.values()]
+        if removed_ids:
+            await self._repo.delete_by_ids(removed_ids)
+
         return await self.get_catalog(tenant_id)
 
 

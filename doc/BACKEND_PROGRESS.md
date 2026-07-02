@@ -52,22 +52,29 @@
 ### 本轮已落地
 
 - 新增统一 Agent Chat 主入口：`POST /api/v1/agents/chat`
+- 新增 Agent Chat SSE 入口：`POST /api/v1/agents/chat/stream`
 - 新增通用 Session 解析入口：`backend/app/api/v1/agent_session.py`
 - Agent Chat 主链已拆成 `dispatcher + handler registry`
 - 已接入 `workflow_copilot / workspace_agent / file_agent / knowledge_agent` 四个 surface
 - 会话 scope 已泛化为 `surface / scope_type / scope_id`
+- 通用 conversation API 已支持 `workspace_agent` 等非 workflow surface 新建、列表、消息读取
+- conversation message 读取已按 `created_at + id` 稳定排序，修复同秒写入时用户/助手消息顺序漂移
 - `file_agent` 已能真实消费附件，`knowledge_agent` 已能真实消费知识库检索
 - workflow run trace 已可落库，并通过 `workflow_trace_service.py` 统一输出 `traceSpans / traceSummary`
 - agent turn 日志已补 `surface / scope / attachments / resourceRefs / model / tokens / durationMs`
+- 数据库连接、API 时间输出和 Docker 初始化脚本已统一到 `Asia/Shanghai`
+- 模型配置保存从“全删全建”调整为 upsert + 删除缺失项，保留已有配置的 `created_at`
 
 ### 当前判断
 
 - 工作流 Copilot 主链可用，可进入真实业务试用
-- 通用 Agent 后端已具备首版闭环，但还未达到企业级稳态
+- 通用 Agent 后端已具备首版闭环，workspace 新对话/历史会话/消息持久化链路已经跑通
+- `/agents/chat/stream` 已提供前端流式展示能力，但目前仍是最终结果分块输出，不是 provider token 级真实流式
 - 最大缺口不在“能不能跑”，而在“长会话治理、可恢复性、统一审计链路”
 
 ### 上线试用前仍缺的 P0
 
+- provider token 级流式输出还未完全打通
 - abort / resume / checkpoint 生命周期未统一
 - agent 独立 trace tree 还未像 workflow run 一样完整持久化
 - message governance 还缺快照、脱敏、导出检索
@@ -132,7 +139,7 @@
 | 子功能 | 状态 | 对标 | 说明 |
 | :--- | :--- | :--- | :--- |
 | 模型配置读取 | ✅ 已完成 | Provider settings | DB 优先、文件兜底 |
-| 模型配置保存 | ✅ 已完成 | Provider settings | `PUT /api/v1/models/config` |
+| 模型配置保存 | ✅ 已完成 | Provider settings | `PUT /api/v1/models/config`，已改为 upsert + 删除缺失项，保留已有配置 `created_at` |
 | 测试连接 | ✅ 已完成 | Provider health check | 走真实后端 provider |
 | Mock Provider | ✅ 已完成 | 本地测试 | 无密钥可运行 |
 | OpenAI-compatible Provider | ✅ 已完成 | 多模型兼容 | DeepSeek、OpenAI-compatible |
@@ -320,6 +327,9 @@
 | Copilot 会话 | 🔄 部分完成 | chats/checkpoints | conversations / conversation_messages 已落库，支持默认会话、历史读取和新建会话；summary、checkpoint、memory 压缩待做 |
 | “新对话”会话 API | ✅ 已完成 | Dify/Sim chat API | `POST /api/v1/conversations/workflows/{workflow_id}/conversations` |
 | 会话上下文绑定 | ✅ 已完成 | conversation context | 每个 workflow 独立 conversation，上下文消息注入 AgentRuntime，assistant 消息写入 toolCalls / workflowDiff / metadata |
+| 通用 workspace 会话 API | ✅ 已完成 | Sim workspace chat | `POST /api/v1/conversations/conversations` 支持 `surface/scope_type/scope_id`，workspace 新对话可独立落库 |
+| Agent Chat SSE | 🔄 部分完成 | Sim chat stream | `POST /api/v1/agents/chat/stream` 已输出 `chunk/done/error` 并支持前端 abort；provider token 级流式待补 |
+| 会话消息顺序治理 | ✅ 已完成 | conversation replay | 消息读取按 `created_at desc, id desc` 查询后反转，避免同时间戳导致 user/assistant 顺序错乱 |
 | SSE stream | ✅ 已完成 | stream events | `steps:init`、`step:*`、`activity`、`heartbeat`、`workflow`、`chunk`、`done`、`error` |
 | Agent token / 上下文预算日志 | ✅ 已完成 | observability | 每轮 step 记录估算输入 token、真实 usage、finishReason、上下文窗口和输出预算风险 |
 | 编辑流前端专用 stream 端点 | ✅ 已完成 | Sim stream proxy | `POST /workflows/{workflow_id}/copilot/edit/stream` + Next.js 专用 streaming proxy |
@@ -633,6 +643,15 @@
 ---
 
 ## 本轮进度记录
+
+### 2026-07-02 会话、流式、时区与模型配置同步
+
+- **workspace 会话持久化闭环**：`POST /api/v1/conversations/conversations` 支持 `surface/scope_type/scope_id`，新对话页可以创建 `workspace_agent` conversation，后续消息可按 conversation 回放。
+- **消息顺序修复**：conversation message 读取改为按 `created_at + id` 稳定排序，避免同秒写入时助手回复显示到用户提问上方。
+- **Agent Chat Stream 首版**：`POST /api/v1/agents/chat/stream` 已输出 `chunk/done/error` 事件，前端可中止请求；当前仍是最终结果分块，provider token 级流式待补。
+- **上海时区统一**：后端 DB session、API 时间格式化、Docker Postgres 启动参数、`init.sql` 均统一到 `Asia/Shanghai`；前端展示通过统一 datetime util 消费。
+- **模型配置保存治理**：模型配置保存从全量删除重建改为 upsert + 删除缺失配置，保留已有记录 `created_at`，降低配置变更对审计和排序的影响。
+- **验证记录**：已验证前端 type-check、后端路由存在性和数据库时区；仍需补覆盖 `/agents/chat/stream`、conversation replay、模型配置保存的最小集成测试。
 
 ### 2026-07-01 Agent 通用入口继续对齐 Sim
 
