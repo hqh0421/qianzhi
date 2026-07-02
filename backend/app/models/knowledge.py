@@ -92,7 +92,7 @@ class DocumentSegment(TimestampMixin, Base):
     )
     workspace_id: Mapped[str] = mapped_column(String(64), index=True)
     content: Mapped[str] = mapped_column(Text)
-    content_type: Mapped[str] = mapped_column(String(20), default="text")  # text | table
+    content_type: Mapped[str] = mapped_column(String(32), default="text")  # text | table | figure | figure_caption | title | table_caption | header | footer | reference | equation
     token_count: Mapped[int] = mapped_column(Integer, default=0)
     keywords: Mapped[list] = mapped_column(JSONB, default=list)
     vector_id: Mapped[str] = mapped_column(String(100), default="")

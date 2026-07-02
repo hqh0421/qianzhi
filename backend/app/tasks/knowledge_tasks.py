@@ -1,7 +1,34 @@
 """Knowledge document indexing tasks."""
 
 import asyncio
+import re
 from pathlib import Path
+
+
+def _detect_content_type(content: str) -> str:
+    """检测内容类型（对标 RAGFlow 10 种版面类型）。"""
+    stripped = content.strip()
+    if not stripped:
+        return "text"
+
+    if stripped.startswith("<table"):
+        return "table"
+    if stripped.startswith("$$") and stripped.endswith("$$"):
+        return "equation"
+    if stripped.startswith("$") and stripped.endswith("$") and len(stripped) > 2:
+        return "equation"
+    if stripped.startswith("<img") or stripped.startswith("!["):
+        return "figure"
+    if re.match(r"^(图|图表|图片|Figure|Fig\.?)\s*\d+", stripped, re.IGNORECASE):
+        return "figure_caption"
+    if re.match(r"^(表|表格|Table)\s*\d+", stripped, re.IGNORECASE):
+        return "table_caption"
+    if stripped.startswith("#") and len(stripped) < 200:
+        return "title"
+    if re.match(r"^\[\d+\]", stripped):
+        return "reference"
+
+    return "text"
 
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -204,9 +231,9 @@ def index_document_task(
 
         with session_factory() as session:
             for i, (chunk, vector_id) in enumerate(zip(chunks, doc_ids)):
-                # 检测内容类型：表格内容以 <table> 开头
+                # 检测内容类型（对标 RAGFlow 10 种版面类型）
                 content = chunk.page_content
-                content_type = "table" if content.strip().startswith("<table") else "text"
+                content_type = _detect_content_type(content)
 
                 segment = DocumentSegment(
                     id=chunk.metadata.get("doc_id", str(uuid.uuid4())),

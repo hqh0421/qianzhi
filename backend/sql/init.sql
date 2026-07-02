@@ -255,7 +255,7 @@ CREATE TABLE IF NOT EXISTS document_segments (
     document_id         VARCHAR(64)   NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
     workspace_id        VARCHAR(64)   NOT NULL,
     content             TEXT          NOT NULL,
-    content_type        VARCHAR(20)   NOT NULL DEFAULT 'text',  -- text | table
+    content_type        VARCHAR(32)   NOT NULL DEFAULT 'text',  -- text|table|figure|figure_caption|title|table_caption|header|footer|reference|equation
     token_count         INTEGER       NOT NULL DEFAULT 0,
     keywords            JSONB         NOT NULL DEFAULT '[]'::jsonb,
     vector_id           VARCHAR(100)  NOT NULL DEFAULT '',
@@ -355,11 +355,12 @@ CREATE TABLE IF NOT EXISTS embedding_caches (
 );
 
 -- ------------------------------------------
--- 内容类型区分（表格/文本）
+-- 内容类型区分（10 种版面类型，对标 RAGFlow）
 -- ------------------------------------------
--- 为已有数据库添加 content_type 字段（如果不存在）
+-- 为已有数据库添加/修改 content_type 字段（如果不存在或长度不足）
 DO $$
 BEGIN
+    -- 添加字段（如果不存在）
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public'
@@ -367,7 +368,7 @@ BEGIN
         AND column_name = 'content_type'
     ) THEN
         ALTER TABLE document_segments
-        ADD COLUMN content_type VARCHAR(20) NOT NULL DEFAULT 'text';
+        ADD COLUMN content_type VARCHAR(32) NOT NULL DEFAULT 'text';
 
         -- 为已有表格内容设置类型
         UPDATE document_segments
@@ -375,6 +376,10 @@ BEGIN
         WHERE content LIKE '<table%';
 
         RAISE NOTICE 'Added content_type column to document_segments';
+    ELSE
+        -- 扩展字段长度（如果已有但长度不足）
+        ALTER TABLE document_segments
+        ALTER COLUMN content_type TYPE VARCHAR(32);
     END IF;
 END $$;
 

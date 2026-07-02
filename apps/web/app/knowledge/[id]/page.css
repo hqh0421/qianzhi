@@ -283,6 +283,32 @@
   text-align: left;
 }
 
+/* 图片内容渲染样式 */
+.kdSegContentFigure {
+  white-space: normal;
+  text-align: center;
+}
+
+.kdSegContentFigure img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid #e5e7eb;
+}
+
+/* 公式内容渲染样式 */
+.kdSegContentEquation {
+  white-space: normal;
+  font-family: 'KaTeX_Math', 'Times New Roman', serif;
+  font-style: italic;
+  color: #be185d;
+  padding: 8px 12px;
+  background: #fdf2f8;
+  border-radius: 6px;
+  border-left: 3px solid #be185d;
+  overflow-x: auto;
+}
+
 .kdSegAction {
   display: flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; border-radius: 4px;

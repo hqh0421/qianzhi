@@ -1,5 +1,6 @@
 """Knowledge service coordinating repository and RAG pipeline."""
 
+import re
 from pathlib import Path
 
 import redis
@@ -569,6 +570,52 @@ class KnowledgeService:
 
             return True
 
+    @staticmethod
+    def _detect_content_type(content: str) -> str:
+        """检测内容类型（对标 RAGFlow 10 种版面类型）。
+
+        根据内容格式特征自动识别类型。
+        """
+        stripped = content.strip()
+        if not stripped:
+            return "text"
+
+        # 1. 表格：<table> 标签
+        if stripped.startswith("<table"):
+            return "table"
+
+        # 2. 公式：LaTeX 格式（$...$ 或 $$...$$）
+        if stripped.startswith("$$") and stripped.endswith("$$"):
+            return "equation"
+        if stripped.startswith("$") and stripped.endswith("$") and len(stripped) > 2:
+            return "equation"
+
+        # 3. 图片：<img> 标签或 base64 图片
+        if stripped.startswith("<img") or stripped.startswith("!["):
+            return "figure"
+
+        # 4. 图片说明/表格说明
+        if re.match(r"^(图|图表|图片|Figure|Fig\.?)\s*\d+", stripped, re.IGNORECASE):
+            return "figure_caption"
+        if re.match(r"^(表|表格|Table)\s*\d+", stripped, re.IGNORECASE):
+            return "table_caption"
+
+        # 5. 标题：短文本、不含句号、通常以 # 开头
+        if stripped.startswith("#") and len(stripped) < 200:
+            return "title"
+
+        # 6. 页眉/页脚：短文本、通常包含页码或网站名
+        if len(stripped) < 100 and re.match(r"^(第?\s*\d+\s*页|Page\s*\d+|www\.)", stripped, re.IGNORECASE):
+            # 简单判断，实际应由版面分析器标记
+            return "header" if "页" in stripped or "Page" in stripped else "text"
+
+        # 7. 参考文献：以 [1] 或 [Ref] 开头
+        if re.match(r"^\[\d+\]", stripped):
+            return "reference"
+
+        # 默认为普通文本
+        return "text"
+
     async def _index_document(
         self,
         kb: KnowledgeBase,
@@ -613,9 +660,9 @@ class KnowledgeService:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             for i, (chunk, vector_id) in enumerate(zip(chunks, doc_ids)):
-                # 检测内容类型：表格内容以 <table> 开头
+                # 检测内容类型（对标 RAGFlow 10 种版面类型）
                 content = chunk.page_content
-                content_type = "table" if content.strip().startswith("<table") else "text"
+                content_type = self._detect_content_type(content)
 
                 segment = DocumentSegment(
                     id=chunk.metadata.get("doc_id", ""),

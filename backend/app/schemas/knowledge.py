@@ -25,6 +25,23 @@ class ExtractionConfig(BaseModel):
     ocr_lang: str = Field(default="ch", description="OCR 语言")
 
 
+# ── Content Type ──────────────────────────────────────────────────────
+
+class ContentType(str, Enum):
+    """内容类型（对标 RAGFlow LayoutRecognizer 10 种版面类型）。"""
+
+    TEXT = "text"                  # 普通文本
+    TABLE = "table"                # 表格
+    FIGURE = "figure"              # 图片/图表
+    FIGURE_CAPTION = "figure_caption"  # 图片说明
+    TITLE = "title"                # 标题
+    TABLE_CAPTION = "table_caption"    # 表格说明
+    HEADER = "header"              # 页眉
+    FOOTER = "footer"              # 页脚
+    REFERENCE = "reference"        # 参考文献
+    EQUATION = "equation"          # 公式
+
+
 # ── KnowledgeBase ──────────────────────────────────────────────────────
 
 class CreateKnowledgeBaseRequest(BaseModel):
@@ -179,7 +196,7 @@ class DocumentSegmentResponse(BaseModel):
     id: str
     document_id: str
     content: str
-    content_type: str = "text"  # text | table
+    content_type: str = "text"  # text|table|figure|figure_caption|title|table_caption|header|footer|reference|equation
     token_count: int
     keywords: list
     hit_count: int
