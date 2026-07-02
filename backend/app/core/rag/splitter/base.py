@@ -24,7 +24,7 @@ class BaseSplitter(ABC):
         raise NotImplementedError
 
     def split_documents(self, documents: list[Document]) -> list[Document]:
-        """将文档列表切分为片段列表。"""
+        """将文档列表切分为片段列表，保留 content_type。"""
         result = []
         for doc in documents:
             chunks = self.split_text(doc.page_content)
@@ -32,5 +32,9 @@ class BaseSplitter(ABC):
                 metadata = doc.metadata.copy()
                 metadata["chunk_index"] = i
                 metadata["total_chunks"] = len(chunks)
-                result.append(Document(page_content=chunk, metadata=metadata))
+                result.append(Document(
+                    page_content=chunk,
+                    metadata=metadata,
+                    content_type=doc.content_type,  # 保留内容类型
+                ))
         return result

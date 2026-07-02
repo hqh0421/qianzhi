@@ -20,7 +20,12 @@ class Document:
     """文档/片段内容。"""
 
     metadata: dict = field(default_factory=dict)
-    """元数据（doc_id, doc_hash, source, position 等）。"""
+    """元数据（doc_id, doc_hash, source, position, content_type 等）。"""
+
+    content_type: str = "text"
+    """内容类型（对标 RAGFlow 10 种版面类型）：
+    text | table | figure | figure_caption | title | table_caption | header | footer | reference | equation
+    """
 
     vector: list[float] | None = None
     """向量表示（嵌入后填充）。"""

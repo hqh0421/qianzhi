@@ -660,9 +660,9 @@ class KnowledgeService:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             for i, (chunk, vector_id) in enumerate(zip(chunks, doc_ids)):
-                # 检测内容类型（对标 RAGFlow 10 种版面类型）
+                # 从 Document.content_type 获取类型（由提取器设置）
                 content = chunk.page_content
-                content_type = self._detect_content_type(content)
+                content_type = chunk.content_type
 
                 segment = DocumentSegment(
                     id=chunk.metadata.get("doc_id", ""),

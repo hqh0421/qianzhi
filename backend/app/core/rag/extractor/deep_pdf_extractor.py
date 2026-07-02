@@ -91,43 +91,47 @@ class DeepPdfExtractor(BaseExtractor):
         logger.info("PDF type detected: %s", pdf_type)
 
         # 根据策略选择提取方法
+        # 返回分离的 text/table Document 列表（对标 RAGFlow tokenize 流程）
         if self.strategy == "native":
-            pages = self._extract_native(doc)
+            documents = self._extract_native(doc)
         elif self.strategy == "ocr":
-            pages = self._extract_ocr(doc)
+            documents = self._extract_ocr(doc)
         elif self.strategy == "layout":
-            pages = self._extract_with_layout(doc)
+            documents = self._extract_with_layout(doc)
         else:  # auto
             if pdf_type == "scanned":
-                pages = self._extract_ocr(doc)
+                documents = self._extract_ocr(doc)
             elif pdf_type == "mixed":
-                pages = self._extract_with_layout(doc)
+                documents = self._extract_with_layout(doc)
             else:
                 # text 类型也提取表格
-                pages = self._extract_text_with_tables(doc)
+                documents = self._extract_text_with_tables(doc)
 
         doc.close()
         del doc
 
-        if not pages:
-            return [Document(page_content="", metadata={"source": self.source_name, "pages": 0, "pdf_type": pdf_type})]
-
-        # 合并所有页面
-        content = "\n\n".join(pages)
+        if not documents:
+            return [Document(
+                page_content="",
+                content_type="text",
+                metadata={"source": self.source_name, "pages": 0, "pdf_type": pdf_type},
+            )]
 
         # 检测语言
-        is_english = self._detect_language(content)
+        all_content = "\n".join(d.page_content for d in documents)
+        is_english = self._detect_language(all_content)
 
-        return [Document(
-            page_content=content,
-            metadata={
+        # 给所有 Document 添加通用 metadata
+        for d in documents:
+            d.metadata.update({
                 "source": self.source_name,
                 "pages": total_pages,
                 "pdf_type": pdf_type,
                 "is_english": is_english,
                 "strategy": self.strategy,
-            },
-        )]
+            })
+
+        return documents
 
     def _detect_pdf_type(self, doc) -> str:
         """检测 PDF 类型。
@@ -155,41 +159,53 @@ class DeepPdfExtractor(BaseExtractor):
         else:
             return "mixed"
 
-    def _extract_native(self, doc) -> list[str]:
+    def _extract_native(self, doc) -> list[Document]:
         """原生文本提取。
 
         Args:
             doc: PyMuPDF 文档对象
 
         Returns:
-            每页文本列表
+            Document 列表（每页一个，content_type="text"）
         """
-        pages = []
+        result = []
         for i in range(len(doc)):
             page = doc[i]
             text = page.get_text()
             if text.strip():
-                pages.append(text)
-        return pages
+                result.append(Document(
+                    page_content=text,
+                    content_type="text",
+                    metadata={"page_number": i + 1},
+                ))
+        return result
 
-    def _extract_text_with_tables(self, doc) -> list[str]:
+    def _extract_text_with_tables(self, doc) -> list[Document]:
         """原生文本提取 + 表格提取（用于文字型 PDF）。
+
+        对标 RAGFlow：文本和表格作为独立的 Document 返回，
+        表格不被合并到文本流中，保持独立的 content_type。
 
         Args:
             doc: PyMuPDF 文档对象
 
         Returns:
-            每页文本列表（包含 HTML 表格）
+            Document 列表（text 和 table 交错）
         """
-        pages = []
+        result = []
         for i in range(len(doc)):
             page = doc[i]
-            page_texts = []
 
             # 1. 提取原生文本
             text = page.get_text()
+            if text.strip():
+                result.append(Document(
+                    page_content=text,
+                    content_type="text",
+                    metadata={"page_number": i + 1},
+                ))
 
-            # 2. 提取表格
+            # 2. 提取表格（独立 Document）
             if self.use_table:
                 try:
                     tables = page.find_tables()
@@ -213,26 +229,27 @@ class DeepPdfExtractor(BaseExtractor):
                                 html_lines.append("</tr>")
                         html_lines.append("</table>")
                         if len(html_lines) > 2:
-                            page_texts.append("\n".join(html_lines))
+                            result.append(Document(
+                                page_content="\n".join(html_lines),
+                                content_type="table",
+                                metadata={
+                                    "page_number": i + 1,
+                                    "table_index": len([d for d in result if d.content_type == "table"]),
+                                },
+                            ))
                 except Exception as e:
                     logger.debug("Table extraction failed for page %d: %s", i, e)
 
-            # 3. 合并文本和表格
-            if text.strip():
-                page_texts.append(text)
-            if page_texts:
-                pages.append("\n\n".join(page_texts))
+        return result
 
-        return pages
-
-    def _extract_ocr(self, doc) -> list[str]:
+    def _extract_ocr(self, doc) -> list[Document]:
         """OCR 增强提取。
 
         Args:
             doc: PyMuPDF 文档对象
 
         Returns:
-            每页文本列表
+            Document 列表
         """
         from app.core.rag.extractor.ocr_engine import get_ocr_engine
 
@@ -242,9 +259,9 @@ class DeepPdfExtractor(BaseExtractor):
             logger.warning("OCR engine not available, falling back to native extraction")
             return self._extract_native(doc)
 
-        pages = []
         import numpy as np
         import fitz
+        result = []
 
         for i in range(len(doc)):
             page = doc[i]
@@ -259,26 +276,33 @@ class DeepPdfExtractor(BaseExtractor):
             text = "\n".join(r.text for r in ocr_results)
 
             if text.strip():
-                pages.append(text)
+                result.append(Document(
+                    page_content=text,
+                    content_type="text",
+                    metadata={"page_number": i + 1},
+                ))
             else:
                 # OCR 失败，回退到原生提取
                 native_text = page.get_text()
                 if native_text.strip():
-                    pages.append(native_text)
+                    result.append(Document(
+                        page_content=native_text,
+                        content_type="text",
+                        metadata={"page_number": i + 1},
+                    ))
 
-        return pages
+        return result
 
-    def _extract_with_layout(self, doc) -> list[str]:
+    def _extract_with_layout(self, doc) -> list[Document]:
         """版面感知提取。
 
-        使用 fitz（PyMuPDF）提取文本和表格，避免与 pdfplumber 同时
-        打开同一文件导致 Windows 文件锁冲突。
+        对标 RAGFlow：文本和表格作为独立的 Document 返回。
 
         Args:
             doc: PyMuPDF 文档对象
 
         Returns:
-            每页文本列表
+            Document 列表（text 和 table 交错）
         """
         import fitz
         import numpy as np
@@ -287,11 +311,10 @@ class DeepPdfExtractor(BaseExtractor):
         ocr_engine = get_ocr_engine(lang=self.ocr_lang)
         use_ocr = ocr_engine.is_available()
 
-        pages = []
+        result = []
 
         for i in range(len(doc)):
             page = doc[i]
-            page_texts = []
 
             # 1. 提取原生文本
             native_text = page.get_text()
@@ -306,30 +329,33 @@ class DeepPdfExtractor(BaseExtractor):
                 ocr_results.sort(key=lambda r: r.y0)
                 native_text = "\n".join(r.text for r in ocr_results)
 
-            # 3. 提取表格（如果启用）- 输出 HTML 格式
+            # 3. 添加文本
+            if native_text.strip():
+                result.append(Document(
+                    page_content=native_text,
+                    content_type="text",
+                    metadata={"page_number": i + 1},
+                ))
+
+            # 4. 提取表格（独立 Document）
             if self.use_table:
                 try:
-                    # 使用 fitz 的 find_tables API（避免 pdfplumber 文件锁冲突）
                     tables = page.find_tables()
                     for table in tables:
                         extracted = table.extract()
                         if not extracted:
                             continue
-                        rows = len(extracted)
-                        cols = max(len(row) for row in extracted) if extracted else 0
 
                         # 构建 HTML 表格
                         html_lines = ['<table>']
                         for row_idx, row in enumerate(extracted):
                             cells = [str(cell).strip() if cell else "" for cell in row]
                             if row_idx == 0:
-                                # 表头
                                 html_lines.append("<tr>")
                                 for cell in cells:
                                     html_lines.append(f"<th>{cell}</th>")
                                 html_lines.append("</tr>")
                             else:
-                                # 数据行
                                 html_lines.append("<tr>")
                                 for cell in cells:
                                     html_lines.append(f"<td>{cell}</td>")
@@ -337,18 +363,18 @@ class DeepPdfExtractor(BaseExtractor):
                         html_lines.append("</table>")
 
                         if len(html_lines) > 2:
-                            page_texts.append("\n".join(html_lines))
+                            result.append(Document(
+                                page_content="\n".join(html_lines),
+                                content_type="table",
+                                metadata={
+                                    "page_number": i + 1,
+                                    "table_index": len([d for d in result if d.content_type == "table"]),
+                                },
+                            ))
                 except Exception as e:
                     logger.debug("Table extraction failed for page %d: %s", i, e)
 
-            # 4. 添加页面文本
-            if native_text.strip():
-                page_texts.append(native_text)
-
-            if page_texts:
-                pages.append("\n\n".join(page_texts))
-
-        return pages
+        return result
 
     def extract_with_metadata(self) -> list[Document]:
         """提取文档，保留每页的元数据。
@@ -367,6 +393,7 @@ class DeepPdfExtractor(BaseExtractor):
             if text.strip():
                 documents.append(Document(
                     page_content=text,
+                    content_type="text",
                     metadata={
                         "source": self.source_name,
                         "page_number": i + 1,
