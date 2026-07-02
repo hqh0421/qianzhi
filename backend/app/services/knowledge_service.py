@@ -218,10 +218,12 @@ class KnowledgeService:
             kb = await repo.create_kb(kb)
 
             # 创建处理规则记录（对标 RAGFlow parser_config）
+            logger.info("KB %s creation: processing_rule=%s", kb.id, req.processing_rule)
             if req.processing_rule:
                 rules = req.processing_rule
                 # 提取分段配置
                 seg = rules.get("segmentation", {})
+                logger.info("KB %s segmentation config: %s", kb.id, seg)
                 process_rule = KnowledgeProcessRule(
                     id=str(uuid.uuid4()),
                     knowledge_base_id=kb.id,
@@ -235,6 +237,9 @@ class KnowledgeService:
                     },
                 )
                 session.add(process_rule)
+                logger.info("KB %s: created process_rule with %s", kb.id, process_rule.rules)
+            else:
+                logger.warning("KB %s: no processing_rule provided", kb.id)
 
             await session.commit()
 

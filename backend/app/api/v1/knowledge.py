@@ -100,6 +100,9 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
 
 @router.post("", response_model=KnowledgeBaseResponse)
 async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
+    from app.libs.logging import get_logger
+    logger = get_logger("api.knowledge")
+    logger.info("Create KB request: processing_rule=%s", req.processing_rule)
     kb = await service.create_kb(DEFAULT_WORKSPACE_ID, req)
     return _kb_to_response(kb)
 
