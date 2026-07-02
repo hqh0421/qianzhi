@@ -97,7 +97,7 @@ export default function KnowledgeDetailPage() {
 
   // 分段配置（对标 RAGFlow parser_config）
   const [processRule, setProcessRule] = useState({
-    mode: 'automatic',
+    mode: 'custom',
     rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
   })
   const [savingRule, setSavingRule] = useState(false)
@@ -312,7 +312,7 @@ export default function KnowledgeDetailPage() {
       const res = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`)
       const data = await res.json()
       setProcessRule({
-        mode: data.mode || 'automatic',
+        mode: data.mode || 'custom',
         rules: data.rules || { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
       })
     } catch (err) {
@@ -540,73 +540,45 @@ export default function KnowledgeDetailPage() {
                 </p>
                 <div className="kdFieldGrid">
                   <div className="kdField">
-                    <label>处理模式</label>
-                    <select
-                      className="kdSelect"
-                      value={processRule.mode}
-                      onChange={(e) => setProcessRule(p => ({ ...p, mode: e.target.value }))}
-                    >
-                      <option value="automatic">自动</option>
-                      <option value="custom">自定义</option>
-                    </select>
+                    <label>分段标识符</label>
+                    <input
+                      value={processRule.rules.separator || '\n'}
+                      onChange={(e) => setProcessRule(p => ({
+                        ...p,
+                        rules: { ...p.rules, separator: e.target.value },
+                      }))}
+                      placeholder="如 \n\n 表示空行分段"
+                    />
                   </div>
-                  {processRule.mode === 'custom' && (
-                    <>
-                      <div className="kdField">
-                        <label>分段最大长度（字符）</label>
-                        <input
-                          type="number"
-                          min={100}
-                          max={10000}
-                          step={100}
-                          value={processRule.rules.chunk_token_num || 1500}
-                          onChange={(e) => setProcessRule(p => ({
-                            ...p,
-                            rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
-                          }))}
-                        />
-                      </div>
-                      <div className="kdField">
-                        <label>分段重叠长度（字符）</label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={1000}
-                          step={10}
-                          value={processRule.rules.chunk_overlap || 100}
-                          onChange={(e) => setProcessRule(p => ({
-                            ...p,
-                            rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
-                          }))}
-                        />
-                      </div>
-                      <div className="kdField">
-                        <label>分段标识符</label>
-                        <input
-                          value={processRule.rules.separator || '\n'}
-                          onChange={(e) => setProcessRule(p => ({
-                            ...p,
-                            rules: { ...p.rules, separator: e.target.value },
-                          }))}
-                          placeholder="如 \n\n 表示空行分段"
-                        />
-                      </div>
-                    </>
-                  )}
+                  <div className="kdField">
+                    <label>分段最大长度（字符）</label>
+                    <input
+                      type="number"
+                      min={100}
+                      max={10000}
+                      step={100}
+                      value={processRule.rules.chunk_token_num || 1500}
+                      onChange={(e) => setProcessRule(p => ({
+                        ...p,
+                        rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
+                      }))}
+                    />
+                  </div>
+                  <div className="kdField">
+                    <label>分段重叠长度（字符）</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      step={10}
+                      value={processRule.rules.chunk_overlap || 100}
+                      onChange={(e) => setProcessRule(p => ({
+                        ...p,
+                        rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
+                      }))}
+                    />
+                  </div>
                 </div>
-                {processRule.mode === 'automatic' && (
-                  <div style={{
-                    marginTop: 8,
-                    padding: 10,
-                    background: '#f9fafb',
-                    borderRadius: 6,
-                    fontSize: 12,
-                    color: '#6b7280',
-                  }}>
-                    <strong>自动模式：</strong>系统将根据文档类型自动选择最优分段策略。
-                    默认最大长度 1500 字符，重叠 100 字符。
-                  </div>
-                )}
                 <div style={{ marginTop: 12 }}>
                   <button
                     className="kdBtn kdBtnPrimary"
