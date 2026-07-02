@@ -1,15 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useParams } from 'next/navigation'
 import {
-  ArrowLeft, Database, FileText, Target, Settings, Search,
-  Plus, CheckCircle2, XCircle, Clock, RefreshCw, Eye,
-  Edit3, Save, X, Copy, Trash2, FileDown, ChevronDown,
-  ChevronUp, Tag, Info,
+  ArrowLeft, Database, FileText, Target, Search,
+  CheckCircle2, XCircle, RefreshCw,
+  Edit3, Save, X, Copy, Tag,
+  ChevronRight, Download,
 } from 'lucide-react'
-import { formatDateTime } from '@/lib/datetime'
 import './page.css'
 
 interface KnowledgeBase {
@@ -23,6 +22,7 @@ interface Document {
   word_count: number; token_count: number; hit_count: number;
   error_message: string; enabled: boolean; created_at: string;
   updated_at: string; path: string; knowledge_base_id: string;
+  content?: string; file_size?: number;
 }
 
 interface Segment {
@@ -30,7 +30,7 @@ interface Segment {
   enabled: boolean; position: number; created_at: string; keywords: string[];
 }
 
-// 内容类型配置（对标 RAGFlow 10 种版面类型）
+// 内容类型配置
 const CONTENT_TYPE_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
   text: { label: 'Text', color: '#6366f1', bg: '#f0f0ff', border: '#c7d2fe' },
   table: { label: 'Table', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0' },
@@ -52,16 +52,22 @@ export default function DocumentDetailPage() {
   const [kb, setKb] = useState<KnowledgeBase | null>(null)
   const [doc, setDoc] = useState<Document | null>(null)
   const [segments, setSegments] = useState<Segment[]>([])
-  const [loading, setLoading] = useState(true)
   const [segmentsLoading, setSegmentsLoading] = useState(false)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string>('all')
 
   // 分段编辑状态
   const [editingSegment, setEditingSegment] = useState<Segment | null>(null)
   const [editContent, setEditContent] = useState('')
   const [editKeywords, setEditKeywords] = useState('')
   const [savingSegment, setSavingSegment] = useState(false)
+
+  // 原始文件内容（用于左侧预览）
+  const [rawContent, setRawContent] = useState<string>('')
+  const [rawContentLoading, setRawContentLoading] = useState(false)
+  const [fileSize, setFileSize] = useState<number>(0)
+
+  // 全文/省略切换
+  const [expandAll, setExpandAll] = useState(false)
 
   const loadKb = useCallback(async () => {
     try {
@@ -96,11 +102,43 @@ export default function DocumentDetailPage() {
     }
   }, [docId])
 
+  // 加载原始文件内容用于预览
+  const loadRawContent = useCallback(async () => {
+    setRawContentLoading(true)
+    try {
+      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/documents/${docId}`)
+      if (r.ok) {
+        const d = await r.json()
+        if (d.content) {
+          setRawContent(d.content)
+        }
+        if (d.file_size) {
+          setFileSize(d.file_size)
+        }
+      }
+    } catch {} finally {
+      setRawContentLoading(false)
+    }
+  }, [kbId, docId])
+
   useEffect(() => {
     loadKb()
     loadDoc()
     loadSegments()
-  }, [loadKb, loadDoc, loadSegments])
+    loadRawContent()
+  }, [loadKb, loadDoc, loadSegments, loadRawContent])
+
+  // 判断文件类型
+  const fileType = useMemo(() => {
+    if (!doc?.name) return 'unknown'
+    const ext = doc.name.split('.').pop()?.toLowerCase() || ''
+    if (['pdf'].includes(ext)) return 'pdf'
+    if (['txt', 'log', 'py', 'js', 'ts', 'json', 'yaml', 'yml', 'md', 'csv'].includes(ext)) return 'text'
+    if (['html', 'htm'].includes(ext)) return 'html'
+    if (['docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt'].includes(ext)) return 'office'
+    if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) return 'image'
+    return 'unknown'
+  }, [doc?.name])
 
   // 打开分段编辑
   function openSegmentEdit(seg: Segment) {
@@ -109,12 +147,10 @@ export default function DocumentDetailPage() {
     setEditKeywords((seg.keywords || []).join(', '))
   }
 
-  // 关闭分段编辑
   function closeSegmentEdit() {
     setEditingSegment(null)
   }
 
-  // 保存分段编辑
   async function saveSegmentEdit() {
     if (!editingSegment || !editContent.trim()) return
     setSavingSegment(true)
@@ -130,7 +166,6 @@ export default function DocumentDetailPage() {
           s.id === editingSegment.id ? { ...s, content: editContent, keywords } : s
         ))
         closeSegmentEdit()
-        loadSegments()
       }
     } catch (err) {
       console.error('保存分段失败:', err)
@@ -139,7 +174,6 @@ export default function DocumentDetailPage() {
     }
   }
 
-  // 切换分段启用状态
   async function toggleSegmentEnabled(seg: Segment) {
     try {
       await fetch(`/api/v1/knowledge-bases/segments/${seg.id}`, {
@@ -155,305 +189,229 @@ export default function DocumentDetailPage() {
     }
   }
 
-  // 删除分段
-  async function deleteSegment(seg: Segment) {
-    if (!confirm('确定删除该分段吗？')) return
-    try {
-      await fetch(`/api/v1/knowledge-bases/segments/${seg.id}`, { method: 'DELETE' })
-      setSegments(prev => prev.filter(s => s.id !== seg.id))
-      loadSegments()
-    } catch (err) {
-      console.error('删除分段失败:', err)
-    }
-  }
-
-  // 复制分段内容
   function copySegmentContent(content: string) {
     navigator.clipboard.writeText(content)
   }
 
   // 过滤分段
   const filteredSegments = segments.filter(seg => {
-    const matchSearch = !search || seg.content.toLowerCase().includes(search.toLowerCase())
-    const matchStatus = statusFilter === 'all' ||
-      (statusFilter === 'enabled' && seg.enabled) ||
-      (statusFilter === 'disabled' && !seg.enabled)
-    return matchSearch && matchStatus
+    if (!search) return true
+    return seg.content.toLowerCase().includes(search.toLowerCase())
   })
 
-  if (!kb || !doc) return <div className="kdLoader"><div className="kbSpinner" /></div>
+  // 格式化文件大小
+  function formatSize(bytes: number): string {
+    if (bytes === 0) return '0 B'
+    const units = ['B', 'KB', 'MB', 'GB']
+    const i = Math.floor(Math.log(bytes) / Math.log(1024))
+    return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`
+  }
+
+  if (!kb || !doc) return <div className="ddLoader"><div className="ddSpinner" /></div>
 
   return (
-    <div className="kdDocDetailPage">
+    <div className="ddPage">
       {/* 顶部导航栏 */}
-      <div className="kdTopBar">
-        <div className="kdTopBarLeft">
-          <Link href={`/knowledge/${kbId}`} className="kdTopBarBack"><ArrowLeft size={16} /></Link>
-          <div className="kdTopBarIcon"><Database size={16} /></div>
-          <div>
-            <div className="kdTopBarTitle">{kb.name}</div>
-            <div className="kdTopBarDesc">
-              <FileText size={12} style={{ display: 'inline', verticalAlign: -2, marginRight: 4 }} />
-              {doc.name}
+      <div className="ddTopBar">
+        <div className="ddTopBarLeft">
+          <Link href={`/knowledge/${kbId}`} className="ddTopBarBack"><ArrowLeft size={16} /></Link>
+          <div className="ddTopBarIcon"><Database size={16} /></div>
+          <div className="ddTopBarInfo">
+            <div className="ddTopBarBreadcrumb">
+              <Link href={`/knowledge/${kbId}`} className="ddBreadcrumbLink">{kb.name}</Link>
+              <ChevronRight size={14} className="ddBreadcrumbSep" />
+              <span className="ddBreadcrumbCurrent">{doc.name}</span>
+            </div>
+            <div className="ddTopBarMeta">
+              <span className="ddMetaItem">Size: {formatSize(fileSize)}</span>
+              <span className="ddMetaSep">·</span>
+              <span className="ddMetaItem">Uploaded: {new Date(doc.created_at).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
             </div>
           </div>
+        </div>
+        <div className="ddTopBarRight">
+          {doc.source_type === 'upload' && doc.path && (
+            <button
+              className="ddBtn ddBtnOutline"
+              onClick={() => window.open(`/api/knowledge/${kbId}/documents/${doc.id}/download`, '_blank')}
+            >
+              <Download size={14} /> 下载原始文件
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="kdDocDetailLayout">
-        {/* 左侧边栏 */}
-        <div className="kdDocDetailSidebar">
-          <div className="kdDocDetailSidebarHeader">
-            <div className="kdDocDetailDocName">
-              <FileText size={16} style={{ color: '#6366f1' }} />
-              <span>{doc.name}</span>
-            </div>
-            <div className="kdDocDetailDocStatus">
-              {doc.status === 'completed' ? (
-                <span className="kdBadge kdBadgeDone"><CheckCircle2 size={11} /> 可用</span>
-              ) : doc.status === 'processing' ? (
-                <span className="kdBadge kdBadgeProcessing"><RefreshCw size={11} /> 处理中</span>
-              ) : doc.status === 'pending' ? (
-                <span className="kdBadge kdBadgePending"><Clock size={11} /> 等待中</span>
-              ) : (
-                <span className="kdBadge kdBadgeError"><XCircle size={11} /> 错误</span>
-              )}
-            </div>
-          </div>
-
-          <div className="kdDocDetailSidebarStats">
-            <div className="kdDocDetailStat">
-              <span className="kdDocDetailStatValue">{segments.length}</span>
-              <span className="kdDocDetailStatLabel">分段</span>
-            </div>
-            <div className="kdDocDetailStat">
-              <span className="kdDocDetailStatValue">{doc.word_count}</span>
-              <span className="kdDocDetailStatLabel">字符</span>
-            </div>
-            <div className="kdDocDetailStat">
-              <span className="kdDocDetailStatValue">{doc.hit_count || 0}</span>
-              <span className="kdDocDetailStatLabel">命中</span>
-            </div>
-          </div>
-
-          <nav className="kdDocDetailNav">
-            <Link href={`/knowledge/${kbId}`} className="kdDocDetailNavItem">
-              <ArrowLeft size={16} /> 返回知识库
-            </Link>
-            <Link href={`/knowledge/${kbId}/hit-testing`} className="kdDocDetailNavItem">
-              <Target size={16} /> 召回测试
-            </Link>
-          </nav>
-        </div>
-
-        {/* 主内容区 */}
-        <div className="kdDocDetailMain">
-          {/* 工具栏 */}
-          <div className="kdDocDetailToolbar">
-            <div className="kdDocDetailSearch">
-              <Search size={14} />
-              <input
-                placeholder="搜索分段内容..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
+      {/* 主体：左右分栏 */}
+      <div className="ddMain">
+        {/* 左侧：原始数据预览 */}
+        <div className="ddPreviewPanel">
+          <div className="ddPreviewContent">
+            {rawContentLoading ? (
+              <div className="ddLoader"><div className="ddSpinner" /></div>
+            ) : fileType === 'pdf' && doc.path ? (
+              <iframe
+                className="ddPdfViewer"
+                src={`/api/knowledge/${kbId}/documents/${doc.id}/download`}
+                title={doc.name}
               />
-            </div>
-            <div className="kdDocDetailFilter">
-              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
-                <option value="all">全部</option>
-                <option value="enabled">已启用</option>
-                <option value="disabled">已禁用</option>
-              </select>
-            </div>
-          </div>
-
-          {/* 分段列表 */}
-          <div className="kdDocDetailSegmentList">
-            {segmentsLoading ? (
-              <div className="kdLoader" style={{ minHeight: 200 }}><div className="kbSpinner" /></div>
-            ) : filteredSegments.length === 0 ? (
-              <div className="kdEmpty" style={{ padding: 48 }}>
-                <FileText size={48} style={{ color: '#d1d5db' }} />
-                <p style={{ color: '#9ca3af', marginTop: 12 }}>
-                  {search ? '未找到匹配的分段' : '暂无分段'}
-                </p>
+            ) : rawContent ? (
+              <div className="ddRawTextCard">
+                <pre className="ddRawText">{rawContent}</pre>
+              </div>
+            ) : doc.content ? (
+              <div className="ddRawTextCard">
+                <pre className="ddRawText">{doc.content}</pre>
               </div>
             ) : (
-              <div className="kdSegmentTable">
-                <div className="kdSegmentTableHeader">
-                  <div className="kdSegmentCol" style={{ width: 40 }}></div>
-                  <div className="kdSegmentCol" style={{ flex: 1 }}>内容</div>
-                  <div className="kdSegmentCol" style={{ width: 100 }}>字符数</div>
-                  <div className="kdSegmentCol" style={{ width: 80 }}>命中</div>
-                  <div className="kdSegmentCol" style={{ width: 100 }}>操作</div>
-                </div>
-                {filteredSegments.map(seg => (
-                  <div key={seg.id} className={`kdSegmentTableRow ${!seg.enabled ? 'kdSegmentTableRowDisabled' : ''}`}>
-                    <div className="kdSegmentCol" style={{ width: 40 }}>
-                      <input type="checkbox" className="kdCheckbox" />
-                    </div>
-                    <div className="kdSegmentCol" style={{ flex: 1 }}>
-                      <div className="kdSegmentContent">
-                        <div className="kdSegmentContentHeader">
-                          <span className="kdSegmentPos">段落 #{seg.position + 1}</span>
-                          {/* 内容类型标签 */}
-                          {(() => {
-                            const ct = seg.content_type || 'text'
-                            const typeConf = CONTENT_TYPE_CONFIG[ct] || CONTENT_TYPE_CONFIG.text
-                            return (
-                              <span className="kdSegTypeBadge" style={{
-                                color: typeConf.color,
-                                background: typeConf.bg,
-                                border: `1px solid ${typeConf.border}`,
-                              }}>
-                                {typeConf.label}
-                              </span>
-                            )
-                          })()}
-                          {!seg.enabled && <span className="kdSegDisabledBadge">已禁用</span>}
-                        </div>
-                        {/* 根据内容类型渲染 */}
-                        {(() => {
-                          const ct = seg.content_type || 'text'
-                          if (ct === 'table') {
-                            return <div className="kdSegCardContent kdSegCardContentTable" dangerouslySetInnerHTML={{ __html: seg.content }} />
-                          } else if (ct === 'figure') {
-                            return <div className="kdSegCardContent kdSegContentFigure" dangerouslySetInnerHTML={{ __html: seg.content }} />
-                          } else if (ct === 'equation') {
-                            return <div className="kdSegCardContent kdSegContentEquation">{seg.content}</div>
-                          }
-                          return <div className="kdSegmentContentText">{seg.content}</div>
-                        })()}
-                        {seg.keywords && seg.keywords.length > 0 && (
-                          <div className="kdSegmentTags">
-                            {seg.keywords.map((k, i) => (
-                              <span key={i} className="kdSegmentTag">
-                                <Tag size={10} /> {k}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="kdSegmentCol" style={{ width: 100, fontSize: 12, color: '#6b7280' }}>
-                      {seg.token_count} tokens
-                    </div>
-                    <div className="kdSegmentCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>
-                      {seg.hit_count || 0}
-                    </div>
-                    <div className="kdSegmentCol" style={{ width: 100 }}>
-                      <div className="kdSegmentActions">
-                        <button className="kdSegAction" onClick={() => openSegmentEdit(seg)} title="编辑">
-                          <Edit3 size={12} />
-                        </button>
-                        <button className="kdSegAction" onClick={() => toggleSegmentEnabled(seg)} title={seg.enabled ? '禁用' : '启用'}>
-                          {seg.enabled ? <X size={12} /> : <CheckCircle2 size={12} />}
-                        </button>
-                        <button className="kdSegAction" onClick={() => copySegmentContent(seg.content)} title="复制">
-                          <Copy size={12} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+              <div className="ddPreviewEmpty">
+                <FileText size={48} style={{ color: '#d1d5db' }} />
+                <p>无法预览该文件类型</p>
+                {doc.source_type === 'upload' && doc.path && (
+                  <button
+                    className="ddBtn ddBtnOutline"
+                    style={{ marginTop: 12 }}
+                    onClick={() => window.open(`/api/knowledge/${kbId}/documents/${doc.id}/download`, '_blank')}
+                  >
+                    <Download size={14} /> 下载查看
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* 右侧元数据面板 */}
-        <div className="kdDocDetailMeta">
-          <div className="kdDocDetailMetaHeader">
-            <Info size={14} /> 元数据
-          </div>
-
-          <div className="kdDocDetailMetaSection">
-            <h4 className="kdDocDetailMetaSectionTitle">文档信息</h4>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">原始文件名</span>
-              <span className="kdDocDetailMetaValue">{doc.name}</span>
+        {/* 右侧：Chunk 分段列表 */}
+        <div className="ddChunkPanel">
+          <div className="ddChunkPanelHeader">
+            <div className="ddChunkPanelTitleRow">
+              <span className="ddPanelTitle">切片结果</span>
+              <span className="ddChunkCount">{filteredSegments.length} 个分段</span>
             </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">上传日期</span>
-              <span className="kdDocDetailMetaValue">
-                {formatDateTime(doc.created_at)}
-              </span>
-            </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">最后更新日期</span>
-              <span className="kdDocDetailMetaValue">
-                {formatDateTime(doc.updated_at)}
-              </span>
-            </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">来源</span>
-              <span className="kdDocDetailMetaValue">
-                {doc.source_type === 'upload' ? '文件上传' : '手动添加'}
-              </span>
-            </div>
-          </div>
-
-          <div className="kdDocDetailMetaSection">
-            <h4 className="kdDocDetailMetaSectionTitle">技术参数</h4>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">分段规则</span>
-              <span className="kdDocDetailMetaValue">
-                {kb.retrieval_config?.processing_rule?.mode === 'custom' ? '自定义' : '通用'}
-              </span>
-            </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">分段数</span>
-              <span className="kdDocDetailMetaValue">{segments.length}</span>
-            </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">平均分段长度</span>
-              <span className="kdDocDetailMetaValue">
-                {segments.length > 0 ? Math.round(doc.word_count / segments.length) : 0} characters
-              </span>
-            </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">总字符数</span>
-              <span className="kdDocDetailMetaValue">{doc.word_count}</span>
-            </div>
-            <div className="kdDocDetailMetaItem">
-              <span className="kdDocDetailMetaLabel">总命中次数</span>
-              <span className="kdDocDetailMetaValue">{doc.hit_count || 0}</span>
+            <p className="ddChunkPanelDesc">查看用于嵌入和召回的切片段落。</p>
+            <div className="ddChunkToolbar">
+              <div className="ddChunkSearch">
+                <Search size={13} />
+                <input
+                  placeholder="搜索分段..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                />
+              </div>
+              <div className="ddViewToggle">
+                <button
+                  className={`ddViewToggleBtn ${!expandAll ? 'active' : ''}`}
+                  onClick={() => setExpandAll(false)}
+                  title="省略模式"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="3" y1="6" x2="21" y2="6"></line>
+                    <line x1="3" y1="12" x2="15" y2="12"></line>
+                    <line x1="3" y1="18" x2="18" y2="18"></line>
+                  </svg>
+                </button>
+                <button
+                  className={`ddViewToggleBtn ${expandAll ? 'active' : ''}`}
+                  onClick={() => setExpandAll(true)}
+                  title="全文模式"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="3" y1="6" x2="21" y2="6"></line>
+                    <line x1="3" y1="12" x2="21" y2="12"></line>
+                    <line x1="3" y1="18" x2="21" y2="18"></line>
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
-
-          {doc.source_type === 'upload' && doc.path && (
-            <div className="kdDocDetailMetaSection">
-              <button
-                className="kdBtn kdBtnOutline kdDocDetailDownloadBtn"
-                onClick={() => window.open(`/api/knowledge/${kbId}/documents/${doc.id}/download`, '_blank')}
-              >
-                <FileDown size={14} /> 预览/下载原始文件
-              </button>
-            </div>
-          )}
+          <div className="ddChunkList">
+            {segmentsLoading ? (
+              <div className="ddLoader" style={{ minHeight: 200 }}><div className="ddSpinner" /></div>
+            ) : filteredSegments.length === 0 ? (
+              <div className="ddPreviewEmpty">
+                <FileText size={48} style={{ color: '#d1d5db' }} />
+                <p>{search ? '未找到匹配的分段' : '暂无分段'}</p>
+              </div>
+            ) : (
+              filteredSegments.map(seg => {
+                const ct = seg.content_type || 'text'
+                const typeConf = CONTENT_TYPE_CONFIG[ct] || CONTENT_TYPE_CONFIG.text
+                return (
+                  <div key={seg.id} className={`ddChunkCard ${!seg.enabled ? 'ddChunkCardDisabled' : ''}`}>
+                    <div className="ddChunkCardHeader">
+                      <div className="ddChunkCardMeta">
+                        <span className="ddChunkPos">段落 #{seg.position + 1}</span>
+                        <span className="ddChunkTokens">{seg.token_count} tokens</span>
+                        <span className="ddChunkTypeBadge" style={{
+                          color: typeConf.color,
+                          background: typeConf.bg,
+                          border: `1px solid ${typeConf.border}`,
+                        }}>
+                          {typeConf.label}
+                        </span>
+                        {!seg.enabled && <span className="ddChunkDisabledBadge">已禁用</span>}
+                      </div>
+                      <div className="ddChunkCardActions">
+                        <button className="ddChunkAction" onClick={() => openSegmentEdit(seg)} title="编辑">
+                          <Edit3 size={12} />
+                        </button>
+                        <button className="ddChunkAction" onClick={() => toggleSegmentEnabled(seg)} title={seg.enabled ? '禁用' : '启用'}>
+                          {seg.enabled ? <X size={12} /> : <CheckCircle2 size={12} />}
+                        </button>
+                        <button className="ddChunkAction" onClick={() => copySegmentContent(seg.content)} title="复制">
+                          <Copy size={12} />
+                        </button>
+                      </div>
+                    </div>
+                    {/* 根据内容类型渲染 */}
+                    {ct === 'table' ? (
+                      <div className="ddChunkContent ddChunkContentTable" dangerouslySetInnerHTML={{ __html: seg.content }} />
+                    ) : ct === 'figure' ? (
+                      <div className="ddChunkContent ddChunkContentFigure" dangerouslySetInnerHTML={{ __html: seg.content }} />
+                    ) : ct === 'equation' ? (
+                      <div className="ddChunkContent ddChunkContentEquation">{seg.content}</div>
+                    ) : (
+                      <div className={`ddChunkContent ddChunkContentText ${!expandAll ? 'ddChunkContentTruncated' : ''}`}>
+                        {seg.content}
+                      </div>
+                    )}
+                    {seg.keywords && seg.keywords.length > 0 && (
+                      <div className="ddChunkKeywords">
+                        {seg.keywords.map((k, i) => (
+                          <span key={i} className="ddChunkKeyword">
+                            <Tag size={10} /> {k}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="ddChunkCardFooter">
+                      <span className="ddChunkHitCount">
+                        <Target size={11} /> {seg.hit_count || 0} 次命中
+                      </span>
+                      <span className="ddChunkDate">
+                        {new Date(seg.created_at).toLocaleDateString('zh-CN')}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
         </div>
       </div>
 
       {/* 分段编辑模态框 */}
       {editingSegment && (
-        <div className="kdModal kdModalLarge" onClick={closeSegmentEdit}>
-          <div className="kdModalBox kdModalSegEdit" onClick={e => e.stopPropagation()}>
-            <div className="kdModalSegHeader">
+        <div className="ddModal" onClick={closeSegmentEdit}>
+          <div className="ddModalBox" onClick={e => e.stopPropagation()}>
+            <div className="ddModalHeader">
               <div>
-                <h2 className="kdModalTitle" style={{ margin: 0 }}>
-                  编辑分段 #{editingSegment.position + 1}
-                </h2>
-                <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0' }}>
-                  {editingSegment.token_count} tokens · {doc.name}
-                </p>
+                <h2 className="ddModalTitle">编辑分段 #{editingSegment.position + 1}</h2>
+                <p className="ddModalSubtitle">{editingSegment.token_count} tokens · {doc.name}</p>
               </div>
-              <button className="kdRightPanelClose" onClick={closeSegmentEdit}>
-                <XCircle size={20} />
-              </button>
+              <button className="ddModalClose" onClick={closeSegmentEdit}><XCircle size={20} /></button>
             </div>
-
-            <div className="kdModalSegBody">
-              <div className="kdField">
+            <div className="ddModalBody">
+              <div className="ddFormField">
                 <label>分段内容</label>
                 <textarea
                   value={editContent}
@@ -462,8 +420,7 @@ export default function DocumentDetailPage() {
                   style={{ resize: 'vertical', fontFamily: 'monospace', fontSize: 13, lineHeight: 1.6 }}
                 />
               </div>
-
-              <div className="kdField">
+              <div className="ddFormField">
                 <label>关键词（逗号分隔）</label>
                 <input
                   value={editKeywords}
@@ -472,11 +429,10 @@ export default function DocumentDetailPage() {
                 />
               </div>
             </div>
-
-            <div className="kdModalBtns">
-              <button className="kdBtn kdBtnOutline" onClick={closeSegmentEdit}>取消</button>
-              <button className="kdBtn kdBtnPrimary" onClick={saveSegmentEdit} disabled={savingSegment || !editContent.trim()}>
-                {savingSegment ? <><RefreshCw size={14} className="kdSpin" /> 保存中...</> : <><Save size={14} /> 保存</>}
+            <div className="ddModalBtns">
+              <button className="ddBtn ddBtnOutline" onClick={closeSegmentEdit}>取消</button>
+              <button className="ddBtn ddBtnPrimary" onClick={saveSegmentEdit} disabled={savingSegment || !editContent.trim()}>
+                {savingSegment ? <><RefreshCw size={14} className="ddSpin" /> 保存中...</> : <><Save size={14} /> 保存</>}
               </button>
             </div>
           </div>

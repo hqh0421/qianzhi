@@ -1,6 +1,6 @@
-/* Document Detail Page - Dify Style */
+/* Document Detail Page - RAGFlow Style (Left Preview + Right Chunks) */
 
-.kdDocDetailPage {
+.ddPage {
   height: 100vh;
   background: #f5f7fb;
   color: #171717;
@@ -9,225 +9,428 @@
   overflow: hidden;
 }
 
-/* Top Bar */
-.kdTopBar {
-  height: 56px;
+/* ===== Top Bar ===== */
+.ddTopBar {
+  min-height: 52px;
   background: #fff;
   border-bottom: 1px solid #e5e7eb;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
+  padding: 8px 16px;
   flex-shrink: 0;
 }
 
-.kdTopBarLeft { display: flex; align-items: center; gap: 12px; }
-
-.kdTopBarBack {
-  display: flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 6px;
-  color: #6b7280; transition: all 0.15s; text-decoration: none;
-}
-.kdTopBarBack:hover { background: #f3f4f6; color: #374151; }
-
-.kdTopBarIcon {
-  width: 32px; height: 32px;
-  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
-  border-radius: 8px;
-  display: flex; align-items: center; justify-content: center;
-  color: #4f46e5;
-}
-
-.kdTopBarTitle { font-size: 14px; font-weight: 600; color: #171717; }
-.kdTopBarDesc { font-size: 11px; color: #6b7280; display: flex; align-items: center; gap: 4px; }
-
-/* Main Layout */
-.kdDocDetailLayout {
-  flex: 1;
+.ddTopBarLeft {
   display: flex;
-  overflow: hidden;
+  align-items: center;
+  gap: 10px;
 }
 
-/* Left Sidebar */
-.kdDocDetailSidebar {
-  width: 240px;
-  background: #fff;
-  border-right: 1px solid #e5e7eb;
-  padding: 16px;
+.ddTopBarRight {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-  flex-shrink: 0;
-}
-
-.kdDocDetailSidebarHeader {
-  padding-bottom: 12px;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.kdDocDetailDocName {
-  display: flex; align-items: center; gap: 8px;
-  font-size: 14px; font-weight: 600; color: #171717;
-  margin-bottom: 8px;
-}
-
-.kdDocDetailDocStatus {
-  display: flex; align-items: center;
-}
-
-.kdDocDetailSidebarStats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 
-.kdDocDetailStat {
-  text-align: center;
-  padding: 8px;
-  background: #f9fafb;
-  border-radius: 8px;
+.ddTopBarBack {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: #6b7280;
+  transition: all 0.15s;
+  text-decoration: none;
+}
+.ddTopBarBack:hover {
+  background: #f3f4f6;
+  color: #374151;
 }
 
-.kdDocDetailStatValue {
-  display: block;
-  font-size: 18px;
-  font-weight: 700;
+.ddTopBarIcon {
+  width: 30px;
+  height: 30px;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: #4f46e5;
 }
 
-.kdDocDetailStatLabel {
-  font-size: 11px;
-  color: #6b7280;
-}
-
-.kdDocDetailNav {
+.ddTopBarInfo {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: auto;
+  gap: 2px;
 }
 
-.kdDocDetailNavItem {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px; border-radius: 8px;
-  font-size: 13px; color: #6b7280;
-  text-decoration: none; transition: all 0.15s;
+.ddTopBarMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #9ca3af;
 }
 
-.kdDocDetailNavItem:hover { background: #f9fafb; color: #374151; }
+.ddMetaItem {
+  white-space: nowrap;
+}
 
-/* Main Content */
-.kdDocDetailMain {
+.ddMetaSep {
+  color: #d1d5db;
+}
+
+.ddTopBarBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ddBreadcrumbLink {
+  color: #6b7280;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+.ddBreadcrumbLink:hover {
+  color: #4f46e5;
+}
+
+.ddBreadcrumbSep {
+  color: #d1d5db;
+}
+
+.ddBreadcrumbCurrent {
+  color: #171717;
+  font-weight: 600;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== Main Layout: Left Preview + Right Chunks ===== */
+.ddMain {
   flex: 1;
   display: flex;
-  flex-direction: column;
   overflow: hidden;
 }
 
-.kdDocDetailToolbar {
-  display: flex; align-items: center; gap: 12px;
-  padding: 16px 20px;
-  background: #fff;
+/* ===== Panel Header (shared) ===== */
+.ddPanelHeader {
+  padding: 12px 16px;
   border-bottom: 1px solid #e5e7eb;
-}
-
-.kdDocDetailSearch {
-  flex: 1;
-  display: flex; align-items: center; gap: 8px;
-  background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;
-  padding: 8px 12px;
-}
-
-.kdDocDetailSearch input {
-  border: none; outline: none; font-size: 13px; width: 100%; background: transparent;
-}
-
-.kdDocDetailFilter select {
-  padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 8px;
-  font-size: 13px; background: #fff; outline: none; cursor: pointer;
-}
-
-.kdDocDetailFilter select:focus { border-color: #4f46e5; }
-
-/* Segment List */
-.kdDocDetailSegmentList {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 20px;
-}
-
-.kdSegmentTable {
-  display: flex; flex-direction: column; gap: 8px;
-}
-
-.kdSegmentTableHeader {
-  display: flex; align-items: center;
-  padding: 10px 16px;
-  font-size: 12px; font-weight: 600; color: #6b7280;
   background: #fff;
-  border-radius: 8px;
-  border: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
 }
 
-.kdSegmentCol { display: flex; align-items: center; }
+.ddPanelTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: #171717;
+}
 
-.kdSegmentTableRow {
-  display: flex; align-items: flex-start;
-  padding: 14px 16px;
+.ddPanelSubtitle {
+  font-size: 12px;
+  color: #9ca3af;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== Left Panel: Parsed Result Preview ===== */
+.ddPreviewPanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #e5e7eb;
+  background: #f5f5f5;
+  min-width: 0;
+}
+
+.ddPreviewContent {
+  flex: 1;
+  overflow: auto;
+  background: #f5f5f5;
+  padding: 16px;
+}
+
+/* 文本预览卡片（word/txt/md） */
+.ddRawTextCard {
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.ddPdfViewer {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.ddRawText {
+  margin: 0;
+  padding: 0;
+  font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #374151;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: transparent;
+}
+
+.ddPreviewEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 300px;
+  color: #9ca3af;
+  font-size: 14px;
+}
+
+/* ===== Right Panel: Chunk Result ===== */
+.ddChunkPanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #f9fafb;
+  min-width: 0;
+}
+
+.ddChunkPanelHeader {
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.ddChunkPanelTitleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.ddChunkPanelDesc {
+  font-size: 12px;
+  color: #6b7280;
+  margin: 0 0 12px;
+}
+
+.ddChunkToolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ===== View Toggle (Dify style) ===== */
+.ddViewToggle {
+  display: flex;
+  align-items: center;
+  background: #f3f4f6;
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.ddViewToggleBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  border-radius: 4px;
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
   transition: all 0.15s;
 }
 
-.kdSegmentTableRow:hover {
-  border-color: #4f46e5;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.08);
+.ddViewToggleBtn:hover {
+  color: #6b7280;
 }
 
-.kdSegmentTableRowDisabled {
-  opacity: 0.6;
+.ddViewToggleBtn.active {
+  background: #fff;
+  color: #4f46e5;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+/* ===== Truncated Content ===== */
+.ddChunkContentTruncated {
+  display: -webkit-box;
+  -webkit-line-clamp: 8;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ddChunkSearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 5px 10px;
+  width: 200px;
+  transition: border-color 0.15s;
+}
+
+.ddChunkSearch:focus-within {
+  border-color: #4f46e5;
+  background: #fff;
+}
+
+.ddChunkSearch input {
+  border: none;
+  outline: none;
+  font-size: 12px;
+  width: 100%;
+  background: transparent;
+  color: #374151;
+}
+
+.ddChunkCount {
+  font-size: 12px;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.ddChunkList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ===== Chunk Card ===== */
+.ddChunkCard {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 14px 16px;
+  transition: all 0.15s;
+}
+
+.ddChunkCard:hover {
+  border-color: #c7d2fe;
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.06);
+}
+
+.ddChunkCardDisabled {
+  opacity: 0.55;
   background: #f9fafb;
 }
 
-.kdSegmentContent {
-  width: 100%;
+.ddChunkCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
 }
 
-.kdSegmentContentHeader {
-  display: flex; align-items: center; gap: 8px;
-  margin-bottom: 6px;
+.ddChunkCardMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.kdSegmentPos {
-  font-size: 11px; font-weight: 600; color: #6b7280;
+.ddChunkPos {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
 }
 
-/* 内容类型标签 */
-.kdSegTypeBadge {
+.ddChunkTokens {
+  font-size: 11px;
+  color: #9ca3af;
+  padding: 1px 6px;
+  background: #f3f4f6;
+  border-radius: 4px;
+}
+
+.ddChunkTypeBadge {
   font-size: 10px;
   padding: 2px 8px;
   border-radius: 4px;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
 }
 
-/* 表格内容渲染样式 */
-.kdSegCardContentTable {
+.ddChunkDisabledBadge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.ddChunkCardActions {
+  display: flex;
+  gap: 2px;
+}
+
+.ddChunkAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.ddChunkAction:hover {
+  background: #f3f4f6;
+  color: #4f46e5;
+}
+
+/* ===== Chunk Content ===== */
+.ddChunkContent {
+  font-size: 13px;
+  color: #374151;
+  line-height: 1.7;
+  margin-bottom: 10px;
+}
+
+.ddChunkContentText {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 表格内容 */
+.ddChunkContentTable {
   white-space: normal;
   overflow-x: auto;
-  margin-bottom: 8px;
 }
 
-.kdSegCardContentTable table {
+.ddChunkContentTable table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
   margin: 0;
 }
 
-.kdSegCardContentTable th,
-.kdSegCardContentTable td {
+.ddChunkContentTable th,
+.ddChunkContentTable td {
   border: 1px solid #e5e7eb;
   padding: 6px 10px;
   text-align: left;
@@ -235,36 +438,35 @@
   word-break: break-word;
 }
 
-.kdSegCardContentTable th {
+.ddChunkContentTable th {
   background: #f9fafb;
   font-weight: 600;
   color: #374151;
 }
 
-.kdSegCardContentTable tr:nth-child(even) {
+.ddChunkContentTable tr:nth-child(even) {
   background: #fafafa;
 }
 
-.kdSegCardContentTable tr:hover {
+.ddChunkContentTable tr:hover {
   background: #f0f7ff;
 }
 
-/* 图片内容渲染样式 */
-.kdSegContentFigure {
+/* 图片内容 */
+.ddChunkContentFigure {
   white-space: normal;
   text-align: center;
-  margin-bottom: 8px;
 }
 
-.kdSegContentFigure img {
+.ddChunkContentFigure img {
   max-width: 100%;
   height: auto;
   border-radius: 6px;
   border: 1px solid #e5e7eb;
 }
 
-/* 公式内容渲染样式 */
-.kdSegContentEquation {
+/* 公式内容 */
+.ddChunkContentEquation {
   white-space: normal;
   font-family: 'KaTeX_Math', 'Times New Roman', serif;
   font-style: italic;
@@ -274,185 +476,222 @@
   border-radius: 6px;
   border-left: 3px solid #be185d;
   overflow-x: auto;
+}
+
+/* ===== Keywords ===== */
+.ddChunkKeywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
-.kdSegmentContentText {
-  font-size: 13px; color: #374151; line-height: 1.6;
-  margin-bottom: 8px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.kdSegmentTags {
-  display: flex; flex-wrap: wrap; gap: 6px;
-}
-
-.kdSegmentTag {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; padding: 2px 8px;
+.ddChunkKeyword {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 2px 8px;
   border-radius: 4px;
-  background: #eef2ff; color: #4f46e5;
+  background: #eef2ff;
+  color: #4f46e5;
 }
 
-.kdSegmentActions {
-  display: flex; gap: 4px;
+/* ===== Card Footer ===== */
+.ddChunkCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid #f3f4f6;
+  font-size: 11px;
+  color: #9ca3af;
 }
 
-/* Meta Panel */
-.kdDocDetailMeta {
-  width: 280px;
+.ddChunkHitCount {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ddChunkDate {
+  color: #d1d5db;
+}
+
+/* ===== Buttons ===== */
+.ddBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  border: 0;
+}
+
+.ddBtnOutline {
   background: #fff;
-  border-left: 1px solid #e5e7eb;
-  overflow-y: auto;
-  flex-shrink: 0;
+  color: #374151;
+  border: 1px solid #e5e7eb;
+}
+.ddBtnOutline:hover {
+  background: #f9fafb;
+  border-color: #d1d5db;
 }
 
-.kdDocDetailMetaHeader {
-  display: flex; align-items: center; gap: 8px;
-  padding: 16px;
-  font-size: 13px; font-weight: 600; color: #374151;
-  border-bottom: 1px solid #f1f5f9;
+.ddBtnPrimary {
+  background: #4f46e5;
+  color: #fff;
+}
+.ddBtnPrimary:hover {
+  background: #4338ca;
+}
+.ddBtnPrimary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
-.kdDocDetailMetaSection {
-  padding: 16px;
-  border-bottom: 1px solid #f1f5f9;
+/* ===== Loader ===== */
+.ddLoader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100px;
 }
 
-.kdDocDetailMetaSectionTitle {
-  font-size: 12px; font-weight: 600; color: #6b7280;
-  text-transform: uppercase; margin: 0 0 12px;
+.ddSpinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid #e5e7eb;
+  border-top-color: #4f46e5;
+  border-radius: 50%;
+  animation: ddSpin 0.8s linear infinite;
 }
 
-.kdDocDetailMetaItem {
-  display: flex; flex-direction: column; gap: 4px;
-  margin-bottom: 12px;
+@keyframes ddSpin {
+  to { transform: rotate(360deg); }
 }
 
-.kdDocDetailMetaItem:last-child { margin-bottom: 0; }
-
-.kdDocDetailMetaLabel {
-  font-size: 11px; color: #9ca3af;
+.ddSpin {
+  animation: ddSpin 0.8s linear infinite;
 }
 
-.kdDocDetailMetaValue {
-  font-size: 13px; color: #374151; word-break: break-all;
+/* ===== Modal ===== */
+.ddModal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
 }
 
-.kdDocDetailDownloadBtn {
-  width: 100%; justify-content: center;
+.ddModalBox {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+  width: 100%;
+  max-width: 640px;
+  padding: 24px;
 }
 
-/* Buttons & Badges */
-.kdBtn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
-  cursor: pointer; transition: all 0.15s; border: 0;
-}
-
-.kdBtnOutline { background: #fff; color: #374151; border: 1px solid #e5e7eb; }
-.kdBtnOutline:hover { background: #f9fafb; }
-.kdBtnPrimary { background: #4f46e5; color: #fff; }
-.kdBtnPrimary:hover { background: #4338ca; }
-
-.kdBadge {
-  display: inline-flex; align-items: center; gap: 3px;
-  font-size: 11px; padding: 2px 8px; border-radius: 10px;
-}
-
-.kdBadgeDone { color: #16a34a; background: #dcfce7; }
-.kdBadgeProcessing { color: #2563eb; background: #dbeafe; }
-.kdBadgePending { color: #ca8a04; background: #fef9c3; }
-.kdBadgeError { color: #dc2626; background: #fee2e2; }
-
-.kdSegDisabledBadge {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #fee2e2;
-  color: #dc2626;
-}
-
-.kdSegAction {
-  display: flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 6px;
-  background: transparent; border: none; color: #9ca3af;
-  cursor: pointer; transition: all 0.15s;
-}
-
-.kdSegAction:hover { background: #f3f4f6; color: #4f46e5; }
-
-.kdCheckbox {
-  width: 16px; height: 16px; border-radius: 4px;
-  border: 1px solid #d1d5db; cursor: pointer;
-}
-
-/* Empty State */
-.kdEmpty {
-  text-align: center; padding: 48px 20px;
-}
-.kdEmpty p { margin: 0; }
-
-/* Loader */
-.kdLoader { display: flex; align-items: center; justify-content: center; min-height: 100px; }
-.kbSpinner {
-  width: 24px; height: 24px;
-  border: 2px solid #e5e7eb; border-top-color: #4f46e5;
-  border-radius: 50%; animation: kdSpin 0.8s linear infinite;
-}
-@keyframes kdSpin { to { transform: rotate(360deg) } }
-
-/* Modal */
-.kdModal {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
-  display: flex; align-items: center; justify-content: center; z-index: 50;
-}
-
-.kdModalBox {
-  background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.15);
-  width: 100%; max-width: 500px; padding: 24px;
-}
-
-.kdModalLarge .kdModalBox {
-  max-width: 700px;
-}
-
-.kdModalSegEdit {
-  max-width: 700px;
-}
-
-.kdModalTitle { font-size: 16px; font-weight: 600; margin: 0 0 16px; }
-
-.kdModalBtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-
-.kdModalSegHeader {
-  display: flex; justify-content: space-between; align-items: flex-start;
+.ddModalHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   padding-bottom: 16px;
   border-bottom: 1px solid #f1f5f9;
   margin-bottom: 16px;
 }
 
-.kdModalSegBody {
-  display: flex; flex-direction: column; gap: 16px;
+.ddModalTitle {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+  color: #171717;
 }
 
-.kdRightPanelClose {
-  background: none; border: none; color: #9ca3af; cursor: pointer;
-}
-.kdRightPanelClose:hover { color: #374151; }
-
-/* Fields */
-.kdField { margin-bottom: 16px; }
-.kdField label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 4px; }
-.kdField input, .kdField textarea, .kdField select {
-  width: 100%; padding: 9px 12px; border: 1px solid #e5e7eb;
-  border-radius: 8px; font-size: 14px; outline: none;
-}
-.kdField input:focus, .kdField textarea:focus, .kdField select:focus {
-  border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+.ddModalSubtitle {
+  font-size: 12px;
+  color: #6b7280;
+  margin: 4px 0 0;
 }
 
-.kdSpin { animation: kdSpin 0.8s linear infinite; }
+.ddModalClose {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  padding: 0;
+}
+.ddModalClose:hover {
+  color: #374151;
+}
+
+.ddModalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ddModalBtns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.ddFormField {
+  margin-bottom: 0;
+}
+
+.ddFormField label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: 6px;
+}
+
+.ddFormField input,
+.ddFormField textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.ddFormField input:focus,
+.ddFormField textarea:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+}
+
+/* ===== Scrollbar ===== */
+.ddChunkList::-webkit-scrollbar,
+.ddPreviewContent::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ddChunkList::-webkit-scrollbar-track,
+.ddPreviewContent::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ddChunkList::-webkit-scrollbar-thumb,
+.ddPreviewContent::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 3px;
+}
+
+.ddChunkList::-webkit-scrollbar-thumb:hover,
+.ddPreviewContent::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}

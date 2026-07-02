@@ -284,6 +284,32 @@ async def list_documents(
     )
 
 
+@router.get("/{kb_id}/documents/{doc_id}")
+async def get_document(kb_id: str, doc_id: str):
+    doc = await service.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    # 计算文件大小（字节）
+    content = doc.content or ""
+    file_size = len(content.encode("utf-8")) if content else 0
+    return {
+        "id": doc.id,
+        "knowledge_base_id": doc.knowledge_base_id,
+        "name": doc.name,
+        "path": doc.path or "",
+        "source_type": doc.source_type,
+        "status": doc.status,
+        "word_count": doc.word_count,
+        "token_count": doc.token_count,
+        "error_message": doc.error_message,
+        "enabled": doc.enabled,
+        "content": content,
+        "file_size": file_size,
+        "created_at": _format_datetime(doc.created_at),
+        "updated_at": _format_datetime(doc.updated_at),
+    }
+
+
 @router.delete("/{kb_id}/documents/{doc_id}")
 async def delete_document(kb_id: str, doc_id: str):
     result = await service.delete_document(doc_id, DEFAULT_WORKSPACE_ID)

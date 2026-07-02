@@ -455,6 +455,11 @@ class KnowledgeService:
                     await session.commit()
         return doc
 
+    async def get_document(self, doc_id: str, workspace_id: str):
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            return await repo.get_document(doc_id, workspace_id)
+
     async def delete_document(self, doc_id: str, workspace_id: str) -> bool:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
