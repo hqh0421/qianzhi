@@ -218,6 +218,71 @@
   color: #dc2626;
 }
 
+/* 内容类型标签 */
+.kdSegTypeBadge {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.kdSegTypeBadgeText {
+  background: #f0f0ff;
+  color: #6366f1;
+  border: 1px solid #c7d2fe;
+}
+
+.kdSegTypeBadgeTable {
+  background: #f0fdf4;
+  color: #16a34a;
+  border: 1px solid #bbf7d0;
+}
+
+/* 表格内容渲染样式 */
+.kdSegCardContentTable {
+  white-space: normal;
+  overflow-x: auto;
+}
+
+.kdSegCardContentTable table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 0;
+}
+
+.kdSegCardContentTable th,
+.kdSegCardContentTable td {
+  border: 1px solid #e5e7eb;
+  padding: 6px 10px;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.kdSegCardContentTable th {
+  background: #f9fafb;
+  font-weight: 600;
+  color: #374151;
+}
+
+.kdSegCardContentTable tr:nth-child(even) {
+  background: #fafafa;
+}
+
+.kdSegCardContentTable tr:hover {
+  background: #f0f7ff;
+}
+
+.kdSegCardContentTable caption {
+  caption-side: top;
+  font-size: 11px;
+  color: #6b7280;
+  margin-bottom: 4px;
+  text-align: left;
+}
+
 .kdSegAction {
   display: flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; border-radius: 4px;

@@ -204,13 +204,18 @@ def index_document_task(
 
         with session_factory() as session:
             for i, (chunk, vector_id) in enumerate(zip(chunks, doc_ids)):
+                # 检测内容类型：表格内容以 <table> 开头
+                content = chunk.page_content
+                content_type = "table" if content.strip().startswith("<table") else "text"
+
                 segment = DocumentSegment(
                     id=chunk.metadata.get("doc_id", str(uuid.uuid4())),
                     knowledge_base_id=knowledge_base_id,
                     document_id=document_id,
                     workspace_id=workspace_id,
-                    content=chunk.page_content,
-                    token_count=len(chunk.page_content) // 2,
+                    content=content,
+                    content_type=content_type,
+                    token_count=len(content) // 2,
                     vector_id=vector_id,
                     position=i,
                 )

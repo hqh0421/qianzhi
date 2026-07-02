@@ -255,6 +255,7 @@ CREATE TABLE IF NOT EXISTS document_segments (
     document_id         VARCHAR(64)   NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
     workspace_id        VARCHAR(64)   NOT NULL,
     content             TEXT          NOT NULL,
+    content_type        VARCHAR(20)   NOT NULL DEFAULT 'text',  -- text | table
     token_count         INTEGER       NOT NULL DEFAULT 0,
     keywords            JSONB         NOT NULL DEFAULT '[]'::jsonb,
     vector_id           VARCHAR(100)  NOT NULL DEFAULT '',
@@ -352,6 +353,30 @@ CREATE TABLE IF NOT EXISTS embedding_caches (
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     PRIMARY KEY (model_name, hash, provider_name)
 );
+
+-- ------------------------------------------
+-- 内容类型区分（表格/文本）
+-- ------------------------------------------
+-- 为已有数据库添加 content_type 字段（如果不存在）
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+        AND table_name = 'document_segments'
+        AND column_name = 'content_type'
+    ) THEN
+        ALTER TABLE document_segments
+        ADD COLUMN content_type VARCHAR(20) NOT NULL DEFAULT 'text';
+
+        -- 为已有表格内容设置类型
+        UPDATE document_segments
+        SET content_type = 'table'
+        WHERE content LIKE '<table%';
+
+        RAISE NOTICE 'Added content_type column to document_segments';
+    END IF;
+END $$;
 
 -- ------------------------------------------
 -- 完成

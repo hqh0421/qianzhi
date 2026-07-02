@@ -177,8 +177,10 @@ backend/app/core/rag/extractor/
 | :--- | :--- | :--- | :--- |
 | OCR 引擎（PaddleOCR） | ✅ 已完成 | `deepdoc/vision/ocr.py` | 中英文文字识别 |
 | 版面分析器 | ✅ 已完成 | `deepdoc/vision/layout_recognizer.py` | 文本/标题/表格/图片识别 |
-| 表格结构识别 | ✅ 已完成 | `deepdoc/vision/table_structure_recognizer.py` | 表格提取+HTML/Markdown 输出 |
+| 表格结构识别 | ✅ 已完成 | `deepdoc/vision/table_structure_recognizer.py` | 表格提取+HTML 输出 |
 | 深度 PDF 提取器 | ✅ 已完成 | `deepdoc/parser/pdf_parser.py` | OCR+版面+表格整合 |
+| 表格/文本内容区分 | ✅ 已完成 | 内容类型标签 | 前端渲染表格/文本 |
+| content_type 字段 | ✅ 已完成 | — | 数据库+Schema+前端 |
 | 提取策略配置 | ✅ 已完成 | — | auto/native/ocr/layout 策略 |
 | ExtractProcessor 增强 | ✅ 已完成 | — | 支持深度提取模式 |
 | API 提取策略参数 | ✅ 已完成 | — | 上传接口接收策略表单 |
@@ -195,7 +197,47 @@ backend/app/core/rag/extractor/
 - `backend/app/api/v1/knowledge.py`（上传接口接收策略参数）
 - `backend/app/services/knowledge_service.py`（服务层传递配置）
 - `backend/app/tasks/knowledge_tasks.py`（Celery 任务使用配置）
-- `apps/web/app/knowledge/[id]/page.tsx`（前端策略选择对话框）
+- `backend/app/models/knowledge.py`（content_type 字段）
+- `backend/sql/init.sql`（content_type 列+迁移脚本）
+- `apps/web/app/knowledge/[id]/page.tsx`（前端策略对话框+表格渲染）
+- `apps/web/app/knowledge/[id]/page.css`（表格/文本样式）
+
+**表格/文本内容区分能力**：
+
+类似 RAGFlow 的内容类型区分，表格内容以 HTML 格式存储并渲染：
+
+```
+┌─────────────────────────────────────────────┐
+│ 段落 #1                          Text       │ ← 普通文本
+│ 这是普通文本内容，会被嵌入和检索...           │
+─────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────┐
+│ 段落 #2                          Table      │ ← 表格内容
+│ ┌──────────┬──────────────────┐             │
+│ │ 时间     │ 事件             │             │
+│ ├──────────┼──────────────────             │
+│ │ 1894年   │ 兴中会成立       │             │
+│ │ 1898年   │ 百日维新         │             │
+│ └──────────┴──────────────────┘             │
+└─────────────────────────────────────────────┘
+```
+
+**实现原理**：
+1. **后端**：表格以 `<table>...</table>` HTML 格式输出
+2. **索引**：自动检测内容是否以 `<table` 开头，设置 `content_type` 字段
+3. **数据库**：`document_segments.content_type` 字段区分 text/table
+4. **前端**：根据 content_type 渲染：文本用 `<pre>`，表格用 `dangerouslySetInnerHTML`
+
+**对比 RAGFlow**：
+
+| 能力 | RAGFlow | 千智 |
+| :--- | :--- | :--- |
+| 表格检测 | LayoutRecognizer + TableStructureRecognizer | fitz.find_tables() |
+| 表格输出 | HTML | HTML |
+| 内容类型标记 | layout_type 字段 | content_type 字段 |
+| 前端渲染 | 独立 Text/Table 切换按钮 | 类型标签+自动渲染 |
+| 表格样式 | 专用表格样式 | 专用表格样式 |
 
 **OCR 引擎能力**：
 

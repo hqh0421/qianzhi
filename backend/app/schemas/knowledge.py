@@ -179,6 +179,7 @@ class DocumentSegmentResponse(BaseModel):
     id: str
     document_id: str
     content: str
+    content_type: str = "text"  # text | table
     token_count: int
     keywords: list
     hit_count: int

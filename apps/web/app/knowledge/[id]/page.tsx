@@ -22,7 +22,7 @@ interface Doc {
   error_message: string; enabled: boolean; created_at: string; path: string;
 }
 interface Seg {
-  id: string; content: string; token_count: number; hit_count: number;
+  id: string; content: string; content_type?: string; token_count: number; hit_count: number;
   enabled: boolean; position: number; created_at: string; keywords: string[];
 }
 type Tab = 'documents' | 'hitTesting' | 'statistics' | 'settings'
@@ -568,6 +568,10 @@ export default function KnowledgeDetailPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span className="kdSegCardPos">段落 #{s.position + 1}</span>
                           <span className="kdSegCardTokens">{s.token_count} tokens</span>
+                          {/* 内容类型标签：Text / Table */}
+                          <span className={`kdSegTypeBadge ${s.content_type === 'table' ? 'kdSegTypeBadgeTable' : 'kdSegTypeBadgeText'}`}>
+                            {s.content_type === 'table' ? 'Table' : 'Text'}
+                          </span>
                           {!s.enabled && <span className="kdSegDisabledBadge">已禁用</span>}
                         </div>
                         <div style={{ display: 'flex', gap: 4 }}>
@@ -582,7 +586,15 @@ export default function KnowledgeDetailPage() {
                           </button>
                         </div>
                       </div>
-                      <div className="kdSegCardContent">{s.content}</div>
+                      {/* 表格内容渲染为 HTML，文本内容保持原样 */}
+                      {s.content_type === 'table' ? (
+                        <div
+                          className="kdSegCardContent kdSegCardContentTable"
+                          dangerouslySetInnerHTML={{ __html: s.content }}
+                        />
+                      ) : (
+                        <div className="kdSegCardContent">{s.content}</div>
+                      )}
                       {s.keywords && s.keywords.length > 0 && (
                         <div className="kdSegKeywords">
                           {s.keywords.map((k, i) => (

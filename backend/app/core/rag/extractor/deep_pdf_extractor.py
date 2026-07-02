@@ -252,7 +252,7 @@ class DeepPdfExtractor(BaseExtractor):
                 ocr_results.sort(key=lambda r: r.y0)
                 native_text = "\n".join(r.text for r in ocr_results)
 
-            # 3. 提取表格（如果启用）
+            # 3. 提取表格（如果启用）- 输出 HTML 格式
             if self.use_table:
                 try:
                     # 使用 fitz 的 find_tables API（避免 pdfplumber 文件锁冲突）
@@ -263,17 +263,27 @@ class DeepPdfExtractor(BaseExtractor):
                             continue
                         rows = len(extracted)
                         cols = max(len(row) for row in extracted) if extracted else 0
-                        # 构建纯文本表格
-                        lines = []
+
+                        # 构建 HTML 表格
+                        html_lines = ['<table>']
                         for row_idx, row in enumerate(extracted):
                             cells = [str(cell).strip() if cell else "" for cell in row]
                             if row_idx == 0:
-                                lines.append(" | ".join(cells))
-                                lines.append("-|-".join(["---"] * len(cells)))
+                                # 表头
+                                html_lines.append("<tr>")
+                                for cell in cells:
+                                    html_lines.append(f"<th>{cell}</th>")
+                                html_lines.append("</tr>")
                             else:
-                                lines.append(" | ".join(cells))
-                        if lines:
-                            page_texts.append("\n".join(lines))
+                                # 数据行
+                                html_lines.append("<tr>")
+                                for cell in cells:
+                                    html_lines.append(f"<td>{cell}</td>")
+                                html_lines.append("</tr>")
+                        html_lines.append("</table>")
+
+                        if len(html_lines) > 2:
+                            page_texts.append("\n".join(html_lines))
                 except Exception as e:
                     logger.debug("Table extraction failed for page %d: %s", i, e)
 
