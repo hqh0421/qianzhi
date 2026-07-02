@@ -273,16 +273,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
                 <input type="text" value={separator} onChange={e => setSeparator(e.target.value)} placeholder={'\\n\\n'} />
               </div>
               <div className="wizardField">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  分段最大长度
-                  <span
-                    title="characters：按字符数计算，适合中英文混合文本；tokens：按模型 token 数计算，1 token ≈ 4 个英文字符或 1-2 个中文字符"
-                    style={{ cursor: 'help', color: '#9ca3af', fontSize: 12 }}
-                    onClick={() => alert('characters：按字符数计算，适合中英文混合文本\ntokens：按模型 token 数计算，1 token ≈ 4 个英文字符或 1-2 个中文字符')}
-                  >
-                    ?
-                  </span>
-                </label>
+                <label>分段最大长度</label>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input type="number" value={maxTokens} onChange={e => setMaxTokens(Number(e.target.value))} min={100} max={4000} style={{ flex: 1 }} />
                   <select value={tokenUnit} onChange={e => setTokenUnit(e.target.value as 'characters' | 'tokens')} style={{ padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}>
@@ -292,16 +283,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
                 </div>
               </div>
               <div className="wizardField">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  分段重叠长度
-                  <span
-                    title="characters：按字符数计算；tokens：按模型 token 数计算"
-                    style={{ cursor: 'help', color: '#9ca3af', fontSize: 12 }}
-                    onClick={() => alert('characters：按字符数计算\ntokens：按模型 token 数计算')}
-                  >
-                    ?
-                  </span>
-                </label>
+                <label>分段重叠长度</label>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input type="number" value={chunkOverlap} onChange={e => setChunkOverlap(Number(e.target.value))} min={0} max={500} style={{ flex: 1 }} />
                   <select value={tokenUnit} onChange={e => setTokenUnit(e.target.value as 'characters' | 'tokens')} style={{ padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}>

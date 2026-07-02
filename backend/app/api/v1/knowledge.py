@@ -89,6 +89,7 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
         id=seg.id,
         document_id=seg.document_id,
         content=seg.content,
+        content_type=seg.content_type,
         token_count=seg.token_count,
         keywords=seg.keywords or [],
         hit_count=seg.hit_count,
