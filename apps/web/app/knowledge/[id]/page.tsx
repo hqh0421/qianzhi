@@ -98,7 +98,7 @@ export default function KnowledgeDetailPage() {
   // 分段配置（对标 RAGFlow parser_config）
   const [processRule, setProcessRule] = useState({
     mode: 'custom',
-    rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
+    rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n', token_unit: 'characters' },
   })
   const [savingRule, setSavingRule] = useState(false)
 
@@ -551,32 +551,78 @@ export default function KnowledgeDetailPage() {
                     />
                   </div>
                   <div className="kdField">
-                    <label>分段最大长度（字符）</label>
-                    <input
-                      type="number"
-                      min={100}
-                      max={10000}
-                      step={100}
-                      value={processRule.rules.chunk_token_num || 1500}
-                      onChange={(e) => setProcessRule(p => ({
-                        ...p,
-                        rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
-                      }))}
-                    />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      分段最大长度（{processRule.rules.token_unit === 'tokens' ? 'tokens' : '字符'}）
+                      <span
+                        title="characters：按字符数计算，适合中英文混合文本；tokens：按模型 token 数计算，1 token ≈ 4 个英文字符或 1-2 个中文字符"
+                        style={{ cursor: 'help', color: '#9ca3af', fontSize: 12 }}
+                        onClick={() => alert('characters：按字符数计算，适合中英文混合文本\ntokens：按模型 token 数计算，1 token ≈ 4 个英文字符或 1-2 个中文字符')}
+                      >
+                        ?
+                      </span>
+                    </label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        type="number"
+                        min={100}
+                        max={10000}
+                        step={100}
+                        value={processRule.rules.chunk_token_num || 1500}
+                        onChange={(e) => setProcessRule(p => ({
+                          ...p,
+                          rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
+                        }))}
+                        style={{ flex: 1 }}
+                      />
+                      <select
+                        value={processRule.rules.token_unit || 'characters'}
+                        onChange={(e) => setProcessRule(p => ({
+                          ...p,
+                          rules: { ...p.rules, token_unit: e.target.value },
+                        }))}
+                        style={{ padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}
+                      >
+                        <option value="characters">characters</option>
+                        <option value="tokens">tokens</option>
+                      </select>
+                    </div>
                   </div>
                   <div className="kdField">
-                    <label>分段重叠长度（字符）</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000}
-                      step={10}
-                      value={processRule.rules.chunk_overlap || 100}
-                      onChange={(e) => setProcessRule(p => ({
-                        ...p,
-                        rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
-                      }))}
-                    />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      分段重叠长度（{processRule.rules.token_unit === 'tokens' ? 'tokens' : '字符'}）
+                      <span
+                        title="characters：按字符数计算；tokens：按模型 token 数计算"
+                        style={{ cursor: 'help', color: '#9ca3af', fontSize: 12 }}
+                        onClick={() => alert('characters：按字符数计算\ntokens：按模型 token 数计算')}
+                      >
+                        ?
+                      </span>
+                    </label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step={10}
+                        value={processRule.rules.chunk_overlap || 100}
+                        onChange={(e) => setProcessRule(p => ({
+                          ...p,
+                          rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
+                        }))}
+                        style={{ flex: 1 }}
+                      />
+                      <select
+                        value={processRule.rules.token_unit || 'characters'}
+                        onChange={(e) => setProcessRule(p => ({
+                          ...p,
+                          rules: { ...p.rules, token_unit: e.target.value },
+                        }))}
+                        style={{ padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}
+                      >
+                        <option value="characters">characters</option>
+                        <option value="tokens">tokens</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
                 <div style={{ marginTop: 12 }}>
