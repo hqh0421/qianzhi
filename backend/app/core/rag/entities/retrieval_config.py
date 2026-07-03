@@ -30,6 +30,7 @@ class RerankingConfig(BaseModel):
     vector_weight: float = Field(default=0.7, ge=0.0, le=1.0)
     keyword_weight: float = Field(default=0.3, ge=0.0, le=1.0)
     reranking_model_name: str = Field(default="")
+    reranking_model_id: str = Field(default="", description="Rerank 模型配置 ID")
 
 
 class MetadataCondition(BaseModel):

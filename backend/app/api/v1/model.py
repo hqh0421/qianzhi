@@ -185,3 +185,48 @@ async def set_default_model(body: SetDefaultRequest):
         raise
     finally:
         await session.close()
+
+
+# ── 获取可用 Rerank 模型列表 ──────────────────────────────────────────
+
+class RerankModelItem(BaseModel):
+    id: str
+    name: str
+    provider: str
+    model: str
+    is_default: bool = False
+
+
+@router.get("/rerank-models")
+async def get_rerank_models():
+    """获取系统中已配置的 rerank 模型列表，并自动标记默认模型。"""
+    logger.info("GET /model/rerank-models")
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        # 获取所有启用的 rerank 模型
+        configs = await service._repo.list_all()
+        rerank_configs = [c for c in configs if c.model_type == "rerank" and c.enabled]
+
+        models = [
+            RerankModelItem(
+                id=c.id,
+                name=c.name or f"{c.provider_id}/{c.model}",
+                provider=c.provider_id,
+                model=c.model,
+                is_default=c.is_default,
+            )
+            for c in rerank_configs
+        ]
+
+        # 如果没有默认模型，自动选择第一个
+        if models and not any(m.is_default for m in models):
+            models[0].is_default = True
+
+        return {"models": models}
+    except Exception:
+        await session.rollback()
+        logger.exception("Get rerank models failed")
+        raise
+    finally:
+        await session.close()

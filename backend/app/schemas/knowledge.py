@@ -247,6 +247,8 @@ class RerankingConfigRequest(BaseModel):
     reranking_mode: str = Field(default="weighted_score")  # weighted_score / reranking_model
     vector_weight: float = Field(default=0.7, ge=0.0, le=1.0)
     keyword_weight: float = Field(default=0.3, ge=0.0, le=1.0)
+    reranking_model_id: str = Field(default="", description="Rerank 模型配置 ID")
+    reranking_model_name: str = Field(default="", description="Rerank 模型名称（兼容旧版）")
 
 
 class MetadataConditionRequest(BaseModel):

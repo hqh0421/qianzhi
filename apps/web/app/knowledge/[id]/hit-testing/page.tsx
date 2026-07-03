@@ -5,10 +5,9 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft, Database, Search, Target, FileText,
-  CheckCircle2, XCircle, Loader2, ChevronDown, ChevronUp,
-  Copy, Quote, MapPin, Hash,
+  XCircle, Loader2, ChevronDown, ChevronUp,
+  Settings, Quote, MapPin, Hash,
 } from 'lucide-react'
-import { formatDateTime } from '@/lib/datetime'
 import './page.css'
 
 interface KnowledgeBase {
@@ -18,9 +17,6 @@ interface KnowledgeBase {
 interface RetrievalResult {
   content: string; score: number; document_id: string;
   document_name: string; metadata: Record<string, any>;
-}
-interface QueryRecord {
-  id: string; content: string; source: string; created_at: string; result_count: number;
 }
 interface ChunkDetail {
   position: number;
@@ -33,6 +29,13 @@ interface ChunkDetail {
   position_str?: string;
   score?: number;
 }
+interface RerankModel {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  is_default: boolean;
+}
 
 export default function HitTestingPage() {
   const params = useParams()
@@ -42,49 +45,41 @@ export default function HitTestingPage() {
   const [query, setQuery] = useState(searchParams.get('q') || '')
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<RetrievalResult[]>([])
-  const [records, setRecords] = useState<QueryRecord[]>([])
-  const [recordsLoading, setRecordsLoading] = useState(false)
+
+  // 检索配置
   const [searchMethod, setSearchMethod] = useState('hybrid_search')
   const [topK, setTopK] = useState(5)
-  const [scoreThreshold, setScoreThreshold] = useState(0.0)
+  const [scoreThreshold, setScoreThreshold] = useState(0.2)
+  const [scoreThresholdEnabled, setScoreThresholdEnabled] = useState(false)
+  const [vectorSimilarityWeight, setVectorSimilarityWeight] = useState(0.3)
 
-  // 展开状态：记录哪个结果被展开
+  // Rerank 配置
+  const [rerankingEnabled, setRerankingEnabled] = useState(false)
+  const [rerankingMode, setRerankingMode] = useState('weighted_score')
+  const [rerankModelId, setRerankModelId] = useState('')
+  const [rerankModels, setRerankModels] = useState<RerankModel[]>([])
+  const [vectorWeight, setVectorWeight] = useState(0.7)
+  const [keywordWeight, setKeywordWeight] = useState(0.3)
+
+  // 展开状态
   const [expandedResults, setExpandedResults] = useState<Set<number>>(new Set())
-
-  // 分块详情模态框
   const [chunkDetail, setChunkDetail] = useState<ChunkDetail | null>(null)
 
-  // 切换结果展开/折叠
   function toggleResult(index: number) {
     setExpandedResults(prev => {
       const next = new Set(prev)
-      if (next.has(index)) {
-        next.delete(index)
-      } else {
-        next.add(index)
-      }
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
       return next
     })
   }
 
-  // 点击记录回显查询文本
-  function handleRecordClick(record: QueryRecord) {
-    setQuery(record.content)
-    // 滚动到查询框
-    const textarea = document.querySelector('.kdHitTestTextarea')
-    if (textarea) {
-      textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      ;(textarea as HTMLTextAreaElement).focus()
-    }
-  }
-
-  // 打开分块详情
   function openChunkDetail(result: RetrievalResult, index: number) {
     const keywords = result.metadata?.keywords || []
+    // 优先使用后端返回的 document_name，其次使用 metadata 中的 source
     const docName = result.document_name ||
                     result.metadata?.source ||
                     result.metadata?.document_name ||
-                    result.document_id ||
                     '未知文档'
     setChunkDetail({
       position: index + 1,
@@ -99,40 +94,66 @@ export default function HitTestingPage() {
     })
   }
 
-  // 关闭分块详情
   function closeChunkDetail() {
     setChunkDetail(null)
+  }
+
+  // 向量权重变化时自动调整关键词权重
+  function handleVectorWeightChange(val: number) {
+    setVectorWeight(val)
+    setKeywordWeight(+(1 - val).toFixed(2))
   }
 
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d) } } catch {}
   }, [kbId])
 
-  const loadRecords = useCallback(async () => {
-    setRecordsLoading(true)
+  const loadRerankModels = useCallback(async () => {
     try {
-      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/queries?page=1&page_size=20`)
-      const d = await r.json()
-      setRecords(d.items || [])
-    } catch {} finally {
-      setRecordsLoading(false)
-    }
-  }, [kbId])
+      const r = await fetch('/api/v1/model/rerank-models')
+      if (r.ok) {
+        const d = await r.json()
+        const models: RerankModel[] = d.models || []
+        setRerankModels(models)
+        // 自动选择默认模型
+        const defaultModel = models.find(m => m.is_default)
+        if (defaultModel) {
+          setRerankModelId(defaultModel.id)
+          setRerankingMode('reranking_model')
+        }
+      }
+    } catch {}
+  }, [])
 
-  useEffect(() => { loadKb(); loadRecords() }, [loadKb, loadRecords])
+  useEffect(() => { loadKb(); loadRerankModels() }, [loadKb, loadRerankModels])
 
   async function doTest() {
     if (!query.trim()) return
     setLoading(true)
     try {
-      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/retrieve`, {
+      const body: any = {
+        query,
+        search_method: searchMethod,
+        top_k: topK,
+        score_threshold: scoreThresholdEnabled ? scoreThreshold : 0.0,
+        score_threshold_enabled: scoreThresholdEnabled,
+      }
+      if (rerankingEnabled) {
+        body.reranking_config = {
+          reranking_enabled: true,
+          reranking_mode: rerankingMode,
+          vector_weight: vectorWeight,
+          keyword_weight: keywordWeight,
+          reranking_model_id: rerankModelId,
+        }
+      }
+      const r = await fetch(`/api/knowledge/${kbId}/retrieve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, search_method: searchMethod, top_k: topK, score_threshold: scoreThreshold }),
+        body: JSON.stringify(body),
       })
       const d = await r.json()
       setResults(d.results || [])
-      await loadRecords()
     } catch {
       setResults([])
     } finally {
@@ -166,125 +187,186 @@ export default function HitTestingPage() {
             <Target size={16} /> 召回测试
           </Link>
           <Link href={`/knowledge/${kbId}`} className="kdSidebarItem" onClick={e => { e.preventDefault(); window.location.href = `/knowledge/${kbId}` }}>
-            <ArrowLeft size={16} style={{ transform: 'rotate(90deg)' }} /> 设置
+            <Settings size={16} /> 设置
           </Link>
         </div>
 
         {/* Main Content - Hit Testing */}
-        <div className="kdHitTestLayout">
-          {/* Left: Query Input */}
-          <div className="kdHitTestInput">
-            <div className="kdHitTestTitle">召回测试</div>
-            <p className="kdHitTestDesc">根据给定的查询文本测试知识库的召回效果。</p>
-
-            <div className="kdHitTestQueryBox">
-              <div className="kdHitTestQueryHeader">
-                <span>源文本</span>
-                <span className="kdHitTestCharCount">{query.length}/2000</span>
-              </div>
+        <div className="htMainLayout">
+          {/* Left: Query + Settings */}
+          <div className="htLeftPanel">
+            {/* Query Input Section */}
+            <div className="htQuerySection">
               <textarea
-                className="kdHitTestTextarea"
+                className="htTextarea"
                 value={query}
                 onChange={e => setQuery(e.target.value.slice(0, 2000))}
-                placeholder="输入查询文本..."
-                rows={8}
+                placeholder="输入查询文本，测试知识库的召回效果..."
+                rows={6}
               />
-              <div className="kdHitTestConfig">
-                <div className="kdHitTestConfigItem">
-                  <label>检索方法</label>
-                  <select value={searchMethod} onChange={e => setSearchMethod(e.target.value)}>
-                    <option value="hybrid_search">混合检索</option>
-                    <option value="semantic_search">语义检索</option>
-                    <option value="full_text_search">全文检索</option>
-                    <option value="keyword_search">关键词检索</option>
-                  </select>
-                </div>
-                <div className="kdHitTestConfigItem">
-                  <label>Top K</label>
-                  <input type="number" value={topK} onChange={e => setTopK(Number(e.target.value))} min={1} max={20} />
-                </div>
-                <div className="kdHitTestConfigItem">
-                  <label>分数阈值</label>
-                  <input type="number" value={scoreThreshold} onChange={e => setScoreThreshold(Number(e.target.value))} min={0} max={1} step={0.1} />
-                </div>
+              <div className="htQueryFooter">
+                <span className="htCharCount">{query.length}/2000</span>
+                <button className="htTestBtn" onClick={doTest} disabled={loading || !query.trim()}>
+                  {loading ? <><Loader2 size={14} className="kdSpin" /> 测试中...</> : <><Search size={14} /> 开始测试</>}
+                </button>
               </div>
-              <button className="kdBtn kdBtnPrimary kdHitTestBtn" onClick={doTest} disabled={loading || !query.trim()}>
-                {loading ? <><Loader2 size={14} className="kdSpin" /> 测试中...</> : <><Search size={14} /> 测试</>}
-              </button>
             </div>
 
-            {/* Query Records */}
-            <div className="kdHitTestRecords">
-              <h4 className="kdHitTestRecordsTitle">记录</h4>
-              {recordsLoading ? (
-                <div className="kdLoader" style={{ minHeight: 100 }}><div className="kbSpinner" /></div>
-              ) : records.length === 0 ? (
-                <div className="kdEmpty" style={{ padding: 20 }}><p style={{ fontSize: 12 }}>暂无查询记录</p></div>
-              ) : (
-                <div className="kdRecordTable">
-                  <div className="kdRecordRow kdRecordHeader">
-                    <div className="kdRecordCol" style={{ flex: 1 }}>查询内容</div>
-                    <div className="kdRecordCol" style={{ width: 100 }}>数据源</div>
-                    <div className="kdRecordCol" style={{ width: 140 }}>时间</div>
+            {/* Test Settings Section */}
+            <div className="htSettingsSection">
+              <div className="htSectionHeader">
+                <h3 className="htSectionTitle">测试设置</h3>
+              </div>
+              <div className="htSectionContent">
+                {/* 相似度阈值 */}
+                <div className="htSettingGroup">
+                  <div className="htSettingLabelRow">
+                    <label className="htSettingLabel">相似度阈值</label>
+                    <label className="htToggleSwitch">
+                      <input
+                        type="checkbox"
+                        checked={scoreThresholdEnabled}
+                        onChange={e => setScoreThresholdEnabled(e.target.checked)}
+                      />
+                      <span className="htToggleSlider"></span>
+                    </label>
                   </div>
-                  {records.map(r => (
-                    <div key={r.id} className="kdRecordRow kdRecordRowClickable" onClick={() => handleRecordClick(r)}>
-                      <div className="kdRecordCol" style={{ flex: 1, fontSize: 12 }}>
-                        <span className="kdRecordQuery">{r.content}</span>
-                      </div>
-                      <div className="kdRecordCol" style={{ width: 100, fontSize: 12, color: '#6b7280' }}>
-                        <Search size={11} style={{ verticalAlign: -2, marginRight: 4 }} />
-                        {r.source === 'test' ? 'Retrieval Test' : r.source}
-                      </div>
-                      <div className="kdRecordCol" style={{ width: 140, fontSize: 12, color: '#6b7280' }}>
-                        {formatDateTime(r.created_at)}
-                      </div>
+                  {scoreThresholdEnabled && (
+                    <div className="htSliderRow">
+                      <input
+                        type="range"
+                        className="htSlider"
+                        min={0} max={1} step={0.01}
+                        value={scoreThreshold}
+                        onChange={e => setScoreThreshold(Number(e.target.value))}
+                      />
+                      <span className="htSliderValue">{scoreThreshold.toFixed(2)}</span>
                     </div>
-                  ))}
+                  )}
                 </div>
-              )}
+
+                {/* 向量相似度权重 */}
+                <div className="htSettingGroup">
+                  <label className="htSettingLabel">向量相似度权重</label>
+                  <div className="htWeightRow">
+                    <div className="htWeightLabels">
+                      <span className="htWeightLabel">vector</span>
+                      <span className="htWeightValue">{vectorWeight.toFixed(2)}</span>
+                    </div>
+                    <div className="htWeightLabels">
+                      <span className="htWeightLabel">full-text</span>
+                      <span className="htWeightValue">{keywordWeight.toFixed(2)}</span>
+                    </div>
+                  </div>
+                  <div className="htSliderRow">
+                    <input
+                      type="range"
+                      className="htSlider"
+                      min={0} max={1} step={0.01}
+                      value={vectorWeight}
+                      onChange={e => handleVectorWeightChange(Number(e.target.value))}
+                    />
+                  </div>
+                </div>
+
+                {/* Rerank 模型 */}
+                <div className="htSettingGroup">
+                  <div className="htSettingLabelRow">
+                    <label className="htSettingLabel">Rerank 模型</label>
+                    <label className="htToggleSwitch">
+                      <input
+                        type="checkbox"
+                        checked={rerankingEnabled}
+                        onChange={e => setRerankingEnabled(e.target.checked)}
+                      />
+                      <span className="htToggleSlider"></span>
+                    </label>
+                  </div>
+                  {rerankingEnabled && (
+                    <div className="htRerankConfig">
+                      <div className="htFormField">
+                        <label>重排模式</label>
+                        <select value={rerankingMode} onChange={e => setRerankingMode(e.target.value)}>
+                          <option value="weighted_score">加权分数</option>
+                          <option value="reranking_model">重排模型</option>
+                        </select>
+                      </div>
+                      {rerankingMode === 'reranking_model' && (
+                        <div className="htFormField">
+                          <label>选择模型</label>
+                          <select
+                            value={rerankModelId}
+                            onChange={e => setRerankModelId(e.target.value)}
+                          >
+                            {rerankModels.length === 0 ? (
+                              <option value="">暂无可用模型</option>
+                            ) : (
+                              rerankModels.map(m => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} {m.is_default ? '(默认)' : ''}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Top K */}
+                <div className="htSettingGroup">
+                  <label className="htSettingLabel">Top K</label>
+                  <div className="htSliderRow">
+                    <input
+                      type="range"
+                      className="htSlider"
+                      min={1} max={20} step={1}
+                      value={topK}
+                      onChange={e => setTopK(Number(e.target.value))}
+                    />
+                    <span className="htSliderValue">{topK}</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
           {/* Right: Results */}
-          <div className="kdHitTestResults">
-            <div className="kdHitTestResultsHeader">
-              <span>{results.length} 个召回段落</span>
+          <div className="htRightPanel">
+            <div className="htResultsHeader">
+              <span className="htResultsTitle">测试结果</span>
+              <span className="htResultsCount">共 {results.length} 条</span>
             </div>
             {results.length === 0 && !loading ? (
-              <div className="kdEmpty" style={{ padding: 40 }}>
-                <Target size={48} style={{ color: '#d1d5db' }} />
-                <p style={{ color: '#9ca3af', marginTop: 12 }}>输入查询文本并点击「测试」查看召回结果</p>
+              <div className="kdEmpty">
+                <Target size={56} style={{ color: '#e5e7eb' }} />
+                <p style={{ color: '#9ca3af', marginTop: 16, fontSize: 14 }}>输入查询文本并点击「开始测试」查看召回结果</p>
               </div>
             ) : (
-              <div className="kdHitTestResultsList">
+              <div className="htResultsList">
                 {results.map((r, i) => {
                   const isExpanded = expandedResults.has(i)
                   return (
-                    <div key={i} className="kdHitTestResultItem" onClick={() => openChunkDetail(r, i)} style={{ cursor: 'pointer' }}>
-                      <div className="kdHitTestResultHeader">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="kdHitTestResultChunk">段落 #{i + 1}</span>
-                          <span className="kdHitTestResultTokens">{r.content.length} 字符</span>
-                        </div>
-                        <button className="kdHitTestExpandBtn" onClick={(e) => { e.stopPropagation(); toggleResult(i) }}>
-                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        </button>
+                    <div key={i} className="htResultCard" onClick={() => openChunkDetail(r, i)} style={{ cursor: 'pointer' }}>
+                      {/* 相似度信息 */}
+                      <div className="htResultSimilarity">
+                        <span className="htSimScore">{(r.score * 100).toFixed(1)}%</span>
+                        <span className="htSimLabel">相似度</span>
                       </div>
-                      <div className={`kdHitTestResultContent ${isExpanded ? '' : 'kdHitTestResultContentCollapsed'}`}>
+                      {/* 内容 */}
+                      <div className={`htResultContent ${isExpanded ? '' : 'htResultContentCollapsed'}`}>
                         {r.content}
                       </div>
-                      <div className="kdHitTestResultMeta">
-                        <div className="kdHitTestResultSource">
+                      {/* 元信息 */}
+                      <div className="htResultMeta">
+                        <div className="htResultSource">
                           <FileText size={12} style={{ color: '#6366f1' }} />
-                          <span className="kdHitTestDocLink">
-                            {r.document_name}
-                          </span>
+                          <span className="htDocName">{r.document_name}</span>
                         </div>
-                        <div className="kdHitTestResultTags">
-                          <span className="kdHitTestTag">工作区</span>
-                          {r.score > 0 && <span className="kdHitTestTag">分数: {r.score.toFixed(3)}</span>}
-                        </div>
+                        <button className="htExpandBtn" onClick={(e) => { e.stopPropagation(); toggleResult(i) }}>
+                          {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
                       </div>
                     </div>
                   )
@@ -315,7 +397,6 @@ export default function HitTestingPage() {
               </button>
             </div>
 
-            {/* 引用信息 */}
             <div className="kdChunkCitationInfo">
               {chunkDetail.page_number && (
                 <div className="kdChunkCitationItem">

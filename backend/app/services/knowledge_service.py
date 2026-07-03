@@ -797,11 +797,26 @@ class KnowledgeService:
         from app.core.rag.entities.retrieval_config import MetadataCondition, MetadataFilter, RerankingConfig, RerankingMode
 
         if req.reranking_config:
+            # 如果有模型 ID，解析为模型名称
+            reranking_model_name = req.reranking_config.reranking_model_name
+            if req.reranking_config.reranking_model_id and not reranking_model_name:
+                try:
+                    from app.db.session_factory import session_factory
+                    from app.services.model_service import ModelConfigService
+                    async with session_factory.create_session() as model_session:
+                        model_service = ModelConfigService(model_session)
+                        model_config = await model_service.get_config_by_id(req.reranking_config.reranking_model_id, "rerank")
+                        if model_config:
+                            reranking_model_name = model_config.model
+                except Exception:
+                    logger.exception("Failed to resolve rerank model ID")
+
             reranking_config = RerankingConfig(
                 reranking_enabled=req.reranking_config.reranking_enabled,
                 reranking_mode=RerankingMode(req.reranking_config.reranking_mode),
                 vector_weight=req.reranking_config.vector_weight,
                 keyword_weight=req.reranking_config.keyword_weight,
+                reranking_model_name=reranking_model_name,
             )
         else:
             reranking_config = RerankingConfig()
@@ -833,12 +848,34 @@ class KnowledgeService:
         )
 
         documents = await retrieval_svc.retrieve(req.query, config)
+
+        # 批量查询文档名称（避免 N+1 查询）
+        document_ids = set()
+        for doc in documents:
+            doc_id = doc.metadata.get("document_id", "")
+            if doc_id:
+                document_ids.add(doc_id)
+
+        document_name_map = {}
+        if document_ids:
+            from app.db.session_factory import session_factory
+            from app.repositories.knowledge_repository import KnowledgeRepository
+            async with session_factory.create_session() as session:
+                repo = KnowledgeRepository(session)
+                for doc_id in document_ids:
+                    doc_record = await repo.get_document(doc_id, kb.workspace_id)
+                    if doc_record:
+                        document_name_map[doc_id] = doc_record.name
+
         results = [
             RetrieveResultItem(
                 content=doc.page_content,
                 score=doc.metadata.get("score", 0.0),
                 document_id=doc.metadata.get("document_id", ""),
-                document_name=doc.metadata.get("source", ""),
+                document_name=document_name_map.get(
+                    doc.metadata.get("document_id", ""),
+                    doc.metadata.get("source", "")
+                ),
                 metadata=doc.metadata,
             )
             for doc in documents
