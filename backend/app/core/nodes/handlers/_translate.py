@@ -40,7 +40,8 @@ class TranslateNodeHandler(BaseNodeHandler):
             except Exception as exc:
                 return NodeExecutionResult(status="failed", output=f"翻译失败：{str(exc)[:200]}", error=str(exc))
 
-        return NodeExecutionResult(output=f"翻译完成（mock）：[{target_language}] {text[:100]}")
+        error = "翻译节点需要可用的大模型配置，当前未配置真实模型，无法翻译。"
+        return NodeExecutionResult(status="failed", output=error, error=error, inputs=context.inputs)
 
     async def _resolve_model(self, config, context):
         raw_model = config.get("model")

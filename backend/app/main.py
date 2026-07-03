@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import get_logger, setup_logging
-from app.api.v1 import agent, agent_session, conversation, file, knowledge, model, workflow, workflow_generate_stream, workflow_stream
+from app.api.v1 import agent, agent_session, conversation, file, knowledge, model, workflow, workflow_checkpoint, workflow_generate_stream, workflow_stream
 from app.services.object_storage_service import ObjectStorageService
 
 logger = get_logger("main")
@@ -35,7 +35,10 @@ async def lifespan(app: FastAPI):
 
     # 开发阶段自动确保 ORM 表存在；正式迁移后改为 Alembic 管理。
     from app.db.session_factory import get_engine
-    from app.models import ModelConfig, Workflow, WorkflowEdge, WorkflowNode  # noqa: F401
+    from app.models import (
+        ModelConfig, Workflow, WorkflowEdge, WorkflowNode,
+        WorkflowCheckpoint, AgentRuntimeState,
+    )  # noqa: F401
     from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment, KnowledgeProcessRule, KnowledgeQuery  # noqa: F401
     from app.models.base import Base
 
@@ -156,6 +159,7 @@ app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])
+app.include_router(workflow_checkpoint.router, prefix="/api/v1", tags=["Workflow Checkpoints"])
 app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Workflow Stream"])
 app.include_router(workflow_generate_stream.router, prefix="/api/v1/workflows", tags=["Workflow Generate Stream"])
 app.include_router(knowledge.router, prefix="/api/v1/knowledge-bases", tags=["Knowledge"])

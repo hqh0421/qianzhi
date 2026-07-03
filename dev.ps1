@@ -25,6 +25,18 @@ Write-Host "  Sandbox:    http://localhost:18194" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
+# 1.1 Run init.sql to ensure schema is up-to-date (idempotent: uses CREATE IF NOT EXISTS)
+Write-Host ""
+Write-Host "  Syncing database schema from init.sql..."
+$initSql = "$root\backend\sql\init.sql"
+if (Test-Path $initSql) {
+    # 使用 PGOPTIONS 抑制 NOTICE 级别消息，避免 PowerShell 误报为错误
+    docker compose -f "$root\docker\docker-compose.yaml" exec -T -e PGOPTIONS="-c client_min_messages=WARNING" db psql -U postgres -d qianzhi --quiet --no-psqlrc -f /docker-entrypoint-initdb.d/01-init.sql 2>&1 | Out-Null
+    Write-Host "  Database schema synced." -ForegroundColor Green
+} else {
+    Write-Host "  init.sql not found, skipping schema sync." -ForegroundColor Yellow
+}
+
 # 2. Start backend (FastAPI)
 Write-Host ""
 Write-Host "[2/4] Starting backend (FastAPI + uvicorn --reload)..."

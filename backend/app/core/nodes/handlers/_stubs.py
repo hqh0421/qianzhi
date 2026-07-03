@@ -1,8 +1,27 @@
-"""标准化 stub 节点处理器（暂未实现真实逻辑）。"""
+"""Explicit unsupported node handlers.
+
+These handlers must not pretend that external side effects have completed.
+They fail clearly so workflow traces remain trustworthy in production.
+"""
 
 from __future__ import annotations
 
+from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.handlers._base import StaticMessageNodeHandler
+
+
+class UnsupportedNodeHandler(StaticMessageNodeHandler):
+    message = "节点暂未接入真实执行器。"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        message = f"{context.node['title']}：{self.message}"
+        return NodeExecutionResult(
+            status="failed",
+            output=message,
+            inputs=context.inputs,
+            outputs={"implemented": False, "nodeType": self.node_type},
+            error=message,
+        )
 
 
 class ParallelNodeHandler(StaticMessageNodeHandler):
@@ -15,41 +34,31 @@ class ErrorNodeHandler(StaticMessageNodeHandler):
     message = "已执行降级逻辑。"
 
 
-class ToolNodeHandler(StaticMessageNodeHandler):
+class ToolNodeHandler(UnsupportedNodeHandler):
     node_type = "tool"
-    message = "工具调用完成。"
+    message = "通用工具调用尚未接入工具注册表/凭据执行链路。"
 
 
-class JsonNodeHandler(StaticMessageNodeHandler):
-    node_type = "json"
-    message = "JSON 处理完成。"
-
-
-class ListNodeHandler(StaticMessageNodeHandler):
-    node_type = "list"
-    message = "列表处理完成。"
-
-
-class SubflowNodeHandler(StaticMessageNodeHandler):
+class SubflowNodeHandler(UnsupportedNodeHandler):
     node_type = "subflow"
-    message = "子流程调用完成。"
+    message = "子流程调用尚未接入工作流嵌套执行链路。"
 
 
-class FileSearchNodeHandler(StaticMessageNodeHandler):
+class FileSearchNodeHandler(UnsupportedNodeHandler):
     node_type = "file-search"
-    message = "文件检索完成。"
+    message = "文件检索尚未接入文件库执行链路。"
 
 
-class WeatherNodeHandler(StaticMessageNodeHandler):
+class WeatherNodeHandler(UnsupportedNodeHandler):
     node_type = "weather"
-    message = "天气查询完成。"
+    message = "天气查询尚未配置真实天气服务。"
 
 
-class HumanInTheLoopNodeHandler(StaticMessageNodeHandler):
+class HumanInTheLoopNodeHandler(UnsupportedNodeHandler):
     node_type = "human_in_the_loop"
-    message = "等待人工审批。"
+    message = "人工审批需要持久化等待/恢复机制，当前尚未接入。"
 
 
-class TtsNodeHandler(StaticMessageNodeHandler):
+class TtsNodeHandler(UnsupportedNodeHandler):
     node_type = "tts"
-    message = "文本转语音完成。"
+    message = "TTS 尚未配置真实语音服务。"

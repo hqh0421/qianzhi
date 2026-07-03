@@ -47,6 +47,7 @@ class AgentToolDefinition:
     params: dict[str, Any] | None = None
     oauth: dict[str, Any] | None = None
     exposed: bool = True
+    input_schema_override: dict[str, Any] | None = None
 
 
 def _strip_unknown_fields(model_cls: type[BaseModel], payload: dict[str, Any]) -> dict[str, Any]:
@@ -120,18 +121,7 @@ class AgentToolRegistry:
                 errors=[str(exc)],
             )
 
-
 def create_default_agent_tool_registry() -> AgentToolRegistry:
-    from app.core.agent.tools.browser import register_browser_tools
-    from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
-    from app.core.agent.tools.file_parser import register_file_parser_tools
-    from app.core.agent.tools.knowledge import register_knowledge_tools
-    from app.core.agent.tools.workflow import register_workflow_tools
+    from app.core.agent.dynamic_tools.registry_provider import create_static_agent_tool_registry
 
-    registry = AgentToolRegistry()
-    register_workflow_tools(registry)
-    register_edit_workflow_tool(registry)
-    register_browser_tools(registry)
-    register_knowledge_tools(registry)
-    register_file_parser_tools(registry)
-    return registry
+    return create_static_agent_tool_registry()

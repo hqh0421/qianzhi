@@ -66,6 +66,11 @@ class EditWorkflowInput(BaseSchema):
     operations: list[EditWorkflowOperation] = Field(
         description="Array of edit operations",
     )
+    dry_run: bool = Field(
+        default=False,
+        alias="dryRun",
+        description="If true, preview changes without actually applying them.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -117,6 +122,11 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
         "workflowId": {
             "type": "string",
             "description": "Workflow ID to edit.",
+        },
+        "dryRun": {
+            "type": "boolean",
+            "description": "If true, preview changes without actually applying them. Defaults to false.",
+            "default": False,
         },
     },
     "required": ["operations"],
@@ -574,15 +584,29 @@ def _order_operations(operations: list[EditWorkflowOperation]) -> list[EditWorkf
 # ── ID Normalization（对齐 Sim builders.ts normalizeBlockIdsInOperations）──
 
 
+def _is_node_type(value: str) -> bool:
+    """检查字符串是否是已注册的节点类型名称。"""
+    registry = create_default_node_registry()
+    return registry.definition(value) is not None
+
+
 def _normalize_block_ids(
     operations: list[EditWorkflowOperation],
     workflow_id: str,
 ) -> tuple[list[EditWorkflowOperation], dict[str, str]]:
-    """将 LLM 生成的非标准 ID 转换为内部 ID。"""
+    """将 LLM 生成的非标准 ID 转换为内部 ID。
+
+    注意：如果 block_id 本身是已注册的节点类型名称（如 "translate"、"llm"），
+    说明 LLM 把节点类型误当作 block_id，此时不做归一化，避免将 params.type
+    也替换为 UUID 导致节点类型校验失败。
+    """
     id_mapping: dict[str, str] = {}
 
     for op in operations:
         if op.operation_type == "add" and op.block_id and not _is_uuid(op.block_id):
+            # LLM 可能把节点类型名当作 block_id（如 "translate"），此时不应归一化
+            if _is_node_type(op.block_id):
+                continue
             new_id = _node_id(workflow_id, "block")
             id_mapping[op.block_id] = new_id
             op.block_id = new_id
@@ -1081,6 +1105,7 @@ async def _edit_workflow_executor(
 ) -> AgentToolExecutionResult:
     workflow_id = payload["workflow_id"]
     operations_raw = payload.get("operations") or []
+    dry_run = payload.get("dry_run", False)
 
     if not operations_raw:
         raise ValueError("operations are required and must be an array")
@@ -1097,8 +1122,11 @@ async def _edit_workflow_executor(
 
     result = _apply_operations(workflow, operations)
 
-    # 持久化
-    await _persist_workflow(session, result["workflow"])
+    # 持久化（仅在非 dryRun 模式）
+    if not dry_run:
+        await _persist_workflow(session, result["workflow"])
+    else:
+        logger.info("dryRun mode: skipping persist for workflow=%s", workflow_id)
 
     wf = result["workflow"]
     lint = result["lint"]
@@ -1160,13 +1188,14 @@ async def _edit_workflow_executor(
         )
 
     logger.info(
-        "edit_workflow completed: workflow=%s nodes=%d edges=%d operations=%d lint=%s skipped=%d",
+        "edit_workflow completed: workflow=%s nodes=%d edges=%d operations=%d lint=%s skipped=%d dryRun=%s",
         workflow_id,
         len(wf.get("nodes", [])),
         len(wf.get("edges", [])),
         len(operations),
         lint["hasIssues"],
         len(genuine_skipped),
+        dry_run,
     )
 
     result_data: dict[str, Any] = {
@@ -1175,6 +1204,7 @@ async def _edit_workflow_executor(
         "nodeCount": len(wf.get("nodes", [])),
         "edgeCount": len(wf.get("edges", [])),
         "lint": lint,
+        "dryRun": dry_run,
     }
     if lint_message:
         result_data["lintMessage"] = lint_message
@@ -1191,7 +1221,10 @@ async def _edit_workflow_executor(
         result_data["deferredConnections"] = deferred_items
         result_data["deferredMessage"] = deferred_message
 
-    summary_text = f"已执行 {len(operations)} 个操作，工作流包含 {len(wf.get('nodes', []))} 个节点、{len(wf.get('edges', []))} 条连线"
+    if dry_run:
+        summary_text = f"[预览] 将执行 {len(operations)} 个操作，工作流将包含 {len(wf.get('nodes', []))} 个节点、{len(wf.get('edges', []))} 条连线（未实际执行）"
+    else:
+        summary_text = f"已执行 {len(operations)} 个操作，工作流包含 {len(wf.get('nodes', []))} 个节点、{len(wf.get('edges', []))} 条连线"
     if dag_message:
         summary_text += f"。⚠ {dag_message}"
 

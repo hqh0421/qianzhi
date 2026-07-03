@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.abort import AbortSignal
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_session import AgentSurface
 from app.schemas.copilot import WorkflowCopilotEditRequest
@@ -25,6 +26,8 @@ async def handle_workflow_copilot_chat(
     request: AgentChatRequest,
     model_config: Any | None = None,
     progress_callback=None,
+    *,
+    abort_signal: AbortSignal | None = None,
 ) -> AgentChatResponse:
     """Execute the workflow-copilot branch through the legacy facade."""
 
@@ -39,6 +42,7 @@ async def handle_workflow_copilot_chat(
         ),
         model_config=model_config,
         progress_callback=progress_callback,
+        abort_signal=abort_signal,
     )
     return AgentChatResponse(
         surface=branch.surface,

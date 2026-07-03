@@ -9,6 +9,8 @@
 import asyncio
 import json
 import time
+
+from app.core.agent.abort import AbortManager, AbortSignal
 from typing import AsyncGenerator
 
 from fastapi import APIRouter
@@ -145,6 +147,8 @@ async def _generate_stream_events(
         async def _push_progress(event: dict) -> None:
             await progress_queue.put(event)
 
+        abort_signal = AbortSignal()
+
         async def _run_copilot() -> None:
             response = await agent_chat_service.execute_agent_chat(
                 session,
@@ -157,13 +161,18 @@ async def _generate_stream_events(
                 ),
                 model_config=config,
                 progress_callback=_push_progress,
+                abort_signal=abort_signal,
             )
+            if response.status == "aborted":
+                return  # 被取消，不抛异常
             if response.status != "succeeded":
                 error_message = (response.errors or [response.content or "工作流生成失败"])[0]
                 raise ValueError(error_message)
             await session.commit()
 
         copilot_task = asyncio.create_task(_run_copilot())
+        abort_manager = AbortManager.get_instance()
+        abort_manager.register(copilot_task, abort_signal, workflow_id=workflow_id)
         heartbeat_index = 0
         while not copilot_task.done():
             try:
@@ -364,15 +373,13 @@ async def _generate_stream_events(
                 step_id="building",
             )
     except asyncio.CancelledError:
+        # SSE 断开时通过 abort signal 优雅停止（全软停，对齐 Sim abort 机制）
+        abort_signal.abort("client_disconnected")
         if copilot_task and not copilot_task.done():
-            copilot_task.cancel()
-            try:
-                await copilot_task
-            except asyncio.CancelledError:
-                pass
+            await copilot_task
         await session.rollback()
         logger.warning(
-            "Workflow generate stream cancelled during planning: workflow=%s promptLen=%d elapsedMs=%d",
+            "Workflow generate stream cancelled: workflow=%s promptLen=%d elapsedMs=%d",
             workflow_id,
             len(body.prompt),
             int((time.time() - copilot_started_at) * 1000),
@@ -386,7 +393,14 @@ async def _generate_stream_events(
         yield "data: [DONE]\n\n"
         return
     finally:
+        abort_manager.unregister(workflow_id=workflow_id)
         await close_session_safely(session)
+
+    # 检查是否被 abort 取消
+    if abort_signal.is_aborted:
+        yield _sse_event("aborted", {"reason": abort_signal.reason, "workflowId": workflow_id})
+        yield "data: [DONE]\n\n"
+        return
 
     yield _sse_event("step:started", {"stepId": "configuring", "label": "整理配置", "description": "正在整理节点配置与工作流名称"})
     yield _activity("整理配置", "正在更新工作流名称并整理节点配置", step_id="configuring")
@@ -506,6 +520,8 @@ async def _edit_stream_events(
         async def _push_progress(event: dict) -> None:
             await progress_queue.put(event)
 
+        abort_signal = AbortSignal()
+
         async def _run_copilot():
             return await agent_chat_service.execute_agent_chat(
                 session,
@@ -519,9 +535,16 @@ async def _edit_stream_events(
                 ),
                 model_config=config,
                 progress_callback=_push_progress,
+                abort_signal=abort_signal,
             )
 
         copilot_task = asyncio.create_task(_run_copilot())
+        abort_manager = AbortManager.get_instance()
+        abort_manager.register(
+            copilot_task, abort_signal,
+            workflow_id=workflow_id,
+            conversation_id=body.conversation_id,
+        )
         heartbeat_index = 0
 
         def _start_building(detail: str) -> list[str]:
@@ -715,12 +738,10 @@ async def _edit_stream_events(
         })
         yield "data: [DONE]\n\n"
     except asyncio.CancelledError:
+        # SSE 断开时通过 abort signal 优雅停止（全软停，对齐 Sim abort 机制）
+        abort_signal.abort("client_disconnected")
         if copilot_task and not copilot_task.done():
-            copilot_task.cancel()
-            try:
-                await copilot_task
-            except asyncio.CancelledError:
-                pass
+            await copilot_task
         await session.rollback()
         raise
     except Exception as e:
@@ -730,6 +751,9 @@ async def _edit_stream_events(
         yield _sse_event("error", {"error": str(e)})
         yield "data: [DONE]\n\n"
     finally:
+        abort_manager.unregister(
+            workflow_id=workflow_id, conversation_id=body.conversation_id,
+        )
         await close_session_safely(session)
 
 

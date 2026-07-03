@@ -80,7 +80,7 @@ def build_openai_tool_schemas(registry: AgentToolRegistry) -> list[dict[str, Any
             parameters = EDIT_WORKFLOW_FLAT_SCHEMA
         else:
             # 扁平化 pydantic schema：解析 $ref/$defs，让所有模型都能理解
-            parameters = flatten_json_schema(tool.input_model.model_json_schema())
+            parameters = flatten_json_schema(tool.input_schema_override or tool.input_model.model_json_schema())
         tools.append(
             {
                 "type": "function",

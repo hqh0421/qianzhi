@@ -11,11 +11,12 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.abort import AbortSignal
 from app.core.agent.copilot_payload import (
     build_workflow_copilot_system_prompt,
     build_workflow_copilot_user_message,
 )
-from app.core.agent.tools import create_default_agent_tool_registry
+from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
 from app.services.copilot.response_service import build_assistant_content
@@ -40,6 +41,7 @@ async def edit_workflow_with_copilot(
     *,
     model_config=None,
     progress_callback=None,
+    abort_signal: AbortSignal | None = None,
 ) -> WorkflowCopilotEditResponse:
     workflow = await workflow_service.get_workflow_db(session, workflow_id)
     if not workflow:
@@ -50,9 +52,10 @@ async def edit_workflow_with_copilot(
         workflow_id=workflow_id,
         conversation_id=request.conversation_id,
         user_prompt=request.prompt,
+        model_config=model_config,
     )
 
-    registry = create_default_agent_tool_registry()
+    registry = await load_agent_tool_registry(session=session)
     system_prompt, prompt_meta = build_workflow_copilot_system_prompt(registry)
     user_message, context_meta = build_workflow_copilot_user_message(workflow, request.prompt)
     logger.info(
@@ -71,15 +74,28 @@ async def edit_workflow_with_copilot(
         safe_log_preview(context_meta.get("workflowSnapshot"), limit=1200),
     )
     logger.info(
-        "Workflow copilot request start: workflow=%s conversation=%s apply=%s maxSteps=%d promptMeta=%s contextMeta=%s userPrompt=%s",
+        "Workflow copilot request start: workflow=%s conversation=%s apply=%s dryRun=%s maxSteps=%d promptMeta=%s contextMeta=%s userPrompt=%s",
         workflow_id,
         session_context.conversation.id,
         request.apply,
+        request.dry_run,
         request.max_steps,
         safe_log_preview(prompt_meta, limit=1200),
         safe_log_preview(context_meta, limit=1200),
         safe_log_preview(request.prompt, limit=500),
     )
+
+    # 编辑前创建检查点，便于回滚（仅在非 dryRun 模式）
+    if not request.dry_run:
+        from app.services.workflow_checkpoint_service import WorkflowCheckpointService
+        checkpoint_service = WorkflowCheckpointService(session)
+        checkpoint = await checkpoint_service.create_checkpoint(
+            workflow_id=workflow_id,
+            conversation_id=session_context.conversation.id,
+            label=f"Before edit: {request.prompt[:30]}",
+        )
+        if checkpoint:
+            logger.info("Pre-edit checkpoint created: %s", checkpoint["id"])
 
     runtime_response = await run_workflow_copilot_runtime(
         workflow_id=workflow_id,
@@ -90,6 +106,8 @@ async def edit_workflow_with_copilot(
         model_config=model_config,
         session=session,
         progress_callback=progress_callback,
+        abort_signal=abort_signal,
+        dry_run=request.dry_run,
     )
     workflow_diff = merge_workflow_diffs(collect_workflow_diffs(runtime_response.tool_calls))
     supervision = supervise_workflow_copilot_edit(request.prompt, runtime_response.tool_calls, workflow_diff)
@@ -112,6 +130,7 @@ async def edit_workflow_with_copilot(
             model_config=model_config,
             session=session,
             progress_callback=progress_callback,
+            abort_signal=abort_signal,
         )
         workflow_diff = merge_workflow_diffs(collect_workflow_diffs(runtime_response.tool_calls))
         retry_supervision = supervise_workflow_copilot_edit(request.prompt, runtime_response.tool_calls, workflow_diff)

@@ -33,13 +33,14 @@ def strip_tool_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_tool_schema(tool: AgentToolDefinition) -> dict[str, Any]:
+    input_schema = tool.input_schema_override or tool.input_model.model_json_schema()
     return {
         "name": tool.name,
         "title": tool.title,
         "description": get_copilot_tool_description(tool),
         "category": tool.category,
         "service": tool.service or tool.category,
-        "inputSchema": strip_tool_input_schema(tool.input_model.model_json_schema()),
+        "inputSchema": strip_tool_input_schema(input_schema),
         "deferLoading": tool.defer_loading,
         "executeLocally": tool.execute_locally,
         "params": dict(tool.params or {}),

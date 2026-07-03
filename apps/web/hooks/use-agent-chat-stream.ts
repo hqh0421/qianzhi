@@ -89,6 +89,10 @@ export function useAgentChatStream() {
             })
           } else if (parsed.type === 'error') {
             throw new Error((parsed.data?.error as string) || '对话出错')
+          } else if (parsed.type === 'aborted') {
+            // 后端主动取消，视为正常结束
+            doneEmitted = true
+            callbacks?.onDone?.({})
           }
         }
       }

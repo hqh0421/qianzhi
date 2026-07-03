@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any, Awaitable, Callable
@@ -16,10 +17,11 @@ from typing import Any, Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.core.agent.abort import AbortError, AbortSignal
 from app.core.agent.copilot_payload import build_openai_tool_schemas
+from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.subagent import SubAgentRegistry, SubAgentInput, run_subagent
 from app.core.agent.agents import create_default_subagent_registry
-from app.core.agent.tools import create_default_agent_tool_registry
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
@@ -137,11 +139,46 @@ class AgentRuntime:
         model_config=None,
         session: AsyncSession | None = None,
         progress_callback: ProgressCallback | None = None,
+        abort_signal: AbortSignal | None = None,
+        resume_state_id: str | None = None,
+        save_state: bool = True,
     ) -> AgentRuntimeRunResponse:
+        """Run the agent loop.
+        
+        Args:
+            request: 运行请求
+            model_config: 模型配置
+            session: 数据库 session
+            progress_callback: 进度回调
+            abort_signal: 取消信号
+            resume_state_id: 恢复状态 ID（从指定状态继续执行）
+            save_state: 是否保存运行时状态（需要 conversation_id）
+        """
         model_name = request.model or (model_config.model if model_config else "mock-agent")
         messages = _normalize_messages([message.model_dump() for message in request.messages])
+        
+        # ── Resume 支持：从保存的状态恢复 ──
+        runtime_state_id: str | None = None
+        start_step = 0
+        conversation_id = getattr(request, "conversation_id", None)
+        if resume_state_id and session:
+            from app.services.agent_runtime_state_service import get_latest_runtime_state
+            saved_state = await get_latest_runtime_state(session, resume_state_id)
+            if saved_state and saved_state.status in ("running", "aborted"):
+                logger.info(
+                    "Agent runtime resuming from state: id=%s step=%d messages=%d",
+                    saved_state.id, saved_state.current_step, len(saved_state.messages)
+                )
+                messages = _normalize_messages(saved_state.messages)
+                start_step = saved_state.current_step
+                runtime_state_id = saved_state.id
+            else:
+                logger.info(
+                    "Agent runtime resume: no valid state found for %s, starting fresh",
+                    resume_state_id
+                )
 
-        registry = create_default_agent_tool_registry()
+        registry = await load_agent_tool_registry(session=session)
         subagent_registry = create_default_subagent_registry()
         # 收集所有子智能体内部使用的工具名（主智能体不直接暴露）
         subagent_internal_tools: set[str] = set()
@@ -172,7 +209,11 @@ class AgentRuntime:
         context_window, context_window_source = _infer_context_window(model_name, model_config)
         max_completion_tokens = _completion_budget(model_config)
 
-        for step in range(request.max_steps):
+        for step in range(start_step, request.max_steps):
+            # Abort 检查：每步开始前检测取消信号
+            if abort_signal and abort_signal.is_aborted:
+                logger.info("AgentRuntime run aborted at step %d", step)
+                break
             estimated_tokens = _estimate_payload_tokens(messages, openai_tools)
             estimated_total_with_completion = estimated_tokens["total"] + max_completion_tokens
             input_budget = max(0, context_window - max_completion_tokens)
@@ -227,10 +268,15 @@ class AgentRuntime:
                 request.max_steps,
                 len(messages),
             )
-            # 调用模型（带 tools）
-            content, tokens, api_tool_calls, finish_reason = await self._call_model(
-                messages, model_name, model_config, openai_tools, request
-            )
+            # 调用模型（带 tools，支持 abort 中断）
+            try:
+                content, tokens, api_tool_calls, finish_reason = await self._call_model(
+                    messages, model_name, model_config, openai_tools, request,
+                    abort_signal=abort_signal,
+                )
+            except AbortError:
+                logger.info("AgentRuntime model call aborted at step %d", step + 1)
+                break
             last_content = content
             for k in total_tokens:
                 total_tokens[k] += tokens.get(k, 0)
@@ -339,6 +385,10 @@ class AgentRuntime:
 
                 # 执行每个 tool call
                 for tc in api_tool_calls[: request.max_steps - step]:
+                    # Abort 检查：每个工具执行前检测取消信号
+                    if abort_signal and abort_signal.is_aborted:
+                        logger.info("AgentRuntime serial tool execution aborted")
+                        break
                     name = tc["name"]
                     arguments = tc["arguments"]
                     if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
@@ -362,6 +412,9 @@ class AgentRuntime:
                     # 子智能体调度：检测是否为子智能体工具
                     subagent_def = subagent_registry.get(name)
                     if subagent_def:
+                        if abort_signal and abort_signal.is_aborted:
+                            logger.info("AgentRuntime subagent call aborted")
+                            break
                         sub_result = await run_subagent(
                             subagent_def,
                             arguments.get("task", ""),
@@ -371,6 +424,7 @@ class AgentRuntime:
                             workflow_id=request.workflow_id,
                             session=session,
                             progress_callback=progress_callback,
+                            abort_signal=abort_signal,
                         )
                         result_dict = {
                             "ok": sub_result.ok,
@@ -390,6 +444,9 @@ class AgentRuntime:
                             errors=sub_result.errors or None,
                         )
                     else:
+                        # 传递 dryRun 参数到 edit_workflow 工具
+                        if request.dry_run and name == "edit_workflow":
+                            arguments["dryRun"] = True
                         result = await registry.execute(name, arguments, session=session)
                         result_dict = result.to_dict()
                     log_fn = logger.info if result.ok else logger.warning
@@ -441,11 +498,24 @@ class AgentRuntime:
                 break
 
         # ── 构建结果 ──
+        was_aborted = abort_signal is not None and abort_signal.is_aborted
         structured = self._extract_structured(last_content)
         if all_tool_calls and "toolCalls" not in structured:
             structured["toolCalls"] = [call.model_dump(by_alias=True) for call in all_tool_calls]
-        status = "failed" if all_errors else "succeeded"
+
+        if was_aborted:
+            status = "aborted"
+            if abort_signal.reason:
+                all_errors.append(f"任务已取消: {abort_signal.reason}")
+        elif all_errors:
+            status = "failed"
+        else:
+            status = "succeeded"
+
         summary = last_content.strip() or self._fallback_content(all_tool_calls, all_errors)
+        if was_aborted and not summary:
+            summary = "任务已被取消"
+
         logger.info(
             "Agent runtime finished: workflow=%s status=%s toolCalls=%d errors=%d tokens=%s summary=%s",
             request.workflow_id or "",
@@ -464,6 +534,46 @@ class AgentRuntime:
             "tokens": total_tokens,
         })
 
+        # ── 保存/更新 runtime 状态（用于 resume）──
+        if save_state and conversation_id and session:
+            from app.services.agent_runtime_state_service import (
+                save_runtime_state,
+                update_runtime_state,
+                cleanup_old_states,
+            )
+            try:
+                error_msg = all_errors[-1] if all_errors else None
+                if runtime_state_id:
+                    # 更新已有状态
+                    await update_runtime_state(
+                        session,
+                        state_id=runtime_state_id,
+                        messages=messages,
+                        current_step=step + 1,
+                        status=status,
+                        error_message=error_msg,
+                    )
+                else:
+                    # 创建新状态
+                    state_info = await save_runtime_state(
+                        session,
+                        conversation_id=conversation_id,
+                        messages=messages,
+                        current_step=step + 1,
+                        status=status,
+                        workflow_id=request.workflow_id,
+                        error_message=error_msg,
+                        extra={
+                            "tool_call_count": len(all_tool_calls),
+                            "total_tokens": total_tokens,
+                        },
+                    )
+                    runtime_state_id = state_info["id"]
+                # 清理旧状态，只保留最新 3 个
+                await cleanup_old_states(session, conversation_id, keep_count=3)
+            except Exception as e:
+                logger.warning("Failed to save runtime state: %s", e)
+
         return AgentRuntimeRunResponse(
             content=summary,
             status=status,
@@ -481,8 +591,13 @@ class AgentRuntime:
         model_config,
         tools: list[dict] | None = None,
         request: AgentRuntimeRunRequest | None = None,
+        abort_signal: AbortSignal | None = None,
     ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
-        """调用模型，返回 (content, tokens, tool_calls, finish_reason)。"""
+        """调用模型，返回 (content, tokens, tool_calls, finish_reason)。
+
+        当 abort_signal 存在时，通过后台 task + 轮询检测实现可中断的模型调用，
+        避免 HTTP read timeout（最长 300s）阻塞取消响应。
+        """
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             provider = create_provider(
                 model_config.provider_id,
@@ -490,17 +605,21 @@ class AgentRuntime:
                 model_config.api_key,
                 is_full_url=getattr(model_config, "is_full_url", False),
             )
-            response = await provider.chat_completion(
-                model=model_name,
-                messages=messages,
-                temperature=model_config.temperature,
-                max_tokens=model_config.max_tokens,
-                tools=tools,
-                response_format=request.response_format if request else None,
-                reasoning_effort=request.reasoning_effort if request else None,
-                verbosity=request.verbosity if request else None,
-                thinking_level=request.thinking_level if request else None,
-                previous_interaction_id=request.previous_interaction_id if request else None,
+            response = await self._abortable_chat(
+                lambda: provider.chat_completion(
+                    model=model_name,
+                    messages=messages,
+                    temperature=model_config.temperature,
+                    max_tokens=model_config.max_tokens,
+                    tools=tools,
+                    response_format=request.response_format if request else None,
+                    reasoning_effort=request.reasoning_effort if request else None,
+                    verbosity=request.verbosity if request else None,
+                    thinking_level=request.thinking_level if request else None,
+                    previous_interaction_id=request.previous_interaction_id if request else None,
+                ),
+                abort_signal=abort_signal,
+                model_name=model_name,
             )
             return response.text, {
                 "prompt": response.input_tokens,
@@ -523,6 +642,42 @@ class AgentRuntime:
             "completion": response.output_tokens,
             "total": response.input_tokens + response.output_tokens,
         }, response.tool_calls, response.finish_reason
+
+    async def _abortable_chat(
+        self,
+        chat_coro_factory,
+        *,
+        abort_signal: AbortSignal | None = None,
+        model_name: str = "",
+        poll_interval: float = 1.0,
+    ):
+        """将模型调用包装为后台 task，轮询检测 abort signal。
+
+        如果 abort 触发，立即 cancel 后台 task（中断 HTTP 请求），然后抛出 AbortError。
+        如果不传 abort_signal，直接 await 调用。
+        """
+        if not abort_signal:
+            return await chat_coro_factory()
+
+        task = asyncio.ensure_future(chat_coro_factory())
+        try:
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=poll_interval)
+                if done:
+                    break
+                if abort_signal.is_aborted:
+                    logger.info("Aborting model call: model=%s reason=%s", model_name, abort_signal.reason)
+                    task.cancel()
+                    try:
+                        await task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+                    raise AbortError(reason=abort_signal.reason, context=f"model_call:{model_name}")
+            return task.result()
+        except asyncio.CancelledError:
+            if not task.done():
+                task.cancel()
+            raise
 
     def _extract_structured(self, content: str) -> dict[str, Any]:
         parsed = self._extract_json(content)

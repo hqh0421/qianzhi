@@ -59,7 +59,8 @@ class EvaluatorNodeHandler(BaseNodeHandler):
             except Exception as exc:
                 return NodeExecutionResult(status="failed", output=f"评估失败：{str(exc)[:200]}", error=str(exc))
 
-        return NodeExecutionResult(output="评估完成（mock）。", outputs={"output": "", "scores": {}})
+        error = "评估器节点需要可用的大模型配置，当前未配置真实模型，无法评估。"
+        return NodeExecutionResult(status="failed", output=error, error=error, inputs=context.inputs)
 
     async def _resolve_model(self, config, context):
         raw_model = config.get("model")

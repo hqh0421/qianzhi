@@ -2,21 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 
+from app.core.agent.abort import AbortSignal
+
 from app.core.agent.runtime import AgentRuntime
 from app.core.agent.tool_catalog import build_exposed_tool_catalog
-from app.core.agent.tools import create_default_agent_tool_registry
+from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.dynamic_tools.service import DynamicToolService
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent import AgentInput
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse
-from app.schemas.agent_tool import AgentToolExecuteRequest, AgentToolExecuteResponse, AgentToolListResponse, AgentToolSchema
+from app.schemas.agent_tool import (
+    AgentToolExecuteRequest,
+    AgentToolExecuteResponse,
+    AgentToolListResponse,
+    AgentToolSchema,
+    DynamicToolDeleteResponse,
+    DynamicToolUpsertRequest,
+)
 from app.services import agent_chat_service, agent_service
 from app.services.model_service import ModelConfigService
 
@@ -67,30 +78,38 @@ async def list_agents():
 
 @router.get("/tools", response_model=AgentToolListResponse)
 async def list_agent_tools():
-    registry = create_default_agent_tool_registry()
-    return AgentToolListResponse(
-        tools=[AgentToolSchema.model_validate(tool) for tool in build_exposed_tool_catalog(registry)]
-    )
+    session = session_factory.create_session()
+    try:
+        registry = await load_agent_tool_registry(session=session)
+        return AgentToolListResponse(
+            tools=[AgentToolSchema.model_validate(tool) for tool in build_exposed_tool_catalog(registry)]
+        )
+    finally:
+        await session.close()
 
 
 @router.get("/tools/categories")
 async def list_tool_categories():
-    registry = create_default_agent_tool_registry()
-    categories: dict[str, list[dict]] = {}
-    for tool in build_exposed_tool_catalog(registry):
-        cat = str(tool.get("category") or "other")
-        if cat not in categories:
-            categories[cat] = []
-        categories[cat].append(tool)
-    return {"categories": categories, "totalCount": sum(len(items) for items in categories.values())}
+    session = session_factory.create_session()
+    try:
+        registry = await load_agent_tool_registry(session=session)
+        categories: dict[str, list[dict]] = {}
+        for tool in build_exposed_tool_catalog(registry):
+            cat = str(tool.get("category") or "other")
+            if cat not in categories:
+                categories[cat] = []
+            categories[cat].append(tool)
+        return {"categories": categories, "totalCount": sum(len(items) for items in categories.values())}
+    finally:
+        await session.close()
 
 
 @router.post("/tools/{tool_name}/invoke", response_model=AgentToolExecuteResponse)
 async def invoke_agent_tool(tool_name: str, body: AgentToolExecuteRequest):
     logger.info("POST /agents/tools/%s/invoke", tool_name)
-    registry = create_default_agent_tool_registry()
     session = session_factory.create_session()
     try:
+        registry = await load_agent_tool_registry(session=session)
         result = await registry.execute(tool_name, body.payload, session=session)
         if result.ok and body.payload.get("dryRun") is not True:
             await session.commit()
@@ -114,13 +133,13 @@ async def invoke_agent_tool(tool_name: str, body: AgentToolExecuteRequest):
 @router.post("/tools/batch", response_model=BatchToolCallResponse)
 async def batch_invoke_tools(body: BatchToolCallRequest):
     logger.info("POST /agents/tools/batch: %d calls", len(body.calls))
-    registry = create_default_agent_tool_registry()
     session = session_factory.create_session()
     results: list[AgentToolExecuteResponse] = []
     succeeded = 0
     failed = 0
     should_stop = False
     try:
+        registry = await load_agent_tool_registry(session=session)
         for i, call in enumerate(body.calls):
             if should_stop:
                 results.append(AgentToolExecuteResponse(
@@ -179,6 +198,44 @@ async def batch_invoke_tools(body: BatchToolCallRequest):
         await session.close()
 
 
+@router.post("/tools/dynamic", response_model=AgentToolSchema)
+async def upsert_dynamic_tool(body: DynamicToolUpsertRequest):
+    session = session_factory.create_session()
+    try:
+        record = await DynamicToolService(session).save_tool(body.model_dump())
+        await session.commit()
+        registry = await load_agent_tool_registry(session=session)
+        catalog = build_exposed_tool_catalog(registry)
+        tool = next((item for item in catalog if item.get("name") == record.name), None)
+        if not tool:
+            raise HTTPException(status_code=500, detail="动态工具已保存，但注册表加载失败")
+        return AgentToolSchema.model_validate(tool)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Upsert dynamic tool failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.delete("/tools/dynamic/{tool_name}", response_model=DynamicToolDeleteResponse)
+async def delete_dynamic_tool(tool_name: str):
+    session = session_factory.create_session()
+    try:
+        ok = await DynamicToolService(session).delete_tool(tool_name)
+        await session.commit()
+        return DynamicToolDeleteResponse(ok=ok, name=tool_name)
+    except Exception:
+        await session.rollback()
+        logger.exception("Delete dynamic tool failed: %s", tool_name)
+        raise
+    finally:
+        await session.close()
+
+
 @router.post("/runtime/run", response_model=AgentRuntimeRunResponse)
 async def run_agent_runtime(body: AgentRuntimeRunRequest):
     logger.info("POST /agents/runtime/run messages=%d tools=%d", len(body.messages), len(body.tools))
@@ -203,6 +260,74 @@ async def run_agent_runtime(body: AgentRuntimeRunRequest):
     except Exception:
         await session.rollback()
         logger.exception("Agent runtime failed")
+        raise
+    finally:
+        await session.close()
+
+
+class AgentResumeRequest(BaseModel):
+    conversation_id: str = Field(alias="conversationId")
+    prompt: str | None = None
+
+
+@router.post("/runtime/resume", response_model=AgentRuntimeRunResponse)
+async def resume_agent_runtime(body: AgentResumeRequest):
+    """Resume an agent runtime from the last saved state for a conversation."""
+    logger.info("POST /agents/runtime/resume conversation=%s", body.conversation_id)
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        config = await service.get_config()
+        
+        # Load the last saved state
+        from app.services.agent_runtime_state_service import get_latest_runtime_state
+        saved_state = await get_latest_runtime_state(session, body.conversation_id)
+        
+        if not saved_state:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No saved state found for conversation {body.conversation_id}"
+            )
+        
+        if saved_state.status not in ("running", "aborted", "error"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot resume state with status: {saved_state.status}"
+            )
+        
+        logger.info(
+            "Resuming from state: id=%s step=%d messages=%d status=%s",
+            saved_state.id, saved_state.current_step, len(saved_state.messages), saved_state.status
+        )
+        
+        # Build a minimal request to continue from saved state
+        from app.schemas.agent_runtime import AgentRuntimeRunRequest
+        request = AgentRuntimeRunRequest(
+            conversationId=body.conversation_id,
+            workflowId=saved_state.workflow_id,
+            messages=[],  # Will be loaded from saved state
+            max_steps=20,  # Allow more steps for resume
+        )
+        
+        runtime = AgentRuntime()
+        result = await runtime.run(
+            request,
+            model_config=config,
+            session=session,
+            resume_state_id=body.conversation_id,
+        )
+        
+        if result.status == "succeeded":
+            await session.commit()
+        else:
+            await session.rollback()
+        return result
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Agent runtime resume failed")
         raise
     finally:
         await session.close()
@@ -263,6 +388,7 @@ async def run_agent_chat_stream(body: AgentChatRequest):
             len(body.resource_refs),
         )
         session = session_factory.create_session()
+        abort_signal = AbortSignal()
         try:
             service = ModelConfigService(session)
             config = await service.get_config()
@@ -270,9 +396,14 @@ async def run_agent_chat_stream(body: AgentChatRequest):
                 session,
                 body,
                 model_config=config,
+                abort_signal=abort_signal,
             )
             if result.status == "succeeded":
                 await session.commit()
+            elif result.status == "aborted":
+                await session.rollback()
+                yield _sse_data({"type": "aborted", "data": {"reason": abort_signal.reason or "cancelled"}})
+                return
             else:
                 await session.rollback()
 
@@ -294,6 +425,11 @@ async def run_agent_chat_stream(body: AgentChatRequest):
                     },
                 }
             )
+        except asyncio.CancelledError:
+            abort_signal.abort("client_disconnected")
+            await session.rollback()
+            logger.info("Agent chat stream cancelled by client disconnect")
+            raise
         except ValueError as exc:
             await session.rollback()
             logger.warning("Agent chat stream validation failed: %s", str(exc)[:300])

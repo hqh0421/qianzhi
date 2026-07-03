@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +13,7 @@ from app.schemas.agent_runtime import AgentRuntimeMessage
 from app.services.agent_session_service import resolve_agent_session
 
 COPILOT_HISTORY_TURNS = 10
-COPILOT_HISTORY_MESSAGE_LIMIT = COPILOT_HISTORY_TURNS * 2
+COPILOT_HISTORY_MESSAGE_LIMIT = 40  # 获取更多历史，用于压缩判断
 
 
 @dataclass(slots=True)
@@ -34,6 +35,7 @@ async def resolve_workflow_copilot_session(
     workflow_id: str,
     conversation_id: str | None,
     user_prompt: str,
+    model_config: Any | None = None,
 ) -> WorkflowCopilotSessionContext:
     """Resolve the active conversation and persist the incoming user turn."""
 
@@ -56,7 +58,16 @@ async def resolve_workflow_copilot_session(
         agent_session.conversation.id,
         limit=COPILOT_HISTORY_MESSAGE_LIMIT + 1,
     )
-    history_messages = build_history_messages(history_rows[:-1])
+
+    # 使用上下文压缩服务
+    from app.services.context_compression_service import compress_if_needed
+    history_messages = await compress_if_needed(
+        session,
+        agent_session.conversation,
+        history_rows[:-1],
+        model_config,
+    )
+
     return WorkflowCopilotSessionContext(
         repository=agent_session.repository,
         conversation=agent_session.conversation,

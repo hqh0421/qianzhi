@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.abort import AbortSignal
 from app.libs.logging import get_logger
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.services.agent_branch_resolver import resolve_agent_branch
@@ -26,6 +27,7 @@ async def execute_agent_chat(
     *,
     model_config: Any | None = None,
     progress_callback=None,
+    abort_signal: AbortSignal | None = None,
 ) -> AgentChatResponse:
     """Execute a branch-aware agent chat request."""
 
@@ -53,4 +55,5 @@ async def execute_agent_chat(
         request,
         model_config,
         progress_callback,
+        abort_signal=abort_signal,
     )

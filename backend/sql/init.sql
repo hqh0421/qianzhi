@@ -130,6 +130,30 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
 
 -- =============================================
+-- 动态工具注册表
+-- =============================================
+CREATE TABLE IF NOT EXISTS dynamic_tools (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(64)   NOT NULL DEFAULT 'default',
+    name            VARCHAR(128)  NOT NULL UNIQUE,
+    title           VARCHAR(200)  NOT NULL DEFAULT '',
+    description     TEXT          NOT NULL DEFAULT '',
+    category        VARCHAR(64)   NOT NULL DEFAULT 'integration',
+    service         VARCHAR(64)   NOT NULL DEFAULT 'dynamic',
+    tool_type       VARCHAR(32)   NOT NULL DEFAULT 'http',
+    input_schema    JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    config          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    auth_config     JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    exposed         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dynamic_tools_workspace_id ON dynamic_tools(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_dynamic_tools_enabled ON dynamic_tools(enabled, exposed);
+
+-- =============================================
 -- 对话会话表（Agent/Copilot 通用）
 -- =============================================
 CREATE TABLE IF NOT EXISTS conversations (
@@ -431,6 +455,48 @@ BEGIN
 END $$;
 
 -- ------------------------------------------
+
+-- =============================================
+-- 工作流检查点表（对齐 Sim）
+-- =============================================
+CREATE TABLE IF NOT EXISTS workflow_checkpoints (
+    id              VARCHAR(80) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+    conversation_id VARCHAR(80)   NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      VARCHAR(80),
+    user_id         VARCHAR(100),
+    label           VARCHAR(200)  NOT NULL DEFAULT '',
+    workflow_state  JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workflow_checkpoints_workflow_id ON workflow_checkpoints(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_checkpoints_conversation_id ON workflow_checkpoints(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_checkpoints_user_id ON workflow_checkpoints(user_id);
+CREATE INDEX IF NOT EXISTS idx_workflow_checkpoints_created_at ON workflow_checkpoints(created_at DESC);
+
+-- =============================================
+-- Agent 运行时状态表（支持 Resume 功能）
+-- =============================================
+CREATE TABLE IF NOT EXISTS agent_runtime_states (
+    id              VARCHAR(80) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    conversation_id VARCHAR(80)   NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    workflow_id     VARCHAR(64)   REFERENCES workflows(id) ON DELETE CASCADE,
+    user_id         VARCHAR(100),
+    status          VARCHAR(20)   NOT NULL DEFAULT 'running',
+    current_step    INTEGER       NOT NULL DEFAULT 0,
+    messages        JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    tool_results    JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    error_message   TEXT,
+    extra           JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_conversation_id ON agent_runtime_states(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_workflow_id ON agent_runtime_states(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_user_id ON agent_runtime_states(user_id);
+CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_created_at ON agent_runtime_states(created_at DESC);
 
 -- =============================================
 -- 完成

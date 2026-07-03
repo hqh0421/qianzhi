@@ -27,6 +27,26 @@ class AgentToolListResponse(BaseSchema):
     tools: list[AgentToolSchema]
 
 
+class DynamicToolUpsertRequest(BaseSchema):
+    workspace_id: str = Field(default="default", alias="workspaceId")
+    name: str
+    title: str = ""
+    description: str = ""
+    category: str = "integration"
+    service: str = "dynamic"
+    tool_type: str = Field(default="http", alias="toolType")
+    input_schema: dict[str, Any] = Field(default_factory=dict, alias="inputSchema")
+    config: dict[str, Any] = Field(default_factory=dict)
+    auth_config: dict[str, Any] = Field(default_factory=dict, alias="authConfig")
+    enabled: bool = True
+    exposed: bool = True
+
+
+class DynamicToolDeleteResponse(BaseSchema):
+    ok: bool
+    name: str
+
+
 class AgentToolExecuteRequest(BaseSchema):
     payload: dict[str, Any] = Field(default_factory=dict)
 

@@ -66,10 +66,15 @@ edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - variables 数组中 select 类型的 options 优先用字符串数组，如 ["中文","英文"]
 - 不要生成 {{"label":"中文","value":"zh"}} 对象数组，除非工作流快照中已有同样结构
 
-### 查询优先
-- 先用 get_workflow / list_nodes 了解当前工作流状态
+### 查询策略（避免重复查询）
+- 任务描述中已包含工作流快照时，**不要再调用 get_workflow / list_nodes**，直接利用快照信息
 - 不确定节点类型时用 get_block_type_metadata 查询 config 字段
-- 编辑完成后用 get_workflow 确认结果
+- 编辑完成后不需要再调用 get_workflow 确认——edit_workflow 的返回值已包含最新状态
+
+### 失败快速降级
+- 如果 edit_workflow 的 add 操作因节点类型无效而跳过（summary 中包含"Skipped"或"Invalid"），**不要重复尝试相同的 add 操作**
+- 立即切换到替代方案：用 LLM 节点（type="llm"）替代该节点类型，配置 systemPrompt 实现同等功能
+- 例如：translate 节点添加失败时，立即改用 LLM 节点，设置 systemPrompt 为翻译提示词
 
 ## 工作流命名原则
 

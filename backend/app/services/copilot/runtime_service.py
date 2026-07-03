@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.abort import AbortSignal
 from app.core.agent.runtime import AgentRuntime
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest
 
@@ -20,6 +21,8 @@ async def run_workflow_copilot_runtime(
     model_config: Any | None = None,
     session: AsyncSession | None = None,
     progress_callback=None,
+    abort_signal: AbortSignal | None = None,
+    dry_run: bool = False,
 ):
     """Execute the generic AgentRuntime for a workflow-copilot turn."""
 
@@ -32,11 +35,13 @@ async def run_workflow_copilot_runtime(
         ],
         tools=[],
         maxSteps=max_steps,
+        dryRun=dry_run,
     )
     return await AgentRuntime().run(
         runtime_request,
         model_config=model_config,
         session=session,
         progress_callback=progress_callback,
+        abort_signal=abort_signal,
     )
 

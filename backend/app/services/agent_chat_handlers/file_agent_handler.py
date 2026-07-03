@@ -1,4 +1,4 @@
-﻿"""File-agent handler for the generic agent chat dispatcher."""
+"""File-agent handler for the generic agent chat dispatcher."""
 
 from __future__ import annotations
 
@@ -29,10 +29,12 @@ async def handle_file_agent_chat(
     request: AgentChatRequest,
     model_config: Any | None = None,
     progress_callback=None,
+    *,
+    abort_signal=None,
 ) -> AgentChatResponse:
     """Execute a file-scoped generic assistant turn."""
 
-    del progress_callback
+    del progress_callback, abort_signal
     if not request.attachments:
         raise ValueError("file_agent 至少需要一个附件")
 
@@ -64,7 +66,14 @@ async def handle_file_agent_chat(
         session_context.conversation.id,
         limit=FILE_HISTORY_LIMIT + 1,
     )
-    history_messages = build_history_messages(history_rows[:-1])
+    # 使用上下文压缩服务
+    from app.services.context_compression_service import compress_if_needed
+    history_messages = await compress_if_needed(
+        session,
+        session_context.conversation,
+        history_rows[:-1],
+        model_config,
+    )
     messages = _build_file_messages(history_messages, request.prompt, parsed_files)
 
     response_text, token_count, model_name = await complete_text_turn(

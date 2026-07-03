@@ -27,6 +27,7 @@ import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowStarterVariable } from '@/lib/workflows'
 import { createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
+import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
 import { useGenerateStream } from '@/hooks/use-generate-stream'
@@ -272,6 +273,35 @@ export default function HomePage() {
   // ── canvas 同步时间戳：加载/生成/切换工作流后 3 秒内跳过 auto-save ──
   const lastSyncTimeRef = useRef(0)
   const skipConversationLoadRef = useRef(false)
+  const canvasStreamingRef = useRef(false)
+  const canvasReplayAbortRef = useRef<AbortController | null>(null)
+
+  async function applyWorkflowWithCanvasReplay(nextWorkflow: WorkflowDefinition, diff?: WorkflowDiff) {
+    canvasReplayAbortRef.current?.abort()
+    const controller = new AbortController()
+    canvasReplayAbortRef.current = controller
+    canvasStreamingRef.current = true
+    lastSyncTimeRef.current = Date.now()
+    setWorkflowName(nextWorkflow.name)
+    setActiveModule('workflow')
+
+    try {
+      await replayWorkflowCanvas(nextWorkflow, diff, {
+        signal: controller.signal,
+        delayMs: 170,
+      })
+      if (controller.signal.aborted) return
+      skipConversationLoadRef.current = true
+      setWorkflow(nextWorkflow)
+      setWorkflows((current) => [nextWorkflow, ...current.filter((item) => item.id !== nextWorkflow.id)])
+      lastSyncTimeRef.current = Date.now()
+    } finally {
+      if (canvasReplayAbortRef.current === controller) {
+        canvasReplayAbortRef.current = null
+        canvasStreamingRef.current = false
+      }
+    }
+  }
 
   // ── 节点复制粘贴剪贴板 ──
   const clipboardRef = useRef<Array<{ blockType: string; name: string; subBlockValues: Record<string, unknown> }>>([])
@@ -387,6 +417,7 @@ export default function HomePage() {
   }, [workflow?.id, workflow?.updatedAt])
 
   useEffect(() => {
+    if (canvasStreamingRef.current) return
     if (!workflow) {
       setCanvasNodes([])
       setCanvasEdges([])
@@ -576,14 +607,7 @@ export default function HomePage() {
         await generateStream(prompt, {
           onWorkflow: (updatedWorkflow, _generationTime, meta) => {
             editMeta = { ...editMeta, ...meta }
-            skipConversationLoadRef.current = true
-            setWorkflow(updatedWorkflow)
-            setWorkflows((c) => [updatedWorkflow, ...c.filter((i) => i.id !== updatedWorkflow.id)])
-            const snapshot = toCanvasSnapshot(updatedWorkflow)
-            lastSyncTimeRef.current = Date.now()
-            setWorkflowName(updatedWorkflow.name)
-            loadFromSnapshot(snapshot.nodes, snapshot.edges)
-            setTimeout(() => setActiveModule('workflow'), 300)
+            void applyWorkflowWithCanvasReplay(updatedWorkflow, meta?.workflowDiff)
           },
           onChunk: (text) => {
             ensureAssistantMessage()
@@ -644,10 +668,8 @@ export default function HomePage() {
             if (assistantStarted) return
             assistantStarted = true
             // 先添加空的 assistant 消息，后续 chunk 逐块更新
-            skipConversationLoadRef.current = true
-            setWorkflow(wf)
             conversation.addAssistantMessage('')
-            setTimeout(() => setActiveModule('workflow'), 300)
+            void applyWorkflowWithCanvasReplay(wf)
           },
           onChunk: (text) => {
             streamedText += text
@@ -684,6 +706,9 @@ export default function HomePage() {
 
   function cancelWorkflowGeneration() {
     cancelGenerateStream()
+    canvasReplayAbortRef.current?.abort()
+    canvasReplayAbortRef.current = null
+    canvasStreamingRef.current = false
     setIsGeneratingWorkflow(false)
     const conversation = useConversationStore.getState()
     conversation.setGenerating(false)
@@ -819,10 +844,7 @@ export default function HomePage() {
         })
         if (meta?.workflow) {
           const wf = meta.workflow as unknown as WorkflowDefinition
-          skipConversationLoadRef.current = true
-          setWorkflow(wf)
-          setWorkflows((current) => [wf, ...current.filter((item) => item.id !== wf.id)])
-          setTimeout(() => setActiveModule('workflow'), 300)
+          void applyWorkflowWithCanvasReplay(wf, meta.workflowDiff as WorkflowDiff | undefined)
         }
         conversation.setGenerating(false)
         conversation.clearGenerationSteps()

@@ -14,6 +14,7 @@ class WorkflowCopilotEditRequest(BaseSchema):
     prompt: str = Field(..., min_length=1, max_length=5000)
     conversation_id: str | None = Field(default=None, alias="conversationId")
     apply: bool = True
+    dry_run: bool = Field(default=False, alias="dryRun")
     max_steps: int = Field(default=5, alias="maxSteps", ge=1, le=20)
 
 

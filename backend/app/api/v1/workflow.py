@@ -282,6 +282,7 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
                 workflowId=workflow_id,
                 conversationId=body.conversation_id,
                 apply=body.apply,
+                dryRun=body.dry_run,
                 maxSteps=body.max_steps,
             ),
             model_config=config,
@@ -312,6 +313,21 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
         raise
     finally:
         await session.close()
+
+
+@router.post("/{workflow_id}/copilot/abort")
+async def abort_copilot(workflow_id: str):
+    """取消正在运行的 copilot 任务（对齐 Sim abort route）。
+
+    两阶段取消：先设置 AbortSignal 让 runtime 优雅退出，
+    如果 signal 未生效则 cancel asyncio.Task。
+    """
+    from app.core.agent.abort import AbortManager
+
+    manager = AbortManager.get_instance()
+    result = manager.abort(workflow_id=workflow_id, reason="user_cancelled")
+    logger.info("POST /workflows/%s/copilot/abort result=%s", workflow_id, result)
+    return result
 
 
 @router.post("/run")

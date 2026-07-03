@@ -1,4 +1,4 @@
-﻿"""Workspace-agent handler for the generic agent chat dispatcher."""
+"""Workspace-agent handler for the generic agent chat dispatcher."""
 
 from __future__ import annotations
 
@@ -27,10 +27,12 @@ async def handle_workspace_agent_chat(
     request: AgentChatRequest,
     model_config: Any | None = None,
     progress_callback=None,
+    *,
+    abort_signal=None,
 ) -> AgentChatResponse:
     """Execute a workspace-scoped generic assistant turn."""
 
-    del progress_callback
+    del progress_callback, abort_signal
     session_context = await resolve_agent_session(
         session,
         surface=branch.surface,
@@ -57,7 +59,14 @@ async def handle_workspace_agent_chat(
         session_context.conversation.id,
         limit=WORKSPACE_HISTORY_LIMIT + 1,
     )
-    history_messages = build_history_messages(history_rows[:-1])
+    # 使用上下文压缩服务
+    from app.services.context_compression_service import compress_if_needed
+    history_messages = await compress_if_needed(
+        session,
+        session_context.conversation,
+        history_rows[:-1],
+        model_config,
+    )
     messages = _build_workspace_messages(
         history_messages,
         request.prompt,

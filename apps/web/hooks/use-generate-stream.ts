@@ -14,7 +14,6 @@
 import { useCallback, useRef } from 'react'
 import { publicApiUrl, publicStreamApiUrl } from '@/lib/api-config'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
-import { useExecutionStore } from '@/stores/execution'
 import { useConversationStore } from '@/stores/conversation'
 
 interface GenerateStreamCallbacks {
@@ -136,9 +135,6 @@ export function useGenerateStream() {
                 const wf = event.data.workflow as WorkflowDefinition
                 const genTime = event.data.generationTime as number
                 console.log('[useGenerateStream] workflow event:', wf.name, 'nodes:', wf.nodes?.length, 'edges:', wf.edges?.length)
-                // 画布立即更新
-                useExecutionStore.getState().setWorkflow(wf)
-                useExecutionStore.getState().setWorkflows((c) => [wf, ...c.filter((i) => i.id !== wf.id)])
                 callbacks?.onWorkflow?.(wf, genTime, {
                   conversationId: event.data.conversationId as string | undefined,
                   workflowDiff: event.data.workflowDiff as WorkflowDiff | undefined,

@@ -20,6 +20,7 @@ class AgentChatRequest(BaseSchema):
     attachments: list[AgentAttachmentSchema] = Field(default_factory=list)
     resource_refs: list[AgentResourceRefSchema] = Field(default_factory=list, alias="resourceRefs")
     apply: bool = True
+    dry_run: bool = Field(default=False, alias="dryRun")
     max_steps: int = Field(default=5, alias="maxSteps", ge=1, le=20)
 
 

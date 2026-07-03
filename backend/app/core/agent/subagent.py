@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.abort import AbortSignal
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry, _strip_unknown_fields
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
@@ -107,6 +108,7 @@ async def run_subagent(
     workflow_id: str | None = None,
     session: AsyncSession | None = None,
     progress_callback: ProgressCallback | None = None,
+    abort_signal: AbortSignal | None = None,
 ) -> SubAgentResult:
     """运行子智能体：独立 LLM 调用循环 + 工具执行。"""
     span_id = f"sub-{uuid.uuid4().hex[:12]}"
@@ -140,6 +142,11 @@ async def run_subagent(
     last_content = ""
 
     for step in range(definition.max_steps):
+        if abort_signal and abort_signal.is_aborted:
+            logger.info("Sub-agent aborted by signal: spanId=%s", span_id)
+            all_errors.append(f"任务已取消: {abort_signal.reason}")
+            break
+
         step_start = time.time()
         content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
             messages, model_name, model_config, sub_tools
@@ -188,6 +195,11 @@ async def run_subagent(
             messages.append(assistant_msg)
 
             for tc in api_tool_calls:
+                # Abort 检查：子智能体每个工具执行前检测取消信号
+                if abort_signal and abort_signal.is_aborted:
+                    logger.info("Sub-agent tool execution aborted: spanId=%s", span_id)
+                    all_errors.append(f"任务已取消: {abort_signal.reason}")
+                    break
                 tool_name = tc["name"]
                 arguments = tc["arguments"]
                 if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:

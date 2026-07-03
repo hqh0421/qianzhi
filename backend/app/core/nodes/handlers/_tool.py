@@ -1,0 +1,47 @@
+"""Generic tool node handler backed by the unified agent tool registry."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
+from app.core.nodes.handlers._base import BaseNodeHandler
+
+
+class ToolNodeHandler(BaseNodeHandler):
+    node_type = "tool"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+
+        config = self.resolved_config(context)
+        tool_name = str(config.get("tool") or config.get("toolName") or "").strip()
+        if not tool_name:
+            error = "工具节点必须配置 tool/toolName。"
+            return NodeExecutionResult(status="failed", output=error, error=error, inputs=context.inputs)
+
+        payload = self._build_payload(config, context)
+        registry = await load_agent_tool_registry(session=context.session)
+        result = await registry.execute(tool_name, payload, session=context.session)
+        output = result.summary
+        if result.data:
+            output += "\n\n```json\n" + json.dumps(result.data, ensure_ascii=False, indent=2, default=str)[:4000] + "\n```"
+        return NodeExecutionResult(
+            status="succeeded" if result.ok else "failed",
+            output=output,
+            inputs=context.inputs,
+            outputs=result.to_dict(),
+            error=None if result.ok else "; ".join(result.errors or []),
+        )
+
+    def _build_payload(self, config: dict[str, Any], context: NodeExecutionContext) -> dict[str, Any]:
+        explicit = config.get("payload")
+        if isinstance(explicit, dict):
+            return explicit
+        if isinstance(config.get("params"), dict):
+            return dict(config["params"])
+        upstream = context.inputs.get("ports", {}).get("input")
+        if isinstance(upstream, dict):
+            return upstream
+        return {"input": self.upstream(context) or context.user_input}

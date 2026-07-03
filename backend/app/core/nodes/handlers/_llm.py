@@ -53,17 +53,29 @@ class LlmNodeHandler(BaseNodeHandler):
                 message = f"模型调用失败：{str(exc)[:200]}"
                 return NodeExecutionResult(status="failed", output=message, error=message)
 
-        prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
-        mock_output = f"## {context.node['title']}\n基于输入生成结果：{upstream or context.user_input}"
-        if prompt:
-            mock_output += f"\n\n指令：{prompt}"
-        structured = self._extract_structured_output(mock_output, response_format) if structured_enabled else None
-        estimated_input_tokens = self._estimate_tokens(prompt)
-        estimated_output_tokens = self._estimate_tokens(mock_output)
+        message = "LLM 节点未配置可用的大模型或 API Key，无法执行真实模型调用。"
         return NodeExecutionResult(
-            output=mock_output,
-            inputs={"displayInputs": context.inputs.get("displayInputs", {}), "messages": messages, "model": model_name, "temperature": temperature, "maxTokens": max_tokens, "context": self._context_snapshot(config), "vision": {"enabled": vision_enabled, "variable": config.get("visionVariable")}, **context.inputs},
-            outputs={"output": mock_output, "model": model_name, "tokens": estimated_input_tokens + estimated_output_tokens, "inputTokens": estimated_input_tokens, "outputTokens": estimated_output_tokens, "structured": structured},
+            status="failed",
+            output=message,
+            inputs={
+                "displayInputs": context.inputs.get("displayInputs", {}),
+                "messages": messages,
+                "model": model_name,
+                "temperature": temperature,
+                "maxTokens": max_tokens,
+                "context": self._context_snapshot(config),
+                "vision": {"enabled": vision_enabled, "variable": config.get("visionVariable")},
+                **context.inputs,
+            },
+            outputs={
+                "output": "",
+                "model": model_name,
+                "tokens": 0,
+                "inputTokens": 0,
+                "outputTokens": 0,
+                "structured": None,
+            },
+            error=message,
         )
 
     def _build_messages(self, config, context, upstream):
@@ -158,5 +170,3 @@ class LlmNodeHandler(BaseNodeHandler):
         except (TypeError, ValueError):
             return fallback
 
-    def _estimate_tokens(self, text):
-        return max(1, len(text or "") // 3)

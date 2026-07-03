@@ -1986,6 +1986,9 @@ mark.searchHighlightCurrent {
   opacity: 0.6;
   pointer-events: none;
 }
+.composerDisabled .chatSendCircle {
+  pointer-events: auto;
+}
 
 .sendButtonLoading {
   animation: pulse 1.5s ease-in-out infinite;
