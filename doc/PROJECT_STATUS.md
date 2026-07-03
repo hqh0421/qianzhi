@@ -1,9 +1,37 @@
 # 千智项目进度总览
 
-更新时间：2026-07-02
+更新时间：2026-07-03
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入“工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐”阶段。
+
+## 2026-07-03 阶段判断
+
+### 本轮已落地
+
+- **edit_workflow 工具拆分**：1796 行单文件 → 9 个子模块（schemas/builders/operations/engine/validation/lint/executor/helpers），新增 connect/disconnect/validate 三种操作，与 Sim 完全对齐
+- **条件分支 ELSE 连线彻底修复**：`_evaluate_if_else_cases` 回退到 `_targetBranches` 最后一个 ID、`_repair_missing_branch_handles` 从节点 config 读取合法 handle、`_normalize_condition_config` 自动对齐 case_id 与分支 ID
+- **子智能体结构化执行报告**：子智能体返回 successes/failures/skipped/workflowState，主智能体可据此精确续传
+- **自动 DAG 校验**：workflow 子智能体完成后自动调用 validate 操作，把 DAG 问题写入 dagIssues
+- **开始节点变量修复**：`defaultValue` 覆盖 raw text 解析结果，两个执行路径都已修复
+- **查询类工具错误不致命**：避免 LLM 自愈成功但仍返回 ok=False
+
+### 当前判断
+
+- 工作流 Copilot 主链可用，条件分支编排和连线已修复，可进入真实业务试用
+- edit_workflow 工具已与 Sim 完全对齐核心架构，额外增强了多模型兼容防御层
+- 子智能体错误传递链路已增强，主智能体可根据结构化报告做精确续传规划
+- 最大缺口仍在"长会话治理、可恢复性、统一审计链路"
+
+### 接下来最急需做的事情
+
+1. 继续测试条件分支多分支场景，验证弱模型生成质量
+2. 完善主智能体续传逻辑，增加自动重试策略
+3. 补 provider token 级流式、abort / resume / checkpoint 生命周期
+4. 补最小回归测试集
+5. 补错误码、日志字段、导出能力
+
+---
 
 ## 2026-07-02 阶段判断
 

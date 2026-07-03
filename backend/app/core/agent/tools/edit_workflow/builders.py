@@ -1,0 +1,382 @@
+"""节点/边构建器和 handle 规范化（对齐 Sim builders.ts）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.nodes import create_default_node_registry
+from app.libs.logging import get_logger
+
+from .helpers import (
+    _edge_id,
+    _find_node,
+    _log_skipped,
+    _node_id,
+    _normalize_start_variables_config,
+    _validate_node_type,
+)
+
+logger = get_logger("agent.tools.edit_workflow.builders")
+
+
+# ── Condition Config Normalization ──────────────────────────────
+
+
+def _normalize_condition_config(config: dict[str, Any]) -> None:
+    """自动对齐 condition 节点的 case_id 与 _targetBranches ID。
+
+    LLM 生成 cases 时经常使用 "true"/"false" 等默认 case_id，
+    而 _targetBranches 可能使用自定义 ID（如 "consult"/"complaint"）。
+    此函数按位置映射自动修正，确保 edge sourceHandle 能匹配。
+    """
+    if_else_config = config.get("ifElseConfig")
+    if not isinstance(if_else_config, dict):
+        return
+
+    target_branches = if_else_config.get("_targetBranches")
+    if not isinstance(target_branches, list) or not target_branches:
+        return
+
+    # 提取 _targetBranches 的 ID 列表
+    branch_ids: list[str] = []
+    for branch in target_branches:
+        if isinstance(branch, dict):
+            bid = str(branch.get("id") or "").strip()
+            if bid:
+                branch_ids.append(bid)
+    if not branch_ids:
+        return
+
+    cases = if_else_config.get("cases")
+    if not isinstance(cases, list) or not cases:
+        return
+
+    branch_id_set = set(branch_ids)
+    # 检查是否有 case_id 不在 _targetBranches 中（需要对齐）
+    needs_alignment = False
+    for case in cases:
+        if isinstance(case, dict):
+            cid = str(case.get("case_id") or "").strip()
+            if cid and cid not in branch_id_set:
+                needs_alignment = True
+                break
+
+    if not needs_alignment:
+        return
+
+    # 按位置映射：第 N 个 case 对应第 N 个 branch
+    # 最后一个 branch 是 ELSE 兜底分支
+    for i, case in enumerate(cases):
+        if not isinstance(case, dict):
+            continue
+        old_id = str(case.get("case_id") or "").strip()
+        if old_id in branch_id_set:
+            continue  # 已经对齐，跳过
+        # 按位置映射
+        if i < len(branch_ids):
+            case["case_id"] = branch_ids[i]
+        elif i == len(branch_ids) - 1:
+            # 多余的 case 映射到最后一个分支（ELSE）
+            case["case_id"] = branch_ids[-1]
+
+
+# ── Block Creation（对齐 Sim builders.ts createBlockFromParams）─
+
+
+def _create_block_from_params(
+    block_id: str,
+    params: dict[str, Any],
+    skipped: list[dict[str, Any]],
+    validation_errors: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """从 params 创建节点（对齐 Sim createBlockFromParams）。"""
+    node_type = params.get("type")
+    name = (params.get("name") or params.get("title") or "").strip()
+
+    # 类型别名映射：前端 registry 只注册了 gmail，没有 email
+    _TYPE_ALIASES = {"email": "gmail"}
+    if node_type in _TYPE_ALIASES:
+        node_type = _TYPE_ALIASES[node_type]
+        params = {**params, "type": node_type}
+
+    if not node_type:
+        _log_skipped(skipped, {
+            "type": "missing_required_params",
+            "operationType": "add",
+            "blockId": block_id,
+            "reason": f"Missing required param 'type' for block '{block_id}'",
+        })
+        return {}
+
+    if not name:
+        _log_skipped(skipped, {
+            "type": "missing_required_params",
+            "operationType": "add",
+            "blockId": block_id,
+            "reason": f"Missing required param 'name' for block '{block_id}'",
+        })
+        return {}
+
+    # 校验节点类型
+    try:
+        definition = _validate_node_type(node_type)
+    except ValueError as exc:
+        _log_skipped(skipped, {
+            "type": "invalid_block_type",
+            "operationType": "add",
+            "blockId": block_id,
+            "reason": f"Invalid node type '{node_type}' for block '{block_id}': {exc}",
+        })
+        return {}
+
+    # 构建 config（兼容 inputs 和 config 两种写法）
+    config = dict(params.get("inputs") or params.get("config") or {})
+    if node_type == "start":
+        config = _normalize_start_variables_config(config)
+    if node_type == "condition":
+        _normalize_condition_config(config)
+
+    node: dict[str, Any] = {
+        "id": block_id,
+        "type": node_type,
+        "title": name,
+        "description": params.get("description", ""),
+        "config": config,
+        "position": params.get("position") or {"x": 120, "y": 120},
+        "enabled": params.get("enabled", True) if "enabled" in (params or {}) else True,
+        "outputs": {},
+        "data": {"category": definition.get("category", "")},
+    }
+
+    return node
+
+
+# ── Handle Normalization（对齐 Sim builders.ts normalizeHandle）─
+
+
+def _normalize_handle(raw_handle: str | None) -> str:
+    """规范化 source handle（对齐 Sim normalizeHandle）。"""
+    if not raw_handle:
+        return "source"
+    # "success" → "source"（Sim 约定）
+    if raw_handle == "success":
+        return "source"
+    return raw_handle
+
+
+def _node_output_handles(node: dict[str, Any]) -> list[str]:
+    """获取节点的输出端口列表。
+
+    优先从节点的动态配置（如 condition 的 _targetBranches）读取，
+    否则从 registry 静态定义读取。
+    """
+    node_type = str(node.get("type") or "")
+    config = node.get("config") or {}
+
+    # 对于 condition 节点，优先从 _targetBranches 读取动态分支
+    if node_type == "condition":
+        if_else_config = config.get("ifElseConfig") or {}
+        target_branches = if_else_config.get("_targetBranches") or []
+        if target_branches:
+            handles = []
+            for branch in target_branches:
+                if isinstance(branch, dict):
+                    branch_id = str(branch.get("id") or "").strip()
+                    if branch_id:
+                        handles.append(branch_id)
+            if handles:
+                return handles
+
+    # 从 registry 获取静态定义
+    registry = create_default_node_registry()
+    definition = registry.definition(node_type)
+    if not definition:
+        return []
+    outputs = definition.get("outputs") or []
+    handles: list[str] = []
+    for item in outputs:
+        if isinstance(item, dict):
+            handle_id = str(item.get("id") or "").strip()
+            if handle_id:
+                handles.append(handle_id)
+    return handles
+
+
+def _resolve_source_handle(
+    workflow: dict[str, Any],
+    source_id: str,
+    requested_handle: str | None,
+) -> str:
+    handle = _normalize_handle(requested_handle)
+    source_node = _find_node(workflow, source_id)
+    if not source_node:
+        return handle
+
+    available = _node_output_handles(source_node)
+    if not available:
+        return handle
+    if handle in available:
+        return handle
+    if handle not in {"source", "success", "output"}:
+        return handle
+    if len(available) == 1:
+        return available[0]
+
+    used_count = sum(
+        1
+        for edge in workflow.get("edges", [])
+        if edge.get("source") == source_id and edge.get("sourceHandle") in available
+    )
+    return available[min(used_count, len(available) - 1)]
+
+
+# ── Edge Creation（对齐 Sim builders.ts createValidatedEdge）───
+
+
+def _create_validated_edge(
+    workflow: dict[str, Any],
+    source_id: str,
+    target_id: str,
+    source_handle: str,
+    target_handle: str,
+    skipped: list[dict[str, Any]],
+) -> bool:
+    """创建边并校验（对齐 Sim createValidatedEdge）。"""
+    node_ids = {n["id"] for n in workflow.get("nodes", [])}
+
+    if source_id not in node_ids:
+        _log_skipped(skipped, {
+            "type": "invalid_edge_source",
+            "operationType": "add_edge",
+            "blockId": source_id,
+            "reason": f"Edge source '{source_id}' does not exist",
+        })
+        return False
+
+    if target_id not in node_ids:
+        # 前向引用：记录为 pending，不报错（对齐 Sim deferred connections）
+        return False
+
+    # 检查重复边
+    for edge in workflow.get("edges", []):
+        if (edge.get("source") == source_id and edge.get("sourceHandle") == source_handle
+                and edge.get("target") == target_id and edge.get("targetHandle") == target_handle):
+            return True  # 已存在，跳过
+
+    edge = {
+        "id": _edge_id(workflow["id"], source_id, target_id, source_handle),
+        "source": source_id,
+        "sourceHandle": source_handle,
+        "target": target_id,
+        "targetHandle": target_handle,
+    }
+    workflow.setdefault("edges", []).append(edge)
+    return True
+
+
+# ── Add Connections As Edges（对齐 Sim builders.ts）────────────
+
+
+def _add_connections_as_edges(
+    workflow: dict[str, Any],
+    block_id: str,
+    connections: dict[str, Any],
+    skipped: list[dict[str, Any]],
+) -> None:
+    """将 connections 参数转换为边。
+
+    connections 语义：key 是上游 sourceHandle，value 是上游节点列表。
+    例：{"source": ["start"]} 表示 edge: start(source) → block_id。
+    例：{"true": ["condition_1"]} 表示 edge: condition_1(true) → block_id。
+    """
+    for raw_handle, targets in connections.items():
+        if targets is None:
+            continue
+
+        target_list: list[Any] = []
+        if isinstance(targets, str):
+            target_list = [targets]
+        elif isinstance(targets, dict):
+            target_list = [targets]
+        elif isinstance(targets, list):
+            target_list = targets
+        else:
+            continue
+
+        for target in target_list:
+            explicit_source_handle = None
+            if isinstance(target, str):
+                upstream_id = target
+            elif isinstance(target, dict) and target.get("block"):
+                upstream_id = target["block"]
+                explicit_source_handle = target.get("sourceHandle")
+            else:
+                continue
+
+            requested_handle = explicit_source_handle or raw_handle
+            source_handle = _resolve_source_handle(workflow, upstream_id, requested_handle)
+            _create_validated_edge(workflow, upstream_id, block_id, source_handle, "target", skipped)
+
+
+# ── ID Normalization（对齐 Sim builders.ts normalizeBlockIdsInOperations）──
+
+
+def _is_node_type(value: str) -> bool:
+    """检查字符串是否是已注册的节点类型名称。"""
+    registry = create_default_node_registry()
+    return registry.definition(value) is not None
+
+
+def _normalize_block_ids(
+    operations: list,
+    workflow_id: str,
+) -> tuple[list, dict[str, str]]:
+    """将 LLM 生成的非标准 ID 转换为内部 ID。
+
+    注意：如果 block_id 本身是已注册的节点类型名称（如 "translate"、"llm"），
+    说明 LLM 把节点类型误当作 block_id，此时不做归一化，避免将 params.type
+    也替换为 UUID 导致节点类型校验失败。
+    """
+    id_mapping: dict[str, str] = {}
+
+    for op in operations:
+        if op.operation_type == "add" and op.block_id and not _is_uuid(op.block_id):
+            # LLM 可能把节点类型名当作 block_id（如 "translate"），此时不应归一化
+            if _is_node_type(op.block_id):
+                continue
+            new_id = _node_id(workflow_id, "block")
+            id_mapping[op.block_id] = new_id
+            op.block_id = new_id
+
+    if not id_mapping:
+        return operations, id_mapping
+
+    for op in operations:
+        if op.params:
+            _update_refs_in_dict(op.params, id_mapping)
+
+    return operations, id_mapping
+
+
+_UUID_PART_LENGTHS = (8, 4, 4, 4, 12)
+
+
+def _is_uuid(value: str) -> bool:
+    if not value or not isinstance(value, str):
+        return False
+    parts = value.split("-")
+    return len(parts) == 5 and all(len(p) == _UUID_PART_LENGTHS[i] for i, p in enumerate(parts))
+
+
+def _update_refs_in_dict(d: dict[str, Any], mapping: dict[str, str]) -> None:
+    for key, value in d.items():
+        if isinstance(value, str) and value in mapping:
+            d[key] = mapping[value]
+        elif isinstance(value, dict):
+            _update_refs_in_dict(value, mapping)
+        elif isinstance(value, list):
+            for i, item in enumerate(value):
+                if isinstance(item, str) and item in mapping:
+                    value[i] = mapping[item]
+                elif isinstance(item, dict):
+                    _update_refs_in_dict(item, mapping)

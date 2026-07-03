@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-02
+更新时间：2026-07-03
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -44,6 +44,46 @@
 - workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search），主智能体直接工具 3 个（browser）。
 - 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
+
+---
+
+## 2026-07-03 关键同步
+
+### 本轮已落地
+
+#### edit_workflow 工具拆分 + Sim 对齐
+
+- **edit_workflow 拆分为 9 个子模块**：原 1796 行单文件拆分为 `schemas.py`、`helpers.py`、`builders.py`、`operations.py`、`engine.py`、`validation.py`、`lint.py`、`executor.py`、`__init__.py`，平均每个 ~182 行
+- **新增 connect 操作**：显式创建边，params: `{source, target, sourceHandle, targetHandle}`
+- **新增 disconnect 操作**：显式删除边，params: `{source, target, sourceHandle?}`
+- **新增 validate 操作**：DAG 校验不修改工作流，结果记录到 validation_errors
+- 操作排序更新：`delete → disconnect → extract → add → edit → connect → validate → insert`
+
+#### 条件分支 ELSE 连线修复
+
+- **修复 `_evaluate_if_else_cases` ELSE 回退**：所有 case 不匹配时使用 `_targetBranches` 最后一个分支 ID，不再硬编码 `"false"`
+- **修复 `_repair_missing_branch_handles`**：从节点实际 `ifElseConfig._targetBranches` 读取合法 handle，不再硬编码 `["true","false"]`
+- **新增 `_normalize_condition_config`**：在 add/edit 操作时自动将 `case_id` 按位置对齐到 `_targetBranches` ID，从源头防止 ID 不一致
+
+#### Agent 子智能体增强
+
+- **结构化执行报告**：子智能体返回 `executionReport`，包含 successes/failures/skipped/workflowState，供主智能体精确续传
+- **自动 DAG 校验**：workflow 子智能体结束后自动调用 `edit_workflow` 的 `validate` 操作，把 DAG 问题写入 `dagIssues`
+- **精确续传提示**：主智能体收到结构化报告后输出详细的续传指令（已完成操作、失败操作、当前状态、下一步建议）
+- **查询类工具错误不致命**：`get_block_type_metadata`、`search_nodes` 等查询工具的 `ok=False` 不记入 `all_errors`，避免 LLM 自愈成功但仍返回 `ok=False`
+
+#### 开始节点变量修复
+
+- **修复 `defaultValue` 不生效**：开始节点 config 中保存的 `defaultValue` 现在会覆盖 `build_initial_variables` 的 raw text 解析结果
+- **修复两个执行路径**：`workflow_stream.py`（前端"运行"按钮）和 `workflow_service.py`（API 调用）都已修复
+- **优先级**：`defaultValue` > raw text 解析结果
+
+### 当前判断
+
+- edit_workflow 工具已与 Sim 完全对齐核心架构，额外增强了多模型兼容防御层（`_coerce_operations`、`_lenient_json_loads`、`_normalize_condition_config`）
+- 条件分支 ELSE 连线问题已彻底修复，弱模型（mimo）生成的自定义分支 ID 不再导致 DAG 校验失败
+- 子智能体 → 主智能体的错误传递链路已增强，主智能体可根据结构化报告做精确续传规划
+- 开始节点变量的 UI 保存值现在能正确传递到执行引擎
 
 ---
 

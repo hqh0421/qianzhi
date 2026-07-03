@@ -235,18 +235,63 @@ NODE_CATALOG = """
 """
 
 
+def _get_node_branch_handles(node: dict) -> list[str] | None:
+    """从节点配置中提取合法的分支 handle ID 列表。"""
+    node_type = str(node.get("type", ""))
+    if node_type in ("loop", "iteration"):
+        return ["item", "done"]
+    if node_type != "condition":
+        return None
+
+    config = node.get("config") or {}
+    if_else_config = config.get("ifElseConfig")
+    if isinstance(if_else_config, str) and if_else_config.strip():
+        try:
+            import json
+            if_else_config = json.loads(if_else_config)
+        except Exception:
+            if_else_config = None
+    if not isinstance(if_else_config, dict):
+        return ["true", "false"]
+
+    handles: list[str] = []
+    # 优先从 _targetBranches 读取
+    target_branches = if_else_config.get("_targetBranches")
+    if isinstance(target_branches, list):
+        for branch in target_branches:
+            if isinstance(branch, dict):
+                branch_id = str(branch.get("id") or "").strip()
+                if branch_id:
+                    handles.append(branch_id)
+    # 补充 cases 中有但 _targetBranches 中没有的 case_id
+    cases = if_else_config.get("cases")
+    if isinstance(cases, list):
+        handle_set = set(handles)
+        for case in cases:
+            if isinstance(case, dict):
+                case_id = str(case.get("case_id") or "").strip()
+                if case_id and case_id not in handle_set:
+                    handles.append(case_id)
+                    handle_set.add(case_id)
+
+    return handles if handles else ["true", "false"]
+
+
 def _repair_missing_branch_handles(workflow: dict) -> dict:
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
     if not isinstance(nodes, list) or not isinstance(edges, list):
         return workflow
 
-    node_type_by_id = {node.get("id"): str(node.get("type", "")) for node in nodes if isinstance(node, dict)}
-    branch_defaults = {
-        "condition": ["true", "false"],
-        "loop": ["item", "done"],
-        "iteration": ["item", "done"],
-    }
+    # 构建每个节点的合法 branch handles 映射
+    node_handles: dict[str, list[str]] = {}
+    for node in nodes:
+        if isinstance(node, dict):
+            nid = node.get("id")
+            handles = _get_node_branch_handles(node)
+            if handles and nid:
+                node_handles[nid] = handles
+
     outgoing_index: dict[str, int] = {}
     repaired_edges: list[dict] = []
     changed = False
@@ -256,8 +301,7 @@ def _repair_missing_branch_handles(workflow: dict) -> dict:
             continue
         repaired = dict(edge)
         source = repaired.get("source")
-        source_type = node_type_by_id.get(source, "")
-        defaults = branch_defaults.get(source_type)
+        defaults = node_handles.get(source)
         current_handle = repaired.get("sourceHandle")
         if defaults and not current_handle:
             index = outgoing_index.get(source, 0)
@@ -732,6 +776,18 @@ async def _run_workflow_with_slot(
     steps = []
     step_outputs: dict[str, str] = {}
     variables = build_initial_variables(input_text)
+    # 用 start 节点 config 中保存的 defaultValue 覆盖 variables
+    # 优先级：defaultValue > raw text 解析结果
+    for node in workflow.get("nodes", []):
+        if node.get("type") in ("start", "webhook"):
+            sv = (node.get("config") or {}).get("variables", [])
+            if isinstance(sv, list):
+                for item in sv:
+                    if isinstance(item, dict) and item.get("id"):
+                        vid = str(item["id"])
+                        dv = item.get("defaultValue", "")
+                        if dv not in (None, ""):
+                            variables[vid] = dv
     total_tokens = 0
 
     registry = create_default_node_registry()

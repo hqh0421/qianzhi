@@ -20,6 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.abort import AbortSignal
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry, _strip_unknown_fields
+from pydantic import Field
+
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.model import BaseSchema
@@ -50,6 +52,8 @@ class SubAgentResult:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     tokens: dict[str, int] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    needs_continuation: bool = False  # 步数耗尽但任务未完成，建议主智能体续传
+    execution_report: dict[str, Any] = field(default_factory=dict)  # 结构化执行报告
 
 
 # ── 子智能体注册中心 ──────────────────────────────────────────────
@@ -82,6 +86,13 @@ class SubAgentInput(BaseSchema):
     """子智能体调用参数——主智能体传入的任务描述。"""
 
     task: str
+    max_steps: int | None = Field(
+        default=None,
+        alias="maxSteps",
+        ge=1,
+        le=50,
+        description="最大执行步数（可选，覆盖子智能体默认值，1-50）",
+    )
 
 
 # ── 子智能体执行引擎 ──────────────────────────────────────────────
@@ -109,10 +120,17 @@ async def run_subagent(
     session: AsyncSession | None = None,
     progress_callback: ProgressCallback | None = None,
     abort_signal: AbortSignal | None = None,
+    max_steps_override: int | None = None,
 ) -> SubAgentResult:
-    """运行子智能体：独立 LLM 调用循环 + 工具执行。"""
+    """运行子智能体：独立 LLM 调用循环 + 工具执行。
+
+    max_steps_override: 如果提供，覆盖 definition.max_steps（上限 30）
+    """
     span_id = f"sub-{uuid.uuid4().hex[:12]}"
     span_start = time.time()
+
+    # 确定实际使用的 max_steps
+    effective_max_steps = max_steps_override if max_steps_override else definition.max_steps
 
     logger.info(
         "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d",
@@ -120,7 +138,7 @@ async def run_subagent(
         definition.name,
         safe_log_preview(task, 200),
         definition.tools,
-        definition.max_steps,
+        effective_max_steps,
     )
     await _emit_progress(progress_callback, {
         "type": "subagent_started",
@@ -140,8 +158,9 @@ async def run_subagent(
     all_errors: list[str] = []
     total_tokens = {"prompt": 0, "completion": 0, "total": 0}
     last_content = ""
+    model_finished_naturally = False  # True = 模型主动结束（无工具调用）
 
-    for step in range(definition.max_steps):
+    for step in range(effective_max_steps):
         if abort_signal and abort_signal.is_aborted:
             logger.info("Sub-agent aborted by signal: spanId=%s", span_id)
             all_errors.append(f"任务已取消: {abort_signal.reason}")
@@ -160,7 +179,7 @@ async def run_subagent(
             "Sub-agent modelStep: spanId=%s step=%d/%d contentLen=%d toolCalls=%s tokens=%s durationMs=%d finishReason=%s",
             span_id,
             step + 1,
-            definition.max_steps,
+            effective_max_steps,
             len(content or ""),
             [tc.get("name") for tc in (api_tool_calls or [])],
             tokens,
@@ -172,7 +191,7 @@ async def run_subagent(
             "spanId": span_id,
             "name": definition.name,
             "step": step + 1,
-            "maxSteps": definition.max_steps,
+            "maxSteps": effective_max_steps,
             "toolCalls": [tc.get("name") for tc in (api_tool_calls or [])],
             "tokens": tokens,
             "finishReason": finish_reason,
@@ -251,18 +270,66 @@ async def run_subagent(
                 })
 
                 if not result.ok:
-                    all_errors.extend(result.errors or [result.summary])
+                    # 查询类工具的错误是非致命的（LLM 会看到错误信息并自动恢复），不计入 all_errors
+                    _QUERY_TOOLS = {
+                        "get_block_type_metadata", "search_nodes", "get_workflow",
+                        "list_nodes", "get_node_upstream_references", "get_workflow_run_options",
+                    }
+                    if tool_name not in _QUERY_TOOLS:
+                        all_errors.extend(result.errors or [result.summary])
         else:
+            model_finished_naturally = True  # 模型无工具调用，主动结束
             break
 
     span_duration_ms = int((time.time() - span_start) * 1000)
-    ok = len(all_errors) == 0
+
+    # 判断是否需要续传：步数耗尽但模型未完成（仍在工具调用中）
+    # abort 导致的不算续传（用户主动取消）
+    aborted = abort_signal and abort_signal.is_aborted
+    needs_continuation = not model_finished_naturally and not aborted and len(all_tool_calls) > 0
+
+    # 如果步数耗尽但有进展，不算失败（ok=True + needsContinuation=True）
+    # 只有真正的工具错误或 abort 才算失败
+    real_errors = [e for e in all_errors if "任务已取消" not in e]
+    ok = len(real_errors) == 0 if needs_continuation else len(all_errors) == 0
+
+    # ── 构建结构化执行报告（供主智能体精确续传）──────────────────
+    execution_report = _build_execution_report(
+        all_tool_calls, definition.name, workflow_id, ok, needs_continuation, all_errors,
+    )
+
+    # ── 自动 validate：workflow 子智能体完成 edit 后校验 DAG ─────
+    if definition.name == "workflow" and not aborted and "edit_workflow" in definition.tools:
+        validation_result = await _auto_validate_workflow(
+            tool_registry, workflow_id, session,
+        )
+        if validation_result:
+            execution_report["dagValidation"] = validation_result
+            if not validation_result.get("ok"):
+                execution_report["dagIssues"] = validation_result.get("issues", [])
+
+    # ── 构建续传提示（基于结构化报告）───────────────────────────
+    content = last_content or ""
+    continuation_hint = ""
+    if needs_continuation:
+        continuation_hint = _build_continuation_hint(execution_report, effective_max_steps)
+    elif execution_report.get("dagIssues"):
+        # 即使不需要续传，如果 DAG 有问题也要告知
+        issues = execution_report["dagIssues"]
+        continuation_hint = (
+            f"\n\n⚠ DAG 校验发现问题，请修复：\n"
+            + "\n".join(f"- {issue}" for issue in issues[:5])
+            + "\n请重新委派 workflow 子智能体修复这些连线问题。"
+        )
+    if continuation_hint:
+        content = content + continuation_hint if content else continuation_hint
 
     logger.info(
-        "Sub-agent spanEnd: spanId=%s name=%s ok=%s toolCalls=%d errors=%d tokens=%s durationMs=%d",
+        "Sub-agent spanEnd: spanId=%s name=%s ok=%s needsContinuation=%s toolCalls=%d errors=%d tokens=%s durationMs=%d",
         span_id,
         definition.name,
         ok,
+        needs_continuation,
         len(all_tool_calls),
         len(all_errors),
         total_tokens,
@@ -273,19 +340,195 @@ async def run_subagent(
         "spanId": span_id,
         "name": definition.name,
         "ok": ok,
+        "needsContinuation": needs_continuation,
         "toolCallCount": len(all_tool_calls),
         "errorCount": len(all_errors),
         "tokens": total_tokens,
         "durationMs": span_duration_ms,
+        "executionReport": execution_report,
     })
 
     return SubAgentResult(
         ok=ok,
-        content=last_content or "",
+        content=content,
         tool_calls=all_tool_calls,
         tokens=total_tokens,
         errors=all_errors,
+        needs_continuation=needs_continuation,
+        execution_report=execution_report,
     )
+
+
+def _build_execution_report(
+    all_tool_calls: list[dict[str, Any]],
+    agent_name: str,
+    workflow_id: str | None,
+    ok: bool,
+    needs_continuation: bool,
+    all_errors: list[str],
+) -> dict[str, Any]:
+    """从工具调用结果中提取结构化执行报告。
+
+    报告包含：成功操作列表、失败操作列表、当前工作流状态快照。
+    主智能体可据此精确规划续传任务。
+    """
+    successes: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    workflow_state: dict[str, Any] = {}
+
+    for tc in all_tool_calls:
+        name = tc.get("name", "")
+        result = tc.get("result", {})
+        tool_ok = result.get("ok", True)
+
+        entry: dict[str, Any] = {"tool": name, "arguments": tc.get("arguments", {})}
+
+        if tool_ok:
+            entry["summary"] = result.get("summary", "")
+            # 提取 edit_workflow 的操作结果
+            if name == "edit_workflow":
+                data = result.get("data", {})
+                entry["operations"] = data.get("operations", 0)
+                entry["nodeCount"] = data.get("nodeCount", 0)
+                entry["edgeCount"] = data.get("edgeCount", 0)
+                # 更新工作流状态快照（以最新一次为准）
+                workflow_state = {
+                    "nodeCount": data.get("nodeCount", 0),
+                    "edgeCount": data.get("edgeCount", 0),
+                    "lint": data.get("lint", {}),
+                }
+            successes.append(entry)
+        else:
+            entry["errors"] = result.get("errors", []) or [result.get("summary", "")]
+            failures.append(entry)
+
+        # 提取 skipped items
+        data = result.get("data", {})
+        if isinstance(data, dict) and data.get("skippedItems"):
+            for skip in data["skippedItems"]:
+                skipped.append({
+                    "tool": name,
+                    "type": skip.get("type", ""),
+                    "reason": skip.get("reason", ""),
+                })
+
+    report: dict[str, Any] = {
+        "agentName": agent_name,
+        "workflowId": workflow_id or "",
+        "ok": ok,
+        "needsContinuation": needs_continuation,
+        "successCount": len(successes),
+        "failureCount": len(failures),
+        "skippedCount": len(skipped),
+        "successes": successes,
+        "failures": failures,
+        "skipped": skipped,
+        "workflowState": workflow_state,
+        "errors": all_errors,
+    }
+    return report
+
+
+def _build_continuation_hint(report: dict[str, Any], max_steps: int) -> str:
+    """基于结构化执行报告构建精确续传提示。
+
+    告诉主智能体：哪些步骤成功了、哪些失败了、当前工作流什么状态、下一步该做什么。
+    """
+    lines = [f"\n\n[部分完成] 子智能体步数（{max_steps}）已耗尽，以下是执行报告："]
+
+    successes = report.get("successes", [])
+    failures = report.get("failures", [])
+    skipped = report.get("skipped", [])
+    state = report.get("workflowState", {})
+
+    # 当前状态
+    if state:
+        lines.append(f"\n当前工作流状态：{state.get('nodeCount', 0)} 个节点，{state.get('edgeCount', 0)} 条连线")
+        lint = state.get("lint", {})
+        if lint.get("hasIssues"):
+            orphans = lint.get("orphanBlocks", [])
+            dead_ends = lint.get("deadEndBlocks", [])
+            if orphans:
+                names = ", ".join(b.get("blockName") or b.get("blockId", "") for b in orphans)
+                lines.append(f"  ⚠ 无入边的节点：{names}")
+            if dead_ends:
+                names = ", ".join(b.get("blockName") or b.get("blockId", "") for b in dead_ends)
+                lines.append(f"  ⚠ 无出边的节点：{names}")
+
+    # 成功步骤
+    if successes:
+        lines.append(f"\n已成功的操作（{len(successes)} 个）：")
+        for s in successes:
+            tool = s.get("tool", "")
+            summary = s.get("summary", "")[:100]
+            if tool == "edit_workflow":
+                lines.append(f"  ✓ {tool}: {s.get('operations', 0)} 个操作，{s.get('nodeCount', 0)} 节点/{s.get('edgeCount', 0)} 连线")
+            else:
+                lines.append(f"  ✓ {tool}: {summary}")
+
+    # 失败步骤
+    if failures:
+        lines.append(f"\n失败的操作（{len(failures)} 个）：")
+        for f in failures:
+            err_msgs = "; ".join(f.get("errors", []))[:100]
+            lines.append(f"  ✗ {f.get('tool', '')}: {err_msgs}")
+
+    # 被跳过的项
+    if skipped:
+        lines.append(f"\n被跳过的操作（{len(skipped)} 个）：")
+        for s in skipped:
+            lines.append(f"  ⊘ {s.get('tool', '')}: {s.get('reason', '')[:100]}")
+
+    lines.append("\n请根据以上报告，重新委派 workflow 子智能体继续完成剩余工作。")
+    lines.append("续传任务描述应包含：1) 已完成的操作摘要 2) 需要修复/继续的具体操作 3) 当前工作流状态")
+
+    return "\n".join(lines)
+
+
+async def _auto_validate_workflow(
+    tool_registry: AgentToolRegistry,
+    workflow_id: str | None,
+    session: AsyncSession | None,
+) -> dict[str, Any] | None:
+    """自动调用 edit_workflow 的 validate 操作校验 DAG。
+
+    只在 workflow 子智能体完成编辑后调用，结果合并到执行报告中。
+    """
+    if not workflow_id:
+        return None
+
+    try:
+        result = await tool_registry.execute("edit_workflow", {
+            "workflowId": workflow_id,
+            "operations": [{"operation_type": "validate", "block_id": "validate"}],
+        }, session=session)
+        data = result.data or {}
+        dag_errors = data.get("dagValidationErrors", [])
+        lint = data.get("lint", {})
+        issues: list[str] = []
+        for err in dag_errors:
+            if isinstance(err, dict):
+                issues.append(err.get("error", str(err)))
+            else:
+                issues.append(str(err))
+        if lint.get("hasIssues"):
+            for key in ("orphanBlocks", "deadEndBlocks", "danglingEdges", "invalidReferences"):
+                items = lint.get(key, [])
+                if items:
+                    names = ", ".join(
+                        (b.get("blockName") or b.get("blockId") if isinstance(b, dict) else str(b))
+                        for b in items
+                    )
+                    issues.append(f"lint.{key}: {names}")
+        return {
+            "ok": result.ok and not dag_errors and not lint.get("hasIssues"),
+            "issues": issues,
+            "lint": lint,
+        }
+    except Exception as exc:
+        logger.warning("Auto-validate failed: %s", exc)
+        return {"ok": False, "issues": [f"validate 调用失败: {exc}"], "lint": {}}
 
 
 def _build_subagent_tools(

@@ -70,6 +70,18 @@ async def _execute_with_streaming(
             k, v = part.split("=", 1)
             variables[k.strip()] = v.strip()
 
+    # 用 start 节点 config 中保存的 defaultValue 覆盖 variables
+    # 优先级：defaultValue > raw text 解析结果
+    for node in workflow.get("nodes", []):
+        if node.get("type") in ("start", "webhook"):
+            sv = (node.get("config") or {}).get("variables", [])
+            if isinstance(sv, list):
+                for item in sv:
+                    if isinstance(item, dict) and item.get("id"):
+                        vid = str(item["id"])
+                        dv = item.get("defaultValue", "")
+                        if dv not in (None, ""):
+                            variables[vid] = dv
     plan = build_runnable_plan(workflow, target_node_id)
     registry = create_default_node_registry()
     step_outputs: dict[str, object] = {}

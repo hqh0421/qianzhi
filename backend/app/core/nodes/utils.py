@@ -260,6 +260,15 @@ def _evaluate_if_else_cases(
             continue
         if _evaluate_dify_conditions(conditions, case.get("logical_operator"), user_input, step_outputs, variables):
             return case_id
+
+    # ELSE 回退：优先使用 _targetBranches 最后一个分支 ID，否则用 "false"
+    target_branches = config.get("_targetBranches")
+    if isinstance(target_branches, list) and target_branches:
+        last_branch = target_branches[-1]
+        if isinstance(last_branch, dict):
+            else_id = str(last_branch.get("id") or "").strip()
+            if else_id:
+                return else_id
     return "false"
 
 

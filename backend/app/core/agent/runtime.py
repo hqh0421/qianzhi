@@ -30,6 +30,80 @@ logger = get_logger("agent.runtime")
 
 ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
 
+
+def _build_main_agent_continuation_hint(name: str, report: dict[str, Any]) -> str:
+    """为主智能体构建精确续传提示（基于子智能体的结构化执行报告）。
+
+    告诉主智能体：子智能体做了什么、做到哪了、什么失败了、当前工作流状态、续传建议。
+    """
+    lines = [f"\n\n[续传建议] 子智能体 {name} 的步数已耗尽但任务未完成。以下是详细执行报告："]
+
+    successes = report.get("successes", [])
+    failures = report.get("failures", [])
+    skipped = report.get("skipped", [])
+    state = report.get("workflowState", {})
+
+    # 当前工作流状态
+    if state:
+        node_count = state.get("nodeCount", 0)
+        edge_count = state.get("edgeCount", 0)
+        lines.append(f"\n当前工作流状态：{node_count} 个节点，{edge_count} 条连线")
+        lint = state.get("lint", {})
+        if lint.get("hasIssues"):
+            orphans = lint.get("orphanBlocks", [])
+            dead_ends = lint.get("deadEndBlocks", [])
+            dangling = lint.get("danglingEdges", [])
+            invalid_refs = lint.get("invalidReferences", [])
+            if orphans:
+                names = ", ".join(b.get("blockName") or b.get("blockId", "") for b in orphans)
+                lines.append(f"  ⚠ 无入边节点（孤儿）：{names}")
+            if dead_ends:
+                names = ", ".join(b.get("blockName") or b.get("blockId", "") for b in dead_ends)
+                lines.append(f"  ⚠ 无出边节点（死路）：{names}")
+            if dangling:
+                lines.append(f"  ⚠ 悬挂边：{len(dangling)} 条")
+            if invalid_refs:
+                lines.append(f"  ⚠ 无效引用：{len(invalid_refs)} 个")
+
+    # 成功操作
+    if successes:
+        lines.append(f"\n已完成的操作（{len(successes)} 个）：")
+        for s in successes:
+            tool = s.get("tool", "")
+            if tool == "edit_workflow":
+                lines.append(
+                    f"  ✓ edit_workflow: {s.get('operations', 0)} 个操作"
+                    f"，{s.get('nodeCount', 0)} 节点，{s.get('edgeCount', 0)} 连线"
+                )
+            elif tool == "rename_workflow":
+                lines.append(f"  ✓ rename_workflow: {s.get('summary', '')[:80]}")
+            else:
+                lines.append(f"  ✓ {tool}: {s.get('summary', '')[:80]}")
+
+    # 失败操作
+    if failures:
+        lines.append(f"\n失败的操作（{len(failures)} 个）：")
+        for f in failures:
+            err_str = "; ".join(f.get("errors", []))[:120]
+            lines.append(f"  ✗ {f.get('tool', '')}: {err_str}")
+
+    # 被跳过
+    if skipped:
+        lines.append(f"\n被跳过的操作（{len(skipped)} 个）：")
+        for s in skipped:
+            lines.append(f"  ⊘ {s.get('tool', '')}: {s.get('reason', '')[:120]}")
+
+    # 续传指令
+    lines.append("\n【续传指令】请重新委派 workflow 子智能体，在任务描述中明确：")
+    lines.append("1. 已完成的部分（避免重复操作）")
+    lines.append("2. 需要继续创建/修复的具体节点和连线")
+    lines.append("3. 如果存在孤儿节点或死路节点，请修复连线关系")
+    if state.get("lint", {}).get("hasIssues"):
+        lines.append("4. 使用 edit_workflow 的 connect 操作补全缺失的连线")
+
+    return "\n".join(lines)
+
+
 DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000
 CONTEXT_WINDOW_BY_MODEL_KEYWORD = [
     ("gpt-4.1", 1_047_576),
@@ -178,7 +252,7 @@ class AgentRuntime:
                     resume_state_id
                 )
 
-        registry = await load_agent_tool_registry(session=session)
+        registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
         subagent_registry = create_default_subagent_registry()
         # 收集所有子智能体内部使用的工具名（主智能体不直接暴露）
         subagent_internal_tools: set[str] = set()
@@ -383,16 +457,20 @@ class AgentRuntime:
                 ]
                 messages.append(assistant_msg)
 
-                # 执行每个 tool call
-                for tc in api_tool_calls[: request.max_steps - step]:
+                # 定义单个工具执行函数
+                async def execute_single_tool(tc: dict[str, Any]) -> tuple[AgentRuntimeToolCall, list[str]]:
+                    """执行单个工具并返回结果"""
                     # Abort 检查：每个工具执行前检测取消信号
                     if abort_signal and abort_signal.is_aborted:
-                        logger.info("AgentRuntime serial tool execution aborted")
-                        break
+                        logger.info("AgentRuntime tool execution aborted")
+                        return AgentRuntimeToolCall(name=tc["name"], arguments=tc["arguments"], result={}), ["Tool execution aborted"]
+
                     name = tc["name"]
                     arguments = tc["arguments"]
                     if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
                         arguments["workflowId"] = request.workflow_id
+                    if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                        arguments["workspaceId"] = request.workspace_id
 
                     logger.info(
                         "Agent runtime tool start: workflow=%s step=%d tool=%s argsChars=%d args=%s",
@@ -409,12 +487,23 @@ class AgentRuntime:
                         "tool": name,
                         "arguments": arguments,
                     })
+
                     # 子智能体调度：检测是否为子智能体工具
                     subagent_def = subagent_registry.get(name)
                     if subagent_def:
                         if abort_signal and abort_signal.is_aborted:
                             logger.info("AgentRuntime subagent call aborted")
-                            break
+                            return AgentRuntimeToolCall(name=name, arguments=arguments, result={}), ["Subagent call aborted"]
+
+                        # 提取可选的 max_steps 参数（允许主智能体动态调整步数）
+                        raw_max_steps = arguments.get("max_steps") or arguments.get("maxSteps")
+                        max_steps_override = None
+                        if raw_max_steps is not None:
+                            try:
+                                max_steps_override = max(1, min(50, int(raw_max_steps)))
+                            except (ValueError, TypeError):
+                                max_steps_override = None
+
                         sub_result = await run_subagent(
                             subagent_def,
                             arguments.get("task", ""),
@@ -425,10 +514,26 @@ class AgentRuntime:
                             session=session,
                             progress_callback=progress_callback,
                             abort_signal=abort_signal,
+                            max_steps_override=max_steps_override,
                         )
+                        # 构建精确续传提示（基于结构化执行报告）
+                        continuation_hint = ""
+                        report = sub_result.execution_report or {}
+                        if sub_result.needs_continuation:
+                            continuation_hint = _build_main_agent_continuation_hint(name, report)
+                        elif report.get("dagIssues"):
+                            issues = report["dagIssues"]
+                            continuation_hint = (
+                                f"\n\n[验证结果] 子智能体 {name} 已完成编辑，但 DAG 校验发现问题：\n"
+                                + "\n".join(f"- {issue}" for issue in issues[:5])
+                                + "\n请重新委派子智能体修复这些连线问题。"
+                            )
+
                         result_dict = {
                             "ok": sub_result.ok,
                             "summary": sub_result.content,
+                            "needsContinuation": sub_result.needs_continuation,
+                            "executionReport": report,
                             "data": {"toolCalls": sub_result.tool_calls},
                             "workflowDiff": {},
                             "errors": sub_result.errors,
@@ -439,8 +544,12 @@ class AgentRuntime:
                         from app.core.agent.tools.registry import AgentToolExecutionResult
                         result = AgentToolExecutionResult(
                             ok=sub_result.ok,
-                            summary=sub_result.content,
-                            data={"toolCalls": sub_result.tool_calls},
+                            summary=sub_result.content + continuation_hint,
+                            data={
+                                "toolCalls": sub_result.tool_calls,
+                                "needsContinuation": sub_result.needs_continuation,
+                                "executionReport": report,
+                            },
                             errors=sub_result.errors or None,
                         )
                     else:
@@ -449,6 +558,7 @@ class AgentRuntime:
                             arguments["dryRun"] = True
                         result = await registry.execute(name, arguments, session=session)
                         result_dict = result.to_dict()
+
                     log_fn = logger.info if result.ok else logger.warning
                     log_fn(
                         "Agent runtime tool done: workflow=%s step=%d tool=%s ok=%s summary=%s result=%s",
@@ -468,20 +578,70 @@ class AgentRuntime:
                         "summary": result.summary,
                         "errors": result.errors or [],
                     })
-                    all_tool_calls.append(AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict))
 
-                    # 将 tool 结果加入 messages（无论成功失败都回灌，让 LLM 自我修正）
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc["id"],
-                        "content": json.dumps(result_dict, ensure_ascii=False),
-                    })
-
+                    tool_call = AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict)
+                    errors = []
                     if not result.ok:
-                        all_errors.extend(result.errors or [result.summary])
+                        errors = result.errors or [result.summary]
+
+                    return tool_call, errors
+
+                # 限制并行工具执行数量
+                tool_calls_to_execute = api_tool_calls[: request.max_steps - step]
+                max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
+
+                if max_parallel > 1:
+                    # 并行执行
+                    logger.info(
+                        "Agent runtime executing %d tools in parallel (max=%d): workflow=%s step=%d",
+                        len(tool_calls_to_execute),
+                        max_parallel,
+                        request.workflow_id or "",
+                        step + 1,
+                    )
+                    semaphore = asyncio.Semaphore(max_parallel)
+
+                    async def execute_with_semaphore(tc: dict[str, Any]):
+                        async with semaphore:
+                            return await execute_single_tool(tc)
+
+                    # 并行执行所有工具
+                    results = await asyncio.gather(
+                        *[execute_with_semaphore(tc) for tc in tool_calls_to_execute],
+                        return_exceptions=False
+                    )
+
+                    # 处理结果
+                    for tc, (tool_call, errors) in zip(tool_calls_to_execute, results):
+                        all_tool_calls.append(tool_call)
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": json.dumps(tool_call.result, ensure_ascii=False),
+                        })
+                        if errors:
+                            all_errors.extend(errors)
+                else:
+                    # 顺序执行
+                    logger.info(
+                        "Agent runtime executing %d tools sequentially: workflow=%s step=%d",
+                        len(tool_calls_to_execute),
+                        request.workflow_id or "",
+                        step + 1,
+                    )
+                    for tc in tool_calls_to_execute:
+                        tool_call, errors = await execute_single_tool(tc)
+                        all_tool_calls.append(tool_call)
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": json.dumps(tool_call.result, ensure_ascii=False),
+                        })
+                        if errors:
+                            all_errors.extend(errors)
 
                 # 连续失败保护：如果本轮所有工具都失败，累计连续失败次数
-                step_ok = any(call.result.get("ok") for call in all_tool_calls[-len(api_tool_calls):])
+                step_ok = any(call.result.get("ok") for call in all_tool_calls[-len(tool_calls_to_execute):])
                 if step_ok:
                     consecutive_failures = 0
                 else:
