@@ -230,3 +230,47 @@ async def get_rerank_models():
         raise
     finally:
         await session.close()
+
+
+# ── 获取可用 Embedding 模型列表 ────────────────────────────────────────
+
+class EmbeddingModelItem(BaseModel):
+    id: str
+    name: str
+    provider: str
+    model: str
+    is_default: bool = False
+
+
+@router.get("/embedding-models")
+async def get_embedding_models():
+    """获取系统中已配置的 embedding 模型列表，并自动标记默认模型。"""
+    logger.info("GET /model/embedding-models")
+    session = session_factory.create_session()
+    try:
+        service = ModelConfigService(session)
+        configs = await service._repo.list_all()
+        embedding_configs = [c for c in configs if c.model_type == "embedding" and c.enabled]
+
+        models = [
+            EmbeddingModelItem(
+                id=c.id,
+                name=c.name or f"{c.provider_id}/{c.model}",
+                provider=c.provider_id,
+                model=c.model,
+                is_default=c.is_default,
+            )
+            for c in embedding_configs
+        ]
+
+        # 如果没有默认模型，自动选择第一个
+        if models and not any(m.is_default for m in models):
+            models[0].is_default = True
+
+        return {"models": models}
+    except Exception:
+        await session.rollback()
+        logger.exception("Get embedding models failed")
+        raise
+    finally:
+        await session.close()

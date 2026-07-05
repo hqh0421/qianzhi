@@ -424,50 +424,178 @@
   width: 100%;
 }
 .kdSettingsPage {
+  background: transparent;
+  border: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.kdSettingsTitle {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0;
+  color: #171717;
+  padding: 0 4px;
+}
+
+/* Settings Card */
+.kdSettingsCard {
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 24px;
+  border-radius: 14px;
+  overflow: hidden;
+  transition: border-color 0.15s;
 }
-.kdSettingsTitle { font-size: 16px; font-weight: 600; margin: 0 0 24px; color: #171717; }
-.kdSettingsSection {
-  padding-bottom: 24px; margin-bottom: 24px; border-bottom: 1px solid #f1f5f9;
+.kdSettingsCard:hover {
+  border-color: #d1d5db;
 }
-.kdSettingsSection:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
-.kdSettingsSection h4 { font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 16px; }
+.kdSettingsCardHeader {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kdSettingsCardHeader h4 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #171717;
+  margin: 0;
+}
+.kdSettingsCardDesc {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.kdSettingsCardBody {
+  padding: 20px 24px;
+}
+
+/* Field */
+.kdField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.kdField:last-child {
+  margin-bottom: 0;
+}
+.kdField label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #374151;
+}
+.kdField input,
+.kdField textarea {
+  padding: 10px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+  transition: all 0.15s;
+  background: #fafbfc;
+  font-family: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+.kdField input:focus,
+.kdField textarea:focus {
+  border-color: #4f46e5;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.08);
+}
+.kdField textarea {
+  resize: none;
+  line-height: 1.5;
+}
+
+/* Field Grid */
+.kdFieldGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.kdFieldGrid .kdField {
+  margin-bottom: 0;
+}
+
+/* Field Toggle Row */
+.kdFieldToggleRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.kdFieldToggleRow label {
+  margin: 0;
+}
+
+/* Input Stepper */
+.kdInputStepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kdInputStepper input {
+  flex: 1;
+}
+.kdInputStepperUnit {
+  font-size: 12px;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+/* Slider Labels */
+.kdSliderLabels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #9ca3af;
+  margin-top: 6px;
+}
 
 /* Method Cards (Dify Style) */
 .kdMethodCards {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .kdMethodCard {
   flex: 1;
   min-width: 140px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 2px solid #e5e7eb;
-  border-radius: 10px;
+  border-radius: 12px;
   background: #fff;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 0.2s;
   text-align: left;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
 }
 .kdMethodCard:hover {
   border-color: #c7d2fe;
   background: #fafafe;
+  transform: translateY(-1px);
 }
 .kdMethodCard.active {
   border-color: #4f46e5;
   background: #eef2ff;
+  box-shadow: 0 0 0 1px rgba(79, 70, 229, 0.1);
+}
+.kdMethodCardIcon {
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
 }
 .kdMethodCardTitle {
   font-size: 13px;
   font-weight: 600;
   color: #374151;
+  display: block;
 }
 .kdMethodCard.active .kdMethodCardTitle {
   color: #4f46e5;
@@ -475,6 +603,8 @@
 .kdMethodCardDesc {
   font-size: 11px;
   color: #9ca3af;
+  display: block;
+  margin-top: 2px;
 }
 .kdMethodCard.active .kdMethodCardDesc {
   color: #818cf8;
@@ -483,16 +613,25 @@
 /* Select */
 .kdSelect {
   width: 100%;
-  padding: 9px 12px;
+  padding: 10px 14px;
   border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: 10px;
+  font-size: 14px;
   outline: none;
-  background: #fff;
-  transition: border-color 0.15s;
+  background: #fafbfc;
+  transition: all 0.15s;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  padding-right: 36px;
 }
 .kdSelect:focus {
   border-color: #4f46e5;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.08);
 }
 
 /* Toggle Switch */
@@ -541,7 +680,6 @@
   align-items: center;
   gap: 12px;
 }
-/* Make sure kdSlider doesn't conflict with other page sliders */
 .kdSlider[type="range"] {
   flex: 1;
   -webkit-appearance: none;
@@ -566,10 +704,10 @@
   font-size: 13px;
   font-weight: 600;
   color: #4f46e5;
-  min-width: 40px;
-  text-align: right;
+  min-width: 42px;
+  text-align: center;
   font-variant-numeric: tabular-nums;
   background: #eef2ff;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
 }

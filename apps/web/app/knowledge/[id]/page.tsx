@@ -33,6 +33,9 @@ interface ModelItem {
 interface RerankModelItem {
   id: string; name: string; provider: string; model: string; is_default: boolean;
 }
+interface EmbeddingModelItem {
+  id: string; name: string; provider: string; model: string; is_default: boolean;
+}
 
 // 内容类型配置（对标 RAGFlow 10 种版面类型）
 const CONTENT_TYPE_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
@@ -115,7 +118,7 @@ export default function KnowledgeDetailPage() {
   const [reindexResult, setReindexResult] = useState<{ ok: boolean; reindexed?: number; total?: number; errors?: Array<{ doc_id: string; error: string }>; message?: string } | null>(null)
 
   // 设置页状态
-  const [embeddingModels, setEmbeddingModels] = useState<ModelItem[]>([])
+  const [embeddingModels, setEmbeddingModels] = useState<EmbeddingModelItem[]>([])
   const [rerankModels, setRerankModels] = useState<RerankModelItem[]>([])
   // 检索配置（可编辑）
   const [retrievalMethod, setRetrievalMethod] = useState('hybrid_search')
@@ -126,6 +129,8 @@ export default function KnowledgeDetailPage() {
   const [retrievalRerankModelId, setRetrievalRerankModelId] = useState('')
   const [retrievalVectorWeight, setRetrievalVectorWeight] = useState(0.7)
   const [retrievalKeywordWeight, setRetrievalKeywordWeight] = useState(0.3)
+  // 嵌入模型
+  const [embeddingModelId, setEmbeddingModelId] = useState('')
 
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description);
@@ -364,13 +369,15 @@ export default function KnowledgeDetailPage() {
   // 加载模型目录
   async function loadModelCatalog() {
     try {
-      const r = await fetch('/api/v1/model/catalog')
+      const r = await fetch('/api/v1/model/embedding-models')
       if (r.ok) {
         const d = await r.json()
-        const models: ModelItem[] = (d.catalog?.models || []).filter(
-          (m: ModelItem) => m.model_type === 'embedding'
-        )
-        setEmbeddingModels(models)
+        setEmbeddingModels(d.models || [])
+        // 自动选择默认模型
+        const defaultModel = (d.models || []).find((m: EmbeddingModelItem) => m.is_default)
+        if (defaultModel) {
+          setEmbeddingModelId(defaultModel.id)
+        }
       }
     } catch {}
   }
@@ -598,62 +605,82 @@ export default function KnowledgeDetailPage() {
               <h3 className="kdSettingsTitle">知识库设置</h3>
 
               {/* 基本信息 */}
-              <div className="kdSettingsSection">
-                <h4>基本信息</h4>
-                <div className="kdField"><label>名称</label><input value={kbName} onChange={e => setKbName(e.target.value)} /></div>
-                <div className="kdField"><label>描述</label><textarea value={kbDesc} onChange={e => setKbDesc(e.target.value)} rows={3} style={{ resize: 'none' }} /></div>
+              <div className="kdSettingsCard">
+                <div className="kdSettingsCardHeader">
+                  <h4>基本信息</h4>
+                  <span className="kdSettingsCardDesc">知识库的名称和描述</span>
+                </div>
+                <div className="kdSettingsCardBody">
+                  <div className="kdField"><label>名称</label><input value={kbName} onChange={e => setKbName(e.target.value)} placeholder="输入知识库名称" /></div>
+                  <div className="kdField"><label>描述</label><textarea value={kbDesc} onChange={e => setKbDesc(e.target.value)} rows={3} placeholder="输入知识库描述" /></div>
+                </div>
               </div>
 
-              {/* 模型配置（对标 Dify） */}
-              <div className="kdSettingsSection">
-                <h4>模型配置</h4>
-                <div className="kdField">
-                  <label>嵌入模型</label>
-                  <select
-                    className="kdSelect"
-                    value={kb.embedding_model || ''}
-                    onChange={(e) => {
-                      const model = e.target.value
-                      const provider = embeddingModels.find(m => m.model === model)?.provider_id || ''
-                      setKb({ ...kb, embedding_model: model, embedding_provider: provider })
-                    }}
-                  >
-                    <option value="">未选择</option>
-                    {embeddingModels.map(m => (
-                      <option key={m.model} value={m.model}>
-                        {m.name || `${m.provider_id}/${m.model}`}
-                      </option>
-                    ))}
-                  </select>
+              {/* 模型配置 */}
+              <div className="kdSettingsCard">
+                <div className="kdSettingsCardHeader">
+                  <h4>模型配置</h4>
+                  <span className="kdSettingsCardDesc">选择嵌入模型和索引技术</span>
                 </div>
-                <div className="kdField">
-                  <label>索引技术</label>
-                  <div className="kdMethodCards">
-                    <button
-                      className={`kdMethodCard ${kb.indexing_technique === 'high_quality' ? 'active' : ''}`}
-                      onClick={() => setKb({ ...kb, indexing_technique: 'high_quality' })}
+                <div className="kdSettingsCardBody">
+                  <div className="kdField">
+                    <label>嵌入模型</label>
+                    <select
+                      className="kdSelect"
+                      value={embeddingModelId}
+                      onChange={e => {
+                        const id = e.target.value
+                        setEmbeddingModelId(id)
+                        const m = embeddingModels.find(m => m.id === id)
+                        if (m) setKb({ ...kb, embedding_model: m.model, embedding_provider: m.provider })
+                      }}
                     >
-                      <span className="kdMethodCardTitle">高质量</span>
-                      <span className="kdMethodCardDesc">使用嵌入模型进行语义检索</span>
-                    </button>
-                    <button
-                      className={`kdMethodCard ${kb.indexing_technique === 'economy' ? 'active' : ''}`}
-                      onClick={() => setKb({ ...kb, indexing_technique: 'economy' })}
-                    >
-                      <span className="kdMethodCardTitle">经济</span>
-                      <span className="kdMethodCardDesc">使用关键词索引，节省成本</span>
-                    </button>
+                      {embeddingModels.length === 0 ? (
+                        <option value="">暂无可用模型</option>
+                      ) : (
+                        embeddingModels.map(m => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} {m.is_default ? '(默认)' : ''}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <div className="kdField">
+                    <label>索引技术</label>
+                    <div className="kdMethodCards">
+                      <button
+                        className={`kdMethodCard ${kb.indexing_technique === 'high_quality' ? 'active' : ''}`}
+                        onClick={() => setKb({ ...kb, indexing_technique: 'high_quality' })}
+                      >
+                        <span className="kdMethodCardIcon">🧠</span>
+                        <div>
+                          <span className="kdMethodCardTitle">高质量</span>
+                          <span className="kdMethodCardDesc">使用嵌入模型进行语义检索</span>
+                        </div>
+                      </button>
+                      <button
+                        className={`kdMethodCard ${kb.indexing_technique === 'economy' ? 'active' : ''}`}
+                        onClick={() => setKb({ ...kb, indexing_technique: 'economy' })}
+                      >
+                        <span className="kdMethodCardIcon">⚡</span>
+                        <div>
+                          <span className="kdMethodCardTitle">经济</span>
+                          <span className="kdMethodCardDesc">使用关键词索引，节省成本</span>
+                        </div>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* 分段配置（对标 RAGFlow parser_config） */}
-              <div className="kdSettingsSection">
-                <h4>分段配置</h4>
-                <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 16 }}>
-                  配置文档切分规则，影响上传文档的分段大小。修改后对新上传的文档生效。
-                </p>
-                <div className="kdFieldGrid">
+              {/* 分段配置 */}
+              <div className="kdSettingsCard">
+                <div className="kdSettingsCardHeader">
+                  <h4>分段配置</h4>
+                  <span className="kdSettingsCardDesc">配置文档切分规则，修改后对新上传的文档生效</span>
+                </div>
+                <div className="kdSettingsCardBody">
                   <div className="kdField">
                     <label>分段模式</label>
                     <select
@@ -665,92 +692,103 @@ export default function KnowledgeDetailPage() {
                       <option value="custom">自定义</option>
                     </select>
                   </div>
-                  <div className="kdField">
-                    <label>分段标识符</label>
-                    <input
-                      value={processRule.rules.separator || '\n'}
-                      onChange={(e) => setProcessRule(p => ({
-                        ...p,
-                        rules: { ...p.rules, separator: e.target.value },
-                      }))}
-                      placeholder="如 \n\n 表示空行分段"
-                    />
+                  <div className="kdFieldGrid">
+                    <div className="kdField">
+                      <label>分段标识符</label>
+                      <input
+                        value={processRule.rules.separator || '\n'}
+                        onChange={(e) => setProcessRule(p => ({
+                          ...p,
+                          rules: { ...p.rules, separator: e.target.value },
+                        }))}
+                        placeholder="如 \n\n 表示空行分段"
+                      />
+                    </div>
+                    <div className="kdField">
+                      <label>分段最大长度</label>
+                      <div className="kdInputStepper">
+                        <input
+                          type="number"
+                          min={100} max={10000} step={100}
+                          value={processRule.rules.chunk_token_num || 1500}
+                          onChange={(e) => setProcessRule(p => ({
+                            ...p,
+                            rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
+                          }))}
+                        />
+                        <span className="kdInputStepperUnit">字符</span>
+                      </div>
+                    </div>
+                    <div className="kdField">
+                      <label>分段重叠长度</label>
+                      <div className="kdInputStepper">
+                        <input
+                          type="number"
+                          min={0} max={1000} step={10}
+                          value={processRule.rules.chunk_overlap || 100}
+                          onChange={(e) => setProcessRule(p => ({
+                            ...p,
+                            rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
+                          }))}
+                        />
+                        <span className="kdInputStepperUnit">字符</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="kdField">
-                    <label>分段最大长度（字符）</label>
-                    <input
-                      type="number"
-                      min={100}
-                      max={10000}
-                      step={100}
-                      value={processRule.rules.chunk_token_num || 1500}
-                      onChange={(e) => setProcessRule(p => ({
-                        ...p,
-                        rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
-                      }))}
-                    />
-                  </div>
-                  <div className="kdField">
-                    <label>分段重叠长度（字符）</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000}
-                      step={10}
-                      value={processRule.rules.chunk_overlap || 100}
-                      onChange={(e) => setProcessRule(p => ({
-                        ...p,
-                        rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
-                      }))}
-                    />
-                  </div>
-                </div>
-                <div style={{ marginTop: 12 }}>
                   <button
                     className="kdBtn kdBtnPrimary"
                     onClick={saveProcessRule}
                     disabled={savingRule}
+                    style={{ marginTop: 16 }}
                   >
                     {savingRule ? '保存中...' : '保存分段配置'}
                   </button>
                 </div>
               </div>
 
-              {/* 检索配置（对标 Dify retrieval-param-config） */}
-              <div className="kdSettingsSection">
-                <h4>检索配置</h4>
-                <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 16 }}>
-                  配置默认的检索参数，可在召回测试页面临时修改。
-                </p>
-
-                <div className="kdField">
-                  <label>默认检索方法</label>
-                  <div className="kdMethodCards">
-                    <button
-                      className={`kdMethodCard ${retrievalMethod === 'semantic_search' ? 'active' : ''}`}
-                      onClick={() => setRetrievalMethod('semantic_search')}
-                    >
-                      <span className="kdMethodCardTitle">语义检索</span>
-                      <span className="kdMethodCardDesc">基于向量相似度</span>
-                    </button>
-                    <button
-                      className={`kdMethodCard ${retrievalMethod === 'full_text_search' ? 'active' : ''}`}
-                      onClick={() => setRetrievalMethod('full_text_search')}
-                    >
-                      <span className="kdMethodCardTitle">全文检索</span>
-                      <span className="kdMethodCardDesc">基于关键词匹配</span>
-                    </button>
-                    <button
-                      className={`kdMethodCard ${retrievalMethod === 'hybrid_search' ? 'active' : ''}`}
-                      onClick={() => setRetrievalMethod('hybrid_search')}
-                    >
-                      <span className="kdMethodCardTitle">混合检索</span>
-                      <span className="kdMethodCardDesc">语义 + 关键词，推荐</span>
-                    </button>
-                  </div>
+              {/* 检索配置 */}
+              <div className="kdSettingsCard">
+                <div className="kdSettingsCardHeader">
+                  <h4>检索配置</h4>
+                  <span className="kdSettingsCardDesc">配置默认检索参数，可在召回测试页面临时修改</span>
                 </div>
+                <div className="kdSettingsCardBody">
+                  <div className="kdField">
+                    <label>默认检索方法</label>
+                    <div className="kdMethodCards">
+                      <button
+                        className={`kdMethodCard ${retrievalMethod === 'semantic_search' ? 'active' : ''}`}
+                        onClick={() => setRetrievalMethod('semantic_search')}
+                      >
+                        <span className="kdMethodCardIcon">🔍</span>
+                        <div>
+                          <span className="kdMethodCardTitle">语义检索</span>
+                          <span className="kdMethodCardDesc">基于向量相似度</span>
+                        </div>
+                      </button>
+                      <button
+                        className={`kdMethodCard ${retrievalMethod === 'full_text_search' ? 'active' : ''}`}
+                        onClick={() => setRetrievalMethod('full_text_search')}
+                      >
+                        <span className="kdMethodCardIcon">📝</span>
+                        <div>
+                          <span className="kdMethodCardTitle">全文检索</span>
+                          <span className="kdMethodCardDesc">基于关键词匹配</span>
+                        </div>
+                      </button>
+                      <button
+                        className={`kdMethodCard ${retrievalMethod === 'hybrid_search' ? 'active' : ''}`}
+                        onClick={() => setRetrievalMethod('hybrid_search')}
+                      >
+                        <span className="kdMethodCardIcon">🧬</span>
+                        <div>
+                          <span className="kdMethodCardTitle">混合检索</span>
+                          <span className="kdMethodCardDesc">语义 + 关键词，推荐</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
 
-                <div className="kdFieldGrid">
                   <div className="kdField">
                     <label>Top K</label>
                     <div className="kdSliderRow">
@@ -764,6 +802,7 @@ export default function KnowledgeDetailPage() {
                       <span className="kdSliderValue">{retrievalTopK}</span>
                     </div>
                   </div>
+
                   <div className="kdField">
                     <label>向量相似度权重</label>
                     <div className="kdSliderRow">
@@ -780,82 +819,83 @@ export default function KnowledgeDetailPage() {
                       />
                       <span className="kdSliderValue">{retrievalVectorWeight.toFixed(2)}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9ca3af', marginTop: 2 }}>
+                    <div className="kdSliderLabels">
                       <span>vector {retrievalVectorWeight.toFixed(2)}</span>
                       <span>full-text {retrievalKeywordWeight.toFixed(2)}</span>
                     </div>
                   </div>
-                </div>
 
-                <div className="kdFieldGrid">
-                  <div className="kdField">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <label style={{ margin: 0 }}>分数阈值</label>
-                      <label className="kdToggleSwitch">
-                        <input
-                          type="checkbox"
-                          checked={retrievalScoreThresholdEnabled}
-                          onChange={e => setRetrievalScoreThresholdEnabled(e.target.checked)}
-                        />
-                        <span className="kdToggleSlider"></span>
-                      </label>
-                    </div>
-                    {retrievalScoreThresholdEnabled && (
-                      <div className="kdSliderRow">
-                        <input
-                          type="range"
-                          className="kdSlider"
-                          min={0} max={1} step={0.01}
-                          value={retrievalScoreThreshold}
-                          onChange={e => setRetrievalScoreThreshold(Number(e.target.value))}
-                        />
-                        <span className="kdSliderValue">{retrievalScoreThreshold.toFixed(2)}</span>
+                  <div className="kdFieldGrid">
+                    <div className="kdField">
+                      <div className="kdFieldToggleRow">
+                        <label>分数阈值</label>
+                        <label className="kdToggleSwitch">
+                          <input
+                            type="checkbox"
+                            checked={retrievalScoreThresholdEnabled}
+                            onChange={e => setRetrievalScoreThresholdEnabled(e.target.checked)}
+                          />
+                          <span className="kdToggleSlider"></span>
+                        </label>
                       </div>
-                    )}
-                  </div>
-                  <div className="kdField">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <label style={{ margin: 0 }}>Rerank 模型</label>
-                      <label className="kdToggleSwitch">
-                        <input
-                          type="checkbox"
-                          checked={retrievalRerankEnabled}
-                          onChange={e => setRetrievalRerankEnabled(e.target.checked)}
-                        />
-                        <span className="kdToggleSlider"></span>
-                      </label>
+                      {retrievalScoreThresholdEnabled && (
+                        <div className="kdSliderRow">
+                          <input
+                            type="range"
+                            className="kdSlider"
+                            min={0} max={1} step={0.01}
+                            value={retrievalScoreThreshold}
+                            onChange={e => setRetrievalScoreThreshold(Number(e.target.value))}
+                          />
+                          <span className="kdSliderValue">{retrievalScoreThreshold.toFixed(2)}</span>
+                        </div>
+                      )}
                     </div>
-                    {retrievalRerankEnabled && (
-                      <select
-                        className="kdSelect"
-                        value={retrievalRerankModelId}
-                        onChange={e => setRetrievalRerankModelId(e.target.value)}
-                      >
-                        {rerankModels.length === 0 ? (
-                          <option value="">暂无可用模型</option>
-                        ) : (
-                          rerankModels.map(m => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} {m.is_default ? '(默认)' : ''}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    )}
+                    <div className="kdField">
+                      <div className="kdFieldToggleRow">
+                        <label>Rerank 模型</label>
+                        <label className="kdToggleSwitch">
+                          <input
+                            type="checkbox"
+                            checked={retrievalRerankEnabled}
+                            onChange={e => setRetrievalRerankEnabled(e.target.checked)}
+                          />
+                          <span className="kdToggleSlider"></span>
+                        </label>
+                      </div>
+                      {retrievalRerankEnabled && (
+                        <select
+                          className="kdSelect"
+                          value={retrievalRerankModelId}
+                          onChange={e => setRetrievalRerankModelId(e.target.value)}
+                        >
+                          {rerankModels.length === 0 ? (
+                            <option value="">暂无可用模型</option>
+                          ) : (
+                            rerankModels.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} {m.is_default ? '(默认)' : ''}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
 
               {/* 索引维护 */}
-              <div className="kdSettingsSection">
-                <h4>索引维护</h4>
-                <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
-                  如果召回测试中显示的文件名不正确，可以重新索引文档以更新向量元数据。
-                </p>
-                <button className="kdBtn kdBtnOutline" onClick={reindexAll} disabled={reindexing}>
-                  {reindexing ? '重新索引中...' : '重新索引所有文档'}
-                </button>
-                {reindexResult && (
+              <div className="kdSettingsCard">
+                <div className="kdSettingsCardHeader">
+                  <h4>索引维护</h4>
+                  <span className="kdSettingsCardDesc">如果召回测试中显示的文件名不正确，可以重新索引文档</span>
+                </div>
+                <div className="kdSettingsCardBody">
+                  <button className="kdBtn kdBtnOutline" onClick={reindexAll} disabled={reindexing}>
+                    {reindexing ? '重新索引中...' : '重新索引所有文档'}
+                  </button>
+                  {reindexResult && (
                   <div style={{
                     marginTop: 12,
                     padding: 12,
