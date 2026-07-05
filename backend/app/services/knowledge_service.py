@@ -279,12 +279,32 @@ class KnowledgeService:
             repo = KnowledgeRepository(session)
             return await repo.get_query_statistics(kb_id, workspace_id)
 
-    async def update_kb(self, kb_id: str, workspace_id: str, **kwargs) -> KnowledgeBase | None:
+    async def update_kb(self, kb_id: str, workspace_id: str, **kwargs) -> dict | None:
+        """更新知识库，返回 dict 而非 ORM 对象，避免 detached session 问题。"""
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             kb = await repo.update_kb(kb_id, workspace_id, **kwargs)
+            if not kb:
+                return None
+            # 在 commit 前只读取已加载的标量属性，不访问 server_default 字段
+            result = {
+                "id": kb.id,
+                "workspace_id": kb.workspace_id,
+                "name": kb.name,
+                "description": kb.description,
+                "embedding_model": kb.embedding_model,
+                "embedding_provider": kb.embedding_provider or "",
+                "embedding_dimension": kb.embedding_dimension,
+                "indexing_technique": kb.indexing_technique,
+                "retrieval_config": dict(kb.retrieval_config) if kb.retrieval_config else {},
+                "enabled": kb.enabled,
+                "created_at": "",
+                "updated_at": now.isoformat(),
+            }
             await session.commit()
-            return kb
+            return result
 
     async def delete_kb(self, kb_id: str, workspace_id: str) -> bool:
         async with session_factory.create_session() as session:

@@ -192,10 +192,19 @@ async def get_query_statistics(kb_id: str):
 
 @router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)
 async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
-    kb = await service.update_kb(kb_id, DEFAULT_WORKSPACE_ID, **req.model_dump(exclude_unset=True))
-    if not kb:
-        raise HTTPException(status_code=404, detail="Knowledge base not found")
-    return _kb_to_response(kb)
+    try:
+        logger.info("PATCH /knowledge-bases/%s body=%s", kb_id, req.model_dump(exclude_unset=True))
+        result = await service.update_kb(kb_id, DEFAULT_WORKSPACE_ID, **req.model_dump(exclude_unset=True))
+        if not result:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        # update_kb 已返回纯 dict，直接构造响应
+        result.setdefault("document_count", 0)
+        return KnowledgeBaseResponse(**result)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("PATCH /knowledge-bases/%s failed: %s", kb_id, str(e))
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.delete("/{kb_id}")
@@ -386,10 +395,18 @@ async def reindex_all_documents(kb_id: str):
     async def _do_reindex():
         reindexed = 0
         errors = []
+        from app.repositories.knowledge_repository import KnowledgeRepository
+
+        # 先把所有文档状态更新为 processing
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            for doc in docs:
+                await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID, "processing", "")
+            await session.commit()
+        logger.info("Reindex: updated %d docs to processing", len(docs))
+
         for doc in docs:
             try:
-                from app.repositories.knowledge_repository import KnowledgeRepository
-
                 async with session_factory.create_session() as session:
                     repo = KnowledgeRepository(session)
                     vector_ids = await repo.list_segment_vector_ids(doc.id, DEFAULT_WORKSPACE_ID)
@@ -404,9 +421,26 @@ async def reindex_all_documents(kb_id: str):
                     await service._index_document_from_object(kb, doc, object_name=doc.path)
                 elif doc.source_type == "manual" and doc.content:
                     await service._index_document(kb, doc, content=doc.content)
+
+                # 索引完成后显式更新状态为 completed
+                async with session_factory.create_session() as session:
+                    repo = KnowledgeRepository(session)
+                    await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID, "completed", "")
+                    await session.commit()
+
                 reindexed += 1
+                logger.info("Reindex: doc %s done (%d/%d)", doc.id, reindexed, len(docs))
             except Exception as exc:
+                logger.error("Reindex: doc %s failed: %s", doc.id, str(exc)[:200])
                 errors.append({"doc_id": doc.id, "error": str(exc)})
+                # 标记为 error 状态
+                try:
+                    async with session_factory.create_session() as session:
+                        repo = KnowledgeRepository(session)
+                        await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID, "error", str(exc)[:500])
+                        await session.commit()
+                except Exception:
+                    pass
 
         result = {"ok": len(errors) == 0, "reindexed": reindexed, "total": total, "errors": errors}
         logger.info("Reindex all done: %s", result)

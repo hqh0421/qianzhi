@@ -232,15 +232,7 @@ async def get_rerank_models():
         await session.close()
 
 
-# ── 获取可用 Embedding 模型列表 ────────────────────────────────────────
-
-class EmbeddingModelItem(BaseModel):
-    id: str
-    name: str
-    provider: str
-    model: str
-    is_default: bool = False
-
+# ── 获取可用 Embedding 模型列表 ──────────────────────────────────────────
 
 @router.get("/embedding-models")
 async def get_embedding_models():
@@ -250,10 +242,12 @@ async def get_embedding_models():
     try:
         service = ModelConfigService(session)
         configs = await service._repo.list_all()
-        embedding_configs = [c for c in configs if c.model_type == "embedding" and c.enabled]
+        # 兼容两种类型名称："embedding" 和 "text-embedding"
+        embedding_configs = [c for c in configs if (c.model_type == "embedding" or c.model_type == "text-embedding") and c.enabled]
+        logger.info("Found %d embedding configs: %s", len(embedding_configs), [(c.provider_id, c.model, c.model_type) for c in embedding_configs])
 
         models = [
-            EmbeddingModelItem(
+            RerankModelItem(
                 id=c.id,
                 name=c.name or f"{c.provider_id}/{c.model}",
                 provider=c.provider_id,
@@ -263,7 +257,6 @@ async def get_embedding_models():
             for c in embedding_configs
         ]
 
-        # 如果没有默认模型，自动选择第一个
         if models and not any(m.is_default for m in models):
             models[0].is_default = True
 
