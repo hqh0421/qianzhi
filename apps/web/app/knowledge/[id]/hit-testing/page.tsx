@@ -55,7 +55,6 @@ export default function HitTestingPage() {
 
   // Rerank 配置
   const [rerankingEnabled, setRerankingEnabled] = useState(false)
-  const [rerankingMode, setRerankingMode] = useState('weighted_score')
   const [rerankModelId, setRerankModelId] = useState('')
   const [rerankModels, setRerankModels] = useState<RerankModel[]>([])
   const [vectorWeight, setVectorWeight] = useState(0.7)
@@ -119,7 +118,6 @@ export default function HitTestingPage() {
         const defaultModel = models.find(m => m.is_default)
         if (defaultModel) {
           setRerankModelId(defaultModel.id)
-          setRerankingMode('reranking_model')
         }
       }
     } catch {}
@@ -139,9 +137,11 @@ export default function HitTestingPage() {
         score_threshold_enabled: scoreThresholdEnabled,
       }
       if (rerankingEnabled) {
+        // 根据是否有模型 ID 自动判断重排模式
+        const mode = rerankModelId ? 'reranking_model' : 'weighted_score'
         body.reranking_config = {
           reranking_enabled: true,
-          reranking_mode: rerankingMode,
+          reranking_mode: mode,
           vector_weight: vectorWeight,
           keyword_weight: keywordWeight,
           reranking_model_id: rerankModelId,
@@ -285,31 +285,22 @@ export default function HitTestingPage() {
                   {rerankingEnabled && (
                     <div className="htRerankConfig">
                       <div className="htFormField">
-                        <label>重排模式</label>
-                        <select value={rerankingMode} onChange={e => setRerankingMode(e.target.value)}>
-                          <option value="weighted_score">加权分数</option>
-                          <option value="reranking_model">重排模型</option>
+                        <label>选择模型</label>
+                        <select
+                          value={rerankModelId}
+                          onChange={e => setRerankModelId(e.target.value)}
+                        >
+                          {rerankModels.length === 0 ? (
+                            <option value="">暂无可用模型</option>
+                          ) : (
+                            rerankModels.map(m => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} {m.is_default ? '(默认)' : ''}
+                              </option>
+                            ))
+                          )}
                         </select>
                       </div>
-                      {rerankingMode === 'reranking_model' && (
-                        <div className="htFormField">
-                          <label>选择模型</label>
-                          <select
-                            value={rerankModelId}
-                            onChange={e => setRerankModelId(e.target.value)}
-                          >
-                            {rerankModels.length === 0 ? (
-                              <option value="">暂无可用模型</option>
-                            ) : (
-                              rerankModels.map(m => (
-                                <option key={m.id} value={m.id}>
-                                  {m.name} {m.is_default ? '(默认)' : ''}
-                                </option>
-                              ))
-                            )}
-                          </select>
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
