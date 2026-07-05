@@ -39,7 +39,7 @@ import { useExecutionStore } from '@/stores/execution'
 import { ChatView } from '@/components/workspace/chat-view'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
 import { AgentsModule } from '@/components/workspace/agents-module'
-import { IntegrationsModule } from '@/components/workspace/integrations-module'
+import { IntegrationsHub } from '@/components/workspace/integrations-hub'
 import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
 import { FloatingBlockPalette } from '@/components/workflow/floating-block-palette'
@@ -1215,7 +1215,7 @@ export default function HomePage() {
         />
       )}
 
-      {activeModule === 'integrations' && <IntegrationsModule />}
+      {activeModule === 'integrations' && <IntegrationsHub workspaceId="default" />}
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={agentRuns} />}
       <ToastContainer />
     </main>

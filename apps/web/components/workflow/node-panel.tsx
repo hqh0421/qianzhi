@@ -178,6 +178,21 @@ export function NodePanel({
             <InfoRow label="节点 ID" value={node.id} />
           </div>
 
+          {config.triggers?.enabled && (
+            <div className="nodePanelSection">
+              <h3>触发器</h3>
+              <div className="nodeForm">
+                <InfoRow label="模式" value={config.triggers.available.join(' / ')} />
+                <small style={{ color: '#94a3b8', fontSize: 12 }}>
+                  支持 {config.triggers.available.map((t) => {
+                    const labels: Record<string, string> = { chat: '对话', manual: '手动', api: 'API' }
+                    return labels[t] || t
+                  }).join('、')} 触发方式
+                </small>
+              </div>
+            </div>
+          )}
+
           <div className="nodePanelSection">
             <h3>配置</h3>
             <div className="nodeForm">
@@ -355,6 +370,110 @@ function ConfigField({
   )
 }
 
+/** 可用工具列表（对齐 Sim 的 tool-input，中文标签） */
+/**
+ * 平台实际注册的工具列表（与 backend ToolRegistryProvider 保持一致）。
+ * 参考 Sim 的 tool-input 组件：内置工具来自 block 注册表中 category === 'tools' 的 blocks。
+ * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
+ */
+const AVAILABLE_TOOLS = [
+  // 搜索与浏览
+  { name: 'web_search', label: '网络搜索', desc: '通过 DuckDuckGo 搜索网络内容', icon: '🔍', group: '搜索与浏览' },
+  { name: 'browser', label: '浏览器自动化', desc: '控制浏览器进行网页操作', icon: '🌐', group: '搜索与浏览' },
+  // 数据与请求
+  { name: 'http_request', label: 'HTTP 请求', desc: '发送自定义 HTTP 请求', icon: '🔗', group: '数据与请求' },
+  { name: 'knowledge_retrieval', label: '知识库检索', desc: '从知识库中检索相关内容', icon: '📚', group: '数据与请求' },
+  { name: 'knowledge_index', label: '知识库索引', desc: '向知识库中写入文档', icon: '📝', group: '数据与请求' },
+  // 文件操作
+  { name: 'file_read', label: '读取文件', desc: '读取项目 workspace 中的文件', icon: '📄', group: '文件操作' },
+  { name: 'file_write', label: '写入文件', desc: '向项目 workspace 写入文件', icon: '✏️', group: '文件操作' },
+  { name: 'file_list', label: '列出文件', desc: '列出目录中的文件', icon: '📋', group: '文件操作' },
+  { name: 'file_delete', label: '删除文件', desc: '删除项目 workspace 中的文件', icon: '🗑️', group: '文件操作' },
+  // 生成
+  { name: 'text_to_image', label: '文本生成图片', desc: '通过 Pollinations 生成图片', icon: '🎨', group: '生成' },
+  { name: 'tts', label: '文本转语音', desc: '通过 MiniMax TTS 将文本转为语音', icon: '🔊', group: '生成' },
+]
+
+function ToolSelector({ value, onChange }: { value?: unknown; onChange: (v: unknown) => void }) {
+  const selected: string[] = Array.isArray(value)
+    ? value.map((t: any) => (typeof t === 'string' ? t : t?.name)).filter(Boolean)
+    : []
+  const [expanded, setExpanded] = useState<string | null>(null)
+
+  const toggle = (toolName: string) => {
+    const next = selected.includes(toolName)
+      ? selected.filter((n) => n !== toolName)
+      : [...selected, toolName]
+    onChange(next.map((n) => ({ name: n })))
+  }
+
+  const groups = new Map<string, typeof AVAILABLE_TOOLS>()
+  for (const tool of AVAILABLE_TOOLS) {
+    const g = groups.get(tool.group) || []
+    g.push(tool)
+    groups.set(tool.group, g)
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {Array.from(groups.entries()).map(([group, tools]) => (
+        <div key={group}>
+          <div style={{ fontSize: 10, color: '#64748b', marginBottom: 4, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            {group}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {tools.map((tool) => {
+              const active = selected.includes(tool.name)
+              const isExpanded = expanded === tool.name
+              return (
+                <div key={tool.name}>
+                  <button
+                    type="button"
+                    onClick={() => toggle(tool.name)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      width: '100%',
+                      padding: '5px 8px',
+                      borderRadius: 6,
+                      border: `1px solid ${active ? '#6366f1' : 'transparent'}`,
+                      background: active ? '#6366f115' : 'transparent',
+                      color: active ? '#a5b4fc' : '#cbd5e1',
+                      fontSize: 12,
+                      cursor: 'pointer',
+                      transition: 'all 0.15s',
+                      textAlign: 'left',
+                    }}
+                    onMouseEnter={() => setExpanded(tool.name)}
+                    onMouseLeave={() => setExpanded(null)}
+                  >
+                    <span style={{ fontSize: 13, width: 18, textAlign: 'center', flexShrink: 0 }}>{tool.icon}</span>
+                    <span style={{ flex: 1 }}>{tool.label}</span>
+                    {active && (
+                      <span style={{ fontSize: 10, color: '#6366f1' }}>✓</span>
+                    )}
+                  </button>
+                  {isExpanded && (
+                    <div style={{ fontSize: 10, color: '#64748b', padding: '2px 8px 2px 32px' }}>
+                      {tool.desc}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {selected.length > 0 && (
+        <div style={{ fontSize: 10, color: '#6366f1', padding: '4px 0', borderTop: '1px solid #1e293b' }}>
+          已选 {selected.length} 个工具
+        </div>
+      )}
+    </div>
+  )
+}
+
 function KnowledgeBaseSelector({
   value,
   onChange,
@@ -502,6 +621,27 @@ function renderField(
     return <ConditionBuilderEditor value={toIfElseConfig(value)} onChange={onChange} />
   }
 
+  if (subBlock.type === 'tool-selector') {
+    return <ToolSelector value={value} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'tool-array') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <small style={{ color: '#94a3b8', fontSize: 11 }}>
+          JSON 数组格式，每项包含 name 和可选 params。例如：[&#123;"name":"search"&#125;, &#123;"name":"http_request","params":&#123;"method":"GET"&#125;&#125;]
+        </small>
+        <VarInput
+          onChange={onChange}
+          placeholder={subBlock.placeholder || '[{"name": "tool_name"}]'}
+          type="textarea"
+          value={typeof value === 'string' ? value : JSON.stringify(value ?? [], null, 2)}
+          rows={4}
+        />
+      </div>
+    )
+  }
+
   if (subBlock.type === 'textarea' || subBlock.type === 'code') {
     return (
       <VarInput
@@ -531,11 +671,13 @@ function VarInput({
   onChange,
   placeholder,
   type = 'text',
+  rows = 3,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder?: string
   type?: 'text' | 'textarea'
+  rows?: number
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [dropdownFilter, setDropdownFilter] = useState('')
@@ -722,7 +864,7 @@ function VarInput({
             }}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            rows={6}
+            rows={rows}
             value={draftValue}
           />
         ) : previewContent}

@@ -127,6 +127,82 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
 
 -- ------------------------------------------
+-- 动态工具 / Skills / MCP 注册表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS dynamic_tools (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(64)   NOT NULL DEFAULT 'default',
+    name            VARCHAR(128)  NOT NULL UNIQUE,
+    title           VARCHAR(200)  NOT NULL DEFAULT '',
+    description     TEXT          NOT NULL DEFAULT '',
+    category        VARCHAR(64)   NOT NULL DEFAULT 'integration',
+    service         VARCHAR(64)   NOT NULL DEFAULT 'dynamic',
+    tool_type       VARCHAR(32)   NOT NULL DEFAULT 'http',
+    input_schema    JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    config          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    auth_config     JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    exposed         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dynamic_tools_workspace_id ON dynamic_tools(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_dynamic_tools_enabled ON dynamic_tools(enabled, exposed);
+
+CREATE TABLE IF NOT EXISTS workspace_skills (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(64)   NOT NULL,
+    name            VARCHAR(128)  NOT NULL,
+    description     VARCHAR(500)  NOT NULL DEFAULT '',
+    content         TEXT          NOT NULL DEFAULT '',
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_skills_workspace_name UNIQUE (workspace_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_skills_workspace_id ON workspace_skills(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_skills_enabled ON workspace_skills(workspace_id, enabled);
+
+CREATE TABLE IF NOT EXISTS workspace_mcp_servers (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(64)   NOT NULL,
+    name            VARCHAR(128)  NOT NULL,
+    description     TEXT          NOT NULL DEFAULT '',
+    endpoint        VARCHAR(1000) NOT NULL DEFAULT '',
+    headers         JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_mcp_servers_workspace_name UNIQUE (workspace_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_servers_workspace_id ON workspace_mcp_servers(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_servers_enabled ON workspace_mcp_servers(workspace_id, enabled);
+
+CREATE TABLE IF NOT EXISTS workspace_mcp_tools (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    server_id       VARCHAR(64)   NOT NULL REFERENCES workspace_mcp_servers(id) ON DELETE CASCADE,
+    workspace_id    VARCHAR(64)   NOT NULL,
+    name            VARCHAR(128)  NOT NULL,
+    title           VARCHAR(200)  NOT NULL DEFAULT '',
+    description     TEXT          NOT NULL DEFAULT '',
+    tool_name       VARCHAR(128)  NOT NULL DEFAULT '',
+    input_schema    JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    config          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    exposed         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_mcp_tools_server_name UNIQUE (server_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_server_id ON workspace_mcp_tools(server_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_workspace_id ON workspace_mcp_tools(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_enabled ON workspace_mcp_tools(workspace_id, enabled, exposed);
+
+-- ------------------------------------------
 -- Agent/Copilot 工作流级会话表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (

@@ -12,9 +12,10 @@ from typing import Any
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.node_catalog import build_exposed_node_catalog, get_node_schema as build_node_schema_by_type
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.nodes import create_default_node_registry
-from app.core.nodes.catalog import get_node_definition, list_node_definitions
+from app.core.nodes.catalog import list_node_definitions
 from app.core.workflow import GraphPlanner
 from app.schemas.model import BaseSchema
 from app.services import workflow_service
@@ -189,13 +190,17 @@ async def _search_nodes(payload: dict[str, Any], session: AsyncSession | None) -
 
 async def _get_block_type_metadata(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
     block_type = payload["block_type"]
-    definition = get_node_definition(block_type)
+    registry = create_default_node_registry()
+    definition = build_node_schema_by_type(block_type, registry)
     if not definition:
-        available = [item.get("type") for item in list_node_definitions()]
+        available = [item.get("type") for item in build_exposed_node_catalog(registry)]
         return AgentToolExecutionResult(
             ok=False,
             summary=f"节点类型 {block_type} 不存在",
-            errors=[f"可用类型: {', '.join(str(t) for t in available)}"],
+            errors=[
+                f"可用类型: {', '.join(str(t) for t in available)}",
+                "节点元数据已统一走 node schema 构建链路，请确认传入的是标准节点类型。",
+            ],
         )
     return AgentToolExecutionResult(
         ok=True,

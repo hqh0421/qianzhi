@@ -9,6 +9,8 @@ from app.core.agent.tools.file_parser import register_file_parser_tools
 from app.core.agent.tools.knowledge import register_knowledge_tools
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.agent.tools.workflow import register_workflow_tools
+from app.services.workspace_mcp_service import WorkspaceMcpService
+from app.services.workspace_skill_service import WorkspaceSkillService
 
 
 def create_static_agent_tool_registry() -> AgentToolRegistry:
@@ -29,6 +31,20 @@ async def load_agent_tool_registry(
     registry = create_static_agent_tool_registry()
     if session is None:
         return registry
+
+    if workspace_id:
+        skill_service = WorkspaceSkillService(session)
+        skill_tool = skill_service.build_load_tool(
+            workspace_id,
+            await skill_service.list_skills(workspace_id, enabled_only=True),
+        )
+        if skill_tool:
+            registry.register(skill_tool)
+
+        mcp_service = WorkspaceMcpService(session)
+        for mcp_tool, mcp_server in await mcp_service.list_tools(workspace_id, enabled_only=True):
+            registry.register(mcp_service.build_tool_definition(mcp_tool, mcp_server))
+
     service = DynamicToolService(session)
     for tool in await service.list_tools(workspace_id=workspace_id, enabled_only=True):
         registry.register(service.build_tool_definition(tool))

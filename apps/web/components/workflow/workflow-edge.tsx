@@ -1,12 +1,12 @@
 'use client'
 
 /**
- * 自定义 React Flow 连线组件（参考 Sim workflow-edge.tsx 简化版）。
- * 带箭头的贝塞尔曲线。
+ * 自定义 React Flow 连线组件（Dify 同款）。
+ * 使用小曲率贝塞尔曲线，配合 ELK 布局减少交叉。
  */
 
 import { memo } from 'react'
-import { BaseEdge, getBezierPath, type EdgeProps } from 'reactflow'
+import { BaseEdge, getBezierPath, Position, type EdgeProps } from 'reactflow'
 
 function WorkflowEdgeComponent({
   id,
@@ -20,12 +20,13 @@ function WorkflowEdgeComponent({
   markerEnd,
 }: EdgeProps) {
   const [edgePath] = getBezierPath({
-    sourceX,
+    sourceX: sourceX - 8,
     sourceY,
-    sourcePosition,
-    targetX,
+    sourcePosition: sourcePosition || Position.Right,
+    targetX: targetX + 8,
     targetY,
-    targetPosition,
+    targetPosition: targetPosition || Position.Left,
+    curvature: 0.16,
   })
 
   return (

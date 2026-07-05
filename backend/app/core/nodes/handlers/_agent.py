@@ -77,8 +77,10 @@ class AgentNodeHandler:
         context: NodeExecutionContext,
         upstream: str,
     ) -> list[AgentRuntimeMessage]:
-        raw_messages = config.get("messages") or []
         messages: list[AgentRuntimeMessage] = []
+
+        # 1. 尝试读取 Sim 风格的 messages 数组
+        raw_messages = config.get("messages") or []
         if isinstance(raw_messages, list):
             for item in raw_messages:
                 if isinstance(item, dict):
@@ -94,6 +96,18 @@ class AgentNodeHandler:
                 )
             )
 
+        # 2. 兼容前端 instruction 字段（转为 system 消息）
+        instruction = config.get("instruction")
+        if instruction and not messages:
+            messages.insert(
+                0,
+                AgentRuntimeMessage(
+                    role="system",
+                    content=render_template(str(instruction), context.user_input, context.step_outputs, context.variables),
+                ),
+            )
+
+        # 3. 兼容 prompt 字段（插入为 system 消息）
         prompt = config.get("prompt")
         if prompt:
             messages.insert(

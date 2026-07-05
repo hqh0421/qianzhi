@@ -168,6 +168,15 @@ async def _generate_stream_events(
             if response.status != "succeeded":
                 error_message = (response.errors or [response.content or "工作流生成失败"])[0]
                 raise ValueError(error_message)
+
+            # 最终保存前执行一次 autolayout（ELK），保证 LLM 生成的工作流节点位置整洁
+            from app.core.workflow.autolayout import apply_autolayout_to_workflow
+            from app.services import workflow_service
+            workflow = await workflow_service.get_workflow_db(session, workflow_id)
+            if workflow:
+                workflow = apply_autolayout_to_workflow(workflow)
+                await workflow_service.save_workflow_db(session, workflow)
+
             await session.commit()
 
         copilot_task = asyncio.create_task(_run_copilot())

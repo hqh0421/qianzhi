@@ -301,7 +301,17 @@ class GraphPlanner:
                     case_id = str(item.get("case_id") or "").strip()
                     if case_id:
                         handles.add(case_id)
-        handles.add("false")
+        # 从 _targetBranches 获取分支 ID（优先，覆盖 cases）
+        target_branches = config.get("_targetBranches")
+        if isinstance(target_branches, list):
+            for branch in target_branches:
+                if isinstance(branch, dict):
+                    branch_id = str(branch.get("id") or "").strip()
+                    if branch_id:
+                        handles.add(branch_id)
+        # 兜底：如果没有从 _targetBranches 读到任何分支，至少加 false
+        if not handles:
+            handles.add("false")
         return handles
 
     def _walk_graph(

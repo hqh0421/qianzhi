@@ -57,6 +57,9 @@ def _strip_unknown_fields(model_cls: type[BaseModel], payload: dict[str, Any]) -
     而 BaseSchema 的 extra="forbid" 会直接拒绝。此函数根据 schema 的字段定义
     动态计算合法 key 集合（包含 alias），仅保留合法字段。
     """
+    if getattr(model_cls, "model_config", {}).get("extra") == "allow":
+        return dict(payload)
+
     valid_keys: set[str] = set()
     for field_name, field_info in model_cls.model_fields.items():
         valid_keys.add(field_name)

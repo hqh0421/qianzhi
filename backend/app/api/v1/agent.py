@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 
@@ -77,10 +77,10 @@ async def list_agents():
 
 
 @router.get("/tools", response_model=AgentToolListResponse)
-async def list_agent_tools():
+async def list_agent_tools(workspace_id: str | None = Query(default=None, alias="workspaceId")):
     session = session_factory.create_session()
     try:
-        registry = await load_agent_tool_registry(session=session)
+        registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
         return AgentToolListResponse(
             tools=[AgentToolSchema.model_validate(tool) for tool in build_exposed_tool_catalog(registry)]
         )
@@ -89,10 +89,10 @@ async def list_agent_tools():
 
 
 @router.get("/tools/categories")
-async def list_tool_categories():
+async def list_tool_categories(workspace_id: str | None = Query(default=None, alias="workspaceId")):
     session = session_factory.create_session()
     try:
-        registry = await load_agent_tool_registry(session=session)
+        registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
         categories: dict[str, list[dict]] = {}
         for tool in build_exposed_tool_catalog(registry):
             cat = str(tool.get("category") or "other")
@@ -109,7 +109,8 @@ async def invoke_agent_tool(tool_name: str, body: AgentToolExecuteRequest):
     logger.info("POST /agents/tools/%s/invoke", tool_name)
     session = session_factory.create_session()
     try:
-        registry = await load_agent_tool_registry(session=session)
+        workspace_id = body.payload.get("workspaceId") or body.payload.get("workspace_id")
+        registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
         result = await registry.execute(tool_name, body.payload, session=session)
         if result.ok and body.payload.get("dryRun") is not True:
             await session.commit()
@@ -138,8 +139,8 @@ async def batch_invoke_tools(body: BatchToolCallRequest):
     succeeded = 0
     failed = 0
     should_stop = False
+    registry_cache: dict[str | None, object] = {}
     try:
-        registry = await load_agent_tool_registry(session=session)
         for i, call in enumerate(body.calls):
             if should_stop:
                 results.append(AgentToolExecuteResponse(
@@ -150,6 +151,11 @@ async def batch_invoke_tools(body: BatchToolCallRequest):
                 ))
                 continue
             try:
+                workspace_id = call.payload.get("workspaceId") or call.payload.get("workspace_id")
+                registry = registry_cache.get(workspace_id)
+                if registry is None:
+                    registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
+                    registry_cache[workspace_id] = registry
                 result = await registry.execute(call.tool, call.payload, session=session)
                 if result.ok:
                     succeeded += 1
@@ -204,7 +210,7 @@ async def upsert_dynamic_tool(body: DynamicToolUpsertRequest):
     try:
         record = await DynamicToolService(session).save_tool(body.model_dump())
         await session.commit()
-        registry = await load_agent_tool_registry(session=session)
+        registry = await load_agent_tool_registry(session=session, workspace_id=record.workspace_id)
         catalog = build_exposed_tool_catalog(registry)
         tool = next((item for item in catalog if item.get("name") == record.name), None)
         if not tool:
@@ -334,15 +340,19 @@ async def resume_agent_runtime(body: AgentResumeRequest):
 
 
 @router.post("/chat", response_model=AgentChatWrapper)
-async def run_agent_chat(body: AgentChatRequest):
+async def run_agent_chat(
+    body: AgentChatRequest,
+    x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+):
     logger.info(
-        "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d",
+        "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d idempotencyKey=%s",
         body.surface,
         body.workflow_id or "-",
         body.workspace_id or "-",
         body.conversation_id or "-",
         len(body.attachments),
         len(body.resource_refs),
+        x_idempotency_key or "-",
     )
     config = None
     session = session_factory.create_session()
@@ -353,6 +363,7 @@ async def run_agent_chat(body: AgentChatRequest):
             session,
             body,
             model_config=config,
+            idempotency_key=x_idempotency_key,
         )
         if result.status == "succeeded":
             await session.commit()
@@ -374,18 +385,22 @@ async def run_agent_chat(body: AgentChatRequest):
 
 
 @router.post("/chat/stream")
-async def run_agent_chat_stream(body: AgentChatRequest):
+async def run_agent_chat_stream(
+    body: AgentChatRequest,
+    x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+):
     """Stream a generic agent chat response over SSE and persist the same turn."""
 
     async def event_stream():
         logger.info(
-            "POST /agents/chat/stream surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d",
+            "POST /agents/chat/stream surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d idempotencyKey=%s",
             body.surface,
             body.workflow_id or "-",
             body.workspace_id or "-",
             body.conversation_id or "-",
             len(body.attachments),
             len(body.resource_refs),
+            x_idempotency_key or "-",
         )
         session = session_factory.create_session()
         abort_signal = AbortSignal()
@@ -397,6 +412,7 @@ async def run_agent_chat_stream(body: AgentChatRequest):
                 body,
                 model_config=config,
                 abort_signal=abort_signal,
+                idempotency_key=x_idempotency_key,
             )
             if result.status == "succeeded":
                 await session.commit()

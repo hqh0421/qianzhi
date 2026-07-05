@@ -47,12 +47,12 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "start": {
         "type": "start",
         "name": "开始",
-        "description": "工作流入口，定义输入变量。",
+        "description": "统一工作流入口，支持对话、手动和 API 触发。",
         "category": "trigger",
         "nodeCategory": "blocks",
         "priority": "P0",
         "inputs": [],
-        "outputs": [_port("output", "输出")],
+        "outputs": [],
         "subBlocks": [
             _field(
                 "variables",
@@ -60,6 +60,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                 "variables",
                 default_value=[{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}],
                 required=True,
+                helper="定义工作流启动时需要用户填写的输入变量。每个变量会生成一个独立的输出端口，可通过 {{start.变量ID}} 引用。",
             )
         ],
     },
@@ -119,30 +120,53 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "agent": {
         "type": "agent",
         "name": "Agent",
-        "description": "自主规划并调用工具完成任务。",
+        "description": "自主规划并调用工具完成任务。支持多步推理、工具调用、记忆管理。",
         "category": "ai",
         "nodeCategory": "blocks",
         "priority": "P0",
+        "tools": {"access": []},
         "inputs": [_port("input", "输入")],
-        "outputs": [_port("output", "输出")],
+        "outputs": [],
         "subBlocks": [
-            _field("messages", "Messages", "messages", required=True),
-            _field("model", "模型", "input", placeholder="默认模型"),
-            _field("tools", "工具", "tool-array", default_value=[]),
+            _field("instruction", "系统提示词", "textarea", required=True, helper="定义 Agent 的角色、目标和约束。"),
+            _field("model", "模型", "input", placeholder="留空使用默认模型"),
+            _field("tools", "可用工具", "tool-array", default_value=[], helper="Agent 可调用的工具列表。"),
+            _field("maxSteps", "最大步数", "number", default_value=5, helper="Agent 最大工具调用步数。"),
+            _field(
+                "reasoningEffort",
+                "推理强度",
+                "select",
+                default_value="medium",
+                options=["minimal", "low", "medium", "high"],
+            ),
+            _field(
+                "verbosity",
+                "详细程度",
+                "select",
+                default_value="medium",
+                options=["low", "medium", "high"],
+            ),
+            _field(
+                "thinkingLevel",
+                "思考深度",
+                "select",
+                default_value="off",
+                options=["off", "minimal", "low", "medium", "high", "max"],
+            ),
             _field(
                 "memoryType",
-                "记忆",
+                "记忆模式",
                 "select",
                 default_value="none",
                 options=["none", "conversation", "sliding_window", "sliding_window_tokens"],
             ),
-            _field("conversationId", "Conversation ID", "input", placeholder="workflow:{workflowId}:default"),
-            _field("responseFormat", "Response Format", "json", placeholder='{"type":"object"}'),
-            _field("maxSteps", "最大工具步数", "number", default_value=5),
-            _field("reasoningEffort", "Reasoning Effort", "select", default_value="medium", options=["minimal", "medium", "high"]),
-            _field("verbosity", "Verbosity", "select", default_value="medium", options=["low", "medium", "high"]),
-            _field("thinkingLevel", "Thinking Level", "select", default_value="medium", options=["off", "medium", "high"]),
-            _field("previousInteractionId", "Previous Interaction ID", "input", placeholder="可选：串联上一轮 agent 交互"),
+            _field("conversationId", "会话 ID", "input", placeholder="workflow:{workflowId}:default"),
+            _field("slidingWindowSize", "窗口大小（消息数）", "number", placeholder="消息数量"),
+            _field("slidingWindowTokens", "窗口大小（Token 数）", "number", placeholder="Token 数量"),
+            _field("temperature", "温度", "number", default_value=0.3),
+            _field("maxTokens", "最大输出 Token", "number"),
+            _field("responseFormat", "输出格式（JSON Schema）", "json", placeholder='{"type":"object"}'),
+            _field("previousInteractionId", "上一轮交互 ID", "input", placeholder="可选：串联上一轮 agent 交互"),
         ],
     },
     "classifier": {
@@ -162,16 +186,20 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "condition": {
         "type": "condition",
         "name": "条件分支",
-        "description": "对齐 Dify IF_ELSE 的条件分支节点，按 case 顺序命中并落到 true/false 分支。",
-        "category": "logic",
+        "description": (
+            "核心工作流节点。根据布尔表达式或结构化条件对工作流进行分支。"
+            "输出：conditionResult (bool)、selectedPath (json)、selectedOption (string)。"
+        ),
+        "category": "blocks",
         "nodeCategory": "blocks",
         "priority": "P0",
+        "tools": {"access": []},
         "inputs": [_port("input", "输入")],
         "outputs": [_port("true", "True"), _port("false", "False")],
         "subBlocks": [
             _field(
                 "ifElseConfig",
-                "IF_ELSE 配置",
+                "条件配置",
                 "json",
                 default_value={
                     "_targetBranches": [{"id": "true", "name": "IF"}, {"id": "false", "name": "ELSE"}],
@@ -198,7 +226,7 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                     '"comparison_operator":"contains","value":"示例"}]}]}'
                 ),
                 helper=(
-                    "使用 Dify IF_ELSE 结构。根字段：_targetBranches、logical_operator、cases。"
+                    "配置 IF/ELSE IF/ELSE 条件分支。根字段：_targetBranches、logical_operator、cases。"
                     "条件项使用 variable_selector 数组和 comparison_operator，如 contains / is / > / empty。"
                 ),
                 required=True,
@@ -266,16 +294,20 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "code": {
         "type": "code",
         "name": "代码执行",
-        "description": "执行 JavaScript 或 Python 代码。",
-        "category": "core",
+        "description": (
+            "执行 JavaScript/Python 代码。无 import 的 JS 本地执行，有 import 或 Python 使用 E2B 沙箱。"
+            "输出：result (json)、stdout (string)。"
+        ),
+        "category": "blocks",
         "nodeCategory": "blocks",
         "priority": "P0",
+        "tools": {"access": []},
         "inputs": [_port("input", "输入")],
-        "outputs": [_port("output", "输出")],
+        "outputs": [_port("output", "输出"), _port("stdout", "Stdout")],
         "subBlocks": [
-            _field("code", "Code", "code", placeholder="return { result: input }", required=True),
-            _field("language", "Language", "dropdown", default_value="javascript", options=["javascript", "python"]),
-            _field("timeoutSeconds", "Timeout Seconds", "number", default_value=30),
+            _field("language", "语言", "dropdown", default_value="javascript", options=["javascript", "python"]),
+            _field("code", "代码", "code", placeholder="return { result: input }", required=True),
+            _field("timeoutSeconds", "超时时间（秒）", "number", default_value=30),
         ],
     },
     "variable": {
@@ -339,15 +371,19 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "api": {
         "type": "api",
         "name": "HTTP 请求",
-        "description": "发送 HTTP 请求到外部 API。",
-        "category": "integration",
+        "description": (
+            "连接任意外部 API。支持所有标准 HTTP 方法、自定义 Headers、Query Params、Body。"
+            "输出：data (json)、status (number)、headers (json)。"
+        ),
+        "category": "blocks",
         "nodeCategory": "tools",
         "priority": "P0",
+        "tools": {"access": ["http_request"]},
         "inputs": [_port("input", "输入")],
-        "outputs": [_port("output", "输出"), _port("status", "状态码")],
+        "outputs": [_port("output", "输出"), _port("status", "状态码"), _port("headers", "响应 Headers")],
         "subBlocks": [
-            _field("method", "方法", "select", default_value="GET", options=["GET", "POST", "PUT", "PATCH", "DELETE"]),
             _field("url", "URL", "input", placeholder="https://api.example.com/data", required=True),
+            _field("method", "方法", "select", default_value="GET", options=["GET", "POST", "PUT", "PATCH", "DELETE"]),
             _field("headers", "Headers", "textarea", placeholder='{"Content-Type": "application/json"}'),
             _field("params", "Query Params", "textarea", placeholder='{"key": "value"}'),
             _field("pathParams", "Path Params", "textarea", placeholder='{"id": "123"}'),
@@ -360,10 +396,10 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
             _field("authPassword", "密码", "input", placeholder="仅 Basic Auth 需要"),
             _field("saveTo", "保存变量", "input", placeholder="可选，保存响应到变量供后续节点引用"),
             _field("output", "输出内容", "select", default_value="fullResponse", options=["fullResponse", "selectedData", "none"]),
-            _field("timeout", "超时毫秒", "number", default_value=300000),
+            _field("timeout", "超时（毫秒）", "number", default_value=300000),
             _field("retries", "重试次数", "number", default_value=0),
-            _field("retryDelayMs", "重试延迟毫秒", "number", default_value=500),
-            _field("retryMaxDelayMs", "最大重试延迟毫秒", "number", default_value=30000),
+            _field("retryDelayMs", "重试延迟（毫秒）", "number", default_value=500),
+            _field("retryMaxDelayMs", "最大重试延迟（毫秒）", "number", default_value=30000),
             _field("retryNonIdempotent", "重试非幂等方法", "switch", default_value=False),
         ],
     },
