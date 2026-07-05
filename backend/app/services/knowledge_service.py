@@ -885,7 +885,7 @@ class KnowledgeService:
         hit_results = []
         for doc in documents:
             hit_results.append({
-                "segment_id": doc.metadata.get("segment_id", ""),
+                "segment_id": doc.metadata.get("segment_id") or doc.metadata.get("vector_id", ""),
                 "document_id": doc.metadata.get("document_id", ""),
                 "score": doc.metadata.get("score", 0.0),
                 "content_preview": doc.page_content[:200],
@@ -907,6 +907,20 @@ class KnowledgeService:
             )
             async with session_factory.create_session() as session:
                 session.add(query_record)
+
+                # 更新命中段落的 hit_count
+                segment_ids = [
+                    h["segment_id"] for h in hit_results if h.get("segment_id")
+                ]
+                if segment_ids:
+                    from sqlalchemy import update
+                    from app.models.knowledge import DocumentSegment
+                    await session.execute(
+                        update(DocumentSegment)
+                        .where(DocumentSegment.id.in_(segment_ids))
+                        .values(hit_count=DocumentSegment.hit_count + 1)
+                    )
+
                 await session.commit()
             logger.info("Recorded query log: %d hits for '%s'", len(hit_results), req.query[:50])
         except Exception as exc:

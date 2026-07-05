@@ -68,7 +68,7 @@ def _kb_to_response(kb, document_count: int = 0) -> KnowledgeBaseResponse:
     )
 
 
-def _doc_to_response(doc) -> KnowledgeDocumentResponse:
+def _doc_to_response(doc, hit_count: int = 0) -> KnowledgeDocumentResponse:
     return KnowledgeDocumentResponse(
         id=doc.id,
         knowledge_base_id=doc.knowledge_base_id,
@@ -80,6 +80,7 @@ def _doc_to_response(doc) -> KnowledgeDocumentResponse:
         token_count=doc.token_count,
         error_message=doc.error_message,
         enabled=doc.enabled,
+        hit_count=hit_count,
         created_at=_format_datetime(doc.created_at),
         updated_at=_format_datetime(doc.updated_at),
     )
@@ -276,8 +277,18 @@ async def list_documents(
     page_size: int = Query(20, ge=1, le=100),
 ):
     items, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID, page, page_size)
+
+    # 批量查询每个文档的 segment hit_count 总和
+    doc_ids = [doc.id for doc in items]
+    hit_counts: dict[str, int] = {}
+    if doc_ids:
+        from app.repositories.knowledge_repository import KnowledgeRepository
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            hit_counts = await repo.get_document_hit_counts(doc_ids, DEFAULT_WORKSPACE_ID)
+
     return KnowledgeDocumentListResponse(
-        items=[_doc_to_response(doc) for doc in items],
+        items=[_doc_to_response(doc, hit_count=hit_counts.get(doc.id, 0)) for doc in items],
         total=total,
         page=page,
         page_size=page_size,

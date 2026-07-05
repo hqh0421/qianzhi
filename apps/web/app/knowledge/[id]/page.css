@@ -435,3 +435,141 @@
 }
 .kdSettingsSection:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
 .kdSettingsSection h4 { font-size: 14px; font-weight: 600; color: #374151; margin: 0 0 16px; }
+
+/* Method Cards (Dify Style) */
+.kdMethodCards {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kdMethodCard {
+  flex: 1;
+  min-width: 140px;
+  padding: 12px 14px;
+  border: 2px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  transition: all 0.15s;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.kdMethodCard:hover {
+  border-color: #c7d2fe;
+  background: #fafafe;
+}
+.kdMethodCard.active {
+  border-color: #4f46e5;
+  background: #eef2ff;
+}
+.kdMethodCardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+}
+.kdMethodCard.active .kdMethodCardTitle {
+  color: #4f46e5;
+}
+.kdMethodCardDesc {
+  font-size: 11px;
+  color: #9ca3af;
+}
+.kdMethodCard.active .kdMethodCardDesc {
+  color: #818cf8;
+}
+
+/* Select */
+.kdSelect {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  font-size: 13px;
+  outline: none;
+  background: #fff;
+  transition: border-color 0.15s;
+}
+.kdSelect:focus {
+  border-color: #4f46e5;
+}
+
+/* Toggle Switch */
+.kdToggleSwitch {
+  position: relative;
+  display: inline-block;
+  width: 40px;
+  height: 22px;
+  cursor: pointer;
+}
+.kdToggleSwitch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.kdToggleSlider {
+  position: absolute;
+  cursor: pointer;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: #d1d5db;
+  transition: 0.3s;
+  border-radius: 22px;
+}
+.kdToggleSlider:before {
+  position: absolute;
+  content: "";
+  height: 18px;
+  width: 18px;
+  left: 2px;
+  bottom: 2px;
+  background-color: white;
+  transition: 0.3s;
+  border-radius: 50%;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+.kdToggleSwitch input:checked + .kdToggleSlider {
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+}
+.kdToggleSwitch input:checked + .kdToggleSlider:before {
+  transform: translateX(18px);
+}
+
+/* Slider */
+.kdSliderRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* Make sure kdSlider doesn't conflict with other page sliders */
+.kdSlider[type="range"] {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  background: #e5e7eb;
+  border-radius: 3px;
+  outline: none;
+}
+.kdSlider[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  cursor: pointer;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 4px rgba(79, 70, 229, 0.3);
+}
+.kdSliderValue {
+  font-size: 13px;
+  font-weight: 600;
+  color: #4f46e5;
+  min-width: 40px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  background: #eef2ff;
+  padding: 4px 8px;
+  border-radius: 6px;
+}

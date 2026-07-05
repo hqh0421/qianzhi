@@ -56,6 +56,8 @@ class CreateKnowledgeBaseRequest(BaseModel):
 class UpdateKnowledgeBaseRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
+    embedding_model: str | None = None
+    indexing_technique: str | None = None
     retrieval_config: dict | None = None
 
 
@@ -197,6 +199,7 @@ class KnowledgeDocumentResponse(BaseModel):
     error_message: str
     enabled: bool
     segment_count: int = 0
+    hit_count: int = 0
     created_at: str
     updated_at: str
 

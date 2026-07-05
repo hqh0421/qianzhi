@@ -116,6 +116,31 @@ class KnowledgeRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_document_hit_counts(
+        self, doc_ids: list[str], workspace_id: str
+    ) -> dict[str, int]:
+        """批量查询文档的 segment hit_count 总和。
+
+        Returns:
+            {doc_id: total_hit_count}
+        """
+        if not doc_ids:
+            return {}
+
+        stmt = (
+            select(
+                DocumentSegment.document_id,
+                func.coalesce(func.sum(DocumentSegment.hit_count), 0).label("total_hit"),
+            )
+            .where(
+                DocumentSegment.document_id.in_(doc_ids),
+                DocumentSegment.workspace_id == workspace_id,
+            )
+            .group_by(DocumentSegment.document_id)
+        )
+        result = await self.session.execute(stmt)
+        return {row.document_id: row.total_hit for row in result.fetchall()}
+
     async def list_documents(
         self,
         knowledge_base_id: str,
