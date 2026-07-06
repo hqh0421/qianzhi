@@ -152,7 +152,7 @@ class FileService:
                 folder_id=r.folder_id,
                 created_at=r.created_at,
                 updated_at=r.updated_at,
-                metadata=r.metadata or {},
+                metadata=r.meta or {},
             )
             for r in records
         ]
