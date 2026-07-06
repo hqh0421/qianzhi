@@ -41,6 +41,15 @@ class AgentRuntimeRunRequest(BaseSchema):
     verbosity: str | None = None
     thinking_level: str | None = Field(default=None, alias="thinkingLevel")
     previous_interaction_id: str | None = Field(default=None, alias="previousInteractionId")
+    temperature: float | None = None
+    memory_type: str | None = Field(default=None, alias="memoryType")
+    sliding_window_size: int | None = Field(default=None, alias="slidingWindowSize")
+    sliding_window_tokens: int | None = Field(default=None, alias="slidingWindowTokens")
+    execution_mode: str = Field(
+        default="function_calling",
+        alias="executionMode",
+        description="Agent 执行模式: function_calling / react / plan_and_execute / single_turn",
+    )
 
 
 class AgentRuntimeToolCall(BaseSchema):

@@ -1,4 +1,4 @@
-"""Explicit unsupported node handlers.
+﻿"""Explicit unsupported or partially aligned node handlers.
 
 These handlers must not pretend that external side effects have completed.
 They fail clearly so workflow traces remain trustworthy in production.
@@ -26,7 +26,19 @@ class UnsupportedNodeHandler(StaticMessageNodeHandler):
 
 class ParallelNodeHandler(StaticMessageNodeHandler):
     node_type = "parallel"
-    message = "并行分支已汇合。"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        message = (
+            f"{context.node['title']}：当前仅有前端占位，"
+            "尚未接入真实并行分支调度、等待与汇合语义。"
+        )
+        return NodeExecutionResult(
+            status="failed",
+            output=message,
+            inputs=context.inputs,
+            outputs={"implemented": False, "nodeType": self.node_type, "merged": False},
+            error=message,
+        )
 
 
 class ErrorNodeHandler(StaticMessageNodeHandler):
@@ -36,7 +48,7 @@ class ErrorNodeHandler(StaticMessageNodeHandler):
 
 class ToolNodeHandler(UnsupportedNodeHandler):
     node_type = "tool"
-    message = "通用工具调用尚未接入工具注册表/凭据执行链路。"
+    message = "通用工具调用尚未接入工具注册表驱动的真实执行链路。"
 
 
 class SubflowNodeHandler(UnsupportedNodeHandler):
@@ -56,9 +68,54 @@ class WeatherNodeHandler(UnsupportedNodeHandler):
 
 class HumanInTheLoopNodeHandler(UnsupportedNodeHandler):
     node_type = "human_in_the_loop"
-    message = "人工审批需要持久化等待/恢复机制，当前尚未接入。"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = self.resolved_config(context)
+        message = (
+            f"{context.node['title']}：当前字段已向 Sim 的人工审批块对齐，"
+            "但运行时仍缺少持久化等待与恢复链路，暂不能真正暂停并恢复工作流。"
+        )
+        return NodeExecutionResult(
+            status="failed",
+            output=message,
+            inputs=context.inputs,
+            outputs={
+                "implemented": False,
+                "nodeType": self.node_type,
+                "url": "",
+                "resumeEndpoint": "",
+                "response": config.get("builderData") or {},
+                "submission": None,
+                "resumeInput": config.get("inputFormat") or {},
+                "submittedAt": None,
+                "notifications": config.get("notification") or [],
+            },
+            error=message,
+        )
 
 
 class TtsNodeHandler(UnsupportedNodeHandler):
     node_type = "tts"
-    message = "TTS 尚未配置真实语音服务。"
+
+    async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
+        config = self.resolved_config(context)
+        provider = str(config.get("provider") or "openai")
+        message = (
+            f"{context.node['title']}：TTS 配置结构已向 Sim 对齐，"
+            f"但尚未接入 {provider} 的真实语音服务。"
+        )
+        return NodeExecutionResult(
+            status="failed",
+            output=message,
+            inputs=context.inputs,
+            outputs={
+                "implemented": False,
+                "nodeType": self.node_type,
+                "provider": provider,
+                "format": config.get("responseFormat") or config.get("encoding") or config.get("outputFormat"),
+                "characterCount": len(str(config.get("text") or "")),
+                "audioUrl": "",
+                "audioFile": None,
+            },
+            error=message,
+        )

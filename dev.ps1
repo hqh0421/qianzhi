@@ -11,8 +11,8 @@ Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/3] Starting Docker (PostgreSQL + Redis + MinIO+ Dify Sandbox)..."
-docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio qianzhi-sandbox
+Write-Host "[1/3] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox)..."
+docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio searxng qianzhi-sandbox
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
@@ -22,6 +22,7 @@ Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
 Write-Host "  MinIO API:  localhost:19000" -ForegroundColor Green
 Write-Host "  MinIO Console: http://localhost:19001" -ForegroundColor Green
 Write-Host "  Sandbox:    http://localhost:18194" -ForegroundColor Green
+Write-Host "  SearXNG:    http://localhost:18888" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
@@ -83,11 +84,12 @@ Write-Host ""
 Write-Host "  Frontend:      http://localhost:3000"
 Write-Host "  Backend:       http://localhost:18080"
 Write-Host "  Swagger:       http://localhost:18080/docs"
-Write-Host "  Sandbox:    http://localhost:18194"
+Write-Host "  Sandbox:       http://localhost:18194"
+Write-Host "  SearXNG:       http://localhost:18888"
 Write-Host "  PostgreSQL:    localhost:15432"
 Write-Host "  Redis:         localhost:16379"
-Write-Host "  MinIO API:     localhost:9000"
-Write-Host "  MinIO Console: http://localhost:9001"
+Write-Host "  MinIO API:     localhost:19000"
+Write-Host "  MinIO Console: http://localhost:19001"
 Write-Host ""
 Write-Host "  Stop: .\dev-stop.ps1"
 Write-Host ""

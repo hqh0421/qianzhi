@@ -22,6 +22,7 @@ from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.subagent import SubAgentRegistry, SubAgentInput, run_subagent
 from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
@@ -203,6 +204,15 @@ def _build_subagent_tool_schemas(subagent_registry: SubAgentRegistry) -> list[di
     return tools
 
 
+def _resolve_requested_tool_names(request: AgentRuntimeRunRequest) -> set[str]:
+    requested = set()
+    for tool in request.tools:
+        name = str(tool.name or "").strip()
+        if name:
+            requested.add(name)
+    return requested
+
+
 class AgentRuntime:
     """Runs an agentic loop: model → tool_calls → execute → feed back → repeat."""
 
@@ -254,15 +264,28 @@ class AgentRuntime:
 
         registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
         subagent_registry = create_default_subagent_registry()
+        requested_tool_names = _resolve_requested_tool_names(request)
+        if requested_tool_names:
+            registry = registry.filtered(requested_tool_names | DISCOVERY_TOOL_NAMES)
         # 收集所有子智能体内部使用的工具名（主智能体不直接暴露）
         subagent_internal_tools: set[str] = set()
         for agent in subagent_registry.list():
             subagent_internal_tools.update(agent.tools)
         # 主智能体只看到非子智能体内部的工具 + 子智能体委派工具
+        upfront_tool_names = get_main_agent_upfront_tool_names(registry)
         openai_tools = [
-            tool_schema for tool_schema in build_openai_tool_schemas(registry)
+            tool_schema
+            for tool_schema in build_openai_tool_schemas(registry)
             if tool_schema["function"]["name"] not in subagent_internal_tools
+            and tool_schema["function"]["name"] in upfront_tool_names
         ]
+        visible_subagents = subagent_registry.list()
+        if requested_tool_names:
+            visible_subagents = [agent for agent in visible_subagents if agent.name in requested_tool_names]
+        filtered_subagent_registry = SubAgentRegistry()
+        for agent in visible_subagents:
+            filtered_subagent_registry.register(agent)
+        subagent_registry = filtered_subagent_registry
         subagent_tool_schemas = _build_subagent_tool_schemas(subagent_registry)
         openai_tools.extend(subagent_tool_schemas)
         logger.info(
@@ -274,6 +297,42 @@ class AgentRuntime:
             request.max_steps,
         )
 
+        # ── 根据执行模式调整执行策略 ──
+        execution_mode = request.execution_mode or "function_calling"
+
+        if execution_mode == "react":
+            # ReAct 模式：在 system prompt 中注入 Thought/Action/Observation 格式指令
+            react_prefix = (
+                "\n\n## 执行模式：ReAct\n"
+                "请严格按照以下格式交替进行推理和行动：\n"
+                "Thought: <你的推理过程，分析当前状态和下一步计划>\n"
+                "Action: <调用工具完成操作>\n"
+                "Observation: <工具返回的结果>\n"
+                "... (可重复多轮 Thought/Action/Observation)\n"
+                "Thought: <最终推理，总结所有信息>\n"
+                "Final Answer: <最终回答>\n\n"
+                "注意：每次调用工具前必须先写 Thought，调用工具后根据 Observation 继续推理。"
+            )
+            if messages and messages[0].get("role") == "system":
+                messages[0]["content"] = messages[0].get("content", "") + react_prefix
+            else:
+                messages.insert(0, {"role": "system", "content": f"你是一个智能助手。{react_prefix}"})
+
+        elif execution_mode == "plan_and_execute":
+            # Plan & Execute 模式：两阶段执行
+            # 阶段 1：让 LLM 生成执行计划
+            plan_prefix = (
+                "\n\n## 执行模式：Plan & Execute\n"
+                "请先输出一个 JSON 执行计划，格式如下：\n"
+                '```json\n{"steps": ["步骤1描述", "步骤2描述", ...]}\n```\n'
+                "然后按照计划逐步执行。每完成一步，输出该步的执行结果。\n"
+                "如果某步执行失败，可以调整后续计划。"
+            )
+            if messages and messages[0].get("role") == "system":
+                messages[0]["content"] = messages[0].get("content", "") + plan_prefix
+            else:
+                messages.insert(0, {"role": "system", "content": f"你是一个智能助手。{plan_prefix}"})
+
         # ── 多步 tool calling 循环 ──
         all_tool_calls: list[AgentRuntimeToolCall] = []
         all_errors: list[str] = []
@@ -283,7 +342,10 @@ class AgentRuntime:
         context_window, context_window_source = _infer_context_window(model_name, model_config)
         max_completion_tokens = _completion_budget(model_config)
 
-        for step in range(start_step, request.max_steps):
+        # single_turn 模式：只执行一步
+        effective_max_steps = 1 if execution_mode == "single_turn" else request.max_steps
+
+        for step in range(start_step, effective_max_steps):
             # Abort 检查：每步开始前检测取消信号
             if abort_signal and abort_signal.is_aborted:
                 logger.info("AgentRuntime run aborted at step %d", step)
@@ -558,6 +620,16 @@ class AgentRuntime:
                             arguments["dryRun"] = True
                         result = await registry.execute(name, arguments, session=session)
                         result_dict = result.to_dict()
+                        if result.ok and name == "load_tool_detail":
+                            loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
+                            if isinstance(loaded_schemas, list):
+                                existing_names = {tool["function"]["name"] for tool in openai_tools}
+                                for schema in loaded_schemas:
+                                    function = schema.get("function") if isinstance(schema, dict) else None
+                                    tool_name = function.get("name") if isinstance(function, dict) else None
+                                    if tool_name and tool_name not in existing_names and tool_name not in DISCOVERY_TOOL_NAMES:
+                                        openai_tools.append(schema)
+                                        existing_names.add(tool_name)
 
                     log_fn = logger.info if result.ok else logger.warning
                     log_fn(

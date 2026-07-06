@@ -557,6 +557,30 @@ CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_user_id ON agent_runtime_sta
 CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_created_at ON agent_runtime_states(created_at DESC);
 
 -- =============================================
+-- 工作区文件表（文件库）
+-- =============================================
+CREATE TABLE IF NOT EXISTS workspace_files (
+    id              VARCHAR(64)  PRIMARY KEY DEFAULT ('file_' || substr(md5(random()::text), 1, 12)),
+    workspace_id    VARCHAR(64)  NOT NULL,
+    name            VARCHAR(500) NOT NULL,
+    key             VARCHAR(1000) NOT NULL,
+    mime_type       VARCHAR(200) NOT NULL DEFAULT '',
+    size            BIGINT       NOT NULL DEFAULT 0,
+    folder_id       VARCHAR(64),
+    context         VARCHAR(50)  NOT NULL DEFAULT 'workspace',
+    md5             VARCHAR(32),
+    metadata        JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    created_by      VARCHAR(64),
+    deleted_at      TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_files_ws_deleted ON workspace_files(workspace_id, deleted_at);
+
+-- =============================================
 -- 完成
 -- =============================================
 DO $$

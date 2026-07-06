@@ -34,6 +34,471 @@
 - 两者的共同模式都是"固定节点壳 + 动态能力源"。
 - 千智不应继续把所有外部能力做成新的核心节点类型，而应把它们收敛到统一工具体系。
 
+## 2026-07-06 前端注册节点与 Sim 对齐核查
+
+本节只核查当前**前端仍注册**的节点，不包含已经从前端 palette/registry 拿掉的历史节点。
+
+核查维度：
+
+1. `reference-projects/sim/apps/sim/blocks/blocks` 是否存在同名 block。
+2. 千智后端是否有对应 handler。
+3. handler 是真实执行、简化执行，还是明确 stub/不支持。
+
+### 1. 同名存在，且后端已有真实或半真实执行
+
+| 千智前端节点 | Sim 同名 block | 当前判断 | 备注 |
+| :--- | :--- | :--- | :--- |
+| `agent` | `agent` | 部分对齐 | 节点名和多消息配置方向对齐；但 Qianzhi 仍有自己的 runtime 参数和 tool/skill 结构。 |
+| `condition` | `condition` | 较高对齐 | IF/ELSE schema、分支输出字段已朝 Sim 兼容；`selectedPath` 仍是占位结构。 |
+| `api` | `api` | 部分对齐 | 已有真实 HTTP 执行、重试和认证；但配置字段、输出模式和 Sim 仍有差异。 |
+| `router` | `router` | 部分对齐 | 同类能力已接 LLM 路由；但输出结构、分支约束和配置细节未完全对齐。 |
+| `wait` | `wait` | 部分对齐 | 有真实等待执行；当前是进程内 sleep，未对齐 Sim 的持久化暂停/恢复语义。 |
+| `search` | `search` | 部分对齐 | 有真实网络搜索，但当前固定走 Tavily，不是 Sim 的更广义搜索能力抽象。 |
+| `translate` | `translate` | 部分对齐 | 已接 LLM 翻译；字段和执行主链可用，但仍偏简化实现。 |
+| `evaluator` | `evaluator` | 部分对齐 | 已接 LLM 评分；输出与配置可用，但还不是 Sim 完整评估器能力。 |
+| `knowledge` | `knowledge` | 部分对齐 | 已接真实知识库检索；但配置、检索模式和 Sim block 细节尚未完全统一。 |
+
+### 2. 同名存在，但当前执行仍明显简化或不对齐
+
+| 千智前端节点 | Sim 同名 block | 当前判断 | 备注 |
+| :--- | :--- | :--- | :--- |
+| `parallel` | `parallel` | 未对齐 | 当前 handler 只是静态返回“并行分支已汇合”，没有真实并行编排和汇合语义。 |
+| `slack` | `slack` | 未对齐 | 当前只支持 webhook URL 发送，不是 Sim 里的正式集成能力。 |
+| `gmail` | `gmail` | 未对齐 | 当前同样复用 webhook-only 通知逻辑，没有 Gmail OAuth / mail send 链路。 |
+| `discord` | `discord` | 未对齐 | 当前也是统一 webhook 通知壳，属于能力占位，不是 Sim 那套集成执行。 |
+
+### 3. 同名存在，但后端明确还是 stub / 不支持
+
+| 千智前端节点 | Sim 同名 block | 当前判断 | 备注 |
+| :--- | :--- | :--- | :--- |
+| `human_in_the_loop` | `human_in_the_loop` | 未对齐 | 后端明确返回“需要持久化等待/恢复机制，当前尚未接入”。 |
+| `tts` | `tts` | 未对齐 | 后端明确返回“尚未配置真实语音服务”。 |
+
+### 4. 前端仍保留，但 Sim 里不是同名节点，只能做语义映射
+
+| 千智前端节点 | Sim 中更接近的块 | 当前判断 | 备注 |
+| :--- | :--- | :--- | :--- |
+| `start` | `start_trigger` / `workflow_input` / `schedule` | 部分对齐 | 千智把多种入口收敛成统一 `start`，不是 Sim 的同名 block。 |
+| `webhook` | `generic_webhook` / `webhook_request` | 部分对齐 | 千智是统一入口节点，命名和职责边界不同。 |
+| `end` | `response` | 部分对齐 | 千智 `end` 更接近 Dify 风格终点；Sim 常见的是 `response`。 |
+| `llm` | 无严格同名核心块 | 未对齐 | Sim 更偏 agent/integration 驱动，没有当前这类独立 `llm` 核心块。 |
+| `code` | `function` | 部分对齐 | 能力相近，但命名、配置和返回协议不同。 |
+| `template` | `response` / `function` / `variables` | 未对齐 | 当前是千智自定义的文本处理节点。 |
+| `variable` | `variables` | 部分对齐 | 语义接近，但字段和执行契约未完全统一。 |
+| `loop` | `loops` | 未对齐 | Sim 是 `loops` 复数 block；千智当前 `loop` handler 还是简化版，只直接走 `done`。 |
+| `iteration` | 无直接同名块 | 未对齐 | 当前只是复用 loop 简化逻辑，不是独立的 Sim 语义实现。 |
+| `datetime` | 无直接同名块 | 特批保留 | 这是千智保留的自有节点，不要求和 Sim 同名对齐。 |
+
+### 当前结论
+
+如果按“前端注册的节点，执行逻辑已经和 Sim 对齐了吗”来判断，可以分三层：
+
+1. **可继续保留并逐步修正**  
+   `agent`、`condition`、`api`、`router`、`wait`、`search`、`translate`、`evaluator`、`knowledge`
+
+2. **前端虽然还挂着，但执行逻辑明显只是占位或简化版**  
+   `parallel`、`slack`、`gmail`、`discord`、`human_in_the_loop`、`tts`
+
+3. **不是 Sim 同名节点，只能按语义映射处理**  
+   `start`、`webhook`、`end`、`llm`、`code`、`template`、`variable`、`loop`、`iteration`、`datetime`
+
+后续如果要进入逐个改造，建议优先顺序是：
+
+1. `parallel`、`human_in_the_loop`、`tts`、`slack/gmail/discord`
+2. `loop`、`iteration`
+3. `agent`、`api`、`router`、`knowledge`
+4. `start` / `webhook` / `end` / `code` / `variable` 的语义映射收口
+
+## 2026-07-06 可继续保留并逐步修正节点的详细对齐项
+
+本节只展开上一节中“可继续保留并逐步修正”的节点：
+
+- `agent`
+- `condition`
+- `api`
+- `router`
+- `wait`
+- `search`
+- `translate`
+- `evaluator`
+- `knowledge`
+
+写法原则：
+
+1. 只记录当前仓库代码里能直接确认的事实。
+2. 每个节点拆成：
+   - 当前实现现状
+   - 已对齐点
+   - 需要对齐点
+3. 后续节点改造，以本节为准逐条消项。
+
+### `agent`
+
+#### 当前实现现状
+
+- 前端节点定义在 `apps/web/blocks/registry.ts`，核心字段是：
+  - `messages`
+  - `model`
+  - `tools`
+  - `skills`
+  - `executionMode`
+  - `maxSteps`
+  - `reasoningEffort`
+  - `verbosity`
+  - `thinkingLevel`
+  - `memoryType`
+  - `conversationId`
+  - `slidingWindowSize`
+  - `slidingWindowTokens`
+  - `temperature`
+  - `responseFormat`
+  - `previousInteractionId`
+- 后端 schema 在 `backend/app/core/nodes/catalog.py`，字段集合基本跟前端一致。
+- 执行器在 `backend/app/core/nodes/handlers/_agent.py`：
+  - 读取 `messages` 作为主输入。
+  - 兼容旧字段 `instruction` / `prompt`。
+  - 调用 `AgentRuntimeRunRequest`，把 `conversationId`、`memoryType`、`executionMode` 等传给 runtime。
+
+#### 已对齐点
+
+- 前后端都已经从旧的单 `instruction` 结构切到 `messages` 主结构。
+- 已具备 Sim 风格的多角色消息输入，而不是只有单提示词。
+- 已支持模型、工具、技能、记忆、推理强度、thinking/verbosity 这类 Agent 运行参数。
+
+#### 需要对齐点
+
+- Sim 的 `agent.ts` 还包含文件输入能力：
+  - `attachmentFiles`
+  - `files`
+  - `normalizeFileInput`
+  - 当前千智前端/后端 agent 节点定义里没有这组字段。
+- Sim 的 `agent.ts` 是围绕 provider credential / model capability 动态显隐组织的：
+  - 例如 `MODELS_WITH_REASONING_EFFORT`
+  - `MODELS_WITH_VERBOSITY`
+  - `MODELS_WITH_THINKING`
+  - 当前千智只是静态渲染这些字段，没有按模型能力做真实动态约束。
+- Sim 的 `agent.ts` 使用 `tool-input`，并且工具能力来自 block/tool registry；
+  当前千智前端 `tool-selector` 仍是 `node-panel.tsx` 里的静态工具列表，不是从统一 registry 动态生成。
+- Sim 的 agent 输出约定是：
+  - `content`
+  - `model`
+  - `tokens`
+  - `toolCalls`
+  - 以及可选结构化字段
+  当前千智后端 `AgentNodeHandler` 返回：
+  - `output`
+  - `model`
+  - `tokens`
+  - `toolCalls`
+  - `structured`
+  字段名还没完全和 Sim 输出约定收口。
+- 当前千智后端还保留了 `instruction` / `prompt` 兼容分支；
+  后续若继续对齐 Sim，应逐步把它们降级为兼容字段，而不是主写入路径。
+
+### `condition`
+
+#### 当前实现现状
+
+- 前端定义在 `apps/web/blocks/registry.ts`，核心字段是 `ifElseConfig`，编辑器类型是 `condition-builder`。
+- 后端 schema 也使用 `ifElseConfig`，并且明确要求 `_targetBranches`、`logical_operator`、`cases`。
+- 执行器在 `backend/app/core/nodes/handlers/_condition.py`：
+  - 调用 `evaluate_condition_branch(...)`
+  - 返回：
+    - `conditionResult`
+    - `selectedPath`
+    - `selectedOption`
+    - 兼容字段 `matched`
+    - `selectedHandle`
+
+#### 已对齐点
+
+- 输出字段已经朝 Sim `condition.ts` 的结构对齐：
+  - `conditionResult`
+  - `selectedPath`
+  - `selectedOption`
+- 分支配置不再是简单 true/false 文本，而是 Dify/Sim 可兼容的结构化条件配置。
+
+#### 需要对齐点
+
+- Sim 的 `condition.ts` 前端输入字段叫 `conditions`，类型是 `condition-input`；
+  当前千智前后端统一采用 `ifElseConfig`，字段名仍未对齐到 Sim 命名。
+- 当前 `ConditionNodeHandler` 里 `selectedPath` 仍然是占位对象：
+  - `blockId: ""`
+  - `blockType: ""`
+  - `blockTitle: ""`
+  还没有填充真实下游节点信息。
+- 当前条件执行逻辑的真实判断依赖 `evaluate_condition_branch(...)`；
+  文档里后续要把它与 Sim 的 `condition-input` 表达方式做一层稳定映射，否则前端和执行器仍然是“结构相似、实现不同”。
+
+### `api`
+
+#### 当前实现现状
+
+- 前端定义在 `apps/web/blocks/registry.ts`，字段包括：
+  - `url`
+  - `method`
+  - `headers`
+  - `params`
+  - `pathParams`
+  - `body`
+  - `formData`
+  - `useInput`
+  - `cookies`
+  - `authentication`
+  - `authUsername`
+  - `authPassword`
+  - `saveTo`
+  - `output`
+  - `timeout`
+  - `retries`
+  - `retryDelayMs`
+  - `retryMaxDelayMs`
+  - `retryNonIdempotent`
+- 后端执行器在 `backend/app/core/nodes/handlers/_api.py`，已实现真实 HTTP 请求、路径参数替换、query/header/body/formData、认证、超时、重试。
+
+#### 已对齐点
+
+- 节点能力边界和 Sim 的 `api.ts` 一致，都是“任意 HTTP API 请求”。
+- 已支持 URL、Method、Query Params、Headers、Body、Timeout、Retries 等核心能力。
+- 已自动附加默认 headers，这一点和 Sim `api.ts` 文档描述一致。
+
+#### 需要对齐点
+
+- Sim 的 `api.ts` 用的是更结构化的输入模型：
+  - `params` 是 `table`
+  - `headers` 是 `table`
+  - `body` 是 `code`
+  当前千智前端仍主要是 `textarea` / `input` 风格。
+- Sim 的 `api.ts` 输入输出约定是：
+  - 输入：`url`、`method`、`headers`、`body`、`params`、`timeout` 等
+  - 输出：`data`、`status`、`headers`
+  当前千智后端返回：
+  - `output`
+  - `status`
+  - `headers`
+  输出主字段名仍与 Sim 的 `data` 不一致。
+- 当前千智额外引入了：
+  - `pathParams`
+  - `useInput`
+  - `cookies`
+  - `authentication`
+  - `authUsername`
+  - `authPassword`
+  - `saveTo`
+  - `output` 选择模式
+  这些是千智扩展，不是当前 Sim `api.ts` 的主表单结构。
+- Sim 的 `api.ts` 明确通过 `tools.access = ['http_request']` 走统一工具协议；
+  千智虽然也标了 `http_request`，但真实执行是直接在 `ApiNodeHandler` 发 `httpx` 请求，不是通过统一 tool registry 执行。
+
+### `router`
+
+#### 当前实现现状
+
+- 前端定义在 `apps/web/blocks/registry.ts`，字段非常少：
+  - `systemPrompt`
+  - `model`
+  - `temperature`
+- 后端执行器在 `backend/app/core/nodes/handlers/_router.py`：
+  - 用 LLM 分析输入
+  - 直接返回模型文本作为 `selectedPath`
+
+#### 已对齐点
+
+- 已有真实 LLM 路由执行，不是纯静态分支。
+- 节点用途和 Sim router 一致，都是让模型做路径选择。
+
+#### 需要对齐点
+
+- Sim 有两套 router：
+  - `RouterBlock`（legacy）
+  - `RouterV2Block`（port-based routing）
+  当前千智只有一套极简 router。
+- Sim router 至少包含：
+  - `prompt` / `context`
+  - `routes`
+  - `model`
+  以及自动生成的系统提示词。
+  当前千智前端只有 `systemPrompt`、`model`、`temperature`，没有显式的 route 描述输入。
+- Sim router 输出包含：
+  - `selectedPath`
+  - `selectedRoute`
+  - `reasoning`（v2）
+  当前千智后端只把模型原始文本塞进 `selectedPath` / `output`，没有结构化 `selectedRoute` 或 `reasoning`。
+- 当前 `RouterNodeHandler` 返回的 `selectedPath` 实际是字符串；
+  但 Sim 的 `selectedPath` 是一个包含 `blockId` / `blockType` / `blockTitle` 的对象。
+
+### `wait`
+
+#### 当前实现现状
+
+- 前端定义字段：
+  - `timeValue`
+  - `timeUnit`
+- 后端执行器 `backend/app/core/nodes/handlers/_wait.py`：
+  - 直接 `asyncio.sleep(seconds)`
+  - 最大等待 300 秒
+  - 返回 `waitDuration`、`status`
+
+#### 已对齐点
+
+- 已有真实等待行为，不是占位节点。
+- 5 分钟上限与 Sim `wait.ts` 的 in-process 上限方向一致。
+
+#### 需要对齐点
+
+- Sim `wait.ts` 还有 `async` 开关。
+- Sim 同时区分：
+  - `timeUnit`
+  - `timeUnitLong`
+  当前千智只有一个 `timeUnit`。
+- Sim 长等待可落盘恢复，并返回 `resumeAt`；
+  当前千智只有进程内 sleep，没有异步暂停/恢复机制，也没有 `resumeAt` 输出。
+
+### `search`
+
+#### 当前实现现状
+
+- 前端只有一个字段：`query`
+- 后端执行器 `backend/app/core/nodes/handlers/_search.py`：
+  - 强依赖 `TAVILY_API_KEY` 或节点 `apiKey`
+  - 固定请求 `https://api.tavily.com/search`
+  - 返回 `results` 和文本 `output`
+
+#### 已对齐点
+
+- 已有真实搜索请求。
+- 基本输入就是查询词，这一点和 Sim `search.ts` 一致。
+
+#### 需要对齐点
+
+- Sim `search.ts` 的工具接入是：
+  - `tools.access = ['search_tool']`
+  - 输出包括：
+    - `results`
+    - `query`
+    - `totalResults`
+    - `source`
+    - `cost`
+- 当前千智后端输出只有：
+  - `results`
+  - `output`
+  缺少 `query`、`totalResults`、`source`、`cost` 这些字段。
+- Sim 文档语义是“Search the web ($0.01 per search)”；
+  当前千智实现固定绑定 Tavily，但前端和输出层没有把这个 provider/cost 语义显式暴露出来。
+- 当前前端 schema 没有 `maxResults` 等参数，但后端实现里实际支持 `maxResults`。
+  前后端节点字段仍不完全一致。
+
+### `translate`
+
+#### 当前实现现状
+
+- 前端字段：
+  - `text`
+  - `targetLanguage`
+  - `model`
+- 后端执行器 `backend/app/core/nodes/handlers/_translate.py`：
+  - 读取 `text`
+  - 拼接翻译 prompt
+  - 用 LLM 返回译文
+
+#### 已对齐点
+
+- 节点职责与 Sim `translate.ts` 一致，都是通过 LLM 做翻译。
+- 目标语言和模型两个核心维度已具备。
+
+#### 需要对齐点
+
+- Sim `translate.ts` 把主文本字段命名为 `context`；
+  当前千智前端/后端使用的是 `text`。
+- Sim 把系统提示词生成逻辑放到隐藏字段 `systemPrompt`；
+  当前千智是在 handler 里直接拼 prompt，没有显式节点字段承载。
+- Sim 输出是：
+  - `content`
+  - `model`
+  - `tokens`
+  当前千智后端输出只有：
+  - `output`
+  - `model`
+  缺少 `content` / `tokens` 对齐。
+
+### `evaluator`
+
+#### 当前实现现状
+
+- 前端字段：
+  - `content`
+  - `metrics`
+  - `model`
+  - `temperature`
+- 后端执行器 `backend/app/core/nodes/handlers/_evaluator.py`：
+  - 解析 `metrics`
+  - 生成评估 prompt
+  - 返回原始文本和解析后的 `scores`
+
+#### 已对齐点
+
+- 节点职责与 Sim `evaluator.ts` 一致，都是“按指标评分”。
+- 已使用 LLM 执行真实评估，而不是固定规则打分。
+
+#### 需要对齐点
+
+- Sim `evaluator.ts` 的 `metrics` 是专门的 `eval-input` 结构；
+  当前千智前端仍让用户直接填 JSON/文本。
+- Sim 会根据 metrics 生成严格的结构化 response format；
+  当前千智只是让模型返回 JSON，并在后端尝试 `json.loads`，约束力度更弱。
+- Sim 输出除了文本，还期望按 metric 名生成结构化字段；
+  当前千智后端统一放到 `scores`，没有把各 metric 提升成稳定顶层输出字段。
+
+### `knowledge`
+
+#### 当前实现现状
+
+- 前端字段：
+  - `knowledgeBaseId`
+  - `query`
+  - `retrievalMethod`
+  - `topK`
+  - `scoreThreshold`
+- 后端执行器 `backend/app/core/nodes/handlers/_knowledge.py`：
+  - 只做检索
+  - 调 `KnowledgeService.retrieve(...)`
+  - 返回 `documents`
+  - 不包含文档 CRUD
+
+#### 已对齐点
+
+- 已接真实知识库检索。
+- 检索主链包含知识库选择、query、topK、scoreThreshold 等核心参数。
+
+#### 需要对齐点
+
+- Sim `knowledge.ts` 不是只有检索，而是统一 `operation` 多操作块：
+  - `search`
+  - `list_documents`
+  - `get_document`
+  - `create_document`
+  - `upsert_document`
+  - `delete_document`
+  - `list_chunks`
+  - `upload_chunk`
+  - `update_chunk`
+  - `delete_chunk`
+  - `list_tags`
+  - `list_connectors`
+  - `get_connector`
+  - `trigger_sync`
+- 当前千智前端/后端知识节点只覆盖了 `search/retrieve` 子集。
+- Sim 的字段命名也不同：
+  - `knowledgeBaseSelector`
+  - `manualKnowledgeBaseId`
+  - `operation`
+  - `tagFilters`
+  - `rerankerEnabled`
+  - `rerankerModel`
+  等
+  当前千智没有这套操作模式和 rerank/tag filter 结构。
+- 因此知识节点虽然“方向对齐”，但距离 Sim 的 block 能力面还差一个数量级。
+
 ## 二、当前架构（2026-06-28）
 
 ### 目录结构
@@ -963,5 +1428,23 @@ Copilot 需要感知的不只是 workflow snapshot，还要感知：
 - 一个统一的动态工具层
 - workspace 级的 `skill/custom tool/MCP` 目录
 - Copilot 基于动态 catalog 理解和编辑工作流
+
+## 2026-07-06 补充：当前“前端有节点，但逻辑还不能真正用”的节点
+
+这一轮按代码实际情况复核后，可以先归为下面几类：
+
+| 节点 | 当前状态 | 本轮已处理 |
+| :--- | :--- | :--- |
+| `parallel` | 前端仍可放置，但后端没有真实并行调度/汇合，仅是占位能力 | 已把后端结果改为明确失败，不再假装并行已完成 |
+| `human_in_the_loop` | Sim 语义是暂停并等待人工恢复；当前仓库没有持久化等待/恢复链路 | 已把前后端字段对齐到 `builderData` / `notification` / `inputFormat` 与 `url` / `resumeEndpoint` 等输出 |
+| `tts` | Sim 是完整 TTS 集成；当前仓库没有任何真实语音服务接入 | 已把前后端字段收敛到更接近 Sim 的 provider/model/voice/format 结构，并在后端明确失败 |
+| `slack` | 当前仅支持 webhook 形态的简化通知，不是 Sim 的正式 Slack 集成 | 暂未补真实集成，文档保持未对齐结论 |
+| `gmail` | 当前只是复用通知壳，不具备 Gmail OAuth、发信/读信等执行链路 | 暂未补真实集成，文档保持未对齐结论 |
+| `discord` | 当前只是复用通知壳，不具备 Sim 那套 Discord 操作集 | 暂未补真实集成，文档保持未对齐结论 |
+
+补充说明：
+
+- `parallel` 的特殊点是：当前仓库里的 `parallel` 想表达的是流程并行汇合，但 Sim 代码里查到的 `parallel.ts` 实际是 `parallel_ai` 类型，不是同一种节点语义，所以这里只能先诚实标记为“未实现流程并行”。
+- `human_in_the_loop` 和 `tts` 这一轮做的是“字段和输出契约先对齐”，不是“完整能力已打通”。运行时仍然会明确返回失败，避免前端看起来像能用、实际却没有真实执行。
 
 这条路线更贴近参考项目，也更适合千智当前的 AgentRuntime 和 `edit_workflow` 架构。

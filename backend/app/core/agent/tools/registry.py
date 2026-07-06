@@ -83,6 +83,13 @@ class AgentToolRegistry:
     def list(self) -> list[AgentToolDefinition]:
         return sorted(self._tools.values(), key=lambda item: (item.category, item.name))
 
+    def filtered(self, allowed_tool_names: set[str]) -> "AgentToolRegistry":
+        filtered_registry = AgentToolRegistry()
+        for tool in self._tools.values():
+            if tool.name in allowed_tool_names:
+                filtered_registry.register(tool)
+        return filtered_registry
+
     async def execute(self, tool_name: str, payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
         definition = self.get(tool_name)
         if not definition:

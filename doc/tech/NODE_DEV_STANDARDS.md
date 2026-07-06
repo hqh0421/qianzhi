@@ -202,6 +202,36 @@ _field(
 )
 ```
 
+### `sim` 对齐约束
+
+从 2026-07 起，新增或修改节点时默认遵循以下约束：
+
+1. 先保证后端 `catalog.py` 与前端 `registry.ts` 的字段名、字段类型、默认值语义一致，再补界面细节。
+2. 优先服务 Copilot/子智能体编辑场景，保证 `get_block_type_metadata`、`edit_workflow`、节点面板看到的是同一套 schema。
+3. 新字段若采用 `sim` 风格复合类型，必须同步评估：
+   - `node-panel.tsx` 是否能渲染
+   - `edit_workflow/validation.py` 是否能校验
+   - Copilot 快照是否需要保留该字段摘要
+4. 若只是为了兼容旧数据保留旧字段，如 `instruction`，必须在文档中标明它是兼容字段，不应再作为新增节点的主写入字段。
+
+### 当前已使用的复合字段类型
+
+除基础 `input` / `textarea` / `number` / `switch` 外，当前节点体系已经实际使用：
+
+| 类型 | 用途 |
+| :--- | :--- |
+| `variables` | 开始节点输入变量 |
+| `variable` | 变量引用 |
+| `model-select` | 模型选择 |
+| `end-outputs` | 结束节点输出映射 |
+| `condition-builder` | 条件分支 IF/ELSE schema |
+| `tool-selector` | Agent 工具选择 |
+| `messages-input` | Agent 多角色消息配置 |
+| `skill-selector` | Agent 技能选择 |
+| `code` | 代码或 JSON Schema 编辑 |
+
+这些类型在新增节点时，必须同时考虑前端渲染、后端校验、Copilot 编辑三条链路。
+
 ---
 
 ## 五、命名约定

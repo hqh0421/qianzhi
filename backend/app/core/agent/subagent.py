@@ -27,6 +27,7 @@ from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.model import BaseSchema
 
 logger = get_logger("agent.subagent")
+SUBAGENT_DISCOVERY_TOOL_NAMES = {"search_tools", "load_tool_detail"}
 
 
 # ── 子智能体定义 ─────────────────────────────────────────────────
@@ -233,9 +234,25 @@ async def run_subagent(
                     "arguments": arguments,
                 })
 
-                result = await tool_registry.execute(tool_name, arguments, session=session)
+                if tool_name == "search_tools":
+                    result = _search_subagent_tools(definition, tool_registry, arguments)
+                elif tool_name == "load_tool_detail":
+                    result = _load_subagent_tool_detail(definition, tool_registry, arguments)
+                else:
+                    result = await tool_registry.execute(tool_name, arguments, session=session)
                 result_dict = result.to_dict()
                 tool_duration_ms = int((time.time() - tool_start) * 1000)
+
+                if result.ok and tool_name == "load_tool_detail":
+                    loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
+                    if isinstance(loaded_schemas, list):
+                        existing_names = {tool["function"]["name"] for tool in sub_tools}
+                        for schema in loaded_schemas:
+                            function = schema.get("function") if isinstance(schema, dict) else None
+                            loaded_name = function.get("name") if isinstance(function, dict) else None
+                            if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
+                                sub_tools.append(schema)
+                                existing_names.add(loaded_name)
 
                 all_tool_calls.append({
                     "name": tool_name,
@@ -540,9 +557,11 @@ def _build_subagent_tools(
     使用 flatten_json_schema 递归解析 $ref/$defs，确保所有模型
     （包括弱工具调用模型）都能正确理解参数结构。
     """
+    return _build_subagent_discovery_tools(definition, tool_registry)
+
     from app.core.agent.copilot_payload import flatten_json_schema
 
-    tools = []
+    tools = _build_subagent_discovery_tools(definition, tool_registry)
     for tool_name in definition.tools:
         tool_def = tool_registry.get(tool_name)
         if not tool_def:
@@ -570,6 +589,178 @@ def _build_subagent_tools(
             },
         })
     return tools
+
+
+def _build_subagent_discovery_tools(
+    definition: SubAgentDefinition,
+    tool_registry: AgentToolRegistry,
+) -> list[dict[str, Any]]:
+    from app.core.agent.copilot_payload import build_openai_tool_schema
+    from app.core.agent.tools.discovery import LoadToolDetailInput, SearchToolsInput
+    from pydantic import create_model
+
+    allowed_tools = [name for name in definition.tools if tool_registry.get(name)]
+    catalog: list[dict[str, Any]] = []
+    for tool_name in allowed_tools:
+        tool_def = tool_registry.get(tool_name)
+        if not tool_def:
+            continue
+        catalog.append({
+            "name": tool_def.name,
+            "title": tool_def.title,
+            "description": tool_def.description,
+            "category": tool_def.category,
+            "service": tool_def.service or tool_def.category,
+            "deferLoading": True,
+        })
+
+    search_model = SearchToolsInput
+    load_model = LoadToolDetailInput
+
+    search_tool = create_model("_SubagentSearchTool", __base__=search_model)
+    load_tool = create_model("_SubagentLoadToolDetail", __base__=load_model)
+
+    return [
+        build_openai_tool_schema(type("ToolLike", (), {
+            "name": "search_tools",
+            "description": (
+                "Search this subagent's internal tools by keyword. "
+                "Use before loading a tool's full schema."
+            ),
+            "input_model": search_tool,
+            "input_schema_override": search_tool.model_json_schema(),
+        })()),
+        build_openai_tool_schema(type("ToolLike", (), {
+            "name": "load_tool_detail",
+            "description": (
+                "Load full parameter schemas for this subagent's internal tools by exact tool name."
+            ),
+            "input_model": load_tool,
+            "input_schema_override": load_tool.model_json_schema(),
+        })()),
+    ]
+
+
+def _search_subagent_tools(
+    definition: SubAgentDefinition,
+    tool_registry: AgentToolRegistry,
+    payload: dict[str, Any],
+) -> AgentToolExecutionResult:
+    query = str(payload.get("query") or "").strip().lower()
+    category = str(payload.get("category") or "").strip().lower()
+    service = str(payload.get("service") or "").strip().lower()
+    max_results = int(payload.get("maxResults", payload.get("max_results", 20)) or 20)
+    results: list[dict[str, Any]] = []
+    for tool_name in definition.tools:
+        tool_def = tool_registry.get(tool_name)
+        if not tool_def:
+            continue
+        if category and (tool_def.category or "").lower() != category:
+            continue
+        tool_service = (tool_def.service or tool_def.category or "").lower()
+        if service and tool_service != service:
+            continue
+        haystack = " ".join([
+            tool_def.name,
+            tool_def.title,
+            tool_def.description,
+            tool_def.category,
+            tool_def.service or "",
+        ]).lower()
+        if query and query not in haystack:
+            continue
+        results.append({
+            "name": tool_def.name,
+            "title": tool_def.title,
+            "description": tool_def.description,
+            "category": tool_def.category,
+            "service": tool_def.service or tool_def.category,
+            "deferLoading": True,
+        })
+        if len(results) >= max_results:
+            break
+    note = (
+        "Call load_tool_detail with exact toolNames before invoking an internal tool."
+        if results
+        else "No matching tools found."
+    )
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=f"Found {len(results)} internal tool(s). {note}",
+        data={"tools": results, "count": len(results), "note": note},
+    )
+
+
+def _load_subagent_tool_detail(
+    definition: SubAgentDefinition,
+    tool_registry: AgentToolRegistry,
+    payload: dict[str, Any],
+) -> AgentToolExecutionResult:
+    from app.core.agent.copilot_payload import build_openai_tool_schema, flatten_json_schema
+
+    requested_names = payload.get("toolNames", payload.get("tool_names", [])) or []
+    loaded_names: list[str] = []
+    missing: list[str] = []
+    tool_schemas: list[dict[str, Any]] = []
+    catalog_items: list[dict[str, Any]] = []
+
+    for item in requested_names:
+        tool_name = str(item or "").strip()
+        if not tool_name or tool_name not in definition.tools:
+            if tool_name:
+                missing.append(tool_name)
+            continue
+        tool_def = tool_registry.get(tool_name)
+        if not tool_def:
+            missing.append(tool_name)
+            continue
+        schema = flatten_json_schema(tool_def.input_model.model_json_schema())
+        schema.pop("title", None)
+        props = dict(schema.get("properties") or {})
+        req = list(schema.get("required") or [])
+        for key in ("workflow_id", "workflowId", "dry_run", "dryRun"):
+            props.pop(key, None)
+            if key in req:
+                req.remove(key)
+        cleaned = {"type": "object", "properties": props}
+        if req:
+            cleaned["required"] = req
+        tool_schemas.append({
+            "type": "function",
+            "function": {
+                "name": tool_def.name,
+                "description": tool_def.description,
+                "parameters": cleaned,
+            },
+        })
+        catalog_items.append({
+            "name": tool_def.name,
+            "title": tool_def.title,
+            "description": tool_def.description,
+            "category": tool_def.category,
+            "service": tool_def.service or tool_def.category,
+            "inputSchema": cleaned,
+            "deferLoading": True,
+            "executeLocally": tool_def.execute_locally,
+            "params": dict(tool_def.params or {}),
+            "oauth": dict(tool_def.oauth or {}) if tool_def.oauth else None,
+            "exposed": tool_def.exposed,
+        })
+        loaded_names.append(tool_def.name)
+
+    summary = f"Loaded {len(loaded_names)} internal tool(s): {', '.join(loaded_names)}"
+    if missing:
+        summary += f". Missing: {', '.join(missing)}"
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=summary,
+        data={
+            "tools": catalog_items,
+            "toolSchemas": tool_schemas,
+            "loadedNames": loaded_names,
+            "missing": missing,
+        },
+    )
 
 
 async def _call_subagent_model(

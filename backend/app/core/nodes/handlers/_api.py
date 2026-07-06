@@ -52,8 +52,8 @@ class ApiNodeHandler(BaseNodeHandler):
             except (json.JSONDecodeError, TypeError):
                 body = rendered
 
-        # useInput
-        if coerce_bool(config.get("useInput", True), True) and context.step_outputs:
+        # useInput — 默认关闭，只在用户显式开启时才用上游输出覆盖 body
+        if coerce_bool(config.get("useInput", False), False) and context.step_outputs:
             upstream = get_upstream_output(str(context.node.get("id") or ""), context.step_outputs, context.edges)
             if upstream:
                 try:

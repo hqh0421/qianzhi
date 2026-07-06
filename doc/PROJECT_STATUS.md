@@ -1,9 +1,48 @@
 # 千智项目进度总览
 
-更新时间：2026-07-03
+更新时间：2026-07-06
 
 对应 PRD：`doc/prd/v1.md`  
-当前阶段：MVP 主链路已跑通，进入“工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐”阶段。
+当前阶段：MVP 主链路已跑通，进入"工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐"阶段。
+
+## 2026-07-06 新增需求
+
+- **文件系统（P1）**：✅ 已完成。统一文件存储 + 8 个 Agent 工具 + 前端文件库页面，详见 `BACKEND_PROGRESS.md`
+- **数据表系统（P1）**：⏳ 未完成。用户自定义数据表 + 10 个表操作工具 + 触发器 + 工作流组 + 导入导出，详见 `doc/prd/v1.md` 5.6
+- **去掉自动追加上游输出**：agent/llm/router/api 四个 handler 移除自动追加上游输出逻辑，只用用户显式 `{{nodeId.output}}` 引用
+- **集成插件中心（P1）**：⏳ 部分完成。前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API 已完成
+
+## 2026-07-06 近期代码同步
+
+### 本轮已落地
+
+#### 后端
+
+- **文件系统完整实现**：`core/file_system/`（service/storage/schemas）+ `workspace_file` ORM + 8 个 Agent 文件工具 + 文件 API（upload/list/create/folder/delete/rename/move/download）；已修复 `session.commit()` 缺失导致数据未持久化
+- **动态工具体系**：`core/agent/dynamic_tools/`（service/registry_provider/schema_builder + executors/），支持 HTTP/MCP/Skill 三类动态工具
+- **Workspace MCP / Skill**：`workspace_mcp` + `workspace_skill` ORM + service + repository + agent_registry API
+- **Checkpoint 体系**：`workflow_checkpoint` ORM + service + repository + API，支持保存/恢复/删除工作流状态快照
+- **基础设施**：idempotency_service（幂等键）、context_compression_service（上下文压缩）、conversation_lock_service（并发锁）、abort.py（AbortManager + AbortSignal）
+- **Agent 运行时状态**：`agent_runtime_state` ORM + service + Alembic 迁移，支持中断恢复
+- **workspace_agent 升级**：已接入 AgentRuntime（runtime_service.py），含超级智能体 prompt 和工具白名单
+- **联网搜索**：`web_search.py` 基于 SearXNG 聚合多搜索引擎
+- **工具发现**：`discovery.py` 提供 search_tools / load_tool_detail 延迟加载
+
+#### 前端
+
+- **文件库页面**：`files/page.tsx` + `page.css`，表格展示、上传、新建、删除、搜索，样式对齐知识库页面
+- **集成插件中心**：`integrations-hub.tsx`（Overview/Skills/MCP Tab）+ mcp-server-manager + mcp-tool-manager + skill-manager
+- **工作流画布增强**：elkjs 自动布局（elk-layout.ts）、画布回放引擎（workflow-canvas-stream.ts）、动态输出端口（dynamic-outputs.ts）
+- **Agent 注册 API 客户端**：`agent-registry.ts`，WorkspaceSkill / WorkspaceMcpServer / WorkspaceMcpTool 的 TypeScript 接口和 CRUD
+- **NodePanel 扩展**：Agent 节点补齐 skill-selector、工具参数面板、executionMode
+
+### 当前判断
+
+- 文件系统模块已从"PRD 规划"推进到"基本可用"，含后端 API + 8 个 Agent 工具 + 前端页面
+- 动态工具体系已建立，为后续插件/MCP/Skill 接入提供了统一框架
+- Checkpoint/幂等/上下文压缩/并发锁等基础设施已落地，为多用户和高可用打下基础
+- workspace_agent 已从"普通文本对话"升级为"接入 AgentRuntime 的超级智能体"
+- 当前最大缺口：文件系统单元测试、动态工具端到端测试、并发锁压力测试
 
 ## 2026-07-03 阶段判断
 
@@ -119,6 +158,11 @@
 | 11. Sandbox / 对象存储 | 后端 + 运维 | P0 | 部分完成 | Dify sandbox 与 MinIO 已接入；依赖管理、网络策略、浏览器沙箱待补 |
 | 12. 用户与工作区 | 前端 + 后端 | P1 | 未完成 | 登录、租户、权限、用量统计待规划开发 |
 | 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 启动配置已修复；后续按 Sim 分层，env 管系统配置，DB 加密管用户/插件密钥 |
+| 14. 文件系统 | 前端 + 后端 | P1 | 已完成 | 后端 CRUD + 8 个 Agent 工具 + 前端文件库页面，已修复 commit 缺失 |
+| 15. 集成插件中心 | 前端 + 后端 | P1 | 部分完成 | 前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API 已完成 |
+| 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
+| 17. 工作流 Checkpoint | 后端 | P0 | 已完成 | workflow_checkpoint ORM + service + repository + API |
+| 18. Agent 运行时状态 | 后端 | P0 | 已完成 | agent_runtime_state ORM + service + Alembic 迁移，支持中断恢复 |
 
 ## 前后端分工
 
@@ -153,9 +197,9 @@
 1. **真实试用回归**：新对话、助手编辑、知识库问答、附件解析、工作流运行日志 5 条主链做最小自动化/手工回归。
 2. **Agent Trace 生产化**：agent iteration trace、消息治理快照、PII 脱敏、导出检索。
 3. **Copilot 确认流**：`apply=false` dryRun、危险操作确认、前端变更预览。
-4. **Copilot 长会话压缩**：summary / memory / checkpoint / resume。
-5. **Sim 风格 `edit_workflow` 工具补齐**：显式 connect/disconnect/validate 等操作类型。
-6. **执行引擎生产化**：timeout/retry/cancel/幂等/并发控制。
+4. **数据表系统**：用户自定义数据表 + 10 个表操作工具 + 触发器（P1，下一轮重点）
+5. **集成插件中心接真实后端**：MCP/Skill 管理 UI 对接 agent_registry API
+6. **文件系统测试**：单元测试 + 端到端测试
 7. **配置体系与密钥管理对齐 Sim**：系统配置走 env，用户模型 Key / 插件凭据走 DB 加密。
 
 详细方案见：`doc/tech/SIM_COPILOT_ALIGNMENT.md`
@@ -181,14 +225,17 @@
 | 问题 | 优先级 | 处理方式 |
 | :--- | :--- | :--- |
 | Copilot 缺 dryRun/确认流 | P0 | 继续补 apply=false、变更预览、确认/拒绝 |
-| 长会话缺 summary/checkpoint | P0 | 增加 memory 压缩与恢复 |
-| `edit_workflow` 缺显式 connect/disconnect/validate 操作类型 | P0 | 继续向 Sim 协议靠拢 |
+| 长会话缺 summary/checkpoint | P0 | ✅ checkpoint 已实现，summary/context_compression 已实现 |
+| `edit_workflow` 缺显式 connect/disconnect/validate 操作类型 | P0 | ✅ 已补齐 connect/disconnect/validate |
 | 日志详情渲染仍偏工程化 | P1 | 后续继续对齐 Sim 的字段化展示 |
 | 配置体系尚未完全对齐 Sim | P0 | 已记录方案；后续做 API Key 加密、Credentials 表、BYOK 改造 |
 | 知识库查询日志尚未落库 | P1 | 接入 `knowledge_queries` |
 | 知识库切分规则仍是默认规则 | P1 | 接入 `knowledge_process_rules` |
 | 向量/关键词仍按知识库拆表 | P1 | 后续重构为统一总表 |
 | 原始文件回溯接口未实现 | P0 | 基于 `knowledge_documents.path` 从 MinIO 读取 |
+| 文件系统 session.commit() 缺失 | P0 | ✅ 已修复，6 个写操作端点已补 commit |
+| workspace_agent 未接入 AgentRuntime | P0 | ✅ 已接入，含超级智能体 prompt 和工具白名单 |
+| 幂等/并发控制缺失 | P0 | ✅ idempotency_service + conversation_lock_service 已实现 |
 
 ## 后续原则
 

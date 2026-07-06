@@ -11,6 +11,27 @@ from app.core.agent.tool_descriptions import get_copilot_tool_description
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 
 
+def is_deferred_for_main_agent(tool: AgentToolDefinition) -> bool:
+    if not tool.exposed:
+        return False
+    if tool.name in {"search_tools", "load_tool_detail"}:
+        return False
+    params = tool.params or {}
+    if params.get("discovery"):
+        return False
+    if params.get("dynamic"):
+        return True
+    if (tool.category or "").lower() == "mcp":
+        return True
+    if (tool.service or "").lower() == "mcp":
+        return True
+    if (tool.service or "").lower() == "skill":
+        return True
+    if tool.name == "load_user_skill":
+        return True
+    return False
+
+
 def strip_tool_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(schema, dict):
         return {}
@@ -41,7 +62,7 @@ def build_tool_schema(tool: AgentToolDefinition) -> dict[str, Any]:
         "category": tool.category,
         "service": tool.service or tool.category,
         "inputSchema": strip_tool_input_schema(input_schema),
-        "deferLoading": tool.defer_loading,
+        "deferLoading": is_deferred_for_main_agent(tool),
         "executeLocally": tool.execute_locally,
         "params": dict(tool.params or {}),
         "oauth": dict(tool.oauth or {}) if tool.oauth else None,

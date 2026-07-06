@@ -9,7 +9,7 @@ import json
 from typing import Any
 
 from app.core.agent.node_catalog import build_exposed_node_catalog
-from app.core.agent.tool_catalog import build_exposed_tool_catalog
+from app.core.agent.tool_catalog import build_exposed_tool_catalog, is_deferred_for_main_agent
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.nodes.registry import create_default_node_registry
 
@@ -94,9 +94,37 @@ def build_openai_tool_schemas(registry: AgentToolRegistry) -> list[dict[str, Any
     return tools
 
 
+def build_openai_tool_schema(tool) -> dict[str, Any]:
+    """Build the OpenAI function-calling schema for one tool."""
+    if tool.name == "edit_workflow":
+        from app.core.agent.tools.edit_workflow import EDIT_WORKFLOW_FLAT_SCHEMA
+
+        parameters = EDIT_WORKFLOW_FLAT_SCHEMA
+    else:
+        parameters = flatten_json_schema(tool.input_schema_override or tool.input_model.model_json_schema())
+    return {
+        "type": "function",
+        "function": {
+            "name": tool.name,
+            "description": str(tool.description),
+            "parameters": parameters,
+        },
+    }
+
+
 def render_tool_catalog(registry: AgentToolRegistry) -> str:
     lines: list[str] = []
-    for tool in build_exposed_tool_catalog(registry):
+    catalog_by_name = {tool["name"]: tool for tool in build_exposed_tool_catalog(registry)}
+    deferred_count = 0
+    for tool_def in registry.list():
+        if not tool_def.exposed:
+            continue
+        if is_deferred_for_main_agent(tool_def):
+            deferred_count += 1
+            continue
+        tool = catalog_by_name.get(tool_def.name)
+        if not tool:
+            continue
         schema = tool["inputSchema"]
         properties = schema.get("properties") or {}
         required = schema.get("required") or []
@@ -114,6 +142,10 @@ def render_tool_catalog(registry: AgentToolRegistry) -> str:
         field_text = "; ".join(field_parts) if field_parts else "no explicit args"
         lines.append(
             f"- `{tool['name']}` [{tool['category']}/{tool['service']}]: {tool['description']}. Args: {field_text}"
+        )
+    if deferred_count:
+        lines.append(
+            f"- 另有 {deferred_count} 个工作区/MCP/动态工具默认不直接注入。需要时先调用 `search_tools`，再用 `load_tool_detail` 加载具体 schema。"
         )
     return "\n".join(lines)
 
@@ -264,6 +296,46 @@ def _compact_node_for_snapshot(node: dict[str, Any]) -> dict[str, Any]:
                     for b in branches if isinstance(b, dict)
                 ]
             }
+
+    # agent 节点：保留关键配置（让主智能体理解 agent 能力和可编辑字段）
+    if node.get("type") == "agent":
+        for key in (
+            "instruction",
+            "messages",
+            "model",
+            "tools",
+            "skills",
+            "executionMode",
+            "maxSteps",
+            "memoryType",
+            "conversationId",
+            "temperature",
+            "responseFormat",
+        ):
+            val = config.get(key)
+            if val is None:
+                continue
+            if key == "instruction" and isinstance(val, str) and len(val) > 100:
+                compact_config[key] = val[:100] + "..."
+                continue
+            if key == "messages" and isinstance(val, list):
+                compact_config[key] = [
+                    {
+                        "role": item.get("role"),
+                        "content": (
+                            str(item.get("content") or "")[:100] + "..."
+                            if len(str(item.get("content") or "")) > 100
+                            else str(item.get("content") or "")
+                        ),
+                    }
+                    for item in val[:3]
+                    if isinstance(item, dict)
+                ]
+                continue
+            if key == "responseFormat" and isinstance(val, (dict, list)):
+                compact_config[key] = val
+                continue
+            compact_config[key] = val
 
     # start 节点：保留 variables 结构（用于连线引用）
     # (已在上方统一处理)

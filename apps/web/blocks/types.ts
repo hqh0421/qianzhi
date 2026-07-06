@@ -6,14 +6,35 @@
 export interface SubBlockConfig {
   id: string
   title: string
-  type: 'input' | 'textarea' | 'select' | 'dropdown' | 'number' | 'code' | 'switch' | 'json' | 'variables' | 'variable' | 'model-select' | 'end-outputs' | 'knowledge-base-selector' | 'condition-builder' | 'tool-array' | 'tool-selector'
+  type:
+    | 'input'
+    | 'textarea'
+    | 'select'
+    | 'dropdown'
+    | 'number'
+    | 'code'
+    | 'switch'
+    | 'json'
+    | 'variables'
+    | 'variable'
+    | 'model-select'
+    | 'end-outputs'
+    | 'knowledge-base-selector'
+    | 'condition-builder'
+    | 'tool-array'
+    | 'tool-selector'
+    | 'tool-input'
+    | 'messages-input'
+    | 'skill-selector'
+    | 'response-format'
+    | 'input-format'
   placeholder?: string
   value?: unknown
   options?: { label: string; value: string }[]
   rows?: number
   helper?: string
   required?: boolean
-  condition?: { field: string; value: string }
+  condition?: { field: string; value: string | string[] }
 }
 
 export type NodeCategory = 'blocks' | 'tools'

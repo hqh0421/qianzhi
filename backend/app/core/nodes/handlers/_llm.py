@@ -15,9 +15,8 @@ class LlmNodeHandler(BaseNodeHandler):
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         config = self.resolved_config(context)
-        upstream = self.upstream(context)
         model_config = await self._resolve_runtime_model_config(config, context)
-        messages = self._build_messages(config, context, upstream)
+        messages = self._build_messages(config, context)
         temperature = self._coerce_float(config.get("temperature"), getattr(model_config, "temperature", 0.7) if model_config else 0.7)
         max_tokens = self._coerce_int(
             config.get("maxTokens") or config.get("max_tokens"),
@@ -78,7 +77,7 @@ class LlmNodeHandler(BaseNodeHandler):
             error=message,
         )
 
-    def _build_messages(self, config, context, upstream):
+    def _build_messages(self, config, context):
         messages = []
         rendered_system = ""
         system_prompt = config.get("systemPrompt")
@@ -86,17 +85,18 @@ class LlmNodeHandler(BaseNodeHandler):
             rendered_system = render_template(str(system_prompt), context.user_input, context.step_outputs, context.variables)
             messages.insert(0, {"role": "system", "content": rendered_system})
         context_text = self._resolve_context_text(config, context)
-        user_parts = [f"用户输入：{context.user_input}"]
-        if upstream:
-            user_parts.append(f"上游输出：\n{upstream}")
-        # 避免上下文内容重复：如果 system prompt 已包含相同内容则跳过
-        if context_text and rendered_system and context_text[:80] in rendered_system:
-            context_text = ""
-        if context_text:
-            user_parts.append(f"上下文：\n{context_text}")
+        # 只在没有显式用户消息时，才追加用户输入（不自动追加上游输出）
+        has_user_msg = any(m.get("role") == "user" for m in messages if isinstance(m, dict))
+        if not has_user_msg:
+            user_parts = [context.user_input]
+            # 避免上下文内容重复：如果 system prompt 已包含相同内容则跳过
+            if context_text and rendered_system and context_text[:80] in rendered_system:
+                context_text = ""
+            if context_text:
+                user_parts.append(context_text)
+            messages.append({"role": "user", "content": "\n\n".join(user_parts)})
         if not messages:
             messages.append({"role": "system", "content": f"你是千智工作流节点「{context.node['title']}」。"})
-        messages.append({"role": "user", "content": "\n\n".join(user_parts)})
         return messages
 
     def _resolve_context_text(self, config, context):

@@ -1,0 +1,51 @@
+# SearXNG 配置 — 千智网络搜索引擎
+# 文档: https://docs.searxng.org/admin/settings/settings.html
+
+use_default_settings: true
+
+general:
+  instance_name: "Qianzhi Search"
+  debug: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "zh"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "qianzhi-searxng-secret-key-change-me"
+  port: 8080
+  bind_address: "0.0.0.0"
+  image_proxy: false
+  limiter: false
+
+# 引擎配置
+engines:
+  # 禁用容易限流/超时的引擎
+  - name: brave
+    disabled: true
+  # 增加超时时间
+  - name: bing
+    disabled: false
+    timeout: 10.0
+  - name: duckduckgo
+    disabled: false
+    timeout: 10.0
+  - name: google
+    disabled: false
+    timeout: 10.0
+  - name: baidu
+    disabled: false
+    timeout: 10.0
+  - name: sogou
+    disabled: false
+    timeout: 10.0
+  - name: wikipedia
+    disabled: false
+    timeout: 10.0
+  - name: wikidata
+    disabled: false
+    timeout: 10.0

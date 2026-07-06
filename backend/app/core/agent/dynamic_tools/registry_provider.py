@@ -4,9 +4,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.dynamic_tools.service import DynamicToolService
 from app.core.agent.tools.browser import register_browser_tools
+from app.core.agent.tools.web_search import register_web_search_tools
 from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
-from app.core.agent.tools.file_parser import register_file_parser_tools
+from app.core.agent.tools.file import (
+    register_file_read_tool,
+    register_file_get_content_tool,
+    register_file_write_tool,
+    register_file_fetch_tool,
+    register_file_append_tool,
+    register_file_compress_tool,
+    register_file_decompress_tool,
+    register_file_manage_sharing_tool,
+)
 from app.core.agent.tools.knowledge import register_knowledge_tools
+from app.core.agent.tools.discovery import register_discovery_tools
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.agent.tools.workflow import register_workflow_tools
 from app.services.workspace_mcp_service import WorkspaceMcpService
@@ -17,9 +28,18 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     registry = AgentToolRegistry()
     register_workflow_tools(registry)
     register_edit_workflow_tool(registry)
+    register_file_read_tool(registry)
+    register_file_get_content_tool(registry)
+    register_file_write_tool(registry)
+    register_file_fetch_tool(registry)
+    register_file_append_tool(registry)
+    register_file_compress_tool(registry)
+    register_file_decompress_tool(registry)
+    register_file_manage_sharing_tool(registry)
     register_browser_tools(registry)
+    register_web_search_tools(registry)
     register_knowledge_tools(registry)
-    register_file_parser_tools(registry)
+    register_discovery_tools(registry)
     return registry
 
 

@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-07-02
+更新时间：2026-07-06
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -30,6 +30,56 @@
 | 10. 快捷键体系 | P1 | 已完成 | 80% |
 | 11. 模型配置 | P0 | 已完成 | 60% |
 | 12. AI 回复渲染 | P0 | 已完成 | 80% |
+| 13. 文件系统 | P1 | 已完成 | 60% |
+| 14. 数据表系统 | P1 | 未完成 | 0% |
+| 15. 集成插件中心 | P1 | 部分完成 | 40% |
+
+---
+
+## 2026-07-06 近期代码同步
+
+### 本轮已落地
+
+#### 文件系统页面
+
+- **文件库页面**：`apps/web/app/files/page.tsx` + `page.css`，表格展示文件列表（名称/大小/类型/创建时间/删除）
+- **上传功能**：通过隐藏 `<input type="file">` 触发，POST 到 `/api/v1/files/workspace/upload`，上传后刷新列表
+- **新建文件/文件夹**：prompt 输入名称后创建
+- **搜索过滤**：带 300ms 防抖的文件名搜索
+- **样式对齐**：按钮尺寸、字体、间距已与知识库页面保持一致（padding: 9px 20px, font-size: 14px）
+- **Bug 修复**：上传后不刷新（补 `res.ok` 检查）、创建文件缺 `content` 字段、后端 `session.commit()` 缺失
+
+#### 集成插件中心
+
+- **IntegrationsHub**：`components/workspace/integrations-hub.tsx`，Tab 式布局（Overview / Skills / MCP）
+- **MCP 服务器管理**：`integrations/mcp-server-manager.tsx`，列表 + 新建/编辑表单 + 删除
+- **MCP 工具管理**：`integrations/mcp-tool-manager.tsx`，列表 + 新建/编辑表单 + 删除
+- **Skill 管理**：`integrations/skill-manager.tsx`，列表 + 新建/编辑表单 + 删除
+- **注册表分区组件**：`integrations/registry-section.tsx`，标准化标题/描述/计数/创建按钮布局
+- **注册表工具函数**：`integrations/registry-utils.ts`，safeJsonParse / formatJson
+
+#### 工作流画布增强
+
+- **elkjs 自动布局**：`components/workflow/utils/elk-layout.ts`，ELK layered 算法（BRANDES_KOEPF + LAYER_SWEEP）
+- **画布回放引擎**：`lib/workflow-canvas-stream.ts`，将后端 WorkflowDiff 逐步应用到画布，支持延迟/中断/步骤回调
+- **动态输出端口**：`components/workflow/dynamic-outputs.ts`，根据节点类型和配置计算输出端口
+- **CanvasToolbar 增强**：新增网格布局按钮、缩放控制按钮
+
+#### 前端 API 客户端
+
+- **Agent 注册 API**：`lib/agent-registry.ts`，WorkspaceSkill / WorkspaceMcpServer / WorkspaceMcpTool 的 TypeScript 接口和 CRUD 调用
+
+#### 节点配置面板
+
+- **NodePanel 大幅扩展**：Agent 节点补齐 skill-selector、工具参数面板、executionMode、多记忆模式条件显隐
+- **文件值字段**：`components/workflow/editors/file-value-field.tsx`，文件选择上传组件
+
+### 当前判断
+
+- 文件系统前端页面已从"未完成"推进到"基本可用"，样式已对齐知识库
+- 集成插件中心已建立 Tab 式管理框架，Skills/MCP 管理 UI 已可用
+- 工作流画布的 elkjs 自动布局和画布回放引擎是本轮重要增强
+- 当前最大缺口：集成插件中心接真实后端 API、文件系统单元测试、动态输出端口的边界 case
 
 ---
 
@@ -71,6 +121,30 @@
 - 长任务必须有任务态展示：成片、发布、数据回采、试用开通不能只在 run 日志里看一次
 - 人工校准 / 人工审核 / 高意向转人工必须有可操作的 UI 落点，不能只靠后端 stub
 - 对外演示要能直接展示营销自动化模板，不应要求客户先理解底层节点再拼流程
+
+## 2026-07-06 节点对齐同步
+
+### 本轮重点
+
+- 优先对齐 `sim` 风格节点 schema，目标不是一次性补齐所有节点，而是先保证“智能体可稳定编辑、构建、续改工作流”。
+- 当前优先级高于视觉细节的是：节点定义一致、字段名一致、条件显隐一致、Copilot 能看到足够但不过载的节点快照。
+
+### 已落地
+
+- Agent 节点前端 schema 已从单一 `instruction` 输入切到 `messages-input`，与后端 `catalog.py` 保持同型。
+- Agent 节点配置面板已补齐 `skill-selector`、工具参数面板、`executionMode`、多记忆模式条件显隐。
+- `SubBlockConfig.condition` 已支持 `string[]`，可覆盖 `conversationId` 等“一对多显示条件”。
+
+### 当前判断
+
+- 前端画布侧的 `sim` 节点编辑体验，已基本具备“让智能体和人工共用同一套节点 schema”的基础。
+- 但节点 schema 仍属于“先保 Copilot 编辑闭环”的对齐，不是完整复刻 `sim` 的全部 blocks/tool metadata 体系。
+
+### 后续 P0
+
+- 继续把节点类型、字段类型、默认值语义收敛到“后端 catalog 单一事实源”。
+- 对 `tool-selector` / `skill-selector` 接真实后端目录，而不是长期维持前端静态枚举。
+- 把更多 `sim` 风格复杂字段纳入统一 schema 渲染，而不是在 `node-panel.tsx` 里继续堆特例。
 
 ## 二、已完成模块
 
@@ -311,6 +385,8 @@
 | FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 生成流已支持 step/activity/chunk；后续仍可补更细粒度 tool trace |
 | FP-17 | 文件夹管理 | 未完成 | 工作流组织层级 |
 | FP-18 | 搜索面板 | 未完成 | Cmd+K 全局搜索 |
+| FP-27 | 文件系统 | 未完成 | 文件上传组件 + 文件管理页面 + UserFile 对象在节点间传递 + 文件工具配置面板 |
+| FP-28 | 数据表系统 | 未完成 | 数据表管理页面 + 类 Spreadsheet 表格视图 + 表操作节点配置 + 过滤条件构建器 + 导入导出 UI + 工作流组配置 |
 
 ---
 
@@ -343,6 +419,12 @@
 | IntegrationsModule | `components/workspace/integrations-module.tsx` | 集成模块 |
 | LogsModule | `components/workspace/logs-module.tsx` | 日志模块入口 |
 | Workflow Logs 子模块 | `components/workspace/logs/*` | run list / overview / trace tree / utils 模块化拆分 |
+| IntegrationsHub | `components/workspace/integrations-hub.tsx` | 集成插件中心（Overview/Skills/MCP Tab） |
+| McpServerManager | `components/workspace/integrations/mcp-server-manager.tsx` | MCP 服务器管理 |
+| McpToolManager | `components/workspace/integrations/mcp-tool-manager.tsx` | MCP 工具管理 |
+| SkillManager | `components/workspace/integrations/skill-manager.tsx` | Skill 管理 |
+| RegistrySection | `components/workspace/integrations/registry-section.tsx` | 注册表分区通用组件 |
+| FilesPage | `app/files/page.tsx` | 文件库页面 |
 
 ### Store
 

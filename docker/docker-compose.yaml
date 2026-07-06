@@ -9,6 +9,7 @@ services:
   # Nginx 反向代理
   nginx:
     image: nginx:alpine
+    container_name: qianzhi-nginx
     environment:
       - TZ=Asia/Shanghai
     command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && nginx -g 'daemon off;'"]
@@ -24,6 +25,7 @@ services:
   # Next.js 前端（开发模式：挂载源码 + 热重载）
   web:
     image: node:22-alpine
+    container_name: qianzhi-web
     working_dir: /app
     command: sh -c "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && corepack enable && pnpm install && pnpm dev"
     expose:
@@ -41,6 +43,7 @@ services:
   # FastAPI 后端（开发模式：挂载源码 + uvicorn --reload）
   backend:
     image: python:3.12-slim
+    container_name: qianzhi-backend
     working_dir: /app
     command: >
       sh -c "pip install uv &&
@@ -54,6 +57,7 @@ services:
       - db
       - redis
       - minio
+      - searxng
     volumes:
       - ../backend:/app
       - backend_venv:/app/.venv
@@ -66,6 +70,7 @@ services:
       - MINIO_ACCESS_KEY=minioadmin
       - MINIO_SECRET_KEY=minioadmin
       - MINIO_BUCKET=qianzhi
+      - SEARXNG_URL=http://searxng:8080
       - APP_ENV=development
       - DEBUG=true
       - CODE_SANDBOX_ENABLED=true
@@ -80,7 +85,6 @@ services:
       - TZ=Asia/Shanghai
     restart: unless-stopped
 
-  # Celery Worker（开发模式：挂载源码 + 热重载）
   # Qianzhi code sandbox, powered by the open-source Dify sandbox runtime
   qianzhi-sandbox:
     image: langgenius/dify-sandbox:0.2.12
@@ -107,8 +111,10 @@ services:
       - "18194:18194"
     restart: unless-stopped
 
+  # Celery Worker（开发模式：挂载源码 + 热重载）
   worker:
     image: python:3.12-slim
+    container_name: qianzhi-worker
     working_dir: /app
     command: >
       sh -c "pip install uv &&
@@ -118,6 +124,7 @@ services:
       - db
       - redis
       - minio
+      - searxng
     volumes:
       - ../backend:/app
       - backend_venv:/app/.venv
@@ -130,6 +137,7 @@ services:
       - MINIO_ACCESS_KEY=minioadmin
       - MINIO_SECRET_KEY=minioadmin
       - MINIO_BUCKET=qianzhi
+      - SEARXNG_URL=http://searxng:8080
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
@@ -145,6 +153,7 @@ services:
   # PostgreSQL 数据库（带 pgvector 扩展）
   db:
     image: docker.1ms.run/pgvector/pgvector:pg16
+    container_name: qianzhi-db
     command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
       POSTGRES_USER: postgres
@@ -161,6 +170,7 @@ services:
   # Redis 缓存 + Celery Broker
   redis:
     image: redis:7-alpine
+    container_name: qianzhi-redis
     command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && redis-server"]
     environment:
       - TZ=Asia/Shanghai
@@ -173,6 +183,7 @@ services:
   # MinIO 对象存储（S3 兼容，存储上传文件）
   minio:
     image: minio/minio:latest
+    container_name: qianzhi-minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
@@ -185,9 +196,24 @@ services:
       - "19001:9001"  # Web 控制台
     restart: unless-stopped
 
+  # SearXNG 联网搜索引擎（聚合百度、搜狗、Bing 等）
+  searxng:
+    image: searxng/searxng:latest
+    container_name: qianzhi-searxng
+    environment:
+      - SEARXNG_BASE_URL=http://searxng:8080/
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./volumes/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng_data:/var/cache/searxng
+    ports:
+      - "18888:8080"
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:
   minio_data:
+  searxng_data:
   web_node_modules:
   backend_venv:

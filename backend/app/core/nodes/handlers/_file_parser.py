@@ -47,7 +47,7 @@ class FileParserNodeHandler(BaseNodeHandler):
         logger.info("[file_parser] 模板渲染后 fileUrl: %s", file_url[:200] if file_url else "empty")
 
         try:
-            from app.core.file_parsers import parse_file
+            from app.core.agent.tools.file.parser import parse_file
             from app.services.object_storage_service import ObjectStorageService
 
             storage_service = ObjectStorageService()

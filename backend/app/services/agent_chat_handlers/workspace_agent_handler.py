@@ -10,13 +10,18 @@ from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
     build_history_messages,
-    complete_text_turn,
     log_agent_turn_end,
     log_agent_turn_start,
     summarize_attachments,
     summarize_resource_refs,
 )
 from app.services.agent_session_service import resolve_agent_session
+from app.services.workspace_agent.payload import (
+    build_workspace_agent_mock_response,
+    build_workspace_agent_system_prompt,
+    build_workspace_agent_user_message,
+)
+from app.services.workspace_agent.runtime_service import run_workspace_agent_runtime
 
 WORKSPACE_HISTORY_LIMIT = 20
 
@@ -32,14 +37,13 @@ async def handle_workspace_agent_chat(
 ) -> AgentChatResponse:
     """Execute a workspace-scoped generic assistant turn."""
 
-    del progress_callback, abort_signal
     session_context = await resolve_agent_session(
         session,
         surface=branch.surface,
         workflow_id=branch.workflow_id,
         workspace_id=branch.workspace_id,
         conversation_id=request.conversation_id,
-        title="工作区助手",
+        title="工作区智能体",
     )
     started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
     attachment_summary = summarize_attachments(request.attachments)
@@ -67,23 +71,36 @@ async def handle_workspace_agent_chat(
         history_rows[:-1],
         model_config,
     )
-    messages = _build_workspace_messages(
-        history_messages,
+    history_messages = build_history_messages(history_messages)
+    system_prompt, prompt_meta = build_workspace_agent_system_prompt(branch.workspace_id)
+    user_message, context_meta = build_workspace_agent_user_message(
         request.prompt,
-        branch.workspace_id,
         attachment_summary,
         resource_summary,
     )
-
-    response_text, token_count, model_name = await complete_text_turn(
-        messages=messages,
+    runtime_response = await run_workspace_agent_runtime(
+        workspace_id=branch.workspace_id,
+        conversation_id=session_context.conversation.id,
+        system_prompt=system_prompt,
+        history_messages=history_messages,
+        user_message=user_message,
+        max_steps=request.max_steps,
         model_config=model_config,
-        mock_text=_build_mock_workspace_response(request.prompt, branch.workspace_id, resource_summary),
+        session=session,
+        progress_callback=progress_callback,
+        abort_signal=abort_signal,
     )
+    response_text = runtime_response.content or build_workspace_agent_mock_response(
+        request.prompt,
+        branch.workspace_id,
+        resource_summary,
+    )
+    token_count = int((runtime_response.tokens or {}).get("total", 0))
+    model_name = runtime_response.model
     trace = log_agent_turn_end(
         branch,
         session_context.conversation.id,
-        "succeeded",
+        runtime_response.status,
         response_text,
         started_at=started_at,
         token_count=token_count,
@@ -91,6 +108,9 @@ async def handle_workspace_agent_chat(
             "model": model_name,
             "attachmentCount": len(attachment_summary),
             "resourceCount": len(resource_summary),
+            "toolCallCount": len(runtime_response.tool_calls or []),
+            "promptMeta": prompt_meta,
+            "contextMeta": context_meta,
         },
     )
 
@@ -98,13 +118,16 @@ async def handle_workspace_agent_chat(
         session_context.conversation,
         role="assistant",
         content=response_text,
+        tool_calls=[call.model_dump(by_alias=True) for call in runtime_response.tool_calls],
         metadata={
             "source": "workspace_agent_chat",
             "model": model_name,
-            "tokens": token_count,
+            "tokens": runtime_response.tokens,
             "trace": trace,
             "attachments": attachment_summary,
             "resourceRefs": resource_summary,
+            "promptMeta": prompt_meta,
+            "contextMeta": context_meta,
         },
     )
 
@@ -114,49 +137,9 @@ async def handle_workspace_agent_chat(
         workspaceId=branch.workspace_id,
         conversationId=session_context.conversation.id,
         content=response_text,
-        status="succeeded",
-        toolCalls=[],
+        status=runtime_response.status,
+        toolCalls=runtime_response.tool_calls,
         workflowDiff={},
         workflow=None,
-        errors=[],
-    )
-
-
-def _build_workspace_messages(
-    history_messages,
-    prompt: str,
-    workspace_id: str | None,
-    attachments: list[dict[str, Any]],
-    resource_refs: list[dict[str, Any]],
-) -> list[dict[str, str]]:
-    system_parts = [
-        "你是千智工作区助手。",
-        "你的职责是面向整个工作区提供通用问答、方案整理、资源理解和执行建议。",
-        "优先给出直接可用的答案，不要把用户推回给工作流编辑器。",
-        "如果上下文不足，先基于已知信息给出可执行版本，再说明缺什么。",
-        "输出必须使用中文。",
-    ]
-    if workspace_id:
-        system_parts.append(f"当前工作区 ID: {workspace_id}")
-
-    user_parts = [prompt.strip()]
-    if attachments:
-        user_parts.append(f"附件摘要: {attachments}")
-    if resource_refs:
-        user_parts.append(f"资源摘要: {resource_refs}")
-
-    messages: list[dict[str, str]] = [{"role": "system", "content": "\n".join(system_parts)}]
-    messages.extend({"role": item.role, "content": item.content} for item in history_messages)
-    messages.append({"role": "user", "content": "\n\n".join(user_parts)})
-    return messages
-
-
-def _build_mock_workspace_response(prompt: str, workspace_id: str | None, resource_refs: list[dict[str, Any]]) -> str:
-    refs = "、".join(f"{item.get('type')}:{item.get('id')}" for item in resource_refs[:5]) or "无"
-    return (
-        "## 工作区助手\n\n"
-        f"工作区: {workspace_id or '未指定'}\n\n"
-        f"你的问题: {prompt[:300]}\n\n"
-        f"引用资源: {refs}\n\n"
-        "当前已走通通用 workspace_agent 分支，后续会继续补资源深度消费和工具调用。"
+        errors=runtime_response.errors,
     )
