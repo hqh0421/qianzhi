@@ -23,13 +23,16 @@ class FileStorageService:
         filename: str,
         data: bytes,
         mime_type: str,
+        subfolder: str = "",
     ) -> str:
         """上传文件到 MinIO。
 
-        存储路径格式：workspace/{workspace_id}/{file_id}_{safe_name}
+        存储路径格式：workspace/{workspace_id}/{subfolder}/{file_id}_{safe_name}
+        subfolder 为空时退化为 workspace/{workspace_id}/{file_id}_{safe_name}
         """
         safe_name = Path(filename or "unknown").name
-        key = f"workspace/{workspace_id}/{file_id}_{safe_name}"
+        prefix = f"workspace/{workspace_id}/{subfolder}" if subfolder else f"workspace/{workspace_id}"
+        key = f"{prefix}/{file_id}_{safe_name}"
         await self._storage.ensure_bucket()
         await self._storage.upload_bytes(key, data, content_type=mime_type or "application/octet-stream")
         logger.info("Uploaded file: key=%s size=%d", key, len(data))

@@ -236,6 +236,48 @@ async def workspace_get_file(file_id: str):
         raise HTTPException(status_code=500, detail="获取文件失败")
 
 
+@router.get("/workspace/{file_id}/content")
+async def workspace_get_file_content(file_id: str):
+    """获取文件文本内容（从 MinIO 读取）。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.get_file(file_id)
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+            content = await svc.get_file_content(f)
+            return {"id": f.id, "name": f.name, "content": content, "mime_type": f.mime_type}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("读取文件内容失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="读取文件内容失败")
+
+
+class FileContentUpdateBody(BaseModel):
+    content: str
+
+
+@router.put("/workspace/{file_id}/content")
+async def workspace_update_file_content(file_id: str, body: FileContentUpdateBody):
+    """更新文件文本内容（覆盖写入 MinIO）。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            await svc.update_file_content(file_id, body.content)
+            await session.commit()
+            return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error("更新文件内容失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="更新文件内容失败")
+
+
 @router.patch("/workspace/{file_id}/rename")
 async def workspace_rename_file(file_id: str, body: FileRenameBody):
     """重命名文件。"""

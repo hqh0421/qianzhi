@@ -31,6 +31,21 @@ class FileService:
         self._session = session
         self._storage = FileStorageService()
 
+    @staticmethod
+    def _extract_subfolder(key: str, workspace_id: str, file_id: str) -> str:
+        """从 MinIO key 中提取子目录名。
+
+        key 格式：workspace/{workspace_id}/{subfolder}/{file_id}_{name}
+        返回 subfolder（可能为空字符串）。
+        """
+        prefix = f"workspace/{workspace_id}/"
+        if key and key.startswith(prefix):
+            remainder = key[len(prefix):]  # {subfolder}/{file_id}_{name} or {file_id}_{name}
+            parts = remainder.split("/", 1)
+            if len(parts) == 2 and parts[0]:
+                return parts[0]
+        return ""
+
     async def upload_file(
         self,
         workspace_id: str,
@@ -59,8 +74,15 @@ class FileService:
 
         file_id = f"file_{uuid.uuid4().hex[:12]}"
 
+        # 解析文件夹名称作为 MinIO 子目录
+        subfolder = ""
+        if folder_id:
+            folder_record = await self.get_file(folder_id)
+            if folder_record:
+                subfolder = Path(folder_record.name).name
+
         # 上传到存储
-        key = await self._storage.upload_file(workspace_id, file_id, filename, file_content, mime_type)
+        key = await self._storage.upload_file(workspace_id, file_id, filename, file_content, mime_type, subfolder=subfolder)
 
         # 创建数据库记录
         record = WorkspaceFile(
@@ -169,6 +191,39 @@ class FileService:
         )
         return result.scalar_one_or_none()
 
+    async def get_file_content(self, record: WorkspaceFile) -> str:
+        """读取文件文本内容。"""
+        if not record.key:
+            return ""
+        try:
+            data = await self._storage.download_file(record.key)
+            return data.decode("utf-8")
+        except Exception:
+            return ""
+
+    async def update_file_content(self, file_id: str, content: str) -> None:
+        """覆盖写入文件文本内容。"""
+        record = await self.get_file(file_id)
+        if not record:
+            raise ValueError("文件不存在")
+
+        data = content.encode("utf-8")
+        subfolder = self._extract_subfolder(record.key, record.workspace_id, record.id)
+        new_key = await self._storage.upload_file(
+            record.workspace_id, record.id, record.name, data, record.mime_type or "text/plain",
+            subfolder=subfolder,
+        )
+        # 删除旧 key（如果不同）
+        if record.key and record.key != new_key:
+            try:
+                await self._storage.delete_file(record.key)
+            except Exception:
+                pass
+        record.key = new_key
+        record.size = len(data)
+        await self._session.flush()
+        logger.info("Updated file content: id=%s size=%d", file_id, len(data))
+
     async def rename_file(self, file_id: str, new_name: str) -> WorkspaceFile:
         """重命名文件。
 
@@ -178,17 +233,18 @@ class FileService:
         if not record:
             raise ValueError("文件不存在")
 
-        # 更新存储 key
+        # 更新存储 key（保留子目录路径）
         old_key = record.key
-        safe_name = Path(new_name).name
-        new_key = f"workspace/{record.workspace_id}/{record.id}_{safe_name}"
+        subfolder = self._extract_subfolder(old_key, record.workspace_id, record.id)
 
         # 重新上传到新 key（MinIO 不支持直接重命名）
         data = await self._storage.download_file(old_key)
-        await self._storage.upload_file(
-            record.workspace_id, record.id, new_name, data, record.mime_type
+        new_key = await self._storage.upload_file(
+            record.workspace_id, record.id, new_name, data, record.mime_type,
+            subfolder=subfolder,
         )
-        await self._storage.delete_file(old_key)
+        if old_key != new_key:
+            await self._storage.delete_file(old_key)
 
         record.name = new_name
         record.key = new_key
@@ -282,10 +338,15 @@ class FileService:
     ) -> dict:
         """创建新文件（文本内容），写入存储并创建 DB 记录。"""
         file_id = f"file_{uuid.uuid4().hex[:12]}"
-        safe_name = Path(name).name
-        key = f"workspace/{workspace_id}/{file_id}_{safe_name}"
 
-        await self._storage.upload_file(workspace_id, file_id, name, content, mime_type)
+        # 解析文件夹名称作为 MinIO 子目录
+        subfolder = ""
+        if folder_id:
+            folder_record = await self.get_file(folder_id)
+            if folder_record:
+                subfolder = Path(folder_record.name).name
+
+        key = await self._storage.upload_file(workspace_id, file_id, name, content, mime_type, subfolder=subfolder)
 
         record = WorkspaceFile(
             id=file_id,

@@ -10,11 +10,15 @@ import {
   Trash2,
   Search,
   ArrowLeft,
+  ChevronRight,
+  Folder,
   FileText,
   File,
   Image,
   FileCode,
   Loader2,
+  X,
+  Save,
 } from 'lucide-react'
 import { formatDate } from '@/lib/datetime'
 import './page.css'
@@ -79,18 +83,36 @@ function getFileIcon(mimeType: string, name: string) {
   return <File size={18} style={{ color: '#6b7280' }} />
 }
 
+/** 判断文件是否可编辑（文本类文件） */
+function isEditable(mimeType: string, name: string): boolean {
+  const editableTypes = ['text/', 'json', 'xml', 'csv', 'markdown', 'javascript', 'typescript', 'python', 'yaml', 'yml']
+  if (editableTypes.some(t => (mimeType || '').includes(t))) return true
+  const ext = name.split('.').pop()?.toLowerCase() || ''
+  return ['txt', 'md', 'json', 'yaml', 'yml', 'xml', 'csv', 'js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'html', 'css', 'sql', 'sh', 'env', 'toml', 'ini', 'cfg'].includes(ext)
+}
+
 export default function FilesPage() {
   const [files, setFiles] = useState<FileItem[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null)
+  const [currentFolderName, setCurrentFolderName] = useState<string>('')
+  const [folderStack, setFolderStack] = useState<{ id: string | null; name: string }[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // 编辑器状态
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editorFileId, setEditorFileId] = useState('')
+  const [editorFileName, setEditorFileName] = useState('')
+  const [editorContent, setEditorContent] = useState('')
+  const [editorSaving, setEditorSaving] = useState(false)
+
   useEffect(() => {
     loadFiles()
-  }, [])
+  }, [currentFolderId])
 
   useEffect(() => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
@@ -105,7 +127,9 @@ export default function FilesPage() {
   async function loadFiles() {
     setLoading(true)
     try {
-      const res = await fetch('/api/v1/files/workspace/list')
+      const params = new URLSearchParams()
+      if (currentFolderId) params.set('folder_id', currentFolderId)
+      const res = await fetch(`/api/v1/files/workspace/list?${params.toString()}`)
       const data: FileListResponse = await res.json()
       setFiles(data.files || [])
     } catch {
@@ -122,7 +146,10 @@ export default function FilesPage() {
     try {
       const formData = new FormData()
       formData.append('file', file)
-      const res = await fetch('/api/v1/files/workspace/upload', { method: 'POST', body: formData })
+      const params = new URLSearchParams()
+      if (currentFolderId) params.set('folder_id', currentFolderId)
+      const url = `/api/v1/files/workspace/upload${params.toString() ? '?' + params.toString() : ''}`
+      const res = await fetch(url, { method: 'POST', body: formData })
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: '上传失败' }))
         alert(err.detail || '上传失败')
@@ -135,7 +162,7 @@ export default function FilesPage() {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
-  }, [])
+  }, [currentFolderId])
 
   async function handleNewFile() {
     const name = prompt('请输入文件名（如 notes.txt）：')
@@ -144,7 +171,7 @@ export default function FilesPage() {
       const res = await fetch('/api/v1/files/workspace/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, content: '' }),
+        body: JSON.stringify({ name, content: '', folder_id: currentFolderId }),
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: '创建失败' }))
@@ -164,7 +191,7 @@ export default function FilesPage() {
       const res = await fetch('/api/v1/files/workspace/folder', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, folder_id: currentFolderId }),
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: '创建失败' }))
@@ -191,25 +218,113 @@ export default function FilesPage() {
     }
   }
 
+  /** 点击文件夹进入 */
+  function handleFolderClick(folder: FileItem) {
+    setFolderStack(prev => [...prev, { id: currentFolderId, name: currentFolderName }])
+    setCurrentFolderId(folder.id)
+    setCurrentFolderName(folder.name)
+    setSearch('')
+    setDebouncedSearch('')
+  }
+
+  /** 点击面包屑导航 */
+  function handleBreadcrumbClick(index: number) {
+    if (index < 0) {
+      setCurrentFolderId(null)
+      setCurrentFolderName('')
+      setFolderStack([])
+    } else {
+      const target = folderStack[index]
+      setCurrentFolderId(target.id)
+      setCurrentFolderName(target.name)
+      setFolderStack(prev => prev.slice(0, index))
+    }
+    setSearch('')
+    setDebouncedSearch('')
+  }
+
+  /** 打开文件编辑器 */
+  async function handleOpenEditor(file: FileItem) {
+    try {
+      const res = await fetch(`/api/v1/files/workspace/${file.id}/content`)
+      if (!res.ok) throw new Error('读取失败')
+      const data = await res.json()
+      setEditorFileId(file.id)
+      setEditorFileName(file.name)
+      setEditorContent(data.content || '')
+      setEditorOpen(true)
+    } catch {
+      alert('读取文件内容失败')
+    }
+  }
+
+  /** 保存文件编辑 */
+  async function handleSaveEditor() {
+    setEditorSaving(true)
+    try {
+      const res = await fetch(`/api/v1/files/workspace/${editorFileId}/content`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: editorContent }),
+      })
+      if (!res.ok) throw new Error('保存失败')
+      setEditorOpen(false)
+      await loadFiles()
+    } catch {
+      alert('保存失败')
+    } finally {
+      setEditorSaving(false)
+    }
+  }
+
   const filtered = files.filter(f =>
     f.name.toLowerCase().includes(debouncedSearch.toLowerCase())
   )
+
+  // 分离文件夹和文件
+  const folders = filtered.filter(f => !f.mime_type || f.mime_type === 'folder')
+  const regularFiles = filtered.filter(f => f.mime_type && f.mime_type !== 'folder')
+  const displayItems = [...folders, ...regularFiles]
 
   return (
     <div className="filesPage">
       <div className="filesShell">
         <div className="filesBreadcrumb">
           <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
-          <span>/</span>
-          <span className="current">文件库</span>
+          <ChevronRight size={12} />
+          <span
+            className={currentFolderId ? 'filesBreadcrumbLink' : 'current'}
+            onClick={() => handleBreadcrumbClick(-1)}
+          >
+            文件库
+          </span>
+          {folderStack.map((item, i) => (
+            <span key={i} style={{ display: 'contents' }}>
+              <ChevronRight size={12} />
+              <span
+                className="filesBreadcrumbLink"
+                onClick={() => handleBreadcrumbClick(i)}
+              >
+                {item.name}
+              </span>
+            </span>
+          ))}
+          {currentFolderId && (
+            <>
+              <ChevronRight size={12} />
+              <span className="current">{currentFolderName}</span>
+            </>
+          )}
         </div>
 
         <div className="filesHeader">
           <div className="filesHeaderLeft">
             <div className="filesHeaderIcon"><Files size={20} /></div>
             <div>
-              <h1 className="filesHeaderTitle">文件库</h1>
-              <p className="filesHeaderDesc">管理你的工作区文件</p>
+              <h1 className="filesHeaderTitle">{currentFolderName || '文件库'}</h1>
+              <p className="filesHeaderDesc">
+                {currentFolderId ? '管理文件夹内的文件' : '管理你的工作区文件'}
+              </p>
             </div>
           </div>
           <div className="filesHeaderActions">
@@ -223,13 +338,13 @@ export default function FilesPage() {
               {uploading ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
               上传文件
             </button>
+            <button className="filesBtnSecondary" onClick={handleNewFile}>
+              <FilePlus size={16} />
+              新建文件
+            </button>
             <button className="filesBtnSecondary" onClick={handleNewFolder}>
               <FolderPlus size={16} />
               新建文件夹
-            </button>
-            <button className="filesBtnPrimary" onClick={handleNewFile}>
-              <FilePlus size={16} />
-              新建文件
             </button>
           </div>
         </div>
@@ -248,17 +363,17 @@ export default function FilesPage() {
           <div className="filesLoader">
             <Loader2 size={28} className="spin" />
           </div>
-        ) : filtered.length === 0 ? (
+        ) : displayItems.length === 0 ? (
           <div className="filesEmpty">
             <Files size={40} />
-            <p>{search ? '没有匹配的文件' : '还没有文件'}</p>
+            <p>{search ? '没有匹配的文件' : '这里还没有文件'}</p>
             {!search && (
               <div className="filesEmptyActions">
                 <button className="filesBtnPrimary" onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={16} /> 上传第一个文件
+                  <Upload size={16} /> 上传文件
                 </button>
-                <button className="filesBtnSecondary" onClick={handleNewFile}>
-                  <FilePlus size={16} /> 新建文件
+                <button className="filesBtnSecondary" onClick={handleNewFolder}>
+                  <FolderPlus size={16} /> 新建文件夹
                 </button>
               </div>
             )}
@@ -276,31 +391,47 @@ export default function FilesPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(file => {
-                  const typeInfo = getFileTypeInfo(file.mime_type, file.name)
+                {displayItems.map(item => {
+                  const isFolder = !item.mime_type || item.mime_type === 'folder'
+                  const typeInfo = isFolder ? { label: '文件夹', color: '#f59e0b' } : getFileTypeInfo(item.mime_type, item.name)
                   return (
-                    <tr key={file.id} className="filesTr">
+                    <tr
+                      key={item.id}
+                      className={`filesTr ${isFolder ? 'filesTrFolder' : ''}`}
+                      onClick={isFolder ? () => handleFolderClick(item) : undefined}
+                    >
                       <td className="filesTdName">
                         <div className="filesNameCell">
-                          {getFileIcon(file.mime_type, file.name)}
-                          <span className="filesNameText">{file.name}</span>
+                          {isFolder ? <Folder size={18} style={{ color: '#f59e0b' }} /> : getFileIcon(item.mime_type, item.name)}
+                          <span className="filesNameText">{item.name}</span>
                         </div>
                       </td>
-                      <td className="filesTdSize">{formatFileSize(file.size)}</td>
+                      <td className="filesTdSize">{isFolder ? '--' : formatFileSize(item.size)}</td>
                       <td className="filesTdType">
                         <span className="filesTypeLabel" style={{ color: typeInfo.color, background: typeInfo.color + '14' }}>
                           {typeInfo.label}
                         </span>
                       </td>
-                      <td className="filesTdDate">{formatDate(file.created_at)}</td>
-                      <td className="filesTdActions">
-                        <button
-                          className="filesDeleteBtn"
-                          onClick={() => handleDelete(file.id, file.name)}
-                          title="删除"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                      <td className="filesTdDate">{formatDate(item.created_at)}</td>
+                      <td className="filesTdActions" onClick={e => e.stopPropagation()}>
+                        {!isFolder && isEditable(item.mime_type, item.name) && (
+                          <button
+                            className="filesActionBtn"
+                            onClick={() => handleOpenEditor(item)}
+                            title="编辑"
+                          >
+                            <FileText size={14} />
+                          </button>
+                        )}
+                        {!isFolder && (
+                          <button
+                            className="filesDeleteBtn"
+                            onClick={() => handleDelete(item.id, item.name)}
+                            title="删除"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -308,11 +439,42 @@ export default function FilesPage() {
               </tbody>
             </table>
             <div className="filesTableFooter">
-              共 {filtered.length} 个文件
+              {folders.length > 0 && `${folders.length} 个文件夹`}
+              {folders.length > 0 && regularFiles.length > 0 && '，'}
+              {regularFiles.length > 0 && `${regularFiles.length} 个文件`}
             </div>
           </div>
         )}
       </div>
+
+      {/* 文件编辑弹窗 */}
+      {editorOpen && (
+        <div className="filesEditorOverlay" onClick={() => setEditorOpen(false)}>
+          <div className="filesEditorModal" onClick={e => e.stopPropagation()}>
+            <div className="filesEditorHeader">
+              <div className="filesEditorTitle">
+                <FileText size={16} />
+                <span>编辑: {editorFileName}</span>
+              </div>
+              <div className="filesEditorActions">
+                <button className="filesEditorSave" onClick={handleSaveEditor} disabled={editorSaving}>
+                  {editorSaving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
+                  保存
+                </button>
+                <button className="filesEditorClose" onClick={() => setEditorOpen(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <textarea
+              className="filesEditorContent"
+              value={editorContent}
+              onChange={e => setEditorContent(e.target.value)}
+              spellCheck={false}
+            />
+          </div>
+        </div>
+      )}
     </div>
   )
 }
