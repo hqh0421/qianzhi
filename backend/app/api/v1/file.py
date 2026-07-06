@@ -278,15 +278,17 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
 
 @router.delete("/workspace/{file_id}")
 async def workspace_delete_file(file_id: str):
-    """删除文件（软删除）。"""
+    """永久删除文件（DB + MinIO）。"""
     try:
         async with session_factory.create_session() as session:
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            await svc.delete_file(file_id)
+            await svc.permanent_delete_file(file_id)
             await session.commit()
             return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.error("删除文件失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="删除失败")
