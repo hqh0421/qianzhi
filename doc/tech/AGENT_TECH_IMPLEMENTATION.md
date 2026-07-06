@@ -67,7 +67,10 @@
 
 - 新对话页默认走 `surface=workspace_agent`
 - 前端新对话是工作区级 conversation 入口，不再直接绑某个 workflow
-- 但后端 `workspace_agent` 现在仍然是“普通文本对话 handler”，还没有接入 `AgentRuntime` 的多步工具编排链路
+- 后端 `workspace_agent` 已接入 `AgentRuntime`，不再是普通单轮 completion handler
+- `workspace_agent` 与工作流 `agent` 节点已经开始共享默认超级智能体 profile
+- 当前默认白名单能力为：`workflow`、`knowledge`、`web_search`、`search_tools`、`load_tool_detail`
+- 主智能体和子智能体都已采用“先摘要搜索，再按需加载详情 schema”的渐进式工具注入策略
 
 目标定位则应明确为：
 
@@ -139,12 +142,10 @@ flowchart LR
 
 当前实现已经从“主智能体直接持有全量工具 schema”调整为“少量常驻工具 + 延迟加载工具”。
 
-主智能体当前直接看到三类能力：
+当前共享默认超级智能体 profile 直接暴露四类能力：
 
-1. 常驻直接工具
-- `browser_use_run_task`
-- `browser_use_extract`
-- `browser_use_screenshot`
+1. 直接工具
+- `web_search`
 
 2. 子智能体委派工具
 - `workflow`
@@ -158,6 +159,7 @@ flowchart LR
 - workspace MCP tools
 - workspace skill loader
 - dynamic tools
+- 其他未进入当前默认白名单的扩展工具
 
 其中 workflow 子智能体内部再持有：
 - `get_workflow`
@@ -171,14 +173,14 @@ flowchart LR
 
 说明：
 - 主智能体仍然不会直接看到 workflow 子智能体内部编辑工具。
-- 子智能体第二阶段已开始切到 discovery/load 方案：workflow / knowledge 子智能体默认先拿 `search_tools` / `load_tool_detail`，再按需加载内部工具 schema。
+- workflow / knowledge 子智能体当前默认只先拿 `search_tools` / `load_tool_detail`，再按需加载内部工具 schema。
 - 这和此前“主智能体拿到全部可见工具完整 schema”的旧描述不同，旧描述已失效。
 
 补充说明：
 
-- 以上“主智能体”描述，当前在代码里主要对应 `workflow_copilot` 这条链路。
-- `workspace_agent` 还没有接入这一套主智能体工具编排逻辑，当前并不具备同等级的工具调用能力。
-- 因此“统一超级智能体入口”目前仍是目标态，不是已完成事实。
+- 以上“主智能体”描述，当前已经同时适用于 `workspace_agent` 默认链路，以及未显式覆写工具配置时的工作流 `agent` 节点。
+- `workflow_copilot` 仍保留自己的工作流编辑主链和监督重试逻辑，但底层运行时内核与工具治理方向已开始向同一套超级智能体 profile 收敛。
+- 因此“统一超级智能体入口”已进入逐步落地阶段，但 file / database / 更多 workspace 资源能力还未完全纳入当前默认工具面。
 
 ### 2.4 当前真实入口
 
@@ -193,8 +195,8 @@ flowchart LR
 
 结论：
 - 当前“多智能体系统”的主入口仍然是 **workflow copilot**
-- `workspace_agent` 虽然已经是前端新对话默认入口，但其后端能力仍未升级到超级智能体级别
-- 还没有一条**真正具备统一工具编排能力的超级智能体入口**
+- 但 `workspace_agent` 已经具备受白名单控制的多步工具编排能力，不再是纯聊天入口
+- 更准确的判断是：统一超级智能体入口已经起步，但默认工具面和跨资源能力仍在继续收敛
 
 ---
 
@@ -259,12 +261,12 @@ flowchart LR
 
 | 能力 | 主流超级智能体 | 千智当前 |
 | :--- | :--- | :--- |
-| 统一用户入口 | 有 | 新对话页已有入口，但后端仍不是超级智能体 runtime |
-| 主智能体规划 + 多步执行 | 有 | 目前主要在 `workflow_copilot` 上实现 |
-| 工作流能力作为可调度工具/子智能体 | 有 | 已有 `workflow` 子智能体，但只在 workflow 主链里使用 |
-| 工具白名单/受控暴露 | 有 | 具备基础能力，可继续下沉到 `workspace_agent` |
-| 工具 discovery / deferred loading | 有 | `workflow_copilot` 已有，`workspace_agent` 还未接入 |
-| chat/session 抽象 | 通用 | conversation 已泛化，但运行逻辑仍分裂 |
+| 统一用户入口 | 有 | 新对话页已有入口，`workspace_agent` 已接入 `AgentRuntime` |
+| 主智能体规划 + 多步执行 | 有 | `workflow_copilot` 与 `workspace_agent` 都已具备基础能力 |
+| 工作流能力作为可调度工具/子智能体 | 有 | 已有 `workflow` 子智能体，`workspace_agent` 可直接委派 |
+| 工具白名单/受控暴露 | 有 | 已具备，默认超级智能体 profile 已开始收敛 |
+| 工具 discovery / deferred loading | 有 | 主智能体与子智能体都已接入 |
+| chat/session 抽象 | 通用 | conversation 已泛化，但各 branch 行为仍有差异 |
 | 统一 trace / lifecycle | 有 | 首版已具备，仍未完整统一 |
 
 ### 3.3 工具注入策略对齐情况
@@ -275,13 +277,17 @@ flowchart LR
 - Sim 提供类似 `list_integration_tools` / `load_integration_tool` 的两段式发现与加载链路。
 - 千智此前是“主智能体 upfront 注入全部可见工具完整 schema + prompt 内再重复一份工具目录文本”。
 
-本轮第一阶段改造后的对齐状态：
+当前代码落地后的对齐状态：
 
 - 已对齐的方向：
+  - `workspace_agent` 已切到 `AgentRuntime`
+  - `workspace_agent` 与工作流 `agent` 节点开始共享默认超级智能体 profile
+  - 默认 upfront 白名单工具已收敛为 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail`
   - 主智能体增加 `search_tools` / `load_tool_detail`
   - workspace MCP / skill / dynamic tools 改为默认延迟加载
   - 主智能体 prompt 中的工具目录不再展开全部 deferred 工具参数
-  - workflow / knowledge 子智能体已开始使用同样的 discovery/load 模式，默认不再 upfront 注入全部内部工具 schema
+  - workflow / knowledge 子智能体已使用同样的 discovery/load 模式，默认不再 upfront 注入全部内部工具 schema
+  - 主智能体和子智能体都已采用“先摘要、后详情”的渐进式工具注入策略
 
 - 仍未完全对齐的点：
   - 目前没有做到像 Sim 那样更细粒度的 integration 级 `list_*` / `load_*` 专用协议
@@ -293,8 +299,8 @@ flowchart LR
 
 真正的差距是：
 - **主流超级智能体把多能力系统产品化成了统一入口**
-- **千智目前只把这套能力真正跑通在 `workflow_copilot` 上**
-- **`workspace_agent` 还没有升级成统一超级智能体主入口**
+- **千智虽然已经让 `workspace_agent` 起步具备统一入口形态，但默认能力面仍偏窄**
+- **更多资源能力、trace 和 lifecycle 还没有完全统一到这条主入口上**
 
 因此后续对齐重点应该是：
 - 让 `workspace_agent` 成为统一超级智能体入口
@@ -309,15 +315,13 @@ flowchart LR
 
 ### 4.1 当前设计为什么不够通用
 
-#### 问题 1：新对话入口还不是超级智能体
+#### 问题 1：新对话入口已经起步，但默认能力面还偏窄
 
-当前新对话页虽然已经统一到 `workspace_agent` surface，但对应的后端 handler 仍然是：
+当前新对话页虽然已经统一到 `workspace_agent` surface，且后端已接入 `AgentRuntime`，但默认直接暴露的能力仍然比较克制：
 
-- 读取历史消息
-- 拼一个工作区级 system prompt
-- 直接做一次普通文本 completion
-- 不注入 runtime tools
-- 不进入多步工具执行循环
+- 当前白名单以 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail` 为主
+- file / database / 更多 workspace 资源能力还没有纳入统一默认工具面
+- trace、resume、资源上下文消费等生产化能力仍未完全补齐
 
 这意味着它当前还不能真正承担：
 
@@ -328,9 +332,9 @@ flowchart LR
 - 数据查询 / 资源编排助理
 - 超级智能体统一入口
 
-它现在更像一个“能落库的聊天分支”，而不是超级智能体。
+它已经不是单纯“能落库的聊天分支”，但离完整超级智能体入口还有一段距离。
 
-#### 问题 2：`workflow_copilot` 才是当前真正的工具型主智能体
+#### 问题 2：`workflow_copilot` 仍然是最成熟的专业工作流主链
 
 当前真正具备下面能力的，是 `workflow_copilot`：
 
@@ -341,15 +345,15 @@ flowchart LR
 
 但它的问题是语义过窄，天然绑定“工作流编辑”场景，不适合直接拿来作为统一用户入口。
 
-#### 问题 3：session 已泛化，但调度能力没有一起泛化
+#### 问题 3：session 已泛化，但各入口的上下文构造和能力边界还没完全统一
 
 当前 conversation/session 数据模型已经支持 `surface/scope_type/scope_id`，这一层已经比以前通用。
 
-但 runtime 调度能力没有同步泛化到 `workspace_agent`，导致：
+虽然 runtime 调度能力已经同步到 `workspace_agent`，但仍存在：
 
 - session 是统一的
 - 页面入口是统一的
-- 但智能体能力层还是分裂的
+- 但 prompt/profile/上下文注入/监督逻辑还没有完全统一成一套
 
 #### 问题 4：能力还没有完全工具化
 
@@ -357,10 +361,10 @@ flowchart LR
 
 当前离这个目标还有差距：
 
-- workflow 能力主要还是 workflow 场景自用
-- knowledge / file 有首版独立 handler，但还没沉到统一超级智能体工具面
+- workflow 能力已经开始沉到统一超级智能体工具面
+- knowledge / file 有首版独立 handler，但 file 等能力还没沉到统一默认工具面
 - database、更多 workspace 资源能力还没纳入统一工具白名单治理
-- `workspace_agent` 还没有成为这些工具的统一调度层
+- `workspace_agent` 已开始成为这些工具的统一调度层，但当前覆盖面仍有限
 
 ---
 
@@ -437,6 +441,15 @@ flowchart TD
 ### 6.1 Phase 1：先把 `workspace_agent` 升级为超级智能体入口
 
 目标：不一次性推翻现有实现，先让新对话页后端从“普通 completion”升级成“统一超级智能体主入口”。
+
+当前该阶段已基本完成首版落地：
+
+1. `workspace_agent` 已复用 `AgentRuntime`
+2. 已有独立工具白名单和默认超级智能体 prompt
+3. 默认只注入少量白名单工具 + `search_tools` / `load_tool_detail`
+4. 已可委派 `workflow`、`knowledge`
+5. 已补入 `web_search` 作为直接工具
+6. 与工作流 `agent` 节点已开始共享默认超级智能体 profile
 
 建议最先完成的事情：
 
@@ -607,6 +620,10 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造
+- `workspace_agent` 已接入 `AgentRuntime`
+- `workspace_agent` 默认工具白名单已落地
+- `workspace_agent` 与工作流 `agent` 节点已开始共享默认超级智能体 profile
+- 主智能体与子智能体都已采用“先摘要、后详情”的工具注入策略
 
 ### 部分完成
 
@@ -615,13 +632,11 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - agent 原型 API
 - workflow 右侧 Copilot 会话体验
 - `workspace_agent` 新对话页入口与 conversation 闭环
-- `workspace_agent` 作为超级智能体入口的产品定位已经明确，但运行逻辑尚未对齐
+- `workspace_agent` 作为超级智能体入口的产品定位已经明确，但可调度能力范围仍在扩展中
 
 ### 未完成但必须补
 
-- `workspace_agent` 切到 `AgentRuntime`
-- `workspace_agent` 工具白名单与 tool policy
-- `workspace_agent` 对 `workflow` / `knowledge` / `file` / future `database` 的统一调度
+- `workspace_agent` 对 `file` / future `database` / 更多 workspace 资源的统一调度
 - 通用 agent lifecycle 入口持续收口
 - workflow / workspace branch resolver
 - 通用 session 抽象
@@ -636,16 +651,15 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 
 建议按下面顺序推进，而不是继续在 `generate/stream` 上堆能力：
 
-1. 把 `workspace_agent` 从普通 completion 升级为 `AgentRuntime` 主入口
-2. 给 `workspace_agent` 加独立工具白名单
-3. 先接入 `workflow`、`knowledge`
-4. 抽 `workspace_agent` 专用 payload / planner 规则
-5. 让 `workflow_copilot` 逐步收敛为专业 branch / tool 能力
-6. 再接入 `file`、`database`、更多 workspace 工具
-7. 补 attachment / resource context 真正消费
-8. 补统一 trace lifecycle
+1. 继续扩 `workspace_agent` 的统一工具面，优先接入 `file`
+2. 把 `workspace_agent` / 工作流 `agent` 节点 / 子智能体的共享 profile 继续下沉
+3. 抽更清晰的 tool policy / payload / planner 公共层
+4. 让 `workflow_copilot` 逐步收敛为专业 branch / tool 能力
+5. 再接入 `database`、更多 workspace 工具
+6. 补 attachment / resource context 真正消费
+7. 补统一 trace lifecycle
 
-如果跳过前 4 步，继续把更多能力堆到 `workflow_copilot` 或继续让 `workspace_agent` 停留在纯聊天 handler，上层产品形态会继续分裂，后续迁移成本只会更高。
+如果跳过前 4 步，继续把更多能力堆到 `workflow_copilot`，或者继续让不同入口各自维护独立 profile / prompt / tool policy，上层产品形态会继续分裂，后续迁移成本只会更高。
 
 ---
 
@@ -657,6 +671,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | :--- | :--- |
 | `backend/app/core/agent/runtime.py` | 通用 agent runtime 内核 |
 | `backend/app/core/agent/subagent.py` | 子智能体框架 |
+| `backend/app/core/agent/subagent_tooling.py` | 子智能体 discovery/load 渐进注入公共层 |
 | `backend/app/core/agent/agents/workflow_agent.py` | workflow 子智能体 |
 | `backend/app/core/agent/agents/knowledge_agent.py` | knowledge 子智能体 |
 | `backend/app/core/agent/tools/registry.py` | 工具注册/执行 |
@@ -673,6 +688,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `backend/app/services/agent_chat_service.py` | 通用 agent chat 主链；当前已切到 dispatcher + handler registry 结构 |
 | `backend/app/services/agent_chat_handlers/workflow_copilot_handler.py` | workflow_copilot branch handler，复用旧 copilot facade 保持前端无感 |
 | `backend/app/services/agent_chat_handlers/workspace_agent_handler.py` | workspace_agent branch handler，先提供工作区级通用对话闭环 |
+| `backend/app/services/agent_profiles/super_agent_profile.py` | 默认超级智能体共享 profile，统一工具白名单与系统提示词骨架 |
 | `backend/app/services/agent_chat_handlers/file_agent_handler.py` | file_agent branch handler，首版真实消费附件并解析文件内容 |
 | `backend/app/services/agent_chat_handlers/knowledge_agent_handler.py` | knowledge_agent branch handler，首版真实调用知识库检索 |
 | `backend/app/services/agent_chat_handlers/common.py` | 通用 turn 日志、资源摘要、模型调用辅助层 |

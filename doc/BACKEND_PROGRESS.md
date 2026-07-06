@@ -43,7 +43,8 @@
 ### Agent 工具明细索引
 
 - Agent 采用**主从多智能体架构**：主智能体只做意图识别和委派，workflow 子智能体独立完成工作流编辑。
-- workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search），主智能体直接工具 3 个（browser）。
+- workflow 子智能体内部工具 8 个（edit_workflow、rename_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search）。
+- 当前共享默认超级智能体 profile 的 upfront 工具为 5 个：`workflow`、`knowledge`、`web_search`、`search_tools`、`load_tool_detail`。
 - **动态工具体系**：`core/agent/dynamic_tools/` 模块已实现，支持 HTTP/MCP/Skill 三类动态工具的注册、Schema 构建和执行。
 - **文件工具**：8 个 Agent 文件工具（read/write/fetch/get_content/append/compress/decompress/manage_sharing）已实现。
 - **联网搜索工具**：`web_search.py` 基于 SearXNG 聚合多搜索引擎。
@@ -99,7 +100,9 @@
 
 - **AgentRuntime 接入**：`services/workspace_agent/runtime_service.py`，workspace_agent 已接入 AgentRuntime（文档之前标注为"未接入"，现已更新）
 - **System Prompt**：`services/workspace_agent/payload.py`，超级智能体角色定义和核心规则
-- **工具白名单**：`services/workspace_agent/tool_policy.py`，允许 workflow/knowledge/search_tools/load_tool_detail
+- **工具白名单**：`services/workspace_agent/tool_policy.py`，当前允许 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail`
+- **共享超级智能体 Profile**：`services/agent_profiles/super_agent_profile.py`，`workspace_agent` 与工作流 `agent` 节点开始共享默认工具白名单和系统提示词骨架
+- **子智能体渐进注入收敛**：`core/agent/subagent_tooling.py`，统一子智能体的 `search_tools` / `load_tool_detail` schema、摘要搜索与详情加载逻辑
 
 #### 其他后端改动
 
@@ -116,6 +119,7 @@
 - 动态工具体系已建立，为后续插件/MCP/Skill 接入提供了统一框架
 - Checkpoint/幂等/上下文压缩/并发锁等基础设施已落地，为多用户和高可用打下基础
 - workspace_agent 已从"普通文本对话"升级为"接入 AgentRuntime 的超级智能体"
+- 超级智能体默认工具注入已收敛为“少量 upfront 白名单 + search/load 延迟加载”，主智能体和子智能体都采用同一策略
 - 当前最大缺口：文件系统的单元测试、动态工具的端到端测试、并发锁的压力测试
 
 ---

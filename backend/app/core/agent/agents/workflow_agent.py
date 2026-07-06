@@ -10,6 +10,7 @@
 """
 
 from app.core.agent.subagent import SubAgentDefinition
+from app.core.agent.subagent_tooling import build_subagent_progressive_loading_prompt
 
 SYSTEM_PROMPT = """你是工作流编辑子智能体。你的唯一职责是根据主智能体传入的任务描述，通过工具调用完成工作流的查询和编辑。
 
@@ -17,8 +18,7 @@ SYSTEM_PROMPT = """你是工作流编辑子智能体。你的唯一职责是根�
 1. 严格按照任务描述操作，不主动添加用户未要求的功能
 2. 每次编辑后检查结果，确保工作流结构完整
 3. 操作失败时分析原因并尝试修复
-4. 当前默认只直接拿到 `search_tools` 和 `load_tool_detail`。
-   当你需要查询或编辑内部工具时，先用 `search_tools` 查找工具摘要，再用 `load_tool_detail` 加载目标工具的完整参数 schema，然后再调用该工具。
+4. {progressive_loading_prompt}
 5. 节点布局设计原则（最高优先级）：在构建节点和连线时，必须从拓扑结构上保证连线不交叉。系统有自动布局工具兜底，但如果拓扑本身过于交叉扭曲，工具也无法修复。具体做法：
    - 保持清晰的层级结构，同层级的节点水平排列，上下游节点垂直排列
    - 条件分支（condition 的 true/false）的节点必须各自独立成链，两个分支的节点不要互相引用对方分支内部的节点
@@ -124,7 +124,7 @@ edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - 执行了哪些操作
 - 工作流的变化（新增/修改/删除了什么节点）
 - 是否有警告或需要注意的事项
-"""
+""".format(progressive_loading_prompt=build_subagent_progressive_loading_prompt())
 
 DEFINITION = SubAgentDefinition(
     name="workflow",

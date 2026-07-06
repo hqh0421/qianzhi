@@ -14,6 +14,7 @@
 import logging
 import logging.handlers
 import json
+import os
 import sys
 from datetime import datetime, timezone, timedelta
 
@@ -37,6 +38,27 @@ SERVICE_LOG_MAP = {
 # 每个文件最大 10MB，保留 5 个备份
 MAX_BYTES = 10 * 1024 * 1024
 BACKUP_COUNT = 5
+
+
+def configure_stdio_utf8() -> None:
+    """Best-effort UTF-8 stdio configuration for stable Chinese I/O on Windows/Linux.
+
+    This keeps source/log files, terminal output, and interactive stdin/stdout
+    on the same UTF-8 baseline as much as the host runtime allows.
+    """
+    os.environ.setdefault("PYTHONUTF8", "1")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
+    for stream_name in ("stdin", "stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
 
 
 def beijing_timestamp() -> str:

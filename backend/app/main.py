@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import settings
-from app.libs.logging import get_logger, setup_logging
+from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
 from app.api.v1 import agent, agent_registry, agent_session, conversation, file, knowledge, model, workflow, workflow_checkpoint, workflow_generate_stream, workflow_stream
 from app.services.object_storage_service import ObjectStorageService
 
@@ -23,6 +23,7 @@ logger = get_logger("main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期：启动时初始化资源，关闭时清理。"""
+    configure_stdio_utf8()
     setup_logging(level="DEBUG" if settings.debug else "INFO")
     logger.info("=== Qianzhi API starting === env=%s debug=%s", settings.app_env, settings.debug)
     logger.info("Database: %s", settings.database_url.split("@")[-1] if "@" in settings.database_url else settings.database_url)

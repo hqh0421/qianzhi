@@ -3,22 +3,15 @@
 from __future__ import annotations
 
 from app.schemas.agent_runtime import AgentRuntimeToolConfig
-
-
-WORKSPACE_AGENT_ALLOWED_TOOL_NAMES = (
-    "workflow",
-    "knowledge",
-    "search_tools",
-    "load_tool_detail",
+from app.services.agent_profiles.super_agent_profile import (
+    build_default_super_agent_tool_configs,
+    get_default_super_agent_allowed_tool_names,
 )
 
 
 def build_workspace_agent_tool_configs() -> list[AgentRuntimeToolConfig]:
-    return [
-        AgentRuntimeToolConfig(name=name, params={}, usageControl="auto")
-        for name in WORKSPACE_AGENT_ALLOWED_TOOL_NAMES
-    ]
+    return build_default_super_agent_tool_configs()
 
 
 def get_workspace_agent_allowed_tool_names() -> set[str]:
-    return set(WORKSPACE_AGENT_ALLOWED_TOOL_NAMES)
+    return get_default_super_agent_allowed_tool_names()

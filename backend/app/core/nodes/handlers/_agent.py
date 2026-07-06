@@ -7,6 +7,10 @@ from typing import TYPE_CHECKING, Any
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.utils import get_upstream_output, render_template
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
+from app.services.agent_profiles.super_agent_profile import (
+    build_default_super_agent_system_prompt,
+    build_default_super_agent_tool_configs,
+)
 
 if TYPE_CHECKING:
     from app.core.agent.runtime import AgentRuntime
@@ -129,7 +133,11 @@ class AgentNodeHandler:
             messages.append(
                 AgentRuntimeMessage(
                     role="system",
-                    content=f"You are a workflow agent node named {context.node.get('title') or context.node['id']}.",
+                    content=(
+                        build_default_super_agent_system_prompt()
+                        + "\n当前运行位置：工作流中的 agent 节点。"
+                        + f"\n当前节点: {context.node.get('title') or context.node['id']}"
+                    ),
                 )
             )
 
@@ -143,7 +151,7 @@ class AgentNodeHandler:
         raw_tools = config.get("tools") or []
         tools: list[AgentRuntimeToolConfig] = []
         if not isinstance(raw_tools, list):
-            return tools
+            return build_default_super_agent_tool_configs()
         for item in raw_tools:
             if isinstance(item, str):
                 tools.append(AgentRuntimeToolConfig(name=item, params={}, usageControl="auto"))
@@ -163,4 +171,4 @@ class AgentNodeHandler:
                     usageControl=str(item.get("usageControl") or item.get("usage_control") or "auto"),
                 )
             )
-        return tools
+        return tools or build_default_super_agent_tool_configs()
