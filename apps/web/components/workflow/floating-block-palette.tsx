@@ -37,6 +37,7 @@ const ICONS: Record<string, string> = {
   database: '\u{1F5C4}',
   subflow: '\u{1F9E9}',
   'file-search': '\u{1F4C1}',
+  file: '\u{1F4C4}',
   calculator: '\u{1F9EE}',
   weather: '\u2601',
   list: '\u2630',
