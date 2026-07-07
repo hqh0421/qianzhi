@@ -19,6 +19,12 @@ from typing import Any, Awaitable, Callable
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.abort import AbortSignal
+from app.core.agent.subagent_tooling import (
+    SUBAGENT_DISCOVERY_TOOL_NAMES,
+    build_subagent_discovery_tools,
+    load_subagent_tool_detail,
+    search_subagent_tools,
+)
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry, _strip_unknown_fields
 from pydantic import Field
 
@@ -233,9 +239,25 @@ async def run_subagent(
                     "arguments": arguments,
                 })
 
-                result = await tool_registry.execute(tool_name, arguments, session=session)
+                if tool_name == "search_tools":
+                    result = search_subagent_tools(definition.tools, tool_registry, arguments)
+                elif tool_name == "load_tool_detail":
+                    result = load_subagent_tool_detail(definition.tools, tool_registry, arguments)
+                else:
+                    result = await tool_registry.execute(tool_name, arguments, session=session)
                 result_dict = result.to_dict()
                 tool_duration_ms = int((time.time() - tool_start) * 1000)
+
+                if result.ok and tool_name == "load_tool_detail":
+                    loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
+                    if isinstance(loaded_schemas, list):
+                        existing_names = {tool["function"]["name"] for tool in sub_tools}
+                        for schema in loaded_schemas:
+                            function = schema.get("function") if isinstance(schema, dict) else None
+                            loaded_name = function.get("name") if isinstance(function, dict) else None
+                            if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
+                                sub_tools.append(schema)
+                                existing_names.add(loaded_name)
 
                 all_tool_calls.append({
                     "name": tool_name,
@@ -540,36 +562,10 @@ def _build_subagent_tools(
     使用 flatten_json_schema 递归解析 $ref/$defs，确保所有模型
     （包括弱工具调用模型）都能正确理解参数结构。
     """
-    from app.core.agent.copilot_payload import flatten_json_schema
-
-    tools = []
     for tool_name in definition.tools:
-        tool_def = tool_registry.get(tool_name)
-        if not tool_def:
+        if not tool_registry.get(tool_name):
             logger.warning("Sub-agent tool not found in registry: %s", tool_name)
-            continue
-        # 扁平化：解析 $ref → 内联，移除 $defs，处理 anyOf/oneOf
-        schema = flatten_json_schema(tool_def.input_model.model_json_schema())
-        schema.pop("title", None)
-        props = dict(schema.get("properties") or {})
-        req = list(schema.get("required") or [])
-        # 移除运行时自动注入的字段
-        for key in ("workflow_id", "workflowId", "dry_run", "dryRun"):
-            props.pop(key, None)
-            if key in req:
-                req.remove(key)
-        cleaned = {"type": "object", "properties": props}
-        if req:
-            cleaned["required"] = req
-        tools.append({
-            "type": "function",
-            "function": {
-                "name": tool_name,
-                "description": tool_def.description,
-                "parameters": cleaned,
-            },
-        })
-    return tools
+    return build_subagent_discovery_tools()
 
 
 async def _call_subagent_model(

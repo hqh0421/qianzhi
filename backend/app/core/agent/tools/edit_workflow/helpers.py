@@ -26,8 +26,7 @@ async def _load_workflow(session: AsyncSession | None, workflow_id: str) -> dict
 
 
 async def _persist_workflow(session: AsyncSession | None, workflow: dict[str, Any]) -> dict[str, Any]:
-    from app.core.workflow.autolayout import apply_autolayout_to_workflow
-    workflow = apply_autolayout_to_workflow(workflow)
+    """保存工作流（不触发 autolayout，autolayout 在最终保存前统一执行）。"""
     if session:
         return await workflow_service.save_workflow_db(session, workflow)
     return workflow_service.save_workflow(workflow)

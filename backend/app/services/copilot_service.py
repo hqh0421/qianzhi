@@ -55,7 +55,7 @@ async def edit_workflow_with_copilot(
         model_config=model_config,
     )
 
-    registry = await load_agent_tool_registry(session=session)
+    registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
     system_prompt, prompt_meta = build_workflow_copilot_system_prompt(registry)
     user_message, context_meta = build_workflow_copilot_user_message(workflow, request.prompt)
     logger.info(
@@ -99,6 +99,7 @@ async def edit_workflow_with_copilot(
 
     runtime_response = await run_workflow_copilot_runtime(
         workflow_id=workflow_id,
+        workspace_id=request.workspace_id,
         system_prompt=system_prompt,
         history_messages=session_context.history_messages,
         user_message=user_message,
@@ -123,6 +124,7 @@ async def edit_workflow_with_copilot(
         )
         runtime_response = await run_workflow_copilot_runtime(
             workflow_id=workflow_id,
+            workspace_id=request.workspace_id,
             system_prompt=system_prompt,
             history_messages=session_context.history_messages,
             user_message=retry_message,

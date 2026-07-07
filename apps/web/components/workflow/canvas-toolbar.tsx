@@ -7,10 +7,10 @@
 
 import { useState, useCallback, useEffect, useSyncExternalStore } from 'react'
 import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid } from 'lucide-react'
-import ELK from 'elkjs'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useCanvasStore } from '@/stores/canvas'
+import { getLayoutByElk, applyElkLayout } from './utils/elk-layout'
 
 // ── 自动保存开关：localStorage 持久化 ──
 const AUTO_SAVE_KEY = 'qianzhi:auto-save'
@@ -97,50 +97,23 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarPr
     setAutoSave(!autoSave)
   }, [autoSave])
 
-  // ── 自动布局（elkjs 前端布局，对齐 Dify） ──
+  // ── 自动布局（完全复用 Dify 的 elkjs 配置） ──
   const [isLayouting, setIsLayouting] = useState(false)
   const handleAutoLayout = useCallback(async () => {
     if (isLayouting) return
     setIsLayouting(true)
     try {
-      const { nodes, edges } = useWorkflowStore.getState()
+      const { nodes, edges, setNodes } = useWorkflowStore.getState()
+      const { reactFlowInstance } = useCanvasStore.getState()
       if (!nodes.length) return
 
-      const elk = new ELK()
-      const elkGraph: any = {
-        id: 'root',
-        layoutOptions: {
-          'elk.algorithm': 'layered',
-          'elk.direction': 'RIGHT',
-          'elk.layered.spacing.nodeNodeBetweenLayers': '180',
-          'elk.spacing.nodeNode': '80',
-          'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
-          'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
-        },
-        children: nodes.map((n: any) => ({
-          id: n.id,
-          width: n.measured?.width ?? n.data?.width ?? 200,
-          height: n.measured?.height ?? n.data?.height ?? 80,
-        })),
-        edges: edges.map((e: any, i: number) => ({
-          id: e.id ?? `e${i}`,
-          sources: [e.source],
-          targets: [e.target],
-        })),
-      }
+      const layout = await getLayoutByElk(nodes, edges)
+      const updated = applyElkLayout(nodes, layout)
+      setNodes(updated)
 
-      const layoutedGraph = await elk.layout(elkGraph)
-
-      const posMap = new Map<string, { x: number; y: number }>()
-      for (const n of layoutedGraph.children ?? []) {
-        posMap.set(n.id, { x: n.x ?? 0, y: n.y ?? 0 })
-      }
-
-      const updated = nodes.map((node: any) => {
-        const pos = posMap.get(node.id)
-        return pos ? { ...node, position: pos } : node
+      requestAnimationFrame(() => {
+        reactFlowInstance?.fitView({ padding: 0.2, duration: 300 })
       })
-      useWorkflowStore.getState().setNodes(updated)
     } catch (e) {
       console.error('Auto layout failed:', e)
     } finally {

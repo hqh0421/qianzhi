@@ -12,6 +12,68 @@ from .helpers import _find_node
 logger = get_logger("agent.tools.edit_workflow.validation")
 
 
+def _is_string_field(field_type: str) -> bool:
+    return field_type in {
+        "input",
+        "textarea",
+        "select",
+        "dropdown",
+        "variable",
+        "model-select",
+        "knowledge-base-selector",
+    }
+
+
+def _is_list_of_message_dicts(value: Any) -> bool:
+    if not isinstance(value, list):
+        return False
+    for item in value:
+        if not isinstance(item, dict):
+            return False
+        if not isinstance(item.get("role"), str):
+            return False
+        if not isinstance(item.get("content"), str):
+            return False
+    return True
+
+
+def _is_list_of_named_dicts(value: Any) -> bool:
+    if not isinstance(value, list):
+        return False
+    for item in value:
+        if isinstance(item, str):
+            continue
+        if not isinstance(item, dict):
+            return False
+        if not isinstance(item.get("name") or item.get("skillId") or item.get("id"), str):
+            return False
+    return True
+
+
+def _is_valid_for_field_type(field_type: str | None, value: Any) -> bool:
+    if field_type is None:
+        return True
+    if _is_string_field(field_type):
+        return isinstance(value, str)
+    if field_type == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if field_type in {"boolean", "switch"}:
+        return isinstance(value, bool)
+    if field_type in {"variables", "end-outputs", "list"}:
+        return isinstance(value, list)
+    if field_type in {"json", "condition-builder"}:
+        return isinstance(value, (dict, list, str))
+    if field_type == "code":
+        return isinstance(value, (str, dict, list))
+    if field_type == "tool-selector":
+        return _is_list_of_named_dicts(value)
+    if field_type == "skill-selector":
+        return _is_list_of_named_dicts(value)
+    if field_type == "messages-input":
+        return _is_list_of_message_dicts(value)
+    return True
+
+
 def _detect_operation_conflicts(
     operations: list,
     workflow: dict[str, Any],
@@ -128,20 +190,7 @@ def _validate_node_config(
         # 基础类型检查
         if field_id in config and config[field_id] is not None:
             value = config[field_id]
-            type_valid = True
-
-            if field_type in ("input", "paragraph", "select", "textarea") and not isinstance(value, str):
-                # 字符串类型字段
-                if field_type == "select" and not isinstance(value, str):
-                    type_valid = False
-            elif field_type == "number" and not isinstance(value, (int, float)):
-                type_valid = False
-            elif field_type == "boolean" and not isinstance(value, bool):
-                type_valid = False
-            elif field_type in ("variables", "end-outputs", "list") and not isinstance(value, list):
-                type_valid = False
-
-            if not type_valid:
+            if not _is_valid_for_field_type(field_type, value):
                 errors.append({
                     "type": "invalid_field_type",
                     "blockId": block_id,

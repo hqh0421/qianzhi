@@ -7,6 +7,10 @@ from typing import TYPE_CHECKING, Any
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.utils import get_upstream_output, render_template
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
+from app.services.agent_profiles.super_agent_profile import (
+    build_default_super_agent_system_prompt,
+    build_default_super_agent_tool_configs,
+)
 
 if TYPE_CHECKING:
     from app.core.agent.runtime import AgentRuntime
@@ -26,10 +30,14 @@ class AgentNodeHandler:
             upstream = context.inputs["upstreamOutput"]
         workflow_id = str(context.workflow.get("id") or context.workflow.get("workflowId") or "")
 
+        # 读取 conversationId（3 种记忆模式都需要）
+        conversation_id = config.get("conversationId") or config.get("conversation_id")
+
         request = AgentRuntimeRunRequest(
-            messages=self._build_messages(config, context, upstream),
+            messages=self._build_messages(config, context),
             tools=self._build_tools(config),
             workflowId=workflow_id or None,
+            conversationId=conversation_id,
             model=config.get("model") or None,
             maxSteps=int(config.get("maxSteps") or config.get("max_steps") or 5),
             responseFormat=config.get("responseFormat") or config.get("response_format"),
@@ -37,6 +45,11 @@ class AgentNodeHandler:
             verbosity=config.get("verbosity") or None,
             thinkingLevel=config.get("thinkingLevel") or config.get("thinking_level"),
             previousInteractionId=config.get("previousInteractionId") or config.get("previous_interaction_id"),
+            temperature=float(config.get("temperature")) if config.get("temperature") is not None else None,
+            memoryType=config.get("memoryType") or config.get("memory_type"),
+            slidingWindowSize=int(config.get("slidingWindowSize")) if config.get("slidingWindowSize") else None,
+            slidingWindowTokens=int(config.get("slidingWindowTokens")) if config.get("slidingWindowTokens") else None,
+            executionMode=config.get("executionMode") or config.get("execution_mode") or "function_calling",
         )
         response = await AgentRuntime().run(
             request,
@@ -75,10 +88,11 @@ class AgentNodeHandler:
         self,
         config: dict[str, Any],
         context: NodeExecutionContext,
-        upstream: str,
     ) -> list[AgentRuntimeMessage]:
-        raw_messages = config.get("messages") or []
         messages: list[AgentRuntimeMessage] = []
+
+        # 1. 尝试读取 Sim 风格的 messages 数组
+        raw_messages = config.get("messages") or []
         if isinstance(raw_messages, list):
             for item in raw_messages:
                 if isinstance(item, dict):
@@ -94,6 +108,18 @@ class AgentNodeHandler:
                 )
             )
 
+        # 2. 兼容前端 instruction 字段（转为 system 消息）
+        instruction = config.get("instruction")
+        if instruction and not messages:
+            messages.insert(
+                0,
+                AgentRuntimeMessage(
+                    role="system",
+                    content=render_template(str(instruction), context.user_input, context.step_outputs, context.variables),
+                ),
+            )
+
+        # 3. 兼容 prompt 字段（插入为 system 消息）
         prompt = config.get("prompt")
         if prompt:
             messages.insert(
@@ -107,21 +133,25 @@ class AgentNodeHandler:
             messages.append(
                 AgentRuntimeMessage(
                     role="system",
-                    content=f"You are a workflow agent node named {context.node.get('title') or context.node['id']}.",
+                    content=(
+                        build_default_super_agent_system_prompt()
+                        + "\n当前运行位置：工作流中的 agent 节点。"
+                        + f"\n当前节点: {context.node.get('title') or context.node['id']}"
+                    ),
                 )
             )
 
-        user_parts = [f"User input:\n{context.user_input}"]
-        if upstream:
-            user_parts.append(f"Upstream output:\n{upstream}")
-        messages.append(AgentRuntimeMessage(role="user", content="\n\n".join(user_parts)))
+        # 只在没有显式用户消息时，才追加用户输入（不自动追加上游输出）
+        has_user_msg = any(m.role == "user" for m in messages)
+        if not has_user_msg:
+            messages.append(AgentRuntimeMessage(role="user", content=context.user_input))
         return messages
 
     def _build_tools(self, config: dict[str, Any]) -> list[AgentRuntimeToolConfig]:
         raw_tools = config.get("tools") or []
         tools: list[AgentRuntimeToolConfig] = []
         if not isinstance(raw_tools, list):
-            return tools
+            return build_default_super_agent_tool_configs()
         for item in raw_tools:
             if isinstance(item, str):
                 tools.append(AgentRuntimeToolConfig(name=item, params={}, usageControl="auto"))
@@ -141,4 +171,4 @@ class AgentNodeHandler:
                     usageControl=str(item.get("usageControl") or item.get("usage_control") or "auto"),
                 )
             )
-        return tools
+        return tools or build_default_super_agent_tool_configs()

@@ -178,6 +178,21 @@ export function NodePanel({
             <InfoRow label="节点 ID" value={node.id} />
           </div>
 
+          {config.triggers?.enabled && (
+            <div className="nodePanelSection">
+              <h3>触发器</h3>
+              <div className="nodeForm">
+                <InfoRow label="模式" value={config.triggers.available.join(' / ')} />
+                <small style={{ color: '#94a3b8', fontSize: 12 }}>
+                  支持 {config.triggers.available.map((t) => {
+                    const labels: Record<string, string> = { chat: '对话', manual: '手动', api: 'API' }
+                    return labels[t] || t
+                  }).join('、')} 触发方式
+                </small>
+              </div>
+            </div>
+          )}
+
           <div className="nodePanelSection">
             <h3>配置</h3>
             <div className="nodeForm">
@@ -337,7 +352,11 @@ function ConfigField({
 }) {
   if (subBlock.condition && allValues) {
     const { field, value: requiredValue } = subBlock.condition
-    if (String(allValues[field]) !== requiredValue) {
+    const actualValue = String(allValues[field])
+    const matches = Array.isArray(requiredValue)
+      ? requiredValue.includes(actualValue)
+      : actualValue === requiredValue
+    if (!matches) {
       return null
     }
   }
@@ -351,6 +370,350 @@ function ConfigField({
       {renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError)}
       {error ? <span className="nodeFieldError">{error}</span> : null}
       {subBlock.helper ? <small>{subBlock.helper}</small> : null}
+    </div>
+  )
+}
+
+/** 可用工具列表（对齐 Sim 的 tool-input，中文标签） */
+/**
+ * 平台实际注册的工具列表（与 backend ToolRegistryProvider 保持一致）。
+ * 参考 Sim 的 tool-input 组件：内置工具来自 block 注册表中 category === 'tools' 的 blocks。
+ * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
+ */
+interface ToolParamDef { id: string; label: string; type: 'input' | 'textarea' | 'dropdown' | 'switch'; placeholder?: string; options?: { label: string; value: string }[]; defaultValue?: unknown }
+
+const AVAILABLE_TOOLS: {
+  name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]
+}[] = [
+  // 搜索与浏览
+  { name: 'web_search', label: '网络搜索', desc: '通过 DuckDuckGo 搜索网络内容', icon: '🔍', group: '搜索与浏览', params: [
+    { id: 'query', label: '搜索关键词', type: 'input', placeholder: '{{start.query}}', defaultValue: '' },
+    { id: 'maxResults', label: '最大结果数', type: 'input', placeholder: '5', defaultValue: '5' },
+  ]},
+  { name: 'browser', label: '浏览器自动化', desc: '控制浏览器进行网页操作', icon: '🌐', group: '搜索与浏览', params: [
+    { id: 'url', label: '目标 URL', type: 'input', placeholder: 'https://example.com' },
+    { id: 'action', label: '操作', type: 'dropdown', options: [{ label: '打开页面', value: 'open' }, { label: '提取内容', value: 'extract' }, { label: '截图', value: 'screenshot' }], defaultValue: 'open' },
+  ]},
+  // 数据与请求
+  { name: 'http_request', label: 'HTTP 请求', desc: '发送自定义 HTTP 请求', icon: '🔗', group: '数据与请求', params: [
+    { id: 'url', label: 'URL', type: 'input', placeholder: 'https://api.example.com/data' },
+    { id: 'method', label: '方法', type: 'dropdown', options: [{ label: 'GET', value: 'GET' }, { label: 'POST', value: 'POST' }, { label: 'PUT', value: 'PUT' }, { label: 'DELETE', value: 'DELETE' }], defaultValue: 'GET' },
+    { id: 'headers', label: 'Headers (JSON)', type: 'textarea', placeholder: '{"Content-Type": "application/json"}' },
+    { id: 'body', label: 'Body', type: 'textarea', placeholder: '请求体' },
+  ]},
+  { name: 'knowledge_retrieval', label: '知识库检索', desc: '从知识库中检索相关内容', icon: '📚', group: '数据与请求', params: [
+    { id: 'query', label: '检索查询', type: 'input', placeholder: '{{start.query}}' },
+    { id: 'topK', label: '返回条数', type: 'input', placeholder: '3', defaultValue: '3' },
+  ]},
+  { name: 'knowledge_index', label: '知识库索引', desc: '向知识库中写入文档', icon: '📝', group: '数据与请求', params: [
+    { id: 'content', label: '文档内容', type: 'textarea', placeholder: '要索引的文本内容' },
+    { id: 'metadata', label: '元数据 (JSON)', type: 'textarea', placeholder: '{"source": "workflow"}' },
+  ]},
+  // 文件操作
+  { name: 'file_read', label: '读取文件', desc: '读取项目 workspace 中的文件', icon: '📄', group: '文件操作', params: [
+    { id: 'path', label: '文件路径', type: 'input', placeholder: './data/input.txt' },
+  ]},
+  { name: 'file_write', label: '写入文件', desc: '向项目 workspace 写入文件', icon: '✏️', group: '文件操作', params: [
+    { id: 'path', label: '文件路径', type: 'input', placeholder: './output/result.txt' },
+    { id: 'content', label: '文件内容', type: 'textarea', placeholder: '要写入的内容' },
+  ]},
+  { name: 'file_list', label: '列出文件', desc: '列出目录中的文件', icon: '📋', group: '文件操作', params: [
+    { id: 'path', label: '目录路径', type: 'input', placeholder: './data' },
+  ]},
+  { name: 'file_delete', label: '删除文件', desc: '删除项目 workspace 中的文件', icon: '🗑️', group: '文件操作', params: [
+    { id: 'path', label: '文件路径', type: 'input', placeholder: './output/temp.txt' },
+  ]},
+  // 生成
+  { name: 'text_to_image', label: '文本生成图片', desc: '通过 Pollinations 生成图片', icon: '🎨', group: '生成', params: [
+    { id: 'prompt', label: '图片描述', type: 'textarea', placeholder: '描述要生成的图片内容' },
+  ]},
+  { name: 'tts', label: '文本转语音', desc: '通过 MiniMax TTS 将文本转为语音', icon: '🔊', group: '生成', params: [
+    { id: 'text', label: '文本内容', type: 'textarea', placeholder: '要转换的文本' },
+  ]},
+]
+
+function ToolSelector({ value, onChange }: { value?: unknown; onChange: (v: unknown) => void }) {
+  // 数据格式: [{ name: 'web_search', params: { query: '...' } }]
+  const toolArray: { name: string; params?: Record<string, any> }[] = Array.isArray(value)
+    ? value.map((t: any) => typeof t === 'string' ? { name: t, params: {} } : { name: t?.name || '', params: t?.params || {} }).filter((t: any) => t.name)
+    : []
+  const selectedNames = toolArray.map((t) => t.name)
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [expandedTool, setExpandedTool] = useState<string | null>(null)
+
+  const toggle = (toolName: string) => {
+    const exists = toolArray.find((t) => t.name === toolName)
+    const next = exists
+      ? toolArray.filter((t) => t.name !== toolName)
+      : [...toolArray, { name: toolName, params: {} }]
+    onChange(next)
+  }
+
+  const updateToolParams = (toolName: string, paramId: string, paramValue: any) => {
+    const next = toolArray.map((t) => {
+      if (t.name !== toolName) return t
+      return { ...t, params: { ...t.params, [paramId]: paramValue } }
+    })
+    onChange(next)
+  }
+
+  const filtered = search
+    ? AVAILABLE_TOOLS.filter((t) => t.label.toLowerCase().includes(search.toLowerCase()) || t.name.toLowerCase().includes(search.toLowerCase()))
+    : AVAILABLE_TOOLS
+
+  const groups = new Map<string, typeof AVAILABLE_TOOLS>()
+  for (const tool of filtered) {
+    const g = groups.get(tool.group) || []
+    g.push(tool)
+    groups.set(tool.group, g)
+  }
+
+  const selectedToolDefs = toolArray.map((t) => ({
+    ...AVAILABLE_TOOLS.find((d) => d.name === t.name)!,
+    storedParams: t.params,
+  })).filter((t) => t.name)
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {/* 已选工具 + 配置面板 */}
+      {selectedToolDefs.map((tool) => (
+        <div key={tool.name} style={{ border: '1px solid #e2e8f0', borderRadius: 6, overflow: 'hidden' }}>
+          {/* 工具 header */}
+          <div
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', background: '#f8fafc', cursor: 'pointer' }}
+            onClick={() => setExpandedTool(expandedTool === tool.name ? null : tool.name)}
+          >
+            <span style={{ fontSize: 13 }}>{tool.icon}</span>
+            <span style={{ flex: 1, fontSize: 12, fontWeight: 500, color: '#1e293b' }}>{tool.label}</span>
+            <span style={{ fontSize: 10, color: '#94a3b8' }}>{expandedTool === tool.name ? '收起' : '展开'}</span>
+            <button type="button" onClick={(e) => { e.stopPropagation(); toggle(tool.name) }}
+              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: 12, padding: 0 }}>×</button>
+          </div>
+          {/* 工具参数配置 */}
+          {expandedTool === tool.name && tool.params && tool.params.length > 0 && (
+            <div style={{ padding: '6px 8px', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {tool.params.map((param: ToolParamDef) => (
+                <div key={param.id} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <label style={{ fontSize: 10, color: '#64748b', fontWeight: 500 }}>{param.label}</label>
+                  {param.type === 'dropdown' ? (
+                    <select
+                      value={tool.storedParams?.[param.id] ?? param.defaultValue ?? ''}
+                      onChange={(e) => updateToolParams(tool.name, param.id, e.target.value)}
+                      style={{ padding: '3px 6px', borderRadius: 4, border: '1px solid #e2e8f0', background: '#fff', color: '#1e293b', fontSize: 11, outline: 'none' }}
+                    >
+                      {param.options?.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                    </select>
+                  ) : param.type === 'textarea' ? (
+                    <textarea
+                      value={tool.storedParams?.[param.id] ?? ''}
+                      onChange={(e) => updateToolParams(tool.name, param.id, e.target.value)}
+                      placeholder={param.placeholder}
+                      rows={2}
+                      style={{ padding: '3px 6px', borderRadius: 4, border: '1px solid #e2e8f0', background: '#fff', color: '#1e293b', fontSize: 11, outline: 'none', resize: 'vertical', fontFamily: 'inherit' }}
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      value={tool.storedParams?.[param.id] ?? ''}
+                      onChange={(e) => updateToolParams(tool.name, param.id, e.target.value)}
+                      placeholder={param.placeholder}
+                      style={{ padding: '3px 6px', borderRadius: 4, border: '1px solid #e2e8f0', background: '#fff', color: '#1e293b', fontSize: 11, outline: 'none' }}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {/* Combobox 触发器 */}
+      <button type="button" onClick={() => setOpen(!open)}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#ffffff', color: '#64748b', fontSize: 12, cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ flex: 1 }}>选择工具...</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.15s' }}>
+          <path d="M3 5L6 8L9 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
+      </button>
+
+      {/* 下拉面板 */}
+      {open && (
+        <div style={{ border: '1px solid #e2e8f0', borderRadius: 6, background: '#ffffff', maxHeight: 240, overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}>
+          <div style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9' }}>
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索工具..." autoFocus
+              style={{ width: '100%', padding: '4px 6px', borderRadius: 4, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#1e293b', fontSize: 11, outline: 'none' }} />
+          </div>
+          <div style={{ overflowY: 'auto', flex: 1 }}>
+            {Array.from(groups.entries()).map(([group, tools]) => (
+              <div key={group}>
+                <div style={{ fontSize: 10, color: '#94a3b8', padding: '6px 8px 2px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{group}</div>
+                {tools.map((tool) => {
+                  const active = selectedNames.includes(tool.name)
+                  return (
+                    <button key={tool.name} type="button" onClick={() => toggle(tool.name)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '5px 8px', background: active ? '#eff6ff' : 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', color: '#1e293b', fontSize: 12 }}>
+                      <span style={{ fontSize: 13, width: 20, textAlign: 'center', flexShrink: 0 }}>{tool.icon}</span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 500 }}>{tool.label}</div>
+                        <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tool.desc}</div>
+                      </div>
+                      {active && <span style={{ color: '#2563eb', fontSize: 12 }}>✓</span>}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+            {filtered.length === 0 && <div style={{ padding: '12px 8px', color: '#94a3b8', fontSize: 11, textAlign: 'center' }}>无匹配工具</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 多角色消息数组编辑器（对齐 Sim messages-input）。
+ */
+function MessagesInput({ value, onChange }: { value?: unknown; onChange: (v: unknown) => void }) {
+  const messages: { role: string; content: string }[] = Array.isArray(value) && value.length > 0
+    ? value as any[]
+    : [{ role: 'user', content: '' }]
+
+  const updateMessage = (index: number, field: 'role' | 'content', val: string) => {
+    const next = messages.map((m, i) => i === index ? { ...m, [field]: val } : m)
+    onChange(next)
+  }
+  const addMessage = (afterIndex: number) => {
+    const next = [...messages]
+    next.splice(afterIndex + 1, 0, { role: 'assistant', content: '' })
+    onChange(next)
+  }
+  const removeMessage = (index: number) => {
+    if (messages.length <= 1) return
+    onChange(messages.filter((_, i) => i !== index))
+  }
+  const moveMessage = (index: number, dir: -1 | 1) => {
+    const target = index + dir
+    if (target < 0 || target >= messages.length) return
+    const next = [...messages]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    onChange(next)
+  }
+
+  const roleColors: Record<string, { bg: string; text: string; border: string }> = {
+    system: { bg: '#f0fdf4', text: '#16a34a', border: '#bbf7d0' },
+    user: { bg: '#eff6ff', text: '#2563eb', border: '#bfdbfe' },
+    assistant: { bg: '#faf5ff', text: '#9333ea', border: '#e9d5ff' },
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {messages.map((msg, idx) => {
+        const rc = roleColors[msg.role] || roleColors.user
+        return (
+          <div key={idx} style={{ border: `1px solid ${rc.border}`, borderRadius: 6, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px', background: rc.bg }}>
+              <select value={msg.role} onChange={(e) => updateMessage(idx, 'role', e.target.value)}
+                style={{ border: 'none', background: 'transparent', color: rc.text, fontWeight: 600, fontSize: 11, outline: 'none', cursor: 'pointer' }}>
+                <option value="system">System</option>
+                <option value="user">User</option>
+                <option value="assistant">Assistant</option>
+              </select>
+              <div style={{ display: 'flex', gap: 2 }}>
+                <button type="button" onClick={() => moveMessage(idx, -1)} disabled={idx === 0}
+                  style={{ background: 'none', border: 'none', cursor: idx === 0 ? 'default' : 'pointer', color: idx === 0 ? '#d1d5db' : '#6b7280', fontSize: 12, padding: '0 2px' }}>↑</button>
+                <button type="button" onClick={() => moveMessage(idx, 1)} disabled={idx === messages.length - 1}
+                  style={{ background: 'none', border: 'none', cursor: idx === messages.length - 1 ? 'default' : 'pointer', color: idx === messages.length - 1 ? '#d1d5db' : '#6b7280', fontSize: 12, padding: '0 2px' }}>↓</button>
+                <button type="button" onClick={() => addMessage(idx)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6b7280', fontSize: 12, padding: '0 2px' }}>+</button>
+                {messages.length > 1 && (
+                  <button type="button" onClick={() => removeMessage(idx)}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', fontSize: 12, padding: '0 2px' }}>×</button>
+                )}
+              </div>
+            </div>
+            <textarea value={msg.content} onChange={(e) => updateMessage(idx, 'content', e.target.value)}
+              placeholder={msg.role === 'system' ? '定义 Agent 的角色和行为准则...' : msg.role === 'user' ? '用户消息模板，支持 {{变量}}...' : '助手回复模板...'}
+              rows={3}
+              style={{ width: '100%', padding: '6px 8px', border: 'none', borderTop: `1px solid ${rc.border}`, background: '#fff', color: '#1e293b', fontSize: 12, resize: 'vertical', minHeight: 60, outline: 'none', fontFamily: 'inherit' }} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * 技能选择器（对齐 Sim skill-input）。
+ */
+function SkillSelector({ value, onChange }: { value?: unknown; onChange: (v: unknown) => void }) {
+  const selected: { skillId: string; name: string }[] = Array.isArray(value) ? value.filter(Boolean) : []
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [skills, setSkills] = useState<{ id: string; name: string; description: string }[]>([])
+
+  useEffect(() => {
+    fetch('/api/v1/agent_registry/skills?workspaceId=default')
+      .then((r) => r.json())
+      .then((data) => { if (Array.isArray(data)) setSkills(data) })
+      .catch(() => {})
+  }, [])
+
+  const toggle = (skill: { id?: string; skillId?: string; name: string }) => {
+    const skillId = skill.skillId || skill.id || ''
+    const exists = selected.find((s) => s.skillId === skillId)
+    const next = exists ? selected.filter((s) => s.skillId !== skillId) : [...selected, { skillId, name: skill.name }]
+    onChange(next)
+  }
+
+  const filtered = search ? skills.filter((s) => s.name.toLowerCase().includes(search.toLowerCase())) : skills
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {selected.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {selected.map((s) => (
+            <div key={s.skillId} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', borderRadius: 6, border: '1px solid #e9d5ff', background: '#faf5ff' }}>
+              <span style={{ fontSize: 13 }}>⚡</span>
+              <span style={{ flex: 1, fontSize: 12, color: '#1e293b', fontWeight: 500 }}>{s.name}</span>
+              <button type="button" onClick={() => toggle(s)} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: 12, padding: 0 }}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={() => setOpen(!open)}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', fontSize: 12, cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ flex: 1 }}>添加技能...</span>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.15s' }}>
+          <path d="M3 5L6 8L9 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
+      </button>
+      {open && (
+        <div style={{ border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff', maxHeight: 200, overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 4px 12px rgba(0,0,0,0.08)' }}>
+          <div style={{ padding: '6px 8px', borderBottom: '1px solid #f1f5f9' }}>
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索技能..."
+              autoFocus style={{ width: '100%', padding: '4px 6px', borderRadius: 4, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#1e293b', fontSize: 11, outline: 'none' }} />
+          </div>
+          <div style={{ overflowY: 'auto', flex: 1 }}>
+            {filtered.map((skill) => {
+              const active = selected.some((s) => s.skillId === skill.id)
+              return (
+                <button key={skill.id} type="button" onClick={() => toggle(skill)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 8px', background: active ? '#faf5ff' : 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left', color: '#1e293b', fontSize: 12 }}>
+                  <span style={{ fontSize: 13 }}>⚡</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 500 }}>{skill.name}</div>
+                    {skill.description && <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{skill.description}</div>}
+                  </div>
+                  {active && <span style={{ color: '#9333ea', fontSize: 12 }}>✓</span>}
+                </button>
+              )
+            })}
+            {filtered.length === 0 && <div style={{ padding: '12px 8px', color: '#94a3b8', fontSize: 11, textAlign: 'center' }}>无可用技能</div>}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -498,8 +861,49 @@ function renderField(
     return <KeyValueEditor value={toObject(value)} onChange={onChange} />
   }
 
+  if (subBlock.type === 'response-format') {
+    return <KeyValueEditor value={toObject(value)} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'input-format') {
+    return <VariablesEditor value={toVariables(value)} onChange={onChange} />
+  }
+
   if (subBlock.type === 'condition-builder') {
     return <ConditionBuilderEditor value={toIfElseConfig(value)} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'tool-selector') {
+    return <ToolSelector value={value} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'tool-input') {
+    return <ToolSelector value={value} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'messages-input') {
+    return <MessagesInput value={value} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'skill-selector') {
+    return <SkillSelector value={value} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'tool-array') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <small style={{ color: '#94a3b8', fontSize: 11 }}>
+          JSON 数组格式，每项包含 name 和可选 params。例如：[&#123;"name":"search"&#125;, &#123;"name":"http_request","params":&#123;"method":"GET"&#125;&#125;]
+        </small>
+        <VarInput
+          onChange={onChange}
+          placeholder={subBlock.placeholder || '[{"name": "tool_name"}]'}
+          type="textarea"
+          value={typeof value === 'string' ? value : JSON.stringify(value ?? [], null, 2)}
+          rows={4}
+        />
+      </div>
+    )
   }
 
   if (subBlock.type === 'textarea' || subBlock.type === 'code') {
@@ -531,11 +935,13 @@ function VarInput({
   onChange,
   placeholder,
   type = 'text',
+  rows = 3,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder?: string
   type?: 'text' | 'textarea'
+  rows?: number
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [dropdownFilter, setDropdownFilter] = useState('')
@@ -722,7 +1128,7 @@ function VarInput({
             }}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            rows={6}
+            rows={rows}
             value={draftValue}
           />
         ) : previewContent}

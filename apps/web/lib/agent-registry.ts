@@ -1,0 +1,108 @@
+import { apiDelete, apiGet, apiPost } from '@/lib/api'
+
+export interface WorkspaceSkill {
+  id: string
+  workspaceId: string
+  name: string
+  description: string
+  content: string
+  enabled: boolean
+}
+
+export interface WorkspaceMcpServer {
+  id: string
+  workspaceId: string
+  name: string
+  description: string
+  endpoint: string
+  headers: Record<string, unknown>
+  enabled: boolean
+}
+
+export interface WorkspaceMcpTool {
+  id: string
+  serverId: string
+  workspaceId: string
+  name: string
+  title: string
+  description: string
+  toolName: string
+  inputSchema: Record<string, unknown>
+  config: Record<string, unknown>
+  enabled: boolean
+  exposed: boolean
+}
+
+export interface WorkspaceSkillInput {
+  id?: string
+  workspaceId: string
+  name: string
+  description?: string
+  content: string
+  enabled: boolean
+}
+
+export interface WorkspaceMcpServerInput {
+  id?: string
+  workspaceId: string
+  name: string
+  description?: string
+  endpoint: string
+  headers?: Record<string, unknown>
+  enabled: boolean
+}
+
+export interface WorkspaceMcpToolInput {
+  id?: string
+  serverId: string
+  workspaceId: string
+  name: string
+  title?: string
+  description?: string
+  toolName: string
+  inputSchema?: Record<string, unknown>
+  config?: Record<string, unknown>
+  enabled: boolean
+  exposed: boolean
+}
+
+export interface DeleteResponse {
+  ok: boolean
+  id: string
+}
+
+export function listWorkspaceSkills(workspaceId: string) {
+  return apiGet<WorkspaceSkill[]>(`/agent-registry/skills?workspaceId=${encodeURIComponent(workspaceId)}`)
+}
+
+export function saveWorkspaceSkill(payload: WorkspaceSkillInput) {
+  return apiPost<WorkspaceSkill>('/agent-registry/skills', payload)
+}
+
+export function deleteWorkspaceSkill(skillId: string, workspaceId: string) {
+  return apiDelete<DeleteResponse>(`/agent-registry/skills/${encodeURIComponent(skillId)}?workspaceId=${encodeURIComponent(workspaceId)}`)
+}
+
+export function listWorkspaceMcpServers(workspaceId: string) {
+  return apiGet<WorkspaceMcpServer[]>(`/agent-registry/mcp/servers?workspaceId=${encodeURIComponent(workspaceId)}`)
+}
+
+export function saveWorkspaceMcpServer(payload: WorkspaceMcpServerInput) {
+  return apiPost<WorkspaceMcpServer>('/agent-registry/mcp/servers', payload)
+}
+
+export function deleteWorkspaceMcpServer(serverId: string, workspaceId: string) {
+  return apiDelete<DeleteResponse>(`/agent-registry/mcp/servers/${encodeURIComponent(serverId)}?workspaceId=${encodeURIComponent(workspaceId)}`)
+}
+
+export function listWorkspaceMcpTools(workspaceId: string) {
+  return apiGet<WorkspaceMcpTool[]>(`/agent-registry/mcp/tools?workspaceId=${encodeURIComponent(workspaceId)}`)
+}
+
+export function saveWorkspaceMcpTool(payload: WorkspaceMcpToolInput) {
+  return apiPost<WorkspaceMcpTool>('/agent-registry/mcp/tools', payload)
+}
+
+export function deleteWorkspaceMcpTool(toolId: string, workspaceId: string) {
+  return apiDelete<DeleteResponse>(`/agent-registry/mcp/tools/${encodeURIComponent(toolId)}?workspaceId=${encodeURIComponent(workspaceId)}`)
+}

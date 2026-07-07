@@ -246,8 +246,10 @@ core/agent/
 - 向上层发出进度事件。
 
 当前真实特点：
-- 主智能体工具视角 = 直接工具 + 子智能体委派工具。
+- 主智能体工具视角 = 常驻直接工具 + 子智能体委派工具 + 工具发现工具。
 - 子智能体内部专属工具不会直接暴露给主智能体。
+- 当前第一阶段已引入 `search_tools` / `load_tool_detail`。
+- workspace MCP、workspace skill、dynamic tools 默认不再 upfront 注入完整 schema，而是先通过 discovery 工具返回摘要，再按需加载具体 schema。
 - 事件类型包括：
   - `model_step_started`
   - `model_step_completed`
@@ -294,6 +296,22 @@ core/agent/
 说明：
 - 当前并不存在 `copilot_edit_workflow_stream()` 这种服务层 SSE 生成函数。
 - SSE 包装在 `workflow_generate_stream.py`，业务编排在 `copilot_service.py`。
+
+#### 当前工具注入策略
+
+当前代码真实行为分两层：
+
+1. 主智能体
+- 常驻注入少量工具：browser、子智能体委派工具、`search_tools`、`load_tool_detail`
+- deferred 工具（workspace MCP / skill / dynamic）默认不直接注入完整 schema
+- 当模型调用 `load_tool_detail` 后，runtime 会把返回的工具 schema 追加到后续步骤的 `tools` 集合中
+
+2. 子智能体
+- workflow / knowledge 子智能体也已开始切到 discovery/load
+- 默认只先注入 `search_tools` / `load_tool_detail`
+- 当子智能体调用 `load_tool_detail` 后，subagent runtime 会把返回的内部工具 schema 追加到后续步骤的 `tools` 集合中
+
+这意味着当前系统已经不再是“所有主/子智能体可见工具一股脑全部传给模型”的旧方案，但也还没有完全达到 Sim 那种更细粒度的 integration 发现/加载体系。
 
 #### `tools/registry.py`
 

@@ -15,7 +15,6 @@ class RouterNodeHandler(BaseNodeHandler):
         system_prompt = render_template(
             config.get("systemPrompt", ""), context.user_input, context.step_outputs, context.variables
         )
-        upstream = self.upstream(context)
 
         model_config = await self._resolve_model(config, context)
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
@@ -26,7 +25,7 @@ class RouterNodeHandler(BaseNodeHandler):
             )
             messages = [
                 {"role": "system", "content": system_prompt or "分析输入并选择最佳分支。回复分支 ID。"},
-                {"role": "user", "content": f"用户输入：{context.user_input}" + (f"\n\n上游输出：{upstream}" if upstream else "")},
+                {"role": "user", "content": context.user_input},
             ]
             temperature = coerce_float(config.get("temperature"), 0.3)
             try:

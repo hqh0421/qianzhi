@@ -57,6 +57,9 @@ def _strip_unknown_fields(model_cls: type[BaseModel], payload: dict[str, Any]) -
     而 BaseSchema 的 extra="forbid" 会直接拒绝。此函数根据 schema 的字段定义
     动态计算合法 key 集合（包含 alias），仅保留合法字段。
     """
+    if getattr(model_cls, "model_config", {}).get("extra") == "allow":
+        return dict(payload)
+
     valid_keys: set[str] = set()
     for field_name, field_info in model_cls.model_fields.items():
         valid_keys.add(field_name)
@@ -79,6 +82,13 @@ class AgentToolRegistry:
 
     def list(self) -> list[AgentToolDefinition]:
         return sorted(self._tools.values(), key=lambda item: (item.category, item.name))
+
+    def filtered(self, allowed_tool_names: set[str]) -> "AgentToolRegistry":
+        filtered_registry = AgentToolRegistry()
+        for tool in self._tools.values():
+            if tool.name in allowed_tool_names:
+                filtered_registry.register(tool)
+        return filtered_registry
 
     async def execute(self, tool_name: str, payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
         definition = self.get(tool_name)

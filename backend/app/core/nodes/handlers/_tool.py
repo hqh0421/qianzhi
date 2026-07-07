@@ -22,7 +22,8 @@ class ToolNodeHandler(BaseNodeHandler):
             return NodeExecutionResult(status="failed", output=error, error=error, inputs=context.inputs)
 
         payload = self._build_payload(config, context)
-        registry = await load_agent_tool_registry(session=context.session)
+        workspace_id = config.get("workspaceId") or config.get("workspace_id")
+        registry = await load_agent_tool_registry(session=context.session, workspace_id=workspace_id)
         result = await registry.execute(tool_name, payload, session=context.session)
         output = result.summary
         if result.data:

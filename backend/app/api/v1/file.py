@@ -1,11 +1,13 @@
-"""通用文件上传 API：临时存储到 MinIO，工作流执行完后清理。"""
+"""文件 API：临时上传 + 工作区文件库 CRUD。"""
 
 import asyncio
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel
 
+from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.services.object_storage_service import ObjectStorageService
 
@@ -16,6 +18,8 @@ storage = ObjectStorageService()
 
 # 允许的文件类型（可按需扩展）
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
+# 工作区文件库最大 100MB
+WORKSPACE_MAX_FILE_SIZE = 100 * 1024 * 1024
 # 临时文件前缀，便于批量清理
 TEMP_PREFIX = "temp/"
 # 对话附件前缀，持久化存储
@@ -118,3 +122,281 @@ async def cleanup_temp_files():
     except Exception as e:
         logger.error("清理临时文件失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="清理失败")
+
+
+# ── 工作区文件库 CRUD ──────────────────────────────────────────────
+
+# 临时 workspace_id，后续接入用户系统后替换
+DEFAULT_WORKSPACE_ID = "default"
+
+
+class FileRenameBody(BaseModel):
+    name: str
+
+
+class FileMoveBody(BaseModel):
+    folder_id: str | None = None
+
+
+class FileCreateBody(BaseModel):
+    name: str
+    content: str
+    mime_type: str = "text/plain"
+    folder_id: str | None = None
+
+
+class FolderCreateBody(BaseModel):
+    name: str
+    folder_id: str | None = None
+
+
+@router.post("/workspace/upload")
+async def workspace_upload(
+    file: UploadFile = File(...),
+    folder_id: str | None = Query(None),
+):
+    """上传文件到工作区文件库（持久化 + DB 记录）。"""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="文件名不能为空")
+
+    content = await file.read()
+    if len(content) > WORKSPACE_MAX_FILE_SIZE:
+        raise HTTPException(status_code=400, detail=f"文件大小超过限制（最大 {WORKSPACE_MAX_FILE_SIZE // 1024 // 1024}MB）")
+
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            result = await svc.upload_file(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                file_content=content,
+                filename=file.filename,
+                mime_type=file.content_type or "application/octet-stream",
+                folder_id=folder_id,
+            )
+            await session.commit()
+            return result
+    except Exception as e:
+        logger.error("工作区文件上传失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="文件上传失败")
+
+
+@router.get("/workspace/list")
+async def workspace_list_files(
+    folder_id: str | None = Query(None),
+    search: str = Query(""),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+):
+    """列出工作区文件库中的文件。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            return await svc.list_files(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                folder_id=folder_id,
+                search=search,
+                offset=offset,
+                limit=limit,
+            )
+    except Exception as e:
+        logger.error("列出文件失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="列出文件失败")
+
+
+@router.get("/workspace/{file_id}")
+async def workspace_get_file(file_id: str):
+    """获取单个文件详情。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.get_file(file_id)
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+            return {
+                "id": f.id,
+                "name": f.name,
+                "size": f.size,
+                "mime_type": f.mime_type,
+                "folder_id": f.folder_id,
+                "key": f.key,
+                "metadata": f.metadata or {},
+                "created_at": f.created_at.isoformat() if f.created_at else None,
+                "updated_at": f.updated_at.isoformat() if f.updated_at else None,
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("获取文件失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="获取文件失败")
+
+
+@router.get("/workspace/{file_id}/content")
+async def workspace_get_file_content(file_id: str):
+    """获取文件文本内容（从 MinIO 读取）。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.get_file(file_id)
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+            content = await svc.get_file_content(f)
+            return {"id": f.id, "name": f.name, "content": content, "mime_type": f.mime_type}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("读取文件内容失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="读取文件内容失败")
+
+
+class FileContentUpdateBody(BaseModel):
+    content: str
+
+
+@router.put("/workspace/{file_id}/content")
+async def workspace_update_file_content(file_id: str, body: FileContentUpdateBody):
+    """更新文件文本内容（覆盖写入 MinIO）。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            await svc.update_file_content(file_id, body.content)
+            await session.commit()
+            return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error("更新文件内容失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="更新文件内容失败")
+
+
+@router.patch("/workspace/{file_id}/rename")
+async def workspace_rename_file(file_id: str, body: FileRenameBody):
+    """重命名文件。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.rename_file(file_id, body.name)
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+            await session.commit()
+            return {"id": f.id, "name": f.name}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("重命名文件失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="重命名失败")
+
+
+@router.patch("/workspace/{file_id}/move")
+async def workspace_move_file(file_id: str, body: FileMoveBody):
+    """移动文件到指定文件夹。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.move_file(file_id, body.folder_id)
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+            await session.commit()
+            return {"id": f.id, "folder_id": f.folder_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("移动文件失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="移动失败")
+
+
+@router.delete("/workspace/{file_id}")
+async def workspace_delete_file(file_id: str):
+    """永久删除文件（DB + MinIO）。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            await svc.permanent_delete_file(file_id)
+            await session.commit()
+            return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error("删除文件失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="删除失败")
+
+
+@router.post("/workspace/create")
+async def workspace_create_file(body: FileCreateBody):
+    """创建新文件（文本内容）。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            result = await svc.create_file(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                name=body.name,
+                content=body.content.encode("utf-8"),
+                mime_type=body.mime_type,
+                folder_id=body.folder_id,
+            )
+            await session.commit()
+            return result
+    except Exception as e:
+        logger.error("创建文件失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="创建文件失败")
+
+
+@router.post("/workspace/folder")
+async def workspace_create_folder(body: FolderCreateBody):
+    """创建文件夹。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            result = await svc.create_folder(
+                workspace_id=DEFAULT_WORKSPACE_ID,
+                name=body.name,
+                parent_id=body.folder_id,
+            )
+            await session.commit()
+            return result
+    except Exception as e:
+        logger.error("创建文件夹失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="创建文件夹失败")
+
+
+@router.get("/workspace/{file_id}/download")
+async def workspace_download_file(file_id: str):
+    """获取文件的 presigned 下载 URL。"""
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.get_file(file_id)
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+
+            from app.core.file_system.storage import FileStorageService
+
+            storage_svc = FileStorageService()
+            url = await storage_svc.get_presigned_url(f.key, expires_hours=1)
+            return {"url": url}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("获取下载链接失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="获取下载链接失败")

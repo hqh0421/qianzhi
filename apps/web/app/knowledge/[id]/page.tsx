@@ -399,6 +399,7 @@ export default function KnowledgeDetailPage() {
   }
 
   async function doSaveSettings(revectorize: boolean) {
+    if (!kb) return
     setSaving(true)
     try {
       const body: any = { 
@@ -469,7 +470,7 @@ export default function KnowledgeDetailPage() {
         setRerankModels(models)
         // 自动选择默认模型
         if (models.length > 0 && !retrievalRerankModelId) {
-          const defaultModel = models.find(m => m.is_default) || models[0]
+          const defaultModel = models.find((m: any) => m.is_default) || models[0]
           setRetrievalRerankModelId(defaultModel.id)
         }
       }

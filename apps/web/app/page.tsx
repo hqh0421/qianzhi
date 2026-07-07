@@ -39,7 +39,7 @@ import { useExecutionStore } from '@/stores/execution'
 import { ChatView } from '@/components/workspace/chat-view'
 import { TerminalPanel } from '@/components/workspace/terminal-panel'
 import { AgentsModule } from '@/components/workspace/agents-module'
-import { IntegrationsModule } from '@/components/workspace/integrations-module'
+import { IntegrationsHub } from '@/components/workspace/integrations-hub'
 import { LogsModule } from '@/components/workspace/logs-module'
 import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
 import { FloatingBlockPalette } from '@/components/workflow/floating-block-palette'
@@ -1094,7 +1094,7 @@ export default function HomePage() {
         <div className="sidebarGroup">
           <span>资源</span>
           <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
-          <button title="文件库" type="button"><Files size={17} /><span>文件库</span></button>
+          <Link href="/files" title="文件库"><Files size={17} /><span>文件库</span></Link>
           <Link href="/knowledge" title="知识库"><Database size={17} /><span>知识库</span></Link>
           <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} title="集成插件" type="button"><Wrench size={17} /><span>集成插件</span></button>
           <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
@@ -1215,7 +1215,7 @@ export default function HomePage() {
         />
       )}
 
-      {activeModule === 'integrations' && <IntegrationsModule />}
+      {activeModule === 'integrations' && <IntegrationsHub workspaceId="default" />}
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={agentRuns} />}
       <ToastContainer />
     </main>

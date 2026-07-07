@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     model_http_trust_env: bool = False
     agent_max_completion_tokens: int = 12000
 
+    # SearXNG 联网搜索配置
+    searxng_url: str = "http://searxng:8080"
+
     code_sandbox_enabled: bool = True
     code_sandbox_provider: str = "qianzhi"
     code_execution_endpoint: str = "http://127.0.0.1:18194"

@@ -16,6 +16,14 @@ from app.libs.logging import get_logger
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.services.agent_branch_resolver import resolve_agent_branch
 from app.services.agent_chat_handlers import build_agent_chat_handler_registry
+from app.services.conversation_lock_service import (
+    ConversationLockContext,
+    ConversationLockError,
+)
+from app.services.idempotency_service import (
+    cache_response,
+    get_cached_response,
+)
 
 logger = get_logger("service.agent_chat")
 HANDLERS = build_agent_chat_handler_registry()
@@ -28,32 +36,68 @@ async def execute_agent_chat(
     model_config: Any | None = None,
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
+    idempotency_key: str | None = None,
 ) -> AgentChatResponse:
     """Execute a branch-aware agent chat request."""
+
+    # Check idempotency cache
+    if idempotency_key:
+        cached = await get_cached_response(idempotency_key)
+        if cached:
+            logger.info(
+                "Agent chat returned from idempotency cache: key=%s",
+                idempotency_key,
+            )
+            return AgentChatResponse.model_validate(cached)
 
     branch = resolve_agent_branch(
         surface=request.surface,
         workflow_id=request.workflow_id,
         workspace_id=request.workspace_id,
     )
+
+    # Resolve conversation_id if not provided (will be created by handler)
+    conversation_id = request.conversation_id
+    if not conversation_id:
+        # Generate a temporary ID for locking purposes
+        # The actual conversation will be created by the handler
+        import uuid
+        conversation_id = f"temp_{uuid.uuid4()}"
+
     logger.info(
-        "Agent chat start: surface=%s scopeType=%s scopeId=%s conversation=%s maxSteps=%d",
+        "Agent chat start: surface=%s scopeType=%s scopeId=%s conversation=%s maxSteps=%d idempotencyKey=%s",
         branch.surface,
         branch.scope_type,
         branch.scope_id or "-",
-        request.conversation_id or "-",
+        conversation_id,
         request.max_steps,
+        idempotency_key or "-",
     )
 
     handler = HANDLERS.get(branch.surface)
     if not handler:
         raise ValueError(f"当前 surface 暂未接入: {branch.surface}")
 
-    return await handler(
-        session,
-        branch,
-        request,
-        model_config,
-        progress_callback,
-        abort_signal=abort_signal,
-    )
+    # Acquire conversation lock to prevent concurrent execution
+    try:
+        async with ConversationLockContext(conversation_id):
+            response = await handler(
+                session,
+                branch,
+                request,
+                model_config,
+                progress_callback,
+                abort_signal=abort_signal,
+            )
+
+            # Cache response if idempotency key provided
+            if idempotency_key and response.status == "succeeded":
+                await cache_response(idempotency_key, response.model_dump(by_alias=True))
+
+            return response
+    except ConversationLockError as e:
+        logger.warning(
+            "Agent chat rejected due to concurrent execution: conversation=%s",
+            conversation_id,
+        )
+        raise ValueError(str(e)) from e

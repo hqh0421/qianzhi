@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.file_parsers import parse_file
+from app.core.agent.tools.file.parser import parse_file
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (

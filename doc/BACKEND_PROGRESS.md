@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-03
+更新时间：2026-07-06
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -37,13 +37,90 @@
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
 | 15. 多轮任务会话 | P0 | 部分完成 | 55% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
+| 17. 文件系统 | P1 | 已完成 | 65% |
+| 18. 数据表系统 | P1 | 未完成 | 0% |
 
 ### Agent 工具明细索引
 
 - Agent 采用**主从多智能体架构**：主智能体只做意图识别和委派，workflow 子智能体独立完成工作流编辑。
-- workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search），主智能体直接工具 3 个（browser）。
+- workflow 子智能体内部工具 8 个（edit_workflow、rename_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search）。
+- 当前共享默认超级智能体 profile 的 upfront 工具为 5 个：`workflow`、`knowledge`、`web_search`、`search_tools`、`load_tool_detail`。
+- **动态工具体系**：`core/agent/dynamic_tools/` 模块已实现，支持 HTTP/MCP/Skill 三类动态工具的注册、Schema 构建和执行。
+- **文件工具**：8 个 Agent 文件工具（read/write/fetch/get_content/append/compress/decompress/manage_sharing）已实现。
+- **联网搜索工具**：`web_search.py` 基于 SearXNG 聚合多搜索引擎。
+- **工具发现**：`discovery.py` 提供 search_tools / load_tool_detail 延迟加载。
 - 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
+
+---
+
+## 2026-07-06 近期代码同步
+
+### 本轮已落地
+
+#### 文件系统完整实现
+
+- **核心服务**：`core/file_system/service.py`（FileService）+ `storage.py`（FileStorageService）+ `schemas.py`（Pydantic 模式），支持 MinIO 存储 + DB 记录
+- **ORM 模型**：`models/workspace_file.py`（WorkspaceFile），表 `workspace_files`，支持软删除
+- **API 端点**：`api/v1/file.py` 新增工作区文件库 CRUD（upload/list/create/folder/delete/rename/move/download），已补 `session.commit()` 修复数据未持久化问题
+- **8 个 Agent 文件工具**：`tools/file/` 目录下 file_read/write/fetch/get_content/append/compress/decompress/manage_sharing
+- **文件解析引擎**：`tools/file/parser.py`，复用 RAG extractor
+- **前端页面**：`apps/web/app/files/page.tsx` + `page.css`，表格展示、上传、新建文件/文件夹、删除、搜索，样式已对齐知识库页面
+- **前端上传刷新修复**：上传后检查 `res.ok` 并调用 `loadFiles()` 刷新列表；`handleNewFile` 补上缺失的 `content` 字段
+
+#### 动态工具体系
+
+- **完整模块**：`core/agent/dynamic_tools/`（service/registry_provider/schema_builder + executors/）
+- **执行器**：HTTP（http_executor.py）、MCP（mcp_executor.py）、Skill（skill_executor.py）三种类型
+- **注册中心**：`registry_provider.py` 统一创建工具注册表，集成 dynamic tools + MCP + skill + file + web_search + discovery
+- **ORM 模型**：`models/dynamic_tool.py`（dynamic_tools 表）
+- **仓储层**：`repositories/dynamic_tool_repository.py`
+
+#### Workspace MCP / Skill 体系
+
+- **MCP**：`models/workspace_mcp.py`（workspace_mcp_servers + workspace_mcp_tools）+ `services/workspace_mcp_service.py` + `repositories/workspace_mcp_repository.py`
+- **Skill**：`models/workspace_skill.py`（workspace_skills）+ `services/workspace_skill_service.py` + `repositories/workspace_skill_repository.py`
+- **Agent 注册 API**：`api/v1/agent_registry.py` + `schemas/agent_registry.py`，提供 MCP/Skill 的增删查改
+
+#### Checkpoint / 幂等 / 上下文压缩 / 并发锁
+
+- **工作流 Checkpoint**：`api/v1/workflow_checkpoint.py` + `services/workflow_checkpoint_service.py` + `repositories/workflow_checkpoint_repository.py` + `models/workflow_checkpoint.py`，支持保存/恢复/删除工作流状态快照
+- **幂等性服务**：`services/idempotency_service.py`，内存缓存 + TTL + 异步锁
+- **上下文压缩**：`services/context_compression_service.py`，超 15 轮时 LLM 摘要压缩早期消息
+- **对话并发锁**：`services/conversation_lock_service.py`，per-conversation asyncio.Lock 防并发冲突
+- **Abort 生命周期**：`core/agent/abort.py`（AbortManager + AbortSignal），支持外部取消运行中任务
+
+#### Agent 运行时状态
+
+- **ORM 模型**：`models/agent_runtime_state.py`（agent_runtime_states 表），保存 messages/step/tool_results，支持中断恢复
+- **服务层**：`services/agent_runtime_state_service.py`，保存/恢复 agent 执行状态
+- **Alembic 迁移**：`migrations/versions/20260703_0003_add_agent_runtime_states.py`
+
+#### Workspace Agent 超级智能体
+
+- **AgentRuntime 接入**：`services/workspace_agent/runtime_service.py`，workspace_agent 已接入 AgentRuntime（文档之前标注为"未接入"，现已更新）
+- **System Prompt**：`services/workspace_agent/payload.py`，超级智能体角色定义和核心规则
+- **工具白名单**：`services/workspace_agent/tool_policy.py`，当前允许 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail`
+- **共享超级智能体 Profile**：`services/agent_profiles/super_agent_profile.py`，`workspace_agent` 与工作流 `agent` 节点开始共享默认工具白名单和系统提示词骨架
+- **子智能体渐进注入收敛**：`core/agent/subagent_tooling.py`，统一子智能体的 `search_tools` / `load_tool_detail` schema、摘要搜索与详情加载逻辑
+
+#### 其他后端改动
+
+- **联网搜索工具**：`core/agent/tools/web_search.py`，基于 SearXNG 聚合百度/搜狗/Bing
+- **工具发现**：`core/agent/tools/discovery.py`，search_tools / load_tool_detail 延迟加载
+- **节点 catalog 扩展**：`core/nodes/catalog.py` 大幅扩展节点定义
+- **新增节点 handler**：`_json.py`、`_list.py`、`_tool.py` 等
+- **init.sql 扩展**：新增 154 行，覆盖 workspace_files、dynamic_tools、workspace_mcp 等新表
+- **config.py**：新增 `redis_url`、`celery_broker_url`、`celery_result_backend` 配置项
+
+### 当前判断
+
+- 文件系统模块已从"PRD 规划"推进到"基本可用"，含后端 API + 8 个 Agent 工具 + 前端页面
+- 动态工具体系已建立，为后续插件/MCP/Skill 接入提供了统一框架
+- Checkpoint/幂等/上下文压缩/并发锁等基础设施已落地，为多用户和高可用打下基础
+- workspace_agent 已从"普通文本对话"升级为"接入 AgentRuntime 的超级智能体"
+- 超级智能体默认工具注入已收敛为“少量 upfront 白名单 + search/load 延迟加载”，主智能体和子智能体都采用同一策略
+- 当前最大缺口：文件系统的单元测试、动态工具的端到端测试、并发锁的压力测试
 
 ---
 
@@ -84,6 +161,26 @@
 - 条件分支 ELSE 连线问题已彻底修复，弱模型（mimo）生成的自定义分支 ID 不再导致 DAG 校验失败
 - 子智能体 → 主智能体的错误传递链路已增强，主智能体可根据结构化报告做精确续传规划
 - 开始节点变量的 UI 保存值现在能正确传递到执行引擎
+
+## 2026-07-06 节点对齐同步
+
+### 本轮已落地
+
+- Agent 节点后端 schema 已切到与前端一致的 `messages` / `tool-selector` / `skill-selector` / `executionMode` 结构。
+- Agent runtime 已接入 `conversationId`、`memoryType`、`slidingWindowSize`、`slidingWindowTokens`、`temperature`、`executionMode`。
+- Copilot 工作流快照已开始保留 Agent 节点的关键编辑字段，避免主智能体只看到旧版 `instruction` 语义。
+- `edit_workflow` 预校验已扩展到 `dropdown`、`switch`、`code`、`json`、`messages-input`、`tool-selector`、`skill-selector` 等 `sim` 风格字段。
+
+### 当前判断
+
+- 现在真正影响“智能体能不能改/workflow 能不能过校验”的关键缺口，不再是节点数量，而是节点 schema 是否前后端同型。
+- 后端目前的优先策略应明确为：先对齐 `sim` 节点的编辑契约，再逐步补齐节点执行器与动态工具生态。
+
+### 后续 P0
+
+- 继续压缩前后端重复定义，减少 `apps/web/blocks/registry.ts` 和 `backend/app/core/nodes/catalog.py` 的人工双维护漂移。
+- 将 Copilot 快照、查询工具、lint/validate 统一迁移到新的节点字段语义，尤其是 Agent/Condition/Tool 相关节点。
+- 在动态工具接入前，先把核心节点的 source handle、config schema、引用规则稳定下来。
 
 ---
 
@@ -430,6 +527,9 @@
 | BP-19 | 通用 Agent Session / Lifecycle 入口 | 部分完成 | Sim mothership/copilot lifecycle | 已补 `/agents/sessions`、`/agents/chat`、`agent_branch_resolver`、`agent_session_service`、`agent_chat_service`，且 workflow generate/edit/edit-stream 已转为兼容 facade；仍待 workspace/file/knowledge branch、统一 abort/resume、完整 lifecycle trace |
 | BP-20 | 营销自动化长任务与外部回调编排 | 未完成 | 渲染/发布/试用任务系统 | 需要统一 callback 接入、状态机、幂等、补偿、人工挂起恢复 |
 | BP-21 | 营销自动化场景模板与字段协议 | 部分完成 | 内容运营模板库 | 需要把 F1-F7 场景沉淀成可复用模板和稳定 schema |
+| BP-22 | 文件系统 | 已完成 | Sim file tools | core/file_system/（service/storage/schemas）+ 8 个 Agent 文件工具 + workspace_file ORM + workspace_files 表 + 文件 API（upload/list/create/folder/delete/rename/move/download）+ 前端文件库页面。已知：前端上传后刷新和 commit 缺失已修复 |
+| BP-23 | 数据表系统 | 未完成 | Sim table block | 用户自定义数据表 + 10 个表操作工具 + 过滤系统 + 触发器 + 工作流组 + 导入导出 + 分数阶排序 |
+| BP-24 | 业务查询 Redis 缓存 | 未完成 | Dify cache layer | 通用 RedisCache 封装 + 列表查询缓存 + 写操作缓存失效；优先级：知识库列表 > 文件列表 > 文档列表 > 对话历史。单用户阶段不紧急，多用户后接入 |
 
 ---
 
@@ -446,6 +546,9 @@
 | `backend/app/api/v1/agent_session.py` | ✅ 已完成 | 通用 agent session resolve API（Phase 1） |
 | `backend/app/api/v1/conversation.py` | ✅ 已完成 | 工作流级会话列表 / 默认会话 / 新会话 / 消息历史 |
 | `backend/app/api/v1/workflow_generate_stream.py` | ✅ 已完成 | 工作流生成 SSE + 工作流编辑 SSE |
+| `backend/app/api/v1/file.py` | ✅ 已完成 | 文件上传/列表/创建/文件夹/删除/重命名/移动/下载 |
+| `backend/app/api/v1/workflow_checkpoint.py` | ✅ 已完成 | 工作流检查点 CRUD + 恢复 |
+| `backend/app/api/v1/agent_registry.py` | ✅ 已完成 | MCP/Skill 的增删查改 |
 
 ### Service 层
 
@@ -464,6 +567,15 @@
 | `backend/app/services/agent_chat_service.py` | ✅ 已完成 | 通用 agent chat 主链（Phase 1：workflow_copilot 已接入） |
 | `backend/app/services/object_storage_service.py` | ✅ 已完成 | MinIO 对象存储（上传/下载/删除/预签名 + 重试 3 次） |
 | `backend/app/services/knowledge_service.py` | ✅ 已完成 | 知识库 CRUD + 文档上传 + 语义搜索 |
+| `backend/app/services/checkpoint_service.py` | ✅ 已完成 | 工作流状态快照保存/恢复 |
+| `backend/app/services/workflow_checkpoint_service.py` | ✅ 已完成 | 工作流检查点 CRUD |
+| `backend/app/services/idempotency_service.py` | ✅ 已完成 | 请求幂等键管理（内存缓存） |
+| `backend/app/services/context_compression_service.py` | ✅ 已完成 | 对话上下文 LLM 摘要压缩 |
+| `backend/app/services/conversation_lock_service.py` | ✅ 已完成 | 对话级并发锁 |
+| `backend/app/services/agent_runtime_state_service.py` | ✅ 已完成 | Agent 运行时状态快照保存/恢复 |
+| `backend/app/services/workspace_mcp_service.py` | ✅ 已完成 | MCP 服务器和工具 CRUD |
+| `backend/app/services/workspace_skill_service.py` | ✅ 已完成 | Skill CRUD |
+| `backend/app/services/workspace_agent/*` | ✅ 已完成 | workspace_agent 超级智能体（runtime/payload/tool_policy） |
 
 ### Core 层
 
@@ -484,6 +596,12 @@
 | `backend/app/core/agent/agents/__init__.py` | ✅ 已完成 | 子智能体注册中心 |
 | `backend/app/core/agent/agents/workflow_agent.py` | ✅ 已完成 | workflow 子智能体定义 |
 | `backend/app/core/agent/agents/knowledge_agent.py` | ✅ 已完成 | knowledge 子智能体定义 |
+| `backend/app/core/agent/abort.py` | ✅ 已完成 | AbortManager + AbortSignal，外部取消运行中任务 |
+| `backend/app/core/agent/dynamic_tools/*` | ✅ 已完成 | 动态工具体系（service/registry_provider/schema_builder/executors） |
+| `backend/app/core/agent/tools/file/*` | ✅ 已完成 | 8 个文件工具 + parser |
+| `backend/app/core/agent/tools/web_search.py` | ✅ 已完成 | 联网搜索（SearXNG） |
+| `backend/app/core/agent/tools/discovery.py` | ✅ 已完成 | 工具发现（search_tools/load_tool_detail） |
+| `backend/app/core/file_system/*` | ✅ 已完成 | 文件系统核心（service/storage/schemas） |
 | `backend/app/api/v1/model.py` | ✅ 已完成 | 默认模型设置 API（PUT /model/catalog/default） |
 
 ### Model / Repository 层
@@ -497,6 +615,16 @@
 | `backend/app/repositories/workflow_repository.py` | ✅ 已完成 | 工作流定义仓储 |
 | `backend/app/repositories/workflow_run_repository.py` | ✅ 已完成 | 工作流运行记录仓储 |
 | `backend/app/repositories/conversation_repository.py` | ✅ 已完成 | 会话/消息仓储 + 自建 conversations 表结构 |
+| `backend/app/models/workspace_file.py` | ✅ 已完成 | 工作区文件 ORM（workspace_files 表） |
+| `backend/app/models/dynamic_tool.py` | ✅ 已完成 | 动态工具 ORM（dynamic_tools 表） |
+| `backend/app/models/workflow_checkpoint.py` | ✅ 已完成 | 工作流检查点 ORM |
+| `backend/app/models/agent_runtime_state.py` | ✅ 已完成 | Agent 运行时状态 ORM |
+| `backend/app/models/workspace_mcp.py` | ✅ 已完成 | MCP 服务器和工具 ORM |
+| `backend/app/models/workspace_skill.py` | ✅ 已完成 | Skill ORM |
+| `backend/app/repositories/dynamic_tool_repository.py` | ✅ 已完成 | 动态工具仓储 |
+| `backend/app/repositories/workflow_checkpoint_repository.py` | ✅ 已完成 | 工作流检查点仓储 |
+| `backend/app/repositories/workspace_mcp_repository.py` | ✅ 已完成 | MCP 仓储 |
+| `backend/app/repositories/workspace_skill_repository.py` | ✅ 已完成 | Skill 仓储 |
 
 ### DB / 运维
 
@@ -643,6 +771,7 @@
 | 缺营销业务实体层 | 高 | 当前更多是通用 workflow 数据，没有选题/脚本/线索/试用等标准实体 |
 | 缺统一 callback / task state 体系 | 高 | 成片、发布、试用开通都需要生产级长任务机制 |
 | 审计链路未贯通到营销闭环 | 高 | 评论私信、留资、试用、告警链路还缺企业级回查能力 |
+| 业务查询未接入 Redis 缓存 | 中 | 当前除 embedding 向量外，所有数据库查询（知识库列表、文件列表、文档列表等）均直查 PostgreSQL，无缓存层。单用户阶段影响不大，多用户后需接入 |
 
 ---
 

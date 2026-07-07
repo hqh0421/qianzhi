@@ -14,6 +14,7 @@ from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunReques
 async def run_workflow_copilot_runtime(
     *,
     workflow_id: str,
+    workspace_id: str | None = None,
     system_prompt: str,
     history_messages: list[AgentRuntimeMessage],
     user_message: str,
@@ -28,6 +29,7 @@ async def run_workflow_copilot_runtime(
 
     runtime_request = AgentRuntimeRunRequest(
         workflowId=workflow_id,
+        workspaceId=workspace_id,
         messages=[
             AgentRuntimeMessage(role="system", content=system_prompt),
             *history_messages,

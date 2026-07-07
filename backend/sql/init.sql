@@ -154,6 +154,64 @@ CREATE INDEX IF NOT EXISTS idx_dynamic_tools_workspace_id ON dynamic_tools(works
 CREATE INDEX IF NOT EXISTS idx_dynamic_tools_enabled ON dynamic_tools(enabled, exposed);
 
 -- =============================================
+-- Workspace Skills 表
+-- =============================================
+CREATE TABLE IF NOT EXISTS workspace_skills (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(64)   NOT NULL,
+    name            VARCHAR(128)  NOT NULL,
+    description     VARCHAR(500)  NOT NULL DEFAULT '',
+    content         TEXT          NOT NULL DEFAULT '',
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_skills_workspace_name UNIQUE (workspace_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_skills_workspace_id ON workspace_skills(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_skills_enabled ON workspace_skills(workspace_id, enabled);
+
+-- =============================================
+-- Workspace MCP Servers / Tools 表
+-- =============================================
+CREATE TABLE IF NOT EXISTS workspace_mcp_servers (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(64)   NOT NULL,
+    name            VARCHAR(128)  NOT NULL,
+    description     TEXT          NOT NULL DEFAULT '',
+    endpoint        VARCHAR(1000) NOT NULL DEFAULT '',
+    headers         JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_mcp_servers_workspace_name UNIQUE (workspace_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_servers_workspace_id ON workspace_mcp_servers(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_servers_enabled ON workspace_mcp_servers(workspace_id, enabled);
+
+CREATE TABLE IF NOT EXISTS workspace_mcp_tools (
+    id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    server_id       VARCHAR(64)   NOT NULL REFERENCES workspace_mcp_servers(id) ON DELETE CASCADE,
+    workspace_id    VARCHAR(64)   NOT NULL,
+    name            VARCHAR(128)  NOT NULL,
+    title           VARCHAR(200)  NOT NULL DEFAULT '',
+    description     TEXT          NOT NULL DEFAULT '',
+    tool_name       VARCHAR(128)  NOT NULL DEFAULT '',
+    input_schema    JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    config          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled         BOOLEAN       NOT NULL DEFAULT true,
+    exposed         BOOLEAN       NOT NULL DEFAULT true,
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_mcp_tools_server_name UNIQUE (server_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_server_id ON workspace_mcp_tools(server_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_workspace_id ON workspace_mcp_tools(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_enabled ON workspace_mcp_tools(workspace_id, enabled, exposed);
+
+-- =============================================
 -- 对话会话表（Agent/Copilot 通用）
 -- =============================================
 CREATE TABLE IF NOT EXISTS conversations (
@@ -497,6 +555,30 @@ CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_conversation_id ON agent_run
 CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_workflow_id ON agent_runtime_states(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_user_id ON agent_runtime_states(user_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_created_at ON agent_runtime_states(created_at DESC);
+
+-- =============================================
+-- 工作区文件表（文件库）
+-- =============================================
+CREATE TABLE IF NOT EXISTS workspace_files (
+    id              VARCHAR(64)  PRIMARY KEY DEFAULT ('file_' || substr(md5(random()::text), 1, 12)),
+    workspace_id    VARCHAR(64)  NOT NULL,
+    name            VARCHAR(500) NOT NULL,
+    key             VARCHAR(1000) NOT NULL,
+    mime_type       VARCHAR(200) NOT NULL DEFAULT '',
+    size            BIGINT       NOT NULL DEFAULT 0,
+    folder_id       VARCHAR(64),
+    context         VARCHAR(50)  NOT NULL DEFAULT 'workspace',
+    md5             VARCHAR(32),
+    metadata        JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    created_by      VARCHAR(64),
+    deleted_at      TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_files_ws_deleted ON workspace_files(workspace_id, deleted_at);
 
 -- =============================================
 -- 完成

@@ -12,6 +12,7 @@ from app.schemas.model import BaseSchema
 
 class WorkflowCopilotEditRequest(BaseSchema):
     prompt: str = Field(..., min_length=1, max_length=5000)
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
     conversation_id: str | None = Field(default=None, alias="conversationId")
     apply: bool = True
     dry_run: bool = Field(default=False, alias="dryRun")

@@ -15,6 +15,17 @@ export function getNodeOutputPorts(
   const block = getBlock(blockType)
   if (!block) return []
   if (blockType === 'loop' || blockType === 'iteration') return block.outputs
+
+  // ── start 节点：单个输出端口，变量通过 {{start.xxx}} 引用 ──
+  if (blockType === 'start') {
+    return [{ id: 'output', title: '输出' }]
+  }
+
+  // ── agent 节点：单个输出端口，内容可引用 agent.content / agent.model / agent.tokens / agent.toolCalls ──
+  if (blockType === 'agent') {
+    return [{ id: 'output', title: '输出' }]
+  }
+
   if (blockType !== 'condition') return block.outputs.slice(0, 1)
 
   const config = toIfElseConfig(subBlockValues?.ifElseConfig)
