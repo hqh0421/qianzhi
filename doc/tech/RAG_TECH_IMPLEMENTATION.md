@@ -1,6 +1,8 @@
-# Dify RAG 技术调研与落地方案
+# Dify & RAGFlow RAG 技术调研与落地方案
 
 ## 1. RAG 架构总览
+
+### 1.1 Dify RAG 架构
 
 Dify 的 RAG（Retrieval-Augmented Generation）系统是一个完整的知识库检索增强生成平台，核心链路包括：
 
@@ -23,6 +25,52 @@ Dify 的 RAG（Retrieval-Augmented Generation）系统是一个完整的知识�
 | 检索服务 | 多路召回策略（语义/全文/混合/关键词） | `core/rag/retrieval/` |
 | 数据后处理 | 重排序、分数阈值过滤、结果重组 | `core/rag/data_post_processor/` |
 | 文档存储 | 文档片段持久化与检索 | `core/rag/docstore/` |
+
+### 1.2 RAGFlow RAG 架构
+
+RAGFlow 是一个基于深度文档理解（Deep Document Understanding, DeepDoc）的 RAG 引擎，核心链路包括：
+
+```
+文档上传 → DeepDoc 深度解析（OCR + 版面分析 + 表格识别） → 按解析器分块 → 两级分词 → 混合索引
+                                                              ↓
+用户查询 → 查询改写（NER + 跨语言同义词） → 混合检索（向量 + 全文 + GraphRAG） → 加权融合重排 → LLM 生成
+```
+
+#### 核心模块划分
+
+| 模块 | 职责 | 源码路径 |
+| :--- | :--- | :--- |
+| DeepDoc 视觉理解 | OCR + 版面识别 + 表格结构识别 | `deepdoc/vision/` |
+| 文档解析器 | PDF/Word/Excel 等多格式深度解析 | `deepdoc/parser/` |
+| 解析器应用 | 16 种专用解析器（朴素/法律/简历/论文等） | `rag/app/` |
+| NLP 处理 | 分词、查询解析、词权重、搜索 | `rag/nlp/` |
+| LLM 适配 | Chat/Embedding/Rerank/CV/TTS/OCR 多模型 | `rag/llm/` |
+| 流程引擎 | Pipeline 解析/分块流式处理 | `rag/flow/` |
+| GraphRAG | 知识图谱构建与检索 | `rag/graphrag/` |
+| 文档存储 | Elasticsearch/Infinity/OceanBase 可插拔 | `common/doc_store/` |
+| 数据模型 | Peewee ORM 管理的所有数据表 | `api/db/db_models.py` |
+
+#### RAGFlow 解析器类型
+
+RAGFlow 定义了 16 种专用解析器（`ParserType` 枚举），每种对应 `rag/app/` 下的独立模块：
+
+| 解析器 | 说明 | 适用场景 |
+| :--- | :--- | :--- |
+| `NAIVE`（朴素） | 通用文本分块 | 普通文档 |
+| `LAWS`（法律） | 按法规条款分块，保留条款编号层级 | 法律法规、合同 |
+| `MANUAL`（手册） | 多级标题结构解析 | 产品手册、操作指南 |
+| `PAPER`（论文） | 学术论文解析（标题、摘要、章节） | 学术论文 |
+| `RESUME`（简历） | 专门简历解析（教育/工作/技能） | 人力资源 |
+| `BOOK`（书籍） | 章节层级解析 | 图书、长文档 |
+| `QA`（问答） | 问答对格式 | FAQ、问答库 |
+| `TABLE`（表格） | 表格数据解析 | 财务报表、统计 |
+| `PRESENTATION`（演示） | PPT/PDF 演示文稿解析 | 演示文稿 |
+| `PICTURE`（图片） | OCR/Vision 图片描述 | 图片库 |
+| `ONE`（全文） | 全文不分块 | 短文档 |
+| `AUDIO`（音频） | Speech2Text 转录 | 音频文件 |
+| `EMAIL`（邮件） | 邮件解析 | 邮件归档 |
+| `KG`（知识图谱） | 知识图谱构建 | 图谱场景 |
+| `TAG`（标签） | 内容-标签对 | 标签分类场景 |
 
 ## 2. 文档处理管线
 
@@ -110,6 +158,40 @@ class Rule(BaseModel):
 | `custom` | 自定义切分规则 |
 | `hierarchical` | 层级切分（父子文档模式） |
 
+### 2.7 RAGFlow 分块策略
+
+RAGFlow 不使用通用分块器，而是按解析器类型执行不同分块逻辑。每个解析器模块（`rag/app/`）都实现统一的 `chunk()` 接口。
+
+#### RAGFlow 分块特点
+
+| 特点 | 说明 |
+| :--- | :--- |
+| **按文档类型分块** | 不同解析器有专门的分块策略 |
+| **保留结构信息** | 法律文档保留条款编号，论文保留章节层级 |
+| **两级分词** | 粗粒度分词（`rag_tokenizer.tokenize()`）+ 细粒度分词（`fine_grained_tokenize()`） |
+| **Token 化** | 使用 `rag_tokenizer` 基于 Jieba 的中文分词 |
+
+#### RAGFlow Chunk Schema
+
+每个 Chunk 包含丰富的结构化字段：
+
+```python
+{
+    "doc_id": str,               # 文档ID
+    "kb_id": str,                # 知识库ID
+    "docnm_kwd": str,            # 文档名（keyword）
+    "title_tks": str,            # 标题分词
+    "title_sm_tks": str,         # 标题细粒度分词
+    "content_with_weight": str,  # 带权重的完整内容
+    "content_ltks": str,         # 粗粒度分词
+    "content_sm_ltks": str,      # 细粒度分词
+    "important_kwd": list,       # 重要关键词
+    "tag_kwd": list,             # 标签关键词
+    "image_id": str,             # 关联图片ID
+    "positions": list,           # 原文档中的位置（页码、行列）
+}
+```
+
 ### 2.4 文档模型
 
 ```python
@@ -145,7 +227,73 @@ class ChildDocument(BaseModel):
 3. 图片语义缺失：图表、截图、流程图无法进入索引。
 4. Chunk 边界错误：切分发生在字符串层，不是语义块/版面块层。
 
-因此需要把该能力定义为“文档理解 + 结构化抽取 + 多模态索引”，而不是继续给现有提取器打补丁。
+因此需要把该能力定义为"文档理解 + 结构化抽取 + 多模态索引"，而不是继续给现有提取器打补丁。
+
+### 2.6 RAGFlow DeepDoc 深度文档理解
+
+RAGFlow 的核心差异化能力是 DeepDoc 管线，不是简单提取文本，而是理解文档结构。
+
+#### DeepDoc 核心组件
+
+| 组件 | 文件 | 功能 |
+| :--- | :--- | :--- |
+| **OCR** | `deepdoc/vision/ocr.py` | 基于 PaddleOCR 的文字识别，支持扫描件 |
+| **版面识别** | `deepdoc/vision/layout_recognizer.py` | 版面元素分类（标题、段落、表格、图片） |
+| **表格结构识别** | `deepdoc/vision/t_recognizer.py` | 表格行列结构识别 |
+| **PDF 深度解析** | `deepdoc/parser/pdf_parser.py` | 整合 OCR + 版面 + 表格的完整管线 |
+
+#### DeepDoc 处理流程
+
+```
+1. OCR 识别：使用 PaddleOCR 或外部 Vision LLM 识别页面文字
+   ↓
+2. 版面分析：使用 XGBoost 模型识别标题、段落、表格、图片等版面元素
+   ↓
+3. 表格结构识别：识别表格的行列结构
+   ↓
+4. 文本合并与排序：_text_merge() 合并跨页段落，_concat_downward() 向下拼接
+   ↓
+5. 段落跨页合并：使用 XGBoost 模型判断上下段落是否应该合并
+```
+
+#### 段落跨页合并特征
+
+RAGFlow 使用 ML 模型判断段落是否应该跨页合并，特征包括：
+- 是否同列
+- 垂直距离与段落高度之比
+- 跨页距离
+- 布局类型是否一致
+- 是否以句号等结束符结尾
+- 单词/字符边界特征
+
+#### RAGFlow 第三方解析器集成
+
+RAGFlow 的 `rag/app/naive.py` 支持多种 PDF 解析后端：
+
+| 解析器 | 说明 |
+| :--- | :--- |
+| `plain text` | 纯文本（pypdf） |
+| `deepdoc` | RAGFlow 自有 DeepDoc（OCR + 版面 + 表格） |
+| `mineru` | MinerU 高精度解析 |
+| `paddleocr` | PaddleOCR 解析 |
+| `local` | 本地模型 |
+| `tcadp` | 腾讯文档处理 |
+| `docling` | Docling 解析 |
+
+#### RAGFlow 支持的文档格式
+
+| 格式 | 支持情况 | 解析方式 |
+| :--- | :--- | :--- |
+| PDF | 深度支持 | OCR + Layout + Table Structure |
+| DOCX | 支持 | python-docx 提取 + 图片处理 |
+| DOC | 有限支持 | Tika 解析 |
+| Excel | 支持 | openpyxl 提取 |
+| TXT/MD | 支持 | 直接读取 |
+| HTML | 支持 | HTMLParser |
+| 图片 | 支持 | OCR / Vision LLM 描述 |
+| 音频 | 支持 | Speech2Text LLM 转录 |
+| 视频 | 实验性 | Vision LLM 描述 |
+| PPT/PPTX | 支持 | pdfplumber 转换后解析 |
 
 ## 3. 索引构建管线
 
@@ -270,7 +418,42 @@ Dify 通过工厂模式支持多种向量数据库：
 | TDSQL | 腾讯云分布式数据库 |
 | TiDB | 分布式 HTAP 数据库 |
 
-### 4.3 向量存储工厂
+### 4.3 RAGFlow 向量存储方案
+
+RAGFlow 采用可插拔存储后端设计（`common/doc_store/`），抽象了文档存储接口 `DocStoreConnection`。
+
+#### RAGFlow 支持的存储后端
+
+| 后端 | 文件 | 类型 |
+|------|------|------|
+| **Elasticsearch** | `es_conn_pool.py` / `es_conn_base.py` | 成熟的全文 + 向量搜索引擎 |
+| **Infinity** | `infinity_conn_pool.py` / `infinity_conn_base.py` | 新兴的向量数据库 |
+| **OceanBase** | `ob_conn_pool.py` / `ob_conn_base.py` | 分布式关系数据库（向量扩展） |
+
+#### RAGFlow 向量索引操作抽象
+
+```python
+class DocStoreConnection(ABC):
+    - db_type()           # 返回数据库类型
+    - health()            # 健康检查
+    - create_idx()        # 创建索引（含向量字段定义）
+    - search()            # 支持 MatchTextExpr, MatchDenseExpr, FusionExpr
+    - insert()            # 批量插入文档
+    - get()               # 按ID获取文档
+    - delete()            # 按条件删除
+    - update()            # 按条件更新
+```
+
+#### RAGFlow vs Dify 向量存储对比
+
+| 维度 | Dify | RAGFlow |
+| :--- | :--- | :--- |
+| 支持后端数量 | 30+ 种 | 3 种（ES/Infinity/OceanBase） |
+| 索引命名 | 按数据集独立索引 | 按租户独立索引（`ragflow_{tenant_id}`） |
+| 全文+向量 | 部分 VDB 支持 | ES 原生支持 |
+| 插件化 | 入口点注册机制 | 配置切换 |
+
+### 4.4 向量存储工厂
 
 ```python
 class Vector:
@@ -322,6 +505,31 @@ class Jieba(KeywordBase):
 | :--- | :--- |
 | `jieba` | Jieba 分词 + 倒排索引 |
 | `elastic_search` | Elasticsearch 全文检索 |
+
+### 5.4 RAGFlow 关键词与全文检索
+
+RAGFlow 采用**双层索引架构**：
+
+| 索引类型 | 字段 | 说明 |
+|----------|------|------|
+| **向量索引** | `q_{dim}_vec` | 根据 embedding 维度动态命名（如 `q_1024_vec`） |
+| **全文索引** | `content_ltks` | 粗粒度分词（`rag_tokenizer.tokenize()`） |
+| **细粒度全文索引** | `content_sm_ltks` | 细粒度分词（`fine_grained_tokenize()`） |
+
+#### RAGFlow 混合检索评分算法
+
+```
+最终相似度 = (vector_similarity * vector_similarity_weight)
+           + ((1 - vector_similarity_weight) * term_similarity)
+```
+
+检索步骤：
+1. **全文匹配**：使用 `MatchTextExpr` 对 `content_ltks` 和 `title_tks` 进行全文检索，计算 BM25-like 词项相似度
+2. **向量匹配**：使用 `MatchDenseExpr` 进行 ANN 向量相似性检索
+3. **重排序融合**：将两部分得分按权重融合，并考虑：
+   - 知识库级别的 PageRank
+   - 标签（Tag）相似度加权
+   - 跨语言同义词扩展
 
 ## 6. 嵌入模型层
 
@@ -392,6 +600,84 @@ Dify 支持多知识库检索路由：
 | React 路由 | Agent 风格的多知识库检索 |
 
 ### 7.4 检索配置模型
+
+### 7.5 RAGFlow NLP 与查询处理
+
+RAGFlow 内置了丰富的 NLP 能力（`rag/nlp/`），不依赖外部 LLM 即可完成查询优化。
+
+#### RAGFlow 分词系统
+
+| 功能 | 说明 |
+| :--- | :--- |
+| **粗粒度分词** | `tokenize()` -- 基于 Jieba 的标准分词 |
+| **细粒度分词** | `fine_grained_tokenize()` -- 进一步拆分子词 |
+| **POS 标签** | `tag()` -- 词性标注 |
+| **词频查询** | `freq()` -- 词频统计 |
+
+#### RAGFlow 查询处理流程
+
+`FullQueryer` 类实现复杂的查询分析：
+
+1. **预处理**：停用词过滤、标点处理
+2. **词合并**：单字合并（如 "多 工位" -> "多 工位"）
+3. **NER 识别**：基于 `ner.json` 的命名实体识别（公司、地点、学校、股票、函数等）
+4. **词权重计算**（`term_weight.py`）：
+   - 词频（Term Frequency）
+   - 文档频率（Document Frequency）
+   - NER 类型权重（地名/公司名权重更高）
+   - 词性权重（名词 > 动词 > 介词）
+   - 复合 IDF：`0.3 * idf(freq) + 0.7 * idf(df)`
+
+#### RAGFlow 检索流程
+
+```
+1. 构建过滤器（kb_ids, doc_ids, metadata）
+   ↓
+2. 全文检索获取候选词 → 计算 term_similarity
+   ↓
+3. 查询改写（跨语言同义词扩展）
+   ↓
+4. 向量检索获取候选 → 计算 vector_similarity
+   ↓
+5. 混合评分 + 重排序（RRF）
+   ↓
+6. 可选 Rerank 模型精排
+```
+
+### 7.6 RAGFlow GraphRAG 检索
+
+RAGFlow 内置知识图谱检索能力（`rag/graphrag/search.py` - `KGSearch`）：
+
+- **实体检索**：通过关键词向量检索实体
+- **关系检索**：通过文本向量检索关系
+- **社区报告检索**：按实体关联检索社区摘要
+- **评分机制**：`similarity * pagerank` 综合排序
+
+GraphRAG Chunk 扩展字段：
+
+```python
+{
+    "entity_kwd": str,           # 实体名
+    "entity_type_kwd": str,      # 实体类型
+    "from_entity_kwd": str,      # 关系起始实体
+    "to_entity_kwd": str,        # 关系目标实体
+    "knowledge_graph_kwd": str,  # entity / relation / community_report
+}
+```
+
+### 7.7 Dify vs RAGFlow 检索对比
+
+| 维度 | Dify | RAGFlow |
+| :--- | :--- | :--- |
+| 检索方法 | 语义/全文/混合/关键词 | 向量 + 全文 + GraphRAG |
+| 混合检索 | 多路召回后合并 | 精细加权融合公式 |
+| 查询优化 | 依赖 LLM 路由 | 内置 NER + 词权重 + 同义词 |
+| 多数据集路由 | React / Function Call | 无（单知识库设计） |
+| 元数据过滤 | LLM 自动 / 手动 | 支持标签过滤 |
+| 知识图谱 | 无 | 内置 GraphRAG |
+| 中文优化 | 通用 | 深度中文 NLP（分词/姓氏/NER） |
+
+### 7.8 检索配置模型
 
 ```python
 class RetrievalConfig:
@@ -998,32 +1284,105 @@ embedding = provider_manager.get_embedding(provider, model)
 vectors = await embedding.embed_documents(texts)
 ```
 
-## 17. 与 Dify 的差异分析
+## 17. Dify vs RAGFlow 综合对比分析
 
-| 维度 | Dify | 千智（目标） |
+### 17.1 核心架构对比
+
+| 维度 | Dify | RAGFlow | 千智（目标） |
+| :--- | :--- | :--- | :--- |
+| **定位** | 通用 LLM 应用开发平台 | 深度文档理解 RAG 引擎 | 工作流驱动的 RAG 平台 |
+| **核心优势** | 应用编排与 Agent 工作流 | DeepDoc 版面分析 | 灵活节点编排 |
+| **文档解析** | 第三方服务/简单文本提取 | 自建 DeepDoc OCR/Layout/Table | 轻量 + 高精度混合 |
+| **分块策略** | 通用 Token/段落/Markdown 分块 | 16+ 种专用解析器 | 结构感知分块 |
+| **检索方式** | 向量检索为主，全文需配置 | 向量 + 全文 + GraphRAG 混合 | 语义+混合 |
+| **存储引擎** | 30+ 种向量数据库 | ES/Infinity/OceanBase | PgVector |
+| **NLP 能力** | 依赖外部 LLM | 内置 Jieba/词权重/NER/跨语言 | 基础分词 |
+| **知识图谱** | 无 | 内置 GraphRAG | 暂不支持 |
+| **多模态** | 图片嵌入 + 图片参与摘要 | 图片 OCR/CV 描述、音频转录 | 图片、表格、正文索引 |
+| **异步索引** | Celery 任务 | Celery 任务 | Celery 任务（已有） |
+| **开源协议** | SSPL/商业双许可 | Apache 2.0 | 内部项目 |
+
+### 17.2 文档处理管线对比
+
+| 阶段 | Dify | RAGFlow |
 | :--- | :--- | :--- |
-| 文档格式支持 | 15+ 种格式 + Web 抓取 | MVP 3 种（PDF/TXT/MD） |
-| 向量数据库 | 20+ 种 | 1-2 种（PgVector） |
-| 索引类型 | 段落/QA/父子 | MVP 段落索引 |
-| 检索方法 | 语义/全文/混合/关键词 | 语义+混合 |
-| 重排 | 模型重排 + 加权分数 | MVP 仅分数阈值 |
-| 多模态 | 支持图片嵌入 + 图片参与摘要 | 目标支持图片、表格、正文的结构化索引 |
-| 外部知识库 | 支持 | 暂不支持 |
-| 异步索引 | Celery 任务 | Celery 任务（已有） |
-| 前端知识库管理 | 完整知识库工作台 | 简化版管理 |
+| **提取** | 按格式选提取器，ETL 类型调度 | DeepDoc 统一深度解析 |
+| **清洗** | 正则过滤 + 预处理规则 | 内置于解析器 |
+| **分块** | RecursiveCharacterTextSplitter | 按解析器专用分块 |
+| **向量化** | CachedEmbedding（Redis + DB 双缓存） | 直接调用 Embedding 模型 |
+| **存储** | VDB + 关系型数据库 | ES/Infinity/OceanBase |
+
+### 17.3 检索管线对比
+
+| 阶段 | Dify | RAGFlow |
+| :--- | :--- | :--- |
+| **查询优化** | 依赖 LLM 路由 | NER + 词权重 + 同义词扩展 |
+| **多路召回** | 语义/全文/混合/关键词 | 向量 + 全文 + GraphRAG |
+| **结果合并** | 多路去重 + RRF | 精细加权融合公式 |
+| **重排** | 模型重排 / 加权分数 | 模型重排 + PageRank |
+| **元数据过滤** | LLM 自动 / 手动 18 种运算符 | 标签过滤 |
+
+### 17.4 技术选型建议
+
+从两个项目中可以得出以下建议：
+
+**值得借鉴 Dify 的设计**：
+1. 分层解耦的索引处理器架构（extract → transform → load）
+2. 插件化向量后端注册机制
+3. 嵌入缓存策略（Redis + DB 双缓存）
+4. 多数据集路由（React / Function Call）
+5. 元数据自动/手动过滤机制
+6. QA 索引和父子索引模式
+7. 摘要索引生成机制
+
+**值得借鉴 RAGFlow 的设计**：
+1. DeepDoc 深度文档理解管线（OCR + 版面 + 表格）
+2. 按文档类型专用解析器策略
+3. 两级分词（粗粒度 + 细粒度）
+4. 内置 NLP 查询优化（NER + 词权重）
+5. 混合检索精细加权融合
+6. GraphRAG 知识图谱支持
+7. 段落跨页合并 ML 模型
+8. 知识库级别 PageRank 加成
+
+**千智差异化方向**：
+1. 不是单纯补格式支持，而是补"混合文档理解层"
+2. 结合工作流引擎，实现灵活的 RAG 节点编排
+3. 按文档复杂度路由到不同解析链路（轻量 vs 高精度）
+4. 结构感知的 block-aware chunking
+
+### 17.5 与现有架构集成
 
 补充判断：
 
-- Sim：更偏产品级知识库 + OCR 服务接入
-- Dify：更偏成熟 RAG 管线 + 多模态增强
-- 千智下一步重点：不是单纯补格式支持，而是补“混合文档理解层”
+- **Sim**：更偏产品级知识库 + OCR 服务接入
+- **Dify**：更偏成熟 RAG 管线 + 多模态增强 + 应用编排
+- **RAGFlow**：更偏深度文档理解 + 中文 NLP 优化 + GraphRAG
+- **千智下一步重点**：不是单纯补格式支持，而是补"混合文档理解层"
 
 ## 18. 参考资料
 
-- Dify 源码：`reference-projects/dify/api/core/rag/`
+### Dify 参考资料
+
+- Dify RAG 源码：`reference-projects/dify/api/core/rag/`
 - Dify 数据模型：`reference-projects/dify/api/models/dataset.py`
-- Dify RAG 管线：`reference-projects/dify/api/core/rag/index_processor/`
+- Dify 索引处理器：`reference-projects/dify/api/core/rag/index_processor/`
 - Dify 检索服务：`reference-projects/dify/api/core/rag/retrieval/dataset_retrieval.py`
+- Dify 文档提取器：`reference-projects/dify/api/core/rag/extractor/`
+- Dify 向量存储：`reference-projects/dify/api/core/rag/datasource/vdb/`
+- Dify 重排模块：`reference-projects/dify/api/core/rag/rerank/`
+
+### RAGFlow 参考资料
+
+- RAGFlow RAG 源码：`reference-projects/ragflow/rag/`
+- RAGFlow DeepDoc：`reference-projects/ragflow/deepdoc/`
+- RAGFlow 数据模型：`reference-projects/ragflow/api/db/db_models.py`
+- RAGFlow 解析器应用：`reference-projects/ragflow/rag/app/`
+- RAGFlow NLP 处理：`reference-projects/ragflow/rag/nlp/`
+- RAGFlow LLM 适配：`reference-projects/ragflow/rag/llm/`
+- RAGFlow GraphRAG：`reference-projects/ragflow/rag/graphrag/`
+- RAGFlow 文档存储：`reference-projects/ragflow/common/doc_store/`
+- RAGFlow 流程引擎：`reference-projects/ragflow/rag/flow/`
 ## 19. 当前实现基线
 
 ### 19.1 文件存储
