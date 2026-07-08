@@ -134,7 +134,7 @@ class KnowledgeService:
         if not dimension:
             # 回退：从缓存的 embedding 对象获取维度（如果已初始化）
             try:
-                test_vector = await embedding.get_embedding().embed_query("test")
+                test_vector = await embedding.embed_query("test")
                 dimension = len(test_vector)
             except Exception:
                 # 最后回退：根据模型名称推断
@@ -190,7 +190,7 @@ class KnowledgeService:
         embedding_dimension = None
         try:
             embedding = await self._get_embedding(embedding_provider, embedding_model)
-            test_vector = await embedding.get_embedding().embed_query("test")
+            test_vector = await embedding.embed_query("test")
             embedding_dimension = len(test_vector)
             logger.info("Resolved embedding dimension for %s: %d", embedding_model, embedding_dimension)
         except Exception as e:
@@ -358,11 +358,6 @@ class KnowledgeService:
         file_name: str,
         file_id: str,
         object_name: str,
-        extraction_strategy: str = "auto",
-        use_ocr: bool = False,
-        use_layout: bool = False,
-        use_table: bool = True,
-        ocr_lang: str = "ch",
     ) -> KnowledgeDocument:
         kb = await self.get_kb(kb_id, workspace_id)
         if not kb:
@@ -397,22 +392,12 @@ class KnowledgeService:
                 file_id=file_id,
                 object_name=object_name,
                 source_type="upload",
-                extraction_strategy=extraction_strategy,
-                use_ocr=use_ocr,
-                use_layout=use_layout,
-                use_table=use_table,
-                ocr_lang=ocr_lang,
             )
         except Exception as exc:
             logger.warning("Celery unavailable, falling back to sync indexing: %s", str(exc))
             try:
                 await self._index_document_from_object(
                     kb, doc, object_name=object_name,
-                    extraction_strategy=extraction_strategy,
-                    use_ocr=use_ocr,
-                    use_layout=use_layout,
-                    use_table=use_table,
-                    ocr_lang=ocr_lang,
                 )
             except Exception as fallback_exc:
                 logger.error("Failed to index document %s: %s", doc.id, str(fallback_exc))
@@ -513,21 +498,12 @@ class KnowledgeService:
         kb: KnowledgeBase,
         doc: KnowledgeDocument,
         object_name: str,
-        extraction_strategy: str = "auto",
-        use_ocr: bool = False,
-        use_layout: bool = False,
-        use_table: bool = True,
-        ocr_lang: str = "ch",
     ) -> None:
         suffix = Path(doc.name or "").suffix
         temp_path = await self._object_storage.download_to_temporary_path(object_name, suffix=suffix)
         try:
             await self._index_document(
                 kb, doc, file_path=temp_path,
-                extraction_strategy=extraction_strategy,
-                use_ocr=use_ocr,
-                use_layout=use_layout,
-                use_table=use_table,
                 ocr_lang=ocr_lang,
             )
         finally:
@@ -743,33 +719,16 @@ class KnowledgeService:
         doc: KnowledgeDocument,
         file_path: str | None = None,
         content: str | None = None,
-        extraction_strategy: str = "auto",
-        use_ocr: bool = False,
-        use_layout: bool = False,
-        use_table: bool = True,
-        ocr_lang: str = "ch",
     ) -> None:
         _, _, _, index_processor, _ = await self._build_rag_components(kb)
 
         if file_path:
-            from pathlib import Path
-            suffix = Path(file_path).suffix.lower()
-
-            # PDF 文件使用 DeepPdfExtractor 进行深度提取
-            if suffix == ".pdf":
-                from app.core.rag.extractor.deep_pdf_extractor import DeepPdfExtractor
-                extractor = DeepPdfExtractor(
-                    file_path,
-                    source_name=doc.name,
-                    strategy=extraction_strategy,
-                    use_ocr=use_ocr,
-                    use_layout=use_layout,
-                    use_table=use_table,
-                    ocr_lang=ocr_lang,
-                )
-                documents = extractor.extract()
-            else:
-                documents = await index_processor.extract(file_path, source_name=doc.name)
+            # 统一通过 ExtractProcessor 路由（RAGFlow 模式：自动检测，无需策略选择）
+            from app.core.rag.extractor.extract_processor import ExtractProcessor
+            documents = ExtractProcessor.extract(
+                file_path,
+                source_name=doc.name,
+            )
         elif content:
             documents = [Document(page_content=content, metadata={"source": doc.name})]
         else:

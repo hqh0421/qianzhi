@@ -47,17 +47,6 @@ const CONTENT_TYPE_CONFIG: Record<string, { label: string; color: string; bg: st
 
 type Tab = 'documents' | 'hitTesting' | 'statistics' | 'settings'
 
-// 提取策略
-type ExtractionStrategy = 'auto' | 'native' | 'ocr' | 'layout'
-
-interface ExtractionConfig {
-  strategy: ExtractionStrategy
-  useOcr: boolean
-  useLayout: boolean
-  useTable: boolean
-  ocrLang: string
-}
-
 export default function KnowledgeDetailPage() {
   const params = useParams()
   const kbId = params.id as string
@@ -78,17 +67,6 @@ export default function KnowledgeDetailPage() {
   const [polling, setPolling] = useState(false)
   const [docPage, setDocPage] = useState(1)
   const [docTotal, setDocTotal] = useState(0)
-
-  // 提取策略配置
-  const [showUploadDialog, setShowUploadDialog] = useState(false)
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
-  const [extractionConfig, setExtractionConfig] = useState<ExtractionConfig>({
-    strategy: 'auto',
-    useOcr: false,
-    useLayout: false,
-    useTable: true,
-    ocrLang: 'ch',
-  })
 
   // 文档搜索
   const [docSearch, setDocSearch] = useState('')
@@ -220,13 +198,7 @@ export default function KnowledgeDetailPage() {
   // 顶部栏上传（单文件）
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
-    // PDF 文件走策略选择流程
-    if (file.name.toLowerCase().endsWith('.pdf')) {
-      setPendingFiles([file])
-      setShowUploadDialog(true)
-    } else {
-      performSingleUpload(file)
-    }
+    performSingleUpload(file)
     e.target.value = ''
   }
 
@@ -239,34 +211,10 @@ export default function KnowledgeDetailPage() {
     } finally { setUploading(false) }
   }
 
-  async function uploadFileWithStrategy(files: File[], config: ExtractionConfig) {
-    for (const file of files) {
-      const fd = new FormData(); fd.append('file', file)
-      // 仅 PDF 文件携带提取策略参数
-      if (file.name.toLowerCase().endsWith('.pdf')) {
-        fd.append('extraction_strategy', config.strategy)
-        fd.append('use_ocr', String(config.useOcr))
-        fd.append('use_layout', String(config.useLayout))
-        fd.append('use_table', String(config.useTable))
-        fd.append('ocr_lang', config.ocrLang)
-      }
-      await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, { method: 'POST', body: fd })
-    }
-    await loadDocs(true)
-  }
-
   // 从工具栏上传文件（支持多文件）
   async function uploadFileFromToolbar(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files; if (!files || files.length === 0) return
-    const fileArray = Array.from(files)
-    // 检查是否有 PDF
-    const hasPdf = fileArray.some(f => f.name.toLowerCase().endsWith('.pdf'))
-    if (hasPdf) {
-      setPendingFiles(fileArray)
-      setShowUploadDialog(true)
-    } else {
-      performMultiUpload(fileArray)
-    }
+    performMultiUpload(Array.from(files))
     e.target.value = ''
   }
 
@@ -280,19 +228,6 @@ export default function KnowledgeDetailPage() {
       await loadDocs(true)
     } finally {
       setUploading(false)
-    }
-  }
-
-  // 确认上传（带策略配置）
-  async function confirmUpload() {
-    if (pendingFiles.length === 0) return
-    setShowUploadDialog(false)
-    setUploading(true)
-    try {
-      await uploadFileWithStrategy(pendingFiles, extractionConfig)
-    } finally {
-      setUploading(false)
-      setPendingFiles([])
     }
   }
 
@@ -1152,120 +1087,6 @@ export default function KnowledgeDetailPage() {
               <button className="kdBtn kdBtnOutline" onClick={closeSegDetail}>取消</button>
               <button className="kdBtn kdBtnPrimary" onClick={saveSegEdit} disabled={savingSeg || !editContent.trim()}>
                 {savingSeg ? <><Loader2 size={14} className="kdSpin" /> 保存中...</> : <><Save size={14} /> 保存</>}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 上传策略配置对话框 */}
-      {showUploadDialog && pendingFiles.length > 0 && (
-        <div className="kdModal kdModalLarge" onClick={() => setShowUploadDialog(false)}>
-          <div className="kdModalBox" style={{ maxWidth: 520 }} onClick={e => e.stopPropagation()}>
-            <div className="kdModalSegHeader">
-              <div>
-                <h2 className="kdModalTitle" style={{ margin: 0 }}>上传文件 - 提取策略</h2>
-                <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0' }}>
-                  共 {pendingFiles.length} 个文件，请配置 PDF 解析方式
-                </p>
-              </div>
-              <button className="kdRightPanelClose" onClick={() => setShowUploadDialog(false)}><XCircle size={20} /></button>
-            </div>
-
-            <div style={{ padding: '16px 20px' }}>
-              {/* 策略选择 */}
-              <div className="kdField">
-                <label>提取策略</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  {[
-                    { value: 'auto', label: '自动检测', desc: '自动识别 PDF 类型，选择最佳方式' },
-                    { value: 'native', label: '原生文本', desc: '直接从 PDF 提取文字（最快）' },
-                    { value: 'ocr', label: 'OCR 识别', desc: '使用 OCR 识别扫描件文字' },
-                    { value: 'layout', label: '版面分析', desc: '保留标题/表格/图片结构' },
-                  ].map(opt => (
-                    <label
-                      key={opt.value}
-                      className={`kdStrategyCard ${extractionConfig.strategy === opt.value ? 'active' : ''}`}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        border: extractionConfig.strategy === opt.value ? '2px solid #667eea' : '2px solid #e5e7eb',
-                        cursor: 'pointer',
-                        background: extractionConfig.strategy === opt.value ? '#f0f0ff' : '#fff',
-                        transition: 'all 0.15s',
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="strategy"
-                        value={opt.value}
-                        checked={extractionConfig.strategy === opt.value}
-                        onChange={() => setExtractionConfig(p => ({ ...p, strategy: opt.value as ExtractionStrategy }))}
-                        style={{ display: 'none' }}
-                      />
-                      <div style={{ fontWeight: 500, fontSize: 13 }}>{opt.label}</div>
-                      <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>{opt.desc}</div>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              {/* OCR 语言 */}
-              {extractionConfig.strategy === 'ocr' || extractionConfig.strategy === 'layout' ? (
-                <div className="kdField">
-                  <label>OCR 语言</label>
-                  <select
-                    value={extractionConfig.ocrLang}
-                    onChange={e => setExtractionConfig(p => ({ ...p, ocrLang: e.target.value }))}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 6,
-                      border: '1px solid #e5e7eb',
-                      fontSize: 13,
-                      width: '100%',
-                      background: '#fff',
-                    }}
-                  >
-                    <option value="ch">中文</option>
-                    <option value="en">英文</option>
-                  </select>
-                </div>
-              ) : null}
-
-              {/* 高级选项 */}
-              <div className="kdField">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 400, fontSize: 14 }}>
-                  <input
-                    type="checkbox"
-                    checked={extractionConfig.useTable}
-                    onChange={e => setExtractionConfig(p => ({ ...p, useTable: e.target.checked }))}
-                    style={{ accentColor: '#667eea', width: 16, height: 16 }}
-                  />
-                  <span>启用表格结构识别</span>
-                </label>
-              </div>
-
-              <div style={{
-                marginTop: 12,
-                padding: 10,
-                borderRadius: 6,
-                background: '#f9fafb',
-                fontSize: 12,
-                color: '#6b7280',
-                lineHeight: 1.6,
-              }}>
-                <strong style={{ color: '#374151' }}>提示：</strong>
-                {extractionConfig.strategy === 'auto' && '系统将自动检测 PDF 是否为扫描件，并选择合适的提取方式。'}
-                {extractionConfig.strategy === 'native' && '适用于文字型 PDF，提取速度最快，但对扫描件无效。'}
-                {extractionConfig.strategy === 'ocr' && '适用于扫描件/图片型 PDF，可识别图片中的文字。'}
-                {extractionConfig.strategy === 'layout' && '适用于复杂排版文档（如报告、论文），可识别标题、表格等结构。'}
-              </div>
-            </div>
-
-            <div className="kdModalBtns">
-              <button className="kdBtn kdBtnOutline" onClick={() => setShowUploadDialog(false)}>取消</button>
-              <button className="kdBtn kdBtnPrimary" onClick={confirmUpload}>
-                {uploading ? <><Loader2 size={14} className="kdSpin" /> 上传中...</> : <><Upload size={14} /> 开始上传</>}
               </button>
             </div>
           </div>

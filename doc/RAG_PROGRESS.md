@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-  更新时间：2026-07-07（Dify & RAGFlow 双参考项目对比分析完成）
+  更新时间：2026-07-08（Bug 修复：Schema 字段补齐、Embedding 调用修复、Celery 节点名配置、端口变更至 18081）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -22,7 +22,7 @@
 | 模块 | 优先级 | 状态 | Dify 对标 | RAGFlow 对标 |
 | :--- | :--- | :--- | :--- | :--- |
 | 1. 知识库数据模型 | P0 | ✅ 已完成 | 90% | 85% |
-| 2. 文档提取器 | P0 | ✅ 已完成 | 85% | 70% |
+| 2. 文档提取器 | P0 | ✅ 已完成 | 90% | 75% |
 | 3. 文本切分器 | P0 | ✅ 已完成 | 70% | 60% |
 | 4. 嵌入模型集成 | P0 | ✅ 已完成 | 75% | 70% |
 | 5. 向量存储（PgVector） | P0 | ✅ 已完成 | 80% | 75% |
@@ -59,7 +59,7 @@
 | 36. 多解析器路由 | P2 | ✅ 已完成 | 80% | 75% |
 | 37. 模型重排增强 | P2 | ✅ 已完成 | 85% | 80% |
 | 38. RAPTOR 递归摘要 | P2 | ✅ 已完成 | 80% | 75% |
-| 47. 文档解析增强 | P1 | ✅ 已完成 | 75% | 70% |
+| 47. 文档解析增强 | P1 | ✅ 已完成 | 75% | 85% |
 
 ---
 
@@ -177,7 +177,7 @@ backend/app/core/rag/extractor/
 | 子功能 | 状态 | 对标 RAGFlow | 说明 |
 | :--- | :--- | :--- | :--- |
 | OCR 引擎（PaddleOCR） | ✅ 已完成 | `deepdoc/vision/ocr.py` | 中英文文字识别 |
-| 版面分析器 | ✅ 已完成 | `deepdoc/vision/layout_recognizer.py` | 文本/标题/表格/图片识别 |
+| 版面分析器（增强版） | ✅ 已完成 | `deepdoc/vision/layout_recognizer.py` | 文本/标题/表格/图片识别 + 列感知排序 + 章节标题检测 |
 | 表格结构识别 | ✅ 已完成 | `deepdoc/vision/table_structure_recognizer.py` | 表格提取+HTML 输出 |
 | 深度 PDF 提取器 | ✅ 已完成 | `deepdoc/parser/pdf_parser.py` | OCR+版面+表格整合 |
 | 表格/文本内容区分 | ✅ 已完成 | 内容类型标签 | 前端渲染表格/文本 |
@@ -254,18 +254,31 @@ results = ocr.recognize_pdf_page("document.pdf", page_num=0, dpi=200)
 text = ocr.extract_text("image.jpg", min_confidence=0.5)
 ```
 
-**版面分析能力**：
+**版面分析能力（增强版，参考 RAGFlow LayoutRecognizer）**：
 
 ```python
-from app.core.rag.extractor.layout_analyzer import LayoutAnalyzer, LayoutType
+from app.core.rag.extractor.layout_analyzer import LayoutAnalyzer, LayoutType, LayoutBlock
 
-analyzer = LayoutAnalyzer(use_model=False)  # 规则模式
-# 结合 OCR 进行版面分析
-blocks = analyzer.analyze_pdf_with_ocr("document.pdf", page_num=0)
+# 方式一：规则模式（推荐，无需额外依赖）
+analyzer = LayoutAnalyzer(use_model=False)
+# 结合 OCR 进行版面分析（推荐入口）
+blocks = analyzer.analyze_page_with_ocr(ocr_results, page_height=1000, page_width=800, page_num=0)
 # 过滤页眉页脚
 clean_blocks = analyzer.filter_garbage(blocks)
 # 合并相邻块
 merged_blocks = analyzer.merge_blocks(blocks)
+# 列感知排序
+sorted_blocks = analyzer.sort_by_reading_order(blocks, page_width=800)
+# 图注/表注关联
+blocks = analyzer.associate_captions(blocks)
+# 重叠清理
+clean_blocks = analyzer.cleanup_layouts(blocks)
+
+# 方式二：从原生文本推断版面类型
+blocks = analyzer.infer_layout_from_native_text(lines=["第一章 总则", "这是正文内容..."], page_num=0)
+
+# 方式三：兼容旧接口的 PDF 页面分析
+blocks = analyzer.analyze_pdf_with_ocr("document.pdf", page_num=0)
 ```
 
 **表格识别能力**：
@@ -329,12 +342,16 @@ Pillow>=10.0.0            # 图片处理
 | 能力 | RAGFlow DeepDOC | 千智 MVP |
 | :--- | :--- | :--- |
 | OCR 引擎 | PaddleOCR + 自研优化 | PaddleOCR（封装） |
-| 版面分析 | 自研 LayoutRecognizer（YOLO） | 规则模式 + LayoutParser（可选） |
+| 版面分析 | 自研 LayoutRecognizer（ONNX/YOLOv10） | 增强版规则模式 + LayoutParser（可选） |
 | 表格识别 | TableStructureRecognizer + HTML 构建 | pdfplumber + OCR 表格 |
-| PDF 解析 | 完整管线（OCR+版面+表格+旋转校正） | 简化版（OCR+版面+表格） |
+| PDF 解析 | 完整管线（OCR+版面+表格+旋转校正） | 增强版（OCR+增强版面+表格+章节检测+列排序） |
 | 模型下载 | HuggingFace 自动下载 | 本地模型（需手动安装） |
 | 表格旋转校正 | 支持 | 不支持 |
 | 公式识别 | 支持 | 不支持 |
+| 列感知阅读顺序 | 支持（KMeans 聚类） | 支持（分布检测） |
+| 章节标题检测 | 支持（proj_match 正则） | 支持（CHAPTER_PATTERNS 正则） |
+| 图注/表注关联 | 支持 | 支持 |
+| 布局重叠清理 | 支持（layouts_cleanup） | 支持（cleanup_layouts） |
 | PPT/PPTX | 后续 | P2 |
 | Web 抓取 | 后续 | P2 |
 | Notion | 后续 | P3 |
@@ -1806,3 +1823,146 @@ RAGFlow 提供了完善的 NLP 工具链：
 | 23 | 法律法规索引 | 法条/判例专用索引 | RAGFlow laws.py |
 | 24 | 学术论文索引 | 论文结构化解析 | RAGFlow paper.py |
 | 25 | MinerU/Docling 集成 | 第三方高精度解析器 | RAGFlow PARSERS |
+
+---
+
+## 十、变更记录
+
+### 2026-07-08（2）Bug 修复与配置优化
+
+#### 1. Schema 字段补齐
+
+**文件**：`backend/app/schemas/knowledge.py`
+
+**问题**：
+- `CreateKnowledgeBaseRequest` 缺少 `indexing_technique` 字段，导致 `knowledge_service.py:214` 报 `AttributeError`
+- `KnowledgeBaseResponse` 缺少 `enabled`/`indexing_technique`/`embedding_model`/`embedding_provider`/`retrieval_config` 字段，导致 `_kb_to_response()` 传入的字段被 Pydantic 静默丢弃，前端始终显示"已禁用"
+
+**修复**：
+- `CreateKnowledgeBaseRequest` 新增 `indexing_technique: str = "high_quality"`
+- `KnowledgeBaseResponse` 新增 `enabled: bool = True` 等 5 个字段
+
+#### 2. CachedEmbedding 调用修复
+
+**文件**：`backend/app/services/knowledge_service.py`
+
+**问题**：`embedding.get_embedding().embed_query("test")` 报错，因为 `CachedEmbedding` 没有 `get_embedding()` 方法
+
+**修复**：改为 `embedding.embed_query("test")`（两处）
+
+#### 3. Celery Worker 节点名配置
+
+**文件**：`dev-celery-worker.ps1`
+
+**问题**：`watchfiles` 热重载导致新旧 Worker 短暂共存，产生 `DuplicateNodenameWarning`
+
+**修复**：启动时生成随机后缀，使用 `-n "celery@%h-$randomSuffix"` 确保唯一节点名
+
+#### 4. 端口变更至 18081
+
+**文件**：`apps/web/lib/api-config.ts`
+
+**问题**：多个残留 uvicorn 僵尸进程占用 18080 端口，无法释放
+
+**修复**：后端端口改为 18081，前端 API 配置同步更新
+
+基于 RAGFlow `deepdoc/vision/layout_recognizer.py` 的增强：
+
+#### 1. LayoutAnalyzer 增强
+
+**文件**：`backend/app/core/rag/extractor/layout_analyzer.py`
+
+**变更**：
+- 新增 `analyze_page_with_ocr()` 推荐入口：OCR 结果 → 分类 → 过滤 → 合并 → 排序
+- 新增章节标题检测 `CHAPTER_PATTERNS`（参考 RAGFlow `proj_match`），支持 "第X章/节/条"、"一、/"（一）"/"1."/"1.1" 等模式
+- 新增 `infer_layout_from_native_text()`：对原生文本进行版面推断
+- 新增列感知阅读顺序 `sort_by_reading_order()`（参考 RAGFlow `_assign_column` + `_final_reading_order_merge`）
+- 新增布局重叠清理 `cleanup_layouts()`（参考 RAGFlow `layouts_cleanup`）
+- 新增图注/表注关联 `associate_captions()`（参考 RAGFlow `_extract_table_figure`）
+- 新增 `LayoutBlock.visited` 和 `LayoutBlock.layoutno` 字段（对齐 RAGFlow layout box）
+- `_classify_block()` 改进：页眉/页脚位置合理性检查、结构化文本表格检测
+- 旧接口保持完全向后兼容（`_infer_layout_from_ocr`、`_classify_block` 等）
+
+#### 2. DeepPdfExtractor._extract_with_layout 增强
+
+**文件**：`backend/app/core/rag/extractor/deep_pdf_extractor.py`
+
+**变更**：
+- OCR 路径使用 `analyze_page_with_ocr()` 替代旧 `_infer_layout_from_ocr()`
+- Native 路径使用 `infer_layout_from_native_text()` 替代简单的 "短行=标题" 启发式
+- 添加 REFERENCE 过滤（原生文本路径跳过参考文献区域）
+- 正确处理 OCR 后的图片缩放比例（scale = ocr_dpi / 72）
+
+**参考**：RAGFlow `deepdoc/vision/layout_recognizer.py` 的 LayoutRecognizer.__call__ 流程
+
+### 2026-07-07 文档解析管线增强
+
+基于 RAGFlow 的文档解析对比分析，修复了 4 个核心问题：
+
+#### 1. DeepPdfExtractor 乱码检测 + OCR 自动回退
+
+**文件**：`backend/app/core/rag/extractor/deep_pdf_extractor.py`
+
+**变更**：
+- `_detect_pdf_type()` 新增乱码检测：如果原生文字中乱码比例超过 50%，即使有文字也视为 scanned，自动触发 OCR
+- `_extract_native()` 新增逐页乱码检测 + OCR 回退：参考 RAGFlow `__ocr()` 的乱码降级策略
+- `_extract_with_layout()` 新增乱码检测 + OCR 回退
+- 新增 `_build_table_html()` 统一表格构建方法，对单元格内容做 HTML 实体转义
+
+**参考**：RAGFlow `deepdoc/parser/pdf_parser.py` 的 `__images__()` 乱码检测策略
+
+#### 2. OcrEngine 语言参数锁定 bug 修复
+
+**文件**：`backend/app/core/rag/extractor/ocr_engine.py`
+
+**变更**：
+- 修复 `_get_ocr()` 返回值 bug：`self._ocr = False` 时返回 False（truthy）导致调用方误判为可用，改为 `return self._ocr if self._ocr is not False else None`
+- 全局 OCR 实例改为按语言隔离的字典缓存（`_global_ocr_engines`），修复首次创建后语言参数不可更改的问题
+
+#### 3. MarkdownExtractor 按标题结构分段
+
+**文件**：`backend/app/core/rag/extractor/markdown_extractor.py`
+
+**变更**：
+- 完全重写：从整文件作为单个 Document 改为按标题（#/##/###）分段
+- 代码块和表格作为受保护区域不被分割
+- 孤立标题自动附加到下一个 section
+- 每个 section 附带 heading 和 heading_level 元数据
+
+**参考**：RAGFlow `deepdoc/parser/markdown_parser.py` 的 `MarkdownElementExtractor`
+
+#### 4. DocxExtractor HTML 转义 + 标题层级
+
+**文件**：`backend/app/core/rag/extractor/docx_extractor.py`
+
+**变更**：
+- 表格单元格内容做 HTML 实体转义（`html_module.escape`），防止 `<`/`>` 等字符破坏 HTML 结构
+- 新增标题层级追踪（参考 RAGFlow `__get_nearest_title`），表格附带 heading_path 元数据
+- 支持中文标题样式名（"标题 1"~"标题 6"）
+
+### 2026-07-07 解析路由重构（对齐 RAGFlow PARSERS 机制）
+
+**问题**：之前 Celery 任务和 service 回退路径各自硬编码了 `if suffix == ".pdf"` 判断分支，直接实例化 `DeepPdfExtractor`，绕过了 `ExtractProcessor`。存在两套重复代码，且 `ExtractProcessor` 未被主路径使用。
+
+**对齐 RAGFlow**：RAGFlow 的路由机制是 `naive.chunk()` → `PARSERS["deepdoc"]` → `by_deepdoc()` → `Pdf()`（DeepDoc）。所有格式统一通过 PARSERS 字典路由。
+
+**变更文件**：
+
+| 文件 | 变更 |
+| :--- | :--- |
+| `extract_processor.py` | PDF 默认映射到 `DeepPdfExtractor`（= RAGFlow `PARSERS["deepdoc"]`）；移除 `use_deep_extraction` 参数；新增 kwargs 过滤机制 |
+| `knowledge_tasks.py` | 移除硬编码 PDF 分支，统一走 `ExtractProcessor.extract()` |
+| `knowledge_service.py` | 移除硬编码 PDF 分支，统一走 `ExtractProcessor.extract()` |
+
+**重构前后对比**：
+```
+重构前：
+  Celery 任务 → if suffix == ".pdf": DeepPdfExtractor() else: index_processor.extract()
+  Service 回退 → if suffix == ".pdf": DeepPdfExtractor() else: index_processor.extract()
+  ExtractProcessor → if use_deep_extraction: DeepPdfExtractor() else: EXTRACTOR_MAP[suffix]()
+
+重构后（对齐 RAGFlow）：
+  Celery 任务 → ExtractProcessor.extract(strategy=..., use_ocr=..., ...)
+  Service 回退 → ExtractProcessor.extract(strategy=..., use_ocr=..., ...)
+  ExtractProcessor → EXTRACTOR_MAP[suffix]()  # PDF → DeepPdfExtractor
+```

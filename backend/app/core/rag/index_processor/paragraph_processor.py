@@ -42,11 +42,22 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         documents: list[Document],
         rule: ProcessingRule,
     ) -> list[Document]:
-        """转换文档：清洗 + 切分。"""
+        """转换文档：清洗 + 切分。
+
+        table 类型的文档保持完整 HTML 结构不切分；
+        text 类型按规则切分为段落块。
+        """
         all_chunks = []
 
         for doc in documents:
-            # 1. 清洗
+            # table 类型：保持完整 HTML 不切分
+            if doc.content_type == "table":
+                cleaned = CleanProcessor.clean(doc.page_content, None)
+                doc.page_content = cleaned
+                all_chunks.append(doc)
+                continue
+
+            # text 类型：按规则清洗 + 切分
             if rule.pre_processing_rules:
                 rules = [{"id": r.id, "enabled": r.enabled} for r in rule.pre_processing_rules]
             else:
@@ -54,7 +65,6 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             cleaned = CleanProcessor.clean(doc.page_content, rules)
             doc.page_content = cleaned
 
-            # 2. 切分
             seg = rule.segmentation
             splitter = RecursiveCharacterSplitter(
                 chunk_size=seg.max_tokens,

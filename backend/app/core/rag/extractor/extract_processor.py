@@ -1,14 +1,14 @@
-"""文档提取统一调度器（对标 Dify core/rag/extractor/extract_processor.py）。
+"""文档提取统一调度器。
 
-根据文件扩展名自动选择对应的提取器。
-支持深度提取模式（OCR + 版面分析 + 表格识别）。
+对标 RAGFlow rag/app/naive.py 的 PARSERS 路由机制：
+- 所有文件类型统一通过 ExtractProcessor 路由到对应提取器
+- PDF 默认走 DeepPdfExtractor（对齐 RAGFlow PARSERS["deepdoc"]）
 """
 
 from pathlib import Path
 
 from app.core.rag.entities.document import Document
 from app.core.rag.extractor.base import BaseExtractor
-from app.core.rag.extractor.pdf_extractor import PdfExtractor
 from app.core.rag.extractor.deep_pdf_extractor import DeepPdfExtractor
 from app.core.rag.extractor.text_extractor import TextExtractor
 from app.core.rag.extractor.markdown_extractor import MarkdownExtractor
@@ -26,7 +26,7 @@ EXTRACTOR_MAP: dict[str, type[BaseExtractor]] = {
     ".md": MarkdownExtractor,
     ".markdown": MarkdownExtractor,
     ".mdx": MarkdownExtractor,
-    ".pdf": PdfExtractor,
+    ".pdf": DeepPdfExtractor,
     ".docx": DocxExtractor,
     ".doc": DocxExtractor,
     ".xlsx": ExcelExtractor,
@@ -38,23 +38,30 @@ EXTRACTOR_MAP: dict[str, type[BaseExtractor]] = {
 
 
 class ExtractProcessor:
-    """文档提取调度器。根据文件类型自动选择提取器。"""
+    """文档提取调度器。
+
+    对标 RAGFlow 的 PARSERS 路由机制：
+    - 所有文件类型统一通过此类路由
+    - PDF 默认走 DeepPdfExtractor（RAGFlow 模式：自动检测，无需策略选择）
+
+    使用方式：
+        docs = ExtractProcessor.extract("doc.pdf")
+        docs = ExtractProcessor.extract("readme.md")
+    """
 
     @classmethod
     def extract(
         cls,
         file_path: str | Path,
         source_name: str | None = None,
-        use_deep_extraction: bool = False,
-        **kwargs,
     ) -> list[Document]:
-        """提取文档内容。
+        """提取文档内容（统一入口）。
+
+        RAGFlow 模式：PDF 自动检测类型，无需手动选择策略。
 
         Args:
             file_path: 文件路径
-            source_name: 原始文件名（可选，用于替代 file_path.name）
-            use_deep_extraction: 是否使用深度提取（OCR + 版面分析 + 表格识别）
-            **kwargs: 传递给提取器的额外参数
+            source_name: 原始文件名（可选）
 
         Returns:
             Document 列表
@@ -66,12 +73,6 @@ class ExtractProcessor:
         suffix = file_path.suffix.lower()
 
         display_name = source_name or file_path.name
-
-        # PDF 文件支持深度提取
-        if suffix == ".pdf" and use_deep_extraction:
-            logger.info("Extracting file with deep extraction: %s", display_name)
-            extractor = DeepPdfExtractor(file_path, source_name=display_name, **kwargs)
-            return extractor.extract()
 
         extractor_cls = EXTRACTOR_MAP.get(suffix)
         if extractor_cls is None:

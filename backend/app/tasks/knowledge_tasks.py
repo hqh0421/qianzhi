@@ -71,19 +71,13 @@ def index_document_task(
     object_name: str | None = None,
     content: str | None = None,
     source_type: str = "upload",
-    extraction_strategy: str = "auto",
-    use_ocr: bool = False,
-    use_layout: bool = False,
-    use_table: bool = True,
-    ocr_lang: str = "ch",
 ):
     """Index one uploaded or manual knowledge document."""
     logger.info(
-        "Starting indexing task: kb=%s doc=%s source=%s strategy=%s",
+        "Starting indexing task: kb=%s doc=%s source=%s",
         knowledge_base_id,
         document_id,
         source_type,
-        extraction_strategy,
     )
 
     session_factory = _get_sync_session_factory()
@@ -197,21 +191,12 @@ def index_document_task(
                 suffix = Path(file_name or "").suffix
                 temp_path = loop.run_until_complete(storage.download_to_temporary_path(object_name, suffix=suffix))
                 try:
-                    # PDF 文件使用 DeepPdfExtractor 进行深度提取
-                    if suffix.lower() == ".pdf":
-                        from app.core.rag.extractor.deep_pdf_extractor import DeepPdfExtractor
-                        extractor = DeepPdfExtractor(
-                            temp_path,
-                            source_name=file_name,
-                            strategy=extraction_strategy,
-                            use_ocr=use_ocr,
-                            use_layout=use_layout,
-                            use_table=use_table,
-                            ocr_lang=ocr_lang,
-                        )
-                        documents = extractor.extract()
-                    else:
-                        documents = loop.run_until_complete(index_processor.extract(temp_path, source_name=file_name))
+                    # 统一通过 ExtractProcessor 路由（RAGFlow 模式：自动检测，无需策略选择）
+                    from app.core.rag.extractor.extract_processor import ExtractProcessor
+                    documents = ExtractProcessor.extract(
+                        temp_path,
+                        source_name=file_name,
+                    )
                 finally:
                     storage.cleanup_temporary_path(temp_path)
             elif content:

@@ -160,7 +160,7 @@ export default function QueryStatisticsPage() {
                     <div className="kdStatCard">
                       <div>
                         <div className="kdStatCardLabel">平均命中数</div>
-                        <div className="kdStatCardValue">{stats.avg_hit_count.toFixed(1)}</div>
+                        <div className="kdStatCardValue">{stats.avg_hit_count?.toFixed(1) ?? '0.0'}</div>
                       </div>
                       <div className="kdStatCardRight" style={{ background: '#f0f9ff' }}>
                         <Target size={18} style={{ color: '#0284c7' }} />

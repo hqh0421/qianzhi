@@ -34,13 +34,11 @@ dependencies = [
     "pymupdf>=1.24.0,<2.0.0",
     "pdfplumber>=0.10.0,<1.0.0",
     "numpy>=1.26.0,<2.0.0",
-    # RAG - OCR & 版面分析（可选依赖）
-    # "paddlepaddle>=2.5.0,<3.0.0",  # CPU 版本
-    # "paddlepaddle-gpu>=2.5.0,<3.0.0",  # GPU 版本
-    # "paddleocr>=2.7.0,<3.0.0",
-    # "layoutparser>=0.3.0,<1.0.0",
-    # "opencv-python>=4.8.0,<5.0.0",
-    # "Pillow>=10.0.0,<11.0.0",
+    # RAG - OCR & 版面分析(用于扫描件 PDF 处理)
+    "paddlepaddle>=2.5.0,<3.0.0",  # CPU 版本 (GPU 版需 paddlepaddle-gpu)
+    "paddleocr>=2.7.0,<3.0.0",
+    "opencv-python>=4.8.0,<5.0.0",
+    # Pillow 版本由 browser-use 决定(12.1.0/12.1.1/12.2.0)，不单独约束
     # 文件解析
     "python-docx>=1.1.0,<2.0.0",
     "openpyxl>=3.1.0,<4.0.0",

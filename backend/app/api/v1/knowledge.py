@@ -13,7 +13,6 @@ from app.schemas.knowledge import (
     CreateManualDocumentRequest,
     DocumentSegmentListResponse,
     DocumentSegmentResponse,
-    ExtractionStrategy,
     KnowledgeBaseListResponse,
     KnowledgeBaseResponse,
     KnowledgeBaseStatisticsResponse,
@@ -103,9 +102,6 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
 
 @router.post("", response_model=KnowledgeBaseResponse)
 async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
-    from app.libs.logging import get_logger
-    logger = get_logger("api.knowledge")
-    logger.info("Create KB request: processing_rule=%s", req.processing_rule)
     kb = await service.create_kb(DEFAULT_WORKSPACE_ID, req)
     return _kb_to_response(kb)
 
@@ -219,11 +215,6 @@ async def delete_knowledge_base(kb_id: str):
 async def upload_document(
     kb_id: str,
     file: UploadFile = File(...),
-    extraction_strategy: ExtractionStrategy = Form(ExtractionStrategy.AUTO),
-    use_ocr: bool = Form(False),
-    use_layout: bool = Form(False),
-    use_table: bool = Form(True),
-    ocr_lang: str = Form("ch"),
 ):
     suffix = Path(file.filename or "").suffix.lower()
     supported = {".txt", ".md", ".markdown", ".mdx", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".htm", ".html", ".csv"}
@@ -245,11 +236,6 @@ async def upload_document(
             file_name=file_name,
             file_id=file_id,
             object_name=object_name,
-            extraction_strategy=extraction_strategy.value,
-            use_ocr=use_ocr,
-            use_layout=use_layout,
-            use_table=use_table,
-            ocr_lang=ocr_lang,
         )
         return UploadDocumentResponse(
             id=doc.id,

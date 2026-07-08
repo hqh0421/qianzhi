@@ -26,19 +26,19 @@ class OcrResult:
 
     @property
     def x0(self) -> int:
-        return min(p[0] for p in self.bbox)
+        return min(p[0] for p in self.bbox) if self.bbox else 0
 
     @property
     def y0(self) -> int:
-        return min(p[1] for p in self.bbox)
+        return min(p[1] for p in self.bbox) if self.bbox else 0
 
     @property
     def x1(self) -> int:
-        return max(p[0] for p in self.bbox)
+        return max(p[0] for p in self.bbox) if self.bbox else 0
 
     @property
     def y1(self) -> int:
-        return max(p[1] for p in self.bbox)
+        return max(p[1] for p in self.bbox) if self.bbox else 0
 
     def __repr__(self) -> str:
         return f"OcrResult(text={self.text!r}, confidence={self.confidence:.2f})"
@@ -76,7 +76,11 @@ class OcrEngine:
         }
 
     def _get_ocr(self):
-        """懒加载 PaddleOCR 实例。"""
+        """懒加载 PaddleOCR 实例。
+
+        修复：self._ocr = False 时（标记不可用），原代码 return self._ocr
+        会返回 False（truthy），导致调用方误判为可用。
+        """
         if self._ocr is None:
             try:
                 from paddleocr import PaddleOCR
@@ -92,7 +96,7 @@ class OcrEngine:
             except Exception as e:
                 logger.error("Failed to initialize PaddleOCR: %s", e)
                 self._ocr = False
-        return self._ocr if self._ocr else None
+        return self._ocr if self._ocr is not False else None
 
     def recognize_image(self, image_path: str | Path) -> list[OcrResult]:
         """识别图片中的文字。
@@ -166,17 +170,37 @@ class OcrEngine:
             [bbox, (text, confidence)],
             ...
         ]]
+        或者 None (无文字)
         """
-        if not result or not result[0]:
+        if not result:
+            return []
+
+        # PaddleOCR 可能返回 [[...]] 或直接返回 []
+        if isinstance(result, list) and len(result) > 0:
+            if result[0] is None:
+                return []
+            lines = result[0] if isinstance(result[0], list) else result
+        else:
             return []
 
         ocr_results = []
-        for line in result[0]:
-            bbox = line[0]
-            text, confidence = line[1]
-            # Convert bbox to list of tuples
-            bbox_tuples = [tuple(point) for point in bbox]
-            ocr_results.append(OcrResult(text=str(text), confidence=float(confidence), bbox=bbox_tuples))
+        for line in lines:
+            try:
+                if not line or len(line) < 2:
+                    continue
+                bbox = line[0]
+                text_confidence = line[1]
+                # 处理 (text, confidence) 元组或列表
+                if isinstance(text_confidence, (list, tuple)) and len(text_confidence) >= 2:
+                    text, confidence = text_confidence[0], text_confidence[1]
+                else:
+                    continue
+                # Convert bbox to list of tuples
+                bbox_tuples = [tuple(point) for point in bbox]
+                ocr_results.append(OcrResult(text=str(text), confidence=float(confidence), bbox=bbox_tuples))
+            except (IndexError, ValueError, TypeError) as e:
+                logger.warning("Failed to parse OCR result line: %s, error: %s", line, e)
+                continue
 
         return ocr_results
 
@@ -200,12 +224,12 @@ class OcrEngine:
         return self._get_ocr() is not None
 
 
-# 全局 OCR 实例（懒加载）
-_global_ocr_engine: OcrEngine | None = None
+# 全局 OCR 实例缓存（按语言隔离，修复语言参数锁定问题）
+_global_ocr_engines: dict[str, OcrEngine] = {}
 
 
 def get_ocr_engine(lang: str = "ch") -> OcrEngine:
-    """获取全局 OCR 引擎实例。
+    """获取全局 OCR 引擎实例（按语言隔离）。
 
     Args:
         lang: 识别语言
@@ -213,7 +237,6 @@ def get_ocr_engine(lang: str = "ch") -> OcrEngine:
     Returns:
         OcrEngine 实例
     """
-    global _global_ocr_engine
-    if _global_ocr_engine is None:
-        _global_ocr_engine = OcrEngine(lang=lang)
-    return _global_ocr_engine
+    if lang not in _global_ocr_engines:
+        _global_ocr_engines[lang] = OcrEngine(lang=lang)
+    return _global_ocr_engines[lang]
