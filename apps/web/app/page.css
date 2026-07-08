@@ -1687,6 +1687,55 @@ mark.searchHighlightCurrent {
   gap: 10px;
 }
 
+/* ── Thinking 折叠区 ── */
+.thinkingToggle {
+  align-items: flex-start;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  user-select: none;
+}
+
+.thinkingToggle:hover {
+  opacity: 0.85;
+}
+
+.thinkingToggleIcon {
+  align-items: center;
+  color: #94a3b8;
+  display: flex;
+  height: 24px;
+  justify-content: center;
+  margin-top: 2px;
+  min-width: 20px;
+}
+
+.thinkingEventCount {
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 400;
+  margin-left: 4px;
+}
+
+.thinkingDetailSep {
+  color: #cbd5e1;
+  margin: 0 4px;
+}
+
+.thinkingDetailText {
+  color: #94a3b8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+
+.thinkingExpanded {
+  animation: fadeInUp 0.2s ease-out;
+  margin-top: 6px;
+  padding-left: 32px;
+}
+
 .thinkingBrain {
   align-items: center;
   background: #eef5ff;
@@ -1694,11 +1743,11 @@ mark.searchHighlightCurrent {
   border-radius: 999px;
   color: #2457d6;
   display: flex;
-  height: 32px;
+  height: 26px;
   justify-content: center;
-  min-width: 32px;
+  min-width: 26px;
   position: relative;
-  width: 32px;
+  width: 26px;
 }
 
 .thinkingBrain::after {
@@ -1706,7 +1755,7 @@ mark.searchHighlightCurrent {
   border: 1px solid #93b8ff;
   border-radius: inherit;
   content: "";
-  inset: -5px;
+  inset: -4px;
   position: absolute;
 }
 
@@ -1718,11 +1767,11 @@ mark.searchHighlightCurrent {
   align-items: center;
   color: #2457d6;
   display: flex;
-  font-size: 13px;
-  font-weight: 700;
-  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
   letter-spacing: 0.02em;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .thinkingDetail {
@@ -1788,16 +1837,16 @@ mark.searchHighlightCurrent {
   border-left: 1px solid #e2e8f0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-left: 16px;
-  padding-left: 25px;
+  gap: 4px;
+  margin-left: 12px;
+  padding-left: 20px;
 }
 
 .thinkingActivityItem {
   align-items: flex-start;
   display: grid;
-  gap: 8px;
-  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 6px;
+  grid-template-columns: 18px minmax(0, 1fr);
 }
 
 .thinkingActivityIcon {
@@ -1806,9 +1855,9 @@ mark.searchHighlightCurrent {
   border-radius: 999px;
   color: #2457d6;
   display: flex;
-  height: 20px;
+  height: 18px;
   justify-content: center;
-  width: 20px;
+  width: 18px;
 }
 
 .thinkingActivityItem.kind-success .thinkingActivityIcon {
@@ -1844,15 +1893,15 @@ mark.searchHighlightCurrent {
 
 .thinkingActivityTitle {
   color: #0f172a;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
 }
 
 .thinkingActivityDetail {
   color: #64748b;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.4;
   word-break: break-word;
 }
 
@@ -4746,8 +4795,8 @@ textarea {
 /* ── Markdown 渲染样式（AI 回复）── */
 .markdown-body {
   color: #334155;
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 13px;
+  line-height: 1.6;
   word-break: break-word;
 }
 
@@ -4757,15 +4806,15 @@ textarea {
 .markdown-body h4 {
   color: #1e293b;
   font-weight: 600;
-  margin: 16px 0 8px;
+  margin: 10px 0 4px;
 }
 
-.markdown-body h1 { font-size: 20px; }
-.markdown-body h2 { font-size: 17px; }
-.markdown-body h3 { font-size: 15px; }
+.markdown-body h1 { font-size: 18px; }
+.markdown-body h2 { font-size: 16px; }
+.markdown-body h3 { font-size: 14px; }
 
 .markdown-body p {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
 }
 
 .markdown-body p:last-child {
@@ -4774,12 +4823,12 @@ textarea {
 
 .markdown-body ul,
 .markdown-body ol {
-  margin: 8px 0;
-  padding-left: 24px;
+  margin: 4px 0;
+  padding-left: 20px;
 }
 
 .markdown-body li {
-  margin: 4px 0;
+  margin: 2px 0;
 }
 
 .markdown-body code {
@@ -4794,35 +4843,35 @@ textarea {
   background: #1e293b;
   border-radius: 8px;
   color: #e2e8f0;
-  margin: 12px 0;
+  margin: 8px 0;
   overflow-x: auto;
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 
 .markdown-body pre code {
   background: none;
   color: inherit;
-  font-size: 13px;
+  font-size: 12px;
   padding: 0;
 }
 
 .markdown-body blockquote {
   border-left: 3px solid #6366f1;
   color: #64748b;
-  margin: 12px 0;
-  padding: 8px 16px;
+  margin: 8px 0;
+  padding: 4px 12px;
 }
 
 .markdown-body table {
   border-collapse: collapse;
-  margin: 12px 0;
+  margin: 8px 0;
   width: 100%;
 }
 
 .markdown-body th,
 .markdown-body td {
   border: 1px solid #e2e8f0;
-  padding: 8px 12px;
+  padding: 6px 10px;
   text-align: left;
 }
 
@@ -4834,7 +4883,7 @@ textarea {
 .markdown-body hr {
   border: none;
   border-top: 1px solid #e2e8f0;
-  margin: 16px 0;
+  margin: 8px 0;
 }
 
 .markdown-body strong {
@@ -4862,7 +4911,7 @@ textarea {
 .chatMessages {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 16px;
+  padding: 16px 16px;
 }
 
 .chatGreeting {
@@ -5023,8 +5072,8 @@ textarea {
 
 /* ── 消息气泡 ── */
 .chatMessage {
-  margin-bottom: 16px;
-  padding: 0 4px;
+  margin-bottom: 4px;
+  padding: 0 2px;
 }
 
 .chatMessageUser {
@@ -5040,13 +5089,13 @@ textarea {
 .chatMessageUserBubble {
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
+  border-radius: 10px;
   color: #1e293b;
   display: inline-block;
   font-size: 13px;
   line-height: 1.5;
   max-width: 80%;
-  padding: 8px 14px;
+  padding: 6px 12px;
   text-align: left;
   white-space: pre-wrap;
   word-break: break-word;
@@ -5056,10 +5105,143 @@ textarea {
 .chatMessageAssistantText {
   color: #334155;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.6;
   padding: 0 2px;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.messageCitations {
+  margin-top: 12px;
+  white-space: normal;
+}
+
+.citationToggle {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #dbe3ef;
+  border-radius: 999px;
+  color: #33517a;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 650;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px;
+}
+
+.citationToggle:hover {
+  background: #edf4ff;
+  border-color: #b8c9e6;
+  color: #1d4f91;
+}
+
+.citationList {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  max-width: 760px;
+}
+
+.citationItem {
+  align-items: flex-start;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  border: 1px solid #dbe6f3;
+  border-radius: 12px;
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+}
+
+.citationBadge {
+  align-items: center;
+  background: #eaf2ff;
+  border: 1px solid #cfddf3;
+  border-radius: 999px;
+  color: #27518a;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  height: 24px;
+  justify-content: center;
+  min-width: 34px;
+  padding: 0 7px;
+}
+
+.citationBody {
+  min-width: 0;
+}
+
+.citationMeta {
+  color: #64748b;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.citationTitle {
+  align-items: center;
+  color: #143c70;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 5px;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.citationTitle:hover {
+  color: #0f5fbd;
+  text-decoration: underline;
+}
+
+.citationSnippet {
+  color: #52627a;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 5px;
+}
+
+/* ── 用户消息操作按钮 ── */
+.chatMessageUserWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.chatMessageActions {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.chatMessage:hover .chatMessageActions {
+  opacity: 1;
+}
+
+.chatMessageActionBtn {
+  align-items: center;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  height: 22px;
+  justify-content: center;
+  padding: 0 4px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.chatMessageActionBtn:hover {
+  background: #f1f5f9;
+  color: #475569;
 }
 
 /* ── 打字动画 ── */

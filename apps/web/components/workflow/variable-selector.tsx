@@ -11,6 +11,7 @@ import { ChevronDown, Variable } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { getBlock } from '@/blocks/registry'
 import { resolveVariableReferenceDisplay } from './variable-reference'
+import { getAncestorNodeIds } from './graph-utils'
 
 interface VariableOption {
   nodeId: string
@@ -41,15 +42,10 @@ export function VariableSelector({ value, onChange, placeholder }: VariableSelec
   const { nodes, edges, selectedNodeId } = useWorkflowStore()
   const currentReference = useMemo(() => resolveVariableReferenceDisplay(value, nodes), [value, nodes])
 
-  // 计算当前节点的上游节点
+  // 计算当前节点的所有上游节点（整条 DAG 链路，不仅是直连）
   const upstreamNodes = useMemo(() => {
     if (!selectedNodeId) return []
-    const upstreamIds = new Set<string>()
-    for (const edge of edges) {
-      if (edge.target === selectedNodeId) {
-        upstreamIds.add(edge.source)
-      }
-    }
+    const upstreamIds = new Set(getAncestorNodeIds(selectedNodeId, edges))
     return nodes.filter((n) => upstreamIds.has(n.id))
   }, [nodes, edges, selectedNodeId])
 

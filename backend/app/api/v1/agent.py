@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -33,6 +34,12 @@ from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent")
 router = APIRouter()
+
+DEFAULT_CHAT_STEPS = [
+    {"stepId": "analyzing", "label": "分析问题", "description": "理解当前请求并规划动作", "status": "pending"},
+    {"stepId": "executing", "label": "执行操作", "description": "按需调用工具或子智能体", "status": "pending"},
+    {"stepId": "summarizing", "label": "整理回复", "description": "汇总结果并生成最终回答", "status": "pending"},
+]
 
 
 class AgentsWrapper(BaseModel):
@@ -404,16 +411,279 @@ async def run_agent_chat_stream(
         )
         session = session_factory.create_session()
         abort_signal = AbortSignal()
+        started_at = time.time()
+        progress_queue: asyncio.Queue[dict] = asyncio.Queue()
+        agent_task: asyncio.Task | None = None
+        planning_started = False
+        executing_started = False
+        executing_failed = False
+        _streamed_any_text = False
+        heartbeat_index = 0
         try:
+            yield _sse_data({"type": "steps:init", "data": {"steps": DEFAULT_CHAT_STEPS}})
+            yield _activity("收到请求", body.prompt[:120], kind="start", step_id="analyzing")
+
             service = ModelConfigService(session)
             config = await service.get_config()
-            result = await agent_chat_service.execute_agent_chat(
-                session,
-                body,
-                model_config=config,
-                abort_signal=abort_signal,
-                idempotency_key=x_idempotency_key,
-            )
+
+            async def _push_progress(event: dict) -> None:
+                await progress_queue.put(event)
+
+            async def _run_agent_chat():
+                return await agent_chat_service.execute_agent_chat(
+                    session,
+                    body,
+                    model_config=config,
+                    progress_callback=_push_progress,
+                    abort_signal=abort_signal,
+                    idempotency_key=x_idempotency_key,
+                )
+
+            agent_task = asyncio.create_task(_run_agent_chat())
+            while not agent_task.done():
+                try:
+                    event = await asyncio.wait_for(progress_queue.get(), timeout=5)
+                except asyncio.TimeoutError:
+                    heartbeat_index += 1
+                    step_id = "executing" if executing_started else "analyzing"
+                    message = "正在执行工具或等待子智能体结果" if executing_started else "正在分析问题并规划下一步"
+                    yield _sse_data(
+                        {
+                            "type": "heartbeat",
+                            "data": {
+                                "stepId": step_id,
+                                "elapsedMs": int((time.time() - started_at) * 1000),
+                                "message": message,
+                                "heartbeatIndex": heartbeat_index,
+                            },
+                        }
+                    )
+                    yield _activity("持续处理中", message, kind="heartbeat", step_id=step_id)
+                    continue
+
+                event_type = event.get("type")
+                if event_type == "model_step_started":
+                    planning_started = True
+                    yield _sse_data(
+                        {
+                            "type": "step:started",
+                            "data": {
+                                "stepId": "analyzing",
+                                "label": "分析问题",
+                                "description": "理解当前请求并规划动作",
+                            },
+                        }
+                    )
+                    yield _sse_data(
+                        {
+                            "type": "step:updated",
+                            "data": {
+                                "stepId": "analyzing",
+                                "detail": f"第 {event.get('step', 1)} 轮分析中",
+                                "status": "running",
+                            },
+                        }
+                    )
+                    yield _activity(f"第 {event.get('step', 1)} 轮分析", "模型正在理解问题并规划执行路径", step_id="analyzing")
+                elif event_type == "model_step_completed":
+                    tool_calls = event.get("toolCalls") or []
+                    detail = "模型已完成本轮分析"
+                    if tool_calls:
+                        detail = f"模型已规划下一步动作：{', '.join(str(name) for name in tool_calls)}"
+                    yield _sse_data(
+                        {
+                            "type": "step:updated",
+                            "data": {
+                                "stepId": "analyzing",
+                                "detail": detail,
+                                "status": "running",
+                            },
+                        }
+                    )
+                    content_preview = str(event.get("contentPreview") or "").strip()
+                    if content_preview:
+                        yield _activity("模型输出", content_preview, kind="analysis", step_id="analyzing")
+                elif event_type == "tool_started":
+                    tool_name = str(event.get("tool") or "")
+                    if planning_started:
+                        yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})
+                    if not executing_started:
+                        executing_started = True
+                        yield _sse_data(
+                            {
+                                "type": "step:started",
+                                "data": {
+                                    "stepId": "executing",
+                                    "label": "执行操作",
+                                    "description": "按需调用工具或子智能体",
+                                },
+                            }
+                        )
+                    yield _sse_data(
+                        {
+                            "type": "step:updated",
+                            "data": {
+                                "stepId": "executing",
+                                "detail": f"正在调用 {tool_name}",
+                                "status": "running",
+                            },
+                        }
+                    )
+                    yield _activity(f"调用 {tool_name}", "正在执行工具", kind="tool", step_id="executing")
+                elif event_type == "tool_completed":
+                    tool_name = str(event.get("tool") or "")
+                    ok = bool(event.get("ok"))
+                    summary = str(event.get("summary") or "")
+                    trace = event.get("trace") if isinstance(event.get("trace"), dict) else {}
+                    if not ok:
+                        executing_failed = True
+                    if not executing_started:
+                        executing_started = True
+                        yield _sse_data(
+                            {
+                                "type": "step:started",
+                                "data": {
+                                    "stepId": "executing",
+                                    "label": "执行操作",
+                                    "description": "按需调用工具或子智能体",
+                                },
+                            }
+                        )
+                    yield _sse_data(
+                        {
+                            "type": "step:updated",
+                            "data": {
+                                "stepId": "executing",
+                                "detail": summary or f"{tool_name} 已返回结果",
+                                "status": "running" if ok else "error",
+                                "trace": trace,
+                            },
+                        }
+                    )
+                    quality = trace.get("quality") if isinstance(trace, dict) else None
+                    budget = trace.get("budget") if isinstance(trace, dict) else None
+                    activity_detail = summary or f"{tool_name} 已{'成功' if ok else '失败'}"
+                    if isinstance(quality, dict):
+                        quality_label = quality.get("level")
+                        if quality.get("score") is not None:
+                            quality_label = f"{quality.get('score')}({quality_label})"
+                        activity_detail += f"；质量 {quality_label}"
+                    if isinstance(budget, dict):
+                        activity_detail += f"；剩余预算 {budget.get('remainingCalls')}/{budget.get('maxCalls')}"
+                    yield _activity(
+                        f"{tool_name} {'完成' if ok else '失败'}",
+                        activity_detail,
+                        kind="success" if ok else "error",
+                        step_id="executing",
+                    )
+                elif event_type == "subagent_started":
+                    if planning_started:
+                        yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})
+                    if not executing_started:
+                        executing_started = True
+                        yield _sse_data(
+                            {
+                                "type": "step:started",
+                                "data": {
+                                    "stepId": "executing",
+                                    "label": "执行操作",
+                                    "description": "按需调用工具或子智能体",
+                                },
+                            }
+                        )
+                    yield _sse_data(
+                        {
+                            "type": "subagent:started",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "task": event.get("task"),
+                            },
+                        }
+                    )
+                    yield _activity(f"启动 {event.get('name')} 子智能体", str(event.get("task") or ""), kind="subagent", step_id="executing")
+                elif event_type == "subagent_model_step":
+                    yield _sse_data(
+                        {
+                            "type": "subagent:model_step",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "step": event.get("step"),
+                                "maxSteps": event.get("maxSteps"),
+                                "toolCalls": event.get("toolCalls") or [],
+                                "durationMs": event.get("durationMs", 0),
+                            },
+                        }
+                    )
+                    detail = f"第 {event.get('step', 0)}/{event.get('maxSteps', 0)} 步"
+                    tool_calls = event.get("toolCalls") or []
+                    if tool_calls:
+                        detail += f"，调用: {', '.join(str(name) for name in tool_calls)}"
+                    yield _activity(f"{event.get('name')} 分析中", detail, kind="subagent", step_id="executing")
+                elif event_type == "subagent_tool_started":
+                    yield _sse_data(
+                        {
+                            "type": "subagent:tool_started",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "tool": event.get("tool"),
+                            },
+                        }
+                    )
+                    yield _activity(f"{event.get('name')} 调用 {event.get('tool')}", "正在执行...", kind="tool", step_id="executing")
+                elif event_type == "subagent_tool_completed":
+                    ok = bool(event.get("ok"))
+                    if not ok:
+                        executing_failed = True
+                    yield _sse_data(
+                        {
+                            "type": "subagent:tool_completed",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "tool": event.get("tool"),
+                                "ok": ok,
+                                "summary": event.get("summary"),
+                                "durationMs": event.get("durationMs", 0),
+                            },
+                        }
+                    )
+                    yield _activity(
+                        f"{event.get('tool')} {'完成' if ok else '失败'}",
+                        str(event.get("summary") or ""),
+                        kind="success" if ok else "error",
+                        step_id="executing",
+                    )
+                elif event_type == "subagent_completed":
+                    ok = bool(event.get("ok"))
+                    if not ok:
+                        executing_failed = True
+                    yield _sse_data(
+                        {
+                            "type": "subagent:completed",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "ok": ok,
+                                "toolCallCount": event.get("toolCallCount", 0),
+                                "durationMs": event.get("durationMs", 0),
+                            },
+                        }
+                    )
+                    yield _activity(
+                        f"{event.get('name')} 子智能体{'完成' if ok else '失败'}",
+                        f"执行了 {event.get('toolCallCount', 0)} 个工具，耗时 {event.get('durationMs', 0)}ms",
+                        kind="success" if ok else "error",
+                        step_id="executing",
+                    )
+                elif event_type == "model_text_chunk":
+                    # 流式文本片段：实时推送给前端
+                    _streamed_any_text = True
+                    yield _sse_data({"type": "chunk", "data": {"text": event.get("text", "")}})
+
+            result = await agent_task
             if result.status == "succeeded":
                 await session.commit()
             elif result.status == "aborted":
@@ -423,8 +693,38 @@ async def run_agent_chat_stream(
             else:
                 await session.rollback()
 
-            for chunk in _chunk_text(result.content or ""):
-                yield _sse_data({"type": "chunk", "data": {"text": chunk}})
+            if planning_started:
+                yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})
+            if executing_started:
+                yield _sse_data(
+                    {
+                        "type": "step:completed",
+                        "data": {
+                            "stepId": "executing",
+                            "status": "error" if executing_failed else "completed",
+                            "detail": "工具与子智能体执行完成" if not executing_failed else "执行过程中出现错误",
+                        },
+                    }
+                )
+            yield _sse_data(
+                {
+                    "type": "step:started",
+                    "data": {
+                        "stepId": "summarizing",
+                        "label": "整理回复",
+                        "description": "汇总结果并生成最终回答",
+                    },
+                }
+            )
+            yield _activity("整理回复", "正在汇总执行结果并输出最终回答", step_id="summarizing")
+
+            # 文本已通过流式 chunk 实时推送，无需再次发送
+            # 如果流式过程中没有推送过文本（如 fallback 场景），这里兜底发送
+            if result.content and not _streamed_any_text:
+                for chunk in _chunk_text(result.content):
+                    yield _sse_data({"type": "chunk", "data": {"text": chunk}})
+
+            yield _sse_data({"type": "step:completed", "data": {"stepId": "summarizing", "status": "completed"}})
 
             payload = result.model_dump(by_alias=True)
             yield _sse_data(
@@ -434,7 +734,9 @@ async def run_agent_chat_stream(
                         "conversationId": payload.get("conversationId"),
                         "surface": payload.get("surface"),
                         "status": payload.get("status"),
+                        "totalTime": int((time.time() - started_at) * 1000),
                         "toolCalls": payload.get("toolCalls", []),
+                        "citations": payload.get("citations", []),
                         "workflowDiff": payload.get("workflowDiff", {}),
                         "workflow": payload.get("workflow"),
                         "errors": payload.get("errors", []),
@@ -443,6 +745,8 @@ async def run_agent_chat_stream(
             )
         except asyncio.CancelledError:
             abort_signal.abort("client_disconnected")
+            if agent_task and not agent_task.done():
+                await agent_task
             await session.rollback()
             logger.info("Agent chat stream cancelled by client disconnect")
             raise
@@ -467,6 +771,21 @@ def _chunk_text(text: str, size: int = 12):
 
 def _sse_data(payload: dict) -> str:
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _activity(title: str, detail: str, *, kind: str = "info", step_id: str | None = None) -> str:
+    return _sse_data(
+        {
+            "type": "activity",
+            "data": {
+                "title": title,
+                "detail": detail,
+                "kind": kind,
+                "stepId": step_id or "",
+                "timestamp": int(time.time() * 1000),
+            },
+        }
+    )
 
 
 @router.get("/{agent_id}")

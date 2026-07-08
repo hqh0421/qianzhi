@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-更新时间：2026-07-06
+更新时间：2026-07-07
 
 ## 1. 结论摘要
 
@@ -45,7 +45,7 @@
 | 能力 | 文件/接口 | 当前状态 |
 | :--- | :--- | :--- |
 | 通用 Agent Chat | `backend/app/api/v1/agent.py` `POST /agents/chat` | 已落地 |
-| 通用 Agent Chat Stream | `backend/app/api/v1/agent.py` `POST /agents/chat/stream` | 已落地首版，provider token 级流式待补 |
+| 通用 Agent Chat Stream | `backend/app/api/v1/agent.py` `POST /agents/chat/stream` | 已落地步骤/活动/子智能体事件流，provider token 级流式待补 |
 | 通用 Session Resolve | `backend/app/api/v1/agent_session.py` | 已落地 |
 | 通用 Conversation API | `backend/app/api/v1/conversation.py` | 已支持 workflow/workspace 等 surface |
 | Branch Resolver | `backend/app/services/agent_branch_resolver.py` | 已落地首版 |
@@ -96,9 +96,9 @@
 ### 仍未完全对齐 Sim 的关键点
 
 - lifecycle 只有首版，没有完整 abort / resume / checkpoint
-- `/agents/chat/stream` 当前是最终结果分块输出，不是 provider token 级真实流式
+- `/agents/chat/stream` 已能实时转发 `steps:init`、`step:*`、`activity`、`heartbeat`、`subagent:*`、`chunk`、`done`，但仍不是 provider token 级真实流式
 - trace 只有 workflow run 侧较完整，agent 独立 trace 仍偏弱
-- 前端 workspace chat 已接通通用 session/history 首版，resource context 与 agent trace 仍需继续收口
+- 前端 workspace chat 已接通通用 session/history + 进度流首版，resource context 与 agent trace 仍需继续收口
 - message governance 与企业级审计链路还没补完
 
 ## 2. 当前实现梳理
@@ -169,10 +169,11 @@ flowchart LR
 - `get_node_upstream_references`
 - `get_block_type_metadata`
 - `edit_workflow`
-- `rename_workflow`
 
 说明：
 - 主智能体仍然不会直接看到 workflow 子智能体内部编辑工具。
+- 工作流名称和 `description` 由 `workflow_service.save_workflow_db()` 的固定元数据逻辑自动维护，`description` 用于后续智能体选择工作流工具，不再依赖 Agent 调用重命名工具。
+- 会话标题由 `conversation_title_service.py` 作为固定生命周期维护：首轮 assistant 回复落库后生成短标题，写回 `conversations.title`，并在 `memory.autoTitleGenerated` 标记，避免后续轮次或用户自定义标题被覆盖。
 - workflow / knowledge 子智能体当前默认只先拿 `search_tools` / `load_tool_detail`，再按需加载内部工具 schema。
 - 这和此前“主智能体拿到全部可见工具完整 schema”的旧描述不同，旧描述已失效。
 
@@ -450,6 +451,18 @@ flowchart TD
 4. 已可委派 `workflow`、`knowledge`
 5. 已补入 `web_search` 作为直接工具
 6. 与工作流 `agent` 节点已开始共享默认超级智能体 profile
+7. 新对话页 `/agents/chat/stream` 已补齐步骤、活动、工具、子智能体进度事件，前端 `ChatView` 可直接展示实时执行过程
+8. `workspace_agent` 已显式使用 `executionMode="react"`，由主智能体按 ReAct 循环完成“决策 -> 工具调用 -> Observation -> 最终回答”
+9. `workspace_agent` 已接入动态步数预算：简单任务 5 步，搜索/行情/新闻类任务 10 步，复杂分析/工作流/排查类任务 12 步，显式 `maxSteps` 上限 20
+10. `AgentRuntime` 已补最终综合回答保护：最后一轮仍为工具调用且无错误时，会追加一次无工具模型调用，避免把 `Agent executed tools...` 暴露给用户
+11. `web_search` 已有首版工具收敛保护：单轮运行最多 3 次成功搜索，重复参数走缓存，并在 prompt 中要求搜索类任务 2-3 次后综合回答
+12. 历史上下文已过滤低价值 runtime fallback，避免 `Agent executed tools...` 继续污染后续模型输入
+13. `web_search` 已返回轻量质量评分，区分工具执行成功与结果相关性/可信度；时效任务会额外计算 `timeSensitive`、`recentResults`、`staleResults`，并按时间信号 + 可信来源重排候选结果
+14. `web_search` 已支持动态召回计划：不显式传 `max_results` 时，根据查询类型选择 focused/balanced/broad/time-sensitive 返回规模，并从候选池中按相关性、时效、可信域名和域名多样性重排后返回，避免固定条数造成来源不稳定
+15. Agent 回复已支持自动来源引用：runtime 从 `web_search` / `web_fetch` / `knowledge_search` 等工具结果抽取统一 `citations`，写入 response 与 assistant message metadata，前端通过“查看来源”按钮展开引用卡片
+16. 新增轻量 `web_fetch` 工具，用于对 `web_search` 发现的高质量 URL 读取网页正文；默认静态 HTTP 抽取，不走 browser-use
+17. 工作流 `search` 节点后端已接入同一套 `web_search + web_fetch` 工具链，输出 `results` / `fetchedPages` / `quality`，并支持 `recallMode` 与可选 `maxResults`
+18. `tool_completed` progress 事件已透出搜索质量和预算信息，SSE activity 可展示质量分与剩余调用预算
 
 建议最先完成的事情：
 
@@ -475,6 +488,39 @@ flowchart TD
 - `workspace_agent` 能直接调用 `workflow` / `knowledge`
 - API 仍维持现有统一入口，不要求前端重写
 - 先把新对话真正变成“工具型入口”
+
+### 6.1.1 2026-07-07 主页面 Agent 运行验证
+
+本轮排查主页面连续对话，确认当前运行路径如下：
+
+```text
+POST /api/v1/agents/chat/stream
+  -> service.agent_chat
+  -> workspace_agent handler
+  -> services/workspace_agent/runtime_service.py
+  -> AgentRuntime.run
+  -> web_search / workflow / knowledge / discovery tools
+```
+
+验证结论：
+
+- 主页面新对话使用 `surface=workspace_agent`，工作流右侧助手使用 `workflow_copilot`；二者不是同一个 surface，但底层逐步收敛到同一套 runtime 和工具协议。
+- 同一主页面会话内，conversation id 保持不变，历史消息会带入模型。
+- 上下文压缩阈值当前为 15 轮；未达到阈值时，历史直接进入模型，不走摘要压缩。
+- 股票行情、A 股大盘、板块强弱这类问题只调用 `web_search`，不会委派 workflow / knowledge 子智能体，符合当前工具分工。
+- 旧逻辑下固定 5 步容易在多轮搜索后耗尽，暴露 fallback；动态步数 + 最终 synthesis + 搜索预算后，主页面行情类问题能在 3 次搜索后正常总结。
+- 当前检索链路已升级为 `web_search -> web_fetch -> final synthesis` 的两层工具结构；普通事实问题不再只能依赖搜索摘要。
+- 工作流画布中的 `search` 节点也已升级到同一套两层检索结构，避免 Agent 工具与节点执行能力分裂。
+- “今天/最新/实时/价格/行情/新闻/政策/版本”等时效任务已采用时间优先评分，但时间不是唯一因子，仍会同时比较相关性和来源可信度。
+
+与主流 agent 的差距：
+
+- message governance 仍不完整：失败 fallback 已过滤，但过期工具结果摘要、敏感信息治理、失败原因结构化还没做。
+- Observation 质量评分仍是首版：`web_search` 已有启发式 relevance/confidence/recency 信号，但 runtime 尚未自动消费评分做 query rewrite、来源升级或降级回答。
+- `web_fetch` 仍是轻量静态抽取，不等于浏览器级 `open_page`；遇到 JS 渲染、反爬、登录态、复杂表格时还需要 browser fallback 或专用结构化 API。
+- 缺统一 tool budget policy：目前只对 `web_search` / `web_fetch` 做了专用上限，尚未覆盖动态工具、文件工具、浏览器工具和子智能体委派。
+- 缺完整 agent trace tree：质量/预算元数据已通过 progress 事件透出，但前端还不能像主流 agent 产品一样展示模型步骤、工具调用、子智能体 handoff、Observation 和最终回答的完整树。
+- 缺路由置信度：是否调用子智能体主要依赖模型自行选择，尚未加入显式 planner/router 评分与兜底策略。
 
 ### Phase 1 成功标准
 
@@ -624,6 +670,14 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - `workspace_agent` 默认工具白名单已落地
 - `workspace_agent` 与工作流 `agent` 节点已开始共享默认超级智能体 profile
 - 主智能体与子智能体都已采用“先摘要、后详情”的工具注入策略
+- `workspace_agent` 已显式启用 ReAct 执行模式
+- 搜索/行情/新闻类主页面问题已支持动态步数预算
+- `AgentRuntime` 已具备最后一轮工具调用后的最终综合回答兜底
+- `web_search` 已具备首版单轮工具预算与重复调用缓存
+- 低价值 fallback 历史已在模型输入前过滤
+- `web_search` 已具备首版搜索质量评分
+- `web_fetch` 已接入主智能体默认白名单，可读取搜索候选 URL 的正文
+- 工具完成事件已透出质量/预算 trace 元数据
 
 ### 部分完成
 
@@ -633,6 +687,10 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - workflow 右侧 Copilot 会话体验
 - `workspace_agent` 新对话页入口与 conversation 闭环
 - `workspace_agent` 作为超级智能体入口的产品定位已经明确，但可调度能力范围仍在扩展中
+- message governance / 历史污染清理
+- 工具结果质量评分与低相关 Observation 处理
+- 前端工具质量/预算展示
+- 静态网页正文抽取与浏览器级抽取的 fallback 策略
 
 ### 未完成但必须补
 
@@ -644,6 +702,10 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - resume / abort / checkpoint
 - agent 独立 trace tree
 - message governance / PII / export
+- 统一 tool budget policy
+- router / planner 置信度与子智能体委派兜底
+- runtime 基于工具质量评分的自动重试、query rewrite、降级回答策略
+- 面向财经行情、公告、研报等场景的结构化抽取和来源优先级策略
 
 ---
 
@@ -651,13 +713,16 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 
 建议按下面顺序推进，而不是继续在 `generate/stream` 上堆能力：
 
-1. 继续扩 `workspace_agent` 的统一工具面，优先接入 `file`
-2. 把 `workspace_agent` / 工作流 `agent` 节点 / 子智能体的共享 profile 继续下沉
-3. 抽更清晰的 tool policy / payload / planner 公共层
-4. 让 `workflow_copilot` 逐步收敛为专业 branch / tool 能力
-5. 再接入 `database`、更多 workspace 工具
-6. 补 attachment / resource context 真正消费
-7. 补统一 trace lifecycle
+1. 继续扩展 message governance，对过期工具结果做摘要，对失败 assistant 消息写入结构化 metadata，并补 PII/敏感信息治理。
+2. 让 runtime 消费 `web_search.quality` 与 `web_fetch` 抽取质量，低质量结果触发 query rewrite、可信来源限定搜索、浏览器 fallback 或降级回答。
+3. 把 `web_search` 专用预算抽成统一 tool budget policy，覆盖高成本工具、子智能体委派和动态工具。
+4. 继续扩 `workspace_agent` 的统一工具面，优先接入 `file`。
+5. 把 `workspace_agent` / 工作流 `agent` 节点 / 子智能体的共享 profile 继续下沉。
+6. 抽更清晰的 tool policy / payload / planner 公共层。
+7. 让 `workflow_copilot` 逐步收敛为专业 branch / tool 能力。
+8. 再接入 `database`、更多 workspace 工具。
+9. 补 attachment / resource context 真正消费。
+10. 补统一 trace lifecycle 和前端 agent trace tree。
 
 如果跳过前 4 步，继续把更多能力堆到 `workflow_copilot`，或者继续让不同入口各自维护独立 profile / prompt / tool policy，上层产品形态会继续分裂，后续迁移成本只会更高。
 

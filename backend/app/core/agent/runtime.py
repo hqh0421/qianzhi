@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from datetime import datetime
 from typing import Any, Awaitable, Callable
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,13 +25,147 @@ from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_regis
 from app.core.agent.subagent import SubAgentRegistry, SubAgentInput, run_subagent
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
+from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
-from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
+from app.schemas.agent_runtime import AgentCitation, AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
 
 logger = get_logger("agent.runtime")
 
 ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+MAX_WEB_SEARCH_CALLS_PER_RUN = 3
+MAX_WEB_FETCH_CALLS_PER_RUN = 3
+TOOL_CALL_BUDGETS = {
+    "web_search": MAX_WEB_SEARCH_CALLS_PER_RUN,
+    "web_fetch": MAX_WEB_FETCH_CALLS_PER_RUN,
+}
+
+
+def _normalize_tool_cache_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return re.sub(r"\s+", " ", value.strip().lower())
+    if isinstance(value, list):
+        return [_normalize_tool_cache_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _normalize_tool_cache_value(value[key]) for key in sorted(value)}
+    return value
+
+
+def _citation_snippet(value: Any, limit: int = 260) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text[:limit]
+
+
+def _append_citation(
+    citations: list[AgentCitation],
+    seen: set[tuple[str, str, str]],
+    *,
+    source_type: str,
+    title: str,
+    tool_name: str,
+    url: str | None = None,
+    document_id: str | None = None,
+    document_name: str | None = None,
+    snippet: str = "",
+    score: Any = None,
+) -> None:
+    key = (source_type, url or "", document_id or title)
+    if key in seen:
+        return
+    seen.add(key)
+    parsed_score: float | None = None
+    try:
+        parsed_score = float(score) if score is not None else None
+    except (TypeError, ValueError):
+        parsed_score = None
+    citations.append(
+        AgentCitation(
+            type=source_type,
+            title=title or document_name or url or "外部来源",
+            url=url,
+            documentId=document_id,
+            documentName=document_name,
+            snippet=_citation_snippet(snippet),
+            score=parsed_score,
+            toolName=tool_name,
+            sourceIndex=len(citations) + 1,
+        )
+    )
+
+
+def _collect_citations_from_tool_calls(tool_calls: list[AgentRuntimeToolCall]) -> list[AgentCitation]:
+    citations: list[AgentCitation] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def visit(call: dict[str, Any]) -> None:
+        name = str(call.get("name") or "")
+        arguments = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
+        result = call.get("result") if isinstance(call.get("result"), dict) else {}
+        data = result.get("data") if isinstance(result.get("data"), dict) else {}
+
+        if name == "web_search":
+            for item in list(data.get("results") or [])[:12]:
+                if not isinstance(item, dict):
+                    continue
+                url = str(item.get("url") or "").strip()
+                if not url:
+                    continue
+                _append_citation(
+                    citations,
+                    seen,
+                    source_type="web",
+                    title=str(item.get("title") or url),
+                    url=url,
+                    snippet=item.get("content") or "",
+                    tool_name=name,
+                )
+        elif name == "web_fetch":
+            url = str(data.get("finalUrl") or data.get("url") or arguments.get("url") or "").strip()
+            if url:
+                _append_citation(
+                    citations,
+                    seen,
+                    source_type="web",
+                    title=str(data.get("title") or url),
+                    url=url,
+                    snippet=data.get("text") or result.get("summary") or "",
+                    tool_name=name,
+                    score=(data.get("quality") or {}).get("score") if isinstance(data.get("quality"), dict) else None,
+                )
+        elif name == "knowledge_search":
+            kb_id = str(arguments.get("knowledgeBaseId") or arguments.get("knowledge_base_id") or "")
+            for item in list(data.get("results") or [])[:12]:
+                if not isinstance(item, dict):
+                    continue
+                document_id = str(item.get("document_id") or "")
+                document_name = str(item.get("document_name") or "知识库文档")
+                _append_citation(
+                    citations,
+                    seen,
+                    source_type="knowledge",
+                    title=document_name,
+                    document_id=document_id,
+                    document_name=document_name,
+                    snippet=item.get("content") or "",
+                    score=item.get("score"),
+                    tool_name=name,
+                    url=f"knowledge://{kb_id}/{document_id}" if kb_id or document_id else None,
+                )
+
+        nested = data.get("toolCalls") if isinstance(data, dict) else None
+        if isinstance(nested, list):
+            for nested_call in nested:
+                if isinstance(nested_call, dict):
+                    visit(nested_call)
+
+    for tool_call in tool_calls:
+        visit(tool_call.model_dump(by_alias=True))
+    return citations[:20]
+
+
+def _tool_cache_key(name: str, arguments: dict[str, Any]) -> str:
+    normalized_args = _normalize_tool_cache_value(arguments)
+    return f"{name}:{json.dumps(normalized_args, ensure_ascii=False, sort_keys=True, default=str)}"
 
 
 def _build_main_agent_continuation_hint(name: str, report: dict[str, Any]) -> str:
@@ -76,8 +212,6 @@ def _build_main_agent_continuation_hint(name: str, report: dict[str, Any]) -> st
                     f"  ✓ edit_workflow: {s.get('operations', 0)} 个操作"
                     f"，{s.get('nodeCount', 0)} 节点，{s.get('edgeCount', 0)} 连线"
                 )
-            elif tool == "rename_workflow":
-                lines.append(f"  ✓ rename_workflow: {s.get('summary', '')[:80]}")
             else:
                 lines.append(f"  ✓ {tool}: {s.get('summary', '')[:80]}")
 
@@ -297,21 +431,30 @@ class AgentRuntime:
             request.max_steps,
         )
 
+        # ── 注入当前时间到 system prompt ──
+        tz = ZoneInfo(settings.app_timezone)
+        now = datetime.now(tz)
+        time_hint = f"\n\n当前时间：{now.strftime('%Y-%m-%d %H:%M:%S')}（{settings.app_timezone}）"
+        if messages and messages[0].get("role") == "system":
+            messages[0]["content"] = messages[0].get("content", "") + time_hint
+        else:
+            messages.insert(0, {"role": "system", "content": f"你是一个智能助手。{time_hint}"})
+
         # ── 根据执行模式调整执行策略 ──
         execution_mode = request.execution_mode or "function_calling"
 
         if execution_mode == "react":
-            # ReAct 模式：在 system prompt 中注入 Thought/Action/Observation 格式指令
+            # ReAct-style loop: reason internally, act through tool calls, then answer.
             react_prefix = (
                 "\n\n## 执行模式：ReAct\n"
-                "请严格按照以下格式交替进行推理和行动：\n"
-                "Thought: <你的推理过程，分析当前状态和下一步计划>\n"
-                "Action: <调用工具完成操作>\n"
-                "Observation: <工具返回的结果>\n"
-                "... (可重复多轮 Thought/Action/Observation)\n"
-                "Thought: <最终推理，总结所有信息>\n"
-                "Final Answer: <最终回答>\n\n"
-                "注意：每次调用工具前必须先写 Thought，调用工具后根据 Observation 继续推理。"
+                "你需要按照 ReAct 思路工作：先判断当前状态和下一步行动，"
+                "需要外部信息或操作时通过 tool_calls 调用工具，工具返回结果视为 Observation。"
+                "搜索类任务通常最多检索 2-3 次，并对 1-3 个高质量 URL 调用 web_fetch 读取正文；"
+                "涉及最新、今天、实时、价格、行情、新闻、政策、版本的问题时，必须优先比较结果时间，"
+                "优先采用最新且来源可信的 Observation；旧数据只能作为历史参考，不能冒充当前结论。"
+                "已有足够证据后必须停止搜索并综合回答。"
+                "不要把内部推理过程、Thought 草稿或工具参数规划直接暴露给用户。"
+                "当已有信息足够时停止调用工具，直接用中文给出最终回答。"
             )
             if messages and messages[0].get("role") == "system":
                 messages[0]["content"] = messages[0].get("content", "") + react_prefix
@@ -344,6 +487,9 @@ class AgentRuntime:
 
         # single_turn 模式：只执行一步
         effective_max_steps = 1 if execution_mode == "single_turn" else request.max_steps
+        last_step_had_tool_calls = False
+        tool_result_cache: dict[str, dict[str, Any]] = {}
+        successful_tool_counts: dict[str, int] = {}
 
         for step in range(start_step, effective_max_steps):
             # Abort 检查：每步开始前检测取消信号
@@ -406,9 +552,10 @@ class AgentRuntime:
             )
             # 调用模型（带 tools，支持 abort 中断）
             try:
-                content, tokens, api_tool_calls, finish_reason = await self._call_model(
+                content, tokens, api_tool_calls, finish_reason = await self._call_model_streaming(
                     messages, model_name, model_config, openai_tools, request,
                     abort_signal=abort_signal,
+                    progress_callback=progress_callback,
                 )
             except AbortError:
                 logger.info("AgentRuntime model call aborted at step %d", step + 1)
@@ -506,6 +653,7 @@ class AgentRuntime:
             })
 
             # 如果模型返回了 tool_calls，执行它们
+            last_step_had_tool_calls = bool(api_tool_calls)
             if api_tool_calls:
                 # 将 assistant 消息（含 tool_calls）加入 messages
                 assistant_msg: dict[str, Any] = {"role": "assistant", "content": content or ""}
@@ -533,6 +681,7 @@ class AgentRuntime:
                         arguments["workflowId"] = request.workflow_id
                     if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
                         arguments["workspaceId"] = request.workspace_id
+                    tool_trace: dict[str, Any] = {}
 
                     logger.info(
                         "Agent runtime tool start: workflow=%s step=%d tool=%s argsChars=%d args=%s",
@@ -603,7 +752,6 @@ class AgentRuntime:
                         # 将子智能体的 token 消耗计入总量
                         for k in total_tokens:
                             total_tokens[k] += sub_result.tokens.get(k, 0)
-                        from app.core.agent.tools.registry import AgentToolExecutionResult
                         result = AgentToolExecutionResult(
                             ok=sub_result.ok,
                             summary=sub_result.content + continuation_hint,
@@ -618,8 +766,69 @@ class AgentRuntime:
                         # 传递 dryRun 参数到 edit_workflow 工具
                         if request.dry_run and name == "edit_workflow":
                             arguments["dryRun"] = True
-                        result = await registry.execute(name, arguments, session=session)
-                        result_dict = result.to_dict()
+                        cache_key = _tool_cache_key(name, arguments)
+                        tool_budget = TOOL_CALL_BUDGETS.get(name)
+                        if name in TOOL_CALL_BUDGETS and cache_key in tool_result_cache:
+                            cached_result = tool_result_cache[cache_key]
+                            result = AgentToolExecutionResult(
+                                ok=True,
+                                summary=f"复用本轮已有 {name} 结果，避免重复调用。",
+                                data=cached_result.get("data"),
+                                errors=None,
+                            )
+                            result_dict = result.to_dict()
+                        elif (
+                            tool_budget is not None
+                            and successful_tool_counts.get(name, 0) >= tool_budget
+                        ):
+                            result = AgentToolExecutionResult(
+                                ok=True,
+                                summary=(
+                                    f"本轮 {name} 调用预算已用完。请基于已有 Observation "
+                                    "停止继续调用该工具，并直接综合回答用户。"
+                                ),
+                                data={
+                                    "limitReached": True,
+                                    "maxCalls": tool_budget,
+                                    "successfulCalls": successful_tool_counts.get(name, 0),
+                                },
+                                errors=None,
+                            )
+                            result_dict = result.to_dict()
+                        else:
+                            result = await registry.execute(name, arguments, session=session)
+                            result_dict = result.to_dict()
+                        if name in TOOL_CALL_BUDGETS:
+                            data = result_dict.get("data") if isinstance(result_dict, dict) else None
+                            quality = data.get("quality") if isinstance(data, dict) else None
+                            if isinstance(quality, dict):
+                                tool_trace["quality"] = quality
+                            cache_hit = cache_key in tool_result_cache and str(result.summary).startswith("复用本轮已有")
+                            limit_reached = isinstance(data, dict) and bool(data.get("limitReached"))
+                            counts_toward_budget = True
+                            if name == "web_fetch" and isinstance(quality, dict):
+                                counts_toward_budget = quality.get("level") != "low"
+                            if cache_hit or limit_reached:
+                                counts_toward_budget = False
+                            if result.ok and counts_toward_budget:
+                                successful_tool_counts[name] = successful_tool_counts.get(name, 0) + 1
+                            if result.ok:
+                                tool_result_cache[cache_key] = result_dict
+                            max_calls = TOOL_CALL_BUDGETS[name]
+                            tool_trace["budget"] = {
+                                "tool": name,
+                                "maxCalls": max_calls,
+                                "successfulCalls": successful_tool_counts.get(name, 0),
+                                "remainingCalls": max(
+                                    0,
+                                    max_calls - successful_tool_counts.get(name, 0),
+                                ),
+                                "cacheHit": cache_hit,
+                                "limitReached": limit_reached,
+                                "countsTowardBudget": counts_toward_budget,
+                            }
+                        elif result.ok:
+                            successful_tool_counts[name] = successful_tool_counts.get(name, 0) + 1
                         if result.ok and name == "load_tool_detail":
                             loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
                             if isinstance(loaded_schemas, list):
@@ -649,6 +858,7 @@ class AgentRuntime:
                         "ok": result.ok,
                         "summary": result.summary,
                         "errors": result.errors or [],
+                        "trace": tool_trace,
                     })
 
                     tool_call = AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict)
@@ -731,15 +941,43 @@ class AgentRuntime:
 
         # ── 构建结果 ──
         was_aborted = abort_signal is not None and abort_signal.is_aborted
+        needs_final_synthesis = (
+            not was_aborted
+            and last_step_had_tool_calls
+            and len(all_tool_calls) > 0
+            and any(call.result.get("ok") for call in all_tool_calls)
+        )
+        if needs_final_synthesis:
+            try:
+                synthesis = await self._synthesize_final_answer(
+                    messages=messages,
+                    model_name=model_name,
+                    model_config=model_config,
+                    request=request,
+                    abort_signal=abort_signal,
+                )
+                if synthesis:
+                    last_content = synthesis
+            except AbortError:
+                logger.info("AgentRuntime final synthesis aborted")
+            except Exception as exc:
+                logger.warning(
+                    "Agent runtime final synthesis failed: workflow=%s error=%s",
+                    request.workflow_id or "",
+                    str(exc)[:200],
+                )
         structured = self._extract_structured(last_content)
         if all_tool_calls and "toolCalls" not in structured:
             structured["toolCalls"] = [call.model_dump(by_alias=True) for call in all_tool_calls]
+        citations = _collect_citations_from_tool_calls(all_tool_calls)
+        if citations and "citations" not in structured:
+            structured["citations"] = [citation.model_dump(by_alias=True) for citation in citations]
 
         if was_aborted:
             status = "aborted"
             if abort_signal.reason:
                 all_errors.append(f"任务已取消: {abort_signal.reason}")
-        elif all_errors:
+        elif all_errors and not (last_content.strip() and any(call.result.get("ok") for call in all_tool_calls)):
             status = "failed"
         else:
             status = "succeeded"
@@ -812,6 +1050,7 @@ class AgentRuntime:
             model=model_name,
             tokens=total_tokens,
             toolCalls=all_tool_calls,
+            citations=citations,
             structured=structured,
             errors=all_errors,
         )
@@ -874,6 +1113,134 @@ class AgentRuntime:
             "completion": response.output_tokens,
             "total": response.input_tokens + response.output_tokens,
         }, response.tool_calls, response.finish_reason
+
+    async def _call_model_streaming(
+        self,
+        messages: list[dict],
+        model_name: str,
+        model_config,
+        tools: list[dict] | None = None,
+        request: AgentRuntimeRunRequest | None = None,
+        abort_signal: AbortSignal | None = None,
+        progress_callback: ProgressCallback | None = None,
+    ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
+        """流式调用模型：文本片段通过 progress_callback 实时推送。
+
+        返回与 _call_model 相同的元组 (content, tokens, tool_calls, finish_reason)。
+        流式过程中，文本片段以 'model_text_chunk' 事件推送。
+        """
+        if not (model_config and model_config.provider_id != "mock" and model_config.api_key.strip()):
+            return await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
+
+        provider = create_provider(
+            model_config.provider_id,
+            model_config.base_url,
+            model_config.api_key,
+            is_full_url=getattr(model_config, "is_full_url", False),
+        )
+
+        if not hasattr(provider, "chat_completion_stream"):
+            return await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
+
+        # 构建与 chat_completion 相同的 payload，使用 stream=True
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": model_config.temperature,
+            "max_completion_tokens": model_config.max_tokens,
+            "stream": True,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        for field, value in [
+            ("response_format", request.response_format if request else None),
+            ("reasoning_effort", request.reasoning_effort if request else None),
+            ("verbosity", request.verbosity if request else None),
+            ("thinking", {"type": "enabled", "level": request.thinking_level} if request and request.thinking_level else None),
+            ("previous_response_id", request.previous_interaction_id if request else None),
+        ]:
+            if value is not None:
+                payload[field] = value
+
+        collected_text = ""
+        collected_tool_calls: dict[int, dict] = {}  # index -> {id, name, arguments}
+        input_tokens = 0
+        output_tokens = 0
+        finish_reason = None
+
+        async def _streaming_call():
+            nonlocal collected_text, input_tokens, output_tokens, finish_reason
+
+            if provider.is_full_url:
+                async for data in provider._stream_full_url(payload):
+                    # _stream_full_url 只 yield 文本，tool calls 需要单独处理
+                    collected_text += data
+                    await _emit_progress(progress_callback, {"type": "model_text_chunk", "text": data})
+                return
+
+            stream = await provider.client.chat.completions.create(**payload)
+            async for chunk in stream:
+                if not chunk.choices:
+                    # usage 信息可能在最后一个 chunk
+                    if chunk.usage:
+                        input_tokens = getattr(chunk.usage, "prompt_tokens", 0) or 0
+                        output_tokens = getattr(chunk.usage, "completion_tokens", 0) or 0
+                    continue
+                choice = chunk.choices[0]
+                delta = choice.delta
+                if choice.finish_reason:
+                    finish_reason = choice.finish_reason
+                if delta and delta.content:
+                    collected_text += delta.content
+                    await _emit_progress(progress_callback, {"type": "model_text_chunk", "text": delta.content})
+                # 收集 tool call deltas
+                if delta and delta.tool_calls:
+                    for tc_delta in delta.tool_calls:
+                        idx = tc_delta.index
+                        if idx not in collected_tool_calls:
+                            collected_tool_calls[idx] = {"id": "", "name": "", "arguments": ""}
+                        if tc_delta.id:
+                            collected_tool_calls[idx]["id"] = tc_delta.id
+                        if tc_delta.function:
+                            if tc_delta.function.name:
+                                collected_tool_calls[idx]["name"] = tc_delta.function.name
+                            if tc_delta.function.arguments:
+                                collected_tool_calls[idx]["arguments"] += tc_delta.function.arguments
+                # usage 信息
+                if chunk.usage:
+                    input_tokens = getattr(chunk.usage, "prompt_tokens", 0) or 0
+                    output_tokens = getattr(chunk.usage, "completion_tokens", 0) or 0
+
+        try:
+            await self._abortable_chat(
+                _streaming_call,
+                abort_signal=abort_signal,
+                model_name=model_name,
+            )
+        except AbortError:
+            raise
+        except Exception as exc:
+            logger.warning("Streaming failed for model %s: %s, falling back to non-streaming", model_name, str(exc)[:200])
+            return await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
+
+        # 组装 tool_calls
+        tool_calls_list = None
+        if collected_tool_calls:
+            tool_calls_list = []
+            for idx in sorted(collected_tool_calls.keys()):
+                tc = collected_tool_calls[idx]
+                try:
+                    args = json.loads(tc["arguments"]) if tc["arguments"] else {}
+                except Exception:
+                    args = {}
+                tool_calls_list.append({"id": tc["id"], "name": tc["name"], "arguments": args})
+
+        return collected_text, {
+            "prompt": input_tokens,
+            "completion": output_tokens,
+            "total": input_tokens + output_tokens,
+        }, tool_calls_list, finish_reason
 
     async def _abortable_chat(
         self,
@@ -938,3 +1305,31 @@ class AgentRuntime:
             return "Agent run completed."
         names = ", ".join(call.name for call in tool_calls)
         return f"Agent executed tools: {names}"
+
+    async def _synthesize_final_answer(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        model_name: str,
+        model_config,
+        request: AgentRuntimeRunRequest,
+        abort_signal: AbortSignal | None = None,
+    ) -> str:
+        synthesis_messages = list(messages)
+        synthesis_messages.append({
+            "role": "system",
+            "content": (
+                "You have already executed the necessary tools. "
+                "Do not call any more tools. "
+                "Based only on the conversation and tool results above, provide the final user-facing answer now."
+            ),
+        })
+        content, _, _, _ = await self._call_model(
+            synthesis_messages,
+            model_name,
+            model_config,
+            tools=None,
+            request=request,
+            abort_signal=abort_signal,
+        )
+        return (content or "").strip()

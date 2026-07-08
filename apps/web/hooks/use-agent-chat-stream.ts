@@ -5,12 +5,14 @@
 import { useCallback, useRef } from 'react'
 import { publicApiUrl, publicStreamApiUrl } from '@/lib/api-config'
 import type { AgentChatInput, AgentChatResult } from '@/hooks/use-agent-chat'
+import { useConversationStore } from '@/stores/conversation'
 
 interface ChatStreamCallbacks {
   onChunk?: (text: string) => void
   onDone?: (meta?: {
     conversationId?: string
     toolCalls?: AgentChatResult['toolCalls']
+    citations?: AgentChatResult['citations']
     workflowDiff?: AgentChatResult['workflowDiff']
     workflow?: AgentChatResult['workflow']
   }) => void
@@ -76,23 +78,152 @@ export function useAgentChatStream() {
           const raw = line.slice(6).trim()
           if (!raw || raw === '[DONE]') continue
           const parsed = JSON.parse(raw) as { type?: string; data?: Record<string, unknown> }
-          if (parsed.type === 'chunk') {
-            const text = (parsed.data?.text as string) || ''
-            if (text) callbacks?.onChunk?.(text)
-          } else if (parsed.type === 'done') {
-            doneEmitted = true
-            callbacks?.onDone?.({
-              conversationId: parsed.data?.conversationId as string | undefined,
-              toolCalls: parsed.data?.toolCalls as AgentChatResult['toolCalls'],
-              workflowDiff: parsed.data?.workflowDiff as AgentChatResult['workflowDiff'],
-              workflow: parsed.data?.workflow as AgentChatResult['workflow'],
-            })
-          } else if (parsed.type === 'error') {
-            throw new Error((parsed.data?.error as string) || '对话出错')
-          } else if (parsed.type === 'aborted') {
-            // 后端主动取消，视为正常结束
-            doneEmitted = true
-            callbacks?.onDone?.({})
+          switch (parsed.type) {
+            case 'steps:init': {
+              const steps = (parsed.data?.steps as Array<Record<string, unknown>> | undefined) || []
+              useConversationStore.getState().setGenerationSteps(
+                steps.map((step) => ({
+                  stepId: String(step.stepId || ''),
+                  label: String(step.label || ''),
+                  description: String(step.description || ''),
+                  status: (step.status as 'pending' | 'running' | 'completed' | 'error') || 'pending',
+                  detail: typeof step.detail === 'string' ? step.detail : undefined,
+                  error: typeof step.error === 'string' ? step.error : undefined,
+                })),
+              )
+              break
+            }
+            case 'step:started': {
+              const conv = useConversationStore.getState()
+              const stepId = String(parsed.data?.stepId || '')
+              const existing = conv.generationSteps.find((item) => item.stepId === stepId)
+              if (!existing) {
+                conv.setGenerationSteps([
+                  ...conv.generationSteps,
+                  {
+                    stepId,
+                    label: String(parsed.data?.label || ''),
+                    description: String(parsed.data?.description || ''),
+                    status: 'running',
+                  },
+                ])
+              } else {
+                conv.updateGenerationStep(stepId, { status: 'running' })
+              }
+              break
+            }
+            case 'step:updated': {
+              useConversationStore.getState().upsertGenerationStep({
+                stepId: String(parsed.data?.stepId || ''),
+                label: String(parsed.data?.label || ''),
+                description: String(parsed.data?.description || ''),
+                status: (parsed.data?.status as 'pending' | 'running' | 'completed' | 'error') || 'running',
+                detail: typeof parsed.data?.detail === 'string' ? parsed.data.detail : undefined,
+                error: typeof parsed.data?.error === 'string' ? parsed.data.error : undefined,
+              })
+              break
+            }
+            case 'step:completed': {
+              const stepId = String(parsed.data?.stepId || '')
+              useConversationStore.getState().updateGenerationStep(stepId, {
+                status: (parsed.data?.status as string) === 'error' ? 'error' : 'completed',
+                detail: typeof parsed.data?.detail === 'string' ? parsed.data.detail : undefined,
+                error: typeof parsed.data?.error === 'string' ? parsed.data.error : undefined,
+              })
+              break
+            }
+            case 'activity': {
+              useConversationStore.getState().appendGenerationActivity({
+                title: (parsed.data?.title as string) || '处理中',
+                detail: (parsed.data?.detail as string) || '',
+                kind: ((parsed.data?.kind as string) || 'info') as 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat' | 'subagent' | 'tool',
+                stepId: (parsed.data?.stepId as string) || undefined,
+                timestamp: Number(parsed.data?.timestamp || Date.now()),
+              })
+              break
+            }
+            case 'heartbeat': {
+              const stepId = String(parsed.data?.stepId || '')
+              useConversationStore.getState().updateGenerationStep(stepId, {
+                detail: parsed.data?.message as string | undefined,
+                status: 'running',
+              })
+              break
+            }
+            case 'subagent:started': {
+              useConversationStore.getState().appendGenerationActivity({
+                title: `启动 ${parsed.data?.name || '子智能体'} 子智能体`,
+                detail: String(parsed.data?.task || ''),
+                kind: 'subagent',
+                timestamp: Date.now(),
+              })
+              break
+            }
+            case 'subagent:model_step': {
+              const toolCalls = (parsed.data?.toolCalls as string[]) || []
+              let detail = `第 ${parsed.data?.step || 0}/${parsed.data?.maxSteps || 0} 步`
+              if (toolCalls.length) detail += `，调用: ${toolCalls.join(', ')}`
+              useConversationStore.getState().appendGenerationActivity({
+                title: `${parsed.data?.name || '子智能体'} 分析中`,
+                detail,
+                kind: 'subagent',
+                timestamp: Date.now(),
+              })
+              break
+            }
+            case 'subagent:tool_started': {
+              useConversationStore.getState().appendGenerationActivity({
+                title: `${parsed.data?.name || '子智能体'} 调用 ${parsed.data?.tool || '工具'}`,
+                detail: '正在执行...',
+                kind: 'tool',
+                timestamp: Date.now(),
+              })
+              break
+            }
+            case 'subagent:tool_completed': {
+              const ok = Boolean(parsed.data?.ok)
+              useConversationStore.getState().appendGenerationActivity({
+                title: `${parsed.data?.tool || '工具'} ${ok ? '完成' : '失败'}`,
+                detail: String(parsed.data?.summary || ''),
+                kind: ok ? 'success' : 'error',
+                timestamp: Date.now(),
+              })
+              break
+            }
+            case 'subagent:completed': {
+              const ok = Boolean(parsed.data?.ok)
+              useConversationStore.getState().appendGenerationActivity({
+                title: `${parsed.data?.name || '子智能体'} 子智能体${ok ? '完成' : '失败'}`,
+                detail: `执行了 ${parsed.data?.toolCallCount || 0} 个工具，耗时 ${parsed.data?.durationMs || 0}ms`,
+                kind: ok ? 'success' : 'error',
+                timestamp: Date.now(),
+              })
+              break
+            }
+            case 'chunk': {
+              const text = (parsed.data?.text as string) || ''
+              if (text) callbacks?.onChunk?.(text)
+              break
+            }
+            case 'done': {
+              doneEmitted = true
+              callbacks?.onDone?.({
+                conversationId: parsed.data?.conversationId as string | undefined,
+                toolCalls: parsed.data?.toolCalls as AgentChatResult['toolCalls'],
+                citations: parsed.data?.citations as AgentChatResult['citations'],
+                workflowDiff: parsed.data?.workflowDiff as AgentChatResult['workflowDiff'],
+                workflow: parsed.data?.workflow as AgentChatResult['workflow'],
+              })
+              break
+            }
+            case 'error': {
+              throw new Error((parsed.data?.error as string) || '对话出错')
+            }
+            case 'aborted': {
+              doneEmitted = true
+              callbacks?.onDone?.({})
+              break
+            }
           }
         }
       }

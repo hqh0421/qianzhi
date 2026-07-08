@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import Field
 
-from app.schemas.agent_runtime import AgentRuntimeToolCall
+from app.schemas.agent_runtime import AgentCitation, AgentRuntimeToolCall
 from app.schemas.agent_session import AgentAttachmentSchema, AgentResourceRefSchema, AgentSurface
 from app.schemas.model import BaseSchema
 
@@ -32,6 +32,7 @@ class AgentChatResponse(BaseSchema):
     content: str
     status: str
     tool_calls: list[AgentRuntimeToolCall] = Field(default_factory=list, alias="toolCalls")
+    citations: list[AgentCitation] = Field(default_factory=list)
     workflow_diff: dict[str, Any] = Field(default_factory=dict, alias="workflowDiff")
     workflow: dict[str, Any] | None = None
     errors: list[str] = Field(default_factory=list)

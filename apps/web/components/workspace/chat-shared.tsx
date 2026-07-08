@@ -1,0 +1,393 @@
+'use client'
+
+import { useState } from 'react'
+import {
+  Activity,
+  AlertTriangle,
+  Bot,
+  Brain,
+  BookOpen,
+  Check,
+  Copy,
+  Cpu,
+  Dot,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Link,
+  Loader2,
+  Pencil,
+  Sparkles,
+  Workflow,
+  Wrench,
+  X,
+} from 'lucide-react'
+import { MarkdownRenderer } from '@/components/ui/markdown'
+import type { UploadedFile } from '@/hooks/use-file-upload'
+import type { WorkflowCopilotToolCall, WorkflowDiff } from '@/lib/workflows'
+import type { GenerationActivity, Message } from '@/stores/conversation'
+
+const ACTIVITY_ICONS: Record<GenerationActivity['kind'], typeof Sparkles> = {
+  start: Sparkles,
+  info: Dot,
+  analysis: Cpu,
+  success: Check,
+  error: AlertTriangle,
+  heartbeat: Activity,
+  subagent: Bot,
+  tool: Wrench,
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  edit_workflow: '编辑工作流',
+  get_workflow: '读取工作流',
+  list_nodes: '查看当前节点',
+  search_nodes: '查找相关节点',
+  get_workflow_run_options: '获取运行入口',
+  get_node_upstream_references: '获取上游引用',
+}
+
+function looksLikeRawJson(content: string) {
+  const value = content.trim()
+  return value.startsWith('{') || value.startsWith('```json') || value.includes('"action"') || value.includes('"params"')
+}
+
+function toolLabel(name: string) {
+  return TOOL_LABELS[name] || name
+}
+
+function toolTarget(call: WorkflowCopilotToolCall) {
+  const args = call.arguments || {}
+  const title = args.title || args.nodeTitle || args.nodeType || args.nodeId || args.query
+  return typeof title === 'string' && title ? title : ''
+}
+
+function toolStatus(call: WorkflowCopilotToolCall) {
+  if (call.result?.errors?.length) return call.result.errors[0]
+  if (call.result?.summary) return call.result.summary
+  if (call.result?.ok === false) return '执行失败'
+  return '已完成'
+}
+
+function diffLines(diff?: WorkflowDiff) {
+  if (!diff) return []
+  const lines: string[] = []
+  const added = diff.addedNodes || []
+  const updated = diff.updatedNodes || []
+  const removed = diff.removedNodeIds || []
+  const addedEdges = diff.addedEdges || []
+
+  if (added.length) lines.push(`新增 ${added.length} 个节点：${added.map((node) => node.title).join('、')}`)
+  if (updated.length) lines.push(`更新 ${updated.length} 个节点：${updated.map((item) => item.after.title).join('、')}`)
+  if (removed.length) lines.push(`删除 ${removed.length} 个节点`)
+  if (addedEdges.length) lines.push(`新增 ${addedEdges.length} 条连线`)
+  return lines
+}
+
+function buildAssistantSummary(message: Message) {
+  const lines = diffLines(message.workflowDiff)
+  if (lines.length > 0) return `已完成这次工作流调整：${lines.join('；')}。`
+  if (message.toolCalls?.length) return '已完成这次工作流检查，下面是执行过程。'
+  return message.content
+}
+
+type Citation = {
+  type?: string
+  title?: string
+  url?: string | null
+  documentId?: string | null
+  documentName?: string | null
+  snippet?: string
+  score?: number | null
+  toolName?: string
+  sourceIndex?: number
+}
+
+function getMessageCitations(message: Message): Citation[] {
+  const value = message.metadata?.citations
+  return Array.isArray(value) ? value.filter((item): item is Citation => Boolean(item && typeof item === 'object')) : []
+}
+
+function citationLabel(type?: string) {
+  if (type === 'web') return '网页'
+  if (type === 'knowledge') return '知识库'
+  if (type === 'file') return '文件'
+  return '来源'
+}
+
+function citationIcon(type?: string) {
+  if (type === 'knowledge') return BookOpen
+  if (type === 'file') return FileText
+  return Link
+}
+
+function CitationPanel({ citations }: { citations: Citation[] }) {
+  const [open, setOpen] = useState(false)
+  if (!citations.length) return null
+  return (
+    <div className="messageCitations">
+      <button type="button" className="citationToggle" onClick={() => setOpen((value) => !value)}>
+        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        查看来源 {citations.length}
+      </button>
+      {open ? (
+        <div className="citationList">
+          {citations.map((citation, index) => {
+            const Icon = citationIcon(citation.type)
+            const title = citation.title || citation.documentName || citation.url || `来源 ${index + 1}`
+            const isWebUrl = citation.url && /^https?:\/\//i.test(citation.url)
+            return (
+              <div className="citationItem" key={`${citation.type || 'source'}-${citation.url || citation.documentId || index}`}>
+                <div className="citationBadge">
+                  <Icon size={13} />
+                  <span>{citation.sourceIndex || index + 1}</span>
+                </div>
+                <div className="citationBody">
+                  <div className="citationMeta">
+                    <span>{citationLabel(citation.type)}</span>
+                    {typeof citation.score === 'number' ? <span>相关度 {citation.score.toFixed(2)}</span> : null}
+                  </div>
+                  {isWebUrl ? (
+                    <a className="citationTitle" href={citation.url || ''} target="_blank" rel="noreferrer">
+                      {title}
+                      <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    <div className="citationTitle">{title}</div>
+                  )}
+                  {citation.snippet ? <div className="citationSnippet">{citation.snippet}</div> : null}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
+  if (!toolCalls.length) return null
+  return (
+    <div className="copilotToolTimeline">
+      {toolCalls.map((call, index) => (
+        <div className={`copilotToolStep ${call.result?.ok === false ? 'toolStepError' : ''}`} key={`${call.name}-${index}`}>
+          <span className="toolStepIndex">{index + 1}</span>
+          <div className="toolStepBody">
+            <strong>{toolLabel(call.name)}</strong>
+            <span>{[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ActivityFeed({ activities, excludeLast }: { activities: GenerationActivity[]; excludeLast?: boolean }) {
+  if (!activities.length) return null
+  const visibleActivities = activities.filter((activity, index) => {
+    if (activity.kind !== 'heartbeat' && activity.title !== '持续处理中') return true
+    return !activities.slice(index + 1).some((item) => (
+      (item.kind === 'heartbeat' || item.title === '持续处理中') &&
+      (item.stepId || '') === (activity.stepId || '')
+    ))
+  })
+  const feedItems = excludeLast && visibleActivities.length > 1
+    ? visibleActivities.slice(0, -1)
+    : visibleActivities
+  return (
+    <div className="thinkingActivityList">
+      {feedItems.slice(-15).map((activity) => {
+        const Icon = ACTIVITY_ICONS[activity.kind] || Sparkles
+        return (
+          <div key={activity.id} className={`thinkingActivityItem kind-${activity.kind}`}>
+            <div className="thinkingActivityIcon">
+              <Icon size={14} />
+            </div>
+            <div className="thinkingActivityBody">
+              <div className="thinkingActivityTitle">{activity.title}</div>
+              <div className="thinkingActivityDetail">{activity.detail}</div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+export function AttachedFilesList({
+  files,
+  onRemove,
+}: {
+  files: UploadedFile[]
+  onRemove: (index: number) => void
+}) {
+  if (!files.length) return null
+  return (
+    <div className="attachedFilesList">
+      {files.map((file, index) => (
+        <div key={file.id} className="attachedFile">
+          <div className="attachedFileIcon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+              <polyline points="10 9 9 9 8 9" />
+            </svg>
+          </div>
+          <span className="attachedFileName" title={file.name}>{file.name}</span>
+          <button type="button" className="attachedFileRemove" onClick={() => onRemove(index)} title="移除">
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export function BasicMessageBubble({
+  message,
+  onEdit,
+}: {
+  message: Message
+  onEdit?: (messageId: string) => void
+}) {
+  const isUser = message.role === 'user'
+  const [copied, setCopied] = useState(false)
+  const citations = getMessageCitations(message)
+
+  function handleCopy() {
+    navigator.clipboard.writeText(message.content).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  return (
+    <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
+      {isUser ? (
+        <div className="chatMessageUserWrap">
+          <div className="chatMessageUserBubble">{message.content}</div>
+          <div className="chatMessageActions">
+            <button
+              type="button"
+              className="chatMessageActionBtn"
+              title="复制"
+              onClick={handleCopy}
+            >
+              {copied ? <Check size={12} /> : <Copy size={12} />}
+            </button>
+            <button
+              type="button"
+              className="chatMessageActionBtn"
+              title="编辑"
+              onClick={() => onEdit?.(message.id)}
+            >
+              <Pencil size={12} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="chatMessageAssistantText">
+          <MarkdownRenderer content={message.content} />
+          <CitationPanel citations={citations} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function WorkflowMessageBubble({ message }: { message: Message }) {
+  const isUser = message.role === 'user'
+  const toolCalls = message.toolCalls || []
+  const lines = diffLines(message.workflowDiff)
+  const shouldHideRawContent = !isUser && toolCalls.length > 0 && looksLikeRawJson(message.content)
+  const assistantContent = shouldHideRawContent ? buildAssistantSummary(message) : message.content
+
+  return (
+    <div className={`messageBubble ${isUser ? 'messageUser' : 'messageAssistant'}`}>
+      {isUser ? (
+        <div className="messageUserBubble">{message.content}</div>
+      ) : (
+        <div className="messageAssistantText">
+          <MarkdownRenderer content={assistantContent} />
+          <ToolTimeline toolCalls={toolCalls} />
+          {toolCalls.length > 0 || lines.length > 0 ? (
+            <div className="copilotChangeSummary">
+              {toolCalls.length > 0 ? (
+                <div className="copilotChangeLine">
+                  <Check size={13} />
+                  调用 {toolCalls.length} 个工作流工具
+                </div>
+              ) : null}
+              {lines.map((line) => (
+                <div className="copilotChangeLine" key={line}>
+                  <Workflow size={13} />
+                  {line}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function LiveGenerationMessage({
+  activities,
+}: {
+  activities: GenerationActivity[]
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const latestActivity = activities[activities.length - 1]
+  const currentLabel = latestActivity?.title || 'Thinking'
+  const currentDetail = latestActivity?.detail || '正在启动 Agent...'
+
+  return (
+    <div className="messageBubble messageAssistant liveGenerationMessage">
+      <div className="messageAssistantText">
+        <div
+          className="thinkingToggle"
+          onClick={() => setExpanded((v) => !v)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter') setExpanded((v) => !v) }}
+        >
+          <div className="thinkingBrain">
+            <Brain size={15} />
+          </div>
+          <div className="thinkingCopy">
+            <div className="thinkingTitle">
+              <span>Thinking</span>
+              <Loader2 className="spin" size={12} />
+              {activities.length > 0 && (
+                <span className="thinkingEventCount">
+                  {activities.length} events
+                </span>
+              )}
+            </div>
+            {!expanded && (
+              <div className="thinkingDetail">
+                <span>{currentLabel}</span>
+                {currentDetail && <span className="thinkingDetailSep">·</span>}
+                <span className="thinkingDetailText">{currentDetail}</span>
+              </div>
+            )}
+          </div>
+          <div className="thinkingToggleIcon">
+            {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </div>
+        </div>
+
+        {expanded && (
+          <div className="thinkingExpanded">
+            <ActivityFeed activities={activities} excludeLast />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

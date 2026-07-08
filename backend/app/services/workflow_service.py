@@ -463,6 +463,7 @@ async def save_workflow_db(session: AsyncSession, workflow: dict) -> dict:
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     workflow.setdefault("createdAt", now)
     workflow["updatedAt"] = now
+    enrich_workflow_metadata(workflow)
     repo = WorkflowRepository(session)
     await repo.upsert_definition(workflow)
     return workflow
@@ -644,6 +645,112 @@ def _infer_workflow_name(prompt: str) -> str:
     if len(text) > 20:
         text = text[:20].rsplit('，', 1)[0].rsplit(' ', 1)[0]
     return text + "工作流" if text else "智能工作流"
+
+_GENERIC_WORKFLOW_NAME_PREFIXES = (
+    "空白工作流",
+    "智能工作流",
+    "未命名工作流",
+)
+
+_NODE_TYPE_LABELS = {
+    "start": "接收输入",
+    "end": "返回结果",
+    "llm": "大模型处理",
+    "agent": "智能体处理",
+    "classifier": "意图分类",
+    "condition": "条件判断",
+    "loop": "循环处理",
+    "iteration": "迭代处理",
+    "template": "模板生成",
+    "code": "代码处理",
+    "api": "调用接口",
+    "webhook": "接收 Webhook",
+    "tool": "调用工具",
+    "search": "联网搜索",
+    "knowledge": "检索知识库",
+    "file": "处理文件",
+    "file-parser": "解析文件",
+    "notify": "发送通知",
+    "slack": "发送 Slack 消息",
+    "gmail": "发送邮件",
+    "wecom": "发送企业微信消息",
+    "discord": "发送 Discord 消息",
+}
+
+
+def _is_generic_workflow_name(name: str | None) -> bool:
+    value = (name or "").strip()
+    return not value or any(value == prefix or value.startswith(f"{prefix} ") for prefix in _GENERIC_WORKFLOW_NAME_PREFIXES)
+
+
+def _clean_label(value: object, fallback: str = "") -> str:
+    text = str(value or "").strip()
+    text = re.sub(r"\s+", " ", text)
+    return text[:24] if text else fallback
+
+
+def _node_label(node: dict) -> str:
+    node_type = str(node.get("type") or "")
+    title = _clean_label(node.get("title") or node.get("name"))
+    type_label = _NODE_TYPE_LABELS.get(node_type, node_type or "节点")
+    if title and title not in {"开始", "结束", node_type}:
+        return title
+    return type_label
+
+
+def _infer_workflow_name_from_graph(workflow: dict) -> str:
+    prompt = str(workflow.get("prompt") or "").strip()
+    if prompt:
+        return _infer_workflow_name(prompt)
+
+    core_nodes = [
+        node for node in workflow.get("nodes", [])
+        if str(node.get("type") or "") not in {"start", "end"}
+    ]
+    labels = [_node_label(node) for node in core_nodes[:2]]
+    if labels:
+        base = "与".join(labels)
+        return (base if base.endswith("工作流") else f"{base}工作流")[:200]
+    return "智能工作流"
+
+
+def infer_workflow_description(workflow: dict) -> str:
+    """Build a stable workflow purpose summary for future tool selection."""
+
+    nodes = workflow.get("nodes", []) or []
+    core_nodes = [
+        node for node in nodes
+        if str(node.get("type") or "") not in {"start", "end"}
+    ]
+    if not core_nodes:
+        prompt = _clean_label(workflow.get("prompt"), "用户输入")
+        return f"接收{prompt}，按工作流配置处理后返回结果。"
+
+    start_vars: list[str] = []
+    for node in nodes:
+        if str(node.get("type") or "") != "start":
+            continue
+        for item in (node.get("config") or {}).get("variables", []) or []:
+            if not isinstance(item, dict):
+                continue
+            label = _clean_label(item.get("label") or item.get("id"))
+            if label:
+                start_vars.append(label)
+
+    input_text = "、".join(start_vars[:3]) if start_vars else "用户输入"
+    steps = "、".join(_node_label(node) for node in core_nodes[:4])
+    if len(core_nodes) > 4:
+        steps += "等步骤"
+    return f"接收{input_text}，经过{steps}，输出处理结果。"[:200]
+
+
+def enrich_workflow_metadata(workflow: dict) -> dict:
+    """Apply deterministic name and description metadata before persistence."""
+
+    if _is_generic_workflow_name(workflow.get("name")):
+        workflow["name"] = _infer_workflow_name_from_graph(workflow)
+    workflow["description"] = infer_workflow_description(workflow)
+    return workflow
 
 
 def create_blank_workflow(prompt: str) -> dict:

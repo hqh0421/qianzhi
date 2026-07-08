@@ -72,13 +72,12 @@ const blocks: Record<string, BlockConfig> = {
         value: '',
         placeholder: '留空使用全局模型配置',
       },
-      { id: 'contextEnabled', title: '启用上下文', type: 'switch', value: false, helper: '开启后会把指定变量作为额外上下文传给模型。' },
       {
         id: 'contextVariable',
         title: '上下文变量',
         type: 'variable',
-        placeholder: '{{knowledge.documents}}',
-        condition: { field: 'contextEnabled', value: 'true' },
+        placeholder: '{{上游节点.output}}',
+        helper: '选择上游节点的输出作为额外上下文传给模型。支持 {{变量}} 引用多个上游节点。',
       },
       { id: 'visionEnabled', title: '启用视觉', type: 'switch', value: false },
       {

@@ -16,6 +16,7 @@ from app.services.agent_chat_handlers.common import (
     summarize_resource_refs,
 )
 from app.services.agent_session_service import resolve_agent_session
+from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services.workspace_agent.payload import (
     build_workspace_agent_mock_response,
     build_workspace_agent_system_prompt,
@@ -97,6 +98,7 @@ async def handle_workspace_agent_chat(
     )
     token_count = int((runtime_response.tokens or {}).get("total", 0))
     model_name = runtime_response.model
+    citations = [citation.model_dump(by_alias=True) for citation in (runtime_response.citations or [])]
     trace = log_agent_turn_end(
         branch,
         session_context.conversation.id,
@@ -111,6 +113,7 @@ async def handle_workspace_agent_chat(
             "toolCallCount": len(runtime_response.tool_calls or []),
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
+            "citations": citations,
         },
     )
 
@@ -130,6 +133,14 @@ async def handle_workspace_agent_chat(
             "contextMeta": context_meta,
         },
     )
+    await auto_title_after_first_turn(
+        session,
+        session_context.conversation,
+        session_context.repository,
+        user_prompt=request.prompt,
+        assistant_response=response_text,
+        model_config=model_config,
+    )
 
     return AgentChatResponse(
         surface=branch.surface,
@@ -139,6 +150,7 @@ async def handle_workspace_agent_chat(
         content=response_text,
         status=runtime_response.status,
         toolCalls=runtime_response.tool_calls,
+        citations=runtime_response.citations,
         workflowDiff={},
         workflow=None,
         errors=runtime_response.errors,

@@ -633,7 +633,16 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
             _field("query", "搜索查询", "textarea", placeholder="输入搜索关键词", required=True),
             _field("engines", "搜索引擎", "input", placeholder="如 baidu,sogou,bing（留空使用默认）"),
             _field("lang", "搜索语言", "select", default_value="zh", options=["zh", "en", "auto"]),
-            _field("maxResults", "返回条数", "number", default_value=10),
+            _field("recallMode", "召回模式", "select", default_value="auto", options=[
+                {"value": "auto", "label": "自动"},
+                {"value": "focused", "label": "聚焦"},
+                {"value": "balanced", "label": "均衡"},
+                {"value": "broad", "label": "广泛"},
+            ]),
+            _field("maxResults", "返回条数", "number", default_value=""),
+            _field("fetchPages", "读取网页正文", "boolean", default_value=True),
+            _field("fetchMaxResults", "读取前 N 个结果", "number", default_value=3),
+            _field("fetchMaxChars", "每页正文字符上限", "number", default_value=12000),
             _field("timeRange", "时间范围", "select", default_value="", options=[
                 {"value": "", "label": "不限"},
                 {"value": "day", "label": "一天内"},

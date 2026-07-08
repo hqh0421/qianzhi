@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
+from app.schemas.agent_runtime import AgentCitation
 from app.schemas.knowledge import RetrieveRequest
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
@@ -18,6 +19,7 @@ from app.services.agent_chat_handlers.common import (
     summarize_resource_refs,
 )
 from app.services.agent_session_service import resolve_agent_session
+from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services.knowledge_service import KnowledgeService
 
 KNOWLEDGE_HISTORY_LIMIT = 16
@@ -81,6 +83,7 @@ async def handle_knowledge_agent_chat(
         model_config=model_config,
         mock_text=_build_mock_knowledge_response(request.prompt, knowledge_context),
     )
+    citations = _build_knowledge_citations(knowledge_context)
     trace = log_agent_turn_end(
         branch,
         session_context.conversation.id,
@@ -107,7 +110,16 @@ async def handle_knowledge_agent_chat(
             "attachments": attachment_summary,
             "resourceRefs": resource_summary,
             "knowledgeContext": knowledge_context,
+            "citations": [citation.model_dump(by_alias=True) for citation in citations],
         },
+    )
+    await auto_title_after_first_turn(
+        session,
+        session_context.conversation,
+        session_context.repository,
+        user_prompt=request.prompt,
+        assistant_response=response_text,
+        model_config=model_config,
     )
 
     return AgentChatResponse(
@@ -118,10 +130,39 @@ async def handle_knowledge_agent_chat(
         content=response_text,
         status="succeeded",
         toolCalls=[],
+        citations=citations,
         workflowDiff={},
         workflow=None,
         errors=[],
     )
+
+
+def _build_knowledge_citations(knowledge_context: list[dict[str, Any]]) -> list[AgentCitation]:
+    citations: list[AgentCitation] = []
+    seen: set[tuple[str, str]] = set()
+    for item in knowledge_context:
+        kb_id = str(item.get("knowledgeBaseId") or "")
+        for hit in item.get("hits", [])[:8]:
+            document_id = str(hit.get("documentId") or "")
+            document_name = str(hit.get("documentName") or "知识库文档")
+            key = (kb_id, document_id or document_name)
+            if key in seen:
+                continue
+            seen.add(key)
+            citations.append(
+                AgentCitation(
+                    type="knowledge",
+                    title=document_name,
+                    url=f"knowledge://{kb_id}/{document_id}" if kb_id or document_id else None,
+                    documentId=document_id,
+                    documentName=document_name,
+                    snippet=str(hit.get("content") or "")[:260],
+                    score=hit.get("score"),
+                    toolName="knowledge_agent",
+                    sourceIndex=len(citations) + 1,
+                )
+            )
+    return citations
 
 
 async def _resolve_knowledge_context(workspace_id: str, request: AgentChatRequest) -> list[dict[str, Any]]:

@@ -7,9 +7,8 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, Loader2, Mic, Paperclip, Plus, Slash, X } from 'lucide-react'
-import { useConversationStore, type Message } from '@/stores/conversation'
-import { MarkdownRenderer } from '@/components/ui/markdown'
-import { LiveGenerationMessage } from '@/components/workspace/copilot-panel'
+import { useConversationStore } from '@/stores/conversation'
+import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
 import { ResourcePalette } from '@/components/workspace/resource-palette'
 import type { WorkflowDefinition } from '@/lib/workflows'
@@ -30,41 +29,6 @@ const suggestedActions = [
   { icon: '⏰', label: '改成工作日 9 点运行' },
   { icon: '', label: '把结果写入客户表' },
 ]
-
-function MessageBubble({ message }: { message: Message }) {
-  const isUser = message.role === 'user'
-  return (
-    <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
-      {isUser ? (
-        <div className="chatMessageUserBubble">{message.content}</div>
-      ) : (
-        <div className="chatMessageAssistantText">
-          <MarkdownRenderer content={message.content} />
-        </div>
-      )}
-    </div>
-  )
-}
-
-function AttachedFile({ file, onRemove }: { file: UploadedFile; onRemove: () => void }) {
-  return (
-    <div className="attachedFile">
-      <div className="attachedFileIcon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="16" y1="13" x2="8" y2="13" />
-          <line x1="16" y1="17" x2="8" y2="17" />
-          <polyline points="10 9 9 9 8 9" />
-        </svg>
-      </div>
-      <span className="attachedFileName" title={file.name}>{file.name}</span>
-      <button type="button" className="attachedFileRemove" onClick={onRemove} title="移除">
-        <X size={12} />
-      </button>
-    </div>
-  )
-}
 
 export function ChatView({
   onSend,
@@ -87,6 +51,7 @@ export function ChatView({
   const storeGenerating = useConversationStore((s) => s.isGenerating)
   const generationSteps = useConversationStore((s) => s.generationSteps)
   const generationActivities = useConversationStore((s) => s.generationActivities)
+  const editUserMessage = useConversationStore((s) => s.editUserMessage)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
@@ -119,6 +84,18 @@ export function ChatView({
   function handleSuggestionClick(label: string) {
     if (generating) return
     onSend(label)
+  }
+
+  function handleEditMessage(messageId: string) {
+    if (generating) return
+    const content = editUserMessage(messageId)
+    if (content && inputRef.current) {
+      inputRef.current.value = content
+      inputRef.current.focus()
+      // 自适应高度
+      inputRef.current.style.height = 'auto'
+      inputRef.current.style.height = `${inputRef.current.scrollHeight}px`
+    }
   }
 
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -159,7 +136,7 @@ export function ChatView({
       {hasMessages && (
         <div className="chatMessages">
           {orderedMessages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} />
+            <BasicMessageBubble key={msg.id} message={msg} onEdit={handleEditMessage} />
           ))}
           {generating && (
             generationSteps.length > 0 || generationActivities.length > 0 ? (
@@ -202,13 +179,7 @@ export function ChatView({
         </div>
 
         {/* 附件列表 */}
-        {attachedFiles.length > 0 && (
-          <div className="attachedFilesList">
-            {attachedFiles.map((file, index) => (
-              <AttachedFile key={file.id} file={file} onRemove={() => removeAttachedFile(index)} />
-            ))}
-          </div>
-        )}
+        <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
 
         <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
           <textarea

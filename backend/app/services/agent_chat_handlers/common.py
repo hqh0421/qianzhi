@@ -1,4 +1,4 @@
-﻿"""Shared helpers for generic agent chat handlers."""
+"""Shared helpers for generic agent chat handlers."""
 
 from __future__ import annotations
 
@@ -13,16 +13,37 @@ from app.services.agent_branch_resolver import AgentBranch
 
 logger = get_logger("service.agent_chat.common")
 
+FALLBACK_HISTORY_PREFIXES = (
+    "Agent executed tools:",
+    "Agent run completed.",
+    "Agent run failed:",
+)
+
+
+def is_low_value_assistant_history(content: str) -> bool:
+    """Return True for runtime fallback text that should not pollute later turns."""
+
+    text = (content or "").strip()
+    if not text:
+        return False
+    return any(text.startswith(prefix) for prefix in FALLBACK_HISTORY_PREFIXES)
+
 
 def build_history_messages(rows) -> list[AgentRuntimeMessage]:
     messages: list[AgentRuntimeMessage] = []
+    dropped_fallbacks = 0
     for row in rows:
         if row.role not in {"user", "assistant", "system"}:
             continue
         content = (row.content or "").strip()
         if not content:
             continue
+        if row.role == "assistant" and is_low_value_assistant_history(content):
+            dropped_fallbacks += 1
+            continue
         messages.append(AgentRuntimeMessage(role=row.role, content=content))
+    if dropped_fallbacks:
+        logger.info("Dropped low-value assistant fallback history messages: count=%d", dropped_fallbacks)
     return messages
 
 

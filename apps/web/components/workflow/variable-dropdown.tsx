@@ -9,6 +9,7 @@
 import { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { getBlock } from '@/blocks/registry'
+import { getAncestorNodeIds } from './graph-utils'
 
 interface VariableOption {
   nodeId: string
@@ -43,17 +44,15 @@ const SYSTEM_VARIABLES: VariableOption[] = [
   { nodeId: 'sys', nodeName: 'sys', nodeType: 'system', outputId: 'conversation_id', outputTitle: 'conversation_id', type: 'String', group: 'system' },
 ]
 
-// 输入变量图标颜色
+// 分组颜色
 const GROUP_COLORS: Record<string, string> = {
-  input: '#3b82f6',
   system: '#8b5cf6',
   upstream: '#10b981',
 }
 
 const GROUP_LABELS: Record<string, string> = {
-  input: '用户输入',
-  system: 'SYSTEM',
   upstream: '上游节点',
+  system: 'SYSTEM',
 }
 
 const TYPE_COLORS: Record<string, string> = {
@@ -76,42 +75,9 @@ export function VariableDropdown({ open, onClose, onSelect, filter = '' }: Varia
   const options = useMemo(() => {
     const result: VariableOption[] = []
 
-    // 1. 开始节点的输入变量（用户输入）
-    const startNode = nodes.find((n) => {
-      const data = n.data as { blockType?: string }
-      return data.blockType === 'start'
-    })
-    if (startNode) {
-      const data = startNode.data as { subBlockValues?: Record<string, unknown> }
-      const variables = Array.isArray(data.subBlockValues?.variables)
-        ? (data.subBlockValues?.variables as StarterVariable[])
-        : []
-      for (const v of variables) {
-        if (v?.id) {
-          result.push({
-            nodeId: startNode.id,
-            nodeName: '用户输入',
-            nodeType: 'start',
-            outputId: String(v.id),
-            outputTitle: v.label || String(v.id),
-            type: v.type || 'String',
-            group: 'input',
-          })
-        }
-      }
-    }
-
-    // 2. 系统变量
-    result.push(...SYSTEM_VARIABLES)
-
-    // 3. 上游节点输出
+    // 1. 上游节点输出（整条 DAG 链路，start 节点的用户输入变量也包含在内）
     if (selectedNodeId) {
-      const upstreamIds = new Set<string>()
-      for (const edge of edges) {
-        if (edge.target === selectedNodeId) {
-          upstreamIds.add(edge.source)
-        }
-      }
+      const upstreamIds = new Set(getAncestorNodeIds(selectedNodeId, edges))
       for (const node of nodes) {
         if (!upstreamIds.has(node.id)) continue
         const data = node.data as {
@@ -156,6 +122,9 @@ export function VariableDropdown({ open, onClose, onSelect, filter = '' }: Varia
         }
       }
     }
+
+    // 2. 系统变量
+    result.push(...SYSTEM_VARIABLES)
 
     return result
   }, [nodes, edges, selectedNodeId])
@@ -240,7 +209,7 @@ export function VariableDropdown({ open, onClose, onSelect, filter = '' }: Varia
                 type="button"
               >
                 <span className="varDropdownItemIcon" style={{ color: GROUP_COLORS[group] }}>
-                  {opt.group === 'input' ? 'x' : opt.group === 'system' ? 'S' : '→'}
+                  {opt.group === 'system' ? 'S' : '→'}
                 </span>
                 <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
                   <span className="varDropdownItemName">{opt.outputTitle}</span>

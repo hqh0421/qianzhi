@@ -44,6 +44,17 @@ export interface AgentChatResult {
   content: string
   status: string
   toolCalls?: Array<{ name: string; arguments?: Record<string, unknown>; result?: Record<string, unknown> }>
+  citations?: Array<{
+    type: string
+    title: string
+    url?: string | null
+    documentId?: string | null
+    documentName?: string | null
+    snippet?: string
+    score?: number | null
+    toolName?: string
+    sourceIndex?: number
+  }>
   workflowDiff?: Record<string, unknown>
   workflow?: Record<string, unknown> | null
   errors?: string[]

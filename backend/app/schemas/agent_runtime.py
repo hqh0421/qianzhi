@@ -58,11 +58,24 @@ class AgentRuntimeToolCall(BaseSchema):
     result: dict[str, Any] = Field(default_factory=dict)
 
 
+class AgentCitation(BaseSchema):
+    type: str = "tool"
+    title: str = ""
+    url: str | None = None
+    document_id: str | None = Field(default=None, alias="documentId")
+    document_name: str | None = Field(default=None, alias="documentName")
+    snippet: str = ""
+    score: float | None = None
+    tool_name: str = Field(default="", alias="toolName")
+    source_index: int = Field(default=0, alias="sourceIndex")
+
+
 class AgentRuntimeRunResponse(BaseSchema):
     content: str
     status: str
     model: str
     tokens: dict[str, int]
     tool_calls: list[AgentRuntimeToolCall] = Field(default_factory=list, alias="toolCalls")
+    citations: list[AgentCitation] = Field(default_factory=list)
     structured: dict[str, Any] = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list)

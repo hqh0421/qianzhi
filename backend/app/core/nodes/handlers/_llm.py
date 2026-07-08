@@ -100,18 +100,17 @@ class LlmNodeHandler(BaseNodeHandler):
         return messages
 
     def _resolve_context_text(self, config, context):
-        context_config = config.get("context") if isinstance(config.get("context"), dict) else {}
-        enabled = self._truthy(config.get("contextEnabled") or context_config.get("enabled"))
-        if not enabled:
-            return ""
-        selector = config.get("contextVariable") or context_config.get("variable_selector") or ""
+        """解析上下文变量。只要 contextVariable 非空就启用，不再依赖 contextEnabled 开关。"""
+        selector = config.get("contextVariable") or ""
         if isinstance(selector, list):
             selector = ".".join(str(item) for item in selector if item)
+        if not selector or not selector.strip():
+            return ""
         return render_template(str(selector), context.user_input, context.step_outputs, context.variables).strip()
 
     def _context_snapshot(self, config):
-        context_config = config.get("context") if isinstance(config.get("context"), dict) else {}
-        return {"enabled": self._truthy(config.get("contextEnabled") or context_config.get("enabled")), "variable": config.get("contextVariable") or context_config.get("variable_selector")}
+        selector = config.get("contextVariable") or ""
+        return {"enabled": bool(selector and selector.strip()), "variable": selector}
 
     async def _resolve_runtime_model_config(self, config, context):
         raw_model = config.get("model")

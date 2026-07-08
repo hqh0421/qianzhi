@@ -120,12 +120,6 @@ class GetNodeUpstreamReferencesInput(BaseSchema):
     node_ids: list[str] = Field(default_factory=list, alias="nodeIds")
 
 
-class RenameWorkflowInput(BaseSchema):
-    workflow_id: str = Field(description="要重命名的工作流 ID")
-    name: str = Field(description="新的工作流名称，20 字以内", max_length=200)
-    description: str = Field(description="工作流描述，概括输入、核心处理和输出，50 字以内", max_length=2000)
-
-
 # ── Executors ──────────────────────────────────────────────────
 
 
@@ -305,32 +299,6 @@ async def _get_node_upstream_references(payload: dict[str, Any], session: AsyncS
     )
 
 
-async def _rename_workflow(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
-    workflow = await _load_workflow(session, payload["workflow_id"])
-    new_name = payload["name"].strip()
-    if not new_name:
-        return AgentToolExecutionResult(ok=False, summary="名称不能为空")
-    if len(new_name) > 200:
-        return AgentToolExecutionResult(ok=False, summary="名称不能超过 200 个字符")
-
-    old_name = workflow.get("name", "")
-    workflow["name"] = new_name
-    workflow["description"] = payload.get("description", "")
-
-    if session:
-        await workflow_service.save_workflow_db(session, workflow)
-
-    return AgentToolExecutionResult(
-        ok=True,
-        summary=f"已将工作流名称从「{old_name}」修改为「{new_name}」",
-        data={
-            "workflowId": workflow["id"],
-            "name": new_name,
-            "description": workflow.get("description", ""),
-        },
-    )
-
-
 # ── Registration ───────────────────────────────────────────────
 
 
@@ -393,15 +361,5 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
             category="workflow",
             input_model=GetNodeUpstreamReferencesInput,
             executor=_get_node_upstream_references,
-        )
-    )
-    registry.register(
-        AgentToolDefinition(
-            name="rename_workflow",
-            title="重命名工作流",
-            description="修改工作流的名称和描述。仅在首次生成工作流时调用一次，后续微调不应重复调用。",
-            category="workflow",
-            input_model=RenameWorkflowInput,
-            executor=_rename_workflow,
         )
     )

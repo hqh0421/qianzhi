@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-07-06
+更新时间：2026-07-07
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -69,6 +69,12 @@
 
 - **Agent 注册 API**：`lib/agent-registry.ts`，WorkspaceSkill / WorkspaceMcpServer / WorkspaceMcpTool 的 TypeScript 接口和 CRUD 调用
 
+#### 对话消息区共享层首轮收敛
+
+- **共享消息组件**：`components/workspace/chat-shared.tsx`，已抽出 `LiveGenerationMessage`、基础消息气泡、工作流消息气泡、附件列表
+- **新对话页接入共享层**：`components/workspace/chat-view.tsx` 已改为复用共享消息组件，不再直接依赖 `copilot-panel.tsx` 内部实现
+- **工作流助手页接入共享层**：`components/workspace/copilot-panel.tsx` 已改为复用共享消息组件，消息渲染和附件列表不再各自维护
+
 #### 节点配置面板
 
 - **NodePanel 大幅扩展**：Agent 节点补齐 skill-selector、工具参数面板、executionMode、多记忆模式条件显隐
@@ -105,7 +111,7 @@
 - 工作流编辑区、条件分支、运行日志、trace 首版体验已具备试用条件
 - “新对话页”和“助手页”样式已开始收敛，但还不是完全同一套组件抽象
 - workspace chat 已接到通用 agent stream 和历史会话链路，资源链路与 agent trace 仍需继续收口
-- 当前流式体验是前端可见的 chunk 流，后端 provider token 级真实流式仍待补齐
+- 当前新对话页已可消费 `steps:init`、`step:*`、`activity`、`heartbeat`、`subagent:*`、`chunk`、`done` 事件，并复用 `ChatView` 的实时步骤/活动 UI；后端 provider token 级真实流式仍待补齐
 
 ### 当前最需要补的 P0
 
@@ -382,7 +388,7 @@
 | FP-13 | 插件配置页 | 部分完成 | 有节点外观，需专属配置表单 |
 | FP-14 | 用户认证 | 未完成 | 登录/注册 + 多租户隔离 |
 | FP-15 | UI 组件库 | 未完成 | Button/Input/Select/Dropdown 统一组件 |
-| FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 生成流已支持 step/activity/chunk；后续仍可补更细粒度 tool trace |
+| FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 生成流与新对话 Agent Chat Stream 都已支持 step/activity/subagent/chunk；后续仍可补 provider token 级流和更细粒度 trace |
 | FP-17 | 文件夹管理 | 未完成 | 工作流组织层级 |
 | FP-18 | 搜索面板 | 未完成 | Cmd+K 全局搜索 |
 | FP-27 | 文件系统 | 未完成 | 文件上传组件 + 文件管理页面 + UserFile 对象在节点间传递 + 文件工具配置面板 |

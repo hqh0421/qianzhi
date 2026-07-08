@@ -14,10 +14,13 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Awaitable, Callable
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.agent.abort import AbortSignal
 from app.core.agent.subagent_tooling import (
     SUBAGENT_DISCOVERY_TOOL_NAMES,
@@ -154,7 +157,7 @@ async def run_subagent(
     })
 
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": definition.system_prompt},
+        {"role": "system", "content": definition.system_prompt + f"\n\n当前时间：{datetime.now(ZoneInfo(settings.app_timezone)).strftime('%Y-%m-%d %H:%M:%S')}（{settings.app_timezone}）"},
         {"role": "user", "content": task},
     ]
 

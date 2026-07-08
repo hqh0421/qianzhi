@@ -8,8 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.abort import AbortSignal
 from app.core.agent.runtime import AgentRuntime
+from app.libs.logging import get_logger
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeRunResponse
+from app.services.workspace_agent.step_budget import resolve_workspace_agent_max_steps
 from app.services.workspace_agent.tool_policy import build_workspace_agent_tool_configs
+
+logger = get_logger("service.workspace_agent.runtime")
 
 
 async def run_workspace_agent_runtime(
@@ -25,6 +29,13 @@ async def run_workspace_agent_runtime(
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
 ) -> AgentRuntimeRunResponse:
+    effective_max_steps = resolve_workspace_agent_max_steps(user_message, max_steps)
+    if effective_max_steps != max_steps:
+        logger.info(
+            "Workspace agent maxSteps adjusted: requested=%d effective=%d",
+            max_steps,
+            effective_max_steps,
+        )
     runtime_request = AgentRuntimeRunRequest(
         workspaceId=workspace_id,
         conversationId=conversation_id,
@@ -34,7 +45,8 @@ async def run_workspace_agent_runtime(
             AgentRuntimeMessage(role="user", content=user_message),
         ],
         tools=build_workspace_agent_tool_configs(),
-        maxSteps=max_steps,
+        maxSteps=effective_max_steps,
+        executionMode="react",
     )
     return await AgentRuntime().run(
         runtime_request,

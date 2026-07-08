@@ -6,7 +6,7 @@ import asyncio
 import json
 import random
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 import httpx
 from anthropic import AsyncAnthropic
@@ -319,6 +319,80 @@ class OpenAICompatibleProvider:
             })
         return tool_calls
 
+    async def chat_completion_stream(
+        self,
+        model: str,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.7,
+        max_tokens: int = 80000,
+        tools: Optional[List[Dict]] = None,
+        response_format: Optional[Dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
+        verbosity: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        previous_interaction_id: Optional[str] = None,
+    ) -> AsyncIterator[str]:
+        """流式调用模型，逐 token yield 文本片段。"""
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_completion_tokens": max_tokens,
+            "stream": True,
+        }
+        advanced_fields = {
+            "response_format": response_format,
+            "reasoning_effort": reasoning_effort,
+            "verbosity": verbosity,
+            "thinking": {"type": "enabled", "level": thinking_level} if thinking_level else None,
+            "previous_response_id": previous_interaction_id,
+        }
+        payload.update({key: value for key, value in advanced_fields.items() if value is not None})
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+
+        if self.is_full_url:
+            async for chunk in self._stream_full_url(payload):
+                yield chunk
+            return
+
+        try:
+            stream = await self.client.chat.completions.create(**payload)
+            async for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                if delta and delta.content:
+                    yield delta.content
+        except Exception as exc:
+            logger.warning("OpenAI stream error: model=%s error=%s", model, str(exc)[:300])
+            raise
+
+    async def _stream_full_url(self, payload: dict[str, Any]) -> AsyncIterator[str]:
+        """full_url 模式的流式请求。"""
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        async with _build_http_client() as client:
+            async with client.stream("POST", self.base_url, json=payload, headers=headers) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    raw = line[6:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        obj = json.loads(raw)
+                        delta = obj.get("choices", [{}])[0].get("delta", {})
+                        content = delta.get("content")
+                        if content:
+                            yield content
+                    except (json.JSONDecodeError, IndexError, KeyError):
+                        continue
+
 
 class AnthropicProvider:
     """Anthropic official SDK provider."""
@@ -470,6 +544,85 @@ class AnthropicProvider:
             response = await client.post(self.base_url, json=payload, headers=headers)
             response.raise_for_status()
             return response.json()
+
+    async def chat_completion_stream(
+        self,
+        model: str,
+        messages: List[Dict[str, str]],
+        temperature: float = 0.7,
+        max_tokens: int = 80000,
+        tools: Optional[List[Dict]] = None,
+        response_format: Optional[Dict[str, Any]] = None,
+        reasoning_effort: Optional[str] = None,
+        verbosity: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        previous_interaction_id: Optional[str] = None,
+    ) -> AsyncIterator[str]:
+        """流式调用 Anthropic 模型，逐 token yield 文本片段。"""
+        system_messages = [m.get("content", "") for m in messages if m.get("role") == "system"]
+        anthropic_messages = [
+            {"role": m["role"], "content": m.get("content", "")}
+            for m in messages
+            if m.get("role") in ("user", "assistant")
+        ]
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": anthropic_messages or [{"role": "user", "content": "Hello"}],
+            "system": "\n".join(system_messages),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if thinking_level:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": max(1024, min(max_tokens // 2, 8192))}
+        if tools:
+            payload["tools"] = [
+                {
+                    "name": tool["function"]["name"],
+                    "description": tool["function"].get("description", ""),
+                    "input_schema": tool["function"].get("parameters", {"type": "object", "properties": {}}),
+                }
+                for tool in tools
+            ]
+
+        if self.is_full_url:
+            async for chunk in self._stream_full_url_anthropic(payload):
+                yield chunk
+            return
+
+        try:
+            async with self.client.messages.stream(**payload) as stream:
+                async for text in stream.text_stream:
+                    yield text
+        except Exception as exc:
+            logger.warning("Anthropic stream error: model=%s error=%s", model, str(exc)[:300])
+            raise
+
+    async def _stream_full_url_anthropic(self, payload: dict[str, Any]) -> AsyncIterator[str]:
+        """full_url 模式的 Anthropic 流式请求。"""
+        headers = {
+            "x-api-key": self.api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        }
+        payload["stream"] = True
+        async with _build_http_client() as client:
+            async with client.stream("POST", self.base_url, json=payload, headers=headers) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    raw = line[6:].strip()
+                    if not raw:
+                        continue
+                    try:
+                        obj = json.loads(raw)
+                        if obj.get("type") == "content_block_delta":
+                            delta = obj.get("delta", {})
+                            text = delta.get("text", "")
+                            if text:
+                                yield text
+                    except (json.JSONDecodeError, KeyError):
+                        continue
 
 
 def create_provider(provider_id: str, base_url: str, api_key: str, is_full_url: bool = False):

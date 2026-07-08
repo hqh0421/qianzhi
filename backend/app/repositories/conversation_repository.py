@@ -173,6 +173,30 @@ class ConversationRepository:
         logger.info("Conversation message added: id=%s conversation=%s role=%s", row.id, conversation.id, role)
         return row
 
+    async def update_metadata(
+        self,
+        conversation: Conversation,
+        *,
+        title: str | None = None,
+        summary: str | None = None,
+        memory: dict | None = None,
+    ) -> Conversation:
+        await self._ensure_schema()
+        if title is not None:
+            conversation.title = title[:200]
+        if summary is not None:
+            conversation.summary = summary
+        if memory is not None:
+            conversation.memory = memory
+        self._session.add(conversation)
+        await self._session.flush()
+        await self._session.execute(
+            text("UPDATE conversations SET updated_at = NOW() WHERE id = :conversation_id"),
+            {"conversation_id": conversation.id},
+        )
+        logger.info("Conversation metadata updated: id=%s title=%s", conversation.id, title or conversation.title)
+        return conversation
+
     async def list_messages(self, conversation_id: str, limit: int = 50) -> list[ConversationMessage]:
         await self._ensure_schema()
         result = await self._session.execute(

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tools.file.parser import parse_file
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
+from app.schemas.agent_runtime import AgentCitation
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
     build_history_messages,
@@ -18,6 +19,7 @@ from app.services.agent_chat_handlers.common import (
     summarize_resource_refs,
 )
 from app.services.agent_session_service import resolve_agent_session
+from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services.object_storage_service import ObjectStorageService
 
 FILE_HISTORY_LIMIT = 12
@@ -81,6 +83,7 @@ async def handle_file_agent_chat(
         model_config=model_config,
         mock_text=_build_mock_file_response(request.prompt, parsed_files),
     )
+    citations = _build_file_citations(parsed_files)
     trace = log_agent_turn_end(
         branch,
         session_context.conversation.id,
@@ -108,7 +111,16 @@ async def handle_file_agent_chat(
             "attachments": attachment_summary,
             "resourceRefs": resource_summary,
             "parsedFiles": parsed_files,
+            "citations": [citation.model_dump(by_alias=True) for citation in citations],
         },
+    )
+    await auto_title_after_first_turn(
+        session,
+        session_context.conversation,
+        session_context.repository,
+        user_prompt=request.prompt,
+        assistant_response=response_text,
+        model_config=model_config,
     )
 
     return AgentChatResponse(
@@ -119,10 +131,28 @@ async def handle_file_agent_chat(
         content=response_text,
         status="succeeded",
         toolCalls=[],
+        citations=citations,
         workflowDiff={},
         workflow=None,
         errors=[],
     )
+
+
+def _build_file_citations(parsed_files: list[dict[str, Any]]) -> list[AgentCitation]:
+    citations: list[AgentCitation] = []
+    for item in parsed_files[:8]:
+        name = str(item.get("name") or "附件")
+        citations.append(
+            AgentCitation(
+                type="file",
+                title=name,
+                documentName=name,
+                snippet=str(item.get("content") or "")[:260],
+                toolName="file_agent",
+                sourceIndex=len(citations) + 1,
+            )
+        )
+    return citations
 
 
 async def _parse_attachments(attachments: list[Any]) -> list[dict[str, Any]]:

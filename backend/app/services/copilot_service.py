@@ -28,6 +28,7 @@ from app.services.copilot.supervision_service import (
     merge_workflow_diffs,
     supervise_workflow_copilot_edit,
 )
+from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services import workflow_service
 
 
@@ -142,13 +143,6 @@ async def edit_workflow_with_copilot(
     runtime_errors.extend(supervision["errors"])
     updated_workflow = await workflow_service.get_workflow_db(session, workflow_id)
 
-    # 如果工作流名称是通用名称，根据用户 prompt 更新为有意义的名称（含带编号的变体如"空白工作流 3"）
-    _wf_name = updated_workflow.get("name", "") if updated_workflow else ""
-    if _wf_name in ("空白工作流", "智能工作流", "未命名工作流") or _wf_name.startswith(("空白工作流 ", "智能工作流 ", "未命名工作流 ")):
-        new_name = workflow_service._infer_workflow_name(request.prompt)
-        updated_workflow["name"] = new_name
-        await workflow_service.save_workflow_db(session, updated_workflow)
-
     logger.info(
         "Workflow copilot request finished: workflow=%s conversation=%s status=%s toolCalls=%d errors=%d workflowDiff=%s response=%s",
         workflow_id,
@@ -178,6 +172,14 @@ async def edit_workflow_with_copilot(
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
         },
+    )
+    await auto_title_after_first_turn(
+        session,
+        session_context.conversation,
+        session_context.repository,
+        user_prompt=request.prompt,
+        assistant_response=content,
+        model_config=model_config,
     )
 
     return WorkflowCopilotEditResponse(

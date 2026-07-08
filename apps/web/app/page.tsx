@@ -841,6 +841,7 @@ export default function HomePage() {
         conversation.updateLastAssistantMessage(streamedText || '回复为空', {
           toolCalls: meta?.toolCalls as any,
           workflowDiff: meta?.workflowDiff as any,
+          metadata: { citations: meta?.citations || [] },
         })
         if (meta?.workflow) {
           const wf = meta.workflow as unknown as WorkflowDefinition

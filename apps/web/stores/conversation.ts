@@ -49,6 +49,7 @@ interface ConversationStore {
   addUserMessage: (content: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
   updateLastAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
+  editUserMessage: (messageId: string) => string | null
   setWorkflowContext: (workflowId: string | null, conversationId?: string | null) => void
   replaceMessages: (messages: Message[]) => void
   setGenerating: (v: boolean) => void
@@ -118,6 +119,16 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       }
       set({ messages: [...messages, msg] })
     }
+  },
+
+  editUserMessage: (messageId) => {
+    const messages = get().messages
+    const idx = messages.findIndex((m) => m.id === messageId)
+    if (idx < 0) return null
+    const content = messages[idx].content
+    // 移除该消息及之后的所有消息（编辑后重新发送）
+    set({ messages: messages.slice(0, idx) })
+    return content
   },
 
   setWorkflowContext: (workflowId, conversationId) => {
