@@ -169,7 +169,7 @@ export default function QueryStatisticsPage() {
                     <div className="kdStatCard">
                       <div>
                         <div className="kdStatCardLabel">数据源数</div>
-                        <div className="kdStatCardValue">{Object.keys(stats.queries_by_source).length}</div>
+                        <div className="kdStatCardValue">{Object.keys(stats.queries_by_source ?? {}).length}</div>
                       </div>
                       <div className="kdStatCardRight" style={{ background: '#f0fdf4' }}>
                         <Eye size={18} style={{ color: '#16a34a' }} />
@@ -203,7 +203,7 @@ export default function QueryStatisticsPage() {
                       <div className="kdStatPanelTitle">
                         <PieChart size={16} /> 来源分布
                       </div>
-                      {Object.keys(stats.queries_by_source).length === 0 ? (
+                      {Object.keys(stats.queries_by_source ?? {}).length === 0 ? (
                         <div className="kdStatEmpty">暂无数据</div>
                       ) : (
                         <div className="kdSourceList">
