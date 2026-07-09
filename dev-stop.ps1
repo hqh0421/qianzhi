@@ -57,7 +57,7 @@ Get-Process powershell -ErrorAction SilentlyContinue | Where-Object {
 }
 
 # 5. Stop Docker services
-Write-Host "Stopping Docker services (db, redis, minio, searxng, sandbox)..."
+Write-Host "Stopping Docker services (db, redis, minio, searxng, sandbox, paddleocr)..."
 docker compose -f "$root\docker\docker-compose.yaml" down
 Write-Host "Docker stopped." -ForegroundColor Green
 

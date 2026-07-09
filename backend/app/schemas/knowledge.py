@@ -32,6 +32,7 @@ class CreateKnowledgeBaseRequest(BaseModel):
     embedding_provider: str | None = Field(None, description="嵌入模型提供方")
     embedding_model: str | None = Field(None, description="嵌入模型名称")
     indexing_technique: str = Field(default="high_quality", description="索引方式：high_quality（高精度）或 economy（低成本）")
+    retrieval_model: dict | None = Field(None, description="检索模型配置，包含 search_method / reranking_enable / top_k 等")
 
 
 class UpdateKnowledgeBaseRequest(BaseModel):

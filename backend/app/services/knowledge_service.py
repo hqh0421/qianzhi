@@ -173,6 +173,8 @@ class KnowledgeService:
         retrieval_config = {}
         if req.processing_rule:
             retrieval_config["processing_rule"] = req.processing_rule
+        if req.retrieval_model:
+            retrieval_config["retrieval_model"] = req.retrieval_model
 
         embedding_provider = req.embedding_provider
         embedding_model = req.embedding_model

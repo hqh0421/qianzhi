@@ -37,6 +37,7 @@ services:
       - minio
       - qianzhi-sandbox
       - searxng
+      - paddleocr
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
       - REDIS_URL=redis://redis:6379/0
@@ -48,6 +49,7 @@ services:
       - MINIO_BUCKET=qianzhi
       - MINIO_SECURE=false
       - SEARXNG_URL=http://searxng:8080
+      - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
       - CODE_SANDBOX_ENABLED=true
@@ -78,6 +80,7 @@ services:
       - minio
       - qianzhi-sandbox
       - searxng
+      - paddleocr
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
       - REDIS_URL=redis://redis:6379/0
@@ -89,6 +92,7 @@ services:
       - MINIO_BUCKET=qianzhi
       - MINIO_SECURE=false
       - SEARXNG_URL=http://searxng:8080
+      - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
       - CODE_SANDBOX_ENABLED=true
@@ -173,6 +177,20 @@ services:
     volumes:
       - minio_data:/data
     restart: unless-stopped
+
+  # PaddleOCR 文字识别服务（CPU 版本）
+  # 基于社区预构建镜像 blazordevlab/paddleocrapi:latest
+  # GitHub: https://github.com/neozhu/PaddleOCRFastAPI
+  paddleocr:
+    image: blazordevlab/paddleocrapi:latest
+    container_name: qianzhi-paddleocr
+    environment:
+      - TZ=Asia/Shanghai
+    ports:
+      - "18765:8000"
+    restart: unless-stopped
+    mem_limit: 4g
+    mem_reservation: 2g
 
   # SearXNG 联网搜索引擎（聚合百度、搜狗、Bing 等）
   searxng:
