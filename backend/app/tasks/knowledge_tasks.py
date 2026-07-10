@@ -174,7 +174,11 @@ def index_document_task(
             model=embedding_model_name,
         )
 
-        dimension = 1024 if "bge" in embedding_model_name else (3072 if "large" in embedding_model_name else 1536)
+        # 优先使用 KB 上存储的维度（创建时已解析），兜底用启发式
+        dimension = kb.embedding_dimension or (
+            1024 if "bge" in embedding_model_name
+            else (3072 if "large" in embedding_model_name else 1536)
+        )
         vector_store = PgVectorStore(collection_name=kb.id, dimension=dimension)
         keyword_store = PgKeywordStore(collection_name=kb.id)
         index_processor = ParagraphIndexProcessor(
@@ -191,11 +195,11 @@ def index_document_task(
                 suffix = Path(file_name or "").suffix
                 temp_path = loop.run_until_complete(storage.download_to_temporary_path(object_name, suffix=suffix))
                 try:
-                    # 统一通过 ExtractProcessor 路由（RAGFlow 模式：自动检测，无需策略选择）
                     from app.core.rag.extractor.extract_processor import ExtractProcessor
                     documents = ExtractProcessor.extract(
                         temp_path,
                         source_name=file_name,
+                        parser_id=kb.parser_id,
                     )
                 finally:
                     storage.cleanup_temporary_path(temp_path)

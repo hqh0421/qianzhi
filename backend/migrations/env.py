@@ -9,12 +9,15 @@ from app.config import settings
 from app.models.base import Base
 
 # 导入所有模型，确保 Alembic 能检测到
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment  # noqa: F401
 from app.models.model_config import ModelConfig  # noqa: F401
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode  # noqa: F401
 from app.models.workflow_run import WorkflowRun, WorkflowStepRun  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# Alembic 需要同步 PostgreSQL URL，将异步 URL 转换为同步
+sync_url = settings.database_url.replace("+asyncpg", "").replace("asyncpg", "psycopg2")
+config.set_main_option("sqlalchemy.url", sync_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

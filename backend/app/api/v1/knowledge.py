@@ -59,6 +59,7 @@ def _kb_to_response(kb, document_count: int = 0) -> KnowledgeBaseResponse:
         embedding_model=kb.embedding_model,
         embedding_provider=kb.embedding_provider,
         indexing_technique=kb.indexing_technique,
+        parser_id=kb.parser_id or "paddle_ocr",
         retrieval_config=kb.retrieval_config or {},
         enabled=kb.enabled,
         document_count=document_count,

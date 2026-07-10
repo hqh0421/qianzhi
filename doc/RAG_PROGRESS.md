@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-  更新时间：2026-07-08（Bug 修复：Schema 字段补齐、Embedding 调用修复、Celery 节点名配置、端口变更至 18081）
+  更新时间：2026-07-10（MinerU 在线解析器集成、知识库设置页保存按钮优化、parser_id 字段添加）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -1689,7 +1689,7 @@ RAGFlow 提供了多种 PDF/文档解析方案，可按需切换：
 | :--- | :--- | :--- | :--- |
 | DeepPdfExtractor（自研） | OCR+版面分析+表格识别 | ✅ 已完成 | P1 |
 | 基础提取器（8+ 格式） | PDF/TXT/MD/Word/Excel/CSV/HTML | ✅ 已完成 | P1 |
-| MinerU | LLM 驱动的智能 PDF 解析 | 未实现 | P1 |
+| MinerU | LLM 驱动的智能 PDF 解析 | ✅ 已完成（在线 API） | P1 |
 | Docling | 开源文档解析框架 | 未实现 | P2 |
 | PaddleOCR | OCR 识别引擎 | ✅ 已完成 | P2 |
 | TCADP | 腾讯云文档解析 | 未实现 | P3 |
@@ -1770,7 +1770,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 | 查询统计 | 完整统计面板 | 基础 | ✅ 统计面板+记录 | — |
 | 多库检索 | Function Call 路由 | 不支持 | ✅ 并行检索 | — |
 | 文档类型选择 | 无 | 14 种可选 | 仅通用 | P1 |
-| 解析器选择 | 无 | 6 种可选 | 自动路由 | P1 |
+| 解析器选择 | 无 | 6 种可选 | 支持 PaddleOCR / MinerU 切换 | P1 |
 | 分段预览 | 支持 | 支持+图谱可视化 | ✅ 基础预览 | — |
 | 命中高亮 | 支持 | 支持 | P2 | P2 |
 | 文件管理 | 完整 | 完整 | 基础上传 | P2 |
@@ -1822,11 +1822,57 @@ RAGFlow 提供了完善的 NLP 工具链：
 | 22 | 简历解析 | 结构化简历提取 | RAGFlow resume.py |
 | 23 | 法律法规索引 | 法条/判例专用索引 | RAGFlow laws.py |
 | 24 | 学术论文索引 | 论文结构化解析 | RAGFlow paper.py |
-| 25 | MinerU/Docling 集成 | 第三方高精度解析器 | RAGFlow PARSERS |
+| 25 | MinerU 集成 | 在线 API 高精度 PDF 解析 | RAGFlow PARSERS（✅ 已完成） |
 
 ---
 
 ## 十、变更记录
+
+### 2026-07-10 MinerU 在线解析器集成 + 设置页保存按钮优化
+
+#### 1. MinerU 在线 PDF 解析器
+
+**新增文件**：
+- `backend/app/core/rag/extractor/mineru_pdf_extractor.py` — MinerU 在线 API 解析器
+
+**变更文件**：
+- `backend/app/core/rag/extractor/extract_processor.py` — `extract()` 新增 `parser_id` 参数，支持 `parser_id="mineru"` 路由到 MinerU
+- `backend/app/models/knowledge.py` — `KnowledgeBase` 新增 `parser_id` 字段（默认 `paddle_ocr`）
+- `backend/app/schemas/knowledge.py` — 请求/响应 Schema 新增 `parser_id` 字段
+- `backend/app/config.py` — 新增 `mineru_api_key` 配置项
+- `backend/app/services/knowledge_service.py` — 创建 KB 写入 `parser_id`，索引时传递
+- `backend/app/tasks/knowledge_tasks.py` — Celery 任务传递 `kb.parser_id`
+- `backend/app/api/v1/knowledge.py` — `_kb_to_response` 包含 `parser_id`
+- `backend/migrations/versions/20260709_0004_add_parser_id.py` — 数据库迁移脚本
+- `backend/.env` — 添加 `MINERU_API_KEY` 环境变量
+- `backend/.env.example` — 添加 `MINERU_API_KEY` 示例说明
+
+**功能说明**：
+- 调用 MinerU 在线 API（`mineru.net/api/v4`）解析 PDF
+- 文件上传 → 轮询 → 结构化结果解析（content_list.json / markdown）
+- 支持文本/表格/图片/公式等元素的提取
+- 独立 session，`trust_env=False` 绕过系统代理
+- 创建知识库时可在「处理」步骤选择本地 PaddleOCR 或 MinerU 在线解析
+- 已有知识库可在「设置」页切换解析器并保存
+
+#### 2. 知识库设置页保存按钮优化
+
+**变更文件**：`apps/web/app/knowledge/[id]/page.tsx`、`apps/web/app/knowledge/[id]/page.css`
+
+**变更内容**：
+- 新增 `hasUnsavedChanges` 状态跟踪，自动检测各设置项是否被修改
+- 保存按钮改为粘性底部栏（sticky save bar），Dify 风格
+- 未保存时显示黄色「未保存的修改」提示 + 脉冲圆点动画
+- 新增「撤销修改」按钮，一键恢复至初始状态
+- 保存成功后自动重置 unsaved changes 状态
+- 无修改时保存按钮自动禁用，减少误操作
+
+#### 3. 迁移脚本修复
+
+**变更文件**：
+- `backend/alembic.ini` — 新增（项目缺失）
+- `backend/migrations/env.py` — 异步 URL→同步 URL 转换，导入 KnowledgeBase 模型
+- `backend/migrations/versions/20260628_0002_add_embedding_dimension.py` — 改为 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`，避免因 SQLAlchemy 自动建表导致的重复列错误
 
 ### 2026-07-08（2）Bug 修复与配置优化
 

@@ -704,3 +704,43 @@
   padding: 4px 8px;
   border-radius: 6px;
 }
+
+/* Sticky Save Bar (Dify Style) */
+.kdSaveBar {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #fff;
+  border-top: 1px solid #e5e7eb;
+  padding: 16px 0;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+  z-index: 10;
+}
+.kdSaveBar .kdBtn {
+  min-width: 120px;
+  justify-content: center;
+}
+.kdSaveBarUnsaved {
+  font-size: 13px;
+  color: #f59e0b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kdSaveBarDots {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  display: inline-block;
+  animation: kdPulse 1.5s ease-in-out infinite;
+}
+@keyframes kdPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}

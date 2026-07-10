@@ -182,7 +182,7 @@ export default function QueryStatisticsPage() {
                       <div className="kdStatPanelTitle">
                         <TrendingUp size={16} /> 热门查询 TOP 10
                       </div>
-                      {stats.top_queries.length === 0 ? (
+                      {(stats.top_queries?.length ?? 0) === 0 ? (
                         <div className="kdStatEmpty">暂无查询数据</div>
                       ) : (
                         <div className="kdTopQueryList">

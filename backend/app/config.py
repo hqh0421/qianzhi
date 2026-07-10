@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     code_execution_write_timeout: float = 10
     code_execution_enable_network: bool = True
 
+    # OCR 服务配置
+    ocr_service_url: str = "http://127.0.0.1:18765"  # 开发环境默认映射端口
+
+    # MinerU 在线 PDF 解析器
+    mineru_api_key: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 

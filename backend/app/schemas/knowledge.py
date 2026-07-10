@@ -33,6 +33,7 @@ class CreateKnowledgeBaseRequest(BaseModel):
     embedding_model: str | None = Field(None, description="嵌入模型名称")
     indexing_technique: str = Field(default="high_quality", description="索引方式：high_quality（高精度）或 economy（低成本）")
     retrieval_model: dict | None = Field(None, description="检索模型配置，包含 search_method / reranking_enable / top_k 等")
+    parser_id: str | None = Field(default=None, description="PDF 解析器：paddle_ocr / mineru，不传则使用默认值 paddle_ocr")
 
 
 class UpdateKnowledgeBaseRequest(BaseModel):
@@ -40,17 +41,24 @@ class UpdateKnowledgeBaseRequest(BaseModel):
 
     name: str | None = Field(None, min_length=1, max_length=100, description="知识库名称")
     description: str | None = Field(None, max_length=500, description="知识库描述")
+    embedding_provider: str | None = Field(None, description="嵌入模型提供方")
+    embedding_model: str | None = Field(None, description="嵌入模型名称")
+    indexing_technique: str | None = Field(None, description="索引方式")
+    parser_id: str | None = Field(None, description="PDF 解析器：paddle_ocr / mineru")
+    retrieval_config: dict | None = Field(None, description="检索配置")
 
 
 class KnowledgeBaseResponse(BaseModel):
     """知识库响应。"""
 
     id: str
+    workspace_id: str = ""
     name: str
     description: str | None
     embedding_model: str = ""
     embedding_provider: str = ""
     indexing_technique: str = "high_quality"
+    parser_id: str = "paddle_ocr"
     retrieval_config: dict = {}
     enabled: bool = True
     document_count: int = 0

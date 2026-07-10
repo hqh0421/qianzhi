@@ -15,7 +15,7 @@ import './page.css'
 interface KnowledgeBase {
   id: string; name: string; description: string;
   embedding_model: string; embedding_provider: string;
-  indexing_technique: string;
+  indexing_technique: string; parser_id: string;
   enabled: boolean; retrieval_config: Record<string, any>;
 }
 interface Doc {
@@ -83,7 +83,6 @@ export default function KnowledgeDetailPage() {
     mode: 'custom',
     rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
   })
-  const [savingRule, setSavingRule] = useState(false)
 
   // Reindex
   const [reindexing, setReindexing] = useState(false)
@@ -92,6 +91,9 @@ export default function KnowledgeDetailPage() {
   // 设置页状态
   const [embeddingModels, setEmbeddingModels] = useState<ModelConfigItem[]>([])
   const [rerankModels, setRerankModels] = useState<ModelConfigItem[]>([])
+  // 解析器选择
+  const [parserId, setParserId] = useState('paddle_ocr')
+
   // 检索配置（可编辑）
   const [retrievalMethod, setRetrievalMethod] = useState('hybrid_search')
   const [retrievalTopK, setRetrievalTopK] = useState(5)
@@ -102,6 +104,10 @@ export default function KnowledgeDetailPage() {
   const [retrievalVectorWeight, setRetrievalVectorWeight] = useState(0.7)
   const [retrievalKeywordWeight, setRetrievalKeywordWeight] = useState(0.3)
 
+  // 未保存修改跟踪
+  const [initialState, setInitialState] = useState<Record<string, any>>({})
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+
   // 确认弹窗状态
   const [confirmModal, setConfirmModal] = useState<{ open: boolean; title: string; message: string; type: 'success' | 'warning' | 'error'; onConfirm?: () => void; onSecondary?: () => void; secondaryLabel?: string }>({
     open: false, title: '', message: '', type: 'success',
@@ -111,18 +117,41 @@ export default function KnowledgeDetailPage() {
 
   const loadKb = useCallback(async () => {
     try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description);
+      // 初始化解析器
+      setParserId(d.parser_id || 'paddle_ocr')
       // 初始化检索配置
       const rc = d.retrieval_config || {}
-      setRetrievalMethod(rc.retrieval_method || 'hybrid_search')
-      setRetrievalTopK(rc.top_k || 5)
-      setRetrievalScoreThreshold(rc.score_threshold || 0.0)
-      setRetrievalScoreThresholdEnabled(rc.score_threshold_enabled || false)
-      setRetrievalVectorWeight(rc.vector_weight || 0.7)
-      setRetrievalKeywordWeight(rc.keyword_weight || 0.3)
-      if (rc.reranking?.reranking_enabled) {
+      const initRetrievalMethod = rc.retrieval_method || 'hybrid_search'
+      const initTopK = rc.top_k || 5
+      const initThreshold = rc.score_threshold || 0.0
+      const initThresholdEnabled = rc.score_threshold_enabled || false
+      const initVectorWeight = rc.vector_weight || 0.7
+      const initKeywordWeight = rc.keyword_weight || 0.3
+      const initRerankEnabled = rc.reranking?.reranking_enabled || false
+      const initRerankModelId = rc.reranking?.reranking_model_id || ''
+      setRetrievalMethod(initRetrievalMethod)
+      setRetrievalTopK(initTopK)
+      setRetrievalScoreThreshold(initThreshold)
+      setRetrievalScoreThresholdEnabled(initThresholdEnabled)
+      setRetrievalVectorWeight(initVectorWeight)
+      setRetrievalKeywordWeight(initKeywordWeight)
+      if (initRerankEnabled) {
         setRetrievalRerankEnabled(true)
-        setRetrievalRerankModelId(rc.reranking.reranking_model_id || '')
+        setRetrievalRerankModelId(initRerankModelId)
       }
+      // 记录初始状态，用于检测未保存修改
+      setInitialState({
+        name: d.name, description: d.description,
+        parser_id: d.parser_id || 'paddle_ocr',
+        indexing_technique: d.indexing_technique,
+        embedding_model: d.embedding_model,
+        retrieval_method: initRetrievalMethod, top_k: initTopK,
+        score_threshold: initThreshold, score_threshold_enabled: initThresholdEnabled,
+        vector_weight: initVectorWeight, keyword_weight: initKeywordWeight,
+        rerank_enabled: initRerankEnabled, rerank_model_id: initRerankModelId,
+      })
+      // 重置未保存标记
+      setHasUnsavedChanges(false)
     } } catch {}
   }, [kbId])
   const loadDocs = useCallback(async (silent = false) => {
@@ -169,6 +198,35 @@ export default function KnowledgeDetailPage() {
     }
     setEmbeddingModelInitialized(true)
   }, [tab, kb, embeddingModels])
+
+  // 跟踪未保存修改
+  useEffect(() => {
+    if (!initialState.name) return
+    const processRuleChanged = (
+      !initialState.process_rule ||
+      JSON.stringify(processRule) !== JSON.stringify(initialState.process_rule)
+    )
+    const changed = (
+      kbName !== initialState.name ||
+      kbDesc !== initialState.description ||
+      parserId !== initialState.parser_id ||
+      kb?.indexing_technique !== initialState.indexing_technique ||
+      kb?.embedding_model !== initialState.embedding_model ||
+      retrievalMethod !== initialState.retrieval_method ||
+      retrievalTopK !== initialState.top_k ||
+      retrievalScoreThresholdEnabled !== initialState.score_threshold_enabled ||
+      retrievalScoreThreshold !== initialState.score_threshold ||
+      retrievalVectorWeight !== initialState.vector_weight ||
+      retrievalKeywordWeight !== initialState.keyword_weight ||
+      retrievalRerankEnabled !== initialState.rerank_enabled ||
+      retrievalRerankModelId !== initialState.rerank_model_id ||
+      processRuleChanged
+    )
+    setHasUnsavedChanges(changed)
+  }, [kbName, kbDesc, parserId, kb?.indexing_technique, kb?.embedding_model,
+      retrievalMethod, retrievalTopK, retrievalScoreThresholdEnabled, retrievalScoreThreshold,
+      retrievalVectorWeight, retrievalKeywordWeight, retrievalRerankEnabled, retrievalRerankModelId,
+      processRule, initialState])
 
   // 嵌入模型变更时自动保存
   useEffect(() => {
@@ -314,20 +372,33 @@ export default function KnowledgeDetailPage() {
     navigator.clipboard.writeText(content)
   }
 
-  // 弹出保存确认（含重新向量化提示）
+  // 弹出保存确认（嵌入模型或分段配置变更时提示重新向量化）
   function showSaveConfirm() {
     const hasIndexedDocs = docs.some(d => d.status === 'completed')
-    if (!hasIndexedDocs) {
-      // 没有已索引文档，直接保存
+    const embedModelChanged = kb?.embedding_model && kb.embedding_model !== initialState.embedding_model
+    const processRuleChanged = (
+      initialState.process_rule &&
+      JSON.stringify(processRule) !== JSON.stringify(initialState.process_rule)
+    )
+    const needsRevectorize = embedModelChanged || processRuleChanged
+    if (!hasIndexedDocs || !needsRevectorize) {
+      // 没有已索引文档，或无需重新向量化 → 直接保存
       doSaveSettings(false)
       return
     }
+
+    const reasons: string[] = []
+    if (embedModelChanged) reasons.push('切换嵌入模型')
+    if (processRuleChanged) reasons.push('修改分段配置')
+    const title = reasons.join(' + ')
+    const message = `当前知识库已有向量化的文档，${reasons.join('、')}后需要重新向量化才能使新设置生效。是否立即对所有文档进行重新向量化？`
+
     setConfirmModal({
       open: true,
-      title: '保存设置',
-      message: '当前知识库已有向量化的文档，修改设置后可能需要重新向量化才能使新设置生效。是否立即对所有文档进行重新向量化？',
+      title,
+      message,
       type: 'warning',
-      secondaryLabel: '仅保存设置',
+      secondaryLabel: '仅保存设置，不重新向量化',
       onSecondary: () => doSaveSettings(false),
       onConfirm: () => doSaveSettings(true),
     })
@@ -337,12 +408,14 @@ export default function KnowledgeDetailPage() {
     if (!kb) return
     setSaving(true)
     try {
+      // 1. 保存主设置
       const body: any = { 
         name: kbName, 
         description: kbDesc,
         embedding_model: kb.embedding_model,
         embedding_provider: kb.embedding_provider,
         indexing_technique: kb.indexing_technique,
+        parser_id: parserId,
       }
       body.retrieval_config = {
         retrieval_method: retrievalMethod,
@@ -370,6 +443,23 @@ export default function KnowledgeDetailPage() {
       const savedKb = await res.json()
       console.log('Save success:', savedKb)
       setKb(savedKb)
+
+      // 2. 同时保存分段配置（合并到主保存流程）
+      try {
+        await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: processRule.mode,
+            rules: processRule.rules,
+          }),
+        })
+      } catch (e) {
+        console.warn('保存分段配置失败（非关键错误）:', e)
+      }
+
+      // 重置未保存修改状态
+      setHasUnsavedChanges(false)
       if (revectorize) {
         try {
           const reindexRes = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, { method: 'POST' })
@@ -417,33 +507,15 @@ export default function KnowledgeDetailPage() {
     try {
       const res = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`)
       const data = await res.json()
-      setProcessRule({
+      const rule = {
         mode: data.mode || 'custom',
         rules: data.rules || { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
-      })
+      }
+      setProcessRule(rule)
+      // 同时记录到初始状态，用于未保存修改检测
+      setInitialState(prev => ({ ...prev, process_rule: rule }))
     } catch (err) {
       console.error('加载分段配置失败:', err)
-    }
-  }
-
-  // 保存分段配置
-  async function saveProcessRule() {
-    setSavingRule(true)
-    try {
-      await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: processRule.mode,
-          rules: processRule.rules,
-        }),
-      })
-      setConfirmModal({ open: true, title: '保存成功', message: '分段配置已保存！修改后对新上传的文档生效。', type: 'success' })
-    } catch (err) {
-      console.error('保存分段配置失败:', err)
-      setConfirmModal({ open: true, title: '保存失败', message: '分段配置保存失败，请重试。', type: 'error' })
-    } finally {
-      setSavingRule(false)
     }
   }
 
@@ -693,6 +765,31 @@ export default function KnowledgeDetailPage() {
                   </div>
                 </div>
 
+              {/* PDF 解析器 */}
+              <div className="kdDivider" />
+              <div className="kdSettingsRow">
+                <div className="kdSettingsLabel">PDF 解析器</div>
+                <div className="kdSettingsContent">
+                  <p className="kdSettingsDesc">选择用于解析 PDF 文档的引擎。注意：切到 MinerU 在线解析后，新上传的 PDF 文档将使用新引擎处理。</p>
+                  <div className="kdMethodCards">
+                    <button
+                      className={`kdMethodCard ${parserId === 'paddle_ocr' ? 'active' : ''}`}
+                      onClick={() => setParserId('paddle_ocr')}
+                    >
+                      <span className="kdMethodCardTitle">📄 本地 PaddleOCR</span>
+                      <span className="kdMethodCardDesc">本地 OCR 引擎，无需联网，处理较快</span>
+                    </button>
+                    <button
+                      className={`kdMethodCard ${parserId === 'mineru' ? 'active' : ''}`}
+                      onClick={() => setParserId('mineru')}
+                    >
+                      <span className="kdMethodCardTitle">☁️ MinerU 在线解析</span>
+                      <span className="kdMethodCardDesc">在线 API，高精度版面分析，适合复杂排版文档</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {/* 分段设置 */}
               <div className="kdDivider" />
               <div className="kdSettingsRow">
@@ -753,15 +850,6 @@ export default function KnowledgeDetailPage() {
                         }))}
                       />
                     </div>
-                  </div>
-                  <div style={{ marginTop: 16 }}>
-                    <button
-                      className="kdBtn kdBtnPrimary"
-                      onClick={saveProcessRule}
-                      disabled={savingRule}
-                    >
-                      {savingRule ? '保存中...' : '保存分段配置'}
-                    </button>
                   </div>
                 </div>
               </div>
@@ -940,15 +1028,33 @@ export default function KnowledgeDetailPage() {
                 </div>
               </div>
 
-              {/* 保存按钮 */}
-              <div className="kdDivider" />
-              <div className="kdSettingsRow">
-                <div className="kdSettingsLabel"></div>
-                <div className="kdSettingsContent">
-                  <button className="kdBtn kdBtnPrimary" onClick={showSaveConfirm} disabled={saving}>
-                    {saving ? '保存中...' : '保存设置'}
+              {/* 粘性保存栏 (Dify 风格) */}
+              <div className="kdSaveBar">
+                {hasUnsavedChanges && (
+                  <span className="kdSaveBarUnsaved">
+                    <span className="kdSaveBarDots" />
+                    未保存的修改
+                  </span>
+                )}
+                <button
+                  className="kdBtn kdBtnPrimary"
+                  onClick={showSaveConfirm}
+                  disabled={saving || !hasUnsavedChanges}
+                >
+                  {saving ? '保存中...' : '保存设置'}
+                </button>
+                {hasUnsavedChanges && (
+                  <button
+                    className="kdBtn kdBtnOutline"
+                    onClick={() => {
+                      loadKb()
+                      loadProcessRule()
+                    }}
+                    disabled={saving}
+                  >
+                    撤销修改
                   </button>
-                </div>
+                )}
               </div>
             </div>
             </div>

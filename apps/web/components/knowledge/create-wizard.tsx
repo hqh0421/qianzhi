@@ -42,6 +42,8 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
   const [removeUrlsEmails, setRemoveUrlsEmails] = useState(false)
   const [indexingTechnique, setIndexingTechnique] = useState<'high_quality' | 'economy'>('high_quality')
   const [topK, setTopK] = useState(5)
+  // PDF 解析器选择
+  const [parserId, setParserId] = useState<'paddle_ocr' | 'mineru'>('paddle_ocr')
 
   function handleFileDrop(e: React.DragEvent) {
     e.preventDefault()
@@ -85,6 +87,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
           name,
           description,
           indexing_technique: indexingTechnique,
+          parser_id: parserId,
           retrieval_model: {
             search_method: indexingTechnique === 'high_quality' ? 'semantic_search' : 'keyword_search',
             reranking_enable: false,
@@ -305,6 +308,40 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
                 <input type="checkbox" checked={removeUrlsEmails} onChange={e => setRemoveUrlsEmails(e.target.checked)} style={{ width: 16, height: 16 }} />
                 删除所有 URL 和电子邮件地址
               </label>
+            </div>
+
+            {/* PDF 解析器选择 */}
+            <div style={{ marginBottom: 20 }}>
+              <div className="wizardSectionTitle">PDF 解析器</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <button
+                  type="button"
+                  className={`wizardSourceCard ${parserId === 'paddle_ocr' ? 'active' : ''}`}
+                  onClick={() => setParserId('paddle_ocr')}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <span style={{ fontSize: 12 }}>📄</span>
+                    <h4 style={{ margin: 0, fontSize: 13 }}>本地 PaddleOCR</h4>
+                    <span style={{ fontSize: 10, background: '#eef2ff', color: '#4f46e5', padding: '1px 6px', borderRadius: 4 }}>默认</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>
+                    本地 OCR 引擎，无需联网，处理速度较快，适合常规文档
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  className={`wizardSourceCard ${parserId === 'mineru' ? 'active' : ''}`}
+                  onClick={() => setParserId('mineru')}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <span style={{ fontSize: 12 }}>☁️</span>
+                    <h4 style={{ margin: 0, fontSize: 13 }}>MinerU 在线解析</h4>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>
+                    调用 MinerU 在线 API，高精度版面分析、表格/公式识别，适合复杂文档
+                  </p>
+                </button>
+              </div>
             </div>
 
             {/* 父子分段 */}

@@ -23,6 +23,7 @@ class KnowledgeBase(TimestampMixin, Base):
     embedding_model: Mapped[str] = mapped_column(String(100), default="")
     embedding_provider: Mapped[str] = mapped_column(String(100), default="")
     embedding_dimension: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)  # 向量维度
+    parser_id: Mapped[str] = mapped_column(String(32), default="paddle_ocr")  # 解析器: paddle_ocr / mineru
     retrieval_config: Mapped[dict] = mapped_column(JSONB, default=dict)
     indexing_technique: Mapped[str] = mapped_column(String(20), default="high_quality")  # high_quality / economy
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)

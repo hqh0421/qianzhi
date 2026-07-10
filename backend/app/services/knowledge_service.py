@@ -205,6 +205,9 @@ class KnowledgeService:
             else:
                 embedding_dimension = 1536
 
+        # 解析器选择
+        parser_id = req.parser_id or "paddle_ocr"
+
         kb = KnowledgeBase(
             id=str(uuid.uuid4()),
             workspace_id=workspace_id,
@@ -213,6 +216,7 @@ class KnowledgeService:
             embedding_model=embedding_model,
             embedding_provider=embedding_provider,
             embedding_dimension=embedding_dimension,
+            parser_id=parser_id,
             indexing_technique=req.indexing_technique,
             retrieval_config=retrieval_config,
         )
@@ -300,6 +304,7 @@ class KnowledgeService:
                 "embedding_provider": kb.embedding_provider or "",
                 "embedding_dimension": kb.embedding_dimension,
                 "indexing_technique": kb.indexing_technique,
+                "parser_id": kb.parser_id or "paddle_ocr",
                 "retrieval_config": dict(kb.retrieval_config) if kb.retrieval_config else {},
                 "enabled": kb.enabled,
                 "created_at": "",
@@ -506,7 +511,7 @@ class KnowledgeService:
         try:
             await self._index_document(
                 kb, doc, file_path=temp_path,
-                ocr_lang=ocr_lang,
+                parser_id=kb.parser_id,
             )
         finally:
             self._object_storage.cleanup_temporary_path(temp_path)
@@ -721,15 +726,16 @@ class KnowledgeService:
         doc: KnowledgeDocument,
         file_path: str | None = None,
         content: str | None = None,
+        parser_id: str | None = None,
     ) -> None:
         _, _, _, index_processor, _ = await self._build_rag_components(kb)
 
         if file_path:
-            # 统一通过 ExtractProcessor 路由（RAGFlow 模式：自动检测，无需策略选择）
             from app.core.rag.extractor.extract_processor import ExtractProcessor
             documents = ExtractProcessor.extract(
                 file_path,
                 source_name=doc.name,
+                parser_id=parser_id or kb.parser_id,
             )
         elif content:
             documents = [Document(page_content=content, metadata={"source": doc.name})]
