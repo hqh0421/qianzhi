@@ -1,6 +1,8 @@
 """知识库 API 请求/响应 Schema。"""
 
 from enum import Enum
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -237,12 +239,39 @@ class QueryStatisticsResponse(BaseModel):
     """查询统计响应。"""
 
     total_queries: int = 0
-    avg_hit_score: float = 0.0
-    hot_queries: list[dict] = []
-    source_distribution: dict[str, int] = {}
+    avg_hit_count: float = 0.0
+    top_queries: list[dict] = []
+    queries_by_source: dict[str, int] = {}
 
 
 # ── Retrieve ──────────────────────────────────────────────────────────
+
+
+class MetadataConditionRequest(BaseModel):
+    """元数据过滤条件请求。"""
+
+    field: str = Field(..., description="元数据字段名")
+    operator: str = Field(..., description="比较操作符：eq, ne, in, not_in, contains, gt, lt, gte, lte")
+    value: Any = Field(..., description="比较值")
+
+
+class MetadataFilterRequest(BaseModel):
+    """元数据过滤器请求。"""
+
+    conditions: list[MetadataConditionRequest] = Field(default_factory=list)
+    logical_operator: str = Field(default="and", description="条件组合：and / or")
+
+
+class RerankingConfigRequest(BaseModel):
+    """重排配置请求。"""
+
+    reranking_enabled: bool = Field(default=False)
+    reranking_mode: str = Field(default="weighted_score")
+    vector_weight: float = Field(default=0.7, ge=0.0, le=1.0)
+    keyword_weight: float = Field(default=0.3, ge=0.0, le=1.0)
+    reranking_model_name: str = Field(default="")
+    reranking_model_id: str = Field(default="", description="Rerank 模型配置 ID")
+
 
 class RetrieveRequest(BaseModel):
     """检索请求。"""
@@ -252,7 +281,8 @@ class RetrieveRequest(BaseModel):
     search_method: str = Field(default="hybrid_search", description="检索方式")
     score_threshold: float = Field(default=0.0, ge=0.0, le=1.0, description="分数阈值")
     score_threshold_enabled: bool = Field(default=False, description="是否启用分数阈值")
-    reranking_config: dict | None = Field(None, description="重排配置")
+    reranking_config: RerankingConfigRequest | None = Field(None, description="重排配置")
+    metadata_filter: MetadataFilterRequest | None = Field(None, description="元数据过滤配置")
 
 
 class RetrieveResultItem(BaseModel):
