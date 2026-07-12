@@ -804,3 +804,33 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `reference-projects/sim/apps/sim/app/api/mothership/execute/route.ts` | workspace/mothership 通用执行入口 |
 | `reference-projects/sim/apps/sim/app/api/mothership/chats/route.ts` | workspace 级 chat 会话 |
 | `reference-projects/sim/apps/sim/app/workspace/[workspaceId]/w/[workflowId]/components/panel/panel.tsx` | workflow 右侧 copilot 面板 |
+
+## 12. 工具失败与主控续传策略（2026-07-12）
+
+### 目标
+
+- 单个主智能体工具、子智能体工具或子智能体模型调用失败，不得直接中断用户本轮对话。
+- 失败必须作为结构化 Observation 回传主控智能体，由主控选择重试、替代工具、跳过不可恢复步骤或给出降级结论。
+- 前端将失败展示为执行过程中的告警；只在模型/传输层不可恢复错误或用户主动取消时结束 SSE 流。
+
+### 当前实现
+
+1. `AgentToolRegistry.execute()` 将参数校验和执行异常规范化为 `{ok:false, summary, errors}`，不向上抛出普通工具异常。
+2. 主智能体把每个工具结果写回 `messages` 的 `tool` Observation；`ok=false` 的失败信息也会进入下一轮模型上下文。
+3. 子智能体使用同一协议；子工具异常和子模型调用异常被封装进 `SubAgentResult.errors/executionReport`，再作为子智能体工具结果回传主控。
+4. 主控将工具失败视为告警而非 terminal error，仍执行最终综合并发出 SSE `done`；连续三轮全部工具失败时会提示模型改用替代方案或总结已有信息，但不直接中断本轮。
+5. 只有模型调用失败、HTTP/SSE 传输失败、guardrail 拒绝或用户取消才会标记整轮为 `failed/aborted`。
+
+### 与主流 Agent 对齐
+
+| 框架/产品 | 主流行为 | 千智对齐方式 |
+| :--- | :--- | :--- |
+| OpenAI Agents SDK | 默认可用错误格式化函数把 function tool 失败回传模型；`tool_not_found_behavior=return_error_to_model` 可让模型恢复执行 | 统一 `{ok:false, errors}` Observation，并继续 ReAct 循环 |
+| LangGraph | `ToolNode` 将工具输出作为 `ToolMessage` 回写状态，支持并行执行与错误处理 | 主/子 Agent 均将工具结果回写 `messages`，并行调用通过 `gather(return_exceptions=True)` 隔离 |
+| Sim 风格编排 | 并行任务按 settled result 聚合，失败项交由上层规划器处理 | 子智能体返回 `executionReport.failures`，主控能继续委派或调整计划 |
+
+官方参考：
+
+- https://openai.github.io/openai-agents-python/tools/
+- https://openai.github.io/openai-agents-python/running_agents/
+- https://langchain-ai.github.io/langgraph/agents/tools/

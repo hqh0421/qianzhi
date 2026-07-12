@@ -449,6 +449,8 @@ class AgentRuntime:
                 "\n\n## 执行模式：ReAct\n"
                 "你需要按照 ReAct 思路工作：先判断当前状态和下一步行动，"
                 "需要外部信息或操作时通过 tool_calls 调用工具，工具返回结果视为 Observation。"
+                "当 Observation 的 ok=false 时，这表示某一工具失败：请读取 errors，尝试替代方案或调整计划，"
+                "并继续完成其余可执行步骤；不要把单个工具失败当作整轮对话失败。"
                 "搜索类任务通常最多检索 2-3 次，并对 1-3 个高质量 URL 调用 web_fetch 读取正文；"
                 "涉及最新、今天、实时、价格、行情、新闻、政策、版本的问题时，必须优先比较结果时间，"
                 "优先采用最新且来源可信的 Observation；旧数据只能作为历史参考，不能冒充当前结论。"
@@ -478,7 +480,11 @@ class AgentRuntime:
 
         # ── 多步 tool calling 循环 ──
         all_tool_calls: list[AgentRuntimeToolCall] = []
+        # Tool failures are observations for the controlling agent, not terminal
+        # runtime failures. Keep them in `all_errors` for reporting while only
+        # model/transport failures affect the terminal status.
         all_errors: list[str] = []
+        fatal_errors: list[str] = []
         consecutive_failures = 0  # 连续失败计数器，防止无限重试
         total_tokens = {"prompt": 0, "completion": 0, "total": 0}
         last_content = ""
@@ -571,6 +577,7 @@ class AgentRuntime:
                     str(exc)[:500],
                 )
                 all_errors.append(error_message)
+                fatal_errors.append(error_message)
                 await _emit_progress(progress_callback, {
                     "type": "model_step_completed",
                     "step": step + 1,
@@ -979,11 +986,18 @@ class AgentRuntime:
                     consecutive_failures += 1
                     if consecutive_failures >= 3:
                         logger.warning(
-                            "Agent runtime stopping: %d consecutive steps with all tools failing, workflow=%s",
+                            "Agent runtime observed %d consecutive failed tool steps; asking model to recover or summarize, workflow=%s",
                             consecutive_failures,
                             request.workflow_id or "",
                         )
-                        break
+                        messages.append({
+                            "role": "system",
+                            "content": (
+                                "最近多次工具调用均失败。不要重复相同调用；请尝试可用的替代工具、"
+                                "调整参数，或基于已知信息完成剩余步骤并明确说明限制。"
+                            ),
+                        })
+                        consecutive_failures = 0
             else:
                 # 模型没有返回 tool_calls，循环结束
                 break
@@ -994,7 +1008,6 @@ class AgentRuntime:
             not was_aborted
             and last_step_had_tool_calls
             and len(all_tool_calls) > 0
-            and any(call.result.get("ok") for call in all_tool_calls)
         )
         if needs_final_synthesis:
             try:
@@ -1026,7 +1039,7 @@ class AgentRuntime:
             status = "aborted"
             if abort_signal.reason:
                 all_errors.append(f"任务已取消: {abort_signal.reason}")
-        elif all_errors and not (last_content.strip() and any(call.result.get("ok") for call in all_tool_calls)):
+        elif fatal_errors:
             status = "failed"
         else:
             status = "succeeded"

@@ -154,7 +154,7 @@ function CitationPanel({ citations }: { citations: Citation[] }) {
             const title = citation.title || citation.documentName || citation.url || `来源 ${index + 1}`
             const isWebUrl = citation.url && /^https?:\/\//i.test(citation.url)
             return (
-              <div className="citationItem" key={`${citation.type || 'source'}-${citation.url || citation.documentId || index}`}>
+              <div className="citationItem" key={`${citation.type || 'source'}-${citation.url || citation.documentId || 'unknown'}-${index}`}>
                 <div className="citationBadge">
                   <Icon size={13} />
                   <span>{citation.sourceIndex || index + 1}</span>

@@ -190,9 +190,34 @@ async def run_subagent(
             break
 
         step_start = time.time()
-        content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
-            messages, model_name, model_config, sub_tools
-        )
+        try:
+            content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
+                messages, model_name, model_config, sub_tools
+            )
+        except Exception as exc:
+            error_message = f"子智能体模型调用失败：{str(exc)[:500]}"
+            logger.warning(
+                "Sub-agent model call failed: spanId=%s name=%s step=%d/%d error=%s",
+                span_id,
+                definition.name,
+                step + 1,
+                effective_max_steps,
+                str(exc)[:500],
+            )
+            all_errors.append(error_message)
+            last_content = error_message
+            await _emit_progress(progress_callback, {
+                "type": "subagent_model_step",
+                "spanId": span_id,
+                "name": definition.name,
+                "step": step + 1,
+                "maxSteps": effective_max_steps,
+                "toolCalls": [],
+                "tokens": {},
+                "finishReason": "error",
+                "durationMs": int((time.time() - step_start) * 1000),
+            })
+            break
         last_content = content
         for k in total_tokens:
             total_tokens[k] += tokens.get(k, 0)
@@ -708,4 +733,3 @@ async def _call_subagent_model(
         "completion": response.output_tokens,
         "total": response.input_tokens + response.output_tokens,
     }, response.tool_calls, response.finish_reason
-
