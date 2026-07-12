@@ -1,4 +1,4 @@
-"""文件解压工具 — 解压 zip 归档并提取所有文件。"""
+"""文件解压工具 - 解压 zip 归档并提取所有文件。"""
 
 from __future__ import annotations
 
@@ -6,11 +6,9 @@ import io
 import uuid
 import zipfile
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.service import FileService
@@ -21,118 +19,98 @@ from app.models.workspace_file import WorkspaceFile
 logger = get_logger("file_system.tools.file_decompress")
 
 
-class FileDecompressTool:
+class _FileDecompressInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    file_id: str = Field(description="zip 文件的 ID")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
+
+
+async def _file_decompress_executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     """解压 zip 文件，将其中的所有文件提取并保存到工作区。"""
+    file_id = payload.get("file_id", "")
+    if not file_id:
+        return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
 
-    name: str = "file_decompress"
-    description: str = "解压 zip 归档文件，将所有内容文件提取并保存到当前工作区。返回创建的文件列表。"
-    parameters: dict = {
-        "type": "object",
-        "properties": {
-            "file_id": {
-                "type": "string",
-                "description": "zip 文件的 ID",
-            },
-        },
-        "required": ["file_id"],
-    }
+    try:
+        workspace_id = payload.get("workspace_id", "")
 
-    async def execute(self, params: dict, context: dict) -> dict:
-        """执行文件解压。
+        # 1. 获取文件记录
+        file_service = FileService(session)
+        zip_record = await file_service.get_file(file_id)
+        if not zip_record:
+            return AgentToolExecutionResult(ok=False, summary="文件不存在")
 
-        Args:
-            params: 工具参数，包含 file_id
-            context: 执行上下文，包含 session、workspace_id 等
+        # 2. 下载 zip 内容
+        zip_bytes = await file_service.get_file_content(file_id)
 
-        Returns:
-            dict: 包含创建的文件列表
-        """
-        file_id = params.get("file_id", "")
-        if not file_id:
-            return {"success": False, "error": "缺少 file_id 参数"}
+        # 3. 解压所有文件
+        storage = FileStorageService()
+        created_files = []
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
 
-        try:
-            session: AsyncSession = context["session"]
-            workspace_id = context.get("workspace_id", "")
+                # 解析文件名（处理中文编码）
+                try:
+                    entry_name = info.filename.encode("cp437").decode("utf-8")
+                except (UnicodeDecodeError, UnicodeEncodeError):
+                    entry_name = info.filename
 
-            # 1. 获取文件记录
-            file_service = FileService(session)
-            zip_record = await file_service.get_file(file_id)
-            if not zip_record:
-                return {"success": False, "error": "File not found"}
+                entry_bytes = zf.read(info)
 
-            # 2. 下载 zip 内容
-            zip_bytes = await file_service.get_file_content(file_id)
+                # 上传到存储
+                entry_id = f"file_{uuid.uuid4().hex[:12]}"
+                key = await storage.upload_file(
+                    workspace_id, entry_id, entry_name,
+                    entry_bytes, "application/octet-stream",
+                )
 
-            # 3. 解压所有文件
-            storage = FileStorageService()
-            created_files = []
-            with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
-                for info in zf.infolist():
-                    if info.is_dir():
-                        continue
+                # 创建数据库记录
+                record = WorkspaceFile(
+                    id=entry_id,
+                    workspace_id=workspace_id,
+                    name=entry_name,
+                    key=key,
+                    mime_type="application/octet-stream",
+                    size=len(entry_bytes),
+                    metadata={
+                        "type": "decompressed",
+                        "source_zip_id": file_id,
+                        "zip_path": info.filename,
+                    },
+                )
+                session.add(record)
+                await session.flush()
 
-                    # 解析文件名（处理中文编码）
-                    try:
-                        entry_name = info.filename.encode("cp437").decode("utf-8")
-                    except (UnicodeDecodeError, UnicodeEncodeError):
-                        entry_name = info.filename
+                created_files.append({
+                    "id": record.id,
+                    "name": record.name,
+                    "size": record.size,
+                })
 
-                    entry_bytes = zf.read(info)
-
-                    # 上传到存储
-                    entry_id = f"file_{uuid.uuid4().hex[:12]}"
-                    key = await storage.upload_file(
-                        workspace_id, entry_id, entry_name,
-                        entry_bytes, "application/octet-stream",
-                    )
-
-                    # 创建数据库记录
-                    record = WorkspaceFile(
-                        id=entry_id,
-                        workspace_id=workspace_id,
-                        name=entry_name,
-                        key=key,
-                        mime_type="application/octet-stream",
-                        size=len(entry_bytes),
-                        metadata={
-                            "type": "decompressed",
-                            "source_zip_id": file_id,
-                            "zip_path": info.filename,
-                        },
-                    )
-                    session.add(record)
-                    await session.flush()
-
-                    created_files.append({
-                        "id": record.id,
-                        "name": record.name,
-                        "size": record.size,
-                    })
-
-            return {
-                "success": True,
+        return AgentToolExecutionResult(
+            ok=True,
+            summary=f"解压完成，共提取 {len(created_files)} 个文件",
+            data={
                 "file_count": len(created_files),
                 "files": created_files,
-            }
-        except zipfile.BadZipFile:
-            return {"success": False, "error": "无效的 zip 文件格式"}
-        except Exception as e:
-            logger.error("文件解压失败: file_id=%s error=%s", file_id, str(e)[:200])
-            return {"success": False, "error": str(e)[:200]}
-
-
-# ---------------------------------------------------------------------------
-# Pydantic Input model, executor, and register function
-# ---------------------------------------------------------------------------
-
-class _FileDecompressInput(BaseModel):
-    file_id: str = Field(description="zip 文件的 ID")
-
-
-async def _file_decompress_executor(params: _FileDecompressInput, context: dict[str, Any]) -> dict[str, Any]:
-    tool = FileDecompressTool()
-    return await tool.execute(params.model_dump(), context)
+            },
+        )
+    except zipfile.BadZipFile:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="无效的 zip 文件格式",
+            errors=["BadZipFile"],
+        )
+    except Exception as e:
+        logger.error("文件解压失败: file_id=%s error=%s", file_id, str(e)[:200])
+        return AgentToolExecutionResult(
+            ok=False,
+            summary=f"文件解压失败：{str(e)[:200]}",
+            errors=[str(e)[:200]],
+        )
 
 
 def register_file_decompress_tool(registry: AgentToolRegistry) -> None:

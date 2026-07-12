@@ -128,11 +128,13 @@ flowchart LR
   Runtime --> Planner["主智能体 LLM"]
   Planner -->|"tool_call: workflow"| WorkflowAgent["workflow 子智能体"]
   Planner -->|"tool_call: knowledge"| KnowledgeAgent["knowledge 子智能体"]
+  Planner -->|"tool_call: file_*"| FileTools["文件工具 (14个)"]
   Planner -->|"tool_call: browser_*"| BrowserTools["浏览器工具"]
   WorkflowAgent --> WorkflowTools["workflow 只读/编辑工具"]
   KnowledgeAgent --> KnowledgeTools["知识库工具"]
   WorkflowTools --> Runtime
   KnowledgeTools --> Runtime
+  FileTools --> Runtime
   BrowserTools --> Runtime
   Runtime --> CopilotService
 ```
@@ -695,6 +697,9 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - `web_search` 已具备首版搜索质量评分
 - `web_fetch` 已接入主智能体默认白名单，可读取搜索候选 URL 的正文
 - 工具完成事件已透出质量/预算 trace 元数据
+- 14 个文件工具全面对齐 Sim Copilot 服务端文件操作（read/get_content/write/append/fetch+headers/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch search_replace+anchored）
+- workspace_agent 白名单已开放文件工具（10 个直接可用 + 3 个延迟加载）
+- 文件工具 executor 接口已修复（与 registry 的 `(payload, session)` 签名对齐）
 
 ### 部分完成
 
@@ -711,7 +716,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 
 ### 未完成但必须补
 
-- `workspace_agent` 对 `file` / future `database` / 更多 workspace 资源的统一调度
+- `workspace_agent` 对 future `database` / 更多 workspace 资源的统一调度
 - 通用 agent lifecycle 入口持续收口
 - workflow / workspace branch resolver
 - 通用 session 抽象
@@ -723,6 +728,17 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - router / planner 置信度与子智能体委派兜底
 - runtime 基于工具质量评分的自动重试、query rewrite、降级回答策略
 - 面向财经行情、公告、研报等场景的结构化抽取和来源优先级策略
+
+### 文件工具待用户决策的困难项
+
+以下 Sim Copilot 文件能力因架构复杂度较高，暂未对齐，需用户决策优先级：
+
+| 困难项 | Sim 实现 | 千智现状 | 困难原因 | 建议优先级 |
+| :--- | :--- | :--- | :--- | :--- |
+| 文档编译引擎 (doc-compile) | E2B 沙箱执行 pptxgenjs/docx/reportlab/openpyxl 代码生成 PPTX/DOCX/PDF/XLSX | 无 | 需要沙箱基础设施、内容寻址缓存、LibreOffice 重算，是一个完整子系统 | P2 - 按需实现 |
+| 两步意图模式 (intent store) | Redis 存储文件编辑意图，防止并发子代理交叉写入 | 直接写入模式 | 架构级改造，需要 Redis 集成、channelId 隔离、TTL 管理 | P2 - 当前单代理直接写入模式足够 |
+| 完整分享系统 | public/password/email/sso 4 种访问模式 + 持久公开链接 | presigned URL（有过期时间） | 需要新建 DB 表存储分享配置、认证中间件、前端分享管理页面 | P1 - presigned URL 可满足基本需求 |
+| 嵌入图片引用校验 | 检测内容中 `/api/files/view/<id>` 引用并验证归属 | 无 | 需要前端渲染一致性保证和引用检测逻辑 | P2 - 优先级较低 |
 
 ---
 

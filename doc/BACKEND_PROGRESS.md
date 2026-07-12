@@ -37,7 +37,7 @@
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
 | 15. 多轮任务会话 | P0 | 部分完成 | 55% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
-| 17. 文件系统 | P1 | 已完成 | 65% |
+| 17. 文件系统 | P1 | 已完成 | 80% |
 | 18. 数据表系统 | P1 | 未完成 | 0% |
 
 ### Agent 工具明细索引
@@ -47,7 +47,7 @@
 - 新对话标题已内化为固定生命周期：workspace_agent、file_agent、knowledge_agent 和 workflow_copilot 在首轮 assistant 回复落库后自动生成会话 title；仅覆盖默认占位标题，用户自定义标题不被改写。
 - 当前共享默认超级智能体 profile 的 upfront 工具为 5 个：`workflow`、`knowledge`、`web_search`、`search_tools`、`load_tool_detail`。
 - **动态工具体系**：`core/agent/dynamic_tools/` 模块已实现，支持 HTTP/MCP/Skill 三类动态工具的注册、Schema 构建和执行。
-- **文件工具**：8 个 Agent 文件工具（read/write/fetch/get_content/append/compress/decompress/manage_sharing）已实现。
+- **文件工具**：14 个 Agent 文件工具（read/get_content/write/append/fetch/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch）已实现，对齐 Sim Copilot 服务端文件操作。
 - **联网搜索工具**：`web_search.py` 基于 SearXNG 聚合多搜索引擎。
 - **工具发现**：`discovery.py` 提供 search_tools / load_tool_detail 延迟加载。
 - **并行工具执行**：主智能体和子智能体均支持并行工具执行（`asyncio.gather + Semaphore + return_exceptions=True`），对齐 Sim 的 `Promise.allSettled` 模式；`SubAgentDefinition.max_parallel_tools` 默认 3，1 = 顺序执行。
@@ -61,6 +61,82 @@
 - **Runtime 流式调用**：`_call_model_streaming` 在 LLM 生成过程中通过 `progress_callback` 实时推送 `model_text_chunk` 事件，同时收集 tool_calls delta 和 usage 信息。流式失败自动 fallback 到非流式 `_call_model`。
 - **SSE 实时转发**：`/agents/chat/stream` 端点新增 `model_text_chunk` 事件处理，实时转发为 SSE `chunk` 事件。`_streamed_any_text` 标记位防止完成后重复发送。
 - **子智能体非流式**：子智能体保持 `_call_subagent_model` 走 `provider.chat_completion`（非流式），结果返回主智能体整合后流式输出。
+
+---
+
+## 2026-07-12 文件工具全面对齐 Sim
+
+### 本轮已落地
+
+#### 修复现有 8 个文件工具 executor 接口
+
+- **问题**：原 executor 签名 `(params: Model, context: dict)` 使用 `context["session"]` 和 `context.get("workspace_id")`，但 registry 调用 `executor(payload, session)` 传入的是 AsyncSession 而非 dict，导致工具从未真正可用
+- **修复**：全部改为 `(payload: dict, session=None) -> AgentToolExecutionResult`，与 knowledge/web_search 工具一致
+- **消费方修复**：`handlers/_file.py` 节点处理器同步更新，直接调用 executor 函数
+- **涉及文件**：`file_read.py` / `file_get_content.py` / `file_write.py` / `file_fetch.py` / `file_append.py` / `file_compress.py` / `file_decompress.py` / `file_manage_sharing.py`
+
+#### file_fetch 增加 headers 参数
+
+- 对齐 Sim，支持自定义 HTTP 请求头（如 Authorization Bearer token）
+- `headers: dict[str, str] | None = Field(default=None)`
+
+#### file_write 增加 content_type 参数
+
+- 对齐 Sim，支持显式指定 MIME 类型
+- `content_type: str | None = Field(default=None)`，未指定时自动推断
+
+#### 新增 6 个文件工具
+
+| 工具 | 对应 Sim 操作 | FileService 方法 |
+| :--- | :--- | :--- |
+| `file_rename` | workspace_file(rename) | rename_file |
+| `file_delete` | workspace_file(delete) | delete_file / permanent_delete_file |
+| `file_move` | - | move_file |
+| `file_list` | - | list_files |
+| `file_create_folder` | file-folders(create) | create_folder |
+| `file_patch` | workspace_file(patch) | update_file_content + search_replace/anchored 逻辑 |
+
+`file_patch` 支持两种策略：
+- `search_replace`：查找替换，支持 `replace_all` 和歧义检测
+- `anchored`：锚点定位，支持 `replace_between` / `insert_after` / `delete_between` 三种模式，`occurrence` 指定第几个匹配
+
+#### workspace_agent 白名单开放文件工具
+
+- `super_agent_profile.py` 白名单新增 10 个文件工具（file_read/get_content/write/append/list/rename/delete/move/create_folder/patch）
+- file_compress / file_decompress / file_manage_sharing 保持延迟加载（通过 search_tools / load_tool_detail）
+- system prompt 已更新，明确文件操作能力
+
+#### 涉及文件清单
+
+| 文件 | 改动 |
+| :--- | :--- |
+| `backend/app/core/agent/tools/file/file_read.py` | 修复 executor 接口 |
+| `backend/app/core/agent/tools/file/file_get_content.py` | 修复 executor 接口 |
+| `backend/app/core/agent/tools/file/file_write.py` | 修复 executor 接口 + 新增 content_type + workspace_id |
+| `backend/app/core/agent/tools/file/file_fetch.py` | 修复 executor 接口 + 新增 headers + workspace_id |
+| `backend/app/core/agent/tools/file/file_append.py` | 修复 executor 接口 |
+| `backend/app/core/agent/tools/file/file_compress.py` | 修复 executor 接口 + workspace_id |
+| `backend/app/core/agent/tools/file/file_decompress.py` | 修复 executor 接口 + workspace_id |
+| `backend/app/core/agent/tools/file/file_manage_sharing.py` | 修复 executor 接口 |
+| `backend/app/core/agent/tools/file/file_rename.py` | 新增 |
+| `backend/app/core/agent/tools/file/file_delete.py` | 新增 |
+| `backend/app/core/agent/tools/file/file_move.py` | 新增 |
+| `backend/app/core/agent/tools/file/file_list.py` | 新增 |
+| `backend/app/core/agent/tools/file/file_create_folder.py` | 新增 |
+| `backend/app/core/agent/tools/file/file_patch.py` | 新增 |
+| `backend/app/core/agent/tools/file/__init__.py` | 导出新工具 |
+| `backend/app/core/agent/dynamic_tools/registry_provider.py` | 注册新工具 |
+| `backend/app/services/agent_profiles/super_agent_profile.py` | 白名单 + system prompt |
+| `backend/app/core/nodes/handlers/_file.py` | 消费方适配新 executor 接口 |
+
+### 待用户决策的困难项
+
+| 困难项 | 说明 | 困难原因 | 建议优先级 |
+| :--- | :--- | :--- | :--- |
+| 文档编译引擎 (doc-compile) | Sim 在 E2B 沙箱中执行 pptxgenjs/docx/reportlab/openpyxl 代码生成 PPTX/DOCX/PDF/XLSX | 需要沙箱基础设施、内容寻址缓存、LibreOffice 重算，是一个完整子系统 | P2 - 按需实现 |
+| 两步意图模式 (intent store) | Sim 用 Redis 存储文件编辑意图，防止并发子代理交叉写入 | 架构级改造，需要 Redis 集成、channelId 隔离、TTL 管理 | P2 - 当前单代理直接写入模式足够 |
+| 完整分享系统 | Sim 支持 public/password/email/sso 4 种访问模式 + 持久公开链接 | 需要新建 DB 表存储分享配置、认证中间件、前端分享管理页面 | P1 - presigned URL 可满足基本需求 |
+| 嵌入图片引用校验 | Sim 检测内容中 `/api/files/view/<id>` 引用并验证归属 | 需要前端渲染一致性保证和引用检测逻辑 | P2 - 优先级较低 |
 
 ---
 
@@ -667,7 +743,7 @@
 | BP-19 | 通用 Agent Session / Lifecycle 入口 | 部分完成 | Sim mothership/copilot lifecycle | 已补 `/agents/sessions`、`/agents/chat`、`agent_branch_resolver`、`agent_session_service`、`agent_chat_service`，且 workflow generate/edit/edit-stream 已转为兼容 facade；仍待 workspace/file/knowledge branch、统一 abort/resume、完整 lifecycle trace |
 | BP-20 | 营销自动化长任务与外部回调编排 | 未完成 | 渲染/发布/试用任务系统 | 需要统一 callback 接入、状态机、幂等、补偿、人工挂起恢复 |
 | BP-21 | 营销自动化场景模板与字段协议 | 部分完成 | 内容运营模板库 | 需要把 F1-F7 场景沉淀成可复用模板和稳定 schema |
-| BP-22 | 文件系统 | 已完成 | Sim file tools | core/file_system/（service/storage/schemas）+ 8 个 Agent 文件工具 + workspace_file ORM + workspace_files 表 + 文件 API（upload/list/create/folder/delete/rename/move/download）+ 前端文件库页面。已知：前端上传后刷新和 commit 缺失已修复 |
+| BP-22 | 文件系统 | 已完成 | Sim file tools | core/file_system/（service/storage/schemas）+ 14 个 Agent 文件工具 + workspace_file ORM + workspace_files 表 + 文件 API（upload/list/create/folder/delete/rename/move/download）+ 前端文件库页面。已知：前端上传后刷新和 commit 缺失已修复 |
 | BP-23 | 数据表系统 | 未完成 | Sim table block | 用户自定义数据表 + 10 个表操作工具 + 过滤系统 + 触发器 + 工作流组 + 导入导出 + 分数阶排序 |
 | BP-24 | 业务查询 Redis 缓存 | 未完成 | Dify cache layer | 通用 RedisCache 封装 + 列表查询缓存 + 写操作缓存失效；优先级：知识库列表 > 文件列表 > 文档列表 > 对话历史。单用户阶段不紧急，多用户后接入 |
 
@@ -738,7 +814,7 @@
 | `backend/app/core/agent/agents/knowledge_agent.py` | ✅ 已完成 | knowledge 子智能体定义 |
 | `backend/app/core/agent/abort.py` | ✅ 已完成 | AbortManager + AbortSignal，外部取消运行中任务 |
 | `backend/app/core/agent/dynamic_tools/*` | ✅ 已完成 | 动态工具体系（service/registry_provider/schema_builder/executors） |
-| `backend/app/core/agent/tools/file/*` | ✅ 已完成 | 8 个文件工具 + parser |
+| `backend/app/core/agent/tools/file/*` | ✅ 已完成 | 14 个文件工具 + parser |
 | `backend/app/core/agent/tools/web_search.py` | ✅ 已完成 | 联网搜索（SearXNG） |
 | `backend/app/core/agent/tools/discovery.py` | ✅ 已完成 | 工具发现（search_tools/load_tool_detail） |
 | `backend/app/core/file_system/*` | ✅ 已完成 | 文件系统核心（service/storage/schemas） |

@@ -7,7 +7,7 @@
 
 ## 2026-07-06 新增需求
 
-- **文件系统（P1）**：✅ 已完成。统一文件存储 + 8 个 Agent 工具 + 前端文件库页面，详见 `BACKEND_PROGRESS.md`
+- **文件系统（P1）**：✅ 已完成。统一文件存储 + 14 个 Agent 工具 + 前端文件库页面，详见 `BACKEND_PROGRESS.md`
 - **数据表系统（P1）**：⏳ 未完成。用户自定义数据表 + 10 个表操作工具 + 触发器 + 工作流组 + 导入导出，详见 `doc/prd/v1.md` 5.6
 - **去掉自动追加上游输出**：agent/llm/router/api 四个 handler 移除自动追加上游输出逻辑，只用用户显式 `{{nodeId.output}}` 引用
 - **集成插件中心（P1）**：⏳ 部分完成。前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API 已完成
@@ -69,6 +69,48 @@
 - Agent 对话流式已从"假流式（完成后切块发送）"升级为"真流式（token 级实时推送）"
 - 对话界面视觉密度显著提升，Thinking 过程可选展开/收起，用户体验接近主流 Agent 平台
 - 前端 SSE 代理问题已修复，所有流式端点均有显式 proxy route
+
+---
+
+## 2026-07-12 文件工具全面对齐 Sim
+
+### 本轮已落地
+
+#### 后端
+
+- **修复现有 8 个文件工具 executor 接口**：原 executor 签名 `(params, context: dict)` 与 registry 的 `executor(payload, session)` 不兼容，工具从未真正可用。全部改为 `(payload: dict, session=None) -> AgentToolExecutionResult`，与 knowledge/web_search 工具一致。同时修复消费方 `handlers/_file.py`
+- **file_fetch 增加 headers 参数**：对齐 Sim，支持下载需要认证的文件（如 Authorization Bearer token）
+- **file_write 增加 content_type 参数**：对齐 Sim，支持显式指定 MIME 类型
+- **新增 6 个文件工具**：`file_rename` / `file_delete` / `file_move` / `file_list` / `file_create_folder` / `file_patch`（search_replace / anchored 编辑），对齐 Sim Copilot 服务端文件操作
+- **workspace_agent 白名单开放文件工具**：`super_agent_profile.py` 白名单新增 10 个文件工具，system prompt 已更新
+
+#### 对齐后工具覆盖
+
+| 操作 | Sim | 千智 |
+| :--- | :--- | :--- |
+| 读取元数据 | file_read | file_read |
+| 提取文本 | file_get_content | file_get_content |
+| URL 下载（+headers） | file_fetch | file_fetch |
+| 创建文件（+content_type） | file_write | file_write |
+| 追加内容 | file_append | file_append |
+| 压缩 | file_compress | file_compress |
+| 解压 | file_decompress | file_decompress |
+| 分享管理 | file_manage_sharing | file_manage_sharing |
+| 重命名 | workspace_file(rename) | file_rename |
+| 删除 | workspace_file(delete) | file_delete |
+| 移动 | - | file_move |
+| 列表 | - | file_list |
+| 创建文件夹 | file-folders(create) | file_create_folder |
+| Patch 编辑 | workspace_file(patch) | file_patch |
+
+### 待用户决策的困难项
+
+| 困难项 | 说明 | 困难原因 |
+| :--- | :--- | :--- |
+| 文档编译引擎 (doc-compile) | Sim 在 E2B 沙箱中执行 pptxgenjs/docx/reportlab/openpyxl 代码生成 PPTX/DOCX/PDF/XLSX | 需要沙箱基础设施、内容寻址缓存、LibreOffice 重算，是一个完整子系统 |
+| 两步意图模式 (intent store) | Sim 用 Redis 存储文件编辑意图，防止并发子代理交叉写入 | 架构级改造，需要 Redis 集成、channelId 隔离、TTL 管理；当前单代理直接写入模式足够 |
+| 完整分享系统 | Sim 支持 public/password/email/sso 4 种访问模式 + 持久公开链接 | 需要新建 DB 表存储分享配置、认证中间件、前端分享管理页面 |
+| 嵌入图片引用校验 | Sim 检测内容中 `/api/files/view/<id>` 引用并验证归属 | 需要前端渲染一致性保证和引用检测逻辑 |
 
 ---
 

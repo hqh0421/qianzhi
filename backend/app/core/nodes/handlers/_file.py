@@ -64,19 +64,19 @@ class FileNodeHandler(BaseNodeHandler):
                 )
 
             workspace_id = context.workflow.get("workspace_id", "default")
-            tool_context = {"session": session, "workspace_id": workspace_id}
 
             # ── read: 读取元数据 ──
             if operation == "read":
-                from app.core.agent.tools.file.file_read import FileReadTool
-                result = await FileReadTool().execute({"file_id": file_id}, tool_context)
-                if not result.get("success"):
+                from app.core.agent.tools.file.file_read import _file_read_executor
+                result = await _file_read_executor({"file_id": file_id}, session)
+                if not result.ok:
                     return NodeExecutionResult(status="failed",
-                        output=f"{node_title}：读取失败 — {result.get('error')}",
-                        error=result.get("error"))
+                        output=f"{node_title}：读取失败 - {result.summary}",
+                        error=result.summary)
+                data = result.data or {}
                 return NodeExecutionResult(status="succeeded",
-                    output=f"{node_title}：读取文件 {result.get('name', file_id)} 成功。",
-                    inputs={"fileId": file_id}, outputs=result)
+                    output=f"{node_title}：读取文件 {data.get('name', file_id)} 成功。",
+                    inputs={"fileId": file_id}, outputs=data)
 
             # ── get_content: 读取文本内容 ──
             elif operation == "get_content":
@@ -114,15 +114,15 @@ class FileNodeHandler(BaseNodeHandler):
                     return NodeExecutionResult(status="failed",
                         output=f"{node_title}：未提供要追加的内容。",
                         error="Missing content")
-                from app.core.agent.tools.file.file_append import FileAppendTool
-                result = await FileAppendTool().execute({"file_id": file_id, "content": content}, tool_context)
-                if not result.get("success"):
+                from app.core.agent.tools.file.file_append import _file_append_executor
+                result = await _file_append_executor({"file_id": file_id, "content": content}, session)
+                if not result.ok:
                     return NodeExecutionResult(status="failed",
-                        output=f"{node_title}：追加失败 — {result.get('error')}",
-                        error=result.get("error"))
+                        output=f"{node_title}：追加失败 - {result.summary}",
+                        error=result.summary)
                 return NodeExecutionResult(status="succeeded",
                     output=f"{node_title}：已追加 {len(content)} 字符。",
-                    inputs={"fileId": file_id, "content": content}, outputs=result)
+                    inputs={"fileId": file_id, "content": content}, outputs=result.data or {})
 
             # ── fetch: 从外部 URL 下载 ──
             elif operation == "fetch":
@@ -130,18 +130,19 @@ class FileNodeHandler(BaseNodeHandler):
                     return NodeExecutionResult(status="failed",
                         output=f"{node_title}：未提供下载 URL。",
                         error="Missing url")
-                from app.core.agent.tools.file.file_fetch import FileFetchTool
-                params = {"url": file_url}
+                from app.core.agent.tools.file.file_fetch import _file_fetch_executor
+                params = {"url": file_url, "workspaceId": workspace_id}
                 if file_name:
                     params["name"] = file_name
-                result = await FileFetchTool().execute(params, tool_context)
-                if not result.get("success"):
+                result = await _file_fetch_executor(params, session)
+                if not result.ok:
                     return NodeExecutionResult(status="failed",
-                        output=f"{node_title}：下载失败 — {result.get('error')}",
-                        error=result.get("error"))
+                        output=f"{node_title}：下载失败 - {result.summary}",
+                        error=result.summary)
+                data = result.data or {}
                 return NodeExecutionResult(status="succeeded",
-                    output=f"{node_title}：已下载文件 {result.get('name', file_url)}。",
-                    inputs={"url": file_url}, outputs=result)
+                    output=f"{node_title}：已下载文件 {data.get('name', file_url)}。",
+                    inputs={"url": file_url}, outputs=data)
 
             # ── compress: 压缩多个文件 ──
             elif operation == "compress":
@@ -154,45 +155,47 @@ class FileNodeHandler(BaseNodeHandler):
                     return NodeExecutionResult(status="failed",
                         output=f"{node_title}：文件 ID 列表为空。",
                         error="Empty fileIds")
-                from app.core.agent.tools.file.file_compress import FileCompressTool
-                params = {"file_ids": file_ids}
+                from app.core.agent.tools.file.file_compress import _file_compress_executor
+                params = {"file_ids": file_ids, "workspaceId": workspace_id}
                 if file_name:
                     params["name"] = file_name
-                result = await FileCompressTool().execute(params, tool_context)
-                if not result.get("success"):
+                result = await _file_compress_executor(params, session)
+                if not result.ok:
                     return NodeExecutionResult(status="failed",
-                        output=f"{node_title}：压缩失败 — {result.get('error')}",
-                        error=result.get("error"))
+                        output=f"{node_title}：压缩失败 - {result.summary}",
+                        error=result.summary)
+                data = result.data or {}
                 return NodeExecutionResult(status="succeeded",
-                    output=f"{node_title}：已压缩 {len(file_ids)} 个文件为 {result.get('name', 'archive.zip')}。",
-                    inputs={"fileIds": file_ids}, outputs=result)
+                    output=f"{node_title}：已压缩 {len(file_ids)} 个文件为 {data.get('name', 'archive.zip')}。",
+                    inputs={"fileIds": file_ids}, outputs=data)
 
             # ── decompress: 解压 zip ──
             elif operation == "decompress":
-                from app.core.agent.tools.file.file_decompress import FileDecompressTool
-                result = await FileDecompressTool().execute({"file_id": file_id}, tool_context)
-                if not result.get("success"):
+                from app.core.agent.tools.file.file_decompress import _file_decompress_executor
+                result = await _file_decompress_executor({"file_id": file_id, "workspaceId": workspace_id}, session)
+                if not result.ok:
                     return NodeExecutionResult(status="failed",
-                        output=f"{node_title}：解压失败 — {result.get('error')}",
-                        error=result.get("error"))
+                        output=f"{node_title}：解压失败 - {result.summary}",
+                        error=result.summary)
+                data = result.data or {}
                 return NodeExecutionResult(status="succeeded",
-                    output=f"{node_title}：已解压，提取了 {len(result.get('files', []))} 个文件。",
-                    inputs={"fileId": file_id}, outputs=result)
+                    output=f"{node_title}：已解压，提取了 {len(data.get('files', []))} 个文件。",
+                    inputs={"fileId": file_id}, outputs=data)
 
             # ── sharing: 生成分享链接 ──
             elif operation == "sharing":
-                from app.core.agent.tools.file.file_manage_sharing import FileManageSharingTool
+                from app.core.agent.tools.file.file_manage_sharing import _file_manage_sharing_executor
                 params = {"file_id": file_id}
                 if expires_hours:
                     params["expires_hours"] = int(expires_hours)
-                result = await FileManageSharingTool().execute(params, tool_context)
-                if not result.get("success"):
+                result = await _file_manage_sharing_executor(params, session)
+                if not result.ok:
                     return NodeExecutionResult(status="failed",
-                        output=f"{node_title}：生成分享链接失败 — {result.get('error')}",
-                        error=result.get("error"))
+                        output=f"{node_title}：生成分享链接失败 - {result.summary}",
+                        error=result.summary)
                 return NodeExecutionResult(status="succeeded",
                     output=f"{node_title}：已生成分享链接，有效期 {expires_hours} 小时。",
-                    inputs={"fileId": file_id}, outputs=result)
+                    inputs={"fileId": file_id}, outputs=result.data or {})
 
             else:
                 return NodeExecutionResult(status="failed",

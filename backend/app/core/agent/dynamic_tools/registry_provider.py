@@ -16,6 +16,12 @@ from app.core.agent.tools.file import (
     register_file_compress_tool,
     register_file_decompress_tool,
     register_file_manage_sharing_tool,
+    register_file_rename_tool,
+    register_file_delete_tool,
+    register_file_move_tool,
+    register_file_list_tool,
+    register_file_create_folder_tool,
+    register_file_patch_tool,
 )
 from app.core.agent.tools.knowledge import register_knowledge_tools
 from app.core.agent.tools.discovery import register_discovery_tools
@@ -37,6 +43,12 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     register_file_compress_tool(registry)
     register_file_decompress_tool(registry)
     register_file_manage_sharing_tool(registry)
+    register_file_rename_tool(registry)
+    register_file_delete_tool(registry)
+    register_file_move_tool(registry)
+    register_file_list_tool(registry)
+    register_file_create_folder_tool(registry)
+    register_file_patch_tool(registry)
     register_browser_tools(registry)
     register_web_search_tools(registry)
     register_web_fetch_tools(registry)
