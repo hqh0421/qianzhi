@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-更新时间：2026-07-10
+更新时间：2026-07-12
 
 ## 1. 结论摘要
 
@@ -282,6 +282,7 @@ flowchart LR
 | 工作流能力作为可调度工具/子智能体 | 有 | 已有 `workflow` 子智能体，`workspace_agent` 可直接委派 |
 | 工具白名单/受控暴露 | 有 | 已具备，默认超级智能体 profile 已开始收敛 |
 | 工具 discovery / deferred loading | 有 | 主智能体与子智能体都已接入 |
+| 并行工具执行 | 有（Sim 所有 provider 原生 Promise.allSettled） | 已对齐：主智能体 `return_exceptions=True` + 子智能体 `asyncio.gather + Semaphore` |
 | chat/session 抽象 | 通用 | conversation 已泛化，但各 branch 行为仍有差异 |
 | 统一 trace / lifecycle | 有 | 首版已具备，仍未完整统一 |
 
@@ -678,13 +679,14 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - 主从进程内多智能体框架
 - workflow / knowledge 子智能体
 - 主智能体多步 tool loop
+- 主智能体和子智能体并行工具执行（对齐 Sim 的 Promise.allSettled 模式：asyncio.gather + Semaphore + return_exceptions=True）
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造
 - `workspace_agent` 已接入 `AgentRuntime`
 - `workspace_agent` 默认工具白名单已落地
 - `workspace_agent` 与工作流 `agent` 节点已开始共享默认超级智能体 profile
-- 主智能体与子智能体都已采用“先摘要、后详情”的工具注入策略
+- 主智能体与子智能体都已采用"先摘要、后详情"的工具注入策略
 - `workspace_agent` 已显式启用 ReAct 执行模式
 - 搜索/行情/新闻类主页面问题已支持动态步数预算
 - `AgentRuntime` 已具备最后一轮工具调用后的最终综合回答兜底

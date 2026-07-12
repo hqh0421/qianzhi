@@ -692,7 +692,10 @@ class AgentRuntime:
 
                 # 定义单个工具执行函数
                 async def execute_single_tool(tc: dict[str, Any]) -> tuple[AgentRuntimeToolCall, list[str]]:
-                    """执行单个工具并返回结果"""
+                    """执行单个工具并返回结果。
+
+                    对齐 Sim 的 Promise.allSettled 模式：单个工具异常不会中断其他并行工具。
+                    """
                     # Abort 检查：每个工具执行前检测取消信号
                     if abort_signal and abort_signal.is_aborted:
                         logger.info("AgentRuntime tool execution aborted")
@@ -896,7 +899,7 @@ class AgentRuntime:
                 max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
 
                 if max_parallel > 1:
-                    # 并行执行
+                    # 并行执行（对齐 Sim 的 Promise.allSettled 模式）
                     logger.info(
                         "Agent runtime executing %d tools in parallel (max=%d): workflow=%s step=%d",
                         len(tool_calls_to_execute),
@@ -910,22 +913,45 @@ class AgentRuntime:
                         async with semaphore:
                             return await execute_single_tool(tc)
 
-                    # 并行执行所有工具
+                    # 并行执行所有工具，return_exceptions=True 确保单个工具异常不中断其他工具
                     results = await asyncio.gather(
                         *[execute_with_semaphore(tc) for tc in tool_calls_to_execute],
-                        return_exceptions=False
+                        return_exceptions=True
                     )
 
                     # 处理结果
-                    for tc, (tool_call, errors) in zip(tool_calls_to_execute, results):
-                        all_tool_calls.append(tool_call)
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tc["id"],
-                            "content": json.dumps(tool_call.result, ensure_ascii=False),
-                        })
-                        if errors:
-                            all_errors.extend(errors)
+                    for tc, result in zip(tool_calls_to_execute, results):
+                        if isinstance(result, Exception):
+                            # 工具执行抛出异常，构造失败结果
+                            error_msg = str(result)[:500]
+                            logger.error(
+                                "Agent runtime tool exception: workflow=%s tool=%s error=%s",
+                                request.workflow_id or "",
+                                tc["name"],
+                                error_msg,
+                            )
+                            tool_call = AgentRuntimeToolCall(
+                                name=tc["name"],
+                                arguments=tc["arguments"],
+                                result={"ok": False, "summary": f"工具 {tc['name']} 执行异常: {error_msg}", "errors": [error_msg]},
+                            )
+                            all_tool_calls.append(tool_call)
+                            messages.append({
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": json.dumps(tool_call.result, ensure_ascii=False),
+                            })
+                            all_errors.append(error_msg)
+                        else:
+                            tool_call, errors = result
+                            all_tool_calls.append(tool_call)
+                            messages.append({
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": json.dumps(tool_call.result, ensure_ascii=False),
+                            })
+                            if errors:
+                                all_errors.extend(errors)
                 else:
                     # 顺序执行
                     logger.info(

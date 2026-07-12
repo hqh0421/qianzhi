@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -58,10 +59,11 @@ class SubAgentDefinition:
     """子智能体定义。"""
 
     name: str  # 子智能体名称（如 "workflow"）
-    description: str  # 给主智能体看的描述
+    description: str  # 给主智能体看到的描述
     system_prompt: str  # 子智能体的系统提示
     tools: list[str]  # 子智能体可用的工具名称列表
     max_steps: int = 5  # 子智能体最大 LLM 步数
+    max_parallel_tools: int = 3  # 单步最大并行工具数（1 = 顺序执行）
 
 
 @dataclass
@@ -234,12 +236,17 @@ async def run_subagent(
             ]
             messages.append(assistant_msg)
 
-            for tc in api_tool_calls:
-                # Abort 检查：子智能体每个工具执行前检测取消信号
-                if abort_signal and abort_signal.is_aborted:
-                    logger.info("Sub-agent tool execution aborted: spanId=%s", span_id)
-                    all_errors.append(f"任务已取消: {abort_signal.reason}")
-                    break
+            # Abort 检查：工具执行前检测取消信号
+            if abort_signal and abort_signal.is_aborted:
+                logger.info("Sub-agent tool execution aborted: spanId=%s", span_id)
+                all_errors.append(f"任务已取消: {abort_signal.reason}")
+                break
+
+            async def _execute_single_tool(tc: dict[str, Any]) -> tuple[Any, dict[str, Any], int, str, dict[str, Any]]:
+                """执行单个工具调用，返回 (result, result_dict, duration_ms, tool_name, arguments)。
+
+                对齐 Sim 的 Promise.allSettled 模式：单个工具异常不会中断其他并行工具。
+                """
                 tool_name = tc["name"]
                 arguments = tc["arguments"]
                 if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
@@ -254,62 +261,150 @@ async def run_subagent(
                     "arguments": arguments,
                 })
 
-                if tool_name == "search_tools":
-                    result = search_subagent_tools(definition.tools, tool_registry, arguments)
-                elif tool_name == "load_tool_detail":
-                    result = load_subagent_tool_detail(definition.tools, tool_registry, arguments)
-                else:
-                    result = await tool_registry.execute(tool_name, arguments, session=session)
+                try:
+                    if tool_name == "search_tools":
+                        result = search_subagent_tools(definition.tools, tool_registry, arguments)
+                    elif tool_name == "load_tool_detail":
+                        result = load_subagent_tool_detail(definition.tools, tool_registry, arguments)
+                    else:
+                        result = await tool_registry.execute(tool_name, arguments, session=session)
+                except Exception as exc:
+                    result = AgentToolExecutionResult(
+                        ok=False,
+                        summary=f"工具 {tool_name} 执行异常",
+                        errors=[str(exc)],
+                    )
                 result_dict = result.to_dict()
                 tool_duration_ms = int((time.time() - tool_start) * 1000)
 
-                if result.ok and tool_name == "load_tool_detail":
-                    loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
-                    if isinstance(loaded_schemas, list):
-                        existing_names = {tool["function"]["name"] for tool in sub_tools}
-                        for schema in loaded_schemas:
-                            function = schema.get("function") if isinstance(schema, dict) else None
-                            loaded_name = function.get("name") if isinstance(function, dict) else None
-                            if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
-                                sub_tools.append(schema)
-                                existing_names.add(loaded_name)
+                return result, result_dict, tool_duration_ms, tool_name, arguments
 
-                all_tool_calls.append({
-                    "name": tool_name,
-                    "arguments": arguments,
-                    "result": result_dict,
-                    "durationMs": tool_duration_ms,
-                })
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc["id"],
-                    "content": json.dumps(result_dict, ensure_ascii=False),
-                })
+            max_parallel = min(definition.max_parallel_tools, len(api_tool_calls))
 
-                log_fn = logger.info if result.ok else logger.warning
-                log_fn(
-                    "Sub-agent toolDone: spanId=%s tool=%s ok=%s durationMs=%d summary=%s",
+            if max_parallel > 1:
+                # 并行执行（对齐 Sim 的 Promise.allSettled 模式）
+                logger.info(
+                    "Sub-agent executing %d tools in parallel (max=%d): spanId=%s step=%d",
+                    len(api_tool_calls),
+                    max_parallel,
                     span_id,
-                    tool_name,
-                    result.ok,
-                    tool_duration_ms,
-                    safe_log_preview(result.summary, 200),
+                    step + 1,
                 )
-                await _emit_progress(progress_callback, {
-                    "type": "subagent_tool_completed",
-                    "spanId": span_id,
-                    "name": definition.name,
-                    "tool": tool_name,
-                    "ok": result.ok,
-                    "summary": result.summary,
-                    "errors": result.errors or [],
-                    "durationMs": tool_duration_ms,
-                })
+                semaphore = asyncio.Semaphore(max_parallel)
 
-                if not result.ok:
-                    # 查询类工具的错误是非致命的（LLM 会看到错误信息并自动恢复），不计入 all_errors
-                    if tool_name not in _NON_FATAL_REACT_TOOLS:
-                        all_errors.extend(result.errors or [result.summary])
+                async def _execute_with_semaphore(tc: dict[str, Any]):
+                    async with semaphore:
+                        return await _execute_single_tool(tc)
+
+                results = await asyncio.gather(
+                    *[_execute_with_semaphore(tc) for tc in api_tool_calls],
+                    return_exceptions=False,
+                )
+
+                # 顺序处理结果（load_tool_detail 副作用、消息追加、日志、进度）
+                for tc, (result, result_dict, tool_duration_ms, tool_name, arguments) in zip(api_tool_calls, results):
+                    if result.ok and tool_name == "load_tool_detail":
+                        loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
+                        if isinstance(loaded_schemas, list):
+                            existing_names = {tool["function"]["name"] for tool in sub_tools}
+                            for schema in loaded_schemas:
+                                function = schema.get("function") if isinstance(schema, dict) else None
+                                loaded_name = function.get("name") if isinstance(function, dict) else None
+                                if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
+                                    sub_tools.append(schema)
+                                    existing_names.add(loaded_name)
+
+                    all_tool_calls.append({
+                        "name": tool_name,
+                        "arguments": arguments,
+                        "result": result_dict,
+                        "durationMs": tool_duration_ms,
+                    })
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps(result_dict, ensure_ascii=False),
+                    })
+
+                    log_fn = logger.info if result.ok else logger.warning
+                    log_fn(
+                        "Sub-agent toolDone: spanId=%s tool=%s ok=%s durationMs=%d summary=%s",
+                        span_id,
+                        tool_name,
+                        result.ok,
+                        tool_duration_ms,
+                        safe_log_preview(result.summary, 200),
+                    )
+                    await _emit_progress(progress_callback, {
+                        "type": "subagent_tool_completed",
+                        "spanId": span_id,
+                        "name": definition.name,
+                        "tool": tool_name,
+                        "ok": result.ok,
+                        "summary": result.summary,
+                        "errors": result.errors or [],
+                        "durationMs": tool_duration_ms,
+                    })
+
+                    if not result.ok:
+                        if tool_name not in _NON_FATAL_REACT_TOOLS:
+                            all_errors.extend(result.errors or [result.summary])
+            else:
+                # 顺序执行
+                for tc in api_tool_calls:
+                    if abort_signal and abort_signal.is_aborted:
+                        logger.info("Sub-agent tool execution aborted: spanId=%s", span_id)
+                        all_errors.append(f"任务已取消: {abort_signal.reason}")
+                        break
+
+                    result, result_dict, tool_duration_ms, tool_name, arguments = await _execute_single_tool(tc)
+
+                    if result.ok and tool_name == "load_tool_detail":
+                        loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
+                        if isinstance(loaded_schemas, list):
+                            existing_names = {tool["function"]["name"] for tool in sub_tools}
+                            for schema in loaded_schemas:
+                                function = schema.get("function") if isinstance(schema, dict) else None
+                                loaded_name = function.get("name") if isinstance(function, dict) else None
+                                if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
+                                    sub_tools.append(schema)
+                                    existing_names.add(loaded_name)
+
+                    all_tool_calls.append({
+                        "name": tool_name,
+                        "arguments": arguments,
+                        "result": result_dict,
+                        "durationMs": tool_duration_ms,
+                    })
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": json.dumps(result_dict, ensure_ascii=False),
+                    })
+
+                    log_fn = logger.info if result.ok else logger.warning
+                    log_fn(
+                        "Sub-agent toolDone: spanId=%s tool=%s ok=%s durationMs=%d summary=%s",
+                        span_id,
+                        tool_name,
+                        result.ok,
+                        tool_duration_ms,
+                        safe_log_preview(result.summary, 200),
+                    )
+                    await _emit_progress(progress_callback, {
+                        "type": "subagent_tool_completed",
+                        "spanId": span_id,
+                        "name": definition.name,
+                        "tool": tool_name,
+                        "ok": result.ok,
+                        "summary": result.summary,
+                        "errors": result.errors or [],
+                        "durationMs": tool_duration_ms,
+                    })
+
+                    if not result.ok:
+                        if tool_name not in _NON_FATAL_REACT_TOOLS:
+                            all_errors.extend(result.errors or [result.summary])
         else:
             model_finished_naturally = True  # 模型无工具调用，主动结束
             break

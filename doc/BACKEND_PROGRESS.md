@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-07
+更新时间：2026-07-12
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -29,7 +29,7 @@
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
 | 8. Copilot 工作流生成 | P0 | 部分完成 | 60% |
-| 9. Agent 能力 | P0 | 已完成 | 75% |
+| 9. Agent 能力 | P0 | 已完成 | 80% |
 | 10. 插件与工具集成 | P1 | 未完成 | 10% |
 | 11. 认证、租户与权限 | P1 | 未完成 | 0% |
 | 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
@@ -50,6 +50,7 @@
 - **文件工具**：8 个 Agent 文件工具（read/write/fetch/get_content/append/compress/decompress/manage_sharing）已实现。
 - **联网搜索工具**：`web_search.py` 基于 SearXNG 聚合多搜索引擎。
 - **工具发现**：`discovery.py` 提供 search_tools / load_tool_detail 延迟加载。
+- **并行工具执行**：主智能体和子智能体均支持并行工具执行（`asyncio.gather + Semaphore + return_exceptions=True`），对齐 Sim 的 `Promise.allSettled` 模式；`SubAgentDefinition.max_parallel_tools` 默认 3，1 = 顺序执行。
 - 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
 
@@ -60,6 +61,40 @@
 - **Runtime 流式调用**：`_call_model_streaming` 在 LLM 生成过程中通过 `progress_callback` 实时推送 `model_text_chunk` 事件，同时收集 tool_calls delta 和 usage 信息。流式失败自动 fallback 到非流式 `_call_model`。
 - **SSE 实时转发**：`/agents/chat/stream` 端点新增 `model_text_chunk` 事件处理，实时转发为 SSE `chunk` 事件。`_streamed_any_text` 标记位防止完成后重复发送。
 - **子智能体非流式**：子智能体保持 `_call_subagent_model` 走 `provider.chat_completion`（非流式），结果返回主智能体整合后流式输出。
+
+---
+
+## 2026-07-12 并行工具执行对齐 Sim
+
+### 本轮已落地
+
+#### 子智能体并行工具执行
+
+- **`SubAgentDefinition` 新增字段**：`max_parallel_tools: int = 3`（1 = 顺序执行），支持按子智能体配置并发度
+- **`run_subagent` 工具执行循环重构**：提取 `_execute_single_tool` 函数；`max_parallel > 1` 时走 `asyncio.gather` + `Semaphore` 并行路径，`max_parallel == 1` 走原顺序路径
+- **异常隔离**：`_execute_single_tool` 内部 try/except 包装，单个工具异常构造 `AgentToolExecutionResult(ok=False)` 不中断其他并行工具，对齐 Sim 的 `Promise.allSettled` 语义
+- **Abort 检查前移**：并行执行前统一检测 abort 信号，避免并行启动后无法取消
+
+#### 主智能体并行异常隔离
+
+- **`asyncio.gather` 改为 `return_exceptions=True`**：原先 `return_exceptions=False` 时单个工具异常会传播到 gather 导致整批失败；改为 `return_exceptions=True` 后异常工具在结果处理阶段构造失败结果，不影响其他工具
+- **结果处理增加 `isinstance(result, Exception)` 分支**：异常工具生成 `AgentRuntimeToolCall` + error message，正常工具走原路径
+
+#### 对齐效果
+
+| 维度 | Sim | 千智 (改动前) | 千智 (改动后) |
+| :--- | :--- | :--- | :--- |
+| 主智能体并行 | 所有 provider 原生 `Promise.allSettled` | 已有，但 `return_exceptions=False` 异常会中断整批 | `return_exceptions=True` 异常隔离 |
+| 子智能体并行 | 无子智能体 | 不支持 | `asyncio.gather + Semaphore` 支持 |
+| 并发控制 | 无限制 | `Semaphore(max_parallel_tools)` | 同上 |
+| 异常隔离 | allSettled 逐个捕获 | gather 异常传播 | `return_exceptions=True` + try/except 逐个捕获 |
+
+#### 涉及文件
+
+| 文件 | 改动 |
+| :--- | :--- |
+| `backend/app/core/agent/subagent.py` | 新增 `import asyncio`；`SubAgentDefinition` 增加 `max_parallel_tools`；工具执行循环重构为并行/顺序双路径 |
+| `backend/app/core/agent/runtime.py` | `asyncio.gather` 改为 `return_exceptions=True`；结果处理增加异常分支 |
 
 ---
 

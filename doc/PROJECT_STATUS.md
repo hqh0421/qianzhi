@@ -1,6 +1,6 @@
 # 千智项目进度总览
 
-更新时间：2026-07-07
+更新时间：2026-07-12
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入"工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐"阶段。
@@ -69,6 +69,27 @@
 - Agent 对话流式已从"假流式（完成后切块发送）"升级为"真流式（token 级实时推送）"
 - 对话界面视觉密度显著提升，Thinking 过程可选展开/收起，用户体验接近主流 Agent 平台
 - 前端 SSE 代理问题已修复，所有流式端点均有显式 proxy route
+
+---
+
+## 2026-07-12 并行工具执行对齐 Sim
+
+### 本轮已落地
+
+#### 后端
+
+- **子智能体并行工具执行**：`SubAgentDefinition` 新增 `max_parallel_tools` 字段（默认 3，1 = 顺序执行）；`run_subagent` 工具执行循环重构为 `asyncio.gather` + `Semaphore` 并行模式，单个工具异常不中断其他并行工具（对齐 Sim 的 `Promise.allSettled`）
+- **主智能体并行异常隔离**：`AgentRuntime` 的 `asyncio.gather` 从 `return_exceptions=False` 改为 `return_exceptions=True`，异常工具构造失败结果不中断其他工具
+- **子智能体工具执行防御**：`_execute_single_tool` 内部 try/except 包装，防止单个工具异常传播到 `asyncio.gather` 导致整批失败
+
+#### 对齐效果
+
+| 维度 | Sim (Promise.allSettled) | 千智 (改动前) | 千智 (改动后) |
+| :--- | :--- | :--- | :--- |
+| 主智能体并行 | 所有 provider 原生支持 | 已有，但异常会中断整批 | 已有，异常隔离 |
+| 子智能体并行 | 无子智能体 | 不支持 | 支持，异常隔离 |
+| 并发控制 | 无限制 | Semaphore(max_parallel_tools) | Semaphore(max_parallel_tools) |
+| 异常隔离 | allSettled 逐个捕获 | gather 异常会传播 | return_exceptions=True 逐个捕获 |
 
 ---
 
@@ -181,7 +202,7 @@
 | 2. 工作流画布 | 前端 | P0 | 已完成 | 节点、连线、缩放、拖拽、选择、保存、撤销/重做、批量操作已可日常使用 |
 | 3. 节点库与配置 | 前端 + 后端 | P0 | 部分完成 | 前端节点库、右侧配置面板、上次运行视图、下一步节点交互已可日常测试；后端 NodeRegistry schema 输出和凭据选择仍待补齐 |
 | 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通；工作流级会话、新对话、SSE 阶段反馈、thinking 对话流、当前画布复用、主从子智能体展示、dryRun 预览确认与 checkpoint 兜底已接入；仍需人工审核开关、预览态持久化和更完整的生产审计 |
-| 5. AgentRuntime | 后端 | P0 | 部分完成 | 已有工具目录、节点目录、主从子智能体、tool loop、监督重试和 trace；memory 压缩、并行工具执行、更多子智能体仍待补 |
+| 5. AgentRuntime | 后端 | P0 | 部分完成 | 已有工具目录、节点目录、主从子智能体、tool loop、监督重试和 trace；主智能体和子智能体均已支持并行工具执行（对齐 Sim 的 Promise.allSettled 模式）；memory 压缩、更多子智能体仍待补 |
 | 6. 工作流执行引擎 | 后端 | P0 | 部分完成 | run/step 记录、SSE 状态流、部分真实节点已具备；异步、重试、取消、更多真实节点待补 |
 | 7. 运行日志 | 前端 + 后端 | P0 | 部分完成 | 底部运行日志已简化为日志主视图，节点上次运行结果可在右侧查看；错误卡片、复制、耗时/token 统计待补 |
 | 8. 模型配置 | 前端 + 后端 | P0 | 已完成 | 保存、加载、测试连接和后端 API 已打通 |
