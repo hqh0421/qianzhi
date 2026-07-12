@@ -1679,6 +1679,7 @@ mark.searchHighlightCurrent {
 
 .liveGenerationMessage {
   animation: fadeInUp 0.25s ease-out;
+  min-height: 52px;
 }
 
 .thinkingLine {
@@ -1689,10 +1690,11 @@ mark.searchHighlightCurrent {
 
 /* ── Thinking 折叠区 ── */
 .thinkingToggle {
-  align-items: flex-start;
+  align-items: center;
   cursor: pointer;
   display: flex;
   gap: 8px;
+  min-height: 42px;
   user-select: none;
 }
 
@@ -1724,16 +1726,48 @@ mark.searchHighlightCurrent {
 
 .thinkingDetailText {
   color: #94a3b8;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 320px;
 }
 
 .thinkingExpanded {
   animation: fadeInUp 0.2s ease-out;
   margin-top: 6px;
+  max-height: 220px;
+  overflow: auto;
   padding-left: 32px;
+}
+
+.completedThinkingPanel {
+  margin-bottom: 14px;
+}
+
+.completedThinkingToggle {
+  min-height: 30px;
+}
+
+.completedThinkingBrain {
+  background: #f5f7fb;
+  border-color: #e2e8f0;
+  color: #64748b;
+}
+
+.completedThinkingBrain::after {
+  animation: none;
+  display: none;
+}
+
+.completedThinkingTitle {
+  color: #64748b;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.completedThinkingExpanded {
+  max-height: none;
 }
 
 .thinkingBrain {
@@ -1760,6 +1794,7 @@ mark.searchHighlightCurrent {
 }
 
 .thinkingCopy {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -1775,17 +1810,27 @@ mark.searchHighlightCurrent {
 }
 
 .thinkingDetail {
+  align-items: center;
   color: #64748b;
   display: flex;
-  flex-direction: column;
   font-size: 13px;
-  gap: 2px;
+  gap: 0;
+  height: 20px;
   line-height: 1.5;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-.thinkingDetail strong {
+.thinkingDetailLabel {
   color: #0f172a;
-  font-size: 14px;
+  flex: 0 1 auto;
+  font-size: 13px;
+  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .thinkingSteps {
@@ -2085,6 +2130,113 @@ mark.searchHighlightCurrent {
   display: flex;
   gap: 8px;
   padding: 10px;
+}
+
+.copilotPreviewCard {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef6ff 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(37, 99, 235, 0.12);
+  display: grid;
+  gap: 12px;
+  margin: 16px 2px 8px;
+  padding: 14px;
+}
+
+.copilotPreviewHeader {
+  display: grid;
+  gap: 4px;
+}
+
+.copilotPreviewHeader span {
+  align-items: center;
+  color: #0f172a;
+  display: flex;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 7px;
+}
+
+.copilotPreviewHeader small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.copilotPreviewStats {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.copilotPreviewStats span {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  color: #334155;
+  font-size: 12px;
+  padding: 7px 6px;
+  text-align: center;
+}
+
+.copilotPreviewBody {
+  display: grid;
+  gap: 6px;
+}
+
+.copilotPreviewBody p {
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.copilotPreviewActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.copilotPreviewActions button {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  color: #334155;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 8px 14px;
+}
+
+.copilotPreviewActions button.primary {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+}
+
+.copilotPreviewActions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.copilotReviewToggle {
+  align-items: center;
+  color: #475569;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 7px;
+  margin: 12px 2px 0;
+}
+
+.copilotReviewToggle input {
+  accent-color: #0f766e;
+  height: 15px;
+  margin: 0;
+  width: 15px;
+}
+
+.copilotReviewToggle input:disabled {
+  cursor: not-allowed;
 }
 
 .followUps {
@@ -5085,7 +5237,7 @@ textarea {
   display: block;
 }
 
-/* 用户消息：浅灰小气泡，自适应宽度 */
+/* 用户消息随内容自然伸缩，达到可读上限后再换行。 */
 .chatMessageUserBubble {
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
@@ -5094,11 +5246,19 @@ textarea {
   display: inline-block;
   font-size: 13px;
   line-height: 1.5;
-  max-width: 80%;
+  /* Keep short prompts compact; cap long prompts at a ChatGPT-like reading width. */
+  max-width: min(720px, 72%);
   padding: 6px 12px;
   text-align: left;
   white-space: pre-wrap;
+  width: max-content;
   word-break: break-word;
+}
+
+@media (max-width: 520px) {
+  .chatMessageUserBubble {
+    max-width: 88%;
+  }
 }
 
 /* AI 回复：无气泡，纯文本 */
@@ -5221,8 +5381,15 @@ textarea {
   transition: opacity 0.15s ease;
 }
 
-.chatMessage:hover .chatMessageActions {
+.chatMessage:hover .chatMessageActions,
+.messageBubble:hover .chatMessageActions {
   opacity: 1;
+}
+
+.messageUserWrap {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
 }
 
 .chatMessageActionBtn {

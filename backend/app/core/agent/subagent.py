@@ -37,6 +37,18 @@ from app.schemas.model import BaseSchema
 
 logger = get_logger("agent.subagent")
 
+_NON_FATAL_REACT_TOOLS = {
+    "get_block_type_metadata",
+    "search_nodes",
+    "get_workflow",
+    "list_nodes",
+    "get_node_upstream_references",
+    "get_workflow_run_options",
+    # edit_workflow diagnostics must be returned to the ReAct loop so the
+    # workflow sub-agent can correct and retry instead of failing the task.
+    "edit_workflow",
+}
+
 
 # ── 子智能体定义 ─────────────────────────────────────────────────
 
@@ -296,11 +308,7 @@ async def run_subagent(
 
                 if not result.ok:
                     # 查询类工具的错误是非致命的（LLM 会看到错误信息并自动恢复），不计入 all_errors
-                    _QUERY_TOOLS = {
-                        "get_block_type_metadata", "search_nodes", "get_workflow",
-                        "list_nodes", "get_node_upstream_references", "get_workflow_run_options",
-                    }
-                    if tool_name not in _QUERY_TOOLS:
+                    if tool_name not in _NON_FATAL_REACT_TOOLS:
                         all_errors.extend(result.errors or [result.summary])
         else:
             model_finished_naturally = True  # 模型无工具调用，主动结束

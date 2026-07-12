@@ -67,7 +67,7 @@ export function ChatView({
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [orderedMessages, generating, generationSteps, generationActivities])
+  }, [orderedMessages.length, generating])
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()

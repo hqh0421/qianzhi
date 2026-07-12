@@ -29,10 +29,87 @@
 | 9. 变量引用系统 | P0 | 部分完成 | 55% |
 | 10. 快捷键体系 | P1 | 已完成 | 80% |
 | 11. 模型配置 | P0 | 已完成 | 60% |
-| 12. AI 回复渲染 | P0 | 已完成 | 80% |
+| 12. AI 回复渲染 | P0 | 已完成 | 90% |
 | 13. 文件系统 | P1 | 已完成 | 60% |
 | 14. 数据表系统 | P1 | 未完成 | 0% |
 | 15. 集成插件中心 | P1 | 部分完成 | 40% |
+
+---
+
+## 2026-07-07 对话流式 + 体验优化
+
+### SSE 代理路由修复
+
+- **问题**：`/agents/chat/stream` 依赖 Next.js rewrite 规则代理，rewrite 会缓冲整个响应再转发，SSE 流式被破坏（用户看到转圈圈等很久 -> 文本一次性涌出）
+- **修复**：新增 `app/api/v1/agents/chat/stream/route.ts` 显式 proxy route，设置 `Content-Type: text/event-stream`、`Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no`，与 `/workflows/generate/stream` 和 `/workflows/run/stream` 对齐
+
+### 对话消息紧凑排版
+
+- 消息间距：`margin-bottom` 从 16px 压缩到 4px
+- Markdown 字号：从 14px 降到 13px，行高从 1.7 降到 1.6
+- 段落/标题/列表/代码块/表格间距全面收紧（margin 减半）
+- 用户消息气泡 padding 从 `8px 14px` 收紧到 `6px 12px`，圆角从 12px 改为 10px
+- 消息列表 padding 从 `24px 16px` 改为 `16px 16px`
+
+### Thinking 折叠区
+
+- `LiveGenerationMessage` 组件新增 `useState` 控制展开/收起
+- **默认收起**：只显示一行 `🧠 Thinking · 最新活动摘要 ▶`
+- **点击展开**：显示完整 Activity Feed（带 fadeInUp 动画）
+- Brain 图标从 32px 缩小到 26px，标题字号从 13px 降到 12px
+- 活动列表图标从 20px 缩小到 18px，间距从 8px 压缩到 4px
+
+### 用户消息编辑/复制
+
+- `BasicMessageBubble` 新增 `onEdit` 回调和 `handleCopy` 方法
+- 用户消息 hover 时右下角浮现复制（📋）和编辑（✏️）按钮
+- 复制：点击后变 ✓ 确认图标，1.5 秒后恢复
+- 编辑：消息文本回填输入框并聚焦，该消息及后续对话清除后重新发送
+- `conversation.ts` 新增 `editUserMessage` 方法：返回消息内容并移除该消息及后续所有消息
+- 按钮样式：默认 `opacity: 0`，hover 时 `opacity: 1`，22px 高度，灰色图标
+
+---
+
+## 2026-07-08 Agent 体验与会话隔离同步
+
+### 2026-07-10 生成前保存与错误反馈修复
+
+- **预保存改为非阻塞**：`generateWorkflow()` 在已有画布生成和空白画布生成前仍尝试同步当前 workflow，但保存失败后继续发起 SSE 生成，不再把“同步失败”当作“不能生成”。
+- **真实错误提示**：保存 API 抛出的 `{ message }` 对象会读取并展示服务端信息，例如工作流结构无效；不再一律显示“请检查网络连接”。预保存调用使用静默模式，避免弹出与生成无关的提示。
+- **避免空边误保存**：React Flow 边状态暂时为空且本地 workflow 尚有边时，保存请求复用已有边，避免把有效图覆盖成 `edges=[]`。
+- **保存成功后再提交本地状态**：API 拒绝无效结构时，前端不再先更新本地 workflow，防止后续生成读到被污染的空边状态。
+- **已有画布走专用编辑流**：`useGenerateStream` 新增 `mode: 'edit'`，已有工作流编辑请求改为 `/workflows/{workflowId}/copilot/edit/stream`，不再通过 `/generate/stream` 的兼容判断进入编辑模式。
+- **预览事件完整透传**：generate/edit SSE 均解析并保留 `workflowPreviewId/workflowPreview/status`，使后端 dryRun 策略可被前端确认流消费，而不是在传输层丢失。
+
+### Copilot 变更预览/确认流
+
+- **工作流编辑改为先预览后确认**：现有工作流的 Copilot 编辑请求默认走 `dryRun=true`、`apply=false`，前端先展示待确认变更，不再在流式返回时直接写入画布。
+- **确认应用精确落库**：用户点击“确认应用”后，前端携带后端返回的 `workflowPreviewId` 调用 `/workflows/{id}/copilot/preview/confirm`，由后端校验预览凭证和基线版本后保存同一份 workflow，再回放画布；避免确认时二次调用模型导致结果漂移。
+- **取消不会污染画布**：用户取消预览会调用 `/workflows/{id}/copilot/preview/cancel` 释放后端预览态，并写入一条本地助手提示，当前画布和数据库不变。
+- **上下文切换保护**：切换工作流或新建工作流对话时会清理待确认 preview，避免旧工作流的变更卡片跨上下文残留。
+- **UI 入口**：`copilot-panel.tsx` 新增预览卡片，展示新增/更新/删除/连线变更数量、diff 摘要、取消和确认应用按钮。
+- **企业人工审核开关规划**：后续在工作流 Copilot 面板或工作流设置里增加“人工审核 / 自动应用”开关。默认建议开启人工审核，开启时固定使用 dryRun + 预览确认；关闭时允许低风险场景直接应用，但前端必须明确展示当前模式，并保留 checkpoint 回滚入口。
+
+### 当前不足
+
+- 预览态尚未独立建表；后端已将 preview snapshot 写入会话消息作为恢复兜底，但多实例共享、权限字段和过期清理仍需数据库表或 Redis。
+- 确认/取消消息目前主要服务前端交互，后端 conversation 里还没有独立的 preview-confirm event 结构化记录。
+- 人工审核开关尚未产品化，当前工作流编辑默认走预览确认，但用户还不能在 UI 中显式切换“必须人工确认”和“自动应用”策略。
+
+### 本轮已落地
+
+- **回答引用来源 UI**：`components/workspace/chat-shared.tsx` 已支持读取 assistant message `metadata.citations`，在回复下方展示“查看来源 N”按钮；展开后以卡片形式展示网页、知识库、文件来源，网页来源支持外链打开。
+- **Agent Chat Stream 反馈稳定**：`LiveGenerationMessage` 折叠态改为固定高度单行展示，长详情省略；展开态只展示最近 8 条 activity，避免流式事件导致消息气泡高度持续跳变。
+- **自动滚动抖动修复**：`chat-view.tsx` 与 `copilot-panel.tsx` 不再因为每条 `generationActivities` 更新就触发滚动；现在只在消息数量或生成状态变化时滚动，减少上下抽动。
+- **activity 去重与截断**：`stores/conversation.ts` 对同一 `kind/title/stepId` 的 heartbeat/info/analysis 进行合并更新，活动历史保留最近 18 条，避免长任务期间 activity 列表无限增长。
+- **主页面/工作流助手会话隔离**：`useConversationStore` 新增 `contextKey` 与前端内存快照缓存，`workspace:default` 与 `workflow:{workflowId}` 分别保存/恢复 messages、conversationId 和生成状态，避免主页面对话和工作流助手历史串台。
+- **上下文切换触发修正**：`app/page.tsx` 在切换到主聊天时显式切到 workspace context；切换到工作流时切到 workflow context；工作流历史加载 effect 仅在 `activeModule === 'workflow'` 时触发。
+
+### 当前判断
+
+- 后端 conversation 已按 `surface/scope_type/scope_id` 独立落库，前端本轮修复的是显示层缓存污染，不改变后端会话模型。
+- 主页面 `workspace_agent` 与工作流右侧 `workflow_copilot` 仍是两个产品入口，但前端消息组件、流式反馈组件和引用展示已经进一步收敛。
+- 引用来源目前是“卡片展开”形态，尚未做到正文内逐句脚注高亮；后续如果需要 GPT 风格内联编号，可在后端 `citations` 基础上增加 answer span 映射。
 
 ---
 
@@ -261,7 +338,7 @@
 | 增量编辑工作流 | 部分完成 | P0 | 当前有工作流时改走 `/workflows/{workflowId}/copilot/edit`，在现有画布上增量修改 |
 | **多模型兼容** | ✅ 已完成 | — | schema 扁平化（`flatten_json_schema`）、别名表化 coercion、tool_choice 降级 |
 | 工具调用过程展示 | 部分完成 | P0 | 对话流里显示 thinking、阶段切换、模型输出摘要和节点编辑结果，详细参数展示待补 |
-| 变更预览与确认 | 未完成 | P0 | 显示即将执行的变更，用户确认 |
+| 变更预览与确认 | 部分完成 | P0 | 已接入 dryRun 预览卡片、确认应用、取消预览；仍需补人工审核开关和预览态持久化 |
 | SSE 流式输出 | ✅ 已完成 | P1 | 前端通过 `/api/workflows/generate/stream` 接收实时 chunk、step、activity 事件 |
 | 同阶段 heartbeat 折叠 | ✅ 已完成 | — | 同一 step 的"持续处理中"会合并更新，不再重复刷屏 |
 | 子智能体事件渲染 | ✅ 已完成 | — | subagent:started/model_step/tool_started/tool_completed/completed 五种事件，Bot/Wrench 图标 |

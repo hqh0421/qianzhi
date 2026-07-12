@@ -1,6 +1,6 @@
 # 千智项目进度总览
 
-更新时间：2026-07-06
+更新时间：2026-07-07
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入"工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐"阶段。
@@ -44,7 +44,35 @@
 - workspace_agent 已从"普通文本对话"升级为"接入 AgentRuntime 的超级智能体"
 - 当前最大缺口：文件系统单元测试、动态工具端到端测试、并发锁压力测试
 
-## 2026-07-03 阶段判断
+## 2026-07-07 Agent 流式输出 + 时间注入 + 对话体验优化
+
+### 本轮已落地
+
+#### 后端
+
+- **Agent 实时时间注入**：主智能体和子智能体的 system prompt 自动注入当前时间（`Asia/Shanghai`），每轮请求实时取 `datetime.now()`，LLM 可感知日期时间上下文
+- **Provider 流式调用**：`OpenAICompatibleProvider` 和 `AnthropicProvider` 新增 `chat_completion_stream` 方法，使用 `stream=True` 逐 token 返回
+- **Agent Runtime 流式模式**：`_call_model_streaming` 方法在 LLM 生成过程中通过 `progress_callback` 实时推送 `model_text_chunk` 事件，同时收集 tool_calls delta
+- **SSE 端点实时转发**：`/agents/chat/stream` 新增 `model_text_chunk` 事件处理，文本片段实时推送给前端；保留 fallback 兜底机制
+- **子智能体保持非流式**：子智能体通过 `_call_subagent_model` 走非流式调用，结果返回主智能体整合后流式输出
+
+#### 前端
+
+- **SSE 代理路由修复**：新增 `/api/v1/agents/chat/stream/route.ts` 显式 proxy route，设置 `X-Accel-Buffering: no` 等 SSE 头，解决 Next.js rewrite 缓冲导致流式失效的问题
+- **对话消息紧凑排版**：消息间距从 16px 压缩到 4px，markdown 字号从 14px 降到 13px，行高从 1.7 降到 1.6，代码块/列表/表格间距全面收紧
+- **Thinking 折叠区**：`LiveGenerationMessage` 默认收起，只显示一行摘要（`🧠 Thinking · 正在分析... ▶`），点击展开查看完整 Activity Feed
+- **用户消息编辑/复制**：借鉴 ChatGPT/Claude 设计，用户消息 hover 显示复制和编辑按钮；编辑时消息文本回填输入框，该消息及后续对话清除后重新发送
+- **Store 扩展**：`conversation.ts` 新增 `editUserMessage` 方法
+
+### 当前判断
+
+- Agent 对话流式已从"假流式（完成后切块发送）"升级为"真流式（token 级实时推送）"
+- 对话界面视觉密度显著提升，Thinking 过程可选展开/收起，用户体验接近主流 Agent 平台
+- 前端 SSE 代理问题已修复，所有流式端点均有显式 proxy route
+
+---
+
+## 2026-07-10 阶段判断
 
 ### 本轮已落地
 
@@ -54,11 +82,15 @@
 - **自动 DAG 校验**：workflow 子智能体完成后自动调用 validate 操作，把 DAG 问题写入 dagIssues
 - **开始节点变量修复**：`defaultValue` 覆盖 raw text 解析结果，两个执行路径都已修复
 - **查询类工具错误不致命**：避免 LLM 自愈成功但仍返回 ok=False
+- **ReAct 诊断续传**：`edit_workflow` 的 lint/DAG/跳过项作为模型 Observation 返回而非任务级失败；workflow 子智能体可继续修复，不会因 `all_errors` 被提前判失败。
+- **预保存降级**：生成前的画布保存改为静默、非阻塞同步；保存失败不再中断生成，且 API 返回的结构错误会显示真实信息而不是统一网络错误。
+- **生成基线保护**：带 `workflowId` 的请求不会再将已有工作流替换为空白 start/end 图；已有画布改走专用 Copilot 编辑 SSE。
+- **生成策略对齐**：生成请求的 `apply/dryRun/maxSteps` 已传入 Copilot branch，dryRun 会返回 preview workflow 和凭证。
 
 ### 当前判断
 
 - 工作流 Copilot 主链可用，条件分支编排和连线已修复，可进入真实业务试用
-- edit_workflow 工具已与 Sim 完全对齐核心架构，额外增强了多模型兼容防御层
+- edit_workflow 已对齐 Sim 的核心 operation/connection 语义，并增加多模型兼容防御层；最终可用性仍以生成、修复、保存的端到端回归为准
 - 子智能体错误传递链路已增强，主智能体可根据结构化报告做精确续传规划
 - 最大缺口仍在"长会话治理、可恢复性、统一审计链路"
 
@@ -148,7 +180,7 @@
 | 1. 工作台外壳 | 前端 | P0 | 已完成 | 中文工作台、新对话、工作流列表、模型配置入口已形成稳定基线 |
 | 2. 工作流画布 | 前端 | P0 | 已完成 | 节点、连线、缩放、拖拽、选择、保存、撤销/重做、批量操作已可日常使用 |
 | 3. 节点库与配置 | 前端 + 后端 | P0 | 部分完成 | 前端节点库、右侧配置面板、上次运行视图、下一步节点交互已可日常测试；后端 NodeRegistry schema 输出和凭据选择仍待补齐 |
-| 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通；工作流级会话、新对话、SSE 阶段反馈、thinking 对话流、当前画布复用、主从子智能体展示已接入；仍需 dryRun/确认流、checkpoint、summary/memory 压缩 |
+| 4. Copilot 工作流生成/编辑 | 前端 + 后端 | P0 | 部分完成 | 生成与增量编辑主链路已打通；工作流级会话、新对话、SSE 阶段反馈、thinking 对话流、当前画布复用、主从子智能体展示、dryRun 预览确认与 checkpoint 兜底已接入；仍需人工审核开关、预览态持久化和更完整的生产审计 |
 | 5. AgentRuntime | 后端 | P0 | 部分完成 | 已有工具目录、节点目录、主从子智能体、tool loop、监督重试和 trace；memory 压缩、并行工具执行、更多子智能体仍待补 |
 | 6. 工作流执行引擎 | 后端 | P0 | 部分完成 | run/step 记录、SSE 状态流、部分真实节点已具备；异步、重试、取消、更多真实节点待补 |
 | 7. 运行日志 | 前端 + 后端 | P0 | 部分完成 | 底部运行日志已简化为日志主视图，节点上次运行结果可在右侧查看；错误卡片、复制、耗时/token 统计待补 |
@@ -170,8 +202,8 @@
 
 | 模块 | 优先级 | 状态 | 当前任务 | 依赖 |
 | :--- | :--- | :--- | :--- | :--- |
-| Copilot 会话 UI | P0 | 部分完成 | 已支持历史消息加载、新对话、thinking 对话流、阶段反馈、主/子智能体与工具调用展示；workspace 新对话已接历史会话和首版流式；后续继续补公共组件抽象、确认流和 checkpoint 体验 | 后端 conversation API |
-| 变更预览/确认 | P0 | 未完成 | 展示 Copilot 建议变更，支持确认/取消 | 后端 dryRun/apply |
+| Copilot 会话 UI | P0 | 部分完成 | 已支持历史消息加载、新对话、thinking 对话流、阶段反馈、主/子智能体与工具调用展示；workspace 新对话已接历史会话和首版流式；后续继续补公共组件抽象、人工审核开关和 checkpoint 回滚体验 | 后端 conversation API |
+| 变更预览/确认 | P0 | 部分完成 | 已支持 dryRun 生成预览、前端确认/取消、后端确认落库；仍需补人工审核开关、预览态持久化和结构化确认事件 | 后端 dryRun/apply |
 | 工作流画布 | P0 | 已完成基线 | 在稳定基线上继续收敛细节和交互一致性 | 无 |
 | 节点配置 | P0 | 部分完成 | 右侧面板已拆分、下一步链路已读取真实画布连接；继续优化 schema 表单、变量引用、凭据选择 | 后端 NodeRegistry schema |
 | 运行日志 | P0 | 部分完成 | 底部日志与右侧上次运行已分层，日志侧边栏已支持 Overview / Trace；agent iteration trace、导出/脱敏仍待补 | 后端 step detail + trace persistence |
@@ -183,7 +215,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立 conversation，支持默认会话、新建会话、历史消息加载，AgentRuntime 注入历史 user/assistant 消息；workspace_agent conversation 已可独立落库回放 | conversationId、messages、toolCalls、workflowDiff |
 | LLM Tool Planner | P0 | 已完成基线 | 主 Agent 已基于工具 schema 自主规划 toolCalls，规则主要下沉为监督/兜底，不再是主路径 planner | toolCalls、assistant content |
-| edit_workflow 工具 | P0 | 部分完成 | 已是 operation 引擎，支持 add/edit/delete + deferred/pending connections + lint；仍缺显式 connect/disconnect/validate 操作类型 | workflowDiff、lint、errors |
+| edit_workflow 工具 | P0 | 已完成基线 | operation 引擎支持 add/edit/delete/connect/disconnect/validate/insert/extract、deferred/pending connections、Sim 出边语义和 lint；持续补 E2E 回归 | workflowDiff、lint、errors |
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |
 | AgentRuntime | P0 | 部分完成 | 多步 tool loop、tool result 回灌、trace；workflow run trace 已持久化，agent iteration trace 仍待补 | tool trace |
 | 执行引擎 | P0 | 部分完成 | 节点真实执行、错误结构、timeout/retry | run/step 数据 |
@@ -196,7 +228,7 @@
 
 1. **真实试用回归**：新对话、助手编辑、知识库问答、附件解析、工作流运行日志 5 条主链做最小自动化/手工回归。
 2. **Agent Trace 生产化**：agent iteration trace、消息治理快照、PII 脱敏、导出检索。
-3. **Copilot 确认流**：`apply=false` dryRun、危险操作确认、前端变更预览。
+3. **Copilot 人工审核生产化**：在已落地的 `apply=false` dryRun、前端变更预览、确认/取消基础上，补 workspace/workflow 级人工审核开关、预览态持久化、危险操作分级确认。
 4. **数据表系统**：用户自定义数据表 + 10 个表操作工具 + 触发器（P1，下一轮重点）
 5. **集成插件中心接真实后端**：MCP/Skill 管理 UI 对接 agent_registry API
 6. **文件系统测试**：单元测试 + 端到端测试
@@ -224,9 +256,9 @@
 
 | 问题 | 优先级 | 处理方式 |
 | :--- | :--- | :--- |
-| Copilot 缺 dryRun/确认流 | P0 | 继续补 apply=false、变更预览、确认/拒绝 |
+| Copilot 人工审核仍未配置化 | P0 | dryRun/预览确认已接入；继续补人工审核开关、预览态持久化、确认/拒绝结构化审计 |
 | 长会话缺 summary/checkpoint | P0 | ✅ checkpoint 已实现，summary/context_compression 已实现 |
-| `edit_workflow` 缺显式 connect/disconnect/validate 操作类型 | P0 | ✅ 已补齐 connect/disconnect/validate |
+| 生成时历史坏图触发保存门禁 | P0 | 已修复已有图被空白基线覆盖；预保存不阻断生成。继续补 ReAct 修复路径和最终保存门禁端到端回归 |
 | 日志详情渲染仍偏工程化 | P1 | 后续继续对齐 Sim 的字段化展示 |
 | 配置体系尚未完全对齐 Sim | P0 | 已记录方案；后续做 API Key 加密、Credentials 表、BYOK 改造 |
 | 知识库查询日志尚未落库 | P1 | 接入 `knowledge_queries` |

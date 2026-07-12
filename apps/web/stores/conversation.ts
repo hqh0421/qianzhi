@@ -43,6 +43,7 @@ interface ConversationStore {
   isGenerating: boolean
   workflowId: string | null
   conversationId: string | null
+  contextKey: string
   generationSteps: GenerationStep[]
   generationActivities: GenerationActivity[]
 
@@ -63,11 +64,38 @@ interface ConversationStore {
 
 let msgId = 0
 
+type ConversationSnapshot = {
+  messages: Message[]
+  conversationId: string | null
+  workflowId: string | null
+  isGenerating: boolean
+  generationSteps: GenerationStep[]
+  generationActivities: GenerationActivity[]
+}
+
+const contextSnapshots: Record<string, ConversationSnapshot> = {}
+
+function getContextKey(workflowId: string | null) {
+  return workflowId ? `workflow:${workflowId}` : 'workspace:default'
+}
+
+function snapshotState(state: ConversationStore): ConversationSnapshot {
+  return {
+    messages: state.messages,
+    conversationId: state.conversationId,
+    workflowId: state.workflowId,
+    isGenerating: state.isGenerating,
+    generationSteps: state.generationSteps,
+    generationActivities: state.generationActivities,
+  }
+}
+
 export const useConversationStore = create<ConversationStore>()((set, get) => ({
   messages: [],
   isGenerating: false,
   workflowId: null,
   conversationId: null,
+  contextKey: 'workspace:default',
   generationSteps: [],
   generationActivities: [],
 
@@ -133,9 +161,20 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
 
   setWorkflowContext: (workflowId, conversationId) => {
     const current = get()
-    if (current.workflowId && workflowId && current.workflowId !== workflowId) {
-      msgId = 0
-      set({ workflowId, conversationId: conversationId ?? null, messages: [], isGenerating: false })
+    const nextKey = getContextKey(workflowId)
+    if (current.contextKey !== nextKey) {
+      contextSnapshots[current.contextKey] = snapshotState(current)
+      const cached = contextSnapshots[nextKey]
+      msgId = cached?.messages.length || 0
+      set({
+        contextKey: nextKey,
+        workflowId,
+        conversationId: conversationId ?? cached?.conversationId ?? null,
+        messages: cached?.messages ?? [],
+        isGenerating: cached?.isGenerating ?? false,
+        generationSteps: cached?.generationSteps ?? [],
+        generationActivities: cached?.generationActivities ?? [],
+      })
       return
     }
     set({ workflowId, conversationId: conversationId ?? current.conversationId })
@@ -173,10 +212,11 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       ...activity,
       id: `gen-${Date.now()}-${++activitySeq}`,
     }
-    const shouldCoalesce = activity.kind === 'heartbeat' || activity.title === '持续处理中'
+    const shouldCoalesce = activity.kind === 'heartbeat' || activity.kind === 'info' || activity.kind === 'analysis'
     if (shouldCoalesce) {
       const existingIndex = [...current].reverse().findIndex((item) => (
-        (item.kind === 'heartbeat' || item.title === '持续处理中') &&
+        item.kind === activity.kind &&
+        item.title === activity.title &&
         (item.stepId || '') === (activity.stepId || '')
       ))
       if (existingIndex >= 0) {
@@ -187,7 +227,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
         return
       }
     }
-    const trimmed = [...current, nextActivity].slice(-40)
+    const trimmed = [...current, nextActivity].slice(-18)
     set({ generationActivities: trimmed })
   },
 
@@ -195,6 +235,8 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
 
   clear: () => {
     msgId = 0
+    const key = get().contextKey
+    delete contextSnapshots[key]
     set({ messages: [], isGenerating: false, conversationId: null, generationActivities: [], generationSteps: [] })
   },
 }))

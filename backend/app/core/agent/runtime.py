@@ -560,6 +560,29 @@ class AgentRuntime:
             except AbortError:
                 logger.info("AgentRuntime model call aborted at step %d", step + 1)
                 break
+            except Exception as exc:
+                error_message = f"模型调用失败：{str(exc)[:500]}"
+                logger.warning(
+                    "AgentRuntime model call failed: workflow=%s step=%d/%d model=%s error=%s",
+                    request.workflow_id or "",
+                    step + 1,
+                    request.max_steps,
+                    model_name,
+                    str(exc)[:500],
+                )
+                all_errors.append(error_message)
+                await _emit_progress(progress_callback, {
+                    "type": "model_step_completed",
+                    "step": step + 1,
+                    "maxSteps": request.max_steps,
+                    "workflowId": request.workflow_id,
+                    "status": "error",
+                    "error": error_message,
+                    "toolCalls": [],
+                    "tokens": {},
+                })
+                last_content = error_message
+                break
             last_content = content
             for k in total_tokens:
                 total_tokens[k] += tokens.get(k, 0)

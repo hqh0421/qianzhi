@@ -82,6 +82,27 @@ def _is_retryable_error(error: Exception) -> tuple[bool, str, int | None]:
     return False, "", None
 
 
+def _format_upstream_error(error: Exception, *, base_url: str, model: str, attempts: int) -> str:
+    if isinstance(error, httpx.ReadTimeout):
+        return (
+            f"模型服务读取超时：{model} 在 {settings.model_http_read_timeout}s 内没有返回完整响应；"
+            f"已尝试 {attempts} 次。请检查上游模型服务、网络代理或调大 MODEL_HTTP_READ_TIMEOUT。"
+        )
+    if isinstance(error, httpx.TimeoutException):
+        return (
+            f"模型服务请求超时：{model}，已尝试 {attempts} 次。"
+            f"当前 timeout=(connect:{settings.model_http_connect_timeout}s, "
+            f"read:{settings.model_http_read_timeout}s, write:{settings.model_http_write_timeout}s)。"
+        )
+    status_code = getattr(error, "status_code", None)
+    response = getattr(error, "response", None)
+    if status_code is None and response is not None:
+        status_code = getattr(response, "status_code", None)
+    if status_code:
+        return f"模型服务返回 HTTP {status_code}：{model}，baseUrl={base_url}。{str(error)[:300]}"
+    return f"模型调用失败：{model}，baseUrl={base_url}。{str(error)[:300]}"
+
+
 class OpenAICompatibleProvider:
     """OpenAI SDK provider for OpenAI-compatible APIs."""
 
@@ -107,7 +128,7 @@ class OpenAICompatibleProvider:
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 80000,
+        max_tokens: int = 12000,
         tools: Optional[List[Dict]] = None,
         response_format: Optional[Dict[str, Any]] = None,
         reasoning_effort: Optional[str] = None,
@@ -249,7 +270,9 @@ class OpenAICompatibleProvider:
 
                 retryable, retry_reason, retry_after_ms = _is_retryable_error(exc)
                 if not retryable or attempt + 1 >= max_attempts:
-                    raise
+                    raise RuntimeError(
+                        _format_upstream_error(exc, base_url=self.base_url, model=model, attempts=attempt + 1)
+                    ) from exc
                 attempt += 1
                 delay_ms = _retry_delay_ms(attempt, retry_after_ms)
                 logger.warning(
@@ -324,7 +347,7 @@ class OpenAICompatibleProvider:
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 80000,
+        max_tokens: int = 12000,
         tools: Optional[List[Dict]] = None,
         response_format: Optional[Dict[str, Any]] = None,
         reasoning_effort: Optional[str] = None,
@@ -417,7 +440,7 @@ class AnthropicProvider:
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 80000,
+        max_tokens: int = 12000,
         tools: Optional[List[Dict]] = None,
         response_format: Optional[Dict[str, Any]] = None,
         reasoning_effort: Optional[str] = None,
@@ -550,7 +573,7 @@ class AnthropicProvider:
         model: str,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 80000,
+        max_tokens: int = 12000,
         tools: Optional[List[Dict]] = None,
         response_format: Optional[Dict[str, Any]] = None,
         reasoning_effort: Optional[str] = None,

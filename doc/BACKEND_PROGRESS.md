@@ -29,7 +29,7 @@
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
 | 8. Copilot 工作流生成 | P0 | 部分完成 | 60% |
-| 9. Agent 能力 | P0 | 已完成 | 65% |
+| 9. Agent 能力 | P0 | 已完成 | 75% |
 | 10. 插件与工具集成 | P1 | 未完成 | 10% |
 | 11. 认证、租户与权限 | P1 | 未完成 | 0% |
 | 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
@@ -53,11 +53,48 @@
 - 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
 
+### Agent 流式与时间感知（2026-07-07）
+
+- **实时时间注入**：`runtime.py` 主智能体在构建 messages 时往 system prompt 追加 `当前时间：2026-07-07 14:30:00（Asia/Shanghai）`；`subagent.py` 子智能体同样注入。每轮请求实时取 `datetime.now(ZoneInfo(settings.app_timezone))`。
+- **Provider 流式方法**：`openai_provider.py` 的 `OpenAICompatibleProvider` 和 `AnthropicProvider` 均新增 `chat_completion_stream`，使用 `stream=True` 逐 token yield 文本。支持 SDK 模式和 full_url 模式。
+- **Runtime 流式调用**：`_call_model_streaming` 在 LLM 生成过程中通过 `progress_callback` 实时推送 `model_text_chunk` 事件，同时收集 tool_calls delta 和 usage 信息。流式失败自动 fallback 到非流式 `_call_model`。
+- **SSE 实时转发**：`/agents/chat/stream` 端点新增 `model_text_chunk` 事件处理，实时转发为 SSE `chunk` 事件。`_streamed_any_text` 标记位防止完成后重复发送。
+- **子智能体非流式**：子智能体保持 `_call_subagent_model` 走 `provider.chat_completion`（非流式），结果返回主智能体整合后流式输出。
+
 ---
 
 ## 2026-07-07 Workspace Agent ReAct 同步
 
 ### 本轮已落地
+
+#### Workflow Copilot 生成可靠性补充
+
+- **Sim 出边语义对齐**：`edit_workflow` 的 `connections` 统一表示当前节点的出边；`{"source": ["target"]}` 生成 `current(source) -> target`，不再按旧的入边语义解释。
+- **连线与字段防御**：add/edit 的连线延迟处理，缺失目标记录为 `pendingConnections` 并在后续操作解析；节点 config、条件/路由出口及 target handle 均按节点 schema 校验，错误以 skipped/validation diagnostics 回传。
+- **诊断不终止 ReAct**：lint、DAG、冲突和 skipped items 作为 `edit_workflow` Observation 返回，工具调用保持成功语义并持久化可应用变更；`workflow` 子智能体不会把 `edit_workflow` 诊断写入 `all_errors`，模型可据此继续调用工具修复。
+- **前端预保存不再阻断生成**：生成前保存仅用于把未保存画布同步给服务端；保存 400 或网络错误会被静默吞掉并继续发起生成，手动保存仍展示后端原始错误。前端也不会在保存失败时污染本地 workflow 状态。
+- **P0 基线保护**：`workflow_generate_stream.py` 在有 `workflowId` 时直接读取已有 workflow，禁止先创建并保存空白图覆盖节点/边；新增 `/workflows/{workflow_id}/copilot/edit/stream` 作为正式编辑 SSE 入口。
+- **P1 生成策略透传**：纯生成链路不再固定 `apply=True/maxSteps=8`，改为透传 `WorkflowGenerateRequest.apply/dryRun/maxSteps`。dryRun 返回 preview workflow 与凭证，不执行最终保存、命名改写或数据库状态回读。
+- **预览恢复兜底**：预览快照同时写入 assistant conversation metadata；内存 TTL preview 丢失时可恢复确认。既有 preview 通过会话签发记录、base hash 与结构门禁验证后可从前端副本恢复一次。
+- **表级数据库说明**：`backend/sql/init.sql` 与 `backend/sql/migrate_missing_columns.sql` 为当前 25 张业务表补充 `COMMENT ON TABLE`；本轮未连接或执行用户现有数据库。
+
+#### Workflow Copilot 预览/确认链路
+
+- **dryRun 请求链路**：`WorkflowGenerateRequest` 支持 `apply` 与 `dryRun`，流式工作流编辑会把这两个参数透传到 `workflow_copilot` branch。
+- **预览结果回传**：`edit_workflow` 工具在 `dryRun=true` 时不会持久化 workflow，但会在工具结果里返回 `workflowPreview`；`copilot_service` 会从 tool calls 中提取该预览并返回给前端。
+- **服务端预览态**：`workflow_preview_service.py` 新增内存 TTL preview store，dryRun 成功后生成 `workflowPreviewId`，记录 `workflowId/conversationId/baseHash/workflowDiff/toolCalls/expiresAt`。
+- **确认/取消接口**：新增 `/workflows/{workflow_id}/copilot/preview/confirm` 与 `/workflows/{workflow_id}/copilot/preview/cancel`；确认时校验 preview 归属、会话归属、基线 workflow hash，避免多端编辑覆盖后仍应用旧预览。
+- **流式透传**：`workflow_generate_stream.py` 的 `workflow` 与 `done` SSE 事件会透传 `workflowPreviewId/workflowPreview`，前端确认时不再直接调用 `/state`，而是走后端确认事务。
+- **Checkpoint 兜底已存在**：`copilot_service.py` 在非 dryRun 编辑前会调用 `WorkflowCheckpointService.create_checkpoint()` 自动保存编辑前快照；`workflow_checkpoint.py` 已提供创建、列表、恢复、删除 API，恢复后会删除已使用 checkpoint，对齐 Sim 的回滚行为。
+- **企业人工审核策略规划**：后续在 workspace/workflow 配置里增加 `manualReviewRequired` 开关。开启时 Copilot 编辑固定走 dryRun + preview confirm；关闭时可走当前 Sim 风格的直接应用路径，但仍在应用前自动创建 checkpoint，作为回滚兜底。
+- **当前不足**：预览尚未独立持久化为专表；会话快照可恢复单实例重启后的确认，但多实例共享、TTL 清理、幂等确认和结构化 preview-confirm 审计仍需 workflow preview 表或 Redis。
+
+#### 会话与前端上下文隔离补充
+
+- **后端独立落库边界确认**：`workspace_agent` 会话走 `surface=workspace_agent`、`scope_type=workspace`、`scope_id=default`；工作流右侧助手走 `surface=workflow_copilot`、`scope_type=workflow`、`scope_id=workflow_id`。
+- **Agent session scope 校验**：`services/agent_session_service.py` 会校验 conversation 的 `surface/scope_type/scope_id` 是否属于当前请求的 agent branch，不允许跨 surface/scope 复用 conversation 作为模型上下文。
+- **前端缓存污染修复**：此前主页面与工作流助手共用一个全局 conversation store，切换页面时可能显示对方历史；已在前端增加 `contextKey` 快照隔离，并限制工作流历史加载只在 workflow 模块激活时触发。
+- **结论**：主页面与工作流助手上下文在后端是独立的；近期发现的问题属于前端显示层缓存串台，不是数据库或 AgentRuntime 上下文混用。
 
 #### 稳定性增强补充
 
@@ -546,8 +583,8 @@
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
 | NodeRegistry 生成 LLM schema | 已完成 | P0 | `build_exposed_node_catalog()` + `get_block_type_metadata` 动态输出节点目录与 schema |
-| edit_workflow 协议 | 部分完成 | P0 | 已支持 add/edit/delete、deferred/pending connections、insert/update 别名；仍缺显式 connect/disconnect/validate 操作类型 |
-| 变更预览/确认 | 未完成 | P0 | 危险操作确认 |
+| edit_workflow 协议 | ✅ 已完成基线 | P0 | 已支持 add/edit/delete/connect/disconnect/validate/insert/extract、deferred/pending connections 与 Sim 出边语义；仍需持续做端到端场景回归 |
+| 变更预览/确认 | 部分完成 | P0 | 已有 dryRun preview、confirm/cancel 与 checkpoint；待补策略开关、持久化和审计 |
 | Copilot 消息持久化 | 部分完成 | P0 | messages 已支持读取/写入与前端回放，待补 summary、checkpoint、memory 压缩 |
 | “新对话”会话/消息模型 | ✅ 已完成 | P0 | `conversations` / `conversation_messages` 已通过 repository 自建表并提供 API |
 | 会话上下文与工作流变更记录 | 部分完成 | P0 | 已记录 workflowId、toolCalls、workflowDiff、status/supervision；确认/拒绝结果待补 |
@@ -654,7 +691,7 @@
 | `backend/app/core/nodes/registry.py` | ✅ 已完成 | NodeRegistry |
 | `backend/app/core/nodes/handlers.py` | 🔄 部分完成 | 内置节点 handler |
 | `backend/app/core/workflow/planner.py` | 🔄 部分完成 | DAG 校验和执行计划 |
-| `backend/app/core/agent/tools/edit_workflow.py` | ✅ 已完成 | 统一编辑工具（对齐 Sim engine.ts/operations.ts） |
+| `backend/app/core/agent/tools/edit_workflow/` | ✅ 已完成 | 统一编辑工具模块（对齐 Sim engine.ts/operations.ts） |
 | `backend/app/core/agent/tools/workflow.py` | ✅ 已完成 | 只读查询工具（5 个） |
 | `backend/app/core/agent/copilot_payload.py` | ✅ 已完成 | system prompt 构建 + OpenAI tool schema |
 | `backend/app/core/agent/tool_catalog.py` | ✅ 已完成 | 动态 tool catalog |
@@ -735,9 +772,9 @@
 | AgentRuntime 注入历史 | P0 | 已完成 | Copilot edit 构造 messages 时注入历史 user/assistant |
 | 编辑 SSE 流 | P0 | 已完成 | `POST /workflows/{workflow_id}/copilot/edit/stream` 输出步骤、活动、子智能体、工具事件 |
 | 监督与自动重试 | P0 | 已完成 | 未调用 workflow / edit_workflow 或无 diff 时自动 retry 1 次 |
-| 变更预览/确认 | P0 | 待做 | `apply=false` / dryRun 与用户确认 |
-| checkpoint / summary / memory 压缩 | P0 | 待做 | 长对话上下文压缩与恢复 |
-| edit_workflow 显式 connect/disconnect/validate | P0 | 待做 | 对齐 Sim 更完整操作协议 |
+| 变更预览/确认 | P0 | 部分完成 | 已支持 `apply=false` / dryRun、确认/取消；待补人工审核策略与持久化 |
+| checkpoint / summary / memory 压缩 | P0 | 部分完成 | checkpoint 已实现；继续验证长会话压缩和恢复 |
+| edit_workflow 显式 connect/disconnect/validate | P0 | 已完成 | 已对齐 Sim 操作协议和出边连接语义 |
 
 ---
 
@@ -816,7 +853,7 @@
 | 运行记录 | Dify workflow/node execution persistence | 已写 run/step | 缺运行中事件和前端绑定 |
 | 节点定义源 | Sim block registry | 前后端各自定义 | 需要统一 NodeRegistry/schema |
 | 工具集成 | n8n 大量 nodes / Sim tools | 只有模拟 handler | 真实工具和 credentials 待补 |
-| Copilot | Sim edit_workflow + stream | 已有生成/编辑 SSE、主从子智能体、会话历史注入与监督重试 | 缺 dryRun/confirm、checkpoint、summary/memory 压缩、显式 connect/disconnect |
+| Copilot | Sim edit_workflow + stream | 已有生成/编辑 SSE、主从子智能体、会话历史注入、监督重试、dryRun/confirm、checkpoint 与显式 connect/disconnect/validate | 重点补生成失败 E2E、审核策略持久化、长会话治理与审计 |
 | 高可用 | Dify Celery / n8n queue mode | 同步执行 | 需要 worker 和队列 |
 | 认证租户 | Dify workspace/tenant | 无 | 登录和隔离未开始 |
 

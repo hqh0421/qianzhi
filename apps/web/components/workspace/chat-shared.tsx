@@ -109,6 +109,22 @@ function getMessageCitations(message: Message): Citation[] {
   return Array.isArray(value) ? value.filter((item): item is Citation => Boolean(item && typeof item === 'object')) : []
 }
 
+function getMessageActivities(message: Message): GenerationActivity[] {
+  const value = message.metadata?.generationActivities
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is GenerationActivity => {
+    if (!item || typeof item !== 'object') return false
+    const activity = item as Partial<GenerationActivity>
+    return (
+      typeof activity.id === 'string' &&
+      typeof activity.title === 'string' &&
+      typeof activity.detail === 'string' &&
+      typeof activity.kind === 'string' &&
+      typeof activity.timestamp === 'number'
+    )
+  })
+}
+
 function citationLabel(type?: string) {
   if (type === 'web') return '网页'
   if (type === 'knowledge') return '知识库'
@@ -216,6 +232,44 @@ function ActivityFeed({ activities, excludeLast }: { activities: GenerationActiv
   )
 }
 
+function CompletedThinkingPanel({ activities }: { activities: GenerationActivity[] }) {
+  const [expanded, setExpanded] = useState(true)
+  if (!activities.length) return null
+  const durationMs = Math.max(0, activities[activities.length - 1].timestamp - activities[0].timestamp)
+  const durationSeconds = Math.max(1, Math.round(durationMs / 1000))
+
+  return (
+    <div className="completedThinkingPanel">
+      <div
+        className="thinkingToggle completedThinkingToggle"
+        onClick={() => setExpanded((value) => !value)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter') setExpanded((value) => !value) }}
+      >
+        <div className="thinkingBrain completedThinkingBrain">
+          <Brain size={15} />
+        </div>
+        <div className="thinkingCopy">
+          <div className="thinkingTitle completedThinkingTitle">
+            <span>已思考</span>
+            <span className="thinkingEventCount">用时 {durationSeconds} 秒</span>
+          </div>
+        </div>
+        <div className="thinkingToggleIcon">
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="thinkingExpanded completedThinkingExpanded">
+          <ActivityFeed activities={activities} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AttachedFilesList({
   files,
   onRemove,
@@ -255,42 +309,19 @@ export function BasicMessageBubble({
   onEdit?: (messageId: string) => void
 }) {
   const isUser = message.role === 'user'
-  const [copied, setCopied] = useState(false)
   const citations = getMessageCitations(message)
-
-  function handleCopy() {
-    navigator.clipboard.writeText(message.content).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
-  }
+  const activities = getMessageActivities(message)
 
   return (
     <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
       {isUser ? (
         <div className="chatMessageUserWrap">
           <div className="chatMessageUserBubble">{message.content}</div>
-          <div className="chatMessageActions">
-            <button
-              type="button"
-              className="chatMessageActionBtn"
-              title="复制"
-              onClick={handleCopy}
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
-            </button>
-            <button
-              type="button"
-              className="chatMessageActionBtn"
-              title="编辑"
-              onClick={() => onEdit?.(message.id)}
-            >
-              <Pencil size={12} />
-            </button>
-          </div>
+          <UserMessageActions content={message.content} onEdit={onEdit ? () => onEdit(message.id) : undefined} />
         </div>
       ) : (
         <div className="chatMessageAssistantText">
+          <CompletedThinkingPanel activities={activities} />
           <MarkdownRenderer content={message.content} />
           <CitationPanel citations={citations} />
         </div>
@@ -299,19 +330,54 @@ export function BasicMessageBubble({
   )
 }
 
-export function WorkflowMessageBubble({ message }: { message: Message }) {
+export function UserMessageActions({ content, onEdit }: { content: string; onEdit?: () => void }) {
+  const [copied, setCopied] = useState(false)
+
+  function handleCopy() {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  return (
+    <div className="chatMessageActions">
+      <button type="button" className="chatMessageActionBtn" title="复制" onClick={handleCopy}>
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+      </button>
+      {onEdit ? (
+        <button type="button" className="chatMessageActionBtn" title="编辑" onClick={onEdit}>
+          <Pencil size={12} />
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+export function WorkflowMessageBubble({
+  message,
+  onEdit,
+}: {
+  message: Message
+  onEdit?: (messageId: string) => void
+}) {
   const isUser = message.role === 'user'
   const toolCalls = message.toolCalls || []
   const lines = diffLines(message.workflowDiff)
   const shouldHideRawContent = !isUser && toolCalls.length > 0 && looksLikeRawJson(message.content)
   const assistantContent = shouldHideRawContent ? buildAssistantSummary(message) : message.content
+  const activities = getMessageActivities(message)
 
   return (
     <div className={`messageBubble ${isUser ? 'messageUser' : 'messageAssistant'}`}>
       {isUser ? (
-        <div className="messageUserBubble">{message.content}</div>
+        <div className="messageUserWrap">
+          <div className="messageUserBubble">{message.content}</div>
+          <UserMessageActions content={message.content} onEdit={onEdit ? () => onEdit(message.id) : undefined} />
+        </div>
       ) : (
         <div className="messageAssistantText">
+          <CompletedThinkingPanel activities={activities} />
           <MarkdownRenderer content={assistantContent} />
           <ToolTimeline toolCalls={toolCalls} />
           {toolCalls.length > 0 || lines.length > 0 ? (
@@ -345,6 +411,7 @@ export function LiveGenerationMessage({
   const latestActivity = activities[activities.length - 1]
   const currentLabel = latestActivity?.title || 'Thinking'
   const currentDetail = latestActivity?.detail || '正在启动 Agent...'
+  const visibleActivities = activities.slice(-8)
 
   return (
     <div className="messageBubble messageAssistant liveGenerationMessage">
@@ -369,13 +436,11 @@ export function LiveGenerationMessage({
                 </span>
               )}
             </div>
-            {!expanded && (
-              <div className="thinkingDetail">
-                <span>{currentLabel}</span>
-                {currentDetail && <span className="thinkingDetailSep">·</span>}
-                <span className="thinkingDetailText">{currentDetail}</span>
-              </div>
-            )}
+            <div className="thinkingDetail" title={[currentLabel, currentDetail].filter(Boolean).join(' · ')}>
+              <span className="thinkingDetailLabel">{currentLabel}</span>
+              {currentDetail && <span className="thinkingDetailSep">·</span>}
+              <span className="thinkingDetailText">{currentDetail}</span>
+            </div>
           </div>
           <div className="thinkingToggleIcon">
             {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -384,7 +449,7 @@ export function LiveGenerationMessage({
 
         {expanded && (
           <div className="thinkingExpanded">
-            <ActivityFeed activities={activities} excludeLast />
+            <ActivityFeed activities={visibleActivities} excludeLast />
           </div>
         )}
       </div>
