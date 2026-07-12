@@ -31,6 +31,7 @@ from app.schemas.knowledge import (
     UploadDocumentResponse,
     ProcessRuleResponse,
     UpdateProcessRuleRequest,
+    ReindexAllRequest,
 )
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
@@ -97,14 +98,21 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
         hit_count=seg.hit_count,
         enabled=seg.enabled,
         position=seg.position,
+        block_type=seg.block_type,
+        parent_id=seg.parent_id,
+        start_position=seg.start_position,
         created_at=_format_datetime(seg.created_at),
     )
 
 
 @router.post("", response_model=KnowledgeBaseResponse)
 async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
-    kb = await service.create_kb(DEFAULT_WORKSPACE_ID, req)
-    return _kb_to_response(kb)
+    try:
+        kb = await service.create_kb(DEFAULT_WORKSPACE_ID, req)
+        return KnowledgeBaseResponse(**kb)
+    except Exception as e:
+        logger.exception("Failed to create knowledge base: %s", str(e))
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("", response_model=KnowledgeBaseListResponse)
@@ -154,6 +162,7 @@ def _query_log_to_response(item) -> QueryLogResponse:
         content=item.content,
         source=item.source,
         hit_count=len(hit_results),
+        retrieval_config=item.retrieval_config or {},
         created_at=format_datetime(item.created_at),
     )
 
@@ -371,11 +380,25 @@ async def reindex_document(kb_id: str, doc_id: str):
 
 
 @router.post("/{kb_id}/reindex-all")
-async def reindex_all_documents(kb_id: str):
+async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None):
     """重新索引知识库中的所有文档（后台异步执行）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+    # 原子保证：重建使用调用方当前规则，而不是依赖此前某个 PATCH 是否成功到达。
+    if req and req.rules is not None:
+        await service.update_process_rule(
+            kb_id,
+            DEFAULT_WORKSPACE_ID,
+            req.mode or "custom",
+            req.rules,
+        )
+        logger.info(
+            "Reindex request saved current rule first: kb=%s strategy=%s",
+            kb_id,
+            req.rules.get("strategy", req.rules.get("chunk_mode", "recursive")),
+        )
 
     docs, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID, page=1, page_size=1000)
 

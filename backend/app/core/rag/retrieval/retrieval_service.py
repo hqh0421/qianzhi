@@ -62,6 +62,16 @@ class RetrievalService:
         elif config.search_method == RetrievalMethod.KEYWORD_SEARCH:
             documents = await self._keyword_search(query, config)
 
+        # 检查是否父子分段模式：子块含 parent_id 元数据，需转换为父块内容
+        if documents and any(
+            doc.metadata.get("chunk_type") == "child" and doc.metadata.get("parent_id")
+            for doc in documents
+        ):
+            from app.core.rag.index_processor.parent_child_processor import ParentChildIndexProcessor
+
+            documents = ParentChildIndexProcessor.retrieve_with_context(documents)
+            logger.info("Parent-child context conversion applied, %d parent chunks returned", len(documents))
+
         # 应用重排和后处理
         reranking = config.reranking_config
         if reranking.reranking_enabled and documents:

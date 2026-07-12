@@ -366,6 +366,9 @@ CREATE TABLE IF NOT EXISTS document_segments (
     score               FLOAT,
     enabled             BOOLEAN       NOT NULL DEFAULT true,
     position            INTEGER       NOT NULL DEFAULT 0,
+    block_type          VARCHAR(16)   NOT NULL DEFAULT 'chunk',
+    parent_id           VARCHAR(64)   NOT NULL DEFAULT '',
+    start_position      INTEGER       NOT NULL DEFAULT 0,
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     PRIMARY KEY (knowledge_base_id, id)
@@ -404,6 +407,7 @@ CREATE TABLE IF NOT EXISTS knowledge_queries (
     created_by_role     VARCHAR(50)   NOT NULL DEFAULT 'user',
     created_by          VARCHAR(64)   NOT NULL DEFAULT '',
     hit_results         JSONB         DEFAULT '[]'::jsonb,
+    retrieval_config    JSONB         DEFAULT '{}'::jsonb,
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
@@ -411,6 +415,7 @@ CREATE TABLE IF NOT EXISTS knowledge_queries (
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_knowledge_base_id ON knowledge_queries(knowledge_base_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_workspace_id ON knowledge_queries(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_created_at ON knowledge_queries(created_at DESC);
+ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;
 
 -- =============================================
 -- 向量检索表（pgvector）
@@ -485,6 +490,12 @@ BEGIN
         ALTER COLUMN content_type TYPE VARCHAR(32);
     END IF;
 END $$;
+
+-- 父子分块及通用预览元数据（兼容已有数据库）
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id);
 
 -- ------------------------------------------
 -- 处理规则表（对标 RAGFlow parser_config）

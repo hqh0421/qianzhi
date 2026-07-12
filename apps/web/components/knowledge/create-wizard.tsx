@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   FileText,
   Upload,
@@ -13,12 +13,27 @@ import {
   AlertCircle,
 } from 'lucide-react'
 
+interface ModelConfigItem {
+  id: string; name: string; provider: string; model: string; is_default: boolean;
+}
+
 interface CreateWizardProps {
   onCreated: () => void
   onCancel: () => void
 }
 
 type Step = 'source' | 'process' | 'complete'
+const CHUNK_STRATEGIES = [
+  ['recursive', '递归分块', '推荐：按段落、换行、句子逐级保证语义完整'],
+  ['fixed_size', '固定大小', '按字符/Token 固定长度切分'],
+  ['sentence', '基于句子', '保持完整句子边界'],
+  ['paragraph', '基于段落', '按自然段切分'],
+  ['newline', '换行符分割', '适合日志、代码等规整文本'],
+  ['semantic', '语义分块', '主题变化处自动切分'],
+  ['parent_child', '父子分块', '子块命中，父块提供上下文'],
+  ['late_chunking', '延迟分块', '保留句级语义，检索时组合'],
+  ['sliding_window', '滑动窗口', '通过步长实现上下文覆盖'],
+] as const
 
 export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps) {
   const [step, setStep] = useState<Step>('source')
@@ -45,6 +60,43 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
   // PDF 解析器选择
   const [parserId, setParserId] = useState<'paddle_ocr' | 'mineru'>('paddle_ocr')
 
+  // 分段模式：normal（通用）| parent_child（父子分段）
+  const [chunkStrategy, setChunkStrategy] = useState<string>('recursive')
+  const [similarityThreshold, setSimilarityThreshold] = useState(0.75)
+  const [windowStep, setWindowStep] = useState(400)
+  const [parentChunkSize, setParentChunkSize] = useState(2000)
+  const [childChunkSize, setChildChunkSize] = useState(400)
+
+  // Rerank 模型配置
+  const [rerankModels, setRerankModels] = useState<ModelConfigItem[]>([])
+  const [embeddingModels, setEmbeddingModels] = useState<ModelConfigItem[]>([])
+  const [embeddingModelId, setEmbeddingModelId] = useState('')
+  const [rerankEnabled, setRerankEnabled] = useState(false)
+  const [rerankModelId, setRerankModelId] = useState('')
+
+  // 加载 Rerank 模型列表
+  useEffect(() => {
+    fetch('/api/v1/model/rerank-models')
+      .then(r => r.json())
+      .then(data => {
+        const models: ModelConfigItem[] = data.models || []
+        setRerankModels(models)
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    fetch('/api/v1/model/embedding-models').then(r => r.json()).then(data => {
+      const models: ModelConfigItem[] = data.models || []
+      setEmbeddingModels(models)
+      if (models.length === 0) {
+        window.location.href = '/settings/models'
+        return
+      }
+      setEmbeddingModelId((models.find(model => model.is_default) || models[0]).id)
+    }).catch(() => {})
+  }, [])
+
   function handleFileDrop(e: React.DragEvent) {
     e.preventDefault()
     const dropped = Array.from(e.dataTransfer.files)
@@ -63,16 +115,25 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
 
   async function handleCreate() {
     if (!name.trim()) { setError('请输入知识库名称'); return }
+    const selectedEmbedding = embeddingModels.find(item => item.id === embeddingModelId)
+    if (!selectedEmbedding) { setError('请选择一个已配置且可用的嵌入模型'); return }
     setCreating(true); setError('')
 
     try {
       // 构建分段配置
       const processingRule = {
+        mode: chunkStrategy === 'parent_child' ? 'parent_child' : 'normal',
         segmentation: {
           separator: separator || '\n\n',
-          max_tokens: maxTokens,
+          max_tokens: maxTokens || 500,
           chunk_overlap: chunkOverlap,
           token_unit: tokenUnit,
+          strategy: chunkStrategy,
+          similarity_threshold: similarityThreshold,
+          window_size: maxTokens,
+          window_step: windowStep,
+          parent_chunk_size: parentChunkSize,
+          child_chunk_size: childChunkSize,
         },
         pre_processing_rules: [
           { id: 'remove_extra_spaces', enabled: removeExtraSpaces },
@@ -86,21 +147,32 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
         body: JSON.stringify({
           name,
           description,
+          embedding_provider: selectedEmbedding.provider,
+          embedding_model: selectedEmbedding.model,
           indexing_technique: indexingTechnique,
           parser_id: parserId,
           retrieval_model: {
             search_method: indexingTechnique === 'high_quality' ? 'semantic_search' : 'keyword_search',
-            reranking_enable: false,
+            reranking_enable: rerankEnabled,
+            rerank_model_id: rerankEnabled ? rerankModelId : '',
             top_k: topK,
           },
           processing_rule: processingRule,
         }),
       })
 
-      const kbData = await kbRes.json()
       if (!kbRes.ok) {
-        throw new Error(kbData.error || kbData.detail || `创建知识库失败 (${kbRes.status})`)
+        let errMsg = `创建知识库失败 (${kbRes.status})`
+        try {
+          const errData = await kbRes.json()
+          errMsg = errData.error || errData.detail || errMsg
+        } catch {
+          const errText = await kbRes.text().catch(() => '')
+          if (errText) errMsg = errText
+        }
+        throw new Error(errMsg)
       }
+      const kbData = await kbRes.json()
 
       // 上传文件或创建手动文档
       if (dataSource === 'upload' && files.length > 0) {
@@ -148,8 +220,11 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
   ]
   const currentIdx = steps.findIndex(x => x.key === step)
   const canNext = step === 'source'
-    ? (dataSource === 'manual' ? manualContent.trim().length > 0 : files.length > 0) && name.trim().length > 0
+    ? name.trim().length > 0 && Boolean(embeddingModelId)
     : step === 'process'
+  const showSeparator = chunkStrategy === 'recursive'
+  const showChunkSize = ['fixed_size', 'sentence', 'paragraph', 'recursive', 'semantic', 'late_chunking', 'sliding_window'].includes(chunkStrategy)
+  const showOverlap = ['fixed_size', 'sentence', 'paragraph', 'recursive'].includes(chunkStrategy)
 
   return (
     <div className="wizardShell">
@@ -185,9 +260,12 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
               <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="可选描述..." rows={2} style={{ resize: 'none' }} />
             </div>
 
-            <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: 8, marginBottom: 20, fontSize: 12, color: '#1d4ed8' }}>
-              <strong>嵌入模型说明：</strong>知识库会自动使用当前默认的 <strong>Text Embedding</strong> 模型。
-              如需切换，请到 <a href="/settings/models" style={{ color: '#2563eb', textDecoration: 'underline' }}>模型供应商</a> 页面调整。
+            <div className="wizardField">
+              <label>嵌入模型 *</label>
+              <select value={embeddingModelId} onChange={e => setEmbeddingModelId(e.target.value)}>
+                {embeddingModels.map(model => <option key={model.id} value={model.id}>{model.name}{model.is_default ? '（默认）' : ''}</option>)}
+              </select>
+              {embeddingModels.length === 0 && <p style={{ margin: '6px 0 0', color: '#b45309', fontSize: 12 }}>未发现可用嵌入模型，请先到 <a href="/settings/models">模型供应商</a> 配置并启用。</p>}
             </div>
 
             <div className="wizardSectionTitle">选择数据源</div>
@@ -206,7 +284,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
 
             {dataSource === 'upload' && (
               <>
-                <div className="wizardSectionTitle" style={{ marginTop: 24 }}>上传文件</div>
+                <div className="wizardSectionTitle" style={{ marginTop: 24 }}>上传文件 <span style={{ color: '#94a3b8', fontWeight: 400 }}>（可选，可创建后再上传）</span></div>
                 <div
                   className="wizardDropZone"
                   onDrop={handleFileDrop}
@@ -247,58 +325,75 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
                 </div>
               </>
             )}
+
+
           </>
         )}
 
         {step === 'process' && (
-          <>
+          <div className="wizardProcessSplit">
+            <aside className="wizardProcessRail">
+              <div className="wizardProcessRailTitle">处理流程</div>
+              {[
+                ['01', '文本清洗', '去除噪声并规范文本'],
+                ['02', 'PDF 解析', '识别版面、表格与正文'],
+                ['03', '文本分块', '按策略生成检索单元'],
+                ['04', '向量索引', '嵌入并建立检索索引'],
+                ['05', '检索设置', '配置召回与重排序'],
+              ].map(([num, title, desc]) => <div className="wizardProcessRailItem" key={num}>
+                <span>{num}</span><div><strong>{title}</strong><small>{desc}</small></div>
+              </div>)}
+            </aside>
+            <section className="wizardProcessConfig">
             <h2 style={{ fontSize: 18, fontWeight: 700, margin: '0 0 20px' }}>分段设置</h2>
 
-            {/* 分段模式 */}
-            <div style={{ marginBottom: 20 }}>
-              <div className="wizardSourceCard active" style={{ cursor: 'default' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#eef2ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4f46e5' }}>
-                    <FileText size={14} />
-                  </div>
-                  <div>
-                    <h4 style={{ margin: 0 }}>通用</h4>
-                    <p style={{ margin: 0, fontSize: 12, color: '#6b7280' }}>通用文本分块模式，检索和召回时均是整段召回</p>
-                  </div>
-                </div>
+            {/* 分块策略 */}
+            <div className="pipelineChunk" style={{ marginBottom: 20 }}>
+              <div className="wizardSectionTitle">分块策略 <span style={{ fontSize: 11, color: '#4f46e5' }}>递归分块（推荐）</span></div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                {CHUNK_STRATEGIES.map(([key, label, desc]) => <button key={key} type="button" className={`wizardSourceCard ${chunkStrategy === key ? 'active' : ''}`} onClick={() => setChunkStrategy(key)} style={{ textAlign: 'left', padding: 12 }}>
+                  <h4 style={{ margin: '0 0 4px', fontSize: 13 }}>{label}{key === 'recursive' && ' · 推荐'}</h4><p style={{ margin: 0, fontSize: 11, color: '#6b7280' }}>{desc}</p>
+                </button>)}
               </div>
             </div>
 
-            {/* 分段参数 */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 20 }}>
-              <div className="wizardField">
+            {/* 仅呈现当前策略真正使用的参数，避免无关配置干扰。 */}
+            {(showSeparator || showChunkSize || showOverlap) && <div className="pipelineChunk" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 20, padding: 14, border: '1px solid #e0e7ff', borderRadius: 10, background: '#fafaff' }}>
+              {showSeparator && <div className="wizardField">
                 <label>分段标识符</label>
                 <input type="text" value={separator} onChange={e => setSeparator(e.target.value)} placeholder={'\\n\\n'} />
-              </div>
-              <div className="wizardField">
+              </div>}
+              {showChunkSize && <div className="wizardField">
                 <label>分段最大长度</label>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <input type="number" value={maxTokens} onChange={e => setMaxTokens(Number(e.target.value))} min={100} max={4000} style={{ flex: 1 }} />
-                  <select value={tokenUnit} onChange={e => setTokenUnit(e.target.value as 'characters' | 'tokens')} style={{ padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}>
+                  <input type="number" value={maxTokens || ''} onChange={e => setMaxTokens(e.target.value === '' ? 0 : Number(e.target.value))} min={100} max={4000} style={{ flex: '1 1 0', minWidth: 0, width: 'auto' }} />
+                  <select value={tokenUnit} onChange={e => setTokenUnit(e.target.value as 'characters' | 'tokens')} style={{ flex: '0 0 155px', width: 155, padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}>
                     <option value="characters">characters</option>
                     <option value="tokens">tokens</option>
                   </select>
                 </div>
-              </div>
-              <div className="wizardField">
+              </div>}
+              {showOverlap && <div className="wizardField">
                 <label>分段重叠长度</label>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <input type="number" value={chunkOverlap} onChange={e => setChunkOverlap(Number(e.target.value))} min={0} max={500} style={{ flex: 1 }} />
-                  <select value={tokenUnit} onChange={e => setTokenUnit(e.target.value as 'characters' | 'tokens')} style={{ padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}>
+                  <input type="number" value={chunkOverlap || ''} onChange={e => setChunkOverlap(e.target.value === '' ? 0 : Number(e.target.value))} min={0} max={500} style={{ flex: '1 1 0', minWidth: 0, width: 'auto' }} />
+                  <select value={tokenUnit} onChange={e => setTokenUnit(e.target.value as 'characters' | 'tokens')} style={{ flex: '0 0 155px', width: 155, padding: '8px 6px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}>
                     <option value="characters">characters</option>
                     <option value="tokens">tokens</option>
                   </select>
                 </div>
-              </div>
-            </div>
+              </div>}
+            </div>}
+            {chunkStrategy === 'newline' && <p className="pipelineChunk" style={{ margin: '-8px 0 20px', color: '#64748b', fontSize: 12 }}>换行符分割严格以每个非空行作为一个分块，不使用默认块大小或重叠长度；超长单行会保持完整。</p>}
+            {chunkStrategy === 'semantic' && <div className="wizardField pipelineChunk" style={{ maxWidth: 360, marginBottom: 20 }}><label>主题变化阈值（越高越容易切分）</label><input type="range" min="0.1" max="0.95" step="0.05" value={similarityThreshold} onChange={e => setSimilarityThreshold(Number(e.target.value))} /><span>{similarityThreshold}</span></div>}
+            {(chunkStrategy === 'sliding_window' || chunkStrategy === 'late_chunking') && <div className="wizardField pipelineChunk" style={{ maxWidth: 360, marginBottom: 20 }}><label>窗口步长</label><input type="number" value={windowStep} min={1} max={maxTokens} onChange={e => setWindowStep(Number(e.target.value))} /></div>}
+            {chunkStrategy === 'parent_child' && <div className="pipelineChunk" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 20, padding: 14, border: '1px solid #e0e7ff', borderRadius: 10, background: '#fafaff' }}>
+              <div className="wizardField" style={{ marginBottom: 0 }}><label>父块大小（上下文）</label><div style={{ display: 'flex', gap: 6 }}><input type="number" value={parentChunkSize || ''} onChange={e => setParentChunkSize(e.target.value === '' ? 0 : Number(e.target.value))} min={500} style={{ flex: '1 1 0', minWidth: 0, width: 'auto' }} /><span style={{ flex: '0 0 90px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #e5e7eb', borderRadius: 6, background: '#fff', color: '#475569', fontSize: 13 }}>characters</span></div></div>
+              <div className="wizardField" style={{ marginBottom: 0 }}><label>子块大小（检索命中点）</label><div style={{ display: 'flex', gap: 6 }}><input type="number" value={childChunkSize || ''} onChange={e => setChildChunkSize(e.target.value === '' ? 0 : Number(e.target.value))} min={100} style={{ flex: '1 1 0', minWidth: 0, width: 'auto' }} /><span style={{ flex: '0 0 90px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #e5e7eb', borderRadius: 6, background: '#fff', color: '#475569', fontSize: 13 }}>characters</span></div></div>
+            </div>}
 
             {/* 文本预处理规则 */}
-            <div style={{ marginBottom: 20 }}>
+            <div className="pipelineClean" style={{ marginBottom: 20 }}>
               <div className="wizardSectionTitle">文本预处理规则</div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', cursor: 'pointer', fontSize: 13 }}>
                 <input type="checkbox" checked={removeExtraSpaces} onChange={e => setRemoveExtraSpaces(e.target.checked)} style={{ width: 16, height: 16 }} />
@@ -311,7 +406,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
             </div>
 
             {/* PDF 解析器选择 */}
-            <div style={{ marginBottom: 20 }}>
+            <div className="pipelineParser" style={{ marginBottom: 20 }}>
               <div className="wizardSectionTitle">PDF 解析器</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <button
@@ -344,21 +439,8 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
               </div>
             </div>
 
-            {/* 父子分段 */}
-            <div style={{ padding: '14px 16px', background: '#f9fafb', borderRadius: 10, marginBottom: 20 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#e0e7ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4f46e5', fontSize: 12, fontWeight: 700 }}>
-                  父
-                </div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>父子分段</div>
-                  <div style={{ fontSize: 12, color: '#6b7280' }}>使用父分段模式时，子块将被检索，父块用作上下文</div>
-                </div>
-              </div>
-            </div>
-
             {/* 索引方式 */}
-            <div style={{ marginBottom: 20 }}>
+            <div className="pipelineIndex" style={{ marginBottom: 20 }}>
               <div className="wizardSectionTitle">索引方式</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <button type="button" className={`wizardSourceCard ${indexingTechnique === 'high_quality' ? 'active' : ''}`} onClick={() => setIndexingTechnique('high_quality')}>
@@ -380,7 +462,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
             </div>
 
             {/* 检索设置 */}
-            <div style={{ marginBottom: 20 }}>
+            <div className="pipelineRetrieval" style={{ marginBottom: 20 }}>
               <div className="wizardSectionTitle">检索设置</div>
               <div className="wizardField" style={{ maxWidth: 300 }}>
                 <label>Top K</label>
@@ -389,8 +471,39 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
                   <span style={{ fontSize: 14, fontWeight: 600, minWidth: 20 }}>{topK}</span>
                 </div>
               </div>
+
+              {/* Rerank 模型 */}
+              <div className="wizardField" style={{ marginTop: 16 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={rerankEnabled} onChange={e => setRerankEnabled(e.target.checked)} style={{ width: 16, height: 16 }} />
+                  <span>启用 Rerank 重排序</span>
+                </label>
+                {rerankEnabled && (
+                  <div style={{ marginTop: 8 }}>
+                    <select
+                      value={rerankModelId}
+                      onChange={e => setRerankModelId(e.target.value)}
+                      style={{ width: '100%', padding: '8px 10px', border: '1px solid #e5e7eb', borderRadius: 6, fontSize: 13, background: '#fff' }}
+                    >
+                      {rerankModels.length === 0 ? (
+                        <option value="">暂无可用模型，请先在模型供应商页面配置</option>
+                      ) : (
+                        rerankModels.map(m => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}{m.is_default ? ' (默认)' : ''}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <p style={{ margin: '4px 0 0', fontSize: 11, color: '#9ca3af' }}>
+                      重排序可以提升检索结果的相关性，需要配置 Rerank 模型
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
-          </>
+            </section>
+          </div>
         )}
 
         {step === 'complete' && (

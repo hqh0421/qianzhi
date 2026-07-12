@@ -7,7 +7,7 @@ from app.core.nodes.handlers._base import BaseNodeHandler
 from app.core.nodes.utils import render_template
 from app.libs.logging import get_logger
 
-logger = get_logger("node.knowledge")
+logger = get_logger("nodes.knowledge")
 
 
 class KnowledgeNodeHandler(BaseNodeHandler):

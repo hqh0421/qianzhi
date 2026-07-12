@@ -524,7 +524,9 @@ export default function HomePage() {
     lastSyncTimeRef.current = Date.now()
     setWorkflowName(workflow.name)
 
-    console.log('[page] useEffect workflow sync:', { nodesCount: nodes.length, edgesCount: edges.length, nodesChanged, edgesChanged, workflowName: workflow?.name })
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[page] useEffect workflow sync:', { nodesCount: nodes.length, edgesCount: edges.length, nodesChanged, edgesChanged, workflowName: workflow?.name })
+    }
     if (nodesChanged || edgesChanged) {
       loadFromSnapshot(nodes, edges)
     }

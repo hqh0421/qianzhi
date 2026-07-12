@@ -1,9 +1,10 @@
 """Knowledge document indexing tasks."""
 
 import asyncio
+import json
 import re
 from pathlib import Path
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 
 def _detect_content_type(content: str) -> str:
@@ -99,7 +100,15 @@ def index_document_task(
         with session_factory() as session:
             kb = session.get(KnowledgeBase, knowledge_base_id)
             if not kb:
-                raise ValueError(f"Knowledge base {knowledge_base_id} not found")
+                # 知识库可能在任务排队期间被删除，或 worker 仍持有旧任务；这是不可重试的永久状态。
+                logger.warning("Skip indexing orphan task: knowledge base %s no longer exists", knowledge_base_id)
+                session.execute(
+                    update(KnowledgeDocument)
+                    .where(KnowledgeDocument.id == document_id, KnowledgeDocument.workspace_id == workspace_id)
+                    .values(status="error", error_message="知识库不存在或已删除，索引任务已取消")
+                )
+                session.commit()
+                return {"status": "skipped", "reason": "knowledge_base_not_found"}
 
         embedding_provider = kb.embedding_provider or "openai"
         embedding_model_name = kb.embedding_model or "text-embedding-3-small"
@@ -153,6 +162,10 @@ def index_document_task(
         from app.core.rag.entities.document import Document
         from app.core.rag.entities.processing_config import ProcessingRule, SegmentationConfig
         from app.core.rag.index_processor.paragraph_processor import ParagraphIndexProcessor
+        from app.core.rag.index_processor.parent_child_processor import (
+            ParentChildIndexProcessor,
+            ParentChildConfig,
+        )
         from app.core.rag.keyword.pg_keyword import PgKeywordStore
         from app.core.rag.vector_store.pgvector_store import PgVectorStore
         from app.db.session_factory import configure as configure_sf
@@ -181,11 +194,40 @@ def index_document_task(
         )
         vector_store = PgVectorStore(collection_name=kb.id, dimension=dimension)
         keyword_store = PgKeywordStore(collection_name=kb.id)
-        index_processor = ParagraphIndexProcessor(
-            vector_store=vector_store,
-            keyword_store=keyword_store,
-            embedding=embedding,
-        )
+
+        # 检查是否使用父子分段模式
+        chunk_mode = "normal"
+        with session_factory() as session:
+            stmt = select(KnowledgeProcessRule).where(
+                KnowledgeProcessRule.knowledge_base_id == knowledge_base_id,
+                KnowledgeProcessRule.workspace_id == workspace_id,
+            ).limit(1)
+            result = session.execute(stmt)
+            db_rule = result.scalar_one_or_none()
+            task_rules = dict(db_rule.rules) if db_rule and db_rule.rules else {}
+            task_rule_mode = db_rule.mode if db_rule else "automatic"
+            effective_strategy = task_rules.get("strategy") or task_rules.get("chunk_mode")
+            if effective_strategy == "parent_child":
+                chunk_mode = "parent_child"
+
+        if chunk_mode == "parent_child":
+            index_processor = ParentChildIndexProcessor(
+                vector_store=vector_store,
+                keyword_store=keyword_store,
+                embedding=embedding,
+                config=ParentChildConfig(
+                    parent_chunk_size=int(db_rule.rules.get("parent_chunk_size", 2000)),
+                    child_chunk_size=int(db_rule.rules.get("child_chunk_size", 400)),
+                    parent_overlap=int(db_rule.rules.get("chunk_overlap", 100)),
+                    child_overlap=int(db_rule.rules.get("chunk_overlap", 50)),
+                ),
+            )
+        else:
+            index_processor = ParagraphIndexProcessor(
+                vector_store=vector_store,
+                keyword_store=keyword_store,
+                embedding=embedding,
+            )
 
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -208,25 +250,30 @@ def index_document_task(
             else:
                 raise ValueError("No object_name or content provided")
 
-            # 读取知识库的处理规则配置
-            with session_factory() as session:
-                stmt = select(KnowledgeProcessRule).where(
-                    KnowledgeProcessRule.knowledge_base_id == knowledge_base_id,
-                    KnowledgeProcessRule.workspace_id == workspace_id,
-                ).limit(1)
-                result = session.execute(stmt)
-                db_rule = result.scalar_one_or_none()
+            for extracted_document in documents:
+                extracted_document.metadata["knowledge_document_id"] = document_id
 
-            if db_rule and db_rule.rules:
-                rules = db_rule.rules
+            # 读取知识库的处理规则配置
+            if task_rules:
+                rules = task_rules
+                rule_snapshot = json.dumps(rules, sort_keys=True, ensure_ascii=False)
                 separator = rules.get("separator", "\n")
                 max_tokens = rules.get("chunk_token_num", 1500)
                 chunk_overlap = rules.get("chunk_overlap", 100)
-                mode = db_rule.mode
+                strategy = rules.get("strategy", "recursive")
+                similarity_threshold = rules.get("similarity_threshold", .75)
+                window_size = rules.get("window_size")
+                window_step = rules.get("window_step")
+                mode = task_rule_mode
             else:
+                rule_snapshot = json.dumps({}, sort_keys=True)
                 separator = "\n"
                 max_tokens = 1500
                 chunk_overlap = 100
+                strategy = "recursive"
+                similarity_threshold = .75
+                window_size = None
+                window_step = None
                 mode = "automatic"
 
             rule = ProcessingRule(
@@ -235,20 +282,68 @@ def index_document_task(
                     separator=separator,
                     max_tokens=max_tokens,
                     chunk_overlap=chunk_overlap,
+                    strategy=strategy,
+                    similarity_threshold=similarity_threshold,
+                    window_size=window_size,
+                    window_step=window_step,
                 ),
             )
             chunks = loop.run_until_complete(index_processor.transform(documents, rule))
             doc_ids = loop.run_until_complete(index_processor.load(kb.id, chunks))
+
+            # A document upload and a settings-triggered reindex may overlap.  Do
+            # not allow a slow task created with an older rule to overwrite the
+            # segments produced by the newer rule.
+            with session_factory() as session:
+                current_rule = session.execute(
+                    select(KnowledgeProcessRule).where(
+                        KnowledgeProcessRule.knowledge_base_id == knowledge_base_id,
+                        KnowledgeProcessRule.workspace_id == workspace_id,
+                    ).limit(1)
+                ).scalar_one_or_none()
+                current_snapshot = json.dumps(
+                    current_rule.rules if current_rule and current_rule.rules else {},
+                    sort_keys=True,
+                    ensure_ascii=False,
+                )
+            if current_snapshot != rule_snapshot:
+                if doc_ids:
+                    loop.run_until_complete(vector_store.delete_by_ids(list(doc_ids)))
+                logger.warning(
+                    "Discarded stale indexing result: kb=%s doc=%s rule changed while task was running",
+                    knowledge_base_id,
+                    document_id,
+                )
+                return {"status": "stale", "reason": "process_rule_changed"}
         finally:
             loop.close()
 
         import uuid
 
         with session_factory() as session:
-            for i, (chunk, vector_id) in enumerate(zip(chunks, doc_ids)):
+            # 先清理已存在的 segments（处理重试场景）
+            session.execute(
+                delete(DocumentSegment).where(
+                    DocumentSegment.knowledge_base_id == knowledge_base_id,
+                    DocumentSegment.document_id == document_id,
+                )
+            )
+
+            stored_chunks = []
+            for chunk in chunks:
+                stored_chunks.append(chunk)
+                stored_chunks.extend(chunk.children or [])
+            vector_ids = set(doc_ids)
+            for i, chunk in enumerate(stored_chunks):
                 # 从 Document.content_type 获取类型（由提取器设置）
                 content = chunk.page_content
                 content_type = chunk.content_type
+
+                # 父子分段模式：父块没有向量索引，vector_id 置空
+                # 子块只存储在向量库中，不创建 DocumentSegment
+                # 普通模式：vector_id 是向量库中的真实 ID
+                is_parent_chunk = chunk.metadata.get("chunk_type") == "parent" or (chunk.children is not None and len(chunk.children) > 0)
+                segment_vector_id = "" if is_parent_chunk else (chunk.metadata.get("doc_id", "") if chunk.metadata.get("doc_id", "") in vector_ids else "")
 
                 segment = DocumentSegment(
                     id=chunk.metadata.get("doc_id", str(uuid.uuid4())),
@@ -258,8 +353,11 @@ def index_document_task(
                     content=content,
                     content_type=content_type,
                     token_count=len(content) // 2,
-                    vector_id=vector_id,
+                    vector_id=segment_vector_id,
                     position=i,
+                    block_type=chunk.metadata.get("chunk_type", "chunk"),
+                    parent_id=chunk.metadata.get("parent_id", ""),
+                    start_position=int(chunk.metadata.get("start_position", 0)),
                 )
                 session.add(segment)
 

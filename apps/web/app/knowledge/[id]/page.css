@@ -419,10 +419,17 @@
 
 /* Settings Page - Dify Style */
 .kdSettingsPageWrapper {
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 auto;
   width: 100%;
 }
+.kdStrategyHelp { margin-top: 14px; padding: 18px; border: 1px solid #dbeafe; border-radius: 12px; background: linear-gradient(135deg, #f8fbff, #f5f3ff); color: #334155; }
+.kdStrategyHelpBadge { display: inline-block; margin-bottom: 8px; padding: 3px 8px; border-radius: 999px; background: #e0e7ff; color: #4338ca; font-size: 11px; font-weight: 700; }
+.kdStrategyHelp strong { display: block; font-size: 15px; color: #0f172a; }
+.kdStrategyHelp p { margin: 7px 0; font-size: 13px; line-height: 1.65; }
+.kdStrategyEffect { color: #64748b; font-size: 12px; }
+.kdParentChildDemo { margin-top: 12px; padding: 12px; border-radius: 9px; background: #1e3a8a; color: #fff; font-size: 12px; }
+.kdParentChildDemo div { margin: 7px 0 0 18px; padding: 7px 9px; border-radius: 6px; background: #fff; color: #475569; }
 .kdSettingsPage {
   background: #fff;
   border: 1px solid #e5e7eb;
@@ -549,6 +556,14 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
+}
+
+/* 分块设置与创建向导保持相同的浅靛色参数容器与紧凑字段节奏。 */
+.kdChunkingGrid {
+  padding: 14px;
+  border: 1px solid #e0e7ff;
+  border-radius: 10px;
+  background: #fafaff;
 }
 
 /* Weight hint */

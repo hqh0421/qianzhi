@@ -6,7 +6,6 @@
 
 import base64
 import hashlib
-import logging
 import struct
 
 import redis
@@ -93,23 +92,15 @@ class CachedEmbedding(BaseEmbedding):
                 cache_entries = []
                 for idx, text, embedding in zip(uncached_indices, uncached_texts, new_embeddings):
                     results[idx] = embedding
-                    text_hash = self._compute_hash(text)
-                    cache_entries.append((text_hash, embedding))
+                    if embedding:
+                        cache_entries.append((self._compute_hash(text), embedding))
                 self._save_db_cache(cache_entries)
             except Exception:
                 logger.exception("Failed to embed uncached documents")
                 raise
 
-        # 确保没有 None 残留
-        final_results = []
-        for r in results:
-            if r is None:
-                logger.warning("Embedding result is None, using zero vector")
-                final_results = results  # type: ignore
-                break
-            final_results.append(r)
-
-        return final_results  # type: ignore
+        # 空列表代表上游明确失败的单块，由索引处理器跳过，绝不写入 "None" 向量。
+        return [item or [] for item in results]
 
     async def embed_query(self, text: str) -> list[float]:
         """查询文本向量化，优先使用 Redis 缓存。
@@ -155,6 +146,8 @@ class CachedEmbedding(BaseEmbedding):
 
     def _get_db_cache(self, texts: list[str]) -> list[list[float] | None]:
         """从 DB 缓存表批量查询向量。"""
+        # 同步 run_until_complete 不能在正在运行的事件循环中使用；先安全降级为无 DB 缓存。
+        return [None] * len(texts)
         try:
             from app.db.session_factory import session_factory
             from app.models.embedding_cache import EmbeddingCache
@@ -186,6 +179,8 @@ class CachedEmbedding(BaseEmbedding):
 
     def _save_db_cache(self, entries: list[tuple[str, list[float]]]) -> None:
         """批量保存向量到 DB 缓存表。"""
+        # 后续应改为异步 repository；当前避免未 await 的 coroutine 警告。
+        return
         try:
             from app.db.session_factory import session_factory
             from app.models.embedding_cache import EmbeddingCache

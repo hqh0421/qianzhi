@@ -13,7 +13,7 @@ from app.core.rag.extractor.clean_processor import CleanProcessor
 from app.core.rag.extractor.extract_processor import ExtractProcessor
 from app.core.rag.index_processor.base import BaseIndexProcessor
 from app.core.rag.keyword.base import BaseKeywordStore
-from app.core.rag.splitter.recursive_splitter import RecursiveCharacterSplitter
+from app.core.rag.splitter.strategy_splitter import StrategySplitter
 from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger
 
@@ -66,7 +66,11 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             doc.page_content = cleaned
 
             seg = rule.segmentation
-            splitter = RecursiveCharacterSplitter(
+            splitter = StrategySplitter(
+                strategy=seg.strategy,
+                similarity_threshold=seg.similarity_threshold,
+                window_size=seg.window_size,
+                window_step=seg.window_step,
                 chunk_size=seg.max_tokens,
                 chunk_overlap=seg.chunk_overlap,
                 separators=[seg.separator, "\n\n", "\n", "。", ". ", " ", ""],
@@ -87,7 +91,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         """加载到向量/关键词存储。"""
         # 1. 生成 doc_id 和 hash，设置 segment_id 和 document_id
         for doc in documents:
-            if "doc_id" not in doc.metadata:
+            if not doc.metadata.get("doc_id"):
                 doc.metadata["doc_id"] = str(uuid.uuid4())
             if "doc_hash" not in doc.metadata:
                 import hashlib
@@ -95,7 +99,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
 
             # 设置 segment_id 和 document_id（用于查询日志关联）
             doc.metadata["segment_id"] = doc.metadata["doc_id"]
-            doc.metadata["document_id"] = doc.metadata.get("source", "")
+            doc.metadata["document_id"] = doc.metadata.get("knowledge_document_id", doc.metadata.get("source", ""))
             doc.metadata["document_name"] = doc.metadata.get("source", "")
 
         doc_ids = [doc.metadata["doc_id"] for doc in documents]
@@ -105,23 +109,15 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             texts = [doc.page_content for doc in documents]
             embeddings = await self.embedding.embed_documents(texts)
 
-        # 处理 embeddings 数量不匹配的情况（部分 chunk embedding 失败）
-        if len(embeddings) != len(documents):
-            logger.warning(
-                "Embedding count mismatch: %d docs vs %d embeddings, filtering failed chunks",
-                len(documents), len(embeddings),
-            )
-            # 只保留成功 embedding 的 documents
-            valid_docs = []
-            valid_ids = []
-            emb_idx = 0
-            for doc, doc_id in zip(documents, doc_ids):
-                if emb_idx < len(embeddings):
-                    valid_docs.append(doc)
-                    valid_ids.append(doc_id)
-                    emb_idx += 1
-            documents = valid_docs
-            doc_ids = valid_ids
+        valid_pairs = [(doc, embedding) for doc, embedding in zip(documents, embeddings) if embedding]
+        skipped = len(documents) - len(valid_pairs)
+        if skipped:
+            logger.warning("Skipped %d chunks with failed embeddings", skipped)
+        if not valid_pairs:
+            raise RuntimeError("所有分块的嵌入请求均失败，请检查嵌入模型服务。")
+        documents = [doc for doc, _ in valid_pairs]
+        embeddings = [embedding for _, embedding in valid_pairs]
+        doc_ids = [doc.metadata["doc_id"] for doc in documents]
 
         # 3. 存储到向量库
         await self.vector_store.create(documents, embeddings)

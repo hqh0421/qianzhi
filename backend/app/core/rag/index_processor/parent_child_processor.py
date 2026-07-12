@@ -74,11 +74,11 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         """转换文档：生成父子块。
 
         Returns:
-            子块列表（用于索引），每个子块包含 parent_content 指向父块
+            父块列表（用于存储到 DocumentSegment），每个父块的 children 属性包含子块（用于向量检索）
         """
         from app.core.rag.extractor.clean_processor import CleanProcessor
 
-        all_child_chunks = []
+        parent_chunks = []
 
         for doc in documents:
             # 1. 清洗
@@ -89,6 +89,23 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
             cleaned = CleanProcessor.clean(doc.page_content, rules)
             doc.page_content = cleaned
 
+            # 表格必须作为原子内容保留；若继续按字符拆分会产生不完整的 <table>/<tr>，前端无法渲染。
+            if doc.content_type == "table" or doc.page_content.lstrip().lower().startswith("<table"):
+                parent_id = f"parent_{uuid.uuid4()}"
+                parent = Document(
+                    page_content=doc.page_content,
+                    metadata={**doc.metadata, "chunk_type": "parent", "parent_id": parent_id, "doc_id": str(uuid.uuid4())},
+                    content_type="table",
+                )
+                child = Document(
+                    page_content=doc.page_content,
+                    metadata={**doc.metadata, "chunk_type": "child", "parent_id": parent_id, "parent_content": doc.page_content, "doc_id": str(uuid.uuid4())},
+                    content_type="table",
+                )
+                parent.children = [child]
+                parent_chunks.append(parent)
+                continue
+
             # 2. 切分父块
             seg = rule.segmentation
             parent_splitter = RecursiveCharacterSplitter(
@@ -96,7 +113,7 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
                 chunk_overlap=self.config.parent_overlap,
                 separators=[seg.separator, "\n\n", "\n", "。", ". ", " ", ""],
             )
-            parent_chunks = parent_splitter.split_documents([doc])
+            parents = parent_splitter.split_documents([doc])
 
             # 3. 每个父块切分为子块
             child_splitter = RecursiveCharacterSplitter(
@@ -105,28 +122,33 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
                 separators=[seg.separator, "\n\n", "\n", "。", ". ", " ", ""],
             )
 
-            for parent in parent_chunks:
+            for parent in parents:
                 parent_id = f"parent_{uuid.uuid4()}"
                 parent.metadata["chunk_type"] = "parent"
                 parent.metadata["parent_id"] = parent_id
+                # 父块生成自己的 doc_id
+                parent.metadata["doc_id"] = str(uuid.uuid4())
 
                 children = child_splitter.split_documents([parent])
-
+                child_docs = []
                 for child in children:
                     child.metadata["chunk_type"] = "child"
                     child.metadata["parent_id"] = parent_id
                     child.metadata["parent_content"] = parent.page_content
-                    child.metadata["doc_id"] = parent.metadata.get("doc_id", "")
+                    child.metadata["doc_id"] = str(uuid.uuid4())
+                    child_docs.append(child)
 
-                all_child_chunks.extend(children)
+                # 子块挂载到父块的 children 属性（对标 Dify Document.children）
+                parent.children = child_docs
+                parent_chunks.append(parent)
 
         logger.info(
             "Transformed %d documents into %d parent chunks and %d child chunks",
             len(documents),
             len(parent_chunks),
-            len(all_child_chunks),
+            sum(len(p.children or []) for p in parent_chunks),
         )
-        return all_child_chunks
+        return parent_chunks
 
     async def load(
         self,
@@ -135,59 +157,93 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         embeddings: list[list[float]] | None = None,
         **kwargs: Any,
     ) -> list[str]:
-        """加载子块到存储。
+        """加载父块到存储，子块只向量化不存储 DocumentSegment。
 
-        策略：
-        1. 子块用于向量检索
-        2. 父块内容存储在 metadata 中
-        3. 通过 parent_id 关联
+        策略（对标 Dify）：
+        1. 父块存入 DocumentSegment（用户可见、可编辑）
+        2. 子块只建立向量索引（用于检索）
+        3. 子块通过 parent_id 关联到父块
+        4. 检索命中子块时返回对应的父块内容
         """
         doc_ids = []
+        all_child_docs = []
+        parent_doc_id_map: dict[str, list[Document]] = {}
 
         for doc in documents:
-            if "doc_id" not in doc.metadata:
+            if not doc.metadata.get("doc_id"):
                 doc.metadata["doc_id"] = str(uuid.uuid4())
             if "doc_hash" not in doc.metadata:
                 import hashlib
                 doc.metadata["doc_hash"] = hashlib.md5(doc.page_content.encode()).hexdigest()
 
-            # 设置 segment_id 和 document_id（用于查询日志关联）
             doc.metadata["segment_id"] = doc.metadata["doc_id"]
-            doc.metadata["document_id"] = doc.metadata.get("source", "")
+            doc.metadata["document_id"] = doc.metadata.get("knowledge_document_id", doc.metadata.get("source", ""))
             doc.metadata["document_name"] = doc.metadata.get("source", "")
 
             doc_ids.append(doc.metadata["doc_id"])
 
-        # 向量化
+            # 收集子块
+            children = doc.children or []
+            parent_doc_id_map[doc.metadata["doc_id"]] = children
+            for child in children:
+                if not child.metadata.get("doc_id"):
+                    child.metadata["doc_id"] = str(uuid.uuid4())
+                child.metadata["segment_id"] = child.metadata["doc_id"]
+                child.metadata["document_id"] = doc.metadata.get("knowledge_document_id", doc.metadata.get("source", ""))
+                child.metadata["document_name"] = doc.metadata.get("source", "")
+                all_child_docs.append(child)
+
+        if not all_child_docs:
+            logger.warning("No child chunks to vectorize for kb=%s", knowledge_base_id)
+            return doc_ids
+
+        # 只向量化子块（父块不建立向量索引，对标 Dify 设计）
+        child_texts = [c.page_content for c in all_child_docs]
         if embeddings is None:
-            texts = [doc.page_content for doc in documents]
-            embeddings = await self.embedding.embed_documents(texts)
+            child_embeddings = await self.embedding.embed_documents(child_texts)
+        else:
+            child_embeddings = embeddings
 
-        # 存储到向量库
-        await self.vector_store.create(documents, embeddings)
+        valid_pairs = [(doc, embedding) for doc, embedding in zip(all_child_docs, child_embeddings) if embedding]
+        skipped = len(all_child_docs) - len(valid_pairs)
+        if skipped:
+            logger.warning("Skipped %d child chunks with failed embeddings", skipped)
+        if not valid_pairs:
+            raise RuntimeError("所有子块的嵌入请求均失败，请检查嵌入模型服务。")
+        all_child_docs = [doc for doc, _ in valid_pairs]
+        child_embeddings = [embedding for _, embedding in valid_pairs]
 
-        # 存储到关键词索引
+        # 子块存储到向量库
+        child_vector_ids = await self.vector_store.create(all_child_docs, child_embeddings)
+
+        # 子块关键词索引（可选）
         if self.keyword_store:
-            await self.keyword_store.add_texts(documents)
+            await self.keyword_store.add_texts(all_child_docs)
 
         logger.info(
-            "Loaded %d child chunks to knowledge base %s",
+            "Loaded %d parent chunks and %d child chunks (vectorized) to kb=%s",
             len(documents),
+            len(all_child_docs),
             knowledge_base_id,
         )
-        return doc_ids
+        # 返回全部可清理的向量/块 ID；父块本身没有向量，调用方据 chunk_type 决定是否保存 vector_id。
+        return doc_ids + child_vector_ids
 
-    async def retrieve_with_context(
-        self,
+    @staticmethod
+    def retrieve_with_context(
         child_results: list[Document],
     ) -> list[Document]:
         """将子块检索结果转换为父块结果。
 
-        当检索命中子块时，返回对应的父块内容，提供更完整的上下文。
+        策略（对标 Dify）：
+        1. 按 parent_id 去重，保留分数最高的子块
+        2. 返回父块内容（parent_content）
+        3. 取子块最高分作为父块得分
+        4. 子块详情附加到父块元数据中
         """
-        # 按 parent_id 去重，保留分数最高的子块对应的父块
         parent_map: dict[str, Document] = {}
         parent_scores: dict[str, float] = {}
+        parent_child_map: dict[str, list[dict]] = {}
 
         for doc in child_results:
             parent_id = (doc.metadata or {}).get("parent_id")
@@ -197,15 +253,33 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
             parent_content = (doc.metadata or {}).get("parent_content", doc.page_content)
             score = float((doc.metadata or {}).get("score", 0.0))
 
+            # 记录子块详情
+            if parent_id not in parent_child_map:
+                parent_child_map[parent_id] = []
+            parent_child_map[parent_id].append({
+                "content": doc.page_content,
+                "score": score,
+                "doc_id": doc.metadata.get("doc_id", ""),
+                "parent_id": parent_id,
+            })
+
             if parent_id not in parent_map or score > parent_scores.get(parent_id, 0):
                 parent_map[parent_id] = Document(
                     page_content=parent_content,
                     metadata={
                         **doc.metadata,
                         "content_type": "parent",
+                        "score": score,
                         "retrieved_from": doc.page_content,
                     },
                 )
                 parent_scores[parent_id] = score
+
+        # 追加子块详情到父块
+        for parent_id, parent_doc in parent_map.items():
+            children = parent_child_map.get(parent_id, [])
+            if children:
+                parent_doc.metadata["child_chunks"] = children
+                parent_doc.metadata["score"] = max(c["score"] for c in children)
 
         return list(parent_map.values())

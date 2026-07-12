@@ -334,6 +334,7 @@ CREATE TABLE IF NOT EXISTS document_segments (
     document_id         VARCHAR(64)   NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
     workspace_id        VARCHAR(64)   NOT NULL,
     content             TEXT          NOT NULL,
+    content_type        VARCHAR(32)   NOT NULL DEFAULT 'text',
     token_count         INTEGER       NOT NULL DEFAULT 0,
     keywords            JSONB         NOT NULL DEFAULT '[]'::jsonb,
     vector_id           VARCHAR(100)  NOT NULL DEFAULT '',
@@ -341,6 +342,9 @@ CREATE TABLE IF NOT EXISTS document_segments (
     score               FLOAT,
     enabled             BOOLEAN       NOT NULL DEFAULT true,
     position            INTEGER       NOT NULL DEFAULT 0,
+    block_type          VARCHAR(16)   NOT NULL DEFAULT 'chunk',
+    parent_id           VARCHAR(64)   NOT NULL DEFAULT '',
+    start_position      INTEGER       NOT NULL DEFAULT 0,
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     PRIMARY KEY (knowledge_base_id, id)
@@ -349,6 +353,13 @@ CREATE TABLE IF NOT EXISTS document_segments (
 CREATE INDEX IF NOT EXISTS idx_segments_knowledge ON document_segments(knowledge_base_id, enabled);
 CREATE INDEX IF NOT EXISTS idx_segments_document ON document_segments(document_id);
 CREATE INDEX IF NOT EXISTS idx_segments_workspace ON document_segments(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id);
+
+-- 兼容已创建的数据卷：CREATE TABLE IF NOT EXISTS 不会为旧表补列，必须显式迁移。
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS content_type VARCHAR(32) NOT NULL DEFAULT 'text';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0;
 
 -- ------------------------------------------
 -- 知识库处理规则表
@@ -379,6 +390,7 @@ CREATE TABLE IF NOT EXISTS knowledge_queries (
     created_by_role     VARCHAR(50)   NOT NULL DEFAULT 'user',
     created_by          VARCHAR(64)   NOT NULL DEFAULT '',
     hit_results         JSONB         DEFAULT '[]'::jsonb,
+    retrieval_config    JSONB         DEFAULT '{}'::jsonb,
     created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
@@ -386,6 +398,7 @@ CREATE TABLE IF NOT EXISTS knowledge_queries (
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_knowledge_base_id ON knowledge_queries(knowledge_base_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_workspace_id ON knowledge_queries(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_created_at ON knowledge_queries(created_at DESC);
+ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;
 
 -- ------------------------------------------
 -- 统一向量总表（所有知识库共享）

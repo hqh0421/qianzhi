@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-  更新时间：2026-07-10（MinerU 在线解析器集成、知识库设置页保存按钮优化、parser_id 字段添加）
+  更新时间：2026-07-10（父子分段检索流程优化、检索服务集成上下文转换、修复父子分段 vector_id 错误、参考 Dify/RAGFlow 优化父子分段实现）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -2012,3 +2012,253 @@ RAGFlow 提供了完善的 NLP 工具链：
   Service 回退 → ExtractProcessor.extract(strategy=..., use_ocr=..., ...)
   ExtractProcessor → EXTRACTOR_MAP[suffix]()  # PDF → DeepPdfExtractor
 ```
+
+### 2026-07-10 日志系统审计与修复
+
+#### 审计发现
+
+| 问题类型 | 数量 | 说明 |
+| :--- | :--- | :--- |
+| Logger 命名不一致 | 6 处 | 部分 logger 命名未遵循层级规范（单复数/命名空间/分隔符） |
+| Dead import | 1 处 | `cached_embedding.py` 冗余 `import logging` |
+| 前端 console.log 无环境守卫 | 5 处 | 生产环境仍输出调试日志，可能泄露敏感信息 |
+
+#### 修复详情
+
+**1. Logger 命名规范化（6 处）**
+
+| 文件 | 原名称 | 新名称 | 原因 |
+| :--- | :--- | :--- | :--- |
+| `core/nodes/handlers/_knowledge.py` | `node.knowledge` | `nodes.knowledge` | 与其他 node handler 复数形式统一 |
+| `core/rag/extractor/image_extractor.py` | `rag.image_extractor` | `rag.extractor.image` | 缺少 `extractor` 层级，与同目录其他文件不一致 |
+| `core/rag/retrieval/result_formatter.py` | `rag.retrieval_formatter` | `rag.retrieval.formatter` | 下划线应改为点号层级分隔 |
+| `core/rag/retrieval/multi_kb_retrieval.py` | `rag.multi_kb_retrieval` | `rag.retrieval.multi_kb` | 统一到 `retrieval` 命名空间下 |
+| `core/rag/retrieval/multimodal_retrieval.py` | `rag.multimodal_retrieval` | `rag.retrieval.multimodal` | 统一到 `retrieval` 命名空间下 |
+| `core/workflow/autolayout.py` | `logging.getLogger(__name__)` | `get_logger("workflow.autolayout")` | 统一使用项目 `get_logger()` 规范 |
+
+**2. Dead import 清理**
+
+| 文件 | 清理内容 |
+| :--- | :--- |
+| `core/rag/embedding/cached_embedding.py` | 移除未使用的 `import logging`（第 9 行） |
+
+**3. 前端 console.log 添加环境守卫（5 处）**
+
+| 文件 | 行号 | 日志内容 | 处理方式 |
+| :--- | :--- | :--- | :--- |
+| `hooks/use-generate-stream.ts` | 109 | SSE activity/heartbeat 事件 | 添加 `NODE_ENV === 'development'` 守卫 |
+| `hooks/use-generate-stream.ts` | 137 | workflow 事件（节点/边数） | 添加 `NODE_ENV === 'development'` 守卫 |
+| `app/knowledge/[id]/page.tsx` | 432 | 保存设置请求体（可能含敏感配置） | 添加 `NODE_ENV === 'development'` 守卫 |
+| `app/knowledge/[id]/page.tsx` | 444 | 保存成功响应对象 | 添加 `NODE_ENV === 'development'` 守卫 |
+| `app/page.tsx` | 462 | workflow 同步调试日志 | 添加 `NODE_ENV === 'development'` 守卫 |
+
+**4. 待补充日志的路径（后续优化）**
+
+以下路径缺少日志记录，建议后续迭代逐步补充，不影响当前功能：
+
+- 23 个 Node Handler 文件（`core/nodes/handlers/_*.py`）的 `execute()` 方法
+- 4 个 Agent Chat Handler 文件（`services/agent_chat_handlers/`）
+- 多个 Copilot 子服务文件（`services/copilot/`）
+- 部分 RAG 提取器（`text_extractor.py`、`csv_extractor.py`、`html_extractor.py`、`pdf_extractor.py`）
+- RAG 切分器（`splitter/base.py`、`recursive_splitter.py`）
+
+### 2026-07-10 创建知识库向导新增 Rerank 模型选择
+
+**变更文件**：
+- `apps/web/components/knowledge/create-wizard.tsx`
+- `backend/app/services/knowledge_service.py`
+
+**变更内容**：
+- 创建知识库向导 Step 2「分段设置」的「检索设置」区域新增 Rerank 重排序模型选择
+- 自动加载已配置的 Rerank 模型列表（`GET /api/v1/model/rerank-models`），默认选中默认模型
+- 复选框开关控制是否启用（默认关闭），开启后显示模型下拉选择框
+- 创建请求的 `retrieval_model` 中新增 `reranking_enable` 和 `rerank_model_id` 字段
+- 后端 `create_kb()` 自动从 `retrieval_model` 中提取 `reranking` 配置到 `retrieval_config` 顶层，供检索服务使用
+
+### 2026-07-10 创建知识库 Bug 修复
+
+**1. 修复 PDF 解析器在手动添加模式下不显示**
+
+**问题**：PDF 解析器选择仅在上传文件时显示，手动添加文本时不可见。
+
+**修复**：将 PDF 解析器选择移到两个数据源条件块之外，作为通用配置项始终显示。
+
+**变更文件**：`apps/web/components/knowledge/create-wizard.tsx`
+
+**2. 修复首次创建知识库时 JSON 解析错误**
+
+**问题**：首次启动服务后创建知识库时，前端报 `Unexpected token 'I', "Internal S"... is not valid JSON`。原因是：
+- 后端 `create_kb()` 返回 detached ORM 对象，在 session 关闭后访问 `server_default` 字段（如 `created_at`）可能触发异常
+- 前端 `kbRes.json()` 在 `kbRes.ok` 检查之前调用，后端返回非 JSON 500 错误时解析失败
+- 创建端点缺少 try/except 错误处理，导致 FastAPI 返回默认的 "Internal Server Error" 纯文本
+
+**修复**：
+- **后端**：`knowledge_service.py` 的 `create_kb()` 改为返回 `dict` 而非 ORM 对象，在 `session.commit()` 之前读取标量属性构造结果字典
+- **后端**：`api/v1/knowledge.py` 的 `create_knowledge_base` 端点添加 try/except，返回 JSON 格式的 500 错误
+- **前端**：`create-wizard.tsx` 的 `handleCreate()` 改为先检查 `kbRes.ok`，再解析 JSON；非 JSON 响应时读取 `response.text()` 作为错误消息
+
+**变更文件**：
+- `backend/app/services/knowledge_service.py`
+- `backend/app/api/v1/knowledge.py`
+- `apps/web/components/knowledge/create-wizard.tsx`
+
+### 2026-07-10 父子分段模式可配置
+
+**问题**：创建知识库向导中的「父子分段」卡片仅为静态展示，无法点击选中，后端 `ParentChildIndexProcessor` 已实现但未接入。
+
+**变更**：
+
+**前端** — `create-wizard.tsx`
+- 将「通用」和「父子分段」从静态卡片改为可点击选择的按钮组，`chunkMode` 状态驱动
+- 创建请求的 `processing_rule` 中新增 `mode: 'parent_child' | 'normal'` 字段
+- 移除原先静态的「父子分段」信息卡片
+
+**后端** — `knowledge_service.py`
+- `create_kb()` 在存储 `KnowledgeProcessRule` 时，将 `chunk_mode` 写入 `rules` 字典
+- `_build_rag_components()` 方法新增读取 `KnowledgeProcessRule.rules.chunk_mode`，当模式为 `parent_child` 时使用 `ParentChildIndexProcessor` 替代 `ParagraphIndexProcessor`
+
+**后端** — `knowledge_tasks.py`
+- Celery 索引任务同样根据 `KnowledgeProcessRule.rules.chunk_mode` 选择对应的索引处理器
+
+**变更文件**：
+- `apps/web/components/knowledge/create-wizard.tsx`
+- `backend/app/services/knowledge_service.py`
+- `backend/app/tasks/knowledge_tasks.py`
+
+### 2026-07-10 修复文档索引重复 key 问题
+
+**问题**：文档索引任务重试时出现 `IntegrityError: duplicate key value violates unique constraint "document_segments_pkey"`，原因是 `DocumentSegment.id` 被设为空字符串导致主键冲突。
+
+**根因**：
+1. `ParentChildIndexProcessor.transform()` 中 `child.metadata["doc_id"] = parent.metadata.get("doc_id", "")` 将 `doc_id` 设为空字符串
+2. `load()` 中 `if "doc_id" not in doc.metadata` 检查通过（空字符串存在），跳过 UUID 生成
+3. `knowledge_tasks.py` 中 `chunk.metadata.get("doc_id", uuid)` 返回空字符串，所有 segments 的 `id` 均为 `""`
+4. 第二个 segment 插入时因主键 `(knowledge_base_id, id)` 重复而失败
+
+**修复**：
+- `parent_child_processor.py` 和 `paragraph_processor.py` 的 `load()` 方法：`if "doc_id" not in doc.metadata` → `if not doc.metadata.get("doc_id")`，确保空字符串也会被替换为 UUID
+- `knowledge_tasks.py`：新增重试前清理已有 segments 的逻辑，`delete from document_segments where knowledge_base_id=... and document_id=...`
+
+**变更文件**：
+- `backend/app/core/rag/index_processor/parent_child_processor.py`
+- `backend/app/core/rag/index_processor/paragraph_processor.py`
+- `backend/app/tasks/knowledge_tasks.py`
+
+### 2026-07-10 父子分段检索流程优化（参考 Dify/RAGFlow）
+
+#### 变更说明
+
+**问题**：
+1. 父子分段模式下，父块的 `vector_id` 被设为父块自身的 `doc_id`，但父块实际上没有向量存储在向量库中，字段含义错误
+2. 检索服务返回子块结果后，未自动转换为父块内容，导致用户看到的是片段化的子块而非完整上下文
+3. 检索流程中父块无向量索引，仅子块有向量，但检索结果未做上下文转换
+
+**修复详情**：
+
+**1. `parent_child_processor.py` — `retrieve_with_context` 改为静态方法**
+
+- 将 `retrieve_with_context` 从实例方法改为 `@staticmethod`，便于在检索服务中直接调用
+- 无需实例化 `ParentChildIndexProcessor` 即可使用
+
+**变更文件**：`backend/app/core/rag/index_processor/parent_child_processor.py`
+
+**2. `retrieval_service.py` — 集成父子上下文转换**
+
+- 在 `RetrievalService.retrieve()` 方法中，检索完成后自动检测结果是否包含子块（`chunk_type == "child"` 且存在 `parent_id`）
+- 检测到父子分段结果时，自动调用 `ParentChildIndexProcessor.retrieve_with_context()` 将子块转换为父块内容
+- 转换后按 `parent_id` 去重，取子块最高分作为父块得分，子块详情附加到父块元数据中
+- 转换发生在重排/过滤之前，确保父块能正确参与重排
+
+**变更文件**：`backend/app/core/rag/retrieval/retrieval_service.py`
+
+**3. `knowledge_tasks.py` — 修复父子分段 vector_id**
+
+- 创建 `DocumentSegment` 时检测 `chunk.children` 是否非空（判断是否为父块）
+- 父块不包含向量索引，`vector_id` 置空字符串
+- 普通模式保持原有逻辑，`vector_id` 使用向量库中的真实 ID
+
+**变更文件**：`backend/app/tasks/knowledge_tasks.py`
+
+#### 设计思路（参考 Dify）
+
+| 维度 | 实现方式 | 对标 Dify |
+| :--- | :--- | :--- |
+| 父块存储 | `DocumentSegment` 表，`vector_id` 为空 | Dify: DocumentSegment 存储父块，子块存 ChildSegment |
+| 子块索引 | 向量库 + 关键词库，`parent_id` 关联父块 | Dify: ChildChunk 表，通过 `segment_id` 关联 |
+| 检索流程 | 子块命中 → `retrieve_with_context()` → 返回父块 | Dify: 检索 ChildChunk → 返回 DocumentSegment |
+| 上下文转换 | 按 `parent_id` 去重，保留最高分子块 | Dify: 按 `segment_id` 关联父块 |
+| 重排位置 | 上下文转换后参与重排 | Dify: 父块参与重排 |
+
+#### 检索流程对比
+
+```
+优化前：
+  用户查询 → 向量检索(子块) → 返回子块(片段化内容) → 重排 → 用户看到零散片段
+
+优化后（对标 Dify）：
+  用户查询 → 向量检索(子块) → retrieve_with_context(转换为父块) → 重排 → 用户看到完整上下文
+```
+
+#### 对标 Dify 设计
+
+Dify 的 `ParentChildIndexProcessor` 设计分为三层：
+1. `transform()` → 生成父块（带 `children` 属性）
+2. `load()` → 父块存入 `DocumentSegment`，子块存入 `ChildSegment` + 向量库
+3. `index()` → 组合 transform + load + 创建文档记录
+
+千智的实现：
+1. `transform()` → 生成父块（`children` 属性挂载子块）✅ 已对齐
+2. `load()` → 父块 metadata 处理，子块向量化 + 关键词索引 ✅ 已对齐
+3. `retrieve_with_context()` → 检索时子块→父块转换 ✅ 新增（本次）
+4. `knowledge_tasks.py` → 父块创建 DocumentSegment，vector_id 置空 ✅ 修复（本次）
+
+### 2026-07-12 知识库九种分块策略与父子块可视化
+
+**已完成：**
+
+- 新增知识库级 `strategy` 配置，创建向导和知识库设置页均可选择：固定大小、句子、段落、换行、递归、语义、父子、延迟、滑动窗口；默认推荐递归分块。
+- 配置按策略动态展示相似度阈值、窗口步长、父块/子块大小等核心参数，并持久化至 `knowledge_process_rules.rules`。
+- 索引时不再固定使用默认分块规则，而是读取知识库保存的规则；同步覆盖异步索引任务和服务层入口，普通分块统一由 `StrategySplitter` 执行。
+- 为分块记录增加 `block_type`、`parent_id`、`start_position`，文档详情展示块 ID、字符/Token、起始位置、前置预览与 `block_type` 标签。
+- 父子分块以蓝色父块 + 缩进子块展示；搜索命中子块会自动展开所属父块，便于查看“精准命中 + 完整上下文”。
+
+**待完善：**
+
+- 语义和延迟分块当前使用可离线运行的词项相似度降级策略；应接入批量 embedding 距离、缓存和可配置的断点检测算法，才能达到生产级语义效果。
+- 父子分块的召回测试页仍应增加“命中子块 → 自动跳转到文档树对应父块”的跨页面联动，以及命中子块的精确高亮。
+- 需要补充九种策略的单元测试、真实 embedding 集成测试和旧知识库重建迁移回归。
+
+### 2026-07-12 分块配置生效、父子块交互与召回统计修正
+
+**本轮完成：**
+
+- 知识库设置保存时严格校验处理规则 PATCH 成功；分块策略变化会强制触发重新切片与向量化，避免新规则与旧 `document_segments` 混用。
+- 父子分块详情增加全部展开/收起状态、可见项分页联动和表格原子分块渲染；收起子块后仍保留分页控件。
+- 召回统计按实际命中的子块写回 `DocumentSegment.hit_count`，同时给对应父块增加命中次数；文档页可显示真实召回使用情况。
+- 查询统计页统一到文档页的内容区、卡片圆角、间距与背景规范，并修复长查询文本挤压来源分布面板的问题。
+
+**验证：**
+
+- 后端 RAG 服务编译通过。
+- 前端 TypeScript 检查通过。
+
+### 2026-07-12 分段规则重建保证与统计页布局修正
+
+- 保存知识库设置后，任一分段规则字段变化都会启动已有文档的重新切片与向量化；不再仅在策略字段变化时触发。
+- 设置页文案明确区分：新上传文档立即使用新规则，已有文档经确认后重新切片。
+- 查询统计内容区增加 `box-sizing: border-box`，与文档页的侧栏后内容边界保持一致，避免右侧溢出。
+- 文档原始预览保留解析前内容；切片结果则展示清洗、表格原子化与分块后的索引内容，两者差异属于预期处理结果。
+
+### 2026-07-12 分块策略兼容字段冲突修复
+
+- 修复 `strategy=recursive` 与历史字段 `chunk_mode=parent_child` 同时存在时仍错误启用父子分块的问题。
+- 后端处理器与 Celery 任务统一以 `strategy` 为优先依据，仅在该字段缺失时兼容 `chunk_mode`。
+- 保存新分块策略时主动移除旧 `chunk_mode`，文档详情页也采用相同优先级判断，避免继续显示父子结构。
+
+### 2026-07-12 知识库创建与检索评估体验统一
+
+- 创建知识库自动选择默认 Text Embedding 模型；没有可用模型时引导至模型配置页，首步文件改为可选。
+- 文本处理按“清洗 → PDF 解析 → 分块 → 向量索引 → 检索设置”展示，并增加流程说明侧栏。
+- 知识库文档、召回测试、查询统计和设置页保持完整侧栏；设置入口使用稳定 URL 状态，避免误回文档页。
+- 设置页增加分块策略概念、适用效果和父子分块结构示例；召回测试自动同步知识库已保存的检索参数。
+- 查询日志新增 `retrieval_config`，记录向量/关键词权重、Top K、阈值与 Reranker 模型，并在查询记录中展示。

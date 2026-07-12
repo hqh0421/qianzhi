@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft, Database, FileText, Upload, Plus, Trash2,
   CheckCircle2, XCircle, Clock, Search, Eye,
@@ -26,6 +26,7 @@ interface Doc {
 interface Seg {
   id: string; content: string; content_type?: string; token_count: number; hit_count: number;
   enabled: boolean; position: number; created_at: string; keywords: string[];
+  block_type?: string; parent_id?: string; start_position?: number;
 }
 interface ModelConfigItem {
   id: string; name: string; provider: string; model: string; is_default: boolean;
@@ -45,16 +46,29 @@ const CONTENT_TYPE_CONFIG: Record<string, { label: string; color: string; bg: st
   equation: { label: 'Equation', color: '#be185d', bg: '#fdf2f8', border: '#fbcfe8' },
 }
 
+const STRATEGY_HELP: Record<string, { title: string; description: string; effect: string }> = {
+  recursive: { title: '递归分块', description: '按段落、换行、句子和词的优先级逐层切分，尽量保持语义完整。', effect: '适合大多数正文、说明书和混合结构文档。' },
+  fixed_size: { title: '固定大小分块', description: '按固定字符数切分，并用重叠区域承接上下文。', effect: '块大小稳定，成本和召回数量容易预测。' },
+  sentence: { title: '句子分块', description: '识别句子边界，避免从一句话中间截断。', effect: '适合问答、短句密集型内容。' },
+  paragraph: { title: '段落分块', description: '以自然段落作为最小切分单元。', effect: '保留作者原有的内容组织结构。' },
+  newline: { title: '换行符分割', description: '严格按换行切分，不额外合并文本。', effect: '适合日志、代码和逐行记录。' },
+  semantic: { title: '语义分块', description: '在相邻句子主题明显变化的位置建立边界。', effect: '同一主题内容更集中，但计算成本更高。' },
+  parent_child: { title: '父子分块', description: '小粒度子块负责精准命中，大粒度父块负责返回完整上下文。', effect: '检索命中子块后返回所属父块，兼顾精度与可读性。' },
+  late_chunking: { title: '延迟分块', description: '先保留句子级语义，检索阶段再组合上下文。', effect: '降低预切分造成的语义损失。' },
+  sliding_window: { title: '滑动窗口', description: '按固定窗口和较小步长移动，形成连续覆盖。', effect: '边界内容会出现在相邻块中，减少上下文断裂。' },
+}
+
 type Tab = 'documents' | 'hitTesting' | 'statistics' | 'settings'
 
 export default function KnowledgeDetailPage() {
   const params = useParams()
+  const searchParams = useSearchParams()
   const kbId = params.id as string
   const [kb, setKb] = useState<KnowledgeBase | null>(null)
   const [docs, setDocs] = useState<Doc[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [tab, setTab] = useState<Tab>('documents')
+  const [tab, setTab] = useState<Tab>(searchParams.get('tab') === 'settings' ? 'settings' : 'documents')
   const [selDoc, setSelDoc] = useState<Doc | null>(null)
   const [segs, setSegs] = useState<Seg[]>([])
   const [segsLoading, setSegsLoading] = useState(false)
@@ -81,7 +95,7 @@ export default function KnowledgeDetailPage() {
   // 分段配置（对标 RAGFlow parser_config）
   const [processRule, setProcessRule] = useState({
     mode: 'custom',
-    rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n' },
+    rules: { chunk_token_num: 1500, chunk_overlap: 100, separator: '\n', strategy: 'recursive', similarity_threshold: .75, window_step: 400, parent_chunk_size: 2000, child_chunk_size: 400 },
   })
 
   // Reindex
@@ -376,10 +390,7 @@ export default function KnowledgeDetailPage() {
   function showSaveConfirm() {
     const hasIndexedDocs = docs.some(d => d.status === 'completed')
     const embedModelChanged = kb?.embedding_model && kb.embedding_model !== initialState.embedding_model
-    const processRuleChanged = (
-      initialState.process_rule &&
-      JSON.stringify(processRule) !== JSON.stringify(initialState.process_rule)
-    )
+    const processRuleChanged = JSON.stringify(processRule) !== JSON.stringify(initialState.process_rule ?? {})
     const needsRevectorize = embedModelChanged || processRuleChanged
     if (!hasIndexedDocs || !needsRevectorize) {
       // 没有已索引文档，或无需重新向量化 → 直接保存
@@ -406,6 +417,9 @@ export default function KnowledgeDetailPage() {
 
   async function doSaveSettings(revectorize: boolean) {
     if (!kb) return
+    // 任一分段规则改变都会影响之后的切片；不能只保存而继续沿用旧 segments。
+    const processRuleChanged = JSON.stringify(processRule) !== JSON.stringify(initialState.process_rule ?? {})
+    const shouldRevectorize = revectorize || processRuleChanged
     setSaving(true)
     try {
       // 1. 保存主设置
@@ -429,7 +443,9 @@ export default function KnowledgeDetailPage() {
           reranking_model_id: retrievalRerankModelId,
         },
       }
-      console.log('doSaveSettings: sending PATCH', body)
+      if (process.env.NODE_ENV === 'development') {
+        console.log('doSaveSettings: sending PATCH', body)
+      }
       const res = await fetch(`/api/v1/knowledge-bases/${kbId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -441,12 +457,14 @@ export default function KnowledgeDetailPage() {
         throw new Error(`保存失败: ${res.status} ${errText}`)
       }
       const savedKb = await res.json()
-      console.log('Save success:', savedKb)
+      if (process.env.NODE_ENV === 'development') {
+        console.log('Save success:', savedKb)
+      }
       setKb(savedKb)
 
       // 2. 同时保存分段配置（合并到主保存流程）
       try {
-        await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, {
+        const ruleResponse = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -454,20 +472,26 @@ export default function KnowledgeDetailPage() {
             rules: processRule.rules,
           }),
         })
+        if (!ruleResponse.ok) throw new Error(await ruleResponse.text())
+        setInitialState(prev => ({ ...prev, process_rule: processRule }))
       } catch (e) {
-        console.warn('保存分段配置失败（非关键错误）:', e)
+        throw new Error(`保存分段配置失败：${e instanceof Error ? e.message : String(e)}`)
       }
 
       // 重置未保存修改状态
       setHasUnsavedChanges(false)
-      if (revectorize) {
+      if (shouldRevectorize) {
         try {
-          const reindexRes = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, { method: 'POST' })
+          const reindexRes = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: processRule.mode, rules: processRule.rules }),
+          })
           if (!reindexRes.ok) console.error('Reindex failed:', reindexRes.status)
           setTimeout(() => loadDocs(true), 3000)
         } catch (e) { console.error('Reindex error:', e) }
       }
-      setConfirmModal({ open: true, title: '保存成功', message: revectorize ? '设置已保存，重新向量化任务已启动。' : '设置已保存成功。', type: 'success' })
+      setConfirmModal({ open: true, title: '保存成功', message: shouldRevectorize ? '设置已保存，重新切片与向量化任务已启动。' : '设置已保存成功。', type: 'success' })
     } catch (err) {
       console.error('doSaveSettings error:', err)
       setConfirmModal({ open: true, title: '保存失败', message: `设置保存失败: ${err instanceof Error ? err.message : '请重试'}`, type: 'error' })
@@ -520,11 +544,20 @@ export default function KnowledgeDetailPage() {
   }
 
   async function reindexAll() {
+    // 防止用户改了表单却直接点击“重新索引”，导致服务端仍按旧 process-rule 重建。
+    if (hasUnsavedChanges) {
+      showSaveConfirm()
+      return
+    }
     if (!confirm('确定要重新索引所有文档吗？这将删除旧的向量数据并重新生成。')) return
     setReindexing(true)
     setReindexResult(null)
     try {
-      const res = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, { method: 'POST' })
+      const res = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: processRule.mode, rules: processRule.rules }),
+      })
       const data = await res.json()
       setReindexResult({
         ok: true,
@@ -553,6 +586,10 @@ export default function KnowledgeDetailPage() {
   const filteredDocs = docSearch.trim()
     ? docs.filter(doc => doc.name.toLowerCase().includes(docSearch.toLowerCase()))
     : docs
+  const selectedStrategy = processRule.rules.strategy || 'recursive'
+  const showRuleSeparator = selectedStrategy === 'recursive'
+  const showRuleChunkSize = ['fixed_size', 'sentence', 'paragraph', 'recursive', 'semantic', 'late_chunking', 'sliding_window'].includes(selectedStrategy)
+  const showRuleOverlap = ['fixed_size', 'sentence', 'paragraph', 'recursive'].includes(selectedStrategy)
 
   if (!kb) return <div className="kdLoader"><div className="kbSpinner" /></div>
 
@@ -568,14 +605,6 @@ export default function KnowledgeDetailPage() {
             <div className="kdTopBarDesc">{kb.description || '知识库描述'}</div>
           </div>
         </div>
-        {tab !== 'settings' && (
-          <div className="kdTopBarRight">
-            <label className="kdBtn kdBtnPrimary" style={{ cursor: 'pointer' }}>
-              <Upload size={14} /> {uploading ? '上传中...' : '添加文件'}
-              <input type="file" accept=".txt,.md,.pdf,.docx,.xlsx,.html,.csv" onChange={uploadFile} style={{ display: 'none' }} />
-            </label>
-          </div>
-        )}
       </div>
 
       <div className="kdMainLayout">
@@ -795,8 +824,8 @@ export default function KnowledgeDetailPage() {
               <div className="kdSettingsRow">
                 <div className="kdSettingsLabel">分段设置</div>
                 <div className="kdSettingsContent">
-                  <p className="kdSettingsDesc">配置文档切分规则，影响上传文档的分段大小。修改后对新上传的文档生效。</p>
-                  <div className="kdSettingsGrid">
+                  <p className="kdSettingsDesc">配置文档切分规则，保存后会立即用于新上传文档；当前知识库已有文档时，保存操作会确认是否重新切片并重新向量化。</p>
+                  <div className="kdSettingsGrid kdChunkingGrid">
                     <div className="kdSettingsField">
                       <label className="kdSettingsFieldLabel">分段模式</label>
                       <select
@@ -809,6 +838,15 @@ export default function KnowledgeDetailPage() {
                       </select>
                     </div>
                     <div className="kdSettingsField">
+                      <label className="kdSettingsFieldLabel">分块策略</label>
+                      <select className="kdSettingsSelect" value={selectedStrategy} onChange={(e) => setProcessRule(p => ({ ...p, rules: { ...p.rules, strategy: e.target.value } }))}>
+                        <option value="recursive">递归分块（推荐）</option><option value="fixed_size">固定大小分块</option><option value="sentence">基于句子分块</option><option value="paragraph">基于段落分块</option><option value="newline">换行符分割</option><option value="semantic">语义分块</option><option value="parent_child">父子分块</option><option value="late_chunking">延迟分块</option><option value="sliding_window">滑动窗口</option>
+                      </select>
+                    </div>
+                    {selectedStrategy === 'semantic' && <div className="kdSettingsField"><label className="kdSettingsFieldLabel">语义相似度阈值</label><input className="kdSettingsInput" type="number" min="0.1" max="0.95" step="0.05" value={processRule.rules.similarity_threshold || .75} onChange={e => setProcessRule(p => ({ ...p, rules: { ...p.rules, similarity_threshold: Number(e.target.value) } }))} /></div>}
+                    {(selectedStrategy === 'sliding_window' || selectedStrategy === 'late_chunking') && <div className="kdSettingsField"><label className="kdSettingsFieldLabel">窗口步长</label><input className="kdSettingsInput" type="number" value={processRule.rules.window_step || 400} onChange={e => setProcessRule(p => ({ ...p, rules: { ...p.rules, window_step: Number(e.target.value) } }))} /></div>}
+                    {selectedStrategy === 'parent_child' && <><div className="kdSettingsField"><label className="kdSettingsFieldLabel">父块大小（上下文）</label><input className="kdSettingsInput" type="number" value={processRule.rules.parent_chunk_size || 2000} onChange={e => setProcessRule(p => ({ ...p, rules: { ...p.rules, parent_chunk_size: Number(e.target.value) } }))} /></div><div className="kdSettingsField"><label className="kdSettingsFieldLabel">子块大小（检索命中点）</label><input className="kdSettingsInput" type="number" value={processRule.rules.child_chunk_size || 400} onChange={e => setProcessRule(p => ({ ...p, rules: { ...p.rules, child_chunk_size: Number(e.target.value) } }))} /></div></>}
+                    {showRuleSeparator && <div className="kdSettingsField">
                       <label className="kdSettingsFieldLabel">分段标识符</label>
                       <input
                         className="kdSettingsInput"
@@ -819,8 +857,8 @@ export default function KnowledgeDetailPage() {
                         }))}
                         placeholder="如 \n\n 表示空行分段"
                       />
-                    </div>
-                    <div className="kdSettingsField">
+                    </div>}
+                    {showRuleChunkSize && <div className="kdSettingsField">
                       <label className="kdSettingsFieldLabel">分段最大长度（字符）</label>
                       <input
                         className="kdSettingsInput"
@@ -834,8 +872,8 @@ export default function KnowledgeDetailPage() {
                           rules: { ...p.rules, chunk_token_num: parseInt(e.target.value) || 1500 },
                         }))}
                       />
-                    </div>
-                    <div className="kdSettingsField">
+                    </div>}
+                    {showRuleOverlap && <div className="kdSettingsField">
                       <label className="kdSettingsFieldLabel">分段重叠长度（字符）</label>
                       <input
                         className="kdSettingsInput"
@@ -849,7 +887,14 @@ export default function KnowledgeDetailPage() {
                           rules: { ...p.rules, chunk_overlap: parseInt(e.target.value) || 100 },
                         }))}
                       />
-                    </div>
+                    </div>}
+                  </div>
+                  <div className="kdStrategyHelp">
+                    <div className="kdStrategyHelpBadge">效果说明</div>
+                    <strong>{STRATEGY_HELP[selectedStrategy]?.title}</strong>
+                    <p>{STRATEGY_HELP[selectedStrategy]?.description}</p>
+                    <div className="kdStrategyEffect">{STRATEGY_HELP[selectedStrategy]?.effect}</div>
+                    {selectedStrategy === 'parent_child' && <div className="kdParentChildDemo"><span>父块（完整上下文）</span><div>↳ 子块 A（检索命中点）</div><div>↳ 子块 B（检索命中点）</div></div>}
                   </div>
                 </div>
               </div>

@@ -25,6 +25,7 @@ interface QueryStats {
 
 interface QueryRecord {
   id: string; content: string; source: string; created_at: string; hit_count: number;
+  retrieval_config?: { vector_weight?: number; keyword_weight?: number; reranking_enabled?: boolean; reranking_model?: string; top_k?: number };
 }
 
 export default function QueryStatisticsPage() {
@@ -115,7 +116,7 @@ export default function QueryStatisticsPage() {
           <Link href={`/knowledge/${kbId}/statistics`} className="kdSidebarItem active">
             <BarChart3 size={16} /> 查询统计
           </Link>
-          <Link href={`/knowledge/${kbId}`} className="kdSidebarItem" onClick={e => { e.preventDefault(); window.location.href = `/knowledge/${kbId}` }}>
+          <Link href={`/knowledge/${kbId}?tab=settings`} className="kdSidebarItem">
             <Settings size={16} /> 设置
           </Link>
         </div>
@@ -274,6 +275,12 @@ export default function QueryStatisticsPage() {
                           <span className="kdRecordQuery" onClick={() => handleRecordClick(r.content)}>
                             {r.content}
                           </span>
+                          {r.retrieval_config && <div style={{ marginTop: 5, display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11, color: '#64748b' }}>
+                            <span>向量 {Number(r.retrieval_config.vector_weight ?? 0.7).toFixed(2)}</span>
+                            <span>关键词 {Number(r.retrieval_config.keyword_weight ?? 0.3).toFixed(2)}</span>
+                            <span>Top K {r.retrieval_config.top_k ?? 5}</span>
+                            <span>Reranker：{r.retrieval_config.reranking_enabled ? (r.retrieval_config.reranking_model || '加权重排') : '未启用'}</span>
+                          </div>}
                         </div>
                         <div className="kdRecordCol kdRecordHitsCol">
                           <span className="kdRecordHits">{r.hit_count || 0}</span>

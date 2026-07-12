@@ -61,7 +61,7 @@ class KnowledgeBaseResponse(BaseModel):
     embedding_provider: str = ""
     indexing_technique: str = "high_quality"
     parser_id: str = "paddle_ocr"
-    retrieval_config: dict = {}
+    retrieval_config: dict = Field(default_factory=dict)
     enabled: bool = True
     document_count: int = 0
     created_at: str
@@ -170,6 +170,9 @@ class DocumentSegmentResponse(BaseModel):
     hit_count: int = 0
     enabled: bool = True
     position: int = 0
+    block_type: str = "chunk"
+    parent_id: str = ""
+    start_position: int = 0
     created_at: str
 
 
@@ -223,6 +226,7 @@ class QueryLogResponse(BaseModel):
     content: str
     source: str = "user"
     hit_count: int = 0
+    retrieval_config: dict = {}
     created_at: str
 
 
@@ -321,6 +325,9 @@ class SegmentationPreviewItem(BaseModel):
     word_count: int = 0
     token_count: int = 0
     index: int = 0
+    block_type: str = "chunk"
+    parent_id: str = ""
+    start_position: int = 0
 
 
 class SegmentationPreviewResponse(BaseModel):
@@ -351,3 +358,10 @@ class UpdateProcessRuleRequest(BaseModel):
 
     mode: str = Field(default="automatic", description="处理模式")
     rules: dict | None = Field(None, description="处理规则")
+
+
+class ReindexAllRequest(BaseModel):
+    """批量重建请求；可携带页面当前规则，后端先保存再重建。"""
+
+    mode: str | None = Field(None, description="处理模式")
+    rules: dict | None = Field(None, description="当前分段规则")

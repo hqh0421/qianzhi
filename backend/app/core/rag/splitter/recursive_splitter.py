@@ -75,9 +75,12 @@ class RecursiveCharacterSplitter(BaseSplitter):
             else:
                 if current_chunk:
                     merged.append(current_chunk)
-                # 如果单个片段就超过限制，直接作为一块
+                # 单个片段过大时继续按字符硬切，不能把超长段落原样作为一个 chunk。
                 if split_len > self.chunk_size:
-                    merged.append(split)
+                    for offset in range(0, len(split), self.chunk_size):
+                        piece = split[offset: offset + self.chunk_size]
+                        if piece:
+                            merged.append(piece)
                     current_chunk = ""
                 else:
                     current_chunk = split

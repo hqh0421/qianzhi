@@ -19,7 +19,7 @@ from app.core.rag.keyword.base import BaseKeywordStore
 from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger
 
-logger = get_logger("rag.multi_kb_retrieval")
+logger = get_logger("rag.retrieval.multi_kb")
 
 
 @dataclass

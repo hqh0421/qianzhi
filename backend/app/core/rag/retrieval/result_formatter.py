@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from app.core.rag.entities.document import Document
 from app.libs.logging import get_logger
 
-logger = get_logger("rag.retrieval_formatter")
+logger = get_logger("rag.retrieval.formatter")
 
 
 @dataclass

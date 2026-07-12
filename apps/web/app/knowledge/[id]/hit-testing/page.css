@@ -467,6 +467,17 @@
   overflow: hidden;
 }
 
+.htResultTable { overflow-x: auto; }
+.htResultTable table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.htResultTable th, .htResultTable td { border: 1px solid #e5e7eb; padding: 7px 9px; text-align: left; vertical-align: top; }
+.htResultTable th { background: #eef2ff; color: #3730a3; }
+.htChildHits { margin: 0 0 12px; padding: 10px; border: 1px solid #bfdbfe; background: #f8fbff; border-radius: 8px; }
+.htChildHitsTitle { color: #1d4ed8; font-size: 12px; font-weight: 600; margin-bottom: 7px; }
+.htChildHit { display: grid; grid-template-columns: auto 1fr auto; align-items: start; gap: 8px; padding: 7px 0; border-top: 1px solid #dbeafe; font-size: 12px; }
+.htChildHitBadge { color: #075985; background: #e0f2fe; border-radius: 4px; padding: 2px 5px; white-space: nowrap; }
+.htChildHitText { color: #475569; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.htChildHitScore { color: #b45309; font-weight: 600; }
+
 /* Result Meta */
 .htResultMeta {
   display: flex;

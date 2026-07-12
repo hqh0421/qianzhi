@@ -10,7 +10,7 @@ from app.core.rag.retrieval.retrieval_service import RetrievalService
 from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger
 
-logger = get_logger("rag.multimodal_retrieval")
+logger = get_logger("rag.retrieval.multimodal")
 
 
 class MultimodalRetrievalService:

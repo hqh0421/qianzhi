@@ -416,6 +416,18 @@
   word-break: break-word;
 }
 
+.ddChunkOverlap {
+  background: #fef3c7;
+  color: #92400e;
+  text-decoration: underline dashed #d97706;
+  text-underline-offset: 3px;
+}
+
+/* 父子分块采用缩进树形列表：父块是上下文卡片，子块作为其检索子项。 */
+.ddChunkCardParent { background: #eff6ff; border-color: #60a5fa; }
+.ddChunkCardChild { margin-left: 28px; border-left: 3px solid #93c5fd; position: relative; }
+.ddChunkCardChild::before { content: '•'; position: absolute; left: -17px; top: 15px; color: #2563eb; font-size: 20px; }
+
 /* 表格内容 */
 .ddChunkContentTable {
   white-space: normal;
@@ -507,6 +519,13 @@
   font-size: 11px;
   color: #9ca3af;
 }
+
+.ddChunkPagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; border-top: 1px solid #e5e7eb; background: #fff; font-size: 12px; color: #64748b; }
+.ddChunkPagination .ddChunkAction { width: auto; padding: 4px 9px; border: 1px solid #dbe3ee; color: #475569; }
+.ddChunkPagination .ddChunkAction:disabled { opacity: .45; cursor: not-allowed; }
+.ddParentBulkActions { display: flex; gap: 6px; margin-left: auto; }
+.ddParentBulkActions .ddChunkAction { width: auto; padding: 4px 8px; border: 1px solid #bfdbfe; color: #1d4ed8; font-size: 11px; }
+.ddParentBulkActions .ddChunkAction.active { color: #fff; background: #2563eb; border-color: #2563eb; box-shadow: 0 1px 3px rgba(37, 99, 235, .25); }
 
 .ddChunkHitCount {
   display: flex;

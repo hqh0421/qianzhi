@@ -9,6 +9,12 @@ class SegmentationConfig(BaseModel):
     separator: str = Field(default="\n", description="分隔符")
     max_tokens: int = Field(default=1500, description="最大 token 数")
     chunk_overlap: int = Field(default=100, description="块重叠数")
+    strategy: str = Field(default="recursive", description="分块策略")
+    similarity_threshold: float = Field(default=0.75, description="语义分块阈值")
+    window_size: int | None = Field(default=None, description="滑动窗口大小")
+    window_step: int | None = Field(default=None, description="滑动窗口步长")
+    parent_chunk_size: int = Field(default=2000, description="父块大小")
+    child_chunk_size: int = Field(default=400, description="子块大小")
 
 
 class PreProcessingRule(BaseModel):

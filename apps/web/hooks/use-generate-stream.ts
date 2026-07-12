@@ -116,8 +116,8 @@ export function useGenerateStream() {
 
           try {
             const event = JSON.parse(data) as { type: string; data: Record<string, unknown> }
-            // 始终打印 activity 事件，方便调试 SSE 数据流
-            if (event.type === 'activity' || event.type === 'heartbeat' || event.type === 'subagent:started' || event.type === 'subagent:tool_started') {
+            // 仅开发环境打印 activity 事件，方便调试 SSE 数据流
+            if (process.env.NODE_ENV === 'development' && (event.type === 'activity' || event.type === 'heartbeat' || event.type === 'subagent:started' || event.type === 'subagent:tool_started')) {
               console.log('[SSE]', event.type, event.data?.title || event.data?.name || '')
             }
             if (process.env.NODE_ENV === 'development' && (
@@ -146,7 +146,9 @@ export function useGenerateStream() {
               case 'workflow': {
                 const wf = event.data.workflow as WorkflowDefinition
                 const genTime = event.data.generationTime as number
-                console.log('[useGenerateStream] workflow event:', wf.name, 'nodes:', wf.nodes?.length, 'edges:', wf.edges?.length)
+                if (process.env.NODE_ENV === 'development') {
+                  console.log('[useGenerateStream] workflow event:', wf.name, 'nodes:', wf.nodes?.length, 'edges:', wf.edges?.length)
+                }
                 callbacks?.onWorkflow?.(wf, genTime, {
                   conversationId: event.data.conversationId as string | undefined,
                   workflowDiff: event.data.workflowDiff as WorkflowDiff | undefined,

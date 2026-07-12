@@ -6,17 +6,25 @@ import { useParams, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft, Database, Search, Target, FileText,
   XCircle, Loader2, ChevronDown, ChevronUp,
-  Settings, Quote, MapPin, Hash,
+  Settings, Quote, MapPin, Hash, BarChart3,
 } from 'lucide-react'
 import './page.css'
 
 interface KnowledgeBase {
   id: string; name: string; description: string;
   embedding_model: string; indexing_technique: string;
+  retrieval_config?: Record<string, any>;
 }
 interface RetrievalResult {
   content: string; score: number; document_id: string;
   document_name: string; metadata: Record<string, any>;
+}
+
+function renderResultContent(content: string) {
+  if (/<table[\s>]/i.test(content)) {
+    return <div className="htResultTable" dangerouslySetInnerHTML={{ __html: content }} />
+  }
+  return content
 }
 interface ChunkDetail {
   position: number;
@@ -104,7 +112,18 @@ export default function HitTestingPage() {
   }
 
   const loadKb = useCallback(async () => {
-    try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d) } } catch {}
+    try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) {
+      const d = await r.json(); setKb(d)
+      const config = d.retrieval_config || {}
+      setSearchMethod(config.retrieval_method || 'hybrid_search')
+      setTopK(config.top_k || 5)
+      setScoreThreshold(Number(config.score_threshold || 0))
+      setScoreThresholdEnabled(Boolean(config.score_threshold_enabled))
+      setVectorWeight(Number(config.vector_weight ?? 0.7))
+      setKeywordWeight(Number(config.keyword_weight ?? 0.3))
+      setRerankingEnabled(Boolean(config.reranking?.reranking_enabled))
+      setRerankModelId(config.reranking?.reranking_model_id || '')
+    } } catch {}
   }, [kbId])
 
   const loadRerankModels = useCallback(async () => {
@@ -186,7 +205,10 @@ export default function HitTestingPage() {
           <Link href={`/knowledge/${kbId}/hit-testing`} className="kdSidebarItem active">
             <Target size={16} /> 召回测试
           </Link>
-          <Link href={`/knowledge/${kbId}`} className="kdSidebarItem" onClick={e => { e.preventDefault(); window.location.href = `/knowledge/${kbId}` }}>
+          <Link href={`/knowledge/${kbId}/statistics`} className="kdSidebarItem">
+            <BarChart3 size={16} /> 查询统计
+          </Link>
+          <Link href={`/knowledge/${kbId}?tab=settings`} className="kdSidebarItem">
             <Settings size={16} /> 设置
           </Link>
         </div>
@@ -338,6 +360,8 @@ export default function HitTestingPage() {
               <div className="htResultsList">
                 {results.map((r, i) => {
                   const isExpanded = expandedResults.has(i)
+                  const hitChildId = r.metadata?.child_chunks?.[0]?.doc_id || (r.metadata?.chunk_type === 'child' ? r.metadata?.doc_id : '')
+                  const hitChildren = r.metadata?.child_chunks || []
                   return (
                     <div key={i} className="htResultCard" onClick={() => openChunkDetail(r, i)} style={{ cursor: 'pointer' }}>
                       {/* 相似度信息 */}
@@ -347,14 +371,21 @@ export default function HitTestingPage() {
                       </div>
                       {/* 内容 */}
                       <div className={`htResultContent ${isExpanded ? '' : 'htResultContentCollapsed'}`}>
-                        {r.content}
+                        {renderResultContent(r.content)}
                       </div>
+                      {hitChildren.length > 0 && <div className="htChildHits">
+                        <div className="htChildHitsTitle">命中的子块（检索命中点）· 返回以下父块上下文</div>
+                        {hitChildren.map((child: any, childIndex: number) => <div className="htChildHit" key={child.doc_id || childIndex}>
+                          <span className="htChildHitBadge">子块 #{childIndex + 1}</span><span className="htChildHitText">{child.content}</span><span className="htChildHitScore">{(Number(child.score || 0) * 100).toFixed(1)}%</span>
+                        </div>)}
+                      </div>}
                       {/* 元信息 */}
                       <div className="htResultMeta">
                         <div className="htResultSource">
                           <FileText size={12} style={{ color: '#6366f1' }} />
                           <span className="htDocName">{r.document_name}</span>
                         </div>
+                        {r.document_id && hitChildId && <Link href={`/knowledge/${kbId}/documents/${r.document_id}?highlight=${hitChildId}&hitCount=${r.metadata?.child_chunks?.length || 1}`} onClick={e => e.stopPropagation()} style={{ fontSize: 11, color: '#2563eb' }}>定位命中块</Link>}
                         <button className="htExpandBtn" onClick={(e) => { e.stopPropagation(); toggleResult(i) }}>
                           {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                         </button>

@@ -2,8 +2,11 @@
 
 .kdStatContent {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   padding: 24px;
+  background: transparent;
+  box-sizing: border-box;
 }
 
 .kdStatPage {
@@ -14,7 +17,7 @@
 
 /* Toolbar & Tabs */
 .kdStatToolbar {
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 
 .kdStatTabs {
@@ -62,7 +65,7 @@
 .kdStatCard {
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 16px 20px;
   display: flex;
   align-items: center;
@@ -101,15 +104,16 @@
 /* Stat Grid */
 .kdStatGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
   gap: 12px;
 }
 
 .kdStatPanel {
   background: #fff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 16px;
+  min-width: 0;
 }
 
 .kdStatPanelTitle {
@@ -148,6 +152,7 @@
   padding: 10px 0;
   border-bottom: 1px solid #f9fafb;
   transition: background 0.1s;
+  min-width: 0;
 }
 
 .kdTopQueryItem:last-child {

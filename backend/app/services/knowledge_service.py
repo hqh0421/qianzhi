@@ -155,11 +155,49 @@ class KnowledgeService:
 
         vector_store = PgVectorStore(collection_name=kb.id, dimension=dimension)
         keyword_store = PgKeywordStore(collection_name=kb.id)
-        index_processor = ParagraphIndexProcessor(
-            vector_store=vector_store,
-            keyword_store=keyword_store,
-            embedding=embedding,
+
+        # 检查是否使用父子分段模式
+        from app.db.session_factory import session_factory
+        from app.repositories.knowledge_repository import KnowledgeRepository
+        from app.core.rag.index_processor.parent_child_processor import (
+            ParentChildIndexProcessor,
+            ParentChildConfig,
         )
+
+        process_rules: dict = {}
+        use_parent_child = False
+        async with session_factory.create_session() as session:
+            repo = KnowledgeRepository(session)
+            rule = await repo.get_process_rule(kb.id, kb.workspace_id)
+            process_rules = rule.rules if rule else {}
+            # `strategy` is the current source of truth. `chunk_mode` is kept
+            # only for old records and must not override a newly selected
+            # strategy (for example strategy=recursive with stale
+            # chunk_mode=parent_child).
+            effective_strategy = process_rules.get("strategy") or process_rules.get("chunk_mode")
+            if effective_strategy == "parent_child":
+                use_parent_child = True
+
+        if use_parent_child:
+            index_processor = ParentChildIndexProcessor(
+                vector_store=vector_store,
+                keyword_store=keyword_store,
+                embedding=embedding,
+                config=ParentChildConfig(
+                    parent_chunk_size=int(process_rules.get("parent_chunk_size", 2000)),
+                    child_chunk_size=int(process_rules.get("child_chunk_size", 400)),
+                    parent_overlap=int(process_rules.get("parent_overlap", process_rules.get("chunk_overlap", 100))),
+                    child_overlap=int(process_rules.get("child_overlap", process_rules.get("chunk_overlap", 50))),
+                ),
+            )
+            logger.info("Using ParentChildIndexProcessor for kb=%s", kb.id)
+        else:
+            index_processor = ParagraphIndexProcessor(
+                vector_store=vector_store,
+                keyword_store=keyword_store,
+                embedding=embedding,
+            )
+
         retrieval_service = RetrievalService(
             vector_store=vector_store,
             keyword_store=keyword_store,
@@ -167,26 +205,35 @@ class KnowledgeService:
         )
         return embedding, vector_store, keyword_store, index_processor, retrieval_service
 
-    async def create_kb(self, workspace_id: str, req: CreateKnowledgeBaseRequest) -> KnowledgeBase:
+    async def create_kb(self, workspace_id: str, req: CreateKnowledgeBaseRequest) -> dict:
         import uuid
+        from datetime import datetime, timezone
 
         retrieval_config = {}
         if req.processing_rule:
             retrieval_config["processing_rule"] = req.processing_rule
         if req.retrieval_model:
             retrieval_config["retrieval_model"] = req.retrieval_model
+            # 提取 reranking 配置到顶层，供检索服务使用
+            rm = req.retrieval_model
+            if rm.get("reranking_enable") or rm.get("rerank_model_id"):
+                retrieval_config["reranking"] = {
+                    "reranking_enabled": bool(rm.get("reranking_enable", False)),
+                    "reranking_model_id": rm.get("rerank_model_id", ""),
+                }
 
         embedding_provider = req.embedding_provider
         embedding_model = req.embedding_model
 
-        # 解析模型配置
+        # 嵌入模型必须来自已保存且启用的配置；不再静默写入虚构默认值。
+        if not embedding_provider or not embedding_model:
+            raise ValueError("创建知识库必须明确选择嵌入模型，系统不会自动套用默认模型。")
         resolved_embedding = await self._resolve_embedding_config(embedding_provider, embedding_model)
         if resolved_embedding:
             embedding_provider = resolved_embedding.provider_id
             embedding_model = resolved_embedding.model
         else:
-            embedding_provider = embedding_provider or "openai"
-            embedding_model = embedding_model or "text-embedding-3-small"
+            raise ValueError("未找到可用的嵌入模型。请在创建知识库时选择已配置且启用的 Text Embedding 模型。")
 
         # 直接调用 embedding 获取维度
         embedding_dimension = None
@@ -207,6 +254,7 @@ class KnowledgeService:
 
         # 解析器选择
         parser_id = req.parser_id or "paddle_ocr"
+        now = datetime.now(timezone.utc)
 
         kb = KnowledgeBase(
             id=str(uuid.uuid4()),
@@ -242,6 +290,13 @@ class KnowledgeService:
                         "chunk_overlap": seg.get("chunk_overlap", 100),
                         "separator": seg.get("separator", "\n"),
                         "token_unit": seg.get("token_unit", "characters"),
+                        "chunk_mode": rules.get("mode", "normal"),
+                        "strategy": seg.get("strategy", "recursive"),
+                        "similarity_threshold": seg.get("similarity_threshold", 0.75),
+                        "window_size": seg.get("window_size"),
+                        "window_step": seg.get("window_step"),
+                        "parent_chunk_size": seg.get("parent_chunk_size", 2000),
+                        "child_chunk_size": seg.get("child_chunk_size", 400),
                     },
                 )
                 session.add(process_rule)
@@ -250,12 +305,28 @@ class KnowledgeService:
                 logger.warning("KB %s: no processing_rule provided", kb.id)
 
             await session.commit()
+            # 在 commit 后读取标量属性构造返回 dict，避免 detached ORM 问题
+            result = {
+                "id": kb.id,
+                "workspace_id": kb.workspace_id,
+                "name": kb.name,
+                "description": kb.description,
+                "embedding_model": kb.embedding_model,
+                "embedding_provider": kb.embedding_provider or "",
+                "embedding_dimension": kb.embedding_dimension,
+                "indexing_technique": kb.indexing_technique,
+                "parser_id": kb.parser_id or "paddle_ocr",
+                "retrieval_config": dict(kb.retrieval_config) if kb.retrieval_config else {},
+                "enabled": kb.enabled,
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            }
 
         logger.info(
             "Created knowledge base: %s (%s) model=%s dimension=%s",
-            kb.name, kb.id, kb.embedding_model, kb.embedding_dimension,
+            result["name"], result["id"], result["embedding_model"], result["embedding_dimension"],
         )
-        return kb
+        return result
 
     async def get_kb(self, kb_id: str, workspace_id: str) -> KnowledgeBase | None:
         async with session_factory.create_session() as session:
@@ -645,6 +716,12 @@ class KnowledgeService:
         self, kb_id: str, workspace_id: str, mode: str, rules: dict
     ) -> dict:
         """更新知识库的处理规则配置。"""
+        # Remove the legacy selector once the modern strategy is supplied, so
+        # API consumers cannot accidentally interpret conflicting values.
+        rules = dict(rules)
+        if rules.get("strategy"):
+            rules.pop("chunk_mode", None)
+
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             rule = await repo.get_process_rule(kb_id, workspace_id)
@@ -664,6 +741,13 @@ class KnowledgeService:
 
             await session.commit()
             await session.refresh(rule)
+            logger.info(
+                "Saved process rule: kb=%s strategy=%s chunk_size=%s overlap=%s",
+                kb_id,
+                (rule.rules or {}).get("strategy", (rule.rules or {}).get("chunk_mode", "recursive")),
+                (rule.rules or {}).get("chunk_token_num"),
+                (rule.rules or {}).get("chunk_overlap"),
+            )
 
             return {
                 "id": rule.id,
@@ -742,12 +826,21 @@ class KnowledgeService:
         else:
             raise ValueError("No file_path or content provided")
 
-        chunks = await index_processor.transform(documents, DEFAULT_PROCESSING_RULE)
+        for extracted_document in documents:
+            extracted_document.metadata["knowledge_document_id"] = doc.id
+
+        processing_rule = await self._get_processing_rule(kb.id, kb.workspace_id)
+        chunks = await index_processor.transform(documents, processing_rule)
         doc_ids = await index_processor.load(kb.id, chunks)
 
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
-            for i, (chunk, vector_id) in enumerate(zip(chunks, doc_ids)):
+            stored_chunks = []
+            for chunk in chunks:
+                stored_chunks.append(chunk)
+                stored_chunks.extend(chunk.children or [])
+            vector_by_id = {doc_id: doc_id for doc_id in doc_ids}
+            for i, chunk in enumerate(stored_chunks):
                 # 从 Document.content_type 获取类型（由提取器设置）
                 content = chunk.page_content
                 content_type = chunk.content_type
@@ -760,8 +853,11 @@ class KnowledgeService:
                     content=content,
                     content_type=content_type,
                     token_count=len(content) // 2,
-                    vector_id=vector_id,
+                    vector_id=vector_by_id.get(chunk.metadata.get("doc_id", ""), "") if chunk.metadata.get("chunk_type") != "parent" else "",
                     position=i,
+                    block_type=chunk.metadata.get("chunk_type", "chunk"),
+                    parent_id=chunk.metadata.get("parent_id", ""),
+                    start_position=int(chunk.metadata.get("start_position", 0)),
                 )
                 await repo.create_segment(segment)
 
@@ -772,6 +868,25 @@ class KnowledgeService:
             await session.commit()
 
         logger.info("Indexed document %s into %d segments", doc.id, len(chunks))
+
+    async def _get_processing_rule(self, kb_id: str, workspace_id: str) -> ProcessingRule:
+        """将数据库 JSON 规则规范化为分块引擎的强类型配置。"""
+        rule = await self.get_process_rule(kb_id, workspace_id)
+        values = rule.get("rules") or {}
+        logger.info("Using process rule for indexing: kb=%s strategy=%s", kb_id, values.get("strategy", values.get("chunk_mode", "recursive")))
+        return ProcessingRule(
+            mode=rule.get("mode", "custom"),
+            segmentation=SegmentationConfig(
+                separator=values.get("separator", "\n\n"),
+                max_tokens=int(values.get("chunk_token_num", values.get("max_tokens", 1500))),
+                chunk_overlap=int(values.get("chunk_overlap", 100)),
+                strategy=values.get("strategy", "recursive"),
+                similarity_threshold=float(values.get("similarity_threshold", .75)),
+                window_size=values.get("window_size"), window_step=values.get("window_step"),
+                parent_chunk_size=int(values.get("parent_chunk_size", 2000)),
+                child_chunk_size=int(values.get("child_chunk_size", 400)),
+            ),
+        )
 
     async def retrieve(self, kb_id: str, workspace_id: str, req: RetrieveRequest) -> RetrieveResponse:
         kb = await self.get_kb(kb_id, workspace_id)
@@ -868,15 +983,26 @@ class KnowledgeService:
             for doc in documents
         ]
 
-        # 构建命中结果（segment_id + score）
+        # 构建命中结果：父子检索返回父块时，同时保留实际命中的子块 ID。
         hit_results = []
         for doc in documents:
-            hit_results.append({
-                "segment_id": doc.metadata.get("segment_id") or doc.metadata.get("vector_id", ""),
-                "document_id": doc.metadata.get("document_id", ""),
-                "score": doc.metadata.get("score", 0.0),
-                "content_preview": doc.page_content[:200],
-            })
+            child_chunks = doc.metadata.get("child_chunks") or []
+            if child_chunks:
+                hit_results.extend({
+                    "segment_id": child.get("doc_id", ""),
+                    "parent_id": doc.metadata.get("parent_id", ""),
+                    "document_id": doc.metadata.get("document_id", ""),
+                    "score": child.get("score", doc.metadata.get("score", 0.0)),
+                    "content_preview": child.get("content", "")[:200],
+                } for child in child_chunks)
+            else:
+                hit_results.append({
+                    "segment_id": doc.metadata.get("segment_id") or doc.metadata.get("vector_id", ""),
+                    "parent_id": doc.metadata.get("parent_id", ""),
+                    "document_id": doc.metadata.get("document_id", ""),
+                    "score": doc.metadata.get("score", 0.0),
+                    "content_preview": doc.page_content[:200],
+                })
 
         # 记录查询日志（含命中结果关联）
         try:
@@ -891,6 +1017,15 @@ class KnowledgeService:
                 content=req.query,
                 source="test",  # 前端测试检索
                 hit_results=hit_results,
+                retrieval_config={
+                    "search_method": req.search_method,
+                    "top_k": req.top_k,
+                    "score_threshold": req.score_threshold if req.score_threshold_enabled else None,
+                    "vector_weight": reranking_config.vector_weight,
+                    "keyword_weight": reranking_config.keyword_weight,
+                    "reranking_enabled": reranking_config.reranking_enabled,
+                    "reranking_model": reranking_config.reranking_model_name or "",
+                },
             )
             async with session_factory.create_session() as session:
                 session.add(query_record)
@@ -907,6 +1042,18 @@ class KnowledgeService:
                         .where(DocumentSegment.id.in_(segment_ids))
                         .values(hit_count=DocumentSegment.hit_count + 1)
                     )
+                # 父块也记录一次命中，便于文档页同时展示“上下文块”和“命中子块”的使用情况。
+                parent_ids = list({h["parent_id"] for h in hit_results if h.get("parent_id")})
+                if parent_ids:
+                    await session.execute(
+                        update(DocumentSegment)
+                        .where(
+                            DocumentSegment.knowledge_base_id == kb_id,
+                            DocumentSegment.parent_id.in_(parent_ids),
+                            DocumentSegment.block_type == "parent",
+                        )
+                        .values(hit_count=DocumentSegment.hit_count + 1)
+                    )
 
                 await session.commit()
             logger.info("Recorded query log: %d hits for '%s'", len(hit_results), req.query[:50])
@@ -920,35 +1067,13 @@ class KnowledgeService:
 
         根据给定的文本和处理规则，实时预览分段效果，不保存到数据库。
         """
-        from app.core.rag.splitter.text_splitter import TextSplitter
-
-        # 构建分段配置
-        if req.mode == "custom" and req.rules:
-            rules = ProcessingRule.model_validate(req.rules)
-            segmentation_config = SegmentationConfig(
-                mode="custom",
-                parent_mode=rules.parent_mode,
-                rules=rules,
-            )
-        else:
-            segmentation_config = SegmentationConfig(
-                mode="automatic",
-                parent_mode="paragraph",
-                rules=ProcessingRule(
-                    parent_mode="paragraph",
-                    rules={
-                        "segmentation_type": "automatic",
-                        "max_tokens": 1500,
-                        "chunk_overlap": 100,
-                    },
-                ),
-            )
-
-        # 获取切分器
-        text_splitter = TextSplitter.get_splitter(segmentation_config)
-
-        # 执行切分（不保存）
-        documents = text_splitter.split_documents([Document(page_content=req.text)])
+        values = (req.rules or {}).get("segmentation", req.rules or {})
+        config = SegmentationConfig.model_validate(values)
+        from app.core.rag.splitter.strategy_splitter import StrategySplitter
+        splitter = StrategySplitter(strategy=config.strategy, similarity_threshold=config.similarity_threshold,
+            window_size=config.window_size, window_step=config.window_step, chunk_size=config.max_tokens,
+            chunk_overlap=config.chunk_overlap, separators=[config.separator, "\n\n", "\n", "。", ". ", " ", ""])
+        documents = splitter.split_documents([Document(page_content=req.text)])
 
         # 构建预览结果
         from app.schemas.knowledge import SegmentationPreviewItem
@@ -958,13 +1083,16 @@ class KnowledgeService:
             content = doc.page_content
             char_count = len(content)
             word_count = len(content.split())
-            token_count = text_splitter._num_tokens_from_string(content)
+            token_count = len(content) // 2
             segments.append(SegmentationPreviewItem(
                 content=content,
                 char_count=char_count,
                 word_count=word_count,
                 token_count=token_count,
                 index=i + 1,
+                block_type=doc.metadata.get("chunk_type", "chunk"),
+                parent_id=doc.metadata.get("parent_id", ""),
+                start_position=doc.metadata.get("start_position", 0),
             ))
 
         return segments, len(segments)

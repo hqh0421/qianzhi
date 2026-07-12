@@ -373,10 +373,27 @@
 }
 
 .wizardContent {
-  max-width: 800px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: 32px 24px;
 }
+
+.wizardProcessSplit { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; align-items: start; }
+.wizardProcessRail { position: sticky; top: 20px; padding: 18px; border: 1px solid #e5e7eb; border-radius: 14px; background: #f8fafc; }
+.wizardProcessRailTitle { margin-bottom: 14px; color: #0f172a; font-size: 14px; font-weight: 700; }
+.wizardProcessRailItem { display: flex; gap: 10px; padding: 12px 0; border-top: 1px solid #e2e8f0; }
+.wizardProcessRailItem > span { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: #eef2ff; color: #4f46e5; font-size: 11px; font-weight: 700; }
+.wizardProcessRailItem strong, .wizardProcessRailItem small { display: block; }
+.wizardProcessRailItem strong { color: #334155; font-size: 13px; }
+.wizardProcessRailItem small { margin-top: 3px; color: #94a3b8; font-size: 11px; line-height: 1.4; }
+.wizardProcessConfig { min-width: 0; display: flex; flex-direction: column; }
+.wizardProcessConfig > h2 { order: -1; }
+.wizardProcessConfig .pipelineClean { order: 1; }
+.wizardProcessConfig .pipelineParser { order: 2; }
+.wizardProcessConfig .pipelineChunk { order: 3; }
+.wizardProcessConfig .pipelineIndex { order: 4; }
+.wizardProcessConfig .pipelineRetrieval { order: 5; }
+@media (max-width: 800px) { .wizardProcessSplit { grid-template-columns: 1fr; } .wizardProcessRail { position: static; } }
 
 .wizardField {
   margin-bottom: 24px;
@@ -399,6 +416,15 @@
   font-size: 14px;
   outline: none;
   transition: border-color 0.15s;
+}
+.wizardField select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 7px;
+  font-size: 13px;
+  background: #fff;
+  color: #374151;
 }
 
 .wizardField input:focus,

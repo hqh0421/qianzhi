@@ -101,6 +101,9 @@ class DocumentSegment(TimestampMixin, Base):
     score: Mapped[float] = mapped_column(Float, nullable=True)  # 检索时临时存储分数
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    block_type: Mapped[str] = mapped_column(String(16), default="chunk")
+    parent_id: Mapped[str] = mapped_column(String(64), default="")
+    start_position: Mapped[int] = mapped_column(Integer, default=0)
 
     document: Mapped["KnowledgeDocument"] = relationship(back_populates="segments")
 
@@ -141,3 +144,4 @@ class KnowledgeQuery(TimestampMixin, Base):
     created_by_role: Mapped[str] = mapped_column(String(50), default="user")
     created_by: Mapped[str] = mapped_column(String(64), default="")
     hit_results: Mapped[list] = mapped_column(JSONB, default=list, nullable=True)  # 命中结果（segment_id + score）
+    retrieval_config: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=True)

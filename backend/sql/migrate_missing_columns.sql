@@ -22,6 +22,14 @@ ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS hit_results  JSONB DEFAUL
 -- ============================================
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb;
 
+-- document_segments 分块元数据补列
+-- ============================================
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS content_type VARCHAR(32) NOT NULL DEFAULT 'text';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id);
+
 -- ============================================
 -- rag_vectors 维度修正（删旧表重建，使用 1024 维）
 -- ============================================
@@ -94,3 +102,4 @@ DO $$
 BEGIN
     RAISE NOTICE '迁移完成：缺失列已补充';
 END $$;
+ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;

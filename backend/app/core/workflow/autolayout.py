@@ -8,13 +8,14 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List
 
-logger = logging.getLogger(__name__)
+from app.libs.logging import get_logger
+
+logger = get_logger("workflow.autolayout")
 
 DEFAULT_NODE_WIDTH = 200
 DEFAULT_NODE_HEIGHT = 80

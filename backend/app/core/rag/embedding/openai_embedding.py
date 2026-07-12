@@ -73,13 +73,12 @@ class OpenAIEmbedding(BaseEmbedding):
                     )
                     # 保留 None，上层会跳过
 
-        # 过滤掉失败的 chunk
-        valid_results = [e for e in all_embeddings if e is not None]
-        skipped = len(texts) - len(valid_results)
+        # 保持与输入一一对应；失败项用空列表表示，由索引处理器跳过，不能压缩列表错配文本与向量。
+        skipped = sum(1 for item in all_embeddings if item is None)
         if skipped > 0:
             logger.warning("Skipped %d/%d chunks due to embedding failures", skipped, len(texts))
 
-        return valid_results
+        return [item or [] for item in all_embeddings]
 
     async def embed_query(self, text: str) -> list[float]:
         """查询文本向量化。"""

@@ -59,6 +59,13 @@ async def lifespan(app: FastAPI):
         await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS source_handle VARCHAR(100)"))
         await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS target_handle VARCHAR(100)"))
         await conn.execute(text("ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS path VARCHAR(1000) NOT NULL DEFAULT ''"))
+        # 兼容已存在的 document_segments 表；create_all 不会为旧表新增列。
+        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS content_type VARCHAR(32) NOT NULL DEFAULT 'text'"))
+        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk'"))
+        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT ''"))
+        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type)"))
     logger.info("Database tables ensured")

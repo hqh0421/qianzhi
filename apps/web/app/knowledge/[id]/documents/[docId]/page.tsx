@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, useCallback, useMemo } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft, Database, FileText, Target, Search,
   CheckCircle2, XCircle, RefreshCw,
@@ -28,6 +28,7 @@ interface Document {
 interface Segment {
   id: string; content: string; content_type?: string; token_count: number; hit_count: number;
   enabled: boolean; position: number; created_at: string; keywords: string[];
+  block_type?: string; parent_id?: string; start_position?: number;
 }
 
 // 内容类型配置
@@ -48,12 +49,17 @@ export default function DocumentDetailPage() {
   const params = useParams()
   const kbId = params.id as string
   const docId = params.docId as string
+  const searchParams = useSearchParams()
+  const highlightSegmentId = searchParams.get('highlight') || ''
+  const highlightedChildCount = Number(searchParams.get('hitCount') || 0)
 
   const [kb, setKb] = useState<KnowledgeBase | null>(null)
   const [doc, setDoc] = useState<Document | null>(null)
   const [segments, setSegments] = useState<Segment[]>([])
   const [segmentsLoading, setSegmentsLoading] = useState(false)
   const [search, setSearch] = useState('')
+  const [segmentPage, setSegmentPage] = useState(1)
+  const segmentPageSize = 20
 
   // 分段编辑状态
   const [editingSegment, setEditingSegment] = useState<Segment | null>(null)
@@ -68,6 +74,8 @@ export default function DocumentDetailPage() {
 
   // 全文/省略切换
   const [expandAll, setExpandAll] = useState(false)
+  const [expandedParents, setExpandedParents] = useState<Set<string>>(new Set())
+  const [parentChildStrategy, setParentChildStrategy] = useState(false)
 
   const loadKb = useCallback(async () => {
     try {
@@ -93,14 +101,22 @@ export default function DocumentDetailPage() {
       const r = await fetch(`/api/v1/knowledge-bases/documents/${docId}/segments?page=1&page_size=200`)
       if (r.ok) {
         const d = await r.json()
-        setSegments(d.items || [])
+        const items = d.items || []
+        setSegments(items)
+        setExpandedParents(new Set(items.filter((item: Segment) => item.block_type === 'parent').map((item: Segment) => item.parent_id || item.id)))
+      }
+      const ruleResponse = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, { cache: 'no-store' })
+      if (ruleResponse.ok) {
+        const rule = await ruleResponse.json()
+        const effectiveStrategy = rule.rules?.strategy || rule.rules?.chunk_mode
+        setParentChildStrategy(effectiveStrategy === 'parent_child')
       }
     } catch {
       setSegments([])
     } finally {
       setSegmentsLoading(false)
     }
-  }, [docId])
+  }, [docId, kbId])
 
   // 加载原始文件内容用于预览
   const loadRawContent = useCallback(async () => {
@@ -127,6 +143,13 @@ export default function DocumentDetailPage() {
     loadSegments()
     loadRawContent()
   }, [loadKb, loadDoc, loadSegments, loadRawContent])
+
+  useEffect(() => {
+    if (!highlightSegmentId || !segments.length) return
+    const hit = segments.find(s => s.id === highlightSegmentId)
+    if (hit?.parent_id) setExpandedParents(prev => new Set(prev).add(hit.parent_id!))
+    window.setTimeout(() => document.getElementById(`segment-${highlightSegmentId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100)
+  }, [highlightSegmentId, segments])
 
   // 判断文件类型
   const fileType = useMemo(() => {
@@ -194,10 +217,43 @@ export default function DocumentDetailPage() {
   }
 
   // 过滤分段
-  const filteredSegments = segments.filter(seg => {
-    if (!search) return true
-    return seg.content.toLowerCase().includes(search.toLowerCase())
-  })
+  const filteredSegments = !search ? segments : (() => {
+    const matchedParents = new Set(segments.filter(seg => seg.content.toLowerCase().includes(search.toLowerCase())).map(seg => seg.parent_id).filter(Boolean))
+    return segments.filter(seg => seg.content.toLowerCase().includes(search.toLowerCase()) || (seg.block_type === 'parent' && matchedParents.has(seg.parent_id)))
+  })()
+  const parentKeys = segments.filter(seg => parentChildStrategy && seg.block_type === 'parent').map(seg => seg.parent_id || seg.id)
+  const allParentsExpanded = parentKeys.length > 0 && parentKeys.every(key => expandedParents.has(key))
+  const visibleSegments = filteredSegments.filter(seg => !(parentChildStrategy && seg.block_type === 'child' && !expandedParents.has(seg.parent_id || '')))
+  const segmentTotalPages = Math.max(1, Math.ceil(visibleSegments.length / segmentPageSize))
+  const pagedSegments = visibleSegments.slice((segmentPage - 1) * segmentPageSize, segmentPage * segmentPageSize)
+
+  function overlapLength(seg: Segment) {
+    const previous = segments.find(item => item.position === seg.position - 1)
+    if (!previous || seg.block_type === 'parent') return 0
+    for (let count = Math.min(previous.content.length, seg.content.length); count > 0; count--) {
+      if (previous.content.slice(-count) === seg.content.slice(0, count)) return count
+    }
+    return 0
+  }
+
+  function renderText(content: string, overlap: number) {
+    const renderPart = (value: string) => value.split(/(<sup>.*?<\/sup>)/gi).map((part, index) => {
+      const match = part.match(/^<sup>(.*?)<\/sup>$/i)
+      return match ? <sup key={index}>{match[1]}</sup> : part
+    })
+    return <>{overlap > 0 && <span className="ddChunkOverlap" title={`此部分与上一分块重叠 ${overlap} 字符，旨在防止上下文断裂`}>{renderPart(content.slice(0, overlap))}</span>}{renderPart(content.slice(overlap))}</>
+  }
+
+  useEffect(() => {
+    if (!search) return
+    setExpandedParents(prev => {
+      const next = new Set(prev)
+      filteredSegments.filter(s => s.block_type === 'child' && s.parent_id).forEach(s => next.add(s.parent_id!))
+      return next
+    })
+  }, [search])
+
+  useEffect(() => { setSegmentPage(1) }, [search, segments.length])
 
   // 格式化文件大小
   function formatSize(bytes: number): string {
@@ -285,7 +341,7 @@ export default function DocumentDetailPage() {
           <div className="ddChunkPanelHeader">
             <div className="ddChunkPanelTitleRow">
               <span className="ddPanelTitle">切片结果</span>
-              <span className="ddChunkCount">{filteredSegments.length} 个分段</span>
+              <span className="ddChunkCount">{visibleSegments.length} / {filteredSegments.length} 个分段</span>
             </div>
             <p className="ddChunkPanelDesc">查看用于嵌入和召回的切片段落。</p>
             <div className="ddChunkToolbar">
@@ -321,26 +377,40 @@ export default function DocumentDetailPage() {
                   </svg>
                 </button>
               </div>
+              {parentKeys.length > 0 && <div className="ddParentBulkActions">
+                <button className={`ddChunkAction ${allParentsExpanded ? 'active' : ''}`} onClick={() => { setExpandedParents(new Set(parentKeys)); setSegmentPage(1) }}>展开全部子块</button>
+                <button className={`ddChunkAction ${!allParentsExpanded ? 'active' : ''}`} onClick={() => { setExpandedParents(new Set()); setSegmentPage(1) }}>收起全部子块</button>
+              </div>}
             </div>
           </div>
           <div className="ddChunkList">
             {segmentsLoading ? (
               <div className="ddLoader" style={{ minHeight: 200 }}><div className="ddSpinner" /></div>
-            ) : filteredSegments.length === 0 ? (
+            ) : visibleSegments.length === 0 ? (
               <div className="ddPreviewEmpty">
                 <FileText size={48} style={{ color: '#d1d5db' }} />
                 <p>{search ? '未找到匹配的分段' : '暂无分段'}</p>
               </div>
             ) : (
-              filteredSegments.map(seg => {
+              pagedSegments.map(seg => {
                 const ct = seg.content_type || 'text'
+                const isTableContent = ct === 'table' || /<table[\s>]/i.test(seg.content)
                 const typeConf = CONTENT_TYPE_CONFIG[ct] || CONTENT_TYPE_CONFIG.text
+                const isParent = parentChildStrategy && seg.block_type === 'parent'
+                const isChild = parentChildStrategy && seg.block_type === 'child'
+                const overlap = overlapLength(seg)
+                const childCount = isParent ? segments.filter(item => item.block_type === 'child' && item.parent_id === seg.parent_id).length : 0
                 return (
-                  <div key={seg.id} className={`ddChunkCard ${!seg.enabled ? 'ddChunkCardDisabled' : ''}`}>
+                  <div id={`segment-${seg.id}`} key={seg.id} className={`ddChunkCard ${isParent ? 'ddChunkCardParent' : ''} ${isChild ? 'ddChunkCardChild' : ''} ${!seg.enabled ? 'ddChunkCardDisabled' : ''}`} style={{ ...(seg.id === highlightSegmentId ? { outline: '3px solid #f59e0b', background: '#fffbeb' } : {}) }}>
                     <div className="ddChunkCardHeader">
                       <div className="ddChunkCardMeta">
-                        <span className="ddChunkPos">段落 #{seg.position + 1}</span>
+                        <span className="ddChunkPos">块 #{seg.position + 1}</span>
                         <span className="ddChunkTokens">{seg.token_count} tokens</span>
+                        <span className="ddChunkTokens">{seg.content.length} 字符 · 起始 {seg.start_position || 0}</span>
+                        {(isParent || isChild) && <span className="ddChunkTypeBadge" style={{ color: isParent ? '#1d4ed8' : '#0369a1', background: isParent ? '#dbeafe' : '#e0f2fe', border: '1px solid #93c5fd' }}>block_type: {isParent ? 'parent（上下文）' : 'child（检索命中点）'}</span>}
+                        {isParent && <span className="ddChunkTypeBadge" style={{ color: '#1d4ed8', background: '#dbeafe', border: '1px solid #93c5fd' }}>包含 {childCount} 个子块</span>}
+                        {isChild && <span className="ddChunkTypeBadge" style={{ color: '#475569', background: '#f1f5f9', border: '1px solid #cbd5e1' }}>parent_id: {seg.parent_id}</span>}
+                        {isParent && highlightedChildCount > 0 && expandedParents.has(seg.parent_id || seg.id) && <span className="ddChunkTypeBadge" style={{ color: '#92400e', background: '#fef3c7', border: '1px solid #fbbf24' }}>命中 {highlightedChildCount} 个子块</span>}
                         <span className="ddChunkTypeBadge" style={{
                           color: typeConf.color,
                           background: typeConf.bg,
@@ -351,6 +421,7 @@ export default function DocumentDetailPage() {
                         {!seg.enabled && <span className="ddChunkDisabledBadge">已禁用</span>}
                       </div>
                       <div className="ddChunkCardActions">
+                        {isParent && <button className="ddChunkAction" onClick={() => { setExpandedParents(prev => { const next = new Set(prev); next.has(seg.parent_id || seg.id) ? next.delete(seg.parent_id || seg.id) : next.add(seg.parent_id || seg.id); return next }); setSegmentPage(1) }} title="展开/折叠子块">{expandedParents.has(seg.parent_id || seg.id) ? '−' : '+'}</button>}
                         <button className="ddChunkAction" onClick={() => openSegmentEdit(seg)} title="编辑">
                           <Edit3 size={12} />
                         </button>
@@ -363,7 +434,7 @@ export default function DocumentDetailPage() {
                       </div>
                     </div>
                     {/* 根据内容类型渲染 */}
-                    {ct === 'table' ? (
+                    {isTableContent ? (
                       <div className="ddChunkContent ddChunkContentTable" dangerouslySetInnerHTML={{ __html: seg.content }} />
                     ) : ct === 'figure' ? (
                       <div className="ddChunkContent ddChunkContentFigure" dangerouslySetInnerHTML={{ __html: seg.content }} />
@@ -371,7 +442,7 @@ export default function DocumentDetailPage() {
                       <div className="ddChunkContent ddChunkContentEquation">{seg.content}</div>
                     ) : (
                       <div className={`ddChunkContent ddChunkContentText ${!expandAll ? 'ddChunkContentTruncated' : ''}`}>
-                        {seg.content}
+                        {renderText(seg.content, overlap)}
                       </div>
                     )}
                     {seg.keywords && seg.keywords.length > 0 && (
@@ -396,6 +467,11 @@ export default function DocumentDetailPage() {
               })
             )}
           </div>
+          {(visibleSegments.length > segmentPageSize || parentKeys.length > 0) && <div className="ddChunkPagination">
+            <button className="ddChunkAction" disabled={segmentPage === 1} onClick={() => setSegmentPage(page => Math.max(1, page - 1))}>上一页</button>
+            <span>第 {segmentPage} / {segmentTotalPages} 页</span>
+            <button className="ddChunkAction" disabled={segmentPage === segmentTotalPages} onClick={() => setSegmentPage(page => Math.min(segmentTotalPages, page + 1))}>下一页</button>
+          </div>}
         </div>
       </div>
 

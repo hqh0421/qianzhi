@@ -13,7 +13,7 @@ from app.core.rag.entities.attachment import AttachmentDocument
 from app.core.rag.extractor.base import BaseExtractor
 from app.libs.logging import get_logger
 
-logger = get_logger("rag.image_extractor")
+logger = get_logger("rag.extractor.image")
 
 
 class MarkdownImageExtractor:
