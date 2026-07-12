@@ -9,6 +9,7 @@ import {
   Paperclip,
   Plus,
   Slash,
+  Sparkles,
   X,
 } from 'lucide-react'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
@@ -46,12 +47,26 @@ function diffLines(diff?: WorkflowDiff) {
   return lines
 }
 
+type PendingWorkflowPreview = {
+  previewId: string
+  workflow: WorkflowDefinition
+  workflowDiff?: WorkflowDiff
+  toolCalls?: WorkflowCopilotToolCall[]
+  content: string
+}
+
 export function CopilotPanel({
   workflow,
   workflowPrompt,
   workflowError,
   isGeneratingWorkflow,
+  pendingWorkflowPreview,
+  isApplyingWorkflowPreview = false,
+  manualReviewRequired = true,
   onGenerateWorkflow,
+  onConfirmWorkflowPreview,
+  onCancelWorkflowPreview,
+  onManualReviewRequiredChange,
   onCancelGeneration,
   onWorkflowPromptChange,
   onNewConversation,
@@ -61,7 +76,13 @@ export function CopilotPanel({
   workflowPrompt: string
   workflowError: string
   isGeneratingWorkflow: boolean
+  pendingWorkflowPreview?: PendingWorkflowPreview | null
+  isApplyingWorkflowPreview?: boolean
+  manualReviewRequired?: boolean
   onGenerateWorkflow: (event?: FormEvent<HTMLFormElement>, attachments?: UploadedFile[]) => void
+  onConfirmWorkflowPreview?: () => void
+  onCancelWorkflowPreview?: () => void
+  onManualReviewRequiredChange?: (required: boolean) => void
   onCancelGeneration: () => void
   onWorkflowPromptChange: (value: string) => void
   onNewConversation: () => void
@@ -74,7 +95,9 @@ export function CopilotPanel({
   )
   const generationSteps = useConversationStore((s) => s.generationSteps)
   const generationActivities = useConversationStore((s) => s.generationActivities)
+  const editUserMessage = useConversationStore((s) => s.editUserMessage)
   const transcriptRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
   const [showResourcePalette, setShowResourcePalette] = useState(false)
 
@@ -84,9 +107,11 @@ export function CopilotPanel({
     if (transcriptRef.current) {
       transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
     }
-  }, [orderedMessages, isGeneratingWorkflow, generationSteps, generationActivities])
+  }, [orderedMessages.length, isGeneratingWorkflow])
 
   const generating = isGeneratingWorkflow
+  const previewLines = diffLines(pendingWorkflowPreview?.workflowDiff)
+  const previewDiff = pendingWorkflowPreview?.workflowDiff
   const hasMessages = orderedMessages.length > 0
   const isEditingWorkflow = Boolean(workflow)
   const suggestions = isEditingWorkflow ? editWorkflowSuggestions : newWorkflowSuggestions
@@ -126,6 +151,14 @@ export function CopilotPanel({
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
   }
 
+  function handleEditMessage(messageId: string) {
+    if (generating) return
+    const content = editUserMessage(messageId)
+    if (!content) return
+    onWorkflowPromptChange(content)
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }
+
   return (
     <div className={`copilotContent ${generating ? 'copilotGenerating' : ''}`}>
       <div className="copilotTranscript" ref={transcriptRef}>
@@ -138,7 +171,7 @@ export function CopilotPanel({
         )}
 
         {orderedMessages.map((msg) => (
-          <WorkflowMessageBubble key={msg.id} message={msg} />
+          <WorkflowMessageBubble key={msg.id} message={msg} onEdit={handleEditMessage} />
         ))}
 
         {generating && <LiveGenerationMessage activities={generationActivities} />}
@@ -147,6 +180,60 @@ export function CopilotPanel({
           <div className="copilotError">
             <AlertTriangle size={16} />
             {workflowError}
+          </div>
+        ) : null}
+
+        {workflow && onManualReviewRequiredChange ? (
+          <label className="copilotReviewToggle">
+            <input
+              type="checkbox"
+              checked={manualReviewRequired}
+              disabled={generating || isApplyingWorkflowPreview}
+              onChange={(event) => onManualReviewRequiredChange(event.target.checked)}
+            />
+            <span>编辑需确认</span>
+          </label>
+        ) : null}
+
+        {pendingWorkflowPreview ? (
+          <div className="copilotPreviewCard">
+            <div className="copilotPreviewHeader">
+              <span>
+                <Sparkles size={15} />
+                待确认的工作流变更
+              </span>
+              <small>确认后才会写入画布和数据库</small>
+            </div>
+            <div className="copilotPreviewStats">
+              <span>新增 {previewDiff?.addedNodes?.length || 0}</span>
+              <span>更新 {previewDiff?.updatedNodes?.length || 0}</span>
+              <span>删除 {previewDiff?.removedNodeIds?.length || 0}</span>
+              <span>连线 {previewDiff?.addedEdges?.length || 0}</span>
+            </div>
+            <div className="copilotPreviewBody">
+              {previewLines.length ? previewLines.map((line) => (
+                <p key={line}>{line}</p>
+              )) : (
+                <p>{pendingWorkflowPreview.content || '已生成预览，可确认应用。'}</p>
+              )}
+            </div>
+            <div className="copilotPreviewActions">
+              <button
+                type="button"
+                onClick={onCancelWorkflowPreview}
+                disabled={isApplyingWorkflowPreview}
+              >
+                取消
+              </button>
+              <button
+                className="primary"
+                type="button"
+                onClick={onConfirmWorkflowPreview}
+                disabled={isApplyingWorkflowPreview || generating}
+              >
+                {isApplyingWorkflowPreview ? '应用中...' : '确认应用'}
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -199,6 +286,7 @@ export function CopilotPanel({
         <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
 
         <textarea
+          ref={composerRef}
           onChange={(event) => onWorkflowPromptChange(event.target.value)}
           onKeyDown={handleComposerKeyDown}
           placeholder={composerPlaceholder}

@@ -37,15 +37,15 @@ edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - params: 节点参数（见下方）
 
 ### add 操作参数
-{{"type": "节点类型", "name": "节点名称", "config": {{}}, "connections": {{"source": ["上游节点ID"]}}}}
+{{"type": "节点类型", "name": "节点名称", "config": {{}}, "connections": {{"source": ["下游节点ID"]}}}}
 
 ### edit 操作参数
 只传需要修改的字段，未传的字段保持不变：
-{{"name": "新名称", "config": {{}}, "connections": {{"source": ["上游节点ID"]}}}}
+{{"name": "新名称", "config": {{}}, "connections": {{"source": ["下游节点ID"]}}}}
 
 ### connections 格式
-- 默认入边：{{"source": ["上游节点ID"]}} — 从上游节点指向当前节点
-- 分支入边：condition/loop 等多出口节点用出口名作 key，如 {{"true": ["cond"], "false": ["cond"]}}
+- 默认出边：{{"source": ["下游节点ID"]}} — 从当前节点指向下游节点
+- 分支出边：condition/loop 等多出口节点用出口名作 key，如 {{"true": ["true_branch_node"], "false": ["false_branch_node"]}}
 - 注意：只有单出口节点才用 "source"，多出口节点不要把 true/false 写成 "source"
 
 ### condition 节点 schema

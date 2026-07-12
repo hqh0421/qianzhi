@@ -14,7 +14,7 @@ class MockProvider:
         model: str,
         messages: list[dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 80000,
+        max_tokens: int = 12000,
         tools: list[dict] | None = None,
         response_format: dict | None = None,
         reasoning_effort: str | None = None,

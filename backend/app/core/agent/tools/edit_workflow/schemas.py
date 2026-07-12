@@ -28,15 +28,15 @@ class EditWorkflowOperation(BaseModel):
         description=(
             "Parameters for the operation (optional).\n"
             'For add: {"type": "llm", "name": "节点名称", "config": {"systemPrompt": "系统提示词"}}\n'
-            'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
-            'connections 用于声明入边：{"sourceHandle": ["sourceNodeId"]} 表示从 sourceNodeId 的 sourceHandle 出口连到当前节点\n'
+            'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["downstream_node_id"]}}\n'
+            'connections 对齐 Sim，用于声明当前节点的出边：{"sourceHandle": ["targetNodeId"]} 表示从当前节点的 sourceHandle 出口连到 targetNodeId\n'
             '单出口节点用 "source"，多出口节点用对应的 handle ID：\n'
             '  - loop 节点: "item"（循环体）、"done"（循环结束）\n'
             '  - condition 节点: 使用 _targetBranches 中定义的分支 ID（如 "true"/"false" 或自定义 "咨询"/"投诉"/"其他"）\n'
             '  - 复杂格式: [{"block": "nodeId", "sourceHandle": "handleName"}]\n'
             '【重要】condition 节点多分支连线示例：\n'
             '  1. 创建 condition 节点时，在 config.ifElseConfig._targetBranches 定义分支：[{"id":"咨询","name":"咨询"},{"id":"投诉","name":"投诉"},{"id":"其他","name":"其他"}]\n'
-            '  2. 下游节点用 connections 声明从哪个分支连过来：{"咨询": ["condition_id"]} 或 {"其他": ["condition_id"]}\n'
+            '  2. condition 节点本身用 connections 声明每个分支连到哪个下游：{"咨询": ["consult_node"]} 或 {"其他": ["fallback_node"]}\n'
             '  3. 每个分支都必须有对应的下游节点连线，否则会产生孤儿节点\n'
             "For delete: omit params entirely (none needed)\n"
             'For connect: {"source": "sourceNodeId", "target": "targetNodeId", "sourceHandle": "source", "targetHandle": "target"}\n'
@@ -110,9 +110,9 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                         "description": (
                             "Parameters for the operation (optional).\n"
                             'For add: {"type": "llm", "name": "节点名称", "config": {"systemPrompt": "系统提示词"}}\n'
-                            'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["upstream_node_id"]}}\n'
-                            'connections.source = 单出口上游节点列表，边方向: source → 当前节点\n'
-                            '多出口节点请使用 {"true": ["condition_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "sourceHandle": "true"}]\n'
+                            'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["downstream_node_id"]}}\n'
+                            'connections.source = 当前节点的单出口下游节点列表，边方向: 当前节点 → target\n'
+                            '多出口节点请在当前节点上使用 {"true": ["target_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "handle": "target"}]\n'
                             'condition 节点必须使用 config.ifElseConfig，并对齐 Dify IF_ELSE schema：{"_targetBranches":[{"id":"true","name":"IF"},{"id":"false","name":"ELSE"}],"logical_operator":"and","cases":[{"case_id":"true","logical_operator":"and","conditions":[{"id":"condition-1","variable_selector":["start","query"],"comparison_operator":"contains","value":"xxx"}]}]}\n'
                             "For delete: omit params entirely (none needed)\n"
                             'For connect: {"source": "sourceNodeId", "target": "targetNodeId", "sourceHandle": "source", "targetHandle": "target"} - Create a direct edge between two nodes\n'

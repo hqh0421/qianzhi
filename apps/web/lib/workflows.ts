@@ -82,6 +82,10 @@ export type WorkflowEdge = {
   targetHandle?: string | null
 }
 
+export type WorkflowSettings = {
+  manualReviewRequired?: boolean
+}
+
 export type WorkflowDefinition = {
   id: string
   name: string
@@ -89,6 +93,7 @@ export type WorkflowDefinition = {
   prompt: string
   nodes: WorkflowNode[]
   edges: WorkflowEdge[]
+  settings?: WorkflowSettings
   createdAt: string
   updatedAt: string
 }
@@ -200,7 +205,27 @@ export type WorkflowCopilotEditResult = {
   toolCalls: WorkflowCopilotToolCall[]
   workflowDiff: WorkflowDiff
   workflow?: WorkflowDefinition
+  workflowPreviewId?: string | null
+  workflowPreview?: {
+    id: string
+    workflowId: string
+    conversationId?: string | null
+    baseHash?: string
+    status?: string
+    createdAt?: string
+    expiresAt?: string
+  } | null
   errors: string[]
+}
+
+export type WorkflowPreviewConfirmResult = {
+  workflowId: string
+  conversationId?: string | null
+  workflow: WorkflowDefinition
+  workflowDiff: WorkflowDiff
+  toolCalls: WorkflowCopilotToolCall[]
+  preview: WorkflowCopilotEditResult['workflowPreview']
+  status: 'confirmed'
 }
 
 export type ConversationRecord = {
@@ -231,7 +256,7 @@ export type ConversationMessageRecord = {
 export async function editWorkflowWithCopilot(
   workflowId: string,
   prompt: string,
-  options: { conversationId?: string | null; apply?: boolean; maxSteps?: number } = {}
+  options: { conversationId?: string | null; apply?: boolean; dryRun?: boolean; maxSteps?: number } = {}
 ): Promise<WorkflowCopilotEditResult> {
   const data = await apiPost<{ result?: WorkflowCopilotEditResult; error?: string; detail?: string; message?: string }>(
     `/workflows/${workflowId}/copilot/edit`,
@@ -239,11 +264,44 @@ export async function editWorkflowWithCopilot(
       prompt,
       conversationId: options.conversationId || undefined,
       apply: options.apply ?? true,
+      dryRun: options.dryRun ?? false,
       maxSteps: options.maxSteps ?? 5,
     },
   )
   if (!data.result) throw new Error(data.error || data.detail || data.message || 'Copilot 修改工作流失败')
   return data.result
+}
+
+export async function confirmWorkflowPreview(
+  workflowId: string,
+  previewId: string,
+  conversationId?: string | null,
+  fallback?: {
+    workflow: WorkflowDefinition
+    workflowDiff?: WorkflowDiff
+    toolCalls?: WorkflowCopilotToolCall[]
+    baseHash?: string
+  },
+): Promise<WorkflowPreviewConfirmResult> {
+  return apiPost<WorkflowPreviewConfirmResult>(`/workflows/${workflowId}/copilot/preview/confirm`, {
+    previewId,
+    conversationId: conversationId || undefined,
+    fallbackWorkflow: fallback?.workflow,
+    fallbackWorkflowDiff: fallback?.workflowDiff,
+    fallbackToolCalls: fallback?.toolCalls,
+    fallbackBaseHash: fallback?.baseHash,
+  })
+}
+
+export async function cancelWorkflowPreview(
+  workflowId: string,
+  previewId: string,
+  conversationId?: string | null,
+): Promise<{ status: 'cancelled' }> {
+  return apiPost<{ status: 'cancelled' }>(`/workflows/${workflowId}/copilot/preview/cancel`, {
+    previewId,
+    conversationId: conversationId || undefined,
+  })
 }
 
 export async function getOrCreateDefaultConversation(workflowId: string): Promise<ConversationRecord> {

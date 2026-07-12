@@ -17,8 +17,18 @@
 | :--- | :--- |
 | `doc/prd/v1.md` | 千智产品定位与 MVP 范围 |
 | `doc/tech/TECH_STACK_SELECTION.md` | 当前技术栈与前后端分离架构说明 |
+| `doc/tech/AGENT_TECH_IMPLEMENTATION.md` | 当前 AgentRuntime、workspace_agent、统一入口与工具体系实现 |
 | `doc/reference/reference-projects-research.md` | Sim、n8n、Dify 参考项目调研 |
+| `doc/WORKFLOW_GUARDRAILS_PROGRESS.md` | 工作流生成门禁、Sim 对齐和生成回归进度 |
+| `doc/reference/agent-tool-calling-landscape-2026.md` | 主流 Agent 工具调用形态调研：`CLI + skill`、`MCP` 及其分层关系 |
 | `doc/PROJECT_STATUS.md` | 项目进度台账和下一步执行清单 |
+
+## 推荐连读
+
+- 想看千智内部 agent 现状：先读 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`
+- 想看 skill / MCP / custom tool 在工作流里的定位：再读 `doc/tech/NODE_ELEMENTS.md`
+- 想看外部行业判断和产品趋势：读 `doc/reference/agent-tool-calling-landscape-2026.md`
+- 想看参考项目拆解：读 `doc/reference/reference-projects-research.md`
 
 ## 当前架构快照
 

@@ -16,10 +16,19 @@ from app.schemas.workflow import (
 )
 from app.core.nodes import create_default_node_registry
 from app.core.workflow import WorkflowValidationError
+from app.core.workflow.guardrails import WorkflowGateError
 from app.schemas.agent_chat import AgentChatRequest
-from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
+from app.schemas.copilot import (
+    WorkflowCopilotEditRequest,
+    WorkflowCopilotEditResponse,
+    WorkflowPreviewCancelRequest,
+    WorkflowPreviewCancelResponse,
+    WorkflowPreviewConfirmRequest,
+    WorkflowPreviewConfirmResponse,
+)
 from app.services import agent_chat_service
 from app.services import workflow_service
+from app.services import workflow_preview_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow")
@@ -136,6 +145,10 @@ async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest):
         saved = await workflow_service.save_workflow_db(session, workflow)
         await session.commit()
         return {"workflow": saved}
+    except WorkflowGateError as e:
+        await session.rollback()
+        logger.warning("Save workflow state blocked: %s", str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception:
         await session.rollback()
         logger.exception("Save workflow state failed")
@@ -267,6 +280,10 @@ async def generate_workflow(body: WorkflowGenerateRequest):
             len(final_workflow.get("nodes", [])), len(final_workflow.get("edges", [])),
         )
         return WorkflowGenerateWrapper(workflow=final_workflow)
+    except WorkflowGateError as e:
+        await session.rollback()
+        logger.warning("Generate workflow blocked by gate: %s", str(e)[:300])
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception:
         await session.rollback()
         logger.exception("Generate workflow failed")
@@ -294,7 +311,7 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
             ),
             model_config=config,
         )
-        if result.status == "succeeded":
+        if result.status == "succeeded" and not body.dry_run:
             # 最终保存前执行一次 autolayout（ELK），保证 LLM 生成的工作流节点位置整洁
             from app.core.workflow.autolayout import apply_autolayout_to_workflow
             workflow = await workflow_service.get_workflow_db(session, workflow_id)
@@ -313,10 +330,12 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
                 toolCalls=result.tool_calls,
                 workflowDiff=result.workflow_diff,
                 workflow=result.workflow,
+                workflowPreviewId=getattr(result, "workflow_preview_id", None),
+                workflowPreview=getattr(result, "workflow_preview", None),
                 errors=result.errors,
             )
         )
-    except ValueError as e:
+    except (ValueError, WorkflowGateError) as e:
         await session.rollback()
         logger.warning("Copilot edit failed: %s", str(e)[:200])
         raise HTTPException(status_code=400, detail=str(e))
@@ -326,6 +345,61 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
         raise
     finally:
         await session.close()
+
+
+@router.post("/{workflow_id}/copilot/preview/confirm", response_model=WorkflowPreviewConfirmResponse)
+async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfirmRequest):
+    logger.info("POST /workflows/%s/copilot/preview/confirm preview=%s", workflow_id, body.preview_id)
+    session = session_factory.create_session()
+    try:
+        result = await workflow_preview_service.confirm_workflow_preview(
+            session,
+            workflow_id=workflow_id,
+            preview_id=body.preview_id,
+            conversation_id=body.conversation_id,
+            fallback_workflow=body.fallback_workflow,
+            fallback_workflow_diff=body.fallback_workflow_diff,
+            fallback_tool_calls=body.fallback_tool_calls,
+            fallback_base_hash=body.fallback_base_hash,
+        )
+        await session.commit()
+        return WorkflowPreviewConfirmResponse(
+            workflowId=workflow_id,
+            conversationId=body.conversation_id,
+            workflow=result["workflow"],
+            workflowDiff=result.get("workflowDiff") or {},
+            toolCalls=result.get("toolCalls") or [],
+            preview=result["preview"],
+        )
+    except workflow_preview_service.WorkflowPreviewError as e:
+        await session.rollback()
+        logger.warning("Confirm workflow preview failed: %s", str(e)[:200])
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception:
+        await session.rollback()
+        logger.exception("Confirm workflow preview failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/{workflow_id}/copilot/preview/cancel", response_model=WorkflowPreviewCancelResponse)
+async def cancel_workflow_preview(workflow_id: str, body: WorkflowPreviewCancelRequest):
+    logger.info("POST /workflows/%s/copilot/preview/cancel preview=%s", workflow_id, body.preview_id)
+    try:
+        result = await workflow_preview_service.cancel_workflow_preview(
+            workflow_id=workflow_id,
+            preview_id=body.preview_id,
+            conversation_id=body.conversation_id,
+        )
+        return WorkflowPreviewCancelResponse(
+            workflowId=workflow_id,
+            conversationId=body.conversation_id,
+            preview=result["preview"],
+        )
+    except workflow_preview_service.WorkflowPreviewError as e:
+        logger.warning("Cancel workflow preview failed: %s", str(e)[:200])
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 @router.post("/{workflow_id}/copilot/abort")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from app.core.nodes import create_default_node_registry
@@ -10,6 +11,17 @@ from app.libs.logging import get_logger
 from .helpers import _find_node
 
 logger = get_logger("agent.tools.edit_workflow.validation")
+
+
+def _field_error(block_id: str, block_type: str, field: str, value: Any, error: str) -> dict[str, Any]:
+    return {
+        "blockId": block_id,
+        "blockType": block_type,
+        "field": field,
+        "value": value,
+        "error": error,
+        "reason": error,
+    }
 
 
 def _is_string_field(field_type: str) -> bool:
@@ -72,6 +84,197 @@ def _is_valid_for_field_type(field_type: str | None, value: Any) -> bool:
     if field_type == "messages-input":
         return _is_list_of_message_dicts(value)
     return True
+
+
+def validate_inputs_for_block(
+    block_type: str,
+    inputs: dict[str, Any],
+    block_id: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Validate and filter config inputs for a block, matching Sim's tool behavior.
+
+    Unknown fields and type-invalid values are rejected from the returned config
+    and surfaced as validation errors. UI-only conditional visibility is ignored:
+    any field declared in the node catalog is accepted.
+    """
+    registry = create_default_node_registry()
+    definition = registry.definition(block_type)
+    if not definition:
+        logger.warning("Unknown block type: %s, skipping input validation", block_type)
+        return inputs, []
+
+    sub_blocks = definition.get("subBlocks") or []
+    field_defs = {
+        str(field.get("id")): field
+        for field in sub_blocks
+        if isinstance(field, dict) and field.get("id")
+    }
+
+    valid_inputs: dict[str, Any] = {}
+    errors: list[dict[str, Any]] = []
+    for key, value in (inputs or {}).items():
+        field_def = field_defs.get(str(key))
+        if not field_def:
+            if block_type in {"loop", "parallel"}:
+                valid_inputs[key] = value
+                continue
+            errors.append(_field_error(
+                block_id,
+                block_type,
+                str(key),
+                value,
+                f'Unknown input field "{key}" for block type "{block_type}"',
+            ))
+            continue
+
+        field_type = field_def.get("type")
+        if _is_valid_for_field_type(field_type, value):
+            valid_inputs[key] = value
+            continue
+
+        errors.append(_field_error(
+            block_id,
+            block_type,
+            str(key),
+            value,
+            f'Field "{key}" in block "{block_id}" has invalid type for "{field_type}"',
+        ))
+
+    return valid_inputs, errors
+
+
+def _condition_branch_ids_from_config(config: dict[str, Any]) -> list[str]:
+    if_else_config = config.get("ifElseConfig")
+    if not isinstance(if_else_config, dict):
+        return []
+    branches = if_else_config.get("_targetBranches") or []
+    result: list[str] = []
+    if isinstance(branches, list):
+        for branch in branches:
+            if isinstance(branch, dict) and branch.get("id"):
+                result.append(str(branch["id"]))
+    return result
+
+
+def _router_branch_ids_from_config(config: dict[str, Any]) -> list[str]:
+    routes = config.get("routes")
+    if isinstance(routes, str):
+        try:
+            routes = json.loads(routes)
+        except ValueError:
+            return []
+    result: list[str] = []
+    if isinstance(routes, list):
+        for route in routes:
+            if isinstance(route, dict) and route.get("id"):
+                result.append(str(route["id"]))
+    return result
+
+
+def validate_condition_handle(source_handle: str, block_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    branch_ids = _condition_branch_ids_from_config(config)
+    if not branch_ids:
+        if source_handle in {"true", "false"}:
+            return {"valid": True, "normalizedHandle": source_handle}
+        return {"valid": False, "error": f'Invalid condition handle "{source_handle}" - no branches defined'}
+
+    handle_to_normalized: dict[str, str] = {}
+    for index, branch_id in enumerate(branch_ids):
+        normalized = branch_id
+        handle_to_normalized[branch_id] = normalized
+        if index == 0:
+            handle_to_normalized["if"] = normalized
+            handle_to_normalized["true"] = normalized
+            handle_to_normalized[f"condition-{block_id}-if"] = normalized
+        elif index == len(branch_ids) - 1:
+            handle_to_normalized["else"] = normalized
+            handle_to_normalized["false"] = normalized
+            handle_to_normalized[f"condition-{block_id}-else"] = normalized
+        else:
+            simple = f"else-if-{index - 1}"
+            handle_to_normalized[simple] = normalized
+            handle_to_normalized[f"condition-{block_id}-{simple}"] = normalized
+
+    normalized = handle_to_normalized.get(source_handle)
+    if normalized:
+        return {"valid": True, "normalizedHandle": normalized}
+    return {
+        "valid": False,
+        "error": f'Invalid condition handle "{source_handle}". Valid handles: {", ".join(branch_ids)}',
+    }
+
+
+def validate_router_handle(source_handle: str, block_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    route_ids = _router_branch_ids_from_config(config)
+    if not route_ids:
+        if source_handle == "source":
+            return {"valid": True}
+        return {"valid": False, "error": f'Invalid router handle "{source_handle}" - no routes defined'}
+
+    handle_to_normalized: dict[str, str] = {}
+    prefix = f"router-{block_id}-"
+    for index, route_id in enumerate(route_ids):
+        normalized = f"router-{route_id}"
+        handle_to_normalized[normalized] = normalized
+        handle_to_normalized[f"route-{index}"] = normalized
+        handle_to_normalized[f"{prefix}route-{index + 1}"] = normalized
+
+    normalized = handle_to_normalized.get(source_handle)
+    if normalized:
+        return {"valid": True, "normalizedHandle": normalized}
+    return {
+        "valid": False,
+        "error": f'Invalid router handle "{source_handle}". Valid handles: {", ".join(f"route-{i}" for i in range(len(route_ids)))}',
+    }
+
+
+def validate_source_handle_for_block(
+    source_handle: str,
+    source_block_type: str,
+    source_block: dict[str, Any],
+) -> dict[str, Any]:
+    if source_handle == "error":
+        return {"valid": True}
+
+    config = source_block.get("config") or {}
+    if source_block_type == "loop":
+        if source_handle in {"loop-start-source", "loop-end-source", "item", "done"}:
+            return {"valid": True}
+        return {"valid": False, "error": f'Invalid source handle "{source_handle}" for loop block'}
+    if source_block_type == "parallel":
+        if source_handle in {"parallel-start-source", "parallel-end-source", "source", "output"}:
+            return {"valid": True}
+        return {"valid": False, "error": f'Invalid source handle "{source_handle}" for parallel block'}
+    if source_block_type == "condition":
+        return validate_condition_handle(source_handle, str(source_block.get("id") or ""), config)
+    if source_block_type == "router":
+        if source_handle == "source" or source_handle.startswith("router-"):
+            return {"valid": True}
+        return {"valid": False, "error": f'Invalid source handle "{source_handle}" for router block'}
+    if source_block_type == "router_v2":
+        return validate_router_handle(source_handle, str(source_block.get("id") or ""), config)
+
+    available = {
+        str(item.get("id"))
+        for item in (create_default_node_registry().definition(source_block_type) or {}).get("outputs", [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    if not available:
+        return {"valid": True}
+    if source_handle in available:
+        return {"valid": True}
+    if source_handle in {"source", "success"} and len(available) == 1:
+        return {"valid": True, "normalizedHandle": next(iter(available))}
+    return {
+        "valid": False,
+        "error": f'Invalid source handle "{source_handle}" for {source_block_type} block. Valid handles: {", ".join(sorted(available))}',
+    }
+
+
+def validate_target_handle(target_handle: str) -> dict[str, Any]:
+    if target_handle == "target":
+        return {"valid": True}
+    return {"valid": False, "error": f'Invalid target handle "{target_handle}". Expected "target"'}
 
 
 def _detect_operation_conflicts(
@@ -146,63 +349,6 @@ def _detect_operation_conflicts(
     return conflicts
 
 
-def _validate_node_config(
-    node_type: str,
-    config: dict[str, Any],
-    block_id: str,
-) -> list[dict[str, Any]]:
-    """验证节点配置是否符合类型定义。
-
-    检查：
-    1. 必填字段是否存在
-    2. 字段类型是否匹配（基础检查）
-    """
-    errors: list[dict[str, Any]] = []
-    registry = create_default_node_registry()
-    definition = registry.definition(node_type)
-
-    if not definition:
-        return errors
-
-    # 获取 subBlocks 定义（字段定义）
-    sub_blocks = definition.get("subBlocks", [])
-    if not sub_blocks:
-        return errors
-
-    for field_def in sub_blocks:
-        field_id = field_def.get("id")
-        is_required = field_def.get("required", False)
-        field_type = field_def.get("type")
-
-        if not field_id:
-            continue
-
-        # 检查必填字段
-        if is_required and field_id not in config:
-            errors.append({
-                "type": "missing_required_field",
-                "blockId": block_id,
-                "fieldId": field_id,
-                "fieldType": field_type,
-                "reason": f"Required field '{field_id}' is missing in block '{block_id}'",
-            })
-
-        # 基础类型检查
-        if field_id in config and config[field_id] is not None:
-            value = config[field_id]
-            if not _is_valid_for_field_type(field_type, value):
-                errors.append({
-                    "type": "invalid_field_type",
-                    "blockId": block_id,
-                    "fieldId": field_id,
-                    "expectedType": field_type,
-                    "actualType": type(value).__name__,
-                    "reason": f"Field '{field_id}' in block '{block_id}' has invalid type",
-                })
-
-    return errors
-
-
 def _validate_operations_before_apply(
     operations: list,
     workflow: dict[str, Any],
@@ -214,28 +360,6 @@ def _validate_operations_before_apply(
     # 1. 检测操作冲突
     conflicts = _detect_operation_conflicts(operations, workflow)
 
-    # 2. 验证 add/edit 操作的节点配置
-    validation_errors: list[dict[str, Any]] = []
-    for op in operations:
-        if op.operation_type == "add":
-            params = op.params or {}
-            node_type = params.get("type")
-            if node_type:
-                config = dict(params.get("inputs") or params.get("config") or {})
-                errors = _validate_node_config(node_type, config, op.block_id)
-                validation_errors.extend(errors)
-
-        elif op.operation_type == "edit":
-            params = op.params or {}
-            # 对于 edit，获取当前节点类型
-            existing_node = _find_node(workflow, op.block_id)
-            if existing_node:
-                node_type = existing_node.get("type", "")
-                # 合并现有配置和更新配置
-                current_config = dict(existing_node.get("config") or {})
-                update_config = dict(params.get("inputs") or params.get("config") or {})
-                merged_config = {**current_config, **update_config}
-                errors = _validate_node_config(node_type, merged_config, op.block_id)
-                validation_errors.extend(errors)
-
-    return conflicts, validation_errors
+    # Config input validation is applied inside add/edit handlers so invalid
+    # fields can be filtered from the actual workflow state, matching Sim.
+    return conflicts, []

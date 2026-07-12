@@ -23,7 +23,7 @@ class ModelConfigRequest(BaseSchema):
     model: str = Field(default="mock-deepseek-chat", max_length=100)
     api_key: str = Field(default="", max_length=500)
     temperature: float = Field(default=0.7, ge=0, le=2)
-    max_tokens: int = Field(default=80000, ge=1, le=128000)
+    max_tokens: int = Field(default=12000, ge=1, le=128000)
     context_window: int = Field(default=128000, ge=1, le=10000000)
     thinking_mode: bool = Field(default=False)
 
@@ -56,7 +56,7 @@ class CatalogModelItem(BaseSchema):
     is_full_url: bool | None = Field(default=None, alias="fullUrl")
     api_key: str = Field(default="", max_length=500, alias="apiKey")
     temperature: float = Field(default=0.7, ge=0, le=2)
-    max_tokens: int = Field(default=80000, ge=1, le=128000)
+    max_tokens: int = Field(default=12000, ge=1, le=128000)
     context_window: int = Field(default=128000, ge=1, le=10000000)
     thinking_mode: bool = Field(default=False)
     is_default: bool = Field(default=False, alias="isDefault")
@@ -98,7 +98,7 @@ class ModelTestRequest(BaseSchema):
     model: str
     api_key: str = ""
     temperature: float = 0.7
-    max_tokens: int = 80000
+    max_tokens: int = 12000
 
 
 class ModelTestResponse(BaseSchema):

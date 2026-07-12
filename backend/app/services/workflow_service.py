@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.core.workflow import GraphPlanner, WorkflowValidationError
+from app.core.workflow.guardrails import validate_workflow_for_persistence
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.repositories.workflow_repository import WorkflowRepository
@@ -407,6 +408,7 @@ def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
         "prompt": workflow.prompt,
         "nodes": node_items,
         "edges": edge_items,
+        "settings": workflow.settings or {"manualReviewRequired": True},
         "createdAt": format_datetime(workflow.created_at),
         "updatedAt": format_datetime(workflow.updated_at),
     }
@@ -464,6 +466,7 @@ async def save_workflow_db(session: AsyncSession, workflow: dict) -> dict:
     workflow.setdefault("createdAt", now)
     workflow["updatedAt"] = now
     enrich_workflow_metadata(workflow)
+    validate_workflow_for_persistence(workflow)
     repo = WorkflowRepository(session)
     await repo.upsert_definition(workflow)
     return workflow
@@ -767,6 +770,7 @@ def create_blank_workflow(prompt: str) -> dict:
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{start.query}}"}]}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
         ],
         "edges": [{"id": "e_start_end", "source": "start", "target": "end"}],
+        "settings": {"manualReviewRequired": True},
         "createdAt": now,
         "updatedAt": now,
     }
@@ -810,6 +814,7 @@ def create_fallback_workflow(prompt: str) -> dict:
         "prompt": topic,
         "nodes": nodes,
         "edges": edges,
+        "settings": {"manualReviewRequired": True},
         "createdAt": now,
         "updatedAt": now,
     }
@@ -879,6 +884,7 @@ async def _run_workflow_with_slot(
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
     workflow = _repair_missing_branch_handles(workflow)
+    validate_workflow_for_persistence(workflow)
     started_at = time.time()
     steps = []
     step_outputs: dict[str, str] = {}

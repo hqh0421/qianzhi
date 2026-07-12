@@ -35,5 +35,6 @@ class AgentChatResponse(BaseSchema):
     citations: list[AgentCitation] = Field(default_factory=list)
     workflow_diff: dict[str, Any] = Field(default_factory=dict, alias="workflowDiff")
     workflow: dict[str, Any] | None = None
+    workflow_preview_id: str | None = Field(default=None, alias="workflowPreviewId")
+    workflow_preview: dict[str, Any] | None = Field(default=None, alias="workflowPreview")
     errors: list[str] = Field(default_factory=list)
-

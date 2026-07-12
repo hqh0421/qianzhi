@@ -27,9 +27,13 @@ class WorkflowRepository:
         await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN workflow_id TYPE VARCHAR(64)"))
         await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN source_node_id TYPE VARCHAR(64)"))
         await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN target_node_id TYPE VARCHAR(64)"))
+        await self._session.execute(
+            text("ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb")
+        )
         WorkflowRepository._schema_checked = True
 
     async def list(self, tenant_id: str | None = None) -> list[Workflow]:
+        await self._ensure_schema()
         stmt = select(Workflow).order_by(Workflow.updated_at.desc())
         if tenant_id:
             stmt = stmt.where(Workflow.tenant_id == tenant_id)
@@ -37,6 +41,7 @@ class WorkflowRepository:
         return list(result.scalars().all())
 
     async def get(self, workflow_id: str) -> Workflow | None:
+        await self._ensure_schema()
         result = await self._session.execute(select(Workflow).where(Workflow.id == workflow_id))
         return result.scalars().first()
 
@@ -69,6 +74,7 @@ class WorkflowRepository:
             existing.prompt = workflow.get("prompt", "")
             existing.nodes_snapshot = workflow.get("nodes", [])
             existing.edges_snapshot = workflow.get("edges", [])
+            existing.settings = workflow.get("settings", existing.settings or {})
             existing.tenant_id = tenant_id
             row = existing
         else:
@@ -79,6 +85,7 @@ class WorkflowRepository:
                 prompt=workflow.get("prompt", ""),
                 nodes_snapshot=workflow.get("nodes", []),
                 edges_snapshot=workflow.get("edges", []),
+                settings=workflow.get("settings", {}),
                 tenant_id=tenant_id,
             )
             self._session.add(row)
@@ -120,8 +127,9 @@ class WorkflowRepository:
             src = edge.get("source") or edge.get("sourceNodeId")
             tgt = edge.get("target") or edge.get("targetNodeId")
             if src not in node_ids or tgt not in node_ids:
-                logger.warning("Skipping edge %s: source=%s or target=%s not in nodes", edge.get("id"), src, tgt)
-                continue
+                raise ValueError(
+                    f"Invalid workflow edge {edge.get('id')}: source={src} or target={tgt} is not in workflow nodes"
+                )
             stmt = pg_insert(WorkflowEdge).values(
                 id=edge["id"],
                 workflow_id=workflow_id,

@@ -38,6 +38,7 @@ async def handle_workflow_copilot_chat(
             prompt=request.prompt,
             conversationId=request.conversation_id,
             apply=request.apply,
+            dryRun=request.dry_run,
             maxSteps=request.max_steps,
         ),
         model_config=model_config,
@@ -54,6 +55,8 @@ async def handle_workflow_copilot_chat(
         toolCalls=workflow_result.tool_calls,
         workflowDiff=workflow_result.workflow_diff,
         workflow=workflow_result.workflow,
+        workflowPreviewId=workflow_result.workflow_preview_id,
+        workflowPreview=workflow_result.workflow_preview,
         errors=workflow_result.errors,
     )
 

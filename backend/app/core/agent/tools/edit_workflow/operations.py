@@ -14,6 +14,7 @@ from .builders import (
     _resolve_source_handle,
 )
 from .helpers import _find_node, _log_skipped, _validate_workflow_definition
+from .validation import validate_inputs_for_block
 
 logger = get_logger("agent.tools.edit_workflow.operations")
 
@@ -51,6 +52,7 @@ def _handle_edit(
     """更新节点属性（对齐 Sim handleEditOperation）。"""
     params = op.params or {}
     skipped = ctx["skipped_items"]
+    validation_errors = ctx["validation_errors"]
 
     node = _find_node(workflow, op.block_id)
     if not node:
@@ -77,6 +79,9 @@ def _handle_edit(
     # 更新 inputs/config → node config（兼容两种写法）
     inputs = params.get("inputs") or params.get("config")
     if inputs is not None:
+        inputs = dict(inputs) if isinstance(inputs, dict) else {}
+        inputs, input_errors = validate_inputs_for_block(str(node.get("type") or ""), inputs, op.block_id)
+        validation_errors.extend(input_errors)
         if node.get("type") == "start" and isinstance(inputs, dict):
             inputs = _normalize_start_variables_config(inputs)
         merge = params.get("merge", True)
@@ -88,11 +93,10 @@ def _handle_edit(
         if node.get("type") == "condition":
             _normalize_condition_config(node.get("config") or {})
 
-    # connections：替换该节点所有入边，延迟到 pass 2
+    # connections：替换该节点所有出边，延迟到 pass 2（对齐 Sim）
     connections = params.get("connections")
     if connections is not None:
-        # connections.source 里的节点是上游，所以删的是 target == block_id 的边（入边）
-        workflow["edges"] = [e for e in workflow.get("edges", []) if e.get("target") != op.block_id]
+        workflow["edges"] = [e for e in workflow.get("edges", []) if e.get("source") != op.block_id]
         # 清除 pending connections（对齐 Sim）
         node_data = node.get("data") or {}
         node_data.pop("pendingConnections", None)

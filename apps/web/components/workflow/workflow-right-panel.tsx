@@ -3,7 +3,17 @@
 import { Bug, Play } from 'lucide-react'
 import { NodePanel } from './node-panel'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
-import type { WorkflowDefinition, WorkflowRun } from '@/lib/workflows'
+import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowRun } from '@/lib/workflows'
+
+type PendingWorkflowPreview = {
+  previewId: string
+  prompt: string
+  conversationId?: string
+  workflow: WorkflowDefinition
+  workflowDiff?: WorkflowDiff
+  toolCalls?: WorkflowCopilotToolCall[]
+  content: string
+}
 
 export function WorkflowRightPanel({
   rightTab,
@@ -15,11 +25,17 @@ export function WorkflowRightPanel({
   workflowPrompt,
   workflowError,
   isGeneratingWorkflow,
+  pendingWorkflowPreview,
+  isApplyingWorkflowPreview,
+  manualReviewRequired,
   workflowRun,
   selectedStep,
   onRunSelectedNode,
   onRunWorkflow,
   onGenerateWorkflow,
+  onConfirmWorkflowPreview,
+  onCancelWorkflowPreview,
+  onManualReviewRequiredChange,
   onCancelGeneration,
   onWorkflowPromptChange,
   onNewConversation,
@@ -34,11 +50,17 @@ export function WorkflowRightPanel({
   workflowPrompt: string
   workflowError: string | null
   isGeneratingWorkflow: boolean
+  pendingWorkflowPreview?: PendingWorkflowPreview | null
+  isApplyingWorkflowPreview?: boolean
+  manualReviewRequired?: boolean
   workflowRun: WorkflowRun | null
   selectedStep: WorkflowRun['steps'][number] | null
   onRunSelectedNode: (mode: 'run' | 'debug') => void
   onRunWorkflow: () => void
   onGenerateWorkflow: () => void
+  onConfirmWorkflowPreview: () => void
+  onCancelWorkflowPreview: () => void
+  onManualReviewRequiredChange?: (required: boolean) => void
   onCancelGeneration: () => void
   onWorkflowPromptChange: (value: string) => void
   onNewConversation: () => void
@@ -71,7 +93,13 @@ export function WorkflowRightPanel({
             workflowPrompt={workflowPrompt}
             workflowError={workflowError ?? ''}
             isGeneratingWorkflow={isGeneratingWorkflow}
+            pendingWorkflowPreview={pendingWorkflowPreview}
+            isApplyingWorkflowPreview={isApplyingWorkflowPreview}
+            manualReviewRequired={manualReviewRequired}
             onGenerateWorkflow={onGenerateWorkflow}
+            onConfirmWorkflowPreview={onConfirmWorkflowPreview}
+            onCancelWorkflowPreview={onCancelWorkflowPreview}
+            onManualReviewRequiredChange={onManualReviewRequiredChange}
             onCancelGeneration={onCancelGeneration}
             onWorkflowPromptChange={onWorkflowPromptChange}
             onNewConversation={onNewConversation}

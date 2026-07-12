@@ -29,10 +29,28 @@ from app.services.copilot.supervision_service import (
     supervise_workflow_copilot_edit,
 )
 from app.services.conversation_title_service import auto_title_after_first_turn
+from app.services.workflow_preview_service import create_workflow_preview
 from app.services import workflow_service
 
 
 logger = get_logger("service.copilot")
+
+
+def _extract_workflow_preview(tool_calls) -> dict[str, Any] | None:
+    for call in tool_calls or []:
+        if isinstance(call, dict):
+            result = call.get("result") or {}
+        else:
+            result = call.result or {}
+        data = result.get("data") if isinstance(result, dict) else None
+        if isinstance(data, dict) and isinstance(data.get("workflowPreview"), dict):
+            return data["workflowPreview"]
+        nested = data.get("toolCalls") if isinstance(data, dict) else None
+        if isinstance(nested, list):
+            preview = _extract_workflow_preview(nested)
+            if preview:
+                return preview
+    return None
 
 
 async def edit_workflow_with_copilot(
@@ -59,6 +77,7 @@ async def edit_workflow_with_copilot(
     registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
     system_prompt, prompt_meta = build_workflow_copilot_system_prompt(registry)
     user_message, context_meta = build_workflow_copilot_user_message(workflow, request.prompt)
+    base_workflow = workflow
     logger.info(
         "Workflow copilot dynamic prompt ready: tools=%d nodeTypes=%d promptLen=%d toolNames=%s",
         prompt_meta["toolCount"],
@@ -134,6 +153,7 @@ async def edit_workflow_with_copilot(
             session=session,
             progress_callback=progress_callback,
             abort_signal=abort_signal,
+            dry_run=request.dry_run,
         )
         workflow_diff = merge_workflow_diffs(collect_workflow_diffs(runtime_response.tool_calls))
         retry_supervision = supervise_workflow_copilot_edit(request.prompt, runtime_response.tool_calls, workflow_diff)
@@ -141,7 +161,9 @@ async def edit_workflow_with_copilot(
 
     runtime_errors = list(runtime_response.errors or [])
     runtime_errors.extend(supervision["errors"])
-    updated_workflow = await workflow_service.get_workflow_db(session, workflow_id)
+    updated_workflow = _extract_workflow_preview(runtime_response.tool_calls) if request.dry_run else None
+    if updated_workflow is None:
+        updated_workflow = await workflow_service.get_workflow_db(session, workflow_id)
 
     logger.info(
         "Workflow copilot request finished: workflow=%s conversation=%s status=%s toolCalls=%d errors=%d workflowDiff=%s response=%s",
@@ -156,6 +178,16 @@ async def edit_workflow_with_copilot(
 
     status = "failed" if runtime_errors else runtime_response.status
     content = build_assistant_content(runtime_response.content, runtime_response.tool_calls, runtime_errors)
+    workflow_preview = None
+    if request.dry_run and status != "failed" and updated_workflow:
+        workflow_preview = await create_workflow_preview(
+            workflow_id=workflow_id,
+            conversation_id=session_context.conversation.id,
+            workflow=updated_workflow,
+            workflow_diff=workflow_diff,
+            tool_calls=[call.model_dump(by_alias=True) for call in runtime_response.tool_calls],
+            base_workflow=base_workflow,
+        )
     await session_context.repository.add_message(
         session_context.conversation,
         role="assistant",
@@ -171,6 +203,16 @@ async def edit_workflow_with_copilot(
             "retrySupervision": retry_supervision,
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
+            "workflowPreview": workflow_preview,
+            # The preview cache is only an acceleration layer. Keep the actual
+            # snapshot with the conversation so a reload or process restart
+            # does not make an already-rendered preview impossible to confirm.
+            "workflowPreviewSnapshot": {
+                **(workflow_preview or {}),
+                "workflow": updated_workflow,
+                "workflowDiff": workflow_diff,
+                "toolCalls": [call.model_dump(by_alias=True) for call in runtime_response.tool_calls],
+            } if workflow_preview else None,
         },
     )
     await auto_title_after_first_turn(
@@ -190,5 +232,7 @@ async def edit_workflow_with_copilot(
         toolCalls=runtime_response.tool_calls,
         workflowDiff=workflow_diff,
         workflow=updated_workflow,
+        workflowPreviewId=workflow_preview.get("id") if workflow_preview else None,
+        workflowPreview=workflow_preview,
         errors=runtime_errors,
     )

@@ -15,6 +15,7 @@ from .helpers import (
     _normalize_start_variables_config,
     _validate_node_type,
 )
+from .validation import validate_inputs_for_block, validate_source_handle_for_block, validate_target_handle
 
 logger = get_logger("agent.tools.edit_workflow.builders")
 
@@ -129,8 +130,10 @@ def _create_block_from_params(
         })
         return {}
 
-    # 构建 config（兼容 inputs 和 config 两种写法）
-    config = dict(params.get("inputs") or params.get("config") or {})
+    # 构建 config（兼容 inputs 和 config 两种写法），并按 Sim validateInputsForBlock 过滤无效字段
+    raw_config = dict(params.get("inputs") or params.get("config") or {})
+    config, input_errors = validate_inputs_for_block(node_type, raw_config, block_id)
+    validation_errors.extend(input_errors)
     if node_type == "start":
         config = _normalize_start_variables_config(config)
     if node_type == "condition":
@@ -244,29 +247,92 @@ def _create_validated_edge(
     """创建边并校验（对齐 Sim createValidatedEdge）。"""
     node_ids = {n["id"] for n in workflow.get("nodes", [])}
 
+    if target_id not in node_ids:
+        pending_source = _find_node(workflow, source_id)
+        if pending_source:
+            node_data = pending_source.get("data") or {}
+            pending = node_data.get("pendingConnections") or {}
+            handle_items = pending.setdefault(source_handle, [])
+            target_ref = {"target": target_id, "targetHandle": target_handle}
+            if target_ref not in handle_items:
+                handle_items.append(target_ref)
+            node_data["pendingConnections"] = pending
+            pending_source["data"] = node_data
+
+        _log_skipped(skipped, {
+            "type": "invalid_edge_target",
+            "operationType": "add_edge",
+            "blockId": source_id,
+            "reason": (
+                f"Edge from '{source_id}' to '{target_id}' deferred until the target block "
+                f"'{target_id}' exists"
+            ),
+            "details": {
+                "sourceHandle": source_handle,
+                "targetHandle": target_handle,
+                "targetId": target_id,
+            },
+        })
+        return False
+
     if source_id not in node_ids:
         _log_skipped(skipped, {
             "type": "invalid_edge_source",
             "operationType": "add_edge",
             "blockId": source_id,
             "reason": f"Edge source '{source_id}' does not exist",
+            "details": {
+                "sourceHandle": source_handle,
+                "targetHandle": target_handle,
+                "targetId": target_id,
+            },
         })
         return False
 
-    if target_id not in node_ids:
-        # 前向引用：记录为 pending，不报错（对齐 Sim deferred connections）
+    source_node = _find_node(workflow, source_id)
+    source_type = str(source_node.get("type") or "") if source_node else ""
+    source_validation = validate_source_handle_for_block(source_handle, source_type, source_node or {})
+    if not source_validation.get("valid"):
+        _log_skipped(skipped, {
+            "type": "invalid_source_handle",
+            "operationType": "add_edge",
+            "blockId": source_id,
+            "reason": source_validation.get("error") or f"Invalid source handle '{source_handle}'",
+            "details": {
+                "sourceHandle": source_handle,
+                "targetHandle": target_handle,
+                "targetId": target_id,
+            },
+        })
         return False
+
+    target_validation = validate_target_handle(target_handle)
+    if not target_validation.get("valid"):
+        _log_skipped(skipped, {
+            "type": "invalid_target_handle",
+            "operationType": "add_edge",
+            "blockId": source_id,
+            "reason": target_validation.get("error") or f"Invalid target handle '{target_handle}'",
+            "details": {
+                "sourceHandle": source_handle,
+                "targetHandle": target_handle,
+                "targetId": target_id,
+            },
+        })
+        return False
+
+    final_source_handle = source_validation.get("normalizedHandle") or source_handle
 
     # 检查重复边
     for edge in workflow.get("edges", []):
-        if (edge.get("source") == source_id and edge.get("sourceHandle") == source_handle
+        if (edge.get("source") == source_id and edge.get("sourceHandle") == final_source_handle
                 and edge.get("target") == target_id and edge.get("targetHandle") == target_handle):
             return True  # 已存在，跳过
 
     edge = {
-        "id": _edge_id(workflow["id"], source_id, target_id, source_handle),
+        "id": _edge_id(workflow["id"], source_id, target_id, final_source_handle),
         "source": source_id,
-        "sourceHandle": source_handle,
+        "sourceHandle": final_source_handle,
         "target": target_id,
         "targetHandle": target_handle,
     }
@@ -285,9 +351,9 @@ def _add_connections_as_edges(
 ) -> None:
     """将 connections 参数转换为边。
 
-    connections 语义：key 是上游 sourceHandle，value 是上游节点列表。
-    例：{"source": ["start"]} 表示 edge: start(source) → block_id。
-    例：{"true": ["condition_1"]} 表示 edge: condition_1(true) → block_id。
+    connections 语义对齐 Sim：key 是当前 block 的 sourceHandle，value 是下游目标节点列表。
+    例：block_id="start", {"source": ["llm_1"]} 表示 edge: start(source) → llm_1。
+    例：block_id="condition_1", {"true": ["yes_node"]} 表示 edge: condition_1(true) → yes_node。
     """
     for raw_handle, targets in connections.items():
         if targets is None:
@@ -304,18 +370,17 @@ def _add_connections_as_edges(
             continue
 
         for target in target_list:
-            explicit_source_handle = None
+            target_handle = "target"
             if isinstance(target, str):
-                upstream_id = target
+                target_id = target
             elif isinstance(target, dict) and target.get("block"):
-                upstream_id = target["block"]
-                explicit_source_handle = target.get("sourceHandle")
+                target_id = target["block"]
+                target_handle = target.get("handle") or target.get("targetHandle") or "target"
             else:
                 continue
 
-            requested_handle = explicit_source_handle or raw_handle
-            source_handle = _resolve_source_handle(workflow, upstream_id, requested_handle)
-            _create_validated_edge(workflow, upstream_id, block_id, source_handle, "target", skipped)
+            source_handle = _resolve_source_handle(workflow, block_id, raw_handle)
+            _create_validated_edge(workflow, block_id, target_id, source_handle, target_handle, skipped)
 
 
 # ── ID Normalization（对齐 Sim builders.ts normalizeBlockIdsInOperations）──

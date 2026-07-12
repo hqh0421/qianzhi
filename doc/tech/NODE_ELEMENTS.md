@@ -17,7 +17,7 @@
 - `reference-projects/dify/api/core/workflow/node_runtime.py`
 - `reference-projects/dify/web/app/components/workflow/nodes/components.ts`
 - `backend/app/core/nodes/catalog.py`
-- `backend/app/core/agent/tools/edit_workflow.py`
+- `backend/app/core/agent/tools/edit_workflow/`
 
 ## 一、文档目标
 
@@ -1198,7 +1198,7 @@ Dify 的后端比 Sim 更进一步，它不是手写一个大 mapping 常量，�
 千智当前已经有一个不错的基础：
 
 - 内置节点目录：`backend/app/core/nodes/catalog.py`
-- Copilot 编辑协议：`backend/app/core/agent/tools/edit_workflow.py`
+- Copilot 编辑协议：`backend/app/core/agent/tools/edit_workflow/`
 - 节点配置可写入 `node.config`
 - `llm` 节点的 `systemPrompt/model/contextEnabled/contextVariable/visionEnabled/visionVariable/structuredOutputEnabled/responseFormat/temperature/maxTokens` 等字段已在 catalog 中显式定义
 - `code` 节点的 `code/language/timeoutSeconds` 字段已按当前 schema 显式定义

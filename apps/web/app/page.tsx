@@ -25,8 +25,8 @@ import { useCanvasStore } from '@/stores/canvas'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
-import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowStarterVariable } from '@/lib/workflows'
-import { createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
+import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
+import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
@@ -58,6 +58,37 @@ const initialAgentInput = {
   goal: agents[0].example,
   context: '',
   tone: agents[0].fields.toneOptions[0]
+}
+
+type PendingWorkflowPreview = {
+  previewId: string
+  baseHash?: string
+  prompt: string
+  conversationId?: string
+  workflow: WorkflowDefinition
+  workflowDiff?: WorkflowDiff
+  toolCalls?: WorkflowCopilotToolCall[]
+  content: string
+}
+
+function mergeDefined<T extends Record<string, unknown>>(target: T, source?: Partial<T>): T {
+  if (!source) return target
+  const next = { ...target }
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined && value !== null) {
+      ;(next as Record<string, unknown>)[key] = value
+    }
+  }
+  return next
+}
+
+function extractWorkflowPreviewId(meta: {
+  workflowPreviewId?: string
+  workflowPreview?: Record<string, unknown>
+}): string | undefined {
+  if (meta.workflowPreviewId) return meta.workflowPreviewId
+  const previewId = meta.workflowPreview?.id
+  return typeof previewId === 'string' && previewId ? previewId : undefined
 }
 
 const initialWorkflowPrompt = ''
@@ -117,6 +148,23 @@ function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record
     }
   }
   return next
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string' && message) return message
+  }
+  return fallback
+}
+
+async function runOptionalPreGenerationSave(save: () => Promise<void>) {
+  try {
+    await save()
+  } catch {
+    notifySaveStatus('idle')
+  }
 }
 
 function toConversationStoreMessages(messages: Awaited<ReturnType<typeof fetchConversationMessages>>) {
@@ -254,6 +302,8 @@ export default function HomePage() {
   const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
   const [workflowPrompt, setWorkflowPrompt] = useState(initialWorkflowPrompt)
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
+  const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
+  const [isApplyingWorkflowPreview, setIsApplyingWorkflowPreview] = useState(false)
 
   // ── Agent state ──
   const [selectedAgentId, setSelectedAgentId] = useState<AgentId>(agents[0].id)
@@ -332,6 +382,20 @@ export default function HomePage() {
   }, [activeModule])
 
   useEffect(() => {
+    if (activeModule === 'chat') {
+      useConversationStore.getState().setWorkflowContext(null)
+    } else if (activeModule === 'workflow' && workflow?.id) {
+      useConversationStore.getState().setWorkflowContext(workflow.id)
+    }
+  }, [activeModule, workflow?.id])
+
+  useEffect(() => {
+    if (pendingWorkflowPreview && pendingWorkflowPreview.workflow.id !== workflow?.id) {
+      setPendingWorkflowPreview(null)
+    }
+  }, [pendingWorkflowPreview, workflow?.id])
+
+  useEffect(() => {
     if (workflow?.id) {
       localStorage.setItem('qianzhi_workflowId', workflow.id)
     }
@@ -341,6 +405,7 @@ export default function HomePage() {
     let cancelled = false
 
     async function loadConversationContext() {
+      if (activeModule !== 'workflow') return
       // 刚发送完消息触发了 workflow 变化，跳过本次加载避免重复
       // skipConversationLoadRef 在 React 18 StrictMode 双重触发下会被第一次消费掉，
       // 因此额外检查 isGenerating：正在对话时不覆盖内存中的消息
@@ -401,7 +466,7 @@ export default function HomePage() {
     return () => {
       cancelled = true
     }
-  }, [workflow?.id])
+  }, [activeModule, workflow?.id])
 
   useEffect(() => {
     if (!workflow?.id) {
@@ -466,14 +531,17 @@ export default function HomePage() {
   }, [loadFromSnapshot, setWorkflowName, workflow, lastRunPath])
 
   useEffect(() => {
-    if (!workflow || !autoSave) return
+    // A preview is based on the persisted workflow snapshot at generation start.
+    // Do not let a delayed auto-save overwrite that snapshot while the model is
+    // generating or while the user is deciding whether to apply the preview.
+    if (!workflow || !autoSave || isGeneratingWorkflow || pendingWorkflowPreview) return
     // 跳过：加载/生成/切换工作流后 3 秒内不回写 DB（ReactFlow 内部 onChange 也会触发此 effect）
     if (Date.now() - lastSyncTimeRef.current < 3000) return
     const timer = window.setTimeout(() => {
       void saveWorkflowState()
     }, 1500)
     return () => window.clearTimeout(timer)
-  }, [autoSave, canvasEdges, canvasNodes, workflow?.id])
+  }, [autoSave, canvasEdges, canvasNodes, isGeneratingWorkflow, pendingWorkflowPreview, workflow?.id])
 
   // ── Keyboard shortcuts: Cmd+Z undo, Cmd+Shift+Z redo, Cmd+C copy, Cmd+V paste ──
   useEffect(() => {
@@ -493,6 +561,10 @@ export default function HomePage() {
       }
       if (mod && e.key === 's') {
         e.preventDefault()
+        if (isGeneratingWorkflow || pendingWorkflowPreview) {
+          useToastStore.getState().addToast('info', '正在生成或等待确认预览，暂不保存画布以避免覆盖预览基线。')
+          return
+        }
         void saveWorkflowState()
       }
       // ── Cmd+C: 复制选中节点 ──
@@ -529,7 +601,7 @@ export default function HomePage() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [isGeneratingWorkflow, pendingWorkflowPreview])
 
   // ── Workflow actions ──
   async function loadWorkflows() {
@@ -574,7 +646,8 @@ export default function HomePage() {
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 120000)
       if (currentWorkflow && currentWorkflow.nodes.length > 0) {
-        await saveWorkflowState({ throwOnError: true })
+        const manualReviewRequired = currentWorkflow.settings?.manualReviewRequired !== false
+        await runOptionalPreGenerationSave(() => saveWorkflowState({ throwOnError: true, silent: true }))
         isStreamingPath = true
         clearTimeout(timeout)
         let streamedText = ''
@@ -583,7 +656,10 @@ export default function HomePage() {
           conversationId?: string
           workflowDiff?: WorkflowDiff
           toolCalls?: WorkflowCopilotToolCall[]
+          workflowPreviewId?: string
+          workflowPreview?: Record<string, unknown>
           status?: string
+          workflow?: WorkflowDefinition
         } = {}
         conversation.setGenerationSteps([
           { stepId: 'analyzing', label: '读取上下文', description: '读取当前工作流和会话历史', status: 'running' },
@@ -606,8 +682,7 @@ export default function HomePage() {
         }
         await generateStream(prompt, {
           onWorkflow: (updatedWorkflow, _generationTime, meta) => {
-            editMeta = { ...editMeta, ...meta }
-            void applyWorkflowWithCanvasReplay(updatedWorkflow, meta?.workflowDiff)
+            editMeta = mergeDefined(editMeta, { ...meta, workflow: updatedWorkflow })
           },
           onChunk: (text) => {
             ensureAssistantMessage()
@@ -615,7 +690,8 @@ export default function HomePage() {
             conversation.updateLastAssistantMessage(streamedText)
           },
           onDone: (_totalTime, meta) => {
-            editMeta = { ...editMeta, ...meta }
+            editMeta = mergeDefined(editMeta, meta)
+            const completedActivities = [...useConversationStore.getState().generationActivities]
             if (editMeta.conversationId) {
               conversation.setWorkflowContext(currentWorkflow.id, editMeta.conversationId)
               localStorage.setItem(getConversationStorageKey(currentWorkflow.id), editMeta.conversationId)
@@ -623,17 +699,41 @@ export default function HomePage() {
             const assistantMeta = {
               toolCalls: editMeta.toolCalls,
               workflowDiff: editMeta.workflowDiff,
-              metadata: { mode: 'edit', status: editMeta.status || 'succeeded' },
+              metadata: {
+                mode: manualReviewRequired ? 'preview' : 'edit',
+                status: editMeta.status || 'succeeded',
+                generationActivities: completedActivities,
+              },
             }
             // 先清除生成状态（隐藏 LiveGenerationMessage），再更新消息（添加 toolCalls）
             // 避免 ToolTimeline 和 LiveGenerationMessage 同时渲染导致工具调用显示两次
             conversation.setGenerating(false)
             conversation.clearGenerationSteps()
             setIsGeneratingWorkflow(false)
+            const previewId = extractWorkflowPreviewId(editMeta)
+            if (editMeta.workflow && previewId) {
+              setPendingWorkflowPreview({
+                previewId,
+                baseHash: typeof editMeta.workflowPreview?.baseHash === 'string'
+                  ? editMeta.workflowPreview.baseHash
+                  : undefined,
+                prompt,
+                conversationId: editMeta.conversationId,
+                workflow: editMeta.workflow,
+                workflowDiff: editMeta.workflowDiff,
+                toolCalls: editMeta.toolCalls,
+                content: streamedText || '已生成变更预览，请确认后应用。',
+              })
+            } else if (editMeta.workflow) {
+              void applyWorkflowWithCanvasReplay(editMeta.workflow, editMeta.workflowDiff)
+              const fallbackMessage = '后端已直接应用本次变更，未返回预览确认凭证；画布已同步最新结果。'
+              setWorkflowError(fallbackMessage)
+              useToastStore.getState().addToast('info', fallbackMessage)
+            }
             if (!assistantStarted) {
-              conversation.addAssistantMessage('已完成本轮修改。', assistantMeta)
+              conversation.addAssistantMessage(manualReviewRequired ? '已生成变更预览，请确认后应用。' : '已完成本轮修改。', assistantMeta)
             } else {
-              conversation.updateLastAssistantMessage(streamedText || '已完成本轮修改。', assistantMeta)
+              conversation.updateLastAssistantMessage(streamedText || (manualReviewRequired ? '已生成变更预览，请确认后应用。' : '已完成本轮修改。'), assistantMeta)
             }
           },
           onError: (err) => {
@@ -644,11 +744,14 @@ export default function HomePage() {
             setIsGeneratingWorkflow(false)
           },
         }, {
+          mode: 'edit',
           workflowId: currentWorkflow.id,
           requestBody: {
             prompt,
             workflowId: currentWorkflow.id,
             conversationId: currentConversationId || undefined,
+            apply: !manualReviewRequired,
+            dryRun: manualReviewRequired,
             maxSteps: 5,
           },
         })
@@ -659,7 +762,7 @@ export default function HomePage() {
         isStreamingPath = true
         clearTimeout(timeout)
         if (currentWorkflow) {
-          await saveWorkflowState({ throwOnError: true })
+          await runOptionalPreGenerationSave(() => saveWorkflowState({ throwOnError: true, silent: true }))
         }
         let streamedText = ''
         let assistantStarted = false
@@ -716,9 +819,68 @@ export default function HomePage() {
     setWorkflowError('已中止本次回答')
   }
 
+  async function confirmWorkflowPreview() {
+    const preview = pendingWorkflowPreview
+    if (!preview) return
+    setIsApplyingWorkflowPreview(true)
+    setWorkflowError('')
+    notifySaveStatus('saving')
+    try {
+      if (!preview.previewId) {
+        throw new Error('预览确认凭证缺失，请重新生成本次变更预览')
+      }
+      const data = await confirmWorkflowPreviewRequest(
+        preview.workflow.id,
+        preview.previewId,
+        preview.conversationId,
+        {
+          workflow: preview.workflow,
+          workflowDiff: preview.workflowDiff,
+          toolCalls: preview.toolCalls,
+          baseHash: preview.baseHash,
+        },
+      )
+      const savedWorkflow = data.workflow
+      notifySaveStatus('saved')
+      await applyWorkflowWithCanvasReplay(savedWorkflow, data.workflowDiff || preview.workflowDiff)
+      setPendingWorkflowPreview(null)
+      useConversationStore.getState().addAssistantMessage('已确认并应用本次预览变更。', {
+        toolCalls: data.toolCalls || preview.toolCalls,
+        workflowDiff: data.workflowDiff || preview.workflowDiff,
+        metadata: { mode: 'preview_confirmed', status: 'succeeded' },
+      })
+      void loadWorkflowRuns(savedWorkflow.id)
+    } catch (error) {
+      notifySaveStatus('error')
+      const message = getErrorMessage(error, '应用预览失败，请稍后重试')
+      setWorkflowError(message)
+      useToastStore.getState().addToast('error', message)
+    } finally {
+      setIsApplyingWorkflowPreview(false)
+    }
+  }
+
+  function cancelWorkflowPreview() {
+    const preview = pendingWorkflowPreview
+    setPendingWorkflowPreview(null)
+    if (preview?.previewId) {
+      void cancelWorkflowPreviewRequest(preview.workflow.id, preview.previewId, preview.conversationId)
+    }
+    useConversationStore.getState().addAssistantMessage('已取消本次变更预览，画布未修改。', {
+      metadata: { mode: 'preview_cancelled' },
+    })
+  }
+
+  async function setManualReviewRequired(required: boolean) {
+    if (!workflow) return
+    const settings: WorkflowSettings = { ...workflow.settings, manualReviewRequired: required }
+    await saveWorkflowState({ settings })
+  }
+
   async function newConversation() {
     if (!workflow?.id) {
       useConversationStore.getState().clear()
+      setPendingWorkflowPreview(null)
       setWorkflowPrompt('')
       return
     }
@@ -730,6 +892,7 @@ export default function HomePage() {
       store.clearGenerationSteps()
       store.setGenerating(false)
       localStorage.setItem(getConversationStorageKey(workflow.id), conversation.id)
+      setPendingWorkflowPreview(null)
       setWorkflowPrompt('')
       setWorkflowError('')
     } catch (error) {
@@ -794,6 +957,7 @@ export default function HomePage() {
   async function newChat() {
     setActiveModule('chat')
     const store = useConversationStore.getState()
+    store.setWorkflowContext(null)
     store.clear()
     try {
       const data = await apiPost<{ conversation: { id: string } }>('/conversations/conversations', {
@@ -834,6 +998,7 @@ export default function HomePage() {
         conversation.updateLastAssistantMessage(streamedText)
       },
       onDone: (meta) => {
+        const completedActivities = [...useConversationStore.getState().generationActivities]
         if (meta?.conversationId) {
           conversation.setWorkflowContext(null, meta.conversationId)
           void loadSidebarConversations()
@@ -841,7 +1006,10 @@ export default function HomePage() {
         conversation.updateLastAssistantMessage(streamedText || '回复为空', {
           toolCalls: meta?.toolCalls as any,
           workflowDiff: meta?.workflowDiff as any,
-          metadata: { citations: meta?.citations || [] },
+          metadata: {
+            citations: meta?.citations || [],
+            generationActivities: completedActivities,
+          },
         })
         if (meta?.workflow) {
           const wf = meta.workflow as unknown as WorkflowDefinition
@@ -949,8 +1117,12 @@ export default function HomePage() {
     setActiveModule('workflow')
   }
 
-  async function saveWorkflowState(options?: { throwOnError?: boolean }) {
+  async function saveWorkflowState(options?: { throwOnError?: boolean; silent?: boolean; settings?: WorkflowSettings }) {
     if (!workflow) return
+    const edgesForSave =
+      canvasEdges.length === 0 && workflow.edges.length > 0
+        ? workflow.edges
+        : canvasEdges
     const nextWorkflow: WorkflowDefinition = {
       ...workflow,
       nodes: canvasNodes.map((node) => {
@@ -972,26 +1144,30 @@ export default function HomePage() {
           position: node.position,
         } as WorkflowDefinition['nodes'][number]
       }),
-      edges: canvasEdges.map((edge) => ({
+      edges: edgesForSave.map((edge) => ({
         id: edge.id,
         source: edge.source,
         target: edge.target,
         sourceHandle: edge.sourceHandle,
         targetHandle: edge.targetHandle,
       })),
+      settings: options?.settings ?? workflow.settings ?? { manualReviewRequired: true },
       updatedAt: new Date().toISOString(),
     }
 
-    setWorkflow(nextWorkflow)
-    setWorkflows((items) => items.map((item) => item.id === nextWorkflow.id ? nextWorkflow : item))
     notifySaveStatus('saving')
     try {
-      await apiPut(`/workflows/${nextWorkflow.id}/state`, nextWorkflow)
+      const data = await apiPut<{ workflow?: WorkflowDefinition }>(`/workflows/${nextWorkflow.id}/state`, nextWorkflow)
+      const savedWorkflow = data.workflow || nextWorkflow
+      setWorkflow(savedWorkflow)
+      setWorkflows((items) => items.map((item) => item.id === savedWorkflow.id ? savedWorkflow : item))
       notifySaveStatus('saved')
     } catch (e) {
       notifySaveStatus('error')
-      const msg = e instanceof Error ? e.message : '保存失败，请检查网络连接'
-      useToastStore.getState().addToast('error', msg)
+      const msg = getErrorMessage(e, '保存失败，请检查网络连接')
+      if (!options?.silent) {
+        useToastStore.getState().addToast('error', msg)
+      }
       if (options?.throwOnError) {
         throw e instanceof Error ? e : new Error(msg)
       }
@@ -1172,11 +1348,17 @@ export default function HomePage() {
               workflowPrompt={workflowPrompt}
               workflowError={workflowError}
               isGeneratingWorkflow={isGeneratingWorkflow}
+              pendingWorkflowPreview={pendingWorkflowPreview}
+              isApplyingWorkflowPreview={isApplyingWorkflowPreview}
+              manualReviewRequired={workflow?.settings?.manualReviewRequired !== false}
               workflowRun={workflowRun}
               selectedStep={selectedStep}
               onRunSelectedNode={runSelectedNode}
               onRunWorkflow={runWorkflow}
               onGenerateWorkflow={generateWorkflow}
+              onConfirmWorkflowPreview={confirmWorkflowPreview}
+              onCancelWorkflowPreview={cancelWorkflowPreview}
+              onManualReviewRequiredChange={setManualReviewRequired}
               onCancelGeneration={cancelWorkflowGeneration}
               onWorkflowPromptChange={setWorkflowPrompt}
               onNewConversation={newConversation}

@@ -157,7 +157,7 @@ export default function ModelProviderSettings() {
       fullUrl: provider.credentialFullUrl,
       apiKey: provider.credentialApiKey,
       temperature: 0.7,
-      maxTokens: 80000,
+      maxTokens: 12000,
       contextWindow: 128000,
       thinkingMode: false,
     })

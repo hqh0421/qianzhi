@@ -25,6 +25,7 @@ interface GenerateStreamCallbacks {
 
 interface GenerateStreamOptions {
   workflowId?: string | null
+  mode?: 'generate' | 'edit'
   requestBody?: Record<string, unknown>
   attachments?: Array<{ id: string; url: string; name: string; size: number; contentType: string }>
 }
@@ -33,11 +34,15 @@ interface GenerateWorkflowMeta {
   conversationId?: string
   workflowDiff?: WorkflowDiff
   toolCalls?: WorkflowCopilotToolCall[]
+  workflowPreviewId?: string
+  workflowPreview?: Record<string, unknown>
   status?: string
 }
 
 interface GenerateDoneMeta {
   conversationId?: string
+  workflowPreviewId?: string
+  workflowPreview?: Record<string, unknown>
   status?: string
 }
 
@@ -49,7 +54,9 @@ export function useGenerateStream() {
     const abortController = new AbortController()
     abortControllerRef.current = abortController
 
-    const backendStreamPath = '/workflows/generate/stream'
+    const backendStreamPath = options?.mode === 'edit' && options.workflowId
+      ? `/workflows/${options.workflowId}/copilot/edit/stream`
+      : '/workflows/generate/stream'
     const primaryUrl = publicStreamApiUrl(backendStreamPath)
     const fallbackUrl = publicApiUrl(backendStreamPath)
     const urls = Array.from(new Set([primaryUrl, fallbackUrl]))
@@ -57,8 +64,13 @@ export function useGenerateStream() {
     try {
       let response: Response | null = null
       let lastFetchError: unknown = null
+      const requestBody = options?.requestBody || { prompt, workflowId: options?.workflowId || undefined }
+      // The workflow ID belongs in the edit-stream URL.  Its request schema
+      // deliberately forbids extra fields, so never forward workflowId in the
+      // JSON body when calling that endpoint.
+      const { workflowId: _workflowId, ...editRequestBody } = requestBody
       const requestPayload = {
-        ...(options?.requestBody || { prompt, workflowId: options?.workflowId || undefined }),
+        ...(options?.mode === 'edit' ? editRequestBody : requestBody),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
       }
       for (const url of urls) {
@@ -139,6 +151,8 @@ export function useGenerateStream() {
                   conversationId: event.data.conversationId as string | undefined,
                   workflowDiff: event.data.workflowDiff as WorkflowDiff | undefined,
                   toolCalls: event.data.toolCalls as WorkflowCopilotToolCall[] | undefined,
+                  workflowPreviewId: event.data.workflowPreviewId as string | undefined,
+                  workflowPreview: event.data.workflowPreview as Record<string, unknown> | undefined,
                   status: event.data.status as string | undefined,
                 })
                 break
@@ -263,6 +277,8 @@ export function useGenerateStream() {
               case 'done': {
                 callbacks?.onDone?.(event.data.totalTime as number, {
                   conversationId: event.data.conversationId as string | undefined,
+                  workflowPreviewId: event.data.workflowPreviewId as string | undefined,
+                  workflowPreview: event.data.workflowPreview as Record<string, unknown> | undefined,
                   status: event.data.status as string | undefined,
                 })
                 break

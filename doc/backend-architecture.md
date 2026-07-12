@@ -232,7 +232,7 @@ core/agent/
 │   └── knowledge_agent.py     # knowledge 子智能体定义
 └── tools/
     ├── registry.py            # 工具定义与执行结果协议
-    ├── edit_workflow.py       # 工作流统一编辑工具
+    ├── edit_workflow/         # 工作流统一编辑工具模块
     ├── workflow.py            # 工作流只读工具
     ├── knowledge.py           # 知识库工具
     └── browser.py             # 浏览器直连工具
@@ -329,24 +329,25 @@ core/agent/
 
 旧文档里 `success/error/message/output` 的说法不再准确。
 
-#### `tools/edit_workflow.py`
+#### `tools/edit_workflow/`
 
 职责：
 - 提供单工具批量编辑工作流能力，是当前 Copilot 真正落图的核心工具。
 
 当前已实现能力：
-- `add / edit / delete` 三类操作
-- delete → add → edit 排序
+- `add / edit / delete / connect / disconnect / validate / insert / extract` 操作
+- delete → disconnect → extract → add → edit → connect → validate → insert 排序
 - deferred connections
 - pending connections
 - DAG 校验
 - lint 与 skipped items
 - 非标 LLM 参数格式兼容
 - 工作流保存前自动 autolayout
+- `connections` 按 Sim 出边语义：当前节点出口指向下游节点
+- config、source handle、target handle 先按节点 schema 校验
 
-当前仍未对齐 Sim 的点：
-- 还没有显式 `connect / disconnect / validate` 操作类型
-- 没有完整 dryRun/apply 双阶段确认流
+当前边界：
+- 已有 `connect / disconnect / validate` 和 dryRun preview/confirm 基线；人工审核策略、预览持久化与审计仍待补齐。
 
 ### 4.5 `app/core/model/`
 
@@ -522,7 +523,7 @@ runtime.py
   -> 主智能体决策是否委派 workflow / knowledge / browser
 subagent.py
   -> workflow 子智能体调用 edit_workflow / 只读工具
-edit_workflow.py
+edit_workflow/
   -> 实际修改 workflow 并返回 workflowDiff
 workflow_generate_stream.py
   -> 将主智能体/子智能体/工具事件包装为 SSE 返回前端
@@ -572,10 +573,9 @@ workflow_stream.py
 - SSE 实时回传主智能体、子智能体、工具执行进度
 - 后端对编辑结果做确定性验收，而不是只信自然语言总结
 
-当前仍未对齐的部分：
-- `edit_workflow` 显式 `connect / disconnect / validate` 操作
-- dryRun / confirm / apply 双阶段确认流
-- checkpoint / resume / summary / memory 压缩
+当前仍需继续完善的部分：
+- 人工审核策略、预览持久化和确认审计
+- 长会话 summary / memory 压缩的端到端验证
 - 工具并行执行
 - browser 子智能体化
 - 更完整的凭据、VFS、沙箱和长任务治理

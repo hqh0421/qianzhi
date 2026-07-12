@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-更新时间：2026-07-07
+更新时间：2026-07-10
 
 ## 1. 结论摘要
 
@@ -34,6 +34,7 @@
 - 流式入口已经补上第一版：`POST /api/v1/agents/chat/stream`
 - 通用 session resolve 入口也已补上：`/api/v1/agent/sessions/resolve`
 - 通用 conversation API 已支持 `surface/scope_type/scope_id`，`workspace_agent` 新对话可以独立落库、列表、回放
+- 前端 conversation store 已按 `workspace:default` / `workflow:{workflowId}` 做 context cache 隔离，避免主页面新对话和工作流 Copilot 显示层历史串台
 - 会话消息读取已修复同时间戳下的 user/assistant 展示顺序问题
 - 当前已经不是“只有 workflow 专用入口”，而是：
   - `workflow` 旧入口继续保留为兼容 facade
@@ -58,6 +59,20 @@
 - `workspace_agent`
 - `file_agent`
 - `knowledge_agent`
+
+### 1.1.1 会话隔离边界
+
+- 后端 conversation 按 `surface/scope_type/scope_id` 隔离：主页面新对话为 `workspace_agent + workspace/default`，工作流右侧助手为 `workflow_copilot + workflow/{workflowId}`。
+- `resolve_agent_session()` 会校验传入 `conversationId` 是否属于当前 agent branch，避免跨 surface 或跨 scope 的 conversation 被用于模型上下文。
+- 前端显示层也必须按 context 隔离：`useConversationStore` 当前使用 `workspace:default` 与 `workflow:{workflowId}` 作为 context key，切换模块时保存/恢复各自消息快照。
+- 点击工作流时只在 `activeModule === 'workflow'` 时加载该 workflow 的 conversation messages；主页面聊天不会再被 workflow 历史加载覆盖。
+
+### 1.1.2 Workflow Copilot 人工确认与 checkpoint
+
+- 当前代码已经具备 checkpoint 兜底：`copilot_service.py` 在非 dryRun 编辑前会调用 `WorkflowCheckpointService.create_checkpoint()`，保存编辑前 workflow 快照。
+- 当前代码也具备首版人工确认链路：工作流编辑可走 `dryRun=true` / `apply=false`，后端生成 `workflowPreviewId`，前端展示预览卡片，用户确认后再调用 confirm 接口落库。
+- 二者职责不同：preview/confirm 是“应用前审批”，checkpoint 是“应用后回滚”。企业落地应优先默认打开人工确认，但不能用 preview 替代 checkpoint。
+- 后续建议增加 `manualReviewRequired` 策略字段，放在 workspace 或 workflow 配置上。开启时固定 dryRun + confirm；关闭时允许直接应用，但仍必须自动 checkpoint，并限制为有权限用户或低风险变更。
 
 ### 1.2 2026-07-06 关于 `workspace_agent` 的定位修正
 
@@ -133,7 +148,7 @@ flowchart LR
 | knowledge 子智能体 | `backend/app/core/agent/agents/knowledge_agent.py` | 知识库任务封装 |
 | 工具注册中心 | `backend/app/core/agent/tools/registry.py` | schema、执行、结果协议、参数防御 |
 | workflow 查询工具 | `backend/app/core/agent/tools/workflow.py` | get/list/search/schema/run options/upstream refs |
-| workflow 编辑工具 | `backend/app/core/agent/tools/edit_workflow.py` | 批量 add/edit/delete + 自动连线/布局 |
+| workflow 编辑工具 | `backend/app/core/agent/tools/edit_workflow/` | 批量 operation 引擎：add/edit/delete/connect/disconnect/validate/insert/extract、Sim 出边连线、延迟连线与 lint |
 | Copilot payload | `backend/app/core/agent/copilot_payload.py` | workflow 专用 system prompt / user message / tool schema |
 | Copilot 服务编排 | `backend/app/services/copilot_service.py` | 历史消息、runtime 调用、监督重试、落消息 |
 | 工作流流式入口 | `backend/app/api/v1/workflow_generate_stream.py` | SSE 包装、活动事件转发 |
@@ -641,7 +656,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `core/agent/runtime.py` | 继续作为通用 runtime 内核 |
 | `core/agent/subagent.py` | 保留并继续扩子智能体体系 |
 | `core/agent/tools/registry.py` | 保留为统一工具层 |
-| `core/agent/tools/edit_workflow.py` | 保留为 workflow branch 专属核心工具 |
+| `core/agent/tools/edit_workflow/` | 保留为 workflow branch 专属核心工具模块 |
 | `core/agent/tools/workflow.py` | 保留为 workflow branch 查询工具 |
 | `workflow_trace_service.py` | 继续演进成更通用 trace 映射层 |
 
@@ -741,7 +756,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `backend/app/core/agent/agents/knowledge_agent.py` | knowledge 子智能体 |
 | `backend/app/core/agent/tools/registry.py` | 工具注册/执行 |
 | `backend/app/core/agent/tools/workflow.py` | workflow 查询工具 |
-| `backend/app/core/agent/tools/edit_workflow.py` | workflow 编辑工具 |
+| `backend/app/core/agent/tools/edit_workflow/` | workflow 编辑工具模块 |
 | `backend/app/core/agent/copilot_payload.py` | workflow 专用 payload 构造 |
 | `backend/app/services/copilot_service.py` | workflow copilot 编排主入口 |
 | `backend/app/services/copilot/session_service.py` | workflow copilot 会话解析与历史注入 |

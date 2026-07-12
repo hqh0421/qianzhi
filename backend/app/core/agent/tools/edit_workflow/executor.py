@@ -298,12 +298,6 @@ async def _edit_workflow_executor(
 
     result = _apply_operations(workflow, operations)
 
-    # 持久化（仅在非 dryRun 模式）
-    if not dry_run:
-        await _persist_workflow(session, result["workflow"])
-    else:
-        logger.info("dryRun mode: skipping persist for workflow=%s", workflow_id)
-
     wf = result["workflow"]
     lint = result["lint"]
     skipped = result["skipped"]
@@ -325,6 +319,9 @@ async def _edit_workflow_executor(
         if lint.get("invalidReferences"):
             refs = ", ".join(f'{r["reference"]}（节点 {r["missingId"]} 不存在）' for r in lint["invalidReferences"])
             parts.append(f"无效的输出引用：{refs}。请使用实际的节点 ID，例如 {{{{nodeId.output}}}}")
+        if lint.get("redundantEdges"):
+            refs = ", ".join(f'{e["source"]}→{e["target"]}' for e in lint["redundantEdges"])
+            parts.append(f"存在绕过/冗余连线：{refs}。请删除直连边，只保留明确的主路径或汇聚路径")
         lint_message = f"工作流存在问题，请修复：{'; '.join(parts)}"
 
     # 分离 genuinely skipped vs deferred（对齐 Sim）
@@ -370,6 +367,13 @@ async def _edit_workflow_executor(
         conflicts_parts = [c.get("reason", "") for c in operation_conflicts]
         conflicts_message = f"检测到 {len(operation_conflicts)} 个操作冲突：{'; '.join(conflicts_parts)}"
 
+    # 对齐 Sim：edit_workflow 应用可用操作并持久化中间状态。
+    # lint/DAG/skipped/conflicts 都作为诊断返回给模型继续修复，不把工具调用本身标记为失败。
+    if not dry_run:
+        await _persist_workflow(session, wf)
+    else:
+        logger.info("dryRun mode: skipping persist for workflow=%s", workflow_id)
+
     logger.info(
         "edit_workflow completed: workflow=%s nodes=%d edges=%d operations=%d lint=%s skipped=%d dryRun=%s",
         workflow_id,
@@ -389,6 +393,8 @@ async def _edit_workflow_executor(
         "lint": lint,
         "dryRun": dry_run,
     }
+    if dry_run:
+        result_data["workflowPreview"] = wf
     if operation_conflicts:
         result_data["operationConflicts"] = operation_conflicts
         result_data["operationConflictsMessage"] = conflicts_message
@@ -415,10 +421,13 @@ async def _edit_workflow_executor(
         summary_text += f"。⚠ {conflicts_message}"
     if dag_message:
         summary_text += f"。⚠ {dag_message}"
+    if skipped_message:
+        summary_text += f"。⚠ {skipped_message}"
 
     return AgentToolExecutionResult(
         ok=True,
         summary=summary_text,
         data=result_data,
+        errors=[msg for msg in (lint_message, dag_message, conflicts_message, skipped_message) if msg],
         workflow_diff=result["diff"],
     )

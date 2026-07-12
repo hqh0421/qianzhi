@@ -16,6 +16,7 @@ class Workflow(TimestampMixin, Base):
     prompt: Mapped[str] = mapped_column(Text, default="")
     nodes_snapshot: Mapped[list] = mapped_column("nodes", JSONB, default=list)
     edges_snapshot: Mapped[list] = mapped_column("edges", JSONB, default=list)
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict)
     tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     nodes: Mapped[list["WorkflowNode"]] = relationship(

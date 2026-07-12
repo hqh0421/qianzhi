@@ -31,6 +31,8 @@ class WorkflowGenerateRequest(BaseSchema):
     prompt: str = Field(..., min_length=1, max_length=5000)
     workflow_id: str | None = Field(default=None, alias="workflowId")
     conversation_id: str | None = Field(default=None, alias="conversationId")
+    apply: bool = True
+    dry_run: bool = Field(default=False, alias="dryRun")
     max_steps: int = Field(default=5, alias="maxSteps")
     attachments: list[dict] = Field(default_factory=list)
 
@@ -51,6 +53,7 @@ class WorkflowSaveRequest(BaseSchema):
     prompt: str = ""
     nodes: list[WorkflowNodeSchema] = Field(default_factory=list)
     edges: list[WorkflowEdgeSchema] = Field(default_factory=list)
+    settings: dict = Field(default_factory=lambda: {"manualReviewRequired": True})
     created_at: str = ""
     updated_at: str = ""
 
@@ -130,6 +133,7 @@ class WorkflowDefinitionResponse(BaseSchema):
     prompt: str
     nodes: list[WorkflowNodeSchema]
     edges: list[WorkflowEdgeSchema]
+    settings: dict = Field(default_factory=lambda: {"manualReviewRequired": True})
     created_at: str
     updated_at: str
 
