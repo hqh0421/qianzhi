@@ -174,7 +174,7 @@ export function CopilotPanel({
           <WorkflowMessageBubble key={msg.id} message={msg} onEdit={handleEditMessage} />
         ))}
 
-        {generating && <LiveGenerationMessage activities={generationActivities} />}
+        {generating && <LiveGenerationMessage steps={generationSteps} activities={generationActivities} />}
 
         {workflowError ? (
           <div className="copilotError">

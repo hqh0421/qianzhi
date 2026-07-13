@@ -1,51 +1,91 @@
-# 千智项目文档目录
+# 千智项目文档
 
-`doc/` 是项目文档统一入口。后续新增 PRD、技术方案、参考调研、进度记录都放在这里，不再散落到仓库根目录。
+`doc/` 是千智项目文档的统一入口，按功能模块和文档类型组织。
 
 ## 目录结构
 
 | 目录 | 用途 |
 | :--- | :--- |
-| `doc/prd/` | 产品定位、PRD、路线图、场景规划 |
-| `doc/tech/` | 技术选型、架构设计、开发规范、实现方案 |
-| `doc/reference/` | 外部参考项目、竞品调研、资料索引 |
-| `doc/PROJECT_STATUS.md` | 当前进度、已完成、待做、风险和验证记录 |
+| `doc/prd/` | 产品定位、PRD、路线图 |
+| `doc/tech/` | 技术选型、架构设计、实现方案、开发规范 |
+| `doc/progress/` | 项目进度台账、测试清单、门禁对齐记录 |
+| `doc/reference/` | 外部参考项目、竞品调研、行业分析 |
 
-## 当前核心文档
+---
+
+## 快速导航
+
+### 产品文档
 
 | 文档 | 说明 |
 | :--- | :--- |
-| `doc/prd/v1.md` | 千智产品定位与 MVP 范围 |
-| `doc/tech/TECH_STACK_SELECTION.md` | 当前技术栈与前后端分离架构说明 |
-| `doc/tech/AGENT_TECH_IMPLEMENTATION.md` | 当前 AgentRuntime、workspace_agent、统一入口与工具体系实现 |
-| `doc/reference/reference-projects-research.md` | Sim、n8n、Dify 参考项目调研 |
-| `doc/WORKFLOW_GUARDRAILS_PROGRESS.md` | 工作流生成门禁、Sim 对齐和生成回归进度 |
-| `doc/reference/agent-tool-calling-landscape-2026.md` | 主流 Agent 工具调用形态调研：`CLI + skill`、`MCP` 及其分层关系 |
-| `doc/PROJECT_STATUS.md` | 项目进度台账和下一步执行清单 |
+| [`doc/prd/v1.md`](prd/v1.md) | 千智产品 PRD — 定位、架构、功能模块、产品原则 |
+
+### 技术文档（按功能模块）
+
+| 模块 | 文档 | 说明 |
+| :--- | :--- | :--- |
+| Agent / Copilot | [`doc/tech/AGENT_TECH_IMPLEMENTATION.md`](tech/AGENT_TECH_IMPLEMENTATION.md) | AgentRuntime 内核、主从多智能体、统一入口 |
+| 工作流引擎 | [`doc/tech/WORKFLOW_EXECUTION_ENGINE.md`](tech/WORKFLOW_EXECUTION_ENGINE.md) | 执行引擎方案、节点 handler 契约、DAG 校验 |
+| 工作流工具 | [`doc/tech/NODE_ELEMENTS.md`](tech/NODE_ELEMENTS.md) | 能力来源、核心节点 + 动态工具生态 |
+| 节点开发 | [`doc/tech/NODE_DEV_STANDARDS.md`](tech/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |
+| 知识库 / RAG | [`doc/tech/RAG_TECH_IMPLEMENTATION.md`](tech/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
+| 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 存储、14 个 Agent 文件工具、API |
+| 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
+| 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
+| 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
+| 技术栈 | [`doc/tech/TECH_STACK_SELECTION.md`](tech/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
+| 后端架构 | [`doc/tech/backend-architecture.md`](tech/backend-architecture.md) | 后端架构文档（⚠️ 部分过时） |
+
+### 进度台账
+
+| 文档 | 说明 |
+| :--- | :--- |
+| [`doc/progress/PROJECT_STATUS.md`](progress/PROJECT_STATUS.md) | 项目总台账 — 模块状态、前后端分工、优先级、已知问题 |
+| [`doc/progress/BACKEND_PROGRESS.md`](progress/BACKEND_PROGRESS.md) | 后端开发进度 — 模块详情、工具索引、技术债务 |
+| [`doc/progress/FRONTEND_PROGRESS.md`](progress/FRONTEND_PROGRESS.md) | 前端开发进度 — 组件清单、Store 清单、体验优化 |
+| [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
+| [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流门禁对齐 — Sim 对齐、lint/DAG 校验 |
+| [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
+
+### 参考调研
+
+| 文档 | 说明 |
+| :--- | :--- |
+| [`doc/reference/reference-projects-research.md`](reference/reference-projects-research.md) | Sim、n8n、Dify 参考项目调研 |
+| [`doc/reference/agent-tool-calling-landscape-2026.md`](reference/agent-tool-calling-landscape-2026.md) | Agent 工具调用形态行业调研 |
+
+---
 
 ## 推荐连读
 
-- 想看千智内部 agent 现状：先读 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`
-- 想看 skill / MCP / custom tool 在工作流里的定位：再读 `doc/tech/NODE_ELEMENTS.md`
-- 想看外部行业判断和产品趋势：读 `doc/reference/agent-tool-calling-landscape-2026.md`
-- 想看参考项目拆解：读 `doc/reference/reference-projects-research.md`
+- **想了解产品全貌**：`doc/prd/v1.md`
+- **想了解 Agent 核心**：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
+- **想了解工作流**：`doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
+- **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
+- **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
+- **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
+- **想了解插件集成**：`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`
+- **想看行业调研**：`doc/reference/agent-tool-calling-landscape-2026.md`
 
-## 当前架构快照
+---
+
+## 当前架构
 
 ```text
-Next.js 前端 apps/web
-  -> fetch('/api/v1/*')
-  -> Next.js rewrites
-  -> FastAPI 后端 backend/app
-  -> SQLAlchemy / PostgreSQL / Redis / Celery 逐步补齐
+Next.js 前端 apps/web (port 3000)
+  → fetch('/api/v1/*')
+  → Next.js rewrites
+  → FastAPI 后端 backend/app (port 8000)
+  → PostgreSQL + Redis + Celery + MinIO
 ```
-
-当前前端继续保持已有工作台风格和交互；后端方向已调整为 Python FastAPI 独立服务。旧 Next Route Handlers 暂时保留为备份，但后续新增能力默认进入 FastAPI。
 
 ## 维护规则
 
-- 产品设计、定位、路线图更新到 `doc/prd/`。
-- 技术方案、架构变化、开发规范更新到 `doc/tech/`。
-- 参考项目和竞品调研更新到 `doc/reference/`。
-- 跨模块进度、风险、已验证事项优先更新 `doc/PROJECT_STATUS.md`。
+- 产品设计、PRD 更新到 `doc/prd/`。
+- 技术方案、架构文档、开发规范更新到 `doc/tech/`。
+- 进度台账、测试清单、对齐记录更新到 `doc/progress/`。
+- 参考调研、竞品分析更新到 `doc/reference/`。
 - 文档必须使用 UTF-8 编码，中文不能出现乱码。
+- 新增功能模块时，同步在 `doc/tech/` 创建技术文档，在本 README 补充导航。
+- 小功能迭代完成后优先更新对应的进度台账。

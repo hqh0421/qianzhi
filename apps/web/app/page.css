@@ -1878,6 +1878,102 @@ mark.searchHighlightCurrent {
   display: inline-flex;
 }
 
+/* Generation Steps - 阶段性进度展示 */
+.generationSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 6px 32px;
+}
+
+.generationStep {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.generationStep .stepIndicator {
+  align-items: center;
+  border-radius: 999px;
+  color: #94a3b8;
+  display: flex;
+  flex-shrink: 0;
+  height: 18px;
+  justify-content: center;
+  width: 18px;
+}
+
+.generationStep.step-running .stepIndicator {
+  background: #eef5ff;
+  border: 1px solid #bfd5ff;
+  color: #2457d6;
+}
+
+.generationStep.step-completed .stepIndicator {
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  color: #16a34a;
+}
+
+.generationStep.step-error .stepIndicator {
+  background: #fee2e2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+}
+
+.generationStep.step-pending .stepIndicator {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+.generationStep .stepDot {
+  background: #cbd5e1;
+  border-radius: 999px;
+  height: 6px;
+  width: 6px;
+}
+
+.generationStep .stepContent {
+  align-items: center;
+  color: #64748b;
+  display: flex;
+  flex-direction: row;
+  font-size: 13px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.generationStep.step-running .stepContent {
+  color: #1e293b;
+}
+
+.generationStep.step-completed .stepContent {
+  color: #15803d;
+}
+
+.generationStep.step-error .stepContent {
+  color: #dc2626;
+}
+
+.generationStep .stepLabel {
+  font-weight: 500;
+}
+
+.generationStep .stepDetail {
+  color: #94a3b8;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.generationStep .stepError {
+  color: #dc2626;
+  font-size: 12px;
+}
+
 .thinkingActivityList {
   border-left: 1px solid #e2e8f0;
   display: flex;

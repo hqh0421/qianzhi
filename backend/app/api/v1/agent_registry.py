@@ -142,3 +142,48 @@ async def delete_workspace_mcp_tool(tool_id: str, workspace_id: str = Query(...,
         raise
     finally:
         await session.close()
+
+
+@router.post("/mcp/discover")
+async def discover_mcp_tools(body: dict):
+    """连接到 MCP 服务器并自动发现所有可用工具。
+
+    支持两种传输方式：
+    - endpoint: HTTP (Streamable HTTP) 模式
+    - command: stdio 模式（子进程，如 ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/path"]）
+
+    返回服务器信息和工具列表。
+    """
+    from app.core.agent.dynamic_tools.executors.mcp_executor import discover_and_register_mcp_tools
+
+    endpoint = body.get("endpoint")
+    command = body.get("command")
+    headers = body.get("headers")
+    env = body.get("env")
+    cwd = body.get("cwd")
+
+    if not endpoint and not command:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="需要提供 endpoint 或 command")
+
+    try:
+        tools = await discover_and_register_mcp_tools(
+            endpoint=endpoint,
+            command=command,
+            headers=headers,
+            env=env,
+            cwd=cwd,
+        )
+        return {
+            "ok": True,
+            "tools": tools,
+            "count": len(tools),
+        }
+    except Exception as exc:
+        logger.exception("MCP discovery failed")
+        return {
+            "ok": False,
+            "error": str(exc),
+            "tools": [],
+            "count": 0,
+        }

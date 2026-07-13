@@ -1,16 +1,36 @@
 # 千智项目进度总览
 
-更新时间：2026-07-12
+更新时间：2026-07-13
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入"工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐"阶段。
+
+## 2026-07-13 MCP 协议 & Skill 增强
+
+### 本轮已落地
+
+- **MCP JSON-RPC 2.0 客户端**：`backend/app/core/agent/mcp_client.py`，完整实现 MCP 协议（initialize / tools/list / tools/call / ping）
+- **双传输支持**：`HttpMcpTransport`（HTTP/SSE）+ `StdioMcpTransport`（子进程 stdio），兼容 npm/npx/uvx 启动的 MCP 服务器
+- **MCP 自动发现**：`POST /api/v1/agents/registry/mcp/discover` 端点，连接 MCP 服务器后自动发现所有工具
+- **MCP Executor 双模式**：协议模式（JSON-RPC 2.0）+ 直连模式（兼容旧版 HTTP POST 配置）
+- **Skill 参数替换**：`apply_skill_params()` 支持 `{{paramName}}` 占位符替换，支持嵌套访问 `{{payload.field}}`
+- **Skill YAML frontmatter 解析**：`parse_frontmatter()` 解析 `---\n...\n---\n` 格式，兼容 Claude Code / Cursor Rules / GitHub Copilot 等开源 skill 格式
+- **`load_user_skill` 增强**：支持 `params` 参数传入，自动替换 skill 内容中的占位符
+- **测试覆盖**：`tests/test_mcp_client.py`（17 个测试）、`tests/test_skill_executor.py`（32 个测试）、`tests/test_mcp_e2e.py`（E2E 测试）
+
+### 当前判断
+
+- MCP 系统已从"简单 HTTP POST"升级为"标准 JSON-RPC 2.0 协议客户端"，支持 HTTP 和 stdio 两种传输
+- 开源 MCP 服务器（如 `@modelcontextprotocol/server-filesystem`、`server-github` 等）现在可以通过 stdio 模式直接接入
+- Skill 系统已支持参数替换和 YAML frontmatter，兼容主流开源 skill 格式
+- 最大缺口：MCP 服务器动态注册（resources 和 prompts 发现）、Skill 执行沙箱
 
 ## 2026-07-06 新增需求
 
 - **文件系统（P1）**：✅ 已完成。统一文件存储 + 14 个 Agent 工具 + 前端文件库页面，详见 `BACKEND_PROGRESS.md`
 - **数据表系统（P1）**：⏳ 未完成。用户自定义数据表 + 10 个表操作工具 + 触发器 + 工作流组 + 导入导出，详见 `doc/prd/v1.md` 5.6
 - **去掉自动追加上游输出**：agent/llm/router/api 四个 handler 移除自动追加上游输出逻辑，只用用户显式 `{{nodeId.output}}` 引用
-- **集成插件中心（P1）**：⏳ 部分完成。前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API 已完成
+- **集成插件中心（P1）**：✅ 已完成。前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API + MCP JSON-RPC 2.0 客户端 + MCP 自动发现 + Skill 参数替换 + YAML frontmatter 解析已完成
 
 ## 2026-07-06 近期代码同步
 
@@ -254,7 +274,7 @@
 | 12. 用户与工作区 | 前端 + 后端 | P1 | 未完成 | 登录、租户、权限、用量统计待规划开发 |
 | 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 启动配置已修复；后续按 Sim 分层，env 管系统配置，DB 加密管用户/插件密钥 |
 | 14. 文件系统 | 前端 + 后端 | P1 | 已完成 | 后端 CRUD + 8 个 Agent 工具 + 前端文件库页面，已修复 commit 缺失 |
-| 15. 集成插件中心 | 前端 + 后端 | P1 | 部分完成 | 前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API 已完成 |
+| 15. 集成插件中心 | 前端 + 后端 | P1 | 已完成 | 前端 IntegrationsHub + MCP/Skill 管理 UI；后端 MCP JSON-RPC 2.0 客户端（HTTP+stdio 双传输）+ MCP 自动发现 + Skill 参数替换 + frontmatter 解析 |
 | 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
 | 17. 工作流 Checkpoint | 后端 | P0 | 已完成 | workflow_checkpoint ORM + service + repository + API |
 | 18. Agent 运行时状态 | 后端 | P0 | 已完成 | agent_runtime_state ORM + service + Alembic 迁移，支持中断恢复 |
@@ -297,8 +317,8 @@
 6. **文件系统测试**：单元测试 + 端到端测试
 7. **配置体系与密钥管理对齐 Sim**：系统配置走 env，用户模型 Key / 插件凭据走 DB 加密。
 
-详细方案见：`doc/tech/SIM_COPILOT_ALIGNMENT.md`
 配置方案见：`doc/tech/CONFIGURATION_STRATEGY.md`
+Agent 方案见：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 
 ## 最近验证记录
 

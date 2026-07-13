@@ -22,6 +22,8 @@ from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.copilot import WorkflowCopilotEditRequest
 from app.schemas.workflow import WorkflowGenerateRequest
 from app.services import agent_chat_service, workflow_service
+from app.services.copilot_service import edit_workflow_with_copilot
+from app.services.copilot.session_service import resolve_workflow_copilot_session
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow.generate_stream")
@@ -245,6 +247,11 @@ async def _generate_stream_events(
                 content_preview = str(event.get("contentPreview") or "").strip()
                 if content_preview:
                     yield _activity("模型输出", content_preview, kind="analysis", step_id="planning")
+            elif event_type == "model_text_chunk":
+                # 流式文本 chunk：runtime token-by-token 推送的文本片段
+                text = str(event.get("text") or "")
+                if text:
+                    yield _sse_event("chunk", {"text": text})
             elif event_type == "tool_started":
                 tool_name = str(event.get("tool") or "")
                 if tool_name == "edit_workflow":
@@ -539,18 +546,32 @@ async def _edit_stream_events(
     yield _sse_event("step:started", {"stepId": "analyzing", "label": "读取上下文", "description": "准备当前工作流和会话历史"})
     await asyncio.sleep(0.05)
     session = session_factory.create_session()
+    agent_session = session_factory.create_session()
     copilot_task = None
+    abort_manager = None
     progress_queue: asyncio.Queue[dict] = asyncio.Queue()
     copilot_started_at = time.time()
     planning_done = False
     building_started = False
     building_failed = False
+    configuring_started = False
     response = None
 
     try:
         workflow = await workflow_service.get_workflow_db(session, workflow_id)
         if not workflow:
             raise ValueError(f"工作流 {workflow_id} 不存在")
+        session_context = await resolve_workflow_copilot_session(
+            session,
+            workflow_id=workflow_id,
+            conversation_id=body.conversation_id,
+            user_prompt=body.prompt,
+            model_config=config,
+        )
+        await session.flush()
+        await session.commit()
+        conversation_id = session_context.conversation.id
+
         yield _sse_event("step:completed", {"stepId": "analyzing", "status": "completed", "detail": workflow.get("name", "工作流")})
         yield _activity("上下文已就绪", f"{len(workflow.get('nodes', []))} 个节点，{len(workflow.get('edges', []))} 条连线", kind="success", step_id="analyzing")
         yield _sse_event("step:started", {"stepId": "planning", "label": "分析修改", "description": "Agent 正在分析本轮修改意图"})
@@ -562,16 +583,15 @@ async def _edit_stream_events(
         abort_signal = AbortSignal()
 
         async def _run_copilot():
-            return await agent_chat_service.execute_agent_chat(
-                session,
-                AgentChatRequest(
-                    surface="workflow_copilot",
+            return await edit_workflow_with_copilot(
+                agent_session,
+                workflow_id,
+                WorkflowCopilotEditRequest(
                     prompt=body.prompt,
-                    workflowId=workflow_id,
-                    conversationId=body.conversation_id,
+                    conversation_id=conversation_id,
                     apply=body.apply,
-                    dryRun=body.dry_run,
-                    maxSteps=body.max_steps,
+                    dry_run=body.dry_run,
+                    max_steps=body.max_steps,
                 ),
                 model_config=config,
                 progress_callback=_push_progress,
@@ -600,10 +620,12 @@ async def _edit_stream_events(
             events.append(_sse_event("step:updated", {"stepId": "building", "detail": detail, "status": "running"}))
             return events
 
-        while not copilot_task.done():
+        while not copilot_task.done() or not progress_queue.empty():
             try:
-                event = await asyncio.wait_for(progress_queue.get(), timeout=1)
+                event = await asyncio.wait_for(progress_queue.get(), timeout=0.15)
             except asyncio.TimeoutError:
+                if copilot_task.done():
+                    break
                 heartbeat_index += 1
                 step_id = "building" if building_started else "planning"
                 message = "正在应用工作流修改" if building_started else "正在分析修改意图"
@@ -631,6 +653,9 @@ async def _edit_stream_events(
                 content_preview = str(event.get("contentPreview") or "").strip()
                 if content_preview:
                     yield _activity("模型输出", content_preview, kind="analysis", step_id="planning")
+                if not tool_calls:
+                    yield _sse_event("step:updated", {"stepId": "configuring", "status": "running", "detail": "正在整理最终结果"})
+                    yield _activity("整理中", "模型已返回结果，正在整理修改摘要", kind="info", step_id="configuring")
             elif event_type == "tool_started":
                 tool_name = str(event.get("tool") or "")
                 for payload in _start_building("正在执行工作流修改工具"):
@@ -724,15 +749,9 @@ async def _edit_stream_events(
                 )
 
         response = await copilot_task
-        if response.status == "succeeded":
-            await session.commit()
-        else:
-            await session.rollback()
-            error_message = (response.errors or [response.content or "Copilot 修改工作流失败"])[0]
-            raise ValueError(error_message)
-
         if not planning_done:
             yield _sse_event("step:completed", {"stepId": "planning", "status": "completed"})
+            yield _activity("分析完成", "已完成修改意图分析", kind="success", step_id="planning")
         if building_started:
             yield _sse_event("step:completed", {
                 "stepId": "building",
@@ -741,10 +760,17 @@ async def _edit_stream_events(
             })
             yield _activity(
                 "修改已应用" if not building_failed else "修改流程结束",
-                "正在同步最新画布" if not building_failed else "将返回错误信息供前端展示",
+                "正在整理结果" if not building_failed else "将返回错误信息供前端展示",
                 kind="success" if not building_failed else "error",
                 step_id="building",
             )
+
+        if response.status == "succeeded":
+            await agent_session.commit()
+        else:
+            await agent_session.rollback()
+            error_message = (response.errors or [response.content or "Copilot 修改工作流失败"])[0]
+            raise ValueError(error_message)
 
         workflow = response.workflow or await workflow_service.get_workflow_db(session, workflow_id)
         logger.info(
@@ -755,8 +781,9 @@ async def _edit_stream_events(
             body.dry_run,
             body.apply,
         )
-        yield _sse_event("step:started", {"stepId": "configuring", "label": "整理结果", "description": "整理本轮修改摘要和最新工作流"})
+        yield _sse_event("step:updated", {"stepId": "configuring", "status": "running", "detail": "正在整理本轮修改结果"})
         yield _activity("整理修改结果", "正在汇总本轮变更和最新画布状态", step_id="configuring")
+        configuring_started = True
         yield _sse_event("step:completed", {
             "stepId": "configuring",
             "status": "completed",
@@ -794,19 +821,26 @@ async def _edit_stream_events(
         abort_signal.abort("client_disconnected")
         if copilot_task and not copilot_task.done():
             await copilot_task
-        await session.rollback()
+        await agent_session.rollback()
         raise
     except Exception as e:
-        await session.rollback()
-        yield _sse_event("step:completed", {"stepId": "planning", "status": "error", "error": str(e)})
-        yield _activity("修改失败", str(e), kind="error", step_id="planning")
+        await agent_session.rollback()
+        if not planning_done:
+            yield _sse_event("step:completed", {"stepId": "planning", "status": "error", "error": str(e)})
+        if building_started:
+            yield _sse_event("step:completed", {"stepId": "building", "status": "error", "error": str(e)})
+        if configuring_started:
+            yield _sse_event("step:completed", {"stepId": "configuring", "status": "error", "error": str(e)})
+        yield _activity("修改失败", str(e), kind="error", step_id="building" if building_started else "planning")
         yield _sse_event("error", {"error": str(e)})
         yield "data: [DONE]\n\n"
     finally:
-        abort_manager.unregister(
-            workflow_id=workflow_id, conversation_id=body.conversation_id,
-        )
+        if abort_manager is not None:
+            abort_manager.unregister(
+                workflow_id=workflow_id, conversation_id=body.conversation_id,
+            )
         await close_session_safely(session)
+        await close_session_safely(agent_session)
 
 
 @router.post("/generate/stream")

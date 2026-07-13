@@ -32,19 +32,26 @@ class WorkspaceSkillService:
         return await self._repo.delete(workspace_id, skill_id)
 
     def build_load_tool(self, workspace_id: str, skills: list[WorkspaceSkill]) -> AgentToolDefinition | None:
+        from app.core.agent.dynamic_tools.executors.skill_executor import (
+            apply_skill_params,
+            extract_skill_params,
+            parse_frontmatter,
+        )
+
         enabled_skills = [skill for skill in skills if skill.enabled]
         if not enabled_skills:
             return None
 
         skill_names = [skill.name for skill in enabled_skills]
         description_lines = [
-            "Load a workspace skill by name and return the full instructions.",
+            "Load a workspace skill by name and return the full instructions with parameter substitution.",
             "Available skills:",
             *[f"- {skill.name}: {skill.description}" for skill in enabled_skills[:50]],
         ]
         input_model = create_model(
             "LoadUserSkillInput",
             skill_name=(str, Field(description="Exact workspace skill name to load")),
+            params=(dict[str, Any], Field(default_factory=dict, description="Optional parameters to substitute in skill content")),
         )
 
         async def _executor(payload: dict[str, Any], session) -> AgentToolExecutionResult:
@@ -62,13 +69,25 @@ class WorkspaceSkillService:
                     summary=f"Skill 不存在: {requested_name}",
                     errors=[f'skill "{requested_name}" not found'],
                 )
+
+            # 解析 frontmatter
+            metadata, body = parse_frontmatter(skill.content)
+
+            # 参数替换
+            params = payload.get("params") or {}
+            content = apply_skill_params(body, params)
+
+            available_params = extract_skill_params(body)
+
             return AgentToolExecutionResult(
                 ok=True,
                 summary=f"已加载 Skill: {skill.name}",
                 data={
                     "skillName": skill.name,
                     "description": skill.description,
-                    "content": skill.content,
+                    "content": content,
+                    "metadata": metadata,
+                    "params": sorted(available_params) if available_params else [],
                 },
             )
 

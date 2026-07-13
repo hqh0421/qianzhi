@@ -26,7 +26,7 @@ import {
 import { MarkdownRenderer } from '@/components/ui/markdown'
 import type { UploadedFile } from '@/hooks/use-file-upload'
 import type { WorkflowCopilotToolCall, WorkflowDiff } from '@/lib/workflows'
-import type { GenerationActivity, Message } from '@/stores/conversation'
+import type { GenerationActivity, GenerationStep, Message } from '@/stores/conversation'
 
 const ACTIVITY_ICONS: Record<GenerationActivity['kind'], typeof Sparkles> = {
   start: Sparkles,
@@ -403,8 +403,10 @@ export function WorkflowMessageBubble({
 }
 
 export function LiveGenerationMessage({
+  steps,
   activities,
 }: {
+  steps: GenerationStep[]
   activities: GenerationActivity[]
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -412,6 +414,10 @@ export function LiveGenerationMessage({
   const currentLabel = latestActivity?.title || 'Thinking'
   const currentDetail = latestActivity?.detail || '正在启动 Agent...'
   const visibleActivities = activities.slice(-8)
+
+  const runningStep = steps.find((s) => s.status === 'running')
+  const completedCount = steps.filter((s) => s.status === 'completed').length
+  const hasSteps = steps.length > 0
 
   return (
     <div className="messageBubble messageAssistant liveGenerationMessage">
@@ -430,22 +436,55 @@ export function LiveGenerationMessage({
             <div className="thinkingTitle">
               <span>Thinking</span>
               <Loader2 className="spin" size={12} />
-              {activities.length > 0 && (
+              {hasSteps && (
                 <span className="thinkingEventCount">
-                  {activities.length} events
+                  {completedCount}/{steps.length}
                 </span>
               )}
             </div>
-            <div className="thinkingDetail" title={[currentLabel, currentDetail].filter(Boolean).join(' · ')}>
-              <span className="thinkingDetailLabel">{currentLabel}</span>
-              {currentDetail && <span className="thinkingDetailSep">·</span>}
-              <span className="thinkingDetailText">{currentDetail}</span>
-            </div>
+            {hasSteps && runningStep ? (
+              <div className="thinkingDetail" title={runningStep.detail || runningStep.description}>
+                <span className="thinkingDetailLabel">{runningStep.label}</span>
+                {runningStep.detail && <span className="thinkingDetailSep">·</span>}
+                <span className="thinkingDetailText">{runningStep.detail || runningStep.description}</span>
+              </div>
+            ) : (
+              <div className="thinkingDetail" title={[currentLabel, currentDetail].filter(Boolean).join(' · ')}>
+                <span className="thinkingDetailLabel">{currentLabel}</span>
+                {currentDetail && <span className="thinkingDetailSep">·</span>}
+                <span className="thinkingDetailText">{currentDetail}</span>
+              </div>
+            )}
           </div>
           <div className="thinkingToggleIcon">
             {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </div>
         </div>
+
+        {hasSteps && (
+          <div className="generationSteps">
+            {steps.map((step) => (
+              <div key={step.stepId} className={`generationStep step-${step.status}`}>
+                <div className="stepIndicator">
+                  {step.status === 'completed' ? (
+                    <Check size={12} />
+                  ) : step.status === 'running' ? (
+                    <Loader2 size={12} className="spin" />
+                  ) : step.status === 'error' ? (
+                    <X size={12} />
+                  ) : (
+                    <span className="stepDot" />
+                  )}
+                </div>
+                <div className="stepContent">
+                  <span className="stepLabel">{step.label}</span>
+                  {step.detail && <span className="stepDetail">{step.detail}</span>}
+                  {step.error && <span className="stepError">{step.error}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {expanded && (
           <div className="thinkingExpanded">

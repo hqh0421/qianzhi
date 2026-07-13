@@ -1,3 +1,12 @@
+"""MCP 工具执行器。
+
+支持两种调用模式：
+1. 直连模式（legacy）: 直接 HTTP POST 到 MCP 服务器端点
+2. 协议模式: 使用 JSON-RPC 2.0 MCP 客户端
+
+同时支持 HTTP (Streamable HTTP) 和 stdio 两种传输方式。
+"""
+
 from __future__ import annotations
 
 import json
@@ -5,7 +14,12 @@ from typing import Any
 
 import httpx
 
-from app.core.agent.dynamic_tools.executors.common import first_non_empty, parse_json_like, render_value
+from app.core.agent.mcp_client import (
+    McpClient,
+    McpError,
+    McpToolResult,
+    _parse_response,
+)
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.libs.logging import get_logger
 
@@ -23,7 +37,42 @@ _MCP_CONTEXT_KEYS = (
 )
 
 
+def _render_value(value: Any, payload: dict[str, Any]) -> Any:
+    """模板渲染：替换 {{key}} 占位符。"""
+    if isinstance(value, str):
+        rendered = value
+        for key, item in payload.items():
+            rendered = rendered.replace(f"{{{{{key}}}}}", "" if item is None else str(item))
+        return rendered
+    if isinstance(value, list):
+        return [_render_value(item, payload) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _render_value(item, payload) for key, item in value.items()}
+    return value
+
+
+def first_non_empty(payload: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = payload.get(key)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def parse_json_like(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return value
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return value
+
+
 def _extract_arguments(tool_config: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """从 payload 中提取工具调用参数。"""
     arguments_field = str(tool_config.get("argumentsField") or "arguments")
     raw_arguments = payload.get(arguments_field)
     if raw_arguments not in (None, ""):
@@ -42,8 +91,107 @@ def _extract_arguments(tool_config: dict[str, Any], payload: dict[str, Any]) -> 
     return {key: value for key, value in payload.items() if key not in excluded}
 
 
-async def execute_mcp_tool(tool_name: str, tool_config: dict[str, Any], payload: dict[str, Any]) -> AgentToolExecutionResult:
-    endpoint = str(render_value(tool_config.get("endpoint") or "", payload)).strip()
+# ---------------------------------------------------------------------------
+# 协议模式执行（使用 MCP JSON-RPC 2.0 客户端）
+# ---------------------------------------------------------------------------
+
+async def _execute_via_mcp_protocol(
+    tool_name: str,
+    tool_config: dict[str, Any],
+    payload: dict[str, Any],
+) -> AgentToolExecutionResult:
+    """使用 MCP JSON-RPC 2.0 协议调用工具。
+
+    支持两种传输方式：
+    - endpoint: HTTP (Streamable HTTP) 模式
+    - command: stdio 模式（子进程）
+    """
+    resolved_tool_name = str(
+        _render_value(
+            tool_config.get("toolName") or first_non_empty(payload, "toolName", "tool_name") or tool_name,
+            payload,
+        )
+    ).strip()
+
+    if not resolved_tool_name:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="MCP 工具缺少 toolName",
+            errors=["config.toolName is required"],
+        )
+
+    arguments = _extract_arguments(tool_config, payload)
+
+    # 确定传输方式
+    endpoint = str(_render_value(tool_config.get("endpoint") or "", payload)).strip()
+    command = tool_config.get("command")
+
+    if endpoint:
+        headers = _render_value(tool_config.get("headers") or {}, payload)
+        timeout = float(tool_config.get("timeoutSeconds") or 60)
+        client = McpClient.http(endpoint, headers=headers, timeout_seconds=timeout)
+    elif command and isinstance(command, list) and len(command) > 0:
+        env = tool_config.get("env")
+        cwd = tool_config.get("cwd")
+        client = McpClient.stdio(command, env=env, cwd=cwd)
+    else:
+        # 回退到直连模式
+        return await _execute_direct_http(tool_name, tool_config, payload)
+
+    try:
+        async with client:
+            await client.initialize()
+            result: McpToolResult = await client.call_tool(resolved_tool_name, arguments)
+
+            if result.ok:
+                text_content = _extract_text_content(result.content)
+                return AgentToolExecutionResult(
+                    ok=True,
+                    summary=_truncate(text_content, 200) or f"MCP {resolved_tool_name} 执行成功",
+                    data={
+                        "toolName": resolved_tool_name,
+                        "output": text_content,
+                        "content": result.content,
+                    },
+                )
+            else:
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary=f"MCP {resolved_tool_name} 返回错误",
+                    data={
+                        "toolName": resolved_tool_name,
+                        "content": result.content,
+                        "isError": result.is_error,
+                    },
+                    errors=[result.error_message or "MCP tool returned error"],
+                )
+    except McpError as exc:
+        logger.exception("MCP protocol error: tool=%s", tool_name)
+        return AgentToolExecutionResult(
+            ok=False,
+            summary=f"MCP 协议错误: {str(exc)[:200]}",
+            errors=[str(exc)],
+        )
+    except Exception as exc:
+        logger.exception("MCP protocol execution failed: tool=%s", tool_name)
+        return AgentToolExecutionResult(
+            ok=False,
+            summary=f"MCP 执行失败: {str(exc)[:200]}",
+            errors=[str(exc)],
+        )
+
+
+# ---------------------------------------------------------------------------
+# 直连模式（legacy: 兼容旧配置）
+# ---------------------------------------------------------------------------
+
+async def _execute_direct_http(
+    tool_name: str,
+    tool_config: dict[str, Any],
+    payload: dict[str, Any],
+) -> AgentToolExecutionResult:
+    """直连 HTTP POST 模式（兼容旧版 MCP 配置）。"""
+    endpoint = str(_render_value(tool_config.get("endpoint") or "", payload)).strip()
     if not endpoint:
         return AgentToolExecutionResult(
             ok=False,
@@ -51,26 +199,20 @@ async def execute_mcp_tool(tool_name: str, tool_config: dict[str, Any], payload:
             errors=["config.endpoint is required"],
         )
 
-    server_id = render_value(
+    server_id = _render_value(
         tool_config.get("serverId") or first_non_empty(payload, "serverId", "server_id") or "",
         payload,
     )
     resolved_tool_name = str(
-        render_value(
+        _render_value(
             tool_config.get("toolName") or first_non_empty(payload, "toolName", "tool_name") or tool_name,
             payload,
         )
     ).strip()
-    if not resolved_tool_name:
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="动态 MCP 工具缺少 toolName",
-            errors=["config.toolName or payload.toolName is required"],
-        )
 
     request_template = tool_config.get("requestTemplate")
     if isinstance(request_template, dict) and request_template:
-        request_body = render_value(request_template, payload)
+        request_body = _render_value(request_template, payload)
     else:
         request_body = {
             "serverId": server_id,
@@ -81,15 +223,12 @@ async def execute_mcp_tool(tool_name: str, tool_config: dict[str, Any], payload:
             if payload.get(key) not in (None, ""):
                 request_body[key] = payload.get(key)
 
-    headers = render_value(tool_config.get("headers") or {}, payload)
+    headers = _render_value(tool_config.get("headers") or {}, payload)
     timeout_seconds = float(tool_config.get("timeoutSeconds") or 60)
 
     logger.info(
-        "Execute dynamic MCP tool: tool=%s endpoint=%s serverId=%s targetTool=%s",
-        tool_name,
-        endpoint,
-        server_id or "-",
-        resolved_tool_name,
+        "Execute MCP (direct HTTP): tool=%s endpoint=%s target=%s",
+        tool_name, endpoint, resolved_tool_name,
     )
 
     try:
@@ -136,9 +275,95 @@ async def execute_mcp_tool(tool_name: str, tool_config: dict[str, Any], payload:
             errors=errors,
         )
     except Exception as exc:
-        logger.exception("Dynamic MCP tool execution failed: tool=%s", tool_name)
+        logger.exception("MCP HTTP execution failed: tool=%s", tool_name)
         return AgentToolExecutionResult(
             ok=False,
-            summary=f"动态 MCP 工具执行失败: {str(exc)[:200]}",
+            summary=f"MCP 执行失败: {str(exc)[:200]}",
             errors=[str(exc)],
         )
+
+
+# ---------------------------------------------------------------------------
+# 主入口
+# ---------------------------------------------------------------------------
+
+async def execute_mcp_tool(
+    tool_name: str,
+    tool_config: dict[str, Any],
+    payload: dict[str, Any],
+) -> AgentToolExecutionResult:
+    """执行 MCP 工具。
+
+    优先使用 MCP JSON-RPC 2.0 协议模式（endpoint 或 command），
+    如果都不可用则回退到直连 HTTP 模式（legacy）。
+    """
+    use_protocol = tool_config.get("useMcpProtocol", True)
+    if use_protocol:
+        try:
+            return await _execute_via_mcp_protocol(tool_name, tool_config, payload)
+        except Exception:
+            logger.warning(
+                "MCP protocol mode failed, falling back to direct HTTP: tool=%s",
+                tool_name,
+            )
+    return await _execute_direct_http(tool_name, tool_config, payload)
+
+
+# ---------------------------------------------------------------------------
+# 工具发现
+# ---------------------------------------------------------------------------
+
+async def discover_and_register_mcp_tools(
+    endpoint: str | None = None,
+    command: list[str] | None = None,
+    headers: dict[str, str] | None = None,
+    env: dict[str, str] | None = None,
+    cwd: str | None = None,
+) -> list[dict[str, Any]]:
+    """连接到 MCP 服务器并发现所有可用工具。
+
+    Returns:
+        工具列表，每个包含 {name, description, inputSchema}
+    """
+    from app.core.agent.mcp_client import discover_mcp_tools
+
+    info, tools = await discover_mcp_tools(
+        endpoint=endpoint,
+        command=command,
+        headers=headers,
+        env=env,
+        cwd=cwd,
+    )
+
+    return [
+        {
+            "name": tool.name,
+            "description": tool.description,
+            "inputSchema": tool.input_schema,
+        }
+        for tool in tools
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _extract_text_content(content: list[dict[str, Any]]) -> str:
+    """从 MCP content 列表中提取文本内容。"""
+    texts = []
+    for item in content:
+        if item.get("type") == "text":
+            texts.append(str(item.get("text", "")))
+        elif item.get("type") == "resource":
+            resource = item.get("resource", {})
+            texts.append(str(resource.get("text", "")))
+        else:
+            texts.append(json.dumps(item, ensure_ascii=False))
+    return "\n".join(texts)
+
+
+def _truncate(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    return text[:max_len] + "..."

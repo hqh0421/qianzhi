@@ -1234,13 +1234,88 @@ class AgentRuntime:
         async def _streaming_call():
             nonlocal collected_text, input_tokens, output_tokens, finish_reason
 
+            # 检测 provider 类型：Anthropic 有 _stream_full_url_anthropic 属性
+            is_anthropic = hasattr(provider, "_stream_full_url_anthropic")
+
             if provider.is_full_url:
-                async for data in provider._stream_full_url(payload):
-                    # _stream_full_url 只 yield 文本，tool calls 需要单独处理
+                # full_url 模式：两个 provider 都有对应的 _stream_full_url* 方法
+                # 注意：full_url 流式只 yield 文本，tool calls 不可用
+                stream_method = provider._stream_full_url_anthropic if is_anthropic else provider._stream_full_url
+                async for data in stream_method(payload):
                     collected_text += data
                     await _emit_progress(progress_callback, {"type": "model_text_chunk", "text": data})
                 return
 
+            if is_anthropic:
+                # Anthropic SDK 流式：事件格式与 OpenAI 完全不同
+                # 构建 Anthropic 专用 payload（system 分离、tools 格式转换）
+                system_messages = [m.get("content", "") for m in payload["messages"] if m.get("role") == "system"]
+                anthropic_messages = [
+                    {"role": m["role"], "content": m.get("content", "")}
+                    for m in payload["messages"]
+                    if m.get("role") in ("user", "assistant")
+                ]
+                anthropic_payload: dict[str, Any] = {
+                    "model": payload["model"],
+                    "messages": anthropic_messages or [{"role": "user", "content": "Hello"}],
+                    "system": "\n".join(system_messages),
+                    "temperature": payload.get("temperature", 0.7),
+                    "max_tokens": payload.get("max_completion_tokens", 12000),
+                }
+                if payload.get("thinking"):
+                    anthropic_payload["thinking"] = payload["thinking"]
+                if payload.get("tools"):
+                    anthropic_payload["tools"] = [
+                        {
+                            "name": tool["function"]["name"],
+                            "description": tool["function"].get("description", ""),
+                            "input_schema": tool["function"].get("parameters", {"type": "object", "properties": {}}),
+                        }
+                        for tool in payload["tools"]
+                    ]
+
+                current_tool_idx = -1
+                async with provider.client.messages.stream(**anthropic_payload) as stream:
+                    async for event in stream:
+                        event_type = getattr(event, "type", "")
+                        if event_type == "message_start":
+                            usage = getattr(getattr(event, "message", None), "usage", None)
+                            if usage:
+                                input_tokens = getattr(usage, "input_tokens", 0) or 0
+                        elif event_type == "content_block_start":
+                            block = getattr(event, "content_block", None)
+                            if block and getattr(block, "type", "") == "tool_use":
+                                current_tool_idx += 1
+                                collected_tool_calls[current_tool_idx] = {
+                                    "id": getattr(block, "id", ""),
+                                    "name": getattr(block, "name", ""),
+                                    "arguments": "",
+                                }
+                        elif event_type == "content_block_delta":
+                            delta = getattr(event, "delta", None)
+                            if not delta:
+                                continue
+                            delta_type = getattr(delta, "type", "")
+                            if delta_type == "text_delta":
+                                text = getattr(delta, "text", "")
+                                if text:
+                                    collected_text += text
+                                    await _emit_progress(progress_callback, {"type": "model_text_chunk", "text": text})
+                            elif delta_type == "input_json_delta":
+                                if current_tool_idx >= 0:
+                                    partial = getattr(delta, "partial_json", "")
+                                    if partial:
+                                        collected_tool_calls[current_tool_idx]["arguments"] += partial
+                        elif event_type == "message_delta":
+                            delta = getattr(event, "delta", None)
+                            if delta and getattr(delta, "stop_reason", None):
+                                finish_reason = delta.stop_reason
+                            usage = getattr(event, "usage", None)
+                            if usage:
+                                output_tokens = getattr(usage, "output_tokens", 0) or 0
+                return
+
+            # OpenAI SDK 流式（原有逻辑）
             stream = await provider.client.chat.completions.create(**payload)
             async for chunk in stream:
                 if not chunk.choices:

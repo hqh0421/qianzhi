@@ -140,7 +140,7 @@ export function ChatView({
           ))}
           {generating && (
             generationSteps.length > 0 || generationActivities.length > 0 ? (
-              <LiveGenerationMessage activities={generationActivities} />
+              <LiveGenerationMessage steps={generationSteps} activities={generationActivities} />
             ) : (
               <div className="chatMessage chatMessageAssistant">
                 <div className="chatMessageAssistantText chatTyping">
