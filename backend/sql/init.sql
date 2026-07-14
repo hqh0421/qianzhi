@@ -13,6 +13,99 @@ ALTER ROLE postgres SET timezone TO 'Asia/Shanghai';
 CREATE EXTENSION IF NOT EXISTS vector;
 
 -- =============================================
+-- 用户、工作区与认证
+-- =============================================
+CREATE TABLE IF NOT EXISTS users (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    email           VARCHAR(255) NOT NULL UNIQUE,
+    name            VARCHAR(120) NOT NULL,
+    password_hash   TEXT         NOT NULL,
+    is_active       BOOLEAN      NOT NULL DEFAULT true,
+    is_superuser    BOOLEAN      NOT NULL DEFAULT false,
+    last_login_at   TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_users_email ON users(email);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name            VARCHAR(120) NOT NULL,
+    slug            VARCHAR(80)  NOT NULL UNIQUE,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_workspaces_slug ON workspaces(slug);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id         VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role            VARCHAR(20) NOT NULL DEFAULT 'member',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_member UNIQUE (workspace_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_workspace_members_workspace_id ON workspace_members(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_members_user_id ON workspace_members(user_id);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    id                   VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id              VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash           VARCHAR(64) NOT NULL UNIQUE,
+    expires_at           TIMESTAMPTZ NOT NULL,
+    refresh_token_hash   VARCHAR(64) UNIQUE,
+    refresh_expires_at   TIMESTAMPTZ,
+    revoked_at           TIMESTAMPTZ,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE auth_sessions
+    ADD COLUMN IF NOT EXISTS refresh_token_hash VARCHAR(64),
+    ADD COLUMN IF NOT EXISTS refresh_expires_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_user_id ON auth_sessions(user_id);
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_token_hash ON auth_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires_at ON auth_sessions(expires_at);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_auth_sessions_refresh_token_hash ON auth_sessions(refresh_token_hash);
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_refresh_expires_at ON auth_sessions(refresh_expires_at);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id         VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash      VARCHAR(64) NOT NULL UNIQUE,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    used_at         TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_password_reset_tokens_user_id ON password_reset_tokens(user_id);
+CREATE INDEX IF NOT EXISTS ix_password_reset_tokens_token_hash ON password_reset_tokens(token_hash);
+
+CREATE TABLE IF NOT EXISTS workspace_invitations (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(36)  NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    email           VARCHAR(255) NOT NULL,
+    role            VARCHAR(20)  NOT NULL DEFAULT 'member',
+    token_hash      VARCHAR(64)  NOT NULL UNIQUE,
+    invited_by      VARCHAR(36)  NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at      TIMESTAMPTZ  NOT NULL,
+    accepted_at     TIMESTAMPTZ,
+    revoked_at      TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_workspace_invitations_workspace_id ON workspace_invitations(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_invitations_email ON workspace_invitations(email);
+CREATE INDEX IF NOT EXISTS ix_workspace_invitations_token_hash ON workspace_invitations(token_hash);
+
+INSERT INTO workspaces (id, name, slug)
+VALUES ('default', '默认工作区', 'default')
+ON CONFLICT (id) DO NOTHING;
+
+-- =============================================
 -- 模型配置表
 -- =============================================
 CREATE TABLE IF NOT EXISTS model_configs (
@@ -616,10 +709,93 @@ COMMENT ON TABLE embedding_caches IS '文本嵌入结果缓存，避免重复调
 COMMENT ON TABLE workflow_checkpoints IS 'Copilot 编辑前的工作流快照，用于回滚和审计。';
 COMMENT ON TABLE agent_runtime_states IS '可恢复的智能体运行时状态、步骤与上下文快照。';
 COMMENT ON TABLE workspace_files IS '工作区上传、生成或引用的文件元数据和存储定位信息。';
+COMMENT ON TABLE users IS '用户账号、密码哈希与账号状态。';
+COMMENT ON TABLE workspaces IS '租户工作区及其唯一标识。';
+COMMENT ON TABLE workspace_members IS '用户与工作区的成员关系及角色。';
+COMMENT ON TABLE auth_sessions IS '用户访问令牌、刷新令牌及撤销状态。';
+COMMENT ON TABLE password_reset_tokens IS '密码重置令牌的有效期和使用状态。';
+COMMENT ON TABLE workspace_invitations IS '工作区成员邀请、角色和令牌状态。';
 
 CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_ws_deleted ON workspace_files(workspace_id, deleted_at);
+
+-- 旧版数据库结构兼容；与上面的新库完整建表保持一致。
+ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000;
+ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE model_configs ALTER COLUMN max_tokens SET DEFAULT 12000;
+UPDATE model_configs SET max_tokens = 12000 WHERE max_tokens = 80000;
+
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb;
+ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS hit_results JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS surface VARCHAR(50) NOT NULL DEFAULT 'workflow_copilot';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_id VARCHAR(128) NOT NULL DEFAULT '';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(100);
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id VARCHAR(100);
+ALTER TABLE conversations ALTER COLUMN id TYPE VARCHAR(80);
+ALTER TABLE conversations ALTER COLUMN workflow_id DROP NOT NULL;
+ALTER TABLE conversations ALTER COLUMN workflow_id TYPE VARCHAR(128);
+UPDATE conversations SET scope_id = workflow_id WHERE scope_id = '' AND workflow_id IS NOT NULL;
+ALTER TABLE conversations DROP CONSTRAINT IF EXISTS uq_conversations_workflow_key;
+ALTER TABLE conversations DROP CONSTRAINT IF EXISTS uq_conversations_scope_key;
+ALTER TABLE conversations ADD CONSTRAINT uq_conversations_scope_key UNIQUE (surface, scope_type, scope_id, key);
+CREATE INDEX IF NOT EXISTS idx_conversations_surface_scope ON conversations(surface, scope_type, scope_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_workspace_id ON conversations(workspace_id);
+
+ALTER TABLE conversation_messages ADD COLUMN IF NOT EXISTS surface VARCHAR(50) NOT NULL DEFAULT 'workflow_copilot';
+ALTER TABLE conversation_messages ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow';
+ALTER TABLE conversation_messages ADD COLUMN IF NOT EXISTS scope_id VARCHAR(128) NOT NULL DEFAULT '';
+ALTER TABLE conversation_messages ALTER COLUMN id TYPE VARCHAR(80);
+ALTER TABLE conversation_messages ALTER COLUMN conversation_id TYPE VARCHAR(80);
+ALTER TABLE conversation_messages ALTER COLUMN workflow_id DROP NOT NULL;
+ALTER TABLE conversation_messages ALTER COLUMN workflow_id TYPE VARCHAR(128);
+UPDATE conversation_messages SET scope_id = workflow_id WHERE scope_id = '' AND workflow_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_surface_scope ON conversation_messages(surface, scope_type, scope_id);
+
+-- 将旧的单工作区数据幂等绑定到默认工作区。
+DO $$
+DECLARE
+    binding RECORD;
+BEGIN
+    FOR binding IN
+        SELECT * FROM (VALUES
+            ('workflows', 'tenant_id'),
+            ('workflow_runs', 'tenant_id'),
+            ('model_configs', 'tenant_id'),
+            ('knowledge_bases', 'workspace_id'),
+            ('knowledge_documents', 'workspace_id'),
+            ('document_segments', 'workspace_id'),
+            ('knowledge_process_rules', 'workspace_id'),
+            ('knowledge_queries', 'workspace_id'),
+            ('workspace_files', 'workspace_id'),
+            ('workspace_skills', 'workspace_id'),
+            ('workspace_mcp_servers', 'workspace_id'),
+            ('workspace_mcp_tools', 'workspace_id'),
+            ('conversations', 'workspace_id')
+        ) AS bindings(table_name, column_name)
+    LOOP
+        IF EXISTS (
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = binding.table_name
+              AND column_name = binding.column_name
+        ) THEN
+            EXECUTE format(
+                'UPDATE %I SET %I = %L WHERE %I IS NULL OR %I = %L',
+                binding.table_name,
+                binding.column_name,
+                'default',
+                binding.column_name,
+                binding.column_name,
+                ''
+            );
+        END IF;
+    END LOOP;
+END $$;
 
 -- =============================================
 -- 完成

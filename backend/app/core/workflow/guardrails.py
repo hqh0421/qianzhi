@@ -17,7 +17,11 @@ class WorkflowGateError(ValueError):
         self.report = report or {}
 
 
-def validate_workflow_for_persistence(workflow: dict[str, Any]) -> dict[str, Any]:
+def validate_workflow_for_persistence(
+    workflow: dict[str, Any],
+    *,
+    reject_lint: bool = True,
+) -> dict[str, Any]:
     """Validate graph invariants before any workflow state is persisted."""
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
@@ -37,7 +41,7 @@ def validate_workflow_for_persistence(workflow: dict[str, Any]) -> dict[str, Any
 
     lint = lint_workflow(workflow)
     report["lint"] = lint
-    if lint.get("hasIssues"):
+    if reject_lint and lint.get("hasIssues"):
         raise WorkflowGateError("工作流 lint 校验失败：" + _format_lint_errors(lint), report)
 
     return report

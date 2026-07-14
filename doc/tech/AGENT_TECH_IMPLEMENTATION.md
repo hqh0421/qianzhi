@@ -150,7 +150,7 @@ flowchart LR
 | knowledge 子智能体 | `backend/app/core/agent/agents/knowledge_agent.py` | 知识库任务封装 |
 | 工具注册中心 | `backend/app/core/agent/tools/registry.py` | schema、执行、结果协议、参数防御 |
 | workflow 查询工具 | `backend/app/core/agent/tools/workflow.py` | get/list/search/schema/run options/upstream refs |
-| workflow 编辑工具 | `backend/app/core/agent/tools/edit_workflow/` | 批量 operation 引擎：add/edit/delete/connect/disconnect/validate/insert/extract、Sim 出边连线、延迟连线与 lint |
+| workflow 编辑工具 | `backend/app/core/agent/tools/edit_workflow/` | 批量 operation 引擎：add/edit/delete/insert/extract + params.connections；代码自动建边、校验、恢复挂起边、lint、targeted autolayout 与持久化 |
 | Copilot payload | `backend/app/core/agent/copilot_payload.py` | workflow 专用 system prompt / user message / tool schema |
 | Copilot 服务编排 | `backend/app/services/copilot_service.py` | 历史消息、runtime 调用、监督重试、落消息 |
 | 工作流流式入口 | `backend/app/api/v1/workflow_generate_stream.py` | SSE 包装、活动事件转发 |

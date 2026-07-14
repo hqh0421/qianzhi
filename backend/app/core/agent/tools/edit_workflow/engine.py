@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.core.workflow import WorkflowValidationError
+from app.core.workflow.autolayout import apply_targeted_autolayout
 from app.libs.logging import get_logger
 
 from .builders import _add_connections_as_edges, _create_validated_edge
@@ -14,13 +15,10 @@ from .helpers import _find_node, _validate_workflow_definition
 from .lint import _lint_workflow, _workflow_diff
 from .operations import (
     _handle_add,
-    _handle_connect,
     _handle_delete,
-    _handle_disconnect,
     _handle_edit,
     _handle_extract_from_subflow,
     _handle_insert_into_subflow,
-    _handle_validate,
 )
 from .validation import _validate_operations_before_apply
 
@@ -31,27 +29,21 @@ logger = get_logger("agent.tools.edit_workflow.engine")
 
 OPERATION_HANDLERS: dict[str, Callable] = {
     "delete": _handle_delete,
-    "connect": _handle_connect,
-    "disconnect": _handle_disconnect,
     "add": _handle_add,
     "edit": _handle_edit,
-    "validate": _handle_validate,
     "insert_into_subflow": _handle_insert_into_subflow,
     "extract_from_subflow": _handle_extract_from_subflow,
 }
 
 
 def _order_operations(operations: list) -> list:
-    """操作排序：delete → disconnect → extract → add → edit → connect → validate → insert（对齐 Sim orderOperations）。"""
+    """操作排序：delete → extract → add → edit → insert（对齐 Sim 工具协议）。"""
     deletes = [op for op in operations if op.operation_type == "delete"]
-    disconnects = [op for op in operations if op.operation_type == "disconnect"]
     extracts = [op for op in operations if op.operation_type == "extract_from_subflow"]
     adds = [op for op in operations if op.operation_type == "add"]
     edits = [op for op in operations if op.operation_type == "edit"]
-    connects = [op for op in operations if op.operation_type == "connect"]
-    validates = [op for op in operations if op.operation_type == "validate"]
     inserts = [op for op in operations if op.operation_type == "insert_into_subflow"]
-    return deletes + disconnects + extracts + adds + edits + connects + validates + inserts
+    return deletes + extracts + adds + edits + inserts
 
 
 # ── Pending Connections（对齐 Sim engine.ts resolvePendingConnections）──
@@ -154,7 +146,7 @@ def _apply_operations(
     # Pass 3：resolve pending connections（对齐 Sim resolvePendingConnections）
     _resolve_pending_connections(workflow, ctx["skipped_items"])
 
-    # Pass 4：DAG 校验（软警告：记录错误但不阻断，让 LLM 在下一步自我修正）
+    # Pass 4：DAG/schema 校验由代码固定执行，不向模型暴露 validate 操作
     try:
         _validate_workflow_definition(workflow)
     except WorkflowValidationError as exc:
@@ -164,7 +156,10 @@ def _apply_operations(
             "error": str(exc),
         })
 
-    # Pass 5：Lint
+    # Pass 5：保存前 targeted autolayout（对齐 Sim edit_workflow 保存链路）
+    workflow = apply_targeted_autolayout(before, workflow)
+
+    # Pass 6：Lint
     lint = _lint_workflow(workflow)
 
     diff = _workflow_diff(before, workflow)

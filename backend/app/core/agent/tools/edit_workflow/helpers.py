@@ -26,9 +26,10 @@ async def _load_workflow(session: AsyncSession | None, workflow_id: str) -> dict
 
 
 async def _persist_workflow(session: AsyncSession | None, workflow: dict[str, Any]) -> dict[str, Any]:
-    """保存工作流（不触发 autolayout，autolayout 在最终保存前统一执行）。"""
+    """保存已完成校验和 targeted autolayout 的工具中间态。"""
     if session:
-        return await workflow_service.save_workflow_db(session, workflow)
+        # 与 Sim 一致：DAG/schema 是硬门禁；lint 是诊断，可跨 edit 批次修复。
+        return await workflow_service.save_workflow_db(session, workflow, reject_lint=False)
     return workflow_service.save_workflow(workflow)
 
 

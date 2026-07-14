@@ -30,11 +30,15 @@ from app.core.agent.subagent_tooling import (
     search_subagent_tools,
 )
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry, _strip_unknown_fields
+from app.core.nodes import create_default_node_registry
+from app.core.workflow.lint import lint_workflow
+from app.core.workflow.planner import GraphPlanner, WorkflowValidationError
 from pydantic import Field
 
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.model import BaseSchema
+from app.services import workflow_service
 
 logger = get_logger("agent.subagent")
 
@@ -144,10 +148,12 @@ async def run_subagent(
     progress_callback: ProgressCallback | None = None,
     abort_signal: AbortSignal | None = None,
     max_steps_override: int | None = None,
+    dry_run: bool = False,
 ) -> SubAgentResult:
     """运行子智能体：独立 LLM 调用循环 + 工具执行。
 
-    max_steps_override: 如果提供，覆盖 definition.max_steps（上限 30）
+    max_steps_override: 如果提供，覆盖 definition.max_steps（上限 50）
+    dry_run: 继承主 Agent 的预览模式；工作流编辑工具在该模式下禁止落库
     """
     span_id = f"sub-{uuid.uuid4().hex[:12]}"
     span_start = time.time()
@@ -156,12 +162,13 @@ async def run_subagent(
     effective_max_steps = max_steps_override if max_steps_override else definition.max_steps
 
     logger.info(
-        "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d",
+        "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d dryRun=%s",
         span_id,
         definition.name,
         safe_log_preview(task, 200),
         definition.tools,
         effective_max_steps,
+        dry_run,
     )
     await _emit_progress(progress_callback, {
         "type": "subagent_started",
@@ -276,6 +283,11 @@ async def run_subagent(
                 arguments = tc["arguments"]
                 if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
                     arguments["workflowId"] = workflow_id
+                # dryRun 是运行时安全上下文，不能依赖子智能体模型自行填写。
+                # 主 Agent 处于预览模式时，所有子智能体 edit_workflow 调用
+                # 都必须被强制覆盖，防止生成预览的同时提前修改数据库。
+                if dry_run and tool_name == "edit_workflow":
+                    arguments["dryRun"] = True
 
                 tool_start = time.time()
                 await _emit_progress(progress_callback, {
@@ -452,9 +464,13 @@ async def run_subagent(
     )
 
     # ── 自动 validate：workflow 子智能体完成 edit 后校验 DAG ─────
-    if definition.name == "workflow" and not aborted and "edit_workflow" in definition.tools:
+    edited_workflow = any(call.get("name") == "edit_workflow" for call in all_tool_calls)
+    if definition.name == "workflow" and not aborted and edited_workflow:
         validation_result = await _auto_validate_workflow(
-            tool_registry, workflow_id, session,
+            workflow_id,
+            session,
+            dry_run=dry_run,
+            tool_calls=all_tool_calls,
         )
         if validation_result:
             execution_report["dagValidation"] = validation_result
@@ -640,31 +656,38 @@ def _build_continuation_hint(report: dict[str, Any], max_steps: int) -> str:
 
 
 async def _auto_validate_workflow(
-    tool_registry: AgentToolRegistry,
     workflow_id: str | None,
     session: AsyncSession | None,
+    *,
+    dry_run: bool = False,
+    tool_calls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """自动调用 edit_workflow 的 validate 操作校验 DAG。
+    """只读校验 workflow 子智能体产出的 DAG。
 
-    只在 workflow 子智能体完成编辑后调用，结果合并到执行报告中。
+    dry-run 时校验工具返回的预览快照；实际编辑时重新读取已持久化状态。
+    校验不能再次调用 edit_workflow，否则会制造第二次编辑工具事件，并在
+    非 dry-run 模式下触发一次无意义的工作流重写。
     """
     if not workflow_id:
         return None
 
     try:
-        result = await tool_registry.execute("edit_workflow", {
-            "workflowId": workflow_id,
-            "operations": [{"operation_type": "validate", "block_id": "validate"}],
-        }, session=session)
-        data = result.data or {}
-        dag_errors = data.get("dagValidationErrors", [])
-        lint = data.get("lint", {})
+        workflow = _latest_workflow_preview(tool_calls or []) if dry_run else None
+        if workflow is None and session is not None:
+            workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        if not workflow:
+            return {"ok": False, "issues": ["无法读取待校验的工作流快照"], "lint": {}}
+
         issues: list[str] = []
-        for err in dag_errors:
-            if isinstance(err, dict):
-                issues.append(err.get("error", str(err)))
-            else:
-                issues.append(str(err))
+        try:
+            GraphPlanner(create_default_node_registry()).build_plan(
+                workflow.get("nodes", []),
+                workflow.get("edges", []),
+            )
+        except WorkflowValidationError as exc:
+            issues.append(str(exc))
+
+        lint = lint_workflow(workflow)
         if lint.get("hasIssues"):
             for key in ("orphanBlocks", "deadEndBlocks", "danglingEdges", "invalidReferences"):
                 items = lint.get(key, [])
@@ -675,13 +698,28 @@ async def _auto_validate_workflow(
                     )
                     issues.append(f"lint.{key}: {names}")
         return {
-            "ok": result.ok and not dag_errors and not lint.get("hasIssues"),
+            "ok": not issues and not lint.get("hasIssues"),
             "issues": issues,
             "lint": lint,
         }
     except Exception as exc:
         logger.warning("Auto-validate failed: %s", exc)
-        return {"ok": False, "issues": [f"validate 调用失败: {exc}"], "lint": {}}
+        return {"ok": False, "issues": [f"自动校验失败: {exc}"], "lint": {}}
+
+
+def _latest_workflow_preview(tool_calls: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the newest dry-run workflow snapshot emitted by edit_workflow."""
+
+    for call in reversed(tool_calls):
+        if call.get("name") != "edit_workflow":
+            continue
+        result = call.get("result")
+        if not isinstance(result, dict):
+            continue
+        data = result.get("data")
+        if isinstance(data, dict) and isinstance(data.get("workflowPreview"), dict):
+            return data["workflowPreview"]
+    return None
 
 
 def _build_subagent_tools(

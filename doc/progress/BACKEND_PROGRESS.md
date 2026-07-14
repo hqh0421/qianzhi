@@ -188,17 +188,20 @@
 #### Workflow Copilot 生成可靠性补充
 
 - **Sim 出边语义对齐**：`edit_workflow` 的 `connections` 统一表示当前节点的出边；`{"source": ["target"]}` 生成 `current(source) -> target`，不再按旧的入边语义解释。
+- **稳定 operation 协议（2026-07-14）**：模型侧 operation 收敛为 `add/edit/delete/insert_into_subflow/extract_from_subflow`，删除额外的 `connect/disconnect/validate`；业务拓扑只能通过 `add/edit.params.connections` 声明。
+- **固定引擎闭环（2026-07-14）**：connections 建边、handle/schema 校验、deferred/pending 恢复、DAG 校验、lint、targeted autolayout 和持久化全部由代码执行。dry-run 与正式保存共用同一逻辑，Copilot 外层不再二次全图布局。
 - **连线与字段防御**：add/edit 的连线延迟处理，缺失目标记录为 `pendingConnections` 并在后续操作解析；节点 config、条件/路由出口及 target handle 均按节点 schema 校验，错误以 skipped/validation diagnostics 回传。
 - **诊断不终止 ReAct**：lint、DAG、冲突和 skipped items 作为 `edit_workflow` Observation 返回，工具调用保持成功语义并持久化可应用变更；`workflow` 子智能体不会把 `edit_workflow` 诊断写入 `all_errors`，模型可据此继续调用工具修复。
 - **前端预保存不再阻断生成**：生成前保存仅用于把未保存画布同步给服务端；保存 400 或网络错误会被静默吞掉并继续发起生成，手动保存仍展示后端原始错误。前端也不会在保存失败时污染本地 workflow 状态。
 - **P0 基线保护**：`workflow_generate_stream.py` 在有 `workflowId` 时直接读取已有 workflow，禁止先创建并保存空白图覆盖节点/边；新增 `/workflows/{workflow_id}/copilot/edit/stream` 作为正式编辑 SSE 入口。
 - **P1 生成策略透传**：纯生成链路不再固定 `apply=True/maxSteps=8`，改为透传 `WorkflowGenerateRequest.apply/dryRun/maxSteps`。dryRun 返回 preview workflow 与凭证，不执行最终保存、命名改写或数据库状态回读。
 - **预览恢复兜底**：预览快照同时写入 assistant conversation metadata；内存 TTL preview 丢失时可恢复确认。既有 preview 通过会话签发记录、base hash 与结构门禁验证后可从前端副本恢复一次。
-- **表级数据库说明**：`backend/sql/init.sql` 与 `backend/sql/migrate_missing_columns.sql` 为当前 25 张业务表补充 `COMMENT ON TABLE`；本轮未连接或执行用户现有数据库。
+- **表级数据库说明**：`backend/sql/init.sql` 为当前业务表补充 `COMMENT ON TABLE`，并统一承担新库初始化与旧库幂等补列。
 
 #### Workflow Copilot 预览/确认链路
 
 - **dryRun 请求链路**：`WorkflowGenerateRequest` 支持 `apply` 与 `dryRun`，流式工作流编辑会把这两个参数透传到 `workflow_copilot` branch。
+- **dryRun 子智能体继承修复（2026-07-14）**：主 Agent 委派 workflow 子智能体时显式传递预览模式；子智能体执行 `edit_workflow` 前强制注入 `dryRun=true`，避免预览生成阶段提前落库并导致确认时基线哈希冲突。
 - **预览结果回传**：`edit_workflow` 工具在 `dryRun=true` 时不会持久化 workflow，但会在工具结果里返回 `workflowPreview`；`copilot_service` 会从 tool calls 中提取该预览并返回给前端。
 - **服务端预览态**：`workflow_preview_service.py` 新增内存 TTL preview store，dryRun 成功后生成 `workflowPreviewId`，记录 `workflowId/conversationId/baseHash/workflowDiff/toolCalls/expiresAt`。
 - **确认/取消接口**：新增 `/workflows/{workflow_id}/copilot/preview/confirm` 与 `/workflows/{workflow_id}/copilot/preview/cancel`；确认时校验 preview 归属、会话归属、基线 workflow hash，避免多端编辑覆盖后仍应用旧预览。
@@ -354,10 +357,8 @@
 #### edit_workflow 工具拆分 + Sim 对齐
 
 - **edit_workflow 拆分为 9 个子模块**：原 1796 行单文件拆分为 `schemas.py`、`helpers.py`、`builders.py`、`operations.py`、`engine.py`、`validation.py`、`lint.py`、`executor.py`、`__init__.py`，平均每个 ~182 行
-- **新增 connect 操作**：显式创建边，params: `{source, target, sourceHandle, targetHandle}`
-- **新增 disconnect 操作**：显式删除边，params: `{source, target, sourceHandle?}`
-- **新增 validate 操作**：DAG 校验不修改工作流，结果记录到 validation_errors
-- 操作排序更新：`delete → disconnect → extract → add → edit → connect → validate → insert`
+- **历史实现已废弃**：曾增加独立 `connect/disconnect/validate` 操作；2026-07-14 起全部从模型协议和引擎 handler 删除，连线统一使用 `params.connections`，校验固定自动执行。
+- 当前操作排序：`delete → extract → add → edit → insert`
 
 #### 条件分支 ELSE 连线修复
 
@@ -368,7 +369,7 @@
 #### Agent 子智能体增强
 
 - **结构化执行报告**：子智能体返回 `executionReport`，包含 successes/failures/skipped/workflowState，供主智能体精确续传
-- **自动 DAG 校验**：workflow 子智能体结束后自动调用 `edit_workflow` 的 `validate` 操作，把 DAG 问题写入 `dagIssues`
+- **自动 DAG 校验**：workflow 子智能体结束后只读运行 `GraphPlanner + lint`，不会再次调用 `edit_workflow`。
 - **精确续传提示**：主智能体收到结构化报告后输出详细的续传指令（已完成操作、失败操作、当前状态、下一步建议）
 - **查询类工具错误不致命**：`get_block_type_metadata`、`search_nodes` 等查询工具的 `ok=False` 不记入 `all_errors`，避免 LLM 自愈成功但仍返回 `ok=False`
 
@@ -701,7 +702,7 @@
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
 | NodeRegistry 生成 LLM schema | 已完成 | P0 | `build_exposed_node_catalog()` + `get_block_type_metadata` 动态输出节点目录与 schema |
-| edit_workflow 协议 | ✅ 已完成基线 | P0 | 已支持 add/edit/delete/connect/disconnect/validate/insert/extract、deferred/pending connections 与 Sim 出边语义；仍需持续做端到端场景回归 |
+| edit_workflow 协议 | ✅ 已完成基线 | P0 | 模型仅使用 add/edit/delete/insert/extract 和 params.connections；代码自动完成建边、校验、pending 恢复、lint、targeted autolayout 与持久化 |
 | 变更预览/确认 | 部分完成 | P0 | 已有 dryRun preview、confirm/cancel 与 checkpoint；待补策略开关、持久化和审计 |
 | Copilot 消息持久化 | 部分完成 | P0 | messages 已支持读取/写入与前端回放，待补 summary、checkpoint、memory 压缩 |
 | “新对话”会话/消息模型 | ✅ 已完成 | P0 | `conversations` / `conversation_messages` 已通过 repository 自建表并提供 API |
@@ -892,7 +893,7 @@
 | 监督与自动重试 | P0 | 已完成 | 未调用 workflow / edit_workflow 或无 diff 时自动 retry 1 次 |
 | 变更预览/确认 | P0 | 部分完成 | 已支持 `apply=false` / dryRun、确认/取消；待补人工审核策略与持久化 |
 | checkpoint / summary / memory 压缩 | P0 | 部分完成 | checkpoint 已实现；继续验证长会话压缩和恢复 |
-| edit_workflow 显式 connect/disconnect/validate | P0 | 已完成 | 已对齐 Sim 操作协议和出边连接语义 |
+| edit_workflow 稳定协议 | P0 | 已完成 | 已删除模型侧 connect/disconnect/validate，统一使用 params.connections，固定引擎闭环不可回退 |
 
 ---
 
@@ -944,7 +945,7 @@
 1. **P0-1 文档和编码修复** — 修复乱码文档和 Copilot 中文字符串。
 2. **P0-2 Copilot 会话上下文闭环** — 按 workflowId 加载历史消息并注入 AgentRuntime。
 3. **P0-3 LLM Tool Planner** — 模型基于工具 schema 输出 toolCalls，规则 planner 仅兜底。
-4. **P0-4 Sim 风格 `edit_workflow` 工具** — add/edit/delete/connect/disconnect/update/validate operations。
+4. **P0-4 Sim 风格 `edit_workflow` 工具** — add/edit/delete/insert/extract + params.connections；校验、布局和持久化由代码自动执行。
 5. **P0-5 Workflow Lint 与可用性兜底** — 保存前校验并返回用户可读错误。
 6. **P0-6 变更预览与确认** — `apply=false` dryRun，确认后 apply。
 
@@ -971,7 +972,7 @@
 | 运行记录 | Dify workflow/node execution persistence | 已写 run/step | 缺运行中事件和前端绑定 |
 | 节点定义源 | Sim block registry | 前后端各自定义 | 需要统一 NodeRegistry/schema |
 | 工具集成 | n8n 大量 nodes / Sim tools | 只有模拟 handler | 真实工具和 credentials 待补 |
-| Copilot | Sim edit_workflow + stream | 已有生成/编辑 SSE、主从子智能体、会话历史注入、监督重试、dryRun/confirm、checkpoint 与显式 connect/disconnect/validate | 重点补生成失败 E2E、审核策略持久化、长会话治理与审计 |
+| Copilot | Sim edit_workflow + stream | 已有生成/编辑 SSE、主从子智能体、会话历史注入、监督重试、dryRun/confirm、checkpoint 与 params.connections 固定编辑闭环 | 重点补生成失败 E2E、审核策略持久化、长会话治理与审计 |
 | 高可用 | Dify Celery / n8n queue mode | 同步执行 | 需要 worker 和队列 |
 | 认证租户 | Dify workspace/tenant | 无 | 登录和隔离未开始 |
 

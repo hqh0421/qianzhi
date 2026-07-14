@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 import hashlib
 from contextvars import ContextVar
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,62 @@ from app.services import identity_service
 
 router = APIRouter()
 _workspace_id: ContextVar[str] = ContextVar("workspace_id", default="default")
+ACCESS_COOKIE = "qianzhi_access_token"
+REFRESH_COOKIE = "qianzhi_refresh_token"
+WORKSPACE_COOKIE = "qianzhi_workspace_id"
+
+
+def _cookie_secure() -> bool:
+    return settings.app_env.lower() in {"production", "prod"}
+
+
+def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None = None) -> None:
+    response.set_cookie(
+        ACCESS_COOKIE,
+        auth["access_token"],
+        max_age=settings.auth_session_hours * 60 * 60,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+    if workspace_id:
+        response.set_cookie(
+            WORKSPACE_COOKIE,
+            workspace_id,
+            max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
+            httponly=True,
+            secure=_cookie_secure(),
+            samesite="lax",
+            path="/",
+        )
+    response.set_cookie(
+        REFRESH_COOKIE,
+        auth["refresh_token"],
+        max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie(ACCESS_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
+    response.delete_cookie(REFRESH_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
+    response.delete_cookie(WORKSPACE_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
+
+
+def _access_token(authorization: str | None, cookie_token: str | None) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    if cookie_token:
+        return cookie_token
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="缺少登录凭证",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def current_workspace_id() -> str:
@@ -37,17 +93,21 @@ async def get_session():
         await session.close()
 
 
-async def current_user(authorization: str | None = Header(None), session: AsyncSession = Depends(get_session)) -> User:
+async def current_user(
+    authorization: str | None = Header(None),
+    access_cookie: str | None = Cookie(None, alias=ACCESS_COOKIE),
+    session: AsyncSession = Depends(get_session),
+) -> User:
     if not settings.auth_enabled:
         raise HTTPException(status_code=503, detail="认证功能未启用")
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少 Bearer Token", headers={"WWW-Authenticate": "Bearer"})
-    return await identity_service.current_user_from_token(session, authorization[7:].strip())
+    return await identity_service.current_user_from_token(session, _access_token(authorization, access_cookie))
 
 
 async def current_workspace_context(
     x_workspace_id: str | None = Header(None, alias="X-Workspace-ID"),
+    workspace_cookie: str | None = Cookie(None, alias=WORKSPACE_COOKIE),
     authorization: str | None = Header(None),
+    access_cookie: str | None = Cookie(None, alias=ACCESS_COOKIE),
     session: AsyncSession = Depends(get_session),
 ) -> WorkspaceContext:
     """Never trust a client workspace id until it is checked against membership.
@@ -59,10 +119,8 @@ async def current_workspace_context(
     if not settings.auth_enabled:
         _workspace_id.set("default")
         return WorkspaceContext("default", None)
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="缺少 Bearer Token", headers={"WWW-Authenticate": "Bearer"})
-    user = await identity_service.current_user_from_token(session, authorization[7:].strip())
-    workspace_id = (x_workspace_id or "").strip()
+    user = await identity_service.current_user_from_token(session, _access_token(authorization, access_cookie))
+    workspace_id = (x_workspace_id or workspace_cookie or "").strip()
     if not workspace_id:
         raise HTTPException(status_code=400, detail="缺少 X-Workspace-ID")
     member = await identity_service.require_member(session, user.id, workspace_id)
@@ -78,28 +136,46 @@ async def require_workspace_editor(context: WorkspaceContext = Depends(current_w
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
-async def register(body: RegisterRequest, session: AsyncSession = Depends(get_session)):
+async def register(body: RegisterRequest, response: Response, session: AsyncSession = Depends(get_session)):
     if not settings.auth_allow_registration:
         raise HTTPException(status_code=403, detail="当前环境不允许注册")
     user, _ = await identity_service.register(session, **body.model_dump())
     auth = await identity_service.issue_session(session, user)
     await session.commit()
-    return {**auth, "user": identity_service.user_response(user), "workspaces": await identity_service.list_workspaces(session, user.id)}
+    user_workspaces = await identity_service.list_workspaces(session, user.id)
+    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None)
+    return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(body: LoginRequest, session: AsyncSession = Depends(get_session)):
+async def login(body: LoginRequest, response: Response, session: AsyncSession = Depends(get_session)):
     user = await identity_service.authenticate(session, body.email, body.password)
     auth = await identity_service.issue_session(session, user)
     await session.commit()
-    return {**auth, "user": identity_service.user_response(user), "workspaces": await identity_service.list_workspaces(session, user.id)}
+    user_workspaces = await identity_service.list_workspaces(session, user.id)
+    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None)
+    return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
 
 
 @router.post("/refresh", response_model=AuthResponse)
-async def refresh(body: RefreshTokenRequest, session: AsyncSession = Depends(get_session)):
-    user, auth = await identity_service.rotate_refresh_token(session, body.refresh_token)
+async def refresh(
+    response: Response,
+    body: RefreshTokenRequest | None = None,
+    refresh_cookie: str | None = Cookie(None, alias=REFRESH_COOKIE),
+    workspace_cookie: str | None = Cookie(None, alias=WORKSPACE_COOKIE),
+    session: AsyncSession = Depends(get_session),
+):
+    refresh_token = body.refresh_token if body else refresh_cookie
+    if not refresh_token:
+        _clear_auth_cookies(response)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期")
+    user, auth = await identity_service.rotate_refresh_token(session, refresh_token)
     await session.commit()
-    return {**auth, "user": identity_service.user_response(user), "workspaces": await identity_service.list_workspaces(session, user.id)}
+    user_workspaces = await identity_service.list_workspaces(session, user.id)
+    workspace_ids = {workspace["id"] for workspace in user_workspaces}
+    selected_workspace = workspace_cookie if workspace_cookie in workspace_ids else (user_workspaces[0]["id"] if user_workspaces else None)
+    _set_auth_cookies(response, auth, selected_workspace)
+    return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
 
 
 @router.post("/password/forgot", status_code=202)
@@ -119,12 +195,19 @@ async def reset_password(body: ResetPasswordRequest, session: AsyncSession = Dep
 
 
 @router.post("/logout", status_code=204)
-async def logout(authorization: str | None = Header(None), session: AsyncSession = Depends(get_session)):
-    if authorization and authorization.lower().startswith("bearer "):
-        row = await session.scalar(select(AuthSession).where(AuthSession.token_hash == hashlib.sha256(authorization[7:].strip().encode()).hexdigest()))
+async def logout(
+    response: Response,
+    authorization: str | None = Header(None),
+    access_cookie: str | None = Cookie(None, alias=ACCESS_COOKIE),
+    session: AsyncSession = Depends(get_session),
+):
+    token = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else access_cookie
+    if token:
+        row = await session.scalar(select(AuthSession).where(AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest()))
         if row:
             row.revoked_at = datetime.now(UTC)
             await session.commit()
+    _clear_auth_cookies(response)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -136,14 +219,15 @@ async def me(user: User = Depends(current_user)):
 async def change_password(
     body: ChangePasswordRequest,
     authorization: str | None = Header(None),
+    access_cookie: str | None = Cookie(None, alias=ACCESS_COOKIE),
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ):
     if not identity_service.verify_password(body.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="当前密码错误")
     user.password_hash = identity_service._password_hash(body.new_password)
-    if authorization and authorization.lower().startswith("bearer "):
-        await identity_service.revoke_other_sessions(session, user.id, authorization[7:].strip())
+    current_token = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else (access_cookie or "")
+    await identity_service.revoke_other_sessions(session, user.id, current_token)
     await session.commit()
 
 
@@ -168,11 +252,20 @@ async def workspaces(user: User = Depends(current_user), session: AsyncSession =
 
 
 @router.post("/switch-workspace", response_model=WorkspaceResponse)
-async def switch_workspace(workspace_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def switch_workspace(workspace_id: str, response: Response, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     member = await identity_service.require_member(session, user.id, workspace_id)
     workspace = await session.get(Workspace, workspace_id)
     if not workspace:
         raise HTTPException(status_code=404, detail="工作区不存在")
+    response.set_cookie(
+        WORKSPACE_COOKIE,
+        workspace.id,
+        max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
     return {"id": workspace.id, "name": workspace.name, "slug": workspace.slug, "role": member.role}
 
 

@@ -73,9 +73,14 @@ export function useGenerateStream() {
       }
       const response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
+        },
         body: JSON.stringify(requestPayload),
         signal: abortController.signal,
+        credentials: 'include',
       })
       if (!response.ok) throw new Error(`请求失败 (${response.status})`)
       if (!response.body) throw new Error('无响应体')

@@ -336,19 +336,21 @@ core/agent/
 - 提供单工具批量编辑工作流能力，是当前 Copilot 真正落图的核心工具。
 
 当前已实现能力：
-- `add / edit / delete / connect / disconnect / validate / insert / extract` 操作
-- delete → disconnect → extract → add → edit → connect → validate → insert 排序
+- 模型 operation 仅允许 `add / edit / delete / insert / extract`
+- 业务拓扑仅通过 `add/edit.params.connections` 声明
+- delete → extract → add → edit → insert 排序
 - deferred connections
 - pending connections
-- DAG 校验
+- DAG/schema 固定校验
 - lint 与 skipped items
 - 非标 LLM 参数格式兼容
-- 工作流保存前自动 autolayout
+- 工作流保存前自动 targeted autolayout
 - `connections` 按 Sim 出边语义：当前节点出口指向下游节点
 - config、source handle、target handle 先按节点 schema 校验
+- 建边、挂起边恢复、校验、lint、布局和单次持久化全部由代码执行
 
 当前边界：
-- 已有 `connect / disconnect / validate` 和 dryRun preview/confirm 基线；人工审核策略、预览持久化与审计仍待补齐。
+- 不得重新向模型暴露 `connect / disconnect / validate`；dryRun 与正式编辑共用同一条确定性编辑链路，仅持久化行为不同。
 
 ### 4.5 `app/core/model/`
 

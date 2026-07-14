@@ -1,4 +1,4 @@
-"""操作处理器（对齐 Sim operations.ts）+ connect/disconnect/validate。"""
+"""操作处理器（对齐 Sim operations.ts）。"""
 
 from __future__ import annotations
 
@@ -8,12 +8,10 @@ from app.libs.logging import get_logger
 
 from .builders import (
     _create_block_from_params,
-    _create_validated_edge,
     _normalize_condition_config,
     _normalize_start_variables_config,
-    _resolve_source_handle,
 )
-from .helpers import _find_node, _log_skipped, _validate_workflow_definition
+from .helpers import _find_node, _log_skipped
 from .validation import validate_inputs_for_block
 
 logger = get_logger("agent.tools.edit_workflow.operations")
@@ -71,8 +69,6 @@ def _handle_edit(
         node["type"] = params["type"]
     if "description" in params:
         node["description"] = params["description"]
-    if "position" in params:
-        node["position"] = params["position"]
     if "enabled" in params:
         node["enabled"] = params["enabled"]
 
@@ -146,130 +142,6 @@ def _handle_delete(
         e for e in workflow.get("edges", [])
         if e.get("source") != node_id and e.get("target") != node_id
     ]
-
-
-# ── Connect 操作（对齐 Sim connect operation）──────────────────
-
-
-def _handle_connect(
-    workflow: dict[str, Any],
-    op,
-    ctx: dict[str, Any],
-) -> None:
-    """显式创建一条边（对齐 Sim connect operation）。
-
-    params:
-    - source: str - 源节点 ID
-    - target: str - 目标节点 ID
-    - sourceHandle: str - 源节点出口 handle（默认 "source"）
-    - targetHandle: str - 目标节点入口 handle（默认 "target"）
-    """
-    params = op.params or {}
-    skipped = ctx["skipped_items"]
-
-    source_id = params.get("source") or params.get("sourceNodeId")
-    target_id = params.get("target") or params.get("targetNodeId")
-
-    if not source_id or not target_id:
-        _log_skipped(skipped, {
-            "type": "missing_required_params",
-            "operationType": "connect",
-            "blockId": op.block_id,
-            "reason": "connect operation requires 'source' and 'target' in params",
-        })
-        return
-
-    source_handle = _resolve_source_handle(
-        workflow,
-        source_id,
-        params.get("sourceHandle"),
-    )
-    target_handle = params.get("targetHandle") or "target"
-
-    _create_validated_edge(workflow, source_id, target_id, source_handle, target_handle, skipped)
-    logger.info("connect: %s(%s) -> %s(%s)", source_id, source_handle, target_id, target_handle)
-
-
-# ── Disconnect 操作（对齐 Sim disconnect operation）────────────
-
-
-def _handle_disconnect(
-    workflow: dict[str, Any],
-    op,
-    ctx: dict[str, Any],
-) -> None:
-    """显式删除一条边（对齐 Sim disconnect operation）。
-
-    params:
-    - source: str - 源节点 ID
-    - target: str - 目标节点 ID
-    - sourceHandle: str - 源节点出口 handle（可选，不指定则删除所有匹配的边）
-    """
-    params = op.params or {}
-    skipped = ctx["skipped_items"]
-
-    source_id = params.get("source") or params.get("sourceNodeId")
-    target_id = params.get("target") or params.get("targetNodeId")
-
-    if not source_id or not target_id:
-        _log_skipped(skipped, {
-            "type": "missing_required_params",
-            "operationType": "disconnect",
-            "blockId": op.block_id,
-            "reason": "disconnect operation requires 'source' and 'target' in params",
-        })
-        return
-
-    source_handle = params.get("sourceHandle")
-    before_count = len(workflow.get("edges", []))
-
-    def _matches(edge: dict) -> bool:
-        if edge.get("source") != source_id or edge.get("target") != target_id:
-            return False
-        if source_handle and edge.get("sourceHandle") != source_handle:
-            return False
-        return True
-
-    workflow["edges"] = [e for e in workflow.get("edges", []) if not _matches(e)]
-    removed = before_count - len(workflow["edges"])
-
-    if removed == 0:
-        _log_skipped(skipped, {
-            "type": "edge_not_found",
-            "operationType": "disconnect",
-            "blockId": op.block_id,
-            "reason": f"No edge found from '{source_id}' to '{target_id}'"
-                      + (f" with sourceHandle '{source_handle}'" if source_handle else ""),
-        })
-    else:
-        logger.info("disconnect: removed %d edge(s) from %s to %s", removed, source_id, target_id)
-
-
-# ── Validate 操作（对齐 Sim validate operation）────────────────
-
-
-def _handle_validate(
-    workflow: dict[str, Any],
-    op,
-    ctx: dict[str, Any],
-) -> None:
-    """显式校验工作流（对齐 Sim validate operation）。
-
-    不修改工作流，只运行 DAG 校验并将结果记录到 validation_errors。
-    让 LLM 可以主动触发校验而不编辑。
-    """
-    from app.core.workflow import WorkflowValidationError
-
-    try:
-        _validate_workflow_definition(workflow)
-        logger.info("validate: workflow %s passed validation", workflow.get("id", ""))
-    except WorkflowValidationError as exc:
-        logger.warning("validate: workflow %s failed: %s", workflow.get("id", ""), exc)
-        ctx["validation_errors"].append({
-            "blockId": "",
-            "error": str(exc),
-            "type": "validate_operation",
-        })
 
 
 # ── Subflow 操作 ───────────────────────────────────────────────

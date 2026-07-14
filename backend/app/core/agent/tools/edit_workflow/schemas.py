@@ -39,9 +39,6 @@ class EditWorkflowOperation(BaseModel):
             '  2. condition 节点本身用 connections 声明每个分支连到哪个下游：{"咨询": ["consult_node"]} 或 {"其他": ["fallback_node"]}\n'
             '  3. 每个分支都必须有对应的下游节点连线，否则会产生孤儿节点\n'
             "For delete: omit params entirely (none needed)\n"
-            'For connect: {"source": "sourceNodeId", "target": "targetNodeId", "sourceHandle": "source", "targetHandle": "target"}\n'
-            'For disconnect: {"source": "sourceNodeId", "target": "targetNodeId", "sourceHandle": "source"}\n'
-            'For validate: omit params (validates the entire workflow)\n'
             'For insert_into_subflow: {"nodeIds": ["node1", "node2"], "subflowBlockId": "subflow_block_id"}\n'
             'For extract_from_subflow: {"subflowBlockId": "subflow_block_id"}'
         ),
@@ -51,7 +48,7 @@ class EditWorkflowOperation(BaseModel):
     @classmethod
     def validate_operation_type(cls, v: str) -> str:
         valid_types = {
-            "add", "edit", "delete", "connect", "disconnect", "validate",
+            "add", "edit", "delete",
             "insert_into_subflow", "extract_from_subflow",
         }
         if v not in valid_types:
@@ -97,7 +94,7 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                         "type": "string",
                         "description": "Type of operation to perform",
                         "enum": [
-                            "add", "edit", "delete", "connect", "disconnect", "validate",
+                            "add", "edit", "delete",
                             "insert_into_subflow", "extract_from_subflow",
                         ],
                     },
@@ -115,9 +112,6 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                             '多出口节点请在当前节点上使用 {"true": ["target_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "handle": "target"}]\n'
                             'condition 节点必须使用 config.ifElseConfig，并对齐 Dify IF_ELSE schema：{"_targetBranches":[{"id":"true","name":"IF"},{"id":"false","name":"ELSE"}],"logical_operator":"and","cases":[{"case_id":"true","logical_operator":"and","conditions":[{"id":"condition-1","variable_selector":["start","query"],"comparison_operator":"contains","value":"xxx"}]}]}\n'
                             "For delete: omit params entirely (none needed)\n"
-                            'For connect: {"source": "sourceNodeId", "target": "targetNodeId", "sourceHandle": "source", "targetHandle": "target"} - Create a direct edge between two nodes\n'
-                            'For disconnect: {"source": "sourceNodeId", "target": "targetNodeId", "sourceHandle": "source"} - Remove a specific edge\n'
-                            'For validate: omit params - Run DAG validation and lint check without modifying the workflow\n'
                             'For insert_into_subflow: {"nodeIds": ["node1", "node2"], "subflowBlockId": "subflow_block_id"} - Insert nodes into a subflow block\n'
                             'For extract_from_subflow: {"subflowBlockId": "subflow_block_id"} - Extract all nodes from a subflow block back to the main workflow'
                         ),

@@ -268,4 +268,8 @@ async def auto_checkpoint_before_edit(
     """
     return await create_checkpoint(
         session=session,
-        workflow_id=workflow_id
+        workflow_id=workflow_id,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        label="编辑前自动检查点",
+    )

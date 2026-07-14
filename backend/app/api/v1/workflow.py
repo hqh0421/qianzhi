@@ -266,13 +266,6 @@ async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext =
         )
         await session.commit()
 
-        # 2.5 最终保存前执行一次 autolayout（ELK）
-        from app.core.workflow.autolayout import apply_autolayout_to_workflow
-        updated = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
-        if updated:
-            updated = apply_autolayout_to_workflow(updated)
-            await workflow_service.save_workflow_db(session, updated, tenant_id=current_workspace_id())
-
         # 3. 返回最终工作流
         final_workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         logger.info(
@@ -313,12 +306,7 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
             model_config=config,
         )
         if result.status == "succeeded" and not body.dry_run:
-            # 最终保存前执行一次 autolayout（ELK），保证 LLM 生成的工作流节点位置整洁
-            from app.core.workflow.autolayout import apply_autolayout_to_workflow
-            workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
-            if workflow:
-                workflow = apply_autolayout_to_workflow(workflow)
-                await workflow_service.save_workflow_db(session, workflow, tenant_id=current_workspace_id())
+            # edit_workflow 内部已完成 targeted autolayout 与持久化。
             await session.commit()
         else:
             await session.rollback()

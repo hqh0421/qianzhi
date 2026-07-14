@@ -6,6 +6,18 @@
 
 当前工作流生成正在按 Sim 的工程思路收敛：LLM 负责理解用户意图、选择节点和填写参数；平台代码负责节点注册、结构校验、预览确认、持久化门禁和运行门禁。这样可以减少大模型直接控制拓扑导致的跳线、绕线、无效引用和历史坏图进入执行链路。
 
+## 2026-07-14 edit_workflow 稳定协议（禁止回退）
+
+以下边界是工作流助手的固定架构约束，后续迭代不得重新向模型暴露独立的 `connect`、`disconnect`、`validate` operation：
+
+- 模型只使用 `add`、`edit`、`delete`、`insert_into_subflow`、`extract_from_subflow`；业务拓扑统一通过 `add/edit.params.connections` 描述。
+- `params.connections` 仅是模型提供的业务拓扑声明。边 ID、source/target handle 校验、去重、deferred/pending connections 和跨批次挂起边恢复全部由编辑引擎执行。
+- 每次 `edit_workflow` 固定执行：operation 预校验 → 应用节点操作 → connections 建边 → pending 恢复 → DAG/schema 校验 → targeted autolayout → lint → 单次持久化。
+- DAG/schema 是硬门禁；lint 是代码生成的诊断信息，允许中间编辑态跨批次修复。最终预览确认和普通保存仍使用严格 lint 门禁。
+- dry-run 与正式编辑使用同一套建边、校验、lint 和 targeted autolayout 逻辑；区别仅在于 dry-run 不落库，避免预览和确认结果漂移。
+- targeted autolayout 只移动新增、尺寸变化、变更边源节点及其下游区域，并用未变化的上游边界节点锚定位置。Copilot API 外层不得再次执行全图布局。
+- 前端只负责按照后端返回的 workflow/diff 回放节点和边，不参与 DAG 推导、自动修复或模型校验。
+
 ## 已落地
 
 ### 2026-07-10 Sim 生成链路 P0/P1 对齐
@@ -25,7 +37,7 @@
 - 模板引用支持 `{{node.output.xxx}}` 这类深层字段。
 - 条件/输入选择器类字段支持 `variable_selector`、`variableSelector`、`source_selector`、`sourceSelector`、`input_selector`、`inputSelector` 的上游引用校验。
 - `edit_workflow` 的 `connections` 已按 Sim 出边语义执行：当前节点的 `sourceHandle` 指向下游节点；add/edit 均会延迟解析连线，并在后续节点出现后解析 `pendingConnections`。
-- `edit_workflow` 已支持 `add / edit / delete / connect / disconnect / validate / insert / extract`；输入字段和 source/target handle 会先按节点 schema 校验，非法项作为诊断返回。
+- `edit_workflow` 的模型协议已收敛为 `add / edit / delete / insert / extract + params.connections`；输入字段和 source/target handle 会由代码按节点 schema 校验，非法项作为诊断返回。
 - lint、DAG、跳过项和操作冲突是 ReAct 的可恢复 Observation：工具会保存可应用的变更并以 `ok=true` 返回诊断，workflow 子智能体可继续修复；只有执行异常才是工具失败。
 - 工作流子智能体的 `edit_workflow` Observation 不会写入 `all_errors`，避免模型已收到错误并重试时，控制面仍把整个子任务提前标记失败。
 - 前端在生成前仍会尝试保存当前画布，以便服务端读取最新上下文；该保存已降为静默、非阻塞同步。保存失败会保留真实服务端错误给手动保存，且不会中断生成请求。

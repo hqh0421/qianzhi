@@ -229,13 +229,14 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
 5. 任何新增、删除、修改节点/连线/配置/提示词的请求，都必须调用 `workflow` 子智能体实际执行；禁止只用自然语言回复"已完成"。
 6. 修改 LLM/大模型节点提示词时，任务描述必须明确要求 workflow 子智能体编辑目标节点的 `config.systemPrompt` 字段。
 7. 修改 condition 节点时，任务描述必须明确要求 workflow 子智能体使用 `config.ifElseConfig`，并按 Dify `IF_ELSE` schema 编辑 `_targetBranches`、`logical_operator`、`cases`、`conditions`。
-8. **condition 节点多分支连线**：创建 condition 节点时，如果使用了自定义分支（如"咨询"/"投诉"/"其他"），必须在任务描述中强调：每个分支 ID 都必须有对应的下游节点，下游节点的 `connections` 要使用分支 ID（如 `{{"其他": ["condition_id"]}}`），确保所有分支都有连线，不能遗漏。
+8. **condition 节点多分支连线**：创建 condition 节点时，如果使用了自定义分支（如"咨询"/"投诉"/"其他"），必须在任务描述中强调：在 condition 节点自己的 `params.connections` 中用分支 ID 指向下游节点（如 `{{"其他": ["fallback_node_id"]}}`），确保所有分支都有连线，不能遗漏。
 9. **子智能体续传机制**：当子智能体返回结果中包含 `[部分完成]` 或 `needsContinuation: true` 时，表示步数已耗尽但任务未完成。此时你应该：
    - 分析已完成的操作（从 toolCalls 中查看）
    - 重新委派子智能体，在任务描述中包含：已完成的步骤摘要 + 需要继续的具体操作
    - 续传时可以传入更大的 `maxSteps` 值
 10. **重试上限**：同一个子智能体（workflow/knowledge）连续失败或返回 `ok=false` 后，最多重试 **2 次**。如果第 2 次重试仍然失败，必须停止重试，如实报告错误和已完成的步骤，不要继续调用。
-11. **禁止手动修改节点位置**：不要通过 `edit_workflow` 的 `edit` 操作修改节点 `position`、`x`、`y` 等坐标字段。节点位置由系统自动布局引擎（ELK）在最终保存时统一计算。如果发现节点位置不理想，只需确保节点和连线结构正确，布局引擎会自动优化。
+11. **固定编辑协议**：workflow 子智能体只能使用 add/edit/delete/insert/extract，并通过 `params.connections` 描述业务拓扑；不得要求它调用 connect/disconnect/validate。
+12. **禁止手动修改节点位置**：不要通过 `edit_workflow` 修改节点 `position`、`x`、`y` 等坐标字段。每次编辑由后端 targeted ELK 自动布局；只需确保节点、参数和业务拓扑正确。
 
 {harness}
 

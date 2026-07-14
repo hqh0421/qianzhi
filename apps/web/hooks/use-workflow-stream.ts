@@ -166,9 +166,14 @@ export function useWorkflowStream() {
 
       const response = await fetch(directStreamApiUrl('/workflows/run/stream'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+          ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
+        },
         body: JSON.stringify(body),
         signal: abortController.signal,
+        credentials: 'include',
       })
 
       if (!response.ok) {

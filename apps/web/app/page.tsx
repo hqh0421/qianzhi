@@ -12,6 +12,7 @@ import {
   HelpCircle,
   Home,
   Logs,
+  LogOut,
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
@@ -26,6 +27,7 @@ import { useCanvasStore } from '@/stores/canvas'
 import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
+import { logout } from '@/lib/auth-session'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
 import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
@@ -1302,6 +1304,7 @@ export default function HomePage() {
         <div className="sidebarFooter">
           <button title="帮助中心" type="button"><HelpCircle size={17} /><span>帮助中心</span></button>
           <Link href="/settings/models" title="模型配置"><Settings size={17} /><span>模型配置</span></Link>
+          <button title="退出登录" type="button" onClick={async () => { await logout(); window.location.replace('/login') }}><LogOut size={17} /><span>退出登录</span></button>
         </div>
       </aside>}
 

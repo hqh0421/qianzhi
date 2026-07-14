@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -132,3 +133,105 @@ def apply_autolayout_to_workflow(workflow: dict) -> dict:
         return workflow
     workflow["nodes"] = apply_autolayout(nodes, edges)
     return workflow
+
+
+def get_targeted_layout_impact(before: dict, after: dict) -> dict[str, list[str]]:
+    """Return the graph region affected by an edit, following Sim's targeted-layout boundary."""
+    before_nodes = {str(node.get("id")): node for node in before.get("nodes", []) if node.get("id")}
+    after_nodes = {str(node.get("id")): node for node in after.get("nodes", []) if node.get("id")}
+    before_edges = {_edge_signature(edge) for edge in before.get("edges", [])}
+    after_edges = {_edge_signature(edge) for edge in after.get("edges", [])}
+
+    layout_node_ids = sorted(set(after_nodes) - set(before_nodes))
+    resized_node_ids = sorted(
+        node_id
+        for node_id in set(before_nodes) & set(after_nodes)
+        if _get_node_dims(before_nodes[node_id]) != _get_node_dims(after_nodes[node_id])
+        or any(
+            before_nodes[node_id].get(field) != after_nodes[node_id].get(field)
+            for field in ("type", "title", "description", "config")
+        )
+    )
+    changed_edges = before_edges ^ after_edges
+    shift_source_node_ids = sorted({source for source, _, _, _ in changed_edges if source in after_nodes})
+    return {
+        "layoutNodeIds": layout_node_ids,
+        "resizedNodeIds": resized_node_ids,
+        "shiftSourceNodeIds": shift_source_node_ids,
+    }
+
+
+def apply_targeted_autolayout(before: dict, after: dict) -> dict:
+    """Layout only the changed graph region while keeping stable upstream nodes anchored.
+
+    ELK still calculates the canonical graph geometry.  We then apply it to newly
+    added/resized nodes and nodes downstream of changed edges.  An unchanged
+    upstream boundary node anchors the calculated region to the existing canvas,
+    so an edit does not unnecessarily move the whole workflow.
+    """
+    impact = get_targeted_layout_impact(before, after)
+    seeds = set(impact["layoutNodeIds"]) | set(impact["resizedNodeIds"]) | set(impact["shiftSourceNodeIds"])
+    if not seeds or len(after.get("nodes", [])) <= 1:
+        return after
+
+    nodes = after.get("nodes", [])
+    edges = after.get("edges", [])
+    node_ids = {str(node.get("id")) for node in nodes if node.get("id")}
+    successors: dict[str, set[str]] = {node_id: set() for node_id in node_ids}
+    predecessors: dict[str, set[str]] = {node_id: set() for node_id in node_ids}
+    for edge in edges:
+        source = str(edge.get("source") or "")
+        target = str(edge.get("target") or "")
+        if source in node_ids and target in node_ids:
+            successors[source].add(target)
+            predecessors[target].add(source)
+
+    affected = set(seeds)
+    queue = list(seeds)
+    while queue:
+        current = queue.pop()
+        for target in successors.get(current, ()):
+            if target not in affected:
+                affected.add(target)
+                queue.append(target)
+
+    try:
+        calculated = _run_elk_layout(nodes, edges)
+    except Exception:
+        logger.exception("Targeted ELK layout failed, falling back to original positions")
+        return after
+
+    # Anchor the changed region to unchanged upstream nodes.  Averaging multiple
+    # boundaries keeps parallel branches stable without trusting model positions.
+    boundary_ids = sorted({
+        source
+        for target in affected
+        for source in predecessors.get(target, ())
+        if source not in affected and source in calculated
+    })
+    node_by_id = {str(node.get("id")): node for node in nodes if node.get("id")}
+    offsets: list[tuple[float, float]] = []
+    for node_id in boundary_ids:
+        old_position = node_by_id[node_id].get("position") or {}
+        new_position = calculated.get(node_id) or {}
+        if "x" in old_position and "y" in old_position and "x" in new_position and "y" in new_position:
+            offsets.append((float(old_position["x"]) - float(new_position["x"]), float(old_position["y"]) - float(new_position["y"])))
+    offset_x = sum(item[0] for item in offsets) / len(offsets) if offsets else 0.0
+    offset_y = sum(item[1] for item in offsets) / len(offsets) if offsets else 0.0
+
+    result = deepcopy(after)
+    for node in result.get("nodes", []):
+        node_id = str(node.get("id") or "")
+        position = calculated.get(node_id)
+        if node_id in affected and position:
+            node["position"] = {"x": position["x"] + offset_x, "y": position["y"] + offset_y}
+    return result
+
+
+def _edge_signature(edge: dict) -> tuple[str, str, str, str]:
+    return (
+        str(edge.get("source") or ""),
+        str(edge.get("target") or ""),
+        str(edge.get("sourceHandle") or ""),
+        str(edge.get("targetHandle") or ""),
+    )

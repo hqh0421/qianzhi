@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tools.registry import AgentToolExecutionResult
+from app.core.workflow.guardrails import validate_workflow_for_persistence
 from app.libs.logging import get_logger
 
 from .builders import _normalize_block_ids
@@ -182,7 +183,6 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
         "config":      ["config", "inputs"],
         "description": ["description"],
         "connections": ["connections"],
-        "position":    ["position"],
     }
     # 规范操作类型值的映射（LLM 可能传各种缩写）
     _OP_TYPE_VALUES: dict[str, str] = {
@@ -191,9 +191,6 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
         "update": "edit",
         "modify": "edit",
         "remove": "delete",
-        "link": "connect",
-        "unlink": "disconnect",
-        "check": "validate",
     }
 
     def _pick(d: dict, canonical: str, aliases: list[str]) -> None:
@@ -205,7 +202,7 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
                 d[canonical] = d.pop(alias)
                 # 删除其余别名（避免残留）
                 for other in aliases:
-                    if other != alias and other in d:
+                    if other not in (alias, canonical) and other in d:
                         d.pop(other)
                 return
 
@@ -219,7 +216,7 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
         _pick(op, "operation_type", _OP_ALIASES["operation_type"])
         _pick(op, "block_id", _OP_ALIASES["block_id"])
 
-        # 规范化操作类型值（add/edit/delete/connect/disconnect/validate）
+        # 规范化操作类型值（add/edit/delete/subflow）；连线仅通过 params.connections
         if "operation_type" in op:
             op["operation_type"] = _OP_TYPE_VALUES.get(op["operation_type"], op["operation_type"])
 
@@ -366,6 +363,10 @@ async def _edit_workflow_executor(
     if operation_conflicts:
         conflicts_parts = [c.get("reason", "") for c in operation_conflicts]
         conflicts_message = f"检测到 {len(operation_conflicts)} 个操作冲突：{'; '.join(conflicts_parts)}"
+
+    # 对齐 Sim：无论 dry-run 还是正式编辑，都先执行固定 DAG/schema 门禁。
+    # lint 已在上方生成诊断，但不阻止跨批次 pendingConnections 的持久化。
+    validate_workflow_for_persistence(wf, reject_lint=False)
 
     # 对齐 Sim：edit_workflow 应用可用操作并持久化中间状态。
     # lint/DAG/skipped/conflicts 都作为诊断返回给模型继续修复，不把工具调用本身标记为失败。

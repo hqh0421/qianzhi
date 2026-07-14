@@ -145,7 +145,8 @@ def _create_block_from_params(
         "title": name,
         "description": params.get("description", ""),
         "config": config,
-        "position": params.get("position") or {"x": 120, "y": 120},
+        # 模型不拥有布局；固定初始坐标随后由 targeted autolayout 覆盖。
+        "position": {"x": 120, "y": 120},
         "enabled": params.get("enabled", True) if "enabled" in (params or {}) else True,
         "outputs": {},
         "data": {"category": definition.get("category", "")},

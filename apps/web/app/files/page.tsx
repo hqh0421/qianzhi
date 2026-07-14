@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Files,
   Upload,
@@ -69,18 +69,18 @@ function getFileTypeInfo(mimeType: string, name: string): { label: string; color
 function getFileIcon(mimeType: string, name: string) {
   if (!mimeType) {
     const ext = name.split('.').pop()?.toLowerCase() || ''
-    if (['md', 'markdown'].includes(ext)) return <FileText size={18} style={{ color: '#6366f1' }} />
-    if (['js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h'].includes(ext)) return <FileCode size={18} style={{ color: '#10b981' }} />
-    if (['json', 'yaml', 'yml', 'xml', 'csv'].includes(ext)) return <FileCode size={18} style={{ color: '#f59e0b' }} />
-    return <File size={18} style={{ color: '#6b7280' }} />
+    if (['md', 'markdown'].includes(ext)) return <FileText size={16} style={{ color: '#6366f1' }} />
+    if (['js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h'].includes(ext)) return <FileCode size={16} style={{ color: '#10b981' }} />
+    if (['json', 'yaml', 'yml', 'xml', 'csv'].includes(ext)) return <FileCode size={16} style={{ color: '#f59e0b' }} />
+    return <File size={16} style={{ color: '#6b7280' }} />
   }
-  if (mimeType.startsWith('image/')) return <Image size={18} style={{ color: '#8b5cf6' }} />
-  if (mimeType === 'application/pdf') return <FileText size={18} style={{ color: '#ef4444' }} />
-  if (mimeType.includes('markdown') || mimeType.includes('md')) return <FileText size={18} style={{ color: '#6366f1' }} />
-  if (mimeType.startsWith('text/')) return <FileText size={18} style={{ color: '#6b7280' }} />
-  if (mimeType.includes('json') || mimeType.includes('xml') || mimeType.includes('csv')) return <FileCode size={18} style={{ color: '#f59e0b' }} />
-  if (mimeType.includes('javascript') || mimeType.includes('typescript') || mimeType.includes('python')) return <FileCode size={18} style={{ color: '#10b981' }} />
-  return <File size={18} style={{ color: '#6b7280' }} />
+  if (mimeType.startsWith('image/')) return <Image size={16} style={{ color: '#8b5cf6' }} />
+  if (mimeType === 'application/pdf') return <FileText size={16} style={{ color: '#ef4444' }} />
+  if (mimeType.includes('markdown') || mimeType.includes('md')) return <FileText size={16} style={{ color: '#6366f1' }} />
+  if (mimeType.startsWith('text/')) return <FileText size={16} style={{ color: '#6b7280' }} />
+  if (mimeType.includes('json') || mimeType.includes('xml') || mimeType.includes('csv')) return <FileCode size={16} style={{ color: '#f59e0b' }} />
+  if (mimeType.includes('javascript') || mimeType.includes('typescript') || mimeType.includes('python')) return <FileCode size={16} style={{ color: '#10b981' }} />
+  return <File size={16} style={{ color: '#6b7280' }} />
 }
 
 /** 判断文件是否可编辑（文本类文件） */
@@ -90,6 +90,9 @@ function isEditable(mimeType: string, name: string): boolean {
   const ext = name.split('.').pop()?.toLowerCase() || ''
   return ['txt', 'md', 'json', 'yaml', 'yml', 'xml', 'csv', 'js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'html', 'css', 'sql', 'sh', 'env', 'toml', 'ini', 'cfg'].includes(ext)
 }
+
+/** Grid column template matching sim's Resource pattern */
+const GRID_TEMPLATE = '1.15fr 0.85fr 1fr 1fr 80px'
 
 export default function FilesPage() {
   const [files, setFiles] = useState<FileItem[]>([])
@@ -288,69 +291,65 @@ export default function FilesPage() {
 
   return (
     <div className="filesPage">
-      <div className="filesShell">
-        <div className="filesBreadcrumb">
-          <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
-          <ChevronRight size={12} />
-          <span
-            className={currentFolderId ? 'filesBreadcrumbLink' : 'current'}
-            onClick={() => handleBreadcrumbClick(-1)}
-          >
-            文件库
-          </span>
-          {folderStack.map((item, i) => (
-            <span key={i} style={{ display: 'contents' }}>
-              <ChevronRight size={12} />
-              <span
-                className="filesBreadcrumbLink"
-                onClick={() => handleBreadcrumbClick(i)}
-              >
-                {item.name}
-              </span>
+      {/* Header: icon + breadcrumb + actions */}
+      <div className="filesHeader">
+        <div className="filesHeaderLeft">
+          <Link href="/" className="filesHeaderIcon">
+            <ArrowLeft size={16} />
+          </Link>
+          <div className="filesBreadcrumb">
+            <span
+              className={currentFolderId ? 'filesBreadcrumbItem' : 'filesBreadcrumbCurrent'}
+              onClick={() => handleBreadcrumbClick(-1)}
+            >
+              <Files size={14} />
+              文件库
             </span>
-          ))}
-          {currentFolderId && (
-            <>
-              <ChevronRight size={12} />
-              <span className="current">{currentFolderName}</span>
-            </>
-          )}
-        </div>
-
-        <div className="filesHeader">
-          <div className="filesHeaderLeft">
-            <div className="filesHeaderIcon"><Files size={20} /></div>
-            <div>
-              <h1 className="filesHeaderTitle">{currentFolderName || '文件库'}</h1>
-              <p className="filesHeaderDesc">
-                {currentFolderId ? '管理文件夹内的文件' : '管理你的工作区文件'}
-              </p>
-            </div>
-          </div>
-          <div className="filesHeaderActions">
-            <input
-              ref={fileInputRef}
-              type="file"
-              style={{ display: 'none' }}
-              onChange={handleUpload}
-            />
-            <button className="filesBtnSecondary" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-              {uploading ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
-              上传文件
-            </button>
-            <button className="filesBtnSecondary" onClick={handleNewFile}>
-              <FilePlus size={16} />
-              新建文件
-            </button>
-            <button className="filesBtnSecondary" onClick={handleNewFolder}>
-              <FolderPlus size={16} />
-              新建文件夹
-            </button>
+            {folderStack.map((item, i) => (
+              <span key={i} style={{ display: 'contents' }}>
+                <ChevronRight size={12} className="filesBreadcrumbSep" />
+                <span
+                  className="filesBreadcrumbItem"
+                  onClick={() => handleBreadcrumbClick(i)}
+                >
+                  {item.name}
+                </span>
+              </span>
+            ))}
+            {currentFolderId && (
+              <>
+                <ChevronRight size={12} className="filesBreadcrumbSep" />
+                <span className="filesBreadcrumbCurrent">{currentFolderName}</span>
+              </>
+            )}
           </div>
         </div>
+        <div className="filesHeaderActions">
+          <input
+            ref={fileInputRef}
+            type="file"
+            style={{ display: 'none' }}
+            onChange={handleUpload}
+          />
+          <button className="filesChip" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+            {uploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+            上传
+          </button>
+          <button className="filesChip" onClick={handleNewFile}>
+            <FilePlus size={14} />
+            新建文件
+          </button>
+          <button className="filesChip" onClick={handleNewFolder}>
+            <FolderPlus size={14} />
+            新建文件夹
+          </button>
+        </div>
+      </div>
 
+      {/* Options bar: search */}
+      <div className="filesOptions">
         <div className="filesSearch">
-          <Search className="filesSearchIcon" size={16} />
+          <Search className="filesSearchIcon" size={14} />
           <input
             type="text"
             placeholder="搜索文件..."
@@ -358,94 +357,104 @@ export default function FilesPage() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-
-        {loading ? (
-          <div className="filesLoader">
-            <Loader2 size={28} className="spin" />
-          </div>
-        ) : displayItems.length === 0 ? (
-          <div className="filesEmpty">
-            <Files size={40} />
-            <p>{search ? '没有匹配的文件' : '这里还没有文件'}</p>
-            {!search && (
-              <div className="filesEmptyActions">
-                <button className="filesBtnPrimary" onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={16} /> 上传文件
-                </button>
-                <button className="filesBtnSecondary" onClick={handleNewFolder}>
-                  <FolderPlus size={16} /> 新建文件夹
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="filesTableWrap">
-            <table className="filesTable">
-              <thead>
-                <tr>
-                  <th className="filesThName">名称</th>
-                  <th className="filesThSize">大小</th>
-                  <th className="filesThType">类型</th>
-                  <th className="filesThDate">创建时间</th>
-                  <th className="filesThActions"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayItems.map(item => {
-                  const isFolder = !item.mime_type || item.mime_type === 'folder'
-                  const typeInfo = isFolder ? { label: '文件夹', color: '#f59e0b' } : getFileTypeInfo(item.mime_type, item.name)
-                  return (
-                    <tr
-                      key={item.id}
-                      className={`filesTr ${isFolder ? 'filesTrFolder' : ''}`}
-                      onClick={isFolder ? () => handleFolderClick(item) : undefined}
-                    >
-                      <td className="filesTdName">
-                        <div className="filesNameCell">
-                          {isFolder ? <Folder size={18} style={{ color: '#f59e0b' }} /> : getFileIcon(item.mime_type, item.name)}
-                          <span className="filesNameText">{item.name}</span>
-                        </div>
-                      </td>
-                      <td className="filesTdSize">{isFolder ? '--' : formatFileSize(item.size)}</td>
-                      <td className="filesTdType">
-                        <span className="filesTypeLabel" style={{ color: typeInfo.color, background: typeInfo.color + '14' }}>
-                          {typeInfo.label}
-                        </span>
-                      </td>
-                      <td className="filesTdDate">{formatDate(item.created_at)}</td>
-                      <td className="filesTdActions" onClick={e => e.stopPropagation()}>
-                        {!isFolder && isEditable(item.mime_type, item.name) && (
-                          <button
-                            className="filesActionBtn"
-                            onClick={() => handleOpenEditor(item)}
-                            title="编辑"
-                          >
-                            <FileText size={14} />
-                          </button>
-                        )}
-                        {!isFolder && (
-                          <button
-                            className="filesDeleteBtn"
-                            onClick={() => handleDelete(item.id, item.name)}
-                            title="删除"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <div className="filesTableFooter">
-              {folders.length > 0 && `${folders.length} 个文件夹`}
-              {folders.length > 0 && regularFiles.length > 0 && '，'}
-              {regularFiles.length > 0 && `${regularFiles.length} 个文件`}
-            </div>
-          </div>
-        )}
       </div>
+
+      {/* Content: Grid table or empty/loading */}
+      {loading ? (
+        <div className="filesLoader">
+          <Loader2 size={24} className="spin" />
+        </div>
+      ) : displayItems.length === 0 ? (
+        <div className="filesEmpty">
+          <Files size={36} />
+          <p>{search ? '没有匹配的文件' : '这里还没有文件'}</p>
+          {!search && (
+            <div className="filesEmptyActions">
+              <button className="filesChip filesChipPrimary" onClick={() => fileInputRef.current?.click()}>
+                <Upload size={14} /> 上传文件
+              </button>
+              <button className="filesChip" onClick={handleNewFolder}>
+                <FolderPlus size={14} /> 新建文件夹
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="filesGrid">
+          {/* Grid Header */}
+          <div className="filesGridHeader" style={{ gridTemplateColumns: GRID_TEMPLATE }}>
+            <div className="filesGridCell filesGridCellHeader">名称</div>
+            <div className="filesGridCell filesGridCellHeader">大小</div>
+            <div className="filesGridCell filesGridCellHeader">类型</div>
+            <div className="filesGridCell filesGridCellHeader">创建时间</div>
+            <div className="filesGridCell filesGridCellHeader"></div>
+          </div>
+
+          {/* Grid Rows */}
+          {displayItems.map(item => {
+            const isFolder = !item.mime_type || item.mime_type === 'folder'
+            const typeInfo = isFolder ? { label: '文件夹', color: '#f59e0b' } : getFileTypeInfo(item.mime_type, item.name)
+            return (
+              <div
+                key={item.id}
+                className={`filesGridRow ${isFolder ? 'filesGridRowFolder' : ''}`}
+                style={{ gridTemplateColumns: GRID_TEMPLATE }}
+                onClick={isFolder ? () => handleFolderClick(item) : undefined}
+              >
+                <div className="filesGridCell">
+                  <div className="filesNameCell">
+                    {isFolder ? <Folder size={16} style={{ color: '#f59e0b' }} /> : getFileIcon(item.mime_type, item.name)}
+                    <span className="filesNameText">{item.name}</span>
+                  </div>
+                </div>
+                <div className="filesGridCell filesSizeCell">
+                  {isFolder ? '--' : formatFileSize(item.size)}
+                </div>
+                <div className="filesGridCell">
+                  <span
+                    className="filesTypeBadge"
+                    style={{ color: typeInfo.color, background: typeInfo.color + '14' }}
+                  >
+                    {typeInfo.label}
+                  </span>
+                </div>
+                <div className="filesGridCell filesDateCell">
+                  {formatDate(item.created_at)}
+                </div>
+                <div className="filesGridCell">
+                  <div className="filesRowActions" onClick={e => e.stopPropagation()}>
+                    {!isFolder && isEditable(item.mime_type, item.name) && (
+                      <button
+                        className="filesActionBtn"
+                        onClick={() => handleOpenEditor(item)}
+                        title="编辑"
+                      >
+                        <FileText size={14} />
+                      </button>
+                    )}
+                    {!isFolder && (
+                      <button
+                        className="filesActionBtn filesDeleteBtn"
+                        onClick={() => handleDelete(item.id, item.name)}
+                        title="删除"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+
+          {/* Footer */}
+          <div className="filesGridFooter">
+            {folders.length > 0 && `${folders.length} 个文件夹`}
+            {folders.length > 0 && regularFiles.length > 0 && '，'}
+            {regularFiles.length > 0 && `${regularFiles.length} 个文件`}
+          </div>
+        </div>
+      )}
 
       {/* 文件编辑弹窗 */}
       {editorOpen && (

@@ -8,6 +8,8 @@
 import { publicApiUrl } from '@/lib/api-config'
 
 const TIME_OUT = 120_000
+const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/password/forgot', '/auth/password/reset'])
+let refreshPromise: Promise<boolean> | null = null
 
 export interface ApiError {
   status: number
@@ -45,7 +47,7 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  options?: { signal?: AbortSignal; headers?: Record<string, string> },
+  options?: { signal?: AbortSignal; headers?: Record<string, string>; auth?: 'required' | 'optional' | 'none' },
 ): Promise<T> {
   const url = publicApiUrl(path)
   const hasBody = body !== undefined && method !== 'GET'
@@ -55,25 +57,30 @@ async function request<T>(
     headers: buildHeaders(hasBody, options?.headers),
     body: hasBody ? JSON.stringify(body) : undefined,
     signal: options?.signal,
+    credentials: 'include',
   })
 
-  if (response.status === 401 && path !== '/auth/refresh' && typeof window !== 'undefined') {
-    const refreshToken = localStorage.getItem('qianzhi_refresh_token')
-    if (refreshToken) {
-      const refreshed = await fetch(publicApiUrl('/auth/refresh'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) })
-      if (refreshed.ok) {
-        const auth = await refreshed.json() as { access_token: string; refresh_token: string; workspaces: Array<{ id: string }> }
-        localStorage.setItem('qianzhi_auth_token', auth.access_token)
-        localStorage.setItem('qianzhi_refresh_token', auth.refresh_token)
-        if (!localStorage.getItem('qianzhi_workspace_id') && auth.workspaces[0]) localStorage.setItem('qianzhi_workspace_id', auth.workspaces[0].id)
-        response = await fetch(url, { method, headers: buildHeaders(hasBody, options?.headers), body: hasBody ? JSON.stringify(body) : undefined, signal: options?.signal })
-      } else {
-        localStorage.removeItem('qianzhi_auth_token'); localStorage.removeItem('qianzhi_refresh_token'); localStorage.removeItem('qianzhi_workspace_id')
-        window.location.assign('/login')
-      }
+  const authMode = options?.auth ?? (PUBLIC_AUTH_PATHS.has(path) ? 'none' : 'required')
+  if (response.status === 401 && authMode !== 'none' && path !== '/auth/refresh' && typeof window !== 'undefined') {
+    refreshPromise ??= refreshSession().finally(() => { refreshPromise = null })
+    if (await refreshPromise) {
+      response = await fetch(url, {
+        method,
+        headers: buildHeaders(hasBody, options?.headers),
+        body: hasBody ? JSON.stringify(body) : undefined,
+        signal: options?.signal,
+        credentials: 'include',
+      })
+    } else if (authMode === 'required') {
+      clearLegacyAuthStorage()
+      const current = `${window.location.pathname}${window.location.search}`
+      const target = current.startsWith('/login') ? '/login' : `/login?next=${encodeURIComponent(current)}`
+      window.location.replace(target)
     }
   }
   const text = await response.text()
+
+  if (response.status === 204) return undefined as T
 
   // 后端未启动或返回 HTML 错误页时，给出友好提示
   const contentType = response.headers.get('content-type') || ''
@@ -105,16 +112,48 @@ async function request<T>(
   return parsed as T
 }
 
+function clearLegacyAuthStorage() {
+  localStorage.removeItem('qianzhi_auth_token')
+  localStorage.removeItem('qianzhi_refresh_token')
+  localStorage.removeItem('qianzhi_workspace_id')
+}
+
+async function refreshSession(): Promise<boolean> {
+  const legacyRefreshToken = localStorage.getItem('qianzhi_refresh_token')
+  let response = await fetch(publicApiUrl('/auth/refresh'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  })
+  // Prefer the HttpOnly cookie. Only fall back once for pre-cookie sessions.
+  if (!response.ok && legacyRefreshToken) {
+    response = await fetch(publicApiUrl('/auth/refresh'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: legacyRefreshToken }),
+      credentials: 'include',
+    })
+  }
+  if (!response.ok) return false
+
+  const auth = await response.json() as { workspaces?: Array<{ id: string }> }
+  localStorage.removeItem('qianzhi_auth_token')
+  localStorage.removeItem('qianzhi_refresh_token')
+  if (!localStorage.getItem('qianzhi_workspace_id') && auth.workspaces?.[0])
+    localStorage.setItem('qianzhi_workspace_id', auth.workspaces[0].id)
+  return true
+}
+
 // ── 便捷方法（对齐 Dify get/post/put/del）──
 
-export function apiGet<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
+export function apiGet<T>(path: string, options?: { signal?: AbortSignal; auth?: 'required' | 'optional' | 'none' }): Promise<T> {
   return request<T>('GET', path, undefined, options)
 }
 
 export function apiPost<T>(
   path: string,
   body?: unknown,
-  options?: { signal?: AbortSignal; headers?: Record<string, string> },
+  options?: { signal?: AbortSignal; headers?: Record<string, string>; auth?: 'required' | 'optional' | 'none' },
 ): Promise<T> {
   return request<T>('POST', path, body, options)
 }
@@ -122,16 +161,16 @@ export function apiPost<T>(
 export function apiPut<T>(
   path: string,
   body?: unknown,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; auth?: 'required' | 'optional' | 'none' },
 ): Promise<T> {
   return request<T>('PUT', path, body, options)
 }
 
-export function apiPatch<T>(path: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<T> {
+export function apiPatch<T>(path: string, body?: unknown, options?: { signal?: AbortSignal; auth?: 'required' | 'optional' | 'none' }): Promise<T> {
   return request<T>('PATCH', path, body, options)
 }
 
-export function apiDelete<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
+export function apiDelete<T>(path: string, options?: { signal?: AbortSignal; auth?: 'required' | 'optional' | 'none' }): Promise<T> {
   return request<T>('DELETE', path, undefined, options)
 }
 
@@ -159,6 +198,7 @@ export async function apiSsePost(
     headers: buildHeaders(true),
     body: JSON.stringify(body),
     signal: ac.signal,
+    credentials: 'include',
   })
 
   if (!response.ok) {

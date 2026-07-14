@@ -234,7 +234,7 @@ def _build_main_agent_continuation_hint(name: str, report: dict[str, Any]) -> st
     lines.append("2. 需要继续创建/修复的具体节点和连线")
     lines.append("3. 如果存在孤儿节点或死路节点，请修复连线关系")
     if state.get("lint", {}).get("hasIssues"):
-        lines.append("4. 使用 edit_workflow 的 connect 操作补全缺失的连线")
+        lines.append("4. 使用 edit_workflow 的 edit + params.connections 补全缺失的连线")
 
     return "\n".join(lines)
 
@@ -759,6 +759,7 @@ class AgentRuntime:
                             progress_callback=progress_callback,
                             abort_signal=abort_signal,
                             max_steps_override=max_steps_override,
+                            dry_run=request.dry_run,
                         )
                         # 构建精确续传提示（基于结构化执行报告）
                         continuation_hint = ""

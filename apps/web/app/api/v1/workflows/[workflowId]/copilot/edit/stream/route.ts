@@ -14,6 +14,8 @@ export async function POST(
     headers: {
       'Content-Type': request.headers.get('content-type') || 'application/json',
       Accept: 'text/event-stream',
+      ...(request.headers.get('cookie') ? { Cookie: request.headers.get('cookie')! } : {}),
+      ...(request.headers.get('x-workspace-id') ? { 'X-Workspace-ID': request.headers.get('x-workspace-id')! } : {}),
     },
     body: await request.text(),
     cache: 'no-store',

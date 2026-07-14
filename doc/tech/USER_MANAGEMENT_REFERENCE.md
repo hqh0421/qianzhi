@@ -5,7 +5,7 @@
 
 ## 1. 目标与范围
 
-千智当前使用固定 `workspaceId="default"`，尚未实现登录、租户隔离和权限控制。本方案定义从单工作区原型升级为企业多工作区产品所需的用户管理能力：
+千智已完成 ToC 用户管理基线：邮箱密码注册/登录、数据库会话、HttpOnly access/refresh Cookie、路由守卫、自动刷新、用户多工作区、固定成员角色、邀请和所有权转移。本文记录当前技术架构，并定义从 ToC 多用户产品升级为 ToB 企业多工作区产品所需的能力：
 
 - 账号注册、登录、退出、找回/重置密码与 OAuth/SSO 扩展点。
 - 用户可加入多个工作区；所有业务资源必须归属一个工作区。
@@ -13,7 +13,7 @@
 - 工作区级角色与工作流、知识库、文件、模型配置、MCP/Skill 等资源级授权。
 - 租户隔离、审计、会话安全、凭据保护与配额统计。
 
-非目标：首期不建设组织层级、SCIM 自动同步、计费订阅和跨工作区资源共享。
+当前阶段非目标：暂不建设组织层级、SAML/SCIM、企业用户组、自定义 RBAC、计费订阅和跨工作区资源共享。这些能力进入 ToB 路线，不与 ToC 基线混为同一完成状态。
 
 ## 2. 参考项目结论
 
@@ -107,17 +107,26 @@ audit.read
 
 ## 5. 认证与会话
 
-### 5.1 推荐实现
+### 5.1 当前实现
 
-- Web 登录采用短时 JWT access token（15 分钟）+ HttpOnly、Secure、SameSite refresh cookie（7–30 天）。
-- access token 只包含 `sub`、`session_id`、`workspace_id`、过期时间和 token version，不写入角色的完整权限集合。
-- FastAPI 依赖项统一解析当前用户、当前工作区和有效成员关系；禁止路由自行读取 `workspaceId` 参数并信任它。
-- 密码使用 Argon2id 或 bcrypt；重置、邀请、刷新 token 均只保存 hash。
-- OAuth（企业微信、飞书、钉钉、Google、GitHub）预留 identity provider 绑定表；SSO/SAML、SCIM 后置。
+- Web 登录使用数据库可撤销的随机 access token + refresh token，浏览器通过 HttpOnly Cookie 持久化；生产环境 Cookie 启用 Secure，默认 SameSite=Lax。
+- `auth_sessions` 只保存 access/refresh token hash、过期时间和撤销时间，不把原始 token 写入数据库。
+- Next Middleware 负责无 Cookie 时的首跳重定向；全局 AuthBoundary 调用 `/auth/me` 验证服务端会话并触发自动 refresh。
+- FastAPI `CurrentUser` / `WorkspaceContext` 依赖统一解析用户、工作区和成员关系；Bearer Header 暂时作为 API/SSE 兼容路径。
+- 当前工作区由服务端验证成员关系后写入 HttpOnly Cookie，API 不信任客户端任意工作区 ID。
+- 密码当前使用带随机 salt 的 scrypt；密码重置、邀请、刷新 token 均只保存 hash。
+- 登录检查、刷新和退出均设置失败收尾，避免页面永久停留在登录状态检测。
 
-### 5.2 工作区选择
+### 5.2 后续安全收口
 
-登录后加载用户工作区列表，并由服务端返回最近工作区。切换工作区调用 `POST /api/v1/auth/switch-workspace`，刷新 token 中的 `workspace_id`；前端不得仅修改本地状态来完成切换。
+- Cookie 写请求补充 CSRF token 或同等级防护。
+- 增加登录限流、IP/User-Agent/设备元数据、异常登录告警。
+- 增加 session 设备管理 UI 和全量会话撤销测试。
+- 企业阶段预留 OIDC/SAML identity provider 绑定；SCIM 和组织目录后置。
+
+### 5.3 工作区选择
+
+登录后加载用户工作区列表，并由服务端选择有效工作区写入 `qianzhi_workspace_id` Cookie。切换工作区调用 `POST /api/v1/auth/switch-workspace`，后端重新校验成员关系并更新 Cookie；前端本地状态只用于界面选中项，不能作为授权依据。
 
 ## 6. 后端落地架构
 
@@ -175,4 +184,6 @@ api/v1/auth + api/v1/workspaces
 
 ## 10. 与当前项目的关系
 
-当前 `workspaceId: 'default'` 出现在前端 Agent 对话调用链，后端模型和 API 也没有用户上下文。因此用户管理不是独立页面功能，而是对工作流、知识库、文件、模型配置、插件和运行任务的横向基础改造。实施时应先建立认证上下文和数据归属，再逐模块迁移，禁止长期保留“默认工作区”作为生产回退逻辑。
+当前认证、用户、工作区、成员和前端基础页面已经可测试；工作流、知识库、文件、模型配置、插件和 SSE 主链也已接入认证工作区上下文。剩余硬门禁是全量 IDOR/后台任务/对象存储测试、统一 permission capability、CSRF、审计日志和安全运营能力。
+
+`default` 工作区仅用于旧单工作区数据的 bootstrap 迁移和兼容，不应成为新用户生产请求的客户端回退。ToB 产品规划详见 `doc/prd/USER_MANAGEMENT.md`。

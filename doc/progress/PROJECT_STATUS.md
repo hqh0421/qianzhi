@@ -159,15 +159,17 @@
 
 ### 本轮已落地
 
-- **edit_workflow 工具拆分**：1796 行单文件 → 9 个子模块（schemas/builders/operations/engine/validation/lint/executor/helpers），新增 connect/disconnect/validate 三种操作，与 Sim 完全对齐
+- **edit_workflow 稳定协议**：模型 operation 收敛为 add/edit/delete/insert/extract，业务拓扑只通过 params.connections；独立 connect/disconnect/validate 已删除。
 - **条件分支 ELSE 连线彻底修复**：`_evaluate_if_else_cases` 回退到 `_targetBranches` 最后一个 ID、`_repair_missing_branch_handles` 从节点 config 读取合法 handle、`_normalize_condition_config` 自动对齐 case_id 与分支 ID
 - **子智能体结构化执行报告**：子智能体返回 successes/failures/skipped/workflowState，主智能体可据此精确续传
-- **自动 DAG 校验**：workflow 子智能体完成后自动调用 validate 操作，把 DAG 问题写入 dagIssues
+- **自动 DAG 校验**：workflow 子智能体完成后由代码只读运行 GraphPlanner + lint，不会为了校验再次调用 edit_workflow。
+- **Sim 保存链路对齐**：编辑引擎自动执行 connections 建边、pending 恢复、DAG/schema、lint、targeted autolayout 和单次持久化；外层二次全图布局已删除。
 - **开始节点变量修复**：`defaultValue` 覆盖 raw text 解析结果，两个执行路径都已修复
 - **查询类工具错误不致命**：避免 LLM 自愈成功但仍返回 ok=False
 - **ReAct 诊断续传**：`edit_workflow` 的 lint/DAG/跳过项作为模型 Observation 返回而非任务级失败；workflow 子智能体可继续修复，不会因 `all_errors` 被提前判失败。
 - **预保存降级**：生成前的画布保存改为静默、非阻塞同步；保存失败不再中断生成，且 API 返回的结构错误会显示真实信息而不是统一网络错误。
 - **生成基线保护**：带 `workflowId` 的请求不会再将已有工作流替换为空白 start/end 图；已有画布改走专用 Copilot 编辑 SSE。
+- **预览隔离修复（2026-07-14）**：`dryRun` 作为运行上下文传递到 workflow 子智能体，并强制覆盖其 `edit_workflow` 工具参数；生成预览不再提前写库，确认阶段的 baseHash 校验只拦截真实并发修改。
 - **生成策略对齐**：生成请求的 `apply/dryRun/maxSteps` 已传入 Copilot branch，dryRun 会返回 preview workflow 和凭证。
 
 ### 当前判断
@@ -271,7 +273,7 @@
 | 9. 知识库 / RAG | 前端 + 后端 | P0 | 已完成 | 知识库 CRUD、文件上传、异步解析、向量检索、删除清理、MinIO 存储已形成基线 |
 | 10. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | 外观和配置表单有基础；真实 credentials、MCP、插件执行待补 |
 | 11. Sandbox / 对象存储 | 后端 + 运维 | P0 | 部分完成 | Dify sandbox 与 MinIO 已接入；依赖管理、网络策略、浏览器沙箱待补 |
-| 12. 用户与工作区 | 前端 + 后端 | P0 | 部分完成 | 2026-07-14 已落地账号、工作区、成员角色与可撤销令牌会话 API；业务资源的全量工作区隔离、登录 UI、邀请流和用量统计待补 |
+| 12. 用户与工作区 | 前端 + 后端 | P0 | ToC 基线可测试 | 注册登录、HttpOnly Cookie、自动 refresh、全局路由守卫、工作区/成员/邀请/Owner 转移已验证；IDOR、CSRF、审计、统一权限矩阵与 ToB 企业身份待补 |
 | 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 已完成 DB 加密、脱敏回显与生产环境密钥校验；插件 Credentials 与密钥轮换待补 |
 | 14. 文件系统 | 前端 + 后端 | P1 | 已完成 | 后端 CRUD + 8 个 Agent 工具 + 前端文件库页面，已修复 commit 缺失 |
 | 15. 集成插件中心 | 前端 + 后端 | P1 | 已完成 | 前端 IntegrationsHub + MCP/Skill 管理 UI；后端 MCP JSON-RPC 2.0 客户端（HTTP+stdio 双传输）+ MCP 自动发现 + Skill 参数替换 + frontmatter 解析 |
@@ -298,7 +300,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Copilot 会话上下文 | P0 | 部分完成 | 每个 workflow 独立 conversation，支持默认会话、新建会话、历史消息加载，AgentRuntime 注入历史 user/assistant 消息；workspace_agent conversation 已可独立落库回放 | conversationId、messages、toolCalls、workflowDiff |
 | LLM Tool Planner | P0 | 已完成基线 | 主 Agent 已基于工具 schema 自主规划 toolCalls，规则主要下沉为监督/兜底，不再是主路径 planner | toolCalls、assistant content |
-| edit_workflow 工具 | P0 | 已完成基线 | operation 引擎支持 add/edit/delete/connect/disconnect/validate/insert/extract、deferred/pending connections、Sim 出边语义和 lint；持续补 E2E 回归 | workflowDiff、lint、errors |
+| edit_workflow 工具 | P0 | 已完成基线 | 模型使用 add/edit/delete/insert/extract + params.connections；代码执行 deferred/pending、DAG/schema、lint、targeted autolayout 和持久化 | workflowDiff、lint、errors |
 | Workflow Lint | P0 | 部分完成 | 校验并修复 AI 生成/编辑后的 workflow | 用户可读错误和建议 |
 | AgentRuntime | P0 | 部分完成 | 多步 tool loop、tool result 回灌、trace；workflow run trace 已持久化，agent iteration trace 仍待补 | tool trace |
 | 执行引擎 | P0 | 部分完成 | 节点真实执行、错误结构、timeout/retry | run/step 数据 |

@@ -461,12 +461,18 @@ async def get_workflow_db(session: AsyncSession, workflow_id: str, tenant_id: st
     return workflow_to_dict(row, nodes, edges)
 
 
-async def save_workflow_db(session: AsyncSession, workflow: dict, tenant_id: str | None = None) -> dict:
+async def save_workflow_db(
+    session: AsyncSession,
+    workflow: dict,
+    tenant_id: str | None = None,
+    *,
+    reject_lint: bool = True,
+) -> dict:
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     workflow.setdefault("createdAt", now)
     workflow["updatedAt"] = now
     enrich_workflow_metadata(workflow)
-    validate_workflow_for_persistence(workflow)
+    validate_workflow_for_persistence(workflow, reject_lint=reject_lint)
     repo = WorkflowRepository(session)
     await repo.upsert_definition(workflow, tenant_id=tenant_id)
     return workflow
