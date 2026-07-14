@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
@@ -247,9 +248,15 @@ function RunProgressBar({ steps, totalNodes }: { steps: Array<{ nodeId: string; 
 }
 
 export default function HomePage() {
+  const router = useRouter()
+  const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(null)
   // ── Module navigation ──
   const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
   const [hydrated, setHydrated] = useState(false)
+  useEffect(() => {
+    if (!localStorage.getItem('qianzhi_auth_token')) { router.replace('/login'); return }
+    apiGet<{ name: string; email: string }>('/auth/me').then(setCurrentUser).catch(() => router.replace('/login'))
+  }, [router])
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const [showFloatingPalette, setShowFloatingPalette] = useState(false)
@@ -1217,6 +1224,7 @@ export default function HomePage() {
 
   return (
     <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}${isFullscreen ? ' canvasFullscreen' : ''}`}>
+      {currentUser && <div className="accountMenu"><div className="accountAvatar">{currentUser.name.slice(0, 1).toUpperCase()}</div><div className="accountMeta"><strong>{currentUser.name}</strong><span>{currentUser.email}</span></div><Link className="accountSecurityLink" href="/account/security">修改密码</Link><button type="button" onClick={async () => { try { await apiPost('/auth/logout') } finally { localStorage.removeItem('qianzhi_auth_token'); localStorage.removeItem('qianzhi_refresh_token'); localStorage.removeItem('qianzhi_workspace_id'); router.replace('/login') } }}>退出</button></div>}
       {/* ── 左侧导航 ── */}
       {!isFullscreen && <aside className="simSidebar">
         <div className="workspacePicker">
