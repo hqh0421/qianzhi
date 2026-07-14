@@ -47,19 +47,14 @@ export function publicApiUrl(path = '') {
   return `${API_PREFIX}${normalizedPath === '/' ? '' : normalizedPath}`
 }
 
-// ── 浏览器流式接口 URL ──
-// SSE/fetch streaming 只有在显式配置 NEXT_PUBLIC_API_BASE 时才跨源直连后端；
-// 否则保持同源 /api/v1，兼容 Docker/Nginx/反向代理部署。
-export function publicStreamApiUrl(path = '') {
+// ── 浏览器直连后端的流式接口 URL ──
+// SSE 当前禁止经过 Next.js Route Handler/rewrite。开发环境默认直连
+// dev.ps1 启动的 18080 端口，部署时由 NEXT_PUBLIC_API_BASE 覆盖。
+export function directStreamApiUrl(path = '') {
   const normalizedPath = ensureLeadingSlash(path)
   const fullPath = normalizedPath.startsWith(API_PREFIX)
     ? normalizedPath
     : `${API_PREFIX}${normalizedPath === '/' ? '' : normalizedPath}`
-
-  if (typeof window === 'undefined') return fullPath
-
-  const explicitBase = process.env.NEXT_PUBLIC_API_BASE?.trim()
-  if (explicitBase) return `${trimTrailingSlash(explicitBase)}${fullPath}`
-
-  return fullPath
+  const browserBackendOrigin = process.env.NEXT_PUBLIC_API_BASE?.trim() || DEFAULT_BACKEND_ORIGIN
+  return `${trimTrailingSlash(browserBackendOrigin)}${fullPath}`
 }

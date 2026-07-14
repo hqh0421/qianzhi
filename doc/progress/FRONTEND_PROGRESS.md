@@ -38,10 +38,13 @@
 
 ## 2026-07-07 对话流式 + 体验优化
 
-### SSE 代理路由修复
+### SSE 传输基线（2026-07-14 修订）
 
-- **问题**：`/agents/chat/stream` 依赖 Next.js rewrite 规则代理，rewrite 会缓冲整个响应再转发，SSE 流式被破坏（用户看到转圈圈等很久 -> 文本一次性涌出）
-- **修复**：新增 `app/api/v1/agents/chat/stream/route.ts` 显式 proxy route，设置 `Content-Type: text/event-stream`、`Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no`，与 `/workflows/generate/stream` 和 `/workflows/run/stream` 对齐
+- **已确认问题**：SSE 经过 Next.js rewrite 或 Route Handler 时多次出现响应缓冲，表现为一直停在首个步骤，完成后事件一次性涌出。
+- **当前强制方案**：主页面 Agent、工作流 Copilot 生成/编辑、工作流运行全部由浏览器直连 FastAPI，不经过 Next.js，不允许失败后静默回退到 Next 代理。
+- **配置入口**：浏览器后端 origin 使用 `NEXT_PUBLIC_API_BASE`；本地未配置时默认 `http://localhost:18080`。
+- **验收标准**：浏览器 Network 中流式请求必须显示 FastAPI origin，并能在请求未结束时连续收到 `step/activity/chunk/heartbeat` 事件。
+- **后续事项**：Next.js 流式代理仅作为待研究方案保留，未经专项验证不得恢复。
 
 ### 对话消息紧凑排版
 

@@ -3,7 +3,7 @@
  */
 
 import { useCallback, useRef } from 'react'
-import { publicApiUrl, publicStreamApiUrl } from '@/lib/api-config'
+import { directStreamApiUrl } from '@/lib/api-config'
 import type { AgentChatInput, AgentChatResult } from '@/hooks/use-agent-chat'
 import { useConversationStore } from '@/stores/conversation'
 
@@ -40,24 +40,12 @@ export function useAgentChatStream() {
       if (input.maxSteps) body.maxSteps = input.maxSteps
 
       const streamPath = '/agents/chat/stream'
-      const urls = Array.from(new Set([publicStreamApiUrl(streamPath), publicApiUrl(streamPath)]))
-      let response: Response | null = null
-      let lastError: unknown = null
-      for (const url of urls) {
-        try {
-          response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-            signal: abortController.signal,
-          })
-          break
-        } catch (error) {
-          lastError = error
-        }
-      }
-
-      if (!response) throw lastError instanceof Error ? lastError : new Error('对话请求失败')
+      const response = await fetch(directStreamApiUrl(streamPath), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(body),
+        signal: abortController.signal,
+      })
       if (!response.ok) throw new Error(`请求失败 (${response.status})`)
       if (!response.body) throw new Error('无响应体')
 

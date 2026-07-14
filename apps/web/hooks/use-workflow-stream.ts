@@ -11,7 +11,7 @@
  */
 
 import { useCallback, useRef } from 'react'
-import { publicApiUrl } from '@/lib/api-config'
+import { directStreamApiUrl } from '@/lib/api-config'
 import { useExecutionStore } from '@/stores/execution'
 
 type BlockRunStatus = 'success' | 'error'
@@ -164,9 +164,9 @@ export function useWorkflowStream() {
       const body: Record<string, unknown> = { workflowId, input }
       if (nodeId) body.nodeId = nodeId
 
-      const response = await fetch(publicApiUrl('/workflows/run/stream'), {
+      const response = await fetch(directStreamApiUrl('/workflows/run/stream'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(body),
         signal: abortController.signal,
       })

@@ -36,6 +36,7 @@
 | 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
 | 技术栈 | [`doc/tech/TECH_STACK_SELECTION.md`](tech/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
 | 后端架构 | [`doc/tech/backend-architecture.md`](tech/backend-architecture.md) | 后端架构文档（⚠️ 部分过时） |
+| SSE 传输规范 | [`doc/tech/SSE_TRANSPORT.md`](tech/SSE_TRANSPORT.md) | 流式接口必须浏览器直连 FastAPI，禁止经过 Next 代理 |
 
 ### 进度台账
 
@@ -74,9 +75,9 @@
 
 ```text
 Next.js 前端 apps/web (port 3000)
-  → fetch('/api/v1/*')
-  → Next.js rewrites
-  → FastAPI 后端 backend/app (port 8000)
+  → 普通 API：fetch('/api/v1/*') → Next.js rewrites → FastAPI
+  → SSE API：浏览器直连 FastAPI（开发环境 port 18080）
+FastAPI 后端 backend/app
   → PostgreSQL + Redis + Celery + MinIO
 ```
 

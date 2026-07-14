@@ -692,7 +692,7 @@
 | 会话消息顺序治理 | ✅ 已完成 | conversation replay | 消息读取按 `created_at desc, id desc` 查询后反转，避免同时间戳导致 user/assistant 顺序错乱 |
 | SSE stream | ✅ 已完成 | stream events | `steps:init`、`step:*`、`activity`、`heartbeat`、`workflow`、`chunk`、`done`、`error` |
 | Agent token / 上下文预算日志 | ✅ 已完成 | observability | 每轮 step 记录估算输入 token、真实 usage、finishReason、上下文窗口和输出预算风险 |
-| 编辑流前端专用 stream 端点 | ✅ 已完成 | Sim stream proxy | `POST /workflows/{workflow_id}/copilot/edit/stream` + Next.js 专用 streaming proxy |
+| 编辑流前端专用 stream 端点 | ✅ 已完成 | Sim stream | `POST /workflows/{workflow_id}/copilot/edit/stream`，浏览器直连 FastAPI，不经过 Next.js |
 | Copilot 监督与自动重试 | ✅ 已完成 | post-tool verification | 无 tool/no diff/未进入 workflow 链路时自动 retry 1 次，避免自然语言假成功 |
 | 运行日志 Trace 出参 | ✅ 已完成 | Sim Logs Trace（首版） | `workflow runs` / `run detail` 已返回 `traceSpans` + `traceSummary`，前端日志侧边栏可展示树形 trace；现已落库到 `workflow_runs.trace_spans / trace_summary` |
 

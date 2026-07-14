@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useRef } from 'react'
-import { publicApiUrl, publicStreamApiUrl } from '@/lib/api-config'
+import { directStreamApiUrl } from '@/lib/api-config'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
 import { useConversationStore } from '@/stores/conversation'
 
@@ -57,13 +57,11 @@ export function useGenerateStream() {
     const backendStreamPath = options?.mode === 'edit' && options.workflowId
       ? `/workflows/${options.workflowId}/copilot/edit/stream`
       : '/workflows/generate/stream'
-    const primaryUrl = publicStreamApiUrl(backendStreamPath)
-    const fallbackUrl = publicApiUrl(backendStreamPath)
-    const urls = Array.from(new Set([primaryUrl, fallbackUrl]))
+    // 工作流助手 SSE 强制由浏览器直连 FastAPI。不要回退同源 Next
+    // 代理，否则代理缓冲会重新制造“卡在读取上下文”的假象。
+    const url = directStreamApiUrl(backendStreamPath)
 
     try {
-      let response: Response | null = null
-      let lastFetchError: unknown = null
       const requestBody = options?.requestBody || { prompt, workflowId: options?.workflowId || undefined }
       // The workflow ID belongs in the edit-stream URL.  Its request schema
       // deliberately forbids extra fields, so never forward workflowId in the
@@ -73,30 +71,19 @@ export function useGenerateStream() {
         ...(options?.mode === 'edit' ? editRequestBody : requestBody),
         ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
       }
-      for (const url of urls) {
-        try {
-          response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestPayload),
-            signal: abortController.signal,
-          })
-          break
-        } catch (fetchError) {
-          lastFetchError = fetchError
-          if (process.env.NODE_ENV === 'development') {
-            console.warn('[useGenerateStream] fetch failed, trying fallback:', url, fetchError)
-          }
-        }
-      }
-
-      if (!response) throw lastFetchError instanceof Error ? lastFetchError : new Error('生成工作流请求失败')
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify(requestPayload),
+        signal: abortController.signal,
+      })
       if (!response.ok) throw new Error(`请求失败 (${response.status})`)
       if (!response.body) throw new Error('无响应体')
 
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
+      let doneEmitted = false
 
       while (true) {
         const { done, value } = await reader.read()
@@ -277,6 +264,7 @@ export function useGenerateStream() {
                 break
               }
               case 'done': {
+                doneEmitted = true
                 callbacks?.onDone?.(event.data.totalTime as number, {
                   conversationId: event.data.conversationId as string | undefined,
                   workflowPreviewId: event.data.workflowPreviewId as string | undefined,
@@ -296,6 +284,8 @@ export function useGenerateStream() {
           }
         }
       }
+      buffer += decoder.decode()
+      if (!doneEmitted) callbacks?.onDone?.(0)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
       const errMsg = error instanceof Error ? error.message : '生成工作流失败'

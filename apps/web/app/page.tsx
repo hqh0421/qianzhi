@@ -663,20 +663,9 @@ export default function HomePage() {
           status?: string
           workflow?: WorkflowDefinition
         } = {}
-        conversation.setGenerationSteps([
-          { stepId: 'analyzing', label: '读取上下文', description: '读取当前工作流和会话历史', status: 'running' },
-          { stepId: 'planning', label: '分析修改', description: '理解本轮指令并规划工具调用', status: 'pending' },
-          { stepId: 'building', label: '应用修改', description: '调用工具更新节点和连线', status: 'pending' },
-          { stepId: 'configuring', label: '整理结果', description: '整理本轮修改摘要和最新工作流', status: 'pending' },
-          { stepId: 'validating', label: '同步结果', description: '返回最新工作流和助手回复', status: 'pending' },
-        ])
-        conversation.appendGenerationActivity({
-          title: '收到修改指令',
-          detail: prompt,
-          kind: 'start',
-          stepId: 'analyzing',
-          timestamp: Date.now(),
-        })
+        // 与主页面 Agent 对话保持一致：步骤和活动完全由服务端 SSE 驱动。
+        // 客户端预先伪造 analyzing=running 会在流断开时制造永久卡住的假象。
+        conversation.clearGenerationSteps()
         const ensureAssistantMessage = () => {
           if (assistantStarted) return
           conversation.addAssistantMessage('')

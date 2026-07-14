@@ -78,7 +78,7 @@
 
 #### 前端
 
-- **SSE 代理路由修复**：新增 `/api/v1/agents/chat/stream/route.ts` 显式 proxy route，设置 `X-Accel-Buffering: no` 等 SSE 头，解决 Next.js rewrite 缓冲导致流式失效的问题
+- **SSE 传输基线（2026-07-14 修订）**：已确认 Next.js rewrite/Route Handler 会反复出现流缓冲；主页面 Agent、工作流 Copilot 和工作流运行统一由浏览器直连 FastAPI。
 - **对话消息紧凑排版**：消息间距从 16px 压缩到 4px，markdown 字号从 14px 降到 13px，行高从 1.7 降到 1.6，代码块/列表/表格间距全面收紧
 - **Thinking 折叠区**：`LiveGenerationMessage` 默认收起，只显示一行摘要（`🧠 Thinking · 正在分析... ▶`），点击展开查看完整 Activity Feed
 - **用户消息编辑/复制**：借鉴 ChatGPT/Claude 设计，用户消息 hover 显示复制和编辑按钮；编辑时消息文本回填输入框，该消息及后续对话清除后重新发送
@@ -88,7 +88,7 @@
 
 - Agent 对话流式已从"假流式（完成后切块发送）"升级为"真流式（token 级实时推送）"
 - 对话界面视觉密度显著提升，Thinking 过程可选展开/收起，用户体验接近主流 Agent 平台
-- 前端 SSE 代理问题已修复，所有流式端点均有显式 proxy route
+- 当前所有 SSE 流式端点禁止经过 Next.js 代理，详见 `doc/tech/SSE_TRANSPORT.md`。
 
 ---
 
@@ -327,7 +327,7 @@ Agent 方案见：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 | 前端 type-check | 通过 |
 | FastAPI app 导入 | 通过 |
 | Copilot 增量编辑后端 MVP | 通过 |
-| Copilot 增量编辑前端接入 | 已接入生成/编辑双 SSE 路径与 Next 流式代理，仍需继续手测实时展示细节 |
+| Copilot 增量编辑前端接入 | 已接入生成/编辑双 SSE 路径，浏览器直连 FastAPI；禁止 Next 流式代理 |
 | 工作流 run/step 记录 | 已具备后端查询能力 |
 | 日志节点级详情 | 已有基础，底部日志与右侧上次运行已拆开，样式仍可继续优化 |
 | 知识库上传解析 | 通过 |

@@ -23,7 +23,6 @@ from app.schemas.copilot import WorkflowCopilotEditRequest
 from app.schemas.workflow import WorkflowGenerateRequest
 from app.services import agent_chat_service, workflow_service
 from app.services.copilot_service import edit_workflow_with_copilot
-from app.services.copilot.session_service import resolve_workflow_copilot_session
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow.generate_stream")
@@ -555,27 +554,18 @@ async def _edit_stream_events(
     building_started = False
     building_failed = False
     configuring_started = False
+    streamed_any_text = False
     response = None
 
     try:
         workflow = await workflow_service.get_workflow_db(session, workflow_id)
         if not workflow:
             raise ValueError(f"工作流 {workflow_id} 不存在")
-        session_context = await resolve_workflow_copilot_session(
-            session,
-            workflow_id=workflow_id,
-            conversation_id=body.conversation_id,
-            user_prompt=body.prompt,
-            model_config=config,
-        )
-        await session.flush()
-        await session.commit()
-        conversation_id = session_context.conversation.id
-
+        # 会话解析和用户消息持久化由 copilot service 统一负责。重复解析会把
+        # 同一条用户指令写入两遍，并让流式入口偏离主页面 Agent 的单入口模型。
         yield _sse_event("step:completed", {"stepId": "analyzing", "status": "completed", "detail": workflow.get("name", "工作流")})
         yield _activity("上下文已就绪", f"{len(workflow.get('nodes', []))} 个节点，{len(workflow.get('edges', []))} 条连线", kind="success", step_id="analyzing")
         yield _sse_event("step:started", {"stepId": "planning", "label": "分析修改", "description": "Agent 正在分析本轮修改意图"})
-        await asyncio.sleep(0.05)
 
         async def _push_progress(event: dict) -> None:
             await progress_queue.put(event)
@@ -588,7 +578,7 @@ async def _edit_stream_events(
                 workflow_id,
                 WorkflowCopilotEditRequest(
                     prompt=body.prompt,
-                    conversation_id=conversation_id,
+                    conversation_id=body.conversation_id,
                     apply=body.apply,
                     dry_run=body.dry_run,
                     max_steps=body.max_steps,
@@ -622,7 +612,9 @@ async def _edit_stream_events(
 
         while not copilot_task.done() or not progress_queue.empty():
             try:
-                event = await asyncio.wait_for(progress_queue.get(), timeout=0.15)
+                # 对齐主页面 Agent：低频心跳避免大量 SSE/React 更新淹没
+                # 真正的模型、子智能体和工具事件。
+                event = await asyncio.wait_for(progress_queue.get(), timeout=5)
             except asyncio.TimeoutError:
                 if copilot_task.done():
                     break
@@ -747,6 +739,12 @@ async def _edit_stream_events(
                     kind="success" if ok else "error",
                     step_id="building",
                 )
+            elif event_type == "model_text_chunk":
+                # 模型生成时立即转发文本增量，不等工作流结束后再模拟分块。
+                text = str(event.get("text") or "")
+                if text:
+                    streamed_any_text = True
+                    yield _sse_event("chunk", {"text": text})
 
         response = await copilot_task
         if not planning_done:
@@ -804,9 +802,9 @@ async def _edit_stream_events(
         yield _activity("工作流已同步", "你可以继续追问修改", kind="success", step_id="validating")
         yield _sse_event("step:completed", {"stepId": "validating", "status": "completed", "detail": "画布与对话已同步"})
 
-        for chunk in _split_into_chunks(response.content or "已完成本轮修改。", chunk_size=20):
-            await asyncio.sleep(0.03)
-            yield _sse_event("chunk", {"text": chunk})
+        if not streamed_any_text:
+            for chunk in _split_into_chunks(response.content or "已完成本轮修改。", chunk_size=20):
+                yield _sse_event("chunk", {"text": chunk})
 
         yield _sse_event("done", {
             "totalTime": int((time.time() - start_time) * 1000),
