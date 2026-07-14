@@ -110,7 +110,6 @@ async def _generate_stream_events(
 ) -> AsyncGenerator[str, None]:
     """生成器：先返回工作流数据，再逐块推送解释文本。"""
     start_time = time.time()
-    yield _sse_event("steps:init", {"steps": DEFAULT_GENERATION_STEPS})
     yield _activity("收到需求", f"开始生成工作流：{body.prompt[:80]}", kind="start", step_id="analyzing")
 
     # 加载模型配置
@@ -527,7 +526,6 @@ async def _edit_stream_events(
         {"stepId": "validating", "label": "同步结果", "description": "返回最新工作流和助手回复", "status": "pending"},
     ]
     start_time = time.time()
-    yield _sse_event("steps:init", {"steps": _EDIT_STEPS})
     yield _activity("收到修改指令", body.prompt[:120], kind="start", step_id="analyzing")
     await asyncio.sleep(0.05)
 
@@ -908,5 +906,4 @@ async def edit_workflow_stream(workflow_id: str, body: WorkflowCopilotEditReques
             "X-Accel-Buffering": "no",
         },
     )
-
 

@@ -440,9 +440,9 @@ def save_workflow(workflow: dict) -> dict:
     return workflow
 
 
-async def list_workflows_db(session: AsyncSession) -> list[dict]:
+async def list_workflows_db(session: AsyncSession, tenant_id: str | None = None) -> list[dict]:
     repo = WorkflowRepository(session)
-    rows = await repo.list()
+    rows = await repo.list(tenant_id=tenant_id)
     workflows = []
     for row in rows:
         nodes = await repo.get_nodes(row.id)
@@ -451,9 +451,9 @@ async def list_workflows_db(session: AsyncSession) -> list[dict]:
     return workflows
 
 
-async def get_workflow_db(session: AsyncSession, workflow_id: str) -> dict | None:
+async def get_workflow_db(session: AsyncSession, workflow_id: str, tenant_id: str | None = None) -> dict | None:
     repo = WorkflowRepository(session)
-    row = await repo.get(workflow_id)
+    row = await repo.get(workflow_id, tenant_id=tenant_id)
     if not row:
         return None
     nodes = await repo.get_nodes(row.id)
@@ -461,32 +461,32 @@ async def get_workflow_db(session: AsyncSession, workflow_id: str) -> dict | Non
     return workflow_to_dict(row, nodes, edges)
 
 
-async def save_workflow_db(session: AsyncSession, workflow: dict) -> dict:
+async def save_workflow_db(session: AsyncSession, workflow: dict, tenant_id: str | None = None) -> dict:
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     workflow.setdefault("createdAt", now)
     workflow["updatedAt"] = now
     enrich_workflow_metadata(workflow)
     validate_workflow_for_persistence(workflow)
     repo = WorkflowRepository(session)
-    await repo.upsert_definition(workflow)
+    await repo.upsert_definition(workflow, tenant_id=tenant_id)
     return workflow
 
 
-async def delete_workflow_db(session: AsyncSession, workflow_id: str) -> bool:
+async def delete_workflow_db(session: AsyncSession, workflow_id: str, tenant_id: str | None = None) -> bool:
     """删除工作流（DB + 内存）。"""
     conversation_repo = ConversationRepository(session)
     await conversation_repo.delete_by_workflow(workflow_id)
 
     repo = WorkflowRepository(session)
-    deleted = await repo.delete(workflow_id)
+    deleted = await repo.delete(workflow_id, tenant_id=tenant_id)
     global _workflows
     _workflows = [wf for wf in _workflows if wf["id"] != workflow_id]
     return deleted
 
 
-async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: int = 20) -> list[dict]:
+async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: int = 20, tenant_id: str | None = None) -> list[dict]:
     repo = WorkflowRunRepository(session)
-    rows = await repo.list_by_workflow(workflow_id, limit=limit)
+    rows = await repo.list_by_workflow(workflow_id, limit=limit, tenant_id=tenant_id)
     return [
         {
             **{
@@ -514,9 +514,9 @@ async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: 
     ]
 
 
-async def get_workflow_run_steps_db(session: AsyncSession, run_id: str) -> dict | None:
+async def get_workflow_run_steps_db(session: AsyncSession, run_id: str, tenant_id: str | None = None) -> dict | None:
     repo = WorkflowRunRepository(session)
-    run = await repo.get(run_id)
+    run = await repo.get(run_id, tenant_id=tenant_id)
     if not run:
         return None
     steps = await repo.list_steps(run_id)
@@ -832,6 +832,7 @@ async def run_workflow(
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
     idempotency_key: str | None = None,
+    tenant_id: str | None = None,
 ) -> dict:
     if not idempotency_key:
         return await _run_workflow_uncached(workflow_id, input_text, model_config, session, target_node_id)
@@ -879,7 +880,7 @@ async def _run_workflow_with_slot(
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
 ) -> dict:
-    workflow = await get_workflow_db(session, workflow_id) if session else get_workflow(workflow_id)
+    workflow = await get_workflow_db(session, workflow_id, tenant_id=tenant_id) if session else get_workflow(workflow_id)
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
@@ -1146,7 +1147,7 @@ async def _run_workflow_with_slot(
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     if session:
-        await WorkflowRunRepository(session).create_with_steps(result)
+        await WorkflowRunRepository(session).create_with_steps(result, tenant_id=tenant_id)
     logger.info(
         "Workflow run finished: id=%s run=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
         workflow_id,

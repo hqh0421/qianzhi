@@ -1,6 +1,6 @@
 """工作流 API：列表、生成、执行。"""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.core.agent.node_catalog import build_exposed_node_catalog, get_node_schema as build_node_schema_by_type
@@ -30,9 +30,10 @@ from app.services import agent_chat_service
 from app.services import workflow_service
 from app.services import workflow_preview_service
 from app.services.model_service import ModelConfigService
+from app.api.v1.identity import WorkspaceContext, current_workspace_context, current_workspace_id, require_workspace_editor
 
 logger = get_logger("api.workflow")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 class WorkflowGenerateWrapper(BaseModel):
@@ -51,7 +52,7 @@ class WorkflowCopilotEditWrapper(BaseModel):
 async def list_workflows():
     session = session_factory.create_session()
     try:
-        workflows = await workflow_service.list_workflows_db(session)
+        workflows = await workflow_service.list_workflows_db(session, tenant_id=current_workspace_id())
         await session.commit()
     except Exception as e:
         await session.rollback()
@@ -86,7 +87,7 @@ async def get_workflow(workflow_id: str):
     logger.info("GET /workflows/%s", workflow_id)
     session = session_factory.create_session()
     try:
-        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         await session.commit()
     except Exception as e:
         await session.rollback()
@@ -105,7 +106,7 @@ async def list_workflow_runs(workflow_id: str, limit: int = 20):
     logger.info("GET /workflows/%s/runs limit=%d", workflow_id, limit)
     session = session_factory.create_session()
     try:
-        runs = await workflow_service.list_workflow_runs_db(session, workflow_id, limit=limit)
+        runs = await workflow_service.list_workflow_runs_db(session, workflow_id, limit=limit, tenant_id=current_workspace_id())
         await session.commit()
         return {"runs": runs}
     except Exception:
@@ -121,7 +122,7 @@ async def get_workflow_run_steps(run_id: str):
     logger.info("GET /workflows/runs/%s/steps", run_id)
     session = session_factory.create_session()
     try:
-        result = await workflow_service.get_workflow_run_steps_db(session, run_id)
+        result = await workflow_service.get_workflow_run_steps_db(session, run_id, tenant_id=current_workspace_id())
         await session.commit()
         if not result:
             return {"error": f"Workflow run {run_id} not found"}
@@ -135,14 +136,14 @@ async def get_workflow_run_steps(run_id: str):
 
 
 @router.put("/{workflow_id}/state")
-async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest):
+async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
     logger.info("PUT /workflows/%s/state nodes=%d edges=%d", workflow_id, len(body.nodes), len(body.edges))
     workflow = body.model_dump(by_alias=True)
     workflow["id"] = workflow_id
 
     session = session_factory.create_session()
     try:
-        saved = await workflow_service.save_workflow_db(session, workflow)
+        saved = await workflow_service.save_workflow_db(session, workflow, tenant_id=current_workspace_id())
         await session.commit()
         return {"workflow": saved}
     except WorkflowGateError as e:
@@ -174,11 +175,11 @@ async def _load_model_config():
 
 
 @router.delete("/{workflow_id}")
-async def delete_workflow(workflow_id: str):
+async def delete_workflow(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_editor)):
     logger.info("DELETE /workflows/%s", workflow_id)
     session = session_factory.create_session()
     try:
-        deleted = await workflow_service.delete_workflow_db(session, workflow_id)
+        deleted = await workflow_service.delete_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         await session.commit()
         if not deleted:
             return {"error": f"Workflow {workflow_id} not found"}
@@ -199,7 +200,7 @@ async def autolayout_workflow(workflow_id: str):
     logger.info("POST /workflows/%s/autolayout", workflow_id)
     session = session_factory.create_session()
     try:
-        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         if not workflow:
             raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
         await session.commit()
@@ -222,7 +223,7 @@ async def autolayout_workflow(workflow_id: str):
     workflow["nodes"] = layouted_nodes
     session = session_factory.create_session()
     try:
-        await workflow_service.save_workflow_db(session, workflow)
+        await workflow_service.save_workflow_db(session, workflow, tenant_id=current_workspace_id())
         await session.commit()
     except Exception as e:
         await session.rollback()
@@ -234,7 +235,7 @@ async def autolayout_workflow(workflow_id: str):
 
 
 @router.post("/generate")
-async def generate_workflow(body: WorkflowGenerateRequest):
+async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
     """LLM Tool Calling 模式生成工作流。
 
     流程：创建空白工作流(start+end) → AgentRuntime tool calling 填充节点 → 返回。
@@ -246,7 +247,7 @@ async def generate_workflow(body: WorkflowGenerateRequest):
 
         # 1. 创建空白工作流（start + end）
         blank = workflow_service.create_blank_workflow(body.prompt)
-        saved = await workflow_service.save_workflow_db(session, blank)
+        saved = await workflow_service.save_workflow_db(session, blank, tenant_id=current_workspace_id())
         workflow_id = saved["id"]
         await session.commit()
         logger.info("Created blank workflow: id=%s", workflow_id)
@@ -267,13 +268,13 @@ async def generate_workflow(body: WorkflowGenerateRequest):
 
         # 2.5 最终保存前执行一次 autolayout（ELK）
         from app.core.workflow.autolayout import apply_autolayout_to_workflow
-        updated = await workflow_service.get_workflow_db(session, workflow_id)
+        updated = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         if updated:
             updated = apply_autolayout_to_workflow(updated)
-            await workflow_service.save_workflow_db(session, updated)
+            await workflow_service.save_workflow_db(session, updated, tenant_id=current_workspace_id())
 
         # 3. 返回最终工作流
-        final_workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        final_workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         logger.info(
             "Workflow generated: id=%s name=%s nodes=%d edges=%d",
             final_workflow.get("id"), final_workflow.get("name"),
@@ -293,7 +294,7 @@ async def generate_workflow(body: WorkflowGenerateRequest):
 
 
 @router.post("/{workflow_id}/copilot/edit", response_model=WorkflowCopilotEditWrapper)
-async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEditRequest):
+async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEditRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
     logger.info("POST /workflows/%s/copilot/edit prompt=%s", workflow_id, body.prompt[:100])
     config = await _load_model_config()
     session = session_factory.create_session()
@@ -314,10 +315,10 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
         if result.status == "succeeded" and not body.dry_run:
             # 最终保存前执行一次 autolayout（ELK），保证 LLM 生成的工作流节点位置整洁
             from app.core.workflow.autolayout import apply_autolayout_to_workflow
-            workflow = await workflow_service.get_workflow_db(session, workflow_id)
+            workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
             if workflow:
                 workflow = apply_autolayout_to_workflow(workflow)
-                await workflow_service.save_workflow_db(session, workflow)
+                await workflow_service.save_workflow_db(session, workflow, tenant_id=current_workspace_id())
             await session.commit()
         else:
             await session.rollback()
@@ -348,7 +349,7 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
 
 
 @router.post("/{workflow_id}/copilot/preview/confirm", response_model=WorkflowPreviewConfirmResponse)
-async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfirmRequest):
+async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfirmRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
     logger.info("POST /workflows/%s/copilot/preview/confirm preview=%s", workflow_id, body.preview_id)
     session = session_factory.create_session()
     try:
@@ -431,6 +432,7 @@ async def run_workflow(body: WorkflowRunRequest):
             session=session,
             target_node_id=body.node_id,
             idempotency_key=body.idempotency_key,
+            tenant_id=current_workspace_id(),
         )
         await session.commit()
         logger.info(

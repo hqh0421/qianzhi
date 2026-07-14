@@ -58,7 +58,7 @@ class WorkflowRunRepository:
         logger.info("Workflow run persisted: id=%s steps=%d", run["id"], len(run.get("steps", [])))
         return row
 
-    async def list_by_workflow(self, workflow_id: str, limit: int = 20) -> list[WorkflowRun]:
+    async def list_by_workflow(self, workflow_id: str, limit: int = 20, tenant_id: str | None = None) -> list[WorkflowRun]:
         await self._ensure_schema()
         stmt = (
             select(WorkflowRun)
@@ -66,12 +66,17 @@ class WorkflowRunRepository:
             .order_by(WorkflowRun.created_at.desc())
             .limit(limit)
         )
+        if tenant_id:
+            stmt = stmt.where(WorkflowRun.tenant_id == tenant_id)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get(self, run_id: str) -> WorkflowRun | None:
+    async def get(self, run_id: str, tenant_id: str | None = None) -> WorkflowRun | None:
         await self._ensure_schema()
-        result = await self._session.execute(select(WorkflowRun).where(WorkflowRun.id == run_id))
+        stmt = select(WorkflowRun).where(WorkflowRun.id == run_id)
+        if tenant_id:
+            stmt = stmt.where(WorkflowRun.tenant_id == tenant_id)
+        result = await self._session.execute(stmt)
         return result.scalars().first()
 
     async def list_steps(self, run_id: str) -> list[WorkflowStepRun]:

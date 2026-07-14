@@ -93,6 +93,21 @@
   white-space: nowrap;
 }
 
+/* Brand mark replaces the old placeholder character in the workspace switcher. */
+.workspacePicker { grid-template-columns: 28px minmax(0, 1fr) 16px 22px; }
+.workspacePicker .workspaceIcon { display: none; }
+.workspacePicker .workspaceBrandMini { width: 28px; height: 28px; object-fit: contain; background: transparent; border-radius: 0; padding: 0; }
+.sidebarCollapsed .workspacePicker .workspaceBrandMini { width: 30px; height: 30px; }
+
+.accountMenu { align-items: center; background: rgba(255,255,255,.96); border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.08); display: flex; gap: 9px; padding: 6px 8px; position: fixed; right: 22px; top: 16px; z-index: 50; }
+.accountAvatar { align-items: center; background: linear-gradient(135deg,#2563eb,#14b8a6); border-radius: 50%; color: #fff; display: flex; font-size: 13px; font-weight: 700; height: 30px; justify-content: center; width: 30px; }
+.accountMeta { display: grid; line-height: 1.25; max-width: 180px; }
+.accountMeta strong { color: #1e293b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accountMeta span { color: #64748b; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accountMenu button { background: transparent; border: 0; border-left: 1px solid #e2e8f0; color: #64748b; font-size: 12px; padding: 4px 5px 4px 10px; }
+.accountMenu button:hover { color: #dc2626; }
+@media(max-width:760px){.accountMenu{right:12px;top:10px}.accountMeta{display:none}}
+
 .collapseIcon {
   color: #555;
 }

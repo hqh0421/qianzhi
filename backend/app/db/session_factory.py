@@ -4,7 +4,7 @@
 调用方负责 commit / rollback / close。
 """
 
-import asyncio
+import anyio
 
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -62,14 +62,18 @@ def get_session_maker() -> async_sessionmaker[AsyncSession]:
 
 
 async def close_session_safely(session: AsyncSession | None) -> None:
-    """Shield session close from request cancellation to reduce noisy asyncpg errors."""
+    """Finish returning a connection even when an AnyIO request scope is cancelled.
+
+    Starlette cancels requests through an AnyIO ``CancelScope``.  An
+    ``asyncio.shield`` only protects against direct task cancellation and does
+    not neutralize that enclosing cancel scope, so asyncpg could still be
+    interrupted halfway through its graceful close.
+    """
     if session is None:
         return
     try:
-        await asyncio.shield(session.close())
-    except asyncio.CancelledError:
-        logger.warning("Session close was cancelled while cleaning up a request")
-        raise
+        with anyio.CancelScope(shield=True):
+            await session.close()
     except Exception:
         logger.exception("Session close failed during cleanup")
 

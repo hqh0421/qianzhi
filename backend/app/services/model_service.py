@@ -3,6 +3,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.model.auth import mask_api_key, normalize_api_key
+from app.libs.encryption import is_masked_secret, mask_secret
 from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
 from app.core.rag.entities.document import Document
 from app.core.rag.rerank.rerank_model import ModelReranker
@@ -101,7 +102,7 @@ class ModelConfigService:
                 latest = sorted(provider_configs, key=lambda item: item.updated_at, reverse=True)[0]
                 credential_base_url = latest.base_url or credential_base_url
                 credential_full_url = latest.is_full_url
-                credential_api_key = latest.api_key or ""
+                credential_api_key = mask_secret(latest.api_key)
 
             for item in provider_configs:
                 provider_models.append({
@@ -111,7 +112,7 @@ class ModelConfigService:
                     "modelId": item.model,
                     "baseUrl": item.base_url,
                     "fullUrl": item.is_full_url,
-                    "apiKey": item.api_key,
+                    "apiKey": mask_secret(item.api_key),
                     "temperature": item.temperature,
                     "max_tokens": item.max_tokens,
                     "context_window": item.context_window,
@@ -152,6 +153,8 @@ class ModelConfigService:
         context_window: int = 128000,
         thinking_mode: bool = False,
     ):
+        if is_masked_secret(api_key):
+            raise ValueError("为保护已保存的密钥，请重新输入完整 API Key 后再保存")
         await self._repo.clear_default_flags("llm", tenant_id)
         return await self._repo.create(
             provider_id=provider_id,
@@ -174,6 +177,14 @@ class ModelConfigService:
         # 加载已有配置，用于 upsert 时保留 created_at
         existing_configs = await self._repo.list_all(tenant_id)
         existing_map = {(c.provider_id, c.model): c for c in existing_configs}
+        provider_existing_keys = {
+            provider_id: sorted(items, key=lambda item: item.updated_at, reverse=True)[0].api_key
+            for provider_id, items in {
+                provider_id: [item for item in existing_configs if item.provider_id == provider_id]
+                for provider_id in DEFAULT_PROVIDER_META
+            }.items()
+            if items
+        }
 
         # 收集用户显式标记的 is_default，按类型去重：每类型只保留一个 default
         default_marked_types: set[str] = set()
@@ -207,6 +218,12 @@ class ModelConfigService:
                 key = (provider.id, item.model_id.strip())
                 existing = existing_map.pop(key, None)
 
+                submitted_api_key = item.api_key or credential_api_key
+                if is_masked_secret(submitted_api_key):
+                    resolved_api_key = existing.api_key if existing else provider_existing_keys.get(provider.id, "")
+                else:
+                    resolved_api_key = normalize_api_key(submitted_api_key)
+
                 if existing:
                     # 已有配置：更新字段，保留 created_at
                     await self._repo.upsert(
@@ -217,7 +234,7 @@ class ModelConfigService:
                         base_url=(item.base_url or credential_base_url).strip(),
                         is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
                         model=item.model_id.strip(),
-                        api_key=normalize_api_key(item.api_key or credential_api_key),
+                        api_key=resolved_api_key,
                         temperature=item.temperature,
                         max_tokens=item.max_tokens,
                         context_window=item.context_window,
@@ -234,7 +251,7 @@ class ModelConfigService:
                         base_url=(item.base_url or credential_base_url).strip(),
                         is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
                         model=item.model_id.strip(),
-                        api_key=normalize_api_key(item.api_key or credential_api_key),
+                        api_key=resolved_api_key,
                         temperature=item.temperature,
                         max_tokens=item.max_tokens,
                         context_window=item.context_window,

@@ -199,7 +199,12 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     const index = steps.findIndex((item) => item.stepId === step.stepId)
     if (index >= 0) {
       const next = [...steps]
-      next[index] = { ...next[index], ...step }
+      next[index] = {
+        ...next[index],
+        ...step,
+        label: step.label || next[index].label,
+        description: step.description || next[index].description,
+      }
       set({ generationSteps: next })
       return
     }

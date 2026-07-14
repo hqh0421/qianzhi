@@ -1,6 +1,6 @@
 """Workflow-scoped Agent/Copilot conversation API."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.db.session_factory import session_factory
@@ -8,9 +8,10 @@ from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.conversation import ConversationCreateRequest, ConversationMessageCreateRequest
 from app.utils.datetime import format_datetime
+from app.api.v1.identity import current_workspace_context, current_workspace_id
 
 logger = get_logger("api.conversation")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 class ConversationWrapper(BaseModel):
@@ -69,7 +70,7 @@ async def list_conversations(workflow_id: str):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
-        rows = await repo.list_by_workflow(workflow_id)
+        rows = await repo.list_by_workflow(workflow_id, workspace_id=current_workspace_id())
         return ConversationListWrapper(conversations=[_conversation_to_dict(row) for row in rows])
     finally:
         await session.close()
@@ -81,7 +82,7 @@ async def list_conversations_by_surface(surface: str = "workspace_agent", scope_
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
-        rows = await repo.list_by_surface(surface, scope_type=scope_type, scope_id=scope_id, limit=limit)
+        rows = await repo.list_by_surface(surface, scope_type=scope_type, scope_id=scope_id, limit=limit, workspace_id=current_workspace_id())
         return ConversationListWrapper(conversations=[_conversation_to_dict(row) for row in rows])
     finally:
         await session.close()
@@ -101,8 +102,8 @@ async def create_generic_conversation(body: ConversationCreateRequest):
             scope_type=scope_type,
             scope_id=scope_id,
             workflow_id=body.workflow_id,
-            workspace_id=body.workspace_id,
-            user_id=body.user_id,
+            workspace_id=current_workspace_id(),
+            user_id=None,
             title=body.title,
         )
         await session.commit()
@@ -127,8 +128,8 @@ async def get_or_create_default_conversation(workflow_id: str, body: Conversatio
             scope_type="workflow",
             scope_id=workflow_id,
             workflow_id=workflow_id,
-            workspace_id=payload.workspace_id,
-            user_id=payload.user_id,
+            workspace_id=current_workspace_id(),
+            user_id=None,
             title=payload.title,
         )
         await session.commit()
@@ -155,8 +156,8 @@ async def create_conversation(workflow_id: str, body: ConversationCreateRequest 
             scope_type="workflow",
             scope_id=workflow_id,
             workflow_id=workflow_id,
-            workspace_id=payload.workspace_id,
-            user_id=payload.user_id,
+            workspace_id=current_workspace_id(),
+            user_id=None,
             title=payload.title,
         )
         await session.commit()
@@ -174,7 +175,8 @@ async def delete_conversation(conversation_id: str):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
-        deleted = await repo.delete(conversation_id)
+        conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
+        deleted = await repo.delete(conversation_id) if conversation else False
         if not deleted:
             raise HTTPException(status_code=404, detail="会话不存在")
         await session.commit()
@@ -195,7 +197,7 @@ async def list_messages(conversation_id: str, limit: int = 50):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
-        conversation = await repo.get(conversation_id)
+        conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
         if not conversation:
             raise HTTPException(status_code=404, detail="会话不存在")
         rows = await repo.list_messages(conversation_id, limit=limit)
@@ -209,7 +211,7 @@ async def add_message(conversation_id: str, body: ConversationMessageCreateReque
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
-        conversation = await repo.get(conversation_id)
+        conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
         if not conversation:
             raise HTTPException(status_code=404, detail="会话不存在")
         row = await repo.add_message(

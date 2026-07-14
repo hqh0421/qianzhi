@@ -20,6 +20,12 @@ FALLBACK_HISTORY_PREFIXES = (
 )
 
 
+async def emit_progress(callback, event: dict[str, Any]) -> None:
+    """Emit a runtime event when the current chat surface supports streaming."""
+    if callback is not None:
+        await callback(event)
+
+
 def is_low_value_assistant_history(content: str) -> bool:
     """Return True for runtime fallback text that should not pollute later turns."""
 

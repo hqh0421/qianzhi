@@ -35,13 +35,6 @@ from app.services.model_service import ModelConfigService
 logger = get_logger("api.agent")
 router = APIRouter()
 
-DEFAULT_CHAT_STEPS = [
-    {"stepId": "analyzing", "label": "分析问题", "description": "理解当前请求并规划动作", "status": "pending"},
-    {"stepId": "executing", "label": "执行操作", "description": "按需调用工具或子智能体", "status": "pending"},
-    {"stepId": "summarizing", "label": "整理回复", "description": "汇总结果并生成最终回答", "status": "pending"},
-]
-
-
 class AgentsWrapper(BaseModel):
     agents: list[dict]
 
@@ -420,7 +413,6 @@ async def run_agent_chat_stream(
         _streamed_any_text = False
         heartbeat_index = 0
         try:
-            yield _sse_data({"type": "steps:init", "data": {"steps": DEFAULT_CHAT_STEPS}})
             yield _activity("收到请求", body.prompt[:120], kind="start", step_id="analyzing")
 
             service = ModelConfigService(session)
@@ -440,10 +432,15 @@ async def run_agent_chat_stream(
                 )
 
             agent_task = asyncio.create_task(_run_agent_chat())
-            while not agent_task.done():
+            # Drain progress that was queued immediately before the runtime
+            # task completed; otherwise the final tool/subagent events can be
+            # lost when task.done() flips between loop iterations.
+            while not agent_task.done() or not progress_queue.empty():
                 try:
                     event = await asyncio.wait_for(progress_queue.get(), timeout=5)
                 except asyncio.TimeoutError:
+                    if agent_task.done():
+                        break
                     heartbeat_index += 1
                     step_id = "executing" if executing_started else "analyzing"
                     message = "正在执行工具或等待子智能体结果" if executing_started else "正在分析问题并规划下一步"

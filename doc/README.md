@@ -34,6 +34,7 @@
 | 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
 | 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
 | 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
+| 用户管理 | [`doc/tech/USER_MANAGEMENT_REFERENCE.md`](tech/USER_MANAGEMENT_REFERENCE.md) | Dify/RAGFlow 参考、账号、工作区、租户隔离与权限方案 |
 | 技术栈 | [`doc/tech/TECH_STACK_SELECTION.md`](tech/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
 | 后端架构 | [`doc/tech/backend-architecture.md`](tech/backend-architecture.md) | 后端架构文档（⚠️ 部分过时） |
 | SSE 传输规范 | [`doc/tech/SSE_TRANSPORT.md`](tech/SSE_TRANSPORT.md) | 流式接口必须浏览器直连 FastAPI，禁止经过 Next 代理 |
@@ -46,6 +47,7 @@
 | [`doc/progress/BACKEND_PROGRESS.md`](progress/BACKEND_PROGRESS.md) | 后端开发进度 — 模块详情、工具索引、技术债务 |
 | [`doc/progress/FRONTEND_PROGRESS.md`](progress/FRONTEND_PROGRESS.md) | 前端开发进度 — 组件清单、Store 清单、体验优化 |
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
+| [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
 | [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流门禁对齐 — Sim 对齐、lint/DAG 校验 |
 | [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
 
@@ -67,6 +69,7 @@
 - **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
 - **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
 - **想了解插件集成**：`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`
+- **想了解用户、工作区与权限**：`doc/tech/USER_MANAGEMENT_REFERENCE.md` + `doc/progress/USER_MANAGEMENT_PROGRESS.md`
 - **想看行业调研**：`doc/reference/agent-tool-calling-landscape-2026.md`
 
 ---

@@ -18,6 +18,12 @@ export interface ApiError {
 function buildHeaders(hasBody: boolean, extra?: Record<string, string>): Headers {
   const h = new Headers()
   if (hasBody) h.set('Content-Type', 'application/json')
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('qianzhi_auth_token')
+    const workspaceId = localStorage.getItem('qianzhi_workspace_id')
+    if (token) h.set('Authorization', `Bearer ${token}`)
+    if (workspaceId) h.set('X-Workspace-ID', workspaceId)
+  }
   if (extra) {
     for (const [k, v] of Object.entries(extra)) {
       if (v !== undefined) h.set(k, v)
@@ -44,13 +50,29 @@ async function request<T>(
   const url = publicApiUrl(path)
   const hasBody = body !== undefined && method !== 'GET'
 
-  const response = await fetch(url, {
+  let response = await fetch(url, {
     method,
     headers: buildHeaders(hasBody, options?.headers),
     body: hasBody ? JSON.stringify(body) : undefined,
     signal: options?.signal,
   })
 
+  if (response.status === 401 && path !== '/auth/refresh' && typeof window !== 'undefined') {
+    const refreshToken = localStorage.getItem('qianzhi_refresh_token')
+    if (refreshToken) {
+      const refreshed = await fetch(publicApiUrl('/auth/refresh'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) })
+      if (refreshed.ok) {
+        const auth = await refreshed.json() as { access_token: string; refresh_token: string; workspaces: Array<{ id: string }> }
+        localStorage.setItem('qianzhi_auth_token', auth.access_token)
+        localStorage.setItem('qianzhi_refresh_token', auth.refresh_token)
+        if (!localStorage.getItem('qianzhi_workspace_id') && auth.workspaces[0]) localStorage.setItem('qianzhi_workspace_id', auth.workspaces[0].id)
+        response = await fetch(url, { method, headers: buildHeaders(hasBody, options?.headers), body: hasBody ? JSON.stringify(body) : undefined, signal: options?.signal })
+      } else {
+        localStorage.removeItem('qianzhi_auth_token'); localStorage.removeItem('qianzhi_refresh_token'); localStorage.removeItem('qianzhi_workspace_id')
+        window.location.assign('/login')
+      }
+    }
+  }
   const text = await response.text()
 
   // 后端未启动或返回 HTML 错误页时，给出友好提示
@@ -105,6 +127,10 @@ export function apiPut<T>(
   return request<T>('PUT', path, body, options)
 }
 
+export function apiPatch<T>(path: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<T> {
+  return request<T>('PATCH', path, body, options)
+}
+
 export function apiDelete<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
   return request<T>('DELETE', path, undefined, options)
 }
@@ -130,7 +156,7 @@ export async function apiSsePost(
   const url = publicApiUrl(path)
   const response = await fetch(url, {
     method: 'POST',
-    headers: new Headers({ 'Content-Type': 'application/json' }),
+    headers: buildHeaders(true),
     body: JSON.stringify(body),
     signal: ac.signal,
   })

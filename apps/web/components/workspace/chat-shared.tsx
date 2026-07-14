@@ -200,7 +200,7 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
   )
 }
 
-function ActivityFeed({ activities, excludeLast }: { activities: GenerationActivity[]; excludeLast?: boolean }) {
+function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
   if (!activities.length) return null
   const visibleActivities = activities.filter((activity, index) => {
     if (activity.kind !== 'heartbeat' && activity.title !== '持续处理中') return true
@@ -209,12 +209,9 @@ function ActivityFeed({ activities, excludeLast }: { activities: GenerationActiv
       (item.stepId || '') === (activity.stepId || '')
     ))
   })
-  const feedItems = excludeLast && visibleActivities.length > 1
-    ? visibleActivities.slice(0, -1)
-    : visibleActivities
   return (
     <div className="thinkingActivityList">
-      {feedItems.slice(-15).map((activity) => {
+      {visibleActivities.slice(-15).map((activity) => {
         const Icon = ACTIVITY_ICONS[activity.kind] || Sparkles
         return (
           <div key={activity.id} className={`thinkingActivityItem kind-${activity.kind}`}>
@@ -405,11 +402,13 @@ export function WorkflowMessageBubble({
 export function LiveGenerationMessage({
   steps,
   activities,
+  defaultExpanded = false,
 }: {
   steps: GenerationStep[]
   activities: GenerationActivity[]
+  defaultExpanded?: boolean
 }) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(defaultExpanded)
   const latestActivity = activities[activities.length - 1]
   const currentLabel = latestActivity?.title || 'Thinking'
   const currentDetail = latestActivity?.detail || '正在启动 Agent...'
@@ -488,7 +487,7 @@ export function LiveGenerationMessage({
 
         {expanded && (
           <div className="thinkingExpanded">
-            <ActivityFeed activities={visibleActivities} excludeLast />
+            <ActivityFeed activities={visibleActivities} />
           </div>
         )}
       </div>

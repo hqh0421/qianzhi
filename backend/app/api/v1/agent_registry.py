@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends
 
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
@@ -15,28 +15,31 @@ from app.schemas.agent_registry import (
 )
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_service import WorkspaceSkillService
+from app.api.v1.identity import WorkspaceContext, current_workspace_context, require_workspace_editor
 
 logger = get_logger("api.agent_registry")
 router = APIRouter()
 
 
 @router.get("/skills", response_model=list[WorkspaceSkillSchema])
-async def list_workspace_skills(workspace_id: str = Query(..., alias="workspaceId")):
+async def list_workspace_skills(context: WorkspaceContext = Depends(current_workspace_context)):
     session = session_factory.create_session()
     try:
         return [
             WorkspaceSkillSchema.model_validate(item)
-            for item in await WorkspaceSkillService(session).list_skills(workspace_id)
+            for item in await WorkspaceSkillService(session).list_skills(context.workspace_id)
         ]
     finally:
         await session.close()
 
 
 @router.post("/skills", response_model=WorkspaceSkillSchema)
-async def upsert_workspace_skill(body: WorkspaceSkillUpsertRequest):
+async def upsert_workspace_skill(body: WorkspaceSkillUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)):
     session = session_factory.create_session()
     try:
-        record = await WorkspaceSkillService(session).save_skill(body.model_dump())
+        payload = body.model_dump()
+        payload["workspace_id"] = context.workspace_id
+        record = await WorkspaceSkillService(session).save_skill(payload)
         await session.commit()
         return WorkspaceSkillSchema.model_validate(record)
     except Exception:
@@ -48,10 +51,10 @@ async def upsert_workspace_skill(body: WorkspaceSkillUpsertRequest):
 
 
 @router.delete("/skills/{skill_id}", response_model=DeleteResponse)
-async def delete_workspace_skill(skill_id: str, workspace_id: str = Query(..., alias="workspaceId")):
+async def delete_workspace_skill(skill_id: str, context: WorkspaceContext = Depends(require_workspace_editor)):
     session = session_factory.create_session()
     try:
-        ok = await WorkspaceSkillService(session).delete_skill(workspace_id, skill_id)
+        ok = await WorkspaceSkillService(session).delete_skill(context.workspace_id, skill_id)
         await session.commit()
         return DeleteResponse(ok=ok, id=skill_id)
     except Exception:
@@ -63,22 +66,24 @@ async def delete_workspace_skill(skill_id: str, workspace_id: str = Query(..., a
 
 
 @router.get("/mcp/servers", response_model=list[WorkspaceMcpServerSchema])
-async def list_workspace_mcp_servers(workspace_id: str = Query(..., alias="workspaceId")):
+async def list_workspace_mcp_servers(context: WorkspaceContext = Depends(current_workspace_context)):
     session = session_factory.create_session()
     try:
         return [
             WorkspaceMcpServerSchema.model_validate(item)
-            for item in await WorkspaceMcpService(session).list_servers(workspace_id)
+            for item in await WorkspaceMcpService(session).list_servers(context.workspace_id)
         ]
     finally:
         await session.close()
 
 
 @router.post("/mcp/servers", response_model=WorkspaceMcpServerSchema)
-async def upsert_workspace_mcp_server(body: WorkspaceMcpServerUpsertRequest):
+async def upsert_workspace_mcp_server(body: WorkspaceMcpServerUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)):
     session = session_factory.create_session()
     try:
-        record = await WorkspaceMcpService(session).save_server(body.model_dump())
+        payload = body.model_dump()
+        payload["workspace_id"] = context.workspace_id
+        record = await WorkspaceMcpService(session).save_server(payload)
         await session.commit()
         return WorkspaceMcpServerSchema.model_validate(record)
     except Exception:
@@ -90,10 +95,10 @@ async def upsert_workspace_mcp_server(body: WorkspaceMcpServerUpsertRequest):
 
 
 @router.delete("/mcp/servers/{server_id}", response_model=DeleteResponse)
-async def delete_workspace_mcp_server(server_id: str, workspace_id: str = Query(..., alias="workspaceId")):
+async def delete_workspace_mcp_server(server_id: str, context: WorkspaceContext = Depends(require_workspace_editor)):
     session = session_factory.create_session()
     try:
-        ok = await WorkspaceMcpService(session).delete_server(workspace_id, server_id)
+        ok = await WorkspaceMcpService(session).delete_server(context.workspace_id, server_id)
         await session.commit()
         return DeleteResponse(ok=ok, id=server_id)
     except Exception:
@@ -105,20 +110,22 @@ async def delete_workspace_mcp_server(server_id: str, workspace_id: str = Query(
 
 
 @router.get("/mcp/tools", response_model=list[WorkspaceMcpToolSchema])
-async def list_workspace_mcp_tools(workspace_id: str = Query(..., alias="workspaceId")):
+async def list_workspace_mcp_tools(context: WorkspaceContext = Depends(current_workspace_context)):
     session = session_factory.create_session()
     try:
-        items = await WorkspaceMcpService(session).list_tools(workspace_id)
+        items = await WorkspaceMcpService(session).list_tools(context.workspace_id)
         return [WorkspaceMcpToolSchema.model_validate(tool) for tool, _server in items]
     finally:
         await session.close()
 
 
 @router.post("/mcp/tools", response_model=WorkspaceMcpToolSchema)
-async def upsert_workspace_mcp_tool(body: WorkspaceMcpToolUpsertRequest):
+async def upsert_workspace_mcp_tool(body: WorkspaceMcpToolUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)):
     session = session_factory.create_session()
     try:
-        record = await WorkspaceMcpService(session).save_tool(body.model_dump())
+        payload = body.model_dump()
+        payload["workspace_id"] = context.workspace_id
+        record = await WorkspaceMcpService(session).save_tool(payload)
         await session.commit()
         return WorkspaceMcpToolSchema.model_validate(record)
     except Exception:
@@ -130,10 +137,10 @@ async def upsert_workspace_mcp_tool(body: WorkspaceMcpToolUpsertRequest):
 
 
 @router.delete("/mcp/tools/{tool_id}", response_model=DeleteResponse)
-async def delete_workspace_mcp_tool(tool_id: str, workspace_id: str = Query(..., alias="workspaceId")):
+async def delete_workspace_mcp_tool(tool_id: str, context: WorkspaceContext = Depends(require_workspace_editor)):
     session = session_factory.create_session()
     try:
-        ok = await WorkspaceMcpService(session).delete_tool(workspace_id, tool_id)
+        ok = await WorkspaceMcpService(session).delete_tool(context.workspace_id, tool_id)
         await session.commit()
         return DeleteResponse(ok=ok, id=tool_id)
     except Exception:

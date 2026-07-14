@@ -1,10 +1,11 @@
 """模型配置 API。"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
+from app.libs.encryption import mask_secret
 
 from app.schemas.model import (
     ModelCatalogRequest,
@@ -15,9 +16,10 @@ from app.schemas.model import (
     ModelTestResponse,
 )
 from app.services.model_service import ModelConfigService, test_model_connection
+from app.api.v1.identity import current_workspace_context, current_workspace_id
 
 logger = get_logger("api.model")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 # ── Response wrappers ──────────────────────────────────────────────────
@@ -47,17 +49,23 @@ def _default_config_response() -> ModelConfigResponse:
     )
 
 
+def _public_config_response(config) -> ModelConfigResponse:
+    payload = ModelConfigResponse.model_validate(config).model_dump()
+    payload["api_key"] = mask_secret(config.api_key)
+    return ModelConfigResponse.model_validate(payload)
+
+
 @router.get("/config")
 async def get_model_config():
     logger.info("GET /model/config")
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(tenant_id=current_workspace_id())
         await session.commit()
         if config:
             logger.info("Default llm loaded: provider=%s model=%s", config.provider_id, config.model)
-            return ConfigWrapper(config=ModelConfigResponse.model_validate(config))
+            return ConfigWrapper(config=_public_config_response(config))
     except Exception as e:
         await session.rollback()
         logger.warning("Load default llm failed: %s", str(e)[:100])
@@ -80,10 +88,11 @@ async def save_model_config(body: ModelConfigRequest):
             api_key=body.api_key,
             temperature=body.temperature,
             max_tokens=body.max_tokens,
+            tenant_id=current_workspace_id(),
         )
         await session.commit()
         logger.info("Default llm saved: id=%s", config.id)
-        return SaveConfigWrapper(config=ModelConfigResponse.model_validate(config))
+        return SaveConfigWrapper(config=_public_config_response(config))
     except Exception as e:
         await session.rollback()
         logger.warning("Save default llm failed: %s", str(e)[:100])
@@ -98,7 +107,7 @@ async def get_model_catalog():
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        catalog = await service.get_catalog()
+        catalog = await service.get_catalog(tenant_id=current_workspace_id())
         await session.commit()
         return {"catalog": ModelCatalogResponse.model_validate(catalog)}
     except Exception:
@@ -115,7 +124,7 @@ async def save_model_catalog(body: ModelCatalogRequest):
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        catalog = await service.save_catalog(body)
+        catalog = await service.save_catalog(body, tenant_id=current_workspace_id())
         await session.commit()
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
     except Exception:
@@ -163,13 +172,13 @@ async def set_default_model(body: SetDefaultRequest):
         # 清除同类型所有默认标记
         await session.execute(
             update(ModelConfig)
-            .where(ModelConfig.model_type == body.model_type)
+            .where(ModelConfig.model_type == body.model_type, ModelConfig.tenant_id == current_workspace_id())
             .values(is_default=False)
         )
         # 设置目标模型为默认
         await session.execute(
             update(ModelConfig)
-            .where(ModelConfig.id == body.model_id)
+            .where(ModelConfig.id == body.model_id, ModelConfig.tenant_id == current_workspace_id())
             .values(is_default=True)
         )
         await session.commit()
@@ -177,7 +186,7 @@ async def set_default_model(body: SetDefaultRequest):
 
         # 返回更新后的 catalog
         service = ModelConfigService(session)
-        catalog = await service.get_catalog()
+        catalog = await service.get_catalog(tenant_id=current_workspace_id())
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
     except Exception:
         await session.rollback()
@@ -205,7 +214,7 @@ async def get_rerank_models():
     try:
         service = ModelConfigService(session)
         # 获取所有启用的 rerank 模型
-        configs = await service._repo.list_all()
+        configs = await service._repo.list_all(tenant_id=current_workspace_id())
         rerank_configs = [c for c in configs if c.model_type == "rerank" and c.enabled]
 
         models = [
@@ -241,7 +250,7 @@ async def get_embedding_models():
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        configs = await service._repo.list_all()
+        configs = await service._repo.list_all(tenant_id=current_workspace_id())
         # 兼容两种类型名称："embedding" 和 "text-embedding"
         embedding_configs = [c for c in configs if (c.model_type == "embedding" or c.model_type == "text-embedding") and c.enabled]
         logger.info("Found %d embedding configs: %s", len(embedding_configs), [(c.provider_id, c.model, c.model_type) for c in embedding_configs])

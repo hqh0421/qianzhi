@@ -13,6 +13,7 @@ from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
     build_history_messages,
     complete_text_turn,
+    emit_progress,
     log_agent_turn_end,
     log_agent_turn_start,
     summarize_attachments,
@@ -36,7 +37,7 @@ async def handle_file_agent_chat(
 ) -> AgentChatResponse:
     """Execute a file-scoped generic assistant turn."""
 
-    del progress_callback, abort_signal
+    del abort_signal
     if not request.attachments:
         raise ValueError("file_agent 至少需要一个附件")
 
@@ -63,7 +64,20 @@ async def handle_file_agent_chat(
         },
     )
 
+    await emit_progress(progress_callback, {"type": "model_step_started", "step": 1})
+    await emit_progress(progress_callback, {
+        "type": "model_step_completed",
+        "step": 1,
+        "toolCalls": ["parse_files"],
+    })
+    await emit_progress(progress_callback, {"type": "tool_started", "tool": "parse_files"})
     parsed_files = await _parse_attachments(request.attachments)
+    await emit_progress(progress_callback, {
+        "type": "tool_completed",
+        "tool": "parse_files",
+        "ok": True,
+        "summary": f"已解析 {len(parsed_files)} 个文件",
+    })
     history_rows = await session_context.repository.list_messages(
         session_context.conversation.id,
         limit=FILE_HISTORY_LIMIT + 1,
@@ -78,11 +92,17 @@ async def handle_file_agent_chat(
     )
     messages = _build_file_messages(history_messages, request.prompt, parsed_files)
 
+    await emit_progress(progress_callback, {"type": "model_step_started", "step": 2})
     response_text, token_count, model_name = await complete_text_turn(
         messages=messages,
         model_config=model_config,
         mock_text=_build_mock_file_response(request.prompt, parsed_files),
     )
+    await emit_progress(progress_callback, {
+        "type": "model_step_completed",
+        "step": 2,
+        "contentPreview": response_text[:240],
+    })
     citations = _build_file_citations(parsed_files)
     trace = log_agent_turn_end(
         branch,

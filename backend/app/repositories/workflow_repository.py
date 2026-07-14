@@ -40,9 +40,12 @@ class WorkflowRepository:
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get(self, workflow_id: str) -> Workflow | None:
+    async def get(self, workflow_id: str, tenant_id: str | None = None) -> Workflow | None:
         await self._ensure_schema()
-        result = await self._session.execute(select(Workflow).where(Workflow.id == workflow_id))
+        stmt = select(Workflow).where(Workflow.id == workflow_id)
+        if tenant_id:
+            stmt = stmt.where(Workflow.tenant_id == tenant_id)
+        result = await self._session.execute(stmt)
         return result.scalars().first()
 
     async def get_nodes(self, workflow_id: str) -> list[WorkflowNode]:
@@ -55,9 +58,9 @@ class WorkflowRepository:
         result = await self._session.execute(select(WorkflowEdge).where(WorkflowEdge.workflow_id == workflow_id))
         return list(result.scalars().all())
 
-    async def delete(self, workflow_id: str) -> bool:
+    async def delete(self, workflow_id: str, tenant_id: str | None = None) -> bool:
         """删除工作流及其关联的 nodes、edges（CASCADE 由 DB 级联删除）。"""
-        row = await self.get(workflow_id)
+        row = await self.get(workflow_id, tenant_id)
         if not row:
             return False
         await self._session.delete(row)

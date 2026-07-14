@@ -110,21 +110,23 @@ class ConversationRepository:
         )
         return result.scalars().first()
 
-    async def get(self, conversation_id: str) -> Conversation | None:
+    async def get(self, conversation_id: str, workspace_id: str | None = None) -> Conversation | None:
         await self._ensure_schema()
-        result = await self._session.execute(select(Conversation).where(Conversation.id == conversation_id))
+        stmt = select(Conversation).where(Conversation.id == conversation_id)
+        if workspace_id:
+            stmt = stmt.where(Conversation.workspace_id == workspace_id)
+        result = await self._session.execute(stmt)
         return result.scalars().first()
 
-    async def list_by_workflow(self, workflow_id: str) -> list[Conversation]:
+    async def list_by_workflow(self, workflow_id: str, workspace_id: str | None = None) -> list[Conversation]:
         await self._ensure_schema()
-        result = await self._session.execute(
-            select(Conversation)
-            .where(Conversation.workflow_id == workflow_id)
-            .order_by(Conversation.updated_at.desc())
-        )
+        stmt = select(Conversation).where(Conversation.workflow_id == workflow_id)
+        if workspace_id:
+            stmt = stmt.where(Conversation.workspace_id == workspace_id)
+        result = await self._session.execute(stmt.order_by(Conversation.updated_at.desc()))
         return list(result.scalars().all())
 
-    async def list_by_surface(self, surface: str, scope_type: str | None = None, scope_id: str | None = None, limit: int = 50) -> list[Conversation]:
+    async def list_by_surface(self, surface: str, scope_type: str | None = None, scope_id: str | None = None, limit: int = 50, workspace_id: str | None = None) -> list[Conversation]:
         """List conversations by surface, optionally filtered by scope."""
         await self._ensure_schema()
         stmt = (
@@ -137,6 +139,8 @@ class ConversationRepository:
             stmt = stmt.where(Conversation.scope_type == scope_type)
         if scope_id:
             stmt = stmt.where(Conversation.scope_id == scope_id)
+        if workspace_id:
+            stmt = stmt.where(Conversation.workspace_id == workspace_id)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 

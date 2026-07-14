@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
-from app.api.v1 import agent, agent_registry, agent_session, conversation, file, knowledge, model, workflow, workflow_checkpoint, workflow_generate_stream, workflow_stream
+from app.api.v1 import agent, agent_registry, agent_session, conversation, file, identity, knowledge, model, workflow, workflow_checkpoint, workflow_generate_stream, workflow_stream
 from app.services.object_storage_service import ObjectStorageService
 
 logger = get_logger("main")
@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
     from app.db.session_factory import get_engine
     from app.models import (
         ModelConfig, Workflow, WorkflowEdge, WorkflowNode,
-        WorkflowCheckpoint, AgentRuntimeState, WorkspaceSkill, WorkspaceMcpServer, WorkspaceMcpTool,
+        WorkflowCheckpoint, AgentRuntimeState, WorkspaceSkill, WorkspaceMcpServer, WorkspaceMcpTool, User, Workspace, WorkspaceMember, AuthSession, PasswordResetToken, WorkspaceInvitation,
     )  # noqa: F401
     from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment, KnowledgeProcessRule, KnowledgeQuery  # noqa: F401
     from app.models.base import Base
@@ -163,6 +163,7 @@ app.add_middleware(
 
 # 注册 API 路由
 app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
+app.include_router(identity.router, prefix="/api/v1/auth", tags=["Identity"])
 app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
 app.include_router(agent_registry.router, prefix="/api/v1/agents/registry", tags=["Agent Registry"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])

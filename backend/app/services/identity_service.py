@@ -1,0 +1,201 @@
+import base64
+import hashlib
+import hmac
+import re
+import secrets
+import smtplib
+from email.message import EmailMessage
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.models.identity import AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember, WorkspaceRole
+
+
+def _password_hash(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+    return "scrypt$16384$8$1$%s$%s" % (base64.b64encode(salt).decode(), base64.b64encode(digest).decode())
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        algorithm, n, r, p, salt_b64, digest_b64 = stored.split("$")
+        candidate = hashlib.scrypt(password.encode("utf-8"), salt=base64.b64decode(salt_b64), n=int(n), r=int(r), p=int(p))
+        return algorithm == "scrypt" and hmac.compare_digest(candidate, base64.b64decode(digest_b64))
+    except (TypeError, ValueError):
+        return False
+
+
+def _slug(value: str) -> str:
+    return (re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "workspace")[:60]
+
+
+async def unique_slug(session: AsyncSession, name: str) -> str:
+    base, candidate, suffix = _slug(name), _slug(name), 1
+    while await session.scalar(select(Workspace.id).where(Workspace.slug == candidate)):
+        suffix += 1
+        candidate = f"{base[:55]}-{suffix}"
+    return candidate
+
+
+def user_response(user: User) -> dict:
+    return {"id": user.id, "email": user.email, "name": user.name, "is_active": user.is_active, "created_at": user.created_at}
+
+
+async def list_workspaces(session: AsyncSession, user_id: str) -> list[dict]:
+    rows = (await session.execute(select(Workspace, WorkspaceMember.role).join(WorkspaceMember).where(WorkspaceMember.user_id == user_id).order_by(Workspace.created_at))).all()
+    return [{"id": item.id, "name": item.name, "slug": item.slug, "role": role} for item, role in rows]
+
+
+async def register(session: AsyncSession, *, email: str, password: str, name: str, workspace_name: str) -> tuple[User, Workspace]:
+    email = email.lower().strip()
+    if await session.scalar(select(User.id).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="该邮箱已注册")
+    user = User(email=email, name=name.strip(), password_hash=_password_hash(password))
+    workspace = Workspace(name=workspace_name.strip(), slug=await unique_slug(session, workspace_name))
+    session.add_all([user, workspace])
+    await session.flush()
+    session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER.value))
+    return user, workspace
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def issue_session(session: AsyncSession, user: User) -> dict:
+    token = secrets.token_urlsafe(48)
+    refresh_token = secrets.token_urlsafe(48)
+    expires_at = datetime.now(UTC) + timedelta(hours=settings.auth_session_hours)
+    refresh_expires_at = datetime.now(UTC) + timedelta(days=settings.auth_refresh_session_days)
+    session.add(AuthSession(user_id=user.id, token_hash=_token_hash(token), expires_at=expires_at,
+                            refresh_token_hash=_token_hash(refresh_token), refresh_expires_at=refresh_expires_at))
+    user.last_login_at = datetime.now(UTC)
+    await session.flush()
+    return {"access_token": token, "expires_at": expires_at, "refresh_token": refresh_token, "refresh_expires_at": refresh_expires_at}
+
+
+async def rotate_refresh_token(session: AsyncSession, refresh_token: str) -> tuple[User, dict]:
+    row = await session.scalar(select(AuthSession).where(
+        AuthSession.refresh_token_hash == _token_hash(refresh_token),
+        AuthSession.revoked_at.is_(None),
+        AuthSession.refresh_expires_at > datetime.now(UTC),
+    ))
+    user = await session.get(User, row.user_id) if row else None
+    if not row or not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期", headers={"WWW-Authenticate": "Bearer"})
+    token, new_refresh = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
+    row.token_hash = _token_hash(token)
+    row.refresh_token_hash = _token_hash(new_refresh)
+    row.expires_at = datetime.now(UTC) + timedelta(hours=settings.auth_session_hours)
+    row.refresh_expires_at = datetime.now(UTC) + timedelta(days=settings.auth_refresh_session_days)
+    await session.flush()
+    return user, {"access_token": token, "expires_at": row.expires_at, "refresh_token": new_refresh, "refresh_expires_at": row.refresh_expires_at}
+
+
+async def create_password_reset(session: AsyncSession, email: str) -> tuple[User | None, str | None]:
+    user = await session.scalar(select(User).where(User.email == email.lower().strip(), User.is_active.is_(True)))
+    if not user:
+        return None, None
+    token = secrets.token_urlsafe(48)
+    session.add(PasswordResetToken(user_id=user.id, token_hash=_token_hash(token), expires_at=datetime.now(UTC) + timedelta(minutes=settings.auth_password_reset_minutes)))
+    await session.flush()
+    return user, token
+
+
+async def reset_password(session: AsyncSession, token: str, new_password: str) -> None:
+    row = await session.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == _token_hash(token), PasswordResetToken.used_at.is_(None), PasswordResetToken.expires_at > datetime.now(UTC)))
+    user = await session.get(User, row.user_id) if row else None
+    if not row or not user:
+        raise HTTPException(status_code=400, detail="重置链接无效或已过期")
+    user.password_hash = _password_hash(new_password)
+    row.used_at = datetime.now(UTC)
+    await revoke_other_sessions(session, user.id, "")
+
+
+def send_password_reset_email(email: str, token: str) -> None:
+    """Send through configured SMTP; deployment owns the public reset URL."""
+    if not settings.smtp_host or not settings.smtp_from:
+        return
+    message = EmailMessage()
+    message["Subject"] = "千智启源智能工作台：重置密码"
+    message["From"] = settings.smtp_from
+    message["To"] = email
+    reset_url = f"{settings.app_public_url.rstrip('/')}/reset-password?token={token}"
+    message.set_content(f"请在 {settings.auth_password_reset_minutes} 分钟内打开以下链接重置密码：\n{reset_url}\n\n如无法打开链接，可在重置页面输入令牌：\n{token}")
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
+        if settings.smtp_use_tls:
+            client.starttls()
+        if settings.smtp_username:
+            client.login(settings.smtp_username, settings.smtp_password)
+        client.send_message(message)
+
+
+def send_workspace_invitation_email(email: str, workspace_name: str, token: str) -> None:
+    """Deliver an invitation token through the same deployment-managed SMTP channel."""
+    if not settings.smtp_host or not settings.smtp_from:
+        return
+    message = EmailMessage()
+    message["Subject"] = f"千智启源智能工作台：加入 {workspace_name}"
+    message["From"] = settings.smtp_from
+    message["To"] = email
+    invitation_url = f"{settings.app_public_url.rstrip('/')}/invitations/accept?token={token}"
+    message.set_content(f"你受邀加入工作区「{workspace_name}」。请使用受邀邮箱登录后打开以下链接（{settings.auth_invitation_days} 天内有效）：\n{invitation_url}\n\n如无法打开链接，可在邀请接受页面输入令牌：\n{token}")
+    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
+        if settings.smtp_use_tls:
+            client.starttls()
+        if settings.smtp_username:
+            client.login(settings.smtp_username, settings.smtp_password)
+        client.send_message(message)
+
+
+async def authenticate(session: AsyncSession, email: str, password: str) -> User:
+    user = await session.scalar(select(User).where(User.email == email.lower().strip()))
+    if not user or not user.is_active or not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="邮箱或密码错误", headers={"WWW-Authenticate": "Bearer"})
+    return user
+
+
+async def current_user_from_token(session: AsyncSession, token: str) -> User:
+    row = await session.scalar(select(AuthSession).where(AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest(), AuthSession.revoked_at.is_(None), AuthSession.expires_at > datetime.now(UTC)))
+    user = await session.get(User, row.user_id) if row else None
+    if not user or not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期", headers={"WWW-Authenticate": "Bearer"})
+    return user
+
+
+async def revoke_other_sessions(session: AsyncSession, user_id: str, current_token: str) -> None:
+    from sqlalchemy import update
+    await session.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.user_id == user_id,
+            AuthSession.token_hash != hashlib.sha256(current_token.encode()).hexdigest(),
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+
+
+async def revoke_all_sessions(session: AsyncSession, user_id: str) -> None:
+    """Use for account/security boundary changes such as workspace removal."""
+    from sqlalchemy import update
+    await session.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+
+
+async def require_member(session: AsyncSession, user_id: str, workspace_id: str, min_role: str | None = None) -> WorkspaceMember:
+    member = await session.scalar(select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id))
+    if not member:
+        raise HTTPException(status_code=403, detail="无权访问该工作区")
+    rank = {"owner": 3, "admin": 2, "editor": 1, "member": 0}
+    if min_role and rank[member.role] < rank[min_role]:
+        raise HTTPException(status_code=403, detail="当前角色无此权限")
+    return member

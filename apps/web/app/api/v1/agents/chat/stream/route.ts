@@ -11,6 +11,8 @@ export async function POST(request: NextRequest) {
     headers: {
       'Content-Type': request.headers.get('content-type') || 'application/json',
       Accept: 'text/event-stream',
+      ...(request.headers.get('authorization') ? { Authorization: request.headers.get('authorization')! } : {}),
+      ...(request.headers.get('x-workspace-id') ? { 'X-Workspace-ID': request.headers.get('x-workspace-id')! } : {}),
     },
     body,
     cache: 'no-store',

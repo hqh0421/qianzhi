@@ -271,8 +271,8 @@
 | 9. 知识库 / RAG | 前端 + 后端 | P0 | 已完成 | 知识库 CRUD、文件上传、异步解析、向量检索、删除清理、MinIO 存储已形成基线 |
 | 10. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | 外观和配置表单有基础；真实 credentials、MCP、插件执行待补 |
 | 11. Sandbox / 对象存储 | 后端 + 运维 | P0 | 部分完成 | Dify sandbox 与 MinIO 已接入；依赖管理、网络策略、浏览器沙箱待补 |
-| 12. 用户与工作区 | 前端 + 后端 | P1 | 未完成 | 登录、租户、权限、用量统计待规划开发 |
-| 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 启动配置已修复；后续按 Sim 分层，env 管系统配置，DB 加密管用户/插件密钥 |
+| 12. 用户与工作区 | 前端 + 后端 | P0 | 部分完成 | 2026-07-14 已落地账号、工作区、成员角色与可撤销令牌会话 API；业务资源的全量工作区隔离、登录 UI、邀请流和用量统计待补 |
+| 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 已完成 DB 加密、脱敏回显与生产环境密钥校验；插件 Credentials 与密钥轮换待补 |
 | 14. 文件系统 | 前端 + 后端 | P1 | 已完成 | 后端 CRUD + 8 个 Agent 工具 + 前端文件库页面，已修复 commit 缺失 |
 | 15. 集成插件中心 | 前端 + 后端 | P1 | 已完成 | 前端 IntegrationsHub + MCP/Skill 管理 UI；后端 MCP JSON-RPC 2.0 客户端（HTTP+stdio 双传输）+ MCP 自动发现 + Skill 参数替换 + frontmatter 解析 |
 | 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
@@ -343,7 +343,7 @@ Agent 方案见：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 | 长会话缺 summary/checkpoint | P0 | ✅ checkpoint 已实现，summary/context_compression 已实现 |
 | 生成时历史坏图触发保存门禁 | P0 | 已修复已有图被空白基线覆盖；预保存不阻断生成。继续补 ReAct 修复路径和最终保存门禁端到端回归 |
 | 日志详情渲染仍偏工程化 | P1 | 后续继续对齐 Sim 的字段化展示 |
-| 配置体系尚未完全对齐 Sim | P0 | 已记录方案；后续做 API Key 加密、Credentials 表、BYOK 改造 |
+| 配置体系尚未完全对齐 Sim | P0 | ✅ 模型 API Key 加密存储与 BYOK 脱敏回显已完成；后续补 Credentials 表、插件凭据与密钥轮换 |
 | 知识库查询日志尚未落库 | P1 | 接入 `knowledge_queries` |
 | 知识库切分规则仍是默认规则 | P1 | 接入 `knowledge_process_rules` |
 | 向量/关键词仍按知识库拆表 | P1 | 后续重构为统一总表 |

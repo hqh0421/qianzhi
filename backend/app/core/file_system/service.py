@@ -181,14 +181,12 @@ class FileService:
 
         return FileListResponse(files=files, total=total)
 
-    async def get_file(self, file_id: str) -> WorkspaceFile | None:
+    async def get_file(self, file_id: str, workspace_id: str | None = None) -> WorkspaceFile | None:
         """获取文件记录。"""
-        result = await self._session.execute(
-            select(WorkspaceFile).where(
-                WorkspaceFile.id == file_id,
-                WorkspaceFile.deleted_at.is_(None),
-            )
-        )
+        stmt = select(WorkspaceFile).where(WorkspaceFile.id == file_id, WorkspaceFile.deleted_at.is_(None))
+        if workspace_id:
+            stmt = stmt.where(WorkspaceFile.workspace_id == workspace_id)
+        result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def get_file_content(self, record: WorkspaceFile) -> str:

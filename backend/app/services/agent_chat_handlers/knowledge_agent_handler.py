@@ -13,6 +13,7 @@ from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
     build_history_messages,
     complete_text_turn,
+    emit_progress,
     log_agent_turn_end,
     log_agent_turn_start,
     summarize_attachments,
@@ -36,7 +37,7 @@ async def handle_knowledge_agent_chat(
 ) -> AgentChatResponse:
     """Execute a knowledge-scoped generic assistant turn."""
 
-    del progress_callback, abort_signal
+    del abort_signal
     if not branch.workspace_id:
         raise ValueError("knowledge_agent 需要 workspaceId")
 
@@ -63,7 +64,21 @@ async def handle_knowledge_agent_chat(
         },
     )
 
+    await emit_progress(progress_callback, {"type": "model_step_started", "step": 1})
+    await emit_progress(progress_callback, {
+        "type": "model_step_completed",
+        "step": 1,
+        "toolCalls": ["retrieve_knowledge"],
+    })
+    await emit_progress(progress_callback, {"type": "tool_started", "tool": "retrieve_knowledge"})
     knowledge_context = await _resolve_knowledge_context(branch.workspace_id, request)
+    hit_count = sum(len(item.get("hits", [])) for item in knowledge_context)
+    await emit_progress(progress_callback, {
+        "type": "tool_completed",
+        "tool": "retrieve_knowledge",
+        "ok": True,
+        "summary": f"知识检索完成，命中 {hit_count} 条内容",
+    })
     history_rows = await session_context.repository.list_messages(
         session_context.conversation.id,
         limit=KNOWLEDGE_HISTORY_LIMIT + 1,
@@ -78,11 +93,17 @@ async def handle_knowledge_agent_chat(
     )
     messages = _build_knowledge_messages(history_messages, request.prompt, knowledge_context)
 
+    await emit_progress(progress_callback, {"type": "model_step_started", "step": 2})
     response_text, token_count, model_name = await complete_text_turn(
         messages=messages,
         model_config=model_config,
         mock_text=_build_mock_knowledge_response(request.prompt, knowledge_context),
     )
+    await emit_progress(progress_callback, {
+        "type": "model_step_completed",
+        "step": 2,
+        "contentPreview": response_text[:240],
+    })
     citations = _build_knowledge_citations(knowledge_context)
     trace = log_agent_turn_end(
         branch,

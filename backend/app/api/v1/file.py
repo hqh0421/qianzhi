@@ -4,15 +4,16 @@ import asyncio
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.services.object_storage_service import ObjectStorageService
+from app.api.v1.identity import current_workspace_context, current_workspace_id
 
 logger = get_logger("api.file")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 storage = ObjectStorageService()
 
@@ -127,7 +128,7 @@ async def cleanup_temp_files():
 # ── 工作区文件库 CRUD ──────────────────────────────────────────────
 
 # 临时 workspace_id，后续接入用户系统后替换
-DEFAULT_WORKSPACE_ID = "default"
+DEFAULT_WORKSPACE_ID = current_workspace_id
 
 
 class FileRenameBody(BaseModel):
@@ -169,7 +170,7 @@ async def workspace_upload(
 
             svc = FileService(session)
             result = await svc.upload_file(
-                workspace_id=DEFAULT_WORKSPACE_ID,
+                workspace_id=DEFAULT_WORKSPACE_ID(),
                 file_content=content,
                 filename=file.filename,
                 mime_type=file.content_type or "application/octet-stream",
@@ -196,7 +197,7 @@ async def workspace_list_files(
 
             svc = FileService(session)
             return await svc.list_files(
-                workspace_id=DEFAULT_WORKSPACE_ID,
+                workspace_id=DEFAULT_WORKSPACE_ID(),
                 folder_id=folder_id,
                 search=search,
                 offset=offset,
@@ -215,7 +216,7 @@ async def workspace_get_file(file_id: str):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id)
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
             return {
@@ -244,7 +245,7 @@ async def workspace_get_file_content(file_id: str):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id)
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
             content = await svc.get_file_content(f)
@@ -268,6 +269,8 @@ async def workspace_update_file_content(file_id: str, body: FileContentUpdateBod
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
+            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+                raise ValueError("文件不存在")
             await svc.update_file_content(file_id, body.content)
             await session.commit()
             return {"success": True}
@@ -286,6 +289,8 @@ async def workspace_rename_file(file_id: str, body: FileRenameBody):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
+            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+                raise HTTPException(status_code=404, detail="文件不存在")
             f = await svc.rename_file(file_id, body.name)
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
@@ -306,6 +311,8 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
+            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+                raise HTTPException(status_code=404, detail="文件不存在")
             f = await svc.move_file(file_id, body.folder_id)
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
@@ -326,6 +333,8 @@ async def workspace_delete_file(file_id: str):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
+            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+                raise ValueError("文件不存在")
             await svc.permanent_delete_file(file_id)
             await session.commit()
             return {"success": True}
@@ -345,7 +354,7 @@ async def workspace_create_file(body: FileCreateBody):
 
             svc = FileService(session)
             result = await svc.create_file(
-                workspace_id=DEFAULT_WORKSPACE_ID,
+                workspace_id=DEFAULT_WORKSPACE_ID(),
                 name=body.name,
                 content=body.content.encode("utf-8"),
                 mime_type=body.mime_type,
@@ -367,7 +376,7 @@ async def workspace_create_folder(body: FolderCreateBody):
 
             svc = FileService(session)
             result = await svc.create_folder(
-                workspace_id=DEFAULT_WORKSPACE_ID,
+                workspace_id=DEFAULT_WORKSPACE_ID(),
                 name=body.name,
                 parent_id=body.folder_id,
             )
@@ -386,7 +395,7 @@ async def workspace_download_file(file_id: str):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id)
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
 

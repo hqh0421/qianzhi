@@ -98,7 +98,12 @@ def index_document_task(
             session.commit()
 
         with session_factory() as session:
-            kb = session.get(KnowledgeBase, knowledge_base_id)
+            kb = session.execute(
+                select(KnowledgeBase).where(
+                    KnowledgeBase.id == knowledge_base_id,
+                    KnowledgeBase.workspace_id == workspace_id,
+                )
+            ).scalar_one_or_none()
             if not kb:
                 # 知识库可能在任务排队期间被删除，或 worker 仍持有旧任务；这是不可重试的永久状态。
                 logger.warning("Skip indexing orphan task: knowledge base %s no longer exists", knowledge_base_id)
@@ -128,6 +133,7 @@ def index_document_task(
                 ModelConfig.model == embedding_model_name,
                 ModelConfig.model_type == "text-embedding",
                 ModelConfig.enabled.is_(True),
+                ModelConfig.tenant_id == workspace_id,
             ).limit(1)
             mc = session.execute(stmt).scalar_one_or_none()
             if not mc:
@@ -136,6 +142,7 @@ def index_document_task(
                     .where(
                         ModelConfig.model_type == "text-embedding",
                         ModelConfig.enabled.is_(True),
+                        ModelConfig.tenant_id == workspace_id,
                     )
                     .order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc())
                     .limit(1)
@@ -326,6 +333,7 @@ def index_document_task(
                 delete(DocumentSegment).where(
                     DocumentSegment.knowledge_base_id == knowledge_base_id,
                     DocumentSegment.document_id == document_id,
+                    DocumentSegment.workspace_id == workspace_id,
                 )
             )
 
@@ -364,7 +372,7 @@ def index_document_task(
             full_content = "\n\n".join(item.page_content for item in documents)
             session.execute(
                 update(KnowledgeDocument)
-                .where(KnowledgeDocument.id == document_id)
+                .where(KnowledgeDocument.id == document_id, KnowledgeDocument.workspace_id == workspace_id)
                 .values(
                     status="completed",
                     content=full_content,

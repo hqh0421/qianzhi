@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 
 from app.libs.logging import get_logger
@@ -37,11 +37,12 @@ from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
 from app.db.session_factory import session_factory
 from app.utils.datetime import format_datetime
+from app.api.v1.identity import current_workspace_context, current_workspace_id
 
 logger = get_logger("api.knowledge")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
-DEFAULT_WORKSPACE_ID = "default"
+DEFAULT_WORKSPACE_ID = current_workspace_id
 
 service = KnowledgeService()
 storage_service = ObjectStorageService()
@@ -108,7 +109,7 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
 @router.post("", response_model=KnowledgeBaseResponse)
 async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
     try:
-        kb = await service.create_kb(DEFAULT_WORKSPACE_ID, req)
+        kb = await service.create_kb(DEFAULT_WORKSPACE_ID(), req)
         return KnowledgeBaseResponse(**kb)
     except Exception as e:
         logger.exception("Failed to create knowledge base: %s", str(e))
@@ -120,7 +121,7 @@ async def list_knowledge_bases(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    items, total = await service.list_kbs(DEFAULT_WORKSPACE_ID, page, page_size)
+    items, total = await service.list_kbs(DEFAULT_WORKSPACE_ID(), page, page_size)
     return KnowledgeBaseListResponse(
         items=[_kb_to_response(item["kb"], document_count=item["document_count"]) for item in items],
         total=total,
@@ -131,7 +132,7 @@ async def list_knowledge_bases(
 
 @router.get("/{kb_id}", response_model=KnowledgeBaseResponse)
 async def get_knowledge_base(kb_id: str):
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     return _kb_to_response(kb)
@@ -140,10 +141,10 @@ async def get_knowledge_base(kb_id: str):
 @router.get("/{kb_id}/statistics", response_model=KnowledgeBaseStatisticsResponse)
 async def get_knowledge_base_statistics(kb_id: str):
     """获取知识库统计信息（文档数/片段数/总 token 数等）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
-    stats = await service.get_kb_statistics(kb_id, DEFAULT_WORKSPACE_ID)
+    stats = await service.get_kb_statistics(kb_id, DEFAULT_WORKSPACE_ID())
     return KnowledgeBaseStatisticsResponse(**stats)
 
 
@@ -174,10 +175,10 @@ async def list_query_logs(
     page_size: int = Query(20, ge=1, le=100),
 ):
     """列出知识库的查询日志（含命中结果数）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
-    items, total = await service.list_query_logs(kb_id, DEFAULT_WORKSPACE_ID, page, page_size)
+    items, total = await service.list_query_logs(kb_id, DEFAULT_WORKSPACE_ID(), page, page_size)
     return QueryLogListResponse(
         items=[_query_log_to_response(item) for item in items],
         total=total,
@@ -189,10 +190,10 @@ async def list_query_logs(
 @router.get("/{kb_id}/queries/statistics", response_model=QueryStatisticsResponse)
 async def get_query_statistics(kb_id: str):
     """获取知识库查询统计面板（总查询次数/平均命中/热门查询/来源分布）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
-    stats = await service.get_query_statistics(kb_id, DEFAULT_WORKSPACE_ID)
+    stats = await service.get_query_statistics(kb_id, DEFAULT_WORKSPACE_ID())
     return QueryStatisticsResponse(**stats)
 
 
@@ -200,7 +201,7 @@ async def get_query_statistics(kb_id: str):
 async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
     try:
         logger.info("PATCH /knowledge-bases/%s body=%s", kb_id, req.model_dump(exclude_unset=True))
-        result = await service.update_kb(kb_id, DEFAULT_WORKSPACE_ID, **req.model_dump(exclude_unset=True))
+        result = await service.update_kb(kb_id, DEFAULT_WORKSPACE_ID(), **req.model_dump(exclude_unset=True))
         if not result:
             raise HTTPException(status_code=404, detail="Knowledge base not found")
         # update_kb 已返回纯 dict，直接构造响应
@@ -215,7 +216,7 @@ async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
 
 @router.delete("/{kb_id}")
 async def delete_knowledge_base(kb_id: str):
-    result = await service.delete_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    result = await service.delete_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not result:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     return {"ok": True}
@@ -242,7 +243,7 @@ async def upload_document(
         await storage_service.upload_bytes(object_name, file_bytes, file.content_type)
         doc = await service.upload_document(
             kb_id,
-            DEFAULT_WORKSPACE_ID,
+            DEFAULT_WORKSPACE_ID(),
             file_name=file_name,
             file_id=file_id,
             object_name=object_name,
@@ -263,7 +264,7 @@ async def upload_document(
 
 @router.post("/{kb_id}/documents/manual", response_model=UploadDocumentResponse)
 async def create_manual_document(kb_id: str, req: CreateManualDocumentRequest):
-    doc = await service.create_manual_document(kb_id, DEFAULT_WORKSPACE_ID, req.name, req.content)
+    doc = await service.create_manual_document(kb_id, DEFAULT_WORKSPACE_ID(), req.name, req.content)
     return UploadDocumentResponse(
         id=doc.id,
         name=doc.name,
@@ -281,7 +282,7 @@ async def list_documents(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    items, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID, page, page_size)
+    items, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID(), page, page_size)
 
     # 批量查询每个文档的 segment hit_count 总和
     doc_ids = [doc.id for doc in items]
@@ -290,7 +291,7 @@ async def list_documents(
         from app.repositories.knowledge_repository import KnowledgeRepository
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
-            hit_counts = await repo.get_document_hit_counts(doc_ids, DEFAULT_WORKSPACE_ID)
+            hit_counts = await repo.get_document_hit_counts(doc_ids, DEFAULT_WORKSPACE_ID())
 
     return KnowledgeDocumentListResponse(
         items=[_doc_to_response(doc, hit_count=hit_counts.get(doc.id, 0)) for doc in items],
@@ -302,7 +303,7 @@ async def list_documents(
 
 @router.get("/{kb_id}/documents/{doc_id}")
 async def get_document(kb_id: str, doc_id: str):
-    doc = await service.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+    doc = await service.get_document(doc_id, DEFAULT_WORKSPACE_ID())
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     # 计算文件大小（字节）
@@ -328,7 +329,7 @@ async def get_document(kb_id: str, doc_id: str):
 
 @router.delete("/{kb_id}/documents/{doc_id}")
 async def delete_document(kb_id: str, doc_id: str):
-    result = await service.delete_document(doc_id, DEFAULT_WORKSPACE_ID)
+    result = await service.delete_document(doc_id, DEFAULT_WORKSPACE_ID())
     if not result:
         raise HTTPException(status_code=404, detail="Document not found")
     return {"ok": True}
@@ -341,7 +342,7 @@ async def reindex_document(kb_id: str, doc_id: str):
     用于修复旧文档的 source_name 问题，将向量存储中的临时文件名
     更新为实际的文档名称。
     """
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -350,12 +351,12 @@ async def reindex_document(kb_id: str, doc_id: str):
 
     async with session_factory.create_session() as session:
         repo = KnowledgeRepository(session)
-        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID())
         if not doc or doc.knowledge_base_id != kb_id:
             raise HTTPException(status_code=404, detail="Document not found")
 
         # 先删除旧的向量数据
-        vector_ids = await repo.list_segment_vector_ids(doc_id, DEFAULT_WORKSPACE_ID)
+        vector_ids = await repo.list_segment_vector_ids(doc_id, DEFAULT_WORKSPACE_ID())
         if vector_ids:
             from app.core.rag.vector_store.pgvector_store import PgVectorStore
             vector_store = PgVectorStore(collection_name=kb_id)
@@ -365,7 +366,7 @@ async def reindex_document(kb_id: str, doc_id: str):
                 logger.warning("Failed to delete old vectors: %s", exc)
 
         # 删除旧的片段记录
-        await repo.delete_segments_by_document(doc_id, DEFAULT_WORKSPACE_ID)
+        await repo.delete_segments_by_document(doc_id, DEFAULT_WORKSPACE_ID())
         await session.commit()
 
     # 重新索引
@@ -382,7 +383,7 @@ async def reindex_document(kb_id: str, doc_id: str):
 @router.post("/{kb_id}/reindex-all")
 async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None):
     """重新索引知识库中的所有文档（后台异步执行）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -390,7 +391,7 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
     if req and req.rules is not None:
         await service.update_process_rule(
             kb_id,
-            DEFAULT_WORKSPACE_ID,
+            DEFAULT_WORKSPACE_ID(),
             req.mode or "custom",
             req.rules,
         )
@@ -400,7 +401,7 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
             req.rules.get("strategy", req.rules.get("chunk_mode", "recursive")),
         )
 
-    docs, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID, page=1, page_size=1000)
+    docs, total = await service.list_documents(kb_id, DEFAULT_WORKSPACE_ID(), page=1, page_size=1000)
 
     async def _do_reindex():
         reindexed = 0
@@ -411,7 +412,7 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             for doc in docs:
-                await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID, "processing", "")
+                await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID(), "processing", "")
             await session.commit()
         logger.info("Reindex: updated %d docs to processing", len(docs))
 
@@ -419,12 +420,12 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
             try:
                 async with session_factory.create_session() as session:
                     repo = KnowledgeRepository(session)
-                    vector_ids = await repo.list_segment_vector_ids(doc.id, DEFAULT_WORKSPACE_ID)
+                    vector_ids = await repo.list_segment_vector_ids(doc.id, DEFAULT_WORKSPACE_ID())
                     if vector_ids:
                         from app.core.rag.vector_store.pgvector_store import PgVectorStore
                         vector_store = PgVectorStore(collection_name=kb_id)
                         await vector_store.delete_by_ids(vector_ids)
-                    await repo.delete_segments_by_document(doc.id, DEFAULT_WORKSPACE_ID)
+                    await repo.delete_segments_by_document(doc.id, DEFAULT_WORKSPACE_ID())
                     await session.commit()
 
                 if doc.source_type == "upload" and doc.path:
@@ -435,7 +436,7 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
                 # 索引完成后显式更新状态为 completed
                 async with session_factory.create_session() as session:
                     repo = KnowledgeRepository(session)
-                    await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID, "completed", "")
+                    await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID(), "completed", "")
                     await session.commit()
 
                 reindexed += 1
@@ -447,7 +448,7 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
                 try:
                     async with session_factory.create_session() as session:
                         repo = KnowledgeRepository(session)
-                        await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID, "error", str(exc)[:500])
+                        await repo.update_document_status(doc.id, DEFAULT_WORKSPACE_ID(), "error", str(exc)[:500])
                         await session.commit()
                 except Exception:
                     pass
@@ -466,7 +467,7 @@ async def list_segments(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
 ):
-    items, total = await service.list_segments(doc_id, DEFAULT_WORKSPACE_ID, page, page_size)
+    items, total = await service.list_segments(doc_id, DEFAULT_WORKSPACE_ID(), page, page_size)
     return DocumentSegmentListResponse(
         items=[_segment_to_response(seg) for seg in items],
         total=total,
@@ -479,7 +480,7 @@ async def list_segments(
 async def update_segment(segment_id: str, req: UpdateSegmentRequest):
     result = await service.update_segment(
         segment_id,
-        DEFAULT_WORKSPACE_ID,
+        DEFAULT_WORKSPACE_ID(),
         enabled=req.enabled,
         content=req.content,
         keywords=req.keywords,
@@ -491,7 +492,7 @@ async def update_segment(segment_id: str, req: UpdateSegmentRequest):
 
 @router.post("/{kb_id}/retrieve", response_model=RetrieveResponse)
 async def retrieve(kb_id: str, req: RetrieveRequest):
-    return await service.retrieve(kb_id, DEFAULT_WORKSPACE_ID, req)
+    return await service.retrieve(kb_id, DEFAULT_WORKSPACE_ID(), req)
 
 
 @router.get("/{kb_id}/documents/{doc_id}/download")
@@ -501,7 +502,7 @@ async def download_document(kb_id: str, doc_id: str):
     从 MinIO 读取上传的原始文件，以流式返回供浏览器下载或预览。
     仅对上传类型的文档有效，手动添加的文档无原始文件。
     """
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -510,7 +511,7 @@ async def download_document(kb_id: str, doc_id: str):
 
     async with session_factory.create_session() as session:
         repo = KnowledgeRepository(session)
-        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID())
         if not doc or doc.knowledge_base_id != kb_id:
             raise HTTPException(status_code=404, detail="Document not found")
 
@@ -566,29 +567,29 @@ async def download_document(kb_id: str, doc_id: str):
 @router.get("/{kb_id}/process-rule", response_model=ProcessRuleResponse)
 async def get_process_rule(kb_id: str):
     """获取知识库的处理规则配置（对标 RAGFlow parser_config）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
-    rule = await service.get_process_rule(kb_id, DEFAULT_WORKSPACE_ID)
+    rule = await service.get_process_rule(kb_id, DEFAULT_WORKSPACE_ID())
     return ProcessRuleResponse(**rule)
 
 
 @router.patch("/{kb_id}/process-rule", response_model=ProcessRuleResponse)
 async def update_process_rule(kb_id: str, req: UpdateProcessRuleRequest):
     """更新知识库的处理规则配置。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
-    rule = await service.update_process_rule(kb_id, DEFAULT_WORKSPACE_ID, req.mode, req.rules)
+    rule = await service.update_process_rule(kb_id, DEFAULT_WORKSPACE_ID(), req.mode, req.rules)
     return ProcessRuleResponse(**rule)
 
 
 @router.get("/{kb_id}/documents/{doc_id}/debug")
 async def debug_document(kb_id: str, doc_id: str):
     """调试端点：查看文档的 MinIO 存储信息和向量元数据。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID)
+    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -599,7 +600,7 @@ async def debug_document(kb_id: str, doc_id: str):
 
     async with session_factory.create_session() as session:
         repo = KnowledgeRepository(session)
-        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID)
+        doc = await repo.get_document(doc_id, DEFAULT_WORKSPACE_ID())
         if not doc or doc.knowledge_base_id != kb_id:
             raise HTTPException(status_code=404, detail="Document not found")
 

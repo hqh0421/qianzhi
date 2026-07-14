@@ -1,3 +1,4 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -5,8 +6,22 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables or .env."""
 
     app_name: str = "Qianzhi API"
+    app_public_url: str = "http://localhost:3000"
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
+    auth_enabled: bool = True
+    auth_allow_registration: bool = True
+    auth_session_hours: int = 168
+    auth_refresh_session_days: int = 30
+    auth_password_reset_minutes: int = 30
+    auth_invitation_days: int = 7
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+    api_encryption_key: str = ""
     debug: bool = True
     app_timezone: str = "Asia/Shanghai"
 
@@ -56,6 +71,12 @@ class Settings(BaseSettings):
     mineru_api_key: str = ""
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if self.app_env.lower() in {"production", "prod"} and not self.api_encryption_key:
+            raise ValueError("生产环境必须配置 API_ENCRYPTION_KEY，用于加密用户凭据")
+        return self
 
 
 settings = Settings()

@@ -1,6 +1,6 @@
 # 配置体系与密钥管理方案
 
-更新时间：2026-07-13（合并 `MODEL_CONFIG.md`）
+更新时间：2026-07-14（完成模型 BYOK 密钥加密落库）
 
 参考项目：Sim
 
@@ -30,6 +30,9 @@ Sim 不是把所有配置都写进代码，也不是把所有模型 Key 都只�
 - `backend/app/config.py` 修复为干净配置入口，避免中文乱码导致启动失败。
 - 本地开发端口临时调整为 PostgreSQL `15432`、Redis `16379`，避开 Windows 本机端口占用/保留问题。
 - `backend/.env` 和 `backend/.env.example` 已同步当前本地开发配置。
+- 模型配置的 `api_key` 已通过 SQLAlchemy 类型在写库时使用 Fernet 加密；读取后仅在受信任的后端运行时解密，API 响应统一返回不含原始长度与内容的掩码 `••••`。
+- 模型目录保存支持掩码值回传：未重新输入密钥时保留原有密钥，不会把掩码写回数据库；旧的单配置接口会要求重新输入完整密钥。
+- 生产环境必须配置 `API_ENCRYPTION_KEY`；开发环境未配置时保持旧数据兼容，以便本地启动与逐步迁移。
 
 未完成：
 
@@ -147,8 +150,8 @@ LLM 节点右侧配置里的"模型"是 `model-select` 字段：
 | :--- | :--- | :--- | :--- |
 | C1 配置清单梳理 | P0 | 未完成 | 列出当前所有配置来源，标记 env / DB / public |
 | C2 Settings 统一入口 | P0 | 部分完成 | `backend/app/config.py` 只做配置读取和校验 |
-| C3 密钥加密工具 | P0 | 未完成 | 基于 `API_ENCRYPTION_KEY` 实现 encrypt/decrypt/mask |
-| C4 模型配置 BYOK 改造 | P0 | 未完成 | 模型 Key 入库加密，前端只显示脱敏值 |
+| C3 密钥加密工具 | P0 | 已完成 | 基于 `API_ENCRYPTION_KEY` 实现 Fernet encrypt/decrypt/mask；密钥轮换策略后续补充 |
+| C4 模型配置 BYOK 改造 | P0 | 已完成 | 模型 Key 写库加密、运行时透明解密、前端/API 仅返回掩码 |
 | C5 Credentials 表 | P1 | 未完成 | 插件和 MCP 凭据统一保存、引用、授权 |
 | C6 Docker/env 分层 | P1 | 未完成 | 本机、Docker、生产三套配置模板分离 |
 

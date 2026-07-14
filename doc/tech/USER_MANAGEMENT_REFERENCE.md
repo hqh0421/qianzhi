@@ -1,0 +1,178 @@
+# 用户管理、工作区与权限参考方案
+
+更新时间：2026-07-14  
+参考项目：Dify、RAGFlow
+
+## 1. 目标与范围
+
+千智当前使用固定 `workspaceId="default"`，尚未实现登录、租户隔离和权限控制。本方案定义从单工作区原型升级为企业多工作区产品所需的用户管理能力：
+
+- 账号注册、登录、退出、找回/重置密码与 OAuth/SSO 扩展点。
+- 用户可加入多个工作区；所有业务资源必须归属一个工作区。
+- 成员邀请、角色分配、移除、禁用、工作区切换与所有权转移。
+- 工作区级角色与工作流、知识库、文件、模型配置、MCP/Skill 等资源级授权。
+- 租户隔离、审计、会话安全、凭据保护与配额统计。
+
+非目标：首期不建设组织层级、SCIM 自动同步、计费订阅和跨工作区资源共享。
+
+## 2. 参考项目结论
+
+| 维度 | Dify | RAGFlow | 千智采用方案 |
+| :--- | :--- | :--- | :--- |
+| 基础模型 | `Account`、`Tenant`、`TenantAccountJoin` | `User`、`Tenant`、`UserTenant` | `users`、`workspaces`、`workspace_members` |
+| 多工作区 | 一个账号可绑定多个租户 | 一个用户可加入多个租户 | 必须支持，并保存最近使用工作区 |
+| 默认创建 | 账号与初始工作区关联 | 注册事务内创建用户、租户、owner 关系、根目录和默认模型 | 注册事务内创建个人工作区与 owner 成员关系 |
+| 固定角色 | owner/admin/editor/normal/dataset_operator | owner/admin/normal/invite | 首期 owner/admin/editor/member/viewer |
+| 细粒度权限 | 权限键、角色、资源 ACL、访问策略 | 以租户成员角色和资源 team permission 为主 | 首期固定角色；二期引入权限键和资源 ACL |
+| 成员生命周期 | 邀请、角色变更、移除、转移所有权 | invite → normal、移除成员 | 邀请 token + pending/active/disabled 状态 |
+| 前端授权 | `my-permissions` 下发能力键，再计算 UI capability | Bearer token 与本地用户信息 | 后端最终鉴权；前端仅消费 capability 控制展示 |
+
+关键代码依据：
+
+- Dify：`reference-projects/dify/api/models/account.py`、`api/controllers/console/workspace/members.py`、`api/controllers/console/workspace/rbac.py`、`api/libs/workspace_permission.py`。
+- RAGFlow：`reference-projects/ragflow/internal/service/user.go`、`internal/service/tenant.go`、`internal/service/team_permission.go`、`web/src/utils/authorization-util.ts`。
+
+## 3. 推荐领域模型
+
+```text
+User 1 ──< WorkspaceMember >── 1 Workspace
+                                  │
+                                  ├── Workflow / WorkflowRun / Checkpoint
+                                  ├── KnowledgeBase / Document / Segment
+                                  ├── WorkspaceFile
+                                  ├── ModelConfig / Credential
+                                  └── WorkspaceSkill / WorkspaceMcpServer / WorkspaceMcpTool
+```
+
+### 3.1 核心表
+
+| 表 | 核心字段 | 说明 |
+| :--- | :--- | :--- |
+| `users` | `id`、`email`、`password_hash`、`name`、`avatar`、`status`、`last_login_at` | 全局账号；邮箱全局唯一，密码只存强哈希 |
+| `workspaces` | `id`、`name`、`slug`、`owner_id`、`status`、`settings` | 租户/工作区边界；`slug` 可用于 URL 和邀请 |
+| `workspace_members` | `workspace_id`、`user_id`、`role`、`status`、`invited_by`、`joined_at` | 用户与工作区多对多关系；唯一键 `(workspace_id, user_id)` |
+| `workspace_invitations` | `id`、`workspace_id`、`email`、`role`、`token_hash`、`expires_at`、`accepted_at` | 可审计的一次性邀请，token 不明文入库 |
+| `auth_sessions` | `id`、`user_id`、`refresh_token_hash`、`expires_at`、`revoked_at`、`ip`、`user_agent` | 支持登录设备管理与会话撤销 |
+| `audit_logs` | `id`、`workspace_id`、`actor_id`、`action`、`resource_type`、`resource_id`、`metadata` | 记录授权、成员、凭据、资源删除等高风险操作 |
+
+所有现有业务主表均增加不可为空的 `workspace_id` 和联合索引；访问资源时必须以当前会话的 `workspace_id` 作为查询条件，不能只按资源 ID 查询。
+
+### 3.2 资源归属迁移
+
+| 现有资源 | 改造 | 备注 |
+| :--- | :--- | :--- |
+| `workflows`、`workflow_runs`、`workflow_checkpoints` | 增加 `workspace_id` | run/checkpoint 必须校验其 workflow 属于当前工作区 |
+| `conversations`、`agent_runtime_states` | 增加 `workspace_id` | 防止跨工作区回放会话或恢复状态 |
+| `knowledge_*`、向量/关键词索引 | 增加或继承 `workspace_id` | 检索过滤必须进入 SQL 条件 |
+| `workspace_files`、MinIO object key | 保留资源表归属，并将对象键前缀改为 `workspaces/{id}/` | 不以客户端提供的路径作为隔离依据 |
+| `model_configs`、MCP、Skill、动态工具 | 增加 `workspace_id` | 凭据通过后续 `credentials` 引用，不直接跨工作区复用 |
+
+## 4. 角色与权限策略
+
+### 4.1 首期固定角色
+
+| 能力 | Owner | Admin | Editor | Member | Viewer |
+| :--- | :---: | :---: | :---: | :---: |
+| 工作区设置、删除、所有权转移 | ✓ | — | — | — | — |
+| 邀请/移除成员、分配角色 | ✓ | ✓ | — | — | — |
+| 管理模型、凭据、MCP/Skill | ✓ | ✓ | — | — | — |
+| 创建/编辑/运行工作流 | ✓ | ✓ | ✓ | 运行已有资源 | 仅查看获授权资源 |
+| 创建/编辑知识库与文件 | ✓ | ✓ | ✓ | 上传到获授权资源 | 仅查看/检索获授权资源 |
+| 删除资源 | ✓ | ✓ | 创建者自己的资源 | — | — |
+
+`owner` 不可被移除；工作区必须始终至少有一个 active owner。所有权转移需要二次确认、审计日志，并使旧 owner 降级为 admin。
+
+### 4.2 二期 RBAC 与资源 ACL
+
+参考 Dify，将“角色”与“权限键”解耦：角色由权限键集合组成，API 通过依赖项校验权限键，前端根据服务端返回的 capability 决定是否展示入口。建议权限键格式如下：
+
+```text
+workspace.member.manage
+workspace.settings.manage
+workflow.create / workflow.edit / workflow.run / workflow.delete
+knowledge.read / knowledge.edit / knowledge.delete / knowledge.retrieve
+file.read / file.write / file.delete
+credential.manage
+integration.manage
+audit.read
+```
+
+资源 ACL 采用三个可读范围，和 Dify 的 `only_me` / `all_team_members` / `partial_members` 保持一致：
+
+- `private`：仅创建者和管理员。
+- `workspace`：全部工作区成员，仍受角色动作权限限制。
+- `restricted`：创建者、管理员及显式成员/角色绑定。
+
+首期不应直接复制 Dify 全量 RBAC；先保证工作区隔离和固定角色可靠，再为高价值资源（工作流、知识库、凭据）引入 ACL。
+
+## 5. 认证与会话
+
+### 5.1 推荐实现
+
+- Web 登录采用短时 JWT access token（15 分钟）+ HttpOnly、Secure、SameSite refresh cookie（7–30 天）。
+- access token 只包含 `sub`、`session_id`、`workspace_id`、过期时间和 token version，不写入角色的完整权限集合。
+- FastAPI 依赖项统一解析当前用户、当前工作区和有效成员关系；禁止路由自行读取 `workspaceId` 参数并信任它。
+- 密码使用 Argon2id 或 bcrypt；重置、邀请、刷新 token 均只保存 hash。
+- OAuth（企业微信、飞书、钉钉、Google、GitHub）预留 identity provider 绑定表；SSO/SAML、SCIM 后置。
+
+### 5.2 工作区选择
+
+登录后加载用户工作区列表，并由服务端返回最近工作区。切换工作区调用 `POST /api/v1/auth/switch-workspace`，刷新 token 中的 `workspace_id`；前端不得仅修改本地状态来完成切换。
+
+## 6. 后端落地架构
+
+```text
+api/v1/auth + api/v1/workspaces
+  → AuthService / WorkspaceService / AuthorizationService
+  → UserRepository / WorkspaceRepository / AuditRepository
+  → SQLAlchemy ORM + PostgreSQL
+```
+
+建议目录：
+
+- `backend/app/models/user.py`、`workspace.py`、`auth_session.py`、`audit_log.py`
+- `backend/app/repositories/user_repository.py`、`workspace_repository.py`
+- `backend/app/services/auth_service.py`、`workspace_service.py`、`authorization_service.py`
+- `backend/app/api/v1/auth.py`、`workspace.py`
+- `backend/app/core/security/password.py`、`tokens.py`、`dependencies.py`
+
+在现有 API 上，`WorkflowRepository`、`KnowledgeRepository`、文件服务、AgentRuntime、动态工具注册表都必须接收已验证的 `WorkspaceContext`。这比在 Controller 层补条件更可靠，也能覆盖后台任务和 SSE 流。
+
+## 7. API 基线
+
+| API | 用途 | 最低权限 |
+| :--- | :--- | :--- |
+| `POST /auth/register`、`POST /auth/login`、`POST /auth/refresh`、`POST /auth/logout` | 认证会话 | 公开/当前用户 |
+| `GET /auth/me`、`PATCH /auth/me` | 当前用户资料 | 当前用户 |
+| `GET /workspaces`、`POST /workspaces`、`POST /auth/switch-workspace` | 工作区列表、创建、切换 | 当前用户 |
+| `GET/PATCH /workspaces/current` | 当前工作区配置 | member / owner |
+| `GET/POST /workspaces/current/members` | 成员查询、邀请 | member / admin |
+| `PATCH/DELETE /workspaces/current/members/{user_id}` | 改角色、移除成员 | admin |
+| `POST /workspaces/current/invitations/{id}/accept` | 接受邀请 | 被邀请用户 |
+| `GET /workspaces/current/capabilities` | 前端能力矩阵 | member |
+| `GET /workspaces/current/audit-logs` | 审计查询 | owner/admin |
+
+所有既有资源 API 在路径不变的前提下，均通过认证上下文自动按当前工作区过滤；不要把 `workspace_id` 暴露为可任意篡改的 body/query 参数。
+
+## 8. 安全与验收门禁
+
+- 每条资源读取、更新、删除都必须验证 `resource.workspace_id == current_workspace.id`。
+- 后台 Celery 任务载荷传递 `workspace_id`、触发用户 ID 和 trace ID，并在 worker 端再次校验资源归属。
+- SSE 建连、断线重连、run/step 查询、文件下载、MinIO 预签名 URL 都必须经过相同授权检查。
+- 成员变更、角色变更、凭据读写、工作区切换、所有权转移和删除动作写入审计日志。
+- API 测试至少覆盖跨工作区 IDOR、被移除成员会话失效、权限降级、邀请过期/重复接受和 owner 不可移除。
+
+## 9. 分阶段路线
+
+| 阶段 | 目标 | 关键交付 |
+| :--- | :--- | :--- |
+| UM-1 | 身份与工作区基础 | users/workspaces/members、密码登录、JWT/refresh、个人工作区 |
+| UM-2 | 全链路租户隔离 | 所有业务表补 `workspace_id`、仓储过滤、对象存储前缀、Celery/SSE 透传 |
+| UM-3 | 成员管理 | 邀请、角色、移除、工作区切换、审计日志 |
+| UM-4 | 固定角色授权 | FastAPI 权限依赖、前端 capability、资源创建者约束 |
+| UM-5 | RBAC/ACL | 自定义角色、权限键、工作流和知识库资源级访问策略 |
+| UM-6 | 企业能力 | OAuth/SSO、SCIM、配额/计费、组织策略 |
+
+## 10. 与当前项目的关系
+
+当前 `workspaceId: 'default'` 出现在前端 Agent 对话调用链，后端模型和 API 也没有用户上下文。因此用户管理不是独立页面功能，而是对工作流、知识库、文件、模型配置、插件和运行任务的横向基础改造。实施时应先建立认证上下文和数据归属，再逐模块迁移，禁止长期保留“默认工作区”作为生产回退逻辑。
