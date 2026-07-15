@@ -33,6 +33,7 @@ async def resolve_workflow_copilot_session(
     session: AsyncSession,
     *,
     workflow_id: str,
+    workspace_id: str,
     conversation_id: str | None,
     user_prompt: str,
     model_config: Any | None = None,
@@ -43,7 +44,7 @@ async def resolve_workflow_copilot_session(
         session,
         surface="workflow_copilot",
         workflow_id=workflow_id,
-        workspace_id=None,
+        workspace_id=workspace_id,
         conversation_id=conversation_id,
         title="工作流助手",
     )
@@ -56,6 +57,7 @@ async def resolve_workflow_copilot_session(
     )
     history_rows = await agent_session.repository.list_messages(
         agent_session.conversation.id,
+        workspace_id,
         limit=COPILOT_HISTORY_MESSAGE_LIMIT + 1,
     )
 

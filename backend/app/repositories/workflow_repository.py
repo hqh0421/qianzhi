@@ -4,6 +4,7 @@ from __future__ import annotations
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.libs.logging import get_logger
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
@@ -34,7 +35,11 @@ class WorkflowRepository:
 
     async def list(self, tenant_id: str | None = None) -> list[Workflow]:
         await self._ensure_schema()
-        stmt = select(Workflow).order_by(Workflow.updated_at.desc())
+        stmt = (
+            select(Workflow)
+            .options(selectinload(Workflow.nodes), selectinload(Workflow.edges))
+            .order_by(Workflow.updated_at.desc())
+        )
         if tenant_id:
             stmt = stmt.where(Workflow.tenant_id == tenant_id)
         result = await self._session.execute(stmt)

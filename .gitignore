@@ -76,3 +76,5 @@ node_modules
 
 #测试
 tests/
+!backend/tests/
+!backend/tests/**

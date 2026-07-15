@@ -17,7 +17,7 @@ class DynamicToolService:
     def __init__(self, session):
         self._repo = DynamicToolRepository(session)
 
-    async def list_tools(self, workspace_id: str | None = None, enabled_only: bool = False) -> list[DynamicTool]:
+    async def list_tools(self, workspace_id: str, enabled_only: bool = False) -> list[DynamicTool]:
         return await self._repo.list(workspace_id=workspace_id, enabled_only=enabled_only)
 
     async def save_tool(self, payload: dict[str, Any]) -> DynamicTool:
@@ -38,8 +38,8 @@ class DynamicToolService:
         }
         return await self._repo.upsert(record)
 
-    async def delete_tool(self, name: str) -> bool:
-        return await self._repo.delete_by_name(name)
+    async def delete_tool(self, name: str, workspace_id: str) -> bool:
+        return await self._repo.delete_by_name(name, workspace_id)
 
     def build_tool_definition(self, tool: DynamicTool) -> AgentToolDefinition:
         input_schema = tool.input_schema if isinstance(tool.input_schema, dict) else {"type": "object", "properties": {}}

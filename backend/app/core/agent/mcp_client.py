@@ -27,7 +27,9 @@ from app.libs.logging import get_logger
 
 logger = get_logger("agent.mcp_client")
 
-MCP_PROTOCOL_VERSION = "2024-11-05"
+# 2025-06-18 is the broadly supported Streamable HTTP revision. The server may
+# negotiate an older compatible revision in its initialize response.
+MCP_PROTOCOL_VERSION = "2025-06-18"
 JSONRPC_VERSION = "2.0"
 
 
@@ -35,17 +37,23 @@ JSONRPC_VERSION = "2.0"
 # Data types
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class McpToolInfo:
     """MCP 工具信息（来自 tools/list 响应）。"""
+
     name: str
     description: str = ""
     input_schema: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
+    title: str = ""
+    output_schema: dict[str, Any] = field(default_factory=dict)
+    annotations: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class McpServerInfo:
     """MCP 服务器信息（来自 initialize 响应）。"""
+
     name: str = ""
     version: str = ""
     protocol_version: str = ""
@@ -56,15 +64,18 @@ class McpServerInfo:
 @dataclass
 class McpToolResult:
     """MCP 工具调用结果。"""
+
     ok: bool
     content: list[dict[str, Any]] = field(default_factory=list)
     is_error: bool = False
     error_message: str = ""
+    structured_content: dict[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
 # Low-level helpers
 # ---------------------------------------------------------------------------
+
 
 def _build_request(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
@@ -87,6 +98,7 @@ def _parse_response(response_data: dict[str, Any]) -> dict[str, Any]:
 
 class McpError(RuntimeError):
     """MCP 协议错误。"""
+
     def __init__(self, message: str, code: int = -1, data: Any = None):
         super().__init__(message)
         self.code = code
@@ -96,6 +108,7 @@ class McpError(RuntimeError):
 # ---------------------------------------------------------------------------
 # Abstract transport
 # ---------------------------------------------------------------------------
+
 
 class McpTransport:
     """MCP 传输层抽象基类。"""
@@ -113,6 +126,7 @@ class McpTransport:
 # ---------------------------------------------------------------------------
 # HTTP transport (Streamable HTTP)
 # ---------------------------------------------------------------------------
+
 
 class HttpMcpTransport(McpTransport):
     """HTTP (Streamable HTTP) 传输层。
@@ -150,6 +164,7 @@ class HttpMcpTransport(McpTransport):
         headers = dict(self._headers)
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
+        headers["MCP-Protocol-Version"] = MCP_PROTOCOL_VERSION
 
         logger.debug(
             "MCP HTTP request: endpoint=%s method=%s id=%s",
@@ -217,6 +232,7 @@ class HttpMcpTransport(McpTransport):
 # ---------------------------------------------------------------------------
 # stdio transport (subprocess-based)
 # ---------------------------------------------------------------------------
+
 
 class StdioMcpTransport(McpTransport):
     """stdio 传输层。
@@ -328,8 +344,7 @@ class StdioMcpTransport(McpTransport):
             # 读取更多数据
             try:
                 chunk = await loop.run_in_executor(
-                    None,
-                    lambda: self._process.stdout.read(4096) if self._process and self._process.stdout else None
+                    None, lambda: self._process.stdout.read(4096) if self._process and self._process.stdout else None
                 )
             except Exception:
                 chunk = None
@@ -382,6 +397,7 @@ class StdioMcpTransport(McpTransport):
 # ---------------------------------------------------------------------------
 # MCP Client
 # ---------------------------------------------------------------------------
+
 
 class McpClient:
     """MCP JSON-RPC 2.0 客户端。
@@ -479,29 +495,46 @@ class McpClient:
 
     async def list_tools(self) -> list[McpToolInfo]:
         """发现服务器提供的所有工具。"""
-        result = await self._send("tools/list", {})
-        tools_data = result.get("tools", [])
+        tools_data: list[dict[str, Any]] = []
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        while True:
+            params = {"cursor": cursor} if cursor else {}
+            result = await self._send("tools/list", params)
+            tools_data.extend(result.get("tools", []))
+            next_cursor = result.get("nextCursor")
+            if not next_cursor or next_cursor in seen_cursors:
+                break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
         return [
             McpToolInfo(
                 name=tool.get("name", ""),
+                title=tool.get("title", "") or (tool.get("annotations") or {}).get("title", ""),
                 description=tool.get("description", ""),
                 input_schema=tool.get("inputSchema", {"type": "object", "properties": {}}),
+                output_schema=tool.get("outputSchema", {}),
+                annotations=tool.get("annotations", {}),
             )
             for tool in tools_data
         ]
 
     async def call_tool(self, tool_name: str, arguments: dict[str, Any] | None = None) -> McpToolResult:
         """调用 MCP 工具。"""
-        result = await self._send("tools/call", {
-            "name": tool_name,
-            "arguments": arguments or {},
-        })
+        result = await self._send(
+            "tools/call",
+            {
+                "name": tool_name,
+                "arguments": arguments or {},
+            },
+        )
 
         return McpToolResult(
             ok=not result.get("isError", False),
             content=result.get("content", []),
             is_error=result.get("isError", False),
             error_message="",
+            structured_content=result.get("structuredContent", {}),
         )
 
     async def ping(self) -> bool:
@@ -549,6 +582,7 @@ class McpClient:
 # Tool discovery helper
 # ---------------------------------------------------------------------------
 
+
 async def discover_mcp_tools(
     endpoint: str | None = None,
     command: list[str] | None = None,
@@ -576,15 +610,14 @@ async def discover_mcp_tools(
         raise ValueError("Must provide either endpoint or command")
 
     try:
-        async with client:
-            info = await client.initialize()
-            tools = await client.list_tools()
-            logger.info(
-                "MCP discovery: server=%s tools=%d",
-                info.name,
-                len(tools),
-            )
-            return info, tools
-    except Exception:
+        await client.connect()
+        info = await client.initialize()
+        tools = await client.list_tools()
+        logger.info(
+            "MCP discovery: server=%s tools=%d",
+            info.name,
+            len(tools),
+        )
+        return info, tools
+    finally:
         await client.close()
-        raise

@@ -80,6 +80,7 @@ async def handle_file_agent_chat(
     })
     history_rows = await session_context.repository.list_messages(
         session_context.conversation.id,
+        session_context.conversation.workspace_id,
         limit=FILE_HISTORY_LIMIT + 1,
     )
     # 使用上下文压缩服务

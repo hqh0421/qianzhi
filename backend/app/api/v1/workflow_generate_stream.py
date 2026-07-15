@@ -9,13 +9,13 @@
 import asyncio
 import json
 import time
-
-from app.core.agent.abort import AbortManager, AbortSignal
 from typing import AsyncGenerator
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from app.api.v1.identity import current_workspace_context, current_workspace_id
+from app.core.agent.abort import AbortManager, AbortSignal
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_chat import AgentChatRequest
@@ -26,7 +26,7 @@ from app.services.copilot_service import edit_workflow_with_copilot
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow.generate_stream")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 DEFAULT_GENERATION_STEPS = [
     {"stepId": "analyzing", "label": "创建工作流", "description": "初始化工作流框架", "status": "pending"},
@@ -77,28 +77,37 @@ def _split_into_chunks(text: str, chunk_size: int = 15) -> list[str]:
     return chunks if chunks else [text]
 
 
-async def _prepare_generation_workflow(session, body: WorkflowGenerateRequest) -> tuple[dict, bool]:
+async def _prepare_generation_workflow(
+    session,
+    body: WorkflowGenerateRequest,
+    workspace_id: str,
+) -> tuple[dict, bool]:
     """Return the current workflow unchanged, or create a new blank workflow.
 
     A generation request with ``workflowId`` is an edit baseline, never a
     request to replace that workflow with a blank start/end graph.
     """
     if body.workflow_id:
-        existing = await workflow_service.get_workflow_db(session, body.workflow_id)
+        existing = await workflow_service.get_workflow_db(session, body.workflow_id, tenant_id=workspace_id)
         if not existing:
             raise ValueError(f"工作流 {body.workflow_id} 不存在")
         return existing, True
 
     blank = workflow_service.create_blank_workflow(body.prompt)
-    return await workflow_service.save_workflow_db(session, blank), False
+    return await workflow_service.save_workflow_db(session, blank, tenant_id=workspace_id), False
 
 
-def _build_generation_agent_request(body: WorkflowGenerateRequest, workflow_id: str) -> AgentChatRequest:
+def _build_generation_agent_request(
+    body: WorkflowGenerateRequest,
+    workflow_id: str,
+    workspace_id: str,
+) -> AgentChatRequest:
     """Preserve the public generation policy when entering the Copilot branch."""
     return AgentChatRequest(
         surface="workflow_copilot",
         prompt=body.prompt,
         workflowId=workflow_id,
+        workspaceId=workspace_id,
         apply=body.apply,
         dryRun=body.dry_run,
         maxSteps=body.max_steps,
@@ -107,6 +116,7 @@ def _build_generation_agent_request(body: WorkflowGenerateRequest, workflow_id: 
 
 async def _generate_stream_events(
     body: WorkflowGenerateRequest,
+    workspace_id: str,
 ) -> AsyncGenerator[str, None]:
     """生成器：先返回工作流数据，再逐块推送解释文本。"""
     start_time = time.time()
@@ -117,7 +127,7 @@ async def _generate_stream_events(
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(workspace_id)
         await session.commit()
     except Exception:
         await session.rollback()
@@ -131,7 +141,7 @@ async def _generate_stream_events(
 
     session = session_factory.create_session()
     try:
-        prepared_workflow, reused_existing = await _prepare_generation_workflow(session, body)
+        prepared_workflow, reused_existing = await _prepare_generation_workflow(session, body, workspace_id)
         workflow_id = prepared_workflow["id"]
         await session.commit()
     except Exception as e:
@@ -175,7 +185,7 @@ async def _generate_stream_events(
             nonlocal response
             response = await agent_chat_service.execute_agent_chat(
                 session,
-                _build_generation_agent_request(body, workflow_id),
+                _build_generation_agent_request(body, workflow_id, workspace_id),
                 model_config=config,
                 progress_callback=_push_progress,
                 abort_signal=abort_signal,
@@ -435,7 +445,7 @@ async def _generate_stream_events(
     try:
         workflow = response.workflow if body.dry_run and response else None
         if workflow is None:
-            workflow = await workflow_service.get_workflow_db(session, workflow_id)
+            workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=workspace_id)
         if workflow is None:
             raise ValueError(f"工作流 {workflow_id} 不存在")
         # 根据用户 prompt 更新工作流名称（匹配所有通用名称前缀，含带编号的变体如"空白工作流 3"）
@@ -446,7 +456,7 @@ async def _generate_stream_events(
         ):
             new_name = workflow_service._infer_workflow_name(body.prompt)
             workflow["name"] = new_name
-            await workflow_service.save_workflow_db(session, workflow)
+            await workflow_service.save_workflow_db(session, workflow, tenant_id=workspace_id)
     finally:
         await close_session_safely(session)
     yield _sse_event("step:completed", {"stepId": "configuring", "status": "completed", "detail": workflow.get("name", "工作流")})
@@ -511,6 +521,7 @@ async def _generate_stream_events(
 async def _edit_stream_events(
     workflow_id: str,
     body: WorkflowCopilotEditRequest,
+    workspace_id: str,
 ) -> AsyncGenerator[str, None]:
     _EDIT_STEPS = [
         {"stepId": "analyzing", "label": "读取上下文", "description": "读取当前工作流和会话历史", "status": "pending"},
@@ -527,7 +538,7 @@ async def _edit_stream_events(
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(workspace_id)
         await session.commit()
     except Exception:
         await session.rollback()
@@ -550,7 +561,7 @@ async def _edit_stream_events(
     response = None
 
     try:
-        workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=workspace_id)
         if not workflow:
             raise ValueError(f"工作流 {workflow_id} 不存在")
         # 会话解析和用户消息持久化由 copilot service 统一负责。重复解析会把
@@ -570,6 +581,7 @@ async def _edit_stream_events(
                 workflow_id,
                 WorkflowCopilotEditRequest(
                     prompt=body.prompt,
+                    workspace_id=workspace_id,
                     conversation_id=body.conversation_id,
                     apply=body.apply,
                     dry_run=body.dry_run,
@@ -762,7 +774,9 @@ async def _edit_stream_events(
             error_message = (response.errors or [response.content or "Copilot 修改工作流失败"])[0]
             raise ValueError(error_message)
 
-        workflow = response.workflow or await workflow_service.get_workflow_db(session, workflow_id)
+        workflow = response.workflow or await workflow_service.get_workflow_db(
+            session, workflow_id, tenant_id=workspace_id
+        )
         logger.info(
             "Workflow edit stream result: workflow=%s status=%s previewId=%s dryRun=%s apply=%s",
             workflow_id,
@@ -855,16 +869,18 @@ async def generate_workflow_stream(body: WorkflowGenerateRequest):
     # optional on the first turn and is created by the copilot service.  Using
     # conversation_id as the discriminator accidentally routed first-turn
     # edits to the creation flow, which could create a second workflow.
+    workspace_id = current_workspace_id()
     if body.workflow_id:
         edit_body = WorkflowCopilotEditRequest(
             prompt=body.prompt,
+            workspace_id=workspace_id,
             conversation_id=body.conversation_id,
             apply=body.apply,
             dry_run=body.dry_run,
             max_steps=body.max_steps,
         )
         return StreamingResponse(
-            _edit_stream_events(body.workflow_id, edit_body),
+            _edit_stream_events(body.workflow_id, edit_body, workspace_id),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -874,7 +890,7 @@ async def generate_workflow_stream(body: WorkflowGenerateRequest):
         )
 
     return StreamingResponse(
-        _generate_stream_events(body),
+        _generate_stream_events(body, workspace_id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -892,7 +908,7 @@ async def edit_workflow_stream(workflow_id: str, body: WorkflowCopilotEditReques
     blank-workflow creation path.
     """
     return StreamingResponse(
-        _edit_stream_events(workflow_id, body),
+        _edit_stream_events(workflow_id, body, current_workspace_id()),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

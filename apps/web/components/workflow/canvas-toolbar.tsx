@@ -5,50 +5,13 @@
  * 包含撤销/重做、保存、手/鼠标模式切换、自动保存开关。
  */
 
-import { useState, useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useCanvasStore } from '@/stores/canvas'
 import { getLayoutByElk, applyElkLayout } from './utils/elk-layout'
-
-// ── 自动保存开关：localStorage 持久化 ──
-const AUTO_SAVE_KEY = 'qianzhi:auto-save'
-
-function getAutoSaveInitial(): boolean {
-  if (typeof window === 'undefined') return true
-  const v = localStorage.getItem(AUTO_SAVE_KEY)
-  return v !== 'false'
-}
-
-function subscribeAutoSave(callback: () => void): () => void {
-  window.addEventListener('storage', callback)
-  return () => window.removeEventListener('storage', callback)
-}
-
-function getAutoSaveSnapshot(): boolean {
-  return getAutoSaveInitial()
-}
-
-function getAutoSaveServerSnapshot(): boolean {
-  return true
-}
-
-export function useAutoSave() {
-  return useSyncExternalStore(subscribeAutoSave, getAutoSaveSnapshot, getAutoSaveServerSnapshot)
-}
-
-export function setAutoSave(value: boolean) {
-  localStorage.setItem(AUTO_SAVE_KEY, String(value))
-  window.dispatchEvent(new StorageEvent('storage', { key: AUTO_SAVE_KEY }))
-}
-
-// ── 保存状态回调 ──
-let _saveStatusCallback: ((status: 'saving' | 'saved' | 'error' | 'idle') => void) | null = null
-
-export function notifySaveStatus(status: 'saving' | 'saved' | 'error' | 'idle') {
-  _saveStatusCallback?.(status)
-}
+import { registerSaveStatusCallback, setAutoSave, useAutoSave } from './auto-save'
 
 interface CanvasToolbarProps {
   onSave?: () => Promise<void>
@@ -70,8 +33,8 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarPr
 
   // 注册保存状态回调
   useEffect(() => {
-    _saveStatusCallback = setSaveStatus
-    return () => { _saveStatusCallback = null }
+    registerSaveStatusCallback(setSaveStatus)
+    return () => registerSaveStatusCallback(null)
   }, [])
 
   // saved 状态 2 秒后自动恢复

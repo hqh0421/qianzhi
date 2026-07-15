@@ -3,12 +3,12 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.model.auth import mask_api_key, normalize_api_key
-from app.libs.encryption import is_masked_secret, mask_secret
+from app.core.model.openai_provider import create_provider
+from app.core.model.provider import ModelResponse
 from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
 from app.core.rag.entities.document import Document
 from app.core.rag.rerank.rerank_model import ModelReranker
-from app.core.model.provider import ModelResponse
-from app.core.model.openai_provider import create_provider
+from app.libs.encryption import is_masked_secret, mask_secret
 from app.libs.logging import get_logger
 from app.repositories.model_repository import ModelConfigRepository
 from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
@@ -56,41 +56,41 @@ class ModelConfigService:
     def __init__(self, session: AsyncSession):
         self._repo = ModelConfigRepository(session)
 
-    async def get_config(self, tenant_id: str | None = None):
+    async def get_config(self, workspace_id: str):
         """兼容旧接口：返回默认 llm。"""
-        return await self.get_default_config("llm", tenant_id)
+        return await self.get_default_config("llm", workspace_id)
 
-    async def get_default_config(self, model_type: str, tenant_id: str | None = None):
-        return await self._repo.get_default_by_type(model_type, tenant_id)
+    async def get_default_config(self, model_type: str, workspace_id: str):
+        return await self._repo.get_default_by_type(model_type, workspace_id)
 
     async def get_config_by_id(
         self,
         config_id: str,
+        workspace_id: str,
         model_type: str | None = None,
-        tenant_id: str | None = None,
     ):
-        return await self._repo.get_enabled_by_id(config_id, model_type, tenant_id)
+        return await self._repo.get_enabled_by_id(config_id, workspace_id, model_type)
 
     async def resolve_config(
         self,
         model_type: str,
+        workspace_id: str,
         provider_id: str | None = None,
         model: str | None = None,
-        tenant_id: str | None = None,
     ):
         if provider_id and model:
             matched = await self._repo.find_by_provider_model(
                 provider_id=provider_id,
                 model=model,
+                workspace_id=workspace_id,
                 model_type=model_type,
-                tenant_id=tenant_id,
             )
             if matched:
                 return matched
-        return await self.get_default_config(model_type, tenant_id)
+        return await self.get_default_config(model_type, workspace_id)
 
-    async def get_catalog(self, tenant_id: str | None = None) -> ModelCatalogResponse:
-        configs = await self._repo.list_all(tenant_id)
+    async def get_catalog(self, workspace_id: str) -> ModelCatalogResponse:
+        configs = await self._repo.list_all(workspace_id)
         providers = []
         for provider_id, meta in DEFAULT_PROVIDER_META.items():
             provider_models = []
@@ -149,13 +149,13 @@ class ModelConfigService:
         api_key: str,
         temperature: float,
         max_tokens: int,
-        tenant_id: str | None = None,
+        workspace_id: str,
         context_window: int = 128000,
         thinking_mode: bool = False,
     ):
         if is_masked_secret(api_key):
             raise ValueError("为保护已保存的密钥，请重新输入完整 API Key 后再保存")
-        await self._repo.clear_default_flags("llm", tenant_id)
+        await self._repo.clear_default_flags("llm", workspace_id)
         return await self._repo.create(
             provider_id=provider_id,
             model_type="llm",
@@ -170,12 +170,12 @@ class ModelConfigService:
             thinking_mode=thinking_mode,
             is_default=True,
             enabled=True,
-            tenant_id=tenant_id,
+            workspace_id=workspace_id,
         )
 
-    async def save_catalog(self, body: ModelCatalogRequest, tenant_id: str | None = None) -> ModelCatalogResponse:
+    async def save_catalog(self, body: ModelCatalogRequest, workspace_id: str) -> ModelCatalogResponse:
         # 加载已有配置，用于 upsert 时保留 created_at
-        existing_configs = await self._repo.list_all(tenant_id)
+        existing_configs = await self._repo.list_all(workspace_id)
         existing_map = {(c.provider_id, c.model): c for c in existing_configs}
         provider_existing_keys = {
             provider_id: sorted(items, key=lambda item: item.updated_at, reverse=True)[0].api_key
@@ -258,15 +258,15 @@ class ModelConfigService:
                         thinking_mode=item.thinking_mode,
                         is_default=item.is_default or auto_default,
                         enabled=item.enabled,
-                        tenant_id=tenant_id,
+                        workspace_id=workspace_id,
                     )
 
         # 删除不再存在的配置
         removed_ids = [c.id for c in existing_map.values()]
         if removed_ids:
-            await self._repo.delete_by_ids(removed_ids)
+            await self._repo.delete_by_ids(removed_ids, workspace_id)
 
-        return await self.get_catalog(tenant_id)
+        return await self.get_catalog(workspace_id)
 
 
 async def test_model_connection(

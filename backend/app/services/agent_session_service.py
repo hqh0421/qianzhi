@@ -46,10 +46,12 @@ async def resolve_agent_session(
         workflow_id=workflow_id,
         workspace_id=workspace_id,
     )
+    if not branch.workspace_id:
+        raise ValueError("缺少工作区上下文")
     repository = ConversationRepository(session)
 
     conversation = (
-        await repository.get(conversation_id)
+        await repository.get(conversation_id, branch.workspace_id)
         if conversation_id
         else await repository.get_or_create_default(
             surface=branch.surface,
@@ -63,7 +65,8 @@ async def resolve_agent_session(
     if not conversation:
         raise ValueError("会话不存在")
     if (
-        conversation.surface != branch.surface
+        conversation.workspace_id != branch.workspace_id
+        or conversation.surface != branch.surface
         or conversation.scope_type != branch.scope_type
         or conversation.scope_id != (branch.scope_id or "")
     ):

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.v1.identity import current_workspace_context, current_workspace_id
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_session import AgentSessionInfo, AgentSessionResolveRequest
 from app.services.agent_session_service import resolve_agent_session
 
 logger = get_logger("api.agent_session")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 @router.post("/resolve", response_model=AgentSessionInfo)
@@ -28,7 +29,7 @@ async def resolve_session(body: AgentSessionResolveRequest):
             session,
             surface=body.surface,
             workflow_id=body.workflow_id,
-            workspace_id=body.workspace_id,
+            workspace_id=current_workspace_id(),
             conversation_id=body.conversation_id,
             title=body.title,
         )

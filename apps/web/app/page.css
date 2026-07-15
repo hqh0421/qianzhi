@@ -30,8 +30,24 @@
   align-items: center;
   display: grid;
   gap: 8px;
-  grid-template-columns: 22px minmax(0, 1fr) 16px 22px;
+  grid-template-columns: minmax(0, 1fr) 24px;
   margin-bottom: 22px;
+}
+
+.workspaceIdentity {
+  align-items: center;
+  border-radius: 8px;
+  color: #1f2937;
+  display: grid;
+  gap: 9px;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  min-width: 0;
+  padding: 4px 5px;
+  text-decoration: none;
+}
+
+.workspaceIdentity:hover {
+  background: #eef3fb;
 }
 
 .sidebarCollapseButton {
@@ -59,8 +75,8 @@
   margin-bottom: 18px;
 }
 
-.sidebarCollapsed .workspacePicker span,
-.sidebarCollapsed .workspacePicker > svg,
+.sidebarCollapsed .workspaceIdentity span,
+.sidebarCollapsed .workspaceIdentity > svg,
 .sidebarCollapsed .sidebarGroup > span,
 .sidebarCollapsed .sidebarGroup p,
 .sidebarCollapsed .groupHeader > span,
@@ -74,39 +90,82 @@
   display: none;
 }
 
-.workspaceIcon {
-  align-items: center;
-  background: linear-gradient(135deg, #2563eb, #10b981);
-  border-radius: 5px;
-  color: #fff;
-  display: flex;
-  font-size: 13px;
-  font-weight: 800;
-  height: 20px;
-  justify-content: center;
-  width: 20px;
-}
-
-.workspacePicker span {
+.workspaceIdentity span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Brand mark replaces the old placeholder character in the workspace switcher. */
-.workspacePicker { grid-template-columns: 28px minmax(0, 1fr) 16px 22px; }
-.workspacePicker .workspaceIcon { display: none; }
-.workspacePicker .workspaceBrandMini { width: 28px; height: 28px; object-fit: contain; background: transparent; border-radius: 0; padding: 0; }
-.sidebarCollapsed .workspacePicker .workspaceBrandMini { width: 30px; height: 30px; }
+.workspaceBrandMini {
+  height: 32px;
+  object-fit: contain;
+  width: 32px;
+}
 
-.accountMenu { align-items: center; background: rgba(255,255,255,.96); border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.08); display: flex; gap: 9px; padding: 6px 8px; position: fixed; right: 22px; top: 16px; z-index: 50; }
-.accountAvatar { align-items: center; background: linear-gradient(135deg,#2563eb,#14b8a6); border-radius: 50%; color: #fff; display: flex; font-size: 13px; font-weight: 700; height: 30px; justify-content: center; width: 30px; }
-.accountMeta { display: grid; line-height: 1.25; max-width: 180px; }
-.accountMeta strong { color: #1e293b; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.accountMeta span { color: #64748b; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.accountMenu button { background: transparent; border: 0; border-left: 1px solid #e2e8f0; color: #64748b; font-size: 12px; padding: 4px 5px 4px 10px; }
-.accountMenu button:hover { color: #dc2626; }
-@media(max-width:760px){.accountMenu{right:12px;top:10px}.accountMeta{display:none}}
+.sidebarCollapsed .workspaceIdentity {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebarCollapsed .workspaceBrandMini {
+  height: 34px;
+  width: 34px;
+}
+
+.sidebarFooter a.sidebarAccount {
+  border: 1px solid #e2e8f0;
+  gap: 9px;
+  margin-bottom: 4px;
+  min-height: 48px;
+  padding: 7px 8px;
+}
+
+.sidebarAccountAvatar {
+  align-items: center;
+  background: linear-gradient(135deg, #2563eb, #14b8a6);
+  border-radius: 50%;
+  color: #fff;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 700;
+  height: 30px;
+  justify-content: center;
+  width: 30px;
+}
+
+.sidebarAccountMeta {
+  display: grid;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.sidebarAccountMeta strong,
+.sidebarAccountMeta small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarAccountMeta strong {
+  color: #1e293b;
+  font-size: 12px;
+}
+
+.sidebarAccountMeta small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.sidebarCollapsed .sidebarFooter a.sidebarAccount {
+  border-color: transparent;
+  height: 40px;
+  margin-bottom: 4px;
+  min-height: 40px;
+  padding: 0;
+  width: 40px;
+}
 
 .collapseIcon {
   color: #555;
@@ -5350,20 +5409,21 @@ textarea {
 
 /* 用户消息随内容自然伸缩，达到可读上限后再换行。 */
 .chatMessageUserBubble {
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  background: #eef2f7;
+  border: 0;
+  border-radius: 16px;
   color: #1e293b;
   display: inline-block;
   font-size: 13px;
   line-height: 1.5;
   /* Keep short prompts compact; cap long prompts at a ChatGPT-like reading width. */
   max-width: min(720px, 72%);
-  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  padding: 8px 14px;
   text-align: left;
   white-space: pre-wrap;
-  width: max-content;
-  word-break: break-word;
+  width: fit-content;
+  word-break: normal;
 }
 
 @media (max-width: 520px) {
@@ -5478,9 +5538,11 @@ textarea {
 
 /* ── 用户消息操作按钮 ── */
 .chatMessageUserWrap {
+  align-items: flex-end;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  min-width: 0;
+  width: 100%;
 }
 
 .chatMessageActions {

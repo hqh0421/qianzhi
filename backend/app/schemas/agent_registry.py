@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -13,6 +13,14 @@ class WorkspaceSkillSchema(BaseSchema):
     name: str
     description: str = ""
     content: str = ""
+    source_type: str = Field(default="manual", alias="sourceType")
+    source_url: str = Field(default="", alias="sourceUrl")
+    source_ref: str = Field(default="", alias="sourceRef")
+    source_path: str = Field(default="", alias="sourcePath")
+    version: str = ""
+    content_hash: str = Field(default="", alias="contentHash")
+    package_manifest: dict[str, Any] = Field(default_factory=dict, alias="packageManifest")
+    trust_status: str = Field(default="unverified", alias="trustStatus")
     enabled: bool = True
 
     model_config = BaseSchema.model_config | {"from_attributes": True}
@@ -24,6 +32,19 @@ class WorkspaceSkillUpsertRequest(BaseSchema):
     name: str
     description: str = ""
     content: str
+    enabled: bool = True
+
+
+class WorkspaceSkillImportRequest(BaseSchema):
+    workspace_id: str = Field(alias="workspaceId")
+    source_type: Literal["skillhub", "github", "url"] = Field(alias="sourceType")
+    registry_url: str = Field(default="", alias="registryUrl")
+    namespace: str = ""
+    slug: str = ""
+    version: str = "latest"
+    source_url: str = Field(default="", alias="sourceUrl")
+    source_path: str = Field(default="", alias="sourcePath")
+    auth_token: str = Field(default="", alias="authToken", repr=False)
     enabled: bool = True
 
 

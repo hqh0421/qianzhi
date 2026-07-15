@@ -1,12 +1,17 @@
 """模型配置 API。"""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    current_workspace_id,
+    require_workspace_editor,
+)
 from app.db.session_factory import session_factory
-from app.libs.logging import get_logger
 from app.libs.encryption import mask_secret
-
+from app.libs.logging import get_logger
 from app.schemas.model import (
     ModelCatalogRequest,
     ModelCatalogResponse,
@@ -16,7 +21,6 @@ from app.schemas.model import (
     ModelTestResponse,
 )
 from app.services.model_service import ModelConfigService, test_model_connection
-from app.api.v1.identity import current_workspace_context, current_workspace_id
 
 logger = get_logger("api.model")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -61,7 +65,7 @@ async def get_model_config():
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config(tenant_id=current_workspace_id())
+        config = await service.get_config(workspace_id=current_workspace_id())
         await session.commit()
         if config:
             logger.info("Default llm loaded: provider=%s model=%s", config.provider_id, config.model)
@@ -76,7 +80,10 @@ async def get_model_config():
 
 
 @router.post("/config")
-async def save_model_config(body: ModelConfigRequest):
+async def save_model_config(
+    body: ModelConfigRequest,
+    _: WorkspaceContext = Depends(require_workspace_editor),
+):
     logger.info("POST /model/config provider=%s model=%s", body.provider_id, body.model)
     session = session_factory.create_session()
     try:
@@ -88,7 +95,7 @@ async def save_model_config(body: ModelConfigRequest):
             api_key=body.api_key,
             temperature=body.temperature,
             max_tokens=body.max_tokens,
-            tenant_id=current_workspace_id(),
+            workspace_id=current_workspace_id(),
         )
         await session.commit()
         logger.info("Default llm saved: id=%s", config.id)
@@ -100,14 +107,14 @@ async def save_model_config(body: ModelConfigRequest):
     finally:
         await session.close()
 
- 
+
 @router.get("/catalog")
 async def get_model_catalog():
     logger.info("GET /model/catalog")
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        catalog = await service.get_catalog(tenant_id=current_workspace_id())
+        catalog = await service.get_catalog(workspace_id=current_workspace_id())
         await session.commit()
         return {"catalog": ModelCatalogResponse.model_validate(catalog)}
     except Exception:
@@ -119,12 +126,15 @@ async def get_model_catalog():
 
 
 @router.put("/catalog")
-async def save_model_catalog(body: ModelCatalogRequest):
+async def save_model_catalog(
+    body: ModelCatalogRequest,
+    _: WorkspaceContext = Depends(require_workspace_editor),
+):
     logger.info("PUT /model/catalog providers=%d", len(body.providers))
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        catalog = await service.save_catalog(body, tenant_id=current_workspace_id())
+        catalog = await service.save_catalog(body, workspace_id=current_workspace_id())
         await session.commit()
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
     except Exception:
@@ -136,7 +146,10 @@ async def save_model_catalog(body: ModelCatalogRequest):
 
 
 @router.post("/providers/test", response_model=ModelTestResponse)
-async def test_model(body: ModelTestRequest):
+async def test_model(
+    body: ModelTestRequest,
+    _: WorkspaceContext = Depends(require_workspace_editor),
+):
     logger.info("POST /model/providers/test provider=%s type=%s model=%s", body.provider_id, body.model_type, body.model)
     ok, message = await test_model_connection(
         provider_id=body.provider_id,
@@ -161,33 +174,34 @@ class SetDefaultRequest(BaseModel):
 
 
 @router.put("/catalog/default")
-async def set_default_model(body: SetDefaultRequest):
+async def set_default_model(
+    body: SetDefaultRequest,
+    _: WorkspaceContext = Depends(require_workspace_editor),
+):
     """将指定模型设为该类型的默认模型，同时清除同类型其他模型的默认标记。"""
     logger.info("PUT /model/catalog/default model_id=%s type=%s", body.model_id, body.model_type)
     session = session_factory.create_session()
     try:
-        from sqlalchemy import update
-        from app.models.model_config import ModelConfig
+        workspace_id = current_workspace_id()
+        service = ModelConfigService(session)
+        target = await service.get_config_by_id(body.model_id, workspace_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="模型配置不存在或不属于当前工作区")
+        if target.model_type != body.model_type:
+            raise HTTPException(status_code=400, detail="模型类型与目标配置不一致")
 
-        # 清除同类型所有默认标记
-        await session.execute(
-            update(ModelConfig)
-            .where(ModelConfig.model_type == body.model_type, ModelConfig.tenant_id == current_workspace_id())
-            .values(is_default=False)
-        )
-        # 设置目标模型为默认
-        await session.execute(
-            update(ModelConfig)
-            .where(ModelConfig.id == body.model_id, ModelConfig.tenant_id == current_workspace_id())
-            .values(is_default=True)
-        )
+        await service._repo.clear_default_flags(body.model_type, workspace_id)
+        target.is_default = True
+        await session.flush()
         await session.commit()
         logger.info("Default model set: id=%s type=%s", body.model_id, body.model_type)
 
         # 返回更新后的 catalog
-        service = ModelConfigService(session)
-        catalog = await service.get_catalog(tenant_id=current_workspace_id())
+        catalog = await service.get_catalog(workspace_id=workspace_id)
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
+    except HTTPException:
+        await session.rollback()
+        raise
     except Exception:
         await session.rollback()
         logger.exception("Set default model failed")
@@ -214,7 +228,7 @@ async def get_rerank_models():
     try:
         service = ModelConfigService(session)
         # 获取所有启用的 rerank 模型
-        configs = await service._repo.list_all(tenant_id=current_workspace_id())
+        configs = await service._repo.list_all(workspace_id=current_workspace_id())
         rerank_configs = [c for c in configs if c.model_type == "rerank" and c.enabled]
 
         models = [
@@ -250,7 +264,7 @@ async def get_embedding_models():
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        configs = await service._repo.list_all(tenant_id=current_workspace_id())
+        configs = await service._repo.list_all(workspace_id=current_workspace_id())
         # 兼容两种类型名称："embedding" 和 "text-embedding"
         embedding_configs = [c for c in configs if (c.model_type == "embedding" or c.model_type == "text-embedding") and c.enabled]
         logger.info("Found %d embedding configs: %s", len(embedding_configs), [(c.provider_id, c.model, c.model_type) for c in embedding_configs])

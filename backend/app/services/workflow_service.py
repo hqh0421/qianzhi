@@ -19,9 +19,9 @@ from app.core.nodes.utils import build_node_inputs
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.guardrails import validate_workflow_for_persistence
 from app.libs.logging import get_logger, safe_log_preview
-from app.repositories.workflow_run_repository import WorkflowRunRepository
-from app.repositories.workflow_repository import WorkflowRepository
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.workflow_repository import WorkflowRepository
+from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.services.workflow_trace_service import build_run_trace_payload
 from app.utils.datetime import format_datetime
 
@@ -128,6 +128,7 @@ _workflow_active_run_counts: dict[str, int] = {}
 
 
 def _run_idempotency_cache_key(
+    workspace_id: str,
     workflow_id: str,
     input_text: str,
     target_node_id: str | None,
@@ -135,6 +136,7 @@ def _run_idempotency_cache_key(
 ) -> str:
     payload = json.dumps(
         {
+            "workspaceId": workspace_id,
             "workflowId": workflow_id,
             "input": input_text,
             "targetNodeId": target_node_id or "",
@@ -445,8 +447,8 @@ async def list_workflows_db(session: AsyncSession, tenant_id: str | None = None)
     rows = await repo.list(tenant_id=tenant_id)
     workflows = []
     for row in rows:
-        nodes = await repo.get_nodes(row.id)
-        edges = await repo.get_edges(row.id)
+        nodes = sorted(row.nodes, key=lambda node: (node.created_at is None, node.created_at))
+        edges = row.edges
         workflows.append(workflow_to_dict(row, nodes, edges))
     return workflows
 
@@ -481,7 +483,9 @@ async def save_workflow_db(
 async def delete_workflow_db(session: AsyncSession, workflow_id: str, tenant_id: str | None = None) -> bool:
     """删除工作流（DB + 内存）。"""
     conversation_repo = ConversationRepository(session)
-    await conversation_repo.delete_by_workflow(workflow_id)
+    if not tenant_id:
+        raise ValueError("缺少工作区上下文")
+    await conversation_repo.delete_by_workflow(workflow_id, tenant_id)
 
     repo = WorkflowRepository(session)
     deleted = await repo.delete(workflow_id, tenant_id=tenant_id)
@@ -834,16 +838,30 @@ def create_fallback_workflow(prompt: str) -> dict:
 async def run_workflow(
     workflow_id: str,
     input_text: str,
+    *,
+    workspace_id: str,
     model_config=None,
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
     idempotency_key: str | None = None,
-    tenant_id: str | None = None,
 ) -> dict:
     if not idempotency_key:
-        return await _run_workflow_uncached(workflow_id, input_text, model_config, session, target_node_id)
+        return await _run_workflow_uncached(
+            workflow_id,
+            input_text,
+            workspace_id,
+            model_config,
+            session,
+            target_node_id,
+        )
 
-    cache_key = _run_idempotency_cache_key(workflow_id, input_text, target_node_id, idempotency_key)
+    cache_key = _run_idempotency_cache_key(
+        workspace_id,
+        workflow_id,
+        input_text,
+        target_node_id,
+        idempotency_key,
+    )
     future, is_owner = await _get_or_create_idempotency_entry(cache_key)
     if not is_owner:
         cached_result = await future
@@ -852,7 +870,14 @@ async def run_workflow(
         return result
 
     try:
-        result = await _run_workflow_uncached(workflow_id, input_text, model_config, session, target_node_id)
+        result = await _run_workflow_uncached(
+            workflow_id,
+            input_text,
+            workspace_id,
+            model_config,
+            session,
+            target_node_id,
+        )
         result["idempotencyKey"] = idempotency_key
         result["idempotentReplay"] = False
         future.set_result(_clone_run_result(result))
@@ -867,6 +892,7 @@ async def run_workflow(
 async def _run_workflow_uncached(
     workflow_id: str,
     input_text: str,
+    workspace_id: str,
     model_config=None,
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
@@ -874,7 +900,14 @@ async def _run_workflow_uncached(
     """执行工作流：按执行计划运行各节点。"""
     await _acquire_workflow_run_slot(workflow_id)
     try:
-        return await _run_workflow_with_slot(workflow_id, input_text, model_config, session, target_node_id)
+        return await _run_workflow_with_slot(
+            workflow_id,
+            input_text,
+            workspace_id,
+            model_config,
+            session,
+            target_node_id,
+        )
     finally:
         await _release_workflow_run_slot(workflow_id)
 
@@ -882,11 +915,16 @@ async def _run_workflow_uncached(
 async def _run_workflow_with_slot(
     workflow_id: str,
     input_text: str,
+    workspace_id: str,
     model_config=None,
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
 ) -> dict:
-    workflow = await get_workflow_db(session, workflow_id, tenant_id=tenant_id) if session else get_workflow(workflow_id)
+    workflow = (
+        await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
+        if session
+        else get_workflow(workflow_id)
+    )
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
@@ -987,6 +1025,7 @@ async def _run_workflow_with_slot(
             inputs=node_inputs,
             model_config=model_config,
             session=session,
+            workspace_id=workspace_id,
         )
         step_started_at = time.time()
         step_started_at_iso = _current_node_time_iso()
@@ -1153,7 +1192,7 @@ async def _run_workflow_with_slot(
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     if session:
-        await WorkflowRunRepository(session).create_with_steps(result, tenant_id=tenant_id)
+        await WorkflowRunRepository(session).create_with_steps(result, tenant_id=workspace_id)
     logger.info(
         "Workflow run finished: id=%s run=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
         workflow_id,

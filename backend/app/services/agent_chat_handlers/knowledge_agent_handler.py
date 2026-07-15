@@ -81,6 +81,7 @@ async def handle_knowledge_agent_chat(
     })
     history_rows = await session_context.repository.list_messages(
         session_context.conversation.id,
+        session_context.conversation.workspace_id,
         limit=KNOWLEDGE_HISTORY_LIMIT + 1,
     )
     # 使用上下文压缩服务

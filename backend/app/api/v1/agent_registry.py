@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.v1.identity import WorkspaceContext, current_workspace_context, require_workspace_editor
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_registry import (
@@ -10,12 +11,12 @@ from app.schemas.agent_registry import (
     WorkspaceMcpServerUpsertRequest,
     WorkspaceMcpToolSchema,
     WorkspaceMcpToolUpsertRequest,
+    WorkspaceSkillImportRequest,
     WorkspaceSkillSchema,
     WorkspaceSkillUpsertRequest,
 )
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_service import WorkspaceSkillService
-from app.api.v1.identity import WorkspaceContext, current_workspace_context, require_workspace_editor
 
 logger = get_logger("api.agent_registry")
 router = APIRouter()
@@ -34,7 +35,9 @@ async def list_workspace_skills(context: WorkspaceContext = Depends(current_work
 
 
 @router.post("/skills", response_model=WorkspaceSkillSchema)
-async def upsert_workspace_skill(body: WorkspaceSkillUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)):
+async def upsert_workspace_skill(
+    body: WorkspaceSkillUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)
+):
     session = session_factory.create_session()
     try:
         payload = body.model_dump()
@@ -45,6 +48,50 @@ async def upsert_workspace_skill(body: WorkspaceSkillUpsertRequest, context: Wor
     except Exception:
         await session.rollback()
         logger.exception("Upsert workspace skill failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/skills/import", response_model=WorkspaceSkillSchema)
+async def import_workspace_skill(
+    body: WorkspaceSkillImportRequest,
+    context: WorkspaceContext = Depends(require_workspace_editor),
+):
+    session = session_factory.create_session()
+    try:
+        payload = body.model_dump()
+        payload["workspace_id"] = context.workspace_id
+        record = await WorkspaceSkillService(session).import_skill(payload)
+        await session.commit()
+        return WorkspaceSkillSchema.model_validate(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Import workspace skill failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/skills/{skill_id}/sync", response_model=WorkspaceSkillSchema)
+async def sync_workspace_skill(
+    skill_id: str,
+    context: WorkspaceContext = Depends(require_workspace_editor),
+):
+    session = session_factory.create_session()
+    try:
+        record = await WorkspaceSkillService(session).sync_skill(context.workspace_id, skill_id)
+        await session.commit()
+        return WorkspaceSkillSchema.model_validate(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Sync workspace skill failed: %s", skill_id)
         raise
     finally:
         await session.close()
@@ -78,7 +125,9 @@ async def list_workspace_mcp_servers(context: WorkspaceContext = Depends(current
 
 
 @router.post("/mcp/servers", response_model=WorkspaceMcpServerSchema)
-async def upsert_workspace_mcp_server(body: WorkspaceMcpServerUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)):
+async def upsert_workspace_mcp_server(
+    body: WorkspaceMcpServerUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)
+):
     session = session_factory.create_session()
     try:
         payload = body.model_dump()
@@ -120,7 +169,9 @@ async def list_workspace_mcp_tools(context: WorkspaceContext = Depends(current_w
 
 
 @router.post("/mcp/tools", response_model=WorkspaceMcpToolSchema)
-async def upsert_workspace_mcp_tool(body: WorkspaceMcpToolUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)):
+async def upsert_workspace_mcp_tool(
+    body: WorkspaceMcpToolUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)
+):
     session = session_factory.create_session()
     try:
         payload = body.model_dump()
@@ -152,7 +203,10 @@ async def delete_workspace_mcp_tool(tool_id: str, context: WorkspaceContext = De
 
 
 @router.post("/mcp/discover")
-async def discover_mcp_tools(body: dict):
+async def discover_mcp_tools(
+    body: dict,
+    _context: WorkspaceContext = Depends(require_workspace_editor),
+):
     """连接到 MCP 服务器并自动发现所有可用工具。
 
     支持两种传输方式：
@@ -170,8 +224,23 @@ async def discover_mcp_tools(body: dict):
     cwd = body.get("cwd")
 
     if not endpoint and not command:
-        from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="需要提供 endpoint 或 command")
+    if command:
+        from app.config import settings
+
+        if not settings.mcp_stdio_enabled:
+            raise HTTPException(status_code=403, detail="服务端 MCP stdio 默认关闭，请由部署者显式启用")
+    if endpoint:
+        from app.config import settings
+        from app.libs.outbound_url import validate_outbound_url
+
+        try:
+            await validate_outbound_url(
+                str(endpoint),
+                allow_private_network=settings.integration_allow_private_network,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
         tools = await discover_and_register_mcp_tools(

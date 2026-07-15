@@ -19,6 +19,8 @@ from app.core.agent.copilot_payload import (
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
+from app.services import workflow_service
+from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services.copilot.response_service import build_assistant_content
 from app.services.copilot.runtime_service import run_workflow_copilot_runtime
 from app.services.copilot.session_service import resolve_workflow_copilot_session
@@ -28,10 +30,7 @@ from app.services.copilot.supervision_service import (
     merge_workflow_diffs,
     supervise_workflow_copilot_edit,
 )
-from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services.workflow_preview_service import create_workflow_preview
-from app.services import workflow_service
-
 
 logger = get_logger("service.copilot")
 
@@ -62,13 +61,18 @@ async def edit_workflow_with_copilot(
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
 ) -> WorkflowCopilotEditResponse:
-    workflow = await workflow_service.get_workflow_db(session, workflow_id)
+    if not request.workspace_id:
+        raise ValueError("缺少工作区上下文")
+    workflow = await workflow_service.get_workflow_db(
+        session, workflow_id, tenant_id=request.workspace_id
+    )
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
     session_context = await resolve_workflow_copilot_session(
         session,
         workflow_id=workflow_id,
+        workspace_id=request.workspace_id,
         conversation_id=request.conversation_id,
         user_prompt=request.prompt,
         model_config=model_config,
@@ -163,7 +167,9 @@ async def edit_workflow_with_copilot(
     runtime_errors.extend(supervision["errors"])
     updated_workflow = _extract_workflow_preview(runtime_response.tool_calls) if request.dry_run else None
     if updated_workflow is None:
-        updated_workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        updated_workflow = await workflow_service.get_workflow_db(
+            session, workflow_id, tenant_id=request.workspace_id
+        )
 
     logger.info(
         "Workflow copilot request finished: workflow=%s conversation=%s status=%s toolCalls=%d errors=%d workflowDiff=%s response=%s",

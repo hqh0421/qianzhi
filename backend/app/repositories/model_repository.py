@@ -17,41 +17,37 @@ class ModelConfigRepository:
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def list_all(self, tenant_id: str | None = None) -> list[ModelConfig]:
+    async def list_all(self, workspace_id: str) -> list[ModelConfig]:
         stmt = select(ModelConfig).order_by(
             ModelConfig.model_type.asc(),
             ModelConfig.is_default.desc(),
             ModelConfig.created_at.desc(),
-        )
-        if tenant_id:
-            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+        ).where(ModelConfig.workspace_id == workspace_id)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_default_by_type(self, model_type: str, tenant_id: str | None = None) -> ModelConfig | None:
+    async def get_default_by_type(self, model_type: str, workspace_id: str) -> ModelConfig | None:
         stmt = select(ModelConfig).where(
             ModelConfig.model_type == model_type,
             ModelConfig.enabled.is_(True),
+            ModelConfig.workspace_id == workspace_id,
         ).order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc())
-        if tenant_id:
-            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
     async def get_enabled_by_id(
         self,
         config_id: str,
+        workspace_id: str,
         model_type: str | None = None,
-        tenant_id: str | None = None,
     ) -> ModelConfig | None:
         stmt = select(ModelConfig).where(
             ModelConfig.id == config_id,
             ModelConfig.enabled.is_(True),
+            ModelConfig.workspace_id == workspace_id,
         )
         if model_type:
             stmt = stmt.where(ModelConfig.model_type == model_type)
-        if tenant_id:
-            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
@@ -59,18 +55,17 @@ class ModelConfigRepository:
         self,
         provider_id: str,
         model: str,
+        workspace_id: str,
         model_type: str | None = None,
-        tenant_id: str | None = None,
     ) -> ModelConfig | None:
         stmt = select(ModelConfig).where(
             ModelConfig.provider_id == provider_id,
             ModelConfig.model == model,
             ModelConfig.enabled.is_(True),
+            ModelConfig.workspace_id == workspace_id,
         )
         if model_type:
             stmt = stmt.where(ModelConfig.model_type == model_type)
-        if tenant_id:
-            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
         stmt = stmt.order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc()).limit(1)
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
@@ -88,7 +83,7 @@ class ModelConfigRepository:
         max_tokens: int,
         is_default: bool,
         enabled: bool,
-        tenant_id: str | None = None,
+        workspace_id: str,
         context_window: int = 128000,
         thinking_mode: bool = False,
     ) -> ModelConfig:
@@ -107,7 +102,7 @@ class ModelConfigRepository:
             thinking_mode=thinking_mode,
             is_default=is_default,
             enabled=enabled,
-            tenant_id=tenant_id,
+            workspace_id=workspace_id,
         )
         self._session.add(config)
         await self._session.flush()
@@ -148,24 +143,26 @@ class ModelConfigRepository:
         await self._session.flush()
         return existing
 
-    async def delete_by_ids(self, ids: list[str]) -> None:
+    async def delete_by_ids(self, ids: list[str], workspace_id: str) -> None:
         if not ids:
             return
-        stmt = delete(ModelConfig).where(ModelConfig.id.in_(ids))
+        stmt = delete(ModelConfig).where(
+            ModelConfig.id.in_(ids),
+            ModelConfig.workspace_id == workspace_id,
+        )
         await self._session.execute(stmt)
 
-    async def delete_all(self, tenant_id: str | None = None) -> None:
-        stmt = delete(ModelConfig)
-        if tenant_id:
-            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
+    async def delete_all(self, workspace_id: str) -> None:
+        stmt = delete(ModelConfig).where(ModelConfig.workspace_id == workspace_id)
         await self._session.execute(stmt)
 
-    async def clear_default_flags(self, model_type: str, tenant_id: str | None = None) -> None:
+    async def clear_default_flags(self, model_type: str, workspace_id: str) -> None:
         stmt = (
             update(ModelConfig)
-            .where(ModelConfig.model_type == model_type)
+            .where(
+                ModelConfig.model_type == model_type,
+                ModelConfig.workspace_id == workspace_id,
+            )
             .values(is_default=False)
         )
-        if tenant_id:
-            stmt = stmt.where(ModelConfig.tenant_id == tenant_id)
         await self._session.execute(stmt)

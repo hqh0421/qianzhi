@@ -1,15 +1,34 @@
 # 千智项目进度总览
 
-更新时间：2026-07-13
+更新时间：2026-07-15
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入"工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐"阶段。
+
+## 2026-07-15 SkillHub 接入与生态能力审计
+
+### 本轮已落地
+
+- 从兼容 SkillHub API 的注册中心按 namespace、slug、版本或标签安装 Skill。
+- 支持 GitHub `blob/tree` 和直接 `SKILL.md`、ZIP、`.skill` URL 安装。
+- 标准 Agent Skill 包校验：zip-slip、文件数量、解压大小、UTF-8、YAML、入口和文本资源限制。
+- Skill 来源、版本、包内路径、SHA-256、资源清单和 `unverified` 信任状态持久化；支持从原来源同步。
+- `load_user_skill` 支持二次按需加载包内 UTF-8 文本资源；脚本和二进制不自动执行。
+- MCP 首选协议更新为 2025-06-18，补充分页 tools/list、output schema、annotations 与 structured content。
+- MCP 发现接口补齐工作区编辑权限；stdio 默认关闭；Skill/MCP 外部 URL 默认拒绝 HTTP、localhost 和私网。
+- PRD 已加入 OpenAI、Anthropic、SkillHub、Dify、LangGraph、Semantic Kernel 和 MCP 官方能力调研与路线图。
+
+### 当前判断
+
+- Skill 已达到“开放生态安全安装 MVP”，不是完整 Skill Marketplace；缺搜索预览、签名扫描、版本回滚和脚本沙箱。
+- MCP 已达到“标准协议的 Tool 子集”，不是完整 MCP Host；缺 Resources、Prompts、OAuth、审批和新客户端能力。
+- 集成中心整体仍为部分完成，后续重点是 Credential、权限清单、HITL、供应链治理和开发者发布体系。
 
 ## 2026-07-13 MCP 协议 & Skill 增强
 
 ### 本轮已落地
 
-- **MCP JSON-RPC 2.0 客户端**：`backend/app/core/agent/mcp_client.py`，完整实现 MCP 协议（initialize / tools/list / tools/call / ping）
+- **MCP JSON-RPC 2.0 客户端**：`backend/app/core/agent/mcp_client.py`，实现 MCP Tool 核心子集（initialize / tools/list / tools/call / ping）
 - **双传输支持**：`HttpMcpTransport`（HTTP/SSE）+ `StdioMcpTransport`（子进程 stdio），兼容 npm/npx/uvx 启动的 MCP 服务器
 - **MCP 自动发现**：`POST /api/v1/agents/registry/mcp/discover` 端点，连接 MCP 服务器后自动发现所有工具
 - **MCP Executor 双模式**：协议模式（JSON-RPC 2.0）+ 直连模式（兼容旧版 HTTP POST 配置）
@@ -30,7 +49,7 @@
 - **文件系统（P1）**：✅ 已完成。统一文件存储 + 14 个 Agent 工具 + 前端文件库页面，详见 `BACKEND_PROGRESS.md`
 - **数据表系统（P1）**：⏳ 未完成。用户自定义数据表 + 10 个表操作工具 + 触发器 + 工作流组 + 导入导出，详见 `doc/prd/v1.md` 5.6
 - **去掉自动追加上游输出**：agent/llm/router/api 四个 handler 移除自动追加上游输出逻辑，只用用户显式 `{{nodeId.output}}` 引用
-- **集成插件中心（P1）**：✅ 已完成。前端 IntegrationsHub + MCP/Skill 管理 UI 已搭建，后端 agent_registry API + MCP JSON-RPC 2.0 客户端 + MCP 自动发现 + Skill 参数替换 + YAML frontmatter 解析已完成
+- **集成插件中心（P1）**：🚧 部分完成。管理 UI、SkillHub/GitHub/URL 安装、MCP Tool 子集和基础安全已落地；完整市场、Credential、审批、签名与沙箱待补
 
 ## 2026-07-06 近期代码同步
 
@@ -271,12 +290,12 @@
 | 7. 运行日志 | 前端 + 后端 | P0 | 部分完成 | 底部运行日志已简化为日志主视图，节点上次运行结果可在右侧查看；错误卡片、复制、耗时/token 统计待补 |
 | 8. 模型配置 | 前端 + 后端 | P0 | 已完成 | 保存、加载、测试连接和后端 API 已打通 |
 | 9. 知识库 / RAG | 前端 + 后端 | P0 | 已完成 | 知识库 CRUD、文件上传、异步解析、向量检索、删除清理、MinIO 存储已形成基线 |
-| 10. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | 外观和配置表单有基础；真实 credentials、MCP、插件执行待补 |
+| 10. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | SkillHub/GitHub/URL 安装和 MCP Tool 子集可用；Credentials、完整 MCP、审批和插件治理待补 |
 | 11. Sandbox / 对象存储 | 后端 + 运维 | P0 | 部分完成 | Dify sandbox 与 MinIO 已接入；依赖管理、网络策略、浏览器沙箱待补 |
 | 12. 用户与工作区 | 前端 + 后端 | P0 | ToC 基线可测试 | 注册登录、HttpOnly Cookie、自动 refresh、全局路由守卫、工作区/成员/邀请/Owner 转移已验证；IDOR、CSRF、审计、统一权限矩阵与 ToB 企业身份待补 |
 | 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 已完成 DB 加密、脱敏回显与生产环境密钥校验；插件 Credentials 与密钥轮换待补 |
 | 14. 文件系统 | 前端 + 后端 | P1 | 已完成 | 后端 CRUD + 8 个 Agent 工具 + 前端文件库页面，已修复 commit 缺失 |
-| 15. 集成插件中心 | 前端 + 后端 | P1 | 已完成 | 前端 IntegrationsHub + MCP/Skill 管理 UI；后端 MCP JSON-RPC 2.0 客户端（HTTP+stdio 双传输）+ MCP 自动发现 + Skill 参数替换 + frontmatter 解析 |
+| 15. 集成插件中心 | 前端 + 后端 | P1 | 部分完成 | 管理 UI、Skill 来源同步、包校验、MCP Tool 发现已完成；市场搜索、签名、回滚、OAuth、HITL 待补 |
 | 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
 | 17. 工作流 Checkpoint | 后端 | P0 | 已完成 | workflow_checkpoint ORM + service + repository + API |
 | 18. Agent 运行时状态 | 后端 | P0 | 已完成 | agent_runtime_state ORM + service + Alembic 迁移，支持中断恢复 |

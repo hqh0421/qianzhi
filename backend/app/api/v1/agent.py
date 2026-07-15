@@ -6,16 +6,21 @@ import asyncio
 import json
 import time
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
 
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    current_workspace_id,
+    require_workspace_editor,
+)
 from app.core.agent.abort import AbortSignal
-
-from app.core.agent.runtime import AgentRuntime
-from app.core.agent.tool_catalog import build_exposed_tool_catalog
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.dynamic_tools.service import DynamicToolService
+from app.core.agent.runtime import AgentRuntime
+from app.core.agent.tool_catalog import build_exposed_tool_catalog
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent import AgentInput
@@ -33,7 +38,7 @@ from app.services import agent_chat_service, agent_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 class AgentsWrapper(BaseModel):
     agents: list[dict]
@@ -78,6 +83,7 @@ async def list_agents():
 
 @router.get("/tools", response_model=AgentToolListResponse)
 async def list_agent_tools(workspace_id: str | None = Query(default=None, alias="workspaceId")):
+    workspace_id = current_workspace_id()
     session = session_factory.create_session()
     try:
         registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
@@ -90,6 +96,7 @@ async def list_agent_tools(workspace_id: str | None = Query(default=None, alias=
 
 @router.get("/tools/categories")
 async def list_tool_categories(workspace_id: str | None = Query(default=None, alias="workspaceId")):
+    workspace_id = current_workspace_id()
     session = session_factory.create_session()
     try:
         registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
@@ -109,10 +116,11 @@ async def invoke_agent_tool(tool_name: str, body: AgentToolExecuteRequest):
     logger.info("POST /agents/tools/%s/invoke", tool_name)
     session = session_factory.create_session()
     try:
-        workspace_id = body.payload.get("workspaceId") or body.payload.get("workspace_id")
+        workspace_id = current_workspace_id()
+        payload = {**body.payload, "workspaceId": workspace_id, "workspace_id": workspace_id}
         registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
-        result = await registry.execute(tool_name, body.payload, session=session)
-        if result.ok and body.payload.get("dryRun") is not True:
+        result = await registry.execute(tool_name, payload, session=session)
+        if result.ok and payload.get("dryRun") is not True:
             await session.commit()
         else:
             await session.rollback()
@@ -151,12 +159,13 @@ async def batch_invoke_tools(body: BatchToolCallRequest):
                 ))
                 continue
             try:
-                workspace_id = call.payload.get("workspaceId") or call.payload.get("workspace_id")
+                workspace_id = current_workspace_id()
+                payload = {**call.payload, "workspaceId": workspace_id, "workspace_id": workspace_id}
                 registry = registry_cache.get(workspace_id)
                 if registry is None:
                     registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
                     registry_cache[workspace_id] = registry
-                result = await registry.execute(call.tool, call.payload, session=session)
+                result = await registry.execute(call.tool, payload, session=session)
                 if result.ok:
                     succeeded += 1
                 else:
@@ -205,10 +214,15 @@ async def batch_invoke_tools(body: BatchToolCallRequest):
 
 
 @router.post("/tools/dynamic", response_model=AgentToolSchema)
-async def upsert_dynamic_tool(body: DynamicToolUpsertRequest):
+async def upsert_dynamic_tool(
+    body: DynamicToolUpsertRequest,
+    _: WorkspaceContext = Depends(require_workspace_editor),
+):
     session = session_factory.create_session()
     try:
-        record = await DynamicToolService(session).save_tool(body.model_dump())
+        payload = body.model_dump()
+        payload["workspace_id"] = current_workspace_id()
+        record = await DynamicToolService(session).save_tool(payload)
         await session.commit()
         registry = await load_agent_tool_registry(session=session, workspace_id=record.workspace_id)
         catalog = build_exposed_tool_catalog(registry)
@@ -228,10 +242,13 @@ async def upsert_dynamic_tool(body: DynamicToolUpsertRequest):
 
 
 @router.delete("/tools/dynamic/{tool_name}", response_model=DynamicToolDeleteResponse)
-async def delete_dynamic_tool(tool_name: str):
+async def delete_dynamic_tool(
+    tool_name: str,
+    _: WorkspaceContext = Depends(require_workspace_editor),
+):
     session = session_factory.create_session()
     try:
-        ok = await DynamicToolService(session).delete_tool(tool_name)
+        ok = await DynamicToolService(session).delete_tool(tool_name, current_workspace_id())
         await session.commit()
         return DynamicToolDeleteResponse(ok=ok, name=tool_name)
     except Exception:
@@ -244,12 +261,13 @@ async def delete_dynamic_tool(tool_name: str):
 
 @router.post("/runtime/run", response_model=AgentRuntimeRunResponse)
 async def run_agent_runtime(body: AgentRuntimeRunRequest):
+    body = body.model_copy(update={"workspace_id": current_workspace_id()})
     logger.info("POST /agents/runtime/run messages=%d tools=%d", len(body.messages), len(body.tools))
     config = None
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(current_workspace_id())
         runtime = AgentRuntime()
         result = await runtime.run(body, model_config=config, session=session)
         if result.status == "succeeded":
@@ -283,38 +301,39 @@ async def resume_agent_runtime(body: AgentResumeRequest):
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
-        
+        config = await service.get_config(current_workspace_id())
+
         # Load the last saved state
         from app.services.agent_runtime_state_service import get_latest_runtime_state
         saved_state = await get_latest_runtime_state(session, body.conversation_id)
-        
+
         if not saved_state:
             raise HTTPException(
                 status_code=404,
                 detail=f"No saved state found for conversation {body.conversation_id}"
             )
-        
+
         if saved_state.status not in ("running", "aborted", "error"):
             raise HTTPException(
                 status_code=400,
                 detail=f"Cannot resume state with status: {saved_state.status}"
             )
-        
+
         logger.info(
             "Resuming from state: id=%s step=%d messages=%d status=%s",
             saved_state.id, saved_state.current_step, len(saved_state.messages), saved_state.status
         )
-        
+
         # Build a minimal request to continue from saved state
         from app.schemas.agent_runtime import AgentRuntimeRunRequest
         request = AgentRuntimeRunRequest(
             conversationId=body.conversation_id,
             workflowId=saved_state.workflow_id,
+            workspaceId=current_workspace_id(),
             messages=[],  # Will be loaded from saved state
             max_steps=20,  # Allow more steps for resume
         )
-        
+
         runtime = AgentRuntime()
         result = await runtime.run(
             request,
@@ -322,7 +341,7 @@ async def resume_agent_runtime(body: AgentResumeRequest):
             session=session,
             resume_state_id=body.conversation_id,
         )
-        
+
         if result.status == "succeeded":
             await session.commit()
         else:
@@ -344,6 +363,7 @@ async def run_agent_chat(
     body: AgentChatRequest,
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
 ):
+    body = body.model_copy(update={"workspace_id": current_workspace_id()})
     logger.info(
         "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d idempotencyKey=%s",
         body.surface,
@@ -358,7 +378,7 @@ async def run_agent_chat(
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(current_workspace_id())
         result = await agent_chat_service.execute_agent_chat(
             session,
             body,
@@ -390,6 +410,8 @@ async def run_agent_chat_stream(
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
 ):
     """Stream a generic agent chat response over SSE and persist the same turn."""
+    workspace_id = current_workspace_id()
+    body = body.model_copy(update={"workspace_id": workspace_id})
 
     async def event_stream():
         logger.info(
@@ -416,7 +438,7 @@ async def run_agent_chat_stream(
             yield _activity("收到请求", body.prompt[:120], kind="start", step_id="analyzing")
 
             service = ModelConfigService(session)
-            config = await service.get_config()
+            config = await service.get_config(workspace_id)
 
             async def _push_progress(event: dict) -> None:
                 await progress_queue.put(event)
@@ -803,7 +825,7 @@ async def run_agent(agent_id: str, body: RunInputBody):
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(current_workspace_id())
         await session.commit()
     except Exception as exc:
         await session.rollback()

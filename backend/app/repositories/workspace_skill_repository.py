@@ -24,6 +24,15 @@ class WorkspaceSkillRepository:
                     name VARCHAR(128) NOT NULL,
                     description VARCHAR(500) NOT NULL DEFAULT '',
                     content TEXT NOT NULL DEFAULT '',
+                    source_type VARCHAR(32) NOT NULL DEFAULT 'manual',
+                    source_url VARCHAR(2000) NOT NULL DEFAULT '',
+                    source_ref VARCHAR(255) NOT NULL DEFAULT '',
+                    source_path VARCHAR(1000) NOT NULL DEFAULT '',
+                    version VARCHAR(64) NOT NULL DEFAULT '',
+                    content_hash VARCHAR(64) NOT NULL DEFAULT '',
+                    package_manifest JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    package_files JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    trust_status VARCHAR(32) NOT NULL DEFAULT 'unverified',
                     enabled BOOLEAN NOT NULL DEFAULT true,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -31,6 +40,18 @@ class WorkspaceSkillRepository:
                 """
             )
         )
+        for column_ddl in (
+            "ADD COLUMN IF NOT EXISTS source_type VARCHAR(32) NOT NULL DEFAULT 'manual'",
+            "ADD COLUMN IF NOT EXISTS source_url VARCHAR(2000) NOT NULL DEFAULT ''",
+            "ADD COLUMN IF NOT EXISTS source_ref VARCHAR(255) NOT NULL DEFAULT ''",
+            "ADD COLUMN IF NOT EXISTS source_path VARCHAR(1000) NOT NULL DEFAULT ''",
+            "ADD COLUMN IF NOT EXISTS version VARCHAR(64) NOT NULL DEFAULT ''",
+            "ADD COLUMN IF NOT EXISTS content_hash VARCHAR(64) NOT NULL DEFAULT ''",
+            "ADD COLUMN IF NOT EXISTS package_manifest JSONB NOT NULL DEFAULT '{}'::jsonb",
+            "ADD COLUMN IF NOT EXISTS package_files JSONB NOT NULL DEFAULT '{}'::jsonb",
+            "ADD COLUMN IF NOT EXISTS trust_status VARCHAR(32) NOT NULL DEFAULT 'unverified'",
+        ):
+            await self._session.execute(text(f"ALTER TABLE workspace_skills {column_ddl}"))
         await self._session.execute(
             text(
                 """
@@ -98,6 +119,15 @@ class WorkspaceSkillRepository:
             row.name = payload.get("name", row.name)
             row.description = payload.get("description", row.description)
             row.content = payload.get("content", row.content)
+            row.source_type = payload.get("source_type", row.source_type)
+            row.source_url = payload.get("source_url", row.source_url)
+            row.source_ref = payload.get("source_ref", row.source_ref)
+            row.source_path = payload.get("source_path", row.source_path)
+            row.version = payload.get("version", row.version)
+            row.content_hash = payload.get("content_hash", row.content_hash)
+            row.package_manifest = payload.get("package_manifest", row.package_manifest)
+            row.package_files = payload.get("package_files", row.package_files)
+            row.trust_status = payload.get("trust_status", row.trust_status)
             row.enabled = payload.get("enabled", row.enabled)
         else:
             row = WorkspaceSkill(**payload)

@@ -1,9 +1,9 @@
-from sqlalchemy import Boolean, Float, Integer, String
-from sqlalchemy.types import TypeDecorator
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
-from app.models.base import Base, UUIDMixin, TimestampMixin
 from app.libs.encryption import decrypt_secret, encrypt_secret
+from app.models.base import Base, TimestampMixin, UUIDMixin
 
 
 class EncryptedString(TypeDecorator):
@@ -40,4 +40,9 @@ class ModelConfig(UUIDMixin, TimestampMixin, Base):
     thinking_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )

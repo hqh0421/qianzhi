@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
@@ -28,6 +28,7 @@ import type { Agent, AgentId, AgentRun } from '@/lib/agents'
 import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
+import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
 import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
@@ -40,14 +41,7 @@ import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
 import { ChatView } from '@/components/workspace/chat-view'
-import { TerminalPanel } from '@/components/workspace/terminal-panel'
-import { AgentsModule } from '@/components/workspace/agents-module'
-import { IntegrationsHub } from '@/components/workspace/integrations-hub'
-import { LogsModule } from '@/components/workspace/logs-module'
-import { WorkflowCanvas } from '@/components/workflow/workflow-canvas'
-import { FloatingBlockPalette } from '@/components/workflow/floating-block-palette'
-import { WorkflowRightPanel } from '@/components/workflow/workflow-right-panel'
-import { CanvasToolbar, useAutoSave, notifySaveStatus } from '@/components/workflow/canvas-toolbar'
+import { useAutoSave, notifySaveStatus } from '@/components/workflow/auto-save'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
@@ -55,7 +49,36 @@ import type { UploadedFile } from '@/hooks/use-file-upload'
 import { formatTime } from '@/lib/datetime'
 import './page.css'
 
-type WorkspaceModule = 'workflow' | 'agents' | 'integrations' | 'logs' | 'chat'
+const TerminalPanel = dynamic(
+  () => import('@/components/workspace/terminal-panel').then(module => module.TerminalPanel),
+  { ssr: false },
+)
+const AgentsModule = dynamic(
+  () => import('@/components/workspace/agents-module').then(module => module.AgentsModule),
+  { ssr: false },
+)
+const LogsModule = dynamic(
+  () => import('@/components/workspace/logs-module').then(module => module.LogsModule),
+  { ssr: false },
+)
+const WorkflowCanvas = dynamic(
+  () => import('@/components/workflow/workflow-canvas').then(module => module.WorkflowCanvas),
+  { ssr: false },
+)
+const FloatingBlockPalette = dynamic(
+  () => import('@/components/workflow/floating-block-palette').then(module => module.FloatingBlockPalette),
+  { ssr: false },
+)
+const WorkflowRightPanel = dynamic(
+  () => import('@/components/workflow/workflow-right-panel').then(module => module.WorkflowRightPanel),
+  { ssr: false },
+)
+const CanvasToolbar = dynamic(
+  () => import('@/components/workflow/canvas-toolbar').then(module => module.CanvasToolbar),
+  { ssr: false },
+)
+
+type WorkspaceModule = 'workflow' | 'agents' | 'logs' | 'chat'
 
 const initialAgentInput = {
   goal: agents[0].example,
@@ -250,15 +273,20 @@ function RunProgressBar({ steps, totalNodes }: { steps: Array<{ nodeId: string; 
 }
 
 export default function HomePage() {
-  const router = useRouter()
-  const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(null)
+  const { user: currentUser } = useAuth()
+  const [currentWorkspaceName, setCurrentWorkspaceName] = useState('千智企业工作台')
   // ── Module navigation ──
   const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
   const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
-    if (!localStorage.getItem('qianzhi_auth_token')) { router.replace('/login'); return }
-    apiGet<{ name: string; email: string }>('/auth/me').then(setCurrentUser).catch(() => router.replace('/login'))
-  }, [router])
+    apiGet<Array<{ id: string; name: string }>>('/auth/workspaces').then((workspaces) => {
+      const selectedId = localStorage.getItem('qianzhi_workspace_id')
+      const selectedWorkspace = workspaces.find(workspace => workspace.id === selectedId) ?? workspaces[0]
+      if (selectedWorkspace) setCurrentWorkspaceName(selectedWorkspace.name)
+    }).catch(() => {
+      // AuthBoundary and the shared API client own session refresh and login redirects.
+    })
+  }, [])
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const [showFloatingPalette, setShowFloatingPalette] = useState(false)
@@ -374,8 +402,12 @@ export default function HomePage() {
 
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
-    const saved = localStorage.getItem('qianzhi_activeModule') as WorkspaceModule | null
-    if (saved) setActiveModule(saved)
+    const saved = localStorage.getItem('qianzhi_activeModule')
+    if (saved === 'workflow' || saved === 'agents' || saved === 'logs' || saved === 'chat') {
+      setActiveModule(saved)
+    } else if (saved === 'integrations') {
+      localStorage.setItem('qianzhi_activeModule', 'chat')
+    }
     setHydrated(true)
   }, [])
 
@@ -445,7 +477,7 @@ export default function HomePage() {
           return
         } catch (cachedErr) {
           // 缓存的 conversationId 已失效，清除后走 fallback
-          const msg = cachedErr instanceof Error ? cachedErr.message : String(cachedErr)
+          const msg = getErrorMessage(cachedErr, '缓存会话加载失败')
           console.warn('[loadConversationContext] 缓存会话加载失败，清除并重建:', msg)
           localStorage.removeItem(storageKey)
         }
@@ -463,7 +495,7 @@ export default function HomePage() {
         localStorage.setItem(storageKey, record.id)
       } catch (err) {
         if (cancelled) return
-        const msg = err instanceof Error ? err.message : String(err)
+        const msg = getErrorMessage(err, '会话加载失败')
         console.error('[loadConversationContext] 会话加载失败:', msg)
         const nextConversation = useConversationStore.getState()
         nextConversation.setWorkflowContext(workflow.id, null)
@@ -962,9 +994,6 @@ export default function HomePage() {
     try {
       const data = await apiPost<{ conversation: { id: string } }>('/conversations/conversations', {
         surface: 'workspace_agent',
-        scopeType: 'workspace',
-        scopeId: 'default',
-        workspaceId: 'default',
         title: `新对话 ${formatTime(new Date())}`,
       })
       if (data.conversation?.id) {
@@ -988,7 +1017,6 @@ export default function HomePage() {
     agentChatSend({
       surface,
       prompt,
-      workspaceId: 'default',
       conversationId: conversation.conversationId,
       attachments: attachments?.map((f) => ({ id: f.id, url: f.url, name: f.name, size: f.size, contentType: f.contentType })),
       resourceRefs,
@@ -1226,13 +1254,14 @@ export default function HomePage() {
 
   return (
     <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}${isFullscreen ? ' canvasFullscreen' : ''}`}>
-      {currentUser && <div className="accountMenu"><div className="accountAvatar">{currentUser.name.slice(0, 1).toUpperCase()}</div><div className="accountMeta"><strong>{currentUser.name}</strong><span>{currentUser.email}</span></div><Link className="accountSecurityLink" href="/account/security">修改密码</Link><button type="button" onClick={async () => { try { await apiPost('/auth/logout') } finally { localStorage.removeItem('qianzhi_auth_token'); localStorage.removeItem('qianzhi_refresh_token'); localStorage.removeItem('qianzhi_workspace_id'); router.replace('/login') } }}>退出</button></div>}
       {/* ── 左侧导航 ── */}
       {!isFullscreen && <aside className="simSidebar">
         <div className="workspacePicker">
-          <div className="workspaceIcon">千</div>
-          <span>千智企业工作台</span>
-          <ChevronDown size={15} />
+          <Link className="workspaceIdentity" href="/settings/workspace" title="切换工作区">
+            <img className="workspaceBrandMini" src="/brand/qianzhi-qiyuan-mark.png" alt="" />
+            <span>{currentWorkspaceName}</span>
+            <ChevronDown size={15} />
+          </Link>
           <button className="sidebarCollapseButton" onClick={() => setIsSidebarCollapsed((value) => !value)} title={isSidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'} type="button">
             <PanelLeft className="collapseIcon" size={17} />
           </button>
@@ -1274,7 +1303,7 @@ export default function HomePage() {
           <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
           <Link href="/files" title="文件库"><Files size={17} /><span>文件库</span></Link>
           <Link href="/knowledge" title="知识库"><Database size={17} /><span>知识库</span></Link>
-          <button className={activeModule === 'integrations' ? 'active' : ''} onClick={() => setActiveModule('integrations')} title="集成插件" type="button"><Wrench size={17} /><span>集成插件</span></button>
+          <Link href="/integrations" title="集成插件"><Wrench size={17} /><span>集成插件</span></Link>
           <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
         </div>
 
@@ -1302,6 +1331,12 @@ export default function HomePage() {
         </div>
 
         <div className="sidebarFooter">
+          {currentUser && (
+            <Link className="sidebarAccount" href="/account/security" title={`${currentUser.name} · 账户安全`}>
+              <div className="sidebarAccountAvatar">{currentUser.name.slice(0, 1).toUpperCase()}</div>
+              <span className="sidebarAccountMeta"><strong>{currentUser.name}</strong><small>{currentUser.email}</small></span>
+            </Link>
+          )}
           <button title="帮助中心" type="button"><HelpCircle size={17} /><span>帮助中心</span></button>
           <Link href="/settings/models" title="模型配置"><Settings size={17} /><span>模型配置</span></Link>
           <button title="退出登录" type="button" onClick={async () => { await logout(); window.location.replace('/login') }}><LogOut size={17} /><span>退出登录</span></button>
@@ -1400,7 +1435,6 @@ export default function HomePage() {
         />
       )}
 
-      {activeModule === 'integrations' && <IntegrationsHub workspaceId="default" />}
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={agentRuns} />}
       <ToastContainer />
     </main>

@@ -380,6 +380,43 @@ def _score_search_quality(query: str, results: list[dict[str, Any]], now: dateti
     }
 
 
+def _normalize_unresponsive_engines(value: Any) -> list[dict[str, str]]:
+    """Normalize SearXNG's ``unresponsive_engines`` response field."""
+    if not isinstance(value, list):
+        return []
+
+    normalized: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in value:
+        name = ""
+        reason = ""
+        if isinstance(item, (list, tuple)):
+            if item:
+                name = str(item[0] or "").strip()
+            if len(item) > 1:
+                reason = str(item[1] or "").strip()
+        elif isinstance(item, dict):
+            name = str(item.get("name") or item.get("engine") or "").strip()
+            reason = str(item.get("reason") or item.get("error") or "").strip()
+
+        if not name:
+            continue
+        key = (name, reason)
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"engine": name, "reason": reason or "unknown error"})
+    return normalized
+
+
+def _unresponsive_engine_summary(engines: list[dict[str, str]], *, limit: int = 5) -> str:
+    visible = engines[:limit]
+    summary = "、".join(f"{item['engine']}（{item['reason']}）" for item in visible)
+    if len(engines) > limit:
+        summary += f"等 {len(engines)} 个引擎"
+    return summary
+
+
 async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
     query = str(payload.get("query") or "").strip()
     if not query:
@@ -423,6 +460,24 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
 
         data = resp.json()
         all_results = data.get("results", [])
+        unresponsive_engines = _normalize_unresponsive_engines(data.get("unresponsive_engines"))
+        if not all_results and unresponsive_engines:
+            summary = (
+                "SearXNG 未返回搜索结果，且搜索引擎连接失败："
+                f"{_unresponsive_engine_summary(unresponsive_engines)}"
+            )
+            return AgentToolExecutionResult(
+                ok=False,
+                summary=summary,
+                data={
+                    "query": query,
+                    "results": [],
+                    "totalResults": 0,
+                    "returnedResults": 0,
+                    "unresponsiveEngines": unresponsive_engines,
+                },
+                errors=[summary],
+            )
         candidate_results = all_results[:candidate_count]
 
         formatted = []
@@ -463,6 +518,8 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
             summary_text += f"，近期结果 {quality.get('recentResults', 0)} 条"
         if quality["level"] in {"empty", "low"}:
             summary_text += "，建议换更精确关键词或基于已有结果谨慎回答"
+        if unresponsive_engines:
+            summary_text += f"；另有 {len(unresponsive_engines)} 个搜索引擎不可用"
 
         return AgentToolExecutionResult(
             ok=True,
@@ -475,6 +532,7 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
                 "returnedResults": len(formatted),
                 "recall": recall_plan,
                 "quality": quality,
+                "unresponsiveEngines": unresponsive_engines,
             },
         )
     except Exception as exc:

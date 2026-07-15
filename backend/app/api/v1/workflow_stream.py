@@ -13,6 +13,7 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from app.api.v1.identity import WorkspaceContext, current_workspace_context
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.db.session_factory import close_session_safely, session_factory
@@ -20,7 +21,6 @@ from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.workflow import WorkflowRunRequest
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
-from app.api.v1.identity import WorkspaceContext, current_workspace_context
 
 logger = get_logger("api.workflow.stream")
 router = APIRouter()
@@ -43,8 +43,8 @@ async def _execute_with_streaming(
     tenant_id: str,
 ) -> dict:
     """执行工作流，通过 queue 推送事件。"""
-    from app.core.workflow import build_runnable_plan
     from app.core.nodes import NodeExecutionContext, NodeExecutionResult
+    from app.core.workflow import build_runnable_plan
 
     workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=tenant_id)
     if not workflow:
@@ -152,6 +152,7 @@ async def _execute_with_streaming(
             node=node, workflow=execution_workflow, user_input=input_text,
             step_outputs=step_outputs, variables=variables,
             inputs=node_inputs, model_config=model_config, session=session,
+            workspace_id=tenant_id,
         )
         step_started_at = time.time()
         step_started_at_iso = workflow_service._current_node_time_iso()
@@ -330,7 +331,7 @@ async def _stream_workflow_events(
         session = session_factory.create_session()
         try:
             service = ModelConfigService(session)
-            config = await service.get_config(tenant_id=tenant_id)
+            config = await service.get_config(workspace_id=tenant_id)
             await session.commit()
             if config:
                 logger.info(

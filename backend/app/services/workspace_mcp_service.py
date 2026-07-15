@@ -4,9 +4,11 @@ import re
 from typing import Any
 from uuid import uuid4
 
+from app.config import settings
 from app.core.agent.dynamic_tools.executors.mcp_executor import execute_mcp_tool
 from app.core.agent.dynamic_tools.schema_builder import build_input_model
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+from app.libs.outbound_url import validate_outbound_url
 from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.repositories.workspace_mcp_repository import WorkspaceMcpRepository
 
@@ -24,12 +26,18 @@ class WorkspaceMcpService:
         return await self._repo.list_servers(workspace_id, enabled_only=enabled_only)
 
     async def save_server(self, payload: dict[str, Any]) -> WorkspaceMcpServer:
+        endpoint = str(payload.get("endpoint") or "").strip()
+        if endpoint:
+            await validate_outbound_url(
+                endpoint,
+                allow_private_network=settings.integration_allow_private_network,
+            )
         record = {
             "id": str(payload.get("id") or uuid4().hex[:16]),
             "workspace_id": str(payload["workspace_id"]).strip(),
             "name": str(payload["name"]).strip(),
             "description": str(payload.get("description") or "").strip(),
-            "endpoint": str(payload.get("endpoint") or "").strip(),
+            "endpoint": endpoint,
             "headers": payload.get("headers") or {},
             "enabled": bool(payload.get("enabled", True)),
         }
@@ -65,7 +73,9 @@ class WorkspaceMcpService:
         return await self._repo.delete_tool(workspace_id, tool_id)
 
     def build_tool_definition(self, tool: WorkspaceMcpTool, server: WorkspaceMcpServer) -> AgentToolDefinition:
-        input_schema = tool.input_schema if isinstance(tool.input_schema, dict) else {"type": "object", "properties": {}}
+        input_schema = (
+            tool.input_schema if isinstance(tool.input_schema, dict) else {"type": "object", "properties": {}}
+        )
         input_model = build_input_model(tool.name, input_schema)
         dynamic_name = f"mcp-{server.id}-{_slug(tool.name)}"
 

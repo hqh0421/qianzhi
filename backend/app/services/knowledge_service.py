@@ -1,6 +1,7 @@
 """Knowledge service coordinating repository and RAG pipeline."""
 
 import re
+import uuid
 from pathlib import Path
 
 import redis
@@ -57,18 +58,19 @@ class KnowledgeService:
             return build_knowledge_upload_object_name(doc.knowledge_base_id, doc.file_id, doc.name)
         return ""
 
-    async def _resolve_embedding_config(self, provider: str, model: str):
+    async def _resolve_embedding_config(self, workspace_id: str, provider: str, model: str):
         async with session_factory.create_session() as session:
             service = ModelConfigService(session)
             resolved = await service.resolve_config(
                 model_type="text-embedding",
+                workspace_id=workspace_id,
                 provider_id=provider or None,
                 model=model or None,
             )
             await session.commit()
             return resolved
 
-    async def _get_embedding(self, provider: str, model: str) -> CachedEmbedding:
+    async def _get_embedding(self, workspace_id: str, provider: str, model: str) -> CachedEmbedding:
         """Resolve the active embedding config from model_configs and cache by full config."""
         if provider == "ollama":
             base_url = "http://localhost:11434/v1"
@@ -81,7 +83,7 @@ class KnowledgeService:
         resolved_model = model
         is_full_url = False
         try:
-            mc = await self._resolve_embedding_config(provider, model)
+            mc = await self._resolve_embedding_config(workspace_id, provider, model)
             if mc:
                 resolved_provider = mc.provider_id or resolved_provider
                 resolved_model = mc.model or resolved_model
@@ -91,7 +93,7 @@ class KnowledgeService:
         except Exception:
             pass
 
-        cache_key = f"{resolved_provider}:{resolved_model}:{base_url}:{is_full_url}:{api_key}"
+        cache_key = f"{workspace_id}:{resolved_provider}:{resolved_model}:{base_url}:{is_full_url}:{api_key}"
         if cache_key not in self._embedding_cache:
             logger.info(
                 "Resolved retrieval embedding config: provider=%s model=%s base_url=%s is_full_url=%s",
@@ -127,7 +129,7 @@ class KnowledgeService:
         return self._embedding_cache[cache_key]
 
     async def _build_rag_components(self, kb: KnowledgeBase):
-        embedding = await self._get_embedding(kb.embedding_provider, kb.embedding_model)
+        embedding = await self._get_embedding(kb.workspace_id, kb.embedding_provider, kb.embedding_model)
 
         # 从模型配置获取向量维度
         dimension = kb.embedding_dimension
@@ -157,12 +159,12 @@ class KnowledgeService:
         keyword_store = PgKeywordStore(collection_name=kb.id)
 
         # 检查是否使用父子分段模式
+        from app.core.rag.index_processor.parent_child_processor import (
+            ParentChildConfig,
+            ParentChildIndexProcessor,
+        )
         from app.db.session_factory import session_factory
         from app.repositories.knowledge_repository import KnowledgeRepository
-        from app.core.rag.index_processor.parent_child_processor import (
-            ParentChildIndexProcessor,
-            ParentChildConfig,
-        )
 
         process_rules: dict = {}
         use_parent_child = False
@@ -228,7 +230,7 @@ class KnowledgeService:
         # 嵌入模型必须来自已保存且启用的配置；不再静默写入虚构默认值。
         if not embedding_provider or not embedding_model:
             raise ValueError("创建知识库必须明确选择嵌入模型，系统不会自动套用默认模型。")
-        resolved_embedding = await self._resolve_embedding_config(embedding_provider, embedding_model)
+        resolved_embedding = await self._resolve_embedding_config(workspace_id, embedding_provider, embedding_model)
         if resolved_embedding:
             embedding_provider = resolved_embedding.provider_id
             embedding_model = resolved_embedding.model
@@ -238,7 +240,7 @@ class KnowledgeService:
         # 直接调用 embedding 获取维度
         embedding_dimension = None
         try:
-            embedding = await self._get_embedding(embedding_provider, embedding_model)
+            embedding = await self._get_embedding(workspace_id, embedding_provider, embedding_model)
             test_vector = await embedding.embed_query("test")
             embedding_dimension = len(test_vector)
             logger.info("Resolved embedding dimension for %s: %d", embedding_model, embedding_dimension)
@@ -896,7 +898,12 @@ class KnowledgeService:
         _, _, _, _, retrieval_svc = await self._build_rag_components(kb)
 
         # 构建重排配置
-        from app.core.rag.entities.retrieval_config import MetadataCondition, MetadataFilter, RerankingConfig, RerankingMode
+        from app.core.rag.entities.retrieval_config import (
+            MetadataCondition,
+            MetadataFilter,
+            RerankingConfig,
+            RerankingMode,
+        )
 
         if req.reranking_config:
             # 如果有模型 ID，解析为模型名称
@@ -907,7 +914,11 @@ class KnowledgeService:
                     from app.services.model_service import ModelConfigService
                     async with session_factory.create_session() as model_session:
                         model_service = ModelConfigService(model_session)
-                        model_config = await model_service.get_config_by_id(req.reranking_config.reranking_model_id, "rerank")
+                        model_config = await model_service.get_config_by_id(
+                            req.reranking_config.reranking_model_id,
+                            workspace_id,
+                            "rerank",
+                        )
                         if model_config:
                             reranking_model_name = model_config.model
                 except Exception:
@@ -1007,8 +1018,9 @@ class KnowledgeService:
         # 记录查询日志（含命中结果关联）
         try:
             import uuid
-            from app.models.knowledge import KnowledgeQuery
+
             from app.db.session_factory import session_factory
+            from app.models.knowledge import KnowledgeQuery
 
             query_record = KnowledgeQuery(
                 id=str(uuid.uuid4()),
@@ -1036,6 +1048,7 @@ class KnowledgeService:
                 ]
                 if segment_ids:
                     from sqlalchemy import update
+
                     from app.models.knowledge import DocumentSegment
                     await session.execute(
                         update(DocumentSegment)

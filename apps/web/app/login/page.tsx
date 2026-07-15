@@ -63,8 +63,9 @@ export default function LoginPage() {
         { auth: 'none' },
       )
       persistAuthenticatedWorkspace(reply)
-      router.replace(requestedPath())
-      router.refresh()
+      // Use a document navigation so the middleware sees the freshly issued
+      // HttpOnly cookies before rendering the protected workspace route.
+      window.location.replace(requestedPath())
     } catch (reason) {
       setError(typeof reason === 'object' && reason && 'message' in reason
         ? String(reason.message)

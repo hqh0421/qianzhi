@@ -1,6 +1,6 @@
 # 插件与集成架构
 
-更新时间：2026-07-13（含 MCP JSON-RPC 2.0 客户端和 Skill 增强）
+更新时间：2026-07-15（含 SkillHub/GitHub 接入、Skill 包供应链字段和 MCP 加固）
 
 ## 1. 概述
 
@@ -11,7 +11,9 @@
 - 工作区 MCP 服务器管理（CRUD + 自动发现）
 - 工作区 MCP 工具管理（CRUD + 自动发现）
 - 工作区 Skill 管理（CRUD）
-- MCP JSON-RPC 2.0 协议支持（HTTP + stdio 双传输）
+- SkillHub、GitHub 与直接 URL 安装及来源同步
+- 标准 Agent Skill 包校验（`SKILL.md` + 可选资源）
+- MCP JSON-RPC 2.0 工具子集（2025-06-18，HTTP + stdio 双传输）
 - Skill 参数替换 + YAML frontmatter 解析
 - Agent 工具发现（`search_tools` / `load_tool_detail`）
 - 工具延迟加载（deferred tools）
@@ -38,9 +40,12 @@ MCP 协议栈
   → initialize → tools/list → tools/call → ping
 
 Skill 处理
+  → WorkspaceSkillImportService (SkillHub / GitHub / URL)
+  → parse_skill_package (包安全校验 + 标准化)
   → parse_frontmatter (YAML 解析)
   → extract_skill_params (参数提取)
   → apply_skill_params ({{param}} 替换)
+  → load_user_skill(resource_path) (文本资源二次按需加载)
 
 工具发现
   → search_tools / load_tool_detail (Agent 工具)
@@ -117,6 +122,15 @@ MCP 服务器暴露的工具定义。
 | `name` | String(128) | Skill 名称（唯一） |
 | `description` | String(500) | 描述 |
 | `content` | Text | Skill 内容（prompt/指令） |
+| `source_type` | String(32) | `manual` / `skillhub` / `github` / `url` |
+| `source_url` | String(2000) | Registry 或原始来源 URL |
+| `source_ref` | String(255) | 版本、标签或 Git ref |
+| `source_path` | String(1000) | 包内 `SKILL.md` 路径 |
+| `version` | String(64) | Skill 声明或解析版本 |
+| `content_hash` | String(64) | 原始 Markdown/包 SHA-256 |
+| `package_manifest` | JSONB | 入口、文件、资源、验证警告和来源清单 |
+| `package_files` | JSONB | 可按需加载的 UTF-8 文本资源；不保存可执行二进制 |
+| `trust_status` | String(32) | 当前外部来源固定为 `unverified` |
 | `enabled` | Boolean | 是否启用 |
 
 唯一约束：`(workspace_id, name)`
@@ -262,6 +276,8 @@ MCP 服务器暴露的工具定义。
 | :--- | :--- | :--- |
 | `/skills` | GET | 列出工作区 Skills |
 | `/skills` | POST | 创建/更新 Skill |
+| `/skills/import` | POST | 从 SkillHub、GitHub 或 URL 安装 Skill |
+| `/skills/{skill_id}/sync` | POST | 使用已保存来源重新同步 Skill |
 | `/skills/{skill_id}` | DELETE | 删除 Skill |
 
 ### MCP Servers
@@ -279,7 +295,7 @@ MCP 服务器暴露的工具定义。
 | `/mcp/tools` | GET | 列出工作区 MCP 工具 |
 | `/mcp/tools` | POST | 创建/更新 MCP 工具 |
 | `/mcp/tools/{tool_id}` | DELETE | 删除 MCP 工具 |
-| `/mcp/discover` | POST | 连接 MCP 服务器并自动发现所有工具 |
+| `/mcp/discover` | POST | 经工作区编辑权限校验后连接服务器并发现工具 |
 
 ## 9. 前端集成插件中心
 
@@ -289,11 +305,85 @@ MCP 服务器暴露的工具定义。
 - MCP Tab — MCP 服务器和工具管理
 - 复用 `agent-registry.ts` API 客户端
 
-## 10. 相关文件
+## 10. Skill 安装与加载链路
+
+### 10.1 来源适配
+
+`WorkspaceSkillImportService` 当前支持：
+
+- `skillhub`：兼容 SkillHub `/api/v1/skills/{namespace}/{slug}/versions/{version}/download` 和 `/tags/{tag}/download`。
+- `github`：把 GitHub `blob` 转换为 raw `SKILL.md`；把 `tree` 转换为 codeload ZIP 并按目录选择 Skill。
+- `url`：直接下载 UTF-8 `SKILL.md`、ZIP 或 `.skill` 包。
+
+安装来源写入 `package_manifest.source`，同步时重建同一来源请求。认证 token 只用于当次下载，不持久化；私有 Registry 后续应改为 Credential 引用。
+
+### 10.2 包选择与规范化
+
+1. 检查下载体积和响应状态。
+2. ZIP 包检查文件数量、总解压大小、重复路径和 zip-slip。
+3. 使用显式 `source_path` 选择对应 Skill；未指定时选择最浅层 `SKILL.md`。
+4. 安全解析 YAML frontmatter，优先读取 `name`、`description`、`version`。
+5. `SKILL.md` 原文写入 `content`，SHA-256 写入 `content_hash`。
+6. UTF-8 文本资源写入 `package_files`；二进制和超限资源只进入 `package_manifest` 清单。
+7. Agent 首次调用只返回 `SKILL.md` 正文与资源路径；指定 `resource_path` 后才返回某个文本资源。
+
+### 10.3 渐进式披露
+
+Skill 列表只进入名称和描述。`load_user_skill` 是二级加载入口：
+
+```text
+Skill catalog metadata
+  → load_user_skill(skill_name)
+  → SKILL.md full instructions + resource list
+  → load_user_skill(skill_name, resource_path)
+  → one UTF-8 resource
+```
+
+脚本文件当前可以作为文本供 Agent 阅读，但不会由 Skill 运行时自动执行。
+
+## 11. MCP 兼容与安全边界
+
+### 11.1 当前协议面
+
+- 协议首选版本：`2025-06-18`，服务端可在 initialize 响应中协商版本。
+- Server 能力：`initialize`、分页 `tools/list`、`tools/call`、`ping`。
+- Tool 元数据：`title`、`description`、`inputSchema`、`outputSchema`、`annotations`。
+- Tool 结果：`content`、`structuredContent`、`isError`。
+- 传输：Streamable HTTP 基础 POST/SSE 响应和 stdio。
+
+尚未实现：Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、GET SSE 恢复、工具级审批和完整重试策略。因此技术文档统一称“完整 MCP 的工具子集”，不称完整 MCP Host。
+
+### 11.2 出站网络策略
+
+`validate_outbound_url` 在安装 Skill、保存 MCP Server 和临时发现 MCP 前执行：
+
+- 公网默认仅 HTTPS。
+- 拒绝 URL 内联用户名/密码。
+- 默认拒绝 localhost、私网、链路本地和保留 IP。
+- DNS 解析结果出现非公网地址即拒绝。
+- Skill 下载关闭自动重定向，每一跳重复校验，最多 3 跳。
+
+DNS 校验不能单独消除 rebinding/TOCTOU；生产环境还应通过 egress proxy、容器网络策略和云元数据防火墙做纵深防御。
+
+### 11.3 stdio 策略
+
+stdio MCP 会启动本地子进程，等价于代码执行能力。API 已要求工作区编辑权限，并在 `MCP_STDIO_ENABLED=false` 时拒绝。即使部署者开启，生产版仍需补充命令 allowlist、固定包版本、沙箱、目录授权、网络权限和用户确认。
+
+## 12. 配置项
+
+| 环境变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `INTEGRATION_ALLOW_PRIVATE_NETWORK` | `false` | 是否允许私有/HTTP Registry 与 MCP；只允许部署者设置 |
+| `SKILL_IMPORT_MAX_BYTES` | `20971520` | 单次远程 Skill 下载上限 |
+| `MCP_STDIO_ENABLED` | `false` | 是否允许 API 触发服务端 stdio MCP |
+
+## 13. 相关文件
 
 - `backend/app/models/dynamic_tool.py` — 动态工具 ORM
 - `backend/app/models/workspace_mcp.py` — MCP 服务器/工具 ORM
 - `backend/app/models/workspace_skill.py` — 工作区 Skill ORM
+- `backend/app/libs/outbound_url.py` — 远程集成 URL 与私网策略校验
+- `backend/app/services/workspace_skill_import_service.py` — SkillHub/GitHub/URL 下载和包校验
 - `backend/app/core/agent/mcp_client.py` — MCP JSON-RPC 2.0 客户端（新增）
 - `backend/app/core/agent/dynamic_tools/service.py` — 动态工具服务
 - `backend/app/core/agent/dynamic_tools/schema_builder.py` — Schema 构建
@@ -308,6 +398,7 @@ MCP 服务器暴露的工具定义。
 - `backend/app/schemas/agent_registry.py` — Pydantic 模式
 - `tests/test_mcp_client.py` — MCP 客户端单元测试（17 个测试）
 - `tests/test_skill_executor.py` — Skill 执行器单元测试（32 个测试）
+- `tests/test_skill_import_service.py` — Skill 来源构建、包安全与 URL 策略测试
 - `tests/test_mcp_e2e.py` — MCP 端到端测试（含真实服务器测试）
 - `backend/app/core/agent/tools/registry.py` — Agent 工具注册表
 - `backend/app/core/agent/tools/discovery.py` — 工具发现

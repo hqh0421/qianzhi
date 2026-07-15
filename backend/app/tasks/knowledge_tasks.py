@@ -133,7 +133,7 @@ def index_document_task(
                 ModelConfig.model == embedding_model_name,
                 ModelConfig.model_type == "text-embedding",
                 ModelConfig.enabled.is_(True),
-                ModelConfig.tenant_id == workspace_id,
+                ModelConfig.workspace_id == workspace_id,
             ).limit(1)
             mc = session.execute(stmt).scalar_one_or_none()
             if not mc:
@@ -142,7 +142,7 @@ def index_document_task(
                     .where(
                         ModelConfig.model_type == "text-embedding",
                         ModelConfig.enabled.is_(True),
-                        ModelConfig.tenant_id == workspace_id,
+                        ModelConfig.workspace_id == workspace_id,
                     )
                     .order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc())
                     .limit(1)

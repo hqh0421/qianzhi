@@ -18,22 +18,26 @@ class DynamicToolRepository:
         await self._session.execute(text("ALTER TABLE dynamic_tools ALTER COLUMN id TYPE VARCHAR(64)"))
         DynamicToolRepository._schema_checked = True
 
-    async def list(self, workspace_id: str | None = None, enabled_only: bool = False) -> list[DynamicTool]:
-        stmt = select(DynamicTool).order_by(DynamicTool.updated_at.desc())
-        if workspace_id:
-            stmt = stmt.where(DynamicTool.workspace_id == workspace_id)
+    async def list(self, workspace_id: str, enabled_only: bool = False) -> list[DynamicTool]:
+        stmt = select(DynamicTool).where(DynamicTool.workspace_id == workspace_id).order_by(DynamicTool.updated_at.desc())
         if enabled_only:
             stmt = stmt.where(DynamicTool.enabled.is_(True))
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_by_name(self, name: str) -> DynamicTool | None:
-        result = await self._session.execute(select(DynamicTool).where(DynamicTool.name == name))
+    async def get_by_name(self, name: str, workspace_id: str) -> DynamicTool | None:
+        result = await self._session.execute(
+            select(DynamicTool).where(
+                DynamicTool.name == name,
+                DynamicTool.workspace_id == workspace_id,
+            )
+        )
         return result.scalars().first()
 
     async def upsert(self, payload: dict) -> DynamicTool:
         await self._ensure_schema()
-        existing = await self.get_by_name(str(payload["name"]))
+        workspace_id = str(payload["workspace_id"])
+        existing = await self.get_by_name(str(payload["name"]), workspace_id)
         if existing:
             existing.workspace_id = payload.get("workspace_id", existing.workspace_id)
             existing.title = payload.get("title", existing.title)
@@ -53,10 +57,15 @@ class DynamicToolRepository:
         await self._session.flush()
         return row
 
-    async def delete_by_name(self, name: str) -> bool:
-        row = await self.get_by_name(name)
+    async def delete_by_name(self, name: str, workspace_id: str) -> bool:
+        row = await self.get_by_name(name, workspace_id)
         if not row:
             return False
-        await self._session.execute(delete(DynamicTool).where(DynamicTool.name == name))
+        await self._session.execute(
+            delete(DynamicTool).where(
+                DynamicTool.name == name,
+                DynamicTool.workspace_id == workspace_id,
+            )
+        )
         await self._session.flush()
         return True

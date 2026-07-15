@@ -10,9 +10,8 @@ from typing import Any
 
 from pydantic import Field
 
-from app.schemas.model import BaseSchema
-
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+from app.schemas.model import BaseSchema
 
 
 class BrowserUseRunTaskInput(BaseSchema):
@@ -258,14 +257,16 @@ def _get_api_key_from_db() -> str:
     """从数据库获取 API Key。"""
     try:
         import asyncio
+
         from app.db.session_factory import session_factory
 
         async def _fetch():
             session = session_factory.create_session()
             try:
+                from app.api.v1.identity import current_workspace_id
                 from app.services.model_service import ModelConfigService
                 service = ModelConfigService(session)
-                config = await service.get_config()
+                config = await service.get_config(current_workspace_id())
                 if config and hasattr(config, "api_key"):
                     return config.api_key
                 return ""
@@ -287,14 +288,16 @@ def _get_base_url_from_db() -> str:
     """从数据库获取 Base URL。"""
     try:
         import asyncio
+
         from app.db.session_factory import session_factory
 
         async def _fetch():
             session = session_factory.create_session()
             try:
+                from app.api.v1.identity import current_workspace_id
                 from app.services.model_service import ModelConfigService
                 service = ModelConfigService(session)
-                config = await service.get_config()
+                config = await service.get_config(current_workspace_id())
                 if config and hasattr(config, "base_url"):
                     return config.base_url
                 return ""

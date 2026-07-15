@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     code_execution_write_timeout: float = 10
     code_execution_enable_network: bool = True
 
+    # 外部 Skill/MCP 接入默认只允许公网 HTTPS；私网接入需由部署者显式开启。
+    integration_allow_private_network: bool = False
+    skill_import_max_bytes: int = 20 * 1024 * 1024
+    mcp_stdio_enabled: bool = False
+
     # OCR 服务配置
     ocr_service_url: str = "http://127.0.0.1:18765"  # 开发环境默认映射端口
 

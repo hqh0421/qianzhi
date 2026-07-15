@@ -26,13 +26,19 @@ class ConversationRepository:
         surface: str,
         scope_type: str,
         scope_id: str,
+        workspace_id: str,
         workflow_id: str | None = None,
-        workspace_id: str | None = None,
         user_id: str | None = None,
         title: str = "新对话",
     ) -> Conversation:
         await self._ensure_schema()
-        existing = await self.get_by_scope_and_key(surface, scope_type, scope_id, "default")
+        existing = await self.get_by_scope_and_key(
+            surface,
+            scope_type,
+            scope_id,
+            workspace_id,
+            "default",
+        )
         if existing:
             return existing
 
@@ -60,8 +66,8 @@ class ConversationRepository:
         surface: str,
         scope_type: str,
         scope_id: str,
+        workspace_id: str,
         workflow_id: str | None = None,
-        workspace_id: str | None = None,
         user_id: str | None = None,
         title: str = "新对话",
         key: str | None = None,
@@ -97,6 +103,7 @@ class ConversationRepository:
         surface: str,
         scope_type: str,
         scope_id: str,
+        workspace_id: str,
         key: str = "default",
     ) -> Conversation | None:
         await self._ensure_schema()
@@ -105,33 +112,46 @@ class ConversationRepository:
                 Conversation.surface == surface,
                 Conversation.scope_type == scope_type,
                 Conversation.scope_id == scope_id,
+                Conversation.workspace_id == workspace_id,
                 Conversation.key == key,
             )
         )
         return result.scalars().first()
 
-    async def get(self, conversation_id: str, workspace_id: str | None = None) -> Conversation | None:
+    async def get(self, conversation_id: str, workspace_id: str) -> Conversation | None:
         await self._ensure_schema()
-        stmt = select(Conversation).where(Conversation.id == conversation_id)
-        if workspace_id:
-            stmt = stmt.where(Conversation.workspace_id == workspace_id)
+        stmt = select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.workspace_id == workspace_id,
+        )
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
-    async def list_by_workflow(self, workflow_id: str, workspace_id: str | None = None) -> list[Conversation]:
+    async def list_by_workflow(self, workflow_id: str, workspace_id: str) -> list[Conversation]:
         await self._ensure_schema()
-        stmt = select(Conversation).where(Conversation.workflow_id == workflow_id)
-        if workspace_id:
-            stmt = stmt.where(Conversation.workspace_id == workspace_id)
+        stmt = select(Conversation).where(
+            Conversation.workflow_id == workflow_id,
+            Conversation.workspace_id == workspace_id,
+        )
         result = await self._session.execute(stmt.order_by(Conversation.updated_at.desc()))
         return list(result.scalars().all())
 
-    async def list_by_surface(self, surface: str, scope_type: str | None = None, scope_id: str | None = None, limit: int = 50, workspace_id: str | None = None) -> list[Conversation]:
+    async def list_by_surface(
+        self,
+        surface: str,
+        workspace_id: str,
+        scope_type: str | None = None,
+        scope_id: str | None = None,
+        limit: int = 50,
+    ) -> list[Conversation]:
         """List conversations by surface, optionally filtered by scope."""
         await self._ensure_schema()
         stmt = (
             select(Conversation)
-            .where(Conversation.surface == surface)
+            .where(
+                Conversation.surface == surface,
+                Conversation.workspace_id == workspace_id,
+            )
             .order_by(Conversation.updated_at.desc())
             .limit(limit)
         )
@@ -139,8 +159,6 @@ class ConversationRepository:
             stmt = stmt.where(Conversation.scope_type == scope_type)
         if scope_id:
             stmt = stmt.where(Conversation.scope_id == scope_id)
-        if workspace_id:
-            stmt = stmt.where(Conversation.workspace_id == workspace_id)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
@@ -201,36 +219,51 @@ class ConversationRepository:
         logger.info("Conversation metadata updated: id=%s title=%s", conversation.id, title or conversation.title)
         return conversation
 
-    async def list_messages(self, conversation_id: str, limit: int = 50) -> list[ConversationMessage]:
+    async def list_messages(self, conversation_id: str, workspace_id: str, limit: int = 50) -> list[ConversationMessage]:
         await self._ensure_schema()
         result = await self._session.execute(
             select(ConversationMessage)
-            .where(ConversationMessage.conversation_id == conversation_id)
+            .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+            .where(
+                ConversationMessage.conversation_id == conversation_id,
+                Conversation.workspace_id == workspace_id,
+            )
             .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
             .limit(limit)
         )
         return list(reversed(list(result.scalars().all())))
 
-    async def delete(self, conversation_id: str) -> bool:
+    async def delete(self, conversation_id: str, workspace_id: str) -> bool:
         """Delete a conversation and its messages by id."""
         await self._ensure_schema()
         # 删除消息
         await self._session.execute(
-            delete(ConversationMessage).where(ConversationMessage.conversation_id == conversation_id)
+            delete(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation_id,
+                ConversationMessage.conversation_id.in_(
+                    select(Conversation.id).where(Conversation.workspace_id == workspace_id)
+                ),
+            )
         )
         # 删除对话
         result = await self._session.execute(
-            delete(Conversation).where(Conversation.id == conversation_id)
+            delete(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.workspace_id == workspace_id,
+            )
         )
         deleted = (result.rowcount or 0) > 0
         if deleted:
             logger.info("Conversation deleted: id=%s", conversation_id)
         return deleted
 
-    async def delete_by_workflow(self, workflow_id: str) -> int:
+    async def delete_by_workflow(self, workflow_id: str, workspace_id: str) -> int:
         await self._ensure_schema()
         result = await self._session.execute(
-            delete(Conversation).where(Conversation.workflow_id == workflow_id)
+            delete(Conversation).where(
+                Conversation.workflow_id == workflow_id,
+                Conversation.workspace_id == workspace_id,
+            )
         )
         deleted = result.rowcount or 0
         if deleted:
@@ -251,7 +284,7 @@ class ConversationRepository:
                         scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow',
                         scope_id VARCHAR(128) NOT NULL DEFAULT '',
                         workflow_id VARCHAR(128),
-                        workspace_id VARCHAR(100),
+                        workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
                         user_id VARCHAR(100),
                         key VARCHAR(100) NOT NULL DEFAULT 'default',
                         title VARCHAR(200) DEFAULT '新对话',
@@ -259,7 +292,8 @@ class ConversationRepository:
                         memory JSONB DEFAULT '{}'::jsonb,
                         created_at TIMESTAMPTZ DEFAULT NOW(),
                         updated_at TIMESTAMPTZ DEFAULT NOW(),
-                        CONSTRAINT uq_conversations_scope_key UNIQUE (surface, scope_type, scope_id, key)
+                        CONSTRAINT uq_conversations_workspace_scope_key
+                            UNIQUE (workspace_id, surface, scope_type, scope_id, key)
                     )
                     """
                 )
@@ -289,7 +323,7 @@ class ConversationRepository:
                 "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS surface VARCHAR(50) NOT NULL DEFAULT 'workflow_copilot'",
                 "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow'",
                 "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_id VARCHAR(128) NOT NULL DEFAULT ''",
-                "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(100)",
+                "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(36)",
                 "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id VARCHAR(100)",
                 "ALTER TABLE conversation_messages ADD COLUMN IF NOT EXISTS surface VARCHAR(50) NOT NULL DEFAULT 'workflow_copilot'",
                 "ALTER TABLE conversation_messages ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow'",
@@ -300,6 +334,33 @@ class ConversationRepository:
             await self._session.execute(text("UPDATE conversations SET surface = 'workflow_copilot' WHERE surface IS NULL OR surface = ''"))
             await self._session.execute(text("UPDATE conversations SET scope_type = 'workflow' WHERE scope_type IS NULL OR scope_type = ''"))
             await self._session.execute(text("UPDATE conversations SET scope_id = workflow_id WHERE (scope_id IS NULL OR scope_id = '') AND workflow_id IS NOT NULL"))
+            await self._session.execute(
+                text(
+                    """
+                    UPDATE conversations AS conversation
+                    SET workspace_id = workflow.tenant_id
+                    FROM workflows AS workflow
+                    JOIN workspaces AS workspace ON workspace.id = workflow.tenant_id
+                    WHERE conversation.workflow_id = workflow.id
+                      AND conversation.workspace_id IS DISTINCT FROM workflow.tenant_id
+                    """
+                )
+            )
+            await self._session.execute(
+                text(
+                    """
+                    UPDATE conversations AS conversation
+                    SET workspace_id = 'default'
+                    WHERE conversation.workspace_id IS NULL
+                       OR conversation.workspace_id = ''
+                       OR NOT EXISTS (
+                           SELECT 1
+                           FROM workspaces AS workspace
+                           WHERE workspace.id = conversation.workspace_id
+                       )
+                    """
+                )
+            )
             await self._session.execute(text("UPDATE conversation_messages SET surface = 'workflow_copilot' WHERE surface IS NULL OR surface = ''"))
             await self._session.execute(text("UPDATE conversation_messages SET scope_type = 'workflow' WHERE scope_type IS NULL OR scope_type = ''"))
             await self._session.execute(text("UPDATE conversation_messages SET scope_id = workflow_id WHERE (scope_id IS NULL OR scope_id = '') AND workflow_id IS NOT NULL"))
@@ -308,6 +369,8 @@ class ConversationRepository:
                 "ALTER TABLE conversations ALTER COLUMN id TYPE VARCHAR(80)",
                 "ALTER TABLE conversations ALTER COLUMN workflow_id DROP NOT NULL",
                 "ALTER TABLE conversations ALTER COLUMN workflow_id TYPE VARCHAR(128)",
+                "ALTER TABLE conversations ALTER COLUMN workspace_id TYPE VARCHAR(36)",
+                "ALTER TABLE conversations ALTER COLUMN workspace_id SET NOT NULL",
                 "ALTER TABLE conversation_messages ALTER COLUMN id TYPE VARCHAR(80)",
                 "ALTER TABLE conversation_messages ALTER COLUMN conversation_id TYPE VARCHAR(80)",
                 "ALTER TABLE conversation_messages ALTER COLUMN workflow_id DROP NOT NULL",
@@ -317,9 +380,83 @@ class ConversationRepository:
 
             await self._session.execute(text("ALTER TABLE conversations DROP CONSTRAINT IF EXISTS uq_conversations_workflow_key"))
             await self._session.execute(text("ALTER TABLE conversations DROP CONSTRAINT IF EXISTS uq_conversations_scope_key"))
+            await self._session.execute(text("ALTER TABLE conversations DROP CONSTRAINT IF EXISTS uq_conversations_workspace_scope_key"))
+            # Older clients persisted workspace-scoped agents under the literal
+            # scope "default". Re-key the rare default-key collision first, then
+            # bind every workspace agent conversation to its authoritative
+            # workspace_id and keep message scope metadata in sync.
             await self._session.execute(
                 text(
-                    "ALTER TABLE conversations ADD CONSTRAINT uq_conversations_scope_key UNIQUE (surface, scope_type, scope_id, key)"
+                    """
+                    UPDATE conversations AS legacy
+                    SET key = LEFT(legacy.key || '_legacy_' || legacy.id, 100)
+                    WHERE legacy.scope_type = 'workspace'
+                      AND legacy.surface IN ('workspace_agent', 'knowledge_agent', 'file_agent')
+                      AND legacy.scope_id IS DISTINCT FROM legacy.workspace_id
+                      AND EXISTS (
+                          SELECT 1
+                          FROM conversations AS canonical
+                          WHERE canonical.id <> legacy.id
+                            AND canonical.workspace_id = legacy.workspace_id
+                            AND canonical.surface = legacy.surface
+                            AND canonical.scope_type = legacy.scope_type
+                            AND canonical.scope_id = legacy.workspace_id
+                            AND canonical.key = legacy.key
+                      )
+                    """
+                )
+            )
+            await self._session.execute(
+                text(
+                    """
+                    UPDATE conversations
+                    SET scope_id = workspace_id
+                    WHERE scope_type = 'workspace'
+                      AND surface IN ('workspace_agent', 'knowledge_agent', 'file_agent')
+                      AND scope_id IS DISTINCT FROM workspace_id
+                    """
+                )
+            )
+            await self._session.execute(
+                text(
+                    """
+                    UPDATE conversation_messages AS message
+                    SET surface = conversation.surface,
+                        scope_type = conversation.scope_type,
+                        scope_id = conversation.scope_id,
+                        workflow_id = conversation.workflow_id
+                    FROM conversations AS conversation
+                    WHERE message.conversation_id = conversation.id
+                      AND (
+                          message.surface IS DISTINCT FROM conversation.surface
+                          OR message.scope_type IS DISTINCT FROM conversation.scope_type
+                          OR message.scope_id IS DISTINCT FROM conversation.scope_id
+                          OR message.workflow_id IS DISTINCT FROM conversation.workflow_id
+                      )
+                    """
+                )
+            )
+            await self._session.execute(
+                text(
+                    """
+                    ALTER TABLE conversations
+                    ADD CONSTRAINT uq_conversations_workspace_scope_key
+                    UNIQUE (workspace_id, surface, scope_type, scope_id, key)
+                    """
+                )
+            )
+            await self._session.execute(
+                text(
+                    "ALTER TABLE conversations DROP CONSTRAINT IF EXISTS fk_conversations_workspace_id_workspaces"
+                )
+            )
+            await self._session.execute(
+                text(
+                    """
+                    ALTER TABLE conversations
+                    ADD CONSTRAINT fk_conversations_workspace_id_workspaces
+                    FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                    """
                 )
             )
 

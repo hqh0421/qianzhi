@@ -3,12 +3,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app.api.v1.identity import current_workspace_context, current_workspace_id
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.conversation import ConversationCreateRequest, ConversationMessageCreateRequest
+from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
 from app.utils.datetime import format_datetime
-from app.api.v1.identity import current_workspace_context, current_workspace_id
 
 logger = get_logger("api.conversation")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -28,6 +29,16 @@ class MessageWrapper(BaseModel):
 
 class MessageListWrapper(BaseModel):
     messages: list[dict]
+
+
+def _resolve_create_branch(body: ConversationCreateRequest, workspace_id: str) -> AgentBranch:
+    """Derive the persisted scope from authenticated context, never client defaults."""
+
+    return resolve_agent_branch(
+        surface=body.surface,
+        workflow_id=body.workflow_id,
+        workspace_id=workspace_id,
+    )
 
 
 def _conversation_to_dict(row) -> dict:
@@ -82,7 +93,13 @@ async def list_conversations_by_surface(surface: str = "workspace_agent", scope_
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
-        rows = await repo.list_by_surface(surface, scope_type=scope_type, scope_id=scope_id, limit=limit, workspace_id=current_workspace_id())
+        rows = await repo.list_by_surface(
+            surface,
+            current_workspace_id(),
+            scope_type=scope_type,
+            scope_id=scope_id,
+            limit=limit,
+        )
         return ConversationListWrapper(conversations=[_conversation_to_dict(row) for row in rows])
     finally:
         await session.close()
@@ -93,22 +110,30 @@ async def create_generic_conversation(body: ConversationCreateRequest):
     """Create a non-default conversation for a generic agent surface."""
     session = session_factory.create_session()
     try:
-        surface = body.surface or "workspace_agent"
-        scope_type = body.scope_type or ("workflow" if surface == "workflow_copilot" else "workspace")
-        scope_id = body.scope_id or body.workflow_id or body.workspace_id or "default"
+        workspace_id = current_workspace_id()
+        branch = _resolve_create_branch(body, workspace_id)
         repo = ConversationRepository(session)
         row = await repo.create(
-            surface=surface,
-            scope_type=scope_type,
-            scope_id=scope_id,
-            workflow_id=body.workflow_id,
-            workspace_id=current_workspace_id(),
+            surface=branch.surface,
+            scope_type=branch.scope_type,
+            scope_id=branch.scope_id or "",
+            workflow_id=branch.workflow_id,
+            workspace_id=workspace_id,
             user_id=None,
             title=body.title,
         )
         await session.commit()
-        logger.info("Generic conversation created: id=%s surface=%s scope=%s/%s", row.id, surface, scope_type, scope_id)
+        logger.info(
+            "Generic conversation created: id=%s surface=%s scope=%s/%s",
+            row.id,
+            branch.surface,
+            branch.scope_type,
+            branch.scope_id or "",
+        )
         return ConversationWrapper(conversation=_conversation_to_dict(row))
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         await session.rollback()
         logger.exception("Create generic conversation failed: %s", str(exc)[:200])
@@ -176,7 +201,7 @@ async def delete_conversation(conversation_id: str):
     try:
         repo = ConversationRepository(session)
         conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
-        deleted = await repo.delete(conversation_id) if conversation else False
+        deleted = await repo.delete(conversation_id, current_workspace_id()) if conversation else False
         if not deleted:
             raise HTTPException(status_code=404, detail="会话不存在")
         await session.commit()
@@ -200,7 +225,7 @@ async def list_messages(conversation_id: str, limit: int = 50):
         conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
         if not conversation:
             raise HTTPException(status_code=404, detail="会话不存在")
-        rows = await repo.list_messages(conversation_id, limit=limit)
+        rows = await repo.list_messages(conversation_id, current_workspace_id(), limit=limit)
         return MessageListWrapper(messages=[_message_to_dict(row) for row in rows])
     finally:
         await session.close()

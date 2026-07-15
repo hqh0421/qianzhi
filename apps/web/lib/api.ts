@@ -10,11 +10,17 @@ import { publicApiUrl } from '@/lib/api-config'
 const TIME_OUT = 120_000
 const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/password/forgot', '/auth/password/reset'])
 let refreshPromise: Promise<boolean> | null = null
+const inFlightGetRequests = new Map<string, Promise<unknown>>()
 
-export interface ApiError {
-  status: number
-  message: string
-  body?: unknown
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly body?: unknown,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
 }
 
 function buildHeaders(hasBody: boolean, extra?: Record<string, string>): Headers {
@@ -86,27 +92,19 @@ async function request<T>(
   const contentType = response.headers.get('content-type') || ''
   if (!contentType.includes('application/json')) {
     if (!response.ok) {
-      throw {
-        status: response.status,
-        message: `后端服务不可用 (${response.status})`,
-        body: text,
-      } satisfies ApiError
+      throw new ApiError(response.status, `后端服务不可用 (${response.status})`, text)
     }
-    throw {
-      status: response.status,
-      message: '后端返回了非 JSON 响应，请检查后端服务是否正常运行',
-      body: text,
-    } satisfies ApiError
+    throw new ApiError(response.status, '后端返回了非 JSON 响应，请检查后端服务是否正常运行', text)
   }
 
   const parsed = text ? JSON.parse(text) : undefined
 
   if (!response.ok) {
-    throw {
-      status: response.status,
-      message: extractMessage(parsed, `请求失败 (${response.status})`),
-      body: parsed,
-    } satisfies ApiError
+    throw new ApiError(
+      response.status,
+      extractMessage(parsed, `请求失败 (${response.status})`),
+      parsed,
+    )
   }
 
   return parsed as T
@@ -147,7 +145,24 @@ async function refreshSession(): Promise<boolean> {
 // ── 便捷方法（对齐 Dify get/post/put/del）──
 
 export function apiGet<T>(path: string, options?: { signal?: AbortSignal; auth?: 'required' | 'optional' | 'none' }): Promise<T> {
-  return request<T>('GET', path, undefined, options)
+  // A caller-owned signal cannot safely be shared because one component aborting
+  // would cancel every subscriber. Signal-less GETs can share the same in-flight
+  // promise, which removes Strict Mode and concurrent-component duplicates.
+  if (options?.signal) return request<T>('GET', path, undefined, options)
+
+  const workspaceId = typeof window === 'undefined'
+    ? ''
+    : localStorage.getItem('qianzhi_workspace_id') || ''
+  const key = `${options?.auth ?? 'required'}:${workspaceId}:${path}`
+  const existing = inFlightGetRequests.get(key)
+  if (existing) return existing as Promise<T>
+
+  let pending: Promise<T>
+  pending = request<T>('GET', path, undefined, options).finally(() => {
+    if (inFlightGetRequests.get(key) === pending) inFlightGetRequests.delete(key)
+  })
+  inFlightGetRequests.set(key, pending)
+  return pending
 }
 
 export function apiPost<T>(

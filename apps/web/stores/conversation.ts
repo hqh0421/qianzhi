@@ -76,7 +76,12 @@ type ConversationSnapshot = {
 const contextSnapshots: Record<string, ConversationSnapshot> = {}
 
 function getContextKey(workflowId: string | null) {
-  return workflowId ? `workflow:${workflowId}` : 'workspace:default'
+  const workspaceId = typeof window === 'undefined'
+    ? 'default'
+    : localStorage.getItem('qianzhi_workspace_id') || 'default'
+  return workflowId
+    ? `workspace:${workspaceId}:workflow:${workflowId}`
+    : `workspace:${workspaceId}:chat`
 }
 
 function snapshotState(state: ConversationStore): ConversationSnapshot {
@@ -95,7 +100,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
   isGenerating: false,
   workflowId: null,
   conversationId: null,
-  contextKey: 'workspace:default',
+  contextKey: 'workspace:default:chat',
   generationSteps: [],
   generationActivities: [],
 
@@ -169,7 +174,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       set({
         contextKey: nextKey,
         workflowId,
-        conversationId: conversationId ?? cached?.conversationId ?? null,
+        conversationId: conversationId !== undefined ? conversationId : cached?.conversationId ?? null,
         messages: cached?.messages ?? [],
         isGenerating: cached?.isGenerating ?? false,
         generationSteps: cached?.generationSteps ?? [],
@@ -177,7 +182,10 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       })
       return
     }
-    set({ workflowId, conversationId: conversationId ?? current.conversationId })
+    set({
+      workflowId,
+      conversationId: conversationId !== undefined ? conversationId : current.conversationId,
+    })
   },
 
   replaceMessages: (messages) => {

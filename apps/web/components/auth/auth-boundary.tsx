@@ -1,45 +1,66 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { getCurrentUser, logout } from '@/lib/auth-session'
+import { getCurrentUser, logout, type AuthUser } from '@/lib/auth-session'
 
 const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password'])
+const AuthContext = createContext<{ user: AuthUser | null }>({ user: null })
+
+export function useAuth() {
+  return useContext(AuthContext)
+}
 
 export function AuthBoundary({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const isPublicPage = PUBLIC_PAGES.has(pathname)
   const [authenticated, setAuthenticated] = useState(isPublicPage)
+  const [user, setUser] = useState<AuthUser | null>(null)
 
   useEffect(() => {
     let active = true
     if (isPublicPage) {
+      setUser(null)
       setAuthenticated(true)
       return () => { active = false }
     }
 
+    setUser(null)
     setAuthenticated(false)
-    const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 8_000)
-    getCurrentUser(controller.signal)
-      .then(() => {
-        if (active) setAuthenticated(true)
+    let timedOut = false
+    const redirectToLogin = async () => {
+      await logout()
+      if (!active) return
+      const next = `${window.location.pathname}${window.location.search}`
+      router.replace(`/login?next=${encodeURIComponent(next)}`)
+    }
+    const timeout = window.setTimeout(() => {
+      if (!active) return
+      timedOut = true
+      void redirectToLogin()
+    }, 8_000)
+
+    // This signal-less GET participates in the shared in-flight request. During
+    // Strict Mode's setup-cleanup-setup probe, both effects reuse one request.
+    getCurrentUser()
+      .then((nextUser) => {
+        if (!active || timedOut) return
+        setUser(nextUser)
+        setAuthenticated(true)
       })
       .catch(async () => {
-        await logout()
-        if (!active) return
-        const next = `${window.location.pathname}${window.location.search}`
-        router.replace(`/login?next=${encodeURIComponent(next)}`)
+        if (!active || timedOut) return
+        await redirectToLogin()
       })
       .finally(() => window.clearTimeout(timeout))
 
-    return () => { active = false; controller.abort(); window.clearTimeout(timeout) }
-  }, [isPublicPage, pathname, router])
+    return () => { active = false; window.clearTimeout(timeout) }
+  }, [isPublicPage, router])
 
   if (!authenticated) {
     return <main aria-live="polite" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#64748b' }}>正在确认登录状态…</main>
   }
 
-  return children
+  return <AuthContext.Provider value={{ user }}>{children}</AuthContext.Provider>
 }

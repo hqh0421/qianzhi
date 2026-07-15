@@ -12,7 +12,14 @@ class Conversation(Base):
 
     __tablename__ = "conversations"
     __table_args__ = (
-        UniqueConstraint("surface", "scope_type", "scope_id", "key", name="uq_conversations_scope_key"),
+        UniqueConstraint(
+            "workspace_id",
+            "surface",
+            "scope_type",
+            "scope_id",
+            "key",
+            name="uq_conversations_workspace_scope_key",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -20,7 +27,12 @@ class Conversation(Base):
     scope_type: Mapped[str] = mapped_column(String(32), default="workflow", index=True)
     scope_id: Mapped[str] = mapped_column(String(128), default="", index=True)
     workflow_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
-    workspace_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     key: Mapped[str] = mapped_column(String(100), default="default")
     title: Mapped[str] = mapped_column(String(200), default="新对话")

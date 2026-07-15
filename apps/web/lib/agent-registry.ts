@@ -6,6 +6,14 @@ export interface WorkspaceSkill {
   name: string
   description: string
   content: string
+  sourceType: string
+  sourceUrl: string
+  sourceRef: string
+  sourcePath: string
+  version: string
+  contentHash: string
+  packageManifest: Record<string, unknown>
+  trustStatus: string
   enabled: boolean
 }
 
@@ -39,6 +47,19 @@ export interface WorkspaceSkillInput {
   name: string
   description?: string
   content: string
+  enabled: boolean
+}
+
+export interface WorkspaceSkillImportInput {
+  workspaceId: string
+  sourceType: 'skillhub' | 'github' | 'url'
+  registryUrl?: string
+  namespace?: string
+  slug?: string
+  version?: string
+  sourceUrl?: string
+  sourcePath?: string
+  authToken?: string
   enabled: boolean
 }
 
@@ -77,6 +98,14 @@ export function listWorkspaceSkills(workspaceId: string) {
 
 export function saveWorkspaceSkill(payload: WorkspaceSkillInput) {
   return apiPost<WorkspaceSkill>('/agent-registry/skills', payload)
+}
+
+export function importWorkspaceSkill(payload: WorkspaceSkillImportInput) {
+  return apiPost<WorkspaceSkill>('/agent-registry/skills/import', payload)
+}
+
+export function syncWorkspaceSkill(skillId: string) {
+  return apiPost<WorkspaceSkill>(`/agent-registry/skills/${encodeURIComponent(skillId)}/sync`, {})
 }
 
 export function deleteWorkspaceSkill(skillId: string, workspaceId: string) {

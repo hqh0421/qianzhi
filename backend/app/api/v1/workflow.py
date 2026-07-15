@@ -3,20 +3,19 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.core.agent.node_catalog import build_exposed_node_catalog, get_node_schema as build_node_schema_by_type
-from app.db.session_factory import session_factory
-from app.libs.logging import get_logger
-from app.schemas.workflow import (
-    WorkflowGenerateRequest,
-    WorkflowListResponse,
-    WorkflowNodeDefinitionListResponse,
-    WorkflowNodeDefinitionSchema,
-    WorkflowRunRequest,
-    WorkflowSaveRequest,
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    current_workspace_id,
+    require_workspace_editor,
 )
+from app.core.agent.node_catalog import build_exposed_node_catalog
+from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_type
 from app.core.nodes import create_default_node_registry
 from app.core.workflow import WorkflowValidationError
 from app.core.workflow.guardrails import WorkflowGateError
+from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
 from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.copilot import (
     WorkflowCopilotEditRequest,
@@ -26,11 +25,16 @@ from app.schemas.copilot import (
     WorkflowPreviewConfirmRequest,
     WorkflowPreviewConfirmResponse,
 )
-from app.services import agent_chat_service
-from app.services import workflow_service
-from app.services import workflow_preview_service
+from app.schemas.workflow import (
+    WorkflowGenerateRequest,
+    WorkflowListResponse,
+    WorkflowNodeDefinitionListResponse,
+    WorkflowNodeDefinitionSchema,
+    WorkflowRunRequest,
+    WorkflowSaveRequest,
+)
+from app.services import agent_chat_service, workflow_preview_service, workflow_service
 from app.services.model_service import ModelConfigService
-from app.api.v1.identity import WorkspaceContext, current_workspace_context, current_workspace_id, require_workspace_editor
 
 logger = get_logger("api.workflow")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -163,7 +167,7 @@ async def _load_model_config():
     session = session_factory.create_session()
     try:
         service = ModelConfigService(session)
-        config = await service.get_config()
+        config = await service.get_config(current_workspace_id())
         await session.commit()
         return config
     except Exception as e:
@@ -416,11 +420,11 @@ async def run_workflow(body: WorkflowRunRequest):
         result = await workflow_service.run_workflow(
             body.workflow_id,
             body.input,
+            workspace_id=current_workspace_id(),
             model_config=config,
             session=session,
             target_node_id=body.node_id,
             idempotency_key=body.idempotency_key,
-            tenant_id=current_workspace_id(),
         )
         await session.commit()
         logger.info(

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, Building2, ChevronDown, Copy, Mail, MoreHorizontal, Plus, ShieldCheck, Users } from 'lucide-react'
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api'
 import './workspace.css'
+import './workspace-ratio.css'
 import './actions.css'
 
 type Workspace = { id: string; name: string; role: string }

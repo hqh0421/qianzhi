@@ -71,7 +71,9 @@ class EvaluatorNodeHandler(BaseNodeHandler):
         if not isinstance(raw_model, str) or not raw_model.strip():
             return context.model_config
         from app.services.model_service import ModelConfigService
-        selected = await ModelConfigService(context.session).get_config_by_id(raw_model.strip(), "llm")
+        selected = await ModelConfigService(context.session).get_config_by_id(
+            raw_model.strip(), context.workspace_id, "llm"
+        )
         return selected or context.model_config
 
     def _resolve_model_name(self, config, model_config, fallback=None):

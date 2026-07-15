@@ -1,9 +1,15 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
-import type { WorkspaceSkill, WorkspaceSkillInput } from '@/lib/agent-registry'
-import { deleteWorkspaceSkill, listWorkspaceSkills, saveWorkspaceSkill } from '@/lib/agent-registry'
+import { Download, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import type { WorkspaceSkill, WorkspaceSkillImportInput, WorkspaceSkillInput } from '@/lib/agent-registry'
+import {
+  deleteWorkspaceSkill,
+  importWorkspaceSkill,
+  listWorkspaceSkills,
+  saveWorkspaceSkill,
+  syncWorkspaceSkill,
+} from '@/lib/agent-registry'
 import { useToastStore } from '@/stores/toast'
 import { RegistrySection } from '@/components/workspace/integrations/registry-section'
 
@@ -15,17 +21,34 @@ const EMPTY_FORM: WorkspaceSkillInput = {
   enabled: true,
 }
 
+const EMPTY_IMPORT_FORM: WorkspaceSkillImportInput = {
+  workspaceId: 'default',
+  sourceType: 'skillhub',
+  registryUrl: 'https://skill.xfyun.cn',
+  namespace: 'global',
+  slug: '',
+  version: 'latest',
+  sourceUrl: '',
+  sourcePath: '',
+  authToken: '',
+  enabled: true,
+}
+
 export function SkillManager({ workspaceId }: { workspaceId: string }) {
   const addToast = useToastStore((s) => s.addToast)
   const [skills, setSkills] = useState<WorkspaceSkill[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [syncingId, setSyncingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editorMode, setEditorMode] = useState<'manual' | 'skillhub' | 'github' | 'url'>('manual')
   const [form, setForm] = useState<WorkspaceSkillInput>({ ...EMPTY_FORM, workspaceId })
+  const [importForm, setImportForm] = useState<WorkspaceSkillImportInput>({ ...EMPTY_IMPORT_FORM, workspaceId })
 
   useEffect(() => {
     setForm((current) => ({ ...current, workspaceId }))
+    setImportForm((current) => ({ ...current, workspaceId }))
     void loadSkills()
   }, [workspaceId])
 
@@ -43,11 +66,14 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
 
   function resetForm() {
     setEditingId(null)
+    setEditorMode('manual')
     setForm({ ...EMPTY_FORM, workspaceId })
+    setImportForm({ ...EMPTY_IMPORT_FORM, workspaceId })
   }
 
   function startEdit(skill: WorkspaceSkill) {
     setEditingId(skill.id)
+    setEditorMode('manual')
     setForm({
       id: skill.id,
       workspaceId: skill.workspaceId,
@@ -62,8 +88,13 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
     event.preventDefault()
     setSaving(true)
     try {
-      await saveWorkspaceSkill(form)
-      addToast('success', editingId ? 'Skill 已更新' : 'Skill 已创建')
+      if (editorMode === 'manual') {
+        await saveWorkspaceSkill(form)
+        addToast('success', editingId ? 'Skill 已更新' : 'Skill 已创建')
+      } else {
+        await importWorkspaceSkill({ ...importForm, sourceType: editorMode })
+        addToast('success', 'Skill 已从远程生态安装')
+      }
       resetForm()
       await loadSkills()
     } catch (error) {
@@ -71,6 +102,20 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
       addToast('error', message)
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleSync(skill: WorkspaceSkill) {
+    setSyncingId(skill.id)
+    try {
+      await syncWorkspaceSkill(skill.id)
+      addToast('success', `已同步 Skill: ${skill.name}`)
+      await loadSkills()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '同步 Skill 失败'
+      addToast('error', message)
+    } finally {
+      setSyncingId(null)
     }
   }
 
@@ -110,8 +155,17 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                 </span>
               </div>
               <p>{skill.description || '暂无描述'}</p>
-              <small>{skill.content.slice(0, 120) || '暂无内容'}</small>
+              <small>
+                {skill.sourceType === 'manual' ? '手工创建' : `${skill.sourceType} · ${skill.version || skill.sourceRef || '未固定版本'}`}
+                {skill.contentHash ? ` · ${skill.contentHash.slice(0, 12)}` : ''}
+              </small>
               <div className="registryListItemActions">
+                {skill.sourceType !== 'manual' ? (
+                  <button className="ghostButton" disabled={syncingId === skill.id} onClick={() => { void handleSync(skill) }} type="button">
+                    <RefreshCw size={14} />
+                    {syncingId === skill.id ? '同步中' : '同步'}
+                  </button>
+                ) : null}
                 <button className="ghostButton" onClick={() => startEdit(skill)} type="button">
                   <Pencil size={14} />
                   编辑
@@ -127,11 +181,99 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
 
         <form className="registryForm" onSubmit={handleSubmit}>
           <div className="registryFormHeader">
-            <strong>{editingId ? '编辑 Skill' : '新建 Skill'}</strong>
+            <strong>{editingId ? '编辑 Skill' : editorMode === 'manual' ? '新建 Skill' : '安装远程 Skill'}</strong>
             {editingId ? <button className="ghostButton" onClick={resetForm} type="button">取消编辑</button> : null}
           </div>
 
-          <label>
+          {!editingId ? (
+            <label>
+              接入方式
+              <select
+                onChange={(event) => setEditorMode(event.target.value as typeof editorMode)}
+                value={editorMode}
+              >
+                <option value="manual">手工创建</option>
+                <option value="skillhub">SkillHub 注册中心</option>
+                <option value="github">GitHub SKILL.md / 目录</option>
+                <option value="url">直接 URL</option>
+              </select>
+            </label>
+          ) : null}
+
+          {editorMode === 'skillhub' ? (
+            <>
+              <label>
+                Registry URL
+                <input
+                  onChange={(event) => setImportForm((current) => ({ ...current, registryUrl: event.target.value }))}
+                  placeholder="https://skill.xfyun.cn"
+                  required
+                  type="url"
+                  value={importForm.registryUrl || ''}
+                />
+              </label>
+              <label>
+                Namespace
+                <input
+                  onChange={(event) => setImportForm((current) => ({ ...current, namespace: event.target.value }))}
+                  placeholder="global 或团队命名空间"
+                  required
+                  value={importForm.namespace || ''}
+                />
+              </label>
+              <label>
+                Skill slug
+                <input
+                  onChange={(event) => setImportForm((current) => ({ ...current, slug: event.target.value }))}
+                  placeholder="例如：pdf-toolkit"
+                  required
+                  value={importForm.slug || ''}
+                />
+              </label>
+              <label>
+                版本或标签
+                <input
+                  onChange={(event) => setImportForm((current) => ({ ...current, version: event.target.value }))}
+                  placeholder="latest / stable / 1.2.3"
+                  value={importForm.version || ''}
+                />
+              </label>
+              <label>
+                API Token（公开 Skill 可留空）
+                <input
+                  autoComplete="off"
+                  onChange={(event) => setImportForm((current) => ({ ...current, authToken: event.target.value }))}
+                  type="password"
+                  value={importForm.authToken || ''}
+                />
+              </label>
+            </>
+          ) : null}
+
+          {editorMode === 'github' || editorMode === 'url' ? (
+            <>
+              <label>
+                {editorMode === 'github' ? 'GitHub blob/tree URL' : 'SKILL.md 或包 URL'}
+                <input
+                  onChange={(event) => setImportForm((current) => ({ ...current, sourceUrl: event.target.value }))}
+                  placeholder={editorMode === 'github' ? 'https://github.com/org/repo/tree/main/skills/example' : 'https://example.com/skill.zip'}
+                  required
+                  type="url"
+                  value={importForm.sourceUrl || ''}
+                />
+              </label>
+              <label>
+                包内 Skill 路径（可选）
+                <input
+                  onChange={(event) => setImportForm((current) => ({ ...current, sourcePath: event.target.value }))}
+                  placeholder="skills/example"
+                  value={importForm.sourcePath || ''}
+                />
+              </label>
+            </>
+          ) : null}
+
+          {editorMode === 'manual' ? <label>
             名称
             <input
               onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
@@ -140,9 +282,9 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
               type="text"
               value={form.name}
             />
-          </label>
+          </label> : null}
 
-          <label>
+          {editorMode === 'manual' ? <label>
             描述
             <input
               onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
@@ -150,9 +292,9 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
               type="text"
               value={form.description || ''}
             />
-          </label>
+          </label> : null}
 
-          <label>
+          {editorMode === 'manual' ? <label>
             Skill 内容
             <textarea
               onChange={(event) => setForm((current) => ({ ...current, content: event.target.value }))}
@@ -161,19 +303,23 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
               rows={14}
               value={form.content}
             />
-          </label>
+          </label> : null}
 
           <label className="registryCheckbox">
             <input
-              checked={form.enabled}
-              onChange={(event) => setForm((current) => ({ ...current, enabled: event.target.checked }))}
+              checked={editorMode === 'manual' ? form.enabled : importForm.enabled}
+              onChange={(event) => {
+                if (editorMode === 'manual') setForm((current) => ({ ...current, enabled: event.target.checked }))
+                else setImportForm((current) => ({ ...current, enabled: event.target.checked }))
+              }}
               type="checkbox"
             />
-            启用后可被动态工具注册器加载
+            启用后可被 Agent 按需发现和加载
           </label>
 
           <button className="primaryButton wide" disabled={saving} type="submit">
-            {saving ? '保存中...' : editingId ? '保存修改' : '创建 Skill'}
+            <Download size={15} />
+            {saving ? '处理中...' : editingId ? '保存修改' : editorMode === 'manual' ? '创建 Skill' : '安装 Skill'}
           </button>
         </form>
       </div>
