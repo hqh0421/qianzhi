@@ -859,8 +859,8 @@
 | `backend/migrations/versions/20260612_0001_workflow_run_records.py` | ✅ 已完成 | 运行记录迁移 |
 | `docker/docker-compose.yaml` | 🔄 部分完成 | 本地/部署服务编排 |
 | `docker/docker-compose.bundle.yaml` | ✅ 已完成 | 生产交付多容器编排 |
-| `dev.ps1`, `dev-stop.ps1` | ✅ 已完成 | 本地一键启停 |
-| `build.ps1` | ✅ 已完成 | 多镜像 bundle 构建 + ZIP 导出 |
+| `scripts/dev.ps1`, `scripts/dev-stop.ps1` | ✅ 已完成 | 本地一键启停 |
+| `scripts/build.ps1` | ✅ 已完成 | 多镜像 bundle 构建 + ZIP 导出 |
 
 ---
 

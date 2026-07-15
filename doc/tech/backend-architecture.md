@@ -31,9 +31,11 @@ Qianzhi/
 ├── package.json            # 前端 workspace 入口
 ├── pnpm-lock.yaml
 ├── pnpm-workspace.yaml
-├── build.ps1               # 打包脚本
-├── dev.ps1                 # 本地启动脚本
-├── dev-stop.ps1            # 本地停止脚本
+├── scripts/                # 开发、构建与运维脚本
+│   ├── build.ps1           # 打包脚本
+│   ├── dev.ps1             # 本地启动脚本
+│   ├── dev-celery-worker.ps1 # Celery Worker 启动入口
+│   └── dev-stop.ps1        # 本地停止脚本
 └── README.md
 ```
 

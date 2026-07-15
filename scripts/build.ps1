@@ -5,11 +5,11 @@
 #   - Export all images + compose/config files into one downloadable bundle
 #
 # Usage:
-#   .\build.ps1
-#   .\build.ps1 -Version 1.0
-#   .\build.ps1 -Save
-#   .\build.ps1 -Version 1.0 -Save
-#   .\build.ps1 -NoCache
+#   .\scripts\build.ps1
+#   .\scripts\build.ps1 -Version 1.0
+#   .\scripts\build.ps1 -Save
+#   .\scripts\build.ps1 -Version 1.0 -Save
+#   .\scripts\build.ps1 -NoCache
 
 param(
     [string]$Version = "",
@@ -18,7 +18,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 $tag = if ($Version) { $Version } else { "latest" }
 
 $backendImageLatest = "qianzhi-backend:v1"

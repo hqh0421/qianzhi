@@ -1,5 +1,6 @@
 $ErrorActionPreference = "Stop"
-Set-Location "$PSScriptRoot\backend"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location (Join-Path $root "backend")
 
 if (Test-Path ".\.venv\Scripts\activate.ps1") {
     . .\.venv\Scripts\activate.ps1

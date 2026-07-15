@@ -49,7 +49,7 @@ export function publicApiUrl(path = '') {
 
 // ── 浏览器直连后端的流式接口 URL ──
 // SSE 当前禁止经过 Next.js Route Handler/rewrite。开发环境默认直连
-// dev.ps1 启动的 18080 端口，部署时由 NEXT_PUBLIC_API_BASE 覆盖。
+// scripts/dev.ps1 启动的 18080 端口，部署时由 NEXT_PUBLIC_API_BASE 覆盖。
 export function directStreamApiUrl(path = '') {
   const normalizedPath = ensureLeadingSlash(path)
   const fullPath = normalizedPath.startsWith(API_PREFIX)

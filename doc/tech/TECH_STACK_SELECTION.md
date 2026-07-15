@@ -270,7 +270,7 @@ class ModelProvider(Protocol):
 推荐脚本：
 
 ```powershell
-.\dev.ps1
+.\scripts\dev.ps1
 ```
 
 脚本目标：
@@ -282,7 +282,7 @@ class ModelProvider(Protocol):
 停止：
 
 ```powershell
-.\dev-stop.ps1
+.\scripts\dev-stop.ps1
 ```
 
 注意：

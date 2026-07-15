@@ -41,8 +41,8 @@ pnpm dev
 或使用一键脚本：
 
 ```powershell
-.\dev.ps1        # 启动全部服务
-.\dev-stop.ps1   # 停止全部服务
+.\scripts\dev.ps1        # 启动全部服务
+.\scripts\dev-stop.ps1   # 停止全部服务
 ```
 
 访问地址：
@@ -62,9 +62,9 @@ pnpm dev
 #### 构建交付包
 
 ```powershell
-.\build.ps1 -Save
-.\build.ps1 -Version 1.0 -Save
-.\build.ps1 -Version 1.0 -Save -NoCache
+.\scripts\build.ps1 -Save
+.\scripts\build.ps1 -Version 1.0 -Save
+.\scripts\build.ps1 -Version 1.0 -Save -NoCache
 ```
 
 构建内容：
@@ -134,8 +134,8 @@ docker compose -f docker-compose.yaml down -v
 开发时用 docker-compose 启动基础设施，前后端跑在宿主机上支持热加载：
 
 ```powershell
-.\dev.ps1        # 启动全部服务
-.\dev-stop.ps1   # 停止全部服务
+.\scripts\dev.ps1        # 启动全部服务
+.\scripts\dev-stop.ps1   # 停止全部服务
 ```
 
 ---
@@ -162,9 +162,11 @@ qianzhi/
 │   └── web/
 │       └── Dockerfile              # 前端生产镜像
 ├── doc/               # 项目文档
-├── build.ps1          # 构建并导出 ZIP 交付包
-├── dev.ps1            # 本地开发一键启停
-└── dev-stop.ps1       # 停止开发服务
+└── scripts/           # 开发、构建与运维脚本
+    ├── build.ps1      # 构建并导出 ZIP 交付包
+    ├── dev.ps1        # 本地开发一键启动
+    ├── dev-celery-worker.ps1 # Celery Worker 启动入口
+    └── dev-stop.ps1   # 停止开发服务
 ```
 
 ---

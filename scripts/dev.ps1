@@ -1,9 +1,9 @@
 # Qianzhi Local Dev Startup Script
-# Usage: .\dev.ps1
-# Stop: .\dev-stop.ps1 or close the backend/frontend terminal windows
+# Usage: .\scripts\dev.ps1
+# Stop: .\scripts\dev-stop.ps1 or close the backend/frontend terminal windows
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 
 # 1. Start Docker infrastructure (PostgreSQL + Redis + MinIO + Dify Sandbox)
 Write-Host ""
@@ -60,7 +60,7 @@ Write-Host "  Swagger:  http://localhost:18080/docs" -ForegroundColor Green
 # 3. Start Celery Worker
 Write-Host ""
 Write-Host "[3/4] Starting Celery Worker (watchfiles reload)..."
-$workerScript = "$root\dev-celery-worker.ps1"
+$workerScript = Join-Path $PSScriptRoot "dev-celery-worker.ps1"
 $workerCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Celery Worker: watchfiles reload enabled' -ForegroundColor Yellow; .\.venv\Scripts\python.exe -m watchfiles --filter python --ignore-paths '.venv,logs,uploads,__pycache__,.pytest_cache' --target-type command 'powershell -ExecutionPolicy Bypass -File ""$workerScript""' app"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $workerCmd) -WindowStyle Normal
 
@@ -93,5 +93,5 @@ Write-Host "  Redis:         localhost:16379"
 Write-Host "  MinIO API:     localhost:19000"
 Write-Host "  MinIO Console: http://localhost:19001"
 Write-Host ""
-Write-Host "  Stop: .\dev-stop.ps1"
+Write-Host "  Stop: .\scripts\dev-stop.ps1"
 Write-Host ""

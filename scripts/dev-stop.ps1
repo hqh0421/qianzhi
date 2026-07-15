@@ -1,7 +1,7 @@
 # Qianzhi Local Dev Stop Script
-# Usage: .\dev-stop.ps1
+# Usage: .\scripts\dev-stop.ps1
 
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $PSScriptRoot
 
 Write-Host ""
 Write-Host "Stopping Qianzhi dev environment..."

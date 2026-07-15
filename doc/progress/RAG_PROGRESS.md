@@ -1898,7 +1898,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 
 #### 3. Celery Worker 节点名配置
 
-**文件**：`dev-celery-worker.ps1`
+**文件**：`scripts/dev-celery-worker.ps1`
 
 **问题**：`watchfiles` 热重载导致新旧 Worker 短暂共存，产生 `DuplicateNodenameWarning`
 
