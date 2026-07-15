@@ -30,7 +30,7 @@ import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
-import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, createConversation, fetchConversationMessages, getOrCreateDefaultConversation } from '@/lib/workflows'
+import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, fetchConversationMessages } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
@@ -46,7 +46,6 @@ import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
 import type { UploadedFile } from '@/hooks/use-file-upload'
-import { formatTime } from '@/lib/datetime'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -483,24 +482,10 @@ export default function HomePage() {
         }
       }
 
-      // 没有缓存或缓存失效：创建/获取默认会话
-      try {
-        const record = await getOrCreateDefaultConversation(workflow.id)
-        if (cancelled) return
-        const history = await fetchConversationMessages(record.id, 50)
-        if (cancelled) return
-        const nextConversation = useConversationStore.getState()
-        nextConversation.setWorkflowContext(workflow.id, record.id)
-        nextConversation.replaceMessages(toConversationStoreMessages(history))
-        localStorage.setItem(storageKey, record.id)
-      } catch (err) {
-        if (cancelled) return
-        const msg = getErrorMessage(err, '会话加载失败')
-        console.error('[loadConversationContext] 会话加载失败:', msg)
-        const nextConversation = useConversationStore.getState()
-        nextConversation.setWorkflowContext(workflow.id, null)
-        nextConversation.replaceMessages([])
-      }
+      // 没有缓存或缓存失效：不主动创建空会话，等第一条消息发送时由后端懒创建
+      const nextConversation = useConversationStore.getState()
+      nextConversation.setWorkflowContext(workflow.id, null)
+      nextConversation.replaceMessages([])
     }
 
     void loadConversationContext()
@@ -916,20 +901,16 @@ export default function HomePage() {
       setWorkflowPrompt('')
       return
     }
-    try {
-      const conversation = await createConversation(workflow.id, `新对话 ${formatTime(new Date())}`)
-      const store = useConversationStore.getState()
-      store.setWorkflowContext(workflow.id, conversation.id)
-      store.replaceMessages([])
-      store.clearGenerationSteps()
-      store.setGenerating(false)
-      localStorage.setItem(getConversationStorageKey(workflow.id), conversation.id)
-      setPendingWorkflowPreview(null)
-      setWorkflowPrompt('')
-      setWorkflowError('')
-    } catch (error) {
-      setWorkflowError(error instanceof Error ? error.message : '创建新对话失败')
-    }
+    // 不主动创建空会话，仅清除前端状态；第一条消息发送时由后端懒创建
+    const store = useConversationStore.getState()
+    store.setWorkflowContext(workflow.id, null)
+    store.replaceMessages([])
+    store.clearGenerationSteps()
+    store.setGenerating(false)
+    localStorage.removeItem(getConversationStorageKey(workflow.id))
+    setPendingWorkflowPreview(null)
+    setWorkflowPrompt('')
+    setWorkflowError('')
   }
 
   // ── Sidebar conversation history ──
@@ -991,18 +972,7 @@ export default function HomePage() {
     const store = useConversationStore.getState()
     store.setWorkflowContext(null)
     store.clear()
-    try {
-      const data = await apiPost<{ conversation: { id: string } }>('/conversations/conversations', {
-        surface: 'workspace_agent',
-        title: `新对话 ${formatTime(new Date())}`,
-      })
-      if (data.conversation?.id) {
-        store.setWorkflowContext(null, data.conversation.id)
-        void loadSidebarConversations()
-      }
-    } catch {
-      store.setWorkflowContext(null, null)
-    }
+    // 不主动创建空会话，等第一条消息发送时由后端懒创建
   }
 
   async function handleChatSend(prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface: AgentSurface = 'workspace_agent') {

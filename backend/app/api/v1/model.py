@@ -10,7 +10,7 @@ from app.api.v1.identity import (
     require_workspace_editor,
 )
 from app.db.session_factory import session_factory
-from app.libs.encryption import mask_secret
+from app.libs.encryption import is_masked_secret, mask_secret
 from app.libs.logging import get_logger
 from app.schemas.model import (
     ModelCatalogRequest,
@@ -151,13 +151,35 @@ async def test_model(
     _: WorkspaceContext = Depends(require_workspace_editor),
 ):
     logger.info("POST /model/providers/test provider=%s type=%s model=%s", body.provider_id, body.model_type, body.model)
+
+    # 当 api_key 为掩码值或空时，从数据库查询真实密钥
+    api_key = body.api_key
+    if is_masked_secret(api_key) or not api_key:
+        session = session_factory.create_session()
+        try:
+            service = ModelConfigService(session)
+            config = await service.resolve_config(
+                model_type=body.model_type,
+                workspace_id=current_workspace_id(),
+                provider_id=body.provider_id,
+                model=body.model,
+            )
+            if config and config.api_key:
+                api_key = config.api_key
+                logger.info("Resolved API key from DB for provider=%s model=%s", body.provider_id, body.model)
+            await session.commit()
+        except Exception:
+            await session.rollback()
+        finally:
+            await session.close()
+
     ok, message = await test_model_connection(
         provider_id=body.provider_id,
         model_type=body.model_type,
         base_url=body.base_url,
         is_full_url=body.is_full_url,
         model=body.model,
-        api_key=body.api_key,
+        api_key=api_key,
         temperature=body.temperature,
         max_tokens=body.max_tokens,
     )

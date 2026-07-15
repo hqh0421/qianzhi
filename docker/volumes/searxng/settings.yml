@@ -23,29 +23,27 @@ server:
   limiter: false
 
 # 引擎配置
+# use_default_settings: true 会加载默认引擎，这里只做覆盖
 engines:
-  # 禁用容易限流/超时的引擎
-  - name: brave
-    disabled: true
-  # 增加超时时间
+  # 国内可用的引擎，提高超时
   - name: bing
     disabled: false
-    timeout: 10.0
-  - name: duckduckgo
-    disabled: false
-    timeout: 10.0
-  - name: google
-    disabled: false
-    timeout: 10.0
+    timeout: 15.0
   - name: baidu
     disabled: false
-    timeout: 10.0
+    timeout: 15.0
   - name: sogou
     disabled: false
-    timeout: 10.0
+    timeout: 15.0
+  - name: duckduckgo
+    disabled: false
+    timeout: 15.0
+  # 以下引擎在国内不可用，显式禁用
+  - name: google
+    disabled: true
   - name: wikipedia
-    disabled: false
-    timeout: 10.0
+    disabled: true
   - name: wikidata
-    disabled: false
-    timeout: 10.0
+    disabled: true
+  - name: brave
+    disabled: true
