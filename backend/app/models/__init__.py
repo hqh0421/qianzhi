@@ -1,5 +1,5 @@
 from app.models.agent_runtime_state import AgentRuntimeState
-from app.models.identity import AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember
+from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.dynamic_tool import DynamicTool
 from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment, KnowledgeProcessRule, KnowledgeQuery
@@ -14,6 +14,7 @@ from app.models.workflow_run import WorkflowRun, WorkflowStepRun
 __all__ = [
     "AgentRuntimeState",
     "AuthSession",
+    "AuditLog",
     "PasswordResetToken",
     "Conversation",
     "ConversationMessage",

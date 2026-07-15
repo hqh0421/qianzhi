@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.service import FileService
@@ -17,12 +17,16 @@ logger = get_logger("file_system.tools.file_append")
 class _FileAppendInput(BaseModel):
     file_id: str = Field(description="目标文件 ID")
     content: str = Field(description="要追加的文本内容")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 async def _file_append_executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     """向现有文件追加文本内容，自动重新上传并更新数据库记录。"""
     file_id = payload.get("file_id", "")
     content = payload.get("content", "")
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
     if not content:
@@ -31,12 +35,12 @@ async def _file_append_executor(payload: dict[str, Any], session=None) -> AgentT
     try:
         # 1. 获取文件记录
         file_service = FileService(session)
-        file_record = await file_service.get_file(file_id)
+        file_record = await file_service.get_file(file_id, workspace_id)
         if not file_record:
             return AgentToolExecutionResult(ok=False, summary="文件不存在")
 
         # 2. 下载已有内容
-        existing_bytes = await file_service.get_file_content(file_id)
+        existing_bytes = await file_service.get_file_content(file_id, workspace_id)
 
         # 3. 追加新内容
         append_bytes = content.encode("utf-8")

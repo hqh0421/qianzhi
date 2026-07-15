@@ -12,7 +12,71 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.identity import AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember, WorkspaceRole
+from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember, WorkspaceRole
+
+
+ROLE_CAPABILITIES: dict[str, set[str]] = {
+    WorkspaceRole.OWNER.value: {
+        "workspace.settings.manage",
+        "workspace.member.manage",
+        "workspace.owner.transfer",
+        "integration.manage",
+        "credential.manage",
+        "workflow.create",
+        "workflow.edit",
+        "workflow.run",
+        "workflow.delete",
+        "knowledge.read",
+        "knowledge.edit",
+        "knowledge.delete",
+        "knowledge.retrieve",
+        "file.read",
+        "file.write",
+        "file.delete",
+        "audit.read",
+    },
+    WorkspaceRole.ADMIN.value: {
+        "workspace.member.manage",
+        "integration.manage",
+        "credential.manage",
+        "workflow.create",
+        "workflow.edit",
+        "workflow.run",
+        "workflow.delete",
+        "knowledge.read",
+        "knowledge.edit",
+        "knowledge.delete",
+        "knowledge.retrieve",
+        "file.read",
+        "file.write",
+        "file.delete",
+        "audit.read",
+    },
+    WorkspaceRole.EDITOR.value: {
+        "workflow.create",
+        "workflow.edit",
+        "workflow.run",
+        "knowledge.read",
+        "knowledge.edit",
+        "knowledge.retrieve",
+        "file.read",
+        "file.write",
+    },
+    WorkspaceRole.MEMBER.value: {
+        "workflow.run",
+        "knowledge.read",
+        "knowledge.retrieve",
+        "file.read",
+        "file.write",
+    },
+    WorkspaceRole.VIEWER.value: {
+        "knowledge.read",
+        "knowledge.retrieve",
+        "file.read",
+    },
+}
+
+ALL_CAPABILITIES = sorted({item for values in ROLE_CAPABILITIES.values() for item in values})
 
 
 def _password_hash(password: str, salt: bytes | None = None) -> str:
@@ -49,6 +113,37 @@ def user_response(user: User) -> dict:
 async def list_workspaces(session: AsyncSession, user_id: str) -> list[dict]:
     rows = (await session.execute(select(Workspace, WorkspaceMember.role).join(WorkspaceMember).where(WorkspaceMember.user_id == user_id).order_by(Workspace.created_at))).all()
     return [{"id": item.id, "name": item.name, "slug": item.slug, "role": role} for item, role in rows]
+
+
+def capabilities_for_role(role: str) -> dict[str, bool]:
+    allowed = ROLE_CAPABILITIES.get(role, set())
+    return {capability: capability in allowed for capability in ALL_CAPABILITIES}
+
+
+def has_capability(role: str, capability: str) -> bool:
+    return capability in ROLE_CAPABILITIES.get(role, set())
+
+
+async def append_audit_log(
+    session: AsyncSession,
+    *,
+    workspace_id: str | None,
+    actor_id: str | None,
+    action: str,
+    resource_type: str,
+    resource_id: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    session.add(
+        AuditLog(
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            metadata_=metadata or {},
+        )
+    )
 
 
 async def register(session: AsyncSession, *, email: str, password: str, name: str, workspace_name: str) -> tuple[User, Workspace]:
@@ -107,7 +202,7 @@ async def create_password_reset(session: AsyncSession, email: str) -> tuple[User
     return user, token
 
 
-async def reset_password(session: AsyncSession, token: str, new_password: str) -> None:
+async def reset_password(session: AsyncSession, token: str, new_password: str) -> User:
     row = await session.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == _token_hash(token), PasswordResetToken.used_at.is_(None), PasswordResetToken.expires_at > datetime.now(UTC)))
     user = await session.get(User, row.user_id) if row else None
     if not row or not user:
@@ -115,6 +210,7 @@ async def reset_password(session: AsyncSession, token: str, new_password: str) -
     user.password_hash = _password_hash(new_password)
     row.used_at = datetime.now(UTC)
     await revoke_other_sessions(session, user.id, "")
+    return user
 
 
 def send_password_reset_email(email: str, token: str) -> None:
@@ -195,7 +291,7 @@ async def require_member(session: AsyncSession, user_id: str, workspace_id: str,
     member = await session.scalar(select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user_id))
     if not member:
         raise HTTPException(status_code=403, detail="无权访问该工作区")
-    rank = {"owner": 3, "admin": 2, "editor": 1, "member": 0}
+    rank = {"owner": 4, "admin": 3, "editor": 2, "member": 1, "viewer": 0}
     if min_role and rank[member.role] < rank[min_role]:
         raise HTTPException(status_code=403, detail="当前角色无此权限")
     return member

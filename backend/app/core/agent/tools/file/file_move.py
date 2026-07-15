@@ -16,6 +16,7 @@ logger = get_logger("file_system.tools.file_move")
 class _InputModel(BaseModel):
     file_id: str = Field(description="目标文件 ID")
     folder_id: str | None = Field(default=None, description="目标文件夹 ID（None 表示移动到根目录）")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -23,13 +24,14 @@ class _InputModel(BaseModel):
 async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     file_id = payload.get("file_id", "").strip()
     folder_id = payload.get("folder_id")
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
 
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
 
     try:
         service = FileService(session)
-        record = await service.move_file(file_id, folder_id)
+        record = await service.move_file(file_id, folder_id, workspace_id)
         return AgentToolExecutionResult(
             ok=True,
             summary="文件已移动",

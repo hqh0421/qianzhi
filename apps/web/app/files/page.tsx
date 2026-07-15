@@ -21,6 +21,7 @@ import {
   Save,
 } from 'lucide-react'
 import { formatDate } from '@/lib/datetime'
+import { csrfHeaders } from '@/lib/api'
 import './page.css'
 
 interface FileItem {
@@ -152,7 +153,7 @@ export default function FilesPage() {
       const params = new URLSearchParams()
       if (currentFolderId) params.set('folder_id', currentFolderId)
       const url = `/api/v1/files/workspace/upload${params.toString() ? '?' + params.toString() : ''}`
-      const res = await fetch(url, { method: 'POST', body: formData })
+      const res = await fetch(url, { method: 'POST', headers: csrfHeaders(), body: formData })
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: '上传失败' }))
         alert(err.detail || '上传失败')
@@ -173,7 +174,7 @@ export default function FilesPage() {
     try {
       const res = await fetch('/api/v1/files/workspace/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
         body: JSON.stringify({ name, content: '', folder_id: currentFolderId }),
       })
       if (!res.ok) {
@@ -193,7 +194,7 @@ export default function FilesPage() {
     try {
       const res = await fetch('/api/v1/files/workspace/folder', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
         body: JSON.stringify({ name, folder_id: currentFolderId }),
       })
       if (!res.ok) {
@@ -210,7 +211,7 @@ export default function FilesPage() {
   async function handleDelete(id: string, name: string) {
     if (!confirm(`确定要删除「${name}」吗？`)) return
     try {
-      const res = await fetch(`/api/v1/files/workspace/${id}`, { method: 'DELETE' })
+      const res = await fetch(`/api/v1/files/workspace/${id}`, { method: 'DELETE', headers: csrfHeaders() })
       if (!res.ok) {
         alert('删除失败')
         return
@@ -267,7 +268,7 @@ export default function FilesPage() {
     try {
       const res = await fetch(`/api/v1/files/workspace/${editorFileId}/content`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
         body: JSON.stringify({ content: editorContent }),
       })
       if (!res.ok) throw new Error('保存失败')

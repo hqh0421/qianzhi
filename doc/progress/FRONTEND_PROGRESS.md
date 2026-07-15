@@ -1,6 +1,6 @@
 # 千智前端开发进度台账
 
-更新时间：2026-07-07
+更新时间：2026-07-15
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
 
@@ -32,9 +32,30 @@
 | 12. AI 回复渲染 | P0 | 已完成 | 90% |
 | 13. 文件系统 | P1 | 已完成 | 60% |
 | 14. 数据表系统 | P1 | 未完成 | 0% |
-| 15. 集成插件中心 | P1 | 部分完成 | 40% |
+| 15. 集成插件中心 | P1 | 部分完成 | 55% |
+| 16. 用户认证与工作区管理 | P0 | 部分完成 | 87% |
 
 ---
+
+## 2026-07-15 用户认证、品牌与工作区 UI 同步
+
+### 已落地
+
+- **登录/注册入口**：`apps/web/app/login/page.tsx` 已提供登录、注册切换、品牌化登录页和未登录入口；`forgot-password`、`reset-password`、`account/security` 页面已接入密码找回、重置和修改密码流程。
+- **路由守卫**：`apps/web/middleware.ts` 在无会话 Cookie 时将受保护页面重定向到 `/login?next=...`；`components/auth/auth-boundary.tsx` 在客户端二次校验真实会话，避免仅靠 Cookie 存在误判。
+- **会话续期**：`apps/web/lib/auth-session.ts` / API 客户端已支持 401 后 refresh token 轮换并重试原请求；登录、退出和超时收尾会清理本地工作区状态。
+- **CSRF 请求头**：`apps/web/lib/api.ts` 会从 `qianzhi_csrf_token` Cookie 读取 token，并在非 GET 请求中自动带上 `X-CSRF-Token`。
+- **文件写请求保护**：文件库、对话附件、资源面板和节点文件上传使用统一 CSRF 请求头，配合后端 editor 权限校验。
+- **工作区与成员管理**：`apps/web/app/settings/workspace/page.tsx` 已提供工作区切换、创建、成员列表、角色变更、移除、Owner 转移、邀请创建/撤销等主链路；`apps/web/app/invitations/accept/page.tsx` 已接入邀请接受页。
+- **能力与审计展示**：工作区设置页已消费 capability API，按后端能力展示成员管理、Owner 转移和安全审计；账号安全页已提供设备会话列表和撤销入口。
+- **品牌资源**：登录页和工作台侧边栏已改用 `apps/web/public/brand/qianzhi-qiyuan-mark.png`，公司名统一为“千智启源 / Qianzhi Qiyuan”。
+- **流式请求基线**：主页面 Agent、工作流 Copilot 和工作流运行仍坚持浏览器直连 FastAPI，避免 Next.js Route Handler / rewrite 造成 SSE 缓冲。
+
+### 当前不足
+
+- 工作区管理和成员管理 UI 已可用，但仍需继续打磨空状态、错误态、加载态、移动端和批量操作体验。
+- 设备会话列表已形成基础视图，但仍缺 IP、User-Agent、当前设备标识和异常登录提示。
+- 前端认证链路缺少 Playwright/E2E 覆盖，尤其是 refresh 续期、邀请接受、密码重置和未登录重定向。
 
 ## 2026-07-07 对话流式 + 体验优化
 
@@ -466,12 +487,12 @@
 | :--- | :--- | :--- | :--- |
 | FP-12 | Agent 页面 | 部分完成 | 有静态原型，需数据库化 |
 | FP-13 | 插件配置页 | 部分完成 | 有节点外观，需专属配置表单 |
-| FP-14 | 用户认证 | 未完成 | 登录/注册 + 多租户隔离 |
+| FP-14 | 用户认证 | 部分完成 | 登录/注册、HttpOnly Cookie、refresh、忘记/重置/修改密码、路由守卫、工作区/成员/邀请主链路已接入；设备会话页、CSRF、E2E 和权限矩阵体验待补 |
 | FP-15 | UI 组件库 | 未完成 | Button/Input/Select/Dropdown 统一组件 |
 | FP-16 | SSE 流式输出 | 部分完成 | 运行状态实时推送已实现（block:started/completed/error），Copilot 生成流与新对话 Agent Chat Stream 都已支持 step/activity/subagent/chunk；后续仍可补 provider token 级流和更细粒度 trace |
 | FP-17 | 文件夹管理 | 未完成 | 工作流组织层级 |
 | FP-18 | 搜索面板 | 未完成 | Cmd+K 全局搜索 |
-| FP-27 | 文件系统 | 未完成 | 文件上传组件 + 文件管理页面 + UserFile 对象在节点间传递 + 文件工具配置面板 |
+| FP-27 | 文件系统 | 部分完成 | 文件上传组件、文件管理页面和工作区文件工具已接入；对象存储授权测试、下载隔离和更多文件工具配置体验待补 |
 | FP-28 | 数据表系统 | 未完成 | 数据表管理页面 + 类 Spreadsheet 表格视图 + 表操作节点配置 + 过滤条件构建器 + 导入导出 UI + 工作流组配置 |
 
 ---

@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, Database, FileText, FolderGit2, Logs, MessageSquare, Table, X } from 'lucide-react'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import type { AgentResourceRef } from '@/hooks/use-agent-chat'
+import { csrfHeaders } from '@/lib/api'
 
 interface ResourcePaletteProps {
   open: boolean
@@ -133,6 +134,7 @@ export function ResourcePalette({
               try {
                 const response = await fetch('/api/v1/files/upload-attachment', {
                   method: 'POST',
+                  headers: csrfHeaders(),
                   body: formData,
                 })
                 if (response.ok) {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef } from 'react'
+import { csrfHeaders } from '@/lib/api'
 
 export function FileValueField({
   value,
@@ -20,7 +21,7 @@ export function FileValueField({
 
     const formData = new FormData()
     formData.append('file', file)
-    fetch('/api/v1/files/upload', { method: 'POST', body: formData })
+    fetch('/api/v1/files/upload', { method: 'POST', headers: csrfHeaders(), body: formData })
       .then((res) => {
         if (!res.ok) throw new Error('上传失败')
         return res.json()

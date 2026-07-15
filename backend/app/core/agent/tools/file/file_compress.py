@@ -40,7 +40,7 @@ async def _file_compress_executor(payload: dict[str, Any], session=None) -> Agen
         archive_name += ".zip"
 
     try:
-        workspace_id = payload.get("workspace_id", "")
+        workspace_id = payload.get("workspace_id") or payload.get("workspaceId") or ""
 
         file_service = FileService(session)
 
@@ -48,12 +48,12 @@ async def _file_compress_executor(payload: dict[str, Any], session=None) -> Agen
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             for fid in file_ids:
-                file_record = await file_service.get_file(fid)
+                file_record = await file_service.get_file(fid, workspace_id)
                 if not file_record:
                     logger.warning("压缩时跳过不存在的文件: %s", fid)
                     continue
 
-                file_bytes = await file_service.get_file_content(fid)
+                file_bytes = await file_service.get_file_content(fid, workspace_id)
                 zf.writestr(file_record.name, file_bytes)
 
         zip_bytes = zip_buffer.getvalue()

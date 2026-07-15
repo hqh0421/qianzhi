@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.service import FileService
@@ -17,11 +17,15 @@ logger = get_logger("file_system.tools.file_manage_sharing")
 class _FileManageSharingInput(BaseModel):
     file_id: str = Field(description="文件 ID")
     expires_hours: int = Field(default=24, description="链接有效期（小时），默认为 24 小时")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 async def _file_manage_sharing_executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     """为文件生成带有效期的分享链接（presigned URL）。"""
     file_id = payload.get("file_id", "")
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
 
@@ -32,7 +36,7 @@ async def _file_manage_sharing_executor(payload: dict[str, Any], session=None) -
     try:
         # 1. 获取文件记录
         file_service = FileService(session)
-        file_record = await file_service.get_file(file_id)
+        file_record = await file_service.get_file(file_id, workspace_id)
         if not file_record:
             return AgentToolExecutionResult(ok=False, summary="文件不存在")
 

@@ -16,6 +16,7 @@ logger = get_logger("file_system.tools.file_rename")
 class _InputModel(BaseModel):
     file_id: str = Field(description="目标文件 ID")
     new_name: str = Field(description="新文件名")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -23,6 +24,7 @@ class _InputModel(BaseModel):
 async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     file_id = payload.get("file_id", "").strip()
     new_name = payload.get("new_name", "").strip()
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
 
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
@@ -31,7 +33,7 @@ async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecution
 
     try:
         service = FileService(session)
-        record = await service.rename_file(file_id, new_name)
+        record = await service.rename_file(file_id, new_name, workspace_id)
         return AgentToolExecutionResult(
             ok=True,
             summary=f"文件已重命名为 {record.name}",

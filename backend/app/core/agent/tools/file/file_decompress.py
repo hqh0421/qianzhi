@@ -33,16 +33,16 @@ async def _file_decompress_executor(payload: dict[str, Any], session=None) -> Ag
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
 
     try:
-        workspace_id = payload.get("workspace_id", "")
+        workspace_id = payload.get("workspace_id") or payload.get("workspaceId") or ""
 
         # 1. 获取文件记录
         file_service = FileService(session)
-        zip_record = await file_service.get_file(file_id)
+        zip_record = await file_service.get_file(file_id, workspace_id)
         if not zip_record:
             return AgentToolExecutionResult(ok=False, summary="文件不存在")
 
         # 2. 下载 zip 内容
-        zip_bytes = await file_service.get_file_content(file_id)
+        zip_bytes = await file_service.get_file_content(file_id, workspace_id)
 
         # 3. 解压所有文件
         storage = FileStorageService()

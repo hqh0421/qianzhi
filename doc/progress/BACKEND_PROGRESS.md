@@ -1,6 +1,6 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-12
+更新时间：2026-07-15
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
@@ -37,15 +37,26 @@
 | 7. 节点运行时与 NodeRegistry | P0 | 部分完成 | 45% |
 | 8. Copilot 工作流生成 | P0 | 部分完成 | 60% |
 | 9. Agent 能力 | P0 | 已完成 | 80% |
-| 10. 插件与工具集成 | P1 | 未完成 | 10% |
-| 11. 认证、租户与权限 | P1 | 未完成 | 0% |
-| 12. 异步任务与高可用执行 | P0/P1 | 未完成 | 10% |
+| 10. 插件与工具集成 | P1 | 部分完成 | 45% |
+| 11. 认证、租户与权限 | P0 | 部分完成 | 86% |
+| 12. 异步任务与高可用执行 | P0/P1 | 部分完成 | 25% |
 | 13. 运维、迁移与可观测 | P1 | 部分完成 | 35% |
 | 14. API 契约与错误结构 | P0 | 部分完成 | 40% |
 | 15. 多轮任务会话 | P0 | 部分完成 | 55% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
 | 17. 文件系统 | P1 | 已完成 | 80% |
 | 18. 数据表系统 | P1 | 未完成 | 0% |
+
+### 2026-07-15 用户、工作区与运行上下文同步
+
+- **认证主链路**：`backend/app/api/v1/identity.py` 已接入注册、登录、退出、refresh token 轮换、忘记/重置/修改密码、会话撤销和 Cookie/Bearer 兼容鉴权；`backend/app/services/identity_service.py` 负责 token hash、会话生命周期和邮件扩展点。
+- **工作区与成员生命周期**：后端已提供工作区列表/创建/切换、成员列表、角色修改、移除、Owner 转移，以及邀请创建、接受和撤销；成员移除时会撤销对应用户会话。
+- **业务 API 工作区上下文**：Agent、会话、工作流、知识库、模型、文件、Skill/MCP 主链路已逐步接入 `current_workspace_context` / `current_workspace_id`，动态工具注册和运行时会按工作区加载。
+- **Celery 上下文进展**：知识库索引任务已显式传递并复核 `workspace_id`，任务内查询知识库、文档、规则、模型配置和分段时按工作区过滤；仍缺完整的后台任务授权矩阵和回归测试。
+- **CSRF 与 capability**：Cookie 会话写请求已接入双提交 CSRF token；固定角色 capability API 已提供，前端可据此隐藏无权限入口。
+- **审计日志基线**：新增 `audit_logs` 表与迁移，成员、邀请、密码、会话和工作区关键动作已写入结构化审计，可由 owner/admin 查询。
+- **文件隔离收口**：工作区文件上传、创建、更新、移动、重命名、删除已要求 editor 级权限和 CSRF；FileService 的更新、重命名、移动、删除、下载和临时下载均支持 workspace_id 过滤；Agent 文件工具 schema 保留并传递 workspaceId。
+- **仍未收口的后端 P0**：跨工作区 IDOR 自动化测试、统一 permission dependency 向全量 API 推广、MinIO 对象 key 前缀治理和预签名 URL 回归测试、审计导出/告警仍需继续补齐。
 
 ### Agent 工具明细索引
 

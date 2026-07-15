@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-  更新时间：2026-07-10（父子分段检索流程优化、检索服务集成上下文转换、修复父子分段 vector_id 错误、参考 Dify/RAGFlow 优化父子分段实现）
+  更新时间：2026-07-15（补充用户/工作区上下文对 RAG 后台索引任务的影响；父子分段与检索质量结论沿用 2026-07-10 验证结果）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -64,6 +64,13 @@
 ---
 
 ## 二、后端模块
+
+### 2026-07-15 工作区上下文与 Celery 索引隔离补充
+
+- `backend/app/tasks/knowledge_tasks.py` 的单文档和批量索引任务均显式传递 `workspace_id`。
+- 索引任务内查询 KnowledgeBase、KnowledgeDocument、KnowledgeProcessRule、DocumentSegment 和 Embedding ModelConfig 时均按 `workspace_id` 过滤，避免后台任务跨工作区读写知识库数据。
+- 该项只更新多用户隔离账面，不改变父子分段、检索召回、重排和 DeepDoc 对标百分比；这些仍需单独用 RAG 质量集验证。
+- 后续仍需补 RAG 侧 IDOR 自动化测试：A 工作区不能触发、读取、删除或回放 B 工作区文档、分段、查询日志和索引任务结果。
 
 ### RP-1：知识库数据模型 ✅ 已完成
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.service import FileService
@@ -15,17 +15,21 @@ logger = get_logger("file_system.tools.file_read")
 
 class _FileReadInput(BaseModel):
     file_id: str = Field(description="文件 ID")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 async def _file_read_executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     """读取文件元数据，返回文件的基本信息。"""
     file_id = payload.get("file_id", "")
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
 
     try:
         service = FileService(session)
-        file_record = await service.get_file(file_id)
+        file_record = await service.get_file(file_id, workspace_id)
 
         if not file_record:
             return AgentToolExecutionResult(ok=False, summary="文件不存在")

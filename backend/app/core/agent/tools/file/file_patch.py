@@ -15,6 +15,7 @@ logger = get_logger("file_system.tools.file_patch")
 
 class _InputModel(BaseModel):
     file_id: str = Field(description="目标文件 ID")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
     strategy: str = Field(description="补丁策略：search_replace 或 anchored")
     search: str | None = Field(default=None, description="search_replace 策略下要查找的文本")
     replacement: str = Field(default="", description="替换文本")
@@ -122,6 +123,7 @@ def _apply_anchored(
 async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     file_id = payload.get("file_id", "").strip()
     strategy = payload.get("strategy", "").strip()
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
 
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
@@ -132,7 +134,7 @@ async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecution
         service = FileService(session)
 
         # 1. 获取文件内容
-        content_bytes = await service.get_file_content(file_id)
+        content_bytes = await service.get_file_content(file_id, workspace_id)
         content = content_bytes.decode("utf-8")
 
         # 2. 根据策略应用补丁
@@ -157,10 +159,10 @@ async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecution
             return AgentToolExecutionResult(ok=False, summary=f"不支持的 strategy: {strategy}")
 
         # 3. 写回文件
-        await service.update_file_content(file_id, new_content)
+        await service.update_file_content(file_id, new_content, workspace_id)
 
         # 4. 获取更新后的文件信息
-        record = await service.get_file(file_id)
+        record = await service.get_file(file_id, workspace_id)
         return AgentToolExecutionResult(
             ok=True,
             summary="文件内容已更新",

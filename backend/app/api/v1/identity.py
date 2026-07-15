@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 import hashlib
+import secrets
 from contextvars import ContextVar
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Response, status
@@ -8,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.session_factory import session_factory
-from app.models.identity import AuthSession, User, Workspace, WorkspaceInvitation, WorkspaceMember
-from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceResponse
+from app.models.identity import AuditLog, AuthSession, User, Workspace, WorkspaceInvitation, WorkspaceMember
+from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuditLogResponse, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceCapabilitiesResponse, WorkspaceResponse
 from app.services import identity_service
 
 router = APIRouter()
@@ -17,6 +18,7 @@ _workspace_id: ContextVar[str] = ContextVar("workspace_id", default="default")
 ACCESS_COOKIE = "qianzhi_access_token"
 REFRESH_COOKIE = "qianzhi_refresh_token"
 WORKSPACE_COOKIE = "qianzhi_workspace_id"
+CSRF_COOKIE = "qianzhi_csrf_token"
 
 
 def _cookie_secure() -> bool:
@@ -52,12 +54,22 @@ def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None =
         samesite="lax",
         path="/",
     )
+    response.set_cookie(
+        CSRF_COOKIE,
+        secrets.token_urlsafe(32),
+        max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
+        httponly=False,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
 
 
 def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(ACCESS_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
     response.delete_cookie(REFRESH_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
     response.delete_cookie(WORKSPACE_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
+    response.delete_cookie(CSRF_COOKIE, secure=_cookie_secure(), samesite="lax", path="/")
 
 
 def _access_token(authorization: str | None, cookie_token: str | None) -> str:
@@ -91,6 +103,19 @@ async def get_session():
         yield session
     finally:
         await session.close()
+
+
+async def require_csrf_token(
+    authorization: str | None = Header(None),
+    csrf_header: str | None = Header(None, alias="X-CSRF-Token"),
+    csrf_cookie: str | None = Cookie(None, alias=CSRF_COOKIE),
+) -> None:
+    if not settings.auth_enabled:
+        return
+    if authorization and authorization.lower().startswith("bearer "):
+        return
+    if not csrf_header or not csrf_cookie or not secrets.compare_digest(csrf_header, csrf_cookie):
+        raise HTTPException(status_code=403, detail="CSRF 校验失败，请刷新页面后重试")
 
 
 async def current_user(
@@ -181,6 +206,15 @@ async def refresh(
 @router.post("/password/forgot", status_code=202)
 async def forgot_password(body: ForgotPasswordRequest, tasks: BackgroundTasks, session: AsyncSession = Depends(get_session)):
     user, token = await identity_service.create_password_reset(session, body.email)
+    if user:
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=None,
+            actor_id=user.id,
+            action="auth.password_reset_requested",
+            resource_type="user",
+            resource_id=user.id,
+        )
     await session.commit()
     if user and token:
         tasks.add_task(identity_service.send_password_reset_email, user.email, token)
@@ -190,11 +224,19 @@ async def forgot_password(body: ForgotPasswordRequest, tasks: BackgroundTasks, s
 
 @router.post("/password/reset", status_code=204)
 async def reset_password(body: ResetPasswordRequest, session: AsyncSession = Depends(get_session)):
-    await identity_service.reset_password(session, body.token, body.new_password)
+    user = await identity_service.reset_password(session, body.token, body.new_password)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=None,
+        actor_id=user.id,
+        action="auth.password_reset_completed",
+        resource_type="user",
+        resource_id=user.id,
+    )
     await session.commit()
 
 
-@router.post("/logout", status_code=204)
+@router.post("/logout", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def logout(
     response: Response,
     authorization: str | None = Header(None),
@@ -215,7 +257,7 @@ async def me(user: User = Depends(current_user)):
     return identity_service.user_response(user)
 
 
-@router.patch("/me/password", status_code=204)
+@router.patch("/me/password", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def change_password(
     body: ChangePasswordRequest,
     authorization: str | None = Header(None),
@@ -228,6 +270,14 @@ async def change_password(
     user.password_hash = identity_service._password_hash(body.new_password)
     current_token = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else (access_cookie or "")
     await identity_service.revoke_other_sessions(session, user.id, current_token)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=None,
+        actor_id=user.id,
+        action="auth.password_changed",
+        resource_type="user",
+        resource_id=user.id,
+    )
     await session.commit()
 
 
@@ -237,12 +287,20 @@ async def list_sessions(user: User = Depends(current_user), session: AsyncSessio
     return {"sessions": [{"id": row.id, "expiresAt": row.expires_at, "revokedAt": row.revoked_at, "createdAt": row.created_at} for row in rows]}
 
 
-@router.delete("/sessions/{session_id}", status_code=204)
+@router.delete("/sessions/{session_id}", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def revoke_session(session_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     row = await session.get(AuthSession, session_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="会话不存在")
     row.revoked_at = datetime.now(UTC)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=None,
+        actor_id=user.id,
+        action="auth.session_revoked",
+        resource_type="auth_session",
+        resource_id=row.id,
+    )
     await session.commit()
 
 
@@ -251,7 +309,7 @@ async def workspaces(user: User = Depends(current_user), session: AsyncSession =
     return await identity_service.list_workspaces(session, user.id)
 
 
-@router.post("/switch-workspace", response_model=WorkspaceResponse)
+@router.post("/switch-workspace", response_model=WorkspaceResponse, dependencies=[Depends(require_csrf_token)])
 async def switch_workspace(workspace_id: str, response: Response, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     member = await identity_service.require_member(session, user.id, workspace_id)
     workspace = await session.get(Workspace, workspace_id)
@@ -266,17 +324,76 @@ async def switch_workspace(workspace_id: str, response: Response, user: User = D
         samesite="lax",
         path="/",
     )
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace.id,
+        actor_id=user.id,
+        action="workspace.switched",
+        resource_type="workspace",
+        resource_id=workspace.id,
+    )
+    await session.commit()
     return {"id": workspace.id, "name": workspace.name, "slug": workspace.slug, "role": member.role}
 
 
-@router.post("/workspaces", response_model=WorkspaceResponse, status_code=201)
+@router.post("/workspaces", response_model=WorkspaceResponse, status_code=201, dependencies=[Depends(require_csrf_token)])
 async def create_workspace(body: CreateWorkspaceRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     workspace = Workspace(name=body.name.strip(), slug=await identity_service.unique_slug(session, body.name))
     session.add(workspace)
     await session.flush()
     session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace.id,
+        actor_id=user.id,
+        action="workspace.created",
+        resource_type="workspace",
+        resource_id=workspace.id,
+        metadata={"name": workspace.name},
+    )
     await session.commit()
     return {"id": workspace.id, "name": workspace.name, "slug": workspace.slug, "role": "owner"}
+
+
+@router.get("/workspaces/{workspace_id}/capabilities", response_model=WorkspaceCapabilitiesResponse)
+async def workspace_capabilities(workspace_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    member = await identity_service.require_member(session, user.id, workspace_id)
+    return {
+        "workspace_id": workspace_id,
+        "role": member.role,
+        "capabilities": identity_service.capabilities_for_role(member.role),
+    }
+
+
+@router.get("/workspaces/{workspace_id}/audit-logs")
+async def list_audit_logs(workspace_id: str, limit: int = 50, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    member = await identity_service.require_member(session, user.id, workspace_id, "admin")
+    if not identity_service.has_capability(member.role, "audit.read"):
+        raise HTTPException(status_code=403, detail="当前角色无权查看审计日志")
+    safe_limit = max(1, min(limit, 200))
+    rows = (
+        await session.execute(
+            select(AuditLog)
+            .where(AuditLog.workspace_id == workspace_id)
+            .order_by(AuditLog.created_at.desc())
+            .limit(safe_limit)
+        )
+    ).scalars().all()
+    return {
+        "logs": [
+            AuditLogResponse(
+                id=row.id,
+                workspace_id=row.workspace_id,
+                actor_id=row.actor_id,
+                action=row.action,
+                resource_type=row.resource_type,
+                resource_id=row.resource_id,
+                metadata=row.metadata_ or {},
+                created_at=row.created_at,
+            )
+            for row in rows
+        ]
+    }
 
 
 @router.get("/workspaces/{workspace_id}/members")
@@ -286,7 +403,7 @@ async def list_members(workspace_id: str, user: User = Depends(current_user), se
     return {"members": [{**identity_service.user_response(member), "role": role} for member, role in rows]}
 
 
-@router.post("/workspaces/{workspace_id}/members", status_code=201)
+@router.post("/workspaces/{workspace_id}/members", status_code=201, dependencies=[Depends(require_csrf_token)])
 async def add_member(workspace_id: str, body: AddWorkspaceMemberRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id, "admin")
     member_user = await session.scalar(select(User).where(User.email == body.email.lower().strip()))
@@ -296,11 +413,20 @@ async def add_member(workspace_id: str, body: AddWorkspaceMemberRequest, user: U
         raise HTTPException(status_code=409, detail="用户已在该工作区")
     row = WorkspaceMember(workspace_id=workspace_id, user_id=member_user.id, role=body.role)
     session.add(row)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.member.added",
+        resource_type="workspace_member",
+        resource_id=member_user.id,
+        metadata={"role": body.role},
+    )
     await session.commit()
     return {**identity_service.user_response(member_user), "role": row.role}
 
 
-@router.patch("/workspaces/{workspace_id}/members/{member_id}")
+@router.patch("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf_token)])
 async def update_member(workspace_id: str, member_id: str, body: UpdateWorkspaceMemberRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id, "admin")
     member = await session.get(WorkspaceMember, member_id)
@@ -308,12 +434,22 @@ async def update_member(workspace_id: str, member_id: str, body: UpdateWorkspace
         raise HTTPException(status_code=404, detail="成员不存在")
     if member.role == "owner":
         raise HTTPException(status_code=403, detail="不能修改工作区所有者")
+    old_role = member.role
     member.role = body.role
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.member.role_changed",
+        resource_type="workspace_member",
+        resource_id=member.id,
+        metadata={"from": old_role, "to": body.role, "targetUserId": member.user_id},
+    )
     await session.commit()
     return {"id": member.id, "role": member.role}
 
 
-@router.delete("/workspaces/{workspace_id}/members/{member_id}", status_code=204)
+@router.delete("/workspaces/{workspace_id}/members/{member_id}", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def remove_member(workspace_id: str, member_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id, "admin")
     member = await session.get(WorkspaceMember, member_id)
@@ -321,12 +457,22 @@ async def remove_member(workspace_id: str, member_id: str, user: User = Depends(
         raise HTTPException(status_code=404, detail="成员不存在")
     if member.role == "owner":
         raise HTTPException(status_code=403, detail="不能移除工作区所有者")
+    target_user_id = member.user_id
     await identity_service.revoke_all_sessions(session, member.user_id)
     await session.delete(member)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.member.removed",
+        resource_type="workspace_member",
+        resource_id=member_id,
+        metadata={"targetUserId": target_user_id},
+    )
     await session.commit()
 
 
-@router.post("/workspaces/{workspace_id}/members/{member_id}/transfer-owner", status_code=204)
+@router.post("/workspaces/{workspace_id}/members/{member_id}/transfer-owner", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def transfer_workspace_owner(workspace_id: str, member_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     """Transfer ownership atomically; only the current owner can perform it."""
     actor = await identity_service.require_member(session, user.id, workspace_id, "owner")
@@ -339,6 +485,15 @@ async def transfer_workspace_owner(workspace_id: str, member_id: str, user: User
         raise HTTPException(status_code=400, detail="不能将所有权转移给自己")
     actor.role = "admin"
     target.role = "owner"
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.owner.transferred",
+        resource_type="workspace_member",
+        resource_id=target.id,
+        metadata={"fromMemberId": actor.id, "toMemberId": target.id, "toUserId": target.user_id},
+    )
     await session.commit()
 
 
@@ -349,7 +504,7 @@ async def list_invitations(workspace_id: str, user: User = Depends(current_user)
     return {"invitations": [{"id": row.id, "email": row.email, "role": row.role, "expiresAt": row.expires_at, "acceptedAt": row.accepted_at, "revokedAt": row.revoked_at} for row in rows]}
 
 
-@router.post("/workspaces/{workspace_id}/invitations", status_code=201)
+@router.post("/workspaces/{workspace_id}/invitations", status_code=201, dependencies=[Depends(require_csrf_token)])
 async def create_invitation(workspace_id: str, body: CreateInvitationRequest, tasks: BackgroundTasks, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id, "admin")
     import secrets
@@ -357,6 +512,16 @@ async def create_invitation(workspace_id: str, body: CreateInvitationRequest, ta
     token = secrets.token_urlsafe(48)
     invitation = WorkspaceInvitation(workspace_id=workspace_id, email=body.email.lower().strip(), role=body.role, token_hash=hashlib.sha256(token.encode()).hexdigest(), invited_by=user.id, expires_at=datetime.now(UTC) + timedelta(days=settings.auth_invitation_days))
     session.add(invitation)
+    await session.flush()
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.invitation.created",
+        resource_type="workspace_invitation",
+        resource_id=invitation.id,
+        metadata={"email": invitation.email, "role": invitation.role},
+    )
     await session.commit()
     workspace = await session.get(Workspace, workspace_id)
     tasks.add_task(identity_service.send_workspace_invitation_email, invitation.email, workspace.name if workspace else "千智启源工作区", token)
@@ -364,7 +529,7 @@ async def create_invitation(workspace_id: str, body: CreateInvitationRequest, ta
     return {"id": invitation.id, "token": token, "email": invitation.email, "role": invitation.role, "expiresAt": invitation.expires_at}
 
 
-@router.post("/invitations/accept", status_code=204)
+@router.post("/invitations/accept", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def accept_invitation(body: AcceptInvitationRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     invitation = await session.scalar(select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == hashlib.sha256(body.token.encode()).hexdigest(), WorkspaceInvitation.accepted_at.is_(None), WorkspaceInvitation.revoked_at.is_(None), WorkspaceInvitation.expires_at > datetime.now(UTC)))
     if not invitation or invitation.email != user.email.lower():
@@ -372,14 +537,32 @@ async def accept_invitation(body: AcceptInvitationRequest, user: User = Depends(
     if not await session.scalar(select(WorkspaceMember.id).where(WorkspaceMember.workspace_id == invitation.workspace_id, WorkspaceMember.user_id == user.id)):
         session.add(WorkspaceMember(workspace_id=invitation.workspace_id, user_id=user.id, role=invitation.role))
     invitation.accepted_at = datetime.now(UTC)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=invitation.workspace_id,
+        actor_id=user.id,
+        action="workspace.invitation.accepted",
+        resource_type="workspace_invitation",
+        resource_id=invitation.id,
+        metadata={"role": invitation.role},
+    )
     await session.commit()
 
 
-@router.delete("/workspaces/{workspace_id}/invitations/{invitation_id}", status_code=204)
+@router.delete("/workspaces/{workspace_id}/invitations/{invitation_id}", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def revoke_invitation(workspace_id: str, invitation_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id, "admin")
     invitation = await session.get(WorkspaceInvitation, invitation_id)
     if not invitation or invitation.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="邀请不存在")
     invitation.revoked_at = datetime.now(UTC)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.invitation.revoked",
+        resource_type="workspace_invitation",
+        resource_id=invitation.id,
+        metadata={"email": invitation.email},
+    )
     await session.commit()

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.services.object_storage_service import ObjectStorageService
-from app.api.v1.identity import current_workspace_context, current_workspace_id
+from app.api.v1.identity import current_workspace_context, current_workspace_id, require_csrf_token, require_workspace_editor
 
 logger = get_logger("api.file")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -27,7 +27,7 @@ TEMP_PREFIX = "temp/"
 CHAT_ATTACHMENT_PREFIX = "chat_attachments/"
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(require_csrf_token)])
 async def upload_file(file: UploadFile = File(...)):
     """上传临时文件到 MinIO，返回文件引用信息。"""
     if not file.filename:
@@ -63,7 +63,7 @@ async def upload_file(file: UploadFile = File(...)):
     }
 
 
-@router.post("/upload-attachment")
+@router.post("/upload-attachment", dependencies=[Depends(require_csrf_token)])
 async def upload_attachment(file: UploadFile = File(...)):
     """上传对话附件到 MinIO（持久化存储，不自动清理）。
 
@@ -104,7 +104,7 @@ async def upload_attachment(file: UploadFile = File(...)):
     }
 
 
-@router.delete("/temp")
+@router.delete("/temp", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def cleanup_temp_files():
     """清理所有临时上传文件（工作流执行完后调用）。"""
     try:
@@ -151,7 +151,7 @@ class FolderCreateBody(BaseModel):
     folder_id: str | None = None
 
 
-@router.post("/workspace/upload")
+@router.post("/workspace/upload", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_upload(
     file: UploadFile = File(...),
     folder_id: str | None = Query(None),
@@ -248,7 +248,7 @@ async def workspace_get_file_content(file_id: str):
             f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
-            content = await svc.get_file_content(f)
+            content = (await svc.get_file_content(f)).decode("utf-8")
             return {"id": f.id, "name": f.name, "content": content, "mime_type": f.mime_type}
     except HTTPException:
         raise
@@ -261,7 +261,7 @@ class FileContentUpdateBody(BaseModel):
     content: str
 
 
-@router.put("/workspace/{file_id}/content")
+@router.put("/workspace/{file_id}/content", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_update_file_content(file_id: str, body: FileContentUpdateBody):
     """更新文件文本内容（覆盖写入 MinIO）。"""
     try:
@@ -271,7 +271,7 @@ async def workspace_update_file_content(file_id: str, body: FileContentUpdateBod
             svc = FileService(session)
             if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
                 raise ValueError("文件不存在")
-            await svc.update_file_content(file_id, body.content)
+            await svc.update_file_content(file_id, body.content, DEFAULT_WORKSPACE_ID())
             await session.commit()
             return {"success": True}
     except ValueError as e:
@@ -281,7 +281,7 @@ async def workspace_update_file_content(file_id: str, body: FileContentUpdateBod
         raise HTTPException(status_code=500, detail="更新文件内容失败")
 
 
-@router.patch("/workspace/{file_id}/rename")
+@router.patch("/workspace/{file_id}/rename", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_rename_file(file_id: str, body: FileRenameBody):
     """重命名文件。"""
     try:
@@ -291,7 +291,7 @@ async def workspace_rename_file(file_id: str, body: FileRenameBody):
             svc = FileService(session)
             if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
                 raise HTTPException(status_code=404, detail="文件不存在")
-            f = await svc.rename_file(file_id, body.name)
+            f = await svc.rename_file(file_id, body.name, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
             await session.commit()
@@ -303,7 +303,7 @@ async def workspace_rename_file(file_id: str, body: FileRenameBody):
         raise HTTPException(status_code=500, detail="重命名失败")
 
 
-@router.patch("/workspace/{file_id}/move")
+@router.patch("/workspace/{file_id}/move", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_move_file(file_id: str, body: FileMoveBody):
     """移动文件到指定文件夹。"""
     try:
@@ -313,7 +313,7 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
             svc = FileService(session)
             if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
                 raise HTTPException(status_code=404, detail="文件不存在")
-            f = await svc.move_file(file_id, body.folder_id)
+            f = await svc.move_file(file_id, body.folder_id, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
             await session.commit()
@@ -325,7 +325,7 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
         raise HTTPException(status_code=500, detail="移动失败")
 
 
-@router.delete("/workspace/{file_id}")
+@router.delete("/workspace/{file_id}", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_delete_file(file_id: str):
     """永久删除文件（DB + MinIO）。"""
     try:
@@ -335,7 +335,7 @@ async def workspace_delete_file(file_id: str):
             svc = FileService(session)
             if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
                 raise ValueError("文件不存在")
-            await svc.permanent_delete_file(file_id)
+            await svc.permanent_delete_file(file_id, DEFAULT_WORKSPACE_ID())
             await session.commit()
             return {"success": True}
     except ValueError as e:
@@ -345,7 +345,7 @@ async def workspace_delete_file(file_id: str):
         raise HTTPException(status_code=500, detail="删除失败")
 
 
-@router.post("/workspace/create")
+@router.post("/workspace/create", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_create_file(body: FileCreateBody):
     """创建新文件（文本内容）。"""
     try:
@@ -367,7 +367,7 @@ async def workspace_create_file(body: FileCreateBody):
         raise HTTPException(status_code=500, detail="创建文件失败")
 
 
-@router.post("/workspace/folder")
+@router.post("/workspace/folder", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def workspace_create_folder(body: FolderCreateBody):
     """创建文件夹。"""
     try:

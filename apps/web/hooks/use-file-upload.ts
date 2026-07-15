@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { csrfHeaders } from '@/lib/api'
 
 export interface UploadedFile {
   id: string
@@ -29,6 +30,7 @@ export function useFileUpload() {
 
       const response = await fetch('/api/v1/files/upload-attachment', {
         method: 'POST',
+        headers: csrfHeaders(),
         body: formData,
       })
 

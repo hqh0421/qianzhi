@@ -16,6 +16,7 @@ logger = get_logger("file_system.tools.file_delete")
 class _InputModel(BaseModel):
     file_id: str = Field(description="目标文件 ID")
     permanent: bool = Field(default=False, description="是否永久删除（True 永久删除，False 软删除）")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="工作区 ID")
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -23,19 +24,20 @@ class _InputModel(BaseModel):
 async def _executor(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
     file_id = payload.get("file_id", "").strip()
     permanent = payload.get("permanent", False)
+    workspace_id = payload.get("workspace_id") or payload.get("workspaceId")
 
     if not file_id:
         return AgentToolExecutionResult(ok=False, summary="缺少 file_id 参数")
 
     try:
         service = FileService(session)
-        record = await service.get_file(file_id)
+        record = await service.get_file(file_id, workspace_id)
         file_name = record.name if record else ""
 
         if permanent:
-            await service.permanent_delete_file(file_id)
+            await service.permanent_delete_file(file_id, workspace_id)
         else:
-            await service.delete_file(file_id)
+            await service.delete_file(file_id, workspace_id)
 
         action = "永久删除" if permanent else "删除"
         return AgentToolExecutionResult(

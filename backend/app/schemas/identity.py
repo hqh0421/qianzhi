@@ -26,11 +26,11 @@ class CreateWorkspaceRequest(BaseModel):
 
 class AddWorkspaceMemberRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
-    role: str = Field(default="member", pattern="^(admin|editor|member)$")
+    role: str = Field(default="member", pattern="^(admin|editor|member|viewer)$")
 
 
 class UpdateWorkspaceMemberRequest(BaseModel):
-    role: str = Field(pattern="^(admin|editor|member)$")
+    role: str = Field(pattern="^(admin|editor|member|viewer)$")
 
 
 class RefreshTokenRequest(BaseModel):
@@ -48,7 +48,7 @@ class ResetPasswordRequest(BaseModel):
 
 class CreateInvitationRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
-    role: str = Field(default="member", pattern="^(admin|editor|member)$")
+    role: str = Field(default="member", pattern="^(admin|editor|member|viewer)$")
 
 
 class AcceptInvitationRequest(BaseModel):
@@ -68,6 +68,23 @@ class WorkspaceResponse(BaseModel):
     name: str
     slug: str
     role: str
+
+
+class WorkspaceCapabilitiesResponse(BaseModel):
+    workspace_id: str
+    role: str
+    capabilities: dict[str, bool]
+
+
+class AuditLogResponse(BaseModel):
+    id: str
+    workspace_id: str | None = None
+    actor_id: str | None = None
+    action: str
+    resource_type: str
+    resource_id: str | None = None
+    metadata: dict = Field(default_factory=dict)
+    created_at: datetime
 
 
 class AuthResponse(BaseModel):

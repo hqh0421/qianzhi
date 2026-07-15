@@ -189,19 +189,9 @@ class FileService:
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_file_content(self, record: WorkspaceFile) -> str:
-        """读取文件文本内容。"""
-        if not record.key:
-            return ""
-        try:
-            data = await self._storage.download_file(record.key)
-            return data.decode("utf-8")
-        except Exception:
-            return ""
-
-    async def update_file_content(self, file_id: str, content: str) -> None:
+    async def update_file_content(self, file_id: str, content: str, workspace_id: str | None = None) -> None:
         """覆盖写入文件文本内容。"""
-        record = await self.get_file(file_id)
+        record = await self.get_file(file_id, workspace_id)
         if not record:
             raise ValueError("文件不存在")
 
@@ -222,12 +212,12 @@ class FileService:
         await self._session.flush()
         logger.info("Updated file content: id=%s size=%d", file_id, len(data))
 
-    async def rename_file(self, file_id: str, new_name: str) -> WorkspaceFile:
+    async def rename_file(self, file_id: str, new_name: str, workspace_id: str | None = None) -> WorkspaceFile:
         """重命名文件。
 
         同时更新存储 key 以匹配新文件名。
         """
-        record = await self.get_file(file_id)
+        record = await self.get_file(file_id, workspace_id)
         if not record:
             raise ValueError("文件不存在")
 
@@ -251,11 +241,13 @@ class FileService:
         logger.info("Renamed file: id=%s new_name=%s", file_id, new_name)
         return record
 
-    async def move_file(self, file_id: str, folder_id: str | None) -> WorkspaceFile:
+    async def move_file(self, file_id: str, folder_id: str | None, workspace_id: str | None = None) -> WorkspaceFile:
         """移动文件到目标文件夹。"""
-        record = await self.get_file(file_id)
+        record = await self.get_file(file_id, workspace_id)
         if not record:
             raise ValueError("文件不存在")
+        if folder_id and not await self.get_file(folder_id, workspace_id):
+            raise ValueError("目标文件夹不存在")
 
         record.folder_id = folder_id
         await self._session.flush()
@@ -263,12 +255,9 @@ class FileService:
         logger.info("Moved file: id=%s folder_id=%s", file_id, folder_id)
         return record
 
-    async def delete_file(self, file_id: str) -> None:
+    async def delete_file(self, file_id: str, workspace_id: str | None = None) -> None:
         """软删除文件（设置 deleted_at）。"""
-        result = await self._session.execute(
-            select(WorkspaceFile).where(WorkspaceFile.id == file_id)
-        )
-        record = result.scalar_one_or_none()
+        record = await self.get_file(file_id, workspace_id)
         if not record:
             raise ValueError("文件不存在")
 
@@ -277,12 +266,9 @@ class FileService:
 
         logger.info("Soft deleted file: id=%s", file_id)
 
-    async def permanent_delete_file(self, file_id: str) -> None:
+    async def permanent_delete_file(self, file_id: str, workspace_id: str | None = None) -> None:
         """永久删除文件（从数据库和存储中彻底移除）。"""
-        result = await self._session.execute(
-            select(WorkspaceFile).where(WorkspaceFile.id == file_id)
-        )
-        record = result.scalar_one_or_none()
+        record = await self.get_file(file_id, workspace_id)
         if not record:
             raise ValueError("文件不存在")
 
@@ -369,9 +355,9 @@ class FileService:
             "created_at": record.created_at.isoformat() if record.created_at else None,
         }
 
-    async def get_file_content(self, file_id: str) -> bytes:
-        """从存储下载文件内容。"""
-        record = await self.get_file(file_id)
+    async def get_file_content(self, file: WorkspaceFile | str, workspace_id: str | None = None) -> bytes:
+        """从存储下载文件内容。传 file_id 时必须带 workspace_id 才能形成租户隔离。"""
+        record = file if isinstance(file, WorkspaceFile) else await self.get_file(file, workspace_id)
         if not record:
             raise ValueError("文件不存在")
         if not record.key:
@@ -379,13 +365,13 @@ class FileService:
 
         return await self._storage.download_file(record.key)
 
-    async def download_as_temp(self, file_id: str) -> str:
+    async def download_as_temp(self, file_id: str, workspace_id: str | None = None) -> str:
         """下载文件到临时路径（供解析器使用）。
 
         Returns:
             临时文件的路径
         """
-        record = await self.get_file(file_id)
+        record = await self.get_file(file_id, workspace_id)
         if not record:
             raise ValueError("文件不存在")
         if not record.key:

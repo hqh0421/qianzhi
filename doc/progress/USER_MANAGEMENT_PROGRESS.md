@@ -1,6 +1,6 @@
 # 用户管理开发进度台账
 
-更新时间：2026-07-14
+更新时间：2026-07-15
 
 产品方案：[`doc/prd/USER_MANAGEMENT.md`](../prd/USER_MANAGEMENT.md)
 
@@ -10,7 +10,7 @@
 
 ## 一、当前结论
 
-用户管理已经从“方案阶段”进入“ToC 基线可测试”阶段。注册、登录、Cookie 持久化、自动刷新、路由守卫、退出、密码找回、工作区、成员和邀请主链已经具备；2026-07-14 已完成注册和登录人工验证，并用真实 HTTP Cookie 会话验证匿名重定向、Cookie 签发、会话刷新、工作台访问和退出清理。
+用户管理已经从“方案阶段”进入“ToC 基线可测试”阶段。注册、登录、Cookie 持久化、自动刷新、路由守卫、退出、密码找回、工作区、成员和邀请主链已经具备；2026-07-14 已完成注册和登录人工验证，并用真实 HTTP Cookie 会话验证匿名重定向、Cookie 签发、会话刷新、工作台访问和退出清理。2026-07-15 对照当前代码确认，后端身份 API、Next Middleware、AuthBoundary、工作区/成员管理页和邀请接受页均已落地；本轮继续补齐 Cookie CSRF 双提交校验、固定角色 capability API 和安全审计基线。
 
 当前仍不能标记为企业生产就绪，原因是跨工作区 IDOR、CSRF、后台任务和对象存储授权、审计日志、登录风控及企业身份能力尚未全部完成。
 
@@ -21,13 +21,13 @@
 | UM-1 | 账号与工作区数据模型 | 已完成基线 | 95% | users、workspaces、members、sessions、reset token、invitation 表及初始化/迁移已完成；审计表待补 |
 | UM-2 | 注册、登录与会话 | 已完成基线 | 90% | 注册、登录、退出、refresh 轮换、密码重置、会话撤销可用；限流和设备元数据待补 |
 | UM-3 | Cookie 与路由守卫 | 已完成基线 | 95% | HttpOnly Cookie、Next Middleware、AuthBoundary、登录页反向守卫、超时收尾已完成 |
-| UM-4 | 认证上下文与 API 保护 | 部分完成 | 80% | CurrentUser/WorkspaceContext 已接核心 API 与 SSE；仍需全量路由审计和自动化测试 |
-| UM-5 | 业务资源工作区隔离 | 部分完成 | 85% | 工作流、知识库、文件、模型、会话、MCP/Skill 主链已接入；Celery、MinIO 和 IDOR 门禁待补 |
+| UM-4 | 认证上下文与 API 保护 | 部分完成 | 82% | CurrentUser/WorkspaceContext 已接核心 API、Agent、会话、动态工具和 SSE；仍需全量路由审计和自动化测试 |
+| UM-5 | 业务资源工作区隔离 | 部分完成 | 90% | 工作流、知识库、文件、模型、会话、MCP/Skill、知识库 Celery 主链已接入；FileService 与 Agent 文件工具已按 workspace_id 收紧；MinIO 预签名回放测试和全量 IDOR 矩阵待补 |
 | UM-6 | 工作区管理 | 已完成基线 | 90% | 列表、创建、切换、当前工作区 Cookie、设置页可用；重命名、头像、最近使用体验待补 |
 | UM-7 | 成员与邀请 | 已完成基线 | 85% | 邀请、接受、撤销、角色变更、移除、Owner 转移已实现；审计和重发待补 |
-| UM-8 | 固定角色权限矩阵 | 部分完成 | 45% | owner/admin/editor/member 基础校验存在；统一 permission dependency 和 capability API 待补 |
-| UM-9 | 前端账号与安全中心 | 部分完成 | 75% | 登录/注册、忘记/重置/修改密码、工作区成员页、退出入口可用；设备会话页待补 |
-| UM-10 | 审计与安全运营 | 未完成 | 10% | 仅有应用日志；结构化安全审计、告警和导出待建设 |
+| UM-8 | 固定角色权限矩阵 | 部分完成 | 60% | owner/admin/editor/member/viewer 固定角色 capability API 已提供；统一 permission dependency 向更多业务 API 推广待补 |
+| UM-9 | 前端账号与安全中心 | 部分完成 | 86% | 登录/注册、忘记/重置/修改密码、未登录守卫、工作区成员页、邀请接受页、设备会话撤销、审计查看入口、退出入口可用 |
+| UM-10 | 审计与安全运营 | 部分完成 | 30% | audit_logs 表、成员/邀请/密码/会话/工作区高风险动作写入和查询接口已落地；告警、导出和更多资源事件待补 |
 | UM-11 | ToB 身份与组织 | 规划中 | 5% | Organization、OIDC/SAML、SCIM、MFA、企业域和用户组进入后续路线 |
 | UM-12 | 配额、用量与计费 | 未完成 | 0% | 依赖可信工作区归属、审计和统一用量口径 |
 
@@ -65,17 +65,33 @@
 - [x] Owner 所有权转移。
 - [x] 移除成员时撤销其会话。
 
+### 3.4 2026-07-15 代码对照补充
+
+- [x] 后端 `identity.py` 覆盖 refresh、reset password、workspace switch、member lifecycle、invitation lifecycle。
+- [x] 前端 `middleware.ts` 与 `AuthBoundary` 覆盖未登录先进入登录/注册页的主路径。
+- [x] 前端工作区设置页覆盖工作区选择、创建、成员和邀请管理主路径。
+- [x] 知识库 Celery 索引任务已携带 `workspace_id` 并按工作区过滤知识库、文档、规则、模型配置和分段。
+- [x] Cookie 写请求双提交 CSRF token 基线：服务端签发 `qianzhi_csrf_token`，前端统一 API 客户端自动带 `X-CSRF-Token`。
+- [x] 固定角色 capability API：`GET /auth/workspaces/{workspace_id}/capabilities`。
+- [x] 结构化审计基线：`audit_logs` 表、成员/邀请/密码/会话/工作区切换与创建事件写入、`GET /auth/workspaces/{workspace_id}/audit-logs` 查询。
+- [x] 前端工作区管理页消费 capability，按后端能力隐藏成员管理、Owner 转移和审计入口。
+- [x] 前端账号安全页展示登录会话，并支持撤销指定会话。
+- [x] 文件库、附件上传和节点文件上传的原生 fetch 已带 CSRF；工作区文件写接口要求 editor 级权限。
+- [x] FileService 关键读写/删除/分享路径支持 workspace_id 过滤；Agent 文件工具 schema 保留 `workspaceId` 并传入服务层。
+- [x] 新增文件隔离回归测试，覆盖 FileService workspace 参数契约和 Agent 文件工具 schema。
+- [ ] 全量 IDOR 自动化矩阵、MinIO 下载/预签名授权端到端回归、审计导出/告警仍未完成。
+
 ## 四、ToC 上线硬门禁
 
 | 门禁 | 优先级 | 状态 | 验收标准 |
 | :--- | :--- | :--- | :--- |
 | 跨工作区 IDOR | P0 | 未完成 | A 工作区无法读取、更新、删除或运行 B 工作区任何资源 |
-| Cookie CSRF | P0 | 未完成 | 所有写请求具备 CSRF token 或同等保护并有测试 |
+| Cookie CSRF | P0 | 已完成基线 | Cookie 会话写请求具备双提交 CSRF token；需继续补全端到端覆盖 |
 | 全量 API 默认保护 | P0 | 进行中 | 除公开白名单外，所有业务 API 必须认证并绑定工作区 |
 | SSE/后台任务一致授权 | P0 | 进行中 | 建连、重连、Celery 任务都携带并复核用户与工作区 |
-| MinIO 文件隔离 | P0 | 进行中 | 对象 key、下载、预签名 URL 均按工作区重新授权 |
-| 固定角色矩阵 | P0 | 进行中 | 角色动作由后端统一 permission dependency 执行 |
-| 安全审计日志 | P0 | 未完成 | 登录、成员、权限、凭据、删除事件可查询且不含敏感明文 |
+| MinIO 文件隔离 | P0 | 进行中 | 工作区文件下载已先按当前工作区查资源再签 URL，FileService/Agent 文件工具按 workspace_id 过滤；对象 key 前缀治理和预签名回归测试待补 |
+| 固定角色矩阵 | P0 | 进行中 | capability API 与前端消费已落地；角色动作仍需逐步迁入统一 permission dependency |
+| 安全审计日志 | P0 | 已完成基线 | 高风险身份/成员/邀请/工作区事件可查询且不含 token/密码明文；更多资源事件待接入 |
 | 登录风控 | P1 | 未完成 | 邮箱/IP 限流、失败计数、设备/IP 元数据和异常告警 |
 | 邮件交付 | P1 | 待部署验收 | 重置和邀请邮件在实际 SMTP 环境可靠送达 |
 

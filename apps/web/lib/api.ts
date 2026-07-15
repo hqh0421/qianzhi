@@ -23,7 +23,19 @@ export class ApiError extends Error {
   }
 }
 
-function buildHeaders(hasBody: boolean, extra?: Record<string, string>): Headers {
+function readCookie(name: string): string {
+  if (typeof document === 'undefined') return ''
+  const prefix = `${name}=`
+  const item = document.cookie.split('; ').find((part) => part.startsWith(prefix))
+  return item ? decodeURIComponent(item.slice(prefix.length)) : ''
+}
+
+export function csrfHeaders(): Record<string, string> {
+  const token = readCookie('qianzhi_csrf_token')
+  return token ? { 'X-CSRF-Token': token } : {}
+}
+
+function buildHeaders(hasBody: boolean, extra?: Record<string, string>, method = 'GET'): Headers {
   const h = new Headers()
   if (hasBody) h.set('Content-Type', 'application/json')
   if (typeof window !== 'undefined') {
@@ -31,6 +43,10 @@ function buildHeaders(hasBody: boolean, extra?: Record<string, string>): Headers
     const workspaceId = localStorage.getItem('qianzhi_workspace_id')
     if (token) h.set('Authorization', `Bearer ${token}`)
     if (workspaceId) h.set('X-Workspace-ID', workspaceId)
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
+      const csrf = csrfHeaders()['X-CSRF-Token']
+      if (csrf) h.set('X-CSRF-Token', csrf)
+    }
   }
   if (extra) {
     for (const [k, v] of Object.entries(extra)) {
@@ -60,7 +76,7 @@ async function request<T>(
 
   let response = await fetch(url, {
     method,
-    headers: buildHeaders(hasBody, options?.headers),
+    headers: buildHeaders(hasBody, options?.headers, method),
     body: hasBody ? JSON.stringify(body) : undefined,
     signal: options?.signal,
     credentials: 'include',
@@ -72,7 +88,7 @@ async function request<T>(
     if (await refreshPromise) {
       response = await fetch(url, {
         method,
-        headers: buildHeaders(hasBody, options?.headers),
+        headers: buildHeaders(hasBody, options?.headers, method),
         body: hasBody ? JSON.stringify(body) : undefined,
         signal: options?.signal,
         credentials: 'include',
@@ -210,7 +226,7 @@ export async function apiSsePost(
   const url = publicApiUrl(path)
   const response = await fetch(url, {
     method: 'POST',
-    headers: buildHeaders(true),
+    headers: buildHeaders(true, undefined, 'POST'),
     body: JSON.stringify(body),
     signal: ac.signal,
     credentials: 'include',

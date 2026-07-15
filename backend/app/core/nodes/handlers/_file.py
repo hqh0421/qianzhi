@@ -68,7 +68,7 @@ class FileNodeHandler(BaseNodeHandler):
             # ── read: 读取元数据 ──
             if operation == "read":
                 from app.core.agent.tools.file.file_read import _file_read_executor
-                result = await _file_read_executor({"file_id": file_id}, session)
+                result = await _file_read_executor({"file_id": file_id, "workspaceId": workspace_id}, session)
                 if not result.ok:
                     return NodeExecutionResult(status="failed",
                         output=f"{node_title}：读取失败 - {result.summary}",
@@ -82,12 +82,12 @@ class FileNodeHandler(BaseNodeHandler):
             elif operation == "get_content":
                 from app.core.file_system.service import FileService
                 svc = FileService(session)
-                file_record = await svc.get_file(file_id)
+                file_record = await svc.get_file(file_id, workspace_id)
                 if not file_record:
                     return NodeExecutionResult(status="failed",
                         output=f"{node_title}：文件 {file_id} 不存在。",
                         error="File not found")
-                text_content = await svc.get_file_content(file_record)
+                text_content = (await svc.get_file_content(file_record)).decode("utf-8")
                 return NodeExecutionResult(status="succeeded",
                     output=f"{node_title}：已读取文件内容（{len(text_content)} 字符）。",
                     inputs={"fileId": file_id},
@@ -101,7 +101,7 @@ class FileNodeHandler(BaseNodeHandler):
                         error="Missing content")
                 from app.core.file_system.service import FileService
                 svc = FileService(session)
-                await svc.update_file_content(file_id, content)
+                await svc.update_file_content(file_id, content, workspace_id)
                 await session.commit()
                 return NodeExecutionResult(status="succeeded",
                     output=f"{node_title}：已覆盖写入 {len(content)} 字符。",
@@ -115,7 +115,7 @@ class FileNodeHandler(BaseNodeHandler):
                         output=f"{node_title}：未提供要追加的内容。",
                         error="Missing content")
                 from app.core.agent.tools.file.file_append import _file_append_executor
-                result = await _file_append_executor({"file_id": file_id, "content": content}, session)
+                result = await _file_append_executor({"file_id": file_id, "content": content, "workspaceId": workspace_id}, session)
                 if not result.ok:
                     return NodeExecutionResult(status="failed",
                         output=f"{node_title}：追加失败 - {result.summary}",
@@ -185,7 +185,7 @@ class FileNodeHandler(BaseNodeHandler):
             # ── sharing: 生成分享链接 ──
             elif operation == "sharing":
                 from app.core.agent.tools.file.file_manage_sharing import _file_manage_sharing_executor
-                params = {"file_id": file_id}
+                params = {"file_id": file_id, "workspaceId": workspace_id}
                 if expires_hours:
                     params["expires_hours"] = int(expires_hours)
                 result = await _file_manage_sharing_executor(params, session)
