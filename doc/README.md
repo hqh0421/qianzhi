@@ -19,8 +19,22 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [`doc/prd/v1.md`](prd/v1.md) | 千智产品 PRD — 定位、架构、功能模块、产品原则 |
+| [`doc/prd/v1/README.md`](prd/v1/README.md) | 千智 V1 产品规划总览 — 定位、模块、版本边界与里程碑 |
+| [`doc/prd/v1.md`](prd/v1.md) | V1 产品文档兼容入口 |
 | [`doc/prd/USER_MANAGEMENT.md`](prd/USER_MANAGEMENT.md) | 用户管理产品方案 — 当前 ToC 基线、上线门禁与 ToB 企业路线 |
+
+V1 分模块 PRD：
+
+| 模块 | 文档 |
+| :--- | :--- |
+| 用户与工作区 | [`01-user-workspace.md`](prd/v1/01-user-workspace.md) |
+| 统一 Agent 与会话 | [`02-agent-conversation.md`](prd/v1/02-agent-conversation.md) |
+| 工作流自动化 | [`03-workflow-automation.md`](prd/v1/03-workflow-automation.md) |
+| 知识库与 RAG | [`04-knowledge-rag.md`](prd/v1/04-knowledge-rag.md) |
+| 文件资产 | [`05-file-assets.md`](prd/v1/05-file-assets.md) |
+| 模型与配置 | [`06-model-configuration.md`](prd/v1/06-model-configuration.md) |
+| 插件与集成 | [`07-plugins-integrations.md`](prd/v1/07-plugins-integrations.md) |
+| 运行与治理 | [`08-operations-governance.md`](prd/v1/08-operations-governance.md) |
 
 ### 技术文档（按功能模块）
 
@@ -63,7 +77,7 @@
 
 ## 推荐连读
 
-- **想了解产品全貌**：`doc/prd/v1.md`
+- **想了解产品全貌**：`doc/prd/v1/README.md`
 - **想了解 Agent 核心**：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 - **想了解工作流**：`doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
 - **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
@@ -87,7 +101,7 @@ FastAPI 后端 backend/app
 
 ## 维护规则
 
-- 产品设计、PRD 更新到 `doc/prd/`。
+- 产品设计、PRD 更新到 `doc/prd/`；V1 模块文档统一维护在 `doc/prd/v1/`。
 - 技术方案、架构文档、开发规范更新到 `doc/tech/`。
 - 进度台账、测试清单、对齐记录更新到 `doc/progress/`。
 - 参考调研、竞品分析更新到 `doc/reference/`。
