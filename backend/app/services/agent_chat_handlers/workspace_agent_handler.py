@@ -7,9 +7,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
+from app.services.agent_attachment_service import parse_agent_attachments
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
     build_history_messages,
+    emit_progress,
     log_agent_turn_end,
     log_agent_turn_start,
     summarize_attachments,
@@ -50,6 +52,27 @@ async def handle_workspace_agent_chat(
     attachment_summary = summarize_attachments(request.attachments)
     resource_summary = summarize_resource_refs(request.resource_refs)
 
+    parsed_attachments: list[dict[str, Any]] = []
+    if request.attachments:
+        await emit_progress(progress_callback, {"type": "tool_started", "tool": "parse_files"})
+        parsed_attachments = await parse_agent_attachments(
+            request.attachments,
+            session=session,
+            workspace_id=branch.workspace_id,
+        )
+        parsed_ok = sum(1 for item in parsed_attachments if item.get("content"))
+        parsed_errors = [str(item.get("error")) for item in parsed_attachments if item.get("error")]
+        await emit_progress(
+            progress_callback,
+            {
+                "type": "tool_completed",
+                "tool": "parse_files",
+                "ok": parsed_ok > 0,
+                "summary": f"已读取 {parsed_ok}/{len(parsed_attachments)} 个附件",
+                "errors": parsed_errors,
+            },
+        )
+
     await session_context.repository.add_message(
         session_context.conversation,
         role="user",
@@ -58,6 +81,16 @@ async def handle_workspace_agent_chat(
             "source": "workspace_agent_chat",
             "attachments": attachment_summary,
             "resourceRefs": resource_summary,
+            "parsedFiles": [
+                {
+                    "id": item.get("id"),
+                    "name": item.get("name"),
+                    "chars": item.get("chars"),
+                    "error": item.get("error"),
+                    "truncated": item.get("truncated", False),
+                }
+                for item in parsed_attachments
+            ],
         },
     )
     history_rows = await session_context.repository.list_messages(
@@ -79,6 +112,7 @@ async def handle_workspace_agent_chat(
         request.prompt,
         attachment_summary,
         resource_summary,
+        parsed_attachments,
     )
     runtime_response = await run_workspace_agent_runtime(
         workspace_id=branch.workspace_id,
@@ -111,6 +145,8 @@ async def handle_workspace_agent_chat(
             "model": model_name,
             "attachmentCount": len(attachment_summary),
             "resourceCount": len(resource_summary),
+            "parsedAttachmentCount": len(parsed_attachments),
+            "parsedAttachmentChars": sum(int(item.get("chars") or 0) for item in parsed_attachments),
             "toolCallCount": len(runtime_response.tool_calls or []),
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
@@ -130,6 +166,16 @@ async def handle_workspace_agent_chat(
             "trace": trace,
             "attachments": attachment_summary,
             "resourceRefs": resource_summary,
+            "parsedFiles": [
+                {
+                    "id": item.get("id"),
+                    "name": item.get("name"),
+                    "chars": item.get("chars"),
+                    "error": item.get("error"),
+                    "truncated": item.get("truncated", False),
+                }
+                for item in parsed_attachments
+            ],
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
         },

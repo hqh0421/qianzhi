@@ -292,170 +292,171 @@ export default function FilesPage() {
 
   return (
     <div className="filesPage">
-      {/* Header: icon + breadcrumb + actions */}
-      <div className="filesHeader">
-        <div className="filesHeaderLeft">
-          <Link href="/" className="filesHeaderIcon">
-            <ArrowLeft size={16} />
-          </Link>
-          <div className="filesBreadcrumb">
-            <span
-              className={currentFolderId ? 'filesBreadcrumbItem' : 'filesBreadcrumbCurrent'}
-              onClick={() => handleBreadcrumbClick(-1)}
-            >
-              <Files size={14} />
-              文件库
-            </span>
-            {folderStack.map((item, i) => (
-              <span key={i} style={{ display: 'contents' }}>
-                <ChevronRight size={12} className="filesBreadcrumbSep" />
-                <span
-                  className="filesBreadcrumbItem"
-                  onClick={() => handleBreadcrumbClick(i)}
-                >
-                  {item.name}
-                </span>
-              </span>
-            ))}
-            {currentFolderId && (
-              <>
-                <ChevronRight size={12} className="filesBreadcrumbSep" />
-                <span className="filesBreadcrumbCurrent">{currentFolderName}</span>
-              </>
-            )}
+      <div className="filesShell">
+        <div className="filesTopBreadcrumb">
+          <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
+          <span>/</span>
+          <span className="current">文件库</span>
+        </div>
+
+        <div className="filesHeader">
+          <div className="filesHeaderLeft">
+            <div className="filesHeaderIcon"><Files size={20} /></div>
+            <div>
+              <h1 className="filesHeaderTitle">文件库</h1>
+              <p className="filesHeaderDesc">统一管理工作区文件和会话上传文档</p>
+            </div>
+            </div>
+          <div className="filesHeaderActions">
+            <input
+              ref={fileInputRef}
+              type="file"
+              style={{ display: 'none' }}
+              onChange={handleUpload}
+            />
+            <button className="filesChip" onClick={handleNewFile}>
+              <FilePlus size={14} />
+              新建文件
+            </button>
+            <button className="filesChip" onClick={handleNewFolder}>
+              <FolderPlus size={14} />
+              新建文件夹
+            </button>
+            <button className="filesChip filesChipPrimary" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
+              {uploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
+              上传文件
+            </button>
           </div>
         </div>
-        <div className="filesHeaderActions">
-          <input
-            ref={fileInputRef}
-            type="file"
-            style={{ display: 'none' }}
-            onChange={handleUpload}
-          />
-          <button className="filesChip" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
-            {uploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
-            上传
-          </button>
-          <button className="filesChip" onClick={handleNewFile}>
-            <FilePlus size={14} />
-            新建文件
-          </button>
-          <button className="filesChip" onClick={handleNewFolder}>
-            <FolderPlus size={14} />
-            新建文件夹
-          </button>
-        </div>
-      </div>
 
-      {/* Options bar: search */}
-      <div className="filesOptions">
-        <div className="filesSearch">
-          <Search className="filesSearchIcon" size={14} />
-          <input
-            type="text"
-            placeholder="搜索文件..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+        <div className="filesPanel">
+          <div className="filesOptions">
+            <div className="filesBreadcrumb">
+              <span
+                className={currentFolderId ? 'filesBreadcrumbItem' : 'filesBreadcrumbCurrent'}
+                onClick={() => handleBreadcrumbClick(-1)}
+              >
+                <Files size={14} />
+                全部文件
+              </span>
+              {folderStack.map((item, i) => (
+                <span key={i} style={{ display: 'contents' }}>
+                  <ChevronRight size={12} className="filesBreadcrumbSep" />
+                  <span className="filesBreadcrumbItem" onClick={() => handleBreadcrumbClick(i)}>
+                    {item.name}
+                  </span>
+                </span>
+              ))}
+              {currentFolderId && (
+                <>
+                  <ChevronRight size={12} className="filesBreadcrumbSep" />
+                  <span className="filesBreadcrumbCurrent">{currentFolderName}</span>
+                </>
+              )}
+            </div>
+            <div className="filesSearch">
+              <Search className="filesSearchIcon" size={14} />
+              <input
+                type="text"
+                placeholder="搜索文件..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
 
-      {/* Content: Grid table or empty/loading */}
-      {loading ? (
-        <div className="filesLoader">
-          <Loader2 size={24} className="spin" />
-        </div>
-      ) : displayItems.length === 0 ? (
-        <div className="filesEmpty">
-          <Files size={36} />
-          <p>{search ? '没有匹配的文件' : '这里还没有文件'}</p>
-          {!search && (
-            <div className="filesEmptyActions">
-              <button className="filesChip filesChipPrimary" onClick={() => fileInputRef.current?.click()}>
-                <Upload size={14} /> 上传文件
-              </button>
-              <button className="filesChip" onClick={handleNewFolder}>
-                <FolderPlus size={14} /> 新建文件夹
-              </button>
+          {/* Content: Grid table or empty/loading */}
+          {loading ? (
+            <div className="filesLoader">
+              <Loader2 size={24} className="spin" />
+            </div>
+          ) : displayItems.length === 0 ? (
+            <div className="filesEmpty">
+              <Files size={36} />
+              <p>{search ? '没有匹配的文件' : '这里还没有文件'}</p>
+              {!search && (
+                <div className="filesEmptyActions">
+                  <button className="filesChip filesChipPrimary" onClick={() => fileInputRef.current?.click()}>
+                    <Upload size={14} /> 上传文件
+                  </button>
+                  <button className="filesChip" onClick={handleNewFolder}>
+                    <FolderPlus size={14} /> 新建文件夹
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="filesGrid">
+              {/* Grid Header */}
+              <div className="filesGridHeader" style={{ gridTemplateColumns: GRID_TEMPLATE }}>
+                <div className="filesGridCell filesGridCellHeader">名称</div>
+                <div className="filesGridCell filesGridCellHeader">大小</div>
+                <div className="filesGridCell filesGridCellHeader">类型</div>
+                <div className="filesGridCell filesGridCellHeader">创建时间</div>
+                <div className="filesGridCell filesGridCellHeader"></div>
+              </div>
+
+              {/* Grid Rows */}
+              {displayItems.map(item => {
+                const isFolder = !item.mime_type || item.mime_type === 'folder'
+                const typeInfo = isFolder ? { label: '文件夹', color: '#f59e0b' } : getFileTypeInfo(item.mime_type, item.name)
+                return (
+                  <div
+                    key={item.id}
+                    className={`filesGridRow ${isFolder ? 'filesGridRowFolder' : ''}`}
+                    style={{ gridTemplateColumns: GRID_TEMPLATE }}
+                    onClick={isFolder ? () => handleFolderClick(item) : undefined}
+                  >
+                    <div className="filesGridCell">
+                      <div className="filesNameCell">
+                        {isFolder ? <Folder size={16} style={{ color: '#f59e0b' }} /> : getFileIcon(item.mime_type, item.name)}
+                        <span className="filesNameText">{item.name}</span>
+                        {item.metadata?.source === 'chat_attachment' && (
+                          <span className="filesSourceBadge">会话上传</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="filesGridCell filesSizeCell">
+                      {isFolder ? '--' : formatFileSize(item.size)}
+                    </div>
+                    <div className="filesGridCell">
+                      <span
+                        className="filesTypeBadge"
+                        style={{ color: typeInfo.color, background: typeInfo.color + '14' }}
+                      >
+                        {typeInfo.label}
+                      </span>
+                    </div>
+                    <div className="filesGridCell filesDateCell">
+                      {formatDate(item.created_at)}
+                    </div>
+                    <div className="filesGridCell">
+                      <div className="filesRowActions" onClick={e => e.stopPropagation()}>
+                        {!isFolder && isEditable(item.mime_type, item.name) && (
+                          <button className="filesActionBtn" onClick={() => handleOpenEditor(item)} title="编辑">
+                            <FileText size={14} />
+                          </button>
+                        )}
+                        {!isFolder && (
+                          <button className="filesActionBtn filesDeleteBtn" onClick={() => handleDelete(item.id, item.name)} title="删除">
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+
+              <div className="filesGridFooter">
+                {folders.length > 0 && `${folders.length} 个文件夹`}
+                {folders.length > 0 && regularFiles.length > 0 && '，'}
+                {regularFiles.length > 0 && `${regularFiles.length} 个文件`}
+              </div>
             </div>
           )}
         </div>
-      ) : (
-        <div className="filesGrid">
-          {/* Grid Header */}
-          <div className="filesGridHeader" style={{ gridTemplateColumns: GRID_TEMPLATE }}>
-            <div className="filesGridCell filesGridCellHeader">名称</div>
-            <div className="filesGridCell filesGridCellHeader">大小</div>
-            <div className="filesGridCell filesGridCellHeader">类型</div>
-            <div className="filesGridCell filesGridCellHeader">创建时间</div>
-            <div className="filesGridCell filesGridCellHeader"></div>
-          </div>
-
-          {/* Grid Rows */}
-          {displayItems.map(item => {
-            const isFolder = !item.mime_type || item.mime_type === 'folder'
-            const typeInfo = isFolder ? { label: '文件夹', color: '#f59e0b' } : getFileTypeInfo(item.mime_type, item.name)
-            return (
-              <div
-                key={item.id}
-                className={`filesGridRow ${isFolder ? 'filesGridRowFolder' : ''}`}
-                style={{ gridTemplateColumns: GRID_TEMPLATE }}
-                onClick={isFolder ? () => handleFolderClick(item) : undefined}
-              >
-                <div className="filesGridCell">
-                  <div className="filesNameCell">
-                    {isFolder ? <Folder size={16} style={{ color: '#f59e0b' }} /> : getFileIcon(item.mime_type, item.name)}
-                    <span className="filesNameText">{item.name}</span>
-                  </div>
-                </div>
-                <div className="filesGridCell filesSizeCell">
-                  {isFolder ? '--' : formatFileSize(item.size)}
-                </div>
-                <div className="filesGridCell">
-                  <span
-                    className="filesTypeBadge"
-                    style={{ color: typeInfo.color, background: typeInfo.color + '14' }}
-                  >
-                    {typeInfo.label}
-                  </span>
-                </div>
-                <div className="filesGridCell filesDateCell">
-                  {formatDate(item.created_at)}
-                </div>
-                <div className="filesGridCell">
-                  <div className="filesRowActions" onClick={e => e.stopPropagation()}>
-                    {!isFolder && isEditable(item.mime_type, item.name) && (
-                      <button
-                        className="filesActionBtn"
-                        onClick={() => handleOpenEditor(item)}
-                        title="编辑"
-                      >
-                        <FileText size={14} />
-                      </button>
-                    )}
-                    {!isFolder && (
-                      <button
-                        className="filesActionBtn filesDeleteBtn"
-                        onClick={() => handleDelete(item.id, item.name)}
-                        title="删除"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-
-          {/* Footer */}
-          <div className="filesGridFooter">
-            {folders.length > 0 && `${folders.length} 个文件夹`}
-            {folders.length > 0 && regularFiles.length > 0 && '，'}
-            {regularFiles.length > 0 && `${regularFiles.length} 个文件`}
-          </div>
-        </div>
-      )}
+      </div>
 
       {/* 文件编辑弹窗 */}
       {editorOpen && (

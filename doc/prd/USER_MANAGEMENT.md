@@ -1,6 +1,6 @@
 # 用户管理产品方案：ToC 基线与 ToB 演进
 
-更新时间：2026-07-14
+更新时间：2026-07-16
 状态：ToC 基线可测试，ToB 企业能力规划中
 
 ## 1. 产品定位
@@ -92,6 +92,10 @@ User 1 ──< WorkspaceMember >── 1 Workspace
 - `workspace_invitations`
 
 `default` 工作区仅用于兼容和迁移旧的单工作区数据，不应作为新用户生产请求的长期客户端回退值。
+
+当前代码口径：注册请求携带 `workspace_name`，事务内只创建一个初始工作区和一条 Owner 成员关系，不会固定创建“`default` + 新工作区”两个空间。迁移 `20260716_0013` 仅针对已有历史数据：当 `default` 下存在旧模型、知识库、工作流或文件资源时，为迁移时已有用户补充 `default` Owner 关系，以恢复旧资源可见性；迁移后新注册用户仍只有自己的初始工作区。
+
+当前工作区由请求头 `X-Workspace-ID` 优先、HttpOnly 工作区 Cookie 兜底解析。前端 localStorage 保存界面选择并写入请求头，因此资源“全部消失”排障时必须同时核对成员关系、资源 `workspace_id`、请求头、Cookie 和 localStorage。
 
 ## 4. ToC 上线前仍需完成
 

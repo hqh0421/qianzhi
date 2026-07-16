@@ -23,5 +23,5 @@ ENV PATH="/app/.venv/bin:${PATH}"
 
 EXPOSE 8000
 
-# 生产环境使用 gunicorn + uvicorn worker
-CMD ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
+# 单容器运行时先迁移再启动；Compose 部署还会用独立 migration 服务做启动门禁。
+CMD ["sh", "-c", "python -m alembic upgrade head && exec gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000"]

@@ -12,8 +12,61 @@ from app.libs.logging import get_logger
 
 logger = get_logger("service.object_storage")
 
+WORKSPACE_OBJECT_ROOT = "workspace"
 
-def build_knowledge_upload_object_name(kb_id: str, file_id: str, file_name: str) -> str:
+
+def _safe_object_segment(value: str, *, label: str) -> str:
+    segment = str(value or "").strip()
+    if not segment or segment in {".", ".."} or "/" in segment or "\\" in segment:
+        raise ValueError(f"Invalid {label}")
+    return segment
+
+
+def build_workspace_object_prefix(workspace_id: str, category: str | None = None) -> str:
+    """Return the canonical MinIO prefix for a workspace-owned asset domain."""
+    safe_workspace_id = _safe_object_segment(workspace_id, label="workspace_id")
+    prefix = f"{WORKSPACE_OBJECT_ROOT}/{safe_workspace_id}"
+    if category:
+        prefix = f"{prefix}/{_safe_object_segment(category, label='category')}"
+    return f"{prefix}/"
+
+
+def build_workspace_object_name(
+    workspace_id: str,
+    category: str,
+    object_id: str,
+    file_name: str,
+    *,
+    subfolder: str = "",
+) -> str:
+    """Build a workspace-scoped object key for current and future MinIO assets."""
+    prefix = build_workspace_object_prefix(workspace_id, category).rstrip("/")
+    if subfolder:
+        prefix = f"{prefix}/{_safe_object_segment(subfolder, label='subfolder')}"
+    safe_object_id = _safe_object_segment(object_id, label="object_id")
+    safe_name = Path(file_name or "unknown").name
+    if safe_name in {"", ".", ".."}:
+        safe_name = "unknown"
+    return f"{prefix}/{safe_object_id}_{safe_name}"
+
+
+def object_belongs_to_workspace(object_name: str, workspace_id: str) -> bool:
+    """Check the boundary before dereferencing a client-supplied object key."""
+    try:
+        return str(object_name or "").startswith(build_workspace_object_prefix(workspace_id))
+    except ValueError:
+        return False
+
+
+def build_knowledge_upload_object_name(workspace_id: str, kb_id: str, file_id: str, file_name: str) -> str:
+    safe_kb_id = _safe_object_segment(kb_id, label="knowledge_base_id")
+    return build_workspace_object_name(
+        workspace_id, "knowledge", file_id, file_name, subfolder=safe_kb_id
+    )
+
+
+def build_legacy_knowledge_upload_object_name(kb_id: str, file_id: str, file_name: str) -> str:
+    """Build the pre-workspace key used only for existing document fallback."""
     safe_name = Path(file_name or "unknown").name
     return f"knowledge_uploads/{kb_id}/{file_id}_{safe_name}"
 
@@ -60,6 +113,29 @@ class ObjectStorageService:
                 if attempt < 3:
                     await asyncio.sleep(1)
         raise last_error
+
+    async def upload_workspace_bytes(
+        self,
+        *,
+        workspace_id: str,
+        category: str,
+        object_id: str,
+        file_name: str,
+        data: bytes,
+        content_type: str | None = None,
+        subfolder: str = "",
+    ) -> str:
+        """Upload a new workspace-owned asset through the canonical key layout."""
+        object_name = build_workspace_object_name(
+            workspace_id,
+            category,
+            object_id,
+            file_name,
+            subfolder=subfolder,
+        )
+        await self.ensure_bucket()
+        await self.upload_bytes(object_name, data, content_type=content_type)
+        return object_name
 
     async def download_to_path(self, object_name: str, destination: str) -> None:
         last_error = None

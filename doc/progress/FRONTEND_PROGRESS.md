@@ -1,8 +1,15 @@
 # 千智前端开发进度台账
 
-更新时间：2026-07-15
+更新时间：2026-07-16
 参考项目：Sim（GitHub）、Dify（GitHub）
 开发基线：Next.js 15 + React + TypeScript + React Flow 11 + Zustand 5
+
+### 2026-07-16 工作区资源可见性与文件库界面
+
+- 知识库和模型配置页面已改用统一 `lib/api.ts`，请求自动携带 `X-Workspace-ID`、Cookie 和写请求 CSRF token，避免页面绕过当前工作区上下文。
+- 文件库页面已对齐知识库管理页的浅灰背景、居中内容区、标题区、主次按钮和白色卡片面板。
+- 主页面会话上传返回正式 `file_*` 资产，文件库列表显示“会话上传”来源标签。
+- 登录后前端保留仍有效的 localStorage 工作区选择；服务端 Cookie 可能指向列表第一项，实际资源请求以统一客户端发送的 `X-Workspace-ID` 为优先上下文。
 
 ## 状态说明
 
@@ -126,7 +133,7 @@
 - **Agent Chat Stream 反馈稳定**：`LiveGenerationMessage` 折叠态改为固定高度单行展示，长详情省略；展开态只展示最近 8 条 activity，避免流式事件导致消息气泡高度持续跳变。
 - **自动滚动抖动修复**：`chat-view.tsx` 与 `copilot-panel.tsx` 不再因为每条 `generationActivities` 更新就触发滚动；现在只在消息数量或生成状态变化时滚动，减少上下抽动。
 - **activity 去重与截断**：`stores/conversation.ts` 对同一 `kind/title/stepId` 的 heartbeat/info/analysis 进行合并更新，活动历史保留最近 18 条，避免长任务期间 activity 列表无限增长。
-- **主页面/工作流助手会话隔离**：`useConversationStore` 新增 `contextKey` 与前端内存快照缓存，`workspace:default` 与 `workflow:{workflowId}` 分别保存/恢复 messages、conversationId 和生成状态，避免主页面对话和工作流助手历史串台。
+- **工作区/主页面/工作流助手会话隔离**：`useConversationStore` 以 `workspace:{workspaceId}:chat` 与 `workspace:{workspaceId}:workflow:{workflowId}` 分别保存/恢复 messages、conversationId 和生成状态，避免跨工作区以及主页面与工作流助手历史串台。
 - **上下文切换触发修正**：`app/page.tsx` 在切换到主聊天时显式切到 workspace context；切换到工作流时切到 workflow context；工作流历史加载 effect 仅在 `activeModule === 'workflow'` 时触发。
 
 ### 当前判断
@@ -201,7 +208,7 @@
   - `apps/web/hooks/use-file-upload.ts`
   - `apps/web/components/workspace/resource-palette.tsx`
 - 已新增并接入 workspace 历史会话组件：`conversation-history.tsx`
-- 新对话页会主动创建 `workspace_agent` conversation，消息落库后可在历史会话中回放
+- 新对话页采用懒创建：首条用户消息发送时解析或创建 `workspace_agent` conversation；空白新对话不落库，消息落库后可在历史会话中回放
 - 用户消息先入队、助手消息流式更新，前端展示顺序已按消息序列修正
 - 前端日期展示统一通过 `apps/web/lib/datetime.ts` 使用 `Asia/Shanghai`
 - 日志页已拆分为 run list / overview / trace 等子模块

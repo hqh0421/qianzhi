@@ -236,14 +236,23 @@ async def upload_document(
 
     file_id = str(uuid.uuid4())[:8]
     file_name = file.filename or "unknown"
-    object_name = build_knowledge_upload_object_name(kb_id, file_id, file_name)
+    workspace_id = DEFAULT_WORKSPACE_ID()
+    object_name = build_knowledge_upload_object_name(workspace_id, kb_id, file_id, file_name)
     file_bytes = await file.read()
 
     try:
-        await storage_service.upload_bytes(object_name, file_bytes, file.content_type)
+        object_name = await storage_service.upload_workspace_bytes(
+            workspace_id=workspace_id,
+            category="knowledge",
+            object_id=file_id,
+            file_name=file_name,
+            data=file_bytes,
+            content_type=file.content_type,
+            subfolder=kb_id,
+        )
         doc = await service.upload_document(
             kb_id,
-            DEFAULT_WORKSPACE_ID(),
+            workspace_id,
             file_name=file_name,
             file_id=file_id,
             object_name=object_name,

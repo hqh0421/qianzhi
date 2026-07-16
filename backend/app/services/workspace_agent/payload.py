@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.agent_attachment_service import format_agent_attachment_context
 from app.services.agent_profiles.super_agent_profile import (
     build_default_super_agent_system_prompt,
     build_default_super_agent_user_message,
@@ -26,8 +27,21 @@ def build_workspace_agent_user_message(
     prompt: str,
     attachments: list[dict[str, Any]],
     resource_refs: list[dict[str, Any]],
+    parsed_attachments: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    return build_default_super_agent_user_message(prompt, attachments, resource_refs)
+    message, metadata = build_default_super_agent_user_message(prompt, attachments, resource_refs)
+    attachment_context = format_agent_attachment_context(parsed_attachments or [])
+    if attachment_context:
+        message = f"{message}\n\n{attachment_context}"
+    parsed_items = parsed_attachments or []
+    metadata.update(
+        {
+            "parsedAttachmentCount": len(parsed_items),
+            "parsedAttachmentChars": sum(int(item.get("chars") or 0) for item in parsed_items),
+            "attachmentContextLen": len(attachment_context),
+        }
+    )
+    return message, metadata
 
 
 def build_workspace_agent_mock_response(

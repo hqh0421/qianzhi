@@ -10,7 +10,6 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
 
 from app.config import settings
 from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
@@ -34,41 +33,9 @@ async def lifespan(app: FastAPI):
     session_factory.configure()
     logger.info("Session factory initialized")
 
-    # 开发阶段自动确保 ORM 表存在；正式迁移后改为 Alembic 管理。
-    from app.db.session_factory import get_engine
-    from app.models import (
-        ModelConfig, Workflow, WorkflowEdge, WorkflowNode,
-        WorkflowCheckpoint, AgentRuntimeState, WorkspaceSkill, WorkspaceMcpServer, WorkspaceMcpTool, User, Workspace, WorkspaceMember, AuthSession, PasswordResetToken, WorkspaceInvitation,
-    )  # noqa: F401
-    from app.models.knowledge import KnowledgeBase, KnowledgeDocument, DocumentSegment, KnowledgeProcessRule, KnowledgeQuery  # noqa: F401
-    from app.models.base import Base
-
-    async with get_engine().begin() as conn:
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        await conn.run_sync(Base.metadata.create_all)
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS model_type VARCHAR(50) NOT NULL DEFAULT 'llm'"))
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS name VARCHAR(200) NOT NULL DEFAULT ''"))
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS is_full_url BOOLEAN NOT NULL DEFAULT false"))
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS is_default BOOLEAN NOT NULL DEFAULT false"))
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000"))
-        await conn.execute(text("ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false"))
-        await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT true"))
-        await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS outputs JSONB NOT NULL DEFAULT '{}'::jsonb"))
-        await conn.execute(text("ALTER TABLE workflow_nodes ADD COLUMN IF NOT EXISTS data JSONB NOT NULL DEFAULT '{}'::jsonb"))
-        await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS source_handle VARCHAR(100)"))
-        await conn.execute(text("ALTER TABLE workflow_edges ADD COLUMN IF NOT EXISTS target_handle VARCHAR(100)"))
-        await conn.execute(text("ALTER TABLE knowledge_documents ADD COLUMN IF NOT EXISTS path VARCHAR(1000) NOT NULL DEFAULT ''"))
-        # 兼容已存在的 document_segments 表；create_all 不会为旧表新增列。
-        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS content_type VARCHAR(32) NOT NULL DEFAULT 'text'"))
-        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk'"))
-        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT ''"))
-        await conn.execute(text("ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0"))
-        await conn.execute(text("ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id)"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled)"))
-        await conn.execute(text("CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type)"))
-    logger.info("Database tables ensured")
+    # 数据库结构由 Alembic 独占管理。开发脚本和生产容器会在 API 启动前
+    # 执行 `python -m alembic upgrade head`，应用进程不再隐式改表。
+    logger.info("Database schema managed by Alembic")
 
     storage_service = ObjectStorageService()
     for attempt in range(1, 4):

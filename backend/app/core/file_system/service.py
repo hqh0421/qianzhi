@@ -12,8 +12,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.file_system.schemas import (
-    FileListResponse,
     FileListItem,
+    FileListResponse,
 )
 from app.core.file_system.storage import FileStorageService
 from app.libs.logging import get_logger
@@ -35,12 +35,15 @@ class FileService:
     def _extract_subfolder(key: str, workspace_id: str, file_id: str) -> str:
         """从 MinIO key 中提取子目录名。
 
-        key 格式：workspace/{workspace_id}/{subfolder}/{file_id}_{name}
+        新 key 格式：workspace/{workspace_id}/files/{subfolder}/{file_id}_{name}
+        旧 key 格式：workspace/{workspace_id}/{subfolder}/{file_id}_{name}
         返回 subfolder（可能为空字符串）。
         """
-        prefix = f"workspace/{workspace_id}/"
+        current_prefix = f"workspace/{workspace_id}/files/"
+        legacy_prefix = f"workspace/{workspace_id}/"
+        prefix = current_prefix if key and key.startswith(current_prefix) else legacy_prefix
         if key and key.startswith(prefix):
-            remainder = key[len(prefix):]  # {subfolder}/{file_id}_{name} or {file_id}_{name}
+            remainder = key[len(prefix):]
             parts = remainder.split("/", 1)
             if len(parts) == 2 and parts[0]:
                 return parts[0]
@@ -54,6 +57,8 @@ class FileService:
         mime_type: str = "application/octet-stream",
         folder_id: str | None = None,
         created_by: str | None = None,
+        context: str = "workspace",
+        metadata: dict | None = None,
         file: "UploadFile | None" = None,
     ) -> dict:
         """上传文件到工作区。
@@ -82,7 +87,14 @@ class FileService:
                 subfolder = Path(folder_record.name).name
 
         # 上传到存储
-        key = await self._storage.upload_file(workspace_id, file_id, filename, file_content, mime_type, subfolder=subfolder)
+        key = await self._storage.upload_file(
+            workspace_id,
+            file_id,
+            filename,
+            file_content,
+            mime_type,
+            subfolder=subfolder,
+        )
 
         # 创建数据库记录
         record = WorkspaceFile(
@@ -94,6 +106,8 @@ class FileService:
             size=len(file_content),
             folder_id=folder_id,
             created_by=created_by,
+            context=context,
+            meta=metadata or {},
         )
         self._session.add(record)
         await self._session.flush()

@@ -412,9 +412,10 @@ async def _stream_workflow_events(
         # try:
         #     from app.services.object_storage_service import ObjectStorageService
         #     storage = ObjectStorageService()
-        #     from app.api.v1.file import TEMP_PREFIX
+        #     from app.services.object_storage_service import build_workspace_object_prefix
         #     objects = await asyncio.to_thread(
-        #         storage.client.list_objects, storage.bucket, prefix=TEMP_PREFIX,
+        #         storage.client.list_objects, storage.bucket,
+        #         prefix=build_workspace_object_prefix(workspace_id, "temp"),
         #     )
         #     for obj in objects:
         #         await storage.delete_object(obj.object_name)

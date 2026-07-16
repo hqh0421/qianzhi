@@ -6,12 +6,11 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent.tools.file.parser import parse_file
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentCitation
+from app.services.agent_attachment_service import parse_agent_attachments
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
-    build_history_messages,
     complete_text_turn,
     emit_progress,
     log_agent_turn_end,
@@ -21,7 +20,6 @@ from app.services.agent_chat_handlers.common import (
 )
 from app.services.agent_session_service import resolve_agent_session
 from app.services.conversation_title_service import auto_title_after_first_turn
-from app.services.object_storage_service import ObjectStorageService
 
 FILE_HISTORY_LIMIT = 12
 
@@ -71,7 +69,11 @@ async def handle_file_agent_chat(
         "toolCalls": ["parse_files"],
     })
     await emit_progress(progress_callback, {"type": "tool_started", "tool": "parse_files"})
-    parsed_files = await _parse_attachments(request.attachments)
+    parsed_files = await parse_agent_attachments(
+        request.attachments,
+        session=session,
+        workspace_id=branch.workspace_id,
+    )
     await emit_progress(progress_callback, {
         "type": "tool_completed",
         "tool": "parse_files",
@@ -176,34 +178,6 @@ def _build_file_citations(parsed_files: list[dict[str, Any]]) -> list[AgentCitat
     return citations
 
 
-async def _parse_attachments(attachments: list[Any]) -> list[dict[str, Any]]:
-    storage = ObjectStorageService()
-    results: list[dict[str, Any]] = []
-    for attachment in attachments[:3]:
-        payload = attachment.model_dump(by_alias=True) if hasattr(attachment, "model_dump") else attachment
-        url = str(payload.get("url") or "").strip()
-        if not url:
-            continue
-        filename = str(payload.get("name") or "file")
-        if not storage.is_minio_url(url):
-            continue
-        object_name = storage.extract_object_name_from_url(url)
-        if not object_name:
-            continue
-        buffer, _ = await storage.download_bytes(object_name)
-        result = await parse_file(buffer, filename=filename, mime_type=str(payload.get("contentType") or ""))
-        results.append(
-            {
-                "name": filename,
-                "chars": len(result.content or ""),
-                "error": result.error,
-                "metadata": result.metadata,
-                "content": (result.content or "")[:4000],
-            }
-        )
-    return results
-
-
 def _build_file_messages(history_messages, prompt: str, parsed_files: list[dict[str, Any]]) -> list[dict[str, str]]:
     system = (
         "你是千智文件助手。\n"
@@ -214,7 +188,10 @@ def _build_file_messages(history_messages, prompt: str, parsed_files: list[dict[
     file_blocks = []
     for item in parsed_files:
         file_blocks.append(
-            f"文件: {item['name']}\n字符数: {item['chars']}\n错误: {item.get('error') or '无'}\n内容:\n{item['content']}"
+            f"文件: {item['name']}\n"
+            f"字符数: {item['chars']}\n"
+            f"错误: {item.get('error') or '无'}\n"
+            f"内容:\n{item['content']}"
         )
     user_content = prompt.strip() + "\n\n" + "\n\n".join(file_blocks)
     messages: list[dict[str, str]] = [{"role": "system", "content": system}]

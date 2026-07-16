@@ -2,6 +2,8 @@
 
 `doc/` 是千智项目文档的统一入口，按功能模块和文档类型组织。
 
+代码事实校准入口：[`doc/CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md)。当产品规划、历史进度和技术文档表述冲突时，以当前代码、数据库迁移、测试和该基线为准。
+
 ## 目录结构
 
 | 目录 | 用途 |
@@ -10,6 +12,15 @@
 | `doc/tech/` | 技术选型、架构设计、实现方案、开发规范 |
 | `doc/progress/` | 项目进度台账、测试清单、门禁对齐记录 |
 | `doc/reference/` | 外部参考项目、竞品调研、行业分析 |
+
+## 文档事实层级
+
+1. 当前代码、迁移和测试。
+2. [`CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md) 的跨模块事实摘要。
+3. `doc/tech/` 当前实现说明。
+4. `doc/progress/` 顶部状态总览；旧日期章节作为历史记录保留。
+5. `doc/prd/` 产品目标与范围。
+6. `doc/reference/` 外部调研，不代表已经实现。
 
 ---
 
@@ -45,13 +56,13 @@ V1 分模块 PRD：
 | 工作流工具 | [`doc/tech/NODE_ELEMENTS.md`](tech/NODE_ELEMENTS.md) | 能力来源、核心节点 + 动态工具生态 |
 | 节点开发 | [`doc/tech/NODE_DEV_STANDARDS.md`](tech/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |
 | 知识库 / RAG | [`doc/tech/RAG_TECH_IMPLEMENTATION.md`](tech/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
-| 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 存储、14 个 Agent 文件工具、API |
+| 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 工作区/资产域隔离、14 个 Agent 文件工具、API |
 | 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
 | 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
 | 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
 | 用户管理 | [`doc/tech/USER_MANAGEMENT_REFERENCE.md`](tech/USER_MANAGEMENT_REFERENCE.md) | Dify/Sim/RAGFlow 参考、Cookie 会话、工作区隔离与权限架构 |
 | 技术栈 | [`doc/tech/TECH_STACK_SELECTION.md`](tech/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
-| 后端架构 | [`doc/tech/backend-architecture.md`](tech/backend-architecture.md) | 后端架构文档（⚠️ 部分过时） |
+| 后端架构 | [`doc/tech/backend-architecture.md`](tech/backend-architecture.md) | 当前后端分层、API、数据模型与基础设施 |
 | SSE 传输规范 | [`doc/tech/SSE_TRANSPORT.md`](tech/SSE_TRANSPORT.md) | 流式接口必须浏览器直连 FastAPI，禁止经过 Next 代理 |
 
 ### 进度台账
@@ -62,6 +73,7 @@ V1 分模块 PRD：
 | [`doc/progress/BACKEND_PROGRESS.md`](progress/BACKEND_PROGRESS.md) | 后端开发进度 — 模块详情、工具索引、技术债务 |
 | [`doc/progress/FRONTEND_PROGRESS.md`](progress/FRONTEND_PROGRESS.md) | 前端开发进度 — 组件清单、Store 清单、体验优化 |
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
+| [`doc/progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md`](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 超级智能体附件问答优化 — 日志基线、主流对标、P0/P1/P2 开发与验收清单 |
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
 | [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流门禁对齐 — Sim 对齐、lint/DAG 校验 |
 | [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |

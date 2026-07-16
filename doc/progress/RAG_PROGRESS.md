@@ -1,10 +1,12 @@
 # 千智 RAG 开发进度台账
 
-  更新时间：2026-07-15（补充用户/工作区上下文对 RAG 后台索引任务的影响；父子分段与检索质量结论沿用 2026-07-10 验证结果）
+更新时间：2026-07-16（完成代码事实同步；父子分段与检索质量结论沿用 2026-07-10 验证结果）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
 对标策略：核心架构参考 Dify 分层解耦设计，文档理解参考 RAGFlow DeepDoc 管线
+
+> 阅读规则：顶部模块总览和各 RP 条目的最新“增强能力”表代表当前状态；后续按日期保留的阶段记录只用于追溯。若旧表与顶部总览冲突，以当前代码和 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
 
 ## 状态说明
 
@@ -541,7 +543,7 @@ WHERE tsv @@ to_tsquery('chinese', '查询词');
 | 检索配置 | ✅ 已完成 | `core/rag/entities/retrieval_config.py` | 检索参数 |
 | 重排配置 | ✅ 已完成 | `reranking_config` | 加权/模型重排 |
 | 元数据过滤 | ✅ 已完成 | `metadata_filter` | JSONB 条件过滤 |
-| 多知识库检索 | ❌ 未完成 | 路由检索 | P2 扩展 |
+| 多知识库检索 | ✅ 已完成 | 并行多库检索 | Agentic 路由仍待增强 |
 
 **已实现文件**：`backend/app/core/rag/retrieval/`
 
@@ -557,7 +559,7 @@ class RetrievalConfig:
 
 **重排模式**：
 - `weighted_score`: 向量分数和关键词分数按权重合并
-- `reranking_model`: 使用外部重排模型（待接入）
+- `reranking_model`: 已支持 Cohere/Jina/BGE/OpenAI 兼容重排端点
 
 **Dify 检索方法对标**：
 
@@ -589,8 +591,8 @@ class RetrievalConfig(BaseModel):
 | ScoreFilter | ✅ 已完成 | `core/rag/rerank/base.py` | 分数过滤+截断 |
 | 分数阈值过滤 | ✅ 已完成 | 基础能力 | 低于阈值的结果过滤掉 |
 | Top-K 截断 | ✅ 已完成 | 基础能力 | 只保留前 K 条 |
-| 加权重排 | ❌ 未完成 | P2 | 混合检索时需要 |
-| 模型重排 | ❌ 未完成 | P2 | 需要额外模型 |
+| 加权重排 | ✅ 已完成 | P2 | `WeightedReranker` |
+| 模型重排 | ✅ 已完成 | P2 | `ModelReranker`，依赖可用的外部模型配置 |
 
 **已实现文件**：`backend/app/core/rag/rerank/base.py`
 
@@ -1652,7 +1654,7 @@ CREATE EXTENSION IF NOT EXISTS vector;  -- pgvector
 
 | 能力 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| MinIO 文件存储 | ✅ 已完成 | 上传文件已从本地 `uploads/` 切换到 MinIO |
+| MinIO 文件存储 | ✅ 已完成 | 新上传使用 `workspace/{workspace_id}/knowledge/{kb_id}/...`，旧已授权对象保留读取兼容 |
 | 文档路径落库 | ✅ 已完成 | `knowledge_documents.path` 保存 MinIO object name，后续用于原始文件回溯 |
 | embedding 配置统一 | ✅ 已完成 | 知识库只保存 provider/model 绑定，运行时连接配置从 `model_configs` 解析 |
 | 文档删除清理 | ✅ 已完成 | 删除文档时同步清理 `document_segments`、向量记录和 MinIO 对象 |

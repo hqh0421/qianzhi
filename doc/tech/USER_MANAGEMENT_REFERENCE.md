@@ -1,6 +1,6 @@
 # 用户管理、工作区与权限参考方案
 
-更新时间：2026-07-14  
+更新时间：2026-07-16
 参考项目：Dify、RAGFlow
 
 ## 1. 目标与范围
@@ -64,7 +64,7 @@ User 1 ──< WorkspaceMember >── 1 Workspace
 | `workflows`、`workflow_runs`、`workflow_checkpoints` | 增加 `workspace_id` | run/checkpoint 必须校验其 workflow 属于当前工作区 |
 | `conversations`、`agent_runtime_states` | 增加 `workspace_id` | 防止跨工作区回放会话或恢复状态 |
 | `knowledge_*`、向量/关键词索引 | 增加或继承 `workspace_id` | 检索过滤必须进入 SQL 条件 |
-| `workspace_files`、MinIO object key | 保留资源表归属，并将对象键前缀改为 `workspaces/{id}/` | 不以客户端提供的路径作为隔离依据 |
+| `workspace_files`、MinIO object key | 资源表保留 `workspace_id`，新对象使用 `workspace/{workspace_id}/{domain}/...` | 不以客户端路径或可变工作区名称作为隔离依据 |
 | `model_configs`、MCP、Skill、动态工具 | 增加 `workspace_id` | 凭据通过后续 `credentials` 引用，不直接跨工作区复用 |
 
 ## 4. 角色与权限策略
@@ -113,7 +113,7 @@ audit.read
 - `auth_sessions` 只保存 access/refresh token hash、过期时间和撤销时间，不把原始 token 写入数据库。
 - Next Middleware 负责无 Cookie 时的首跳重定向；全局 AuthBoundary 调用 `/auth/me` 验证服务端会话并触发自动 refresh。
 - FastAPI `CurrentUser` / `WorkspaceContext` 依赖统一解析用户、工作区和成员关系；Bearer Header 暂时作为 API/SSE 兼容路径。
-- 当前工作区由服务端验证成员关系后写入 HttpOnly Cookie，API 不信任客户端任意工作区 ID。
+- 当前工作区优先来自 `X-Workspace-ID`，否则来自 HttpOnly 工作区 Cookie；两者都必须经过服务端成员关系验证，API 不信任未校验的客户端工作区 ID。
 - 密码当前使用带随机 salt 的 scrypt；密码重置、邀请、刷新 token 均只保存 hash。
 - 登录检查、刷新和退出均设置失败收尾，避免页面永久停留在登录状态检测。
 
@@ -126,7 +126,7 @@ audit.read
 
 ### 5.3 工作区选择
 
-登录后加载用户工作区列表，并由服务端选择有效工作区写入 `qianzhi_workspace_id` Cookie。切换工作区调用 `POST /api/v1/auth/switch-workspace`，后端重新校验成员关系并更新 Cookie；前端本地状态只用于界面选中项，不能作为授权依据。
+登录后加载用户工作区列表，服务端把列表第一项写入 `qianzhi_workspace_id` Cookie。切换工作区调用 `POST /api/v1/auth/switch-workspace`，后端重新校验成员关系并更新 Cookie。前端 localStorage 记录选中工作区，并由统一 API 客户端写入 `X-Workspace-ID`；请求头优先于 Cookie，但最终授权仍由后端 `require_member` 决定。排障时要注意 localStorage 与 Cookie 可能暂时指向不同的有效工作区。
 
 ## 6. 后端落地架构
 
@@ -187,3 +187,5 @@ api/v1/auth + api/v1/workspaces
 当前认证、用户、工作区、成员和前端基础页面已经可测试；工作流、知识库、文件、模型配置、插件和 SSE 主链也已接入认证工作区上下文。剩余硬门禁是全量 IDOR/后台任务/对象存储测试、统一 permission capability、CSRF、审计日志和安全运营能力。
 
 `default` 工作区仅用于旧单工作区数据的 bootstrap 迁移和兼容，不应成为新用户生产请求的客户端回退。ToB 产品规划详见 `doc/prd/USER_MANAGEMENT.md`。
+
+注册代码只创建一个用户指定名称的初始工作区。迁移 `20260716_0013_backfill_default_workspace_members` 在 `default` 下存在历史模型、知识库、工作流或文件时，为迁移时已有用户补充 `default` Owner 成员关系，因此老用户可能同时看到兼容工作区和自己的初始工作区；迁移后新用户不会自动加入 `default`。

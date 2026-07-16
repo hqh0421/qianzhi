@@ -1,6 +1,6 @@
 # 会话系统技术实现
 
-更新时间：2026-07-13（基于代码实际内容编写）
+更新时间：2026-07-16（补充工作区唯一约束、空会话懒创建和附件资产边界）
 
 ## 1. 概述
 
@@ -14,6 +14,8 @@
 - 幂等去重（基于 idempotency key）
 - 上下文压缩（长对话摘要）
 - Agent Session 解析（统一入口 → Branch → Conversation）
+- 工作区强隔离（所有会话必须具有非空 `workspace_id`）
+- 空会话懒创建（未发送用户消息的新对话不落库）
 
 ## 2. 架构
 
@@ -41,7 +43,7 @@
 | `scope_type` | String(32) | 作用域类型：`workflow` / `workspace` / `global` |
 | `scope_id` | String(128) | 作用域 ID（如 workflow_id 或 workspace_id） |
 | `workflow_id` | String(128) | 关联工作流 ID（可空） |
-| `workspace_id` | String(100) | 关联工作区 ID（可空） |
+| `workspace_id` | String(36) | 关联工作区 ID，非空外键，删除工作区时级联删除会话 |
 | `user_id` | String(100) | 用户 ID（可空） |
 | `key` | String(100) | 会话键，默认 `default` |
 | `title` | String(200) | 会话标题，默认 `新对话` |
@@ -50,7 +52,7 @@
 | `created_at` | DateTime | 创建时间 |
 | `updated_at` | DateTime | 更新时间 |
 
-唯一约束：`(surface, scope_type, scope_id, key)`
+唯一约束：`(workspace_id, surface, scope_type, scope_id, key)`
 
 ### ConversationMessage (`conversation_messages` 表)
 
@@ -91,6 +93,10 @@
 2. 通过 `ConversationRepository` 获取或创建默认会话
 3. 校验会话归属（surface/scope_type/scope_id 必须匹配）
 4. 返回 `AgentSessionContext`（含 branch + conversation + repository）
+
+服务端以经过成员校验的当前工作区创建和查询会话。历史 `default` 工作区仅是可能的真实 workspace ID，不是所有 `workspace_agent` 会话的硬编码 scope。
+
+消息 `metadata` 可以保存附件摘要、`file_*` ID、解析字符数和错误状态；当前不会把 10 万级完整解析正文持久化进历史消息。后续轮次自动复用文件内容仍需要会话附件关联和检索缓存能力。
 
 默认标题规则：
 - `workflow_copilot` → `工作流助手`

@@ -1,6 +1,6 @@
 # 工作流生成门禁对齐进度
 
-更新时间：2026-07-15
+更新时间：2026-07-16（按当前 `edit_workflow`、Registry、DAG/lint 与 checkpoint 代码复核）
 
 ## 背景
 

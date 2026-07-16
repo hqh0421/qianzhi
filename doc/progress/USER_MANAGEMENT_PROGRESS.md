@@ -1,6 +1,6 @@
 # 用户管理开发进度台账
 
-更新时间：2026-07-15
+更新时间：2026-07-16
 
 产品方案：[`doc/prd/USER_MANAGEMENT.md`](../prd/USER_MANAGEMENT.md)
 
@@ -10,7 +10,7 @@
 
 ## 一、当前结论
 
-用户管理已经从“方案阶段”进入“ToC 基线可测试”阶段。注册、登录、Cookie 持久化、自动刷新、路由守卫、退出、密码找回、工作区、成员和邀请主链已经具备；2026-07-14 已完成注册和登录人工验证，并用真实 HTTP Cookie 会话验证匿名重定向、Cookie 签发、会话刷新、工作台访问和退出清理。2026-07-15 对照当前代码确认，后端身份 API、Next Middleware、AuthBoundary、工作区/成员管理页和邀请接受页均已落地；本轮继续补齐 Cookie CSRF 双提交校验、固定角色 capability API 和安全审计基线。
+用户管理已经从“方案阶段”进入“ToC 基线可测试”阶段。注册、登录、Cookie 持久化、自动刷新、路由守卫、退出、密码找回、工作区、成员和邀请主链已经具备；2026-07-14 已完成注册和登录人工验证。2026-07-15 已落地 Cookie CSRF 双提交校验、固定角色 capability API 和安全审计基线。2026-07-16 新增迁移 `20260716_0013`：当 `default` 下存在旧资源时，为迁移时已有用户补充默认工作区 Owner 关系，恢复模型、知识库、工作流和文件的历史可见性。
 
 当前仍不能标记为企业生产就绪，原因是跨工作区 IDOR、CSRF、后台任务和对象存储授权、审计日志、登录风控及企业身份能力尚未全部完成。
 
@@ -18,7 +18,7 @@
 
 | 编号 | 模块 | 状态 | 完成度 | 当前说明 |
 | :--- | :--- | :--- | :---: | :--- |
-| UM-1 | 账号与工作区数据模型 | 已完成基线 | 95% | users、workspaces、members、sessions、reset token、invitation 表及初始化/迁移已完成；审计表待补 |
+| UM-1 | 账号与工作区数据模型 | 已完成基线 | 97% | users、workspaces、members、sessions、reset token、invitation、audit_logs 表及迁移已完成；组织/部门模型未实现 |
 | UM-2 | 注册、登录与会话 | 已完成基线 | 90% | 注册、登录、退出、refresh 轮换、密码重置、会话撤销可用；限流和设备元数据待补 |
 | UM-3 | Cookie 与路由守卫 | 已完成基线 | 95% | HttpOnly Cookie、Next Middleware、AuthBoundary、登录页反向守卫、超时收尾已完成 |
 | UM-4 | 认证上下文与 API 保护 | 部分完成 | 82% | CurrentUser/WorkspaceContext 已接核心 API、Agent、会话、动态工具和 SSE；仍需全量路由审计和自动化测试 |
@@ -37,6 +37,8 @@
 
 - [x] 邮箱密码注册和登录。
 - [x] 注册事务内创建初始工作区和 Owner 成员关系。
+- [x] 明确注册只创建一个初始工作区；`default` 仅承担历史兼容，不是新用户自动拥有的第二工作区。
+- [x] `20260716_0013` 为存在 `default` 历史资源的迁移时已有用户回填成员关系。
 - [x] access/refresh 随机 token，数据库只保存 hash。
 - [x] access token 和 refresh token 轮换、过期和撤销。
 - [x] HttpOnly、SameSite Cookie；生产环境 Secure。
@@ -59,6 +61,7 @@
 - [x] 一个账号加入多个工作区。
 - [x] 创建和切换工作区。
 - [x] 服务端验证成员关系后保存当前工作区 Cookie。
+- [x] 统一 API 客户端从 localStorage 注入 `X-Workspace-ID`，后端按“请求头优先、Cookie 兜底”解析并校验成员关系。
 - [x] Owner/Admin/Editor/Member 固定角色基础。
 - [x] 成员列表、添加、改角色、移除。
 - [x] 一次性邀请 token、邮件发送扩展、接受和撤销。
@@ -89,7 +92,7 @@
 | Cookie CSRF | P0 | 已完成基线 | Cookie 会话写请求具备双提交 CSRF token；需继续补全端到端覆盖 |
 | 全量 API 默认保护 | P0 | 进行中 | 除公开白名单外，所有业务 API 必须认证并绑定工作区 |
 | SSE/后台任务一致授权 | P0 | 进行中 | 建连、重连、Celery 任务都携带并复核用户与工作区 |
-| MinIO 文件隔离 | P0 | 进行中 | 工作区文件下载已先按当前工作区查资源再签 URL，FileService/Agent 文件工具按 workspace_id 过滤；对象 key 前缀治理和预签名回归测试待补 |
+| MinIO 文件隔离 | P0 | 部分完成 | 新文件、知识库和临时对象已统一为 `workspace/{workspace_id}/{domain}/...`；工作流文件解析和 Agent 附件拒绝跨工作区 key。预签名 URL 端到端回归与历史对象迁移工具待补 |
 | 固定角色矩阵 | P0 | 进行中 | capability API 与前端消费已落地；角色动作仍需逐步迁入统一 permission dependency |
 | 安全审计日志 | P0 | 已完成基线 | 高风险身份/成员/邀请/工作区事件可查询且不含 token/密码明文；更多资源事件待接入 |
 | 登录风控 | P1 | 未完成 | 邮箱/IP 限流、失败计数、设备/IP 元数据和异常告警 |

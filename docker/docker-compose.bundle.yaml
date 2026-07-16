@@ -26,18 +26,38 @@ services:
       - "8080"
     restart: unless-stopped
 
+  migrations:
+    image: qianzhi-backend:v1
+    container_name: qianzhi-migrations
+    working_dir: /app
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
+      - APP_ENV=production
+      - TZ=Asia/Shanghai
+    restart: "no"
+
   backend:
     image: qianzhi-backend:v1
     container_name: qianzhi-backend
     working_dir: /app
-    command: ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    command: ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
     depends_on:
-      - db
-      - redis
-      - minio
-      - qianzhi-sandbox
-      - searxng
-      - paddleocr
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+      qianzhi-sandbox:
+        condition: service_started
+      searxng:
+        condition: service_started
+      paddleocr:
+        condition: service_started
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
       - REDIS_URL=redis://redis:6379/0
@@ -75,12 +95,18 @@ services:
     working_dir: /app
     command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info", "--autoreload"]
     depends_on:
-      - db
-      - redis
-      - minio
-      - qianzhi-sandbox
-      - searxng
-      - paddleocr
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+      qianzhi-sandbox:
+        condition: service_started
+      searxng:
+        condition: service_started
+      paddleocr:
+        condition: service_started
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
       - REDIS_URL=redis://redis:6379/0
@@ -148,7 +174,11 @@ services:
       - "15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./volumes/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d qianzhi"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   redis:

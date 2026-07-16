@@ -1,8 +1,10 @@
 # 千智技术选型与当前架构
 
-版本：v0.5  
-日期：2026-06-11  
-阶段：前后端分离重构，FastAPI 后端成为后续开发基线，数据库架构对齐 Dify 分层模式
+版本：v0.6
+日期：2026-07-16
+阶段：FastAPI、Next.js 与 PostgreSQL/PgVector 主链已落地，当前进入工作区隔离、Agent、工作流和 RAG 生产化收口
+
+> 本文记录技术选型及其理由；当前模块和实现边界以 [代码事实基线](../CODE_SYNC_BASELINE.md) 与 [后端架构](backend-architecture.md) 为准。
 
 ## 1. 总体结论
 
@@ -250,20 +252,20 @@ class ModelProvider(Protocol):
 当前阶段：
 
 - 支持自然语言生成工作流。
-- 支持 5 大类 30 个默认节点，节点配置采用 subBlocks schema。
+- 节点配置采用 catalog/subBlocks schema，后端以 Registry 和独立 Handler 执行。
 - 画布已具备节点拖拽、缩放、全屏、手动连线、连线选中与删除。
 - 支持工作流列表空白画布初始化、新建、复制、重命名和删除。
 - 画布节点、连线、配置已通过 `PUT /api/v1/workflows/{id}/state` 保存到 PostgreSQL。
-- 支持顺序执行。
-- 工作流服务 DB 优先，内存兜底。
+- 支持 DAG 执行、条件分支、循环/迭代基础能力、单节点调试和运行记录。
+- 生成和编辑经过 schema/DAG/lint 门禁、dry-run 预览确认与 checkpoint 保护。
+- 节点必须按真实、受限或 stub 分级，目录存在不代表生产可用。
 
 下一步：
 
-- 补 Alembic migration，不依赖启动时 `create_all`。
-- 补 P0 节点真实执行器：starter/end/llm/agent/condition/code/api/webhook/template/variable/loop/iteration。
-- 记录 step 输入、输出、耗时、错误。
-- 再升级为 DAG 调度。
-- 让右侧配置面板支持更完整的字段校验、变量引用和凭据选择。
+- 收口显式 stub 和受限节点，补齐节点契约测试。
+- 增强异步调度、取消、重试、超时、补偿和跨实例恢复。
+- 继续统一前端 schema、Copilot catalog 与后端 handler 的一致性门禁。
+- 完善凭据选择、工具审批和运行审计。
 
 ## 10. 本地开发方式
 
@@ -287,15 +289,13 @@ class ModelProvider(Protocol):
 
 注意：
 
-- 当前开发阶段会在 FastAPI 启动时确保 ORM 表存在，生产化需要 Alembic migration。
+- 开发启动仍保留表存在性和兼容检查；生产结构发布必须执行 Alembic migration。
 - Docker Compose 全服务模式还需要进一步验证。
 
 ## 11. 当前最高优先级
 
-1. 补齐 Alembic migration，替代启动时 `create_all`。
-2. 补 P0 节点真实执行器。
-3. 统一 API 响应字段 camelCase。
-4. Agent 迁移到 PostgreSQL。
-5. 补运行记录和错误结构。
-6. 再接 Celery 异步任务。
-7. 再接 Celery 异步任务。
+1. 完成工作区隔离、迁移执行和 IDOR 回归矩阵。
+2. 收口 Agent 附件解析缓存、长文档检索与引用定位。
+3. 收口工作流 stub、异步调度、取消/重试/补偿和恢复。
+4. 完善 Agent trace、评测、预算和工具审批。
+5. 完善插件统一凭据、MCP 协议能力与供应链治理。

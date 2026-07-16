@@ -115,12 +115,10 @@ class FileParser:
 
         try:
             # 在线程池中执行同步提取（ExtractProcessor 是同步的）
-            use_deep = suffix == ".pdf"
             documents = await asyncio.to_thread(
                 ExtractProcessor.extract,
                 file_path=tmp_path,
                 source_name=filename,
-                use_deep_extraction=use_deep,
             )
 
             if not documents:
@@ -180,8 +178,9 @@ class FileParser:
     async def _parse_pptx(cls, buffer: bytes, filename: str) -> FileParseResult:
         """解析 PowerPoint 文件。"""
         try:
-            from pptx import Presentation
             import io
+
+            from pptx import Presentation
 
             def _extract() -> str:
                 prs = Presentation(io.BytesIO(buffer))
@@ -254,7 +253,7 @@ class FileParser:
     @classmethod
     def _mime_to_extension(cls, mime_type: str) -> str:
         """MIME 类型转扩展名。"""
-        MIME_MAP = {
+        mime_map = {
             "application/pdf": ".pdf",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
@@ -266,7 +265,7 @@ class FileParser:
             "text/xml": ".xml",
             "text/markdown": ".md",
         }
-        return MIME_MAP.get(mime_type.split(";")[0].strip(), "")
+        return mime_map.get(mime_type.split(";")[0].strip(), "")
 
     @classmethod
     def is_supported(cls, filename: str) -> bool:

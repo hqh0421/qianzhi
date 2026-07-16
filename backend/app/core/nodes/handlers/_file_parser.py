@@ -48,7 +48,7 @@ class FileParserNodeHandler(BaseNodeHandler):
 
         try:
             from app.core.agent.tools.file.parser import parse_file
-            from app.services.object_storage_service import ObjectStorageService
+            from app.services.object_storage_service import ObjectStorageService, object_belongs_to_workspace
 
             storage_service = ObjectStorageService()
             is_minio = storage_service.is_minio_url(file_url)
@@ -62,6 +62,12 @@ class FileParserNodeHandler(BaseNodeHandler):
                         status="failed",
                         output=f"{node_title}：无法从 URL 中提取 MinIO 对象名。",
                         error=f"Invalid minio URL: {file_url}",
+                    )
+                if not object_belongs_to_workspace(object_name, context.workspace_id):
+                    return NodeExecutionResult(
+                        status="failed",
+                        output=f"{node_title}：文件不属于当前工作区。",
+                        error="Cross-workspace MinIO object access denied",
                     )
                 # 直接从 MinIO 下载
                 logger.info("[file_parser] 从 MinIO 直接下载: object_name=%s", object_name)

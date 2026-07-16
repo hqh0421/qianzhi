@@ -40,6 +40,26 @@ services:
       - TZ=Asia/Shanghai
     restart: unless-stopped
 
+  # 数据库迁移是 API/Worker 的启动门禁，避免模型与表结构漂移。
+  migrations:
+    image: python:3.12-slim
+    working_dir: /app
+    command: >
+      sh -c "pip install uv &&
+             uv sync &&
+             uv run python -m alembic upgrade head"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ../backend:/app
+      - backend_venv:/app/.venv
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
+      - APP_ENV=development
+      - TZ=Asia/Shanghai
+    restart: "no"
+
   # FastAPI 后端（开发模式：挂载源码 + uvicorn --reload）
   backend:
     image: python:3.12-slim
@@ -54,10 +74,14 @@ services:
     ports:
       - "8888:8888"
     depends_on:
-      - db
-      - redis
-      - minio
-      - searxng
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+      searxng:
+        condition: service_started
     volumes:
       - ../backend:/app
       - backend_venv:/app/.venv
@@ -122,10 +146,14 @@ services:
              uv sync &&
              uv run celery -A app.tasks worker --loglevel=info --autoreload"
     depends_on:
-      - db
-      - redis
-      - minio
-      - searxng
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      minio:
+        condition: service_started
+      searxng:
+        condition: service_started
     volumes:
       - ../backend:/app
       - backend_venv:/app/.venv
@@ -164,9 +192,13 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ../backend/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     ports:
       - "15432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d qianzhi"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   # Redis 缓存 + Celery Broker

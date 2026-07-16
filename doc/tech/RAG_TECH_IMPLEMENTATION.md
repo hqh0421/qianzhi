@@ -1,5 +1,8 @@
 # Dify & RAGFlow RAG 技术调研与落地方案
 
+代码校准：2026-07-16
+文档性质：前半部分保留 Dify/RAGFlow 调研与目标设计，千智当前实现以本文落地章节、[RAG 进度台账](../progress/RAG_PROGRESS.md) 顶部总览和[代码事实基线](../CODE_SYNC_BASELINE.md)为准。调研中列出的外部项目能力不代表千智已经实现。
+
 ## 1. RAG 架构总览
 
 ### 1.1 Dify RAG 架构
@@ -1390,9 +1393,10 @@ vectors = await embedding.embed_documents(texts)
 | 能力 | 当前实现 |
 | :--- | :--- |
 | 上传位置 | 上传文件保存到 MinIO |
-| 对象路径 | `knowledge_uploads/{kb_id}/{file_id}_{filename}` |
+| 新对象路径 | `workspace/{workspace_id}/knowledge/{kb_id}/{file_id}_{filename}` |
 | 路径落库 | `knowledge_documents.path` 保存 MinIO object name |
-| Worker 读取 | Celery Worker 从 MinIO 下载临时文件后解析 |
+| Worker 读取 | Celery Worker 根据已校验的 `workspace_id` 和数据库对象路径从 MinIO 下载后解析 |
+| 历史兼容 | 已落库的旧 `knowledge_uploads/{kb_id}/...` 继续通过知识库资源权限读取；新上传不再写入全局前缀 |
 | 原始文件回溯 | 已预留 `path` 字段，读取接口和前端展示待实现 |
 
 ### 19.2 模型配置

@@ -27,21 +27,8 @@ Write-Host "  PaddleOCR:  http://localhost:18765" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
-# 1.1 Run init.sql to ensure schema is up-to-date (idempotent: uses CREATE IF NOT EXISTS)
-Write-Host ""
-Write-Host "  Syncing database schema from init.sql..."
-$initSql = "$root\backend\sql\init.sql"
-if (Test-Path $initSql) {
-    # 使用 PGOPTIONS 抑制 NOTICE 级别消息，避免 PowerShell 误报为错误
-    docker compose -f "$root\docker\docker-compose.yaml" exec -T -e PGOPTIONS="-c client_min_messages=WARNING" db psql -U postgres -d qianzhi --quiet --no-psqlrc -f /docker-entrypoint-initdb.d/01-init.sql 2>&1 | Out-Null
-    Write-Host "  Database schema synced." -ForegroundColor Green
-} else {
-    Write-Host "  init.sql not found, skipping schema sync." -ForegroundColor Yellow
-}
-
 # 2. Start backend (FastAPI)
 Write-Host ""
-Write-Host "[2/4] Starting backend (FastAPI + uvicorn --reload)..."
 $backendDir = "$root\backend"
 
 if (-not (Test-Path "$backendDir\.venv\Scripts\activate.ps1")) {
@@ -50,6 +37,17 @@ if (-not (Test-Path "$backendDir\.venv\Scripts\activate.ps1")) {
     uv venv --python 3.12
     uv sync
 }
+
+Write-Host "  Applying Alembic migrations..."
+Set-Location $backendDir
+uv run python -m alembic upgrade head
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  Database migration failed; backend was not started." -ForegroundColor Red
+    exit 1
+}
+Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
+
+Write-Host "[2/4] Starting backend (FastAPI + uvicorn --reload)..."
 
 $backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 18080"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $backendCmd) -WindowStyle Normal

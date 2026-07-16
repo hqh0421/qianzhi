@@ -1,0 +1,184 @@
+# 千智代码事实基线
+
+校准日期：2026-07-16  
+事实源：当前工作区 `backend/app/`、`backend/migrations/`、`apps/web/` 与自动化测试  
+用途：统一产品、技术、架构和进度文档中的当前实现口径
+
+## 1. 阅读规则
+
+文档发生冲突时按以下顺序判断：
+
+1. 当前代码、数据库迁移和测试是实现事实源。
+2. 本文记录跨模块事实摘要。
+3. `doc/tech/` 描述当前技术实现和明确边界。
+4. `doc/progress/` 顶部总览描述当前状态；带日期的旧章节是历史记录。
+5. `doc/prd/` 描述产品目标，不能被当成已实现能力清单。
+6. `doc/reference/` 是外部方案调研，不代表千智已经实现。
+
+## 2. 当前系统拓扑
+
+```text
+浏览器（Next.js 15 / React 19）
+  ├─ 普通 API：/api/v1/* → Next rewrite → FastAPI
+  └─ SSE：浏览器直连 FastAPI，携带 Cookie、CSRF 与 X-Workspace-ID
+
+FastAPI
+  ├─ Identity / Workspace / RBAC
+  ├─ AgentRuntime / Agent Sessions / Conversations
+  ├─ Workflows / Checkpoints / Runs
+  ├─ Knowledge / RAG / Celery indexing
+  ├─ Workspace Files / MinIO
+  ├─ Model Catalog / encrypted BYOK
+  └─ Dynamic Tools / MCP / Skills
+
+基础设施
+  ├─ PostgreSQL + PgVector
+  ├─ Redis / Celery
+  ├─ MinIO
+  └─ SearXNG
+```
+
+## 3. API 与数据模型事实
+
+### 3.1 已注册 API 域
+
+| 域 | 前缀 | 当前事实 |
+| :--- | :--- | :--- |
+| 身份与工作区 | `/api/v1/auth` | 注册、登录、refresh、退出、密码、工作区、成员、邀请、能力和审计 |
+| 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
+| Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度 |
+| Agent Registry | `/api/v1/agents/registry` | 动态工具、MCP、Skill 管理 |
+| Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
+| 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
+| 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
+| 知识库 | `/api/v1/knowledge-bases` | 文档、索引、检索、统计、查询日志 |
+| 文件 | `/api/v1/files` | 临时文件、会话附件、工作区文件库 |
+
+### 3.2 主要持久化模型
+
+当前 ORM 包含：
+
+- 身份：`users`、`workspaces`、`workspace_members`、`auth_sessions`、`password_reset_tokens`、`workspace_invitations`、`audit_logs`。
+- Agent 与会话：`conversations`、`conversation_messages`、`agent_runtime_states`。
+- 工作流：`workflows`、`workflow_nodes`、`workflow_edges`、`workflow_runs`、`workflow_step_runs`、`workflow_checkpoints`。
+- 知识库：`knowledge_bases`、`knowledge_documents`、`document_segments`、`knowledge_process_rules`、`knowledge_queries`、`embedding_caches`。
+- 文件与配置：`workspace_files`、`model_configs`、`dynamic_tools`、`workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`。
+
+当前没有独立持久化的 Agent Definition 表、通用 Credentials 表、数据表系统模型和工作流预览专表。
+
+## 4. 用户与工作区事实
+
+### 4.1 注册和工作区数量
+
+- 注册请求必须包含 `workspace_name`。
+- 注册事务创建一个用户、一个初始工作区和一条 `owner` 成员关系。
+- 新用户不是固定创建“`default` 工作区 + 新工作区”两个空间。
+- 用户主动调用创建工作区接口或接受邀请后，才会拥有更多工作区。
+
+### 4.2 `default` 工作区兼容逻辑
+
+- `default` 是旧单工作区数据的兼容工作区 ID，不是新用户的通用回退值。
+- 迁移 `20260716_0013` 在存在 `default` 历史资源时，为迁移时已有用户补充 `default` 的 `owner` 成员关系，以恢复旧资源可见性。
+- 因此迁移前已有用户可能同时拥有 `default` 和注册创建的工作区；迁移后新注册用户仍只创建自己的初始工作区。
+- 工作区列表将 `default` 排在最前，仅影响排序，不会在请求时自动改变资源归属。
+
+### 4.3 当前工作区解析
+
+- 服务端资源请求优先使用 `X-Workspace-ID`，否则使用 HttpOnly `qianzhi_workspace_id` Cookie。
+- 前端通用 API 从 localStorage 的 `qianzhi_workspace_id` 设置 `X-Workspace-ID`。
+- 登录接口把服务端工作区 Cookie 设置为工作区列表第一项；前端会保留仍有效的 localStorage 选择。
+- 因此排障时必须同时核对成员关系、请求头、Cookie、localStorage 和资源 `workspace_id`，不能把“列表为空”直接判断为数据删除。
+
+### 4.4 权限与安全现状
+
+- 固定角色：`owner`、`admin`、`editor`、`member`、`viewer`。
+- `require_member` 和 capability API 已落地；工作流、知识库、模型、会话、文件以及 MCP/Skill 主链已接入工作区隔离。
+- Cookie 会话使用 access/refresh 轮换；非安全方法执行 CSRF 校验。
+- 登录限流、设备/IP 风控、完整 IDOR 矩阵、审计导出与告警仍未完成。
+
+## 5. Agent 与会话事实
+
+- 统一入口使用 `AgentRuntime` 多步工具调用循环。
+- surface 包含 `workspace_agent`、`workflow_copilot`、`file_agent`、`knowledge_agent`。
+- workflow 和 knowledge 子智能体已实现；主控负责最终综合。
+- Agent 与工具失败可降级为 Observation；模型或传输致命错误才终止整轮。
+- 会话和消息持久化到 PostgreSQL，支持会话并发锁、自动标题、基础幂等和上下文压缩。
+- 新空对话采用懒创建，没有用户消息时不持久化空会话。
+- 独立 Agent Definition ORM、完整 trace tree、统一工具预算策略和路由置信度尚未生产化。
+
+## 6. 文件与附件事实
+
+- 工作区文件使用 `workspace_files` 持久化；新 MinIO 对象统一使用 `workspace/{workspace_id}/{domain}/...` 隔离，当前覆盖 `files`、`knowledge` 和 `temp`。
+- 对象键由统一构造器生成，工作区名称不进入权限边界；旧 `knowledge_uploads/` 等对象仅保留数据库已授权资源的读取兼容。
+- 文件库支持上传、列表、创建文本、创建文件夹、读取、更新、重命名、移动、删除和下载。
+- Agent 文件工具共 14 个：读取、内容提取、写入、追加、抓取、压缩、解压、分享、重命名、删除、移动、列表、建文件夹和补丁编辑。
+- 2026-07-16 起，主页面会话上传直接创建 `workspace_files` 正式资产，返回真实 `file_*` ID，并标记 `context/source=chat_attachment`。
+- Agent 解析新附件时按当前 `workspace_id + file_id` 读取；无法证明工作区归属的旧全局 `chat_attachments/` URL 在生产请求中拒绝读取并要求重新上传。
+- 当前附件发送时同步解析，单附件正文最多注入约 12,000 字符；解析缓存、查询相关检索、页码引用和会话后续轮次自动复用仍待开发。
+- 上传仍将文件整体读入内存；正式流式上传、病毒扫描和完整生命周期治理尚未完成。
+
+## 7. 工作流事实
+
+- 工作流定义、节点、连线、运行和步骤运行已持久化。
+- 执行前使用 Registry 和 guardrails 校验节点类型、拓扑、handle 与变量引用。
+- `edit_workflow` 是工作流 Copilot 的稳定写入协议；模型不直接绕过预览确认写库。
+- Checkpoint、预览快照恢复和前端确认链路已有基础实现。
+- 当前存在真实 handler、受限 handler 和显式 stub；节点出现在目录中不等于具备生产执行能力。
+- `human_in_the_loop`、`tts`、`file-search` 等仍没有完整生产执行链路。
+- 独立预览表、多实例确认共享、完整恢复补偿和企业级调度仍未完成。
+
+## 8. 知识库与 RAG 事实
+
+- 文档上传、解析、分段、Embedding、PgVector、关键词检索、混合检索、重排、元数据过滤和查询日志主链已实现。
+- 支持异步索引、父子分段、多知识库检索、Embedding 缓存、结果格式化、解析器路由和 RAPTOR 基础能力。
+- 前端具有知识库列表、创建向导、文档详情、分段、命中测试和统计页面。
+- 多模态能力目前是基础版，不等于完整图文联合理解；GraphRAG、外部知识库和成熟检索路由仍未完成。
+- `doc/progress/RAG_PROGRESS.md` 后半部分保留了分阶段研发记录；当前状态以该文档顶部总览和本文为准。
+
+## 9. 模型与配置事实
+
+- 模型配置按工作区隔离，覆盖 LLM、Embedding 和 Rerank。
+- Provider/模型目录、默认模型、连接测试和 BYOK 已实现。
+- API Key 使用应用加密密钥加密落库，读取接口脱敏，不回传完整密钥。
+- 当前模型密钥已有专用加密字段，但插件/MCP 的统一 Credentials 表仍未实现。
+
+## 10. 插件、Skill 与 MCP 事实
+
+- 动态工具支持 HTTP、MCP 和 Skill 三类。
+- 工作区 MCP Server、MCP Tool 和 Skill 具备持久化管理与工作区隔离。
+- 支持兼容 SkillHub API 的远程安装、GitHub 安装、包来源和供应链元数据。
+- 出站 URL 执行 SSRF 校验；MCP 当前是工具调用子集，不是完整 MCP Host。
+- MCP Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、完整恢复和工具级审批尚未实现。
+
+## 11. 前端事实
+
+- 工作台、对话、工作流画布、知识库、文件库、模型设置、工作区设置、集成管理和账号安全页面已存在。
+- 普通 API 统一通过 `lib/api.ts` 注入工作区和 CSRF；SSE hooks 直连 FastAPI。
+- 会话 store 使用包含工作区和 surface 的 context key，避免主页面与工作流助手串台。
+- 文件库视觉已在 2026-07-16 对齐知识库管理页，并展示会话上传来源。
+- 数据表系统、统一组件库、全局搜索和完整长任务运营看板尚未实现。
+
+## 12. 当前验证基线
+
+仓库已有针对以下边界的测试：
+
+- 附件解析和工作区文件读取。
+- 文件、模型、会话的工作区隔离。
+- 身份安全控制。
+- 工作流列表性能。
+- Web 搜索无响应引擎处理。
+
+文档同步不等于生产就绪。模块是否完成仍需结合自动化测试、真实服务回归、迁移执行状态和部署配置判断。
+
+## 13. 文档审阅覆盖
+
+本轮已逐类审阅 `doc/` 下全部 Markdown 文档：
+
+| 文档域 | 审阅结果 |
+| :--- | :--- |
+| `doc/prd/` | 已区分产品目标、当前实现和未完成边界；工作区数量、附件资产、工作流节点分级、RAG、模型和治理口径已同步 |
+| `doc/tech/` | 后端架构已按当前代码重写；Agent、会话、文件、工作流、RAG、配置、插件、SSE 和节点文档已校准 |
+| `doc/progress/` | 顶部现状已更新；RAG 多知识库/重排矛盾、知识库旧缺口、工作区兼容迁移和附件进度已同步 |
+| `doc/reference/` | 明确标记为研究快照，不再作为千智实现事实来源 |
+
+图片 `doc/logo-preview.png` 不承载架构或进度事实，本轮无需修改。

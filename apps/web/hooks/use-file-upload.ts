@@ -9,11 +9,12 @@ export interface UploadedFile {
   name: string
   size: number
   contentType: string
+  libraryFile?: boolean
 }
 
 /**
  * 文件上传 Hook，用于对话附件上传。
- * 上传到 chat_attachments/ 前缀，持久化存储。
+ * 上传后直接创建工作区文件库资产，会话引用返回的 file_* ID。
  */
 export function useFileUpload() {
   const [uploading, setUploading] = useState(false)

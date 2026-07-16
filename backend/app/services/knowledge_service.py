@@ -28,7 +28,7 @@ from app.schemas.knowledge import (
     RetrieveResultItem,
 )
 from app.services.model_service import ModelConfigService
-from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
+from app.services.object_storage_service import ObjectStorageService, build_legacy_knowledge_upload_object_name
 from app.utils.datetime import format_datetime_or_none
 
 logger = get_logger("service.knowledge")
@@ -55,7 +55,7 @@ class KnowledgeService:
         if doc.path:
             return doc.path
         if doc.file_id:
-            return build_knowledge_upload_object_name(doc.knowledge_base_id, doc.file_id, doc.name)
+            return build_legacy_knowledge_upload_object_name(doc.knowledge_base_id, doc.file_id, doc.name)
         return ""
 
     async def _resolve_embedding_config(self, workspace_id: str, provider: str, model: str):

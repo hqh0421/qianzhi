@@ -7,10 +7,15 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
+from app.api.v1.identity import (
+    current_workspace_context,
+    current_workspace_id,
+    require_csrf_token,
+    require_workspace_editor,
+)
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
-from app.services.object_storage_service import ObjectStorageService
-from app.api.v1.identity import current_workspace_context, current_workspace_id, require_csrf_token, require_workspace_editor
+from app.services.object_storage_service import ObjectStorageService, build_workspace_object_prefix
 
 logger = get_logger("api.file")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -21,10 +26,8 @@ storage = ObjectStorageService()
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
 # 工作区文件库最大 100MB
 WORKSPACE_MAX_FILE_SIZE = 100 * 1024 * 1024
-# 临时文件前缀，便于批量清理
-TEMP_PREFIX = "temp/"
-# 对话附件前缀，持久化存储
-CHAT_ATTACHMENT_PREFIX = "chat_attachments/"
+# 临时对象的资产域；真实前缀必须包含当前工作区。
+TEMP_CATEGORY = "temp"
 
 
 @router.post("/upload", dependencies=[Depends(require_csrf_token)])
@@ -41,12 +44,17 @@ async def upload_file(file: UploadFile = File(...)):
     # 生成唯一文件名（带执行 ID 前缀，便于按执行清理）
     file_id = uuid.uuid4().hex[:12]
     suffix = Path(file.filename).suffix
-    object_name = f"{TEMP_PREFIX}{file_id}{suffix}"
-
+    workspace_id = current_workspace_id()
     try:
-        await storage.ensure_bucket()
         content_type = file.content_type or "application/octet-stream"
-        await storage.upload_bytes(object_name, content, content_type=content_type)
+        object_name = await storage.upload_workspace_bytes(
+            workspace_id=workspace_id,
+            category=TEMP_CATEGORY,
+            object_id=file_id,
+            file_name=f"upload{suffix}",
+            data=content,
+            content_type=content_type,
+        )
     except Exception as e:
         logger.error("文件上传失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="文件上传失败")
@@ -63,12 +71,12 @@ async def upload_file(file: UploadFile = File(...)):
     }
 
 
-@router.post("/upload-attachment", dependencies=[Depends(require_csrf_token)])
+@router.post(
+    "/upload-attachment",
+    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+)
 async def upload_attachment(file: UploadFile = File(...)):
-    """上传对话附件到 MinIO（持久化存储，不自动清理）。
-
-    用于新对话和工作流助手的文件上传，文件存储在 chat_attachments/ 前缀下。
-    """
+    """上传对话附件并创建正式的工作区文件库资产。"""
     if not file.filename:
         raise HTTPException(status_code=400, detail="文件名不能为空")
 
@@ -77,48 +85,50 @@ async def upload_attachment(file: UploadFile = File(...)):
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail=f"文件大小超过限制（最大 {MAX_FILE_SIZE // 1024 // 1024}MB）")
 
-    # 生成唯一文件名（按日期分目录）
-    file_id = uuid.uuid4().hex[:12]
-    suffix = Path(file.filename).suffix
-    from datetime import datetime
-    date_prefix = datetime.now().strftime("%Y/%m/%d")
-    object_name = f"{CHAT_ATTACHMENT_PREFIX}{date_prefix}/{file_id}{suffix}"
-
     try:
-        await storage.ensure_bucket()
-        content_type = file.content_type or "application/octet-stream"
-        await storage.upload_bytes(object_name, content, content_type=content_type)
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            content_type = file.content_type or "application/octet-stream"
+            svc = FileService(session)
+            result = await svc.upload_file(
+                workspace_id=current_workspace_id(),
+                file_content=content,
+                filename=file.filename,
+                mime_type=content_type,
+                context="chat_attachment",
+                metadata={"source": "chat_attachment"},
+            )
+            await session.commit()
     except Exception as e:
         logger.error("附件上传失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="附件上传失败")
 
-    # 返回文件引用
-    file_url = f"minio://{storage.bucket}/{object_name}"
-
     return {
-        "id": file_id,
-        "url": file_url,
-        "name": file.filename,
-        "size": len(content),
+        "id": result["id"],
+        "url": f"minio://{storage.bucket}/{result['key']}",
+        "name": result["name"],
+        "size": result["size"],
         "contentType": content_type,
+        "libraryFile": True,
     }
 
 
 @router.delete("/temp", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
 async def cleanup_temp_files():
-    """清理所有临时上传文件（工作流执行完后调用）。"""
+    """只清理当前工作区的临时上传文件。"""
     try:
-        from minio.error import S3Error
+        prefix = build_workspace_object_prefix(current_workspace_id(), TEMP_CATEGORY)
         objects = await asyncio.to_thread(
             storage.client.list_objects,
             storage.bucket,
-            prefix=TEMP_PREFIX,
+            prefix=prefix,
         )
         count = 0
         for obj in objects:
             await storage.delete_object(obj.object_name)
             count += 1
-        logger.info("清理临时文件完成: count=%d", count)
+        logger.info("清理工作区临时文件完成: workspace=%s count=%d", current_workspace_id(), count)
         return {"deleted": count}
     except Exception as e:
         logger.error("清理临时文件失败: %s", str(e)[:200])
@@ -162,7 +172,8 @@ async def workspace_upload(
 
     content = await file.read()
     if len(content) > WORKSPACE_MAX_FILE_SIZE:
-        raise HTTPException(status_code=400, detail=f"文件大小超过限制（最大 {WORKSPACE_MAX_FILE_SIZE // 1024 // 1024}MB）")
+        max_size_mb = WORKSPACE_MAX_FILE_SIZE // 1024 // 1024
+        raise HTTPException(status_code=400, detail=f"文件大小超过限制（最大 {max_size_mb}MB）")
 
     try:
         async with session_factory.create_session() as session:
@@ -261,7 +272,10 @@ class FileContentUpdateBody(BaseModel):
     content: str
 
 
-@router.put("/workspace/{file_id}/content", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.put(
+    "/workspace/{file_id}/content",
+    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+)
 async def workspace_update_file_content(file_id: str, body: FileContentUpdateBody):
     """更新文件文本内容（覆盖写入 MinIO）。"""
     try:
@@ -281,7 +295,10 @@ async def workspace_update_file_content(file_id: str, body: FileContentUpdateBod
         raise HTTPException(status_code=500, detail="更新文件内容失败")
 
 
-@router.patch("/workspace/{file_id}/rename", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.patch(
+    "/workspace/{file_id}/rename",
+    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+)
 async def workspace_rename_file(file_id: str, body: FileRenameBody):
     """重命名文件。"""
     try:
@@ -303,7 +320,10 @@ async def workspace_rename_file(file_id: str, body: FileRenameBody):
         raise HTTPException(status_code=500, detail="重命名失败")
 
 
-@router.patch("/workspace/{file_id}/move", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.patch(
+    "/workspace/{file_id}/move",
+    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+)
 async def workspace_move_file(file_id: str, body: FileMoveBody):
     """移动文件到指定文件夹。"""
     try:

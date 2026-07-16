@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-更新时间：2026-07-12
+更新时间：2026-07-16
 
 ## 1. 结论摘要
 
@@ -34,7 +34,7 @@
 - 流式入口已经补上第一版：`POST /api/v1/agents/chat/stream`
 - 通用 session resolve 入口也已补上：`/api/v1/agent/sessions/resolve`
 - 通用 conversation API 已支持 `surface/scope_type/scope_id`，`workspace_agent` 新对话可以独立落库、列表、回放
-- 前端 conversation store 已按 `workspace:default` / `workflow:{workflowId}` 做 context cache 隔离，避免主页面新对话和工作流 Copilot 显示层历史串台
+- 前端 conversation store 已按 `workspace:{workspaceId}:chat` / `workspace:{workspaceId}:workflow:{workflowId}` 做 context cache 隔离，避免跨工作区、主页面和工作流 Copilot 的显示层历史串台
 - 会话消息读取已修复同时间戳下的 user/assistant 展示顺序问题
 - 当前已经不是“只有 workflow 专用入口”，而是：
   - `workflow` 旧入口继续保留为兼容 facade
@@ -62,9 +62,9 @@
 
 ### 1.1.1 会话隔离边界
 
-- 后端 conversation 按 `surface/scope_type/scope_id` 隔离：主页面新对话为 `workspace_agent + workspace/default`，工作流右侧助手为 `workflow_copilot + workflow/{workflowId}`。
+- 后端 conversation 按 `workspace_id/surface/scope_type/scope_id` 隔离：主页面新对话为 `workspace_agent + workspace/{currentWorkspaceId}`，工作流右侧助手为 `workflow_copilot + workflow/{workflowId}`。`default` 仅可能是旧数据兼容工作区，不是固定 scope。
 - `resolve_agent_session()` 会校验传入 `conversationId` 是否属于当前 agent branch，避免跨 surface 或跨 scope 的 conversation 被用于模型上下文。
-- 前端显示层也必须按 context 隔离：`useConversationStore` 当前使用 `workspace:default` 与 `workflow:{workflowId}` 作为 context key，切换模块时保存/恢复各自消息快照。
+- 前端显示层也必须按 context 隔离：`useConversationStore` 当前使用 `workspace:{workspaceId}:chat` 与 `workspace:{workspaceId}:workflow:{workflowId}` 作为 context key，切换工作区或模块时保存/恢复各自消息快照。
 - 点击工作流时只在 `activeModule === 'workflow'` 时加载该 workflow 的 conversation messages；主页面聊天不会再被 workflow 历史加载覆盖。
 
 ### 1.1.2 Workflow Copilot 人工确认与 checkpoint
@@ -720,7 +720,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - 通用 agent lifecycle 入口持续收口
 - workflow / workspace branch resolver
 - 通用 session 抽象
-- 资源上下文与附件消费
+- 资源上下文与附件的查询相关检索、缓存和多轮自动复用
 - resume / abort / checkpoint
 - agent 独立 trace tree
 - message governance / PII / export
@@ -749,7 +749,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 1. 继续扩展 message governance，对过期工具结果做摘要，对失败 assistant 消息写入结构化 metadata，并补 PII/敏感信息治理。
 2. 让 runtime 消费 `web_search.quality` 与 `web_fetch` 抽取质量，低质量结果触发 query rewrite、可信来源限定搜索、浏览器 fallback 或降级回答。
 3. 把 `web_search` 专用预算抽成统一 tool budget policy，覆盖高成本工具、子智能体委派和动态工具。
-4. 继续扩 `workspace_agent` 的统一工具面，优先接入 `file`。
+4. 继续扩 `workspace_agent` 的统一工具面；文件工具和正式文件资产已接入，下一步优先补附件检索、缓存和页码引用。
 5. 把 `workspace_agent` / 工作流 `agent` 节点 / 子智能体的共享 profile 继续下沉。
 6. 抽更清晰的 tool policy / payload / planner 公共层。
 7. 让 `workflow_copilot` 逐步收敛为专业 branch / tool 能力。
@@ -781,11 +781,11 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `backend/app/services/copilot/runtime_service.py` | workflow copilot 对 AgentRuntime 的调用封装 |
 | `backend/app/services/copilot/supervision_service.py` | workflow diff 收集、监督、自动重试判定 |
 | `backend/app/services/copilot/response_service.py` | workflow copilot assistant 内容整形 |
-| `backend/app/services/agent_branch_resolver.py` | 通用 agent branch 解析骨架（当前先落 workflow_copilot） |
+| `backend/app/services/agent_branch_resolver.py` | 通用 agent branch 解析，覆盖 workflow_copilot / workspace_agent / file_agent / knowledge_agent |
 | `backend/app/services/agent_session_service.py` | 通用 agent session 解析；会话 scope 已泛化为 `surface/scope_type/scope_id` |
 | `backend/app/services/agent_chat_service.py` | 通用 agent chat 主链；当前已切到 dispatcher + handler registry 结构 |
 | `backend/app/services/agent_chat_handlers/workflow_copilot_handler.py` | workflow_copilot branch handler，复用旧 copilot facade 保持前端无感 |
-| `backend/app/services/agent_chat_handlers/workspace_agent_handler.py` | workspace_agent branch handler，先提供工作区级通用对话闭环 |
+| `backend/app/services/agent_chat_handlers/workspace_agent_handler.py` | workspace_agent branch handler，包含附件预解析、历史上下文和 AgentRuntime 调用 |
 | `backend/app/services/agent_profiles/super_agent_profile.py` | 默认超级智能体共享 profile，统一工具白名单与系统提示词骨架 |
 | `backend/app/services/agent_chat_handlers/file_agent_handler.py` | file_agent branch handler，首版真实消费附件并解析文件内容 |
 | `backend/app/services/agent_chat_handlers/knowledge_agent_handler.py` | knowledge_agent branch handler，首版真实调用知识库检索 |

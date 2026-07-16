@@ -1,9 +1,19 @@
 # 千智项目进度总览
 
-更新时间：2026-07-15
+更新时间：2026-07-16
+
+- **MinIO 工作区隔离**：新文件、知识库原文件和临时对象统一写入 `workspace/{workspace_id}/{domain}/...`；跨工作区客户端 key 读取已拒绝，历史知识库对象保留数据库授权读取兼容。
 
 对应 PRD：`doc/prd/v1.md`  
 当前阶段：MVP 主链路已跑通，进入"工作流核心能力补齐 + 知识库基线稳定 + Copilot 生产化对齐"阶段。
+
+## 2026-07-16 代码事实同步
+
+- **旧资源可见性**：新增 `20260716_0013`，在 `default` 存在历史资源时为迁移时已有用户回填成员关系；注册逻辑仍只创建一个初始工作区。
+- **统一工作区请求**：知识库、模型和通用 API 使用统一客户端发送 `X-Workspace-ID`；服务端按请求头优先、Cookie 兜底并校验成员关系。
+- **会话附件文件库化**：主页面上传直接创建 `workspace_files`，Agent 使用真实 `file_*` ID 和当前工作区读取；旧附件 URL 保留兼容。
+- **文件库界面**：视觉已对齐知识库管理页，并显示会话上传来源。
+- **仍未完成**：长 PDF 解析缓存、查询相关检索、页码引用、后续轮次自动复用和异步预解析。
 
 ## 2026-07-15 SkillHub 接入与生态能力审计
 
@@ -294,7 +304,7 @@
 | 11. Sandbox / 对象存储 | 后端 + 运维 | P0 | 部分完成 | Dify sandbox 与 MinIO 已接入；依赖管理、网络策略、浏览器沙箱待补 |
 | 12. 用户与工作区 | 前端 + 后端 | P0 | ToC 基线可测试 | 注册登录、HttpOnly Cookie、自动 refresh、全局路由守卫、工作区/成员/邀请/Owner 转移已验证；IDOR、CSRF、审计、统一权限矩阵与 ToB 企业身份待补 |
 | 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 已完成 DB 加密、脱敏回显与生产环境密钥校验；插件 Credentials 与密钥轮换待补 |
-| 14. 文件系统 | 前端 + 后端 | P1 | 已完成 | 后端 CRUD + 8 个 Agent 工具 + 前端文件库页面，已修复 commit 缺失 |
+| 14. 文件系统 | 前端 + 后端 | P1 | 已完成基线 | 后端 CRUD + 14 个 Agent 文件工具 + 会话附件正式资产 + 前端文件库页面；解析缓存与生命周期治理待补 |
 | 15. 集成插件中心 | 前端 + 后端 | P1 | 部分完成 | 管理 UI、Skill 来源同步、包校验、MCP Tool 发现已完成；市场搜索、签名、回滚、OAuth、HITL 待补 |
 | 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
 | 17. 工作流 Checkpoint | 后端 | P0 | 已完成 | workflow_checkpoint ORM + service + repository + API |
@@ -311,7 +321,7 @@
 | 工作流画布 | P0 | 已完成基线 | 在稳定基线上继续收敛细节和交互一致性 | 无 |
 | 节点配置 | P0 | 部分完成 | 右侧面板已拆分、下一步链路已读取真实画布连接；继续优化 schema 表单、变量引用、凭据选择 | 后端 NodeRegistry schema |
 | 运行日志 | P0 | 部分完成 | 底部日志与右侧上次运行已分层，日志侧边栏已支持 Overview / Trace；agent iteration trace、导出/脱敏仍待补 | 后端 step detail + trace persistence |
-| 知识库页面 | P0 | 已完成基线 | 增加原始文件回溯、检索结果体验、切分规则 UI | 后端知识库扩展 API |
+| 知识库页面 | P0 | 已完成基线 | 已有原始文件预览/下载、检索测试、切分规则和统计；继续增强引用定位与解析可观测性 | 后端知识库扩展 API |
 
 ### 后端
 
@@ -365,10 +375,10 @@ Agent 方案见：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 | 生成时历史坏图触发保存门禁 | P0 | 已修复已有图被空白基线覆盖；预保存不阻断生成。继续补 ReAct 修复路径和最终保存门禁端到端回归 |
 | 日志详情渲染仍偏工程化 | P1 | 后续继续对齐 Sim 的字段化展示 |
 | 配置体系尚未完全对齐 Sim | P0 | ✅ 模型 API Key 加密存储与 BYOK 脱敏回显已完成；后续补 Credentials 表、插件凭据与密钥轮换 |
-| 知识库查询日志尚未落库 | P1 | 接入 `knowledge_queries` |
-| 知识库切分规则仍是默认规则 | P1 | 接入 `knowledge_process_rules` |
-| 向量/关键词仍按知识库拆表 | P1 | 后续重构为统一总表 |
-| 原始文件回溯接口未实现 | P0 | 基于 `knowledge_documents.path` 从 MinIO 读取 |
+| 知识库查询日志 | P1 | ✅ 已通过 `knowledge_queries` 落库并提供列表/统计 API |
+| 知识库处理规则 | P1 | ✅ 已接入 `knowledge_process_rules` 和分段预览；继续补规则版本治理 |
+| 向量/关键词存储 | P1 | ✅ 已使用统一总表并按 `kb_id/workspace_id` 隔离 |
+| 原始文件回溯 | P0 | ✅ 已基于 `knowledge_documents.path` 提供预览/下载接口和前端入口 |
 | 文件系统 session.commit() 缺失 | P0 | ✅ 已修复，6 个写操作端点已补 commit |
 | workspace_agent 未接入 AgentRuntime | P0 | ✅ 已接入，含超级智能体 prompt 和工具白名单 |
 | 幂等/并发控制缺失 | P0 | ✅ idempotency_service + conversation_lock_service 已实现 |

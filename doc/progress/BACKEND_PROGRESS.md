@@ -1,8 +1,26 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-15
+更新时间：2026-07-16
+
+### 2026-07-16 MinIO 工作区隔离收口
+
+- 新对象键统一为 `workspace/{workspace_id}/{domain}/...`，以稳定 ID 隔离，不使用可修改或重名的工作区名称。
+- 文件库/会话附件进入 `files`，知识库原文件进入 `knowledge/{kb_id}`，工作流临时上传进入 `temp`。
+- 临时清理接口只枚举当前工作区前缀，不再操作全局 `temp/`。
+- 工作流文件解析和附件兼容入口拒绝读取其他工作区的 MinIO key。
+- 历史数据库已记录且通过资源权限查询到的旧知识库对象仍可读取；无法证明归属的旧聊天附件要求重新上传。当前不进行破坏性搬迁，后续可另做后台迁移。
 参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
+
+---
+
+### 2026-07-16 工作区历史可见性与会话附件文件库化
+
+- 迁移 `20260716_0013` 在 `default` 存在历史模型、知识库、工作流或文件资源时，为迁移时已有用户回填默认工作区 Owner 关系；新用户注册仍只创建一个自己的初始工作区。
+- 工作区列表把 `default` 优先排序，前端统一 API 从 localStorage 注入 `X-Workspace-ID`，后端按“请求头优先、Cookie 兜底”解析并执行成员校验。
+- 主页面会话附件已改为创建正式 `workspace_files` 资产，使用真实 `file_*` ID 和 `workspace/{workspace_id}/files/...` MinIO key。
+- `workspace_agent`、`file_agent` 解析附件时通过当前 `workspace_id + file_id` 读取；无工作区归属的旧 `chat_attachments/` 不再允许绕过边界读取。
+- 文件库页面显示会话上传来源；附件解析缓存、查询相关检索、页码引用和多轮自动复用仍待开发。
 
 ---
 
@@ -56,7 +74,7 @@
 - **CSRF 与 capability**：Cookie 会话写请求已接入双提交 CSRF token；固定角色 capability API 已提供，前端可据此隐藏无权限入口。
 - **审计日志基线**：新增 `audit_logs` 表与迁移，成员、邀请、密码、会话和工作区关键动作已写入结构化审计，可由 owner/admin 查询。
 - **文件隔离收口**：工作区文件上传、创建、更新、移动、重命名、删除已要求 editor 级权限和 CSRF；FileService 的更新、重命名、移动、删除、下载和临时下载均支持 workspace_id 过滤；Agent 文件工具 schema 保留并传递 workspaceId。
-- **仍未收口的后端 P0**：跨工作区 IDOR 自动化测试、统一 permission dependency 向全量 API 推广、MinIO 对象 key 前缀治理和预签名 URL 回归测试、审计导出/告警仍需继续补齐。
+- **仍未收口的后端 P0**：跨工作区 IDOR 自动化矩阵、统一 permission dependency 向全量 API 推广、MinIO 预签名 URL 端到端授权回归、历史对象迁移工具、审计导出/告警仍需继续补齐；新对象 key 前缀治理已完成。
 
 ### Agent 工具明细索引
 
@@ -223,7 +241,7 @@
 
 #### 会话与前端上下文隔离补充
 
-- **后端独立落库边界确认**：`workspace_agent` 会话走 `surface=workspace_agent`、`scope_type=workspace`、`scope_id=default`；工作流右侧助手走 `surface=workflow_copilot`、`scope_type=workflow`、`scope_id=workflow_id`。
+- **后端独立落库边界确认**：`workspace_agent` 会话走 `surface=workspace_agent`、`scope_type=workspace`、`scope_id=current_workspace_id`；工作流右侧助手走 `surface=workflow_copilot`、`scope_type=workflow`、`scope_id=workflow_id`。`default` 仅是旧数据兼容工作区 ID。
 - **Agent session scope 校验**：`services/agent_session_service.py` 会校验 conversation 的 `surface/scope_type/scope_id` 是否属于当前请求的 agent branch，不允许跨 surface/scope 复用 conversation 作为模型上下文。
 - **前端缓存污染修复**：此前主页面与工作流助手共用一个全局 conversation store，切换页面时可能显示对方历史；已在前端增加 `contextKey` 快照隔离，并限制工作流历史加载只在 workflow 模块激活时触发。
 - **结论**：主页面与工作流助手上下文在后端是独立的；近期发现的问题属于前端显示层缓存串台，不是数据库或 AgentRuntime 上下文混用。
@@ -452,7 +470,7 @@
 - message governance 还缺快照、脱敏、导出检索
 - 会话相关 Alembic 基线不完整，当前仍偏 `init.sql + 兼容建表`
 - 缺统一错误码和稳定错误响应结构
-- 缺最小集成测试，尤其是 `/agents/chat`、会话、trace、附件解析主链
+- 附件解析和文件/模型/会话工作区隔离已有针对性测试；完整 `/agents/chat` SSE、trace 和多轮附件端到端矩阵仍待补
 
 ### 营销自动化场景新增 P0 需求（来自推广方案）
 

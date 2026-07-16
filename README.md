@@ -80,7 +80,7 @@ ZIP 内包含：
 - `nginx/nginx.conf`
 - `volumes/sandbox/conf/config.yaml`
 - `volumes/sandbox/dependencies/python-requirements.txt`
-- `backend/sql/init.sql`
+- Alembic baseline 与增量迁移均已包含在后端镜像中
 - `README.txt`
 
 #### 用户如何部署 ZIP
@@ -201,10 +201,8 @@ qianzhi/
 - `is_default`
 - `enabled`
 
-数据库启动时会自动补字段并创建索引，定义在：
-
-- `backend/sql/init.sql`
-- `backend/app/main.py`
+数据库结构由 `backend/migrations/versions/` 中的 Alembic 迁移统一管理。
+开发脚本和生产容器会在后端启动前执行 `python -m alembic upgrade head`。
 
 ## 运行时取值规则
 

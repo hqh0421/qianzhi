@@ -150,7 +150,6 @@ if (-not $Save) {
     Copy-BundleFile -Source (Join-Path $root "docker\nginx\nginx.conf") -Destination (Join-Path $bundleDir "nginx\nginx.conf")
     Copy-BundleFile -Source (Join-Path $root "docker\volumes\sandbox\conf\config.yaml") -Destination (Join-Path $bundleDir "volumes\sandbox\conf\config.yaml")
     Copy-BundleFile -Source (Join-Path $root "docker\volumes\sandbox\dependencies\python-requirements.txt") -Destination (Join-Path $bundleDir "volumes\sandbox\dependencies\python-requirements.txt")
-    Copy-BundleFile -Source (Join-Path $root "backend\sql\init.sql") -Destination (Join-Path $bundleDir "volumes\db\init.sql")
 
     @"
 Qianzhi stack bundle
