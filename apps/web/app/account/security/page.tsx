@@ -11,6 +11,8 @@ type SessionItem = {
   expiresAt: string
   revokedAt?: string | null
   createdAt: string
+  ipAddress?: string
+  userAgent?: string
 }
 
 function formatDateTime(value?: string | null) {
@@ -141,6 +143,11 @@ export default function SecurityPage() {
                     <p className="authHint" style={{ margin: '4px 0 0' }}>
                       创建 {formatDateTime(session.createdAt)} · 过期 {formatDateTime(session.expiresAt)}
                     </p>
+                    {(session.ipAddress || session.userAgent) && (
+                      <p className="authHint" style={{ margin: '4px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={session.userAgent || session.ipAddress}>
+                        {session.ipAddress || '未知 IP'} · {session.userAgent || '未知设备'}
+                      </p>
+                    )}
                   </div>
                   <button
                     disabled={Boolean(session.revokedAt)}

@@ -41,6 +41,7 @@ export default function WorkspaceSettingsPage() {
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [capabilities, setCapabilities] = useState<Record<string, boolean>>({})
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
+  const [section, setSection] = useState<'members' | 'security'>('members')
   const [notice, setNotice] = useState('')
   const [token, setToken] = useState('')
   const current = useMemo(() => workspaces.find(workspace => workspace.id === workspaceId), [workspaces, workspaceId])
@@ -68,7 +69,7 @@ export default function WorkspaceSettingsPage() {
     } else {
       setInvitations([])
     }
-    if (capabilityReply.capabilities?.['audit.read']) {
+    if (section === 'security' && capabilityReply.capabilities?.['audit.read']) {
       const auditReply = await apiGet<{ logs: AuditLog[] }>(`/auth/workspaces/${selected}/audit-logs?limit=8`)
       setAuditLogs(auditReply.logs)
     } else {
@@ -78,7 +79,7 @@ export default function WorkspaceSettingsPage() {
 
   useEffect(() => {
     load().catch(() => setNotice('工作区信息加载失败，请稍后重试。'))
-  }, [])
+  }, [section])
 
   const switchTo = async (id: string) => {
     await apiPost(`/auth/switch-workspace?workspace_id=${encodeURIComponent(id)}`)
@@ -115,8 +116,8 @@ export default function WorkspaceSettingsPage() {
       <div className="settingsLayout">
         <aside className="settingsSidebar">
           <p>工作区设置</p>
-          <button className="active"><Building2 size={17} />常规与成员</button>
-          <button disabled={!canReadAudit}><ShieldCheck size={17} />安全与权限</button>
+          <button className={section === 'members' ? 'active' : ''} onClick={() => setSection('members')}><Building2 size={17} />常规与成员</button>
+          <button className={section === 'security' ? 'active' : ''} disabled={!canReadAudit} onClick={() => setSection('security')}><ShieldCheck size={17} />安全与权限</button>
         </aside>
 
         <section className="settingsContent">
@@ -146,7 +147,7 @@ export default function WorkspaceSettingsPage() {
             <div className="memberCount"><Users size={18} /><b>{members.length}</b><span>位成员</span></div>
           </div>
 
-          {canManageMembers && (
+          {section === 'members' && canManageMembers && (
             <div className="settingsGrid">
               <section className="settingsCard">
                 <div className="cardHeading">
@@ -185,7 +186,7 @@ export default function WorkspaceSettingsPage() {
             </div>
           )}
 
-          <section className="settingsCard membersCard">
+          {section === 'members' && <section className="settingsCard membersCard">
             <div className="cardHeading">
               <div><h2>成员</h2><p>角色变更立即影响工作区资源权限。</p></div>
               <span className="memberPill">{members.length} 位成员</span>
@@ -215,15 +216,15 @@ export default function WorkspaceSettingsPage() {
                 </div>
               ))}
             </div>
-          </section>
+          </section>}
 
-          {canReadAudit && (
-            <section className="settingsCard membersCard" style={{ marginTop: 20 }}>
+          {section === 'security' && canReadAudit && (
+            <section className="settingsCard membersCard auditCard">
               <div className="cardHeading">
-                <div><h2>安全审计</h2><p>最近的成员、邀请、会话和工作区安全事件。</p></div>
+                <div><h2>安全审计</h2><p>仅展示当前工作区的成员、邀请、会话和工作区安全事件。</p></div>
                 <ShieldCheck size={20} />
               </div>
-              <div className="inviteList">
+              <div className="inviteList auditList">
                 {auditLogs.length === 0 && <p className="emptyHint">暂无审计事件。</p>}
                 {auditLogs.map(log => (
                   <div className="inviteRow" key={log.id}>

@@ -4,6 +4,7 @@ import hmac
 import re
 import secrets
 import smtplib
+from collections import defaultdict, deque
 from email.message import EmailMessage
 from datetime import UTC, datetime, timedelta
 
@@ -77,6 +78,36 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
 }
 
 ALL_CAPABILITIES = sorted({item for values in ROLE_CAPABILITIES.values() for item in values})
+
+# P1 登录风控基线。单进程开发环境可用；生产多实例应替换为 Redis 的滑动窗口实现。
+_login_failures: dict[str, deque[datetime]] = defaultdict(deque)
+LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
+LOGIN_FAILURE_LIMIT = 8
+
+
+def _login_keys(email: str, ip_address: str) -> tuple[str, str]:
+    return (f"email:{email.lower().strip()}", f"ip:{ip_address or 'unknown'}")
+
+
+def ensure_login_allowed(email: str, ip_address: str) -> None:
+    now = datetime.now(UTC)
+    for key in _login_keys(email, ip_address):
+        attempts = _login_failures[key]
+        while attempts and now - attempts[0] > LOGIN_FAILURE_WINDOW:
+            attempts.popleft()
+        if len(attempts) >= LOGIN_FAILURE_LIMIT:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="登录尝试过于频繁，请 15 分钟后重试")
+
+
+def record_login_failure(email: str, ip_address: str) -> None:
+    now = datetime.now(UTC)
+    for key in _login_keys(email, ip_address):
+        _login_failures[key].append(now)
+
+
+def clear_login_failures(email: str, ip_address: str) -> None:
+    for key in _login_keys(email, ip_address):
+        _login_failures.pop(key, None)
 
 
 def _password_hash(password: str, salt: bytes | None = None) -> str:
@@ -169,13 +200,14 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-async def issue_session(session: AsyncSession, user: User) -> dict:
+async def issue_session(session: AsyncSession, user: User, *, ip_address: str = "", user_agent: str = "") -> dict:
     token = secrets.token_urlsafe(48)
     refresh_token = secrets.token_urlsafe(48)
     expires_at = datetime.now(UTC) + timedelta(hours=settings.auth_session_hours)
     refresh_expires_at = datetime.now(UTC) + timedelta(days=settings.auth_refresh_session_days)
     session.add(AuthSession(user_id=user.id, token_hash=_token_hash(token), expires_at=expires_at,
-                            refresh_token_hash=_token_hash(refresh_token), refresh_expires_at=refresh_expires_at))
+                            refresh_token_hash=_token_hash(refresh_token), refresh_expires_at=refresh_expires_at,
+                            ip_address=ip_address[:64], user_agent=user_agent[:512]))
     user.last_login_at = datetime.now(UTC)
     await session.flush()
     return {"access_token": token, "expires_at": expires_at, "refresh_token": refresh_token, "refresh_expires_at": refresh_expires_at}
@@ -256,10 +288,13 @@ def send_workspace_invitation_email(email: str, workspace_name: str, token: str)
         client.send_message(message)
 
 
-async def authenticate(session: AsyncSession, email: str, password: str) -> User:
+async def authenticate(session: AsyncSession, email: str, password: str, *, ip_address: str = "") -> User:
+    ensure_login_allowed(email, ip_address)
     user = await session.scalar(select(User).where(User.email == email.lower().strip()))
     if not user or not user.is_active or not verify_password(password, user.password_hash):
+        record_login_failure(email, ip_address)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="邮箱或密码错误", headers={"WWW-Authenticate": "Bearer"})
+    clear_login_failures(email, ip_address)
     return user
 
 

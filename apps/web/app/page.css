@@ -5794,6 +5794,31 @@ textarea {
   min-height: 0;
 }
 
+.floatingPaletteSearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #eef2f7;
+  color: #94a3b8;
+}
+
+.floatingPaletteSearch input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #111827;
+  font-size: 12px;
+}
+
+.floatingPaletteEmpty {
+  padding: 16px 12px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .floatingPaletteCategory {
   margin-bottom: 8px;
 }
@@ -5836,7 +5861,27 @@ textarea {
 }
 
 .floatingPaletteName {
+  flex: 1;
   font-weight: 500;
+}
+
+.floatingPalettePriority {
+  border-radius: 999px;
+  padding: 1px 6px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.floatingPalettePriority.p0 {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.floatingPalettePriority.p1 {
+  background: #eff6ff;
+  color: #2563eb;
 }
 
 /* ── 附件卡片 ─ */
@@ -6230,3 +6275,4 @@ textarea {
   color: #94a3b8;
   font-size: 11px;
 }
+.terminalRunMetrics{align-items:center;color:#64748b;display:flex;font-size:12px;gap:12px;margin-left:16px}.terminalRunMetrics b{color:#334155;font-variant-numeric:tabular-nums;margin-left:3px}.runStatusBadge{background:#f1f5f9;border-radius:999px;color:#475569;font-weight:600;padding:3px 8px}.runStatusBadge.succeeded{background:#ecfdf3;color:#15803d}.runStatusBadge.failed{background:#fef2f2;color:#dc2626}.runStatusBadge.running,.runStatusBadge.pending{background:#eff6ff;color:#2563eb}.terminalActions button:disabled{color:#cbd5e1;cursor:not-allowed}.terminalActions button:disabled:hover{background:none;color:#cbd5e1}.errorDetail{border:1px solid #fecaca;border-radius:8px;overflow:hidden}.errorDetailHeader{align-items:center;background:#fef2f2;color:#991b1b;display:flex;font-size:12px;justify-content:space-between;padding:8px 10px}.errorDetailHeader span{background:#fee2e2;border-radius:4px;color:#b91c1c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 5px}.errorDetail pre{color:#7f1d1d;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.6;margin:0;max-height:220px;overflow:auto;padding:12px;white-space:pre-wrap;word-break:break-word}

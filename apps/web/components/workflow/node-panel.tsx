@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
+import { apiGet } from '@/lib/api'
 import type { ModelCatalog } from '@/lib/model-catalog'
 import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
@@ -48,9 +49,8 @@ export function NodePanel({
 
     async function loadLlmModels() {
       try {
-        const response = await fetch('/api/v1/model/catalog', { cache: 'no-store' })
-        const data = await response.json() as { catalog?: ModelCatalog; error?: string }
-        if (!response.ok || !data.catalog)
+        const data = await apiGet<{ catalog?: ModelCatalog; error?: string }>('/model/catalog')
+        if (!data.catalog)
           throw new Error(data.error || '读取模型配置失败')
 
         if (cancelled)
@@ -654,9 +654,11 @@ function SkillSelector({ value, onChange }: { value?: unknown; onChange: (v: unk
   const [skills, setSkills] = useState<{ id: string; name: string; description: string }[]>([])
 
   useEffect(() => {
-    fetch('/api/v1/agent_registry/skills?workspaceId=default')
-      .then((r) => r.json())
-      .then((data) => { if (Array.isArray(data)) setSkills(data) })
+    apiGet<{ skills?: { id: string; name: string; description: string }[] } | { id: string; name: string; description: string }[]>('/agent_registry/skills')
+      .then((data) => {
+        if (Array.isArray(data)) setSkills(data)
+        else if (Array.isArray(data.skills)) setSkills(data.skills)
+      })
       .catch(() => {})
   }, [])
 
@@ -734,9 +736,7 @@ function KnowledgeBaseSelector({
     let cancelled = false
     const fetchKBs = async () => {
       try {
-        const res = await fetch('/api/v1/knowledge-bases?page_size=100', { headers: { Accept: 'application/json' } })
-        if (!res.ok) return
-        const data = await res.json()
+        const data = await apiGet<{ items?: { id: string; name: string }[] }>('/knowledge-bases?page_size=100')
         if (!cancelled && data.items) {
           setOptions(data.items.map((kb: any) => ({ id: kb.id, name: kb.name })))
         }

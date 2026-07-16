@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, ClipboardCopy, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react'
 import type { WorkflowRun } from '@/lib/workflows'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
@@ -57,6 +57,26 @@ function stringifyInline(value: unknown) {
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return JSON.stringify(value, null, 2)
+}
+
+function formatErrorCode(error?: string) {
+  if (!error) return ''
+  const match = error.match(/\b(?:HTTP\s*)?(\d{3})\b|\b([A-Z][A-Z0-9_]{2,})\b/)
+  return match?.[1] || match?.[2] || ''
+}
+
+function ErrorDetail({ error }: { error?: string }) {
+  if (!error) return <p className="resultEmpty">该节点没有错误信息。</p>
+  const code = formatErrorCode(error)
+  return (
+    <div className="errorDetail">
+      <div className="errorDetailHeader">
+        <strong>错误详情</strong>
+        {code ? <span>{code}</span> : null}
+      </div>
+      <pre>{error}</pre>
+    </div>
+  )
 }
 
 /** 高亮搜索关键词（纯文本） */
@@ -258,6 +278,22 @@ export function TerminalPanel({
         ? selectedStep?.error
         : selectedRaw
 
+  const copyDetail = async () => {
+    if (!selectedStep) return
+    await navigator.clipboard.writeText(stringifyInline(detailValue))
+  }
+
+  const exportRun = () => {
+    if (!activeRun) return
+    const blob = new Blob([JSON.stringify(activeRun, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `workflow-run-${activeRun.id}.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
   const matchCount = contentSearch ? countMatches(detailValue, contentSearch, searchCaseSensitive) : 0
   // 上下导航滚动到匹配项
   useEffect(() => {
@@ -277,6 +313,13 @@ export function TerminalPanel({
       {workflowError ? <div className="terminalErrorBanner">{workflowError}</div> : null}
       <div className="terminalHeader">
         <div className="terminalTitle">运行日志</div>
+        {activeRun ? (
+          <div className="terminalRunMetrics" aria-label="本次运行统计">
+            <span>总耗时 <b>{formatDuration(activeRun.durationMs)}</b></span>
+            <span>Tokens <b>{activeRun.tokens || 0}</b></span>
+            <span className={`runStatusBadge ${activeRun.status}`}>{statusLabels[activeRun.status] || activeRun.status}</span>
+          </div>
+        ) : null}
         <div className="terminalActions">
           <button
             className={showContentSearch ? 'active' : ''}
@@ -287,7 +330,8 @@ export function TerminalPanel({
             <Search size={16} />
           </button>
           <button onClick={() => { setSelectedStepKey(null); onClearLogs?.() }} title="清空" type="button"><Trash2 size={16} /></button>
-          <button title="导出" type="button"><Upload size={16} /></button>
+          <button disabled={!selectedStep} onClick={() => void copyDetail()} title="复制当前详情" type="button"><ClipboardCopy size={16} /></button>
+          <button disabled={!activeRun} onClick={exportRun} title="导出本次运行 JSON" type="button"><Upload size={16} /></button>
           <button title="更多" type="button"><MoreHorizontal size={16} /></button>
           <button title="收起" type="button"><ChevronDown size={16} /></button>
         </div>
@@ -399,7 +443,9 @@ export function TerminalPanel({
                 ))}
               </div>
               <div className="resultViewer">
-                <ResultValue value={detailValue} search={contentSearch} caseSensitive={searchCaseSensitive} />
+                {detailTab === 'error'
+                  ? <ErrorDetail error={selectedStep?.error} />
+                  : <ResultValue value={detailValue} search={contentSearch} caseSensitive={searchCaseSensitive} />}
               </div>
             </section>
           </div>

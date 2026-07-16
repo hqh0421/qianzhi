@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { getAllBlocks } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import type { NodeCategory } from '@/blocks/types'
@@ -72,6 +72,7 @@ interface FloatingBlockPaletteProps {
 export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const [activeTab, setActiveTab] = useState<NodeCategory>('blocks')
+  const [query, setQuery] = useState('')
   const blocks = getAllBlocks()
   const addBlock = useWorkflowStore((state) => state.addBlock)
   const nodes = useWorkflowStore((state) => state.nodes)
@@ -97,14 +98,27 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
 
   if (!open) return null
 
+  const normalizedQuery = query.trim().toLowerCase()
+  const priorityRank = { P0: 0, P1: 1, P2: 2 } as const
+
   const filteredBlocks = blocks.filter((block) => {
     if (block.nodeCategory !== activeTab) return false
     if ((block.type === 'start' || block.type === 'end')
       && nodes.some((node) => ((node.data as { blockType?: string }).blockType || node.type) === block.type)) {
       return false
     }
+    if (normalizedQuery) {
+      const haystack = [
+        block.name,
+        block.type,
+        block.description,
+        block.longDescription || '',
+        block.priority,
+      ].join(' ').toLowerCase()
+      if (!haystack.includes(normalizedQuery)) return false
+    }
     return true
-  })
+  }).sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority] || a.name.localeCompare(b.name, 'zh-CN'))
 
   const grouped = filteredBlocks.reduce(
     (acc, block) => {
@@ -159,8 +173,21 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
           </button>
         ))}
       </div>
+      <label className="floatingPaletteSearch">
+        <Search size={14} />
+        <input
+          autoFocus
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索节点、工具或能力..."
+        />
+      </label>
       <div className="floatingPaletteBody">
-        {Object.entries(CATEGORY_LABELS).map(([cat, label]) => {
+        {filteredBlocks.length === 0 ? (
+          <div className="floatingPaletteEmpty">
+            没有匹配的内容块，试试搜索“LLM”“知识库”“HTTP”或切换节点/工具。
+          </div>
+        ) : Object.entries(CATEGORY_LABELS).map(([cat, label]) => {
           const items = grouped[cat]
           if (!items?.length) return null
           return (
@@ -179,6 +206,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
                 >
                   <span className="floatingPaletteIcon">{ICONS[block.icon] ?? '\u{1F4E6}'}</span>
                   <span className="floatingPaletteName">{block.name}</span>
+                  <span className={`floatingPalettePriority ${block.priority.toLowerCase()}`}>{block.priority}</span>
                 </div>
               ))}
             </div>

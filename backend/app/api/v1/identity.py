@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from contextvars import ContextVar
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -173,9 +173,11 @@ async def register(body: RegisterRequest, response: Response, session: AsyncSess
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(body: LoginRequest, response: Response, session: AsyncSession = Depends(get_session)):
-    user = await identity_service.authenticate(session, body.email, body.password)
-    auth = await identity_service.issue_session(session, user)
+async def login(body: LoginRequest, request: Request, response: Response, session: AsyncSession = Depends(get_session)):
+    ip_address = request.client.host if request.client else ""
+    user_agent = request.headers.get("user-agent", "")
+    user = await identity_service.authenticate(session, body.email, body.password, ip_address=ip_address)
+    auth = await identity_service.issue_session(session, user, ip_address=ip_address, user_agent=user_agent)
     await session.commit()
     user_workspaces = await identity_service.list_workspaces(session, user.id)
     _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None)
@@ -284,7 +286,7 @@ async def change_password(
 @router.get("/sessions")
 async def list_sessions(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     rows = (await session.execute(select(AuthSession).where(AuthSession.user_id == user.id).order_by(AuthSession.created_at.desc()))).scalars().all()
-    return {"sessions": [{"id": row.id, "expiresAt": row.expires_at, "revokedAt": row.revoked_at, "createdAt": row.created_at} for row in rows]}
+    return {"sessions": [{"id": row.id, "expiresAt": row.expires_at, "revokedAt": row.revoked_at, "createdAt": row.created_at, "ipAddress": row.ip_address, "userAgent": row.user_agent} for row in rows]}
 
 
 @router.delete("/sessions/{session_id}", status_code=204, dependencies=[Depends(require_csrf_token)])

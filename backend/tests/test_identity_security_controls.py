@@ -37,3 +37,17 @@ async def test_csrf_rejects_missing_or_mismatched_cookie_token() -> None:
 @pytest.mark.asyncio
 async def test_csrf_skips_bearer_api_clients() -> None:
     await require_csrf_token(authorization="Bearer api-token", csrf_header=None, csrf_cookie=None)
+
+
+def test_login_limiter_blocks_repeated_failures_and_resets_after_success() -> None:
+    email, ip = "rate-limit@example.com", "203.0.113.18"
+    identity_service.clear_login_failures(email, ip)
+    for _ in range(identity_service.LOGIN_FAILURE_LIMIT):
+        identity_service.record_login_failure(email, ip)
+
+    with pytest.raises(HTTPException) as blocked:
+        identity_service.ensure_login_allowed(email, ip)
+    assert blocked.value.status_code == 429
+
+    identity_service.clear_login_failures(email, ip)
+    identity_service.ensure_login_allowed(email, ip)

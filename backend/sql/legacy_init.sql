@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS user_agent VARCHAR(512) NOT NULL DEFAULT '';
+
 ALTER TABLE auth_sessions
     ADD COLUMN IF NOT EXISTS refresh_token_hash VARCHAR(64),
     ADD COLUMN IF NOT EXISTS refresh_expires_at TIMESTAMPTZ;
