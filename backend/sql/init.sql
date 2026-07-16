@@ -101,6 +101,24 @@ CREATE INDEX IF NOT EXISTS ix_workspace_invitations_workspace_id ON workspace_in
 CREATE INDEX IF NOT EXISTS ix_workspace_invitations_email ON workspace_invitations(email);
 CREATE INDEX IF NOT EXISTS ix_workspace_invitations_token_hash ON workspace_invitations(token_hash);
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(36) REFERENCES workspaces(id) ON DELETE SET NULL,
+    actor_id        VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    action          VARCHAR(80) NOT NULL,
+    resource_type   VARCHAR(80) NOT NULL,
+    resource_id     VARCHAR(80),
+    metadata        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_audit_logs_workspace_id ON audit_logs(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_id ON audit_logs(actor_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs(action);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_type ON audit_logs(resource_type);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_id ON audit_logs(resource_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs(created_at);
+
 INSERT INTO workspaces (id, name, slug)
 VALUES ('default', '默认工作区', 'default')
 ON CONFLICT (id) DO NOTHING;
@@ -740,6 +758,26 @@ UPDATE model_configs SET max_tokens = 12000 WHERE max_tokens = 80000;
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb;
 ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS hit_results JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;
+
+INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at)
+SELECT gen_random_uuid()::text, 'default', users.id, 'owner', NOW()
+FROM users
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM workspace_members AS member
+    WHERE member.workspace_id = 'default'
+      AND member.user_id = users.id
+)
+  AND EXISTS (
+    SELECT 1
+    FROM (
+        SELECT workspace_id FROM model_configs
+        UNION ALL SELECT workspace_id FROM knowledge_bases
+        UNION ALL SELECT tenant_id AS workspace_id FROM workflows
+        UNION ALL SELECT workspace_id FROM workspace_files
+    ) AS resource
+    WHERE resource.workspace_id = 'default'
+);
 
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS surface VARCHAR(50) NOT NULL DEFAULT 'workflow_copilot';
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow';

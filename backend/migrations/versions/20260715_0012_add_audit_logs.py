@@ -5,9 +5,7 @@ Revises: 20260715_0011
 Create Date: 2026-07-15
 """
 
-import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects import postgresql
 
 revision = "20260715_0012"
 down_revision = "20260715_0011"
@@ -16,23 +14,26 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
-        "audit_logs",
-        sa.Column("id", sa.String(36), primary_key=True),
-        sa.Column("workspace_id", sa.String(36), sa.ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("actor_id", sa.String(36), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("action", sa.String(80), nullable=False),
-        sa.Column("resource_type", sa.String(80), nullable=False),
-        sa.Column("resource_id", sa.String(80), nullable=True),
-        sa.Column("metadata", postgresql.JSONB(), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id              VARCHAR(36) PRIMARY KEY,
+            workspace_id    VARCHAR(36) REFERENCES workspaces(id) ON DELETE SET NULL,
+            actor_id        VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+            action          VARCHAR(80) NOT NULL,
+            resource_type   VARCHAR(80) NOT NULL,
+            resource_id     VARCHAR(80),
+            metadata        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """
     )
-    op.create_index("ix_audit_logs_workspace_id", "audit_logs", ["workspace_id"])
-    op.create_index("ix_audit_logs_actor_id", "audit_logs", ["actor_id"])
-    op.create_index("ix_audit_logs_action", "audit_logs", ["action"])
-    op.create_index("ix_audit_logs_resource_type", "audit_logs", ["resource_type"])
-    op.create_index("ix_audit_logs_resource_id", "audit_logs", ["resource_id"])
-    op.create_index("ix_audit_logs_created_at", "audit_logs", ["created_at"])
+    op.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_workspace_id ON audit_logs(workspace_id)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_id ON audit_logs(actor_id)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs(action)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_type ON audit_logs(resource_type)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_id ON audit_logs(resource_id)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs(created_at)")
 
 
 def downgrade():

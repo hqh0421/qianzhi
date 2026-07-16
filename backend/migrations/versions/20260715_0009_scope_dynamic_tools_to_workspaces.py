@@ -33,11 +33,15 @@ def upgrade():
         type_=sa.String(36),
         existing_nullable=False,
     )
-    op.drop_constraint("dynamic_tools_name_key", "dynamic_tools", type_="unique")
+    op.execute("ALTER TABLE dynamic_tools DROP CONSTRAINT IF EXISTS dynamic_tools_name_key")
+    op.execute("ALTER TABLE dynamic_tools DROP CONSTRAINT IF EXISTS uq_dynamic_tools_workspace_name")
     op.create_unique_constraint(
         "uq_dynamic_tools_workspace_name",
         "dynamic_tools",
         ["workspace_id", "name"],
+    )
+    op.execute(
+        "ALTER TABLE dynamic_tools DROP CONSTRAINT IF EXISTS fk_dynamic_tools_workspace_id_workspaces"
     )
     op.create_foreign_key(
         "fk_dynamic_tools_workspace_id_workspaces",

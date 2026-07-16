@@ -56,6 +56,23 @@ function buildHeaders(hasBody: boolean, extra?: Record<string, string>, method =
   return h
 }
 
+function needsCsrf(method: string): boolean {
+  return !['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())
+}
+
+async function ensureCsrfCookie(method: string, authMode: 'required' | 'optional' | 'none', path: string): Promise<void> {
+  if (
+    typeof window === 'undefined'
+    || authMode === 'none'
+    || path === '/auth/refresh'
+    || !needsCsrf(method)
+    || readCookie('qianzhi_csrf_token')
+  ) return
+
+  refreshPromise ??= refreshSession().finally(() => { refreshPromise = null })
+  await refreshPromise
+}
+
 function extractMessage(body: unknown, fallback: string): string {
   if (body && typeof body === 'object') {
     const rec = body as Record<string, unknown>
@@ -73,6 +90,9 @@ async function request<T>(
 ): Promise<T> {
   const url = publicApiUrl(path)
   const hasBody = body !== undefined && method !== 'GET'
+  const authMode = options?.auth ?? (PUBLIC_AUTH_PATHS.has(path) ? 'none' : 'required')
+
+  await ensureCsrfCookie(method, authMode, path)
 
   let response = await fetch(url, {
     method,
@@ -82,7 +102,6 @@ async function request<T>(
     credentials: 'include',
   })
 
-  const authMode = options?.auth ?? (PUBLIC_AUTH_PATHS.has(path) ? 'none' : 'required')
   if (response.status === 401 && authMode !== 'none' && path !== '/auth/refresh' && typeof window !== 'undefined') {
     refreshPromise ??= refreshSession().finally(() => { refreshPromise = null })
     if (await refreshPromise) {

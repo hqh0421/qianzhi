@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
+import { apiGet, apiPost, apiPut } from '@/lib/api'
 import ProviderCard from './provider-card'
 import { CredentialConfigModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
 
@@ -53,20 +54,15 @@ export default function ModelProviderSettings() {
         setTestingModelId(test.resultKey)
         setError('')
         try {
-          const response = await fetch('/api/v1/model/providers/test', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              providerId: test.providerId,
-              modelType: test.modelType,
-              baseUrl: test.baseUrl,
-              fullUrl: test.fullUrl,
-              model: test.model,
-              apiKey: test.apiKey,
-            }),
+          const data = await apiPost<{ ok?: boolean; message?: string; error?: string }>('/model/providers/test', {
+            providerId: test.providerId,
+            modelType: test.modelType,
+            baseUrl: test.baseUrl,
+            fullUrl: test.fullUrl,
+            model: test.model,
+            apiKey: test.apiKey,
           })
-          const data = await response.json() as { ok?: boolean; message?: string; error?: string }
-          if (!response.ok || !data.ok)
+          if (!data.ok)
             throw new Error(data.error || data.message || '连接测试失败')
 
           setTestResults(current => ({
@@ -96,10 +92,9 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const response = await fetch('/api/v1/model/catalog', { cache: 'no-store' })
-      const data = (await response.json()) as { catalog?: ModelCatalog; error?: string }
+      const data = await apiGet<{ catalog?: ModelCatalog; error?: string }>('/model/catalog')
 
-      if (!response.ok || !data.catalog)
+      if (!data.catalog)
         throw new Error(data.error || '读取模型供应商配置失败')
 
       setCatalog(data.catalog)
@@ -118,14 +113,9 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const response = await fetch('/api/v1/model/catalog', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextCatalog),
-      })
-      const data = (await response.json()) as { catalog?: ModelCatalog; error?: string }
+      const data = await apiPut<{ catalog?: ModelCatalog; error?: string }>('/model/catalog', nextCatalog)
 
-      if (!response.ok || !data.catalog)
+      if (!data.catalog)
         throw new Error(data.error || '保存模型供应商配置失败')
 
       setCatalog(data.catalog)
@@ -339,13 +329,8 @@ export default function ModelProviderSettings() {
   async function setDefaultModel(model: CatalogModel) {
     setError('')
     try {
-      const response = await fetch('/api/v1/model/catalog/default', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modelId: model.id, modelType: model.type }),
-      })
-      const data = (await response.json()) as { ok?: boolean; catalog?: ModelCatalog; error?: string }
-      if (!response.ok || !data.ok)
+      const data = await apiPut<{ ok?: boolean; catalog?: ModelCatalog; error?: string }>('/model/catalog/default', { modelId: model.id, modelType: model.type })
+      if (!data.ok)
         throw new Error(data.error || '设置默认模型失败')
       if (data.catalog)
         setCatalog(data.catalog)
@@ -361,20 +346,15 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const response = await fetch('/api/v1/model/providers/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          providerId: provider.id,
-          modelType: model.type,
-          baseUrl: model.baseUrl || provider.credentialBaseUrl,
-          fullUrl: model.fullUrl ?? provider.credentialFullUrl,
-          model: model.modelId,
-          apiKey: model.apiKey || provider.credentialApiKey,
-        }),
+      const data = await apiPost<{ ok?: boolean; message?: string; error?: string }>('/model/providers/test', {
+        providerId: provider.id,
+        modelType: model.type,
+        baseUrl: model.baseUrl || provider.credentialBaseUrl,
+        fullUrl: model.fullUrl ?? provider.credentialFullUrl,
+        model: model.modelId,
+        apiKey: model.apiKey || provider.credentialApiKey,
       })
-      const data = await response.json() as { ok?: boolean; message?: string; error?: string }
-      if (!response.ok || !data.ok)
+      if (!data.ok)
         throw new Error(data.error || data.message || '连接测试失败')
 
       setTestResults(current => ({

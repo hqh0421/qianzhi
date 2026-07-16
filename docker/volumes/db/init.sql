@@ -1,6 +1,7 @@
--- 千智 (Qianzhi) 数据库初始化脚本
--- 用法：连接 PostgreSQL 后执行此脚本
--- psql -U postgres -d qianzhi -f sql/init.sql
+-- =============================================
+-- Qianzhi (千智) 数据库初始化脚本
+-- 用法: psql -U postgres -d qianzhi -f db/init.sql
+-- =============================================
 
 -- 统一数据库默认时区为北京时间。PostgreSQL TIMESTAMPTZ 内部仍保存绝对时间，
 -- 但数据库会话、NOW() 和直接查询显示统一按 Asia/Shanghai 输出。
@@ -8,12 +9,12 @@ SET TIME ZONE 'Asia/Shanghai';
 ALTER DATABASE qianzhi SET timezone TO 'Asia/Shanghai';
 ALTER ROLE postgres SET timezone TO 'Asia/Shanghai';
 
--- 启用 pgvector 扩展
+-- 向量扩展（pgvector）
 CREATE EXTENSION IF NOT EXISTS vector;
 
--- ------------------------------------------
+-- =============================================
 -- 用户、工作区与认证
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS users (
     id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     email           VARCHAR(255) NOT NULL UNIQUE,
@@ -100,13 +101,31 @@ CREATE INDEX IF NOT EXISTS ix_workspace_invitations_workspace_id ON workspace_in
 CREATE INDEX IF NOT EXISTS ix_workspace_invitations_email ON workspace_invitations(email);
 CREATE INDEX IF NOT EXISTS ix_workspace_invitations_token_hash ON workspace_invitations(token_hash);
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(36) REFERENCES workspaces(id) ON DELETE SET NULL,
+    actor_id        VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    action          VARCHAR(80) NOT NULL,
+    resource_type   VARCHAR(80) NOT NULL,
+    resource_id     VARCHAR(80),
+    metadata        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_audit_logs_workspace_id ON audit_logs(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_id ON audit_logs(actor_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs(action);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_type ON audit_logs(resource_type);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_id ON audit_logs(resource_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs(created_at);
+
 INSERT INTO workspaces (id, name, slug)
 VALUES ('default', '默认工作区', 'default')
 ON CONFLICT (id) DO NOTHING;
 
--- ------------------------------------------
+-- =============================================
 -- 模型配置表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS model_configs (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     provider_id     VARCHAR(50)   NOT NULL DEFAULT 'mock',
@@ -117,7 +136,9 @@ CREATE TABLE IF NOT EXISTS model_configs (
     model           VARCHAR(100)  NOT NULL DEFAULT 'mock-deepseek-chat',
     api_key         VARCHAR(500)  NOT NULL DEFAULT '',
     temperature     FLOAT         NOT NULL DEFAULT 0.7,
-    max_tokens      INTEGER       NOT NULL DEFAULT 1600,
+    max_tokens      INTEGER       NOT NULL DEFAULT 12000,
+    context_window  INTEGER       NOT NULL DEFAULT 128000,
+    thinking_mode   BOOLEAN       NOT NULL DEFAULT false,
     is_default      BOOLEAN       NOT NULL DEFAULT false,
     enabled         BOOLEAN       NOT NULL DEFAULT true,
     workspace_id    VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -129,9 +150,9 @@ CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model
 CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type);
 CREATE INDEX IF NOT EXISTS ix_model_configs_workspace_id ON model_configs(workspace_id);
 
--- ------------------------------------------
+-- =============================================
 -- Agent 定义表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS agents (
     id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     name            VARCHAR(200)  NOT NULL,
@@ -145,9 +166,9 @@ CREATE TABLE IF NOT EXISTS agents (
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
--- ------------------------------------------
--- 工作流定义表
--- ------------------------------------------
+-- =============================================
+-- 工作流表
+-- =============================================
 CREATE TABLE IF NOT EXISTS workflows (
     id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     name            VARCHAR(200)  NOT NULL,
@@ -155,14 +176,15 @@ CREATE TABLE IF NOT EXISTS workflows (
     prompt          TEXT          NOT NULL DEFAULT '',
     nodes           JSONB         NOT NULL DEFAULT '[]'::jsonb,
     edges           JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    settings        JSONB         NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb,
     tenant_id       VARCHAR(100),
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
--- ------------------------------------------
--- 工作流节点表（后续 DAG 升级用）
--- ------------------------------------------
+-- =============================================
+-- 工作流节点表
+-- =============================================
 CREATE TABLE IF NOT EXISTS workflow_nodes (
     id              VARCHAR(64)   NOT NULL,
     workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
@@ -182,9 +204,9 @@ CREATE TABLE IF NOT EXISTS workflow_nodes (
 
 CREATE INDEX IF NOT EXISTS idx_workflow_nodes_workflow_id ON workflow_nodes(workflow_id);
 
--- ------------------------------------------
--- 工作流边表（后续 DAG 升级用）
--- ------------------------------------------
+-- =============================================
+-- 工作流连线表（DAG 边）
+-- =============================================
 CREATE TABLE IF NOT EXISTS workflow_edges (
     id              VARCHAR(128) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workflow_id     VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
@@ -197,9 +219,9 @@ CREATE TABLE IF NOT EXISTS workflow_edges (
 
 CREATE INDEX IF NOT EXISTS idx_workflow_edges_workflow_id ON workflow_edges(workflow_id);
 
--- ------------------------------------------
+-- =============================================
 -- Agent 运行记录表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS agent_runs (
     id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     agent_id        VARCHAR(36)   NOT NULL,
@@ -220,9 +242,9 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
 
--- ------------------------------------------
--- 动态工具 / Skills / MCP 注册表
--- ------------------------------------------
+-- =============================================
+-- 动态工具注册表
+-- =============================================
 CREATE TABLE IF NOT EXISTS dynamic_tools (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workspace_id    VARCHAR(36)   NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -245,6 +267,9 @@ CREATE TABLE IF NOT EXISTS dynamic_tools (
 CREATE INDEX IF NOT EXISTS idx_dynamic_tools_workspace_id ON dynamic_tools(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_dynamic_tools_enabled ON dynamic_tools(enabled, exposed);
 
+-- =============================================
+-- Workspace Skills 表
+-- =============================================
 CREATE TABLE IF NOT EXISTS workspace_skills (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workspace_id    VARCHAR(64)   NOT NULL,
@@ -269,6 +294,9 @@ CREATE TABLE IF NOT EXISTS workspace_skills (
 CREATE INDEX IF NOT EXISTS idx_workspace_skills_workspace_id ON workspace_skills(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_skills_enabled ON workspace_skills(workspace_id, enabled);
 
+-- =============================================
+-- Workspace MCP Servers / Tools 表
+-- =============================================
 CREATE TABLE IF NOT EXISTS workspace_mcp_servers (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workspace_id    VARCHAR(64)   NOT NULL,
@@ -306,12 +334,15 @@ CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_server_id ON workspace_mcp_to
 CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_workspace_id ON workspace_mcp_tools(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_enabled ON workspace_mcp_tools(workspace_id, enabled, exposed);
 
--- ------------------------------------------
--- Agent/Copilot 工作流级会话表
--- ------------------------------------------
+-- =============================================
+-- 对话会话表（Agent/Copilot 通用）
+-- =============================================
 CREATE TABLE IF NOT EXISTS conversations (
     id              VARCHAR(80) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    workflow_id     VARCHAR(128)  NOT NULL,
+    surface         VARCHAR(50)   NOT NULL DEFAULT 'workflow_copilot',
+    scope_type      VARCHAR(32)   NOT NULL DEFAULT 'workflow',
+    scope_id        VARCHAR(128)  NOT NULL DEFAULT '',
+    workflow_id     VARCHAR(128),
     workspace_id    VARCHAR(36)   NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     user_id         VARCHAR(100),
     key             VARCHAR(100)  NOT NULL DEFAULT 'default',
@@ -320,16 +351,23 @@ CREATE TABLE IF NOT EXISTS conversations (
     memory          JSONB         NOT NULL DEFAULT '{}'::jsonb,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_conversations_workflow_key UNIQUE (workflow_id, key)
+    CONSTRAINT uq_conversations_workspace_scope_key UNIQUE (workspace_id, surface, scope_type, scope_id, key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversations_workflow_id ON conversations(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_workspace_id ON conversations(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_surface_scope ON conversations(surface, scope_type, scope_id);
 
+-- =============================================
+-- 对话消息表
+-- =============================================
 CREATE TABLE IF NOT EXISTS conversation_messages (
     id              VARCHAR(80) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     conversation_id VARCHAR(80)   NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    workflow_id     VARCHAR(128)  NOT NULL,
+    surface         VARCHAR(50)   NOT NULL DEFAULT 'workflow_copilot',
+    scope_type      VARCHAR(32)   NOT NULL DEFAULT 'workflow',
+    scope_id        VARCHAR(128)  NOT NULL DEFAULT '',
+    workflow_id     VARCHAR(128),
     role            VARCHAR(20)   NOT NULL,
     content         TEXT          NOT NULL DEFAULT '',
     tool_calls      JSONB         NOT NULL DEFAULT '[]'::jsonb,
@@ -340,10 +378,11 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
 
 CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation_id ON conversation_messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_conversation_messages_workflow_id ON conversation_messages(workflow_id);
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_surface_scope ON conversation_messages(surface, scope_type, scope_id);
 
--- ------------------------------------------
+-- =============================================
 -- 工作流运行记录表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS workflow_runs (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workflow_id     VARCHAR(128)  NOT NULL,
@@ -352,6 +391,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     output          TEXT          NOT NULL DEFAULT '',
     status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
     steps           JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    trace_spans     JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    trace_summary   JSONB         NOT NULL DEFAULT '{}'::jsonb,
     model           VARCHAR(100)  NOT NULL DEFAULT '',
     tokens          INTEGER       NOT NULL DEFAULT 0,
     duration_ms     INTEGER       NOT NULL DEFAULT 0,
@@ -362,9 +403,9 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow_id ON workflow_runs(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created_at DESC);
 
--- ------------------------------------------
--- 工作流节点级运行记录表
--- ------------------------------------------
+-- =============================================
+-- 工作流步骤运行记录表
+-- =============================================
 CREATE TABLE IF NOT EXISTS workflow_step_runs (
     id              VARCHAR(160) PRIMARY KEY,
     run_id          VARCHAR(64)   NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
@@ -386,9 +427,9 @@ CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_run_id ON workflow_step_runs(r
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_workflow_id ON workflow_step_runs(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_node_id ON workflow_step_runs(node_id);
 
--- ------------------------------------------
--- 知识库定义表
--- ------------------------------------------
+-- =============================================
+-- 知识库表
+-- =============================================
 CREATE TABLE IF NOT EXISTS knowledge_bases (
     id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workspace_id        VARCHAR(64)   NOT NULL,
@@ -396,6 +437,7 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
     description         TEXT          NOT NULL DEFAULT '',
     embedding_model     VARCHAR(100)  NOT NULL DEFAULT '',
     embedding_provider  VARCHAR(100)  NOT NULL DEFAULT '',
+    embedding_dimension INT,
     retrieval_config    JSONB         NOT NULL DEFAULT '{}'::jsonb,
     indexing_technique  VARCHAR(20)   NOT NULL DEFAULT 'high_quality',
     enabled             BOOLEAN       NOT NULL DEFAULT true,
@@ -405,9 +447,9 @@ CREATE TABLE IF NOT EXISTS knowledge_bases (
 
 CREATE INDEX IF NOT EXISTS idx_knowledge_bases_workspace_id ON knowledge_bases(workspace_id);
 
--- ------------------------------------------
+-- =============================================
 -- 知识库文档表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS knowledge_documents (
     id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
@@ -429,16 +471,16 @@ CREATE TABLE IF NOT EXISTS knowledge_documents (
 CREATE INDEX IF NOT EXISTS idx_knowledge_documents_knowledge_base_id ON knowledge_documents(knowledge_base_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_documents_workspace_id ON knowledge_documents(workspace_id);
 
--- ------------------------------------------
--- 文档片段表（索引后的 chunk）
--- ------------------------------------------
+-- =============================================
+-- 文档分段表（chunk）
+-- =============================================
 CREATE TABLE IF NOT EXISTS document_segments (
     id                  VARCHAR(64)   NOT NULL,
     knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
     document_id         VARCHAR(64)   NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
     workspace_id        VARCHAR(64)   NOT NULL,
     content             TEXT          NOT NULL,
-    content_type        VARCHAR(32)   NOT NULL DEFAULT 'text',
+    content_type        VARCHAR(32)   NOT NULL DEFAULT 'text',  -- text|table|figure|figure_caption|title|table_caption|header|footer|reference|equation
     token_count         INTEGER       NOT NULL DEFAULT 0,
     keywords            JSONB         NOT NULL DEFAULT '[]'::jsonb,
     vector_id           VARCHAR(100)  NOT NULL DEFAULT '',
@@ -457,17 +499,10 @@ CREATE TABLE IF NOT EXISTS document_segments (
 CREATE INDEX IF NOT EXISTS idx_segments_knowledge ON document_segments(knowledge_base_id, enabled);
 CREATE INDEX IF NOT EXISTS idx_segments_document ON document_segments(document_id);
 CREATE INDEX IF NOT EXISTS idx_segments_workspace ON document_segments(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id);
 
--- 兼容已创建的数据卷：CREATE TABLE IF NOT EXISTS 不会为旧表补列，必须显式迁移。
-ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS content_type VARCHAR(32) NOT NULL DEFAULT 'text';
-ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk';
-ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT '';
-ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0;
-
--- ------------------------------------------
+-- =============================================
 -- 知识库处理规则表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS knowledge_process_rules (
     id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
@@ -481,9 +516,9 @@ CREATE TABLE IF NOT EXISTS knowledge_process_rules (
 CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_knowledge_base_id ON knowledge_process_rules(knowledge_base_id);
 CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_workspace_id ON knowledge_process_rules(workspace_id);
 
--- ------------------------------------------
--- 知识库查询记录表
--- ------------------------------------------
+-- =============================================
+-- 知识库查询日志表
+-- =============================================
 CREATE TABLE IF NOT EXISTS knowledge_queries (
     id                  VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
@@ -504,9 +539,9 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_queries_workspace_id ON knowledge_queri
 CREATE INDEX IF NOT EXISTS idx_knowledge_queries_created_at ON knowledge_queries(created_at DESC);
 ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;
 
--- ------------------------------------------
--- 统一向量总表（所有知识库共享）
--- ------------------------------------------
+-- =============================================
+-- 向量检索表（pgvector）
+-- =============================================
 CREATE TABLE IF NOT EXISTS rag_vectors (
     id                  VARCHAR(64) PRIMARY KEY,
     knowledge_base_id   VARCHAR(64)   NOT NULL,
@@ -521,9 +556,9 @@ CREATE INDEX IF NOT EXISTS idx_vectors_kb_embedding
     ON rag_vectors USING hnsw (embedding vector_cosine_ops)
     WHERE knowledge_base_id IS NOT NULL;
 
--- ------------------------------------------
--- 统一关键词总表（所有知识库共享）
--- ------------------------------------------
+-- =============================================
+-- 关键词检索表（tsvector 全文检索）
+-- =============================================
 CREATE TABLE IF NOT EXISTS rag_keywords (
     id                  VARCHAR(64) PRIMARY KEY,
     knowledge_base_id   VARCHAR(64)   NOT NULL,
@@ -536,9 +571,9 @@ CREATE TABLE IF NOT EXISTS rag_keywords (
 CREATE INDEX IF NOT EXISTS idx_keywords_kb ON rag_keywords(knowledge_base_id);
 CREATE INDEX IF NOT EXISTS idx_keywords_tsv ON rag_keywords USING GIN(tsv);
 
--- ------------------------------------------
+-- =============================================
 -- Embedding 缓存表
--- ------------------------------------------
+-- =============================================
 CREATE TABLE IF NOT EXISTS embedding_caches (
     model_name          VARCHAR(255)  NOT NULL,
     hash                VARCHAR(32)   NOT NULL,
@@ -548,6 +583,68 @@ CREATE TABLE IF NOT EXISTS embedding_caches (
     updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     PRIMARY KEY (model_name, hash, provider_name)
 );
+
+-- ------------------------------------------
+-- 内容类型区分（10 种版面类型，对标 RAGFlow）
+-- ------------------------------------------
+-- 为已有数据库添加/修改 content_type 字段（如果不存在或长度不足）
+DO $$
+BEGIN
+    -- 添加字段（如果不存在）
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+        AND table_name = 'document_segments'
+        AND column_name = 'content_type'
+    ) THEN
+        ALTER TABLE document_segments
+        ADD COLUMN content_type VARCHAR(32) NOT NULL DEFAULT 'text';
+
+        -- 为已有表格内容设置类型
+        UPDATE document_segments
+        SET content_type = 'table'
+        WHERE content LIKE '<table%';
+
+        RAISE NOTICE 'Added content_type column to document_segments';
+    ELSE
+        -- 扩展字段长度（如果已有但长度不足）
+        ALTER TABLE document_segments
+        ALTER COLUMN content_type TYPE VARCHAR(32);
+    END IF;
+END $$;
+
+-- 父子分块及通用预览元数据（兼容已有数据库）
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS block_type VARCHAR(16) NOT NULL DEFAULT 'chunk';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS parent_id VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE document_segments ADD COLUMN IF NOT EXISTS start_position INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_segments_parent ON document_segments(document_id, parent_id);
+
+-- ------------------------------------------
+-- 处理规则表（对标 RAGFlow parser_config）
+-- ------------------------------------------
+-- 为已有数据库添加 knowledge_process_rules 表（如果不存在）
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public'
+        AND table_name = 'knowledge_process_rules'
+    ) THEN
+        CREATE TABLE knowledge_process_rules (
+            id                  VARCHAR(64)   NOT NULL,
+            knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+            workspace_id        VARCHAR(64)   NOT NULL,
+            mode                VARCHAR(20)   NOT NULL DEFAULT 'automatic',  -- automatic / custom
+            rules               JSONB         NOT NULL DEFAULT '{}'::jsonb,  -- {chunk_token_num, chunk_overlap, separator}
+            created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+            updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (knowledge_base_id, id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_knowledge_base_id ON knowledge_process_rules(knowledge_base_id);
+        CREATE INDEX IF NOT EXISTS idx_knowledge_process_rules_workspace_id ON knowledge_process_rules(workspace_id);
+        RAISE NOTICE 'Added knowledge_process_rules table';
+    END IF;
+END $$;
 
 -- ------------------------------------------
 
@@ -593,6 +690,65 @@ CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_workflow_id ON agent_runtime
 CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_user_id ON agent_runtime_states(user_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runtime_states_created_at ON agent_runtime_states(created_at DESC);
 
+-- =============================================
+-- 工作区文件表（文件库）
+-- =============================================
+CREATE TABLE IF NOT EXISTS workspace_files (
+    id              VARCHAR(64)  PRIMARY KEY DEFAULT ('file_' || substr(md5(random()::text), 1, 12)),
+    workspace_id    VARCHAR(64)  NOT NULL,
+    name            VARCHAR(500) NOT NULL,
+    key             VARCHAR(1000) NOT NULL,
+    mime_type       VARCHAR(200) NOT NULL DEFAULT '',
+    size            BIGINT       NOT NULL DEFAULT 0,
+    folder_id       VARCHAR(64),
+    context         VARCHAR(50)  NOT NULL DEFAULT 'workspace',
+    md5             VARCHAR(32),
+    metadata        JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    created_by      VARCHAR(64),
+    deleted_at      TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+
+-- ============================================
+-- 表级说明：供数据库管理工具、运维与数据分析直接读取
+-- ============================================
+COMMENT ON TABLE model_configs IS '模型供应商与模型调用配置，包含连接参数、能力和上下文窗口。';
+COMMENT ON TABLE agents IS '内置或用户配置的智能体定义与运行参数。';
+COMMENT ON TABLE workflows IS '工作流主记录，保存工作流元数据、画布状态和配置。';
+COMMENT ON TABLE workflow_nodes IS '工作流中的节点定义、节点配置和画布位置。';
+COMMENT ON TABLE workflow_edges IS '工作流节点之间的有向连接及端口信息。';
+COMMENT ON TABLE agent_runs IS '智能体单次执行的记录、状态、输入和输出。';
+COMMENT ON TABLE dynamic_tools IS '工作区动态注册的 HTTP、MCP、Skill 等工具定义。';
+COMMENT ON TABLE workspace_skills IS '工作区可供智能体按需加载的 Skill 配置。';
+COMMENT ON TABLE workspace_mcp_servers IS '工作区 MCP 服务端连接与认证配置。';
+COMMENT ON TABLE workspace_mcp_tools IS '从 MCP 服务发现并缓存的工具元数据。';
+COMMENT ON TABLE conversations IS '按 surface 和 scope 隔离的智能体或 Copilot 会话。';
+COMMENT ON TABLE conversation_messages IS '会话内用户、助手和系统消息，以及工具调用和工作流变更审计。';
+COMMENT ON TABLE workflow_runs IS '工作流一次运行的总体状态、输入、输出和追踪摘要。';
+COMMENT ON TABLE workflow_step_runs IS '工作流运行过程中每个节点步骤的状态、输入、输出和错误。';
+COMMENT ON TABLE knowledge_bases IS '知识库主记录及其索引、嵌入和处理配置。';
+COMMENT ON TABLE knowledge_documents IS '知识库中的原始文档与处理状态。';
+COMMENT ON TABLE document_segments IS '知识库文档切分后的文本片段及其向量索引关联。';
+COMMENT ON TABLE knowledge_process_rules IS '知识库文档解析、切分和索引处理规则。';
+COMMENT ON TABLE knowledge_queries IS '知识库检索请求、命中结果和性能审计记录。';
+COMMENT ON TABLE rag_vectors IS '知识库文本片段的向量及向量检索元数据。';
+COMMENT ON TABLE rag_keywords IS '知识库全文检索或关键词召回索引。';
+COMMENT ON TABLE embedding_caches IS '文本嵌入结果缓存，避免重复调用嵌入模型。';
+COMMENT ON TABLE workflow_checkpoints IS 'Copilot 编辑前的工作流快照，用于回滚和审计。';
+COMMENT ON TABLE agent_runtime_states IS '可恢复的智能体运行时状态、步骤与上下文快照。';
+COMMENT ON TABLE workspace_files IS '工作区上传、生成或引用的文件元数据和存储定位信息。';
+COMMENT ON TABLE users IS '用户账号、密码哈希与账号状态。';
+COMMENT ON TABLE workspaces IS '租户工作区及其唯一标识。';
+COMMENT ON TABLE workspace_members IS '用户与工作区的成员关系及角色。';
+COMMENT ON TABLE auth_sessions IS '用户访问令牌、刷新令牌及撤销状态。';
+COMMENT ON TABLE password_reset_tokens IS '密码重置令牌的有效期和使用状态。';
+COMMENT ON TABLE workspace_invitations IS '工作区成员邀请、角色和令牌状态。';
+
+CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_files_ws_deleted ON workspace_files(workspace_id, deleted_at);
+
 -- 旧版数据库结构兼容；与上面的新库完整建表保持一致。
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000;
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false;
@@ -602,6 +758,26 @@ UPDATE model_configs SET max_tokens = 12000 WHERE max_tokens = 80000;
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb;
 ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS hit_results JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS retrieval_config JSONB DEFAULT '{}'::jsonb;
+
+INSERT INTO workspace_members (id, workspace_id, user_id, role, created_at)
+SELECT gen_random_uuid()::text, 'default', users.id, 'owner', NOW()
+FROM users
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM workspace_members AS member
+    WHERE member.workspace_id = 'default'
+      AND member.user_id = users.id
+)
+  AND EXISTS (
+    SELECT 1
+    FROM (
+        SELECT workspace_id FROM model_configs
+        UNION ALL SELECT workspace_id FROM knowledge_bases
+        UNION ALL SELECT tenant_id AS workspace_id FROM workflows
+        UNION ALL SELECT workspace_id FROM workspace_files
+    ) AS resource
+    WHERE resource.workspace_id = 'default'
+);
 
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS surface VARCHAR(50) NOT NULL DEFAULT 'workflow_copilot';
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NULL DEFAULT 'workflow';
@@ -686,9 +862,9 @@ BEGIN
     END LOOP;
 END $$;
 
--- ------------------------------------------
+-- =============================================
 -- 完成
--- ------------------------------------------
+-- =============================================
 DO $$
 BEGIN
     RAISE NOTICE 'Qianzhi database initialized successfully';

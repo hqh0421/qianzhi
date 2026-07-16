@@ -305,7 +305,22 @@ async def revoke_session(session_id: str, user: User = Depends(current_user), se
 
 
 @router.get("/workspaces", response_model=list[WorkspaceResponse])
-async def workspaces(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def workspaces(
+    response: Response,
+    csrf_cookie: str | None = Cookie(None, alias=CSRF_COOKIE),
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    if settings.auth_enabled and not csrf_cookie:
+        response.set_cookie(
+            CSRF_COOKIE,
+            secrets.token_urlsafe(32),
+            max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
+            httponly=False,
+            secure=_cookie_secure(),
+            samesite="lax",
+            path="/",
+        )
     return await identity_service.list_workspaces(session, user.id)
 
 

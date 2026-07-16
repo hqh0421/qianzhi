@@ -8,7 +8,7 @@ from email.message import EmailMessage
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -111,7 +111,14 @@ def user_response(user: User) -> dict:
 
 
 async def list_workspaces(session: AsyncSession, user_id: str) -> list[dict]:
-    rows = (await session.execute(select(Workspace, WorkspaceMember.role).join(WorkspaceMember).where(WorkspaceMember.user_id == user_id).order_by(Workspace.created_at))).all()
+    rows = (
+        await session.execute(
+            select(Workspace, WorkspaceMember.role)
+            .join(WorkspaceMember)
+            .where(WorkspaceMember.user_id == user_id)
+            .order_by(case((Workspace.id == "default", 0), else_=1), Workspace.created_at)
+        )
+    ).all()
     return [{"id": item.id, "name": item.name, "slug": item.slug, "role": role} for item, role in rows]
 
 
