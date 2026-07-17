@@ -106,8 +106,6 @@ def _format_upstream_error(error: Exception, *, base_url: str, model: str, attem
 class OpenAICompatibleProvider:
     """OpenAI SDK provider for OpenAI-compatible APIs."""
 
-    _tool_choice_unsupported: set[str] = set()
-
     def __init__(self, base_url: str, api_key: str, is_full_url: bool = False):
         self.base_url = base_url.rstrip("/")
         self.is_full_url = is_full_url
@@ -151,10 +149,12 @@ class OpenAICompatibleProvider:
             "previous_response_id": previous_interaction_id,
         }
         payload.update({key: value for key, value in advanced_fields.items() if value is not None})
-        cache_key = f"{self.base_url}/{model}"
         if tools:
             payload["tools"] = tools
-            payload["tool_choice"] = "required" if cache_key not in self._tool_choice_unsupported else "auto"
+            # Agent loops must be allowed to either call a tool or answer the
+            # user directly.  Keeping this consistent with the streaming path
+            # also prevents a network fallback from changing model semantics.
+            payload["tool_choice"] = "auto"
 
         logger.info(
             "OpenAI-compatible call: baseUrl=%s model=%s msgs=%d temp=%.1f maxTokens=%d apiKey=%s timeout=(connect:%s read:%s write:%s pool:%s) trustEnv=%s",
@@ -255,19 +255,6 @@ class OpenAICompatibleProvider:
                         str(exc)[:300],
                     )
                     continue
-                if payload.get("tool_choice") == "required" and (
-                    "tool_choice" in err_str or "400" in err_str or "bad request" in err_str
-                ):
-                    logger.warning(
-                        "tool_choice=required not supported by %s/%s, falling back to auto: %s",
-                        self.base_url,
-                        model,
-                        str(exc)[:200],
-                    )
-                    self._tool_choice_unsupported.add(cache_key)
-                    payload["tool_choice"] = "auto"
-                    continue
-
                 retryable, retry_reason, retry_after_ms = _is_retryable_error(exc)
                 if not retryable or attempt + 1 >= max_attempts:
                     raise RuntimeError(

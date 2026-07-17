@@ -1233,6 +1233,48 @@ class AgentRuntime:
         output_tokens = 0
         finish_reason = None
 
+        async def _retry_empty_response_once(
+            current: tuple[str, dict[str, int], list[dict] | None, str | None],
+            *,
+            reason: str,
+        ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
+            current_content, current_tokens, current_tool_calls, current_finish_reason = current
+            if (current_content or "").strip() or current_tool_calls:
+                return current
+
+            logger.warning(
+                "Agent runtime received empty model response: model=%s reason=%s finishReason=%s; retrying once",
+                model_name,
+                reason,
+                current_finish_reason or "",
+            )
+            await _emit_progress(
+                progress_callback,
+                {
+                    "type": "model_response_retrying",
+                    "reason": "empty_response",
+                    "finishReason": current_finish_reason,
+                },
+            )
+            retry_content, retry_tokens, retry_tool_calls, retry_finish_reason = await self._call_model(
+                messages,
+                model_name,
+                model_config,
+                tools,
+                request,
+                abort_signal,
+            )
+            combined_tokens = {
+                key: int(current_tokens.get(key, 0)) + int(retry_tokens.get(key, 0))
+                for key in {"prompt", "completion", "total"}
+            }
+            if not (retry_content or "").strip() and not retry_tool_calls:
+                raise RuntimeError(
+                    "模型连续返回空响应"
+                    f"（finishReason={retry_finish_reason or current_finish_reason or 'unknown'}），请稍后重试"
+                )
+            return retry_content, combined_tokens, retry_tool_calls, retry_finish_reason
+
         async def _streaming_call():
             nonlocal collected_text, input_tokens, output_tokens, finish_reason
 
@@ -1361,7 +1403,8 @@ class AgentRuntime:
             raise
         except Exception as exc:
             logger.warning("Streaming failed for model %s: %s, falling back to non-streaming", model_name, str(exc)[:200])
-            return await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
+            fallback_result = await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
+            return await _retry_empty_response_once(fallback_result, reason="streaming_fallback")
 
         # 组装 tool_calls
         tool_calls_list = None
@@ -1375,11 +1418,12 @@ class AgentRuntime:
                     args = {}
                 tool_calls_list.append({"id": tc["id"], "name": tc["name"], "arguments": args})
 
-        return collected_text, {
+        stream_result = collected_text, {
             "prompt": input_tokens,
             "completion": output_tokens,
             "total": input_tokens + output_tokens,
         }, tool_calls_list, finish_reason
+        return await _retry_empty_response_once(stream_result, reason="stream_completed")
 
     async def _abortable_chat(
         self,
@@ -1441,9 +1485,9 @@ class AgentRuntime:
         if errors:
             return errors[0]
         if not tool_calls:
-            return "Agent run completed."
+            return "模型未返回有效内容，请稍后重试。"
         names = ", ".join(call.name for call in tool_calls)
-        return f"Agent executed tools: {names}"
+        return f"工具已执行（{names}），但模型未生成最终回复，请稍后重试。"
 
     async def _synthesize_final_answer(
         self,
@@ -1463,12 +1507,21 @@ class AgentRuntime:
                 "Based only on the conversation and tool results above, provide the final user-facing answer now."
             ),
         })
-        content, _, _, _ = await self._call_model(
-            synthesis_messages,
-            model_name,
-            model_config,
-            tools=None,
-            request=request,
-            abort_signal=abort_signal,
-        )
-        return (content or "").strip()
+        for attempt in range(2):
+            content, _, _, finish_reason = await self._call_model(
+                synthesis_messages,
+                model_name,
+                model_config,
+                tools=None,
+                request=request,
+                abort_signal=abort_signal,
+            )
+            if (content or "").strip():
+                return content.strip()
+            logger.warning(
+                "Agent runtime final synthesis returned empty content: model=%s attempt=%d/2 finishReason=%s",
+                model_name,
+                attempt + 1,
+                finish_reason or "",
+            )
+        return ""
