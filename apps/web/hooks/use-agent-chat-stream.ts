@@ -3,6 +3,7 @@
  */
 
 import { useCallback, useRef } from 'react'
+import { csrfHeaders } from '@/lib/api'
 import { directStreamApiUrl } from '@/lib/api-config'
 import type { AgentChatInput, AgentChatResult } from '@/hooks/use-agent-chat'
 import { useConversationStore } from '@/stores/conversation'
@@ -45,6 +46,7 @@ export function useAgentChatStream() {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
+          ...csrfHeaders(),
           ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
         },
         body: JSON.stringify(body),

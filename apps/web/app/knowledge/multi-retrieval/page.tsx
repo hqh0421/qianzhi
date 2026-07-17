@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState, useCallback } from 'react'
+import { csrfHeaders } from '@/lib/api'
 import {
   ArrowLeft, Database, Search, Layers, FileText,
   CheckCircle2, Loader2, ChevronDown, ChevronUp, X,
@@ -90,7 +91,7 @@ export default function MultiRetrievalPage() {
         try {
           const r = await fetch(`/api/v1/knowledge-bases/${kbId}/retrieve`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
             body: JSON.stringify({
               query,
               search_method: searchMethod,

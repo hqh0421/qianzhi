@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { backendApiUrl } from '@/lib/api-config'
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string; docId: string }> }
 ) {
   try {
@@ -13,6 +13,11 @@ export async function GET(
       cache: 'no-store',
       headers: {
         'Accept': '*/*',
+        // Route Handlers do not forward browser cookies automatically. The
+        // FastAPI download endpoint uses the access/workspace cookies to
+        // authenticate and scope this otherwise binary-only proxy request.
+        'Cookie': request.headers.get('cookie') || '',
+        'X-Workspace-ID': request.headers.get('x-workspace-id') || '',
       },
     })
 

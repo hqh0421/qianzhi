@@ -18,11 +18,15 @@ def build_runnable_plan(workflow: dict, target_node_id: str | None = None) -> Ex
     )
 
 
-async def load_workflow_for_run(workflow_id: str, *, session: AsyncSession) -> dict | None:
-    """Backward-compatible wrapper for callers that still load workflow via core.workflow."""
+async def load_workflow_for_run(
+    workflow_id: str, *, session: AsyncSession, workspace_id: str
+) -> dict | None:
+    """Load a runnable workflow only from the caller's workspace."""
     from app.services.workflow_service import get_workflow_db
 
-    return await get_workflow_db(session, workflow_id)
+    if not workspace_id:
+        raise ValueError("缺少工作区上下文")
+    return await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
 
 
 __all__ = [

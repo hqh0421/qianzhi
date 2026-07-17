@@ -483,14 +483,17 @@ class KnowledgeRepository:
         source_result = await self.session.execute(source_stmt)
         queries_by_source = {row[0]: row[1] for row in source_result.all()}
 
-        # 热门查询（按内容分组统计）
+        # 热门查询：归并输入框带来的换行、制表符和多余空格。
+        normalized_content = func.btrim(
+            func.regexp_replace(KnowledgeQuery.content, r"\s+", " ", "g")
+        )
         top_stmt = (
-            select(KnowledgeQuery.content, func.count().label("count"))
+            select(normalized_content.label("content"), func.count().label("count"))
             .where(
                 KnowledgeQuery.knowledge_base_id == knowledge_base_id,
                 KnowledgeQuery.workspace_id == workspace_id,
             )
-            .group_by(KnowledgeQuery.content)
+            .group_by(normalized_content)
             .order_by(func.count().desc())
             .limit(10)
         )

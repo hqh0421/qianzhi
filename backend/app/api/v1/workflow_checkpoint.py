@@ -1,14 +1,25 @@
 """工作流检查点 API：创建、列出、恢复、删除检查点。"""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db.session_factory import session_factory
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    current_workspace_id,
+    require_csrf_token,
+    require_workspace_capability,
+)
 from app.libs.logging import get_logger
 from app.services.workflow_checkpoint_service import WorkflowCheckpointService
 
 logger = get_logger("api.workflow_checkpoint")
-router = APIRouter(prefix="/workflows/checkpoints", tags=["workflow_checkpoints"])
+router = APIRouter(
+    prefix="/workflows/checkpoints",
+    tags=["workflow_checkpoints"],
+    dependencies=[Depends(current_workspace_context)],
+)
 
 
 class CreateCheckpointRequest(BaseModel):
@@ -47,7 +58,11 @@ class RevertResponse(BaseModel):
 
 
 @router.post("", response_model=CreateCheckpointResponse)
-async def create_checkpoint(request: CreateCheckpointRequest):
+async def create_checkpoint(
+    request: CreateCheckpointRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """创建一个新的工作流检查点。"""
     session = session_factory.create_session()
     try:
@@ -57,6 +72,7 @@ async def create_checkpoint(request: CreateCheckpointRequest):
             conversation_id=request.conversation_id,
             message_id=request.message_id,
             label=request.label,
+            tenant_id=current_workspace_id(),
         )
         if result is None:
             raise HTTPException(status_code=404, detail="工作流不存在")
@@ -83,6 +99,7 @@ async def list_checkpoints(
     conversation_id: str | None = None,
     workflow_id: str | None = None,
     limit: int = 50,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
 ):
     """列出检查点。可以通过 conversation_id 或 workflow_id 过滤。"""
     if not conversation_id and not workflow_id:
@@ -98,13 +115,18 @@ async def list_checkpoints(
             conversation_id=conversation_id,
             workflow_id=workflow_id,
             limit=limit,
+            tenant_id=current_workspace_id(),
         )
     finally:
         await session.close()
 
 
 @router.post("/{checkpoint_id}/revert", response_model=RevertResponse)
-async def revert_to_checkpoint(checkpoint_id: str):
+async def revert_to_checkpoint(
+    checkpoint_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """恢复工作流到指定的检查点。
 
     恢复后，检查点会被删除（类似 Sim 的行为）。
@@ -112,7 +134,7 @@ async def revert_to_checkpoint(checkpoint_id: str):
     session = session_factory.create_session()
     try:
         service = WorkflowCheckpointService(session)
-        result = await service.revert_to_checkpoint(checkpoint_id)
+        result = await service.revert_to_checkpoint(checkpoint_id, tenant_id=current_workspace_id())
         if result is None:
             raise HTTPException(status_code=404, detail="检查点不存在")
 
@@ -134,12 +156,16 @@ async def revert_to_checkpoint(checkpoint_id: str):
 
 
 @router.delete("/{checkpoint_id}")
-async def delete_checkpoint(checkpoint_id: str):
+async def delete_checkpoint(
+    checkpoint_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """删除指定的检查点。"""
     session = session_factory.create_session()
     try:
         service = WorkflowCheckpointService(session)
-        deleted = await service.delete_checkpoint(checkpoint_id)
+        deleted = await service.delete_checkpoint(checkpoint_id, tenant_id=current_workspace_id())
         if not deleted:
             raise HTTPException(status_code=404, detail="检查点不存在")
 

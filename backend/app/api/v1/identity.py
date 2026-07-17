@@ -1,5 +1,8 @@
 from datetime import UTC, datetime
+import csv
 import hashlib
+import io
+import json
 import secrets
 from contextvars import ContextVar
 
@@ -158,6 +161,45 @@ async def require_workspace_editor(context: WorkspaceContext = Depends(current_w
     if context.role not in {"owner", "admin", "editor"}:
         raise HTTPException(status_code=403, detail="当前角色无修改工作区资源的权限")
     return context
+
+
+def require_workspace_capability(capability: str):
+    """Create a reusable dependency for a fixed workspace capability.
+
+    Resource routers use this instead of comparing role names themselves, so
+    the server-side permission matrix remains the single source of truth.
+    """
+    if capability not in identity_service.ALL_CAPABILITIES:
+        raise ValueError(f"未知工作区能力：{capability}")
+
+    async def dependency(context: WorkspaceContext = Depends(current_workspace_context)) -> WorkspaceContext:
+        if not identity_service.has_capability(context.role, capability):
+            raise HTTPException(status_code=403, detail=f"当前角色无 {capability} 权限")
+        return context
+
+    return dependency
+
+
+def _audit_csv_cell(value: object) -> str:
+    """Render audit data safely for spreadsheet applications."""
+    text = "" if value is None else str(value)
+    return f"'{text}" if text.startswith(("=", "+", "-", "@")) else text
+
+
+def _audit_logs_csv(rows: list[AuditLog]) -> str:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["时间", "动作", "资源类型", "资源 ID", "操作者 ID", "元数据"])
+    for row in rows:
+        writer.writerow([
+            row.created_at.isoformat() if row.created_at else "",
+            _audit_csv_cell(row.action),
+            _audit_csv_cell(row.resource_type),
+            _audit_csv_cell(row.resource_id),
+            _audit_csv_cell(row.actor_id),
+            _audit_csv_cell(json.dumps(row.metadata_ or {}, ensure_ascii=False, sort_keys=True)),
+        ])
+    return output.getvalue()
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
@@ -413,6 +455,44 @@ async def list_audit_logs(workspace_id: str, limit: int = 50, user: User = Depen
     }
 
 
+@router.post(
+    "/workspaces/{workspace_id}/audit-logs/export",
+    dependencies=[Depends(require_csrf_token)],
+)
+async def export_audit_logs(
+    workspace_id: str,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Export one workspace's audit log without exposing other workspaces."""
+    member = await identity_service.require_member(session, user.id, workspace_id, "admin")
+    if not identity_service.has_capability(member.role, "audit.read"):
+        raise HTTPException(status_code=403, detail="当前角色无权导出审计日志")
+    rows = (
+        await session.execute(
+            select(AuditLog)
+            .where(AuditLog.workspace_id == workspace_id)
+            .order_by(AuditLog.created_at.desc())
+            .limit(10_000)
+        )
+    ).scalars().all()
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="audit.exported",
+        resource_type="audit_log",
+        metadata={"format": "csv", "rowCount": len(rows)},
+    )
+    await session.commit()
+    filename = f"audit-logs-{workspace_id}-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.csv"
+    return Response(
+        content="\ufeff" + _audit_logs_csv(rows),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/workspaces/{workspace_id}/members")
 async def list_members(workspace_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id)
@@ -576,13 +656,27 @@ async def create_invitation(workspace_id: str, body: CreateInvitationRequest, ta
     return {"id": invitation.id, "token": token, "email": invitation.email, "role": invitation.role, "expiresAt": invitation.expires_at}
 
 
-@router.post("/invitations/accept", status_code=204, dependencies=[Depends(require_csrf_token)])
-async def accept_invitation(body: AcceptInvitationRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+@router.post("/invitations/accept", response_model=WorkspaceResponse, dependencies=[Depends(require_csrf_token)])
+async def accept_invitation(
+    body: AcceptInvitationRequest,
+    response: Response,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
     invitation = await session.scalar(select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == hashlib.sha256(body.token.encode()).hexdigest(), WorkspaceInvitation.accepted_at.is_(None), WorkspaceInvitation.revoked_at.is_(None), WorkspaceInvitation.expires_at > datetime.now(UTC)))
     if not invitation or invitation.email != user.email.lower():
         raise HTTPException(status_code=400, detail="邀请无效、已过期或与当前邮箱不匹配")
-    if not await session.scalar(select(WorkspaceMember.id).where(WorkspaceMember.workspace_id == invitation.workspace_id, WorkspaceMember.user_id == user.id)):
+    member = await session.scalar(
+        select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == invitation.workspace_id,
+            WorkspaceMember.user_id == user.id,
+        )
+    )
+    if not member:
         session.add(WorkspaceMember(workspace_id=invitation.workspace_id, user_id=user.id, role=invitation.role))
+        role = invitation.role
+    else:
+        role = member.role
     invitation.accepted_at = datetime.now(UTC)
     await identity_service.append_audit_log(
         session,
@@ -594,6 +688,19 @@ async def accept_invitation(body: AcceptInvitationRequest, user: User = Depends(
         metadata={"role": invitation.role},
     )
     await session.commit()
+    workspace = await session.get(Workspace, invitation.workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=404, detail="受邀工作区不存在")
+    response.set_cookie(
+        WORKSPACE_COOKIE,
+        workspace.id,
+        max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+    return {"id": workspace.id, "name": workspace.name, "slug": workspace.slug, "role": role}
 
 
 @router.post("/workspaces/{workspace_id}/invitations/{invitation_id}/resend", dependencies=[Depends(require_csrf_token)])

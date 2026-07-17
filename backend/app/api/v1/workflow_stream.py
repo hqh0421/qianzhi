@@ -13,7 +13,7 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from app.api.v1.identity import WorkspaceContext, current_workspace_context
+from app.api.v1.identity import WorkspaceContext, current_workspace_context, require_csrf_token, require_workspace_capability
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.db.session_factory import close_session_safely, session_factory
@@ -23,7 +23,7 @@ from app.services import workflow_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow.stream")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 def _sse_event(event_type: str, data: dict) -> str:
@@ -44,9 +44,11 @@ async def _execute_with_streaming(
 ) -> dict:
     """执行工作流，通过 queue 推送事件。"""
     from app.core.nodes import NodeExecutionContext, NodeExecutionResult
-    from app.core.workflow import build_runnable_plan
+    from app.core.workflow import build_runnable_plan, load_workflow_for_run
 
-    workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=tenant_id)
+    workflow = await load_workflow_for_run(
+        workflow_id, session=session, workspace_id=tenant_id
+    )
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
@@ -426,7 +428,11 @@ async def _stream_workflow_events(
 
 
 @router.post("/run/stream")
-async def run_workflow_stream(body: WorkflowRunRequest, context: WorkspaceContext = Depends(current_workspace_context)):
+async def run_workflow_stream(
+    body: WorkflowRunRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """SSE 流式执行工作流。"""
     logger.info("POST /workflows/run/stream workflowId=%s input=%s", body.workflow_id, body.input[:80])
     return StreamingResponse(

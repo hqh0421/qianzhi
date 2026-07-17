@@ -46,6 +46,14 @@ logger = get_logger("tasks.knowledge")
 _sync_engine = None
 
 
+def _require_workspace_id(workspace_id: str) -> str:
+    """Reject unscoped worker jobs before they can touch any tenant data."""
+    normalized = str(workspace_id or "").strip()
+    if not normalized:
+        raise ValueError("知识库后台任务缺少 workspace_id")
+    return normalized
+
+
 def _get_sync_session_factory():
     """Get a sync Session factory for Celery worker tasks."""
     global _sync_engine
@@ -74,6 +82,7 @@ def index_document_task(
     source_type: str = "upload",
 ):
     """Index one uploaded or manual knowledge document."""
+    workspace_id = _require_workspace_id(workspace_id)
     logger.info(
         "Starting indexing task: kb=%s doc=%s source=%s",
         knowledge_base_id,
@@ -407,6 +416,7 @@ def batch_index_documents_task(
     workspace_id: str,
 ):
     """Index multiple documents by dispatching per-document tasks."""
+    workspace_id = _require_workspace_id(workspace_id)
     for doc_id in document_ids:
         index_document_task.delay(
             knowledge_base_id=knowledge_base_id,

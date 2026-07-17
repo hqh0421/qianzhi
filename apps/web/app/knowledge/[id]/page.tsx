@@ -10,6 +10,7 @@ import {
   RefreshCw, ChevronRight, Edit3, Save, X, Copy, BarChart3,
 } from 'lucide-react'
 import { formatDateTime } from '@/lib/datetime'
+import { csrfHeaders } from '@/lib/api'
 import './page.css'
 
 interface KnowledgeBase {
@@ -278,7 +279,11 @@ export default function KnowledgeDetailPage() {
     setUploading(true)
     try {
       const fd = new FormData(); fd.append('file', file)
-      await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, { method: 'POST', body: fd })
+      await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, {
+        method: 'POST',
+        headers: csrfHeaders(),
+        body: fd,
+      })
       await loadDocs(true)
     } finally { setUploading(false) }
   }
@@ -295,7 +300,11 @@ export default function KnowledgeDetailPage() {
     try {
       for (const file of files) {
         const fd = new FormData(); fd.append('file', file)
-        await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, { method: 'POST', body: fd })
+        await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, {
+          method: 'POST',
+          headers: csrfHeaders(),
+          body: fd,
+        })
       }
       await loadDocs(true)
     } finally {

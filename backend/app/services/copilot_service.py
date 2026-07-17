@@ -117,6 +117,7 @@ async def edit_workflow_with_copilot(
             workflow_id=workflow_id,
             conversation_id=session_context.conversation.id,
             label=f"Before edit: {request.prompt[:30]}",
+            tenant_id=request.workspace_id,
         )
         if checkpoint:
             logger.info("Pre-edit checkpoint created: %s", checkpoint["id"])
@@ -188,6 +189,7 @@ async def edit_workflow_with_copilot(
     if request.dry_run and status != "failed" and updated_workflow:
         workflow_preview = await create_workflow_preview(
             workflow_id=workflow_id,
+            workspace_id=request.workspace_id,
             conversation_id=session_context.conversation.id,
             workflow=updated_workflow,
             workflow_diff=workflow_diff,

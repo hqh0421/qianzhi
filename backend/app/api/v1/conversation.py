@@ -3,12 +3,19 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.api.v1.identity import current_workspace_context, current_workspace_id
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    current_workspace_id,
+    require_csrf_token,
+    require_workspace_capability,
+)
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.conversation import ConversationCreateRequest, ConversationMessageCreateRequest
 from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
+from app.services import workflow_service
 from app.utils.datetime import format_datetime
 
 logger = get_logger("api.conversation")
@@ -39,6 +46,15 @@ def _resolve_create_branch(body: ConversationCreateRequest, workspace_id: str) -
         workflow_id=body.workflow_id,
         workspace_id=workspace_id,
     )
+
+
+async def _require_workspace_workflow(session, workflow_id: str, workspace_id: str) -> None:
+    """Do not persist a conversation that points at another workspace's workflow."""
+    workflow = await workflow_service.get_workflow_db(
+        session, workflow_id, tenant_id=workspace_id
+    )
+    if not workflow:
+        raise HTTPException(status_code=404, detail="工作流不存在")
 
 
 def _conversation_to_dict(row) -> dict:
@@ -77,7 +93,10 @@ def _message_to_dict(row) -> dict:
 
 
 @router.get("/workflows/{workflow_id}/conversations")
-async def list_conversations(workflow_id: str):
+async def list_conversations(
+    workflow_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
@@ -88,7 +107,13 @@ async def list_conversations(workflow_id: str):
 
 
 @router.get("/conversations")
-async def list_conversations_by_surface(surface: str = "workspace_agent", scope_type: str | None = None, scope_id: str | None = None, limit: int = 50):
+async def list_conversations_by_surface(
+    surface: str = "workspace_agent",
+    scope_type: str | None = None,
+    scope_id: str | None = None,
+    limit: int = 50,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+):
     """List conversations filtered by surface, scope_type, scope_id."""
     session = session_factory.create_session()
     try:
@@ -106,12 +131,14 @@ async def list_conversations_by_surface(surface: str = "workspace_agent", scope_
 
 
 @router.post("/conversations")
-async def create_generic_conversation(body: ConversationCreateRequest):
+async def create_generic_conversation(body: ConversationCreateRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     """Create a non-default conversation for a generic agent surface."""
     session = session_factory.create_session()
     try:
         workspace_id = current_workspace_id()
         branch = _resolve_create_branch(body, workspace_id)
+        if branch.workflow_id:
+            await _require_workspace_workflow(session, branch.workflow_id, workspace_id)
         repo = ConversationRepository(session)
         row = await repo.create(
             surface=branch.surface,
@@ -143,10 +170,11 @@ async def create_generic_conversation(body: ConversationCreateRequest):
 
 
 @router.post("/workflows/{workflow_id}/conversations/default")
-async def get_or_create_default_conversation(workflow_id: str, body: ConversationCreateRequest | None = None):
+async def get_or_create_default_conversation(workflow_id: str, body: ConversationCreateRequest | None = None, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         payload = body or ConversationCreateRequest(workflow_id=workflow_id)
+        await _require_workspace_workflow(session, workflow_id, current_workspace_id())
         repo = ConversationRepository(session)
         row = await repo.get_or_create_default(
             surface="workflow_copilot",
@@ -171,10 +199,11 @@ async def get_or_create_default_conversation(workflow_id: str, body: Conversatio
 
 
 @router.post("/workflows/{workflow_id}/conversations")
-async def create_conversation(workflow_id: str, body: ConversationCreateRequest | None = None):
+async def create_conversation(workflow_id: str, body: ConversationCreateRequest | None = None, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         payload = body or ConversationCreateRequest(workflow_id=workflow_id)
+        await _require_workspace_workflow(session, workflow_id, current_workspace_id())
         repo = ConversationRepository(session)
         row = await repo.create(
             surface="workflow_copilot",
@@ -196,7 +225,7 @@ async def create_conversation(workflow_id: str, body: ConversationCreateRequest 
 
 
 @router.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: str):
+async def delete_conversation(conversation_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
@@ -218,7 +247,11 @@ async def delete_conversation(conversation_id: str):
 
 
 @router.get("/conversations/{conversation_id}/messages")
-async def list_messages(conversation_id: str, limit: int = 50):
+async def list_messages(
+    conversation_id: str,
+    limit: int = 50,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
@@ -232,7 +265,7 @@ async def list_messages(conversation_id: str, limit: int = 50):
 
 
 @router.post("/conversations/{conversation_id}/messages")
-async def add_message(conversation_id: str, body: ConversationMessageCreateRequest):
+async def add_message(conversation_id: str, body: ConversationMessageCreateRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)

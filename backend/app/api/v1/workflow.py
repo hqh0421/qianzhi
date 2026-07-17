@@ -7,7 +7,8 @@ from app.api.v1.identity import (
     WorkspaceContext,
     current_workspace_context,
     current_workspace_id,
-    require_workspace_editor,
+    require_csrf_token,
+    require_workspace_capability,
 )
 from app.core.agent.node_catalog import build_exposed_node_catalog
 from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_type
@@ -33,7 +34,7 @@ from app.schemas.workflow import (
     WorkflowRunRequest,
     WorkflowSaveRequest,
 )
-from app.services import agent_chat_service, workflow_preview_service, workflow_service
+from app.services import agent_chat_service, identity_service, workflow_preview_service, workflow_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.workflow")
@@ -140,7 +141,7 @@ async def get_workflow_run_steps(run_id: str):
 
 
 @router.put("/{workflow_id}/state")
-async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
+async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest, context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
     logger.info("PUT /workflows/%s/state nodes=%d edges=%d", workflow_id, len(body.nodes), len(body.edges))
     workflow = body.model_dump(by_alias=True)
     workflow["id"] = workflow_id
@@ -148,6 +149,15 @@ async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest, _: Wo
     session = session_factory.create_session()
     try:
         saved = await workflow_service.save_workflow_db(session, workflow, tenant_id=current_workspace_id())
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.saved",
+            resource_type="workflow",
+            resource_id=workflow_id,
+            metadata={"nodeCount": len(body.nodes), "edgeCount": len(body.edges)},
+        )
         await session.commit()
         return {"workflow": saved}
     except WorkflowGateError as e:
@@ -179,11 +189,20 @@ async def _load_model_config():
 
 
 @router.delete("/{workflow_id}")
-async def delete_workflow(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_editor)):
+async def delete_workflow(workflow_id: str, context: WorkspaceContext = Depends(require_workspace_capability("workflow.delete")), _csrf: None = Depends(require_csrf_token)):
     logger.info("DELETE /workflows/%s", workflow_id)
     session = session_factory.create_session()
     try:
         deleted = await workflow_service.delete_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
+        if deleted:
+            await identity_service.append_audit_log(
+                session,
+                workspace_id=current_workspace_id(),
+                actor_id=context.user.id if context.user else None,
+                action="workflow.deleted",
+                resource_type="workflow",
+                resource_id=workflow_id,
+            )
         await session.commit()
         if not deleted:
             return {"error": f"Workflow {workflow_id} not found"}
@@ -197,7 +216,7 @@ async def delete_workflow(workflow_id: str, _: WorkspaceContext = Depends(requir
 
 
 @router.post("/{workflow_id}/autolayout")
-async def autolayout_workflow(workflow_id: str):
+async def autolayout_workflow(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
     """自动调整工作流节点布局（对齐 Sim autolayout API）。"""
     from app.core.workflow.autolayout import apply_autolayout
 
@@ -239,7 +258,7 @@ async def autolayout_workflow(workflow_id: str):
 
 
 @router.post("/generate")
-async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
+async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.create")), _csrf: None = Depends(require_csrf_token)):
     """LLM Tool Calling 模式生成工作流。
 
     流程：创建空白工作流(start+end) → AgentRuntime tool calling 填充节点 → 返回。
@@ -291,7 +310,7 @@ async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext =
 
 
 @router.post("/{workflow_id}/copilot/edit", response_model=WorkflowCopilotEditWrapper)
-async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEditRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
+async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEditRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
     logger.info("POST /workflows/%s/copilot/edit prompt=%s", workflow_id, body.prompt[:100])
     config = await _load_model_config()
     session = session_factory.create_session()
@@ -341,13 +360,14 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
 
 
 @router.post("/{workflow_id}/copilot/preview/confirm", response_model=WorkflowPreviewConfirmResponse)
-async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfirmRequest, _: WorkspaceContext = Depends(require_workspace_editor)):
+async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfirmRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
     logger.info("POST /workflows/%s/copilot/preview/confirm preview=%s", workflow_id, body.preview_id)
     session = session_factory.create_session()
     try:
         result = await workflow_preview_service.confirm_workflow_preview(
             session,
             workflow_id=workflow_id,
+            workspace_id=current_workspace_id(),
             preview_id=body.preview_id,
             conversation_id=body.conversation_id,
             fallback_workflow=body.fallback_workflow,
@@ -377,11 +397,12 @@ async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfir
 
 
 @router.post("/{workflow_id}/copilot/preview/cancel", response_model=WorkflowPreviewCancelResponse)
-async def cancel_workflow_preview(workflow_id: str, body: WorkflowPreviewCancelRequest):
+async def cancel_workflow_preview(workflow_id: str, body: WorkflowPreviewCancelRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
     logger.info("POST /workflows/%s/copilot/preview/cancel preview=%s", workflow_id, body.preview_id)
     try:
         result = await workflow_preview_service.cancel_workflow_preview(
             workflow_id=workflow_id,
+            workspace_id=current_workspace_id(),
             preview_id=body.preview_id,
             conversation_id=body.conversation_id,
         )
@@ -396,7 +417,7 @@ async def cancel_workflow_preview(workflow_id: str, body: WorkflowPreviewCancelR
 
 
 @router.post("/{workflow_id}/copilot/abort")
-async def abort_copilot(workflow_id: str):
+async def abort_copilot(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
     """取消正在运行的 copilot 任务（对齐 Sim abort route）。
 
     两阶段取消：先设置 AbortSignal 让 runtime 优雅退出，
@@ -411,7 +432,7 @@ async def abort_copilot(workflow_id: str):
 
 
 @router.post("/run")
-async def run_workflow(body: WorkflowRunRequest):
+async def run_workflow(body: WorkflowRunRequest, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     logger.info("POST /workflows/run workflowId=%s input=%s", body.workflow_id, body.input[:80])
     config = await _load_model_config()
 
@@ -425,6 +446,19 @@ async def run_workflow(body: WorkflowRunRequest):
             session=session,
             target_node_id=body.node_id,
             idempotency_key=body.idempotency_key,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.run",
+            resource_type="workflow",
+            resource_id=body.workflow_id,
+            metadata={
+                "runId": result.get("id"),
+                "status": result.get("status"),
+                "targetNodeId": body.node_id,
+            },
         )
         await session.commit()
         logger.info(

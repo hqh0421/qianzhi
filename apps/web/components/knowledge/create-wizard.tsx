@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
+import { csrfHeaders } from '@/lib/api'
 import {
   FileText,
   Upload,
@@ -180,7 +181,11 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
         for (const file of files) {
           const formData = new FormData()
           formData.append('file', file)
-          const uploadRes = await fetch(`/api/v1/knowledge-bases/${kbData.id}/documents/upload`, { method: 'POST', body: formData })
+          const uploadRes = await fetch(`/api/v1/knowledge-bases/${kbData.id}/documents/upload`, {
+            method: 'POST',
+            headers: csrfHeaders(),
+            body: formData,
+          })
           if (!uploadRes.ok) {
             const err = await uploadRes.json().catch(() => ({}))
             uploadErrors.push(`${file.name}: ${err.error || err.detail || '上传失败'}`)

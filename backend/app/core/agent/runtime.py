@@ -755,6 +755,7 @@ class AgentRuntime:
                             model_name=model_name,
                             model_config=model_config,
                             workflow_id=request.workflow_id,
+                            workspace_id=request.workspace_id,
                             session=session,
                             progress_callback=progress_callback,
                             abort_signal=abort_signal,

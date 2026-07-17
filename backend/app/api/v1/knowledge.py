@@ -37,7 +37,12 @@ from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
 from app.db.session_factory import session_factory
 from app.utils.datetime import format_datetime
-from app.api.v1.identity import current_workspace_context, current_workspace_id
+from app.api.v1.identity import (
+    current_workspace_context,
+    current_workspace_id,
+    require_csrf_token,
+    require_workspace_capability,
+)
 
 logger = get_logger("api.knowledge")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -106,7 +111,7 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
     )
 
 
-@router.post("", response_model=KnowledgeBaseResponse)
+@router.post("", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
     try:
         kb = await service.create_kb(DEFAULT_WORKSPACE_ID(), req)
@@ -116,7 +121,7 @@ async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("", response_model=KnowledgeBaseListResponse)
+@router.get("", response_model=KnowledgeBaseListResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def list_knowledge_bases(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -130,7 +135,7 @@ async def list_knowledge_bases(
     )
 
 
-@router.get("/{kb_id}", response_model=KnowledgeBaseResponse)
+@router.get("/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_knowledge_base(kb_id: str):
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
@@ -138,7 +143,7 @@ async def get_knowledge_base(kb_id: str):
     return _kb_to_response(kb)
 
 
-@router.get("/{kb_id}/statistics", response_model=KnowledgeBaseStatisticsResponse)
+@router.get("/{kb_id}/statistics", response_model=KnowledgeBaseStatisticsResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_knowledge_base_statistics(kb_id: str):
     """获取知识库统计信息（文档数/片段数/总 token 数等）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
@@ -148,7 +153,7 @@ async def get_knowledge_base_statistics(kb_id: str):
     return KnowledgeBaseStatisticsResponse(**stats)
 
 
-@router.post("/segmentation/preview", response_model=SegmentationPreviewResponse)
+@router.post("/segmentation/preview", response_model=SegmentationPreviewResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def preview_segmentation(req: SegmentationPreviewRequest):
     """分段效果预览（配置规则后实时预览分段效果，不保存到数据库）。"""
     segments, total = await service.preview_segmentation(req)
@@ -168,7 +173,7 @@ def _query_log_to_response(item) -> QueryLogResponse:
     )
 
 
-@router.get("/{kb_id}/queries", response_model=QueryLogListResponse)
+@router.get("/{kb_id}/queries", response_model=QueryLogListResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def list_query_logs(
     kb_id: str,
     page: int = Query(1, ge=1),
@@ -187,7 +192,7 @@ async def list_query_logs(
     )
 
 
-@router.get("/{kb_id}/queries/statistics", response_model=QueryStatisticsResponse)
+@router.get("/{kb_id}/queries/statistics", response_model=QueryStatisticsResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_query_statistics(kb_id: str):
     """获取知识库查询统计面板（总查询次数/平均命中/热门查询/来源分布）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
@@ -197,7 +202,7 @@ async def get_query_statistics(kb_id: str):
     return QueryStatisticsResponse(**stats)
 
 
-@router.patch("/{kb_id}", response_model=KnowledgeBaseResponse)
+@router.patch("/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
     try:
         logger.info("PATCH /knowledge-bases/%s body=%s", kb_id, req.model_dump(exclude_unset=True))
@@ -214,7 +219,7 @@ async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.delete("/{kb_id}")
+@router.delete("/{kb_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
 async def delete_knowledge_base(kb_id: str):
     result = await service.delete_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not result:
@@ -222,7 +227,7 @@ async def delete_knowledge_base(kb_id: str):
     return {"ok": True}
 
 
-@router.post("/{kb_id}/documents/upload", response_model=UploadDocumentResponse)
+@router.post("/{kb_id}/documents/upload", response_model=UploadDocumentResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def upload_document(
     kb_id: str,
     file: UploadFile = File(...),
@@ -271,7 +276,7 @@ async def upload_document(
         raise
 
 
-@router.post("/{kb_id}/documents/manual", response_model=UploadDocumentResponse)
+@router.post("/{kb_id}/documents/manual", response_model=UploadDocumentResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def create_manual_document(kb_id: str, req: CreateManualDocumentRequest):
     doc = await service.create_manual_document(kb_id, DEFAULT_WORKSPACE_ID(), req.name, req.content)
     return UploadDocumentResponse(
@@ -285,7 +290,7 @@ async def create_manual_document(kb_id: str, req: CreateManualDocumentRequest):
     )
 
 
-@router.get("/{kb_id}/documents", response_model=KnowledgeDocumentListResponse)
+@router.get("/{kb_id}/documents", response_model=KnowledgeDocumentListResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def list_documents(
     kb_id: str,
     page: int = Query(1, ge=1),
@@ -310,7 +315,7 @@ async def list_documents(
     )
 
 
-@router.get("/{kb_id}/documents/{doc_id}")
+@router.get("/{kb_id}/documents/{doc_id}", dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_document(kb_id: str, doc_id: str):
     doc = await service.get_document(doc_id, DEFAULT_WORKSPACE_ID())
     if not doc:
@@ -336,7 +341,7 @@ async def get_document(kb_id: str, doc_id: str):
     }
 
 
-@router.delete("/{kb_id}/documents/{doc_id}")
+@router.delete("/{kb_id}/documents/{doc_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
 async def delete_document(kb_id: str, doc_id: str):
     result = await service.delete_document(doc_id, DEFAULT_WORKSPACE_ID())
     if not result:
@@ -344,7 +349,7 @@ async def delete_document(kb_id: str, doc_id: str):
     return {"ok": True}
 
 
-@router.post("/{kb_id}/documents/{doc_id}/reindex")
+@router.post("/{kb_id}/documents/{doc_id}/reindex", dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def reindex_document(kb_id: str, doc_id: str):
     """重新索引文档（更新向量元数据中的文件名）。
 
@@ -389,7 +394,7 @@ async def reindex_document(kb_id: str, doc_id: str):
     return {"ok": True, "message": "Document reindexed successfully"}
 
 
-@router.post("/{kb_id}/reindex-all")
+@router.post("/{kb_id}/reindex-all", dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None):
     """重新索引知识库中的所有文档（后台异步执行）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
@@ -470,7 +475,7 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
     return {"ok": True, "reindexed": 0, "total": total, "message": "重新索引任务已启动，正在后台执行"}
 
 
-@router.get("/documents/{doc_id}/segments", response_model=DocumentSegmentListResponse)
+@router.get("/documents/{doc_id}/segments", response_model=DocumentSegmentListResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def list_segments(
     doc_id: str,
     page: int = Query(1, ge=1),
@@ -485,7 +490,7 @@ async def list_segments(
     )
 
 
-@router.put("/segments/{segment_id}")
+@router.put("/segments/{segment_id}", dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def update_segment(segment_id: str, req: UpdateSegmentRequest):
     result = await service.update_segment(
         segment_id,
@@ -499,12 +504,12 @@ async def update_segment(segment_id: str, req: UpdateSegmentRequest):
     return {"ok": True}
 
 
-@router.post("/{kb_id}/retrieve", response_model=RetrieveResponse)
+@router.post("/{kb_id}/retrieve", response_model=RetrieveResponse, dependencies=[Depends(require_workspace_capability("knowledge.retrieve")), Depends(require_csrf_token)])
 async def retrieve(kb_id: str, req: RetrieveRequest):
     return await service.retrieve(kb_id, DEFAULT_WORKSPACE_ID(), req)
 
 
-@router.get("/{kb_id}/documents/{doc_id}/download")
+@router.get("/{kb_id}/documents/{doc_id}/download", dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def download_document(kb_id: str, doc_id: str):
     """下载/预览原始文件（对标 Dify 文件预览功能）。
 
@@ -573,7 +578,7 @@ async def download_document(kb_id: str, doc_id: str):
 
 # ── Process Rule (Parser Config) ──────────────────────────────────────
 
-@router.get("/{kb_id}/process-rule", response_model=ProcessRuleResponse)
+@router.get("/{kb_id}/process-rule", response_model=ProcessRuleResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_process_rule(kb_id: str):
     """获取知识库的处理规则配置（对标 RAGFlow parser_config）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
@@ -584,7 +589,7 @@ async def get_process_rule(kb_id: str):
     return ProcessRuleResponse(**rule)
 
 
-@router.patch("/{kb_id}/process-rule", response_model=ProcessRuleResponse)
+@router.patch("/{kb_id}/process-rule", response_model=ProcessRuleResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def update_process_rule(kb_id: str, req: UpdateProcessRuleRequest):
     """更新知识库的处理规则配置。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
@@ -595,7 +600,7 @@ async def update_process_rule(kb_id: str, req: UpdateProcessRuleRequest):
     return ProcessRuleResponse(**rule)
 
 
-@router.get("/{kb_id}/documents/{doc_id}/debug")
+@router.get("/{kb_id}/documents/{doc_id}/debug", dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def debug_document(kb_id: str, doc_id: str):
     """调试端点：查看文档的 MinIO 存储信息和向量元数据。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())

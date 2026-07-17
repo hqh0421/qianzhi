@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
 from app.models.agent_runtime_state import AgentRuntimeState
+from app.models.conversation import Conversation
 
 logger = get_logger("service.agent_runtime_state")
 
@@ -83,6 +84,7 @@ async def save_runtime_state(
 async def get_latest_runtime_state(
     session: AsyncSession,
     conversation_id: str,
+    workspace_id: str | None = None,
 ) -> AgentRuntimeState | None:
     """获取会话的最新 runtime 状态。
 
@@ -93,12 +95,12 @@ async def get_latest_runtime_state(
     Returns:
         最新的 runtime 状态，如果不存在返回 None
     """
-    result = await session.execute(
-        select(AgentRuntimeState)
-        .where(AgentRuntimeState.conversation_id == conversation_id)
-        .order_by(AgentRuntimeState.created_at.desc())
-        .limit(1)
-    )
+    stmt = select(AgentRuntimeState).where(AgentRuntimeState.conversation_id == conversation_id)
+    if workspace_id:
+        stmt = stmt.join(Conversation, Conversation.id == AgentRuntimeState.conversation_id).where(
+            Conversation.workspace_id == workspace_id
+        )
+    result = await session.execute(stmt.order_by(AgentRuntimeState.created_at.desc()).limit(1))
     state = result.scalar_one_or_none()
     
     if state:

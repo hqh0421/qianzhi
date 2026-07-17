@@ -18,18 +18,28 @@ from app.services import workflow_service
 logger = get_logger("agent.tools.edit_workflow.helpers")
 
 
-async def _load_workflow(session: AsyncSession | None, workflow_id: str) -> dict[str, Any]:
-    workflow = await workflow_service.get_workflow_db(session, workflow_id) if session else workflow_service.get_workflow(workflow_id)
+async def _load_workflow(
+    session: AsyncSession | None, workflow_id: str, workspace_id: str | None
+) -> dict[str, Any]:
+    workflow = (
+        await workflow_service.get_workflow_db(session, workflow_id, tenant_id=workspace_id)
+        if session
+        else workflow_service.get_workflow(workflow_id)
+    )
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
     return copy.deepcopy(workflow)
 
 
-async def _persist_workflow(session: AsyncSession | None, workflow: dict[str, Any]) -> dict[str, Any]:
+async def _persist_workflow(
+    session: AsyncSession | None, workflow: dict[str, Any], workspace_id: str | None
+) -> dict[str, Any]:
     """保存已完成校验和 targeted autolayout 的工具中间态。"""
     if session:
         # 与 Sim 一致：DAG/schema 是硬门禁；lint 是诊断，可跨 edit 批次修复。
-        return await workflow_service.save_workflow_db(session, workflow, reject_lint=False)
+        return await workflow_service.save_workflow_db(
+            session, workflow, tenant_id=workspace_id, reject_lint=False
+        )
     return workflow_service.save_workflow(workflow)
 
 

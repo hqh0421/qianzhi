@@ -66,6 +66,7 @@ class WorkflowCheckpointService:
         message_id: str | None = None,
         user_id: str | None = None,
         label: str = "",
+        tenant_id: str | None = None,
     ) -> dict | None:
         """创建一个新的检查点。
 
@@ -79,7 +80,7 @@ class WorkflowCheckpointService:
         Returns:
             检查点信息字典，如果工作流不存在则返回 None
         """
-        workflow = await self._workflow_repo.get(workflow_id)
+        workflow = await self._workflow_repo.get(workflow_id, tenant_id=tenant_id)
         if not workflow:
             logger.warning("Cannot create checkpoint: workflow not found: %s", workflow_id)
             return None
@@ -114,6 +115,7 @@ class WorkflowCheckpointService:
         conversation_id: str | None = None,
         workflow_id: str | None = None,
         limit: int = 50,
+        tenant_id: str | None = None,
     ) -> list[dict]:
         """列出检查点。
 
@@ -121,10 +123,10 @@ class WorkflowCheckpointService:
         """
         if conversation_id:
             checkpoints = await self._checkpoint_repo.list_by_conversation(
-                conversation_id, limit
+                conversation_id, limit, tenant_id=tenant_id
             )
         elif workflow_id:
-            checkpoints = await self._checkpoint_repo.list_by_workflow(workflow_id, limit)
+            checkpoints = await self._checkpoint_repo.list_by_workflow(workflow_id, limit, tenant_id=tenant_id)
         else:
             logger.warning("list_checkpoints called without conversation_id or workflow_id")
             return []
@@ -141,7 +143,7 @@ class WorkflowCheckpointService:
             for ckpt in checkpoints
         ]
 
-    async def revert_to_checkpoint(self, checkpoint_id: str) -> dict | None:
+    async def revert_to_checkpoint(self, checkpoint_id: str, tenant_id: str | None = None) -> dict | None:
         """恢复到指定的检查点。
 
         将工作流状态恢复到检查点保存的状态。
@@ -149,7 +151,7 @@ class WorkflowCheckpointService:
         Returns:
             恢复后的工作流信息，如果检查点不存在则返回 None
         """
-        checkpoint = await self._checkpoint_repo.get(checkpoint_id)
+        checkpoint = await self._checkpoint_repo.get(checkpoint_id, tenant_id=tenant_id)
         if not checkpoint:
             logger.warning("Cannot revert: checkpoint not found: %s", checkpoint_id)
             return None
@@ -170,7 +172,7 @@ class WorkflowCheckpointService:
         # 使用 upsert_definition 更新工作流（包括 nodes 和 edges）
         workflow = await self._workflow_repo.upsert_definition(
             workflow_dict,
-            tenant_id=state.get("tenant_id"),
+            tenant_id=tenant_id,
         )
 
         logger.info(
@@ -179,7 +181,7 @@ class WorkflowCheckpointService:
         )
 
         # 删除已使用的检查点（Sim 的行为）
-        await self._checkpoint_repo.delete(checkpoint_id)
+        await self._checkpoint_repo.delete(checkpoint_id, tenant_id=tenant_id)
 
         return {
             "workflowId": workflow_id,
@@ -189,6 +191,6 @@ class WorkflowCheckpointService:
             "edgeCount": len(workflow_dict["edges"]),
         }
 
-    async def delete_checkpoint(self, checkpoint_id: str) -> bool:
+    async def delete_checkpoint(self, checkpoint_id: str, tenant_id: str | None = None) -> bool:
         """删除指定的检查点。"""
-        return await self._checkpoint_repo.delete(checkpoint_id)
+        return await self._checkpoint_repo.delete(checkpoint_id, tenant_id=tenant_id)

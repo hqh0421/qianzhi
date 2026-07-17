@@ -14,7 +14,13 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from app.api.v1.identity import current_workspace_context, current_workspace_id
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    current_workspace_id,
+    require_csrf_token,
+    require_workspace_capability,
+)
 from app.core.agent.abort import AbortManager, AbortSignal
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
@@ -848,7 +854,11 @@ async def _edit_stream_events(
 
 
 @router.post("/generate/stream")
-async def generate_workflow_stream(body: WorkflowGenerateRequest):
+async def generate_workflow_stream(
+    body: WorkflowGenerateRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """SSE 流式生成/编辑工作流。
 
     当请求包含 workflow_id 时走编辑路径（复用 generate/stream 的 SSE 代理避免缓冲），
@@ -901,7 +911,12 @@ async def generate_workflow_stream(body: WorkflowGenerateRequest):
 
 
 @router.post("/{workflow_id}/copilot/edit/stream")
-async def edit_workflow_stream(workflow_id: str, body: WorkflowCopilotEditRequest):
+async def edit_workflow_stream(
+    workflow_id: str,
+    body: WorkflowCopilotEditRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """Primary Copilot edit stream endpoint.
 
     Kept separate from generation so an existing workflow can never enter the
@@ -916,4 +931,3 @@ async def edit_workflow_stream(workflow_id: str, body: WorkflowCopilotEditReques
             "X-Accel-Buffering": "no",
         },
     )
-

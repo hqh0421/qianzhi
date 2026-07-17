@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
+import { csrfHeaders } from '@/lib/api'
 import {
   ArrowLeft, Database, Search, Target, FileText,
   XCircle, Loader2, ChevronDown, ChevronUp,
@@ -168,7 +169,7 @@ export default function HitTestingPage() {
       }
       const r = await fetch(`/api/knowledge/${kbId}/retrieve`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
         body: JSON.stringify(body),
       })
       const d = await r.json()

@@ -269,12 +269,13 @@ async def _edit_workflow_executor(
     session: AsyncSession | None,
 ) -> AgentToolExecutionResult:
     workflow_id = payload["workflow_id"]
+    workspace_id = payload.get("workspace_id")
     operations_raw = payload.get("operations") or []
     dry_run = payload.get("dry_run", False)
 
     if not operations_raw:
         # 空 operations 视为 no-op，返回当前状态（避免因 LLM token 耗尽导致崩溃）
-        workflow = await _load_workflow(session, workflow_id)
+        workflow = await _load_workflow(session, workflow_id, workspace_id)
         nodes = workflow.get("nodes", [])
         edges = workflow.get("edges", [])
         return AgentToolExecutionResult(
@@ -283,7 +284,7 @@ async def _edit_workflow_executor(
             data={"workflowId": workflow_id, "operations": 0, "nodeCount": len(nodes), "edgeCount": len(edges)},
         )
 
-    workflow = await _load_workflow(session, workflow_id)
+    workflow = await _load_workflow(session, workflow_id, workspace_id)
 
     # model_validator 已完成 coerce，这里直接校验每个 operation
     operations = [EditWorkflowOperation.model_validate(op) for op in operations_raw]
@@ -371,7 +372,7 @@ async def _edit_workflow_executor(
     # 对齐 Sim：edit_workflow 应用可用操作并持久化中间状态。
     # lint/DAG/skipped/conflicts 都作为诊断返回给模型继续修复，不把工具调用本身标记为失败。
     if not dry_run:
-        await _persist_workflow(session, wf)
+        await _persist_workflow(session, wf, workspace_id)
     else:
         logger.info("dryRun mode: skipping persist for workflow=%s", workflow_id)
 

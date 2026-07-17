@@ -144,6 +144,7 @@ async def run_subagent(
     model_name: str,
     model_config: Any,
     workflow_id: str | None = None,
+    workspace_id: str | None = None,
     session: AsyncSession | None = None,
     progress_callback: ProgressCallback | None = None,
     abort_signal: AbortSignal | None = None,
@@ -283,6 +284,8 @@ async def run_subagent(
                 arguments = tc["arguments"]
                 if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
                     arguments["workflowId"] = workflow_id
+                if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                    arguments["workspaceId"] = workspace_id
                 # dryRun 是运行时安全上下文，不能依赖子智能体模型自行填写。
                 # 主 Agent 处于预览模式时，所有子智能体 edit_workflow 调用
                 # 都必须被强制覆盖，防止生成预览的同时提前修改数据库。
@@ -469,6 +472,7 @@ async def run_subagent(
         validation_result = await _auto_validate_workflow(
             workflow_id,
             session,
+            workspace_id=workspace_id,
             dry_run=dry_run,
             tool_calls=all_tool_calls,
         )
@@ -659,6 +663,7 @@ async def _auto_validate_workflow(
     workflow_id: str | None,
     session: AsyncSession | None,
     *,
+    workspace_id: str | None = None,
     dry_run: bool = False,
     tool_calls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
@@ -674,7 +679,9 @@ async def _auto_validate_workflow(
     try:
         workflow = _latest_workflow_preview(tool_calls or []) if dry_run else None
         if workflow is None and session is not None:
-            workflow = await workflow_service.get_workflow_db(session, workflow_id)
+            workflow = await workflow_service.get_workflow_db(
+                session, workflow_id, tenant_id=workspace_id
+            )
         if not workflow:
             return {"ok": False, "issues": ["无法读取待校验的工作流快照"], "lint": {}}
 

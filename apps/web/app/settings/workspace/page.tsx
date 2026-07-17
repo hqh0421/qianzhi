@@ -2,8 +2,9 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Copy, Mail, MoreHorizontal, Plus, ShieldCheck, Users, X } from 'lucide-react'
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api'
+import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Copy, Download, Mail, MoreHorizontal, Plus, ShieldCheck, Users, X } from 'lucide-react'
+import { apiDelete, apiGet, apiPatch, apiPost, csrfHeaders } from '@/lib/api'
+import { publicApiUrl } from '@/lib/api-config'
 import './workspace.css'
 import './workspace-ratio.css'
 import './actions.css'
@@ -52,6 +53,7 @@ export default function WorkspaceSettingsPage() {
   const [notice, setNotice] = useState('')
   const [token, setToken] = useState('')
   const [invitationUrl, setInvitationUrl] = useState('')
+  const [invitationWorkspaceId, setInvitationWorkspaceId] = useState('')
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -96,6 +98,11 @@ export default function WorkspaceSettingsPage() {
   }, [section])
 
   const switchTo = async (id: string) => {
+    // Invitation tokens are scoped to their source workspace. Do not keep a
+    // usable token visible after the administrator switches workspaces.
+    setToken('')
+    setInvitationUrl('')
+    setInvitationWorkspaceId('')
     await apiPost(`/auth/switch-workspace?workspace_id=${encodeURIComponent(id)}`)
     localStorage.setItem('qianzhi_workspace_id', id)
     await load(id)
@@ -111,6 +118,7 @@ export default function WorkspaceSettingsPage() {
     })
     setToken(reply.token)
     setInvitationUrl(`${window.location.origin}/invitations/accept?token=${encodeURIComponent(reply.token)}`)
+    setInvitationWorkspaceId(workspaceId)
     setNotice('邀请已创建。请将下方接受链接发给受邀邮箱；对方登录后即可接受。')
     formElement.reset()
     await load(workspaceId)
@@ -120,6 +128,7 @@ export default function WorkspaceSettingsPage() {
     const reply = await apiPost<{ token: string }>(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}/resend`)
     setToken(reply.token)
     setInvitationUrl(`${window.location.origin}/invitations/accept?token=${encodeURIComponent(reply.token)}`)
+    setInvitationWorkspaceId(workspaceId)
     setNotice(`已生成 ${invitation.email} 的新邀请链接，旧链接已失效。`)
     await load(workspaceId)
   }
@@ -158,6 +167,30 @@ export default function WorkspaceSettingsPage() {
         router.replace('/')
       },
     })
+  }
+
+  const exportAuditLogs = async () => {
+    try {
+      const response = await fetch(publicApiUrl(`/auth/workspaces/${workspaceId}/audit-logs/export`), {
+        method: 'POST',
+        headers: {
+          ...csrfHeaders(),
+          ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
+        },
+        credentials: 'include',
+      })
+      if (!response.ok) throw new Error(`导出失败 (${response.status})`)
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `audit-logs-${workspaceId}.csv`
+      anchor.click()
+      URL.revokeObjectURL(url)
+      setNotice('审计日志 CSV 已开始下载。')
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : '审计日志导出失败，请稍后重试。')
+    }
   }
 
   const executeConfirmation = async () => {
@@ -231,7 +264,7 @@ export default function WorkspaceSettingsPage() {
                   </select>
                   <button><Plus size={16} />创建邀请</button>
                 </form>
-                {token && <div className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
+                {token && invitationWorkspaceId === workspaceId && <div className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
               </section>
 
               <section className="settingsCard">
@@ -289,7 +322,7 @@ export default function WorkspaceSettingsPage() {
             <section className="settingsCard membersCard auditCard">
               <div className="cardHeading">
                 <div><h2>安全审计</h2><p>仅展示当前工作区的成员、邀请、会话和工作区安全事件。</p></div>
-                <ShieldCheck size={20} />
+                <button type="button" className="textLink auditExportButton" onClick={() => void exportAuditLogs()}><Download size={15} />导出 CSV</button>
               </div>
               <div className="inviteList auditList">
                 {auditLogs.length === 0 && <p className="emptyHint">暂无审计事件。</p>}

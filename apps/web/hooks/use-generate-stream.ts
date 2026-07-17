@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useRef } from 'react'
+import { csrfHeaders } from '@/lib/api'
 import { directStreamApiUrl } from '@/lib/api-config'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
 import { useConversationStore } from '@/stores/conversation'
@@ -76,6 +77,7 @@ export function useGenerateStream() {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
+          ...csrfHeaders(),
           ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
         },
         body: JSON.stringify(requestPayload),

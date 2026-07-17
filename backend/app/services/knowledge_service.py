@@ -33,6 +33,12 @@ from app.utils.datetime import format_datetime_or_none
 
 logger = get_logger("service.knowledge")
 
+
+def normalize_query_log_content(query: str) -> str:
+    """Keep whitespace-only variations in one statistics bucket."""
+    return re.sub(r"\s+", " ", query).strip()
+
+
 DEFAULT_PROCESSING_RULE = ProcessingRule(
     mode="automatic",
     segmentation=SegmentationConfig(
@@ -1026,7 +1032,7 @@ class KnowledgeService:
                 id=str(uuid.uuid4()),
                 knowledge_base_id=kb_id,
                 workspace_id=workspace_id,
-                content=req.query,
+                content=normalize_query_log_content(req.query),
                 source="test",  # 前端测试检索
                 hit_results=hit_results,
                 retrieval_config={

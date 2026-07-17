@@ -14,7 +14,8 @@ from app.api.v1.identity import (
     WorkspaceContext,
     current_workspace_context,
     current_workspace_id,
-    require_workspace_editor,
+    require_csrf_token,
+    require_workspace_capability,
 )
 from app.core.agent.abort import AbortSignal
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
@@ -112,7 +113,12 @@ async def list_tool_categories(workspace_id: str | None = Query(default=None, al
 
 
 @router.post("/tools/{tool_name}/invoke", response_model=AgentToolExecuteResponse)
-async def invoke_agent_tool(tool_name: str, body: AgentToolExecuteRequest):
+async def invoke_agent_tool(
+    tool_name: str,
+    body: AgentToolExecuteRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /agents/tools/%s/invoke", tool_name)
     session = session_factory.create_session()
     try:
@@ -140,7 +146,11 @@ async def invoke_agent_tool(tool_name: str, body: AgentToolExecuteRequest):
 
 
 @router.post("/tools/batch", response_model=BatchToolCallResponse)
-async def batch_invoke_tools(body: BatchToolCallRequest):
+async def batch_invoke_tools(
+    body: BatchToolCallRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /agents/tools/batch: %d calls", len(body.calls))
     session = session_factory.create_session()
     results: list[AgentToolExecuteResponse] = []
@@ -216,7 +226,8 @@ async def batch_invoke_tools(body: BatchToolCallRequest):
 @router.post("/tools/dynamic", response_model=AgentToolSchema)
 async def upsert_dynamic_tool(
     body: DynamicToolUpsertRequest,
-    _: WorkspaceContext = Depends(require_workspace_editor),
+    _: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -244,7 +255,8 @@ async def upsert_dynamic_tool(
 @router.delete("/tools/dynamic/{tool_name}", response_model=DynamicToolDeleteResponse)
 async def delete_dynamic_tool(
     tool_name: str,
-    _: WorkspaceContext = Depends(require_workspace_editor),
+    _: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -260,7 +272,11 @@ async def delete_dynamic_tool(
 
 
 @router.post("/runtime/run", response_model=AgentRuntimeRunResponse)
-async def run_agent_runtime(body: AgentRuntimeRunRequest):
+async def run_agent_runtime(
+    body: AgentRuntimeRunRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     body = body.model_copy(update={"workspace_id": current_workspace_id()})
     logger.info("POST /agents/runtime/run messages=%d tools=%d", len(body.messages), len(body.tools))
     config = None
@@ -295,7 +311,11 @@ class AgentResumeRequest(BaseModel):
 
 
 @router.post("/runtime/resume", response_model=AgentRuntimeRunResponse)
-async def resume_agent_runtime(body: AgentResumeRequest):
+async def resume_agent_runtime(
+    body: AgentResumeRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """Resume an agent runtime from the last saved state for a conversation."""
     logger.info("POST /agents/runtime/resume conversation=%s", body.conversation_id)
     session = session_factory.create_session()
@@ -305,7 +325,11 @@ async def resume_agent_runtime(body: AgentResumeRequest):
 
         # Load the last saved state
         from app.services.agent_runtime_state_service import get_latest_runtime_state
-        saved_state = await get_latest_runtime_state(session, body.conversation_id)
+        saved_state = await get_latest_runtime_state(
+            session,
+            body.conversation_id,
+            workspace_id=current_workspace_id(),
+        )
 
         if not saved_state:
             raise HTTPException(
@@ -362,6 +386,8 @@ async def resume_agent_runtime(body: AgentResumeRequest):
 async def run_agent_chat(
     body: AgentChatRequest,
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     body = body.model_copy(update={"workspace_id": current_workspace_id()})
     logger.info(
@@ -408,6 +434,8 @@ async def run_agent_chat(
 async def run_agent_chat_stream(
     body: AgentChatRequest,
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     """Stream a generic agent chat response over SSE and persist the same turn."""
     workspace_id = current_workspace_id()
@@ -818,7 +846,12 @@ async def get_agent(agent_id: str):
 
 
 @router.post("/{agent_id}/run")
-async def run_agent(agent_id: str, body: RunInputBody):
+async def run_agent(
+    agent_id: str,
+    body: RunInputBody,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /agents/%s/run goal=%s", agent_id, body.input.goal[:80])
 
     config = None

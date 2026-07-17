@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     auth_refresh_session_days: int = 30
     auth_password_reset_minutes: int = 30
     auth_invitation_days: int = 7
+    auth_login_rate_limit_redis_enabled: bool = True
+    auth_login_rate_limit_redis_timeout_seconds: float = 0.2
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""

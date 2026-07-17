@@ -11,7 +11,12 @@ export async function POST(
 
     const res = await fetch(backendApiUrl(`/knowledge-bases/${id}/retrieve`), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Cookie': request.headers.get('cookie') || '',
+        'X-CSRF-Token': request.headers.get('x-csrf-token') || '',
+        'X-Workspace-ID': request.headers.get('x-workspace-id') || '',
+      },
       body: JSON.stringify(body),
     })
 

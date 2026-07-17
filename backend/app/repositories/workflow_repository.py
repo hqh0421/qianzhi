@@ -56,7 +56,14 @@ class WorkflowRepository:
         return True
 
     async def upsert_definition(self, workflow: dict, tenant_id: str | None = None) -> Workflow:
-        existing = await self.get(workflow["id"])
+        # An existing ID must be resolved within the caller's workspace.  Looking
+        # it up globally here would let a save request reassign another
+        # workspace's workflow by reusing its ID.
+        existing = await self.get(workflow["id"], tenant_id=tenant_id)
+        if not existing and tenant_id:
+            conflicting = await self.get(workflow["id"])
+            if conflicting:
+                raise ValueError("Workflow not found in current workspace")
         if existing:
             existing.name = workflow.get("name", existing.name)
             existing.description = workflow.get("description", "")

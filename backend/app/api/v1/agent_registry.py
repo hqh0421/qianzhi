@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.v1.identity import WorkspaceContext, current_workspace_context, require_workspace_editor
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    require_csrf_token,
+    require_workspace_capability,
+)
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_registry import (
@@ -19,7 +24,7 @@ from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_service import WorkspaceSkillService
 
 logger = get_logger("api.agent_registry")
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 @router.get("/skills", response_model=list[WorkspaceSkillSchema])
@@ -36,7 +41,9 @@ async def list_workspace_skills(context: WorkspaceContext = Depends(current_work
 
 @router.post("/skills", response_model=WorkspaceSkillSchema)
 async def upsert_workspace_skill(
-    body: WorkspaceSkillUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)
+    body: WorkspaceSkillUpsertRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -56,7 +63,8 @@ async def upsert_workspace_skill(
 @router.post("/skills/import", response_model=WorkspaceSkillSchema)
 async def import_workspace_skill(
     body: WorkspaceSkillImportRequest,
-    context: WorkspaceContext = Depends(require_workspace_editor),
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -79,7 +87,8 @@ async def import_workspace_skill(
 @router.post("/skills/{skill_id}/sync", response_model=WorkspaceSkillSchema)
 async def sync_workspace_skill(
     skill_id: str,
-    context: WorkspaceContext = Depends(require_workspace_editor),
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -98,7 +107,11 @@ async def sync_workspace_skill(
 
 
 @router.delete("/skills/{skill_id}", response_model=DeleteResponse)
-async def delete_workspace_skill(skill_id: str, context: WorkspaceContext = Depends(require_workspace_editor)):
+async def delete_workspace_skill(
+    skill_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
     session = session_factory.create_session()
     try:
         ok = await WorkspaceSkillService(session).delete_skill(context.workspace_id, skill_id)
@@ -126,7 +139,9 @@ async def list_workspace_mcp_servers(context: WorkspaceContext = Depends(current
 
 @router.post("/mcp/servers", response_model=WorkspaceMcpServerSchema)
 async def upsert_workspace_mcp_server(
-    body: WorkspaceMcpServerUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)
+    body: WorkspaceMcpServerUpsertRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -144,7 +159,11 @@ async def upsert_workspace_mcp_server(
 
 
 @router.delete("/mcp/servers/{server_id}", response_model=DeleteResponse)
-async def delete_workspace_mcp_server(server_id: str, context: WorkspaceContext = Depends(require_workspace_editor)):
+async def delete_workspace_mcp_server(
+    server_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
     session = session_factory.create_session()
     try:
         ok = await WorkspaceMcpService(session).delete_server(context.workspace_id, server_id)
@@ -170,7 +189,9 @@ async def list_workspace_mcp_tools(context: WorkspaceContext = Depends(current_w
 
 @router.post("/mcp/tools", response_model=WorkspaceMcpToolSchema)
 async def upsert_workspace_mcp_tool(
-    body: WorkspaceMcpToolUpsertRequest, context: WorkspaceContext = Depends(require_workspace_editor)
+    body: WorkspaceMcpToolUpsertRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
     try:
@@ -188,7 +209,11 @@ async def upsert_workspace_mcp_tool(
 
 
 @router.delete("/mcp/tools/{tool_id}", response_model=DeleteResponse)
-async def delete_workspace_mcp_tool(tool_id: str, context: WorkspaceContext = Depends(require_workspace_editor)):
+async def delete_workspace_mcp_tool(
+    tool_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
     session = session_factory.create_session()
     try:
         ok = await WorkspaceMcpService(session).delete_tool(context.workspace_id, tool_id)
@@ -205,7 +230,8 @@ async def delete_workspace_mcp_tool(tool_id: str, context: WorkspaceContext = De
 @router.post("/mcp/discover")
 async def discover_mcp_tools(
     body: dict,
-    _context: WorkspaceContext = Depends(require_workspace_editor),
+    _context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     """连接到 MCP 服务器并自动发现所有可用工具。
 

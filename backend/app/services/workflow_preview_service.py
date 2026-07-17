@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
 from app.libs.logging import get_logger, safe_log_preview
-from app.models.conversation import ConversationMessage
+from app.models.conversation import Conversation, ConversationMessage
 from app.services import workflow_service
 
 logger = get_logger("service.workflow_preview")
@@ -37,6 +37,7 @@ class WorkflowPreviewError(ValueError):
 class WorkflowPreview:
     id: str
     workflow_id: str
+    workspace_id: str
     conversation_id: str | None
     workflow: dict[str, Any]
     workflow_diff: dict[str, Any]
@@ -96,6 +97,7 @@ async def _cleanup_expired(now: float | None = None) -> None:
 async def create_workflow_preview(
     *,
     workflow_id: str,
+    workspace_id: str,
     conversation_id: str | None,
     workflow: dict[str, Any],
     workflow_diff: dict[str, Any],
@@ -107,6 +109,7 @@ async def create_workflow_preview(
     preview = WorkflowPreview(
         id=f"wfp_{uuid4().hex}",
         workflow_id=workflow_id,
+        workspace_id=workspace_id,
         conversation_id=conversation_id,
         workflow=copy.deepcopy(workflow),
         workflow_diff=copy.deepcopy(workflow_diff or {}),
@@ -143,6 +146,7 @@ async def confirm_workflow_preview(
     session: AsyncSession,
     *,
     workflow_id: str,
+    workspace_id: str,
     preview_id: str,
     conversation_id: str | None = None,
     fallback_workflow: dict[str, Any] | None = None,
@@ -157,6 +161,7 @@ async def confirm_workflow_preview(
             preview = await _restore_preview_from_conversation(
                 session,
                 workflow_id=workflow_id,
+                workspace_id=workspace_id,
                 preview_id=preview_id,
                 conversation_id=conversation_id,
             )
@@ -164,6 +169,7 @@ async def confirm_workflow_preview(
             preview = await _restore_preview_from_request(
                 session,
                 workflow_id=workflow_id,
+                workspace_id=workspace_id,
                 preview_id=preview_id,
                 conversation_id=conversation_id,
                 workflow=fallback_workflow,
@@ -175,10 +181,14 @@ async def confirm_workflow_preview(
             raise WorkflowPreviewError("预览不存在或已过期，请重新生成预览")
         if preview.workflow_id != workflow_id:
             raise WorkflowPreviewError("预览不属于当前工作流")
+        if preview.workspace_id != workspace_id:
+            raise WorkflowPreviewError("预览不属于当前工作区")
         if conversation_id and preview.conversation_id and preview.conversation_id != conversation_id:
             raise WorkflowPreviewError("预览不属于当前会话")
 
-        current_workflow = await workflow_service.get_workflow_db(session, workflow_id)
+        current_workflow = await workflow_service.get_workflow_db(
+            session, workflow_id, tenant_id=workspace_id
+        )
         if not current_workflow:
             raise WorkflowPreviewError(f"工作流 {workflow_id} 不存在")
         current_hash = workflow_state_hash(current_workflow)
@@ -188,7 +198,9 @@ async def confirm_workflow_preview(
         workflow_to_save = copy.deepcopy(preview.workflow)
         workflow_to_save["id"] = workflow_id
         _validate_preview_workflow(workflow_to_save)
-        saved = await workflow_service.save_workflow_db(session, workflow_to_save)
+        saved = await workflow_service.save_workflow_db(
+            session, workflow_to_save, tenant_id=workspace_id
+        )
         preview.status = "confirmed"
         _previews.pop(preview_id, None)
 
@@ -210,6 +222,7 @@ async def _restore_preview_from_conversation(
     session: AsyncSession,
     *,
     workflow_id: str,
+    workspace_id: str,
     preview_id: str,
     conversation_id: str | None,
 ) -> WorkflowPreview | None:
@@ -217,10 +230,12 @@ async def _restore_preview_from_conversation(
         return None
     result = await session.execute(
         select(ConversationMessage)
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
         .where(
             ConversationMessage.conversation_id == conversation_id,
             ConversationMessage.workflow_id == workflow_id,
             ConversationMessage.role == "assistant",
+            Conversation.workspace_id == workspace_id,
         )
         .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
         .with_for_update()
@@ -245,6 +260,7 @@ async def _restore_preview_from_conversation(
         return WorkflowPreview(
             id=preview_id,
             workflow_id=workflow_id,
+            workspace_id=workspace_id,
             conversation_id=conversation_id,
             workflow=copy.deepcopy(workflow),
             workflow_diff=copy.deepcopy(snapshot.get("workflowDiff") or {}),
@@ -260,6 +276,7 @@ async def _restore_preview_from_request(
     session: AsyncSession,
     *,
     workflow_id: str,
+    workspace_id: str,
     preview_id: str,
     conversation_id: str | None,
     workflow: dict[str, Any],
@@ -273,10 +290,12 @@ async def _restore_preview_from_request(
         return None
     result = await session.execute(
         select(ConversationMessage)
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
         .where(
             ConversationMessage.conversation_id == conversation_id,
             ConversationMessage.workflow_id == workflow_id,
             ConversationMessage.role == "assistant",
+            Conversation.workspace_id == workspace_id,
         )
         .order_by(ConversationMessage.created_at.desc(), ConversationMessage.id.desc())
     )
@@ -290,6 +309,7 @@ async def _restore_preview_from_request(
     return WorkflowPreview(
         id=preview_id,
         workflow_id=workflow_id,
+        workspace_id=workspace_id,
         conversation_id=conversation_id,
         workflow=copy.deepcopy(workflow),
         workflow_diff=copy.deepcopy(workflow_diff or {}),
@@ -303,6 +323,7 @@ async def _restore_preview_from_request(
 async def cancel_workflow_preview(
     *,
     workflow_id: str,
+    workspace_id: str,
     preview_id: str,
     conversation_id: str | None = None,
 ) -> dict[str, Any]:
@@ -313,6 +334,8 @@ async def cancel_workflow_preview(
             raise WorkflowPreviewError("预览不存在或已过期")
         if preview.workflow_id != workflow_id:
             raise WorkflowPreviewError("预览不属于当前工作流")
+        if preview.workspace_id != workspace_id:
+            raise WorkflowPreviewError("预览不属于当前工作区")
         if conversation_id and preview.conversation_id and preview.conversation_id != conversation_id:
             raise WorkflowPreviewError("预览不属于当前会话")
         preview.status = "cancelled"

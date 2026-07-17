@@ -24,8 +24,14 @@ from app.services import workflow_service
 # ── Helpers ────────────────────────────────────────────────────
 
 
-async def _load_workflow(session: AsyncSession | None, workflow_id: str) -> dict[str, Any]:
-    workflow = await workflow_service.get_workflow_db(session, workflow_id) if session else workflow_service.get_workflow(workflow_id)
+async def _load_workflow(
+    session: AsyncSession | None, workflow_id: str, workspace_id: str | None
+) -> dict[str, Any]:
+    workflow = (
+        await workflow_service.get_workflow_db(session, workflow_id, tenant_id=workspace_id)
+        if session
+        else workflow_service.get_workflow(workflow_id)
+    )
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
     return copy.deepcopy(workflow)
@@ -95,20 +101,24 @@ def _workflow_variable_tags(workflow: dict[str, Any]) -> list[dict[str, str]]:
 
 class ListNodesInput(BaseSchema):
     workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
 
 
 class GetWorkflowInput(BaseSchema):
     workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
 
 
 class SearchNodesInput(BaseSchema):
     workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
     keyword: str
     node_type: str | None = None
 
 
 class GetWorkflowRunOptionsInput(BaseSchema):
     workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
 
 
 class GetBlockTypeMetadataInput(BaseSchema):
@@ -117,6 +127,7 @@ class GetBlockTypeMetadataInput(BaseSchema):
 
 class GetNodeUpstreamReferencesInput(BaseSchema):
     workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
     node_ids: list[str] = Field(default_factory=list, alias="nodeIds")
 
 
@@ -124,7 +135,7 @@ class GetNodeUpstreamReferencesInput(BaseSchema):
 
 
 async def _get_workflow(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
-    workflow = await _load_workflow(session, payload["workflow_id"])
+    workflow = await _load_workflow(session, payload["workflow_id"], payload.get("workspace_id"))
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
     node_types = {}
@@ -150,7 +161,7 @@ async def _get_workflow(payload: dict[str, Any], session: AsyncSession | None) -
 
 
 async def _list_nodes(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
-    workflow = await _load_workflow(session, payload["workflow_id"])
+    workflow = await _load_workflow(session, payload["workflow_id"], payload.get("workspace_id"))
     return AgentToolExecutionResult(
         ok=True,
         summary=f"已读取工作流 {workflow.get('name', workflow['id'])} 的 {len(workflow.get('nodes', []))} 个节点",
@@ -163,7 +174,7 @@ async def _list_nodes(payload: dict[str, Any], session: AsyncSession | None) -> 
 
 
 async def _search_nodes(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
-    workflow = await _load_workflow(session, payload["workflow_id"])
+    workflow = await _load_workflow(session, payload["workflow_id"], payload.get("workspace_id"))
     keyword = payload["keyword"].lower()
     node_type = payload.get("node_type")
     matched = []
@@ -204,7 +215,7 @@ async def _get_block_type_metadata(payload: dict[str, Any], session: AsyncSessio
 
 
 async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
-    workflow = await _load_workflow(session, payload["workflow_id"])
+    workflow = await _load_workflow(session, payload["workflow_id"], payload.get("workspace_id"))
     triggers: list[dict[str, Any]] = []
     for node in workflow.get("nodes", []):
         node_type = str(node.get("type") or "")
@@ -251,7 +262,7 @@ async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSessi
 
 
 async def _get_node_upstream_references(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
-    workflow = await _load_workflow(session, payload["workflow_id"])
+    workflow = await _load_workflow(session, payload["workflow_id"], payload.get("workspace_id"))
     edges = workflow.get("edges", [])
     nodes = workflow.get("nodes", [])
     node_map = {str(node.get("id")): node for node in nodes}

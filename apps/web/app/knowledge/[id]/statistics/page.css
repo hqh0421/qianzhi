@@ -295,7 +295,7 @@
 .kdRecordRow {
   display: flex;
   align-items: center;
-  height: 44px;
+  min-height: 52px;
   padding: 0 16px;
   transition: background 0.1s;
 }
@@ -337,6 +337,33 @@
   flex: 1;
   font-size: 13px;
   min-width: 0;
+}
+
+.kdRecordConfigCol {
+  width: 250px;
+  min-width: 250px;
+  color: #64748b;
+}
+
+.kdRecordConfig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.kdRecordConfig span {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #f8fafc;
+  white-space: nowrap;
+}
+
+.kdRecordConfigEmpty {
+  color: #94a3b8;
+  font-size: 11px;
 }
 
 .kdRecordHitsCol {
@@ -479,7 +506,8 @@
     grid-template-columns: 1fr;
   }
 
-  .kdRecordTimeCol {
+  .kdRecordTimeCol,
+  .kdRecordConfigCol {
     display: none;
   }
 }

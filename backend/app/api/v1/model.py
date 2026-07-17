@@ -7,7 +7,8 @@ from app.api.v1.identity import (
     WorkspaceContext,
     current_workspace_context,
     current_workspace_id,
-    require_workspace_editor,
+    require_csrf_token,
+    require_workspace_capability,
 )
 from app.db.session_factory import session_factory
 from app.libs.encryption import is_masked_secret, mask_secret
@@ -82,7 +83,8 @@ async def get_model_config():
 @router.post("/config")
 async def save_model_config(
     body: ModelConfigRequest,
-    _: WorkspaceContext = Depends(require_workspace_editor),
+    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("POST /model/config provider=%s model=%s", body.provider_id, body.model)
     session = session_factory.create_session()
@@ -128,7 +130,8 @@ async def get_model_catalog():
 @router.put("/catalog")
 async def save_model_catalog(
     body: ModelCatalogRequest,
-    _: WorkspaceContext = Depends(require_workspace_editor),
+    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("PUT /model/catalog providers=%d", len(body.providers))
     session = session_factory.create_session()
@@ -148,7 +151,8 @@ async def save_model_catalog(
 @router.post("/providers/test", response_model=ModelTestResponse)
 async def test_model(
     body: ModelTestRequest,
-    _: WorkspaceContext = Depends(require_workspace_editor),
+    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("POST /model/providers/test provider=%s type=%s model=%s", body.provider_id, body.model_type, body.model)
 
@@ -198,7 +202,8 @@ class SetDefaultRequest(BaseModel):
 @router.put("/catalog/default")
 async def set_default_model(
     body: SetDefaultRequest,
-    _: WorkspaceContext = Depends(require_workspace_editor),
+    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
 ):
     """将指定模型设为该类型的默认模型，同时清除同类型其他模型的默认标记。"""
     logger.info("PUT /model/catalog/default model_id=%s type=%s", body.model_id, body.model_type)

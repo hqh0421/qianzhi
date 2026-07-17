@@ -58,6 +58,7 @@ class EditWorkflowOperation(BaseModel):
 
 class EditWorkflowInput(BaseSchema):
     workflow_id: str = Field(description="Workflow ID to edit.")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="Workspace ID injected by runtime.")
     operations: list[EditWorkflowOperation] = Field(
         description="Array of edit operations",
     )

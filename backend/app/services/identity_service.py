@@ -9,10 +9,12 @@ from email.message import EmailMessage
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
+import redis
 from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.libs.logging import get_logger
 from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember, WorkspaceRole
 
 
@@ -79,19 +81,50 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
 
 ALL_CAPABILITIES = sorted({item for values in ROLE_CAPABILITIES.values() for item in values})
 
-# P1 登录风控基线。单进程开发环境可用；生产多实例应替换为 Redis 的滑动窗口实现。
+# P1 登录风控：Redis 可用时跨实例共享；本地队列只作为开发或 Redis
+# 暂不可用时的安全降级，不能作为生产多实例的唯一防线。
+logger = get_logger("service.identity")
 _login_failures: dict[str, deque[datetime]] = defaultdict(deque)
 LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
 LOGIN_FAILURE_LIMIT = 8
+_login_rate_limit_redis: redis.Redis | None = None
+_login_rate_limit_redis_failed = False
 
 
 def _login_keys(email: str, ip_address: str) -> tuple[str, str]:
     return (f"email:{email.lower().strip()}", f"ip:{ip_address or 'unknown'}")
 
 
-def ensure_login_allowed(email: str, ip_address: str) -> None:
+def _redis_login_key(key: str) -> str:
+    """Avoid putting raw emails or IPs into Redis keys."""
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return f"auth:login-failures:{digest}"
+
+
+def _login_rate_limit_client() -> redis.Redis | None:
+    global _login_rate_limit_redis, _login_rate_limit_redis_failed
+    if not settings.auth_login_rate_limit_redis_enabled or _login_rate_limit_redis_failed:
+        return None
+    if _login_rate_limit_redis is None:
+        _login_rate_limit_redis = redis.from_url(
+            settings.redis_url,
+            decode_responses=True,
+            socket_connect_timeout=settings.auth_login_rate_limit_redis_timeout_seconds,
+            socket_timeout=settings.auth_login_rate_limit_redis_timeout_seconds,
+        )
+    return _login_rate_limit_redis
+
+
+def _disable_redis_login_rate_limit(exc: Exception) -> None:
+    global _login_rate_limit_redis_failed
+    if not _login_rate_limit_redis_failed:
+        logger.warning("Redis 登录限流不可用，降级为本地计数：%s", str(exc)[:160])
+    _login_rate_limit_redis_failed = True
+
+
+def _local_login_allowed(keys: tuple[str, str]) -> None:
     now = datetime.now(UTC)
-    for key in _login_keys(email, ip_address):
+    for key in keys:
         attempts = _login_failures[key]
         while attempts and now - attempts[0] > LOGIN_FAILURE_WINDOW:
             attempts.popleft()
@@ -99,14 +132,51 @@ def ensure_login_allowed(email: str, ip_address: str) -> None:
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="登录尝试过于频繁，请 15 分钟后重试")
 
 
+def ensure_login_allowed(email: str, ip_address: str) -> None:
+    keys = _login_keys(email, ip_address)
+    client = _login_rate_limit_client()
+    if client:
+        try:
+            for key in keys:
+                if int(client.get(_redis_login_key(key)) or 0) >= LOGIN_FAILURE_LIMIT:
+                    raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="登录尝试过于频繁，请 15 分钟后重试")
+            return
+        except HTTPException:
+            raise
+        except Exception as exc:
+            _disable_redis_login_rate_limit(exc)
+    _local_login_allowed(keys)
+
+
 def record_login_failure(email: str, ip_address: str) -> None:
+    keys = _login_keys(email, ip_address)
+    client = _login_rate_limit_client()
+    if client:
+        try:
+            with client.pipeline() as pipe:
+                for key in keys:
+                    redis_key = _redis_login_key(key)
+                    pipe.incr(redis_key)
+                    pipe.expire(redis_key, int(LOGIN_FAILURE_WINDOW.total_seconds()), nx=True)
+                pipe.execute()
+            return
+        except Exception as exc:
+            _disable_redis_login_rate_limit(exc)
     now = datetime.now(UTC)
-    for key in _login_keys(email, ip_address):
+    for key in keys:
         _login_failures[key].append(now)
 
 
 def clear_login_failures(email: str, ip_address: str) -> None:
-    for key in _login_keys(email, ip_address):
+    keys = _login_keys(email, ip_address)
+    client = _login_rate_limit_client()
+    if client:
+        try:
+            client.delete(*[_redis_login_key(key) for key in keys])
+            return
+        except Exception as exc:
+            _disable_redis_login_rate_limit(exc)
+    for key in keys:
         _login_failures.pop(key, None)
 
 

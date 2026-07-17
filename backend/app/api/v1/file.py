@@ -3,15 +3,17 @@
 import asyncio
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.api.v1.identity import (
     current_workspace_context,
     current_workspace_id,
     require_csrf_token,
-    require_workspace_editor,
+    require_workspace_capability,
 )
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
@@ -30,7 +32,10 @@ WORKSPACE_MAX_FILE_SIZE = 100 * 1024 * 1024
 TEMP_CATEGORY = "temp"
 
 
-@router.post("/upload", dependencies=[Depends(require_csrf_token)])
+@router.post(
+    "/upload",
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
+)
 async def upload_file(file: UploadFile = File(...)):
     """上传临时文件到 MinIO，返回文件引用信息。"""
     if not file.filename:
@@ -73,7 +78,7 @@ async def upload_file(file: UploadFile = File(...)):
 
 @router.post(
     "/upload-attachment",
-    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
 )
 async def upload_attachment(file: UploadFile = File(...)):
     """上传对话附件并创建正式的工作区文件库资产。"""
@@ -114,7 +119,10 @@ async def upload_attachment(file: UploadFile = File(...)):
     }
 
 
-@router.delete("/temp", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.delete(
+    "/temp",
+    dependencies=[Depends(require_workspace_capability("file.delete")), Depends(require_csrf_token)],
+)
 async def cleanup_temp_files():
     """只清理当前工作区的临时上传文件。"""
     try:
@@ -161,7 +169,10 @@ class FolderCreateBody(BaseModel):
     folder_id: str | None = None
 
 
-@router.post("/workspace/upload", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.post(
+    "/workspace/upload",
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
+)
 async def workspace_upload(
     file: UploadFile = File(...),
     folder_id: str | None = Query(None),
@@ -274,7 +285,7 @@ class FileContentUpdateBody(BaseModel):
 
 @router.put(
     "/workspace/{file_id}/content",
-    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
 )
 async def workspace_update_file_content(file_id: str, body: FileContentUpdateBody):
     """更新文件文本内容（覆盖写入 MinIO）。"""
@@ -297,7 +308,7 @@ async def workspace_update_file_content(file_id: str, body: FileContentUpdateBod
 
 @router.patch(
     "/workspace/{file_id}/rename",
-    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
 )
 async def workspace_rename_file(file_id: str, body: FileRenameBody):
     """重命名文件。"""
@@ -322,7 +333,7 @@ async def workspace_rename_file(file_id: str, body: FileRenameBody):
 
 @router.patch(
     "/workspace/{file_id}/move",
-    dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)],
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
 )
 async def workspace_move_file(file_id: str, body: FileMoveBody):
     """移动文件到指定文件夹。"""
@@ -345,7 +356,10 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
         raise HTTPException(status_code=500, detail="移动失败")
 
 
-@router.delete("/workspace/{file_id}", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.delete(
+    "/workspace/{file_id}",
+    dependencies=[Depends(require_workspace_capability("file.delete")), Depends(require_csrf_token)],
+)
 async def workspace_delete_file(file_id: str):
     """永久删除文件（DB + MinIO）。"""
     try:
@@ -365,7 +379,10 @@ async def workspace_delete_file(file_id: str):
         raise HTTPException(status_code=500, detail="删除失败")
 
 
-@router.post("/workspace/create", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.post(
+    "/workspace/create",
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
+)
 async def workspace_create_file(body: FileCreateBody):
     """创建新文件（文本内容）。"""
     try:
@@ -387,7 +404,10 @@ async def workspace_create_file(body: FileCreateBody):
         raise HTTPException(status_code=500, detail="创建文件失败")
 
 
-@router.post("/workspace/folder", dependencies=[Depends(require_workspace_editor), Depends(require_csrf_token)])
+@router.post(
+    "/workspace/folder",
+    dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
+)
 async def workspace_create_folder(body: FolderCreateBody):
     """创建文件夹。"""
     try:
@@ -408,8 +428,11 @@ async def workspace_create_folder(body: FolderCreateBody):
 
 
 @router.get("/workspace/{file_id}/download")
-async def workspace_download_file(file_id: str):
-    """获取文件的 presigned 下载 URL。"""
+async def workspace_download_file(
+    file_id: str,
+    _: object = Depends(require_workspace_capability("file.read")),
+):
+    """Proxy an authorized workspace file download instead of exposing MinIO URLs."""
     try:
         async with session_factory.create_session() as session:
             from app.core.file_system.service import FileService
@@ -419,11 +442,17 @@ async def workspace_download_file(file_id: str):
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
 
-            from app.core.file_system.storage import FileStorageService
-
-            storage_svc = FileStorageService()
-            url = await storage_svc.get_presigned_url(f.key, expires_hours=1)
-            return {"url": url}
+            content = await svc.get_file_content(f)
+            ascii_name = quote(f.name or "download", safe="")
+            return StreamingResponse(
+                iter([content]),
+                media_type=f.mime_type or "application/octet-stream",
+                headers={
+                    "Content-Disposition": f"attachment; filename*=UTF-8''{ascii_name}",
+                    "Content-Length": str(len(content)),
+                    "Cache-Control": "private, no-store",
+                },
+            )
     except HTTPException:
         raise
     except Exception as e:
