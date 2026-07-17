@@ -89,14 +89,15 @@ export default function WorkspaceSettingsPage() {
 
   const invite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
     const reply = await apiPost<{ token: string }>(`/auth/workspaces/${workspaceId}/invitations`, {
       email: form.get('email'),
       role: form.get('role'),
     })
     setToken(reply.token)
     setNotice('邀请已创建，系统会尝试发送邮件；也可复制令牌安全发送。')
-    event.currentTarget.reset()
+    formElement.reset()
     await load(workspaceId)
   }
 
