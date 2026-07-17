@@ -47,6 +47,7 @@ async def handle_workspace_agent_chat(
         workspace_id=branch.workspace_id,
         conversation_id=request.conversation_id,
         title="工作区智能体",
+        create_new_on_missing_id=True,
     )
     started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
     attachment_summary = summarize_attachments(request.attachments)

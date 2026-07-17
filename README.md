@@ -204,6 +204,17 @@ qianzhi/
 数据库结构由 `backend/migrations/versions/` 中的 Alembic 迁移统一管理。
 开发脚本和生产容器会在后端启动前执行 `python -m alembic upgrade head`。
 
+修改 ORM 模型后，需要生成并检查增量迁移：
+
+```powershell
+cd backend
+uv run python -m alembic revision --autogenerate -m "describe_change"
+uv run python -m alembic upgrade head
+uv run python -m alembic check
+```
+
+开发和生产启动都带有 `alembic check` 门禁；模型与迁移不一致时不会启动 API。
+
 ## 运行时取值规则
 
 - 聊天、Agent、工作流默认读取 `llm`

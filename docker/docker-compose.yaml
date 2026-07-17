@@ -47,7 +47,8 @@ services:
     command: >
       sh -c "pip install uv &&
              uv sync &&
-             uv run python -m alembic upgrade head"
+             uv run python -m alembic upgrade head &&
+             uv run python -m alembic check"
     depends_on:
       db:
         condition: service_healthy

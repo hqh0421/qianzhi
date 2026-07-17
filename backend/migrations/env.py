@@ -3,6 +3,7 @@
 from logging.config import fileConfig
 
 from alembic import context
+from alembic.operations import ops
 from sqlalchemy import engine_from_config, pool
 
 # 导入统一模型入口，确保 Alembic 能检测到全部 ORM 表。
@@ -22,13 +23,43 @@ target_metadata = Base.metadata
 UNMANAGED_TABLES = {"agents", "agent_runs", "rag_vectors", "rag_keywords"}
 
 
+def include_name(name, type_, parent_names):
+    """Skip unmanaged tables before reflection, including pgvector columns."""
+    return not (type_ == "table" and name in UNMANAGED_TABLES)
+
+
 def include_object(object_, name, type_, reflected, compare_to):
     """Keep runtime-managed and retired legacy tables outside ORM autogenerate."""
     if type_ == "table" and name in UNMANAGED_TABLES:
         return False
     if type_ == "index" and object_.table.name in UNMANAGED_TABLES:
         return False
+    # Existing development databases contain extra legacy indexes/columns from
+    # init.sql. Preserve them; only ORM additions and explicit future removals
+    # should be generated automatically.
+    if reflected and compare_to is None and type_ in {"column", "index"}:
+        return False
     return True
+
+
+def _remove_table_comment_operations(container) -> None:
+    """Ignore comments left by the retired init.sql schema bootstrap."""
+    filtered = []
+    for operation in container.ops:
+        if isinstance(operation, (ops.CreateTableCommentOp, ops.DropTableCommentOp)):
+            continue
+        if hasattr(operation, "ops"):
+            _remove_table_comment_operations(operation)
+        filtered.append(operation)
+    container.ops = filtered
+
+
+def process_revision_directives(context_, revision, directives) -> None:
+    if not directives:
+        return
+    script = directives[0]
+    _remove_table_comment_operations(script.upgrade_ops)
+    _remove_table_comment_operations(script.downgrade_ops)
 
 
 def run_migrations_offline() -> None:
@@ -38,8 +69,9 @@ def run_migrations_offline() -> None:
         url=url,
         target_metadata=target_metadata,
         literal_binds=True,
+        include_name=include_name,
         include_object=include_object,
-        compare_comments=False,
+        process_revision_directives=process_revision_directives,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -56,8 +88,9 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            include_name=include_name,
             include_object=include_object,
-            compare_comments=False,
+            process_revision_directives=process_revision_directives,
         )
         with context.begin_transaction():
             context.run_migrations()

@@ -1,7 +1,8 @@
 """Workflow 仓储层：持久化 workflow、nodes、edges。"""
+
 from __future__ import annotations
 
-from sqlalchemy import delete, insert, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,28 +14,10 @@ logger = get_logger("repo.workflow")
 
 
 class WorkflowRepository:
-    _schema_checked = False
-
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def _ensure_schema(self) -> None:
-        if WorkflowRepository._schema_checked:
-            return
-        await self._session.execute(text("ALTER TABLE workflows ALTER COLUMN id TYPE VARCHAR(64)"))
-        await self._session.execute(text("ALTER TABLE workflow_nodes ALTER COLUMN id TYPE VARCHAR(64)"))
-        await self._session.execute(text("ALTER TABLE workflow_nodes ALTER COLUMN workflow_id TYPE VARCHAR(64)"))
-        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN id TYPE VARCHAR(64)"))
-        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN workflow_id TYPE VARCHAR(64)"))
-        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN source_node_id TYPE VARCHAR(64)"))
-        await self._session.execute(text("ALTER TABLE workflow_edges ALTER COLUMN target_node_id TYPE VARCHAR(64)"))
-        await self._session.execute(
-            text("ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb")
-        )
-        WorkflowRepository._schema_checked = True
-
     async def list(self, tenant_id: str | None = None) -> list[Workflow]:
-        await self._ensure_schema()
         stmt = (
             select(Workflow)
             .options(selectinload(Workflow.nodes), selectinload(Workflow.edges))
@@ -46,7 +29,6 @@ class WorkflowRepository:
         return list(result.scalars().all())
 
     async def get(self, workflow_id: str, tenant_id: str | None = None) -> Workflow | None:
-        await self._ensure_schema()
         stmt = select(Workflow).where(Workflow.id == workflow_id)
         if tenant_id:
             stmt = stmt.where(Workflow.tenant_id == tenant_id)
@@ -74,7 +56,6 @@ class WorkflowRepository:
         return True
 
     async def upsert_definition(self, workflow: dict, tenant_id: str | None = None) -> Workflow:
-        await self._ensure_schema()
         existing = await self.get(workflow["id"])
         if existing:
             existing.name = workflow.get("name", existing.name)
@@ -100,7 +81,12 @@ class WorkflowRepository:
 
         await self._session.flush()
         await self._replace_nodes_and_edges(workflow)
-        logger.info("Workflow upserted: id=%s nodes=%d edges=%d", workflow["id"], len(workflow.get("nodes", [])), len(workflow.get("edges", [])))
+        logger.info(
+            "Workflow upserted: id=%s nodes=%d edges=%d",
+            workflow["id"],
+            len(workflow.get("nodes", [])),
+            len(workflow.get("edges", [])),
+        )
         return row
 
     async def _replace_nodes_and_edges(self, workflow: dict) -> None:
@@ -138,13 +124,17 @@ class WorkflowRepository:
                 raise ValueError(
                     f"Invalid workflow edge {edge.get('id')}: source={src} or target={tgt} is not in workflow nodes"
                 )
-            stmt = pg_insert(WorkflowEdge).values(
-                id=edge["id"],
-                workflow_id=workflow_id,
-                source_node_id=src,
-                target_node_id=tgt,
-                source_handle=edge.get("sourceHandle"),
-                target_handle=edge.get("targetHandle"),
-            ).on_conflict_do_nothing(index_elements=["id"])
+            stmt = (
+                pg_insert(WorkflowEdge)
+                .values(
+                    id=edge["id"],
+                    workflow_id=workflow_id,
+                    source_node_id=src,
+                    target_node_id=tgt,
+                    source_handle=edge.get("sourceHandle"),
+                    target_handle=edge.get("targetHandle"),
+                )
+                .on_conflict_do_nothing(index_elements=["id"])
+            )
             await self._session.execute(stmt)
         await self._session.flush()

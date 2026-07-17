@@ -47,6 +47,7 @@ async def resolve_workflow_copilot_session(
         workspace_id=workspace_id,
         conversation_id=conversation_id,
         title="工作流助手",
+        create_new_on_missing_id=True,
     )
 
     await agent_session.repository.add_message(

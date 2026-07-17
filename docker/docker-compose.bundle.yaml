@@ -30,7 +30,7 @@ services:
     image: qianzhi-backend:v1
     container_name: qianzhi-migrations
     working_dir: /app
-    command: ["python", "-m", "alembic", "upgrade", "head"]
+    command: ["sh", "-c", "python -m alembic upgrade head && python -m alembic check"]
     depends_on:
       db:
         condition: service_healthy

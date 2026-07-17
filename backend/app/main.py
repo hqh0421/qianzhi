@@ -11,9 +11,22 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1 import (
+    agent,
+    agent_registry,
+    agent_session,
+    conversation,
+    file,
+    identity,
+    knowledge,
+    model,
+    workflow,
+    workflow_checkpoint,
+    workflow_generate_stream,
+    workflow_stream,
+)
 from app.config import settings
 from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
-from app.api.v1 import agent, agent_registry, agent_session, conversation, file, identity, knowledge, model, workflow, workflow_checkpoint, workflow_generate_stream, workflow_stream
 from app.services.object_storage_service import ObjectStorageService
 
 logger = get_logger("main")
@@ -25,11 +38,14 @@ async def lifespan(app: FastAPI):
     configure_stdio_utf8()
     setup_logging(level="DEBUG" if settings.debug else "INFO")
     logger.info("=== Qianzhi API starting === env=%s debug=%s", settings.app_env, settings.debug)
-    logger.info("Database: %s", settings.database_url.split("@")[-1] if "@" in settings.database_url else settings.database_url)
+    logger.info(
+        "Database: %s", settings.database_url.split("@")[-1] if "@" in settings.database_url else settings.database_url
+    )
     logger.info("Redis: %s", settings.redis_url)
 
     # 初始化 Session Factory（对标 Dify：启动时 configure 一次）
     from app.db.session_factory import session_factory
+
     session_factory.configure()
     logger.info("Session factory initialized")
 
@@ -47,6 +63,7 @@ async def lifespan(app: FastAPI):
             logger.warning("MinIO connect attempt %d/3 failed: %s", attempt, str(e)[:120])
             if attempt < 3:
                 import asyncio
+
                 await asyncio.sleep(2)
             else:
                 logger.error("MinIO not available after 3 attempts, file upload will fail")

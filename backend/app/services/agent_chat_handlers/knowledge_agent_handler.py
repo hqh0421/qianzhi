@@ -48,6 +48,7 @@ async def handle_knowledge_agent_chat(
         workspace_id=branch.workspace_id,
         conversation_id=request.conversation_id,
         title="知识库助手",
+        create_new_on_missing_id=True,
     )
     started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
     attachment_summary = summarize_attachments(request.attachments)

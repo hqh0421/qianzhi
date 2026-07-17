@@ -1,25 +1,19 @@
 from __future__ import annotations
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dynamic_tool import DynamicTool
 
 
 class DynamicToolRepository:
-    _schema_checked = False
-
     def __init__(self, session: AsyncSession):
         self._session = session
 
-    async def _ensure_schema(self) -> None:
-        if DynamicToolRepository._schema_checked:
-            return
-        await self._session.execute(text("ALTER TABLE dynamic_tools ALTER COLUMN id TYPE VARCHAR(64)"))
-        DynamicToolRepository._schema_checked = True
-
     async def list(self, workspace_id: str, enabled_only: bool = False) -> list[DynamicTool]:
-        stmt = select(DynamicTool).where(DynamicTool.workspace_id == workspace_id).order_by(DynamicTool.updated_at.desc())
+        stmt = (
+            select(DynamicTool).where(DynamicTool.workspace_id == workspace_id).order_by(DynamicTool.updated_at.desc())
+        )
         if enabled_only:
             stmt = stmt.where(DynamicTool.enabled.is_(True))
         result = await self._session.execute(stmt)
@@ -35,7 +29,6 @@ class DynamicToolRepository:
         return result.scalars().first()
 
     async def upsert(self, payload: dict) -> DynamicTool:
-        await self._ensure_schema()
         workspace_id = str(payload["workspace_id"])
         existing = await self.get_by_name(str(payload["name"]), workspace_id)
         if existing:

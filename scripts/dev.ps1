@@ -45,6 +45,12 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "  Database migration failed; backend was not started." -ForegroundColor Red
     exit 1
 }
+uv run python -m alembic check
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  ORM models changed without a matching migration." -ForegroundColor Red
+    Write-Host "  Generate one with: uv run python -m alembic revision --autogenerate -m 'describe_change'" -ForegroundColor Yellow
+    exit 1
+}
 Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
 
 Write-Host "[2/4] Starting backend (FastAPI + uvicorn --reload)..."

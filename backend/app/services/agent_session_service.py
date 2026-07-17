@@ -38,6 +38,7 @@ async def resolve_agent_session(
     workspace_id: str | None,
     conversation_id: str | None,
     title: str | None = None,
+    create_new_on_missing_id: bool = False,
 ) -> AgentSessionContext:
     """Resolve a branch-aware session row for agent requests."""
 
@@ -50,10 +51,10 @@ async def resolve_agent_session(
         raise ValueError("缺少工作区上下文")
     repository = ConversationRepository(session)
 
-    conversation = (
-        await repository.get(conversation_id, branch.workspace_id)
-        if conversation_id
-        else await repository.get_or_create_default(
+    if conversation_id:
+        conversation = await repository.get(conversation_id, branch.workspace_id)
+    elif create_new_on_missing_id:
+        conversation = await repository.create(
             surface=branch.surface,
             scope_type=branch.scope_type,
             scope_id=branch.scope_id or "",
@@ -61,7 +62,15 @@ async def resolve_agent_session(
             workspace_id=branch.workspace_id,
             title=title or _default_title(branch.surface),
         )
-    )
+    else:
+        conversation = await repository.get_or_create_default(
+            surface=branch.surface,
+            scope_type=branch.scope_type,
+            scope_id=branch.scope_id or "",
+            workflow_id=branch.workflow_id,
+            workspace_id=branch.workspace_id,
+            title=title or _default_title(branch.surface),
+        )
     if not conversation:
         raise ValueError("会话不存在")
     if (
