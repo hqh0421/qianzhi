@@ -416,8 +416,15 @@ async def list_audit_logs(workspace_id: str, limit: int = 50, user: User = Depen
 @router.get("/workspaces/{workspace_id}/members")
 async def list_members(workspace_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     await identity_service.require_member(session, user.id, workspace_id)
-    rows = (await session.execute(select(User, WorkspaceMember.role).join(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id))).all()
-    return {"members": [{**identity_service.user_response(member), "role": role} for member, role in rows]}
+    rows = (await session.execute(select(User, WorkspaceMember).join(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id))).all()
+    # `id` remains the user ID for display and compatibility; mutations must use
+    # the workspace-membership ID because a user can belong to many workspaces.
+    return {
+        "members": [
+            {**identity_service.user_response(member), "membershipId": membership.id, "role": membership.role}
+            for member, membership in rows
+        ]
+    }
 
 
 @router.post("/workspaces/{workspace_id}/members", status_code=201, dependencies=[Depends(require_csrf_token)])
@@ -445,12 +452,16 @@ async def add_member(workspace_id: str, body: AddWorkspaceMemberRequest, user: U
 
 @router.patch("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf_token)])
 async def update_member(workspace_id: str, member_id: str, body: UpdateWorkspaceMemberRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
-    member = await session.get(WorkspaceMember, member_id)
+    actor = await identity_service.require_member(session, user.id, workspace_id, "admin")
+    member = await session.scalar(select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.id == member_id))
     if not member or member.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="成员不存在")
     if member.role == "owner":
         raise HTTPException(status_code=403, detail="不能修改工作区所有者")
+    if member.user_id == user.id:
+        raise HTTPException(status_code=403, detail="管理员不能变更自己的角色")
+    if actor.role == "admin" and member.role == "admin":
+        raise HTTPException(status_code=403, detail="管理员不能变更其他管理员的角色")
     old_role = member.role
     member.role = body.role
     await identity_service.append_audit_log(
@@ -466,9 +477,28 @@ async def update_member(workspace_id: str, member_id: str, body: UpdateWorkspace
     return {"id": member.id, "role": member.role}
 
 
+@router.delete("/workspaces/{workspace_id}/leave", status_code=204, dependencies=[Depends(require_csrf_token)])
+async def leave_workspace(workspace_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    """Let a non-owner leave a workspace without affecting other workspaces."""
+    membership = await identity_service.require_member(session, user.id, workspace_id)
+    if membership.role == "owner":
+        raise HTTPException(status_code=403, detail="工作区所有者不能退出；请先转移所有权")
+    await session.delete(membership)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.member.left",
+        resource_type="workspace_member",
+        resource_id=membership.id,
+        metadata={"targetUserId": user.id},
+    )
+    await session.commit()
+
+
 @router.delete("/workspaces/{workspace_id}/members/{member_id}", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def remove_member(workspace_id: str, member_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
+    await identity_service.require_member(session, user.id, workspace_id, "owner")
     member = await session.get(WorkspaceMember, member_id)
     if not member or member.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="成员不存在")
@@ -564,6 +594,42 @@ async def accept_invitation(body: AcceptInvitationRequest, user: User = Depends(
         metadata={"role": invitation.role},
     )
     await session.commit()
+
+
+@router.post("/workspaces/{workspace_id}/invitations/{invitation_id}/resend", dependencies=[Depends(require_csrf_token)])
+async def resend_invitation(
+    workspace_id: str,
+    invitation_id: str,
+    tasks: BackgroundTasks,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Rotate an unaccepted invitation token so administrators can safely resend its link."""
+    await identity_service.require_member(session, user.id, workspace_id, "admin")
+    invitation = await session.get(WorkspaceInvitation, invitation_id)
+    if not invitation or invitation.workspace_id != workspace_id:
+        raise HTTPException(status_code=404, detail="邀请不存在")
+    if invitation.accepted_at or invitation.revoked_at:
+        raise HTTPException(status_code=400, detail="只能重新发送等待接受的邀请")
+
+    from datetime import timedelta
+
+    token = secrets.token_urlsafe(48)
+    invitation.token_hash = hashlib.sha256(token.encode()).hexdigest()
+    invitation.expires_at = datetime.now(UTC) + timedelta(days=settings.auth_invitation_days)
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="workspace.invitation.resent",
+        resource_type="workspace_invitation",
+        resource_id=invitation.id,
+        metadata={"email": invitation.email, "role": invitation.role},
+    )
+    await session.commit()
+    workspace = await session.get(Workspace, workspace_id)
+    tasks.add_task(identity_service.send_workspace_invitation_email, invitation.email, workspace.name if workspace else "千智启源工作区", token)
+    return {"id": invitation.id, "token": token, "email": invitation.email, "role": invitation.role, "expiresAt": invitation.expires_at}
 
 
 @router.delete("/workspaces/{workspace_id}/invitations/{invitation_id}", status_code=204, dependencies=[Depends(require_csrf_token)])

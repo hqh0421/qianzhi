@@ -2,14 +2,14 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Building2, ChevronDown, Copy, Mail, MoreHorizontal, Plus, ShieldCheck, Users } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Copy, Mail, MoreHorizontal, Plus, ShieldCheck, Users, X } from 'lucide-react'
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api'
 import './workspace.css'
 import './workspace-ratio.css'
 import './actions.css'
 
 type Workspace = { id: string; name: string; role: string }
-type Member = { id: string; name: string; email: string; role: string }
+type Member = { id: string; membershipId: string; name: string; email: string; role: string }
 type Invitation = { id: string; email: string; role: string; expiresAt: string; acceptedAt?: string; revokedAt?: string }
 type Capabilities = { role: string; capabilities: Record<string, boolean> }
 type AuditLog = {
@@ -20,6 +20,13 @@ type AuditLog = {
   resource_id?: string | null
   metadata?: Record<string, unknown>
   created_at: string
+}
+type CurrentUser = { id: string; name: string; email: string }
+type Confirmation = {
+  title: string
+  description: string
+  confirmLabel: string
+  onConfirm: () => Promise<void>
 }
 
 const roles: Record<string, string> = { owner: '所有者', admin: '管理员', editor: '编辑者', member: '成员', viewer: '观察者' }
@@ -44,9 +51,14 @@ export default function WorkspaceSettingsPage() {
   const [section, setSection] = useState<'members' | 'security'>('members')
   const [notice, setNotice] = useState('')
   const [token, setToken] = useState('')
+  const [invitationUrl, setInvitationUrl] = useState('')
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const current = useMemo(() => workspaces.find(workspace => workspace.id === workspaceId), [workspaces, workspaceId])
   const canManageMembers = Boolean(capabilities['workspace.member.manage'])
   const canTransferOwner = Boolean(capabilities['workspace.owner.transfer'])
+  const canRemoveMembers = current?.role === 'owner'
   const canReadAudit = Boolean(capabilities['audit.read'])
 
   const load = async (id = localStorage.getItem('qianzhi_workspace_id') || '') => {
@@ -56,12 +68,14 @@ export default function WorkspaceSettingsPage() {
     setWorkspaceId(selected)
     if (!selected) return
 
-    const [memberReply, capabilityReply] = await Promise.all([
+    const [memberReply, capabilityReply, me] = await Promise.all([
       apiGet<{ members: Member[] }>(`/auth/workspaces/${selected}/members`),
       apiGet<Capabilities>(`/auth/workspaces/${selected}/capabilities`),
+      apiGet<CurrentUser>('/auth/me'),
     ])
     setMembers(memberReply.members)
     setCapabilities(capabilityReply.capabilities || {})
+    setCurrentUser(me)
 
     if (capabilityReply.capabilities?.['workspace.member.manage']) {
       const invitationReply = await apiGet<{ invitations: Invitation[] }>(`/auth/workspaces/${selected}/invitations`)
@@ -96,16 +110,67 @@ export default function WorkspaceSettingsPage() {
       role: form.get('role'),
     })
     setToken(reply.token)
-    setNotice('邀请已创建，系统会尝试发送邮件；也可复制令牌安全发送。')
+    setInvitationUrl(`${window.location.origin}/invitations/accept?token=${encodeURIComponent(reply.token)}`)
+    setNotice('邀请已创建。请将下方接受链接发给受邀邮箱；对方登录后即可接受。')
     formElement.reset()
     await load(workspaceId)
   }
 
-  const transfer = async (member: Member) => {
-    if (!confirm(`确认将所有权转移给 ${member.name}？你将降为管理员。`)) return
-    await apiPost(`/auth/workspaces/${workspaceId}/members/${member.id}/transfer-owner`)
-    setNotice(`已将所有权转移给 ${member.name}`)
+  const resendInvitation = async (invitation: Invitation) => {
+    const reply = await apiPost<{ token: string }>(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}/resend`)
+    setToken(reply.token)
+    setInvitationUrl(`${window.location.origin}/invitations/accept?token=${encodeURIComponent(reply.token)}`)
+    setNotice(`已生成 ${invitation.email} 的新邀请链接，旧链接已失效。`)
     await load(workspaceId)
+  }
+
+  const transfer = async (member: Member) => {
+    setConfirmation({
+      title: '移交工作区所有权',
+      description: `将所有权移交给 ${member.name} 后，你会降为管理员，且不能直接撤回此操作。`,
+      confirmLabel: '确认移交',
+      onConfirm: async () => {
+        await apiPost(`/auth/workspaces/${workspaceId}/members/${member.membershipId}/transfer-owner`)
+        setNotice(`已将所有权转移给 ${member.name}`)
+        await load(workspaceId)
+      },
+    })
+  }
+
+  const changeMemberRole = async (member: Member, role: string) => {
+    try {
+      await apiPatch(`/auth/workspaces/${workspaceId}/members/${member.membershipId}`, { role })
+      setNotice(`已将 ${member.name} 的角色更新为${roles[role] || role}。`)
+      await load(workspaceId)
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : '角色更新失败，请稍后重试。')
+    }
+  }
+
+  const leaveWorkspace = async () => {
+    setConfirmation({
+      title: '退出工作区',
+      description: '退出后将无法访问其中的资源，除非管理员再次邀请你加入。',
+      confirmLabel: '确认退出',
+      onConfirm: async () => {
+        await apiDelete(`/auth/workspaces/${workspaceId}/leave`)
+        localStorage.removeItem('qianzhi_workspace_id')
+        router.replace('/')
+      },
+    })
+  }
+
+  const executeConfirmation = async () => {
+    if (!confirmation) return
+    setConfirming(true)
+    try {
+      await confirmation.onConfirm()
+      setConfirmation(null)
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : '操作失败，请稍后重试。')
+    } finally {
+      setConfirming(false)
+    }
   }
 
   return (
@@ -146,6 +211,7 @@ export default function WorkspaceSettingsPage() {
               <p>你在此工作区的角色：<b>{roles[current?.role || 'member']}</b></p>
             </div>
             <div className="memberCount"><Users size={18} /><b>{members.length}</b><span>位成员</span></div>
+            {current?.role !== 'owner' && <button className="leaveWorkspaceButton" onClick={() => void leaveWorkspace()}>退出工作区</button>}
           </div>
 
           {section === 'members' && canManageMembers && (
@@ -165,7 +231,7 @@ export default function WorkspaceSettingsPage() {
                   </select>
                   <button><Plus size={16} />创建邀请</button>
                 </form>
-                {token && <div className="tokenBox"><code>{token}</code><button type="button" onClick={() => navigator.clipboard.writeText(token)}><Copy size={16} /></button></div>}
+                {token && <div className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
               </section>
 
               <section className="settingsCard">
@@ -173,13 +239,13 @@ export default function WorkspaceSettingsPage() {
                   <div><h2>待处理邀请</h2><p>{invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length} 个待接受</p></div>
                   <MoreHorizontal size={20} />
                 </div>
-                <div className="inviteList">
-                  {invitations.length === 0 && <p className="emptyHint">暂无邀请。</p>}
-                  {invitations.map(invitation => (
+            <div className="inviteList pendingInviteList">
+                  {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length === 0 && <p className="emptyHint">暂无待处理邀请。</p>}
+                  {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).map(invitation => (
                     <div className="inviteRow" key={invitation.id}>
                       <div className="emailAvatar">{invitation.email[0].toUpperCase()}</div>
-                      <div><b>{invitation.email}</b><span>{roles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
-                      {!invitation.acceptedAt && !invitation.revokedAt && <button className="textDanger" onClick={async () => { await apiDelete(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}`); load(workspaceId) }}>撤销</button>}
+                      <div className="inviteIdentity"><b title={invitation.email}>{invitation.email}</b><span>{roles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
+                      {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}`); await load(workspaceId) } })}>撤销</button></div>}
                     </div>
                   ))}
                 </div>
@@ -199,10 +265,10 @@ export default function WorkspaceSettingsPage() {
                   <div className="memberIdentity"><div className="emailAvatar">{member.name[0].toUpperCase()}</div><div><b>{member.name}</b><span>{member.email}</span></div></div>
                   <select
                     value={member.role}
-                    disabled={!canManageMembers || member.role === 'owner'}
-                    onChange={async event => { await apiPatch(`/auth/workspaces/${workspaceId}/members/${member.id}`, { role: event.target.value }); load(workspaceId) }}
+                    disabled={!canManageMembers || member.role === 'owner' || (current?.role === 'admin' && (member.id === currentUser?.id || member.role === 'admin'))}
+                    onChange={event => void changeMemberRole(member, event.target.value)}
                   >
-                    <option value="owner">所有者</option>
+                    {member.role === 'owner' && <option value="owner">所有者</option>}
                     <option value="admin">管理员</option>
                     <option value="editor">编辑者</option>
                     <option value="member">成员</option>
@@ -211,7 +277,7 @@ export default function WorkspaceSettingsPage() {
                   {member.role === 'owner' ? <span className="ownerNote">工作区所有者</span> : (
                     <div className="memberActions">
                       {canTransferOwner && <button className="textLink" onClick={() => transfer(member)}>转移所有权</button>}
-                      {canManageMembers && <button className="textDanger" onClick={async () => { await apiDelete(`/auth/workspaces/${workspaceId}/members/${member.id}`); load(workspaceId) }}>移除</button>}
+                      {canRemoveMembers && <button className="textDanger" onClick={() => setConfirmation({ title: '移除成员', description: `移除 ${member.name} 后，对方将立即失去此工作区的访问权限。`, confirmLabel: '确认移除', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/members/${member.membershipId}`); await load(workspaceId) } })}>移除</button>}
                     </div>
                   )}
                 </div>
@@ -238,6 +304,20 @@ export default function WorkspaceSettingsPage() {
           )}
         </section>
       </div>
+      {confirmation && (
+        <div className="workspaceModalOverlay" role="presentation" onMouseDown={() => !confirming && setConfirmation(null)}>
+          <section className="workspaceConfirmModal" role="dialog" aria-modal="true" aria-labelledby="workspace-confirm-title" onMouseDown={event => event.stopPropagation()}>
+            <button className="workspaceModalClose" aria-label="关闭" disabled={confirming} onClick={() => setConfirmation(null)}><X size={18} /></button>
+            <div className="workspaceModalIcon"><AlertTriangle size={20} /></div>
+            <h2 id="workspace-confirm-title">{confirmation.title}</h2>
+            <p>{confirmation.description}</p>
+            <div className="workspaceModalActions">
+              <button className="workspaceModalCancel" disabled={confirming} onClick={() => setConfirmation(null)}>取消</button>
+              <button className="workspaceModalConfirm" disabled={confirming} onClick={() => void executeConfirmation()}>{confirming ? '处理中…' : confirmation.confirmLabel}</button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   )
 }
