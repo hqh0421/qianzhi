@@ -6,7 +6,6 @@ from typing import Any
 
 from app.schemas.agent_runtime import AgentRuntimeToolConfig
 
-
 DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "workflow",
     "knowledge",
@@ -14,14 +13,22 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "web_fetch",
     "file_read",
     "file_get_content",
+    "file_fetch",
     "file_write",
     "file_append",
+    "file_compress",
+    "file_decompress",
+    "file_manage_sharing",
     "file_list",
     "file_rename",
     "file_delete",
     "file_move",
     "file_create_folder",
     "file_patch",
+    "browser_use_run_task",
+    "browser_use_extract",
+    "browser_use_screenshot",
+    "load_user_skill",
     "search_tools",
     "load_tool_detail",
 )
@@ -48,8 +55,8 @@ def build_default_super_agent_system_prompt() -> str:
 2. 当任务涉及工作流编辑、查询、生成、修复时，优先委派 `workflow` 子智能体。
 3. 当任务涉及知识检索、总结、引用资料时，优先委派 `knowledge` 子智能体。
 4. 当任务涉及文件操作（读取、创建、修改、重命名、删除、移动、列表、补丁编辑）时，直接调用对应的文件工具。
-5. 当前默认直接拿到白名单工具，包括 `web_search` / `web_fetch`，文件工具（`file_read` / `file_get_content` / `file_write` / `file_append` / `file_list` / `file_rename` / `file_delete` / `file_move` / `file_create_folder` / `file_patch`），以及 `search_tools` / `load_tool_detail`。
-6. 如果需要更多延迟加载工具（如 `file_compress` / `file_decompress` / `file_manage_sharing` / `browser_use_*`），先调用 `search_tools` 看摘要，再用 `load_tool_detail` 加载目标工具 schema。
+5. 当前默认直接拿到常用白名单工具，包括 `web_search` / `web_fetch`、常用文件工具，以及 `search_tools` / `load_tool_detail`。
+6. 如果需要 Skill、MCP、工作区动态工具或其他延迟加载工具（如 `load_user_skill` / `file_compress` / `file_decompress` / `file_manage_sharing` / `browser_use_*`），先调用 `search_tools` 查找，再用 `load_tool_detail` 加载目标工具 schema。
 7. 实时信息检索优先使用 `web_search` 找候选来源，再对 1-3 个高质量 URL 调用 `web_fetch` 读取正文；不要只依赖搜索摘要回答重要事实问题。
 8. 不要默认给 `web_search` 固定 `max_results`；除非用户明确要求少量结果，否则让工具按查询类型自动召回、重排和控制返回规模。
 9. 涉及今天、最新、实时、价格、行情、新闻、政策、版本的问题，必须把时间作为高置信度因子：优先选择日期最新且来源可信的结果；如果最新结果不足，要明确说明时效限制，不要用旧数据冒充今日数据。

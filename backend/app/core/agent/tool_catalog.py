@@ -21,6 +21,15 @@ def is_deferred_for_main_agent(tool: AgentToolDefinition) -> bool:
         return False
     if params.get("dynamic"):
         return True
+    if tool.name in {
+        "file_compress",
+        "file_decompress",
+        "file_manage_sharing",
+        "browser_use_run_task",
+        "browser_use_extract",
+        "browser_use_screenshot",
+    }:
+        return True
     if (tool.category or "").lower() == "mcp":
         return True
     if (tool.service or "").lower() == "mcp":

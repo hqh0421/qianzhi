@@ -30,6 +30,7 @@ from app.core.agent.subagent import (
     _latest_workflow_preview,
     run_subagent,
 )
+from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.core.model.openai_provider import create_provider
@@ -415,7 +416,15 @@ class AgentRuntime:
         subagent_registry = create_default_subagent_registry()
         requested_tool_names = _resolve_requested_tool_names(request)
         if requested_tool_names:
-            registry = registry.filtered(requested_tool_names | DISCOVERY_TOOL_NAMES)
+            allowed_tool_names = requested_tool_names | DISCOVERY_TOOL_NAMES
+            if requested_tool_names & DISCOVERY_TOOL_NAMES:
+                # Discovery must see deferred workspace tools. Their names can be
+                # generated at runtime (for example MCP tools), so they cannot all
+                # be enumerated in a static super-agent profile.
+                allowed_tool_names.update(
+                    tool.name for tool in registry.list() if is_deferred_for_main_agent(tool)
+                )
+            registry = registry.filtered(allowed_tool_names)
         # 收集所有子智能体内部使用的工具名（主智能体不直接暴露）
         subagent_internal_tools: set[str] = set()
         for agent in subagent_registry.list():

@@ -31,6 +31,7 @@
 | 文档 | 说明 |
 | :--- | :--- |
 | [`doc/prd/v1/README.md`](prd/v1/README.md) | 千智 V1 产品规划总览 — 定位、模块、版本边界与里程碑 |
+| [`doc/prd/v2/README.md`](prd/v2/README.md) | 千智 V2 产品规划总览 — 生产稳定性、企业治理与交付边界 |
 | [`doc/prd/v1.md`](prd/v1.md) | V1 产品文档兼容入口 |
 | [`doc/prd/USER_MANAGEMENT.md`](prd/USER_MANAGEMENT.md) | 用户管理产品方案 — 当前 ToC 基线、上线门禁与 ToB 企业路线 |
 
@@ -46,6 +47,13 @@ V1 分模块 PRD：
 | 模型与配置 | [`06-model-configuration.md`](prd/v1/06-model-configuration.md) |
 | 插件与集成 | [`07-plugins-integrations.md`](prd/v1/07-plugins-integrations.md) |
 | 运行与治理 | [`08-operations-governance.md`](prd/v1/08-operations-governance.md) |
+
+V2 生产化专项：
+
+| 模块 | 文档 |
+| :--- | :--- |
+| 工作流生产化 | [`03-workflow-production.md`](prd/v2/03-workflow-production.md) |
+| 生产运行与治理 | [`08-production-governance.md`](prd/v2/08-production-governance.md) |
 
 ### 技术文档（按功能模块）
 
