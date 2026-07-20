@@ -24,8 +24,6 @@ import {
   Wrench
 } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvas'
-import type { Agent, AgentId, AgentRun } from '@/lib/agents'
-import { agents } from '@/lib/agents'
 import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
@@ -52,10 +50,6 @@ const TerminalPanel = dynamic(
   () => import('@/components/workspace/terminal-panel').then(module => module.TerminalPanel),
   { ssr: false },
 )
-const AgentsModule = dynamic(
-  () => import('@/components/workspace/agents-module').then(module => module.AgentsModule),
-  { ssr: false },
-)
 const LogsModule = dynamic(
   () => import('@/components/workspace/logs-module').then(module => module.LogsModule),
   { ssr: false },
@@ -77,13 +71,7 @@ const CanvasToolbar = dynamic(
   { ssr: false },
 )
 
-type WorkspaceModule = 'workflow' | 'agents' | 'logs' | 'chat'
-
-const initialAgentInput = {
-  goal: agents[0].example,
-  context: '',
-  tone: agents[0].fields.toneOptions[0]
-}
+type WorkspaceModule = 'workflow' | 'logs' | 'chat'
 
 type PendingWorkflowPreview = {
   previewId: string
@@ -341,15 +329,6 @@ export default function HomePage() {
   const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
   const [isApplyingWorkflowPreview, setIsApplyingWorkflowPreview] = useState(false)
 
-  // ── Agent state ──
-  const [selectedAgentId, setSelectedAgentId] = useState<AgentId>(agents[0].id)
-  const [goal, setGoal] = useState(initialAgentInput.goal)
-  const [context, setContext] = useState(initialAgentInput.context)
-  const [tone, setTone] = useState(initialAgentInput.tone)
-  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([])
-  const [isRunningAgent, setIsRunningAgent] = useState(false)
-  const [agentError, setAgentError] = useState('')
-
   // ── Undo/Redo ──
   const undoStack = useUndoRedoStore((s) => s.undoStack)
   const redoStack = useUndoRedoStore((s) => s.redoStack)
@@ -392,19 +371,14 @@ export default function HomePage() {
   // ── 节点复制粘贴剪贴板 ──
   const clipboardRef = useRef<Array<{ blockType: string; name: string; subBlockValues: Record<string, unknown> }>>([])
 
-  const selectedAgent = useMemo(
-    () => agents.find((a) => a.id === selectedAgentId) ?? agents[0],
-    [selectedAgentId]
-  )
-
   useEffect(() => { void loadWorkflows() }, [])
 
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
     const saved = localStorage.getItem('qianzhi_activeModule')
-    if (saved === 'workflow' || saved === 'agents' || saved === 'logs' || saved === 'chat') {
+    if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
       setActiveModule(saved)
-    } else if (saved === 'integrations') {
+    } else if (saved === 'agents' || saved === 'integrations') {
       localStorage.setItem('qianzhi_activeModule', 'chat')
     }
     setHydrated(true)
@@ -1197,25 +1171,6 @@ export default function HomePage() {
     } catch { /* 删除失败不阻断 UI */ }
   }
 
-  // ── Agent actions ──
-  function selectAgent(agent: Agent) {
-    setSelectedAgentId(agent.id); setGoal(agent.example); setContext('')
-    setTone(agent.fields.toneOptions[0]); setAgentError('')
-  }
-
-  async function runAgent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setIsRunningAgent(true); setAgentError('')
-    try {
-      const data = await apiPost<{ run?: AgentRun; error?: string }>(
-        `/agents/${selectedAgent.id}/run`,
-        { input: { goal, context, tone } },
-      )
-      if (!data.run) throw new Error(data.error || '运行失败')
-      setAgentRuns((c) => [data.run!, ...c].slice(0, 8))
-    } catch (e) { setAgentError(e instanceof Error ? e.message : '运行失败') }
-    finally { setIsRunningAgent(false) }
-  }
-
   // ── Render ──
   const selectedStep = workflowRun?.steps.find((step) => step.nodeId === selectedNodeId) ?? null
 
@@ -1240,7 +1195,7 @@ export default function HomePage() {
         <nav className="sidebarNav">
           <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><MessageSquare size={17} /><span>新对话</span></button>
           <button className={activeModule === 'workflow' ? 'active' : ''} onClick={() => setActiveModule('workflow')} title="工作流" type="button"><Home size={17} /><span>工作流</span></button>
-          <button className={activeModule === 'agents' ? 'active' : ''} onClick={() => setActiveModule('agents')} title="智能体" type="button"><Bot size={17} /><span>智能体</span></button>
+          <Link href="/agents" title="智能体"><Bot size={17} /><span>智能体</span></Link>
           <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
         </nav>
 
@@ -1396,16 +1351,7 @@ export default function HomePage() {
         </div>
       )}
 
-      {activeModule === 'agents' && (
-        <AgentsModule
-          selectedAgent={selectedAgent} tone={tone} goal={goal} context={context}
-          agentRuns={agentRuns} agentError={agentError} isRunningAgent={isRunningAgent}
-          onSelectAgent={selectAgent} onToneChange={setTone} onGoalChange={setGoal}
-          onContextChange={setContext} onRunAgent={runAgent}
-        />
-      )}
-
-      {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={agentRuns} />}
+      {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={[]} />}
       <ToastContainer />
     </main>
   )

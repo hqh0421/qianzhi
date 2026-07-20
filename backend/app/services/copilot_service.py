@@ -17,6 +17,7 @@ from app.core.agent.copilot_payload import (
     build_workflow_copilot_user_message,
 )
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.subagent import _collect_block_id_mapping
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
 from app.services import workflow_service
@@ -36,19 +37,20 @@ logger = get_logger("service.copilot")
 
 
 def _extract_workflow_preview(tool_calls) -> dict[str, Any] | None:
-    for call in tool_calls or []:
+    """Return the newest preview, including previews nested in sub-agent calls."""
+    for call in reversed(tool_calls or []):
         if isinstance(call, dict):
             result = call.get("result") or {}
         else:
             result = call.result or {}
         data = result.get("data") if isinstance(result, dict) else None
-        if isinstance(data, dict) and isinstance(data.get("workflowPreview"), dict):
-            return data["workflowPreview"]
         nested = data.get("toolCalls") if isinstance(data, dict) else None
         if isinstance(nested, list):
             preview = _extract_workflow_preview(nested)
             if preview:
                 return preview
+        if isinstance(data, dict) and isinstance(data.get("workflowPreview"), dict):
+            return data["workflowPreview"]
     return None
 
 
@@ -134,12 +136,21 @@ async def edit_workflow_with_copilot(
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         dry_run=request.dry_run,
+        initial_workflow_preview=base_workflow if request.dry_run else None,
     )
     workflow_diff = merge_workflow_diffs(collect_workflow_diffs(runtime_response.tool_calls))
     supervision = supervise_workflow_copilot_edit(request.prompt, runtime_response.tool_calls, workflow_diff)
 
     retry_supervision = None
     if supervision["errors"] and supervision.get("shouldRetry"):
+        retry_preview = _extract_workflow_preview(runtime_response.tool_calls) if request.dry_run else None
+        retry_mapping: dict[str, str] = {}
+        for call in runtime_response.tool_calls or []:
+            result = call.result if hasattr(call, "result") else call.get("result", {})
+            data = result.get("data") if isinstance(result, dict) else None
+            nested = data.get("toolCalls") if isinstance(data, dict) else None
+            if isinstance(nested, list):
+                retry_mapping.update(_collect_block_id_mapping(nested))
         retry_message = build_supervised_retry_message(user_message, supervision["errors"])
         logger.warning(
             "Workflow copilot supervision retry: workflow=%s conversation=%s errors=%s",
@@ -159,6 +170,8 @@ async def edit_workflow_with_copilot(
             progress_callback=progress_callback,
             abort_signal=abort_signal,
             dry_run=request.dry_run,
+            initial_workflow_preview=retry_preview or (base_workflow if request.dry_run else None),
+            initial_block_id_mapping=retry_mapping,
         )
         workflow_diff = merge_workflow_diffs(collect_workflow_diffs(runtime_response.tool_calls))
         retry_supervision = supervise_workflow_copilot_edit(request.prompt, runtime_response.tool_calls, workflow_diff)

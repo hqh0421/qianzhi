@@ -24,6 +24,8 @@ async def run_workflow_copilot_runtime(
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
     dry_run: bool = False,
+    initial_workflow_preview: dict[str, Any] | None = None,
+    initial_block_id_mapping: dict[str, str] | None = None,
 ):
     """Execute the generic AgentRuntime for a workflow-copilot turn."""
 
@@ -45,5 +47,7 @@ async def run_workflow_copilot_runtime(
         session=session,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
+        initial_workflow_preview=initial_workflow_preview,
+        initial_block_id_mapping=initial_block_id_mapping,
     )
 

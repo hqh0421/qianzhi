@@ -90,7 +90,20 @@ class AgentToolRegistry:
                 filtered_registry.register(tool)
         return filtered_registry
 
-    async def execute(self, tool_name: str, payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
+    async def execute(
+        self,
+        tool_name: str,
+        payload: dict[str, Any],
+        session=None,
+        *,
+        runtime_context: dict[str, Any] | None = None,
+    ) -> AgentToolExecutionResult:
+        """Validate model-owned input, then append trusted request-scoped context.
+
+        ``runtime_context`` is intentionally added after Pydantic validation. It
+        lets an agent runtime carry state between tool calls without exposing
+        large or security-sensitive internal fields in the model tool schema.
+        """
         definition = self.get(tool_name)
         if not definition:
             supported = ", ".join(tool.name for tool in self.list())
@@ -123,7 +136,10 @@ class AgentToolRegistry:
                 errors=messages or [str(exc)],
             )
         try:
-            return await definition.executor(validated.model_dump(), session)
+            executor_payload = validated.model_dump()
+            if runtime_context:
+                executor_payload.update(runtime_context)
+            return await definition.executor(executor_payload, session)
         except Exception as exc:
             return AgentToolExecutionResult(
                 ok=False,

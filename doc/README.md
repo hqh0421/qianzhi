@@ -75,7 +75,7 @@ V1 分模块 PRD：
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
 | [`doc/progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md`](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 超级智能体附件问答优化 — 日志基线、主流对标、P0/P1/P2 开发与验收清单 |
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
-| [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流门禁对齐 — Sim 对齐、lint/DAG 校验 |
+| [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流生产级稳定性 — 并发、事务、权限、门禁、预览确认与回归基线 |
 | [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
 
 ### 参考调研

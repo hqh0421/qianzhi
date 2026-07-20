@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,12 +11,10 @@ from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.core.workflow.guardrails import validate_workflow_for_persistence
 from app.libs.logging import get_logger
 
-from .builders import _normalize_block_ids
+from .builders import _normalize_block_ids, _update_refs_in_dict
 from .engine import _apply_operations
 from .helpers import _load_workflow, _persist_workflow
-from .lint import _lint_workflow
 from .schemas import (
-    EditWorkflowInput,
     EditWorkflowOperation,
     _is_deferred_skipped,
 )
@@ -284,13 +283,50 @@ async def _edit_workflow_executor(
             data={"workflowId": workflow_id, "operations": 0, "nodeCount": len(nodes), "edgeCount": len(edges)},
         )
 
-    workflow = await _load_workflow(session, workflow_id, workspace_id)
+    current_workflow = payload.get("current_workflow")
+    if current_workflow is not None:
+        if not isinstance(current_workflow, dict):
+            raise ValueError("内部预览工作流格式无效")
+        current_workflow_id = current_workflow.get("id")
+        if current_workflow_id and current_workflow_id != workflow_id:
+            raise ValueError("内部预览工作流与目标 workflowId 不匹配")
+        workflow = copy.deepcopy(current_workflow)
+        logger.info(
+            "Using request-scoped workflow preview: workflow=%s nodes=%d edges=%d",
+            workflow_id,
+            len(workflow.get("nodes", [])),
+            len(workflow.get("edges", [])),
+        )
+    else:
+        workflow = await _load_workflow(session, workflow_id, workspace_id)
 
     # model_validator 已完成 coerce，这里直接校验每个 operation
     operations = [EditWorkflowOperation.model_validate(op) for op in operations_raw]
 
+    # Carry aliases resolved by earlier calls in this request. This is trusted
+    # runtime context and is never accepted from the model-facing tool schema.
+    known_id_mapping = payload.get("block_id_mapping") or {}
+    if not isinstance(known_id_mapping, dict):
+        raise ValueError("内部节点 ID 映射格式无效")
+    known_id_mapping = {
+        str(alias): str(node_id)
+        for alias, node_id in known_id_mapping.items()
+        if alias and node_id
+    }
+    if known_id_mapping:
+        for operation in operations:
+            if operation.block_id in known_id_mapping:
+                operation.block_id = known_id_mapping[operation.block_id]
+            if operation.params:
+                _update_refs_in_dict(operation.params, known_id_mapping)
+
     # 规范化 block ID（对齐 Sim normalizeBlockIdsInOperations）
-    operations, id_mapping = _normalize_block_ids(operations, workflow_id)
+    operations, new_id_mapping = _normalize_block_ids(
+        operations,
+        workflow_id,
+        {str(node.get("id")) for node in workflow.get("nodes", []) if node.get("id")},
+    )
+    id_mapping = {**known_id_mapping, **new_id_mapping}
     if id_mapping:
         logger.info("Normalized block IDs: %s", id_mapping)
 
@@ -365,9 +401,10 @@ async def _edit_workflow_executor(
         conflicts_parts = [c.get("reason", "") for c in operation_conflicts]
         conflicts_message = f"检测到 {len(operation_conflicts)} 个操作冲突：{'; '.join(conflicts_parts)}"
 
-    # 对齐 Sim：无论 dry-run 还是正式编辑，都先执行固定 DAG/schema 门禁。
-    # lint 已在上方生成诊断，但不阻止跨批次 pendingConnections 的持久化。
-    validate_workflow_for_persistence(wf, reject_lint=False)
+    # dry-run 允许跨多个 edit_workflow 调用逐步构建图，最终快照由子智能体
+    # _auto_validate_workflow 统一执行硬校验。正式写入仍保持持久化门禁。
+    if not dry_run:
+        validate_workflow_for_persistence(wf, reject_lint=False)
 
     # 对齐 Sim：edit_workflow 应用可用操作并持久化中间状态。
     # lint/DAG/skipped/conflicts 都作为诊断返回给模型继续修复，不把工具调用本身标记为失败。
@@ -395,6 +432,8 @@ async def _edit_workflow_executor(
         "lint": lint,
         "dryRun": dry_run,
     }
+    if id_mapping:
+        result_data["idMapping"] = id_mapping
     if dry_run:
         result_data["workflowPreview"] = wf
     if operation_conflicts:

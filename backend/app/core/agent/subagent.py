@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -26,16 +27,15 @@ from app.core.agent.abort import AbortSignal
 from app.core.agent.subagent_tooling import (
     SUBAGENT_DISCOVERY_TOOL_NAMES,
     build_subagent_discovery_tools,
+    build_subagent_loaded_tool_schema,
     load_subagent_tool_detail,
     search_subagent_tools,
 )
-from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry, _strip_unknown_fields
+from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
+from app.core.model.openai_provider import create_provider
 from app.core.nodes import create_default_node_registry
 from app.core.workflow.lint import lint_workflow
 from app.core.workflow.planner import GraphPlanner, WorkflowValidationError
-from pydantic import Field
-
-from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.model import BaseSchema
 from app.services import workflow_service
@@ -150,6 +150,8 @@ async def run_subagent(
     abort_signal: AbortSignal | None = None,
     max_steps_override: int | None = None,
     dry_run: bool = False,
+    initial_workflow_preview: dict[str, Any] | None = None,
+    initial_block_id_mapping: dict[str, str] | None = None,
 ) -> SubAgentResult:
     """运行子智能体：独立 LLM 调用循环 + 工具执行。
 
@@ -187,6 +189,8 @@ async def run_subagent(
 
     all_tool_calls: list[dict[str, Any]] = []
     all_errors: list[str] = []
+    current_workflow_preview = initial_workflow_preview
+    current_block_id_mapping = dict(initial_block_id_mapping or {})
     total_tokens = {"prompt": 0, "completion": 0, "total": 0}
     last_content = ""
     model_finished_naturally = False  # True = 模型主动结束（无工具调用）
@@ -307,7 +311,19 @@ async def run_subagent(
                     elif tool_name == "load_tool_detail":
                         result = load_subagent_tool_detail(definition.tools, tool_registry, arguments)
                     else:
-                        result = await tool_registry.execute(tool_name, arguments, session=session)
+                        runtime_context = None
+                        if dry_run and tool_name == "edit_workflow":
+                            runtime_context = {}
+                            if current_workflow_preview is not None:
+                                runtime_context["current_workflow"] = current_workflow_preview
+                            if current_block_id_mapping:
+                                runtime_context["block_id_mapping"] = current_block_id_mapping
+                        result = await tool_registry.execute(
+                            tool_name,
+                            arguments,
+                            session=session,
+                            runtime_context=runtime_context,
+                        )
                 except Exception as exc:
                     result = AgentToolExecutionResult(
                         ok=False,
@@ -398,6 +414,14 @@ async def run_subagent(
                         break
 
                     result, result_dict, tool_duration_ms, tool_name, arguments = await _execute_single_tool(tc)
+
+                    if result.ok and tool_name == "edit_workflow":
+                        preview = result.data.get("workflowPreview") if isinstance(result.data, dict) else None
+                        if isinstance(preview, dict):
+                            current_workflow_preview = preview
+                        mapping = result.data.get("idMapping") if isinstance(result.data, dict) else None
+                        if isinstance(mapping, dict):
+                            current_block_id_mapping.update({str(k): str(v) for k, v in mapping.items()})
 
                     if result.ok and tool_name == "load_tool_detail":
                         loaded_schemas = result.data.get("toolSchemas") if isinstance(result.data, dict) else None
@@ -490,7 +514,7 @@ async def run_subagent(
         # 即使不需要续传，如果 DAG 有问题也要告知
         issues = execution_report["dagIssues"]
         continuation_hint = (
-            f"\n\n⚠ DAG 校验发现问题，请修复：\n"
+            "\n\n⚠ DAG 校验发现问题，请修复：\n"
             + "\n".join(f"- {issue}" for issue in issues[:5])
             + "\n请重新委派 workflow 子智能体修复这些连线问题。"
         )
@@ -729,6 +753,21 @@ def _latest_workflow_preview(tool_calls: list[dict[str, Any]]) -> dict[str, Any]
     return None
 
 
+def _collect_block_id_mapping(tool_calls: list[dict[str, Any]]) -> dict[str, str]:
+    """Merge model alias mappings emitted by successful edit_workflow calls."""
+
+    mapping: dict[str, str] = {}
+    for call in tool_calls:
+        if call.get("name") != "edit_workflow":
+            continue
+        result = call.get("result")
+        data = result.get("data") if isinstance(result, dict) else None
+        item = data.get("idMapping") if isinstance(data, dict) else None
+        if isinstance(item, dict):
+            mapping.update({str(key): str(value) for key, value in item.items()})
+    return mapping
+
+
 def _build_subagent_tools(
     definition: SubAgentDefinition,
     tool_registry: AgentToolRegistry,
@@ -738,10 +777,17 @@ def _build_subagent_tools(
     使用 flatten_json_schema 递归解析 $ref/$defs，确保所有模型
     （包括弱工具调用模型）都能正确理解参数结构。
     """
+    tools = build_subagent_discovery_tools()
     for tool_name in definition.tools:
         if not tool_registry.get(tool_name):
             logger.warning("Sub-agent tool not found in registry: %s", tool_name)
-    return build_subagent_discovery_tools()
+    # Workflow mutation is the agent's hot path. Loading it up front avoids two
+    # extra model turns (search + load) and removes a common timeout/failure mode.
+    if definition.name == "workflow" and "edit_workflow" in definition.tools:
+        schema = build_subagent_loaded_tool_schema(tool_registry, "edit_workflow")
+        if schema:
+            tools.append(schema)
+    return tools
 
 
 async def _call_subagent_model(

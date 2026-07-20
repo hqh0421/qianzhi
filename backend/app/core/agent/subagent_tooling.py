@@ -2,19 +2,19 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import create_model
+
 from app.core.agent.copilot_payload import build_openai_tool_schema, flatten_json_schema
 from app.core.agent.tools.discovery import LoadToolDetailInput, SearchToolsInput
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
-from pydantic import create_model
-
 
 SUBAGENT_DISCOVERY_TOOL_NAMES = {"search_tools", "load_tool_detail"}
 
 
 def build_subagent_progressive_loading_prompt() -> str:
     return (
-        "当前默认只直接拿到 `search_tools` 和 `load_tool_detail`。\n"
-        "当你需要查询或执行内部工具时，先用 `search_tools` 看摘要，"
+        "高频核心工具可能已直接出现在当前工具列表中，已出现时应直接调用。\n"
+        "当需要的工具尚未出现时，先用 `search_tools` 看摘要，"
         "再用 `load_tool_detail` 加载目标工具的完整参数 schema，然后再调用目标工具。"
     )
 

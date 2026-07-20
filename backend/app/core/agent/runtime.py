@@ -20,15 +20,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortError, AbortSignal
+from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
-from app.core.agent.subagent import SubAgentRegistry, SubAgentInput, run_subagent
-from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.subagent import (
+    SubAgentInput,
+    SubAgentRegistry,
+    _collect_block_id_mapping,
+    _latest_workflow_preview,
+    run_subagent,
+)
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
-from app.schemas.agent_runtime import AgentCitation, AgentRuntimeRunRequest, AgentRuntimeRunResponse, AgentRuntimeToolCall
+from app.schemas.agent_runtime import (
+    AgentCitation,
+    AgentRuntimeRunRequest,
+    AgentRuntimeRunResponse,
+    AgentRuntimeToolCall,
+)
 
 logger = get_logger("agent.runtime")
 
@@ -360,9 +371,11 @@ class AgentRuntime:
         abort_signal: AbortSignal | None = None,
         resume_state_id: str | None = None,
         save_state: bool = True,
+        initial_workflow_preview: dict[str, Any] | None = None,
+        initial_block_id_mapping: dict[str, str] | None = None,
     ) -> AgentRuntimeRunResponse:
         """Run the agent loop.
-        
+
         Args:
             request: 运行请求
             model_config: 模型配置
@@ -374,7 +387,9 @@ class AgentRuntime:
         """
         model_name = request.model or (model_config.model if model_config else "mock-agent")
         messages = _normalize_messages([message.model_dump() for message in request.messages])
-        
+        current_workflow_preview = initial_workflow_preview
+        current_block_id_mapping = dict(initial_block_id_mapping or {})
+
         # ── Resume 支持：从保存的状态恢复 ──
         runtime_state_id: str | None = None
         start_step = 0
@@ -703,6 +718,7 @@ class AgentRuntime:
 
                     对齐 Sim 的 Promise.allSettled 模式：单个工具异常不会中断其他并行工具。
                     """
+                    nonlocal current_workflow_preview, current_block_id_mapping
                     # Abort 检查：每个工具执行前检测取消信号
                     if abort_signal and abort_signal.is_aborted:
                         logger.info("AgentRuntime tool execution aborted")
@@ -761,7 +777,13 @@ class AgentRuntime:
                             abort_signal=abort_signal,
                             max_steps_override=max_steps_override,
                             dry_run=request.dry_run,
+                            initial_workflow_preview=current_workflow_preview,
+                            initial_block_id_mapping=current_block_id_mapping,
                         )
+                        latest_preview = _latest_workflow_preview(sub_result.tool_calls)
+                        if latest_preview is not None:
+                            current_workflow_preview = latest_preview
+                        current_block_id_mapping.update(_collect_block_id_mapping(sub_result.tool_calls))
                         # 构建精确续传提示（基于结构化执行报告）
                         continuation_hint = ""
                         report = sub_result.execution_report or {}
@@ -831,8 +853,29 @@ class AgentRuntime:
                             )
                             result_dict = result.to_dict()
                         else:
-                            result = await registry.execute(name, arguments, session=session)
+                            runtime_context = None
+                            if request.dry_run and name == "edit_workflow":
+                                runtime_context = {}
+                                if current_workflow_preview is not None:
+                                    runtime_context["current_workflow"] = current_workflow_preview
+                                if current_block_id_mapping:
+                                    runtime_context["block_id_mapping"] = current_block_id_mapping
+                            result = await registry.execute(
+                                name,
+                                arguments,
+                                session=session,
+                                runtime_context=runtime_context,
+                            )
                             result_dict = result.to_dict()
+                            if result.ok and name == "edit_workflow" and isinstance(result.data, dict):
+                                preview = result.data.get("workflowPreview")
+                                if isinstance(preview, dict):
+                                    current_workflow_preview = preview
+                                mapping = result.data.get("idMapping")
+                                if isinstance(mapping, dict):
+                                    current_block_id_mapping.update(
+                                        {str(key): str(value) for key, value in mapping.items()}
+                                    )
                         if name in TOOL_CALL_BUDGETS:
                             data = result_dict.get("data") if isinstance(result_dict, dict) else None
                             quality = data.get("quality") if isinstance(data, dict) else None
@@ -906,6 +949,8 @@ class AgentRuntime:
                 # 限制并行工具执行数量
                 tool_calls_to_execute = api_tool_calls[: request.max_steps - step]
                 max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
+                if any(tc.get("name") in {"workflow", "edit_workflow"} for tc in tool_calls_to_execute):
+                    max_parallel = 1
 
                 if max_parallel > 1:
                     # 并行执行（对齐 Sim 的 Promise.allSettled 模式）
@@ -1071,9 +1116,9 @@ class AgentRuntime:
         # ── 保存/更新 runtime 状态（用于 resume）──
         if save_state and conversation_id and session:
             from app.services.agent_runtime_state_service import (
+                cleanup_old_states,
                 save_runtime_state,
                 update_runtime_state,
-                cleanup_old_states,
             )
             try:
                 error_msg = all_errors[-1] if all_errors else None

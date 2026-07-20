@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from app.core.nodes import create_default_node_registry
@@ -11,7 +12,6 @@ from .helpers import (
     _edge_id,
     _find_node,
     _log_skipped,
-    _node_id,
     _normalize_start_variables_config,
     _validate_node_type,
 )
@@ -396,28 +396,35 @@ def _is_node_type(value: str) -> bool:
 def _normalize_block_ids(
     operations: list,
     workflow_id: str,
+    existing_node_ids: set[str] | None = None,
 ) -> tuple[list, dict[str, str]]:
     """将 LLM 生成的非标准 ID 转换为内部 ID。
 
-    注意：如果 block_id 本身是已注册的节点类型名称（如 "translate"、"llm"），
-    说明 LLM 把节点类型误当作 block_id，此时不做归一化，避免将 params.type
-    也替换为 UUID 导致节点类型校验失败。
+    映射必须是幂等的：同一个 workflow 中相同的模型侧别名在重试或后续
+    edit_workflow 调用里始终得到相同内部 ID，避免 dry-run 重试生成重复节点。
     """
     id_mapping: dict[str, str] = {}
+    existing_node_ids = existing_node_ids or set()
 
     for op in operations:
-        if op.operation_type == "add" and op.block_id and not _is_uuid(op.block_id):
-            # LLM 可能把节点类型名当作 block_id（如 "translate"），此时不应归一化
-            if _is_node_type(op.block_id):
-                continue
-            new_id = _node_id(workflow_id, "block")
-            id_mapping[op.block_id] = new_id
-            op.block_id = new_id
+        block_id = op.block_id
+        if not block_id or _is_uuid(block_id) or block_id in existing_node_ids or block_id in {"start", "end"}:
+            continue
+        # Preserve the legacy shorthand where the block ID equals its node type.
+        if op.operation_type == "add" and _is_node_type(block_id):
+            continue
+        # Existing generated IDs are already canonical even though they are not UUIDs.
+        if block_id.startswith(f"{workflow_id}_block_"):
+            continue
+        digest = hashlib.sha1(f"{workflow_id}:block-alias:{block_id}".encode("utf-8")).hexdigest()[:10]
+        id_mapping[block_id] = f"{workflow_id}_block_{digest}"
 
     if not id_mapping:
         return operations, id_mapping
 
     for op in operations:
+        if op.block_id in id_mapping:
+            op.block_id = id_mapping[op.block_id]
         if op.params:
             _update_refs_in_dict(op.params, id_mapping)
 
@@ -436,13 +443,37 @@ def _is_uuid(value: str) -> bool:
 
 def _update_refs_in_dict(d: dict[str, Any], mapping: dict[str, str]) -> None:
     for key, value in d.items():
-        if isinstance(value, str) and value in mapping:
-            d[key] = mapping[value]
-        elif isinstance(value, dict):
+        if isinstance(value, dict):
             _update_refs_in_dict(value, mapping)
         elif isinstance(value, list):
             for i, item in enumerate(value):
-                if isinstance(item, str) and item in mapping:
-                    value[i] = mapping[item]
-                elif isinstance(item, dict):
+                if isinstance(item, dict):
                     _update_refs_in_dict(item, mapping)
+                elif isinstance(item, list):
+                    value[i] = _update_refs_in_list(item, mapping)
+                elif isinstance(item, str):
+                    value[i] = _replace_ref_string(item, mapping)
+        elif isinstance(value, str):
+            d[key] = _replace_ref_string(value, mapping)
+
+
+def _update_refs_in_list(values: list[Any], mapping: dict[str, str]) -> list[Any]:
+    for i, item in enumerate(values):
+        if isinstance(item, dict):
+            _update_refs_in_dict(item, mapping)
+        elif isinstance(item, list):
+            values[i] = _update_refs_in_list(item, mapping)
+        elif isinstance(item, str):
+            values[i] = _replace_ref_string(item, mapping)
+    return values
+
+
+def _replace_ref_string(value: str, mapping: dict[str, str]) -> str:
+    if value in mapping:
+        return mapping[value]
+    # Variable references are embedded in prompts, e.g. {alias.output}
+    # or {{alias.output}}. Replace only the node-id prefix.
+    updated = value
+    for old_id, new_id in mapping.items():
+        updated = updated.replace(f"{{{old_id}.", f"{{{new_id}.")
+    return updated

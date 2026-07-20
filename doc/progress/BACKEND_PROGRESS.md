@@ -383,7 +383,7 @@
 
 ### 本轮已落地
 
-#### edit_workflow 工具拆分 + Sim 对齐
+#### edit_workflow 工具拆分 + 稳定协议收口
 
 - **edit_workflow 拆分为 9 个子模块**：原 1796 行单文件拆分为 `schemas.py`、`helpers.py`、`builders.py`、`operations.py`、`engine.py`、`validation.py`、`lint.py`、`executor.py`、`__init__.py`，平均每个 ~182 行
 - **历史实现已废弃**：曾增加独立 `connect/disconnect/validate` 操作；2026-07-14 起全部从模型协议和引擎 handler 删除，连线统一使用 `params.connections`，校验固定自动执行。
@@ -410,7 +410,7 @@
 
 ### 当前判断
 
-- edit_workflow 工具已与 Sim 完全对齐核心架构，额外增强了多模型兼容防御层（`_coerce_operations`、`_lenient_json_loads`、`_normalize_condition_config`）
+- edit_workflow 已形成适合乾知的稳定编辑协议，并包含多模型兼容防御层（`_coerce_operations`、`_lenient_json_loads`、`_normalize_condition_config`）；这不代表数据结构、资源校验、持久化、并发控制或完整节点语义已与 Sim 一致
 - 条件分支 ELSE 连线问题已彻底修复，弱模型（mimo）生成的自定义分支 ID 不再导致 DAG 校验失败
 - 子智能体 → 主智能体的错误传递链路已增强，主智能体可根据结构化报告做精确续传规划
 - 开始节点变量的 UI 保存值现在能正确传递到执行引擎
@@ -427,7 +427,7 @@
 ### 当前判断
 
 - 现在真正影响“智能体能不能改/workflow 能不能过校验”的关键缺口，不再是节点数量，而是节点 schema 是否前后端同型。
-- 后端目前的优先策略应明确为：先对齐 `sim` 节点的编辑契约，再逐步补齐节点执行器与动态工具生态。
+- 后端优先稳定乾知已承诺节点的前后端编辑契约，再补齐对应执行器、资源授权和动态工具生态；不以复刻 Sim 的完整节点目录为目标。
 
 ### 后续 P0
 
@@ -563,9 +563,11 @@
 
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 工作流版本管理 | 未完成 | P1 | 草稿/发布/历史版本 |
-| 文件夹/工作区归属 | 未完成 | P1 | 多工作区后需要 |
-| 保存冲突处理 | 未完成 | P1 | 多人或多标签页编辑 |
+| 基础版本与乐观锁 | 部分完成 | P0 | 编辑、预览、确认和保存统一携带 `baseRevision/baseHash`，拒绝旧版本覆盖 |
+| 原子保存与事务回滚 | 未完成 | P0 | workflow 元数据、节点和边在同一事务提交，任一步失败完整回滚 |
+| 幂等确认 | 未完成 | P0 | confirm 使用幂等键，重复请求只生效一次 |
+| 工作区归属与写权限 | 部分完成 | P0 | 保存和工具内部校验 workflow/workspace 归属、写权限与锁定状态 |
+| 高级版本管理 | 未完成 | P1 | 草稿/发布/历史版本、灰度和回滚 |
 
 ---
 
@@ -713,7 +715,7 @@
 | 当前画布复用 | ✅ 已完成 | workflow context | `/generate/stream` 支持 `workflowId`，空白画布生成时复用当前画布 id |
 | 生成错误处理 | ✅ 已完成 | long request | 120s timeout，SSE 失败会返回 error 事件 |
 | 节点目录 prompt | ✅ 已完成 | node catalog | 当前仍是 prompt 字符串 |
-| edit_workflow 工具 | ✅ 已完成 | Sim edit_workflow | 单工具 batch operations 架构，对齐 Sim 16 维度，含 LLM 防御层 |
+| edit_workflow 工具 | ✅ 已完成基线 | 确定性编辑协议 | 单工具 batch operations 架构，含 LLM 防御层；生产级并发、事务、权限与幂等仍按专项基线补齐 |
 | Copilot 会话 | 🔄 部分完成 | chats/checkpoints | conversations / conversation_messages 已落库，支持默认会话、历史读取和新建会话；summary、checkpoint、memory 压缩待做 |
 | “新对话”会话 API | ✅ 已完成 | Dify/Sim chat API | `POST /api/v1/conversations/workflows/{workflow_id}/conversations` |
 | 会话上下文绑定 | ✅ 已完成 | conversation context | 每个 workflow 独立 conversation，上下文消息注入 AgentRuntime，assistant 消息写入 toolCalls / workflowDiff / metadata |
@@ -731,12 +733,14 @@
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
 | NodeRegistry 生成 LLM schema | 已完成 | P0 | `build_exposed_node_catalog()` + `get_block_type_metadata` 动态输出节点目录与 schema |
-| edit_workflow 协议 | ✅ 已完成基线 | P0 | 模型仅使用 add/edit/delete/insert/extract 和 params.connections；代码自动完成建边、校验、pending 恢复、lint、targeted autolayout 与持久化 |
-| 变更预览/确认 | 部分完成 | P0 | 已有 dryRun preview、confirm/cancel 与 checkpoint；待补策略开关、持久化和审计 |
+| edit_workflow 协议 | ✅ 已完成基线 | P0 | 模型仅使用 add/edit/delete/insert/extract 和 params.connections；代码自动完成建边、校验、pending 恢复、lint 与 targeted autolayout，dryRun 不落库 |
+| 变更预览/确认 | 部分完成 | P0 | 已有 dryRun preview、confirm/cancel 与 checkpoint；待补乐观锁、事务化幂等确认、持久化预览和审计 |
 | Copilot 消息持久化 | 部分完成 | P0 | messages 已支持读取/写入与前端回放，待补 summary、checkpoint、memory 压缩 |
 | “新对话”会话/消息模型 | ✅ 已完成 | P0 | `conversations` / `conversation_messages` 已通过 repository 自建表并提供 API |
 | 会话上下文与工作流变更记录 | 部分完成 | P0 | 已记录 workflowId、toolCalls、workflowDiff、status/supervision；确认/拒绝结果待补 |
-| 运行日志 Trace 深度对齐 | 部分完成 | P0 | 当前已提供可视化 `traceSpans` 出参并接前端日志面板；仍待补真正持久化的 iteration trace、消息治理快照、PII 脱敏、导出/检索能力 |
+| 生产审计与 Trace | 部分完成 | P0 | 当前已有可视化 `traceSpans` 和前端日志面板；仍待关联 request/conversation/workflow/base revision/diff、持久化 iteration trace、PII 脱敏和导出检索 |
+
+工作流生成、编辑与确认链路的生产准入项和实施顺序统一见 [`WORKFLOW_GUARDRAILS_PROGRESS.md`](WORKFLOW_GUARDRAILS_PROGRESS.md)，本表不再以 Sim 实现一致性作为完成标准。
 
 **Trace 首版说明（更新于 2026-07-01）**
 
@@ -839,7 +843,7 @@
 | `backend/app/core/nodes/registry.py` | ✅ 已完成 | NodeRegistry |
 | `backend/app/core/nodes/handlers.py` | 🔄 部分完成 | 内置节点 handler |
 | `backend/app/core/workflow/planner.py` | 🔄 部分完成 | DAG 校验和执行计划 |
-| `backend/app/core/agent/tools/edit_workflow/` | ✅ 已完成 | 统一编辑工具模块（对齐 Sim engine.ts/operations.ts） |
+| `backend/app/core/agent/tools/edit_workflow/` | ✅ 已完成基线 | 乾知统一编辑工具模块；借鉴参考项目的确定性 operation engine，不承诺源码或数据结构完全一致 |
 | `backend/app/core/agent/tools/workflow.py` | ✅ 已完成 | 只读查询工具（5 个） |
 | `backend/app/core/agent/copilot_payload.py` | ✅ 已完成 | system prompt 构建 + OpenAI tool schema |
 | `backend/app/core/agent/tool_catalog.py` | ✅ 已完成 | 动态 tool catalog |
@@ -908,9 +912,9 @@
 - 这些点位已经在源码附近加了 `Deprecated compatibility` / `Deprecated dev fallback` 注释。
 - 现阶段先标注，不直接删；避免误伤仍在跑的兼容链路。
 
-### 当前下一个小目标：Copilot 生产化补齐（2026-06-29）
+### 当前下一个小目标：工作流生产级稳定性（2026-07-20）
 
-目标：在当前主从 Agent + SSE + 多轮会话基线上，继续补齐 Sim 风格编辑闭环缺口，重点解决确认流、checkpoint 和更完整的 edit_workflow 协议。
+目标：在当前主从 Agent、SSE、多轮会话和稳定编辑协议基线上，优先补齐并发冲突、事务化幂等确认、资源权限、取消恢复和状态同步。权威顺序见 [`WORKFLOW_GUARDRAILS_PROGRESS.md`](WORKFLOW_GUARDRAILS_PROGRESS.md)。
 
 交付项：
 
@@ -923,6 +927,10 @@
 | 变更预览/确认 | P0 | 部分完成 | 已支持 `apply=false` / dryRun、确认/取消；待补人工审核策略与持久化 |
 | checkpoint / summary / memory 压缩 | P0 | 部分完成 | checkpoint 已实现；继续验证长会话压缩和恢复 |
 | edit_workflow 稳定协议 | P0 | 已完成 | 已删除模型侧 connect/disconnect/validate，统一使用 params.connections，固定引擎闭环不可回退 |
+| baseRevision/baseHash 乐观锁 | P0 | 部分完成 | 旧 preview、旧标签页和用户/AI 并发修改不得覆盖新版本 |
+| 事务化幂等 confirm | P0 | 未完成 | 元数据、节点和边原子提交，重复确认只生效一次 |
+| 资源、权限与可变更状态校验 | P0 | 部分完成 | 校验工作区归属、写权限、凭据授权以及 locked/published/archived/migrating 状态 |
+| 取消、超时与前后端状态同步 | P0 | 部分完成 | 中断贯穿调用链，失败保留预览，前端只应用匹配版本的权威快照 |
 
 ---
 
@@ -969,12 +977,12 @@
 | autolayout API | ✅ 已完成 | `POST /workflows/{id}/autolayout`，复用 `autolayout.py` |
 | 知识库检索节点重构 | ✅ 已完成 | 改为调用 `KnowledgeService.retrieve()` API，移除底层 RAG 模块直接 import，输出增加 document_id/document_name |
 
-### 第一批：Sim Copilot 生产化对齐（P0）
+### 第一批：Copilot 编辑闭环基础（历史已执行批次）
 
 1. **P0-1 文档和编码修复** — 修复乱码文档和 Copilot 中文字符串。
 2. **P0-2 Copilot 会话上下文闭环** — 按 workflowId 加载历史消息并注入 AgentRuntime。
 3. **P0-3 LLM Tool Planner** — 模型基于工具 schema 输出 toolCalls，规则 planner 仅兜底。
-4. **P0-4 Sim 风格 `edit_workflow` 工具** — add/edit/delete/insert/extract + params.connections；校验、布局和持久化由代码自动执行。
+4. **P0-4 `edit_workflow` 稳定协议** — add/edit/delete/insert/extract + params.connections；建边、校验和布局由代码自动执行，dryRun 预览不持久化。
 5. **P0-5 Workflow Lint 与可用性兜底** — 保存前校验并返回用户可读错误。
 6. **P0-6 变更预览与确认** — `apply=false` dryRun，确认后 apply。
 
@@ -984,11 +992,11 @@
 8. **BP-7 节点真实执行补强** — HTTP/API、LLM token/cost、Webhook 输入协议。
 9. **BP-5 执行控制** — timeout/retry/idempotency/cancel。
 
-### 第三批：高可用和实时体验（P1）
+### 第三批：高可用和实时体验（历史规划，优先级已由生产化基线覆盖）
 
 10. **BP-13 Celery worker** — 长任务异步化。
 11. **BP-14 SSE/轮询事件** — Copilot 和执行状态统一事件流。
-12. **BP-8 checkpoint/resume** — 对齐 Sim 长流程恢复能力。
+12. **BP-8 checkpoint/resume** — 补齐乾知长流程恢复能力。
 
 ---
 

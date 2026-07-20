@@ -1,68 +1,101 @@
-# 工作流生成门禁对齐进度
+# 工作流生产级稳定性与门禁进度
 
-更新时间：2026-07-16（按当前 `edit_workflow`、Registry、DAG/lint 与 checkpoint 代码复核）
+更新时间：2026-07-20（按当前 `edit_workflow`、预览确认、DAG/lint、Registry 与运行入口复核）
 
-## 背景
+## 结论与范围
 
-当前工作流生成正在按 Sim 的工程思路收敛：LLM 负责理解用户意图、选择节点和填写参数；平台代码负责节点注册、结构校验、预览确认、持久化门禁和运行门禁。这样可以减少大模型直接控制拓扑导致的跳线、绕线、无效引用和历史坏图进入执行链路。
+工作流下一阶段的目标是达到乾知平台的生产级稳定性，不是与 Sim 逐行、逐字段或逐存储结构一致。Sim、Dify 和 n8n 只作为工程参考；能力是否完成，以乾知自身的产品规则、当前代码、测试和本文验收标准为准。
 
-## 2026-07-14 edit_workflow 稳定协议（禁止回退）
+以下原则是当前唯一有效口径：
 
-以下边界是工作流助手的固定架构约束，后续迭代不得重新向模型暴露独立的 `connect`、`disconnect`、`validate` operation：
+- 保留乾知的 `dryRun + 用户确认` 机制；中间预览允许不完整，确认和保存的结果必须可运行。
+- 模型负责表达业务意图，平台代码负责节点/边 ID、拓扑变更、校验、布局、权限、事务和持久化。
+- 生产准入优先解决并发、原子性、资源权限、幂等、取消恢复、状态同步和可观测性，不以节点数量或与参考项目结构相同作为完成标准。
+- 本文是工作流生成、编辑与确认链路的生产化优先级基线；其他文档如有冲突，以本文为准并应同步修正。
+
+## 已稳定的编辑协议（禁止回退）
 
 - 模型只使用 `add`、`edit`、`delete`、`insert_into_subflow`、`extract_from_subflow`；业务拓扑统一通过 `add/edit.params.connections` 描述。
-- `params.connections` 仅是模型提供的业务拓扑声明。边 ID、source/target handle 校验、去重、deferred/pending connections 和跨批次挂起边恢复全部由编辑引擎执行。
-- 每次 `edit_workflow` 固定执行：operation 预校验 → 应用节点操作 → connections 建边 → pending 恢复 → DAG/schema 校验 → targeted autolayout → lint → 单次持久化。
-- DAG/schema 是硬门禁；lint 是代码生成的诊断信息，允许中间编辑态跨批次修复。最终预览确认和普通保存仍使用严格 lint 门禁。
-- dry-run 与正式编辑使用同一套建边、校验、lint 和 targeted autolayout 逻辑；区别仅在于 dry-run 不落库，避免预览和确认结果漂移。
-- targeted autolayout 只移动新增、尺寸变化、变更边源节点及其下游区域，并用未变化的上游边界节点锚定位置。Copilot API 外层不得再次执行全图布局。
-- 前端只负责按照后端返回的 workflow/diff 回放节点和边，不参与 DAG 推导、自动修复或模型校验。
+- `params.connections` 只是业务拓扑声明。边 ID、source/target handle、去重、延迟连接、挂起边恢复和稳定 ID 映射由编辑引擎处理。
+- 同一轮 Agent 运行中的多次 `edit_workflow` 必须基于最新预览继续累积，不能回退到请求开始时的旧快照。
+- dry-run 与确认应用复用同一套操作解释、建边、校验、lint 和 targeted autolayout 逻辑；dry-run 不写数据库。
+- targeted autolayout 只调整受变更影响的区域；Copilot API 外层不得再次执行全图布局。
+- 前端只回放后端返回的权威 workflow/diff，不自行推导 DAG、自动修复拓扑或覆盖后端新版本。
 
-## 已落地
+## 校验分层
 
-### 2026-07-15 传输、权限与上下文边界同步
+校验必须按职责分层，不能把所有诊断都作为同一种失败：
 
-- 工作流生成/编辑/运行的 SSE 传输基线已统一为浏览器直连 FastAPI，避免 Next.js rewrite / Route Handler 缓冲导致阶段事件滞后。
-- 工作流 Copilot 编辑链路继续使用专用 `edit/stream` 路径，前端仅回放后端返回的 workflow/diff，不在客户端推导 DAG 或自动修复。
-- 运行、生成和 Agent 会话侧已逐步绑定当前工作区上下文；工作区级动态工具、Skill/MCP 注册表按 workspace 加载。
-- 当前门禁仍聚焦结构正确性和传输实时性，跨工作区 IDOR、统一权限矩阵、审计事件和 E2E 回归仍需与用户管理 P0 一起收口。
+| 层级 | 作用 | 中间 dry-run | 确认/普通保存 |
+| :--- | :--- | :--- | :--- |
+| Operation 输入校验 | 校验操作名、节点类型、字段、端口和引用格式 | 非法操作跳过并返回机器可读诊断，其他合法操作可继续 | 不允许把非法操作静默写入 |
+| 结构硬校验 | 校验节点/边存在性、入口终点、环路、必要路径和可执行 handler | 允许作为可恢复诊断留给 Agent 后续调用修复，不落库 | 仍不可运行时必须阻断 |
+| 建议性 lint | 检查可疑引用、冗余结构、业务风险和可维护性 | 返回警告，不终止编辑链 | 默认不阻断；只有被产品策略明确提升为硬规则的项目才阻断 |
 
-### 2026-07-10 Sim 生成链路 P0/P1 对齐
+确认接口必须重新执行最终结构校验，不能信任预览阶段的旧校验结果。诊断统一采用稳定的 `code`、`nodeId/edgeId`、`field`、`severity` 和用户可读消息。
 
-- **P0：已有图不再被空白图覆盖**：带 `workflowId` 的生成请求改为读取已有 workflow 作为 Copilot 编辑基线；只有未提供 `workflowId` 时才创建并保存空白 `start/end` 图。
-- **P0：专用编辑流**：后端提供 `POST /workflows/{workflowId}/copilot/edit/stream`；前端已有画布编辑改走该端点，不再依赖 `/workflows/generate/stream` 的兼容分支。
-- **P1：生成策略不再写死**：纯生成路径将 `apply`、`dryRun`、`maxSteps` 原样传给 `workflow_copilot`。`dryRun=true` 时返回工具生成的预览和 preview 凭证，不再从数据库回读空白基线，也不会执行最终命名改写或持久化布局。
-- **预览确认恢复**：preview 仍保留内存 TTL 快路径，但 assistant 会话消息同时保存 preview snapshot；内存记录丢失后可从会话恢复。对早期已签发但没有 snapshot 的 preview，确认接口在校验会话归属和 base hash 后可使用前端持有的同一预览恢复一次。
-- **回归测试**：根目录 `tests/workflow/test_workflow_generation_baseline.py` 使用 backend uv 环境执行，覆盖已有图基线保留、空白图创建和生成策略透传三项。
+## 当前已落地基线
 
-- 抽出核心工作流 lint：`backend/app/core/workflow/lint.py` 统一提供结构检查和 diff。
-- `edit_workflow` 兼容层已收敛为 wrapper，避免工具侧维护一份重复 lint 逻辑。
-- 持久化门禁已接入 `save_workflow_db`，保存前会执行 GraphPlanner 校验和 lint 校验。
-- 预览确认链路已接入同一套门禁，确认应用前会校验 preview workflow。
-- 运行入口已接入同一套门禁，历史坏图或绕过预览的坏图不会继续进入执行计划。
-- lint 已覆盖孤儿节点、死路节点、悬挂边、重复/旁路边、模板引用不存在、自引用、引用非上游节点。
-- 模板引用支持 `{{node.output.xxx}}` 这类深层字段。
-- 条件/输入选择器类字段支持 `variable_selector`、`variableSelector`、`source_selector`、`sourceSelector`、`input_selector`、`inputSelector` 的上游引用校验。
-- `edit_workflow` 的 `connections` 已按 Sim 出边语义执行：当前节点的 `sourceHandle` 指向下游节点；add/edit 均会延迟解析连线，并在后续节点出现后解析 `pendingConnections`。
-- `edit_workflow` 的模型协议已收敛为 `add / edit / delete / insert / extract + params.connections`；输入字段和 source/target handle 会由代码按节点 schema 校验，非法项作为诊断返回。
-- lint、DAG、跳过项和操作冲突是 ReAct 的可恢复 Observation：工具会保存可应用的变更并以 `ok=true` 返回诊断，workflow 子智能体可继续修复；只有执行异常才是工具失败。
-- 工作流子智能体的 `edit_workflow` Observation 不会写入 `all_errors`，避免模型已收到错误并重试时，控制面仍把整个子任务提前标记失败。
-- 前端在生成前仍会尝试保存当前画布，以便服务端读取最新上下文；该保存已降为静默、非阻塞同步。保存失败会保留真实服务端错误给手动保存，且不会中断生成请求。
-- 前端保存时在 React Flow 暂时未暴露边而持久化 workflow 仍有边的情况下复用已持久化边，避免误提交空边图；本地 workflow 状态仅在服务端保存成功后更新。
+- 已有专用工作流编辑流、SSE 进度事件、已有图编辑基线和空白图创建路径。
+- 已有 `dryRun`、diff、preview token、confirm/cancel 和 checkpoint 基础能力；preview 支持内存 TTL 与会话快照恢复。
+- 已有 GraphPlanner、核心 lint、保存前门禁、确认前门禁和运行入口门禁。
+- 已支持同一轮多次编辑的最新预览传播、稳定别名映射、挂起连接恢复和最终预览提取。
+- 已有 targeted autolayout，并约束前端只回放后端结果。
+- 已有工作区上下文、动态工具/Skill/MCP 的按工作区加载基础。
+- 已有部分运行记录、trace、超时和前端 abort 基础，但尚未形成完整生产闭环。
+
+上述“已有基础”不等于生产完成；状态以以下清单为准。
+
+## P0：生产前必须完成
+
+| 编号 | 必要能力 | 当前状态 | 生产验收标准 |
+| :--- | :--- | :--- | :--- |
+| WF-P0-01 | 工作流版本与并发冲突检测 | 部分完成 | 编辑、预览和确认携带 `baseRevision` 或 `baseHash`；保存采用乐观锁；旧预览、旧标签页和并发修改返回明确冲突，不能覆盖新版本 |
+| WF-P0-02 | 原子持久化与事务回滚 | 待补 | workflow 元数据、节点和边在同一事务提交；任一步失败全部回滚；确认接口支持幂等重放，不产生半张图 |
+| WF-P0-03 | 明确的校验分层 | 部分完成 | Operation、结构硬校验和建议性 lint 按上一节执行；中间态可修复，最终不可运行态必阻断，普通警告不误杀合法流程 |
+| WF-P0-04 | 凭据与工作区资源校验 | 部分完成 | 模型、知识库、OAuth、MCP、工具和文件均验证存在、工作区归属、可用状态与授权；密钥不进入 workflow 明文、模型上下文或日志 |
+| WF-P0-05 | 工具内权限与可变更状态校验 | 部分完成 | `edit_workflow` 和 confirm 内部校验用户写权限、workflow/workspace 归属，以及 published、locked、archived、migrating 等状态 |
+| WF-P0-06 | 取消、超时与恢复 | 部分完成 | 浏览器断开、用户取消、模型/工具超时能贯穿整条调用链；重试有次数与退避上限；失败保留可恢复预览且不继续后台写入 |
+| WF-P0-07 | 幂等与确定性 | 部分完成 | 节点/边 ID 稳定；confirm 使用幂等键；重复操作可识别为已完成；重试不会产生重复节点、重复边或重复 pending connection |
+| WF-P0-08 | 前后端权威状态同步 | 部分完成 | 后端返回权威快照和版本；前端应用前校验版本；刷新后可恢复预览；冲突有明确提示；旧前端 PUT 不能覆盖 AI 或其他标签页的新版本 |
+
+## P1：生产稳定性补强
+
+| 编号 | 必要能力 | 当前状态 | 验收重点 |
+| :--- | :--- | :--- | :--- |
+| WF-P1-01 | 平台节点配置归一化 | 部分完成 | 只覆盖乾知承诺支持的节点；统一 condition 分支 ID、loop/parallel 端口、`responseFormat`、数组项 ID、start variables、end outputs 和废弃字段迁移 |
+| WF-P1-02 | 资源与字段 lint | 部分完成 | 诊断稳定输出 `code/nodeId/field/severity`，支持前端定位、Agent 自动修复和监控聚合 |
+| WF-P1-03 | 可观测与审计 | 部分完成 | 每次工具调用记录 request、conversation、workflow、base revision、快照版本、diff、错误码、耗时、重试/取消/超时/冲突和最终 confirm，且统一脱敏 |
+| WF-P1-04 | 端到端回归矩阵 | 部分完成 | 覆盖线性、条件、循环/并行、知识库、API/OAuth、多次编辑、超时续传、旧预览冲突、重复确认和用户/AI 并发 |
+
+## 不要求与 Sim 完全一致
+
+以下项目不是生产准入条件，不应占用当前 P0：
+
+- `blocks/subBlocks` 数据结构、UUID 节点 ID 和规范化节点/边表的具体设计。
+- Sim 的完整节点目录、响应字段名、socket 通知实现和自动布局算法细节。
+- 每次 `edit_workflow` 调用立即持久化；乾知继续采用预览后确认的产品机制。
+- Sim 的自定义工具持久化方式、错误文案、源码组织和逐行实现。
+
+可以借鉴的是通用能力，例如 Registry 驱动的契约、资源授权校验和确定性编辑；落地方式必须服从乾知现有数据模型与交互流程。
+
+## 实施顺序
+
+1. 完成 `baseRevision/baseHash` 乐观锁和旧预览冲突处理。
+2. 完成事务化、可回滚、幂等的 confirm。
+3. 补齐凭据和工作区资源校验。
+4. 补齐工具内权限、锁状态、取消和超时传播。
+5. 收口 Operation / DAG / lint 分层与机器可读诊断。
+6. 补全可观测、审计和端到端回归。
+7. 在上述基础稳定后，再增强 condition、loop、parallel 等复杂节点语义。
 
 ## 当前边界
 
-- 当前门禁可以阻断明显错误拓扑和无效引用，但不能保证 LLM 生成的业务流程一定符合用户真实意图。
-- 冗余边校验会阻断 `A -> C` 与 `A -> B -> C` 同时存在的旁路结构；如果未来确实需要“并行直连 + 汇总”的语义，需要引入显式 parallel/join 节点，而不是让普通边表达隐式汇合。
-- 预览态仍未独立建表；当前以内存 TTL + 会话快照恢复为过渡方案，后续应迁移到 workflow preview 表或 Redis，补多实例、权限、幂等确认和审计事件。
-- LLM 仍可以提出节点拓扑，平台只是做结果门禁；下一步应继续把“模板化骨架生成”和“节点能力目录选择”往平台侧迁移。
-- 非阻塞预保存不能替代最终门禁：若当前服务端版本本身是不合法图，生成链路仍需通过 ReAct 修复或最终保存门禁返回明确诊断。
+- 门禁能阻断明显错误拓扑和无效引用，但不能保证生成结果完全符合用户业务意图；用户确认仍是重要产品环节。
+- preview 仍以进程内 TTL + 会话快照为过渡方案，多实例一致性、权限、确认幂等和审计尚未全部完成。
+- 前后端节点定义尚未完全单源生成，新增节点仍需通过 Registry、handler、前端 schema 和契约测试共同准入。
+- 显式 branch/join/parallel 的复杂执行语义仍需逐类验收，不能用普通旁路边隐式表达未定义的汇合语义。
 
-## 下一步
+## 测试约定
 
-- 增加平台侧 workflow plan 结构：LLM 输出 intent、steps、requiredInputs、expectedOutputs，平台根据 plan 生成合法骨架。
-- 对齐 Sim 的 block registry 思路，把可创建节点、可连线规则、默认参数和 UI schema 统一从 registry 派生。
-- 增加显式 branch/join/parallel 语义，禁止用普通旁路边表达隐式汇合。
-- 将 preview confirm 的人工审核开关产品化：开启后固定 dryRun + confirm，关闭后允许直接应用但仍保留 checkpoint。
-- 补端到端测试：生成预览、确认应用、保存、运行、坏图阻断、历史坏图运行阻断。
-- 补生成失败回归：开始节点到结束节点缺路径、工具返回 DAG 诊断后自动二次调用、预保存 400 后仍可发起生成。
+本项目测试文件统一放在仓库根目录 `tests/` 下，该目录不推送到远程。工作流生产化回归应按 `tests/workflow/` 分组，并使用 backend 的 uv 管理 Python 3.12 环境执行。

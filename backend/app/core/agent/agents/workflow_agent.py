@@ -114,4 +114,6 @@ DEFINITION = SubAgentDefinition(
         "edit_workflow",
     ],
     max_steps=30,
+    # edit_workflow carries request-scoped preview state and must be serialized.
+    max_parallel_tools=1,
 )
