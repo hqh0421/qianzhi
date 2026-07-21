@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 import redis
-from sqlalchemy import case, select
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -89,6 +89,7 @@ LOGIN_FAILURE_WINDOW = timedelta(minutes=15)
 LOGIN_FAILURE_LIMIT = 8
 _login_rate_limit_redis: redis.Redis | None = None
 _login_rate_limit_redis_failed = False
+_password_reset_requests: dict[str, deque[datetime]] = defaultdict(deque)
 
 
 def _login_keys(email: str, ip_address: str) -> tuple[str, str]:
@@ -99,6 +100,58 @@ def _redis_login_key(key: str) -> str:
     """Avoid putting raw emails or IPs into Redis keys."""
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
     return f"auth:login-failures:{digest}"
+
+
+def _password_reset_keys(email: str, ip_address: str) -> tuple[str, str]:
+    return (f"email:{email.lower().strip()}", f"ip:{ip_address or 'unknown'}")
+
+
+def _redis_password_reset_key(key: str) -> str:
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    return f"auth:password-reset-requests:{digest}"
+
+
+def ensure_password_reset_request_allowed(email: str, ip_address: str) -> bool:
+    """Return whether a reset mail may be issued without exposing account state."""
+    keys = _password_reset_keys(email, ip_address)
+    limit = settings.auth_password_reset_request_limit
+    window_seconds = settings.auth_password_reset_request_window_seconds
+    client = _login_rate_limit_client()
+    if client:
+        try:
+            return all(int(client.get(_redis_password_reset_key(key)) or 0) < limit for key in keys)
+        except Exception as exc:
+            _disable_redis_login_rate_limit(exc)
+
+    now = datetime.now(UTC)
+    window = timedelta(seconds=window_seconds)
+    for key in keys:
+        attempts = _password_reset_requests[key]
+        while attempts and now - attempts[0] > window:
+            attempts.popleft()
+        if len(attempts) >= limit:
+            return False
+    return True
+
+
+def record_password_reset_request(email: str, ip_address: str) -> None:
+    keys = _password_reset_keys(email, ip_address)
+    window_seconds = settings.auth_password_reset_request_window_seconds
+    client = _login_rate_limit_client()
+    if client:
+        try:
+            with client.pipeline() as pipe:
+                for key in keys:
+                    redis_key = _redis_password_reset_key(key)
+                    pipe.incr(redis_key)
+                    pipe.expire(redis_key, window_seconds, nx=True)
+                pipe.execute()
+            return
+        except Exception as exc:
+            _disable_redis_login_rate_limit(exc)
+    now = datetime.now(UTC)
+    for key in keys:
+        _password_reset_requests[key].append(now)
 
 
 def _login_rate_limit_client() -> redis.Redis | None:
@@ -306,6 +359,13 @@ async def create_password_reset(session: AsyncSession, email: str) -> tuple[User
     if not user:
         return None, None
     token = secrets.token_urlsafe(48)
+    # Only the newest delivery remains usable. This prevents a forgotten older
+    # inbox message from resetting an account after a newer request.
+    await session.execute(
+        update(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+        .values(used_at=datetime.now(UTC))
+    )
     session.add(PasswordResetToken(user_id=user.id, token_hash=_token_hash(token), expires_at=datetime.now(UTC) + timedelta(minutes=settings.auth_password_reset_minutes)))
     await session.flush()
     return user, token
@@ -325,6 +385,10 @@ async def reset_password(session: AsyncSession, token: str, new_password: str) -
 def send_password_reset_email(email: str, token: str) -> None:
     """Send through configured SMTP; deployment owns the public reset URL."""
     if not settings.smtp_host or not settings.smtp_from:
+        logger.warning(
+            "Password reset email skipped because SMTP_HOST or SMTP_FROM is not configured: recipient=%s",
+            email,
+        )
         return
     message = EmailMessage()
     message["Subject"] = "千智启源智能工作台：重置密码"
@@ -332,8 +396,15 @@ def send_password_reset_email(email: str, token: str) -> None:
     message["To"] = email
     reset_url = f"{settings.app_public_url.rstrip('/')}/reset-password?token={token}"
     message.set_content(f"请在 {settings.auth_password_reset_minutes} 分钟内打开以下链接重置密码：\n{reset_url}\n\n如无法打开链接，可在重置页面输入令牌：\n{token}")
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
-        if settings.smtp_use_tls:
+    _send_smtp_message(message)
+    logger.info("Password reset email sent: recipient=%s", email)
+
+
+def _send_smtp_message(message: EmailMessage) -> None:
+    """Send through STARTTLS (587) or implicit TLS/SMTPS (465)."""
+    client_class = smtplib.SMTP_SSL if settings.smtp_use_ssl else smtplib.SMTP
+    with client_class(settings.smtp_host, settings.smtp_port, timeout=10) as client:
+        if settings.smtp_use_tls and not settings.smtp_use_ssl:
             client.starttls()
         if settings.smtp_username:
             client.login(settings.smtp_username, settings.smtp_password)
@@ -343,6 +414,10 @@ def send_password_reset_email(email: str, token: str) -> None:
 def send_workspace_invitation_email(email: str, workspace_name: str, token: str) -> None:
     """Deliver an invitation token through the same deployment-managed SMTP channel."""
     if not settings.smtp_host or not settings.smtp_from:
+        logger.warning(
+            "Workspace invitation email skipped because SMTP_HOST or SMTP_FROM is not configured: recipient=%s",
+            email,
+        )
         return
     message = EmailMessage()
     message["Subject"] = f"千智启源智能工作台：加入 {workspace_name}"
@@ -350,12 +425,8 @@ def send_workspace_invitation_email(email: str, workspace_name: str, token: str)
     message["To"] = email
     invitation_url = f"{settings.app_public_url.rstrip('/')}/invitations/accept?token={token}"
     message.set_content(f"你受邀加入工作区「{workspace_name}」。请使用受邀邮箱登录后打开以下链接（{settings.auth_invitation_days} 天内有效）：\n{invitation_url}\n\n如无法打开链接，可在邀请接受页面输入令牌：\n{token}")
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as client:
-        if settings.smtp_use_tls:
-            client.starttls()
-        if settings.smtp_username:
-            client.login(settings.smtp_username, settings.smtp_password)
-        client.send_message(message)
+    _send_smtp_message(message)
+    logger.info("Workspace invitation email sent: recipient=%s", email)
 
 
 async def authenticate(session: AsyncSession, email: str, password: str, *, ip_address: str = "") -> User:

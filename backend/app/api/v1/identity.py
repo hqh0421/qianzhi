@@ -248,7 +248,18 @@ async def refresh(
 
 
 @router.post("/password/forgot", status_code=202)
-async def forgot_password(body: ForgotPasswordRequest, tasks: BackgroundTasks, session: AsyncSession = Depends(get_session)):
+async def forgot_password(
+    body: ForgotPasswordRequest,
+    request: Request,
+    tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+):
+    ip_address = request.client.host if request.client else ""
+    if not identity_service.ensure_password_reset_request_allowed(body.email, ip_address):
+        # Preserve the same response for known and unknown accounts, while
+        # ensuring repeated requests cannot fan out reset mails.
+        return {"ok": True}
+    identity_service.record_password_reset_request(body.email, ip_address)
     user, token = await identity_service.create_password_reset(session, body.email)
     if user:
         await identity_service.append_audit_log(

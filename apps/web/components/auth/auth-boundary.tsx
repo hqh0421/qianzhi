@@ -2,7 +2,13 @@
 
 import { createContext, useContext, useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { getCurrentUser, logout, type AuthUser } from '@/lib/auth-session'
+import {
+  getAuthenticatedWorkspaces,
+  getCurrentUser,
+  logout,
+  persistAuthenticatedWorkspace,
+  type AuthUser,
+} from '@/lib/auth-session'
 
 const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password'])
 const AuthContext = createContext<{ user: AuthUser | null }>({ user: null })
@@ -43,9 +49,10 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
 
     // This signal-less GET participates in the shared in-flight request. During
     // Strict Mode's setup-cleanup-setup probe, both effects reuse one request.
-    getCurrentUser()
-      .then((nextUser) => {
+    Promise.all([getCurrentUser(), getAuthenticatedWorkspaces()])
+      .then(([nextUser, workspaces]) => {
         if (!active || timedOut) return
+        persistAuthenticatedWorkspace({ workspaces })
         setUser(nextUser)
         setAuthenticated(true)
       })

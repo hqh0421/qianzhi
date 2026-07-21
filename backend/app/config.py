@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     auth_session_hours: int = 168
     auth_refresh_session_days: int = 30
     auth_password_reset_minutes: int = 30
+    auth_password_reset_request_window_seconds: int = 60
+    auth_password_reset_request_limit: int = 1
     auth_invitation_days: int = 7
     auth_login_rate_limit_redis_enabled: bool = True
     auth_login_rate_limit_redis_timeout_seconds: float = 0.2
@@ -23,6 +25,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
     api_encryption_key: str = ""
     debug: bool = True
     app_timezone: str = "Asia/Shanghai"

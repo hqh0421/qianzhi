@@ -22,7 +22,7 @@ export interface AuthReply {
   workspaces: AuthWorkspace[]
 }
 
-export function persistAuthenticatedWorkspace(reply: AuthReply) {
+export function persistAuthenticatedWorkspace(reply: Pick<AuthReply, 'workspaces'>) {
   // Token persistence is owned by HttpOnly cookies. Remove legacy browser-readable tokens.
   localStorage.removeItem('qianzhi_auth_token')
   localStorage.removeItem('qianzhi_refresh_token')
@@ -46,6 +46,10 @@ export function safeNextPath(value: string | null, fallback = '/') {
 
 export async function getCurrentUser(signal?: AbortSignal) {
   return apiGet<AuthUser>('/auth/me', { auth: 'optional', signal })
+}
+
+export async function getAuthenticatedWorkspaces(signal?: AbortSignal) {
+  return apiGet<AuthWorkspace[]>('/auth/workspaces', { auth: 'required', signal })
 }
 
 export async function logout() {
