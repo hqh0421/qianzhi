@@ -1,7 +1,10 @@
 """模型配置 API。"""
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -18,10 +21,12 @@ from app.schemas.model import (
     ModelCatalogResponse,
     ModelConfigRequest,
     ModelConfigResponse,
+    ModelEnabledRequest,
     ModelTestRequest,
     ModelTestResponse,
 )
-from app.services.model_service import ModelConfigService, test_model_connection
+from app.services import identity_service
+from app.services.model_service import ModelCatalogConflictError, ModelConfigService, test_model_connection
 
 logger = get_logger("api.model")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -60,8 +65,15 @@ def _public_config_response(config) -> ModelConfigResponse:
     return ModelConfigResponse.model_validate(payload)
 
 
+def _same_endpoint(left: str, right: str) -> bool:
+    """Compare saved endpoints without treating a trailing slash as a change."""
+    return left.strip().rstrip("/") == right.strip().rstrip("/")
+
+
 @router.get("/config")
-async def get_model_config():
+async def get_model_config(
+    _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
+):
     logger.info("GET /model/config")
     session = session_factory.create_session()
     try:
@@ -83,7 +95,7 @@ async def get_model_config():
 @router.post("/config")
 async def save_model_config(
     body: ModelConfigRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("POST /model/config provider=%s model=%s", body.provider_id, body.model)
@@ -99,9 +111,21 @@ async def save_model_config(
             max_tokens=body.max_tokens,
             workspace_id=current_workspace_id(),
         )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="model.config.saved",
+            resource_type="model_config",
+            resource_id=config.id,
+            metadata={"provider": config.provider_id, "model": config.model, "modelType": config.model_type},
+        )
         await session.commit()
         logger.info("Default llm saved: id=%s", config.id)
         return SaveConfigWrapper(config=_public_config_response(config))
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as e:
         await session.rollback()
         logger.warning("Save default llm failed: %s", str(e)[:100])
@@ -111,7 +135,9 @@ async def save_model_config(
 
 
 @router.get("/catalog")
-async def get_model_catalog():
+async def get_model_catalog(
+    _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
+):
     logger.info("GET /model/catalog")
     session = session_factory.create_session()
     try:
@@ -130,7 +156,7 @@ async def get_model_catalog():
 @router.put("/catalog")
 async def save_model_catalog(
     body: ModelCatalogRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("PUT /model/catalog providers=%d", len(body.providers))
@@ -138,8 +164,25 @@ async def save_model_catalog(
     try:
         service = ModelConfigService(session)
         catalog = await service.save_catalog(body, workspace_id=current_workspace_id())
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="model.catalog.saved",
+            resource_type="model_catalog",
+            metadata={"providerCount": len(body.providers)},
+        )
         await session.commit()
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
+    except ModelCatalogConflictError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="模型目录存在唯一性冲突，请刷新后重试") from exc
     except Exception:
         await session.rollback()
         logger.exception("Save model catalog failed")
@@ -154,39 +197,81 @@ async def test_model(
     _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
-    logger.info("POST /model/providers/test provider=%s type=%s model=%s", body.provider_id, body.model_type, body.model)
+    logger.info(
+        "POST /model/providers/test provider=%s type=%s model=%s",
+        body.provider_id,
+        body.model_type,
+        body.model,
+    )
 
     # 当 api_key 为掩码值或空时，从数据库查询真实密钥
     api_key = body.api_key
     if is_masked_secret(api_key) or not api_key:
         session = session_factory.create_session()
+        saved_endpoint: tuple[str, bool] | None = None
+        resolved_saved_secret = False
         try:
             service = ModelConfigService(session)
-            config = await service.resolve_config(
+            config = await service.get_exact_config(
                 model_type=body.model_type,
                 workspace_id=current_workspace_id(),
                 provider_id=body.provider_id,
                 model=body.model,
             )
-            if config and config.api_key:
-                api_key = config.api_key
-                logger.info("Resolved API key from DB for provider=%s model=%s", body.provider_id, body.model)
+            if config:
+                saved_endpoint = (config.base_url, config.is_full_url)
+                if config.api_key:
+                    api_key = config.api_key
+                    resolved_saved_secret = True
+                    logger.info("Resolved API key from DB for provider=%s model=%s", body.provider_id, body.model)
+            if not api_key or is_masked_secret(api_key):
+                provider = await service.get_provider_config(body.provider_id, current_workspace_id())
+                if provider:
+                    saved_endpoint = saved_endpoint or (
+                        provider.credential_base_url,
+                        provider.credential_full_url,
+                    )
+                    if provider.credential_api_key:
+                        api_key = provider.credential_api_key
+                        resolved_saved_secret = True
+                        logger.info("Resolved provider API key from DB for provider=%s", body.provider_id)
+            if (
+                resolved_saved_secret
+                and saved_endpoint
+                and (
+                    not _same_endpoint(body.base_url, saved_endpoint[0])
+                    or body.is_full_url != saved_endpoint[1]
+                )
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="使用已保存密钥时，测试地址必须与已保存配置一致；如需测试新地址，请重新输入完整 API Key",
+                )
             await session.commit()
-        except Exception:
+        except HTTPException:
             await session.rollback()
+            raise
+        except Exception as exc:
+            await session.rollback()
+            logger.exception("Resolve model test credential failed: provider=%s", body.provider_id)
+            raise HTTPException(status_code=500, detail="读取已保存的模型凭据失败") from exc
         finally:
             await session.close()
 
-    ok, message = await test_model_connection(
-        provider_id=body.provider_id,
-        model_type=body.model_type,
-        base_url=body.base_url,
-        is_full_url=body.is_full_url,
-        model=body.model,
-        api_key=api_key,
-        temperature=body.temperature,
-        max_tokens=body.max_tokens,
-    )
+    try:
+        async with asyncio.timeout(45):
+            ok, message = await test_model_connection(
+                provider_id=body.provider_id,
+                model_type=body.model_type,
+                base_url=body.base_url,
+                is_full_url=body.is_full_url,
+                model=body.model,
+                api_key=api_key,
+                temperature=body.temperature,
+                max_tokens=body.max_tokens,
+            )
+    except TimeoutError:
+        ok, message = False, "连接测试超时（45 秒），请检查模型服务地址和网络。"
     logger.info("Test result: ok=%s msg=%s", ok, message[:100])
     return ModelTestResponse(ok=ok, message=message)
 
@@ -194,15 +279,24 @@ async def test_model(
 # ── 设置默认模型 ──────────────────────────────────────────────────
 
 class SetDefaultRequest(BaseModel):
-    model_config = {"alias_generator": lambda name: ''.join(word.capitalize() if i else word for i, word in enumerate(name.split('_'))), "populate_by_name": True}
+    model_config = {
+        "alias_generator": lambda name: "".join(
+            word.capitalize() if index else word for index, word in enumerate(name.split("_"))
+        ),
+        "populate_by_name": True,
+    }
     model_id: str = Field(..., description="要设为默认的 model config id")
-    model_type: str = Field(..., description="模型类型：llm / text-embedding / rerank")
+    model_type: str = Field(
+        ...,
+        pattern="^(llm|text-embedding|rerank)$",
+        description="模型类型：llm / text-embedding / rerank",
+    )
 
 
 @router.put("/catalog/default")
 async def set_default_model(
     body: SetDefaultRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
     """将指定模型设为该类型的默认模型，同时清除同类型其他模型的默认标记。"""
@@ -211,20 +305,21 @@ async def set_default_model(
     try:
         workspace_id = current_workspace_id()
         service = ModelConfigService(session)
-        target = await service.get_config_by_id(body.model_id, workspace_id)
+        target = await service.set_default_model(body.model_id, body.model_type, workspace_id)
         if target is None:
             raise HTTPException(status_code=404, detail="模型配置不存在或不属于当前工作区")
-        if target.model_type != body.model_type:
-            raise HTTPException(status_code=400, detail="模型类型与目标配置不一致")
-
-        await service._repo.clear_default_flags(body.model_type, workspace_id)
-        target.is_default = True
-        await session.flush()
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="model.default.changed",
+            resource_type="model_config",
+            resource_id=target.id,
+            metadata={"modelType": body.model_type},
+        )
+        catalog = await service.get_catalog(workspace_id=workspace_id)
         await session.commit()
         logger.info("Default model set: id=%s type=%s", body.model_id, body.model_type)
-
-        # 返回更新后的 catalog
-        catalog = await service.get_catalog(workspace_id=workspace_id)
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
     except HTTPException:
         await session.rollback()
@@ -232,6 +327,53 @@ async def set_default_model(
     except Exception:
         await session.rollback()
         logger.exception("Set default model failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.patch("/catalog/models/{model_id}/enabled")
+async def set_model_enabled(
+    model_id: str,
+    body: ModelEnabledRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """Enable or disable a model without rewriting the entire catalog.
+
+    This mirrors the instance-model status operation in RAGFlow and keeps a
+    disabled model out of runtime resolution immediately.
+    """
+    session = session_factory.create_session()
+    try:
+        workspace_id = current_workspace_id()
+        service = ModelConfigService(session)
+        config = await service.set_model_enabled(model_id, workspace_id, body.enabled)
+        if config is None:
+            raise HTTPException(status_code=404, detail="模型配置不存在或不属于当前工作区")
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="model.status.changed",
+            resource_type="model_config",
+            resource_id=config.id,
+            metadata={"enabled": config.enabled, "provider": config.provider_id, "modelType": config.model_type},
+        )
+        catalog = await service.get_catalog(workspace_id)
+        await session.commit()
+        return {
+            "ok": True,
+            "id": config.id,
+            "enabled": config.enabled,
+            "catalog": ModelCatalogResponse.model_validate(catalog),
+        }
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Set model enabled failed: %s", model_id)
         raise
     finally:
         await session.close()
@@ -248,7 +390,9 @@ class RerankModelItem(BaseModel):
 
 
 @router.get("/rerank-models")
-async def get_rerank_models():
+async def get_rerank_models(
+    _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
+):
     """获取系统中已配置的 rerank 模型列表，并自动标记默认模型。"""
     logger.info("GET /model/rerank-models")
     session = session_factory.create_session()
@@ -285,7 +429,9 @@ async def get_rerank_models():
 # ── 获取可用 Embedding 模型列表 ──────────────────────────────────────────
 
 @router.get("/embedding-models")
-async def get_embedding_models():
+async def get_embedding_models(
+    _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
+):
     """获取系统中已配置的 embedding 模型列表，并自动标记默认模型。"""
     logger.info("GET /model/embedding-models")
     session = session_factory.create_session()
@@ -293,8 +439,16 @@ async def get_embedding_models():
         service = ModelConfigService(session)
         configs = await service._repo.list_all(workspace_id=current_workspace_id())
         # 兼容两种类型名称："embedding" 和 "text-embedding"
-        embedding_configs = [c for c in configs if (c.model_type == "embedding" or c.model_type == "text-embedding") and c.enabled]
-        logger.info("Found %d embedding configs: %s", len(embedding_configs), [(c.provider_id, c.model, c.model_type) for c in embedding_configs])
+        embedding_configs = [
+            config
+            for config in configs
+            if config.model_type in {"embedding", "text-embedding"} and config.enabled
+        ]
+        logger.info(
+            "Found %d embedding configs: %s",
+            len(embedding_configs),
+            [(config.provider_id, config.model, config.model_type) for config in embedding_configs],
+        )
 
         models = [
             RerankModelItem(

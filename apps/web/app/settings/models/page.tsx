@@ -7,7 +7,7 @@ import './page.css'
 
 export default function ModelSettingsPage() {
   return (
-    <main className="settingsShell">
+    <main className="modelSettingsPage settingsShell">
       <section className="settingsWorkspace">
         <div className="pageTopBar">
           <Link className="backLink" href="/">

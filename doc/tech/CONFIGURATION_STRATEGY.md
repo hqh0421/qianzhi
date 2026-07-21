@@ -1,10 +1,10 @@
 # 配置体系与密钥管理方案
 
-更新时间：2026-07-16（完成代码同步；模型 BYOK 已加密落库，通用 Credentials 仍待实现）
+更新时间：2026-07-21（模型供应商实例、目录并发控制与严格连接探测已落地；通用 Credentials 仍待实现）
 
 > 当前配置模型和跨模块边界以[代码事实基线](../CODE_SYNC_BASELINE.md)为准。
 
-参考项目：Sim
+参考项目：Sim、Dify、RAGFlow
 
 ## 目标
 
@@ -34,14 +34,17 @@ Sim 不是把所有配置都写进代码，也不是把所有模型 Key 都只�
 - `backend/.env` 和 `backend/.env.example` 已同步当前本地开发配置。
 - 模型配置的 `api_key` 已通过 SQLAlchemy 类型在写库时使用 Fernet 加密；读取后仅在受信任的后端运行时解密，API 响应统一返回不含原始长度与内容的掩码 `••••`。
 - 模型目录保存支持掩码值回传：未重新输入密钥时保留原有密钥，不会把掩码写回数据库；旧的单配置接口会要求重新输入完整密钥。
+- `model_provider_configs` 已按工作区保存供应商实例、支持类型和供应商级加密凭据；`model_configs` 保存具体模型及可选的地址/密钥覆盖，空模型密钥继承供应商密钥。
+- 模型目录已加入自然键唯一约束、每类型活动默认模型唯一约束，以及基于工作区目录版本戳 `updatedAt` 的乐观并发检查。
+- 连接测试只精确读取被测模型及所属供应商凭据；复用已保存密钥时必须使用已保存 endpoint。LLM、Embedding、Rerank 分类型校验，并设置 45 秒总超时。
 - 生产环境必须配置 `API_ENCRYPTION_KEY`；开发环境未配置时保持旧数据兼容，以便本地启动与逐步迁移。
 
 未完成：
 
 - 没有统一梳理所有配置项。
-- 模型配置页保存的 API Key 还没有按 Sim BYOK 方式加密。
 - 插件凭据还没有独立 Credentials 表。
-- 缺少 `API_ENCRYPTION_KEY` 加密工具和密钥轮换策略。
+- 已有 `API_ENCRYPTION_KEY` 加密工具，但缺少密钥版本、轮换和批量重加密策略。
+- 模型连接测试结果尚未持久化为可观测的供应商健康状态，Provider 能力注册仍是内置清单与工作区实例的组合。
 - Docker 内外环境变量还没有完全区分：容器内应连 `db:5432` / `redis:6379`，宿主机本地开发才连 `localhost:15432` / `localhost:16379`。
 
 ## 目标分层
@@ -85,33 +88,26 @@ Sim 不是把所有配置都写进代码，也不是把所有模型 Key 都只�
 
 ## 模型配置目录（已落地）
 
-`model_configs` 已从单配置升级为模型目录，支持 LLM / Embedding / Rerank 三种模型类型。
+模型配置已从单记录升级为“供应商实例 + 模型目录”，支持 LLM / Embedding / Rerank 三种模型类型，并按工作区隔离。
 
 ### 数据模型
 
-| 字段 | 说明 |
-| :--- | :--- |
-| `provider_id` | 供应商 ID |
-| `model_type` | `llm` / `text-embedding` / `rerank` |
-| `name` | 展示名称 |
-| `base_url` | 模型服务地址 |
-| `is_full_url` | 是否把 `base_url` 当作最终请求地址直连 |
-| `model` | 具体模型名 |
-| `api_key` | 访问密钥 |
-| `temperature` | 仅 `llm` 相关 |
-| `max_tokens` | 仅 `llm` 相关 |
-| `context_window` | 上下文窗口大小 |
-| `thinking_mode` | 是否启用思考模式 |
-| `is_default` | 当前类型的默认模型 |
-| `enabled` | 是否启用 |
+| 表 | 主要字段 | 说明 |
+| :--- | :--- | :--- |
+| `model_provider_configs` | `workspace_id`、`provider_id`、`name`、`description`、`short_label`、`vendor`、`supported_types`、`credential_base_url`、`credential_full_url`、`credential_api_key`、`docs_url` | 保存工作区供应商实例及供应商级加密凭据；同一工作区的 `provider_id` 唯一 |
+| `model_configs` | `workspace_id`、`provider_id`、`model_type`、`name`、`base_url`、`is_full_url`、`model`、`api_key`、`temperature`、`max_tokens`、`context_window`、`thinking_mode`、`is_default`、`enabled` | 保存具体模型及模型级覆盖；同一工作区的 `(provider_id, model_type, model)` 唯一 |
+
+内置供应商为 `openai`、`anthropic` 和 `ollama`。设置页允许每个工作区创建 OpenAI-compatible 自定义供应商实例。模型级 `base_url` / `api_key` 可覆盖供应商配置；模型密钥留空时继承所属供应商密钥。数据库使用部分唯一索引保证同一工作区、同一模型类型最多只有一个 `is_default=true AND enabled=true` 的模型。
 
 ### 选择规则
 
 - `ModelConfigService.get_config()` 兼容旧逻辑，返回默认 `llm`
 - `ModelConfigService.get_config_by_id(config_id, model_type="llm")` 按模型配置记录 ID 读取启用模型，供工作流 LLM 节点下拉选择
-- `ModelConfigService.resolve_config(model_type=...)` 按类型取默认模型
+- `ModelConfigService.resolve_config(model_type=...)` 在没有显式供应商/模型选择时按类型取默认模型
+- 显式提供供应商和模型时必须精确命中；找不到时返回空，不会回退到其他默认模型
 - 知识库索引和检索优先取 `text-embedding`
-- 连接测试根据 `model_type` 分支执行
+- 模型禁用时会撤销其默认状态；若该类型不存在活动默认项，则从其他已启用模型中补选一个
+- 目录读取持有工作区共享锁，保存持有工作区排他锁；保存用请求中的 `updatedAt` 对比工作区目录版本戳，成功写入后推进版本，过期请求返回 409，避免混合快照、并发覆盖和删除记录造成版本回退
 - `is_full_url=false` 时，后端按模型类型补全路径
 - `is_full_url=true` 时，后端直接请求配置里的完整地址
 
@@ -123,7 +119,7 @@ LLM 节点右侧配置里的"模型"是 `model-select` 字段：
 - 下拉只展示 `type === "llm"` 且 `enabled === true` 的模型
 - 下拉值保存模型配置记录 `id`，不是裸 `model` 名称
 - 后端执行 `llm` 节点时，如果 `config.model` 能命中启用的 LLM 配置记录，就使用该记录的 `provider_id`、`base_url`、`is_full_url`、`api_key`、`model`
-- 如果 `config.model` 为空、未命中或没有 session，则回退到全局默认 LLM 配置
+- 如果 `config.model` 为空或运行路径没有显式选择，则使用全局默认 LLM；显式模型 ID/供应商模型未命中时不静默换用默认模型
 - 节点级 `temperature` 和 `maxTokens` 会覆盖所选模型配置里的默认值
 
 ### Provider 能力
@@ -132,14 +128,19 @@ LLM 节点右侧配置里的"模型"是 `model-select` 字段：
 - `openai` / OpenAI-compatible / `ollama` 走官方 OpenAI SDK 调用链
 - `anthropic` 走官方 Anthropic SDK 调用链
 - `text-embedding` / `rerank` 根据模型类型走独立接口
-- 测试连接与运行时共用同一套配置字段和地址模式
+- 内置能力清单为 OpenAI=`llm/text-embedding`、Anthropic=`llm`、Ollama=`llm/text-embedding`；自定义 OpenAI-compatible 可声明 `rerank`，历史已配置类型以兼容并集保留
+- 测试连接按记录 ID 或供应商 + 模型精确查找，模型级密钥为空时仅继承同供应商密钥，不读取默认模型密钥；使用存量密钥时地址和完整地址模式必须与存量配置一致
+- LLM 探测要求返回非空文本；Embedding 探测要求非空且全部为有限数值的向量；Rerank 使用严格模式，异常时不返回降级分数，并要求非空排序结果
+- API 为单次连接测试设置 45 秒总超时；测试与运行时共用同一套地址模式
 
 ### 相关文件
 
-- `backend/app/models/model_config.py` — ORM 模型
+- `backend/app/models/model_config.py` — 模型与供应商实例 ORM
 - `backend/app/repositories/model_repository.py` — 数据访问层
+- `backend/app/repositories/model_provider_repository.py` — 供应商实例数据访问层
 - `backend/app/services/model_service.py` — 业务逻辑
 - `backend/app/api/v1/model.py` — API 路由
+- `backend/migrations/versions/20260721_0016_add_model_provider_configs.py` — 供应商表、目录唯一约束与历史数据回填迁移
 - `backend/app/core/model/provider.py` — Provider 抽象协议
 - `backend/app/core/model/openai_provider.py` — OpenAI 兼容 Provider
 - `backend/app/core/model/mock_provider.py` — Mock Provider（开发/测试兜底）
@@ -154,6 +155,8 @@ LLM 节点右侧配置里的"模型"是 `model-select` 字段：
 | C2 Settings 统一入口 | P0 | 部分完成 | `backend/app/config.py` 只做配置读取和校验 |
 | C3 密钥加密工具 | P0 | 已完成 | 基于 `API_ENCRYPTION_KEY` 实现 Fernet encrypt/decrypt/mask；密钥轮换策略后续补充 |
 | C4 模型配置 BYOK 改造 | P0 | 已完成 | 模型 Key 写库加密、运行时透明解密、前端/API 仅返回掩码 |
+| C4A 供应商实例与模型继承 | P0 | 已完成 | 供应商级加密凭据独立落库，模型允许按项覆盖或继承 |
+| C4B 模型目录一致性 | P0 | 已完成 | 自然键/活动默认唯一约束、`updatedAt` 乐观并发、禁用默认模型自动补选 |
 | C5 Credentials 表 | P1 | 未完成 | 插件和 MCP 凭据统一保存、引用、授权 |
 | C6 Docker/env 分层 | P1 | 未完成 | 本机、Docker、生产三套配置模板分离 |
 

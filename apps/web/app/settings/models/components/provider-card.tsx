@@ -1,146 +1,138 @@
-import { CirclePlus, KeyRound, Loader2, Pencil, PlugZap, Star } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown, ChevronUp, CirclePlus, KeyRound, Loader2, Pencil, PlugZap, Star, Trash2 } from 'lucide-react'
 import { modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
-
-function providerModelCount(provider: CatalogProvider, type: CatalogModelType) {
-  return provider.models.filter(model => model.type === type).length
-}
 
 export default function ProviderCard({
   provider,
-  pending,
   onAddModel,
   onManageCredentials,
   onRemoveModel,
   onEditModel,
   onTestModel,
-  onSetDefault,
+  onRemoveProvider,
+  onToggleModel,
   testingModelId,
   testResults,
+  modelTypeFilter = 'all',
 }: {
   provider: CatalogProvider
-  pending?: boolean
   onAddModel: (provider: CatalogProvider) => void
   onManageCredentials: (provider: CatalogProvider) => void
   onRemoveModel: (providerId: CatalogProviderId, modelId: string) => void
   onEditModel: (provider: CatalogProvider, model: CatalogModel) => void
   onTestModel: (provider: CatalogProvider, model: CatalogModel) => void
-  onSetDefault?: (model: CatalogModel) => void
+  onRemoveProvider?: (provider: CatalogProvider) => void
+  onToggleModel?: (model: CatalogModel, enabled: boolean) => void
   testingModelId?: string
   testResults?: Record<string, { ok: boolean; message: string }>
+  modelTypeFilter?: CatalogModelType | 'all'
 }) {
-  const statusText = pending ? '请先配置 API 地址并添加模型。' : `${provider.models.length} 个模型已录入`
+  const [modelsExpanded, setModelsExpanded] = useState(false)
+  const visibleModels = modelTypeFilter === 'all'
+    ? provider.models
+    : provider.models.filter(model => model.type === modelTypeFilter)
+  const enabledCount = provider.models.filter(model => model.enabled).length
 
   return (
-    <article className={`providerCard provider-${provider.id} ${pending ? 'pending' : 'configured'}`}>
+    <article className={`providerCard provider-${provider.id}`}>
       <div className="providerCardHead">
         <div className="providerIdentity">
           <div className="providerLogo">{provider.shortLabel}</div>
           <div>
             <div className="providerNameRow">
               <strong>{provider.name}</strong>
-              <span className="providerVendor">{provider.vendor}</span>
+              <span className="providerSummary">{enabledCount}/{provider.models.length} 个模型启用</span>
             </div>
-            <p>{provider.description}</p>
+            <p>{provider.supportedTypes.map(type => modelTypeLabels[type]).join(' · ')}</p>
           </div>
         </div>
         <div className="providerHeadActions">
-          <button className="credentialButton" onClick={() => onManageCredentials(provider)} type="button">
+          <button className="credentialButton" onClick={() => onManageCredentials(provider)} title="配置供应商级地址和 API Key，模型可直接继承" type="button">
             <KeyRound size={14} />
-            {provider.credentialApiKey ? '管理 API 凭据' : '添加 API 凭据'}
+            供应商凭据
+          </button>
+          {provider.vendor === 'openai-compatible' && onRemoveProvider ? (
+            <button aria-label="删除供应商" className="iconButton danger" onClick={() => onRemoveProvider(provider)} type="button" title="删除供应商及其模型">
+              <Trash2 size={15} />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="providerStatusBar">
+        <span>{visibleModels.length} 个模型</span>
+        <div className="modelListControls">
+          {visibleModels.length > 0 ? (
+            <button aria-expanded={modelsExpanded} className="collapseModelsButton" onClick={() => setModelsExpanded(current => !current)} type="button">
+              {modelsExpanded ? '收起模型' : '展开模型'}
+              {modelsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          ) : null}
+          <button className="addModelButton" onClick={() => onAddModel(provider)} type="button">
+            <CirclePlus size={14} />
+            添加模型
           </button>
         </div>
       </div>
 
-      <div className="providerTypeRow">
-        {provider.supportedTypes.map(type => (
-          <span key={type} className="typeChip">{modelTypeLabels[type]}</span>
-        ))}
-      </div>
-
-      <div className="providerStatusBar">
-        <span>{statusText}</span>
-        <button className="addModelButton" onClick={() => onAddModel(provider)} type="button">
-          <CirclePlus size={14} />
-          添加模型
-        </button>
-      </div>
-
-      {provider.models.length > 0 && (
+      {modelsExpanded && visibleModels.length > 0 && (
         <div className="providerModelList">
-          {provider.models.map(model => (
-            <div key={model.id} className="providerModelItem">
+          {visibleModels.map(model => (
+            <div key={model.id} className={`providerModelItem ${model.enabled ? '' : 'disabled'}`}>
               <div className="providerModelMain">
                 <div className="providerModelTitleRow">
                   <strong>{model.name}</strong>
                   <span className="typeChip subtle">{modelTypeLabels[model.type]}</span>
                   {model.isDefault && <span className="defaultBadge"><Star size={11} /> 默认</span>}
+                  {!model.enabled && <span className="disabledBadge">已停用</span>}
                 </div>
                 <span>{model.modelId}</span>
-                <small>{model.baseUrl || provider.credentialBaseUrl}</small>
-                <div className="inheritHint">{(model.fullUrl ?? provider.credentialFullUrl) ? '完整地址模式' : '根地址补全模式'}</div>
-                {!model.apiKey ? <div className="inheritHint">当前继承供应商凭据</div> : null}
-                <div className="modelParamRow">
-                  <span title="温度">Temp: {model.temperature}</span>
-                  <span title="最大输出 Token">MaxTok: {model.maxTokens}</span>
-                  <span title="上下文窗口">Ctx: {model.contextWindow}</span>
-                  {model.thinkingMode ? <span className="thinkingBadge" title="Thinking 模式已启用">Think</span> : null}
-                </div>
-                {testResults?.[`${provider.id}:${model.modelId}`] && testingModelId !== `${provider.id}:${model.modelId}` ? (
-                  <div className={`testFeedback ${testResults[`${provider.id}:${model.modelId}`].ok ? 'success' : 'error'}`}>{testResults[`${provider.id}:${model.modelId}`].message}</div>
+                <small>{model.apiKey || model.baseUrl ? '使用独立连接配置' : '继承供应商连接配置'} · {(model.fullUrl ?? provider.credentialFullUrl) ? '完整地址' : '自动补全地址'}</small>
+                {testResults?.[model.id] && testingModelId !== model.id ? (
+                  <div className={`testFeedback ${testResults[model.id].ok ? 'success' : 'error'}`} role="status">{testResults[model.id].message}</div>
                 ) : null}
               </div>
               <div className="providerModelActions">
-                {!model.isDefault && onSetDefault && (
+                {onToggleModel && (
                   <button
-                    className="setDefaultButton"
-                    onClick={() => onSetDefault(model)}
+                    aria-checked={model.enabled}
+                    className={`modelStatusButton ${model.enabled ? 'enabled' : ''}`}
+                    onClick={() => onToggleModel(model, !model.enabled)}
+                    role="switch"
                     type="button"
-                    title={`设为 ${modelTypeLabels[model.type]} 默认模型`}
+                    title={model.enabled ? '停用模型' : '启用模型'}
                   >
-                    <Star size={14} />
-                    设为默认
+                    <span aria-hidden className="modelStatusKnob" />
+                    <span className="srOnly">{model.enabled ? '已启用' : '已停用'}</span>
                   </button>
                 )}
                 <button
-                  className="editModelButton"
+                  aria-label={`编辑 ${model.name}`}
+                  className="iconButton"
                   onClick={() => onEditModel(provider, model)}
+                  title="编辑模型"
                   type="button"
                 >
-                  <Pencil size={14} />
-                  编辑
+                  <Pencil size={15} />
                 </button>
                 <button
-                  className="testModelButton"
-                  disabled={testingModelId === `${provider.id}:${model.modelId}`}
+                  aria-label={`测试 ${model.name} 连接`}
+                  className="iconButton"
+                  disabled={testingModelId === model.id}
                   onClick={() => onTestModel(provider, model)}
+                  title={testingModelId === model.id ? '测试中' : '测试连接'}
                   type="button"
                 >
-                  {testingModelId === `${provider.id}:${model.modelId}` ? <Loader2 size={14} className="spinIcon" /> : <PlugZap size={14} />}
-                  {testingModelId === `${provider.id}:${model.modelId}` ? '测试中' : '测试连接'}
+                  {testingModelId === model.id ? <Loader2 size={15} className="spinIcon" /> : <PlugZap size={15} />}
                 </button>
-                <button className="removeModelButton" onClick={() => void onRemoveModel(provider.id, model.id)} type="button">
-                  删除
+                <button aria-label={`删除 ${model.name}`} className="iconButton danger" onClick={() => void onRemoveModel(provider.id, model.id)} title="删除模型" type="button">
+                  <Trash2 size={15} />
                 </button>
               </div>
             </div>
           ))}
         </div>
       )}
-
-      <div className="providerMetaGrid">
-        <div>
-          <span>LLM</span>
-          <strong>{providerModelCount(provider, 'llm')}</strong>
-        </div>
-        <div>
-          <span>Embedding</span>
-          <strong>{providerModelCount(provider, 'text-embedding')}</strong>
-        </div>
-        <div>
-          <span>Rerank</span>
-          <strong>{providerModelCount(provider, 'rerank')}</strong>
-        </div>
-      </div>
     </article>
   )
 }

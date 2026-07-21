@@ -1,8 +1,17 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-20
+更新时间：2026-07-21
 
 当前主线：V1 客户演示版。优先保证三套真实场景的 Agent、工作流、知识库、文件和运行结果闭环；revision、完整事务幂等、队列恢复、企业审计和规模化治理进入 V2。
+
+### 2026-07-21 模型供应商实例与目录治理
+
+- 新增 `model_provider_configs` 和工作区级 Repository，独立保存供应商展示信息、支持类型、地址模式及加密凭据；`model_configs` 继续保存具体模型和模型级覆盖，空模型密钥继承所属供应商密钥。
+- 迁移 `20260721_0016` 回填现有供应商数据，并加入“工作区 + 供应商 + 类型 + 模型”自然键唯一约束，以及“工作区 + 类型”已启用默认模型部分唯一索引。
+- `backend/sql/legacy_init.sql` 已同步当前迁移结构：补齐 `model_provider_configs`、供应商/模型密钥字段长度、自然键约束、活动默认模型部分唯一索引和存量供应商回填，保证全新初始化与 Alembic 升级结果一致。
+- 全目录保存使用工作区行锁和稳定的 `updatedAt` 目录版本戳，过期请求返回 409；禁用默认模型会清除默认状态，并在同类型已启用模型中补选默认项。
+- 连接测试改为精确匹配被测模型及其供应商凭据，不再借用默认模型配置；复用存量密钥时绑定存量 endpoint。LLM 要求非空文本，Embedding 要求非空有限数值向量，Rerank 使用严格模式并要求非空结果，接口总超时 45 秒。
+- **剩余项**：连接健康状态/最近验证时间持久化、token/cost 统计、动态 Provider 能力注册、通用 Credentials 引用与密钥轮换、PostgreSQL 迁移和并发场景集成回归。
 
 ### 2026-07-16 MinIO 工作区隔离收口
 
@@ -11,7 +20,7 @@
 - 临时清理接口只枚举当前工作区前缀，不再操作全局 `temp/`。
 - 工作流文件解析和附件兼容入口拒绝读取其他工作区的 MinIO key。
 - 历史数据库已记录且通过资源权限查询到的旧知识库对象仍可读取；无法证明归属的旧聊天附件要求重新上传。当前不进行破坏性搬迁，后续可另做后台迁移。
-参考项目：Dify（GitHub）、n8n（GitHub）、Sim（GitHub）  
+参考项目：Dify（GitHub）、RAGFlow（GitHub）、n8n（GitHub）、Sim（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL + Redis/Celery
 
 ---
@@ -46,11 +55,11 @@
 
 ## 一、模块总览
 
-| 模块 | 优先级 | 状态 | Dify/n8n/Sim 对标完成度 |
+| 模块 | 优先级 | 状态 | Dify/RAGFlow/n8n/Sim 对标完成度 |
 | :--- | :--- | :--- | :--- |
 | 1. FastAPI 基础架构 | P0 | 已完成 | 70% |
 | 2. 数据库与 Repository 分层 | P0 | 部分完成 | 55% |
-| 3. 模型配置与 Provider | P0 | 已完成 | 60% |
+| 3. 模型配置与 Provider | P0 | 已完成基线 | 85% |
 | 4. 工作流定义持久化 | P0 | 已完成 | 70% |
 | 5. 工作流执行引擎 | P0 | 部分完成 | 55% |
 | 6. 运行记录与调试数据 | P0 | 部分完成 | 50% |
@@ -505,47 +514,53 @@
 | 子功能 | 状态 | 对标 | 说明 |
 | :--- | :--- | :--- | :--- |
 | ModelConfig ORM | ✅ 已完成 | 配置表 | `models/model_config.py` |
+| ModelProviderConfig ORM | ✅ 已完成 | Provider instance | `model_provider_configs`，按工作区保存供应商元数据和加密凭据 |
 | Workflow ORM | ✅ 已完成 | workflow definition | `models/workflow.py` |
 | WorkflowNode / WorkflowEdge ORM | ✅ 已完成 | DAG 节点边 | `models/workflow.py` |
 | WorkflowRun / WorkflowStepRun ORM | ✅ 已完成 | execution / node execution | `models/workflow_run.py` |
 | Model Repository | ✅ 已完成 | Repository | `repositories/model_repository.py` |
+| Model Provider Repository | ✅ 已完成 | Repository | `repositories/model_provider_repository.py` |
 | Workflow Repository | ✅ 已完成 | Repository | `repositories/workflow_repository.py` |
 | WorkflowRun Repository | ✅ 已完成 | Repository | `repositories/workflow_run_repository.py` |
 | Agent ORM / Repository | ❌ 未完成 | Agent definition | 待开发 |
-| Credentials ORM / Repository | ❌ 未完成 | 凭据管理 | 待开发 |
-| Alembic migration | 🔄 部分完成 | 版本化迁移 | 已有运行记录迁移，历史表迁移仍不完整 |
+| Credentials ORM / Repository | ❌ 未完成 | 通用凭据管理 | 模型供应商凭据已独立落库；插件/MCP 通用 Credentials 待开发 |
+| Alembic migration | 🔄 部分完成 | 版本化迁移 | 模型供应商表和模型目录约束已有增量迁移；其他历史表 baseline 仍不完整 |
 
 **剩余工作**：
 
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 补全 Alembic baseline | 未完成 | P0 | workflows/model_configs 等已有表需要正式 migration |
+| 补全 Alembic baseline | 未完成 | P0 | 模型目录已有 `20260721_0016`；仍需核对 workflows 等历史表基线 |
 | Agent ORM + Repository | 未完成 | P1 | 替换静态 Agent 定义 |
-| Credentials 表 | 未完成 | P1 | 插件和模型密钥不能明文存 workflow config |
+| Credentials 表 | 未完成 | P1 | 模型密钥已加密；插件/MCP 仍需通用凭据引用、授权和轮换 |
 | Repository 测试 | 未完成 | P1 | DB 层需要最小集成测试 |
 
 ---
 
-### BP-3：模型配置与 Provider ✅ 已完成
+### BP-3：模型配置与 Provider ✅ 已完成基线
 
 | 子功能 | 状态 | 对标 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 模型配置读取 | ✅ 已完成 | Provider settings | DB 优先、文件兜底 |
-| 模型配置保存 | ✅ 已完成 | Provider settings | `PUT /api/v1/models/config`，已改为 upsert + 删除缺失项，保留已有配置 `created_at` |
-| 测试连接 | ✅ 已完成 | Provider health check | 走真实后端 provider |
+| 模型配置读取 | ✅ 已完成 | Provider settings | 按工作区合并内置供应商清单、供应商实例和模型目录 |
+| 模型配置保存 | ✅ 已完成 | Provider settings | 供应商与模型 upsert + 删除缺失项，保留掩码密钥，使用 `updatedAt` 防止旧目录覆盖新配置 |
+| 供应商实例持久化 | ✅ 已完成 | RAGFlow/Dify provider settings | `model_provider_configs` 保存元数据、支持类型、地址和加密凭据；允许先建供应商后增模型 |
+| 模型凭据继承 | ✅ 已完成 | BYOK | 模型级地址/密钥可覆盖供应商配置，空模型密钥继承所属供应商密钥 |
+| 目录一致性约束 | ✅ 已完成 | Provider governance | 模型自然键唯一、每工作区每类型活动默认模型唯一 |
+| 启用与默认策略 | ✅ 已完成 | Default model | 可切换模型启用状态；禁用默认项后自动补选同类型已启用模型 |
+| 测试连接 | ✅ 已完成 | Provider health check | 精确读取被测模型/供应商凭据，不回退默认；分类型严格校验，API 总超时 45 秒 |
 | Mock Provider | ✅ 已完成 | 本地测试 | 无密钥可运行 |
 | OpenAI-compatible Provider | ✅ 已完成 | 多模型兼容 | DeepSeek、OpenAI-compatible |
-| 模型调用超时 | ✅ 已完成 | 稳定性 | httpx 90s，workflow wait_for 120s |
+| 模型调用超时 | ✅ 已完成 | 稳定性 | 连接测试总超时 45s；运行时继续使用各调用链既有超时策略 |
 
 **剩余工作**：
 
 | 子功能 | 状态 | 优先级 | 说明 |
 | :--- | :--- | :--- | :--- |
-| Provider 列表 API | 未完成 | P1 | 前端多 Provider 选择器依赖 |
-| 默认模型策略 | 未完成 | P1 | 工作流/Agent 默认模型 |
 | token/cost 记录 | 未完成 | P1 | 运行记录和计费依赖 |
-| 密钥加密 | 未完成 | P1 | API Key 需要加密存储 |
-| Sim BYOK 对齐 | 未完成 | P0 | 平台托管 Key 走 env，用户自带模型 Key 入库加密并脱敏回显 |
+| Provider 健康状态 | 未完成 | P1 | 持久化最近测试时间、状态和可诊断错误，不保存敏感响应 |
+| 动态 Provider 能力注册 | 未完成 | P1 | 当前仍以内置清单 + 工作区 OpenAI-compatible 实例为主 |
+| 通用 Credentials | 未完成 | P1 | 插件/MCP 共用凭据引用、授权、OAuth 与密钥轮换 |
+| 目录数据库回归 | 未完成 | P1 | 补 PostgreSQL 迁移、默认唯一冲突和多客户端并发保存集成测试 |
 
 ---
 
@@ -800,7 +815,7 @@
 | :--- | :--- | :--- |
 | `backend/app/api/v1/workflow.py` | ✅ 已完成 | 工作流列表、详情、生成、保存、运行、运行历史 |
 | `backend/app/api/v1/workflow_stream.py` | ✅ 已完成 | 工作流 SSE 流式执行（含 token/step metadata） |
-| `backend/app/api/v1/model.py` | ✅ 已完成 | 模型配置读取、保存、测试连接 |
+| `backend/app/api/v1/model.py` | ✅ 已完成 | 模型目录读取/保存、默认/启用切换、精确连接测试 |
 | `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent 列表、runtime 原型、通用 `POST /agents/chat` |
 | `backend/app/api/v1/agent_session.py` | ✅ 已完成 | 通用 agent session resolve API（Phase 1） |
 | `backend/app/api/v1/conversation.py` | ✅ 已完成 | 工作流级会话列表 / 默认会话 / 新会话 / 消息历史 |
@@ -814,7 +829,7 @@
 | 文件 | 状态 | 职责 |
 | :--- | :--- | :--- |
 | `backend/app/services/workflow_service.py` | 🔄 部分完成 | 工作流生成、执行、保存、运行历史 |
-| `backend/app/services/model_service.py` | ✅ 已完成 | 模型配置与测试连接 |
+| `backend/app/services/model_service.py` | ✅ 已完成 | 供应商/模型目录合并、密钥继承、并发保存、默认策略与严格测试 |
 | `backend/app/services/agent_service.py` | 🔄 部分完成 | Agent 原型服务 |
 | `backend/app/services/copilot_service.py` | ✅ 已完成 | Copilot 编辑编排、历史消息注入、监督与自动重试 |
 | `backend/app/services/copilot/session_service.py` | ✅ 已完成 | Workflow Copilot 会话解析与历史消息投影 |
@@ -867,10 +882,11 @@
 
 | 文件 | 状态 | 职责 |
 | :--- | :--- | :--- |
-| `backend/app/models/model_config.py` | ✅ 已完成 | 模型配置 ORM |
+| `backend/app/models/model_config.py` | ✅ 已完成 | `model_configs` 与 `model_provider_configs` ORM、目录唯一约束 |
 | `backend/app/models/workflow.py` | ✅ 已完成 | workflow/node/edge ORM |
 | `backend/app/models/workflow_run.py` | ✅ 已完成 | run/step_run ORM |
-| `backend/app/repositories/model_repository.py` | ✅ 已完成 | 模型配置仓储 |
+| `backend/app/repositories/model_repository.py` | ✅ 已完成 | 模型配置、显式默认和启用状态仓储 |
+| `backend/app/repositories/model_provider_repository.py` | ✅ 已完成 | 工作区供应商实例仓储 |
 | `backend/app/repositories/workflow_repository.py` | ✅ 已完成 | 工作流定义仓储 |
 | `backend/app/repositories/workflow_run_repository.py` | ✅ 已完成 | 工作流运行记录仓储 |
 | `backend/app/repositories/conversation_repository.py` | ✅ 已完成 | 会话/消息仓储 + 自建 conversations 表结构 |
@@ -914,7 +930,7 @@
 - 这些点位已经在源码附近加了 `Deprecated compatibility` / `Deprecated dev fallback` 注释。
 - 现阶段先标注，不直接删；避免误伤仍在跑的兼容链路。
 
-### 当前下一个小目标：V1 客户演示闭环（2026-07-20）
+### 当前下一个小目标：V1 客户演示闭环（2026-07-21）
 
 目标：在当前主从 Agent、SSE、多轮会话和稳定编辑协议基线上，优先跑通三套真实客户场景，修复所有影响演示可信度和连续性的错误。完整生产化能力进入 V2，权威顺序见 [`WORKFLOW_GUARDRAILS_PROGRESS.md`](WORKFLOW_GUARDRAILS_PROGRESS.md)。
 

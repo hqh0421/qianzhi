@@ -131,13 +131,13 @@ ON CONFLICT (id) DO NOTHING;
 -- =============================================
 CREATE TABLE IF NOT EXISTS model_configs (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    provider_id     VARCHAR(50)   NOT NULL DEFAULT 'mock',
+    provider_id     VARCHAR(64)   NOT NULL DEFAULT 'mock',
     model_type      VARCHAR(50)   NOT NULL DEFAULT 'llm',
     name            VARCHAR(200)  NOT NULL DEFAULT '',
     base_url        VARCHAR(500)  NOT NULL DEFAULT 'local://mock',
     is_full_url     BOOLEAN       NOT NULL DEFAULT false,
     model           VARCHAR(100)  NOT NULL DEFAULT 'mock-deepseek-chat',
-    api_key         VARCHAR(500)  NOT NULL DEFAULT '',
+    api_key         VARCHAR(2048) NOT NULL DEFAULT '',
     temperature     FLOAT         NOT NULL DEFAULT 0.7,
     max_tokens      INTEGER       NOT NULL DEFAULT 12000,
     context_window  INTEGER       NOT NULL DEFAULT 128000,
@@ -146,12 +146,40 @@ CREATE TABLE IF NOT EXISTS model_configs (
     enabled         BOOLEAN       NOT NULL DEFAULT true,
     workspace_id    VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_model_configs_workspace_provider_type_model
+        UNIQUE (workspace_id, provider_id, model_type, model)
+        DEFERRABLE INITIALLY DEFERRED
 );
 
 CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled);
 CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type);
 CREATE INDEX IF NOT EXISTS ix_model_configs_workspace_id ON model_configs(workspace_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_model_configs_workspace_default_type
+    ON model_configs(workspace_id, model_type)
+    WHERE is_default = true AND enabled = true;
+
+-- 供应商级连接配置；具体模型可继承或覆盖这里的地址和 API Key。
+CREATE TABLE IF NOT EXISTS model_provider_configs (
+    id                      VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id            VARCHAR(36)   NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    provider_id             VARCHAR(64)   NOT NULL,
+    name                    VARCHAR(100)  NOT NULL,
+    description             VARCHAR(500)  NOT NULL DEFAULT '',
+    short_label             VARCHAR(12)   NOT NULL DEFAULT 'AI',
+    vendor                  VARCHAR(100)  NOT NULL DEFAULT 'openai-compatible',
+    supported_types         JSON          NOT NULL DEFAULT '["llm", "text-embedding", "rerank"]'::json,
+    credential_base_url     VARCHAR(500)  NOT NULL DEFAULT '',
+    credential_full_url     BOOLEAN       NOT NULL DEFAULT false,
+    credential_api_key      VARCHAR(2048) NOT NULL DEFAULT '',
+    docs_url                VARCHAR(500)  NOT NULL DEFAULT '',
+    created_at              TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_model_provider_configs_workspace_provider UNIQUE (workspace_id, provider_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_model_provider_configs_workspace_id ON model_provider_configs(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_model_provider_configs_provider_id ON model_provider_configs(provider_id);
 
 -- =============================================
 -- Agent 定义表
@@ -747,16 +775,88 @@ COMMENT ON TABLE workspace_members IS '用户与工作区的成员关系及角�
 COMMENT ON TABLE auth_sessions IS '用户访问令牌、刷新令牌及撤销状态。';
 COMMENT ON TABLE password_reset_tokens IS '密码重置令牌的有效期和使用状态。';
 COMMENT ON TABLE workspace_invitations IS '工作区成员邀请、角色和令牌状态。';
+COMMENT ON TABLE model_provider_configs IS '工作区模型供应商实例及可被模型继承的连接凭据。';
 
 CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_ws_deleted ON workspace_files(workspace_id, deleted_at);
 
 -- 旧版数据库结构兼容；与上面的新库完整建表保持一致。
+ALTER TABLE model_configs ALTER COLUMN provider_id TYPE VARCHAR(64);
+ALTER TABLE model_configs ALTER COLUMN api_key TYPE VARCHAR(2048);
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000;
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE model_configs ALTER COLUMN max_tokens SET DEFAULT 12000;
 UPDATE model_configs SET max_tokens = 12000 WHERE max_tokens = 80000;
+UPDATE model_configs SET model_type = 'text-embedding' WHERE model_type = 'embedding';
+UPDATE model_configs SET is_default = false WHERE enabled = false AND is_default = true;
+
+DELETE FROM model_configs AS duplicate
+USING model_configs AS keeper
+WHERE duplicate.workspace_id = keeper.workspace_id
+  AND duplicate.provider_id = keeper.provider_id
+  AND duplicate.model_type = keeper.model_type
+  AND duplicate.model = keeper.model
+  AND (duplicate.updated_at, duplicate.id) < (keeper.updated_at, keeper.id);
+
+WITH ranked_defaults AS (
+    SELECT id, row_number() OVER (
+        PARTITION BY workspace_id, model_type
+        ORDER BY updated_at DESC, id DESC
+    ) AS position
+    FROM model_configs
+    WHERE is_default = true AND enabled = true
+)
+UPDATE model_configs
+SET is_default = false
+WHERE id IN (SELECT id FROM ranked_defaults WHERE position > 1);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'uq_model_configs_workspace_provider_type_model'
+          AND conrelid = 'model_configs'::regclass
+    ) THEN
+        ALTER TABLE model_configs
+            ADD CONSTRAINT uq_model_configs_workspace_provider_type_model
+            UNIQUE (workspace_id, provider_id, model_type, model)
+            DEFERRABLE INITIALLY DEFERRED;
+    END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_model_configs_workspace_default_type
+    ON model_configs(workspace_id, model_type)
+    WHERE is_default = true AND enabled = true;
+
+INSERT INTO model_provider_configs (
+    id, workspace_id, provider_id, name, description, short_label, vendor,
+    supported_types, credential_base_url, credential_full_url,
+    credential_api_key, docs_url, created_at, updated_at
+)
+SELECT DISTINCT ON (workspace_id, provider_id)
+    md5(workspace_id || ':' || provider_id), workspace_id, provider_id,
+    CASE provider_id
+        WHEN 'openai' THEN 'OpenAI'
+        WHEN 'anthropic' THEN 'Anthropic'
+        WHEN 'ollama' THEN 'Ollama'
+        ELSE initcap(replace(replace(provider_id, '-', ' '), '_', ' '))
+    END,
+    CASE WHEN provider_id IN ('openai', 'anthropic', 'ollama')
+        THEN '' ELSE '工作区自定义 OpenAI 兼容模型服务。' END,
+    CASE provider_id WHEN 'openai' THEN 'O' WHEN 'anthropic' THEN 'A' WHEN 'ollama' THEN 'Ol' ELSE 'API' END,
+    CASE WHEN provider_id = 'anthropic' THEN 'anthropic' WHEN provider_id = 'ollama' THEN 'ollama'
+        WHEN provider_id = 'openai' THEN 'openai' ELSE 'openai-compatible' END,
+    CASE provider_id
+        WHEN 'openai' THEN '["llm", "text-embedding"]'::json
+        WHEN 'anthropic' THEN '["llm"]'::json
+        WHEN 'ollama' THEN '["llm", "text-embedding"]'::json
+        ELSE '["llm", "text-embedding", "rerank"]'::json
+    END,
+    base_url, is_full_url, api_key, '', created_at, updated_at
+FROM model_configs
+ORDER BY workspace_id, provider_id, updated_at DESC
+ON CONFLICT (workspace_id, provider_id) DO NOTHING;
 
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb;
 ALTER TABLE knowledge_queries ADD COLUMN IF NOT EXISTS hit_results JSONB DEFAULT '[]'::jsonb;

@@ -52,6 +52,7 @@ class ModelReranker(BaseReranker):
         model: str = "rerank-multilingual-v3.0",
         provider: str = "",
         timeout: float = 30.0,
+        strict: bool = False,
     ):
         """初始化模型重排器。
 
@@ -62,11 +63,13 @@ class ModelReranker(BaseReranker):
             model: 重排模型名称
             provider: 提供者类型（自动推断端点格式）
             timeout: 请求超时时间（秒）
+            strict: 连接验证时抛出上游异常，不执行静默降级
         """
         self.provider = self._resolve_provider(provider, model)
         self.api_key = normalize_api_key(api_key)
         self.model = model
         self.timeout = timeout
+        self.strict = strict
 
         # 确定最终 URL
         if is_full_url:
@@ -147,12 +150,18 @@ class ModelReranker(BaseReranker):
 
         except httpx.TimeoutException:
             logger.warning("Rerank model request timed out")
+            if self.strict:
+                raise
             return documents[:top_k]
         except httpx.HTTPStatusError as e:
             logger.warning("Rerank model HTTP error %d: %s", e.response.status_code, str(e))
+            if self.strict:
+                raise
             return documents[:top_k]
         except Exception as e:
             logger.warning("Model rerank failed, returning original order: %s", str(e))
+            if self.strict:
+                raise
             return documents[:top_k]
 
     def _build_headers(self) -> dict:

@@ -1,0 +1,184 @@
+import pytest
+
+from app.schemas.model import ModelCatalogRequest, ModelConfigRequest
+
+
+def test_catalog_accepts_workspace_openai_compatible_provider():
+    catalog = ModelCatalogRequest.model_validate(
+        {
+            "providers": [
+                {
+                    "id": "company-gateway",
+                    "name": "Company Gateway",
+                    "credentialBaseUrl": "https://gateway.example.com/v1",
+                    "models": [
+                        {
+                            "id": "mdl_1",
+                            "name": "Qwen",
+                            "type": "llm",
+                            "modelId": "qwen-plus",
+                            "createdAt": "2026-07-21T00:00:00Z",
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    provider = catalog.providers[0]
+    assert provider.id == "company-gateway"
+    assert provider.vendor == "openai-compatible"
+    assert provider.supported_types == ["llm", "text-embedding", "rerank"]
+
+
+def test_catalog_rejects_unsafe_provider_identifier():
+    payload = {
+        "providers": [{"id": "https://gateway", "name": "Gateway", "models": []}],
+    }
+
+    with pytest.raises(ValueError):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def _model(model_id: str, *, model_type: str = "llm", default: bool = False, enabled: bool = True):
+    return {
+        "id": f"id-{model_type}-{model_id}",
+        "name": model_id,
+        "type": model_type,
+        "modelId": model_id,
+        "baseUrl": "https://gateway.example.com/v1",
+        "isDefault": default,
+        "enabled": enabled,
+        "createdAt": "2026-07-21T00:00:00Z",
+    }
+
+
+def test_catalog_rejects_duplicate_model_natural_key():
+    payload = {
+        "providers": [
+            {
+                "id": "gateway",
+                "name": "Gateway",
+                "models": [_model("qwen"), _model("qwen")],
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match="重复模型"):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_disabled_default_model():
+    payload = {
+        "providers": [
+            {
+                "id": "gateway",
+                "name": "Gateway",
+                "models": [_model("qwen", default=True, enabled=False)],
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match="停用模型不能设为默认"):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_multiple_defaults_for_same_type():
+    payload = {
+        "providers": [
+            {"id": "gateway-a", "name": "Gateway A", "models": [_model("qwen", default=True)]},
+            {"id": "gateway-b", "name": "Gateway B", "models": [_model("deepseek", default=True)]},
+        ]
+    }
+
+    with pytest.raises(ValueError, match="只能设置一个默认模型"):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_model_type_not_supported_by_provider():
+    payload = {
+        "providers": [
+            {
+                "id": "chat-only",
+                "name": "Chat only",
+                "supportedTypes": ["llm"],
+                "models": [_model("embed", model_type="text-embedding")],
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match="supportedTypes"):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_duplicate_model_config_ids_across_providers():
+    first = _model("qwen")
+    second = _model("deepseek")
+    second["id"] = first["id"]
+    payload = {
+        "providers": [
+            {"id": "gateway-a", "name": "Gateway A", "models": [first]},
+            {"id": "gateway-b", "name": "Gateway B", "models": [second]},
+        ]
+    }
+
+    with pytest.raises(ValueError, match="配置标识不能重复"):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_model_without_provider_or_model_endpoint():
+    payload = {
+        "providers": [
+            {"id": "gateway", "name": "Gateway", "models": [_model("qwen") | {"baseUrl": ""}]},
+        ]
+    }
+
+    with pytest.raises(ValueError, match="缺少基础 URL"):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_whitespace_model_name():
+    payload = {
+        "providers": [
+            {
+                "id": "gateway",
+                "name": "Gateway",
+                "credentialBaseUrl": "https://gateway.example.com/v1",
+                "models": [_model("qwen") | {"name": "   "}],
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError):
+        ModelCatalogRequest.model_validate(payload)
+
+
+def test_catalog_rejects_non_http_docs_url():
+    payload = {
+        "providers": [
+            {"id": "gateway", "name": "Gateway", "docsUrl": "javascript:alert(1)", "models": []},
+        ]
+    }
+
+    with pytest.raises(ValueError):
+        ModelCatalogRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("providerId", "Bad Provider"),
+        ("model", "   "),
+        ("baseUrl", "not-a-url"),
+    ],
+)
+def test_legacy_model_config_reuses_strict_catalog_validation(field, value):
+    payload = {
+        "providerId": "openai",
+        "model": "gpt-test",
+        "baseUrl": "https://api.openai.com/v1",
+    }
+    payload[field] = value
+
+    with pytest.raises(ValueError):
+        ModelConfigRequest.model_validate(payload)

@@ -173,13 +173,17 @@ qianzhi/
 
 ## 模型配置
 
-模型供应商页现在支持三类默认供应商入口：
+本节更新：2026-07-21。
+
+模型供应商页默认保留三类供应商入口：
 
 - `openai`
 - `anthropic`
 - `ollama`
 
-每个供应商下可维护三类模型：
+也可按工作区添加私有部署或模型网关的 **OpenAI-compatible** 供应商实例。供应商实例写入 `model_provider_configs`，具体模型写入 `model_configs`，均按工作区隔离。
+
+系统目录支持三类模型：
 
 - `llm`
 - `text-embedding`
@@ -187,19 +191,27 @@ qianzhi/
 
 保存链路：
 
-1. 前端页面保存到 `apps/web/app/api/model-catalog/route.ts`
-2. 前端路由转发到后端 `backend/app/api/v1/model.py`
-3. 后端写入数据库表 `model_configs`
+1. `/settings/models` 通过 `apps/web/app/settings/models/components/model-provider-settings.tsx` 组装目录请求
+2. `apps/web/lib/api.ts` 直接请求后端 `backend/app/api/v1/model.py`
+3. 后端在同一目录保存事务中写入 `model_provider_configs` 和 `model_configs`
 
 ## 数据库字段
 
-`model_configs` 当前新增字段：
+`model_provider_configs` 保存供应商实例的展示信息、支持的模型类型、供应商级地址和加密 API Key；`model_configs` 保存具体模型及其模型级覆盖项。模型级地址或密钥为空时继承供应商配置。
+
+`model_configs` 的主要目录字段：
 
 - `model_type`
 - `name`
 - `is_full_url`
 - `is_default`
 - `enabled`
+
+数据库同时约束：
+
+- 同一工作区内 `(provider_id, model_type, model)` 唯一
+- 同一工作区、同一模型类型最多只有一个“已启用且默认”的模型
+- 目录保存携带 `updatedAt`，旧页面覆盖新配置时返回冲突并要求刷新
 
 数据库结构由 `backend/migrations/versions/` 中的 Alembic 迁移统一管理。
 开发脚本和生产容器会在后端启动前执行 `python -m alembic upgrade head`。
@@ -217,27 +229,37 @@ uv run python -m alembic check
 
 ## 运行时取值规则
 
-- 聊天、Agent、工作流默认读取 `llm`
-- 知识库嵌入默认读取 `text-embedding`
+- 聊天、Agent、工作流未指定模型时读取默认 `llm`
+- 知识库嵌入未指定模型时读取默认 `text-embedding`
 - `rerank` 预留给后续检索重排模块
+- 显式传入供应商和模型时只接受精确匹配，不会静默回退到默认模型
+- 禁用默认模型时会清除其默认状态，并从同类型已启用模型中补选默认项
 
 ## 测试连接
 
 模型卡片上的 `测试连接` 会按模型类型调用不同测试逻辑：
 
 - `llm`：聊天补全测试
-- `text-embedding`：embedding 测试
-- `rerank`：重排测试
+- `text-embedding`：要求返回非空、有限数值向量
+- `rerank`：要求真实重排接口成功并返回非空结果，不使用异常降级分数
+
+连接测试只读取当前模型或其所属供应商的凭据，不借用默认模型密钥；复用已保存密钥时强制绑定已保存地址，单次探测最长 45 秒。
+
+内置能力清单按真实调用链收敛：OpenAI 和 Ollama 默认提供 LLM / Embedding，Anthropic 默认只提供 LLM；Rerank 默认由声明该能力的 OpenAI-compatible 服务提供。历史已配置类型仍会保留显示，避免迁移丢配置。
 
 ## 当前页面能力
 
 - 模型供应商页已拆成独立设置页，不再复用工作台侧边栏
-- 支持供应商级凭据和模型级配置
+- 页面采用参考 RAGFlow 的三分区布局：左上设置各类型默认模型、右侧浏览和筛选可选供应商、左下管理已配置模型
+- 供应商分组支持展开/收起模型列表；模型行、开关和弹窗采用低干扰的紧凑交互，并支持搜索、模型类型筛选和保存状态反馈
+- 默认模型只在顶部默认模型区选择，已配置模型行不再提供重复的“设为默认”操作
+- “供应商凭据”用于集中保存供应商级地址和 API Key，模型可继承，也可通过模型级配置覆盖
 - 支持模型新增、编辑、删除、测试连接
+- 支持模型启用/禁用和按类型设置默认模型
 - 支持模型地址两种模式：
   - 根地址补全模式
   - 完整地址直连模式
-- 默认保留 `openai`、`anthropic`、`ollama` 三个供应商入口
+- 默认保留 `openai`、`anthropic`、`ollama` 三个供应商入口，并支持添加 OpenAI-compatible 自定义供应商
 
 ### 地址填写规则
 

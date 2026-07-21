@@ -1,4 +1,4 @@
-export type CatalogProviderId = 'openai' | 'anthropic' | 'ollama'
+export type CatalogProviderId = string
 
 export type CatalogModelType = 'llm' | 'text-embedding' | 'rerank'
 
@@ -52,7 +52,7 @@ export const defaultModelCatalog: ModelCatalog = {
       description: '适合通用文本生成与 embedding，默认保留入口。',
       shortLabel: 'O',
       vendor: 'openai',
-      supportedTypes: ['llm', 'text-embedding', 'rerank'],
+      supportedTypes: ['llm', 'text-embedding'],
       credentialBaseUrl: 'https://api.openai.com/v1',
       credentialFullUrl: false,
       credentialApiKey: '',
@@ -65,7 +65,7 @@ export const defaultModelCatalog: ModelCatalog = {
       description: '适合高质量对话和长上下文场景，默认保留入口。',
       shortLabel: 'A',
       vendor: 'anthropic',
-      supportedTypes: ['llm', 'text-embedding', 'rerank'],
+      supportedTypes: ['llm'],
       credentialBaseUrl: 'https://api.anthropic.com',
       credentialFullUrl: false,
       credentialApiKey: '',
@@ -78,7 +78,7 @@ export const defaultModelCatalog: ModelCatalog = {
       description: '本地模型服务，适合离线或内网部署场景。',
       shortLabel: 'Ol',
       vendor: 'ollama',
-      supportedTypes: ['llm', 'text-embedding', 'rerank'],
+      supportedTypes: ['llm', 'text-embedding'],
       credentialBaseUrl: 'http://localhost:11434/v1',
       credentialFullUrl: false,
       credentialApiKey: '',
@@ -99,8 +99,10 @@ export function mergeModelCatalog(partial: Partial<ModelCatalog> | null | undefi
 
   for (const provider of partial?.providers || []) {
     const current = providerMap.get(provider.id)
-    if (!current)
+    if (!current) {
+      providerMap.set(provider.id, provider)
       continue
+    }
 
     providerMap.set(provider.id, {
       ...current,

@@ -35,6 +35,30 @@ class ModelConfigRepository:
         result = await self._session.execute(stmt)
         return result.scalars().first()
 
+    async def get_explicit_default_by_type(self, model_type: str, workspace_id: str) -> ModelConfig | None:
+        result = await self._session.execute(
+            select(ModelConfig).where(
+                ModelConfig.model_type == model_type,
+                ModelConfig.is_default.is_(True),
+                ModelConfig.enabled.is_(True),
+                ModelConfig.workspace_id == workspace_id,
+            )
+        )
+        return result.scalars().first()
+
+    async def get_first_enabled_by_type(self, model_type: str, workspace_id: str) -> ModelConfig | None:
+        result = await self._session.execute(
+            select(ModelConfig)
+            .where(
+                ModelConfig.model_type == model_type,
+                ModelConfig.enabled.is_(True),
+                ModelConfig.workspace_id == workspace_id,
+            )
+            .order_by(ModelConfig.updated_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def get_enabled_by_id(
         self,
         config_id: str,
@@ -68,6 +92,23 @@ class ModelConfigRepository:
             stmt = stmt.where(ModelConfig.model_type == model_type)
         stmt = stmt.order_by(ModelConfig.is_default.desc(), ModelConfig.updated_at.desc()).limit(1)
         result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def find_any_by_provider_model(
+        self,
+        provider_id: str,
+        model: str,
+        workspace_id: str,
+        model_type: str,
+    ) -> ModelConfig | None:
+        result = await self._session.execute(
+            select(ModelConfig).where(
+                ModelConfig.provider_id == provider_id,
+                ModelConfig.model == model,
+                ModelConfig.model_type == model_type,
+                ModelConfig.workspace_id == workspace_id,
+            )
+        )
         return result.scalar_one_or_none()
 
     async def create(
@@ -166,3 +207,20 @@ class ModelConfigRepository:
             .values(is_default=False)
         )
         await self._session.execute(stmt)
+
+    async def set_enabled(self, config_id: str, workspace_id: str, enabled: bool) -> ModelConfig | None:
+        config = await self.get_enabled_by_id(config_id, workspace_id) if enabled else None
+        if config is None:
+            stmt = select(ModelConfig).where(
+                ModelConfig.id == config_id,
+                ModelConfig.workspace_id == workspace_id,
+            )
+            result = await self._session.execute(stmt)
+            config = result.scalar_one_or_none()
+        if config is None:
+            return None
+        config.enabled = enabled
+        if not enabled:
+            config.is_default = False
+        await self._session.flush()
+        return config

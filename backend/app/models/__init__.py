@@ -12,7 +12,7 @@ from app.models.identity import (
     WorkspaceMember,
 )
 from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule, KnowledgeQuery
-from app.models.model_config import ModelConfig
+from app.models.model_config import ModelConfig, ModelProviderConfig
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
 from app.models.workflow_checkpoint import WorkflowCheckpoint
 from app.models.workflow_run import WorkflowRun, WorkflowStepRun
@@ -35,6 +35,7 @@ __all__ = [
     "KnowledgeProcessRule",
     "KnowledgeQuery",
     "ModelConfig",
+    "ModelProviderConfig",
     "WorkspaceFile",
     "Workspace",
     "WorkspaceMember",

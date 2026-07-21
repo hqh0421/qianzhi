@@ -1,5 +1,10 @@
 """模型配置服务。"""
 
+import math
+from datetime import datetime, timezone
+from urllib.parse import urlsplit, urlunsplit
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.model.auth import mask_api_key, normalize_api_key
@@ -10,11 +15,26 @@ from app.core.rag.entities.document import Document
 from app.core.rag.rerank.rerank_model import ModelReranker
 from app.libs.encryption import is_masked_secret, mask_secret
 from app.libs.logging import get_logger
+from app.models.identity import Workspace
+from app.repositories.model_provider_repository import ModelProviderConfigRepository
 from app.repositories.model_repository import ModelConfigRepository
 from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
 from app.utils.datetime import format_datetime
 
 logger = get_logger("service.model")
+
+
+class ModelCatalogConflictError(RuntimeError):
+    """Raised when a stale full-catalog update would overwrite newer changes."""
+
+
+def _safe_url_for_log(value: str) -> str:
+    parsed = urlsplit(value)
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+
+
+def _same_endpoint(left: str, right: str) -> bool:
+    return left.strip().rstrip("/") == right.strip().rstrip("/")
 
 DEFAULT_PROVIDER_META = {
     "openai": {
@@ -22,7 +42,7 @@ DEFAULT_PROVIDER_META = {
         "description": "适合通用文本生成与 embedding，默认保留入口。",
         "shortLabel": "O",
         "vendor": "openai",
-        "supportedTypes": ["llm", "text-embedding", "rerank"],
+        "supportedTypes": ["llm", "text-embedding"],
         "credentialBaseUrl": "https://api.openai.com/v1",
         "credentialFullUrl": False,
         "docsUrl": "https://platform.openai.com/docs",
@@ -32,7 +52,7 @@ DEFAULT_PROVIDER_META = {
         "description": "适合高质量对话和长上下文场景，默认保留入口。",
         "shortLabel": "A",
         "vendor": "anthropic",
-        "supportedTypes": ["llm", "text-embedding", "rerank"],
+        "supportedTypes": ["llm"],
         "credentialBaseUrl": "https://api.anthropic.com",
         "credentialFullUrl": False,
         "docsUrl": "https://docs.anthropic.com",
@@ -42,7 +62,7 @@ DEFAULT_PROVIDER_META = {
         "description": "本地模型服务，适合离线或内网部署场景。",
         "shortLabel": "Ol",
         "vendor": "ollama",
-        "supportedTypes": ["llm", "text-embedding", "rerank"],
+        "supportedTypes": ["llm", "text-embedding"],
         "credentialBaseUrl": "http://localhost:11434/v1",
         "credentialFullUrl": False,
         "docsUrl": "https://ollama.com/library",
@@ -54,7 +74,26 @@ class ModelConfigService:
     """模型配置业务逻辑。"""
 
     def __init__(self, session: AsyncSession):
+        self._session = session
         self._repo = ModelConfigRepository(session)
+        self._provider_repo = ModelProviderConfigRepository(session)
+
+    async def _lock_workspace(self, workspace_id: str) -> Workspace:
+        """Serialize catalog mutations within one workspace transaction."""
+        result = await self._session.execute(
+            select(Workspace)
+            .where(Workspace.id == workspace_id)
+            .with_for_update()
+        )
+        workspace = result.scalar_one_or_none()
+        if workspace is None:
+            raise ValueError("工作区不存在")
+        return workspace
+
+    async def _touch_catalog_version(self, workspace: Workspace) -> None:
+        """Advance the stable catalog version even when the newest row is deleted."""
+        workspace.updated_at = datetime.now(timezone.utc)
+        await self._session.flush()
 
     async def get_config(self, workspace_id: str):
         """兼容旧接口：返回默认 llm。"""
@@ -71,6 +110,24 @@ class ModelConfigService:
     ):
         return await self._repo.get_enabled_by_id(config_id, workspace_id, model_type)
 
+    async def get_provider_config(self, provider_id: str, workspace_id: str):
+        return await self._provider_repo.get(provider_id, workspace_id)
+
+    async def get_exact_config(
+        self,
+        model_type: str,
+        workspace_id: str,
+        provider_id: str,
+        model: str,
+    ):
+        """Resolve only the requested model; never fall back to another provider."""
+        return await self._repo.find_any_by_provider_model(
+            provider_id=provider_id,
+            model=model,
+            workspace_id=workspace_id,
+            model_type=model_type,
+        )
+
     async def resolve_config(
         self,
         model_type: str,
@@ -78,41 +135,84 @@ class ModelConfigService:
         provider_id: str | None = None,
         model: str | None = None,
     ):
-        if provider_id and model:
-            matched = await self._repo.find_by_provider_model(
+        if provider_id is not None or model is not None:
+            if not provider_id or not model:
+                return None
+            return await self._repo.find_by_provider_model(
                 provider_id=provider_id,
                 model=model,
                 workspace_id=workspace_id,
                 model_type=model_type,
             )
-            if matched:
-                return matched
         return await self.get_default_config(model_type, workspace_id)
 
     async def get_catalog(self, workspace_id: str) -> ModelCatalogResponse:
+        # Read the catalog under a shared workspace lock. All catalog writers
+        # take FOR UPDATE on the same row, so the payload and version token
+        # cannot come from different READ COMMITTED snapshots.
+        workspace_result = await self._session.execute(
+            select(Workspace)
+            .where(Workspace.id == workspace_id)
+            .with_for_update(read=True)
+        )
+        workspace = workspace_result.scalar_one_or_none()
         configs = await self._repo.list_all(workspace_id)
+        provider_records = await self._provider_repo.list_all(workspace_id)
+        provider_record_map = {item.provider_id: item for item in provider_records}
+        provider_ids = list(DEFAULT_PROVIDER_META)
+        provider_ids.extend(
+            sorted(
+                ({item.provider_id for item in provider_records} | {item.provider_id for item in configs})
+                - set(DEFAULT_PROVIDER_META)
+            )
+        )
         providers = []
-        for provider_id, meta in DEFAULT_PROVIDER_META.items():
+        for provider_id in provider_ids:
+            record = provider_record_map.get(provider_id)
+            meta = DEFAULT_PROVIDER_META.get(provider_id)
             provider_models = []
             provider_configs = [item for item in configs if item.provider_id == provider_id]
-            credential_base_url = meta["credentialBaseUrl"]
-            credential_full_url = meta["credentialFullUrl"]
-            credential_api_key = ""
-            if provider_configs:
+            credential_base_url = (
+                (record.credential_base_url if record else "")
+                or (meta or {}).get("credentialBaseUrl", "")
+            )
+            credential_full_url = (
+                record.credential_full_url if record else bool((meta or {}).get("credentialFullUrl", False))
+            )
+            credential_api_key = mask_secret(record.credential_api_key) if record else ""
+            if provider_configs and record is None:
                 latest = sorted(provider_configs, key=lambda item: item.updated_at, reverse=True)[0]
-                credential_base_url = latest.base_url or credential_base_url
+                credential_base_url = latest.base_url or str(credential_base_url)
                 credential_full_url = latest.is_full_url
                 credential_api_key = mask_secret(latest.api_key)
+            supported_types = list(
+                (meta or {}).get("supportedTypes")
+                or (record.supported_types if record else ["llm", "text-embedding", "rerank"])
+            )
+            for model_type in ("llm", "text-embedding", "rerank"):
+                has_configured_type = any(item.model_type == model_type for item in provider_configs)
+                if has_configured_type and model_type not in supported_types:
+                    supported_types.append(model_type)
 
             for item in provider_configs:
+                model_api_key = item.api_key
+                inherited_base_url = bool(
+                    record
+                    and item.base_url == record.credential_base_url
+                    and item.is_full_url == record.credential_full_url
+                )
+                inherited_api_key = bool(
+                    record
+                    and model_api_key == record.credential_api_key
+                )
                 provider_models.append({
                     "id": item.id,
                     "name": item.name or item.model,
                     "type": item.model_type,
                     "modelId": item.model,
-                    "baseUrl": item.base_url,
-                    "fullUrl": item.is_full_url,
-                    "apiKey": mask_secret(item.api_key),
+                    "baseUrl": "" if inherited_base_url else item.base_url,
+                    "fullUrl": None if inherited_base_url else item.is_full_url,
+                    "apiKey": "" if inherited_api_key else mask_secret(model_api_key),
                     "temperature": item.temperature,
                     "max_tokens": item.max_tokens,
                     "context_window": item.context_window,
@@ -124,21 +224,21 @@ class ModelConfigService:
 
             providers.append({
                 "id": provider_id,
-                "name": meta["name"],
-                "description": meta["description"],
-                "shortLabel": meta["shortLabel"],
-                "vendor": meta["vendor"],
-                "supportedTypes": meta["supportedTypes"],
+                "name": (meta or {}).get("name") or (record.name if record else provider_id),
+                "description": (meta or {}).get("description") or (record.description if record else ""),
+                "shortLabel": (meta or {}).get("shortLabel") or (record.short_label if record else "API"),
+                "vendor": (meta or {}).get("vendor") or (record.vendor if record else "openai-compatible"),
+                "supportedTypes": supported_types,
                 "credentialBaseUrl": credential_base_url,
                 "credentialFullUrl": credential_full_url,
                 "credentialApiKey": credential_api_key,
-                "docsUrl": meta["docsUrl"],
+                "docsUrl": (meta or {}).get("docsUrl") or (record.docs_url if record else ""),
                 "models": provider_models,
             })
 
         return ModelCatalogResponse.model_validate({
             "providers": providers,
-            "updatedAt": max((format_datetime(item.updated_at) for item in configs), default=""),
+            "updatedAt": format_datetime(workspace.updated_at) if workspace else "",
         })
 
     async def save_config(
@@ -153,53 +253,121 @@ class ModelConfigService:
         context_window: int = 128000,
         thinking_mode: bool = False,
     ):
+        workspace = await self._lock_workspace(workspace_id)
         if is_masked_secret(api_key):
             raise ValueError("为保护已保存的密钥，请重新输入完整 API Key 后再保存")
-        await self._repo.clear_default_flags("llm", workspace_id)
-        return await self._repo.create(
+        normalized_api_key = normalize_api_key(api_key)
+        meta = DEFAULT_PROVIDER_META.get(provider_id, {})
+        await self._provider_repo.upsert(
             provider_id=provider_id,
-            model_type="llm",
-            name=model,
-            base_url=base_url,
-            is_full_url=False,
-            model=model,
-            api_key=normalize_api_key(api_key),
-            temperature=temperature,
-            max_tokens=max_tokens,
-            context_window=context_window,
-            thinking_mode=thinking_mode,
-            is_default=True,
-            enabled=True,
             workspace_id=workspace_id,
+            name=str(meta.get("name") or provider_id),
+            description=str(meta.get("description") or "工作区自定义 OpenAI 兼容模型服务。"),
+            short_label=str(meta.get("shortLabel") or "API"),
+            vendor=str(meta.get("vendor") or "openai-compatible"),
+            supported_types=list(meta.get("supportedTypes") or ["llm", "text-embedding", "rerank"]),
+            credential_base_url=base_url,
+            credential_full_url=False,
+            credential_api_key=normalized_api_key,
+            docs_url=str(meta.get("docsUrl") or ""),
         )
+        await self._repo.clear_default_flags("llm", workspace_id)
+        existing = await self._repo.find_any_by_provider_model(provider_id, model, workspace_id, "llm")
+        if existing is not None:
+            config = await self._repo.upsert(
+                existing=existing,
+                provider_id=provider_id,
+                model_type="llm",
+                name=model,
+                base_url=base_url,
+                is_full_url=False,
+                model=model,
+                api_key=normalized_api_key,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                context_window=context_window,
+                thinking_mode=thinking_mode,
+                is_default=True,
+                enabled=True,
+            )
+        else:
+            config = await self._repo.create(
+                provider_id=provider_id,
+                model_type="llm",
+                name=model,
+                base_url=base_url,
+                is_full_url=False,
+                model=model,
+                api_key=normalized_api_key,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                context_window=context_window,
+                thinking_mode=thinking_mode,
+                is_default=True,
+                enabled=True,
+                workspace_id=workspace_id,
+            )
+        await self._touch_catalog_version(workspace)
+        return config
 
     async def save_catalog(self, body: ModelCatalogRequest, workspace_id: str) -> ModelCatalogResponse:
-        # 加载已有配置，用于 upsert 时保留 created_at
-        existing_configs = await self._repo.list_all(workspace_id)
-        existing_map = {(c.provider_id, c.model): c for c in existing_configs}
-        provider_existing_keys = {
-            provider_id: sorted(items, key=lambda item: item.updated_at, reverse=True)[0].api_key
-            for provider_id, items in {
-                provider_id: [item for item in existing_configs if item.provider_id == provider_id]
-                for provider_id in DEFAULT_PROVIDER_META
-            }.items()
-            if items
-        }
+        """Atomically synchronize provider instances and their model entries.
 
+        Masked secrets preserve the existing encrypted value. Omitting a
+        provider or model removes it from this workspace's catalog.
+        """
+        workspace = await self._lock_workspace(workspace_id)
+        existing_configs = await self._repo.list_all(workspace_id)
+        existing_providers = await self._provider_repo.list_all(workspace_id)
+        current_updated_at = format_datetime(workspace.updated_at)
+        if body.updated_at != current_updated_at:
+            raise ModelCatalogConflictError("模型目录已被其他操作更新，请刷新页面后重试")
+        existing_provider_map = {item.provider_id: item for item in existing_providers}
+        existing_map = {(c.provider_id, c.model, c.model_type): c for c in existing_configs}
+        existing_id_map = {item.id: item for item in existing_configs}
         # 收集用户显式标记的 is_default，按类型去重：每类型只保留一个 default
         default_marked_types: set[str] = set()
         for provider in body.providers:
             for item in provider.models:
                 if item.is_default and item.enabled:
-                    if item.type in default_marked_types:
-                        item.is_default = False
-                    else:
-                        default_marked_types.add(item.type)
+                    default_marked_types.add(item.type)
+
+        # Clear first so the partial unique default index is never violated
+        # while this full-catalog transaction moves a default to another row.
+        for model_type in ("llm", "text-embedding", "rerank"):
+            await self._repo.clear_default_flags(model_type, workspace_id)
 
         for provider in body.providers:
             credential_base_url = provider.credential_base_url.strip()
             credential_full_url = provider.credential_full_url
             credential_api_key = provider.credential_api_key.strip()
+            existing_provider = existing_provider_map.get(provider.id)
+            if is_masked_secret(credential_api_key):
+                if existing_provider is None:
+                    raise ValueError(f"供应商 {provider.id} 没有可保留的已保存密钥，请重新输入完整 API Key")
+                endpoint_changed = (
+                    not _same_endpoint(credential_base_url, existing_provider.credential_base_url)
+                    or credential_full_url != existing_provider.credential_full_url
+                )
+                if endpoint_changed:
+                    raise ValueError(f"供应商 {provider.id} 的地址已变化，请重新输入完整 API Key")
+                resolved_provider_api_key = existing_provider.credential_api_key
+            else:
+                resolved_provider_api_key = normalize_api_key(credential_api_key)
+
+            await self._provider_repo.upsert(
+                provider_id=provider.id,
+                workspace_id=workspace_id,
+                name=provider.name.strip(),
+                description=provider.description.strip(),
+                short_label=provider.short_label.strip(),
+                vendor=provider.vendor.strip(),
+                supported_types=list(provider.supported_types),
+                credential_base_url=credential_base_url,
+                credential_full_url=credential_full_url,
+                credential_api_key=resolved_provider_api_key,
+                docs_url=provider.docs_url.strip(),
+            )
             fallback_marked_types: set[str] = set()
             for item in provider.models:
                 if item.is_default:
@@ -215,14 +383,37 @@ class ModelConfigService:
                     default_marked_types.add(item.type)
                     fallback_marked_types.add(item.type)
 
-                key = (provider.id, item.model_id.strip())
-                existing = existing_map.pop(key, None)
-
-                submitted_api_key = item.api_key or credential_api_key
-                if is_masked_secret(submitted_api_key):
-                    resolved_api_key = existing.api_key if existing else provider_existing_keys.get(provider.id, "")
+                key = (provider.id, item.model_id.strip(), item.type)
+                existing = existing_id_map.get(item.id)
+                if existing is not None:
+                    existing_map.pop((existing.provider_id, existing.model, existing.model_type), None)
                 else:
-                    resolved_api_key = normalize_api_key(submitted_api_key)
+                    existing = existing_map.pop(key, None)
+                effective_base_url = (item.base_url or credential_base_url).strip()
+                if not effective_base_url:
+                    raise ValueError(f"模型 {provider.id}/{item.model_id} 缺少有效的基础 URL")
+                effective_full_url = item.is_full_url if item.is_full_url is not None else credential_full_url
+                inherits_provider_endpoint = not item.base_url and item.is_full_url is None
+
+                if is_masked_secret(item.api_key):
+                    if existing is None:
+                        raise ValueError(f"模型 {provider.id}/{item.model_id} 没有可保留的已保存密钥")
+                    endpoint_changed = (
+                        not _same_endpoint(effective_base_url, existing.base_url)
+                        or effective_full_url != existing.is_full_url
+                    )
+                    if endpoint_changed:
+                        raise ValueError(f"模型 {provider.id}/{item.model_id} 的地址已变化，请重新输入完整 API Key")
+                    resolved_api_key = existing.api_key
+                elif item.api_key.strip():
+                    resolved_api_key = normalize_api_key(item.api_key)
+                else:
+                    if resolved_provider_api_key and not inherits_provider_endpoint:
+                        raise ValueError(
+                            f"模型 {provider.id}/{item.model_id} 使用独立地址时不能继承供应商密钥，"
+                            "请填写当前模型的完整 API Key"
+                        )
+                    resolved_api_key = resolved_provider_api_key
 
                 if existing:
                     # 已有配置：更新字段，保留 created_at
@@ -231,8 +422,8 @@ class ModelConfigService:
                         provider_id=provider.id,
                         model_type=item.type,
                         name=item.name.strip(),
-                        base_url=(item.base_url or credential_base_url).strip(),
-                        is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
+                        base_url=effective_base_url,
+                        is_full_url=effective_full_url,
                         model=item.model_id.strip(),
                         api_key=resolved_api_key,
                         temperature=item.temperature,
@@ -244,12 +435,12 @@ class ModelConfigService:
                     )
                 else:
                     # 新增配置
-                    new_config = await self._repo.create(
+                    await self._repo.create(
                         provider_id=provider.id,
                         model_type=item.type,
                         name=item.name.strip(),
-                        base_url=(item.base_url or credential_base_url).strip(),
-                        is_full_url=item.is_full_url if item.is_full_url is not None else credential_full_url,
+                        base_url=effective_base_url,
+                        is_full_url=effective_full_url,
                         model=item.model_id.strip(),
                         api_key=resolved_api_key,
                         temperature=item.temperature,
@@ -265,8 +456,34 @@ class ModelConfigService:
         removed_ids = [c.id for c in existing_map.values()]
         if removed_ids:
             await self._repo.delete_by_ids(removed_ids, workspace_id)
+        await self._provider_repo.delete_missing(workspace_id, {provider.id for provider in body.providers})
+        await self._touch_catalog_version(workspace)
 
         return await self.get_catalog(workspace_id)
+
+    async def set_default_model(self, config_id: str, model_type: str, workspace_id: str):
+        workspace = await self._lock_workspace(workspace_id)
+        target = await self.get_config_by_id(config_id, workspace_id, model_type)
+        if target is None:
+            return None
+        await self._repo.clear_default_flags(model_type, workspace_id)
+        target.is_default = True
+        await self._touch_catalog_version(workspace)
+        return target
+
+    async def set_model_enabled(self, config_id: str, workspace_id: str, enabled: bool):
+        """Change model status and keep one explicit default per active type."""
+        workspace = await self._lock_workspace(workspace_id)
+        config = await self._repo.set_enabled(config_id, workspace_id, enabled)
+        if config is None:
+            return None
+        default = await self._repo.get_explicit_default_by_type(config.model_type, workspace_id)
+        if default is None:
+            fallback = await self._repo.get_first_enabled_by_type(config.model_type, workspace_id)
+            if fallback is not None:
+                fallback.is_default = True
+        await self._touch_catalog_version(workspace)
+        return config
 
 
 async def test_model_connection(
@@ -294,7 +511,7 @@ async def test_model_connection(
             provider_id,
             model_type,
             model,
-            base_url,
+            _safe_url_for_log(base_url),
             mask_api_key(normalized_api_key),
         )
         if model_type == "text-embedding":
@@ -305,6 +522,8 @@ async def test_model_connection(
                 model=model,
             )
             vector = await embedding.embed_query("test connection")
+            if not vector or not all(math.isfinite(float(value)) for value in vector):
+                return False, "Embedding 服务返回了空向量或非法数值。"
             dimension = len(vector)
             return True, f"Embedding 连接测试通过。向量维度 {dimension}。"
 
@@ -314,21 +533,34 @@ async def test_model_connection(
                 is_full_url=is_full_url,
                 api_key=normalized_api_key,
                 model=model,
+                strict=True,
             )
             docs = [
                 Document(page_content="苹果是一种水果。", metadata={}),
                 Document(page_content="模型连接测试文档。", metadata={}),
             ]
             reranked = await reranker.rerank("水果", docs, top_k=1)
+            if not reranked:
+                return False, "Rerank 服务未返回有效结果。"
             return True, f"Rerank 连接测试通过。返回 {len(reranked)} 条结果。"
 
         provider = create_provider(provider_id, base_url, normalized_api_key, is_full_url=is_full_url)
-        response: ModelResponse = await provider.chat_completion(
-            model=model,
-            messages=[{"role": "user", "content": "Hello, reply with one word."}],
-            temperature=temperature,
-            max_tokens=50,
-        )
+        try:
+            response: ModelResponse = await provider.chat_completion(
+                model=model,
+                messages=[{"role": "user", "content": "Hello, reply with one word."}],
+                temperature=temperature,
+                max_tokens=50,
+            )
+        finally:
+            http_client = getattr(provider, "http_client", None)
+            if http_client is not None:
+                try:
+                    await http_client.aclose()
+                except Exception as close_error:
+                    logger.warning("Close model test client failed: %s", str(close_error)[:100])
+        if not response.text.strip():
+            return False, "LLM 服务已响应，但没有返回文本内容。"
         logger.info("Test passed: model=%s", model)
         return True, f"LLM 连接测试通过。模型返回：{response.text[:100]}"
     except Exception as e:
