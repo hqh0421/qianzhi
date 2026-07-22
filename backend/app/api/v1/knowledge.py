@@ -38,8 +38,10 @@ from app.services.object_storage_service import ObjectStorageService, build_know
 from app.db.session_factory import session_factory
 from app.utils.datetime import format_datetime
 from app.api.v1.identity import (
+    WorkspaceContext,
     current_workspace_context,
     current_workspace_id,
+    identity_service,
     require_csrf_token,
     require_workspace_capability,
 )
@@ -51,6 +53,31 @@ DEFAULT_WORKSPACE_ID = current_workspace_id
 
 service = KnowledgeService()
 storage_service = ObjectStorageService()
+
+
+async def _append_resource_audit(
+    context: WorkspaceContext,
+    *,
+    action: str,
+    resource_type: str,
+    resource_id: str | None,
+    metadata: dict | None = None,
+) -> None:
+    """Record safe knowledge-resource metadata without affecting the primary action."""
+    try:
+        async with session_factory.create_session() as session:
+            await identity_service.append_audit_log(
+                session,
+                workspace_id=context.workspace_id,
+                actor_id=context.user.id if context.user else None,
+                action=action,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                metadata=metadata,
+            )
+            await session.commit()
+    except Exception:
+        logger.exception("Failed to append knowledge audit event: action=%s resource=%s", action, resource_id)
 
 
 def _format_datetime(dt) -> str:
@@ -112,9 +139,18 @@ def _segment_to_response(seg) -> DocumentSegmentResponse:
 
 
 @router.post("", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
-async def create_knowledge_base(req: CreateKnowledgeBaseRequest):
+async def create_knowledge_base(
+    req: CreateKnowledgeBaseRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     try:
         kb = await service.create_kb(DEFAULT_WORKSPACE_ID(), req)
+        await _append_resource_audit(
+            context,
+            action="knowledge_base.created",
+            resource_type="knowledge_base",
+            resource_id=kb["id"],
+        )
         return KnowledgeBaseResponse(**kb)
     except Exception as e:
         logger.exception("Failed to create knowledge base: %s", str(e))
@@ -203,7 +239,11 @@ async def get_query_statistics(kb_id: str):
 
 
 @router.patch("/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
-async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
+async def update_knowledge_base(
+    kb_id: str,
+    req: UpdateKnowledgeBaseRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     try:
         logger.info("PATCH /knowledge-bases/%s body=%s", kb_id, req.model_dump(exclude_unset=True))
         result = await service.update_kb(kb_id, DEFAULT_WORKSPACE_ID(), **req.model_dump(exclude_unset=True))
@@ -211,6 +251,13 @@ async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
             raise HTTPException(status_code=404, detail="Knowledge base not found")
         # update_kb 已返回纯 dict，直接构造响应
         result.setdefault("document_count", 0)
+        await _append_resource_audit(
+            context,
+            action="knowledge_base.updated",
+            resource_type="knowledge_base",
+            resource_id=kb_id,
+            metadata={"fields": sorted(req.model_dump(exclude_unset=True).keys())},
+        )
         return KnowledgeBaseResponse(**result)
     except HTTPException:
         raise
@@ -220,10 +267,19 @@ async def update_knowledge_base(kb_id: str, req: UpdateKnowledgeBaseRequest):
 
 
 @router.delete("/{kb_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
-async def delete_knowledge_base(kb_id: str):
+async def delete_knowledge_base(
+    kb_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     result = await service.delete_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not result:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
+    await _append_resource_audit(
+        context,
+        action="knowledge_base.deleted",
+        resource_type="knowledge_base",
+        resource_id=kb_id,
+    )
     return {"ok": True}
 
 
@@ -231,6 +287,7 @@ async def delete_knowledge_base(kb_id: str):
 async def upload_document(
     kb_id: str,
     file: UploadFile = File(...),
+    context: WorkspaceContext = Depends(current_workspace_context),
 ):
     suffix = Path(file.filename or "").suffix.lower()
     supported = {".txt", ".md", ".markdown", ".mdx", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".htm", ".html", ".csv"}
@@ -262,6 +319,13 @@ async def upload_document(
             file_id=file_id,
             object_name=object_name,
         )
+        await _append_resource_audit(
+            context,
+            action="knowledge_document.uploaded",
+            resource_type="knowledge_document",
+            resource_id=doc.id,
+            metadata={"knowledge_base_id": kb_id, "source_type": "upload"},
+        )
         return UploadDocumentResponse(
             id=doc.id,
             name=doc.name,
@@ -277,8 +341,19 @@ async def upload_document(
 
 
 @router.post("/{kb_id}/documents/manual", response_model=UploadDocumentResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
-async def create_manual_document(kb_id: str, req: CreateManualDocumentRequest):
+async def create_manual_document(
+    kb_id: str,
+    req: CreateManualDocumentRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     doc = await service.create_manual_document(kb_id, DEFAULT_WORKSPACE_ID(), req.name, req.content)
+    await _append_resource_audit(
+        context,
+        action="knowledge_document.created",
+        resource_type="knowledge_document",
+        resource_id=doc.id,
+        metadata={"knowledge_base_id": kb_id, "source_type": "manual"},
+    )
     return UploadDocumentResponse(
         id=doc.id,
         name=doc.name,
@@ -342,15 +417,30 @@ async def get_document(kb_id: str, doc_id: str):
 
 
 @router.delete("/{kb_id}/documents/{doc_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
-async def delete_document(kb_id: str, doc_id: str):
+async def delete_document(
+    kb_id: str,
+    doc_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     result = await service.delete_document(doc_id, DEFAULT_WORKSPACE_ID())
     if not result:
         raise HTTPException(status_code=404, detail="Document not found")
+    await _append_resource_audit(
+        context,
+        action="knowledge_document.deleted",
+        resource_type="knowledge_document",
+        resource_id=doc_id,
+        metadata={"knowledge_base_id": kb_id},
+    )
     return {"ok": True}
 
 
 @router.post("/{kb_id}/documents/{doc_id}/reindex", dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
-async def reindex_document(kb_id: str, doc_id: str):
+async def reindex_document(
+    kb_id: str,
+    doc_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     """重新索引文档（更新向量元数据中的文件名）。
 
     用于修复旧文档的 source_name 问题，将向量存储中的临时文件名
@@ -391,11 +481,22 @@ async def reindex_document(kb_id: str, doc_id: str):
     else:
         raise HTTPException(status_code=400, detail="Document has no content to reindex")
 
+    await _append_resource_audit(
+        context,
+        action="knowledge_document.reindexed",
+        resource_type="knowledge_document",
+        resource_id=doc_id,
+        metadata={"knowledge_base_id": kb_id},
+    )
     return {"ok": True, "message": "Document reindexed successfully"}
 
 
 @router.post("/{kb_id}/reindex-all", dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
-async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None):
+async def reindex_all_documents(
+    kb_id: str,
+    req: ReindexAllRequest | None = None,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     """重新索引知识库中的所有文档（后台异步执行）。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
@@ -472,6 +573,13 @@ async def reindex_all_documents(kb_id: str, req: ReindexAllRequest | None = None
 
     # 在后台执行，立即返回
     asyncio.create_task(_do_reindex())
+    await _append_resource_audit(
+        context,
+        action="knowledge_base.reindex_requested",
+        resource_type="knowledge_base",
+        resource_id=kb_id,
+        metadata={"document_count": total},
+    )
     return {"ok": True, "reindexed": 0, "total": total, "message": "重新索引任务已启动，正在后台执行"}
 
 
@@ -590,13 +698,24 @@ async def get_process_rule(kb_id: str):
 
 
 @router.patch("/{kb_id}/process-rule", response_model=ProcessRuleResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
-async def update_process_rule(kb_id: str, req: UpdateProcessRuleRequest):
+async def update_process_rule(
+    kb_id: str,
+    req: UpdateProcessRuleRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     """更新知识库的处理规则配置。"""
     kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
     rule = await service.update_process_rule(kb_id, DEFAULT_WORKSPACE_ID(), req.mode, req.rules)
+    await _append_resource_audit(
+        context,
+        action="knowledge_base.process_rule_updated",
+        resource_type="knowledge_base",
+        resource_id=kb_id,
+        metadata={"mode": req.mode},
+    )
     return ProcessRuleResponse(**rule)
 
 

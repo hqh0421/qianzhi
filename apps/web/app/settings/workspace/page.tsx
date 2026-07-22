@@ -57,11 +57,22 @@ const auditActionLabels: Record<string, string> = {
   'model.config.saved': '保存模型配置',
   'model.catalog.saved': '保存模型目录',
   'model.default.changed': '切换默认模型',
+  'model.status.changed': '更新模型启用状态',
+  'knowledge_base.created': '创建知识库',
+  'knowledge_base.updated': '更新知识库',
+  'knowledge_base.deleted': '删除知识库',
+  'knowledge_base.reindex_requested': '请求批量重建索引',
+  'knowledge_base.process_rule_updated': '更新知识库处理规则',
+  'knowledge_document.uploaded': '上传知识库文档',
+  'knowledge_document.created': '创建手工文档',
+  'knowledge_document.deleted': '删除知识库文档',
+  'knowledge_document.reindexed': '重建文档索引',
   'audit.exported': '导出审计日志',
 }
 const auditResourceLabels: Record<string, string> = {
   user: '用户', workspace: '工作区', workspace_member: '成员关系', workspace_invitation: '邀请',
   workflow: '工作流', conversation: '会话', model_config: '模型配置', model_catalog: '模型目录',
+  knowledge_base: '知识库', knowledge_document: '知识库文档',
   auth_session: '登录会话', audit_log: '审计日志',
 }
 
@@ -368,7 +379,7 @@ export default function WorkspaceSettingsPage() {
           {section === 'security' && canReadAudit && (
             <section className="settingsCard membersCard auditCard">
               <div className="cardHeading">
-                <div><h2>安全审计</h2><p>仅展示当前工作区的成员、邀请、会话和工作区安全事件。</p></div>
+                <div><h2>安全审计</h2><p>仅展示当前工作区内的成员、模型、知识库与资源安全事件。</p></div>
                 <button type="button" className="textLink auditExportButton" onClick={() => void exportAuditLogs()}><Download size={15} />导出 CSV</button>
               </div>
               <div className="auditFilters" aria-label="审计筛选">
@@ -380,6 +391,9 @@ export default function WorkspaceSettingsPage() {
                     <option value="workspace.invitation.revoked">邀请撤销</option>
                     <option value="auth.password_changed">密码修改</option>
                     <option value="model.config.saved">模型配置保存</option>
+                    <option value="model.status.changed">模型启用状态更新</option>
+                    <option value="knowledge_base.deleted">知识库删除</option>
+                    <option value="knowledge_document.deleted">知识库文档删除</option>
                   </select>
                 </label>
                 <label>资源
@@ -389,6 +403,9 @@ export default function WorkspaceSettingsPage() {
                     <option value="workspace_invitation">邀请</option>
                     <option value="user">用户</option>
                     <option value="model_config">模型配置</option>
+                    <option value="model_catalog">模型目录</option>
+                    <option value="knowledge_base">知识库</option>
+                    <option value="knowledge_document">知识库文档</option>
                     <option value="conversation">会话</option>
                     <option value="workflow">工作流</option>
                   </select>

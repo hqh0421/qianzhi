@@ -91,7 +91,7 @@
 - **CSRF 与 capability**：Cookie 会话写请求已接入双提交 CSRF token；固定角色 capability API 已提供，前端可据此隐藏无权限入口。
 - **审计日志基线**：新增 `audit_logs` 表与迁移，成员、邀请、密码、会话和工作区关键动作已写入结构化审计，可由 owner/admin 查询。
 - **文件隔离收口**：工作区文件上传、创建、更新、移动、重命名、删除已要求 editor 级权限和 CSRF；FileService 的更新、重命名、移动、删除、下载和临时下载均支持 workspace_id 过滤；Agent 文件工具 schema 保留并传递 workspaceId。
-- **仍未收口的后端 P0**：跨工作区 IDOR 自动化矩阵、统一 permission dependency 向全量 API 推广、MinIO 预签名 URL 端到端授权回归、历史对象迁移工具、审计导出/告警仍需继续补齐；新对象 key 前缀治理已完成。
+- **仍未收口的后端 P0**：跨工作区 IDOR 核心矩阵已验收，后续随新资源扩展；统一 permission dependency 向全量 API 推广、MinIO 下载/显式分享端到端授权回归、历史对象迁移工具及审计告警部署验收仍需继续补齐；新对象 key 前缀治理和审计 CSV 导出已完成。
 
 ### Agent 工具明细索引
 

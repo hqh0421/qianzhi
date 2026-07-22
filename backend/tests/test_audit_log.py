@@ -19,6 +19,23 @@ class _Session:
 
 
 class AuditLogTests(unittest.TestCase):
+    def test_knowledge_mutations_emit_safe_resource_audit_events(self) -> None:
+        source = (Path(__file__).parents[1] / "app" / "api" / "v1" / "knowledge.py").read_text(encoding="utf-8")
+        for action in (
+            "knowledge_base.created",
+            "knowledge_base.updated",
+            "knowledge_base.deleted",
+            "knowledge_document.uploaded",
+            "knowledge_document.created",
+            "knowledge_document.deleted",
+            "knowledge_document.reindexed",
+            "knowledge_base.reindex_requested",
+            "knowledge_base.process_rule_updated",
+        ):
+            self.assertIn(f'action="{action}"', source)
+        self.assertNotIn('metadata={"content"', source)
+        self.assertNotIn('metadata={"file_name"', source)
+
     def test_audit_log_api_supports_scoped_operational_filters(self) -> None:
         source = (Path(__file__).parents[1] / "app" / "api" / "v1" / "identity.py").read_text(encoding="utf-8")
         for parameter in ("action: str | None", "resource_type: str | None", "actor_id: str | None"):
@@ -67,9 +84,16 @@ class AuditLogTests(unittest.TestCase):
         self.assertIn('""note"": ""+formula""', csv_content)
 
     def test_high_risk_alert_uses_configured_recipients_without_metadata(self) -> None:
-        original = (identity_service.settings.audit_alert_emails, identity_service.settings.smtp_host)
+        original = (
+            identity_service.settings.audit_alert_emails,
+            identity_service.settings.smtp_host,
+            identity_service.settings.smtp_from,
+            identity_service.settings.audit_alert_actions,
+        )
         identity_service.settings.audit_alert_emails = "security@example.test, ops@example.test"
         identity_service.settings.smtp_host = "smtp.example.test"
+        identity_service.settings.smtp_from = "no-reply@example.test"
+        identity_service.settings.audit_alert_actions = "workspace.owner.transferred"
         try:
             with patch("app.services.identity_service._send_smtp_message") as send:
                 identity_service.send_audit_alert(
@@ -83,17 +107,26 @@ class AuditLogTests(unittest.TestCase):
             self.assertEqual(message["To"], "security@example.test, ops@example.test")
             self.assertNotIn("metadata", message.get_content().lower())
         finally:
-            identity_service.settings.audit_alert_emails, identity_service.settings.smtp_host = original
+            (
+                identity_service.settings.audit_alert_emails,
+                identity_service.settings.smtp_host,
+                identity_service.settings.smtp_from,
+                identity_service.settings.audit_alert_actions,
+            ) = original
 
     def test_high_risk_alert_is_deduplicated_per_resource(self) -> None:
         original = (
             identity_service.settings.audit_alert_emails,
             identity_service.settings.smtp_host,
+            identity_service.settings.smtp_from,
             identity_service.settings.audit_alert_dedup_seconds,
+            identity_service.settings.audit_alert_actions,
         )
         identity_service.settings.audit_alert_emails = "security@example.test"
         identity_service.settings.smtp_host = "smtp.example.test"
+        identity_service.settings.smtp_from = "no-reply@example.test"
         identity_service.settings.audit_alert_dedup_seconds = 300
+        identity_service.settings.audit_alert_actions = "workspace.owner.transferred"
         identity_service._audit_alert_deliveries.clear()
         try:
             with patch("app.services.identity_service._send_smtp_message") as send:
@@ -110,5 +143,7 @@ class AuditLogTests(unittest.TestCase):
             (
                 identity_service.settings.audit_alert_emails,
                 identity_service.settings.smtp_host,
+                identity_service.settings.smtp_from,
                 identity_service.settings.audit_alert_dedup_seconds,
+                identity_service.settings.audit_alert_actions,
             ) = original
