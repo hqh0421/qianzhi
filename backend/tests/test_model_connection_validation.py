@@ -38,6 +38,31 @@ async def test_llm_probe_rejects_empty_response(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_llm_probe_explains_authentication_failure(monkeypatch):
+    class UnauthorizedProvider:
+        async def chat_completion(self, **_kwargs):
+            raise RuntimeError("Error code: 401 - AuthenticationError: API key missing or invalid")
+
+    monkeypatch.setattr(model_service, "create_provider", lambda *_args, **_kwargs: UnauthorizedProvider())
+
+    ok, message = await model_service.test_model_connection(
+        provider_id="gateway",
+        model_type="llm",
+        base_url="https://gateway.example.com/v1",
+        is_full_url=False,
+        model="secured-model",
+        api_key="invalid-secret",
+        temperature=0.7,
+        max_tokens=100,
+    )
+
+    assert ok is False
+    assert "HTTP 401" in message
+    assert "请求已携带访问凭据" in message
+    assert "invalid-secret" not in message
+
+
+@pytest.mark.asyncio
 async def test_strict_reranker_does_not_hide_connection_failure(monkeypatch):
     class FailingClient:
         async def __aenter__(self):

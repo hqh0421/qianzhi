@@ -4,6 +4,7 @@ export interface AuthUser {
   id: string
   email: string
   name: string
+  avatar?: string | null
   is_active: boolean
   created_at?: string | null
 }

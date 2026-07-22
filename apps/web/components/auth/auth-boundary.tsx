@@ -11,7 +11,7 @@ import {
 } from '@/lib/auth-session'
 
 const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password'])
-const AuthContext = createContext<{ user: AuthUser | null }>({ user: null })
+const AuthContext = createContext<{ user: AuthUser | null; updateUser: (user: AuthUser) => void }>({ user: null, updateUser: () => undefined })
 
 export function useAuth() {
   return useContext(AuthContext)
@@ -69,5 +69,5 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
     return <main aria-live="polite" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: '#64748b' }}>正在确认登录状态…</main>
   }
 
-  return <AuthContext.Provider value={{ user }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, updateUser: setUser }}>{children}</AuthContext.Provider>
 }

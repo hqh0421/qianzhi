@@ -1257,8 +1257,8 @@ export default function HomePage() {
 
         <div className="sidebarFooter">
           {currentUser && (
-            <Link className="sidebarAccount" href="/account/security" title={`${currentUser.name} · 账户安全`}>
-              <div className="sidebarAccountAvatar">{currentUser.name.slice(0, 1).toUpperCase()}</div>
+            <Link className="sidebarAccount" href="/account/profile" title={`${currentUser.name} · 个人资料与安全`}>
+              <div className={`sidebarAccountAvatar${currentUser.avatar ? ' hasAvatar' : ''}`}>{currentUser.avatar ? <img src={currentUser.avatar} alt={`${currentUser.name} 的头像`} /> : (currentUser.name.trim().slice(0, 2) || '?')}</div>
               <span className="sidebarAccountMeta"><strong>{currentUser.name}</strong><small>{currentUser.email}</small></span>
             </Link>
           )}

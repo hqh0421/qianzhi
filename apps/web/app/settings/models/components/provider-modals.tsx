@@ -1,5 +1,7 @@
-import { X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, ChevronDown, Search, Trash2, X } from 'lucide-react'
 import { modelTypeLabels, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
+import { loadProviderModelPresets, type RagflowModelPreset } from '@/lib/ragflow-model-presets'
 
 export type ModelFormState = {
   mode: 'create' | 'edit'
@@ -30,6 +32,174 @@ export type ProviderFormState = {
   baseUrl: string
   fullUrl: boolean
   apiKey: string
+}
+
+export function DeleteModelConfirmModal({
+  modelName,
+  providerName,
+  saving,
+  onCancel,
+  onConfirm,
+}: {
+  modelName: string
+  providerName: string
+  saving?: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <div className="modalOverlay" onClick={onCancel} onKeyDown={event => event.key === 'Escape' && !saving && onCancel()}>
+      <div aria-labelledby="delete-model-title" aria-modal="true" className="deleteConfirmModal" onClick={event => event.stopPropagation()} role="alertdialog">
+        <button aria-label="关闭删除模型弹窗" className="modalClose deleteModalClose" disabled={saving} onClick={onCancel} type="button"><X size={17} /></button>
+        <div className="deleteWarningIcon" aria-hidden><AlertTriangle size={20} /></div>
+        <div className="deleteConfirmContent">
+          <h2 id="delete-model-title">删除模型配置？</h2>
+          <p>即将从 <strong>{providerName}</strong> 中删除模型：</p>
+          <div className="deleteModelName"><Trash2 size={14} /><span>{modelName}</span></div>
+          <p className="deleteWarningText">删除后无法恢复。引用此模型的默认配置或工作流可能需要重新选择模型。</p>
+        </div>
+        <div className="deleteConfirmActions">
+          <button className="secondaryButton" disabled={saving} onClick={onCancel} type="button">取消</button>
+          <button autoFocus className="dangerButton" disabled={saving} onClick={onConfirm} type="button">
+            {saving ? '删除中…' : '确认删除'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function DeleteProviderConfirmModal({
+  modelCount,
+  providerName,
+  saving,
+  onCancel,
+  onConfirm,
+}: {
+  modelCount: number
+  providerName: string
+  saving?: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <div className="modalOverlay" onClick={onCancel} onKeyDown={event => event.key === 'Escape' && !saving && onCancel()}>
+      <div aria-labelledby="delete-provider-title" aria-modal="true" className="deleteConfirmModal" onClick={event => event.stopPropagation()} role="alertdialog">
+        <button aria-label="关闭删除供应商弹窗" className="modalClose deleteModalClose" disabled={saving} onClick={onCancel} type="button"><X size={17} /></button>
+        <div className="deleteWarningIcon" aria-hidden><AlertTriangle size={20} /></div>
+        <div className="deleteConfirmContent">
+          <h2 id="delete-provider-title">删除供应商实例？</h2>
+          <p>即将删除供应商实例及其全部模型配置：</p>
+          <div className="deleteModelName"><Trash2 size={14} /><span>{providerName} / default</span></div>
+          <p className="deleteWarningText">共包含 {modelCount} 个模型。删除后无法恢复，相关默认模型或工作流可能需要重新配置。</p>
+        </div>
+        <div className="deleteConfirmActions">
+          <button className="secondaryButton" disabled={saving} onClick={onCancel} type="button">取消</button>
+          <button autoFocus className="dangerButton" disabled={saving} onClick={onConfirm} type="button">
+            {saving ? '删除中…' : '确认删除'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function RagflowPresetPicker({
+  currentModelId,
+  excludedModels,
+  onSelect,
+  provider,
+}: {
+  currentModelId: string
+  excludedModels: Array<{ modelId: string; type: CatalogModelType }>
+  onSelect: (preset: RagflowModelPreset) => void
+  provider: CatalogProvider
+}) {
+  const [models, setModels] = useState<RagflowModelPreset[]>([])
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    void loadProviderModelPresets(provider.name)
+      .then((items) => {
+        if (!cancelled)
+          setModels(items.filter(item => provider.supportedTypes.includes(item.type)))
+      })
+      .catch(() => {
+        if (!cancelled)
+          setModels([])
+      })
+      .finally(() => {
+        if (!cancelled)
+          setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [provider.name, provider.supportedTypes])
+
+  useEffect(() => {
+    function closeOnOutsideClick(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node))
+        setOpen(false)
+    }
+    document.addEventListener('mousedown', closeOnOutsideClick)
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
+  }, [])
+
+  const availableModels = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase()
+    return models.filter((model) => {
+      const alreadyConfigured = excludedModels.some(item =>
+        item.modelId === model.name && item.type === model.type && model.name !== currentModelId,
+      )
+      return !alreadyConfigured && (!normalizedQuery
+        || model.name.toLowerCase().includes(normalizedQuery)
+        || modelTypeLabels[model.type].toLowerCase().includes(normalizedQuery))
+    })
+  }, [currentModelId, excludedModels, models, query])
+
+  return (
+    <div className="ragflowPresetField">
+      <span>可选模型</span>
+      <div className="ragflowPresetPicker" ref={rootRef}>
+        <Search aria-hidden size={15} />
+        <input
+          onChange={event => setQuery(event.target.value)}
+          onFocus={() => setOpen(true)}
+          placeholder={loading ? '正在加载 RAGFlow 模型目录…' : models.length ? `搜索 ${models.length} 个预置模型` : '该供应商支持自定义模型标识'}
+          value={query}
+        />
+        <ChevronDown aria-hidden className={open ? 'open' : ''} size={15} />
+        {open ? (
+          <div className="ragflowPresetOptions" role="listbox">
+            {availableModels.slice(0, 150).map(model => (
+              <button
+                key={`${model.type}:${model.name}`}
+                onClick={() => {
+                  onSelect(model)
+                  setQuery('')
+                  setOpen(false)
+                }}
+                role="option"
+                type="button"
+              >
+                <span>{model.name}</span>
+                <em>{modelTypeLabels[model.type]}</em>
+              </button>
+            ))}
+            {!loading && availableModels.length === 0 ? (
+              <div className="ragflowPresetEmpty">没有匹配的预置模型，可在下方直接填写自定义模型。</div>
+            ) : null}
+            {availableModels.length > 150 ? <div className="ragflowPresetHint">继续输入关键词以缩小结果范围</div> : null}
+          </div>
+        ) : null}
+      </div>
+      <small className="fieldHint">模型预设同步自仓库内 RAGFlow 清单；选择后仍可修改模型标识和参数。</small>
+    </div>
+  )
 }
 
 export function CustomProviderModal({
@@ -129,6 +299,24 @@ export function ModelConfigModal({
 
         <div className="modalBody">
           {error ? <div className="modalError" role="alert">{error}</div> : null}
+          {provider ? (
+            <RagflowPresetPicker
+              currentModelId={form.modelId}
+              excludedModels={provider.models
+                .filter(model => model.id !== form.modelIdValue)
+                .map(model => ({ modelId: model.modelId, type: model.type }))}
+              onSelect={preset => onChange({
+                ...form,
+                name: preset.name,
+                modelId: preset.name,
+                type: preset.type,
+                maxTokens: preset.maxTokens,
+                contextWindow: preset.contextWindow,
+                thinkingMode: preset.thinkingMode,
+              })}
+              provider={provider}
+            />
+          ) : null}
           <label>
             <span>显示名称</span>
             <input

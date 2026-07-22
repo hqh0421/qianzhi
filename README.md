@@ -175,7 +175,7 @@ qianzhi/
 
 本节更新：2026-07-22。
 
-模型供应商目录已与仓库内 RAGFlow 参考清单对齐，内置 55 个供应商入口，包括 OpenAI、Anthropic、Gemini、DeepSeek、Moonshot、Tongyi-Qianwen、ZHIPU-AI、SILICONFLOW、Ollama、OpenRouter、NVIDIA、Cohere、Voyage AI 等。
+模型供应商目录已与仓库内 RAGFlow 参考清单对齐，内置 60 个当前可执行类型的供应商入口，包括 OpenAI、Anthropic、Gemini、DeepSeek、Moonshot、Tongyi-Qianwen、ZHIPU-AI、SILICONFLOW、Ollama、OpenRouter、NVIDIA、Cohere、Voyage AI 等。
 
 私有部署或模型网关统一通过 **OpenAI-API-Compatible** 入口配置。供应商实例写入 `model_provider_configs`，具体模型写入 `model_configs`，均按工作区隔离。
 
@@ -246,8 +246,9 @@ uv run python -m alembic check
 ## 当前页面能力
 
 - 模型供应商页保持独立设置页外壳和简洁返回栏，不复用 `/settings/workspace` 的顶栏与设置侧栏
-- 内容区对齐 RAGFlow 的 3/5 + 2/5 三分区布局：左侧设置默认模型和管理已配置模型，右侧浏览、搜索和筛选 55 个供应商入口
-- 55 个供应商全部复用 RAGFlow 原始 SVG Symbol 或独立 SVG 图标；RAGFlow 无独立品牌图标的入口使用其通用模型图标
+- 内容区对齐 RAGFlow 的 3/5 + 2/5 三分区布局：左侧设置默认模型和管理已配置模型，右侧浏览、搜索和筛选 60 个供应商入口
+- 60 个供应商全部复用 RAGFlow 原始 SVG Symbol 或独立 SVG 图标；RAGFlow 无独立品牌图标的入口使用其通用模型图标
+- 添加/编辑模型支持搜索 65 个 RAGFlow 工厂中的 1001 条 LLM / Text Embedding / Rerank 预设，自动带入模型类型、上下文窗口和 Thinking 默认值；无静态清单的本地服务仍可直接填写自定义模型标识
 - 默认模型使用按供应商树形分组的自定义下拉，支持模型/供应商搜索、真实供应商图标和当前项高亮
 - 可选供应商支持整卡点击配置和悬停添加；已配置区域按供应商、`default` 实例、模型三级展示
 - 实例支持展开/收起、删除和设置；模型行支持启停、编辑、测试和删除

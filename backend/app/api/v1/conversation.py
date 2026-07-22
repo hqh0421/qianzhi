@@ -15,7 +15,7 @@ from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.conversation import ConversationCreateRequest, ConversationMessageCreateRequest
 from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
-from app.services import workflow_service
+from app.services import identity_service, workflow_service
 from app.utils.datetime import format_datetime
 
 logger = get_logger("api.conversation")
@@ -131,7 +131,7 @@ async def list_conversations_by_surface(
 
 
 @router.post("/conversations")
-async def create_generic_conversation(body: ConversationCreateRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
+async def create_generic_conversation(body: ConversationCreateRequest, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     """Create a non-default conversation for a generic agent surface."""
     session = session_factory.create_session()
     try:
@@ -148,6 +148,15 @@ async def create_generic_conversation(body: ConversationCreateRequest, _: Worksp
             workspace_id=workspace_id,
             user_id=None,
             title=body.title,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="conversation.created",
+            resource_type="conversation",
+            resource_id=row.id,
+            metadata={"surface": row.surface, "scopeType": row.scope_type, "scopeId": row.scope_id},
         )
         await session.commit()
         logger.info(
@@ -170,7 +179,7 @@ async def create_generic_conversation(body: ConversationCreateRequest, _: Worksp
 
 
 @router.post("/workflows/{workflow_id}/conversations/default")
-async def get_or_create_default_conversation(workflow_id: str, body: ConversationCreateRequest | None = None, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
+async def get_or_create_default_conversation(workflow_id: str, body: ConversationCreateRequest | None = None, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         payload = body or ConversationCreateRequest(workflow_id=workflow_id)
@@ -184,6 +193,15 @@ async def get_or_create_default_conversation(workflow_id: str, body: Conversatio
             workspace_id=current_workspace_id(),
             user_id=None,
             title=payload.title,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="conversation.default_resolved",
+            resource_type="conversation",
+            resource_id=row.id,
+            metadata={"workflowId": workflow_id},
         )
         await session.commit()
         return ConversationWrapper(conversation=_conversation_to_dict(row))
@@ -199,7 +217,7 @@ async def get_or_create_default_conversation(workflow_id: str, body: Conversatio
 
 
 @router.post("/workflows/{workflow_id}/conversations")
-async def create_conversation(workflow_id: str, body: ConversationCreateRequest | None = None, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
+async def create_conversation(workflow_id: str, body: ConversationCreateRequest | None = None, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         payload = body or ConversationCreateRequest(workflow_id=workflow_id)
@@ -214,6 +232,15 @@ async def create_conversation(workflow_id: str, body: ConversationCreateRequest 
             user_id=None,
             title=payload.title,
         )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="conversation.created",
+            resource_type="conversation",
+            resource_id=row.id,
+            metadata={"surface": row.surface, "workflowId": workflow_id},
+        )
         await session.commit()
         return ConversationWrapper(conversation=_conversation_to_dict(row))
     except Exception:
@@ -225,7 +252,7 @@ async def create_conversation(workflow_id: str, body: ConversationCreateRequest 
 
 
 @router.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
+async def delete_conversation(conversation_id: str, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
@@ -233,6 +260,14 @@ async def delete_conversation(conversation_id: str, _: WorkspaceContext = Depend
         deleted = await repo.delete(conversation_id, current_workspace_id()) if conversation else False
         if not deleted:
             raise HTTPException(status_code=404, detail="会话不存在")
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="conversation.deleted",
+            resource_type="conversation",
+            resource_id=conversation_id,
+        )
         await session.commit()
         return {"ok": True}
     except HTTPException:
@@ -265,7 +300,7 @@ async def list_messages(
 
 
 @router.post("/conversations/{conversation_id}/messages")
-async def add_message(conversation_id: str, body: ConversationMessageCreateRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
+async def add_message(conversation_id: str, body: ConversationMessageCreateRequest, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
     session = session_factory.create_session()
     try:
         repo = ConversationRepository(session)
@@ -279,6 +314,15 @@ async def add_message(conversation_id: str, body: ConversationMessageCreateReque
             tool_calls=body.tool_calls,
             workflow_diff=body.workflow_diff,
             metadata=body.metadata,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="conversation.message_added",
+            resource_type="conversation_message",
+            resource_id=row.id,
+            metadata={"conversationId": conversation_id, "role": row.role},
         )
         await session.commit()
         return MessageWrapper(message=_message_to_dict(row))

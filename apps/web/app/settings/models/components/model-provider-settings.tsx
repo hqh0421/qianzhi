@@ -5,7 +5,9 @@ import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import ProviderCard from './provider-card'
 import DefaultModelSelect from './default-model-select'
 import ProviderIcon from './provider-icon'
-import { CredentialConfigModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
+import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
+
+type PendingModelDelete = { providerId: CatalogProviderId; providerName: string; modelId: string; modelName: string }
 
 function providerConfigured(provider: CatalogProvider) {
   return provider.models.length > 0
@@ -24,6 +26,8 @@ export default function ModelProviderSettings() {
   const [modelTypeFilter, setModelTypeFilter] = useState<CatalogModelType | 'all'>('all')
   const [modelForm, setModelForm] = useState<ModelFormState | null>(null)
   const [credentialForm, setCredentialForm] = useState<CredentialFormState | null>(null)
+  const [pendingModelDelete, setPendingModelDelete] = useState<PendingModelDelete | null>(null)
+  const [pendingProviderDelete, setPendingProviderDelete] = useState<CatalogProvider | null>(null)
   const [testingModelId, setTestingModelId] = useState('')
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({})
   const [autoTestTrigger, setAutoTestTrigger] = useState(0)
@@ -125,12 +129,18 @@ export default function ModelProviderSettings() {
     }
   }
 
-  async function removeProviderInstance(provider: CatalogProvider) {
-    if (!window.confirm(`删除“${provider.name} / default”实例及其全部模型配置？此操作无法恢复。`))
+  function removeProviderInstance(provider: CatalogProvider) {
+    setPendingProviderDelete(provider)
+  }
+
+  async function confirmRemoveProviderInstance() {
+    if (!pendingProviderDelete)
       return
+    const provider = pendingProviderDelete
 
     if (!builtInProviderIds.has(provider.id)) {
-      await persistCatalog({ ...catalog, providers: catalog.providers.filter(item => item.id !== provider.id) })
+      if (await persistCatalog({ ...catalog, providers: catalog.providers.filter(item => item.id !== provider.id) }))
+        setPendingProviderDelete(null)
       return
     }
 
@@ -142,7 +152,8 @@ export default function ModelProviderSettings() {
       credentialFullUrl: false,
       models: [],
     }))
-    await persistCatalog(nextCatalog)
+    if (await persistCatalog(nextCatalog))
+      setPendingProviderDelete(null)
   }
 
   function openAddModel(provider: CatalogProvider) {
@@ -335,17 +346,24 @@ export default function ModelProviderSettings() {
   }
 
   async function removeModel(providerId: CatalogProviderId, modelId: string) {
-    const target = catalog.providers
-      .find(provider => provider.id === providerId)
-      ?.models.find(model => model.id === modelId)
-    if (!window.confirm(`删除模型“${target?.name || modelId}”？此操作无法恢复。`))
+    const provider = catalog.providers.find(item => item.id === providerId)
+    const target = provider?.models.find(model => model.id === modelId)
+    if (!provider || !target)
       return
+    setPendingModelDelete({ providerId, providerName: provider.name, modelId, modelName: target.name || target.modelId })
+  }
+
+  async function confirmRemoveModel() {
+    if (!pendingModelDelete)
+      return
+    const { providerId, modelId } = pendingModelDelete
     const nextCatalog = buildNextCatalog(providerId, provider => ({
       ...provider,
       models: provider.models.filter(model => model.id !== modelId),
     }))
 
     if (await persistCatalog(nextCatalog)) {
+      setPendingModelDelete(null)
       setTestResults(current => {
         const next = { ...current }
         delete next[modelId]
@@ -615,6 +633,26 @@ export default function ModelProviderSettings() {
           onSave={() => void saveModel()}
           error={error}
           saving={saving}
+        />
+      )}
+
+      {pendingModelDelete && (
+        <DeleteModelConfirmModal
+          modelName={pendingModelDelete.modelName}
+          providerName={pendingModelDelete.providerName}
+          saving={saving}
+          onCancel={() => !saving && setPendingModelDelete(null)}
+          onConfirm={() => void confirmRemoveModel()}
+        />
+      )}
+
+      {pendingProviderDelete && (
+        <DeleteProviderConfirmModal
+          modelCount={pendingProviderDelete.models.length}
+          providerName={pendingProviderDelete.name}
+          saving={saving}
+          onCancel={() => !saving && setPendingProviderDelete(null)}
+          onConfirm={() => void confirmRemoveProviderInstance()}
         />
       )}
 

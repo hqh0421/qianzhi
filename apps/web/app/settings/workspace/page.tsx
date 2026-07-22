@@ -31,6 +31,39 @@ type Confirmation = {
 }
 
 const roles: Record<string, string> = { owner: '所有者', admin: '管理员', editor: '编辑者', member: '成员', viewer: '观察者' }
+const auditActionLabels: Record<string, string> = {
+  'auth.password_reset_requested': '请求重置密码',
+  'auth.password_reset_completed': '完成重置密码',
+  'auth.password_changed': '修改密码',
+  'auth.profile_updated': '更新个人资料',
+  'auth.session_revoked': '撤销登录会话',
+  'workspace.created': '创建工作区',
+  'workspace.switched': '切换工作区',
+  'workspace.member.added': '添加成员',
+  'workspace.member.role_changed': '修改成员角色',
+  'workspace.member.left': '退出工作区',
+  'workspace.member.removed': '移除成员',
+  'workspace.owner.transferred': '转移所有权',
+  'workspace.invitation.created': '创建邀请',
+  'workspace.invitation.accepted': '接受邀请',
+  'workspace.invitation.resent': '重新发送邀请',
+  'workspace.invitation.revoked': '撤销邀请',
+  'workflow.saved': '保存工作流',
+  'workflow.deleted': '删除工作流',
+  'workflow.run': '运行工作流',
+  'conversation.created': '创建会话',
+  'conversation.message_added': '发送会话消息',
+  'conversation.deleted': '删除会话',
+  'model.config.saved': '保存模型配置',
+  'model.catalog.saved': '保存模型目录',
+  'model.default.changed': '切换默认模型',
+  'audit.exported': '导出审计日志',
+}
+const auditResourceLabels: Record<string, string> = {
+  user: '用户', workspace: '工作区', workspace_member: '成员关系', workspace_invitation: '邀请',
+  workflow: '工作流', conversation: '会话', model_config: '模型配置', model_catalog: '模型目录',
+  auth_session: '登录会话', audit_log: '审计日志',
+}
 
 function formatTime(value?: string) {
   if (!value) return '-'
@@ -41,6 +74,10 @@ function formatTime(value?: string) {
   }
 }
 
+function auditActionLabel(action: string) { return auditActionLabels[action] || action }
+function auditResourceLabel(resourceType: string) { return auditResourceLabels[resourceType] || resourceType }
+function safeDownloadName(value?: string) { return (value || '当前工作区').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) }
+
 export default function WorkspaceSettingsPage() {
   const router = useRouter()
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -49,6 +86,8 @@ export default function WorkspaceSettingsPage() {
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [capabilities, setCapabilities] = useState<Record<string, boolean>>({})
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([])
+  const [auditAction, setAuditAction] = useState('')
+  const [auditResourceType, setAuditResourceType] = useState('')
   const [section, setSection] = useState<'members' | 'security'>('members')
   const [notice, setNotice] = useState('')
   const [token, setToken] = useState('')
@@ -62,6 +101,13 @@ export default function WorkspaceSettingsPage() {
   const canTransferOwner = Boolean(capabilities['workspace.owner.transfer'])
   const canRemoveMembers = current?.role === 'owner'
   const canReadAudit = Boolean(capabilities['audit.read'])
+
+  const auditSearch = (limit: number) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (auditAction) params.set('action', auditAction)
+    if (auditResourceType) params.set('resource_type', auditResourceType)
+    return params.toString()
+  }
 
   const load = async (id = localStorage.getItem('qianzhi_workspace_id') || '') => {
     const list = await apiGet<Workspace[]>('/auth/workspaces')
@@ -86,7 +132,7 @@ export default function WorkspaceSettingsPage() {
       setInvitations([])
     }
     if (section === 'security' && capabilityReply.capabilities?.['audit.read']) {
-      const auditReply = await apiGet<{ logs: AuditLog[] }>(`/auth/workspaces/${selected}/audit-logs?limit=8`)
+      const auditReply = await apiGet<{ logs: AuditLog[] }>(`/auth/workspaces/${selected}/audit-logs?${auditSearch(50)}`)
       setAuditLogs(auditReply.logs)
     } else {
       setAuditLogs([])
@@ -95,7 +141,7 @@ export default function WorkspaceSettingsPage() {
 
   useEffect(() => {
     load().catch(() => setNotice('工作区信息加载失败，请稍后重试。'))
-  }, [section])
+  }, [section, auditAction, auditResourceType])
 
   const switchTo = async (id: string) => {
     // Invitation tokens are scoped to their source workspace. Do not keep a
@@ -171,7 +217,7 @@ export default function WorkspaceSettingsPage() {
 
   const exportAuditLogs = async () => {
     try {
-      const response = await fetch(publicApiUrl(`/auth/workspaces/${workspaceId}/audit-logs/export`), {
+      const response = await fetch(publicApiUrl(`/auth/workspaces/${workspaceId}/audit-logs/export?${auditSearch(10_000)}`), {
         method: 'POST',
         headers: {
           ...csrfHeaders(),
@@ -184,7 +230,7 @@ export default function WorkspaceSettingsPage() {
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = `audit-logs-${workspaceId}.csv`
+      anchor.download = `审计日志-${safeDownloadName(current?.name)}-${new Date().toISOString().slice(0, 10)}.csv`
       anchor.click()
       URL.revokeObjectURL(url)
       setNotice('审计日志 CSV 已开始下载。')
@@ -255,16 +301,16 @@ export default function WorkspaceSettingsPage() {
                   <Mail size={20} />
                 </div>
                 <form onSubmit={invite} className="inviteForm">
-                  <input name="email" type="email" required placeholder="name@company.com" />
-                  <select name="role" defaultValue="member">
+                  <input data-testid="invitation-email" name="email" type="email" required placeholder="name@company.com" />
+                  <select data-testid="invitation-role" name="role" defaultValue="member">
                     <option value="viewer">观察者</option>
                     <option value="member">成员</option>
                     <option value="editor">编辑者</option>
                     <option value="admin">管理员</option>
                   </select>
-                  <button><Plus size={16} />创建邀请</button>
+                  <button data-testid="create-invitation"><Plus size={16} />创建邀请</button>
                 </form>
-                {token && invitationWorkspaceId === workspaceId && <div className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
+                {token && invitationWorkspaceId === workspaceId && <div data-testid="invitation-url" className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
               </section>
 
               <section className="settingsCard">
@@ -275,10 +321,10 @@ export default function WorkspaceSettingsPage() {
             <div className="inviteList pendingInviteList">
                   {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length === 0 && <p className="emptyHint">暂无待处理邀请。</p>}
                   {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).map(invitation => (
-                    <div className="inviteRow" key={invitation.id}>
+                    <div data-testid="invitation-row" className="inviteRow" key={invitation.id}>
                       <div className="emailAvatar">{invitation.email[0].toUpperCase()}</div>
                       <div className="inviteIdentity"><b title={invitation.email}>{invitation.email}</b><span>{roles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
-                      {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}`); await load(workspaceId) } })}>撤销</button></div>}
+                      {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button data-testid="resend-invitation" className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button data-testid="revoke-invitation" className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}`); await load(workspaceId) } })}>撤销</button></div>}
                     </div>
                   ))}
                 </div>
@@ -294,9 +340,10 @@ export default function WorkspaceSettingsPage() {
             <div className="memberTable">
               <div className="memberTableHead"><span>成员</span><span>角色</span><span>操作</span></div>
               {members.map(member => (
-                <div className="memberRow" key={member.id}>
+                <div data-testid="member-row" className="memberRow" key={member.id}>
                   <div className="memberIdentity"><div className="emailAvatar">{member.name[0].toUpperCase()}</div><div><b>{member.name}</b><span>{member.email}</span></div></div>
                   <select
+                    data-testid="member-role"
                     value={member.role}
                     disabled={!canManageMembers || member.role === 'owner' || (current?.role === 'admin' && (member.id === currentUser?.id || member.role === 'admin'))}
                     onChange={event => void changeMemberRole(member, event.target.value)}
@@ -309,7 +356,7 @@ export default function WorkspaceSettingsPage() {
                   </select>
                   {member.role === 'owner' ? <span className="ownerNote">工作区所有者</span> : (
                     <div className="memberActions">
-                      {canTransferOwner && <button className="textLink" onClick={() => transfer(member)}>转移所有权</button>}
+                      {canTransferOwner && <button data-testid="transfer-owner" className="textLink" onClick={() => transfer(member)}>转移所有权</button>}
                       {canRemoveMembers && <button className="textDanger" onClick={() => setConfirmation({ title: '移除成员', description: `移除 ${member.name} 后，对方将立即失去此工作区的访问权限。`, confirmLabel: '确认移除', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/members/${member.membershipId}`); await load(workspaceId) } })}>移除</button>}
                     </div>
                   )}
@@ -324,12 +371,36 @@ export default function WorkspaceSettingsPage() {
                 <div><h2>安全审计</h2><p>仅展示当前工作区的成员、邀请、会话和工作区安全事件。</p></div>
                 <button type="button" className="textLink auditExportButton" onClick={() => void exportAuditLogs()}><Download size={15} />导出 CSV</button>
               </div>
+              <div className="auditFilters" aria-label="审计筛选">
+                <label>动作
+                  <select data-testid="audit-action-filter" value={auditAction} onChange={event => setAuditAction(event.target.value)}>
+                    <option value="">全部动作</option>
+                    <option value="workspace.member.removed">成员移除</option>
+                    <option value="workspace.owner.transferred">所有权转移</option>
+                    <option value="workspace.invitation.revoked">邀请撤销</option>
+                    <option value="auth.password_changed">密码修改</option>
+                    <option value="model.config.saved">模型配置保存</option>
+                  </select>
+                </label>
+                <label>资源
+                  <select data-testid="audit-resource-filter" value={auditResourceType} onChange={event => setAuditResourceType(event.target.value)}>
+                    <option value="">全部资源</option>
+                    <option value="workspace_member">成员关系</option>
+                    <option value="workspace_invitation">邀请</option>
+                    <option value="user">用户</option>
+                    <option value="model_config">模型配置</option>
+                    <option value="conversation">会话</option>
+                    <option value="workflow">工作流</option>
+                  </select>
+                </label>
+                {(auditAction || auditResourceType) && <button type="button" className="textLink" onClick={() => { setAuditAction(''); setAuditResourceType('') }}>清除筛选</button>}
+              </div>
               <div className="inviteList auditList">
                 {auditLogs.length === 0 && <p className="emptyHint">暂无审计事件。</p>}
                 {auditLogs.map(log => (
                   <div className="inviteRow" key={log.id}>
                     <div className="emailAvatar">审</div>
-                    <div><b>{log.action}</b><span>{log.resource_type} · {formatTime(log.created_at)}</span></div>
+                    <div><b>{auditActionLabel(log.action)}</b><span>{auditResourceLabel(log.resource_type)} · {formatTime(log.created_at)}</span></div>
                   </div>
                 ))}
               </div>
@@ -346,7 +417,7 @@ export default function WorkspaceSettingsPage() {
             <p>{confirmation.description}</p>
             <div className="workspaceModalActions">
               <button className="workspaceModalCancel" disabled={confirming} onClick={() => setConfirmation(null)}>取消</button>
-              <button className="workspaceModalConfirm" disabled={confirming} onClick={() => void executeConfirmation()}>{confirming ? '处理中…' : confirmation.confirmLabel}</button>
+              <button data-testid="workspace-confirm" className="workspaceModalConfirm" disabled={confirming} onClick={() => void executeConfirmation()}>{confirming ? '处理中…' : confirmation.confirmLabel}</button>
             </div>
           </section>
         </div>

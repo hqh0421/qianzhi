@@ -1,6 +1,6 @@
 # 配置体系与密钥管理方案
 
-更新时间：2026-07-22（55 个 RAGFlow 同步供应商入口、模型实例、目录并发控制与严格连接探测已落地；通用 Credentials 仍待实现）
+更新时间：2026-07-22（60 个当前可执行类型的 RAGFlow 兼容供应商入口、1001 条模型预设、模型实例、目录并发控制与严格连接探测已落地；通用 Credentials 仍待实现）
 
 > 当前配置模型和跨模块边界以[代码事实基线](../CODE_SYNC_BASELINE.md)为准。
 
@@ -35,7 +35,7 @@ Sim 不是把所有配置都写进代码，也不是把所有模型 Key 都只�
 - 模型配置的 `api_key` 已通过 SQLAlchemy 类型在写库时使用 Fernet 加密；读取后仅在受信任的后端运行时解密，API 响应统一返回不含原始长度与内容的掩码 `••••`。
 - 模型目录保存支持掩码值回传：未重新输入密钥时保留原有密钥，不会把掩码写回数据库；旧的单配置接口会要求重新输入完整密钥。
 - `model_provider_configs` 已按工作区保存供应商实例、支持类型和供应商级加密凭据；`model_configs` 保存具体模型及可选的地址/密钥覆盖，空模型密钥继承供应商密钥。
-- `backend/app/services/model_provider_catalog.py` 与前端目录共同维护 55 个 RAGFlow 同步供应商入口；当前只声明运行时可执行的 LLM / Text Embedding / Rerank 能力。
+- `backend/app/services/model_provider_catalog.py` 与前端目录共同维护 60 个与当前执行引擎相交的 RAGFlow 兼容供应商入口；`scripts/sync-ragflow-model-catalog.mjs` 从 65 个 RAGFlow 工厂生成 1001 条模型预设，当前只声明运行时可执行的 LLM / Text Embedding / Rerank 能力。
 - 模型目录已加入自然键唯一约束、每类型活动默认模型唯一约束，以及基于工作区目录版本戳 `updatedAt` 的乐观并发检查。
 - 连接测试只精确读取被测模型及所属供应商凭据；复用已保存密钥时必须使用已保存 endpoint。LLM、Embedding、Rerank 分类型校验，并设置 45 秒总超时。
 - 生产环境必须配置 `API_ENCRYPTION_KEY`；开发环境未配置时保持旧数据兼容，以便本地启动与逐步迁移。

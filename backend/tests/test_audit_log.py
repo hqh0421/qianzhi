@@ -1,9 +1,12 @@
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from app.api.v1.identity import _audit_logs_csv
 from app.models.identity import AuditLog
+from app.services import identity_service
 from app.services.identity_service import append_audit_log
 
 
@@ -16,6 +19,14 @@ class _Session:
 
 
 class AuditLogTests(unittest.TestCase):
+    def test_audit_log_api_supports_scoped_operational_filters(self) -> None:
+        source = (Path(__file__).parents[1] / "app" / "api" / "v1" / "identity.py").read_text(encoding="utf-8")
+        for parameter in ("action: str | None", "resource_type: str | None", "actor_id: str | None"):
+            self.assertIn(parameter, source)
+        self.assertIn(".where(*filters)", source)
+        self.assertIn("filename*=UTF-8''", source)
+        self.assertIn('filename = f"审计日志-', source)
+
     def test_resource_audit_log_keeps_actor_workspace_and_safe_metadata(self) -> None:
         session = _Session()
 
@@ -54,3 +65,50 @@ class AuditLogTests(unittest.TestCase):
         self.assertIn("'-dangerous-id", csv_content)
         self.assertIn("'@actor", csv_content)
         self.assertIn('""note"": ""+formula""', csv_content)
+
+    def test_high_risk_alert_uses_configured_recipients_without_metadata(self) -> None:
+        original = (identity_service.settings.audit_alert_emails, identity_service.settings.smtp_host)
+        identity_service.settings.audit_alert_emails = "security@example.test, ops@example.test"
+        identity_service.settings.smtp_host = "smtp.example.test"
+        try:
+            with patch("app.services.identity_service._send_smtp_message") as send:
+                identity_service.send_audit_alert(
+                    action="workspace.owner.transferred",
+                    workspace_id="workspace-a",
+                    resource_type="workspace_member",
+                    resource_id="member-b",
+                )
+            send.assert_called_once()
+            message = send.call_args.args[0]
+            self.assertEqual(message["To"], "security@example.test, ops@example.test")
+            self.assertNotIn("metadata", message.get_content().lower())
+        finally:
+            identity_service.settings.audit_alert_emails, identity_service.settings.smtp_host = original
+
+    def test_high_risk_alert_is_deduplicated_per_resource(self) -> None:
+        original = (
+            identity_service.settings.audit_alert_emails,
+            identity_service.settings.smtp_host,
+            identity_service.settings.audit_alert_dedup_seconds,
+        )
+        identity_service.settings.audit_alert_emails = "security@example.test"
+        identity_service.settings.smtp_host = "smtp.example.test"
+        identity_service.settings.audit_alert_dedup_seconds = 300
+        identity_service._audit_alert_deliveries.clear()
+        try:
+            with patch("app.services.identity_service._send_smtp_message") as send:
+                for _ in range(2):
+                    identity_service.send_audit_alert(
+                        action="workspace.owner.transferred",
+                        workspace_id="workspace-a",
+                        resource_type="workspace_member",
+                        resource_id="member-b",
+                    )
+            send.assert_called_once()
+        finally:
+            identity_service._audit_alert_deliveries.clear()
+            (
+                identity_service.settings.audit_alert_emails,
+                identity_service.settings.smtp_host,
+                identity_service.settings.audit_alert_dedup_seconds,
+            ) = original

@@ -90,8 +90,8 @@ export default function LoginPage() {
           <label>密码<input name="password" type="password" required minLength={registering ? 12 : 1} placeholder={registering ? '至少 12 位字符' : '输入密码'} disabled={checkingSession || submitting}/></label>
           {!registering && <Link className="forgotLink" href="/forgot-password">忘记密码？</Link>}
           {error && <div className="authError">{error}</div>}
-          <button className="authSubmit" type="submit" disabled={checkingSession || submitting}>{checkingSession ? '正在检查登录状态' : submitting ? '正在登录…' : registering ? '创建并进入工作区' : '登录工作台'} <span>→</span></button>
-          <p className="authSwitch">{registering ? '已经有账号？' : '首次使用千智启源？'} <button type="button" disabled={checkingSession || submitting} onClick={() => setRegistering(value => !value)}>{registering ? '去登录' : '创建工作区'}</button></p>
+          <button data-testid="auth-submit" className="authSubmit" type="submit" disabled={checkingSession || submitting}>{checkingSession ? '正在检查登录状态' : submitting ? '正在登录…' : registering ? '创建并进入工作区' : '登录工作台'} <span>→</span></button>
+          <p className="authSwitch">{registering ? '已经有账号？' : '首次使用千智启源？'} <button data-testid="auth-toggle-register" type="button" disabled={checkingSession || submitting} onClick={() => setRegistering(value => !value)}>{registering ? '去登录' : '创建工作区'}</button></p>
         </form>
       </section>
     </main>

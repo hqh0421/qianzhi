@@ -1,6 +1,9 @@
+import base64
+import binascii
 from datetime import datetime
+import re
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
@@ -18,6 +21,27 @@ class LoginRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=12, max_length=256)
+
+
+class UpdateProfileRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    avatar: str | None = Field(default=None, max_length=700_000)
+
+    @field_validator("avatar")
+    @classmethod
+    def validate_avatar(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        matched = re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)", value)
+        if not matched:
+            raise ValueError("头像仅支持 PNG、JPEG 或 WebP 图片")
+        try:
+            content = base64.b64decode(matched.group(2), validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("头像图片编码无效") from exc
+        if not content or len(content) > 512 * 1024:
+            raise ValueError("头像图片不得超过 512KB")
+        return value
 
 
 class CreateWorkspaceRequest(BaseModel):
@@ -59,6 +83,7 @@ class UserResponse(BaseModel):
     id: str
     email: str
     name: str
+    avatar: str | None = None
     is_active: bool
     created_at: datetime | None = None
 

@@ -157,6 +157,8 @@
 }
 .providerSearch:focus-within { border-color: #98a2b3; box-shadow: 0 0 0 3px rgba(37, 99, 235, .06); }
 .providerSearch input { min-width: 0; height: 100%; flex: 1; padding: 0 0 0 8px; border: 0; outline: 0; background: transparent; color: #1f2329; font-size: 14px; }
+.modelSettingsPage .providerSearch input:focus,
+.modelSettingsPage .providerSearch input:focus-visible { border: 0; outline: none; box-shadow: none; }
 .defaultModelSearch { height: 40px; padding: 0 12px; display: flex; align-items: center; color: #8f959e; border-bottom: 1px solid #e8e9eb; background: #fff; }
 .defaultModelSearch:focus-within { background: #f7f8fa; }
 .defaultModelSearch input { min-width: 0; height: 100%; flex: 1; padding: 0 0 0 8px; border: 0; outline: 0; background: transparent; color: #1f2329; font-size: 13px; font-weight: 400; }
@@ -339,10 +341,27 @@
 .modalClose:hover { background: #f0f1f2; color: #1f2329; }
 .modalBody { min-height: 0; padding: 18px 20px 22px; display: grid; gap: 16px; overflow: auto; scrollbar-color: #c9cdd4 transparent; scrollbar-width: thin; }
 .modalBody label { display: grid; gap: 6px; color: #1f2329; font-size: 13px; font-weight: 500; }
+.ragflowPresetField { display: grid; gap: 6px; color: #1f2329; font-size: 13px; font-weight: 500; }
+.ragflowPresetPicker { position: relative; height: 40px; padding: 0 11px; display: flex; align-items: center; gap: 8px; border: 1px solid #d0d3d8; border-radius: 6px; background: #fff; color: #8f959e; }
+.ragflowPresetPicker:focus-within { border-color: #8f959e; box-shadow: 0 0 0 2px rgba(31, 35, 41, .06); }
+.modalBody .ragflowPresetPicker input { min-width: 0; width: auto; height: 100%; flex: 1; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; color: #1f2329; font-size: 13px; font-weight: 400; }
+.ragflowPresetPicker > svg:last-of-type { transition: transform .15s ease; }
+.ragflowPresetPicker > svg:last-of-type.open { transform: rotate(180deg); }
+.ragflowPresetOptions { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; left: 0; max-height: 260px; padding: 4px; overflow: auto; border: 1px solid #dee0e3; border-radius: 6px; background: #fff; box-shadow: 0 8px 24px rgba(31, 35, 41, .14); }
+.ragflowPresetOptions button { width: 100%; min-height: 36px; padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 0; border-radius: 4px; background: transparent; color: #1f2329; cursor: pointer; text-align: left; }
+.ragflowPresetOptions button:hover,
+.modelSettingsPage .ragflowPresetOptions button:focus-visible { outline: 0; background: #eef2f6; }
+.ragflowPresetOptions button span { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.ragflowPresetOptions button em { flex: 0 0 auto; padding: 2px 5px; border-radius: 4px; background: #f0f1f2; color: #646a73; font-size: 10px; font-style: normal; font-weight: 400; }
+.ragflowPresetEmpty,
+.ragflowPresetHint { padding: 12px 8px; color: #8f959e; font-size: 11px; font-weight: 400; line-height: 1.5; text-align: center; }
+.ragflowPresetHint { padding: 7px 8px; border-top: 1px solid #f0f1f2; }
 .modalBody input,
 .modalBody select { width: 100%; height: 40px; padding: 0 11px; border: 1px solid #d0d3d8; border-radius: 6px; outline: 0; background: #fff; color: #1f2329; font-size: 14px; font-weight: 400; }
 .modalBody input:focus,
 .modalBody select:focus { border-color: #8f959e; box-shadow: 0 0 0 2px rgba(31, 35, 41, .06); }
+.modalBody .ragflowPresetPicker input:focus,
+.modalBody .ragflowPresetPicker input:focus-visible { border: 0; outline: 0; box-shadow: none; }
 .modalBody input:focus-visible,
 .modalBody select:focus-visible { outline: none; }
 .modalBody .checkboxField { display: flex; align-items: center; gap: 9px; font-weight: 400; }
@@ -353,6 +372,23 @@
 .modalFoot { border-top: 1px solid #e8e9eb; }
 .modalFoot a { text-decoration: none; }
 .modalError { padding: 9px 10px; border-radius: 6px; background: #fff0f0; color: #d83931; font-size: 12px; line-height: 1.5; }
+
+.deleteConfirmModal { position: relative; width: min(100%, 440px); padding: 24px; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 14px; border: 1px solid #e8e9eb; border-radius: 10px; background: #fff; box-shadow: 0 20px 56px rgba(31, 35, 41, .2); animation: modelModalIn .16s ease-out; }
+.deleteModalClose { position: absolute; top: 14px; right: 14px; }
+.deleteWarningIcon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: #fff1f0; color: #d92d20; }
+.deleteConfirmContent { min-width: 0; padding-right: 20px; }
+.deleteConfirmContent h2 { margin: 1px 0 8px; color: #1f2329; font-size: 17px; font-weight: 500; }
+.deleteConfirmContent p { margin: 0; color: #646a73; font-size: 13px; line-height: 1.55; }
+.deleteConfirmContent strong { color: #344054; font-weight: 500; }
+.deleteModelName { margin: 12px 0; padding: 9px 10px; display: flex; align-items: center; gap: 7px; border: 1px solid #e8e9eb; border-radius: 6px; background: #f7f8fa; color: #1f2329; font-size: 13px; }
+.deleteModelName span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deleteConfirmContent .deleteWarningText { color: #8f959e; font-size: 12px; }
+.deleteConfirmActions { grid-column: 1 / -1; margin-top: 4px; display: flex; justify-content: flex-end; gap: 8px; }
+.deleteConfirmActions .secondaryButton,
+.deleteConfirmActions .dangerButton { width: 96px; height: 36px; padding: 0 12px; justify-content: center; font-size: 13px; }
+.deleteConfirmActions .dangerButton { display: inline-flex; align-items: center; border: 1px solid #d92d20; border-radius: 4px; background: #d92d20; color: #fff; cursor: pointer; }
+.deleteConfirmActions .dangerButton:hover { background: #b42318; }
+.deleteConfirmActions button:disabled { cursor: wait; opacity: .55; }
 
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; }
 .spinIcon { animation: spin 1s linear infinite; }

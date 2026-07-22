@@ -22,9 +22,11 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
     WorkspaceRole.OWNER.value: {
         "workspace.settings.manage",
         "workspace.member.manage",
+        "workspace.member.remove",
         "workspace.owner.transfer",
         "integration.manage",
         "credential.manage",
+        "model.read",
         "workflow.create",
         "workflow.edit",
         "workflow.run",
@@ -42,6 +44,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "workspace.member.manage",
         "integration.manage",
         "credential.manage",
+        "model.read",
         "workflow.create",
         "workflow.edit",
         "workflow.run",
@@ -56,6 +59,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "audit.read",
     },
     WorkspaceRole.EDITOR.value: {
+        "model.read",
         "workflow.create",
         "workflow.edit",
         "workflow.run",
@@ -90,6 +94,7 @@ LOGIN_FAILURE_LIMIT = 8
 _login_rate_limit_redis: redis.Redis | None = None
 _login_rate_limit_redis_failed = False
 _password_reset_requests: dict[str, deque[datetime]] = defaultdict(deque)
+_audit_alert_deliveries: dict[str, datetime] = {}
 
 
 def _login_keys(email: str, ip_address: str) -> tuple[str, str]:
@@ -261,7 +266,7 @@ async def unique_slug(session: AsyncSession, name: str) -> str:
 
 
 def user_response(user: User) -> dict:
-    return {"id": user.id, "email": user.email, "name": user.name, "is_active": user.is_active, "created_at": user.created_at}
+    return {"id": user.id, "email": user.email, "name": user.name, "avatar": user.avatar, "is_active": user.is_active, "created_at": user.created_at}
 
 
 async def list_workspaces(session: AsyncSession, user_id: str) -> list[dict]:
@@ -305,6 +310,41 @@ async def append_audit_log(
             metadata_=metadata or {},
         )
     )
+    send_audit_alert(action=action, workspace_id=workspace_id, resource_type=resource_type, resource_id=resource_id)
+
+
+def send_audit_alert(*, action: str, workspace_id: str | None, resource_type: str, resource_id: str | None) -> None:
+    """Best-effort alert for high-risk audit events without leaking event metadata."""
+    recipients = [item.strip() for item in settings.audit_alert_emails.split(",") if item.strip()]
+    watched_actions = {item.strip() for item in settings.audit_alert_actions.split(",") if item.strip()}
+    if not recipients or action not in watched_actions:
+        return
+    if not settings.smtp_host or not settings.smtp_from:
+        logger.warning("Audit alert skipped because SMTP is not configured: action=%s", action)
+        return
+    dedup_key = hashlib.sha256(f"{action}:{workspace_id}:{resource_type}:{resource_id}".encode("utf-8")).hexdigest()
+    now = datetime.now(UTC)
+    previous = _audit_alert_deliveries.get(dedup_key)
+    if previous and (now - previous).total_seconds() < settings.audit_alert_dedup_seconds:
+        logger.info("Audit alert deduplicated: action=%s", action)
+        return
+    message = EmailMessage()
+    message["Subject"] = f"Qianzhi security audit alert: {action}"
+    message["From"] = settings.smtp_from
+    message["To"] = ", ".join(recipients)
+    message.set_content(
+        "A high-risk workspace security event was recorded.\n"
+        f"action: {action}\nworkspace_id: {workspace_id or '-'}\n"
+        f"resource_type: {resource_type}\nresource_id: {resource_id or '-'}\n"
+        "Review the workspace audit log for authorized details."
+    )
+    try:
+        _send_smtp_message(message)
+        _audit_alert_deliveries[dedup_key] = now
+        logger.info("Audit alert sent: action=%s recipients=%d", action, len(recipients))
+    except Exception as exc:
+        # Alert delivery must never roll back the protected business operation.
+        logger.warning("Audit alert delivery failed: action=%s error=%s", action, str(exc)[:160])
 
 
 async def register(session: AsyncSession, *, email: str, password: str, name: str, workspace_name: str) -> tuple[User, Workspace]:

@@ -18,6 +18,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS users (
     id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     email           VARCHAR(255) NOT NULL UNIQUE,
+    avatar          TEXT,
     name            VARCHAR(120) NOT NULL,
     password_hash   TEXT         NOT NULL,
     is_active       BOOLEAN      NOT NULL DEFAULT true,
@@ -136,7 +137,7 @@ CREATE TABLE IF NOT EXISTS model_configs (
     name            VARCHAR(200)  NOT NULL DEFAULT '',
     base_url        VARCHAR(500)  NOT NULL DEFAULT 'local://mock',
     is_full_url     BOOLEAN       NOT NULL DEFAULT false,
-    model           VARCHAR(100)  NOT NULL DEFAULT 'mock-deepseek-chat',
+    model           VARCHAR(255)  NOT NULL DEFAULT 'mock-deepseek-chat',
     api_key         VARCHAR(2048) NOT NULL DEFAULT '',
     temperature     FLOAT         NOT NULL DEFAULT 0.7,
     max_tokens      INTEGER       NOT NULL DEFAULT 12000,
@@ -783,6 +784,7 @@ CREATE INDEX IF NOT EXISTS idx_workspace_files_ws_deleted ON workspace_files(wor
 
 -- 旧版数据库结构兼容；与上面的新库完整建表保持一致。
 ALTER TABLE model_configs ALTER COLUMN provider_id TYPE VARCHAR(64);
+ALTER TABLE model_configs ALTER COLUMN model TYPE VARCHAR(255);
 ALTER TABLE model_configs ALTER COLUMN api_key TYPE VARCHAR(2048);
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000;
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false;

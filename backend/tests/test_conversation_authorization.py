@@ -27,3 +27,10 @@ class ConversationAuthorizationTests(unittest.TestCase):
         start = source.index("async def resolve_session")
         signature = source[start:]
         self.assertIn('require_workspace_capability("workflow.run")', signature)
+
+    def test_conversation_audits_do_not_include_message_content(self) -> None:
+        source = (Path(__file__).parents[1] / "app" / "api" / "v1" / "conversation.py").read_text(encoding="utf-8")
+        self.assertIn('action="conversation.message_added"', source)
+        audit_start = source.index('action="conversation.message_added"')
+        audit_block = source[audit_start : source.index("\n        )", audit_start)]
+        self.assertNotIn("body.content", audit_block)

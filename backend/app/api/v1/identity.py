@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import secrets
+from urllib.parse import quote
 from contextvars import ContextVar
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response, status
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.session_factory import session_factory
 from app.models.identity import AuditLog, AuthSession, User, Workspace, WorkspaceInvitation, WorkspaceMember
-from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuditLogResponse, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceCapabilitiesResponse, WorkspaceResponse
+from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuditLogResponse, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateProfileRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceCapabilitiesResponse, WorkspaceResponse
 from app.services import identity_service
 
 router = APIRouter()
@@ -180,6 +181,12 @@ def require_workspace_capability(capability: str):
     return dependency
 
 
+def ensure_workspace_context(context: WorkspaceContext, workspace_id: str) -> None:
+    """Bind path-scoped identity routes to the authenticated workspace header."""
+    if context.workspace_id != workspace_id:
+        raise HTTPException(status_code=403, detail="请求工作区与当前工作区上下文不一致")
+
+
 def _audit_csv_cell(value: object) -> str:
     """Render audit data safely for spreadsheet applications."""
     text = "" if value is None else str(value)
@@ -200,6 +207,17 @@ def _audit_logs_csv(rows: list[AuditLog]) -> str:
             _audit_csv_cell(json.dumps(row.metadata_ or {}, ensure_ascii=False, sort_keys=True)),
         ])
     return output.getvalue()
+
+
+def _audit_log_filters(workspace_id: str, action: str | None, resource_type: str | None, actor_id: str | None):
+    filters = [AuditLog.workspace_id == workspace_id]
+    if action and action.strip():
+        filters.append(AuditLog.action == action.strip())
+    if resource_type and resource_type.strip():
+        filters.append(AuditLog.resource_type == resource_type.strip())
+    if actor_id and actor_id.strip():
+        filters.append(AuditLog.actor_id == actor_id.strip())
+    return filters
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
@@ -309,6 +327,34 @@ async def logout(
 
 @router.get("/me", response_model=UserResponse)
 async def me(user: User = Depends(current_user)):
+    return identity_service.user_response(user)
+
+
+@router.patch("/me/profile", response_model=UserResponse, dependencies=[Depends(require_csrf_token)])
+async def update_profile(
+    body: UpdateProfileRequest,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    changed_fields: list[str] = []
+    name = body.name.strip()
+    if name != user.name:
+        user.name = name
+        changed_fields.append("name")
+    if "avatar" in body.model_fields_set and body.avatar != user.avatar:
+        user.avatar = body.avatar
+        changed_fields.append("avatar")
+    if changed_fields:
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=None,
+            actor_id=user.id,
+            action="auth.profile_updated",
+            resource_type="user",
+            resource_id=user.id,
+            metadata={"fields": changed_fields},
+        )
+        await session.commit()
     return identity_service.user_response(user)
 
 
@@ -436,15 +482,22 @@ async def workspace_capabilities(workspace_id: str, user: User = Depends(current
 
 
 @router.get("/workspaces/{workspace_id}/audit-logs")
-async def list_audit_logs(workspace_id: str, limit: int = 50, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    member = await identity_service.require_member(session, user.id, workspace_id, "admin")
-    if not identity_service.has_capability(member.role, "audit.read"):
-        raise HTTPException(status_code=403, detail="当前角色无权查看审计日志")
+async def list_audit_logs(
+    workspace_id: str,
+    limit: int = 50,
+    action: str | None = None,
+    resource_type: str | None = None,
+    actor_id: str | None = None,
+    context: WorkspaceContext = Depends(require_workspace_capability("audit.read")),
+    session: AsyncSession = Depends(get_session),
+):
+    ensure_workspace_context(context, workspace_id)
     safe_limit = max(1, min(limit, 200))
+    filters = _audit_log_filters(workspace_id, action, resource_type, actor_id)
     rows = (
         await session.execute(
             select(AuditLog)
-            .where(AuditLog.workspace_id == workspace_id)
+            .where(*filters)
             .order_by(AuditLog.created_at.desc())
             .limit(safe_limit)
         )
@@ -472,17 +525,19 @@ async def list_audit_logs(workspace_id: str, limit: int = 50, user: User = Depen
 )
 async def export_audit_logs(
     workspace_id: str,
-    user: User = Depends(current_user),
+    action: str | None = None,
+    resource_type: str | None = None,
+    actor_id: str | None = None,
+    context: WorkspaceContext = Depends(require_workspace_capability("audit.read")),
     session: AsyncSession = Depends(get_session),
 ):
     """Export one workspace's audit log without exposing other workspaces."""
-    member = await identity_service.require_member(session, user.id, workspace_id, "admin")
-    if not identity_service.has_capability(member.role, "audit.read"):
-        raise HTTPException(status_code=403, detail="当前角色无权导出审计日志")
+    ensure_workspace_context(context, workspace_id)
+    filters = _audit_log_filters(workspace_id, action, resource_type, actor_id)
     rows = (
         await session.execute(
             select(AuditLog)
-            .where(AuditLog.workspace_id == workspace_id)
+            .where(*filters)
             .order_by(AuditLog.created_at.desc())
             .limit(10_000)
         )
@@ -490,17 +545,17 @@ async def export_audit_logs(
     await identity_service.append_audit_log(
         session,
         workspace_id=workspace_id,
-        actor_id=user.id,
+        actor_id=context.user.id if context.user else None,
         action="audit.exported",
         resource_type="audit_log",
         metadata={"format": "csv", "rowCount": len(rows)},
     )
     await session.commit()
-    filename = f"audit-logs-{workspace_id}-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.csv"
+    filename = f"审计日志-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}.csv"
     return Response(
         content="\ufeff" + _audit_logs_csv(rows),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
     )
 
 
@@ -519,8 +574,8 @@ async def list_members(workspace_id: str, user: User = Depends(current_user), se
 
 
 @router.post("/workspaces/{workspace_id}/members", status_code=201, dependencies=[Depends(require_csrf_token)])
-async def add_member(workspace_id: str, body: AddWorkspaceMemberRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
+async def add_member(workspace_id: str, body: AddWorkspaceMemberRequest, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.manage")), session: AsyncSession = Depends(get_session)):
+    ensure_workspace_context(context, workspace_id)
     member_user = await session.scalar(select(User).where(User.email == body.email.lower().strip()))
     if not member_user:
         raise HTTPException(status_code=404, detail="用户不存在；请先完成注册")
@@ -542,8 +597,9 @@ async def add_member(workspace_id: str, body: AddWorkspaceMemberRequest, user: U
 
 
 @router.patch("/workspaces/{workspace_id}/members/{member_id}", dependencies=[Depends(require_csrf_token)])
-async def update_member(workspace_id: str, member_id: str, body: UpdateWorkspaceMemberRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    actor = await identity_service.require_member(session, user.id, workspace_id, "admin")
+async def update_member(workspace_id: str, member_id: str, body: UpdateWorkspaceMemberRequest, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.manage")), session: AsyncSession = Depends(get_session)):
+    ensure_workspace_context(context, workspace_id)
+    actor = context
     member = await session.scalar(select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.id == member_id))
     if not member or member.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="成员不存在")
@@ -588,8 +644,8 @@ async def leave_workspace(workspace_id: str, user: User = Depends(current_user),
 
 
 @router.delete("/workspaces/{workspace_id}/members/{member_id}", status_code=204, dependencies=[Depends(require_csrf_token)])
-async def remove_member(workspace_id: str, member_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "owner")
+async def remove_member(workspace_id: str, member_id: str, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.remove")), session: AsyncSession = Depends(get_session)):
+    ensure_workspace_context(context, workspace_id)
     member = await session.get(WorkspaceMember, member_id)
     if not member or member.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="成员不存在")
@@ -611,11 +667,10 @@ async def remove_member(workspace_id: str, member_id: str, user: User = Depends(
 
 
 @router.post("/workspaces/{workspace_id}/members/{member_id}/transfer-owner", status_code=204, dependencies=[Depends(require_csrf_token)])
-async def transfer_workspace_owner(workspace_id: str, member_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def transfer_workspace_owner(workspace_id: str, member_id: str, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.owner.transfer")), session: AsyncSession = Depends(get_session)):
     """Transfer ownership atomically; only the current owner can perform it."""
-    actor = await identity_service.require_member(session, user.id, workspace_id, "owner")
-    if actor.role != "owner":
-        raise HTTPException(status_code=403, detail="仅工作区所有者可以转移所有权")
+    ensure_workspace_context(context, workspace_id)
+    actor = await identity_service.require_member(session, user.id, workspace_id)
     target = await session.get(WorkspaceMember, member_id)
     if not target or target.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="成员不存在")
@@ -636,15 +691,15 @@ async def transfer_workspace_owner(workspace_id: str, member_id: str, user: User
 
 
 @router.get("/workspaces/{workspace_id}/invitations")
-async def list_invitations(workspace_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
+async def list_invitations(workspace_id: str, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.manage")), session: AsyncSession = Depends(get_session)):
+    ensure_workspace_context(context, workspace_id)
     rows = (await session.execute(select(WorkspaceInvitation).where(WorkspaceInvitation.workspace_id == workspace_id).order_by(WorkspaceInvitation.created_at.desc()))).scalars().all()
     return {"invitations": [{"id": row.id, "email": row.email, "role": row.role, "expiresAt": row.expires_at, "acceptedAt": row.accepted_at, "revokedAt": row.revoked_at} for row in rows]}
 
 
 @router.post("/workspaces/{workspace_id}/invitations", status_code=201, dependencies=[Depends(require_csrf_token)])
-async def create_invitation(workspace_id: str, body: CreateInvitationRequest, tasks: BackgroundTasks, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
+async def create_invitation(workspace_id: str, body: CreateInvitationRequest, tasks: BackgroundTasks, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.manage")), session: AsyncSession = Depends(get_session)):
+    ensure_workspace_context(context, workspace_id)
     import secrets
     from datetime import timedelta
     token = secrets.token_urlsafe(48)
@@ -720,10 +775,11 @@ async def resend_invitation(
     invitation_id: str,
     tasks: BackgroundTasks,
     user: User = Depends(current_user),
+    context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.manage")),
     session: AsyncSession = Depends(get_session),
 ):
     """Rotate an unaccepted invitation token so administrators can safely resend its link."""
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
+    ensure_workspace_context(context, workspace_id)
     invitation = await session.get(WorkspaceInvitation, invitation_id)
     if not invitation or invitation.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="邀请不存在")
@@ -751,8 +807,8 @@ async def resend_invitation(
 
 
 @router.delete("/workspaces/{workspace_id}/invitations/{invitation_id}", status_code=204, dependencies=[Depends(require_csrf_token)])
-async def revoke_invitation(workspace_id: str, invitation_id: str, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    await identity_service.require_member(session, user.id, workspace_id, "admin")
+async def revoke_invitation(workspace_id: str, invitation_id: str, user: User = Depends(current_user), context: WorkspaceContext = Depends(require_workspace_capability("workspace.member.manage")), session: AsyncSession = Depends(get_session)):
+    ensure_workspace_context(context, workspace_id)
     invitation = await session.get(WorkspaceInvitation, invitation_id)
     if not invitation or invitation.workspace_id != workspace_id:
         raise HTTPException(status_code=404, detail="邀请不存在")

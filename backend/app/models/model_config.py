@@ -50,7 +50,7 @@ class ModelConfig(UUIDMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200), default="")
     base_url: Mapped[str] = mapped_column(String(500), default="local://mock")
     is_full_url: Mapped[bool] = mapped_column(Boolean, default=False)
-    model: Mapped[str] = mapped_column(String(100), default="mock-deepseek-chat")
+    model: Mapped[str] = mapped_column(String(255), default="mock-deepseek-chat")
     api_key: Mapped[str] = mapped_column(EncryptedString(2048), default="")
     temperature: Mapped[float] = mapped_column(Float, default=0.7)
     max_tokens: Mapped[int] = mapped_column(Integer, default=12000)

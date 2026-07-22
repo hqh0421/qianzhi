@@ -36,6 +36,8 @@ const ragflowSymbolKeys: Partial<Record<CatalogProviderId, string>> = {
   upstage: 'upstage',
   novitaai: 'novita-ai',
   siliconflow: 'siliconflow',
+  'siliconflow-intl': 'siliconflow',
+  builtin: 'builtin',
   ppio: 'ppio',
   replicate: 'replicate',
   'tencent-hunyuan': 'hunyuan',

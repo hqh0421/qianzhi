@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_use_tls: bool = True
     smtp_use_ssl: bool = False
+    # Comma-separated security recipients. Empty keeps alerts disabled.
+    audit_alert_emails: str = ""
+    audit_alert_actions: str = "auth.password_reset_completed,auth.password_changed,auth.session_revoked,workspace.member.removed,workspace.owner.transferred,workspace.invitation.revoked"
+    audit_alert_dedup_seconds: int = 300
     api_encryption_key: str = ""
     debug: bool = True
     app_timezone: str = "Asia/Shanghai"

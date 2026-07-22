@@ -6,7 +6,7 @@ from app.services.model_provider_catalog import DEFAULT_PROVIDER_META
 
 
 def test_builtin_provider_catalog_tracks_ragflow_reference():
-    assert len(DEFAULT_PROVIDER_META) >= 55
+    assert len(DEFAULT_PROVIDER_META) >= 60
     assert {
         "openai",
         "anthropic",
@@ -16,10 +16,43 @@ def test_builtin_provider_catalog_tracks_ragflow_reference():
         "tongyi-qianwen",
         "zhipu-ai",
         "siliconflow",
+        "siliconflow-intl",
+        "fastembed",
+        "builtin",
+        "n1n",
+        "ragcon",
+        "xiaomi",
+        "new-api",
         "openai-compatible",
     } <= set(DEFAULT_PROVIDER_META)
     allowed_types = {"llm", "text-embedding", "rerank"}
     assert all(set(meta["supportedTypes"]) <= allowed_types for meta in DEFAULT_PROVIDER_META.values())
+
+
+def test_catalog_accepts_long_ragflow_model_identifier():
+    model_id = "ibm-granite/granite-embedding-278m-multilingual:" + "a" * 64
+    catalog = ModelCatalogRequest.model_validate(
+        {
+            "providers": [
+                {
+                    "id": "replicate",
+                    "name": "Replicate",
+                    "supportedTypes": ["text-embedding"],
+                    "credentialBaseUrl": "https://api.replicate.com/v1",
+                    "models": [
+                        {
+                            "id": "mdl_long_ragflow_id",
+                            "name": "Granite Embedding",
+                            "type": "text-embedding",
+                            "modelId": model_id,
+                            "createdAt": "2026-07-22T00:00:00Z",
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    assert catalog.providers[0].models[0].model_id == model_id
 
 
 def test_optional_default_model_can_be_cleared():

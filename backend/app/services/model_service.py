@@ -537,4 +537,11 @@ async def test_model_connection(
         return True, f"LLM 连接测试通过。模型返回：{response.text[:100]}"
     except Exception as e:
         logger.error("Test failed: provider=%s error=%s", provider_id, str(e)[:200])
-        return False, f"连接测试失败：{str(e)[:200]}"
+        error_text = str(e)
+        normalized_error = error_text.lower()
+        if "401" in normalized_error or "authenticationerror" in normalized_error or "unauthorized" in normalized_error:
+            return False, (
+                "连接测试失败：服务端拒绝了鉴权（HTTP 401）。请求已携带访问凭据，但该 API Key 或 AK/SK "
+                "无效、已过期，或不属于当前服务地址/模型。请重新输入完整凭据并核对供应商控制台中的服务地址与权限。"
+            )
+        return False, f"连接测试失败：{error_text[:200]}"

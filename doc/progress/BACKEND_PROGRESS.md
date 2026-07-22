@@ -10,7 +10,8 @@
 
 ### 2026-07-21 模型供应商实例与目录治理
 
-- 2026-07-22：新增 `model_provider_catalog.py`，把仓库内 RAGFlow 参考项目的供应商清单收敛为 55 个内置入口；能力标签限定为当前可执行的 LLM / Text Embedding / Rerank，默认地址、文档地址和前端 ID 保持一致。
+- 2026-07-22：新增 `model_provider_catalog.py`，把仓库内 RAGFlow 参考项目的供应商清单收敛为 60 个与当前执行引擎相交的可配置入口；能力标签限定为 LLM / Text Embedding / Rerank，默认地址、文档地址和前端 ID 保持一致。
+- 迁移 `20260722_0017` 将 `model_configs.model` 扩展到 255 字符，兼容 RAGFlow 中带长版本摘要的 Replicate 等模型标识；`legacy_init.sql` 已同步。
 - 新增 `model_provider_configs` 和工作区级 Repository，独立保存供应商展示信息、支持类型、地址模式及加密凭据；`model_configs` 继续保存具体模型和模型级覆盖，空模型密钥继承所属供应商密钥。
 - 迁移 `20260721_0016` 回填现有供应商数据，并加入“工作区 + 供应商 + 类型 + 模型”自然键唯一约束，以及“工作区 + 类型”已启用默认模型部分唯一索引。
 - `backend/sql/legacy_init.sql` 已同步当前迁移结构：补齐 `model_provider_configs`、供应商/模型密钥字段长度、自然键约束、活动默认模型部分唯一索引和存量供应商回填，保证全新初始化与 Alembic 升级结果一致。
