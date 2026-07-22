@@ -285,7 +285,7 @@ class SetDefaultRequest(BaseModel):
         ),
         "populate_by_name": True,
     }
-    model_id: str = Field(..., description="要设为默认的 model config id")
+    model_id: str = Field(default="", max_length=100, description="要设为默认的 model config id；空字符串表示清除可选类型默认值")
     model_type: str = Field(
         ...,
         pattern="^(llm|text-embedding|rerank)$",
@@ -299,27 +299,33 @@ async def set_default_model(
     context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
-    """将指定模型设为该类型的默认模型，同时清除同类型其他模型的默认标记。"""
+    """设置默认模型；Embedding/Rerank 可传空 modelId 清除默认值。"""
     logger.info("PUT /model/catalog/default model_id=%s type=%s", body.model_id, body.model_type)
     session = session_factory.create_session()
     try:
         workspace_id = current_workspace_id()
         service = ModelConfigService(session)
-        target = await service.set_default_model(body.model_id, body.model_type, workspace_id)
-        if target is None:
-            raise HTTPException(status_code=404, detail="模型配置不存在或不属于当前工作区")
+        target = None
+        if body.model_id:
+            target = await service.set_default_model(body.model_id, body.model_type, workspace_id)
+            if target is None:
+                raise HTTPException(status_code=404, detail="模型配置不存在或不属于当前工作区")
+        else:
+            if body.model_type == "llm":
+                raise HTTPException(status_code=400, detail="LLM 默认模型不能为空")
+            await service.clear_default_model(body.model_type, workspace_id)
         await identity_service.append_audit_log(
             session,
             workspace_id=workspace_id,
             actor_id=context.user.id if context.user else None,
             action="model.default.changed",
             resource_type="model_config",
-            resource_id=target.id,
-            metadata={"modelType": body.model_type},
+            resource_id=target.id if target else None,
+            metadata={"modelType": body.model_type, "cleared": not bool(body.model_id)},
         )
         catalog = await service.get_catalog(workspace_id=workspace_id)
         await session.commit()
-        logger.info("Default model set: id=%s type=%s", body.model_id, body.model_type)
+        logger.info("Default model updated: id=%s type=%s", body.model_id or "<cleared>", body.model_type)
         return {"ok": True, "catalog": ModelCatalogResponse.model_validate(catalog)}
     except HTTPException:
         await session.rollback()

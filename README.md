@@ -173,15 +173,11 @@ qianzhi/
 
 ## 模型配置
 
-本节更新：2026-07-21。
+本节更新：2026-07-22。
 
-模型供应商页默认保留三类供应商入口：
+模型供应商目录已与仓库内 RAGFlow 参考清单对齐，内置 55 个供应商入口，包括 OpenAI、Anthropic、Gemini、DeepSeek、Moonshot、Tongyi-Qianwen、ZHIPU-AI、SILICONFLOW、Ollama、OpenRouter、NVIDIA、Cohere、Voyage AI 等。
 
-- `openai`
-- `anthropic`
-- `ollama`
-
-也可按工作区添加私有部署或模型网关的 **OpenAI-compatible** 供应商实例。供应商实例写入 `model_provider_configs`，具体模型写入 `model_configs`，均按工作区隔离。
+私有部署或模型网关统一通过 **OpenAI-API-Compatible** 入口配置。供应商实例写入 `model_provider_configs`，具体模型写入 `model_configs`，均按工作区隔离。
 
 系统目录支持三类模型：
 
@@ -245,21 +241,25 @@ uv run python -m alembic check
 
 连接测试只读取当前模型或其所属供应商的凭据，不借用默认模型密钥；复用已保存密钥时强制绑定已保存地址，单次探测最长 45 秒。
 
-内置能力清单按真实调用链收敛：OpenAI 和 Ollama 默认提供 LLM / Embedding，Anthropic 默认只提供 LLM；Rerank 默认由声明该能力的 OpenAI-compatible 服务提供。历史已配置类型仍会保留显示，避免迁移丢配置。
+内置能力标签取 RAGFlow 清单与当前运行时的交集：页面只展示当前可执行的 LLM / Embedding / Rerank；非 OpenAI 原生协议供应商可通过兼容网关或完整地址模式接入。历史已配置类型仍会保留显示，避免迁移丢配置。
 
 ## 当前页面能力
 
-- 模型供应商页已拆成独立设置页，不再复用工作台侧边栏
-- 页面采用参考 RAGFlow 的三分区布局：左上设置各类型默认模型、右侧浏览和筛选可选供应商、左下管理已配置模型
-- 供应商分组支持展开/收起模型列表；模型行、开关和弹窗采用低干扰的紧凑交互，并支持搜索、模型类型筛选和保存状态反馈
+- 模型供应商页保持独立设置页外壳和简洁返回栏，不复用 `/settings/workspace` 的顶栏与设置侧栏
+- 内容区对齐 RAGFlow 的 3/5 + 2/5 三分区布局：左侧设置默认模型和管理已配置模型，右侧浏览、搜索和筛选 55 个供应商入口
+- 55 个供应商全部复用 RAGFlow 原始 SVG Symbol 或独立 SVG 图标；RAGFlow 无独立品牌图标的入口使用其通用模型图标
+- 默认模型使用按供应商树形分组的自定义下拉，支持模型/供应商搜索、真实供应商图标和当前项高亮
+- 可选供应商支持整卡点击配置和悬停添加；已配置区域按供应商、`default` 实例、模型三级展示
+- 实例支持展开/收起、删除和设置；模型行支持启停、编辑、测试和删除
 - 默认模型只在顶部默认模型区选择，已配置模型行不再提供重复的“设为默认”操作
-- “供应商凭据”用于集中保存供应商级地址和 API Key，模型可继承，也可通过模型级配置覆盖
+- Text Embedding 和 Rerank 默认模型可从树形下拉中清除，LLM 默认模型保持必选
+- 供应商级地址和 API Key 收敛到展开后的实例设置入口，模型可继承，也可通过模型级配置覆盖
 - 支持模型新增、编辑、删除、测试连接
 - 支持模型启用/禁用和按类型设置默认模型
 - 支持模型地址两种模式：
   - 根地址补全模式
   - 完整地址直连模式
-- 默认保留 `openai`、`anthropic`、`ollama` 三个供应商入口，并支持添加 OpenAI-compatible 自定义供应商
+- 内置供应商目录由前后端同名清单提供，私有服务通过 OpenAI-API-Compatible 入口接入
 
 ### 地址填写规则
 

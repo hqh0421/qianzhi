@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, CirclePlus, KeyRound, Loader2, Pencil, PlugZap, Star, Trash2 } from 'lucide-react'
+import { ChevronsDown, ChevronsUp, Loader2, Pencil, PlugZap, Plus, Settings, Trash2 } from 'lucide-react'
 import { modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
+import ProviderIcon from './provider-icon'
 
 export default function ProviderCard({
   provider,
@@ -31,59 +32,56 @@ export default function ProviderCard({
   const visibleModels = modelTypeFilter === 'all'
     ? provider.models
     : provider.models.filter(model => model.type === modelTypeFilter)
-  const enabledCount = provider.models.filter(model => model.enabled).length
-
   return (
     <article className={`providerCard provider-${provider.id}`}>
       <div className="providerCardHead">
         <div className="providerIdentity">
-          <div className="providerLogo">{provider.shortLabel}</div>
+          <div className="providerLogo"><ProviderIcon providerId={provider.id} /></div>
           <div>
             <div className="providerNameRow">
               <strong>{provider.name}</strong>
-              <span className="providerSummary">{enabledCount}/{provider.models.length} 个模型启用</span>
             </div>
-            <p>{provider.supportedTypes.map(type => modelTypeLabels[type]).join(' · ')}</p>
           </div>
         </div>
-        <div className="providerHeadActions">
-          <button className="credentialButton" onClick={() => onManageCredentials(provider)} title="配置供应商级地址和 API Key，模型可直接继承" type="button">
-            <KeyRound size={14} />
-            供应商凭据
-          </button>
-          {provider.vendor === 'openai-compatible' && onRemoveProvider ? (
-            <button aria-label="删除供应商" className="iconButton danger" onClick={() => onRemoveProvider(provider)} type="button" title="删除供应商及其模型">
+      </div>
+
+      <div className="providerStatusBar">
+        <div className="providerInstanceInfo">
+          <strong>default</strong>
+        </div>
+        <div className="modelListControls">
+          {visibleModels.length > 0 ? (
+            <button aria-expanded={modelsExpanded} className="collapseModelsButton" onClick={() => setModelsExpanded(current => !current)} type="button">
+              {modelsExpanded ? '隐藏模型' : '展示更多模型'}
+              {modelsExpanded ? <ChevronsUp size={14} /> : <ChevronsDown size={14} />}
+            </button>
+          ) : null}
+          {onRemoveProvider ? (
+            <button aria-label="删除供应商实例" className="iconButton danger" onClick={() => onRemoveProvider(provider)} type="button" title="删除 default 实例及其模型">
               <Trash2 size={15} />
             </button>
           ) : null}
         </div>
       </div>
 
-      <div className="providerStatusBar">
-        <span>{visibleModels.length} 个模型</span>
-        <div className="modelListControls">
-          {visibleModels.length > 0 ? (
-            <button aria-expanded={modelsExpanded} className="collapseModelsButton" onClick={() => setModelsExpanded(current => !current)} type="button">
-              {modelsExpanded ? '收起模型' : '展开模型'}
-              {modelsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </button>
-          ) : null}
-          <button className="addModelButton" onClick={() => onAddModel(provider)} type="button">
-            <CirclePlus size={14} />
-            添加模型
-          </button>
-        </div>
-      </div>
-
       {modelsExpanded && visibleModels.length > 0 && (
-        <div className="providerModelList">
-          {visibleModels.map(model => (
-            <div key={model.id} className={`providerModelItem ${model.enabled ? '' : 'disabled'}`}>
+        <div className="providerModelArea">
+          <div className="providerModelToolbar">
+            <div className="catalogTypeRow">
+              {provider.supportedTypes.map(type => <span className="typeChip" key={type}>{modelTypeLabels[type]}</span>)}
+            </div>
+            <div className="providerModelToolbarActions">
+              <button aria-label={`配置 ${provider.name} 实例`} className="iconButton" onClick={() => onManageCredentials(provider)} title="实例设置" type="button"><Settings size={14} /></button>
+              <button className="addModelButton" onClick={() => onAddModel(provider)} type="button"><Plus size={13} />添加模型</button>
+            </div>
+          </div>
+          <div className="providerModelList">
+            {visibleModels.map(model => (
+              <div key={model.id} className={`providerModelItem ${model.enabled ? '' : 'disabled'}`}>
               <div className="providerModelMain">
                 <div className="providerModelTitleRow">
                   <strong>{model.name}</strong>
                   <span className="typeChip subtle">{modelTypeLabels[model.type]}</span>
-                  {model.isDefault && <span className="defaultBadge"><Star size={11} /> 默认</span>}
                   {!model.enabled && <span className="disabledBadge">已停用</span>}
                 </div>
                 <span>{model.modelId}</span>
@@ -129,8 +127,9 @@ export default function ProviderCard({
                   <Trash2 size={15} />
                 </button>
               </div>
-            </div>
-          ))}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </article>

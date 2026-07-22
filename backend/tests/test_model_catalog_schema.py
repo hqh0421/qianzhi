@@ -1,6 +1,30 @@
 import pytest
 
+from app.api.v1.model import SetDefaultRequest
 from app.schemas.model import ModelCatalogRequest, ModelConfigRequest
+from app.services.model_provider_catalog import DEFAULT_PROVIDER_META
+
+
+def test_builtin_provider_catalog_tracks_ragflow_reference():
+    assert len(DEFAULT_PROVIDER_META) >= 55
+    assert {
+        "openai",
+        "anthropic",
+        "gemini",
+        "deepseek",
+        "moonshot",
+        "tongyi-qianwen",
+        "zhipu-ai",
+        "siliconflow",
+        "openai-compatible",
+    } <= set(DEFAULT_PROVIDER_META)
+    allowed_types = {"llm", "text-embedding", "rerank"}
+    assert all(set(meta["supportedTypes"]) <= allowed_types for meta in DEFAULT_PROVIDER_META.values())
+
+
+def test_optional_default_model_can_be_cleared():
+    request = SetDefaultRequest.model_validate({"modelId": "", "modelType": "text-embedding"})
+    assert request.model_id == ""
 
 
 def test_catalog_accepts_workspace_openai_compatible_provider():

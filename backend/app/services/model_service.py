@@ -19,6 +19,7 @@ from app.models.identity import Workspace
 from app.repositories.model_provider_repository import ModelProviderConfigRepository
 from app.repositories.model_repository import ModelConfigRepository
 from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
+from app.services.model_provider_catalog import DEFAULT_PROVIDER_META
 from app.utils.datetime import format_datetime
 
 logger = get_logger("service.model")
@@ -35,40 +36,6 @@ def _safe_url_for_log(value: str) -> str:
 
 def _same_endpoint(left: str, right: str) -> bool:
     return left.strip().rstrip("/") == right.strip().rstrip("/")
-
-DEFAULT_PROVIDER_META = {
-    "openai": {
-        "name": "OpenAI",
-        "description": "适合通用文本生成与 embedding，默认保留入口。",
-        "shortLabel": "O",
-        "vendor": "openai",
-        "supportedTypes": ["llm", "text-embedding"],
-        "credentialBaseUrl": "https://api.openai.com/v1",
-        "credentialFullUrl": False,
-        "docsUrl": "https://platform.openai.com/docs",
-    },
-    "anthropic": {
-        "name": "Anthropic",
-        "description": "适合高质量对话和长上下文场景，默认保留入口。",
-        "shortLabel": "A",
-        "vendor": "anthropic",
-        "supportedTypes": ["llm"],
-        "credentialBaseUrl": "https://api.anthropic.com",
-        "credentialFullUrl": False,
-        "docsUrl": "https://docs.anthropic.com",
-    },
-    "ollama": {
-        "name": "Ollama",
-        "description": "本地模型服务，适合离线或内网部署场景。",
-        "shortLabel": "Ol",
-        "vendor": "ollama",
-        "supportedTypes": ["llm", "text-embedding"],
-        "credentialBaseUrl": "http://localhost:11434/v1",
-        "credentialFullUrl": False,
-        "docsUrl": "https://ollama.com/library",
-    },
-}
-
 
 class ModelConfigService:
     """模型配置业务逻辑。"""
@@ -470,6 +437,11 @@ class ModelConfigService:
         target.is_default = True
         await self._touch_catalog_version(workspace)
         return target
+
+    async def clear_default_model(self, model_type: str, workspace_id: str) -> None:
+        workspace = await self._lock_workspace(workspace_id)
+        await self._repo.clear_default_flags(model_type, workspace_id)
+        await self._touch_catalog_version(workspace)
 
     async def set_model_enabled(self, config_id: str, workspace_id: str, enabled: bool):
         """Change model status and keep one explicit default per active type."""

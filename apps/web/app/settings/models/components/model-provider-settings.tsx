@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CirclePlus, KeyRound, Search } from 'lucide-react'
-import { cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
+import { ArrowUpRight, CircleHelp, Plus, Search } from 'lucide-react'
+import { builtInProviderIds, cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import ProviderCard from './provider-card'
-import { CredentialConfigModal, CustomProviderModal, ModelConfigModal, type CredentialFormState, type ModelFormState, type ProviderFormState } from './provider-modals'
+import DefaultModelSelect from './default-model-select'
+import ProviderIcon from './provider-icon'
+import { CredentialConfigModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
 
 function providerConfigured(provider: CatalogProvider) {
   return provider.models.length > 0
@@ -17,16 +19,13 @@ export default function ModelProviderSettings() {
   const [catalog, setCatalog] = useState<ModelCatalog>(cloneDefaultModelCatalog())
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [savedAt, setSavedAt] = useState('')
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
   const [modelTypeFilter, setModelTypeFilter] = useState<CatalogModelType | 'all'>('all')
   const [modelForm, setModelForm] = useState<ModelFormState | null>(null)
   const [credentialForm, setCredentialForm] = useState<CredentialFormState | null>(null)
-  const [providerForm, setProviderForm] = useState<ProviderFormState | null>(null)
   const [testingModelId, setTestingModelId] = useState('')
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({})
-  const [autoTesting, setAutoTesting] = useState(false)
   const [autoTestTrigger, setAutoTestTrigger] = useState(0)
   const pendingAutoTests = useRef<Array<{ providerId: CatalogProviderId; resultKey: string; modelType: CatalogModelType; baseUrl: string; fullUrl: boolean | null; model: string; apiKey: string }>>([])
 
@@ -40,7 +39,6 @@ export default function ModelProviderSettings() {
 
     let cancelled = false
     const runNext = async () => {
-      setAutoTesting(true)
       while (pendingAutoTests.current.length > 0 && !cancelled) {
         const test = pendingAutoTests.current.shift()!
         setTestingModelId(test.resultKey)
@@ -73,7 +71,6 @@ export default function ModelProviderSettings() {
           setTestingModelId('')
         }
       }
-      if (!cancelled) setAutoTesting(false)
     }
     void runNext()
     return () => { cancelled = true }
@@ -90,7 +87,6 @@ export default function ModelProviderSettings() {
         throw new Error(data.error || '读取模型供应商配置失败')
 
       setCatalog(data.catalog)
-      setSavedAt(data.catalog.updatedAt || '')
     }
     catch (err) {
       setError(err instanceof Error ? err.message : '读取模型供应商配置失败')
@@ -111,7 +107,6 @@ export default function ModelProviderSettings() {
         throw new Error(data.error || '保存模型供应商配置失败')
 
       setCatalog(data.catalog)
-      setSavedAt(data.catalog.updatedAt || '')
       return data.catalog
     }
     catch (err) {
@@ -130,48 +125,24 @@ export default function ModelProviderSettings() {
     }
   }
 
-  function openCustomProvider() {
-    setError('')
-    setProviderForm({ name: '', id: '', baseUrl: '', fullUrl: false, apiKey: '' })
-  }
+  async function removeProviderInstance(provider: CatalogProvider) {
+    if (!window.confirm(`删除“${provider.name} / default”实例及其全部模型配置？此操作无法恢复。`))
+      return
 
-  async function saveCustomProvider() {
-    if (!providerForm)
-      return
-    const id = providerForm.id.trim().toLowerCase()
-    const name = providerForm.name.trim()
-    if (!name || !providerForm.baseUrl.trim() || !/^[a-z][a-z0-9_-]{0,63}$/.test(id)) {
-      setError('请填写供应商名称和基础 URL，并使用以字母开头的小写供应商标识。')
+    if (!builtInProviderIds.has(provider.id)) {
+      await persistCatalog({ ...catalog, providers: catalog.providers.filter(item => item.id !== provider.id) })
       return
     }
-    if (catalog.providers.some(provider => provider.id === id)) {
-      setError('该供应商标识已存在。')
-      return
-    }
-    const provider: CatalogProvider = {
-      id,
-      name,
-      description: '工作区自定义 OpenAI 兼容模型服务。',
-      shortLabel: 'API',
-      vendor: 'openai-compatible',
-      supportedTypes: ['llm', 'text-embedding', 'rerank'],
-      credentialBaseUrl: providerForm.baseUrl.trim(),
-      credentialFullUrl: providerForm.fullUrl,
-      credentialApiKey: providerForm.apiKey.trim(),
-      docsUrl: '',
+
+    const template = cloneDefaultModelCatalog().providers.find(item => item.id === provider.id)
+    const nextCatalog = buildNextCatalog(provider.id, current => ({
+      ...current,
+      credentialApiKey: '',
+      credentialBaseUrl: template?.credentialBaseUrl || '',
+      credentialFullUrl: false,
       models: [],
-    }
-    const nextCatalog = { ...catalog, providers: [provider, ...catalog.providers] }
-    if (await persistCatalog(nextCatalog)) {
-      setProviderForm(null)
-      openAddModel(provider)
-    }
-  }
-
-  async function removeProvider(provider: CatalogProvider) {
-    if (!window.confirm(`删除“${provider.name}”及其全部模型配置？此操作无法恢复。`))
-      return
-    await persistCatalog({ ...catalog, providers: catalog.providers.filter(item => item.id !== provider.id) })
+    }))
+    await persistCatalog(nextCatalog)
   }
 
   function openAddModel(provider: CatalogProvider) {
@@ -391,11 +362,23 @@ export default function ModelProviderSettings() {
         throw new Error(data.error || '设置默认模型失败')
       if (data.catalog)
         setCatalog(data.catalog)
-      if (data.catalog)
-        setSavedAt(data.catalog.updatedAt || '')
     }
     catch (err) {
       setError(err instanceof Error ? err.message : '设置默认模型失败')
+    }
+  }
+
+  async function clearDefaultModel(modelType: CatalogModelType) {
+    setError('')
+    try {
+      const data = await apiPut<{ ok?: boolean; catalog?: ModelCatalog; error?: string }>('/model/catalog/default', { modelId: '', modelType })
+      if (!data.ok)
+        throw new Error(data.error || '清除默认模型失败')
+      if (data.catalog)
+        setCatalog(data.catalog)
+    }
+    catch (err) {
+      setError(err instanceof Error ? err.message : '清除默认模型失败')
     }
   }
 
@@ -407,8 +390,6 @@ export default function ModelProviderSettings() {
         throw new Error(data.error || '更新模型状态失败')
       if (data.catalog)
         setCatalog(data.catalog)
-      if (data.catalog)
-        setSavedAt(data.catalog.updatedAt || '')
     }
     catch (err) {
       setError(err instanceof Error ? err.message : '更新模型状态失败')
@@ -449,7 +430,7 @@ export default function ModelProviderSettings() {
     }
   }
 
-  const availableProviders = useMemo(() => {
+  const searchedProviders = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
     return catalog.providers.filter((provider) => {
       const providerHit = !normalizedQuery || [provider.name, provider.description, provider.vendor]
@@ -458,11 +439,18 @@ export default function ModelProviderSettings() {
         [model.name, model.modelId, modelTypeLabels[model.type]]
           .some(text => text.toLowerCase().includes(normalizedQuery)),
       )
-      const typeHit = modelTypeFilter === 'all'
-        || provider.supportedTypes.includes(modelTypeFilter)
-      return (providerHit || modelHit) && typeHit
+      return providerHit || modelHit
     })
-  }, [catalog.providers, modelTypeFilter, query])
+  }, [catalog.providers, query])
+  const availableProviders = useMemo(() => searchedProviders.filter(provider =>
+    modelTypeFilter === 'all' || provider.supportedTypes.includes(modelTypeFilter),
+  ), [modelTypeFilter, searchedProviders])
+  const providerTypeCounts = useMemo(() => ({
+    all: searchedProviders.length,
+    llm: searchedProviders.filter(provider => provider.supportedTypes.includes('llm')).length,
+    'text-embedding': searchedProviders.filter(provider => provider.supportedTypes.includes('text-embedding')).length,
+    rerank: searchedProviders.filter(provider => provider.supportedTypes.includes('rerank')).length,
+  }), [searchedProviders])
 
   const configuredProviders = catalog.providers.filter(providerConfigured)
   const enabledModels = catalog.providers.reduce(
@@ -489,16 +477,6 @@ export default function ModelProviderSettings() {
 
   return (
     <>
-      <header className="providerHeader">
-        <div>
-          <h1>模型供应商</h1>
-          <p>管理供应商、模型和默认运行配置。</p>
-        </div>
-        <button className="saveButton" onClick={openCustomProvider} type="button">
-          <CirclePlus size={16} /> 自定义供应商
-        </button>
-      </header>
-
       {loading ? <div className="pageNotice pageLevelNotice">正在读取模型供应商配置...</div> : null}
       {error ? <div className="pageError pageLevelNotice" role="alert">{error}</div> : null}
 
@@ -508,34 +486,29 @@ export default function ModelProviderSettings() {
             <div className="regionHead">
               <div>
                 <h2>设置默认模型</h2>
-                <p>为工作区选择各类任务默认使用的模型。</p>
+                <p>请在开始工作前完成这些设置。</p>
               </div>
-              <span className="syncStatus">
-                <span className={saving || autoTesting ? 'syncDot working' : 'syncDot'} />
-                {saving ? '正在保存' : autoTesting ? '正在验证连接' : savedAt ? '已同步' : '尚未保存'}
-              </span>
             </div>
             <div className="defaultModelForm">
               {defaultModelTypes.map((type) => {
                 const options = modelsForType(type)
                 return (
                   <label className="defaultModelRow" key={type}>
-                    <span>{type === 'llm' ? <b aria-hidden>*</b> : null}{modelTypeLabels[type]}</span>
-                    <select
-                      aria-label={`默认 ${modelTypeLabels[type]} 模型`}
+                    <span className="defaultModelLabel">
+                      {type === 'llm' ? <b aria-hidden>*</b> : null}{modelTypeLabels[type]}
+                      <span className="defaultModelHelp" title={`未显式指定模型时，${modelTypeLabels[type]} 任务将使用这里选择的模型。`}>
+                        <CircleHelp aria-label={`${modelTypeLabels[type]} 默认模型说明`} size={13} />
+                      </span>
+                    </span>
+                    <DefaultModelSelect
+                      ariaLabel={`默认 ${modelTypeLabels[type]} 模型`}
+                      allowClear={type !== 'llm'}
                       disabled={saving || options.length === 0}
-                      onChange={(event) => {
-                        const selected = options.find(item => item.model.id === event.target.value)
-                        if (selected)
-                          void setDefaultModel(selected.model)
-                      }}
+                      onChange={model => void setDefaultModel(model)}
+                      onClear={() => void clearDefaultModel(type)}
+                      options={options}
                       value={defaultModels[type] || ''}
-                    >
-                      <option value="">{options.length ? '请选择默认模型' : '暂无已启用模型'}</option>
-                      {options.map(({ model, provider }) => (
-                        <option key={model.id} value={model.id}>{model.name} · {provider.name}</option>
-                      ))}
-                    </select>
+                    />
                   </label>
                 )
               })}
@@ -559,7 +532,7 @@ export default function ModelProviderSettings() {
                   onRemoveModel={removeModel}
                   onEditModel={openEditModel}
                   onTestModel={testModelConnection}
-                  onRemoveProvider={removeProvider}
+                  onRemoveProvider={removeProviderInstance}
                   onToggleModel={toggleModel}
                   testingModelId={testingModelId}
                   testResults={testResults}
@@ -577,8 +550,7 @@ export default function ModelProviderSettings() {
 
         <aside className="providerCatalog">
           <div className="catalogHead">
-            <h2>可选供应商</h2>
-            <button className="catalogCustomButton" onClick={openCustomProvider} type="button">添加自定义</button>
+            <h2>可选模型</h2>
           </div>
           <div className="providerControls">
             <label className="providerSearch">
@@ -593,26 +565,34 @@ export default function ModelProviderSettings() {
             <div className="modelTypeFilters" aria-label="按模型类型筛选" role="group">
               {(['all', 'llm', 'text-embedding', 'rerank'] as const).map(type => (
                 <button aria-pressed={modelTypeFilter === type} className={modelTypeFilter === type ? 'active' : ''} key={type} onClick={() => setModelTypeFilter(type)} type="button">
-                  {type === 'all' ? '全部' : modelTypeLabels[type]}
+                  {type === 'all' ? 'All' : modelTypeLabels[type]}
+                  <span>{providerTypeCounts[type]}</span>
                 </button>
               ))}
             </div>
           </div>
           <div className="catalogProviderList">
             {!loading && availableProviders.map(provider => (
-              <article className="catalogProviderItem" key={provider.id}>
+              <article className="catalogProviderItem" key={provider.id} onClick={() => openAddModel(provider)} tabIndex={0} onKeyDown={event => {
+                if (event.target !== event.currentTarget)
+                  return
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  openAddModel(provider)
+                }
+              }}>
                 <div className="catalogProviderTop">
-                  <div className={`providerLogo provider-${provider.id}`}>{provider.shortLabel}</div>
+                  <div className="providerLogo"><ProviderIcon providerId={provider.id} /></div>
                   <div className="availableProviderInfo">
-                    <strong>{provider.name}</strong>
+                    <strong>
+                      {provider.name}
+                      {provider.docsUrl ? <a aria-label={`打开 ${provider.name} 文档`} href={provider.docsUrl} onClick={event => event.stopPropagation()} rel="noreferrer" target="_blank"><ArrowUpRight size={14} /></a> : null}
+                    </strong>
                     <span>{provider.models.length ? `${provider.models.length} 个模型已配置` : '尚未配置'}</span>
                   </div>
                   <div className="availableProviderActions">
-                    <button aria-label={`配置 ${provider.name} 凭据`} className="iconButton" onClick={() => openCredentials(provider)} title="配置凭据" type="button">
-                      <KeyRound size={15} />
-                    </button>
-                    <button className="compactAddButton" onClick={() => openAddModel(provider)} type="button">
-                      <CirclePlus size={14} /> 添加
+                    <button className="compactAddButton" onClick={event => { event.stopPropagation(); openAddModel(provider) }} type="button">
+                      <Plus size={12} /> 添加
                     </button>
                   </div>
                 </div>
@@ -648,9 +628,6 @@ export default function ModelProviderSettings() {
           error={error}
           saving={saving}
         />
-      )}
-      {providerForm && (
-        <CustomProviderModal form={providerForm} onChange={setProviderForm} onClose={() => setProviderForm(null)} onSave={() => void saveCustomProvider()} error={error} saving={saving} />
       )}
     </>
   )
