@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
@@ -66,6 +66,47 @@ class WorkflowRunRepository:
         )
         if tenant_id:
             stmt = stmt.where(WorkflowRun.tenant_id == tenant_id)
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def list_all(
+        self,
+        *,
+        limit: int = 50,
+        tenant_id: str | None = None,
+        workflow_id: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        sort: str = "created_at",
+        order: str = "desc",
+    ) -> list[WorkflowRun]:
+        stmt = select(WorkflowRun)
+        if tenant_id:
+            stmt = stmt.where(WorkflowRun.tenant_id == tenant_id)
+        if workflow_id:
+            stmt = stmt.where(WorkflowRun.workflow_id == workflow_id)
+        if status:
+            stmt = stmt.where(WorkflowRun.status == status)
+        if search:
+            pattern = f"%{search.strip()}%"
+            stmt = stmt.where(
+                or_(
+                    WorkflowRun.workflow_name.ilike(pattern),
+                    WorkflowRun.input.ilike(pattern),
+                    WorkflowRun.output.ilike(pattern),
+                    WorkflowRun.model.ilike(pattern),
+                )
+            )
+
+        sort_column = {
+            "created_at": WorkflowRun.created_at,
+            "duration_ms": WorkflowRun.duration_ms,
+            "tokens": WorkflowRun.tokens,
+            "workflow_name": WorkflowRun.workflow_name,
+            "status": WorkflowRun.status,
+        }.get(sort, WorkflowRun.created_at)
+        stmt = stmt.order_by(sort_column.asc() if order == "asc" else sort_column.desc()).limit(limit)
+
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 

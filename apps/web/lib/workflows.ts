@@ -331,6 +331,25 @@ export async function fetchWorkflowRuns(workflowId: string, limit = 20): Promise
   return data.runs || []
 }
 
+export async function fetchAllWorkflowRuns(options: {
+  limit?: number
+  workflowId?: string | null
+  status?: string
+  search?: string
+  sort?: string
+  order?: 'asc' | 'desc'
+} = {}): Promise<WorkflowRun[]> {
+  const params = new URLSearchParams()
+  params.set('limit', String(options.limit ?? 50))
+  if (options.workflowId) params.set('workflow_id', options.workflowId)
+  if (options.status && options.status !== 'all') params.set('status', options.status)
+  if (options.search?.trim()) params.set('search', options.search.trim())
+  if (options.sort) params.set('sort', options.sort)
+  if (options.order) params.set('order', options.order)
+  const data = await apiGet<{ runs?: WorkflowRun[] }>(`/workflows/runs?${params.toString()}`)
+  return data.runs || []
+}
+
 export async function fetchWorkflowRunDetail(runId: string): Promise<WorkflowRunDetail> {
   const data = await apiGet<WorkflowRunDetail>(`/workflows/runs/${runId}/steps`)
   return data

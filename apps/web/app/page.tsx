@@ -144,7 +144,7 @@ function serializeWorkflowInputs(workflow: WorkflowDefinition | null, input: Rec
   const starterVariables = getStarterVariables(workflow)
   if (!starterVariables.length) return ''
   return starterVariables
-    .map((item) => `${item.id}=${(input[item.id] || item.defaultValue || '').trim()}`)
+    .map((item) => `${item.id}=${(item.defaultValue || input[item.id] || '').trim()}`)
     .join('；')
 }
 
@@ -157,7 +157,7 @@ function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record
     if (item.type === 'file' && item.defaultValue) {
       next[item.id] = item.defaultValue
     } else {
-      next[item.id] = current[item.id] ?? item.defaultValue ?? ''
+      next[item.id] = item.defaultValue || current[item.id] || ''
     }
   }
   return next

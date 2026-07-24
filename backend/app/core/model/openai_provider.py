@@ -121,6 +121,38 @@ class OpenAICompatibleProvider:
             kwargs["base_url"] = self.base_url
         self.client = AsyncOpenAI(**kwargs)
 
+    def _extract_text_content(self, value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list):
+            return "".join(self._extract_text_content(item) for item in value)
+        if isinstance(value, dict):
+            for key in ("text", "content", "output_text", "reasoning_content", "reasoning", "answer"):
+                text = self._extract_text_content(value.get(key))
+                if text:
+                    return text
+            return ""
+        for attr in ("text", "content", "output_text", "reasoning_content", "reasoning", "answer"):
+            if hasattr(value, attr):
+                text = self._extract_text_content(getattr(value, attr))
+                if text:
+                    return text
+        return ""
+
+    def _raw_to_dict(self, raw: Any) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            return raw
+        if hasattr(raw, "model_dump"):
+            try:
+                dumped = raw.model_dump()
+                if isinstance(dumped, dict):
+                    return dumped
+            except Exception:
+                return {}
+        return {}
+
     async def chat_completion(
         self,
         model: str,
@@ -184,7 +216,13 @@ class OpenAICompatibleProvider:
                 choice = raw.get("choices", [{}])[0]
                 message = choice.get("message", {})
                 finish_reason = choice.get("finish_reason")
-                content = message.get("content", "") or ""
+                content = (
+                    self._extract_text_content(message.get("content"))
+                    or self._extract_text_content(message.get("reasoning_content"))
+                    or self._extract_text_content(choice.get("text"))
+                    or self._extract_text_content(raw.get("output_text"))
+                    or self._extract_text_content(raw.get("output"))
+                )
                 usage = raw.get("usage", {})
                 input_tokens = usage.get("prompt_tokens", 0)
                 output_tokens = usage.get("completion_tokens", 0)
@@ -194,7 +232,18 @@ class OpenAICompatibleProvider:
             choice = raw.choices[0] if raw.choices else None
             message = choice.message if choice else None
             finish_reason = getattr(choice, "finish_reason", None) if choice else None
-            content = message.content or "" if message else ""
+            raw_dict = self._raw_to_dict(raw)
+            choice_dict = (raw_dict.get("choices") or [{}])[0] if isinstance(raw_dict.get("choices"), list) else {}
+            message_dict = choice_dict.get("message", {}) if isinstance(choice_dict, dict) else {}
+            content = (
+                self._extract_text_content(getattr(message, "content", None) if message else None)
+                or self._extract_text_content(getattr(message, "reasoning_content", None) if message else None)
+                or self._extract_text_content(message_dict.get("content"))
+                or self._extract_text_content(message_dict.get("reasoning_content"))
+                or self._extract_text_content(choice_dict.get("text") if isinstance(choice_dict, dict) else None)
+                or self._extract_text_content(raw_dict.get("output_text"))
+                or self._extract_text_content(raw_dict.get("output"))
+            )
             usage = raw.usage
             input_tokens = usage.prompt_tokens if usage else 0
             output_tokens = usage.completion_tokens if usage else 0
@@ -225,10 +274,26 @@ class OpenAICompatibleProvider:
         attempt = 0
         max_attempts = max(1, settings.model_http_max_retries + 1)
         stripped_advanced_fields = False
+        retried_empty_with_max_tokens = False
         while True:
             try:
                 raw, source = await _do_request()
                 content, _, finish_reason, tool_calls, input_tokens, output_tokens = await _parse_response(raw, source)
+                if (
+                    not content.strip()
+                    and not tool_calls
+                    and "max_completion_tokens" in payload
+                    and not retried_empty_with_max_tokens
+                ):
+                    retried_empty_with_max_tokens = True
+                    payload["max_tokens"] = payload.pop("max_completion_tokens")
+                    logger.warning(
+                        "OpenAI-compatible call returned empty text, retrying with max_tokens: baseUrl=%s model=%s finishReason=%s",
+                        self.base_url,
+                        model,
+                        finish_reason or "",
+                    )
+                    continue
                 break
             except Exception as exc:
                 err_str = str(exc).lower()
@@ -240,6 +305,7 @@ class OpenAICompatibleProvider:
                         "verbosity",
                         "thinking",
                         "previous_response_id",
+                        "max_completion_tokens",
                         "unknown parameter",
                         "extra fields not permitted",
                         "unexpected keyword",
@@ -248,6 +314,8 @@ class OpenAICompatibleProvider:
                     stripped_advanced_fields = True
                     for field_name in ("response_format", "reasoning_effort", "verbosity", "thinking", "previous_response_id"):
                         payload.pop(field_name, None)
+                    if "max_completion_tokens" in payload:
+                        payload["max_tokens"] = payload.pop("max_completion_tokens")
                     logger.warning(
                         "OpenAI-compatible call advanced fields unsupported by %s/%s, retrying without them: %s",
                         self.base_url,
@@ -373,9 +441,37 @@ class OpenAICompatibleProvider:
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta
-                if delta and delta.content:
-                    yield delta.content
+                content = (
+                    self._extract_text_content(getattr(delta, "content", None))
+                    or self._extract_text_content(getattr(delta, "reasoning_content", None))
+                    or self._extract_text_content(getattr(delta, "text", None))
+                )
+                if content:
+                    yield content
         except Exception as exc:
+            if "max_completion_tokens" in payload and any(
+                keyword in str(exc).lower()
+                for keyword in ("max_completion_tokens", "unknown parameter", "extra fields not permitted", "unexpected keyword")
+            ):
+                payload["max_tokens"] = payload.pop("max_completion_tokens")
+                logger.warning(
+                    "OpenAI stream max_completion_tokens unsupported, retrying with max_tokens: model=%s error=%s",
+                    model,
+                    str(exc)[:300],
+                )
+                stream = await self.client.chat.completions.create(**payload)
+                async for chunk in stream:
+                    if not chunk.choices:
+                        continue
+                    delta = chunk.choices[0].delta
+                    content = (
+                        self._extract_text_content(getattr(delta, "content", None))
+                        or self._extract_text_content(getattr(delta, "reasoning_content", None))
+                        or self._extract_text_content(getattr(delta, "text", None))
+                    )
+                    if content:
+                        yield content
+                return
             logger.warning("OpenAI stream error: model=%s error=%s", model, str(exc)[:300])
             raise
 
@@ -397,7 +493,11 @@ class OpenAICompatibleProvider:
                     try:
                         obj = json.loads(raw)
                         delta = obj.get("choices", [{}])[0].get("delta", {})
-                        content = delta.get("content")
+                        content = (
+                            self._extract_text_content(delta.get("content"))
+                            or self._extract_text_content(delta.get("reasoning_content"))
+                            or self._extract_text_content(delta.get("text"))
+                        )
                         if content:
                             yield content
                     except (json.JSONDecodeError, IndexError, KeyError):

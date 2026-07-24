@@ -129,6 +129,49 @@ export default function ModelProviderSettings() {
     }
   }
 
+  function findProviderForModel(model: CatalogModel) {
+    return catalog.providers.find(provider => provider.models.some(item => item.id === model.id))
+  }
+
+  async function runModelConnectionTest(provider: CatalogProvider, model: CatalogModel, options: { silent?: boolean } = {}) {
+    const resultKey = model.id
+    if (!options.silent)
+      setTestingModelId(resultKey)
+    setError('')
+
+    try {
+      const data = await apiPost<{ ok?: boolean; message?: string; error?: string }>('/model/providers/test', {
+        providerId: provider.id,
+        modelType: model.type,
+        baseUrl: model.baseUrl || provider.credentialBaseUrl,
+        fullUrl: model.fullUrl ?? provider.credentialFullUrl,
+        model: model.modelId,
+        apiKey: model.apiKey || provider.credentialApiKey,
+      })
+      if (!data.ok)
+        throw new Error(data.error || data.message || '连接测试失败')
+
+      const message = data.message || '连接测试通过。'
+      setTestResults(current => ({
+        ...current,
+        [resultKey]: { ok: true, message },
+      }))
+      return { ok: true, message }
+    }
+    catch (err) {
+      const message = err instanceof Error ? err.message : '连接测试失败'
+      setTestResults(current => ({
+        ...current,
+        [resultKey]: { ok: false, message },
+      }))
+      return { ok: false, message }
+    }
+    finally {
+      if (!options.silent)
+        setTestingModelId('')
+    }
+  }
+
   function removeProviderInstance(provider: CatalogProvider) {
     setPendingProviderDelete(provider)
   }
@@ -375,6 +418,15 @@ export default function ModelProviderSettings() {
   async function setDefaultModel(model: CatalogModel) {
     setError('')
     try {
+      const provider = findProviderForModel(model)
+      if (!provider)
+        throw new Error('找不到模型所属供应商，请刷新后重试')
+      setTestingModelId(model.id)
+      const test = await runModelConnectionTest(provider, model, { silent: true })
+      setTestingModelId('')
+      if (!test.ok)
+        throw new Error(`默认模型未更新：${test.message}。请先修改模型配置并重新测试。`)
+
       const data = await apiPut<{ ok?: boolean; catalog?: ModelCatalog; error?: string }>('/model/catalog/default', { modelId: model.id, modelType: model.type })
       if (!data.ok)
         throw new Error(data.error || '设置默认模型失败')
@@ -403,6 +455,17 @@ export default function ModelProviderSettings() {
   async function toggleModel(model: CatalogModel, enabled: boolean) {
     setError('')
     try {
+      if (enabled) {
+        const provider = findProviderForModel(model)
+        if (!provider)
+          throw new Error('找不到模型所属供应商，请刷新后重试')
+        setTestingModelId(model.id)
+        const test = await runModelConnectionTest(provider, model, { silent: true })
+        setTestingModelId('')
+        if (!test.ok)
+          throw new Error(`模型未启用：${test.message}。请先修改模型配置并重新测试。`)
+      }
+
       const data = await apiPatch<{ ok?: boolean; enabled?: boolean; catalog?: ModelCatalog; error?: string }>(`/model/catalog/models/${model.id}/enabled`, { enabled })
       if (!data.ok)
         throw new Error(data.error || '更新模型状态失败')

@@ -175,7 +175,8 @@ def render_template(
         value = resolve_path(context, path)
         return "" if value is None else str(value)
 
-    return re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
+    rendered = re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
+    return re.sub(r"(?<!\{)\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}(?!\})", replace, rendered)
 
 
 def resolve_path(data: object, path: str) -> object:

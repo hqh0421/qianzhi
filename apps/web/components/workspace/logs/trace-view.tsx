@@ -131,6 +131,10 @@ export function WorkflowTraceView({ traceSpans, runStatus, runDurationMs }: { tr
 
   const selectedSpan = allSpans.find((span) => span.id === selectedSpanId) || traceSpans[0] || null
 
+  if (!traceSpans.length) {
+    return <div className="traceEmptyState">暂无 Trace 明细。运行工作流后会展示每一步输入、输出、耗时和错误。</div>
+  }
+
   return (
     <div className="traceWorkbench">
       <div className="tracePaneHeader">

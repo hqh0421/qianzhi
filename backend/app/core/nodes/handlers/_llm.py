@@ -128,11 +128,14 @@ class LlmNodeHandler(BaseNodeHandler):
 
     def _resolve_model_name(self, config, model_config, fallback_model_config=None):
         raw_model = config.get("model")
+        if isinstance(raw_model, dict):
+            raw_model_id = raw_model.get("id") or raw_model.get("configId") or raw_model.get("modelConfigId")
+            if model_config and raw_model_id and getattr(model_config, "id", None) == raw_model_id:
+                return str(getattr(model_config, "model", "mock"))
+            return str(raw_model.get("name") or raw_model.get("model") or getattr(model_config, "model", "mock"))
         if model_config and raw_model and getattr(model_config, "id", None) == raw_model:
             return str(getattr(model_config, "model", "mock"))
-        if isinstance(raw_model, dict):
-            return str(raw_model.get("name") or raw_model.get("model") or getattr(model_config, "model", "mock"))
-        if raw_model and not (model_config and getattr(model_config, "id", None) == raw_model):
+        if raw_model and not model_config:
             return str(raw_model)
         return str(getattr(model_config, "model", getattr(fallback_model_config, "model", "mock") if fallback_model_config else "mock"))
 
@@ -170,4 +173,3 @@ class LlmNodeHandler(BaseNodeHandler):
             return int(value)
         except (TypeError, ValueError):
             return fallback
-

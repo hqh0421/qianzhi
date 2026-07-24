@@ -15,6 +15,7 @@ export async function POST(
       'Content-Type': request.headers.get('content-type') || 'application/json',
       Accept: 'text/event-stream',
       ...(request.headers.get('cookie') ? { Cookie: request.headers.get('cookie')! } : {}),
+      ...(request.headers.get('authorization') ? { Authorization: request.headers.get('authorization')! } : {}),
       ...(request.headers.get('x-csrf-token') ? { 'X-CSRF-Token': request.headers.get('x-csrf-token')! } : {}),
       ...(request.headers.get('x-workspace-id') ? { 'X-Workspace-ID': request.headers.get('x-workspace-id')! } : {}),
     },

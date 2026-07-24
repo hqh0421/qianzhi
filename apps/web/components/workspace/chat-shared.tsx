@@ -127,13 +127,13 @@ function getMessageActivities(message: Message): GenerationActivity[] {
 
 function citationLabel(type?: string) {
   if (type === 'web') return '网页'
-  if (type === 'knowledge') return '知识库'
+  if (type === 'knowledgebase') return '知识库'
   if (type === 'file') return '文件'
   return '来源'
 }
 
 function citationIcon(type?: string) {
-  if (type === 'knowledge') return BookOpen
+  if (type === 'knowledgebase') return BookOpen
   if (type === 'file') return FileText
   return Link
 }

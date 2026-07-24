@@ -79,7 +79,10 @@ class EvaluatorNodeHandler(BaseNodeHandler):
     def _resolve_model_name(self, config, model_config, fallback=None):
         raw = config.get("model")
         if isinstance(raw, dict):
+            raw_id = raw.get("id") or raw.get("configId") or raw.get("modelConfigId")
+            if model_config and raw_id and getattr(model_config, "id", None) == raw_id:
+                return str(getattr(model_config, "model", "mock"))
             return str(raw.get("name") or raw.get("model") or getattr(model_config, "model", "mock"))
-        if raw and model_config and getattr(model_config, "id", None) != raw:
+        if raw and not model_config:
             return str(raw)
         return str(getattr(model_config, "model", getattr(fallback, "model", "mock") if fallback else "mock"))

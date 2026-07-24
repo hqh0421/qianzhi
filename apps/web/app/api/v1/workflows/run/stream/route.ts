@@ -14,6 +14,7 @@ export async function POST(request: NextRequest) {
       ...(request.headers.get('cookie') ? { Cookie: request.headers.get('cookie')! } : {}),
       ...(request.headers.get('authorization') ? { Authorization: request.headers.get('authorization')! } : {}),
       ...(request.headers.get('x-workspace-id') ? { 'X-Workspace-ID': request.headers.get('x-workspace-id')! } : {}),
+      ...(request.headers.get('x-csrf-token') ? { 'X-CSRF-Token': request.headers.get('x-csrf-token')! } : {}),
     },
     body,
     cache: 'no-store',

@@ -6,7 +6,7 @@
  */
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, Loader2, Mic, Paperclip, Plus, Slash, X } from 'lucide-react'
+import { ArrowUp, Database, FileText, Loader2, Logs, Mic, Paperclip, Plus, Slash, Table2, Workflow, X } from 'lucide-react'
 import { useConversationStore } from '@/stores/conversation'
 import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
@@ -18,8 +18,7 @@ import type { AgentResourceRef, AgentSurface } from '@/hooks/use-agent-chat'
 function deriveSurface(refs: AgentResourceRef[]): AgentSurface {
   if (!refs.length) return 'workspace_agent'
   const types = new Set(refs.map((r) => r.type))
-  if (types.has('file') || types.has('attachment')) return 'file_agent'
-  if (types.has('knowledge')) return 'knowledge_agent'
+  if (types.size === 1 && types.has('knowledgebase')) return 'knowledge_agent'
   return 'workspace_agent'
 }
 
@@ -29,6 +28,37 @@ const suggestedActions = [
   { icon: '⏰', label: '改成工作日 9 点运行' },
   { icon: '', label: '把结果写入客户表' },
 ]
+
+function ResourceRefIcon({ type }: { type: string }) {
+  if (type === 'workflow') return <Workflow size={13} />
+  if (type === 'knowledgebase') return <Database size={13} />
+  if (type === 'table') return <Table2 size={13} />
+  if (type === 'log') return <Logs size={13} />
+  return <FileText size={13} />
+}
+
+function SelectedResourceRefsList({
+  refs,
+  onRemove,
+}: {
+  refs: AgentResourceRef[]
+  onRemove: (id: string) => void
+}) {
+  if (!refs.length) return null
+  return (
+    <div className="selectedResourceRefsList">
+      {refs.map((ref) => (
+        <div key={`${ref.type}:${ref.id}`} className="selectedResourceRef">
+          <span className="selectedResourceRefIcon"><ResourceRefIcon type={ref.type} /></span>
+          <span className="selectedResourceRefName" title={ref.title || ref.id}>{ref.title || ref.id}</span>
+          <button type="button" className="selectedResourceRefRemove" onClick={() => onRemove(ref.id)} title="移除">
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function ChatView({
   onSend,
@@ -176,7 +206,9 @@ export function ChatView({
             onClose={() => setShowResourcePalette(false)}
             workflows={workflows}
             selectedRefs={selectedResourceRefs}
-            onSelectResource={(ref) => setSelectedResourceRefs((prev) => [...prev, ref])}
+            onSelectResource={(ref) => setSelectedResourceRefs((prev) => (
+              prev.some((item) => item.type === ref.type && item.id === ref.id) ? prev : [...prev, ref]
+            ))}
             onDeselectResource={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))}
             onSelectWorkflow={onSelectWorkflow}
           />
@@ -184,6 +216,7 @@ export function ChatView({
 
         {/* 附件列表 */}
         <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
+        <SelectedResourceRefsList refs={selectedResourceRefs} onRemove={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))} />
 
         <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
           <textarea

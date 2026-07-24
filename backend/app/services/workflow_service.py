@@ -497,31 +497,57 @@ async def delete_workflow_db(session: AsyncSession, workflow_id: str, tenant_id:
 async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: int = 20, tenant_id: str | None = None) -> list[dict]:
     repo = WorkflowRunRepository(session)
     rows = await repo.list_by_workflow(workflow_id, limit=limit, tenant_id=tenant_id)
-    return [
-        {
-            **{
-                "id": row.id,
-                "workflowId": row.workflow_id,
-                "workflowName": row.workflow_name,
-                "input": row.input,
-                "output": row.output,
-                "status": row.status,
-                "steps": row.steps or [],
-                "currentStep": _infer_current_step(row.steps or []),
-                "progress": _calculate_run_progress(row.steps or []),
-                "model": row.model,
-                "tokens": row.tokens,
-                "durationMs": row.duration_ms,
-                "createdAt": format_datetime(row.created_at),
-            },
-            **(
-                {"traceSpans": row.trace_spans or [], "traceSummary": row.trace_summary or {}}
-                if (row.trace_spans or row.trace_summary)
-                else build_run_trace_payload(row.steps or [], row.input, row.output, row.status, row.duration_ms, row.model, row.tokens)
-            ),
-        }
-        for row in rows
-    ]
+    return [_serialize_workflow_run(row) for row in rows]
+
+
+async def list_all_workflow_runs_db(
+    session: AsyncSession,
+    *,
+    limit: int = 50,
+    tenant_id: str | None = None,
+    workflow_id: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    sort: str = "created_at",
+    order: str = "desc",
+) -> list[dict]:
+    repo = WorkflowRunRepository(session)
+    rows = await repo.list_all(
+        limit=limit,
+        tenant_id=tenant_id,
+        workflow_id=workflow_id,
+        status=status,
+        search=search,
+        sort=sort,
+        order=order,
+    )
+    return [_serialize_workflow_run(row) for row in rows]
+
+
+def _serialize_workflow_run(row) -> dict:
+    steps = row.steps or []
+    return {
+        **{
+            "id": row.id,
+            "workflowId": row.workflow_id,
+            "workflowName": row.workflow_name,
+            "input": row.input,
+            "output": row.output,
+            "status": row.status,
+            "steps": steps,
+            "currentStep": _infer_current_step(steps),
+            "progress": _calculate_run_progress(steps),
+            "model": row.model,
+            "tokens": row.tokens,
+            "durationMs": row.duration_ms,
+            "createdAt": format_datetime(row.created_at),
+        },
+        **(
+            {"traceSpans": row.trace_spans or [], "traceSummary": row.trace_summary or {}}
+            if (row.trace_spans or row.trace_summary)
+            else build_run_trace_payload(steps, row.input, row.output, row.status, row.duration_ms, row.model, row.tokens)
+        ),
+    }
 
 
 async def get_workflow_run_steps_db(session: AsyncSession, run_id: str, tenant_id: str | None = None) -> dict | None:
@@ -934,8 +960,7 @@ async def _run_workflow_with_slot(
     steps = []
     step_outputs: dict[str, str] = {}
     variables = build_initial_variables(input_text)
-    # 用 start 节点 config 中保存的 defaultValue 覆盖 variables
-    # 优先级：defaultValue > raw text 解析结果
+    # Start defaults are fallbacks. Runtime input must win when provided.
     for node in workflow.get("nodes", []):
         if node.get("type") in ("start", "webhook"):
             sv = (node.get("config") or {}).get("variables", [])
@@ -944,7 +969,7 @@ async def _run_workflow_with_slot(
                     if isinstance(item, dict) and item.get("id"):
                         vid = str(item["id"])
                         dv = item.get("defaultValue", "")
-                        if dv not in (None, ""):
+                        if variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
     total_tokens = 0
 
@@ -1359,7 +1384,8 @@ def _render_template(template: object, user_input: str, step_outputs: dict[str, 
         value = _resolve_path(context, path)
         return "" if value is None else str(value)
 
-    return re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
+    rendered = re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
+    return re.sub(r"(?<!\{)\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}(?!\})", replace, rendered)
 
 
 def _resolve_path(data: object, path: str) -> object:
@@ -1504,6 +1530,8 @@ async def _execute_node(
     workflow: dict,
     model_config,
     variables: dict[str, object],
+    session: AsyncSession | None = None,
+    workspace_id: str = "default",
 ) -> dict:
     """执行单个节点。"""
     node_type = node["type"]
@@ -1572,31 +1600,46 @@ async def _execute_node(
     # AI/LLM
     if node_type == "llm":
         messages = _build_llm_messages(node, config, user_input, upstream, step_outputs, variables)
-        model_name = model_config.model if model_config else "mock"
+        runtime_model_config = model_config
         raw_model = config.get("model")
+        raw_model_id = None
         if isinstance(raw_model, dict):
-            model_name = str(raw_model.get("name") or raw_model.get("model") or model_name)
-        elif raw_model:
+            raw_model_id = raw_model.get("id") or raw_model.get("configId") or raw_model.get("modelConfigId")
+        elif isinstance(raw_model, str):
+            raw_model_id = raw_model.strip()
+        if raw_model_id and session:
+            from app.services.model_service import ModelConfigService
+
+            selected = await ModelConfigService(session).get_config_by_id(raw_model_id, workspace_id, "llm")
+            if selected:
+                runtime_model_config = selected
+
+        model_name = runtime_model_config.model if runtime_model_config else "mock"
+        if isinstance(raw_model, dict):
+            raw_model_id = raw_model.get("id") or raw_model.get("configId") or raw_model.get("modelConfigId")
+            if not (runtime_model_config and raw_model_id and getattr(runtime_model_config, "id", None) == raw_model_id):
+                model_name = str(raw_model.get("name") or raw_model.get("model") or model_name)
+        elif raw_model and not runtime_model_config:
             model_name = str(raw_model)
         try:
-            temperature = float(config.get("temperature", getattr(model_config, "temperature", 0.7) if model_config else 0.7))
+            temperature = float(config.get("temperature", getattr(runtime_model_config, "temperature", 0.7) if runtime_model_config else 0.7))
         except (TypeError, ValueError):
-            temperature = getattr(model_config, "temperature", 0.7) if model_config else 0.7
+            temperature = getattr(runtime_model_config, "temperature", 0.7) if runtime_model_config else 0.7
         try:
-            max_tokens = int(config.get("maxTokens") or config.get("max_tokens") or (getattr(model_config, "max_tokens", 4096) if model_config else 4096))
+            max_tokens = int(config.get("maxTokens") or config.get("max_tokens") or (getattr(runtime_model_config, "max_tokens", 4096) if runtime_model_config else 4096))
         except (TypeError, ValueError):
-            max_tokens = getattr(model_config, "max_tokens", 4096) if model_config else 4096
+            max_tokens = getattr(runtime_model_config, "max_tokens", 4096) if runtime_model_config else 4096
         response_format = _parse_json_like(config.get("responseFormat") or config.get("response_format"))
         structured_enabled = _truthy(config.get("structuredOutputEnabled") or config.get("structured_output_enabled"))
 
-        if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
+        if runtime_model_config and runtime_model_config.provider_id != "mock" and runtime_model_config.api_key.strip():
             from app.core.model.openai_provider import create_provider
 
             provider = create_provider(
-                model_config.provider_id,
-                model_config.base_url,
-                model_config.api_key,
-                is_full_url=getattr(model_config, "is_full_url", False),
+                runtime_model_config.provider_id,
+                runtime_model_config.base_url,
+                runtime_model_config.api_key,
+                is_full_url=getattr(runtime_model_config, "is_full_url", False),
             )
             try:
                 response = await provider.chat_completion(

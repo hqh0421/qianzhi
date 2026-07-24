@@ -87,6 +87,47 @@ async def get_node_schema(node_type: str):
     return WorkflowNodeDefinitionSchema.model_validate(node)
 
 
+@router.get("/runs")
+async def list_all_workflow_runs(
+    limit: int = 50,
+    workflow_id: str | None = None,
+    status: str | None = None,
+    search: str = "",
+    sort: str = "created_at",
+    order: str = "desc",
+):
+    logger.info(
+        "GET /workflows/runs limit=%d workflow=%s status=%s search=%s sort=%s order=%s",
+        limit,
+        workflow_id or "-",
+        status or "-",
+        search[:80],
+        sort,
+        order,
+    )
+    session = session_factory.create_session()
+    try:
+        safe_limit = min(max(limit, 1), 200)
+        runs = await workflow_service.list_all_workflow_runs_db(
+            session,
+            limit=safe_limit,
+            tenant_id=current_workspace_id(),
+            workflow_id=workflow_id,
+            status=status if status and status != "all" else None,
+            search=search.strip() or None,
+            sort=sort,
+            order="asc" if order == "asc" else "desc",
+        )
+        await session.commit()
+        return {"runs": runs}
+    except Exception:
+        await session.rollback()
+        logger.exception("List all workflow runs failed")
+        raise
+    finally:
+        await session.close()
+
+
 @router.get("/{workflow_id}")
 async def get_workflow(workflow_id: str):
     logger.info("GET /workflows/%s", workflow_id)

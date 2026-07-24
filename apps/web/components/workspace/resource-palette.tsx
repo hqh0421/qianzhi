@@ -2,15 +2,14 @@
 
 /**
  * 浮动资源面板。
- * 点击输入框的 "+" 按钮弹出，展示可添加的资源：工作流、文件、知识库等。
- * 选中资源后返回 resourceRef 格式 { type, id, title, active }。
+ * 点击输入框的 "+" 按钮弹出，按 Sim 的级联资源菜单选择工作流、文件、知识库等资源。
  */
 
-import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, Database, FileText, FolderGit2, Logs, MessageSquare, Table, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronRight, Database, File, FileText, Folder, FolderGit2, Loader2, Logs, MessageSquare, Search, Table } from 'lucide-react'
 import type { WorkflowDefinition } from '@/lib/workflows'
 import type { AgentResourceRef } from '@/hooks/use-agent-chat'
-import { csrfHeaders } from '@/lib/api'
+import { apiGet } from '@/lib/api'
 
 interface ResourcePaletteProps {
   open: boolean
@@ -25,7 +24,7 @@ interface ResourcePaletteProps {
 interface ResourceCategory {
   id: string
   label: string
-  icon: React.ReactNode
+  icon: ReactNode
   items: ResourceItem[]
 }
 
@@ -35,7 +34,58 @@ interface ResourceItem {
   description?: string
   type: string
   selected: boolean
+  icon: ReactNode
   onClick: () => void
+}
+
+type KnowledgeBaseResource = {
+  id: string
+  name: string
+  description?: string
+  document_count?: number
+}
+
+type FileResource = {
+  id: string
+  name: string
+  size?: number
+  mime_type?: string
+  metadata?: Record<string, unknown>
+}
+
+type ConversationResource = {
+  id: string
+  title?: string
+  surface?: string
+  updatedAt?: string
+}
+
+type WorkflowRunResource = {
+  id: string
+  workflowName?: string
+  status?: string
+  createdAt?: string
+}
+
+type ActiveFileFolder = {
+  file: FileResource
+  rowIndex: number
+}
+
+function resourceKey(ref: Pick<AgentResourceRef, 'type' | 'id'>) {
+  return `${ref.type}:${ref.id}`
+}
+
+function formatSize(bytes?: number) {
+  const value = Number(bytes || 0)
+  if (!value) return '0 B'
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function isFolder(file: FileResource) {
+  return !file.mime_type || file.mime_type === 'folder'
 }
 
 export function ResourcePalette({
@@ -45,11 +95,18 @@ export function ResourcePalette({
   selectedRefs = [],
   onSelectResource,
   onDeselectResource,
-  onSelectWorkflow,
 }: ResourcePaletteProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const [expandedCategory, setExpandedCategory] = useState<string | null>(null)
+  const [activeCategoryId, setActiveCategoryId] = useState('workflows')
   const [searchQuery, setSearchQuery] = useState('')
+  const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseResource[]>([])
+  const [files, setFiles] = useState<FileResource[]>([])
+  const [folderChildren, setFolderChildren] = useState<Record<string, FileResource[]>>({})
+  const [activeFileFolders, setActiveFileFolders] = useState<ActiveFileFolder[]>([])
+  const [conversations, setConversations] = useState<ConversationResource[]>([])
+  const [runs, setRuns] = useState<WorkflowRunResource[]>([])
+  const [loadingResources, setLoadingResources] = useState(false)
+  const [loadingFolderId, setLoadingFolderId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -69,203 +126,284 @@ export function ResourcePalette({
     }
   }, [open, onClose])
 
+  useEffect(() => {
+    if (!open) return
+    setActiveCategoryId('workflows')
+    setActiveFileFolders([])
+    let cancelled = false
+    async function loadResources() {
+      setLoadingResources(true)
+      try {
+        const [kbData, fileData, conversationData, runData] = await Promise.allSettled([
+          apiGet<{ items?: KnowledgeBaseResource[] }>('/knowledge-bases?page=1&page_size=30'),
+          apiGet<{ files?: FileResource[] }>('/files/workspace/list?limit=60'),
+          apiGet<{ conversations?: ConversationResource[] }>('/conversations/conversations?surface=workspace_agent&limit=30'),
+          apiGet<{ runs?: WorkflowRunResource[] }>('/workflows/runs?limit=30'),
+        ])
+        if (cancelled) return
+        setKnowledgeBases(kbData.status === 'fulfilled' ? kbData.value.items || [] : [])
+        setFiles(fileData.status === 'fulfilled' ? fileData.value.files || [] : [])
+        setConversations(conversationData.status === 'fulfilled' ? conversationData.value.conversations || [] : [])
+        setRuns(runData.status === 'fulfilled' ? runData.value.runs || [] : [])
+      } finally {
+        if (!cancelled) setLoadingResources(false)
+      }
+    }
+    void loadResources()
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
   if (!open) return null
 
-  const selectedIds = new Set(selectedRefs.map((r) => r.id))
+  const selectedIds = new Set(selectedRefs.map((r) => resourceKey(r)))
 
   function toggleRef(ref: AgentResourceRef) {
-    if (selectedIds.has(ref.id)) {
+    if (selectedIds.has(resourceKey(ref))) {
       onDeselectResource?.(ref.id)
     } else {
       onSelectResource?.(ref)
     }
   }
 
+  async function ensureFolderChildren(folderId: string) {
+    if (folderChildren[folderId]) return
+    setLoadingFolderId(folderId)
+    try {
+      const data = await apiGet<{ files?: FileResource[] }>(`/files/workspace/list?limit=60&folder_id=${encodeURIComponent(folderId)}`)
+      setFolderChildren((current) => ({ ...current, [folderId]: data.files || [] }))
+    } finally {
+      setLoadingFolderId((current) => (current === folderId ? null : current))
+    }
+  }
+
+  function openFolder(folder: FileResource, depth: number, rowIndex: number) {
+    setActiveFileFolders((current) => [...current.slice(0, depth), { file: folder, rowIndex }])
+    void ensureFolderChildren(folder.id)
+  }
+
+  function resetFileFolders() {
+    setActiveFileFolders([])
+  }
+
   const categories: ResourceCategory[] = [
     {
       id: 'workflows',
-      label: 'Workflows',
+      label: '工作流',
       icon: <FolderGit2 size={16} />,
       items: workflows.map((wf) => ({
         id: wf.id,
         label: wf.name,
         description: wf.description || undefined,
         type: 'workflow',
-        selected: selectedIds.has(wf.id),
-        onClick: () => {
-          toggleRef({ type: 'workflow', id: wf.id, title: wf.name, active: true })
-        },
+        icon: <FolderGit2 size={15} />,
+        selected: selectedIds.has(resourceKey({ type: 'workflow', id: wf.id })),
+        onClick: () => toggleRef({ type: 'workflow', id: wf.id, title: wf.name, active: true }),
       })),
     },
     {
       id: 'knowledge',
-      label: 'Knowledge Bases',
+      label: '知识库',
       icon: <Database size={16} />,
-      items: [
-        {
-          id: 'kb-placeholder',
-          label: '暂无知识库',
-          description: '前往知识库页面创建',
-          type: 'knowledge',
-          selected: false,
-          onClick: () => onClose(),
-        },
-      ],
+      items: knowledgeBases.map((kb) => ({
+        id: kb.id,
+        label: kb.name,
+        description: `${kb.document_count || 0} 个文档${kb.description ? ` · ${kb.description}` : ''}`,
+        type: 'knowledgebase',
+        icon: <Database size={15} />,
+        selected: selectedIds.has(resourceKey({ type: 'knowledgebase', id: kb.id })),
+        onClick: () => toggleRef({ type: 'knowledgebase', id: kb.id, title: kb.name, active: true }),
+      })),
     },
     {
       id: 'files',
-      label: 'Files',
+      label: '文件库',
       icon: <FileText size={16} />,
-      items: [
-        {
-          id: 'file-upload',
-          label: '上传文件',
-          description: '上传 PDF、DOCX、XLSX 等文件',
-          type: 'file',
-          selected: false,
-          onClick: () => {
-            const input = document.createElement('input')
-            input.type = 'file'
-            input.onchange = async (e) => {
-              const file = (e.target as HTMLInputElement).files?.[0]
-              if (!file) return
-              const formData = new FormData()
-              formData.append('file', file)
-              try {
-                const response = await fetch('/api/v1/files/upload-attachment', {
-                  method: 'POST',
-                  headers: csrfHeaders(),
-                  body: formData,
-                })
-                if (response.ok) {
-                  const data = await response.json()
-                  toggleRef({ type: 'file', id: data.id, title: data.name || file.name, active: true })
-                }
-              } catch (err) {
-                console.error('文件上传失败:', err)
-              }
-            }
-            input.click()
-          },
-        },
-      ],
+      items: [],
     },
     {
       id: 'tables',
-      label: 'Tables',
+      label: '数据表',
       icon: <Table size={16} />,
-      items: [
-        {
-          id: 'tables-placeholder',
-          label: '暂无数据表',
-          description: '功能开发中',
-          type: 'table',
-          selected: false,
-          onClick: () => onClose(),
-        },
-      ],
+      items: [{
+        id: 'tables-placeholder',
+        label: '暂无数据表',
+        description: '功能开发中',
+        type: 'table',
+        icon: <Table size={15} />,
+        selected: false,
+        onClick: () => undefined,
+      }],
     },
     {
       id: 'chats',
-      label: 'Chats',
+      label: '对话',
       icon: <MessageSquare size={16} />,
-      items: [
-        {
-          id: 'chats-placeholder',
-          label: '暂无对话',
-          description: '开始新对话',
-          type: 'chat',
-          selected: false,
-          onClick: () => onClose(),
-        },
-      ],
+      items: conversations.map((conversation) => ({
+        id: conversation.id,
+        label: conversation.title || '未命名对话',
+        description: conversation.surface || 'workspace_agent',
+        type: 'chat',
+        icon: <MessageSquare size={15} />,
+        selected: selectedIds.has(resourceKey({ type: 'chat', id: conversation.id })),
+        onClick: () => toggleRef({ type: 'chat', id: conversation.id, title: conversation.title || '未命名对话', active: true }),
+      })),
     },
     {
       id: 'logs',
-      label: 'Logs',
+      label: '运行记录',
       icon: <Logs size={16} />,
-      items: [
-        {
-          id: 'logs-placeholder',
-          label: '查看运行日志',
-          description: '前往日志页面',
-          type: 'log',
-          selected: false,
-          onClick: () => onClose(),
-        },
-      ],
+      items: runs.map((run) => ({
+        id: run.id,
+        label: run.workflowName || run.id,
+        description: [run.status || 'unknown', run.createdAt || ''].filter(Boolean).join(' · '),
+        type: 'log',
+        icon: <Logs size={15} />,
+        selected: selectedIds.has(resourceKey({ type: 'log', id: run.id })),
+        onClick: () => toggleRef({ type: 'log', id: run.id, title: run.workflowName || run.id, active: true }),
+      })),
     },
   ]
 
-  const filteredCategories = categories
-    .map((cat) => ({
-      ...cat,
-      items: cat.items.filter(
-        (item) =>
-          item.label.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.description?.toLowerCase().includes(searchQuery.toLowerCase()),
-      ),
-    }))
-    .filter((cat) => cat.items.length > 0)
+  const query = searchQuery.trim().toLowerCase()
+  const searchableItems = [
+    ...categories.flatMap((category) => category.items),
+    ...files.filter((file) => !isFolder(file)).map((file) => ({
+      id: file.id,
+      label: file.name,
+      description: `${formatSize(file.size)}${file.metadata?.source === 'chat_attachment' ? ' · 会话上传' : ''}`,
+      type: 'file',
+      icon: <File size={15} />,
+      selected: selectedIds.has(resourceKey({ type: 'file', id: file.id })),
+      onClick: () => toggleRef({ type: 'file', id: file.id, title: file.name, active: true }),
+    })),
+  ].filter((item) => item.label.toLowerCase().includes(query) || item.description?.toLowerCase().includes(query))
+
+  const activeCategory = categories.find((category) => category.id === activeCategoryId) || categories[0]
+
+  function renderResourceItem(item: ResourceItem) {
+    return (
+      <button
+        key={`${item.type}:${item.id}`}
+        className={`resourceItem ${item.selected ? 'selected' : ''}`}
+        onClick={item.onClick}
+        type="button"
+      >
+        <span className="resourceItemIcon">{item.icon}</span>
+        <span className="resourceItemLabel">{item.label}</span>
+        {item.selected ? <Check size={14} className="resourceItemCheck" /> : null}
+      </button>
+    )
+  }
+
+  function renderFileItems(items: FileResource[], depth: number) {
+    if (!items.length) {
+      return <div className="resourceEmptyItem">暂无文件</div>
+    }
+    return items.map((file, index) => {
+      const folder = isFolder(file)
+      const selected = selectedIds.has(resourceKey({ type: 'file', id: file.id }))
+      const activeFolder = folder && activeFileFolders[depth]?.file.id === file.id
+      return (
+        <div key={file.id} className="resourceRowWrap">
+          <button
+            className={`resourceItem ${selected || activeFolder ? 'selected' : ''}`}
+            onClick={() => {
+              if (folder) {
+                openFolder(file, depth, index)
+              } else {
+                toggleRef({ type: 'file', id: file.id, title: file.name, active: true })
+              }
+            }}
+            onMouseEnter={() => {
+              if (folder) openFolder(file, depth, index)
+            }}
+            type="button"
+          >
+            <span className="resourceItemIcon">{folder ? <Folder size={15} /> : <File size={15} />}</span>
+            <span className="resourceItemLabel">{file.name}</span>
+            {folder ? (
+              loadingFolderId === file.id ? <Loader2 size={13} className="resourceItemSpinner spin" /> : <ChevronRight size={14} className="resourceItemChevron" />
+            ) : selected ? (
+              <Check size={14} className="resourceItemCheck" />
+            ) : null}
+          </button>
+          {activeFolder ? (
+            <div className="resourcePaletteColumn resourceSubmenu resourceNestedSubmenu">
+              {renderFileItems(folderChildren[file.id] || [], depth + 1)}
+            </div>
+          ) : null}
+        </div>
+      )
+    })
+  }
+
+  function renderSubmenuContent() {
+    if (query) {
+      return searchableItems.length ? searchableItems.map(renderResourceItem) : <div className="resourceEmptyItem">No results</div>
+    }
+    if (activeCategoryId === 'files') {
+      return renderFileItems(files, 0)
+    }
+    return activeCategory.items.length ? activeCategory.items.map(renderResourceItem) : <div className="resourceEmptyItem">暂无资源</div>
+  }
 
   return (
     <div className="resourcePalette" ref={panelRef}>
-      <div className="resourcePaletteHeader">
-        <span className="resourcePaletteTitle">添加资源</span>
-        <button className="resourcePaletteClose" onClick={onClose} type="button">
-          <X size={14} />
-        </button>
-      </div>
+      <div className="resourcePaletteColumn resourcePalettePrimary">
+        <label className="resourcePaletteSearch">
+          <Search size={16} />
+          <input
+            type="text"
+            placeholder="Search resources..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            autoFocus
+          />
+        </label>
 
-      <div className="resourcePaletteSearch">
-        <input
-          type="text"
-          placeholder="搜索资源..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          autoFocus
-        />
-      </div>
+        {loadingResources ? (
+          <div className="resourcePaletteLoading">
+            <Loader2 size={15} className="spin" />
+            <span>正在加载资源...</span>
+          </div>
+        ) : null}
 
-      <div className="resourcePaletteBody">
-        {filteredCategories.map((category) => {
-          const isExpanded = expandedCategory === category.id
-          return (
-            <div key={category.id} className="resourceCategory">
+        <div className="resourcePaletteBody">
+          {categories.map((category) => (
+            <div key={category.id} className="resourceRowWrap">
               <button
-                className="resourceCategoryHeader"
-                onClick={() => setExpandedCategory(isExpanded ? null : category.id)}
+                className={`resourceCategoryHeader ${activeCategoryId === category.id ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveCategoryId(category.id)
+                  if (category.id !== 'files') resetFileFolders()
+                }}
+                onMouseEnter={() => {
+                  setActiveCategoryId(category.id)
+                  if (category.id !== 'files') resetFileFolders()
+                }}
                 type="button"
               >
                 <span className="resourceCategoryIcon">{category.icon}</span>
                 <span className="resourceCategoryLabel">{category.label}</span>
-                <ChevronRight
-                  size={14}
-                  className={`resourceCategoryArrow ${isExpanded ? 'expanded' : ''}`}
-                />
+                <ChevronRight size={15} className="resourceCategoryArrow" />
               </button>
-              {isExpanded && (
-                <div className="resourceCategoryItems">
-                  {category.items.map((item) => (
-                    <button
-                      key={item.id}
-                      className={`resourceItem ${item.selected ? 'selected' : ''}`}
-                      onClick={item.onClick}
-                      type="button"
-                    >
-                      <span className="resourceItemLabel">{item.label}</span>
-                      {item.description && (
-                        <span className="resourceItemDescription">{item.description}</span>
-                      )}
-                      {item.selected && <Check size={14} className="resourceItemCheck" />}
-                    </button>
-                  ))}
+              {!query && activeCategoryId === category.id ? (
+                <div className="resourcePaletteColumn resourceSubmenu resourceNestedSubmenu">
+                  {renderSubmenuContent()}
                 </div>
-              )}
+              ) : null}
             </div>
-          )
-        })}
+          ))}
+        </div>
       </div>
+
+      {query ? (
+        <div className="resourcePaletteColumn resourceSubmenu resourceSearchSubmenu">
+          {renderSubmenuContent()}
+        </div>
+      ) : null}
     </div>
   )
 }

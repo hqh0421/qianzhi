@@ -1,6 +1,20 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-22
+更新时间：2026-07-24
+
+### 2026-07-24 模型配置运行前校验修复
+
+- 工作流 LLM / Translate / Router / Evaluator 节点在节点配置保存为模型对象时，优先使用已解析 `ModelConfig` 的真实 `model` 标识，避免设置页测试 `minimax-m3` 与运行时误用旧 `name/model` 字段或 UUID 不一致。
+- 模型连接测试继续将“服务响应但无文本内容”判定为失败结果，供前端在启用与设为默认前拦截。
+- OpenAI-compatible Provider 增强兼容不同模型响应：支持从 `content` 数组、`reasoning_content`、`output_text`、`output` 等字段抽取文本；当兼容网关对 `max_completion_tokens` 返回空文本或不支持该参数时，自动回退为 `max_tokens` 重试。
+- 工作流运行时输入优先级修正：Start 节点 `defaultValue` 仅在本轮输入为空时作为 fallback，不再覆盖 `query=...` 等运行时输入；模板渲染兼容 `{start.query}` 与 `{{start.query}}`。
+- `/workflows/run/stream` 流式运行结束后落库 `workflow_runs` / `workflow_step_runs`，写入步骤输入输出、错误、耗时、token、traceSpans 与 traceSummary，使 `/logs` 能查询真实运行记录。
+
+### 2026-07-23 工作流运行记录列表与资源引用兼容
+
+- 新增 `GET /api/v1/workflows/runs` 工作区级运行记录列表接口，支持按工作流、状态、关键词过滤，并支持创建时间、耗时、token、工作流名称和状态排序。
+- `WorkflowRunRepository` 补齐跨工作流运行记录查询能力，服务层复用统一序列化逻辑返回进度、步骤、trace 摘要、模型、token、耗时和创建时间字段。
+- 知识库 Agent 保持识别 `knowledgebase` 资源类型；前端资源面板负责按后端契约发送知识库引用。
 
 ### 2026-07-22 可选默认模型清除
 
@@ -1135,6 +1149,7 @@
 - `pnpm --filter @qianzhi/web type-check` 通过。
 - FastAPI 相关导入检查通过。
 - 后端 `run_workflow()` 的结构化返回字段检查通过。
+- 2026-07-24 二次运行输入问题已定位为前端旧 `workflowInput` 序列化优先级导致；后端开始节点仅在运行入参为空时回退节点默认值，当前执行口径保持不变。
 
 ### 仍需验证
 

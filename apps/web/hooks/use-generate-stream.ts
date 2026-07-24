@@ -78,6 +78,7 @@ export function useGenerateStream() {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
           ...csrfHeaders(),
+          ...(localStorage.getItem('qianzhi_auth_token') ? { Authorization: `Bearer ${localStorage.getItem('qianzhi_auth_token')!}` } : {}),
           ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
         },
         body: JSON.stringify(requestPayload),

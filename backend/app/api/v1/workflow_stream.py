@@ -18,9 +18,11 @@ from app.core.nodes import create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
+from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.schemas.workflow import WorkflowRunRequest
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
+from app.services.workflow_trace_service import build_run_trace_payload
 
 logger = get_logger("api.workflow.stream")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -30,6 +32,18 @@ def _sse_event(event_type: str, data: dict) -> str:
     """格式化为 SSE 事件格式。"""
     payload = json.dumps({"type": event_type, "data": data}, ensure_ascii=False)
     return f"data: {payload}\n\n"
+
+
+async def _resolve_node_model_config(session, node: dict, fallback_model_config, tenant_id: str):
+    if node.get("type") not in {"llm", "translate", "router", "evaluator"}:
+        return fallback_model_config
+    raw_model = (node.get("config") or {}).get("model")
+    if isinstance(raw_model, dict):
+        raw_model = raw_model.get("id") or raw_model.get("configId") or raw_model.get("modelConfigId")
+    if not isinstance(raw_model, str) or not raw_model.strip():
+        return fallback_model_config
+    selected = await ModelConfigService(session).get_config_by_id(raw_model.strip(), tenant_id, "llm")
+    return selected or fallback_model_config
 
 
 async def _execute_with_streaming(
@@ -71,8 +85,7 @@ async def _execute_with_streaming(
             k, v = part.split("=", 1)
             variables[k.strip()] = v.strip()
 
-    # 用 start 节点 config 中保存的 defaultValue 覆盖 variables
-    # 优先级：defaultValue > raw text 解析结果
+    # Start defaults are fallbacks. Runtime input must win when provided.
     for node in workflow.get("nodes", []):
         if node.get("type") in ("start", "webhook"):
             sv = (node.get("config") or {}).get("variables", [])
@@ -81,7 +94,7 @@ async def _execute_with_streaming(
                     if isinstance(item, dict) and item.get("id"):
                         vid = str(item["id"])
                         dv = item.get("defaultValue", "")
-                        if dv not in (None, ""):
+                        if variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
     plan = build_runnable_plan(workflow, target_node_id)
     registry = create_default_node_registry()
@@ -150,10 +163,11 @@ async def _execute_with_streaming(
             step_outputs=step_outputs,
             variables=variables,
         )
+        node_model_config = await _resolve_node_model_config(session, node, model_config, tenant_id)
         context = NodeExecutionContext(
             node=node, workflow=execution_workflow, user_input=input_text,
             step_outputs=step_outputs, variables=variables,
-            inputs=node_inputs, model_config=model_config, session=session,
+            inputs=node_inputs, model_config=node_model_config, session=session,
             workspace_id=tenant_id,
         )
         step_started_at = time.time()
@@ -292,7 +306,7 @@ async def _execute_with_streaming(
             "output": str(output)[:200], "durationMs": step_duration_ms, "executionOrder": i,
         }))
 
-    final_status = "completed" if steps and all(s["status"] != "failed" for s in steps) else "failed"
+    final_status = "succeeded" if steps and all(s["status"] != "failed" for s in steps) else "failed"
     total_tokens = sum(s.get("tokens", 0) for s in steps)
     total_duration_ms = sum(s.get("durationMs", 0) for s in steps)
     logger.info(
@@ -308,13 +322,24 @@ async def _execute_with_streaming(
     return {
         "id": execution_id,
         "workflowId": workflow_id,
+        "workflowName": workflow.get("name", ""),
         "status": final_status,
         "input": input_text,
         "output": steps[-1].get("output", "") if steps else "",
+        "model": model_config.model if model_config else "mock",
         "tokens": total_tokens,
         "durationMs": total_duration_ms,
         "createdAt": workflow_service._current_node_time_iso(),
         "steps": steps,
+        **build_run_trace_payload(
+            steps,
+            input_text,
+            steps[-1].get("output", "") if steps else "",
+            final_status,
+            total_duration_ms,
+            model_config.model if model_config else "mock",
+            total_tokens,
+        ),
     }
 
 
@@ -358,14 +383,26 @@ async def _stream_workflow_events(
                 target_node_id=request.node_id, execution_id=execution_id,
                 event_queue=event_queue, tenant_id=tenant_id,
             )
+            try:
+                await WorkflowRunRepository(session).create_with_steps(result, tenant_id=tenant_id)
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                logger.exception(
+                    "Stream workflow run persist failed: execution=%s workflow=%s",
+                    execution_id,
+                    request.workflow_id,
+                )
             duration_ms = int((time.time() - start_time) * 1000)
             await event_queue.put(_sse_event("execution:completed", {
                 "executionId": execution_id, "workflowId": request.workflow_id,
-                "success": result.get("status") == "completed",
+                "success": result.get("status") in {"succeeded", "completed"},
                 "output": result.get("output"), "duration": duration_ms,
                 "tokens": result.get("tokens", 0),
                 "createdAt": result.get("createdAt", ""),
                 "steps": result.get("steps", []),
+                "traceSpans": result.get("traceSpans", []),
+                "traceSummary": result.get("traceSummary", {}),
             }))
         except Exception as e:
             logger.exception(
