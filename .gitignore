@@ -78,3 +78,7 @@ node_modules
 tests/
 !backend/tests/
 !backend/tests/**
+
+# 测试源码保留，运行生成的 Python 字节码仍需忽略
+backend/tests/**/__pycache__/
+backend/tests/**/*.py[cod]
