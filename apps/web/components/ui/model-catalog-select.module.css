@@ -1,0 +1,234 @@
+.root {
+  min-width: 0;
+  position: relative;
+  width: 100%;
+}
+
+.trigger {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #d7dde7;
+  border-radius: 8px;
+  color: #1f2937;
+  cursor: pointer;
+  display: flex;
+  height: 40px;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 0 11px;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+  width: 100%;
+}
+
+.trigger:hover,
+.trigger.open {
+  background: #fafbfc;
+  border-color: #94a3b8;
+}
+
+.trigger.open {
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .08);
+}
+
+.trigger:disabled {
+  background: #f5f6f7;
+  color: #9ca3af;
+  cursor: not-allowed;
+}
+
+.selectedLabel {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.selectedLabel strong {
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selectedLabel em {
+  color: #94a3b8;
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.providerLogo,
+.optionIcon {
+  display: grid;
+  flex: 0 0 22px;
+  height: 22px;
+  place-items: center;
+  width: 22px;
+}
+
+.placeholder {
+  color: #7c8798;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: #94a3b8;
+  flex: 0 0 auto;
+  transition: transform .15s ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.clear {
+  border-radius: 5px;
+  color: #94a3b8;
+  display: grid;
+  flex: 0 0 24px;
+  height: 24px;
+  place-items: center;
+  width: 24px;
+}
+
+.clear:hover {
+  background: #e8ebef;
+  color: #475569;
+}
+
+.popover {
+  background: #fff;
+  border: 1px solid #d7dde7;
+  border-radius: 8px;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, .18);
+  max-height: min(430px, calc(100vh - 24px));
+  overflow: hidden;
+  position: fixed;
+  z-index: 1000;
+}
+
+.search {
+  align-items: center;
+  background: #fff;
+  border-bottom: 1px solid #e8ebef;
+  color: #94a3b8;
+  display: flex;
+  height: 42px;
+  padding: 0 12px;
+}
+
+.search:focus-within {
+  background: #f8fafc;
+}
+
+.search input {
+  background: transparent;
+  border: 0;
+  color: #1f2937;
+  flex: 1;
+  font: inherit;
+  font-size: 13px;
+  height: 100%;
+  min-width: 0;
+  outline: 0;
+  padding: 0 0 0 8px;
+}
+
+.options {
+  max-height: min(372px, calc(100vh - 90px));
+  overflow: auto;
+  padding: 7px;
+}
+
+.defaultOption,
+.groupHead,
+.instanceHead,
+.option {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #1f2937;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+
+.defaultOption {
+  font-size: 13px;
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.groupHead,
+.instanceHead {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 8px 0 5px;
+}
+
+.groupHead {
+  font-weight: 650;
+}
+
+.instanceHead {
+  color: #475569;
+  padding-left: 26px;
+}
+
+.defaultOption:hover,
+.groupHead:hover,
+.instanceHead:hover,
+.option:hover,
+.selected {
+  background: #eef2f6;
+}
+
+.option {
+  align-items: center;
+  display: flex;
+  gap: 9px;
+  min-height: 40px;
+  padding: 5px 9px 5px 48px;
+}
+
+.optionText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.optionText strong,
+.optionText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionText strong {
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.optionText small {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.noResult {
+  color: #94a3b8;
+  font-size: 12px;
+  padding: 24px 12px;
+  text-align: center;
+}

@@ -40,6 +40,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
   const [step, setStep] = useState<Step>('source')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [resourceScope, setResourceScope] = useState<'team' | 'personal'>('team')
   const [files, setFiles] = useState<File[]>([])
   const [manualContent, setManualContent] = useState('')
   const [manualName, setManualName] = useState('')
@@ -148,6 +149,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
         body: JSON.stringify({
           name,
           description,
+          resource_scope: resourceScope,
           embedding_provider: selectedEmbedding.provider,
           embedding_model: selectedEmbedding.model,
           indexing_technique: indexingTechnique,
@@ -263,6 +265,13 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
             <div className="wizardField">
               <label>描述</label>
               <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="可选描述..." rows={2} style={{ resize: 'none' }} />
+            </div>
+            <div className="wizardField">
+              <label>资源归属</label>
+              <div className="wizardRadioGroup">
+                <label className={resourceScope === 'team' ? 'active' : ''}><input checked={resourceScope === 'team'} name="knowledge-scope" type="radio" onChange={() => setResourceScope('team')} /><span>工作区团队共享</span><small>成员可查看，管理员与所有者管理删除。</small></label>
+                <label className={resourceScope === 'personal' ? 'active' : ''}><input checked={resourceScope === 'personal'} name="knowledge-scope" type="radio" onChange={() => setResourceScope('personal')} /><span>仅当前个人</span><small>仅用于当前个人的资源与检索。</small></label>
+              </div>
             </div>
 
             <div className="wizardField">

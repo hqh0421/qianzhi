@@ -20,29 +20,37 @@ export function WorkflowRunList({
 }) {
   return (
     <section className="logsRunList">
-      <h2>Workflow Runs</h2>
+      <div className="logsTableHeader" role="row">
+        <span>工作流</span>
+        <span>日期</span>
+        <span>状态</span>
+        <span>模型</span>
+        <span>Tokens</span>
+        <span>耗时</span>
+      </div>
       {loading ? (
         <div className="logsRunEmpty">正在加载工作流运行记录...</div>
       ) : runs.length ? runs.map((run) => (
         <button
+          aria-pressed={activeRunId === run.id}
           type="button"
           key={run.id}
           className={`logsRunRow ${activeRunId === run.id ? 'active' : ''}`}
           onClick={() => onSelect(run)}
+          role="row"
         >
           <div className="logsRunPrimary">
             <ListChecks size={16} />
-            <strong>{run.workflowName || run.id}</strong>
+            <span>
+              <strong>{run.workflowName || run.id}</strong>
+              <small>{run.id}</small>
+            </span>
           </div>
-          <div className="logsRunSecondary">
-            <span>{formatDuration(run.durationMs)}</span>
-            <span>{run.tokens || 0} tokens</span>
-            <span>{run.steps?.length || 0} steps</span>
-          </div>
-          <div className="logsRunMeta">
-            <span>{formatTime(run.createdAt)}</span>
-            <span className={`traceStatusBadge ${statusClass(run.status)}`}>{statusLabels[run.status] ?? run.status}</span>
-          </div>
+          <span className="logsRunDate">{formatTime(run.createdAt)}</span>
+          <span><span className={`traceStatusBadge ${statusClass(run.status)}`}>{statusLabels[run.status] ?? run.status}</span></span>
+          <span className="logsRunModel" title={run.model || '—'}>{run.model || '—'}</span>
+          <span className="logsRunNumber">{run.tokens || 0}</span>
+          <span className="logsRunNumber">{formatDuration(run.durationMs)}</span>
         </button>
       )) : <div className="logsRunEmpty">暂无工作流运行记录。</div>}
     </section>
@@ -60,22 +68,35 @@ export function AgentRunList({
 }) {
   return (
     <section className="logsRunList">
-      <h2>Agent Runs</h2>
+      <div className="logsTableHeader logsAgentTableHeader" role="row">
+        <span>智能体</span>
+        <span>日期</span>
+        <span>状态</span>
+        <span>模型</span>
+        <span>Tokens</span>
+        <span>耗时</span>
+      </div>
       {runs.length ? runs.map((run) => (
         <button
+          aria-pressed={activeRunId === run.id}
           type="button"
           key={run.id}
           className={`logsRunRow ${activeRunId === run.id ? 'active' : ''}`}
           onClick={() => onSelect(run)}
+          role="row"
         >
           <div className="logsRunPrimary">
             <Bot size={16} />
-            <strong>{run.agentName}</strong>
+            <span>
+              <strong>{run.agentName}</strong>
+              <small>{run.id}</small>
+            </span>
           </div>
-          <div className="logsRunMeta">
-            <span>{formatTime(run.createdAt)}</span>
-            <span>{run.model}</span>
-          </div>
+          <span className="logsRunDate">{formatTime(run.createdAt)}</span>
+          <span><span className={`traceStatusBadge ${statusClass(run.status)}`}>{statusLabels[run.status] ?? run.status}</span></span>
+          <span className="logsRunModel" title={run.model}>{run.model}</span>
+          <span className="logsRunNumber">{run.tokens || 0}</span>
+          <span className="logsRunNumber">{formatDuration(run.durationMs)}</span>
         </button>
       )) : <div className="logsRunEmpty">暂无智能体运行记录。</div>}
     </section>

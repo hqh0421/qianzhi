@@ -29,6 +29,39 @@ from app.services.workspace_agent.runtime_service import run_workspace_agent_run
 WORKSPACE_HISTORY_LIMIT = 20
 
 
+async def _load_table_context(
+    session: AsyncSession,
+    workspace_id: str,
+    resource_summary: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    table_refs = [item for item in resource_summary if item.get("type") == "table" and item.get("id")]
+    if not table_refs:
+        return []
+    from app.services.data_table_service import DataTableService, row_to_response
+
+    service = DataTableService(session)
+    summaries: list[dict[str, Any]] = []
+    for ref in table_refs[:5]:
+        try:
+            table = await service.get_table(str(ref["id"]), workspace_id)
+            if not table:
+                continue
+            rows, total = await service.query_rows(table.id, workspace_id, limit=5, include_total=True)
+            summaries.append(
+                {
+                    "type": "table_context",
+                    "id": table.id,
+                    "title": table.name,
+                    "rowCount": total,
+                    "columns": (table.schema or {}).get("columns", []),
+                    "previewRows": [row_to_response(row).model_dump(by_alias=True) for row in rows],
+                }
+            )
+        except Exception as exc:
+            summaries.append({"type": "table_context", "id": ref.get("id"), "error": str(exc)})
+    return summaries
+
+
 async def handle_workspace_agent_chat(
     session: AsyncSession,
     branch: AgentBranch,
@@ -52,6 +85,9 @@ async def handle_workspace_agent_chat(
     started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
     attachment_summary = summarize_attachments(request.attachments)
     resource_summary = summarize_resource_refs(request.resource_refs)
+    table_context = await _load_table_context(session, branch.workspace_id, resource_summary)
+    if table_context:
+        resource_summary = [*resource_summary, *table_context]
 
     parsed_attachments: list[dict[str, Any]] = []
     if request.attachments:

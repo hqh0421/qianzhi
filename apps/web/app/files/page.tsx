@@ -35,6 +35,8 @@ interface FileItem {
   created_at: string
   updated_at: string
   metadata: Record<string, any>
+  created_by?: string | null
+  resource_scope?: 'team' | 'personal'
 }
 
 interface FileListResponse {
@@ -118,6 +120,7 @@ export default function FilesPage() {
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'team' | 'personal'>('all')
   const [sortField, setSortField] = useState<SortField>('created_at')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
   const [uploading, setUploading] = useState(false)
@@ -129,6 +132,11 @@ export default function FilesPage() {
   const [editorFileName, setEditorFileName] = useState('')
   const [editorContent, setEditorContent] = useState('')
   const [editorSaving, setEditorSaving] = useState(false)
+  const [createKind, setCreateKind] = useState<'file' | 'folder' | null>(null)
+  const [createName, setCreateName] = useState('')
+  const [createScope, setCreateScope] = useState<'team' | 'personal'>('team')
+  const [creating, setCreating] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const loadFiles = useCallback(async () => {
@@ -157,6 +165,7 @@ export default function FilesPage() {
 
   const displayItems = useMemo(() => {
     const filtered = files.filter((item) => {
+      if (scopeFilter !== 'all' && (item.resource_scope || 'team') !== scopeFilter) return false
       if (typeFilter === 'all') return true
       if (typeFilter === 'chat') return item.metadata?.source === 'chat_attachment'
       return getFileKind(item) === typeFilter
@@ -173,7 +182,7 @@ export default function FilesPage() {
       if (sortField === 'updated_at') result = new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime()
       return sortOrder === 'asc' ? result : -result
     })
-  }, [files, sortField, sortOrder, typeFilter])
+  }, [files, scopeFilter, sortField, sortOrder, typeFilter])
 
   const stats = useMemo(() => {
     const folders = files.filter(isFolder).length
@@ -211,45 +220,45 @@ export default function FilesPage() {
   }, [currentFolderId, loadFiles])
 
   async function handleNewFile() {
-    const name = window.prompt('请输入文件名，例如 notes.txt')
-    if (!name?.trim()) return
+    setCreateName('')
+    setCreateScope('team')
+    setCreateKind('file')
+  }
+
+  async function submitCreate() {
+    if (!createKind || !createName.trim()) return
+    setCreating(true)
     try {
-      const res = await fetch('/api/v1/files/workspace/create', {
+      const isFolder = createKind === 'folder'
+      const res = await fetch(isFolder ? '/api/v1/files/workspace/folder' : '/api/v1/files/workspace/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
-        body: JSON.stringify({ name: name.trim(), content: '', folder_id: currentFolderId }),
+        body: JSON.stringify({ name: createName.trim(), content: '', folder_id: currentFolderId, resource_scope: createScope }),
       })
-      if (!res.ok) throw new Error('创建失败')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({ detail: '创建失败' }))).detail || '创建失败')
       await loadFiles()
-    } catch {
-      alert('创建文件失败，请稍后重试')
+      setCreateKind(null)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '创建失败，请稍后重试')
+    } finally {
+      setCreating(false)
     }
   }
 
   async function handleNewFolder() {
-    const name = window.prompt('请输入文件夹名称')
-    if (!name?.trim()) return
-    try {
-      const res = await fetch('/api/v1/files/workspace/folder', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
-        body: JSON.stringify({ name: name.trim(), folder_id: currentFolderId }),
-      })
-      if (!res.ok) throw new Error('创建失败')
-      await loadFiles()
-    } catch {
-      alert('创建文件夹失败，请稍后重试')
-    }
+    setCreateName('')
+    setCreateScope('team')
+    setCreateKind('folder')
   }
 
   async function handleDelete(item: FileItem) {
-    if (!window.confirm(`确定删除「${item.name}」吗？`)) return
     try {
       const res = await fetch(`/api/v1/files/workspace/${item.id}`, { method: 'DELETE', headers: csrfHeaders() })
-      if (!res.ok) throw new Error('删除失败')
+      if (!res.ok) throw new Error((await res.json().catch(() => ({ detail: '删除失败' }))).detail || '删除失败')
       await loadFiles()
-    } catch {
-      alert('删除失败，请稍后重试')
+      setDeleteTarget(null)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '删除失败，请稍后重试')
     }
   }
 
@@ -371,6 +380,7 @@ export default function FilesPage() {
               <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
                 {typeFilters.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
+              <select value={scopeFilter} onChange={(event) => setScopeFilter(event.target.value as typeof scopeFilter)}><option value="all">全部归属</option><option value="team">团队共享</option><option value="personal">个人</option></select>
               <select value={sortField} onChange={(event) => setSortField(event.target.value as SortField)}>
                 <option value="created_at">创建时间</option>
                 <option value="updated_at">更新时间</option>
@@ -431,7 +441,7 @@ export default function FilesPage() {
                             <FileText size={14} />
                           </button>
                         ) : null}
-                        <button className="filesActionBtn filesDeleteBtn" onClick={() => handleDelete(item)} title="删除" type="button">
+                        <button className="filesActionBtn filesDeleteBtn" onClick={() => setDeleteTarget(item)} title="删除" type="button">
                           <Trash2 size={14} />
                         </button>
                       </div>
@@ -443,6 +453,7 @@ export default function FilesPage() {
                     </div>
                     <div className="filesCardFooter">
                       <span>{folder ? '—' : formatFileSize(item.size)}</span>
+                      <span>{item.resource_scope === 'personal' ? '个人' : '团队'} · {item.created_by || '我'}</span>
                       <span>{formatDate(item.updated_at || item.created_at)}</span>
                     </div>
                   </div>
@@ -470,6 +481,8 @@ export default function FilesPage() {
           </div>
         </div>
       ) : null}
+      {createKind ? <div className="filesCreateOverlay" onMouseDown={() => !creating && setCreateKind(null)}><section className="filesCreateModal" role="dialog" aria-modal="true" onMouseDown={event => event.stopPropagation()}><div className="filesCreateHeader"><div><h2>新建{createKind === 'folder' ? '文件夹' : '文件'}</h2><p>选择归属后，资源会按工作区权限规则管理。</p></div><button onClick={() => setCreateKind(null)} disabled={creating} type="button"><X size={17} /></button></div><label className="filesCreateField"><span>名称</span><input autoFocus placeholder={createKind === 'folder' ? '例如：项目资料' : '例如：notes.txt'} value={createName} onChange={event => setCreateName(event.target.value)} /></label><fieldset className="filesCreateScope"><legend>资源归属</legend><label className={createScope === 'team' ? 'active' : ''}><input checked={createScope === 'team'} name="file-scope" type="radio" onChange={() => setCreateScope('team')} /><span>工作区团队共享</span><small>管理员与所有者可删除</small></label><label className={createScope === 'personal' ? 'active' : ''}><input checked={createScope === 'personal'} name="file-scope" type="radio" onChange={() => setCreateScope('personal')} /><span>仅当前个人</span><small>仅在你的个人资源中使用</small></label></fieldset><div className="filesCreateActions"><button className="filesChip" disabled={creating} onClick={() => setCreateKind(null)} type="button">取消</button><button className="filesChip filesChipPrimary" disabled={creating || !createName.trim()} onClick={() => void submitCreate()} type="button">{creating ? '创建中...' : '创建'}</button></div></section></div> : null}
+      {deleteTarget ? <div className="filesCreateOverlay" onMouseDown={() => setDeleteTarget(null)}><section className="filesDeleteModal" role="alertdialog" aria-modal="true" onMouseDown={event => event.stopPropagation()}><div className="filesDeleteIcon"><Trash2 size={19} /></div><div><h2>删除{isFolder(deleteTarget) ? '文件夹' : '文件'}？</h2><p>“{deleteTarget.name}”将被永久删除，无法恢复。</p></div><div className="filesCreateActions"><button className="filesChip" onClick={() => setDeleteTarget(null)} type="button">取消</button><button className="filesDeleteButton" onClick={() => void handleDelete(deleteTarget)} type="button">删除</button></div></section></div> : null}
     </div>
   )
 }

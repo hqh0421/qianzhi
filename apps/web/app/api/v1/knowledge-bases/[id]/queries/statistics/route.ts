@@ -4,10 +4,11 @@ const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:8000'
 
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const res = await fetch(`${BACKEND_URL}/api/v1/knowledge-bases/${params.id}/queries/statistics`)
+    const { id } = await params
+    const res = await fetch(`${BACKEND_URL}/api/v1/knowledge-bases/${id}/queries/statistics`)
     const data = await res.json()
     if (res.ok) {
       return Response.json(data)

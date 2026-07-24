@@ -27,6 +27,8 @@ class KnowledgeBase(TimestampMixin, Base):
     retrieval_config: Mapped[dict] = mapped_column(JSONB, default=dict)
     indexing_technique: Mapped[str] = mapped_column(String(20), default="high_quality")  # high_quality / economy
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resource_scope: Mapped[str] = mapped_column(String(16), default="team")
 
     documents: Mapped[list["KnowledgeDocument"]] = relationship(
         back_populates="knowledge_base",

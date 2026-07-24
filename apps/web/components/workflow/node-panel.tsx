@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
+import ModelCatalogSelect, { type ModelCatalogSelectOption } from '@/components/ui/model-catalog-select'
 import { apiGet } from '@/lib/api'
 import type { ModelCatalog } from '@/lib/model-catalog'
 import type { WorkflowRun } from '@/lib/workflows'
@@ -20,13 +21,6 @@ import { VariableSelector } from './variable-selector'
 import { VariableDropdown } from './variable-dropdown'
 import { tokenizeVariableReferences } from './variable-reference'
 
-type ModelSelectOption = {
-  value: string
-  label: string
-  hint: string
-}
-
-
 export function NodePanel({
   lastRun = null,
   lastStep = null,
@@ -36,7 +30,7 @@ export function NodePanel({
 }) {
   const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
   const [panelTab, setPanelTab] = useState<'settings' | 'last-run'>('settings')
-  const [llmModelOptions, setLlmModelOptions] = useState<ModelSelectOption[]>([])
+  const [llmModelOptions, setLlmModelOptions] = useState<ModelCatalogSelectOption[]>([])
   const [modelCatalogError, setModelCatalogError] = useState('')
   const [draftSubBlockValues, setDraftSubBlockValues] = useState<Record<string, unknown>>({})
 
@@ -59,11 +53,7 @@ export function NodePanel({
         const options = data.catalog.providers.flatMap(provider =>
           provider.models
             .filter(model => model.type === 'llm' && model.enabled)
-            .map(model => ({
-              value: model.id,
-              label: `${provider.name} / ${model.name}`,
-              hint: model.modelId,
-            })),
+            .map(model => ({ model, provider })),
         )
         setLlmModelOptions(options)
         setModelCatalogError('')
@@ -347,7 +337,7 @@ function ConfigField({
   onChange: (value: unknown | ((prev: unknown) => unknown)) => void
   allValues?: Record<string, unknown>
   error?: string
-  modelOptions: ModelSelectOption[]
+  modelOptions: ModelCatalogSelectOption[]
   modelCatalogError: string
 }) {
   if (subBlock.condition && allValues) {
@@ -774,7 +764,7 @@ function renderField(
   value: unknown,
   onChange: (value: unknown) => void,
   error?: string,
-  modelOptions: ModelSelectOption[] = [],
+  modelOptions: ModelCatalogSelectOption[] = [],
   modelCatalogError = '',
 ) {
   const errorStyle = error ? { borderColor: '#ef4444' } : undefined
@@ -838,14 +828,15 @@ function renderField(
 
   if (subBlock.type === 'model-select') {
     return (
-      <select onChange={(event) => onChange(event.target.value)} style={errorStyle} value={stringValue(value)}>
-        <option value="">{modelCatalogError ? '模型配置读取失败，使用全局默认' : '使用全局默认模型'}</option>
-        {modelOptions.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label} · {option.hint}
-          </option>
-        ))}
-      </select>
+      <ModelCatalogSelect
+        allowClear
+        ariaLabel={subBlock.title || '选择模型'}
+        emptyLabel={modelCatalogError ? '模型配置读取失败，使用全局默认' : '使用全局默认模型'}
+        onChange={(model) => onChange(model.id)}
+        onClear={() => onChange('')}
+        options={modelOptions}
+        value={stringValue(value)}
+      />
     )
   }
 

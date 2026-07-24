@@ -67,6 +67,13 @@ type WorkflowRunResource = {
   createdAt?: string
 }
 
+type TableResource = {
+  id: string
+  name: string
+  rowCount?: number
+  schema?: { columns?: Array<{ name?: string; type?: string }> }
+}
+
 type ActiveFileFolder = {
   file: FileResource
   rowIndex: number
@@ -105,6 +112,7 @@ export function ResourcePalette({
   const [activeFileFolders, setActiveFileFolders] = useState<ActiveFileFolder[]>([])
   const [conversations, setConversations] = useState<ConversationResource[]>([])
   const [runs, setRuns] = useState<WorkflowRunResource[]>([])
+  const [tables, setTables] = useState<TableResource[]>([])
   const [loadingResources, setLoadingResources] = useState(false)
   const [loadingFolderId, setLoadingFolderId] = useState<string | null>(null)
 
@@ -134,17 +142,19 @@ export function ResourcePalette({
     async function loadResources() {
       setLoadingResources(true)
       try {
-        const [kbData, fileData, conversationData, runData] = await Promise.allSettled([
+        const [kbData, fileData, conversationData, runData, tableData] = await Promise.allSettled([
           apiGet<{ items?: KnowledgeBaseResource[] }>('/knowledge-bases?page=1&page_size=30'),
           apiGet<{ files?: FileResource[] }>('/files/workspace/list?limit=60'),
           apiGet<{ conversations?: ConversationResource[] }>('/conversations/conversations?surface=workspace_agent&limit=30'),
           apiGet<{ runs?: WorkflowRunResource[] }>('/workflows/runs?limit=30'),
+          apiGet<{ tables?: TableResource[] }>('/tables?limit=60'),
         ])
         if (cancelled) return
         setKnowledgeBases(kbData.status === 'fulfilled' ? kbData.value.items || [] : [])
         setFiles(fileData.status === 'fulfilled' ? fileData.value.files || [] : [])
         setConversations(conversationData.status === 'fulfilled' ? conversationData.value.conversations || [] : [])
         setRuns(runData.status === 'fulfilled' ? runData.value.runs || [] : [])
+        setTables(tableData.status === 'fulfilled' ? tableData.value.tables || [] : [])
       } finally {
         if (!cancelled) setLoadingResources(false)
       }
@@ -226,15 +236,15 @@ export function ResourcePalette({
       id: 'tables',
       label: '数据表',
       icon: <Table size={16} />,
-      items: [{
-        id: 'tables-placeholder',
-        label: '暂无数据表',
-        description: '功能开发中',
+      items: tables.map((table) => ({
+        id: table.id,
+        label: table.name,
+        description: `${table.rowCount || 0} 行 · ${table.schema?.columns?.length || 0} 列`,
         type: 'table',
         icon: <Table size={15} />,
-        selected: false,
-        onClick: () => undefined,
-      }],
+        selected: selectedIds.has(resourceKey({ type: 'table', id: table.id })),
+        onClick: () => toggleRef({ type: 'table', id: table.id, title: table.name, active: true }),
+      })),
     },
     {
       id: 'chats',

@@ -1,5 +1,6 @@
 from app.models.agent_runtime_state import AgentRuntimeState
 from app.models.conversation import Conversation, ConversationMessage
+from app.models.data_table import DataTable, DataTableRow
 from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
 from app.models.identity import (
@@ -27,6 +28,8 @@ __all__ = [
     "PasswordResetToken",
     "Conversation",
     "ConversationMessage",
+    "DataTable",
+    "DataTableRow",
     "DynamicTool",
     "EmbeddingCache",
     "DocumentSegment",

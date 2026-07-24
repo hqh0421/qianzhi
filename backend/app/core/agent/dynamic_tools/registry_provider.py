@@ -24,6 +24,7 @@ from app.core.agent.tools.file import (
     register_file_patch_tool,
 )
 from app.core.agent.tools.knowledge import register_knowledge_tools
+from app.core.agent.tools.table import register_table_tools
 from app.core.agent.tools.discovery import register_discovery_tools
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.agent.tools.workflow import register_workflow_tools
@@ -53,6 +54,7 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     register_web_search_tools(registry)
     register_web_fetch_tools(registry)
     register_knowledge_tools(registry)
+    register_table_tools(registry)
     register_discovery_tools(registry)
     return registry
 

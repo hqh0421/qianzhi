@@ -40,6 +40,7 @@ export type WorkflowNodeType =
   | 'tool'
   | 'code'
   | 'knowledge'
+  | 'table'
   | 'condition'
   | 'email'
   | 'transform'

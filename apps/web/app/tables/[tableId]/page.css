@@ -1,0 +1,757 @@
+.qtPage {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #171717;
+  padding: 24px 28px 48px;
+}
+
+.qtHeader,
+.qtOptions,
+.qtFilterPanel,
+.qtGridShell {
+  max-width: 1480px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.qtHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.qtBreadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.qtBreadcrumbs a,
+.qtBreadcrumbs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #171717;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 760;
+  padding: 0;
+  text-decoration: none;
+}
+
+.qtBreadcrumbs button {
+  max-width: 520px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qtHeaderActions,
+.qtOptions,
+.qtFilterPanel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qtNewColumnMenuWrap {
+  position: relative;
+}
+
+.qtNewColumnPopover {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  z-index: 35;
+  display: grid;
+  gap: 12px;
+  width: 260px;
+  padding: 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+}
+
+.qtNewColumnPopover label {
+  display: grid;
+  gap: 6px;
+}
+
+.qtNewColumnPopover span {
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.qtNewColumnPopover input,
+.qtNewColumnPopover select {
+  height: 36px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #171717;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 10px;
+}
+
+.qtNewColumnPopover input:focus,
+.qtNewColumnPopover select:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+  outline: 0;
+}
+
+.qtNewColumnActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.qtNewColumnChecks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.qtNewColumnCheck {
+  display: flex !important;
+  align-items: center;
+  gap: 8px !important;
+  min-height: 32px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  color: #374151;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 10px;
+}
+
+.qtNewColumnCheck input {
+  width: 15px;
+  height: 15px;
+  accent-color: #4f46e5;
+}
+
+.qtButton,
+.qtIconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.qtButton {
+  padding: 0 12px;
+}
+
+.qtIconButton {
+  width: 36px;
+  padding: 0;
+}
+
+.qtButton:hover,
+.qtIconButton:hover,
+.qtButton.active {
+  border-color: #a5b4fc;
+  background: #f9fafb;
+}
+
+.qtButton:disabled,
+.qtIconButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.qtPrimary {
+  border-color: #4f46e5;
+  background: #4f46e5;
+  color: #fff;
+}
+
+.qtPrimary:hover {
+  border-color: #4338ca;
+  background: #4338ca;
+}
+
+.qtButton.danger,
+.qtIconButton.danger {
+  color: #dc2626;
+}
+
+.qtOptions {
+  margin-bottom: 10px;
+}
+
+.qtOptions select,
+.qtFilterPanel select,
+.qtFilterPanel input,
+.qtNewColumn input,
+.qtNewColumn select,
+.qtFindBox input {
+  min-width: 0;
+  height: 36px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #171717;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 10px;
+}
+
+.qtNewColumn,
+.qtFindBox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #9ca3af;
+  padding: 0 8px;
+}
+
+.qtNewColumn input,
+.qtNewColumn select,
+.qtFindBox input {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.qtNewColumn input {
+  width: 150px;
+}
+
+.qtNewColumn select {
+  width: 92px;
+}
+
+.qtFindBox {
+  margin-left: auto;
+  width: min(360px, 100%);
+}
+
+.qtFindBox input {
+  flex: 1;
+}
+
+.qtFindBox button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+.qtFindTrigger {
+  margin-left: auto;
+}
+
+.qtSchemaSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.qtFilterPanel {
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.qtGridShell {
+  position: relative;
+  height: calc(100vh - 160px);
+  min-height: 520px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.qtGridScroller {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+}
+
+.qtGrid {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.qtGrid th,
+.qtGrid td {
+  height: 38px;
+  border-right: 1px solid #edf2f7;
+  border-bottom: 1px solid #edf2f7;
+  background: #fff;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.qtGrid th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #f8fafc;
+  color: #374151;
+  text-align: left;
+}
+
+.qtGrid tbody tr:hover td {
+  background: #fbfdff;
+}
+
+.qtSelectCol,
+.qtRowNumber,
+.qtTrailingCol {
+  width: 46px;
+  min-width: 46px;
+  text-align: center;
+}
+
+.qtSelectCol,
+.qtRowNumber {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: #fff;
+}
+
+.qtGrid th.qtSelectCol,
+.qtGrid th.qtRowNumber {
+  z-index: 5;
+  background: #f8fafc;
+}
+
+.qtRowNumber {
+  left: 46px;
+  color: #6b7280;
+  font-weight: 650;
+}
+
+.qtRowNumber button {
+  width: 30px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.qtRowNumber button:hover {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.qtTrailingCol {
+  width: 58px;
+  min-width: 58px;
+}
+
+.qtColumnHeader {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  align-items: center;
+  height: 38px;
+}
+
+.qtColumnTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: #171717;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 720;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.qtColumnTitle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qtColumnRequired {
+  color: #dc2626;
+  flex: 0 0 auto;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.qtColumnTitle small {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #eef2ff;
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.qtColumnMenuButton {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+}
+
+.qtColumnMenuButton:hover {
+  background: #eef2ff;
+}
+
+.qtResizeHandle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.qtColumnMenu {
+  position: absolute;
+  top: 36px;
+  right: 4px;
+  z-index: 30;
+  width: 190px;
+  padding: 6px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+}
+
+.qtColumnMenu button,
+.qtColumnMenu label,
+.qtColumnMenu select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #374151;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 8px;
+  text-align: left;
+}
+
+.qtColumnMenu input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #4f46e5;
+  cursor: pointer;
+}
+
+.qtRenameColumnForm { display: flex; gap: 6px; padding: 4px; }
+.qtRenameColumnForm input { min-width: 0; flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; outline: 0; padding: 6px 7px; font: inherit; }
+.qtRenameColumnForm input:focus { border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79, 70, 229, .12); }
+.qtRenameColumnForm button { flex: 0 0 auto; color: #fff; background: #4f46e5; }
+
+.qtColumnMenu select {
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  cursor: default;
+  margin: 4px 0;
+}
+
+.qtColumnMenu button:hover,
+.qtColumnMenu label:hover {
+  background: #f1f5f9;
+}
+
+.qtColumnMenu .danger {
+  color: #dc2626;
+}
+
+.qtCellEditor {
+  position: relative;
+  width: 100%;
+  height: 37px;
+}
+
+.qtCellInput {
+  width: 100%;
+  height: 37px;
+  border: 0;
+  background: transparent;
+  color: #171717;
+  font: inherit;
+  outline: 0;
+  padding: 0 10px;
+}
+
+.qtCellInput:focus {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #4f46e5;
+}
+
+.qtCellInput.requiredMissing {
+  background: #fffafa;
+  box-shadow: inset 0 0 0 1px #fca5a5;
+  padding-right: 48px;
+}
+
+.qtCellInput.requiredMissing::placeholder {
+  color: #dc2626;
+  opacity: 0.72;
+}
+
+.qtCellInput.requiredMissing:focus,
+.qtCellInput.hasError:focus {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px #dc2626, 0 0 0 2px rgba(220, 38, 38, 0.08);
+}
+
+.qtRequiredHint {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  pointer-events: none;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 20px;
+  padding: 0 5px;
+}
+
+.qtAddRowButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  color: #4f46e5;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  padding: 0 12px;
+}
+
+.qtGridState {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #6b7280;
+}
+
+.qtGridState.floating {
+  position: absolute;
+  inset: 58px 0 auto 0;
+  height: 120px;
+  pointer-events: none;
+}
+
+.qtActionBar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.18);
+}
+
+.qtActionBar span,
+.qtActionBar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #374151;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 10px;
+}
+
+.qtActionBar button:hover {
+  background: #f1f5f9;
+}
+
+.qtActionBar .danger {
+  color: #dc2626;
+}
+
+.qtRowDrawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, 100vw);
+  height: 100vh;
+  border-left: 1px solid #e5e7eb;
+  background: #fff;
+  box-shadow: -20px 0 44px rgba(15, 23, 42, 0.16);
+}
+
+.qtRowDrawer header,
+.qtRowDrawer footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 58px;
+  border-bottom: 1px solid #edf2f7;
+  padding: 0 16px;
+}
+
+.qtRowDrawer footer {
+  justify-content: flex-end;
+  border-top: 1px solid #edf2f7;
+  border-bottom: 0;
+}
+
+.qtRowFields {
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  padding: 16px;
+}
+
+.qtRowDrawerError {
+  margin: 12px 16px 0;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px 10px;
+}
+
+.qtRowFields label {
+  display: grid;
+  gap: 6px;
+}
+
+.qtRowFields span {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 720;
+}
+
+.qtRowFields span b {
+  margin-left: 3px;
+  color: #dc2626;
+}
+
+.qtRowFields textarea {
+  min-height: 72px;
+  resize: vertical;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  color: #171717;
+  font: inherit;
+  padding: 9px 10px;
+}
+
+.qtRowFields textarea.requiredMissing {
+  border-color: #ef4444;
+  background: #fff7f7;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.08);
+}
+
+.qtRowFields textarea.requiredMissing:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+  outline: none;
+}
+
+@media (max-width: 900px) {
+  .qtPage {
+    padding: 14px 12px 36px;
+  }
+
+  .qtHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .qtGridShell {
+    height: calc(100vh - 230px);
+  }
+
+  .qtFindBox,
+  .qtFindTrigger {
+    margin-left: 0;
+  }
+}

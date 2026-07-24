@@ -1,7 +1,7 @@
 """知识库 API 请求/响应 Schema。"""
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -36,6 +36,7 @@ class CreateKnowledgeBaseRequest(BaseModel):
     indexing_technique: str = Field(default="high_quality", description="索引方式：high_quality（高精度）或 economy（低成本）")
     retrieval_model: dict | None = Field(None, description="检索模型配置，包含 search_method / reranking_enable / top_k 等")
     parser_id: str | None = Field(default=None, description="PDF 解析器：paddle_ocr / mineru，不传则使用默认值 paddle_ocr")
+    resource_scope: Literal["team", "personal"] = "team"
 
 
 class UpdateKnowledgeBaseRequest(BaseModel):
@@ -64,6 +65,8 @@ class KnowledgeBaseResponse(BaseModel):
     retrieval_config: dict = Field(default_factory=dict)
     enabled: bool = True
     document_count: int = 0
+    created_by: str | None = None
+    resource_scope: Literal["team", "personal"] = "team"
     created_at: str
     updated_at: str
 

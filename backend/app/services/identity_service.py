@@ -38,6 +38,11 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "file.read",
         "file.write",
         "file.delete",
+        "table.read",
+        "table.write",
+        "table.delete",
+        "table.import",
+        "table.export",
         "audit.read",
     },
     WorkspaceRole.ADMIN.value: {
@@ -56,6 +61,11 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "file.read",
         "file.write",
         "file.delete",
+        "table.read",
+        "table.write",
+        "table.delete",
+        "table.import",
+        "table.export",
         "audit.read",
     },
     WorkspaceRole.EDITOR.value: {
@@ -68,6 +78,10 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "knowledge.retrieve",
         "file.read",
         "file.write",
+        "table.read",
+        "table.write",
+        "table.import",
+        "table.export",
     },
     WorkspaceRole.MEMBER.value: {
         "workflow.run",
@@ -75,11 +89,17 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "knowledge.retrieve",
         "file.read",
         "file.write",
+        "table.read",
+        "table.write",
+        "table.import",
+        "table.export",
     },
     WorkspaceRole.VIEWER.value: {
         "knowledge.read",
         "knowledge.retrieve",
         "file.read",
+        "table.read",
+        "table.export",
     },
 }
 

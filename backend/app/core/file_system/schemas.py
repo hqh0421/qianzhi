@@ -31,6 +31,8 @@ class FileListItem(BaseModel):
     created_at: datetime
     updated_at: datetime
     metadata: dict = Field(default_factory=dict)
+    created_by: str | None = None
+    resource_scope: str = "team"
 
 
 class FileListResponse(BaseModel):

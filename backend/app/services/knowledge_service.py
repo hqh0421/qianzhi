@@ -213,7 +213,7 @@ class KnowledgeService:
         )
         return embedding, vector_store, keyword_store, index_processor, retrieval_service
 
-    async def create_kb(self, workspace_id: str, req: CreateKnowledgeBaseRequest) -> dict:
+    async def create_kb(self, workspace_id: str, req: CreateKnowledgeBaseRequest, *, created_by: str | None = None) -> dict:
         import uuid
         from datetime import datetime, timezone
 
@@ -275,6 +275,8 @@ class KnowledgeService:
             parser_id=parser_id,
             indexing_technique=req.indexing_technique,
             retrieval_config=retrieval_config,
+            created_by=created_by,
+            resource_scope=req.resource_scope,
         )
 
         async with session_factory.create_session() as session:
@@ -319,6 +321,8 @@ class KnowledgeService:
                 "workspace_id": kb.workspace_id,
                 "name": kb.name,
                 "description": kb.description,
+                "created_by": kb.created_by,
+                "resource_scope": kb.resource_scope,
                 "embedding_model": kb.embedding_model,
                 "embedding_provider": kb.embedding_provider or "",
                 "embedding_dimension": kb.embedding_dimension,

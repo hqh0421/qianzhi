@@ -1,0 +1,831 @@
+'use client'
+
+import { ChangeEvent, MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useParams } from 'next/navigation'
+import {
+  ArrowDownAZ,
+  ArrowLeft,
+  ArrowUpAZ,
+  CheckSquare,
+  Columns3,
+  Download,
+  FileUp,
+  Filter,
+  MoreHorizontal,
+  PanelRightOpen,
+  Pin,
+  PinOff,
+  Plus,
+  RefreshCcw,
+  Search,
+  Table2,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  addColumn,
+  deleteColumn,
+  deleteRow,
+  deleteRowsByFilter,
+  downloadTableCsv,
+  getTable,
+  importCsvIntoTable,
+  insertRow,
+  queryRows,
+  updateColumn,
+  updateRow,
+  updateTable,
+  type DataTable,
+  type DataTableRow,
+  type SortDirection,
+  type TableColumn,
+  type TableColumnType,
+} from '@/lib/tables'
+import './page.css'
+
+const columnTypes: Array<{ value: TableColumnType; label: string }> = [
+  { value: 'text', label: '文本' },
+  { value: 'number', label: '数字' },
+  { value: 'boolean', label: '布尔' },
+  { value: 'date', label: '日期' },
+  { value: 'json', label: 'JSON' },
+]
+
+const operators = [
+  { value: '$contains', label: '包含' },
+  { value: '$eq', label: '等于' },
+  { value: '$startsWith', label: '开头是' },
+  { value: '$endsWith', label: '结尾是' },
+  { value: '$gt', label: '大于' },
+  { value: '$gte', label: '大于等于' },
+  { value: '$lt', label: '小于' },
+  { value: '$lte', label: '小于等于' },
+  { value: '$empty', label: '为空' },
+]
+
+function columnKey(column: TableColumn) {
+  return column.id || column.name
+}
+
+function columnTypeLabel(type: TableColumnType) {
+  return columnTypes.find((item) => item.value === type)?.label || type
+}
+
+function valueToText(value: unknown) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function isEmptyValue(value: unknown) {
+  return value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
+}
+
+function parseValue(value: string, type: TableColumnType) {
+  if (value === '') return null
+  if (type === 'number') return Number(value)
+  if (type === 'boolean') return ['true', '1', 'yes', 'y', '是'].includes(value.trim().toLowerCase())
+  if (type === 'json') {
+    try {
+      return JSON.parse(value)
+    } catch {
+      return value
+    }
+  }
+  return value
+}
+
+function buildFilter(column: string, operator: string, value: string) {
+  if (!column) return undefined
+  if (operator === '$empty') return { [column]: { $empty: true } }
+  if (operator === '$eq') return { [column]: value }
+  return { [column]: { [operator]: value } }
+}
+
+function blankRow(columns: TableColumn[]) {
+  return Object.fromEntries(columns.map((column) => [columnKey(column), null]))
+}
+
+function sortColumns(columns: TableColumn[], order?: string[], pinned?: string[]) {
+  const byKey = new Map(columns.map((column) => [columnKey(column), column]))
+  const ordered = [...(order || []), ...columns.map(columnKey)]
+    .filter((key, index, array) => byKey.has(key) && array.indexOf(key) === index)
+    .map((key) => byKey.get(key)!)
+  const pinnedSet = new Set(pinned || [])
+  return [...ordered.filter((column) => pinnedSet.has(columnKey(column))), ...ordered.filter((column) => !pinnedSet.has(columnKey(column)))]
+}
+
+function CellEditor({
+  column,
+  focusRequested,
+  onFocused,
+  row,
+  tableId,
+  onSaved,
+}: {
+  column: TableColumn
+  focusRequested?: boolean
+  onFocused?: () => void
+  row: DataTableRow
+  tableId: string
+  onSaved: (row: DataTableRow) => void
+}) {
+  const key = columnKey(column)
+  const [value, setValue] = useState(valueToText(row.data[key]))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const controlRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
+  const missingRequiredValue = !!column.required && isEmptyValue(value)
+
+  useEffect(() => {
+    setValue(valueToText(row.data[key]))
+    setError('')
+  }, [key, row.data])
+
+  useEffect(() => {
+    if (!focusRequested || !controlRef.current) return
+    controlRef.current.focus()
+    if ('select' in controlRef.current && typeof controlRef.current.select === 'function') {
+      controlRef.current.select()
+    }
+    onFocused?.()
+  }, [focusRequested, onFocused])
+
+  async function save() {
+    const nextValue = parseValue(value, column.type)
+    if (column.required && isEmptyValue(nextValue)) {
+      setError(`“${column.name}”为必填项`)
+      return
+    }
+    if (JSON.stringify(nextValue) === JSON.stringify(row.data[key] ?? null)) return
+    setSaving(true)
+    setError('')
+    try {
+      const result = await updateRow(tableId, row.id, { [key]: nextValue })
+      onSaved(result.row)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '保存单元格失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const inputClassName = [
+    'qtCellInput',
+    missingRequiredValue ? 'requiredMissing' : '',
+    error ? 'hasError' : '',
+  ].filter(Boolean).join(' ')
+
+  if (column.type === 'boolean') {
+    return (
+      <div className="qtCellEditor" title={error || (missingRequiredValue ? `“${column.name}”为必填项` : undefined)}>
+        <select
+          aria-invalid={missingRequiredValue || !!error}
+          className={inputClassName}
+          disabled={saving}
+          ref={(node) => { controlRef.current = node }}
+          value={value}
+          onBlur={save}
+          onChange={(event) => {
+            setValue(event.target.value)
+            if (event.target.value) setError('')
+          }}
+        >
+          <option value="">请选择</option>
+          <option value="true">是</option>
+          <option value="false">否</option>
+        </select>
+        {missingRequiredValue ? <span className="qtRequiredHint">必填</span> : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="qtCellEditor" title={error || (missingRequiredValue ? `“${column.name}”为必填项` : undefined)}>
+      <input
+        aria-invalid={missingRequiredValue || !!error}
+        className={inputClassName}
+        disabled={saving}
+        placeholder={column.required ? '请输入必填内容' : undefined}
+        ref={(node) => { controlRef.current = node }}
+        type={column.type === 'number' ? 'number' : column.type === 'date' ? 'date' : 'text'}
+        value={value}
+        onBlur={save}
+        onChange={(event) => {
+          setValue(event.target.value)
+          if (event.target.value.trim()) setError('')
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />
+      {missingRequiredValue ? <span className="qtRequiredHint">必填</span> : null}
+    </div>
+  )
+}
+
+export default function TableDetailPage() {
+  const params = useParams<{ tableId: string }>()
+  const tableId = decodeURIComponent(params.tableId)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [table, setTable] = useState<DataTable | null>(null)
+  const [rows, setRows] = useState<DataTableRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [filterColumn, setFilterColumn] = useState('')
+  const [filterOperator, setFilterOperator] = useState('$contains')
+  const [filterValue, setFilterValue] = useState('')
+  const [sortColumn, setSortColumn] = useState('')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
+  const [findOpen, setFindOpen] = useState(false)
+  const [findText, setFindText] = useState('')
+  const [columnMenu, setColumnMenu] = useState<string | null>(null)
+  const [activeRow, setActiveRow] = useState<DataTableRow | null>(null)
+  const [rowDrawerError, setRowDrawerError] = useState('')
+  const [newColumnOpen, setNewColumnOpen] = useState(false)
+  const [newColumnName, setNewColumnName] = useState('')
+  const [newColumnType, setNewColumnType] = useState<TableColumnType>('text')
+  const [newColumnRequired, setNewColumnRequired] = useState(false)
+  const [newColumnUnique, setNewColumnUnique] = useState(false)
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({})
+  const [renamingColumn, setRenamingColumn] = useState<{ id: string; name: string } | null>(null)
+  const [focusCell, setFocusCell] = useState<{ rowId: string; columnId: string } | null>(null)
+
+  const columns = useMemo(
+    () => sortColumns(table?.schema.columns || [], table?.metadata.columnOrder, table?.metadata.pinnedColumns),
+    [table],
+  )
+
+  const displayRows = useMemo(() => {
+    if (!findText.trim()) return rows
+    const term = findText.trim().toLowerCase()
+    return rows.filter((row) => columns.some((column) => valueToText(row.data[columnKey(column)]).toLowerCase().includes(term)))
+  }, [columns, findText, rows])
+
+  async function loadEverything() {
+    setLoading(true)
+    try {
+      const nextTable = await getTable(tableId)
+      setTable(nextTable)
+      setColumnWidths(nextTable.metadata.columnWidths || {})
+      const filter = buildFilter(filterColumn, filterOperator, filterValue)
+      const sort = sortColumn ? { [sortColumn]: sortDirection } : undefined
+      const result = await queryRows(tableId, { filter, sort, limit: 1000 })
+      setRows(result.rows || [])
+      setSelectedRows(new Set())
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '加载数据表失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadEverything()
+  }, [tableId])
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setFindOpen(true)
+      }
+      if (event.key === 'Escape') {
+        setFindOpen(false)
+        setFindText('')
+        setColumnMenu(null)
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [])
+
+  async function persistTable(next: DataTable) {
+    setTable(next)
+    await updateTable(next.id, { metadata: next.metadata })
+  }
+
+  async function handleRenameTable() {
+    if (!table) return
+    const name = window.prompt('输入新的数据表名称', table.name)
+    if (!name?.trim() || name.trim() === table.name) return
+    const updated = await updateTable(table.id, { name: name.trim() })
+    setTable(updated)
+  }
+
+  async function handleAddColumn() {
+    if (!table || !newColumnName.trim()) return
+    setBusy(true)
+    try {
+      const updated = await addColumn(table.id, {
+        name: newColumnName.trim(),
+        type: newColumnType,
+        required: newColumnRequired,
+        unique: newColumnUnique,
+      })
+      setTable(updated)
+      setNewColumnName('')
+      setNewColumnType('text')
+      setNewColumnRequired(false)
+      setNewColumnUnique(false)
+      setNewColumnOpen(false)
+      await loadRowsOnly(updated)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '添加列失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function loadRowsOnly(nextTable = table) {
+    if (!nextTable) return
+    const filter = buildFilter(filterColumn, filterOperator, filterValue)
+    const sort = sortColumn ? { [sortColumn]: sortDirection } : undefined
+    const result = await queryRows(nextTable.id, { filter, sort, limit: 1000 })
+    setRows(result.rows || [])
+  }
+
+  async function handleUpdateColumn(column: TableColumn, updates: Partial<Pick<TableColumn, 'name' | 'type' | 'required' | 'unique'>>) {
+    if (!table) return
+    setBusy(true)
+    try {
+      const updated = await updateColumn(table.id, columnKey(column), updates)
+      setTable(updated)
+      setColumnMenu(null)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '更新列失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleToggleColumnFlag(
+    column: TableColumn,
+    key: 'required' | 'unique',
+    checked: boolean,
+  ) {
+    if (!table) return
+    setBusy(true)
+    try {
+      const updated = await updateColumn(table.id, columnKey(column), { [key]: checked })
+      setTable(updated)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '更新列约束失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDeleteColumn(column: TableColumn) {
+    if (!table || !window.confirm(`确认删除列“${column.name}”？这一列的数据也会被移除。`)) return
+    const updated = await deleteColumn(table.id, columnKey(column))
+    setTable(updated)
+    await loadRowsOnly(updated)
+  }
+
+  async function handleAddRow(position?: number) {
+    if (!table) return
+    setBusy(true)
+    try {
+      const result = await insertRow(table.id, blankRow(columns), position, true)
+      setRows((current) => [...current, result.row])
+      setTable((current) => current ? { ...current, rowCount: current.rowCount + 1 } : current)
+      const firstRequiredColumn = columns.find((column) => column.required) || columns[0]
+      if (firstRequiredColumn) {
+        setFocusCell({ rowId: result.row.id, columnId: columnKey(firstRequiredColumn) })
+      }
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '添加行失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDuplicateRows(ids: string[]) {
+    if (!table) return
+    setBusy(true)
+    try {
+      for (const row of rows.filter((item) => ids.includes(item.id))) {
+        await insertRow(table.id, row.data)
+      }
+      await loadEverything()
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '复制行失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDeleteRows(ids: string[]) {
+    if (!table || !ids.length || !window.confirm(`确认删除 ${ids.length} 行？`)) return
+    setBusy(true)
+    try {
+      if (ids.length === 1) await deleteRow(table.id, ids[0])
+      else await deleteRowsByFilter(table.id, { rowIds: ids })
+      await loadEverything()
+    } catch (error) {
+      alert(error instanceof Error ? error.message : '删除行失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCsvChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    if (!file || !table) return
+    setBusy(true)
+    try {
+      const result = await importCsvIntoTable(table.id, file)
+      setTable(result.table)
+      await loadRowsOnly(result.table)
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'CSV 导入失败')
+    } finally {
+      setBusy(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  async function handleMoveColumn(column: TableColumn, delta: number) {
+    if (!table) return
+    const keys = columns.map(columnKey)
+    const from = keys.indexOf(columnKey(column))
+    const to = Math.max(0, Math.min(keys.length - 1, from + delta))
+    if (from === to) return
+    keys.splice(to, 0, keys.splice(from, 1)[0])
+    await persistTable({ ...table, metadata: { ...table.metadata, columnOrder: keys } })
+    setColumnMenu(null)
+  }
+
+  async function handleTogglePin(column: TableColumn) {
+    if (!table) return
+    const key = columnKey(column)
+    const pinned = new Set(table.metadata.pinnedColumns || [])
+    if (pinned.has(key)) pinned.delete(key)
+    else pinned.add(key)
+    await persistTable({ ...table, metadata: { ...table.metadata, pinnedColumns: [...pinned] } })
+    setColumnMenu(null)
+  }
+
+  function startResize(event: ReactMouseEvent, key: string) {
+    if (!table) return
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = columnWidths[key] || 180
+    let latest = startWidth
+    const onMove = (moveEvent: MouseEvent) => {
+      latest = Math.max(120, Math.min(520, startWidth + moveEvent.clientX - startX))
+      setColumnWidths((current) => ({ ...current, [key]: latest }))
+    }
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      const nextWidths = { ...columnWidths, [key]: latest }
+      setColumnWidths(nextWidths)
+      void persistTable({ ...table, metadata: { ...table.metadata, columnWidths: nextWidths } })
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }
+
+  function toggleRow(rowId: string) {
+    setSelectedRows((current) => {
+      const next = new Set(current)
+      if (next.has(rowId)) next.delete(rowId)
+      else next.add(rowId)
+      return next
+    })
+  }
+
+  function handleSavedRow(nextRow: DataTableRow) {
+    setRows((current) => current.map((row) => (row.id === nextRow.id ? nextRow : row)))
+    setActiveRow((current) => (current?.id === nextRow.id ? nextRow : current))
+  }
+
+  function openRowDrawer(row: DataTableRow) {
+    setRowDrawerError('')
+    setActiveRow(row)
+  }
+
+  async function handleDrawerCellSave(column: TableColumn) {
+    if (!table || !activeRow) return
+    const key = columnKey(column)
+    const value = activeRow.data[key]
+    if (column.required && isEmptyValue(value)) {
+      setRowDrawerError(`“${column.name}”为必填项，请填写后再保存`)
+      return
+    }
+
+    setRowDrawerError('')
+    try {
+      const result = await updateRow(table.id, activeRow.id, { [key]: value })
+      handleSavedRow(result.row)
+    } catch (error) {
+      setRowDrawerError(error instanceof Error ? error.message : '保存行数据失败')
+    }
+  }
+
+  const allSelected = displayRows.length > 0 && displayRows.every((row) => selectedRows.has(row.id))
+
+  return (
+    <main className="qtPage" onClick={() => { setColumnMenu(null); setNewColumnOpen(false) }}>
+      <header className="qtHeader">
+        <div className="qtBreadcrumbs">
+          <Link href="/tables"><ArrowLeft size={15} /> 返回数据表</Link>
+          <button onClick={handleRenameTable} type="button">{table?.name || '加载中...'}</button>
+        </div>
+        <div className="qtHeaderActions">
+          <input ref={fileInputRef} type="file" accept=".csv,text/csv" hidden onChange={handleCsvChange} />
+          <button className="qtButton" disabled={busy || !table} onClick={() => fileInputRef.current?.click()} type="button">
+            <FileUp size={15} /> 导入 CSV
+          </button>
+          <button className="qtButton" disabled={!table} onClick={() => table && void downloadTableCsv(table.id, table.name)} type="button">
+            <Download size={15} /> 导出 CSV
+          </button>
+          <div className="qtNewColumnMenuWrap" onClick={(event) => event.stopPropagation()}>
+            <button className="qtButton qtPrimary" disabled={busy || !table} onClick={() => setNewColumnOpen((value) => !value)} type="button">
+              <Plus size={15} /> 新建列
+            </button>
+            {newColumnOpen && (
+              <div className="qtNewColumnPopover">
+                <label>
+                  <span>列名称</span>
+                  <input autoFocus placeholder="例如：状态" value={newColumnName} onChange={(event) => setNewColumnName(event.target.value)} />
+                </label>
+                <label>
+                  <span>字段类型</span>
+                  <select value={newColumnType} onChange={(event) => setNewColumnType(event.target.value as TableColumnType)}>
+                    {columnTypes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                  </select>
+                </label>
+                <div className="qtNewColumnChecks">
+                  <label className="qtNewColumnCheck">
+                    <input checked={newColumnRequired} type="checkbox" onChange={(event) => setNewColumnRequired(event.target.checked)} />
+                    必填
+                  </label>
+                  <label className="qtNewColumnCheck">
+                    <input checked={newColumnUnique} type="checkbox" onChange={(event) => setNewColumnUnique(event.target.checked)} />
+                    唯一
+                  </label>
+                </div>
+                <div className="qtNewColumnActions">
+                  <button
+                    className="qtButton"
+                    onClick={() => {
+                      setNewColumnOpen(false)
+                      setNewColumnName('')
+                      setNewColumnType('text')
+                      setNewColumnRequired(false)
+                      setNewColumnUnique(false)
+                    }}
+                    type="button"
+                  >
+                    取消
+                  </button>
+                  <button className="qtButton qtPrimary" disabled={!newColumnName.trim() || busy} onClick={handleAddColumn} type="button">创建</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <section className="qtOptions">
+        <button className={`qtButton ${filterOpen ? 'active' : ''}`} onClick={() => setFilterOpen((value) => !value)} type="button">
+          <Filter size={15} /> 筛选
+        </button>
+        <select value={sortColumn} onChange={(event) => setSortColumn(event.target.value)}>
+          <option value="">默认顺序</option>
+          {columns.map((column) => <option key={columnKey(column)} value={columnKey(column)}>{column.name}</option>)}
+          <option value="createdAt">创建时间</option>
+          <option value="updatedAt">更新时间</option>
+        </select>
+        <button className="qtButton" onClick={() => setSortDirection((value) => (value === 'asc' ? 'desc' : 'asc'))} type="button">
+          {sortDirection === 'asc' ? <ArrowUpAZ size={15} /> : <ArrowDownAZ size={15} />}
+          {sortDirection === 'asc' ? '升序' : '降序'}
+        </button>
+        <button className="qtIconButton" onClick={() => void loadEverything()} title="刷新" type="button">
+          <RefreshCcw size={15} />
+        </button>
+        <span className="qtSchemaSummary"><Columns3 size={15} /> {columns.length} 列</span>
+        {findOpen && (
+          <label className="qtFindBox">
+            <Search size={15} />
+            <input autoFocus placeholder="查找表格内容..." value={findText} onChange={(event) => setFindText(event.target.value)} />
+            <button onClick={() => { setFindOpen(false); setFindText('') }} type="button"><X size={14} /></button>
+          </label>
+        )}
+        {!findOpen && (
+          <button className="qtIconButton qtFindTrigger" onClick={() => setFindOpen(true)} title="查找" type="button">
+            <Search size={15} />
+          </button>
+        )}
+      </section>
+
+      {filterOpen && (
+        <section className="qtFilterPanel">
+          <select value={filterColumn} onChange={(event) => setFilterColumn(event.target.value)}>
+            <option value="">选择列</option>
+            {columns.map((column) => <option key={columnKey(column)} value={columnKey(column)}>{column.name}</option>)}
+          </select>
+          <select value={filterOperator} onChange={(event) => setFilterOperator(event.target.value)}>
+            {operators.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+          <input placeholder="筛选值" value={filterValue} onChange={(event) => setFilterValue(event.target.value)} />
+          <button className="qtButton qtPrimary" onClick={() => void loadRowsOnly()} type="button">应用</button>
+          <button className="qtButton" onClick={() => { setFilterColumn(''); setFilterValue(''); void loadRowsOnly() }} type="button">清除</button>
+        </section>
+      )}
+
+      <section className="qtGridShell">
+        {loading ? (
+          <div className="qtGridState">正在加载数据表...</div>
+        ) : table ? (
+          <div className="qtGridScroller">
+            <table className="qtGrid">
+              <thead>
+                <tr>
+                  <th className="qtSelectCol">
+                    <input
+                      checked={allSelected}
+                      type="checkbox"
+                      onChange={() => setSelectedRows(allSelected ? new Set() : new Set(displayRows.map((row) => row.id)))}
+                    />
+                  </th>
+                  <th className="qtRowNumber">#</th>
+                  {columns.map((column) => {
+                    const key = columnKey(column)
+                    const pinned = table.metadata.pinnedColumns?.includes(key)
+                    return (
+                      <th className={pinned ? 'pinned' : ''} key={key} style={{ width: columnWidths[key] || 180, minWidth: columnWidths[key] || 180 }}>
+                        <div className="qtColumnHeader">
+                          <button className="qtColumnTitle" onClick={() => { setSortColumn(key); setSortDirection((value) => (value === 'asc' ? 'desc' : 'asc')) }} type="button">
+                            <span>{column.name}</span>
+                            {column.required ? <b className="qtColumnRequired" title="此列为必填项">*</b> : null}
+                            <small>{columnTypeLabel(column.type)}</small>
+                          </button>
+                          <button
+                            className="qtColumnMenuButton"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setColumnMenu((value) => (value === key ? null : key))
+                            }}
+                            title="列操作"
+                            type="button"
+                          >
+                            <MoreHorizontal size={14} />
+                          </button>
+                          <span className="qtResizeHandle" onMouseDown={(event) => startResize(event, key)} />
+                          {columnMenu === key && (
+                            <div className="qtColumnMenu" onClick={(event) => event.stopPropagation()}>
+                              {renamingColumn?.id === key ? (
+                                <form className="qtRenameColumnForm" onSubmit={(event) => { event.preventDefault(); const nextName = renamingColumn.name.trim(); if (nextName && nextName !== column.name) void handleUpdateColumn(column, { name: nextName }); else setRenamingColumn(null) }}>
+                                  <input autoFocus value={renamingColumn.name} onChange={(event) => setRenamingColumn({ id: key, name: event.target.value })} />
+                                  <button disabled={!renamingColumn.name.trim() || busy} type="submit">保存</button>
+                                </form>
+                              ) : <button onClick={() => setRenamingColumn({ id: key, name: column.name })} type="button">重命名</button>}
+                              <button onClick={() => void handleTogglePin(column)} type="button">{pinned ? <PinOff size={14} /> : <Pin size={14} />} {pinned ? '取消固定' : '固定列'}</button>
+                              <button onClick={() => void handleMoveColumn(column, -1)} type="button">左移</button>
+                              <button onClick={() => void handleMoveColumn(column, 1)} type="button">右移</button>
+                              <select value={column.type} onChange={(event) => void handleUpdateColumn(column, { type: event.target.value as TableColumnType })}>
+                                {columnTypes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                              </select>
+                              <label onClick={(event) => event.stopPropagation()}>
+                                <input
+                                  checked={!!column.required}
+                                  type="checkbox"
+                                  onChange={(event) => void handleToggleColumnFlag(column, 'required', event.target.checked)}
+                                />
+                                必填
+                              </label>
+                              <label onClick={(event) => event.stopPropagation()}>
+                                <input
+                                  checked={!!column.unique}
+                                  type="checkbox"
+                                  onChange={(event) => void handleToggleColumnFlag(column, 'unique', event.target.checked)}
+                                />
+                                唯一
+                              </label>
+                              <button className="danger" onClick={() => void handleDeleteColumn(column)} type="button"><Trash2 size={14} /> 删除列</button>
+                            </div>
+                          )}
+                        </div>
+                      </th>
+                    )
+                  })}
+                  <th className="qtTrailingCol" />
+                </tr>
+              </thead>
+              <tbody>
+                {displayRows.map((row, index) => (
+                  <tr key={row.id}>
+                    <td className="qtSelectCol">
+                      <input checked={selectedRows.has(row.id)} type="checkbox" onChange={() => toggleRow(row.id)} />
+                    </td>
+                    <td className="qtRowNumber">
+                      <button onClick={() => openRowDrawer(row)} type="button">{index + 1}</button>
+                    </td>
+                    {columns.map((column) => {
+                      const key = columnKey(column)
+                      return (
+                        <td key={key} style={{ width: columnWidths[key] || 180, minWidth: columnWidths[key] || 180 }}>
+                          <CellEditor
+                            column={column}
+                            focusRequested={focusCell?.rowId === row.id && focusCell.columnId === key}
+                            onFocused={() => setFocusCell(null)}
+                            row={row}
+                            tableId={table.id}
+                            onSaved={handleSavedRow}
+                          />
+                        </td>
+                      )
+                    })}
+                    <td className="qtTrailingCol">
+                      <button className="qtIconButton" onClick={() => openRowDrawer(row)} title="打开行详情" type="button">
+                        <PanelRightOpen size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className="qtSelectCol" />
+                  <td className="qtRowNumber" />
+                  <td colSpan={Math.max(1, columns.length + 1)}>
+                    <button className="qtAddRowButton" disabled={busy} onClick={() => void handleAddRow()} type="button">
+                      <Plus size={15} /> 添加行
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            {!displayRows.length && <div className="qtGridState floating">暂无匹配行。</div>}
+          </div>
+        ) : (
+          <div className="qtGridState">数据表不存在或已被删除。</div>
+        )}
+      </section>
+
+      {selectedRows.size > 0 && table && (
+        <div className="qtActionBar">
+          <span><CheckSquare size={15} /> 已选择 {selectedRows.size} 行</span>
+          <button onClick={() => void handleDuplicateRows([...selectedRows])} type="button">复制</button>
+          <button className="danger" onClick={() => void handleDeleteRows([...selectedRows])} type="button">删除</button>
+          <button onClick={() => setSelectedRows(new Set())} type="button">取消选择</button>
+        </div>
+      )}
+
+      {activeRow && table && (
+        <aside className="qtRowDrawer">
+          <header>
+            <strong>行详情</strong>
+            <button
+              className="qtIconButton"
+              onClick={() => {
+                setActiveRow(null)
+                setRowDrawerError('')
+              }}
+              title="关闭"
+              type="button"
+            >
+              <X size={15} />
+            </button>
+          </header>
+          {rowDrawerError ? <div className="qtRowDrawerError" role="alert">{rowDrawerError}</div> : null}
+          <div className="qtRowFields">
+            {columns.map((column) => {
+              const key = columnKey(column)
+              const missingRequiredValue = !!column.required && isEmptyValue(activeRow.data[key])
+              return (
+                <label key={key}>
+                  <span>
+                    {column.name}
+                    {column.required ? <b aria-label="必填">*</b> : null}
+                  </span>
+                  <textarea
+                    aria-invalid={missingRequiredValue}
+                    className={missingRequiredValue ? 'requiredMissing' : undefined}
+                    placeholder={column.required ? '请输入必填内容' : undefined}
+                    value={valueToText(activeRow.data[key])}
+                    onChange={(event) => {
+                      const value = parseValue(event.target.value, column.type)
+                      setActiveRow({ ...activeRow, data: { ...activeRow.data, [key]: value } })
+                      if (!isEmptyValue(value)) setRowDrawerError('')
+                    }}
+                    onBlur={() => void handleDrawerCellSave(column)}
+                  />
+                </label>
+              )
+            })}
+          </div>
+          <footer>
+            <button className="qtButton" onClick={() => void handleDuplicateRows([activeRow.id])} type="button">复制行</button>
+            <button className="qtButton danger" onClick={() => void handleDeleteRows([activeRow.id]).then(() => setActiveRow(null))} type="button">删除行</button>
+          </footer>
+        </aside>
+      )}
+    </main>
+  )
+}

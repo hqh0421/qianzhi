@@ -967,6 +967,41 @@ BEGIN
     END LOOP;
 END $$;
 
+-- 数据表草稿行与资源归属：兼容由初始化 SQL 启动的旧环境。
+CREATE TABLE IF NOT EXISTS data_tables (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    schema JSONB NOT NULL DEFAULT '{"columns": []}'::jsonb,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    row_count INTEGER NOT NULL DEFAULT 0,
+    max_rows INTEGER NOT NULL DEFAULT 100000,
+    created_by VARCHAR(64),
+    resource_scope VARCHAR(16) NOT NULL DEFAULT 'team',
+    archived_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS data_table_rows (
+    id VARCHAR(64) PRIMARY KEY,
+    table_id VARCHAR(64) NOT NULL REFERENCES data_tables(id) ON DELETE CASCADE,
+    workspace_id VARCHAR(36) NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    position INTEGER NOT NULL DEFAULT 0,
+    order_key VARCHAR(64) NOT NULL DEFAULT '',
+    is_draft BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_data_tables_workspace_archived ON data_tables(workspace_id, archived_at);
+CREATE INDEX IF NOT EXISTS ix_data_table_rows_workspace_table ON data_table_rows(workspace_id, table_id);
+ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS created_by VARCHAR(64);
+ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS resource_scope VARCHAR(16) NOT NULL DEFAULT 'team';
+ALTER TABLE workspace_files ADD COLUMN IF NOT EXISTS resource_scope VARCHAR(16) NOT NULL DEFAULT 'team';
+ALTER TABLE data_tables ADD COLUMN IF NOT EXISTS resource_scope VARCHAR(16) NOT NULL DEFAULT 'team';
+ALTER TABLE data_table_rows ADD COLUMN IF NOT EXISTS is_draft BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- =============================================
 -- 完成
 -- =============================================

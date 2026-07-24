@@ -41,6 +41,7 @@ class WorkspaceFile(TimestampMixin, Base):
     md5: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
     meta: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resource_scope: Mapped[str] = mapped_column(String(16), default="team")
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, default=None
     )

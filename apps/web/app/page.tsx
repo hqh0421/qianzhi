@@ -1225,7 +1225,7 @@ export default function HomePage() {
 
         <div className="sidebarGroup">
           <span>资源</span>
-          <button title="数据表" type="button"><Table2 size={17} /><span>数据表</span></button>
+          <Link href="/tables" title="数据表"><Table2 size={17} /><span>数据表</span></Link>
           <Link href="/files" title="文件库"><Files size={17} /><span>文件库</span></Link>
           <Link href="/knowledge" title="知识库"><Database size={17} /><span>知识库</span></Link>
           <Link href="/integrations" title="集成插件"><Wrench size={17} /><span>集成插件</span></Link>

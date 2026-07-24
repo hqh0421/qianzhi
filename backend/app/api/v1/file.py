@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -162,11 +163,13 @@ class FileCreateBody(BaseModel):
     content: str
     mime_type: str = "text/plain"
     folder_id: str | None = None
+    resource_scope: Literal["team", "personal"] = "team"
 
 
 class FolderCreateBody(BaseModel):
     name: str
     folder_id: str | None = None
+    resource_scope: Literal["team", "personal"] = "team"
 
 
 @router.post(
@@ -360,18 +363,23 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
     "/workspace/{file_id}",
     dependencies=[Depends(require_workspace_capability("file.delete")), Depends(require_csrf_token)],
 )
-async def workspace_delete_file(file_id: str):
+async def workspace_delete_file(file_id: str, context=Depends(current_workspace_context)):
     """永久删除文件（DB + MinIO）。"""
     try:
         async with session_factory.create_session() as session:
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+            record = await svc.get_file(file_id, context.workspace_id)
+            if not record:
                 raise ValueError("文件不存在")
-            await svc.permanent_delete_file(file_id, DEFAULT_WORKSPACE_ID())
+            if record.resource_scope == "team" and context.role not in {"owner", "admin"}:
+                raise HTTPException(status_code=403, detail="团队共享文件仅工作区管理员或所有者可以删除")
+            await svc.permanent_delete_file(file_id, context.workspace_id)
             await session.commit()
             return {"success": True}
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -383,7 +391,7 @@ async def workspace_delete_file(file_id: str):
     "/workspace/create",
     dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
 )
-async def workspace_create_file(body: FileCreateBody):
+async def workspace_create_file(body: FileCreateBody, context=Depends(current_workspace_context)):
     """创建新文件（文本内容）。"""
     try:
         async with session_factory.create_session() as session:
@@ -396,6 +404,8 @@ async def workspace_create_file(body: FileCreateBody):
                 content=body.content.encode("utf-8"),
                 mime_type=body.mime_type,
                 folder_id=body.folder_id,
+                created_by=context.user.id if context.user else None,
+                resource_scope=body.resource_scope,
             )
             await session.commit()
             return result
@@ -408,7 +418,7 @@ async def workspace_create_file(body: FileCreateBody):
     "/workspace/folder",
     dependencies=[Depends(require_workspace_capability("file.write")), Depends(require_csrf_token)],
 )
-async def workspace_create_folder(body: FolderCreateBody):
+async def workspace_create_folder(body: FolderCreateBody, context=Depends(current_workspace_context)):
     """创建文件夹。"""
     try:
         async with session_factory.create_session() as session:
@@ -419,6 +429,8 @@ async def workspace_create_folder(body: FolderCreateBody):
                 workspace_id=DEFAULT_WORKSPACE_ID(),
                 name=body.name,
                 parent_id=body.folder_id,
+                created_by=context.user.id if context.user else None,
+                resource_scope=body.resource_scope,
             )
             await session.commit()
             return result

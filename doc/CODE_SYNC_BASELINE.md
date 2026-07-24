@@ -182,3 +182,13 @@ FastAPI
 | `doc/reference/` | 明确标记为研究快照，不再作为千智实现事实来源 |
 
 图片 `doc/logo-preview.png` 不承载架构或进度事实，本轮无需修改。
+# 2026-07-24 数据表同步基线更新
+
+- 当前代码已新增工作区级数据表模型、迁移、服务、API、前端 `/tables` 页面、资源选择接入、Agent `table` 工具和工作流 Table 节点。
+- 旧基线中“没有数据表系统模型 / 数据表系统尚未实现”的描述已过期；新的事实是“首版已接入，生产级高级能力仍待增强”。
+## 2026-07-24 数据表 Sim 对齐基线
+
+- 前端表格入口改为两级结构：`/tables` 资源列表页、`/tables/[tableId]` 详情工作台页。
+- 详情工作台对齐 Sim 的核心表格体验：筛选、排序、查找、内联单元格编辑、列菜单、列宽拖拽、列顺序、固定列、行详情抽屉、批量选择操作条、CSV 导入导出。
+- 后端新增当前表 CSV 追加导入接口 `POST /api/v1/tables/{table_id}/import-csv`，自动补齐 CSV 新列并写审计日志。
+- 本轮验证：`python -m compileall app`、`.venv\Scripts\python.exe -m alembic check`、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。

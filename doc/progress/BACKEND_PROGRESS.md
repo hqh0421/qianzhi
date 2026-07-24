@@ -1162,3 +1162,34 @@
 先把“运行一次工作流 -> 后端落库 -> 前端读取历史记录”重新闭环跑通，再继续推进 P0 节点真实执行和高可用队列化。
 
 ---
+# 2026-07-24 数据表后端首版
+
+- 新增 `data_tables`、`data_table_rows` 模型与迁移，按 workspace 隔离，支持表 schema、metadata、行数据 JSONB、软删除和行数统计。
+- 新增 `/api/v1/tables` 系列接口：表 CRUD、列增改删、行查询/插入/批量插入/upsert/更新/批量更新/删除/按过滤删除、CSV 导入导出。
+- 新增 `DataTableService`，实现 Sim 风格 filter/sort、列类型规范化、CSV 类型推断和安全导出；新增 `table.read/write/delete/import/export` 工作区 capability。
+- 工作流节点目录新增 `table` 节点，运行时注册 `TableNodeHandler`；Super Agent 默认白名单新增 `table` 工具，可在对话中读取、查询和写入工作区数据表。
+- `BP-23 数据表系统` 状态调整为“部分完成”：V1 首版可用，后续继续增强数据库下推过滤、唯一约束、公式列、触发器和大表分页性能。
+### 2026-07-24 数据表 Sim 对齐补强
+- 新增 `POST /api/v1/tables/{table_id}/import-csv`，支持在当前数据表中追加 CSV；CSV 新增字段会自动补列，旧行自动补空值，追加过程沿用表最大行数限制和列类型归一化。
+- 数据表导入追加动作已写入审计日志 `data_table.csv_appended`，记录文件名和插入行数，方便运行记录与操作追踪。
+- 验证：`python -m compileall app` 通过，`.venv\Scripts\python.exe -m alembic check` 通过，`git diff --check` 通过。
+### 2026-07-24 数据表草稿与资源归属
+
+- `data_table_rows` 增加 `is_draft`，支持必填列场景下先插入可编辑草稿、填写完成后自动提交校验。
+- `data_tables`、`knowledge_bases`、`workspace_files` 补充资源归属字段；知识库补充创建者字段，创建 API 由当前工作区用户写入。
+- 新增 Alembic `20260724_0020`，并同步 `backend/sql/legacy_init.sql` 和 Docker 初始化 SQL。
+### 2026-07-24 数据表正式记录必填校验
+
+- 草稿行补齐必填字段后自动转为正式记录；正式记录后续更新若清空必填字段，接口返回 `400 Column <name> is required`。
+### 2026-07-24 团队共享文件删除权限
+
+- `DELETE /files/workspace/{file_id}` 增加资源级角色校验：团队共享文件仅 `owner` / `admin` 可删除，普通编辑者即使具备通用文件删除能力也会收到 403。
+- 修复权限异常被通用异常处理转换成 500 的问题，并将文件/文件夹归属入参限制为 `team | personal`。
+
+### 2026-07-24 数据表必填约束二次校验
+
+- 单行更新会对本次写入的必填字段立即校验，草稿补齐后自动转为正式记录；正式记录不能再次清空任一必填字段。
+- 批量更新会基于每一行合并后的完整数据校验必填约束，避免批量接口绕过单元格规则。
+- 普通新增与批量新增将纯空格字符串视为空值；只有显式草稿写入允许暂存未完成记录。
+- 初始化 SQL 已同步 `data_tables`、`data_table_rows.is_draft` 与资源归属字段，Alembic 迁移为 `20260724_0019`、`20260724_0020`。
+- 新增必填约束和团队文件删除权限定向回归测试 7 项；后端完整测试结果为 69 项通过、1 项跳过。

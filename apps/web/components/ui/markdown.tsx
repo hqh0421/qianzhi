@@ -10,6 +10,14 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import type { Plugin } from 'unified'
 
+function normalizeStreamContent(content: string) {
+  return content
+    .split(/(```[\s\S]*?```)/g)
+    .map((part, index) => (index % 2 ? part : part.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')))
+    .join('')
+    .trim()
+}
+
 export function MarkdownRenderer({ content, remarkPlugins = [] }: { content: string; remarkPlugins?: Plugin[] }) {
   return (
     <div className="markdown-body">
@@ -17,7 +25,7 @@ export function MarkdownRenderer({ content, remarkPlugins = [] }: { content: str
         remarkPlugins={[remarkGfm, ...remarkPlugins]}
         rehypePlugins={[rehypeHighlight]}
       >
-        {content}
+        {normalizeStreamContent(content)}
       </Markdown>
     </div>
   )

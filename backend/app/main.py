@@ -16,6 +16,7 @@ from app.api.v1 import (
     agent_registry,
     agent_session,
     conversation,
+    data_table,
     file,
     identity,
     knowledge,
@@ -158,6 +159,7 @@ app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Wo
 app.include_router(workflow_generate_stream.router, prefix="/api/v1/workflows", tags=["Workflow Generate Stream"])
 app.include_router(knowledge.router, prefix="/api/v1/knowledge-bases", tags=["Knowledge"])
 app.include_router(file.router, prefix="/api/v1/files", tags=["Files"])
+app.include_router(data_table.router, prefix="/api/v1/tables", tags=["Data Tables"])
 
 
 @app.get("/health")

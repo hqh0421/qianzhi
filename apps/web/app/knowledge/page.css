@@ -123,6 +123,10 @@
   box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
 }
 
+.kbSearchRow { display: flex; gap: 10px; margin-bottom: 20px; }
+.kbSearchRow .kbSearch { flex: 1; margin-bottom: 0; }
+.kbScopeSelect { min-width: 116px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: #334155; font: inherit; font-size: 13px; font-weight: 600; padding: 0 10px; }
+
 .kbEmpty {
   text-align: center;
   padding: 64px 20px;
@@ -220,6 +224,8 @@
   font-size: 11px;
   color: #9ca3af;
 }
+
+.kbCreatorMark { color: #64748b; }
 
 .kbCardDesc {
   font-size: 13px;
@@ -432,6 +438,14 @@
   border-color: #4f46e5;
   box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
 }
+
+.wizardRadioGroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wizardRadioGroup label { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; cursor: pointer; transition: border-color .15s, background .15s; }
+.wizardRadioGroup label.active { border-color: #818cf8; background: #f5f7ff; }
+.wizardRadioGroup input { grid-row: span 2; width: 16px; height: 16px; margin: 2px 0 0; accent-color: #4f46e5; }
+.wizardRadioGroup span { color: #1e293b; font-size: 13px; font-weight: 650; }
+.wizardRadioGroup small { margin-top: 3px; color: #64748b; font-size: 12px; line-height: 1.45; }
+@media (max-width: 560px) { .wizardRadioGroup { grid-template-columns: 1fr; } }
 
 .wizardSectionTitle {
   font-size: 13px;

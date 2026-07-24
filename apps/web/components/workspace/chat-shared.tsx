@@ -19,6 +19,7 @@ import {
   Loader2,
   Pencil,
   Sparkles,
+  Table2,
   Workflow,
   Wrench,
   X,
@@ -128,12 +129,14 @@ function getMessageActivities(message: Message): GenerationActivity[] {
 function citationLabel(type?: string) {
   if (type === 'web') return '网页'
   if (type === 'knowledgebase') return '知识库'
+  if (type === 'table') return '数据表'
   if (type === 'file') return '文件'
   return '来源'
 }
 
 function citationIcon(type?: string) {
   if (type === 'knowledgebase') return BookOpen
+  if (type === 'table') return Table2
   if (type === 'file') return FileText
   return Link
 }
@@ -410,7 +413,7 @@ export function LiveGenerationMessage({
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded)
   const latestActivity = activities[activities.length - 1]
-  const currentLabel = latestActivity?.title || 'Thinking'
+  const currentLabel = latestActivity?.title || '正在思考'
   const currentDetail = latestActivity?.detail || '正在启动 Agent...'
   const visibleActivities = activities.slice(-8)
 
@@ -433,7 +436,7 @@ export function LiveGenerationMessage({
           </div>
           <div className="thinkingCopy">
             <div className="thinkingTitle">
-              <span>Thinking</span>
+              <span>正在生成</span>
               <Loader2 className="spin" size={12} />
               {hasSteps && (
                 <span className="thinkingEventCount">

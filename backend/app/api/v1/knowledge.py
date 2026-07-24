@@ -97,6 +97,8 @@ def _kb_to_response(kb, document_count: int = 0) -> KnowledgeBaseResponse:
         retrieval_config=kb.retrieval_config or {},
         enabled=kb.enabled,
         document_count=document_count,
+        created_by=kb.created_by,
+        resource_scope=kb.resource_scope or "team",
         created_at=_format_datetime(kb.created_at),
         updated_at=_format_datetime(kb.updated_at),
     )
@@ -144,7 +146,7 @@ async def create_knowledge_base(
     context: WorkspaceContext = Depends(current_workspace_context),
 ):
     try:
-        kb = await service.create_kb(DEFAULT_WORKSPACE_ID(), req)
+        kb = await service.create_kb(DEFAULT_WORKSPACE_ID(), req, created_by=context.user.id if context.user else None)
         await _append_resource_audit(
             context,
             action="knowledge_base.created",

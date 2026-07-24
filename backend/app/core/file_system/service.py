@@ -57,6 +57,7 @@ class FileService:
         mime_type: str = "application/octet-stream",
         folder_id: str | None = None,
         created_by: str | None = None,
+        resource_scope: str = "team",
         context: str = "workspace",
         metadata: dict | None = None,
         file: "UploadFile | None" = None,
@@ -106,6 +107,7 @@ class FileService:
             size=len(file_content),
             folder_id=folder_id,
             created_by=created_by,
+            resource_scope=resource_scope if resource_scope in {"team", "personal"} else "team",
             context=context,
             meta=metadata or {},
         )
@@ -189,6 +191,8 @@ class FileService:
                 created_at=r.created_at,
                 updated_at=r.updated_at,
                 metadata=r.meta or {},
+                created_by=r.created_by,
+                resource_scope=r.resource_scope or "team",
             )
             for r in records
         ]
@@ -304,6 +308,8 @@ class FileService:
         workspace_id: str,
         name: str,
         parent_id: str | None = None,
+        created_by: str | None = None,
+        resource_scope: str = "team",
     ) -> WorkspaceFile:
         """创建文件夹。
 
@@ -319,6 +325,8 @@ class FileService:
             mime_type="folder",
             size=0,
             folder_id=parent_id,
+            created_by=created_by,
+            resource_scope=resource_scope if resource_scope in {"team", "personal"} else "team",
         )
         self._session.add(record)
         await self._session.flush()
@@ -333,6 +341,8 @@ class FileService:
         content: bytes,
         mime_type: str = "text/plain",
         folder_id: str | None = None,
+        created_by: str | None = None,
+        resource_scope: str = "team",
     ) -> dict:
         """创建新文件（文本内容），写入存储并创建 DB 记录。"""
         file_id = f"file_{uuid.uuid4().hex[:12]}"
@@ -354,6 +364,8 @@ class FileService:
             mime_type=mime_type,
             size=len(content),
             folder_id=folder_id,
+            created_by=created_by,
+            resource_scope=resource_scope if resource_scope in {"team", "personal"} else "team",
         )
         self._session.add(record)
         await self._session.flush()

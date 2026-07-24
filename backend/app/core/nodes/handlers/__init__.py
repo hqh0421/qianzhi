@@ -10,6 +10,7 @@ from app.core.nodes.handlers._end import EndNodeHandler
 from app.core.nodes.handlers._llm import LlmNodeHandler
 from app.core.nodes.handlers._code import CodeNodeHandler
 from app.core.nodes.handlers._template import TemplateNodeHandler
+from app.core.nodes.handlers._table import TableNodeHandler
 from app.core.nodes.handlers._api import ApiNodeHandler
 from app.core.nodes.handlers._tool import ToolNodeHandler
 from app.core.nodes.handlers._condition import ConditionNodeHandler
@@ -43,6 +44,7 @@ __all__ = [
     "StartNodeHandler", "WebhookNodeHandler",
     "PatchedStartNodeHandler", "PatchedWebhookNodeHandler",
     "AgentNodeHandler", "EndNodeHandler",
+    "TableNodeHandler",
     "LlmNodeHandler", "CodeNodeHandler", "TemplateNodeHandler",
     "ApiNodeHandler", "ConditionNodeHandler",
     "LoopNodeHandler", "IterationNodeHandler",

@@ -31,6 +31,7 @@ from app.core.nodes.handlers import (
     RouterNodeHandler,
     SearchNodeHandler,
     SubflowNodeHandler,
+    TableNodeHandler,
     TemplateNodeHandler,
     TranslateNodeHandler,
     ToolNodeHandler,
@@ -107,6 +108,7 @@ def create_default_node_registry() -> NodeRegistry:
         WeatherNodeHandler(),
         FileParserNodeHandler(),
         FileNodeHandler(),
+        TableNodeHandler(),
     ]
     for handler in handlers:
         registry.register(handler)

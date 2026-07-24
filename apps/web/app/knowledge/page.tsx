@@ -25,12 +25,15 @@ interface KnowledgeBase {
   created_at: string
   enabled: boolean
   indexing_technique: string
+  created_by?: string | null
+  resource_scope?: 'team' | 'personal'
 }
 
 export default function KnowledgePage() {
   const [kbs, setKbs] = useState<KnowledgeBase[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'team' | 'personal'>('all')
   const [showWizard, setShowWizard] = useState(false)
 
   useEffect(() => { loadKbs() }, [])
@@ -53,8 +56,8 @@ export default function KnowledgePage() {
   }
 
   const filtered = kbs.filter(kb =>
-    kb.name.toLowerCase().includes(search.toLowerCase()) ||
-    (kb.description || '').toLowerCase().includes(search.toLowerCase())
+    (scopeFilter === 'all' || (kb.resource_scope || 'team') === scopeFilter) &&
+    (kb.name.toLowerCase().includes(search.toLowerCase()) || (kb.description || '').toLowerCase().includes(search.toLowerCase()))
   )
 
   if (showWizard) {
@@ -83,10 +86,7 @@ export default function KnowledgePage() {
           </button>
         </div>
 
-        <div className="kbSearch">
-          <Search className="kbSearchIcon" size={16} />
-          <input type="text" placeholder="搜索知识库..." value={search} onChange={e => setSearch(e.target.value)} />
-        </div>
+        <div className="kbSearchRow"><div className="kbSearch"><Search className="kbSearchIcon" size={16} /><input type="text" placeholder="搜索知识库..." value={search} onChange={e => setSearch(e.target.value)} /></div><select className="kbScopeSelect" value={scopeFilter} onChange={event => setScopeFilter(event.target.value as typeof scopeFilter)}><option value="all">全部归属</option><option value="team">团队共享</option><option value="personal">个人</option></select></div>
 
         {loading ? (
           <div className="kbLoader"><div className="kbSpinner" /></div>
@@ -124,6 +124,7 @@ export default function KnowledgePage() {
                   </span>
                   <span>{kb.indexing_technique === 'high_quality' ? '高质量' : '经济'}索引</span>
                   <span>{formatDate(kb.created_at)}</span>
+                  <span className="kbCreatorMark">{kb.resource_scope === 'personal' ? '个人' : '团队'} · {kb.created_by || '我'}</span>
                 </div>
               </Link>
             ))}

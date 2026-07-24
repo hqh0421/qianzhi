@@ -5,7 +5,7 @@
 }
 
 .filesShell {
-  max-width: 1100px;
+  max-width: 1440px;
   margin: 0 auto;
   padding: 32px 28px;
 }
@@ -215,7 +215,7 @@
 
 .filesControls {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) 150px 140px auto;
+  grid-template-columns: minmax(260px, 1fr) 140px 140px 140px auto;
   gap: 10px;
 }
 
@@ -435,6 +435,32 @@
   background: rgba(15, 23, 42, 0.38);
 }
 
+.filesCreateOverlay { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(15, 23, 42, .38); }
+.filesCreateModal { width: min(100%, 470px); border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; box-shadow: 0 24px 64px rgba(15, 23, 42, .22); padding: 22px; }
+.filesCreateHeader { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.filesCreateHeader h2 { margin: 0; color: #172033; font-size: 18px; }
+.filesCreateHeader p { margin: 6px 0 0; color: #64748b; font-size: 13px; }
+.filesCreateHeader button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: #64748b; cursor: pointer; }
+.filesCreateHeader button:hover { background: #f1f5f9; color: #172033; }
+.filesCreateField { display: grid; gap: 7px; color: #334155; font-size: 13px; font-weight: 650; }
+.filesCreateField input { width: 100%; box-sizing: border-box; border: 1px solid #dbe2ea; border-radius: 8px; outline: 0; padding: 10px 11px; color: #172033; font: inherit; font-weight: 400; }
+.filesCreateField input:focus { border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.filesCreateScope { display: grid; gap: 8px; margin: 18px 0 0; border: 0; padding: 0; }
+.filesCreateScope legend { margin-bottom: 3px; color: #334155; font-size: 13px; font-weight: 650; }
+.filesCreateScope label { display: grid; grid-template-columns: 16px 1fr; column-gap: 9px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; cursor: pointer; }
+.filesCreateScope label.active { border-color: #818cf8; background: #f5f7ff; }
+.filesCreateScope input { grid-row: span 2; margin-top: 2px; accent-color: #4f46e5; }
+.filesCreateScope span { color: #1e293b; font-size: 13px; font-weight: 650; }
+.filesCreateScope small { margin-top: 3px; color: #64748b; font-size: 12px; }
+.filesCreateActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.filesDeleteModal { display: grid; grid-template-columns: auto 1fr; width: min(100%, 420px); gap: 14px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; box-shadow: 0 24px 64px rgba(15, 23, 42, .22); padding: 22px; }
+.filesDeleteIcon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #fef2f2; color: #dc2626; }
+.filesDeleteModal h2 { margin: 1px 0 0; color: #172033; font-size: 17px; }
+.filesDeleteModal p { margin: 7px 0 0; color: #64748b; font-size: 13px; line-height: 1.6; }
+.filesDeleteModal .filesCreateActions { grid-column: 2; margin-top: 6px; }
+.filesDeleteButton { min-height: 32px; border: 1px solid #dc2626; border-radius: 8px; background: #dc2626; color: #fff; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; padding: 0 13px; }
+.filesDeleteButton:hover { background: #b91c1c; border-color: #b91c1c; }
+
 .filesEditorModal {
   display: flex;
   flex-direction: column;
@@ -557,5 +583,15 @@
 
   .filesCardActions {
     opacity: 1;
+  }
+}
+
+@media (min-width: 821px) and (max-width: 1080px) {
+  .filesControls {
+    grid-template-columns: minmax(220px, 1fr) repeat(2, 132px);
+  }
+
+  .filesSortButton {
+    width: 100%;
   }
 }
