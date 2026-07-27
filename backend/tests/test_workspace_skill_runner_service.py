@@ -15,6 +15,7 @@ from app.services.workspace_skill_runner_service import (
     WorkspaceSkillRunnerService,
     get_skill_execution_config,
 )
+from app.services.workspace_skill_service import WorkspaceSkillService
 
 
 class _FakeFileService:
@@ -182,3 +183,182 @@ async def test_artifact_registration_rolls_back_previously_created_files() -> No
         )
 
     assert file_service.deleted == [("file_1", "workspace-1")]
+
+
+@pytest.mark.asyncio
+async def test_builtin_skill_creator_can_create_and_install_in_one_tool_call(monkeypatch) -> None:
+    creator = _skill()
+    creator.name = "skill-creator"
+    creator.source_type = "builtin"
+    creator.trust_status = "verified"
+
+    repository = AsyncMock()
+    repository.get_by_name.return_value = creator
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRepository",
+        lambda session: repository,
+    )
+    run = AsyncMock(
+        return_value={
+            "status": "succeeded",
+            "artifacts": [{"fileId": "file-created", "name": "weekly-report.zip"}],
+        }
+    )
+    monkeypatch.setattr("app.services.workspace_skill_service.WorkspaceSkillRunnerService.run", run)
+    installed = WorkspaceSkill(
+        id="skill-created",
+        workspace_id="workspace-1",
+        name="weekly-report",
+        description="Weekly report",
+        source_type="generated",
+        trust_status="unverified",
+        enabled=True,
+    )
+    install = AsyncMock(return_value=installed)
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillService.install_generated_skill_artifact",
+        install,
+    )
+
+    tool = WorkspaceSkillService(AsyncMock()).build_run_tool("workspace-1", [creator])
+    assert tool is not None
+    result = await tool.executor(
+        {
+            "skill_name": "skill-creator",
+            "params": {"name": "weekly-report"},
+            "install_generated_skill": True,
+        },
+        AsyncMock(),
+    )
+
+    assert result.ok is True
+    assert result.summary == "Skill 已创建并安装到当前工作区: weekly-report"
+    assert result.data["installedSkill"] == {
+        "id": "skill-created",
+        "name": "weekly-report",
+        "version": None,
+        "enabled": True,
+        "sourceType": "generated",
+        "trustStatus": "unverified",
+        "availableFrom": "next_agent_request",
+    }
+    install.assert_awaited_once_with(workspace_id="workspace-1", file_id="file-created")
+
+
+@pytest.mark.asyncio
+async def test_builtin_skill_creator_installs_by_default(monkeypatch) -> None:
+    creator = _skill()
+    creator.name = "skill-creator"
+    creator.source_type = "builtin"
+    creator.trust_status = "verified"
+
+    repository = AsyncMock()
+    repository.get_by_name.return_value = creator
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRepository",
+        lambda session: repository,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRunnerService.run",
+        AsyncMock(
+            return_value={
+                "status": "succeeded",
+                "artifacts": [{"fileId": "file-created", "name": "weekly-report.zip"}],
+            }
+        ),
+    )
+    installed = WorkspaceSkill(
+        id="skill-created",
+        workspace_id="workspace-1",
+        name="weekly-report",
+        description="Weekly report",
+        source_type="generated",
+        trust_status="unverified",
+        enabled=True,
+    )
+    install = AsyncMock(return_value=installed)
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillService.install_generated_skill_artifact",
+        install,
+    )
+
+    tool = WorkspaceSkillService(AsyncMock()).build_run_tool("workspace-1", [creator])
+    assert tool is not None
+    result = await tool.executor(
+        {"skill_name": "skill-creator", "params": {"name": "weekly-report"}},
+        AsyncMock(),
+    )
+
+    assert result.ok is True
+    assert result.data["installedSkill"]["name"] == "weekly-report"
+    install.assert_awaited_once_with(workspace_id="workspace-1", file_id="file-created")
+
+
+@pytest.mark.asyncio
+async def test_builtin_skill_creator_can_export_without_installing(monkeypatch) -> None:
+    creator = _skill()
+    creator.name = "skill-creator"
+    creator.source_type = "builtin"
+    creator.trust_status = "verified"
+
+    repository = AsyncMock()
+    repository.get_by_name.return_value = creator
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRepository",
+        lambda session: repository,
+    )
+    run = AsyncMock(
+        return_value={
+            "status": "succeeded",
+            "artifacts": [{"fileId": "file-created", "name": "weekly-report.zip"}],
+        }
+    )
+    monkeypatch.setattr("app.services.workspace_skill_service.WorkspaceSkillRunnerService.run", run)
+    install = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillService.install_generated_skill_artifact",
+        install,
+    )
+
+    tool = WorkspaceSkillService(AsyncMock()).build_run_tool("workspace-1", [creator])
+    assert tool is not None
+    result = await tool.executor(
+        {
+            "skill_name": "skill-creator",
+            "params": {"name": "weekly-report"},
+            "install_generated_skill": False,
+        },
+        AsyncMock(),
+    )
+
+    assert result.ok is True
+    assert "installedSkill" not in result.data
+    install.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_auto_install_is_rejected_for_non_builtin_skill(monkeypatch) -> None:
+    user_skill = _skill()
+    repository = AsyncMock()
+    repository.get_by_name.return_value = user_skill
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRepository",
+        lambda session: repository,
+    )
+    run = AsyncMock()
+    monkeypatch.setattr("app.services.workspace_skill_service.WorkspaceSkillRunnerService.run", run)
+
+    tool = WorkspaceSkillService(AsyncMock()).build_run_tool("workspace-1", [user_skill])
+    assert tool is not None
+    result = await tool.executor(
+        {
+            "skill_name": user_skill.name,
+            "params": {},
+            "install_generated_skill": True,
+        },
+        AsyncMock(),
+    )
+
+    assert result.ok is False
+    assert result.summary == "自动安装仅支持系统内置 skill-creator"
+    run.assert_not_awaited()

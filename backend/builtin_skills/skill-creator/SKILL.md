@@ -262,8 +262,33 @@ skill-name/
 }
 ```
 
-返回生成的 ZIP 下载产物。不要自动安装；安装会改变工作区能力，必须作为独立的、
-用户明确授权的操作。
+成功生成 ZIP 后，默认由千智后端自动安装到当前工作区，不要要求用户补充“创建并安装”
+之类的提示词，也不要让用户下载后再到集成中心手动上传。正常创建时直接调用：
+
+```json
+{
+  "skill_name": "skill-creator",
+  "params": {
+    "...": "其余创建参数"
+  }
+}
+```
+
+千智后端会验证 ZIP 确实由系统内置 `skill-creator` 生成，再通过现有导入管线安装到当前
+工作区。安装后的 Skill 会在下一次 Agent 请求中自动进入发现列表；ZIP 同时保留为对话
+产物，用户仍可下载备份。
+
+只有当用户明确要求“仅生成安装包”“只导出 ZIP”“不要安装”时，才在调用参数顶层增加：
+
+```json
+{
+  "skill_name": "skill-creator",
+  "params": {
+    "...": "其余创建参数"
+  },
+  "install_generated_skill": false
+}
+```
 
 ### 步骤 6：实际试用并迭代
 
@@ -394,6 +419,16 @@ SVG 等文本文件；它不能通过 JSON 参数无损重建 PNG、字体、Off
 - `short_description`：可选；UI 简介。
 - `default_prompt`：可选；包含 `$skill-name` 的示例请求。
 - `execution`：可选；千智 Python 执行入口声明。
+
+`install_generated_skill` 不是 runner 的 `params` 字段，而是 `run_user_skill` 的顶层布尔
+参数。它只对系统内置且已验证的 `skill-creator` 生效：
+
+- 省略（默认）：生成 ZIP 后自动安装到当前工作区；
+- `true`：显式要求自动安装，效果与默认行为相同；
+- `false`：仅生成 ZIP，不安装；只在用户明确要求仅导出时使用。
+
+自动安装得到的 Skill 来源为 `generated`，信任状态仍为 `unverified`。这表示创建链路可信，
+但 Skill 内容和其中的用户脚本不会因此自动获得系统级信任。
 
 文件路径必须是相对 POSIX 路径，不允许绝对路径、反斜杠、`..`、重复路径或自行覆盖
 `SKILL.md`、`agents/openai.yaml`。生成器会限制文件数量、单文件大小和总大小。

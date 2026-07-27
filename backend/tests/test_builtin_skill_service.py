@@ -69,7 +69,7 @@ async def test_workspace_materialization_is_verified_scoped_and_idempotent() -> 
     row = await repository.get_by_name("workspace-a", "skill-creator")
     assert row is not None
     assert row.source_type == "builtin"
-    assert row.source_ref == "1.1.0"
+    assert row.source_ref == "1.3.0"
     assert row.trust_status == "verified"
     assert row.enabled is True
     assert row.package_object_key.startswith("workspace/workspace-a/skills/builtin_")
