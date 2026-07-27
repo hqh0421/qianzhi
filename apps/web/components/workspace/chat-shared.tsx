@@ -382,9 +382,15 @@ export function AttachedFilesList({
 export function BasicMessageBubble({
   message,
   onEdit,
+  liveGeneration,
 }: {
   message: Message
   onEdit?: (messageId: string) => void
+  liveGeneration?: {
+    steps: GenerationStep[]
+    activities: GenerationActivity[]
+    defaultExpanded?: boolean
+  }
 }) {
   const isUser = message.role === 'user'
   const citations = getMessageCitations(message)
@@ -400,6 +406,13 @@ export function BasicMessageBubble({
         </div>
       ) : (
         <div className="chatMessageAssistantText">
+          {liveGeneration ? (
+            <GenerationThinkingPanel
+              steps={liveGeneration.steps}
+              activities={liveGeneration.activities}
+              defaultExpanded={liveGeneration.defaultExpanded}
+            />
+          ) : null}
           <CompletedThinkingPanel activities={activities} />
           <MarkdownRenderer content={message.content} />
           <SkillArtifactPanel artifacts={skillArtifacts} />
@@ -491,6 +504,24 @@ export function LiveGenerationMessage({
   activities: GenerationActivity[]
   defaultExpanded?: boolean
 }) {
+  return (
+    <div className="messageBubble messageAssistant liveGenerationMessage">
+      <div className="messageAssistantText">
+        <GenerationThinkingPanel steps={steps} activities={activities} defaultExpanded={defaultExpanded} />
+      </div>
+    </div>
+  )
+}
+
+function GenerationThinkingPanel({
+  steps,
+  activities,
+  defaultExpanded = false,
+}: {
+  steps: GenerationStep[]
+  activities: GenerationActivity[]
+  defaultExpanded?: boolean
+}) {
   const [expanded, setExpanded] = useState(defaultExpanded)
   const latestActivity = activities[activities.length - 1]
   const currentLabel = latestActivity?.title || '正在思考'
@@ -502,8 +533,7 @@ export function LiveGenerationMessage({
   const hasSteps = steps.length > 0
 
   return (
-    <div className="messageBubble messageAssistant liveGenerationMessage">
-      <div className="messageAssistantText">
+    <div className="liveGenerationMessage">
         <div
           className="thinkingToggle"
           onClick={() => setExpanded((v) => !v)}
@@ -573,7 +603,6 @@ export function LiveGenerationMessage({
             <ActivityFeed activities={visibleActivities} />
           </div>
         )}
-      </div>
     </div>
   )
 }

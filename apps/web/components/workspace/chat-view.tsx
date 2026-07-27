@@ -94,6 +94,12 @@ export function ChatView({
   const generating = storeGenerating || isGenerating
 
   const hasMessages = orderedMessages.length > 0
+  const lastAssistantIndex = useMemo(() => {
+    for (let i = orderedMessages.length - 1; i >= 0; i -= 1) {
+      if (orderedMessages[i].role === 'assistant') return i
+    }
+    return -1
+  }, [orderedMessages])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -165,10 +171,19 @@ export function ChatView({
       {/* ── 消息列表（有消息时显示）── */}
       {hasMessages && (
         <div className="chatMessages">
-          {orderedMessages.map((msg) => (
-            <BasicMessageBubble key={msg.id} message={msg} onEdit={handleEditMessage} />
+          {orderedMessages.map((msg, index) => (
+            <BasicMessageBubble
+              key={msg.id}
+              message={msg}
+              onEdit={handleEditMessage}
+              liveGeneration={generating && index === lastAssistantIndex ? {
+                steps: generationSteps,
+                activities: generationActivities,
+                defaultExpanded: true,
+              } : undefined}
+            />
           ))}
-          {generating && (
+          {generating && lastAssistantIndex < 0 && (
             generationSteps.length > 0 || generationActivities.length > 0 ? (
               <LiveGenerationMessage
                 steps={generationSteps}
