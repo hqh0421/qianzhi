@@ -81,6 +81,8 @@ services:
         condition: service_started
       minio:
         condition: service_started
+      qianzhi-skill-runner:
+        condition: service_healthy
       searxng:
         condition: service_started
     volumes:
@@ -107,8 +109,14 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - SKILL_RUNNER_ENABLED=true
+      - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:-change-me-skill-runner}
       - OCR_SERVICE_URL=http://paddleocr:8000
       - TZ=Asia/Shanghai
+    networks:
+      - default
+      - skill_runner_internal
     restart: unless-stopped
 
   # Qianzhi code sandbox, powered by the open-source Dify sandbox runtime
@@ -137,6 +145,38 @@ services:
       - "18194:18194"
     restart: unless-stopped
 
+  # 工作区 Skill 脚本执行服务：不持有数据库或 MinIO 凭据，不映射宿主机端口。
+  qianzhi-skill-runner:
+    build:
+      context: ../backend/runtimes/skill_runner
+      dockerfile: Dockerfile
+    container_name: qianzhi-skill-runner
+    environment:
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:-change-me-skill-runner}
+      - SKILL_RUNNER_MAX_TIMEOUT_SECONDS=120
+      - SKILL_RUNNER_MAX_MEMORY_BYTES=536870912
+      - TZ=Asia/Shanghai
+    expose:
+      - "18295"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 768m
+    cpus: 1.0
+    networks:
+      - skill_runner_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18295/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
   # Celery Worker（开发模式：挂载源码 + 热重载）
   worker:
     image: python:3.12-slim
@@ -153,6 +193,8 @@ services:
         condition: service_started
       minio:
         condition: service_started
+      qianzhi-skill-runner:
+        condition: service_healthy
       searxng:
         condition: service_started
     volumes:
@@ -177,8 +219,14 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - SKILL_RUNNER_ENABLED=true
+      - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:-change-me-skill-runner}
       - OCR_SERVICE_URL=http://paddleocr:8000
       - TZ=Asia/Shanghai
+    networks:
+      - default
+      - skill_runner_internal
     restart: unless-stopped
 
   # PostgreSQL 数据库（带 pgvector 扩展）
@@ -200,6 +248,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    networks:
+      - default
+      - skill_runner_internal
     restart: unless-stopped
 
   # Redis 缓存 + Celery Broker
@@ -270,3 +321,7 @@ volumes:
   searxng_data:
   web_node_modules:
   backend_venv:
+
+networks:
+  skill_runner_internal:
+    internal: true

@@ -20,7 +20,7 @@ class WorkspaceCapabilityTests(unittest.TestCase):
         self.assertFalse(has_capability("admin", "workspace.member.remove"))
         self.assertFalse(has_capability("member", "file.delete"))
         self.assertFalse(has_capability("viewer", "file.write"))
-        self.assertFalse(has_capability("viewer", "model.read"))
+        self.assertTrue(has_capability("viewer", "model.read"))
         self.assertTrue(capabilities_for_role("viewer")["knowledge.read"])
         self.assertFalse(capabilities_for_role("viewer")["knowledge.edit"])
 

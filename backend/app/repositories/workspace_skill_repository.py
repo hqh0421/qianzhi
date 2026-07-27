@@ -57,6 +57,10 @@ class WorkspaceSkillRepository:
             row.content_hash = payload.get("content_hash", row.content_hash)
             row.package_manifest = payload.get("package_manifest", row.package_manifest)
             row.package_files = payload.get("package_files", row.package_files)
+            row.package_object_key = payload.get("package_object_key", row.package_object_key)
+            row.package_filename = payload.get("package_filename", row.package_filename)
+            row.package_size = payload.get("package_size", row.package_size)
+            row.package_mime_type = payload.get("package_mime_type", row.package_mime_type)
             row.trust_status = payload.get("trust_status", row.trust_status)
             row.enabled = payload.get("enabled", row.enabled)
         else:

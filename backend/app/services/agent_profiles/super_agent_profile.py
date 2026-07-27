@@ -30,6 +30,7 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "browser_use_extract",
     "browser_use_screenshot",
     "load_user_skill",
+    "run_user_skill",
     "search_tools",
     "load_tool_detail",
 )
@@ -58,7 +59,7 @@ def build_default_super_agent_system_prompt() -> str:
 4. 当任务涉及文件操作（读取、创建、修改、重命名、删除、移动、列表、补丁编辑）时，直接调用对应的文件工具。
 5. 当任务涉及数据表的查询、插入、更新、删除、批量处理或 schema 检查时，优先调用 `table` 工具；工作流内读写表格时使用 Table 节点。
 6. 当前默认直接拿到常用白名单工具，包括 `web_search` / `web_fetch`、常用文件工具、`table`，以及 `search_tools` / `load_tool_detail`。
-7. 如果需要 Skill、MCP、工作区动态工具或其他延迟加载工具（如 `load_user_skill` / `file_compress` / `file_decompress` / `file_manage_sharing` / `browser_use_*`），先调用 `search_tools` 查找，再用 `load_tool_detail` 加载目标工具 schema。
+7. 如果需要 Skill、MCP、工作区动态工具或其他延迟加载工具（如 `load_user_skill` / `run_user_skill` / `file_compress` / `file_decompress` / `file_manage_sharing` / `browser_use_*`），先调用 `search_tools` 查找，再用 `load_tool_detail` 加载目标工具 schema。纯指令 Skill 使用 `load_user_skill`，只有明确需要执行脚本并生成产物时才使用 `run_user_skill`。
 8. 实时信息检索优先使用 `web_search` 找候选来源，再对 1-3 个高质量 URL 调用 `web_fetch` 读取正文；不要只依赖搜索摘要回答重要事实问题。
 9. 不要默认给 `web_search` 固定 `max_results`；除非用户明确要求少量结果，否则让工具按查询类型自动召回、重排和控制返回规模。
 10. 涉及今天、最新、实时、价格、行情、新闻、政策、版本的问题，必须把时间作为高置信度因子：优先选择日期最新且来源可信的结果；如果最新结果不足，要明确说明时效限制，不要用旧数据冒充今日数据。

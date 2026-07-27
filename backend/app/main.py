@@ -55,10 +55,12 @@ async def lifespan(app: FastAPI):
     logger.info("Database schema managed by Alembic")
 
     storage_service = ObjectStorageService()
+    minio_ready = False
     for attempt in range(1, 4):
         try:
             await storage_service.ensure_bucket()
             logger.info("MinIO bucket ensured: %s", settings.minio_bucket)
+            minio_ready = True
             break
         except Exception as e:
             logger.warning("MinIO connect attempt %d/3 failed: %s", attempt, str(e)[:120])
@@ -68,6 +70,18 @@ async def lifespan(app: FastAPI):
                 await asyncio.sleep(2)
             else:
                 logger.error("MinIO not available after 3 attempts, file upload will fail")
+
+    if minio_ready:
+        try:
+            from app.services.workspace_skill_service import WorkspaceSkillService
+
+            async with session_factory.create_session() as session:
+                migrated = await WorkspaceSkillService(session).backfill_missing_packages()
+                await session.commit()
+            if migrated:
+                logger.info("Migrated legacy Skill packages to MinIO: count=%d", migrated)
+        except Exception:
+            logger.exception("Legacy Skill package migration to MinIO failed")
 
     # TODO: 初始化 Redis 连接
     yield

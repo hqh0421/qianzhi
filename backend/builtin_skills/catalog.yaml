@@ -1,0 +1,10 @@
+schemaVersion: 1
+skills:
+  - key: skill-creator
+    path: skill-creator
+    version: 1.1.0
+    enabledByDefault: true
+    execution:
+      runtime: python
+      entrypoint: scripts/main.py
+      timeoutSeconds: 30

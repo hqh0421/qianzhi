@@ -1,6 +1,10 @@
 -- =============================================
 -- Qianzhi (千智) 数据库初始化脚本
--- 用法: psql -U postgres -d qianzhi -f db/init.sql
+-- 用法: 
+-- 1. 在 Docker 容器中执行:
+--    docker exec -i qianzhi-db psql -U postgres -d qianzhi -f /docker-entrypoint-initdb.d/legacy_init.sql
+-- 2. 或在本地直接执行（需要有 psql）:
+--    psql -h localhost -p 15432 -U postgres -d qianzhi -f backend/sql/legacy_init.sql
 -- =============================================
 
 -- 统一数据库默认时区为北京时间。PostgreSQL TIMESTAMPTZ 内部仍保存绝对时间，

@@ -54,6 +54,8 @@ services:
         condition: service_started
       qianzhi-sandbox:
         condition: service_started
+      qianzhi-skill-runner:
+        condition: service_healthy
       searxng:
         condition: service_started
       paddleocr:
@@ -81,12 +83,18 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - SKILL_RUNNER_ENABLED=true
+      - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - TZ=Asia/Shanghai
     volumes:
       - ../../backend:/app
       - backend_venv:/app/.venv
     expose:
       - "8000"
+    networks:
+      - default
+      - skill_runner_internal
     restart: unless-stopped
 
   worker:
@@ -103,6 +111,8 @@ services:
         condition: service_started
       qianzhi-sandbox:
         condition: service_started
+      qianzhi-skill-runner:
+        condition: service_healthy
       searxng:
         condition: service_started
       paddleocr:
@@ -130,10 +140,16 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
+      - SKILL_RUNNER_ENABLED=true
+      - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - TZ=Asia/Shanghai
     volumes:
       - ../../backend:/app
       - backend_venv:/app/.venv
+    networks:
+      - default
+      - skill_runner_internal
     restart: unless-stopped
 
   qianzhi-sandbox:
@@ -179,6 +195,35 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    restart: unless-stopped
+
+  qianzhi-skill-runner:
+    image: qianzhi-skill-runner:v1
+    container_name: qianzhi-skill-runner
+    environment:
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
+      - SKILL_RUNNER_MAX_TIMEOUT_SECONDS=120
+      - SKILL_RUNNER_MAX_MEMORY_BYTES=536870912
+      - TZ=Asia/Shanghai
+    expose:
+      - "18295"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 768m
+    cpus: 1.0
+    networks:
+      - skill_runner_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18295/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
 
   redis:
@@ -246,3 +291,7 @@ volumes:
   minio_data:
   searxng_data:
   backend_venv:
+
+networks:
+  skill_runner_internal:
+    internal: true

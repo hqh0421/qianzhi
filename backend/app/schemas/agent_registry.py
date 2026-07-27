@@ -20,6 +20,10 @@ class WorkspaceSkillSchema(BaseSchema):
     version: str = ""
     content_hash: str = Field(default="", alias="contentHash")
     package_manifest: dict[str, Any] = Field(default_factory=dict, alias="packageManifest")
+    package_object_key: str = Field(default="", alias="packageObjectKey")
+    package_filename: str = Field(default="", alias="packageFilename")
+    package_size: int = Field(default=0, alias="packageSize")
+    package_mime_type: str = Field(default="application/zip", alias="packageMimeType")
     trust_status: str = Field(default="unverified", alias="trustStatus")
     enabled: bool = True
 

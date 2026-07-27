@@ -1,11 +1,37 @@
 # 千智项目进度总览
 
-更新时间：2026-07-24
+更新时间：2026-07-27
 
-- **MinIO 工作区隔离**：新文件、知识库原文件和临时对象统一写入 `workspace/{workspace_id}/{domain}/...`；跨工作区客户端 key 读取已拒绝，历史知识库对象保留数据库授权读取兼容。
+- **Skill 与 Runner**：完整包已按工作区存入 MinIO；首个系统内置 `skill-creator`
+  已加入仓库目录并在工作区首次使用时自动物化；超级智能体可通过
+  `load_user_skill` 加载指令，通过 `run_user_skill` 在独立 runner 执行声明式 Python
+  入口；产物注册为 `WorkspaceFile` 并在对话中提供鉴权下载。
+- **MinIO 工作区隔离**：新文件、知识库原文件、Skill 包和临时对象统一写入
+  `workspace/{workspace_id}/{domain}/...`；跨工作区客户端 key 读取已拒绝，历史知识库对象
+  保留数据库授权读取兼容。
 
 对应 PRD：V1 见 `doc/prd/v1/`，V2 见 `doc/prd/v2/`。
 当前阶段：主攻 V1 高完成度演示版，优先打通并打磨 Agent、工作流、知识库和文件的真实场景闭环，用于客户交流；完整稳定性和生产级治理进入 V2。
+
+## 2026-07-27 Skill Runner、产物下载与内置 Skill 规划
+
+- **执行链路**：带 `execution.runtime=python` 和合法入口的工作区 Skill 可由超级智能体
+  调用 `run_user_skill`；纯指令 Skill 继续使用 `load_user_skill`。
+- **独立运行时**：runner 已整理到 `backend/runtimes/skill_runner/`，拥有独立
+  Dockerfile、依赖、测试和镜像，并已接入开发版与 bundle Compose。
+- **产物闭环**：仅收集 `QIANZHI_SKILL_OUTPUT_DIR` 下的文件；后端复核路径、大小、
+  SHA-256 后注册为 `WorkspaceFile`，超级智能体消息显示可下载文件卡片，历史会话恢复后
+  仍可下载。
+- **当前吞吐**：每个 runner 实例使用全局锁串行执行一个任务；当前没有持久化队列、
+  取消、重试和 Skill Run 数据表。
+- **安全边界**：runner 是共享容器内的受限 Python 子进程，不是每次运行独立的强隔离
+  沙箱；只适用于受控或已审核 Skill。
+- **高优先级问题**：内置包已按 `verified` 物化，但 `run_user_skill` 尚未把
+  `verified` 作为普通上传可执行包的强制门禁；开放不可信脚本前仍须补齐审批和信任流。
+- **内置 Skill**：已实现仓库级目录、工作区幂等物化、`builtin + verified` 标记、
+  MinIO 隔离存储和系统包保护；`skill-creator` 可在 runner 中生成标准 ZIP，并由对话
+  文件卡片下载。Word、PDF、XLSX、PPTX 通用 Skill 仍待逐个适配。详见
+  [`BUILTIN_SKILLS_ARCHITECTURE.md`](../tech/BUILTIN_SKILLS_ARCHITECTURE.md)。
 
 ## 2026-07-24 模型配置运行前拦截
 - 设置页测试判定失败的模型不会再被继续启用或设为默认；工作流节点运行时也改为使用已解析模型配置中的真实模型标识，避免测试模型与实际调用模型不一致。
@@ -53,14 +79,18 @@
 - 支持 GitHub `blob/tree` 和直接 `SKILL.md`、ZIP、`.skill` URL 安装。
 - 标准 Agent Skill 包校验：zip-slip、文件数量、解压大小、UTF-8、YAML、入口和文本资源限制。
 - Skill 来源、版本、包内路径、SHA-256、资源清单和 `unverified` 信任状态持久化；支持从原来源同步。
-- `load_user_skill` 支持二次按需加载包内 UTF-8 文本资源；脚本和二进制不自动执行。
+- `load_user_skill` 支持二次按需加载包内 UTF-8 文本资源；带合法 `execution.runtime: python`
+  和入口声明的 Skill 可通过 `run_user_skill` 交给独立 `qianzhi-skill-runner` 执行。
+- Skill 完整包按工作区存储在 MinIO；执行产物由后端校验后注册为 `WorkspaceFile`，
+  可在通用超级智能体对话中通过工作区鉴权接口直接下载。
 - MCP 首选协议更新为 2025-06-18，补充分页 tools/list、output schema、annotations 与 structured content。
 - MCP 发现接口补齐工作区编辑权限；stdio 默认关闭；Skill/MCP 外部 URL 默认拒绝 HTTP、localhost 和私网。
 - PRD 已加入 OpenAI、Anthropic、SkillHub、Dify、LangGraph、Semantic Kernel 和 MCP 官方能力调研与路线图。
 
 ### 当前判断
 
-- Skill 已达到“开放生态安全安装 MVP”，不是完整 Skill Marketplace；缺搜索预览、签名扫描、版本回滚和脚本沙箱。
+- Skill 已达到“安装、存储、加载、受控 Python 执行 MVP”，不是完整 Skill Marketplace；
+  缺搜索预览、签名扫描、版本回滚、执行审批、运行审计和每次运行独立的强隔离沙箱。
 - MCP 已达到“标准协议的 Tool 子集”，不是完整 MCP Host；缺 Resources、Prompts、OAuth、审批和新客户端能力。
 - 集成中心整体仍为部分完成，后续重点是 Credential、权限清单、HITL、供应链治理和开发者发布体系。
 

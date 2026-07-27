@@ -1,4 +1,5 @@
-import { apiDelete, apiGet, apiPost } from '@/lib/api'
+import { ApiError, apiDelete, apiGet, apiPost, csrfHeaders } from '@/lib/api'
+import { publicApiUrl } from '@/lib/api-config'
 
 export interface WorkspaceSkill {
   id: string
@@ -13,6 +14,10 @@ export interface WorkspaceSkill {
   version: string
   contentHash: string
   packageManifest: Record<string, unknown>
+  packageObjectKey: string
+  packageFilename: string
+  packageSize: number
+  packageMimeType: string
   trustStatus: string
   enabled: boolean
 }
@@ -102,6 +107,28 @@ export function saveWorkspaceSkill(payload: WorkspaceSkillInput) {
 
 export function importWorkspaceSkill(payload: WorkspaceSkillImportInput) {
   return apiPost<WorkspaceSkill>('/agents/registry/skills/import', payload)
+}
+
+export async function uploadWorkspaceSkillPackage(file: File, enabled = true): Promise<WorkspaceSkill> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('enabled', String(enabled))
+  const headers: Record<string, string> = { ...csrfHeaders() }
+  const token = localStorage.getItem('qianzhi_auth_token')
+  const workspaceId = localStorage.getItem('qianzhi_workspace_id')
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (workspaceId) headers['X-Workspace-ID'] = workspaceId
+  const response = await fetch(publicApiUrl('/agents/registry/skills/upload'), {
+    method: 'POST',
+    headers,
+    body: form,
+    credentials: 'include',
+  })
+  const body = await response.json().catch(() => undefined) as { detail?: string } | WorkspaceSkill | undefined
+  if (!response.ok) {
+    throw new ApiError(response.status, body && 'detail' in body && body.detail ? body.detail : `上传失败 (${response.status})`, body)
+  }
+  return body as WorkspaceSkill
 }
 
 export function syncWorkspaceSkill(skillId: string) {

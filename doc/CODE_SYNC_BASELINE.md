@@ -1,6 +1,6 @@
 # 千智代码事实基线
 
-校准日期：2026-07-16  
+校准日期：2026-07-27
 事实源：当前工作区 `backend/app/`、`backend/migrations/`、`apps/web/` 与自动化测试  
 用途：统一产品、技术、架构和进度文档中的当前实现口径
 
@@ -35,6 +35,7 @@ FastAPI
   ├─ PostgreSQL + PgVector
   ├─ Redis / Celery
   ├─ MinIO
+  ├─ qianzhi-skill-runner（受限 Python Skill 执行）
   └─ SearXNG
 ```
 
@@ -62,9 +63,11 @@ FastAPI
 - Agent 与会话：`conversations`、`conversation_messages`、`agent_runtime_states`。
 - 工作流：`workflows`、`workflow_nodes`、`workflow_edges`、`workflow_runs`、`workflow_step_runs`、`workflow_checkpoints`。
 - 知识库：`knowledge_bases`、`knowledge_documents`、`document_segments`、`knowledge_process_rules`、`knowledge_queries`、`embedding_caches`。
-- 文件与配置：`workspace_files`、`model_configs`、`dynamic_tools`、`workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`。
+- 文件与配置：`workspace_files`、`model_configs`、`dynamic_tools`、
+  `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`。
 
-当前没有独立持久化的 Agent Definition 表、通用 Credentials 表、数据表系统模型和工作流预览专表。
+当前没有独立持久化的 Agent Definition 表、通用 Credentials 表、平台内置 Skill 目录表、
+Skill Run 表、数据表系统模型和工作流预览专表。
 
 ## 4. 用户与工作区事实
 
@@ -108,7 +111,9 @@ FastAPI
 
 ## 6. 文件与附件事实
 
-- 工作区文件使用 `workspace_files` 持久化；新 MinIO 对象统一使用 `workspace/{workspace_id}/{domain}/...` 隔离，当前覆盖 `files`、`knowledge` 和 `temp`。
+- 工作区文件使用 `workspace_files` 持久化；新 MinIO 对象统一使用
+  `workspace/{workspace_id}/{domain}/...` 隔离，当前覆盖 `files`、`knowledge`、`skills`
+  和 `temp`。
 - 对象键由统一构造器生成，工作区名称不进入权限边界；旧 `knowledge_uploads/` 等对象仅保留数据库已授权资源的读取兼容。
 - 文件库支持上传、列表、创建文本、创建文件夹、读取、更新、重命名、移动、删除和下载。
 - Agent 文件工具共 14 个：读取、内容提取、写入、追加、抓取、压缩、解压、分享、重命名、删除、移动、列表、建文件夹和补丁编辑。
@@ -147,6 +152,14 @@ FastAPI
 - 动态工具支持 HTTP、MCP 和 Skill 三类。
 - 工作区 MCP Server、MCP Tool 和 Skill 具备持久化管理与工作区隔离。
 - 支持兼容 SkillHub API 的远程安装、GitHub 安装、包来源和供应链元数据。
+- 支持本地 Markdown、ZIP 和 `.skill` 包上传；完整 Skill 包存入工作区 MinIO。
+- 超级智能体通过 `load_user_skill` 渐进加载指令和文本资源；带声明式 Python 入口的
+  Skill 可通过 `run_user_skill` 调用独立 `qianzhi-skill-runner`。
+- runner 每个实例串行执行一个任务；执行产物注册为 `WorkspaceFile`，通用超级智能体
+  对话提供工作区鉴权下载。
+- 仓库级平台内置 Skill 目录和首个 `skill-creator` 已实现，首次使用会按工作区物化到
+  MinIO，已有内置包可显式同步；独立多版本目录/安装 API 与发布签名尚未实现，
+  `trust_status` 也尚未成为普通上传可执行包的强制运行门禁。
 - 出站 URL 执行 SSRF 校验；MCP 当前是工具调用子集，不是完整 MCP Host。
 - MCP Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、完整恢复和工具级审批尚未实现。
 

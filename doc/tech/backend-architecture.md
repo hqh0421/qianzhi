@@ -1,7 +1,7 @@
 # 千智后端架构
 
-最后校准：2026-07-16
-事实范围：`backend/app/`、`backend/migrations/`、`backend/tests/`
+最后校准：2026-07-27
+事实范围：`backend/app/`、`backend/runtimes/`、`backend/migrations/`、`backend/tests/`
 跨模块摘要：[代码事实基线](../CODE_SYNC_BASELINE.md)
 
 ## 1. 架构结论
@@ -62,6 +62,20 @@ backend/app/
 ```
 
 依赖方向以 `api → service/runtime → repository/model/infrastructure` 为主。运行时组件可以组合服务和仓储，但 API 层不应复制权限、事务或执行器逻辑。
+
+独立部署的后端运行时不放入 `backend/app/`，统一位于：
+
+```text
+backend/runtimes/
+└─ skill_runner/
+   ├─ qianzhi_skill_runner/ # 内网 API、执行器与协议模型
+   ├─ tests/                # 运行时独立回归测试
+   ├─ examples/             # 可安装 Skill 示例
+   ├─ pyproject.toml        # 独立 Python 依赖
+   └─ Dockerfile            # 非 root 独立镜像
+```
+
+`skill_runner` 与主 API 通过内网 HTTP 协议通信。主 API 负责工作区鉴权、Skill 包的 MinIO 读取和产物持久化；runner 不应直接导入 `backend/app`，也不应进入主 API 镜像。
 
 ## 4. API 域
 

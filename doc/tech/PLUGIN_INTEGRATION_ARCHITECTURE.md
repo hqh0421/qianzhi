@@ -1,6 +1,6 @@
 # 插件与集成架构
 
-更新时间：2026-07-16（按动态工具、SkillHub/GitHub、供应链字段与 MCP 工具子集代码复核）
+更新时间：2026-07-27（按 Skill 包存储、独立 runner、产物下载和内置 Skill 规划复核）
 
 ## 1. 概述
 
@@ -13,11 +13,14 @@
 - 工作区 Skill 管理（CRUD）
 - SkillHub、GitHub 与直接 URL 安装及来源同步
 - 标准 Agent Skill 包校验（`SKILL.md` + 可选资源）
+- 本地 Markdown、ZIP、`.skill` 包上传和完整包 MinIO 存储
 - MCP JSON-RPC 2.0 工具子集（2025-06-18，HTTP + stdio 双传输）
 - Skill 参数替换 + YAML frontmatter 解析
 - Agent 工具发现（`search_tools` / `load_tool_detail`）
 - 工具延迟加载（deferred tools）
 - Agent Tool Registry 统一执行协议
+- 独立 `qianzhi-skill-runner` 执行声明式 Python Skill
+- 产物注册为 `WorkspaceFile`，在通用超级智能体对话中提供鉴权下载
 
 ## 2. 架构
 
@@ -46,6 +49,11 @@ Skill 处理
   → extract_skill_params (参数提取)
   → apply_skill_params ({{param}} 替换)
   → load_user_skill(resource_path) (文本资源二次按需加载)
+  → run_user_skill(params) (可执行 Skill)
+  → qianzhi-skill-runner (独立容器执行)
+  → FileService / WorkspaceFile
+  → workspace/{workspaceId}/files/{fileId}_{filename} (MinIO 产物)
+  → /api/v1/files/workspace/{fileId}/download (鉴权下载)
 
 工具发现
   → search_tools / load_tool_detail (Agent 工具)
@@ -122,14 +130,18 @@ MCP 服务器暴露的工具定义。
 | `name` | String(128) | Skill 名称（唯一） |
 | `description` | String(500) | 描述 |
 | `content` | Text | Skill 内容（prompt/指令） |
-| `source_type` | String(32) | `manual` / `skillhub` / `github` / `url` |
+| `source_type` | String(32) | `manual` / `upload` / `skillhub` / `github` / `url`；`builtin` 尚未实现 |
 | `source_url` | String(2000) | Registry 或原始来源 URL |
 | `source_ref` | String(255) | 版本、标签或 Git ref |
 | `source_path` | String(1000) | 包内 `SKILL.md` 路径 |
 | `version` | String(64) | Skill 声明或解析版本 |
 | `content_hash` | String(64) | 原始 Markdown/包 SHA-256 |
 | `package_manifest` | JSONB | 入口、文件、资源、验证警告和来源清单 |
-| `package_files` | JSONB | 可按需加载的 UTF-8 文本资源；不保存可执行二进制 |
+| `package_files` | JSONB | 可按需加载的 UTF-8 文本资源快照；完整包和二进制资源存储在 MinIO |
+| `package_object_key` | String(1200) | 完整标准化 Skill 包的工作区 MinIO 对象键 |
+| `package_filename` | String(500) | 标准化包文件名 |
+| `package_size` | BigInteger | 包字节数 |
+| `package_mime_type` | String(200) | 当前为 `application/zip` |
 | `trust_status` | String(32) | 当前外部来源固定为 `unverified` |
 | `enabled` | Boolean | 是否启用 |
 
@@ -232,7 +244,8 @@ MCP 服务器暴露的工具定义。
 
 - 非延迟工具（upfront tools）：在 Agent 启动时直接发送给 LLM
 - 延迟工具（deferred tools）：不占用 context window，Agent 需要时通过 `search_tools` / `load_tool_detail` 动态加载
-- `is_deferred_for_main_agent()` 判断规则：动态工具、MCP 工具、Skill 工具、`load_user_skill` 均为延迟加载
+- `is_deferred_for_main_agent()` 判断规则：动态工具、MCP 工具、Skill 工具、
+  `load_user_skill` 和 `run_user_skill` 均为延迟加载
 
 ### 默认 upfront 工具
 
@@ -277,6 +290,7 @@ MCP 服务器暴露的工具定义。
 | `/skills` | GET | 列出工作区 Skills |
 | `/skills` | POST | 创建/更新 Skill |
 | `/skills/import` | POST | 从 SkillHub、GitHub 或 URL 安装 Skill |
+| `/skills/upload` | POST | 上传本地 Markdown、ZIP 或 `.skill` 包 |
 | `/skills/{skill_id}/sync` | POST | 使用已保存来源重新同步 Skill |
 | `/skills/{skill_id}` | DELETE | 删除 Skill |
 
@@ -299,11 +313,12 @@ MCP 服务器暴露的工具定义。
 
 ## 9. 前端集成插件中心
 
-`apps/web/app/page.tsx` 中的 `integrations-hub.tsx` 组件：
+主页面集成中心和聊天组件：
 - Overview Tab — 概览页面
 - Skills Tab — 工作区 Skill 管理
 - MCP Tab — MCP 服务器和工具管理
 - 复用 `agent-registry.ts` API 客户端
+- `chat-shared.tsx` 从 `run_user_skill` 工具结果提取 `fileId`，渲染 Skill 产物下载卡片
 
 ## 10. Skill 安装与加载链路
 
@@ -311,6 +326,7 @@ MCP 服务器暴露的工具定义。
 
 `WorkspaceSkillImportService` 当前支持：
 
+- `upload`：本地 UTF-8 Markdown、ZIP 或 `.skill` 包。
 - `skillhub`：兼容 SkillHub `/api/v1/skills/{namespace}/{slug}/versions/{version}/download` 和 `/tags/{tag}/download`。
 - `github`：把 GitHub `blob` 转换为 raw `SKILL.md`；把 `tree` 转换为 codeload ZIP 并按目录选择 Skill。
 - `url`：直接下载 UTF-8 `SKILL.md`、ZIP 或 `.skill` 包。
@@ -329,7 +345,7 @@ MCP 服务器暴露的工具定义。
 
 ### 10.3 渐进式披露
 
-Skill 列表只进入名称和描述。`load_user_skill` 是二级加载入口：
+Skill 列表只进入名称和描述。`load_user_skill` 是指令和文本资源的二级加载入口：
 
 ```text
 Skill catalog metadata
@@ -339,7 +355,20 @@ Skill catalog metadata
   → one UTF-8 resource
 ```
 
-脚本文件当前可以作为文本供 Agent 阅读，但不会由 Skill 运行时自动执行。
+带合法 `execution.runtime: python`、`execution.entrypoint` 声明且已启用的 Skill，
+可由 Agent 调用 `run_user_skill`，通过独立 `qianzhi-skill-runner` 容器执行。没有执行声明的
+Skill 仍然只作为提示词/知识型 Skill 加载。当前 runner 是共享容器内的受限子进程模型，
+只适用于受控或已审核的 Skill，不等同于每次运行独立的强隔离沙箱。
+
+### 10.4 平台内置 Skill
+
+当前代码没有平台内置 Skill 目录、`source_type=builtin` 安装链路和升级 API。建议采用
+“平台版本化目录 + 安装时复制到工作区 MinIO + 复用 `workspace_skills`”的模型，第一批
+优先适配 `skill-creator` 和文档产物类 Skill。详细方案见
+[`BUILTIN_SKILLS_ARCHITECTURE.md`](BUILTIN_SKILLS_ARCHITECTURE.md)。
+
+内置 Skill 上线前必须补齐 `trust_status=verified` 执行门禁；当前字段虽然存在，
+`run_user_skill` 调用前尚未强制检查。
 
 ## 11. MCP 兼容与安全边界
 
@@ -376,6 +405,12 @@ stdio MCP 会启动本地子进程，等价于代码执行能力。API 已要求
 | `INTEGRATION_ALLOW_PRIVATE_NETWORK` | `false` | 是否允许私有/HTTP Registry 与 MCP；只允许部署者设置 |
 | `SKILL_IMPORT_MAX_BYTES` | `20971520` | 单次远程 Skill 下载上限 |
 | `MCP_STDIO_ENABLED` | `false` | 是否允许 API 触发服务端 stdio MCP |
+| `SKILL_RUNNER_ENABLED` | `true` | 是否注册和调用独立 Skill Runner |
+| `SKILL_RUNNER_ENDPOINT` | `http://localhost:18295` | runner 内网地址；Compose 使用服务名 |
+| `SKILL_RUNNER_MAX_TIMEOUT_SECONDS` | `120` | 单次 Skill 执行最大时长 |
+| `SKILL_RUNNER_MAX_OUTPUT_FILES` | `50` | 单次执行最大产物数量 |
+| `SKILL_RUNNER_MAX_ARTIFACT_BYTES` | `20971520` | 单个产物最大字节数 |
+| `SKILL_RUNNER_MAX_TOTAL_ARTIFACT_BYTES` | `52428800` | 单次执行产物总大小上限 |
 
 ## 13. 相关文件
 
@@ -392,6 +427,10 @@ stdio MCP 会启动本地子进程，等价于代码执行能力。API 已要求
 - `backend/app/api/v1/agent_registry.py` — Agent Registry API（含 MCP 发现端点）
 - `backend/app/services/workspace_mcp_service.py` — MCP 服务
 - `backend/app/services/workspace_skill_service.py` — Skill 服务（含参数替换）
+- `backend/app/services/workspace_skill_storage_service.py` — Skill 完整包 MinIO 存储
+- `backend/app/services/workspace_skill_runner_service.py` — runner 调用、产物校验和工作区文件注册
+- `backend/runtimes/skill_runner/` — 独立 Python Skill Runner 镜像、执行器、测试和示例
+- `doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md` — 内置 Skill 目录、版本和首批候选方案
 - `backend/app/repositories/workspace_mcp_repository.py` — MCP 数据访问
 - `backend/app/repositories/workspace_skill_repository.py` — Skill 数据访问
 - `backend/app/repositories/dynamic_tool_repository.py` — 动态工具数据访问

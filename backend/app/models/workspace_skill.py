@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,5 +24,9 @@ class WorkspaceSkill(TimestampMixin, Base):
     content_hash: Mapped[str] = mapped_column(String(64), default="")
     package_manifest: Mapped[dict] = mapped_column(JSONB, default=dict)
     package_files: Mapped[dict] = mapped_column(JSONB, default=dict)
+    package_object_key: Mapped[str] = mapped_column(String(1200), default="")
+    package_filename: Mapped[str] = mapped_column(String(255), default="")
+    package_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    package_mime_type: Mapped[str] = mapped_column(String(100), default="application/zip")
     trust_status: Mapped[str] = mapped_column(String(32), default="unverified")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)

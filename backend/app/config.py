@@ -78,6 +78,19 @@ class Settings(BaseSettings):
     skill_import_max_bytes: int = 20 * 1024 * 1024
     mcp_stdio_enabled: bool = False
 
+    # 独立 Skill Runner。用户脚本不在 backend/worker 进程内执行。
+    skill_runner_enabled: bool = True
+    skill_runner_endpoint: str = "http://127.0.0.1:18295"
+    skill_runner_internal_token: str = "change-me-skill-runner"
+    skill_runner_connect_timeout_seconds: float = 5
+    skill_runner_response_grace_seconds: float = 15
+    skill_runner_max_timeout_seconds: int = 120
+    skill_runner_max_package_bytes: int = 20 * 1024 * 1024
+    skill_runner_max_input_bytes: int = 1024 * 1024
+    skill_runner_max_output_files: int = 50
+    skill_runner_max_artifact_bytes: int = 20 * 1024 * 1024
+    skill_runner_max_total_artifact_bytes: int = 50 * 1024 * 1024
+
     # OCR 服务配置
     ocr_service_url: str = "http://127.0.0.1:18765"  # 开发环境默认映射端口
 
@@ -90,6 +103,12 @@ class Settings(BaseSettings):
     def validate_production_secrets(self):
         if self.app_env.lower() in {"production", "prod"} and not self.api_encryption_key:
             raise ValueError("生产环境必须配置 API_ENCRYPTION_KEY，用于加密用户凭据")
+        if (
+            self.app_env.lower() in {"production", "prod"}
+            and self.skill_runner_enabled
+            and self.skill_runner_internal_token == "change-me-skill-runner"
+        ):
+            raise ValueError("生产环境必须配置 SKILL_RUNNER_INTERNAL_TOKEN")
         return self
 
 

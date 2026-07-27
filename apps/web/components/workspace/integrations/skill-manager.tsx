@@ -9,6 +9,7 @@ import {
   listWorkspaceSkills,
   saveWorkspaceSkill,
   syncWorkspaceSkill,
+  uploadWorkspaceSkillPackage,
 } from '@/lib/agent-registry'
 import { useToastStore } from '@/stores/toast'
 import { RegistrySection } from '@/components/workspace/integrations/registry-section'
@@ -42,7 +43,8 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [editorMode, setEditorMode] = useState<'manual' | 'skillhub' | 'github' | 'url'>('manual')
+  const [editorMode, setEditorMode] = useState<'manual' | 'upload' | 'skillhub' | 'github' | 'url'>('manual')
+  const [packageFile, setPackageFile] = useState<File | null>(null)
   const [form, setForm] = useState<WorkspaceSkillInput>({ ...EMPTY_FORM, workspaceId })
   const [importForm, setImportForm] = useState<WorkspaceSkillImportInput>({ ...EMPTY_IMPORT_FORM, workspaceId })
 
@@ -69,6 +71,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
     setEditorMode('manual')
     setForm({ ...EMPTY_FORM, workspaceId })
     setImportForm({ ...EMPTY_IMPORT_FORM, workspaceId })
+    setPackageFile(null)
   }
 
   function startEdit(skill: WorkspaceSkill) {
@@ -91,6 +94,10 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
       if (editorMode === 'manual') {
         await saveWorkspaceSkill(form)
         addToast('success', editingId ? 'Skill 已更新' : 'Skill 已创建')
+      } else if (editorMode === 'upload') {
+        if (!packageFile) throw new Error('请选择 Skill Markdown 或 ZIP 包')
+        await uploadWorkspaceSkillPackage(packageFile, importForm.enabled)
+        addToast('success', 'Skill 包已上传并安装')
       } else {
         await importWorkspaceSkill({ ...importForm, sourceType: editorMode })
         addToast('success', 'Skill 已从远程生态安装')
@@ -156,24 +163,36 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
               </div>
               <p>{skill.description || '暂无描述'}</p>
               <small>
-                {skill.sourceType === 'manual' ? '手工创建' : `${skill.sourceType} · ${skill.version || skill.sourceRef || '未固定版本'}`}
+                {skill.sourceType === 'builtin'
+                  ? `系统内置 · ${skill.version || skill.sourceRef}`
+                  : skill.sourceType === 'manual'
+                    ? '手工创建'
+                    : skill.sourceType === 'upload'
+                      ? '本地包上传'
+                      : `${skill.sourceType} · ${skill.version || skill.sourceRef || '未固定版本'}`}
+                {skill.trustStatus === 'verified' ? ' · 已验证' : ''}
                 {skill.contentHash ? ` · ${skill.contentHash.slice(0, 12)}` : ''}
+                {skill.packageSize ? ` · ${(skill.packageSize / 1024).toFixed(1)} KB` : ''}
               </small>
               <div className="registryListItemActions">
-                {skill.sourceType !== 'manual' ? (
+                {!['manual', 'upload'].includes(skill.sourceType) ? (
                   <button className="ghostButton" disabled={syncingId === skill.id} onClick={() => { void handleSync(skill) }} type="button">
                     <RefreshCw size={14} />
-                    {syncingId === skill.id ? '同步中' : '同步'}
+                    {syncingId === skill.id ? '同步中' : skill.sourceType === 'builtin' ? '更新内置包' : '同步'}
                   </button>
                 ) : null}
-                <button className="ghostButton" onClick={() => startEdit(skill)} type="button">
-                  <Pencil size={14} />
-                  编辑
-                </button>
-                <button className="ghostButton danger" disabled={deletingId === skill.id} onClick={() => { void handleDelete(skill) }} type="button">
-                  <Trash2 size={14} />
-                  删除
-                </button>
+                {skill.sourceType !== 'builtin' ? (
+                  <>
+                    <button className="ghostButton" onClick={() => startEdit(skill)} type="button">
+                      <Pencil size={14} />
+                      编辑
+                    </button>
+                    <button className="ghostButton danger" disabled={deletingId === skill.id} onClick={() => { void handleDelete(skill) }} type="button">
+                      <Trash2 size={14} />
+                      删除
+                    </button>
+                  </>
+                ) : null}
               </div>
             </article>
           ))}
@@ -193,6 +212,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                 value={editorMode}
               >
                 <option value="manual">手工创建</option>
+                <option value="upload">上传本地 Skill 包</option>
                 <option value="skillhub">SkillHub 注册中心</option>
                 <option value="github">GitHub SKILL.md / 目录</option>
                 <option value="url">直接 URL</option>
@@ -248,6 +268,18 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                 />
               </label>
             </>
+          ) : null}
+
+          {editorMode === 'upload' ? (
+            <label>
+              Skill Markdown 或 ZIP 包
+              <input
+                accept=".md,.zip,.skill,text/markdown,application/zip"
+                onChange={(event) => setPackageFile(event.target.files?.[0] || null)}
+                required
+                type="file"
+              />
+            </label>
           ) : null}
 
           {editorMode === 'github' || editorMode === 'url' ? (
@@ -319,7 +351,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
 
           <button className="primaryButton wide" disabled={saving} type="submit">
             <Download size={15} />
-            {saving ? '处理中...' : editingId ? '保存修改' : editorMode === 'manual' ? '创建 Skill' : '安装 Skill'}
+            {saving ? '处理中...' : editingId ? '保存修改' : editorMode === 'manual' ? '创建 Skill' : editorMode === 'upload' ? '上传并安装' : '安装 Skill'}
           </button>
         </form>
       </div>

@@ -84,6 +84,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "table.export",
     },
     WorkspaceRole.MEMBER.value: {
+        "model.read",
         "workflow.run",
         "knowledge.read",
         "knowledge.retrieve",
@@ -95,6 +96,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "table.export",
     },
     WorkspaceRole.VIEWER.value: {
+        "model.read",
         "knowledge.read",
         "knowledge.retrieve",
         "file.read",

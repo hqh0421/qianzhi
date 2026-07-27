@@ -67,6 +67,8 @@ V2 生产化专项：
 | 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 工作区/资产域隔离、14 个 Agent 文件工具、API |
 | 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
 | 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
+| Skill 执行 | [`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`](tech/SKILL_RUNNER_ARCHITECTURE.md) | 独立 runner、脚本执行、产物回传与 MinIO 隔离 |
+| 内置 Skill | [`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | Codex Skill 盘点、内置目录、版本与工作区物化方案 |
 | 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
 | 用户管理 | [`doc/tech/USER_MANAGEMENT_REFERENCE.md`](tech/USER_MANAGEMENT_REFERENCE.md) | Dify/Sim/RAGFlow 参考、Cookie 会话、工作区隔离与权限架构 |
 | 技术栈 | [`doc/tech/TECH_STACK_SELECTION.md`](tech/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
@@ -104,6 +106,8 @@ V2 生产化专项：
 - **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
 - **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
 - **想了解插件集成**：`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`
+- **想了解可执行 Skill**：`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`
+- **想了解内置通用 Skill**：`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`
 - **想了解用户、工作区与权限**：`doc/prd/USER_MANAGEMENT.md` → `doc/tech/USER_MANAGEMENT_REFERENCE.md` → `doc/progress/USER_MANAGEMENT_PROGRESS.md`
 - **想看行业调研**：`doc/reference/agent-tool-calling-landscape-2026.md`
 

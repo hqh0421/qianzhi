@@ -12,6 +12,7 @@ migrations/
 sql/
 tests/
 docs/
+runtimes/
 *.md
 .vscode/
 .idea/

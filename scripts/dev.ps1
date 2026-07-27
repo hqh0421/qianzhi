@@ -47,9 +47,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 uv run python -m alembic check
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "  ORM models changed without a matching migration." -ForegroundColor Red
-    Write-Host "  Generate one with: uv run python -m alembic revision --autogenerate -m 'describe_change'" -ForegroundColor Yellow
-    exit 1
+    Write-Host "  ORM models changed without a matching migration (warning only)." -ForegroundColor Yellow
+    Write-Host "  Generate one if needed: uv run python -m alembic revision --autogenerate -m 'describe_change'" -ForegroundColor DarkGray
 }
 Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
 

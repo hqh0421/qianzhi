@@ -23,8 +23,10 @@ $tag = if ($Version) { $Version } else { "latest" }
 
 $backendImageLatest = "qianzhi-backend:v1"
 $webImageLatest = "qianzhi-web:v1"
+$skillRunnerImageLatest = "qianzhi-skill-runner:v1"
 $backendImageVersion = "qianzhi-backend:$tag"
 $webImageVersion = "qianzhi-web:$tag"
+$skillRunnerImageVersion = "qianzhi-skill-runner:$tag"
 
 $thirdPartyImages = @(
     "nginx:alpine",
@@ -36,7 +38,8 @@ $thirdPartyImages = @(
 
 $bundleImages = @(
     $backendImageLatest,
-    $webImageLatest
+    $webImageLatest,
+    $skillRunnerImageLatest
 ) + $thirdPartyImages
 
 function Invoke-Docker {
@@ -72,7 +75,7 @@ Write-Host "  Qianzhi Stack Bundle Builder"
 Write-Host "========================================"
 Write-Host ""
 
-Write-Host "[1/4] Building backend image ..."
+Write-Host "[1/5] Building backend image ..."
 $backendArgs = @("build", "-f", "$root\backend\Dockerfile", "-t", $backendImageLatest)
 if ($NoCache) {
     $backendArgs += "--no-cache"
@@ -83,7 +86,19 @@ Invoke-Docker -CommandArgs $backendArgs -ErrorMessage "Backend image build faile
 Write-Host "  Built: $backendImageLatest" -ForegroundColor Green
 
 Write-Host ""
-Write-Host "[2/4] Building web image ..."
+Write-Host "[2/5] Building Skill Runner image ..."
+$skillRunnerRoot = "$root\backend\runtimes\skill_runner"
+$skillRunnerArgs = @("build", "-f", "$skillRunnerRoot\Dockerfile", "-t", $skillRunnerImageLatest)
+if ($NoCache) {
+    $skillRunnerArgs += "--no-cache"
+    Write-Host "  skill-runner: no cache" -ForegroundColor DarkGray
+}
+$skillRunnerArgs += $skillRunnerRoot
+Invoke-Docker -CommandArgs $skillRunnerArgs -ErrorMessage "Skill Runner image build failed!"
+Write-Host "  Built: $skillRunnerImageLatest" -ForegroundColor Green
+
+Write-Host ""
+Write-Host "[3/5] Building web image ..."
 $webArgs = @("build", "-f", "$root\apps\web\Dockerfile", "-t", $webImageLatest)
 if ($NoCache) {
     $webArgs += "--no-cache"
@@ -94,7 +109,7 @@ Invoke-Docker -CommandArgs $webArgs -ErrorMessage "Web image build failed!"
 Write-Host "  Built: $webImageLatest" -ForegroundColor Green
 
 Write-Host ""
-Write-Host "[3/4] Pulling third-party images ..."
+Write-Host "[4/5] Pulling third-party images ..."
 foreach ($image in $thirdPartyImages) {
     docker image inspect $image *> $null
     if ($LASTEXITCODE -eq 0) {
@@ -110,6 +125,7 @@ Write-Host "  Dependency images ready." -ForegroundColor Green
 if ($Version) {
     docker tag $backendImageLatest $backendImageVersion
     docker tag $webImageLatest $webImageVersion
+    docker tag $skillRunnerImageLatest $skillRunnerImageVersion
     if ($LASTEXITCODE -ne 0) {
         Write-Host ""
         Write-Host "  Version tag failed!" -ForegroundColor Red
@@ -118,11 +134,12 @@ if ($Version) {
     Write-Host ""
     Write-Host "  Tagged: $backendImageVersion" -ForegroundColor Green
     Write-Host "  Tagged: $webImageVersion" -ForegroundColor Green
+    Write-Host "  Tagged: $skillRunnerImageVersion" -ForegroundColor Green
 }
 
 if (-not $Save) {
     Write-Host ""
-    Write-Host "[4/4] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
+    Write-Host "[5/5] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
 } else {
     $distDir = Join-Path $root "dist"
     $bundleDir = Join-Path $distDir "qianzhi-stack-$tag"
@@ -142,7 +159,7 @@ if (-not $Save) {
     New-Item -ItemType Directory -Path $bundleDir | Out-Null
 
     Write-Host ""
-    Write-Host "[4/4] Exporting stack bundle ..."
+    Write-Host "[5/5] Exporting stack bundle ..."
     $saveArgs = @("save", "-o", $imagesTar) + $bundleImages
     Invoke-Docker -CommandArgs $saveArgs -ErrorMessage "Image bundle export failed!"
 
@@ -155,11 +172,13 @@ if (-not $Save) {
 Qianzhi stack bundle
 
 1. docker load -i images.tar
-2. docker compose -f docker-compose.yaml up -d
+2. Set a random SKILL_RUNNER_INTERNAL_TOKEN environment variable.
+3. docker compose -f docker-compose.yaml up -d
 
 Included custom images:
 - $backendImageLatest
 - $webImageLatest
+- $skillRunnerImageLatest
 
 Included third-party images:
 - nginx:alpine
@@ -190,7 +209,7 @@ Write-Host "========================================"
 Write-Host "  Stack Images"
 Write-Host "========================================"
 Write-Host ""
-docker images --format "table {{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}" | Select-String "qianzhi-backend|qianzhi-web|nginx|dify-sandbox|pgvector|redis|minio"
+docker images --format "table {{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}" | Select-String "qianzhi-backend|qianzhi-web|qianzhi-skill-runner|nginx|dify-sandbox|pgvector|redis|minio"
 
 Write-Host ""
 Write-Host "  Build complete."

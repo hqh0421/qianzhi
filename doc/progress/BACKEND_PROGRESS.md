@@ -1,6 +1,24 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-24
+更新时间：2026-07-27
+
+### 2026-07-27 Skill 包、独立 Runner 与产物文件化
+
+- 工作区 Skill 支持手工 Markdown、本地 Markdown/ZIP/`.skill` 上传，以及
+  SkillHub、GitHub、URL 安装与来源同步；完整标准化包写入工作区 MinIO。
+- `load_user_skill` 负责指令和文本资源的渐进加载；`run_user_skill` 负责带声明式
+  Python 入口的 Skill，并已加入超级智能体工具目录。
+- `qianzhi-skill-runner` 位于 `backend/runtimes/skill_runner/`，使用独立镜像和
+  Compose 服务；当前每个实例串行执行一个任务。
+- runner 产物由后端校验后创建 `WorkspaceFile`，工具结果返回 `fileId` 和鉴权下载路径；
+  多文件注册中途失败会清理此前已创建的文件。
+- 已实现第一版平台内置 Skill 目录：`skill-creator` 作为完整标准包随代码发布，首次
+  列出或加载时复制到当前工作区 MinIO，并以 `builtin + verified` 落库；系统包禁止
+  同名覆盖、编辑和删除，可显式同步更新。
+- 当前仍没有 Skill Run 表、持久化队列、取消、重试和每次运行独立容器；普通上传包的
+  `trust_status` 也尚未成为强制执行门禁。
+- 内置 Skill 的当前模型是“平台版本化目录 + 首次使用时复制到工作区 MinIO”，详见
+  [`BUILTIN_SKILLS_ARCHITECTURE.md`](../tech/BUILTIN_SKILLS_ARCHITECTURE.md)。
 
 ### 2026-07-24 模型配置运行前校验修复
 

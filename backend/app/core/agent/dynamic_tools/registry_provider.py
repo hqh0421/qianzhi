@@ -4,29 +4,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.dynamic_tools.service import DynamicToolService
 from app.core.agent.tools.browser import register_browser_tools
-from app.core.agent.tools.web_fetch import register_web_fetch_tools
-from app.core.agent.tools.web_search import register_web_search_tools
+from app.core.agent.tools.discovery import register_discovery_tools
 from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
 from app.core.agent.tools.file import (
-    register_file_read_tool,
-    register_file_get_content_tool,
-    register_file_write_tool,
-    register_file_fetch_tool,
     register_file_append_tool,
     register_file_compress_tool,
-    register_file_decompress_tool,
-    register_file_manage_sharing_tool,
-    register_file_rename_tool,
-    register_file_delete_tool,
-    register_file_move_tool,
-    register_file_list_tool,
     register_file_create_folder_tool,
+    register_file_decompress_tool,
+    register_file_delete_tool,
+    register_file_fetch_tool,
+    register_file_get_content_tool,
+    register_file_list_tool,
+    register_file_manage_sharing_tool,
+    register_file_move_tool,
     register_file_patch_tool,
+    register_file_read_tool,
+    register_file_rename_tool,
+    register_file_write_tool,
 )
 from app.core.agent.tools.knowledge import register_knowledge_tools
-from app.core.agent.tools.table import register_table_tools
-from app.core.agent.tools.discovery import register_discovery_tools
 from app.core.agent.tools.registry import AgentToolRegistry
+from app.core.agent.tools.table import register_table_tools
+from app.core.agent.tools.web_fetch import register_web_fetch_tools
+from app.core.agent.tools.web_search import register_web_search_tools
 from app.core.agent.tools.workflow import register_workflow_tools
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_service import WorkspaceSkillService
@@ -70,12 +70,19 @@ async def load_agent_tool_registry(
 
     if workspace_id:
         skill_service = WorkspaceSkillService(session)
+        enabled_skills = await skill_service.list_skills(workspace_id, enabled_only=True)
         skill_tool = skill_service.build_load_tool(
             workspace_id,
-            await skill_service.list_skills(workspace_id, enabled_only=True),
+            enabled_skills,
         )
         if skill_tool:
             registry.register(skill_tool)
+        run_skill_tool = skill_service.build_run_tool(
+            workspace_id,
+            enabled_skills,
+        )
+        if run_skill_tool:
+            registry.register(run_skill_tool)
 
         mcp_service = WorkspaceMcpService(session)
         for mcp_tool, mcp_server in await mcp_service.list_tools(workspace_id, enabled_only=True):

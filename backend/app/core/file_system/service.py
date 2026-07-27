@@ -343,6 +343,8 @@ class FileService:
         folder_id: str | None = None,
         created_by: str | None = None,
         resource_scope: str = "team",
+        context: str = "workspace",
+        metadata: dict | None = None,
     ) -> dict:
         """创建新文件（文本内容），写入存储并创建 DB 记录。"""
         file_id = f"file_{uuid.uuid4().hex[:12]}"
@@ -366,6 +368,8 @@ class FileService:
             folder_id=folder_id,
             created_by=created_by,
             resource_scope=resource_scope if resource_scope in {"team", "personal"} else "team",
+            context=context,
+            meta=metadata or {},
         )
         self._session.add(record)
         await self._session.flush()

@@ -152,6 +152,10 @@ qianzhi/
 │   │   ├── models/    # ORM 模型
 │   │   ├── services/  # 业务服务层
 │   │   └── config.py  # 配置（环境变量读取）
+│   ├── runtimes/      # 独立后端运行时（独立依赖与镜像）
+│   │   └── skill_runner/ # 可执行 Skill 运行容器
+│   ├── migrations/    # Alembic 数据库迁移
+│   ├── tests/         # 后端回归测试
 │   ├── sql/           # 数据库初始化
 │   └── Dockerfile
 ├── docker/            # Docker 配置

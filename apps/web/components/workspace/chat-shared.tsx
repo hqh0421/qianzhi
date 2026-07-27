@@ -13,6 +13,7 @@ import {
   Dot,
   ChevronDown,
   ChevronRight,
+  Download,
   ExternalLink,
   FileText,
   Link,
@@ -124,6 +125,83 @@ function getMessageActivities(message: Message): GenerationActivity[] {
       typeof activity.timestamp === 'number'
     )
   })
+}
+
+type SkillArtifact = {
+  fileId: string
+  name: string
+  size: number
+  mimeType: string
+}
+
+function getSkillArtifacts(toolCalls: WorkflowCopilotToolCall[]): SkillArtifact[] {
+  const artifacts: SkillArtifact[] = []
+  const pending = [...toolCalls]
+  const visited = new Set<WorkflowCopilotToolCall>()
+
+  while (pending.length > 0 && artifacts.length < 50) {
+    const call = pending.shift()
+    if (!call || visited.has(call)) continue
+    visited.add(call)
+
+    const data = call.result?.data
+    if (call.name === 'run_user_skill' && data && Array.isArray(data.artifacts)) {
+      for (const item of data.artifacts) {
+        if (!item || typeof item !== 'object') continue
+        const artifact = item as Record<string, unknown>
+        if (typeof artifact.fileId !== 'string' || typeof artifact.name !== 'string') continue
+        artifacts.push({
+          fileId: artifact.fileId,
+          name: artifact.name,
+          size: typeof artifact.size === 'number' ? artifact.size : 0,
+          mimeType: typeof artifact.mimeType === 'string' ? artifact.mimeType : '',
+        })
+        if (artifacts.length >= 50) break
+      }
+    }
+
+    if (data && Array.isArray(data.toolCalls)) {
+      for (const nested of data.toolCalls) {
+        if (nested && typeof nested === 'object') pending.push(nested as WorkflowCopilotToolCall)
+      }
+    }
+  }
+
+  return artifacts
+}
+
+function formatArtifactSize(size: number) {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
+
+function SkillArtifactPanel({ artifacts }: { artifacts: SkillArtifact[] }) {
+  if (!artifacts.length) return null
+  return (
+    <div className="skillArtifactPanel">
+      <div className="skillArtifactHeading">Skill 生成的文件</div>
+      <div className="skillArtifactList">
+        {artifacts.map((artifact) => (
+          <a
+            className="skillArtifactItem"
+            href={`/api/v1/files/workspace/${encodeURIComponent(artifact.fileId)}/download`}
+            key={artifact.fileId}
+          >
+            <span className="skillArtifactIcon"><FileText size={17} /></span>
+            <span className="skillArtifactBody">
+              <span className="skillArtifactName" title={artifact.name}>{artifact.name}</span>
+              <span className="skillArtifactMeta">
+                {formatArtifactSize(artifact.size)}
+                {artifact.mimeType ? ` · ${artifact.mimeType}` : ''}
+              </span>
+            </span>
+            <Download size={16} />
+          </a>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function citationLabel(type?: string) {
@@ -311,6 +389,7 @@ export function BasicMessageBubble({
   const isUser = message.role === 'user'
   const citations = getMessageCitations(message)
   const activities = getMessageActivities(message)
+  const skillArtifacts = getSkillArtifacts(message.toolCalls || [])
 
   return (
     <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
@@ -323,6 +402,7 @@ export function BasicMessageBubble({
         <div className="chatMessageAssistantText">
           <CompletedThinkingPanel activities={activities} />
           <MarkdownRenderer content={message.content} />
+          <SkillArtifactPanel artifacts={skillArtifacts} />
           <CitationPanel citations={citations} />
         </div>
       )}

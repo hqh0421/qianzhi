@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -8,6 +8,7 @@ from app.api.v1.identity import (
     require_csrf_token,
     require_workspace_capability,
 )
+from app.config import settings
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_registry import (
@@ -31,10 +32,15 @@ router = APIRouter(dependencies=[Depends(current_workspace_context)])
 async def list_workspace_skills(context: WorkspaceContext = Depends(current_workspace_context)):
     session = session_factory.create_session()
     try:
-        return [
+        items = [
             WorkspaceSkillSchema.model_validate(item)
             for item in await WorkspaceSkillService(session).list_skills(context.workspace_id)
         ]
+        await session.commit()
+        return items
+    except Exception:
+        await session.rollback()
+        raise
     finally:
         await session.close()
 
@@ -52,6 +58,9 @@ async def upsert_workspace_skill(
         record = await WorkspaceSkillService(session).save_skill(payload)
         await session.commit()
         return WorkspaceSkillSchema.model_validate(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         await session.rollback()
         logger.exception("Upsert workspace skill failed")
@@ -79,6 +88,40 @@ async def import_workspace_skill(
     except Exception:
         await session.rollback()
         logger.exception("Import workspace skill failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/skills/upload", response_model=WorkspaceSkillSchema)
+async def upload_workspace_skill(
+    file: UploadFile = File(...),
+    enabled: bool = Form(True),
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Skill 包文件名不能为空")
+    package_bytes = await file.read()
+    if len(package_bytes) > settings.skill_import_max_bytes:
+        raise HTTPException(status_code=400, detail="Skill 包超过上传大小限制")
+
+    session = session_factory.create_session()
+    try:
+        record = await WorkspaceSkillService(session).upload_skill_package(
+            workspace_id=context.workspace_id,
+            package_bytes=package_bytes,
+            filename=file.filename,
+            enabled=enabled,
+        )
+        await session.commit()
+        return WorkspaceSkillSchema.model_validate(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Upload workspace skill failed")
         raise
     finally:
         await session.close()
@@ -114,9 +157,18 @@ async def delete_workspace_skill(
 ):
     session = session_factory.create_session()
     try:
-        ok = await WorkspaceSkillService(session).delete_skill(context.workspace_id, skill_id)
+        service = WorkspaceSkillService(session)
+        ok = await service.delete_skill(context.workspace_id, skill_id)
         await session.commit()
+        if ok:
+            try:
+                await service.delete_skill_packages(context.workspace_id, skill_id)
+            except Exception:
+                logger.exception("Delete workspace Skill package objects failed: %s", skill_id)
         return DeleteResponse(ok=ok, id=skill_id)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         await session.rollback()
         logger.exception("Delete workspace skill failed: %s", skill_id)

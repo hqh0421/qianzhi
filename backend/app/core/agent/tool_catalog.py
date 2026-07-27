@@ -34,9 +34,9 @@ def is_deferred_for_main_agent(tool: AgentToolDefinition) -> bool:
         return True
     if (tool.service or "").lower() == "mcp":
         return True
-    if (tool.service or "").lower() == "skill":
+    if (tool.service or "").lower() in {"skill", "skill-runner"}:
         return True
-    if tool.name == "load_user_skill":
+    if tool.name in {"load_user_skill", "run_user_skill"}:
         return True
     return False
 

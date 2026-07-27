@@ -60,6 +60,53 @@ class ImportedSkillPackage:
     content_hash: str = ""
     manifest: dict[str, Any] = field(default_factory=dict)
     files: dict[str, str] = field(default_factory=dict)
+    package_bytes: bytes = field(default=b"", repr=False)
+    package_filename: str = "skill.zip"
+
+
+def _skill_archive_filename(name: str) -> str:
+    safe_name = re.sub(r"[^\w.-]+", "-", str(name or "skill").strip(), flags=re.UNICODE).strip("-.")
+    return f"{(safe_name or 'skill')[:100]}.zip"
+
+
+def _build_zip(files: dict[str, bytes]) -> bytes:
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path, data in sorted(files.items()):
+            info = zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+    return output.getvalue()
+
+
+def create_manual_skill_package(name: str, description: str, content: str) -> ImportedSkillPackage:
+    """Create the same portable ZIP representation used by remote Skill packages."""
+    metadata = {"name": str(name).strip(), "description": str(description or "").strip()}
+    frontmatter = yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False).strip()
+    skill_md = f"---\n{frontmatter}\n---\n\n{str(content or '')}"
+    return parse_skill_package(skill_md.encode("utf-8"), filename=_skill_archive_filename(name))
+
+
+def create_legacy_skill_package(
+    name: str,
+    description: str,
+    content: str,
+    text_files: dict[str, str] | None = None,
+) -> ImportedSkillPackage:
+    """Materialize a pre-MinIO database Skill into a complete portable package."""
+    try:
+        base = parse_skill_package(str(content or "").encode("utf-8"), filename="SKILL.md")
+    except SkillImportError:
+        base = create_manual_skill_package(name, description, content)
+    files: dict[str, bytes] = {"SKILL.md": base.content.encode("utf-8")}
+    for path, value in (text_files or {}).items():
+        safe_path = _safe_archive_path(str(path))
+        if safe_path.casefold() == "skill.md":
+            continue
+        if isinstance(value, str):
+            files[safe_path] = value.encode("utf-8")
+    return parse_skill_package(_build_zip(files), filename=_skill_archive_filename(name))
 
 
 def _safe_archive_path(value: str) -> str:
@@ -125,13 +172,14 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
         except UnicodeDecodeError as exc:
             raise SkillImportError("skill_md_not_utf8", "SKILL.md 必须使用 UTF-8 编码") from exc
         metadata, warnings = _parse_skill_metadata(skill_md)
+        package_bytes = _build_zip({"SKILL.md": content})
         return ImportedSkillPackage(
             name=str(metadata["name"]).strip(),
             description=str(metadata.get("description") or "").strip(),
             content=skill_md,
             version=str(metadata.get("version") or "").strip(),
             source_path=source_path or "SKILL.md",
-            content_hash=hashlib.sha256(content).hexdigest(),
+            content_hash=hashlib.sha256(package_bytes).hexdigest(),
             manifest={
                 "format": "agent-skill",
                 "entryPath": source_path or "SKILL.md",
@@ -139,6 +187,8 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
                 "metadata": metadata,
                 "validationWarnings": warnings,
             },
+            package_bytes=package_bytes,
+            package_filename=_skill_archive_filename(str(metadata["name"])),
         )
 
     try:
@@ -181,17 +231,19 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
 
         metadata, warnings = _parse_skill_metadata(skill_md)
         text_files: dict[str, str] = {}
+        package_files: dict[str, bytes] = {"SKILL.md": skill_md_bytes}
         binary_files: list[str] = []
         stored_text_bytes = 0
         entry_name = posixpath.basename(entry_path)
         for relative_path, info in sorted(selected.items()):
             if relative_path == entry_name:
                 continue
+            raw = archive.read(info)
+            package_files[relative_path] = raw
             extension = posixpath.splitext(relative_path)[1].lower()
             if extension not in _TEXT_EXTENSIONS or info.file_size > _MAX_TEXT_RESOURCE_BYTES:
                 binary_files.append(relative_path)
                 continue
-            raw = archive.read(info)
             try:
                 decoded = raw.decode("utf-8")
             except UnicodeDecodeError:
@@ -204,13 +256,14 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
             text_files[relative_path] = decoded
             stored_text_bytes += len(raw)
 
+    package_bytes = _build_zip(package_files)
     return ImportedSkillPackage(
         name=str(metadata["name"]).strip(),
         description=str(metadata.get("description") or "").strip(),
         content=skill_md,
         version=str(metadata.get("version") or "").strip(),
         source_path=entry_path,
-        content_hash=hashlib.sha256(content).hexdigest(),
+        content_hash=hashlib.sha256(package_bytes).hexdigest(),
         manifest={
             "format": "agent-skill-package",
             "entryPath": entry_path,
@@ -222,6 +275,8 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
             "archiveFilename": filename,
         },
         files=text_files,
+        package_bytes=package_bytes,
+        package_filename=_skill_archive_filename(str(metadata["name"])),
     )
 
 
