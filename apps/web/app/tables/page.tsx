@@ -4,6 +4,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowDownAZ,
   ArrowUpAZ,
@@ -62,6 +63,16 @@ export default function TablesPage() {
   const [newTableDescription, setNewTableDescription] = useState('')
   const [newTableScope, setNewTableScope] = useState<'team' | 'personal'>('team')
   const [deleteTarget, setDeleteTarget] = useState<DataTable | null>(null)
+  const [renameTarget, setRenameTarget] = useState<DataTable | null>(null)
+  const [renameName, setRenameName] = useState('')
+  const [errorDialog, setErrorDialog] = useState<{ title: string; message: string } | null>(null)
+
+  function showError(error: unknown, fallback: string) {
+    setErrorDialog({
+      title: '操作失败',
+      message: error instanceof Error ? error.message : fallback,
+    })
+  }
 
   async function loadTables(nextSearch = search) {
     setLoading(true)
@@ -69,7 +80,7 @@ export default function TablesPage() {
       const result = await listTables(nextSearch)
       setTables(result.tables || [])
     } catch (error) {
-      alert(error instanceof Error ? error.message : '加载数据表失败')
+      showError(error, '加载数据表失败')
       setTables([])
     } finally {
       setLoading(false)
@@ -126,21 +137,33 @@ export default function TablesPage() {
       setNewTableDescription('')
       router.push(`/tables/${table.id}`)
     } catch (error) {
-      alert(error instanceof Error ? error.message : '创建数据表失败')
+      showError(error, '创建数据表失败')
     } finally {
       setBusy(false)
     }
   }
 
-  async function handleRenameTable(table: DataTable) {
-    const name = window.prompt('输入新的数据表名称', table.name)
-    if (!name?.trim() || name.trim() === table.name) return
+  function openRenameTable(table: DataTable) {
+    setMenuTableId(null)
+    setRenameTarget(table)
+    setRenameName(table.name)
+  }
+
+  async function handleRenameTable() {
+    if (!renameTarget) return
+    const nextName = renameName.trim()
+    if (!nextName || nextName === renameTarget.name) {
+      setRenameTarget(null)
+      return
+    }
     setBusy(true)
     try {
-      const updated = await updateTable(table.id, { name: name.trim() })
+      const updated = await updateTable(renameTarget.id, { name: nextName })
       setTables((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      setRenameTarget(null)
+      setRenameName('')
     } catch (error) {
-      alert(error instanceof Error ? error.message : '重命名失败')
+      showError(error, '重命名失败')
     } finally {
       setBusy(false)
     }
@@ -153,7 +176,7 @@ export default function TablesPage() {
       setTables((current) => current.filter((item) => item.id !== table.id))
       setDeleteTarget(null)
     } catch (error) {
-      alert(error instanceof Error ? error.message : '删除失败')
+      showError(error, '删除失败')
     } finally {
       setBusy(false)
     }
@@ -167,7 +190,7 @@ export default function TablesPage() {
       const table = await importCsvTable(file)
       router.push(`/tables/${table.id}`)
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'CSV 导入失败')
+      showError(error, 'CSV 导入失败')
     } finally {
       setBusy(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -298,7 +321,7 @@ export default function TablesPage() {
                 {menuTableId === table.id && (
                   <div className="tablesMenu" onClick={(event) => event.stopPropagation()}>
                     <button onClick={() => router.push(`/tables/${table.id}`)} type="button">打开</button>
-                    <button onClick={() => void handleRenameTable(table)} type="button">重命名</button>
+                    <button onClick={() => openRenameTable(table)} type="button">重命名</button>
                     <button onClick={() => void downloadTableCsv(table.id, table.name)} type="button">
                       <Download size={14} /> 导出 CSV
                     </button>
@@ -339,12 +362,45 @@ export default function TablesPage() {
           </section>
         </div>
       )}
+      {renameTarget && (
+        <div className="tablesModalBackdrop" role="presentation" onMouseDown={() => !busy && setRenameTarget(null)}>
+          <section className="tablesCreateDialog" role="dialog" aria-modal="true" aria-labelledby="rename-table-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="tablesDialogHeader">
+              <div><h2 id="rename-table-title">重命名数据表</h2><p>修改后会同步更新列表和数据表页面名称。</p></div>
+              <button className="tablesIconButton" aria-label="关闭" disabled={busy} onClick={() => setRenameTarget(null)} type="button">×</button>
+            </div>
+            <label className="tablesField">
+              <span>名称</span>
+              <input
+                autoFocus
+                maxLength={120}
+                value={renameName}
+                onChange={(event) => setRenameName(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') void handleRenameTable() }}
+              />
+            </label>
+            <div className="tablesDialogActions">
+              <button className="tablesButton" disabled={busy} onClick={() => setRenameTarget(null)} type="button">取消</button>
+              <button className="tablesButton tablesButtonPrimary" disabled={busy || !renameName.trim()} onClick={() => void handleRenameTable()} type="button">{busy ? '保存中...' : '保存'}</button>
+            </div>
+          </section>
+        </div>
+      )}
       {deleteTarget && (
         <div className="tablesModalBackdrop" role="presentation" onMouseDown={() => !busy && setDeleteTarget(null)}>
           <section className="tablesConfirmDialog" role="alertdialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
             <div className="tablesConfirmIcon"><Trash2 size={19} /></div>
             <div><h2>删除数据表？</h2><p>“{deleteTarget.name}”及其中的全部记录将被永久删除，无法恢复。</p></div>
             <div className="tablesDialogActions"><button className="tablesButton" disabled={busy} onClick={() => setDeleteTarget(null)} type="button">取消</button><button className="tablesButton tablesDangerButton" disabled={busy} onClick={() => void handleDeleteTable(deleteTarget)} type="button">{busy ? '删除中...' : '删除'}</button></div>
+          </section>
+        </div>
+      )}
+      {errorDialog && (
+        <div className="tablesModalBackdrop" role="presentation" onMouseDown={() => setErrorDialog(null)}>
+          <section className="tablesConfirmDialog tablesErrorDialog" role="alertdialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="tablesConfirmIcon"><AlertTriangle size={19} /></div>
+            <div><h2>{errorDialog.title}</h2><p>{errorDialog.message}</p></div>
+            <div className="tablesDialogActions"><button className="tablesButton tablesButtonPrimary" onClick={() => setErrorDialog(null)} type="button">知道了</button></div>
           </section>
         </div>
       )}

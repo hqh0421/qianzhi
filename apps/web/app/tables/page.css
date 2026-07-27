@@ -402,6 +402,7 @@
 .tablesConfirmDialog h2 { margin: 1px 0 0; color: #172033; font-size: 17px; }
 .tablesConfirmDialog p { margin: 7px 0 0; color: #64748b; font-size: 13px; line-height: 1.6; }
 .tablesConfirmDialog .tablesDialogActions { grid-column: 2; margin-top: 6px; }
+.tablesErrorDialog .tablesConfirmIcon { background: #fff7ed; color: #ea580c; }
 .tablesDangerButton { border-color: #dc2626; background: #dc2626; color: #fff; }
 .tablesDangerButton:hover { border-color: #b91c1c; background: #b91c1c; }
 

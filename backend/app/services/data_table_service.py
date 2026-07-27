@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.libs.logging import get_logger
 from app.models.data_table import DataTable, DataTableRow
@@ -171,6 +172,7 @@ class DataTableService:
             table.description = description.strip()
         if metadata is not None:
             table.meta = metadata
+            flag_modified(table, "meta")
         await self.session.flush()
         await self.session.refresh(table)
         return table
@@ -184,15 +186,20 @@ class DataTableService:
         table = await self.require_table(table_id, workspace_id)
         schema = self._schema_dict(table)
         columns = list(schema.get("columns") or [])
+        display_order = self._display_column_order(columns, table.meta or {})
         column = body.column.model_dump(by_alias=True)
         column["id"] = column.get("id") or _column_id()
         column["name"] = _normalize_name(column.get("name") or "", "Column name", 80)
         column["type"] = column.get("type") if column.get("type") in COLUMN_TYPES else "text"
         self._ensure_unique_column(columns, column["name"], column["id"])
         position = body.position if body.position is not None else len(columns)
-        columns.insert(max(0, min(position, len(columns))), column)
+        insert_at = max(0, min(position, len(columns)))
+        columns.insert(insert_at, column)
         schema["columns"] = columns
         table.schema = schema
+        flag_modified(table, "schema")
+        table.meta = self._metadata_after_column_insert(table.meta or {}, display_order, self._column_key(column), insert_at)
+        flag_modified(table, "meta")
 
         rows = await self._all_rows(table.id, workspace_id)
         for row in rows:
@@ -210,6 +217,7 @@ class DataTableService:
         column = self._find_column(columns, column_id)
         if not column:
             raise HTTPException(status_code=404, detail="Column not found")
+        old_key = self._column_key(column)
         if "name" in updates:
             next_name = _normalize_name(str(updates.get("name") or ""), "Column name", 80)
             self._ensure_unique_column(columns, next_name, str(column.get("id") or column.get("name")))
@@ -224,6 +232,20 @@ class DataTableService:
             column["unique"] = bool(updates["unique"])
         schema["columns"] = columns
         table.schema = schema
+        flag_modified(table, "schema")
+        new_key = self._column_key(column)
+        if new_key != old_key:
+            table.meta = self._metadata_after_column_rename(table.meta or {}, old_key, new_key)
+            flag_modified(table, "meta")
+            rows = await self._all_rows(table.id, workspace_id)
+            for row in rows:
+                data = dict(row.data or {})
+                if old_key in data:
+                    if new_key not in data:
+                        data[new_key] = data.pop(old_key)
+                    else:
+                        data.pop(old_key, None)
+                    row.data = data
         await self.session.flush()
         await self.session.refresh(table)
         return table
@@ -238,6 +260,9 @@ class DataTableService:
         storage_key = self._column_key(column)
         schema["columns"] = [item for item in columns if self._column_key(item) != storage_key]
         table.schema = schema
+        flag_modified(table, "schema")
+        table.meta = self._metadata_after_column_delete(table.meta or {}, storage_key)
+        flag_modified(table, "meta")
 
         rows = await self._all_rows(table.id, workspace_id)
         for row in rows:
@@ -543,8 +568,8 @@ class DataTableService:
 
     def _schema_dict(self, table: DataTable) -> dict[str, Any]:
         schema = dict(table.schema or {})
-        schema.setdefault("columns", [])
-        schema.setdefault("workflowGroups", [])
+        schema["columns"] = [dict(column) for column in schema.get("columns") or []]
+        schema["workflowGroups"] = [dict(group) for group in schema.get("workflowGroups") or []]
         return schema
 
     def _columns(self, table: DataTable) -> list[dict[str, Any]]:
@@ -560,6 +585,56 @@ class DataTableService:
             if key in {str(column.get("id") or ""), str(column.get("name") or "")}:
                 return column
         return None
+
+    def _display_column_order(self, columns: list[dict[str, Any]], metadata: dict[str, Any]) -> list[str]:
+        by_key = {self._column_key(column): column for column in columns}
+        ordered: list[str] = []
+        for key in list(metadata.get("columnOrder") or []) + [self._column_key(column) for column in columns]:
+            if key in by_key and key not in ordered:
+                ordered.append(key)
+
+        pinned = set(metadata.get("pinnedColumns") or [])
+        return [key for key in ordered if key in pinned] + [key for key in ordered if key not in pinned]
+
+    def _metadata_after_column_insert(
+        self,
+        metadata: dict[str, Any],
+        current_order: list[str],
+        new_key: str,
+        position: int,
+    ) -> dict[str, Any]:
+        next_order = [key for key in current_order if key != new_key]
+        next_order.insert(max(0, min(position, len(next_order))), new_key)
+        return {**metadata, "columnOrder": next_order}
+
+    def _metadata_after_column_delete(self, metadata: dict[str, Any], column_key: str) -> dict[str, Any]:
+        next_metadata = dict(metadata)
+        if isinstance(next_metadata.get("columnOrder"), list):
+            next_metadata["columnOrder"] = [key for key in next_metadata["columnOrder"] if key != column_key]
+        if isinstance(next_metadata.get("pinnedColumns"), list):
+            next_metadata["pinnedColumns"] = [key for key in next_metadata["pinnedColumns"] if key != column_key]
+        if isinstance(next_metadata.get("columnWidths"), dict):
+            next_metadata["columnWidths"] = {
+                key: value for key, value in next_metadata["columnWidths"].items() if key != column_key
+            }
+        return next_metadata
+
+    def _metadata_after_column_rename(self, metadata: dict[str, Any], old_key: str, new_key: str) -> dict[str, Any]:
+        next_metadata = dict(metadata)
+        if isinstance(next_metadata.get("columnOrder"), list):
+            next_metadata["columnOrder"] = [
+                new_key if key == old_key else key for key in next_metadata["columnOrder"]
+            ]
+        if isinstance(next_metadata.get("pinnedColumns"), list):
+            next_metadata["pinnedColumns"] = [
+                new_key if key == old_key else key for key in next_metadata["pinnedColumns"]
+            ]
+        if isinstance(next_metadata.get("columnWidths"), dict):
+            widths = dict(next_metadata["columnWidths"])
+            if old_key in widths:
+                widths[new_key] = widths.pop(old_key)
+            next_metadata["columnWidths"] = widths
+        return next_metadata
 
     def _normalize_columns(self, columns: list[dict[str, Any]]) -> list[dict[str, Any]]:
         normalized: list[dict[str, Any]] = []
