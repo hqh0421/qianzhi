@@ -755,3 +755,52 @@
     margin-left: 0;
   }
 }
+
+/* Column creation follows a two-step Sim-style flow: select a type, then configure it. */
+.qtColumnTypePicker { position: absolute; top: 44px; right: 0; z-index: 38; display: grid; width: 224px; padding: 8px; border: 1px solid #dfe5ee; border-radius: 8px; background: #fff; box-shadow: 0 18px 40px rgba(15, 23, 42, .16); }
+.qtColumnTypePicker p { margin: 5px 8px 7px; color: #64748b; font-size: 12px; font-weight: 650; }
+.qtColumnTypePicker button { display: grid; gap: 2px; width: 100%; border: 0; border-radius: 6px; background: transparent; color: #1f2937; cursor: pointer; padding: 8px; text-align: left; }
+.qtColumnTypePicker button:hover { background: #f1f5f9; }
+.qtColumnTypePicker button span { font-size: 13px; font-weight: 650; }
+.qtColumnTypePicker button small { color: #94a3b8; font-size: 11px; }
+
+.qtInlineNewColumn { width: 128px; min-width: 128px; }
+.qtInlineNewColumnWrap { position: relative; height: 38px; }
+.qtInlineNewColumnWrap > button { display: inline-flex; align-items: center; gap: 6px; width: 100%; height: 100%; border: 0; background: transparent; color: #475569; cursor: pointer; font: inherit; font-weight: 650; padding: 0 12px; text-align: left; }
+.qtInlineNewColumnWrap > button:hover { background: #eef2ff; color: #4f46e5; }
+.qtInlineColumnTypePicker { top: 36px; right: auto; left: 0; }
+
+.qtGrid tbody tr.selected td { background: #eef3ff; box-shadow: inset 0 1px 0 #c7d2fe, inset 0 -1px 0 #c7d2fe; }
+
+.qtCellDialogBackdrop { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 24px; background: rgba(15, 23, 42, .22); }
+.qtCellDialog { display: flex; flex-direction: column; width: min(630px, 100%); min-height: 330px; max-height: min(72vh, 640px); overflow: hidden; border: 1px solid #dbe2ea; border-radius: 10px; background: #fff; box-shadow: 0 24px 64px rgba(15, 23, 42, .22); }
+.qtCellDialog header { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid #edf2f7; color: #172033; padding: 0 16px; }
+.qtCellDialog header span { border-radius: 5px; background: #eef2ff; color: #4f46e5; font-size: 11px; font-weight: 700; padding: 3px 6px; }
+.qtCellDialog textarea, .qtCellDialog > select { flex: 1; min-height: 210px; border: 0; color: #172033; font: inherit; line-height: 1.65; outline: 0; padding: 16px; resize: vertical; }
+.qtCellDialog > select { flex: 0 0 44px; min-height: 44px; margin: 16px; border: 1px solid #dbe2ea; border-radius: 7px; padding: 0 10px; }
+.qtCellDialog textarea.invalid, .qtCellDialog > select[aria-invalid="true"] { background: #fff7f7; box-shadow: inset 0 0 0 2px #ef4444; }
+.qtCellDialogError { margin: 0 16px 12px; color: #b91c1c; font-size: 12px; }
+.qtCellDialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; border-top: 1px solid #edf2f7; color: #64748b; font-size: 12px; padding: 0 16px; }
+.qtCellDialog footer div { display: flex; gap: 8px; }
+.qtCellDialog footer button { min-height: 32px; border: 1px solid #dbe2ea; border-radius: 7px; background: #fff; color: #334155; cursor: pointer; font: inherit; font-size: 13px; font-weight: 650; padding: 0 12px; }
+.qtCellDialog footer button.qtPrimary { border-color: #4f46e5; background: #4f46e5; color: #fff; }
+
+/* Sim-style drawers keep column setup and enrichment browsing at the right edge. */
+.qtNewColumnPopover { position: fixed; top: 0; right: 0; z-index: 60; width: min(380px, 100vw); height: 100vh; align-content: start; border: 0; border-left: 1px solid #e5e7eb; border-radius: 0; box-shadow: -18px 0 42px rgba(15, 23, 42, .14); padding: 24px; }
+.qtNewColumnPopover::before { content: '新建列'; color: #172033; font-size: 18px; font-weight: 750; margin-bottom: 8px; }
+.qtNewColumnPopover .qtNewColumnActions { margin-top: 12px; }
+.qtColumnDrawerClose { position: absolute; top: 18px; right: 18px; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: transparent; color: #64748b; cursor: pointer; }.qtColumnDrawerClose:hover { background: #f1f5f9; color: #172033; }
+.qtEnrichmentDrawer { position: fixed; top: 0; right: 0; z-index: 62; display: flex; flex-direction: column; width: min(586px, 100vw); height: 100vh; border-left: 1px solid #e5e7eb; background: #fff; box-shadow: -18px 0 42px rgba(15, 23, 42, .14); }
+.qtEnrichmentDrawer header { display: flex; align-items: center; justify-content: space-between; min-height: 52px; border-bottom: 1px solid #e5e7eb; padding: 0 16px; }
+.qtEnrichmentDrawer header strong { font-size: 18px; font-weight: 650; }
+.qtEnrichmentDrawer header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; background: transparent; color: #64748b; cursor: pointer; }
+.qtEnrichmentSearch { display: flex; align-items: center; gap: 8px; margin: 18px 16px; border: 1px solid #d9dce3; border-radius: 9px; background: #f7f7f8; color: #6b7280; padding: 0 11px; }
+.qtEnrichmentSearch input { width: 100%; height: 42px; border: 0; background: transparent; color: #1f2937; font: inherit; font-size: 16px; outline: 0; }
+.qtEnrichmentOptions { display: grid; gap: 2px; overflow: auto; padding: 0 16px 20px; }
+.qtEnrichmentOptions button { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; align-items: start; border: 0; border-radius: 8px; background: transparent; color: #4b5563; cursor: pointer; padding: 12px 2px; text-align: left; }
+.qtEnrichmentOptions button:hover { background: #f8fafc; color: #111827; padding-left: 8px; padding-right: 8px; }
+.qtEnrichmentOptions span { display: grid; gap: 5px; }.qtEnrichmentOptions strong { color: #1f2937; font-size: 16px; font-weight: 650; }.qtEnrichmentOptions small { color: #6b7280; font-size: 14px; line-height: 1.45; }
+.qtCellDialogBackdrop { place-items: end; padding: 0 24px 24px 0; background: transparent; pointer-events: none; }
+.qtCellDialog { pointer-events: auto; width: min(630px, calc(100vw - 32px)); min-height: 300px; }
+.qtCellDisplay { display: block; width: 100%; height: 37px; overflow: hidden; border: 0; background: transparent; color: #171717; cursor: text; font: inherit; padding: 0 10px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.qtCellDisplay:hover { background: #f8fafc; }.qtCellDisplay:focus { background: #fff; box-shadow: inset 0 0 0 2px #4f46e5; outline: 0; }.qtCellDisplay.requiredMissing { background: #fffafa; box-shadow: inset 0 0 0 1px #fca5a5; color: #b91c1c; }

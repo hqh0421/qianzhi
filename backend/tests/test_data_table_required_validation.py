@@ -1,3 +1,6 @@
+import asyncio
+from types import SimpleNamespace
+
 import pytest
 from fastapi import HTTPException
 
@@ -48,3 +51,23 @@ def test_draft_missing_required_column_is_detected() -> None:
     missing = service._missing_required_columns(required_table(), {"col_weather": " "})
 
     assert missing == ["天气"]
+
+
+def test_unique_values_use_exact_matching_not_prefix_matching() -> None:
+    table = DataTable(
+        workspace_id="workspace-test",
+        name="Unique values",
+        schema={"columns": [{"id": "col_code", "name": "code", "type": "text", "required": False, "unique": True}]},
+    )
+    service = DataTableService(None)  # type: ignore[arg-type]
+
+    async def rows(*_args: object, **_kwargs: object):
+        return [SimpleNamespace(id="row-12", data={"col_code": "12"})]
+
+    service._all_rows = rows  # type: ignore[method-assign]
+    asyncio.run(service._check_unique_values(table, {"col_code": "121"}))
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(service._check_unique_values(table, {"col_code": "12"}))
+
+    assert exc_info.value.status_code == 409

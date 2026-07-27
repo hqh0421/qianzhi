@@ -12,13 +12,18 @@ import {
   Download,
   FileUp,
   Filter,
+  Globe2,
+  Building2,
+  Mail,
   MoreHorizontal,
-  PanelRightOpen,
+  Phone,
   Pin,
   PinOff,
   Plus,
   RefreshCcw,
   Search,
+  ShieldCheck,
+  Sparkles,
   Table2,
   Trash2,
   X,
@@ -50,6 +55,14 @@ const columnTypes: Array<{ value: TableColumnType; label: string }> = [
   { value: 'boolean', label: '布尔' },
   { value: 'date', label: '日期' },
   { value: 'json', label: 'JSON' },
+]
+
+const enrichmentOptions = [
+  { id: 'work-email', label: '工作邮箱', description: '根据姓名、公司或 LinkedIn 地址查找工作邮箱。', icon: Mail },
+  { id: 'email-verification', label: '邮箱验证', description: '检查邮箱的可投递性和风险状态。', icon: ShieldCheck },
+  { id: 'phone-number', label: '电话号码', description: '根据联系人姓名、公司或 LinkedIn 地址查找电话号码。', icon: Phone },
+  { id: 'company-domain', label: '公司域名', description: '根据公司名称查找网站域名。', icon: Globe2 },
+  { id: 'company-info', label: '公司信息', description: '根据域名查询公司规模和描述。', icon: Building2 },
 ]
 
 const operators = [
@@ -120,6 +133,7 @@ function CellEditor({
   column,
   focusRequested,
   onFocused,
+  onOpenEditor,
   row,
   tableId,
   onSaved,
@@ -127,6 +141,7 @@ function CellEditor({
   column: TableColumn
   focusRequested?: boolean
   onFocused?: () => void
+  onOpenEditor: (row: DataTableRow, column: TableColumn) => void
   row: DataTableRow
   tableId: string
   onSaved: (row: DataTableRow) => void
@@ -191,6 +206,7 @@ function CellEditor({
             setValue(event.target.value)
             if (event.target.value) setError('')
           }}
+          onClick={() => onOpenEditor(row, column)}
         >
           <option value="">请选择</option>
           <option value="true">是</option>
@@ -216,6 +232,7 @@ function CellEditor({
           setValue(event.target.value)
           if (event.target.value.trim()) setError('')
         }}
+        onClick={() => onOpenEditor(row, column)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
         }}
@@ -223,6 +240,82 @@ function CellEditor({
       {missingRequiredValue ? <span className="qtRequiredHint">必填</span> : null}
     </div>
   )
+}
+
+function CellEditDialog({
+  column,
+  row,
+  tableId,
+  onClose,
+  onSaved,
+}: {
+  column: TableColumn
+  row: DataTableRow
+  tableId: string
+  onClose: () => void
+  onSaved: (row: DataTableRow) => void
+}) {
+  const key = columnKey(column)
+  const [value, setValue] = useState(valueToText(row.data[key]))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const inputRef = useRef<HTMLTextAreaElement | HTMLSelectElement>(null)
+  const requiredMissing = column.required && isEmptyValue(parseValue(value, column.type))
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  async function save() {
+    const nextValue = parseValue(value, column.type)
+    if (column.required && isEmptyValue(nextValue)) {
+      setError(`“${column.name}”为必填项，请先填写内容。`)
+      return
+    }
+    setSaving(true)
+    setError('')
+    try {
+      const result = await updateRow(tableId, row.id, { [key]: nextValue })
+      onSaved(result.row)
+      onClose()
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : '保存单元格失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="qtCellDialogBackdrop" onMouseDown={onClose}>
+      <section className="qtCellDialog" role="dialog" aria-modal="true" aria-label={`编辑${column.name}`} onMouseDown={(event) => event.stopPropagation()}>
+        <header><strong>{column.name}</strong><span>{columnTypeLabel(column.type)}</span></header>
+        {column.type === 'boolean' ? (
+          <select ref={inputRef as any} value={value} onChange={(event) => setValue(event.target.value)} aria-invalid={requiredMissing || !!error}>
+            <option value="">请选择</option><option value="true">是</option><option value="false">否</option>
+          </select>
+        ) : (
+          <textarea
+            ref={inputRef as any}
+            className={requiredMissing || error ? 'invalid' : ''}
+            value={value}
+            onChange={(event) => { setValue(event.target.value); setError('') }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') onClose()
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') void save()
+            }}
+          />
+        )}
+        {error ? <p className="qtCellDialogError" role="alert">{error}</p> : null}
+        <footer><span>Ctrl/⌘ + Enter 保存 · Esc 取消</span><div><button onClick={onClose} type="button">取消</button><button className="qtPrimary" disabled={saving} onClick={() => void save()} type="button">{saving ? '保存中...' : '保存'}</button></div></footer>
+      </section>
+    </div>
+  )
+}
+
+function DisplayCell({ column, row, onOpenEditor }: { column: TableColumn; row: DataTableRow; onOpenEditor: (row: DataTableRow, column: TableColumn) => void }) {
+  const value = valueToText(row.data[columnKey(column)])
+  const missing = column.required && isEmptyValue(value)
+  return <button className={`qtCellDisplay ${missing ? 'requiredMissing' : ''}`} onClick={() => onOpenEditor(row, column)} type="button">{value || (missing ? '必填' : '')}</button>
 }
 
 export default function TableDetailPage() {
@@ -246,6 +339,8 @@ export default function TableDetailPage() {
   const [activeRow, setActiveRow] = useState<DataTableRow | null>(null)
   const [rowDrawerError, setRowDrawerError] = useState('')
   const [newColumnOpen, setNewColumnOpen] = useState(false)
+  const [newColumnPickerAnchor, setNewColumnPickerAnchor] = useState<'header' | 'inline' | null>(null)
+  const [newColumnPosition, setNewColumnPosition] = useState<number | undefined>(undefined)
   const [newColumnName, setNewColumnName] = useState('')
   const [newColumnType, setNewColumnType] = useState<TableColumnType>('text')
   const [newColumnRequired, setNewColumnRequired] = useState(false)
@@ -253,6 +348,9 @@ export default function TableDetailPage() {
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({})
   const [renamingColumn, setRenamingColumn] = useState<{ id: string; name: string } | null>(null)
   const [focusCell, setFocusCell] = useState<{ rowId: string; columnId: string } | null>(null)
+  const [cellEditor, setCellEditor] = useState<{ row: DataTableRow; column: TableColumn } | null>(null)
+  const [enrichmentOpen, setEnrichmentOpen] = useState(false)
+  const [enrichmentSearch, setEnrichmentSearch] = useState('')
 
   const columns = useMemo(
     () => sortColumns(table?.schema.columns || [], table?.metadata.columnOrder, table?.metadata.pinnedColumns),
@@ -316,6 +414,17 @@ export default function TableDetailPage() {
     setTable(updated)
   }
 
+  function openColumnComposer(type: TableColumnType = 'text', position = columns.length) {
+    setNewColumnName('')
+    setNewColumnType(type)
+    setNewColumnRequired(false)
+    setNewColumnUnique(false)
+    setNewColumnPosition(position)
+    setNewColumnPickerAnchor(null)
+    setEnrichmentOpen(false)
+    setNewColumnOpen(true)
+  }
+
   async function handleAddColumn() {
     if (!table || !newColumnName.trim()) return
     setBusy(true)
@@ -325,12 +434,13 @@ export default function TableDetailPage() {
         type: newColumnType,
         required: newColumnRequired,
         unique: newColumnUnique,
-      })
+      }, newColumnPosition)
       setTable(updated)
       setNewColumnName('')
       setNewColumnType('text')
       setNewColumnRequired(false)
       setNewColumnUnique(false)
+      setNewColumnPosition(undefined)
       setNewColumnOpen(false)
       await loadRowsOnly(updated)
     } catch (error) {
@@ -391,11 +501,15 @@ export default function TableDetailPage() {
     setBusy(true)
     try {
       const result = await insertRow(table.id, blankRow(columns), position, true)
-      setRows((current) => [...current, result.row])
+      setRows((current) => {
+        const next = [...current]
+        next.splice(Math.max(0, Math.min(position ?? next.length, next.length)), 0, result.row)
+        return next
+      })
       setTable((current) => current ? { ...current, rowCount: current.rowCount + 1 } : current)
       const firstRequiredColumn = columns.find((column) => column.required) || columns[0]
       if (firstRequiredColumn) {
-        setFocusCell({ rowId: result.row.id, columnId: columnKey(firstRequiredColumn) })
+        setCellEditor({ row: result.row, column: firstRequiredColumn })
       }
     } catch (error) {
       alert(error instanceof Error ? error.message : '添加行失败')
@@ -531,7 +645,7 @@ export default function TableDetailPage() {
   const allSelected = displayRows.length > 0 && displayRows.every((row) => selectedRows.has(row.id))
 
   return (
-    <main className="qtPage" onClick={() => { setColumnMenu(null); setNewColumnOpen(false) }}>
+    <main className="qtPage" onClick={() => { setColumnMenu(null); setNewColumnOpen(false); setNewColumnPickerAnchor(null) }}>
       <header className="qtHeader">
         <div className="qtBreadcrumbs">
           <Link href="/tables"><ArrowLeft size={15} /> 返回数据表</Link>
@@ -546,11 +660,19 @@ export default function TableDetailPage() {
             <Download size={15} /> 导出 CSV
           </button>
           <div className="qtNewColumnMenuWrap" onClick={(event) => event.stopPropagation()}>
-            <button className="qtButton qtPrimary" disabled={busy || !table} onClick={() => setNewColumnOpen((value) => !value)} type="button">
+            <button className="qtButton qtPrimary" disabled={busy || !table} onClick={() => setNewColumnPickerAnchor((value) => value === 'header' ? null : 'header')} type="button">
               <Plus size={15} /> 新建列
             </button>
+            {newColumnPickerAnchor === 'header' && (
+              <div className="qtColumnTypePicker">
+                <p>选择新列类型</p>
+                <button onClick={() => { setNewColumnPickerAnchor(null); setEnrichmentOpen(true) }} type="button"><span><Sparkles size={14} /> 扩展能力</span><small>自动补全联系人和公司信息</small></button>
+                {columnTypes.map((item) => <button key={item.value} onClick={() => openColumnComposer(item.value)} type="button"><span>{item.label}</span><small>新建{item.label}列</small></button>)}
+              </div>
+            )}
             {newColumnOpen && (
-              <div className="qtNewColumnPopover">
+              <aside className="qtNewColumnPopover">
+                <button className="qtColumnDrawerClose" onClick={() => setNewColumnOpen(false)} title="关闭" type="button"><X size={16} /></button>
                 <label>
                   <span>列名称</span>
                   <input autoFocus placeholder="例如：状态" value={newColumnName} onChange={(event) => setNewColumnName(event.target.value)} />
@@ -580,6 +702,7 @@ export default function TableDetailPage() {
                       setNewColumnType('text')
                       setNewColumnRequired(false)
                       setNewColumnUnique(false)
+                      setNewColumnPosition(undefined)
                     }}
                     type="button"
                   >
@@ -587,7 +710,7 @@ export default function TableDetailPage() {
                   </button>
                   <button className="qtButton qtPrimary" disabled={!newColumnName.trim() || busy} onClick={handleAddColumn} type="button">创建</button>
                 </div>
-              </div>
+              </aside>
             )}
           </div>
         </div>
@@ -655,7 +778,6 @@ export default function TableDetailPage() {
                       onChange={() => setSelectedRows(allSelected ? new Set() : new Set(displayRows.map((row) => row.id)))}
                     />
                   </th>
-                  <th className="qtRowNumber">#</th>
                   {columns.map((column) => {
                     const key = columnKey(column)
                     const pinned = table.metadata.pinnedColumns?.includes(key)
@@ -688,6 +810,8 @@ export default function TableDetailPage() {
                                 </form>
                               ) : <button onClick={() => setRenamingColumn({ id: key, name: column.name })} type="button">重命名</button>}
                               <button onClick={() => void handleTogglePin(column)} type="button">{pinned ? <PinOff size={14} /> : <Pin size={14} />} {pinned ? '取消固定' : '固定列'}</button>
+                              <button onClick={() => openColumnComposer('text', columns.indexOf(column))} type="button">向左插入列</button>
+                              <button onClick={() => openColumnComposer('text', columns.indexOf(column) + 1)} type="button">向右插入列</button>
                               <button onClick={() => void handleMoveColumn(column, -1)} type="button">左移</button>
                               <button onClick={() => void handleMoveColumn(column, 1)} type="button">右移</button>
                               <select value={column.type} onChange={(event) => void handleUpdateColumn(column, { type: event.target.value as TableColumnType })}>
@@ -716,43 +840,42 @@ export default function TableDetailPage() {
                       </th>
                     )
                   })}
-                  <th className="qtTrailingCol" />
+                  <th className="qtInlineNewColumn">
+                    <div className="qtInlineNewColumnWrap" onClick={(event) => event.stopPropagation()}>
+                      <button onClick={() => setNewColumnPickerAnchor((value) => value === 'inline' ? null : 'inline')} type="button"><Plus size={14} /> 新建列</button>
+                      {newColumnPickerAnchor === 'inline' && (
+                        <div className="qtColumnTypePicker qtInlineColumnTypePicker">
+                          <p>选择新列类型</p>
+                          <button onClick={() => { setNewColumnPickerAnchor(null); setEnrichmentOpen(true) }} type="button"><span><Sparkles size={14} /> 扩展能力</span><small>自动补全联系人和公司信息</small></button>
+                          {columnTypes.map((item) => <button key={item.value} onClick={() => openColumnComposer(item.value)} type="button"><span>{item.label}</span><small>新建{item.label}列</small></button>)}
+                        </div>
+                      )}
+                    </div>
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {displayRows.map((row, index) => (
-                  <tr key={row.id}>
+                {displayRows.map((row) => (
+                  <tr className={selectedRows.has(row.id) ? 'selected' : ''} key={row.id}>
                     <td className="qtSelectCol">
                       <input checked={selectedRows.has(row.id)} type="checkbox" onChange={() => toggleRow(row.id)} />
-                    </td>
-                    <td className="qtRowNumber">
-                      <button onClick={() => openRowDrawer(row)} type="button">{index + 1}</button>
                     </td>
                     {columns.map((column) => {
                       const key = columnKey(column)
                       return (
                         <td key={key} style={{ width: columnWidths[key] || 180, minWidth: columnWidths[key] || 180 }}>
-                          <CellEditor
+                          <DisplayCell
                             column={column}
-                            focusRequested={focusCell?.rowId === row.id && focusCell.columnId === key}
-                            onFocused={() => setFocusCell(null)}
+                            onOpenEditor={(targetRow, targetColumn) => setCellEditor({ row: targetRow, column: targetColumn })}
                             row={row}
-                            tableId={table.id}
-                            onSaved={handleSavedRow}
                           />
                         </td>
                       )
                     })}
-                    <td className="qtTrailingCol">
-                      <button className="qtIconButton" onClick={() => openRowDrawer(row)} title="打开行详情" type="button">
-                        <PanelRightOpen size={14} />
-                      </button>
-                    </td>
                   </tr>
                 ))}
                 <tr>
                   <td className="qtSelectCol" />
-                  <td className="qtRowNumber" />
                   <td colSpan={Math.max(1, columns.length + 1)}>
                     <button className="qtAddRowButton" disabled={busy} onClick={() => void handleAddRow()} type="button">
                       <Plus size={15} /> 添加行
@@ -826,6 +949,27 @@ export default function TableDetailPage() {
           </footer>
         </aside>
       )}
+      {enrichmentOpen ? (
+        <aside className="qtEnrichmentDrawer" aria-label="扩展能力">
+          <header><strong>扩展能力</strong><button onClick={() => setEnrichmentOpen(false)} title="关闭" type="button"><X size={17} /></button></header>
+          <label className="qtEnrichmentSearch"><Search size={16} /><input autoFocus placeholder="搜索" value={enrichmentSearch} onChange={(event) => setEnrichmentSearch(event.target.value)} /></label>
+          <div className="qtEnrichmentOptions">
+            {enrichmentOptions.filter((item) => `${item.label}${item.description}`.toLowerCase().includes(enrichmentSearch.trim().toLowerCase())).map((item) => {
+              const Icon = item.icon
+              return <button key={item.id} onClick={() => { openColumnComposer('text'); setNewColumnName(item.label) }} type="button"><Icon size={18} /><span><strong>{item.label}</strong><small>{item.description}</small></span></button>
+            })}
+          </div>
+        </aside>
+      ) : null}
+      {cellEditor && table ? (
+        <CellEditDialog
+          column={cellEditor.column}
+          row={cellEditor.row}
+          tableId={table.id}
+          onClose={() => setCellEditor(null)}
+          onSaved={handleSavedRow}
+        />
+      ) : null}
     </main>
   )
 }

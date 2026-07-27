@@ -409,7 +409,15 @@ export default function FilesPage() {
               ) : null}
             </div>
           ) : (
-            <div className="filesCards">
+            <div className="filesCards filesList">
+              <div className="filesListHeader" role="row">
+                <span className="filesListNameHeader">名称</span>
+                <span>类型</span>
+                <span>大小</span>
+                <span>归属</span>
+                <span>更新时间</span>
+                <span>操作</span>
+              </div>
               {displayItems.map((item) => {
                 const folder = isFolder(item)
                 const typeInfo = getTypeInfo(item)

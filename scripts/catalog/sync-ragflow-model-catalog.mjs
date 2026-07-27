@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
-const repositoryRoot = resolve(import.meta.dirname, '..')
+const repositoryRoot = resolve(import.meta.dirname, '..', '..')
 const sourcePath = resolve(repositoryRoot, 'reference-projects/ragflow/conf/llm_factories.json')
 const outputPath = resolve(repositoryRoot, 'apps/web/public/ragflow/model-catalog.json')
 
@@ -20,11 +20,9 @@ const providers = source.factory_llm_infos.map((factory) => {
     const sourceTypes = Array.isArray(model.model_type) ? model.model_type : [model.model_type]
     for (const sourceType of sourceTypes) {
       const type = typeMap[sourceType]
-      if (!type || !model.llm_name)
-        continue
+      if (!type || !model.llm_name) continue
       const key = `${type}:${model.llm_name}`
-      if (seen.has(key))
-        continue
+      if (seen.has(key)) continue
       seen.add(key)
 
       const contextWindow = Math.min(Math.max(Number(model.max_tokens) || 128000, 1), 10000000)
@@ -39,10 +37,7 @@ const providers = source.factory_llm_infos.map((factory) => {
     }
   }
 
-  return {
-    name: factory.name,
-    models,
-  }
+  return { name: factory.name, models }
 })
 
 const catalog = {
