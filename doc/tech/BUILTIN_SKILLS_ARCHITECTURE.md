@@ -16,7 +16,8 @@
   -> 首次列出或加载时在工作区物化
   -> 完整包复制到 workspace/{workspaceId}/skills/{skillId}/...
   -> workspace_skills 保存工作区绑定、版本、哈希、启用状态
-  -> Agent 仍通过 load_user_skill / run_user_skill 使用
+  -> 通用 Skill 通过 load_user_skill / run_user_skill 使用
+  -> Skill 创建和更新通过 create_workspace_skill / inspect_workspace_skill 编排
 ```
 
 这样继续满足 Skill 包按工作区隔离的要求，同时允许平台统一发布和升级内置能力。
@@ -116,7 +117,8 @@ backend/builtin_skills/
    - 复用 Codex 的简洁、渐进式披露和包校验原则。
    - 第一版支持根据结构化参数生成 `SKILL.md`、可选资源文件和 ZIP 产物。
    - ZIP 作为 `WorkspaceFile` 返回，用户可在超级智能体对话中下载。
-   - “直接安装生成结果”需要独立、需确认的安装工具，不能由 runner 自行写数据库。
+   - 超级智能体通过 `create_workspace_skill` 调用；Tool 只委托受信任内置创建器，默认安装生成结果。
+   - 更新前通过 `inspect_workspace_skill` 读取现有文本资源，再以 `operation=update` 重新生成。
 2. `word-docs`
    - 使用 runner 已有 `python-docx`，生成 DOCX 并返回下载文件。
 3. `pdf-report`
@@ -171,7 +173,7 @@ backend/builtin_skills/
 ## 7. 实施顺序
 
 1. 已实现仓库内置目录、工作区物化、版本、来源和内置包 `verified` 标记。
-2. 已交付 `skill-creator` 的“生成并下载 ZIP”闭环。
+2. 已交付 `skill-creator` 的生成、自动安装、检查和迭代更新闭环；创建/更新入口为专用 Tool。
 3. 下一步交付 Word/PDF/XLSX/PPTX 四个文档产物 Skill。
 4. 增加运行记录、审批、取消、重试和并发队列。
 5. 再接需要浏览器、外部凭据或异步任务的 Skill。

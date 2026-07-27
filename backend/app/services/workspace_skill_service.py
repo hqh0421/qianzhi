@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 from app.core.file_system.service import FileService
+from app.libs.logging import get_logger
 from app.models.workspace_skill import WorkspaceSkill
 from app.repositories.workspace_skill_repository import WorkspaceSkillRepository
 from app.services.workspace_skill_import_service import (
@@ -19,6 +20,8 @@ from app.services.workspace_skill_import_service import (
 )
 from app.services.workspace_skill_runner_service import WorkspaceSkillRunnerService, get_skill_execution_config
 from app.services.workspace_skill_storage_service import WorkspaceSkillStorageService
+
+logger = get_logger("services.workspace_skill")
 
 
 class WorkspaceSkillService:
@@ -510,5 +513,224 @@ class WorkspaceSkillService:
             defer_loading=True,
             execute_locally=True,
             params={"workspaceId": workspace_id, "skillNames": skill_names},
+            input_schema_override=input_model.model_json_schema(),
+        )
+
+    def build_create_tool(self, workspace_id: str, skills: list[WorkspaceSkill]) -> AgentToolDefinition | None:
+        """Build the direct super-agent entrypoint for the trusted skill creator."""
+        creator = next(
+            (
+                skill
+                for skill in skills
+                if skill.name == "skill-creator"
+                and skill.enabled
+                and skill.source_type == "builtin"
+                and skill.trust_status == "verified"
+                and get_skill_execution_config(skill)
+            ),
+            None,
+        )
+        if creator is None:
+            return None
+
+        input_model = create_model(
+            "CreateWorkspaceSkillInput",
+            operation=(
+                str,
+                Field(
+                    default="create",
+                    description="Use create for a new Skill or update after inspecting an existing Skill.",
+                ),
+            ),
+            name=(str, Field(description="New Skill name: lowercase letters, numbers, and hyphens only.")),
+            description=(str, Field(description="What the Skill does and which user requests should trigger it.")),
+            instructions=(str, Field(description="Complete Markdown instructions for the generated SKILL.md.")),
+            files=(
+                list[dict[str, str]],
+                Field(
+                    default_factory=list,
+                    description="Optional text resources, scripts, or assets as path/content objects.",
+                ),
+            ),
+            display_name=(str | None, Field(default=None, description="Optional display name.")),
+            short_description=(str | None, Field(default=None, description="Optional UI short description.")),
+            default_prompt=(
+                str | None,
+                Field(default=None, description="Optional example prompt containing $skill-name."),
+            ),
+            execution=(
+                dict[str, Any] | None,
+                Field(default=None, description="Optional Qianzhi Python execution configuration."),
+            ),
+            existing_skill_name=(
+                str | None,
+                Field(default=None, description="Required for update: the inspected existing Skill name."),
+            ),
+            iteration_notes=(
+                str | None,
+                Field(
+                    default=None,
+                    description="Observed real-use failure or requested refinement; use it to improve this revision.",
+                ),
+            ),
+            export_only=(
+                bool,
+                Field(
+                    default=False,
+                    description="Set true only when the user explicitly requests a ZIP export without installation.",
+                ),
+            ),
+        )
+
+        async def _executor(payload: dict[str, Any], session) -> AgentToolExecutionResult:
+            operation = str(payload.get("operation") or "create").strip().lower()
+            if operation not in {"create", "update"}:
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary="Skill 操作类型无效",
+                    errors=["operation must be create or update"],
+                )
+            existing_name = str(payload.get("existing_skill_name") or "").strip()
+            if operation == "update":
+                if not existing_name:
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary="更新 Skill 前必须先检查现有定义",
+                        errors=["existing_skill_name is required for update"],
+                    )
+                existing = await WorkspaceSkillRepository(session).get_by_name(workspace_id, existing_name)
+                if existing is None:
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary=f"待更新的 Skill 不存在: {existing_name}",
+                        errors=[f'skill "{existing_name}" not found'],
+                    )
+                if existing.source_type == "builtin":
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary="系统内置 Skill 不可直接更新",
+                        errors=["create a new Skill instead of overwriting a builtin Skill"],
+                    )
+            current_creator = await WorkspaceSkillRepository(session).get_by_name(workspace_id, "skill-creator")
+            if not (
+                current_creator
+                and current_creator.enabled
+                and current_creator.source_type == "builtin"
+                and current_creator.trust_status == "verified"
+                and get_skill_execution_config(current_creator)
+            ):
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary="可信的内置 skill-creator 不可用",
+                    errors=["create_workspace_skill requires the verified built-in skill-creator"],
+                )
+
+            params = {
+                key: value
+                for key, value in payload.items()
+                if key not in {"operation", "existing_skill_name", "iteration_notes", "export_only", "exportOnly"}
+                and value is not None
+            }
+            run_tool = self.build_run_tool(workspace_id, [current_creator])
+            if run_tool is None:
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary="可信的内置 skill-creator 不可执行",
+                    errors=["skill-creator has no executable configuration"],
+                )
+            logger.info(
+                "Workspace Skill %s requested: workspace=%s name=%s exportOnly=%s "
+                "hasIterationNotes=%s creatorVersion=%s",
+                operation,
+                workspace_id,
+                params.get("name"),
+                bool(payload.get("export_only", False)),
+                bool(str(payload.get("iteration_notes") or "").strip()),
+                current_creator.version,
+            )
+            result = await run_tool.executor(
+                {
+                    "skill_name": "skill-creator",
+                    "params": params,
+                    "install_generated_skill": not bool(payload.get("export_only", False)),
+                },
+                session,
+            )
+            logger.info(
+                "Workspace Skill %s finished: workspace=%s name=%s ok=%s installed=%s",
+                operation,
+                workspace_id,
+                params.get("name"),
+                result.ok,
+                bool((result.data or {}).get("installedSkill")),
+            )
+            return result
+
+        return AgentToolDefinition(
+            name="create_workspace_skill",
+            title="Create Workspace Skill",
+            description=(
+                "Create or update an installable workspace Skill through the verified built-in skill-creator. "
+                "Use a precise trigger description, reusable instructions, and scripts only for deterministic work. "
+                "For updates, first call inspect_workspace_skill, then pass operation=update and existing_skill_name. "
+                "The generated Skill is installed automatically unless export_only is true."
+            ),
+            category="skill",
+            service="skill-creator",
+            input_model=input_model,
+            executor=_executor,
+            defer_loading=False,
+            execute_locally=True,
+            params={"workspaceId": workspace_id, "creatorSkill": "skill-creator", "direct": True},
+            input_schema_override=input_model.model_json_schema(),
+        )
+
+    def build_inspect_tool(self, workspace_id: str, skills: list[WorkspaceSkill]) -> AgentToolDefinition | None:
+        if not any(skill.enabled for skill in skills):
+            return None
+
+        input_model = create_model(
+            "InspectWorkspaceSkillInput",
+            skill_name=(str, Field(description="Exact existing workspace Skill name to inspect before updating.")),
+        )
+
+        async def _executor(payload: dict[str, Any], session) -> AgentToolExecutionResult:
+            skill_name = str(payload.get("skill_name") or "").strip()
+            skill = await WorkspaceSkillRepository(session).get_by_name(workspace_id, skill_name)
+            if skill is None or not skill.enabled:
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary=f"Skill 不存在或未启用: {skill_name}",
+                    errors=[f'skill "{skill_name}" not found or disabled'],
+                )
+            package = None
+            if skill.package_object_key:
+                package_bytes = await self._storage.download_package(skill)
+                package = parse_skill_package(package_bytes, filename=skill.package_filename or "skill.zip")
+            return AgentToolExecutionResult(
+                ok=True,
+                summary=f"已检查 Skill: {skill.name}",
+                data={
+                    "name": skill.name,
+                    "description": skill.description,
+                    "version": skill.version,
+                    "sourceType": skill.source_type,
+                    "instructions": package.content if package else skill.content,
+                    "files": package.files if package else (skill.package_files or {}),
+                    "manifest": package.manifest if package else skill.package_manifest,
+                },
+            )
+
+        return AgentToolDefinition(
+            name="inspect_workspace_skill",
+            title="Inspect Workspace Skill",
+            description="Inspect an existing Skill and its text resources before creating an update.",
+            category="skill",
+            service="skill-creator",
+            input_model=input_model,
+            executor=_executor,
+            defer_loading=False,
+            execute_locally=True,
+            params={"workspaceId": workspace_id, "direct": True},
             input_schema_override=input_model.model_json_schema(),
         )

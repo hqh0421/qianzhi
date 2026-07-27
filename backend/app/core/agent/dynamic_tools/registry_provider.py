@@ -83,6 +83,18 @@ async def load_agent_tool_registry(
         )
         if run_skill_tool:
             registry.register(run_skill_tool)
+        create_skill_tool = skill_service.build_create_tool(
+            workspace_id,
+            enabled_skills,
+        )
+        if create_skill_tool:
+            registry.register(create_skill_tool)
+        inspect_skill_tool = skill_service.build_inspect_tool(
+            workspace_id,
+            enabled_skills,
+        )
+        if inspect_skill_tool:
+            registry.register(inspect_skill_tool)
 
         mcp_service = WorkspaceMcpService(session)
         for mcp_tool, mcp_server in await mcp_service.list_tools(workspace_id, enabled_only=True):

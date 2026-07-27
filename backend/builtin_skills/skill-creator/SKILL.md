@@ -240,12 +240,11 @@ skill-name/
 
 ### 步骤 5：生成并验证安装包
 
-设计完成后，调用 `run_user_skill`：
+设计完成后，调用 `create_workspace_skill`。该专用 Tool 会验证并执行内置
+`skill-creator`，再自动安装生成结果：
 
 ```json
 {
-  "skill_name": "skill-creator",
-  "params": {
     "name": "weekly-report",
     "description": "Create a weekly project report from structured highlights. Use for weekly status, delivery summaries, risks, and next-step planning.",
     "instructions": "# Weekly Report\n\nRead the supplied highlights. Group them into outcomes, risks, and next actions. Keep statements factual and identify missing evidence.",
@@ -258,19 +257,16 @@ skill-name/
     "display_name": "Weekly Report",
     "short_description": "Create concise weekly project status reports",
     "default_prompt": "Use $weekly-report to prepare this week's project update."
-  }
 }
 ```
 
 成功生成 ZIP 后，默认由千智后端自动安装到当前工作区，不要要求用户补充“创建并安装”
-之类的提示词，也不要让用户下载后再到集成中心手动上传。正常创建时直接调用：
+之类的提示词，也不要让用户下载后再到集成中心手动上传。不要绕过专用 Tool 直接调用
+`run_user_skill`：
 
 ```json
 {
-  "skill_name": "skill-creator",
-  "params": {
-    "...": "其余创建参数"
-  }
+  "...": "其余创建参数"
 }
 ```
 
@@ -282,11 +278,8 @@ skill-name/
 
 ```json
 {
-  "skill_name": "skill-creator",
-  "params": {
-    "...": "其余创建参数"
-  },
-  "install_generated_skill": false
+  "...": "其余创建参数",
+  "export_only": true
 }
 ```
 
@@ -350,7 +343,7 @@ skill-name/
 - `scripts/quick_validate.py`：校验 frontmatter、命名和基础结构。
 - `scripts/main.py`：千智 runner 使用的确定性 ZIP 生成入口。
 
-在千智超级智能体对话中，优先通过 `run_user_skill` 调用 `scripts/main.py`，这样产物会自动
+在千智超级智能体对话中，优先通过 `create_workspace_skill` 调用 `scripts/main.py`，这样产物会自动
 回传 MinIO 和文件中心。在仓库或本地开发场景中，可以直接使用初始化器和校验器：
 
 ```bash
@@ -365,12 +358,12 @@ python scripts/quick_validate.py ./skills/my-skill
 
 更新不是简单覆盖。先执行：
 
-1. 加载已有 `SKILL.md`。
+1. 调用 `inspect_workspace_skill` 加载已有 `SKILL.md`、文本资源和包清单。
 2. 按资源清单加载需要修改的文本 references 或 scripts。
 3. 明确用户要求改变了什么、哪些行为必须保持兼容。
 4. 保留仍然有效的触发条件、流程和资源。
 5. 删除过期、重复或相互冲突的说明。
-6. 重新生成完整替换包并执行同样的验证。
+6. 使用 `create_workspace_skill`，设置 `operation=update`、`existing_skill_name`，重新生成完整替换包并执行同样的验证。
 
 当前千智 `skill-creator` 接收 JSON 文本资源，可以重建 Markdown、YAML、Python、JSON、
 SVG 等文本文件；它不能通过 JSON 参数无损重建 PNG、字体、Office 模板等二进制附件。
@@ -407,9 +400,9 @@ SVG 等文本文件；它不能通过 JSON 参数无损重建 PNG、字体、Off
 脚本生成的文件会由后端校验、上传 MinIO、注册为 `WorkspaceFile`，然后在超级智能体
 对话中提供鉴权下载。
 
-## 11. Runner 参数契约
+## 11. 专用 Tool 参数契约
 
-`run_user_skill.params` 支持：
+`create_workspace_skill` 支持：
 
 - `name`：必需；Skill 名称，会规范化为小写连字符格式。
 - `description`：必需；能力和触发场景，最多 1024 个字符。
@@ -419,13 +412,15 @@ SVG 等文本文件；它不能通过 JSON 参数无损重建 PNG、字体、Off
 - `short_description`：可选；UI 简介。
 - `default_prompt`：可选；包含 `$skill-name` 的示例请求。
 - `execution`：可选；千智 Python 执行入口声明。
+- `operation`：可选，`create` 或 `update`；更新必须提供 `existing_skill_name`。
+- `existing_skill_name`：更新目标的已检查 Skill 名称。
+- `iteration_notes`：可选；真实试用中观察到的失败或改进要求。
+- `export_only`：可选；仅在用户明确要求 ZIP 而不安装时为 `true`。
 
-`install_generated_skill` 不是 runner 的 `params` 字段，而是 `run_user_skill` 的顶层布尔
-参数。它只对系统内置且已验证的 `skill-creator` 生效：
+`create_workspace_skill` 会在内部调用受信任的 `skill-creator` Runner，并控制安装行为：
 
-- 省略（默认）：生成 ZIP 后自动安装到当前工作区；
-- `true`：显式要求自动安装，效果与默认行为相同；
-- `false`：仅生成 ZIP，不安装；只在用户明确要求仅导出时使用。
+- 默认：生成 ZIP 后自动安装到当前工作区；
+- `export_only=true`：仅生成 ZIP，不安装；只在用户明确要求仅导出时使用。
 
 自动安装得到的 Skill 来源为 `generated`，信任状态仍为 `unverified`。这表示创建链路可信，
 但 Skill 内容和其中的用户脚本不会因此自动获得系统级信任。

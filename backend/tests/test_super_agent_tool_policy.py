@@ -3,7 +3,10 @@ import unittest
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 from app.schemas.model import BaseSchema
-from app.services.agent_profiles.super_agent_profile import get_default_super_agent_allowed_tool_names
+from app.services.agent_profiles.super_agent_profile import (
+    build_default_super_agent_system_prompt,
+    get_default_super_agent_allowed_tool_names,
+)
 
 
 class _EmptyInput(BaseSchema):
@@ -33,6 +36,8 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
 
         self.assertTrue(
             {
+                "create_workspace_skill",
+                "inspect_workspace_skill",
                 "load_user_skill",
                 "file_fetch",
                 "file_compress",
@@ -43,6 +48,22 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "browser_use_screenshot",
             }.issubset(allowed)
         )
+
+    def test_profile_routes_skill_creation_to_verified_creator(self):
+        prompt = build_default_super_agent_system_prompt()
+
+        self.assertIn("create_workspace_skill", prompt)
+        self.assertIn("inspect_workspace_skill", prompt)
+        self.assertIn("skill-creator", prompt)
+        self.assertIn("export_only", prompt)
+
+    def test_create_workspace_skill_is_available_without_deferred_loading(self):
+        registry = AgentToolRegistry()
+        registry.register(_tool("create_workspace_skill", service="skill-creator"))
+        registry.register(_tool("inspect_workspace_skill", service="skill-creator"))
+
+        self.assertFalse(is_deferred_for_main_agent(registry.get("create_workspace_skill")))
+        self.assertFalse(is_deferred_for_main_agent(registry.get("inspect_workspace_skill")))
 
     def test_workspace_skill_mcp_and_dynamic_tools_are_deferred(self):
         registry = AgentToolRegistry()

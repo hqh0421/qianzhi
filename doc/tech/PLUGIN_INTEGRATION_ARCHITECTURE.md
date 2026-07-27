@@ -362,9 +362,10 @@ Skill 仍然只作为提示词/知识型 Skill 加载。当前 runner 是共享�
 
 ### 10.4 平台内置 Skill
 
-当前代码没有平台内置 Skill 目录、`source_type=builtin` 安装链路和升级 API。建议采用
-“平台版本化目录 + 安装时复制到工作区 MinIO + 复用 `workspace_skills`”的模型，第一批
-优先适配 `skill-creator` 和文档产物类 Skill。详细方案见
+当前代码已具备平台内置 Skill 目录、`source_type=builtin` 工作区物化链路，以及内置
+`skill-creator`。超级智能体通过 `create_workspace_skill` 创建或安装，并在更新前通过
+`inspect_workspace_skill` 读取现有定义；底层仍复用 `workspace_skills`、MinIO 和 Runner。
+多版本目录和升级 API 仍是后续能力。详细方案见
 [`BUILTIN_SKILLS_ARCHITECTURE.md`](BUILTIN_SKILLS_ARCHITECTURE.md)。
 
 内置 Skill 上线前必须补齐 `trust_status=verified` 执行门禁；当前字段虽然存在，

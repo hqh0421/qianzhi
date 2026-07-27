@@ -42,6 +42,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [syncingId, setSyncingId] = useState<string | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editorMode, setEditorMode] = useState<'manual' | 'upload' | 'skillhub' | 'github' | 'url'>('manual')
   const [packageFile, setPackageFile] = useState<File | null>(null)
@@ -141,6 +142,27 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  async function handleToggle(skill: WorkspaceSkill) {
+    setTogglingId(skill.id)
+    try {
+      await saveWorkspaceSkill({
+        id: skill.id,
+        workspaceId: skill.workspaceId,
+        name: skill.name,
+        description: skill.description,
+        content: skill.content,
+        enabled: !skill.enabled,
+      })
+      addToast('success', `已${!skill.enabled ? '启用' : '停用'} Skill: ${skill.name}`)
+      await loadSkills()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '切换 Skill 状态失败'
+      addToast('error', message)
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
   return (
     <RegistrySection
       count={skills.length}
@@ -175,6 +197,9 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                 {skill.packageSize ? ` · ${(skill.packageSize / 1024).toFixed(1)} KB` : ''}
               </small>
               <div className="registryListItemActions">
+                <button className="ghostButton" disabled={togglingId === skill.id} onClick={() => { void handleToggle(skill) }} type="button">
+                  {skill.enabled ? '停用' : '启用'}
+                </button>
                 {!['manual', 'upload'].includes(skill.sourceType) ? (
                   <button className="ghostButton" disabled={syncingId === skill.id} onClick={() => { void handleSync(skill) }} type="button">
                     <RefreshCw size={14} />

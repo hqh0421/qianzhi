@@ -142,6 +142,8 @@ Base64 传输是第一阶段的受限同步协议，适合当前 Skill 包和文
 
 - `load_user_skill`：读取 Skill 指令和文本资源，不执行代码。
 - `run_user_skill`：当前执行带合法 `execution` 声明且已启用的工作区 Skill；信任门禁待补。
+- `create_workspace_skill`：超级智能体的直接创建/更新入口；仅委托已验证的内置 `skill-creator`，并负责 ZIP 自动安装。
+- `inspect_workspace_skill`：更新前读取已有 Skill 的指令、文本资源和包清单；随后由 `create_workspace_skill` 生成替换包。
 - Agent 工具参数不接受 `workspaceId`、对象键、入口路径或执行命令；这些信息全部由后端根据当前会话和数据库记录确定。
 
 ## 9. 当前能力与问题

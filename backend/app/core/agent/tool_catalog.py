@@ -14,7 +14,12 @@ from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 def is_deferred_for_main_agent(tool: AgentToolDefinition) -> bool:
     if not tool.exposed:
         return False
-    if tool.name in {"search_tools", "load_tool_detail"}:
+    if tool.name in {
+        "search_tools",
+        "load_tool_detail",
+        "create_workspace_skill",
+        "inspect_workspace_skill",
+    }:
         return False
     params = tool.params or {}
     if params.get("discovery"):

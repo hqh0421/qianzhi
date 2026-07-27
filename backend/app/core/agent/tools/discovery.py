@@ -9,19 +9,38 @@ from app.core.agent.tool_catalog import (
     build_exposed_tool_catalog,
     is_deferred_for_main_agent,
 )
-from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+from app.core.agent.tools.registry import (
+    AgentToolDefinition,
+    AgentToolExecutionResult,
+    AgentToolRegistry,
+)
 from app.schemas.model import BaseSchema
-
 
 DISCOVERY_TOOL_NAMES = {"search_tools", "load_tool_detail"}
 
 
 class SearchToolsInput(BaseSchema):
-    query: str | None = Field(default=None, description="Keyword query for tool name, title, description, category, or service")
+    query: str | None = Field(
+        default=None,
+        description=(
+            "One or more whitespace-separated keywords for tool name, title, "
+            "description, category, or service. A tool matching any keyword is returned."
+        ),
+    )
     category: str | None = Field(default=None, description="Optional category filter")
     service: str | None = Field(default=None, description="Optional service filter")
-    deferred_only: bool = Field(default=True, alias="deferredOnly", description="Whether to return only deferred-load tools")
-    max_results: int = Field(default=20, alias="maxResults", ge=1, le=50, description="Maximum number of tools to return")
+    deferred_only: bool = Field(
+        default=True,
+        alias="deferredOnly",
+        description="Whether to return only deferred-load tools",
+    )
+    max_results: int = Field(
+        default=20,
+        alias="maxResults",
+        ge=1,
+        le=50,
+        description="Maximum number of tools to return",
+    )
 
 
 class LoadToolDetailInput(BaseSchema):
@@ -40,8 +59,9 @@ def register_discovery_tools(registry: AgentToolRegistry) -> None:
         service = str(payload.get("service") or "").strip().lower()
         deferred_only = bool(payload.get("deferredOnly", payload.get("deferred_only", True)))
         max_results = int(payload.get("maxResults", payload.get("max_results", 20)) or 20)
+        query_terms = query.split()
 
-        results: list[dict[str, Any]] = []
+        ranked_results: list[tuple[int, str, dict[str, Any]]] = []
         for tool in build_exposed_tool_catalog(registry):
             name = str(tool.get("name") or "")
             if name in DISCOVERY_TOOL_NAMES:
@@ -62,20 +82,26 @@ def register_discovery_tools(registry: AgentToolRegistry) -> None:
                     str(tool.get("service") or ""),
                 ]
             ).lower()
-            if query and query not in haystack:
+            matched_terms = sum(term in haystack for term in query_terms)
+            if query_terms and not matched_terms:
                 continue
-            results.append(
-                {
-                    "name": name,
-                    "title": str(tool.get("title") or ""),
-                    "description": str(tool.get("description") or ""),
-                    "category": str(tool.get("category") or ""),
-                    "service": str(tool.get("service") or ""),
-                    "deferLoading": is_deferred,
-                }
+            ranked_results.append(
+                (
+                    matched_terms,
+                    name,
+                    {
+                        "name": name,
+                        "title": str(tool.get("title") or ""),
+                        "description": str(tool.get("description") or ""),
+                        "category": str(tool.get("category") or ""),
+                        "service": str(tool.get("service") or ""),
+                        "deferLoading": is_deferred,
+                    },
+                )
             )
-            if len(results) >= max_results:
-                break
+
+        ranked_results.sort(key=lambda item: (-item[0], item[1]))
+        results = [item[2] for item in ranked_results[:max_results]]
 
         note = (
             "Call load_tool_detail with exact toolNames before invoking a deferred tool."
@@ -160,7 +186,8 @@ def register_discovery_tools(registry: AgentToolRegistry) -> None:
             name="load_tool_detail",
             title="Load Tool Detail",
             description=(
-                "Load full parameter schemas for deferred tools by exact tool name so they can be called in later steps."
+                "Load full parameter schemas for deferred tools by exact tool name "
+                "so they can be called in later steps."
             ),
             category="system",
             service="discovery",
