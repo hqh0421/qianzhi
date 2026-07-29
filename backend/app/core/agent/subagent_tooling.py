@@ -26,8 +26,8 @@ def build_subagent_discovery_tools() -> list[dict[str, Any]]:
         build_openai_tool_schema(type("ToolLike", (), {
             "name": "search_tools",
             "description": (
-                "Search this subagent's internal tools by keyword. "
-                "Use before loading a tool's full schema."
+                "按关键词搜索此子智能体的内部工具。"
+                "加载工具完整 schema 前使用。"
             ),
             "input_model": search_model,
             "input_schema_override": search_model.model_json_schema(),
@@ -35,7 +35,7 @@ def build_subagent_discovery_tools() -> list[dict[str, Any]]:
         build_openai_tool_schema(type("ToolLike", (), {
             "name": "load_tool_detail",
             "description": (
-                "Load full parameter schemas for this subagent's internal tools by exact tool name."
+                "按精确工具名加载此子智能体内部工具的完整参数 schema。"
             ),
             "input_model": load_model,
             "input_schema_override": load_model.model_json_schema(),
@@ -107,13 +107,13 @@ def search_subagent_tools(
         if len(results) >= max_results:
             break
     note = (
-        "Call load_tool_detail with exact toolNames before invoking an internal tool."
+        "调用内部工具前，先用精确 toolNames 调用 load_tool_detail 加载参数 schema。"
         if results
-        else "No matching tools found."
+        else "未找到匹配的内部工具。"
     )
     return AgentToolExecutionResult(
         ok=True,
-        summary=f"Found {len(results)} internal tool(s). {note}",
+        summary=f"找到 {len(results)} 个内部工具。{note}",
         data={"tools": results, "count": len(results), "note": note},
     )
 
@@ -160,9 +160,9 @@ def load_subagent_tool_detail(
         })
         loaded_names.append(tool_def.name)
 
-    summary = f"Loaded {len(loaded_names)} internal tool(s): {', '.join(loaded_names)}"
+    summary = f"已加载 {len(loaded_names)} 个内部工具：{', '.join(loaded_names)}"
     if missing:
-        summary += f". Missing: {', '.join(missing)}"
+        summary += f"。未找到：{', '.join(missing)}"
     return AgentToolExecutionResult(
         ok=True,
         summary=summary,

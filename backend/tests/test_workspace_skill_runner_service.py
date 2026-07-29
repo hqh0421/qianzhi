@@ -193,7 +193,7 @@ async def test_builtin_skill_creator_can_create_and_install_in_one_tool_call(mon
     creator.trust_status = "verified"
 
     repository = AsyncMock()
-    repository.get_by_name.return_value = creator
+    repository.get_by_name.side_effect = lambda _workspace_id, name: creator if name == "skill-creator" else None
     monkeypatch.setattr(
         "app.services.workspace_skill_service.WorkspaceSkillRepository",
         lambda session: repository,
@@ -302,7 +302,7 @@ async def test_create_workspace_skill_tool_delegates_to_verified_creator(monkeyp
     creator.trust_status = "verified"
 
     repository = AsyncMock()
-    repository.get_by_name.return_value = creator
+    repository.get_by_name.side_effect = lambda _workspace_id, name: creator if name == "skill-creator" else None
     monkeypatch.setattr(
         "app.services.workspace_skill_service.WorkspaceSkillRepository",
         lambda session: repository,
@@ -384,6 +384,67 @@ async def test_create_workspace_skill_update_requires_inspected_skill_name(monke
     assert result.ok is False
     assert result.errors == ["existing_skill_name is required for update"]
     repository.get_by_name.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_workspace_skill_rejects_name_collision(monkeypatch) -> None:
+    creator = _skill()
+    creator.name = "skill-creator"
+    creator.source_type = "builtin"
+    creator.trust_status = "verified"
+    existing = _skill()
+    existing.name = "weekly-report"
+    repository = AsyncMock()
+    repository.get_by_name.return_value = existing
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRepository",
+        lambda session: repository,
+    )
+
+    tool = WorkspaceSkillService(AsyncMock()).build_create_tool("workspace-1", [creator])
+    assert tool is not None
+    result = await tool.executor(
+        {"name": "weekly-report", "description": "Create a weekly report.", "instructions": "# Weekly Report"},
+        AsyncMock(),
+    )
+
+    assert result.ok is False
+    assert result.errors == ["use operation=update after inspect_workspace_skill instead of overwriting a Skill"]
+
+
+@pytest.mark.asyncio
+async def test_create_workspace_skill_update_rejects_stale_inspection(monkeypatch) -> None:
+    creator = _skill()
+    creator.name = "skill-creator"
+    creator.source_type = "builtin"
+    creator.trust_status = "verified"
+    existing = _skill()
+    existing.name = "weekly-report"
+    existing.source_type = "generated"
+    existing.content_hash = "current-hash"
+    repository = AsyncMock()
+    repository.get_by_name.return_value = existing
+    monkeypatch.setattr(
+        "app.services.workspace_skill_service.WorkspaceSkillRepository",
+        lambda session: repository,
+    )
+
+    tool = WorkspaceSkillService(AsyncMock()).build_create_tool("workspace-1", [creator])
+    assert tool is not None
+    result = await tool.executor(
+        {
+            "operation": "update",
+            "existing_skill_name": "weekly-report",
+            "existing_content_hash": "stale-hash",
+            "name": "weekly-report",
+            "description": "Create a weekly report.",
+            "instructions": "# Weekly Report",
+        },
+        AsyncMock(),
+    )
+
+    assert result.ok is False
+    assert result.errors == ["existing_content_hash does not match the current Skill version"]
 
 
 @pytest.mark.asyncio

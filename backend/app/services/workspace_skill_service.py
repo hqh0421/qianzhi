@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -22,6 +23,11 @@ from app.services.workspace_skill_runner_service import WorkspaceSkillRunnerServ
 from app.services.workspace_skill_storage_service import WorkspaceSkillStorageService
 
 logger = get_logger("services.workspace_skill")
+
+
+def _canonical_skill_name(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "-", value.strip().lower())
+    return re.sub(r"-{2,}", "-", normalized.strip("-"))
 
 
 class WorkspaceSkillService:
@@ -566,6 +572,13 @@ class WorkspaceSkillService:
                 str | None,
                 Field(default=None, description="Required for update: the inspected existing Skill name."),
             ),
+            existing_content_hash=(
+                str | None,
+                Field(
+                    default=None,
+                    description="Required for update: contentHash returned by inspect_workspace_skill.",
+                ),
+            ),
             iteration_notes=(
                 str | None,
                 Field(
@@ -591,6 +604,13 @@ class WorkspaceSkillService:
                     errors=["operation must be create or update"],
                 )
             existing_name = str(payload.get("existing_skill_name") or "").strip()
+            requested_name = _canonical_skill_name(str(payload.get("name") or ""))
+            if not requested_name:
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary="Skill 名称无效",
+                    errors=["name must normalize to lowercase letters, numbers, and hyphens"],
+                )
             if operation == "update":
                 if not existing_name:
                     return AgentToolExecutionResult(
@@ -611,6 +631,33 @@ class WorkspaceSkillService:
                         summary="系统内置 Skill 不可直接更新",
                         errors=["create a new Skill instead of overwriting a builtin Skill"],
                     )
+                if requested_name != existing.name:
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary="更新 Skill 时不能更改名称",
+                        errors=["name must match existing_skill_name for update"],
+                    )
+                inspected_hash = str(payload.get("existing_content_hash") or "").strip()
+                if not inspected_hash:
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary="更新 Skill 前必须提供已检查版本",
+                        errors=["existing_content_hash is required for update"],
+                    )
+                if inspected_hash != str(existing.content_hash or ""):
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary="Skill 已在检查后发生变化",
+                        errors=["existing_content_hash does not match the current Skill version"],
+                    )
+            else:
+                existing = await WorkspaceSkillRepository(session).get_by_name(workspace_id, requested_name)
+                if existing is not None:
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary=f"Skill 已存在: {requested_name}",
+                        errors=["use operation=update after inspect_workspace_skill instead of overwriting a Skill"],
+                    )
             current_creator = await WorkspaceSkillRepository(session).get_by_name(workspace_id, "skill-creator")
             if not (
                 current_creator
@@ -628,9 +675,18 @@ class WorkspaceSkillService:
             params = {
                 key: value
                 for key, value in payload.items()
-                if key not in {"operation", "existing_skill_name", "iteration_notes", "export_only", "exportOnly"}
+                if key
+                not in {
+                    "operation",
+                    "existing_skill_name",
+                    "existing_content_hash",
+                    "iteration_notes",
+                    "export_only",
+                    "exportOnly",
+                }
                 and value is not None
             }
+            params["name"] = requested_name
             run_tool = self.build_run_tool(workspace_id, [current_creator])
             if run_tool is None:
                 return AgentToolExecutionResult(
@@ -714,6 +770,7 @@ class WorkspaceSkillService:
                     "name": skill.name,
                     "description": skill.description,
                     "version": skill.version,
+                    "contentHash": skill.content_hash,
                     "sourceType": skill.source_type,
                     "instructions": package.content if package else skill.content,
                     "files": package.files if package else (skill.package_files or {}),

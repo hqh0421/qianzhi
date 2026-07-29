@@ -623,6 +623,22 @@ async def run_agent_chat_stream(
                         kind="success" if ok else "error",
                         step_id="executing",
                     )
+                elif event_type in {"tool_approval_required", "subagent_tool_approval_required"}:
+                    tool_name = str(event.get("tool") or "")
+                    agent_name = str(event.get("name") or "")
+                    detail = f"{agent_name + ' 子智能体将' if agent_name else ''}调用 {tool_name}，等待你的确认"
+                    yield _sse_data(
+                        {
+                            "type": "approval:required",
+                            "data": {
+                                "tool": tool_name,
+                                "arguments": event.get("arguments") or {},
+                                "approvalKey": event.get("approvalKey"),
+                                "subagentName": agent_name or None,
+                            },
+                        }
+                    )
+                    yield _activity("等待审批", detail, kind="info", step_id="executing")
                 elif event_type == "subagent_started":
                     if planning_started:
                         yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})

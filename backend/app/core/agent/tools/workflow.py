@@ -12,14 +12,14 @@ from typing import Any
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent.node_catalog import build_exposed_node_catalog, get_node_schema as build_node_schema_by_type
+from app.core.agent.node_catalog import build_exposed_node_catalog
+from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_type
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.catalog import list_node_definitions
 from app.core.workflow import GraphPlanner
 from app.schemas.model import BaseSchema
 from app.services import workflow_service
-
 
 # ── Helpers ────────────────────────────────────────────────────
 
@@ -109,6 +109,10 @@ class GetWorkflowInput(BaseSchema):
     workspace_id: str | None = Field(default=None, alias="workspaceId")
 
 
+class ListWorkflowsInput(BaseSchema):
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
+
+
 class SearchNodesInput(BaseSchema):
     workflow_id: str
     workspace_id: str | None = Field(default=None, alias="workspaceId")
@@ -129,6 +133,24 @@ class GetNodeUpstreamReferencesInput(BaseSchema):
     workflow_id: str
     workspace_id: str | None = Field(default=None, alias="workspaceId")
     node_ids: list[str] = Field(default_factory=list, alias="nodeIds")
+
+
+class RunWorkflowInput(BaseSchema):
+    workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
+    input_text: str = Field(default="", alias="inputText")
+    target_node_id: str | None = Field(default=None, alias="targetNodeId")
+
+
+class ListWorkflowRunsInput(BaseSchema):
+    workflow_id: str
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class GetWorkflowRunTraceInput(BaseSchema):
+    run_id: str = Field(alias="runId")
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
 
 
 # ── Executors ──────────────────────────────────────────────────
@@ -157,6 +179,36 @@ async def _get_workflow(payload: dict[str, Any], session: AsyncSession | None) -
             "nodes": nodes,
             "edges": edges,
         },
+    )
+
+
+async def _list_workflows(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    workspace_id = str(payload.get("workspace_id") or "").strip()
+    if session and not workspace_id:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="Listing workflows requires workspace context",
+            errors=["missing workspaceId"],
+        )
+    if session:
+        workflows = await workflow_service.list_workflows_db(session, tenant_id=workspace_id)
+    else:
+        workflows = workflow_service.list_workflows()
+    summaries = [
+        {
+            "id": workflow["id"],
+            "name": workflow.get("name", ""),
+            "description": workflow.get("description", ""),
+            "nodeCount": len(workflow.get("nodes", [])),
+            "edgeCount": len(workflow.get("edges", [])),
+            "updatedAt": workflow.get("updatedAt", ""),
+        }
+        for workflow in workflows
+    ]
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=f"Found {len(summaries)} workflow(s)",
+        data={"workflows": summaries, "total": len(summaries)},
     )
 
 
@@ -310,10 +362,81 @@ async def _get_node_upstream_references(payload: dict[str, Any], session: AsyncS
     )
 
 
+async def _run_workflow(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    workspace_id = str(payload.get("workspace_id") or "").strip()
+    if not workspace_id:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="Running a workflow requires workspace context",
+            errors=["missing workspaceId"],
+        )
+    result = await workflow_service.run_workflow(
+        str(payload["workflow_id"]),
+        str(payload.get("input_text") or ""),
+        workspace_id=workspace_id,
+        session=session,
+        target_node_id=payload.get("target_node_id"),
+    )
+    return AgentToolExecutionResult(
+        ok=str(result.get("status") or "") not in {"failed", "error"},
+        summary=f"Workflow run completed: {result.get('status', 'unknown')}",
+        data=result,
+    )
+
+
+async def _list_workflow_runs(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    if session is None:
+        return AgentToolExecutionResult(ok=False, summary="Workflow run history requires a database session")
+    workspace_id = str(payload.get("workspace_id") or "").strip()
+    if not workspace_id:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="Workflow run history requires workspace context",
+            errors=["missing workspaceId"],
+        )
+    runs = await workflow_service.list_workflow_runs_db(
+        session,
+        str(payload["workflow_id"]),
+        limit=int(payload.get("limit") or 10),
+        tenant_id=workspace_id,
+    )
+    return AgentToolExecutionResult(ok=True, summary=f"Found {len(runs)} workflow run(s)", data={"runs": runs})
+
+
+async def _get_workflow_run_trace(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+    if session is None:
+        return AgentToolExecutionResult(ok=False, summary="Workflow run trace requires a database session")
+    workspace_id = str(payload.get("workspace_id") or "").strip()
+    if not workspace_id:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="Workflow run trace requires workspace context",
+            errors=["missing workspaceId"],
+        )
+    trace = await workflow_service.get_workflow_run_steps_db(
+        session,
+        str(payload["run_id"]),
+        tenant_id=workspace_id,
+    )
+    if trace is None:
+        return AgentToolExecutionResult(ok=False, summary="Workflow run not found")
+    return AgentToolExecutionResult(ok=True, summary="Loaded workflow run trace", data=trace)
+
+
 # ── Registration ───────────────────────────────────────────────
 
 
 def register_workflow_tools(registry: AgentToolRegistry) -> None:
+    registry.register(
+        AgentToolDefinition(
+            name="list_workflows",
+            title="列出工作流",
+            description="列出当前工作区的工作流，用于定位后续查询、编辑、运行或诊断的目标。",
+            category="workflow",
+            input_model=ListWorkflowsInput,
+            executor=_list_workflows,
+        )
+    )
     registry.register(
         AgentToolDefinition(
             name="list_nodes",
@@ -322,6 +445,36 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
             category="workflow",
             input_model=ListNodesInput,
             executor=_list_nodes,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="run_workflow",
+            title="运行工作流",
+            description="仅当用户明确要求运行或测试时，使用测试输入执行工作流并返回结果。",
+            category="workflow",
+            input_model=RunWorkflowInput,
+            executor=_run_workflow,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="list_workflow_runs",
+            title="列出工作流运行记录",
+            description="列出近期工作流运行记录，供故障诊断使用。",
+            category="workflow",
+            input_model=ListWorkflowRunsInput,
+            executor=_list_workflow_runs,
+        )
+    )
+    registry.register(
+        AgentToolDefinition(
+            name="get_workflow_run_trace",
+            title="读取工作流运行追踪",
+            description="读取一次工作流运行的步骤级追踪、输入、输出和错误信息。",
+            category="workflow",
+            input_model=GetWorkflowRunTraceInput,
+            executor=_get_workflow_run_trace,
         )
     )
     registry.register(

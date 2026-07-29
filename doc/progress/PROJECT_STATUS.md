@@ -4,8 +4,9 @@
 
 - **Skill 与 Runner**：完整包已按工作区存入 MinIO；首个系统内置 `skill-creator`
   已加入仓库目录并在工作区首次使用时自动物化；超级智能体可通过
-  `load_user_skill` 加载指令，通过 `run_user_skill` 在独立 runner 执行声明式 Python
-  入口；产物注册为 `WorkspaceFile` 并在对话中提供鉴权下载。
+  `load_user_skill` 加载通用指令，通过 `run_user_skill` 在独立 runner 执行声明式 Python
+  入口；Skill 创建和迭代通过前置 `create_workspace_skill` / `inspect_workspace_skill`
+  编排，产物注册为 `WorkspaceFile` 并在对话中提供鉴权下载。
 - **MinIO 工作区隔离**：新文件、知识库原文件、Skill 包和临时对象统一写入
   `workspace/{workspace_id}/{domain}/...`；跨工作区客户端 key 读取已拒绝，历史知识库对象
   保留数据库授权读取兼容。
@@ -30,7 +31,9 @@
   `verified` 作为普通上传可执行包的强制门禁；开放不可信脚本前仍须补齐审批和信任流。
 - **内置 Skill**：已实现仓库级目录、工作区幂等物化、`builtin + verified` 标记、
   MinIO 隔离存储和系统包保护；`skill-creator` 可在 runner 中生成标准 ZIP，并由对话
-  文件卡片下载。Word、PDF、XLSX、PPTX 通用 Skill 仍待逐个适配。详见
+  文件卡片下载。专用创建 Tool 默认自动安装，更新前要求检查 `contentHash`，拒绝同名
+  创建覆盖和检查后的过期更新；已完成真实创建—更新—检查回归。Word、PDF、XLSX、PPTX
+  通用 Skill 仍待逐个适配。详见
   [`BUILTIN_SKILLS_ARCHITECTURE.md`](../tech/BUILTIN_SKILLS_ARCHITECTURE.md)。
 
 ## 2026-07-24 模型配置运行前拦截

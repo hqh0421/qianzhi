@@ -10,7 +10,6 @@ from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutio
 from app.schemas.common import BaseSchema
 from app.services.data_table_service import DataTableService, row_to_response, table_to_response
 
-
 TableOperation = Literal[
     "list_tables",
     "get_schema",
@@ -27,15 +26,15 @@ TableOperation = Literal[
 
 
 class TableToolInput(BaseSchema):
-    operation: TableOperation = Field(description="Data table operation")
-    workspaceId: str = Field(description="Current workspace ID")
-    tableId: str | None = Field(default=None, description="Target data table ID")
-    rowId: str | None = Field(default=None, description="Target row ID")
-    filter: dict[str, Any] | None = Field(default=None, description="Filter expression")
-    sort: dict[str, str] | None = Field(default=None, description="Sort expression")
-    data: dict[str, Any] | None = Field(default=None, description="Single row data or update patch")
-    rows: list[dict[str, Any]] | None = Field(default=None, description="Rows for batch insert")
-    conflictTarget: str | None = Field(default=None, description="Unique column used by upsert")
+    operation: TableOperation = Field(description="数据表操作类型")
+    workspaceId: str = Field(description="当前工作区 ID")
+    tableId: str | None = Field(default=None, description="目标数据表 ID")
+    rowId: str | None = Field(default=None, description="目标数据行 ID")
+    filter: dict[str, Any] | None = Field(default=None, description="筛选表达式")
+    sort: dict[str, str] | None = Field(default=None, description="排序表达式")
+    data: dict[str, Any] | None = Field(default=None, description="单行数据或更新补丁")
+    rows: list[dict[str, Any]] | None = Field(default=None, description="批量插入的数据行")
+    conflictTarget: str | None = Field(default=None, description="upsert 使用的唯一列")
     limit: int = Field(default=100, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
 
@@ -121,8 +120,8 @@ def register_table_tools(registry: AgentToolRegistry) -> None:
     registry.register(
         AgentToolDefinition(
             name="table",
-            title="Data table",
-            description="List, query, insert, update, and delete workspace data table rows.",
+            title="工作区数据表",
+            description="列出、查询、插入、更新和删除工作区数据表中的数据行。",
             category="data",
             input_model=TableToolInput,
             executor=execute_table_tool,

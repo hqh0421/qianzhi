@@ -162,6 +162,8 @@ async def handle_workspace_agent_chat(
         session=session,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
+        approval_mode=request.approval_mode,
+        approved_tool_call_keys=request.approved_tool_call_keys,
     )
     response_text = runtime_response.content or build_workspace_agent_mock_response(
         request.prompt,

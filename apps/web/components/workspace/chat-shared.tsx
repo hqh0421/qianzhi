@@ -106,6 +106,30 @@ type Citation = {
   sourceIndex?: number
 }
 
+type ApprovalRequest = {
+  tool: string
+  arguments: Record<string, unknown>
+  approvalKey: string
+  subagentName?: string
+}
+
+function getApprovalRequests(message: Message): ApprovalRequest[] {
+  const value = message.metadata?.approvalRequests
+  return Array.isArray(value) ? value.filter((item): item is ApprovalRequest => (
+    Boolean(item) && typeof item === 'object' && typeof (item as ApprovalRequest).approvalKey === 'string'
+  )) : []
+}
+
+function ApprovalCards({ requests, onApprove }: { requests: ApprovalRequest[]; onApprove?: (keys: string[]) => void }) {
+  if (!requests.length) return null
+  return <div className="agentApprovalCards">
+    {requests.map((request) => <div className="agentApprovalCard" key={request.approvalKey}>
+      <div><b>等待批准：{toolLabel(request.tool)}</b><p>{request.subagentName ? `${request.subagentName} 子智能体` : '智能体'}请求执行此操作。</p></div>
+      <button type="button" onClick={() => onApprove?.([request.approvalKey])} disabled={!onApprove}>批准并继续</button>
+    </div>)}
+  </div>
+}
+
 function getMessageCitations(message: Message): Citation[] {
   const value = message.metadata?.citations
   return Array.isArray(value) ? value.filter((item): item is Citation => Boolean(item && typeof item === 'object')) : []
@@ -383,6 +407,7 @@ export function BasicMessageBubble({
   message,
   onEdit,
   liveGeneration,
+  onApprove,
 }: {
   message: Message
   onEdit?: (messageId: string) => void
@@ -391,11 +416,13 @@ export function BasicMessageBubble({
     activities: GenerationActivity[]
     defaultExpanded?: boolean
   }
+  onApprove?: (keys: string[]) => void
 }) {
   const isUser = message.role === 'user'
   const citations = getMessageCitations(message)
   const activities = getMessageActivities(message)
   const skillArtifacts = getSkillArtifacts(message.toolCalls || [])
+  const approvalRequests = getApprovalRequests(message)
 
   return (
     <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
@@ -416,6 +443,7 @@ export function BasicMessageBubble({
           <CompletedThinkingPanel activities={activities} />
           <MarkdownRenderer content={message.content} />
           <SkillArtifactPanel artifacts={skillArtifacts} />
+          <ApprovalCards requests={approvalRequests} onApprove={onApprove} />
           <CitationPanel citations={citations} />
         </div>
       )}

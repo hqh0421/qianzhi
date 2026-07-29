@@ -949,13 +949,17 @@ export default function HomePage() {
     // 不主动创建空会话，等第一条消息发送时由后端懒创建
   }
 
-  async function handleChatSend(prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface: AgentSurface = 'workspace_agent') {
+  const [agentApprovalMode, setAgentApprovalMode] = useState<'full_access' | 'ask_every_time' | 'risk_only'>('risk_only')
+  const [lastChatRequest, setLastChatRequest] = useState<{ prompt: string; attachments?: UploadedFile[]; resourceRefs?: AgentResourceRef[]; surface: AgentSurface } | null>(null)
+
+  async function handleChatSend(prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface: AgentSurface = 'workspace_agent', approvedToolCallKeys?: string[]) {
     const conversation = useConversationStore.getState()
-    conversation.addUserMessage(prompt)
+    if (!approvedToolCallKeys?.length) conversation.addUserMessage(prompt)
     conversation.setGenerating(true)
     setWorkflowError('')
     setWorkflowPrompt('')
-    conversation.addAssistantMessage('')
+    if (!approvedToolCallKeys?.length) conversation.addAssistantMessage('')
+    setLastChatRequest({ prompt, attachments, resourceRefs, surface })
     let streamedText = ''
 
     agentChatSend({
@@ -964,6 +968,8 @@ export default function HomePage() {
       conversationId: conversation.conversationId,
       attachments: attachments?.map((f) => ({ id: f.id, url: f.url, name: f.name, size: f.size, contentType: f.contentType })),
       resourceRefs,
+      approvalMode: agentApprovalMode,
+      approvedToolCallKeys,
     }, {
       onChunk: (text) => {
         streamedText += text
@@ -981,6 +987,7 @@ export default function HomePage() {
           metadata: {
             citations: meta?.citations || [],
             generationActivities: completedActivities,
+            approvalRequests: meta?.approvalRequests || [],
           },
         })
         if (meta?.workflow) {
@@ -996,6 +1003,17 @@ export default function HomePage() {
         conversation.clearGenerationSteps()
       },
     })
+  }
+
+  function approvePendingToolCalls(keys: string[]) {
+    if (!lastChatRequest || !keys.length) return
+    void handleChatSend(
+      lastChatRequest.prompt,
+      lastChatRequest.attachments,
+      lastChatRequest.resourceRefs,
+      lastChatRequest.surface,
+      keys,
+    )
   }
 
   // ── Wrapper: 运行工作流（SSE 流式） ──
@@ -1347,6 +1365,9 @@ export default function HomePage() {
               setWorkflow(wf)
               setActiveModule('workflow')
             }}
+            approvalMode={agentApprovalMode}
+            onApprovalModeChange={setAgentApprovalMode}
+            onApprove={approvePendingToolCalls}
           />
         </div>
       )}

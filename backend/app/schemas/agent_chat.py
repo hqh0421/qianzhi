@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -22,6 +22,10 @@ class AgentChatRequest(BaseSchema):
     apply: bool = True
     dry_run: bool = Field(default=False, alias="dryRun")
     max_steps: int = Field(default=5, alias="maxSteps", ge=1, le=20)
+    approval_mode: Literal["full_access", "ask_every_time", "risk_only"] = Field(
+        default="risk_only", alias="approvalMode"
+    )
+    approved_tool_call_keys: set[str] = Field(default_factory=set, alias="approvedToolCallKeys")
 
 
 class AgentChatResponse(BaseSchema):

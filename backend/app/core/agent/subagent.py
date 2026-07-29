@@ -31,6 +31,7 @@ from app.core.agent.subagent_tooling import (
     load_subagent_tool_detail,
     search_subagent_tools,
 )
+from app.core.agent.tool_safety import approval_key, approval_required_result, requires_confirmation
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
 from app.core.nodes import create_default_node_registry
@@ -52,6 +53,11 @@ _NON_FATAL_REACT_TOOLS = {
     # edit_workflow diagnostics must be returned to the ReAct loop so the
     # workflow sub-agent can correct and retry instead of failing the task.
     "edit_workflow",
+}
+
+SUBAGENT_TOOL_CALL_LIMITS = {
+    "web_search": 5,
+    "web_fetch": 12,
 }
 
 
@@ -152,6 +158,8 @@ async def run_subagent(
     dry_run: bool = False,
     initial_workflow_preview: dict[str, Any] | None = None,
     initial_block_id_mapping: dict[str, str] | None = None,
+    approved_tool_call_keys: set[str] | None = None,
+    approval_mode: str = "risk_only",
 ) -> SubAgentResult:
     """运行子智能体：独立 LLM 调用循环 + 工具执行。
 
@@ -192,6 +200,8 @@ async def run_subagent(
     current_workflow_preview = initial_workflow_preview
     current_block_id_mapping = dict(initial_block_id_mapping or {})
     total_tokens = {"prompt": 0, "completion": 0, "total": 0}
+    tool_budget_reservations: dict[str, int] = {}
+    approved_keys = approved_tool_call_keys or set()
     last_content = ""
     model_finished_naturally = False  # True = 模型主动结束（无工具调用）
 
@@ -295,6 +305,43 @@ async def run_subagent(
                 # 都必须被强制覆盖，防止生成预览的同时提前修改数据库。
                 if dry_run and tool_name == "edit_workflow":
                     arguments["dryRun"] = True
+
+                pending_approval_key = approval_key(tool_name, arguments)
+                if (
+                    requires_confirmation(
+                        tool_name,
+                        arguments,
+                        dry_run=dry_run,
+                        approval_mode=approval_mode,
+                    )
+                    and pending_approval_key not in approved_keys
+                ):
+                    result = approval_required_result(tool_name, arguments)
+                    await _emit_progress(progress_callback, {
+                        "type": "subagent_tool_approval_required",
+                        "spanId": span_id,
+                        "name": definition.name,
+                        "tool": tool_name,
+                        "arguments": arguments,
+                        "approvalKey": pending_approval_key,
+                    })
+                    return result, result.to_dict(), 0, tool_name, arguments
+
+                tool_limit = SUBAGENT_TOOL_CALL_LIMITS.get(tool_name)
+                if tool_limit is not None:
+                    reserved = tool_budget_reservations.get(tool_name, 0)
+                    if reserved >= tool_limit:
+                        result = AgentToolExecutionResult(
+                            ok=True,
+                            summary=f"子智能体本轮 {tool_name} 已达到系统最大调用次数，请基于已有结果继续完成任务。",
+                            data={
+                                "limitReached": True,
+                                "maxCalls": tool_limit,
+                                "reservedCalls": reserved,
+                            },
+                        )
+                        return result, result.to_dict(), 0, tool_name, arguments
+                    tool_budget_reservations[tool_name] = reserved + 1
 
                 tool_start = time.time()
                 await _emit_progress(progress_callback, {

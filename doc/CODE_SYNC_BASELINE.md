@@ -155,6 +155,9 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 - 支持本地 Markdown、ZIP 和 `.skill` 包上传；完整 Skill 包存入工作区 MinIO。
 - 超级智能体通过 `load_user_skill` 渐进加载指令和文本资源；带声明式 Python 入口的
   Skill 可通过 `run_user_skill` 调用独立 `qianzhi-skill-runner`。
+- 工作区 Skill 的创建和更新使用前置 `create_workspace_skill` / `inspect_workspace_skill`：
+  仅可委托已验证的内置 `skill-creator`；同名创建拒绝覆盖，更新必须提供检查返回的
+  `contentHash`，并支持以 `iteration_notes` 形成真实试用后的迭代闭环。
 - runner 每个实例串行执行一个任务；执行产物注册为 `WorkspaceFile`，通用超级智能体
   对话提供工作区鉴权下载。
 - 仓库级平台内置 Skill 目录和首个 `skill-creator` 已实现，首次使用会按工作区物化到

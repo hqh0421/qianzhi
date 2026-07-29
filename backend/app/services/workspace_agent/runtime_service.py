@@ -28,6 +28,8 @@ async def run_workspace_agent_runtime(
     session: AsyncSession | None = None,
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
+    approval_mode: str = "risk_only",
+    approved_tool_call_keys: set[str] | None = None,
 ) -> AgentRuntimeRunResponse:
     effective_max_steps = resolve_workspace_agent_max_steps(user_message, max_steps)
     if effective_max_steps != max_steps:
@@ -47,6 +49,8 @@ async def run_workspace_agent_runtime(
         tools=build_workspace_agent_tool_configs(),
         maxSteps=effective_max_steps,
         executionMode="react",
+        approvalMode=approval_mode,
+        approvedToolCallKeys=approved_tool_call_keys or set(),
     )
     return await AgentRuntime().run(
         runtime_request,

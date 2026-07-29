@@ -10,8 +10,8 @@
 | 项目 | GitHub | 本地路径 | 拉取方式 |
 | --- | --- | --- | --- |
 | Sim | https://github.com/simstudioai/sim | `reference-projects/sim` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
-| n8n | https://github.com/n8n-io/n8n | `reference-projects/n8n` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
 | Dify | https://github.com/langgenius/dify | `reference-projects/dify` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
+| Pi | https://github.com/earendil-works/pi | `reference-projects/pi` | `git clone --depth 1`，代理 `http://127.0.0.1:7892` |
 
 ## 初步技术栈观察
 
@@ -45,6 +45,26 @@
 - 主要目录：`api/`、`web/`、`sdks/`、`cli/`、`docker/`、`docs/`、`e2e/`。
 - 前端工具：Vite / vite-plus，ESLint。
 - 适合作为参考的方向：LLM 应用平台、应用编排、数据集/知识库/RAG、模型供应商抽象、Python 后端与前端分离、Docker 化部署。
+
+### Pi
+
+- 仓库形态：TypeScript monorepo，专注于 AI 代理开发。
+- 包管理：npm，使用 lockfile 确保依赖安全，直接外部依赖都被固定到精确版本。
+- 运行要求：支持 Node 和 Bun 两种运行时，有独立的二进制构建。
+- 核心包：
+  - `@earendil-works/pi-ai`：统一的多供应商 LLM API（OpenAI、Anthropic、Google 等）
+  - `@earendil-works/pi-agent-core`：带工具调用和状态管理的代理运行时
+  - `@earendil-works/pi-coding-agent`：交互式编码代理 CLI
+  - `@earendil-works/pi-tui`：带差异渲染的终端 UI 库
+- 主要目录：`packages/`（核心包）、`.pi/`（内置扩展和技能）。
+- 工程质量：Biome 用于代码规范，完整的测试套件，供应链安全加固（依赖固定、生命周期脚本审查等）。
+- 适合作为参考的方向：
+  - AI 代理运行时架构
+  - 多模型供应商统一 API 封装
+  - 交互式 CLI 工具设计
+  - 会话持久化与压缩
+  - 扩展生态系统（技能、扩展）
+  - 供应链安全实践
 
 ## Dify 后端架构深度调研（2026-06-11）
 

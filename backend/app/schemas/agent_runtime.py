@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -23,6 +23,12 @@ class AgentRuntimeToolConfig(BaseSchema):
 class AgentRuntimeRunRequest(BaseSchema):
     messages: list[AgentRuntimeMessage] = Field(default_factory=list)
     tools: list[AgentRuntimeToolConfig] = Field(default_factory=list)
+    approved_tool_call_keys: set[str] = Field(default_factory=set, alias="approvedToolCallKeys")
+    approval_mode: Literal["full_access", "ask_every_time", "risk_only"] = Field(
+        default="risk_only",
+        alias="approvalMode",
+        description="工具审批模式：完全权限、每次请求批准、仅风险操作批准",
+    )
     workflow_id: str | None = Field(default=None, alias="workflowId")
     workspace_id: str | None = Field(default=None, alias="workspaceId")
     conversation_id: str | None = Field(default=None, alias="conversationId")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import ConfigDict, BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.model import BaseSchema
 
@@ -18,10 +18,10 @@ class EditWorkflowOperation(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     operation_type: str = Field(
-        description="Type of operation to perform",
+        description="要执行的操作类型",
     )
     block_id: str = Field(
-        description="Block ID for the operation. For add operations, this will be the desired ID for the new block.",
+        description="操作对应的节点 ID；新增操作时为新节点期望使用的 ID。",
     )
     params: dict[str, Any] | None = Field(
         default=None,
@@ -57,15 +57,15 @@ class EditWorkflowOperation(BaseModel):
 
 
 class EditWorkflowInput(BaseSchema):
-    workflow_id: str = Field(description="Workflow ID to edit.")
-    workspace_id: str | None = Field(default=None, alias="workspaceId", description="Workspace ID injected by runtime.")
+    workflow_id: str = Field(description="要编辑的工作流 ID。")
+    workspace_id: str | None = Field(default=None, alias="workspaceId", description="由运行时注入的工作区 ID。")
     operations: list[EditWorkflowOperation] = Field(
-        description="Array of edit operations",
+        description="编辑操作数组",
     )
     dry_run: bool = Field(
         default=False,
         alias="dryRun",
-        description="If true, preview changes without actually applying them.",
+        description="为 true 时仅预览变更，不实际应用。",
     )
 
     @model_validator(mode="before")

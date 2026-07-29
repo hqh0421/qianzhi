@@ -16,16 +16,20 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.config import settings
-from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
 
 class WebSearchInput(BaseModel):
     query: str = Field(description="搜索查询关键词")
     engines: str | None = Field(default=None, description="搜索引擎（逗号分隔，如 baidu,sogou,bing），留空使用默认")
     lang: str = Field(default="zh", description="搜索语言：zh/en/auto")
-    max_results: int | None = Field(default=None, description="Return result count. If omitted, choose adaptively.")
-    recall_mode: str = Field(default="auto", alias="recallMode", description="Recall mode: auto/focused/balanced/broad")
+    max_results: int | None = Field(default=None, description="返回结果数量；不填时由工具按查询意图自适应决定")
+    recall_mode: str = Field(default="auto", alias="recallMode", description="召回模式：auto/focused/balanced/broad")
     time_range: str | None = Field(default=None, description="时间范围：day/week/month/year，留空不限")
+    domains: list[str] = Field(
+        default_factory=list,
+        description="可选来源域名白名单，例如 [\"openai.com\", \"arxiv.org\"]",
+    )
     searxng_url: str | None = Field(default=None, alias="searxngUrl", description="可选 SearXNG 地址，留空使用全局配置")
 
 
@@ -105,6 +109,25 @@ def _is_trusted_url(url: str) -> bool:
     if host.startswith("www."):
         host = host[4:]
     return any(host == domain or host.endswith(f".{domain}") for domain in _TRUSTED_NETLOCS)
+
+
+def _normalize_domains(values: Any) -> set[str]:
+    normalized: set[str] = set()
+    for value in values or []:
+        domain = str(value or "").strip().lower()
+        if not domain:
+            continue
+        if "://" in domain:
+            domain = urlparse(domain).netloc
+        normalized.add(domain.removeprefix("www.").strip("/"))
+    return {domain for domain in normalized if domain}
+
+
+def _matches_domains(url: str, domains: set[str]) -> bool:
+    if not domains:
+        return True
+    host = urlparse(url or "").netloc.lower().removeprefix("www.")
+    return any(host == domain or host.endswith(f".{domain}") for domain in domains)
 
 
 def _is_time_sensitive_query(query: str) -> bool:
@@ -432,6 +455,7 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
     max_results = int(recall_plan["maxResults"])
     candidate_count = int(recall_plan["candidateCount"])
     time_range = str(payload.get("time_range") or "").strip()
+    requested_domains = _normalize_domains(payload.get("domains"))
 
     searxng_url = str(payload.get("searxng_url") or payload.get("searxngUrl") or settings.searxng_url).rstrip("/")
 
@@ -478,7 +502,9 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
                 },
                 errors=[summary],
             )
-        candidate_results = all_results[:candidate_count]
+        candidate_results = [
+            result for result in all_results if _matches_domains(str(result.get("url") or ""), requested_domains)
+        ][:candidate_count]
 
         formatted = []
         now = datetime.now(ZoneInfo(settings.app_timezone))
@@ -533,6 +559,7 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
                 "recall": recall_plan,
                 "quality": quality,
                 "unresponsiveEngines": unresponsive_engines,
+                "domainFilter": sorted(requested_domains),
             },
         )
     except Exception as exc:

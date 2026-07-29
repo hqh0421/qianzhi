@@ -363,7 +363,7 @@ python scripts/quick_validate.py ./skills/my-skill
 3. 明确用户要求改变了什么、哪些行为必须保持兼容。
 4. 保留仍然有效的触发条件、流程和资源。
 5. 删除过期、重复或相互冲突的说明。
-6. 使用 `create_workspace_skill`，设置 `operation=update`、`existing_skill_name`，重新生成完整替换包并执行同样的验证。
+6. 使用 `create_workspace_skill`，设置 `operation=update`、`existing_skill_name` 和检查结果中的 `existing_content_hash`，重新生成完整替换包并执行同样的验证。
 
 当前千智 `skill-creator` 接收 JSON 文本资源，可以重建 Markdown、YAML、Python、JSON、
 SVG 等文本文件；它不能通过 JSON 参数无损重建 PNG、字体、Office 模板等二进制附件。
@@ -413,7 +413,8 @@ SVG 等文本文件；它不能通过 JSON 参数无损重建 PNG、字体、Off
 - `default_prompt`：可选；包含 `$skill-name` 的示例请求。
 - `execution`：可选；千智 Python 执行入口声明。
 - `operation`：可选，`create` 或 `update`；更新必须提供 `existing_skill_name`。
-- `existing_skill_name`：更新目标的已检查 Skill 名称。
+- `existing_skill_name`：更新目标的已检查 Skill 名称；更新时 `name` 必须保持一致。
+- `existing_content_hash`：更新目标经 `inspect_workspace_skill` 返回的 `contentHash`，用于拒绝检查后的并发覆盖。
 - `iteration_notes`：可选；真实试用中观察到的失败或改进要求。
 - `export_only`：可选；仅在用户明确要求 ZIP 而不安装时为 `true`。
 

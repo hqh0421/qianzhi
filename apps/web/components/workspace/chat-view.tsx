@@ -12,7 +12,7 @@ import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
 import { ResourcePalette } from '@/components/workspace/resource-palette'
 import type { WorkflowDefinition } from '@/lib/workflows'
-import type { AgentResourceRef, AgentSurface } from '@/hooks/use-agent-chat'
+import type { AgentApprovalMode, AgentResourceRef, AgentSurface } from '@/hooks/use-agent-chat'
 
 /** 根据选中资源自动推导 surface */
 function deriveSurface(refs: AgentResourceRef[]): AgentSurface {
@@ -66,12 +66,18 @@ export function ChatView({
   onCancel,
   workflows = [],
   onSelectWorkflow,
+  approvalMode,
+  onApprovalModeChange,
+  onApprove,
 }: {
-  onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface) => void
+  onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface, approvedToolCallKeys?: string[]) => void
   isGenerating: boolean
   onCancel?: () => void
   workflows?: WorkflowDefinition[]
   onSelectWorkflow?: (workflow: WorkflowDefinition) => void
+  approvalMode: AgentApprovalMode
+  onApprovalModeChange: (mode: AgentApprovalMode) => void
+  onApprove: (keys: string[]) => void
 }) {
   const messages = useConversationStore((s) => s.messages)
   const orderedMessages = useMemo(
@@ -171,6 +177,7 @@ export function ChatView({
       {/* ── 消息列表（有消息时显示）── */}
       {hasMessages && (
         <div className="chatMessages">
+<<<<<<< Updated upstream
           {orderedMessages.map((msg, index) => (
             <BasicMessageBubble
               key={msg.id}
@@ -181,6 +188,7 @@ export function ChatView({
                 activities: generationActivities,
                 defaultExpanded: true,
               } : undefined}
+              onApprove={onApprove}
             />
           ))}
           {generating && lastAssistantIndex < 0 && (
@@ -214,6 +222,14 @@ export function ChatView({
 
       {/* ── 输入区 ── */}
       <div className="chatInputArea">
+        <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
+          审批
+          <select value={approvalMode} onChange={(event) => onApprovalModeChange(event.target.value as AgentApprovalMode)} disabled={generating}>
+            <option value="risk_only">仅风险操作</option>
+            <option value="ask_every_time">请求批准</option>
+            <option value="full_access">完全权限</option>
+          </select>
+        </label>
         {/* 资源面板 */}
         <div style={{ position: 'relative', display: 'inline-block' }}>
           <ResourcePalette

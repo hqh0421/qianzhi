@@ -23,23 +23,23 @@ class SearchToolsInput(BaseSchema):
     query: str | None = Field(
         default=None,
         description=(
-            "One or more whitespace-separated keywords for tool name, title, "
-            "description, category, or service. A tool matching any keyword is returned."
+            "用于匹配工具名称、标题、描述、分类或服务的一个或多个空格分隔关键词；"
+            "命中任意关键词的工具都会返回。"
         ),
     )
-    category: str | None = Field(default=None, description="Optional category filter")
-    service: str | None = Field(default=None, description="Optional service filter")
+    category: str | None = Field(default=None, description="可选工具分类筛选条件")
+    service: str | None = Field(default=None, description="可选工具服务筛选条件")
     deferred_only: bool = Field(
         default=True,
         alias="deferredOnly",
-        description="Whether to return only deferred-load tools",
+        description="是否只返回延迟加载工具",
     )
     max_results: int = Field(
         default=20,
         alias="maxResults",
         ge=1,
         le=50,
-        description="Maximum number of tools to return",
+        description="最多返回的工具数量",
     )
 
 
@@ -47,7 +47,7 @@ class LoadToolDetailInput(BaseSchema):
     tool_names: list[str] = Field(
         default_factory=list,
         alias="toolNames",
-        description="Exact tool names to load into the next model step",
+        description="要在下一轮模型调用中加载的精确工具名称",
         min_length=1,
     )
 
@@ -167,10 +167,10 @@ def register_discovery_tools(registry: AgentToolRegistry) -> None:
     registry.register(
         AgentToolDefinition(
             name="search_tools",
-            title="Search Tools",
+            title="搜索工具",
             description=(
-                "Search deferred and workspace-specific tools by keyword/category/service. "
-                "Use this before loading a deferred tool's full schema."
+                "按关键词、分类或服务搜索延迟加载和工作区专属工具。"
+                "加载延迟工具完整 schema 前使用。"
             ),
             category="system",
             service="discovery",
@@ -184,10 +184,10 @@ def register_discovery_tools(registry: AgentToolRegistry) -> None:
     registry.register(
         AgentToolDefinition(
             name="load_tool_detail",
-            title="Load Tool Detail",
+            title="加载工具详情",
             description=(
-                "Load full parameter schemas for deferred tools by exact tool name "
-                "so they can be called in later steps."
+                "按精确工具名加载延迟工具的完整参数 schema，"
+                "供后续步骤调用。"
             ),
             category="system",
             service="discovery",

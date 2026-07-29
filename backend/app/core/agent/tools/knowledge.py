@@ -9,14 +9,15 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.libs.logging import get_logger
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+from app.libs.logging import get_logger
 
 logger = get_logger("agent.tools.knowledge")
 
 
 class KnowledgeSearchInput(BaseModel):
     knowledge_base_id: str = Field(..., alias="knowledgeBaseId", description="知识库 ID")
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
     query: str = Field(..., description="搜索查询文本")
     top_k: int = Field(default=5, alias="topK", ge=1, le=20, description="返回结果数量")
     search_method: str = Field(
@@ -42,6 +43,9 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
         return AgentToolExecutionResult(ok=False, summary="缺少 knowledge_base_id 参数")
     if not query:
         return AgentToolExecutionResult(ok=False, summary="缺少 query 参数")
+    workspace_id = str(payload.get("workspace_id") or "").strip()
+    if not workspace_id:
+        return AgentToolExecutionResult(ok=False, summary="知识库检索缺少工作区上下文", errors=["missing workspaceId"])
 
     top_k = payload.get("top_k", 5)
     search_method = payload.get("search_method", "hybrid_search")
@@ -59,7 +63,7 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
             score_threshold=score_threshold,
             score_threshold_enabled=score_threshold > 0,
         )
-        resp = await kb_service.retrieve(kb_id, "default", req)
+        resp = await kb_service.retrieve(kb_id, workspace_id, req)
 
         results = [
             {
@@ -67,6 +71,7 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
                 "score": r.score,
                 "document_id": r.document_id,
                 "document_name": r.document_name,
+                "metadata": r.metadata,
             }
             for r in resp.results
         ]
@@ -87,6 +92,7 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
 
 
 class ListKnowledgeBasesInput(BaseModel):
+    workspace_id: str | None = Field(default=None, alias="workspaceId")
     page: int = Field(default=1, ge=1, description="页码")
     page_size: int = Field(default=20, alias="pageSize", ge=1, le=100, description="每页数量")
 
@@ -99,7 +105,14 @@ async def _list_knowledge_bases(payload: dict[str, Any], session=None) -> AgentT
         kb_service = KnowledgeService()
         page = payload.get("page", 1)
         page_size = payload.get("page_size", 20)
-        items, total = await kb_service.list_kbs("default", page, page_size)
+        workspace_id = str(payload.get("workspace_id") or "").strip()
+        if not workspace_id:
+            return AgentToolExecutionResult(
+                ok=False,
+                summary="知识库列表缺少工作区上下文",
+                errors=["missing workspaceId"],
+            )
+        items, total = await kb_service.list_kbs(workspace_id, page, page_size)
 
         kb_list = [
             {

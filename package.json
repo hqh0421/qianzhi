@@ -7,7 +7,6 @@
     "dev": "pnpm --filter @qianzhi/web dev",
     "build": "pnpm --filter @qianzhi/web build",
     "lint": "pnpm --filter @qianzhi/web lint",
-    "type-check": "pnpm --filter @qianzhi/web type-check",
-    "catalog:sync:ragflow": "node scripts/catalog/sync-ragflow-model-catalog.mjs"
+    "type-check": "pnpm --filter @qianzhi/web type-check"
   }
 }

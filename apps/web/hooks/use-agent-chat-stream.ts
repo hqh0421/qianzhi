@@ -16,8 +16,15 @@ interface ChatStreamCallbacks {
     citations?: AgentChatResult['citations']
     workflowDiff?: AgentChatResult['workflowDiff']
     workflow?: AgentChatResult['workflow']
+    approvalRequests?: Array<{ tool: string; arguments: Record<string, unknown>; approvalKey: string; subagentName?: string }>
   }) => void
   onError?: (error: string) => void
+  onApprovalRequired?: (approval: {
+    tool: string
+    arguments: Record<string, unknown>
+    approvalKey: string
+    subagentName?: string
+  }) => void
 }
 
 export function useAgentChatStream() {
@@ -39,6 +46,8 @@ export function useAgentChatStream() {
       if (input.attachments?.length) body.attachments = input.attachments
       if (input.resourceRefs?.length) body.resourceRefs = input.resourceRefs
       if (input.maxSteps) body.maxSteps = input.maxSteps
+      if (input.approvalMode) body.approvalMode = input.approvalMode
+      if (input.approvedToolCallKeys?.length) body.approvedToolCallKeys = input.approvedToolCallKeys
 
       const streamPath = '/agents/chat/stream'
       const response = await fetch(directStreamApiUrl(streamPath), {
@@ -60,6 +69,7 @@ export function useAgentChatStream() {
       const decoder = new TextDecoder('utf-8')
       let buffer = ''
       let doneEmitted = false
+      const approvalRequests: Array<{ tool: string; arguments: Record<string, unknown>; approvalKey: string; subagentName?: string }> = []
 
       while (true) {
         const { done, value } = await reader.read()
@@ -137,6 +147,20 @@ export function useAgentChatStream() {
               })
               break
             }
+            case 'approval:required': {
+              const approvalKey = String(parsed.data?.approvalKey || '')
+              if (approvalKey) {
+                const approval = {
+                  tool: String(parsed.data?.tool || '工具'),
+                  arguments: (parsed.data?.arguments as Record<string, unknown>) || {},
+                  approvalKey,
+                  subagentName: typeof parsed.data?.subagentName === 'string' ? parsed.data.subagentName : undefined,
+                }
+                approvalRequests.push(approval)
+                callbacks?.onApprovalRequired?.(approval)
+              }
+              break
+            }
             case 'heartbeat': {
               const stepId = String(parsed.data?.stepId || '')
               useConversationStore.getState().updateGenerationStep(stepId, {
@@ -208,6 +232,7 @@ export function useAgentChatStream() {
                 citations: parsed.data?.citations as AgentChatResult['citations'],
                 workflowDiff: parsed.data?.workflowDiff as AgentChatResult['workflowDiff'],
                 workflow: parsed.data?.workflow as AgentChatResult['workflow'],
+                approvalRequests,
               })
               break
             }

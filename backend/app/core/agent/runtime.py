@@ -31,8 +31,9 @@ from app.core.agent.subagent import (
     run_subagent,
 )
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
+from app.core.agent.tool_safety import approval_key, approval_required_result, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
-from app.core.agent.tools.registry import AgentToolExecutionResult
+from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import (
@@ -359,6 +360,23 @@ def _resolve_requested_tool_names(request: AgentRuntimeRunRequest) -> set[str]:
     return requested
 
 
+def _build_subagent_tool_registry(
+    registry: AgentToolRegistry,
+    subagent_registry: SubAgentRegistry,
+) -> AgentToolRegistry:
+    """Create the execution-only tool view for the selected sub-agents.
+
+    The caller's tool selection controls which tools the main agent can invoke
+    directly and which sub-agents it may delegate to.  It must not remove a
+    selected sub-agent's fixed internal tools: those are an independent,
+    least-privilege policy defined by each ``SubAgentDefinition``.
+    """
+    allowed_tool_names: set[str] = set()
+    for definition in subagent_registry.list():
+        allowed_tool_names.update(definition.tools)
+    return registry.filtered(allowed_tool_names)
+
+
 class AgentRuntime:
     """Runs an agentic loop: model → tool_calls → execute → feed back → repeat."""
 
@@ -412,9 +430,23 @@ class AgentRuntime:
                     resume_state_id
                 )
 
-        registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
+        full_registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
         subagent_registry = create_default_subagent_registry()
         requested_tool_names = _resolve_requested_tool_names(request)
+        visible_subagents = subagent_registry.list()
+        if requested_tool_names:
+            visible_subagents = [agent for agent in visible_subagents if agent.name in requested_tool_names]
+        filtered_subagent_registry = SubAgentRegistry()
+        for agent in visible_subagents:
+            filtered_subagent_registry.register(agent)
+        subagent_registry = filtered_subagent_registry
+
+        # Keep the child execution policy independent from the main-agent
+        # allowlist.  Each selected child only receives the tools declared in
+        # its own definition, never the complete registry.
+        subagent_tool_registry = _build_subagent_tool_registry(full_registry, subagent_registry)
+
+        registry = full_registry
         if requested_tool_names:
             allowed_tool_names = requested_tool_names | DISCOVERY_TOOL_NAMES
             if requested_tool_names & DISCOVERY_TOOL_NAMES:
@@ -437,13 +469,6 @@ class AgentRuntime:
             if tool_schema["function"]["name"] not in subagent_internal_tools
             and tool_schema["function"]["name"] in upfront_tool_names
         ]
-        visible_subagents = subagent_registry.list()
-        if requested_tool_names:
-            visible_subagents = [agent for agent in visible_subagents if agent.name in requested_tool_names]
-        filtered_subagent_registry = SubAgentRegistry()
-        for agent in visible_subagents:
-            filtered_subagent_registry.register(agent)
-        subagent_registry = filtered_subagent_registry
         subagent_tool_schemas = _build_subagent_tool_schemas(subagent_registry)
         openai_tools.extend(subagent_tool_schemas)
         logger.info(
@@ -757,6 +782,38 @@ class AgentRuntime:
                         "arguments": arguments,
                     })
 
+                    pending_approval_key = approval_key(name, arguments)
+                    if (
+                        requires_confirmation(
+                            name,
+                            arguments,
+                            dry_run=request.dry_run,
+                            approval_mode=request.approval_mode,
+                        )
+                        and pending_approval_key not in request.approved_tool_call_keys
+                    ):
+                        result = approval_required_result(name, arguments)
+                        result_dict = result.to_dict()
+                        await _emit_progress(progress_callback, {
+                            "type": "tool_approval_required",
+                            "step": step + 1,
+                            "workflowId": request.workflow_id,
+                            "tool": name,
+                            "arguments": arguments,
+                            "approvalKey": pending_approval_key,
+                        })
+                        await _emit_progress(progress_callback, {
+                            "type": "tool_completed",
+                            "step": step + 1,
+                            "workflowId": request.workflow_id,
+                            "tool": name,
+                            "ok": True,
+                            "summary": result.summary,
+                            "errors": [],
+                            "durationMs": 0,
+                        })
+                        return AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict), []
+
                     # 子智能体调度：检测是否为子智能体工具
                     subagent_def = subagent_registry.get(name)
                     if subagent_def:
@@ -776,7 +833,7 @@ class AgentRuntime:
                         sub_result = await run_subagent(
                             subagent_def,
                             arguments.get("task", ""),
-                            tool_registry=registry,
+                            tool_registry=subagent_tool_registry,
                             model_name=model_name,
                             model_config=model_config,
                             workflow_id=request.workflow_id,
@@ -788,6 +845,8 @@ class AgentRuntime:
                             dry_run=request.dry_run,
                             initial_workflow_preview=current_workflow_preview,
                             initial_block_id_mapping=current_block_id_mapping,
+                            approved_tool_call_keys=request.approved_tool_call_keys,
+                            approval_mode=request.approval_mode,
                         )
                         latest_preview = _latest_workflow_preview(sub_result.tool_calls)
                         if latest_preview is not None:

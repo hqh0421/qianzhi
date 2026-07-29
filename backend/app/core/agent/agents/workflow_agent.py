@@ -105,6 +105,7 @@ DEFINITION = SubAgentDefinition(
     description="工作流编辑和管理。当用户需要查看、编辑、搜索工作流节点，或管理工作流结构时，将任务委派给此子智能体。",
     system_prompt=SYSTEM_PROMPT,
     tools=[
+        "list_workflows",
         "get_workflow",
         "list_nodes",
         "search_nodes",
@@ -112,6 +113,9 @@ DEFINITION = SubAgentDefinition(
         "get_node_upstream_references",
         "get_block_type_metadata",
         "edit_workflow",
+        "run_workflow",
+        "list_workflow_runs",
+        "get_workflow_run_trace",
     ],
     max_steps=30,
     # edit_workflow carries request-scoped preview state and must be serialized.

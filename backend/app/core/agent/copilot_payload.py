@@ -139,9 +139,9 @@ def render_tool_catalog(registry: AgentToolRegistry) -> str:
                 field_parts.append(f"{field_name}:{field_type}{required_mark} - {description}")
             else:
                 field_parts.append(f"{field_name}:{field_type}{required_mark}")
-        field_text = "; ".join(field_parts) if field_parts else "no explicit args"
+        field_text = "; ".join(field_parts) if field_parts else "无显式参数"
         lines.append(
-            f"- `{tool['name']}` [{tool['category']}/{tool['service']}]: {tool['description']}. Args: {field_text}"
+            f"- `{tool['name']}` [{tool['category']}/{tool['service']}]: {tool['description']}。参数：{field_text}"
         )
     if deferred_count:
         lines.append(

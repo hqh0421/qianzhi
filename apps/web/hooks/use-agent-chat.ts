@@ -9,6 +9,7 @@ import { useCallback, useRef } from 'react'
 import { apiPost } from '@/lib/api'
 
 export type AgentSurface = 'workflow_copilot' | 'workspace_agent' | 'file_agent' | 'knowledge_agent'
+export type AgentApprovalMode = 'full_access' | 'ask_every_time' | 'risk_only'
 
 export interface AgentAttachment {
   id: string
@@ -34,6 +35,8 @@ export interface AgentChatInput {
   attachments?: AgentAttachment[]
   resourceRefs?: AgentResourceRef[]
   maxSteps?: number
+  approvalMode?: AgentApprovalMode
+  approvedToolCallKeys?: string[]
 }
 
 export interface AgentChatResult {

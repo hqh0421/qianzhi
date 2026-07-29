@@ -58,7 +58,7 @@ class DynamicToolService:
         return AgentToolDefinition(
             name=tool.name,
             title=tool.title or tool.name,
-            description=tool.description or f"Dynamic {normalized_tool_type} tool",
+            description=tool.description or f"动态 {normalized_tool_type} 工具",
             category=tool.category or "integration",
             service=tool.service or normalized_tool_type,
             input_model=input_model,
