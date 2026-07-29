@@ -65,6 +65,19 @@ Sim 不是把所有配置都写进代码，也不是把所有模型 Key 都只�
 - `OPENAI_API_KEY`
 - `DEEPSEEK_API_KEY`
 - `COPILOT_API_KEY`
+- `BROWSER_USE_EXECUTABLE_PATH`
+- `BROWSER_PROXY_SERVER`
+- `BROWSER_PROXY_BYPASS`
+- `BROWSER_PROXY_USERNAME`
+- `BROWSER_PROXY_PASSWORD`
+- `BROWSER_DISCOVERY_MAX_CONCURRENCY`
+- `BROWSER_EXTRA_ARGS`
+
+浏览器渲染默认使用直连模式，并显式忽略 Chrome/Edge 的系统代理，避免本机代理导致
+`ERR_CONNECTION_CLOSED` 或隧道连接失败。只有部署方设置 `BROWSER_PROXY_SERVER` 时才启用
+显式代理；代理凭据属于系统级敏感配置，不得由 Agent 参数、网页内容或用户提示词覆盖。
+Windows 未配置 `BROWSER_USE_EXECUTABLE_PATH` 时自动寻找 Chrome/Edge，容器环境由镜像指定
+Chromium 路径。`BROWSER_EXTRA_ARGS` 仅允许可信运维配置使用。
 
 ### 2. 工作区/用户级配置：数据库加密
 

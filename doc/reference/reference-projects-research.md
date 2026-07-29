@@ -12,6 +12,12 @@
 | Sim | https://github.com/simstudioai/sim | `reference-projects/sim` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
 | Dify | https://github.com/langgenius/dify | `reference-projects/dify` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
 | Pi | https://github.com/earendil-works/pi | `reference-projects/pi` | `git clone --depth 1`，代理 `http://127.0.0.1:7892` |
+| scrapy-playwright | https://github.com/scrapy-plugins/scrapy-playwright | `reference-projects/scrapy-playwright` | `git clone --depth 1`；动态页面抓取、Playwright 生命周期与请求路由参考 |
+| Crawl4AI | https://github.com/unclecode/crawl4ai | `reference-projects/crawl4ai` | `git clone --depth 1`；SPA 网络请求发现、控制台诊断与浏览器采集参考 |
+
+动态站点关键词检索的落地结论：遵循 scrapy-playwright 与 Crawl4AI 的“浏览器按需启用、网络事件结构化”原则，
+但在页面公开暴露搜索配置时进一步前移到纯 HTTP。`web_site_search` 从启动状态发现搜索页和 JSON API，
+仅在没有公开适配器或必须读取 DOM 时才进入 Playwright 链路。
 
 ## 初步技术栈观察
 

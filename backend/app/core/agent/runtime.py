@@ -48,9 +48,15 @@ logger = get_logger("agent.runtime")
 ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
 MAX_WEB_SEARCH_CALLS_PER_RUN = 3
 MAX_WEB_FETCH_CALLS_PER_RUN = 3
+MAX_BROWSER_DISCOVERY_CALLS_PER_RUN = 2
+MAX_WEB_API_FETCH_CALLS_PER_RUN = 6
+MAX_WEB_SITE_SEARCH_CALLS_PER_RUN = 5
 TOOL_CALL_BUDGETS = {
     "web_search": MAX_WEB_SEARCH_CALLS_PER_RUN,
     "web_fetch": MAX_WEB_FETCH_CALLS_PER_RUN,
+    "browser_network_discover": MAX_BROWSER_DISCOVERY_CALLS_PER_RUN,
+    "web_api_fetch": MAX_WEB_API_FETCH_CALLS_PER_RUN,
+    "web_site_search": MAX_WEB_SITE_SEARCH_CALLS_PER_RUN,
 }
 
 
@@ -132,7 +138,23 @@ def _collect_citations_from_tool_calls(tool_calls: list[AgentRuntimeToolCall]) -
                     snippet=item.get("content") or "",
                     tool_name=name,
                 )
-        elif name == "web_fetch":
+        elif name == "web_site_search":
+            for item in list(data.get("results") or [])[:12]:
+                if not isinstance(item, dict):
+                    continue
+                url = str(item.get("url") or "").strip()
+                if not url:
+                    continue
+                _append_citation(
+                    citations,
+                    seen,
+                    source_type="web",
+                    title=str(item.get("title") or url),
+                    url=url,
+                    snippet=item.get("content") or "",
+                    tool_name=name,
+                )
+        elif name in {"web_fetch", "browser_network_discover", "web_api_fetch"}:
             url = str(data.get("finalUrl") or data.get("url") or arguments.get("url") or "").strip()
             if url:
                 _append_citation(
@@ -1126,7 +1148,12 @@ class AgentRuntime:
                             cache_hit = cache_key in tool_result_cache and str(result.summary).startswith("复用本轮已有")
                             limit_reached = isinstance(data, dict) and bool(data.get("limitReached"))
                             counts_toward_budget = True
-                            if name == "web_fetch" and isinstance(quality, dict):
+                            if name in {
+                                "web_fetch",
+                                "browser_network_discover",
+                                "web_api_fetch",
+                                "web_site_search",
+                            } and isinstance(quality, dict):
                                 counts_toward_budget = quality.get("level") != "low"
                             if cache_hit or limit_reached:
                                 counts_toward_budget = False

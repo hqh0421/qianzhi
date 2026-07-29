@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent.dynamic_tools.service import DynamicToolService
 from app.core.agent.tools.browser import register_browser_tools
 from app.core.agent.tools.discovery import register_discovery_tools
+from app.core.agent.tools.dynamic_web import register_dynamic_web_tools
 from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
 from app.core.agent.tools.file import (
     register_file_append_tool,
@@ -51,6 +52,7 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     register_file_create_folder_tool(registry)
     register_file_patch_tool(registry)
     register_browser_tools(registry)
+    register_dynamic_web_tools(registry)
     register_web_search_tools(registry)
     register_web_fetch_tools(registry)
     register_knowledge_tools(registry)

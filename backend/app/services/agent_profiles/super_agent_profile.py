@@ -12,6 +12,8 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "research",
     "web_search",
     "web_fetch",
+    "web_site_search",
+    "web_api_fetch",
     "file_read",
     "file_get_content",
     "file_fetch",
@@ -30,6 +32,7 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "browser_use_run_task",
     "browser_use_extract",
     "browser_use_screenshot",
+    "browser_network_discover",
     "create_workspace_skill",
     "inspect_workspace_skill",
     "load_user_skill",
@@ -81,7 +84,12 @@ def build_default_super_agent_system_prompt() -> str:
    预期，重复“检查—更新—试用”闭环。只有收到 Tool 成功且包含已安装 Skill 的真实结果后，才能声明完成；
    信息不足时先询问影响 Skill 设计的关键问题。
 10. 实时信息检索优先使用 `web_search` 找候选来源，再对 1-3 个高质量 URL 调用
-   `web_fetch` 读取正文；不要只依赖搜索摘要回答重要事实问题。
+   `web_fetch` 读取正文；不要只依赖搜索摘要回答重要事实问题。若 `web_fetch` 返回
+   `quality.requiresBrowser=true`，说明页面是 JavaScript 动态渲染。用户要求在指定站点按关键词搜索、
+   查公告或查列表时，先调用 `web_site_search`，通过公开启动状态直接发现站内搜索接口，不依赖浏览器。
+   未发现搜索适配器或必须读取渲染 DOM 时，再加载 `browser_network_discover` 获取渲染正文和候选公开 JSON 接口；发现接口后用
+   `web_api_fetch` 复现，其中候选项的 `postData` 作为 `jsonBody`。只有确定性抓取仍失败时才加载 `browser_use_extract`；
+   浏览器失败时要明确说明，不得把页面标题当作正文，也不得绕过登录、验证码或访问控制。
 11. 不要默认给 `web_search` 固定 `max_results`；除非用户明确要求少量结果，否则让工具
     按查询类型自动召回、重排和控制返回规模。
 12. 涉及今天、最新、实时、价格、行情、新闻、政策、版本的问题，必须把时间作为高置信度

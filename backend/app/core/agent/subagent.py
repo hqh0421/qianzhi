@@ -59,6 +59,9 @@ _NON_FATAL_REACT_TOOLS = {
 SUBAGENT_TOOL_CALL_LIMITS = {
     "web_search": 5,
     "web_fetch": 12,
+    "browser_network_discover": 3,
+    "web_api_fetch": 12,
+    "web_site_search": 12,
 }
 
 

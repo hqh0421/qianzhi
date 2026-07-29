@@ -59,7 +59,11 @@ def _clean_html_text(markup: str) -> tuple[str, str]:
     if title_match:
         title = html.unescape(re.sub(r"\s+", " ", title_match.group(1))).strip()
 
-    text = re.sub(r"(?is)<(script|style|noscript|svg|canvas|iframe|form|nav|footer|header|aside)[^>]*>.*?</\1>", " ", markup)
+    text = re.sub(
+        r"(?is)<(script|style|noscript|svg|canvas|iframe|form|nav|footer|header|aside)[^>]*>.*?</\1>",
+        " ",
+        markup,
+    )
     text = re.sub(r"(?is)<!--.*?-->", " ", text)
     text = re.sub(r"(?is)<br\s*/?>", "\n", text)
     text = re.sub(r"(?is)</(p|div|section|article|li|tr|h[1-6])>", "\n", text)
@@ -89,7 +93,21 @@ def _drop_noisy_line(line: str) -> str:
     return line
 
 
-def _score_fetch_quality(text: str, title: str) -> dict[str, Any]:
+def _looks_like_javascript_shell(markup: str, text: str) -> bool:
+    """Detect SPAs where HTTP fetch only receives an application shell."""
+    if len(text.strip()) >= 300:
+        return False
+    script_count = len(re.findall(r"<script\b", markup, flags=re.IGNORECASE))
+    root_container = bool(
+        re.search(r"<(?:div|main)[^>]+(?:id|data-[\w-]+)=['\"](?:app|root|__next)['\"]", markup, flags=re.IGNORECASE)
+    )
+    framework_marker = bool(
+        re.search(r"__NEXT_DATA__|__NUXT__|webpack|vite|react|vue", markup, flags=re.IGNORECASE)
+    )
+    return script_count >= 2 and (root_container or framework_marker)
+
+
+def _score_fetch_quality(text: str, title: str, *, javascript_shell: bool = False) -> dict[str, Any]:
     cjk_count = len(re.findall(r"[\u4e00-\u9fff]", text))
     ascii_word_count = len(re.findall(r"[A-Za-z]{3,}", text))
     text_chars = len(text)
@@ -107,6 +125,8 @@ def _score_fetch_quality(text: str, title: str) -> dict[str, Any]:
         reasons.append("noisy_long_tokens")
     if not title and text_chars < 1000:
         reasons.append("missing_title")
+    if javascript_shell:
+        reasons.append("javascript_rendering_required")
     return {
         "level": level,
         "textChars": text_chars,
@@ -114,6 +134,7 @@ def _score_fetch_quality(text: str, title: str) -> dict[str, Any]:
         "asciiWords": ascii_word_count,
         "longTokenCount": long_token_count,
         "reasons": reasons,
+        "requiresBrowser": javascript_shell,
     }
 
 
@@ -190,7 +211,11 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 summary=f"web_fetch 请求失败：HTTP {response.status_code}",
                 data={"url": url, "finalUrl": final_url, "statusCode": response.status_code},
             )
-        if "text/html" not in content_type and "text/plain" not in content_type and "application/xhtml" not in content_type:
+        is_supported_text = any(
+            marker in content_type
+            for marker in ("text/html", "text/plain", "application/xhtml")
+        )
+        if not is_supported_text:
             return AgentToolExecutionResult(
                 ok=False,
                 summary=f"web_fetch 不支持该内容类型：{content_type or 'unknown'}",
@@ -199,14 +224,39 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
 
         raw_text, encoding = _decode_response_text(response)
         title, text = _clean_html_text(raw_text)
-        quality = _score_fetch_quality(text, title)
+        javascript_shell = _looks_like_javascript_shell(raw_text, text)
+        quality = _score_fetch_quality(text, title, javascript_shell=javascript_shell)
+        if javascript_shell:
+            return AgentToolExecutionResult(
+                ok=False,
+                summary=(
+                    f"网页 {title or final_url} 依赖 JavaScript 渲染，静态抓取仅得到 {len(text)} 字符；"
+                    "请先用 browser_network_discover 获取渲染正文和候选公开数据接口。"
+                ),
+                data={
+                    "url": url,
+                    "finalUrl": final_url,
+                    "title": title,
+                    "contentType": content_type,
+                    "encoding": encoding,
+                    "quality": quality,
+                    "text": text,
+                    "textChars": len(text),
+                    "rawTextChars": len(text),
+                    "requiresBrowser": True,
+                },
+                errors=["Static fetch received a JavaScript application shell."],
+            )
         truncated = len(text) > max_chars
         clipped = text[:max_chars]
         summary_title = f"《{title[:60]}》" if title else final_url
         quality_note = f"，正文质量 {quality['level']}"
         return AgentToolExecutionResult(
             ok=True,
-            summary=f"已读取网页正文 {summary_title}，返回 {len(clipped)} 字符{quality_note}" + ("（已截断）" if truncated else ""),
+            summary=(
+                f"已读取网页正文 {summary_title}，返回 {len(clipped)} 字符{quality_note}"
+                + ("（已截断）" if truncated else "")
+            ),
             data={
                 "url": url,
                 "finalUrl": final_url,

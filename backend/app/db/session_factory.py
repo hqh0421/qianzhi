@@ -5,7 +5,6 @@
 """
 
 import anyio
-
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -76,6 +75,17 @@ async def close_session_safely(session: AsyncSession | None) -> None:
             await session.close()
     except Exception:
         logger.exception("Session close failed during cleanup")
+
+
+async def rollback_session_safely(session: AsyncSession | None) -> None:
+    """Roll back an interrupted request without inheriting its cancel scope."""
+    if session is None:
+        return
+    try:
+        with anyio.CancelScope(shield=True):
+            await session.rollback()
+    except Exception:
+        logger.exception("Session rollback failed during cleanup")
 
 
 def _configure_sync_session_factory():

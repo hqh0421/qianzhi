@@ -6,6 +6,7 @@ import asyncio
 import json
 import time
 
+import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
@@ -22,7 +23,7 @@ from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_regis
 from app.core.agent.dynamic_tools.service import DynamicToolService
 from app.core.agent.runtime import AgentRuntime
 from app.core.agent.tool_catalog import build_exposed_tool_catalog
-from app.db.session_factory import session_factory
+from app.db.session_factory import close_session_safely, rollback_session_safely, session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse
@@ -791,9 +792,16 @@ async def run_agent_chat_stream(
             )
         except asyncio.CancelledError:
             abort_signal.abort("client_disconnected")
-            if agent_task and not agent_task.done():
-                await agent_task
-            await session.rollback()
+            # Starlette's disconnect cancellation remains active while this
+            # generator unwinds.  Shield the child task and DB cleanup so its
+            # checked-out asyncpg connection is returned to the pool.
+            with anyio.CancelScope(shield=True):
+                if agent_task and not agent_task.done():
+                    try:
+                        await agent_task
+                    except asyncio.CancelledError:
+                        pass
+                await rollback_session_safely(session)
             logger.info("Agent chat stream cancelled by client disconnect")
             raise
         except ValueError as exc:
@@ -805,7 +813,7 @@ async def run_agent_chat_stream(
             logger.exception("Agent chat stream failed")
             yield _sse_data({"type": "error", "data": {"error": f"对话失败: {str(exc)[:200]}"}})
         finally:
-            await session.close()
+            await close_session_safely(session)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 

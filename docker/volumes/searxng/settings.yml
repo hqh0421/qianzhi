@@ -22,24 +22,22 @@ server:
   image_proxy: false
   limiter: false
 
-# 引擎配置
-# use_default_settings: true 会加载默认引擎，这里只做覆盖
+# 引擎配置。百度、搜狗频繁触发 CAPTCHA，禁用后避免整轮搜索被拖慢；
+# 优先保留 DuckDuckGo 和 Google CSE 的稳定结果。
+# use_default_settings: true 会加载默认引擎，这里只做覆盖。
 engines:
-  # 国内可用的引擎，提高超时
+  - name: duckduckgo
+    disabled: false
+    timeout: 15.0
+  - name: google
+    disabled: false
+    timeout: 15.0
   - name: bing
     disabled: false
     timeout: 15.0
   - name: baidu
-    disabled: false
-    timeout: 15.0
+    disabled: true
   - name: sogou
-    disabled: false
-    timeout: 15.0
-  - name: duckduckgo
-    disabled: false
-    timeout: 15.0
-  # 以下引擎在国内不可用，显式禁用
-  - name: google
     disabled: true
   - name: wikipedia
     disabled: true

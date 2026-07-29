@@ -305,8 +305,11 @@
 - **搜索质量评分**：`web_search.py` 返回 `quality` 元数据，包含 `score`、`level`、`relevantResults`、`trustedResults`、`engineCount`、`reasons`，用于区分“工具调用成功”和“结果是否足够相关/可信”。
 - **时间优先检索**：`web_search` 已把时间作为质量评分的一等因子；对“今天/最新/实时/股价/行情/新闻/政策/版本”等时效任务，输出 `timeSensitive`、`recentResults`、`staleResults`，并按时间信号 + 可信来源重排候选结果。
 - **动态召回控制**：`web_search` 不再默认固定返回 10 条；留空 `max_results` 时会按查询意图选择 focused/balanced/broad/time-sensitive 召回计划，先从最多 30 条候选里按相关性、时效、可信域名和来源多样性重排，再返回动态规模结果。工作流 `search` 节点新增 `recallMode`，`maxResults` 留空时同样走自动召回。
-- **回答引用来源**：Agent runtime 会从 `web_search` / `web_fetch` / `knowledge_search` 等工具结果中自动抽取 `citations`，并写入 assistant message metadata；前端聊天气泡可通过“查看来源”按钮展开网页、知识库、文件等引用来源。
+- **回答引用来源**：Agent runtime 会从 `web_search` / `web_fetch` / `web_site_search` / `knowledge_search` 等工具结果中自动抽取 `citations`，并写入 assistant message metadata；前端聊天气泡可通过“查看来源”按钮展开网页、知识库、文件等引用来源。
 - **网页正文读取**：新增 `web_fetch.py`，用于在 `web_search` 找到候选 URL 后读取网页正文，返回清洗后的 `title/text/finalUrl/contentType/truncated` 等数据；默认静态 HTTP 抽取，不依赖 browser-use。
+- **动态页面接口发现**：新增确定性的 `browser_network_discover`，使用 Playwright 收集脱敏后的 request/response/console 事件与可见正文；默认忽略 Chrome/Edge 系统代理，仅通过 `BROWSER_PROXY_SERVER` 启用显式代理，连接类故障自动兼容重试一次并返回浏览器诊断；浏览器仍失败时可解析公开 HTML 中的 `window.__INITIAL_STATE__` 生成接口提示。浙江政府采购网已真实验证为 HTTP 200、可见正文 2776 字符、113 个请求和 12 个候选接口。
+- **无浏览器站内搜索**：新增 `web_site_search`，使用静态 HTTP 从公开启动状态动态发现搜索页、搜索 API 和详情页规则；支持关键词、标题/全文、分页、栏目、区划和发布日期筛选，结果自动清洗高亮并生成引用。浙江政府采购网已真实验证发现 `/site/search`、`POST /portal/all`，标题搜索“采购”返回总数 2,580,414，全程不启动浏览器。
+- **公开 JSON 接口复现**：新增 `web_api_fetch`，用于复现动态页面发现的公开 GET/POST JSON 接口，并限制请求头、凭据字段、SSRF、重定向、超时与响应大小。
 - **Search 节点增强**：工作流 `search` 节点后端已复用 `web_search + web_fetch` 工具链；节点输出保留 `results`，新增 `fetchedPages` 与 `quality`，并支持 `fetchPages`、`fetchMaxResults`、`fetchMaxChars` 控制正文读取。
 - **工具 trace 增强**：`AgentRuntime` 在 `tool_completed` progress 事件里透出 `trace.quality` 与 `trace.budget`；主页面 SSE 会把质量分和剩余工具预算写入 activity detail。
 - **搜索/读取预算可观测**：`web_search` 与 `web_fetch` 单轮预算均为 3 次成功调用，现在前端/日志可看到 `maxCalls`、`successfulCalls`、`remainingCalls`、`cacheHit`、`limitReached`。
@@ -347,7 +350,7 @@
 
 - 历史消息治理已有首版 fallback 过滤，但还没有完整 message governance，例如过期工具结果压缩、失败原因结构化、PII/敏感信息治理。
 - `web_search` 结果质量已有启发式评分和时间优先重排，但 runtime 尚未根据低质量/低时效评分自动触发 query rewrite、来源升级或降级回答。
-- `web_fetch` 已能读取静态页面正文，但还不是浏览器级渲染；遇到强 JS、反爬、登录、复杂表格时仍需要 `browser_use_extract` 或专用 API。
+- `web_fetch` 仍负责静态页面正文；指定站点关键词检索优先由 `web_site_search` 发现并复现公开搜索接口，其他强 JS 页面再由 `browser_network_discover` 承担渲染与接口发现，并交给 `web_api_fetch` 复现。登录、验证码、访问控制和复杂交互页面不在自动抓取范围内。
 - 工具预算目前只对 `web_search` / `web_fetch` 做了最小保护，还没有统一的 per-tool / per-agent / per-run 成本预算体系。
 - agent trace 已开始透出质量/预算元数据，但独立 trace tree 尚未生产化，前端还不能完整展示主智能体、子智能体、工具、Observation、最终综合的树状轨迹。
 - `workspace_agent` 与 `workflow_copilot` 仍是两个 surface；底层 runtime 收敛中，但产品入口和 branch 责任边界还需要继续统一。

@@ -5,6 +5,9 @@ WORKDIR /app
 # 安装系统依赖
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    ca-certificates \
+    chromium \
+    fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 # 安装 uv 包管理器
@@ -20,6 +23,8 @@ RUN uv sync --frozen --no-dev
 COPY . .
 
 ENV PATH="/app/.venv/bin:${PATH}"
+ENV BROWSER_USE_EXECUTABLE_PATH=/usr/bin/chromium
+ENV BROWSER_USE_DISABLE_EXTENSIONS=1
 
 EXPOSE 8000
 

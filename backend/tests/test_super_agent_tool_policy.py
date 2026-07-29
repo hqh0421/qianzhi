@@ -40,7 +40,17 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         definitions = {definition.name: definition for definition in create_default_subagent_registry().list()}
         registry_names = {tool.name for tool in create_static_agent_tool_registry().list()}
 
-        self.assertEqual(definitions["research"].tools, ["web_search", "web_fetch"])
+        self.assertEqual(
+            definitions["research"].tools,
+            [
+                "web_search",
+                "web_fetch",
+                "web_site_search",
+                "browser_network_discover",
+                "web_api_fetch",
+                "browser_use_extract",
+            ],
+        )
         self.assertTrue(
             {
                 "list_workflows",
@@ -113,6 +123,9 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "browser_use_run_task",
                 "browser_use_extract",
                 "browser_use_screenshot",
+                "browser_network_discover",
+                "web_api_fetch",
+                "web_site_search",
                 "research",
             }.issubset(allowed)
         )
@@ -140,6 +153,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         registry.register(_tool("workspace-dynamic-tool", dynamic=True))
         registry.register(_tool("file_compress"))
         registry.register(_tool("browser_use_extract"))
+        registry.register(_tool("browser_network_discover"))
 
         deferred_names = {
             tool.name for tool in registry.list() if is_deferred_for_main_agent(tool)
@@ -153,6 +167,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "workspace-dynamic-tool",
                 "file_compress",
                 "browser_use_extract",
+                "browser_network_discover",
             },
         )
 
