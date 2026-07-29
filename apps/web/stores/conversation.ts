@@ -47,24 +47,28 @@ interface ConversationStore {
   generationSteps: GenerationStep[]
   generationActivities: GenerationActivity[]
 
-  addUserMessage: (content: string) => void
-  addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
-  updateLastAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>) => void
+  addUserMessage: (content: string, contextKey?: string) => void
+  addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>, contextKey?: string) => void
+  updateLastAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>, contextKey?: string) => void
   editUserMessage: (messageId: string) => string | null
   setWorkflowContext: (workflowId: string | null, conversationId?: string | null) => void
-  replaceMessages: (messages: Message[]) => void
-  setGenerating: (v: boolean) => void
-  setGenerationSteps: (steps: GenerationStep[]) => void
-  updateGenerationStep: (stepId: string, update: Partial<GenerationStep>) => void
-  upsertGenerationStep: (step: GenerationStep) => void
-  appendGenerationActivity: (activity: Omit<GenerationActivity, 'id'>) => void
-  clearGenerationSteps: () => void
+  startNewChatContext: () => void
+  setConversationId: (conversationId: string | null, contextKey?: string) => void
+  promoteChatContext: (conversationId: string, contextKey: string) => void
+  getContextSnapshot: (contextKey: string) => ConversationSnapshot
+  replaceMessages: (messages: Message[], contextKey?: string) => void
+  setGenerating: (v: boolean, contextKey?: string) => void
+  setGenerationSteps: (steps: GenerationStep[], contextKey?: string) => void
+  updateGenerationStep: (stepId: string, update: Partial<GenerationStep>, contextKey?: string) => void
+  upsertGenerationStep: (step: GenerationStep, contextKey?: string) => void
+  appendGenerationActivity: (activity: Omit<GenerationActivity, 'id'>, contextKey?: string) => void
+  clearGenerationSteps: (contextKey?: string) => void
   clear: () => void
 }
 
 let msgId = 0
 
-type ConversationSnapshot = {
+export type ConversationSnapshot = {
   messages: Message[]
   conversationId: string | null
   workflowId: string | null
@@ -74,14 +78,25 @@ type ConversationSnapshot = {
 }
 
 const contextSnapshots: Record<string, ConversationSnapshot> = {}
+const activeChatContextKeys: Record<string, string> = {}
+let draftContextSeq = 0
 
-function getContextKey(workflowId: string | null) {
-  const workspaceId = typeof window === 'undefined'
+function getWorkspaceId() {
+  return typeof window === 'undefined'
     ? 'default'
     : localStorage.getItem('qianzhi_workspace_id') || 'default'
-  return workflowId
-    ? `workspace:${workspaceId}:workflow:${workflowId}`
-    : `workspace:${workspaceId}:chat`
+}
+
+function getWorkflowContextKey(workflowId: string) {
+  return `workspace:${getWorkspaceId()}:workflow:${workflowId}`
+}
+
+function getConversationContextKey(conversationId: string) {
+  return `workspace:${getWorkspaceId()}:chat:${conversationId}`
+}
+
+function createDraftContextKey() {
+  return `workspace:${getWorkspaceId()}:chat:draft:${Date.now()}-${++draftContextSeq}`
 }
 
 function snapshotState(state: ConversationStore): ConversationSnapshot {
@@ -95,26 +110,52 @@ function snapshotState(state: ConversationStore): ConversationSnapshot {
   }
 }
 
-export const useConversationStore = create<ConversationStore>()((set, get) => ({
+function emptySnapshot(contextKey: string): ConversationSnapshot {
+  const workflowMarker = ':workflow:'
+  const markerIndex = contextKey.indexOf(workflowMarker)
+  return {
+    messages: [],
+    conversationId: null,
+    workflowId: markerIndex >= 0 ? contextKey.slice(markerIndex + workflowMarker.length) : null,
+    isGenerating: false,
+    generationSteps: [],
+    generationActivities: [],
+  }
+}
+
+type SnapshotUpdater = (snapshot: ConversationSnapshot) => ConversationSnapshot
+
+export const useConversationStore = create<ConversationStore>()((set, get) => {
+  const updateContext = (contextKey: string | undefined, updater: SnapshotUpdater) => {
+    const current = get()
+    const targetKey = contextKey ?? current.contextKey
+    if (targetKey === current.contextKey) {
+      set(updater(snapshotState(current)))
+      return
+    }
+    contextSnapshots[targetKey] = updater(contextSnapshots[targetKey] ?? emptySnapshot(targetKey))
+  }
+
+  return {
   messages: [],
   isGenerating: false,
   workflowId: null,
   conversationId: null,
-  contextKey: 'workspace:default:chat',
+  contextKey: 'workspace:default:chat:draft:initial',
   generationSteps: [],
   generationActivities: [],
 
-  addUserMessage: (content) => {
+  addUserMessage: (content, contextKey) => {
     const msg: Message = {
       id: `msg-${++msgId}`,
       role: 'user',
       content,
       timestamp: Date.now(),
     }
-    set({ messages: [...get().messages, msg] })
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, messages: [...snapshot.messages, msg] }))
   },
 
-  addAssistantMessage: (content, meta) => {
+  addAssistantMessage: (content, meta, contextKey) => {
     const msg: Message = {
       id: `msg-${++msgId}`,
       role: 'assistant',
@@ -124,23 +165,24 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       workflowDiff: meta?.workflowDiff,
       metadata: meta?.metadata,
     }
-    set({ messages: [...get().messages, msg] })
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, messages: [...snapshot.messages, msg] }))
   },
 
-  updateLastAssistantMessage: (content, meta) => {
-    const messages = get().messages
-    const lastIdx = messages.length - 1
-    if (lastIdx >= 0 && messages[lastIdx].role === 'assistant') {
-      const updated = [...messages]
-      updated[lastIdx] = {
-        ...updated[lastIdx],
-        content,
-        toolCalls: meta?.toolCalls ?? updated[lastIdx].toolCalls,
-        workflowDiff: meta?.workflowDiff ?? updated[lastIdx].workflowDiff,
-        metadata: meta?.metadata ? { ...updated[lastIdx].metadata, ...meta.metadata } : updated[lastIdx].metadata,
+  updateLastAssistantMessage: (content, meta, contextKey) => {
+    updateContext(contextKey, (snapshot) => {
+      const messages = snapshot.messages
+      const lastIdx = messages.length - 1
+      if (lastIdx >= 0 && messages[lastIdx].role === 'assistant') {
+        const updated = [...messages]
+        updated[lastIdx] = {
+          ...updated[lastIdx],
+          content,
+          toolCalls: meta?.toolCalls ?? updated[lastIdx].toolCalls,
+          workflowDiff: meta?.workflowDiff ?? updated[lastIdx].workflowDiff,
+          metadata: meta?.metadata ? { ...updated[lastIdx].metadata, ...meta.metadata } : updated[lastIdx].metadata,
+        }
+        return { ...snapshot, messages: updated }
       }
-      set({ messages: updated })
-    } else {
       const msg: Message = {
         id: `msg-${++msgId}`,
         role: 'assistant',
@@ -150,8 +192,8 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
         workflowDiff: meta?.workflowDiff,
         metadata: meta?.metadata,
       }
-      set({ messages: [...messages, msg] })
-    }
+      return { ...snapshot, messages: [...messages, msg] }
+    })
   },
 
   editUserMessage: (messageId) => {
@@ -166,7 +208,23 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
 
   setWorkflowContext: (workflowId, conversationId) => {
     const current = get()
-    const nextKey = getContextKey(workflowId)
+    const workspaceId = getWorkspaceId()
+    let nextKey: string
+    if (workflowId) {
+      nextKey = getWorkflowContextKey(workflowId)
+    } else if (conversationId) {
+      nextKey = getConversationContextKey(conversationId)
+      activeChatContextKeys[workspaceId] = nextKey
+    } else if (
+      current.workflowId === null &&
+      current.contextKey.startsWith(`workspace:${workspaceId}:chat:`)
+    ) {
+      nextKey = current.contextKey
+      activeChatContextKeys[workspaceId] = nextKey
+    } else {
+      nextKey = activeChatContextKeys[workspaceId] ?? createDraftContextKey()
+      activeChatContextKeys[workspaceId] = nextKey
+    }
     if (current.contextKey !== nextKey) {
       contextSnapshots[current.contextKey] = snapshotState(current)
       const cached = contextSnapshots[nextKey]
@@ -188,63 +246,127 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     })
   },
 
-  replaceMessages: (messages) => {
-    msgId = messages.length
-    set({ messages })
+  startNewChatContext: () => {
+    const current = get()
+    const workspaceId = getWorkspaceId()
+    const nextKey = createDraftContextKey()
+    contextSnapshots[current.contextKey] = snapshotState(current)
+    activeChatContextKeys[workspaceId] = nextKey
+    set({
+      contextKey: nextKey,
+      workflowId: null,
+      conversationId: null,
+      messages: [],
+      isGenerating: false,
+      generationSteps: [],
+      generationActivities: [],
+    })
   },
 
-  setGenerating: (v) => set({ isGenerating: v }),
-
-  setGenerationSteps: (steps) => set({ generationSteps: steps }),
-
-  updateGenerationStep: (stepId, update) => {
-    const steps = get().generationSteps.map((s) => (s.stepId === stepId ? { ...s, ...update } : s))
-    set({ generationSteps: steps })
+  setConversationId: (conversationId, contextKey) => {
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, conversationId }))
   },
 
-  upsertGenerationStep: (step) => {
-    const steps = get().generationSteps
-    const index = steps.findIndex((item) => item.stepId === step.stepId)
-    if (index >= 0) {
-      const next = [...steps]
-      next[index] = {
-        ...next[index],
-        ...step,
-        label: step.label || next[index].label,
-        description: step.description || next[index].description,
-      }
-      set({ generationSteps: next })
+  promoteChatContext: (conversationId, contextKey) => {
+    const current = get()
+    const workspaceId = getWorkspaceId()
+    const nextKey = getConversationContextKey(conversationId)
+    const snapshot = current.contextKey === contextKey
+      ? snapshotState(current)
+      : contextSnapshots[contextKey] ?? emptySnapshot(contextKey)
+    const promoted = { ...snapshot, conversationId }
+    delete contextSnapshots[contextKey]
+    if (
+      current.contextKey === contextKey ||
+      activeChatContextKeys[workspaceId] === contextKey
+    ) {
+      activeChatContextKeys[workspaceId] = nextKey
+    }
+    if (current.contextKey === contextKey) {
+      set({ ...promoted, contextKey: nextKey })
       return
     }
-    set({ generationSteps: [...steps, step] })
+    contextSnapshots[nextKey] = promoted
   },
 
-  appendGenerationActivity: (activity) => {
-    const current = get().generationActivities
+  getContextSnapshot: (contextKey) => {
+    const current = get()
+    return current.contextKey === contextKey
+      ? snapshotState(current)
+      : contextSnapshots[contextKey] ?? emptySnapshot(contextKey)
+  },
+
+  replaceMessages: (messages, contextKey) => {
+    msgId = messages.length
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, messages }))
+  },
+
+  setGenerating: (v, contextKey) => {
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, isGenerating: v }))
+  },
+
+  setGenerationSteps: (steps, contextKey) => {
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, generationSteps: steps }))
+  },
+
+  updateGenerationStep: (stepId, update, contextKey) => {
+    updateContext(contextKey, (snapshot) => ({
+      ...snapshot,
+      generationSteps: snapshot.generationSteps.map((step) => (
+        step.stepId === stepId ? { ...step, ...update } : step
+      )),
+    }))
+  },
+
+  upsertGenerationStep: (step, contextKey) => {
+    updateContext(contextKey, (snapshot) => {
+      const index = snapshot.generationSteps.findIndex((item) => item.stepId === step.stepId)
+      if (index >= 0) {
+        const next = [...snapshot.generationSteps]
+        next[index] = {
+          ...next[index],
+          ...step,
+          label: step.label || next[index].label,
+          description: step.description || next[index].description,
+        }
+        return { ...snapshot, generationSteps: next }
+      }
+      return { ...snapshot, generationSteps: [...snapshot.generationSteps, step] }
+    })
+  },
+
+  appendGenerationActivity: (activity, contextKey) => {
     const nextActivity: GenerationActivity = {
       ...activity,
       id: `gen-${Date.now()}-${++activitySeq}`,
     }
-    const shouldCoalesce = activity.kind === 'heartbeat' || activity.kind === 'info' || activity.kind === 'analysis'
-    if (shouldCoalesce) {
-      const existingIndex = [...current].reverse().findIndex((item) => (
-        item.kind === activity.kind &&
-        item.title === activity.title &&
-        (item.stepId || '') === (activity.stepId || '')
-      ))
-      if (existingIndex >= 0) {
-        const index = current.length - 1 - existingIndex
-        const next = [...current]
-        next[index] = { ...next[index], ...activity, timestamp: activity.timestamp }
-        set({ generationActivities: next })
-        return
+    updateContext(contextKey, (snapshot) => {
+      const current = snapshot.generationActivities
+      const shouldCoalesce = activity.kind === 'heartbeat' || activity.kind === 'info' || activity.kind === 'analysis'
+      if (shouldCoalesce) {
+        const existingIndex = [...current].reverse().findIndex((item) => (
+          item.kind === activity.kind &&
+          item.title === activity.title &&
+          (item.stepId || '') === (activity.stepId || '')
+        ))
+        if (existingIndex >= 0) {
+          const index = current.length - 1 - existingIndex
+          const next = [...current]
+          next[index] = { ...next[index], ...activity, timestamp: activity.timestamp }
+          return { ...snapshot, generationActivities: next }
+        }
       }
-    }
-    const trimmed = [...current, nextActivity].slice(-18)
-    set({ generationActivities: trimmed })
+      return { ...snapshot, generationActivities: [...current, nextActivity].slice(-18) }
+    })
   },
 
-  clearGenerationSteps: () => set({ generationSteps: [], generationActivities: [] }),
+  clearGenerationSteps: (contextKey) => {
+    updateContext(contextKey, (snapshot) => ({
+      ...snapshot,
+      generationSteps: [],
+      generationActivities: [],
+    }))
+  },
 
   clear: () => {
     msgId = 0
@@ -252,4 +374,5 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     delete contextSnapshots[key]
     set({ messages: [], isGenerating: false, conversationId: null, generationActivities: [], generationSteps: [] })
   },
-}))
+  }
+})

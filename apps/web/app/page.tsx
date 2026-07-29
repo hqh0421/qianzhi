@@ -7,6 +7,7 @@ import type { Edge, Node } from 'reactflow'
 import {
   Bot,
   ChevronDown,
+  ChevronRight,
   Database,
   Files,
   HelpCircle,
@@ -66,6 +67,10 @@ const WorkflowRightPanel = dynamic(
   () => import('@/components/workflow/workflow-right-panel').then(module => module.WorkflowRightPanel),
   { ssr: false },
 )
+const WorkflowRunDialog = dynamic(
+  () => import('@/components/workflow/workflow-run-dialog').then(module => module.WorkflowRunDialog),
+  { ssr: false },
+)
 const CanvasToolbar = dynamic(
   () => import('@/components/workflow/canvas-toolbar').then(module => module.CanvasToolbar),
   { ssr: false },
@@ -104,6 +109,15 @@ function extractWorkflowPreviewId(meta: {
   return typeof previewId === 'string' && previewId ? previewId : undefined
 }
 
+function hasWorkflowContentChanged(current: WorkflowDefinition, next: WorkflowDefinition): boolean {
+  return current.name !== next.name
+    || current.description !== next.description
+    || current.prompt !== next.prompt
+    || JSON.stringify(current.nodes) !== JSON.stringify(next.nodes)
+    || JSON.stringify(current.edges) !== JSON.stringify(next.edges)
+    || JSON.stringify(current.settings ?? {}) !== JSON.stringify(next.settings ?? {})
+}
+
 const initialWorkflowPrompt = ''
 
 type StarterVariableConfig = {
@@ -115,11 +129,8 @@ type StarterVariableConfig = {
   options?: string[]
 }
 
-function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStarterVariable[] {
-  if (!workflow) return []
-  const starterNode = workflow.nodes.find((node) => node.type === 'start' || node.type === 'webhook')
-  if (!starterNode) return []
-  const variables = Array.isArray(starterNode.config?.variables) ? (starterNode.config.variables as StarterVariableConfig[]) : []
+function normalizeStarterVariables(value: unknown): WorkflowStarterVariable[] {
+  const variables = Array.isArray(value) ? value as StarterVariableConfig[] : []
   return variables
     .filter((item): item is WorkflowStarterVariable => !!item?.id && !!item?.label && !!item?.type)
     .map((item) => ({
@@ -127,24 +138,29 @@ function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStart
       label: item.label!,
       type: item.type!,
       required: item.required !== false,
-      defaultValue: item.defaultValue || '',
       options: item.options || [],
     }))
 }
 
-function getWorkflowInputError(workflow: WorkflowDefinition | null, input: Record<string, string>) {
-  const requiredVariables = getStarterVariables(workflow).filter((item) => item.required)
-  if (!requiredVariables.length) return ''
-  const missing = requiredVariables.filter((item) => !(input[item.id] || '').trim() && !(item.defaultValue || '').trim())
-  if (!missing.length) return ''
-  return `缺少必填输入：${missing.map((item) => item.label || item.id).join('、')}。请先在开始节点对应的输入表单中填写后再执行。`
+function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStarterVariable[] {
+  if (!workflow) return []
+  const starterNode = workflow.nodes.find((node) => node.type === 'start' || node.type === 'webhook')
+  if (!starterNode) return []
+  return normalizeStarterVariables(starterNode.config?.variables)
 }
 
-function serializeWorkflowInputs(workflow: WorkflowDefinition | null, input: Record<string, string>) {
-  const starterVariables = getStarterVariables(workflow)
-  if (!starterVariables.length) return ''
-  return starterVariables
-    .map((item) => `${item.id}=${(item.defaultValue || input[item.id] || '').trim()}`)
+function getCanvasStarterVariables(nodes: Node[]): WorkflowStarterVariable[] {
+  const starterNode = nodes.find((node) => {
+    const data = node.data as { blockType?: string }
+    return data.blockType === 'start' || data.blockType === 'webhook' || node.type === 'start'
+  })
+  const data = starterNode?.data as { subBlockValues?: Record<string, unknown> } | undefined
+  return normalizeStarterVariables(data?.subBlockValues?.variables)
+}
+
+function serializeStarterVariableInputs(variables: WorkflowStarterVariable[], input: Record<string, string>) {
+  return variables
+    .map((item) => `${item.id}=${(input[item.id] || '').trim()}`)
     .join('；')
 }
 
@@ -282,6 +298,8 @@ export default function HomePage() {
   // ── Sidebar conversation history ──
   const [sidebarConversations, setSidebarConversations] = useState<Array<{ id: string; title: string; surface: string; createdAt: string; updatedAt: string }>>([])
   const [sidebarConversationsLoading, setSidebarConversationsLoading] = useState(false)
+  const [isConversationHistoryCollapsed, setIsConversationHistoryCollapsed] = useState(false)
+  const [isWorkflowListCollapsed, setIsWorkflowListCollapsed] = useState(false)
   const currentConversationId = useConversationStore((s) => s.conversationId)
 
   // ── Workflow canvas store ──
@@ -313,8 +331,6 @@ export default function HomePage() {
     lastRunPath,
     loadWorkflowRuns,
     loadWorkflowRunDetail,
-    runWorkflow: execRunWorkflow,
-    runSelectedNode: execRunSelectedNode,
   } = useExecutionStore()
 
   // ── SSE 流式执行 ──
@@ -328,6 +344,13 @@ export default function HomePage() {
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
   const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
   const [isApplyingWorkflowPreview, setIsApplyingWorkflowPreview] = useState(false)
+  const [runDialogMode, setRunDialogMode] = useState<'workflow' | 'node-run' | 'node-debug' | null>(null)
+  const runStarterVariables = useMemo(
+    () => getCanvasStarterVariables(canvasNodes).length
+      ? getCanvasStarterVariables(canvasNodes)
+      : getStarterVariables(workflow),
+    [canvasNodes, workflow],
+  )
 
   // ── Undo/Redo ──
   const undoStack = useUndoRedoStore((s) => s.undoStack)
@@ -341,25 +364,30 @@ export default function HomePage() {
   const canvasStreamingRef = useRef(false)
   const canvasReplayAbortRef = useRef<AbortController | null>(null)
 
-  async function applyWorkflowWithCanvasReplay(nextWorkflow: WorkflowDefinition, diff?: WorkflowDiff) {
+  async function applyWorkflowWithCanvasReplay(
+    nextWorkflow: WorkflowDefinition,
+    diff?: WorkflowDiff,
+    options: { activateModule?: boolean } = {},
+  ) {
     canvasReplayAbortRef.current?.abort()
     const controller = new AbortController()
     canvasReplayAbortRef.current = controller
     canvasStreamingRef.current = true
     lastSyncTimeRef.current = Date.now()
     setWorkflowName(nextWorkflow.name)
-    setActiveModule('workflow')
+    if (options.activateModule !== false) setActiveModule('workflow')
 
     try {
       await replayWorkflowCanvas(nextWorkflow, diff, {
         signal: controller.signal,
         delayMs: 170,
       })
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) return false
       skipConversationLoadRef.current = true
       setWorkflow(nextWorkflow)
       setWorkflows((current) => [nextWorkflow, ...current.filter((item) => item.id !== nextWorkflow.id)])
       lastSyncTimeRef.current = Date.now()
+      return true
     } finally {
       if (canvasReplayAbortRef.current === controller) {
         canvasReplayAbortRef.current = null
@@ -376,6 +404,12 @@ export default function HomePage() {
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
     const saved = localStorage.getItem('qianzhi_activeModule')
+    setIsConversationHistoryCollapsed(
+      localStorage.getItem('qianzhi_sidebar_conversations_collapsed') === 'true',
+    )
+    setIsWorkflowListCollapsed(
+      localStorage.getItem('qianzhi_sidebar_workflows_collapsed') === 'true',
+    )
     if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
       setActiveModule(saved)
     } else if (saved === 'agents' || saved === 'integrations') {
@@ -637,8 +671,9 @@ export default function HomePage() {
     const currentWorkflow = workflow
     const currentConversationId = conversation.workflowId === currentWorkflow?.id ? conversation.conversationId : null
     conversation.setWorkflowContext(currentWorkflow?.id || null, currentConversationId)
-    conversation.addUserMessage(prompt)
-    conversation.setGenerating(true)
+    const workflowContextKey = useConversationStore.getState().contextKey
+    conversation.addUserMessage(prompt, workflowContextKey)
+    conversation.setGenerating(true, workflowContextKey)
     setIsGeneratingWorkflow(true)
     setWorkflowError('')
     setWorkflowRun(null)
@@ -665,10 +700,10 @@ export default function HomePage() {
         } = {}
         // 与主页面 Agent 对话保持一致：步骤和活动完全由服务端 SSE 驱动。
         // 客户端预先伪造 analyzing=running 会在流断开时制造永久卡住的假象。
-        conversation.clearGenerationSteps()
+        conversation.clearGenerationSteps(workflowContextKey)
         const ensureAssistantMessage = () => {
           if (assistantStarted) return
-          conversation.addAssistantMessage('')
+          conversation.addAssistantMessage('', undefined, workflowContextKey)
           assistantStarted = true
         }
         await generateStream(prompt, {
@@ -678,13 +713,15 @@ export default function HomePage() {
           onChunk: (text) => {
             ensureAssistantMessage()
             streamedText += text
-            conversation.updateLastAssistantMessage(streamedText)
+            conversation.updateLastAssistantMessage(streamedText, undefined, workflowContextKey)
           },
-          onDone: (_totalTime, meta) => {
+          onDone: async (_totalTime, meta) => {
             editMeta = mergeDefined(editMeta, meta)
-            const completedActivities = [...useConversationStore.getState().generationActivities]
+            const completedActivities = [
+              ...useConversationStore.getState().getContextSnapshot(workflowContextKey).generationActivities,
+            ]
             if (editMeta.conversationId) {
-              conversation.setWorkflowContext(currentWorkflow.id, editMeta.conversationId)
+              conversation.setConversationId(editMeta.conversationId, workflowContextKey)
               localStorage.setItem(getConversationStorageKey(currentWorkflow.id), editMeta.conversationId)
             }
             const assistantMeta = {
@@ -698,11 +735,22 @@ export default function HomePage() {
             }
             // 先清除生成状态（隐藏 LiveGenerationMessage），再更新消息（添加 toolCalls）
             // 避免 ToolTimeline 和 LiveGenerationMessage 同时渲染导致工具调用显示两次
-            conversation.setGenerating(false)
-            conversation.clearGenerationSteps()
+            conversation.setGenerating(false, workflowContextKey)
+            conversation.clearGenerationSteps(workflowContextKey)
             setIsGeneratingWorkflow(false)
             const previewId = extractWorkflowPreviewId(editMeta)
-            if (editMeta.workflow && previewId) {
+            let completionFallback = manualReviewRequired
+              ? '已生成变更预览，请确认后应用。'
+              : '已完成本轮修改。'
+            const workflowChanged = editMeta.workflow
+              ? hasWorkflowContentChanged(currentWorkflow, editMeta.workflow)
+              : false
+            if (editMeta.workflow && !workflowChanged) {
+              const noChangeMessage = '本轮未产生可应用的工作流变更，请换一种更具体的描述后重试。'
+              completionFallback = noChangeMessage
+              setWorkflowError(noChangeMessage)
+              useToastStore.getState().addToast('info', noChangeMessage)
+            } else if (editMeta.workflow && previewId) {
               setPendingWorkflowPreview({
                 previewId,
                 baseHash: typeof editMeta.workflowPreview?.baseHash === 'string'
@@ -715,23 +763,46 @@ export default function HomePage() {
                 toolCalls: editMeta.toolCalls,
                 content: streamedText || '已生成变更预览，请确认后应用。',
               })
+            } else if (editMeta.workflow && manualReviewRequired) {
+              const missingPreviewMessage = '后端未返回预览确认凭证，本次变更未应用到画布，请重新生成。'
+              completionFallback = missingPreviewMessage
+              setWorkflowError(missingPreviewMessage)
+              useToastStore.getState().addToast('error', missingPreviewMessage)
             } else if (editMeta.workflow) {
-              void applyWorkflowWithCanvasReplay(editMeta.workflow, editMeta.workflowDiff)
-              const fallbackMessage = '后端已直接应用本次变更，未返回预览确认凭证；画布已同步最新结果。'
-              setWorkflowError(fallbackMessage)
-              useToastStore.getState().addToast('info', fallbackMessage)
+              const canvasApplied = await applyWorkflowWithCanvasReplay(
+                editMeta.workflow,
+                editMeta.workflowDiff,
+                { activateModule: false },
+              )
+              if (canvasApplied) {
+                setWorkflowError('')
+                useToastStore.getState().addToast('success', '工作流修改已应用，画布已同步最新结果。')
+              } else {
+                const interruptedMessage = '工作流修改已应用，但画布同步被中止，请重新打开该工作流刷新画布。'
+                completionFallback = interruptedMessage
+                setWorkflowError(interruptedMessage)
+                useToastStore.getState().addToast('error', interruptedMessage)
+              }
             }
             if (!assistantStarted) {
-              conversation.addAssistantMessage(manualReviewRequired ? '已生成变更预览，请确认后应用。' : '已完成本轮修改。', assistantMeta)
+              conversation.addAssistantMessage(
+                completionFallback,
+                assistantMeta,
+                workflowContextKey,
+              )
             } else {
-              conversation.updateLastAssistantMessage(streamedText || (manualReviewRequired ? '已生成变更预览，请确认后应用。' : '已完成本轮修改。'), assistantMeta)
+              conversation.updateLastAssistantMessage(
+                streamedText || completionFallback,
+                assistantMeta,
+                workflowContextKey,
+              )
             }
           },
           onError: (err) => {
             setWorkflowError(err)
-            conversation.addAssistantMessage(`抱歉，${err}`)
-            conversation.setGenerating(false)
-            conversation.clearGenerationSteps()
+            conversation.addAssistantMessage(`抱歉，${err}`, undefined, workflowContextKey)
+            conversation.setGenerating(false, workflowContextKey)
+            conversation.clearGenerationSteps(workflowContextKey)
             setIsGeneratingWorkflow(false)
           },
         }, {
@@ -745,6 +816,7 @@ export default function HomePage() {
             dryRun: manualReviewRequired,
             maxSteps: 5,
           },
+          contextKey: workflowContextKey,
         })
         void loadWorkflowRuns(currentWorkflow.id)
         return
@@ -762,51 +834,52 @@ export default function HomePage() {
             if (assistantStarted) return
             assistantStarted = true
             // 先添加空的 assistant 消息，后续 chunk 逐块更新
-            conversation.addAssistantMessage('')
-            void applyWorkflowWithCanvasReplay(wf)
+            conversation.addAssistantMessage('', undefined, workflowContextKey)
+            void applyWorkflowWithCanvasReplay(wf, undefined, { activateModule: false })
           },
           onChunk: (text) => {
             streamedText += text
-            conversation.updateLastAssistantMessage(streamedText)
+            conversation.updateLastAssistantMessage(streamedText, undefined, workflowContextKey)
           },
           onDone: () => {
             setIsGeneratingWorkflow(false)
-            conversation.setGenerating(false)
-            conversation.clearGenerationSteps()
+            conversation.setGenerating(false, workflowContextKey)
+            conversation.clearGenerationSteps(workflowContextKey)
           },
           onError: (err) => {
             setIsGeneratingWorkflow(false)
-            conversation.setGenerating(false)
-            conversation.clearGenerationSteps()
-            conversation.addAssistantMessage(`抱歉，${err}`)
+            conversation.setGenerating(false, workflowContextKey)
+            conversation.clearGenerationSteps(workflowContextKey)
+            conversation.addAssistantMessage(`抱歉，${err}`, undefined, workflowContextKey)
           },
-        }, { workflowId: currentWorkflow?.id || null })
+        }, { workflowId: currentWorkflow?.id || null, contextKey: workflowContextKey })
         return
       }
     } catch (e) {
       const errMsg = e instanceof DOMException && e.name === 'AbortError' ? '生成超时，请稍后重试' : (e instanceof Error ? e.message : '生成工作流失败')
       setWorkflowError(errMsg)
-      conversation.setGenerating(false)
-      conversation.clearGenerationSteps()
-      conversation.addAssistantMessage(`抱歉，${errMsg}`)
+      conversation.setGenerating(false, workflowContextKey)
+      conversation.clearGenerationSteps(workflowContextKey)
+      conversation.addAssistantMessage(`抱歉，${errMsg}`, undefined, workflowContextKey)
     } finally {
       if (!isStreamingPath) {
         setIsGeneratingWorkflow(false)
-        conversation.setGenerating(false)
-        conversation.clearGenerationSteps()
+        conversation.setGenerating(false, workflowContextKey)
+        conversation.clearGenerationSteps(workflowContextKey)
       }
     }
   }
 
   function cancelWorkflowGeneration() {
-    cancelGenerateStream()
+    const conversation = useConversationStore.getState()
+    const workflowContextKey = conversation.contextKey
+    cancelGenerateStream(workflowContextKey)
     canvasReplayAbortRef.current?.abort()
     canvasReplayAbortRef.current = null
     canvasStreamingRef.current = false
     setIsGeneratingWorkflow(false)
-    const conversation = useConversationStore.getState()
-    conversation.setGenerating(false)
-    conversation.clearGenerationSteps()
+    conversation.setGenerating(false, workflowContextKey)
+    conversation.clearGenerationSteps(workflowContextKey)
     setWorkflowError('已中止本次回答')
   }
 
@@ -944,41 +1017,50 @@ export default function HomePage() {
   async function newChat() {
     setActiveModule('chat')
     const store = useConversationStore.getState()
-    store.setWorkflowContext(null)
-    store.clear()
+    store.startNewChatContext()
     // 不主动创建空会话，等第一条消息发送时由后端懒创建
   }
 
   const [agentApprovalMode, setAgentApprovalMode] = useState<'full_access' | 'ask_every_time' | 'risk_only'>('risk_only')
-  const [lastChatRequest, setLastChatRequest] = useState<{ prompt: string; attachments?: UploadedFile[]; resourceRefs?: AgentResourceRef[]; surface: AgentSurface } | null>(null)
 
-  async function handleChatSend(prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface: AgentSurface = 'workspace_agent', approvedToolCallKeys?: string[]) {
+  async function handleChatSend(
+    prompt: string,
+    attachments?: UploadedFile[],
+    resourceRefs?: AgentResourceRef[],
+    surface: AgentSurface = 'workspace_agent',
+    approvedToolCallKeys?: string[],
+    approvalId?: string,
+  ) {
     const conversation = useConversationStore.getState()
-    if (!approvedToolCallKeys?.length) conversation.addUserMessage(prompt)
-    conversation.setGenerating(true)
+    const chatContextKey = conversation.contextKey
+    if (!approvedToolCallKeys?.length) conversation.addUserMessage(prompt, chatContextKey)
+    conversation.setGenerating(true, chatContextKey)
     setWorkflowError('')
     setWorkflowPrompt('')
-    if (!approvedToolCallKeys?.length) conversation.addAssistantMessage('')
-    setLastChatRequest({ prompt, attachments, resourceRefs, surface })
+    if (!approvedToolCallKeys?.length) conversation.addAssistantMessage('', undefined, chatContextKey)
     let streamedText = ''
 
-    agentChatSend({
+    await agentChatSend({
       surface,
       prompt,
+      contextKey: chatContextKey,
       conversationId: conversation.conversationId,
       attachments: attachments?.map((f) => ({ id: f.id, url: f.url, name: f.name, size: f.size, contentType: f.contentType })),
       resourceRefs,
       approvalMode: agentApprovalMode,
       approvedToolCallKeys,
+      approvalId,
     }, {
       onChunk: (text) => {
         streamedText += text
-        conversation.updateLastAssistantMessage(streamedText)
+        conversation.updateLastAssistantMessage(streamedText, undefined, chatContextKey)
       },
       onDone: (meta) => {
-        const completedActivities = [...useConversationStore.getState().generationActivities]
+        const completedActivities = [
+          ...useConversationStore.getState().getContextSnapshot(chatContextKey).generationActivities,
+        ]
         if (meta?.conversationId) {
-          conversation.setWorkflowContext(null, meta.conversationId)
+          conversation.setConversationId(meta.conversationId, chatContextKey)
           void loadSidebarConversations()
         }
         conversation.updateLastAssistantMessage(streamedText || '回复为空', {
@@ -989,62 +1071,73 @@ export default function HomePage() {
             generationActivities: completedActivities,
             approvalRequests: meta?.approvalRequests || [],
           },
-        })
+        }, chatContextKey)
         if (meta?.workflow) {
           const wf = meta.workflow as unknown as WorkflowDefinition
           void applyWorkflowWithCanvasReplay(wf, meta.workflowDiff as WorkflowDiff | undefined)
         }
-        conversation.setGenerating(false)
-        conversation.clearGenerationSteps()
+        conversation.setGenerating(false, chatContextKey)
+        conversation.clearGenerationSteps(chatContextKey)
+        if (meta?.conversationId) {
+          conversation.promoteChatContext(meta.conversationId, chatContextKey)
+        }
       },
       onError: (err) => {
-        conversation.addAssistantMessage(`抱歉，${err}`)
-        conversation.setGenerating(false)
-        conversation.clearGenerationSteps()
+        conversation.addAssistantMessage(`抱歉，${err}`, undefined, chatContextKey)
+        conversation.setGenerating(false, chatContextKey)
+        conversation.clearGenerationSteps(chatContextKey)
       },
     })
   }
 
-  function approvePendingToolCalls(keys: string[]) {
-    if (!lastChatRequest || !keys.length) return
-    void handleChatSend(
-      lastChatRequest.prompt,
-      lastChatRequest.attachments,
-      lastChatRequest.resourceRefs,
-      lastChatRequest.surface,
+  async function approvePendingToolCalls(approvalId: string, keys: string[]) {
+    if (!approvalId || !keys.length) return
+    await handleChatSend(
+      '继续执行已批准操作',
+      undefined,
+      undefined,
+      'workspace_agent',
       keys,
+      approvalId,
     )
   }
 
-  // ── Wrapper: 运行工作流（SSE 流式） ──
-  async function runWorkflow() {
-    if (!workflow) return
-    const inputError = getWorkflowInputError(workflow, workflowInput)
-    if (inputError) {
-      setWorkflowError(inputError)
-      return
-    }
-    await saveWorkflowState()
-    executeStream({
-      workflowId: workflow.id,
-      input: serializeWorkflowInputs(workflow, workflowInput),
-    })
+  function requestWorkflowRun() {
+    if (!workflow || isRunningWorkflow) return
+    setWorkflowError('')
+    setRunDialogMode('workflow')
   }
 
-  // ── Wrapper: 调试/执行节点（SSE 流式） ──
-  async function runSelectedNode(mode: 'run' | 'debug' = 'run') {
-    if (!selectedNodeId || !workflow) return
-    setRightTab('config')
+  function requestSelectedNodeRun(mode: 'run' | 'debug' = 'run') {
+    if (!selectedNodeId || !workflow || isRunningNode) return
+    setWorkflowError('')
+    setRunDialogMode(mode === 'debug' ? 'node-debug' : 'node-run')
+  }
+
+  // ── Wrapper: 从一次性运行窗口启动 SSE，不把输入回写到节点配置 ──
+  async function submitRunDialog(values: Record<string, string>) {
+    if (!workflow || !runDialogMode) return
     const nodeAcceptsInput = selectedBlockConfig ? selectedBlockConfig.inputs.length > 0 : true
-    const inputError = nodeAcceptsInput ? getWorkflowInputError(workflow, workflowInput) : ''
-    if (inputError) {
-      setWorkflowError(inputError)
+    const variables = runDialogMode === 'workflow' || nodeAcceptsInput ? runStarterVariables : []
+    const serializedInput = serializeStarterVariableInputs(variables, values)
+
+    setWorkflowInput(values)
+    setWorkflowError('')
+    await saveWorkflowState({ throwOnError: true })
+
+    if (runDialogMode === 'workflow') {
+      void executeStream({
+        workflowId: workflow.id,
+        input: serializedInput,
+      })
       return
     }
-    await saveWorkflowState()
-    executeStream({
+
+    if (!selectedNodeId) throw new Error('请选择要执行的节点。')
+    setRightTab('config')
+    void executeStream({
       workflowId: workflow.id,
-      input: nodeAcceptsInput ? serializeWorkflowInputs(workflow, workflowInput) : '',
+      input: nodeAcceptsInput ? serializedInput : '',
       nodeId: selectedNodeId,
     })
   }
@@ -1217,28 +1310,41 @@ export default function HomePage() {
           <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
         </nav>
 
-        <div className="sidebarGroup sidebarConversationsGroup">
+        <div className={`sidebarGroup sidebarConversationsGroup${isConversationHistoryCollapsed ? ' collapsed' : ''}`}>
           <div className="groupHeader">
-            <span>对话记录</span>
+            <button
+              aria-expanded={!isConversationHistoryCollapsed}
+              className="sidebarConversationToggle"
+              onClick={() => setIsConversationHistoryCollapsed((current) => {
+                const next = !current
+                localStorage.setItem('qianzhi_sidebar_conversations_collapsed', String(next))
+                return next
+              })}
+              title={isConversationHistoryCollapsed ? '展开对话记录' : '收起对话记录'}
+              type="button"
+            >
+              {isConversationHistoryCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              <span>对话记录</span>
+            </button>
             <button onClick={newChat} title="新对话" type="button"><Plus size={15} /></button>
           </div>
-          {sidebarConversationsLoading && sidebarConversations.length === 0 && (
-            <p>加载中...</p>
-          )}
-          {!sidebarConversationsLoading && sidebarConversations.length === 0 && (
-            <p>暂无对话记录</p>
-          )}
-          {sidebarConversations.map((conv) => (
-            <div className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}`} key={conv.id}>
-              <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={conv.title} type="button">
-                <MessageSquare size={14} className="sidebarConversationIcon" />
-                <span className="sidebarConversationTitle">{conv.title || '未命名对话'}</span>
-              </button>
-              <button className="sidebarConversationDelete" onClick={(e) => { e.stopPropagation(); deleteSidebarConversation(conv.id) }} title="删除" type="button">
-                <Trash2 size={13} />
-              </button>
+          {!isConversationHistoryCollapsed ? (
+            <div className="sidebarConversationList">
+              {sidebarConversationsLoading && sidebarConversations.length === 0 ? <p>加载中...</p> : null}
+              {!sidebarConversationsLoading && sidebarConversations.length === 0 ? <p>暂无对话记录</p> : null}
+              {sidebarConversations.map((conv) => (
+                <div className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}`} key={conv.id}>
+                  <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={conv.title} type="button">
+                    <MessageSquare size={14} className="sidebarConversationIcon" />
+                    <span className="sidebarConversationTitle">{conv.title || '未命名对话'}</span>
+                  </button>
+                  <button className="sidebarConversationDelete" onClick={(e) => { e.stopPropagation(); deleteSidebarConversation(conv.id) }} title="删除" type="button">
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
             </div>
-          ))}
+          ) : null}
         </div>
 
         <div className="sidebarGroup">
@@ -1250,27 +1356,44 @@ export default function HomePage() {
           <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
         </div>
 
-        <div className="sidebarGroup workflowsGroup">
+        <div className={`sidebarGroup workflowsGroup${isWorkflowListCollapsed ? ' collapsed' : ''}`}>
           <div className="groupHeader">
-            <span>工作流列表</span>
+            <button
+              aria-expanded={!isWorkflowListCollapsed}
+              className="sidebarWorkflowToggle"
+              onClick={() => setIsWorkflowListCollapsed((current) => {
+                const next = !current
+                localStorage.setItem('qianzhi_sidebar_workflows_collapsed', String(next))
+                return next
+              })}
+              title={isWorkflowListCollapsed ? '展开工作流列表' : '收起工作流列表'}
+              type="button"
+            >
+              {isWorkflowListCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              <span>工作流列表</span>
+            </button>
             <div>
               <button title="更多" type="button"><MoreHorizontal size={15} /></button>
               <button onClick={createNewWorkflow} title="新建" type="button"><Plus size={15} /></button>
             </div>
           </div>
-          {workflows.length ? workflows.slice(0, 8).map((item) => (
-            <div className={workflow?.id === item.id ? 'active workflowListRow' : 'workflowListRow'} key={item.id}>
-              <button className="workflowItem" onClick={() => { setWorkflow(item); setActiveModule('workflow') }} type="button">{item.name}</button>
-              <button className="workflowMenuButton" onClick={(e) => { e.stopPropagation(); setOpenWorkflowMenuId((c) => c === item.id ? null : item.id) }} type="button"><MoreHorizontal size={15} /></button>
-              {openWorkflowMenuId === item.id ? (
-                <div className="workflowMenu">
-                  <button onClick={() => renameWorkflow(item.id)} type="button">重命名</button>
-                  <button onClick={() => copyWorkflow(item.id)} type="button">复制</button>
-                  <button onClick={() => deleteWorkflow(item.id)} type="button">删除</button>
+          {!isWorkflowListCollapsed ? (
+            <div className="sidebarWorkflowList">
+              {workflows.length ? workflows.slice(0, 8).map((item) => (
+                <div className={workflow?.id === item.id ? 'active workflowListRow' : 'workflowListRow'} key={item.id}>
+                  <button className="workflowItem" onClick={() => { setWorkflow(item); setActiveModule('workflow') }} type="button">{item.name}</button>
+                  <button className="workflowMenuButton" onClick={(e) => { e.stopPropagation(); setOpenWorkflowMenuId((c) => c === item.id ? null : item.id) }} type="button"><MoreHorizontal size={15} /></button>
+                  {openWorkflowMenuId === item.id ? (
+                    <div className="workflowMenu">
+                      <button onClick={() => renameWorkflow(item.id)} type="button">重命名</button>
+                      <button onClick={() => copyWorkflow(item.id)} type="button">复制</button>
+                      <button onClick={() => deleteWorkflow(item.id)} type="button">删除</button>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
+              )) : <div className="active workflowListRow"><button className="workflowItem" onClick={createNewWorkflow} type="button">新建空白画布</button></div>}
             </div>
-          )) : <div className="active workflowListRow"><button className="workflowItem" onClick={createNewWorkflow} type="button">新建空白画布</button></div>}
+          ) : null}
         </div>
 
         <div className="sidebarFooter">
@@ -1333,8 +1456,8 @@ export default function HomePage() {
               manualReviewRequired={workflow?.settings?.manualReviewRequired !== false}
               workflowRun={workflowRun}
               selectedStep={selectedStep}
-              onRunSelectedNode={runSelectedNode}
-              onRunWorkflow={runWorkflow}
+              onRunSelectedNode={requestSelectedNodeRun}
+              onRunWorkflow={requestWorkflowRun}
               onGenerateWorkflow={generateWorkflow}
               onConfirmWorkflowPreview={confirmWorkflowPreview}
               onCancelWorkflowPreview={cancelWorkflowPreview}
@@ -1348,17 +1471,31 @@ export default function HomePage() {
         </div>
       )}
 
+      <WorkflowRunDialog
+        open={runDialogMode !== null}
+        title={runDialogMode === 'node-debug'
+          ? '调试节点'
+          : runDialogMode === 'node-run'
+            ? '执行节点'
+            : '测试运行'}
+        workflowName={workflow?.name || '当前工作流'}
+        variables={runDialogMode !== 'workflow' && selectedBlockConfig?.inputs.length === 0
+          ? []
+          : runStarterVariables}
+        onClose={() => setRunDialogMode(null)}
+        onRun={submitRunDialog}
+      />
+
       {activeModule === 'chat' && (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
           <ChatView
             onSend={handleChatSend}
-            isGenerating={isGeneratingWorkflow}
             onCancel={() => {
-              cancelAgentChat()
-              setIsGeneratingWorkflow(false)
               const conversation = useConversationStore.getState()
-              conversation.setGenerating(false)
-              conversation.clearGenerationSteps()
+              const chatContextKey = conversation.contextKey
+              cancelAgentChat(chatContextKey)
+              conversation.setGenerating(false, chatContextKey)
+              conversation.clearGenerationSteps(chatContextKey)
             }}
             workflows={workflows}
             onSelectWorkflow={(wf) => {
@@ -1372,7 +1509,7 @@ export default function HomePage() {
         </div>
       )}
 
-      {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} agentRuns={[]} />}
+      {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} />}
       <ToastContainer />
     </main>
   )

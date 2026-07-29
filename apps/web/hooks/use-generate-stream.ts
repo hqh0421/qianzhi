@@ -18,14 +18,16 @@ import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '
 import { useConversationStore } from '@/stores/conversation'
 
 interface GenerateStreamCallbacks {
-  onWorkflow?: (workflow: WorkflowDefinition, generationTime: number, meta?: GenerateWorkflowMeta) => void
-  onChunk?: (text: string) => void
-  onDone?: (totalTime: number, meta?: GenerateDoneMeta) => void
-  onError?: (error: string) => void
+  onWorkflow?: (workflow: WorkflowDefinition, generationTime: number, meta?: GenerateWorkflowMeta) => void | Promise<void>
+  onChunk?: (text: string) => void | Promise<void>
+  onDone?: (totalTime: number, meta?: GenerateDoneMeta) => void | Promise<void>
+  onError?: (error: string) => void | Promise<void>
 }
 
 interface GenerateStreamOptions {
   workflowId?: string | null
+  /** Client-only state scope. Never sent to the backend. */
+  contextKey?: string
   mode?: 'generate' | 'edit'
   requestBody?: Record<string, unknown>
   attachments?: Array<{ id: string; url: string; name: string; size: number; contentType: string }>
@@ -48,12 +50,13 @@ interface GenerateDoneMeta {
 }
 
 export function useGenerateStream() {
-  const abortControllerRef = useRef<AbortController | null>(null)
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
 
   const generate = useCallback(async (prompt: string, callbacks?: GenerateStreamCallbacks, options?: GenerateStreamOptions) => {
-    abortControllerRef.current?.abort()
+    const contextKey = options?.contextKey || 'default'
+    abortControllersRef.current.get(contextKey)?.abort()
     const abortController = new AbortController()
-    abortControllerRef.current = abortController
+    abortControllersRef.current.set(contextKey, abortController)
 
     const backendStreamPath = options?.mode === 'edit' && options.workflowId
       ? `/workflows/${options.workflowId}/copilot/edit/stream`
@@ -135,7 +138,7 @@ export function useGenerateStream() {
                   detail: typeof step.detail === 'string' ? step.detail : undefined,
                   error: typeof step.error === 'string' ? step.error : undefined,
                 }))
-                useConversationStore.getState().setGenerationSteps(normalized)
+                useConversationStore.getState().setGenerationSteps(normalized, contextKey)
                 break
               }
               case 'workflow': {
@@ -144,7 +147,7 @@ export function useGenerateStream() {
                 if (process.env.NODE_ENV === 'development') {
                   console.log('[useGenerateStream] workflow event:', wf.name, 'nodes:', wf.nodes?.length, 'edges:', wf.edges?.length)
                 }
-                callbacks?.onWorkflow?.(wf, genTime, {
+                await callbacks?.onWorkflow?.(wf, genTime, {
                   conversationId: event.data.conversationId as string | undefined,
                   workflowDiff: event.data.workflowDiff as WorkflowDiff | undefined,
                   toolCalls: event.data.toolCalls as WorkflowCopilotToolCall[] | undefined,
@@ -156,19 +159,20 @@ export function useGenerateStream() {
               }
               case 'step:started': {
                 const conv = useConversationStore.getState()
-                const existing = conv.generationSteps.find((s) => s.stepId === event.data.stepId)
+                const snapshot = conv.getContextSnapshot(contextKey)
+                const existing = snapshot.generationSteps.find((s) => s.stepId === event.data.stepId)
                 if (!existing) {
                   conv.setGenerationSteps([
-                    ...conv.generationSteps,
+                    ...snapshot.generationSteps,
                     {
                       stepId: event.data.stepId as string,
                       label: event.data.label as string,
                       description: event.data.description as string,
                       status: 'running',
                     },
-                  ])
+                  ], contextKey)
                 } else {
-                  conv.updateGenerationStep(event.data.stepId as string, { status: 'running' })
+                  conv.updateGenerationStep(event.data.stepId as string, { status: 'running' }, contextKey)
                 }
                 break
               }
@@ -181,7 +185,7 @@ export function useGenerateStream() {
                   status: (event.data.status as 'pending' | 'running' | 'completed' | 'error') || 'running',
                   detail: event.data.detail as string | undefined,
                   error: event.data.error as string | undefined,
-                })
+                }, contextKey)
                 break
               }
               case 'step:completed': {
@@ -190,7 +194,7 @@ export function useGenerateStream() {
                   status: (event.data.status as string) === 'error' ? 'error' : 'completed',
                   detail: event.data.detail as string | undefined,
                   error: event.data.error as string | undefined,
-                })
+                }, contextKey)
                 break
               }
               case 'activity': {
@@ -201,7 +205,7 @@ export function useGenerateStream() {
                   kind: ((event.data.kind as string) || 'info') as 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat',
                   stepId: (event.data.stepId as string) || undefined,
                   timestamp: Number(event.data.timestamp || Date.now()),
-                })
+                }, contextKey)
                 break
               }
               case 'heartbeat': {
@@ -209,7 +213,7 @@ export function useGenerateStream() {
                 conv.updateGenerationStep(event.data.stepId as string, {
                   detail: event.data.message as string | undefined,
                   status: 'running',
-                })
+                }, contextKey)
                 break
               }
               case 'subagent:started': {
@@ -219,7 +223,7 @@ export function useGenerateStream() {
                   detail: String(event.data.task || ''),
                   kind: 'subagent',
                   timestamp: Date.now(),
-                })
+                }, contextKey)
                 break
               }
               case 'subagent:model_step': {
@@ -232,7 +236,7 @@ export function useGenerateStream() {
                   detail,
                   kind: 'subagent',
                   timestamp: Date.now(),
-                })
+                }, contextKey)
                 break
               }
               case 'subagent:tool_started': {
@@ -242,7 +246,7 @@ export function useGenerateStream() {
                   detail: '正在执行...',
                   kind: 'tool',
                   timestamp: Date.now(),
-                })
+                }, contextKey)
                 break
               }
               case 'subagent:tool_completed': {
@@ -253,7 +257,7 @@ export function useGenerateStream() {
                   detail: String(event.data.summary || `${event.data.tool} 已${ok ? '成功' : '失败'}`),
                   kind: ok ? 'success' : 'error',
                   timestamp: Date.now(),
-                })
+                }, contextKey)
                 break
               }
               case 'subagent:completed': {
@@ -264,16 +268,16 @@ export function useGenerateStream() {
                   detail: `执行了 ${event.data.toolCallCount} 个工具，耗时 ${event.data.durationMs}ms`,
                   kind: ok ? 'success' : 'error',
                   timestamp: Date.now(),
-                })
+                }, contextKey)
                 break
               }
               case 'chunk': {
-                callbacks?.onChunk?.(event.data.text as string)
+                await callbacks?.onChunk?.(event.data.text as string)
                 break
               }
               case 'done': {
                 doneEmitted = true
-                callbacks?.onDone?.(event.data.totalTime as number, {
+                await callbacks?.onDone?.(event.data.totalTime as number, {
                   conversationId: event.data.conversationId as string | undefined,
                   workflowPreviewId: event.data.workflowPreviewId as string | undefined,
                   workflowPreview: event.data.workflowPreview as Record<string, unknown> | undefined,
@@ -293,16 +297,24 @@ export function useGenerateStream() {
         }
       }
       buffer += decoder.decode()
-      if (!doneEmitted) callbacks?.onDone?.(0)
+      if (!doneEmitted) await callbacks?.onDone?.(0)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
       const errMsg = error instanceof Error ? error.message : '生成工作流失败'
-      callbacks?.onError?.(errMsg)
+      await callbacks?.onError?.(errMsg)
+    } finally {
+      if (abortControllersRef.current.get(contextKey) === abortController) {
+        abortControllersRef.current.delete(contextKey)
+      }
     }
   }, [])
 
-  const cancel = useCallback(() => {
-    abortControllerRef.current?.abort()
+  const cancel = useCallback((contextKey?: string) => {
+    if (contextKey) {
+      abortControllersRef.current.get(contextKey)?.abort()
+      return
+    }
+    abortControllersRef.current.forEach((controller) => controller.abort())
   }, [])
 
   return { generate, cancel }

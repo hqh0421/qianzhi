@@ -24,7 +24,6 @@ from app.core.agent.runtime import AgentRuntime
 from app.core.agent.tool_catalog import build_exposed_tool_catalog
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
-from app.schemas.agent import AgentInput
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentRuntimeRunRequest, AgentRuntimeRunResponse
 from app.schemas.agent_tool import (
@@ -35,23 +34,11 @@ from app.schemas.agent_tool import (
     DynamicToolDeleteResponse,
     DynamicToolUpsertRequest,
 )
-from app.services import agent_chat_service, agent_service
+from app.services import agent_chat_service
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
-
-class AgentsWrapper(BaseModel):
-    agents: list[dict]
-
-
-class AgentRunWrapper(BaseModel):
-    run: dict
-
-
-class RunInputBody(BaseModel):
-    input: AgentInput
-
 
 class BatchToolCallItem(BaseModel):
     tool: str
@@ -73,13 +60,6 @@ class BatchToolCallResponse(BaseModel):
 
 class AgentChatWrapper(BaseModel):
     result: AgentChatResponse
-
-
-@router.get("")
-async def list_agents():
-    agents = agent_service.list_agents()
-    logger.info("GET /agents -> %d agents", len(agents))
-    return AgentsWrapper(agents=agents)
 
 
 @router.get("/tools", response_model=AgentToolListResponse)
@@ -286,7 +266,7 @@ async def run_agent_runtime(
         config = await service.get_config(current_workspace_id())
         runtime = AgentRuntime()
         result = await runtime.run(body, model_config=config, session=session)
-        if result.status == "succeeded":
+        if result.status in {"succeeded", "waiting_approval"}:
             await session.commit()
         else:
             await session.rollback()
@@ -337,7 +317,7 @@ async def resume_agent_runtime(
                 detail=f"No saved state found for conversation {body.conversation_id}"
             )
 
-        if saved_state.status not in ("running", "aborted", "error"):
+        if saved_state.status not in ("running", "aborted", "failed"):
             raise HTTPException(
                 status_code=400,
                 detail=f"Cannot resume state with status: {saved_state.status}"
@@ -366,7 +346,7 @@ async def resume_agent_runtime(
             resume_state_id=body.conversation_id,
         )
 
-        if result.status == "succeeded":
+        if result.status in {"succeeded", "waiting_approval"}:
             await session.commit()
         else:
             await session.rollback()
@@ -625,7 +605,7 @@ async def run_agent_chat_stream(
                     )
                 elif event_type in {"tool_approval_required", "subagent_tool_approval_required"}:
                     tool_name = str(event.get("tool") or "")
-                    agent_name = str(event.get("name") or "")
+                    agent_name = str(event.get("subagentName") or event.get("name") or "")
                     detail = f"{agent_name + ' 子智能体将' if agent_name else ''}调用 {tool_name}，等待你的确认"
                     yield _sse_data(
                         {
@@ -634,6 +614,8 @@ async def run_agent_chat_stream(
                                 "tool": tool_name,
                                 "arguments": event.get("arguments") or {},
                                 "approvalKey": event.get("approvalKey"),
+                                "approvalId": event.get("approvalId"),
+                                "approvalKeys": event.get("approvalKeys") or [event.get("approvalKey")],
                                 "subagentName": agent_name or None,
                             },
                         }
@@ -747,7 +729,7 @@ async def run_agent_chat_stream(
                     yield _sse_data({"type": "chunk", "data": {"text": event.get("text", "")}})
 
             result = await agent_task
-            if result.status == "succeeded":
+            if result.status in {"succeeded", "waiting_approval"}:
                 await session.commit()
             elif result.status == "aborted":
                 await session.rollback()
@@ -802,6 +784,7 @@ async def run_agent_chat_stream(
                         "citations": payload.get("citations", []),
                         "workflowDiff": payload.get("workflowDiff", {}),
                         "workflow": payload.get("workflow"),
+                        "approvalRequests": payload.get("approvalRequests", []),
                         "errors": payload.get("errors", []),
                     },
                 }
@@ -849,47 +832,3 @@ def _activity(title: str, detail: str, *, kind: str = "info", step_id: str | Non
             },
         }
     )
-
-
-@router.get("/{agent_id}")
-async def get_agent(agent_id: str):
-    logger.info("GET /agents/%s", agent_id)
-    agent = agent_service.get_agent(agent_id)
-    if not agent:
-        logger.warning("Agent %s not found", agent_id)
-        return {"error": f"Agent {agent_id} not found"}
-    return agent
-
-
-@router.post("/{agent_id}/run")
-async def run_agent(
-    agent_id: str,
-    body: RunInputBody,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
-    _csrf: None = Depends(require_csrf_token),
-):
-    logger.info("POST /agents/%s/run goal=%s", agent_id, body.input.goal[:80])
-
-    config = None
-    session = session_factory.create_session()
-    try:
-        service = ModelConfigService(session)
-        config = await service.get_config(current_workspace_id())
-        await session.commit()
-    except Exception as exc:
-        await session.rollback()
-        logger.warning("Failed to load model config: %s", str(exc)[:100])
-    finally:
-        await session.close()
-
-    if config:
-        logger.info("Model config: provider=%s model=%s", config.provider_id, config.model)
-    else:
-        logger.info("No model config, using mock")
-
-    result = await agent_service.run_agent(agent_id, body.input, model_config=config)
-    logger.info(
-        "Agent run done: id=%s status=%s tokens=%d duration=%dms",
-        result.get("id"), result.get("status"), result.get("tokens", 0), result.get("durationMs", 0),
-    )
-    return AgentRunWrapper(run=result)

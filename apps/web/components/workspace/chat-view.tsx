@@ -6,7 +6,7 @@
  */
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, Database, FileText, Loader2, Logs, Mic, Paperclip, Plus, Slash, Table2, Workflow, X } from 'lucide-react'
+import { ArrowUp, Database, FileText, Loader2, Logs, Mic, Paperclip, Plus, ShieldCheck, Slash, Table2, Workflow, X } from 'lucide-react'
 import { useConversationStore } from '@/stores/conversation'
 import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
@@ -62,7 +62,6 @@ function SelectedResourceRefsList({
 
 export function ChatView({
   onSend,
-  isGenerating,
   onCancel,
   workflows = [],
   onSelectWorkflow,
@@ -71,13 +70,12 @@ export function ChatView({
   onApprove,
 }: {
   onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface, approvedToolCallKeys?: string[]) => void
-  isGenerating: boolean
   onCancel?: () => void
   workflows?: WorkflowDefinition[]
   onSelectWorkflow?: (workflow: WorkflowDefinition) => void
   approvalMode: AgentApprovalMode
   onApprovalModeChange: (mode: AgentApprovalMode) => void
-  onApprove: (keys: string[]) => void
+  onApprove: (approvalId: string, keys: string[]) => void | Promise<void>
 }) {
   const messages = useConversationStore((s) => s.messages)
   const orderedMessages = useMemo(
@@ -96,8 +94,8 @@ export function ChatView({
 
   const { uploading, error, fileInputRef, handleFileChange } = useFileUpload()
 
-  // 优先用 store 的 generating 状态（chat 和 copilot 都会设置），prop 作为 fallback
-  const generating = storeGenerating || isGenerating
+  // 仅使用当前聊天上下文的状态；工作流助手运行态不能阻塞新对话。
+  const generating = storeGenerating
 
   const hasMessages = orderedMessages.length > 0
   const lastAssistantIndex = useMemo(() => {
@@ -221,14 +219,6 @@ export function ChatView({
 
       {/* ── 输入区 ── */}
       <div className="chatInputArea">
-        <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
-          审批
-          <select value={approvalMode} onChange={(event) => onApprovalModeChange(event.target.value as AgentApprovalMode)} disabled={generating}>
-            <option value="risk_only">仅风险操作</option>
-            <option value="ask_every_time">请求批准</option>
-            <option value="full_access">完全权限</option>
-          </select>
-        </label>
         {/* 资源面板 */}
         <div style={{ position: 'relative', display: 'inline-block' }}>
           <ResourcePalette
@@ -278,6 +268,21 @@ export function ChatView({
               {uploading ? <Loader2 size={17} className="spin" /> : <Paperclip size={17} />}
             </button>
             <button type="button" className="chatToolbarBtn" title="斜杠命令"><Slash size={17} /></button>
+            <span className="chatToolbarDivider" aria-hidden="true" />
+            <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
+              <ShieldCheck size={15} aria-hidden="true" />
+              <span className="agentApprovalModeLabel">审批</span>
+              <select
+                aria-label="审批模式"
+                value={approvalMode}
+                onChange={(event) => onApprovalModeChange(event.target.value as AgentApprovalMode)}
+                disabled={generating}
+              >
+                <option value="risk_only">仅风险操作</option>
+                <option value="ask_every_time">请求批准</option>
+                <option value="full_access">完全权限</option>
+              </select>
+            </label>
           </div>
           <div className="chatToolbarRight">
             <button type="button" className="chatToolbarBtn" title="语音"><Mic size={17} /></button>

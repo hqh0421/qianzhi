@@ -404,7 +404,14 @@ class WorkspaceSkillService:
         )
 
     def build_run_tool(self, workspace_id: str, skills: list[WorkspaceSkill]) -> AgentToolDefinition | None:
-        executable_skills = [skill for skill in skills if skill.enabled and get_skill_execution_config(skill)]
+        # 只允许 verified 状态的 Skill 出现在可执行列表里
+        executable_skills = [
+            skill 
+            for skill in skills 
+            if skill.enabled 
+            and skill.trust_status == "verified"
+            and get_skill_execution_config(skill)
+        ]
         if not executable_skills:
             return None
         skill_names = [skill.name for skill in executable_skills]

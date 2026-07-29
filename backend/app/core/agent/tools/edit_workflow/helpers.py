@@ -58,8 +58,14 @@ def _node_id(workflow_id: str, node_type: str) -> str:
     return f"{workflow_id}_{node_type}_{digest}"
 
 
-def _edge_id(workflow_id: str, source: str, target: str, source_handle: str | None) -> str:
-    payload = f"{workflow_id}:{source}:{target}:{source_handle or ''}"
+def _edge_id(
+    workflow_id: str,
+    source: str,
+    target: str,
+    source_handle: str | None,
+    target_handle: str | None,
+) -> str:
+    payload = f"{workflow_id}:{source}:{source_handle or ''}:{target}:{target_handle or ''}"
     digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
     return f"e_{digest}"
 

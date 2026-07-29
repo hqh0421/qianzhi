@@ -14,7 +14,7 @@ from app.core.agent.node_catalog import build_exposed_node_catalog
 from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_type
 from app.core.nodes import create_default_node_registry
 from app.core.workflow import WorkflowValidationError
-from app.core.workflow.guardrails import WorkflowGateError
+from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_chat import AgentChatRequest
@@ -332,6 +332,7 @@ async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext =
 
         # 3. 返回最终工作流
         final_workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
+        validate_workflow_for_persistence(final_workflow)
         logger.info(
             "Workflow generated: id=%s name=%s nodes=%d edges=%d",
             final_workflow.get("id"), final_workflow.get("name"),

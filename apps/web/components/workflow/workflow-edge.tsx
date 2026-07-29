@@ -18,6 +18,7 @@ function WorkflowEdgeComponent({
   targetPosition,
   style = {},
   markerEnd,
+  selected,
 }: EdgeProps) {
   const [edgePath] = getBezierPath({
     sourceX: sourceX - 8,
@@ -35,8 +36,8 @@ function WorkflowEdgeComponent({
       path={edgePath}
       markerEnd={markerEnd}
       style={{
-        strokeWidth: 2,
-        stroke: '#94a3b8',
+        strokeWidth: selected ? 2.2 : 1.7,
+        stroke: selected ? '#6172f3' : '#98a2b3',
         ...style,
       }}
     />

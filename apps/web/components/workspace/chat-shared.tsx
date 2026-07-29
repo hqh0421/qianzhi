@@ -19,6 +19,7 @@ import {
   Link,
   Loader2,
   Pencil,
+  ShieldCheck,
   Sparkles,
   Table2,
   Workflow,
@@ -42,12 +43,31 @@ const ACTIVITY_ICONS: Record<GenerationActivity['kind'], typeof Sparkles> = {
 }
 
 const TOOL_LABELS: Record<string, string> = {
+  workflow: '工作流智能体',
+  knowledge: '知识库智能体',
+  research: '联网研究智能体',
+  list_workflows: '列出工作流',
   edit_workflow: '编辑工作流',
+  run_workflow: '运行工作流',
   get_workflow: '读取工作流',
   list_nodes: '查看当前节点',
   search_nodes: '查找相关节点',
   get_workflow_run_options: '获取运行入口',
   get_node_upstream_references: '获取上游引用',
+  table: '数据表操作',
+  file_write: '写入文件',
+  file_append: '追加文件内容',
+  file_fetch: '获取外部文件',
+  file_compress: '压缩文件',
+  file_decompress: '解压文件',
+  file_manage_sharing: '管理文件共享',
+  file_rename: '重命名文件',
+  file_delete: '删除文件',
+  file_move: '移动文件',
+  file_create_folder: '创建文件夹',
+  file_patch: '修改文件',
+  create_workspace_skill: '创建工作区技能',
+  run_user_skill: '运行用户技能',
 }
 
 function looksLikeRawJson(content: string) {
@@ -110,22 +130,54 @@ type ApprovalRequest = {
   tool: string
   arguments: Record<string, unknown>
   approvalKey: string
+  approvalId: string
+  approvalKeys: string[]
   subagentName?: string
 }
 
 function getApprovalRequests(message: Message): ApprovalRequest[] {
   const value = message.metadata?.approvalRequests
   return Array.isArray(value) ? value.filter((item): item is ApprovalRequest => (
-    Boolean(item) && typeof item === 'object' && typeof (item as ApprovalRequest).approvalKey === 'string'
+    Boolean(item)
+    && typeof item === 'object'
+    && typeof (item as ApprovalRequest).approvalKey === 'string'
+    && typeof (item as ApprovalRequest).approvalId === 'string'
   )) : []
 }
 
-function ApprovalCards({ requests, onApprove }: { requests: ApprovalRequest[]; onApprove?: (keys: string[]) => void }) {
+function ApprovalCards({
+  requests,
+  onApprove,
+}: {
+  requests: ApprovalRequest[]
+  onApprove?: (approvalId: string, keys: string[]) => void | Promise<void>
+}) {
+  const [submittingApprovalId, setSubmittingApprovalId] = useState<string | null>(null)
   if (!requests.length) return null
   return <div className="agentApprovalCards">
     {requests.map((request) => <div className="agentApprovalCard" key={request.approvalKey}>
-      <div><b>等待批准：{toolLabel(request.tool)}</b><p>{request.subagentName ? `${request.subagentName} 子智能体` : '智能体'}请求执行此操作。</p></div>
-      <button type="button" onClick={() => onApprove?.([request.approvalKey])} disabled={!onApprove}>批准并继续</button>
+      <span className="agentApprovalCardIcon" aria-hidden="true"><ShieldCheck size={17} /></span>
+      <div className="agentApprovalCardBody">
+        <span className="agentApprovalCardEyebrow">需要你的确认</span>
+        <b>{toolLabel(request.tool)}</b>
+        <p>{request.subagentName ? `${request.subagentName} 子智能体` : '智能体'}准备执行此操作，批准后将从当前步骤继续。</p>
+      </div>
+      <button
+        type="button"
+        onClick={async () => {
+          setSubmittingApprovalId(request.approvalId)
+          try {
+            await onApprove?.(request.approvalId, request.approvalKeys || [request.approvalKey])
+          } finally {
+            setSubmittingApprovalId(null)
+          }
+        }}
+        disabled={!onApprove || submittingApprovalId === request.approvalId}
+      >
+        {submittingApprovalId === request.approvalId
+          ? <><Loader2 size={14} className="spin" />正在继续</>
+          : <><Check size={14} />批准并继续</>}
+      </button>
     </div>)}
   </div>
 }
@@ -416,7 +468,7 @@ export function BasicMessageBubble({
     activities: GenerationActivity[]
     defaultExpanded?: boolean
   }
-  onApprove?: (keys: string[]) => void
+  onApprove?: (approvalId: string, keys: string[]) => void | Promise<void>
 }) {
   const isUser = message.role === 'user'
   const citations = getMessageCitations(message)

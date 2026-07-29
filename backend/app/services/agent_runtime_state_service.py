@@ -1,6 +1,7 @@
 """Agent Runtime 状态服务 - 保存/恢复 agent 执行状态。"""
 
 import time
+import uuid
 from typing import Any
 
 from sqlalchemy import select
@@ -13,9 +14,9 @@ from app.models.conversation import Conversation
 logger = get_logger("service.agent_runtime_state")
 
 
-def _generate_state_id() -> str:
+def generate_runtime_state_id() -> str:
     """生成 runtime state ID。"""
-    return f"rs_{int(time.time() * 1000)}_{id(object())}"
+    return f"rs_{int(time.time() * 1000)}_{uuid.uuid4().hex[:12]}"
 
 
 async def save_runtime_state(
@@ -29,6 +30,7 @@ async def save_runtime_state(
     tool_results: dict | None = None,
     error_message: str | None = None,
     extra: dict | None = None,
+    state_id: str | None = None,
 ) -> dict[str, Any]:
     """保存 agent runtime 状态。
 
@@ -47,7 +49,7 @@ async def save_runtime_state(
     Returns:
         保存的状态信息 dict
     """
-    state_id = _generate_state_id()
+    state_id = state_id or generate_runtime_state_id()
     
     state = AgentRuntimeState(
         id=state_id,
@@ -117,6 +119,25 @@ async def get_latest_runtime_state(
     return state
 
 
+async def get_runtime_state(
+    session: AsyncSession,
+    state_id: str,
+    *,
+    workspace_id: str | None = None,
+    for_update: bool = False,
+) -> AgentRuntimeState | None:
+    """按状态 ID 获取运行快照，并可在审批恢复时加行锁。"""
+    stmt = select(AgentRuntimeState).where(AgentRuntimeState.id == state_id)
+    if workspace_id:
+        stmt = stmt.join(Conversation, Conversation.id == AgentRuntimeState.conversation_id).where(
+            Conversation.workspace_id == workspace_id
+        )
+    if for_update:
+        stmt = stmt.with_for_update()
+    result = await session.execute(stmt)
+    return result.scalar_one_or_none()
+
+
 async def update_runtime_state(
     session: AsyncSession,
     state_id: str,
@@ -125,6 +146,7 @@ async def update_runtime_state(
     status: str | None = None,
     tool_results: dict | None = None,
     error_message: str | None = None,
+    extra: dict | None = None,
 ) -> bool:
     """更新 runtime 状态。
 
@@ -159,6 +181,8 @@ async def update_runtime_state(
         state.tool_results = tool_results
     if error_message is not None:
         state.error_message = error_message
+    if extra is not None:
+        state.extra = extra
     
     await session.flush()
     

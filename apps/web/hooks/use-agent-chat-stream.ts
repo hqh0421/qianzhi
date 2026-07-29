@@ -16,24 +16,34 @@ interface ChatStreamCallbacks {
     citations?: AgentChatResult['citations']
     workflowDiff?: AgentChatResult['workflowDiff']
     workflow?: AgentChatResult['workflow']
-    approvalRequests?: Array<{ tool: string; arguments: Record<string, unknown>; approvalKey: string; subagentName?: string }>
+    approvalRequests?: Array<{
+      tool: string
+      arguments: Record<string, unknown>
+      approvalKey: string
+      approvalId: string
+      approvalKeys: string[]
+      subagentName?: string
+    }>
   }) => void
   onError?: (error: string) => void
   onApprovalRequired?: (approval: {
     tool: string
     arguments: Record<string, unknown>
     approvalKey: string
+    approvalId: string
+    approvalKeys: string[]
     subagentName?: string
   }) => void
 }
 
 export function useAgentChatStream() {
-  const abortControllerRef = useRef<AbortController | null>(null)
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map())
 
   const send = useCallback(async (input: AgentChatInput, callbacks?: ChatStreamCallbacks) => {
-    abortControllerRef.current?.abort()
+    const contextKey = input.contextKey || 'default'
+    abortControllersRef.current.get(contextKey)?.abort()
     const abortController = new AbortController()
-    abortControllerRef.current = abortController
+    abortControllersRef.current.set(contextKey, abortController)
 
     try {
       const body: Record<string, unknown> = {
@@ -48,6 +58,7 @@ export function useAgentChatStream() {
       if (input.maxSteps) body.maxSteps = input.maxSteps
       if (input.approvalMode) body.approvalMode = input.approvalMode
       if (input.approvedToolCallKeys?.length) body.approvedToolCallKeys = input.approvedToolCallKeys
+      if (input.approvalId) body.approvalId = input.approvalId
 
       const streamPath = '/agents/chat/stream'
       const response = await fetch(directStreamApiUrl(streamPath), {
@@ -69,7 +80,14 @@ export function useAgentChatStream() {
       const decoder = new TextDecoder('utf-8')
       let buffer = ''
       let doneEmitted = false
-      const approvalRequests: Array<{ tool: string; arguments: Record<string, unknown>; approvalKey: string; subagentName?: string }> = []
+      const approvalRequests: Array<{
+        tool: string
+        arguments: Record<string, unknown>
+        approvalKey: string
+        approvalId: string
+        approvalKeys: string[]
+        subagentName?: string
+      }> = []
 
       while (true) {
         const { done, value } = await reader.read()
@@ -95,25 +113,27 @@ export function useAgentChatStream() {
                   detail: typeof step.detail === 'string' ? step.detail : undefined,
                   error: typeof step.error === 'string' ? step.error : undefined,
                 })),
+                contextKey,
               )
               break
             }
             case 'step:started': {
               const conv = useConversationStore.getState()
               const stepId = String(parsed.data?.stepId || '')
-              const existing = conv.generationSteps.find((item) => item.stepId === stepId)
+              const snapshot = conv.getContextSnapshot(contextKey)
+              const existing = snapshot.generationSteps.find((item) => item.stepId === stepId)
               if (!existing) {
                 conv.setGenerationSteps([
-                  ...conv.generationSteps,
+                  ...snapshot.generationSteps,
                   {
                     stepId,
                     label: String(parsed.data?.label || ''),
                     description: String(parsed.data?.description || ''),
                     status: 'running',
                   },
-                ])
+                ], contextKey)
               } else {
-                conv.updateGenerationStep(stepId, { status: 'running' })
+                conv.updateGenerationStep(stepId, { status: 'running' }, contextKey)
               }
               break
             }
@@ -125,7 +145,7 @@ export function useAgentChatStream() {
                 status: (parsed.data?.status as 'pending' | 'running' | 'completed' | 'error') || 'running',
                 detail: typeof parsed.data?.detail === 'string' ? parsed.data.detail : undefined,
                 error: typeof parsed.data?.error === 'string' ? parsed.data.error : undefined,
-              })
+              }, contextKey)
               break
             }
             case 'step:completed': {
@@ -134,7 +154,7 @@ export function useAgentChatStream() {
                 status: (parsed.data?.status as string) === 'error' ? 'error' : 'completed',
                 detail: typeof parsed.data?.detail === 'string' ? parsed.data.detail : undefined,
                 error: typeof parsed.data?.error === 'string' ? parsed.data.error : undefined,
-              })
+              }, contextKey)
               break
             }
             case 'activity': {
@@ -144,16 +164,21 @@ export function useAgentChatStream() {
                 kind: ((parsed.data?.kind as string) || 'info') as 'start' | 'info' | 'analysis' | 'success' | 'error' | 'heartbeat' | 'subagent' | 'tool',
                 stepId: (parsed.data?.stepId as string) || undefined,
                 timestamp: Number(parsed.data?.timestamp || Date.now()),
-              })
+              }, contextKey)
               break
             }
             case 'approval:required': {
               const approvalKey = String(parsed.data?.approvalKey || '')
-              if (approvalKey) {
+              const approvalId = String(parsed.data?.approvalId || '')
+              if (approvalKey && approvalId) {
                 const approval = {
                   tool: String(parsed.data?.tool || '工具'),
                   arguments: (parsed.data?.arguments as Record<string, unknown>) || {},
                   approvalKey,
+                  approvalId,
+                  approvalKeys: Array.isArray(parsed.data?.approvalKeys)
+                    ? parsed.data.approvalKeys.map(String)
+                    : [approvalKey],
                   subagentName: typeof parsed.data?.subagentName === 'string' ? parsed.data.subagentName : undefined,
                 }
                 approvalRequests.push(approval)
@@ -166,7 +191,7 @@ export function useAgentChatStream() {
               useConversationStore.getState().updateGenerationStep(stepId, {
                 detail: parsed.data?.message as string | undefined,
                 status: 'running',
-              })
+              }, contextKey)
               break
             }
             case 'subagent:started': {
@@ -175,7 +200,7 @@ export function useAgentChatStream() {
                 detail: String(parsed.data?.task || ''),
                 kind: 'subagent',
                 timestamp: Date.now(),
-              })
+              }, contextKey)
               break
             }
             case 'subagent:model_step': {
@@ -187,7 +212,7 @@ export function useAgentChatStream() {
                 detail,
                 kind: 'subagent',
                 timestamp: Date.now(),
-              })
+              }, contextKey)
               break
             }
             case 'subagent:tool_started': {
@@ -196,7 +221,7 @@ export function useAgentChatStream() {
                 detail: '正在执行...',
                 kind: 'tool',
                 timestamp: Date.now(),
-              })
+              }, contextKey)
               break
             }
             case 'subagent:tool_completed': {
@@ -206,7 +231,7 @@ export function useAgentChatStream() {
                 detail: String(parsed.data?.summary || ''),
                 kind: ok ? 'success' : 'error',
                 timestamp: Date.now(),
-              })
+              }, contextKey)
               break
             }
             case 'subagent:completed': {
@@ -216,7 +241,7 @@ export function useAgentChatStream() {
                 detail: `执行了 ${parsed.data?.toolCallCount || 0} 个工具，耗时 ${parsed.data?.durationMs || 0}ms`,
                 kind: ok ? 'success' : 'error',
                 timestamp: Date.now(),
-              })
+              }, contextKey)
               break
             }
             case 'chunk': {
@@ -232,7 +257,9 @@ export function useAgentChatStream() {
                 citations: parsed.data?.citations as AgentChatResult['citations'],
                 workflowDiff: parsed.data?.workflowDiff as AgentChatResult['workflowDiff'],
                 workflow: parsed.data?.workflow as AgentChatResult['workflow'],
-                approvalRequests,
+                approvalRequests: (
+                  parsed.data?.approvalRequests as typeof approvalRequests | undefined
+                ) || approvalRequests,
               })
               break
             }
@@ -251,11 +278,19 @@ export function useAgentChatStream() {
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
       callbacks?.onError?.(error instanceof Error ? error.message : '对话请求失败')
+    } finally {
+      if (abortControllersRef.current.get(contextKey) === abortController) {
+        abortControllersRef.current.delete(contextKey)
+      }
     }
   }, [])
 
-  const cancel = useCallback(() => {
-    abortControllerRef.current?.abort()
+  const cancel = useCallback((contextKey?: string) => {
+    if (contextKey) {
+      abortControllersRef.current.get(contextKey)?.abort()
+      return
+    }
+    abortControllersRef.current.forEach((controller) => controller.abort())
   }, [])
 
   return { send, cancel }

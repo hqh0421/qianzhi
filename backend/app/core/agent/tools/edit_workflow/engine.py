@@ -8,6 +8,7 @@ from typing import Any
 
 from app.core.workflow import WorkflowValidationError
 from app.core.workflow.autolayout import apply_targeted_autolayout
+from app.core.workflow.edges import deduplicate_workflow_edges
 from app.libs.logging import get_logger
 
 from .builders import _add_connections_as_edges, _create_validated_edge
@@ -145,6 +146,16 @@ def _apply_operations(
 
     # Pass 3：resolve pending connections（对齐 Sim resolvePendingConnections）
     _resolve_pending_connections(workflow, ctx["skipped_items"])
+
+    # Sim-compatible semantic identity is source/handle/target/handle. Repair
+    # repeated model declarations deterministically before validation and lint.
+    removed_duplicate_edges = deduplicate_workflow_edges(workflow)
+    if removed_duplicate_edges:
+        logger.info(
+            "Normalized duplicate workflow edges: workflow=%s removedEdgeIds=%s",
+            workflow.get("id", ""),
+            [edge.get("id") for edge in removed_duplicate_edges],
+        )
 
     # Pass 4：DAG/schema 校验由代码固定执行，不向模型暴露 validate 操作
     try:

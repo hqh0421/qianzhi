@@ -49,5 +49,8 @@ async def run_workflow_copilot_runtime(
         abort_signal=abort_signal,
         initial_workflow_preview=initial_workflow_preview,
         initial_block_id_mapping=initial_block_id_mapping,
+        # Workflow Copilot edit mode is an explicit authorization to edit the
+        # selected workflow. Other risky tools keep their normal approval gate.
+        preapproved_tool_names={"edit_workflow"},
     )
 

@@ -26,6 +26,7 @@ class AgentChatRequest(BaseSchema):
         default="risk_only", alias="approvalMode"
     )
     approved_tool_call_keys: set[str] = Field(default_factory=set, alias="approvedToolCallKeys")
+    approval_id: str | None = Field(default=None, alias="approvalId")
 
 
 class AgentChatResponse(BaseSchema):
@@ -41,4 +42,5 @@ class AgentChatResponse(BaseSchema):
     workflow: dict[str, Any] | None = None
     workflow_preview_id: str | None = Field(default=None, alias="workflowPreviewId")
     workflow_preview: dict[str, Any] | None = Field(default=None, alias="workflowPreview")
+    approval_requests: list[dict[str, Any]] = Field(default_factory=list, alias="approvalRequests")
     errors: list[str] = Field(default_factory=list)

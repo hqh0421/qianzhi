@@ -22,6 +22,7 @@ from app.api.v1.identity import (
     require_workspace_capability,
 )
 from app.core.agent.abort import AbortManager, AbortSignal
+from app.core.workflow.guardrails import validate_workflow_for_persistence
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_chat import AgentChatRequest
@@ -463,6 +464,7 @@ async def _generate_stream_events(
             new_name = workflow_service._infer_workflow_name(body.prompt)
             workflow["name"] = new_name
             await workflow_service.save_workflow_db(session, workflow, tenant_id=workspace_id)
+        validation_report = validate_workflow_for_persistence(workflow)
     finally:
         await close_session_safely(session)
     yield _sse_event("step:completed", {"stepId": "configuring", "status": "completed", "detail": workflow.get("name", "工作流")})
@@ -478,7 +480,11 @@ async def _generate_stream_events(
     yield _sse_event("step:completed", {
         "stepId": "validating",
         "status": "completed",
-        "detail": f"{node_count} 个节点，{edge_count} 条连线，节点类型：{', '.join(node_types[:8])}",
+        "detail": (
+            f"{validation_report['nodeCount']} 个节点，"
+            f"{validation_report['edgeCount']} 条连线，"
+            f"节点类型：{', '.join(node_types[:8])}"
+        ),
     })
     yield _activity(
         "校验通过",

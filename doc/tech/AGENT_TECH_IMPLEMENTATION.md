@@ -2,6 +2,8 @@
 
 更新时间：2026-07-16
 
+AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)。
+
 ## 1. 结论摘要
 
 当前千智后端已经具备一套**可复用的 AgentRuntime 内核**，包括：

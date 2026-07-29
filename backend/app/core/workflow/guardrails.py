@@ -65,7 +65,14 @@ def _format_lint_errors(lint: dict[str, Any]) -> str:
         )
         parts.append(f"无效变量引用：{refs}")
     if lint.get("redundantEdges"):
-        refs = ", ".join(f'{item.get("source")}->{item.get("target")}' for item in lint["redundantEdges"][:5])
+        refs = ", ".join(
+            (
+                f'{item.get("source")}[{item.get("sourceHandle") or "-"}]'
+                f'->{item.get("target")}[{item.get("targetHandle") or "-"}]'
+                f' (edgeId={item.get("edgeId") or "-"})'
+            )
+            for item in lint["redundantEdges"][:5]
+        )
         parts.append(f"绕过/冗余连线：{refs}")
     return "；".join(parts) if parts else "存在未知 lint 问题"
 

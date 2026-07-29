@@ -331,7 +331,13 @@ def _create_validated_edge(
             return True  # 已存在，跳过
 
     edge = {
-        "id": _edge_id(workflow["id"], source_id, target_id, final_source_handle),
+        "id": _edge_id(
+            workflow["id"],
+            source_id,
+            target_id,
+            final_source_handle,
+            target_handle,
+        ),
         "source": source_id,
         "sourceHandle": final_source_handle,
         "target": target_id,

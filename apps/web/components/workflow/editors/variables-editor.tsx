@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import { useWorkflowStore } from '@/stores/workflow'
-import { FileValueField } from './file-value-field'
 import type { VariableItem } from './types'
 import { VARIABLE_TYPES } from './types'
 
@@ -32,6 +31,9 @@ export function VariablesEditor({
 
   return (
     <div className="variablesEditor">
+      <div className="variablesEditorRuntimeHint">
+        这里只定义运行时需要填写的字段。具体输入和文件请点击右上角“运行流程”后填写，每次运行相互独立。
+      </div>
       {draftItems.map((item, index) => (
         <div className="variableCard" key={`${item.id}-${index}`}>
           <div className="variableCardHeader">
@@ -75,21 +77,6 @@ export function VariablesEditor({
               value={item.label}
             />
           </div>
-          {item.type === 'file' ? (
-            <FileValueField
-              value={item.defaultValue ?? ''}
-              onChange={(val) => updateVariable(index, { defaultValue: val })}
-            />
-          ) : (
-            <div className="fieldRow">
-              <label>Value</label>
-              <input
-                onChange={(event) => updateVariable(index, { defaultValue: event.target.value })}
-                placeholder="默认值（可选）"
-                value={item.defaultValue ?? ''}
-              />
-            </div>
-          )}
         </div>
       ))}
       <button

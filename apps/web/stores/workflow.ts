@@ -192,12 +192,38 @@ export const useWorkflowStore = create<WorkflowStore>()(
           0,
           sourceHandle ? outputPorts.findIndex((item) => item.id === sourceHandle) : 0
         )
+        const effectiveSourceHandle = sourceHandle || outputPorts[0]?.id || ''
+        const outgoingEdges = state.edges
+          .filter((edge) => (
+            edge.source === prevNodeId
+            && (edge.sourceHandle || outputPorts[0]?.id || '') === effectiveSourceHandle
+          ))
+        const outgoingNodes = outgoingEdges
+          .map((edge) => state.nodes.find((node) => node.id === edge.target))
+          .filter((node): node is Node => Boolean(node))
+          .sort((left, right) => left.position.y - right.position.y)
+        const continuationEdge = outgoingEdges.length === 1 && config.outputs[0]
+          ? outgoingEdges[0]
+          : null
+        const continuationNode = continuationEdge
+          ? state.nodes.find((node) => node.id === continuationEdge.target)
+          : null
+        const lastOutgoingNode = outgoingNodes.at(-1)
         const newNode: Node = {
           id,
           type: 'workflow-block',
+          selected: true,
           position: {
-            x: prevNode.position.x + 300,
-            y: prevNode.position.y + outputIndex * 140,
+            x: continuationNode
+              ? prevNode.position.x + 300
+              : lastOutgoingNode
+              ? lastOutgoingNode.position.x
+              : prevNode.position.x + 300,
+            y: continuationNode
+              ? continuationNode.position.y
+              : lastOutgoingNode
+              ? lastOutgoingNode.position.y + (lastOutgoingNode.height || 96) + 48
+              : prevNode.position.y + outputIndex * 140,
           },
           data: {
             blockType,
@@ -218,10 +244,48 @@ export const useWorkflowStore = create<WorkflowStore>()(
           type: 'default',
           animated: false,
         }
+        const continuationEdgeFromNewNode: Edge | null = continuationEdge
+          ? {
+              id: `edge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              source: id,
+              target: continuationEdge.target,
+              sourceHandle: config.outputs[0]?.id || undefined,
+              targetHandle: continuationEdge.targetHandle || undefined,
+              type: 'default',
+              animated: false,
+            }
+          : null
+
+        const downstreamNodeIds = new Set<string>()
+        if (continuationNode) {
+          const queue = [continuationNode.id]
+          while (queue.length) {
+            const currentId = queue.shift()
+            if (!currentId || downstreamNodeIds.has(currentId)) continue
+            downstreamNodeIds.add(currentId)
+            state.edges
+              .filter((edge) => edge.source === currentId)
+              .forEach((edge) => queue.push(edge.target))
+          }
+        }
+        const nextNodes = state.nodes.map((node) => ({
+          ...node,
+          selected: false,
+          position: downstreamNodeIds.has(node.id)
+            ? { ...node.position, x: node.position.x + 300 }
+            : node.position,
+        }))
+        const nextEdges = continuationEdge
+          ? state.edges.filter((edge) => edge.id !== continuationEdge.id)
+          : state.edges
 
         set({
-          nodes: [...state.nodes, newNode],
-          edges: [...state.edges, newEdge],
+          nodes: [...nextNodes, newNode],
+          edges: [
+            ...nextEdges,
+            newEdge,
+            ...(continuationEdgeFromNewNode ? [continuationEdgeFromNewNode] : []),
+          ],
           selectedNodeId: id,
         })
       },

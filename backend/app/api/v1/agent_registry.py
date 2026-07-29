@@ -12,6 +12,7 @@ from app.config import settings
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_registry import (
+    BuiltinSubAgentSchema,
     DeleteResponse,
     WorkspaceMcpServerSchema,
     WorkspaceMcpServerUpsertRequest,
@@ -21,11 +22,22 @@ from app.schemas.agent_registry import (
     WorkspaceSkillSchema,
     WorkspaceSkillUpsertRequest,
 )
+from app.services.builtin_agent_catalog_service import list_builtin_subagents
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_service import WorkspaceSkillService
 
 logger = get_logger("api.agent_registry")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
+
+
+@router.get("/builtin-subagents", response_model=list[BuiltinSubAgentSchema])
+async def list_system_builtin_subagents():
+    """返回当前运行时真实注册的系统子智能体，不暴露系统提示词。"""
+
+    return [
+        BuiltinSubAgentSchema.model_validate(item)
+        for item in list_builtin_subagents()
+    ]
 
 
 @router.get("/skills", response_model=list[WorkspaceSkillSchema])

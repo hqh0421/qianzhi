@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
-import type { AgentRun } from '@/lib/agents'
 import type { WorkflowRun } from '@/lib/workflows'
 import { formatDuration, formatTime, statusClass } from './utils'
 
@@ -46,32 +45,6 @@ export function WorkflowOverview({ run }: { run: WorkflowRun }) {
       <div className="traceCodeCard logsPayloadCard">
         <h4>输出</h4>
         <pre>{run.output || '—'}</pre>
-      </div>
-    </div>
-  )
-}
-
-export function AgentOverview({ run }: { run: AgentRun }) {
-  return (
-    <div className="logsOverview">
-      <div className="logsOverviewIntro">
-        <div><span>运行时间</span><strong>{formatTime(run.createdAt)}</strong></div>
-        <div><span>智能体</span><strong>{run.agentName}</strong></div>
-      </div>
-      <div className="logsOverviewFacts">
-        <div><span>运行 ID</span><strong>{run.id}</strong></div>
-        <div><span>状态</span><strong>{run.status}</strong></div>
-        <div><span>模型</span><strong>{run.model}</strong></div>
-        <div><span>耗时</span><strong>{formatDuration(run.durationMs)}</strong></div>
-        <div><span>Tokens</span><strong>{run.tokens}</strong></div>
-      </div>
-      <div className="traceCodeCard logsPayloadCard">
-        <h4>输入</h4>
-        <pre>{JSON.stringify(run.input, null, 2)}</pre>
-      </div>
-      <div className="traceCodeCard logsPayloadCard">
-        <h4>输出</h4>
-        <pre>{run.output}</pre>
       </div>
     </div>
   )

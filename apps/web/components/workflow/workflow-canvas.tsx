@@ -79,7 +79,7 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
   }, [setMode])
 
   return (
-    <div style={{ width: '100%', height: '100%', cursor: mode === 'hand' ? 'grab' : 'default' }}>
+    <div className="workflowCanvasSurface" style={{ cursor: mode === 'hand' ? 'grab' : 'default' }}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -102,8 +102,9 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
         selectionKeyCode={null}
         multiSelectionKeyCode="Meta"
         defaultEdgeOptions={{ type: 'default', animated: false }}
+        connectionLineStyle={{ stroke: '#6172f3', strokeWidth: 1.8 }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#e5e7eb" />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#dfe3ea" />
       </ReactFlow>
     </div>
   )

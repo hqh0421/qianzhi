@@ -29,6 +29,8 @@ export interface AgentResourceRef {
 export interface AgentChatInput {
   surface: AgentSurface
   prompt: string
+  /** Client-only state scope. Never sent to the backend. */
+  contextKey?: string
   workflowId?: string | null
   workspaceId?: string | null
   conversationId?: string | null
@@ -37,6 +39,7 @@ export interface AgentChatInput {
   maxSteps?: number
   approvalMode?: AgentApprovalMode
   approvedToolCallKeys?: string[]
+  approvalId?: string
 }
 
 export interface AgentChatResult {

@@ -10,45 +10,7 @@ import { Search, X } from 'lucide-react'
 import { getAllBlocks } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import type { NodeCategory } from '@/blocks/types'
-
-const ICONS: Record<string, string> = {
-  brain: '\u{1F9E0}',
-  bot: '\u{1F916}',
-  'git-branch': '\u{1F500}',
-  code: '\u{1F4BB}',
-  globe: '\u{1F310}',
-  play: '\u25B6',
-  flag: '\u{1F3C1}',
-  webhook: '\u{1F517}',
-  text: '\u{1F4DD}',
-  variable: '{x}',
-  repeat: '\u{1F501}',
-  iteration: '\u{1F504}',
-  classifier: '\u{1F9ED}',
-  parallel: '\u2225',
-  merge: '\u{1F500}',
-  extract: '\u{1F50E}',
-  error: '!',
-  tool: '\u{1F6E0}',
-  slack: 'S',
-  gmail: 'M',
-  wecom: '\u4F01',
-  clock: '\u{1F552}',
-  database: '\u{1F5C4}',
-  subflow: '\u{1F9E9}',
-  'file-search': '\u{1F4C1}',
-  file: '\u{1F4C4}',
-  calculator: '\u{1F9EE}',
-  weather: '\u2601',
-  list: '\u2630',
-  json: '{}',
-  discord: 'D',
-  search: '\u{1F50D}',
-  languages: '\u{1F310}',
-  'bar-chart': '\u{1F4CA}',
-  'user-check': '\u{1F64A}',
-  'volume-2': '\u{1F50A}',
-}
+import { BlockIcon } from './block-icon'
 
 const CATEGORY_LABELS: Record<string, string> = {
   trigger: '\u25B6 \u89E6\u53D1',
@@ -204,7 +166,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
                     borderLeftColor: block.color,
                   }}
                 >
-                  <span className="floatingPaletteIcon">{ICONS[block.icon] ?? '\u{1F4E6}'}</span>
+                  <BlockIcon className="floatingPaletteIcon" color={block.color} icon={block.icon} size={14} />
                   <span className="floatingPaletteName">{block.name}</span>
                   <span className={`floatingPalettePriority ${block.priority.toLowerCase()}`}>{block.priority}</span>
                 </div>

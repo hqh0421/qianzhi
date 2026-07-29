@@ -36,7 +36,7 @@ class AgentRuntimeState(Base):
     # 执行状态
     status: Mapped[str] = mapped_column(
         String(20), 
-        default="running"  # running, completed, aborted, error
+        default="running"  # running, waiting_approval, succeeded, failed, aborted, expired
     )
     current_step: Mapped[int] = mapped_column(default=0)
     

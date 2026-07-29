@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core.workflow.edges import workflow_edge_key
+
 _TEMPLATE_REF_RE = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)(?:\.[^}]*)?\s*\}\}")
 _EXTERNAL_REF_NAMESPACES = {"env", "global", "globals", "variable", "variables", "workflow"}
 _SELECTOR_KEYS = {
@@ -192,26 +194,43 @@ def _build_upstream_reachability(
 
 
 def _find_redundant_edges(edges: list[dict[str, Any]], node_ids: set[str]) -> list[dict[str, str]]:
-    adjacency: dict[str, list[tuple[str, str]]] = {node_id: [] for node_id in node_ids}
-    for edge in edges:
-        edge_id = str(edge.get("id") or "")
+    adjacency: dict[str, list[tuple[str, int, str, str]]] = {node_id: [] for node_id in node_ids}
+    for edge_index, edge in enumerate(edges):
         source = edge.get("source")
         target = edge.get("target")
         if source in node_ids and target in node_ids:
-            adjacency.setdefault(str(source), []).append((str(target), edge_id))
+            edge_key = workflow_edge_key(edge)
+            adjacency.setdefault(str(source), []).append((
+                str(target),
+                edge_index,
+                edge_key[1],
+                edge_key[3],
+            ))
 
     redundant: list[dict[str, str]] = []
-    for edge in edges:
+    for edge_index, edge in enumerate(edges):
         edge_id = str(edge.get("id") or "")
         source = edge.get("source")
         target = edge.get("target")
         if source not in node_ids or target not in node_ids:
             continue
-        if _has_alternate_path(str(source), str(target), edge_id, adjacency):
+        edge_key = workflow_edge_key(edge)
+        source_handle = edge_key[1]
+        target_handle = edge_key[3]
+        if _has_alternate_path(
+            str(source),
+            str(target),
+            edge_index,
+            source_handle,
+            target_handle,
+            adjacency,
+        ):
             redundant.append({
                 "edgeId": edge_id,
                 "source": str(source),
                 "target": str(target),
+                "sourceHandle": source_handle,
+                "targetHandle": target_handle,
                 "reason": "source already reaches target through another path",
             })
     return redundant
@@ -220,21 +239,31 @@ def _find_redundant_edges(edges: list[dict[str, Any]], node_ids: set[str]) -> li
 def _has_alternate_path(
     source: str,
     target: str,
-    ignored_edge_id: str,
-    adjacency: dict[str, list[tuple[str, str]]],
+    ignored_edge_index: int,
+    required_source_handle: str,
+    required_target_handle: str,
+    adjacency: dict[str, list[tuple[str, int, str, str]]],
 ) -> bool:
-    stack = [source]
+    # A parallel direct edge is not an alternate path. A real bypass must use
+    # at least one intermediate node and preserve the selected source branch
+    # and target input handle of the edge being evaluated.
+    stack: list[tuple[str, int]] = [(source, 0)]
     visited: set[str] = set()
     while stack:
-        current = stack.pop()
+        current, depth = stack.pop()
         if current in visited:
             continue
         visited.add(current)
-        for next_node, edge_id in adjacency.get(current, []):
-            if edge_id == ignored_edge_id:
+        for next_node, edge_index, source_handle, target_handle in adjacency.get(current, []):
+            if edge_index == ignored_edge_index:
                 continue
+            if current == source and source_handle != required_source_handle:
+                continue
+            next_depth = depth + 1
             if next_node == target:
-                return True
+                if next_depth >= 2 and target_handle == required_target_handle:
+                    return True
+                continue
             if next_node not in visited:
-                stack.append(next_node)
+                stack.append((next_node, next_depth))
     return False

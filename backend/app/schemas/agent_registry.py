@@ -104,6 +104,29 @@ class WorkspaceMcpToolUpsertRequest(BaseSchema):
     exposed: bool = True
 
 
+class BuiltinSubAgentSchema(BaseSchema):
+    """面向产品目录展示的系统内置子智能体。"""
+
+    id: str
+    display_name: str = Field(alias="displayName")
+    description: str
+    category: str
+    icon_key: str = Field(alias="iconKey")
+    source_type: Literal["system"] = Field(default="system", alias="sourceType")
+    kind: Literal["subagent"] = "subagent"
+    status: Literal["published"] = "published"
+    runtime_mode: Literal["react"] = Field(default="react", alias="runtimeMode")
+    invocation_modes: list[Literal["super_agent"]] = Field(
+        default_factory=lambda: ["super_agent"],
+        alias="invocationModes",
+    )
+    tool_names: list[str] = Field(alias="toolNames")
+    max_steps: int = Field(alias="maxSteps")
+    max_parallel_tools: int = Field(alias="maxParallelTools")
+    can_run_standalone: bool = Field(default=False, alias="canRunStandalone")
+    can_delegate: bool = Field(default=True, alias="canDelegate")
+
+
 class DeleteResponse(BaseSchema):
     ok: bool
     id: str

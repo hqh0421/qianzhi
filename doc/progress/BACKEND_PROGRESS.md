@@ -858,13 +858,13 @@
 | `backend/app/api/v1/workflow.py` | ✅ 已完成 | 工作流列表、详情、生成、保存、运行、运行历史 |
 | `backend/app/api/v1/workflow_stream.py` | ✅ 已完成 | 工作流 SSE 流式执行（含 token/step metadata） |
 | `backend/app/api/v1/model.py` | ✅ 已完成 | 模型目录读取/保存、默认/启用切换、精确连接测试 |
-| `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent 列表、runtime 原型、通用 `POST /agents/chat` |
+| `backend/app/api/v1/agent.py` | 🔄 部分完成 | Agent runtime、工具接口、通用 `POST /agents/chat`；已移除模拟 Agent 列表与运行接口 |
 | `backend/app/api/v1/agent_session.py` | ✅ 已完成 | 通用 agent session resolve API（Phase 1） |
 | `backend/app/api/v1/conversation.py` | ✅ 已完成 | 工作流级会话列表 / 默认会话 / 新会话 / 消息历史 |
 | `backend/app/api/v1/workflow_generate_stream.py` | ✅ 已完成 | 工作流生成 SSE + 工作流编辑 SSE |
 | `backend/app/api/v1/file.py` | ✅ 已完成 | 文件上传/列表/创建/文件夹/删除/重命名/移动/下载 |
 | `backend/app/api/v1/workflow_checkpoint.py` | ✅ 已完成 | 工作流检查点 CRUD + 恢复 |
-| `backend/app/api/v1/agent_registry.py` | ✅ 已完成 | MCP/Skill 的增删查改 |
+| `backend/app/api/v1/agent_registry.py` | ✅ 已完成 | 系统内置子智能体只读目录、MCP/Skill 的增删查改 |
 
 ### Service 层
 
@@ -872,7 +872,6 @@
 | :--- | :--- | :--- |
 | `backend/app/services/workflow_service.py` | 🔄 部分完成 | 工作流生成、执行、保存、运行历史 |
 | `backend/app/services/model_service.py` | ✅ 已完成 | 供应商/模型目录合并、密钥继承、并发保存、默认策略与严格测试 |
-| `backend/app/services/agent_service.py` | 🔄 部分完成 | Agent 原型服务 |
 | `backend/app/services/copilot_service.py` | ✅ 已完成 | Copilot 编辑编排、历史消息注入、监督与自动重试 |
 | `backend/app/services/copilot/session_service.py` | ✅ 已完成 | Workflow Copilot 会话解析与历史消息投影 |
 | `backend/app/services/copilot/runtime_service.py` | ✅ 已完成 | Workflow Copilot 对 AgentRuntime 的薄封装 |

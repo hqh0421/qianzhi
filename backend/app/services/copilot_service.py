@@ -17,7 +17,11 @@ from app.core.agent.copilot_payload import (
     build_workflow_copilot_user_message,
 )
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
-from app.core.agent.subagent import _collect_block_id_mapping
+from app.core.agent.subagent import (
+    WORKFLOW_FINAL_VALIDATION_ERROR_PREFIX,
+    _collect_block_id_mapping,
+)
+from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.copilot import WorkflowCopilotEditRequest, WorkflowCopilotEditResponse
 from app.services import workflow_service
@@ -184,6 +188,34 @@ async def edit_workflow_with_copilot(
         updated_workflow = await workflow_service.get_workflow_db(
             session, workflow_id, tenant_id=request.workspace_id
         )
+    if updated_workflow:
+        try:
+            validate_workflow_for_persistence(updated_workflow)
+        except WorkflowGateError as exc:
+            runtime_errors = [
+                error
+                for error in runtime_errors
+                if not str(error).startswith(WORKFLOW_FINAL_VALIDATION_ERROR_PREFIX)
+            ]
+            final_validation_error = str(exc)
+            if final_validation_error not in runtime_errors:
+                runtime_errors.append(final_validation_error)
+            logger.warning(
+                "Workflow copilot final gate failed: workflow=%s conversation=%s error=%s report=%s",
+                workflow_id,
+                session_context.conversation.id,
+                final_validation_error[:500],
+                safe_log_preview(exc.report, limit=1600),
+            )
+        else:
+            # A failed sub-agent validation is an observation that should cause
+            # another edit attempt. Once the final deterministic gate passes,
+            # those historical structure errors have been successfully repaired.
+            runtime_errors = [
+                error
+                for error in runtime_errors
+                if not str(error).startswith(WORKFLOW_FINAL_VALIDATION_ERROR_PREFIX)
+            ]
 
     logger.info(
         "Workflow copilot request finished: workflow=%s conversation=%s status=%s toolCalls=%d errors=%d workflowDiff=%s response=%s",

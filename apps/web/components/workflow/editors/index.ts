@@ -1,6 +1,5 @@
 export { ConditionBuilderEditor } from './condition-builder-editor'
 export { EndOutputsEditor } from './end-outputs-editor'
-export { FileValueField } from './file-value-field'
 export { KeyValueEditor } from './key-value-editor'
 export type {
   ConditionComparisonOperator,

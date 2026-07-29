@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
 
@@ -31,7 +31,7 @@ from app.core.agent.subagent import (
     run_subagent,
 )
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
-from app.core.agent.tool_safety import approval_key, approval_required_result, requires_confirmation
+from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
@@ -389,9 +389,11 @@ class AgentRuntime:
         progress_callback: ProgressCallback | None = None,
         abort_signal: AbortSignal | None = None,
         resume_state_id: str | None = None,
+        approval_state_id: str | None = None,
         save_state: bool = True,
         initial_workflow_preview: dict[str, Any] | None = None,
         initial_block_id_mapping: dict[str, str] | None = None,
+        preapproved_tool_names: set[str] | None = None,
     ) -> AgentRuntimeRunResponse:
         """Run the agent loop.
 
@@ -408,15 +410,45 @@ class AgentRuntime:
         messages = _normalize_messages([message.model_dump() for message in request.messages])
         current_workflow_preview = initial_workflow_preview
         current_block_id_mapping = dict(initial_block_id_mapping or {})
+        trusted_tool_names = frozenset(preapproved_tool_names or ())
 
         # ── Resume 支持：从保存的状态恢复 ──
         runtime_state_id: str | None = None
         start_step = 0
         conversation_id = getattr(request, "conversation_id", None)
-        if resume_state_id and session:
+        resume_extra: dict[str, Any] = {}
+        if approval_state_id and session:
+            from app.services.agent_runtime_state_service import get_runtime_state, update_runtime_state
+
+            saved_state = await get_runtime_state(
+                session,
+                approval_state_id,
+                workspace_id=request.workspace_id,
+                for_update=True,
+            )
+            if not saved_state or saved_state.conversation_id != conversation_id:
+                raise ValueError("待审批运行不存在，或不属于当前会话。")
+            if saved_state.status != "waiting_approval":
+                raise ValueError(f"待审批运行当前状态为 {saved_state.status}，不能重复批准。")
+            created_at = getattr(saved_state, "created_at", None)
+            if created_at and created_at < datetime.now(timezone.utc) - timedelta(minutes=30):
+                await update_runtime_state(session, saved_state.id, status="expired")
+                raise ValueError("该审批请求已超过 30 分钟有效期，请重新发起任务。")
+            resume_extra = dict(saved_state.extra or {})
+            required_keys = set(resume_extra.get("approvalKeys") or [])
+            if not required_keys or not required_keys.issubset(request.approved_tool_call_keys):
+                raise ValueError("批准凭证不完整或已失效，请刷新后重试。")
+            messages = _normalize_messages(saved_state.messages)
+            start_step = saved_state.current_step
+            runtime_state_id = saved_state.id
+            saved_approval_mode = resume_extra.get("approvalMode")
+            if saved_approval_mode:
+                request = request.model_copy(update={"approval_mode": saved_approval_mode})
+            await update_runtime_state(session, saved_state.id, status="running")
+        elif resume_state_id and session:
             from app.services.agent_runtime_state_service import get_latest_runtime_state
             saved_state = await get_latest_runtime_state(session, resume_state_id)
-            if saved_state and saved_state.status in ("running", "aborted"):
+            if saved_state and saved_state.status in ("running", "aborted", "failed"):
                 logger.info(
                     "Agent runtime resuming from state: id=%s step=%d messages=%d",
                     saved_state.id, saved_state.current_step, len(saved_state.messages)
@@ -545,6 +577,104 @@ class AgentRuntime:
         last_step_had_tool_calls = False
         tool_result_cache: dict[str, dict[str, Any]] = {}
         successful_tool_counts: dict[str, int] = {}
+        replay_tool_calls: list[dict[str, Any]] | None = None
+        replay_content = ""
+        replay_subagent_snapshots: dict[str, dict[str, Any]] = {}
+        if resume_extra:
+            replay_tool_calls = list(resume_extra.get("pendingToolCalls") or [])
+            replay_content = str(resume_extra.get("content") or "")
+            replay_subagent_snapshots = dict(resume_extra.get("subagentSnapshots") or {})
+            total_tokens.update(resume_extra.get("tokens") or {})
+            all_tool_calls.extend(
+                AgentRuntimeToolCall.model_validate(item)
+                for item in (resume_extra.get("allToolCalls") or [])
+            )
+            successful_tool_counts.update(resume_extra.get("successfulToolCounts") or {})
+            current_workflow_preview = resume_extra.get("workflowPreview", current_workflow_preview)
+            current_block_id_mapping.update(resume_extra.get("blockIdMapping") or {})
+
+        async def pause_for_approval(
+            *,
+            pending_tool_calls: list[dict[str, Any]],
+            approval_requests: list[dict[str, Any]],
+            current_step: int,
+            content: str,
+            subagent_snapshots: dict[str, dict[str, Any]] | None = None,
+        ) -> AgentRuntimeRunResponse:
+            nonlocal runtime_state_id
+            if not session or not conversation_id:
+                raise ValueError("审批恢复需要有效的会话和数据库会话。")
+            from app.services.agent_runtime_state_service import (
+                generate_runtime_state_id,
+                save_runtime_state,
+                update_runtime_state,
+            )
+
+            existing_state = bool(runtime_state_id)
+            if not runtime_state_id:
+                runtime_state_id = generate_runtime_state_id()
+            approval_keys = [str(item["approvalKey"]) for item in approval_requests]
+            state_extra = {
+                "approvalKeys": approval_keys,
+                "approvalMode": request.approval_mode,
+                "pendingToolCalls": pending_tool_calls,
+                "subagentSnapshots": subagent_snapshots or {},
+                "content": content,
+                "tokens": total_tokens,
+                "allToolCalls": [call.model_dump(by_alias=True) for call in all_tool_calls],
+                "successfulToolCounts": successful_tool_counts,
+                "workflowPreview": current_workflow_preview,
+                "blockIdMapping": current_block_id_mapping,
+            }
+            if existing_state:
+                await update_runtime_state(
+                    session,
+                    runtime_state_id,
+                    messages=messages,
+                    current_step=current_step,
+                    status="waiting_approval",
+                    extra=state_extra,
+                )
+            else:
+                await save_runtime_state(
+                    session,
+                    conversation_id=conversation_id,
+                    messages=messages,
+                    current_step=current_step,
+                    status="waiting_approval",
+                    workflow_id=request.workflow_id,
+                    extra=state_extra,
+                    state_id=runtime_state_id,
+                )
+            public_requests = []
+            for item in approval_requests:
+                request_payload = {
+                    **item,
+                    "approvalId": runtime_state_id,
+                    "approvalKeys": approval_keys,
+                }
+                public_requests.append(request_payload)
+                await _emit_progress(
+                    progress_callback,
+                    {
+                        "type": "tool_approval_required",
+                        "step": current_step + 1,
+                        "workflowId": request.workflow_id,
+                        **request_payload,
+                    },
+                )
+            return AgentRuntimeRunResponse(
+                content="操作已暂停，等待你批准后继续执行。",
+                status="waiting_approval",
+                model=model_name,
+                tokens=total_tokens,
+                toolCalls=all_tool_calls,
+                structured={
+                    "approvalId": runtime_state_id,
+                    "approvalRequests": public_requests,
+                },
+                errors=[],
+            )
 
         for step in range(start_step, effective_max_steps):
             # Abort 检查：每步开始前检测取消信号
@@ -605,13 +735,21 @@ class AgentRuntime:
                 request.max_steps,
                 len(messages),
             )
-            # 调用模型（带 tools，支持 abort 中断）
+            # 审批恢复时，直接重放持久化的原始工具调用，不再次请求模型规划。
+            replaying_approved_calls = replay_tool_calls is not None
             try:
-                content, tokens, api_tool_calls, finish_reason = await self._call_model_streaming(
-                    messages, model_name, model_config, openai_tools, request,
-                    abort_signal=abort_signal,
-                    progress_callback=progress_callback,
-                )
+                if replaying_approved_calls:
+                    content = replay_content
+                    tokens = {"prompt": 0, "completion": 0, "total": 0}
+                    api_tool_calls = replay_tool_calls
+                    finish_reason = "tool_calls"
+                    replay_tool_calls = None
+                else:
+                    content, tokens, api_tool_calls, finish_reason = await self._call_model_streaming(
+                        messages, model_name, model_config, openai_tools, request,
+                        abort_signal=abort_signal,
+                        progress_callback=progress_callback,
+                    )
             except AbortError:
                 logger.info("AgentRuntime model call aborted at step %d", step + 1)
                 break
@@ -713,23 +851,24 @@ class AgentRuntime:
                 tokens,
                 safe_log_preview(content),
             )
-            await _emit_progress(progress_callback, {
-                "type": "model_step_completed",
-                "step": step + 1,
-                "maxSteps": request.max_steps,
-                "workflowId": request.workflow_id,
-                "toolCalls": [call.get("name") for call in (api_tool_calls or [])],
-                "tokens": tokens,
-                "finishReason": finish_reason,
-                "tokenBudget": {
-                    "estimatedInputTokens": estimated_tokens["total"],
-                    "maxCompletionTokens": max_completion_tokens,
-                    "contextWindow": context_window,
-                    "completionBudgetPct": completion_budget_pct,
-                    "cumulativeTokens": dict(total_tokens),
-                },
-                "contentPreview": safe_log_preview(content, 240),
-            })
+            if not replaying_approved_calls:
+                await _emit_progress(progress_callback, {
+                    "type": "model_step_completed",
+                    "step": step + 1,
+                    "maxSteps": request.max_steps,
+                    "workflowId": request.workflow_id,
+                    "toolCalls": [call.get("name") for call in (api_tool_calls or [])],
+                    "tokens": tokens,
+                    "finishReason": finish_reason,
+                    "tokenBudget": {
+                        "estimatedInputTokens": estimated_tokens["total"],
+                        "maxCompletionTokens": max_completion_tokens,
+                        "contextWindow": context_window,
+                        "completionBudgetPct": completion_budget_pct,
+                        "cumulativeTokens": dict(total_tokens),
+                    },
+                    "contentPreview": safe_log_preview(content, 240),
+                })
 
             # 如果模型返回了 tool_calls，执行它们
             last_step_had_tool_calls = bool(api_tool_calls)
@@ -744,10 +883,50 @@ class AgentRuntime:
                     }
                     for tc in api_tool_calls
                 ]
-                messages.append(assistant_msg)
+                if not replaying_approved_calls:
+                    messages.append(assistant_msg)
+
+                for tc in api_tool_calls:
+                    arguments = tc["arguments"]
+                    if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
+                        arguments["workflowId"] = request.workflow_id
+                    if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                        arguments["workspaceId"] = request.workspace_id
+                    if request.dry_run and tc["name"] == "edit_workflow":
+                        arguments["dryRun"] = True
+
+                approval_requests = []
+                for tc in api_tool_calls:
+                    pending_key = approval_key(tc["name"], tc["arguments"])
+                    if (
+                        requires_confirmation(
+                            tc["name"],
+                            tc["arguments"],
+                            dry_run=request.dry_run,
+                            approval_mode=request.approval_mode,
+                        )
+                        and tc["name"] not in trusted_tool_names
+                        and pending_key not in request.approved_tool_call_keys
+                    ):
+                        approval_requests.append(
+                            {
+                                "tool": tc["name"],
+                                "arguments": tc["arguments"],
+                                "approvalKey": pending_key,
+                            }
+                        )
+                if approval_requests:
+                    return await pause_for_approval(
+                        pending_tool_calls=api_tool_calls,
+                        approval_requests=approval_requests,
+                        current_step=step,
+                        content=content,
+                    )
 
                 # 定义单个工具执行函数
-                async def execute_single_tool(tc: dict[str, Any]) -> tuple[AgentRuntimeToolCall, list[str]]:
+                async def execute_single_tool(
+                    tc: dict[str, Any],
+                ) -> tuple[AgentRuntimeToolCall, list[str], dict[str, Any] | None]:
                     """执行单个工具并返回结果。
 
                     对齐 Sim 的 Promise.allSettled 模式：单个工具异常不会中断其他并行工具。
@@ -756,7 +935,11 @@ class AgentRuntime:
                     # Abort 检查：每个工具执行前检测取消信号
                     if abort_signal and abort_signal.is_aborted:
                         logger.info("AgentRuntime tool execution aborted")
-                        return AgentRuntimeToolCall(name=tc["name"], arguments=tc["arguments"], result={}), ["Tool execution aborted"]
+                        return (
+                            AgentRuntimeToolCall(name=tc["name"], arguments=tc["arguments"], result={}),
+                            ["Tool execution aborted"],
+                            None,
+                        )
 
                     name = tc["name"]
                     arguments = tc["arguments"]
@@ -782,44 +965,16 @@ class AgentRuntime:
                         "arguments": arguments,
                     })
 
-                    pending_approval_key = approval_key(name, arguments)
-                    if (
-                        requires_confirmation(
-                            name,
-                            arguments,
-                            dry_run=request.dry_run,
-                            approval_mode=request.approval_mode,
-                        )
-                        and pending_approval_key not in request.approved_tool_call_keys
-                    ):
-                        result = approval_required_result(name, arguments)
-                        result_dict = result.to_dict()
-                        await _emit_progress(progress_callback, {
-                            "type": "tool_approval_required",
-                            "step": step + 1,
-                            "workflowId": request.workflow_id,
-                            "tool": name,
-                            "arguments": arguments,
-                            "approvalKey": pending_approval_key,
-                        })
-                        await _emit_progress(progress_callback, {
-                            "type": "tool_completed",
-                            "step": step + 1,
-                            "workflowId": request.workflow_id,
-                            "tool": name,
-                            "ok": True,
-                            "summary": result.summary,
-                            "errors": [],
-                            "durationMs": 0,
-                        })
-                        return AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict), []
-
                     # 子智能体调度：检测是否为子智能体工具
                     subagent_def = subagent_registry.get(name)
                     if subagent_def:
                         if abort_signal and abort_signal.is_aborted:
                             logger.info("AgentRuntime subagent call aborted")
-                            return AgentRuntimeToolCall(name=name, arguments=arguments, result={}), ["Subagent call aborted"]
+                            return (
+                                AgentRuntimeToolCall(name=name, arguments=arguments, result={}),
+                                ["Subagent call aborted"],
+                                None,
+                            )
 
                         # 提取可选的 max_steps 参数（允许主智能体动态调整步数）
                         raw_max_steps = arguments.get("max_steps") or arguments.get("maxSteps")
@@ -847,7 +1002,26 @@ class AgentRuntime:
                             initial_block_id_mapping=current_block_id_mapping,
                             approved_tool_call_keys=request.approved_tool_call_keys,
                             approval_mode=request.approval_mode,
+                            resume_snapshot=replay_subagent_snapshots.get(tc["id"]),
+                            preapproved_tool_names=set(trusted_tool_names),
                         )
+                        if sub_result.approval_required:
+                            return (
+                                AgentRuntimeToolCall(
+                                    name=name,
+                                    arguments=arguments,
+                                    result={
+                                        "ok": True,
+                                        "summary": "子智能体等待用户批准。",
+                                        "requiresApproval": True,
+                                    },
+                                ),
+                                [],
+                                {
+                                    "requests": sub_result.approval_requests,
+                                    "snapshot": sub_result.resume_snapshot or {},
+                                },
+                            )
                         latest_preview = _latest_workflow_preview(sub_result.tool_calls)
                         if latest_preview is not None:
                             current_workflow_preview = latest_preview
@@ -1012,12 +1186,15 @@ class AgentRuntime:
                     if not result.ok:
                         errors = result.errors or [result.summary]
 
-                    return tool_call, errors
+                    return tool_call, errors, None
 
                 # 限制并行工具执行数量
                 tool_calls_to_execute = api_tool_calls[: request.max_steps - step]
                 max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
-                if any(tc.get("name") in {"workflow", "edit_workflow"} for tc in tool_calls_to_execute):
+                if any(
+                    tc.get("name") == "edit_workflow" or subagent_registry.get(str(tc.get("name") or ""))
+                    for tc in tool_calls_to_execute
+                ):
                     max_parallel = 1
 
                 if max_parallel > 1:
@@ -1065,7 +1242,15 @@ class AgentRuntime:
                             })
                             all_errors.append(error_msg)
                         else:
-                            tool_call, errors = result
+                            tool_call, errors, approval_payload = result
+                            if approval_payload:
+                                return await pause_for_approval(
+                                    pending_tool_calls=[tc],
+                                    approval_requests=approval_payload["requests"],
+                                    current_step=step,
+                                    content=content,
+                                    subagent_snapshots={tc["id"]: approval_payload["snapshot"]},
+                                )
                             all_tool_calls.append(tool_call)
                             messages.append({
                                 "role": "tool",
@@ -1082,8 +1267,16 @@ class AgentRuntime:
                         request.workflow_id or "",
                         step + 1,
                     )
-                    for tc in tool_calls_to_execute:
-                        tool_call, errors = await execute_single_tool(tc)
+                    for tc_index, tc in enumerate(tool_calls_to_execute):
+                        tool_call, errors, approval_payload = await execute_single_tool(tc)
+                        if approval_payload:
+                            return await pause_for_approval(
+                                pending_tool_calls=tool_calls_to_execute[tc_index:],
+                                approval_requests=approval_payload["requests"],
+                                current_step=step,
+                                content=content,
+                                subagent_snapshots={tc["id"]: approval_payload["snapshot"]},
+                            )
                         all_tool_calls.append(tool_call)
                         messages.append({
                             "role": "tool",
@@ -1199,6 +1392,7 @@ class AgentRuntime:
                         current_step=step + 1,
                         status=status,
                         error_message=error_msg,
+                        extra={},
                     )
                 else:
                     # 创建新状态

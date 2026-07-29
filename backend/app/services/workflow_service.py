@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.core.workflow import GraphPlanner, WorkflowValidationError
+from app.core.workflow.edges import deduplicate_workflow_edges
 from app.core.workflow.guardrails import validate_workflow_for_persistence
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.conversation_repository import ConversationRepository
@@ -436,6 +437,13 @@ def save_workflow(workflow: dict) -> dict:
     # Deprecated dev fallback:
     # 仅用于 DB 写失败时的临时内存保存，不应继续扩散到新链路。
     global _workflows
+    removed_duplicate_edges = deduplicate_workflow_edges(workflow)
+    if removed_duplicate_edges:
+        logger.info(
+            "Normalized duplicate workflow edges before memory save: workflow=%s removedEdgeIds=%s",
+            workflow.get("id", ""),
+            [edge.get("id") for edge in removed_duplicate_edges],
+        )
     _workflows = [wf for wf in _workflows if wf["id"] != workflow["id"]]
     _workflows.insert(0, workflow)
     _workflows = _workflows[:50]
@@ -473,6 +481,13 @@ async def save_workflow_db(
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     workflow.setdefault("createdAt", now)
     workflow["updatedAt"] = now
+    removed_duplicate_edges = deduplicate_workflow_edges(workflow)
+    if removed_duplicate_edges:
+        logger.info(
+            "Normalized duplicate workflow edges before DB save: workflow=%s removed=%s",
+            workflow.get("id", ""),
+            safe_log_preview(removed_duplicate_edges, limit=1200),
+        )
     enrich_workflow_metadata(workflow)
     validate_workflow_for_persistence(workflow, reject_lint=reject_lint)
     repo = WorkflowRepository(session)

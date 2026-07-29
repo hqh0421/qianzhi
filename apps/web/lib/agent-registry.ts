@@ -1,6 +1,24 @@
 import { ApiError, apiDelete, apiGet, apiPost, csrfHeaders } from '@/lib/api'
 import { publicApiUrl } from '@/lib/api-config'
 
+export interface BuiltinSubAgent {
+  id: string
+  displayName: string
+  description: string
+  category: string
+  iconKey: string
+  sourceType: 'system'
+  kind: 'subagent'
+  status: 'published'
+  runtimeMode: 'react'
+  invocationModes: ['super_agent']
+  toolNames: string[]
+  maxSteps: number
+  maxParallelTools: number
+  canRunStandalone: false
+  canDelegate: true
+}
+
 export interface WorkspaceSkill {
   id: string
   workspaceId: string
@@ -95,6 +113,10 @@ export interface WorkspaceMcpToolInput {
 export interface DeleteResponse {
   ok: boolean
   id: string
+}
+
+export function listBuiltinSubAgents() {
+  return apiGet<BuiltinSubAgent[]>('/agents/registry/builtin-subagents')
 }
 
 export function listWorkspaceSkills(workspaceId: string) {

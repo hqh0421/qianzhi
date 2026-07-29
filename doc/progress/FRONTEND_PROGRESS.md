@@ -578,9 +578,9 @@
 | ConversationHistory | `components/workspace/conversation-history.tsx` | workspace 会话列表、切换、回放入口 |
 | ResourcePalette | `components/workspace/resource-palette.tsx` | 文件/知识库等资源选择入口 |
 | TerminalPanel | `components/workspace/terminal-panel.tsx` | 终端/日志面板 |
-| AgentsModule | `components/workspace/agents-module.tsx` | 智能体模块 |
+| AgentsPage | `app/agents/page.tsx` | 真实系统内置子智能体与行业场景目录 |
 | IntegrationsModule | `components/workspace/integrations-module.tsx` | 集成模块 |
-| LogsModule | `components/workspace/logs-module.tsx` | 日志模块入口 |
+| LogsModule | `components/workspace/logs-module.tsx` | 工作流运行日志入口 |
 | Workflow Logs 子模块 | `components/workspace/logs/*` | run list / overview / trace tree / utils 模块化拆分 |
 | IntegrationsHub | `components/workspace/integrations-hub.tsx` | 集成插件中心（Overview/Skills/MCP Tab） |
 | McpServerManager | `components/workspace/integrations/mcp-server-manager.tsx` | MCP 服务器管理 |

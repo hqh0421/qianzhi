@@ -40,6 +40,9 @@ edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - 默认出边：{{"source": ["下游节点ID"]}} — 从当前节点指向下游节点
 - 分支出边：condition/loop 等多出口节点用出口名作 key，如 {{"true": ["true_branch_node"], "false": ["false_branch_node"]}}
 - 注意：只有单出口节点才用 "source"，多出口节点不要把 true/false 写成 "source"
+- 每条业务连线只声明一次；不要在多个 add/edit 操作中重复声明相同的 sourceHandle → target → targetHandle
+- 允许不同分支汇聚到同一节点，例如 true 和 false 都指向同一结束节点；此时必须保留各自真实的分支 handle
+- 同一分支已有 A → B → C 主路径时，不要再声明 A → C 的绕过边；如果 A → C 属于另一个分支，必须使用那个分支的真实 handle
 
 ### condition 节点 schema
 - condition 节点必须使用 `config.ifElseConfig`
@@ -79,6 +82,7 @@ edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - 不确定节点类型时用 get_block_type_metadata 查询 config 字段
 - 编辑完成后不需要再调用 get_workflow 确认——edit_workflow 的返回值已包含最新状态
 - 不要主动执行 DAG 校验；每次 edit_workflow 后端都会自动完成校验、lint 和 targeted autolayout
+- 如果 edit_workflow 返回 lintMessage 或 DAG 错误，必须继续用 edit_workflow 修复，直到最终结果不再包含结构问题后才能结束
 
 ### 失败快速降级
 - 如果 edit_workflow 的 add 操作因节点类型无效而跳过（summary 中包含"Skipped"或"Invalid"），**不要重复尝试相同的 add 操作**

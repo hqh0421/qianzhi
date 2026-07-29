@@ -41,6 +41,7 @@ V1 分模块 PRD：
 | :--- | :--- |
 | 用户与工作区 | [`01-user-workspace.md`](prd/v1/01-user-workspace.md) |
 | 统一 Agent 与会话 | [`02-agent-conversation.md`](prd/v1/02-agent-conversation.md) |
+| 智能体库与智能生成 | [`09-agent-library-builder.md`](prd/v1/09-agent-library-builder.md) |
 | 工作流自动化 | [`03-workflow-automation.md`](prd/v1/03-workflow-automation.md) |
 | 知识库与 RAG | [`04-knowledge-rag.md`](prd/v1/04-knowledge-rag.md) |
 | 文件资产 | [`05-file-assets.md`](prd/v1/05-file-assets.md) |
@@ -54,12 +55,14 @@ V2 生产化专项：
 | :--- | :--- |
 | 工作流生产化 | [`03-workflow-production.md`](prd/v2/03-workflow-production.md) |
 | 生产运行与治理 | [`08-production-governance.md`](prd/v2/08-production-governance.md) |
+| Agent SDK 与高码开发 | [`09-agent-code-development.md`](prd/v2/09-agent-code-development.md) |
 
 ### 技术文档（按功能模块）
 
 | 模块 | 文档 | 说明 |
 | :--- | :--- | :--- |
 | Agent / Copilot | [`doc/tech/AGENT_TECH_IMPLEMENTATION.md`](tech/AGENT_TECH_IMPLEMENTATION.md) | AgentRuntime 内核、主从多智能体、统一入口 |
+| AI 生成子智能体 | [`doc/tech/AI_AGENT_GENERATION_ARCHITECTURE.md`](tech/AI_AGENT_GENERATION_ARCHITECTURE.md) | 主流方案调研、能力目录、结构化草稿、校验、测试与发布 |
 | 工作流引擎 | [`doc/tech/WORKFLOW_EXECUTION_ENGINE.md`](tech/WORKFLOW_EXECUTION_ENGINE.md) | 执行引擎方案、节点 handler 契约、DAG 校验 |
 | 工作流工具 | [`doc/tech/NODE_ELEMENTS.md`](tech/NODE_ELEMENTS.md) | 能力来源、核心节点 + 动态工具生态 |
 | 节点开发 | [`doc/tech/NODE_DEV_STANDARDS.md`](tech/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |

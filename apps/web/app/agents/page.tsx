@@ -1,93 +1,130 @@
 'use client'
 
 import Link from 'next/link'
-import { FormEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
   ArrowLeft,
-  ArrowRight,
+  BarChart3,
+  BookOpen,
   Bot,
   BriefcaseBusiness,
+  Building2,
   CheckCircle2,
-  ClipboardList,
-  Clock3,
-  Gauge,
-  HeartHandshake,
+  GraduationCap,
+  Globe2,
+  Headphones,
   Loader2,
   Megaphone,
-  Play,
   Search,
-  Store,
+  ShieldCheck,
+  ShoppingBag,
+  Workflow,
 } from 'lucide-react'
-import { apiPost } from '@/lib/api'
-import type { Agent, AgentId, AgentRun } from '@/lib/agents'
-import { agents } from '@/lib/agents'
+import type { BuiltinSubAgent } from '@/lib/agent-registry'
+import { listBuiltinSubAgents } from '@/lib/agent-registry'
 import './page.css'
 
-const agentIcons: Record<AgentId, LucideIcon> = {
-  'xhs-copywriter': Megaphone,
-  'meeting-notes': ClipboardList,
-  'resume-polish': BriefcaseBusiness,
-  'local-review': Store,
-  'mood-companion': HeartHandshake,
+type ScenarioCategory = {
+  id: string
+  name: string
+  description: string
+  examples: string[]
+  icon: LucideIcon
 }
 
-function formatDuration(durationMs: number) {
-  if (durationMs < 1000) return `${durationMs} ms`
-  return `${(durationMs / 1000).toFixed(1)} 秒`
+const builtinAgentIcons: Record<string, LucideIcon> = {
+  workflow: Workflow,
+  knowledge: BookOpen,
+  research: Globe2,
 }
+
+const scenarioCategories: ScenarioCategory[] = [
+  {
+    id: 'education',
+    name: '教育',
+    description: '覆盖教学设计、备课、题库、学习辅导和教务运营。',
+    examples: ['课程设计', '备课助教', '学习辅导'],
+    icon: GraduationCap,
+  },
+  {
+    id: 'ecommerce',
+    name: '电商',
+    description: '覆盖商品运营、内容营销、客服和经营分析。',
+    examples: ['商品运营', '营销内容', '售前客服'],
+    icon: ShoppingBag,
+  },
+  {
+    id: 'enterprise',
+    name: '企业办公',
+    description: '覆盖项目协作、会议、知识管理和行政事务。',
+    examples: ['项目协作', '会议管理', '企业知识'],
+    icon: BriefcaseBusiness,
+  },
+  {
+    id: 'marketing',
+    name: '市场营销',
+    description: '覆盖品牌策划、活动增长、内容创作和投放复盘。',
+    examples: ['品牌策划', '增长活动', '内容营销'],
+    icon: Megaphone,
+  },
+  {
+    id: 'customer-service',
+    name: '客户服务',
+    description: '覆盖智能接待、工单处理、客户成功和服务质检。',
+    examples: ['智能接待', '工单处理', '服务质检'],
+    icon: Headphones,
+  },
+  {
+    id: 'data-operations',
+    name: '数据与经营',
+    description: '覆盖数据分析、经营诊断、报告生成和决策支持。',
+    examples: ['数据分析', '经营诊断', '决策报告'],
+    icon: BarChart3,
+  },
+]
 
 export default function AgentsPage() {
   const [search, setSearch] = useState('')
-  const [selectedAgent, setSelectedAgent] = useState<Agent>(agents[0])
-  const [goal, setGoal] = useState(agents[0].example)
-  const [context, setContext] = useState('')
-  const [tone, setTone] = useState(agents[0].fields.toneOptions[0])
-  const [agentRuns, setAgentRuns] = useState<AgentRun[]>([])
-  const [agentError, setAgentError] = useState('')
-  const [isRunning, setIsRunning] = useState(false)
-  const runnerRef = useRef<HTMLElement>(null)
+  const [builtinAgents, setBuiltinAgents] = useState<BuiltinSubAgent[]>([])
+  const [builtinLoading, setBuiltinLoading] = useState(true)
+  const [builtinError, setBuiltinError] = useState('')
 
-  const filteredAgents = useMemo(() => {
-    const keyword = search.trim().toLowerCase()
-    if (!keyword) return agents
-    return agents.filter((agent) =>
-      [agent.name, agent.promise, agent.description, agent.audience, ...agent.tags]
+  useEffect(() => {
+    let cancelled = false
+    listBuiltinSubAgents()
+      .then((items) => {
+        if (!cancelled) setBuiltinAgents(items)
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBuiltinError(error instanceof Error ? error.message : '系统智能体加载失败')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBuiltinLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const keyword = search.trim().toLowerCase()
+  const filteredBuiltinAgents = useMemo(() => {
+    if (!keyword) return builtinAgents
+    return builtinAgents.filter((agent) =>
+      [agent.displayName, agent.description, agent.category, ...agent.toolNames]
         .some((value) => value.toLowerCase().includes(keyword)),
     )
-  }, [search])
+  }, [builtinAgents, keyword])
 
-  const latestRun = agentRuns.find((run) => run.agentId === selectedAgent.id)
-  const SelectedIcon = agentIcons[selectedAgent.id]
-
-  function selectAgent(agent: Agent) {
-    setSelectedAgent(agent)
-    setGoal(agent.example)
-    setContext('')
-    setTone(agent.fields.toneOptions[0])
-    setAgentError('')
-    requestAnimationFrame(() => runnerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-  }
-
-  async function runAgent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!goal.trim() || isRunning) return
-
-    setIsRunning(true)
-    setAgentError('')
-    try {
-      const data = await apiPost<{ run?: AgentRun; error?: string }>(
-        `/agents/${selectedAgent.id}/run`,
-        { input: { goal: goal.trim(), context: context.trim(), tone } },
-      )
-      if (!data.run) throw new Error(data.error || '运行失败')
-      setAgentRuns((current) => [data.run!, ...current].slice(0, 12))
-    } catch (error) {
-      setAgentError(error instanceof Error ? error.message : '运行失败，请稍后重试')
-    } finally {
-      setIsRunning(false)
-    }
-  }
+  const filteredScenarioCategories = useMemo(() => {
+    if (!keyword) return scenarioCategories
+    return scenarioCategories.filter((category) =>
+      [category.name, category.description, ...category.examples]
+        .some((value) => value.toLowerCase().includes(keyword)),
+    )
+  }, [keyword])
 
   return (
     <main className="agentsPage">
@@ -102,7 +139,7 @@ export default function AgentsPage() {
           <div className="agentsHeaderIcon"><Bot size={20} /></div>
           <div>
             <h1>智能体</h1>
-            <p>选择面向具体业务场景的智能助手，填写任务后即可运行</p>
+            <p>统一查看系统能力，以及后续按行业建设的场景智能体。</p>
           </div>
         </header>
 
@@ -112,128 +149,90 @@ export default function AgentsPage() {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="搜索智能体、使用场景或标签..."
+            placeholder="搜索系统智能体或行业场景..."
           />
         </label>
 
-        {filteredAgents.length ? (
-          <section className="agentsGrid" aria-label="智能体列表">
-            {filteredAgents.map((agent) => {
-              const AgentIcon = agentIcons[agent.id]
-              const isSelected = selectedAgent.id === agent.id
-              return (
-                <button
-                  className={`agentsCard${isSelected ? ' selected' : ''}`}
-                  key={agent.id}
-                  onClick={() => selectAgent(agent)}
-                  aria-pressed={isSelected}
-                  type="button"
-                >
-                  <span className="agentsCardTop">
-                    <span className="agentsCardIcon"><AgentIcon size={18} /></span>
-                    <span className={`agentsPriority priority${agent.priority.slice(1)}`}>{agent.priority}</span>
-                  </span>
-                  <strong>{agent.name}</strong>
-                  <span className="agentsCardPromise">{agent.promise}</span>
-                  <span className="agentsCardTags">
-                    {agent.tags.map((tag) => <span key={tag}>{tag}</span>)}
-                  </span>
-                  <span className="agentsCardFooter">
-                    <span>{agent.audience}</span>
-                    <span className="agentsCardAction">立即使用 <ArrowRight size={14} /></span>
-                  </span>
-                </button>
-              )
-            })}
-          </section>
-        ) : (
-          <section className="agentsEmpty">
-            <Search size={34} />
-            <strong>没有匹配的智能体</strong>
-            <p>换一个名称、场景或标签试试。</p>
-          </section>
-        )}
-
-        <section className="agentsRunner" ref={runnerRef}>
-          <div className="agentsRunnerHeader">
-            <div className="agentsRunnerIdentity">
-              <span className="agentsRunnerIcon"><SelectedIcon size={19} /></span>
-              <div>
-                <span>智能体工作台</span>
-                <h2>{selectedAgent.name}</h2>
-              </div>
+        <section className="builtinAgentsSection" aria-labelledby="builtin-agents-title">
+          <div className="agentsSectionHeading">
+            <div>
+              <span className="agentsSectionEyebrow"><ShieldCheck size={13} /> 系统能力</span>
+              <h2 id="builtin-agents-title">系统内置子智能体</h2>
+              <p>由千智维护，超级智能体会根据任务需要自动委派。</p>
             </div>
-            <p>{selectedAgent.description}</p>
+            <span className="agentsSectionCount">{builtinAgents.length} 个</span>
           </div>
 
-          <div className="agentsRunnerGrid">
-            <form className="agentsForm" onSubmit={runAgent}>
-              <label>
-                <span>{selectedAgent.fields.goalLabel}</span>
-                <textarea
-                  rows={4}
-                  value={goal}
-                  onChange={(event) => setGoal(event.target.value)}
-                  placeholder={selectedAgent.fields.goalPlaceholder}
-                />
-              </label>
-              <label>
-                <span>{selectedAgent.fields.contextLabel}</span>
-                <textarea
-                  rows={5}
-                  value={context}
-                  onChange={(event) => setContext(event.target.value)}
-                  placeholder={selectedAgent.fields.contextPlaceholder}
-                />
-              </label>
-              <fieldset>
-                <legend>输出风格</legend>
-                <div className="agentsToneOptions">
-                  {selectedAgent.fields.toneOptions.map((option) => (
-                    <button
-                      className={option === tone ? 'selected' : ''}
-                      key={option}
-                      onClick={() => setTone(option)}
-                      type="button"
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-              {agentError ? <div className="agentsError">{agentError}</div> : null}
-              <button className="agentsRunButton" disabled={!goal.trim() || isRunning} type="submit">
-                {isRunning ? <Loader2 className="agentsSpin" size={16} /> : <Play size={16} />}
-                {isRunning ? '正在运行...' : '运行智能体'}
-              </button>
-            </form>
+          {builtinLoading ? (
+            <div className="agentsState"><Loader2 className="agentsSpin" size={18} /> 正在加载系统智能体...</div>
+          ) : builtinError ? (
+            <div className="agentsState error">{builtinError}</div>
+          ) : filteredBuiltinAgents.length ? (
+            <div className="builtinAgentsGrid">
+              {filteredBuiltinAgents.map((agent) => {
+                const AgentIcon = builtinAgentIcons[agent.iconKey] ?? Bot
+                return (
+                  <article className="builtinAgentCard" id={`builtin-${agent.id}`} key={agent.id}>
+                    <div className="builtinAgentCardTop">
+                      <span className="builtinAgentIcon"><AgentIcon size={18} /></span>
+                      <span className="builtinAgentSource">系统内置</span>
+                    </div>
+                    <h3>{agent.displayName}</h3>
+                    <p>{agent.description}</p>
+                    <div className="builtinAgentMeta">
+                      <span>{agent.category}</span>
+                      <span>{agent.toolNames.length} 个工具</span>
+                      <span>最多 {agent.maxSteps} 步</span>
+                    </div>
+                    <div className="builtinAgentFooter">
+                      <span><CheckCircle2 size={13} /> 已加入超级智能体</span>
+                      <span>按需委派</span>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="agentsState">没有匹配的系统内置子智能体。</div>
+          )}
+        </section>
 
-            <section className="agentsResult" aria-live="polite">
-              <div className="agentsResultHeader">
-                <div>
-                  <span>运行结果</span>
-                  <h3>{latestRun ? '任务已完成' : '等待运行'}</h3>
-                </div>
-                {latestRun ? <CheckCircle2 size={20} /> : <Gauge size={20} />}
-              </div>
-
-              {latestRun ? (
-                <>
-                  <div className="agentsResultMeta">
-                    <span><Clock3 size={13} /> {formatDuration(latestRun.durationMs)}</span>
-                    <span>{latestRun.model}</span>
-                    <span>{latestRun.tokens} tokens</span>
-                  </div>
-                  <div className="agentsResultOutput">{latestRun.output}</div>
-                </>
-              ) : (
-                <div className="agentsResultEmpty">
-                  <Bot size={34} />
-                  <p>填写左侧任务并运行后，结果会显示在这里。</p>
-                </div>
-              )}
-            </section>
+        <section className="scenarioSection" aria-labelledby="scenario-title">
+          <div className="agentsSectionHeading">
+            <div>
+              <span className="agentsSectionEyebrow muted"><Building2 size={13} /> 场景目录</span>
+              <h2 id="scenario-title">场景智能体</h2>
+              <p>先建立一级行业入口；真实智能体发布后再进入对应场景，不展示模拟数据。</p>
+            </div>
+            <span className="agentsSectionCount">规划中</span>
           </div>
+
+          {filteredScenarioCategories.length ? (
+            <div className="scenarioGrid">
+              {filteredScenarioCategories.map((category) => {
+                const ScenarioIcon = category.icon
+                return (
+                  <article className="scenarioCard" key={category.id}>
+                    <div className="scenarioCardTop">
+                      <span className="scenarioIcon"><ScenarioIcon size={19} /></span>
+                      <span className="scenarioStatus">待建设</span>
+                    </div>
+                    <h3>{category.name}</h3>
+                    <p>{category.description}</p>
+                    <div className="scenarioExamples">
+                      {category.examples.map((example) => <span key={example}>{example}</span>)}
+                    </div>
+                    <footer>
+                      <span>0 个已发布智能体</span>
+                      <span>场景预留</span>
+                    </footer>
+                  </article>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="agentsState">没有匹配的行业场景。</div>
+          )}
         </section>
       </div>
     </main>

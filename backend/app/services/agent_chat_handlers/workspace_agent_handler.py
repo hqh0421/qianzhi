@@ -83,14 +83,15 @@ async def handle_workspace_agent_chat(
         create_new_on_missing_id=True,
     )
     started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
-    attachment_summary = summarize_attachments(request.attachments)
-    resource_summary = summarize_resource_refs(request.resource_refs)
+    is_approval_resume = bool(request.approval_id)
+    attachment_summary = [] if is_approval_resume else summarize_attachments(request.attachments)
+    resource_summary = [] if is_approval_resume else summarize_resource_refs(request.resource_refs)
     table_context = await _load_table_context(session, branch.workspace_id, resource_summary)
     if table_context:
         resource_summary = [*resource_summary, *table_context]
 
     parsed_attachments: list[dict[str, Any]] = []
-    if request.attachments:
+    if request.attachments and not is_approval_resume:
         await emit_progress(progress_callback, {"type": "tool_started", "tool": "parse_files"})
         parsed_attachments = await parse_agent_attachments(
             request.attachments,
@@ -110,47 +111,54 @@ async def handle_workspace_agent_chat(
             },
         )
 
-    await session_context.repository.add_message(
-        session_context.conversation,
-        role="user",
-        content=request.prompt,
-        metadata={
-            "source": "workspace_agent_chat",
-            "attachments": attachment_summary,
-            "resourceRefs": resource_summary,
-            "parsedFiles": [
-                {
-                    "id": item.get("id"),
-                    "name": item.get("name"),
-                    "chars": item.get("chars"),
-                    "error": item.get("error"),
-                    "truncated": item.get("truncated", False),
-                }
-                for item in parsed_attachments
-            ],
-        },
-    )
-    history_rows = await session_context.repository.list_messages(
-        session_context.conversation.id,
-        session_context.conversation.workspace_id,
-        limit=WORKSPACE_HISTORY_LIMIT + 1,
-    )
-    # 使用上下文压缩服务
-    from app.services.context_compression_service import compress_if_needed
-    history_messages = await compress_if_needed(
-        session,
-        session_context.conversation,
-        history_rows[:-1],
-        model_config,
-    )
-    history_messages = build_history_messages(history_messages)
-    system_prompt, prompt_meta = build_workspace_agent_system_prompt(branch.workspace_id)
-    user_message, context_meta = build_workspace_agent_user_message(
-        request.prompt,
-        attachment_summary,
-        resource_summary,
-        parsed_attachments,
-    )
+    if is_approval_resume:
+        history_messages = []
+        system_prompt = ""
+        user_message = ""
+        prompt_meta = {"approvalResume": True}
+        context_meta = {"approvalId": request.approval_id}
+    else:
+        await session_context.repository.add_message(
+            session_context.conversation,
+            role="user",
+            content=request.prompt,
+            metadata={
+                "source": "workspace_agent_chat",
+                "attachments": attachment_summary,
+                "resourceRefs": resource_summary,
+                "parsedFiles": [
+                    {
+                        "id": item.get("id"),
+                        "name": item.get("name"),
+                        "chars": item.get("chars"),
+                        "error": item.get("error"),
+                        "truncated": item.get("truncated", False),
+                    }
+                    for item in parsed_attachments
+                ],
+            },
+        )
+        history_rows = await session_context.repository.list_messages(
+            session_context.conversation.id,
+            session_context.conversation.workspace_id,
+            limit=WORKSPACE_HISTORY_LIMIT + 1,
+        )
+        # 使用上下文压缩服务
+        from app.services.context_compression_service import compress_if_needed
+        history_messages = await compress_if_needed(
+            session,
+            session_context.conversation,
+            history_rows[:-1],
+            model_config,
+        )
+        history_messages = build_history_messages(history_messages)
+        system_prompt, prompt_meta = build_workspace_agent_system_prompt(branch.workspace_id)
+        user_message, context_meta = build_workspace_agent_user_message(
+            request.prompt,
+            attachment_summary,
+            resource_summary,
+            parsed_attachments,
+        )
     runtime_response = await run_workspace_agent_runtime(
         workspace_id=branch.workspace_id,
         conversation_id=session_context.conversation.id,
@@ -164,6 +172,7 @@ async def handle_workspace_agent_chat(
         abort_signal=abort_signal,
         approval_mode=request.approval_mode,
         approved_tool_call_keys=request.approved_tool_call_keys,
+        approval_id=request.approval_id,
     )
     response_text = runtime_response.content or build_workspace_agent_mock_response(
         request.prompt,
@@ -173,6 +182,26 @@ async def handle_workspace_agent_chat(
     token_count = int((runtime_response.tokens or {}).get("total", 0))
     model_name = runtime_response.model
     citations = [citation.model_dump(by_alias=True) for citation in (runtime_response.citations or [])]
+    approval_requests = list(runtime_response.structured.get("approvalRequests") or [])
+    if is_approval_resume:
+        prior_messages = await session_context.repository.list_messages(
+            session_context.conversation.id,
+            session_context.conversation.workspace_id,
+            limit=WORKSPACE_HISTORY_LIMIT,
+        )
+        for prior in reversed(prior_messages):
+            prior_metadata = dict(prior.metadata_ or {})
+            prior_approvals = prior_metadata.get("approvalRequests")
+            if not isinstance(prior_approvals, list):
+                continue
+            if any(item.get("approvalId") == request.approval_id for item in prior_approvals if isinstance(item, dict)):
+                prior.metadata_ = {
+                    **prior_metadata,
+                    "approvalRequests": [],
+                    "approvalStatus": "approved",
+                }
+                session.add(prior)
+                break
     trace = log_agent_turn_end(
         branch,
         session_context.conversation.id,
@@ -189,6 +218,7 @@ async def handle_workspace_agent_chat(
             "toolCallCount": len(runtime_response.tool_calls or []),
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
+            "approvalRequests": approval_requests,
             "citations": citations,
         },
     )
@@ -217,16 +247,18 @@ async def handle_workspace_agent_chat(
             ],
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
+            "approvalRequests": approval_requests,
         },
     )
-    await auto_title_after_first_turn(
-        session,
-        session_context.conversation,
-        session_context.repository,
-        user_prompt=request.prompt,
-        assistant_response=response_text,
-        model_config=model_config,
-    )
+    if not is_approval_resume:
+        await auto_title_after_first_turn(
+            session,
+            session_context.conversation,
+            session_context.repository,
+            user_prompt=request.prompt,
+            assistant_response=response_text,
+            model_config=model_config,
+        )
 
     return AgentChatResponse(
         surface=branch.surface,
@@ -239,5 +271,6 @@ async def handle_workspace_agent_chat(
         citations=runtime_response.citations,
         workflowDiff={},
         workflow=None,
+        approvalRequests=approval_requests,
         errors=runtime_response.errors,
     )

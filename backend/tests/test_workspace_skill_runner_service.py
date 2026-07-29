@@ -58,6 +58,7 @@ def _skill() -> WorkspaceSkill:
             }
         },
         enabled=True,
+        trust_status="verified",  # 测试用的 skill 默认是 verified
     )
 
 
@@ -515,3 +516,88 @@ async def test_auto_install_is_rejected_for_non_builtin_skill(monkeypatch) -> No
     assert result.ok is False
     assert result.summary == "自动安装仅支持系统内置 skill-creator"
     run.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unverified_skill_is_rejected_by_trust_gate(monkeypatch) -> None:
+    monkeypatch.setattr("app.services.workspace_skill_runner_service.settings.skill_runner_enabled", True)
+
+    # unverified skill
+    skill = _skill()
+    skill.trust_status = "unverified"
+
+    service = WorkspaceSkillRunnerService()
+
+    with pytest.raises(Exception, match="未经验证"):
+        await service.run(skill, {})
+
+
+@pytest.mark.asyncio
+async def test_verified_skill_passes_trust_gate(monkeypatch) -> None:
+    monkeypatch.setattr("app.services.workspace_skill_runner_service.settings.skill_runner_enabled", True)
+
+    artifact = "报告完成".encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = __import__("json").loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "runId": payload["runId"],
+                "status": "succeeded",
+                "exitCode": 0,
+                "durationMs": 12,
+                "stdout": "done",
+                "stderr": "",
+                "artifacts": [],
+                "error": "",
+            },
+        )
+
+    package_storage = AsyncMock()
+    package_storage.download_package.return_value = b"package"
+    file_service = _FakeFileService()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://runner") as client:
+        service = WorkspaceSkillRunnerService(
+            package_storage=package_storage,
+            file_service=file_service,
+            client=client,
+        )
+        monkeypatch.setattr(
+            "app.services.workspace_skill_runner_service.settings.skill_runner_endpoint",
+            "http://runner",
+        )
+        skill = _skill()
+        skill.trust_status = "verified"
+        result = await service.run(skill, {"title": "报告"})
+
+    assert result["status"] == "succeeded"
+
+
+def test_build_run_tool_only_includes_verified_skills() -> None:
+    # 混合 verified 和 unverified 的 skills
+    verified_skill = _skill()
+    verified_skill.trust_status = "verified"
+    
+    unverified_skill = _skill()
+    unverified_skill.id = "skill-2"
+    unverified_skill.name = "unverified-skill"
+    unverified_skill.trust_status = "unverified"
+
+    tool = WorkspaceSkillService(AsyncMock()).build_run_tool("workspace-1", [verified_skill, unverified_skill])
+    
+    # 应该只包含 verified skill
+    assert tool is not None
+    # 验证 skill_names 里只包含 verified 的 skill
+    assert tool.params["skillNames"] == ["report-generator"]
+
+
+def test_get_skill_execution_config_still_works_for_unverified() -> None:
+    # 确认配置解析不依赖信任状态（信任检查是在 run() 里做的）
+    skill = _skill()
+    skill.trust_status = "unverified"
+
+    config = get_skill_execution_config(skill)
+    assert config is not None
+    assert config["runtime"] == "python"
+

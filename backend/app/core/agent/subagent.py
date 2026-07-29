@@ -31,7 +31,7 @@ from app.core.agent.subagent_tooling import (
     load_subagent_tool_detail,
     search_subagent_tools,
 )
-from app.core.agent.tool_safety import approval_key, approval_required_result, requires_confirmation
+from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
 from app.core.nodes import create_default_node_registry
@@ -42,6 +42,7 @@ from app.schemas.model import BaseSchema
 from app.services import workflow_service
 
 logger = get_logger("agent.subagent")
+WORKFLOW_FINAL_VALIDATION_ERROR_PREFIX = "workflow_final_validation:"
 
 _NON_FATAL_REACT_TOOLS = {
     "get_block_type_metadata",
@@ -87,6 +88,9 @@ class SubAgentResult:
     errors: list[str] = field(default_factory=list)
     needs_continuation: bool = False  # 步数耗尽但任务未完成，建议主智能体续传
     execution_report: dict[str, Any] = field(default_factory=dict)  # 结构化执行报告
+    approval_required: bool = False
+    approval_requests: list[dict[str, Any]] = field(default_factory=list)
+    resume_snapshot: dict[str, Any] | None = None
 
 
 # ── 子智能体注册中心 ──────────────────────────────────────────────
@@ -160,6 +164,8 @@ async def run_subagent(
     initial_block_id_mapping: dict[str, str] | None = None,
     approved_tool_call_keys: set[str] | None = None,
     approval_mode: str = "risk_only",
+    resume_snapshot: dict[str, Any] | None = None,
+    preapproved_tool_names: set[str] | None = None,
 ) -> SubAgentResult:
     """运行子智能体：独立 LLM 调用循环 + 工具执行。
 
@@ -202,20 +208,42 @@ async def run_subagent(
     total_tokens = {"prompt": 0, "completion": 0, "total": 0}
     tool_budget_reservations: dict[str, int] = {}
     approved_keys = approved_tool_call_keys or set()
+    trusted_tool_names = frozenset(preapproved_tool_names or ())
     last_content = ""
     model_finished_naturally = False  # True = 模型主动结束（无工具调用）
+    start_step = 0
+    replay_tool_calls: list[dict[str, Any]] | None = None
+    replay_content = ""
+    if resume_snapshot:
+        messages = list(resume_snapshot.get("messages") or messages)
+        all_tool_calls = list(resume_snapshot.get("allToolCalls") or [])
+        total_tokens.update(resume_snapshot.get("tokens") or {})
+        tool_budget_reservations.update(resume_snapshot.get("toolBudgetReservations") or {})
+        current_workflow_preview = resume_snapshot.get("workflowPreview", current_workflow_preview)
+        current_block_id_mapping.update(resume_snapshot.get("blockIdMapping") or {})
+        start_step = max(0, int(resume_snapshot.get("step") or 0))
+        replay_tool_calls = list(resume_snapshot.get("pendingToolCalls") or [])
+        replay_content = str(resume_snapshot.get("content") or "")
 
-    for step in range(effective_max_steps):
+    for step in range(start_step, effective_max_steps):
         if abort_signal and abort_signal.is_aborted:
             logger.info("Sub-agent aborted by signal: spanId=%s", span_id)
             all_errors.append(f"任务已取消: {abort_signal.reason}")
             break
 
         step_start = time.time()
+        replaying_approved_calls = replay_tool_calls is not None
+        if replaying_approved_calls:
+            content = replay_content
+            tokens = {"prompt": 0, "completion": 0, "total": 0}
+            api_tool_calls = replay_tool_calls
+            finish_reason = "tool_calls"
+            replay_tool_calls = None
         try:
-            content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
-                messages, model_name, model_config, sub_tools
-            )
+            if not replaying_approved_calls:
+                content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
+                    messages, model_name, model_config, sub_tools
+                )
         except Exception as exc:
             error_message = f"子智能体模型调用失败：{str(exc)[:500]}"
             logger.warning(
@@ -256,17 +284,18 @@ async def run_subagent(
             step_duration_ms,
             finish_reason or "",
         )
-        await _emit_progress(progress_callback, {
-            "type": "subagent_model_step",
-            "spanId": span_id,
-            "name": definition.name,
-            "step": step + 1,
-            "maxSteps": effective_max_steps,
-            "toolCalls": [tc.get("name") for tc in (api_tool_calls or [])],
-            "tokens": tokens,
-            "finishReason": finish_reason,
-            "durationMs": step_duration_ms,
-        })
+        if not replaying_approved_calls:
+            await _emit_progress(progress_callback, {
+                "type": "subagent_model_step",
+                "spanId": span_id,
+                "name": definition.name,
+                "step": step + 1,
+                "maxSteps": effective_max_steps,
+                "toolCalls": [tc.get("name") for tc in (api_tool_calls or [])],
+                "tokens": tokens,
+                "finishReason": finish_reason,
+                "durationMs": step_duration_ms,
+            })
 
         if api_tool_calls:
             assistant_msg: dict[str, Any] = {"role": "assistant", "content": content or ""}
@@ -281,7 +310,59 @@ async def run_subagent(
                 }
                 for tc in api_tool_calls
             ]
-            messages.append(assistant_msg)
+            if not replaying_approved_calls:
+                messages.append(assistant_msg)
+
+            for tc in api_tool_calls:
+                arguments = tc["arguments"]
+                if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
+                    arguments["workflowId"] = workflow_id
+                if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                    arguments["workspaceId"] = workspace_id
+                if dry_run and tc["name"] == "edit_workflow":
+                    arguments["dryRun"] = True
+
+            approval_requests = []
+            for tc in api_tool_calls:
+                pending_key = approval_key(tc["name"], tc["arguments"])
+                if (
+                    requires_confirmation(
+                        tc["name"],
+                        tc["arguments"],
+                        dry_run=dry_run,
+                        approval_mode=approval_mode,
+                    )
+                    and tc["name"] not in trusted_tool_names
+                    and pending_key not in approved_keys
+                ):
+                    approval_requests.append(
+                        {
+                            "tool": tc["name"],
+                            "arguments": tc["arguments"],
+                            "approvalKey": pending_key,
+                            "subagentName": definition.name,
+                        }
+                    )
+            if approval_requests:
+                return SubAgentResult(
+                    ok=True,
+                    content="子智能体等待用户批准后继续执行。",
+                    tool_calls=all_tool_calls,
+                    tokens=total_tokens,
+                    approval_required=True,
+                    approval_requests=approval_requests,
+                    resume_snapshot={
+                        "messages": messages,
+                        "allToolCalls": all_tool_calls,
+                        "tokens": total_tokens,
+                        "toolBudgetReservations": tool_budget_reservations,
+                        "step": step,
+                        "pendingToolCalls": api_tool_calls,
+                        "content": content,
+                        "workflowPreview": current_workflow_preview,
+                        "blockIdMapping": current_block_id_mapping,
+                    },
+                )
 
             # Abort 检查：工具执行前检测取消信号
             if abort_signal and abort_signal.is_aborted:
@@ -305,27 +386,6 @@ async def run_subagent(
                 # 都必须被强制覆盖，防止生成预览的同时提前修改数据库。
                 if dry_run and tool_name == "edit_workflow":
                     arguments["dryRun"] = True
-
-                pending_approval_key = approval_key(tool_name, arguments)
-                if (
-                    requires_confirmation(
-                        tool_name,
-                        arguments,
-                        dry_run=dry_run,
-                        approval_mode=approval_mode,
-                    )
-                    and pending_approval_key not in approved_keys
-                ):
-                    result = approval_required_result(tool_name, arguments)
-                    await _emit_progress(progress_callback, {
-                        "type": "subagent_tool_approval_required",
-                        "spanId": span_id,
-                        "name": definition.name,
-                        "tool": tool_name,
-                        "arguments": arguments,
-                        "approvalKey": pending_approval_key,
-                    })
-                    return result, result.to_dict(), 0, tool_name, arguments
 
                 tool_limit = SUBAGENT_TOOL_CALL_LIMITS.get(tool_name)
                 if tool_limit is not None:
@@ -549,8 +609,16 @@ async def run_subagent(
         )
         if validation_result:
             execution_report["dagValidation"] = validation_result
-            if not validation_result.get("ok"):
-                execution_report["dagIssues"] = validation_result.get("issues", [])
+            if not validation_result.get("ok") and validation_result.get("checked", True):
+                structural_issues = validation_result.get("issues", []) or ["工作流最终结构校验未通过"]
+                execution_report["dagIssues"] = structural_issues
+                execution_report["ok"] = False
+                for issue in structural_issues:
+                    tagged_issue = f"{WORKFLOW_FINAL_VALIDATION_ERROR_PREFIX}{issue}"
+                    if tagged_issue not in all_errors:
+                        all_errors.append(tagged_issue)
+                execution_report["errors"] = all_errors
+                ok = False
 
     # ── 构建续传提示（基于结构化报告）───────────────────────────
     content = last_content or ""
@@ -754,7 +822,12 @@ async def _auto_validate_workflow(
                 session, workflow_id, tenant_id=workspace_id
             )
         if not workflow:
-            return {"ok": False, "issues": ["无法读取待校验的工作流快照"], "lint": {}}
+            return {
+                "ok": False,
+                "checked": False,
+                "issues": ["无法读取待校验的工作流快照"],
+                "lint": {},
+            }
 
         issues: list[str] = []
         try:
@@ -767,22 +840,47 @@ async def _auto_validate_workflow(
 
         lint = lint_workflow(workflow)
         if lint.get("hasIssues"):
-            for key in ("orphanBlocks", "deadEndBlocks", "danglingEdges", "invalidReferences"):
+            for key in (
+                "orphanBlocks",
+                "deadEndBlocks",
+                "danglingEdges",
+                "invalidReferences",
+                "redundantEdges",
+            ):
                 items = lint.get(key, [])
                 if items:
                     names = ", ".join(
-                        (b.get("blockName") or b.get("blockId") if isinstance(b, dict) else str(b))
+                        str(
+                            b.get("blockName")
+                            or b.get("blockId")
+                            or b.get("edgeId")
+                            or (
+                                f'{b.get("source")}[{b.get("sourceHandle") or "-"}]'
+                                f'→{b.get("target")}[{b.get("targetHandle") or "-"}]'
+                                if b.get("source") or b.get("target")
+                                else b.get("reference")
+                            )
+                            or b
+                        )
+                        if isinstance(b, dict)
+                        else str(b)
                         for b in items
                     )
                     issues.append(f"lint.{key}: {names}")
         return {
             "ok": not issues and not lint.get("hasIssues"),
+            "checked": True,
             "issues": issues,
             "lint": lint,
         }
     except Exception as exc:
         logger.warning("Auto-validate failed: %s", exc)
-        return {"ok": False, "issues": [f"自动校验失败: {exc}"], "lint": {}}
+        return {
+            "ok": False,
+            "checked": False,
+            "issues": [f"自动校验失败: {exc}"],
+            "lint": {},
+        }
 
 
 def _latest_workflow_preview(tool_calls: list[dict[str, Any]]) -> dict[str, Any] | None:

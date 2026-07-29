@@ -8,6 +8,7 @@ import {
   Mic,
   Paperclip,
   Plus,
+  ShieldCheck,
   Slash,
   Sparkles,
   X,
@@ -183,18 +184,6 @@ export function CopilotPanel({
           </div>
         ) : null}
 
-        {workflow && onManualReviewRequiredChange ? (
-          <label className="copilotReviewToggle">
-            <input
-              type="checkbox"
-              checked={manualReviewRequired}
-              disabled={generating || isApplyingWorkflowPreview}
-              onChange={(event) => onManualReviewRequiredChange(event.target.checked)}
-            />
-            <span>编辑需确认</span>
-          </label>
-        ) : null}
-
         {pendingWorkflowPreview ? (
           <div className="copilotPreviewCard">
             <div className="copilotPreviewHeader">
@@ -315,6 +304,24 @@ export function CopilotPanel({
             <button type="button" disabled={generating} title="快捷命令">
               <Slash size={17} />
             </button>
+            {workflow && onManualReviewRequiredChange ? (
+              <>
+                <span className="chatToolbarDivider" aria-hidden="true" />
+                <label
+                  className={`copilotReviewToggle copilotReviewToggleToolbar ${manualReviewRequired ? 'active' : ''}`}
+                  title={manualReviewRequired ? '工作流编辑将在确认后应用' : '工作流编辑将直接应用'}
+                >
+                  <input
+                    type="checkbox"
+                    checked={manualReviewRequired}
+                    disabled={generating || isApplyingWorkflowPreview}
+                    onChange={(event) => onManualReviewRequiredChange(event.target.checked)}
+                  />
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  <span>{manualReviewRequired ? '编辑需确认' : '编辑直接应用'}</span>
+                </label>
+              </>
+            ) : null}
           </div>
           <div className="chatToolbarRight">
             <button type="button" disabled={generating} title="语音">

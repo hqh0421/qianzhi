@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   BarChart3,
-  Bot,
   ChevronDown,
   ChevronUp,
   Download,
@@ -14,10 +13,9 @@ import {
   Workflow,
   X,
 } from 'lucide-react'
-import type { AgentRun } from '@/lib/agents'
 import { fetchAllWorkflowRuns, fetchWorkflowRunDetail, type WorkflowRun } from '@/lib/workflows'
-import { AgentOverview, WorkflowOverview } from '@/components/workspace/logs/overview-panels'
-import { AgentRunList, WorkflowRunList } from '@/components/workspace/logs/run-list'
+import { WorkflowOverview } from '@/components/workspace/logs/overview-panels'
+import { WorkflowRunList } from '@/components/workspace/logs/run-list'
 import { WorkflowTraceView } from '@/components/workspace/logs/trace-view'
 import { formatDuration } from '@/components/workspace/logs/utils'
 
@@ -65,34 +63,11 @@ function downloadWorkflowRuns(runs: WorkflowRun[]) {
   URL.revokeObjectURL(url)
 }
 
-function downloadAgentRuns(runs: AgentRun[]) {
-  const header = ['运行 ID', '智能体', '状态', '模型', 'Tokens', '成本(分)', '耗时(ms)', '运行时间']
-  const rows = runs.map(run => [
-    run.id,
-    run.agentName,
-    run.status,
-    run.model,
-    run.tokens,
-    run.costCents,
-    run.durationMs,
-    run.createdAt,
-  ])
-  const csv = [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n')
-  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `智能体运行日志-${new Date().toISOString().slice(0, 10)}.csv`
-  anchor.click()
-  URL.revokeObjectURL(url)
-}
-
-export function LogsModule({ workflowRun, workflowRuns, agentRuns }: { workflowRun: WorkflowRun | null; workflowRuns: WorkflowRun[]; agentRuns: AgentRun[] }) {
+export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: WorkflowRun | null; workflowRuns: WorkflowRun[] }) {
   const fallbackRuns = workflowRuns.length ? workflowRuns : workflowRun ? [workflowRun] : []
   const [viewMode, setViewMode] = useState<'logs' | 'dashboard'>('logs')
-  const [activeTab, setActiveTab] = useState<'workflow' | 'agent'>('workflow')
   const [runs, setRuns] = useState<WorkflowRun[]>(fallbackRuns)
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
-  const [selectedAgentRunId, setSelectedAgentRunId] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<'overview' | 'trace'>('overview')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -166,51 +141,27 @@ export function LogsModule({ workflowRun, workflowRuns, agentRuns }: { workflowR
   )
   const activeRun = selectedRunId ? filteredRuns.find((run) => run.id === selectedRunId) || null : null
   const traceSpans = activeRun?.traceSpans?.length ? activeRun.traceSpans : buildStepTraceSpans(activeRun)
-  const filteredAgentRuns = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    const filtered = agentRuns.filter(run => {
-      const matchesSearch = !term || [run.agentName, run.model, run.status, run.id]
-        .some(value => String(value || '').toLowerCase().includes(term))
-      return matchesSearch && (statusFilter === 'all' || run.status === statusFilter)
-    })
-    const direction = order === 'asc' ? 1 : -1
-    return [...filtered].sort((left, right) => {
-      if (sort === 'duration_ms') return ((left.durationMs || 0) - (right.durationMs || 0)) * direction
-      if (sort === 'tokens') return ((left.tokens || 0) - (right.tokens || 0)) * direction
-      if (sort === 'workflow_name') return left.agentName.localeCompare(right.agentName, 'zh-CN') * direction
-      if (sort === 'status') return left.status.localeCompare(right.status) * direction
-      return (new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()) * direction
-    })
-  }, [agentRuns, order, search, sort, statusFilter])
-  const activeAgentRun = selectedAgentRunId ? filteredAgentRuns.find((run) => run.id === selectedAgentRunId) || null : null
   const selectedRunIndex = activeRun ? filteredRuns.findIndex(run => run.id === activeRun.id) : -1
-  const selectedAgentRunIndex = activeAgentRun ? filteredAgentRuns.findIndex(run => run.id === activeAgentRun.id) : -1
 
   const dashboard = useMemo(() => {
-    const sourceRuns = activeTab === 'workflow' ? runs : filteredAgentRuns
-    const succeeded = sourceRuns.filter(run => run.status === 'succeeded').length
-    const failed = sourceRuns.filter(run => run.status === 'failed').length
-    const running = sourceRuns.filter(run => run.status === 'running' || run.status === 'pending').length
-    const totalDuration = sourceRuns.reduce((sum, run) => sum + (run.durationMs || 0), 0)
-    const totalTokens = sourceRuns.reduce((sum, run) => sum + (run.tokens || 0), 0)
+    const succeeded = runs.filter(run => run.status === 'succeeded').length
+    const failed = runs.filter(run => run.status === 'failed').length
+    const running = runs.filter(run => run.status === 'running' || run.status === 'pending').length
+    const totalDuration = runs.reduce((sum, run) => sum + (run.durationMs || 0), 0)
+    const totalTokens = runs.reduce((sum, run) => sum + (run.tokens || 0), 0)
     return {
       succeeded,
       failed,
       running,
-      total: sourceRuns.length,
+      total: runs.length,
       totalTokens,
-      averageDuration: sourceRuns.length ? totalDuration / sourceRuns.length : 0,
+      averageDuration: runs.length ? totalDuration / runs.length : 0,
     }
-  }, [activeTab, filteredAgentRuns, runs])
+  }, [runs])
 
   function navigateWorkflowRun(delta: number) {
     const next = filteredRuns[selectedRunIndex + delta]
     if (next) void selectWorkflowRun(next)
-  }
-
-  function navigateAgentRun(delta: number) {
-    const next = filteredAgentRuns[selectedAgentRunIndex + delta]
-    if (next) setSelectedAgentRunId(next.id)
   }
 
   return (
@@ -222,8 +173,8 @@ export function LogsModule({ workflowRun, workflowRuns, agentRuns }: { workflowR
         </div>
         <div className="logsPageActions">
           <button
-            disabled={activeTab === 'workflow' ? !filteredRuns.length : !filteredAgentRuns.length}
-            onClick={() => activeTab === 'workflow' ? downloadWorkflowRuns(filteredRuns) : downloadAgentRuns(filteredAgentRuns)}
+            disabled={!filteredRuns.length}
+            onClick={() => downloadWorkflowRuns(filteredRuns)}
             type="button"
           >
             <Download size={15} /> 导出
@@ -244,10 +195,7 @@ export function LogsModule({ workflowRun, workflowRuns, agentRuns }: { workflowR
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索日志、状态、模型..." />
           </label>
           <div className="logsToolbarEnd">
-            <div className="logsTabs">
-              <button type="button" className={activeTab === 'workflow' ? 'active' : ''} onClick={() => { setActiveTab('workflow'); setSelectedAgentRunId(null) }}><Workflow size={14} />工作流</button>
-              <button type="button" className={activeTab === 'agent' ? 'active' : ''} onClick={() => { setActiveTab('agent'); setSelectedRunId(null) }}><Bot size={14} />智能体</button>
-            </div>
+            <span className="logsScopeLabel"><Workflow size={14} /> 工作流运行</span>
             <div className="logsFilters">
               <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="运行状态筛选">
                 <option value="all">全部状态</option>
@@ -292,7 +240,7 @@ export function LogsModule({ workflowRun, workflowRuns, agentRuns }: { workflowR
               ))}
             </div>
           </section>
-        ) : activeTab === 'workflow' ? (
+        ) : (
           <div className={`logsWorkbench ${activeRun ? 'detailOpen' : ''}`}>
             <WorkflowRunList runs={filteredRuns} activeRunId={activeRun?.id || null} onSelect={selectWorkflowRun} loading={loading} />
 
@@ -319,27 +267,6 @@ export function LogsModule({ workflowRun, workflowRuns, agentRuns }: { workflowR
                     <WorkflowTraceView traceSpans={traceSpans} runStatus={activeRun.status} runDurationMs={activeRun.durationMs} />
                   )}
                 </div>
-              </aside>
-            ) : null}
-          </div>
-        ) : (
-          <div className={`logsAgentGrid ${activeAgentRun ? 'detailOpen' : ''}`}>
-            <AgentRunList
-              runs={filteredAgentRuns}
-              activeRunId={activeAgentRun?.id || null}
-              onSelect={(run) => setSelectedAgentRunId(current => current === run.id ? null : run.id)}
-            />
-            {activeAgentRun ? (
-              <aside className="logsDetailPane">
-                <div className="logsDrawerHeader">
-                  <strong>智能体运行详情</strong>
-                  <div>
-                    <button disabled={selectedAgentRunIndex <= 0} onClick={() => navigateAgentRun(-1)} title="上一条" type="button"><ChevronUp size={16} /></button>
-                    <button disabled={selectedAgentRunIndex < 0 || selectedAgentRunIndex >= filteredAgentRuns.length - 1} onClick={() => navigateAgentRun(1)} title="下一条" type="button"><ChevronDown size={16} /></button>
-                    <button onClick={() => setSelectedAgentRunId(null)} title="关闭详情" type="button"><X size={16} /></button>
-                  </div>
-                </div>
-                <div className="logsDetailBody"><AgentOverview run={activeAgentRun} /></div>
               </aside>
             ) : null}
           </div>

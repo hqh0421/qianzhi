@@ -1,0 +1,91 @@
+import asyncio
+from types import SimpleNamespace
+
+from app.schemas.agent_chat import AgentChatRequest
+from app.schemas.agent_runtime import AgentRuntimeRunResponse
+from app.services.agent_branch_resolver import AgentBranch
+from app.services.agent_chat_handlers.workspace_agent_handler import handle_workspace_agent_chat
+
+
+def test_waiting_approval_requests_are_persisted_with_assistant_message(monkeypatch):
+    added_messages: list[dict] = []
+
+    class _Repository:
+        async def add_message(self, _conversation, **kwargs):
+            added_messages.append(kwargs)
+            return SimpleNamespace()
+
+        async def list_messages(self, *_args, **_kwargs):
+            return []
+
+    conversation = SimpleNamespace(id="conversation-1", workspace_id="workspace-1")
+    session_context = SimpleNamespace(conversation=conversation, repository=_Repository())
+    approval_request = {
+        "tool": "workflow",
+        "arguments": {"task": "列出工作流"},
+        "approvalKey": "approval-key-1",
+        "approvalId": "approval-state-1",
+        "approvalKeys": ["approval-key-1"],
+    }
+
+    async def resolve_session(*_args, **_kwargs):
+        return session_context
+
+    async def run_runtime(**_kwargs):
+        return AgentRuntimeRunResponse(
+            content="操作已暂停，等待你批准后继续执行。",
+            status="waiting_approval",
+            model="mock-agent",
+            tokens={"prompt": 1, "completion": 1, "total": 2},
+            structured={
+                "approvalId": "approval-state-1",
+                "approvalRequests": [approval_request],
+            },
+        )
+
+    async def compress_history(*_args, **_kwargs):
+        return []
+
+    async def skip_title(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.resolve_agent_session",
+        resolve_session,
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime",
+        run_runtime,
+    )
+    monkeypatch.setattr(
+        "app.services.context_compression_service.compress_if_needed",
+        compress_history,
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.auto_title_after_first_turn",
+        skip_title,
+    )
+
+    response = asyncio.run(
+        handle_workspace_agent_chat(
+            SimpleNamespace(),
+            AgentBranch(
+                surface="workspace_agent",
+                scope_type="workspace",
+                scope_id="workspace-1",
+                workflow_id=None,
+                workspace_id="workspace-1",
+            ),
+            AgentChatRequest(
+                surface="workspace_agent",
+                prompt="列出当前工作区的工作流",
+                workspaceId="workspace-1",
+                approvalMode="ask_every_time",
+            ),
+        )
+    )
+
+    assert response.status == "waiting_approval"
+    assert response.approval_requests == [approval_request]
+    assert added_messages[-1]["role"] == "assistant"
+    assert added_messages[-1]["metadata"]["approvalRequests"] == [approval_request]
