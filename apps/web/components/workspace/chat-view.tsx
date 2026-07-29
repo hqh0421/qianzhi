@@ -177,7 +177,6 @@ export function ChatView({
       {/* ── 消息列表（有消息时显示）── */}
       {hasMessages && (
         <div className="chatMessages">
-<<<<<<< Updated upstream
           {orderedMessages.map((msg, index) => (
             <BasicMessageBubble
               key={msg.id}

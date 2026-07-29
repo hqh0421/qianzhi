@@ -3,6 +3,7 @@
 #   - Build custom web/backend images
 #   - Pull third-party dependency images used by compose
 #   - Export all images + compose/config files into one downloadable bundle
+#   - Push images to remote registry
 #
 # Usage:
 #   .\scripts\build.ps1
@@ -10,23 +11,40 @@
 #   .\scripts\build.ps1 -Save
 #   .\scripts\build.ps1 -Version 1.0 -Save
 #   .\scripts\build.ps1 -NoCache
+#   .\scripts\build.ps1 -Push
+#   .\scripts\build.ps1 -Version 1.0 -Push
 
 param(
     [string]$Version = "",
     [switch]$Save,
-    [switch]$NoCache
+    [switch]$NoCache,
+    [switch]$Push
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $tag = if ($Version) { $Version } else { "latest" }
 
+# 镜像仓库配置
+$registry = "crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com"
+$namespace = "qianzhi0127"
+$registryPrefix = "$registry/$namespace"
+
+# 本地镜像名称
 $backendImageLatest = "qianzhi-backend:v1"
 $webImageLatest = "qianzhi-web:v1"
 $skillRunnerImageLatest = "qianzhi-skill-runner:v1"
 $backendImageVersion = "qianzhi-backend:$tag"
 $webImageVersion = "qianzhi-web:$tag"
 $skillRunnerImageVersion = "qianzhi-skill-runner:$tag"
+
+# 远程镜像名称
+$backendRemoteLatest = "$registryPrefix/qianzhi-backend:v1"
+$webRemoteLatest = "$registryPrefix/qianzhi-web:v1"
+$skillRunnerRemoteLatest = "$registryPrefix/qianzhi-skill-runner:v1"
+$backendRemoteVersion = "$registryPrefix/qianzhi-backend:$tag"
+$webRemoteVersion = "$registryPrefix/qianzhi-web:$tag"
+$skillRunnerRemoteVersion = "$registryPrefix/qianzhi-skill-runner:$tag"
 
 $thirdPartyImages = @(
     "nginx:alpine",
@@ -75,7 +93,20 @@ Write-Host "  Qianzhi Stack Bundle Builder"
 Write-Host "========================================"
 Write-Host ""
 
-Write-Host "[1/5] Building backend image ..."
+Write-Host "[1/6] Building backend image ..."
+# 检查并删除本地旧版本
+docker image inspect $backendImageLatest *> $null
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "  Found existing $backendImageLatest, removing ..." -ForegroundColor Yellow
+    docker rmi -f $backendImageLatest
+}
+if ($Version) {
+    docker image inspect $backendImageVersion *> $null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "  Found existing $backendImageVersion, removing ..." -ForegroundColor Yellow
+        docker rmi -f $backendImageVersion
+    }
+}
 $backendArgs = @("build", "-f", "$root\backend\Dockerfile", "-t", $backendImageLatest)
 if ($NoCache) {
     $backendArgs += "--no-cache"
@@ -86,7 +117,20 @@ Invoke-Docker -CommandArgs $backendArgs -ErrorMessage "Backend image build faile
 Write-Host "  Built: $backendImageLatest" -ForegroundColor Green
 
 Write-Host ""
-Write-Host "[2/5] Building Skill Runner image ..."
+Write-Host "[2/6] Building Skill Runner image ..."
+# 检查并删除本地旧版本
+docker image inspect $skillRunnerImageLatest *> $null
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "  Found existing $skillRunnerImageLatest, removing ..." -ForegroundColor Yellow
+    docker rmi -f $skillRunnerImageLatest
+}
+if ($Version) {
+    docker image inspect $skillRunnerImageVersion *> $null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "  Found existing $skillRunnerImageVersion, removing ..." -ForegroundColor Yellow
+        docker rmi -f $skillRunnerImageVersion
+    }
+}
 $skillRunnerRoot = "$root\backend\runtimes\skill_runner"
 $skillRunnerArgs = @("build", "-f", "$skillRunnerRoot\Dockerfile", "-t", $skillRunnerImageLatest)
 if ($NoCache) {
@@ -98,7 +142,20 @@ Invoke-Docker -CommandArgs $skillRunnerArgs -ErrorMessage "Skill Runner image bu
 Write-Host "  Built: $skillRunnerImageLatest" -ForegroundColor Green
 
 Write-Host ""
-Write-Host "[3/5] Building web image ..."
+Write-Host "[3/6] Building web image ..."
+# 检查并删除本地旧版本
+docker image inspect $webImageLatest *> $null
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "  Found existing $webImageLatest, removing ..." -ForegroundColor Yellow
+    docker rmi -f $webImageLatest
+}
+if ($Version) {
+    docker image inspect $webImageVersion *> $null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "  Found existing $webImageVersion, removing ..." -ForegroundColor Yellow
+        docker rmi -f $webImageVersion
+    }
+}
 $webArgs = @("build", "-f", "$root\apps\web\Dockerfile", "-t", $webImageLatest)
 if ($NoCache) {
     $webArgs += "--no-cache"
@@ -109,7 +166,7 @@ Invoke-Docker -CommandArgs $webArgs -ErrorMessage "Web image build failed!"
 Write-Host "  Built: $webImageLatest" -ForegroundColor Green
 
 Write-Host ""
-Write-Host "[4/5] Pulling third-party images ..."
+Write-Host "[4/6] Pulling third-party images ..."
 foreach ($image in $thirdPartyImages) {
     docker image inspect $image *> $null
     if ($LASTEXITCODE -eq 0) {
@@ -139,7 +196,7 @@ if ($Version) {
 
 if (-not $Save) {
     Write-Host ""
-    Write-Host "[5/5] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
+    Write-Host "[5/6] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
 } else {
     $distDir = Join-Path $root "dist"
     $bundleDir = Join-Path $distDir "qianzhi-stack-$tag"
@@ -159,7 +216,7 @@ if (-not $Save) {
     New-Item -ItemType Directory -Path $bundleDir | Out-Null
 
     Write-Host ""
-    Write-Host "[5/5] Exporting stack bundle ..."
+    Write-Host "[5/6] Exporting stack bundle ..."
     $saveArgs = @("save", "-o", $imagesTar) + $bundleImages
     Invoke-Docker -CommandArgs $saveArgs -ErrorMessage "Image bundle export failed!"
 
@@ -202,6 +259,62 @@ Included third-party images:
     $zipSize = [math]::Round((Get-Item $zipFile).Length / 1MB, 1)
     Write-Host "  images.tar ($tarSize MB)" -ForegroundColor Green
     Write-Host "  $zipFile ($zipSize MB)" -ForegroundColor Green
+}
+
+if (-not $Push) {
+    Write-Host ""
+    Write-Host "[6/6] Skipping push to registry (use -Push to push images)" -ForegroundColor DarkGray
+} else {
+    Write-Host ""
+    Write-Host "[6/6] Pushing images to registry ..."
+    Write-Host "  Registry: $registry" -ForegroundColor DarkGray
+    Write-Host "  Namespace: $namespace" -ForegroundColor DarkGray
+    Write-Host ""
+
+    # 标记远程镜像
+    Write-Host "  Tagging images for remote registry ..."
+    docker tag $backendImageLatest $backendRemoteLatest
+    docker tag $webImageLatest $webRemoteLatest
+    docker tag $skillRunnerImageLatest $skillRunnerRemoteLatest
+    if ($Version) {
+        docker tag $backendImageLatest $backendRemoteVersion
+        docker tag $webImageLatest $webRemoteVersion
+        docker tag $skillRunnerImageLatest $skillRunnerRemoteVersion
+    }
+    Write-Host "  Tagged successfully" -ForegroundColor Green
+    Write-Host ""
+
+    # 推送镜像
+    Write-Host "  Pushing backend image ..."
+    Invoke-Docker -CommandArgs @("push", $backendRemoteLatest) -ErrorMessage "Failed to push backend image"
+    Write-Host "  Pushed: $backendRemoteLatest" -ForegroundColor Green
+
+    Write-Host "  Pushing web image ..."
+    Invoke-Docker -CommandArgs @("push", $webRemoteLatest) -ErrorMessage "Failed to push web image"
+    Write-Host "  Pushed: $webRemoteLatest" -ForegroundColor Green
+
+    Write-Host "  Pushing skill-runner image ..."
+    Invoke-Docker -CommandArgs @("push", $skillRunnerRemoteLatest) -ErrorMessage "Failed to push skill-runner image"
+    Write-Host "  Pushed: $skillRunnerRemoteLatest" -ForegroundColor Green
+
+    if ($Version) {
+        Write-Host ""
+        Write-Host "  Pushing version tags ..."
+        Invoke-Docker -CommandArgs @("push", $backendRemoteVersion) -ErrorMessage "Failed to push backend version image"
+        Write-Host "  Pushed: $backendRemoteVersion" -ForegroundColor Green
+
+        Invoke-Docker -CommandArgs @("push", $webRemoteVersion) -ErrorMessage "Failed to push web version image"
+        Write-Host "  Pushed: $webRemoteVersion" -ForegroundColor Green
+
+        Invoke-Docker -CommandArgs @("push", $skillRunnerRemoteVersion) -ErrorMessage "Failed to push skill-runner version image"
+        Write-Host "  Pushed: $skillRunnerRemoteVersion" -ForegroundColor Green
+    }
+
+    Write-Host ""
+    Write-Host "  All images pushed successfully!" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "  注意：推送前请确保已登录到镜像仓库：" -ForegroundColor Yellow
+    Write-Host "  docker login --username=hqhsec $registry" -ForegroundColor DarkGray
 }
 
 Write-Host ""
