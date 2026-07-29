@@ -1,6 +1,6 @@
 services:
   nginx:
-    image: nginx:alpine
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-nginx:v1
     container_name: qianzhi-nginx
     environment:
       - TZ=Asia/Shanghai
@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: qianzhi-web:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-web:v1
     container_name: qianzhi-web
     environment:
       - NODE_ENV=production
@@ -27,7 +27,7 @@ services:
     restart: unless-stopped
 
   migrations:
-    image: qianzhi-backend:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
     container_name: qianzhi-migrations
     working_dir: /app
     command: ["sh", "-c", "python -m alembic upgrade head && python -m alembic check"]
@@ -41,7 +41,7 @@ services:
     restart: "no"
 
   backend:
-    image: qianzhi-backend:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
     container_name: qianzhi-backend
     working_dir: /app
     command: ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
@@ -74,7 +74,7 @@ services:
       - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
-      - CODE_SANDBOX_ENABLED=true
+      - CODE_SANDBOX_ENABLE=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
       - CODE_EXECUTION_API_KEY=dify-sandbox
@@ -83,7 +83,7 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
-      - SKILL_RUNNER_ENABLED=true
+      - SKILL_RUNNER_ENABLE=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - TZ=Asia/Shanghai
@@ -95,10 +95,10 @@ services:
     restart: unless-stopped
 
   worker:
-    image: qianzhi-backend:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
     container_name: qianzhi-worker
     working_dir: /app
-    command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info", "--autoreload"]
+    command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info"]
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -128,7 +128,7 @@ services:
       - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
-      - CODE_SANDBOX_ENABLED=true
+      - CODE_SANDBOX_ENABLE=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
       - CODE_EXECUTION_API_KEY=dify-sandbox
@@ -137,7 +137,7 @@ services:
       - CODE_EXECUTION_READ_TIMEOUT=60
       - CODE_EXECUTION_WRITE_TIMEOUT=10
       - CODE_EXECUTION_ENABLE_NETWORK=true
-      - SKILL_RUNNER_ENABLED=true
+      - SKILL_RUNNER_ENABLE=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - TZ=Asia/Shanghai
@@ -147,7 +147,7 @@ services:
     restart: unless-stopped
 
   qianzhi-sandbox:
-    image: langgenius/dify-sandbox:0.2.12
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-sandbox:v1
     container_name: qianzhi-sandbox
     environment:
       - API_KEY=dify-sandbox
@@ -172,7 +172,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: docker.1ms.run/pgvector/pgvector:pg16
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-postgres:v1
     container_name: qianzhi-db
     command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
@@ -192,7 +192,7 @@ services:
     restart: unless-stopped
 
   qianzhi-skill-runner:
-    image: qianzhi-skill-runner:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-skill-runner:v1
     container_name: qianzhi-skill-runner
     environment:
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
@@ -204,8 +204,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=128m
-    cap_drop:
-      - ALL
+    cap_drop: ALL
     security_opt:
       - no-new-privileges:true
     pids_limit: 64
@@ -221,7 +220,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-redis:v1
     container_name: qianzhi-redis
     command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && redis-server"]
     environment:
@@ -233,7 +232,7 @@ services:
     restart: unless-stopped
 
   minio:
-    image: minio/minio:latest
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-minio:v1
     container_name: qianzhi-minio
     command: server /data --console-address ":9001"
     environment:
@@ -247,9 +246,6 @@ services:
       - minio_data:/data
     restart: unless-stopped
 
-  # PaddleOCR 文字识别服务（CPU 版本）
-  # 基于社区预构建镜像 blazordevlab/paddleocrapi:latest
-  # GitHub: https://github.com/neozhu/PaddleOCRFastAPI
   paddleocr:
     image: blazordevlab/paddleocrapi:latest
     container_name: qianzhi-paddleocr
@@ -261,7 +257,6 @@ services:
     mem_limit: 4g
     mem_reservation: 2g
 
-  # SearXNG 联网搜索引擎（聚合百度、搜狗、Bing 等）
   searxng:
     image: searxng/searxng:latest
     container_name: qianzhi-searxng
