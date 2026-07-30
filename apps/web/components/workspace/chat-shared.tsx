@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
+  ArrowUp,
   Bot,
   Brain,
   BookOpen,
@@ -455,6 +456,13 @@ export function AttachedFilesList({
   )
 }
 
+function resizeMessageEditor(textarea: HTMLTextAreaElement) {
+  const maxHeight = 180
+  textarea.style.height = 'auto'
+  textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`
+  textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden'
+}
+
 export function BasicMessageBubble({
   message,
   onEdit,
@@ -462,7 +470,7 @@ export function BasicMessageBubble({
   onApprove,
 }: {
   message: Message
-  onEdit?: (messageId: string) => void
+  onEdit?: (messageId: string, content: string) => boolean | void | Promise<boolean | void>
   liveGeneration?: {
     steps: GenerationStep[]
     activities: GenerationActivity[]
@@ -470,18 +478,102 @@ export function BasicMessageBubble({
   }
   onApprove?: (approvalId: string, keys: string[]) => void | Promise<void>
 }) {
+  const [editing, setEditing] = useState(false)
+  const [editContent, setEditContent] = useState(message.content)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const editRef = useRef<HTMLTextAreaElement>(null)
   const isUser = message.role === 'user'
   const citations = getMessageCitations(message)
   const activities = getMessageActivities(message)
   const skillArtifacts = getSkillArtifacts(message.toolCalls || [])
   const approvalRequests = getApprovalRequests(message)
 
+  useEffect(() => {
+    if (!editing) return
+    const textarea = editRef.current
+    if (!textarea) return
+    textarea.focus()
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    resizeMessageEditor(textarea)
+  }, [editing])
+
+  async function submitEdit() {
+    const content = editContent.trim()
+    if (!onEdit || !content || savingEdit) return
+    setSavingEdit(true)
+    try {
+      const result = await onEdit(message.id, content)
+      if (result !== false) setEditing(false)
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   return (
     <div className={`chatMessage ${isUser ? 'chatMessageUser' : 'chatMessageAssistant'}`}>
       {isUser ? (
         <div className="chatMessageUserWrap">
-          <div className="chatMessageUserBubble">{message.content}</div>
-          <UserMessageActions content={message.content} onEdit={onEdit ? () => onEdit(message.id) : undefined} />
+          {editing ? (
+            <div className="chatMessageInlineEditor">
+              <textarea
+                aria-label="编辑已发送消息"
+                disabled={savingEdit}
+                onChange={(event) => {
+                  setEditContent(event.target.value)
+                  resizeMessageEditor(event.currentTarget)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setEditContent(message.content)
+                    setEditing(false)
+                  }
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    void submitEdit()
+                  }
+                }}
+                ref={editRef}
+                rows={1}
+                value={editContent}
+              />
+              <div className="chatMessageInlineEditorActions">
+                <button
+                  aria-label="取消编辑"
+                  className="chatMessageInlineCancel"
+                  disabled={savingEdit}
+                  onClick={() => {
+                    setEditContent(message.content)
+                    setEditing(false)
+                  }}
+                  title="取消"
+                  type="button"
+                >
+                  <X size={15} />
+                </button>
+                <button
+                  aria-label="发送编辑后的消息"
+                  className="chatMessageInlineSend"
+                  disabled={savingEdit || !editContent.trim()}
+                  onClick={() => void submitEdit()}
+                  title="发送"
+                  type="button"
+                >
+                  {savingEdit ? <Loader2 className="spin" size={15} /> : <ArrowUp size={15} strokeWidth={2.5} />}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="chatMessageUserBubble">{message.content}</div>
+              <UserMessageActions
+                content={message.content}
+                onEdit={onEdit ? () => {
+                  setEditContent(message.content)
+                  setEditing(true)
+                } : undefined}
+              />
+            </>
+          )}
         </div>
       ) : (
         <div className="chatMessageAssistantText">

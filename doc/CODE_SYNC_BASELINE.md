@@ -29,7 +29,8 @@ FastAPI
   ├─ Knowledge / RAG / Celery indexing
   ├─ Workspace Files / MinIO
   ├─ Model Catalog / encrypted BYOK
-  └─ Dynamic Tools / MCP / Skills
+  ├─ Dynamic Tools / MCP / Skills
+  └─ Integrations Catalog / Gmail OAuth（官方目录、安装、应用配置、个人连接）
 
 基础设施
   ├─ PostgreSQL + PgVector
@@ -49,6 +50,7 @@ FastAPI
 | 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
 | Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度 |
 | Agent Registry | `/api/v1/agents/registry` | 动态工具、MCP、Skill 管理 |
+| 集成目录 | `/api/v1/integrations` | Gmail、飞书、钉钉官方目录、工作区安装和加密应用配置；Gmail 支持个人 OAuth、生命周期管理、只读邮件摘要/纯文本详情及 owner 级 Agent 动作绑定 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
@@ -64,7 +66,9 @@ FastAPI
 - 工作流：`workflows`、`workflow_nodes`、`workflow_edges`、`workflow_runs`、`workflow_step_runs`、`workflow_checkpoints`。
 - 知识库：`knowledge_bases`、`knowledge_documents`、`document_segments`、`knowledge_process_rules`、`knowledge_queries`、`embedding_caches`。
 - 文件与配置：`workspace_files`、`model_configs`、`dynamic_tools`、
-  `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`。
+  `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`、`integration_installations`、
+  `integration_provider_configs`、`integration_oauth_states`、`integration_connections`、`integration_credentials`、
+  `integration_action_bindings`。
 
 当前没有独立持久化的 Agent Definition 表、通用 Credentials 表、平台内置 Skill 目录表、
 Skill Run 表、数据表系统模型和工作流预览专表。
@@ -158,6 +162,10 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 
 ## 10. 插件、Skill 与 MCP 事实
 
+- `/integrations` 已有插件市场 M1 第一阶段：后端以代码内置目录提供 Gmail、飞书、钉钉，前端提供市场、我的插件、技能和应用授权视图。
+- `integration_installations` 记录工作区的 Gmail、飞书、钉钉安装状态；写入路径需要 `integration.manage`、CSRF，并记录安装、启停和卸载审计。安装本身不产生账号授权。
+- `integration_provider_configs` 以现有 `EncryptedString` 加密 Client Secret，且必须配置 `API_ENCRYPTION_KEY` 才允许写入；概览 API 不返回任何 Client ID 或 Secret。写入需要 `integration.manage`、CSRF 和审计。它是厂商应用配置，不是用户账号连接。
+- 不存在 `plugin_catalog_items`、`plugin_versions` 和通用 Credential 表；Gmail 已有 OAuth state、Connection、加密 token、刷新/撤销、只读 Connector（摘要与纯文本详情）及 owner 级 Agent 动作绑定，且 Workspace Agent 聊天仅按认证成员加载其个人动作。飞书/钉钉企业连接、共享与写操作审批仍未实现。
 - 动态工具支持 HTTP、MCP 和 Skill 三类。
 - 工作区 MCP Server、MCP Tool 和 Skill 具备持久化管理与工作区隔离。
 - 支持兼容 SkillHub API 的远程安装、GitHub 安装、包来源和供应链元数据。
@@ -177,7 +185,7 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 
 ## 11. 前端事实
 
-- 工作台、对话、工作流画布、知识库、文件库、模型设置、工作区设置、集成管理和账号安全页面已存在。
+- 工作台、对话、工作流画布、知识库、文件库、模型设置、工作区设置、集成管理和账号安全页面已存在；集成页已具备插件市场 M0 的搜索、筛选、详情和空状态结构。
 - 普通 API 统一通过 `lib/api.ts` 注入工作区和 CSRF；SSE hooks 直连 FastAPI。
 - 会话 store 使用包含工作区和 surface 的 context key，避免主页面与工作流助手串台。
 - 文件库视觉已在 2026-07-16 对齐知识库管理页，并展示会话上传来源。

@@ -34,10 +34,11 @@ async def handle_knowledge_agent_chat(
     progress_callback=None,
     *,
     abort_signal=None,
+    trusted_actor_id: str | None = None,
 ) -> AgentChatResponse:
     """Execute a knowledge-scoped generic assistant turn."""
 
-    del abort_signal
+    del abort_signal, trusted_actor_id
     if not branch.workspace_id:
         raise ValueError("knowledge_agent 需要 workspaceId")
 

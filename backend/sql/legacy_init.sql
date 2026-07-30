@@ -214,9 +214,11 @@ CREATE TABLE IF NOT EXISTS workflows (
     edges           JSONB         NOT NULL DEFAULT '[]'::jsonb,
     settings        JSONB         NOT NULL DEFAULT '{"manualReviewRequired": true}'::jsonb,
     tenant_id       VARCHAR(100),
+    pinned_at       TIMESTAMPTZ,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS ix_workflows_pinned_at ON workflows(pinned_at);
 
 -- =============================================
 -- 工作流节点表
@@ -371,6 +373,119 @@ CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_workspace_id ON workspace_mcp
 CREATE INDEX IF NOT EXISTS idx_workspace_mcp_tools_enabled ON workspace_mcp_tools(workspace_id, enabled, exposed);
 
 -- =============================================
+-- Official integration installation records (M1)
+-- =============================================
+CREATE TABLE IF NOT EXISTS integration_installations (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    plugin_id       VARCHAR(64) NOT NULL,
+    version         VARCHAR(32) NOT NULL DEFAULT '1.0.0',
+    status          VARCHAR(32) NOT NULL DEFAULT 'configuration_required',
+    enabled         BOOLEAN NOT NULL DEFAULT true,
+    config          JSONB NOT NULL DEFAULT '{}'::jsonb,
+    installed_by    VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_integration_installations_workspace_plugin UNIQUE (workspace_id, plugin_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_integration_installations_workspace_id ON integration_installations(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_integration_installations_plugin_id ON integration_installations(plugin_id);
+CREATE INDEX IF NOT EXISTS ix_integration_installations_workspace_status ON integration_installations(workspace_id, status);
+CREATE INDEX IF NOT EXISTS ix_integration_installations_installed_by ON integration_installations(installed_by);
+
+-- =============================================
+-- Encrypted first-party application credentials (M2 foundation)
+-- =============================================
+CREATE TABLE IF NOT EXISTS integration_provider_configs (
+    id                 VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id       VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    provider           VARCHAR(32) NOT NULL,
+    client_id          VARCHAR(512) NOT NULL DEFAULT '',
+    client_secret      VARCHAR(2048) NOT NULL DEFAULT '',
+    authorization_mode VARCHAR(32) NOT NULL DEFAULT 'workspace_app',
+    enabled            BOOLEAN NOT NULL DEFAULT true,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_integration_provider_configs_workspace_provider UNIQUE (workspace_id, provider)
+);
+
+CREATE INDEX IF NOT EXISTS ix_integration_provider_configs_workspace_id ON integration_provider_configs(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_integration_provider_configs_provider ON integration_provider_configs(provider);
+
+-- =============================================
+-- Personal OAuth connections and encrypted token material (M2 Gmail)
+-- =============================================
+CREATE TABLE IF NOT EXISTS integration_oauth_states (
+    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id    VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id         VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider        VARCHAR(32) NOT NULL,
+    state_hash      VARCHAR(64) NOT NULL UNIQUE,
+    code_verifier   VARCHAR(256) NOT NULL,
+    display_name    VARCHAR(120) NOT NULL DEFAULT 'Gmail',
+    expires_at      TIMESTAMPTZ NOT NULL,
+    used_at         TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_integration_oauth_states_workspace_id ON integration_oauth_states(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_integration_oauth_states_user_id ON integration_oauth_states(user_id);
+CREATE INDEX IF NOT EXISTS ix_integration_oauth_states_provider_expires ON integration_oauth_states(provider, expires_at);
+
+CREATE TABLE IF NOT EXISTS integration_connections (
+    id               VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id     VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    installation_id  VARCHAR(36) NOT NULL REFERENCES integration_installations(id) ON DELETE CASCADE,
+    owner_user_id    VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE,
+    provider         VARCHAR(32) NOT NULL,
+    auth_mode        VARCHAR(32) NOT NULL DEFAULT 'user_oauth',
+    display_name     VARCHAR(120) NOT NULL DEFAULT 'Gmail',
+    status           VARCHAR(32) NOT NULL DEFAULT 'active',
+    granted_scopes   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    expires_at       TIMESTAMPTZ,
+    last_verified_at TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_integration_connections_workspace_id ON integration_connections(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_integration_connections_installation_id ON integration_connections(installation_id);
+CREATE INDEX IF NOT EXISTS ix_integration_connections_owner_user_id ON integration_connections(owner_user_id);
+CREATE INDEX IF NOT EXISTS ix_integration_connections_provider ON integration_connections(provider);
+CREATE INDEX IF NOT EXISTS ix_integration_connections_workspace_provider_owner ON integration_connections(workspace_id, provider, owner_user_id);
+
+CREATE TABLE IF NOT EXISTS integration_credentials (
+    id             VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    connection_id  VARCHAR(36) NOT NULL UNIQUE REFERENCES integration_connections(id) ON DELETE CASCADE,
+    secret_payload VARCHAR(8192) NOT NULL,
+    refresh_after  TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_integration_credentials_connection_id ON integration_credentials(connection_id);
+
+-- =============================================
+-- Explicit per-connection Agent action exposure (M3)
+-- =============================================
+CREATE TABLE IF NOT EXISTS integration_action_bindings (
+    id            VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    workspace_id  VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    connection_id VARCHAR(36) NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+    owner_user_id VARCHAR(36) REFERENCES users(id) ON DELETE CASCADE,
+    action_id     VARCHAR(96) NOT NULL,
+    enabled       BOOLEAN NOT NULL DEFAULT false,
+    exposed       BOOLEAN NOT NULL DEFAULT false,
+    approval_mode VARCHAR(32) NOT NULL DEFAULT 'not_required',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_integration_action_bindings_connection_action UNIQUE (connection_id, action_id)
+);
+CREATE INDEX IF NOT EXISTS ix_integration_action_bindings_workspace_id ON integration_action_bindings(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_integration_action_bindings_connection_id ON integration_action_bindings(connection_id);
+CREATE INDEX IF NOT EXISTS ix_integration_action_bindings_owner_user_id ON integration_action_bindings(owner_user_id);
+CREATE INDEX IF NOT EXISTS ix_integration_action_bindings_workspace_owner ON integration_action_bindings(workspace_id, owner_user_id);
+
+-- =============================================
 -- 对话会话表（Agent/Copilot 通用）
 -- =============================================
 CREATE TABLE IF NOT EXISTS conversations (
@@ -385,6 +500,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     title           VARCHAR(200)  NOT NULL DEFAULT '新对话',
     summary         TEXT          NOT NULL DEFAULT '',
     memory          JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    pinned_at       TIMESTAMPTZ,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     CONSTRAINT uq_conversations_workspace_scope_key UNIQUE (workspace_id, surface, scope_type, scope_id, key)
@@ -393,6 +509,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE INDEX IF NOT EXISTS idx_conversations_workflow_id ON conversations(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_workspace_id ON conversations(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_surface_scope ON conversations(surface, scope_type, scope_id);
+CREATE INDEX IF NOT EXISTS ix_conversations_pinned_at ON conversations(pinned_at);
 
 -- =============================================
 -- 对话消息表
@@ -893,6 +1010,9 @@ ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_type VARCHAR(32) NOT NU
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS scope_id VARCHAR(128) NOT NULL DEFAULT '';
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(36);
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id VARCHAR(100);
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS ix_workflows_pinned_at ON workflows(pinned_at);
 ALTER TABLE conversations ALTER COLUMN id TYPE VARCHAR(80);
 ALTER TABLE conversations ALTER COLUMN workflow_id DROP NOT NULL;
 ALTER TABLE conversations ALTER COLUMN workflow_id TYPE VARCHAR(128);

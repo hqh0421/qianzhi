@@ -50,8 +50,10 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
             [
                 "web_search",
                 "web_fetch",
+                "web_retrieve",
                 "web_site_search",
                 "browser_network_discover",
+                "browser_workflow_run",
                 "web_api_fetch",
                 "browser_use_extract",
                 "browser_use_run_task",
@@ -175,6 +177,14 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "file_compress",
                 "file_decompress",
                 "file_manage_sharing",
+                "browser_use_run_task",
+                "browser_use_extract",
+                "browser_use_screenshot",
+                "browser_network_discover",
+                "browser_workflow_run",
+                "web_api_fetch",
+                "web_retrieve",
+                "web_site_search",
                 "research",
             }.issubset(allowed)
         )
@@ -221,6 +231,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         registry.register(_tool("file_compress"))
         registry.register(_tool("browser_use_extract"))
         registry.register(_tool("browser_network_discover"))
+        registry.register(_tool("browser_workflow_run"))
 
         deferred_names = {
             tool.name for tool in registry.list() if is_deferred_for_main_agent(tool)
@@ -235,6 +246,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "file_compress",
                 "browser_use_extract",
                 "browser_network_discover",
+                "browser_workflow_run",
             },
         )
 

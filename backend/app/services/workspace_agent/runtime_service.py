@@ -153,9 +153,7 @@ async def run_workspace_agent_runtime(
     approval_mode: str = "risk_only",
     approved_tool_call_keys: set[str] | None = None,
     approval_id: str | None = None,
-    routing_prompt: str | None = None,
-    has_attachments: bool = False,
-    has_resource_refs: bool = False,
+trusted_actor_id: str | None = None,
 ) -> AgentRuntimeRunResponse:
     decision = route_workspace_agent_request(
         routing_prompt if routing_prompt is not None else user_message,
@@ -232,6 +230,7 @@ async def run_workspace_agent_runtime(
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         approval_state_id=approval_id,
+        trusted_actor_id=trusted_actor_id,
     )
     route_meta = {
         "executionMode": "supervisor",

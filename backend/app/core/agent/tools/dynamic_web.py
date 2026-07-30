@@ -6,8 +6,12 @@ import asyncio
 import json
 import os
 import re
+from collections import OrderedDict
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from threading import Lock
+from time import monotonic
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
@@ -48,6 +52,91 @@ def _browser_concurrency() -> int:
 
 
 _BROWSER_SEMAPHORE = asyncio.Semaphore(_browser_concurrency())
+
+
+@dataclass(frozen=True)
+class _SiteSearchAdapterCacheEntry:
+    config: dict[str, str]
+    expires_at: float
+
+
+_SITE_SEARCH_ADAPTER_CACHE: OrderedDict[str, _SiteSearchAdapterCacheEntry] = OrderedDict()
+_SITE_SEARCH_ADAPTER_CACHE_LOCK = Lock()
+
+
+def _bounded_env_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        return max(minimum, min(maximum, int(os.environ.get(name, str(default)))))
+    except ValueError:
+        return default
+
+
+def _site_search_adapter_ttl_seconds() -> int:
+    return _bounded_env_int("SITE_SEARCH_ADAPTER_TTL_SECONDS", 3600, 60, 86400)
+
+
+def _site_search_adapter_max_entries() -> int:
+    return _bounded_env_int("SITE_SEARCH_ADAPTER_MAX_ENTRIES", 128, 1, 512)
+
+
+def _normalized_origin(url: str) -> str:
+    parsed = urlparse(url)
+    hostname = (parsed.hostname or "").lower()
+    port = parsed.port
+    default_port = 443 if parsed.scheme.lower() == "https" else 80 if parsed.scheme.lower() == "http" else None
+    port_suffix = f":{port}" if port is not None and port != default_port else ""
+    return f"{parsed.scheme.lower()}://{hostname}{port_suffix}"
+
+
+def _site_search_adapter_cache_key(url: str) -> str:
+    return _normalized_origin(url)
+
+
+def _get_site_search_adapter(cache_key: str) -> dict[str, str] | None:
+    now = monotonic()
+    with _SITE_SEARCH_ADAPTER_CACHE_LOCK:
+        entry = _SITE_SEARCH_ADAPTER_CACHE.get(cache_key)
+        if entry is None:
+            return None
+        if entry.expires_at <= now:
+            _SITE_SEARCH_ADAPTER_CACHE.pop(cache_key, None)
+            return None
+        _SITE_SEARCH_ADAPTER_CACHE.move_to_end(cache_key)
+        return dict(entry.config)
+
+
+def _cache_site_search_adapter(cache_key: str, config: dict[str, str]) -> bool:
+    safe_config: dict[str, str] = {}
+    for name in ("searchPageUrl", "searchEndpoint", "detailBaseUrl"):
+        value = str(config.get(name) or "").strip()
+        if not value:
+            continue
+        valid, _ = _validate_public_http_url(value)
+        if not valid or _normalized_origin(value) != cache_key:
+            return False
+        safe_config[name] = value
+    if not safe_config.get("searchPageUrl") or not safe_config.get("searchEndpoint"):
+        return False
+
+    with _SITE_SEARCH_ADAPTER_CACHE_LOCK:
+        _SITE_SEARCH_ADAPTER_CACHE[cache_key] = _SiteSearchAdapterCacheEntry(
+            config=safe_config,
+            expires_at=monotonic() + _site_search_adapter_ttl_seconds(),
+        )
+        _SITE_SEARCH_ADAPTER_CACHE.move_to_end(cache_key)
+        while len(_SITE_SEARCH_ADAPTER_CACHE) > _site_search_adapter_max_entries():
+            _SITE_SEARCH_ADAPTER_CACHE.popitem(last=False)
+    return True
+
+
+def _evict_site_search_adapter(cache_key: str) -> None:
+    with _SITE_SEARCH_ADAPTER_CACHE_LOCK:
+        _SITE_SEARCH_ADAPTER_CACHE.pop(cache_key, None)
+
+
+def _clear_site_search_adapter_cache() -> None:
+    with _SITE_SEARCH_ADAPTER_CACHE_LOCK:
+        _SITE_SEARCH_ADAPTER_CACHE.clear()
 
 
 class BrowserNetworkDiscoverInput(BaseSchema):
@@ -100,8 +189,16 @@ class WebSiteSearchInput(BaseSchema):
         max_length=20,
         description="可选区划代码列表",
     )
-    published_after: date | None = Field(default=None, alias="publishedAfter", description="可选发布日期起点 YYYY-MM-DD")
-    published_before: date | None = Field(default=None, alias="publishedBefore", description="可选发布日期终点 YYYY-MM-DD")
+    published_after: date | None = Field(
+        default=None,
+        alias="publishedAfter",
+        description="可选发布日期起点 YYYY-MM-DD",
+    )
+    published_before: date | None = Field(
+        default=None,
+        alias="publishedBefore",
+        description="可选发布日期终点 YYYY-MM-DD",
+    )
     order: Literal["latest", "oldest"] = Field(default="latest", description="按发布日期从新到旧或从旧到新")
     timeout_seconds: int = Field(default=20, alias="timeoutSeconds", ge=5, le=30, description="单次 HTTP 请求超时秒数")
 
@@ -110,6 +207,10 @@ def _validate_public_http_url(url: str) -> tuple[bool, str]:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return False, "仅支持完整的 http/https URL"
+    try:
+        parsed.port
+    except ValueError:
+        return False, "URL 端口格式无效"
     if parsed.username or parsed.password:
         return False, "URL 不允许包含用户名或密码"
     if _is_private_host(parsed.hostname or ""):
@@ -347,7 +448,7 @@ def _extract_site_search_config(markup: str, base_url: str) -> dict[str, str]:
     if initial_state is None:
         return {}
 
-    base_host = urlparse(base_url).hostname
+    base_origin = _normalized_origin(base_url)
     config: dict[str, str] = {}
 
     def accept_same_origin(raw_url: Any) -> str:
@@ -356,7 +457,7 @@ def _extract_site_search_config(markup: str, base_url: str) -> dict[str, str]:
             return ""
         candidate = urljoin(base_url, raw_value)
         valid, _ = _validate_public_http_url(candidate)
-        if not valid or urlparse(candidate).hostname != base_host:
+        if not valid or _normalized_origin(candidate) != base_origin:
             return ""
         return candidate
 
@@ -381,6 +482,33 @@ def _extract_site_search_config(markup: str, base_url: str) -> dict[str, str]:
 
     visit(initial_state)
     return config
+
+
+async def _discover_site_search_adapter(
+    site_url: str,
+    *,
+    query: str,
+    search_mode: str,
+    timeout_seconds: int,
+) -> tuple[dict[str, str], str]:
+    markup, final_url = await _fetch_public_html(site_url, timeout_seconds)
+    config = _extract_site_search_config(markup, final_url)
+    base_search_page_url = str(config.get("searchPageUrl") or final_url)
+    search_page_url = _with_query_params(
+        base_search_page_url,
+        {
+            "k": query,
+            "type": "1" if search_mode == "title" else "0",
+        },
+    )
+
+    if not config.get("searchEndpoint"):
+        search_markup, search_page_url = await _fetch_public_html(search_page_url, timeout_seconds)
+        page_config = _extract_site_search_config(search_markup, search_page_url)
+        config.update({key: value for key, value in page_config.items() if value})
+
+    config["searchPageUrl"] = base_search_page_url
+    return config, search_page_url
 
 
 def _with_query_params(url: str, params: dict[str, str]) -> str:
@@ -1001,37 +1129,35 @@ async def _web_site_search(payload: dict[str, Any], session: Any | None) -> Agen
     search_mode = str(payload.get("search_mode") or "title")
     page_no = int(payload.get("page_no") or 1)
     page_size = int(payload.get("page_size") or 10)
+    cache_key = _site_search_adapter_cache_key(site_url)
+    config = _get_site_search_adapter(cache_key)
+    cache_hit = config is not None
+    adapter_refreshed = False
+    adapter_stored = False
+
+    def cache_metadata() -> dict[str, Any]:
+        return {
+            "hit": cache_hit,
+            "refreshed": adapter_refreshed,
+            "stored": adapter_stored,
+            "ttlSeconds": _site_search_adapter_ttl_seconds(),
+        }
 
     try:
-        markup, final_url = await _fetch_public_html(site_url, timeout_seconds)
-        config = _extract_site_search_config(markup, final_url)
-        search_page_url = config.get("searchPageUrl") or final_url
-
-        if not config.get("searchEndpoint"):
+        if config is None:
+            config, search_page_url = await _discover_site_search_adapter(
+                site_url,
+                query=query,
+                search_mode=search_mode,
+                timeout_seconds=timeout_seconds,
+            )
+            adapter_stored = _cache_site_search_adapter(cache_key, config)
+        else:
             search_page_url = _with_query_params(
-                search_page_url,
+                config["searchPageUrl"],
                 {
                     "k": query,
                     "type": "1" if search_mode == "title" else "0",
-                },
-            )
-            search_markup, search_page_url = await _fetch_public_html(search_page_url, timeout_seconds)
-            page_config = _extract_site_search_config(search_markup, search_page_url)
-            config.update({key: value for key, value in page_config.items() if value})
-
-        search_endpoint = str(config.get("searchEndpoint") or "")
-        if not search_endpoint:
-            return AgentToolExecutionResult(
-                ok=False,
-                summary="未在公开页面启动状态中发现可复现的站内搜索接口",
-                data={
-                    "siteUrl": site_url,
-                    "searchPageUrl": search_page_url,
-                    "quality": {
-                        "level": "low",
-                        "reason": "search_adapter_not_found",
-                        "browserRequired": False,
-                    },
                 },
             )
 
@@ -1047,57 +1173,78 @@ async def _web_site_search(payload: dict[str, Any], session: Any | None) -> Agen
             "isTitleSearch": 1 if search_mode == "title" else 0,
             "order": "desc" if str(payload.get("order") or "latest") == "latest" else "asc",
         }
-        api_result = await _web_api_fetch(
-            {
-                "url": search_endpoint,
-                "method": "POST",
-                "headers": {
-                    "Content-Type": "application/json",
-                    "Referer": search_page_url,
-                },
-                "json_body": request_body,
-                "timeout_seconds": timeout_seconds,
-                "max_chars": _MAX_API_RESPONSE_BYTES,
-            },
-            None,
-        )
-        if not api_result.ok:
-            return AgentToolExecutionResult(
-                ok=False,
-                summary=f"已发现站内搜索接口，但查询失败：{api_result.summary}",
-                data={
-                    "siteUrl": site_url,
-                    "searchPageUrl": search_page_url,
-                    "searchEndpoint": search_endpoint,
-                    "quality": {
-                        "level": "low",
-                        "reason": "search_api_failed",
-                        "browserRequired": False,
-                    },
-                },
-                errors=api_result.errors,
-            )
+        page_data: dict[str, Any] | None = None
+        failure_reason = ""
+        failure_summary = ""
+        failure_errors: list[str] | None = None
 
-        response_json = (api_result.data or {}).get("json")
-        page_data = (
-            response_json.get("result", {}).get("data")
-            if isinstance(response_json, dict) and isinstance(response_json.get("result"), dict)
-            else None
-        )
-        if not isinstance(page_data, dict) or not isinstance(page_data.get("data"), list):
+        for _ in range(2):
+            search_endpoint = str(config.get("searchEndpoint") or "")
+            if not search_endpoint:
+                failure_reason = "search_adapter_not_found"
+                failure_summary = "未在公开页面启动状态中发现可复现的站内搜索接口"
+            else:
+                api_result = await _web_api_fetch(
+                    {
+                        "url": search_endpoint,
+                        "method": "POST",
+                        "headers": {
+                            "Content-Type": "application/json",
+                            "Referer": search_page_url,
+                        },
+                        "json_body": request_body,
+                        "timeout_seconds": timeout_seconds,
+                        "max_chars": _MAX_API_RESPONSE_BYTES,
+                    },
+                    None,
+                )
+                if not api_result.ok:
+                    failure_reason = "search_api_failed"
+                    failure_summary = f"已发现站内搜索接口，但查询失败：{api_result.summary}"
+                    failure_errors = api_result.errors
+                else:
+                    response_json = (api_result.data or {}).get("json")
+                    candidate_page_data = (
+                        response_json.get("result", {}).get("data")
+                        if isinstance(response_json, dict) and isinstance(response_json.get("result"), dict)
+                        else None
+                    )
+                    if isinstance(candidate_page_data, dict) and isinstance(candidate_page_data.get("data"), list):
+                        page_data = candidate_page_data
+                        break
+                    failure_reason = "unexpected_search_response"
+                    failure_summary = "站内搜索接口返回了无法识别的数据结构"
+                    failure_errors = None
+
+            if cache_hit and not adapter_refreshed:
+                _evict_site_search_adapter(cache_key)
+                adapter_refreshed = True
+                config, search_page_url = await _discover_site_search_adapter(
+                    site_url,
+                    query=query,
+                    search_mode=search_mode,
+                    timeout_seconds=timeout_seconds,
+                )
+                adapter_stored = _cache_site_search_adapter(cache_key, config)
+                continue
+            break
+
+        if page_data is None:
             return AgentToolExecutionResult(
                 ok=False,
-                summary="站内搜索接口返回了无法识别的数据结构",
+                summary=failure_summary or "站内搜索失败",
                 data={
                     "siteUrl": site_url,
                     "searchPageUrl": search_page_url,
-                    "searchEndpoint": search_endpoint,
+                    "searchEndpoint": str(config.get("searchEndpoint") or ""),
+                    "adapterCache": cache_metadata(),
                     "quality": {
                         "level": "low",
-                        "reason": "unexpected_search_response",
+                        "reason": failure_reason or "site_search_failed",
                         "browserRequired": False,
                     },
                 },
+                errors=failure_errors,
             )
 
         detail_base_url = str(config.get("detailBaseUrl") or "")
@@ -1125,7 +1272,8 @@ async def _web_site_search(payload: dict[str, Any], session: Any | None) -> Agen
             "resultCount": len(results),
             "total": total,
             "browserRequired": False,
-            "adapterSource": "embedded_initial_state",
+            "adapterSource": "memory_cache" if cache_hit and not adapter_refreshed else "embedded_initial_state",
+            "adapterCache": cache_metadata(),
         }
         return AgentToolExecutionResult(
             ok=True,
@@ -1140,6 +1288,7 @@ async def _web_site_search(payload: dict[str, Any], session: Any | None) -> Agen
                 "pageSize": page_size,
                 "total": total,
                 "results": results,
+                "adapterCache": cache_metadata(),
                 "quality": quality,
             },
         )
@@ -1149,6 +1298,7 @@ async def _web_site_search(payload: dict[str, Any], session: Any | None) -> Agen
             summary=f"web_site_search 失败：{str(exc)[:200]}",
             data={
                 "siteUrl": site_url,
+                "adapterCache": cache_metadata(),
                 "quality": {
                     "level": "low",
                     "reason": "site_search_http_error",

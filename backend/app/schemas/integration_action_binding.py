@@ -1,0 +1,37 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import Field
+
+from app.schemas.model import BaseSchema
+
+IntegrationActionId = Literal[
+    "gmail.search_messages",
+    "gmail.read_message",
+    "gmail.create_draft",
+    "gmail.send_message",
+    "feishu.send_message",
+    "feishu.bitable.list_records",
+    "feishu.bitable.create_record",
+    "feishu.bitable.update_record",
+    "feishu.docs.read",
+    "dingtalk.send_group_message",
+    "dingtalk.create_todo",
+]
+
+
+class IntegrationActionBindingSchema(BaseSchema):
+    id: str
+    connection_id: str = Field(alias="connectionId")
+    action_id: IntegrationActionId = Field(alias="actionId")
+    enabled: bool
+    exposed: bool
+    approval_mode: Literal["not_required", "always"] = Field(alias="approvalMode")
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+    model_config = BaseSchema.model_config | {"from_attributes": True}
+
+
+class IntegrationActionBindingUpsertRequest(BaseSchema):
+    enabled: bool

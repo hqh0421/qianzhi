@@ -1,0 +1,186 @@
+# 集成与插件市场进度台账
+
+更新时间：2026-07-30
+状态：M0 已完成；M1 安装记录第一阶段已完成；M2 Gmail 个人连接已完成；M3 Gmail、飞书、钉钉受控动作持续完善
+主方案：[SaaS 连接器与授权架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场结构与交付方案](../tech/THIRD_PARTY_APP_MARKETPLACE.md)
+
+> 本台账只记录三方应用插件市场、应用授权和 Connector 的实施状态。现有 Skill/MCP 能力仍由后端、前端和项目总览台账追踪；当前代码事实以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
+
+## 当前基线
+
+| 能力 | 当前状态 | 证据 | 下一步 |
+| :--- | :--- | :--- | :--- |
+| 集成入口 | M1 第一阶段完成 | `/integrations` 已提供“插件 / 技能 / 应用授权”；市场仅保留 Gmail、飞书、钉钉，且“我的插件”展示真实安装状态 | M1 补版本更新提示与影响分析 |
+| Skill 市场接入 | 已有导入主链 | 支持 SkillHub、GitHub、URL、本地包安装与来源同步 | 继续作为技能页能力，不混入三方应用市场 |
+| MCP 管理 | 已有工具子集 | MCP Server/Tool 管理、发现、HTTP 与受部署开关限制的 stdio | 已下沉到“我的插件 → 自定义集成”高级区 |
+| 插件 Catalog 与安装记录 | M1 部分完成 | 代码内置 Gmail、飞书、钉钉官方目录；`integration_installations` 和安装/停用/卸载 API 已按工作区隔离并写审计 | M1 补目录/版本持久化、更新提示和受影响资源分析 |
+| 通用 Credentials/Connection | M2/M3 部分完成 | Gmail 已有个人 OAuth Connection；飞书/钉钉已有工作区企业应用 Connection、加密 token、验证、刷新与断开 | 补分布式刷新锁、连接治理和真实租户联调 |
+| Gmail Connector | M3 部分完成 | owner 可查询邮件摘要和纯文本详情，并可显式绑定只读动作给可信 actor 的 Agent Runtime | 草稿、发送、写操作审批与工作流共享 |
+| 飞书/钉钉 Connector | M3 第一阶段完成 | 可建立工作区共享 Connection，并按动作启用消息、表格、文档和待办能力；写动作固定要求审批 | 补真实租户联调、Webhook 与更细粒度资源授权 |
+| 市场治理 | 未开始 | 无版本审阅、签名扫描、权限 diff 或更新回滚 | M4 建设可信来源与升级流程 |
+
+## 里程碑
+
+| ID | 目标 | 状态 | 验收摘要 |
+| :--- | :--- | :--- | :--- |
+| IMP-M0 | 市场信息架构 | 已完成 | 可浏览官方只读目录；市场、我的、授权与现有 Skill/MCP 高级入口共存 |
+| IMP-M1 | 安装与版本记录 | 部分完成 | Gmail、飞书、钉钉可安装、停用、卸载且有审计；版本目录、升级提示和卸载影响分析待完成 |
+| IMP-M2 | OAuth 与个人连接 | 部分完成 | Gmail OAuth、PKCE、个人 Connection、加密 token、刷新与撤销已实现；飞书/钉钉连接、共享和审批待完成 |
+| IMP-M3 | 企业 Connector 与受控动作 | 部分完成 | Gmail 个人动作与飞书/钉钉工作区连接、受控动作底座已落地；真实租户联调和治理仍待完成 |
+| IMP-M4 | 市场治理 | 未开始 | 来源、签名、权限 diff、升级审阅和回滚不允许绕过 |
+
+## 验证清单
+
+- `integration.manage` 以外成员不能安装工作区插件、修改共享 Connection 或查看令牌元数据。
+- 个人 Gmail/飞书连接不能被同工作区其他成员枚举或调用，除非 owner 显式共享。
+- 发送消息、邮件、待办、日程和表格写入必须经过动作级审批；安装或授权本身不能绕过审批。
+- Connection 失效只进入 `reauth_required`，不会删除安装记录或让 Agent 静默改用其他账号。
+- 插件更新若增加 scopes、动作或数据分类，必须经过版本差异审阅后才能启用。
+
+## 2026-07-30 M0 市场信息架构
+
+- 后端新增只读官方目录：`backend/app/services/integration_catalog_service.py` 与
+  `GET /api/v1/integrations/catalog`。当前包含 Gmail、飞书、钉钉、Notion、Slack、Shopify，
+  支持关键词、分类、来源筛选，并明确标记为“待接入”。
+- 前端重构 `/integrations` 为“插件 / 技能 / 应用授权”结构：插件市场提供搜索、筛选、卡片、
+  详情抽屉和“我的插件”空状态；原有 Skill、MCP Server 与 MCP Tool 管理能力继续可用。
+- 本阶段没有安装、授权、令牌、凭据或外部 API 调用；任何“添加”入口仅进入现有自定义集成管理，
+  避免将目录浏览误导为已连接能力。
+- 验证通过：`backend/.venv/Scripts/python.exe -m pytest tests/test_integration_catalog_service.py`
+  （3 passed）、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 已知边界：目录仍是代码内置静态数据，不含数据库版本、安装记录、权限审阅或真实 OAuth 回调；
+  这些属于 IMP-M1 至 IMP-M4。
+
+## 2026-07-30 M1 安装记录第一阶段
+
+- 市场范围收敛为 Gmail、飞书、钉钉三个官方 Connector。目录卡片从“待接入”变为“可安装”，
+  但安装后仍显示“待配置”，不会暗示任何第三方账号已连接。
+- 新增 `integration_installations` 表、Alembic 迁移 `20260730_0022` 与本地初始化 SQL；安装记录
+  以 `workspace_id + plugin_id` 唯一，包含版本、状态、启停、非敏感配置占位和安装人。
+- 新增 `GET/POST /api/v1/integrations/installations`、`PATCH/DELETE /installations/{id}`；写操作需要
+  `integration.manage` 和 CSRF，安装、启用、停用、卸载均写入审计日志。
+- “我的插件”接入真实 API，支持停用、启用、卸载和错误反馈；应用授权页继续为空状态，防止未完成的
+  Gmail OAuth、飞书/钉钉企业应用被误认为可用。
+- 验证通过：目录与安装服务测试 `7 passed`、`pnpm --filter @qianzhi/web type-check`、
+  `alembic upgrade head`、`alembic check`、`git diff --check`。
+- 已知边界：目录和版本仍是代码内置的 `1.0.0`，无升级审阅；没有 Connection/Credential、OAuth state、
+  厂商 API Adapter 或 Agent 动作绑定。这些按 IMP-M2/M3 实施。
+
+## 2026-07-30 M2 应用凭据配置底座
+
+- 新增 `integration_provider_configs` 表、Alembic 迁移 `20260730_0023` 与初始化 SQL；每条记录按
+  `workspace_id + provider` 唯一，保存 Client ID、加密 Client Secret、授权模式和启用状态。
+- `GET /api/v1/integrations/provider-configs` 只返回 Gmail、飞书、钉钉的“是否已配置”和授权模式；
+  `PUT /provider-configs/{provider}` 要求 `integration.manage` 与 CSRF，且写入审计日志。任何读取 API
+  都不回传 Client ID 或 Client Secret。
+- 应用授权页已将已安装插件展示为“未配置 / 等待授权”，工作区管理员可填写应用凭据；首次配置强制提供
+  Secret，且服务端必须配置 `API_ENCRYPTION_KEY`；后续更新留空会保留服务端密文，不会将旧 Secret
+  送回浏览器。
+- 验证通过：集成相关测试 `10 passed`、`pnpm --filter @qianzhi/web type-check`、`alembic upgrade head`、
+  `alembic check`、`git diff --check`。
+- 已知边界：尚无 `integration_connections`、`integration_credentials`、OAuth state、PKCE、回调、
+  刷新/撤销或厂商 Adapter；保存应用凭据不代表可以访问 Gmail、飞书或钉钉账号。
+
+## 2026-07-30 M2 Gmail OAuth 个人连接
+
+- 新增 `integration_oauth_states`、`integration_connections`、`integration_credentials`，以及迁移
+  `20260730_0024`、`20260730_0025`。原始 state 不落库；PKCE verifier 与 token bundle 均用
+  `API_ENCRYPTION_KEY` 加密保存。
+- 新增 `POST /api/v1/integrations/connections/gmail/authorize`、`GET /connections` 和不依赖浏览器会话的
+  `GET /oauth/gmail/callback`。发起授权会校验当前工作区 Gmail 插件和应用配置；回调只按一次性 state
+  恢复 workspace/user，随后交换 code 并写审计。连接列表仅返回当前成员自己的非敏感元数据。
+- 首期仅请求 `https://www.googleapis.com/auth/gmail.readonly`，并使用 `access_type=offline`、精确的服务端
+  redirect URI、`state` 和 S256 PKCE；不会在此阶段请求写邮件权限或调用 Gmail API。
+- 应用授权页在管理员完成 Gmail 应用配置后提供“连接 Gmail / 添加账号”，授权返回后显示连接数量与结果。
+- 部署前必须在 Google Cloud OAuth Client 中登记
+  `${INTEGRATION_OAUTH_CALLBACK_BASE_URL}/api/v1/integrations/oauth/gmail/callback`，并设置
+  `API_ENCRYPTION_KEY`；生产环境回调基地址必须为 HTTPS。
+- 验证通过：相关服务测试 `14 passed`、`alembic upgrade head`、`alembic check`、
+  `pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 已知边界：没有 token 懒刷新、远端 revoke、账号身份读取、Connection 删除/重连、动作绑定或 Gmail
+  Adapter；飞书、钉钉仍未进入 OAuth/企业应用回调。授权成功不代表 Agent 已获邮件读取能力。
+
+## 2026-07-30 M2 Gmail 刷新与断开连接
+
+- 新增 `POST /api/v1/integrations/connections/{id}/refresh` 和 `DELETE /connections/{id}`；两条写路径均要求
+  当前登录成员、CSRF 和同一 `workspace_id + owner_user_id`，并写入刷新、需重连或断开审计事件。
+- 刷新使用加密存储的 refresh token 交换新 access token；厂商明确返回 `invalid_grant`/`invalid_token` 时，
+  Connection 转为 `reauth_required`，不删除安装记录，也不让系统改用其他账号。正常刷新保留厂商未轮换时的旧 refresh token。
+- 断开连接优先请求 Google revoke endpoint；已失效令牌视作完成撤销。网络或非预期厂商失败会回滚事务并保留本地
+  Connection/Credential，用户可重试；远端确认后才级联删除本地加密 token。
+- 应用授权页列出当前成员的 Gmail 别名、状态、刷新和断开操作。没有任何 Gmail 邮件读取、草稿或发送入口。
+- 验证通过：集成相关测试 `17 passed`、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 已知边界：刷新尚未由 Connector Runtime 自动按需触发，也没有分布式刷新锁、连接共享、远端账号身份读取或
+  飞书/钉钉企业连接。
+
+## 2026-07-30 M3 Gmail 只读 Connector 首个动作
+
+- 新增 `GmailConnectorService` 与 `GET /api/v1/integrations/connections/{id}/gmail/messages`。请求强制按
+  `workspace_id + owner_user_id + connection_id` 获取 Connection，并经服务端受控 token lease 调用
+  Gmail `users.messages.list` 与 `users.messages.get(format=metadata)`。
+- 仅返回邮件 ID、线程 ID、From/To/Subject/Date、标签和 Gmail 摘要；不会返回 access token、refresh token、
+  原始 MIME、附件或完整正文。检索词不进入审计日志，审计仅记录 provider 和结果数量。
+- 当保存的 access token 在一分钟内到期时，Connector 会先使用已有刷新机制续期；失效 Connection 直接要求
+  重新授权，不会换用其他连接。授权页为个人 Gmail Connection 提供最近邮件预览和关键词查询。
+- 验证通过：集成相关测试 `20 passed`、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 已知边界：该动作尚未注册为 Agent/工作流 Tool；原因是运行时还未向工具执行器传递不可伪造的当前成员身份。
+  后续将先完成 action binding 与可信 actor context，再接入邮件详情、草稿和发送审批。
+
+## 2026-07-30 M3 Gmail 个人动作绑定与可信 Actor
+
+- 新增 `integration_action_bindings`、迁移 `20260730_0027` 和初始化 SQL；`connection_id + action_id`
+  唯一。首期仅提供只读 `gmail.search_messages`，默认未启用、未暴露。
+- 新增 `GET /api/v1/integrations/action-bindings` 和
+  `PUT /connections/{id}/actions/gmail.search_messages`。只有个人 Connection owner 能修改动作，且连接必须 active；
+  所有变更进入审计日志。
+- 启用后，Agent Registry 只为该 owner 生成固定 Connection 的延迟加载工具。工具直调 API 与 Agent Runtime
+  从认证上下文注入不可伪造的 actor ID，执行前再次校验 owner，拒绝模型参数伪造和同工作区成员越权。
+- 授权页已提供“启用/停用 Agent 读取”。动作只返回邮件摘要，执行审计不记录搜索词、正文、附件或令牌。
+- 验证通过：集成相关测试 `22 passed`、`alembic upgrade head`、`alembic check`、
+  `pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 已知边界：工作区聊天已传递可信成员 actor；工作流 Tool 节点仍不接受个人 Gmail 连接，避免没有可验证 owner
+  的后台运行越权。共享 Connection、邮件详情、草稿、发送和写操作审批仍待后续里程碑。
+
+## 2026-07-30 M3 Workspace Agent 可信成员贯通
+
+- `POST /api/v1/agents/chat` 与流式聊天入口将认证后的成员 ID 作为服务端内部参数传给 Workspace Agent；
+  该值不来自请求 body，也不会进入模型消息。
+- Workspace Agent Runtime 用该 ID 加载 owner 绑定的 Gmail 延迟工具，并在工具执行时继续校验 actor 与
+  Connection owner 一致。因此成员只能让 Agent 读取自己显式启用的 Gmail 账号，无法通过模型参数枚举或调用他人连接。
+- 验证通过：集成市场、OAuth 生命周期、Gmail Connector、动作绑定和 Workspace Agent actor 传递回归
+  `24 passed`；`alembic check`、`compileall` 与 `git diff --check` 通过。
+- 已知边界：工作流 Tool 节点、异步任务和 Copilot 不携带个人身份，不加载个人 Gmail 动作；它们后续只能通过
+  显式共享 Connection 与动作审批模型接入。
+
+## 2026-07-30 M3 Gmail 邮件详情
+
+- 新增 `GET /api/v1/integrations/connections/{id}/gmail/messages/{message_id}`，仍按当前工作区、当前成员和
+  Connection owner 三重校验；审计只记录 provider，不保存 message ID、搜索词、正文、附件或令牌。
+- `GmailConnectorService` 使用 Gmail `format=full`，仅递归提取首段 `text/plain` 正文，最长截断为 20,000
+  字符；HTML/MIME 原文、附件数据和 access/refresh token 均不会返回给浏览器或 Agent。
+- 新增独立的 `gmail.read_message` 动作绑定。账号本人必须显式启用，Agent Runtime 再以认证注入的 actor ID
+  二次校验；它和 `gmail.search_messages` 分开启停，避免“可搜索”隐式扩大为“可读正文”。
+- 应用授权页的邮件摘要可点击查看详情，并提供“启用/停用 Agent 正文”开关。
+- 验证通过：集成相关测试 `25 passed`、`pnpm --filter @qianzhi/web type-check`、`alembic check`、
+  `git diff --check`。
+- 已知边界：没有 HTML 正文渲染、附件下载、线程聚合、草稿、发送或任何写操作；这些能力必须在动作级审批
+  与范围升级审阅完成后再实现。
+
+## 2026-07-30 M3 飞书/钉钉工作区连接与受控动作（第一阶段）
+
+- 新增迁移 `20260730_0029`，允许企业应用 Connection 与动作绑定使用空 `owner_user_id` 表示工作区共享；
+ 个人 Gmail 连接仍保留 owner 隔离，列表和执行器只在明确的共享连接路径放宽到当前工作区成员。
+- 新增飞书、钉钉工作区企业应用连接、验证刷新和断开路径；建立连接仍要求 `integration.manage`，
+ 访问令牌通过 `EncryptedString` 加密保存，API 响应不返回 Client Secret 或 token。
+- 飞书首批动作覆盖消息、多维表格读取/写入和文档读取；钉钉首批动作覆盖群消息与待办。写动作的
+  `approval_mode` 固定为 `always`，并为表格写入、待办等操作要求调用方提供幂等键。
+- 应用授权页可建立工作区连接、查看连接状态并逐项启停 Agent 动作；个人连接与工作区共享连接使用同一列表，
+  但服务端继续按 owner 或 `integration.manage` 权限执行二次校验。
+- 验证通过：完整后端测试 `214 passed, 1 skipped`、前端 TypeScript、`alembic upgrade head`、
+  `alembic check` 与 `git diff --check`。
+- 已知边界：尚未使用真实飞书/钉钉租户凭据做端到端验收，也没有 Webhook、分布式 token 刷新锁和资源级授权；
+  上线前需在测试企业完成动作权限、幂等与审批链路联调。
+
+## 后续记录格式
+
+每次实施完成后增加日期小节，记录：交付范围、代码/迁移/API 证据、测试命令与结果、已知风险、下一步。跨模块摘要同步到 [项目总览](PROJECT_STATUS.md)。

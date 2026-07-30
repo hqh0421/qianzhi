@@ -412,6 +412,8 @@ def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
         "nodes": node_items,
         "edges": edge_items,
         "settings": workflow.settings or {"manualReviewRequired": True},
+        "pinned": workflow.pinned_at is not None,
+        "pinnedAt": format_datetime(workflow.pinned_at) if workflow.pinned_at else None,
         "createdAt": format_datetime(workflow.created_at),
         "updatedAt": format_datetime(workflow.updated_at),
     }
@@ -471,6 +473,38 @@ async def get_workflow_db(session: AsyncSession, workflow_id: str, tenant_id: st
     return workflow_to_dict(row, nodes, edges)
 
 
+async def update_workflow_list_entry_db(
+    session: AsyncSession,
+    workflow_id: str,
+    tenant_id: str | None = None,
+    *,
+    name: str | None = None,
+    pinned: bool | None = None,
+) -> dict | None:
+    repo = WorkflowRepository(session)
+    row = await repo.get(workflow_id, tenant_id=tenant_id)
+    if not row:
+        return None
+    await repo.update_list_entry(row, name=name, pinned=pinned)
+    nodes = await repo.get_nodes(row.id)
+    edges = await repo.get_edges(row.id)
+    return workflow_to_dict(row, nodes, edges)
+
+
+async def update_workflow_pinned_db(
+    session: AsyncSession,
+    workflow_id: str,
+    pinned: bool,
+    tenant_id: str | None = None,
+) -> dict | None:
+    return await update_workflow_list_entry_db(
+        session,
+        workflow_id,
+        tenant_id=tenant_id,
+        pinned=pinned,
+    )
+
+
 async def save_workflow_db(
     session: AsyncSession,
     workflow: dict,
@@ -491,7 +525,9 @@ async def save_workflow_db(
     enrich_workflow_metadata(workflow)
     validate_workflow_for_persistence(workflow, reject_lint=reject_lint)
     repo = WorkflowRepository(session)
-    await repo.upsert_definition(workflow, tenant_id=tenant_id)
+    row = await repo.upsert_definition(workflow, tenant_id=tenant_id)
+    workflow["pinned"] = row.pinned_at is not None
+    workflow["pinnedAt"] = format_datetime(row.pinned_at) if row.pinned_at else None
     return workflow
 
 

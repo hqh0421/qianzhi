@@ -8,6 +8,7 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
+  Copy,
   Database,
   Files,
   HelpCircle,
@@ -17,14 +18,21 @@ import {
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
+  Pencil,
+  Pin,
+  PinOff,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Table2,
-  Wrench
+Trash2,
+  Workflow as WorkflowIcon,
+  Wrench,
+  X,
 } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvas'
-import { apiGet, apiPut, apiDelete, apiPost } from '@/lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
@@ -76,6 +84,43 @@ const CanvasToolbar = dynamic(
 )
 
 type WorkspaceModule = 'workflow' | 'logs' | 'chat'
+
+type SidebarConversation = {
+  id: string
+  title: string
+  surface: string
+  pinned: boolean
+  pinnedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+type SidebarDeleteTarget =
+  | { kind: 'conversation'; id: string; name: string }
+  | { kind: 'workflow'; id: string; name: string }
+
+function displayConversationTitle(title: string) {
+  const normalized = (title || '')
+    .replace(/^\s*(?:#{1,6}\s*|\d+[.)、]\s*|[-+]\s*)/, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return normalized || '未命名对话'
+}
+
+function sortPinnedItems<T extends { pinned?: boolean; pinnedAt?: string | null; updatedAt: string }>(items: T[]) {
+  return [...items].sort((left, right) => {
+    if (Boolean(left.pinned) !== Boolean(right.pinned)) return left.pinned ? -1 : 1
+    const leftTime = new Date(left.pinnedAt || left.updatedAt).getTime()
+    const rightTime = new Date(right.pinnedAt || right.updatedAt).getTime()
+    return rightTime - leftTime
+  })
+}
+
+function toWorkflowSavePayload(workflow: WorkflowDefinition) {
+  const { pinned: _pinned, pinnedAt: _pinnedAt, ...payload } = workflow
+  return payload
+}
 
 type PendingWorkflowPreview = {
   previewId: string
@@ -295,9 +340,14 @@ export default function HomePage() {
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
   // ── Sidebar conversation history ──
-  const [sidebarConversations, setSidebarConversations] = useState<Array<{ id: string; title: string; surface: string; createdAt: string; updatedAt: string }>>([])
+  const [sidebarConversations, setSidebarConversations] = useState<SidebarConversation[]>([])
   const [sidebarConversationsLoading, setSidebarConversationsLoading] = useState(false)
-  const [openConversationMenuId, setOpenConversationMenuId] = useState<string | null>(null)
+const [sidebarConversationsError, setSidebarConversationsError] = useState<string | null>(null)
+  const [sidebarConversationMenuId, setSidebarConversationMenuId] = useState<string | null>(null)
+  const [renamingConversationId, setRenamingConversationId] = useState<string | null>(null)
+  const [renamingConversationTitle, setRenamingConversationTitle] = useState('')
+  const [sidebarDeleteTarget, setSidebarDeleteTarget] = useState<SidebarDeleteTarget | null>(null)
+  const [isDeletingSidebarItem, setIsDeletingSidebarItem] = useState(false)
   const [isConversationHistoryCollapsed, setIsConversationHistoryCollapsed] = useState(false)
   const [isWorkflowListCollapsed, setIsWorkflowListCollapsed] = useState(false)
   const currentConversationId = useConversationStore((s) => s.conversationId)
@@ -340,6 +390,8 @@ export default function HomePage() {
 
   // ── Local state (kept in page.tsx) ──
   const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
+  const [renamingWorkflowId, setRenamingWorkflowId] = useState<string | null>(null)
+  const [renamingWorkflowName, setRenamingWorkflowName] = useState('')
   const [workflowPrompt, setWorkflowPrompt] = useState(initialWorkflowPrompt)
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
   const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
@@ -363,6 +415,8 @@ export default function HomePage() {
   const skipConversationLoadRef = useRef(false)
   const canvasStreamingRef = useRef(false)
   const canvasReplayAbortRef = useRef<AbortController | null>(null)
+  const conversationRenameCancelledRef = useRef(false)
+  const workflowRenameCancelledRef = useRef(false)
 
   async function applyWorkflowWithCanvasReplay(
     nextWorkflow: WorkflowDefinition,
@@ -428,6 +482,37 @@ export default function HomePage() {
   useEffect(() => {
     if (activeModule === 'chat') void loadSidebarConversations()
   }, [activeModule])
+
+  useEffect(() => {
+    if (!sidebarConversationMenuId) return
+    function closeConversationMenu(event: PointerEvent) {
+      if (!(event.target as HTMLElement).closest('[data-conversation-menu]')) {
+        setSidebarConversationMenuId(null)
+      }
+    }
+    document.addEventListener('pointerdown', closeConversationMenu)
+    return () => document.removeEventListener('pointerdown', closeConversationMenu)
+  }, [sidebarConversationMenuId])
+
+  useEffect(() => {
+    if (!openWorkflowMenuId) return
+    function closeWorkflowMenu(event: PointerEvent) {
+      if (!(event.target as HTMLElement).closest('[data-workflow-menu]')) {
+        setOpenWorkflowMenuId(null)
+      }
+    }
+    document.addEventListener('pointerdown', closeWorkflowMenu)
+    return () => document.removeEventListener('pointerdown', closeWorkflowMenu)
+  }, [openWorkflowMenuId])
+
+  useEffect(() => {
+    if (!sidebarDeleteTarget || isDeletingSidebarItem) return
+    function closeDeleteDialog(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSidebarDeleteTarget(null)
+    }
+    window.addEventListener('keydown', closeDeleteDialog)
+    return () => window.removeEventListener('keydown', closeDeleteDialog)
+  }, [isDeletingSidebarItem, sidebarDeleteTarget])
 
   useEffect(() => {
     if (activeModule === 'chat') {
@@ -963,20 +1048,21 @@ export default function HomePage() {
   // ── Sidebar conversation history ──
   async function loadSidebarConversations() {
     setSidebarConversationsLoading(true)
+    setSidebarConversationsError(null)
     try {
-      const data = await apiGet<{ conversations: Array<{ id: string; title: string; surface: string; createdAt: string; updatedAt: string }> }>(
-        '/conversations/conversations?surface=workspace_agent&limit=30',
+      const data = await apiGet<{ conversations: SidebarConversation[] }>(
+        '/conversations/conversations?surface=workspace_agent&limit=100',
       )
       setSidebarConversations(data.conversations || [])
-    } catch {
-      setSidebarConversations([])
+    } catch (error) {
+      setSidebarConversationsError(getErrorMessage(error, '加载对话记录失败'))
     } finally {
       setSidebarConversationsLoading(false)
     }
   }
 
   async function deleteSidebarConversation(convId: string) {
-    setOpenConversationMenuId(null)
+    setSidebarConversationMenuId(null)
     try {
       await apiDelete(`/conversations/conversations/${convId}`)
       setSidebarConversations((prev) => prev.filter((c) => c.id !== convId))
@@ -985,7 +1071,49 @@ export default function HomePage() {
       if (current.conversationId === convId) {
         current.clear()
       }
-    } catch { /* 删除失败不阻断 */ }
+      return true
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '删除会话失败'))
+      return false
+    }
+  }
+
+  async function updateSidebarConversation(
+    conversation: SidebarConversation,
+    patch: { title?: string; pinned?: boolean },
+  ) {
+    try {
+      const data = await apiPatch<{ conversation: SidebarConversation }>(
+        `/conversations/conversations/${conversation.id}`,
+        patch,
+      )
+      setSidebarConversations((current) => {
+        const next = current.map((item) => item.id === conversation.id ? data.conversation : item)
+        return sortPinnedItems(next)
+      })
+      return true
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '更新会话失败'))
+      return false
+    }
+  }
+
+  function startConversationRename(conversation: SidebarConversation) {
+    conversationRenameCancelledRef.current = false
+    setRenamingConversationId(conversation.id)
+    setRenamingConversationTitle(conversation.title || '')
+    setSidebarConversationMenuId(null)
+  }
+
+  async function submitConversationRename(conversation: SidebarConversation) {
+    if (renamingConversationId !== conversation.id) return
+    const cancelled = conversationRenameCancelledRef.current
+    conversationRenameCancelledRef.current = false
+    const title = renamingConversationTitle.trim()
+    setRenamingConversationId(null)
+    setRenamingConversationTitle('')
+    if (cancelled || !title || title === conversation.title) return
+    await updateSidebarConversation(conversation, { title })
   }
 
   async function renameSidebarConversation(convId: string) {
@@ -1010,14 +1138,18 @@ export default function HomePage() {
   }
 
   function selectSidebarConversation(conv: { id: string; surface: string }) {
-    useConversationStore.getState().setWorkflowContext(null, conv.id)
+    const conversationStore = useConversationStore.getState()
+    conversationStore.setWorkflowContext(null, conv.id)
+    const targetContextKey = useConversationStore.getState().contextKey
     setActiveModule('chat')
     void (async () => {
       try {
         const data = await apiGet<{ messages: Array<{ id: string; role: string; content: string; toolCalls?: unknown[]; workflowDiff?: unknown; metadata?: Record<string, unknown>; createdAt?: string }> }>(
           `/conversations/conversations/${conv.id}/messages`,
         )
-        useConversationStore.getState().replaceMessages(
+        const latestStore = useConversationStore.getState()
+        if (latestStore.getContextSnapshot(targetContextKey).isGenerating) return
+        latestStore.replaceMessages(
           (data.messages || [])
             .filter((m) => m.role === 'user' || m.role === 'assistant')
             .map((m) => ({
@@ -1029,11 +1161,46 @@ export default function HomePage() {
               workflowDiff: (m.workflowDiff as any) || undefined,
               metadata: m.metadata || {},
             })),
+          targetContextKey,
         )
       } catch {
-        useConversationStore.getState().replaceMessages([])
+        // 保留本地快照；后台流仍可能在该会话继续写入。
       }
     })()
+  }
+
+  async function refreshPersistedConversationMessages(conversationId: string) {
+    try {
+      const history = await fetchConversationMessages(conversationId, 100)
+      const current = useConversationStore.getState()
+      if (current.conversationId !== conversationId || current.isGenerating) return
+      current.replaceMessages(toConversationStoreMessages(history), current.contextKey)
+    } catch {
+      // 流式结果已在本地完成，持久化 ID 同步失败不覆盖当前可见消息。
+    }
+  }
+
+  async function rewindChatToMessage(messageId: string) {
+    const conversation = useConversationStore.getState()
+    if (conversation.isGenerating) return null
+    const target = conversation.messages.find((message) => message.id === messageId && message.role === 'user')
+    if (!target) return null
+
+    try {
+      if (conversation.conversationId && !messageId.startsWith('msg-')) {
+        await apiDelete(
+          `/conversations/conversations/${conversation.conversationId}/messages/${messageId}/tail`,
+        )
+      }
+      const content = useConversationStore.getState().editUserMessage(messageId)
+      useConversationStore.getState().clearGenerationSteps()
+      useToastStore.getState().addToast('info', '已从编辑位置重新发送。')
+      void loadSidebarConversations()
+      return content
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '回退会话失败'))
+      return null
+    }
   }
 
   async function newChat() {
@@ -1054,7 +1221,8 @@ export default function HomePage() {
     approvalId?: string,
   ) {
     const conversation = useConversationStore.getState()
-    const chatContextKey = conversation.contextKey
+    let chatContextKey = conversation.contextKey
+    let streamConversationId = conversation.conversationId
     if (!approvedToolCallKeys?.length) conversation.addUserMessage(prompt, chatContextKey)
     conversation.setGenerating(true, chatContextKey)
     setWorkflowError('')
@@ -1062,11 +1230,38 @@ export default function HomePage() {
     if (!approvedToolCallKeys?.length) conversation.addAssistantMessage('', undefined, chatContextKey)
     let streamedText = ''
 
+    if (!streamConversationId) {
+      try {
+        const created = await apiPost<{ conversation: SidebarConversation }>(
+          '/conversations/conversations',
+          {
+            surface,
+            title: displayConversationTitle(prompt).slice(0, 80),
+          },
+        )
+        streamConversationId = created.conversation.id
+        chatContextKey = conversation.promoteChatContext(streamConversationId, chatContextKey)
+        setSidebarConversations((current) => sortPinnedItems([
+          created.conversation,
+          ...current.filter((item) => item.id !== created.conversation.id),
+        ]))
+      } catch (error) {
+        conversation.updateLastAssistantMessage(
+          `抱歉，${getErrorMessage(error, '创建会话失败')}`,
+          undefined,
+          chatContextKey,
+        )
+        conversation.setGenerating(false, chatContextKey)
+        conversation.clearGenerationSteps(chatContextKey)
+        return
+      }
+    }
+
     await agentChatSend({
       surface,
       prompt,
       contextKey: chatContextKey,
-      conversationId: conversation.conversationId,
+      conversationId: streamConversationId,
       attachments: attachments?.map((f) => ({ id: f.id, url: f.url, name: f.name, size: f.size, contentType: f.contentType })),
       resourceRefs,
       approvalMode: agentApprovalMode,
@@ -1102,6 +1297,7 @@ export default function HomePage() {
         conversation.clearGenerationSteps(chatContextKey)
         if (meta?.conversationId) {
           conversation.promoteChatContext(meta.conversationId, chatContextKey)
+          void refreshPersistedConversationMessages(meta.conversationId)
         }
       },
       onError: (err) => {
@@ -1262,7 +1458,10 @@ export default function HomePage() {
 
     notifySaveStatus('saving')
     try {
-      const data = await apiPut<{ workflow?: WorkflowDefinition }>(`/workflows/${nextWorkflow.id}/state`, nextWorkflow)
+      const data = await apiPut<{ workflow?: WorkflowDefinition }>(
+        `/workflows/${nextWorkflow.id}/state`,
+        toWorkflowSavePayload(nextWorkflow),
+      )
       const savedWorkflow = data.workflow || nextWorkflow
       setWorkflow(savedWorkflow)
       setWorkflows((items) => items.map((item) => item.id === savedWorkflow.id ? savedWorkflow : item))
@@ -1279,12 +1478,48 @@ export default function HomePage() {
     }
   }
 
-  function renameWorkflow(id: string) {
-    const cur = workflows.find((i) => i.id === id); if (!cur) return
-    const name = window.prompt('重命名工作流', cur.name)?.trim(); if (!name) return
-    const next = { ...cur, name, updatedAt: new Date().toISOString() }
-    setWorkflows((i) => i.map((w) => w.id === id ? next : w))
-    if (workflow?.id === id) setWorkflow(next)
+  function startWorkflowRename(item: WorkflowDefinition) {
+    workflowRenameCancelledRef.current = false
+    setRenamingWorkflowId(item.id)
+    setRenamingWorkflowName(item.name)
+    setOpenWorkflowMenuId(null)
+  }
+
+  async function commitWorkflowRename(item: WorkflowDefinition) {
+    if (renamingWorkflowId !== item.id) return
+    const cancelled = workflowRenameCancelledRef.current
+    workflowRenameCancelledRef.current = false
+    const name = renamingWorkflowName.trim()
+    setRenamingWorkflowId(null)
+    setRenamingWorkflowName('')
+    if (cancelled || !name || name === item.name) return
+
+    const next = { ...item, name, updatedAt: new Date().toISOString() }
+    setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? next : candidate))
+    if (workflow?.id === item.id) {
+      setWorkflow(next)
+      setWorkflowName(name)
+    }
+
+    try {
+      const data = await apiPatch<{ workflow?: WorkflowDefinition }>(
+        `/workflows/${item.id}`,
+        { name },
+      )
+      const savedWorkflow = data.workflow || next
+      setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
+      if (useExecutionStore.getState().workflow?.id === item.id) {
+        setWorkflow(savedWorkflow)
+        setWorkflowName(savedWorkflow.name)
+      }
+    } catch (error) {
+      setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? item : candidate))
+      if (useExecutionStore.getState().workflow?.id === item.id) {
+        setWorkflow(item)
+        setWorkflowName(item.name)
+      }
+      useToastStore.getState().addToast('error', getErrorMessage(error, '重命名失败，请稍后重试'))
+    }
   }
 
   function copyWorkflow(id: string) {
@@ -1294,14 +1529,46 @@ export default function HomePage() {
     setWorkflows((i) => [copied, ...i]); setWorkflow(copied); setActiveModule('workflow')
   }
 
+  async function updateWorkflowPinned(item: WorkflowDefinition) {
+    setOpenWorkflowMenuId(null)
+    try {
+      const data = await apiPatch<{ workflow: WorkflowDefinition }>(
+        `/workflows/${item.id}`,
+        { pinned: !item.pinned },
+      )
+      setWorkflows((current) => sortPinnedItems(
+        current.map((candidate) => candidate.id === item.id ? data.workflow : candidate),
+      ))
+      if (useExecutionStore.getState().workflow?.id === item.id) {
+        setWorkflow(data.workflow)
+      }
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '更新工作流失败'))
+    }
+  }
+
   async function deleteWorkflow(id: string) {
-    const next = workflows.filter((i) => i.id !== id)
-    const fb = next[0] ?? createBlankWorkflow()
-    setWorkflows(next.length ? next : [fb])
-    if (workflow?.id === id) setWorkflow(fb)
     try {
       await apiDelete(`/workflows/${id}`)
-    } catch { /* 删除失败不阻断 UI */ }
+      const next = workflows.filter((item) => item.id !== id)
+      const fallback = next[0] ?? createBlankWorkflow()
+      setWorkflows(next.length ? next : [fallback])
+      if (useExecutionStore.getState().workflow?.id === id) setWorkflow(fallback)
+      return true
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '删除工作流失败'))
+      return false
+    }
+  }
+
+  async function confirmSidebarDelete() {
+    if (!sidebarDeleteTarget || isDeletingSidebarItem) return
+    setIsDeletingSidebarItem(true)
+    const deleted = sidebarDeleteTarget.kind === 'conversation'
+      ? await deleteSidebarConversation(sidebarDeleteTarget.id)
+      : await deleteWorkflow(sidebarDeleteTarget.id)
+    setIsDeletingSidebarItem(false)
+    if (deleted) setSidebarDeleteTarget(null)
   }
 
   // ── Render ──
@@ -1325,6 +1592,7 @@ export default function HomePage() {
           </button>
         </div>
 
+        <div className="sidebarBody">
         <nav className="sidebarNav">
           <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><MessageSquare size={17} /><span>新对话</span></button>
           <button className={activeModule === 'workflow' ? 'active' : ''} onClick={() => setActiveModule('workflow')} title="工作流" type="button"><Home size={17} /><span>工作流</span></button>
@@ -1353,30 +1621,109 @@ export default function HomePage() {
           {!isConversationHistoryCollapsed ? (
             <div className="sidebarConversationList">
               {sidebarConversationsLoading && sidebarConversations.length === 0 ? <p>加载中...</p> : null}
-              {!sidebarConversationsLoading && sidebarConversations.length === 0 ? <p>暂无对话记录</p> : null}
-              {sidebarConversations.map((conv) => (
-                <div className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}`} key={conv.id}>
-                  <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={conv.title} type="button">
-                    <MessageSquare size={14} className="sidebarConversationIcon" />
-                    <span className="sidebarConversationTitle">{conv.title || '未命名对话'}</span>
-                  </button>
+              {sidebarConversationsError ? (
+                <div className="sidebarConversationError" role="alert">
+                  <span>{sidebarConversationsError}</span>
                   <button
-                    aria-expanded={openConversationMenuId === conv.id}
-                    aria-label={`${conv.title || '未命名对话'}的更多操作`}
-                    className="sidebarConversationMenuButton"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setOpenConversationMenuId((current) => current === conv.id ? null : conv.id)
-                    }}
-                    title="更多"
+                    disabled={sidebarConversationsLoading}
+                    onClick={() => void loadSidebarConversations()}
+                    title="重新加载对话记录"
                     type="button"
                   >
-                    <MoreHorizontal size={15} />
+                    <RefreshCw size={13} />
                   </button>
-                  {openConversationMenuId === conv.id ? (
-                    <div className="workflowMenu sidebarConversationMenu">
-                      <button onClick={() => void renameSidebarConversation(conv.id)} type="button">重命名</button>
-                      <button onClick={() => void deleteSidebarConversation(conv.id)} type="button">删除</button>
+                </div>
+              ) : null}
+              {!sidebarConversationsLoading && !sidebarConversationsError && sidebarConversations.length === 0 ? <p>暂无对话记录</p> : null}
+              {sidebarConversations.map((conv) => (
+                <div
+                  className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}${sidebarConversationMenuId === conv.id ? ' menuOpen' : ''}`}
+                  data-conversation-menu
+                  key={conv.id}
+                >
+                  {renamingConversationId === conv.id ? (
+                    <form
+                      className="sidebarConversationRename"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void submitConversationRename(conv)
+                      }}
+                    >
+                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <MessageSquare size={14} className="sidebarConversationIcon" />}
+                      <input
+                        aria-label="会话名称"
+                        autoFocus
+                        maxLength={200}
+                        onBlur={() => void submitConversationRename(conv)}
+                        onChange={(event) => setRenamingConversationTitle(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void submitConversationRename(conv)
+                          } else if (event.key === 'Escape') {
+                            conversationRenameCancelledRef.current = true
+                            event.currentTarget.blur()
+                          }
+                        }}
+                        value={renamingConversationTitle}
+                      />
+                    </form>
+                  ) : (
+                    <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={displayConversationTitle(conv.title)} type="button">
+                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <MessageSquare size={14} className="sidebarConversationIcon" />}
+                      <span className="sidebarConversationTitle">{displayConversationTitle(conv.title)}</span>
+                    </button>
+                  )}
+                  {renamingConversationId !== conv.id ? (
+                    <button
+                      aria-expanded={sidebarConversationMenuId === conv.id}
+                      aria-label={`管理会话：${displayConversationTitle(conv.title)}`}
+                      className="sidebarConversationMore"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setSidebarConversationMenuId((current) => current === conv.id ? null : conv.id)
+                      }}
+                      title="更多操作"
+                      type="button"
+                    >
+                      <MoreHorizontal size={14} />
+                    </button>
+                  ) : null}
+                  {sidebarConversationMenuId === conv.id ? (
+                    <div className="sidebarConversationMenu" role="menu">
+                      <button
+                        onClick={() => startConversationRename(conv)}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <Pencil size={13} />重命名
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSidebarConversationMenuId(null)
+                          void updateSidebarConversation(conv, { pinned: !conv.pinned })
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        {conv.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        {conv.pinned ? '取消置顶' : '置顶'}
+                      </button>
+                      <button
+                        className="danger"
+                        onClick={() => {
+                          setSidebarConversationMenuId(null)
+                          setSidebarDeleteTarget({
+                            kind: 'conversation',
+                            id: conv.id,
+                            name: displayConversationTitle(conv.title),
+                          })
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <Trash2 size={13} />删除
+                      </button>
                     </div>
                   ) : null}
                 </div>
@@ -1410,28 +1757,90 @@ export default function HomePage() {
               {isWorkflowListCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
               <span>工作流列表</span>
             </button>
-            <div>
-              <button title="更多" type="button"><MoreHorizontal size={15} /></button>
-              <button onClick={createNewWorkflow} title="新建" type="button"><Plus size={15} /></button>
-            </div>
+            <button onClick={createNewWorkflow} title="新建" type="button"><Plus size={15} /></button>
           </div>
           {!isWorkflowListCollapsed ? (
             <div className="sidebarWorkflowList">
-              {workflows.length ? workflows.slice(0, 8).map((item) => (
-                <div className={workflow?.id === item.id ? 'active workflowListRow' : 'workflowListRow'} key={item.id}>
-                  <button className="workflowItem" onClick={() => { setWorkflow(item); setActiveModule('workflow') }} type="button">{item.name}</button>
-                  <button className="workflowMenuButton" onClick={(e) => { e.stopPropagation(); setOpenWorkflowMenuId((c) => c === item.id ? null : item.id) }} type="button"><MoreHorizontal size={15} /></button>
+              {workflows.length ? workflows.map((item) => (
+                <div
+                  className={`${workflow?.id === item.id ? 'active ' : ''}workflowListRow${openWorkflowMenuId === item.id ? ' menuOpen' : ''}`}
+                  data-workflow-menu
+                  key={item.id}
+                >
+                  {renamingWorkflowId === item.id ? (
+                    <form
+                      className="workflowRenameForm"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void commitWorkflowRename(item)
+                      }}
+                    >
+                      {item.pinned ? <Pin className="workflowPin" size={13} /> : <WorkflowIcon className="workflowIcon" size={14} />}
+                      <input
+                        aria-label="工作流名称"
+                        autoFocus
+                        maxLength={200}
+                        onBlur={() => void commitWorkflowRename(item)}
+                        onChange={(event) => setRenamingWorkflowName(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            void commitWorkflowRename(item)
+                          } else if (event.key === 'Escape') {
+                            workflowRenameCancelledRef.current = true
+                            event.currentTarget.blur()
+                          }
+                        }}
+                        value={renamingWorkflowName}
+                      />
+                    </form>
+                  ) : (
+                    <>
+                      <button className="workflowItem" onClick={() => { setWorkflow(item); setActiveModule('workflow') }} title={item.name} type="button">
+                        {item.pinned ? <Pin className="workflowPin" size={13} /> : <WorkflowIcon className="workflowIcon" size={14} />}
+                        <span>{item.name}</span>
+                      </button>
+                      <button
+                        aria-expanded={openWorkflowMenuId === item.id}
+                        aria-label={`管理工作流：${item.name}`}
+                        className="workflowMenuButton"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setOpenWorkflowMenuId((current) => current === item.id ? null : item.id)
+                        }}
+                        title="更多操作"
+                        type="button"
+                      >
+                        <MoreHorizontal size={15} />
+                      </button>
+                    </>
+                  )}
                   {openWorkflowMenuId === item.id ? (
-                    <div className="workflowMenu">
-                      <button onClick={() => renameWorkflow(item.id)} type="button">重命名</button>
-                      <button onClick={() => copyWorkflow(item.id)} type="button">复制</button>
-                      <button onClick={() => deleteWorkflow(item.id)} type="button">删除</button>
+                    <div className="workflowMenu" role="menu">
+                      <button onClick={() => startWorkflowRename(item)} role="menuitem" type="button"><Pencil size={13} />重命名</button>
+                      <button onClick={() => void updateWorkflowPinned(item)} role="menuitem" type="button">
+                        {item.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        {item.pinned ? '取消置顶' : '置顶'}
+                      </button>
+                      <button onClick={() => { setOpenWorkflowMenuId(null); copyWorkflow(item.id) }} role="menuitem" type="button"><Copy size={13} />复制</button>
+                      <button
+                        className="danger"
+                        onClick={() => {
+                          setOpenWorkflowMenuId(null)
+                          setSidebarDeleteTarget({ kind: 'workflow', id: item.id, name: item.name })
+                        }}
+                        role="menuitem"
+                        type="button"
+                      >
+                        <Trash2 size={13} />删除
+                      </button>
                     </div>
                   ) : null}
                 </div>
               )) : <div className="active workflowListRow"><button className="workflowItem" onClick={createNewWorkflow} type="button">新建空白画布</button></div>}
             </div>
           ) : null}
+        </div>
         </div>
 
         <div className="sidebarFooter">
@@ -1529,7 +1938,7 @@ export default function HomePage() {
       />
 
       {activeModule === 'chat' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+        <div className="chatModule">
           <ChatView
             onSend={handleChatSend}
             onCancel={() => {
@@ -1547,11 +1956,48 @@ export default function HomePage() {
             approvalMode={agentApprovalMode}
             onApprovalModeChange={setAgentApprovalMode}
             onApprove={approvePendingToolCalls}
+            onRewind={rewindChatToMessage}
           />
         </div>
       )}
 
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} />}
+      {sidebarDeleteTarget ? (
+        <div
+          className="sidebarDeleteOverlay"
+          onMouseDown={() => {
+            if (!isDeletingSidebarItem) setSidebarDeleteTarget(null)
+          }}
+        >
+          <section
+            aria-modal="true"
+            className="sidebarDeleteDialog"
+            onMouseDown={(event) => event.stopPropagation()}
+            role="alertdialog"
+          >
+            <button
+              className="sidebarDeleteClose"
+              disabled={isDeletingSidebarItem}
+              onClick={() => setSidebarDeleteTarget(null)}
+              title="关闭"
+              type="button"
+            >
+              <X size={16} />
+            </button>
+            <div className="sidebarDeleteIcon"><Trash2 size={20} /></div>
+            <div className="sidebarDeleteBody">
+              <h2>删除{sidebarDeleteTarget.kind === 'conversation' ? '对话记录' : '工作流'}？</h2>
+              <p>“{sidebarDeleteTarget.name}”将被永久删除，无法恢复。</p>
+            </div>
+            <footer>
+              <button disabled={isDeletingSidebarItem} onClick={() => setSidebarDeleteTarget(null)} type="button">取消</button>
+              <button className="danger" disabled={isDeletingSidebarItem} onClick={() => void confirmSidebarDelete()} type="button">
+                {isDeletingSidebarItem ? '删除中...' : '删除'}
+              </button>
+            </footer>
+          </section>
+        </div>
+      ) : null}
       <ToastContainer />
     </main>
   )

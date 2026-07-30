@@ -1,4 +1,6 @@
-from sqlalchemy import Boolean, Float, ForeignKey, PrimaryKeyConstraint, String, Text
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, PrimaryKeyConstraint, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,6 +20,7 @@ class Workflow(TimestampMixin, Base):
     edges_snapshot: Mapped[list] = mapped_column("edges", JSONB, default=list)
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
     tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     nodes: Mapped[list["WorkflowNode"]] = relationship(
         back_populates="workflow",

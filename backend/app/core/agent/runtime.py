@@ -51,12 +51,16 @@ MAX_WEB_FETCH_CALLS_PER_RUN = 3
 MAX_BROWSER_DISCOVERY_CALLS_PER_RUN = 2
 MAX_WEB_API_FETCH_CALLS_PER_RUN = 6
 MAX_WEB_SITE_SEARCH_CALLS_PER_RUN = 5
+MAX_WEB_RETRIEVE_CALLS_PER_RUN = 4
+MAX_BROWSER_WORKFLOW_CALLS_PER_RUN = 2
 TOOL_CALL_BUDGETS = {
     "web_search": MAX_WEB_SEARCH_CALLS_PER_RUN,
     "web_fetch": MAX_WEB_FETCH_CALLS_PER_RUN,
     "browser_network_discover": MAX_BROWSER_DISCOVERY_CALLS_PER_RUN,
     "web_api_fetch": MAX_WEB_API_FETCH_CALLS_PER_RUN,
     "web_site_search": MAX_WEB_SITE_SEARCH_CALLS_PER_RUN,
+    "web_retrieve": MAX_WEB_RETRIEVE_CALLS_PER_RUN,
+    "browser_workflow_run": MAX_BROWSER_WORKFLOW_CALLS_PER_RUN,
 }
 REACT_EXECUTION_PROMPT = (
     "\n\n## 执行模式：ReAct\n"
@@ -166,16 +170,20 @@ def _collect_citations_from_tool_calls(tool_calls: list[AgentRuntimeToolCall]) -
                     snippet=item.get("content") or "",
                     tool_name=name,
                 )
-        elif name in {"web_fetch", "browser_network_discover", "web_api_fetch"}:
+        elif name in {"web_fetch", "browser_network_discover", "browser_workflow_run", "web_api_fetch"}:
             url = str(data.get("finalUrl") or data.get("url") or arguments.get("url") or "").strip()
             if url:
+                extracts = data.get("extracts") if isinstance(data.get("extracts"), list) else []
+                extracted_text = ""
+                if extracts and isinstance(extracts[0], dict):
+                    extracted_text = str(extracts[0].get("text") or "")
                 _append_citation(
                     citations,
                     seen,
                     source_type="web",
                     title=str(data.get("title") or url),
                     url=url,
-                    snippet=data.get("text") or result.get("summary") or "",
+                    snippet=data.get("text") or extracted_text or result.get("summary") or "",
                     tool_name=name,
                     score=(data.get("quality") or {}).get("score") if isinstance(data.get("quality"), dict) else None,
                 )
@@ -457,6 +465,7 @@ class AgentRuntime:
         initial_workflow_preview: dict[str, Any] | None = None,
         initial_block_id_mapping: dict[str, str] | None = None,
         preapproved_tool_names: set[str] | None = None,
+        trusted_actor_id: str | None = None,
     ) -> AgentRuntimeRunResponse:
         """Run the agent loop.
 
@@ -525,19 +534,21 @@ class AgentRuntime:
                     resume_state_id
                 )
 
-        full_registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
-        default_subagent_registry = create_default_subagent_registry()
-        subagent_internal_tools = _collect_subagent_internal_tool_names(
-            default_subagent_registry
+        full_registry = await load_agent_tool_registry(
+            session=session,
+            workspace_id=request.workspace_id,
+            actor_user_id=trusted_actor_id,
         )
+        subagent_registry = create_default_subagent_registry()
         requested_tool_names = _resolve_requested_tool_names(request)
-        visible_subagents = default_subagent_registry.list()
+        visible_subagents = subagent_registry.list()
         if requested_tool_names:
             visible_subagents = [agent for agent in visible_subagents if agent.name in requested_tool_names]
         filtered_subagent_registry = SubAgentRegistry()
         for agent in visible_subagents:
             filtered_subagent_registry.register(agent)
         subagent_registry = filtered_subagent_registry
+        subagent_internal_tools = _collect_subagent_internal_tool_names(subagent_registry)
         # A main-agent request cannot bypass delegation by explicitly asking
         # for any tool owned by a child agent, even when that child is not
         # included in the current request's visible subagent list.
@@ -1164,13 +1175,9 @@ class AgentRuntime:
                             )
                             result_dict = result.to_dict()
                         else:
-                            if name == "web_search":
-                                # Reserve before the first await in registry.execute so
-                                # parallel tool calls cannot exceed the hard limit.
-                                web_search_call_count += 1
-                            runtime_context = None
+                            runtime_context = {"actor_user_id": trusted_actor_id} if trusted_actor_id else None
                             if request.dry_run and name == "edit_workflow":
-                                runtime_context = {}
+                                runtime_context = dict(runtime_context or {})
                                 if current_workflow_preview is not None:
                                     runtime_context["current_workflow"] = current_workflow_preview
                                 if current_block_id_mapping:
@@ -1204,8 +1211,10 @@ class AgentRuntime:
                             if name in {
                                 "web_fetch",
                                 "browser_network_discover",
+                                "browser_workflow_run",
                                 "web_api_fetch",
                                 "web_site_search",
+                                "web_retrieve",
                             } and isinstance(quality, dict):
                                 counts_toward_budget = quality.get("level") != "low"
                             if cache_hit or limit_reached:

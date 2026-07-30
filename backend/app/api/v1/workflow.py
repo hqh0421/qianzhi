@@ -28,6 +28,7 @@ from app.schemas.copilot import (
 )
 from app.schemas.workflow import (
     WorkflowGenerateRequest,
+    WorkflowListEntryUpdateRequest,
     WorkflowListResponse,
     WorkflowNodeDefinitionListResponse,
     WorkflowNodeDefinitionSchema,
@@ -252,6 +253,60 @@ async def delete_workflow(workflow_id: str, context: WorkspaceContext = Depends(
         await session.rollback()
         logger.exception("Delete workflow failed")
         raise
+    finally:
+        await session.close()
+
+
+@router.patch("/{workflow_id}")
+async def update_workflow_list_entry(
+    workflow_id: str,
+    body: WorkflowListEntryUpdateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if body.name is None and body.pinned is None:
+        raise HTTPException(status_code=400, detail="请提供需要更新的工作流字段")
+    if body.name is not None and not body.name.strip():
+        raise HTTPException(status_code=400, detail="工作流名称不能为空")
+
+    session = session_factory.create_session()
+    try:
+        updated = await workflow_service.update_workflow_list_entry_db(
+            session,
+            workflow_id,
+            tenant_id=current_workspace_id(),
+            name=body.name,
+            pinned=body.pinned,
+        )
+        if not updated:
+            raise HTTPException(status_code=404, detail="工作流不存在")
+        updated_fields = [
+            field
+            for field, value in (("name", body.name), ("pinned", body.pinned))
+            if value is not None
+        ]
+        if body.name is not None:
+            audit_action = "workflow.updated"
+        else:
+            audit_action = "workflow.pinned" if body.pinned else "workflow.unpinned"
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action=audit_action,
+            resource_type="workflow",
+            resource_id=workflow_id,
+            metadata={"fields": updated_fields},
+        )
+        await session.commit()
+        return {"workflow": updated}
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception as exc:
+        await session.rollback()
+        logger.exception("Update workflow list entry failed: %s", str(exc)[:200])
+        raise HTTPException(status_code=500, detail=f"更新工作流失败: {str(exc)[:200]}")
     finally:
         await session.close()
 

@@ -21,15 +21,28 @@ class AgentV1GuardrailTests(unittest.TestCase):
         self.assertFalse(requires_confirmation("edit_workflow", {"operations": []}, dry_run=True))
 
     def test_approval_modes_follow_the_requested_scope(self):
-        self.assertFalse(
-            requires_confirmation("file_delete", {"fileId": "file-1"}, approval_mode="full_access")
-        )
-        self.assertTrue(
-            requires_confirmation("web_search", {"query": "审批模式"}, approval_mode="ask_every_time")
-        )
-        self.assertFalse(
-            requires_confirmation("web_search", {"query": "审批模式"}, approval_mode="risk_only")
-        )
+        self.assertFalse(requires_confirmation("file_delete", {"fileId": "file-1"}, approval_mode="full_access"))
+        self.assertTrue(requires_confirmation("web_search", {"query": "审批模式"}, approval_mode="ask_every_time"))
+        self.assertFalse(requires_confirmation("web_search", {"query": "审批模式"}, approval_mode="risk_only"))
+
+    def test_integration_writes_require_confirmation_even_in_full_access(self):
+        for tool_name in (
+            "gmail_create_draft_connection",
+            "gmail_send_message_connection",
+            "feishu_send_message_connection",
+            "feishu_bitable_create_record_connection",
+            "feishu_bitable_update_record_connection",
+            "dingtalk_send_group_message_connection",
+            "dingtalk_create_todo_connection",
+        ):
+            with self.subTest(tool_name=tool_name):
+                self.assertTrue(
+                    requires_confirmation(
+                        tool_name,
+                        {"target": "explicit"},
+                        approval_mode="full_access",
+                    )
+                )
 
     def test_approval_result_is_structured_for_a_client_confirmation_flow(self):
         result = approval_required_result("file_delete", {"fileId": "file-1"})

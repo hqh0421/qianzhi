@@ -126,7 +126,10 @@ async def _generate_title(
 
 def _sanitize_title(value: str) -> str:
     title = (value or "").strip()
+    title = re.sub(r"^\s*(?:#{1,6}\s*|\d+[.)、]\s*|[-+]\s*)", "", title)
     title = re.sub(r"^[#\-\*\s\"'“”‘’《》]+", "", title)
+    title = re.sub(r"[*_`~]+", "", title)
+    title = re.sub(r"^(?:标题|对话标题)\s*[：:]\s*", "", title)
     title = re.sub(r"[\"'“”‘’《》。；;：:\s]+$", "", title)
     title = re.sub(r"\s+", " ", title)
     if not title:

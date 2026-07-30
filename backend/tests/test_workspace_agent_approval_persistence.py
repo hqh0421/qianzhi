@@ -89,3 +89,52 @@ def test_waiting_approval_requests_are_persisted_with_assistant_message(monkeypa
     assert response.approval_requests == [approval_request]
     assert added_messages[-1]["role"] == "assistant"
     assert added_messages[-1]["metadata"]["approvalRequests"] == [approval_request]
+
+
+def test_workspace_agent_forwards_server_trusted_actor_to_runtime(monkeypatch):
+    captured: dict = {}
+
+    class _Repository:
+        async def add_message(self, _conversation, **_kwargs):
+            return SimpleNamespace()
+
+        async def list_messages(self, *_args, **_kwargs):
+            return []
+
+    conversation = SimpleNamespace(id="conversation-actor", workspace_id="workspace-actor")
+    session_context = SimpleNamespace(conversation=conversation, repository=_Repository())
+
+    async def resolve_session(*_args, **_kwargs):
+        return session_context
+
+    async def run_runtime(**kwargs):
+        captured.update(kwargs)
+        return AgentRuntimeRunResponse(content="完成", status="succeeded", model="mock-agent", tokens={})
+
+    async def compress_history(*_args, **_kwargs):
+        return []
+
+    async def skip_title(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.agent_chat_handlers.workspace_agent_handler.resolve_agent_session", resolve_session)
+    monkeypatch.setattr("app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime", run_runtime)
+    monkeypatch.setattr("app.services.context_compression_service.compress_if_needed", compress_history)
+    monkeypatch.setattr("app.services.agent_chat_handlers.workspace_agent_handler.auto_title_after_first_turn", skip_title)
+
+    asyncio.run(
+        handle_workspace_agent_chat(
+            SimpleNamespace(),
+            AgentBranch(
+                surface="workspace_agent",
+                scope_type="workspace",
+                scope_id="workspace-actor",
+                workflow_id=None,
+                workspace_id="workspace-actor",
+            ),
+            AgentChatRequest(surface="workspace_agent", prompt="读取我的 Gmail", workspaceId="workspace-actor"),
+            trusted_actor_id="user-owner",
+        )
+    )
+
+    assert captured["trusted_actor_id"] == "user-owner"

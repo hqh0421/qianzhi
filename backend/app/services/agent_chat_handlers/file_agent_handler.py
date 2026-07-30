@@ -32,10 +32,11 @@ async def handle_file_agent_chat(
     progress_callback=None,
     *,
     abort_signal=None,
+    trusted_actor_id: str | None = None,
 ) -> AgentChatResponse:
     """Execute a file-scoped generic assistant turn."""
 
-    del abort_signal
+    del abort_signal, trusted_actor_id
     if not request.attachments:
         raise ValueError("file_agent 至少需要一个附件")
 

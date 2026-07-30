@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +23,7 @@ class WorkflowRepository:
         stmt = (
             select(Workflow)
             .options(selectinload(Workflow.nodes), selectinload(Workflow.edges))
-            .order_by(Workflow.updated_at.desc())
+            .order_by(Workflow.pinned_at.desc().nullslast(), Workflow.updated_at.desc())
         )
         if tenant_id:
             stmt = stmt.where(Workflow.tenant_id == tenant_id)
@@ -54,6 +56,31 @@ class WorkflowRepository:
         await self._session.flush()
         logger.info("Workflow deleted: id=%s", workflow_id)
         return True
+
+    async def update_list_entry(
+        self,
+        workflow: Workflow,
+        *,
+        name: str | None = None,
+        pinned: bool | None = None,
+    ) -> Workflow:
+        if name is not None:
+            workflow.name = name.strip()[:200]
+        if pinned is not None:
+            workflow.pinned_at = datetime.now(UTC) if pinned else None
+        self._session.add(workflow)
+        await self._session.flush()
+        await self._session.refresh(workflow)
+        logger.info(
+            "Workflow list entry updated: id=%s nameChanged=%s pinned=%s",
+            workflow.id,
+            name is not None,
+            workflow.pinned_at is not None,
+        )
+        return workflow
+
+    async def update_pinned(self, workflow: Workflow, pinned: bool) -> Workflow:
+        return await self.update_list_entry(workflow, pinned=pinned)
 
     async def upsert_definition(self, workflow: dict, tenant_id: str | None = None) -> Workflow:
         # An existing ID must be resolved within the caller's workspace.  Looking

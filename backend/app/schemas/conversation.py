@@ -27,6 +27,11 @@ class ConversationMessageCreateRequest(BaseSchema):
     metadata: dict = Field(default_factory=dict)
 
 
+class ConversationUpdateRequest(BaseSchema):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    pinned: bool | None = None
+
+
 class ConversationResponse(BaseSchema):
     id: str
     surface: str = "workflow_copilot"
@@ -39,6 +44,8 @@ class ConversationResponse(BaseSchema):
     title: str
     summary: str = ""
     memory: dict = Field(default_factory=dict)
+    pinned: bool = False
+    pinned_at: str | None = None
     created_at: str = ""
     updated_at: str = ""
 

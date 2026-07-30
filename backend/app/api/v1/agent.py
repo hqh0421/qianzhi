@@ -64,11 +64,18 @@ class AgentChatWrapper(BaseModel):
 
 
 @router.get("/tools", response_model=AgentToolListResponse)
-async def list_agent_tools(workspace_id: str | None = Query(default=None, alias="workspaceId")):
+async def list_agent_tools(
+    workspace_id: str | None = Query(default=None, alias="workspaceId"),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
     workspace_id = current_workspace_id()
     session = session_factory.create_session()
     try:
-        registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
+        registry = await load_agent_tool_registry(
+            session=session,
+            workspace_id=workspace_id,
+            actor_user_id=context.user.id if context.user else None,
+        )
         return AgentToolListResponse(
             tools=[AgentToolSchema.model_validate(tool) for tool in build_exposed_tool_catalog(registry)]
         )
@@ -97,7 +104,7 @@ async def list_tool_categories(workspace_id: str | None = Query(default=None, al
 async def invoke_agent_tool(
     tool_name: str,
     body: AgentToolExecuteRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("POST /agents/tools/%s/invoke", tool_name)
@@ -105,8 +112,17 @@ async def invoke_agent_tool(
     try:
         workspace_id = current_workspace_id()
         payload = {**body.payload, "workspaceId": workspace_id, "workspace_id": workspace_id}
-        registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
-        result = await registry.execute(tool_name, payload, session=session)
+        registry = await load_agent_tool_registry(
+            session=session,
+            workspace_id=workspace_id,
+            actor_user_id=context.user.id if context.user else None,
+        )
+        result = await registry.execute(
+            tool_name,
+            payload,
+            session=session,
+            runtime_context={"actor_user_id": context.user.id} if context.user else None,
+        )
         if result.ok and payload.get("dryRun") is not True:
             await session.commit()
         else:
@@ -129,7 +145,7 @@ async def invoke_agent_tool(
 @router.post("/tools/batch", response_model=BatchToolCallResponse)
 async def batch_invoke_tools(
     body: BatchToolCallRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     logger.info("POST /agents/tools/batch: %d calls", len(body.calls))
@@ -154,9 +170,18 @@ async def batch_invoke_tools(
                 payload = {**call.payload, "workspaceId": workspace_id, "workspace_id": workspace_id}
                 registry = registry_cache.get(workspace_id)
                 if registry is None:
-                    registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
+                    registry = await load_agent_tool_registry(
+                        session=session,
+                        workspace_id=workspace_id,
+                        actor_user_id=context.user.id if context.user else None,
+                    )
                     registry_cache[workspace_id] = registry
-                result = await registry.execute(call.tool, payload, session=session)
+                result = await registry.execute(
+                    call.tool,
+                    payload,
+                    session=session,
+                    runtime_context={"actor_user_id": context.user.id} if context.user else None,
+                )
                 if result.ok:
                     succeeded += 1
                 else:
@@ -255,7 +280,7 @@ async def delete_dynamic_tool(
 @router.post("/runtime/run", response_model=AgentRuntimeRunResponse)
 async def run_agent_runtime(
     body: AgentRuntimeRunRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     body = body.model_copy(update={"workspace_id": current_workspace_id()})
@@ -266,7 +291,12 @@ async def run_agent_runtime(
         service = ModelConfigService(session)
         config = await service.get_config(current_workspace_id())
         runtime = AgentRuntime()
-        result = await runtime.run(body, model_config=config, session=session)
+        result = await runtime.run(
+            body,
+            model_config=config,
+            session=session,
+            trusted_actor_id=context.user.id if context.user else None,
+        )
         if result.status in {"succeeded", "waiting_approval"}:
             await session.commit()
         else:
@@ -294,7 +324,7 @@ class AgentResumeRequest(BaseModel):
 @router.post("/runtime/resume", response_model=AgentRuntimeRunResponse)
 async def resume_agent_runtime(
     body: AgentResumeRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     """Resume an agent runtime from the last saved state for a conversation."""
@@ -392,6 +422,7 @@ async def run_agent_chat(
             body,
             model_config=config,
             idempotency_key=x_idempotency_key,
+            trusted_actor_id=context.user.id if context.user else None,
         )
         if result.status == "succeeded":
             await session.commit()
@@ -416,7 +447,7 @@ async def run_agent_chat(
 async def run_agent_chat_stream(
     body: AgentChatRequest,
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     """Stream a generic agent chat response over SSE and persist the same turn."""
@@ -462,6 +493,7 @@ async def run_agent_chat_stream(
                     progress_callback=_push_progress,
                     abort_signal=abort_signal,
                     idempotency_key=x_idempotency_key,
+                    trusted_actor_id=context.user.id if context.user else None,
                 )
 
             agent_task = asyncio.create_task(_run_agent_chat())

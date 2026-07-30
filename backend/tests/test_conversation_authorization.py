@@ -1,7 +1,7 @@
 """Guard against role checks being removed from conversation write endpoints."""
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 
 class ConversationAuthorizationTests(unittest.TestCase):
@@ -15,8 +15,10 @@ class ConversationAuthorizationTests(unittest.TestCase):
             "create_conversation",
             "rename_conversation",
             "delete_conversation",
+            "update_conversation",
             "list_messages",
             "add_message",
+            "truncate_conversation_from_message",
         ):
             start = source.index(f"async def {endpoint}")
             next_endpoint = source.find("\n\n@router", start + 1)
@@ -35,3 +37,17 @@ class ConversationAuthorizationTests(unittest.TestCase):
         audit_start = source.index('action="conversation.message_added"')
         audit_block = source[audit_start : source.index("\n        )", audit_start)]
         self.assertNotIn("body.content", audit_block)
+        self.assertIn('action="conversation.rewound"', source)
+
+    def test_conversation_update_refreshes_server_generated_fields_before_serializing(self) -> None:
+        source = (Path(__file__).parents[1] / "app" / "api" / "v1" / "conversation.py").read_text(encoding="utf-8")
+        start = source.index("async def update_conversation")
+        end = source.index('\n\n@router.get("/conversations/{conversation_id}/messages")', start)
+        endpoint = source[start:end]
+
+        self.assertIn("await session.commit()", endpoint)
+        self.assertIn("await session.refresh(row)", endpoint)
+        self.assertLess(
+            endpoint.index("await session.refresh(row)"),
+            endpoint.index("_conversation_to_dict(row)"),
+        )

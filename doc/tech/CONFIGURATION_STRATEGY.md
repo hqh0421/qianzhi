@@ -1,6 +1,6 @@
 # 配置体系与密钥管理方案
 
-更新时间：2026-07-22（60 个当前可执行类型的 RAGFlow 兼容供应商入口、1001 条模型预设、模型实例、目录并发控制与严格连接探测已落地；通用 Credentials 仍待实现）
+更新时间：2026-07-30（60 个当前可执行类型的 RAGFlow 兼容供应商入口、1001 条模型预设、模型实例、目录并发控制、严格连接探测及受约束 RPA 系统配置已落地；通用 Credentials 仍待实现）
 
 > 当前配置模型和跨模块边界以[代码事实基线](../CODE_SYNC_BASELINE.md)为准。
 
@@ -72,12 +72,27 @@ Sim 不是把所有配置都写进代码，也不是把所有模型 Key 都只�
 - `BROWSER_PROXY_PASSWORD`
 - `BROWSER_DISCOVERY_MAX_CONCURRENCY`
 - `BROWSER_EXTRA_ARGS`
+- `RPA_MAX_CONCURRENCY`
+- `RPA_MAX_DOWNLOAD_BYTES`
+- `RPA_ARTIFACT_DIR`
+- `SITE_SEARCH_ADAPTER_TTL_SECONDS`
+- `SITE_SEARCH_ADAPTER_MAX_ENTRIES`
 
 浏览器渲染默认使用直连模式，并显式忽略 Chrome/Edge 的系统代理，避免本机代理导致
 `ERR_CONNECTION_CLOSED` 或隧道连接失败。只有部署方设置 `BROWSER_PROXY_SERVER` 时才启用
 显式代理；代理凭据属于系统级敏感配置，不得由 Agent 参数、网页内容或用户提示词覆盖。
 Windows 未配置 `BROWSER_USE_EXECUTABLE_PATH` 时自动寻找 Chrome/Edge，容器环境由镜像指定
 Chromium 路径。`BROWSER_EXTRA_ARGS` 仅允许可信运维配置使用。
+
+`web_site_search` 使用进程内有界 TTL 缓存保存从公开页面发现的搜索页、搜索接口和详情页 URL，
+默认 3600 秒、最多 128 个站点。缓存不保存搜索词、请求体、Cookie 或凭据；多进程部署时每个
+worker 独立缓存，接口失败或响应结构变化会驱逐旧项并重新发现一次。
+
+受约束 RPA 默认 `RPA_MAX_CONCURRENCY=1`，可配置范围为 1-4；并发槽位等待计入任务总超时。
+`RPA_MAX_DOWNLOAD_BYTES` 默认 10 MiB、最大 50 MiB，且拒绝可执行文件、脚本和跨源下载。
+`RPA_ARTIFACT_DIR` 可指定 trace 与公开下载的受控落盘目录；未配置时使用系统临时目录下的
+`qianzhi-rpa-artifacts`。trace 可能包含页面内容，当前尚未内置 TTL 清理与鉴权下载接口，
+生产环境必须把该目录置于非 Web 根目录并由运维任务定期清理。
 
 ### 2. 工作区/用户级配置：数据库加密
 

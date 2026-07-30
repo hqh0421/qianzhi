@@ -62,6 +62,8 @@ SUBAGENT_TOOL_CALL_LIMITS = {
     "browser_network_discover": 3,
     "web_api_fetch": 12,
     "web_site_search": 12,
+    "web_retrieve": 8,
+    "browser_workflow_run": 3,
 }
 
 

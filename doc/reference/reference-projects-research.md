@@ -1,7 +1,7 @@
 # 参考项目调研索引
 
 创建时间：2026-06-10
-更新时间：2026-07-16（完成文档性质校准；原调研内容按历史快照保留）
+更新时间：2026-07-30（补充 SaaS 插件市场、MCP 市场和连接账户的本地参考快照；原调研内容按历史快照保留）
 
 > 本文是参考项目研究记录，不是千智实现清单。参考仓库可能已随时间变化；千智当前事实以[代码事实基线](../CODE_SYNC_BASELINE.md)和 `doc/tech/` 为准。
 
@@ -14,10 +14,43 @@
 | Pi | https://github.com/earendil-works/pi | `reference-projects/pi` | `git clone --depth 1`，代理 `http://127.0.0.1:7892` |
 | scrapy-playwright | https://github.com/scrapy-plugins/scrapy-playwright | `reference-projects/scrapy-playwright` | `git clone --depth 1`；动态页面抓取、Playwright 生命周期与请求路由参考 |
 | Crawl4AI | https://github.com/unclecode/crawl4ai | `reference-projects/crawl4ai` | `git clone --depth 1`；SPA 网络请求发现、控制台诊断与浏览器采集参考 |
+| Robot Framework Browser | https://github.com/MarketSquare/robotframework-browser | `reference-projects/robotframework-browser` | `git clone --depth 1`；Apache-2.0，快照 `64abc9d`（2026-07-30），Playwright 关键词 DSL、等待、trace 与失败诊断参考 |
+| RPA Framework | https://github.com/robocorp/rpaframework | `reference-projects/rpaframework` | `git clone --depth 1`；Apache-2.0，快照 `2b3d3c4`（2026-07-18），RPA 活动库、秘密、工作项和产物模型参考 |
+| Browser Use | https://github.com/browser-use/browser-use | `reference-projects/browser-use` | `git clone --depth 1`；MIT，快照 `f0aa3a8`（2026-07-27，0.13.7），复杂页面 AI Agent、domain allowlist、步骤预算和失败终止参考 |
+| n8n | https://github.com/n8n-io/n8n | `reference-projects/n8n` | `git clone --depth 1`；快照 `12f1fccc`（2026-07-30），集成目录、凭据共享、节点安装和工作流绑定参考 |
+| LobeChat | https://github.com/lobehub/lobe-chat | `reference-projects/lobe-chat` | `git clone --depth 1`；快照 `03d4b88a`（2026-07-30），MCP 市场、分类搜索、安装与 MCP 生命周期参考 |
+| Composio | https://github.com/ComposioHQ/composio | `reference-projects/composio` | `git clone --depth 1`；快照 `2cfdd90`（2026-07-30），OAuth Auth Config、Connected Account、多账号选择和授权生命周期参考 |
 
 动态站点关键词检索的落地结论：遵循 scrapy-playwright 与 Crawl4AI 的“浏览器按需启用、网络事件结构化”原则，
 但在页面公开暴露搜索配置时进一步前移到纯 HTTP。`web_site_search` 从启动状态发现搜索页和 JSON API，
 仅在没有公开适配器或必须读取 DOM 时才进入 Playwright 链路。
+
+联网搜索的 RPA 调研结论：
+
+- RPA 不替代搜索引擎或公开 API。它适合必须点击筛选、翻页、展开、滚动和触发公开下载的交互型页面。
+- 千智已经直接依赖 Playwright，并集成 Browser Use。近期方案是复用现有运行时建设受约束 action schema，不直接引入 Robot Framework、RPA Framework 或第二套浏览器进程。
+- Robot Framework Browser 用于参考确定性关键词、显式等待、response promise、storage state、trace 和失败截图。
+- RPA Framework 用于参考任务输入输出、Vault/秘密边界、Work Items、下载文件和失败状态；不整体安装其跨桌面、云服务和文档活动库。
+- Browser Use 保留为未知页面的 AI 末级兜底，不作为默认搜索路径。本地重点参考 `browser_use/agent/views.py`、`browser_use/agent/service.py`、`browser_use/browser/watchdogs/security_watchdog.py` 和 `browser_use/tools/registry/service.py`。
+- Skyvern（https://github.com/Skyvern-AI/skyvern）可参考视觉 LLM 与工作流设计，但核心采用 AGPL-3.0 且运行栈较重，当前不克隆、不复制代码、不引入依赖。
+- 详细架构和采用边界见[动态页面抓取技术方案](../tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)；
+  实施状态和验收证据见[动态页面抓取进度台账](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)的 DPC-010 至 DPC-013。
+
+## SaaS 插件市场与授权参考（2026-07-30）
+
+以下四个仓库用于实现“插件 / 技能 / 应用授权”三层集成中心。它们仅为本地阅读快照，
+不应被作为运行时依赖、代码复制来源或千智已实现能力。
+
+| 项目 | 主要借鉴点 | 本地优先阅读路径 | 千智采用边界 |
+| :--- | :--- | :--- | :--- |
+| Dify | 插件市场的分类、搜索、插件类型切换、安装步骤和 OAuth 客户端/用户凭据分层 | `reference-projects/dify/web/app/components/plugins/marketplace/`；`reference-projects/dify/web/app/components/plugins/install-plugin/` | 借鉴市场信息架构和 OAuth 分层；不引入 Dify Plugin Daemon 或其运行时协议 |
+| n8n | 凭据与项目/成员关系分离、凭据共享、工作流按引用使用凭据 | `reference-projects/n8n/packages/cli/src/credentials/`；`reference-projects/n8n/packages/@n8n/db/src/repositories/shared-credentials.repository.ts` | 借鉴加密凭据和共享授权模型；不复制其节点包安装或整套权限体系 |
+| LobeChat | 面向 Agent 的 MCP 市场、分类发现、安装前风险提示、MCP 客户端与服务端生命周期 | `reference-projects/lobe-chat/docs/usage/community/mcp-market.zh-CN.mdx`；`reference-projects/lobe-chat/apps/server/src/routers/tools/mcp.ts`；`reference-projects/lobe-chat/apps/server/src/services/mcp/` | 借鉴市场体验、发现与安装反馈；stdio MCP 仍按千智现有部署级高权限策略默认关闭 |
+| Composio | `Auth Config` 与 `Connected Account` 分离、私有/共享连接、重连、撤销和多账号显式选择 | `reference-projects/composio/docs/api-overviews/connected-accounts.mdx`；`reference-projects/composio/python/composio/core/models/connected_accounts.py` | 借鉴连接领域模型；P0 由千智托管前三个 Connector，不接入 Composio 云运行时 |
+
+推荐界面状态链：`市场条目 → 已安装 → 已配置 → 已授权 → 已启用 → 对 Agent / Workflow 暴露`。
+“安装”不得自动授予 Gmail、飞书或钉钉的用户/企业权限；账号授权必须在独立的“应用授权”页完成。
+具体数据模型、OAuth 和审批策略见 [SaaS 连接器与授权架构方案](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)。
 
 ## 初步技术栈观察
 

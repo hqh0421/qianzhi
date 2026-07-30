@@ -1,5 +1,6 @@
 from pydantic import model_validator
 from pydantic_settings import BaseSettings
+from urllib.parse import urlparse
 
 
 class Settings(BaseSettings):
@@ -7,6 +8,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Qianzhi API"
     app_public_url: str = "http://localhost:3000"
+    integration_oauth_callback_base_url: str = "http://localhost:18080"
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
     auth_enabled: bool = True
@@ -109,6 +111,11 @@ class Settings(BaseSettings):
             and self.skill_runner_internal_token == "change-me-skill-runner"
         ):
             raise ValueError("生产环境必须配置 SKILL_RUNNER_INTERNAL_TOKEN")
+        callback_url = urlparse(self.integration_oauth_callback_base_url)
+        if callback_url.scheme not in {"http", "https"} or not callback_url.netloc:
+            raise ValueError("INTEGRATION_OAUTH_CALLBACK_BASE_URL 必须是完整的 HTTP(S) 地址")
+        if self.app_env.lower() in {"production", "prod"} and callback_url.scheme != "https":
+            raise ValueError("生产环境必须使用 HTTPS OAuth 回调地址")
         return self
 
 

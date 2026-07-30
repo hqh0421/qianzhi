@@ -27,6 +27,7 @@ from app.core.agent.tools.knowledge import register_knowledge_tools
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.agent.tools.table import register_table_tools
 from app.core.agent.tools.web_fetch import register_web_fetch_tools
+from app.core.agent.tools.web_retrieval import register_web_retrieval_tools
 from app.core.agent.tools.web_search import register_web_search_tools
 from app.core.agent.tools.workflow import register_workflow_tools
 from app.services.workspace_mcp_service import WorkspaceMcpService
@@ -55,6 +56,7 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     register_dynamic_web_tools(registry)
     register_web_search_tools(registry)
     register_web_fetch_tools(registry)
+    register_web_retrieval_tools(registry)
     register_knowledge_tools(registry)
     register_table_tools(registry)
     register_discovery_tools(registry)
@@ -65,6 +67,7 @@ async def load_agent_tool_registry(
     session: AsyncSession | None = None,
     *,
     workspace_id: str | None = None,
+    actor_user_id: str | None = None,
 ) -> AgentToolRegistry:
     registry = create_static_agent_tool_registry()
     if session is None:
@@ -101,6 +104,12 @@ async def load_agent_tool_registry(
         mcp_service = WorkspaceMcpService(session)
         for mcp_tool, mcp_server in await mcp_service.list_tools(workspace_id, enabled_only=True):
             registry.register(mcp_service.build_tool_definition(mcp_tool, mcp_server))
+
+        if actor_user_id:
+            from app.services.integration_action_binding_service import IntegrationActionBindingService
+
+            for tool in await IntegrationActionBindingService(session).build_agent_tools(workspace_id, actor_user_id):
+                registry.register(tool)
 
     service = DynamicToolService(session)
     for tool in await service.list_tools(workspace_id=workspace_id, enabled_only=True):

@@ -1,6 +1,6 @@
 # 会话系统技术实现
 
-更新时间：2026-07-16（补充工作区唯一约束、空会话懒创建和附件资产边界）
+更新时间：2026-07-30（补充后台续写、列表错误恢复与持久化管理）
 
 ## 1. 概述
 
@@ -16,6 +16,8 @@
 - Agent Session 解析（统一入口 → Branch → Conversation）
 - 工作区强隔离（所有会话必须具有非空 `workspace_id`）
 - 空会话懒创建（未发送用户消息的新对话不落库）
+- 本轮用户输入历史导航与发送时回退编辑
+- 会话重命名、置顶排序与删除
 
 ## 2. 架构
 
@@ -49,6 +51,7 @@
 | `title` | String(200) | 会话标题，默认 `新对话` |
 | `summary` | Text | 上下文压缩摘要 |
 | `memory` | JSONB | 会话记忆（偏好、约束、决策） |
+| `pinned_at` | DateTime | 置顶时间；为空表示未置顶 |
 | `created_at` | DateTime | 创建时间 |
 | `updated_at` | DateTime | 更新时间 |
 
@@ -164,11 +167,13 @@ async with ConversationLockContext(conversation_id):
 | `add_message()` | 添加消息（自动更新 `updated_at`） |
 | `update_metadata()` | 更新标题/摘要/记忆 |
 | `list_messages()` | 列出消息（按时间倒序，反转后返回） |
+| `get_message()` | 在当前工作区与会话内读取指定消息 |
+| `truncate_from_user_message()` | 删除指定用户输入及其后的会话尾部，并清理压缩摘要与记忆 |
 | `delete()` | 删除会话及其消息 |
 | `delete_by_workflow()` | 按工作流删除所有会话 |
 
 特性：
-- 内置 `_ensure_schema()` 自动建表和迁移（无需手动 Alembic 迁移）
+- 表结构和字段变更统一通过 Alembic 迁移管理；Repository 只操作已迁移到当前版本的结构。
 - 消息查询返回时间正序（`reversed` 倒序查询结果）
 
 ## 11. API 路由
@@ -182,11 +187,51 @@ async with ConversationLockContext(conversation_id):
 | `/conversations` | POST | 创建通用会话 |
 | `/workflows/{workflow_id}/conversations/default` | POST | 获取或创建工作流默认会话 |
 | `/workflows/{workflow_id}/conversations` | POST | 创建工作流级会话 |
+| `/conversations/{conversation_id}` | PATCH | 重命名会话或更新置顶状态 |
 | `/conversations/{conversation_id}` | DELETE | 删除会话 |
 | `/conversations/{conversation_id}/messages` | GET | 列出会话消息 |
 | `/conversations/{conversation_id}/messages` | POST | 添加消息 |
+| `/conversations/{conversation_id}/messages/{message_id}/tail` | DELETE | 回退到指定用户输入，删除该输入及其后的会话尾部 |
 
-## 12. Agent Session API
+## 12. 输入历史与原位编辑
+
+- `ChatView` 右侧展示当前会话中的用户输入，点击条目可滚动定位原消息；当前所在输入使用蓝色文字和短横标记。
+- 桌面端历史栏以紧凑悬浮层展示，窄屏改为右侧抽屉；历史条目只负责定位，不提供回退或编辑菜单。
+- 已发送用户消息通过原消息气泡内的编辑按钮进入原位编辑；取消时不改变会话，提交编辑结果时才调用尾部删除 API 并重新发送。
+- 服务端同时校验工作区、会话和消息归属，仅允许从 `role=user` 的消息回退。
+- 回退会删除所选用户消息及其后的 assistant/tool 消息，并清空 `summary` 与 `memory`，防止重新发送时继续使用已废弃的压缩上下文。
+- 回退到第一条用户输入时，会话标题恢复为 `新对话`；其他位置保留现有标题。
+- SSE 完成后前端重新加载持久化消息，使本地临时消息 ID 替换为数据库消息 ID，保证后续回退可以命中服务端记录。
+- 操作写入 `conversation.rewound` 审计事件，审计元数据只保留会话 ID 和删除数量，不记录用户输入正文。
+
+会话列表管理：
+
+- `PATCH /conversations/{conversation_id}` 支持名称和置顶状态更新，受工作区归属、`workflow.run` 与 CSRF 保护。
+- `pinned_at` 记录置顶时间；列表先按置顶时间倒序，再按最近更新时间倒序。
+- 更新写入 `conversation.updated` 审计事件，只记录变更字段，不记录会话名称。
+- 工作流列表采用同样的元数据 PATCH 更新名称或置顶状态；重命名不提交整张工作流图，因此不会被无关的节点结构校验阻断。
+- 首次发送会在 SSE 启动前创建真实会话并迁移草稿上下文；用户切换页面后，原会话仍按独立 `contextKey` 在后台续写。
+- 历史列表加载失败时保留屏幕上的已有记录，显示明确错误和重试按钮，不把网络错误伪装成空列表。
+- 自动标题会清理模型输出中的编号、Markdown 和“对话标题”前缀；前端对已有脏标题做兼容展示清理。
+
+### 12.1 会话切换期间的持续生成
+
+- 每次流式请求以发起时的 `contextKey` 为归属，并使用独立 `AbortController`；切换可见会话不会取消其他上下文的请求。
+- Chunk、步骤、活动和完成事件始终显式传入原始 `contextKey`，因此后台会话快照可持续更新。
+- 选择历史会话时捕获目标 `contextKey`；消息历史响应显式写回该目标，不能隐式写入后来切换到的当前会话。
+- 如果目标快照仍为 `isGenerating=true`，忽略持久化历史响应，避免较旧的数据库消息覆盖正在增长的本地流式内容。
+
+### 12.2 侧栏容量方案
+
+| 方案 | 优点 | 问题 | 结论 |
+| :--- | :--- | :--- | :--- |
+| 对话、工作流分别滚动 | 每组高度稳定 | 双滚动焦点混乱，小屏可用性差 | 不采用 |
+| 整个侧栏统一滚动 | 逻辑简单，所有项目可达 | 长列表需要更多滚动 | 当前采用 |
+| 分页/搜索/独立管理页 | 适合上百条资源 | 增加导航和状态复杂度 | 后续增强 |
+
+当前页面固定工作区头部和账户底部，仅中部导航、最近 100 条对话、资源和工作流区域滚动；分组折叠状态继续写入本地存储。工作流列表不再截断为前 8 条。
+
+## 13. Agent Session API
 
 `backend/app/api/v1/agent_session.py`
 
@@ -194,7 +239,7 @@ async with ConversationLockContext(conversation_id):
 - 接受 `surface`、`workflow_id`、`workspace_id`、`conversation_id`
 - 返回 `AgentSessionInfo`（sessionId、surface、scopeType、scopeId、workflowId、workspaceId、title）
 
-## 13. 相关文件
+## 14. 相关文件
 
 - `backend/app/models/conversation.py` — ORM 模型
 - `backend/app/repositories/conversation_repository.py` — 数据访问层
@@ -208,3 +253,5 @@ async with ConversationLockContext(conversation_id):
 - `backend/app/services/context_compression_service.py` — 上下文压缩
 - `backend/app/schemas/conversation.py` — Pydantic 模式
 - `backend/app/schemas/agent_session.py` — Agent Session 模式
+- `apps/web/components/workspace/conversation-input-history.tsx` — 当前会话输入历史定位
+- `apps/web/components/workspace/chat-view.tsx` — 历史定位、滚动联动和发送时回退

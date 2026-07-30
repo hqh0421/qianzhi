@@ -34,6 +34,7 @@ def is_deferred_for_main_agent(tool: AgentToolDefinition) -> bool:
         "browser_use_extract",
         "browser_use_screenshot",
         "browser_network_discover",
+        "browser_workflow_run",
     }:
         return True
     if (tool.category or "").lower() == "mcp":

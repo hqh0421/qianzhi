@@ -38,6 +38,7 @@ class Conversation(Base):
     title: Mapped[str] = mapped_column(String(200), default="新对话")
     summary: Mapped[str] = mapped_column(Text, default="")
     memory: Mapped[dict] = mapped_column(JSONB, default=dict)
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

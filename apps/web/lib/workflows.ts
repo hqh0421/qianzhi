@@ -95,6 +95,8 @@ export type WorkflowDefinition = {
   nodes: WorkflowNode[]
   edges: WorkflowEdge[]
   settings?: WorkflowSettings
+  pinned?: boolean
+  pinnedAt?: string | null
   createdAt: string
   updatedAt: string
 }

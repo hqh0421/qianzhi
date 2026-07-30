@@ -70,6 +70,7 @@ async def handle_workspace_agent_chat(
     progress_callback=None,
     *,
     abort_signal=None,
+    trusted_actor_id: str | None = None,
 ) -> AgentChatResponse:
     """Execute a workspace-scoped generic assistant turn."""
 
@@ -173,9 +174,7 @@ async def handle_workspace_agent_chat(
         approval_mode=request.approval_mode,
         approved_tool_call_keys=request.approved_tool_call_keys,
         approval_id=request.approval_id,
-        routing_prompt=request.prompt,
-        has_attachments=bool(request.attachments),
-        has_resource_refs=bool(request.resource_refs),
+trusted_actor_id=trusted_actor_id,
     )
     route_decision = dict(runtime_response.structured.get("routeDecision") or {})
     if route_decision:

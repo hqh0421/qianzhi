@@ -37,6 +37,7 @@ async def execute_agent_chat(
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
     idempotency_key: str | None = None,
+    trusted_actor_id: str | None = None,
 ) -> AgentChatResponse:
     """Execute a branch-aware agent chat request."""
 
@@ -88,6 +89,7 @@ async def execute_agent_chat(
                 model_config,
                 progress_callback,
                 abort_signal=abort_signal,
+                trusted_actor_id=trusted_actor_id,
             )
 
             # Cache response if idempotency key provided

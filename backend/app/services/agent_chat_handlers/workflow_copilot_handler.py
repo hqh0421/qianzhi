@@ -28,9 +28,11 @@ async def handle_workflow_copilot_chat(
     progress_callback=None,
     *,
     abort_signal: AbortSignal | None = None,
+    trusted_actor_id: str | None = None,
 ) -> AgentChatResponse:
     """Execute the workflow-copilot branch through the legacy facade."""
 
+    del trusted_actor_id
     workflow_result = await copilot_service.edit_workflow_with_copilot(
         session,
         branch.workflow_id or "",

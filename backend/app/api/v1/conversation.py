@@ -16,10 +16,10 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.conversation import (
     ConversationCreateRequest,
     ConversationMessageCreateRequest,
-    ConversationRenameRequest,
+    ConversationUpdateRequest,
 )
-from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
 from app.services import identity_service, workflow_service
+from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
 from app.utils.datetime import format_datetime
 
 logger = get_logger("api.conversation")
@@ -74,6 +74,8 @@ def _conversation_to_dict(row) -> dict:
         "title": row.title,
         "summary": row.summary or "",
         "memory": row.memory or {},
+        "pinned": row.pinned_at is not None,
+        "pinnedAt": format_datetime(row.pinned_at) if row.pinned_at else None,
         "createdAt": format_datetime(row.created_at),
         "updatedAt": format_datetime(row.updated_at),
     }
@@ -208,6 +210,7 @@ async def get_or_create_default_conversation(workflow_id: str, body: Conversatio
             metadata={"workflowId": workflow_id},
         )
         await session.commit()
+        await session.refresh(row)
         return ConversationWrapper(conversation=_conversation_to_dict(row))
     except HTTPException:
         await session.rollback()
@@ -285,41 +288,54 @@ async def delete_conversation(conversation_id: str, context: WorkspaceContext = 
         await session.close()
 
 
-@router.put("/conversations/{conversation_id}")
-async def rename_conversation(
+@router.patch("/conversations/{conversation_id}")
+async def update_conversation(
     conversation_id: str,
-    body: ConversationRenameRequest,
+    body: ConversationUpdateRequest,
     context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
+    if body.title is None and body.pinned is None:
+        raise HTTPException(status_code=400, detail="请提供需要更新的会话字段")
+    if body.title is not None and not body.title.strip():
+        raise HTTPException(status_code=400, detail="会话名称不能为空")
+
     session = session_factory.create_session()
     try:
+        workspace_id = current_workspace_id()
         repo = ConversationRepository(session)
-        conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
+        conversation = await repo.get(conversation_id, workspace_id=workspace_id)
         if not conversation:
             raise HTTPException(status_code=404, detail="会话不存在")
-        title = body.title.strip()
-        if not title:
-            raise HTTPException(status_code=422, detail="会话名称不能为空")
-        await repo.update_metadata(conversation, title=title)
+        row = await repo.update_list_entry(
+            conversation,
+            title=body.title,
+            pinned=body.pinned,
+        )
+        updated_fields = [
+            field
+            for field, value in (("title", body.title), ("pinned", body.pinned))
+            if value is not None
+        ]
         await identity_service.append_audit_log(
             session,
-            workspace_id=current_workspace_id(),
+            workspace_id=workspace_id,
             actor_id=context.user.id if context.user else None,
-            action="conversation.renamed",
+            action="conversation.updated",
             resource_type="conversation",
             resource_id=conversation_id,
+            metadata={"fields": updated_fields},
         )
         await session.commit()
-        await session.refresh(conversation)
-        return ConversationWrapper(conversation=_conversation_to_dict(conversation))
+        await session.refresh(row)
+        return ConversationWrapper(conversation=_conversation_to_dict(row))
     except HTTPException:
         await session.rollback()
         raise
     except Exception as exc:
         await session.rollback()
-        logger.exception("Rename conversation failed: %s", str(exc)[:200])
-        raise HTTPException(status_code=500, detail=f"重命名会话失败: {str(exc)[:200]}")
+        logger.exception("Update conversation failed: %s", str(exc)[:200])
+        raise HTTPException(status_code=500, detail=f"更新会话失败: {str(exc)[:200]}")
     finally:
         await session.close()
 
@@ -376,5 +392,52 @@ async def add_message(conversation_id: str, body: ConversationMessageCreateReque
         await session.rollback()
         logger.exception("Add conversation message failed")
         raise
+    finally:
+        await session.close()
+
+
+@router.delete("/conversations/{conversation_id}/messages/{message_id}/tail")
+async def truncate_conversation_from_message(
+    conversation_id: str,
+    message_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """Roll back a conversation to a user message so it can be edited and resent."""
+    session = session_factory.create_session()
+    try:
+        workspace_id = current_workspace_id()
+        repo = ConversationRepository(session)
+        conversation = await repo.get(conversation_id, workspace_id=workspace_id)
+        if not conversation:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        message = await repo.get_message(conversation_id, message_id, workspace_id)
+        if not message:
+            raise HTTPException(status_code=404, detail="消息不存在")
+        if message.role != "user":
+            raise HTTPException(status_code=400, detail="只能回退到用户输入")
+
+        deleted = await repo.truncate_from_user_message(conversation, message)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="conversation.rewound",
+            resource_type="conversation_message",
+            resource_id=message_id,
+            metadata={"conversationId": conversation_id, "deletedCount": deleted},
+        )
+        await session.commit()
+        return {"ok": True, "deletedCount": deleted}
+    except HTTPException:
+        await session.rollback()
+        raise
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        await session.rollback()
+        logger.exception("Truncate conversation failed: %s", str(exc)[:200])
+        raise HTTPException(status_code=500, detail=f"回退会话失败: {str(exc)[:200]}")
     finally:
         await session.close()

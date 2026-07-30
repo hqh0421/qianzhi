@@ -12,6 +12,11 @@ from app.models.identity import (
     WorkspaceInvitation,
     WorkspaceMember,
 )
+from app.models.integration_installation import IntegrationInstallation
+from app.models.integration_connection import IntegrationConnection, IntegrationCredential
+from app.models.integration_action_binding import IntegrationActionBinding
+from app.models.integration_oauth_state import IntegrationOAuthState
+from app.models.integration_provider_config import IntegrationProviderConfig
 from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule, KnowledgeQuery
 from app.models.model_config import ModelConfig, ModelProviderConfig
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
@@ -37,6 +42,12 @@ __all__ = [
     "KnowledgeDocument",
     "KnowledgeProcessRule",
     "KnowledgeQuery",
+    "IntegrationInstallation",
+    "IntegrationConnection",
+    "IntegrationCredential",
+    "IntegrationActionBinding",
+    "IntegrationOAuthState",
+    "IntegrationProviderConfig",
     "ModelConfig",
     "ModelProviderConfig",
     "WorkspaceFile",

@@ -9,8 +9,8 @@
 | 目录 | 用途 |
 | :--- | :--- |
 | `doc/prd/` | 产品定位、PRD、路线图 |
-| `doc/tech/` | 技术选型、架构设计、实现方案、开发规范 |
-| `doc/progress/` | 项目进度台账、测试清单、门禁对齐记录 |
+| `doc/tech/` | 参考项目对齐的技术方案、架构决策与开发规范；见[技术方案索引](tech/README.md) |
+| `doc/progress/` | 对应方案的进度台账、测试清单与门禁记录；见[进度台账索引](progress/README.md) |
 | `doc/reference/` | 外部参考项目、竞品调研、行业分析 |
 
 ## 文档事实层级
@@ -25,6 +25,8 @@
 ---
 
 ## 快速导航
+
+方案与进度的对应关系见 [方案与进度映射](TECH_PROGRESS_MAP.md)。
 
 ### 产品文档
 
@@ -60,6 +62,8 @@ V2 生产化专项：
 
 ### 技术文档（按功能模块）
 
+完整领域分组和对应台账见 [技术方案索引](tech/README.md)。
+
 | 模块 | 文档 | 说明 |
 | :--- | :--- | :--- |
 | Agent / Copilot | [`doc/tech/AGENT_TECH_IMPLEMENTATION.md`](tech/AGENT_TECH_IMPLEMENTATION.md) | AgentRuntime 内核、主从多智能体、统一入口 |
@@ -69,8 +73,11 @@ V2 生产化专项：
 | 节点开发 | [`doc/tech/NODE_DEV_STANDARDS.md`](tech/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |
 | 知识库 / RAG | [`doc/tech/RAG_TECH_IMPLEMENTATION.md`](tech/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
 | 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 工作区/资产域隔离、14 个 Agent 文件工具、API |
+| 动态页面抓取 | [`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md`](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 简单联网 A、复杂 RPA B、公开接口发现与安全边界 |
 | 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
 | 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
+| SaaS 连接器 | [`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`](tech/SAAS_CONNECTOR_ARCHITECTURE.md) | 钉钉、Gmail、飞书的 OAuth、凭据、连接器与治理方案（提案） |
+| 插件市场 | [`doc/tech/THIRD_PARTY_APP_MARKETPLACE.md`](tech/THIRD_PARTY_APP_MARKETPLACE.md) | 三方应用市场、安装状态、应用授权与运行时绑定结构（提案） |
 | Skill 执行 | [`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`](tech/SKILL_RUNNER_ARCHITECTURE.md) | 独立 runner、脚本执行、产物回传与 MinIO 隔离 |
 | 内置 Skill | [`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | Codex Skill 盘点、内置目录、版本与工作区物化方案 |
 | 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
@@ -80,6 +87,8 @@ V2 生产化专项：
 | SSE 传输规范 | [`doc/tech/SSE_TRANSPORT.md`](tech/SSE_TRANSPORT.md) | 流式接口必须浏览器直连 FastAPI，禁止经过 Next 代理 |
 
 ### 进度台账
+
+完整台账清单和更新约定见 [进度台账索引](progress/README.md)。
 
 | 文档 | 说明 |
 | :--- | :--- |
@@ -91,12 +100,14 @@ V2 生产化专项：
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
 | [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流生产级稳定性 — 并发、事务、权限、门禁、预览确认与回归基线 |
 | [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
+| [`doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 动态页面抓取台账 — 当前能力、DPC 工作项、真实站点验证与剩余治理项 |
+| [`doc/progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md`](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 集成与插件市场台账 — 市场、安装、应用授权、Connector 与治理路线 |
 
 ### 参考调研
 
 | 文档 | 说明 |
 | :--- | :--- |
-| [`doc/reference/reference-projects-research.md`](reference/reference-projects-research.md) | Sim、n8n、Dify 参考项目调研 |
+| [`doc/reference/reference-projects-research.md`](reference/reference-projects-research.md) | Sim、n8n、Dify、LobeChat、Composio 等本地参考项目调研 |
 | [`doc/reference/agent-tool-calling-landscape-2026.md`](reference/agent-tool-calling-landscape-2026.md) | Agent 工具调用形态行业调研 |
 
 ---
@@ -108,8 +119,11 @@ V2 生产化专项：
 - **想了解工作流**：`doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
 - **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
 - **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
+- **想了解动态页面抓取**：`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
 - **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
 - **想了解插件集成**：`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`
+- **想规划钉钉、Gmail、飞书连接器**：`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`
+- **想完善三方应用插件市场**：`doc/tech/THIRD_PARTY_APP_MARKETPLACE.md`
 - **想了解可执行 Skill**：`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`
 - **想了解内置通用 Skill**：`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`
 - **想了解用户、工作区与权限**：`doc/prd/USER_MANAGEMENT.md` → `doc/tech/USER_MANAGEMENT_REFERENCE.md` → `doc/progress/USER_MANAGEMENT_PROGRESS.md`
@@ -135,4 +149,5 @@ FastAPI 后端 backend/app
 - 参考调研、竞品分析更新到 `doc/reference/`。
 - 文档必须使用 UTF-8 编码，中文不能出现乱码。
 - 新增功能模块时，同步在 `doc/tech/` 创建技术文档，在本 README 补充导航。
-- 小功能迭代完成后优先更新对应的进度台账。
+- 新增或调整技术方案时，必须在 [方案与进度映射](TECH_PROGRESS_MAP.md) 指定主进度台账。
+- 小功能迭代完成后优先更新对应的进度台账；跨模块摘要再同步到 `PROJECT_STATUS.md`。

@@ -54,7 +54,7 @@ interface ConversationStore {
   setWorkflowContext: (workflowId: string | null, conversationId?: string | null) => void
   startNewChatContext: () => void
   setConversationId: (conversationId: string | null, contextKey?: string) => void
-  promoteChatContext: (conversationId: string, contextKey: string) => void
+  promoteChatContext: (conversationId: string, contextKey: string) => string
   getContextSnapshot: (contextKey: string) => ConversationSnapshot
   replaceMessages: (messages: Message[], contextKey?: string) => void
   setGenerating: (v: boolean, contextKey?: string) => void
@@ -284,9 +284,10 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
     }
     if (current.contextKey === contextKey) {
       set({ ...promoted, contextKey: nextKey })
-      return
+      return nextKey
     }
     contextSnapshots[nextKey] = promoted
+    return nextKey
   },
 
   getContextSnapshot: (contextKey) => {

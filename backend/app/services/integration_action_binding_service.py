@@ -1,0 +1,618 @@
+"""Explicit Agent action bindings for personal and workspace integrations."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+from uuid import uuid4
+
+from pydantic import Field
+
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+from app.models.integration_action_binding import IntegrationActionBinding
+from app.repositories.integration_action_binding_repository import IntegrationActionBindingRepository
+from app.repositories.integration_oauth_repository import IntegrationOAuthRepository
+from app.schemas.model import BaseSchema
+from app.services import identity_service
+from app.services.dingtalk_connector_service import DingTalkConnectorService
+from app.services.feishu_connector_service import FEISHU_RECEIVE_ID_TYPES, FeishuConnectorService
+from app.services.gmail_connector_service import GmailConnectorService
+from app.services.integration_oauth_service import GMAIL_COMPOSE_SCOPE, GMAIL_SEND_SCOPE
+
+GMAIL_SEARCH_MESSAGES_ACTION = "gmail.search_messages"
+GMAIL_READ_MESSAGE_ACTION = "gmail.read_message"
+GMAIL_CREATE_DRAFT_ACTION = "gmail.create_draft"
+GMAIL_SEND_MESSAGE_ACTION = "gmail.send_message"
+FEISHU_SEND_MESSAGE_ACTION = "feishu.send_message"
+FEISHU_BITABLE_LIST_RECORDS_ACTION = "feishu.bitable.list_records"
+FEISHU_BITABLE_CREATE_RECORD_ACTION = "feishu.bitable.create_record"
+FEISHU_BITABLE_UPDATE_RECORD_ACTION = "feishu.bitable.update_record"
+FEISHU_DOCS_READ_ACTION = "feishu.docs.read"
+DINGTALK_SEND_GROUP_MESSAGE_ACTION = "dingtalk.send_group_message"
+DINGTALK_CREATE_TODO_ACTION = "dingtalk.create_todo"
+
+ACTION_SPECS: dict[str, dict[str, Any]] = {
+    GMAIL_SEARCH_MESSAGES_ACTION: {"provider": "gmail", "approval_mode": "not_required"},
+    GMAIL_READ_MESSAGE_ACTION: {"provider": "gmail", "approval_mode": "not_required"},
+    GMAIL_CREATE_DRAFT_ACTION: {
+        "provider": "gmail",
+        "approval_mode": "always",
+        "required_scope": GMAIL_COMPOSE_SCOPE,
+    },
+    GMAIL_SEND_MESSAGE_ACTION: {
+        "provider": "gmail",
+        "approval_mode": "always",
+        "required_scope": GMAIL_SEND_SCOPE,
+    },
+    FEISHU_SEND_MESSAGE_ACTION: {"provider": "feishu", "approval_mode": "always"},
+    FEISHU_BITABLE_LIST_RECORDS_ACTION: {"provider": "feishu", "approval_mode": "not_required"},
+    FEISHU_BITABLE_CREATE_RECORD_ACTION: {"provider": "feishu", "approval_mode": "always"},
+    FEISHU_BITABLE_UPDATE_RECORD_ACTION: {"provider": "feishu", "approval_mode": "always"},
+    FEISHU_DOCS_READ_ACTION: {"provider": "feishu", "approval_mode": "not_required"},
+    DINGTALK_SEND_GROUP_MESSAGE_ACTION: {"provider": "dingtalk", "approval_mode": "always"},
+    DINGTALK_CREATE_TODO_ACTION: {"provider": "dingtalk", "approval_mode": "always"},
+}
+
+
+class GmailSearchMessagesInput(BaseSchema):
+    query: str = Field(default="", max_length=500, description="可选 Gmail 搜索条件，例如 from:alice@example.com")
+    max_results: int = Field(default=10, alias="maxResults", ge=1, le=20)
+    page_token: str = Field(default="", alias="pageToken", max_length=512)
+
+
+class GmailReadMessageInput(BaseSchema):
+    message_id: str = Field(alias="messageId", min_length=1, max_length=512)
+
+
+class GmailComposeInput(BaseSchema):
+    to: list[str] = Field(min_length=1, max_length=50, description="收件人邮箱地址列表")
+    cc: list[str] = Field(default_factory=list, max_length=50)
+    bcc: list[str] = Field(default_factory=list, max_length=50)
+    subject: str = Field(min_length=1, max_length=998)
+    body_text: str = Field(alias="bodyText", min_length=1, max_length=100_000)
+
+
+class FeishuSendMessageInput(BaseSchema):
+    receive_id_type: Literal["chat_id", "open_id", "user_id", "union_id", "email"] = Field(alias="receiveIdType")
+    receive_id: str = Field(alias="receiveId", min_length=1, max_length=256)
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class FeishuBitableListRecordsInput(BaseSchema):
+    app_token: str = Field(alias="appToken", min_length=1, max_length=256)
+    table_id: str = Field(alias="tableId", min_length=1, max_length=256)
+    page_size: int = Field(default=20, alias="pageSize", ge=1, le=100)
+    page_token: str = Field(default="", alias="pageToken", max_length=512)
+    filter_expression: str = Field(default="", alias="filter", max_length=2_000)
+
+
+class FeishuBitableWriteInput(BaseSchema):
+    app_token: str = Field(alias="appToken", min_length=1, max_length=256)
+    table_id: str = Field(alias="tableId", min_length=1, max_length=256)
+    fields: dict[str, Any]
+    client_token: str = Field(
+        alias="clientToken",
+        min_length=8,
+        max_length=64,
+        description="本次写入的唯一幂等键；重试必须复用同一个值",
+    )
+
+
+class FeishuBitableUpdateInput(FeishuBitableWriteInput):
+    record_id: str = Field(alias="recordId", min_length=1, max_length=256)
+
+
+class FeishuReadDocumentInput(BaseSchema):
+    document_id: str = Field(alias="documentId", min_length=1, max_length=256)
+
+
+class DingTalkSendGroupMessageInput(BaseSchema):
+    robot_code: str = Field(alias="robotCode", min_length=1, max_length=256)
+    open_conversation_id: str = Field(alias="openConversationId", min_length=1, max_length=512)
+    title: str = Field(min_length=1, max_length=200)
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class DingTalkCreateTodoInput(BaseSchema):
+    union_id: str = Field(alias="unionId", min_length=1, max_length=256)
+    subject: str = Field(min_length=1, max_length=200)
+    executor_ids: list[str] = Field(alias="executorIds", min_length=1, max_length=50)
+    source_id: str = Field(
+        alias="sourceId",
+        min_length=8,
+        max_length=128,
+        description="本次待办的唯一幂等键；重试必须复用同一个值",
+    )
+    description: str = Field(default="", max_length=5_000)
+    due_at: datetime | None = Field(default=None, alias="dueAt")
+    priority: Literal[10, 20, 30, 40] = 20
+
+
+class IntegrationActionBindingService:
+    """Expose only actions explicitly enabled by the connection owner or an admin."""
+
+    def __init__(self, session):
+        self._session = session
+        self._repo = IntegrationActionBindingRepository(session)
+        self._connections = IntegrationOAuthRepository(session)
+
+    async def list_for_user(self, workspace_id: str, user_id: str) -> list[IntegrationActionBinding]:
+        return await self._repo.list_for_user(workspace_id, user_id)
+
+    async def set_action_enabled(
+        self,
+        *,
+        workspace_id: str,
+        user_id: str,
+        connection_id: str,
+        action_id: str,
+        enabled: bool,
+        can_manage_workspace: bool = False,
+    ) -> IntegrationActionBinding:
+        spec = ACTION_SPECS.get(action_id)
+        if spec is None:
+            raise ValueError("不支持该集成动作")
+        connection = await self._connections.get_connection_for_user(workspace_id, user_id, connection_id)
+        if connection is None or connection.provider != spec["provider"]:
+            raise ValueError("集成连接不存在、动作不匹配或无权访问")
+        owner_user_id = getattr(connection, "owner_user_id", user_id)
+        if owner_user_id is None and not can_manage_workspace:
+            raise ValueError("只有具备 integration.manage 权限的成员可以配置工作区动作")
+        if owner_user_id is not None and owner_user_id != user_id:
+            raise ValueError("个人连接仅允许授权账号本人配置")
+        if connection.status != "active":
+            raise ValueError("集成连接需要重新授权或验证后才能启用动作")
+        required_scope = spec.get("required_scope")
+        granted_scopes = getattr(connection, "granted_scopes", [])
+        if enabled and required_scope and required_scope not in granted_scopes:
+            raise ValueError("Gmail 连接缺少该动作所需权限，请断开后重新授权")
+        return await self._repo.upsert(
+            {
+                "id": uuid4().hex,
+                "workspace_id": workspace_id,
+                "connection_id": connection.id,
+                "owner_user_id": owner_user_id,
+                "action_id": action_id,
+                "enabled": enabled,
+                "exposed": enabled,
+                "approval_mode": str(spec["approval_mode"]),
+            }
+        )
+
+    async def set_gmail_search_messages_enabled(self, **kwargs) -> IntegrationActionBinding:
+        return await self.set_action_enabled(action_id=GMAIL_SEARCH_MESSAGES_ACTION, **kwargs)
+
+    async def set_gmail_read_message_enabled(self, **kwargs) -> IntegrationActionBinding:
+        return await self.set_action_enabled(action_id=GMAIL_READ_MESSAGE_ACTION, **kwargs)
+
+    async def build_agent_tools(self, workspace_id: str, user_id: str) -> list[AgentToolDefinition]:
+        builders = {
+            GMAIL_SEARCH_MESSAGES_ACTION: self._build_gmail_search_tool,
+            GMAIL_READ_MESSAGE_ACTION: self._build_gmail_read_tool,
+            GMAIL_CREATE_DRAFT_ACTION: self._build_gmail_draft_tool,
+            GMAIL_SEND_MESSAGE_ACTION: self._build_gmail_send_tool,
+            FEISHU_SEND_MESSAGE_ACTION: self._build_feishu_send_tool,
+            FEISHU_BITABLE_LIST_RECORDS_ACTION: self._build_feishu_bitable_list_tool,
+            FEISHU_BITABLE_CREATE_RECORD_ACTION: self._build_feishu_bitable_create_tool,
+            FEISHU_BITABLE_UPDATE_RECORD_ACTION: self._build_feishu_bitable_update_tool,
+            FEISHU_DOCS_READ_ACTION: self._build_feishu_document_read_tool,
+            DINGTALK_SEND_GROUP_MESSAGE_ACTION: self._build_dingtalk_send_tool,
+            DINGTALK_CREATE_TODO_ACTION: self._build_dingtalk_todo_tool,
+        }
+        tools: list[AgentToolDefinition] = []
+        for binding in await self._repo.list_for_user(workspace_id, user_id):
+            builder = builders.get(binding.action_id)
+            if binding.enabled and binding.exposed and builder is not None:
+                tools.append(builder(binding))
+        return tools
+
+    @staticmethod
+    def _actor(binding: IntegrationActionBinding, payload: dict) -> str | None:
+        actor_user_id = str(payload.get("actor_user_id") or "").strip()
+        if not actor_user_id:
+            return None
+        if binding.owner_user_id is not None and actor_user_id != binding.owner_user_id:
+            return None
+        return actor_user_id
+
+    @staticmethod
+    def _actor_rejected() -> AgentToolExecutionResult:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="集成连接不允许当前账号使用",
+            errors=["missing or mismatched trusted actor context"],
+        )
+
+    async def _audit(
+        self,
+        session,
+        binding: IntegrationActionBinding,
+        actor_user_id: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        if session is None:
+            return
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=binding.workspace_id,
+            actor_id=actor_user_id,
+            action="integration.action_executed",
+            resource_type="integration_action_binding",
+            resource_id=binding.id,
+            metadata={
+                "provider": binding.action_id.split(".", 1)[0],
+                "actionId": binding.action_id,
+                **(metadata or {}),
+            },
+        )
+
+    @staticmethod
+    def _definition(
+        *,
+        binding: IntegrationActionBinding,
+        name: str,
+        title: str,
+        description: str,
+        service: str,
+        input_model: type[BaseSchema],
+        executor,
+        read_only: bool,
+    ) -> AgentToolDefinition:
+        return AgentToolDefinition(
+            name=f"{name}_{binding.connection_id.replace('-', '')[:16]}",
+            title=title,
+            description=description,
+            category="integration",
+            service=service,
+            input_model=input_model,
+            executor=executor,
+            defer_loading=True,
+            params={
+                "integrationAction": binding.action_id,
+                "connectionId": binding.connection_id,
+                "readOnly": read_only,
+                "approvalMode": binding.approval_mode,
+            },
+        )
+
+    def _build_gmail_search_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GmailConnectorService(session).list_messages(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                query=str(payload.get("query") or ""),
+                max_results=int(payload.get("max_results") or 10),
+                page_token=str(payload.get("page_token") or ""),
+            )
+            await self._audit(session, binding, actor, {"resultCount": len(result["messages"])})
+            return AgentToolExecutionResult(
+                ok=True,
+                summary=f"已从 Gmail 读取 {len(result['messages'])} 封邮件摘要",
+                data=result,
+            )
+
+        return self._definition(
+            binding=binding,
+            name="gmail_search_messages",
+            title=f"搜索 Gmail 邮件（{binding.connection_id[:8]}）",
+            description="读取当前已授权 Gmail 账号的邮件摘要；不返回正文、附件或访问令牌。",
+            service="gmail",
+            input_model=GmailSearchMessagesInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_gmail_read_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GmailConnectorService(session).get_message(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                message_id=str(payload.get("message_id", payload.get("messageId", "")) or ""),
+            )
+            await self._audit(session, binding, actor)
+            return AgentToolExecutionResult(ok=True, summary="已读取 Gmail 邮件正文", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="gmail_read_message",
+            title=f"读取 Gmail 邮件（{binding.connection_id[:8]}）",
+            description="读取指定邮件的纯文本正文和元数据；不返回附件、HTML 源码或访问令牌。",
+            service="gmail",
+            input_model=GmailReadMessageInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_gmail_draft_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GmailConnectorService(session).create_draft(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                to=payload["to"],
+                cc=payload["cc"],
+                bcc=payload["bcc"],
+                subject=payload["subject"],
+                body_text=payload["body_text"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"recipientCount": len(payload["to"]) + len(payload["cc"]) + len(payload["bcc"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="已创建 Gmail 草稿", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="gmail_create_draft",
+            title=f"创建 Gmail 草稿（{binding.connection_id[:8]}）",
+            description="创建一封纯文本 Gmail 草稿；执行前必须由用户确认收件人、主题和正文。",
+            service="gmail",
+            input_model=GmailComposeInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_gmail_send_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GmailConnectorService(session).send_message(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                to=payload["to"],
+                cc=payload["cc"],
+                bcc=payload["bcc"],
+                subject=payload["subject"],
+                body_text=payload["body_text"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"recipientCount": len(payload["to"]) + len(payload["cc"]) + len(payload["bcc"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="Gmail 邮件已发送", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="gmail_send_message",
+            title=f"发送 Gmail 邮件（{binding.connection_id[:8]}）",
+            description="向明确收件人发送纯文本 Gmail 邮件；每次发送都必须由用户确认。",
+            service="gmail",
+            input_model=GmailComposeInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_feishu_send_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            if payload["receive_id_type"] not in FEISHU_RECEIVE_ID_TYPES:
+                return AgentToolExecutionResult(ok=False, summary="飞书收件人类型无效")
+            result = await FeishuConnectorService(session).send_message(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                receive_id_type=payload["receive_id_type"],
+                receive_id=payload["receive_id"],
+                text=payload["text"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"receiveIdType": payload["receive_id_type"], "receiveId": payload["receive_id"]},
+            )
+            return AgentToolExecutionResult(ok=True, summary="飞书消息已发送", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="feishu_send_message",
+            title=f"发送飞书消息（{binding.connection_id[:8]}）",
+            description="使用工作区机器人向一个明确目标发送文本消息；每次发送都必须确认。",
+            service="feishu",
+            input_model=FeishuSendMessageInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_feishu_bitable_list_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await FeishuConnectorService(session).list_bitable_records(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                app_token=payload["app_token"],
+                table_id=payload["table_id"],
+                page_size=payload["page_size"],
+                page_token=payload["page_token"],
+                filter_expression=payload["filter_expression"],
+            )
+            await self._audit(session, binding, actor, {"resultCount": len(result["records"])})
+            return AgentToolExecutionResult(
+                ok=True,
+                summary=f"已读取 {len(result['records'])} 条飞书多维表格记录",
+                data=result,
+            )
+
+        return self._definition(
+            binding=binding,
+            name="feishu_bitable_list_records",
+            title=f"读取飞书多维表格（{binding.connection_id[:8]}）",
+            description="分页读取指定多维表格中的记录，最多返回 100 条。",
+            service="feishu",
+            input_model=FeishuBitableListRecordsInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_feishu_bitable_create_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await FeishuConnectorService(session).create_bitable_record(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                app_token=payload["app_token"],
+                table_id=payload["table_id"],
+                fields=payload["fields"],
+                client_token=payload["client_token"],
+            )
+            await self._audit(session, binding, actor, {"recordId": result["recordId"]})
+            return AgentToolExecutionResult(ok=True, summary="已创建飞书多维表格记录", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="feishu_bitable_create_record",
+            title=f"新增飞书多维表格记录（{binding.connection_id[:8]}）",
+            description="向指定多维表格新增一条记录；执行前必须确认字段和值。",
+            service="feishu",
+            input_model=FeishuBitableWriteInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_feishu_bitable_update_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await FeishuConnectorService(session).update_bitable_record(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                app_token=payload["app_token"],
+                table_id=payload["table_id"],
+                record_id=payload["record_id"],
+                fields=payload["fields"],
+                client_token=payload["client_token"],
+            )
+            await self._audit(session, binding, actor, {"recordId": result["recordId"]})
+            return AgentToolExecutionResult(ok=True, summary="已更新飞书多维表格记录", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="feishu_bitable_update_record",
+            title=f"更新飞书多维表格记录（{binding.connection_id[:8]}）",
+            description="更新指定多维表格记录的字段；执行前必须确认记录与字段值。",
+            service="feishu",
+            input_model=FeishuBitableUpdateInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_feishu_document_read_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await FeishuConnectorService(session).read_document(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                document_id=payload["document_id"],
+            )
+            await self._audit(session, binding, actor, {"documentId": payload["document_id"]})
+            return AgentToolExecutionResult(ok=True, summary="已读取飞书文档纯文本", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="feishu_docs_read",
+            title=f"读取飞书文档（{binding.connection_id[:8]}）",
+            description="读取一个已授权飞书文档的受限纯文本片段和来源链接。",
+            service="feishu",
+            input_model=FeishuReadDocumentInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_dingtalk_send_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await DingTalkConnectorService(session).send_group_message(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                robot_code=payload["robot_code"],
+                open_conversation_id=payload["open_conversation_id"],
+                title=payload["title"],
+                text=payload["text"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"openConversationId": payload["open_conversation_id"], "robotCode": payload["robot_code"]},
+            )
+            return AgentToolExecutionResult(ok=True, summary="钉钉群消息已发送", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="dingtalk_send_group_message",
+            title=f"发送钉钉群消息（{binding.connection_id[:8]}）",
+            description="使用企业机器人向一个明确群聊发送 Markdown 消息；每次发送都必须确认。",
+            service="dingtalk",
+            input_model=DingTalkSendGroupMessageInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_dingtalk_todo_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await DingTalkConnectorService(session).create_todo(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                union_id=payload["union_id"],
+                subject=payload["subject"],
+                executor_ids=payload["executor_ids"],
+                source_id=payload["source_id"],
+                description=payload["description"],
+                due_at=payload["due_at"],
+                priority=payload["priority"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"taskId": result["taskId"], "executorCount": len(payload["executor_ids"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="已创建钉钉待办", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="dingtalk_create_todo",
+            title=f"创建钉钉待办（{binding.connection_id[:8]}）",
+            description="为明确执行人创建一个带幂等键的钉钉待办；执行前必须确认。",
+            service="dingtalk",
+            input_model=DingTalkCreateTodoInput,
+            executor=executor,
+            read_only=False,
+        )

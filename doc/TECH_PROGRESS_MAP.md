@@ -1,0 +1,30 @@
+# 技术方案与进度台账映射
+
+更新时间：2026-07-30
+
+本映射用于把 `doc/tech/` 的参考项目方案与 `doc/progress/` 的实施台账对应起来。方案文档可以有多个实现台账；没有独立专项台账的模块由后端、前端和项目总览共同追踪。
+
+| 技术方案 | 主进度台账 | 辅助台账 | 维护边界 |
+| :--- | :--- | :--- | :--- |
+| [技术栈](tech/TECH_STACK_SELECTION.md)、[后端架构](tech/backend-architecture.md)、[配置体系](tech/CONFIGURATION_STRATEGY.md)、[SSE](tech/SSE_TRANSPORT.md) | [项目总览](progress/PROJECT_STATUS.md) | [后端](progress/BACKEND_PROGRESS.md)、[前端](progress/FRONTEND_PROGRESS.md) | 基础架构、部署和跨层约束 |
+| [Agent 技术实现](tech/AGENT_TECH_IMPLEMENTATION.md)、[AI Agent 生成](tech/AI_AGENT_GENERATION_ARCHITECTURE.md)、[会话系统](tech/CONVERSATION_SYSTEM.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent Runtime、会话、Agent 生成与附件体验 |
+| [执行引擎](tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](tech/NODE_ELEMENTS.md)、[节点开发规范](tech/NODE_DEV_STANDARDS.md) | [工作流护栏](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | [Copilot 场景可靠性](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md)、后端/前端台账 | 节点执行、工作流写入、确认与恢复 |
+| [RAG](tech/RAG_TECH_IMPLEMENTATION.md) | [RAG](progress/RAG_PROGRESS.md) | 项目总览 | 知识库、解析、索引、检索与质量 |
+| [文件系统](tech/FILE_SYSTEM_IMPLEMENTATION.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、附件 QA | 工作区文件、MinIO、附件和 Agent 文件工具 |
+| [插件集成](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[Skill Runner](tech/SKILL_RUNNER_ARCHITECTURE.md)、[内置 Skill](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、项目总览 | Skill、MCP、动态工具和独立执行器 |
+| [SaaS 连接器](tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场](tech/THIRD_PARTY_APP_MARKETPLACE.md) | [集成与插件市场](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 后端/前端台账、项目总览 | Catalog、安装、OAuth、Connection、动作绑定与市场治理 |
+| [用户管理参考](tech/USER_MANAGEMENT_REFERENCE.md) | [用户管理](progress/USER_MANAGEMENT_PROGRESS.md) | 项目总览 | 身份、工作区、成员、角色、能力和审计 |
+| [动态网页抓取/RPA](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [动态页面抓取](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 后端、项目总览 | 网页搜索、公开接口发现、浏览器与 RPA 边界 |
+
+## 维护流程
+
+```text
+外部参考 / 新需求
+  → tech：更新方案、边界、架构和验收目标
+  → 实施：代码、迁移、测试
+  → progress：更新状态、证据、风险和下一步
+  → CODE_SYNC_BASELINE：同步跨模块实现事实
+  → PROJECT_STATUS：更新仅需跨模块关注的摘要
+```
+
+新模块进入开发前，应至少拥有一篇技术方案和一个明确的主进度台账；若只是很小的改动，可复用已有主台账并在其中建立小节。

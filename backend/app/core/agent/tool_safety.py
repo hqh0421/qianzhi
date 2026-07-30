@@ -29,6 +29,15 @@ CONFIRMATION_REQUIRED_TOOLS = frozenset(
 )
 
 _READ_ONLY_TABLE_OPERATIONS = frozenset({"list_tables", "get_schema", "query_rows", "get_row"})
+_ALWAYS_CONFIRMATION_TOOL_PREFIXES = (
+    "gmail_create_draft_",
+    "gmail_send_message_",
+    "feishu_send_message_",
+    "feishu_bitable_create_record_",
+    "feishu_bitable_update_record_",
+    "dingtalk_send_group_message_",
+    "dingtalk_create_todo_",
+)
 
 
 def approval_key(tool_name: str, arguments: dict[str, Any]) -> str:
@@ -46,12 +55,15 @@ def requires_confirmation(
 ) -> bool:
     """Decide whether this exact call needs user confirmation.
 
-    ``full_access`` deliberately disables the guard; ``ask_every_time`` applies
-    to every executable tool call; ``risk_only`` keeps the conservative v1
+    Integration writes always require confirmation. For other tools,
+    ``full_access`` disables the guard, ``ask_every_time`` applies to every
+    executable tool call, and ``risk_only`` keeps the conservative v1
     side-effect classification.
     """
     if dry_run:
         return False
+    if tool_name.startswith(_ALWAYS_CONFIRMATION_TOOL_PREFIXES):
+        return True
     if approval_mode == "full_access":
         return False
     if approval_mode == "ask_every_time":

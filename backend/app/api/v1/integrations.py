@@ -1,0 +1,709 @@
+from __future__ import annotations
+
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
+
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    require_csrf_token,
+    require_workspace_capability,
+)
+from app.config import settings
+from app.db.session_factory import session_factory
+from app.repositories.integration_oauth_repository import IntegrationOAuthRepository
+from app.schemas.integration_action_binding import (
+    IntegrationActionBindingSchema,
+    IntegrationActionBindingUpsertRequest,
+)
+from app.schemas.integration_catalog import CatalogSource, IntegrationCatalogResponse
+from app.schemas.integration_connection import (
+    GmailAuthorizationStartRequest,
+    GmailAuthorizationStartResponse,
+    GmailMessageDetail,
+    GmailMessageListResponse,
+    IntegrationConnectionDeleteResponse,
+    IntegrationConnectionSchema,
+    WorkspaceIntegrationConnectionCreateRequest,
+)
+from app.schemas.integration_installation import (
+    IntegrationInstallationCreateRequest,
+    IntegrationInstallationDeleteResponse,
+    IntegrationInstallationSchema,
+    IntegrationInstallationUpdateRequest,
+)
+from app.schemas.integration_provider_config import (
+    IntegrationProvider,
+    IntegrationProviderConfigOverview,
+    IntegrationProviderConfigUpsertRequest,
+)
+from app.services import identity_service
+from app.services.gmail_connector_service import GmailConnectorService
+from app.services.integration_action_binding_service import IntegrationActionBindingService
+from app.services.integration_catalog_service import (
+    list_catalog_categories,
+    list_catalog_items,
+    list_catalog_sources,
+)
+from app.services.integration_installation_service import IntegrationInstallationService
+from app.services.integration_oauth_service import IntegrationOAuthService
+from app.services.integration_provider_config_service import IntegrationProviderConfigService
+from app.services.integration_workspace_connection_service import IntegrationWorkspaceConnectionService
+
+router = APIRouter(dependencies=[Depends(current_workspace_context)])
+oauth_callback_router = APIRouter()
+
+
+@router.get("/catalog", response_model=IntegrationCatalogResponse)
+async def list_integration_catalog(
+    query: str = Query("", max_length=100),
+    category: str = Query("", max_length=64),
+    source: CatalogSource | None = Query(None),
+):
+    items = list_catalog_items(query=query, category=category, source=source)
+    return IntegrationCatalogResponse(
+        items=items,
+        totalCount=len(items),
+        categories=list_catalog_categories(),
+        sources=list_catalog_sources(),
+    )
+
+
+@router.get("/installations", response_model=list[IntegrationInstallationSchema])
+async def list_integration_installations(
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    session = session_factory.create_session()
+    try:
+        records = await IntegrationInstallationService(session).list_installations(context.workspace_id)
+        return [IntegrationInstallationSchema.model_validate(record) for record in records]
+    finally:
+        await session.close()
+
+
+@router.get("/provider-configs", response_model=list[IntegrationProviderConfigOverview])
+async def list_integration_provider_configs(
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    session = session_factory.create_session()
+    try:
+        return await IntegrationProviderConfigService(session).list_overview(context.workspace_id)
+    finally:
+        await session.close()
+
+
+@router.put("/provider-configs/{provider}", response_model=IntegrationProviderConfigOverview)
+async def upsert_integration_provider_config(
+    provider: IntegrationProvider,
+    body: IntegrationProviderConfigUpsertRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        record = await IntegrationProviderConfigService(session).save_configuration(
+            workspace_id=context.workspace_id,
+            provider=provider,
+            client_id=body.client_id,
+            client_secret=body.client_secret,
+            authorization_mode=body.authorization_mode,
+            enabled=body.enabled,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="integration.provider_configured",
+            resource_type="integration_provider_config",
+            resource_id=record.id,
+            metadata={"provider": provider, "authorizationMode": record.authorization_mode, "enabled": record.enabled},
+        )
+        await session.commit()
+        overview = next(
+            item
+            for item in await IntegrationProviderConfigService(session).list_overview(context.workspace_id)
+            if item["provider"] == provider
+        )
+        return IntegrationProviderConfigOverview.model_validate(overview)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/connections", response_model=list[IntegrationConnectionSchema])
+async def list_integration_connections(
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="集成连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        records = await IntegrationOAuthService(session).list_user_connections(context.workspace_id, context.user.id)
+        return [IntegrationConnectionSchema.model_validate(record) for record in records]
+    finally:
+        await session.close()
+
+
+@router.get("/action-bindings", response_model=list[IntegrationActionBindingSchema])
+async def list_personal_integration_action_bindings(
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人连接动作需要登录用户")
+    session = session_factory.create_session()
+    try:
+        records = await IntegrationActionBindingService(session).list_for_user(context.workspace_id, context.user.id)
+        return [IntegrationActionBindingSchema.model_validate(record) for record in records]
+    finally:
+        await session.close()
+
+
+@router.put(
+    "/connections/{connection_id}/actions/gmail.search_messages",
+    response_model=IntegrationActionBindingSchema,
+)
+async def set_gmail_search_messages_binding(
+    connection_id: str,
+    body: IntegrationActionBindingUpsertRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人连接动作需要登录用户")
+    session = session_factory.create_session()
+    try:
+        binding = await IntegrationActionBindingService(session).set_gmail_search_messages_enabled(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            enabled=body.enabled,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.action_binding_updated",
+            resource_type="integration_action_binding",
+            resource_id=binding.id,
+            metadata={"provider": "gmail", "actionId": binding.action_id, "enabled": binding.enabled},
+        )
+        await session.commit()
+        return IntegrationActionBindingSchema.model_validate(binding)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.put(
+    "/connections/{connection_id}/actions/gmail.read_message",
+    response_model=IntegrationActionBindingSchema,
+)
+async def set_gmail_read_message_binding(
+    connection_id: str,
+    body: IntegrationActionBindingUpsertRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人连接动作需要登录用户")
+    session = session_factory.create_session()
+    try:
+        binding = await IntegrationActionBindingService(session).set_gmail_read_message_enabled(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            enabled=body.enabled,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.action_binding_updated",
+            resource_type="integration_action_binding",
+            resource_id=binding.id,
+            metadata={"provider": "gmail", "actionId": binding.action_id, "enabled": binding.enabled},
+        )
+        await session.commit()
+        return IntegrationActionBindingSchema.model_validate(binding)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.put(
+    "/connections/{connection_id}/actions/{action_id}",
+    response_model=IntegrationActionBindingSchema,
+)
+async def set_integration_action_binding(
+    connection_id: str,
+    action_id: str,
+    body: IntegrationActionBindingUpsertRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="集成动作需要登录用户")
+    session = session_factory.create_session()
+    try:
+        binding = await IntegrationActionBindingService(session).set_action_enabled(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            action_id=action_id,
+            enabled=body.enabled,
+            can_manage_workspace=identity_service.has_capability(context.role, "integration.manage"),
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.action_binding_updated",
+            resource_type="integration_action_binding",
+            resource_id=binding.id,
+            metadata={
+                "provider": action_id.split(".", 1)[0],
+                "actionId": binding.action_id,
+                "enabled": binding.enabled,
+                "approvalMode": binding.approval_mode,
+            },
+        )
+        await session.commit()
+        return IntegrationActionBindingSchema.model_validate(binding)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/connections/{connection_id}/gmail/messages", response_model=GmailMessageListResponse)
+async def list_gmail_messages(
+    connection_id: str,
+    query: str = Query("", max_length=512),
+    max_results: int = Query(10, alias="maxResults", ge=1, le=20),
+    page_token: str = Query("", alias="pageToken", max_length=1024),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 Gmail 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        result = await GmailConnectorService(session).list_messages(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            query=query.strip(),
+            max_results=max_results,
+            page_token=page_token.strip(),
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.gmail_messages_read",
+            resource_type="integration_connection",
+            resource_id=connection_id,
+            metadata={"provider": "gmail", "resultCount": len(result["messages"])},
+        )
+        await session.commit()
+        return GmailMessageListResponse.model_validate(result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/connections/{connection_id}/gmail/messages/{message_id}", response_model=GmailMessageDetail)
+async def get_gmail_message(
+    connection_id: str,
+    message_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 Gmail 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        result = await GmailConnectorService(session).get_message(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            message_id=message_id,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.gmail_message_read",
+            resource_type="integration_connection",
+            resource_id=connection_id,
+            metadata={"provider": "gmail"},
+        )
+        await session.commit()
+        return GmailMessageDetail.model_validate(result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/connections/gmail/authorize", response_model=GmailAuthorizationStartResponse)
+async def start_gmail_authorization(
+    body: GmailAuthorizationStartRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 OAuth 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        authorization_url = await IntegrationOAuthService(session).start_gmail_authorization(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            display_name=body.display_name,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.oauth_started",
+            resource_type="integration_connection",
+            resource_id="gmail",
+            metadata={"provider": "gmail"},
+        )
+        await session.commit()
+        return GmailAuthorizationStartResponse(authorization_url=authorization_url)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post(
+    "/connections/{provider}/workspace",
+    response_model=IntegrationConnectionSchema,
+    status_code=status.HTTP_201_CREATED,
+)
+async def connect_workspace_integration(
+    provider: IntegrationProvider,
+    body: WorkspaceIntegrationConnectionCreateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        connection = await IntegrationWorkspaceConnectionService(session).connect(
+            workspace_id=context.workspace_id,
+            provider=provider,
+            display_name=body.display_name,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="integration.connection_authorized",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={"provider": provider, "authMode": "workspace_app"},
+        )
+        await session.commit()
+        return IntegrationConnectionSchema.model_validate(connection)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/connections/{connection_id}/refresh", response_model=IntegrationConnectionSchema)
+async def refresh_integration_connection(
+    connection_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="集成连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        existing = await IntegrationOAuthRepository(session).get_connection_for_user(
+            context.workspace_id,
+            context.user.id,
+            connection_id,
+        )
+        if existing is None:
+            raise ValueError("集成连接不存在")
+        if existing.auth_mode == "workspace_app":
+            if not identity_service.has_capability(context.role, "integration.manage"):
+                raise HTTPException(status_code=403, detail="当前角色无 integration.manage 权限")
+            connection = await IntegrationWorkspaceConnectionService(session).refresh(
+                workspace_id=context.workspace_id,
+                connection_id=connection_id,
+            )
+        else:
+            connection = await IntegrationOAuthService(session).refresh_gmail_connection(
+                workspace_id=context.workspace_id,
+                user_id=context.user.id,
+                connection_id=connection_id,
+            )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.connection_refreshed"
+            if connection.status == "active"
+            else "integration.connection_reauth_required",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={"provider": connection.provider, "status": connection.status},
+        )
+        await session.commit()
+        return IntegrationConnectionSchema.model_validate(connection)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.delete("/connections/{connection_id}", response_model=IntegrationConnectionDeleteResponse)
+async def disconnect_integration_connection(
+    connection_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="集成连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        existing = await IntegrationOAuthRepository(session).get_connection_for_user(
+            context.workspace_id,
+            context.user.id,
+            connection_id,
+        )
+        if existing is None:
+            raise ValueError("集成连接不存在")
+        if existing.auth_mode == "workspace_app":
+            if not identity_service.has_capability(context.role, "integration.manage"):
+                raise HTTPException(status_code=403, detail="当前角色无 integration.manage 权限")
+            ok = await IntegrationWorkspaceConnectionService(session).disconnect(
+                workspace_id=context.workspace_id,
+                connection_id=connection_id,
+            )
+        else:
+            ok = await IntegrationOAuthService(session).disconnect_gmail_connection(
+                workspace_id=context.workspace_id,
+                user_id=context.user.id,
+                connection_id=connection_id,
+            )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.connection_disconnected",
+            resource_type="integration_connection",
+            resource_id=connection_id,
+            metadata={"provider": existing.provider, "authMode": existing.auth_mode},
+        )
+        await session.commit()
+        return IntegrationConnectionDeleteResponse(ok=ok, id=connection_id)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+def _oauth_result_redirect(provider: str, result: str) -> RedirectResponse:
+    query = urlencode({"oauth": provider, "oauthResult": result})
+    return RedirectResponse(
+        f"{settings.app_public_url.rstrip('/')}/integrations?{query}", status_code=status.HTTP_303_SEE_OTHER
+    )
+
+
+@oauth_callback_router.get("/oauth/gmail/callback", include_in_schema=False)
+async def complete_gmail_authorization(
+    code: str = Query("", max_length=4096),
+    state_value: str = Query("", alias="state", max_length=512),
+    error: str = Query("", max_length=128),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationOAuthService(session)
+        if error:
+            await service.reject_gmail_authorization(state_value)
+            await session.commit()
+            return _oauth_result_redirect("gmail", "denied")
+        connection = await service.complete_gmail_authorization(code=code, raw_state=state_value)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=connection.workspace_id,
+            actor_id=connection.owner_user_id,
+            action="integration.connection_authorized",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={"provider": "gmail", "authMode": "user_oauth", "scopes": connection.granted_scopes},
+        )
+        await session.commit()
+        return _oauth_result_redirect("gmail", "connected")
+    except ValueError:
+        await session.rollback()
+        return _oauth_result_redirect("gmail", "failed")
+    except Exception:
+        await session.rollback()
+        return _oauth_result_redirect("gmail", "failed")
+    finally:
+        await session.close()
+
+
+@router.post("/installations", response_model=IntegrationInstallationSchema, status_code=status.HTTP_201_CREATED)
+async def install_integration(
+    body: IntegrationInstallationCreateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        record, created = await IntegrationInstallationService(session).install(
+            workspace_id=context.workspace_id,
+            plugin_id=body.plugin_id,
+            installed_by=context.user.id if context.user else None,
+        )
+        if created:
+            await identity_service.append_audit_log(
+                session,
+                workspace_id=context.workspace_id,
+                actor_id=context.user.id if context.user else None,
+                action="integration.installed",
+                resource_type="integration_installation",
+                resource_id=record.id,
+                metadata={"pluginId": record.plugin_id, "version": record.version},
+            )
+        await session.commit()
+        return IntegrationInstallationSchema.model_validate(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.patch("/installations/{installation_id}", response_model=IntegrationInstallationSchema)
+async def update_integration_installation(
+    installation_id: str,
+    body: IntegrationInstallationUpdateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        record = await IntegrationInstallationService(session).set_enabled(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            enabled=body.enabled,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="integration.enabled" if body.enabled else "integration.disabled",
+            resource_type="integration_installation",
+            resource_id=record.id,
+            metadata={"pluginId": record.plugin_id},
+        )
+        await session.commit()
+        return IntegrationInstallationSchema.model_validate(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.delete("/installations/{installation_id}", response_model=IntegrationInstallationDeleteResponse)
+async def uninstall_integration(
+    installation_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationInstallationService(session)
+        record = await service.get_installation(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+        )
+        if record is None:
+            raise HTTPException(status_code=404, detail="插件安装记录不存在")
+        ok = await service.uninstall(workspace_id=context.workspace_id, installation_id=installation_id)
+        if ok:
+            await identity_service.append_audit_log(
+                session,
+                workspace_id=context.workspace_id,
+                actor_id=context.user.id if context.user else None,
+                action="integration.uninstalled",
+                resource_type="integration_installation",
+                resource_id=installation_id,
+                metadata={"pluginId": record.plugin_id},
+            )
+        await session.commit()
+        return IntegrationInstallationDeleteResponse(ok=ok, id=installation_id)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()

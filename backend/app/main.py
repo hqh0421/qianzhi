@@ -19,6 +19,7 @@ from app.api.v1 import (
     data_table,
     file,
     identity,
+    integrations,
     knowledge,
     model,
     workflow,
@@ -165,6 +166,8 @@ app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
 app.include_router(identity.router, prefix="/api/v1/auth", tags=["Identity"])
 app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
 app.include_router(agent_registry.router, prefix="/api/v1/agents/registry", tags=["Agent Registry"])
+app.include_router(integrations.router, prefix="/api/v1/integrations", tags=["Integrations"])
+app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])

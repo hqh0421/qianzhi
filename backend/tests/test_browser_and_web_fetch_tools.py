@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from urllib.parse import parse_qs, urlparse
 
@@ -9,7 +10,7 @@ import httpx
 import pytest
 
 from app.core.agent.tools import browser as browser_tools
-from app.core.agent.tools import dynamic_web
+from app.core.agent.tools import dynamic_web, web_retrieval
 from app.core.agent.tools.dynamic_web import (
     _browser_network_discover,
     _classify_browser_error,
@@ -21,12 +22,21 @@ from app.core.agent.tools.dynamic_web import (
     _web_site_search,
 )
 from app.core.agent.tools.registry import AgentToolExecutionResult
-from app.core.agent.tools.web_fetch import (
-    _analyze_static_content,
-    _clean_html_text,
-    _looks_like_javascript_shell,
-    _score_fetch_quality,
+from app.core.agent.tools.web_fetch import _analyze_static_content, _clean_html_text, _looks_like_javascript_shell, _score_fetch_quality
+from app.core.agent.tools.web_retrieval import (
+    BrowserWorkflowStep,
+    _browser_workflow_run,
+    _execute_workflow_step,
+    _save_public_download,
+    _web_retrieve,
 )
+
+
+@pytest.fixture(autouse=True)
+def clear_site_search_adapter_cache():
+    dynamic_web._clear_site_search_adapter_cache()
+    yield
+    dynamic_web._clear_site_search_adapter_cache()
 
 
 class _FakeBrowser:
@@ -99,7 +109,519 @@ async def test_browser_task_navigates_directly_without_legacy_initial_actions(mo
     assert "--no-proxy-server" in _FakeBrowser.instances[0].kwargs["args"]
 
 
-def test_javascript_shell_exposes_browser_diagnostics_for_agent_decision() -> None:
+@pytest.mark.asyncio
+async def test_web_retrieve_keeps_public_search_on_simple_path(monkeypatch) -> None:
+    async def fake_web_search(payload, session):
+        return AgentToolExecutionResult(
+            ok=True,
+            summary="搜索完成",
+            data={
+                "results": [{"title": "公告", "url": "https://example.gov.cn/a"}],
+                "quality": {"level": "high"},
+            },
+        )
+
+    async def fail_complex_path(*args, **kwargs):
+        raise AssertionError("simple result must not start the complex path")
+
+    monkeypatch.setattr(web_retrieval, "_web_search", fake_web_search)
+    monkeypatch.setattr(web_retrieval, "_run_complex_path", fail_complex_path)
+
+    result = await _web_retrieve(
+        {
+            "query": "浙江采购公告",
+            "mode": "auto",
+            "intent": "search",
+            "timeout_seconds": 30,
+        },
+        None,
+    )
+
+    assert result.ok is True
+    assert result.data["route"]["selectedRoute"] == "simple"
+    assert result.data["route"]["reasonCode"] == "simple_quality_sufficient"
+    assert [call["name"] for call in result.data["toolCalls"]] == ["web_search"]
+
+
+@pytest.mark.asyncio
+async def test_web_retrieve_upgrades_javascript_shell_once_and_replays_public_api(monkeypatch) -> None:
+    async def fake_web_fetch(payload, session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="JavaScript shell",
+            data={
+                "url": payload["url"],
+                "requiresBrowser": True,
+                "quality": {"level": "low", "requiresBrowser": True},
+            },
+        )
+
+    async def fake_browser_discover(payload, session):
+        return AgentToolExecutionResult(
+            ok=True,
+            summary="discovered",
+            data={
+                "url": payload["url"],
+                "candidateApis": [
+                    {
+                        "url": "https://example.gov.cn/api/notices",
+                        "method": "POST",
+                        "headers": {"content-type": "application/json"},
+                        "postData": {"page": 1},
+                        "sameOrigin": True,
+                    }
+                ],
+                "quality": {"level": "low", "candidateApiCount": 1},
+            },
+        )
+
+    api_calls = 0
+
+    async def fake_api_fetch(payload, session):
+        nonlocal api_calls
+        api_calls += 1
+        return AgentToolExecutionResult(
+            ok=True,
+            summary="api ok",
+            data={
+                "url": payload["url"],
+                "json": {"items": [{"title": "采购公告"}]},
+                "quality": {"level": "high"},
+            },
+        )
+
+    async def fail_ai_fallback(payload, session):
+        raise AssertionError("public API success must not call Browser Use")
+
+    monkeypatch.setattr(web_retrieval, "_web_fetch", fake_web_fetch)
+    monkeypatch.setattr(web_retrieval, "_browser_network_discover", fake_browser_discover)
+    monkeypatch.setattr(web_retrieval, "_web_api_fetch", fake_api_fetch)
+    monkeypatch.setattr(web_retrieval, "_browser_use_extract", fail_ai_fallback)
+
+    result = await _web_retrieve(
+        {
+            "url": "https://example.gov.cn/list",
+            "mode": "auto",
+            "intent": "read",
+            "timeout_seconds": 30,
+        },
+        None,
+    )
+
+    assert result.ok is True
+    assert result.data["route"]["selectedRoute"] == "rpa"
+    assert result.data["route"]["reasonCode"] == "javascript_render_required"
+    assert result.data["route"]["outcomeCode"] == "public_api_discovered"
+    assert result.data["route"]["escalated"] is True
+    assert result.data["route"]["attempt"] == 2
+    assert api_calls == 1
+    assert [call["name"] for call in result.data["toolCalls"]] == [
+        "web_fetch",
+        "browser_network_discover",
+        "web_api_fetch",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_web_retrieve_simple_mode_never_starts_browser(monkeypatch) -> None:
+    async def fake_web_fetch(payload, session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="JavaScript shell",
+            data={
+                "requiresBrowser": True,
+                "quality": {"level": "low", "requiresBrowser": True},
+            },
+        )
+
+    async def fail_complex_path(*args, **kwargs):
+        raise AssertionError("simple mode must never start a browser")
+
+    monkeypatch.setattr(web_retrieval, "_web_fetch", fake_web_fetch)
+    monkeypatch.setattr(web_retrieval, "_run_complex_path", fail_complex_path)
+
+    result = await _web_retrieve(
+        {
+            "url": "https://example.gov.cn/list",
+            "mode": "simple",
+            "intent": "read",
+            "timeout_seconds": 30,
+        },
+        None,
+    )
+
+    assert result.ok is False
+    assert result.data["route"]["selectedRoute"] == "simple"
+    assert result.data["route"]["escalated"] is False
+    assert [call["name"] for call in result.data["toolCalls"]] == ["web_fetch"]
+
+
+@pytest.mark.asyncio
+async def test_web_retrieve_does_not_treat_http_failure_as_rpa_signal(monkeypatch) -> None:
+    async def fake_web_fetch(payload, session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="web_fetch 请求失败：HTTP 429",
+            data={"statusCode": 429, "quality": {"level": "low"}},
+        )
+
+    async def fail_complex_path(*args, **kwargs):
+        raise AssertionError("HTTP 429 must not be bypassed with RPA")
+
+    monkeypatch.setattr(web_retrieval, "_web_fetch", fake_web_fetch)
+    monkeypatch.setattr(web_retrieval, "_run_complex_path", fail_complex_path)
+
+    result = await _web_retrieve(
+        {
+            "url": "https://example.gov.cn/list",
+            "mode": "auto",
+            "intent": "read",
+            "timeout_seconds": 30,
+        },
+        None,
+    )
+
+    assert result.ok is False
+    assert result.data["route"]["selectedRoute"] == "simple"
+    assert result.data["route"]["reasonCode"] == "simple_path_failed"
+    assert result.data["route"]["escalated"] is False
+
+
+@pytest.mark.asyncio
+async def test_web_retrieve_stops_on_access_control_without_browser_fallback(monkeypatch) -> None:
+    async def fake_web_fetch(payload, session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="web_fetch 请求失败：HTTP 403",
+            data={"statusCode": 403, "quality": {"level": "low"}},
+        )
+
+    async def fail_complex_path(*args, **kwargs):
+        raise AssertionError("access controls must not be bypassed with RPA")
+
+    monkeypatch.setattr(web_retrieval, "_web_fetch", fake_web_fetch)
+    monkeypatch.setattr(web_retrieval, "_run_complex_path", fail_complex_path)
+
+    result = await _web_retrieve(
+        {
+            "url": "https://example.gov.cn/private",
+            "mode": "auto",
+            "intent": "read",
+            "timeout_seconds": 30,
+        },
+        None,
+    )
+
+    assert result.ok is False
+    assert result.data["route"]["selectedRoute"] == "stop"
+    assert result.data["route"]["reasonCode"] == "access_control_blocked"
+
+
+@pytest.mark.asyncio
+async def test_web_retrieve_upgrades_missing_site_adapter_to_rendered_dom_once(monkeypatch) -> None:
+    async def fake_site_search(payload, session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="未发现公开站内搜索配置",
+            data={"quality": {"level": "low", "reason": "search_adapter_not_found"}},
+        )
+
+    async def fake_browser_discover(payload, session):
+        return AgentToolExecutionResult(
+            ok=True,
+            summary="已读取渲染正文",
+            data={
+                "url": payload["url"],
+                "text": "公开公告列表",
+                "quality": {"level": "medium", "browserRequired": True},
+                "candidateApis": [],
+            },
+        )
+
+    async def fail_ai_fallback(payload, session):
+        raise AssertionError("rendered DOM success must not call Browser Use")
+
+    monkeypatch.setattr(web_retrieval, "_web_site_search", fake_site_search)
+    monkeypatch.setattr(web_retrieval, "_browser_network_discover", fake_browser_discover)
+    monkeypatch.setattr(web_retrieval, "_browser_use_extract", fail_ai_fallback)
+
+    result = await _web_retrieve(
+        {
+            "url": "https://example.gov.cn/",
+            "query": "采购公告",
+            "mode": "auto",
+            "intent": "site_search",
+            "timeout_seconds": 30,
+        },
+        None,
+    )
+
+    assert result.ok is True
+    assert result.data["route"]["selectedRoute"] == "rpa"
+    assert result.data["route"]["reasonCode"] == "search_adapter_not_found"
+    assert result.data["route"]["escalated"] is True
+    assert [call["name"] for call in result.data["toolCalls"]] == [
+        "web_site_search",
+        "browser_network_discover",
+    ]
+
+
+class _FakeRpaLocator:
+    def __init__(self, *, text: str = "公开公告", element_type: str = ""):
+        self.first = self
+        self.text = text
+        self.element_type = element_type
+        self.filled = ""
+        self.selected = ""
+        self.clicked = 0
+
+    async def get_attribute(self, name: str):
+        return self.element_type if name == "type" else None
+
+    async def inner_text(self, *, timeout: int):
+        return self.text
+
+    async def wait_for(self, **kwargs):
+        return None
+
+    async def click(self, **kwargs):
+        self.clicked += 1
+
+    async def fill(self, value: str, **kwargs):
+        self.filled = value
+
+    async def select_option(self, value: str, **kwargs):
+        self.selected = value
+
+
+class _FakeRpaMouse:
+    async def wheel(self, x: int, y: int):
+        self.last_wheel = (x, y)
+
+
+class _FakeRpaPage:
+    def __init__(self):
+        self.url = "https://example.gov.cn/list"
+        self.mouse = _FakeRpaMouse()
+        self.closed = False
+        self.locators = {
+            "#query": _FakeRpaLocator(),
+            "#result": _FakeRpaLocator(text="公告一\n公告二"),
+            "#submit": _FakeRpaLocator(text="提交", element_type="submit"),
+        }
+
+    def locator(self, selector: str):
+        return self.locators[selector]
+
+    async def wait_for_timeout(self, value: int):
+        return None
+
+    async def goto(self, url: str, **kwargs):
+        self.url = url
+
+    async def title(self):
+        return "公告列表"
+
+    async def close(self):
+        self.closed = True
+
+
+class _FakeTracing:
+    async def stop(self, **kwargs):
+        self.stopped = True
+
+
+class _FakeRpaContext:
+    def __init__(self, page: _FakeRpaPage):
+        self.pages = [page]
+        self.tracing = _FakeTracing()
+        self.closed = False
+
+    async def close(self):
+        self.closed = True
+
+
+class _FakeClosable:
+    def __init__(self):
+        self.closed = False
+
+    async def close(self):
+        self.closed = True
+
+    async def stop(self):
+        self.closed = True
+
+
+@pytest.mark.asyncio
+async def test_browser_workflow_extracts_and_closes_all_resources(monkeypatch) -> None:
+    page = _FakeRpaPage()
+    context = _FakeRpaContext(page)
+    browser = _FakeClosable()
+    playwright = _FakeClosable()
+
+    async def fake_open_resources(url: str, *, capture_trace: bool):
+        return web_retrieval._RpaResources(
+            playwright=playwright,
+            browser=browser,
+            context=context,
+            page=page,
+            blocked_urls=[],
+            executable=None,
+        )
+
+    monkeypatch.setattr(web_retrieval, "_open_rpa_resources", fake_open_resources)
+    monkeypatch.setattr(web_retrieval, "_validate_public_http_url", lambda url: (True, ""))
+
+    result = await _browser_workflow_run(
+        {
+            "url": "https://example.gov.cn/list",
+            "steps": [
+                {"action": "fill_search", "selector": "#query", "value": "医疗设备", "wait_ms": 0},
+                {"action": "extract", "selector": "#result", "max_chars": 1000, "wait_ms": 0},
+            ],
+            "timeout_seconds": 30,
+            "action_timeout_seconds": 5,
+        },
+        None,
+    )
+
+    assert result.ok is True
+    assert page.locators["#query"].filled == "医疗设备"
+    assert result.data["extracts"][0]["text"] == "公告一\n公告二"
+    assert all("医疗设备" not in json.dumps(step, ensure_ascii=False) for step in result.data["steps"])
+    assert page.closed is True
+    assert context.closed is True
+    assert browser.closed is True
+    assert playwright.closed is True
+
+
+@pytest.mark.asyncio
+async def test_browser_workflow_rejects_write_control_and_cross_origin_navigation() -> None:
+    page = _FakeRpaPage()
+    resources = web_retrieval._RpaResources(
+        playwright=None,
+        browser=None,
+        context=_FakeRpaContext(page),
+        page=page,
+        blocked_urls=[],
+        executable=None,
+    )
+
+    with pytest.raises(ValueError, match="写入|不可逆"):
+        await _execute_workflow_step(
+            resources,
+            {"action": "click", "selector": "#submit", "wait_ms": 0},
+            allowed_origin="https://example.gov.cn",
+            action_timeout_ms=5000,
+        )
+
+    with pytest.raises(ValueError, match="同源|跨源"):
+        await _execute_workflow_step(
+            resources,
+            {"action": "goto", "url": "https://other.example/path", "wait_ms": 0},
+            allowed_origin="https://example.gov.cn",
+            action_timeout_ms=5000,
+        )
+
+
+@pytest.mark.asyncio
+async def test_browser_workflow_failure_still_closes_all_resources(monkeypatch) -> None:
+    page = _FakeRpaPage()
+    context = _FakeRpaContext(page)
+    browser = _FakeClosable()
+    playwright = _FakeClosable()
+
+    async def fake_open_resources(url: str, *, capture_trace: bool):
+        return web_retrieval._RpaResources(
+            playwright=playwright,
+            browser=browser,
+            context=context,
+            page=page,
+            blocked_urls=[],
+            executable=None,
+        )
+
+    monkeypatch.setattr(web_retrieval, "_open_rpa_resources", fake_open_resources)
+
+    result = await _browser_workflow_run(
+        {
+            "url": "https://example.gov.cn/list",
+            "steps": [{"action": "click", "selector": "#submit", "wait_ms": 0}],
+            "timeout_seconds": 30,
+            "action_timeout_seconds": 5,
+        },
+        None,
+    )
+
+    assert result.ok is False
+    assert result.data["steps"][0]["status"] == "failed"
+    assert page.closed is True
+    assert context.closed is True
+    assert browser.closed is True
+    assert playwright.closed is True
+
+
+@pytest.mark.asyncio
+async def test_browser_workflow_cancellation_closes_all_resources(monkeypatch) -> None:
+    page = _FakeRpaPage()
+    context = _FakeRpaContext(page)
+    browser = _FakeClosable()
+    playwright = _FakeClosable()
+
+    async def fake_open_resources(url: str, *, capture_trace: bool):
+        return web_retrieval._RpaResources(
+            playwright=playwright,
+            browser=browser,
+            context=context,
+            page=page,
+            blocked_urls=[],
+            executable=None,
+        )
+
+    async def cancel_step(*args, **kwargs):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(web_retrieval, "_open_rpa_resources", fake_open_resources)
+    monkeypatch.setattr(web_retrieval, "_execute_workflow_step", cancel_step)
+
+    with pytest.raises(asyncio.CancelledError):
+        await _browser_workflow_run(
+            {
+                "url": "https://example.gov.cn/list",
+                "steps": [{"action": "extract", "selector": "#result", "wait_ms": 0}],
+                "timeout_seconds": 30,
+                "action_timeout_seconds": 5,
+            },
+            None,
+        )
+
+    assert page.closed is True
+    assert context.closed is True
+    assert browser.closed is True
+    assert playwright.closed is True
+
+
+def test_browser_workflow_schema_rejects_unknown_action() -> None:
+    with pytest.raises(ValueError, match="Input should be"):
+        BrowserWorkflowStep.model_validate({"action": "evaluate", "value": "document.cookie"})
+
+
+@pytest.mark.asyncio
+async def test_browser_workflow_rejects_cross_origin_download_before_save(monkeypatch) -> None:
+    class _FakeDownload:
+        url = "https://files.example.net/report.pdf"
+        suggested_filename = "report.pdf"
+
+        async def save_as(self, path: str):
+            raise AssertionError("cross-origin download must be rejected before saving")
+
+    monkeypatch.setattr(web_retrieval, "_validate_public_http_url", lambda url: (True, ""))
+
+    with pytest.raises(ValueError, match="跨源下载"):
+        await _save_public_download(_FakeDownload(), allowed_origin="https://example.gov.cn")
+
+
+def test_javascript_shell_is_reported_as_not_a_successful_static_fetch() -> None:
     markup = """
     <html><head><title>浙江政府采购网</title><script src="/runtime.js"></script>
     <script src="/app.js"></script></head><body><div id="app"></div></body></html>
@@ -297,6 +819,11 @@ def test_site_search_config_is_discovered_from_bootstrap_state_and_kept_same_ori
             },
             {
                 "models": {
+                    "postSearchUrl": "https://example.gov.cn:8443/api/search",
+                }
+            },
+            {
+                "models": {
                     "postSearchUrl": "/portal/all",
                     "noticeArticleUrl": "/site/detail",
                 }
@@ -315,6 +842,37 @@ def test_site_search_config_is_discovered_from_bootstrap_state_and_kept_same_ori
         "searchEndpoint": "https://example.gov.cn/portal/all",
         "detailBaseUrl": "https://example.gov.cn/site/detail",
     }
+
+
+def _site_search_api_result() -> AgentToolExecutionResult:
+    return AgentToolExecutionResult(
+        ok=True,
+        summary="ok",
+        data={
+            "json": {
+                "success": True,
+                "result": {
+                    "data": {
+                        "total": 1,
+                        "data": [
+                            {
+                                "firstCode": "ZcyAnnouncement",
+                                "parentId": 600007,
+                                "articleId": "abc+/==",
+                                "title": "医院<em>采购</em>公告",
+                                "content": "<p>公开招标采购内容</p>",
+                                "publishDate": 1785254400000,
+                                "districtName": "杭州市本级",
+                                "pathName": "采购公告 | 招标公告",
+                                "projectCode": "ZJ-001",
+                                "projectName": "医疗设备采购",
+                            }
+                        ],
+                    }
+                },
+            }
+        },
+    )
 
 
 @pytest.mark.asyncio
@@ -356,34 +914,7 @@ async def test_site_search_uses_bootstrap_api_without_browser(monkeypatch) -> No
 
     async def fake_web_api_fetch(payload, session):
         api_payloads.append(payload)
-        return AgentToolExecutionResult(
-            ok=True,
-            summary="ok",
-            data={
-                "json": {
-                    "success": True,
-                    "result": {
-                        "data": {
-                            "total": 1,
-                            "data": [
-                                {
-                                    "firstCode": "ZcyAnnouncement",
-                                    "parentId": 600007,
-                                    "articleId": "abc+/==",
-                                    "title": "医院<em>采购</em>公告",
-                                    "content": "<p>公开招标采购内容</p>",
-                                    "publishDate": 1785254400000,
-                                    "districtName": "杭州市本级",
-                                    "pathName": "采购公告 | 招标公告",
-                                    "projectCode": "ZJ-001",
-                                    "projectName": "医疗设备采购",
-                                }
-                            ],
-                        }
-                    },
-                }
-            },
-        )
+        return _site_search_api_result()
 
     monkeypatch.setattr(dynamic_web, "_fetch_public_html", fake_fetch_public_html)
     monkeypatch.setattr(dynamic_web, "_web_api_fetch", fake_web_api_fetch)
@@ -432,6 +963,105 @@ async def test_site_search_uses_bootstrap_api_without_browser(monkeypatch) -> No
         "parentId": ["600007"],
         "articleId": ["abc+/=="],
     }
+
+
+@pytest.mark.asyncio
+async def test_site_search_adapter_cache_hit_and_ttl_expiry(monkeypatch) -> None:
+    home_state = {"preview": [{"models": {"isShowGlobalSearch": True, "searchUrl": "/site/search"}}]}
+    search_state = {
+        "preview": [{"models": {"postSearchUrl": "/portal/all", "noticeArticleUrl": "/site/detail"}}]
+    }
+    fetched_urls: list[str] = []
+    api_payloads: list[dict] = []
+    clock = [1000.0]
+
+    async def fake_fetch_public_html(url: str, timeout_seconds: int):
+        fetched_urls.append(url)
+        state = search_state if "/site/search" in url else home_state
+        return f"<script>window.__INITIAL_STATE__={json.dumps(state)};</script>", url
+
+    async def fake_web_api_fetch(payload, session):
+        api_payloads.append(payload)
+        return _site_search_api_result()
+
+    monkeypatch.setenv("SITE_SEARCH_ADAPTER_TTL_SECONDS", "60")
+    monkeypatch.setattr(dynamic_web, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(dynamic_web, "_fetch_public_html", fake_fetch_public_html)
+    monkeypatch.setattr(dynamic_web, "_web_api_fetch", fake_web_api_fetch)
+
+    base_payload = {
+        "site_url": "https://example.gov.cn/",
+        "search_mode": "title",
+        "page_no": 1,
+        "page_size": 5,
+        "timeout_seconds": 20,
+    }
+    first = await _web_site_search({**base_payload, "query": "医疗设备"}, None)
+    second = await _web_site_search({**base_payload, "query": "办公设备"}, None)
+
+    assert first.ok is True
+    assert first.data["adapterCache"] == {
+        "hit": False,
+        "refreshed": False,
+        "stored": True,
+        "ttlSeconds": 60,
+    }
+    assert second.ok is True
+    assert second.data["adapterCache"]["hit"] is True
+    assert second.data["quality"]["adapterSource"] == "memory_cache"
+    assert len(fetched_urls) == 2
+    assert parse_qs(urlparse(api_payloads[1]["headers"]["Referer"]).query)["k"] == ["办公设备"]
+
+    clock[0] += 61
+    expired = await _web_site_search({**base_payload, "query": "消防设备"}, None)
+
+    assert expired.ok is True
+    assert expired.data["adapterCache"]["hit"] is False
+    assert len(fetched_urls) == 4
+
+
+@pytest.mark.asyncio
+async def test_site_search_refreshes_stale_cached_adapter_once(monkeypatch) -> None:
+    home_state = {"preview": [{"models": {"isShowGlobalSearch": True, "searchUrl": "/site/search"}}]}
+    search_state = {
+        "preview": [{"models": {"postSearchUrl": "/portal/all", "noticeArticleUrl": "/site/detail"}}]
+    }
+    fetched_urls: list[str] = []
+    api_calls = 0
+
+    async def fake_fetch_public_html(url: str, timeout_seconds: int):
+        fetched_urls.append(url)
+        state = search_state if "/site/search" in url else home_state
+        return f"<script>window.__INITIAL_STATE__={json.dumps(state)};</script>", url
+
+    async def fake_web_api_fetch(payload, session):
+        nonlocal api_calls
+        api_calls += 1
+        if api_calls == 2:
+            return AgentToolExecutionResult(ok=False, summary="HTTP 404", errors=["stale endpoint"])
+        return _site_search_api_result()
+
+    monkeypatch.setattr(dynamic_web, "_fetch_public_html", fake_fetch_public_html)
+    monkeypatch.setattr(dynamic_web, "_web_api_fetch", fake_web_api_fetch)
+    payload = {
+        "site_url": "https://example.gov.cn/",
+        "query": "医疗设备",
+        "search_mode": "title",
+        "page_no": 1,
+        "page_size": 5,
+        "timeout_seconds": 20,
+    }
+
+    warmup = await _web_site_search(payload, None)
+    refreshed = await _web_site_search({**payload, "query": "办公设备"}, None)
+
+    assert warmup.ok is True
+    assert refreshed.ok is True
+    assert refreshed.data["adapterCache"]["hit"] is True
+    assert refreshed.data["adapterCache"]["refreshed"] is True
+    assert refreshed.data["quality"]["adapterSource"] == "embedded_initial_state"
+    assert len(fetched_urls) == 4
+    assert api_calls == 3
 
 
 @pytest.mark.asyncio

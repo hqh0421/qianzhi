@@ -1,6 +1,105 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-27
+更新时间：2026-07-30
+
+### 2026-07-30 飞书/钉钉工作区连接第一阶段
+
+- 新增 `20260730_0029`，以空 `owner_user_id` 表达工作区共享 Connection/动作绑定；本地数据库已从 `0028` 升级到 `0029`，`alembic check` 无待生成变更。
+- 飞书、钉钉企业应用连接支持建立、验证刷新和断开；凭据与 token 继续由服务端加密保存，工作区连接管理要求 `integration.manage`。
+- 动作目录覆盖飞书消息/多维表格/文档与钉钉群消息/待办；写动作固定为 `approval_mode=always`，运行时仍要求可信 actor 上下文。
+- 完整后端回归：`214 passed, 1 skipped`。
+
+### 2026-07-30 工作流置顶与会话异步更新修复
+
+- 新增工作流 `pinned_at` 字段、`20260730_0028` 迁移、初始化 SQL 和 `PATCH /workflows/{workflow_id}`；迁移已从 `0027` 应用至 `0028`，接口要求 `workflow.edit`、CSRF 和当前工作区归属校验，并记录置顶/取消置顶审计事件。
+- 工作流保存请求模型兼容接收可选 `pinned/pinnedAt` 列表元数据，解决完整工作流对象触发的 422；`PATCH /workflows/{id}` 同时支持独立更新名称或置顶状态，重命名不再触发图结构校验。
+- 工作流列表按置顶时间、更新时间排序；普通画布保存响应继续携带置顶状态，避免保存后前端丢失 Pin 标识。
+- 会话 PATCH 在提交事务后显式 `session.refresh(row)`，再读取服务端生成的 `updated_at` 等字段，修复异步 SQLAlchemy 报错 `greenlet_spawn has not been called`。
+- 首次对话由前端在 Agent SSE 前调用既有会话创建接口，后端提交真实会话后再承载流式请求，确保生成期间历史项可查询。
+- 定向测试覆盖会话 refresh 顺序、工作流名称/置顶元数据更新、保存兼容契约、迁移/接口权限、发送前创建历史及上下文迁移：`18 passed`。
+
+### 2026-07-30 会话重命名与置顶
+
+- 新增 `PATCH /conversations/{conversation_id}`，支持在当前工作区内更新会话名称和置顶状态；写请求继续要求 `workflow.run`、CSRF 与工作区归属校验。
+- `conversations.pinned_at` 通过迁移 `20260730_0026` 持久化；会话列表按置顶时间、最近更新时间排序，取消置顶后恢复普通排序。
+- 更新操作写入 `conversation.updated` 审计事件，只记录变更字段名，不记录会话名称；定向授权与 Repository 测试共 `6 passed`。
+
+### 2026-07-30 会话尾部回退
+
+- 新增 `DELETE /conversations/{conversation_id}/messages/{message_id}/tail`，按当前工作区校验会话和消息归属，只允许回退到用户消息。
+- Repository 按 `created_at + id` 稳定排序删除目标消息及其后的会话尾部，并清空 `summary`、`memory`；回退首轮时标题恢复为 `新对话`。
+- 回退操作要求 `workflow.run` capability 与 CSRF 校验，并写入 `conversation.rewound` 审计事件，审计内容不包含用户输入正文。
+- 已补充授权边界和 Repository 行为测试：目标测试共 5 项通过；完整后端测试为 `168 passed, 1 skipped`。
+
+### 2026-07-30 三方应用插件市场 M0
+
+- 新增工作区成员可读取的 `GET /api/v1/integrations/catalog`，提供 Gmail、飞书、钉钉、
+  Notion、Slack、Shopify 的官方目录信息；支持关键词、分类与来源筛选。
+- 目录服务仅提供代码内置的只读展示元数据，未写入数据库，也不包含安装、OAuth、凭据或令牌；
+  后续将按 M1/M2 设计补齐安装记录和加密 Connection。
+- 新增目录服务单测，覆盖关键词、分类、来源筛选：`3 passed`。
+
+### 2026-07-30 Gmail、飞书、钉钉安装记录 M1（第一阶段）
+
+- 官方目录收敛为 Gmail、飞书、钉钉；三项均可安装，但不包含 OAuth、令牌或厂商 API 调用。
+- 新增 `IntegrationInstallation`、Repository、Service、`integration_installations` 迁移和初始化 SQL；
+  安装记录按工作区与插件唯一，支持待配置、停用和重新启用。
+- `/api/v1/integrations/installations` 提供列表、安装、启停和卸载；写路径复用 `integration.manage`、
+  CSRF 与 `AuditLog`，且不保存密钥、请求头或外部账号数据。
+- 验证：安装服务及目录测试 `7 passed`，`alembic upgrade head`、`alembic check` 均通过。
+
+### 2026-07-30 三方应用凭据配置 M2（底座）
+
+- 新增 `IntegrationProviderConfig` 和 `integration_provider_configs`，按工作区记录 Gmail、飞书、钉钉
+  的厂商应用 Client ID、加密 Client Secret、授权模式与启用状态；不复用 MCP headers 或插件配置字段。
+- 提供成员可读的配置概览与管理员可写的 `PUT /integrations/provider-configs/{provider}`；概览不包含
+  Client ID/Secret，首次写入必须提供 Secret，后续空值更新保持原密文，并记录审计日志。
+- 已应用迁移 `20260730_0023`，相关服务测试扩展至 `10 passed`；OAuth state、Connection、token 刷新
+  和厂商 Adapter 仍未实现。
+
+### 2026-07-30 Gmail OAuth 个人连接 M2
+
+- 新增一次性 `integration_oauth_states`、用户归属的 `integration_connections` 与加密
+  `integration_credentials`，通过 `20260730_0024`、`20260730_0025` 迁移；原始 state 不持久化，
+  PKCE verifier 与 token bundle 均由 `API_ENCRYPTION_KEY` 加密。
+- Gmail 授权入口会验证成员身份、当前工作区安装和启用状态、厂商应用配置；回调路由不信任浏览器传入的
+  workspace/user，而是一次性消费 state 后交换 code、写 Connection/Credential 和审计日志。
+- 当前只请求 `gmail.readonly`；连接查询按 `workspace_id + owner_user_id` 过滤，响应没有 access/refresh
+  token、Client ID 或 Secret。刷新、撤销、动作 Adapter 与飞书/钉钉企业连接仍待实施。
+
+### 2026-07-30 Gmail 令牌生命周期 M2
+
+- Gmail Connection 支持显式刷新和断开：刷新令牌有效时原子更新加密 token bundle 与过期时间；
+  `invalid_grant`/`invalid_token` 将连接置为 `reauth_required`，不会静默删除记录。
+- 断开操作调用 Google revoke endpoint，确认成功或令牌已失效后才删除本地 Connection/Credential；传输和
+  非预期厂商失败保留本地记录以供重试。两条路径按个人 owner 隔离并写入审计日志。
+
+### 2026-07-30 Gmail 只读 Connector M3（第一步）
+
+- 新增 `GmailConnectorService` 和 owner-scoped 邮件列表 API；服务端使用加密 Credential，必要时先刷新
+  即将过期的 access token，再调用 Gmail message list 与 metadata 接口。
+- 响应限于邮件元数据和摘要，最大 20 封；不会返回 token、正文、raw MIME 或附件。审计不保存邮件检索词。
+- 当前尚未注册为 Agent/工作流 Tool，必须先把可信用户身份从入口传递到工具执行器，避免个人邮箱被同工作区成员调用。
+
+### 2026-07-30 Gmail 个人动作绑定 M3
+
+- 新增 `integration_action_bindings` 与迁移 `20260730_0027`；按 `connection_id + action_id` 保存启用/暴露状态，首期只读 `gmail.search_messages` 默认关闭。
+- 动作绑定、Registry 加载和执行均按 `workspace_id + owner_user_id` 过滤。工具直调 API 与 Agent Runtime 从服务端认证上下文注入 actor ID，执行时再次校验 owner。
+- 当前只在 Agent Runtime 与工具直调 API 暴露该工具；Workspace Agent 聊天和工作流 Tool 节点尚未传递可信成员 actor，因此不会加载个人 Gmail 工具。
+
+### 2026-07-30 Workspace Agent 个人 Gmail 动作 M3
+
+- 统一聊天的同步/流式 API 从认证工作区上下文取得成员 ID，并沿 `agent_chat_service`、Workspace Agent
+  handler 与 `AgentRuntime` 传递为内部 `trusted_actor_id`；不接受客户端或模型提供的 actor。
+- Runtime 仅为该成员加载其启用的 Gmail 动作绑定，执行器仍按 Connection owner 二次校验。工作流 Tool 节点、
+  异步任务和 Copilot 没有可信个人 actor，继续不加载个人 Gmail 工具。
+
+### 2026-07-30 Gmail 邮件详情 M3
+
+- Gmail Connector 新增详情读取：只解析 `text/plain`，上限 20,000 字符；HTML/MIME 原文、附件和令牌始终
+  留在服务端或被跳过。
+- 新增 owner 独立启停的 `gmail.read_message` Agent 动作及详情 API，执行时继续要求 Runtime 注入匹配的
+  认证成员 ID；搜索权限不会隐式授予正文权限。
 
 ### 2026-07-27 Skill 包、独立 Runner 与产物文件化
 
@@ -309,7 +408,11 @@
 - **回答引用来源**：Agent runtime 会从 `web_search` / `web_fetch` / `web_site_search` / `knowledge_search` 等工具结果中自动抽取 `citations`，并写入 assistant message metadata；前端聊天气泡可通过“查看来源”按钮展开网页、知识库、文件等引用来源。
 - **网页正文读取**：新增 `web_fetch.py`，用于在 `web_search` 找到候选 URL 后读取网页正文，返回清洗后的 `title/text/finalUrl/contentType/truncated` 等数据；默认静态 HTTP 抽取，不依赖 browser-use。
 - **动态页面接口发现**：新增确定性的 `browser_network_discover`，使用 Playwright 收集脱敏后的 request/response/console 事件与可见正文；默认忽略 Chrome/Edge 系统代理，仅通过 `BROWSER_PROXY_SERVER` 启用显式代理，连接类故障自动兼容重试一次并返回浏览器诊断；浏览器仍失败时可解析公开 HTML 中的 `window.__INITIAL_STATE__` 生成接口提示。浙江政府采购网已真实验证为 HTTP 200、可见正文 2776 字符、113 个请求和 12 个候选接口。
-- **无浏览器站内搜索**：新增 `web_site_search`，使用静态 HTTP 从公开启动状态动态发现搜索页、搜索 API 和详情页规则；支持关键词、标题/全文、分页、栏目、区划和发布日期筛选，结果自动清洗高亮并生成引用。浙江政府采购网已真实验证发现 `/site/search`、`POST /portal/all`，标题搜索“采购”返回总数 2,580,414，全程不启动浏览器。
+- **无浏览器站内搜索**：新增 `web_site_search`，使用静态 HTTP 从公开启动状态动态发现搜索页、搜索 API 和详情页规则；支持关键词、标题/全文、分页、栏目、区划和发布日期筛选，结果自动清洗高亮并生成引用。站点适配器使用规范化 origin 隔离的进程内有界 TTL 缓存，命中时跳过页面发现，接口失败或结构漂移时驱逐并只刷新一次。浙江政府采购网已真实验证发现 `/site/search`、`POST /portal/all`，连续关键词搜索可命中缓存且结果隔离，全程不启动浏览器。
+- **A/B 双路径联网路由**：新增统一入口 `web_retrieve`，支持 `auto/simple/rpa`。普通搜索、静态正文和公开站内接口走 A；仅在 JS 空壳、站内适配器缺失或明确 UI 交互时单向升级到 B。路由结果返回 `selectedRoute/reasonCode/escalated/attempt/remainingBudgetMs` 和嵌套工具调用，401/403、登录与 CAPTCHA 明确停止，429 和普通网络失败不会触发浏览器绕行。
+- **受约束 RPA 工作流**：新增 `browser_workflow_run`，复用 Playwright 执行 `goto/wait_for/click/fill_search/select/scroll/paginate/extract/download_public_file` 白名单。每个任务使用独立 BrowserContext，限制同源导航、只读控件、步骤数、单步/总超时、全局并发、下载来源/类型/大小，并在成功、失败和取消路径中关闭 page/context/browser/playwright。
+- **真实站点验证（2026-07-30）**：浙江政府采购网 A 路径以 `web_site_search` 返回 3 条结果、总数 2,580,613，未启动浏览器；强制 B 路径经 `browser_network_discover -> web_api_fetch` 成功复现公开 JSON；确定性 RPA 的 `wait_for + extract` 完成 2 个步骤并提取 2,000 字符。
+- **验证结果**：双路径与 RPA 定向测试 34 项通过；后端全量测试 `152 passed, 1 skipped`。剩余工作是产物 TTL/鉴权治理、试点站点批量指标和 P50/P95 成本聚合。
 - **公开 JSON 接口复现**：新增 `web_api_fetch`，用于复现动态页面发现的公开 GET/POST JSON 接口，并限制请求头、凭据字段、SSRF、重定向、超时与响应大小。
 - **Search 节点增强**：工作流 `search` 节点后端已复用 `web_search + web_fetch` 工具链；节点输出保留 `results`，新增 `fetchedPages` 与 `quality`，并支持 `fetchPages`、`fetchMaxResults`、`fetchMaxChars` 控制正文读取。
 - **工具 trace 增强**：`AgentRuntime` 在 `tool_completed` progress 事件里透出 `trace.quality` 与 `trace.budget`；主页面 SSE 会把质量分和剩余工具预算写入 activity detail。

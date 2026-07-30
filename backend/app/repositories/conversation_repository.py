@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import time
 import uuid
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.libs.logging import get_logger
@@ -126,7 +127,12 @@ class ConversationRepository:
             Conversation.workflow_id == workflow_id,
             Conversation.workspace_id == workspace_id,
         )
-        result = await self._session.execute(stmt.order_by(Conversation.updated_at.desc()))
+        result = await self._session.execute(
+            stmt.order_by(
+                Conversation.pinned_at.desc().nullslast(),
+                Conversation.updated_at.desc(),
+            )
+        )
         return list(result.scalars().all())
 
     async def list_by_surface(
@@ -144,7 +150,10 @@ class ConversationRepository:
                 Conversation.surface == surface,
                 Conversation.workspace_id == workspace_id,
             )
-            .order_by(Conversation.updated_at.desc())
+            .order_by(
+                Conversation.pinned_at.desc().nullslast(),
+                Conversation.updated_at.desc(),
+            )
             .limit(limit)
         )
         if scope_type:
@@ -209,6 +218,27 @@ class ConversationRepository:
         logger.info("Conversation metadata updated: id=%s title=%s", conversation.id, title or conversation.title)
         return conversation
 
+    async def update_list_entry(
+        self,
+        conversation: Conversation,
+        *,
+        title: str | None = None,
+        pinned: bool | None = None,
+    ) -> Conversation:
+        if title is not None:
+            conversation.title = title.strip()[:200]
+        if pinned is not None:
+            conversation.pinned_at = datetime.now(UTC) if pinned else None
+        self._session.add(conversation)
+        await self._session.flush()
+        logger.info(
+            "Conversation list entry updated: id=%s title=%s pinned=%s",
+            conversation.id,
+            conversation.title,
+            conversation.pinned_at is not None,
+        )
+        return conversation
+
     async def list_messages(
         self, conversation_id: str, workspace_id: str, limit: int = 50
     ) -> list[ConversationMessage]:
@@ -223,6 +253,81 @@ class ConversationRepository:
             .limit(limit)
         )
         return list(reversed(list(result.scalars().all())))
+
+    async def get_message(
+        self,
+        conversation_id: str,
+        message_id: str,
+        workspace_id: str,
+    ) -> ConversationMessage | None:
+        result = await self._session.execute(
+            select(ConversationMessage)
+            .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+            .where(
+                ConversationMessage.id == message_id,
+                ConversationMessage.conversation_id == conversation_id,
+                Conversation.workspace_id == workspace_id,
+            )
+        )
+        return result.scalars().first()
+
+    async def truncate_from_user_message(
+        self,
+        conversation: Conversation,
+        message: ConversationMessage,
+    ) -> int:
+        """Delete a user message and the conversation tail after it."""
+        if message.conversation_id != conversation.id:
+            raise ValueError("消息不属于当前会话")
+        if message.role != "user":
+            raise ValueError("只能从用户消息回退")
+
+        before_target = or_(
+            ConversationMessage.created_at < message.created_at,
+            and_(
+                ConversationMessage.created_at == message.created_at,
+                ConversationMessage.id < message.id,
+            ),
+        )
+        prior_user_result = await self._session.execute(
+            select(func.count())
+            .select_from(ConversationMessage)
+            .where(
+                ConversationMessage.conversation_id == conversation.id,
+                ConversationMessage.role == "user",
+                before_target,
+            )
+        )
+        prior_user_count = int(prior_user_result.scalar_one() or 0)
+
+        from_target = or_(
+            ConversationMessage.created_at > message.created_at,
+            and_(
+                ConversationMessage.created_at == message.created_at,
+                ConversationMessage.id >= message.id,
+            ),
+        )
+        result = await self._session.execute(
+            delete(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation.id,
+                from_target,
+            )
+        )
+        deleted = result.rowcount or 0
+
+        conversation.summary = ""
+        conversation.memory = {}
+        if prior_user_count == 0:
+            conversation.title = "新对话"
+        self._session.add(conversation)
+        await self._session.flush()
+        logger.info(
+            "Conversation truncated: conversation=%s message=%s deleted=%d",
+            conversation.id,
+            message.id,
+            deleted,
+        )
+        return deleted
 
     async def delete(self, conversation_id: str, workspace_id: str) -> bool:
         """Delete a conversation and its messages by id."""

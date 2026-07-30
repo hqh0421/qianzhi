@@ -54,8 +54,15 @@ class WorkflowSaveRequest(BaseSchema):
     nodes: list[WorkflowNodeSchema] = Field(default_factory=list)
     edges: list[WorkflowEdgeSchema] = Field(default_factory=list)
     settings: dict = Field(default_factory=lambda: {"manualReviewRequired": True})
+    pinned: bool | None = None
+    pinned_at: str | None = None
     created_at: str = ""
     updated_at: str = ""
+
+
+class WorkflowListEntryUpdateRequest(BaseSchema):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    pinned: bool | None = None
 
 
 class WorkflowStepResult(BaseSchema):
@@ -134,6 +141,8 @@ class WorkflowDefinitionResponse(BaseSchema):
     nodes: list[WorkflowNodeSchema]
     edges: list[WorkflowEdgeSchema]
     settings: dict = Field(default_factory=lambda: {"manualReviewRequired": True})
+    pinned: bool = False
+    pinned_at: str | None = None
     created_at: str
     updated_at: str
 

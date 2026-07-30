@@ -6,9 +6,10 @@
  */
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, Database, FileText, Loader2, Logs, Mic, Paperclip, Plus, ShieldCheck, Slash, Table2, Workflow, X } from 'lucide-react'
+import { ArrowUp, Database, FileText, History, Loader2, Logs, Mic, Paperclip, Plus, ShieldCheck, Slash, Table2, Workflow, X } from 'lucide-react'
 import { useConversationStore } from '@/stores/conversation'
 import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
+import { ConversationInputHistory } from '@/components/workspace/conversation-input-history'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
 import { ResourcePalette } from '@/components/workspace/resource-palette'
 import type { WorkflowDefinition } from '@/lib/workflows'
@@ -68,6 +69,7 @@ export function ChatView({
   approvalMode,
   onApprovalModeChange,
   onApprove,
+  onRewind,
 }: {
   onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface, approvedToolCallKeys?: string[]) => void
   onCancel?: () => void
@@ -76,6 +78,7 @@ export function ChatView({
   approvalMode: AgentApprovalMode
   onApprovalModeChange: (mode: AgentApprovalMode) => void
   onApprove: (approvalId: string, keys: string[]) => void | Promise<void>
+  onRewind?: (messageId: string) => Promise<string | null>
 }) {
   const messages = useConversationStore((s) => s.messages)
   const orderedMessages = useMemo(
@@ -86,11 +89,13 @@ export function ChatView({
   const generationSteps = useConversationStore((s) => s.generationSteps)
   const generationActivities = useConversationStore((s) => s.generationActivities)
   const editUserMessage = useConversationStore((s) => s.editUserMessage)
-  const messagesEndRef = useRef<HTMLDivElement>(null)
+  const messagesRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
   const [selectedResourceRefs, setSelectedResourceRefs] = useState<AgentResourceRef[]>([])
   const [showResourcePalette, setShowResourcePalette] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [activeHistoryMessageId, setActiveHistoryMessageId] = useState<string | null>(null)
 
   const { uploading, error, fileInputRef, handleFileChange } = useFileUpload()
 
@@ -98,6 +103,10 @@ export function ChatView({
   const generating = storeGenerating
 
   const hasMessages = orderedMessages.length > 0
+  const userMessages = useMemo(
+    () => orderedMessages.filter((message) => message.role === 'user' && message.content.trim()),
+    [orderedMessages],
+  )
   const lastAssistantIndex = useMemo(() => {
     for (let i = orderedMessages.length - 1; i >= 0; i -= 1) {
       if (orderedMessages[i].role === 'assistant') return i
@@ -106,8 +115,14 @@ export function ChatView({
   }, [orderedMessages])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const container = messagesRef.current
+    if (!container) return
+    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
   }, [orderedMessages.length, generating])
+
+  useEffect(() => {
+    setActiveHistoryMessageId(userMessages.at(-1)?.id ?? null)
+  }, [userMessages.length, userMessages.at(-1)?.id])
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -126,16 +141,36 @@ export function ChatView({
     onSend(label)
   }
 
-  function handleEditMessage(messageId: string) {
-    if (generating) return
-    const content = editUserMessage(messageId)
-    if (content && inputRef.current) {
-      inputRef.current.value = content
-      inputRef.current.focus()
-      // 自适应高度
-      inputRef.current.style.height = 'auto'
-      inputRef.current.style.height = `${inputRef.current.scrollHeight}px`
+  async function handleEditMessage(messageId: string, nextContent: string) {
+    if (generating) return false
+    const originalContent = onRewind
+      ? await onRewind(messageId)
+      : editUserMessage(messageId)
+    if (!originalContent) return false
+    onSend(nextContent)
+    return true
+  }
+
+  function handleHistorySelect(messageId: string) {
+    setActiveHistoryMessageId(messageId)
+    const container = messagesRef.current
+    const message = document.getElementById(`chat-message-${messageId}`)
+    if (container && message) {
+      const targetTop = message.offsetTop - Math.max(0, (container.clientHeight - message.clientHeight) / 2)
+      container.scrollTo({ top: targetTop, behavior: 'smooth' })
     }
+    if (window.matchMedia('(max-width: 760px)').matches) setHistoryOpen(false)
+  }
+
+  function handleMessagesScroll(event: React.UIEvent<HTMLDivElement>) {
+    const containerRect = event.currentTarget.getBoundingClientRect()
+    const threshold = containerRect.top + Math.min(180, containerRect.height * 0.35)
+    let activeId = userMessages[0]?.id ?? null
+    for (const message of userMessages) {
+      const element = document.getElementById(`chat-message-${message.id}`)
+      if (element && element.getBoundingClientRect().top <= threshold) activeId = message.id
+    }
+    setActiveHistoryMessageId(activeId)
   }
 
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -162,7 +197,18 @@ export function ChatView({
   }
 
   return (
-    <div className="chatView">
+    <div className={`chatExperience${historyOpen ? ' historyOpen' : ''}`}>
+      <section className="chatView">
+      {userMessages.length > 0 ? <button
+        className="chatHistoryToggle"
+        aria-expanded={historyOpen}
+        onClick={() => setHistoryOpen((value) => !value)}
+        title={historyOpen ? '收起输入历史' : '展开输入历史'}
+        type="button"
+      >
+        <History size={17} />
+      </button> : null}
+
       {/* 隐藏的文件输入 */}
       <input
         ref={fileInputRef}
@@ -174,19 +220,20 @@ export function ChatView({
 
       {/* ── 消息列表（有消息时显示）── */}
       {hasMessages && (
-        <div className="chatMessages">
+        <div className="chatMessages" onScroll={handleMessagesScroll} ref={messagesRef}>
           {orderedMessages.map((msg, index) => (
-            <BasicMessageBubble
-              key={msg.id}
-              message={msg}
-              onEdit={handleEditMessage}
-              liveGeneration={generating && index === lastAssistantIndex ? {
-                steps: generationSteps,
-                activities: generationActivities,
-                defaultExpanded: true,
-              } : undefined}
-              onApprove={onApprove}
-            />
+            <div id={`chat-message-${msg.id}`} key={msg.id}>
+              <BasicMessageBubble
+                message={msg}
+                onEdit={handleEditMessage}
+                liveGeneration={generating && index === lastAssistantIndex ? {
+                  steps: generationSteps,
+                  activities: generationActivities,
+                  defaultExpanded: true,
+                } : undefined}
+                onApprove={onApprove}
+              />
+            </div>
           ))}
           {generating && lastAssistantIndex < 0 && (
             generationSteps.length > 0 || generationActivities.length > 0 ? (
@@ -205,7 +252,6 @@ export function ChatView({
               </div>
             )
           )}
-          <div ref={messagesEndRef} />
         </div>
       )}
 
@@ -339,6 +385,16 @@ export function ChatView({
           </div>
         )}
       </div>
+      </section>
+      {userMessages.length > 0 ? (
+        <ConversationInputHistory
+          messages={orderedMessages}
+          activeMessageId={activeHistoryMessageId}
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          onSelect={handleHistorySelect}
+        />
+      ) : null}
     </div>
   )
 }
