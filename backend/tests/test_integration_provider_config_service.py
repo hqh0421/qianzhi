@@ -116,3 +116,29 @@ async def test_provider_configuration_is_isolated_per_workspace() -> None:
 
     assert next(item for item in workspace_a if item["provider"] == "feishu")["configured"] is True
     assert next(item for item in workspace_b if item["provider"] == "feishu")["configured"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("provider", "authorization_mode"),
+    [
+        ("gmail", "workspace_app"),
+        ("feishu", "user_oauth"),
+        ("dingtalk", "user_oauth"),
+    ],
+)
+async def test_provider_rejects_an_unsupported_authorization_mode(
+    provider: str,
+    authorization_mode: str,
+) -> None:
+    service = build_service()
+
+    with pytest.raises(ValueError, match="Gmail 仅支持个人 OAuth"):
+        await service.save_configuration(
+            workspace_id="workspace-a",
+            provider=provider,
+            client_id=f"{provider}-client",
+            client_secret=f"{provider}-secret",
+            authorization_mode=authorization_mode,
+            enabled=True,
+        )

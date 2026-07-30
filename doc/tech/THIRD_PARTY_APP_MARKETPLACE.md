@@ -1,13 +1,13 @@
 # 第三方应用插件市场结构与交付方案
 
-状态：M0 已完成；M1 安装记录、M2 Gmail OAuth、M3 Gmail 与飞书/钉钉受控动作持续完善
+状态：Gmail、飞书、钉钉 P0 集成已完成；M1 版本治理与 M4 开放生态仍待实施
 更新时间：2026-07-30
 范围：集成中心的插件市场、我的插件、技能与应用授权
 
-> 本文定义目标结构，不代表所有功能已经上线。当前 `/integrations` 已提供 Gmail、飞书、钉钉的
-> 官方目录与工作区安装、启停、卸载记录，以及 Gmail、飞书、钉钉的加密厂商应用凭据配置；Gmail 已有
-> 个人 Connection、OAuth 回调、加密 token 和 owner-scoped Gmail 只读邮件元数据查询；实际 Agent
-> Connector 动作仍未实现。实现事实以
+> 本文定义目标结构，并标注当前 P0 实现边界。`/integrations` 已提供 Gmail、飞书、钉钉的官方目录、
+> 工作区安装/启停/卸载、加密应用配置、个人或工作区 Connection，以及逐项动作开关。Gmail 已支持
+> 搜索/正文/草稿/发送，飞书支持消息/多维表格/文档，钉钉支持群消息/待办；写动作由服务端固定逐次审批。
+> 真实厂商租户联调、Webhook、版本升级审阅和社区市场不在本轮 P0。实现事实以
 > [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
 
 ## 1. 目标与原则
@@ -23,7 +23,7 @@
 │  ├─ 内置技能
 │  └─ 工作区技能
 └─ 应用授权
-   ├─ 我的账号：个人 Gmail、个人飞书/钉钉连接
+   ├─ 我的账号：个人 Gmail（飞书/钉钉用户 OAuth 在 P1）
    └─ 工作区连接：企业应用、机器人、共享服务账号
 ```
 
@@ -246,7 +246,7 @@ available
 | M0 信息架构 | 新顶层导航、市场/我的/授权空状态、静态官方卡片 | 只读内置 catalog | 截图式市场体验可浏览，且与现有 MCP/Skill 管理兼容 |
 | M1 安装记录 | 卡片详情、安装向导、我的插件、状态标签 | catalog/version/installation 模型与 API | 安装、停用、卸载、更新提示均可审计 |
 | M2 应用授权 | 连接账户页、Gmail 首个真实 OAuth、别名和重连 | Credentials/Connection、OAuth state/refresh、动作绑定 | 个人 Gmail 可安全授权、草稿、经审批发送和撤销 |
-| M3 企业 Connector | 飞书/钉钉企业连接、工作区共享、审批与动作配置 | ProviderAdapter、企业权限校验、执行审计 | Agent/Workflow 只能使用已授权的企业动作 |
+| M3 企业 Connector | 飞书/钉钉企业连接、工作区共享、审批与动作配置 | ProviderAdapter、企业权限校验、执行审计 | 带可信 actor 的 Agent 只能使用已授权动作；后台 Workflow 在 P1 接入 |
 | M4 生态治理 | 社区来源、签名/扫描、版本 diff、精选运营 | 发布审核、信任状态、升级/回滚 | 未验证包不会静默升级或自动获得高风险权限 |
 
 ### 7.1 当前实现映射（2026-07-30）
@@ -257,14 +257,19 @@ available
 - M1 未完成：目录/版本表、升级提示、版本差异审阅和卸载影响分析。
 - M2 已完成应用凭据配置底座：`integration_provider_configs` 独立加密保存厂商 Client Secret，
   仅返回配置状态，且不借用插件配置或 MCP headers。
-- M2/M3 未完成：Connection、用户 Credential、OAuth、令牌刷新、企业应用授权确认和任何对 Gmail、
-  飞书、钉钉的远程 API 调用。
+- M2 已完成 Gmail 个人 OAuth/PKCE、加密 Credential、按需/手动刷新、远端撤销和失效重连；
+  飞书、钉钉已完成工作区企业应用 Connection、加密 token、验证刷新和断开。
+- M3 P0 已完成：三家共 11 个动作通过显式 action binding 进入带可信 actor 的 Agent Registry；
+  Gmail scope、个人 owner、工作区管理权限和共享边界均由后端复核。所有外发与写入动作固定逐次审批。
+- 尚未完成且不属于本轮 P0：真实厂商租户验收、Webhook/Push、后台 Workflow 身份、分布式刷新锁、
+  连接 grant、市场版本 diff/回滚和社区供应链治理。
 
 ## 8. 验收标准
 
 - 市场、我的插件、技能、应用授权四个视图职责清晰；业务用户不必编辑 JSON 或 HTTP headers 即可完成官方 Connector 的安装和授权。
 - 所有市场卡片状态由 `installation + connection + action binding` 服务端聚合得到，搜索和筛选可分页。
-- 同一用户可连接多个 Gmail/飞书账号，并能以别名显式选择；不同用户或工作区不能枚举或使用对方的 Connection。
+- 同一用户可连接多个 Gmail 账号并以别名显式选择；飞书/钉钉 P0 使用管理员建立的工作区连接。
+  不同用户不能枚举他人的 Gmail Connection，不同工作区不能枚举或使用对方的任何 Connection。
 - 安装、配置、授权、启用、外发审批、更新和卸载均产生可检索审计事件；密钥、完整邮件正文、请求头不进入审计正文。
 - 现有 SkillHub/GitHub/URL Skill 导入和 MCP 管理仍可使用，但被归类为高级自定义集成，不会因市场页改造失效。
 
@@ -272,8 +277,9 @@ available
 
 - [插件与集成架构](PLUGIN_INTEGRATION_ARCHITECTURE.md)：现有 Dynamic Tool、MCP、Skill 主链。
 - [SaaS 连接器与授权架构](SAAS_CONNECTOR_ARCHITECTURE.md)：OAuth、Credential Vault、ProviderAdapter 和 Gmail/飞书/钉钉方案。
-- [参考项目调研索引](../reference/reference-projects-research.md)：Dify、n8n、LobeChat、Composio 的本地快照和源码入口。
+- [参考项目调研索引](../reference/reference-projects-research.md)：Dify、n8n、LobeChat、Composio 与钉钉 DWS 的本地快照和源码入口。
 - `reference-projects/dify/web/app/components/plugins/marketplace/`：市场搜索、卡片和安装权限守卫。
 - `reference-projects/n8n/packages/@n8n/db/src/repositories/shared-credentials.repository.ts`：凭据共享关系。
 - `reference-projects/lobe-chat/apps/desktop/src/main/controllers/McpInstallCtr.ts`：MCP 安装 schema 校验。
 - `reference-projects/composio/docs/api-overviews/connected-accounts.mdx`：Connection 生命周期与私有/共享模型。
+- `reference-projects/dingtalk-workspace-cli/`：钉钉官方工作空间 CLI 的认证重试、输入校验、分页和 Skill 组织方式。

@@ -30,7 +30,7 @@ FastAPI
   ├─ Workspace Files / MinIO
   ├─ Model Catalog / encrypted BYOK
   ├─ Dynamic Tools / MCP / Skills
-  └─ Integrations Catalog / Gmail OAuth（官方目录、安装、应用配置、个人连接）
+  └─ Integrations（Gmail 个人 OAuth；飞书/钉钉工作区应用；11 个受控动作）
 
 基础设施
   ├─ PostgreSQL + PgVector
@@ -50,7 +50,7 @@ FastAPI
 | 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
 | Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度 |
 | Agent Registry | `/api/v1/agents/registry` | 动态工具、MCP、Skill 管理 |
-| 集成目录 | `/api/v1/integrations` | Gmail、飞书、钉钉官方目录、工作区安装和加密应用配置；Gmail 支持个人 OAuth、生命周期管理、只读邮件摘要/纯文本详情及 owner 级 Agent 动作绑定 |
+| 集成目录 | `/api/v1/integrations` | 三家官方目录、安装、加密应用配置与 Connection 生命周期；Gmail 支持个人 OAuth 和搜索/正文/草稿/发送，飞书支持消息/多维表格/文档，钉钉支持群消息/待办；动作显式绑定并执行 owner/工作区权限与审批复核 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
@@ -158,14 +158,19 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 - 模型配置按工作区隔离，覆盖 LLM、Embedding 和 Rerank。
 - Provider/模型目录、默认模型、连接测试和 BYOK 已实现。
 - API Key 使用应用加密密钥加密落库，读取接口脱敏，不回传完整密钥。
-- 当前模型密钥已有专用加密字段，但插件/MCP 的统一 Credentials 表仍未实现。
+- 当前模型密钥和三方应用 Connection 已有专用加密字段，但可供任意插件/MCP 复用的统一 Credentials 表仍未实现。
 
 ## 10. 插件、Skill 与 MCP 事实
 
-- `/integrations` 已有插件市场 M1 第一阶段：后端以代码内置目录提供 Gmail、飞书、钉钉，前端提供市场、我的插件、技能和应用授权视图。
+- `/integrations` 已完成 Gmail、飞书、钉钉 P0 主链：代码内置目录、市场、我的插件、应用授权、连接状态和逐项动作开关均已接入真实服务端状态。
 - `integration_installations` 记录工作区的 Gmail、飞书、钉钉安装状态；写入路径需要 `integration.manage`、CSRF，并记录安装、启停和卸载审计。安装本身不产生账号授权。
 - `integration_provider_configs` 以现有 `EncryptedString` 加密 Client Secret，且必须配置 `API_ENCRYPTION_KEY` 才允许写入；概览 API 不返回任何 Client ID 或 Secret。写入需要 `integration.manage`、CSRF 和审计。它是厂商应用配置，不是用户账号连接。
-- 不存在 `plugin_catalog_items`、`plugin_versions` 和通用 Credential 表；Gmail 已有 OAuth state、Connection、加密 token、刷新/撤销、只读 Connector（摘要与纯文本详情）及 owner 级 Agent 动作绑定，且 Workspace Agent 聊天仅按认证成员加载其个人动作。飞书/钉钉企业连接、共享与写操作审批仍未实现。
+- 不存在 `plugin_catalog_items`、`plugin_versions` 和通用 MCP Credential 表。Gmail 已有 OAuth state/PKCE、
+  个人 Connection、加密 token、刷新/撤销及搜索/正文/草稿/发送动作；飞书/钉钉已有工作区企业应用
+  Connection、加密 token、验证/刷新/断开，以及消息、表格、文档和待办动作。
+- Workspace Agent 只按认证成员加载其个人 Gmail 动作和当前工作区已启用的共享动作；执行器再次校验
+  owner/可信 actor。所有外发与写入工具即使在 `full_access` 下也固定逐次审批，token 不进入 API、日志或模型。
+- 尚未完成真实厂商租户验收、Webhook、跨进程刷新锁、细粒度 Connection grant、后台 Workflow 身份和市场版本治理。
 - 动态工具支持 HTTP、MCP 和 Skill 三类。
 - 工作区 MCP Server、MCP Tool 和 Skill 具备持久化管理与工作区隔离。
 - 支持兼容 SkillHub API 的远程安装、GitHub 安装、包来源和供应链元数据。

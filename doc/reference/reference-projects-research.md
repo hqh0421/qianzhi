@@ -20,6 +20,7 @@
 | n8n | https://github.com/n8n-io/n8n | `reference-projects/n8n` | `git clone --depth 1`；快照 `12f1fccc`（2026-07-30），集成目录、凭据共享、节点安装和工作流绑定参考 |
 | LobeChat | https://github.com/lobehub/lobe-chat | `reference-projects/lobe-chat` | `git clone --depth 1`；快照 `03d4b88a`（2026-07-30），MCP 市场、分类搜索、安装与 MCP 生命周期参考 |
 | Composio | https://github.com/ComposioHQ/composio | `reference-projects/composio` | `git clone --depth 1`；快照 `2cfdd90`（2026-07-30），OAuth Auth Config、Connected Account、多账号选择和授权生命周期参考 |
+| DingTalk Workspace CLI | https://gitee.com/DingTalk-Real-AI/dingtalk-workspace-cli | `reference-projects/dingtalk-workspace-cli` | `git clone --depth 1`；官方仓库快照 `0a58a4e`（2026-07-30），钉钉认证重试、输入校验、分页、异步任务和 Skill 契约参考 |
 
 动态站点关键词检索的落地结论：遵循 scrapy-playwright 与 Crawl4AI 的“浏览器按需启用、网络事件结构化”原则，
 但在页面公开暴露搜索配置时进一步前移到纯 HTTP。`web_site_search` 从启动状态发现搜索页和 JSON API，
@@ -38,7 +39,7 @@
 
 ## SaaS 插件市场与授权参考（2026-07-30）
 
-以下四个仓库用于实现“插件 / 技能 / 应用授权”三层集成中心。它们仅为本地阅读快照，
+以下五个仓库用于实现“插件 / 技能 / 应用授权”三层集成中心。它们仅为本地阅读快照，
 不应被作为运行时依赖、代码复制来源或千智已实现能力。
 
 | 项目 | 主要借鉴点 | 本地优先阅读路径 | 千智采用边界 |
@@ -47,10 +48,15 @@
 | n8n | 凭据与项目/成员关系分离、凭据共享、工作流按引用使用凭据 | `reference-projects/n8n/packages/cli/src/credentials/`；`reference-projects/n8n/packages/@n8n/db/src/repositories/shared-credentials.repository.ts` | 借鉴加密凭据和共享授权模型；不复制其节点包安装或整套权限体系 |
 | LobeChat | 面向 Agent 的 MCP 市场、分类发现、安装前风险提示、MCP 客户端与服务端生命周期 | `reference-projects/lobe-chat/docs/usage/community/mcp-market.zh-CN.mdx`；`reference-projects/lobe-chat/apps/server/src/routers/tools/mcp.ts`；`reference-projects/lobe-chat/apps/server/src/services/mcp/` | 借鉴市场体验、发现与安装反馈；stdio MCP 仍按千智现有部署级高权限策略默认关闭 |
 | Composio | `Auth Config` 与 `Connected Account` 分离、私有/共享连接、重连、撤销和多账号显式选择 | `reference-projects/composio/docs/api-overviews/connected-accounts.mdx`；`reference-projects/composio/python/composio/core/models/connected_accounts.py` | 借鉴连接领域模型；P0 由千智托管前三个 Connector，不接入 Composio 云运行时 |
+| DingTalk Workspace CLI | 钉钉官方工作空间能力的运行时 token、认证失败重试、参数清洗、分页与 Skill/参考资料分层 | `reference-projects/dingtalk-workspace-cli/pkg/runtimetoken/`；`pkg/authretry/`；`pkg/validate/`；`pkg/paging/`；`skills/multi/` | 借鉴官方契约和防御式边界；千智仍通过后端原生 Connector 调用开放平台，不把 CLI 作为线上运行时依赖 |
 
 推荐界面状态链：`市场条目 → 已安装 → 已配置 → 已授权 → 已启用 → 对 Agent / Workflow 暴露`。
 “安装”不得自动授予 Gmail、飞书或钉钉的用户/企业权限；账号授权必须在独立的“应用授权”页完成。
 具体数据模型、OAuth 和审批策略见 [SaaS 连接器与授权架构方案](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)。
+
+钉钉实现额外以开放平台官方 API 契约为准：DWS 仓库用于验证输入/分页/认证恢复等产品模式，
+应用 access token、机器人群消息和待办接口则由千智服务端 Adapter 固定封装。这样既保留官方参考价值，
+也避免把 CLI 的本地登录态、命令行输出或动态 Skill 参数直接暴露给 Agent。
 
 ## 初步技术栈观察
 

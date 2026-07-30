@@ -1,7 +1,7 @@
 # 集成与插件市场进度台账
 
 更新时间：2026-07-30
-状态：M0 已完成；M1 安装记录第一阶段已完成；M2 Gmail 个人连接已完成；M3 Gmail、飞书、钉钉受控动作持续完善
+状态：Gmail、飞书、钉钉 P0 集成已完成；M4 市场治理与 P1 事件订阅待后续实施
 主方案：[SaaS 连接器与授权架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场结构与交付方案](../tech/THIRD_PARTY_APP_MARKETPLACE.md)
 
 > 本台账只记录三方应用插件市场、应用授权和 Connector 的实施状态。现有 Skill/MCP 能力仍由后端、前端和项目总览台账追踪；当前代码事实以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
@@ -10,13 +10,14 @@
 
 | 能力 | 当前状态 | 证据 | 下一步 |
 | :--- | :--- | :--- | :--- |
-| 集成入口 | M1 第一阶段完成 | `/integrations` 已提供“插件 / 技能 / 应用授权”；市场仅保留 Gmail、飞书、钉钉，且“我的插件”展示真实安装状态 | M1 补版本更新提示与影响分析 |
+| 集成入口 | 三家 P0 完成 | `/integrations` 已提供“插件 / 技能 / 应用授权”；市场仅保留 Gmail、飞书、钉钉，且“我的插件”展示真实安装、配置、连接和动作状态 | M1 后续补版本更新提示与影响分析 |
 | Skill 市场接入 | 已有导入主链 | 支持 SkillHub、GitHub、URL、本地包安装与来源同步 | 继续作为技能页能力，不混入三方应用市场 |
 | MCP 管理 | 已有工具子集 | MCP Server/Tool 管理、发现、HTTP 与受部署开关限制的 stdio | 已下沉到“我的插件 → 自定义集成”高级区 |
 | 插件 Catalog 与安装记录 | M1 部分完成 | 代码内置 Gmail、飞书、钉钉官方目录；`integration_installations` 和安装/停用/卸载 API 已按工作区隔离并写审计 | M1 补目录/版本持久化、更新提示和受影响资源分析 |
-| 通用 Credentials/Connection | M2/M3 部分完成 | Gmail 已有个人 OAuth Connection；飞书/钉钉已有工作区企业应用 Connection、加密 token、验证、刷新与断开 | 补分布式刷新锁、连接治理和真实租户联调 |
-| Gmail Connector | M3 部分完成 | owner 可查询邮件摘要和纯文本详情，并可显式绑定只读动作给可信 actor 的 Agent Runtime | 草稿、发送、写操作审批与工作流共享 |
-| 飞书/钉钉 Connector | M3 第一阶段完成 | 可建立工作区共享 Connection，并按动作启用消息、表格、文档和待办能力；写动作固定要求审批 | 补真实租户联调、Webhook 与更细粒度资源授权 |
+| 通用 Credentials/Connection | 三家 P0 完成 | Gmail 使用个人 OAuth；飞书/钉钉使用工作区企业应用 Connection；token 加密保存，支持按需刷新、手动验证和断开，且不进入 API/Agent 上下文 | 补跨进程分布式刷新锁、密钥轮换和真实租户联调 |
+| Gmail Connector | P0 完成 | owner 可搜索/读取邮件、创建草稿和发送邮件；四个动作均需显式绑定，草稿/发送即使在 `full_access` 下也逐次审批 | 真实 Google 测试账号验收、增量授权与事件同步 |
+| 飞书 Connector | P0 完成 | 工作区共享连接支持发消息、多维表格读/新增/更新和文档读取；写动作强制审批，表格写入要求幂等键 | 真实租户权限验收、Webhook 与资源级授权 |
+| 钉钉 Connector | P0 完成 | 工作区共享连接支持机器人群消息和创建待办；写动作强制审批，待办使用 `sourceId` 幂等键，P0 禁止 @所有人 | 真实租户权限验收、事件回调与更多业务动作 |
 | 市场治理 | 未开始 | 无版本审阅、签名扫描、权限 diff 或更新回滚 | M4 建设可信来源与升级流程 |
 
 ## 里程碑
@@ -25,14 +26,14 @@
 | :--- | :--- | :--- | :--- |
 | IMP-M0 | 市场信息架构 | 已完成 | 可浏览官方只读目录；市场、我的、授权与现有 Skill/MCP 高级入口共存 |
 | IMP-M1 | 安装与版本记录 | 部分完成 | Gmail、飞书、钉钉可安装、停用、卸载且有审计；版本目录、升级提示和卸载影响分析待完成 |
-| IMP-M2 | OAuth 与个人连接 | 部分完成 | Gmail OAuth、PKCE、个人 Connection、加密 token、刷新与撤销已实现；飞书/钉钉连接、共享和审批待完成 |
-| IMP-M3 | 企业 Connector 与受控动作 | 部分完成 | Gmail 个人动作与飞书/钉钉工作区连接、受控动作底座已落地；真实租户联调和治理仍待完成 |
+| IMP-M2 | OAuth 与连接生命周期 | 已完成（P0） | Gmail OAuth/PKCE/个人 Connection，以及飞书/钉钉工作区应用 Connection、加密 token、刷新与断开已实现 |
+| IMP-M3 | 企业 Connector 与受控动作 | 已完成（P0） | 三家共 11 个动作已接入 Agent Registry；owner/工作区权限、可信 actor、scope 和写操作审批均在服务端复核 |
 | IMP-M4 | 市场治理 | 未开始 | 来源、签名、权限 diff、升级审阅和回滚不允许绕过 |
 
 ## 验证清单
 
 - `integration.manage` 以外成员不能安装工作区插件、修改共享 Connection 或查看令牌元数据。
-- 个人 Gmail/飞书连接不能被同工作区其他成员枚举或调用，除非 owner 显式共享。
+- 个人 Gmail 连接不能被同工作区其他成员枚举或调用；飞书/钉钉 P0 仅提供管理员建立的工作区共享连接。
 - 发送消息、邮件、待办、日程和表格写入必须经过动作级审批；安装或授权本身不能绕过审批。
 - Connection 失效只进入 `reauth_required`，不会删除安装记录或让 Agent 静默改用其他账号。
 - 插件更新若增加 scopes、动作或数据分类，必须经过版本差异审阅后才能启用。
@@ -166,20 +167,26 @@
 - 已知边界：没有 HTML 正文渲染、附件下载、线程聚合、草稿、发送或任何写操作；这些能力必须在动作级审批
   与范围升级审阅完成后再实现。
 
-## 2026-07-30 M3 飞书/钉钉工作区连接与受控动作（第一阶段）
+## 2026-07-30 Gmail、飞书、钉钉 P0 集成完成
 
 - 新增迁移 `20260730_0029`，允许企业应用 Connection 与动作绑定使用空 `owner_user_id` 表示工作区共享；
- 个人 Gmail 连接仍保留 owner 隔离，列表和执行器只在明确的共享连接路径放宽到当前工作区成员。
+  个人 Gmail 连接仍保留 owner 隔离，列表和执行器只在明确的共享连接路径放宽到当前工作区成员。
 - 新增飞书、钉钉工作区企业应用连接、验证刷新和断开路径；建立连接仍要求 `integration.manage`，
- 访问令牌通过 `EncryptedString` 加密保存，API 响应不返回 Client Secret 或 token。
-- 飞书首批动作覆盖消息、多维表格读取/写入和文档读取；钉钉首批动作覆盖群消息与待办。写动作的
-  `approval_mode` 固定为 `always`，并为表格写入、待办等操作要求调用方提供幂等键。
+  访问令牌通过 `EncryptedString` 加密保存，按数据库行锁执行到期刷新，API 响应不返回 Secret 或 token。
+- Gmail 动作扩展为搜索邮件、读取纯文本正文、创建草稿和发送邮件；OAuth scope 收敛为
+  `gmail.readonly`、`gmail.compose`、`gmail.send`，已有只读连接需要重新授权后才能启用写动作。
+- 飞书动作覆盖消息、多维表格读取/新增/更新和文档读取；钉钉动作覆盖群消息与待办。所有写动作的
+  `approval_mode` 固定为 `always`，工具安全层在 `full_access` 下仍强制审批；表格写入和待办要求幂等键。
+- 三家执行器均从服务端可信 actor 解析可见 Connection；Gmail 写动作复核实际 scope，飞书/钉钉共享动作
+  只有 `integration.manage` 可配置。连接刷新/断开也先按当前成员可见范围查询，避免连接 ID 枚举。
 - 应用授权页可建立工作区连接、查看连接状态并逐项启停 Agent 动作；个人连接与工作区共享连接使用同一列表，
   但服务端继续按 owner 或 `integration.manage` 权限执行二次校验。
-- 验证通过：完整后端测试 `214 passed, 1 skipped`、前端 TypeScript、`alembic upgrade head`、
-  `alembic check` 与 `git diff --check`。
+- 验证通过：完整后端测试 `214 passed, 1 skipped`；三家连接器与审批定向测试 `44 passed`；Ruff、
+  Python `compileall`、前端 TypeScript、`alembic heads`（单 head `20260730_0029`）、
+  `alembic upgrade head`、`alembic check` 与 `git diff --check`。
 - 已知边界：尚未使用真实飞书/钉钉租户凭据做端到端验收，也没有 Webhook、分布式 token 刷新锁和资源级授权；
-  上线前需在测试企业完成动作权限、幂等与审批链路联调。
+  Gmail 也尚未使用真实 Google 测试账号完成受限 scope 审核与发信验收。上述真实租户验收是上线门禁，
+  Webhook、跨进程刷新锁、连接授权 grant 和市场升级治理属于 P1/M4，不计入本轮 P0 完成范围。
 
 ## 后续记录格式
 

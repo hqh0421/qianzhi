@@ -14,6 +14,9 @@
 - **MinIO 工作区隔离**：新文件、知识库原文件、Skill 包和临时对象统一写入
   `workspace/{workspace_id}/{domain}/...`；跨工作区客户端 key 读取已拒绝，历史知识库对象
   保留数据库授权读取兼容。
+- **三方应用 P0**：Gmail 个人 OAuth 与搜索/正文/草稿/发送、飞书工作区消息/多维表格/文档、
+  钉钉工作区群消息/待办已贯通目录、安装、配置、Connection、动作绑定和 Agent Runtime。
+  写动作固定逐次审批；完整后端回归 `214 passed, 1 skipped`，真实厂商租户验收仍是上线门禁。
 
 对应 PRD：V1 见 `doc/prd/v1/`，V2 见 `doc/prd/v2/`。
 当前阶段：主攻 V1 高完成度演示版，优先打通并打磨 Agent、工作流、知识库和文件的真实场景闭环，用于客户交流；完整稳定性和生产级治理进入 V2。
@@ -393,12 +396,12 @@
 | 7. 运行日志 | 前端 + 后端 | P0 | 部分完成 | 底部运行日志已简化为日志主视图，节点上次运行结果可在右侧查看；错误卡片、复制、耗时/token 统计待补 |
 | 8. 模型配置 | 前端 + 后端 | P0 | 已完成基线 | RAGFlow 三分区管理 + 紧凑交互；供应商实例/模型目录、凭据继承、启用/默认策略、乐观并发和严格连接探测已打通 |
 | 9. 知识库 / RAG | 前端 + 后端 | P0 | 已完成 | 知识库 CRUD、文件上传、异步解析、向量检索、删除清理、MinIO 存储已形成基线 |
-| 10. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | SkillHub/GitHub/URL 安装和 MCP Tool 子集可用；Credentials、完整 MCP、审批和插件治理待补 |
+| 10. 插件与工具集成 | 前端 + 后端 | P1 | 部分完成 | SkillHub/GitHub/URL 和 MCP Tool 子集可用；三方应用已有专用加密 Credential 与强制审批，通用 MCP Credential、完整 MCP 和生态治理待补 |
 | 11. Sandbox / 对象存储 | 后端 + 运维 | P0 | 部分完成 | Dify sandbox 与 MinIO 已接入；依赖管理、网络策略、浏览器沙箱待补 |
 | 12. 用户与工作区 | 前端 + 后端 | P0 | ToC 基线可测试 | 注册登录、HttpOnly Cookie、自动 refresh、全局路由守卫、个人资料/账号安全、工作区/成员/邀请/Owner 转移已验证；IDOR 核心矩阵已验收，CSRF/后台任务/对象存储端到端验收、统一权限矩阵边缘接口与 ToB 企业身份待补 |
-| 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 已支持供应商级加密凭据、模型级覆盖/继承和脱敏回显；插件/MCP Credentials 与密钥轮换待补 |
+| 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 与三方应用 Connection 使用专用加密字段；通用插件/MCP Credential、key version 和密钥轮换待补 |
 | 14. 文件系统 | 前端 + 后端 | P1 | 已完成基线 | 后端 CRUD + 14 个 Agent 文件工具 + 会话附件正式资产 + 前端文件库页面；解析缓存与生命周期治理待补 |
-| 15. 集成插件中心 | 前端 + 后端 | P1 | 部分完成 | 管理 UI、Skill 来源同步、包校验、MCP Tool 发现已完成；市场搜索、签名、回滚、OAuth、HITL 待补 |
+| 15. 集成插件中心 | 前端 + 后端 | P1 | 三家 P0 完成 | Gmail/飞书/钉钉目录、安装、应用配置、OAuth/企业连接、11 个动作与写操作 HITL 已完成；真实租户联调、Webhook、版本 diff/回滚和社区治理待补 |
 | 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
 | 17. 工作流 Checkpoint | 后端 | P0 | 已完成 | workflow_checkpoint ORM + service + repository + API |
 | 18. Agent 运行时状态 | 后端 | P0 | 已完成 | agent_runtime_state ORM + service + Alembic 迁移，支持中断恢复 |

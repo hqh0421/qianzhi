@@ -1,12 +1,13 @@
 # SaaS 连接器与授权架构方案
 
-状态：Gmail 个人 OAuth 与邮件动作已实现；飞书/钉钉工作区连接和受控动作第一阶段已实现
+状态：Gmail、飞书、钉钉 P0 代码实现完成；真实租户上线验收与 P1 事件能力待实施
 更新时间：2026-07-30
 适用范围：钉钉、Gmail、飞书，以及后续同类协作 SaaS 集成
 
-> 本文是凭据和连接能力的设计方案，不改变当前实现事实。当前代码已具备 Gmail、飞书、钉钉的工作区
-> 安装记录和按工作区加密保存的厂商应用配置；Gmail 已实现个人 OAuth 回调、state、PKCE、Connection
-> 与加密 token，并支持手动刷新和远端撤销；只读 Gmail 查询可由 owner 显式绑定到带可信 actor 的 Agent Runtime。运行时刷新锁、飞书/钉钉企业授权和共享 Connection 尚未实现。
+> 本文同时记录目标架构与当前实现边界。当前代码已具备三家的目录、安装、加密应用配置、Connection、
+> Credential 和动作绑定：Gmail 已实现个人 OAuth/PKCE、刷新、撤销、搜索/正文/草稿/发送；飞书和钉钉
+> 已实现工作区企业应用连接、token 按需刷新和受控动作。所有写动作固定逐次审批，令牌不进入 API、
+> Agent 上下文或普通审计。真实厂商租户验收、Webhook、跨进程刷新锁和细粒度 grant 属于后续门禁。
 > 现状以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
 
 ## 1. 结论
@@ -17,11 +18,13 @@
 
 | 连接器 | 默认连接归属 | P0 动作 | 不在 P0 的能力 |
 | :--- | :--- | :--- | :--- |
-| Gmail | 用户连接；企业管理员可显式共享 | 搜索/读取邮件、创建草稿、发送邮件 | 全量邮件同步、永久删除、域级委派 |
-| 飞书 | 工作区租户连接 + 可选用户连接 | 机器人发消息、读取/写入多维表格记录、读取文档 | 全量云文档同步、复杂审批、组织通讯录镜像 |
-| 钉钉 | 工作区企业连接 + 可选用户连接 | 机器人通知、待办/日程的受控动作 | 全量通讯录同步、审批流编排、开放平台所有 API |
+| Gmail | 用户个人连接 | 搜索/读取邮件、创建草稿、发送邮件 | 连接共享、全量同步、永久删除、域级委派 |
+| 飞书 | 工作区企业应用连接 | 机器人发消息、读取/写入多维表格记录、读取文档 | 用户 OAuth、全量云文档同步、复杂审批、通讯录镜像 |
+| 钉钉 | 工作区企业应用连接 | 机器人群消息、创建待办 | 用户 OAuth、日程、通讯录同步、审批流编排、开放平台所有 API |
 
-发送邮件、发群消息、创建待办/日程、写入多维表格均是副作用动作：默认进入 Agent 审批，工作流必须显式声明幂等键和失败补偿策略。读取类动作遵循最小 scope，先不做后台全量抓取。
+发送邮件、发群消息、创建待办、写入多维表格均是副作用动作：当前固定进入 Agent 逐次审批，即使会话选择
+`full_access` 也不能绕过。表格写入和待办要求稳定幂等键；读取类动作遵循最小 scope，不做后台全量抓取。
+后台工作流尚无可信个人 actor，因此 P0 不加载这些连接器工具。
 
 ## 2. 为什么采用原生连接器
 
@@ -43,14 +46,14 @@ flowchart LR
     OAUTH --> P["Gmail / 飞书 / 钉钉"]
     API --> C["Connection + Credential Vault"]
     C --> DB[("PostgreSQL\n元数据 + 加密密文")]
-    C --> R[("Redis\nstate / nonce / refresh lock")]
+    C -. P1 .-> R[("Redis\nnonce / refresh lock")]
     API --> RUNTIME["Connector Runtime"]
     RUNTIME --> ADAPTER["Provider Adapter"]
     ADAPTER --> P
     RUNTIME --> TOOL["AgentToolRegistry\n延迟发现工具"]
-    TOOL --> AGENT["AgentRuntime / Workflow"]
-    P --> EVENT["Webhook / Push 事件"]
-    EVENT --> CELERY["Celery 同步与重试"]
+    TOOL --> AGENT["AgentRuntime\nWorkflow 在 P1 接入"]
+    P -. P1 .-> EVENT["Webhook / Push 事件"]
+    EVENT -. P1 .-> CELERY["Celery 同步与重试"]
     CELERY --> DB
 ```
 
@@ -65,7 +68,9 @@ flowchart LR
 
 ### 4.1 连接、凭据和权限
 
-新增以下 ORM 与迁移；所有表均必须包含 `workspace_id`，查询强制经过当前工作区上下文。
+下表是完整目标模型。P0 已落地 `integration_installations`、`integration_provider_configs`、
+`integration_oauth_states`、`integration_connections`、`integration_credentials` 和
+`integration_action_bindings`；grant、订阅与独立执行记录留到 P1。所有查询都必须经过当前工作区上下文。
 
 | 表 / 对象 | 关键字段 | 说明 |
 | :--- | :--- | :--- |
@@ -104,7 +109,7 @@ class ConnectorAdapter(Protocol):
 ```text
 成员点击“连接”
 → 后端验证 workspace membership 与 integration.manage/use 权限
-→ Redis 创建 10 分钟、一次性的 state（workspace、成员、provider、连接类型、PKCE verifier、return path）
+→ 服务端创建 10 分钟、一次性的加密 state（workspace、成员、provider、连接类型、PKCE verifier）
 → 浏览器跳转厂商授权页
 → /api/v1/integrations/oauth/{provider}/callback 校验 state、redirect URI、PKCE
 → 后端交换 code，读取实际 granted scopes 和外部身份
@@ -116,9 +121,11 @@ class ConnectorAdapter(Protocol):
 
 - 授权 state 必须不可猜测、一次性、绑定当前用户和工作区；回调不能接受前端传入的 `workspace_id` 作为信任来源。
 - OAuth 客户端 ID/secret 属于部署级配置或企业自带应用配置，进入 Secret Manager / 加密凭据库，不进入 Git、浏览器、工作流定义、Agent 上下文或普通日志。
-- access token 到期前由运行时懒刷新；同一连接用 Redis 分布式锁避免并发刷新。刷新成功原子替换 token；刷新令牌失效则将连接置为 `reauth_required`，不无限重试。
+- access token 到期前由运行时懒刷新；飞书/钉钉 P0 使用数据库凭据行锁复核并更新 token，Gmail 沿用事务内刷新。
+  P1 再增加 Redis 分布式锁覆盖跨进程并发。刷新失败将连接置为 `reauth_required`，不会无限重试或改用其他账号。
 - 令牌字段按厂商实际返回的到期时间保存，预留至少 4 KB 密文空间。飞书当前文档明确 refresh token 仅能使用一次，刷新后必须原子持久化新 token，失败不能覆盖旧记录。[飞书：获取 user_access_token](https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token?lang=zh-CN)
-- P0 可以复用现有 `API_ENCRYPTION_KEY` 的 Fernet 能力，但新密文必须增加 `key_version`；P1 增加批量重加密与轮换任务，生产环境接入云 KMS/Secret Manager。
+- P0 复用现有 `API_ENCRYPTION_KEY` 的 Fernet 能力；`key_version`、批量重加密与云 KMS/Secret Manager
+  接入属于 P1 密钥轮换治理。
 
 ### 5.2 两类连接不能混淆
 
@@ -150,11 +157,13 @@ Google 将 `gmail.readonly`、`gmail.compose`、`gmail.send` 等定义为 restri
 
 ### 6.2 飞书
 
-飞书同时实现 `workspace_app` 与 `user_oauth`：企业机器人/多维表格使用工作区自建应用，个人文档/待办可使用用户 OAuth。用户 OAuth 通过授权码交换获得 user access token，若用户授予 `offline_access` 才会返回 refresh token；回调的 `redirect_uri` 和 PKCE verifier 必须与发起授权时保持一致。飞书当前 token 接口也明确 token 实际 scope 以响应为准，连接建立后应保存返回的 scope 而不是假设授权完整成功。[飞书：获取 user_access_token](https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token?lang=zh-CN)
+飞书 P0 只实现 `workspace_app`：企业机器人、多维表格和文档读取使用工作区自建应用。个人文档/待办的
+`user_oauth` 作为 P1 方案保留；届时通过授权码交换 user access token，并以实际响应 scope 为准。
+[飞书：获取 user_access_token](https://open.feishu.cn/document/authentication-management/access-token/get-user-access-token?lang=zh-CN)
 
 P0 动作：
 
-- `feishu.send_message`：仅允许已配置的 chat ID 或用户显式输入的收件人；外部群和 @all 默认强审批。
+- `feishu.send_message`：仅允许调用时明确给出的 chat/user 标识；每次强审批，P0 拒绝 @all。
 - `feishu.bitable.list_records` / `create_record` / `update_record`：写入需要确认，分页与字段映射由 Adapter 处理。
 - `feishu.docs.read`：仅返回调用所需的受限片段和来源链接；不把整篇文档直接注入模型上下文。
 
@@ -167,7 +176,8 @@ P0 动作：
 P0 动作：
 
 - `dingtalk.send_group_message`：仅向连接配置的群或用户在本次输入中明确选择的目标发送；群发、@全员和跨组织目标均强审批。
-- `dingtalk.create_todo` 与 `dingtalk.create_calendar_event`：先预览主体、参与人和时间，再执行；重复调用使用千智的 idempotency key 关联远端对象。
+- `dingtalk.create_todo`：先预览主体、执行人和时间，再执行；重复调用复用 `sourceId` 关联远端对象。
+  `dingtalk.create_calendar_event` 未进入 P0。
 
 钉钉事件回调放 P1。应先验证厂商签名/加密 payload 和回调地址挑战，再把原始事件写入受控对象存储或最小事件表，Celery 根据事件 ID 去重、重试和续订；禁止让 webhook 内容直接成为 Agent 指令。
 
@@ -180,7 +190,7 @@ P0 动作：
 | 动作级别 | 例子 | 默认策略 |
 | :--- | :--- | :--- |
 | `read_sensitive` | 读取邮件正文、读取飞书文档 | 允许，返回最小字段；记录访问审计 |
-| `write_reversible` | 创建草稿、创建待办、写表格记录 | Agent 预览后审批；工作流可由 owner 显式关闭审批 |
+| `write_reversible` | 创建草稿、创建待办、写表格记录 | 每次审批；当前不允许 owner 或 `full_access` 关闭 |
 | `send_external` | 发送 Gmail / 飞书 / 钉钉消息 | 每次审批，显示收件人、摘要和附件；禁止模型直接提交 |
 | `admin_or_bulk` | 群发、组织目录写入、批量删除 | P0 不开放 |
 
@@ -219,9 +229,9 @@ P0 不做外部数据自动入库。P1 增加“连接器数据源”时，用�
 
 | 阶段 | 交付 | 退出标准 |
 | :--- | :--- | :--- |
-| P0-A 凭据底座 | 六张核心表、加密/轮换版本字段、OAuth state、Connection Policy、审计模型 | token 永不出现在 API/日志/LLM；跨工作区和跨用户访问均被拒绝 |
-| P0-B Gmail | 用户 OAuth、read/draft/send、审批和失效重连 | 可用真实 Gmail 测试账号完成读、草稿、经确认发送与撤销 |
-| P0-C 飞书/钉钉通知 | 工作区应用连接、机器人消息、飞书多维表格、钉钉待办/日程择一 | 一条工作流可在审批后执行并具备幂等与审计 |
+| P0-A 凭据底座 | 安装/配置/OAuth state/Connection/Credential/动作绑定、加密与审计 | 代码完成；token 不进入 API/日志/LLM，跨工作区和跨用户访问由服务端拒绝 |
+| P0-B Gmail | 用户 OAuth、read/draft/send、审批和失效重连 | 代码与自动化测试完成；真实 Gmail 测试账号读/草稿/发送/撤销为上线门禁 |
+| P0-C 飞书/钉钉通知 | 工作区应用连接、机器人消息、飞书多维表格/文档、钉钉待办 | 代码与自动化测试完成；真实测试企业权限、幂等与审批联调为上线门禁 |
 | P1 事件与同步 | Webhook/Push、Celery 消费、去重、订阅续期、受控数据源 | 重试不会重复写入；撤销连接立即停止后续同步 |
 | P2 企业治理 | 域级委派、管理员审批、密钥轮换、数据保留、审批策略、指标告警 | 能满足企业租户的可追溯、撤销和导出要求 |
 

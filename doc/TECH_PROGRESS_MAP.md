@@ -12,7 +12,7 @@
 | [RAG](tech/RAG_TECH_IMPLEMENTATION.md) | [RAG](progress/RAG_PROGRESS.md) | 项目总览 | 知识库、解析、索引、检索与质量 |
 | [文件系统](tech/FILE_SYSTEM_IMPLEMENTATION.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、附件 QA | 工作区文件、MinIO、附件和 Agent 文件工具 |
 | [插件集成](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[Skill Runner](tech/SKILL_RUNNER_ARCHITECTURE.md)、[内置 Skill](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、项目总览 | Skill、MCP、动态工具和独立执行器 |
-| [SaaS 连接器](tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场](tech/THIRD_PARTY_APP_MARKETPLACE.md) | [集成与插件市场](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 后端/前端台账、项目总览 | Catalog、安装、OAuth、Connection、动作绑定与市场治理 |
+| [SaaS 连接器](tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场](tech/THIRD_PARTY_APP_MARKETPLACE.md) | [集成与插件市场](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 后端/前端台账、项目总览 | Gmail/飞书/钉钉 P0 已完成；继续追踪真实租户门禁、事件能力与市场治理 |
 | [用户管理参考](tech/USER_MANAGEMENT_REFERENCE.md) | [用户管理](progress/USER_MANAGEMENT_PROGRESS.md) | 项目总览 | 身份、工作区、成员、角色、能力和审计 |
 | [动态网页抓取/RPA](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [动态页面抓取](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 后端、项目总览 | 网页搜索、公开接口发现、浏览器与 RPA 边界 |
 

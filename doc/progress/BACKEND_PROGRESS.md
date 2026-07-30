@@ -2,12 +2,15 @@
 
 更新时间：2026-07-30
 
-### 2026-07-30 飞书/钉钉工作区连接第一阶段
+### 2026-07-30 Gmail、飞书、钉钉 P0 集成完成
 
 - 新增 `20260730_0029`，以空 `owner_user_id` 表达工作区共享 Connection/动作绑定；本地数据库已从 `0028` 升级到 `0029`，`alembic check` 无待生成变更。
-- 飞书、钉钉企业应用连接支持建立、验证刷新和断开；凭据与 token 继续由服务端加密保存，工作区连接管理要求 `integration.manage`。
-- 动作目录覆盖飞书消息/多维表格/文档与钉钉群消息/待办；写动作固定为 `approval_mode=always`，运行时仍要求可信 actor 上下文。
-- 完整后端回归：`214 passed, 1 skipped`。
+- Gmail OAuth scope 补齐 `gmail.compose` 与 `gmail.send`，Connector 新增 RFC 5322 草稿和发送；启用写动作前复核实际 scope，既有只读连接需重新授权。
+- 飞书、钉钉企业应用连接支持建立、按需/手动刷新和断开；凭据与 token 由服务端加密保存，工作区连接管理要求 `integration.manage`，刷新使用凭据行锁避免同一事务重复换 token。
+- 动作目录共 11 项：Gmail 搜索/正文/草稿/发送，飞书消息/多维表格读写/文档，钉钉群消息/待办。写动作固定为 `approval_mode=always`，在 `full_access` 下仍需审批，运行时继续要求可信 actor。
+- 安全边界补齐：个人 Gmail owner 隔离、工作区共享动作管理员配置、刷新/断开可见性过滤、Gmail header injection 防护、飞书/钉钉 P0 禁止 @所有人，token 不进入工具结果。
+- 验证：三家定向回归 `44 passed`，完整后端 `214 passed, 1 skipped`；Ruff、`compileall`、Alembic 单 head/升级/模型差异和 `git diff --check` 均通过。
+- 上线门禁：真实 Gmail 测试账号和飞书/钉钉测试企业尚未联调；Webhook、分布式刷新锁、细粒度 grant 与市场治理属于 P1/M4。
 
 ### 2026-07-30 工作流置顶与会话异步更新修复
 
