@@ -1,5 +1,6 @@
 import unittest
 
+from app.core.agent.runtime import MAX_WEB_SEARCH_CALLS_PER_RUN
 from app.core.agent.subagent import SUBAGENT_TOOL_CALL_LIMITS
 from app.core.agent.tool_safety import approval_key, approval_required_result, requires_confirmation
 
@@ -39,8 +40,11 @@ class AgentV1GuardrailTests(unittest.TestCase):
         self.assertTrue(result.data["approvalKey"])
 
     def test_research_subagent_has_hard_web_tool_limits(self):
-        self.assertEqual(SUBAGENT_TOOL_CALL_LIMITS["web_search"], 5)
+        self.assertEqual(SUBAGENT_TOOL_CALL_LIMITS["web_search"], 15)
         self.assertEqual(SUBAGENT_TOOL_CALL_LIMITS["web_fetch"], 12)
+
+    def test_runtime_retains_a_defense_in_depth_web_search_hard_limit(self):
+        self.assertEqual(MAX_WEB_SEARCH_CALLS_PER_RUN, 15)
 
 
 if __name__ == "__main__":

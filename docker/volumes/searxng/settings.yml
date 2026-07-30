@@ -1,7 +1,13 @@
 # SearXNG 配置 — 千智网络搜索引擎
 # 文档: https://docs.searxng.org/admin/settings/settings.html
 
-use_default_settings: true
+use_default_settings:
+  engines:
+    keep_only:
+      - baidu
+      - sogou
+      - 360search
+      - quark
 
 general:
   instance_name: "Qianzhi Search"
@@ -22,26 +28,18 @@ server:
   image_proxy: false
   limiter: false
 
-# 引擎配置。百度、搜狗频繁触发 CAPTCHA，禁用后避免整轮搜索被拖慢；
-# 优先保留 DuckDuckGo 和 Google CSE 的稳定结果。
-# use_default_settings: true 会加载默认引擎，这里只做覆盖。
+# 仅启用可从中国大陆直接访问的通用搜索引擎。
+# keep_only 是严格白名单，可避免 SearXNG 默认配置或后续升级重新启用国外引擎。
 engines:
-  - name: duckduckgo
-    disabled: false
-    timeout: 15.0
-  - name: google
-    disabled: false
-    timeout: 15.0
-  - name: bing
-    disabled: false
-    timeout: 15.0
   - name: baidu
-    disabled: true
+    disabled: false
+    timeout: 15.0
   - name: sogou
-    disabled: true
-  - name: wikipedia
-    disabled: true
-  - name: wikidata
-    disabled: true
-  - name: brave
-    disabled: true
+    disabled: false
+    timeout: 15.0
+  - name: 360search
+    disabled: false
+    timeout: 15.0
+  - name: quark
+    disabled: false
+    timeout: 15.0

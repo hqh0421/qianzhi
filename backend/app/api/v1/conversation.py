@@ -13,7 +13,11 @@ from app.api.v1.identity import (
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
-from app.schemas.conversation import ConversationCreateRequest, ConversationMessageCreateRequest
+from app.schemas.conversation import (
+    ConversationCreateRequest,
+    ConversationMessageCreateRequest,
+    ConversationRenameRequest,
+)
 from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
 from app.services import identity_service, workflow_service
 from app.utils.datetime import format_datetime
@@ -277,6 +281,45 @@ async def delete_conversation(conversation_id: str, context: WorkspaceContext = 
         await session.rollback()
         logger.exception("Delete conversation failed: %s", str(exc)[:200])
         raise HTTPException(status_code=500, detail=f"删除会话失败: {str(exc)[:200]}")
+    finally:
+        await session.close()
+
+
+@router.put("/conversations/{conversation_id}")
+async def rename_conversation(
+    conversation_id: str,
+    body: ConversationRenameRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        repo = ConversationRepository(session)
+        conversation = await repo.get(conversation_id, workspace_id=current_workspace_id())
+        if not conversation:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        title = body.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="会话名称不能为空")
+        await repo.update_metadata(conversation, title=title)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="conversation.renamed",
+            resource_type="conversation",
+            resource_id=conversation_id,
+        )
+        await session.commit()
+        await session.refresh(conversation)
+        return ConversationWrapper(conversation=_conversation_to_dict(conversation))
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception as exc:
+        await session.rollback()
+        logger.exception("Rename conversation failed: %s", str(exc)[:200])
+        raise HTTPException(status_code=500, detail=f"重命名会话失败: {str(exc)[:200]}")
     finally:
         await session.close()
 

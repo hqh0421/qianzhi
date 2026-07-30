@@ -81,10 +81,46 @@ function Copy-BundleFile {
     Copy-Item -Path $Source -Destination $Destination -Force
 }
 
+function Test-ProductionCompose {
+    $composeFile = Join-Path $root "docker/docker-compose.bundle.yaml"
+    $originalToken = [Environment]::GetEnvironmentVariable("SKILL_RUNNER_INTERNAL_TOKEN", "Process")
+    try {
+        if (-not $originalToken) {
+            $env:SKILL_RUNNER_INTERNAL_TOKEN = "build-validation-only"
+        }
+
+        docker compose -f $composeFile config --quiet
+        if ($LASTEXITCODE -ne 0) {
+            throw "Production Compose validation failed."
+        }
+
+        $services = @(docker compose -f $composeFile config --services)
+        if ($LASTEXITCODE -ne 0 -or $services -notcontains "qianzhi-skill-runner") {
+            throw "Production Compose does not include qianzhi-skill-runner."
+        }
+
+        $images = @(docker compose -f $composeFile config --images)
+        if ($LASTEXITCODE -ne 0 -or $images -notcontains $skillRunnerRemoteLatest) {
+            throw "Production Compose does not reference $skillRunnerRemoteLatest."
+        }
+    } finally {
+        if ($null -eq $originalToken) {
+            Remove-Item Env:SKILL_RUNNER_INTERNAL_TOKEN -ErrorAction SilentlyContinue
+        } else {
+            $env:SKILL_RUNNER_INTERNAL_TOKEN = $originalToken
+        }
+    }
+}
+
 Write-Host ""
 Write-Host "========================================"
 Write-Host "  Qianzhi Stack Bundle Builder"
 Write-Host "========================================"
+Write-Host ""
+
+Write-Host "Validating production Compose (including Skill Runner) ..."
+Test-ProductionCompose
+Write-Host "  Production Compose is valid and includes Skill Runner." -ForegroundColor Green
 Write-Host ""
 
 Write-Host "[1/6] Building backend image ..."

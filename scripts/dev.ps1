@@ -5,14 +5,14 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-# 1. Start Docker infrastructure (PostgreSQL + Redis + MinIO + Dify Sandbox)
+# 1. Start Docker infrastructure (including the isolated Skill Runner)
 Write-Host ""
 Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/3] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox + PaddleOCR)..."
-docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio searxng qianzhi-sandbox paddleocr
+Write-Host "[1/4] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox + Skill Runner + PaddleOCR)..."
+docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio searxng qianzhi-sandbox qianzhi-skill-runner paddleocr
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
@@ -22,6 +22,7 @@ Write-Host "  Redis:      localhost:16379" -ForegroundColor Green
 Write-Host "  MinIO API:  localhost:19000" -ForegroundColor Green
 Write-Host "  MinIO Console: http://localhost:19001" -ForegroundColor Green
 Write-Host "  Sandbox:    http://localhost:18194" -ForegroundColor Green
+Write-Host "  Skill Runner: http://localhost:18295" -ForegroundColor Green
 Write-Host "  SearXNG:    http://localhost:18888" -ForegroundColor Green
 Write-Host "  PaddleOCR:  http://localhost:18765" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
@@ -89,6 +90,7 @@ Write-Host "  Frontend:      http://localhost:3000"
 Write-Host "  Backend:       http://localhost:18080"
 Write-Host "  Swagger:       http://localhost:18080/docs"
 Write-Host "  Sandbox:       http://localhost:18194"
+Write-Host "  Skill Runner:  http://localhost:18295"
 Write-Host "  SearXNG:    http://localhost:18888"
 Write-Host "  PaddleOCR:  http://localhost:18765"
 Write-Host "  PostgreSQL:    localhost:15432"

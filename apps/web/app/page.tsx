@@ -21,7 +21,6 @@ import {
   Search,
   Settings,
   Table2,
-  Trash2,
   Wrench
 } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvas'
@@ -298,6 +297,7 @@ export default function HomePage() {
   // ── Sidebar conversation history ──
   const [sidebarConversations, setSidebarConversations] = useState<Array<{ id: string; title: string; surface: string; createdAt: string; updatedAt: string }>>([])
   const [sidebarConversationsLoading, setSidebarConversationsLoading] = useState(false)
+  const [openConversationMenuId, setOpenConversationMenuId] = useState<string | null>(null)
   const [isConversationHistoryCollapsed, setIsConversationHistoryCollapsed] = useState(false)
   const [isWorkflowListCollapsed, setIsWorkflowListCollapsed] = useState(false)
   const currentConversationId = useConversationStore((s) => s.conversationId)
@@ -976,6 +976,7 @@ export default function HomePage() {
   }
 
   async function deleteSidebarConversation(convId: string) {
+    setOpenConversationMenuId(null)
     try {
       await apiDelete(`/conversations/conversations/${convId}`)
       setSidebarConversations((prev) => prev.filter((c) => c.id !== convId))
@@ -985,6 +986,27 @@ export default function HomePage() {
         current.clear()
       }
     } catch { /* 删除失败不阻断 */ }
+  }
+
+  async function renameSidebarConversation(convId: string) {
+    const conversation = sidebarConversations.find((item) => item.id === convId)
+    if (!conversation) return
+    const title = window.prompt('重命名对话', conversation.title || '未命名对话')?.trim()
+    setOpenConversationMenuId(null)
+    if (!title || title === conversation.title) return
+    try {
+      const data = await apiPut<{ conversation: { title: string; updatedAt: string } }>(
+        `/conversations/conversations/${convId}`,
+        { title },
+      )
+      setSidebarConversations((items) => items.map((item) => (
+        item.id === convId
+          ? { ...item, title: data.conversation.title, updatedAt: data.conversation.updatedAt }
+          : item
+      )))
+    } catch {
+      useToastStore.getState().addToast('error', '重命名对话失败，请稍后重试')
+    }
   }
 
   function selectSidebarConversation(conv: { id: string; surface: string }) {
@@ -1338,9 +1360,25 @@ export default function HomePage() {
                     <MessageSquare size={14} className="sidebarConversationIcon" />
                     <span className="sidebarConversationTitle">{conv.title || '未命名对话'}</span>
                   </button>
-                  <button className="sidebarConversationDelete" onClick={(e) => { e.stopPropagation(); deleteSidebarConversation(conv.id) }} title="删除" type="button">
-                    <Trash2 size={13} />
+                  <button
+                    aria-expanded={openConversationMenuId === conv.id}
+                    aria-label={`${conv.title || '未命名对话'}的更多操作`}
+                    className="sidebarConversationMenuButton"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setOpenConversationMenuId((current) => current === conv.id ? null : conv.id)
+                    }}
+                    title="更多"
+                    type="button"
+                  >
+                    <MoreHorizontal size={15} />
                   </button>
+                  {openConversationMenuId === conv.id ? (
+                    <div className="workflowMenu sidebarConversationMenu">
+                      <button onClick={() => void renameSidebarConversation(conv.id)} type="button">重命名</button>
+                      <button onClick={() => void deleteSidebarConversation(conv.id)} type="button">删除</button>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -1437,7 +1475,11 @@ export default function HomePage() {
               workflowRun={workflowRun}
               workflowError={workflowError}
               workflowRuns={workflowRuns}
-              onClearLogs={() => { setWorkflowRun(null); setSelectedRunId(null); setWorkflowRuns([]) }}
+              selectedRunId={selectedRunId}
+              onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
+              onRefresh={() => {
+                if (workflow?.id) void loadWorkflowRuns(workflow.id)
+              }}
             />
           </div>
           {!isFullscreen && (

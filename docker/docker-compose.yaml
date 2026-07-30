@@ -158,6 +158,9 @@ services:
       - TZ=Asia/Shanghai
     expose:
       - "18295"
+    ports:
+      # 开发模式的后端运行在宿主机，通过 localhost 调用 Skill Runner。
+      - "18295:18295"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=128m
@@ -169,6 +172,8 @@ services:
     mem_limit: 768m
     cpus: 1.0
     networks:
+      # 开发模式需要通过默认 bridge 发布端口给宿主机后端。
+      - default
       - skill_runner_internal
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18295/health', timeout=2)"]

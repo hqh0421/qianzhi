@@ -385,8 +385,9 @@
 .sidebarConversationItem {
   align-items: center;
   border-radius: 6px;
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  min-width: 0;
   position: relative;
 }
 
@@ -405,14 +406,15 @@
   border-radius: 6px;
   color: #334155;
   display: flex;
-  flex: 1;
   font-size: 13px;
   gap: 8px;
   min-height: 30px;
   min-width: 0;
+  overflow: hidden;
   padding: 0 8px;
   text-align: left;
   text-decoration: none;
+  width: 100%;
 }
 
 .sidebarConversationBtn:hover {
@@ -433,32 +435,35 @@
 }
 
 .sidebarConversationTitle {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sidebarConversationDelete {
+.sidebarConversationItem > .sidebarConversationMenuButton {
   align-items: center;
   background: transparent;
   border: 0;
   border-radius: 4px;
   color: #94a3b8;
-  display: none;
-  flex-shrink: 0;
+  display: inline-flex;
   height: 24px;
   justify-content: center;
+  justify-self: center;
+  min-height: 24px;
   padding: 0;
   width: 24px;
 }
 
-.sidebarConversationItem:hover .sidebarConversationDelete {
-  display: inline-flex;
+.sidebarConversationItem > .sidebarConversationMenuButton:hover {
+  color: #0f3f9c;
+  background: #e2e8f0;
 }
 
-.sidebarConversationDelete:hover {
-  color: #ef4444;
-  background: #fef2f2;
+.sidebarConversationMenu {
+  right: 2px;
+  top: 28px;
 }
 
 .sidebarCollapsed .sidebarConversationsGroup {
@@ -471,7 +476,7 @@
   width: 40px;
 }
 
-.sidebarCollapsed .sidebarConversationDelete {
+.sidebarCollapsed .sidebarConversationMenuButton {
   display: none !important;
 }
 
@@ -570,6 +575,11 @@
   grid-template-rows: minmax(0, 1fr) 258px;
   min-width: 0;
   overflow: hidden;
+  transition: grid-template-rows 0.18s ease;
+}
+
+.canvasPane:has(.terminalPanel.collapsed) {
+  grid-template-rows: minmax(0, 1fr) 45px;
 }
 
 .workflowMainGrid {
@@ -1438,6 +1448,10 @@
   overflow: hidden;
 }
 
+.terminalPanel.collapsed .terminalBody {
+  display: none;
+}
+
 .terminalErrorBanner {
   background: #fff7ed;
   border-bottom: 1px solid #fed7aa;
@@ -1458,9 +1472,41 @@
 }
 
 .terminalTitle {
+  align-items: center;
   color: #111827;
+  display: flex;
   font-size: 15px;
   font-weight: 700;
+  gap: 10px;
+  min-width: 0;
+}
+
+.terminalTitle strong {
+  white-space: nowrap;
+}
+
+.terminalTitle select {
+  width: 174px;
+  height: 28px;
+  padding: 0 26px 0 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #fff;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  outline: none;
+}
+
+.terminalTitle select:focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.1);
+}
+
+.terminalTitle select:disabled {
+  background: #f8fafc;
+  color: #94a3b8;
+  cursor: not-allowed;
 }
 
 .terminalActions {
@@ -1786,6 +1832,39 @@ mark.searchHighlightCurrent {
   height: 22px;
   justify-content: center;
   width: 22px;
+}
+
+.logIcon.status-running,
+.logIcon.status-pending {
+  background: #6172f3;
+  box-shadow: 0 0 0 3px rgba(97, 114, 243, 0.12);
+}
+
+.logIcon.status-failed {
+  background: #d92d20;
+}
+
+.logIcon.status-skipped {
+  background: #98a2b3;
+}
+
+.runStepRow small.status-running,
+.runStepRow small.status-pending {
+  color: #4f46e5;
+  font-weight: 650;
+}
+
+.runStepRow small.status-succeeded {
+  color: #15803d;
+}
+
+.runStepRow small.status-failed {
+  color: #d92d20;
+  font-weight: 650;
+}
+
+.runStepRow small.status-skipped {
+  color: #98a2b3;
 }
 
 .runDetailPreview {

@@ -21,7 +21,12 @@ from app.core.agent.tools.dynamic_web import (
     _web_site_search,
 )
 from app.core.agent.tools.registry import AgentToolExecutionResult
-from app.core.agent.tools.web_fetch import _clean_html_text, _looks_like_javascript_shell, _score_fetch_quality
+from app.core.agent.tools.web_fetch import (
+    _analyze_static_content,
+    _clean_html_text,
+    _looks_like_javascript_shell,
+    _score_fetch_quality,
+)
 
 
 class _FakeBrowser:
@@ -94,7 +99,7 @@ async def test_browser_task_navigates_directly_without_legacy_initial_actions(mo
     assert "--no-proxy-server" in _FakeBrowser.instances[0].kwargs["args"]
 
 
-def test_javascript_shell_is_reported_as_not_a_successful_static_fetch() -> None:
+def test_javascript_shell_exposes_browser_diagnostics_for_agent_decision() -> None:
     markup = """
     <html><head><title>浙江政府采购网</title><script src="/runtime.js"></script>
     <script src="/app.js"></script></head><body><div id="app"></div></body></html>
@@ -108,6 +113,91 @@ def test_javascript_shell_is_reported_as_not_a_successful_static_fetch() -> None
     assert requires_browser is True
     assert quality["requiresBrowser"] is True
     assert "javascript_rendering_required" in quality["reasons"]
+
+
+def test_long_dynamic_template_with_missing_data_requires_browser() -> None:
+    markup = """
+    <html>
+      <head>
+        <title>公开数据中心</title>
+        <script src="/runtime.js"></script>
+        <script src="/vendor.js"></script>
+        <script src="/app.js"></script>
+        <script>window.app = {load: () => fetch("/api/data")}</script>
+      </head>
+      <body>
+        <main id="app">
+          <h1>公开数据中心</h1>
+          <p>这里包含大量栏目介绍、使用说明、帮助信息和免责声明。这些模板文字足够长，但不代表页面核心数据已经加载。</p>
+          <p>平台还展示产品介绍、客户端下载、常见问题、友情链接和版权声明，这些静态模板同样不代表核心列表已经返回。</p>
+          <p>用户可以浏览不同栏目、切换展示方式并查看帮助说明，实际数据需要页面脚本完成异步请求后才能展示。</p>
+          <p>页面还包含较长的公共服务说明和操作指引，用于验证不能再用清洗后的总文本长度直接认定数据已经完整。</p>
+          <p>栏目一 栏目二 栏目三 新闻中心 帮助中心 联系我们 服务条款 隐私政策</p>
+          <p>最新值: - 今开: - 最高: - 最低: - 更新时间: -</p>
+          <p>列表数据加载中...</p>
+          <p>图表加载中...</p>
+          <p>名称 最新值 变化率 - - - - - - - - - - - -</p>
+        </main>
+      </body>
+    </html>
+    """
+
+    title, text = _clean_html_text(markup)
+    signals = _analyze_static_content(markup, text)
+    quality = _score_fetch_quality(
+        text,
+        title,
+        javascript_shell=signals["requiresBrowser"],
+        content_signals=signals,
+    )
+
+    assert len(text) >= 300
+    assert signals["dynamicDataShell"] is True
+    assert signals["emptyLabeledValueCount"] >= 4
+    assert signals["loadingMarkerCount"] >= 2
+    assert quality["level"] == "low"
+    assert quality["contentCompleteness"] == "low"
+    assert quality["requiresBrowser"] is True
+    assert "dynamic_content_incomplete" in quality["reasons"]
+
+
+def test_long_article_with_scripts_and_incidental_loading_text_is_not_a_dynamic_shell() -> None:
+    article_paragraph = (
+        "这是一篇完整的技术文章，正文包含背景、方法、验证过程和结论。"
+        "作者逐项解释设计依据、测试数据和适用边界，文章内容本身已经由服务器完整返回。"
+    )
+    article_body = "</p><p>".join([article_paragraph] * 16)
+    markup = f"""
+    <html>
+      <head>
+        <title>完整技术文章</title>
+        <script src="/analytics.js"></script>
+        <script src="/comments.js"></script>
+      </head>
+      <body>
+        <article>
+              <h1>完整技术文章</h1>
+              <p>作者说明系统启动时可能短暂显示加载中，但这不影响文章正文。</p>
+              <p>{article_body}</p>
+        </article>
+      </body>
+    </html>
+    """
+
+    title, text = _clean_html_text(markup)
+    signals = _analyze_static_content(markup, text)
+    quality = _score_fetch_quality(
+        text,
+        title,
+        javascript_shell=signals["requiresBrowser"],
+        content_signals=signals,
+    )
+
+    assert len(text) >= 1000
+    assert signals["loadingMarkerCount"] == 1
+    assert signals["requiresBrowser"] is False
+    assert quality["level"] == "high"
+    assert quality["requiresBrowser"] is False
 
 
 def test_dynamic_discovery_redacts_sensitive_request_metadata() -> None:

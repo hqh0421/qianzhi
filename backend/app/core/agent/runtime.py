@@ -46,7 +46,7 @@ from app.schemas.agent_runtime import (
 logger = get_logger("agent.runtime")
 
 ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
-MAX_WEB_SEARCH_CALLS_PER_RUN = 3
+MAX_WEB_SEARCH_CALLS_PER_RUN = 15
 MAX_WEB_FETCH_CALLS_PER_RUN = 3
 MAX_BROWSER_DISCOVERY_CALLS_PER_RUN = 2
 MAX_WEB_API_FETCH_CALLS_PER_RUN = 6
@@ -58,6 +58,18 @@ TOOL_CALL_BUDGETS = {
     "web_api_fetch": MAX_WEB_API_FETCH_CALLS_PER_RUN,
     "web_site_search": MAX_WEB_SITE_SEARCH_CALLS_PER_RUN,
 }
+REACT_EXECUTION_PROMPT = (
+    "\n\n## 执行模式：ReAct\n"
+    "你需要按照 ReAct 思路工作：先判断当前状态和下一步行动，"
+    "需要外部信息或操作时通过 tool_calls 调用工具，工具返回结果视为 Observation。"
+    "当 Observation 的 ok=false 时，这表示某一工具失败：请读取 errors，尝试替代方案或调整计划，"
+    "并继续完成其余可执行步骤；不要把单个工具失败当作整轮对话失败。"
+    "只能调用当前明确提供的工具 schema，不要猜测、虚构或尝试调用未提供的工具。"
+    "专业能力的执行策略、预算和收敛条件由当前 system prompt 或对应子智能体负责；"
+    "当任务属于专业子智能体时，调用该子智能体，不要绕过它直接调用内部工具。"
+    "不要把内部推理过程、Thought 草稿或工具参数规划直接暴露给用户。"
+    "当已有信息足够时停止调用工具，直接用中文给出最终回答。"
+)
 
 
 def _normalize_tool_cache_value(value: Any) -> Any:
@@ -399,6 +411,35 @@ def _build_subagent_tool_registry(
     return registry.filtered(allowed_tool_names)
 
 
+def _collect_subagent_internal_tool_names(
+    subagent_registry: SubAgentRegistry,
+) -> set[str]:
+    """Collect globally child-owned tools before filtering visible agents."""
+    return {
+        tool_name
+        for definition in subagent_registry.list()
+        for tool_name in definition.tools
+    }
+
+
+def _build_main_agent_allowed_tool_names(
+    registry: AgentToolRegistry,
+    requested_tool_names: set[str],
+    subagent_internal_tools: set[str],
+) -> set[str]:
+    """Resolve the main-agent view without exposing child-owned tools."""
+    requested = requested_tool_names - subagent_internal_tools
+    allowed = requested | DISCOVERY_TOOL_NAMES
+    if requested & DISCOVERY_TOOL_NAMES:
+        allowed.update(
+            tool.name
+            for tool in registry.list()
+            if is_deferred_for_main_agent(tool)
+            and tool.name not in subagent_internal_tools
+        )
+    return allowed
+
+
 class AgentRuntime:
     """Runs an agentic loop: model → tool_calls → execute → feed back → repeat."""
 
@@ -485,15 +526,22 @@ class AgentRuntime:
                 )
 
         full_registry = await load_agent_tool_registry(session=session, workspace_id=request.workspace_id)
-        subagent_registry = create_default_subagent_registry()
+        default_subagent_registry = create_default_subagent_registry()
+        subagent_internal_tools = _collect_subagent_internal_tool_names(
+            default_subagent_registry
+        )
         requested_tool_names = _resolve_requested_tool_names(request)
-        visible_subagents = subagent_registry.list()
+        visible_subagents = default_subagent_registry.list()
         if requested_tool_names:
             visible_subagents = [agent for agent in visible_subagents if agent.name in requested_tool_names]
         filtered_subagent_registry = SubAgentRegistry()
         for agent in visible_subagents:
             filtered_subagent_registry.register(agent)
         subagent_registry = filtered_subagent_registry
+        # A main-agent request cannot bypass delegation by explicitly asking
+        # for any tool owned by a child agent, even when that child is not
+        # included in the current request's visible subagent list.
+        requested_tool_names -= subagent_internal_tools
 
         # Keep the child execution policy independent from the main-agent
         # allowlist.  Each selected child only receives the tools declared in
@@ -502,19 +550,12 @@ class AgentRuntime:
 
         registry = full_registry
         if requested_tool_names:
-            allowed_tool_names = requested_tool_names | DISCOVERY_TOOL_NAMES
-            if requested_tool_names & DISCOVERY_TOOL_NAMES:
-                # Discovery must see deferred workspace tools. Their names can be
-                # generated at runtime (for example MCP tools), so they cannot all
-                # be enumerated in a static super-agent profile.
-                allowed_tool_names.update(
-                    tool.name for tool in registry.list() if is_deferred_for_main_agent(tool)
-                )
+            allowed_tool_names = _build_main_agent_allowed_tool_names(
+                registry,
+                requested_tool_names,
+                subagent_internal_tools,
+            )
             registry = registry.filtered(allowed_tool_names)
-        # 收集所有子智能体内部使用的工具名（主智能体不直接暴露）
-        subagent_internal_tools: set[str] = set()
-        for agent in subagent_registry.list():
-            subagent_internal_tools.update(agent.tools)
         # 主智能体只看到非子智能体内部的工具 + 子智能体委派工具
         upfront_tool_names = get_main_agent_upfront_tool_names(registry)
         openai_tools = [
@@ -548,19 +589,7 @@ class AgentRuntime:
 
         if execution_mode == "react":
             # ReAct-style loop: reason internally, act through tool calls, then answer.
-            react_prefix = (
-                "\n\n## 执行模式：ReAct\n"
-                "你需要按照 ReAct 思路工作：先判断当前状态和下一步行动，"
-                "需要外部信息或操作时通过 tool_calls 调用工具，工具返回结果视为 Observation。"
-                "当 Observation 的 ok=false 时，这表示某一工具失败：请读取 errors，尝试替代方案或调整计划，"
-                "并继续完成其余可执行步骤；不要把单个工具失败当作整轮对话失败。"
-                "搜索类任务通常最多检索 2-3 次，并对 1-3 个高质量 URL 调用 web_fetch 读取正文；"
-                "涉及最新、今天、实时、价格、行情、新闻、政策、版本的问题时，必须优先比较结果时间，"
-                "优先采用最新且来源可信的 Observation；旧数据只能作为历史参考，不能冒充当前结论。"
-                "已有足够证据后必须停止搜索并综合回答。"
-                "不要把内部推理过程、Thought 草稿或工具参数规划直接暴露给用户。"
-                "当已有信息足够时停止调用工具，直接用中文给出最终回答。"
-            )
+            react_prefix = REACT_EXECUTION_PROMPT
             if messages and messages[0].get("role") == "system":
                 messages[0]["content"] = messages[0].get("content", "") + react_prefix
             else:
@@ -599,6 +628,7 @@ class AgentRuntime:
         last_step_had_tool_calls = False
         tool_result_cache: dict[str, dict[str, Any]] = {}
         successful_tool_counts: dict[str, int] = {}
+        web_search_call_count = 0
         replay_tool_calls: list[dict[str, Any]] | None = None
         replay_content = ""
         replay_subagent_snapshots: dict[str, dict[str, Any]] = {}
@@ -612,6 +642,12 @@ class AgentRuntime:
                 for item in (resume_extra.get("allToolCalls") or [])
             )
             successful_tool_counts.update(resume_extra.get("successfulToolCounts") or {})
+            web_search_call_count = int(
+                resume_extra.get(
+                    "webSearchCallCount",
+                    successful_tool_counts.get("web_search", 0),
+                )
+            )
             current_workflow_preview = resume_extra.get("workflowPreview", current_workflow_preview)
             current_block_id_mapping.update(resume_extra.get("blockIdMapping") or {})
 
@@ -645,6 +681,7 @@ class AgentRuntime:
                 "tokens": total_tokens,
                 "allToolCalls": [call.model_dump(by_alias=True) for call in all_tool_calls],
                 "successfulToolCounts": successful_tool_counts,
+                "webSearchCallCount": web_search_call_count,
                 "workflowPreview": current_workflow_preview,
                 "blockIdMapping": current_block_id_mapping,
             }
@@ -802,7 +839,11 @@ class AgentRuntime:
             last_content = content
             for k in total_tokens:
                 total_tokens[k] += tokens.get(k, 0)
-            completion_budget_pct = round(tokens.get("completion", 0) * 100 / max_completion_tokens, 2) if max_completion_tokens else 0
+            completion_budget_pct = (
+                round(tokens.get("completion", 0) * 100 / max_completion_tokens, 2)
+                if max_completion_tokens
+                else 0
+            )
             prompt_context_remaining = context_window - tokens.get("prompt", 0) - max_completion_tokens
             logger.info(
                 "Agent runtime token usage: workflow=%s step=%d/%d model=%s "
@@ -953,7 +994,7 @@ class AgentRuntime:
 
                     对齐 Sim 的 Promise.allSettled 模式：单个工具异常不会中断其他并行工具。
                     """
-                    nonlocal current_workflow_preview, current_block_id_mapping
+                    nonlocal current_workflow_preview, current_block_id_mapping, web_search_call_count
                     # Abort 检查：每个工具执行前检测取消信号
                     if abort_signal and abort_signal.is_aborted:
                         logger.info("AgentRuntime tool execution aborted")
@@ -1089,6 +1130,11 @@ class AgentRuntime:
                             arguments["dryRun"] = True
                         cache_key = _tool_cache_key(name, arguments)
                         tool_budget = TOOL_CALL_BUDGETS.get(name)
+                        tool_budget_usage = (
+                            web_search_call_count
+                            if name == "web_search"
+                            else successful_tool_counts.get(name, 0)
+                        )
                         if name in TOOL_CALL_BUDGETS and cache_key in tool_result_cache:
                             cached_result = tool_result_cache[cache_key]
                             result = AgentToolExecutionResult(
@@ -1100,7 +1146,7 @@ class AgentRuntime:
                             result_dict = result.to_dict()
                         elif (
                             tool_budget is not None
-                            and successful_tool_counts.get(name, 0) >= tool_budget
+                            and tool_budget_usage >= tool_budget
                         ):
                             result = AgentToolExecutionResult(
                                 ok=True,
@@ -1112,11 +1158,16 @@ class AgentRuntime:
                                     "limitReached": True,
                                     "maxCalls": tool_budget,
                                     "successfulCalls": successful_tool_counts.get(name, 0),
+                                    "executedCalls": tool_budget_usage,
                                 },
                                 errors=None,
                             )
                             result_dict = result.to_dict()
                         else:
+                            if name == "web_search":
+                                # Reserve before the first await in registry.execute so
+                                # parallel tool calls cannot exceed the hard limit.
+                                web_search_call_count += 1
                             runtime_context = None
                             if request.dry_run and name == "edit_workflow":
                                 runtime_context = {}
@@ -1145,7 +1196,9 @@ class AgentRuntime:
                             quality = data.get("quality") if isinstance(data, dict) else None
                             if isinstance(quality, dict):
                                 tool_trace["quality"] = quality
-                            cache_hit = cache_key in tool_result_cache and str(result.summary).startswith("复用本轮已有")
+                            cache_hit = cache_key in tool_result_cache and str(
+                                result.summary
+                            ).startswith("复用本轮已有")
                             limit_reached = isinstance(data, dict) and bool(data.get("limitReached"))
                             counts_toward_budget = True
                             if name in {
@@ -1162,13 +1215,19 @@ class AgentRuntime:
                             if result.ok:
                                 tool_result_cache[cache_key] = result_dict
                             max_calls = TOOL_CALL_BUDGETS[name]
+                            used_calls = (
+                                web_search_call_count
+                                if name == "web_search"
+                                else successful_tool_counts.get(name, 0)
+                            )
                             tool_trace["budget"] = {
                                 "tool": name,
                                 "maxCalls": max_calls,
                                 "successfulCalls": successful_tool_counts.get(name, 0),
+                                "executedCalls": used_calls,
                                 "remainingCalls": max(
                                     0,
-                                    max_calls - successful_tool_counts.get(name, 0),
+                                    max_calls - used_calls,
                                 ),
                                 "cacheHit": cache_hit,
                                 "limitReached": limit_reached,
@@ -1183,7 +1242,12 @@ class AgentRuntime:
                                 for schema in loaded_schemas:
                                     function = schema.get("function") if isinstance(schema, dict) else None
                                     tool_name = function.get("name") if isinstance(function, dict) else None
-                                    if tool_name and tool_name not in existing_names and tool_name not in DISCOVERY_TOOL_NAMES:
+                                    if (
+                                        tool_name
+                                        and tool_name not in subagent_internal_tools
+                                        and tool_name not in existing_names
+                                        and tool_name not in DISCOVERY_TOOL_NAMES
+                                    ):
                                         openai_tools.append(schema)
                                         existing_names.add(tool_name)
 
@@ -1259,7 +1323,11 @@ class AgentRuntime:
                             tool_call = AgentRuntimeToolCall(
                                 name=tc["name"],
                                 arguments=tc["arguments"],
-                                result={"ok": False, "summary": f"工具 {tc['name']} 执行异常: {error_msg}", "errors": [error_msg]},
+                                result={
+                                    "ok": False,
+                                    "summary": f"工具 {tc['name']} 执行异常: {error_msg}",
+                                    "errors": [error_msg],
+                                },
                             )
                             all_tool_calls.append(tool_call)
                             messages.append({
@@ -1321,7 +1389,8 @@ class AgentRuntime:
                     consecutive_failures += 1
                     if consecutive_failures >= 3:
                         logger.warning(
-                            "Agent runtime observed %d consecutive failed tool steps; asking model to recover or summarize, workflow=%s",
+                            "Agent runtime observed %d consecutive failed tool steps; "
+                            "asking model to recover or summarize, workflow=%s",
                             consecutive_failures,
                             request.workflow_id or "",
                         )
@@ -1555,7 +1624,12 @@ class AgentRuntime:
             ("response_format", request.response_format if request else None),
             ("reasoning_effort", request.reasoning_effort if request else None),
             ("verbosity", request.verbosity if request else None),
-            ("thinking", {"type": "enabled", "level": request.thinking_level} if request and request.thinking_level else None),
+            (
+                "thinking",
+                {"type": "enabled", "level": request.thinking_level}
+                if request and request.thinking_level
+                else None,
+            ),
             ("previous_response_id", request.previous_interaction_id if request else None),
         ]:
             if value is not None:
@@ -1736,8 +1810,19 @@ class AgentRuntime:
         except AbortError:
             raise
         except Exception as exc:
-            logger.warning("Streaming failed for model %s: %s, falling back to non-streaming", model_name, str(exc)[:200])
-            fallback_result = await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
+            logger.warning(
+                "Streaming failed for model %s: %s, falling back to non-streaming",
+                model_name,
+                str(exc)[:200],
+            )
+            fallback_result = await self._call_model(
+                messages,
+                model_name,
+                model_config,
+                tools,
+                request,
+                abort_signal,
+            )
             return await _retry_empty_response_once(fallback_result, reason="streaming_fallback")
 
         # 组装 tool_calls

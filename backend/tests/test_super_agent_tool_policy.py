@@ -2,7 +2,12 @@ import unittest
 
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import create_static_agent_tool_registry
-from app.core.agent.runtime import _build_subagent_tool_registry
+from app.core.agent.runtime import (
+    REACT_EXECUTION_PROMPT,
+    _build_main_agent_allowed_tool_names,
+    _build_subagent_tool_registry,
+    _collect_subagent_internal_tool_names,
+)
 from app.core.agent.subagent import SubAgentDefinition, SubAgentRegistry
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tools.knowledge import KnowledgeSearchInput
@@ -49,6 +54,8 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "browser_network_discover",
                 "web_api_fetch",
                 "browser_use_extract",
+                "browser_use_run_task",
+                "browser_use_screenshot",
             ],
         )
         self.assertTrue(
@@ -108,8 +115,56 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertEqual([tool.name for tool in main_agent_view.list()], ["workflow"])
         self.assertEqual([tool.name for tool in child_agent_view.list()], ["edit_workflow"])
 
-    def test_profile_includes_workspace_skill_and_required_deferred_tools(self):
+    def test_discovery_cannot_reload_research_internal_tools_for_main_agent(self):
+        registry = AgentToolRegistry()
+        registry.register(_tool("research"))
+        registry.register(_tool("search_tools"))
+        registry.register(_tool("load_tool_detail"))
+        registry.register(_tool("browser_network_discover"))
+        registry.register(_tool("browser_use_run_task"))
+        registry.register(_tool("workspace-dynamic-tool", dynamic=True))
+
+        allowed = _build_main_agent_allowed_tool_names(
+            registry,
+            {
+                "research",
+                "search_tools",
+                "load_tool_detail",
+                "browser_network_discover",
+                "browser_use_run_task",
+            },
+            {"browser_network_discover", "browser_use_run_task"},
+        )
+
+        self.assertNotIn("browser_network_discover", allowed)
+        self.assertNotIn("browser_use_run_task", allowed)
+        self.assertIn("workspace-dynamic-tool", allowed)
+
+    def test_research_tools_remain_child_owned_when_research_is_not_visible(self):
+        all_subagents = create_default_subagent_registry()
+        child_owned = _collect_subagent_internal_tool_names(all_subagents)
+        research_tools = set(all_subagents.get("research").tools)
+
+        self.assertTrue(research_tools.issubset(child_owned))
+        allowed = _build_main_agent_allowed_tool_names(
+            create_static_agent_tool_registry(),
+            {"web_search", "browser_use_run_task", "search_tools", "load_tool_detail"},
+            child_owned,
+        )
+        self.assertTrue(research_tools.isdisjoint(allowed))
+
+    def test_profile_delegates_research_tools_instead_of_exposing_them_to_main(self):
         allowed = get_default_super_agent_allowed_tool_names()
+        research_tools = {
+            "web_search",
+            "web_fetch",
+            "web_site_search",
+            "web_api_fetch",
+            "browser_network_discover",
+            "browser_use_extract",
+            "browser_use_run_task",
+            "browser_use_screenshot",
+        }
 
         self.assertTrue(
             {
@@ -120,15 +175,27 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "file_compress",
                 "file_decompress",
                 "file_manage_sharing",
-                "browser_use_run_task",
-                "browser_use_extract",
-                "browser_use_screenshot",
-                "browser_network_discover",
-                "web_api_fetch",
-                "web_site_search",
                 "research",
             }.issubset(allowed)
         )
+        self.assertTrue(research_tools.isdisjoint(allowed))
+
+    def test_profile_requires_research_delegation_and_review(self):
+        prompt = build_default_super_agent_system_prompt()
+
+        self.assertIn("必须委派", prompt)
+        self.assertIn("不得直接调用", prompt)
+        self.assertIn("浏览器访问能力全部属于 `research`", prompt)
+        self.assertIn("先审核来源覆盖", prompt)
+        self.assertIn("再次委派给 `research`", prompt)
+        for internal_tool in create_default_subagent_registry().get("research").tools:
+            self.assertNotIn(internal_tool, prompt)
+
+    def test_generic_react_prompt_does_not_instruct_main_to_use_research_tools(self):
+        self.assertNotIn("web_search", REACT_EXECUTION_PROMPT)
+        self.assertNotIn("web_fetch", REACT_EXECUTION_PROMPT)
+        self.assertNotIn("browser_", REACT_EXECUTION_PROMPT)
+        self.assertIn("调用该子智能体", REACT_EXECUTION_PROMPT)
 
     def test_profile_routes_skill_creation_to_verified_creator(self):
         prompt = build_default_super_agent_system_prompt()

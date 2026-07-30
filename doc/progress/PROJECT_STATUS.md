@@ -1,18 +1,48 @@
 # 千智项目进度总览
 
-更新时间：2026-07-27
+更新时间：2026-07-30
 
 - **Skill 与 Runner**：完整包已按工作区存入 MinIO；首个系统内置 `skill-creator`
   已加入仓库目录并在工作区首次使用时自动物化；超级智能体可通过
   `load_user_skill` 加载通用指令，通过 `run_user_skill` 在独立 runner 执行声明式 Python
   入口；Skill 创建和迭代通过前置 `create_workspace_skill` / `inspect_workspace_skill`
   编排，产物注册为 `WorkspaceFile` 并在对话中提供鉴权下载。
+- **信任门禁**：`run_user_skill` 现在只允许 `verified` 状态的 Skill 执行，未验证 Skill
+  （包括 AI 生成的）无法执行，也不会出现在可用工具列表中。
+- **Skill Runner 依赖扩展**：`backend/runtimes/skill_runner/pyproject.toml` 已添加大量常用
+  Python 库（Pandas、NumPy、requests、openpyxl、python-docx 等），为后续内置 Skill 准备。
 - **MinIO 工作区隔离**：新文件、知识库原文件、Skill 包和临时对象统一写入
   `workspace/{workspace_id}/{domain}/...`；跨工作区客户端 key 读取已拒绝，历史知识库对象
   保留数据库授权读取兼容。
 
 对应 PRD：V1 见 `doc/prd/v1/`，V2 见 `doc/prd/v2/`。
 当前阶段：主攻 V1 高完成度演示版，优先打通并打磨 Agent、工作流、知识库和文件的真实场景闭环，用于客户交流；完整稳定性和生产级治理进入 V2。
+
+## 2026-07-30 超级智能体执行架构固定
+
+- **产品入口不变**：用户仍只面对一个通用超级智能体入口，不需要选择内部 Agent。
+- **执行层固定**：入口后采用“保守前置路由器 → 专业快速路径或超级智能体监督路径”。
+- **当前快速路径**：只开放首轮、高置信、单领域、只读的 `research` / `knowledge` 请求。
+- **监督路径**：多轮、模糊、写操作、工作流、跨领域、附件/资源上下文、审批恢复和
+  低置信请求进入超级智能体。
+- **联网归属**：`web_search`、`web_fetch`、动态网页和公开 API 工具统一归
+  `research` 子智能体，主智能体不直接调用。
+- **结果门禁**：快速路径无引用、失败、内容为空、需要续传或审批时自动升级超级智能体；
+  路由、升级、引用和 token 消耗保留在响应与执行事件中。
+- **架构状态**：该方案已作为当前固定基线同步到跨版本产品总纲、V1 总览、Agent PRD、
+  技术实现和代码事实基线。后续只有在固定评测证明新方案整体更优时才调整。
+
+## 2026-07-29 信任门禁与 Skill Runner 依赖增强
+
+- **信任门禁（P0）**：已在 `WorkspaceSkillRunnerService.run()` 中增加强制检查，
+  只允许 `trust_status == "verified"` 的 Skill 执行；`build_run_tool()` 也只把 verified
+  Skill 加入可用列表；AI 生成的 Skill 仍然标记为 `unverified` 被正确拦截。
+- **测试覆盖**：新增 4 个信任门禁测试用例，完整回归 16 个测试全部通过。
+- **Skill Runner 依赖**：已扩展 `pyproject.toml` 添加 50+ 常用库（数据处理、文档
+  处理、可视化、网络请求等），更新 Dockerfile 增加系统依赖支持（libcairo、libpango
+  等用于 PDF 生成等场景）。
+- **高优先级问题**：原文档提到的“`run_user_skill` 尚未把 `verified` 作为普通上传可执行
+  包的强制门禁”已修复；当前信任机制已符合 V1 安全基线。
 
 ## 2026-07-27 Skill Runner、产物下载与内置 Skill 规划
 

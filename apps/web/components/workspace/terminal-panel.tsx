@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ClipboardCopy, MoreHorizontal, Search, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, ChevronUp, ClipboardCopy, RefreshCw, Search, Upload } from 'lucide-react'
 import type { WorkflowRun } from '@/lib/workflows'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
@@ -14,6 +14,7 @@ const statusLabels: Record<string, string> = {
   pending: '等待',
   running: '运行中',
   succeeded: '已完成',
+  completed: '已完成',
   failed: '失败',
   skipped: '已跳过',
 }
@@ -32,7 +33,20 @@ function hasMeaningfulValue(value: unknown) {
 }
 
 function stepKey(step: Step, index: number) {
-  return `${step.nodeId}-${index}`
+  return `${step.nodeId}-${step.executionOrder ?? index}`
+}
+
+function formatRunTime(value?: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
 }
 
 function getDefaultStepKey(steps: Step[]) {
@@ -198,12 +212,16 @@ export function TerminalPanel({
   workflowRun,
   workflowError,
   workflowRuns,
-  onClearLogs,
+  selectedRunId,
+  onSelectRun,
+  onRefresh,
 }: {
   workflowRun: WorkflowRun | null
   workflowError?: string
   workflowRuns: WorkflowRun[]
-  onClearLogs?: () => void
+  selectedRunId?: string | null
+  onSelectRun?: (runId: string) => void
+  onRefresh?: () => void
 }) {
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<DetailTab>('output')
@@ -212,6 +230,7 @@ export function TerminalPanel({
   const [showContentSearch, setShowContentSearch] = useState(false)
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false)
   const [searchMatchIndex, setSearchMatchIndex] = useState(0)
+  const [collapsed, setCollapsed] = useState(false)
 
   // 计算搜索匹配数（跳过 markdown 列表标记等 DOM 不可见文本）
   function countMatches(value: unknown, search: string, cs: boolean): number {
@@ -234,6 +253,7 @@ export function TerminalPanel({
   }
 
   const activeRun = workflowRun || workflowRuns[0] || null
+  const isRunActive = activeRun?.status === 'running' || activeRun?.status === 'pending'
   const activeSteps = activeRun?.steps || []
   const selectedIndex = activeSteps.findIndex((step, index) => stepKey(step, index) === selectedStepKey)
   const fallbackKey = getDefaultStepKey(activeSteps)
@@ -265,10 +285,27 @@ export function TerminalPanel({
       return
     }
     setSelectedStepKey((current) => {
+      if (activeRun.status === 'running' || activeRun.status === 'pending') {
+        return getDefaultStepKey(activeSteps)
+      }
       if (current && activeSteps.some((step, index) => stepKey(step, index) === current)) return current
       return getDefaultStepKey(activeSteps)
     })
-  }, [activeRun?.id, activeSteps])
+  }, [activeRun?.id, activeRun?.status, activeSteps])
+
+  useEffect(() => {
+    if (activeRun?.status === 'running' || activeRun?.status === 'pending' || workflowError) {
+      setCollapsed(false)
+    }
+  }, [activeRun?.id, activeRun?.status, workflowError])
+
+  useEffect(() => {
+    if (selectedStep?.status === 'failed') {
+      setDetailTab('error')
+    } else if (detailTab === 'error' && !selectedStep?.error) {
+      setDetailTab('output')
+    }
+  }, [selectedStepKey, selectedStep?.status])
 
   const detailValue = detailTab === 'output'
     ? selectedOutput
@@ -309,12 +346,29 @@ export function TerminalPanel({
   }, [searchMatchIndex, contentSearch, matchCount, searchCaseSensitive])
 
   return (
-    <div className="terminalPanel">
+    <div className={`terminalPanel${collapsed ? ' collapsed' : ''}`}>
       {workflowError ? <div className="terminalErrorBanner">{workflowError}</div> : null}
       <div className="terminalHeader">
-        <div className="terminalTitle">运行日志</div>
+        <div className="terminalTitle">
+          <strong>运行日志</strong>
+          {workflowRuns.length && onSelectRun ? (
+            <select
+              aria-label="选择历史运行"
+              disabled={isRunActive}
+              onChange={(event) => onSelectRun(event.target.value)}
+              value={selectedRunId || activeRun?.id || ''}
+            >
+              {workflowRuns.slice(0, 20).map((run) => (
+                <option key={run.id} value={run.id}>
+                  {formatRunTime(run.createdAt)} · {statusLabels[run.status] || run.status}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
         {activeRun ? (
           <div className="terminalRunMetrics" aria-label="本次运行统计">
+            <span>步骤 <b>{activeSteps.length}</b></span>
             <span>总耗时 <b>{formatDuration(activeRun.durationMs)}</b></span>
             <span>Tokens <b>{activeRun.tokens || 0}</b></span>
             <span className={`runStatusBadge ${activeRun.status}`}>{statusLabels[activeRun.status] || activeRun.status}</span>
@@ -329,11 +383,17 @@ export function TerminalPanel({
           >
             <Search size={16} />
           </button>
-          <button onClick={() => { setSelectedStepKey(null); onClearLogs?.() }} title="清空" type="button"><Trash2 size={16} /></button>
+          <button disabled={!onRefresh || isRunActive} onClick={onRefresh} title="刷新运行记录" type="button"><RefreshCw size={16} /></button>
           <button disabled={!selectedStep} onClick={() => void copyDetail()} title="复制当前详情" type="button"><ClipboardCopy size={16} /></button>
           <button disabled={!activeRun} onClick={exportRun} title="导出本次运行 JSON" type="button"><Upload size={16} /></button>
-          <button title="更多" type="button"><MoreHorizontal size={16} /></button>
-          <button title="收起" type="button"><ChevronDown size={16} /></button>
+          <button
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed((current) => !current)}
+            title={collapsed ? '展开' : '收起'}
+            type="button"
+          >
+            {collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
         </div>
         {showContentSearch && (
           <div className="contentSearchFloat">
@@ -413,14 +473,15 @@ export function TerminalPanel({
                 </div>
               )}
               {activeSteps.length ? activeSteps
-                .filter((step) => !logSearch || step.title.toLowerCase().includes(logSearch.toLowerCase()))
-                .map((step, index) => {
+                .map((step, index) => ({ step, index }))
+                .filter(({ step }) => !logSearch || step.title.toLowerCase().includes(logSearch.toLowerCase()))
+                .map(({ step, index }) => {
                 const key = stepKey(step, index)
                 return (
                   <button className={key === selectedStepKey ? 'runStepRow active' : 'runStepRow'} key={`${activeRun?.id}-${key}`} onClick={() => setSelectedStepKey(key)} type="button">
-                    <span className={`logIcon type-${step.type}`}>{index + 1}</span>
+                    <span className={`logIcon type-${step.type} status-${step.status}`}>{index + 1}</span>
                     <strong>{step.title}</strong>
-                    <small>{statusLabels[step.status] || step.status}</small>
+                    <small className={`status-${step.status}`}>{statusLabels[step.status] || step.status}</small>
                     <em>{formatDuration(step.durationMs)}</em>
                   </button>
                 )

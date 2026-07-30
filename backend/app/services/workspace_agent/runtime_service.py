@@ -7,13 +7,135 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.abort import AbortSignal
-from app.core.agent.runtime import AgentRuntime
+from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.runtime import AgentRuntime, _collect_citations_from_tool_calls
+from app.core.agent.subagent import run_subagent
 from app.libs.logging import get_logger
-from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeRunResponse
+from app.schemas.agent_runtime import (
+    AgentRuntimeMessage,
+    AgentRuntimeRunRequest,
+    AgentRuntimeRunResponse,
+    AgentRuntimeToolCall,
+)
+from app.services.workspace_agent.route_models import WorkspaceAgentRouteDecision
+from app.services.workspace_agent.routing_service import route_workspace_agent_request
 from app.services.workspace_agent.step_budget import resolve_workspace_agent_max_steps
 from app.services.workspace_agent.tool_policy import build_workspace_agent_tool_configs
 
 logger = get_logger("service.workspace_agent.runtime")
+
+
+async def _emit_route_progress(progress_callback, event: dict[str, Any]) -> None:
+    if progress_callback is None:
+        return
+    result = progress_callback(event)
+    if result is not None:
+        await result
+
+
+def _nested_runtime_tool_calls(tool_calls: list[dict[str, Any]]) -> list[AgentRuntimeToolCall]:
+    return [
+        AgentRuntimeToolCall(
+            name=str(item.get("name") or ""),
+            arguments=dict(item.get("arguments") or {}),
+            result=dict(item.get("result") or {}),
+        )
+        for item in tool_calls
+        if item.get("name")
+    ]
+
+
+async def _run_specialist_fast_path(
+    *,
+    decision: WorkspaceAgentRouteDecision,
+    task: str,
+    workspace_id: str | None,
+    model_config: Any | None,
+    session: AsyncSession | None,
+    progress_callback,
+    abort_signal: AbortSignal | None,
+) -> tuple[AgentRuntimeRunResponse | None, dict[str, Any]]:
+    target = decision.target_agent
+    definition = create_default_subagent_registry().get(target or "")
+    if definition is None:
+        return None, {"escalationReason": "specialist_not_found"}
+
+    full_registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
+    child_registry = full_registry.filtered(set(definition.tools))
+    model_name = model_config.model if model_config else "mock-agent"
+    sub_result = await run_subagent(
+        definition,
+        task,
+        tool_registry=child_registry,
+        model_name=model_name,
+        model_config=model_config,
+        workspace_id=workspace_id,
+        session=session,
+        progress_callback=progress_callback,
+        abort_signal=abort_signal,
+        approval_mode="risk_only",
+    )
+    nested_calls = _nested_runtime_tool_calls(sub_result.tool_calls)
+    citations = _collect_citations_from_tool_calls(nested_calls)
+    needs_review = (
+        target in {"knowledge", "research"}
+        or not sub_result.ok
+        or sub_result.needs_continuation
+        or sub_result.approval_required
+        or not sub_result.content.strip()
+        or not citations
+    )
+    route_meta = {
+        "executionMode": decision.execution_mode,
+        "targetAgent": target,
+        "reason": decision.reason,
+        "confidence": decision.confidence,
+        "fastPath": True,
+        "needsSupervisorReview": needs_review,
+    }
+    top_level_call = AgentRuntimeToolCall(
+        name=target or "specialist",
+        arguments={"task": task},
+        result={
+            "ok": sub_result.ok,
+            "summary": sub_result.content,
+            "needsContinuation": sub_result.needs_continuation,
+            "executionReport": sub_result.execution_report,
+            "data": {"toolCalls": sub_result.tool_calls},
+            "errors": sub_result.errors,
+        },
+    )
+    if needs_review:
+        return None, {
+            **route_meta,
+            "specialistContent": sub_result.content,
+            "specialistToolCall": top_level_call,
+            "specialistCitations": citations,
+            "specialistTokens": sub_result.tokens,
+            "escalationReason": (
+                "approval_required"
+                if sub_result.approval_required
+                else (
+                    "specialist_requires_supervisor_review"
+                    if target in {"knowledge", "research"}
+                    else "specialist_result_incomplete"
+                )
+            ),
+        }
+    return (
+        AgentRuntimeRunResponse(
+            content=sub_result.content,
+            status="succeeded",
+            model=model_name,
+            tokens=sub_result.tokens,
+            toolCalls=[top_level_call],
+            citations=citations,
+            structured={"routeDecision": route_meta},
+            errors=[],
+        ),
+        route_meta,
+    )
 
 
 async def run_workspace_agent_runtime(
@@ -31,7 +153,57 @@ async def run_workspace_agent_runtime(
     approval_mode: str = "risk_only",
     approved_tool_call_keys: set[str] | None = None,
     approval_id: str | None = None,
+    routing_prompt: str | None = None,
+    has_attachments: bool = False,
+    has_resource_refs: bool = False,
 ) -> AgentRuntimeRunResponse:
+    decision = route_workspace_agent_request(
+        routing_prompt if routing_prompt is not None else user_message,
+        has_attachments=has_attachments,
+        has_resource_refs=has_resource_refs,
+        has_history=bool(history_messages),
+        approval_resume=bool(approval_id),
+    )
+    await _emit_route_progress(
+        progress_callback,
+        {
+            "type": "route_decided",
+            "executionMode": decision.execution_mode,
+            "targetAgent": decision.target_agent,
+            "reason": decision.reason,
+            "confidence": decision.confidence,
+        },
+    )
+    specialist_meta: dict[str, Any] = {}
+    if decision.execution_mode == "specialist":
+        fast_response, specialist_meta = await _run_specialist_fast_path(
+            decision=decision,
+            task=user_message,
+            workspace_id=workspace_id,
+            model_config=model_config,
+            session=session,
+            progress_callback=progress_callback,
+            abort_signal=abort_signal,
+        )
+        if fast_response is not None:
+            return fast_response
+        await _emit_route_progress(
+            progress_callback,
+            {
+                "type": "route_escalated",
+                "from": decision.target_agent,
+                "to": "supervisor",
+                "reason": specialist_meta.get("escalationReason"),
+            },
+        )
+        specialist_content = str(specialist_meta.get("specialistContent") or "").strip()
+        if specialist_content:
+            user_message = (
+                f"{user_message}\n\n"
+                f"[{decision.target_agent} 子智能体预执行结果]\n{specialist_content}\n\n"
+                "请审核该结果的证据完整性；若证据不足可再次委派，否则直接整合回答。"
+            )
+
     effective_max_steps = resolve_workspace_agent_max_steps(user_message, max_steps)
     if effective_max_steps != max_steps:
         logger.info(
@@ -53,7 +225,7 @@ async def run_workspace_agent_runtime(
         approvalMode=approval_mode,
         approvedToolCallKeys=approved_tool_call_keys or set(),
     )
-    return await AgentRuntime().run(
+    response = await AgentRuntime().run(
         runtime_request,
         model_config=model_config,
         session=session,
@@ -61,3 +233,31 @@ async def run_workspace_agent_runtime(
         abort_signal=abort_signal,
         approval_state_id=approval_id,
     )
+    route_meta = {
+        "executionMode": "supervisor",
+        "targetAgent": decision.target_agent,
+        "reason": decision.reason,
+        "confidence": decision.confidence,
+        "fastPath": False,
+        "escalatedFrom": decision.target_agent if specialist_meta else None,
+        "escalationReason": specialist_meta.get("escalationReason"),
+    }
+    response.structured = {**response.structured, "routeDecision": route_meta}
+    specialist_call = specialist_meta.get("specialistToolCall")
+    if isinstance(specialist_call, AgentRuntimeToolCall):
+        response.tool_calls = [specialist_call, *response.tool_calls]
+    specialist_citations = specialist_meta.get("specialistCitations") or []
+    if specialist_citations:
+        seen_urls = {citation.url for citation in response.citations if citation.url}
+        response.citations = [
+            *response.citations,
+            *[
+                citation
+                for citation in specialist_citations
+                if not citation.url or citation.url not in seen_urls
+            ],
+        ]
+    specialist_tokens = specialist_meta.get("specialistTokens") or {}
+    for key in ("prompt", "completion", "total"):
+        response.tokens[key] = int(response.tokens.get(key, 0)) + int(specialist_tokens.get(key, 0))
+    return response

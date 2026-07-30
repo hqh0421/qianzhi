@@ -110,7 +110,7 @@ export type WorkflowRun = {
     nodeId: string
     title: string
     type: WorkflowNodeType
-    status: 'succeeded' | 'failed' | 'skipped'
+    status: 'succeeded' | 'failed' | 'skipped' | 'running' | 'pending'
     output: string
     inputs?: Record<string, unknown>
     outputs?: Record<string, unknown>
@@ -120,6 +120,7 @@ export type WorkflowRun = {
     inputTokens?: number
     outputTokens?: number
     startedAt?: string
+    executionOrder?: number
   }>
   currentStep?: string | null
   progress?: {

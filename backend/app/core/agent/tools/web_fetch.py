@@ -93,26 +93,83 @@ def _drop_noisy_line(line: str) -> str:
     return line
 
 
-def _looks_like_javascript_shell(markup: str, text: str) -> bool:
-    """Detect SPAs where HTTP fetch only receives an application shell."""
-    if len(text.strip()) >= 300:
-        return False
+_LOADING_MARKER_RE = re.compile(
+    r"(?i)(?:数据|内容|列表|图表|页面|results?)?\s*(?:正在)?加载中(?:\.{0,3}|…)?"
+    r"|loading(?:\.{0,3}|…)?|please\s+wait"
+)
+_EMPTY_LABELED_VALUE_RE = re.compile(
+    r"(?m)(?:^|[\s|])[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9（）()/%·_\-]{0,20}"
+    r"\s*[:：]\s*(?:-{1,4}|[—–]+|暂无(?:数据)?|N/?A|null)"
+    r"(?=\s|$|[|,，;；)])",
+    flags=re.IGNORECASE,
+)
+_ISOLATED_PLACEHOLDER_RE = re.compile(r"(?<![\w])(?:-{1,4}|[—–]+)(?![\w])")
+_DYNAMIC_MARKER_RE = re.compile(
+    r"(?i)__NEXT_DATA__|__NUXT__|webpack|vite|react|vue|data-v-[\w-]+|ng-app"
+    r"|XMLHttpRequest|axios|fetch\s*\(|skeleton|data-loading"
+)
+
+
+def _analyze_static_content(markup: str, text: str) -> dict[str, Any]:
+    """Return domain-neutral signals that static HTML is only a data-loading shell."""
+    stripped_text = text.strip()
     script_count = len(re.findall(r"<script\b", markup, flags=re.IGNORECASE))
     root_container = bool(
         re.search(r"<(?:div|main)[^>]+(?:id|data-[\w-]+)=['\"](?:app|root|__next)['\"]", markup, flags=re.IGNORECASE)
     )
-    framework_marker = bool(
-        re.search(r"__NEXT_DATA__|__NUXT__|webpack|vite|react|vue", markup, flags=re.IGNORECASE)
+    dynamic_marker_count = len(_DYNAMIC_MARKER_RE.findall(markup))
+    loading_marker_count = len(_LOADING_MARKER_RE.findall(stripped_text))
+    empty_labeled_value_count = len(_EMPTY_LABELED_VALUE_RE.findall(stripped_text))
+    isolated_placeholder_count = len(_ISOLATED_PLACEHOLDER_RE.findall(stripped_text))
+
+    short_application_shell = (
+        len(stripped_text) < 300
+        and script_count >= 2
+        and (root_container or dynamic_marker_count > 0)
     )
-    return script_count >= 2 and (root_container or framework_marker)
+    incomplete_data_signals = (
+        loading_marker_count >= 2
+        or empty_labeled_value_count >= 4
+        or isolated_placeholder_count >= 12
+    )
+    dynamic_data_shell = (
+        incomplete_data_signals
+        and script_count >= 2
+        and (root_container or dynamic_marker_count > 0 or script_count >= 5)
+    )
+    return {
+        "scriptCount": script_count,
+        "rootContainer": root_container,
+        "dynamicMarkerCount": dynamic_marker_count,
+        "loadingMarkerCount": loading_marker_count,
+        "emptyLabeledValueCount": empty_labeled_value_count,
+        "isolatedPlaceholderCount": isolated_placeholder_count,
+        "shortApplicationShell": short_application_shell,
+        "dynamicDataShell": dynamic_data_shell,
+        "contentCompleteness": "low" if short_application_shell or dynamic_data_shell else "unknown",
+        "requiresBrowser": short_application_shell or dynamic_data_shell,
+    }
 
 
-def _score_fetch_quality(text: str, title: str, *, javascript_shell: bool = False) -> dict[str, Any]:
+def _looks_like_javascript_shell(markup: str, text: str) -> bool:
+    """Detect short SPAs and longer templates whose actual data is still missing."""
+    return bool(_analyze_static_content(markup, text)["requiresBrowser"])
+
+
+def _score_fetch_quality(
+    text: str,
+    title: str,
+    *,
+    javascript_shell: bool = False,
+    content_signals: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     cjk_count = len(re.findall(r"[\u4e00-\u9fff]", text))
     ascii_word_count = len(re.findall(r"[A-Za-z]{3,}", text))
     text_chars = len(text)
     long_token_count = len(re.findall(r"\S{300,}", text))
-    if text_chars >= 1000 and long_token_count == 0:
+    if javascript_shell:
+        level = "low"
+    elif text_chars >= 1000 and long_token_count == 0:
         level = "high"
     elif text_chars >= 300 and long_token_count <= 1:
         level = "medium"
@@ -127,6 +184,12 @@ def _score_fetch_quality(text: str, title: str, *, javascript_shell: bool = Fals
         reasons.append("missing_title")
     if javascript_shell:
         reasons.append("javascript_rendering_required")
+        if content_signals and content_signals.get("dynamicDataShell"):
+            reasons.append("dynamic_content_incomplete")
+        if content_signals and content_signals.get("loadingMarkerCount", 0):
+            reasons.append("loading_placeholders")
+        if content_signals and content_signals.get("emptyLabeledValueCount", 0):
+            reasons.append("empty_labeled_values")
     return {
         "level": level,
         "textChars": text_chars,
@@ -135,6 +198,12 @@ def _score_fetch_quality(text: str, title: str, *, javascript_shell: bool = Fals
         "longTokenCount": long_token_count,
         "reasons": reasons,
         "requiresBrowser": javascript_shell,
+        "contentCompleteness": (
+            content_signals.get("contentCompleteness", "unknown")
+            if content_signals
+            else ("low" if javascript_shell else "unknown")
+        ),
+        "signals": content_signals or {},
     }
 
 
@@ -224,14 +293,21 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
 
         raw_text, encoding = _decode_response_text(response)
         title, text = _clean_html_text(raw_text)
-        javascript_shell = _looks_like_javascript_shell(raw_text, text)
-        quality = _score_fetch_quality(text, title, javascript_shell=javascript_shell)
+        content_signals = _analyze_static_content(raw_text, text)
+        javascript_shell = bool(content_signals["requiresBrowser"])
+        quality = _score_fetch_quality(
+            text,
+            title,
+            javascript_shell=javascript_shell,
+            content_signals=content_signals,
+        )
         if javascript_shell:
             return AgentToolExecutionResult(
-                ok=False,
+                ok=True,
                 summary=(
-                    f"网页 {title or final_url} 依赖 JavaScript 渲染，静态抓取仅得到 {len(text)} 字符；"
-                    "请先用 browser_network_discover 获取渲染正文和候选公开数据接口。"
+                    f"已读取网页 {title or final_url} 的静态内容，但检测到动态加载或空值占位信号；"
+                    "这些信号仅表示静态提取可能不完整，请结合任务判断是否使用 "
+                    "browser_network_discover 获取渲染正文和候选公开数据接口。"
                 ),
                 data={
                     "url": url,
@@ -245,7 +321,7 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                     "rawTextChars": len(text),
                     "requiresBrowser": True,
                 },
-                errors=["Static fetch received a JavaScript application shell."],
+                errors=None,
             )
         truncated = len(text) > max_chars
         clipped = text[:max_chars]

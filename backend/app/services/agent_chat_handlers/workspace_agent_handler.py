@@ -173,7 +173,13 @@ async def handle_workspace_agent_chat(
         approval_mode=request.approval_mode,
         approved_tool_call_keys=request.approved_tool_call_keys,
         approval_id=request.approval_id,
+        routing_prompt=request.prompt,
+        has_attachments=bool(request.attachments),
+        has_resource_refs=bool(request.resource_refs),
     )
+    route_decision = dict(runtime_response.structured.get("routeDecision") or {})
+    if route_decision:
+        context_meta = {**context_meta, "routeDecision": route_decision}
     response_text = runtime_response.content or build_workspace_agent_mock_response(
         request.prompt,
         branch.workspace_id,

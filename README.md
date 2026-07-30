@@ -23,8 +23,8 @@ cd qianzhi
 开发模式下，基础设施（数据库/Redis/MinIO/沙箱）跑在容器里，前后端跑在宿主机上，支持热加载。
 
 ```bash
-# 启动基础设施
-docker compose -f docker/docker-compose.yaml up -d db redis minio qianzhi-sandbox
+# 启动基础设施（包括宿主机后端需要的 Skill Runner）
+docker compose -f docker/docker-compose.yaml up -d db redis minio qianzhi-sandbox qianzhi-skill-runner
 
 # 启动后端（新终端）
 cd backend

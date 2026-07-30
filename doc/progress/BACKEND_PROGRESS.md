@@ -134,7 +134,8 @@
 - Agent 采用**主从多智能体架构**：主智能体只做意图识别和委派，workflow 子智能体独立完成工作流编辑。
 - workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search）。工作流名称和 description 已改为保存链路自动维护，不再通过 Agent 调用重命名工具实现。
 - 新对话标题已内化为固定生命周期：workspace_agent、file_agent、knowledge_agent 和 workflow_copilot 在首轮 assistant 回复落库后自动生成会话 title；仅覆盖默认占位标题，用户自定义标题不被改写。
-- 当前共享默认超级智能体 profile 的 upfront 工具为 5 个：`workflow`、`knowledge`、`web_search`、`search_tools`、`load_tool_detail`。
+- 当前共享默认超级智能体 profile 以 `workflow`、`knowledge`、`research` 专业子智能体入口和必要编排工具为主；
+  开放网络检索工具不再直接暴露给主智能体。
 - **动态工具体系**：`core/agent/dynamic_tools/` 模块已实现，支持 HTTP/MCP/Skill 三类动态工具的注册、Schema 构建和执行。
 - **文件工具**：14 个 Agent 文件工具（read/get_content/write/append/fetch/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch）已实现，对齐 Sim Copilot 服务端文件操作。
 - **联网搜索工具**：`web_search.py` 基于 SearXNG 聚合多搜索引擎。
@@ -312,13 +313,24 @@
 - **公开 JSON 接口复现**：新增 `web_api_fetch`，用于复现动态页面发现的公开 GET/POST JSON 接口，并限制请求头、凭据字段、SSRF、重定向、超时与响应大小。
 - **Search 节点增强**：工作流 `search` 节点后端已复用 `web_search + web_fetch` 工具链；节点输出保留 `results`，新增 `fetchedPages` 与 `quality`，并支持 `fetchPages`、`fetchMaxResults`、`fetchMaxChars` 控制正文读取。
 - **工具 trace 增强**：`AgentRuntime` 在 `tool_completed` progress 事件里透出 `trace.quality` 与 `trace.budget`；主页面 SSE 会把质量分和剩余工具预算写入 activity detail。
-- **搜索/读取预算可观测**：`web_search` 与 `web_fetch` 单轮预算均为 3 次成功调用，现在前端/日志可看到 `maxCalls`、`successfulCalls`、`remainingCalls`、`cacheHit`、`limitReached`。
+- **搜索/读取预算可观测**：`web_search` 的检索轮数由 Agent 按证据需要自主决定，平台仅保留单轮 15 次安全硬上限；`web_fetch` 单轮预算仍为 3 次成功调用。前端/日志可看到 `maxCalls`、`successfulCalls`、`remainingCalls`、`cacheHit`、`limitReached`。
 
 #### 主页面智能体运行链路
 
 - 主页面新对话入口走 `surface=workspace_agent`，统一进入 `/api/v1/agents/chat/stream`。
 - `workspace_agent` 已通过 `services/workspace_agent/runtime_service.py` 接入 `AgentRuntime`，不再是单轮普通文本 completion。
-- `workspace_agent` 当前默认可见 upfront 工具为 6 个：`workflow`、`knowledge`、`web_search`、`web_fetch`、`search_tools`、`load_tool_detail`。
+- **前置智能路由层（2026-07-30）**：新增 `services/workspace_agent/routing_service.py`。
+  首版采用保守的 code-first 判断：高置信、单领域、只读的 `research` / `knowledge` 请求
+  直接执行对应子智能体，避免简单任务额外经过超级智能体；写操作、工作流、跨领域、
+  多轮会话、附件/资源上下文、审批恢复和低置信请求统一进入超级智能体。
+- **子智能体升级兜底**：直达结果只有在执行成功、无需续传/审批、回答非空且能抽取引用时
+  才直接返回；否则发出 `route_escalated` 事件并把预执行内容交给超级智能体审核。
+  预执行 tool call、citations 和 tokens 会并入最终响应，避免审计与成本数据丢失。
+- **路由可观测性**：响应 `structured.routeDecision` 和会话消息 metadata 会记录
+  `executionMode`、`targetAgent`、`reason`、`confidence`、是否 fast path 及升级原因；
+  流式链路会发出 `route_decided` / `route_escalated` progress 事件。
+- `workspace_agent` 的联网任务统一委派 `research`；`web_search`、`web_fetch`、站内搜索、
+  公开 API 复现和浏览器提取工具只在子智能体内部执行。
 - workflow 编辑画布右侧助手仍走 `workflow_copilot` branch；主页面新对话与工作流 Copilot 尚未完全合并为同一个产品入口，但底层正在收敛到同一套 `AgentRuntime` 与工具/子智能体体系。
 
 #### ReAct 与动态步数预算
@@ -334,9 +346,9 @@
 #### 工具循环收敛保护
 
 - 修复了主页面行情查询中出现的 `Agent executed tools: web_search...` fallback 问题：当最后一轮仍是工具调用且没有错误时，runtime 会追加一次无工具最终综合回答。
-- `AgentRuntime` 为 `web_search` 增加单轮运行预算：每次 agent run 最多执行 3 次成功搜索。
+- `AgentRuntime` 为 `web_search` 保留单轮 15 次安全硬上限，实际搜索轮数由 Agent 根据任务复杂度、来源覆盖和证据充分性决定。
 - 同一轮内重复 `web_search` 参数会复用缓存结果，避免模型用同义查询反复消耗工具步数。
-- ReAct prompt 增加搜索收敛约束：搜索类任务通常 2-3 次检索后，对 1-3 个高质量 URL 调用 `web_fetch` 读取正文，再停止搜索并综合回答。
+- ReAct prompt 不再预设 2-3 次检索即收敛；证据充分时立即停止，证据不足、来源冲突或需要广泛比较时继续检索，并对关键高质量 URL 调用 `web_fetch` 读取正文。
 
 ### 日志验证结论
 
@@ -344,7 +356,7 @@
 - `context_compression` 显示该会话 turns=0/1/2/3，未达到 15 轮压缩阈值，因此当前是直接历史消息进入模型。
 - 15:57 的科大讯飞股价查询在旧逻辑下 5 次 `web_search` 后耗尽步数，返回了 `Agent executed tools...`。
 - 16:16 与 16:20 的 A 股问题已触发动态预算：`requested=5 effective=10`，实际 3 次 `web_search` 后正常总结返回。
-- 股票/大盘/板块查询没有调用 `workflow` 或 `knowledge` 子智能体，这是符合预期的直接联网查询路径。
+- 股票/大盘/板块等联网查询应委派 `research`，由主智能体审核其来源、时效和证据完整性后整合输出。
 
 ### 当前不足
 
@@ -354,6 +366,9 @@
 - 工具预算目前只对 `web_search` / `web_fetch` 做了最小保护，还没有统一的 per-tool / per-agent / per-run 成本预算体系。
 - agent trace 已开始透出质量/预算元数据，但独立 trace tree 尚未生产化，前端还不能完整展示主智能体、子智能体、工具、Observation、最终综合的树状轨迹。
 - `workspace_agent` 与 `workflow_copilot` 仍是两个 surface；底层 runtime 收敛中，但产品入口和 branch 责任边界还需要继续统一。
+- 当前确定性保守路由是正式架构基线；对无法高置信识别的普通问题进入超级智能体属于
+  预期行为。待补的是固定评测、误直达监控、快速路径升级率和历史成功率统计，而不是
+  默认引入额外路由模型。
 
 ### 下一步建议
 
@@ -411,7 +426,9 @@
 
 - **AgentRuntime 接入**：`services/workspace_agent/runtime_service.py`，workspace_agent 已接入 AgentRuntime（文档之前标注为"未接入"，现已更新）
 - **System Prompt**：`services/workspace_agent/payload.py`，超级智能体角色定义和核心规则
-- **工具白名单**：`services/workspace_agent/tool_policy.py`，当前允许 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail`
+- **工具白名单**：`services/workspace_agent/tool_policy.py`，主智能体保留专业子智能体入口、
+  文件/数据表/Skill 和发现类编排能力；`web_search` / `web_fetch` / 动态网页工具只属于
+  `research` 子智能体。
 - **共享超级智能体 Profile**：`services/agent_profiles/super_agent_profile.py`，`workspace_agent` 与工作流 `agent` 节点开始共享默认工具白名单和系统提示词骨架
 - **子智能体渐进注入收敛**：`core/agent/subagent_tooling.py`，统一子智能体的 `search_tools` / `load_tool_detail` schema、摘要搜索与详情加载逻辑
 

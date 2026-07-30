@@ -30,6 +30,7 @@
 
 | 文档 | 说明 |
 | :--- | :--- |
+| [`doc/prd/PRODUCT_DIRECTION.md`](prd/PRODUCT_DIRECTION.md) | 跨版本产品总纲 — 超级智能体定位与固定执行架构 |
 | [`doc/prd/v1/README.md`](prd/v1/README.md) | 千智 V1 产品规划总览 — 定位、模块、版本边界与里程碑 |
 | [`doc/prd/v2/README.md`](prd/v2/README.md) | 千智 V2 产品规划总览 — 生产稳定性、企业治理与交付边界 |
 | [`doc/prd/v1.md`](prd/v1.md) | V1 产品文档兼容入口 |

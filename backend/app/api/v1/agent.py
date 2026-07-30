@@ -372,7 +372,8 @@ async def run_agent_chat(
 ):
     body = body.model_copy(update={"workspace_id": current_workspace_id()})
     logger.info(
-        "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d idempotencyKey=%s",
+        "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s "
+        "attachments=%d resources=%d idempotencyKey=%s",
         body.surface,
         body.workflow_id or "-",
         body.workspace_id or "-",
@@ -424,7 +425,8 @@ async def run_agent_chat_stream(
 
     async def event_stream():
         logger.info(
-            "POST /agents/chat/stream surface=%s workflow=%s workspace=%s conversation=%s attachments=%d resources=%d idempotencyKey=%s",
+            "POST /agents/chat/stream surface=%s workflow=%s workspace=%s conversation=%s "
+            "attachments=%d resources=%d idempotencyKey=%s",
             body.surface,
             body.workflow_id or "-",
             body.workspace_id or "-",
@@ -490,7 +492,45 @@ async def run_agent_chat_stream(
                     continue
 
                 event_type = event.get("type")
-                if event_type == "model_step_started":
+                if event_type == "route_decided":
+                    execution_mode = str(event.get("executionMode") or "supervisor")
+                    target_agent = str(event.get("targetAgent") or "")
+                    route_detail = (
+                        f"高置信只读任务，直接交给 {target_agent} 子智能体"
+                        if execution_mode == "specialist" and target_agent
+                        else "由超级智能体继续规划和审核"
+                    )
+                    yield _sse_data(
+                        {
+                            "type": "route:decided",
+                            "data": {
+                                "executionMode": execution_mode,
+                                "targetAgent": target_agent or None,
+                                "reason": event.get("reason"),
+                                "confidence": event.get("confidence"),
+                            },
+                        }
+                    )
+                    yield _activity("完成任务路由", route_detail, kind="analysis", step_id="analyzing")
+                elif event_type == "route_escalated":
+                    source_agent = str(event.get("from") or "专业")
+                    yield _sse_data(
+                        {
+                            "type": "route:escalated",
+                            "data": {
+                                "from": event.get("from"),
+                                "to": event.get("to"),
+                                "reason": event.get("reason"),
+                            },
+                        }
+                    )
+                    yield _activity(
+                        "升级到超级智能体",
+                        f"{source_agent} 子智能体结果需要进一步审核",
+                        kind="analysis",
+                        step_id="analyzing",
+                    )
+                elif event_type == "model_step_started":
                     planning_started = True
                     yield _sse_data(
                         {
@@ -512,7 +552,11 @@ async def run_agent_chat_stream(
                             },
                         }
                     )
-                    yield _activity(f"第 {event.get('step', 1)} 轮分析", "模型正在理解问题并规划执行路径", step_id="analyzing")
+                    yield _activity(
+                        f"第 {event.get('step', 1)} 轮分析",
+                        "模型正在理解问题并规划执行路径",
+                        step_id="analyzing",
+                    )
                 elif event_type == "model_step_completed":
                     tool_calls = event.get("toolCalls") or []
                     detail = "模型已完成本轮分析"
@@ -534,7 +578,12 @@ async def run_agent_chat_stream(
                 elif event_type == "tool_started":
                     tool_name = str(event.get("tool") or "")
                     if planning_started:
-                        yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})
+                        yield _sse_data(
+                            {
+                                "type": "step:completed",
+                                "data": {"stepId": "analyzing", "status": "completed"},
+                            }
+                        )
                     if not executing_started:
                         executing_started = True
                         yield _sse_data(
@@ -624,7 +673,12 @@ async def run_agent_chat_stream(
                     yield _activity("等待审批", detail, kind="info", step_id="executing")
                 elif event_type == "subagent_started":
                     if planning_started:
-                        yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})
+                        yield _sse_data(
+                            {
+                                "type": "step:completed",
+                                "data": {"stepId": "analyzing", "status": "completed"},
+                            }
+                        )
                     if not executing_started:
                         executing_started = True
                         yield _sse_data(
@@ -647,7 +701,12 @@ async def run_agent_chat_stream(
                             },
                         }
                     )
-                    yield _activity(f"启动 {event.get('name')} 子智能体", str(event.get("task") or ""), kind="subagent", step_id="executing")
+                    yield _activity(
+                        f"启动 {event.get('name')} 子智能体",
+                        str(event.get("task") or ""),
+                        kind="subagent",
+                        step_id="executing",
+                    )
                 elif event_type == "subagent_model_step":
                     yield _sse_data(
                         {
@@ -678,7 +737,12 @@ async def run_agent_chat_stream(
                             },
                         }
                     )
-                    yield _activity(f"{event.get('name')} 调用 {event.get('tool')}", "正在执行...", kind="tool", step_id="executing")
+                    yield _activity(
+                        f"{event.get('name')} 调用 {event.get('tool')}",
+                        "正在执行...",
+                        kind="tool",
+                        step_id="executing",
+                    )
                 elif event_type == "subagent_tool_completed":
                     ok = bool(event.get("ok"))
                     if not ok:

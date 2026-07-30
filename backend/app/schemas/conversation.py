@@ -15,6 +15,10 @@ class ConversationCreateRequest(BaseSchema):
     user_id: str | None = None
 
 
+class ConversationRenameRequest(BaseSchema):
+    title: str = Field(..., min_length=1, max_length=200)
+
+
 class ConversationMessageCreateRequest(BaseSchema):
     role: str = Field(..., pattern="^(user|assistant|system|tool)$")
     content: str = Field(default="")

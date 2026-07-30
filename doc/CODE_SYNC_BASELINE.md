@@ -1,6 +1,6 @@
 # 千智代码事实基线
 
-校准日期：2026-07-27
+校准日期：2026-07-30
 事实源：当前工作区 `backend/app/`、`backend/migrations/`、`apps/web/` 与自动化测试  
 用途：统一产品、技术、架构和进度文档中的当前实现口径
 
@@ -103,11 +103,20 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 
 - 统一入口使用 `AgentRuntime` 多步工具调用循环。
 - surface 包含 `workspace_agent`、`workflow_copilot`、`file_agent`、`knowledge_agent`。
-- workflow 和 knowledge 子智能体已实现；主控负责最终综合。
+- `workspace_agent` 前置确定性保守路由：首轮、高置信、单领域、只读的 research /
+  knowledge 请求可直达对应子智能体；多轮、写操作、工作流、跨领域、附件/资源上下文、
+  审批恢复和低置信请求进入超级智能体。
+- workflow、knowledge 和 research 子智能体已实现；开放网络工具只属于 research，
+  主智能体不能直接调用 `web_search`、`web_fetch`、站内搜索、公开 API 复现或浏览器提取。
+- 快速路径只有在执行成功、内容非空、无需续传/审批且存在可抽取引用时直接返回；
+  否则升级超级智能体，预执行调用、引用和 token 消耗合并到最终响应。
+- 路由决策通过 `structured.routeDecision`、消息 metadata 和
+  `route:decided` / `route:escalated` SSE 事件保留。
 - Agent 与工具失败可降级为 Observation；模型或传输致命错误才终止整轮。
 - 会话和消息持久化到 PostgreSQL，支持会话并发锁、自动标题、基础幂等和上下文压缩。
 - 新空对话采用懒创建，没有用户消息时不持久化空会话。
-- 独立 Agent Definition ORM、完整 trace tree、统一工具预算策略和路由置信度尚未生产化。
+- 独立 Agent Definition ORM、完整 trace tree、统一工具预算策略和可学习路由尚未生产化；
+  当前使用确定性置信规则作为固定基线。
 
 ## 6. 文件与附件事实
 

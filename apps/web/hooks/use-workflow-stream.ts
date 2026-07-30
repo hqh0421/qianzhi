@@ -13,9 +13,16 @@
 import { useCallback, useRef } from 'react'
 import { csrfHeaders } from '@/lib/api'
 import { directStreamApiUrl } from '@/lib/api-config'
+import type { WorkflowRun } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
 
 type BlockRunStatus = 'success' | 'error'
+
+interface ExecutionStartedData {
+  executionId: string
+  workflowId: string
+  startTime?: string
+}
 
 interface BlockStartedData {
   executionId: string
@@ -48,11 +55,16 @@ interface BlockErrorData {
 interface ExecutionCompletedData {
   executionId: string
   workflowId: string
+  workflowName?: string
+  status?: string
   success: boolean
   output: unknown
   duration: number
+  model?: string
   tokens?: number
   createdAt?: string
+  traceSpans?: WorkflowRun['traceSpans']
+  traceSummary?: WorkflowRun['traceSummary']
   steps?: Array<{
     nodeId: string
     title: string
@@ -67,6 +79,7 @@ interface ExecutionCompletedData {
     inputTokens?: number
     outputTokens?: number
     startedAt?: string
+    executionOrder?: number
   }>
 }
 
@@ -78,6 +91,7 @@ interface ExecutionErrorData {
 }
 
 interface WorkflowStreamCallbacks {
+  onExecutionStarted?: (data: ExecutionStartedData) => void
   onBlockStarted?: (data: BlockStartedData) => void
   onBlockCompleted?: (data: BlockCompletedData) => void
   onBlockError?: (data: BlockErrorData) => void
@@ -116,6 +130,9 @@ async function processSSEStream(
       try {
         const event = JSON.parse(data) as { type: string; data: unknown }
         switch (event.type) {
+          case 'execution:started':
+            await callbacks.onExecutionStarted?.(event.data as ExecutionStartedData)
+            break
           case 'block:started':
             await callbacks.onBlockStarted?.(event.data as BlockStartedData)
             break
@@ -154,12 +171,31 @@ export function useWorkflowStream() {
     store.setIsRunningWorkflow(!nodeId)
     store.setIsRunningNode(!!nodeId)
     store.setWorkflowError('')
-    store.setWorkflowRun(null)
     // 清除上次着色，准备实时着色
     store.clearRunPath()
 
     // 实时进度追踪 ID，用于 onBlockStarted 时初始化 workflowRun
     const liveExecutionId = `exec_${Date.now()}`
+    const pendingRun: WorkflowRun = {
+      id: liveExecutionId,
+      workflowId,
+      workflowName: store.workflow?.name || '',
+      status: 'pending',
+      input,
+      output: '',
+      steps: [],
+      currentStep: null,
+      progress: { total: 0, succeeded: 0, failed: 0, skipped: 0 },
+      model: '',
+      tokens: 0,
+      durationMs: 0,
+      createdAt: new Date().toISOString(),
+    }
+    useExecutionStore.setState((state) => ({
+      workflowRun: pendingRun,
+      selectedRunId: liveExecutionId,
+      workflowRuns: [pendingRun, ...state.workflowRuns.filter((run) => run.id !== liveExecutionId)],
+    }))
 
     try {
       const body: Record<string, unknown> = { workflowId, input }
@@ -189,6 +225,25 @@ export function useWorkflowStream() {
       const reader = response.body.getReader()
 
       await processSSEStream(reader, {
+        onExecutionStarted: (data) => {
+          const state = useExecutionStore.getState()
+          const currentRun = state.workflowRun || pendingRun
+          const startedRun: WorkflowRun = {
+            ...currentRun,
+            id: data.executionId,
+            workflowId: data.workflowId || workflowId,
+            status: 'running',
+            createdAt: data.startTime || currentRun.createdAt,
+          }
+          useExecutionStore.setState({
+            workflowRun: startedRun,
+            selectedRunId: startedRun.id,
+            workflowRuns: [
+              startedRun,
+              ...state.workflowRuns.filter((run) => run.id !== liveExecutionId && run.id !== startedRun.id),
+            ],
+          })
+        },
         onBlockStarted: (data) => {
           // 对齐 Sim：节点开始执行时着色为 running
           const state = useExecutionStore.getState()
@@ -210,11 +265,30 @@ export function useWorkflowStream() {
             inputTokens: 0,
             outputTokens: 0,
             startedAt: new Date().toISOString(),
+            executionOrder: data.executionOrder,
           }
           if (currentRun) {
+            const existingIndex = currentRun.steps.findIndex((step) => (
+              step.nodeId === data.blockId && step.executionOrder === data.executionOrder
+            ))
+            const nextSteps = existingIndex >= 0
+              ? currentRun.steps.map((step, index) => index === existingIndex ? runningStep : step)
+              : [...currentRun.steps, runningStep]
             useExecutionStore.setState({
               lastRunPath: newMap,
-              workflowRun: { ...currentRun, steps: [...currentRun.steps, runningStep] } as any,
+              workflowRun: {
+                ...currentRun,
+                id: data.executionId || currentRun.id,
+                status: 'running',
+                currentStep: data.blockId,
+                steps: nextSteps,
+                progress: {
+                  total: Math.max(currentRun.progress?.total || 0, data.executionOrder + 1),
+                  succeeded: currentRun.progress?.succeeded || 0,
+                  failed: currentRun.progress?.failed || 0,
+                  skipped: currentRun.progress?.skipped || 0,
+                },
+              } as WorkflowRun,
             })
           } else {
             useExecutionStore.setState({
@@ -225,11 +299,14 @@ export function useWorkflowStream() {
                 status: 'running',
                 input: input,
                 output: '',
+                workflowName: store.workflow?.name || '',
+                model: '',
                 tokens: 0,
                 durationMs: 0,
                 createdAt: new Date().toISOString(),
+                currentStep: data.blockId,
                 steps: [runningStep],
-              } as any,
+              } as WorkflowRun,
             })
           }
         },
@@ -242,13 +319,22 @@ export function useWorkflowStream() {
           const currentRun = state.workflowRun
           if (currentRun) {
             const updatedSteps = currentRun.steps.map((s) =>
-              s.nodeId === data.blockId
-                ? { ...s, status: 'succeeded', output: String(data.output || ''), durationMs: data.durationMs || 0 }
+              s.nodeId === data.blockId && s.executionOrder === data.executionOrder
+                ? { ...s, status: 'succeeded' as const, output: String(data.output || ''), durationMs: data.durationMs || 0 }
                 : s,
             )
             useExecutionStore.setState({
               lastRunPath: newMap,
-              workflowRun: { ...currentRun, steps: updatedSteps } as any,
+              workflowRun: {
+                ...currentRun,
+                steps: updatedSteps,
+                progress: {
+                  total: Math.max(currentRun.progress?.total || 0, updatedSteps.length),
+                  succeeded: updatedSteps.filter((step) => step.status === 'succeeded').length,
+                  failed: updatedSteps.filter((step) => step.status === 'failed').length,
+                  skipped: updatedSteps.filter((step) => step.status === 'skipped').length,
+                },
+              },
             })
           } else {
             useExecutionStore.setState({ lastRunPath: newMap })
@@ -263,13 +349,23 @@ export function useWorkflowStream() {
           const currentRun = state.workflowRun
           if (currentRun) {
             const updatedSteps = currentRun.steps.map((s) =>
-              s.nodeId === data.blockId
-                ? { ...s, status: 'failed', error: data.error || '', durationMs: data.durationMs || 0 }
+              s.nodeId === data.blockId && s.executionOrder === data.executionOrder
+                ? { ...s, status: 'failed' as const, error: data.error || '', durationMs: data.durationMs || 0 }
                 : s,
             )
             useExecutionStore.setState({
               lastRunPath: newMap,
-              workflowRun: { ...currentRun, steps: updatedSteps } as any,
+              workflowRun: {
+                ...currentRun,
+                currentStep: data.blockId,
+                steps: updatedSteps,
+                progress: {
+                  total: Math.max(currentRun.progress?.total || 0, updatedSteps.length),
+                  succeeded: updatedSteps.filter((step) => step.status === 'succeeded').length,
+                  failed: updatedSteps.filter((step) => step.status === 'failed').length,
+                  skipped: updatedSteps.filter((step) => step.status === 'skipped').length,
+                },
+              },
             })
           } else {
             useExecutionStore.setState({ lastRunPath: newMap })
@@ -279,35 +375,55 @@ export function useWorkflowStream() {
           const store = useExecutionStore.getState()
           store.setIsRunningWorkflow(false)
           store.setIsRunningNode(false)
-          // 用最终 steps 更新 workflowRun
-          if (data.steps) {
-            const run = {
-              id: data.executionId,
-              workflowId: data.workflowId,
-              status: data.success ? 'completed' : 'failed',
-              input: input,
-              output: typeof data.output === 'string' ? data.output : JSON.stringify(data.output || ''),
-              tokens: data.tokens || 0,
-              durationMs: data.duration,
-              createdAt: data.createdAt || new Date().toISOString(),
-              steps: data.steps.map((s) => ({
-                nodeId: s.nodeId,
-                title: s.title,
-                type: s.type,
-                status: s.status,
-                output: s.output,
-                durationMs: s.durationMs,
-                inputs: s.inputs || {},
-                outputs: s.outputs || {},
-                error: s.error || '',
-                tokens: s.tokens || 0,
-                inputTokens: s.inputTokens || 0,
-                outputTokens: s.outputTokens || 0,
-                startedAt: s.startedAt || '',
-              })),
-            }
-            store.setWorkflowRun(run as any)
+          const finalSteps = (data.steps || []).map((step, index) => ({
+            nodeId: step.nodeId,
+            title: step.title,
+            type: step.type as WorkflowRun['steps'][number]['type'],
+            status: step.status as WorkflowRun['steps'][number]['status'],
+            output: step.output,
+            durationMs: step.durationMs,
+            inputs: step.inputs || {},
+            outputs: step.outputs || {},
+            error: step.error || '',
+            tokens: step.tokens || 0,
+            inputTokens: step.inputTokens || 0,
+            outputTokens: step.outputTokens || 0,
+            startedAt: step.startedAt || '',
+            executionOrder: step.executionOrder ?? index,
+          }))
+          const run: WorkflowRun = {
+            id: data.executionId,
+            workflowId: data.workflowId,
+            workflowName: data.workflowName || store.workflow?.name || '',
+            status: data.success && data.status !== 'failed' ? 'succeeded' : 'failed',
+            input,
+            output: typeof data.output === 'string' ? data.output : JSON.stringify(data.output || ''),
+            model: data.model || '',
+            tokens: data.tokens || 0,
+            durationMs: data.duration,
+            createdAt: data.createdAt || new Date().toISOString(),
+            currentStep: null,
+            progress: {
+              total: finalSteps.length,
+              succeeded: finalSteps.filter((step) => step.status === 'succeeded').length,
+              failed: finalSteps.filter((step) => step.status === 'failed').length,
+              skipped: finalSteps.filter((step) => step.status === 'skipped').length,
+            },
+            steps: finalSteps,
+            traceSpans: data.traceSpans,
+            traceSummary: data.traceSummary,
           }
+          const blockPath = new Map<string, BlockRunStatus>()
+          finalSteps.forEach((step) => {
+            blockPath.set(step.nodeId, step.status === 'succeeded' ? 'success' : 'error')
+          })
+          useExecutionStore.setState((state) => ({
+            workflowRun: run,
+            selectedRunId: run.id,
+            workflowRuns: [run, ...state.workflowRuns.filter((item) => item.id !== run.id && item.id !== liveExecutionId)],
+            lastRunPath: blockPath,
+          }))
+          void useExecutionStore.getState().loadWorkflowRuns(workflowId)
           callbacks.onExecutionCompleted?.(data)
         },
         onExecutionError: (data) => {
@@ -315,6 +431,37 @@ export function useWorkflowStream() {
           store.setIsRunningWorkflow(false)
           store.setIsRunningNode(false)
           store.setWorkflowError(data.error)
+          useExecutionStore.setState((state) => {
+            const currentRun = state.workflowRun || pendingRun
+            const failedSteps = currentRun.steps.map((step) => (
+              step.status === 'running'
+                ? { ...step, status: 'failed' as const, error: step.error || data.error }
+                : step
+            ))
+            const failedRun: WorkflowRun = {
+              ...currentRun,
+              id: data.executionId || currentRun.id,
+              workflowId: data.workflowId || workflowId,
+              status: 'failed',
+              durationMs: data.duration,
+              currentStep: null,
+              steps: failedSteps,
+              progress: {
+                total: failedSteps.length,
+                succeeded: failedSteps.filter((step) => step.status === 'succeeded').length,
+                failed: failedSteps.filter((step) => step.status === 'failed').length,
+                skipped: failedSteps.filter((step) => step.status === 'skipped').length,
+              },
+            }
+            return {
+              workflowRun: failedRun,
+              selectedRunId: failedRun.id,
+              workflowRuns: [
+                failedRun,
+                ...state.workflowRuns.filter((item) => item.id !== failedRun.id && item.id !== liveExecutionId),
+              ],
+            }
+          })
           callbacks.onExecutionError?.(data)
         },
       })
@@ -323,7 +470,23 @@ export function useWorkflowStream() {
       const store = useExecutionStore.getState()
       store.setIsRunningWorkflow(false)
       store.setIsRunningNode(false)
-      store.setWorkflowError(error instanceof Error ? error.message : 'SSE 流式执行失败')
+      const message = error instanceof Error ? error.message : 'SSE 流式执行失败'
+      store.setWorkflowError(message)
+      useExecutionStore.setState((state) => {
+        const currentRun = state.workflowRun || pendingRun
+        const failedRun: WorkflowRun = {
+          ...currentRun,
+          status: 'failed',
+          currentStep: null,
+          steps: currentRun.steps.map((step) => (
+            step.status === 'running' ? { ...step, status: 'failed' as const, error: step.error || message } : step
+          )),
+        }
+        return {
+          workflowRun: failedRun,
+          workflowRuns: [failedRun, ...state.workflowRuns.filter((item) => item.id !== failedRun.id)],
+        }
+      })
     }
   }, [])
 

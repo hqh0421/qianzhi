@@ -127,6 +127,7 @@ async def _execute_with_streaming(
                 "nodeId": node_id, "title": node_title, "type": node["type"],
                 "status": "skipped", "output": "未命中当前执行路径，节点已跳过。",
                 "inputs": {}, "outputs": {}, "error": "", "durationMs": 0,
+                "executionOrder": i,
             })
             continue
 
@@ -263,6 +264,7 @@ async def _execute_with_streaming(
                 "inputTokens": workflow_service._coerce_int(step_outputs_structured.get("inputTokens")) if isinstance(step_outputs_structured, dict) else 0,
                 "outputTokens": workflow_service._coerce_int(step_outputs_structured.get("outputTokens")) if isinstance(step_outputs_structured, dict) else 0,
                 "startedAt": step_started_at_iso,
+                "executionOrder": i,
                 "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
             })
             await event_queue.put(_sse_event("block:error", {
@@ -288,6 +290,7 @@ async def _execute_with_streaming(
             "inputTokens": workflow_service._coerce_int(step_outputs_structured.get("inputTokens")) if isinstance(step_outputs_structured, dict) else 0,
             "outputTokens": workflow_service._coerce_int(step_outputs_structured.get("outputTokens")) if isinstance(step_outputs_structured, dict) else 0,
             "startedAt": step_started_at_iso,
+            "executionOrder": i,
             "selectedHandles": sorted(result["selectedHandles"]) if result.get("selectedHandles") else [],
         })
         logger.info(
@@ -396,8 +399,11 @@ async def _stream_workflow_events(
             duration_ms = int((time.time() - start_time) * 1000)
             await event_queue.put(_sse_event("execution:completed", {
                 "executionId": execution_id, "workflowId": request.workflow_id,
+                "workflowName": result.get("workflowName", ""),
+                "status": result.get("status", "succeeded"),
                 "success": result.get("status") in {"succeeded", "completed"},
                 "output": result.get("output"), "duration": duration_ms,
+                "model": result.get("model", ""),
                 "tokens": result.get("tokens", 0),
                 "createdAt": result.get("createdAt", ""),
                 "steps": result.get("steps", []),

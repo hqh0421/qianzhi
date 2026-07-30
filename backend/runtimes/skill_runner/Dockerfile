@@ -1,5 +1,6 @@
 # 独立运行时镜像，不与主 API 镜像合并。
-FROM python:3.12-slim
+# 固定 Debian 发行版，避免 python:3.12-slim 漂移后系统包名称变化导致生产构建失败。
+FROM python:3.12-slim-bookworm
 
 WORKDIR /app
 

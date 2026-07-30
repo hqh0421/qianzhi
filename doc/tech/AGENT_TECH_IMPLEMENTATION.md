@@ -86,7 +86,8 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 - 前端新对话是工作区级 conversation 入口，不再直接绑某个 workflow
 - 后端 `workspace_agent` 已接入 `AgentRuntime`，不再是普通单轮 completion handler
 - `workspace_agent` 与工作流 `agent` 节点已经开始共享默认超级智能体 profile
-- 当前默认白名单能力为：`workflow`、`knowledge`、`web_search`、`search_tools`、`load_tool_detail`
+- 当前主智能体默认保留 `workflow`、`knowledge`、`research` 等专业子智能体入口，以及文件、
+  数据表、Skill 和工具发现等编排能力；开放网络检索工具只对 `research` 子智能体开放
 - 主智能体和子智能体都已采用“先摘要搜索，再按需加载详情 schema”的渐进式工具注入策略
 
 目标定位则应明确为：
@@ -303,7 +304,13 @@ flowchart LR
 - 已对齐的方向：
   - `workspace_agent` 已切到 `AgentRuntime`
   - `workspace_agent` 与工作流 `agent` 节点开始共享默认超级智能体 profile
-  - 默认 upfront 白名单工具已收敛为 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail`
+  - 默认 upfront 能力以 `workflow` / `knowledge` / `research` 子智能体入口和必要编排工具为主；
+    `web_search` / `web_fetch` / 动态网页工具不再直接暴露给主智能体
+  - `workspace_agent` 入口已增加保守的 code-first router：高置信、单领域、只读的
+    `research` / `knowledge` 请求直接进入对应子智能体；写操作、跨领域、多轮会话、
+    附件/资源上下文、审批恢复和低置信请求继续进入超级智能体
+  - 专业子智能体直达结果必须具备非空回答和可抽取引用；失败、需续传、需审批或无引用时
+    自动升级给超级智能体审核，预执行结果、引用和 token 消耗会合并到最终 trace
   - 主智能体增加 `search_tools` / `load_tool_detail`
   - workspace MCP / skill / dynamic tools 改为默认延迟加载
   - 主智能体 prompt 中的工具目录不再展开全部 deferred 工具参数
@@ -313,6 +320,20 @@ flowchart LR
 - 仍未完全对齐的点：
   - 目前没有做到像 Sim 那样更细粒度的 integration 级 `list_*` / `load_*` 专用协议
   - 运行时仍使用 OpenAI `tools` 整包注入已加载工具，而不是更复杂的 server-side tool surface 管理
+
+### 3.2.1 当前固定架构基线
+
+从 2026-07-30 起，“前置确定性路由 + 专业快速路径 + 超级智能体监督路径”是
+`workspace_agent` 的正式架构，不再作为临时过渡方案：
+
+- 路由器负责判断是否简单，不先调用主智能体模型分类。
+- 快速路径当前只开放首轮、高置信、单领域、只读的 research / knowledge。
+- 主智能体处理普通回答、多轮上下文、模糊任务、跨领域任务、副作用操作和升级审核。
+- 开放网络工具归 research，主智能体不能通过显式配置或动态发现绕过委派。
+- 结果门禁负责快速路径验收；未通过时自动升级，并保留完整审计和成本数据。
+
+未来优化优先在该框架内替换路由算法、阈值和专业子智能体实现。只有固定评测证明其他拓扑在
+完成率、误路由、延迟和成本上整体更优时，才允许修改该架构，并同步更新 PRD、代码事实与测试。
 
 ### 3.3 差距的本质
 
@@ -338,10 +359,12 @@ flowchart LR
 
 #### 问题 1：新对话入口已经起步，但默认能力面还偏窄
 
-当前新对话页虽然已经统一到 `workspace_agent` surface，且后端已接入 `AgentRuntime`，但默认直接暴露的能力仍然比较克制：
+当前新对话页已经统一到 `workspace_agent` surface，且后端已接入 `AgentRuntime` 与前置路由，
+但默认直接暴露的能力仍然需要控制：
 
-- 当前白名单以 `workflow` / `knowledge` / `web_search` / `search_tools` / `load_tool_detail` 为主
-- file / database / 更多 workspace 资源能力还没有纳入统一默认工具面
+- 主智能体白名单以专业子智能体入口、文件、数据表、Skill 和 discovery 编排能力为主；
+  开放网络工具只属于 research
+- file 已纳入统一工具面，database / 更多 workspace 资源能力仍未完全接入
 - trace、resume、资源上下文消费等生产化能力仍未完全补齐
 
 这意味着它当前还不能真正承担：
@@ -469,13 +492,13 @@ flowchart TD
 2. 已有独立工具白名单和默认超级智能体 prompt
 3. 默认只注入少量白名单工具 + `search_tools` / `load_tool_detail`
 4. 已可委派 `workflow`、`knowledge`
-5. 已补入 `web_search` 作为直接工具
+5. `web_search` 已收敛为 `research` 子智能体内部工具，主智能体通过委派执行联网调研
 6. 与工作流 `agent` 节点已开始共享默认超级智能体 profile
 7. 新对话页 `/agents/chat/stream` 已补齐步骤、活动、工具、子智能体进度事件，前端 `ChatView` 可直接展示实时执行过程
 8. `workspace_agent` 已显式使用 `executionMode="react"`，由主智能体按 ReAct 循环完成“决策 -> 工具调用 -> Observation -> 最终回答”
 9. `workspace_agent` 已接入动态步数预算：简单任务 5 步，搜索/行情/新闻类任务 10 步，复杂分析/工作流/排查类任务 12 步，显式 `maxSteps` 上限 20
 10. `AgentRuntime` 已补最终综合回答保护：最后一轮仍为工具调用且无错误时，会追加一次无工具模型调用，避免把 `Agent executed tools...` 暴露给用户
-11. `web_search` 已有首版工具收敛保护：单轮运行最多 3 次成功搜索，重复参数走缓存，并在 prompt 中要求搜索类任务 2-3 次后综合回答
+11. `web_search` 的检索轮数和来源覆盖由 Agent 根据任务复杂度与证据充分性自主决定；平台仅保留单轮最多 15 次的安全硬上限，重复参数继续复用缓存
 12. 历史上下文已过滤低价值 runtime fallback，避免 `Agent executed tools...` 继续污染后续模型输入
 13. `web_search` 已返回轻量质量评分，区分工具执行成功与结果相关性/可信度；时效任务会额外计算 `timeSensitive`、`recentResults`、`staleResults`，并按时间信号 + 可信来源重排候选结果
 14. `web_search` 已支持动态召回计划：不显式传 `max_results` 时，根据查询类型选择 focused/balanced/broad/time-sensitive 返回规模，并从候选池中按相关性、时效、可信域名和域名多样性重排后返回，避免固定条数造成来源不稳定
@@ -518,8 +541,10 @@ POST /api/v1/agents/chat/stream
   -> service.agent_chat
   -> workspace_agent handler
   -> services/workspace_agent/runtime_service.py
-  -> AgentRuntime.run
-  -> web_search / workflow / knowledge / discovery tools
+  -> code-first route decision
+     -> high-confidence read-only research / knowledge: run_subagent
+     -> otherwise: AgentRuntime.run
+     -> incomplete specialist result: escalate to AgentRuntime.run
 ```
 
 验证结论：
@@ -527,9 +552,12 @@ POST /api/v1/agents/chat/stream
 - 主页面新对话使用 `surface=workspace_agent`，工作流右侧助手使用 `workflow_copilot`；二者不是同一个 surface，但底层逐步收敛到同一套 runtime 和工具协议。
 - 同一主页面会话内，conversation id 保持不变，历史消息会带入模型。
 - 上下文压缩阈值当前为 15 轮；未达到阈值时，历史直接进入模型，不走摘要压缩。
-- 股票行情、A 股大盘、板块强弱这类问题只调用 `web_search`，不会委派 workflow / knowledge 子智能体，符合当前工具分工。
+- 股票行情、A 股大盘、板块强弱等联网问题统一委派 `research`；后续增加行情专业子智能体时，
+  再由主智能体按领域路由，不直接调用底层联网工具。
 - 旧逻辑下固定 5 步容易在多轮搜索后耗尽，暴露 fallback；动态步数 + 最终 synthesis + 搜索预算后，主页面行情类问题能在 3 次搜索后正常总结。
-- 当前检索链路已升级为 `web_search -> web_fetch -> final synthesis` 的两层工具结构；普通事实问题不再只能依赖搜索摘要。
+- 当前检索链路由 `research` 子智能体执行 `web_search -> web_fetch -> dynamic fallback`；
+  明确且只读的联网请求可直接返回；无引用、失败、需续传或需审批时，超级智能体继续审核
+  来源覆盖、时效、冲突和证据缺口后整合输出。
 - 工作流画布中的 `search` 节点也已升级到同一套两层检索结构，避免 Agent 工具与节点执行能力分裂。
 - “今天/最新/实时/价格/行情/新闻/政策/版本”等时效任务已采用时间优先评分，但时间不是唯一因子，仍会同时比较相关性和来源可信度。
 
@@ -540,7 +568,8 @@ POST /api/v1/agents/chat/stream
 - `web_fetch` 仍是轻量静态抽取，不等于浏览器级 `open_page`；遇到 JS 渲染、反爬、登录态、复杂表格时还需要 browser fallback 或专用结构化 API。
 - 缺统一 tool budget policy：目前只对 `web_search` / `web_fetch` 做了专用上限，尚未覆盖动态工具、文件工具、浏览器工具和子智能体委派。
 - 缺完整 agent trace tree：质量/预算元数据已通过 progress 事件透出，但前端还不能像主流 agent 产品一样展示模型步骤、工具调用、子智能体 handoff、Observation 和最终回答的完整树。
-- 缺路由置信度：是否调用子智能体主要依赖模型自行选择，尚未加入显式 planner/router 评分与兜底策略。
+- 路由置信度使用确定性信号与保守兜底，作为当前固定基线；轻量模型分类器、可学习路由或
+  历史成功率动态阈值不是当前架构的必需项，只有评测证明收益后才考虑替换。
 
 ### Phase 1 成功标准
 
@@ -697,7 +726,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - `web_search` 已具备首版单轮工具预算与重复调用缓存
 - 低价值 fallback 历史已在模型输入前过滤
 - `web_search` 已具备首版搜索质量评分
-- `web_fetch` 已接入主智能体默认白名单，可读取搜索候选 URL 的正文
+- `web_fetch` 仅对 `research` 子智能体开放，用于读取搜索候选 URL 正文；主智能体不直接加载
 - 工具完成事件已透出质量/预算 trace 元数据
 - 14 个文件工具全面对齐 Sim Copilot 服务端文件操作（read/get_content/write/append/fetch+headers/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch search_replace+anchored）
 - workspace_agent 白名单已开放文件工具（10 个直接可用 + 3 个延迟加载）
@@ -715,6 +744,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - 工具结果质量评分与低相关 Observation 处理
 - 前端工具质量/预算展示
 - 静态网页正文抽取与浏览器级抽取的 fallback 策略
+- 前置确定性路由、专业快速路径、结果门禁和超级智能体升级兜底
 
 ### 未完成但必须补
 
@@ -727,7 +757,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - agent 独立 trace tree
 - message governance / PII / export
 - 统一 tool budget policy
-- router / planner 置信度与子智能体委派兜底
+- 路由评测集、误直达监控、快速路径升级率与历史成功率统计
 - runtime 基于工具质量评分的自动重试、query rewrite、降级回答策略
 - 面向财经行情、公告、研报等场景的结构化抽取和来源优先级策略
 
