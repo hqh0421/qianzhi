@@ -214,7 +214,10 @@ qianzhi/
 - 目录保存携带 `updatedAt`，旧页面覆盖新配置时返回冲突并要求刷新
 
 数据库结构由 `backend/migrations/versions/` 中的 Alembic 迁移统一管理。
-开发脚本和生产容器会在后端启动前执行 `python -m alembic upgrade head`。
+开发脚本和生产容器会在后端启动前执行 `python -m alembic upgrade head`。此外，
+development 环境的 API 进程会在每次启动（包括 `uvicorn --reload` 热重载）
+时自动升级到 Alembic head，避免运行期间拉取新迁移后出现模型与数据库版本漂移。
+非开发环境不会从应用进程隐式执行迁移。
 
 修改 ORM 模型后，需要生成并检查增量迁移：
 

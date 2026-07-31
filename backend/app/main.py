@@ -45,15 +45,27 @@ async def lifespan(app: FastAPI):
     )
     logger.info("Redis: %s", settings.redis_url)
 
+    # `uvicorn --reload` only restarts the API process and does not re-run
+    # scripts/dev.ps1. Apply newly pulled migrations on every development
+    # process start so ORM models and the local database cannot drift apart.
+    from app.db.migrations import upgrade_database_for_development
+
+    development_database_upgraded = upgrade_database_for_development(settings.app_env)
+    if development_database_upgraded:
+        # Alembic's env.py configures its own logging. Restore application
+        # handlers before continuing startup.
+        setup_logging(level="DEBUG" if settings.debug else "INFO")
+
     # 初始化 Session Factory（对标 Dify：启动时 configure 一次）
     from app.db.session_factory import session_factory
 
     session_factory.configure()
     logger.info("Session factory initialized")
 
-    # 数据库结构由 Alembic 独占管理。开发脚本和生产容器会在 API 启动前
-    # 执行 `python -m alembic upgrade head`，应用进程不再隐式改表。
-    logger.info("Database schema managed by Alembic")
+    logger.info(
+        "Database schema managed by Alembic; development auto-migration=%s",
+        development_database_upgraded,
+    )
 
     storage_service = ObjectStorageService()
     minio_ready = False
