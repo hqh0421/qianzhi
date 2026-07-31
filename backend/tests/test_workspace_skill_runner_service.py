@@ -346,6 +346,10 @@ async def test_create_workspace_skill_tool_delegates_to_verified_creator(monkeyp
 
     assert result.ok is True
     assert result.data["installedSkill"]["name"] == "weekly-report"
+    assert result.data["acceptance"]["staticStatus"] == "passed"
+    assert result.data["acceptance"]["behavioralStatus"] == "pending_next_agent_request"
+    assert len(result.data["acceptance"]["behavioralCases"]) == 2
+    assert result.data["iteration"]["requiresObservedFailure"] is True
     run.assert_awaited_once_with(
         creator,
         {
@@ -536,8 +540,6 @@ async def test_unverified_skill_is_rejected_by_trust_gate(monkeypatch) -> None:
 async def test_verified_skill_passes_trust_gate(monkeypatch) -> None:
     monkeypatch.setattr("app.services.workspace_skill_runner_service.settings.skill_runner_enabled", True)
 
-    artifact = "报告完成".encode()
-
     def handler(request: httpx.Request) -> httpx.Response:
         payload = __import__("json").loads(request.content)
         return httpx.Response(
@@ -578,14 +580,14 @@ def test_build_run_tool_only_includes_verified_skills() -> None:
     # 混合 verified 和 unverified 的 skills
     verified_skill = _skill()
     verified_skill.trust_status = "verified"
-    
+
     unverified_skill = _skill()
     unverified_skill.id = "skill-2"
     unverified_skill.name = "unverified-skill"
     unverified_skill.trust_status = "unverified"
 
     tool = WorkspaceSkillService(AsyncMock()).build_run_tool("workspace-1", [verified_skill, unverified_skill])
-    
+
     # 应该只包含 verified skill
     assert tool is not None
     # 验证 skill_names 里只包含 verified 的 skill

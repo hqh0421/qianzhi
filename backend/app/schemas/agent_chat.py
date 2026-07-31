@@ -43,4 +43,7 @@ class AgentChatResponse(BaseSchema):
     workflow_preview_id: str | None = Field(default=None, alias="workflowPreviewId")
     workflow_preview: dict[str, Any] | None = Field(default=None, alias="workflowPreview")
     approval_requests: list[dict[str, Any]] = Field(default_factory=list, alias="approvalRequests")
+    selected_skill: str | None = Field(default=None, alias="selectedSkill")
+    loaded_skills: list[str] = Field(default_factory=list, alias="loadedSkills")
+    skill_executions: list[dict[str, Any]] = Field(default_factory=list, alias="skillExecutions")
     errors: list[str] = Field(default_factory=list)

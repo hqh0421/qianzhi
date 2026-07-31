@@ -1189,6 +1189,31 @@ class AgentRuntime:
                                 runtime_context=runtime_context,
                             )
                             result_dict = result.to_dict()
+                            if result.ok and name in {
+                                "load_user_skill",
+                                "run_user_skill",
+                                "create_workspace_skill",
+                                "inspect_workspace_skill",
+                            }:
+                                data = result.data if isinstance(result.data, dict) else {}
+                                installed = (
+                                    data.get("installedSkill")
+                                    if isinstance(data.get("installedSkill"), dict)
+                                    else {}
+                                )
+                                skill_name = (
+                                    data.get("skillName")
+                                    or data.get("name")
+                                    or installed.get("name")
+                                    or arguments.get("skill_name")
+                                    or arguments.get("name")
+                                )
+                                if skill_name:
+                                    tool_trace["skill"] = {
+                                        "action": name,
+                                        "skillName": str(skill_name),
+                                        "skillVersion": data.get("version") or installed.get("version"),
+                                    }
                             if result.ok and name == "edit_workflow" and isinstance(result.data, dict):
                                 preview = result.data.get("workflowPreview")
                                 if isinstance(preview, dict):

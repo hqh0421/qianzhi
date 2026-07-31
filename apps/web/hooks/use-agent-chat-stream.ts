@@ -24,6 +24,9 @@ interface ChatStreamCallbacks {
       approvalKeys: string[]
       subagentName?: string
     }>
+    selectedSkill?: string | null
+    loadedSkills?: string[]
+    skillExecutions?: AgentChatResult['skillExecutions']
   }) => void
   onError?: (error: string) => void
   onApprovalRequired?: (approval: {
@@ -260,6 +263,9 @@ export function useAgentChatStream() {
                 approvalRequests: (
                   parsed.data?.approvalRequests as typeof approvalRequests | undefined
                 ) || approvalRequests,
+                selectedSkill: parsed.data?.selectedSkill as string | null | undefined,
+                loadedSkills: parsed.data?.loadedSkills as string[] | undefined,
+                skillExecutions: parsed.data?.skillExecutions as AgentChatResult['skillExecutions'],
               })
               break
             }

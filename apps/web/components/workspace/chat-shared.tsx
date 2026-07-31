@@ -487,6 +487,8 @@ export function BasicMessageBubble({
   const activities = getMessageActivities(message)
   const skillArtifacts = getSkillArtifacts(message.toolCalls || [])
   const approvalRequests = getApprovalRequests(message)
+  const selectedSkill =
+    typeof message.metadata?.selectedSkill === 'string' ? message.metadata.selectedSkill : null
 
   useEffect(() => {
     if (!editing) return
@@ -585,6 +587,12 @@ export function BasicMessageBubble({
             />
           ) : null}
           <CompletedThinkingPanel activities={activities} />
+          {selectedSkill ? (
+            <div className="selectedSkillBadge">
+              <Sparkles size={13} />
+              已使用 Skill：{selectedSkill}
+            </div>
+          ) : null}
           <MarkdownRenderer content={message.content} />
           <SkillArtifactPanel artifacts={skillArtifacts} />
           <ApprovalCards requests={approvalRequests} onApprove={onApprove} />

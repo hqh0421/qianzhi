@@ -406,9 +406,9 @@ class WorkspaceSkillService:
     def build_run_tool(self, workspace_id: str, skills: list[WorkspaceSkill]) -> AgentToolDefinition | None:
         # 只允许 verified 状态的 Skill 出现在可执行列表里
         executable_skills = [
-            skill 
-            for skill in skills 
-            if skill.enabled 
+            skill
+            for skill in skills
+            if skill.enabled
             and skill.trust_status == "verified"
             and get_skill_execution_config(skill)
         ]
@@ -593,6 +593,17 @@ class WorkspaceSkillService:
                     description="Observed real-use failure or requested refinement; use it to improve this revision.",
                 ),
             ),
+            acceptance_tests=(
+                list[str],
+                Field(
+                    default_factory=list,
+                    description=(
+                        "Two or three realistic user prompts for post-install behavioral trials. "
+                        "They are returned as pending trials because a newly installed Skill becomes "
+                        "available to the agent registry on the next request."
+                    ),
+                ),
+            ),
             export_only=(
                 bool,
                 Field(
@@ -688,6 +699,7 @@ class WorkspaceSkillService:
                     "existing_skill_name",
                     "existing_content_hash",
                     "iteration_notes",
+                    "acceptance_tests",
                     "export_only",
                     "exportOnly",
                 }
@@ -727,6 +739,56 @@ class WorkspaceSkillService:
                 result.ok,
                 bool((result.data or {}).get("installedSkill")),
             )
+            if result.ok and isinstance(result.data, dict):
+                requested_tests = [
+                    str(item).strip()
+                    for item in (payload.get("acceptance_tests") or [])
+                    if str(item).strip()
+                ][:3]
+                if not requested_tests:
+                    default_prompt = str(payload.get("default_prompt") or "").strip()
+                    requested_tests = [
+                        default_prompt or f"请使用 ${requested_name} 完成一个典型任务",
+                        f"根据这个需求自主选择合适的技能：{str(payload.get('description') or '').strip()}",
+                    ]
+                static_checks = [
+                    {
+                        "name": "artifact_created",
+                        "passed": bool(
+                            payload.get("export_only", False)
+                            or result.data.get("installedSkill")
+                            or result.data.get("artifacts")
+                        ),
+                    },
+                    {
+                        "name": "trigger_description_present",
+                        "passed": bool(str(payload.get("description") or "").strip()),
+                    },
+                    {
+                        "name": "instructions_present",
+                        "passed": bool(str(payload.get("instructions") or "").strip()),
+                    },
+                ]
+                result.data["acceptance"] = {
+                    "staticStatus": (
+                        "passed" if all(item["passed"] for item in static_checks) else "failed"
+                    ),
+                    "staticChecks": static_checks,
+                    "behavioralStatus": (
+                        "not_applicable"
+                        if bool(payload.get("export_only", False))
+                        else "pending_next_agent_request"
+                    ),
+                    "behavioralCases": requested_tests,
+                }
+                result.data["iteration"] = {
+                    "onFailure": [
+                        "inspect_workspace_skill",
+                        "create_workspace_skill(operation=update, iteration_notes=<observed failure>)",
+                        "retry behavioral case",
+                    ],
+                    "requiresObservedFailure": True,
+                }
             return result
 
         return AgentToolDefinition(
@@ -736,7 +798,8 @@ class WorkspaceSkillService:
                 "Create or update an installable workspace Skill through the verified built-in skill-creator. "
                 "Use a precise trigger description, reusable instructions, and scripts only for deterministic work. "
                 "For updates, first call inspect_workspace_skill, then pass operation=update and existing_skill_name. "
-                "The generated Skill is installed automatically unless export_only is true."
+                "Provide two or three realistic acceptance_tests. The generated Skill is installed automatically "
+                "unless export_only is true; behavioral trials run from the next agent request."
             ),
             category="skill",
             service="skill-creator",

@@ -214,6 +214,8 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("inspect_workspace_skill", prompt)
         self.assertIn("skill-creator", prompt)
         self.assertIn("export_only", prompt)
+        self.assertIn("acceptance_tests", prompt)
+        self.assertIn("iteration_notes", prompt)
 
     def test_create_workspace_skill_is_available_without_deferred_loading(self):
         registry = AgentToolRegistry()

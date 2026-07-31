@@ -882,6 +882,9 @@ async def run_agent_chat_stream(
                         "workflowDiff": payload.get("workflowDiff", {}),
                         "workflow": payload.get("workflow"),
                         "approvalRequests": payload.get("approvalRequests", []),
+                        "selectedSkill": payload.get("selectedSkill"),
+                        "loadedSkills": payload.get("loadedSkills", []),
+                        "skillExecutions": payload.get("skillExecutions", []),
                         "errors": payload.get("errors", []),
                     },
                 }

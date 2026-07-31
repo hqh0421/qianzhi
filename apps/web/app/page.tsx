@@ -1287,6 +1287,9 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
             citations: meta?.citations || [],
             generationActivities: completedActivities,
             approvalRequests: meta?.approvalRequests || [],
+            selectedSkill: meta?.selectedSkill || null,
+            loadedSkills: meta?.loadedSkills || [],
+            skillExecutions: meta?.skillExecutions || [],
           },
         }, chatContextKey)
         if (meta?.workflow) {

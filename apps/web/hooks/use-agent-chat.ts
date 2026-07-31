@@ -63,6 +63,14 @@ export interface AgentChatResult {
   }>
   workflowDiff?: Record<string, unknown>
   workflow?: Record<string, unknown> | null
+  selectedSkill?: string | null
+  loadedSkills?: string[]
+  skillExecutions?: Array<{
+    action: string
+    skillName: string
+    skillVersion?: string | null
+    ok: boolean
+  }>
   errors?: string[]
 }
 

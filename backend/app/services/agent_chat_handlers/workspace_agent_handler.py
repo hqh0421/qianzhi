@@ -153,7 +153,18 @@ async def handle_workspace_agent_chat(
             model_config,
         )
         history_messages = build_history_messages(history_messages)
-        system_prompt, prompt_meta = build_workspace_agent_system_prompt(branch.workspace_id)
+        enabled_skills = []
+        if hasattr(session, "execute"):
+            from app.repositories.workspace_skill_repository import WorkspaceSkillRepository
+
+            enabled_skills = await WorkspaceSkillRepository(session).list(
+                branch.workspace_id,
+                enabled_only=True,
+            )
+        system_prompt, prompt_meta = build_workspace_agent_system_prompt(
+            branch.workspace_id,
+            enabled_skills,
+        )
         user_message, context_meta = build_workspace_agent_user_message(
             request.prompt,
             attachment_summary,
@@ -188,6 +199,10 @@ trusted_actor_id=trusted_actor_id,
     model_name = runtime_response.model
     citations = [citation.model_dump(by_alias=True) for citation in (runtime_response.citations or [])]
     approval_requests = list(runtime_response.structured.get("approvalRequests") or [])
+    from app.services.workspace_agent.payload import extract_skill_execution_metadata
+
+    skill_meta = extract_skill_execution_metadata(runtime_response.tool_calls or [])
+    runtime_response.structured = {**runtime_response.structured, **skill_meta}
     if is_approval_resume:
         prior_messages = await session_context.repository.list_messages(
             session_context.conversation.id,
@@ -225,6 +240,7 @@ trusted_actor_id=trusted_actor_id,
             "contextMeta": context_meta,
             "approvalRequests": approval_requests,
             "citations": citations,
+            **skill_meta,
         },
     )
 
@@ -253,6 +269,7 @@ trusted_actor_id=trusted_actor_id,
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
             "approvalRequests": approval_requests,
+            **skill_meta,
         },
     )
     if not is_approval_resume:
@@ -277,5 +294,8 @@ trusted_actor_id=trusted_actor_id,
         workflowDiff={},
         workflow=None,
         approvalRequests=approval_requests,
+        selectedSkill=skill_meta["selectedSkill"],
+        loadedSkills=skill_meta["loadedSkills"],
+        skillExecutions=skill_meta["skillExecutions"],
         errors=runtime_response.errors,
     )

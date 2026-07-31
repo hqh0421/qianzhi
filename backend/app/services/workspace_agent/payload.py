@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from typing import Any
 
 from app.services.agent_attachment_service import format_agent_attachment_context
@@ -11,16 +12,104 @@ from app.services.agent_profiles.super_agent_profile import (
 )
 
 
-def build_workspace_agent_system_prompt(workspace_id: str | None) -> tuple[str, dict[str, Any]]:
+def build_skill_catalog_section(skills: list[Any]) -> str:
+    """Expose lightweight Skill metadata while keeping full instructions deferred."""
+    entries: list[str] = []
+    for skill in skills[:50]:
+        if not bool(getattr(skill, "enabled", False)):
+            continue
+        name = str(getattr(skill, "name", "") or "").strip()
+        description = str(getattr(skill, "description", "") or "").strip()
+        version = str(getattr(skill, "version", "") or "").strip()
+        if not name:
+            continue
+        version_attr = f' version="{escape(version, quote=True)}"' if version else ""
+        entries.append(
+            f'  <skill name="{escape(name, quote=True)}"{version_attr}>\n'
+            f"    <description>{escape(description)}</description>\n"
+            "  </skill>"
+        )
+    if not entries:
+        return ""
+    return (
+        "\n\n## 当前工作区可用 Skills\n"
+        "下面只提供名称和触发描述。任务匹配时，先通过 `load_user_skill` 加载完整指令，"
+        "不要仅凭摘要假装已经使用 Skill。\n"
+        "<available_skills>\n"
+        + "\n".join(entries)
+        + "\n</available_skills>"
+    )
+
+
+def build_workspace_agent_system_prompt(
+    workspace_id: str | None,
+    skills: list[Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
     prompt = build_default_super_agent_system_prompt() + "\n当前运行位置：工作区新对话入口。"
     if workspace_id:
         prompt += f"\n当前工作区 ID: {workspace_id}"
+    skill_items = [skill for skill in (skills or []) if bool(getattr(skill, "enabled", False))]
+    prompt += build_skill_catalog_section(skill_items)
     metadata = {
         "workspaceId": workspace_id,
         "mode": "workspace_super_agent",
         "upfrontPolicy": "whitelist+discovery",
+        "skillCatalogCount": len(skill_items),
+        "skillCatalogNames": [str(getattr(skill, "name", "")) for skill in skill_items[:50]],
     }
     return prompt, metadata
+
+
+def extract_skill_execution_metadata(tool_calls: list[Any]) -> dict[str, Any]:
+    """Derive Skill attribution from real tool results, never from model prose."""
+    executions: list[dict[str, Any]] = []
+    for call in tool_calls:
+        name = str(getattr(call, "name", "") or "")
+        if name not in {
+            "load_user_skill",
+            "run_user_skill",
+            "create_workspace_skill",
+            "inspect_workspace_skill",
+        }:
+            continue
+        arguments = dict(getattr(call, "arguments", {}) or {})
+        result = dict(getattr(call, "result", {}) or {})
+        data = result.get("data") if isinstance(result.get("data"), dict) else {}
+        installed = data.get("installedSkill") if isinstance(data.get("installedSkill"), dict) else {}
+        skill_name = (
+            data.get("skillName")
+            or data.get("name")
+            or installed.get("name")
+            or arguments.get("skill_name")
+            or arguments.get("name")
+        )
+        if not skill_name:
+            continue
+        executions.append(
+            {
+                "action": name,
+                "skillName": str(skill_name),
+                "skillVersion": data.get("version") or installed.get("version"),
+                "ok": bool(result.get("ok", False)),
+            }
+        )
+    selected = next(
+        (
+            item
+            for item in executions
+            if item["action"] in {"load_user_skill", "run_user_skill"} and item["ok"]
+        ),
+        None,
+    )
+    return {
+        "selectedSkill": selected["skillName"] if selected else None,
+        "loadedSkills": [
+            item["skillName"]
+            for item in executions
+            if item["action"] == "load_user_skill" and item["ok"]
+        ],
+        "skillExecutions": executions,
+    }
 
 
 def build_workspace_agent_user_message(
