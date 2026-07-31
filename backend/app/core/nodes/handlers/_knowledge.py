@@ -41,7 +41,7 @@ class KnowledgeNodeHandler(BaseNodeHandler):
 
             kb_service = KnowledgeService()
             req = RetrieveRequest(query=query, search_method=retrieval_method, top_k=top_k, score_threshold=score_threshold, score_threshold_enabled=score_threshold > 0)
-            resp = await kb_service.retrieve(kb_id, "default", req)
+            resp = await kb_service.retrieve(kb_id, context.workspace_id, req)
 
             logger.info(
                 "Knowledge node retrieved: node=%s results=%d",

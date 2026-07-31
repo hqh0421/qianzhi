@@ -56,6 +56,7 @@ FastAPI
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
 | 知识库 | `/api/v1/knowledge-bases` | 文档、索引、检索、统计、查询日志 |
 | 文件 | `/api/v1/files` | 临时文件、会话附件、工作区文件库 |
+| 数据表 | `/api/v1/tables` | 工作区数据表、列/行管理、过滤排序、批量操作与 CSV 导入导出 |
 
 ### 3.2 主要持久化模型
 
@@ -65,13 +66,14 @@ FastAPI
 - Agent 与会话：`conversations`、`conversation_messages`、`agent_runtime_states`。
 - 工作流：`workflows`、`workflow_nodes`、`workflow_edges`、`workflow_runs`、`workflow_step_runs`、`workflow_checkpoints`。
 - 知识库：`knowledge_bases`、`knowledge_documents`、`document_segments`、`knowledge_process_rules`、`knowledge_queries`、`embedding_caches`。
+- 数据表：`data_tables`、`data_table_rows`。
 - 文件与配置：`workspace_files`、`model_configs`、`dynamic_tools`、
   `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`、`integration_installations`、
   `integration_provider_configs`、`integration_oauth_states`、`integration_connections`、`integration_credentials`、
   `integration_action_bindings`。
 
 当前没有独立持久化的 Agent Definition 表、通用 Credentials 表、平台内置 Skill 目录表、
-Skill Run 表、数据表系统模型和工作流预览专表。
+Skill Run 表和工作流预览专表。
 
 ## 4. 用户与工作区事实
 
@@ -186,18 +188,21 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 - runner 每个实例串行执行一个任务；执行产物注册为 `WorkspaceFile`，通用超级智能体
   对话提供工作区鉴权下载。
 - 仓库级平台内置 Skill 目录和首个 `skill-creator` 已实现，首次使用会按工作区物化到
-  MinIO，已有内置包可显式同步；独立多版本目录/安装 API 与发布签名尚未实现，
-  `trust_status` 也尚未成为普通上传可执行包的强制运行门禁。
+  MinIO，已有内置包可显式同步；`run_user_skill` 只允许执行 `trust_status=verified`
+  的 Skill，未验证包不会进入可执行工具目录。独立多版本目录/安装 API、发布签名、
+  Skill Run 审计和不可信代码强隔离仍未实现。
 - 出站 URL 执行 SSRF 校验；MCP 当前是工具调用子集，不是完整 MCP Host。
 - MCP Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、完整恢复和工具级审批尚未实现。
 
 ## 11. 前端事实
 
-- 工作台、对话、工作流画布、知识库、文件库、模型设置、工作区设置、集成管理和账号安全页面已存在；集成页已具备插件市场 M0 的搜索、筛选、详情和空状态结构。
+- 工作台、对话、工作流画布、知识库、文件库、数据表、运行日志、模型设置、工作区设置、集成管理和账号安全页面已存在；集成页已贯通 Gmail、飞书、钉钉的安装、配置、连接与动作管理。
 - 普通 API 统一通过 `lib/api.ts` 注入工作区和 CSRF；SSE hooks 直连 FastAPI。
 - 会话 store 使用包含工作区和 surface 的 context key，避免主页面与工作流助手串台。
 - 文件库视觉已在 2026-07-16 对齐知识库管理页，并展示会话上传来源。
-- 数据表系统、统一组件库、全局搜索和完整长任务运营看板尚未实现。
+- 数据表首版已实现列表与详情工作台、列/行编辑、筛选排序、批量操作、CSV 导入导出、
+  Agent `table` 工具和工作流 Table 节点；公式列、视图权限、实时协作和大表数据库下推仍待增强。
+- 统一组件库、全局搜索和完整长任务运营看板尚未实现。
 
 ## 12. 当前验证基线
 
@@ -205,6 +210,8 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 
 - 附件解析和工作区文件读取。
 - 文件、模型、会话的工作区隔离。
+- 数据表必填约束和元数据更新。
+- Skill `verified` 执行门禁、工具注册与内置包生命周期。
 - 身份安全控制。
 - 工作流列表性能。
 - Web 搜索无响应引擎处理。
@@ -223,13 +230,4 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 | `doc/reference/` | 明确标记为研究快照，不再作为千智实现事实来源 |
 
 图片 `doc/logo-preview.png` 不承载架构或进度事实，本轮无需修改。
-# 2026-07-24 数据表同步基线更新
 
-- 当前代码已新增工作区级数据表模型、迁移、服务、API、前端 `/tables` 页面、资源选择接入、Agent `table` 工具和工作流 Table 节点。
-- 旧基线中“没有数据表系统模型 / 数据表系统尚未实现”的描述已过期；新的事实是“首版已接入，生产级高级能力仍待增强”。
-## 2026-07-24 数据表 Sim 对齐基线
-
-- 前端表格入口改为两级结构：`/tables` 资源列表页、`/tables/[tableId]` 详情工作台页。
-- 详情工作台对齐 Sim 的核心表格体验：筛选、排序、查找、内联单元格编辑、列菜单、列宽拖拽、列顺序、固定列、行详情抽屉、批量选择操作条、CSV 导入导出。
-- 后端新增当前表 CSV 追加导入接口 `POST /api/v1/tables/{table_id}/import-csv`，自动补齐 CSV 新列并写审计日志。
-- 本轮验证：`python -m compileall app`、`.venv\Scripts\python.exe -m alembic check`、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。

@@ -1,6 +1,6 @@
 # Skill Runner 执行与产物存储方案
 
-更新时间：2026-07-27
+更新时间：2026-07-31
 
 ## 1. 目标
 
@@ -119,10 +119,10 @@ SHA-256。工具结果返回 `fileId`、`name`、`mimeType`、`size` 和后端�
 
 第一阶段隔离边界是“runner 容器与后端隔离”，不是“每次运行独立虚拟化”。脚本与 runner 控制进程仍处于同一容器，因此只适用于受控或已审核 Skill。生产 SaaS 不应把这一阶段标记为可运行任意不可信代码；下一阶段必须把一次执行映射为一次性 Kubernetes Job，并使用 gVisor、Kata Containers 或同等级运行时，同时配置默认拒绝的 NetworkPolicy。
 
-当前还有一个必须优先修复的门禁缺口：`workspace_skills.trust_status` 已持久化，但
-`run_user_skill` 目前只检查 Skill 是否启用和是否有执行声明，没有强制要求
-`trust_status=verified`。在开放内置目录或允许普通用户上传可执行包前，必须把信任状态、
-工作区执行权限和必要的人工确认加入执行条件。
+当前执行门禁已要求 `workspace_skills.trust_status=verified`：未验证 Skill 不会被加入
+`run_user_skill` 的可用目录，即使绕过目录直接请求也会由服务层拒绝。工作区权限继续由
+认证上下文约束。尚未完成的是人工审核/授权流程、发布签名和逐次执行审批；因此普通上传
+包默认仍不可执行，不能把当前 runner 宣称为任意不可信代码沙箱。
 
 ## 7. API 契约
 
@@ -141,8 +141,8 @@ Base64 传输是第一阶段的受限同步协议，适合当前 Skill 包和文
 ## 8. Agent 工具语义
 
 - `load_user_skill`：读取 Skill 指令和文本资源，不执行代码。
-- `run_user_skill`：当前执行带合法 `execution` 声明且已启用的工作区 Skill；信任门禁待补。
-- `create_workspace_skill`：超级智能体的直接创建/更新入口；仅委托已验证的内置 `skill-creator`，并负责 ZIP 自动安装。
+- `run_user_skill`：执行带合法 `execution` 声明、已启用且 `trust_status=verified` 的工作区 Skill。
+- `create_workspace_skill`：由 Skill 子智能体持有的创建/更新入口；仅委托已验证的内置 `skill-creator`，并负责 ZIP 自动安装。
 - `inspect_workspace_skill`：更新前读取已有 Skill 的指令、文本资源和包清单；随后由 `create_workspace_skill` 生成替换包。
 - Agent 工具参数不接受 `workspaceId`、对象键、入口路径或执行命令；这些信息全部由后端根据当前会话和数据库记录确定。
 
@@ -166,7 +166,7 @@ Base64 传输是第一阶段的受限同步协议，适合当前 Skill 包和文
 
 ## 10. 后续阶段
 
-1. P0：执行前强制校验信任状态、工作区权限和必要的用户确认。
+1. 已完成 P0 基线：执行前强制校验 `trust_status=verified` 和工作区权限；逐次用户确认与审核流仍待补。
 2. 已完成首版：平台内置 `skill-creator` 使用确定性 ZIP、版本、SHA-256 和
    `builtin + verified` 工作区物化；发布签名和多版本目录仍待补齐。
 3. P1：增加 Skill Run 数据表、异步队列、取消、重试和执行历史。

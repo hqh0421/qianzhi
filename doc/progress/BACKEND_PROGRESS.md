@@ -134,8 +134,8 @@
   可信内置创建器并自动安装，后者返回当前包的指令、文本资源和 `contentHash`。创建同名
   Skill 会被拒绝；更新必须名称一致并携带检查得到的哈希，避免静默覆盖和检查后的并发覆盖。
 - 已完成真实创建、检查、更新回归；迭代以 `iteration_notes` 驱动“检查—更新—下一次真实请求试用”闭环。
-- 当前仍没有 Skill Run 表、持久化队列、取消、重试和每次运行独立容器；普通上传包的
-  `trust_status` 也尚未成为强制执行门禁。
+- 当前仍没有 Skill Run 表、持久化队列、取消、重试和每次运行独立容器。该阶段记录的
+  `trust_status` 门禁缺口已于 2026-07-31 修复：普通上传和 AI 生成的未验证包默认不可执行。
 - 内置 Skill 的当前模型是“平台版本化目录 + 首次使用时复制到工作区 MinIO”，详见
   [`BUILTIN_SKILLS_ARCHITECTURE.md`](../tech/BUILTIN_SKILLS_ARCHITECTURE.md)。
 
@@ -231,7 +231,7 @@
 | 15. 多轮任务会话 | P0 | 部分完成 | 55% |
 | 16. 配置体系与密钥管理 | P0 | 部分完成 | 25% |
 | 17. 文件系统 | P1 | 已完成 | 80% |
-| 18. 数据表系统 | P1 | 未完成 | 0% |
+| 18. 数据表系统 | P1 | 已完成首版 | 80% |
 
 ### 2026-07-15 用户、工作区与运行上下文同步
 
@@ -879,19 +879,19 @@
 | datetime | ✅ 真实 | 获取当前时间 |
 | code | ✅ 真实 | 对接 Dify `dify-sandbox` HTTP 服务；schema 收敛为 `code/language/timeoutSeconds/useUpstreamInput`；默认语言改为 `javascript`；输出契约对齐 Sim 的 `result/stdout`；沙箱支持节点级超时；JS runner 支持 async/await |
 | api / http | ✅ 真实 | 对齐 Sim：httpx 发真实请求，支持认证/basic/bearer/api_key、cookies、useInput、saveTo、output 模式 |
-| classifier | ❌ 模拟 | 返回第一个分类名，不做真实分类 |
-| parallel | ❌ 模拟 | 返回"并行分支已汇合"，不并行执行 |
-| error | ❌ 模拟 | 返回"已执行降级逻辑"，不捕获错误 |
-| var-agg | ❌ 模拟 | 返回聚合数量，不合并数据 |
-| param-extract | ❌ 模拟 | 返回"参数提取完成"，不提取参数 |
-| calculator | ❌ 模拟 | 返回表达式文本，不计算 |
-| tool | ❌ 模拟 | 返回"工具调用完成"，不调用工具 |
-| slack/gmail/wecom | ❌ 模拟 | 返回"消息已准备发送（模拟）" |
-| knowledge | ❌ 模拟 | 返回"知识库检索完成（模拟）" |
-| subflow | ❌ 模拟 | 返回"子流程调用完成" |
-| file-search | ❌ 模拟 | 返回"文件检索完成（模拟）" |
-| weather | ❌ 模拟 | 返回"天气查询完成（模拟）" |
-| json / list | ❌ 模拟 | 返回固定消息，不处理数据 |
+| classifier | ✅ 真实基础版 | 按关键词、示例和正则确定性分类；尚不是 LLM 语义分类 |
+| parallel | ❌ 明确失败 | 尚无真实并行分支调度、等待与汇合 |
+| error | ⚠️ 简化 | 返回降级结果，尚不具备完整异常捕获/恢复语义 |
+| var-agg | ✅ 真实基础版 | 聚合已选分支变量 |
+| param-extract | ✅ 真实基础版 | 按配置的参数、正则和标签提取 |
+| calculator | ✅ 真实 | 安全解析并计算受支持的数学表达式 |
+| tool | ✅ 真实基础版 | 通过统一 Agent Tool Registry 调用当前工作区可见工具；个人 Connection 动作不进入无可信 actor 的后台工作流 |
+| slack/gmail/wecom/discord/email | ✅ Webhook 基础版 | 只支持 webhook URL；不等同各厂商 OAuth/SMTP Connector |
+| knowledge | ✅ 真实 | 按当前工作区调用知识库检索 |
+| subflow | ❌ 明确失败 | 尚未接入嵌套工作流执行 |
+| file-search | ❌ 明确失败 | 尚未接入文件库检索链路 |
+| weather | ❌ 明确失败 | 尚未配置真实天气服务 |
+| json / list | ✅ 真实基础版 | 支持 JSON parse/get/set/stringify 与列表规范化、切片、连接等基础操作 |
 
 **剩余工作**：
 
@@ -902,11 +902,11 @@
 | 节点输入输出类型 | 部分完成 | P0 | inputs/outputs 已统一到执行结果，后续可继续细化各节点 schema |
 | 节点配置校验 | 未完成 | P0 | 后端按 schema 校验 config |
 | api/http 节点真实执行 | ✅ 已完成 | P0 | httpx 真实请求，支持认证/cookies/useInput/saveTo/output 模式 |
-| classifier 节点真实执行 | 未完成 | P1 | LLM 分类路由 |
-| calculator 节点真实执行 | 未完成 | P1 | 数学表达式计算 |
-| tool 节点真实执行 | 未完成 | P1 | 工具调用框架 |
-| 通知节点真实执行 | 未完成 | P1 | Slack/邮件/企微 API |
-| json/list 节点真实执行 | 未完成 | P1 | 数据处理逻辑 |
+| classifier 语义分类增强 | 部分完成 | P1 | 当前已有关键词/正则基础版；LLM 语义分类待补 |
+| calculator 节点真实执行 | 已完成 | P1 | 安全表达式计算已落地 |
+| tool 节点真实执行 | 已完成基础版 | P1 | 已接统一 Tool Registry；后台可信 actor 与个人 Connection 仍有意隔离 |
+| 通知节点真实执行 | 部分完成 | P1 | Webhook 已可用；Slack/邮件/企微正式 OAuth/SMTP Connector 待补 |
+| json/list 节点真实执行 | 已完成基础版 | P1 | 基础解析、读取、写入、切片和连接已落地 |
 
 ---
 
@@ -990,7 +990,7 @@
 | BP-20 | 营销自动化长任务与外部回调编排 | 未完成 | 渲染/发布/试用任务系统 | 需要统一 callback 接入、状态机、幂等、补偿、人工挂起恢复 |
 | BP-21 | 营销自动化场景模板与字段协议 | 部分完成 | 内容运营模板库 | 需要把 F1-F7 场景沉淀成可复用模板和稳定 schema |
 | BP-22 | 文件系统 | 已完成 | Sim file tools | core/file_system/（service/storage/schemas）+ 14 个 Agent 文件工具 + workspace_file ORM + workspace_files 表 + 文件 API（upload/list/create/folder/delete/rename/move/download）+ 前端文件库页面。已知：前端上传后刷新和 commit 缺失已修复 |
-| BP-23 | 数据表系统 | 未完成 | Sim table block | 用户自定义数据表 + 10 个表操作工具 + 过滤系统 + 触发器 + 工作流组 + 导入导出 + 分数阶排序 |
+| BP-23 | 数据表系统 | 已完成首版 | Sim table block | 工作区数据表、表/列/行 API、过滤排序、批量操作、CSV 导入导出、Agent 工具、工作流 Table 节点和前端工作台已落地；触发器、工作流组、公式列、协作与大表下推待增强 |
 | BP-24 | 业务查询 Redis 缓存 | 未完成 | Dify cache layer | 通用 RedisCache 封装 + 列表查询缓存 + 写操作缓存失效；优先级：知识库列表 > 文件列表 > 文档列表 > 对话历史。单用户阶段不紧急，多用户后接入 |
 
 ---

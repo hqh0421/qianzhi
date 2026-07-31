@@ -1,7 +1,7 @@
 # 千智工作流工具技术文档
 
 版本：v0.6
-日期：2026-07-16（按当前 catalog、registry、handlers 与前端 schema 校准）
+日期：2026-07-31（按当前 catalog、registry、handlers 与前端 schema 校准）
 用途：替代原“节点体系梳理”，统一记录工作流里的能力来源、注册方式、运行边界与参考实现。  
 
 对照来源：
@@ -906,15 +906,15 @@ LLM 看到节点类型列表 → 需要 config 详情时调用 get_block_type_me
 | `translate` | Sim `translate` | **已完成** | LLM 翻译 |
 | `evaluator` | Sim `evaluator` | **已完成** | LLM 按指标评分 |
 | `loop` / `iteration` | Sim `condition`(loop) / Dify `ITERATION` | **已完成** | 简化版循环 |
-| `classifier` | Dify `QUESTION_CLASSIFIER` | **已完成** | 简化分类 |
+| `classifier` | Dify `QUESTION_CLASSIFIER` | **已完成基础版** | 关键词、示例和正则确定性分类；非 LLM 语义分类 |
 | `parallel` | Dify `PARALLEL` | **stub** | 并行分支汇合 |
 | `error` | 千智独有 | **stub** | 错误降级 |
-| `var-agg` | Dify `VARIABLE_AGGREGATOR` | **stub** | 分支变量合并 |
-| `param-extract` | Dify `PARAMETER_EXTRACTOR` | **stub** | LLM 参数提取 |
-| `tool` | Sim `tool` / Dify `TOOL` | **stub** | 注册工具调用 |
+| `var-agg` | Dify `VARIABLE_AGGREGATOR` | **已完成基础版** | 分支变量聚合 |
+| `param-extract` | Dify `PARAMETER_EXTRACTOR` | **已完成基础版** | 配置参数、正则和标签提取 |
+| `tool` | Sim `tool` / Dify `TOOL` | **已完成基础版** | 统一 Agent Tool Registry 调用；后台不加载需要个人可信 actor 的 Connection 动作 |
 | `human_in_the_loop` | Sim `human_in_the_loop` / Dify `HUMAN_INPUT` | **stub** | 人工审批 |
 | `tts` | Sim `tts` | **stub** | 文本转语音 |
-| `json` / `list` | 千智独有 | **stub** | 数据处理 |
+| `json` / `list` | 千智独有 | **已完成基础版** | JSON parse/get/set/stringify 与列表规范化、切片、连接等 |
 | `subflow` | 千智独有 | **stub** | 子流程 |
 | `file-search` | Sim `file` / Dify `DOCUMENT_EXTRACTOR` | **stub** | 文件检索 |
 | `weather` | 千智独有 | **stub** | 天气查询 |

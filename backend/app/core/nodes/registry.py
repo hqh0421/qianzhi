@@ -13,33 +13,25 @@ from app.core.nodes.handlers import (
     ConditionNodeHandler,
     DatetimeNodeHandler,
     EndNodeHandler,
-    ErrorNodeHandler,
     EvaluatorNodeHandler,
     FileNodeHandler,
     FileParserNodeHandler,
-    FileSearchNodeHandler,
-    HumanInTheLoopNodeHandler,
     IterationNodeHandler,
     JsonNodeHandler,
     KnowledgeNodeHandler,
     ListNodeHandler,
     LlmNodeHandler,
     LoopNodeHandler,
-    NotifyNodeHandler,
-    ParallelNodeHandler,
     ParamExtractNodeHandler,
     RouterNodeHandler,
     SearchNodeHandler,
-    SubflowNodeHandler,
     TableNodeHandler,
     TemplateNodeHandler,
     TranslateNodeHandler,
     ToolNodeHandler,
-    TtsNodeHandler,
     VarAggNodeHandler,
     VariableNodeHandler,
     WaitNodeHandler,
-    WeatherNodeHandler,
 )
 from app.core.nodes.handlers._start import PatchedStartNodeHandler, PatchedWebhookNodeHandler
 
@@ -79,8 +71,6 @@ def create_default_node_registry() -> NodeRegistry:
         ConditionNodeHandler(),
         LoopNodeHandler(),
         IterationNodeHandler(),
-        ParallelNodeHandler(),
-        ErrorNodeHandler(),
         LlmNodeHandler(),
         AgentNodeHandler(),
         ClassifierNodeHandler(),
@@ -98,22 +88,13 @@ def create_default_node_registry() -> NodeRegistry:
         SearchNodeHandler(),
         TranslateNodeHandler(),
         EvaluatorNodeHandler(),
-        HumanInTheLoopNodeHandler(),
-        TtsNodeHandler(),
         JsonNodeHandler(),
         ListNodeHandler(),
         KnowledgeNodeHandler(),
-        SubflowNodeHandler(),
-        FileSearchNodeHandler(),
-        WeatherNodeHandler(),
         FileParserNodeHandler(),
         FileNodeHandler(),
         TableNodeHandler(),
     ]
     for handler in handlers:
         registry.register(handler)
-    for node_type in ("slack", "gmail", "wecom", "discord", "email"):
-        notify_handler = NotifyNodeHandler()
-        notify_handler.node_type = node_type
-        registry.register(notify_handler)
     return registry

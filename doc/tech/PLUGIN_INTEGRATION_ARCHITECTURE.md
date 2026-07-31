@@ -1,6 +1,6 @@
 # 插件与集成架构
 
-更新时间：2026-07-27（按 Skill 包存储、独立 runner、产物下载和内置 Skill 规划复核）
+更新时间：2026-07-31（按 Skill 信任门禁、六领域 Agent 工具所有权、独立 runner 和内置 Skill 复核）
 
 ## 1. 概述
 
@@ -369,8 +369,9 @@ Skill 仍然只作为提示词/知识型 Skill 加载。当前 runner 是共享�
 多版本目录和升级 API 仍是后续能力。详细方案见
 [`BUILTIN_SKILLS_ARCHITECTURE.md`](BUILTIN_SKILLS_ARCHITECTURE.md)。
 
-内置 Skill 上线前必须补齐 `trust_status=verified` 执行门禁；当前字段虽然存在，
-`run_user_skill` 调用前尚未强制检查。
+`run_user_skill` 已强制要求 `trust_status=verified`，未验证 Skill 不会进入可执行工具
+目录，直接调用也会被服务层拒绝。该门禁只决定当前共享 runner 是否允许执行，并不把
+未签名包提升为可信来源；发布签名、人工审核流和每次运行独立的强隔离仍待补齐。
 
 ## 11. MCP 兼容与安全边界
 
