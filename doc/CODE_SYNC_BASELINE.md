@@ -1,6 +1,6 @@
 # 千智代码事实基线
 
-校准日期：2026-07-30
+校准日期：2026-07-31
 事实源：当前工作区 `backend/app/`、`backend/migrations/`、`apps/web/` 与自动化测试  
 用途：统一产品、技术、架构和进度文档中的当前实现口径
 
@@ -108,12 +108,14 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 - 统一入口使用 `AgentRuntime` 多步工具调用循环。
 - surface 包含 `workspace_agent`、`workflow_copilot`、`file_agent`、`knowledge_agent`。
 - `workspace_agent` 前置确定性保守路由：首轮、高置信、单领域、只读的 research /
-  knowledge 请求可直达对应子智能体；多轮、写操作、工作流、跨领域、附件/资源上下文、
+  knowledge / file / data 请求可直达对应子智能体；多轮、写操作、工作流、Skill、跨领域、附件/资源上下文、
   审批恢复和低置信请求进入超级智能体。
-- workflow、knowledge 和 research 子智能体已实现；开放网络工具只属于 research，
+- workflow、knowledge、research、file、data、skill 六个子智能体已实现；主智能体默认
+  只持有六个子智能体入口和 `search_tools` / `load_tool_detail`，不直接持有领域内部工具。
+  开放网络工具只属于 research，
   主智能体不能直接调用 `web_search`、`web_fetch`、站内搜索、公开 API 复现或浏览器提取。
-- 快速路径只有在执行成功、内容非空、无需续传/审批且存在可抽取引用时直接返回；
-  否则升级超级智能体，预执行调用、引用和 token 消耗合并到最终响应。
+- research / knowledge 预执行结果固定升级超级智能体审核；file / data 只有在执行成功、
+  内容非空且无需续传/审批时直接返回。升级时预执行调用、引用和 token 消耗合并到最终响应。
 - 路由决策通过 `structured.routeDecision`、消息 metadata 和
   `route:decided` / `route:escalated` SSE 事件保留。
 - Agent 与工具失败可降级为 Observation；模型或传输致命错误才终止整轮。
@@ -175,9 +177,10 @@ Skill Run 表、数据表系统模型和工作流预览专表。
 - 工作区 MCP Server、MCP Tool 和 Skill 具备持久化管理与工作区隔离。
 - 支持兼容 SkillHub API 的远程安装、GitHub 安装、包来源和供应链元数据。
 - 支持本地 Markdown、ZIP 和 `.skill` 包上传；完整 Skill 包存入工作区 MinIO。
-- 超级智能体通过 `load_user_skill` 渐进加载指令和文本资源；带声明式 Python 入口的
-  Skill 可通过 `run_user_skill` 调用独立 `qianzhi-skill-runner`。
-- 工作区 Skill 的创建和更新使用前置 `create_workspace_skill` / `inspect_workspace_skill`：
+- Skill 子智能体通过 `load_user_skill` 渐进加载指令和文本资源；带声明式 Python 入口的
+  Skill 可通过 `run_user_skill` 调用独立 `qianzhi-skill-runner`，主智能体不直接调用这些工具。
+- 工作区 Skill 的创建和更新由 Skill 子智能体使用
+  `create_workspace_skill` / `inspect_workspace_skill`：
   仅可委托已验证的内置 `skill-creator`；同名创建拒绝覆盖，更新必须提供检查返回的
   `contentHash`，并支持以 `iteration_notes` 形成真实试用后的迭代闭环。
 - runner 每个实例串行执行一个任务；执行产物注册为 `WorkspaceFile`，通用超级智能体

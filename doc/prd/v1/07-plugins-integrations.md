@@ -93,7 +93,8 @@ V1 的目标不是立刻建设完整商业市场，而是先完成“从主流�
 
 - Agent 启动时只获得 Skill 名称与描述，调用 `load_user_skill` 后加载完整 `SKILL.md`。
 - Skill 包中的 UTF-8 文本资源通过 `resource_path` 二次按需加载，避免一次占满上下文。
-- 创建或迭代工作区 Skill 时，超级智能体直接调用 `create_workspace_skill`；该 Tool 只委托
+- 创建或迭代工作区 Skill 时，超级智能体委派 Skill 子智能体，由其调用
+  `create_workspace_skill`；该 Tool 只委托
   受信任的内置 `skill-creator`，默认安装生成结果。
 - 更新前必须调用 `inspect_workspace_skill` 获取当前 `contentHash`，更新调用携带
   `existing_skill_name` 和 `existing_content_hash`；同名创建会被拒绝，防止静默覆盖。

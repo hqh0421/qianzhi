@@ -572,7 +572,7 @@ async def load_workspace_subagent_registry(
 
 加载顺序：
 
-1. 注册现有 workflow、knowledge、research 内置定义。
+1. 注册现有 workflow、knowledge、research、file、data、skill 六个内置定义。
 2. 查询当前工作区已发布且启用的 Agent。
 3. 按 `Agent Binding` 过滤可供超级智能体调用的定义。
 4. 用 `DraftSpecV1ToRuntimeAdapter` 编译用户 Agent。
@@ -769,4 +769,3 @@ V1 不修改：
 - 发布产生不可变 revision，任务绑定具体 revision。
 - V1 使用现有 runtime，V2 再统一内部 SDK。
 - V2 必须提供 `Agent Draft Spec V1` 迁移器。
-

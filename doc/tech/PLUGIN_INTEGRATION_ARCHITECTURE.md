@@ -363,8 +363,9 @@ Skill 仍然只作为提示词/知识型 Skill 加载。当前 runner 是共享�
 ### 10.4 平台内置 Skill
 
 当前代码已具备平台内置 Skill 目录、`source_type=builtin` 工作区物化链路，以及内置
-`skill-creator`。超级智能体通过 `create_workspace_skill` 创建或安装，并在更新前通过
-`inspect_workspace_skill` 读取现有定义；底层仍复用 `workspace_skills`、MinIO 和 Runner。
+`skill-creator`。超级智能体委派 Skill 子智能体，由其通过 `create_workspace_skill` 创建或
+安装，并在更新前通过 `inspect_workspace_skill` 读取现有定义；底层仍复用
+`workspace_skills`、MinIO 和 Runner。
 多版本目录和升级 API 仍是后续能力。详细方案见
 [`BUILTIN_SKILLS_ARCHITECTURE.md`](BUILTIN_SKILLS_ARCHITECTURE.md)。
 

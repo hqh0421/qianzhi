@@ -1,13 +1,13 @@
 # 技术方案与进度台账映射
 
-更新时间：2026-07-30
+更新时间：2026-07-31
 
 本映射用于把 `doc/tech/` 的参考项目方案与 `doc/progress/` 的实施台账对应起来。方案文档可以有多个实现台账；没有独立专项台账的模块由后端、前端和项目总览共同追踪。
 
 | 技术方案 | 主进度台账 | 辅助台账 | 维护边界 |
 | :--- | :--- | :--- | :--- |
 | [技术栈](tech/TECH_STACK_SELECTION.md)、[后端架构](tech/backend-architecture.md)、[配置体系](tech/CONFIGURATION_STRATEGY.md)、[SSE](tech/SSE_TRANSPORT.md) | [项目总览](progress/PROJECT_STATUS.md) | [后端](progress/BACKEND_PROGRESS.md)、[前端](progress/FRONTEND_PROGRESS.md) | 基础架构、部署和跨层约束 |
-| [Agent 技术实现](tech/AGENT_TECH_IMPLEMENTATION.md)、[AI Agent 生成](tech/AI_AGENT_GENERATION_ARCHITECTURE.md)、[会话系统](tech/CONVERSATION_SYSTEM.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent Runtime、会话、Agent 生成与附件体验 |
+| [V1 Agent 架构基线](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent 技术实现](tech/AGENT_TECH_IMPLEMENTATION.md)、[AI Agent 生成](tech/AI_AGENT_GENERATION_ARCHITECTURE.md)、[会话系统](tech/CONVERSATION_SYSTEM.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent Runtime、主子智能体职责、工具所有权、会话、Agent 生成与附件体验 |
 | [执行引擎](tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](tech/NODE_ELEMENTS.md)、[节点开发规范](tech/NODE_DEV_STANDARDS.md) | [工作流护栏](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | [Copilot 场景可靠性](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md)、后端/前端台账 | 节点执行、工作流写入、确认与恢复 |
 | [RAG](tech/RAG_TECH_IMPLEMENTATION.md) | [RAG](progress/RAG_PROGRESS.md) | 项目总览 | 知识库、解析、索引、检索与质量 |
 | [文件系统](tech/FILE_SYSTEM_IMPLEMENTATION.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、附件 QA | 工作区文件、MinIO、附件和 Agent 文件工具 |

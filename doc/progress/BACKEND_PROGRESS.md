@@ -1,6 +1,18 @@
 # 千智后端开发进度台账
 
-更新时间：2026-07-30
+更新时间：2026-07-31
+
+### 2026-07-31 V1 超级智能体工具收口与架构冻结
+
+- 主智能体默认工具面已固定为 workflow、knowledge、research、file、data、skill 六个
+  领域子智能体入口和 `search_tools` / `load_tool_detail` 两个受控发现入口。
+- 文件、数据表、Skill、工作流和开放网络内部工具由对应子智能体独占；discovery 不能把
+  领域内部工具重新加载给主智能体。
+- 首轮、高置信、单领域、只读的 knowledge、research、file、data 可由代码优先路由直接
+  预执行；knowledge/research 固定回主智能体审核，file/data 完整且无需审批时可直返。
+- 产品、技术和事实口径已固化到
+  [`AGENT_V1_ARCHITECTURE_BASELINE.md`](../tech/AGENT_V1_ARCHITECTURE_BASELINE.md)。
+  下方旧日期章节是演进记录；与当前架构冲突时以顶部状态和冻结基线为准。
 
 ### 2026-07-30 Gmail、飞书、钉钉 P0 集成完成
 
@@ -109,7 +121,7 @@
 - 工作区 Skill 支持手工 Markdown、本地 Markdown/ZIP/`.skill` 上传，以及
   SkillHub、GitHub、URL 安装与来源同步；完整标准化包写入工作区 MinIO。
 - `load_user_skill` 负责指令和文本资源的渐进加载；`run_user_skill` 负责带声明式
-  Python 入口的 Skill，并已加入超级智能体工具目录。
+  Python 入口的 Skill。该阶段曾加入超级智能体工具目录，现已收口到 Skill 子智能体。
 - `qianzhi-skill-runner` 位于 `backend/runtimes/skill_runner/`，使用独立镜像和
   Compose 服务；当前每个实例串行执行一个任务。
 - runner 产物由后端校验后创建 `WorkspaceFile`，工具结果返回 `fileId` 和鉴权下载路径；
@@ -117,7 +129,8 @@
 - 已实现第一版平台内置 Skill 目录：`skill-creator` 作为完整标准包随代码发布，首次
   列出或加载时复制到当前工作区 MinIO，并以 `builtin + verified` 落库；系统包禁止
   同名覆盖、编辑和删除，可显式同步更新。
-- 超级智能体已获得前置 `create_workspace_skill` / `inspect_workspace_skill`：前者只委托
+- 该阶段超级智能体曾直接获得 `create_workspace_skill` / `inspect_workspace_skill`；现由
+  Skill 子智能体独占。前者只委托
   可信内置创建器并自动安装，后者返回当前包的指令、文本资源和 `contentHash`。创建同名
   Skill 会被拒绝；更新必须名称一致并携带检查得到的哈希，避免静默覆盖和检查后的并发覆盖。
 - 已完成真实创建、检查、更新回归；迭代以 `iteration_notes` 驱动“检查—更新—下一次真实请求试用”闭环。
@@ -297,9 +310,10 @@
 - `search_replace`：查找替换，支持 `replace_all` 和歧义检测
 - `anchored`：锚点定位，支持 `replace_between` / `insert_after` / `delete_between` 三种模式，`occurrence` 指定第几个匹配
 
-#### workspace_agent 白名单开放文件工具
+#### workspace_agent 白名单开放文件工具（历史，2026-07-31 已收口）
 
-- `super_agent_profile.py` 白名单新增 10 个文件工具（file_read/get_content/write/append/list/rename/delete/move/create_folder/patch）
+- 当时 `super_agent_profile.py` 白名单新增 10 个文件工具；当前这些工具已全部归 `file`
+  子智能体，主智能体不再直接持有
 - file_compress / file_decompress / file_manage_sharing 保持延迟加载（通过 search_tools / load_tool_detail）
 - system prompt 已更新，明确文件操作能力
 

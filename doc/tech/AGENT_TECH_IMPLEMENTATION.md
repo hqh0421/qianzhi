@@ -4,6 +4,10 @@
 
 AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)。
 
+V1 当前规范性拓扑、工具所有权与变更门禁以
+[V1 超级智能体架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)为准。本文保留早期演进分析；
+带日期的旧阶段记录只用于追溯，不得覆盖该基线和本文“当前”章节。
+
 ## 1. 结论摘要
 
 当前千智后端已经具备一套**可复用的 AgentRuntime 内核**，包括：
@@ -12,25 +16,23 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 - workflow / knowledge / research / file / data / skill 子智能体
 - 进度事件与首版 trace
 
-但当前**对外入口层仍然偏工作流 Copilot 专用**，主要通过：
-- `POST /api/v1/workflows/generate/stream`
-- `POST /api/v1/workflows/{workflow_id}/copilot/edit`
-- `POST /api/v1/workflows/{workflow_id}/copilot/edit/stream`
+当前对外已经形成通用入口：
 
-来承接多智能体能力。
+- `POST /api/v1/agents/chat`
+- `POST /api/v1/agents/chat/stream`
+- `workspace_agent` 作为统一产品入口，`workflow_copilot` 作为兼容的专业 surface
 
-这意味着：
-- **内核是通用的**
-- **入口不是通用的**
-- 现阶段多智能体能力基本绑定在“生成/编辑工作流”场景上
+因此当前结论是：
 
-对齐 Sim 的下一阶段目标，不是重写 runtime，而是把它上提为一套**通用 agent session / lifecycle / trace / resource context** 架构，再把 workflow copilot 作为其中一个 branch。
+- **内核和主入口已经通用化**
+- **六个领域能力已收口为子智能体**
+- **下一阶段重点是 lifecycle、trace、resource context、结果质量与外部集成治理**
 
 ---
 
-## 1.1 2026-07-02 最新状态修正
+## 1.1 统一入口演进记录
 
-以上结论需要更新一部分：
+2026-07-02 首次完成以下统一入口能力，现继续保留：
 
 - 统一入口已经补上第一版：`POST /api/v1/agents/chat`
 - 流式入口已经补上第一版：`POST /api/v1/agents/chat/stream`
@@ -96,7 +98,8 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 
 - `workspace_agent` 不是一个简单的“工作区聊天助手”
 - 它应该成为**统一面向用户的超级智能体入口**
-- `workflow_copilot`、`knowledge_agent`、后续的 database / file / browser / MCP / skill 能力，都应该成为它可调度的工具能力
+- workflow、knowledge、research、file、data、skill 已成为其可调度的领域子智能体；
+  未覆盖的 workspace MCP 和第三方集成通过受控 discovery 扩展
 - 用户只面对一个统一入口，不需要先自己判断应该去工作流、知识库、文件库还是数据库页面
 
 因此，后续架构方向不是继续把 `workspace_agent` 做成轻量问答分支，而是把它升级为：
@@ -108,7 +111,7 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 这一定位与当前主流超级智能体架构方向一致：
 
 - 统一入口接收用户任务
-- 主智能体先做意图判断和规划
+- 平台先做保守的简单任务路由，主智能体再处理监督路径中的上下文判断和规划
 - 按需搜索/加载具体工具
 - 必要时委派给更专业的子智能体
 - 最终把多步执行结果统一收口给用户
@@ -129,7 +132,11 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 flowchart LR
   User["用户"] --> WorkspaceAgent["workspace_agent 统一入口"]
   WorkspaceAgent --> Router["确定性保守路由"]
-  Router --> Runtime["AgentRuntime"]
+  Router -->|"supervisor"| Runtime["AgentRuntime"]
+  Router -->|"read-only fast path"| FastSpecialists["knowledge / research / file / data"]
+  FastSpecialists -->|"knowledge / research 固定审核"| Planner
+  FastSpecialists -->|"file / data 完整直返"| WorkspaceAgent
+  FastSpecialists -->|"失败 / 续传 / 审批"| Runtime
   Runtime --> Planner["主智能体 LLM"]
   Planner -->|"tool_call: workflow"| WorkflowAgent["workflow 子智能体"]
   Planner -->|"tool_call: knowledge"| KnowledgeAgent["knowledge 子智能体"]
@@ -307,17 +314,19 @@ flowchart LR
 - 已对齐的方向：
   - `workspace_agent` 已切到 `AgentRuntime`
   - `workspace_agent` 与工作流 `agent` 节点开始共享默认超级智能体 profile
-  - 默认 upfront 能力以 `workflow` / `knowledge` / `research` 子智能体入口和必要编排工具为主；
+  - 默认 upfront 能力固定为 `workflow` / `knowledge` / `research` / `file` / `data` /
+    `skill` 六个子智能体入口和两个 discovery 工具；
     `web_search` / `web_fetch` / 动态网页工具不再直接暴露给主智能体
   - `workspace_agent` 入口已增加保守的 code-first router：高置信、单领域、只读的
-    `research` / `knowledge` 请求直接进入对应子智能体；写操作、跨领域、多轮会话、
+    `research` / `knowledge` / `file` / `data` 请求直接进入对应子智能体；写操作、跨领域、多轮会话、
     附件/资源上下文、审批恢复和低置信请求继续进入超级智能体
-  - 专业子智能体直达结果必须具备非空回答和可抽取引用；失败、需续传、需审批或无引用时
-    自动升级给超级智能体审核，预执行结果、引用和 token 消耗会合并到最终 trace
+  - `research` / `knowledge` 预执行结果固定交给超级智能体审核；`file` / `data` 的完整只读
+    结果可以直返；失败、需续传或需审批时自动升级，预执行结果、引用和 token 消耗合并到最终 trace
   - 主智能体增加 `search_tools` / `load_tool_detail`
-  - workspace MCP / skill / dynamic tools 改为默认延迟加载
+  - workspace MCP / 第三方集成等未被领域子智能体覆盖的动态工具改为默认延迟加载；
+    Skill 生命周期工具归 `skill` 子智能体
   - 主智能体 prompt 中的工具目录不再展开全部 deferred 工具参数
-  - workflow / knowledge 子智能体已使用同样的 discovery/load 模式，默认不再 upfront 注入全部内部工具 schema
+  - 六个领域子智能体均采用 `upfront_tools` + discovery/load 模式，默认不一次注入全部内部工具 schema
   - 主智能体和子智能体都已采用“先摘要、后详情”的渐进式工具注入策略
 
 - 仍未完全对齐的点：
@@ -330,10 +339,11 @@ flowchart LR
 `workspace_agent` 的正式架构，不再作为临时过渡方案：
 
 - 路由器负责判断是否简单，不先调用主智能体模型分类。
-- 快速路径当前只开放首轮、高置信、单领域、只读的 research / knowledge。
+- 快速路径当前只开放首轮、高置信、单领域、只读的 research / knowledge / file / data。
 - 主智能体处理普通回答、多轮上下文、模糊任务、跨领域任务、副作用操作和升级审核。
 - 开放网络工具归 research，主智能体不能通过显式配置或动态发现绕过委派。
-- 结果门禁负责快速路径验收；未通过时自动升级，并保留完整审计和成本数据。
+- research / knowledge 固定升级审核；file / data 通过完整性门禁后可直返，未通过时自动升级，
+  并保留完整审计和成本数据。
 
 未来优化优先在该框架内替换路由算法、阈值和专业子智能体实现。只有固定评测证明其他拓扑在
 完成率、误路由、延迟和成本上整体更优时，才允许修改该架构，并同步更新 PRD、代码事实与测试。
@@ -344,15 +354,15 @@ flowchart LR
 
 真正的差距是：
 - **主流超级智能体把多能力系统产品化成了统一入口**
-- **千智虽然已经让 `workspace_agent` 起步具备统一入口形态，但默认能力面仍偏窄**
-- **更多资源能力、trace 和 lifecycle 还没有完全统一到这条主入口上**
+- **千智已经把六个通用领域能力收口为子智能体，主智能体能力面刻意保持窄而稳定**
+- **当前主要差距转为 trace、lifecycle、资源上下文和外部集成治理**
 
 因此后续对齐重点应该是：
 - 让 `workspace_agent` 成为统一超级智能体入口
 - 抽象统一 session
 - 抽象统一 context / trace / attachment / resource 模型
 - 让 `workflow_copilot` 从“唯一主路径”降级为“一个专业 branch / tool 能力”
-- 把 knowledge / file / database / browser / MCP / skill 逐步工具化
+- 在不扩大主智能体领域工具面的前提下，继续完善子智能体、外部集成和治理能力
 
 ---
 
@@ -360,17 +370,18 @@ flowchart LR
 
 ### 4.1 当前设计为什么不够通用
 
-#### 问题 1：新对话入口已经起步，但默认能力面还偏窄
+#### 问题 1：统一入口已落地，生产化治理仍需补齐
 
 当前新对话页已经统一到 `workspace_agent` surface，且后端已接入 `AgentRuntime` 与前置路由，
-但默认直接暴露的能力仍然需要控制：
+默认直接暴露的能力已按冻结基线收口：
 
-- 主智能体白名单以专业子智能体入口、文件、数据表、Skill 和 discovery 编排能力为主；
-  开放网络工具只属于 research
-- file 已纳入统一工具面，database / 更多 workspace 资源能力仍未完全接入
+- 主智能体白名单只包含六个专业子智能体入口和两个 discovery 编排工具；
+  文件、数据表、Skill 和开放网络内部工具不直接暴露
+- file、data 和 skill 已作为领域子智能体纳入统一入口；未覆盖的 workspace MCP 与第三方
+  集成通过受控 discovery 扩展
 - trace、resume、资源上下文消费等生产化能力仍未完全补齐
 
-这意味着它当前还不能真正承担：
+这意味着后续重点不是继续给主智能体堆工具，而是提高以下场景的完整度：
 
 - 通用企业助理
 - 文件分析助理
@@ -402,16 +413,16 @@ flowchart LR
 - 页面入口是统一的
 - 但 prompt/profile/上下文注入/监督逻辑还没有完全统一成一套
 
-#### 问题 4：能力还没有完全工具化
+#### 问题 4：领域能力已子智能体化，外部能力治理仍需完善
 
 你的目标里明确提到：知识库、数据库、文件库、工作流等都应做成工具能力。
 
-当前离这个目标还有差距：
+当前边界如下：
 
-- workflow 能力已经开始沉到统一超级智能体工具面
-- knowledge / file 有首版独立 handler，但 file 等能力还没沉到统一默认工具面
-- database、更多 workspace 资源能力还没纳入统一工具白名单治理
-- `workspace_agent` 已开始成为这些工具的统一调度层，但当前覆盖面仍有限
+- workflow、knowledge、research、file、data、skill 已成为六个领域子智能体
+- 领域内部工具由对应子智能体独占，不再沉到主智能体默认工具面
+- workspace MCP、第三方集成和更多资源能力仍需完善 discovery、权限和审批治理
+- `workspace_agent` 已成为监督、审核和整合层，而不是所有领域工具的直接执行层
 
 ---
 
@@ -529,9 +540,9 @@ flowchart TD
 | `workspace_agent_tool_policy.py` | `workspace_agent` 工具白名单与 allow-list 策略 |
 | `agent_trace_service.py` | 统一 runtime progress / stream event / persisted trace 映射 |
 
-此阶段先做到：
+此阶段目标（历史记录，已由 2026-07-31 六领域架构替代）：
 - `workflow_copilot` 继续保留原有能力
-- `workspace_agent` 能直接调用 `workflow` / `knowledge`
+- `workspace_agent` 当时先接入 `workflow` / `knowledge`
 - API 仍维持现有统一入口，不要求前端重写
 - 先把新对话真正变成“工具型入口”
 
@@ -545,7 +556,7 @@ POST /api/v1/agents/chat/stream
   -> workspace_agent handler
   -> services/workspace_agent/runtime_service.py
   -> code-first route decision
-     -> high-confidence read-only research / knowledge: run_subagent
+     -> high-confidence read-only research / knowledge / file / data: run_subagent
      -> otherwise: AgentRuntime.run
      -> incomplete specialist result: escalate to AgentRuntime.run
 ```
@@ -559,8 +570,8 @@ POST /api/v1/agents/chat/stream
   再由主智能体按领域路由，不直接调用底层联网工具。
 - 旧逻辑下固定 5 步容易在多轮搜索后耗尽，暴露 fallback；动态步数 + 最终 synthesis + 搜索预算后，主页面行情类问题能在 3 次搜索后正常总结。
 - 当前检索链路由 `research` 子智能体执行 `web_search -> web_fetch -> dynamic fallback`；
-  明确且只读的联网请求可直接返回；无引用、失败、需续传或需审批时，超级智能体继续审核
-  来源覆盖、时效、冲突和证据缺口后整合输出。
+  明确且只读的联网请求可以前置执行，但结果固定回到超级智能体，由其审核来源覆盖、时效、
+  冲突和证据缺口后整合输出。
 - 工作流画布中的 `search` 节点也已升级到同一套两层检索结构，避免 Agent 工具与节点执行能力分裂。
 - “今天/最新/实时/价格/行情/新闻/政策/版本”等时效任务已采用时间优先评分，但时间不是唯一因子，仍会同时比较相关性和来源可信度。
 
@@ -713,7 +724,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 ### 已完成
 
 - 主从进程内多智能体框架
-- workflow / knowledge 子智能体
+- workflow / knowledge / research / file / data / skill 六个子智能体
 - 主智能体多步 tool loop
 - 主智能体和子智能体并行工具执行（对齐 Sim 的 Promise.allSettled 模式：asyncio.gather + Semaphore + return_exceptions=True）
 - workflow Copilot 历史消息闭环
@@ -732,7 +743,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - `web_fetch` 仅对 `research` 子智能体开放，用于读取搜索候选 URL 正文；主智能体不直接加载
 - 工具完成事件已透出质量/预算 trace 元数据
 - 14 个文件工具全面对齐 Sim Copilot 服务端文件操作（read/get_content/write/append/fetch+headers/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch search_replace+anchored）
-- workspace_agent 白名单已开放文件工具（10 个直接可用 + 3 个延迟加载）
+- 文件工具已全部收口到 `file` 子智能体，主智能体白名单不再直接开放
 - 文件工具 executor 接口已修复（与 registry 的 `(payload, session)` 签名对齐）
 
 ### 部分完成
@@ -784,7 +795,8 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 1. 继续扩展 message governance，对过期工具结果做摘要，对失败 assistant 消息写入结构化 metadata，并补 PII/敏感信息治理。
 2. 让 runtime 消费 `web_search.quality` 与 `web_fetch` 抽取质量，低质量结果触发 query rewrite、可信来源限定搜索、浏览器 fallback 或降级回答。
 3. 把 `web_search` 专用预算抽成统一 tool budget policy，覆盖高成本工具、子智能体委派和动态工具。
-4. 继续扩 `workspace_agent` 的统一工具面；文件工具和正式文件资产已接入，下一步优先补附件检索、缓存和页码引用。
+4. 保持 `workspace_agent` 八入口工具面不扩张；下一步优先补附件检索、缓存、页码引用和
+   子智能体结果质量门禁。
 5. 把 `workspace_agent` / 工作流 `agent` 节点 / 子智能体的共享 profile 继续下沉。
 6. 抽更清晰的 tool policy / payload / planner 公共层。
 7. 让 `workflow_copilot` 逐步收敛为专业 branch / tool 能力。

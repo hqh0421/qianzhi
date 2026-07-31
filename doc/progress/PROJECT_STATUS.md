@@ -1,9 +1,9 @@
 # 千智项目进度总览
 
-更新时间：2026-07-30
+更新时间：2026-07-31
 
 - **Skill 与 Runner**：完整包已按工作区存入 MinIO；首个系统内置 `skill-creator`
-  已加入仓库目录并在工作区首次使用时自动物化；超级智能体可通过
+  已加入仓库目录并在工作区首次使用时自动物化；Skill 子智能体可通过
   `load_user_skill` 加载通用指令，通过 `run_user_skill` 在独立 runner 执行声明式 Python
   入口；Skill 创建和迭代通过前置 `create_workspace_skill` / `inspect_workspace_skill`
   编排，产物注册为 `WorkspaceFile` 并在对话中提供鉴权下载。
@@ -21,16 +21,19 @@
 对应 PRD：V1 见 `doc/prd/v1/`，V2 见 `doc/prd/v2/`。
 当前阶段：主攻 V1 高完成度演示版，优先打通并打磨 Agent、工作流、知识库和文件的真实场景闭环，用于客户交流；完整稳定性和生产级治理进入 V2。
 
-## 2026-07-30 超级智能体执行架构固定
+## 2026-07-31 V1 超级智能体六领域架构冻结
 
 - **产品入口不变**：用户仍只面对一个通用超级智能体入口，不需要选择内部 Agent。
 - **执行层固定**：入口后采用“保守前置路由器 → 专业快速路径或超级智能体监督路径”。
-- **当前快速路径**：只开放首轮、高置信、单领域、只读的 `research` / `knowledge` 请求。
+- **当前快速路径**：只开放首轮、高置信、单领域、只读的 `research` / `knowledge` /
+  `file` / `data` 请求；前两类固定回主智能体审核，后两类完整时可直返。
 - **监督路径**：多轮、模糊、写操作、工作流、跨领域、附件/资源上下文、审批恢复和
   低置信请求进入超级智能体。
 - **联网归属**：`web_search`、`web_fetch`、动态网页和公开 API 工具统一归
   `research` 子智能体，主智能体不直接调用。
-- **结果门禁**：快速路径无引用、失败、内容为空、需要续传或审批时自动升级超级智能体；
+- **主智能体工具面**：只保留六个领域子智能体入口和 `search_tools` / `load_tool_detail`，
+  文件、数据表、Skill、工作流和联网内部工具都不能重新发现或直接调用。
+- **结果门禁**：快速路径失败、内容为空、需要续传或审批时自动升级超级智能体；
   路由、升级、引用和 token 消耗保留在响应与执行事件中。
 - **架构状态**：该方案已作为当前固定基线同步到跨版本产品总纲、V1 总览、Agent PRD、
   技术实现和代码事实基线。后续只有在固定评测证明新方案整体更优时才调整。
@@ -227,7 +230,8 @@
 - **file_fetch 增加 headers 参数**：对齐 Sim，支持下载需要认证的文件（如 Authorization Bearer token）
 - **file_write 增加 content_type 参数**：对齐 Sim，支持显式指定 MIME 类型
 - **新增 6 个文件工具**：`file_rename` / `file_delete` / `file_move` / `file_list` / `file_create_folder` / `file_patch`（search_replace / anchored 编辑），对齐 Sim Copilot 服务端文件操作
-- **workspace_agent 白名单开放文件工具**：`super_agent_profile.py` 白名单新增 10 个文件工具，system prompt 已更新
+- **历史架构说明**：当时 `workspace_agent` 白名单曾开放 10 个文件工具；该设计已在
+  2026-07-31 被六领域子智能体架构替代，现由 `file` 子智能体独占。
 
 #### 对齐后工具覆盖
 

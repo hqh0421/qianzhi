@@ -4,6 +4,10 @@
 
 代码事实校准入口：[`doc/CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md)。当产品规划、历史进度和技术文档表述冲突时，以当前代码、数据库迁移、测试和该基线为准。
 
+V1 Agent 架构冻结入口：[`doc/tech/AGENT_V1_ARCHITECTURE_BASELINE.md`](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)。
+主智能体工具面、子智能体工具所有权、快速路径和审核门禁的修改必须同步更新产品、技术、
+事实基线、进度台账与回归测试，不能只修改提示词或单篇文档。
+
 ## 目录结构
 
 | 目录 | 用途 |

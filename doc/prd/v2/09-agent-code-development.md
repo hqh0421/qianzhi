@@ -21,7 +21,8 @@ V1 技术基线：[AI 生成子智能体技术方案](../../tech/AI_AGENT_GENERA
 3. 在 `backend/app/core/agent/agents/__init__.py` 中显式导入并注册。
 4. 由 `SubAgentRegistry` 和 `run_subagent()` 加载与执行。
 
-现有 `SubAgentDefinition` 已包含名称、委派描述、系统提示词、工具列表、最大模型步数和工具并行数，能够支撑系统内置 workflow、knowledge、research 等子智能体。
+现有 `SubAgentDefinition` 已包含名称、委派描述、系统提示词、工具列表、最大模型步数和工具并行数，
+当前支撑 workflow、knowledge、research、file、data、skill 六个系统内置子智能体。
 
 这套方式是**内部代码骨架**，还不是稳定的**内部 SDK**，更不是完整的**高码接入标准**。它还缺少通用运行上下文、类型化事件与结果、可注入定义提供器、业务校验解耦、包清单、稳定 schema、SDK/CLI、动态加载、版本兼容、同步、发布、回滚、签名和供应链治理。因此内部 SDK 重构与高码能力整体进入 V2。
 
@@ -220,7 +221,7 @@ V2 可以先交付纯声明式高码标准，再根据真实需求开放受支�
 - 通用 Runner 与 Workflow 专用校验解耦。
 - `AgentStrategy` 协议、`react` 兼容实现和 V1 行为回归测试。
 - `Agent Draft Spec V1` 迁移器和兼容回归测试。
-- 将现有 workflow、knowledge、research 内置智能体迁入内部 SDK。
+- 将现有六个内置领域子智能体迁入内部 SDK。
 
 ### 11.2 V2-B：运行策略与声明式高码标准
 
