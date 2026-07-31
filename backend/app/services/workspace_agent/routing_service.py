@@ -7,7 +7,7 @@ import re
 from app.services.workspace_agent.route_models import WorkspaceAgentRouteDecision
 
 _SIDE_EFFECT_PATTERNS = (
-    r"(?:创建|新建|生成|搭建|修改|编辑|删除|移除|重命名|移动|写入|保存|追加).{0,12}(?:工作流|文件|文件夹|数据表|记录|技能|skill)",
+    r"(?:创建|新建|新增|生成|搭建|修改|更新|编辑|插入|删除|清空|移除|重命名|移动|写入|保存|追加|导入).{0,12}(?:工作流|文件|文件夹|数据表|记录|技能|skill)",
     r"(?:运行|执行|触发|发布|部署|安装|发送|通知|上传|下载|压缩|解压).{0,12}(?:工作流|脚本|技能|skill|文件|消息|邮件)",
 )
 
@@ -40,14 +40,25 @@ _RESEARCH_TERMS = (
     "查证",
     "调研",
 )
-_CROSS_DOMAIN_TERMS = (
+_FILE_TERMS = (
     "文件",
     "文件夹",
+    "目录",
+)
+_DATA_TERMS = (
     "数据表",
     "表格",
+    "数据行",
+    "记录",
+)
+_SKILL_TERMS = (
     "skill",
     "技能",
+)
+_INTEGRATION_TERMS = (
     "mcp",
+    "集成",
+    "连接器",
     "浏览器操作",
 )
 
@@ -78,9 +89,22 @@ def route_workspace_agent_request(
     workflow_match = _contains_any(text, _WORKFLOW_TERMS)
     knowledge_match = _contains_any(text, _KNOWLEDGE_TERMS)
     research_match = _contains_any(text, _RESEARCH_TERMS)
-    cross_domain_match = _contains_any(text, _CROSS_DOMAIN_TERMS)
+    file_match = _contains_any(text, _FILE_TERMS)
+    data_match = _contains_any(text, _DATA_TERMS)
+    skill_match = _contains_any(text, _SKILL_TERMS)
+    integration_match = _contains_any(text, _INTEGRATION_TERMS)
 
-    matched_domains = sum((workflow_match, knowledge_match, research_match, cross_domain_match))
+    matched_domains = sum(
+        (
+            workflow_match,
+            knowledge_match,
+            research_match,
+            file_match,
+            data_match,
+            skill_match,
+            integration_match,
+        )
+    )
     if matched_domains > 1:
         return WorkspaceAgentRouteDecision(reason="multiple_domains")
     if has_attachments or has_resource_refs:
@@ -103,4 +127,22 @@ def route_workspace_agent_request(
             reason="single_domain_read_only",
             confidence=0.94,
         )
+    if file_match:
+        return WorkspaceAgentRouteDecision(
+            executionMode="specialist",
+            targetAgent="file",
+            needsReview=False,
+            reason="single_domain_read_only",
+            confidence=0.93,
+        )
+    if data_match:
+        return WorkspaceAgentRouteDecision(
+            executionMode="specialist",
+            targetAgent="data",
+            needsReview=False,
+            reason="single_domain_read_only",
+            confidence=0.92,
+        )
+    if skill_match or integration_match:
+        return WorkspaceAgentRouteDecision(reason="specialist_requires_supervision")
     return WorkspaceAgentRouteDecision(reason="no_high_confidence_route")

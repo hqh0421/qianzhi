@@ -1,13 +1,18 @@
 import asyncio
 from types import SimpleNamespace
 
+from app.core.agent.subagent import SubAgentResult
+from app.core.agent.tools.registry import AgentToolRegistry
 from app.schemas.agent_runtime import (
     AgentCitation,
     AgentRuntimeRunResponse,
     AgentRuntimeToolCall,
 )
 from app.services.workspace_agent.routing_service import route_workspace_agent_request
-from app.services.workspace_agent.runtime_service import run_workspace_agent_runtime
+from app.services.workspace_agent.runtime_service import (
+    _run_specialist_fast_path,
+    run_workspace_agent_runtime,
+)
 
 
 def test_clear_research_request_uses_specialist_fast_path() -> None:
@@ -25,6 +30,50 @@ def test_clear_knowledge_request_uses_specialist_fast_path() -> None:
     assert decision.target_agent == "knowledge"
 
 
+def test_clear_file_and_data_reads_use_specialist_fast_path() -> None:
+    file_decision = route_workspace_agent_request("列出工作区文件夹中的文件")
+    data_decision = route_workspace_agent_request("查询数据表中最近十条记录")
+
+    assert file_decision.execution_mode == "specialist"
+    assert file_decision.target_agent == "file"
+    assert data_decision.execution_mode == "specialist"
+    assert data_decision.target_agent == "data"
+
+
+def test_file_read_fast_path_does_not_require_citations(monkeypatch) -> None:
+    async def load_registry(**_kwargs):
+        return AgentToolRegistry()
+
+    async def run_file_agent(*_args, **_kwargs):
+        return SubAgentResult(ok=True, content="工作区共有 3 个文件。")
+
+    monkeypatch.setattr(
+        "app.services.workspace_agent.runtime_service.load_agent_tool_registry",
+        load_registry,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.runtime_service.run_subagent",
+        run_file_agent,
+    )
+    decision = route_workspace_agent_request("列出工作区文件")
+
+    response, metadata = asyncio.run(
+        _run_specialist_fast_path(
+            decision=decision,
+            task="列出工作区文件",
+            workspace_id="workspace-1",
+            model_config=None,
+            session=None,
+            progress_callback=None,
+            abort_signal=None,
+        )
+    )
+
+    assert response is not None
+    assert response.content == "工作区共有 3 个文件。"
+    assert metadata["needsSupervisorReview"] is False
+
+
 def test_cross_domain_request_uses_supervisor() -> None:
     decision = route_workspace_agent_request("搜索最新行业资料并创建一个工作流")
 
@@ -35,6 +84,7 @@ def test_cross_domain_request_uses_supervisor() -> None:
 def test_workflow_and_side_effect_requests_use_supervisor() -> None:
     assert route_workspace_agent_request("查看工作流当前节点").execution_mode == "supervisor"
     assert route_workspace_agent_request("删除工作区文件").execution_mode == "supervisor"
+    assert route_workspace_agent_request("更新数据表中的记录").execution_mode == "supervisor"
 
 
 def test_resources_and_approval_resume_disable_fast_path() -> None:

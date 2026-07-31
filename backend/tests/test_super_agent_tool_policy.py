@@ -27,7 +27,13 @@ async def _noop_executor(payload, session):
     raise AssertionError("executor should not be called")
 
 
-def _tool(name: str, *, service: str | None = None, dynamic: bool = False) -> AgentToolDefinition:
+def _tool(
+    name: str,
+    *,
+    service: str | None = None,
+    dynamic: bool = False,
+    defer_loading: bool = False,
+) -> AgentToolDefinition:
     return AgentToolDefinition(
         name=name,
         title=name,
@@ -36,6 +42,7 @@ def _tool(name: str, *, service: str | None = None, dynamic: bool = False) -> Ag
         service=service,
         input_model=_EmptyInput,
         executor=_noop_executor,
+        defer_loading=defer_loading,
         params={"dynamic": True} if dynamic else {},
     )
 
@@ -70,6 +77,56 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         )
         self.assertTrue(set(definitions["research"].tools).issubset(registry_names))
         self.assertTrue(set(definitions["workflow"].tools).issubset(registry_names))
+        self.assertEqual(
+            definitions["file"].tools,
+            [
+                "file_read",
+                "file_get_content",
+                "file_fetch",
+                "file_write",
+                "file_append",
+                "file_compress",
+                "file_decompress",
+                "file_manage_sharing",
+                "file_list",
+                "file_rename",
+                "file_delete",
+                "file_move",
+                "file_create_folder",
+                "file_patch",
+            ],
+        )
+        self.assertEqual(definitions["data"].tools, ["table"])
+        self.assertEqual(
+            definitions["skill"].tools,
+            [
+                "create_workspace_skill",
+                "inspect_workspace_skill",
+                "load_user_skill",
+                "run_user_skill",
+            ],
+        )
+        self.assertTrue(set(definitions["file"].tools).issubset(registry_names))
+        self.assertTrue(set(definitions["data"].tools).issubset(registry_names))
+
+    def test_subagents_keep_only_high_frequency_core_tools_upfront(self):
+        definitions = {
+            definition.name: definition
+            for definition in create_default_subagent_registry().list()
+        }
+
+        self.assertEqual(definitions["workflow"].upfront_tools, ["edit_workflow"])
+        self.assertEqual(
+            definitions["research"].upfront_tools,
+            ["web_retrieve", "web_search"],
+        )
+        self.assertEqual(
+            definitions["knowledge"].upfront_tools,
+            ["list_knowledge_bases", "knowledge_search"],
+        )
+        self.assertEqual(definitions["data"].upfront_tools, ["table"])
+        for definition in definitions.values():
+            self.assertTrue(set(definition.upfront_tools).issubset(definition.tools))
 
     def test_builtin_agent_and_tool_descriptions_are_chinese(self):
         definitions = create_default_subagent_registry().list()
@@ -124,6 +181,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         registry.register(_tool("load_tool_detail"))
         registry.register(_tool("browser_network_discover"))
         registry.register(_tool("browser_use_run_task"))
+        registry.register(_tool("gmail-read-tool", defer_loading=True))
         registry.register(_tool("workspace-dynamic-tool", dynamic=True))
 
         allowed = _build_main_agent_allowed_tool_names(
@@ -140,6 +198,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
 
         self.assertNotIn("browser_network_discover", allowed)
         self.assertNotIn("browser_use_run_task", allowed)
+        self.assertIn("gmail-read-tool", allowed)
         self.assertIn("workspace-dynamic-tool", allowed)
 
     def test_research_tools_remain_child_owned_when_research_is_not_visible(self):
@@ -159,34 +218,52 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         )
         self.assertTrue(research_tools.isdisjoint(allowed))
 
-    def test_profile_delegates_research_tools_instead_of_exposing_them_to_main(self):
+    def test_profile_exposes_only_specialists_and_discovery_tools(self):
         allowed = get_default_super_agent_allowed_tool_names()
-        research_tools = set(create_default_subagent_registry().get("research").tools)
+        subagents = create_default_subagent_registry()
+        child_tools = {
+            tool_name
+            for definition in subagents.list()
+            for tool_name in definition.tools
+        }
 
-        self.assertTrue(
+        self.assertEqual(
+            allowed,
             {
-                "create_workspace_skill",
-                "inspect_workspace_skill",
-                "load_user_skill",
-                "file_fetch",
-                "file_compress",
-                "file_decompress",
-                "file_manage_sharing",
+                "workflow",
+                "knowledge",
                 "research",
-            }.issubset(allowed)
+                "file",
+                "data",
+                "skill",
+                "search_tools",
+                "load_tool_detail",
+            },
         )
-        self.assertTrue(research_tools.isdisjoint(allowed))
+        self.assertTrue(child_tools.isdisjoint(allowed))
 
-    def test_profile_requires_research_delegation_and_review(self):
+    def test_profile_defines_supervisor_routing_delegation_and_review(self):
         prompt = build_default_super_agent_system_prompt()
 
-        self.assertIn("必须委派", prompt)
-        self.assertIn("不得直接调用", prompt)
-        self.assertIn("浏览器访问能力全部属于 `research`", prompt)
-        self.assertIn("先审核来源覆盖", prompt)
-        self.assertIn("再次委派给 `research`", prompt)
-        for internal_tool in create_default_subagent_registry().get("research").tools:
-            self.assertNotIn(internal_tool, prompt)
+        for section in (
+            "工作方式",
+            "专业能力路由",
+            "委派契约",
+            "动态工具与外部集成",
+            "安全与权限",
+            "失败、歧义与恢复",
+            "最终回答",
+        ):
+            self.assertIn(section, prompt)
+        for subagent_name in ("workflow", "knowledge", "research", "file", "data", "skill"):
+            self.assertIn(f"`{subagent_name}`", prompt)
+        self.assertIn("必须委派对应子智能体", prompt)
+        self.assertIn("审核 Observation", prompt)
+        self.assertIn("互不依赖的子任务可以并行委派", prompt)
+        self.assertIn("不要原样拼接子智能体输出", prompt)
+        for definition in create_default_subagent_registry().list():
+            for internal_tool in definition.tools:
+                self.assertNotIn(internal_tool, prompt)
 
     def test_generic_react_prompt_does_not_instruct_main_to_use_research_tools(self):
         self.assertNotIn("web_search", REACT_EXECUTION_PROMPT)
@@ -194,15 +271,19 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertNotIn("browser_", REACT_EXECUTION_PROMPT)
         self.assertIn("调用该子智能体", REACT_EXECUTION_PROMPT)
 
-    def test_profile_routes_skill_creation_to_verified_creator(self):
-        prompt = build_default_super_agent_system_prompt()
+    def test_specialist_prompts_define_evidence_and_execution_contracts(self):
+        definitions = {
+            definition.name: definition
+            for definition in create_default_subagent_registry().list()
+        }
 
-        self.assertIn("create_workspace_skill", prompt)
-        self.assertIn("inspect_workspace_skill", prompt)
-        self.assertIn("skill-creator", prompt)
-        self.assertIn("export_only", prompt)
-        self.assertIn("acceptance_tests", prompt)
-        self.assertIn("iteration_notes", prompt)
+        self.assertIn("搜索摘要只用于发现来源", definitions["research"].system_prompt)
+        self.assertIn("空壳 HTML", definitions["research"].system_prompt)
+        self.assertIn("文档明确记载", definitions["knowledge"].system_prompt)
+        self.assertIn("实际变化", definitions["file"].system_prompt)
+        self.assertIn("影响行数", definitions["data"].system_prompt)
+        self.assertIn("验收标准", definitions["skill"].system_prompt)
+        self.assertIn("真实运行记录和 trace", definitions["workflow"].system_prompt)
 
     def test_create_workspace_skill_is_available_without_deferred_loading(self):
         registry = AgentToolRegistry()
@@ -216,6 +297,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         registry = AgentToolRegistry()
         registry.register(_tool("load_user_skill", service="skill"))
         registry.register(_tool("mcp-server-tool", service="mcp"))
+        registry.register(_tool("integration-tool", service="gmail", defer_loading=True))
         registry.register(_tool("workspace-dynamic-tool", dynamic=True))
         registry.register(_tool("file_compress"))
         registry.register(_tool("browser_use_extract"))
@@ -231,6 +313,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
             {
                 "load_user_skill",
                 "mcp-server-tool",
+                "integration-tool",
                 "workspace-dynamic-tool",
                 "file_compress",
                 "browser_use_extract",

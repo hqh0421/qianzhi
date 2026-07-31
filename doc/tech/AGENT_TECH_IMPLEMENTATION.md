@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-更新时间：2026-07-16
+更新时间：2026-07-31
 
 AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)。
 
@@ -9,7 +9,7 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 当前千智后端已经具备一套**可复用的 AgentRuntime 内核**，包括：
 - 多步 tool calling loop
 - 主智能体 + 子智能体调度
-- workflow / knowledge 子智能体
+- workflow / knowledge / research / file / data / skill 子智能体
 - 进度事件与首版 trace
 
 但当前**对外入口层仍然偏工作流 Copilot 专用**，主要通过：
@@ -86,9 +86,11 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 - 前端新对话是工作区级 conversation 入口，不再直接绑某个 workflow
 - 后端 `workspace_agent` 已接入 `AgentRuntime`，不再是普通单轮 completion handler
 - `workspace_agent` 与工作流 `agent` 节点已经开始共享默认超级智能体 profile
-- 当前主智能体默认保留 `workflow`、`knowledge`、`research` 等专业子智能体入口，以及文件、
-  数据表、Skill 和工具发现等编排能力；开放网络检索工具只对 `research` 子智能体开放
-- 主智能体和子智能体都已采用“先摘要搜索，再按需加载详情 schema”的渐进式工具注入策略
+- 当前主智能体只保留 `workflow`、`knowledge`、`research`、`file`、`data`、`skill`
+  六个专业子智能体入口，以及 `search_tools` / `load_tool_detail` 两个动态工具发现入口
+- 文件、数据表、Skill 和开放网络工具全部由对应子智能体独占，不能通过主智能体白名单
+  或动态工具发现绕过边界
+- 子智能体采用“高频核心 schema 常驻 + 其余内部工具先摘要搜索、再按需加载详情”的渐进式注入策略
 
 目标定位则应明确为：
 
@@ -125,21 +127,24 @@ AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AG
 
 ```mermaid
 flowchart LR
-  User["用户"] --> WorkflowCopilot["Workflow Copilot API"]
-  WorkflowCopilot --> CopilotService["copilot_service.py"]
-  CopilotService --> Runtime["AgentRuntime"]
+  User["用户"] --> WorkspaceAgent["workspace_agent 统一入口"]
+  WorkspaceAgent --> Router["确定性保守路由"]
+  Router --> Runtime["AgentRuntime"]
   Runtime --> Planner["主智能体 LLM"]
   Planner -->|"tool_call: workflow"| WorkflowAgent["workflow 子智能体"]
   Planner -->|"tool_call: knowledge"| KnowledgeAgent["knowledge 子智能体"]
-  Planner -->|"tool_call: file_*"| FileTools["文件工具 (14个)"]
-  Planner -->|"tool_call: browser_*"| BrowserTools["浏览器工具"]
+  Planner -->|"tool_call: research"| ResearchAgent["research 子智能体"]
+  Planner -->|"tool_call: file"| FileAgent["file 子智能体"]
+  Planner -->|"tool_call: data"| DataAgent["data 子智能体"]
+  Planner -->|"tool_call: skill"| SkillAgent["skill 子智能体"]
+  Planner --> Discovery["动态 MCP / 集成工具发现"]
   WorkflowAgent --> WorkflowTools["workflow 只读/编辑工具"]
   KnowledgeAgent --> KnowledgeTools["知识库工具"]
-  WorkflowTools --> Runtime
-  KnowledgeTools --> Runtime
-  FileTools --> Runtime
-  BrowserTools --> Runtime
-  Runtime --> CopilotService
+  ResearchAgent --> ResearchTools["开放网络与只读浏览器工具"]
+  FileAgent --> FileTools["文件工具 (14个)"]
+  DataAgent --> DataTools["数据表工具"]
+  SkillAgent --> SkillTools["Skill 生命周期工具"]
+  Runtime --> WorkspaceAgent
 ```
 
 ### 2.2 模块职责
@@ -151,6 +156,10 @@ flowchart LR
 | 子智能体注册 | `backend/app/core/agent/agents/__init__.py` | 注册默认子智能体 |
 | workflow 子智能体 | `backend/app/core/agent/agents/workflow_agent.py` | 工作流感知与编辑 |
 | knowledge 子智能体 | `backend/app/core/agent/agents/knowledge_agent.py` | 知识库任务封装 |
+| research 子智能体 | `backend/app/core/agent/agents/research_agent.py` | 开放网络调研、动态页面升级与证据整理 |
+| file 子智能体 | `backend/app/core/agent/agents/file_agent.py` | 工作区文件和文件夹生命周期 |
+| data 子智能体 | `backend/app/core/agent/agents/data_agent.py` | 工作区数据表查询与写入 |
+| skill 子智能体 | `backend/app/core/agent/agents/skill_agent.py` | Skill 创建、检查、更新、加载与执行 |
 | 工具注册中心 | `backend/app/core/agent/tools/registry.py` | schema、执行、结果协议、参数防御 |
 | workflow 查询工具 | `backend/app/core/agent/tools/workflow.py` | get/list/search/schema/run options/upstream refs |
 | workflow 编辑工具 | `backend/app/core/agent/tools/edit_workflow/` | 批量 operation 引擎：add/edit/delete/insert/extract + params.connections；代码自动建边、校验、恢复挂起边、lint、targeted autolayout 与持久化 |
@@ -160,48 +169,42 @@ flowchart LR
 
 ### 2.3 当前主智能体可见能力
 
-当前实现已经从“主智能体直接持有全量工具 schema”调整为“少量常驻工具 + 延迟加载工具”。
+当前共享默认超级智能体 profile 已从“主智能体直接持有领域工具”收敛为“专业子智能体入口 +
+动态工具发现入口”。默认白名单固定为：
 
-当前共享默认超级智能体 profile 直接暴露四类能力：
-
-1. 直接工具
-- `web_search`
-
-2. 子智能体委派工具
+1. 子智能体委派工具
 - `workflow`
 - `knowledge`
+- `research`
+- `file`
+- `data`
+- `skill`
 
-3. 工具发现工具
+2. 主控编排工具
 - `search_tools`
 - `load_tool_detail`
 
-其中，以下工具在第一阶段改造后默认不再 upfront 注入完整 schema，而是通过 `search_tools` / `load_tool_detail` 按需暴露：
-- workspace MCP tools
-- workspace skill loader
-- dynamic tools
-- 其他未进入当前默认白名单的扩展工具
-
-其中 workflow 子智能体内部再持有：
-- `get_workflow`
-- `list_nodes`
-- `search_nodes`
-- `get_workflow_run_options`
-- `get_node_upstream_references`
-- `get_block_type_metadata`
-- `edit_workflow`
+主智能体不再直接持有文件、数据表、Skill、开放网络或浏览器工具。workspace MCP、第三方集成和
+其他运行时动态工具仍通过两段式发现/加载进入主控，但不能重新加载任何子智能体内部工具。
 
 说明：
-- 主智能体仍然不会直接看到 workflow 子智能体内部编辑工具。
+- 所有子智能体内部工具在运行时先按完整默认子智能体注册表计算 ownership，再筛选本轮可见
+  子智能体；因此即使调用方定制白名单或隐藏某个子智能体，也不能把其内部工具暴露给主智能体。
 - 工作流名称和 `description` 由 `workflow_service.save_workflow_db()` 的固定元数据逻辑自动维护，`description` 用于后续智能体选择工作流工具，不再依赖 Agent 调用重命名工具。
 - 会话标题由 `conversation_title_service.py` 作为固定生命周期维护：首轮 assistant 回复落库后生成短标题，写回 `conversations.title`，并在 `memory.autoTitleGenerated` 标记，避免后续轮次或用户自定义标题被覆盖。
-- workflow / knowledge 子智能体当前默认只先拿 `search_tools` / `load_tool_detail`，再按需加载内部工具 schema。
-- 这和此前“主智能体拿到全部可见工具完整 schema”的旧描述不同，旧描述已失效。
+- `SubAgentDefinition.upfront_tools` 只常驻每个领域最高频的核心 schema；其余内部工具继续通过
+  子智能体自己的摘要搜索与详情加载链路按需注入。
+- `workspace_agent` 的代码优先路由可让高置信、单领域、只读的 knowledge / research / file /
+  data 请求直接进入对应子智能体；写操作、跨领域、多轮、附件/资源和审批恢复仍进入主控。
+- knowledge / research 的预执行结果固定交给主控审核证据；file / data 的完整只读结果可以直返，
+  从而控制简单任务的额外延迟。
 
 补充说明：
 
 - 以上“主智能体”描述，当前已经同时适用于 `workspace_agent` 默认链路，以及未显式覆写工具配置时的工作流 `agent` 节点。
 - `workflow_copilot` 仍保留自己的工作流编辑主链和监督重试逻辑，但底层运行时内核与工具治理方向已开始向同一套超级智能体 profile 收敛。
-- 因此“统一超级智能体入口”已进入逐步落地阶段，但 file / database / 更多 workspace 资源能力还未完全纳入当前默认工具面。
+- 因此“统一超级智能体入口”已覆盖工作流、知识库、开放网络、文件、数据表和 Skill；
+  下一步工具收口重点是为运行时未知的 MCP/第三方集成增加按类别授权的专业子智能体机制。
 
 ### 2.4 当前真实入口
 

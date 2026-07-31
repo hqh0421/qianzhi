@@ -6,7 +6,6 @@ from typing import Any
 
 from app.core.agent.agents import create_default_subagent_registry
 
-
 _PRESENTATION = {
     "workflow": {
         "display_name": "工作流智能体",
@@ -22,6 +21,21 @@ _PRESENTATION = {
         "display_name": "联网调研智能体",
         "category": "研究",
         "icon_key": "research",
+    },
+    "file": {
+        "display_name": "文件智能体",
+        "category": "工作区资源",
+        "icon_key": "file",
+    },
+    "data": {
+        "display_name": "数据智能体",
+        "category": "数据",
+        "icon_key": "table",
+    },
+    "skill": {
+        "display_name": "Skill 智能体",
+        "category": "能力管理",
+        "icon_key": "skill",
     },
 }
 

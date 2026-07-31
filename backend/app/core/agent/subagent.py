@@ -78,6 +78,7 @@ class SubAgentDefinition:
     description: str  # 给主智能体看到的描述
     system_prompt: str  # 子智能体的系统提示
     tools: list[str]  # 子智能体可用的工具名称列表
+    upfront_tools: list[str] = field(default_factory=list)  # 高频工具直接注入完整 schema
     max_steps: int = 5  # 子智能体最大 LLM 步数
     max_parallel_tools: int = 3  # 单步最大并行工具数（1 = 顺序执行）
 
@@ -199,8 +200,17 @@ async def run_subagent(
         "task": safe_log_preview(task, 200),
     })
 
+    current_time = datetime.now(ZoneInfo(settings.app_timezone)).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": definition.system_prompt + f"\n\n当前时间：{datetime.now(ZoneInfo(settings.app_timezone)).strftime('%Y-%m-%d %H:%M:%S')}（{settings.app_timezone}）"},
+        {
+            "role": "system",
+            "content": (
+                f"{definition.system_prompt}\n\n"
+                f"当前时间：{current_time}（{settings.app_timezone}）"
+            ),
+        },
         {"role": "user", "content": task},
     ]
 
@@ -279,7 +289,8 @@ async def run_subagent(
         step_duration_ms = int((time.time() - step_start) * 1000)
 
         logger.info(
-            "Sub-agent modelStep: spanId=%s step=%d/%d contentLen=%d toolCalls=%s tokens=%s durationMs=%d finishReason=%s",
+            "Sub-agent modelStep: spanId=%s step=%d/%d contentLen=%d "
+            "toolCalls=%s tokens=%s durationMs=%d finishReason=%s",
             span_id,
             step + 1,
             effective_max_steps,
@@ -478,7 +489,11 @@ async def run_subagent(
                             for schema in loaded_schemas:
                                 function = schema.get("function") if isinstance(schema, dict) else None
                                 loaded_name = function.get("name") if isinstance(function, dict) else None
-                                if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
+                                if (
+                                    loaded_name
+                                    and loaded_name not in existing_names
+                                    and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES
+                                ):
                                     sub_tools.append(schema)
                                     existing_names.add(loaded_name)
 
@@ -542,7 +557,11 @@ async def run_subagent(
                             for schema in loaded_schemas:
                                 function = schema.get("function") if isinstance(schema, dict) else None
                                 loaded_name = function.get("name") if isinstance(function, dict) else None
-                                if loaded_name and loaded_name not in existing_names and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES:
+                                if (
+                                    loaded_name
+                                    and loaded_name not in existing_names
+                                    and loaded_name not in SUBAGENT_DISCOVERY_TOOL_NAMES
+                                ):
                                     sub_tools.append(schema)
                                     existing_names.add(loaded_name)
 
@@ -642,7 +661,8 @@ async def run_subagent(
         content = content + continuation_hint if content else continuation_hint
 
     logger.info(
-        "Sub-agent spanEnd: spanId=%s name=%s ok=%s needsContinuation=%s toolCalls=%d errors=%d tokens=%s durationMs=%d",
+        "Sub-agent spanEnd: spanId=%s name=%s ok=%s needsContinuation=%s "
+        "toolCalls=%d errors=%d tokens=%s durationMs=%d",
         span_id,
         definition.name,
         ok,
@@ -780,7 +800,10 @@ def _build_continuation_hint(report: dict[str, Any], max_steps: int) -> str:
             tool = s.get("tool", "")
             summary = s.get("summary", "")[:100]
             if tool == "edit_workflow":
-                lines.append(f"  ✓ {tool}: {s.get('operations', 0)} 个操作，{s.get('nodeCount', 0)} 节点/{s.get('edgeCount', 0)} 连线")
+                lines.append(
+                    f"  ✓ {tool}: {s.get('operations', 0)} 个操作，"
+                    f"{s.get('nodeCount', 0)} 节点/{s.get('edgeCount', 0)} 连线"
+                )
             else:
                 lines.append(f"  ✓ {tool}: {summary}")
 
@@ -931,10 +954,17 @@ def _build_subagent_tools(
     for tool_name in definition.tools:
         if not tool_registry.get(tool_name):
             logger.warning("Sub-agent tool not found in registry: %s", tool_name)
-    # Workflow mutation is the agent's hot path. Loading it up front avoids two
-    # extra model turns (search + load) and removes a common timeout/failure mode.
-    if definition.name == "workflow" and "edit_workflow" in definition.tools:
-        schema = build_subagent_loaded_tool_schema(tool_registry, "edit_workflow")
+    # Keep only each specialist's high-frequency core schemas resident.  The
+    # remaining internal tools still use progressive discovery/loading.
+    for tool_name in definition.upfront_tools:
+        if tool_name not in definition.tools:
+            logger.warning(
+                "Sub-agent upfront tool is outside its ownership scope: agent=%s tool=%s",
+                definition.name,
+                tool_name,
+            )
+            continue
+        schema = build_subagent_loaded_tool_schema(tool_registry, tool_name)
         if schema:
             tools.append(schema)
     return tools

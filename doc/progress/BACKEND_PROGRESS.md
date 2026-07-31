@@ -233,15 +233,20 @@
 
 ### Agent 工具明细索引
 
-- Agent 采用**主从多智能体架构**：主智能体只做意图识别和委派，workflow 子智能体独立完成工作流编辑。
-- workflow 子智能体内部工具 7 个（edit_workflow + 6 个只读查询），knowledge 子智能体内部工具 2 个（list_knowledge_bases + knowledge_search）。工作流名称和 description 已改为保存链路自动维护，不再通过 Agent 调用重命名工具实现。
+- Agent 采用**监督者 + 领域子智能体架构**：主智能体负责任务分级、委派、结果审核和统一输出，
+  不再直接持有领域内部工具。
+- 默认内置 `workflow`、`knowledge`、`research`、`file`、`data`、`skill` 六个领域子智能体。
+  文件 14 个工具、数据表工具、Skill 生命周期工具和开放网络工具均由对应子智能体独占。
+  工作流名称和 description 已改为保存链路自动维护，不再通过 Agent 调用重命名工具实现。
 - 新对话标题已内化为固定生命周期：workspace_agent、file_agent、knowledge_agent 和 workflow_copilot 在首轮 assistant 回复落库后自动生成会话 title；仅覆盖默认占位标题，用户自定义标题不被改写。
-- 当前共享默认超级智能体 profile 以 `workflow`、`knowledge`、`research` 专业子智能体入口和必要编排工具为主；
-  开放网络检索工具不再直接暴露给主智能体。
+- 当前共享默认超级智能体 profile 只暴露六个领域子智能体入口和
+  `search_tools` / `load_tool_detail`；子智能体内部工具不能通过白名单或发现链路重新暴露。
 - **动态工具体系**：`core/agent/dynamic_tools/` 模块已实现，支持 HTTP/MCP/Skill 三类动态工具的注册、Schema 构建和执行。
 - **文件工具**：14 个 Agent 文件工具（read/get_content/write/append/fetch/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch）已实现，对齐 Sim Copilot 服务端文件操作。
 - **联网搜索工具**：`web_search.py` 基于 SearXNG 聚合多搜索引擎。
 - **工具发现**：`discovery.py` 提供 search_tools / load_tool_detail 延迟加载。
+- **渐进工具注入**：`SubAgentDefinition.upfront_tools` 常驻每个子智能体的高频核心 schema，
+  其余内部工具继续按摘要搜索和详情加载渐进注入。
 - **并行工具执行**：主智能体和子智能体均支持并行工具执行（`asyncio.gather + Semaphore + return_exceptions=True`），对齐 Sim 的 `Promise.allSettled` 模式；`SubAgentDefinition.max_parallel_tools` 默认 3，1 = 顺序执行。
 - 完整架构、工具清单、Sim 对齐差距统一记录在 `doc/tech/AGENT_TECH_IMPLEMENTATION.md`。
 - 后续新增子智能体时，先更新该技术文档，再回写本进度台账。
@@ -426,11 +431,12 @@
 - 主页面新对话入口走 `surface=workspace_agent`，统一进入 `/api/v1/agents/chat/stream`。
 - `workspace_agent` 已通过 `services/workspace_agent/runtime_service.py` 接入 `AgentRuntime`，不再是单轮普通文本 completion。
 - **前置智能路由层（2026-07-30）**：新增 `services/workspace_agent/routing_service.py`。
-  首版采用保守的 code-first 判断：高置信、单领域、只读的 `research` / `knowledge` 请求
-  直接执行对应子智能体，避免简单任务额外经过超级智能体；写操作、工作流、跨领域、
+  采用保守的 code-first 判断：高置信、单领域、只读的 `research` / `knowledge` / `file` /
+  `data` 请求直接执行对应子智能体，避免简单任务额外经过超级智能体；写操作、工作流、跨领域、
   多轮会话、附件/资源上下文、审批恢复和低置信请求统一进入超级智能体。
-- **子智能体升级兜底**：直达结果只有在执行成功、无需续传/审批、回答非空且能抽取引用时
-  才直接返回；否则发出 `route_escalated` 事件并把预执行内容交给超级智能体审核。
+- **子智能体升级兜底**：knowledge / research 结果固定交给超级智能体审核证据；file / data
+  只有在执行成功、无需续传/审批且回答非空时才可直返。其他情况发出 `route_escalated`
+  事件并把预执行内容交给超级智能体审核。
   预执行 tool call、citations 和 tokens 会并入最终响应，避免审计与成本数据丢失。
 - **路由可观测性**：响应 `structured.routeDecision` 和会话消息 metadata 会记录
   `executionMode`、`targetAgent`、`reason`、`confidence`、是否 fast path 及升级原因；

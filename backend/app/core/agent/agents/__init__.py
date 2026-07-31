@@ -5,8 +5,11 @@
 2. 在本文件 import 并加入 register_default_subagents()
 """
 
+from app.core.agent.agents.data_agent import DEFINITION as DATA_DEFINITION
+from app.core.agent.agents.file_agent import DEFINITION as FILE_DEFINITION
 from app.core.agent.agents.knowledge_agent import DEFINITION as KNOWLEDGE_DEFINITION
 from app.core.agent.agents.research_agent import DEFINITION as RESEARCH_DEFINITION
+from app.core.agent.agents.skill_agent import DEFINITION as SKILL_DEFINITION
 from app.core.agent.agents.workflow_agent import DEFINITION as WORKFLOW_DEFINITION
 from app.core.agent.subagent import SubAgentRegistry
 
@@ -16,6 +19,9 @@ def register_default_subagents(registry: SubAgentRegistry) -> None:
     registry.register(WORKFLOW_DEFINITION)
     registry.register(KNOWLEDGE_DEFINITION)
     registry.register(RESEARCH_DEFINITION)
+    registry.register(FILE_DEFINITION)
+    registry.register(DATA_DEFINITION)
+    registry.register(SKILL_DEFINITION)
 
 
 def create_default_subagent_registry() -> SubAgentRegistry:

@@ -78,13 +78,14 @@ async def _run_specialist_fast_path(
     )
     nested_calls = _nested_runtime_tool_calls(sub_result.tool_calls)
     citations = _collect_citations_from_tool_calls(nested_calls)
+    evidence_specialist = target in {"knowledge", "research"}
     needs_review = (
-        target in {"knowledge", "research"}
+        evidence_specialist
         or not sub_result.ok
         or sub_result.needs_continuation
         or sub_result.approval_required
         or not sub_result.content.strip()
-        or not citations
+        or (evidence_specialist and not citations)
     )
     route_meta = {
         "executionMode": decision.execution_mode,
@@ -153,7 +154,10 @@ async def run_workspace_agent_runtime(
     approval_mode: str = "risk_only",
     approved_tool_call_keys: set[str] | None = None,
     approval_id: str | None = None,
-trusted_actor_id: str | None = None,
+    routing_prompt: str | None = None,
+    has_attachments: bool = False,
+    has_resource_refs: bool = False,
+    trusted_actor_id: str | None = None,
 ) -> AgentRuntimeRunResponse:
     decision = route_workspace_agent_request(
         routing_prompt if routing_prompt is not None else user_message,

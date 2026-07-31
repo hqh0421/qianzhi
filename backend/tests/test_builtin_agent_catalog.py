@@ -9,7 +9,14 @@ def test_builtin_agent_catalog_projects_real_runtime_definitions():
     }
     items = list_builtin_subagents()
 
-    assert [item["id"] for item in items] == ["workflow", "knowledge", "research"]
+    assert [item["id"] for item in items] == [
+        "workflow",
+        "knowledge",
+        "research",
+        "file",
+        "data",
+        "skill",
+    ]
     assert {item["id"] for item in items} == set(definitions)
 
     for item in items:

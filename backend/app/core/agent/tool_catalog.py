@@ -24,6 +24,8 @@ def is_deferred_for_main_agent(tool: AgentToolDefinition) -> bool:
     params = tool.params or {}
     if params.get("discovery"):
         return False
+    if tool.defer_loading:
+        return True
     if params.get("dynamic"):
         return True
     if tool.name in {
