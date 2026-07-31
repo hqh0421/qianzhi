@@ -6,7 +6,7 @@ from app.core.agent.runtime import (
     REACT_EXECUTION_PROMPT,
     _build_main_agent_allowed_tool_names,
     _build_subagent_tool_registry,
-    _collect_subagent_internal_tool_names,
+    _resolve_subagent_scope,
 )
 from app.core.agent.subagent import SubAgentDefinition, SubAgentRegistry
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
@@ -144,10 +144,14 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
 
     def test_research_tools_remain_child_owned_when_research_is_not_visible(self):
         all_subagents = create_default_subagent_registry()
-        child_owned = _collect_subagent_internal_tool_names(all_subagents)
         research_tools = set(all_subagents.get("research").tools)
+        visible_subagents, child_owned = _resolve_subagent_scope(
+            all_subagents,
+            {"web_search", "browser_use_run_task", "search_tools", "load_tool_detail"},
+        )
 
         self.assertTrue(research_tools.issubset(child_owned))
+        self.assertIsNone(visible_subagents.get("research"))
         allowed = _build_main_agent_allowed_tool_names(
             create_static_agent_tool_registry(),
             {"web_search", "browser_use_run_task", "search_tools", "load_tool_detail"},
@@ -157,16 +161,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
 
     def test_profile_delegates_research_tools_instead_of_exposing_them_to_main(self):
         allowed = get_default_super_agent_allowed_tool_names()
-        research_tools = {
-            "web_search",
-            "web_fetch",
-            "web_site_search",
-            "web_api_fetch",
-            "browser_network_discover",
-            "browser_use_extract",
-            "browser_use_run_task",
-            "browser_use_screenshot",
-        }
+        research_tools = set(create_default_subagent_registry().get("research").tools)
 
         self.assertTrue(
             {
@@ -177,14 +172,6 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "file_compress",
                 "file_decompress",
                 "file_manage_sharing",
-                "browser_use_run_task",
-                "browser_use_extract",
-                "browser_use_screenshot",
-                "browser_network_discover",
-                "browser_workflow_run",
-                "web_api_fetch",
-                "web_retrieve",
-                "web_site_search",
                 "research",
             }.issubset(allowed)
         )

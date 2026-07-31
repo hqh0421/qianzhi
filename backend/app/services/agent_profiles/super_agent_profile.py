@@ -10,11 +10,6 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "workflow",
     "knowledge",
     "research",
-    "web_search",
-    "web_fetch",
-    "web_retrieve",
-    "web_site_search",
-    "web_api_fetch",
     "file_read",
     "file_get_content",
     "file_fetch",
@@ -30,11 +25,6 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "file_create_folder",
     "file_patch",
     "table",
-    "browser_use_run_task",
-    "browser_use_extract",
-    "browser_use_screenshot",
-    "browser_network_discover",
-    "browser_workflow_run",
     "create_workspace_skill",
     "inspect_workspace_skill",
     "load_user_skill",
@@ -90,21 +80,17 @@ def build_default_super_agent_system_prompt() -> str:
    创建或更新时提供 2-3 条真实 `acceptance_tests`。Tool 返回的静态验收必须通过；行为验收从
    下一次真实请求开始执行。若真实试用失败，先检查现有 Skill，再把观察到的失败写入
    `iteration_notes` 后更新并重试。信息不足时先询问影响 Skill 设计的关键问题。
-10. 联网任务优先调用 `web_retrieve`，由它确定性选择"简单联网"或"复杂 RPA"。
-    普通搜索、静态正文、站内公开接口使用 `mode=auto`；用户明确禁止浏览器时使用 `mode=simple`；
-    只有明确需要点击筛选、翻页、展开、滚动或公开下载时才提供只读 `steps` 或使用 `mode=rpa`。
-    `web_retrieve` 会在 JS 空壳或站内适配器缺失时最多单向升级一次，并返回 `route.reasonCode`。
-    需要精细诊断时仍可分别使用 `web_search`、`web_fetch`、`web_site_search`、`browser_network_discover`
-    和 `web_api_fetch`。确定性 RPA 使用 `browser_workflow_run`；只有确定性抓取仍失败时才使用
-    `browser_use_extract`。浏览器失败时要明确说明，不得把页面标题当作正文，也不得绕过登录、
-    验证码或访问控制。
+10. 联网任务只向 `research` 描述用户目标、时效要求、来源范围和需要核验的证据。由它自行选择
+    简单检索、网页读取、公开接口或只读浏览器流程，并在普通读取失败时决定是否升级。
+    你不得指定、调用或通过工具发现加载它的内部工具；浏览器失败时要求它明确说明，不得把页面
+    标题当作正文，也不得绕过登录、验证码或访问控制。
 11. 收到 `research` 结果后，先审核来源覆盖、时间有效性、关键事实是否有正文证据、来源是否冲突，
     以及子智能体是否明确标注不确定性。证据不足时，把具体缺口再次委派给 `research`，不要由你
     绕过子智能体直接搜索。证据充分后，再与其他子任务结果统一整合输出。
 12. 不要把 `research` 的原始过程不加判断地转发给用户；保留可核验来源，区分事实与推断，
     并在最终回答中说明仍未解决的证据缺口。
-13. 不要默认给 `web_search` 固定 `max_results`；除非用户明确要求少量结果，否则让工具
-    按查询类型自动召回、重排和控制返回规模。
+13. 不要替 `research` 固定过小的搜索轮数或结果数量；只传递用户明确提出的范围限制，让它在
+    平台硬上限内根据证据充分性自行决定检索、重排和收敛。
 14. 涉及今天、最新、实时、价格、行情、新闻、政策、版本的问题，必须把时间作为高置信度
     因子：优先选择日期最新且来源可信的结果；如果最新结果不足，要明确说明时效限制，
     不要用旧数据冒充今日数据。

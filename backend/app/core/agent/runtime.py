@@ -430,6 +430,25 @@ def _collect_subagent_internal_tool_names(
     }
 
 
+def _resolve_subagent_scope(
+    default_subagent_registry: SubAgentRegistry,
+    requested_tool_names: set[str],
+) -> tuple[SubAgentRegistry, set[str]]:
+    """Filter visible children while retaining global child-tool ownership."""
+    subagent_internal_tools = _collect_subagent_internal_tool_names(
+        default_subagent_registry
+    )
+    visible_subagents = default_subagent_registry.list()
+    if requested_tool_names:
+        visible_subagents = [
+            agent for agent in visible_subagents if agent.name in requested_tool_names
+        ]
+    visible_registry = SubAgentRegistry()
+    for agent in visible_subagents:
+        visible_registry.register(agent)
+    return visible_registry, subagent_internal_tools
+
+
 def _build_main_agent_allowed_tool_names(
     registry: AgentToolRegistry,
     requested_tool_names: set[str],
@@ -539,16 +558,12 @@ class AgentRuntime:
             workspace_id=request.workspace_id,
             actor_user_id=trusted_actor_id,
         )
-        subagent_registry = create_default_subagent_registry()
+        default_subagent_registry = create_default_subagent_registry()
         requested_tool_names = _resolve_requested_tool_names(request)
-        visible_subagents = subagent_registry.list()
-        if requested_tool_names:
-            visible_subagents = [agent for agent in visible_subagents if agent.name in requested_tool_names]
-        filtered_subagent_registry = SubAgentRegistry()
-        for agent in visible_subagents:
-            filtered_subagent_registry.register(agent)
-        subagent_registry = filtered_subagent_registry
-        subagent_internal_tools = _collect_subagent_internal_tool_names(subagent_registry)
+        subagent_registry, subagent_internal_tools = _resolve_subagent_scope(
+            default_subagent_registry,
+            requested_tool_names,
+        )
         # A main-agent request cannot bypass delegation by explicitly asking
         # for any tool owned by a child agent, even when that child is not
         # included in the current request's visible subagent list.
