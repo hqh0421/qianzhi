@@ -26,7 +26,7 @@ import {
   Search,
   Settings,
   Table2,
-Trash2,
+  Trash2,
   Workflow as WorkflowIcon,
   Wrench,
   X,
@@ -1120,7 +1120,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     const conversation = sidebarConversations.find((item) => item.id === convId)
     if (!conversation) return
     const title = window.prompt('重命名对话', conversation.title || '未命名对话')?.trim()
-    setOpenConversationMenuId(null)
+    setSidebarConversationMenuId(null)
     if (!title || title === conversation.title) return
     try {
       const data = await apiPut<{ conversation: { title: string; updatedAt: string } }>(
@@ -1273,8 +1273,12 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         conversation.updateLastAssistantMessage(streamedText, undefined, chatContextKey)
       },
       onDone: (meta) => {
+        const snapshot = useConversationStore.getState().getContextSnapshot(chatContextKey)
         const completedActivities = [
-          ...useConversationStore.getState().getContextSnapshot(chatContextKey).generationActivities,
+          ...snapshot.generationActivities,
+        ]
+        const completedSteps = [
+          ...snapshot.generationSteps,
         ]
         if (meta?.conversationId) {
           conversation.setConversationId(meta.conversationId, chatContextKey)
@@ -1285,6 +1289,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           workflowDiff: meta?.workflowDiff as any,
           metadata: {
             citations: meta?.citations || [],
+            generationSteps: completedSteps,
             generationActivities: completedActivities,
             approvalRequests: meta?.approvalRequests || [],
             selectedSkill: meta?.selectedSkill || null,

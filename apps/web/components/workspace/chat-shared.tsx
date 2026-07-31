@@ -204,6 +204,21 @@ function getMessageActivities(message: Message): GenerationActivity[] {
   })
 }
 
+function getMessageSteps(message: Message): GenerationStep[] {
+  const value = message.metadata?.generationSteps
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is GenerationStep => {
+    if (!item || typeof item !== 'object') return false
+    const step = item as Partial<GenerationStep>
+    return (
+      typeof step.stepId === 'string' &&
+      typeof step.label === 'string' &&
+      typeof step.description === 'string' &&
+      typeof step.status === 'string'
+    )
+  })
+}
+
 type SkillArtifact = {
   fileId: string
   name: string
@@ -387,10 +402,12 @@ function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
   )
 }
 
-function CompletedThinkingPanel({ activities }: { activities: GenerationActivity[] }) {
+function CompletedThinkingPanel({ steps, activities }: { steps: GenerationStep[]; activities: GenerationActivity[] }) {
   const [expanded, setExpanded] = useState(true)
-  if (!activities.length) return null
-  const durationMs = Math.max(0, activities[activities.length - 1].timestamp - activities[0].timestamp)
+  if (!activities.length && !steps.length) return null
+  const durationMs = activities.length >= 2
+    ? Math.max(0, activities[activities.length - 1].timestamp - activities[0].timestamp)
+    : 0
   const durationSeconds = Math.max(1, Math.round(durationMs / 1000))
 
   return (
@@ -415,6 +432,29 @@ function CompletedThinkingPanel({ activities }: { activities: GenerationActivity
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </div>
       </div>
+
+      {steps.length > 0 && (
+        <div className="generationSteps completedGenerationSteps">
+          {steps.map((step) => (
+            <div key={step.stepId} className={`generationStep step-${step.status}`}>
+              <div className="stepIndicator">
+                {step.status === 'completed' ? (
+                  <Check size={12} />
+                ) : step.status === 'error' ? (
+                  <X size={12} />
+                ) : (
+                  <span className="stepDot" />
+                )}
+              </div>
+              <div className="stepContent">
+                <span className="stepLabel">{step.label}</span>
+                {step.detail && <span className="stepDetail">{step.detail}</span>}
+                {step.error && <span className="stepError">{step.error}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {expanded && (
         <div className="thinkingExpanded completedThinkingExpanded">
@@ -485,6 +525,7 @@ export function BasicMessageBubble({
   const isUser = message.role === 'user'
   const citations = getMessageCitations(message)
   const activities = getMessageActivities(message)
+  const completedSteps = getMessageSteps(message)
   const skillArtifacts = getSkillArtifacts(message.toolCalls || [])
   const approvalRequests = getApprovalRequests(message)
   const selectedSkill =
@@ -586,7 +627,7 @@ export function BasicMessageBubble({
               defaultExpanded={liveGeneration.defaultExpanded}
             />
           ) : null}
-          <CompletedThinkingPanel activities={activities} />
+          <CompletedThinkingPanel steps={completedSteps} activities={activities} />
           {selectedSkill ? (
             <div className="selectedSkillBadge">
               <Sparkles size={13} />
@@ -650,7 +691,7 @@ export function WorkflowMessageBubble({
         </div>
       ) : (
         <div className="messageAssistantText">
-          <CompletedThinkingPanel activities={activities} />
+          <CompletedThinkingPanel steps={[]} activities={activities} />
           <MarkdownRenderer content={assistantContent} />
           <ToolTimeline toolCalls={toolCalls} />
           {toolCalls.length > 0 || lines.length > 0 ? (

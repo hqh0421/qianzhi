@@ -114,11 +114,31 @@ export function ChatView({
     return -1
   }, [orderedMessages])
 
+  const lastAssistantContent = useMemo(() => {
+    if (lastAssistantIndex < 0) return ''
+    return orderedMessages[lastAssistantIndex]?.content ?? ''
+  }, [orderedMessages, lastAssistantIndex])
+
+  const isNearBottom = useRef(true)
+
   useEffect(() => {
     const container = messagesRef.current
     if (!container) return
-    container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
-  }, [orderedMessages.length, generating])
+    if (generating || isNearBottom.current) {
+      container.scrollTo({ top: container.scrollHeight, behavior: generating ? 'auto' : 'smooth' })
+    }
+  }, [orderedMessages.length, generating, lastAssistantContent, generationSteps, generationActivities])
+
+  useEffect(() => {
+    const container = messagesRef.current
+    if (!container) return
+    const handleScroll = () => {
+      const threshold = 100
+      isNearBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < threshold
+    }
+    container.addEventListener('scroll', handleScroll)
+    return () => container.removeEventListener('scroll', handleScroll)
+  }, [])
 
   useEffect(() => {
     setActiveHistoryMessageId(userMessages.at(-1)?.id ?? null)
