@@ -197,7 +197,7 @@ V1 只定义满足产品闭环的最小草稿协议，不把它作为对外 SDK 
 | 身份 | `schemaVersion`、`id`、`key`、`displayName`、`description`、`avatar`、`tags` | `schemaVersion` 固定标识草稿协议；`key` 在工作区内稳定唯一 |
 | 来源 | `sourceType`、`workspaceId`、`createdBy` | `system` 或 `user`；系统定义的 `workspaceId` 为空 |
 | 行为 | `systemPrompt`、`inputSchema`、`outputSchema` | 统一独立运行与子智能体运行 |
-| 能力 | `toolRefs`、`skillRefs`、`mcpRefs`、`workflowRefs`、`knowledgeRefs` | 只保存资源 ID 引用，不复制凭据 |
+| 能力 | `toolRefs`、`skillRefs`、`mcpRefs`、`workflowRefs`、`knowledgeRefs` | 只保存资源 ID 引用，不复制凭据；`workflowRefs` 引用已发布 Workflow Tool，不引用草稿或裸 `workflowId` |
 | 模型 | `modelPolicy`、`temperature`、`maxOutputTokens` | 默认继承工作区模型，可按策略覆盖 |
 | 执行 | `maxSteps`、`maxParallelTools`、`timeoutSeconds`、`budgetPolicy` | 与当前子智能体执行参数对齐 |
 | 委派 | `delegationEnabled`、`delegationDescription`、`triggerHints` | 决定是否能加入超级智能体及如何被发现 |
@@ -246,6 +246,15 @@ V2 即使调整内部 SDK 或正式 Agent Definition，也必须：
 - 主智能体传递最小必要任务上下文，用户智能体不得默认读取完整主会话。
 - 子智能体返回结构化状态、结果、产物、证据、错误和确认请求。
 - 最终回答仍由超级智能体统一验收和交付。
+
+### 8.2.1 Workflow Tool 引用
+
+- 用户智能体只能通过 `workflowRefs` 绑定当前工作区已启用的 Workflow Tool。
+- 发布快照适配为 `SubAgentDefinition` 时，`workflowRefs` 编译为该子智能体私有工具白名单的一部分，不进入主智能体默认工具面。
+- 工具的名称、描述和参数 schema 来自 Workflow Tool 发布记录；模型不能获得或覆盖内部 `workflowId`、发布版本和工作区参数。
+- Workflow Tool 停用、切换版本或权限变化后，新运行按最新有效绑定计算；已经开始的运行继续使用启动时解析出的不可变版本。
+- 子智能体调用 Workflow Tool 时继续复用审批、预算、调用链、SSE、停止、trace 和失败恢复能力。
+- 完整产品口径见[工作流自动化产品规划](03-workflow-automation.md)，实现方案见[Workflow-as-Tool 技术架构](../../tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)。
 
 ### 8.3 权限计算
 
@@ -304,6 +313,7 @@ V1 不实现 `plan-and-execute`、evaluator-optimizer、确定性工作流等独
 - 超级智能体生成和修改定义草稿，发布前由用户确认。
 - 复用现有工具权限、审批、SSE、停止和日志能力。
 - 防止循环调用、跨工作区引用和未授权工具使用。
+- 用户智能体可以通过 `workflowRefs` 使用已发布 Workflow Tool，且调用绑定不可变工作流版本与强类型 schema。
 - 所有 V1 子智能体固定使用当前 `react` 运行模式。
 
 ### 10.2 V1 可降级项
@@ -340,6 +350,7 @@ V1 不实现 `plan-and-execute`、evaluator-optimizer、确定性工作流等独
 | 用户确认 | 超级智能体完成设计后，只有用户点击确认才能发布并出现在普通列表 |
 | 加入超级智能体 | 用户绑定智能体后，超级智能体只在匹配任务中按需调用，简单任务不误委派 |
 | 权限拦截 | 智能体引用用户无权访问的知识库或外发工具时，发布或运行被拒绝 |
+| 工作流工具 | 智能体绑定已发布 Workflow Tool 后按强类型参数调用，结果关联具体工具版本和子工作流 run；草稿修改不影响当前发布版本 |
 | 停用 | 停用后历史仍可查看，但侧边栏不再展示且不能启动新任务 |
 | 失败恢复 | 子智能体失败后控制权返回超级智能体，已完成结果不丢失且不会无限重试 |
 

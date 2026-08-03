@@ -37,6 +37,7 @@ class AgentNodeHandler:
             messages=self._build_messages(config, context),
             tools=self._build_tools(config),
             workflowId=workflow_id or None,
+            workspaceId=context.workspace_id,
             conversationId=conversation_id,
             model=config.get("model") or None,
             maxSteps=int(config.get("maxSteps") or config.get("max_steps") or 5),

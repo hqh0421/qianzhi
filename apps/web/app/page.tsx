@@ -1486,6 +1486,36 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     }
   }
 
+  async function publishWorkflowAsTool() {
+    if (!workflow) return
+    try {
+      await saveWorkflowState({ throwOnError: true, silent: true })
+      const normalizedId = workflow.id.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+/, '')
+      const toolKey = `wf_${normalizedId || 'workflow'}`.slice(0, 64)
+      const preview = await apiPost<{ sourceWorkflowHash: string }>(
+        `/workflows/${workflow.id}/tool-publications/preview`,
+        {},
+      )
+      const published = await apiPost<{ registryName: string; revisions: Array<{ version: number; active: boolean }> }>(
+        `/workflows/${workflow.id}/tool-publications`,
+        {
+          toolKey,
+          displayName: workflow.name,
+          description: workflow.description || `执行工作流：${workflow.name}`,
+          sourceWorkflowHash: preview.sourceWorkflowHash,
+        },
+      )
+      const activeVersion = published.revisions.find((item) => item.active)?.version
+      useToastStore.getState().addToast(
+        'success',
+        `已发布为 ${published.registryName}${activeVersion ? `（v${activeVersion}）` : ''}`,
+      )
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '发布 Workflow Tool 失败'))
+      throw error
+    }
+  }
+
   function startWorkflowRename(item: WorkflowDefinition) {
     workflowRenameCancelledRef.current = false
     setRenamingWorkflowId(item.id)
@@ -1872,6 +1902,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               <section className="reactFlowCanvasPane">
                 <CanvasToolbar
                   onSave={saveWorkflowState}
+                  onPublish={publishWorkflowAsTool}
                   onAddNode={() => setShowFloatingPalette((v) => !v)}
                   workflowId={workflow?.id}
                 />

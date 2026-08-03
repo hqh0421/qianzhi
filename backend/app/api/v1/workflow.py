@@ -34,9 +34,15 @@ from app.schemas.workflow import (
     WorkflowNodeDefinitionSchema,
     WorkflowRunRequest,
     WorkflowSaveRequest,
+    WorkflowToolListResponse,
+    WorkflowToolPreviewResponse,
+    WorkflowToolPublishRequest,
+    WorkflowToolResponse,
+    WorkflowToolUpdateRequest,
 )
 from app.services import agent_chat_service, identity_service, workflow_preview_service, workflow_service
 from app.services.model_service import ModelConfigService
+from app.services.workflow_tool_service import WorkflowToolService, serialize_workflow_tool
 
 logger = get_logger("api.workflow")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -77,6 +83,177 @@ async def list_node_schemas():
     return WorkflowNodeDefinitionListResponse(
         nodes=[WorkflowNodeDefinitionSchema.model_validate(node) for node in nodes]
     )
+
+
+@router.get("/tool-publications", response_model=WorkflowToolListResponse)
+async def list_workflow_tools(_: WorkspaceContext = Depends(require_workspace_capability("workflow.run"))):
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tools = await service.list_tools(current_workspace_id())
+        payload = []
+        for tool in tools:
+            preview = await service.preview(current_workspace_id(), tool.source_workflow_id)
+            payload.append(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+        await session.commit()
+        return WorkflowToolListResponse(tools=payload)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await session.close()
+
+
+@router.post("/{workflow_id}/tool-publications/preview", response_model=WorkflowToolPreviewResponse)
+async def preview_workflow_tool(
+    workflow_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.publish_tool")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        result = await WorkflowToolService(session).preview(current_workspace_id(), workflow_id)
+        await session.commit()
+        return WorkflowToolPreviewResponse.model_validate(result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await session.close()
+
+
+@router.get("/{workflow_id}/tool-publications", response_model=WorkflowToolResponse)
+async def get_workflow_tool(
+    workflow_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+):
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tool = await service.get_by_workflow(current_workspace_id(), workflow_id)
+        if not tool:
+            raise HTTPException(status_code=404, detail="工作流尚未发布为工具")
+        preview = await service.preview(current_workspace_id(), workflow_id)
+        await session.commit()
+        return WorkflowToolResponse.model_validate(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+    finally:
+        await session.close()
+
+
+@router.post("/{workflow_id}/tool-publications", response_model=WorkflowToolResponse)
+async def publish_workflow_tool(
+    workflow_id: str,
+    body: WorkflowToolPublishRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.publish_tool")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tool = await service.publish(
+            current_workspace_id(), workflow_id,
+            tool_key=body.tool_key, display_name=body.display_name, description=body.description,
+            successful_run_id=body.successful_run_id,
+            expected_source_hash=body.source_workflow_hash,
+            actor_user_id=context.user.id if context.user else None,
+        )
+        await identity_service.append_audit_log(
+            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
+            action="workflow.tool_published", resource_type="workflow_tool", resource_id=tool.id,
+            metadata={"workflowId": workflow_id, "revisionId": tool.active_revision_id, "toolKey": tool.tool_key},
+        )
+        preview = await service.preview(current_workspace_id(), workflow_id)
+        await session.commit()
+        return WorkflowToolResponse.model_validate(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await session.close()
+
+
+@router.patch("/{workflow_id}/tool-publications", response_model=WorkflowToolResponse)
+async def update_workflow_tool(
+    workflow_id: str,
+    body: WorkflowToolUpdateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.publish_tool")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tool = await service.get_by_workflow(current_workspace_id(), workflow_id)
+        if not tool:
+            raise HTTPException(status_code=404, detail="工作流尚未发布为工具")
+        await service.update(tool, display_name=body.display_name, description=body.description,
+                             enabled=body.enabled, actor_user_id=context.user.id if context.user else None)
+        await identity_service.append_audit_log(
+            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
+            action="workflow.tool_updated", resource_type="workflow_tool", resource_id=tool.id,
+            metadata={"enabled": tool.enabled},
+        )
+        preview = await service.preview(current_workspace_id(), workflow_id)
+        await session.commit()
+        return WorkflowToolResponse.model_validate(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+    finally:
+        await session.close()
+
+
+@router.delete("/{workflow_id}/tool-publications")
+async def unpublish_workflow_tool(
+    workflow_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.publish_tool")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tool = await service.get_by_workflow(current_workspace_id(), workflow_id)
+        if not tool:
+            raise HTTPException(status_code=404, detail="工作流尚未发布为工具")
+        tool_id = tool.id
+        await service.unpublish(tool)
+        await identity_service.append_audit_log(
+            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
+            action="workflow.tool_unpublished", resource_type="workflow_tool", resource_id=tool_id,
+            metadata={"workflowId": workflow_id},
+        )
+        await session.commit()
+        return {"ok": True}
+    except HTTPException:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/{workflow_id}/tool-publications/revisions/{revision_id}/activate", response_model=WorkflowToolResponse)
+async def activate_workflow_tool_revision(
+    workflow_id: str,
+    revision_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.publish_tool")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tool = await service.get_by_workflow(current_workspace_id(), workflow_id)
+        if not tool:
+            raise HTTPException(status_code=404, detail="工作流尚未发布为工具")
+        await service.activate_revision(tool, revision_id, context.user.id if context.user else None)
+        await identity_service.append_audit_log(
+            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
+            action="workflow.tool_revision_activated", resource_type="workflow_tool", resource_id=tool.id,
+            metadata={"revisionId": revision_id},
+        )
+        preview = await service.preview(current_workspace_id(), workflow_id)
+        await session.commit()
+        return WorkflowToolResponse.model_validate(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await session.close()
 
 
 @router.get("/node-schemas/{node_type}", response_model=WorkflowNodeDefinitionSchema)
@@ -235,6 +412,9 @@ async def delete_workflow(workflow_id: str, context: WorkspaceContext = Depends(
     logger.info("DELETE /workflows/%s", workflow_id)
     session = session_factory.create_session()
     try:
+        published_tool = await WorkflowToolService(session).get_by_workflow(current_workspace_id(), workflow_id)
+        if published_tool:
+            raise HTTPException(status_code=409, detail="该工作流已发布为工具，请先停用并解除发布后再删除")
         deleted = await workflow_service.delete_workflow_db(session, workflow_id, tenant_id=current_workspace_id())
         if deleted:
             await identity_service.append_audit_log(
@@ -249,6 +429,9 @@ async def delete_workflow(workflow_id: str, context: WorkspaceContext = Depends(
         if not deleted:
             return {"error": f"Workflow {workflow_id} not found"}
         return {"ok": True}
+    except HTTPException:
+        await session.rollback()
+        raise
     except Exception:
         await session.rollback()
         logger.exception("Delete workflow failed")

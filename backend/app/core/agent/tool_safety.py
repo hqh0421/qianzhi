@@ -30,6 +30,7 @@ CONFIRMATION_REQUIRED_TOOLS = frozenset(
 
 _READ_ONLY_TABLE_OPERATIONS = frozenset({"list_tables", "get_schema", "query_rows", "get_row"})
 _ALWAYS_CONFIRMATION_TOOL_PREFIXES = (
+    "workflow_tool_",
     "gmail_create_draft_",
     "gmail_send_message_",
     "feishu_send_message_",

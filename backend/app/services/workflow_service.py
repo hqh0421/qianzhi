@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import copy
 import hashlib
 import json
 import math
@@ -417,6 +418,21 @@ def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
         "createdAt": format_datetime(workflow.created_at),
         "updatedAt": format_datetime(workflow.updated_at),
     }
+
+
+def workflow_definition_hash(workflow: dict) -> str:
+    """Stable hash of executable workflow content, excluding editor metadata."""
+    definition = {
+        "id": workflow.get("id"),
+        "name": workflow.get("name"),
+        "description": workflow.get("description", ""),
+        "prompt": workflow.get("prompt", ""),
+        "nodes": workflow.get("nodes") or [],
+        "edges": workflow.get("edges") or [],
+        "settings": workflow.get("settings") or {},
+    }
+    raw = json.dumps(definition, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def list_workflows() -> list[dict]:
@@ -921,6 +937,8 @@ async def run_workflow(
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
     idempotency_key: str | None = None,
+    workflow_snapshot: dict | None = None,
+    input_variables: dict[str, object] | None = None,
 ) -> dict:
     if not idempotency_key:
         return await _run_workflow_uncached(
@@ -930,6 +948,8 @@ async def run_workflow(
             model_config,
             session,
             target_node_id,
+            workflow_snapshot,
+            input_variables,
         )
 
     cache_key = _run_idempotency_cache_key(
@@ -954,6 +974,8 @@ async def run_workflow(
             model_config,
             session,
             target_node_id,
+            workflow_snapshot,
+            input_variables,
         )
         result["idempotencyKey"] = idempotency_key
         result["idempotentReplay"] = False
@@ -973,6 +995,8 @@ async def _run_workflow_uncached(
     model_config=None,
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
+    workflow_snapshot: dict | None = None,
+    input_variables: dict[str, object] | None = None,
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
     await _acquire_workflow_run_slot(workflow_id)
@@ -984,6 +1008,8 @@ async def _run_workflow_uncached(
             model_config,
             session,
             target_node_id,
+            workflow_snapshot,
+            input_variables,
         )
     finally:
         await _release_workflow_run_slot(workflow_id)
@@ -996,8 +1022,10 @@ async def _run_workflow_with_slot(
     model_config=None,
     session: AsyncSession | None = None,
     target_node_id: str | None = None,
+    workflow_snapshot: dict | None = None,
+    input_variables: dict[str, object] | None = None,
 ) -> dict:
-    workflow = (
+    workflow = copy.deepcopy(workflow_snapshot) if workflow_snapshot else (
         await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
         if session
         else get_workflow(workflow_id)
@@ -1011,6 +1039,8 @@ async def _run_workflow_with_slot(
     steps = []
     step_outputs: dict[str, str] = {}
     variables = build_initial_variables(input_text)
+    if input_variables:
+        variables.update(input_variables)
     # Start defaults are fallbacks. Runtime input must win when provided.
     for node in workflow.get("nodes", []):
         if node.get("type") in ("start", "webhook"):
@@ -1256,6 +1286,7 @@ async def _run_workflow_with_slot(
         "id": f"wfr_{int(time.time() * 1000)}",
         "workflowId": workflow_id,
         "workflowName": workflow["name"],
+        "workflowHash": workflow_definition_hash(workflow),
         "status": status,
         "input": input_text,
         "output": final_output,

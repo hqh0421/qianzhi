@@ -20,6 +20,7 @@ class WorkflowRunRepository:
             id=run["id"],
             workflow_id=run["workflowId"],
             workflow_name=run.get("workflowName", ""),
+            workflow_hash=run.get("workflowHash") or None,
             input=run.get("input", ""),
             output=run.get("output", ""),
             status=run.get("status", "pending"),

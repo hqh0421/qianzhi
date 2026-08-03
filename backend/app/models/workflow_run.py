@@ -15,6 +15,7 @@ class WorkflowRun(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workflow_id: Mapped[str] = mapped_column(String(128), index=True)
     workflow_name: Mapped[str] = mapped_column(String(200), default="")
+    workflow_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     input: Mapped[str] = mapped_column(Text, default="")
     output: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="pending")

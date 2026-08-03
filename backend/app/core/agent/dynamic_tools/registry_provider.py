@@ -30,6 +30,7 @@ from app.core.agent.tools.web_fetch import register_web_fetch_tools
 from app.core.agent.tools.web_retrieval import register_web_retrieval_tools
 from app.core.agent.tools.web_search import register_web_search_tools
 from app.core.agent.tools.workflow import register_workflow_tools
+from app.services.workflow_tool_service import WorkflowToolService
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_service import WorkspaceSkillService
 
@@ -110,6 +111,12 @@ async def load_agent_tool_registry(
 
             for tool in await IntegrationActionBindingService(session).build_agent_tools(workspace_id, actor_user_id):
                 registry.register(tool)
+
+        # Test doubles and non-database registries do not have SQLAlchemy result semantics.
+        if isinstance(session, AsyncSession):
+            workflow_tool_service = WorkflowToolService(session)
+            for workflow_tool in await workflow_tool_service.list_tools(workspace_id, enabled_only=True):
+                registry.register(workflow_tool_service.build_tool_definition(workflow_tool))
 
     service = DynamicToolService(session)
     for tool in await service.list_tools(workspace_id=workspace_id, enabled_only=True):

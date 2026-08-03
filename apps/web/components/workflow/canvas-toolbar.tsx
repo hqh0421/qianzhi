@@ -6,7 +6,7 @@
  */
 
 import { useState, useCallback, useEffect } from 'react'
-import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid } from 'lucide-react'
+import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid, UploadCloud } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useCanvasStore } from '@/stores/canvas'
@@ -17,14 +17,16 @@ interface CanvasToolbarProps {
   onSave?: () => Promise<void>
   onAddNode?: () => void
   workflowId?: string | null
+  onPublish?: () => Promise<void>
 }
 
-export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarProps) {
+export function CanvasToolbar({ onSave, onAddNode, workflowId, onPublish }: CanvasToolbarProps) {
   const undo = useWorkflowStore((s) => s.undo)
   const redo = useWorkflowStore((s) => s.redo)
   const canUndo = useUndoRedoStore((s) => s.undoStack.length > 0)
   const canRedo = useUndoRedoStore((s) => s.redoStack.length > 0)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [isPublishing, setIsPublishing] = useState(false)
   const mode = useCanvasStore((s) => s.mode)
   const setMode = useCanvasStore((s) => s.setMode)
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
@@ -203,6 +205,23 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId }: CanvasToolbarPr
         {saveStatus === 'saved' && '已保存'}
         {saveStatus === 'error' && '保存失败'}
       </span>
+
+      {onPublish && workflowId && (
+        <button
+          className="canvasToolbarButton"
+          disabled={isPublishing}
+          onClick={async () => {
+            if (isPublishing) return
+            setIsPublishing(true)
+            try { await onPublish() } finally { setIsPublishing(false) }
+          }}
+          title="发布为 Workflow Tool（生成不可变版本）"
+          type="button"
+        >
+          <UploadCloud size={15} />
+        </button>
+      )}
+      {isPublishing && <span className="saveStatusText">发布中...</span>}
 
       <div className="canvasToolbarDivider" />
 

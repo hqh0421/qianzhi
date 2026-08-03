@@ -151,6 +151,66 @@ class WorkflowListResponse(BaseSchema):
     workflows: list[WorkflowDefinitionResponse]
 
 
+class WorkflowToolPublishRequest(BaseSchema):
+    tool_key: str = Field(..., min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    display_name: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+    successful_run_id: str | None = Field(default=None, max_length=64)
+    source_workflow_hash: str = Field(..., min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+
+
+class WorkflowToolUpdateRequest(BaseSchema):
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    enabled: bool | None = None
+
+
+class WorkflowToolRevisionResponse(BaseSchema):
+    id: str
+    version: int
+    source_workflow_hash: str
+    input_schema: dict
+    output_schema: dict
+    field_mapping: dict
+    risk_summary: dict
+    successful_run_id: str | None = None
+    published_by: str | None = None
+    published_at: str
+    active: bool = False
+
+
+class WorkflowToolResponse(BaseSchema):
+    id: str
+    workspace_id: str
+    source_workflow_id: str
+    tool_key: str
+    registry_name: str
+    display_name: str
+    description: str
+    enabled: bool
+    active_revision_id: str | None = None
+    current_source_hash: str = ""
+    published_source_hash: str = ""
+    draft_changed: bool = False
+    revisions: list[WorkflowToolRevisionResponse] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
+
+
+class WorkflowToolListResponse(BaseSchema):
+    tools: list[WorkflowToolResponse]
+
+
+class WorkflowToolPreviewResponse(BaseSchema):
+    source_workflow_id: str
+    source_workflow_hash: str
+    input_schema: dict
+    output_schema: dict
+    field_mapping: dict
+    risk_summary: dict
+    warnings: list[str] = Field(default_factory=list)
+
+
 class WorkflowNodePortSchema(BaseSchema):
     id: str
     title: str
