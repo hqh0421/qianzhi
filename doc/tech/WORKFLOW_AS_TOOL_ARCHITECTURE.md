@@ -526,7 +526,8 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 
 - 首次发布：使用中文表单确认名称、tool key、版本号、description、输入输出预览和风险。
 - 更新发布：草稿与 active revision diff、schema breaking change、受影响 Agent 数量。
-- 已发布状态：版本、调用次数、最近成功率、绑定 Agent、停用和回滚。
+- 已发布状态：展示当前状态和版本历史，支持停用、重新启用、切换版本、发布新版本和解除发布。
+- 解除发布属于不可逆操作，前端必须二次确认；普通下架优先使用可恢复的停用操作。
 
 智能体编辑页：
 
