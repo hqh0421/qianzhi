@@ -1,6 +1,6 @@
 # 千智代码事实基线
 
-校准日期：2026-07-31
+校准日期：2026-08-03
 事实源：当前工作区 `backend/app/`、`backend/migrations/`、`apps/web/` 与自动化测试  
 用途：统一产品、技术、架构和进度文档中的当前实现口径
 
@@ -166,7 +166,8 @@ Skill Run 表和工作流预览专表。
 
 ## 10. 插件、Skill 与 MCP 事实
 
-- `/integrations` 已完成 Gmail、飞书、钉钉 P0 主链：代码内置目录、市场、我的插件、应用授权、连接状态和逐项动作开关均已接入真实服务端状态。
+- `/integrations` 已完成 Gmail、飞书、钉钉 P0 主链：插件市场只负责目录/安装，“我的插件”只负责安装生命周期，
+  应用授权负责厂商配置、Connection 和动作开关，自定义集成独立负责 MCP Server/Tool；以上均已接入真实服务端状态。
 - `integration_installations` 记录工作区的 Gmail、飞书、钉钉安装状态；写入路径需要 `integration.manage`、CSRF，并记录安装、启停和卸载审计。安装本身不产生账号授权。
 - `integration_provider_configs` 以现有 `EncryptedString` 加密 Client Secret，且必须配置 `API_ENCRYPTION_KEY` 才允许写入；概览 API 不返回任何 Client ID 或 Secret。写入需要 `integration.manage`、CSRF 和审计。它是厂商应用配置，不是用户账号连接。
 - 不存在 `plugin_catalog_items`、`plugin_versions` 和通用 MCP Credential 表。Gmail 已有 OAuth state/PKCE、
@@ -230,4 +231,3 @@ Skill Run 表和工作流预览专表。
 | `doc/reference/` | 明确标记为研究快照，不再作为千智实现事实来源 |
 
 图片 `doc/logo-preview.png` 不承载架构或进度事实，本轮无需修改。
-

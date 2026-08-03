@@ -359,7 +359,7 @@ export function createFallbackWorkflow(prompt: string): WorkflowDefinition {
     nodes: [
       {
         id: 'schedule',
-        type: 'schedule',
+        type: 'start',
         title: '计划触发',
         description: '按计划或手动触发工作流。',
         config: {},
@@ -367,7 +367,7 @@ export function createFallbackWorkflow(prompt: string): WorkflowDefinition {
       },
       {
         id: 'input',
-        type: 'input',
+        type: 'variable',
         title: '整理输入',
         description: '提取目标、背景、约束和期望输出。',
         config: {
@@ -387,7 +387,7 @@ export function createFallbackWorkflow(prompt: string): WorkflowDefinition {
       },
       {
         id: 'output',
-        type: 'output',
+        type: 'end',
         title: '输出结果',
         description: '汇总前序节点结果，返回给用户。',
         config: {

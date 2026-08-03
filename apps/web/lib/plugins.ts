@@ -1,15 +1,10 @@
 import {
   Bot,
   Brain,
-  Braces,
-  CalendarClock,
   Code2,
   Database,
   GitBranch,
   Globe2,
-  Mail,
-  MessageSquareText,
-  PlugZap,
   Radio,
   WandSparkles
 } from 'lucide-react'
@@ -26,36 +21,12 @@ export type WorkflowPlugin = {
 
 export const workflowPlugins: WorkflowPlugin[] = [
   {
-    type: 'schedule',
-    label: '定时触发',
-    description: '按固定时间、间隔或业务日历自动启动工作流。',
-    group: '触发器',
-    accent: '#2563eb',
-    icon: CalendarClock
-  },
-  {
     type: 'webhook',
     label: '事件回调',
     description: '接收外部系统事件，例如表单提交、订单变更或审批回调。',
     group: '触发器',
     accent: '#0ea5e9',
     icon: Radio
-  },
-  {
-    type: 'trigger',
-    label: '手动触发',
-    description: '由用户在工作台手动运行一次工作流。',
-    group: '触发器',
-    accent: '#4f46e5',
-    icon: PlugZap
-  },
-  {
-    type: 'input',
-    label: '整理输入',
-    description: '清洗、归纳和结构化用户输入或上游数据。',
-    group: '数据处理',
-    accent: '#64748b',
-    icon: Braces
   },
   {
     type: 'knowledge',
@@ -105,22 +76,6 @@ export const workflowPlugins: WorkflowPlugin[] = [
     accent: '#0284c7',
     icon: Globe2
   },
-  {
-    type: 'email',
-    label: '邮件通知',
-    description: '发送邮件、通知或审批提醒。',
-    group: '输出通知',
-    accent: '#16a34a',
-    icon: Mail
-  },
-  {
-    type: 'output',
-    label: '结果输出',
-    description: '汇总前序节点结果，返回给用户或写入下游。',
-    group: '输出通知',
-    accent: '#10b981',
-    icon: MessageSquareText
-  }
 ]
 
 export function getWorkflowPlugin(type: WorkflowNodeType) {

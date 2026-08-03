@@ -200,3 +200,51 @@
   后端错误提示补充了配置文件和重启指引，`backend/.env.example` 增加生成命令与密钥保留说明。
 - 验证：配置加载、加密/解密往返通过；本地 FastAPI 重启后 `GET /health` 返回 `{"status":"ok","service":"qianzhi-api"}`。
 - 注意：生产或已有加密数据必须继续使用原来的 `API_ENCRYPTION_KEY`，不能用本次本地随机 key 覆盖；修改密钥前需执行密钥轮换方案。
+
+## 2026-08-03 IntegrationConnection 异步响应序列化修复
+
+- 问题：钉钉/飞书工作区连接保存或刷新后，接口返回 `IntegrationConnectionSchema` 时读取数据库
+  `server_default/onupdate` 管理的 `updated_at`，可能触发
+  `MissingGreenlet: greenlet_spawn has not been called`，导致连接已写入但前端收到 500/校验错误。
+- 修复：`backend/app/api/v1/integrations.py` 在连接创建和刷新提交后，先在活动的 `AsyncSession` 中显式
+  `session.refresh(connection)`；连接列表、创建和刷新响应统一先读取已加载字段构造普通字典，再交给 Pydantic，
+  完全避免响应校验阶段从 ORM 属性触发隐式异步 IO。
+- 回归测试：新增 `backend/tests/test_integration_connection_response.py`，并通过三家连接相关定向测试
+  `11 passed, 1 skipped`；本次改动文件 Ruff、Python 编译检查和 `git diff --check` 通过。
+- 全量测试：`240 passed, 1 skipped, 1 failed`；失败为既有会话授权测试找不到当前代码已不存在的函数名，
+  与本次集成改动无关，待后续单独清理测试契约。
+- 下一步：重新验证钉钉 Secret 保存和连接建立，再推进真实租户联调、Webhook、分布式刷新锁与资源级授权。
+
+## 2026-08-03 IntegrationActionBinding 异步响应与授权交互修复
+
+- 问题：动作启用/停用接口及动作列表仍直接把 `IntegrationActionBinding` ORM 对象交给 Pydantic，
+  触发 `updated_at` 的 `MissingGreenlet`；前端因此表现为复选框无法稳定切换。
+- 修复：动作绑定列表、Gmail 专用动作接口和通用动作接口统一在活动 Session 内读取字段构造普通响应字典；
+  提交后的单条绑定先 `session.refresh()`，避免响应阶段隐式查询。
+- 前端：动作复选框增加明确的可访问名称；动作启停显示成功反馈；“验证”按钮显示“验证中…”并在完成后显示
+  “验证成功/验证完成，需要重新连接”，失败继续显示服务端错误。
+- 验证：动作绑定与三家连接定向测试 `19 passed`，本次后端文件 Ruff、`compileall`、`git diff --check` 通过。
+- 前端同步清理已移除工作流节点的残留类型入口后，全量 `pnpm --filter @qianzhi/web type-check` 已通过。
+
+## 2026-08-03 插件市场安装状态文案同步
+
+- 修复“我的插件”仍显示“授权能力将在下一阶段接入”的过期文案；现在根据应用配置和真实连接状态展示待配置、
+  待建立连接或已连接数量，和当前 Gmail、飞书、钉钉 P0 能力保持一致。
+- 验证：前端 TypeScript 与 `git diff --check` 通过。
+
+## 2026-08-03 集成中心信息架构重构
+
+- 插件市场与应用授权职责拆分：市场只处理目录和安装生命周期；应用授权只处理 Gmail、飞书、钉钉的厂商配置、
+  Connection 验证/断开和动作绑定，避免“我的插件”与“应用授权”重复。
+- MCP Server/Tool 从“我的插件 → 高级配置”移到独立“自定义集成”入口，并明确其用途是内部 API、私有服务和
+  非官方扩展，不属于三家官方 Connector 的授权流程。
+- 验证：前端 TypeScript 与 `git diff --check` 通过。
+
+## 2026-08-03 插件安装生命周期响应稳定性
+
+- 发现插件安装记录接口仍直接把 `IntegrationInstallation` ORM 对象交给 Pydantic，安装或启停后可能在
+  `updated_at` 上触发异步 SQLAlchemy `MissingGreenlet`。
+- 修复安装记录列表、安装、启用/停用响应：在活动 Session 内读取字段构造普通字典，提交后的单条记录先显式刷新，
+  与 Connection/ActionBinding 保持一致的响应边界。
+- 回归验证：集成市场、安装记录、连接和动作绑定测试 `23 passed`；本次 API Ruff、前端 TypeScript、
+  `git diff --check` 通过。

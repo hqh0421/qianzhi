@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   BookOpenText,
   BriefcaseBusiness,
-  Cable,
   CalendarDays,
   ChevronDown,
   Clock3,
@@ -59,7 +58,7 @@ import {
   type GmailMessageDetail,
 } from '@/lib/integrations'
 
-type PrimaryTab = 'plugins' | 'skills' | 'authorizations'
+type PrimaryTab = 'plugins' | 'skills' | 'authorizations' | 'custom'
 type PluginView = 'marketplace' | 'mine'
 
 const iconByKey: Record<string, LucideIcon> = {
@@ -96,7 +95,7 @@ const riskLabels = {
 }
 
 const installationStatusLabels = {
-  configuration_required: '待配置',
+  configuration_required: '已安装',
   disabled: '已停用',
 }
 
@@ -147,7 +146,6 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [category, setCategory] = useState('')
   const [source, setSource] = useState<IntegrationCatalogSource | ''>('')
   const [selectedPlugin, setSelectedPlugin] = useState<IntegrationCatalogItem | null>(null)
-  const [showCustomIntegrations, setShowCustomIntegrations] = useState(false)
   const [catalogReload, setCatalogReload] = useState(0)
   const [changingInstallationId, setChangingInstallationId] = useState('')
   const [configuringProvider, setConfiguringProvider] = useState<IntegrationProvider | null>(null)
@@ -156,6 +154,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [startingGmailAuthorization, setStartingGmailAuthorization] = useState(false)
   const [connectingProvider, setConnectingProvider] = useState<IntegrationProvider | ''>('')
   const [changingConnectionId, setChangingConnectionId] = useState('')
+  const [connectionFeedback, setConnectionFeedback] = useState<Record<string, string>>({})
   const [mailboxConnectionId, setMailboxConnectionId] = useState('')
   const [mailboxQuery, setMailboxQuery] = useState('')
   const [mailboxMessages, setMailboxMessages] = useState<GmailMessageSummary[]>([])
@@ -328,6 +327,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     if (changingConnectionId) return
     setChangingConnectionId(connection.id)
     setProviderConfigsError('')
+    setConnectionFeedback((current) => ({ ...current, [connection.id]: '' }))
     try {
       const current = bindingByConnectionAction.get(`${connection.id}:${actionId}`)
       const binding = await setIntegrationActionBinding(connection.id, actionId, !current?.enabled)
@@ -335,6 +335,10 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
         const index = items.findIndex((item) => item.id === binding.id)
         return index < 0 ? [...items, binding] : items.map((item) => item.id === binding.id ? binding : item)
       })
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connection.id]: binding.enabled ? '动作已启用' : '动作已停用',
+      }))
     } catch (error) {
       setProviderConfigsError(error instanceof Error ? error.message : '更新集成动作失败')
     } finally {
@@ -365,9 +369,14 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     if (changingConnectionId) return
     setChangingConnectionId(connection.id)
     setProviderConfigsError('')
+    setConnectionFeedback((current) => ({ ...current, [connection.id]: '' }))
     try {
       const refreshed = await refreshIntegrationConnection(connection.id)
       setConnections((current) => current.map((item) => item.id === refreshed.id ? refreshed : item))
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connection.id]: refreshed.status === 'active' ? '验证成功' : '验证完成，需要重新连接',
+      }))
     } catch (error) {
       setProviderConfigsError(error instanceof Error ? error.message : '集成连接刷新失败')
     } finally {
@@ -451,6 +460,9 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
             <button aria-selected={primaryTab === 'authorizations'} className={primaryTab === 'authorizations' ? 'active' : ''} onClick={() => setPrimaryTab('authorizations')} role="tab" type="button">
               应用授权
             </button>
+            <button aria-selected={primaryTab === 'custom'} className={primaryTab === 'custom' ? 'active' : ''} onClick={() => setPrimaryTab('custom')} role="tab" type="button">
+              自定义集成
+            </button>
           </div>
           <div className="marketplaceHeaderActions">
             {primaryTab === 'plugins' ? (
@@ -459,9 +471,11 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                 <input aria-label="搜索插件" onChange={(event) => setQuery(event.target.value)} placeholder="搜索插件" value={query} />
               </label>
             ) : null}
-            <button className="marketplaceAddButton" onClick={openMarketplace} type="button">
-              <Plus size={19} /> 添加插件
-            </button>
+            {primaryTab === 'plugins' ? (
+              <button className="marketplaceAddButton" onClick={openMarketplace} type="button">
+                <Plus size={19} /> 添加插件
+              </button>
+            ) : null}
           </div>
         </header>
 
@@ -551,7 +565,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                   <div className="marketplaceEmpty marketplaceMineEmpty">
                     <PackageOpen size={26} />
                     <h1>暂无已安装插件</h1>
-                    <p>从市场选择 Gmail、飞书或钉钉后，它的配置和授权状态会显示在这里。</p>
+                    <p>这里仅管理已安装插件的版本、启用状态和卸载；账号连接与动作权限请前往“应用授权”。</p>
                     <button className="marketplaceTextButton" onClick={() => setPluginView('marketplace')} type="button">浏览市场</button>
                   </div>
                 ) : (
@@ -566,35 +580,23 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                           <span className={`marketplacePluginIcon icon-${plugin.id}`}><Icon size={24} /></span>
                           <div className="marketplaceInstallationCopy">
                             <h2>{plugin.name}</h2>
-                            <p>{installationStatusLabels[installation.status]} · v{installation.version} · 授权能力将在下一阶段接入</p>
+                            <p>{installation.enabled ? `v${installation.version} · 官方插件已安装` : `v${installation.version} · 插件已停用`}</p>
                           </div>
                           <span className={`marketplaceStatus ${installation.status}`}>{installationStatusLabels[installation.status]}</span>
-                          <div className="marketplaceInstallationActions">
-                            <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
-                              {installation.enabled ? '停用' : '启用'}
-                            </button>
-                            <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
-                          </div>
+                            <div className="marketplaceInstallationActions">
+                              <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
+                                {installation.enabled ? '停用' : '启用'}
+                              </button>
+                              <button className="ghostButton" disabled={pending} onClick={() => setPrimaryTab('authorizations')} type="button">
+                                管理授权
+                              </button>
+                              <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
+                            </div>
                         </article>
                       )
                     })}
                   </div>
                 )}
-                <div className="marketplaceCustomHeader">
-                  <div>
-                    <p>高级配置</p>
-                    <h2>自定义集成</h2>
-                  </div>
-                  <button className="ghostButton" onClick={() => setShowCustomIntegrations((visible) => !visible)} type="button">
-                    <Cable size={16} /> {showCustomIntegrations ? '收起配置' : '管理 MCP'}
-                  </button>
-                </div>
-                {showCustomIntegrations ? (
-                  <div className="integrationsStack marketplaceCustomStack">
-                    <McpServerManager onServersChange={setServers} workspaceId={workspaceId} />
-                    <McpToolManager servers={servers} workspaceId={workspaceId} />
-                  </div>
-                ) : null}
               </div>
             )}
           </section>
@@ -608,6 +610,20 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
               <p>集中维护技能文档、描述、来源和启停状态，供 Agent 按需发现和加载。</p>
             </div>
             <SkillManager workspaceId={workspaceId} />
+          </div>
+        ) : null}
+
+        {primaryTab === 'custom' ? (
+          <div className="integrationsSubpage">
+            <div className="integrationSubpageHeader">
+              <span>自定义集成</span>
+              <h2>MCP 服务与工具</h2>
+              <p>用于接入内部 API、私有服务或市场之外的 MCP 能力。官方 Gmail、飞书和钉钉请在“应用授权”中管理。</p>
+            </div>
+            <div className="integrationsStack marketplaceCustomStack">
+              <McpServerManager onServersChange={setServers} workspaceId={workspaceId} />
+              <McpToolManager servers={servers} workspaceId={workspaceId} />
+            </div>
           </div>
         ) : null}
 
@@ -673,6 +689,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                       <div className="marketplaceConnectionIdentity">
                         <strong>{connection.displayName}</strong>
                         <span>{reauthRequired ? '需要重新验证' : `${providerNames[connection.provider]} · ${connection.authMode === 'user_oauth' ? '个人连接' : '工作区共享连接'}`}</span>
+                        {connectionFeedback[connection.id] ? <span className="marketplaceConnectionFeedback" role="status">{connectionFeedback[connection.id]}</span> : null}
                       </div>
                       <span className={`marketplaceStatus ${reauthRequired ? 'disabled' : 'configuration_required'}`}>{reauthRequired ? '需重连' : '已连接'}</span>
                       <div className="marketplaceConnectionActions" aria-label={`${connection.displayName} 可用动作`}>
@@ -681,6 +698,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                           return (
                             <label className="marketplaceActionToggle" key={action.id}>
                               <input
+                                aria-label={`${action.label} ${connection.displayName}`}
                                 checked={Boolean(binding?.enabled)}
                                 disabled={pending || reauthRequired}
                                 onChange={() => void handleActionBinding(connection, action.id)}
@@ -693,7 +711,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                       </div>
                       <div className="marketplaceConnectionCommands">
                         {connection.provider === 'gmail' ? <button className="ghostButton" disabled={pending || reauthRequired} onClick={() => void loadMailbox(connection.id)} type="button">查看邮件</button> : null}
-                        <button className="ghostButton" disabled={pending} onClick={() => void handleConnectionRefresh(connection)} type="button">验证</button>
+                        <button className="ghostButton" disabled={pending} onClick={() => void handleConnectionRefresh(connection)} type="button">{pending ? '验证中…' : '验证'}</button>
                         <button className="ghostButton danger" disabled={pending} onClick={() => void handleConnectionDisconnect(connection)} type="button">断开</button>
                       </div>
                     </div>

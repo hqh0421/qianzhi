@@ -30,6 +30,28 @@
 - 由于密钥在进程启动时加载，本地 FastAPI 已重启，`GET /health` 返回 `ok`；钉钉、飞书 Secret 配置保存路径现在可以进入加密落库流程。
 - `backend/.env.example` 增加密钥生成命令；生产环境必须保留原密钥，不能用新的本地密钥覆盖已有加密数据。
 
+### 2026-08-03 IntegrationConnection MissingGreenlet 修复
+
+- 连接创建/刷新接口在提交后显式 `session.refresh(connection)`；连接列表、创建和刷新响应先读取已加载字段构造
+  普通字典，再构造 `IntegrationConnectionSchema`，修复 `updated_at` 因数据库 `onupdate` 未加载而触发的
+  异步 SQLAlchemy `MissingGreenlet`。
+- 新增连接响应序列化回归测试；集成定向测试 `11 passed, 1 skipped`，本次改动文件 Ruff、`compileall`、
+  `git diff --check` 通过。
+- 全量测试当前为 `240 passed, 1 skipped, 1 failed`，失败项是既有会话授权测试引用不存在的函数名，
+  不属于本次三方集成变更。
+
+### 2026-08-03 IntegrationActionBinding MissingGreenlet 修复
+
+- 动作绑定列表、Gmail 专用动作和通用动作启停接口统一使用活动 Session 内的字段字典序列化，提交后刷新绑定对象，
+  修复 `IntegrationActionBindingSchema.updated_at` 的 `MissingGreenlet`。
+- 定向测试 `19 passed`，本次改动文件 Ruff、`compileall` 和 `git diff --check` 通过。
+
+### 2026-08-03 IntegrationInstallation 响应稳定性修复
+
+- 插件安装记录列表、安装和启用/停用接口统一改为字段字典序列化，提交后的安装记录显式刷新，避免
+  `IntegrationInstallationSchema.updated_at` 的异步懒加载触发 `MissingGreenlet`。
+- 集成市场、安装记录、连接和动作绑定回归测试 `23 passed`；API Ruff、前端 TypeScript 和 `git diff --check` 通过。
+
 ### 2026-07-30 工作流置顶与会话异步更新修复
 
 - 新增工作流 `pinned_at` 字段、`20260730_0028` 迁移、初始化 SQL 和 `PATCH /workflows/{workflow_id}`；迁移已从 `0027` 应用至 `0028`，接口要求 `workflow.edit`、CSRF 和当前工作区归属校验，并记录置顶/取消置顶审计事件。

@@ -13,6 +13,7 @@ from app.api.v1.identity import (
 )
 from app.config import settings
 from app.db.session_factory import session_factory
+from app.models.integration_connection import IntegrationConnection
 from app.repositories.integration_oauth_repository import IntegrationOAuthRepository
 from app.schemas.integration_action_binding import (
     IntegrationActionBindingSchema,
@@ -56,6 +57,80 @@ router = APIRouter(dependencies=[Depends(current_workspace_context)])
 oauth_callback_router = APIRouter()
 
 
+async def _serialize_connection(session, connection: IntegrationConnection) -> IntegrationConnectionSchema:
+    """Load server-managed timestamps before Pydantic reads the ORM object.
+
+    PostgreSQL may expire ``updated_at`` after an UPDATE with ``onupdate``.
+    Refreshing inside the active async session prevents response validation
+    from attempting implicit IO after the greenlet context has ended.
+    """
+    await session.refresh(connection)
+    return _connection_schema(connection)
+
+
+def _connection_schema(connection: IntegrationConnection) -> IntegrationConnectionSchema:
+    """Build a response from already-loaded values, never from ORM attributes in Pydantic."""
+    return IntegrationConnectionSchema.model_validate(
+        {
+            "id": connection.id,
+            "provider": connection.provider,
+            "authMode": connection.auth_mode,
+            "displayName": connection.display_name,
+            "status": connection.status,
+            "grantedScopes": connection.granted_scopes,
+            "expiresAt": connection.expires_at,
+            "lastVerifiedAt": connection.last_verified_at,
+            "createdAt": connection.created_at,
+            "updatedAt": connection.updated_at,
+        }
+    )
+
+
+async def _serialize_action_binding(session, binding) -> IntegrationActionBindingSchema:
+    """Refresh server-managed timestamps before returning an action binding."""
+    await session.refresh(binding)
+    return _action_binding_schema(binding)
+
+
+def _action_binding_schema(binding) -> IntegrationActionBindingSchema:
+    """Build a binding response from loaded scalar values, not ORM attributes in Pydantic."""
+    return IntegrationActionBindingSchema.model_validate(
+        {
+            "id": binding.id,
+            "connectionId": binding.connection_id,
+            "actionId": binding.action_id,
+            "enabled": binding.enabled,
+            "exposed": binding.exposed,
+            "approvalMode": binding.approval_mode,
+            "createdAt": binding.created_at,
+            "updatedAt": binding.updated_at,
+        }
+    )
+
+
+async def _serialize_installation(session, installation) -> IntegrationInstallationSchema:
+    """Refresh server-managed timestamps before returning an installation."""
+    await session.refresh(installation)
+    return _installation_schema(installation)
+
+
+def _installation_schema(installation) -> IntegrationInstallationSchema:
+    """Build an installation response from loaded scalar values."""
+    return IntegrationInstallationSchema.model_validate(
+        {
+            "id": installation.id,
+            "workspaceId": installation.workspace_id,
+            "pluginId": installation.plugin_id,
+            "version": installation.version,
+            "status": installation.status,
+            "enabled": installation.enabled,
+            "installedBy": installation.installed_by,
+            "createdAt": installation.created_at,
+            "updatedAt": installation.updated_at,
+        }
+    )
+
+
 @router.get("/catalog", response_model=IntegrationCatalogResponse)
 async def list_integration_catalog(
     query: str = Query("", max_length=100),
@@ -78,7 +153,7 @@ async def list_integration_installations(
     session = session_factory.create_session()
     try:
         records = await IntegrationInstallationService(session).list_installations(context.workspace_id)
-        return [IntegrationInstallationSchema.model_validate(record) for record in records]
+        return [_installation_schema(record) for record in records]
     finally:
         await session.close()
 
@@ -146,7 +221,7 @@ async def list_integration_connections(
     session = session_factory.create_session()
     try:
         records = await IntegrationOAuthService(session).list_user_connections(context.workspace_id, context.user.id)
-        return [IntegrationConnectionSchema.model_validate(record) for record in records]
+        return [_connection_schema(record) for record in records]
     finally:
         await session.close()
 
@@ -160,7 +235,7 @@ async def list_personal_integration_action_bindings(
     session = session_factory.create_session()
     try:
         records = await IntegrationActionBindingService(session).list_for_user(context.workspace_id, context.user.id)
-        return [IntegrationActionBindingSchema.model_validate(record) for record in records]
+        return [_action_binding_schema(record) for record in records]
     finally:
         await session.close()
 
@@ -195,7 +270,7 @@ async def set_gmail_search_messages_binding(
             metadata={"provider": "gmail", "actionId": binding.action_id, "enabled": binding.enabled},
         )
         await session.commit()
-        return IntegrationActionBindingSchema.model_validate(binding)
+        return await _serialize_action_binding(session, binding)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -236,7 +311,7 @@ async def set_gmail_read_message_binding(
             metadata={"provider": "gmail", "actionId": binding.action_id, "enabled": binding.enabled},
         )
         await session.commit()
-        return IntegrationActionBindingSchema.model_validate(binding)
+        return await _serialize_action_binding(session, binding)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -285,7 +360,7 @@ async def set_integration_action_binding(
             },
         )
         await session.commit()
-        return IntegrationActionBindingSchema.model_validate(binding)
+        return await _serialize_action_binding(session, binding)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -438,7 +513,7 @@ async def connect_workspace_integration(
             metadata={"provider": provider, "authMode": "workspace_app"},
         )
         await session.commit()
-        return IntegrationConnectionSchema.model_validate(connection)
+        return await _serialize_connection(session, connection)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -491,7 +566,7 @@ async def refresh_integration_connection(
             metadata={"provider": connection.provider, "status": connection.status},
         )
         await session.commit()
-        return IntegrationConnectionSchema.model_validate(connection)
+        return await _serialize_connection(session, connection)
     except HTTPException:
         await session.rollback()
         raise
@@ -625,7 +700,7 @@ async def install_integration(
                 metadata={"pluginId": record.plugin_id, "version": record.version},
             )
         await session.commit()
-        return IntegrationInstallationSchema.model_validate(record)
+        return await _serialize_installation(session, record)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -660,7 +735,7 @@ async def update_integration_installation(
             metadata={"pluginId": record.plugin_id},
         )
         await session.commit()
-        return IntegrationInstallationSchema.model_validate(record)
+        return await _serialize_installation(session, record)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=404, detail=str(exc)) from exc
