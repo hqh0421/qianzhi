@@ -54,7 +54,10 @@ class IntegrationProviderConfigService:
         if authorization_mode != expected_mode:
             raise ValueError("Gmail 仅支持个人 OAuth，飞书和钉钉仅支持工作区企业应用连接")
         if not settings.api_encryption_key.strip():
-            raise ValueError("服务端未配置 API_ENCRYPTION_KEY，不能保存第三方应用 Secret")
+            raise ValueError(
+                "服务端未配置 API_ENCRYPTION_KEY，不能保存第三方应用 Secret；"
+                "请在 backend/.env 配置密钥后重启后端"
+            )
         existing = await self._repo.get(workspace_id, provider)
         normalized_client_id = client_id.strip()
         if not normalized_client_id and existing is not None:

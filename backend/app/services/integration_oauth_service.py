@@ -57,7 +57,10 @@ class IntegrationOAuthService:
         display_name: str,
     ) -> str:
         if not settings.api_encryption_key.strip():
-            raise ValueError("服务端未配置 API_ENCRYPTION_KEY，不能发起 Gmail 授权")
+            raise ValueError(
+                "服务端未配置 API_ENCRYPTION_KEY，不能发起 Gmail 授权；"
+                "请在 backend/.env 配置密钥后重启后端"
+            )
         installation = await self._installations.get_by_plugin(workspace_id, "gmail")
         if installation is None or not installation.enabled:
             raise ValueError("请先安装并启用 Gmail 插件")

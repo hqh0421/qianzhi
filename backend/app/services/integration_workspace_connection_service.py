@@ -192,7 +192,10 @@ class IntegrationWorkspaceConnectionService:
 
     async def _require_configuration(self, workspace_id: str, provider: str):
         if not settings.api_encryption_key.strip():
-            raise ValueError("服务端未配置 API_ENCRYPTION_KEY，不能建立企业应用连接")
+            raise ValueError(
+                "服务端未配置 API_ENCRYPTION_KEY，不能建立企业应用连接；"
+                "请在 backend/.env 配置密钥后重启后端"
+            )
         installation = await self._installations.get_by_plugin(workspace_id, provider)
         if installation is None or not installation.enabled:
             raise ValueError(f"请先安装并启用 {self._provider_name(provider)} 插件")

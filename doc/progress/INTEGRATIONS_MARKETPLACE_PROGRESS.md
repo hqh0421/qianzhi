@@ -1,6 +1,6 @@
 # 集成与插件市场进度台账
 
-更新时间：2026-07-30
+更新时间：2026-08-03
 状态：Gmail、飞书、钉钉 P0 集成已完成；M4 市场治理与 P1 事件订阅待后续实施
 主方案：[SaaS 连接器与授权架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场结构与交付方案](../tech/THIRD_PARTY_APP_MARKETPLACE.md)
 
@@ -191,3 +191,12 @@
 ## 后续记录格式
 
 每次实施完成后增加日期小节，记录：交付范围、代码/迁移/API 证据、测试命令与结果、已知风险、下一步。跨模块摘要同步到 [项目总览](PROJECT_STATUS.md)。
+
+## 2026-08-03 本地 API_ENCRYPTION_KEY 配置修复
+
+- 问题：钉钉应用配置保存时提示“服务端未配置 API_ENCRYPTION_KEY”，原因是本地 `backend/.env` 未设置用于加密
+  Client Secret 的服务端密钥，不是钉钉 API 或 AppKey 校验失败。
+- 修复：在本机 `backend/.env` 生成随机 32 字节 Fernet key；该文件已被 Git 忽略，不会进入提交或远端仓库。
+  后端错误提示补充了配置文件和重启指引，`backend/.env.example` 增加生成命令与密钥保留说明。
+- 验证：配置加载、加密/解密往返通过；本地 FastAPI 重启后 `GET /health` 返回 `{"status":"ok","service":"qianzhi-api"}`。
+- 注意：生产或已有加密数据必须继续使用原来的 `API_ENCRYPTION_KEY`，不能用本次本地随机 key 覆盖；修改密钥前需执行密钥轮换方案。
