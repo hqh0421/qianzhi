@@ -16,8 +16,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("workflow_runs", sa.Column("workflow_hash", sa.String(length=64), nullable=True))
-    op.create_index("ix_workflow_runs_workflow_hash", "workflow_runs", ["workflow_hash"])
     op.create_table(
         "workflow_tools",
         sa.Column("id", sa.String(length=64), nullable=False),
@@ -80,5 +78,3 @@ def downgrade() -> None:
     op.drop_index("ix_workflow_tools_source_workflow_id", table_name="workflow_tools")
     op.drop_index("ix_workflow_tools_workspace_id", table_name="workflow_tools")
     op.drop_table("workflow_tools")
-    op.drop_index("ix_workflow_runs_workflow_hash", table_name="workflow_runs")
-    op.drop_column("workflow_runs", "workflow_hash")

@@ -6,6 +6,7 @@ SQL_BASELINES = [
     ROOT / "docker" / "volumes" / "db" / "legacy_init.sql",
 ]
 DIST_INIT_SQL = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
+RUN_HASH_MIGRATION = ROOT / "backend" / "migrations" / "versions" / "20260803_0031_add_workflow_run_hash.py"
 if DIST_INIT_SQL.exists():
     SQL_BASELINES.append(DIST_INIT_SQL)
 
@@ -34,3 +35,10 @@ def test_workflow_as_tool_schema_is_present_in_sql_baselines():
         assert source.index("CREATE TABLE IF NOT EXISTS workflow_tool_revisions") < source.index(
             "ADD CONSTRAINT fk_workflow_tools_active_revision"
         )
+
+
+def test_workflow_run_hash_has_forward_repair_migration():
+    source = RUN_HASH_MIGRATION.read_text(encoding="utf-8")
+    assert 'down_revision = "20260803_0030"' in source
+    assert "ADD COLUMN IF NOT EXISTS workflow_hash" in source
+    assert "CREATE INDEX IF NOT EXISTS ix_workflow_runs_workflow_hash" in source
