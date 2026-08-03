@@ -1,6 +1,6 @@
 # 千智 RAG 开发进度台账
 
-更新时间：2026-07-16（完成代码事实同步；父子分段与检索质量结论沿用 2026-07-10 验证结果）
+更新时间：2026-08-03（Graph RAG P0 已在 PostgreSQL + PgVector 环境完成最小闭环验证；传统 RAG 质量结论沿用历史验证结果）
 参考项目：Dify（GitHub）、RAGFlow（GitHub）
 开发基线：Python 3.12 + FastAPI + SQLAlchemy 2 + PostgreSQL(PgVector) + Redis/Celery
          Next.js 15 + React + TypeScript + Zustand 5
@@ -62,6 +62,7 @@
 | 37. 模型重排增强 | P2 | ✅ 已完成 | 85% | 80% |
 | 38. RAPTOR 递归摘要 | P2 | ✅ 已完成 | 80% | 75% |
 | 47. 文档解析增强 | P1 | ✅ 已完成 | 75% | 85% |
+| 48. Graph RAG P0/P1 图谱增强 | P0/P1 | 🟡 部分完成 | 已接入默认检索、知识库 Agent 上下文透传、PgVector 锚定扩展、引用上下文和离线指标；质量指标与生产治理待补 | 已接入默认检索、Agent 透传与查询台账，仍待真实 PgVector 样本、人工答案集、延迟/成本指标 |
 
 ---
 

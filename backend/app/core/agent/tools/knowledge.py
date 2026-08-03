@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 from app.libs.logging import get_logger
@@ -16,6 +16,9 @@ logger = get_logger("agent.tools.knowledge")
 
 
 class KnowledgeSearchInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    graph_enabled: bool = Field(default=True, alias="graphEnabled")
+    graph_hops: int = Field(default=1, alias="graphHops", ge=1, le=2)
     knowledge_base_id: str = Field(..., alias="knowledgeBaseId", description="知识库 ID")
     workspace_id: str | None = Field(default=None, alias="workspaceId")
     query: str = Field(..., description="搜索查询文本")
@@ -50,6 +53,8 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
     top_k = payload.get("top_k", 5)
     search_method = payload.get("search_method", "hybrid_search")
     score_threshold = payload.get("score_threshold", 0.0)
+    graph_enabled = payload.get("graph_enabled", payload.get("graphEnabled", True))
+    graph_hops = payload.get("graph_hops", payload.get("graphHops", 1))
 
     try:
         from app.schemas.knowledge import RetrieveRequest
@@ -62,6 +67,8 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
             top_k=top_k,
             score_threshold=score_threshold,
             score_threshold_enabled=score_threshold > 0,
+            graph_enabled=graph_enabled,
+            graph_hops=graph_hops,
         )
         resp = await kb_service.retrieve(kb_id, workspace_id, req)
 
@@ -84,6 +91,12 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
                 "query": resp.query,
                 "results": results,
                 "total": resp.total,
+                "retrievalRoute": resp.retrieval_route,
+                "routeConfidence": resp.route_confidence,
+                "routeReasons": resp.route_reasons,
+                "graphResults": resp.graph_results,
+                "context": resp.context,
+                "citations": resp.citations,
             },
         )
     except Exception as e:

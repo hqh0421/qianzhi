@@ -5,6 +5,7 @@ export type IntegrationCatalogAvailability = 'available' | 'planned'
 
 export interface IntegrationCatalogItem {
   id: string
+  version: string
   name: string
   publisher: string
   description: string
@@ -15,6 +16,13 @@ export interface IntegrationCatalogItem {
   actionCount: number
   availability: IntegrationCatalogAvailability
   riskLevel: 'read' | 'write' | 'external'
+  detailUrl: string
+  tags: string[]
+  installCount: number
+  requirements: string[]
+  features: string[]
+  setupSteps: string[]
+  deprecated: boolean
 }
 
 export interface IntegrationCatalogResponse {
@@ -29,7 +37,7 @@ export type IntegrationInstallationStatus = 'configuration_required' | 'disabled
 export interface IntegrationInstallation {
   id: string
   workspaceId: string
-  pluginId: 'gmail' | 'feishu' | 'dingtalk'
+  pluginId: string
   version: string
   status: IntegrationInstallationStatus
   enabled: boolean
@@ -60,6 +68,21 @@ export interface IntegrationConnection {
   lastVerifiedAt: string | null
   createdAt: string
   updatedAt: string
+}
+
+export interface IntegrationAcceptanceCheck {
+  id: string
+  label: string
+  status: 'passed' | 'failed' | 'skipped'
+  message: string
+}
+
+export interface IntegrationAcceptanceResponse {
+  connectionId: string
+  provider: IntegrationProvider
+  status: 'passed' | 'failed'
+  checkedAt: string
+  checks: IntegrationAcceptanceCheck[]
 }
 
 export type IntegrationActionId =
@@ -125,7 +148,7 @@ export function listIntegrationInstallations() {
   return apiGet<IntegrationInstallation[]>('/integrations/installations')
 }
 
-export function installIntegration(pluginId: IntegrationInstallation['pluginId']) {
+export function installIntegration(pluginId: string) {
   return apiPost<IntegrationInstallation>('/integrations/installations', { pluginId })
 }
 
@@ -186,6 +209,10 @@ export function setGmailReadMessageBinding(connectionId: string, enabled: boolea
 
 export function refreshIntegrationConnection(connectionId: string) {
   return apiPost<IntegrationConnection>(`/integrations/connections/${connectionId}/refresh`)
+}
+
+export function runIntegrationAcceptance(connectionId: string) {
+  return apiPost<IntegrationAcceptanceResponse>(`/integrations/connections/${connectionId}/acceptance`)
 }
 
 export function disconnectIntegrationConnection(connectionId: string) {

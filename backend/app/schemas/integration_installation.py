@@ -7,14 +7,13 @@ from pydantic import Field
 
 from app.schemas.model import BaseSchema
 
-
 InstallationStatus = Literal["configuration_required", "disabled"]
 
 
 class IntegrationInstallationSchema(BaseSchema):
     id: str
     workspace_id: str = Field(alias="workspaceId")
-    plugin_id: Literal["gmail", "feishu", "dingtalk"] = Field(alias="pluginId")
+    plugin_id: str = Field(alias="pluginId", min_length=1, max_length=64, pattern="^[a-z][a-z0-9_-]{0,63}$")
     version: str
     status: InstallationStatus
     enabled: bool
@@ -26,7 +25,7 @@ class IntegrationInstallationSchema(BaseSchema):
 
 
 class IntegrationInstallationCreateRequest(BaseSchema):
-    plugin_id: Literal["gmail", "feishu", "dingtalk"] = Field(alias="pluginId")
+    plugin_id: str = Field(alias="pluginId", min_length=1, max_length=64, pattern="^[a-z][a-z0-9_-]{0,63}$")
 
 
 class IntegrationInstallationUpdateRequest(BaseSchema):

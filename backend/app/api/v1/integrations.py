@@ -25,6 +25,7 @@ from app.schemas.integration_connection import (
     GmailAuthorizationStartResponse,
     GmailMessageDetail,
     GmailMessageListResponse,
+    IntegrationAcceptanceResponse,
     IntegrationConnectionDeleteResponse,
     IntegrationConnectionSchema,
     WorkspaceIntegrationConnectionCreateRequest,
@@ -42,6 +43,7 @@ from app.schemas.integration_provider_config import (
 )
 from app.services import identity_service
 from app.services.gmail_connector_service import GmailConnectorService
+from app.services.integration_acceptance_service import IntegrationAcceptanceService
 from app.services.integration_action_binding_service import IntegrationActionBindingService
 from app.services.integration_catalog_service import (
     list_catalog_categories,
@@ -567,6 +569,60 @@ async def refresh_integration_connection(
         )
         await session.commit()
         return await _serialize_connection(session, connection)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/connections/{connection_id}/acceptance", response_model=IntegrationAcceptanceResponse)
+async def run_integration_acceptance(
+    connection_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="租户验收需要登录用户")
+    session = session_factory.create_session()
+    try:
+        existing = await IntegrationOAuthRepository(session).get_connection_for_user(
+            context.workspace_id,
+            context.user.id,
+            connection_id,
+        )
+        if existing is None:
+            raise ValueError("集成连接不存在或无权访问")
+        if existing.auth_mode == "workspace_app" and not identity_service.has_capability(
+            context.role, "integration.manage"
+        ):
+            raise HTTPException(status_code=403, detail="当前角色没有 integration.manage 权限")
+        result = await IntegrationAcceptanceService(session).run(
+            workspace_id=context.workspace_id,
+            actor_user_id=context.user.id,
+            connection_id=connection_id,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.connection_acceptance_checked",
+            resource_type="integration_connection",
+            resource_id=connection_id,
+            metadata={
+                "provider": result["provider"],
+                "status": result["status"],
+                "checkIds": [item["id"] for item in result["checks"]],
+            },
+        )
+        await session.commit()
+        return IntegrationAcceptanceResponse.model_validate(result)
     except HTTPException:
         await session.rollback()
         raise

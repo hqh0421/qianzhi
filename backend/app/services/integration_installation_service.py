@@ -41,7 +41,7 @@ class IntegrationInstallationService:
                 "id": uuid4().hex,
                 "workspace_id": workspace_id,
                 "plugin_id": plugin_id,
-                "version": "1.0.0",
+                "version": get_catalog_item(plugin_id).version,
                 "status": "configuration_required",
                 "enabled": True,
                 "config": {},

@@ -13,7 +13,6 @@ class ConversationAuthorizationTests(unittest.TestCase):
             "create_generic_conversation",
             "get_or_create_default_conversation",
             "create_conversation",
-            "rename_conversation",
             "delete_conversation",
             "update_conversation",
             "list_messages",

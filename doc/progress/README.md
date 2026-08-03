@@ -49,12 +49,14 @@
 | [后端开发](BACKEND_PROGRESS.md) | 后端架构、Agent、文件、Skill、配置 | API、服务、模型、迁移、测试和技术债务 |
 | [前端开发](FRONTEND_PROGRESS.md) | 前端交互与各专题方案 | 页面、组件、状态管理、体验与 E2E |
 | [RAG](RAG_PROGRESS.md) | [RAG 技术实现](../tech/RAG_TECH_IMPLEMENTATION.md) | 索引、检索、数据集和对标差距 |
+| [Graph RAG 与知识图谱](GRAPH_RAG_PROGRESS.md) | [知识图谱与 Graph RAG](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | 开源参考、图谱建模、混合检索、质量评测和实施阶段 |
+| [知识图谱与图向量专项台账](KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md) | [知识图谱与 Graph RAG](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | 图谱/图向量数据模型、融合策略、存储演进和专项验收 |
 | [用户管理](USER_MANAGEMENT_PROGRESS.md) | [用户管理参考](../tech/USER_MANAGEMENT_REFERENCE.md) | 认证、工作区、成员、角色与能力 |
 | [工作流护栏](WORKFLOW_GUARDRAILS_PROGRESS.md) | [执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md) | 保存、预览、并发、事务、权限与恢复 |
 | [Copilot 场景可靠性](COPILOT_SCENARIO_RELIABILITY_TEST.md) | Agent/工作流方案 | 场景回归、验证模板和失败复盘 |
 | [Agent 附件 QA](AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent、文件、RAG 方案 | 附件问答质量、日志基线和优化验收 |
 | [动态页面抓取](DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | [动态页面抓取方案](../tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 当前能力、DPC 工作项、真实站点验证和剩余治理项 |
-| [集成与插件市场](INTEGRATIONS_MARKETPLACE_PROGRESS.md) | [SaaS 连接器](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[插件市场](../tech/THIRD_PARTY_APP_MARKETPLACE.md) | 市场、安装、授权、Connector、动作绑定与生态治理 |
+| [唯一插件市场台账](INTEGRATIONS_MARKETPLACE_PROGRESS.md) | [SaaS 连接器](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[插件市场](../tech/THIRD_PARTY_APP_MARKETPLACE.md) | Catalog、安装/详情、“我的”、配置弹窗、授权、Connector、真实租户验收与生态治理；同主题不再拆分专项台账 |
 
 ## 更新约定
 
@@ -64,3 +66,4 @@
 4. 台账与当前代码冲突时，以代码、迁移、测试和 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
 
 完整对应关系见 [方案与进度映射](../TECH_PROGRESS_MAP.md)。
+# Graph RAG 与知识图谱专项台账仅保留两份：[`GRAPH_RAG_PROGRESS.md`](GRAPH_RAG_PROGRESS.md) 与 [`KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md`](KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md)

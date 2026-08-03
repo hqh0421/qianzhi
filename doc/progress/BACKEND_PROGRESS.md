@@ -2,6 +2,13 @@
 
 更新时间：2026-08-03
 
+## 当前基线（2026-08-03）
+
+- 完整后端测试：`255 passed, 1 skipped`；前端 TypeScript 检查通过。
+- 节点注册表对 `parallel`、`human_in_the_loop`、`tts` 提供明确的失败 Handler，避免未注册节点被误认为可执行；
+  真实并行、人工审核节点和语音合成执行器仍保持未实现状态。
+- 集成目录版本已成为安装记录的单一来源，新增插件不再在安装服务中硬编码版本。
+
 ### 2026-07-31 V1 超级智能体工具收口与架构冻结
 
 - 主智能体默认工具面已固定为 workflow、knowledge、research、file、data、skill 六个
@@ -45,6 +52,14 @@
 - 动作绑定列表、Gmail 专用动作和通用动作启停接口统一使用活动 Session 内的字段字典序列化，提交后刷新绑定对象，
   修复 `IntegrationActionBindingSchema.updated_at` 的 `MissingGreenlet`。
 - 定向测试 `19 passed`，本次改动文件 Ruff、`compileall` 和 `git diff --check` 通过。
+
+### 2026-08-03 节点注册与集成版本基线收口
+
+- 修复全量测试对已合并会话接口的旧函数名引用，补齐节点注册表中三个明确不支持节点的失败 Handler，
+  避免测试收集 ImportError 和运行时未知节点。
+- 集成 Catalog 增加严格 SemVer 版本字段，Gmail、飞书、钉钉安装记录从 Catalog 读取版本，安装版本来源统一。
+- 验证：完整后端 `255 passed, 1 skipped`；集成目录、安装记录和节点注册定向测试 `14 passed`；本次改动文件 Ruff 和
+  `git diff --check` 通过。
 
 ### 2026-08-03 IntegrationInstallation 响应稳定性修复
 
