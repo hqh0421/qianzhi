@@ -92,8 +92,8 @@ async def test_status_changes_and_uninstall_are_workspace_scoped() -> None:
 
 
 @pytest.mark.asyncio
-async def test_install_rejects_plugins_outside_the_official_three() -> None:
+async def test_install_rejects_plugins_missing_from_catalog() -> None:
     service = build_service()
 
     with pytest.raises(ValueError, match="不支持安装"):
-        await service.install(workspace_id="workspace-a", plugin_id="notion", installed_by="user-a")
+        await service.install(workspace_id="workspace-a", plugin_id="unknown-plugin", installed_by="user-a")

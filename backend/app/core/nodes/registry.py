@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from app.core.nodes.handlers._agent import AgentNodeHandler
 from app.core.nodes.base import NodeHandler
 from app.core.nodes.catalog import get_node_definition
 from app.core.nodes.handlers import (
@@ -16,23 +15,27 @@ from app.core.nodes.handlers import (
     EvaluatorNodeHandler,
     FileNodeHandler,
     FileParserNodeHandler,
+    HumanInTheLoopNodeHandler,
     IterationNodeHandler,
     JsonNodeHandler,
     KnowledgeNodeHandler,
     ListNodeHandler,
     LlmNodeHandler,
     LoopNodeHandler,
+    ParallelNodeHandler,
     ParamExtractNodeHandler,
     RouterNodeHandler,
     SearchNodeHandler,
     TableNodeHandler,
     TemplateNodeHandler,
-    TranslateNodeHandler,
     ToolNodeHandler,
+    TranslateNodeHandler,
+    TtsNodeHandler,
     VarAggNodeHandler,
     VariableNodeHandler,
     WaitNodeHandler,
 )
+from app.core.nodes.handlers._agent import AgentNodeHandler
 from app.core.nodes.handlers._start import PatchedStartNodeHandler, PatchedWebhookNodeHandler
 
 
@@ -94,6 +97,9 @@ def create_default_node_registry() -> NodeRegistry:
         FileParserNodeHandler(),
         FileNodeHandler(),
         TableNodeHandler(),
+        ParallelNodeHandler(),
+        HumanInTheLoopNodeHandler(),
+        TtsNodeHandler(),
     ]
     for handler in handlers:
         registry.register(handler)

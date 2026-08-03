@@ -29,6 +29,7 @@ from app.schemas.knowledge import (
 )
 from app.services.model_service import ModelConfigService
 from app.services.object_storage_service import ObjectStorageService, build_legacy_knowledge_upload_object_name
+from app.services.graph_service import GraphService, build_hybrid_context, route_graph_query
 from app.utils.datetime import format_datetime_or_none
 
 logger = get_logger("service.knowledge")
@@ -55,6 +56,7 @@ class KnowledgeService:
     def __init__(self):
         self._embedding_cache: dict[str, OpenAIEmbedding] = {}
         self._object_storage = ObjectStorageService()
+        self._graph_service = GraphService()
 
     @staticmethod
     def _get_document_object_path(doc: KnowledgeDocument) -> str:
@@ -562,6 +564,13 @@ class KnowledgeService:
             if not doc:
                 return False
 
+            graph_cleanup = await self._graph_service.delete_for_document(
+                session,
+                workspace_id=workspace_id,
+                knowledge_base_id=doc.knowledge_base_id,
+                document_id=doc_id,
+            )
+
             vector_ids = await repo.list_segment_vector_ids(doc_id, workspace_id)
             if vector_ids:
                 vector_store = PgVectorStore(collection_name=doc.knowledge_base_id)
@@ -574,6 +583,7 @@ class KnowledgeService:
             await repo.delete_segments_by_document(doc_id, workspace_id)
             result = await repo.delete_document(doc_id, workspace_id)
             await session.commit()
+            logger.info("Deleted graph evidence for document %s: %s", doc_id, graph_cleanup)
 
             object_path = self._get_document_object_path(doc)
             if result and doc.source_type == "upload" and object_path:
@@ -1004,6 +1014,41 @@ class KnowledgeService:
             for doc in documents
         ]
 
+        graph_route = route_graph_query(req.query)
+        graph_results: list[dict] = []
+        hybrid_context = {"context": "", "citations": []}
+        vector_hits = [
+            {
+                "content": item.content,
+                "segment_id": item.metadata.get("segment_id") or item.metadata.get("vector_id", ""),
+                "document_id": item.document_id,
+                "document_name": item.document_name,
+                "score": item.score,
+            }
+            for item in results
+        ]
+        if req.graph_enabled and graph_route["route"] == "graph_relation":
+            vector_segment_ids = [item["segment_id"] for item in vector_hits if item.get("segment_id")]
+            try:
+                async with session_factory.create_session() as graph_session:
+                    graph_results = await self._graph_service.search_hybrid(
+                        graph_session,
+                        workspace_id=workspace_id,
+                        knowledge_base_id=kb_id,
+                        query=req.query,
+                        vector_segment_ids=vector_segment_ids,
+                        top_k=req.top_k,
+                        hops=req.graph_hops,
+                    )
+            except Exception:
+                logger.exception("Graph RAG enhancement failed for knowledge base %s", kb_id)
+        if req.graph_enabled:
+            hybrid_context = build_hybrid_context(
+                req.query,
+                graph_results=graph_results,
+                vector_hits=vector_hits,
+            )
+
         # 构建命中结果：父子检索返回父块时，同时保留实际命中的子块 ID。
         hit_results = []
         for doc in documents:
@@ -1047,6 +1092,13 @@ class KnowledgeService:
                     "keyword_weight": reranking_config.keyword_weight,
                     "reranking_enabled": reranking_config.reranking_enabled,
                     "reranking_model": reranking_config.reranking_model_name or "",
+                    "graph_rag_enabled": req.graph_enabled,
+                    "graph_route": graph_route["route"],
+                    "graph_route_confidence": graph_route["confidence"],
+                    "graph_route_reasons": graph_route["reasons"],
+                    "graph_hops": req.graph_hops,
+                    "graph_result_count": len(graph_results),
+                    "graph_citation_count": len(hybrid_context.get("citations", [])),
                 },
             )
             async with session_factory.create_session() as session:
@@ -1083,7 +1135,17 @@ class KnowledgeService:
         except Exception as exc:
             logger.warning("Failed to record query: %s", exc)
 
-        return RetrieveResponse(query=req.query, results=results, total=len(results))
+        return RetrieveResponse(
+            query=req.query,
+            results=results,
+            total=len(results),
+            retrieval_route=graph_route["route"],
+            route_confidence=graph_route["confidence"],
+            route_reasons=graph_route["reasons"],
+            graph_results=graph_results,
+            context=hybrid_context.get("context", ""),
+            citations=hybrid_context.get("citations", []),
+        )
 
     async def preview_segmentation(self, req) -> tuple:
         """分段效果预览。

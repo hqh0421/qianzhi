@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
+from sqlalchemy import select
 
 from app.libs.logging import get_logger
 from app.schemas.knowledge import (
@@ -32,7 +33,12 @@ from app.schemas.knowledge import (
     ProcessRuleResponse,
     UpdateProcessRuleRequest,
     ReindexAllRequest,
+    GraphBuildResponse,
+    GraphSearchRequest,
+    GraphSearchResponse,
 )
+from app.models.knowledge import KnowledgeBase
+from app.services.graph_service import GraphService, build_hybrid_context
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
 from app.db.session_factory import session_factory
@@ -53,6 +59,7 @@ DEFAULT_WORKSPACE_ID = current_workspace_id
 
 service = KnowledgeService()
 storage_service = ObjectStorageService()
+graph_service = GraphService()
 
 
 async def _append_resource_audit(
@@ -189,6 +196,76 @@ async def get_knowledge_base_statistics(kb_id: str):
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     stats = await service.get_kb_statistics(kb_id, DEFAULT_WORKSPACE_ID())
     return KnowledgeBaseStatisticsResponse(**stats)
+
+
+@router.post(
+    "/{kb_id}/graph/build",
+    response_model=GraphBuildResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)],
+)
+async def build_graph_rag_p0(
+    kb_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """构建 Graph RAG P0 图谱；仅解析显式 ``主体 -- 关系 --> 客体`` 标记。"""
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        result = await graph_service.build_for_knowledge_base(
+            session,
+            workspace_id=context.workspace_id,
+            knowledge_base_id=kb_id,
+        )
+        await session.commit()
+    return GraphBuildResponse(**result)
+
+
+@router.post(
+    "/{kb_id}/graph/search",
+    response_model=GraphSearchResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+)
+async def search_graph_rag_p0(
+    kb_id: str,
+    req: GraphSearchRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """执行带工作区/知识库边界的 Graph RAG P0/P1 混合调试查询。"""
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="知识库不存在")
+        results = await graph_service.search_hybrid(
+            session,
+            workspace_id=context.workspace_id,
+            knowledge_base_id=kb_id,
+            query=req.query,
+            vector_segment_ids=req.vector_segment_ids,
+            top_k=req.top_k,
+            hops=req.hops,
+        )
+    merged_context = build_hybrid_context(req.query, graph_results=results)
+    return GraphSearchResponse(
+        query=req.query,
+        results=results,
+        total=len(results),
+        route=merged_context["route"],
+        route_confidence=merged_context["route_confidence"],
+        route_reasons=merged_context["route_reasons"],
+        context=merged_context["context"],
+        citations=merged_context["citations"],
+    )
 
 
 @router.post("/segmentation/preview", response_model=SegmentationPreviewResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "relation-001",
+    "query": "PostgreSQL 和 PgVector 的关系是什么？",
+    "expected_route": "graph_relation",
+    "expected_subjects": ["PostgreSQL", "PgVector"],
+    "expected_source_segments": ["seg-1", "seg-2"]
+  },
+  {
+    "id": "relation-002",
+    "query": "千智依赖哪些数据库组件？",
+    "expected_route": "graph_relation",
+    "expected_subjects": ["千智"],
+    "expected_source_segments": ["seg-3"]
+  },
+  {
+    "id": "relation-003",
+    "query": "PgVector 和向量检索如何连接？",
+    "expected_route": "graph_relation",
+    "expected_subjects": ["PgVector", "向量检索"],
+    "expected_source_segments": ["seg-2", "seg-4"]
+  },
+  {
+    "id": "relation-004",
+    "query": "谁提供 Embedding 能力？",
+    "expected_route": "graph_relation",
+    "expected_subjects": ["Embedding"],
+    "expected_source_segments": ["seg-5"]
+  },
+  {
+    "id": "relation-005",
+    "query": "知识库和 Graph RAG 之间是什么关系？",
+    "expected_route": "graph_relation",
+    "expected_subjects": ["知识库", "Graph RAG"],
+    "expected_source_segments": ["seg-6"]
+  },
+  {
+    "id": "vector-001",
+    "query": "查找 PostgreSQL 的配置说明",
+    "expected_route": "vector_first",
+    "expected_subjects": [],
+    "expected_source_segments": []
+  },
+  {
+    "id": "vector-002",
+    "query": "总结知识库的索引流程",
+    "expected_route": "vector_first",
+    "expected_subjects": [],
+    "expected_source_segments": []
+  },
+  {
+    "id": "vector-003",
+    "query": "搜索 PgVector 的使用文档",
+    "expected_route": "vector_first",
+    "expected_subjects": [],
+    "expected_source_segments": []
+  }
+]

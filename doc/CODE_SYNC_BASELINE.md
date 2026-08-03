@@ -54,7 +54,7 @@ FastAPI
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
-| 知识库 | `/api/v1/knowledge-bases` | 文档、索引、检索、统计、查询日志 |
+| 知识库 | `/api/v1/knowledge-bases` | 文档、索引、检索、统计、查询日志；Graph RAG 构建、关系路由、引用上下文与只读查询 |
 | 文件 | `/api/v1/files` | 临时文件、会话附件、工作区文件库 |
 | 数据表 | `/api/v1/tables` | 工作区数据表、列/行管理、过滤排序、批量操作与 CSV 导入导出 |
 
@@ -65,7 +65,7 @@ FastAPI
 - 身份：`users`、`workspaces`、`workspace_members`、`auth_sessions`、`password_reset_tokens`、`workspace_invitations`、`audit_logs`。
 - Agent 与会话：`conversations`、`conversation_messages`、`agent_runtime_states`。
 - 工作流：`workflows`、`workflow_nodes`、`workflow_edges`、`workflow_runs`、`workflow_step_runs`、`workflow_checkpoints`。
-- 知识库：`knowledge_bases`、`knowledge_documents`、`document_segments`、`knowledge_process_rules`、`knowledge_queries`、`embedding_caches`。
+- 知识库：`knowledge_bases`、`knowledge_documents`、`document_segments`、`knowledge_process_rules`、`knowledge_queries`、`embedding_caches`、`graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`。
 - 数据表：`data_tables`、`data_table_rows`。
 - 文件与配置：`workspace_files`、`model_configs`、`dynamic_tools`、
   `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`、`integration_installations`、
@@ -154,7 +154,13 @@ Skill Run 表和工作流预览专表。
 - 文档上传、解析、分段、Embedding、PgVector、关键词检索、混合检索、重排、元数据过滤和查询日志主链已实现。
 - 支持异步索引、父子分段、多知识库检索、Embedding 缓存、结果格式化、解析器路由和 RAPTOR 基础能力。
 - 前端具有知识库列表、创建向导、文档详情、分段、命中测试和统计页面。
-- 多模态能力目前是基础版，不等于完整图文联合理解；GraphRAG、外部知识库和成熟检索路由仍未完成。
+- Graph RAG P0 已在 PostgreSQL 中加入实体、关系、事实和构建运行表；`GraphService` 支持显式 `主体 -- 关系 --> 客体` 标记的离线构建、按工作区/知识库隔离的只读查询以及与现有 PgVector 命中 ID 的证据合并。P0 API 为 `POST /api/v1/knowledge-bases/{kb_id}/graph/build` 和 `POST /api/v1/knowledge-bases/{kb_id}/graph/search`。
+- Graph RAG P1 已支持把现有 PgVector 命中的分段作为图谱锚点，进行最多两跳关系扩展；`KnowledgeService.retrieve()` 对关系问题自动路由并返回合并上下文/去重引用，同时将路由与命中统计写入 `knowledge_queries.retrieval_config`。评测集位于 `backend/evals/graph_rag_p1_eval.json`。仍没有 LLM 实体抽取、实体消歧、时间事实、社区摘要和生产级增量重建；普通向量/关键词链路保持不变。
+- Graph RAG 评测指标位于 `backend/evals/graph_rag_metrics.py`，已提供 Recall@K、引用覆盖率、关系事实精确率、关系三元组准确率、路由准确率、缺失样本报告及多案例聚合；当前仅完成确定性单元测试，真实人工答案与线上样本统计待补。
+- Graph RAG 评测入口 `backend/evals/graph_rag_metrics.py` 现支持精确关系三元组命中率，以及可选延迟 P50/P95、token 平均值和样本数统计；未采集字段保持 `null`，避免虚构线上质量结论。
+- Graph RAG 评测新增 `backend/evals/graph_rag_metrics.py` 文件入口，可对采集的检索结果计算路由准确率、Recall@K、引用覆盖率和关系事实准确率，并显式报告缺失样本。
+- Agent 知识工具 `knowledge_search` 已透传 Graph RAG 的路由、图谱事实、合并上下文和引用，知识库 Agent 会优先使用合并上下文；离线指标位于 `backend/evals/graph_rag_metrics.py`。
+- Graph RAG 评测新增 `backend/evals/graph_rag_metrics.py`，可对真实检索结果计算路由正确率、Recall@K、引用覆盖率和关系事实准确率；目前仍需补充人工标注答案集，才能评估最终回答质量。
 - `doc/progress/RAG_PROGRESS.md` 后半部分保留了分阶段研发记录；当前状态以该文档顶部总览和本文为准。
 
 ## 9. 模型与配置事实

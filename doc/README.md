@@ -105,7 +105,7 @@ V2 生产化专项：
 | [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流生产级稳定性 — 并发、事务、权限、门禁、预览确认与回归基线 |
 | [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
 | [`doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 动态页面抓取台账 — 当前能力、DPC 工作项、真实站点验证与剩余治理项 |
-| [`doc/progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md`](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 集成与插件市场台账 — 市场、安装、应用授权、Connector 与治理路线 |
+| [`doc/progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md`](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 唯一插件市场台账 — Catalog、安装/详情、“我的”、应用授权、Connector、真实租户验收与治理 |
 
 ### 参考调研
 
@@ -122,6 +122,7 @@ V2 生产化专项：
 - **想了解 Agent 核心**：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 - **想了解工作流**：`doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
 - **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
+- **想了解知识图谱 / Graph RAG**：`doc/tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md` + `doc/progress/GRAPH_RAG_PROGRESS.md`
 - **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
 - **想了解动态页面抓取**：`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
 - **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
@@ -155,3 +156,4 @@ FastAPI 后端 backend/app
 - 新增功能模块时，同步在 `doc/tech/` 创建技术文档，在本 README 补充导航。
 - 新增或调整技术方案时，必须在 [方案与进度映射](TECH_PROGRESS_MAP.md) 指定主进度台账。
 - 小功能迭代完成后优先更新对应的进度台账；跨模块摘要再同步到 `PROJECT_STATUS.md`。
+# Graph RAG 与知识图谱专项台账仅保留两份：[`doc/progress/GRAPH_RAG_PROGRESS.md`](progress/GRAPH_RAG_PROGRESS.md) 与 [`doc/progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md`](progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md)

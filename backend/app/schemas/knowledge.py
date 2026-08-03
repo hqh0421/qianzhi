@@ -3,7 +3,7 @@
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ── Content Type ──────────────────────────────────────────────────────
@@ -251,6 +251,57 @@ class QueryStatisticsResponse(BaseModel):
     queries_by_source: dict[str, int] = {}
 
 
+class GraphBuildResponse(BaseModel):
+    """Graph RAG P0 构建结果。"""
+
+    run_id: str
+    status: str
+    segments: int = 0
+    candidates: int = 0
+    entities: int = 0
+    relations: int = 0
+    facts: int = 0
+
+
+class GraphSearchRequest(BaseModel):
+    """Graph RAG P0/P1 调试查询。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    query: str = Field(..., min_length=1, max_length=500)
+    top_k: int = Field(default=10, ge=1, le=50)
+    vector_segment_ids: list[str] = Field(default_factory=list, max_length=100, alias="vectorSegmentIds")
+    hops: int = Field(default=1, ge=1, le=2)
+
+
+class GraphSearchItem(BaseModel):
+    """带来源的图谱事实。"""
+
+    kind: str = "graph_fact"
+    subject: str
+    predicate: str
+    object: str
+    confidence: float = 1.0
+    source_document_id: str
+    source_segment_id: str
+    evidence_text: str
+    hop: int = 1
+    vector_overlap: bool = False
+
+
+class GraphSearchResponse(BaseModel):
+    """Graph RAG P1 混合调试查询响应。"""
+
+    query: str
+    results: list[GraphSearchItem] = Field(default_factory=list)
+    total: int = 0
+    route: str = "vector_first"
+    route_confidence: float = 0.0
+    route_reasons: list[str] = Field(default_factory=list)
+    context: str = ""
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+
+
 # ── Retrieve ──────────────────────────────────────────────────────────
 
 
@@ -281,6 +332,9 @@ class RerankingConfigRequest(BaseModel):
 
 
 class RetrieveRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    graph_enabled: bool = Field(default=True, alias="graphEnabled", description="是否启用关系问题的图谱增强")
+    graph_hops: int = Field(default=1, ge=1, le=2, alias="graphHops", description="关系问题的图谱扩展跳数")
     """检索请求。"""
 
     query: str = Field(..., description="检索内容")
@@ -308,6 +362,12 @@ class RetrieveResponse(BaseModel):
     query: str = ""
     results: list[RetrieveResultItem] = []
     total: int = 0
+    retrieval_route: str = "vector_first"
+    route_confidence: float = 0.0
+    route_reasons: list[str] = []
+    graph_results: list[dict] = []
+    context: str = ""
+    citations: list[dict] = []
 
 
 # ── Segmentation Preview ──────────────────────────────────────────────

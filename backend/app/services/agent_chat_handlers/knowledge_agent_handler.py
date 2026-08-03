@@ -119,6 +119,8 @@ async def handle_knowledge_agent_chat(
             "model": model_name,
             "knowledgeBaseIds": [item["knowledgeBaseId"] for item in knowledge_context],
             "hitCount": sum(len(item["hits"]) for item in knowledge_context),
+            "graphResultCount": sum(len(item.get("graphResults", [])) for item in knowledge_context),
+            "retrievalRoutes": [item.get("retrievalRoute", "vector_first") for item in knowledge_context],
         },
     )
 
@@ -166,6 +168,27 @@ def _build_knowledge_citations(knowledge_context: list[dict[str, Any]]) -> list[
     seen: set[tuple[str, str]] = set()
     for item in knowledge_context:
         kb_id = str(item.get("knowledgeBaseId") or "")
+        for citation in item.get("citations", [])[:12]:
+            segment_id = str(citation.get("segment_id") or citation.get("source_segment_id") or "")
+            document_id = str(citation.get("document_id") or "")
+            key = (kb_id, document_id or segment_id or str(citation.get("id") or ""))
+            if key in seen:
+                continue
+            seen.add(key)
+            document_name = str(citation.get("document_name") or citation.get("source_type") or "知识图谱事实")
+            citations.append(
+                AgentCitation(
+                    type="knowledge",
+                    title=document_name,
+                    url=f"knowledge://{kb_id}/{document_id or segment_id}" if kb_id else None,
+                    documentId=document_id,
+                    documentName=document_name,
+                    snippet=f"{citation.get('source_type', 'graph_fact')} / {segment_id}"[:260],
+                    score=citation.get("score"),
+                    toolName="knowledge_agent",
+                    sourceIndex=len(citations) + 1,
+                )
+            )
         for hit in item.get("hits", [])[:8]:
             document_id = str(hit.get("documentId") or "")
             document_name = str(hit.get("documentName") or "知识库文档")
@@ -211,6 +234,12 @@ async def _resolve_knowledge_context(workspace_id: str, request: AgentChatReques
             contexts.append(
                 {
                     "knowledgeBaseId": kb_id,
+                    "retrievalRoute": result.retrieval_route,
+                    "routeConfidence": result.route_confidence,
+                    "routeReasons": result.route_reasons,
+                    "graphResults": result.graph_results,
+                    "context": result.context,
+                    "citations": result.citations,
                     "hits": [
                         {
                             "documentId": item.document_id,
@@ -248,8 +277,11 @@ def _build_knowledge_messages(history_messages, prompt: str, knowledge_context: 
             hit_blocks.append(
                 f"文档: {hit.get('documentName') or hit.get('documentId')}\n分数: {hit.get('score')}\n内容: {hit.get('content')}"
             )
+        merged_context = item.get("context") or "\n\n".join(hit_blocks)
+        route_note = f"\n检索路由: {item.get('retrievalRoute', 'vector_first')}"
         context_blocks.append(
-            f"知识库: {item.get('knowledgeBaseId')}\n" + ("\n\n".join(hit_blocks) if hit_blocks else f"错误: {item.get('error') or '无命中'}")
+            f"知识库: {item.get('knowledgeBaseId')}{route_note}\n"
+            + (merged_context if merged_context else f"错误: {item.get('error') or '无命中'}")
         )
     user_content = prompt.strip() + "\n\n" + "\n\n".join(context_blocks)
     messages: list[dict[str, str]] = [{"role": "system", "content": system}]

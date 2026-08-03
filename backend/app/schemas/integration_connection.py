@@ -38,6 +38,21 @@ class IntegrationConnectionDeleteResponse(BaseSchema):
     id: str
 
 
+class IntegrationAcceptanceCheck(BaseSchema):
+    id: str
+    label: str
+    status: Literal["passed", "failed", "skipped"]
+    message: str
+
+
+class IntegrationAcceptanceResponse(BaseSchema):
+    connection_id: str = Field(alias="connectionId")
+    provider: Literal["gmail", "feishu", "dingtalk"]
+    status: Literal["passed", "failed"]
+    checked_at: datetime = Field(alias="checkedAt")
+    checks: list[IntegrationAcceptanceCheck]
+
+
 class GmailMessageSummary(BaseSchema):
     id: str
     thread_id: str = Field(alias="threadId")
