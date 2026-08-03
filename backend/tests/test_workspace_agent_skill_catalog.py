@@ -1,5 +1,9 @@
 from types import SimpleNamespace
 
+from pydantic import BaseModel
+
+from app.core.agent.subagent_tooling import search_subagent_tools
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 from app.schemas.agent_runtime import AgentRuntimeToolCall
 from app.services.workspace_agent.payload import (
     build_workspace_agent_system_prompt,
@@ -25,10 +29,11 @@ def test_workspace_prompt_exposes_lightweight_enabled_skill_catalog() -> None:
 
     prompt, metadata = build_workspace_agent_system_prompt("workspace-1", skills)
 
-    assert '<skill name="stock-monitor" version="1.2.0">' in prompt
+    assert '<skill name="stock-monitor" version="1.2.0" trust="unverified" executable="false">' in prompt
     assert "查询股票行情并在相关请求中触发" in prompt
     assert "disabled-skill" not in prompt
     assert "完整指令" in prompt
+    assert "不得擅自创建" in prompt
     assert metadata["skillCatalogCount"] == 1
     assert metadata["skillCatalogNames"] == ["stock-monitor"]
 
@@ -77,3 +82,33 @@ def test_skill_execution_metadata_is_derived_from_successful_tool_results() -> N
             "ok": True,
         }
     ]
+
+
+def test_skill_tool_search_matches_individual_query_terms() -> None:
+    class InputModel(BaseModel):
+        skill_name: str
+
+    async def executor(payload, session):  # pragma: no cover - schema-only fixture
+        raise AssertionError("not executed")
+
+    registry = AgentToolRegistry()
+    registry.register(
+        AgentToolDefinition(
+            name="run_user_skill",
+            title="Run User Skill",
+            description="Run an executable workspace skill in the isolated Skill Runner.",
+            category="skill",
+            service="skill-runner",
+            input_model=InputModel,
+            executor=executor,
+        )
+    )
+
+    result = search_subagent_tools(
+        ["run_user_skill"],
+        registry,
+        {"query": "execute skill run 执行 运行"},
+    )
+
+    assert result.data["count"] == 1
+    assert result.data["tools"][0]["name"] == "run_user_skill"

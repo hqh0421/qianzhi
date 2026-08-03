@@ -37,6 +37,10 @@ export interface WorkspaceSkill {
   packageSize: number
   packageMimeType: string
   trustStatus: string
+  verifiedAt: string | null
+  verifiedBy: string | null
+  executable: boolean
+  execution: { runtime: string; entrypoint: string; timeoutSeconds: number } | null
   enabled: boolean
 }
 
@@ -155,6 +159,14 @@ export async function uploadWorkspaceSkillPackage(file: File, enabled = true): P
 
 export function syncWorkspaceSkill(skillId: string) {
   return apiPost<WorkspaceSkill>(`/agents/registry/skills/${encodeURIComponent(skillId)}/sync`, {})
+}
+
+export function updateWorkspaceSkillTrust(skillId: string, status: 'verified' | 'unverified') {
+  return apiPost<WorkspaceSkill>(`/agents/registry/skills/${encodeURIComponent(skillId)}/trust`, { status })
+}
+
+export function updateWorkspaceSkillEnabled(skillId: string, enabled: boolean) {
+  return apiPost<WorkspaceSkill>(`/agents/registry/skills/${encodeURIComponent(skillId)}/enabled`, { enabled })
 }
 
 export function deleteWorkspaceSkill(skillId: string, workspaceId: string) {

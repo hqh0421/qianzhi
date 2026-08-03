@@ -379,6 +379,8 @@ CREATE TABLE IF NOT EXISTS workspace_skills (
     package_manifest JSONB        NOT NULL DEFAULT '{}'::jsonb,
     package_files   JSONB         NOT NULL DEFAULT '{}'::jsonb,
     trust_status    VARCHAR(32)   NOT NULL DEFAULT 'unverified',
+    verified_at     TIMESTAMPTZ,
+    verified_by     VARCHAR(36),
     enabled         BOOLEAN       NOT NULL DEFAULT true,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),

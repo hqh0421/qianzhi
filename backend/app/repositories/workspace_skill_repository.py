@@ -62,6 +62,10 @@ class WorkspaceSkillRepository:
             row.package_size = payload.get("package_size", row.package_size)
             row.package_mime_type = payload.get("package_mime_type", row.package_mime_type)
             row.trust_status = payload.get("trust_status", row.trust_status)
+            if "verified_at" in payload:
+                row.verified_at = payload["verified_at"]
+            if "verified_by" in payload:
+                row.verified_by = payload["verified_by"]
             row.enabled = payload.get("enabled", row.enabled)
         else:
             row = WorkspaceSkill(**payload)

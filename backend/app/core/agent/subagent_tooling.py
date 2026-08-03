@@ -94,7 +94,8 @@ def search_subagent_tools(
             tool_def.category,
             tool_def.service or "",
         ]).lower()
-        if query and query not in haystack:
+        query_terms = [item for item in query.split() if item]
+        if query_terms and not any(item in haystack for item in query_terms):
             continue
         results.append({
             "name": tool_def.name,

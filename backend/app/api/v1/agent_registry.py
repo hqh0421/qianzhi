@@ -18,16 +18,27 @@ from app.schemas.agent_registry import (
     WorkspaceMcpServerUpsertRequest,
     WorkspaceMcpToolSchema,
     WorkspaceMcpToolUpsertRequest,
+    WorkspaceSkillEnabledRequest,
     WorkspaceSkillImportRequest,
     WorkspaceSkillSchema,
+    WorkspaceSkillTrustRequest,
     WorkspaceSkillUpsertRequest,
 )
+from app.services import identity_service
 from app.services.builtin_agent_catalog_service import list_builtin_subagents
 from app.services.workspace_mcp_service import WorkspaceMcpService
+from app.services.workspace_skill_runner_service import get_skill_execution_config
 from app.services.workspace_skill_service import WorkspaceSkillService
 
 logger = get_logger("api.agent_registry")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
+
+
+def _skill_response(item) -> WorkspaceSkillSchema:
+    execution = get_skill_execution_config(item)
+    return WorkspaceSkillSchema.model_validate(item).model_copy(
+        update={"execution": execution, "executable": bool(execution)}
+    )
 
 
 @router.get("/builtin-subagents", response_model=list[BuiltinSubAgentSchema])
@@ -45,7 +56,7 @@ async def list_workspace_skills(context: WorkspaceContext = Depends(current_work
     session = session_factory.create_session()
     try:
         items = [
-            WorkspaceSkillSchema.model_validate(item)
+            _skill_response(item)
             for item in await WorkspaceSkillService(session).list_skills(context.workspace_id)
         ]
         await session.commit()
@@ -69,7 +80,7 @@ async def upsert_workspace_skill(
         payload["workspace_id"] = context.workspace_id
         record = await WorkspaceSkillService(session).save_skill(payload)
         await session.commit()
-        return WorkspaceSkillSchema.model_validate(record)
+        return _skill_response(record)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -93,7 +104,7 @@ async def import_workspace_skill(
         payload["workspace_id"] = context.workspace_id
         record = await WorkspaceSkillService(session).import_skill(payload)
         await session.commit()
-        return WorkspaceSkillSchema.model_validate(record)
+        return _skill_response(record)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -127,7 +138,7 @@ async def upload_workspace_skill(
             enabled=enabled,
         )
         await session.commit()
-        return WorkspaceSkillSchema.model_validate(record)
+        return _skill_response(record)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -149,13 +160,88 @@ async def sync_workspace_skill(
     try:
         record = await WorkspaceSkillService(session).sync_skill(context.workspace_id, skill_id)
         await session.commit()
-        return WorkspaceSkillSchema.model_validate(record)
+        return _skill_response(record)
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         await session.rollback()
         logger.exception("Sync workspace skill failed: %s", skill_id)
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/skills/{skill_id}/trust", response_model=WorkspaceSkillSchema)
+async def update_workspace_skill_trust(
+    skill_id: str,
+    body: WorkspaceSkillTrustRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """Explicitly approve or revoke execution trust for a workspace Skill."""
+
+    session = session_factory.create_session()
+    try:
+        record = await WorkspaceSkillService(session).set_trust_status(
+            context.workspace_id,
+            skill_id,
+            status=body.status,
+            actor_user_id=context.user.id if context.user else None,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action=f"workspace_skill.{body.status}",
+            resource_type="workspace_skill",
+            resource_id=skill_id,
+            metadata={"skillName": record.name, "contentHash": record.content_hash},
+        )
+        await session.commit()
+        return _skill_response(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Update workspace Skill trust failed: %s", skill_id)
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/skills/{skill_id}/enabled", response_model=WorkspaceSkillSchema)
+async def update_workspace_skill_enabled(
+    skill_id: str,
+    body: WorkspaceSkillEnabledRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        record = await WorkspaceSkillService(session).set_enabled(
+            context.workspace_id,
+            skill_id,
+            enabled=body.enabled,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="workspace_skill.enabled" if body.enabled else "workspace_skill.disabled",
+            resource_type="workspace_skill",
+            resource_id=skill_id,
+            metadata={"skillName": record.name},
+        )
+        await session.commit()
+        return _skill_response(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Update workspace Skill enabled state failed: %s", skill_id)
         raise
     finally:
         await session.close()

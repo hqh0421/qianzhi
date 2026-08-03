@@ -9,6 +9,8 @@ import {
   listWorkspaceSkills,
   saveWorkspaceSkill,
   syncWorkspaceSkill,
+  updateWorkspaceSkillEnabled,
+  updateWorkspaceSkillTrust,
   uploadWorkspaceSkillPackage,
 } from '@/lib/agent-registry'
 import { useToastStore } from '@/stores/toast'
@@ -43,6 +45,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [trustingId, setTrustingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editorMode, setEditorMode] = useState<'manual' | 'upload' | 'skillhub' | 'github' | 'url'>('manual')
   const [packageFile, setPackageFile] = useState<File | null>(null)
@@ -145,14 +148,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   async function handleToggle(skill: WorkspaceSkill) {
     setTogglingId(skill.id)
     try {
-      await saveWorkspaceSkill({
-        id: skill.id,
-        workspaceId: skill.workspaceId,
-        name: skill.name,
-        description: skill.description,
-        content: skill.content,
-        enabled: !skill.enabled,
-      })
+      await updateWorkspaceSkillEnabled(skill.id, !skill.enabled)
       addToast('success', `已${!skill.enabled ? '启用' : '停用'} Skill: ${skill.name}`)
       await loadSkills()
     } catch (error) {
@@ -160,6 +156,27 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
       addToast('error', message)
     } finally {
       setTogglingId(null)
+    }
+  }
+
+  async function handleTrust(skill: WorkspaceSkill) {
+    const nextStatus = skill.trustStatus === 'verified' ? 'unverified' : 'verified'
+    if (nextStatus === 'verified') {
+      const approved = window.confirm(
+        `确认审核并允许 Skill「${skill.name}」在隔离 Skill Runner 中执行其 Python 代码吗？`,
+      )
+      if (!approved) return
+    }
+    setTrustingId(skill.id)
+    try {
+      await updateWorkspaceSkillTrust(skill.id, nextStatus)
+      addToast('success', nextStatus === 'verified' ? `已审核 Skill: ${skill.name}` : `已撤销 Skill 执行权限: ${skill.name}`)
+      await loadSkills()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '更新 Skill 审核状态失败'
+      addToast('error', message)
+    } finally {
+      setTrustingId(null)
     }
   }
 
@@ -192,7 +209,9 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                     : skill.sourceType === 'upload'
                       ? '本地包上传'
                       : `${skill.sourceType} · ${skill.version || skill.sourceRef || '未固定版本'}`}
-                {skill.trustStatus === 'verified' ? ' · 已验证' : ''}
+                {skill.executable
+                  ? skill.trustStatus === 'verified' ? ' · 可执行' : ' · 待审核执行'
+                  : ' · 仅指令（无 Runner 入口）'}
                 {skill.contentHash ? ` · ${skill.contentHash.slice(0, 12)}` : ''}
                 {skill.packageSize ? ` · ${(skill.packageSize / 1024).toFixed(1)} KB` : ''}
               </small>
@@ -200,6 +219,13 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                 <button className="ghostButton" disabled={togglingId === skill.id} onClick={() => { void handleToggle(skill) }} type="button">
                   {skill.enabled ? '停用' : '启用'}
                 </button>
+                {skill.sourceType !== 'builtin' && skill.executable ? (
+                  <button className="ghostButton" disabled={trustingId === skill.id} onClick={() => { void handleTrust(skill) }} type="button">
+                    {trustingId === skill.id
+                      ? '处理中…'
+                      : skill.trustStatus === 'verified' ? '撤销执行' : '审核并允许执行'}
+                  </button>
+                ) : null}
                 {!['manual', 'upload'].includes(skill.sourceType) ? (
                   <button className="ghostButton" disabled={syncingId === skill.id} onClick={() => { void handleSync(skill) }} type="button">
                     <RefreshCw size={14} />

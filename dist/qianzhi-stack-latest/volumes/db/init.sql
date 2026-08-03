@@ -239,6 +239,10 @@ CREATE INDEX IF NOT EXISTS ix_workflow_runs_workflow_hash ON workflow_runs(workf
 ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS target_node_id VARCHAR(128);
 CREATE INDEX IF NOT EXISTS ix_workflow_runs_target_node_id ON workflow_runs(target_node_id);
 
+-- Skill execution trust audit fields (workspace_skills exists in full baselines).
+ALTER TABLE IF EXISTS workspace_skills ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;
+ALTER TABLE IF EXISTS workspace_skills ADD COLUMN IF NOT EXISTS verified_by VARCHAR(36);
+
 -- ------------------------------------------
 -- 工作流节点级运行记录表
 -- ------------------------------------------

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -98,6 +99,9 @@ class WorkspaceSkillService:
             "package_filename": package.package_filename,
             "package_size": len(package.package_bytes),
             "package_mime_type": "application/zip",
+            "trust_status": "unverified",
+            "verified_at": None,
+            "verified_by": None,
             "enabled": bool(payload.get("enabled", True)),
         }
         return await self._repo.upsert(record)
@@ -211,9 +215,63 @@ class WorkspaceSkillService:
             "package_size": len(package.package_bytes),
             "package_mime_type": "application/zip",
             "trust_status": "unverified",
+            "verified_at": None,
+            "verified_by": None,
             "enabled": bool(payload.get("enabled", True)),
         }
         return await self._repo.upsert(record)
+
+    async def set_trust_status(
+        self,
+        workspace_id: str,
+        skill_id: str,
+        *,
+        status: str,
+        actor_user_id: str | None,
+    ) -> WorkspaceSkill:
+        skill = await self._repo.get(workspace_id, skill_id)
+        if skill is None:
+            raise ValueError("Skill 不存在")
+        if skill.source_type == "builtin":
+            raise ValueError("系统内置 Skill 的信任状态由系统维护")
+        if status not in {"verified", "unverified"}:
+            raise ValueError("Skill 信任状态无效")
+
+        if status == "verified":
+            execution = get_skill_execution_config(skill)
+            if not execution:
+                raise ValueError("该 Skill 没有可执行的 Python execution 声明，不能审核为可执行")
+            if not skill.package_object_key:
+                raise ValueError("该 Skill 尚未存储完整执行包")
+            package_bytes = await self._storage.download_package(skill)
+            package = parse_skill_package(package_bytes, filename=skill.package_filename or "skill.zip")
+            entrypoint = execution["entrypoint"]
+            source = package.files.get(entrypoint)
+            if source is None:
+                raise ValueError(f"Skill execution 入口不存在: {entrypoint}")
+            if not entrypoint.lower().endswith(".py"):
+                raise ValueError("Skill Runner 仅支持 Python .py 执行入口")
+            try:
+                compile(source, entrypoint, "exec")
+            except SyntaxError as exc:
+                raise ValueError(f"Skill execution 入口存在 Python 语法错误: {exc.msg}") from exc
+            skill.trust_status = "verified"
+            skill.verified_at = datetime.now(UTC)
+            skill.verified_by = actor_user_id
+        else:
+            skill.trust_status = "unverified"
+            skill.verified_at = None
+            skill.verified_by = None
+        await self._session.flush()
+        return skill
+
+    async def set_enabled(self, workspace_id: str, skill_id: str, *, enabled: bool) -> WorkspaceSkill:
+        skill = await self._repo.get(workspace_id, skill_id)
+        if skill is None:
+            raise ValueError("Skill 不存在")
+        skill.enabled = enabled
+        await self._session.flush()
+        return skill
 
     async def _resolve_existing(self, payload: dict[str, Any], name: str) -> WorkspaceSkill | None:
         workspace_id = str(payload["workspace_id"]).strip()
@@ -495,12 +553,21 @@ class WorkspaceSkillService:
                     "enabled": installed.enabled,
                     "sourceType": installed.source_type,
                     "trustStatus": installed.trust_status,
-                    "availableFrom": "next_agent_request",
+                    "executable": bool(get_skill_execution_config(installed)),
+                    "availableFrom": (
+                        "after_verification"
+                        if get_skill_execution_config(installed)
+                        else "instructions_only"
+                    ),
                 }
             return AgentToolExecutionResult(
                 ok=succeeded,
                 summary=(
-                    f"Skill 已创建并安装到当前工作区: {result['installedSkill']['name']}"
+                    (
+                        f"Skill 已安装到当前工作区，待审核后可执行: {result['installedSkill']['name']}"
+                        if result["installedSkill"].get("executable")
+                        else f"指令型 Skill 已安装到当前工作区: {result['installedSkill']['name']}"
+                    )
                     if succeeded and result.get("installedSkill")
                     else (f"Skill 执行完成: {skill.name}" if succeeded else f"Skill 执行失败: {skill.name}")
                 ),
@@ -796,6 +863,9 @@ class WorkspaceSkillService:
             title="Create Workspace Skill",
             description=(
                 "Create or update an installable workspace Skill through the verified built-in skill-creator. "
+                "Do not call this merely to run, test, validate, or repair an existing Skill; inspect and update "
+                "that exact Skill instead, and never create a differently named substitute without an explicit "
+                "request. "
                 "Use a precise trigger description, reusable instructions, and scripts only for deterministic work. "
                 "For updates, first call inspect_workspace_skill, then pass operation=update and existing_skill_name. "
                 "Provide two or three realistic acceptance_tests. The generated Skill is installed automatically "

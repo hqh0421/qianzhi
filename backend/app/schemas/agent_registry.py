@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import Field
@@ -25,6 +26,10 @@ class WorkspaceSkillSchema(BaseSchema):
     package_size: int = Field(default=0, alias="packageSize")
     package_mime_type: str = Field(default="application/zip", alias="packageMimeType")
     trust_status: str = Field(default="unverified", alias="trustStatus")
+    verified_at: datetime | None = Field(default=None, alias="verifiedAt")
+    verified_by: str | None = Field(default=None, alias="verifiedBy")
+    executable: bool = False
+    execution: dict[str, Any] | None = None
     enabled: bool = True
 
     model_config = BaseSchema.model_config | {"from_attributes": True}
@@ -50,6 +55,14 @@ class WorkspaceSkillImportRequest(BaseSchema):
     source_path: str = Field(default="", alias="sourcePath")
     auth_token: str = Field(default="", alias="authToken", repr=False)
     enabled: bool = True
+
+
+class WorkspaceSkillTrustRequest(BaseSchema):
+    status: Literal["verified", "unverified"]
+
+
+class WorkspaceSkillEnabledRequest(BaseSchema):
+    enabled: bool
 
 
 class WorkspaceMcpServerSchema(BaseSchema):

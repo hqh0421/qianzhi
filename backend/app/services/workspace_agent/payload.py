@@ -10,6 +10,7 @@ from app.services.agent_profiles.super_agent_profile import (
     build_default_super_agent_system_prompt,
     build_default_super_agent_user_message,
 )
+from app.services.workspace_skill_runner_service import get_skill_execution_config
 
 
 def build_skill_catalog_section(skills: list[Any]) -> str:
@@ -21,11 +22,14 @@ def build_skill_catalog_section(skills: list[Any]) -> str:
         name = str(getattr(skill, "name", "") or "").strip()
         description = str(getattr(skill, "description", "") or "").strip()
         version = str(getattr(skill, "version", "") or "").strip()
+        trust_status = str(getattr(skill, "trust_status", "unverified") or "unverified")
+        executable = bool(get_skill_execution_config(skill)) if hasattr(skill, "package_manifest") else False
         if not name:
             continue
         version_attr = f' version="{escape(version, quote=True)}"' if version else ""
         entries.append(
-            f'  <skill name="{escape(name, quote=True)}"{version_attr}>\n'
+            f'  <skill name="{escape(name, quote=True)}"{version_attr} '
+            f'trust="{escape(trust_status, quote=True)}" executable="{str(executable).lower()}">\n'
             f"    <description>{escape(description)}</description>\n"
             "  </skill>"
         )
@@ -34,7 +38,8 @@ def build_skill_catalog_section(skills: list[Any]) -> str:
     return (
         "\n\n## 当前工作区可用 Skills\n"
         "下面只提供名称和触发描述。任务匹配时，先通过 `load_user_skill` 加载完整指令，"
-        "不要仅凭摘要假装已经使用 Skill。\n"
+        "不要仅凭摘要假装已经使用 Skill。已有匹配 Skill 时不得擅自创建功能重复的新 Skill；"
+        "executable=false 或 trust!=verified 时，应检查并报告缺失条件，而不是搜索普通代码执行工具。\n"
         "<available_skills>\n"
         + "\n".join(entries)
         + "\n</available_skills>"

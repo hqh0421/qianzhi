@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
+import zipfile
 from unittest.mock import AsyncMock
 
 import httpx
@@ -60,6 +62,25 @@ def _skill() -> WorkspaceSkill:
         enabled=True,
         trust_status="verified",  # 测试用的 skill 默认是 verified
     )
+
+
+def _executable_skill_package() -> bytes:
+    skill_md = """---
+name: report-generator
+description: Generate a report
+execution:
+  runtime: python
+  entrypoint: scripts/main.py
+  timeoutSeconds: 30
+---
+
+# Report generator
+"""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("SKILL.md", skill_md)
+        archive.writestr("scripts/main.py", "print('ok')\n")
+    return buffer.getvalue()
 
 
 def test_get_skill_execution_config_rejects_non_executable_skill() -> None:
@@ -233,7 +254,7 @@ async def test_builtin_skill_creator_can_create_and_install_in_one_tool_call(mon
     )
 
     assert result.ok is True
-    assert result.summary == "Skill 已创建并安装到当前工作区: weekly-report"
+    assert result.summary == "指令型 Skill 已安装到当前工作区: weekly-report"
     assert result.data["installedSkill"] == {
         "id": "skill-created",
         "name": "weekly-report",
@@ -241,7 +262,8 @@ async def test_builtin_skill_creator_can_create_and_install_in_one_tool_call(mon
         "enabled": True,
         "sourceType": "generated",
         "trustStatus": "unverified",
-        "availableFrom": "next_agent_request",
+        "executable": False,
+        "availableFrom": "instructions_only",
     }
     install.assert_awaited_once_with(workspace_id="workspace-1", file_id="file-created")
 
@@ -602,4 +624,75 @@ def test_get_skill_execution_config_still_works_for_unverified() -> None:
     config = get_skill_execution_config(skill)
     assert config is not None
     assert config["runtime"] == "python"
+
+
+@pytest.mark.asyncio
+async def test_admin_can_verify_executable_workspace_skill() -> None:
+    skill = _skill()
+    skill.source_type = "generated"
+    skill.trust_status = "unverified"
+    repository = AsyncMock()
+    repository.get.return_value = skill
+    storage = AsyncMock()
+    storage.download_package.return_value = _executable_skill_package()
+    session = AsyncMock()
+    service = WorkspaceSkillService(session)
+    service._repo = repository
+    service._storage = storage
+
+    result = await service.set_trust_status(
+        "workspace-1",
+        "skill-1",
+        status="verified",
+        actor_user_id="user-1",
+    )
+
+    assert result.trust_status == "verified"
+    assert result.verified_by == "user-1"
+    assert result.verified_at is not None
+    session.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_verify_instruction_only_skill() -> None:
+    skill = _skill()
+    skill.source_type = "generated"
+    skill.trust_status = "unverified"
+    skill.package_manifest = {"metadata": {"name": skill.name}}
+    repository = AsyncMock()
+    repository.get.return_value = skill
+    service = WorkspaceSkillService(AsyncMock())
+    service._repo = repository
+
+    with pytest.raises(ValueError, match="没有可执行的 Python execution"):
+        await service.set_trust_status(
+            "workspace-1",
+            "skill-1",
+            status="verified",
+            actor_user_id="user-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_toggle_skill_preserves_package_and_verification() -> None:
+    skill = _skill()
+    skill.enabled = True
+    skill.trust_status = "verified"
+    skill.verified_by = "user-1"
+    original_manifest = skill.package_manifest
+    original_object_key = skill.package_object_key
+    repository = AsyncMock()
+    repository.get.return_value = skill
+    session = AsyncMock()
+    service = WorkspaceSkillService(session)
+    service._repo = repository
+
+    result = await service.set_enabled("workspace-1", "skill-1", enabled=False)
+
+    assert result.enabled is False
+    assert result.trust_status == "verified"
+    assert result.verified_by == "user-1"
+    assert result.package_manifest == original_manifest
+    assert result.package_object_key == original_object_key
+    session.flush.assert_awaited_once()
 
