@@ -15,7 +15,6 @@ from sqlalchemy.orm import selectinload
 from app.core.agent.dynamic_tools.schema_builder import build_input_model
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 from app.models.workflow import Workflow
-from app.models.workflow_run import WorkflowRun
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
@@ -59,7 +58,9 @@ def compile_workflow_tool_contract(snapshot: dict[str, Any]) -> dict[str, Any]:
     for item in (starts[0].get("config") or {}).get("variables", []) or []:
         if not isinstance(item, dict):
             continue
-        field_id = str(item.get("id") or "").strip()
+        # Native nodes use ``id`` while Dify-compatible start variables use
+        # ``variable``. Both forms are accepted by the workflow editor/runtime.
+        field_id = str(item.get("id") or item.get("variable") or "").strip()
         if not field_id or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field_id):
             raise ValueError(f"开始节点变量标识不合法：{field_id or '<empty>'}")
         if field_id in properties:
@@ -70,8 +71,9 @@ def compile_workflow_tool_contract(snapshot: dict[str, Any]) -> dict[str, Any]:
             "title": str(item.get("label") or field_id),
             "description": str(item.get("description") or item.get("label") or field_id),
         }
-        if item.get("defaultValue") not in (None, ""):
-            schema["default"] = item["defaultValue"]
+        default_value = item.get("defaultValue", item.get("default"))
+        if default_value not in (None, ""):
+            schema["default"] = default_value
         if item.get("options"):
             schema["enum"] = list(item["options"])
         properties[field_id] = schema
@@ -132,7 +134,31 @@ class WorkflowToolService:
         row = await self._workflow(workspace_id, workflow_id)
         snapshot = workflow_service.workflow_to_dict(row)
         contract = compile_workflow_tool_contract(snapshot)
-        return {"sourceWorkflowId": workflow_id, "sourceWorkflowHash": workflow_definition_hash(snapshot), **contract}
+        tool = await self.session.scalar(
+            select(WorkflowTool).where(
+                WorkflowTool.workspace_id == workspace_id,
+                WorkflowTool.source_workflow_id == workflow_id,
+            )
+        )
+        current_version = 0
+        if tool is not None:
+            current_version = int(
+                await self.session.scalar(
+                    select(func.coalesce(func.max(WorkflowToolRevision.version), 0)).where(
+                        WorkflowToolRevision.workflow_tool_id == tool.id
+                    )
+                )
+                or 0
+            )
+        return {
+            "sourceWorkflowId": workflow_id,
+            "sourceWorkflowHash": workflow_definition_hash(snapshot),
+            "nextVersion": current_version + 1,
+            "currentToolKey": tool.tool_key if tool else None,
+            "currentDisplayName": tool.display_name if tool else None,
+            "currentDescription": tool.description if tool else None,
+            **contract,
+        }
 
     async def publish(
         self,
@@ -143,7 +169,7 @@ class WorkflowToolService:
         display_name: str,
         description: str,
         actor_user_id: str | None,
-        successful_run_id: str | None = None,
+        version: int | None = None,
         expected_source_hash: str,
     ) -> WorkflowTool:
         row = await self._workflow(workspace_id, workflow_id)
@@ -152,24 +178,6 @@ class WorkflowToolService:
         source_hash = workflow_definition_hash(snapshot)
         if source_hash != expected_source_hash:
             raise ValueError("工作流在发布预览后已发生变化，请重新预览再发布")
-        successful_run_stmt = select(WorkflowRun).where(
-            WorkflowRun.workflow_id == workflow_id,
-            WorkflowRun.tenant_id == workspace_id,
-            WorkflowRun.workflow_hash == source_hash,
-            WorkflowRun.target_node_id.is_(None),
-            WorkflowRun.status == "succeeded",
-        )
-        if successful_run_id:
-            successful_run_stmt = successful_run_stmt.where(WorkflowRun.id == successful_run_id)
-        else:
-            successful_run_stmt = successful_run_stmt.order_by(WorkflowRun.created_at.desc()).limit(1)
-        run = await self.session.scalar(successful_run_stmt)
-        if not run:
-            if successful_run_id:
-                raise ValueError("指定的发布前测试记录不存在、未成功或不是当前工作流版本")
-            raise ValueError("发布前必须先成功运行一次当前版本的完整工作流")
-        successful_run_id = run.id
-
         tool = await self.session.scalar(
             select(WorkflowTool).where(
                 WorkflowTool.workspace_id == workspace_id,
@@ -203,17 +211,17 @@ class WorkflowToolService:
             tool.description = description
             tool.updated_by = actor_user_id
 
-        next_version = (
-            int(
-                await self.session.scalar(
-                    select(func.coalesce(func.max(WorkflowToolRevision.version), 0)).where(
-                        WorkflowToolRevision.workflow_tool_id == tool.id
-                    )
+        current_version = int(
+            await self.session.scalar(
+                select(func.coalesce(func.max(WorkflowToolRevision.version), 0)).where(
+                    WorkflowToolRevision.workflow_tool_id == tool.id
                 )
-                or 0
             )
-            + 1
+            or 0
         )
+        next_version = version if version is not None else current_version + 1
+        if next_version <= current_version:
+            raise ValueError(f"发布版本号必须大于当前版本 v{current_version}")
         revision = WorkflowToolRevision(
             id=f"wftr_{uuid.uuid4().hex}",
             workflow_tool_id=tool.id,
@@ -224,7 +232,7 @@ class WorkflowToolService:
             output_schema=contract["outputSchema"],
             field_mapping=contract["fieldMapping"],
             risk_summary=contract["riskSummary"],
-            successful_run_id=successful_run_id,
+            successful_run_id=None,
             published_by=actor_user_id,
         )
         self.session.add(revision)

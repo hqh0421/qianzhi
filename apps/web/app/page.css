@@ -2492,6 +2492,16 @@ mark.searchHighlightCurrent {
   color: #6366f1;
 }
 
+.canvasToolbarPublishButton {
+  gap: 5px;
+  width: auto;
+  padding: 0 9px;
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .canvasToolbarDivider {
   background: #e2e8f0;
   height: 16px;
@@ -8995,6 +9005,18 @@ textarea {
   color: #b42318;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.workflowPublishWarnings {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #93370d;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .workflowRunDialogFooter {

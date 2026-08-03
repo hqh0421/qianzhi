@@ -78,6 +78,10 @@ const WorkflowRunDialog = dynamic(
   () => import('@/components/workflow/workflow-run-dialog').then(module => module.WorkflowRunDialog),
   { ssr: false },
 )
+const WorkflowPublishDialog = dynamic(
+  () => import('@/components/workflow/workflow-publish-dialog').then(module => module.WorkflowPublishDialog),
+  { ssr: false },
+)
 const CanvasToolbar = dynamic(
   () => import('@/components/workflow/canvas-toolbar').then(module => module.CanvasToolbar),
   { ssr: false },
@@ -131,6 +135,19 @@ type PendingWorkflowPreview = {
   workflowDiff?: WorkflowDiff
   toolCalls?: WorkflowCopilotToolCall[]
   content: string
+}
+
+type PendingWorkflowPublication = {
+  workflowId: string
+  workflowName: string
+  sourceWorkflowHash: string
+  warnings: string[]
+  values: {
+    displayName: string
+    toolKey: string
+    version: number
+    description: string
+  }
 }
 
 function mergeDefined<T extends Record<string, unknown>>(target: T, source?: Partial<T>): T {
@@ -397,6 +414,8 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
   const [isApplyingWorkflowPreview, setIsApplyingWorkflowPreview] = useState(false)
   const [runDialogMode, setRunDialogMode] = useState<'workflow' | 'node-run' | 'node-debug' | null>(null)
+  const [pendingWorkflowPublication, setPendingWorkflowPublication] = useState<PendingWorkflowPublication | null>(null)
+  const [isPublishingWorkflow, setIsPublishingWorkflow] = useState(false)
   const runStarterVariables = useMemo(
     () => getCanvasStarterVariables(canvasNodes).length
       ? getCanvasStarterVariables(canvasNodes)
@@ -1492,17 +1511,44 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       await saveWorkflowState({ throwOnError: true, silent: true })
       const normalizedId = workflow.id.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+/, '')
       const toolKey = `wf_${normalizedId || 'workflow'}`.slice(0, 64)
-      const preview = await apiPost<{ sourceWorkflowHash: string }>(
+      const preview = await apiPost<{
+        sourceWorkflowHash: string
+        nextVersion: number
+        currentToolKey?: string | null
+        currentDisplayName?: string | null
+        currentDescription?: string | null
+        warnings?: string[]
+      }>(
         `/workflows/${workflow.id}/tool-publications/preview`,
         {},
       )
+      setPendingWorkflowPublication({
+        workflowId: workflow.id,
+        workflowName: workflow.name,
+        sourceWorkflowHash: preview.sourceWorkflowHash,
+        warnings: preview.warnings || [],
+        values: {
+          toolKey: preview.currentToolKey || toolKey,
+          displayName: preview.currentDisplayName || workflow.name,
+          description: preview.currentDescription || workflow.description || `执行工作流：${workflow.name}`,
+          version: preview.nextVersion || 1,
+        },
+      })
+    } catch (error) {
+      useToastStore.getState().addToast('error', getErrorMessage(error, '准备发布工作流工具失败'))
+      throw error
+    }
+  }
+
+  async function confirmWorkflowToolPublication(values: PendingWorkflowPublication['values']) {
+    if (!pendingWorkflowPublication) return
+    setIsPublishingWorkflow(true)
+    try {
       const published = await apiPost<{ registryName: string; revisions: Array<{ version: number; active: boolean }> }>(
-        `/workflows/${workflow.id}/tool-publications`,
+        `/workflows/${pendingWorkflowPublication.workflowId}/tool-publications`,
         {
-          toolKey,
-          displayName: workflow.name,
-          description: workflow.description || `执行工作流：${workflow.name}`,
-          sourceWorkflowHash: preview.sourceWorkflowHash,
+          ...values,
+          sourceWorkflowHash: pendingWorkflowPublication.sourceWorkflowHash,
         },
       )
       const activeVersion = published.revisions.find((item) => item.active)?.version
@@ -1510,9 +1556,13 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         'success',
         `已发布为 ${published.registryName}${activeVersion ? `（v${activeVersion}）` : ''}`,
       )
+      setPendingWorkflowPublication(null)
     } catch (error) {
-      useToastStore.getState().addToast('error', getErrorMessage(error, '发布 Workflow Tool 失败'))
-      throw error
+      const message = getErrorMessage(error, '发布工作流工具失败')
+      useToastStore.getState().addToast('error', message)
+      throw new Error(message)
+    } finally {
+      setIsPublishingWorkflow(false)
     }
   }
 
@@ -1974,6 +2024,18 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           : runStarterVariables}
         onClose={() => setRunDialogMode(null)}
         onRun={submitRunDialog}
+      />
+
+      <WorkflowPublishDialog
+        initialValues={pendingWorkflowPublication?.values || null}
+        onClose={() => {
+          if (!isPublishingWorkflow) setPendingWorkflowPublication(null)
+        }}
+        onPublish={confirmWorkflowToolPublication}
+        open={pendingWorkflowPublication !== null}
+        publishing={isPublishingWorkflow}
+        warnings={pendingWorkflowPublication?.warnings}
+        workflowName={pendingWorkflowPublication?.workflowName || '当前工作流'}
       />
 
       {activeModule === 'chat' && (

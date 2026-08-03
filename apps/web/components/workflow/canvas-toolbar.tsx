@@ -208,17 +208,18 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId, onPublish }: Canv
 
       {onPublish && workflowId && (
         <button
-          className="canvasToolbarButton"
+          className="canvasToolbarButton canvasToolbarPublishButton"
           disabled={isPublishing}
           onClick={async () => {
             if (isPublishing) return
             setIsPublishing(true)
             try { await onPublish() } finally { setIsPublishing(false) }
           }}
-          title="发布为 Workflow Tool（生成不可变版本）"
+          title="发布为工具（生成不可变版本）"
           type="button"
         >
           <UploadCloud size={15} />
+          <span>发布为工具</span>
         </button>
       )}
       {isPublishing && <span className="saveStatusText">发布中...</span>}
