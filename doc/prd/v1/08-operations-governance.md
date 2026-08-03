@@ -83,4 +83,51 @@ queued → running → succeeded
 
 完整范围见 [V2 生产运行与治理](../v2/08-production-governance.md)。
 
-技术依据：[../../tech/SSE_TRANSPORT.md](../../tech/SSE_TRANSPORT.md)、[../../tech/WORKFLOW_EXECUTION_ENGINE.md](../../tech/WORKFLOW_EXECUTION_ENGINE.md)、[../../tech/AGENT_TECH_IMPLEMENTATION.md](../../tech/AGENT_TECH_IMPLEMENTATION.md)。
+## 9. 日志系统
+
+### 9.1 日志分类
+
+后端日志按服务模块分类存储，方便问题定位：
+
+| 日志类别 | 包含内容 | 适用场景 |
+|----------|----------|----------|
+| `api` | API 路由层、请求响应、中间件 | 排查接口问题 |
+| `agent` | 智能体运行、工具调用、子任务 | 排查智能体问题 |
+| `workflow` | 工作流编排、节点执行、检查点 | 排查工作流问题 |
+| `knowledge` | 知识库解析、索引、检索、RAG | 排查知识库问题 |
+| `model` | 模型 Provider 调用、Token 消耗 | 排查模型问题 |
+| `db` | 数据库操作、事务、迁移 | 排查数据问题 |
+| `integration` | 第三方集成、SaaS 连接器 | 排查集成问题 |
+| `celery` | 后台任务、队列、调度 | 排查异步任务问题 |
+| `service` | 通用业务服务 | 兜底其他服务 |
+| `error` | 所有服务的 ERROR 及以上 | 快速定位错误 |
+| `app` | 全量日志聚合 | 完整追溯链路 |
+
+### 9.2 日志存储
+
+- **目录结构**：`logs/{YYYY-MM-DD}/{service}.{index}.log`
+- **单文件大小**：最大 50MB，超过后自动递增序号
+- **保留策略**：保留最近 7 天日志，自动清理过期日志
+- **时区**：统一使用北京时间（UTC+8）
+
+### 9.3 日志格式
+
+```
+{timestamp} | {level} | [{service}] | {module}:{line} | {message}
+```
+
+示例：
+```
+2026-08-03 14:30:45.123 | INFO     | [api         ] | main:42 | Qianzhi API starting
+2026-08-03 14:30:46.789 | ERROR    | [agent       ] | app.core.agent.runtime:234 | Agent execution failed: timeout
+```
+
+### 9.4 问题排查
+
+通过以下标识可快速关联日志：
+- `conversation_id` - 对话 ID
+- `workflow_id` - 工作流 ID
+- `run_id` - 工作流运行 ID
+- `agent_session_id` - 智能体会话 ID
+
+技术依据：[../../tech/SSE_TRANSPORT.md](../../tech/SSE_TRANSPORT.md)、[../../tech/WORKFLOW_EXECUTION_ENGINE.md](../../tech/WORKFLOW_EXECUTION_ENGINE.md)、[../../tech/AGENT_TECH_IMPLEMENTATION.md](../../tech/AGENT_TECH_IMPLEMENTATION.md)、[../../tech/LOGGING_ARCHITECTURE.md](../../tech/LOGGING_ARCHITECTURE.md)。

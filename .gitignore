@@ -5,16 +5,6 @@ node_modules/
 .next/
 out/
 dist/
-# 发行包数据库初始化基线需要随 Schema 变更同步并纳入版本控制。
-!dist/
-dist/*
-!dist/qianzhi-stack-latest/
-dist/qianzhi-stack-latest/*
-!dist/qianzhi-stack-latest/volumes/
-dist/qianzhi-stack-latest/volumes/*
-!dist/qianzhi-stack-latest/volumes/db/
-dist/qianzhi-stack-latest/volumes/db/*
-!dist/qianzhi-stack-latest/volumes/db/init.sql
 build/
 *.tsbuildinfo
 
