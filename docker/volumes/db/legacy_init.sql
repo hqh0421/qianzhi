@@ -224,6 +224,62 @@ CREATE TABLE IF NOT EXISTS workflow_edges (
 CREATE INDEX IF NOT EXISTS idx_workflow_edges_workflow_id ON workflow_edges(workflow_id);
 
 -- =============================================
+-- Workflow-as-Tool 发布与不可变版本
+-- =============================================
+CREATE TABLE IF NOT EXISTS workflow_tools (
+    id                  VARCHAR(64) PRIMARY KEY,
+    workspace_id        VARCHAR(36)   NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    source_workflow_id  VARCHAR(64)   NOT NULL REFERENCES workflows(id) ON DELETE RESTRICT,
+    tool_key            VARCHAR(64)   NOT NULL,
+    display_name        VARCHAR(200)  NOT NULL,
+    description         TEXT          NOT NULL DEFAULT '',
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    active_revision_id  VARCHAR(64),
+    created_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    updated_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    created_at          TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workflow_tool_workspace_key UNIQUE (workspace_id, tool_key),
+    CONSTRAINT uq_workflow_tool_workspace_workflow UNIQUE (workspace_id, source_workflow_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_workflow_tools_workspace_id ON workflow_tools(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workflow_tools_source_workflow_id ON workflow_tools(source_workflow_id);
+
+CREATE TABLE IF NOT EXISTS workflow_tool_revisions (
+    id                    VARCHAR(64) PRIMARY KEY,
+    workflow_tool_id      VARCHAR(64)  NOT NULL REFERENCES workflow_tools(id) ON DELETE CASCADE,
+    version               INTEGER      NOT NULL,
+    source_workflow_hash  VARCHAR(64)  NOT NULL,
+    workflow_snapshot     JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    input_schema          JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    output_schema         JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    field_mapping         JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    risk_summary          JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    successful_run_id     VARCHAR(64),
+    published_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    published_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workflow_tool_revision_version UNIQUE (workflow_tool_id, version)
+);
+
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_revisions_workflow_tool_id
+    ON workflow_tool_revisions(workflow_tool_id);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'fk_workflow_tools_active_revision'
+    ) THEN
+        ALTER TABLE workflow_tools
+            ADD CONSTRAINT fk_workflow_tools_active_revision
+            FOREIGN KEY (active_revision_id)
+            REFERENCES workflow_tool_revisions(id)
+            ON DELETE RESTRICT;
+    END IF;
+END $$;
+
+
+-- =============================================
 -- Agent 运行记录表
 -- =============================================
 CREATE TABLE IF NOT EXISTS agent_runs (
@@ -391,6 +447,7 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     id              VARCHAR(64) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     workflow_id     VARCHAR(128)  NOT NULL,
     workflow_name   VARCHAR(200)  NOT NULL DEFAULT '',
+    workflow_hash   VARCHAR(64),
     input           TEXT          NOT NULL DEFAULT '',
     output          TEXT          NOT NULL DEFAULT '',
     status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
@@ -406,6 +463,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow_id ON workflow_runs(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created_at DESC);
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS workflow_hash VARCHAR(64);
+CREATE INDEX IF NOT EXISTS ix_workflow_runs_workflow_hash ON workflow_runs(workflow_hash);
 
 -- =============================================
 -- 工作流步骤运行记录表

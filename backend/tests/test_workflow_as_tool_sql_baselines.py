@@ -1,0 +1,36 @@
+from pathlib import Path
+
+ROOT = Path(__file__).parents[2]
+SQL_BASELINES = [
+    ROOT / "backend" / "sql" / "legacy_init.sql",
+    ROOT / "docker" / "volumes" / "db" / "legacy_init.sql",
+]
+DIST_INIT_SQL = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
+if DIST_INIT_SQL.exists():
+    SQL_BASELINES.append(DIST_INIT_SQL)
+
+
+def test_workflow_as_tool_schema_is_present_in_sql_baselines():
+    required_fragments = (
+        "CREATE TABLE IF NOT EXISTS workflow_tools",
+        "CREATE TABLE IF NOT EXISTS workflow_tool_revisions",
+        "uq_workflow_tool_workspace_key",
+        "uq_workflow_tool_workspace_workflow",
+        "uq_workflow_tool_revision_version",
+        "fk_workflow_tools_active_revision",
+        "ix_workflow_tools_workspace_id",
+        "ix_workflow_tools_source_workflow_id",
+        "ix_workflow_tool_revisions_workflow_tool_id",
+        "workflow_hash   VARCHAR(64)",
+        "ix_workflow_runs_workflow_hash",
+    )
+    for path in SQL_BASELINES:
+        source = path.read_text(encoding="utf-8")
+        for fragment in required_fragments:
+            assert fragment in source, f"{path} missing {fragment}"
+        assert source.index("CREATE TABLE IF NOT EXISTS workflow_tools") < source.index(
+            "CREATE TABLE IF NOT EXISTS workflow_tool_revisions"
+        )
+        assert source.index("CREATE TABLE IF NOT EXISTS workflow_tool_revisions") < source.index(
+            "ADD CONSTRAINT fk_workflow_tools_active_revision"
+        )
