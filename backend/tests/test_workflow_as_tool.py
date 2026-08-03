@@ -147,3 +147,49 @@ async def test_snapshot_execution_uses_typed_business_arguments():
     assert result["status"] == "succeeded"
     assert json.loads(result["output"]) == {"answer": "typed value"}
     assert result["workflowHash"] == workflow_service.workflow_definition_hash(snapshot)
+
+
+@pytest.mark.asyncio
+async def test_run_hash_uses_saved_definition_before_runtime_branch_repair():
+    snapshot = {
+        "id": "wf_legacy_branch",
+        "name": "Legacy branch",
+        "nodes": [
+            {"id": "start", "type": "start", "title": "开始", "config": {}},
+            {
+                "id": "condition",
+                "type": "condition",
+                "title": "判断",
+                "config": {
+                    "ifElseConfig": {
+                        "_targetBranches": [{"id": "true"}],
+                        "cases": [
+                            {
+                                "case_id": "true",
+                                "conditions": [{"variable_selector": ["input"], "comparison_operator": "not empty"}],
+                            }
+                        ],
+                    }
+                },
+            },
+            {"id": "end", "type": "end", "title": "结束", "config": {}},
+        ],
+        # Legacy definitions may omit a branch sourceHandle. Execution repairs
+        # this on a copy, but publication still identifies the saved version.
+        "edges": [
+            {"id": "e1", "source": "start", "target": "condition"},
+            {"id": "e2", "source": "condition", "target": "end"},
+        ],
+        "settings": {},
+    }
+
+    result = await workflow_service.run_workflow(
+        snapshot["id"],
+        "hello",
+        workspace_id="workspace-1",
+        workflow_snapshot=snapshot,
+    )
+
+    assert result["status"] == "succeeded"
+    assert result["workflowHash"] == workflow_service.workflow_definition_hash(snapshot)
+    assert result["targetNodeId"] == ""

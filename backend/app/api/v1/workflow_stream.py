@@ -66,6 +66,9 @@ async def _execute_with_streaming(
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
+    # Keep the run version tied to the saved definition. Branch-handle repair
+    # below is an execution compatibility detail, not a new workflow version.
+    source_workflow_hash = workflow_service.workflow_definition_hash(workflow)
     workflow = workflow_service._repair_missing_branch_handles(workflow)
 
     logger.info(
@@ -326,6 +329,8 @@ async def _execute_with_streaming(
         "id": execution_id,
         "workflowId": workflow_id,
         "workflowName": workflow.get("name", ""),
+        "workflowHash": source_workflow_hash,
+        "targetNodeId": target_node_id or "",
         "status": final_status,
         "input": input_text,
         "output": steps[-1].get("output", "") if steps else "",

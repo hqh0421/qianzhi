@@ -156,6 +156,7 @@ class WorkflowToolService:
             WorkflowRun.workflow_id == workflow_id,
             WorkflowRun.tenant_id == workspace_id,
             WorkflowRun.workflow_hash == source_hash,
+            WorkflowRun.target_node_id.is_(None),
             WorkflowRun.status == "succeeded",
         )
         if successful_run_id:

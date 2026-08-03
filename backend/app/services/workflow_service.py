@@ -1033,6 +1033,9 @@ async def _run_workflow_with_slot(
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
 
+    # The publication gate hashes the persisted definition. Runtime-only
+    # compatibility repairs must not change the version identity of a run.
+    source_workflow_hash = workflow_definition_hash(workflow)
     workflow = _repair_missing_branch_handles(workflow)
     validate_workflow_for_persistence(workflow)
     started_at = time.time()
@@ -1286,7 +1289,8 @@ async def _run_workflow_with_slot(
         "id": f"wfr_{int(time.time() * 1000)}",
         "workflowId": workflow_id,
         "workflowName": workflow["name"],
-        "workflowHash": workflow_definition_hash(workflow),
+        "workflowHash": source_workflow_hash,
+        "targetNodeId": target_node_id or "",
         "status": status,
         "input": input_text,
         "output": final_output,

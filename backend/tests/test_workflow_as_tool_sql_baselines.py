@@ -7,6 +7,7 @@ SQL_BASELINES = [
 ]
 DIST_INIT_SQL = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
 RUN_HASH_MIGRATION = ROOT / "backend" / "migrations" / "versions" / "20260803_0031_add_workflow_run_hash.py"
+RUN_SCOPE_MIGRATION = ROOT / "backend" / "migrations" / "versions" / "20260803_0032_add_workflow_run_target_node.py"
 if DIST_INIT_SQL.exists():
     SQL_BASELINES.append(DIST_INIT_SQL)
 
@@ -24,6 +25,8 @@ def test_workflow_as_tool_schema_is_present_in_sql_baselines():
         "ix_workflow_tool_revisions_workflow_tool_id",
         "workflow_hash   VARCHAR(64)",
         "ix_workflow_runs_workflow_hash",
+        "target_node_id  VARCHAR(128)",
+        "ix_workflow_runs_target_node_id",
     )
     for path in SQL_BASELINES:
         source = path.read_text(encoding="utf-8")
@@ -42,3 +45,10 @@ def test_workflow_run_hash_has_forward_repair_migration():
     assert 'down_revision = "20260803_0030"' in source
     assert "ADD COLUMN IF NOT EXISTS workflow_hash" in source
     assert "CREATE INDEX IF NOT EXISTS ix_workflow_runs_workflow_hash" in source
+
+
+def test_workflow_run_scope_has_forward_migration():
+    source = RUN_SCOPE_MIGRATION.read_text(encoding="utf-8")
+    assert 'down_revision = "20260803_0031"' in source
+    assert "ADD COLUMN IF NOT EXISTS target_node_id" in source
+    assert "CREATE INDEX IF NOT EXISTS ix_workflow_runs_target_node_id" in source

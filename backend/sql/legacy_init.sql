@@ -597,6 +597,7 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     workflow_id     VARCHAR(128)  NOT NULL,
     workflow_name   VARCHAR(200)  NOT NULL DEFAULT '',
     workflow_hash   VARCHAR(64),
+    target_node_id  VARCHAR(128),
     input           TEXT          NOT NULL DEFAULT '',
     output          TEXT          NOT NULL DEFAULT '',
     status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
@@ -614,6 +615,8 @@ CREATE INDEX IF NOT EXISTS idx_workflow_runs_workflow_id ON workflow_runs(workfl
 CREATE INDEX IF NOT EXISTS idx_workflow_runs_created_at ON workflow_runs(created_at DESC);
 ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS workflow_hash VARCHAR(64);
 CREATE INDEX IF NOT EXISTS ix_workflow_runs_workflow_hash ON workflow_runs(workflow_hash);
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS target_node_id VARCHAR(128);
+CREATE INDEX IF NOT EXISTS ix_workflow_runs_target_node_id ON workflow_runs(target_node_id);
 
 -- =============================================
 -- 工作流步骤运行记录表
