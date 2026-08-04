@@ -449,6 +449,23 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 后端节点目录同步登记 `tool` 类型，工作流 Copilot 增加插件动作和无输入任务规则：当前时间播报应使用 `start -> datetime -> tool -> end`，没有业务输入时不得保留必填 `start.query`。
 - 验证：`python -m compileall -q backend/app`、前端 TypeScript 检查、`git diff --check` 通过。待浏览器回归：刷新页面后在“添加节点 -> 工具”确认钉钉群消息动作出现，并创建真实工具节点。
 
+## 2026-08-04 Alembic 重复 revision 修复
+
+- 修复迁移目录中重复的 `20260804_0035`、`20260804_0036` revision，保留既有数据库历史，将工作流 API Key 和工作流应用面配置迁移顺延为 `20260804_0039`、`20260804_0040`。
+- 本地数据库当前版本为 `20260804_0038`；修复后将继续补齐缺失表/字段，目标为单一 head `20260804_0040`。
+- 验证完成：本地数据库从 `20260804_0038` 升级至 `20260804_0040`；`alembic heads` 仅返回 `20260804_0040 (head)`，`alembic upgrade head` 可重复执行且无新增变更；`workflow_tool_api_keys` 表及四个工作流应用面字段已存在。
+
+## 2026-08-04 dev.ps1 前端启动路径修复
+
+- 修复 `scripts/dev.ps1` 中缓存路径赋值被上一行注释吞掉的问题，导致 `$nextDevDir` 为空并在 `Test-Path` 报错。
+- 改用 `Join-Path` 构造 `.next-dev` 路径，并使用 `Test-Path -LiteralPath` 清理 Turbopack 缓存。
+
+## 2026-08-04 本轮变更推送
+
+- 已整理 Alembic 工作流 API Key 与工作流应用面迁移 revision，避免重复 revision，顺延为 `20260804_0039`、`20260804_0040`。
+- 已补充前端开发启动脚本的 `.next-dev` 缓存处理，并完成本轮台账同步。
+- 本条记录随当前工作区变更一并提交并推送至 Gitee `origin/v1`。
+
 ## 2026-08-04 统一配置状态刷新
 
 - 接入已有 `GET /api/v1/integrations/setup-status` 聚合结果作为“我的”页面配置进度的优先数据源，避免卡片继续只读取 Provider Config 或本地连接列表。

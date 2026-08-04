@@ -76,9 +76,11 @@ Write-Host ""
 Write-Host "[4/5] Starting frontend (Next.js + pnpm dev --turbopack)..."
 $webDir = "$root\apps\web"
 
+ $nextDevDir = Join-Path -Path $webDir -ChildPath '.next-dev'
+
 # 清除旧版 webpack 缓存，避免 Turbopack 不兼容
 $nextDevDir = "$webDir\.next-dev"
-if (Test-Path $nextDevDir) {
+if (Test-Path -LiteralPath $nextDevDir) {
     Write-Host "  Clearing old webpack cache (.next-dev) for Turbopack compatibility..." -ForegroundColor DarkGray
     Remove-Item -Recurse -Force $nextDevDir
 }
