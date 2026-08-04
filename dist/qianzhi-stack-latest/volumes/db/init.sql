@@ -94,6 +94,10 @@ CREATE TABLE IF NOT EXISTS workflow_tools (
     display_name        VARCHAR(200)  NOT NULL,
     description         TEXT          NOT NULL DEFAULT '',
     enabled             BOOLEAN       NOT NULL DEFAULT true,
+    tool_enabled        BOOLEAN       NOT NULL DEFAULT true,
+    assistant_enabled   BOOLEAN       NOT NULL DEFAULT false,
+    api_enabled         BOOLEAN       NOT NULL DEFAULT false,
+    assistant_welcome_message TEXT    NOT NULL DEFAULT '',
     active_revision_id  VARCHAR(64),
     created_by          VARCHAR(36),
     updated_by          VARCHAR(36),
@@ -124,6 +128,16 @@ CREATE TABLE IF NOT EXISTS workflow_tool_revisions (
 
 CREATE INDEX IF NOT EXISTS ix_workflow_tool_revisions_workflow_tool_id
     ON workflow_tool_revisions(workflow_tool_id);
+
+CREATE TABLE IF NOT EXISTS workflow_tool_api_keys (
+    id VARCHAR(64) PRIMARY KEY, workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    workflow_tool_id VARCHAR(64) NOT NULL REFERENCES workflow_tools(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL, key_prefix VARCHAR(20) NOT NULL, key_hash VARCHAR(64) NOT NULL UNIQUE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    last_used_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workspace_id ON workflow_tool_api_keys(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workflow_tool_id ON workflow_tool_api_keys(workflow_tool_id);
 
 DO $$
 BEGIN
@@ -226,6 +240,23 @@ CREATE TABLE IF NOT EXISTS workflow_step_runs (
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_run_id ON workflow_step_runs(run_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_workflow_id ON workflow_step_runs(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_node_id ON workflow_step_runs(node_id);
+
+-- ============================================
+-- 表级说明：供数据库管理工具、运维与数据分析直接读取
+-- ============================================
+COMMENT ON TABLE model_configs IS '模型供应商与模型调用配置，包含连接参数、能力和上下文窗口。';
+COMMENT ON TABLE agents IS '内置或用户配置的智能体定义与运行参数。';
+COMMENT ON TABLE workflows IS '工作流主记录，保存工作流元数据、画布状态和配置。';
+COMMENT ON TABLE workflow_nodes IS '工作流中的节点定义、节点配置和画布位置。';
+COMMENT ON TABLE workflow_edges IS '工作流节点之间的有向连接及端口信息。';
+COMMENT ON TABLE workflow_tools IS '工作流发布为工具的主记录，关联到工作区和源工作流。';
+COMMENT ON TABLE workflow_tool_revisions IS '工作流工具的不可变版本快照，包含发布时的工作流定义和输入输出Schema。';
+COMMENT ON TABLE workflow_tool_api_keys IS '工作流工具外部API访问密钥，支持第三方调用已发布的工具。';
+COMMENT ON TABLE agent_runs IS '智能体单次执行的记录、状态、输入和输出。';
+COMMENT ON TABLE conversations IS '按 surface 和 scope 隔离的智能体或 Copilot 会话。';
+COMMENT ON TABLE conversation_messages IS '会话内用户、助手和系统消息，以及工具调用和工作流变更审计。';
+COMMENT ON TABLE workflow_runs IS '工作流一次运行的总体状态、输入、输出和追踪摘要。';
+COMMENT ON TABLE workflow_step_runs IS '工作流运行过程中每个节点步骤的状态、输入、输出和错误。';
 
 -- ------------------------------------------
 -- Graph RAG 知识图谱表

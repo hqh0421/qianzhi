@@ -138,3 +138,81 @@ def test_workspace_agent_forwards_server_trusted_actor_to_runtime(monkeypatch):
     )
 
     assert captured["trusted_actor_id"] == "user-owner"
+
+
+def test_workspace_agent_creates_and_scopes_a_new_workflow(monkeypatch):
+    captured: dict = {}
+
+    class _Repository:
+        async def add_message(self, _conversation, **_kwargs):
+            return SimpleNamespace()
+
+        async def list_messages(self, *_args, **_kwargs):
+            return []
+
+    conversation = SimpleNamespace(id="conversation-new", workspace_id="workspace-new")
+    session_context = SimpleNamespace(conversation=conversation, repository=_Repository())
+
+    async def resolve_session(*_args, **_kwargs):
+        return session_context
+
+    async def save_workflow(_session, workflow, *, tenant_id):
+        captured["savedWorkflow"] = workflow
+        captured["saveTenant"] = tenant_id
+        return {**workflow, "id": "wf_new"}
+
+    async def get_workflow(_session, workflow_id, *, tenant_id):
+        captured["loadedWorkflowId"] = workflow_id
+        captured["loadTenant"] = tenant_id
+        return {"id": workflow_id, "name": "请假审批工作流", "nodes": [], "edges": []}
+
+    async def run_runtime(**kwargs):
+        captured.update(kwargs)
+        return AgentRuntimeRunResponse(content="已创建", status="succeeded", model="mock-agent", tokens={})
+
+    async def compress_history(*_args, **_kwargs):
+        return []
+
+    async def skip_title(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.resolve_agent_session", resolve_session
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime", run_runtime
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.workflow_service.save_workflow_db", save_workflow
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.workflow_service.get_workflow_db", get_workflow
+    )
+    monkeypatch.setattr("app.services.context_compression_service.compress_if_needed", compress_history)
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.auto_title_after_first_turn", skip_title
+    )
+
+    response = asyncio.run(
+        handle_workspace_agent_chat(
+            SimpleNamespace(),
+            AgentBranch(
+                surface="workspace_agent",
+                scope_type="workspace",
+                scope_id="workspace-new",
+                workflow_id=None,
+                workspace_id="workspace-new",
+            ),
+            AgentChatRequest(
+                surface="workspace_agent",
+                prompt="请创建一个新的请假审批工作流",
+                workspaceId="workspace-new",
+            ),
+        )
+    )
+
+    assert captured["workflow_id"] == "wf_new"
+    assert captured["saveTenant"] == "workspace-new"
+    assert captured["loadedWorkflowId"] == "wf_new"
+    assert response.workflow_id == "wf_new"
+    assert response.workflow == {"id": "wf_new", "name": "请假审批工作流", "nodes": [], "edges": []}

@@ -253,6 +253,10 @@ CREATE TABLE IF NOT EXISTS workflow_tools (
     display_name        VARCHAR(200)  NOT NULL,
     description         TEXT          NOT NULL DEFAULT '',
     enabled             BOOLEAN       NOT NULL DEFAULT true,
+    tool_enabled        BOOLEAN       NOT NULL DEFAULT true,
+    assistant_enabled   BOOLEAN       NOT NULL DEFAULT false,
+    api_enabled         BOOLEAN       NOT NULL DEFAULT false,
+    assistant_welcome_message TEXT    NOT NULL DEFAULT '',
     active_revision_id  VARCHAR(64),
     created_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     updated_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
@@ -283,6 +287,16 @@ CREATE TABLE IF NOT EXISTS workflow_tool_revisions (
 
 CREATE INDEX IF NOT EXISTS ix_workflow_tool_revisions_workflow_tool_id
     ON workflow_tool_revisions(workflow_tool_id);
+
+CREATE TABLE IF NOT EXISTS workflow_tool_api_keys (
+    id VARCHAR(64) PRIMARY KEY, workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    workflow_tool_id VARCHAR(64) NOT NULL REFERENCES workflow_tools(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL, key_prefix VARCHAR(20) NOT NULL, key_hash VARCHAR(64) NOT NULL UNIQUE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    last_used_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workspace_id ON workflow_tool_api_keys(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workflow_tool_id ON workflow_tool_api_keys(workflow_tool_id);
 
 DO $$
 BEGIN
@@ -924,6 +938,18 @@ COMMENT ON TABLE auth_sessions IS '用户访问令牌、刷新令牌及撤销状
 COMMENT ON TABLE password_reset_tokens IS '密码重置令牌的有效期和使用状态。';
 COMMENT ON TABLE workspace_invitations IS '工作区成员邀请、角色和令牌状态。';
 COMMENT ON TABLE model_provider_configs IS '工作区模型供应商实例及可被模型继承的连接凭据。';
+COMMENT ON TABLE workflow_tools IS '工作流发布为工具的主记录，关联到工作区和源工作流。';
+COMMENT ON TABLE workflow_tool_revisions IS '工作流工具的不可变版本快照，包含发布时的工作流定义和输入输出Schema。';
+COMMENT ON TABLE workflow_tool_api_keys IS '工作流工具外部API访问密钥，支持第三方调用已发布的工具。';
+COMMENT ON TABLE audit_logs IS '工作区关键操作的审计日志，包含主体、动作和资源。';
+COMMENT ON TABLE integration_installations IS '工作区插件安装记录，关联到插件ID和版本。';
+COMMENT ON TABLE integration_provider_configs IS '工作区集成供应商应用凭据，用于OAuth等认证场景。';
+COMMENT ON TABLE integration_oauth_states IS '集成OAuth临时状态，用于验证OAuth回调的完整性。';
+COMMENT ON TABLE integration_connections IS '用户与第三方服务的集成连接记录，包含权限范围和状态。';
+COMMENT ON TABLE integration_credentials IS '加密存储的集成连接敏感凭据，用于API调用。';
+COMMENT ON TABLE integration_action_bindings IS '显式配置的集成动作暴露设置，控制Agent可调用哪些第三方动作。';
+COMMENT ON TABLE data_tables IS '工作区数据表定义，包含Schema和元数据。';
+COMMENT ON TABLE data_table_rows IS '工作区数据表的行数据，支持草稿状态。';
 
 CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);

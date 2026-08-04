@@ -1,0 +1,200 @@
+.workflowAppsRoutePage {
+  min-height: 100vh;
+  --app-page: #f6f7f9;
+  --app-surface: #fff;
+  --app-border: #e4e7ec;
+  --app-border-strong: #d0d5dd;
+  --app-text: #1d2939;
+  --app-muted: #667085;
+  background: var(--app-page);
+  color: var(--app-text);
+}
+
+.workflowAppsShell { max-width: 1280px; margin: 0 auto; padding: 28px 32px 56px; }
+.workflowAppsBreadcrumb { display: flex; align-items: center; gap: 6px; margin-bottom: 24px; color: #6b7280; font-size: 13px; }
+.workflowAppsBreadcrumb a { display: flex; align-items: center; gap: 4px; color: #6b7280; }
+.workflowAppsBreadcrumb a:hover { color: #2563eb; }
+.workflowAppsBreadcrumb .current { color: #171717; font-weight: 600; }
+
+.workflowAppsHeader { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
+.workflowAppsEyebrow { margin: 0 0 7px !important; color: #175cd3 !important; font-size: 11px !important; font-weight: 750; letter-spacing: .08em; }
+.workflowAppsHeader h1 { margin: 0; color: #101828; font-size: 30px; letter-spacing: -.02em; }
+.workflowAppsHeader p { max-width: 720px; margin: 7px 0 0; color: var(--app-muted); font-size: 14px; line-height: 1.6; }
+.workflowAppsPrimaryAction { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 15px; border: 1px solid #1d2939; border-radius: 8px; background: #1d2939; color: #fff; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.workflowAppsPrimaryAction:hover { background: #101828; }
+
+.workflowAppsStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; overflow: hidden; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
+.workflowAppsStats span { display: grid; gap: 4px; padding: 15px 18px; border-right: 1px solid var(--app-border); color: var(--app-muted); font-size: 12px; }
+.workflowAppsStats span:last-child { border-right: 0; }
+.workflowAppsStats b { color: #101828; font-size: 22px; line-height: 1; }
+
+.workflowAppsContent { padding: 20px; border: 1px solid var(--app-border); border-radius: 8px; background: var(--app-surface); }
+.workflowAppsToolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.workflowAppsSearch { display: flex; align-items: center; gap: 8px; width: min(420px, 100%); min-height: 38px; padding: 0 11px; border: 1px solid var(--app-border-strong); border-radius: 8px; background: #fff; color: #98a2b3; }
+.workflowAppsSearch:focus-within { border-color: #98a2b3; box-shadow: 0 0 0 3px rgba(16, 24, 40, .05); }
+.workflowAppsSearch input { width: 100%; border: 0; outline: 0; color: #101828; font: inherit; font-size: 13px; }
+.workflowAppsFilters { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid var(--app-border); border-radius: 8px; background: #f8fafc; }
+.workflowAppsFilters button { display: inline-flex; align-items: center; gap: 5px; min-height: 31px; padding: 0 11px; border: 0; border-radius: 6px; background: transparent; color: var(--app-muted); font: inherit; font-size: 12px; }
+.workflowAppsFilters button.active { background: #fff; color: #1d2939; box-shadow: 0 1px 2px rgba(16, 24, 40, .08); font-weight: 650; }
+
+.workflowAppsGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.workflowAppCard { display: grid; align-content: start; min-height: 245px; padding: 17px; border: 1px solid var(--app-border); border-radius: 8px; background: #fff; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.workflowAppCard:hover, .workflowAppCard:focus-visible { border-color: #b2ccff; box-shadow: 0 6px 18px rgba(16, 24, 40, .07); outline: 0; transform: translateY(-1px); }
+.workflowAppCardTop { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 11px; }
+.workflowAppIcon { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 9px; background: #eff8ff; color: #175cd3; }
+.workflowAppCardTop h2 { margin: 0 0 3px; overflow: hidden; color: #101828; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.workflowAppCardTop p { margin: 0; overflow: hidden; color: #98a2b3; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.workflowAppStatus { display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+.workflowAppStatus.enabled { background: #ecfdf3; color: #027a48; }
+.workflowAppStatus.disabled { background: #f2f4f7; color: #667085; }
+.workflowAppDescription { min-height: 63px; margin: 18px 0 14px; overflow: hidden; color: var(--app-muted); font-size: 13px; line-height: 1.6; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.workflowAppSurfaceTags { display: flex; flex-wrap: wrap; gap: 6px; }
+.workflowAppSurfaceTags span { padding: 4px 7px; border: 1px solid #eaecf0; border-radius: 5px; background: #f9fafb; color: #98a2b3; font-size: 11px; }
+.workflowAppSurfaceTags span.on { border-color: #b2ddff; background: #eff8ff; color: #175cd3; }
+.workflowAppCardMeta { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid #eaecf0; color: #667085; font-size: 11px; }
+.workflowAppCardMeta span:nth-child(3) { overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.workflowAppCardMeta .changed { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; color: #b54708; }
+.workflowAppCardMeta > svg { color: #98a2b3; }
+
+.workflowAppsFeedback, .workflowAppsEmpty { display: grid; place-items: center; gap: 9px; min-height: 290px; padding: 32px; color: var(--app-muted); text-align: center; }
+.workflowAppsFeedback { display: flex; justify-content: center; }
+.workflowAppsFeedback.error { flex-direction: column; color: #b42318; }
+.workflowAppsFeedback button, .workflowAppsEmpty a { padding: 8px 12px; border: 1px solid var(--app-border-strong); border-radius: 7px; background: #fff; color: #344054; font-size: 13px; }
+.workflowAppsEmpty h2 { margin: 4px 0 0; color: #1d2939; font-size: 17px; }
+.workflowAppsEmpty p { max-width: 520px; margin: 0; font-size: 13px; line-height: 1.6; }
+.workflowAppsEmpty.compact { min-height: 220px; }
+
+.workflowAppDetailBackdrop { position: fixed; z-index: 70; inset: 0; display: flex; justify-content: flex-end; background: rgba(16, 24, 40, .34); }
+.workflowAppDetail { display: grid; width: min(760px, 100vw); align-content: start; gap: 22px; padding: 24px; overflow-y: auto; background: #fff; box-shadow: -12px 0 30px rgba(16, 24, 40, .14); }
+.workflowAppDetail > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.workflowAppDetail > header > button { display: inline-flex; padding: 7px; border: 0; border-radius: 7px; background: transparent; color: #667085; }
+.workflowAppDetail > header > button:hover { background: #f2f4f7; }
+.workflowAppDetailTitle { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.workflowAppDetailTitle h2 { margin: 0 0 4px; color: #101828; font-size: 20px; }
+.workflowAppDetailTitle p { margin: 0; color: #98a2b3; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+.workflowAppDetailDescription { margin: 0; color: var(--app-muted); font-size: 14px; line-height: 1.65; }
+.workflowAppDetailList { display: grid; margin: 0; border-top: 1px solid #eaecf0; }
+.workflowAppDetailList > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid #eaecf0; }
+.workflowAppDetailList dt { color: #667085; font-size: 12px; }
+.workflowAppDetailList dd { margin: 0; overflow: hidden; color: #344054; font-size: 12px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.workflowAppMasterState { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px; border: 1px solid var(--app-border); border-radius: 8px; background: #f9fafb; }
+.workflowAppMasterState strong, .workflowAppSurfaceRow strong, .workflowAppSectionHeading strong { color: #1d2939; font-size: 13px; }
+.workflowAppMasterState p, .workflowAppSurfaceRow p, .workflowAppSectionHeading p { margin: 3px 0 0; color: #667085; font-size: 11px; line-height: 1.45; }
+.workflowAppMasterState button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border: 1px solid #fecdca; border-radius: 7px; background: #fff; color: #b42318; font-size: 12px; white-space: nowrap; }
+.workflowAppMasterState button:not(.enabled) { border-color: #abefc6; color: #067647; }
+.workflowAppSurfaceSection { display: grid; overflow: hidden; border: 1px solid var(--app-border); border-radius: 8px; }
+.workflowAppSectionHeading { display: flex; gap: 9px; padding: 14px; border-bottom: 1px solid var(--app-border); background: #f9fafb; color: #667085; }
+.workflowAppSurfaceRow { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 14px; border-bottom: 1px solid #eaecf0; }
+.workflowAppSurfaceRow:last-child { border-bottom: 0; }
+.workflowAppSurfaceRow > span { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 7px; background: #eff8ff; color: #175cd3; }
+.workflowAppSwitch { position: relative; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: #d0d5dd; transition: background .15s; }
+.workflowAppSwitch i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .25); transition: transform .15s; }
+.workflowAppSwitch.on { background: #1570ef; }
+.workflowAppSwitch.on i { transform: translateX(16px); }
+.workflowAppSwitch:disabled { cursor: not-allowed; opacity: .5; }
+.workflowAppSurfaceActions { display: flex; align-items: center; gap: 8px; }
+.workflowApiConfigJump { padding: 5px 8px; border: 1px solid #b2ddff; border-radius: 6px; background: #eff8ff; color: #175cd3; font-size: 10px; font-weight: 650; white-space: nowrap; }
+.workflowApiConfigJump:hover { border-color: #84adff; background: #dbeafe; }
+.workflowAppDetailActions { display: grid; }
+.workflowAppDetailActions a { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border: 1px solid #1d2939; border-radius: 8px; background: #1d2939; color: #fff; font-size: 13px; font-weight: 650; }
+
+.workflowApiGuide { display: grid; gap: 14px; padding-top: 2px; }
+.workflowApiModalBackdrop { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 28px; background: rgba(16, 24, 40, .48); }
+.workflowApiModal { display: grid; width: min(820px, 100%); max-height: calc(100vh - 56px); gap: 18px; padding: 22px; overflow-y: auto; border: 1px solid #e4e7ec; border-radius: 12px; background: #fff; box-shadow: 0 24px 64px rgba(16, 24, 40, .24); }
+.workflowApiModal > header { position: sticky; z-index: 2; top: -22px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: -22px -22px 0; padding: 20px 22px 16px; border-bottom: 1px solid #eaecf0; background: #fff; }
+.workflowApiModal > header p { margin: 0 0 5px; color: #175cd3; font-size: 10px; font-weight: 750; letter-spacing: .08em; }
+.workflowApiModal > header h2 { margin: 0; color: #101828; font-size: 19px; }
+.workflowApiModal > header span { display: block; margin-top: 5px; color: #667085; font-size: 11px; }
+.workflowApiModal > header button { display: inline-flex; padding: 7px; border: 0; border-radius: 7px; background: #f2f4f7; color: #667085; }
+.workflowApiModal > header button:hover { background: #eaecf0; color: #344054; }
+.workflowApiGuideHeading { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 14px; border: 1px solid #abefc6; border-radius: 9px; background: #ecfdf3; }
+.workflowApiGuideHeading > span { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: #d1fadf; color: #067647; }
+.workflowApiGuideHeading strong, .workflowApiBlockTitle strong { color: #1d2939; font-size: 13px; }
+.workflowApiGuideHeading p, .workflowApiBlockTitle p { margin: 3px 0 0; color: #667085; font-size: 11px; line-height: 1.5; }
+.workflowApiGuideHeading em { padding: 4px 8px; border-radius: 999px; background: #d1fadf; color: #067647; font-size: 11px; font-style: normal; font-weight: 700; }
+.workflowApiGuideHeading.stopped { border-color: #fedf89; background: #fffaeb; }
+.workflowApiGuideHeading.stopped > span { background: #fef0c7; color: #b54708; }
+.workflowApiGuideHeading.stopped em { background: #fef0c7; color: #b54708; }
+.workflowApiEndpoint { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #b2ddff; border-radius: 8px; background: #eff8ff; }
+.workflowApiEndpoint > div { display: flex; align-items: center; min-width: 0; gap: 9px; }
+.workflowApiEndpoint span { padding: 3px 6px; border-radius: 5px; background: #175cd3; color: #fff; font-size: 10px; font-weight: 750; }
+.workflowApiEndpoint code { overflow: hidden; color: #1849a9; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.workflowApiEndpoint button, .workflowApiRevealedKey button, .workflowApiCode > button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: #175cd3; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.workflowApiAuthNote { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-left: 3px solid #84adff; background: #f5f8ff; color: #475467; }
+.workflowApiAuthNote svg { flex: 0 0 auto; margin-top: 1px; color: #175cd3; }
+.workflowApiAuthNote p { margin: 0; font-size: 11px; line-height: 1.6; }
+.workflowApiAuthNote code, .workflowApiBlockTitle code, .workflowApiMuted code { color: #1849a9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.workflowApiBlock { display: grid; gap: 11px; padding: 14px; border: 1px solid #e4e7ec; border-radius: 9px; background: #fff; }
+.workflowApiBlockTitle { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.workflowApiKeyCreator { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.workflowApiKeyCreator input { min-width: 0; height: 36px; padding: 0 10px; border: 1px solid #d0d5dd; border-radius: 7px; outline: 0; color: #1d2939; font: inherit; font-size: 12px; }
+.workflowApiKeyCreator input:focus { border-color: #84adff; box-shadow: 0 0 0 3px #eff4ff; }
+.workflowApiKeyCreator button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid #175cd3; border-radius: 7px; background: #175cd3; color: #fff; font-size: 12px; font-weight: 650; }
+.workflowApiKeyCreator button:disabled { opacity: .6; }
+.workflowApiRevealedKey { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px; border: 1px solid #fedf89; border-radius: 8px; background: #fffaeb; }
+.workflowApiRevealedKey > div { grid-column: 1 / -1; }
+.workflowApiRevealedKey strong { color: #93370d; font-size: 12px; }
+.workflowApiRevealedKey p { margin: 2px 0 0; color: #b54708; font-size: 10px; }
+.workflowApiRevealedKey code { overflow: auto; padding: 7px 9px; border-radius: 5px; background: #fff; color: #7a2e0e; font-size: 11px; white-space: nowrap; }
+.workflowApiRevealedKey button { color: #b54708; }
+.workflowApiKeyList { display: grid; border-top: 1px solid #eaecf0; }
+.workflowApiKeyRow { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(150px, auto) auto 28px; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #eaecf0; }
+.workflowApiKeyRow > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.workflowApiKeyRow strong { overflow: hidden; color: #344054; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.workflowApiKeyRow code { color: #98a2b3; font-size: 10px; }
+.workflowApiKeyRow p { margin: 0; color: #667085; font-size: 10px; }
+.workflowApiKeyRow > span { padding: 3px 6px; border-radius: 999px; background: #f2f4f7; color: #667085; font-size: 10px; }
+.workflowApiKeyRow > span.enabled { background: #ecfdf3; color: #027a48; }
+.workflowApiKeyRow > button { display: inline-flex; padding: 6px; border: 0; border-radius: 5px; background: transparent; color: #b42318; }
+.workflowApiKeyRow > button:hover { background: #fef3f2; }
+.workflowApiMuted { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: #667085; font-size: 11px; }
+.workflowApiSchemaTable { display: grid; overflow: hidden; border: 1px solid #eaecf0; border-radius: 7px; }
+.workflowApiSchemaTable > div { display: grid; grid-template-columns: minmax(100px, 1fr) 74px 54px minmax(130px, 1.5fr); align-items: center; gap: 8px; min-height: 36px; padding: 6px 9px; border-bottom: 1px solid #eaecf0; color: #667085; font-size: 10px; }
+.workflowApiSchemaTable > div:last-child { border-bottom: 0; }
+.workflowApiSchemaTable > div.head { min-height: 32px; background: #f9fafb; color: #475467; font-weight: 650; }
+.workflowApiSchemaTable code { color: #1849a9; font-size: 10px; }
+.workflowApiSchemaTable b { color: #b42318; font-weight: 650; }
+.workflowApiSchemaTable p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workflowApiLanguageTabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 7px; background: #f2f4f7; }
+.workflowApiLanguageTabs button { min-height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: #667085; font-size: 10px; }
+.workflowApiLanguageTabs button.active { background: #fff; color: #175cd3; box-shadow: 0 1px 2px rgba(16, 24, 40, .08); font-weight: 650; }
+.workflowApiCode { position: relative; overflow: hidden; border-radius: 8px; background: #101828; }
+.workflowApiCode > button { position: absolute; z-index: 1; top: 9px; right: 9px; padding: 5px 7px; border-radius: 5px; background: #344054; color: #d0d5dd; }
+.workflowApiCode pre, .workflowApiResponse pre { max-height: 300px; margin: 0; overflow: auto; padding: 15px; color: #d0d5dd; font-size: 10px; line-height: 1.65; white-space: pre; }
+.workflowApiResponse { border: 1px solid #eaecf0; border-radius: 7px; }
+.workflowApiResponse summary { padding: 9px 11px; color: #475467; cursor: pointer; font-size: 11px; }
+.workflowApiResponse pre { border-top: 1px solid #eaecf0; background: #101828; }
+.workflowApiStatusHelp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; border-radius: 8px; background: #f9fafb; color: #667085; font-size: 10px; }
+.workflowApiStatusHelp strong { color: #344054; }
+.workflowApiStatusHelp span { display: inline-flex; align-items: center; gap: 4px; }
+.workflowApiStatusHelp b { color: #b42318; }
+.spinning { animation: workflowAppSpin .8s linear infinite; }
+@keyframes workflowAppSpin { to { transform: rotate(360deg); } }
+
+@media (max-width: 960px) {
+  .workflowAppsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workflowAppsStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workflowAppsStats span:nth-child(2) { border-right: 0; }
+  .workflowAppsStats span:nth-child(-n+2) { border-bottom: 1px solid var(--app-border); }
+}
+
+@media (max-width: 680px) {
+  .workflowAppsShell { padding: 20px 14px 40px; }
+  .workflowAppsHeader, .workflowAppsToolbar { align-items: stretch; flex-direction: column; }
+  .workflowAppsPrimaryAction { justify-content: center; }
+  .workflowAppsFilters { align-self: flex-start; }
+  .workflowAppsGrid { grid-template-columns: 1fr; }
+  .workflowAppsContent { padding: 14px; }
+  .workflowApiGuideHeading { grid-template-columns: 36px minmax(0, 1fr); }
+  .workflowApiGuideHeading em { display: none; }
+  .workflowApiEndpoint, .workflowApiBlockTitle { align-items: stretch; flex-direction: column; }
+  .workflowApiEndpoint > div { align-items: flex-start; flex-direction: column; }
+  .workflowApiEndpoint code { width: 100%; white-space: normal; word-break: break-all; }
+  .workflowApiKeyRow { grid-template-columns: minmax(0, 1fr) auto 28px; }
+  .workflowApiKeyRow > p { display: none; }
+  .workflowApiSchemaTable > div { grid-template-columns: minmax(90px, 1fr) 64px 48px; }
+  .workflowApiSchemaTable > div > :last-child { display: none; }
+  .workflowApiModalBackdrop { align-items: end; padding: 0; }
+  .workflowApiModal { width: 100%; max-height: 92vh; padding: 18px 14px; border-radius: 14px 14px 0 0; }
+  .workflowApiModal > header { top: -18px; margin: -18px -14px 0; padding: 16px 14px 13px; }
+}

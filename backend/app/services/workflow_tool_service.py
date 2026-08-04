@@ -171,6 +171,10 @@ class WorkflowToolService:
         actor_user_id: str | None,
         version: int | None = None,
         expected_source_hash: str,
+        tool_enabled: bool = True,
+        assistant_enabled: bool = False,
+        api_enabled: bool = False,
+        assistant_welcome_message: str = "",
     ) -> WorkflowTool:
         row = await self._workflow(workspace_id, workflow_id)
         snapshot = workflow_service.workflow_to_dict(row)
@@ -200,6 +204,10 @@ class WorkflowToolService:
                 tool_key=tool_key,
                 display_name=display_name,
                 description=description,
+                tool_enabled=tool_enabled,
+                assistant_enabled=assistant_enabled,
+                api_enabled=api_enabled,
+                assistant_welcome_message=assistant_welcome_message,
                 created_by=actor_user_id,
                 updated_by=actor_user_id,
             )
@@ -209,6 +217,10 @@ class WorkflowToolService:
             tool.tool_key = tool_key
             tool.display_name = display_name
             tool.description = description
+            tool.tool_enabled = tool_enabled
+            tool.assistant_enabled = assistant_enabled
+            tool.api_enabled = api_enabled
+            tool.assistant_welcome_message = assistant_welcome_message
             tool.updated_by = actor_user_id
 
         current_version = int(
@@ -259,7 +271,11 @@ class WorkflowToolService:
             .where(WorkflowTool.workspace_id == workspace_id)
         )
         if enabled_only:
-            stmt = stmt.where(WorkflowTool.enabled.is_(True), WorkflowTool.active_revision_id.is_not(None))
+            stmt = stmt.where(
+                WorkflowTool.enabled.is_(True),
+                WorkflowTool.tool_enabled.is_(True),
+                WorkflowTool.active_revision_id.is_not(None),
+            )
         result = await self.session.execute(stmt.order_by(WorkflowTool.updated_at.desc()))
         return list(result.scalars().unique().all())
 
@@ -278,6 +294,30 @@ class WorkflowToolService:
             tool.description = description
         if enabled is not None:
             tool.enabled = enabled
+        tool.updated_by = actor_user_id
+        await self.session.flush()
+        return tool
+
+    async def update_surfaces(
+        self,
+        tool: WorkflowTool,
+        *,
+        tool_enabled: bool | None,
+        assistant_enabled: bool | None,
+        api_enabled: bool | None,
+        assistant_welcome_message: str | None,
+        actor_user_id: str | None,
+    ) -> WorkflowTool:
+        if tool.enabled:
+            raise ValueError("请先停用流程应用，再调整调用入口")
+        if tool_enabled is not None:
+            tool.tool_enabled = tool_enabled
+        if assistant_enabled is not None:
+            tool.assistant_enabled = assistant_enabled
+        if api_enabled is not None:
+            tool.api_enabled = api_enabled
+        if assistant_welcome_message is not None:
+            tool.assistant_welcome_message = assistant_welcome_message
         tool.updated_by = actor_user_id
         await self.session.flush()
         return tool
@@ -341,6 +381,7 @@ class WorkflowToolService:
                 ok=succeeded,
                 summary=f"工作流工具 {tool.display_name} 执行{'成功' if succeeded else '失败'}",
                 data={
+                    "workflowAppId": tool.id,
                     "workflowToolId": tool.id,
                     "revisionId": revision.id,
                     "runId": run.get("id"),
@@ -374,6 +415,10 @@ def serialize_workflow_tool(tool: WorkflowTool, current_source_hash: str = "") -
         "displayName": tool.display_name,
         "description": tool.description,
         "enabled": tool.enabled,
+        "toolEnabled": tool.tool_enabled,
+        "assistantEnabled": tool.assistant_enabled,
+        "apiEnabled": tool.api_enabled,
+        "assistantWelcomeMessage": tool.assistant_welcome_message,
         "activeRevisionId": tool.active_revision_id,
         "currentSourceHash": current_source_hash,
         "publishedSourceHash": active.source_workflow_hash if active else "",

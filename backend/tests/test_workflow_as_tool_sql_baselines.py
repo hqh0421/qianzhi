@@ -49,6 +49,7 @@ def test_workflow_run_hash_has_forward_repair_migration():
 
 def test_workflow_run_scope_has_forward_migration():
     source = RUN_SCOPE_MIGRATION.read_text(encoding="utf-8")
+    assert 'revision = "20260803_0034"' in source
     assert 'down_revision = "20260803_0033"' in source
     assert "ADD COLUMN IF NOT EXISTS target_node_id" in source
     assert "CREATE INDEX IF NOT EXISTS ix_workflow_runs_target_node_id" in source

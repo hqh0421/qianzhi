@@ -13,6 +13,35 @@ from app.services.workspace_agent.runtime_service import (
     _run_specialist_fast_path,
     run_workspace_agent_runtime,
 )
+from app.services.workspace_agent.workflow_intent import resolve_workspace_workflow_intent
+
+
+def test_workspace_workflow_creation_gets_a_fresh_scope() -> None:
+    intent = resolve_workspace_workflow_intent("请帮我创建一个新的请假审批工作流", [])
+
+    assert intent.action == "create"
+    assert intent.workflow_id is None
+
+
+def test_workspace_workflow_reference_is_an_explicit_edit_target() -> None:
+    intent = resolve_workspace_workflow_intent(
+        "给它加一个审批节点",
+        [{"type": "workflow", "id": "wf_existing"}],
+    )
+
+    assert intent.action == "edit"
+    assert intent.workflow_id == "wf_existing"
+
+
+def test_explicit_workflow_id_wins_over_resource_reference() -> None:
+    intent = resolve_workspace_workflow_intent(
+        "创建工作流",
+        [{"type": "workflow", "id": "wf_reference"}],
+        "wf_requested",
+    )
+
+    assert intent.action == "edit"
+    assert intent.workflow_id == "wf_requested"
 
 
 def test_clear_research_request_uses_specialist_fast_path() -> None:

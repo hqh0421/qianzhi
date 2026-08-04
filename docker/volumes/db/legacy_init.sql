@@ -219,6 +219,10 @@ CREATE TABLE IF NOT EXISTS workflow_tools (
     display_name        VARCHAR(200)  NOT NULL,
     description         TEXT          NOT NULL DEFAULT '',
     enabled             BOOLEAN       NOT NULL DEFAULT true,
+    tool_enabled        BOOLEAN       NOT NULL DEFAULT true,
+    assistant_enabled   BOOLEAN       NOT NULL DEFAULT false,
+    api_enabled         BOOLEAN       NOT NULL DEFAULT false,
+    assistant_welcome_message TEXT    NOT NULL DEFAULT '',
     active_revision_id  VARCHAR(64),
     created_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
     updated_by          VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
@@ -249,6 +253,16 @@ CREATE TABLE IF NOT EXISTS workflow_tool_revisions (
 
 CREATE INDEX IF NOT EXISTS ix_workflow_tool_revisions_workflow_tool_id
     ON workflow_tool_revisions(workflow_tool_id);
+
+CREATE TABLE IF NOT EXISTS workflow_tool_api_keys (
+    id VARCHAR(64) PRIMARY KEY, workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    workflow_tool_id VARCHAR(64) NOT NULL REFERENCES workflow_tools(id) ON DELETE CASCADE,
+    name VARCHAR(100) NOT NULL, key_prefix VARCHAR(20) NOT NULL, key_hash VARCHAR(64) NOT NULL UNIQUE,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+    last_used_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workspace_id ON workflow_tool_api_keys(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workflow_tool_id ON workflow_tool_api_keys(workflow_tool_id);
 
 DO $$
 BEGIN
@@ -743,11 +757,21 @@ CREATE TABLE IF NOT EXISTS workspace_files (
 -- ============================================
 -- 表级说明：供数据库管理工具、运维与数据分析直接读取
 -- ============================================
+COMMENT ON TABLE users IS '用户账号、密码哈希与账号状态。';
+COMMENT ON TABLE workspaces IS '租户工作区及其唯一标识。';
+COMMENT ON TABLE workspace_members IS '用户与工作区的成员关系及角色。';
+COMMENT ON TABLE auth_sessions IS '用户访问令牌、刷新令牌及撤销状态。';
+COMMENT ON TABLE password_reset_tokens IS '密码重置令牌的有效期和使用状态。';
+COMMENT ON TABLE workspace_invitations IS '工作区成员邀请、角色和令牌状态。';
+COMMENT ON TABLE audit_logs IS '工作区内关键操作的审计日志，包含主体、动作和资源。';
 COMMENT ON TABLE model_configs IS '模型供应商与模型调用配置，包含连接参数、能力和上下文窗口。';
 COMMENT ON TABLE agents IS '内置或用户配置的智能体定义与运行参数。';
 COMMENT ON TABLE workflows IS '工作流主记录，保存工作流元数据、画布状态和配置。';
 COMMENT ON TABLE workflow_nodes IS '工作流中的节点定义、节点配置和画布位置。';
 COMMENT ON TABLE workflow_edges IS '工作流节点之间的有向连接及端口信息。';
+COMMENT ON TABLE workflow_tools IS '工作流发布为工具的主记录，关联到工作区和源工作流。';
+COMMENT ON TABLE workflow_tool_revisions IS '工作流工具的不可变版本快照，包含发布时的工作流定义和输入输出Schema。';
+COMMENT ON TABLE workflow_tool_api_keys IS '工作流工具外部API访问密钥，支持第三方调用已发布的工具。';
 COMMENT ON TABLE agent_runs IS '智能体单次执行的记录、状态、输入和输出。';
 COMMENT ON TABLE dynamic_tools IS '工作区动态注册的 HTTP、MCP、Skill 等工具定义。';
 COMMENT ON TABLE workspace_skills IS '工作区可供智能体按需加载的 Skill 配置。';
@@ -768,12 +792,8 @@ COMMENT ON TABLE embedding_caches IS '文本嵌入结果缓存，避免重复调
 COMMENT ON TABLE workflow_checkpoints IS 'Copilot 编辑前的工作流快照，用于回滚和审计。';
 COMMENT ON TABLE agent_runtime_states IS '可恢复的智能体运行时状态、步骤与上下文快照。';
 COMMENT ON TABLE workspace_files IS '工作区上传、生成或引用的文件元数据和存储定位信息。';
-COMMENT ON TABLE users IS '用户账号、密码哈希与账号状态。';
-COMMENT ON TABLE workspaces IS '租户工作区及其唯一标识。';
-COMMENT ON TABLE workspace_members IS '用户与工作区的成员关系及角色。';
-COMMENT ON TABLE auth_sessions IS '用户访问令牌、刷新令牌及撤销状态。';
-COMMENT ON TABLE password_reset_tokens IS '密码重置令牌的有效期和使用状态。';
-COMMENT ON TABLE workspace_invitations IS '工作区成员邀请、角色和令牌状态。';
+COMMENT ON TABLE data_tables IS '工作区数据表定义，包含Schema和元数据。';
+COMMENT ON TABLE data_table_rows IS '工作区数据表的行数据，支持草稿状态。';
 
 CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);

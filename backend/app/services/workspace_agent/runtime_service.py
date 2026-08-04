@@ -9,7 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
-from app.core.agent.runtime import AgentRuntime, _collect_citations_from_tool_calls
+from app.core.agent.runtime import (
+    AgentRuntime,
+    _attach_workflow_tools_to_subagent,
+    _collect_citations_from_tool_calls,
+)
 from app.core.agent.subagent import run_subagent
 from app.libs.logging import get_logger
 from app.schemas.agent_runtime import (
@@ -57,11 +61,16 @@ async def _run_specialist_fast_path(
     abort_signal: AbortSignal | None,
 ) -> tuple[AgentRuntimeRunResponse | None, dict[str, Any]]:
     target = decision.target_agent
-    definition = create_default_subagent_registry().get(target or "")
+    subagent_registry = create_default_subagent_registry()
+    definition = subagent_registry.get(target or "")
     if definition is None:
         return None, {"escalationReason": "specialist_not_found"}
 
     full_registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
+    _attach_workflow_tools_to_subagent(full_registry, subagent_registry)
+    definition = subagent_registry.get(target or "")
+    if definition is None:
+        return None, {"escalationReason": "specialist_not_found"}
     child_registry = full_registry.filtered(set(definition.tools))
     model_name = model_config.model if model_config else "mock-agent"
     sub_result = await run_subagent(
@@ -142,6 +151,7 @@ async def _run_specialist_fast_path(
 async def run_workspace_agent_runtime(
     *,
     workspace_id: str | None,
+    workflow_id: str | None = None,
     conversation_id: str | None,
     system_prompt: str,
     history_messages: list[AgentRuntimeMessage],
@@ -215,6 +225,7 @@ async def run_workspace_agent_runtime(
         )
     runtime_request = AgentRuntimeRunRequest(
         workspaceId=workspace_id,
+        workflowId=workflow_id,
         conversationId=conversation_id,
         messages=[
             AgentRuntimeMessage(role="system", content=system_prompt),
@@ -254,11 +265,7 @@ async def run_workspace_agent_runtime(
         seen_urls = {citation.url for citation in response.citations if citation.url}
         response.citations = [
             *response.citations,
-            *[
-                citation
-                for citation in specialist_citations
-                if not citation.url or citation.url not in seen_urls
-            ],
+            *[citation for citation in specialist_citations if not citation.url or citation.url not in seen_urls],
         ]
     specialist_tokens = specialist_meta.get("specialistTokens") or {}
     for key in ("prompt", "completion", "total"):

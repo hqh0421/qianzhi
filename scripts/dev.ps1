@@ -4,6 +4,7 @@
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$originalDir = Get-Location
 
 # 1. Start Docker infrastructure (including the isolated Skill Runner)
 Write-Host ""
@@ -11,7 +12,7 @@ Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/4] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox + Skill Runner + PaddleOCR)..."
+Write-Host "[1/5] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox + Skill Runner + PaddleOCR)..."
 docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio searxng qianzhi-sandbox qianzhi-skill-runner paddleocr
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
@@ -53,7 +54,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
 
-Write-Host "[2/4] Starting backend (FastAPI + uvicorn --reload)..."
+Write-Host "[2/5] Starting backend (FastAPI + uvicorn --reload)..."
 
 $backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 18080"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $backendCmd) -WindowStyle Normal
@@ -63,7 +64,7 @@ Write-Host "  Swagger:  http://localhost:18080/docs" -ForegroundColor Green
 
 # 3. Start Celery Worker
 Write-Host ""
-Write-Host "[3/4] Starting Celery Worker (watchfiles reload)..."
+Write-Host "[3/5] Starting Celery Worker (watchfiles reload)..."
 $workerScript = Join-Path $PSScriptRoot "dev-celery-worker.ps1"
 $workerCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Celery Worker: watchfiles reload enabled' -ForegroundColor Yellow; .\.venv\Scripts\python.exe -m watchfiles --filter python --ignore-paths '.venv,logs,uploads,__pycache__,.pytest_cache' --target-type command 'powershell -ExecutionPolicy Bypass -File ""$workerScript""' app"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $workerCmd) -WindowStyle Normal
@@ -72,13 +73,29 @@ Write-Host "  Celery Worker started in new window" -ForegroundColor Green
 
 # 4. Start frontend (Next.js)
 Write-Host ""
-Write-Host "[4/4] Starting frontend (Next.js + pnpm dev)..."
+Write-Host "[4/5] Starting frontend (Next.js + pnpm dev --turbopack)..."
 $webDir = "$root\apps\web"
 
 $frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev' -ForegroundColor Yellow; pnpm dev"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $frontendCmd) -WindowStyle Normal
 
 Write-Host "  Frontend: http://localhost:3000" -ForegroundColor Green
+
+# 5. Warm up: 后台预热首页编译，让第一次打开不卡
+Write-Host ""
+Write-Host "[5/5] Warming up frontend compilation..."
+Start-Job -Name "warmup-frontend" -ScriptBlock {
+  $url = "http://localhost:3000"
+  $timeout = [DateTime]::Now.AddSeconds(45)
+  # 等待 dev server 就绪
+  while ([DateTime]::Now -lt $timeout) {
+    try {
+      $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+      if ($response.StatusCode -eq 200) { break }
+    } catch { Start-Sleep -Seconds 2 }
+  }
+} | Out-Null
+Write-Host "  Frontend warm-up job started in background" -ForegroundColor Green
 
 # Done
 Write-Host ""
@@ -100,3 +117,6 @@ Write-Host "  MinIO Console: http://localhost:19001"
 Write-Host ""
 Write-Host "  Stop: .\scripts\dev-stop.ps1"
 Write-Host ""
+
+# Restore original directory so the terminal doesn't end up in backend/
+Set-Location $originalDir

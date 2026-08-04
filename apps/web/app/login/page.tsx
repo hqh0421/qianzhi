@@ -33,12 +33,11 @@ export default function LoginPage() {
       .then(() => {
         if (active) router.replace(requestedPath())
       })
-      .catch(async () => {
-        try {
-          await logout()
-        } finally {
-          if (active) setCheckingSession(false)
-        }
+      .catch(() => {
+        // The login form should become usable as soon as session probing
+        // fails. Server-side logout is cleanup and must not block the UI.
+        if (active) setCheckingSession(false)
+        void logout()
       })
       .finally(() => window.clearTimeout(timeout))
     return () => { active = false; controller.abort(); window.clearTimeout(timeout) }

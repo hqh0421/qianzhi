@@ -441,7 +441,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   async function applyWorkflowWithCanvasReplay(
     nextWorkflow: WorkflowDefinition,
     diff?: WorkflowDiff,
-    options: { activateModule?: boolean } = {},
+    options: { activateModule?: boolean; isNewWorkflow?: boolean } = {},
   ) {
     canvasReplayAbortRef.current?.abort()
     const controller = new AbortController()
@@ -458,8 +458,17 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       })
       if (controller.signal.aborted) return false
       skipConversationLoadRef.current = true
+
+      // 关键修复：根据 isNewWorkflow 标志决定如何更新工作流列表
+      if (options.isNewWorkflow) {
+        // 全新工作流：总是添加到列表头部，保留所有现有工作流
+        setWorkflows((current) => [nextWorkflow, ...current])
+      } else {
+        // 编辑现有工作流：替换相同ID的工作流
+        setWorkflows((current) => [nextWorkflow, ...current.filter((item) => item.id !== nextWorkflow.id)])
+      }
+
       setWorkflow(nextWorkflow)
-      setWorkflows((current) => [nextWorkflow, ...current.filter((item) => item.id !== nextWorkflow.id)])
       lastSyncTimeRef.current = Date.now()
       return true
     } finally {
@@ -478,13 +487,16 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
     const saved = localStorage.getItem('qianzhi_activeModule')
+    const requestedModule = new URLSearchParams(window.location.search).get('module')
     setIsConversationHistoryCollapsed(
       localStorage.getItem('qianzhi_sidebar_conversations_collapsed') === 'true',
     )
     setIsWorkflowListCollapsed(
       localStorage.getItem('qianzhi_sidebar_workflows_collapsed') === 'true',
     )
-    if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
+    if (requestedModule === 'workflow') {
+      setActiveModule('workflow')
+    } else if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
       setActiveModule(saved)
     } else if (saved === 'agents' || saved === 'integrations') {
       localStorage.setItem('qianzhi_activeModule', 'chat')
@@ -757,11 +769,14 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     setWorkflows(loaded)
 
     // 恢复之前选中的工作流
+    const requestedWorkflowId = new URLSearchParams(window.location.search).get('workflowId')
     const savedWorkflowId = localStorage.getItem('qianzhi_workflowId')
-    if (savedWorkflowId) {
-      const savedWorkflow = loaded.find((w) => w.id === savedWorkflowId)
-      if (savedWorkflow) {
-        setWorkflow(savedWorkflow)
+    const targetWorkflowId = requestedWorkflowId || savedWorkflowId
+    if (targetWorkflowId) {
+      const targetWorkflow = loaded.find((item) => item.id === targetWorkflowId)
+      if (targetWorkflow) {
+        setWorkflow(targetWorkflow)
+        localStorage.setItem('qianzhi_workflowId', targetWorkflow.id)
         return
       }
     }
@@ -1250,6 +1265,10 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     if (!approvedToolCallKeys?.length) conversation.addAssistantMessage('', undefined, chatContextKey)
     let streamedText = ''
 
+    // 检查用户是否在资源引用中选择了工作流（表示想编辑该工作流）
+    const referencedWorkflowRef = resourceRefs?.find((ref) => ref.type === 'workflow')
+    const referencedWorkflowId = referencedWorkflowRef?.id
+
     if (!streamConversationId) {
       try {
         const created = await apiPost<{ conversation: SidebarConversation }>(
@@ -1282,6 +1301,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       prompt,
       contextKey: chatContextKey,
       conversationId: streamConversationId,
+      workflowId: referencedWorkflowId,
       attachments: attachments?.map((f) => ({ id: f.id, url: f.url, name: f.name, size: f.size, contentType: f.contentType })),
       resourceRefs,
       approvalMode: agentApprovalMode,
@@ -1319,7 +1339,17 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         }, chatContextKey)
         if (meta?.workflow) {
           const wf = meta.workflow as unknown as WorkflowDefinition
-          void applyWorkflowWithCanvasReplay(wf, meta.workflowDiff as WorkflowDiff | undefined)
+          // 关键修复：判断是编辑已有工作流还是创建新工作流
+          // 1. 如果用户在资源引用中选择了工作流 → 编辑模式
+          // 2. 如果用户之前已选中某个工作流且ID匹配 → 编辑模式
+          // 3. 否则 → 创建新工作流模式
+          const isEditingReferencedWorkflow = referencedWorkflowId && referencedWorkflowId === wf.id
+          const isEditingCurrentWorkflow = workflow && workflow.id === wf.id
+          const isNewWorkflow = !isEditingReferencedWorkflow && !isEditingCurrentWorkflow
+
+          void applyWorkflowWithCanvasReplay(wf, meta.workflowDiff as WorkflowDiff | undefined, {
+            isNewWorkflow,
+          })
         }
         conversation.setGenerating(false, chatContextKey)
         conversation.clearGenerationSteps(chatContextKey)
@@ -1747,7 +1777,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         <div className="sidebarBody">
         <nav className="sidebarNav">
           <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><MessageSquare size={17} /><span>新对话</span></button>
-          <button className={activeModule === 'workflow' ? 'active' : ''} onClick={() => setActiveModule('workflow')} title="工作流" type="button"><Home size={17} /><span>工作流</span></button>
+          <Link href="/workflow-apps" title="流程应用"><Home size={17} /><span>流程应用</span></Link>
           <Link href="/agents" title="智能体"><Bot size={17} /><span>智能体</span></Link>
           <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
         </nav>

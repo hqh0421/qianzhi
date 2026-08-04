@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
+from app.services import workflow_service
 from app.services.agent_attachment_service import parse_agent_attachments
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
@@ -25,6 +26,7 @@ from app.services.workspace_agent.payload import (
     build_workspace_agent_user_message,
 )
 from app.services.workspace_agent.runtime_service import run_workspace_agent_runtime
+from app.services.workspace_agent.workflow_intent import resolve_workspace_workflow_intent
 
 WORKSPACE_HISTORY_LIMIT = 20
 
@@ -90,6 +92,39 @@ async def handle_workspace_agent_chat(
     table_context = await _load_table_context(session, branch.workspace_id, resource_summary)
     if table_context:
         resource_summary = [*resource_summary, *table_context]
+
+    workflow_intent = resolve_workspace_workflow_intent(
+        request.prompt,
+        resource_summary,
+        branch.workflow_id,
+    )
+    workflow_id = workflow_intent.workflow_id
+    if is_approval_resume and not workflow_id:
+        from app.services.agent_runtime_state_service import get_runtime_state
+
+        saved_state = await get_runtime_state(
+            session,
+            request.approval_id or "",
+            workspace_id=branch.workspace_id,
+        )
+        if saved_state:
+            workflow_id = saved_state.workflow_id
+    if workflow_intent.action == "create":
+        saved_workflow = await workflow_service.save_workflow_db(
+            session,
+            workflow_service.create_blank_workflow(request.prompt),
+            tenant_id=branch.workspace_id,
+        )
+        workflow_id = saved_workflow["id"]
+        await emit_progress(
+            progress_callback,
+            {
+                "type": "tool_completed",
+                "tool": "create_workflow",
+                "ok": True,
+                "summary": f"已创建新的工作流：{saved_workflow.get('name') or workflow_id}",
+            },
+        )
 
     parsed_attachments: list[dict[str, Any]] = []
     if request.attachments and not is_approval_resume:
@@ -173,6 +208,7 @@ async def handle_workspace_agent_chat(
         )
     runtime_response = await run_workspace_agent_runtime(
         workspace_id=branch.workspace_id,
+        workflow_id=workflow_id,
         conversation_id=session_context.conversation.id,
         system_prompt=system_prompt,
         history_messages=history_messages,
@@ -285,9 +321,17 @@ async def handle_workspace_agent_chat(
             model_config=model_config,
         )
 
+    workflow = None
+    if workflow_id and runtime_response.status == "succeeded":
+        workflow = await workflow_service.get_workflow_db(
+            session,
+            workflow_id,
+            tenant_id=branch.workspace_id,
+        )
+
     return AgentChatResponse(
         surface=branch.surface,
-        workflowId=branch.workflow_id,
+        workflowId=workflow_id,
         workspaceId=branch.workspace_id,
         conversationId=session_context.conversation.id,
         content=response_text,
@@ -295,7 +339,7 @@ async def handle_workspace_agent_chat(
         toolCalls=runtime_response.tool_calls,
         citations=runtime_response.citations,
         workflowDiff={},
-        workflow=None,
+        workflow=workflow,
         approvalRequests=approval_requests,
         selectedSkill=skill_meta["selectedSkill"],
         loadedSkills=skill_meta["loadedSkills"],

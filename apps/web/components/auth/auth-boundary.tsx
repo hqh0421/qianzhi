@@ -35,8 +35,10 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
     setUser(null)
     setAuthenticated(false)
     let timedOut = false
-    const redirectToLogin = async () => {
-      await logout()
+    const redirectToLogin = () => {
+      // Logging out is best-effort cleanup. Navigation must not wait for an
+      // unavailable API, otherwise the full-page auth guard can hang forever.
+      void logout()
       if (!active) return
       const next = `${window.location.pathname}${window.location.search}`
       router.replace(`/login?next=${encodeURIComponent(next)}`)
@@ -44,7 +46,7 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
     const timeout = window.setTimeout(() => {
       if (!active) return
       timedOut = true
-      void redirectToLogin()
+      redirectToLogin()
     }, 8_000)
 
     // This signal-less GET participates in the shared in-flight request. During
@@ -56,9 +58,9 @@ export function AuthBoundary({ children }: { children: React.ReactNode }) {
         setUser(nextUser)
         setAuthenticated(true)
       })
-      .catch(async () => {
+      .catch(() => {
         if (!active || timedOut) return
-        await redirectToLogin()
+        redirectToLogin()
       })
       .finally(() => window.clearTimeout(timeout))
 

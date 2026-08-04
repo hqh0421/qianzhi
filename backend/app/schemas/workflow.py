@@ -157,12 +157,23 @@ class WorkflowToolPublishRequest(BaseSchema):
     description: str = Field(default="", max_length=2000)
     version: int | None = Field(default=None, ge=1, le=2_147_483_647)
     source_workflow_hash: str = Field(..., min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+    tool_enabled: bool = True
+    assistant_enabled: bool = False
+    api_enabled: bool = False
+    assistant_welcome_message: str = Field(default="", max_length=1000)
 
 
 class WorkflowToolUpdateRequest(BaseSchema):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
     enabled: bool | None = None
+
+
+class WorkflowAppSurfaceUpdateRequest(BaseSchema):
+    tool_enabled: bool | None = None
+    assistant_enabled: bool | None = None
+    api_enabled: bool | None = None
+    assistant_welcome_message: str | None = Field(default=None, max_length=1000)
 
 
 class WorkflowToolRevisionResponse(BaseSchema):
@@ -188,6 +199,10 @@ class WorkflowToolResponse(BaseSchema):
     display_name: str
     description: str
     enabled: bool
+    tool_enabled: bool = True
+    assistant_enabled: bool = False
+    api_enabled: bool = False
+    assistant_welcome_message: str = ""
     active_revision_id: str | None = None
     current_source_hash: str = ""
     published_source_hash: str = ""

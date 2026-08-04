@@ -7,7 +7,7 @@
 
 import { publicApiUrl } from '@/lib/api-config'
 
-const TIME_OUT = 120_000
+const AUTH_REFRESH_TIMEOUT = 8_000
 const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/password/forgot', '/auth/password/reset'])
 let refreshPromise: Promise<boolean> | null = null
 const inFlightGetRequests = new Map<string, Promise<unknown>>()
@@ -152,29 +152,41 @@ function clearLegacyAuthStorage() {
 }
 
 async function refreshSession(): Promise<boolean> {
-  const legacyRefreshToken = localStorage.getItem('qianzhi_refresh_token')
-  let response = await fetch(publicApiUrl('/auth/refresh'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-  })
-  // Prefer the HttpOnly cookie. Only fall back once for pre-cookie sessions.
-  if (!response.ok && legacyRefreshToken) {
-    response = await fetch(publicApiUrl('/auth/refresh'), {
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), AUTH_REFRESH_TIMEOUT)
+  try {
+    const legacyRefreshToken = localStorage.getItem('qianzhi_refresh_token')
+    let response = await fetch(publicApiUrl('/auth/refresh'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: legacyRefreshToken }),
+      signal: controller.signal,
       credentials: 'include',
     })
-  }
-  if (!response.ok) return false
+    // Prefer the HttpOnly cookie. Only fall back once for pre-cookie sessions.
+    if (!response.ok && legacyRefreshToken) {
+      response = await fetch(publicApiUrl('/auth/refresh'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: legacyRefreshToken }),
+        signal: controller.signal,
+        credentials: 'include',
+      })
+    }
+    if (!response.ok) return false
 
-  const auth = await response.json() as { workspaces?: Array<{ id: string }> }
-  localStorage.removeItem('qianzhi_auth_token')
-  localStorage.removeItem('qianzhi_refresh_token')
-  if (!localStorage.getItem('qianzhi_workspace_id') && auth.workspaces?.[0])
-    localStorage.setItem('qianzhi_workspace_id', auth.workspaces[0].id)
-  return true
+    const auth = await response.json() as { workspaces?: Array<{ id: string }> }
+    localStorage.removeItem('qianzhi_auth_token')
+    localStorage.removeItem('qianzhi_refresh_token')
+    if (!localStorage.getItem('qianzhi_workspace_id') && auth.workspaces?.[0])
+      localStorage.setItem('qianzhi_workspace_id', auth.workspaces[0].id)
+    return true
+  } catch {
+    // Session probing must always settle. A slow or unavailable auth service
+    // is treated as an expired session instead of blocking the whole UI.
+    return false
+  } finally {
+    window.clearTimeout(timeout)
+  }
 }
 
 // ── 便捷方法（对齐 Dify get/post/put/del）──

@@ -25,11 +25,6 @@ from app.core.nodes.handlers._start import (
     StartNodeHandler,
     WebhookNodeHandler,
 )
-from app.core.nodes.handlers._stubs import (
-    HumanInTheLoopNodeHandler,
-    ParallelNodeHandler,
-    TtsNodeHandler,
-)
 from app.core.nodes.handlers._table import TableNodeHandler
 from app.core.nodes.handlers._template import TemplateNodeHandler
 from app.core.nodes.handlers._tool import ToolNodeHandler
@@ -54,5 +49,4 @@ __all__ = [
     "JsonNodeHandler", "ListNodeHandler",
     "FileParserNodeHandler",
     "FileNodeHandler",
-    "ParallelNodeHandler", "HumanInTheLoopNodeHandler", "TtsNodeHandler",
 ]

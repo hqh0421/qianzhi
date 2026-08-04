@@ -15,14 +15,12 @@ from app.core.nodes.handlers import (
     EvaluatorNodeHandler,
     FileNodeHandler,
     FileParserNodeHandler,
-    HumanInTheLoopNodeHandler,
     IterationNodeHandler,
     JsonNodeHandler,
     KnowledgeNodeHandler,
     ListNodeHandler,
     LlmNodeHandler,
     LoopNodeHandler,
-    ParallelNodeHandler,
     ParamExtractNodeHandler,
     RouterNodeHandler,
     SearchNodeHandler,
@@ -30,7 +28,6 @@ from app.core.nodes.handlers import (
     TemplateNodeHandler,
     ToolNodeHandler,
     TranslateNodeHandler,
-    TtsNodeHandler,
     VarAggNodeHandler,
     VariableNodeHandler,
     WaitNodeHandler,
@@ -97,9 +94,6 @@ def create_default_node_registry() -> NodeRegistry:
         FileParserNodeHandler(),
         FileNodeHandler(),
         TableNodeHandler(),
-        ParallelNodeHandler(),
-        HumanInTheLoopNodeHandler(),
-        TtsNodeHandler(),
     ]
     for handler in handlers:
         registry.register(handler)

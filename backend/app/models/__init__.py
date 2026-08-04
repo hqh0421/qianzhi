@@ -24,6 +24,7 @@ from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
 from app.models.workflow_checkpoint import WorkflowCheckpoint
 from app.models.workflow_run import WorkflowRun, WorkflowStepRun
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
+from app.models.workflow_tool_api_key import WorkflowToolApiKey
 from app.models.workspace_file import WorkspaceFile
 from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.models.workspace_skill import WorkspaceSkill
@@ -71,5 +72,6 @@ __all__ = [
     "WorkflowStepRun",
     "WorkflowTool",
     "WorkflowToolRevision",
+    "WorkflowToolApiKey",
     "User",
 ]

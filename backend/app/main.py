@@ -23,7 +23,10 @@ from app.api.v1 import (
     knowledge,
     model,
     workflow,
+    workflow_app,
     workflow_checkpoint,
+    workflow_external,
+    workflow_external_admin,
     workflow_generate_stream,
     workflow_stream,
 )
@@ -183,6 +186,9 @@ app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrati
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])
+app.include_router(workflow_app.router, prefix="/api/v1/workflow-apps", tags=["Workflow Apps"])
+app.include_router(workflow_external.router, prefix="/api/v1/external", tags=["Workflow External API"])
+app.include_router(workflow_external_admin.router, prefix="/api/v1/workflows", tags=["Workflow External API Admin"])
 app.include_router(workflow_checkpoint.router, prefix="/api/v1", tags=["Workflow Checkpoints"])
 app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Workflow Stream"])
 app.include_router(workflow_generate_stream.router, prefix="/api/v1/workflows", tags=["Workflow Generate Stream"])

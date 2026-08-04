@@ -1,8 +1,8 @@
-# Workflow-as-Tool 技术架构方案
+# 流程应用（Workflow App）技术架构方案
 
-更新时间：2026-08-03
+更新时间：2026-08-04
 
-状态：V1 核心链路已实现，待数据库迁移部署与联调验收
+状态：V1 从 Workflow-as-Tool 升级为 Workflow App；保留既有物理表与 Tool 兼容入口，新增流程助手与 External API surface 控制。
 
 产品依据：[V1 工作流自动化产品规划](../prd/v1/03-workflow-automation.md)、[V1 智能体库与智能生成](../prd/v1/09-agent-library-builder.md)
 
@@ -10,11 +10,11 @@
 
 ## 1. 结论摘要
 
-千智 V1 应把 Workflow-as-Tool 实现为“**发布快照编译出的受管工具**”，而不是继续扩大当前通用
-`run_workflow(workflow_id, input_text)` 的用途。
+千智 V1 应把工作流发布实现为“**发布快照编译出的流程应用**”，而不是继续扩大当前通用
+`run_workflow(workflow_id, input_text)` 的用途。Workflow Tool、流程助手和 External API 不是三个独立发布物，而是同一 Workflow App 的三个可独立启停的调用 surface。
 
 当前实现已包含：`workflow_tools` / `workflow_tool_revisions` 数据模型与 Alembic 迁移、当前 hash
-成功试运行门禁、发布/停用/解除发布/版本激活 API、不可变快照执行、统一工具注册、workflow
+发布/停用/解除发布/版本激活 API、不可变快照执行、统一工具注册、workflow
 子智能体归属、调用确认、循环与深度保护，以及画布“发布为工具”入口。Agent Builder 的
 `workflowRefs` 配置界面、完整版本管理界面和跨层 trace 展示仍属于后续联调项。
 
@@ -25,27 +25,27 @@
 
 核心决策：
 
-1. 只有已发布的不可变工作流版本可以成为 Workflow Tool；草稿不能被 Agent 调用。
+1. 只有已发布的不可变工作流版本可以成为 Workflow App；草稿不能被任何入口调用。
 2. 开始节点变量编译为工具输入 schema，结束节点输出编译为输出 schema。
 3. 模型只传业务参数；工作流 ID、版本、工作区、actor、调用链和 trace 由服务端可信注入。
-4. Workflow Tool 复用统一 `AgentToolRegistry`、渐进工具加载、审批、停止、SSE 和 trace，不新建第二套 Agent 工具协议。
+4. Workflow Tool surface 复用统一 `AgentToolRegistry`、渐进工具加载、审批、停止、SSE 和 trace，不新建第二套 Agent 工具协议。
 5. 超级智能体默认工具面保持不变；工作流领域仍先委派 `workflow` 子智能体。
 6. 用户智能体通过 `workflowRefs` 显式获得 Workflow Tool；系统 `workflow` 子智能体可在自己的领域目录中渐进发现。
-7. V1 平台内部调用优先；公开 MCP/API 暴露作为同一发布模型的后续 surface，不是本阶段退出条件。
+7. 流程助手不进入 `AgentRuntime`：它没有 ReAct、动态工具发现或自主路由，只校验输入并执行绑定的发布快照。
+8. External API 是 Workflow App 的私有 API Key surface；公开 MCP 与匿名调用仍不在 V1 范围。
 
 目标调用链：
 
 ```text
-用户 / 工作流 Agent 节点
-  → 超级智能体或已发布用户智能体
-  → 选择已授权 Workflow Tool
-  → WorkflowToolExecutor
-      → 权限、schema、审批、预算、调用链检查
-      → 解析 active WorkflowToolRevision
-      → 执行不可变 workflow snapshot
-      → 生成 child workflow run + trace
-  → 结构化 Tool Observation
-  → 调用 Agent 审核并交付
+Workflow App（active revision）
+  ├── Workflow Tool surface
+  │     → 已授权 Agent → WorkflowToolExecutor → Tool Observation
+  ├── 流程助手 surface
+  │     → inputSchema 校验 → WorkflowSnapshotRunner → 结构化结果
+  └── External API surface
+        → API Key + inputSchema 校验 → WorkflowSnapshotRunner → HTTP 结果
+
+所有 surface：权限、审批、预算、调用链、child workflow run 与 trace 共享同一执行内核。
 ```
 
 ## 2. 当前基线与缺口
@@ -146,7 +146,7 @@ V1 暂不采用的部分：组织级自定义 Block、跨工作区 owner authori
 | 内部参数 | Runtime 注入 | 隐藏 workflowId/inputMapping | 全部服务端可信注入 |
 | Agent 接入 | 统一 Tool Manager | Agent tool input | 统一 `AgentToolRegistry` + 渐进加载 |
 | 循环保护 | call depth | call chain + depth | workflow/tool 调用链去重 + 深度/次数预算 |
-| 外部暴露 | 平台工具生态 | MCP/API/Chat | V1 仅平台内；后续复用发布层扩展 MCP/API |
+| 外部暴露 | 平台工具生态 | MCP/API/Chat | Workflow App 三 surface：Tool、流程助手、私有 API |
 
 ## 4. 术语与边界
 
@@ -154,10 +154,9 @@ V1 暂不采用的部分：组织级自定义 Block、跨工作区 owner authori
 
 画布正在编辑的工作流。可保存、预览和试运行，但不能作为 Workflow Tool 的正式执行目标。
 
-### 4.2 Workflow Tool
+### 4.2 Workflow App
 
-用户可管理的稳定工具身份，包含工具 key、显示名、描述、状态和当前 active revision。Agent 引用的是
-Workflow Tool ID，不是源 Workflow ID。
+用户可管理的稳定发布身份，包含应用 key、显示名、描述、各 surface 状态和当前 active revision。为保持 V1 存量兼容，物理表暂沿用 `workflow_tools`，主 ID 同时是 `workflowAppId`；Agent 的 Workflow Tool surface 仍可将其作为 `workflowToolId` 使用。
 
 ### 4.3 Workflow Tool Revision
 
@@ -166,7 +165,15 @@ Workflow Tool ID，不是源 Workflow ID。
 
 ### 4.4 Tool Binding
 
-Workflow Tool 与 Agent 的授权引用。用户智能体通过 `workflowRefs` 保存引用；系统 `workflow` 子智能体通过领域目录获得候选，但仍需当前用户权限允许。
+Workflow App 的 Tool surface 与 Agent 的授权引用。用户智能体通过 `workflowRefs` 保存 Workflow App ID；系统 `workflow` 子智能体通过领域目录获得候选，但仍需当前用户权限允许。
+
+### 4.5 Workflow Assistant Surface
+
+流程助手是 Workflow App 的固定流程入口，不是 Agent 定义的别名。它直接调用 `WorkflowSnapshotRunner`，不会创建 AgentRuntime、加载动态工具，或让模型决定执行哪条工作流。自然语言辅助若后续引入，只能在输入校验之前生成候选参数，不能影响 snapshot 的节点、边或权限。
+
+### 4.6 External API Surface
+
+External API 是 Workflow App 的第三种调用入口，不是把内部 `run_workflow` 直接暴露到公网。每个 API Key 绑定一个工作区和一个 Workflow App；运行时只解析该应用的 active revision，并以服务身份写入审计和运行记录。调用路径使用全局唯一且不可猜测的 `workflowAppId`，不能使用仅在工作区内唯一的 `appKey` 或 `toolKey`，从而避免跨工作区同名应用被错误路由。密钥只保存 SHA-256 哈希和前缀，原文仅在创建响应中返回一次。
 
 ## 5. 目标架构
 
@@ -226,6 +233,13 @@ AgentRuntime
 - 工具 schema 直接使用 revision 的 `input_schema`，不在每轮重新解析工作流图。
 - 主智能体 discovery 不能借此绕过领域隔离；候选按调用主体和资源绑定过滤。
 
+#### WorkflowToolExternalApiService
+
+- 从 `Authorization: Bearer` 或 `X-API-Key` 解析服务 API Key，并用常量时间比较校验哈希。
+- 确认 API Key、Workflow Tool 和 active revision 都处于启用状态，再按 revision snapshot 执行。
+- 复用 `WorkflowToolExecutor` 的参数校验、输出适配、深度保护和运行记录；外部入口不接受 `workspaceId`、`workflowId` 或 `revisionId` 等内部参数。
+- 写入 key 创建、撤销、外部调用成功/失败审计；密钥撤销或工具停用对后续请求立即生效。
+
 #### WorkflowToolExecutor
 
 - 只接受业务参数和 runtime trusted context。
@@ -242,17 +256,21 @@ AgentRuntime
 
 ## 6. 数据模型
 
-### 6.1 `workflow_tools`
+### 6.1 `workflow_tools`（Workflow App 兼容存储）
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `id` | string | Workflow Tool ID |
+| `id` | string | Workflow App ID；兼容旧调用时也作为 Workflow Tool ID |
 | `workspace_id` | string | 工作区边界 |
 | `source_workflow_id` | string | 源工作流，仅服务端可见 |
-| `tool_key` | string | 工作区内稳定唯一的小写工具名 |
+| `tool_key` | string | 工作区内稳定唯一的小写应用标识；兼容旧 Tool 名称 |
 | `display_name` | string | 用户可见名称 |
 | `description` | text | Agent 选择工具的主要语义依据 |
-| `status` | enum | `enabled` / `disabled` |
+| `enabled` | boolean | 流程应用总开关 |
+| `tool_enabled` | boolean | 是否向 Agent Registry 暴露 Tool surface |
+| `assistant_enabled` | boolean | 是否允许固定流程助手入口 |
+| `api_enabled` | boolean | 是否允许私有 External API 入口 |
+| `assistant_welcome_message` | text | 流程助手欢迎语，不参与流程执行语义 |
 | `active_revision_id` | string | 当前调用版本 |
 | `created_by` / `updated_by` | string | 操作人 |
 | `created_at` / `updated_at` | timestamp | 生命周期时间 |
@@ -260,10 +278,10 @@ AgentRuntime
 约束：
 
 - `unique(workspace_id, tool_key)`。
-- `unique(workspace_id, source_workflow_id)`：V1 一个工作流最多发布成一个 Workflow Tool；后续如需多个工具视图再放开。
+- `unique(workspace_id, source_workflow_id)`：V1 一个工作流最多发布成一个 Workflow App；后续如需多个应用视图再放开。
 - `active_revision_id` 必须属于同一 `workflow_tool_id`。
 
-### 6.2 `workflow_tool_revisions`
+### 6.2 `workflow_tool_revisions`（Workflow App Revision 兼容存储）
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
@@ -286,15 +304,30 @@ AgentRuntime
 
 ### 6.3 Agent 引用
 
-`Agent Draft Spec V1.workflowRefs` 保存 Workflow Tool ID 列表。发布 Agent 时验证：
+`Agent Draft Spec V1.workflowRefs` 保存 Workflow App ID 列表（兼容既有 Workflow Tool ID）。发布 Agent 时验证：
 
 ```text
 Agent workspace
-  == Workflow Tool workspace
+  == Workflow App workspace
   == active revision source workspace
 ```
 
 运行时把引用解析为固定 revision 列表并写入本次 Agent run snapshot。运行中即使工具切换版本，也不改变已开始任务的工具定义。
+
+### 6.4 `workflow_tool_api_keys`（Workflow App API Key 兼容存储）
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `id` | string | 服务 API Key ID |
+| `workspace_id` | string | 工作区边界 |
+| `workflow_tool_id` | string | 唯一绑定的 Workflow App，物理列名为兼容保留 |
+| `name` | string | 调用方标识，如核心账务系统 |
+| `key_prefix` | string | 创建后用于识别的前缀 |
+| `key_hash` | string | SHA-256 不可逆哈希 |
+| `enabled` | boolean | 撤销即设为 false |
+| `created_by` / `last_used_at` | string/timestamp | 审计与排障字段 |
+
+约束：密钥不存储原文；每次外部调用同时校验密钥、Workflow App、`api_enabled` 和 active revision 均可用。外部执行记录 `workflow.app_external_called`，创建和撤销分别写审计事件。
 
 ## 7. Schema 编译规则
 
@@ -404,7 +437,7 @@ POST publish
   → 鉴权 workflow.edit + workflow.publish_tool
   → 读取当前工作区源工作流
   → guardrails + DAG + 资源引用校验
-  → 校验当前 hash 的成功试运行
+  → 校验当前草稿 hash、DAG 与 schema
   → 编译 input/output schema
   → 推导风险摘要
   → 展示或确认 schema/risk diff
@@ -516,6 +549,19 @@ GET    /api/v1/workflows/{workflowId}/tool-publications
 PATCH  /api/v1/workflows/{workflowId}/tool-publications
 DELETE /api/v1/workflows/{workflowId}/tool-publications
 POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/activate
+PATCH  /api/v1/workflows/{workflowId}/tool-publications/surfaces
+GET    /api/v1/workflows/{workflowId}/tool-publications/api-keys
+POST   /api/v1/workflows/{workflowId}/tool-publications/api-keys
+DELETE /api/v1/workflows/{workflowId}/tool-publications/api-keys/{keyId}
+
+# 平台内流程助手入口：要求用户登录态和 workflow.run 权限
+POST   /api/v1/workflow-apps/{workflowAppId}/run
+
+# 外部系统入口：不依赖用户登录态，仅使用服务 API Key 鉴权
+POST   /api/v1/external/workflow-apps/{workflowAppId}/run
+
+# 兼容旧客户端，后续废弃
+POST   /api/v1/external/workflow-tools/{workflowToolId}/run
 ```
 
 发布 preview 返回工具 metadata、schema、风险摘要和当前 source hash；正式发布必须携带该 base hash，防止旧预览发布新草稿。受影响 Agent 和引用查询在 Agent Builder 绑定链路完成后补充。
@@ -528,6 +574,8 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 - 更新发布：草稿与 active revision diff、schema breaking change、受影响 Agent 数量。
 - 已发布状态：展示当前状态和版本历史，支持停用、重新启用、切换版本、发布新版本和解除发布。
 - 解除发布属于不可逆操作，前端必须二次确认；普通下架优先使用可恢复的停用操作。
+- API 管理区：创建、列出和撤销服务 API Key；创建成功时仅展示一次完整密钥，并提供固定 `workflowAppId` 调用地址、JSON 输入 schema 和 cURL 示例。
+- 入口管理区：分别开启或关闭 Tool、流程助手、External API；关闭任一入口不删除发布版本，重新开启后继续使用当前 active revision。
 
 智能体编辑页：
 
@@ -535,9 +583,9 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 - 选择器只展示当前工作区 enabled 工具及其 active version。
 - 展示输入输出、风险、最近发布者和更新时间。
 
-## 14. 与现有代码的预期衔接点
+## 14. 与现有代码的衔接点
 
-> 本节只是审核后的未来改造边界，不代表已授权开发。
+> 下表描述当前实现与后续增强的边界；Workflow App 三个 surface 已开始落地，存量 Tool 发布接口和物理表保持兼容。
 
 | 现有模块 | 未来变化 |
 | :--- | :--- |
@@ -547,17 +595,18 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 | `core/agent/runtime.py` | 固定本次 run 的资源 revision，向子调用传递 call chain/budget |
 | `core/nodes/handlers/_agent.py` | 从可信 context 传递 workspace、actor、父 run 和停止信号 |
 | `services/workflow_service.py` | 抽出执行指定 immutable definition/snapshot 的 Runner |
-| `models/` / migrations | 新增工具身份与不可变 revision 表 |
+| `models/` / migrations | 存量工具身份与 revision 表兼容承载 Workflow App；增加 surface 状态字段 |
 | Agent Draft adapter | 将 `workflowRefs` 编译进子智能体私有工具集合 |
 | 工作流/智能体前端 | 发布、schema diff、绑定、版本和运行详情 UI |
 
 ## 15. 兼容与迁移策略
 
-- 不自动把现有所有工作流发布成工具；用户必须显式保存、确认发布信息并发布，试运行可选。
+- 不自动把现有所有工作流发布成流程应用；用户必须显式保存、确认发布信息并发布，试运行可选。
 - 当前 `run_workflow` 暂时保留，避免破坏 workflow 子智能体已有查询、试运行和诊断能力。
 - 新用户智能体不得把裸 `run_workflow` 写入 `toolRefs`；必须使用 `workflowRefs`。
 - 旧会话里的 `run_workflow` tool call 继续可读，trace 展示为 legacy internal call。
-- 后续开放 MCP 时直接把 Workflow Tool active revision 映射到 MCP `tools/list` / `tools/call`，不重新发明发布版本和 schema 来源。
+- 当前 `workflow_tools`、`workflow_tool_revisions`、`workflow_tool_api_keys` 的物理名称及旧 External Tool URL 保持兼容；领域层统一称 Workflow App，新 URL 使用 `workflowAppId`。
+- 后续开放 MCP 时直接把 Workflow App 的 Tool surface active revision 映射到 MCP `tools/list` / `tools/call`，不重新发明发布版本和 schema 来源。
 
 ## 16. 测试与验收门禁
 
@@ -584,7 +633,13 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 - 模型参数中伪造 workspace、workflow ID、actor 或 revision 被忽略/拒绝。
 - 参数错误在 child run 创建前失败。
 
-### 16.4 嵌套与恢复
+### 16.4 流程助手与 External API
+
+- 流程助手只在 `assistant_enabled` 且流程应用总开关开启时可执行；请求不经过 AgentRuntime、动态工具发现或模型路由。
+- External API 只在 `api_enabled`、有效 API Key 和流程应用总开关同时满足时可执行；撤销密钥或关闭 API surface 后新请求立即拒绝。
+- Tool、流程助手、External API 对同一时刻的调用均解析相同 active revision；回滚后仅影响新调用。
+
+### 16.5 嵌套与恢复
 
 - A → A、A → B → A 在执行前拒绝。
 - 超过最大深度、调用次数、总步数或超时后停止并释放并发槽。
@@ -592,7 +647,7 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 - 审批恢复后使用原 revision 和原参数，不重新选择 active revision。
 - 单个子工作流失败返回结构化错误，控制权回到调用 Agent，不无限重试。
 
-### 16.5 权限与审计
+### 16.6 权限与审计
 
 - A/B 工作区发布、读取、绑定、调用和运行详情均有 IDOR 回归。
 - 发布者个人凭据不会被其他成员继承。
@@ -601,22 +656,20 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 
 ## 17. 分阶段实施建议
 
-本文通过审核后再拆进度台账；建议顺序：
+当前建议实施顺序：
 
 1. **发布基础**：数据模型、资格校验、schema compiler、不可变 revision、发布/回滚 API。
 2. **内部工具执行**：Registry Provider、Executor、snapshot runner、审批与结构化结果。
 3. **Agent 接入**：workflow 子智能体渐进发现、用户智能体 `workflowRefs`、run 级 revision 固定。
 4. **嵌套与观测**：可信上下文、调用链、循环/深度/预算、父子 trace 和停止传播。
 5. **产品界面与回归**：发布/版本/绑定 UI、IDOR、安全、故障恢复和典型场景测试。
-6. **后续 surface**：基于同一发布层扩展 MCP/API，不进入本次 V1 开发范围。
+6. **Workflow App surfaces**：Tool、流程助手、私有 API 共用发布快照和执行内核；公开 MCP 仍作为后续 surface。
 
-## 18. 本次审核需要确认的产品决策
+## 18. 已确认的产品决策与待办
 
-1. 是否接受“只有不可变发布版本可被调用”，草稿和当前 DB 版本永不作为正式工具目标。
-2. 是否接受 V1 一个源工作流只对应一个 Workflow Tool，通过 revision 更新而不是重复发布多个工具。
-3. 是否接受超级智能体默认工具面不变，Workflow Tool 仍由 `workflow` 子智能体或显式用户智能体绑定使用。
-4. 是否接受 V1 所有 Workflow Tool 正式执行默认要求确认，后续再按风险评测开放免确认。
-5. 是否接受默认最大嵌套深度 4、单次 Agent run 最多 8 次 Workflow Tool 调用，并允许部署配置收紧。
-6. 是否接受 V1 只做千智平台内调用，公开 MCP Server/API surface 后续复用同一发布层实现。
-
-以上决策确认前，不应开始模型、迁移、API 或前端开发。
+1. 只有不可变发布版本可被调用，草稿和当前 DB 版本永不作为正式调用目标。
+2. V1 一个源工作流只对应一个 Workflow App，通过 revision 更新而不是重复发布多个应用。
+3. 超级智能体默认工具面保持不变，Tool surface 仍由 `workflow` 子智能体或显式用户智能体绑定使用。
+4. 流程助手是固定工作流入口，不使用 AgentRuntime 的自主规划、动态工具发现或路由。
+5. External API 是 Workflow App 的 API Key 私有 surface；公开 MCP Server 与匿名调用后续再做。
+6. 待完成：前端入口管理、Agent Builder `workflowRefs` 持久化绑定、异步/流式 API 与企业级限流/幂等策略。

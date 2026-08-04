@@ -27,6 +27,7 @@ from app.schemas.copilot import (
     WorkflowPreviewConfirmResponse,
 )
 from app.schemas.workflow import (
+    WorkflowAppSurfaceUpdateRequest,
     WorkflowGenerateRequest,
     WorkflowListEntryUpdateRequest,
     WorkflowListResponse,
@@ -151,15 +152,26 @@ async def publish_workflow_tool(
     try:
         service = WorkflowToolService(session)
         tool = await service.publish(
-            current_workspace_id(), workflow_id,
-            tool_key=body.tool_key, display_name=body.display_name, description=body.description,
+            current_workspace_id(),
+            workflow_id,
+            tool_key=body.tool_key,
+            display_name=body.display_name,
+            description=body.description,
             version=body.version,
             expected_source_hash=body.source_workflow_hash,
             actor_user_id=context.user.id if context.user else None,
+            tool_enabled=body.tool_enabled,
+            assistant_enabled=body.assistant_enabled,
+            api_enabled=body.api_enabled,
+            assistant_welcome_message=body.assistant_welcome_message,
         )
         await identity_service.append_audit_log(
-            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
-            action="workflow.tool_published", resource_type="workflow_tool", resource_id=tool.id,
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.tool_published",
+            resource_type="workflow_tool",
+            resource_id=tool.id,
             metadata={"workflowId": workflow_id, "revisionId": tool.active_revision_id, "toolKey": tool.tool_key},
         )
         preview = await service.preview(current_workspace_id(), workflow_id)
@@ -185,16 +197,76 @@ async def update_workflow_tool(
         tool = await service.get_by_workflow(current_workspace_id(), workflow_id)
         if not tool:
             raise HTTPException(status_code=404, detail="工作流尚未发布为工具")
-        await service.update(tool, display_name=body.display_name, description=body.description,
-                             enabled=body.enabled, actor_user_id=context.user.id if context.user else None)
+        await service.update(
+            tool,
+            display_name=body.display_name,
+            description=body.description,
+            enabled=body.enabled,
+            actor_user_id=context.user.id if context.user else None,
+        )
         await identity_service.append_audit_log(
-            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
-            action="workflow.tool_updated", resource_type="workflow_tool", resource_id=tool.id,
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.tool_updated",
+            resource_type="workflow_tool",
+            resource_id=tool.id,
             metadata={"enabled": tool.enabled},
         )
         preview = await service.preview(current_workspace_id(), workflow_id)
         await session.commit()
         return WorkflowToolResponse.model_validate(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+    finally:
+        await session.close()
+
+
+@router.patch("/{workflow_id}/tool-publications/surfaces", response_model=WorkflowToolResponse)
+async def update_workflow_app_surfaces(
+    workflow_id: str,
+    body: WorkflowAppSurfaceUpdateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.publish_tool")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if all(
+        value is None
+        for value in (body.tool_enabled, body.assistant_enabled, body.api_enabled, body.assistant_welcome_message)
+    ):
+        raise HTTPException(status_code=400, detail="请提供至少一个流程应用入口配置")
+    session = session_factory.create_session()
+    try:
+        service = WorkflowToolService(session)
+        tool = await service.get_by_workflow(current_workspace_id(), workflow_id)
+        if not tool:
+            raise HTTPException(status_code=404, detail="工作流尚未发布为流程应用")
+        if tool.enabled:
+            raise HTTPException(status_code=409, detail="请先停用流程应用，再调整调用入口")
+        await service.update_surfaces(
+            tool,
+            tool_enabled=body.tool_enabled,
+            assistant_enabled=body.assistant_enabled,
+            api_enabled=body.api_enabled,
+            assistant_welcome_message=body.assistant_welcome_message,
+            actor_user_id=context.user.id if context.user else None,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.app_surfaces_updated",
+            resource_type="workflow_app",
+            resource_id=tool.id,
+            metadata={
+                "toolEnabled": tool.tool_enabled,
+                "assistantEnabled": tool.assistant_enabled,
+                "apiEnabled": tool.api_enabled,
+            },
+        )
+        preview = await service.preview(current_workspace_id(), workflow_id)
+        await session.commit()
+        return WorkflowToolResponse.model_validate(serialize_workflow_tool(tool, preview["sourceWorkflowHash"]))
+    except HTTPException:
+        await session.rollback()
+        raise
     finally:
         await session.close()
 
@@ -214,8 +286,12 @@ async def unpublish_workflow_tool(
         tool_id = tool.id
         await service.unpublish(tool)
         await identity_service.append_audit_log(
-            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
-            action="workflow.tool_unpublished", resource_type="workflow_tool", resource_id=tool_id,
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.tool_unpublished",
+            resource_type="workflow_tool",
+            resource_id=tool_id,
             metadata={"workflowId": workflow_id},
         )
         await session.commit()
@@ -242,8 +318,12 @@ async def activate_workflow_tool_revision(
             raise HTTPException(status_code=404, detail="工作流尚未发布为工具")
         await service.activate_revision(tool, revision_id, context.user.id if context.user else None)
         await identity_service.append_audit_log(
-            session, workspace_id=current_workspace_id(), actor_id=context.user.id if context.user else None,
-            action="workflow.tool_revision_activated", resource_type="workflow_tool", resource_id=tool.id,
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.tool_revision_activated",
+            resource_type="workflow_tool",
+            resource_id=tool.id,
             metadata={"revisionId": revision_id},
         )
         preview = await service.preview(current_workspace_id(), workflow_id)
@@ -330,7 +410,9 @@ async def list_workflow_runs(workflow_id: str, limit: int = 20):
     logger.info("GET /workflows/%s/runs limit=%d", workflow_id, limit)
     session = session_factory.create_session()
     try:
-        runs = await workflow_service.list_workflow_runs_db(session, workflow_id, limit=limit, tenant_id=current_workspace_id())
+        runs = await workflow_service.list_workflow_runs_db(
+            session, workflow_id, limit=limit, tenant_id=current_workspace_id()
+        )
         await session.commit()
         return {"runs": runs}
     except Exception:
@@ -360,7 +442,12 @@ async def get_workflow_run_steps(run_id: str):
 
 
 @router.put("/{workflow_id}/state")
-async def save_workflow_state(workflow_id: str, body: WorkflowSaveRequest, context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
+async def save_workflow_state(
+    workflow_id: str,
+    body: WorkflowSaveRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("PUT /workflows/%s/state nodes=%d edges=%d", workflow_id, len(body.nodes), len(body.edges))
     workflow = body.model_dump(by_alias=True)
     workflow["id"] = workflow_id
@@ -408,7 +495,11 @@ async def _load_model_config():
 
 
 @router.delete("/{workflow_id}")
-async def delete_workflow(workflow_id: str, context: WorkspaceContext = Depends(require_workspace_capability("workflow.delete")), _csrf: None = Depends(require_csrf_token)):
+async def delete_workflow(
+    workflow_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.delete")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("DELETE /workflows/%s", workflow_id)
     session = session_factory.create_session()
     try:
@@ -463,11 +554,7 @@ async def update_workflow_list_entry(
         )
         if not updated:
             raise HTTPException(status_code=404, detail="工作流不存在")
-        updated_fields = [
-            field
-            for field, value in (("name", body.name), ("pinned", body.pinned))
-            if value is not None
-        ]
+        updated_fields = [field for field, value in (("name", body.name), ("pinned", body.pinned)) if value is not None]
         if body.name is not None:
             audit_action = "workflow.updated"
         else:
@@ -495,7 +582,11 @@ async def update_workflow_list_entry(
 
 
 @router.post("/{workflow_id}/autolayout")
-async def autolayout_workflow(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
+async def autolayout_workflow(
+    workflow_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """自动调整工作流节点布局（对齐 Sim autolayout API）。"""
     from app.core.workflow.autolayout import apply_autolayout
 
@@ -537,7 +628,11 @@ async def autolayout_workflow(workflow_id: str, _: WorkspaceContext = Depends(re
 
 
 @router.post("/generate")
-async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.create")), _csrf: None = Depends(require_csrf_token)):
+async def generate_workflow(
+    body: WorkflowGenerateRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.create")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """LLM Tool Calling 模式生成工作流。
 
     流程：创建空白工作流(start+end) → AgentRuntime tool calling 填充节点 → 返回。
@@ -573,8 +668,10 @@ async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext =
         validate_workflow_for_persistence(final_workflow)
         logger.info(
             "Workflow generated: id=%s name=%s nodes=%d edges=%d",
-            final_workflow.get("id"), final_workflow.get("name"),
-            len(final_workflow.get("nodes", [])), len(final_workflow.get("edges", [])),
+            final_workflow.get("id"),
+            final_workflow.get("name"),
+            len(final_workflow.get("nodes", [])),
+            len(final_workflow.get("edges", [])),
         )
         return WorkflowGenerateWrapper(workflow=final_workflow)
     except WorkflowGateError as e:
@@ -590,7 +687,12 @@ async def generate_workflow(body: WorkflowGenerateRequest, _: WorkspaceContext =
 
 
 @router.post("/{workflow_id}/copilot/edit", response_model=WorkflowCopilotEditWrapper)
-async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEditRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
+async def edit_workflow_with_copilot(
+    workflow_id: str,
+    body: WorkflowCopilotEditRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /workflows/%s/copilot/edit prompt=%s", workflow_id, body.prompt[:100])
     config = await _load_model_config()
     session = session_factory.create_session()
@@ -640,7 +742,12 @@ async def edit_workflow_with_copilot(workflow_id: str, body: WorkflowCopilotEdit
 
 
 @router.post("/{workflow_id}/copilot/preview/confirm", response_model=WorkflowPreviewConfirmResponse)
-async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfirmRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
+async def confirm_workflow_preview(
+    workflow_id: str,
+    body: WorkflowPreviewConfirmRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /workflows/%s/copilot/preview/confirm preview=%s", workflow_id, body.preview_id)
     session = session_factory.create_session()
     try:
@@ -677,7 +784,12 @@ async def confirm_workflow_preview(workflow_id: str, body: WorkflowPreviewConfir
 
 
 @router.post("/{workflow_id}/copilot/preview/cancel", response_model=WorkflowPreviewCancelResponse)
-async def cancel_workflow_preview(workflow_id: str, body: WorkflowPreviewCancelRequest, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
+async def cancel_workflow_preview(
+    workflow_id: str,
+    body: WorkflowPreviewCancelRequest,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /workflows/%s/copilot/preview/cancel preview=%s", workflow_id, body.preview_id)
     try:
         result = await workflow_preview_service.cancel_workflow_preview(
@@ -697,7 +809,11 @@ async def cancel_workflow_preview(workflow_id: str, body: WorkflowPreviewCancelR
 
 
 @router.post("/{workflow_id}/copilot/abort")
-async def abort_copilot(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")), _csrf: None = Depends(require_csrf_token)):
+async def abort_copilot(
+    workflow_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
     """取消正在运行的 copilot 任务（对齐 Sim abort route）。
 
     两阶段取消：先设置 AbortSignal 让 runtime 优雅退出，
@@ -712,7 +828,11 @@ async def abort_copilot(workflow_id: str, _: WorkspaceContext = Depends(require_
 
 
 @router.post("/run")
-async def run_workflow(body: WorkflowRunRequest, context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")), _csrf: None = Depends(require_csrf_token)):
+async def run_workflow(
+    body: WorkflowRunRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
     logger.info("POST /workflows/run workflowId=%s input=%s", body.workflow_id, body.input[:80])
     config = await _load_model_config()
 
@@ -743,8 +863,11 @@ async def run_workflow(body: WorkflowRunRequest, context: WorkspaceContext = Dep
         await session.commit()
         logger.info(
             "Workflow run done: id=%s status=%s steps=%d tokens=%d duration=%dms",
-            result.get("id"), result.get("status"),
-            len(result.get("steps", [])), result.get("tokens", 0), result.get("durationMs", 0),
+            result.get("id"),
+            result.get("status"),
+            len(result.get("steps", [])),
+            result.get("tokens", 0),
+            result.get("durationMs", 0),
         )
         return WorkflowRunWrapper(run=result)
     except WorkflowValidationError as e:

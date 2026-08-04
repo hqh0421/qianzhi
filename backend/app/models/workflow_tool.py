@@ -8,7 +8,12 @@ from app.models.base import Base, TimestampMixin
 
 
 class WorkflowTool(TimestampMixin, Base):
-    """Workspace-scoped tool facade for an immutable workflow revision."""
+    """Legacy storage for a published Workflow App and its optional surfaces.
+
+    The physical table keeps its original name to preserve existing V1 publications.
+    ``tool_enabled``, ``assistant_enabled`` and ``api_enabled`` control independent
+    entry surfaces over the same immutable active revision.
+    """
 
     __tablename__ = "workflow_tools"
     __table_args__ = (
@@ -25,6 +30,10 @@ class WorkflowTool(TimestampMixin, Base):
     display_name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    tool_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    assistant_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    api_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    assistant_welcome_message: Mapped[str] = mapped_column(Text, default="", nullable=False)
     active_revision_id: Mapped[str | None] = mapped_column(
         String(64),
         ForeignKey(
