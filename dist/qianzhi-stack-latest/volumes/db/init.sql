@@ -1,4 +1,4 @@
--- 千智 (Qianzhi) 数据库初始化脚本
+-- 千智 (Qianzhi) 数据库初始化脚本（已同步 20260804_0037）
 -- 用法：连接 PostgreSQL 后执行此脚本
 -- psql -U postgres -d qianzhi -f sql/init.sql
 
@@ -28,22 +28,6 @@ CREATE TABLE IF NOT EXISTS model_configs (
 
 CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled);
 CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type);
-
--- ------------------------------------------
--- Agent 定义表
--- ------------------------------------------
-CREATE TABLE IF NOT EXISTS agents (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    name            VARCHAR(200)  NOT NULL,
-    description     TEXT          NOT NULL DEFAULT '',
-    priority        VARCHAR(10)   NOT NULL DEFAULT 'P2',
-    audience        VARCHAR(200)  NOT NULL DEFAULT '',
-    promise         TEXT          NOT NULL DEFAULT '',
-    prompt_template TEXT          NOT NULL DEFAULT '',
-    tenant_id       VARCHAR(100),
-    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
-);
 
 -- ------------------------------------------
 -- 工作流定义表
@@ -155,29 +139,6 @@ BEGIN
 END $$;
 
 -- ------------------------------------------
--- Agent 运行记录表
--- ------------------------------------------
-CREATE TABLE IF NOT EXISTS agent_runs (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    agent_id        VARCHAR(36)   NOT NULL,
-    agent_name      VARCHAR(200)  NOT NULL DEFAULT '',
-    input_goal      TEXT          NOT NULL DEFAULT '',
-    input_context   TEXT          NOT NULL DEFAULT '',
-    input_tone      VARCHAR(100)  NOT NULL DEFAULT '',
-    output          TEXT          NOT NULL DEFAULT '',
-    status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
-    model           VARCHAR(100)  NOT NULL DEFAULT '',
-    tokens          INTEGER       NOT NULL DEFAULT 0,
-    cost_cents      INTEGER       NOT NULL DEFAULT 0,
-    duration_ms     INTEGER       NOT NULL DEFAULT 0,
-    tenant_id       VARCHAR(100),
-    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
-
--- ------------------------------------------
 -- Agent/Copilot 工作流级会话表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS conversations (
@@ -259,13 +220,82 @@ CREATE TABLE IF NOT EXISTS workflow_step_runs (
     error           TEXT          NOT NULL DEFAULT '',
     duration_ms     INTEGER       NOT NULL DEFAULT 0,
     data            JSONB         NOT NULL DEFAULT '{}'::jsonb,
-    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_run_id ON workflow_step_runs(run_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_workflow_id ON workflow_step_runs(workflow_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_node_id ON workflow_step_runs(node_id);
+
+-- ------------------------------------------
+-- Graph RAG 知识图谱表
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS graph_entities (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL,
+    canonical_name VARCHAR(300) NOT NULL,
+    entity_type VARCHAR(80) NOT NULL DEFAULT 'unknown',
+    description TEXT NOT NULL DEFAULT '',
+    metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    mention_count INTEGER NOT NULL DEFAULT 0,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (workspace_id, knowledge_base_id, canonical_name, entity_type)
+);
+
+CREATE TABLE IF NOT EXISTS graph_relations (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL,
+    relation_key VARCHAR(64) NOT NULL,
+    subject_entity_id VARCHAR(64) NOT NULL REFERENCES graph_entities(id) ON DELETE CASCADE,
+    predicate VARCHAR(160) NOT NULL,
+    object_entity_id VARCHAR(64) NOT NULL REFERENCES graph_entities(id) ON DELETE CASCADE,
+    confidence FLOAT NOT NULL DEFAULT 1.0,
+    metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (workspace_id, knowledge_base_id, relation_key)
+);
+
+CREATE TABLE IF NOT EXISTS graph_facts (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL,
+    relation_id VARCHAR(64) NOT NULL REFERENCES graph_relations(id) ON DELETE CASCADE,
+    fact_key VARCHAR(64) NOT NULL,
+    source_document_id VARCHAR(64) NOT NULL,
+    source_segment_id VARCHAR(64) NOT NULL,
+    evidence_text TEXT NOT NULL,
+    valid_from TIMESTAMPTZ,
+    valid_to TIMESTAMPTZ,
+    metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (workspace_id, knowledge_base_id, fact_key)
+);
+
+CREATE TABLE IF NOT EXISTS graph_build_runs (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL,
+    extractor_version VARCHAR(100) NOT NULL DEFAULT 'p0-explicit-v1',
+    status VARCHAR(20) NOT NULL DEFAULT 'running',
+    source_document_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    stats JSONB NOT NULL DEFAULT '{}'::jsonb,
+    error_message TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE graph_entities IS '按工作区和知识库隔离的知识图谱实体';
+COMMENT ON TABLE graph_relations IS '知识图谱实体之间的规范化关系';
+COMMENT ON TABLE graph_facts IS '带来源片段和有效时间的知识图谱事实';
+COMMENT ON TABLE graph_build_runs IS '知识图谱构建任务及构建统计';
 
 -- ------------------------------------------
 -- 完成

@@ -167,6 +167,13 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json>
 - 冲突事实仍保留来源、时间和冲突标记；裁决只发生在返回层，不删除数据库候选，便于审计和后续人工复核。
 - 真实 PostgreSQL 验证通过：同一主体/关系的两个客体均保留，`prefer_latest` 仅返回较新事实；自动化 Graph RAG 测试当前为 `15 passed`。
 
+## 2026-08-04 数据库与初始化基线核验
+
+- PostgreSQL 已升级到 `20260804_0037`；当前 45 张业务表均存在表注释，`alembic check` 通过。
+- 已确认废弃 `agents`、`agent_runs` 不存在；`workflows.published_version_id`、`workflow_runs.updated_at`、`workflow_step_runs.updated_at` 不存在。当前没有发现其他可在无业务风险下删除的表或字段。
+- `dist/qianzhi-stack-latest/volumes/db/init.sql` 已同步清理废弃 Agent 表和旧 workflow 字段，并补入 `graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs` 及表注释。
+- 运行时仍以 Alembic 为唯一数据库初始化/升级来源；`backend/sql/legacy_init.sql` 和 `docker/volumes/db/legacy_init.sql` 继续作为历史归档，不作为部署输入。
+
 ## P2 事实冲突标记首个切片（2026-08-03）
 
 - `GraphService.search_hybrid()` 按“主体 + 关系”分组识别不同客体，结果增加 `conflict`、`conflict_count` 和稳定的 `conflict_group`。
