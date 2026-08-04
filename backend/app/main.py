@@ -48,9 +48,8 @@ async def lifespan(app: FastAPI):
     )
     logger.info("Redis: %s", settings.redis_url)
 
-    # `uvicorn --reload` only restarts the API process and does not re-run
-    # scripts/dev.ps1. Apply newly pulled migrations on every development
-    # process start so ORM models and the local database cannot drift apart.
+    # scripts/dev.ps1 owns migrations by default. The application-side fallback
+    # is opt-in so uvicorn reload children cannot run concurrent upgrades.
     from app.db.migrations import upgrade_database_for_development
 
     development_database_upgraded = upgrade_database_for_development(settings.app_env)

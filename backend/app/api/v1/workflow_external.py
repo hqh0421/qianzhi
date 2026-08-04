@@ -1,17 +1,24 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Header, HTTPException
+import json
+import uuid
+
+from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
 from app.models.workflow_tool import WorkflowTool
 from app.services.identity_service import append_audit_log
 from app.services.workflow_tool_api_key_service import WorkflowToolApiKeyService
 from app.services.workflow_tool_service import WorkflowToolService
 
 router = APIRouter()
+logger = get_logger("api.workflow_external")
 
 
 class ExternalWorkflowRunRequest(BaseModel):
@@ -26,21 +33,53 @@ def _api_key(authorization: str | None, x_api_key: str | None) -> str:
     return ""
 
 
+def _safe_headers(request: Request) -> dict[str, str]:
+    sensitive = {"authorization", "x-api-key", "cookie", "set-cookie"}
+    return {
+        name: ("[REDACTED]" if name.lower() in sensitive else value)
+        for name, value in request.headers.items()
+    }
+
+
+def _key_reference(raw_key: str) -> str:
+    return f"{raw_key[:14]}..." if raw_key else "missing"
+
+
 @router.post("/workflow-apps/{workflow_app_id}/run")
 @router.post("/workflow-tools/{workflow_app_id}/run", deprecated=True)
 async def run_external_workflow_tool(
     workflow_app_id: str,
     body: ExternalWorkflowRunRequest,
+    request: Request,
     authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None),
 ):
+    request_id = f"wfa_req_{uuid.uuid4().hex}"
     raw_key = _api_key(authorization, x_api_key)
+    logger.info(
+        "External workflow request received: request_id=%s method=%s path=%s client=%s "
+        "workflow_app_id=%s api_key=%s headers=%s body=%s",
+        request_id,
+        request.method,
+        request.url.path,
+        request.client.host if request.client else "unknown",
+        workflow_app_id,
+        _key_reference(raw_key),
+        json.dumps(_safe_headers(request), ensure_ascii=False, sort_keys=True),
+        json.dumps({"inputs": body.inputs}, ensure_ascii=False, default=str),
+    )
     if not raw_key:
+        logger.warning("External workflow request rejected: request_id=%s reason=missing_api_key", request_id)
         raise HTTPException(status_code=401, detail="缺少服务 API Key")
     session = session_factory.create_session()
     try:
         resolved = await WorkflowToolApiKeyService(session).resolve(raw_key, workflow_app_id)
         if resolved is None:
+            logger.warning(
+                "External workflow request rejected: request_id=%s workflow_app_id=%s reason=invalid_api_key_or_unavailable",
+                request_id,
+                workflow_app_id,
+            )
             raise HTTPException(status_code=401, detail="服务 API Key 无效、已撤销或工具不可用")
         _, resolved_tool = resolved
         tool = await session.scalar(
@@ -54,7 +93,21 @@ async def run_external_workflow_tool(
         try:
             payload = definition.input_model.model_validate(body.inputs).model_dump()
         except ValidationError as exc:
+            logger.warning(
+                "External workflow input validation failed: request_id=%s workflow_app_id=%s errors=%s",
+                request_id,
+                workflow_app_id,
+                json.dumps(exc.errors(), ensure_ascii=False, default=str),
+            )
             raise HTTPException(status_code=422, detail="请求 inputs 不符合已发布的输入契约") from exc
+        logger.info(
+            "External workflow execution starting: request_id=%s workflow_app_id=%s revision_id=%s payload=%s",
+            request_id,
+            workflow_app_id,
+            tool.active_revision_id,
+            json.dumps(payload, ensure_ascii=False, default=str),
+        )
+        payload["__invocation_source"] = "external_api"
         result = await definition.executor(payload, session)
         await append_audit_log(
             session,
@@ -73,13 +126,55 @@ async def run_external_workflow_tool(
         )
         await session.commit()
         if not result.ok:
+            logger.warning(
+                "External workflow execution failed: request_id=%s workflow_app_id=%s summary=%s data=%s",
+                request_id,
+                workflow_app_id,
+                result.summary,
+                json.dumps(result.data, ensure_ascii=False, default=str),
+            )
             raise HTTPException(status_code=422, detail=result.summary)
-        return result.data
-    except HTTPException:
+        logger.info(
+            "External workflow execution completed: request_id=%s workflow_app_id=%s run_id=%s result=%s",
+            request_id,
+            workflow_app_id,
+            result.data.get("runId") if result.data else None,
+            json.dumps(result.data, ensure_ascii=False, default=str),
+        )
+        # Windows PowerShell 5.1 may decode ``application/json`` as the active
+        # ANSI code page when no charset is declared, producing mojibake for
+        # otherwise valid UTF-8 JSON. Keep the bytes and the declared encoding
+        # unambiguous for external integrations.
+        return JSONResponse(
+            content=jsonable_encoder(result.data),
+            media_type="application/json; charset=utf-8",
+        )
+    except HTTPException as exc:
         await session.rollback()
+        logger.warning(
+            "External workflow request completed with error: request_id=%s workflow_app_id=%s status=%s detail=%s",
+            request_id,
+            workflow_app_id,
+            exc.status_code,
+            exc.detail,
+        )
         raise
-    except Exception:
+    except Exception as exc:
         await session.rollback()
-        raise
+        logger.exception(
+            "External workflow request crashed: request_id=%s workflow_app_id=%s error_type=%s error=%s inputs=%s",
+            request_id,
+            workflow_app_id,
+            type(exc).__name__,
+            str(exc),
+            json.dumps(body.inputs, ensure_ascii=False, default=str),
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": "外部工作流执行失败",
+                "requestId": request_id,
+            },
+        ) from exc
     finally:
         await session.close()

@@ -17,6 +17,7 @@ class WorkflowRun(Base):
     workflow_name: Mapped[str] = mapped_column(String(200), default="")
     workflow_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     target_node_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    invocation_source: Mapped[str] = mapped_column(String(32), default="platform", index=True)
     input: Mapped[str] = mapped_column(Text, default="")
     output: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="pending")

@@ -90,6 +90,7 @@ export type WorkflowRun = {
   id: string
   workflowId: string
   workflowName: string
+  invocationSource?: 'platform' | 'external_api' | 'workflow_tool' | string
   status: 'succeeded' | 'failed' | 'running' | 'pending'
   input: string
   output: string

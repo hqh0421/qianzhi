@@ -1,5 +1,6 @@
 """Application-side Alembic helpers for local development."""
 
+import os
 from pathlib import Path
 
 from alembic import command
@@ -14,13 +15,24 @@ _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 def upgrade_database_for_development(app_env: str) -> bool:
-    """Upgrade the local database on every development API process start.
+    """Optionally upgrade the local database during API process startup.
 
-    Uvicorn reloads the application process without re-running ``scripts/dev.ps1``.
-    Keeping this development-only hook closes that gap when a pull introduces new
-    migrations while the API is already running.
+    ``scripts/dev.ps1`` is the default migration owner. Running Alembic again in
+    every ``uvicorn --reload`` child can start concurrent upgrades and block API
+    startup, so the in-process fallback is deliberately opt-in.
     """
     if app_env.strip().lower() not in _DEVELOPMENT_ENVIRONMENTS:
+        return False
+    if os.getenv("QIANZHI_AUTO_MIGRATE_ON_START", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        logger.info(
+            "Development database auto-migration skipped; "
+            "run Alembic before startup or set QIANZHI_AUTO_MIGRATE_ON_START=true"
+        )
         return False
 
     alembic_config = Config(str(_BACKEND_DIR / "alembic.ini"))

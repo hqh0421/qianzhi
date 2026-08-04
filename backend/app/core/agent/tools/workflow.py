@@ -376,6 +376,7 @@ async def _run_workflow(payload: dict[str, Any], session: AsyncSession | None) -
         workspace_id=workspace_id,
         session=session,
         target_node_id=payload.get("target_node_id"),
+        invocation_source="workflow_tool",
     )
     return AgentToolExecutionResult(
         ok=str(result.get("status") or "") not in {"failed", "error"},

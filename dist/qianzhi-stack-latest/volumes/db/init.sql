@@ -1,4 +1,4 @@
--- 千智 (Qianzhi) 数据库初始化脚本（已同步 20260804_0037）
+-- 千智 (Qianzhi) 数据库初始化脚本（已同步 20260804_0040）
 -- 用法：连接 PostgreSQL 后执行此脚本
 -- psql -U postgres -d qianzhi -f sql/init.sql
 
@@ -134,10 +134,11 @@ CREATE TABLE IF NOT EXISTS workflow_tool_api_keys (
     workflow_tool_id VARCHAR(64) NOT NULL REFERENCES workflow_tools(id) ON DELETE CASCADE,
     name VARCHAR(100) NOT NULL, key_prefix VARCHAR(20) NOT NULL, key_hash VARCHAR(64) NOT NULL UNIQUE,
     enabled BOOLEAN NOT NULL DEFAULT TRUE, created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
-    last_used_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+    last_used_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workspace_id ON workflow_tool_api_keys(workspace_id);
 CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_workflow_tool_id ON workflow_tool_api_keys(workflow_tool_id);
+CREATE INDEX IF NOT EXISTS ix_workflow_tool_api_keys_key_prefix ON workflow_tool_api_keys(key_prefix);
 
 DO $$
 BEGIN
@@ -196,6 +197,7 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     workflow_name   VARCHAR(200)  NOT NULL DEFAULT '',
     workflow_hash   VARCHAR(64),
     target_node_id  VARCHAR(128),
+    invocation_source VARCHAR(32) NOT NULL DEFAULT 'platform',
     input           TEXT          NOT NULL DEFAULT '',
     output          TEXT          NOT NULL DEFAULT '',
     status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
@@ -213,6 +215,8 @@ ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS workflow_hash VARCHAR(64);
 CREATE INDEX IF NOT EXISTS ix_workflow_runs_workflow_hash ON workflow_runs(workflow_hash);
 ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS target_node_id VARCHAR(128);
 CREATE INDEX IF NOT EXISTS ix_workflow_runs_target_node_id ON workflow_runs(target_node_id);
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS invocation_source VARCHAR(32) NOT NULL DEFAULT 'platform';
+CREATE INDEX IF NOT EXISTS ix_workflow_runs_invocation_source ON workflow_runs(invocation_source);
 
 -- Skill execution trust audit fields (workspace_skills exists in full baselines).
 ALTER TABLE IF EXISTS workspace_skills ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;

@@ -1,10 +1,11 @@
-"""add descriptive comments to application tables
+"""add descriptive comments to existing application tables
 
 Revision ID: 20260804_0037
 Revises: 20260804_0036
 Create Date: 2026-08-04
 """
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "20260804_0037"
@@ -63,11 +64,16 @@ TABLE_COMMENTS = {
 
 
 def upgrade() -> None:
+    existing_tables = set(sa.inspect(op.get_bind()).get_table_names())
     for table, comment in TABLE_COMMENTS.items():
+        if table not in existing_tables:
+            continue
         escaped = comment.replace("'", "''")
         op.execute(f"COMMENT ON TABLE {table} IS '{escaped}'")
 
 
 def downgrade() -> None:
+    existing_tables = set(sa.inspect(op.get_bind()).get_table_names())
     for table in TABLE_COMMENTS:
-        op.execute(f"COMMENT ON TABLE {table} IS NULL")
+        if table in existing_tables:
+            op.execute(f"COMMENT ON TABLE {table} IS NULL")

@@ -368,6 +368,7 @@ class WorkflowToolService:
                     session=session,
                     workflow_snapshot=revision.workflow_snapshot,
                     input_variables=business_args,
+                    invocation_source=str(payload.get("__invocation_source") or "workflow_tool"),
                 )
             finally:
                 _workflow_call_chain.reset(token)

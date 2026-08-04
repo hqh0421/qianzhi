@@ -22,6 +22,7 @@ class WorkflowRunRepository:
             workflow_name=run.get("workflowName", ""),
             workflow_hash=run.get("workflowHash") or None,
             target_node_id=run.get("targetNodeId") or None,
+            invocation_source=run.get("invocationSource") or "platform",
             input=run.get("input", ""),
             output=run.get("output", ""),
             status=run.get("status", "pending"),

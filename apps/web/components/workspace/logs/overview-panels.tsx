@@ -5,6 +5,12 @@ import { Check, Copy } from 'lucide-react'
 import type { WorkflowRun } from '@/lib/workflows'
 import { formatDuration, formatTime, statusClass } from './utils'
 
+const invocationLabels: Record<string, string> = {
+  platform: '平台直接运行',
+  external_api: '外部 API',
+  workflow_tool: '智能体工具调用',
+}
+
 export function WorkflowOverview({ run }: { run: WorkflowRun }) {
   const [copied, setCopied] = useState(false)
 
@@ -31,7 +37,7 @@ export function WorkflowOverview({ run }: { run: WorkflowRun }) {
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
         <div><span>状态</span><strong><i className={`logsStatusDot ${statusClass(run.status)}`} />{run.status === 'failed' ? '失败' : run.status === 'running' ? '运行中' : '成功'}</strong></div>
-        <div><span>调用类型</span><strong>工作流调用</strong></div>
+        <div><span>调用来源</span><strong>{invocationLabels[run.invocationSource || 'platform'] || run.invocationSource}</strong></div>
         <div><span>耗时</span><strong>{formatDuration(run.durationMs)}</strong></div>
         <div><span>模型</span><strong title={run.model}>{run.model || '—'}</strong></div>
         <div><span>Tokens</span><strong>{run.tokens || 0}</strong></div>

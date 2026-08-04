@@ -598,6 +598,7 @@ def _serialize_workflow_run(row) -> dict:
             "id": row.id,
             "workflowId": row.workflow_id,
             "workflowName": row.workflow_name,
+            "invocationSource": row.invocation_source or "platform",
             "input": row.input,
             "output": row.output,
             "status": row.status,
@@ -653,6 +654,7 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str, tenant_i
                 "id": run.id,
                 "workflowId": run.workflow_id,
                 "workflowName": run.workflow_name,
+                "invocationSource": run.invocation_source or "platform",
                 "input": run.input,
                 "output": run.output,
                 "status": run.status,
@@ -939,6 +941,7 @@ async def run_workflow(
     idempotency_key: str | None = None,
     workflow_snapshot: dict | None = None,
     input_variables: dict[str, object] | None = None,
+    invocation_source: str = "platform",
 ) -> dict:
     if not idempotency_key:
         return await _run_workflow_uncached(
@@ -950,6 +953,7 @@ async def run_workflow(
             target_node_id,
             workflow_snapshot,
             input_variables,
+            invocation_source,
         )
 
     cache_key = _run_idempotency_cache_key(
@@ -976,6 +980,7 @@ async def run_workflow(
             target_node_id,
             workflow_snapshot,
             input_variables,
+            invocation_source,
         )
         result["idempotencyKey"] = idempotency_key
         result["idempotentReplay"] = False
@@ -997,6 +1002,7 @@ async def _run_workflow_uncached(
     target_node_id: str | None = None,
     workflow_snapshot: dict | None = None,
     input_variables: dict[str, object] | None = None,
+    invocation_source: str = "platform",
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
     await _acquire_workflow_run_slot(workflow_id)
@@ -1010,6 +1016,7 @@ async def _run_workflow_uncached(
             target_node_id,
             workflow_snapshot,
             input_variables,
+            invocation_source,
         )
     finally:
         await _release_workflow_run_slot(workflow_id)
@@ -1024,6 +1031,7 @@ async def _run_workflow_with_slot(
     target_node_id: str | None = None,
     workflow_snapshot: dict | None = None,
     input_variables: dict[str, object] | None = None,
+    invocation_source: str = "platform",
 ) -> dict:
     workflow = copy.deepcopy(workflow_snapshot) if workflow_snapshot else (
         await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
@@ -1291,6 +1299,7 @@ async def _run_workflow_with_slot(
         "workflowName": workflow["name"],
         "workflowHash": source_workflow_hash,
         "targetNodeId": target_node_id or "",
+        "invocationSource": invocation_source,
         "status": status,
         "input": input_text,
         "output": final_output,
@@ -1305,9 +1314,10 @@ async def _run_workflow_with_slot(
     if session:
         await WorkflowRunRepository(session).create_with_steps(result, tenant_id=workspace_id)
     logger.info(
-        "Workflow run finished: id=%s run=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
+        "Workflow run finished: id=%s run=%s source=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
         workflow_id,
         result["id"],
+        invocation_source,
         status,
         len(steps),
         duration_ms,

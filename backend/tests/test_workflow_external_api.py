@@ -1,4 +1,9 @@
-from app.api.v1.workflow_external import _api_key, router
+from starlette.requests import Request
+
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+
+from app.api.v1.workflow_external import _api_key, _key_reference, _safe_headers, router
 from app.main import app
 
 
@@ -6,6 +11,28 @@ def test_external_workflow_api_accepts_bearer_or_x_api_key() -> None:
     assert _api_key("Bearer qz_wf_token", None) == "qz_wf_token"
     assert _api_key(None, " qz_wf_header ") == "qz_wf_header"
     assert _api_key("Basic ignored", None) == ""
+
+
+def test_external_workflow_request_logging_redacts_credentials() -> None:
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/external/workflow-apps/example/run",
+            "headers": [
+                (b"authorization", b"Bearer secret-value"),
+                (b"x-api-key", b"secret-value"),
+                (b"content-type", b"application/json"),
+            ],
+        }
+    )
+
+    assert _safe_headers(request) == {
+        "authorization": "[REDACTED]",
+        "x-api-key": "[REDACTED]",
+        "content-type": "application/json",
+    }
+    assert _key_reference("qz_wf_1234567890_secret") == "qz_wf_12345678..."
 
 
 def test_external_workflow_api_uses_published_tool_id_not_workspace_tool_key() -> None:
@@ -19,3 +46,13 @@ def test_external_workflow_api_is_mounted_under_public_external_namespace() -> N
     paths = {route.path for route in app.routes}
     assert "/api/v1/external/workflow-apps/{workflow_app_id}/run" in paths
     assert "/api/v1/workflow-apps/{workflow_app_id}/run" in paths
+
+
+def test_external_workflow_response_declares_and_preserves_utf8() -> None:
+    response = JSONResponse(
+        content=jsonable_encoder({"outputs": {"result": "我是个帅哥"}}),
+        media_type="application/json; charset=utf-8",
+    )
+
+    assert response.headers["content-type"] == "application/json; charset=utf-8"
+    assert response.body.decode("utf-8") == '{"outputs":{"result":"我是个帅哥"}}'

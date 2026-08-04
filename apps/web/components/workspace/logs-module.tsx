@@ -44,10 +44,11 @@ function csvCell(value: unknown) {
 }
 
 function downloadWorkflowRuns(runs: WorkflowRun[]) {
-  const header = ['运行 ID', '工作流', '状态', '模型', 'Tokens', '耗时(ms)', '运行时间']
+  const header = ['运行 ID', '工作流', '调用来源', '状态', '模型', 'Tokens', '耗时(ms)', '运行时间']
   const rows = runs.map(run => [
     run.id,
     run.workflowName,
+    run.invocationSource || 'platform',
     run.status,
     run.model,
     run.tokens,
