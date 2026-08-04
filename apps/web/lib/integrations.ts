@@ -57,6 +57,20 @@ export interface IntegrationProviderConfigOverview {
   enabled: boolean
 }
 
+export type IntegrationSetupStatus = 'not_installed' | 'disabled' | 'ready' | 'needs_configuration' | 'needs_connection' | 'reauth_required' | 'connected'
+
+export interface IntegrationSetupStatusItem {
+  pluginId: string
+  installed: boolean
+  enabled: boolean
+  version: string | null
+  configured: boolean
+  connectionCount: number
+  activeConnectionCount: number
+  reauthConnectionCount: number
+  status: IntegrationSetupStatus
+}
+
 export interface IntegrationConnection {
   id: string
   provider: IntegrationProvider
@@ -162,6 +176,10 @@ export function uninstallIntegration(installationId: string) {
 
 export function listIntegrationProviderConfigs() {
   return apiGet<IntegrationProviderConfigOverview[]>('/integrations/provider-configs')
+}
+
+export function listIntegrationSetupStatus() {
+  return apiGet<{ items: IntegrationSetupStatusItem[] }>('/integrations/setup-status')
 }
 
 export function saveIntegrationProviderConfig(

@@ -1,14 +1,14 @@
 """add workflow run target node scope
 
-Revision ID: 20260803_0032
-Revises: 20260803_0031
+Revision ID: 20260803_0034
+Revises: 20260803_0033
 Create Date: 2026-08-03
 """
 
 from alembic import op
 
-revision = "20260803_0032"
-down_revision = "20260803_0031"
+revision = "20260803_0034"
+down_revision = "20260803_0033"
 branch_labels = None
 depends_on = None
 

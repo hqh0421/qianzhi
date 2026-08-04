@@ -1039,6 +1039,7 @@ class KnowledgeService:
                         vector_segment_ids=vector_segment_ids,
                         top_k=req.top_k,
                         hops=req.graph_hops,
+                        conflict_policy=req.graph_conflict_policy,
                     )
             except Exception:
                 logger.exception("Graph RAG enhancement failed for knowledge base %s", kb_id)
@@ -1097,6 +1098,7 @@ class KnowledgeService:
                     "graph_route_confidence": graph_route["confidence"],
                     "graph_route_reasons": graph_route["reasons"],
                     "graph_hops": req.graph_hops,
+                    "graph_conflict_policy": req.graph_conflict_policy,
                     "graph_result_count": len(graph_results),
                     "graph_citation_count": len(hybrid_context.get("citations", [])),
                 },

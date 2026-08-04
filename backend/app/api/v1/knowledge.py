@@ -34,6 +34,7 @@ from app.schemas.knowledge import (
     UpdateProcessRuleRequest,
     ReindexAllRequest,
     GraphBuildResponse,
+    GraphBuildRequest,
     GraphSearchRequest,
     GraphSearchResponse,
 )
@@ -205,6 +206,7 @@ async def get_knowledge_base_statistics(kb_id: str):
 )
 async def build_graph_rag_p0(
     kb_id: str,
+    req: GraphBuildRequest | None = None,
     context: WorkspaceContext = Depends(current_workspace_context),
 ):
     """构建 Graph RAG P0 图谱；仅解析显式 ``主体 -- 关系 --> 客体`` 标记。"""
@@ -221,6 +223,8 @@ async def build_graph_rag_p0(
             session,
             workspace_id=context.workspace_id,
             knowledge_base_id=kb_id,
+            document_ids=(req.document_ids if req else ()),
+            replace_existing=(req.replace_existing if req else True),
         )
         await session.commit()
     return GraphBuildResponse(**result)
@@ -254,6 +258,8 @@ async def search_graph_rag_p0(
             vector_segment_ids=req.vector_segment_ids,
             top_k=req.top_k,
             hops=req.hops,
+            as_of=req.as_of,
+            conflict_policy=req.conflict_policy,
         )
     merged_context = build_hybrid_context(req.query, graph_results=results)
     return GraphSearchResponse(
@@ -265,6 +271,7 @@ async def search_graph_rag_p0(
         route_reasons=merged_context["route_reasons"],
         context=merged_context["context"],
         citations=merged_context["citations"],
+        as_of=req.as_of,
     )
 
 

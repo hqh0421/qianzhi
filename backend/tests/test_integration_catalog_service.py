@@ -21,7 +21,9 @@ def test_catalog_items_expose_the_installable_version() -> None:
     items = list_catalog_items()
 
     assert all(item.version for item in items)
-    assert next(item for item in items if item.id == "outlook").detail_url.endswith("/outlook")
+    assert all("dify" not in item.detail_url.casefold() for item in items)
+    assert all("dify" not in item.publisher.casefold() for item in items)
+    assert all("dify" not in item.description.casefold() for item in items)
 
 
 def test_catalog_contains_common_marketplace_plugins_with_detail_metadata() -> None:
@@ -30,3 +32,11 @@ def test_catalog_contains_common_marketplace_plugins_with_detail_metadata() -> N
     assert {"dingtalk", "wecom", "wechat", "outlook", "gmail"} <= items.keys()
     assert items["wecom"].features
     assert items["wechat"].setup_steps
+
+
+def test_marketplace_catalog_has_eleven_installable_plugins_with_brand_metadata() -> None:
+    items = list_catalog_items()
+
+    assert len(items) == 11
+    assert all(item.availability == "available" for item in items)
+    assert all(item.icon_key for item in items)

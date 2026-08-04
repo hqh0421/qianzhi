@@ -11,8 +11,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   Clock3,
-  Ellipsis,
-  KeyRound,
   Mail,
   MessageCircle,
   MessagesSquare,
@@ -41,6 +39,7 @@ import {
   listIntegrationCatalog,
   listIntegrationInstallations,
   listIntegrationProviderConfigs,
+  listIntegrationSetupStatus,
   saveIntegrationProviderConfig,
   setIntegrationActionBinding,
   startGmailAuthorization,
@@ -54,7 +53,7 @@ import {
   type IntegrationInstallation,
   type IntegrationProvider,
   type IntegrationProviderConfigOverview,
-  type IntegrationCatalogSource,
+  type IntegrationSetupStatusItem,
   type IntegrationCatalogResponse,
   type IntegrationActionBinding,
   type IntegrationActionId,
@@ -76,11 +75,34 @@ const iconByKey: Record<string, LucideIcon> = {
   'shopping-bag': ShoppingBag,
 }
 
-const sourceLabels: Record<IntegrationCatalogSource, string> = {
-  official: '官方',
-  verified: '已验证',
-  community: '社区',
-  workspace: '工作区私有',
+const nativeLogoByPlugin: Record<string, string> = {
+  gmail: 'gmail',
+  feishu: 'lark',
+  dingtalk: 'dingtalk',
+  wechat: 'wechat',
+  outlook: 'microsoftoutlook',
+  github: 'github',
+  slack: 'slack',
+  notion: 'notion',
+  'google-calendar': 'googlecalendar',
+  'microsoft-teams': 'microsoftteams',
+}
+
+function IntegrationBrandIcon({ pluginId, iconKey, size = 28 }: { pluginId: string; iconKey: string; size?: number }) {
+  const [nativeIconFailed, setNativeIconFailed] = useState(false)
+  const Icon = iconByKey[iconKey] || BriefcaseBusiness
+  const logo = nativeLogoByPlugin[pluginId]
+
+  if (!logo || nativeIconFailed) return <Icon size={size} />
+  return (
+    <img
+      alt=""
+      height={size}
+      onError={() => setNativeIconFailed(true)}
+      src={`https://cdn.simpleicons.org/${logo}`}
+      width={size}
+    />
+  )
 }
 
 const componentTypeLabels = {
@@ -168,13 +190,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [installations, setInstallations] = useState<IntegrationInstallation[]>([])
   const [installationsError, setInstallationsError] = useState('')
   const [providerConfigs, setProviderConfigs] = useState<IntegrationProviderConfigOverview[]>([])
+  const [setupStatuses, setSetupStatuses] = useState<IntegrationSetupStatusItem[]>([])
   const [connections, setConnections] = useState<IntegrationConnection[]>([])
   const [actionBindings, setActionBindings] = useState<IntegrationActionBinding[]>([])
   const [providerConfigsError, setProviderConfigsError] = useState('')
   const [loadingCatalog, setLoadingCatalog] = useState(true)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
-  const [source, setSource] = useState<IntegrationCatalogSource | ''>('')
   const [selectedPlugin, setSelectedPlugin] = useState<IntegrationCatalogItem | null>(null)
   const [catalogReload, setCatalogReload] = useState(0)
   const [changingInstallationId, setChangingInstallationId] = useState('')
@@ -207,18 +229,19 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       listIntegrationCatalog({
         query,
         category,
-        source: source || undefined,
       }),
       listIntegrationInstallations(),
       listIntegrationProviderConfigs(),
+      listIntegrationSetupStatus(),
       listIntegrationConnections(),
       listIntegrationActionBindings(),
     ])
-      .then(([catalogResponse, installationResponse, providerConfigResponse, connectionResponse, bindingResponse]) => {
+      .then(([catalogResponse, installationResponse, providerConfigResponse, setupStatusResponse, connectionResponse, bindingResponse]) => {
         if (active) {
           setCatalog(catalogResponse)
           setInstallations(installationResponse)
           setProviderConfigs(providerConfigResponse)
+          setSetupStatuses(setupStatusResponse.items)
           setConnections(connectionResponse)
           setActionBindings(bindingResponse)
         }
@@ -236,7 +259,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       })
 
     return () => { active = false }
-  }, [category, catalogReload, query, source, workspaceId])
+  }, [category, catalogReload, query, workspaceId])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -250,15 +273,9 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     window.history.replaceState({}, '', window.location.pathname)
   }, [])
 
-  function openMarketplace() {
-    setPrimaryTab('plugins')
-    setPluginView('marketplace')
-  }
-
   const installationByPlugin = new Map(installations.map((installation) => [installation.pluginId, installation]))
+  const setupStatusByPlugin = new Map(setupStatuses.map((item) => [item.pluginId, item]))
   const providerConfigByProvider = new Map(providerConfigs.map((config) => [config.provider, config]))
-  const gmailConnections = connections.filter((connection) => connection.provider === 'gmail' && connection.status === 'active')
-  const authorizationInstallations = installations.filter((installation) => ['gmail', 'feishu', 'dingtalk'].includes(installation.pluginId))
   const bindingByConnectionAction = new Map(
     actionBindings.map((binding) => [`${binding.connectionId}:${binding.actionId}`, binding]),
   )
@@ -266,8 +283,9 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     const plugin = catalog?.items.find((item) => item.id === installation.pluginId)
     if (!plugin) return false
     const provider = ['gmail', 'feishu', 'dingtalk'].includes(plugin.id) ? plugin.id as IntegrationProvider : null
-    const configured = provider ? providerConfigByProvider.get(provider)?.configured === true : true
-    const connected = provider ? connections.some((connection) => connection.provider === provider && connection.status === 'active') : false
+    const setup = setupStatusByPlugin.get(plugin.id)
+    const configured = provider ? (setup?.configured ?? providerConfigByProvider.get(provider)?.configured === true) : true
+    const connected = provider ? (setup?.activeConnectionCount ? setup.activeConnectionCount > 0 : connections.some((connection) => connection.provider === provider && connection.status === 'active')) : false
     const matchesFilter = mineFilter === 'all'
       || (mineFilter === 'disabled' && !installation.enabled)
       || (mineFilter === 'connected' && connected)
@@ -275,6 +293,15 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     const searchable = `${plugin.name} ${plugin.publisher} ${plugin.category}`.toLowerCase()
     return matchesFilter && (!mineQuery.trim() || searchable.includes(mineQuery.trim().toLowerCase()))
   })
+
+  async function refreshSetupStatus() {
+    try {
+      const response = await listIntegrationSetupStatus()
+      setSetupStatuses(response.items)
+    } catch {
+      // The local installation/connection responses remain usable if the summary refresh fails.
+    }
+  }
 
   async function handleInstall(plugin: IntegrationCatalogItem) {
     if (changingInstallationId) return
@@ -289,6 +316,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       })
       setSelectedPlugin(null)
       setPluginView('mine')
+      await refreshSetupStatus()
     } catch (error) {
       setInstallationsError(error instanceof Error ? error.message : '安装插件失败')
     } finally {
@@ -303,6 +331,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     try {
       const updated = await updateIntegrationInstallation(installation.id, enabled)
       setInstallations((current) => current.map((item) => item.id === updated.id ? updated : item))
+      await refreshSetupStatus()
     } catch (error) {
       setInstallationsError(error instanceof Error ? error.message : '更新插件状态失败')
     } finally {
@@ -318,6 +347,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       await uninstallIntegration(installation.id)
       setInstallations((current) => current.filter((item) => item.id !== installation.id))
       setSelectedPlugin(null)
+      await refreshSetupStatus()
     } catch (error) {
       setInstallationsError(error instanceof Error ? error.message : '卸载插件失败')
     } finally {
@@ -361,6 +391,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       setProviderConfigs((current) => current.map((item) => item.provider === saved.provider ? saved : item))
       setConfiguringProvider(null)
       setProviderForm({ clientId: '', clientSecret: '', authorizationMode: 'workspace_app' })
+      await refreshSetupStatus()
     } catch (error) {
       setProviderConfigsError(error instanceof Error ? error.message : '保存应用配置失败')
     } finally {
@@ -408,6 +439,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     if (connectingProvider) return
     setConnectingProvider(provider)
     setProviderConfigsError('')
+    setExpandedConnectionProvider(provider)
     try {
       const connection = await connectWorkspaceIntegration(provider)
       setConnections((current) => {
@@ -416,6 +448,27 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
           ? [connection, ...current]
           : current.map((item) => item.id === connection.id ? connection : item)
       })
+      await refreshSetupStatus()
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connection.id]: `${providerNames[provider]} 连接成功，正在进行只读租户验收`,
+      }))
+      setAcceptanceConnectionId(connection.id)
+      try {
+        const report = await runIntegrationAcceptance(connection.id)
+        setAcceptanceByConnectionId((current) => ({ ...current, [connection.id]: report }))
+        setConnectionFeedback((current) => ({
+          ...current,
+          [connection.id]: report.status === 'passed' ? '连接成功，真实租户验收通过' : '连接成功，但租户验收发现权限问题',
+        }))
+      } catch (error) {
+        setConnectionFeedback((current) => ({
+          ...current,
+          [connection.id]: error instanceof Error ? `连接成功，租户验收失败：${error.message}` : '连接成功，但租户验收失败',
+        }))
+      } finally {
+        setAcceptanceConnectionId('')
+      }
     } catch (error) {
       setProviderConfigsError(error instanceof Error ? error.message : `无法连接${providerNames[provider]}`)
     } finally {
@@ -431,6 +484,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     try {
       const refreshed = await refreshIntegrationConnection(connection.id)
       setConnections((current) => current.map((item) => item.id === refreshed.id ? refreshed : item))
+      await refreshSetupStatus()
       setConnectionFeedback((current) => ({
         ...current,
         [connection.id]: refreshed.status === 'active' ? '验证成功' : '验证完成，需要重新连接',
@@ -467,6 +521,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     try {
       await disconnectIntegrationConnection(connection.id)
       setConnections((current) => current.filter((item) => item.id !== connection.id))
+      await refreshSetupStatus()
     } catch (error) {
       setProviderConfigsError(error instanceof Error ? error.message : '集成连接断开失败')
     } finally {
@@ -560,68 +615,67 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   return (
     <div className="integrationsRoutePage">
       <div className="integrationsShell">
-        <nav className="integrationsBreadcrumb" aria-label="面包屑导航">
-          <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
-          <span>/</span>
-          <span className="current">集成中心</span>
-        </nav>
+        <div className="integrationsTopbar">
+          <nav className="integrationsBreadcrumb" aria-label="面包屑导航">
+            <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
+            <span>/</span>
+            <span className="current">集成中心</span>
+          </nav>
 
-        <header className="marketplaceHeader">
-          <div className="marketplacePrimaryTabs" role="tablist" aria-label="集成中心分类">
-            <button aria-selected={primaryTab === 'plugins'} className={primaryTab === 'plugins' ? 'active' : ''} onClick={() => setPrimaryTab('plugins')} role="tab" type="button">
-              插件
-            </button>
-            <button aria-selected={primaryTab === 'skills'} className={primaryTab === 'skills' ? 'active' : ''} onClick={() => setPrimaryTab('skills')} role="tab" type="button">
-              技能
-            </button>
-            <button aria-selected={primaryTab === 'custom'} className={primaryTab === 'custom' ? 'active' : ''} onClick={() => setPrimaryTab('custom')} role="tab" type="button">
-              自定义集成
-            </button>
-          </div>
-          <div className="marketplaceHeaderActions">
-            {primaryTab === 'plugins' ? (
-              <label className="marketplaceSearch">
-                <Search size={19} />
-                <input aria-label="搜索插件" onChange={(event) => setQuery(event.target.value)} placeholder="搜索插件" value={query} />
-              </label>
-            ) : null}
-            {primaryTab === 'plugins' ? (
-              <button className="marketplaceAddButton" onClick={openMarketplace} type="button">
-                <Plus size={19} /> 添加插件
+          <header className="marketplaceHeader">
+            <div className="marketplacePrimaryTabs" role="tablist" aria-label="集成中心分类">
+              <button aria-selected={primaryTab === 'plugins'} className={primaryTab === 'plugins' ? 'active' : ''} onClick={() => setPrimaryTab('plugins')} role="tab" type="button">
+                插件
               </button>
-            ) : null}
-          </div>
-        </header>
+              <button aria-selected={primaryTab === 'skills'} className={primaryTab === 'skills' ? 'active' : ''} onClick={() => setPrimaryTab('skills')} role="tab" type="button">
+                技能
+              </button>
+              <button aria-selected={primaryTab === 'custom'} className={primaryTab === 'custom' ? 'active' : ''} onClick={() => setPrimaryTab('custom')} role="tab" type="button">
+                自定义集成
+              </button>
+            </div>
+            <div className="marketplaceHeaderContext">
+              <PackageOpen size={17} />
+              <span>{primaryTab === 'plugins' ? '发现并管理工作区插件' : primaryTab === 'skills' ? '管理 Agent 技能' : '连接内部服务与工具'}</span>
+            </div>
+          </header>
+        </div>
 
         {primaryTab === 'plugins' ? (
           <section className="marketplaceSection">
             <div className="marketplaceSubnav">
               <div className="marketplaceViewTabs" role="tablist" aria-label="插件视图">
-                <button aria-selected={pluginView === 'marketplace'} className={pluginView === 'marketplace' ? 'active' : ''} onClick={() => setPluginView('marketplace')} role="tab" type="button">市场</button>
-                <button aria-selected={pluginView === 'mine'} className={pluginView === 'mine' ? 'active' : ''} onClick={() => { setQuery(''); setCategory(''); setSource(''); setPluginView('mine') }} role="tab" type="button">我的</button>
+                <button aria-selected={pluginView === 'marketplace'} className={pluginView === 'marketplace' ? 'active' : ''} onClick={() => setPluginView('marketplace')} role="tab" type="button"><ShoppingBag size={16} />市场</button>
+                <button aria-selected={pluginView === 'mine'} className={pluginView === 'mine' ? 'active' : ''} onClick={() => { setQuery(''); setCategory(''); setPluginView('mine') }} role="tab" type="button"><PackageOpen size={16} />我的</button>
               </div>
-              {pluginView === 'marketplace' ? (
-                <div className="marketplaceFilters">
-                  <label>
-                    <span className="srOnly">分类</span>
+              <div className="marketplaceSideNavMeta">
+                <span>插件中心</span>
+                <small>{pluginView === 'marketplace' ? '浏览、安装和查看详情' : '管理已安装插件和连接'}</small>
+              </div>
+              <label className="marketplaceSideSearch">
+                <Search size={16} />
+                <input
+                  aria-label={pluginView === 'marketplace' ? '搜索插件' : '搜索我的插件'}
+                  onChange={(event) => pluginView === 'marketplace' ? setQuery(event.target.value) : setMineQuery(event.target.value)}
+                  placeholder={pluginView === 'marketplace' ? '搜索插件' : '搜索我的插件'}
+                  value={pluginView === 'marketplace' ? query : mineQuery}
+                />
+              </label>
+              <div className="marketplaceFilters">
+                <label>
+                  <span>插件分类</span>
+                  <div className="marketplaceCategorySelect">
                     <select aria-label="按分类筛选" onChange={(event) => setCategory(event.target.value)} value={category}>
                       <option value="">全部分类</option>
                       {catalog?.categories.map((item) => <option key={item} value={item}>{item}</option>)}
                     </select>
-                    <ChevronDown aria-hidden size={14} />
-                  </label>
-                  <label>
-                    <span className="srOnly">来源</span>
-                    <select aria-label="按来源筛选" onChange={(event) => setSource(event.target.value as IntegrationCatalogSource | '')} value={source}>
-                      <option value="">全部来源</option>
-                      {catalog?.sources.map((item) => <option key={item} value={item}>{sourceLabels[item]}</option>)}
-                    </select>
-                    <ChevronDown aria-hidden size={14} />
-                  </label>
-                </div>
-              ) : null}
+                    <ChevronDown aria-hidden size={15} />
+                  </div>
+                </label>
+              </div>
             </div>
 
+            <div className="marketplaceMain">
             {pluginView === 'marketplace' ? (
               <>
                 <div className="marketplaceTitleRow">
@@ -643,25 +697,23 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                 {!loadingCatalog && !catalogError && catalog?.items.length ? (
                   <div className="marketplaceGrid">
                     {catalog.items.map((plugin) => {
-                      const Icon = iconByKey[plugin.iconKey] || BriefcaseBusiness
                       const installation = installationByPlugin.get(plugin.id as IntegrationInstallation['pluginId'])
                       return (
                         <article className="marketplaceCard" key={plugin.id} onClick={() => setSelectedPlugin(plugin)} onKeyDown={(event) => openPluginFromKeyboard(event, plugin)} role="button" tabIndex={0}>
                           <div className="marketplaceCardTop">
-                            <span className={`marketplacePluginIcon icon-${plugin.id}`}><Icon size={26} /></span>
+                             <span className={`marketplacePluginIcon icon-${plugin.id}`}><IntegrationBrandIcon iconKey={plugin.iconKey} pluginId={plugin.id} size={36} /></span>
                             <div className="marketplaceCardTitle">
                               <h2>{plugin.name}</h2>
-                              <p>{sourceLabels[plugin.source]} · {plugin.publisher}</p>
+                              <span>{plugin.publisher}</span>
                             </div>
-                            <button aria-label={installation ? `查看 ${plugin.name} 已安装状态` : `查看 ${plugin.name} 详情`} className={`marketplaceCardAction ${installation ? 'installed' : ''}`} onClick={(event) => { event.stopPropagation(); setSelectedPlugin(plugin) }} title={installation ? '已安装' : '查看详情'} type="button">
-                              {installation ? <ShieldCheck size={19} /> : <Ellipsis size={20} />}
-                            </button>
                           </div>
                           <p className="marketplaceCardDescription">{plugin.description}</p>
-                          <div className="marketplaceCardMeta">
+                          <div className="marketplaceCardFooter">
+                            <div className="marketplaceCardMeta">
                             <span>{plugin.category}</span>
                             <span>{plugin.actionCount} 个动作</span>
-                            <span className={`marketplaceStatus ${installation?.status || (plugin.availability === 'available' ? 'available' : 'planned')}`}>
+                            </div>
+                            <span className={`marketplaceStatus marketplaceCardState ${installation?.status || (plugin.availability === 'available' ? 'available' : 'planned')}`}>
                               {installation ? (installation.status === 'disabled' ? <Clock3 size={13} /> : <ShieldCheck size={13} />) : plugin.availability === 'available' ? <Plus size={13} /> : <Clock3 size={13} />}
                               {installation ? installationStatusLabels[installation.status] : availabilityLabels[plugin.availability]}
                             </span>
@@ -687,7 +739,6 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                   </div>
                 </div>
                 <div className="marketplaceMineToolbar">
-                  <label className="marketplaceMineSearch"><Search size={16} /><input aria-label="搜索我的插件" onChange={(event) => setMineQuery(event.target.value)} placeholder="搜索已安装插件" value={mineQuery} /></label>
                   <div className="marketplaceMineFilters" role="tablist" aria-label="我的插件筛选">
                     <button aria-selected={mineFilter === 'all'} className={mineFilter === 'all' ? 'active' : ''} onClick={() => setMineFilter('all')} role="tab" type="button">全部</button>
                     <button aria-selected={mineFilter === 'needs_config'} className={mineFilter === 'needs_config' ? 'active' : ''} onClick={() => setMineFilter('needs_config')} role="tab" type="button"><SlidersHorizontal size={14} />待配置</button>
@@ -711,21 +762,24 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                     {filteredMineInstallations.map((installation) => {
                       const plugin = catalog?.items.find((item) => item.id === installation.pluginId)
                       if (!plugin) return null
-                      const Icon = iconByKey[plugin.iconKey] || BriefcaseBusiness
                       const pending = changingInstallationId === installation.id
                       const provider = ['gmail', 'feishu', 'dingtalk'].includes(plugin.id) ? plugin.id as IntegrationProvider : null
                       const config = provider ? providerConfigByProvider.get(provider) : null
-                      const activeConnectionCount = provider ? connections.filter((connection) => connection.provider === provider && connection.status === 'active').length : 0
+                      const setup = setupStatusByPlugin.get(plugin.id)
+                      const providerConnections = provider ? connections.filter((connection) => connection.provider === provider) : []
+                      const activeConnectionCount = setup?.activeConnectionCount ?? providerConnections.filter((connection) => connection.status === 'active').length
+                      const reauthConnectionCount = setup?.reauthConnectionCount ?? providerConnections.filter((connection) => connection.status === 'reauth_required').length
+                      const configured = setup?.configured ?? config?.configured ?? false
                       return (
                         <article className="marketplaceInstallation" key={installation.id}>
-                          <span className={`marketplacePluginIcon icon-${plugin.id}`}><Icon size={24} /></span>
+                           <span className={`marketplacePluginIcon icon-${plugin.id}`}><IntegrationBrandIcon iconKey={plugin.iconKey} pluginId={plugin.id} size={32} /></span>
                           <div className="marketplaceInstallationCopy">
                             <h2>{plugin.name}</h2>
                             {provider ? (
                               <div className="marketplaceSetupChecklist" aria-label={`${plugin.name} 配置进度`}>
                                 <span className="done">✓ 安装</span>
-                                <span className={config?.configured ? 'done' : 'pending'}>{config?.configured ? '✓ 应用已配置' : '2 应用待配置'}</span>
-                                <span className={activeConnectionCount ? 'done' : 'pending'}>{activeConnectionCount ? `✓ 已连接 ${activeConnectionCount}` : '3 账号待连接'}</span>
+                                <span className={configured ? 'done' : 'pending'}>{configured ? '✓ 应用已配置' : '应用待配置'}</span>
+                                <span className={activeConnectionCount ? 'done' : 'pending'}>{activeConnectionCount ? `✓ 已连接 ${activeConnectionCount}` : reauthConnectionCount ? `${reauthConnectionCount} 个连接需重连` : '账号待连接'}</span>
                               </div>
                             ) : <span className="marketplaceSetupHint">插件已安装；详情页查看配置方式</span>}
                             <p>{installation.enabled ? `v${installation.version} · 官方插件已安装` : `v${installation.version} · 插件已停用`}</p>
@@ -736,7 +790,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                 {installation.enabled ? '停用' : '启用'}
                               </button>
                               <button className="ghostButton primaryAction" disabled={pending} onClick={() => provider ? openPluginSetup(plugin) : setSelectedPlugin(plugin)} type="button">
-                                管理授权
+                                {configured ? '管理连接' : '配置应用'}
                               </button>
                               <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
                             </div>
@@ -745,14 +799,14 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                 <div className="marketplaceInstallationConnectionSummary">
                                   <div>
                                     <strong>应用连接</strong>
-                                    <span>{config?.configured ? (activeConnectionCount ? `已连接 ${activeConnectionCount} 个账号` : '应用已配置，等待建立连接') : '先完成应用配置，再建立账号连接'}</span>
+                                    <span>{configured ? (activeConnectionCount ? `已连接 ${activeConnectionCount} 个账号` : reauthConnectionCount ? `${reauthConnectionCount} 个连接需要重新验证` : '应用已配置，等待建立连接') : '先完成应用配置，再建立账号连接'}</span>
                                   </div>
                                   <div className="marketplaceInstallationConnectionActions">
-                                    {provider === 'gmail' && config?.configured ? (
+                                    {provider === 'gmail' && configured ? (
                                       <button className="ghostButton" disabled={startingGmailAuthorization} onClick={handleGmailAuthorization} type="button">{startingGmailAuthorization ? '正在授权' : activeConnectionCount ? '添加账号' : '连接 Gmail'}</button>
                                     ) : null}
-                                    {provider !== 'gmail' && config?.configured && !activeConnectionCount ? (
-                                      <button className="ghostButton" disabled={Boolean(connectingProvider)} onClick={() => void handleWorkspaceConnection(provider)} type="button">{connectingProvider === provider ? '正在连接' : '连接工作区'}</button>
+                                    {provider !== 'gmail' && configured && !activeConnectionCount ? (
+                                      <button className="ghostButton" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(provider)} type="button">{connectingProvider === provider ? '连接并验收中' : '连接并验收'}</button>
                                     ) : null}
                                     <button aria-expanded={expandedConnectionProvider === provider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === provider ? null : provider)} type="button">
                                       {activeConnectionCount ? `${activeConnectionCount} 个连接` : '连接管理'} <ChevronDown className={expandedConnectionProvider === provider ? 'rotated' : ''} size={16} />
@@ -769,6 +823,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                 )}
               </div>
             )}
+            </div>
           </section>
         ) : null}
 
@@ -798,137 +853,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
         ) : null}
 
         {primaryTab === 'plugins' && pluginView === 'mine' ? (
-          <section className="marketplaceAuthorization marketplaceMergedAuthorization">
-            <div className="marketplaceAuthorizationHeader">
-              <div>
-                <span className="marketplaceAuthorizationIcon"><KeyRound size={22} /></span>
-                <h1>应用连接与权限</h1>
-                <p>在已安装插件下配置账号、建立连接、执行租户验收，并按连接管理 Agent 可用动作。</p>
-              </div>
-              <span><ShieldCheck size={15} /> Secret 仅在服务端加密保存</span>
-            </div>
-            {providerConfigsError ? <div className="marketplaceInlineError" role="alert">{providerConfigsError}</div> : null}
-            {oauthFeedback ? <div className="marketplaceOauthFeedback" role="status">{oauthFeedback}</div> : null}
-            {authorizationInstallations.length === 0 ? (
-              <div className="marketplaceAuthorizationEmpty">
-                <PackageOpen size={26} />
-                <h1>暂无待配置应用</h1>
-                <p>先在插件市场安装 Gmail、飞书或钉钉，再配置对应的厂商应用。</p>
-                <button className="marketplaceTextButton" onClick={openMarketplace} type="button">浏览插件市场</button>
-              </div>
-            ) : (
-              <div className="marketplaceAuthorizationList">
-                {authorizationInstallations.map((installation) => {
-                  const plugin = catalog?.items.find((item) => item.id === installation.pluginId)
-                  if (!plugin) return null
-                  const provider = installation.pluginId as IntegrationProvider
-                  const config = providerConfigByProvider.get(provider)
-                  const isGmail = provider === 'gmail'
-                  const providerConnections = connections.filter((connection) => connection.provider === provider)
-                  const connectedCount = providerConnections.filter((connection) => connection.status === 'active').length
-                  const Icon = iconByKey[plugin.iconKey] || BriefcaseBusiness
-                  return (
-                     <article className={`marketplaceAuthorizationItem ${expandedConnectionProvider === provider ? 'expanded' : ''}`} key={provider}>
-                      <span className={`marketplacePluginIcon icon-${plugin.id}`}><Icon size={24} /></span>
-                      <div>
-                        <h2>{plugin.name}</h2>
-                        <p>{config?.configured ? (connectedCount ? `已连接 ${connectedCount} 个${isGmail ? '个人账号' : '工作区应用'}` : '应用已配置，等待建立连接') : '需要由工作区管理员配置厂商应用'}</p>
-                      </div>
-                      <span className={`marketplaceStatus ${config?.configured ? 'configuration_required' : 'disabled'}`}>
-                        {connectedCount ? '已连接' : config?.configured ? '等待连接' : '未配置'}
-                      </span>
-                      {isGmail && config?.configured ? <button className="ghostButton" disabled={startingGmailAuthorization} onClick={handleGmailAuthorization} type="button">{startingGmailAuthorization ? '正在跳转' : gmailConnections.length ? '添加账号' : '连接 Gmail'}</button> : null}
-                      {!isGmail && config?.configured && !connectedCount ? (
-                        <button className="ghostButton" disabled={Boolean(connectingProvider)} onClick={() => void handleWorkspaceConnection(provider as Exclude<IntegrationProvider, 'gmail'>)} type="button">
-                          {connectingProvider === provider ? '正在验证' : '连接工作区'}
-                        </button>
-                      ) : null}
-                      <button className="ghostButton" onClick={() => openProviderConfig(provider)} type="button">配置应用</button>
-                    <button aria-expanded={expandedConnectionProvider === provider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === provider ? null : provider)} type="button">
-                      {connectedCount ? `${connectedCount} 个连接` : '连接管理'} <ChevronDown className={expandedConnectionProvider === provider ? 'rotated' : ''} size={16} />
-                    </button>
-                    {renderProviderConnections(provider)}
-                    </article>
-                  )
-                })}
-              </div>
-            )}
-            {connections.length ? (
-              <details className="marketplaceConnectionDisclosure">
-                <summary className="marketplaceConnectionDisclosureSummary">
-                  <span className="marketplaceConnectionDisclosureTitle">
-                    <span className="marketplaceAuthorizationIcon"><KeyRound size={18} /></span>
-                    <span>
-                      <strong>应用连接</strong>
-                      <small>连接详情与动作权限已收起，按需展开管理</small>
-                    </span>
-                  </span>
-                  <span className="marketplaceConnectionDisclosureProviders">
-                    {authorizationInstallations.map((installation) => {
-                      const plugin = catalog?.items.find((item) => item.id === installation.pluginId)
-                      if (!plugin) return null
-                      const provider = installation.pluginId as IntegrationProvider
-                      const providerConnections = connections.filter((connection) => connection.provider === provider)
-                      if (!providerConnections.length) return null
-                      return (
-                        <span className="marketplaceConnectionProviderSummary" key={provider}>
-                          <strong>{provider === 'gmail' ? 'Gmail 账号' : `${plugin.name}企业应用`}</strong>
-                          <small>{providerNames[provider]} · {provider === 'gmail' ? '个人连接' : '工作区共享连接'}</small>
-                        </span>
-                      )
-                    })}
-                  </span>
-                  <ChevronDown className="marketplaceConnectionDisclosureChevron" size={18} />
-                </summary>
-                <div className="marketplaceConnectionList">
-                {connections.map((connection) => {
-                  const pending = changingConnectionId === connection.id
-                  const acceptancePending = acceptanceConnectionId === connection.id
-                  const acceptance = acceptanceByConnectionId[connection.id]
-                  const reauthRequired = connection.status === 'reauth_required'
-                  return (
-                    <div className="marketplaceConnectionRow" key={connection.id}>
-                      <div className="marketplaceConnectionIdentity">
-                        <strong>{connection.displayName}</strong>
-                        <span>{reauthRequired ? '需要重新验证' : `${providerNames[connection.provider]} · ${connection.authMode === 'user_oauth' ? '个人连接' : '工作区共享连接'}`}</span>
-                        {connectionFeedback[connection.id] ? <span className="marketplaceConnectionFeedback" role="status">{connectionFeedback[connection.id]}</span> : null}
-                      </div>
-                      <span className={`marketplaceStatus ${reauthRequired ? 'disabled' : 'configuration_required'}`}>{reauthRequired ? '需重连' : '已连接'}</span>
-                      <div className="marketplaceConnectionActions" aria-label={`${connection.displayName} 可用动作`}>
-                        {actionsByProvider[connection.provider].map((action) => {
-                          const binding = bindingByConnectionAction.get(`${connection.id}:${action.id}`)
-                          return (
-                            <label className="marketplaceActionToggle" key={action.id}>
-                              <input
-                                aria-label={`${action.label} ${connection.displayName}`}
-                                checked={Boolean(binding?.enabled)}
-                                disabled={pending || reauthRequired}
-                                onChange={() => void handleActionBinding(connection, action.id)}
-                                type="checkbox"
-                              />
-                              <span>{action.label}{action.approval ? <small>每次审批</small> : null}</span>
-                            </label>
-                          )
-                        })}
-                      </div>
-                      <div className="marketplaceConnectionCommands">
-                        <button className="ghostButton" disabled={pending || acceptancePending || reauthRequired} onClick={() => void handleConnectionAcceptance(connection)} type="button"><ClipboardCheck size={15} />{acceptancePending ? '验收中' : '租户验收'}</button>
-                        {connection.provider === 'gmail' ? <button className="ghostButton" disabled={pending || reauthRequired} onClick={() => void loadMailbox(connection.id)} type="button">查看邮件</button> : null}
-                        <button className="ghostButton" disabled={pending} onClick={() => void handleConnectionRefresh(connection)} type="button">{pending ? '验证中…' : '验证'}</button>
-                        <button className="ghostButton danger" disabled={pending} onClick={() => void handleConnectionDisconnect(connection)} type="button">断开</button>
-                      </div>
-                      {acceptance ? (
-                        <section className={`marketplaceAcceptanceReport ${acceptance.status}`} aria-label={`${connection.displayName} 租户验收报告`}>
-                          <header><strong>真实租户验收 · {acceptance.status === 'passed' ? '通过' : '未通过'}</strong><time>{new Date(acceptance.checkedAt).toLocaleString()}</time></header>
-                          <div>{acceptance.checks.map((check) => <span className={`marketplaceAcceptanceCheck ${check.status}`} key={check.id}><b>{check.status === 'passed' ? '通过' : check.status === 'failed' ? '失败' : '跳过'}</b>{check.label}：{check.message}</span>)}</div>
-                        </section>
-                      ) : null}
-                    </div>
-                  )
-                })}
-                </div>
-              </details>
-            ) : null}
+          <>
             {mailboxConnectionId ? (
               <section className="marketplaceMailbox" aria-label="Gmail 邮件预览">
                 <form className="marketplaceMailboxHeader" onSubmit={handleMailboxSearch}>
@@ -967,7 +892,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                 ) : null}
               </section>
             ) : null}
-          </section>
+          </>
         ) : null}
 
         {configuringProvider ? (
@@ -1012,44 +937,27 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
 
         {selectedPlugin ? (
           <div className="marketplaceDetailBackdrop" onMouseDown={() => setSelectedPlugin(null)} role="presentation">
-            <aside aria-label={`${selectedPlugin.name} 插件详情`} className="marketplaceDetail" onMouseDown={(event) => event.stopPropagation()}>
-              <header>
+              <aside aria-label={`${selectedPlugin.name} 插件详情`} className="marketplaceDetail" onMouseDown={(event) => event.stopPropagation()}>
+              <header className="marketplaceDetailHeader">
                 <div className="marketplaceDetailTitle">
-                  <span className={`marketplacePluginIcon icon-${selectedPlugin.id}`}>
-                    {(() => {
-                      const Icon = iconByKey[selectedPlugin.iconKey] || BriefcaseBusiness
-                      return <Icon size={25} />
-                    })()}
-                  </span>
-                  <div><h2>{selectedPlugin.name}</h2><p>{sourceLabels[selectedPlugin.source]} · {selectedPlugin.publisher}</p></div>
+                  <span className={`marketplacePluginIcon icon-${selectedPlugin.id}`}><IntegrationBrandIcon iconKey={selectedPlugin.iconKey} pluginId={selectedPlugin.id} size={46} /></span>
+                  <div><p className="marketplaceDetailEyebrow">{selectedPlugin.category}</p><h2>{selectedPlugin.name}</h2><p>{selectedPlugin.publisher}</p></div>
                 </div>
                 <button aria-label="关闭详情" className="marketplaceCardAction" onClick={() => setSelectedPlugin(null)} title="关闭" type="button"><X size={20} /></button>
               </header>
               <p className="marketplaceDetailDescription">{selectedPlugin.description}</p>
-              {selectedPlugin.tags.length ? <div className="marketplaceDetailTags">{selectedPlugin.tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null}
-              <dl className="marketplaceDetailListChinese">
-                <div><dt>类型</dt><dd>{selectedPlugin.componentTypes.map((item) => componentTypeLabels[item]).join('、')}</dd></div>
-                <div><dt>动作</dt><dd>{selectedPlugin.actionCount} 个预定义动作</dd></div>
-                <div><dt>风险</dt><dd>{riskLabels[selectedPlugin.riskLevel]}</dd></div>
-                <div><dt>状态</dt><dd>{availabilityLabels[selectedPlugin.availability]}</dd></div>
-              </dl>
-              <div className="marketplaceDetailVersionChinese">v{selectedPlugin.version} · {selectedPlugin.installCount.toLocaleString()} 次安装</div>
-              {selectedPlugin.features.length ? <section className="marketplaceDetailSectionChinese"><h3>功能</h3><ul>{selectedPlugin.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></section> : null}
-              {selectedPlugin.requirements.length ? <section className="marketplaceDetailSectionChinese"><h3>配置要求</h3><ul>{selectedPlugin.requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul></section> : null}
-              {selectedPlugin.setupSteps.length ? <section className="marketplaceDetailSectionChinese"><h3>安装步骤</h3><ol>{selectedPlugin.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol></section> : null}
-              <dl className="marketplaceDetailList">
-                <div><dt>类型</dt><dd>{selectedPlugin.componentTypes.map((item) => componentTypeLabels[item]).join('、')}</dd></div>
-                <div><dt>动作</dt><dd>{selectedPlugin.actionCount} 个预定义动作</dd></div>
-                <div><dt>风险</dt><dd>{riskLabels[selectedPlugin.riskLevel]}</dd></div>
-                <div><dt>状态</dt><dd>{availabilityLabels[selectedPlugin.availability]}</dd></div>
-              </dl>
-              <div className="marketplaceDetailVersion">v{selectedPlugin.version} · {selectedPlugin.installCount.toLocaleString()} installs</div>
-              {selectedPlugin.features.length ? <section className="marketplaceDetailSection"><h3>功能</h3><ul>{selectedPlugin.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></section> : null}
-              {selectedPlugin.requirements.length ? <section className="marketplaceDetailSection"><h3>配置要求</h3><ul>{selectedPlugin.requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul></section> : null}
-              {selectedPlugin.setupSteps.length ? <section className="marketplaceDetailSection"><h3>安装步骤</h3><ol>{selectedPlugin.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol></section> : null}
+              <div className="marketplaceDetailTags">{selectedPlugin.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
+              <div className="marketplaceDetailStats">
+                <div><strong>v{selectedPlugin.version}</strong><span>当前版本</span></div>
+                <div><strong>{selectedPlugin.actionCount}</strong><span>可用动作</span></div>
+                <div><strong>{riskLabels[selectedPlugin.riskLevel]}</strong><span>安全策略</span></div>
+              </div>
+              {selectedPlugin.features.length ? <section className="marketplaceDetailSectionChinese"><h3>你可以用它</h3><ul>{selectedPlugin.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></section> : null}
+              {selectedPlugin.requirements.length ? <section className="marketplaceDetailSectionChinese"><h3>配置前准备</h3><ul>{selectedPlugin.requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul></section> : null}
+              {selectedPlugin.setupSteps.length ? <section className="marketplaceDetailSectionChinese"><h3>安装与配置</h3><ol>{selectedPlugin.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol></section> : null}
               {installationByPlugin.get(selectedPlugin.id as IntegrationInstallation['pluginId']) ? (
                 <div className="marketplaceDetailActions">
-                  <div className="marketplaceDetailNotice"><ShieldCheck size={16} /> 已安装。完成应用配置和连接后，可按连接显式启用动作。</div>
+                   <div className="marketplaceDetailNotice"><ShieldCheck size={16} /> 已安装。完成应用配置和连接后，可按连接显式启用动作。</div>
                   <button className="ghostButton danger" disabled={changingInstallationId === installationByPlugin.get(selectedPlugin.id as IntegrationInstallation['pluginId'])?.id} onClick={() => handleUninstall(installationByPlugin.get(selectedPlugin.id as IntegrationInstallation['pluginId'])!)} type="button">卸载插件</button>
                 </div>
               ) : (

@@ -1949,3 +1949,1152 @@
     margin-left: auto;
   }
 }
+
+/* Unified marketplace presentation: brand-first cards, a focused detail rail,
+   and the same visual language for the installed-plugin workspace. */
+.marketplacePluginIcon {
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid #eaecf0;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+
+.marketplacePluginIcon img {
+  display: block;
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+}
+
+.marketplaceCard {
+  min-height: 196px;
+  background: #fff;
+  border-color: #e4e7ec;
+}
+
+.marketplaceCardTop {
+  align-items: flex-start;
+}
+
+.marketplaceCardTitle {
+  padding-top: 2px;
+}
+
+.marketplaceCardDescription {
+  min-height: 44px;
+  color: #667085;
+}
+
+.marketplaceCardMeta {
+  padding-top: 12px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.marketplaceMine {
+  padding: 28px;
+  border-color: #e4e7ec;
+  background: #fff;
+}
+
+.marketplaceInstallation {
+  padding: 18px;
+  border-color: #e4e7ec;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+}
+
+.marketplaceInstallation:hover {
+  border-color: #b8c1cc;
+  box-shadow: 0 6px 16px rgba(16, 24, 40, 0.06);
+}
+
+.marketplaceInstallationCopy h2 {
+  font-size: 16px;
+}
+
+.marketplaceDetailBackdrop {
+  backdrop-filter: blur(3px);
+  background: rgba(16, 24, 40, 0.42);
+}
+
+.marketplaceDetail {
+  width: min(560px, 100vw);
+  gap: 20px;
+  padding: 28px 30px 32px;
+  border-left: 1px solid #eaecf0;
+}
+
+.marketplaceDetailHeader {
+  position: sticky;
+  z-index: 1;
+  top: -28px;
+  margin: -28px -30px 0;
+  padding: 28px 30px 20px;
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #f0f2f5;
+  backdrop-filter: blur(10px);
+}
+
+.marketplaceDetailTitle {
+  align-items: flex-start;
+}
+
+.marketplaceDetailTitle .marketplacePluginIcon {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+}
+
+.marketplaceDetailTitle h2 {
+  margin: 2px 0 4px;
+  font-size: 25px;
+  letter-spacing: 0;
+}
+
+.marketplaceDetailTitle p {
+  font-size: 13px;
+}
+
+.marketplaceDetailEyebrow {
+  color: #175cd3 !important;
+  font-size: 12px !important;
+  font-weight: 650;
+}
+
+.marketplaceDetailDescription {
+  color: #344054;
+  font-size: 15px;
+}
+
+.marketplaceDetailTags {
+  margin: -4px 0 0;
+}
+
+.marketplaceDetailTags span {
+  border: 0;
+  background: #f2f4f7;
+  color: #475467;
+  font-size: 12px;
+  padding: 5px 9px;
+}
+
+.marketplaceDetailStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #fcfcfd;
+}
+
+.marketplaceDetailStats div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-right: 1px solid #eaecf0;
+}
+
+.marketplaceDetailStats div:last-child { border-right: 0; }
+.marketplaceDetailStats strong { overflow: hidden; color: #101828; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.marketplaceDetailStats span { color: #667085; font-size: 12px; }
+
+.marketplaceDetailSectionChinese {
+  margin-top: 4px;
+  padding-top: 18px;
+  border-top: 1px solid #eaecf0;
+}
+
+.marketplaceDetailSectionChinese h3 {
+  margin-bottom: 10px;
+  color: #101828;
+  font-size: 15px;
+}
+
+.marketplaceDetailSectionChinese ul,
+.marketplaceDetailSectionChinese ol {
+  gap: 10px;
+  color: #475467;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.marketplaceDetailSectionChinese li::marker { color: #175cd3; font-weight: 700; }
+
+.marketplaceDetailActions {
+  position: sticky;
+  bottom: -32px;
+  margin: 0 -30px -32px;
+  padding: 16px 30px 20px;
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid #eaecf0;
+  backdrop-filter: blur(10px);
+}
+
+.marketplaceDetailNotice {
+  border-color: #dbe7f5;
+  background: #f7fbff;
+  color: #175cd3;
+}
+
+@media (max-width: 640px) {
+  .marketplaceMine { padding: 20px 16px; }
+  .marketplaceDetail { padding: 22px 18px 26px; }
+  .marketplaceDetailHeader { top: -22px; margin: -22px -18px 0; padding: 22px 18px 18px; }
+  .marketplaceDetailActions { bottom: -26px; margin: 0 -18px -26px; padding: 14px 18px 18px; }
+  .marketplaceDetailStats div { padding: 12px 10px; }
+}
+
+/* 我的页面保持中性工作台层级，仅用深色主操作和少量状态色。 */
+.marketplaceMine {
+  --mine-ink: #202124;
+  --mine-muted: #737373;
+  --mine-line: #e7e7e7;
+  --mine-soft: #f7f7f7;
+  gap: 0;
+  border-color: var(--mine-line);
+  background: #fff;
+  box-shadow: none;
+}
+
+.marketplaceMineHeader {
+  padding: 2px 0 22px;
+  border-bottom: 1px solid var(--mine-line);
+}
+
+.marketplaceMineHeader h1,
+.marketplaceInstallationCopy h2,
+.marketplaceInstallationConnectionSummary strong {
+  color: var(--mine-ink);
+}
+
+.marketplaceMineHeader p,
+.marketplaceInstallationCopy p,
+.marketplaceInstallationConnectionSummary span,
+.marketplaceMineStats span {
+  color: var(--mine-muted);
+}
+
+.marketplaceEyebrow { color: var(--mine-muted) !important; }
+.marketplaceMineStats { gap: 24px; }
+.marketplaceMineStats b { color: var(--mine-ink); }
+
+.marketplaceMineToolbar {
+  padding: 16px 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--mine-line);
+}
+
+.marketplaceMineSearch {
+  border-color: var(--mine-line);
+  background: var(--mine-soft);
+}
+
+.marketplaceMineFilters button { color: var(--mine-muted); }
+.marketplaceMineFilters button.active {
+  background: var(--mine-ink);
+  color: #fff;
+}
+
+.marketplaceInstallationList { gap: 0; }
+.marketplaceInstallation {
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  padding: 18px 0;
+  border-width: 0 0 1px;
+  border-color: var(--mine-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.marketplaceInstallation:hover {
+  border-color: var(--mine-line);
+  background: #fcfcfc;
+  box-shadow: none;
+}
+
+.marketplaceInstallation .marketplacePluginIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.marketplaceSetupChecklist { color: var(--mine-muted); }
+.marketplaceSetupChecklist .done { color: #4b5563; }
+.marketplaceSetupChecklist .pending { color: #8a6d1d; }
+.marketplaceInstallationActions .primaryAction { color: var(--mine-ink); }
+.marketplaceInstallationConnections { border-color: var(--mine-line); }
+
+.marketplaceInstallation .marketplaceStatus,
+.marketplaceInstallationActions button,
+.marketplaceConnectionActions button {
+  border-color: var(--mine-line);
+  color: var(--mine-ink);
+  background: #fff;
+}
+
+.marketplaceInstallationActions button:hover,
+.marketplaceConnectionActions button:hover {
+  border-color: #bdbdbd;
+  background: var(--mine-soft);
+}
+
+.marketplaceInstallationActions .danger { color: #8b3a3a; }
+.marketplaceInlineError { color: #8b3a3a; }
+
+@media (max-width: 720px) {
+  .marketplaceInstallation { grid-template-columns: 44px minmax(0, 1fr); }
+  .marketplaceInstallationActions { padding-top: 8px; }
+}
+
+/* Market and installed views share one fixed navigation layer and one card language. */
+.integrationsTopbar {
+  position: sticky;
+  z-index: 30;
+  top: 0;
+  margin: -28px -32px 28px;
+  padding: 14px 32px 10px;
+  border-bottom: 1px solid rgba(228, 231, 236, 0.92);
+  background: rgba(246, 247, 249, 0.94);
+  backdrop-filter: blur(14px);
+}
+
+.integrationsTopbar .integrationsBreadcrumb {
+  margin-bottom: 10px;
+}
+
+.integrationsTopbar .marketplaceHeader {
+  margin-bottom: 0;
+}
+
+.marketplaceCardTitle {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.marketplaceCardTitle > span:not(.marketplaceStatus) {
+  color: #667085;
+  font-size: 12px;
+}
+
+.marketplaceCardState {
+  justify-self: start;
+  margin-top: 7px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.marketplaceCardState.available {
+  border-color: #b2ddff;
+  background: #eff8ff;
+  color: #175cd3;
+}
+
+.marketplaceCardState.planned {
+  border-color: #d0d5dd;
+  background: #f2f4f7;
+  color: #667085;
+}
+
+.marketplaceCardState.configuration_required {
+  border-color: #abefc6;
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.marketplaceCardState.disabled {
+  border-color: #fedf89;
+  background: #fffaeb;
+  color: #b54708;
+}
+
+.marketplaceCardMeta {
+  padding-top: 13px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.marketplaceMine {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #e4e7ec;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.04);
+}
+
+.marketplaceMineHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px 28px 22px;
+  background: #fbfcfe;
+}
+
+.marketplaceMineHeader h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  letter-spacing: 0;
+}
+
+.marketplaceMineHeader p:last-child {
+  margin: 0;
+  color: #667085;
+  font-size: 13px;
+}
+
+.marketplaceMineStats {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.marketplaceMineStats span {
+  display: grid;
+  gap: 2px;
+  min-width: 76px;
+  padding: 10px 14px;
+  border-right: 1px solid #eaecf0;
+  text-align: center;
+  font-size: 11px;
+}
+
+.marketplaceMineStats span:last-child { border-right: 0; }
+.marketplaceMineStats b { font-size: 18px; line-height: 1; }
+
+.marketplaceMineToolbar {
+  padding: 14px 28px;
+  background: #fcfcfd;
+}
+
+.marketplaceInstallationList {
+  padding: 0 28px;
+}
+
+.marketplaceInstallation {
+  gap: 16px;
+  padding: 20px 0;
+}
+
+.marketplaceInstallation:first-child { padding-top: 22px; }
+.marketplaceInstallation:last-child { border-bottom: 0; }
+
+.marketplaceInstallationCopy h2 {
+  margin-bottom: 6px;
+  font-size: 17px;
+}
+
+.marketplaceSetupChecklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.marketplaceSetupChecklist span {
+  padding: 4px 8px;
+  border: 1px solid #eaecf0;
+  border-radius: 999px;
+  background: #f8fafc;
+  font-size: 11px;
+}
+
+.marketplaceSetupChecklist .done {
+  border-color: #abefc6;
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.marketplaceSetupChecklist .pending {
+  border-color: #fedf89;
+  background: #fffaeb;
+  color: #b54708;
+}
+
+.marketplaceInstallation > .marketplaceStatus {
+  align-self: start;
+  white-space: nowrap;
+}
+
+.marketplaceInstallationActions {
+  align-self: start;
+}
+
+@media (max-width: 720px) {
+  .integrationsTopbar {
+    margin: -18px -16px 22px;
+    padding: 12px 16px 8px;
+  }
+
+  .marketplaceMineHeader {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 22px 18px 18px;
+  }
+
+  .marketplaceMineStats { width: 100%; }
+  .marketplaceMineStats span { flex: 1; min-width: 0; }
+  .marketplaceMineToolbar { padding: 12px 18px; }
+  .marketplaceInstallationList { padding: 0 18px; }
+}
+
+/* 统一插件中心导航：顶部负责产品分类，侧栏负责市场/我的，内容区只承载当前任务。 */
+.marketplaceHeader {
+  align-items: center;
+}
+
+.marketplaceHeaderContext {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: #667085;
+  font-size: 12px;
+}
+
+.marketplaceSection {
+  position: relative;
+  min-height: 640px;
+  padding-left: 196px;
+}
+
+.marketplaceSubnav {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  width: 176px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 14px 12px;
+  border: 1px solid #e4e7ec;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.04);
+}
+
+.marketplaceViewTabs {
+  display: grid;
+  gap: 4px;
+  width: auto;
+  padding: 0;
+  border: 0;
+}
+
+.marketplaceViewTabs button {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: #667085;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.marketplaceViewTabs button.active {
+  background: #f2f4f7;
+  color: #101828;
+}
+
+.marketplaceSideNavMeta {
+  display: grid;
+  gap: 4px;
+  margin: 14px 4px 6px;
+  padding-top: 16px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.marketplaceSideNavMeta span {
+  color: #101828;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.marketplaceSideNavMeta small {
+  color: #98a2b3;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.marketplaceSideSearch {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  padding: 0 9px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  background: #fff;
+  color: #98a2b3;
+}
+
+.marketplaceSideSearch input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #101828;
+  font-size: 12px;
+}
+
+.marketplaceFilters {
+  order: 5;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.marketplaceFilters select {
+  width: 100%;
+}
+
+.marketplaceCard {
+  display: flex;
+  min-height: 214px;
+  flex-direction: column;
+}
+
+.marketplaceCardFooter {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+}
+
+.marketplaceCardMeta {
+  min-width: 0;
+  flex: 1;
+}
+
+.marketplaceCardBottomActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.marketplaceCardBottomActions .marketplaceCardAction {
+  position: static;
+}
+
+.marketplaceMineToolbar {
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .marketplaceHeaderContext { display: none; }
+  .marketplaceSection {
+    min-height: 0;
+    padding-left: 0;
+  }
+  .marketplaceSubnav {
+    position: static;
+    width: auto;
+    margin-bottom: 16px;
+  }
+  .marketplaceViewTabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .marketplaceViewTabs button { justify-content: center; }
+  .marketplaceSideNavMeta { display: none; }
+  .marketplaceSideSearch { margin-top: 8px; }
+  .marketplaceFilters { margin-top: 4px; }
+}
+
+/* 2026-08-04 plugin center polish: quiet navigation, clear scanning rhythm. */
+.integrationsRoutePage {
+  --integration-page: #f5f6f8;
+  --integration-border: #e5e7eb;
+  --integration-border-strong: #d1d5db;
+  --integration-text: #202124;
+  --integration-muted: #737373;
+  --integration-primary: #202124;
+  --integration-primary-hover: #3c4043;
+  --integration-topbar-height: 112px;
+}
+
+.integrationsShell {
+  max-width: 1360px;
+  padding: 24px 36px 64px;
+}
+
+.integrationsTopbar {
+  /* Keep scrolled plugin cards behind an opaque navigation surface. */
+  margin: -24px -36px 32px;
+  padding: 16px 36px 14px;
+  background: #f5f6f8;
+  border-bottom-color: #e6e8eb;
+}
+
+.marketplacePrimaryTabs {
+  gap: 6px;
+}
+
+.marketplacePrimaryTabs button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: #6b7280;
+  font-size: 14px;
+}
+
+.marketplacePrimaryTabs button.active {
+  background: #202124;
+  color: #fff;
+}
+
+.marketplaceSection {
+  display: grid;
+  grid-template-columns: 198px minmax(0, 1fr);
+  gap: 28px;
+  min-height: 0;
+  padding-left: 0;
+}
+
+.marketplaceMain {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 0;
+}
+
+.marketplaceSubnav {
+  position: sticky;
+  top: var(--integration-topbar-height);
+  align-self: start;
+  width: auto;
+  min-height: 390px;
+  padding: 16px 14px;
+  border: 1px solid #e6e8eb;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(32, 33, 36, 0.04);
+}
+
+.marketplaceViewTabs {
+  gap: 4px;
+}
+
+.marketplaceViewTabs button {
+  display: flex;
+  min-height: 44px;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: #6b7280;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.marketplaceViewTabs button:hover:not(.active) {
+  background: #f3f4f6;
+  color: #202124;
+}
+
+.marketplaceViewTabs button.active {
+  background: #f0f1f3;
+  color: #202124;
+  box-shadow: inset 0 0 0 1px #dce0e5;
+}
+
+.marketplaceSideNavMeta {
+  margin: 22px 4px 10px;
+  padding-top: 18px;
+  border-top: 1px solid #edeff2;
+}
+
+.marketplaceSideNavMeta span {
+  font-size: 13px;
+  font-weight: 700;
+  color: #202124;
+}
+
+.marketplaceSideNavMeta small {
+  color: #8a8d91;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.marketplaceSideSearch {
+  margin: 14px 0 0;
+  border: 1px solid #e0e3e7;
+  border-radius: 10px;
+  background: #f8f9fa;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.marketplaceSideSearch:focus-within {
+  border-color: #c4c8ce;
+  background: #fff;
+}
+
+.marketplaceFilters {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #edeff2;
+}
+
+.marketplaceFilters select {
+  min-height: 40px;
+  border-color: #e0e3e7;
+  border-radius: 10px;
+  background: #f8f9fa;
+  color: #3c4043;
+  font-size: 13px;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.marketplaceFilters select:hover {
+  border-color: #c4c8ce;
+  background: #fff;
+}
+
+.marketplaceTitleRow {
+  margin-bottom: 24px;
+}
+
+.marketplaceTitleRow p {
+  margin: 0 0 6px;
+  color: #8a8d91;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.marketplaceTitleRow h1 {
+  margin: 0;
+  color: #202124;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.marketplaceGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.marketplaceCard {
+  min-height: 220px;
+  padding: 22px;
+  border: 1px solid #e6e8eb;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(32, 33, 36, .04);
+  cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.marketplaceCard:hover,
+.marketplaceCard:focus-visible {
+  border-color: #c8ccd2;
+  box-shadow: 0 10px 28px rgba(32, 33, 36, .1);
+  outline: none;
+  transform: translateY(-3px);
+}
+
+.marketplaceCardTop {
+  gap: 14px;
+}
+
+.marketplacePluginIcon {
+  width: 48px;
+  height: 48px;
+  border: 1px solid #eceef0;
+  border-radius: 12px;
+  background: #fafafa;
+}
+
+.marketplaceCardTitle h2 {
+  color: #202124;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.marketplaceCardTitle > span:not(.marketplaceStatus) {
+  color: #8a8d91;
+  font-size: 13px;
+}
+
+.marketplaceCardDescription {
+  min-height: 64px;
+  margin: 18px 0 20px;
+  color: #6b7075;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.marketplaceCardFooter {
+  align-items: center;
+  padding-top: 14px;
+  border-top: 1px solid #f0f1f3;
+}
+
+.marketplaceCardMeta {
+  padding-top: 0;
+  border-top: 0;
+  color: #8a8d91;
+  font-size: 12px;
+}
+
+.marketplaceCardState {
+  margin: 0;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.marketplaceCardState.available {
+  border-color: #d9dce1;
+  background: #f5f6f7;
+  color: #5f6368;
+}
+
+.marketplaceCardState.configuration_required {
+  border-color: #cfe8d8;
+  background: #f0faf3;
+  color: #39734d;
+}
+
+.marketplaceCardState.disabled {
+  border-color: #eadfbe;
+  background: #fffaf0;
+  color: #8a6d1d;
+}
+
+.marketplaceMine {
+  border: 1px solid #e6e8eb;
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(32, 33, 36, .03);
+  overflow: hidden;
+}
+
+.marketplaceMineHeader {
+  padding: 26px 28px 22px;
+  background: #fff;
+  border-bottom: 1px solid #f0f1f3;
+}
+
+.marketplaceMineHeader h1 {
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+
+.marketplaceMineStats {
+  border-color: #e6e8eb;
+  border-radius: 10px;
+}
+
+.marketplaceMineStats span {
+  min-width: 72px;
+  padding: 10px 14px;
+}
+
+.marketplaceMineToolbar {
+  padding: 14px 28px;
+  border-top: 0;
+  border-bottom: 1px solid #f0f1f3;
+  background: #fafbfc;
+}
+
+.marketplaceMineFilters button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.marketplaceMineFilters button.active {
+  background: #eef1f4;
+  color: #202124;
+  box-shadow: inset 0 0 0 1px #dfe3e8;
+}
+
+.marketplaceInstallationList {
+  padding: 0 28px;
+}
+
+.marketplaceInstallation {
+  grid-template-columns: 46px minmax(0, 1fr) auto auto;
+  gap: 16px;
+  padding: 20px 0;
+  transition: background-color .15s ease;
+}
+
+.marketplaceInstallation:hover,
+.marketplaceInstallation:focus-within {
+  background: #fafbfc;
+  margin: 0 -28px;
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
+.marketplaceInstallation .marketplacePluginIcon {
+  width: 44px;
+  height: 44px;
+}
+
+.marketplaceInstallationCopy h2 {
+  margin-bottom: 8px;
+  font-size: 17px;
+}
+
+.marketplaceInstallationCopy > p {
+  margin-top: 10px;
+  color: #92959a;
+  font-size: 12px;
+}
+
+.marketplaceInstallationActions {
+  gap: 8px;
+}
+
+.marketplaceInstallationActions button,
+.marketplaceInstallation .marketplaceStatus,
+.marketplaceConnectionActions button {
+  min-height: 34px;
+  border-color: #e1e3e6;
+  border-radius: 8px;
+  background: #fff;
+  color: #4f5357;
+  font-size: 12px;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.marketplaceInstallationActions button:hover {
+  border-color: #c8ccd2;
+  background: #f5f6f7;
+}
+
+.marketplaceInstallationActions .primaryAction {
+  border-color: #202124;
+  background: #202124;
+  color: #fff;
+}
+
+.marketplaceInstallationActions .primaryAction:hover {
+  border-color: #3c4043;
+  background: #3c4043;
+}
+
+.marketplaceInstallationConnections {
+  grid-column: 2 / -1;
+  border-color: #eceef0;
+  background: #f8f9fa;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+@media (max-width: 960px) {
+  .marketplaceGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .integrationsShell { padding: 18px 16px 40px; }
+  .integrationsTopbar { margin: -18px -16px 22px; padding: 12px 16px 10px; }
+  .marketplaceSection { display: block; }
+  .marketplaceSubnav { position: static; min-height: 0; margin-bottom: 20px; padding: 14px; border-radius: 12px; }
+  .marketplaceViewTabs { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 3px; border: 1px solid #e1e3e6; border-radius: 10px; background: #eceef1; }
+  .marketplaceViewTabs button.active { box-shadow: inset 0 0 0 1px #dfe3e8; }
+  .marketplaceSideNavMeta { display: none; }
+  .marketplaceSideSearch { margin-top: 12px; }
+  .marketplaceGrid { grid-template-columns: 1fr; gap: 16px; }
+  .marketplaceMineHeader { padding: 20px 18px 18px; }
+  .marketplaceMineToolbar { padding: 12px 18px; }
+  .marketplaceInstallationList { padding: 0 18px; }
+  .marketplaceInstallation { grid-template-columns: 44px minmax(0, 1fr); }
+  .marketplaceInstallation:hover,
+  .marketplaceInstallation:focus-within { margin: 0 -18px; padding-left: 18px; padding-right: 18px; }
+  .marketplaceInstallation > .marketplaceStatus,
+  .marketplaceInstallationActions,
+  .marketplaceInstallationConnections { grid-column: 2; }
+  .marketplaceInstallationActions { justify-content: flex-start; padding-top: 4px; }
+  .marketplaceInstallationConnections { grid-column: 1 / -1; }
+}
+
+/* Keep the primary navigation visible while the catalog or installed list scrolls. */
+.integrationsTopbar {
+  position: sticky;
+  z-index: 30;
+  top: 0;
+  background: #f5f6f8;
+  backdrop-filter: none;
+}
+
+.marketplaceMine:focus-within {
+  border-color: #d5d8dc;
+  box-shadow: 0 1px 2px rgba(32, 33, 36, .025);
+}
+
+/* The category filter is shared by Market and My, so the side navigation stays stable. */
+.marketplaceFilters {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e6e8eb;
+}
+
+.marketplaceFilters label {
+  display: grid;
+  gap: 8px;
+  color: #202124;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.marketplaceCategorySelect {
+  position: relative;
+}
+
+.marketplaceCategorySelect select {
+  width: 100%;
+  min-height: 40px;
+  appearance: none;
+  padding: 0 34px 0 11px;
+  border: 1px solid #e0e3e7;
+  border-radius: 9px;
+  outline: 0;
+  background: #f8f9fa;
+  color: #5f6368;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+
+.marketplaceCategorySelect select:hover {
+  border-color: #c6cbd1;
+  background: #fcfcfd;
+}
+
+.marketplaceCategorySelect select:focus-visible {
+  border-color: #9aa0a6;
+  box-shadow: 0 0 0 3px rgba(95, 99, 104, .1);
+}
+
+.marketplaceCategorySelect svg {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  color: #73777c;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 760px) {
+  .marketplaceFilters {
+    margin-top: 14px;
+    padding-top: 14px;
+  }
+}

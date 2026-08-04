@@ -1,6 +1,7 @@
 """知识库 API 请求/响应 Schema。"""
 
 from enum import Enum
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -261,6 +262,16 @@ class GraphBuildResponse(BaseModel):
     entities: int = 0
     relations: int = 0
     facts: int = 0
+    replaced_facts: int = 0
+
+
+class GraphBuildRequest(BaseModel):
+    """Graph RAG 增量构建请求；不传文档 ID 时重建整个知识库。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    document_ids: list[str] = Field(default_factory=list, alias="documentIds", max_length=500)
+    replace_existing: bool = Field(default=True, alias="replaceExisting")
 
 
 class GraphSearchRequest(BaseModel):
@@ -272,6 +283,10 @@ class GraphSearchRequest(BaseModel):
     top_k: int = Field(default=10, ge=1, le=50)
     vector_segment_ids: list[str] = Field(default_factory=list, max_length=100, alias="vectorSegmentIds")
     hops: int = Field(default=1, ge=1, le=2)
+    as_of: datetime | None = Field(default=None, alias="asOf", description="按事实有效时间查询；不传则使用当前有效事实")
+    conflict_policy: Literal["all", "prefer_vector", "prefer_latest"] = Field(
+        default="all", alias="conflictPolicy", description="冲突事实返回策略"
+    )
 
 
 class GraphSearchItem(BaseModel):
@@ -287,6 +302,12 @@ class GraphSearchItem(BaseModel):
     evidence_text: str
     hop: int = 1
     vector_overlap: bool = False
+    conflict: bool = False
+    conflict_count: int = 0
+    conflict_group: str = ""
+    conflict_rank: int = 0
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
 
 
 class GraphSearchResponse(BaseModel):
@@ -300,6 +321,7 @@ class GraphSearchResponse(BaseModel):
     route_reasons: list[str] = Field(default_factory=list)
     context: str = ""
     citations: list[dict[str, Any]] = Field(default_factory=list)
+    as_of: datetime | None = None
 
 
 # ── Retrieve ──────────────────────────────────────────────────────────
@@ -335,6 +357,9 @@ class RetrieveRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     graph_enabled: bool = Field(default=True, alias="graphEnabled", description="是否启用关系问题的图谱增强")
     graph_hops: int = Field(default=1, ge=1, le=2, alias="graphHops", description="关系问题的图谱扩展跳数")
+    graph_conflict_policy: Literal["all", "prefer_vector", "prefer_latest"] = Field(
+        default="all", alias="graphConflictPolicy", description="关系冲突事实返回策略"
+    )
     """检索请求。"""
 
     query: str = Field(..., description="检索内容")

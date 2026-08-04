@@ -1403,3 +1403,12 @@
 - 普通新增与批量新增将纯空格字符串视为空值；只有显式草稿写入允许暂存未完成记录。
 - 初始化 SQL 已同步 `data_tables`、`data_table_rows.is_draft` 与资源归属字段，Alembic 迁移为 `20260724_0019`、`20260724_0020`。
 - 新增必填约束和团队文件删除权限定向回归测试 7 项；后端完整测试结果为 69 项通过、1 项跳过。
+
+### 2026-08-04 数据库基线审计与清理
+
+- 确认 Docker 和本地启动均通过 Alembic 执行迁移，没有挂载或执行中的 `init.sql`；两份 `legacy_init.sql` 仅保留作历史对照。
+- 新增 Alembic `20260804_0035_cleanup_legacy_agent_tables_and_comment_data_tables` 与 `20260804_0036_drop_unreferenced_workflow_columns`。
+- 删除空、无 ORM/API 引用且无外键依赖的遗留表 `agents`、`agent_runs`；保留仍被运行时或 RAG 使用的 `agent_runtime_states`、`rag_vectors`、`rag_keywords`。
+- 删除无代码引用的遗留字段 `workflows.published_version_id`、`workflow_runs.updated_at`、`workflow_step_runs.updated_at`。
+- 为 `data_tables`、`data_table_rows` 增加表注释与字段注释，并同步两份归档 SQL 基线。
+- 验证结果：数据库迁移头为 `20260804_0036`，遗留表和字段已不存在，数据表注释已落库，`alembic check` 无待执行变更。

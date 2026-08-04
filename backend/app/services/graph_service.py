@@ -10,6 +10,7 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from sqlalchemy import delete, exists, or_, select
@@ -19,7 +20,8 @@ from app.models.graph import GraphBuildRun, GraphEntity, GraphFact, GraphRelatio
 from app.models.knowledge import DocumentSegment
 
 TRIPLE_PATTERN = re.compile(
-    r"^\s*(?P<subject>[^\-\n]{1,120}?)\s*--\s*(?P<predicate>[^\-\n]{1,120}?)\s*-->\s*(?P<object>[^\.\n]{1,160})\s*\.?\s*$",
+    r"^\s*(?:\[(?P<valid_from>\d{4}-\d{2}-\d{2})?(?:\.\.(?P<valid_to>\d{4}-\d{2}-\d{2})?)?\]\s*)?"
+    r"(?P<subject>[^\-\n]{1,120}?)\s*--\s*(?P<predicate>[^\-\n]{1,120}?)\s*-->\s*(?P<object>[^\.\n]{1,160})\s*\.?\s*$",
     re.MULTILINE,
 )
 
@@ -54,6 +56,14 @@ class GraphCandidate:
     predicate: str
     object: str
     evidence_text: str
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
+
+
+def _parse_date_marker(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
 
 
 def normalize_graph_name(value: str) -> str:
@@ -74,7 +84,16 @@ def extract_graph_candidates(text: str) -> list[GraphCandidate]:
         object_name = normalize_graph_name(match.group("object"))
         if subject and predicate and object_name:
             evidence = match.group(0).strip()
-            candidates.append(GraphCandidate(subject, predicate, object_name, evidence))
+            candidates.append(
+                GraphCandidate(
+                    subject,
+                    predicate,
+                    object_name,
+                    evidence,
+                    _parse_date_marker(match.group("valid_from")),
+                    _parse_date_marker(match.group("valid_to")),
+                )
+            )
     return candidates
 
 
@@ -179,11 +198,12 @@ def build_hybrid_context(
         seen_sources.add(source_key)
         citation_id = f"G{len(citations) + 1}"
         fact_text = f"{item.get('subject', '')} -- {item.get('predicate', '')} --> {item.get('object', '')}"
+        conflict_note = "\n冲突提示：同一主体和关系存在多个客体，请结合来源和时间判断。" if item.get("conflict") else ""
         blocks.append(
             f"[{citation_id}] 图谱事实（第 {item.get('hop', 1)} 跳）\n"
             f"{fact_text}\n"
             f"证据：{item.get('evidence_text', '')}\n"
-            f"来源分段：{segment_id}"
+            f"来源分段：{segment_id}{conflict_note}"
         )
         citation = {
                 "id": citation_id,
@@ -196,6 +216,10 @@ def build_hybrid_context(
                 "vector_score": float(item.get("vector_score") or 0.0),
                 "hop": int(item.get("hop") or 1),
                 "vector_overlap": bool(item.get("vector_overlap")),
+                "conflict": bool(item.get("conflict")),
+                "conflict_count": int(item.get("conflict_count") or 0),
+                "conflict_group": str(item.get("conflict_group") or ""),
+                "conflict_rank": int(item.get("conflict_rank") or 0),
             }
         citations.append(citation)
         if segment_id:
@@ -265,6 +289,8 @@ class GraphService:
         workspace_id: str,
         knowledge_base_id: str,
         extractor_version: str = "p0-explicit-v1",
+        document_ids: Iterable[str] = (),
+        replace_existing: bool = True,
     ) -> dict[str, Any]:
         run_id = f"gbr_{uuid.uuid4().hex}"
         run = GraphBuildRun(
@@ -285,6 +311,20 @@ class GraphService:
             )
         )
         segments = list(result.scalars().all())
+        requested_document_ids = {str(item).strip() for item in document_ids if str(item).strip()}
+        if requested_document_ids:
+            segments = [segment for segment in segments if segment.document_id in requested_document_ids]
+        target_document_ids = {segment.document_id for segment in segments}
+        replaced_facts = 0
+        if replace_existing:
+            for document_id in target_document_ids:
+                cleanup = await self.delete_for_document(
+                    session,
+                    workspace_id=workspace_id,
+                    knowledge_base_id=knowledge_base_id,
+                    document_id=document_id,
+                )
+                replaced_facts += cleanup["facts"]
         entity_cache: dict[tuple[str, str], GraphEntity] = {}
         relation_cache: dict[str, GraphRelation] = {}
         document_ids: set[str] = set()
@@ -370,12 +410,15 @@ class GraphService:
                         source_document_id=segment.document_id,
                         source_segment_id=segment.id,
                         evidence_text=candidate.evidence_text,
+                        valid_from=candidate.valid_from,
+                        valid_to=candidate.valid_to,
                     )
                 )
                 counts["facts"] += 1
 
         run.status = "completed"
         run.source_document_ids = sorted(document_ids)
+        counts["replaced_facts"] = replaced_facts
         run.stats = counts
         await session.flush()
         return {"run_id": run_id, "status": run.status, **counts}
@@ -457,6 +500,8 @@ class GraphService:
         vector_segment_ids: Iterable[str] = (),
         top_k: int = 10,
         hops: int = 1,
+        as_of: datetime | None = None,
+        conflict_policy: str = "all",
     ) -> list[dict[str, Any]]:
         """用 PgVector 命中分段驱动图谱一/两跳扩展。
 
@@ -470,6 +515,8 @@ class GraphService:
         if not terms and not vector_ids:
             return []
         hops = max(1, min(int(hops), 2))
+        if conflict_policy not in {"all", "prefer_vector", "prefer_latest"}:
+            raise ValueError("conflict_policy must be all, prefer_vector, or prefer_latest")
 
         from sqlalchemy.orm import aliased
 
@@ -486,6 +533,11 @@ class GraphService:
             subject_entity.knowledge_base_id == knowledge_base_id,
             object_entity.workspace_id == workspace_id,
             object_entity.knowledge_base_id == knowledge_base_id,
+        )
+        effective_as_of = as_of or datetime.now(timezone.utc)
+        scope += (
+            or_(GraphFact.valid_from.is_(None), GraphFact.valid_from <= effective_as_of),
+            or_(GraphFact.valid_to.is_(None), GraphFact.valid_to > effective_as_of),
         )
         match_clauses = [
             or_(
@@ -537,6 +589,65 @@ class GraphService:
                 item["source_segment_id"],
             )
         )
+        conflict_groups: dict[tuple[str, str], set[str]] = {}
+        for item in collected:
+            conflict_groups.setdefault(
+                (item["subject"].casefold(), item["predicate"].casefold()),
+                set(),
+            ).add(item["object"].casefold())
+        for item in collected:
+            key = (item["subject"].casefold(), item["predicate"].casefold())
+            object_count = len(conflict_groups[key])
+            item["conflict"] = object_count > 1
+            item["conflict_count"] = object_count if object_count > 1 else 0
+            item["conflict_group"] = _hash_key(
+                workspace_id,
+                knowledge_base_id,
+                "conflict",
+                item["subject"],
+                item["predicate"],
+            ) if object_count > 1 else ""
+        for key, object_names in conflict_groups.items():
+            if len(object_names) <= 1:
+                continue
+            group_items = [
+                item for item in collected
+                if (item["subject"].casefold(), item["predicate"].casefold()) == key
+            ]
+            group_items.sort(
+                key=lambda item: (
+                    not item["vector_overlap"],
+                    -float(item.get("confidence") or 0),
+                    -(item.get("valid_from").timestamp() if item.get("valid_from") else 0),
+                    item["source_segment_id"],
+                )
+            )
+            for rank, item in enumerate(group_items, 1):
+                item["conflict_rank"] = rank
+        if conflict_policy != "all":
+            selected: list[dict[str, Any]] = []
+            selected_groups: set[tuple[str, str]] = set()
+            for item in collected:
+                group_key = (item["subject"].casefold(), item["predicate"].casefold())
+                if not item.get("conflict"):
+                    selected.append(item)
+                    continue
+                if group_key in selected_groups:
+                    continue
+                group_items = [candidate for candidate in collected if (
+                    candidate["subject"].casefold(), candidate["predicate"].casefold()
+                ) == group_key]
+                if conflict_policy == "prefer_latest":
+                    group_items.sort(
+                        key=lambda candidate: (
+                            -(candidate.get("valid_from").timestamp() if candidate.get("valid_from") else 0),
+                            -float(candidate.get("confidence") or 0),
+                            candidate["source_segment_id"],
+                        )
+                    )
+                selected.append(group_items[0])
+                selected_groups.add(group_key)
+            collected = selected
         return collected[:top_k]
 
     @staticmethod
@@ -558,6 +669,9 @@ class GraphService:
             "source_document_id": fact.source_document_id,
             "source_segment_id": fact.source_segment_id,
             "evidence_text": fact.evidence_text,
+            "valid_from": fact.valid_from,
+            "valid_to": fact.valid_to,
             "hop": hop,
             "vector_overlap": fact.source_segment_id in vector_ids,
+            "conflict_rank": 0,
         }

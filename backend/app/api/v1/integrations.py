@@ -41,6 +41,7 @@ from app.schemas.integration_provider_config import (
     IntegrationProviderConfigOverview,
     IntegrationProviderConfigUpsertRequest,
 )
+from app.schemas.integration_setup import IntegrationSetupStatusResponse
 from app.services import identity_service
 from app.services.gmail_connector_service import GmailConnectorService
 from app.services.integration_acceptance_service import IntegrationAcceptanceService
@@ -53,6 +54,7 @@ from app.services.integration_catalog_service import (
 from app.services.integration_installation_service import IntegrationInstallationService
 from app.services.integration_oauth_service import IntegrationOAuthService
 from app.services.integration_provider_config_service import IntegrationProviderConfigService
+from app.services.integration_setup_status_service import IntegrationSetupStatusService
 from app.services.integration_workspace_connection_service import IntegrationWorkspaceConnectionService
 
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -167,6 +169,18 @@ async def list_integration_provider_configs(
     session = session_factory.create_session()
     try:
         return await IntegrationProviderConfigService(session).list_overview(context.workspace_id)
+    finally:
+        await session.close()
+
+
+@router.get("/setup-status", response_model=IntegrationSetupStatusResponse)
+async def list_integration_setup_status(
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    session = session_factory.create_session()
+    try:
+        items = await IntegrationSetupStatusService(session).list_for_user(context.workspace_id, context.user.id)
+        return {"items": items}
     finally:
         await session.close()
 

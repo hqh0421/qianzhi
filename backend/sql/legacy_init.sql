@@ -187,21 +187,6 @@ CREATE INDEX IF NOT EXISTS ix_model_provider_configs_workspace_id ON model_provi
 CREATE INDEX IF NOT EXISTS ix_model_provider_configs_provider_id ON model_provider_configs(provider_id);
 
 -- =============================================
--- Agent 定义表
--- =============================================
-CREATE TABLE IF NOT EXISTS agents (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    name            VARCHAR(200)  NOT NULL,
-    description     TEXT          NOT NULL DEFAULT '',
-    priority        VARCHAR(10)   NOT NULL DEFAULT 'P2',
-    audience        VARCHAR(200)  NOT NULL DEFAULT '',
-    promise         TEXT          NOT NULL DEFAULT '',
-    prompt_template TEXT          NOT NULL DEFAULT '',
-    tenant_id       VARCHAR(100),
-    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
-);
-
 -- =============================================
 -- 工作流表
 -- =============================================
@@ -314,28 +299,6 @@ END $$;
 
 
 -- =============================================
--- Agent 运行记录表
--- =============================================
-CREATE TABLE IF NOT EXISTS agent_runs (
-    id              VARCHAR(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    agent_id        VARCHAR(36)   NOT NULL,
-    agent_name      VARCHAR(200)  NOT NULL DEFAULT '',
-    input_goal      TEXT          NOT NULL DEFAULT '',
-    input_context   TEXT          NOT NULL DEFAULT '',
-    input_tone      VARCHAR(100)  NOT NULL DEFAULT '',
-    output          TEXT          NOT NULL DEFAULT '',
-    status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
-    model           VARCHAR(100)  NOT NULL DEFAULT '',
-    tokens          INTEGER       NOT NULL DEFAULT 0,
-    cost_cents      INTEGER       NOT NULL DEFAULT 0,
-    duration_ms     INTEGER       NOT NULL DEFAULT 0,
-    tenant_id       VARCHAR(100),
-    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_agent_runs_agent_id ON agent_runs(agent_id);
-CREATE INDEX IF NOT EXISTS idx_agent_runs_created_at ON agent_runs(created_at DESC);
-
 -- =============================================
 -- 动态工具注册表
 -- =============================================
@@ -636,8 +599,7 @@ CREATE TABLE IF NOT EXISTS workflow_step_runs (
     error           TEXT          NOT NULL DEFAULT '',
     duration_ms     INTEGER       NOT NULL DEFAULT 0,
     data            JSONB         NOT NULL DEFAULT '{}'::jsonb,
-    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_workflow_step_runs_run_id ON workflow_step_runs(run_id);
@@ -1189,6 +1151,15 @@ ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS resource_scope VARCHAR(16) 
 ALTER TABLE workspace_files ADD COLUMN IF NOT EXISTS resource_scope VARCHAR(16) NOT NULL DEFAULT 'team';
 ALTER TABLE data_tables ADD COLUMN IF NOT EXISTS resource_scope VARCHAR(16) NOT NULL DEFAULT 'team';
 ALTER TABLE data_table_rows ADD COLUMN IF NOT EXISTS is_draft BOOLEAN NOT NULL DEFAULT FALSE;
+
+COMMENT ON TABLE data_tables IS '工作区用户自定义数据表定义、字段结构与生命周期信息';
+COMMENT ON TABLE data_table_rows IS '工作区用户自定义数据表中的数据行';
+COMMENT ON COLUMN data_tables.schema IS '数据表字段定义与约束 JSON';
+COMMENT ON COLUMN data_tables.metadata IS '数据表扩展元数据 JSON';
+COMMENT ON COLUMN data_tables.resource_scope IS '资源范围：team 或 private';
+COMMENT ON COLUMN data_table_rows.data IS '数据行单元格值 JSON';
+COMMENT ON COLUMN data_table_rows.order_key IS '数据行稳定排序键';
+COMMENT ON COLUMN data_table_rows.is_draft IS '是否为尚未完成必填字段校验的草稿行';
 
 -- =============================================
 -- 完成

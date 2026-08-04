@@ -19,6 +19,7 @@ class KnowledgeSearchInput(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     graph_enabled: bool = Field(default=True, alias="graphEnabled")
     graph_hops: int = Field(default=1, alias="graphHops", ge=1, le=2)
+    graph_conflict_policy: str = Field(default="all", alias="graphConflictPolicy")
     knowledge_base_id: str = Field(..., alias="knowledgeBaseId", description="知识库 ID")
     workspace_id: str | None = Field(default=None, alias="workspaceId")
     query: str = Field(..., description="搜索查询文本")
@@ -55,6 +56,7 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
     score_threshold = payload.get("score_threshold", 0.0)
     graph_enabled = payload.get("graph_enabled", payload.get("graphEnabled", True))
     graph_hops = payload.get("graph_hops", payload.get("graphHops", 1))
+    graph_conflict_policy = payload.get("graph_conflict_policy", payload.get("graphConflictPolicy", "all"))
 
     try:
         from app.schemas.knowledge import RetrieveRequest
@@ -69,6 +71,7 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
             score_threshold_enabled=score_threshold > 0,
             graph_enabled=graph_enabled,
             graph_hops=graph_hops,
+            graph_conflict_policy=graph_conflict_policy,
         )
         resp = await kb_service.retrieve(kb_id, workspace_id, req)
 

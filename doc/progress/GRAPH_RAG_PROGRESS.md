@@ -1,6 +1,6 @@
 # Graph RAG 与知识图谱进度台账
 
-更新时间：2026-08-03  
+更新时间：2026-08-04
 对应方案：[知识图谱与 Graph RAG 技术方案](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
 
 ## 当前基线
@@ -8,7 +8,7 @@
 - **状态**：P0 最小闭环已完成，P1 混合检索、关系问题路由、引用上下文、Agent 透传和基础评测已完成；文档删除后的图谱事实清理已补齐，P2 增量重建/冲突治理仍未完成。
 - **现有基础**：千智已有文档解析、分段、Embedding、关键词检索、混合检索、重排、元数据过滤、异步索引和查询日志。
 - **当前能力**：已新增 PostgreSQL 图实体/关系/事实/构建任务表、显式三元组离线构建服务、来源片段绑定、工作区隔离和只读 Graph RAG 调试 API；PgVector 仍负责原有向量召回，图谱结果可按来源 segment 与向量命中合并，并支持最多两跳扩展、关系问题路由、带去重引用的上下文合并和 `hop/vector_overlap` 标记。
-- **当前缺口**：尚无 LLM 实体关系抽取、实体消歧、时间事实、社区摘要、生产级增量重建、事实冲突治理和正式质量样本。
+- **当前缺口**：尚无 LLM 实体关系抽取、实体消歧、自然语言时间抽取、社区摘要和正式质量样本；事实冲突已支持保留、标记、稳定排序及首版返回策略，复杂冲突裁决仍待产品化。
 - **设计原则**：图谱作为现有 RAG 的可选增强层，不替换现有检索链路；所有图事实必须保留来源和工作区权限边界。
 - **版本边界**：V1 先做单知识库、有限文档和离线/灰度验证；生产级增量更新、时间事实和全局社区摘要进入后续阶段。
 
@@ -94,7 +94,7 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json>
 | :--- | :--- | :--- | :--- | :--- |
 | P0 | Schema 与离线概念验证 | 图实体/关系/事实/来源模型；构建任务；调试查询 | 单知识库样例可重建，事实可回溯到段落，现有 RAG 不受影响 | 已完成 |
 | P1 | 混合检索闭环 | 关系问题路由、一/两跳扩展、上下文合并、引用和日志 | 关系型评测集的引用覆盖率和答案质量优于纯向量基线，且有超时/节点/token 限制 | 部分完成：默认检索和离线指标计算器已完成，人工答案集及真实质量/延迟/成本统计待补 |
-| P2 | 时间与生产治理 | 增量更新、事实冲突、时间有效期、版本、成本和质量监控 | 重建、删除、权限变更和历史事实查询可验证；具备回滚和审计 | 部分开始：文档删除图事实清理已完成，增量重建/时间事实/冲突治理待补 |
+| P2 | 时间与生产治理 | 增量更新、事实冲突、时间有效期、版本、成本和质量监控 | 重建、删除、权限变更和历史事实查询可验证；具备回滚和审计 | 部分完成：文档删除清理和按文档增量重建已完成，时间事实/冲突治理待补 |
 | P3 | 专用图存储评估 | Neo4j/FalkorDB 等规模评估与迁移方案 | 仅在 PostgreSQL 图表无法满足规模/延迟时引入，完成压测和运维评审 | 未开始 |
 
 ## 下一步工作
@@ -138,6 +138,45 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json>
 - `KnowledgeService.delete_document()` 已在删除文档和分段前调用图谱清理，避免删除文档后 Graph RAG 继续返回失效引用。
 - 真实 PostgreSQL 验证通过：临时文档构建 1 条事实、1 条关系、2 个实体，删除清理后相关三类图数据均为 0，测试数据已提交删除。
 - 自动化 Graph RAG 测试当前为 `9 passed`，`alembic check` 和 Python 编译检查通过。
+
+## P2 时间有效性与增量重建首个切片（2026-08-03）
+
+- `GraphBuildRequest` 已支持 `documentIds` 和 `replaceExisting`，构建时仅替换目标文档的旧事实，不影响同一知识库其他文档的图谱数据。
+- `GraphSearchRequest` 新增 `asOf`；图谱查询默认按当前时间过滤 `valid_from`/`valid_to`，传入 `asOf` 可查询历史有效事实。
+- 真实 PostgreSQL 验证通过：过期事实不出现在当前查询，指定历史时点可以召回；临时数据已清理。
+- 自动化 Graph RAG 测试当前为 `11 passed`；冲突事实保留策略、自动时间抽取和正式质量样本仍待补充。
+
+## P2 冲突事实可解释排序（2026-08-04）
+
+- 图谱结果新增 `conflict_rank`、`valid_from`、`valid_to`；冲突事实仍全部保留，不覆盖来源。
+- 冲突组内按“向量证据重叠 → 关系置信度 → 生效时间新近度 → 来源分段 ID”稳定排序，供 Agent/生成层解释和评测使用。
+- 引用上下文同步携带 `conflict`、`conflict_count`、`conflict_group` 和 `conflict_rank`。
+- 真实 PostgreSQL 验证通过：同一主体/关系的两个不同客体均保留并获得唯一 rank；自动化 Graph RAG 测试当前为 `13 passed`。
+
+## P2 显式时间事实抽取（2026-08-04）
+
+- `extract_graph_candidates()` 支持可审计时间标记：`[YYYY-MM-DD..YYYY-MM-DD] 主体 -- 关系 --> 客体`，并将日期写入 `GraphFact.valid_from/valid_to`。
+- 不带时间标记的事实保持长期有效；本轮不从普通自然语言日期自动推断，避免把不确定信息写入知识图谱。
+- 真实 PostgreSQL 验证通过：2025 年有效事实在 2025 时点可召回，在 2024/2026 时点均被过滤；临时数据已清理。
+- 自动化 Graph RAG 测试当前为 `14 passed`；下一步仍是自然语言时间抽取、冲突裁决策略和人工质量样本。
+
+## P2 冲突事实裁决策略首个切片（2026-08-04）
+
+- `GraphSearchRequest` 新增 `conflictPolicy`，支持 `all`、`prefer_vector`、`prefer_latest`；默认 `all`，不改变现有召回行为。
+- `RetrieveRequest` 和 Agent `knowledge_search` 同步支持 `graphConflictPolicy`，关系问题可以在保留全部证据、优先向量重叠或优先最新事实之间选择。
+- 冲突事实仍保留来源、时间和冲突标记；裁决只发生在返回层，不删除数据库候选，便于审计和后续人工复核。
+- 真实 PostgreSQL 验证通过：同一主体/关系的两个客体均保留，`prefer_latest` 仅返回较新事实；自动化 Graph RAG 测试当前为 `15 passed`。
+
+## P2 事实冲突标记首个切片（2026-08-03）
+
+- `GraphService.search_hybrid()` 按“主体 + 关系”分组识别不同客体，结果增加 `conflict`、`conflict_count` 和稳定的 `conflict_group`。
+- 冲突事实不会互相覆盖，仍保留各自的来源文档、来源分段和证据文本；合并上下文会追加冲突提示，交由生成层结合来源和时间判断。
+- 真实 PostgreSQL 验证通过：同一主体/关系指向两个客体时，两条事实均被保留并标记为同一冲突组；临时数据已清理。
+- 自动化 Graph RAG 测试当前为 `12 passed`；事实优先级、自动时间抽取和人工质量样本仍待补充。
+- 已修复迁移链冲突：保留已落库的 Graph RAG `20260803_0032`，将 workflow target node migration 顺延为 `20260803_0034` 并接在 `20260803_0033` 后；本机已执行 `alembic upgrade head`，当前数据库与唯一 head 均为 `20260803_0034`，`alembic check` 通过。
+- 新增 `GraphBuildRequest` 的 `documentIds` / `replaceExisting`，`POST /{kb_id}/graph/build` 支持只重建指定文档；重建前清理旧事实，避免同一分段内容变更后残留旧关系。
+- 真实 PostgreSQL 验证通过：两份文档先完整构建，再仅更新其中一份，旧事实被替换、另一份事实保留；本轮增量测试数据已清理。
+- 本轮最终图谱测试为 `10 passed`。Alembic 校验受仓库已有重复 `20260803_0032` revision（workflow migration 与 Graph RAG migration）阻断，未将其误记为本次实现通过。
 
 ## 风险与未决事项
 

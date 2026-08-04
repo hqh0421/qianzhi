@@ -155,7 +155,7 @@ Skill Run 表和工作流预览专表。
 - 支持异步索引、父子分段、多知识库检索、Embedding 缓存、结果格式化、解析器路由和 RAPTOR 基础能力。
 - 前端具有知识库列表、创建向导、文档详情、分段、命中测试和统计页面。
 - Graph RAG P0 已在 PostgreSQL 中加入实体、关系、事实和构建运行表；`GraphService` 支持显式 `主体 -- 关系 --> 客体` 标记的离线构建、按工作区/知识库隔离的只读查询以及与现有 PgVector 命中 ID 的证据合并。P0 API 为 `POST /api/v1/knowledge-bases/{kb_id}/graph/build` 和 `POST /api/v1/knowledge-bases/{kb_id}/graph/search`。
-- Graph RAG P1 已支持把现有 PgVector 命中的分段作为图谱锚点，进行最多两跳关系扩展；`KnowledgeService.retrieve()` 对关系问题自动路由并返回合并上下文/去重引用，同时将路由与命中统计写入 `knowledge_queries.retrieval_config`。评测集位于 `backend/evals/graph_rag_p1_eval.json`。仍没有 LLM 实体抽取、实体消歧、时间事实、社区摘要和生产级增量重建；普通向量/关键词链路保持不变。
+- Graph RAG P1 已支持把现有 PgVector 命中的分段作为图谱锚点，进行最多两跳关系扩展；`KnowledgeService.retrieve()` 对关系问题自动路由并返回合并上下文/去重引用，同时将路由与命中统计写入 `knowledge_queries.retrieval_config`。Graph build API 现在支持 `documentIds` / `replaceExisting` 按文档增量重建，文档删除会清理对应图事实及孤立关系/实体。评测集位于 `backend/evals/graph_rag_p1_eval.json`。仍没有 LLM 实体抽取、实体消歧、时间事实、社区摘要和生产级冲突治理；普通向量/关键词链路保持不变。
 - Graph RAG 评测指标位于 `backend/evals/graph_rag_metrics.py`，已提供 Recall@K、引用覆盖率、关系事实精确率、关系三元组准确率、路由准确率、缺失样本报告及多案例聚合；当前仅完成确定性单元测试，真实人工答案与线上样本统计待补。
 - Graph RAG 评测入口 `backend/evals/graph_rag_metrics.py` 现支持精确关系三元组命中率，以及可选延迟 P50/P95、token 平均值和样本数统计；未采集字段保持 `null`，避免虚构线上质量结论。
 - Graph RAG 评测新增 `backend/evals/graph_rag_metrics.py` 文件入口，可对采集的检索结果计算路由准确率、Recall@K、引用覆盖率和关系事实准确率，并显式报告缺失样本。

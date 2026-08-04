@@ -22,6 +22,14 @@ def test_p0_extracts_explicit_triples_with_normalized_names():
     assert normalize_graph_name("  A   B，") == "A B"
 
 
+def test_explicit_temporal_marker_is_carried_by_graph_candidate():
+    candidates = extract_graph_candidates(
+        "[2025-01-01..2025-12-31] Qianzhi -- uses --> PostgreSQL"
+    )
+    assert candidates[0].valid_from.isoformat() == "2025-01-01T00:00:00+00:00"
+    assert candidates[0].valid_to.isoformat() == "2025-12-31T00:00:00+00:00"
+
+
 def test_p0_graph_evidence_can_overlap_existing_pgvector_hits():
     graph_results = [
         {"source_segment_id": "seg-vector", "confidence": 1.0},
@@ -111,3 +119,61 @@ def test_retrieve_request_accepts_graph_aliases():
     )
     assert request.graph_enabled is False
     assert request.graph_hops == 2
+
+
+def test_graph_search_request_accepts_as_of_alias():
+    from app.schemas.knowledge import GraphSearchRequest
+
+    request = GraphSearchRequest.model_validate(
+        {"query": "PostgreSQL", "asOf": "2025-01-01T00:00:00Z"}
+    )
+    assert request.as_of.year == 2025
+
+
+def test_graph_search_request_accepts_conflict_policy():
+    from app.schemas.knowledge import GraphSearchRequest
+
+    request = GraphSearchRequest.model_validate(
+        {"query": "Qianzhi", "conflictPolicy": "prefer_latest"}
+    )
+    assert request.conflict_policy == "prefer_latest"
+
+
+def test_hybrid_context_preserves_conflict_marker():
+    context = build_hybrid_context(
+        "Qianzhi 的部署平台是什么关系？",
+        graph_results=[
+            {"subject": "Qianzhi", "predicate": "部署于", "object": "PostgreSQL", "source_segment_id": "seg-1", "evidence_text": "e1", "conflict": True, "conflict_count": 2, "conflict_group": "cg-1"},
+            {"subject": "Qianzhi", "predicate": "部署于", "object": "PgVector", "source_segment_id": "seg-2", "evidence_text": "e2", "conflict": True, "conflict_count": 2, "conflict_group": "cg-1"},
+        ],
+    )
+    assert context["citations"][0]["conflict"] is True
+    assert "冲突提示" in context["context"]
+
+
+def test_conflict_rank_is_exposed_in_graph_schema():
+    from app.schemas.knowledge import GraphSearchItem
+
+    item = GraphSearchItem(
+        subject="A",
+        predicate="uses",
+        object="B",
+        source_document_id="doc-1",
+        source_segment_id="seg-1",
+        evidence_text="A uses B",
+        conflict=True,
+        conflict_count=2,
+        conflict_group="group-1",
+        conflict_rank=1,
+    )
+    assert item.conflict_rank == 1
+
+
+def test_graph_build_request_accepts_incremental_document_aliases():
+    from app.schemas.knowledge import GraphBuildRequest
+
+    request = GraphBuildRequest.model_validate(
+        {"documentIds": ["doc-1"], "replaceExisting": True}
+    )
+    assert request.document_ids == ["doc-1"]
+    assert request.replace_existing is True
