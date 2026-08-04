@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
   Bot,
@@ -36,7 +36,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
-import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, fetchConversationMessages } from '@/lib/workflows'
+import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, fetchConversationMessages, resolveWorkflowRunApproval } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
@@ -417,6 +417,13 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const [pendingWorkflowPublication, setPendingWorkflowPublication] = useState<PendingWorkflowPublication | null>(null)
   const [isPublishingWorkflow, setIsPublishingWorkflow] = useState(false)
   const [isManagingWorkflowPublication, setIsManagingWorkflowPublication] = useState(false)
+  const resolveApproval = useCallback(async (decision: 'approve' | 'reject') => {
+    const currentRun = useExecutionStore.getState().workflowRun
+    if (!currentRun?.approvalId) return
+    const response = await resolveWorkflowRunApproval(currentRun.id, currentRun.approvalId, decision)
+    useExecutionStore.getState().setWorkflowRun(response.run)
+    await useExecutionStore.getState().loadWorkflowRuns(currentRun.workflowId)
+  }, [])
   const runStarterVariables = useMemo(
     () => getCanvasStarterVariables(canvasNodes).length
       ? getCanvasStarterVariables(canvasNodes)
@@ -2099,6 +2106,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               onCancelGeneration={cancelWorkflowGeneration}
               onWorkflowPromptChange={setWorkflowPrompt}
               onNewConversation={newConversation}
+              onResolveWorkflowApproval={resolveApproval}
               workflows={workflows}
             />
           )}

@@ -65,6 +65,9 @@ interface ExecutionCompletedData {
   createdAt?: string
   traceSpans?: WorkflowRun['traceSpans']
   traceSummary?: WorkflowRun['traceSummary']
+  approvalId?: string | null
+  approvalStatus?: WorkflowRun['approvalStatus']
+  approvalRequest?: WorkflowRun['approvalRequest']
   steps?: Array<{
     nodeId: string
     title: string
@@ -395,7 +398,9 @@ export function useWorkflowStream() {
             id: data.executionId,
             workflowId: data.workflowId,
             workflowName: data.workflowName || store.workflow?.name || '',
-            status: data.success && data.status !== 'failed' ? 'succeeded' : 'failed',
+            status: data.status === 'waiting_approval'
+              ? 'waiting_approval'
+              : data.success && data.status !== 'failed' ? 'succeeded' : 'failed',
             input,
             output: typeof data.output === 'string' ? data.output : JSON.stringify(data.output || ''),
             model: data.model || '',
@@ -412,6 +417,9 @@ export function useWorkflowStream() {
             steps: finalSteps,
             traceSpans: data.traceSpans,
             traceSummary: data.traceSummary,
+            approvalId: data.approvalId,
+            approvalStatus: data.approvalStatus,
+            approvalRequest: data.approvalRequest,
           }
           const blockPath = new Map<string, BlockRunStatus>()
           finalSteps.forEach((step) => {

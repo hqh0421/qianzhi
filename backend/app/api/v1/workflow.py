@@ -29,6 +29,7 @@ from app.schemas.copilot import (
 from app.schemas.workflow import (
     WorkflowAppSurfaceUpdateRequest,
     WorkflowGenerateRequest,
+    WorkflowApprovalRequest,
     WorkflowListEntryUpdateRequest,
     WorkflowListResponse,
     WorkflowNodeDefinitionListResponse,
@@ -441,6 +442,46 @@ async def get_workflow_run_steps(run_id: str):
         await session.close()
 
 
+@router.post("/runs/{run_id}/approval")
+async def resolve_workflow_run_approval(
+    run_id: str,
+    body: WorkflowApprovalRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """Approve or reject a paused workflow integration write action."""
+    session = session_factory.create_session()
+    try:
+        result = await workflow_service.resume_workflow_run(
+            session=session,
+            run_id=run_id,
+            workspace_id=current_workspace_id(),
+            actor_user_id=context.user.id if context.user else "",
+            approval_id=body.approval_id,
+            decision=body.decision,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.run_approval_resolved",
+            resource_type="workflow_run",
+            resource_id=run_id,
+            metadata={"decision": body.decision, "approvalId": body.approval_id},
+        )
+        await session.commit()
+        return {"run": result}
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        await session.rollback()
+        logger.exception("Resolve workflow approval failed")
+        raise
+    finally:
+        await session.close()
+
+
 @router.put("/{workflow_id}/state")
 async def save_workflow_state(
     workflow_id: str,
@@ -846,6 +887,7 @@ async def run_workflow(
             session=session,
             target_node_id=body.node_id,
             idempotency_key=body.idempotency_key,
+            actor_user_id=context.user.id if context.user else None,
         )
         await identity_service.append_audit_log(
             session,

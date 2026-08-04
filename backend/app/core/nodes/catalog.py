@@ -324,6 +324,20 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("params", "参数")],
         "subBlocks": [_field("parameters", "参数定义", "json", default_value=[])],
     },
+    "tool": {
+        "type": "tool",
+        "name": "插件工具动作",
+        "description": "调用当前成员已授权的第三方应用动作；授权信息由插件连接托管。",
+        "category": "integration",
+        "nodeCategory": "tools",
+        "priority": "P0",
+        "inputs": [_port("input", "输入")],
+        "outputs": [_port("output", "输出")],
+        "subBlocks": [
+            _field("tool", "插件动作", "integration-tool", placeholder="选择已授权的插件动作", required=True),
+            _field("payload", "动作参数", "json", default_value={}, helper="按动作要求填写 JSON 参数；插件连接负责鉴权。"),
+        ],
+    },
     "datetime": {
         "type": "datetime",
         "name": "日期时间",

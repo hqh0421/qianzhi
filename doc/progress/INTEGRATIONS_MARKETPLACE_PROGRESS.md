@@ -326,6 +326,23 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
   Gmail 也尚未使用真实 Google 测试账号完成受限 scope 审核与发信验收。上述真实租户验收是上线门禁，
   Webhook、跨进程刷新锁、连接授权 grant 和市场升级治理属于 P1/M4，不计入本轮 P0 完成范围。
 
+## 2026-08-04 工作流写动作运行前审批与钉钉节点开放
+
+- 新增 `workflow_runs` 审批字段与 `20260804_0038` 迁移，工作流写动作状态为 `waiting_approval -> approved -> succeeded/failed`，拒绝与超时分别落为 `rejected`、`expired`。
+- 工作流在执行钉钉群消息、钉钉待办等 `approvalMode=always` 动作前保存不可变 checkpoint，审批只允许发起人处理，并校验动作参数哈希，批准后从原节点恢复，不重复执行前置节点。
+- 新增 `POST /api/v1/workflows/runs/{run_id}/approval`，前端工作流配置面板显示动作参数并提供“批准并继续 / 拒绝”操作；拒绝、过期和凭证失效均不会执行钉钉写动作。
+- 工作流工具节点从当前成员可见的动态工具注册表加载 `dingtalk_send_group_message` 与 `dingtalk_create_todo`，继续沿用连接可见性、动作绑定和 actor 二次校验。
+- 验证通过：Python `compileall`、前端 `npm.cmd run type-check`、Docker Alembic `No new upgrade operations detected`、`git diff --check`。
+- 待真实租户验收：分别运行钉钉群消息和待办工作流，验证暂停、审批、恢复、拒绝、过期、审计记录与重复提交幂等行为。
+
+## 2026-08-04 工作流自然语言编排接入第三方动作
+
+- 修复工作流 Copilot 子智能体工具白名单缺少租户级集成动作的问题。当前成员已启用的 Gmail、飞书、钉钉动作会注入工作流编排发现目录。
+- 当用户输入“用钉钉群消息播报当前时间”等需求时，编排提示明确要求使用真实的 `dingtalk_send_group_message_<connection>` 工具名，生成 `type=tool` 节点并写入 `config.tool`，不再降级为普通说明节点或旧通信节点。
+- 生成/编辑 SSE 入口补充可信 actor 传递，确保编排阶段读取的是当前成员可见插件；运行阶段仍由连接 owner、动作绑定和运行前审批共同校验。
+- 时间播报建议编排为：`start -> datetime -> tool(dingtalk_send_group_message) -> end`，消息正文使用 `{{datetime.output}}`，运行时先进入审批，批准后才发送。
+- 验证通过：Python `compileall`、`git diff --check`；前端本轮无结构改动，沿用已通过的 TypeScript 检查。
+
 ## 后续记录格式
 
 每次实施完成后增加日期小节，记录：交付范围、代码/迁移/API 证据、测试命令与结果、已知风险、下一步。跨模块摘要同步到 [项目总览](PROJECT_STATUS.md)。
@@ -425,6 +442,13 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 ## 2026-08-04 setupStatus 聚合状态接口
 
+## 2026-08-04 工作流工具节点与插件动作入口
+
+- 修复“添加节点”只显示静态节点、看不到已配置插件动作的问题：前端新增统一 `tool` 节点，工具页签从 `/api/v1/agents/tools` 加载当前成员可见的 Gmail、飞书、钉钉动作。
+- 点击插件动作会直接创建 `type=tool` 节点，并写入真实 `config.tool` 与 `config.payload`；插件连接负责授权和密钥，工作流不再要求填写第三方 URL、Token 或 Secret。
+- 后端节点目录同步登记 `tool` 类型，工作流 Copilot 增加插件动作和无输入任务规则：当前时间播报应使用 `start -> datetime -> tool -> end`，没有业务输入时不得保留必填 `start.query`。
+- 验证：`python -m compileall -q backend/app`、前端 TypeScript 检查、`git diff --check` 通过。待浏览器回归：刷新页面后在“添加节点 -> 工具”确认钉钉群消息动作出现，并创建真实工具节点。
+
 ## 2026-08-04 统一配置状态刷新
 
 - 接入已有 `GET /api/v1/integrations/setup-status` 聚合结果作为“我的”页面配置进度的优先数据源，避免卡片继续只读取 Provider Config 或本地连接列表。
@@ -440,3 +464,20 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 代码证据：`backend/app/services/integration_setup_status_service.py`、`backend/app/schemas/integration_setup.py`、
   `backend/app/api/v1/integrations.py`、`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
 - 验证：后端定向测试 `8 passed`、Ruff、Python 编译检查、前端 TypeScript 和 `git diff --check` 通过。
+
+## 2026-08-04 钉钉接入 Agent 与工作流执行链路
+
+## 2026-08-04 本轮代码提交与远端同步
+
+- 已完成工作流插件动作节点入口、钉钉动作动态加载、Copilot 插件动作编排规则和无输入任务规则。
+- 已完成本地静态验证：Python `compileall`、前端 TypeScript 检查、`git diff --check`；相关后端测试 `15 passed`。
+- 本条记录随本轮代码提交同步到 Gitee `origin/v1`。
+
+- 钉钉工作区连接已可由 `IntegrationActionBindingService` 按动作绑定动态生成两个 Agent Tool：`dingtalk_send_group_message`、`dingtalk_create_todo`。
+- 补齐工作流普通执行、流式执行、Agent 节点和 Workflow Tool 的可信成员透传：登录成员 ID 由服务端注入 `NodeExecutionContext`，工具节点不能从工作流配置伪造 actor。
+- 工作流 Tool 节点现在可以加载当前工作区已启用且已暴露的钉钉动作；钉钉发送群消息和创建待办仍沿用 `approval_mode=always`，执行器二次校验连接可见性和 actor。
+- 参考 Sim 的集成模型，保留“一个服务 = 动作集合 + 可选触发器”的边界：当前先接入 Action，Webhook/事件 Trigger 作为下一阶段，不把凭据或连接 ID直接暴露给模型。
+- 代码证据：`backend/app/core/nodes/base.py`、`backend/app/core/nodes/handlers/_tool.py`、`backend/app/services/workflow_service.py`、`backend/app/api/v1/workflow_stream.py`。
+- 下一步验收：在真实钉钉租户中启用动作绑定，创建“开始 -> 工具 -> 结束”工作流，分别验证群消息和待办的审批、执行、幂等、审计与失败回传；再实现钉钉事件 Webhook Trigger。
+- 安全边界：工作流工具节点暂时拒绝 `approvalMode=always` 的集成写动作，避免绕过 Agent Runtime 审批；工作流写动作需要下一阶段增加“运行前审批 / 恢复执行”状态机后再开放。
+- Agent 节点配置面板已改为从 `GET /api/v1/agents/tools` 动态加载当前成员可见的 Gmail、飞书、钉钉动作，按服务分组并标记需要审批的写动作；不再依赖硬编码动作列表。

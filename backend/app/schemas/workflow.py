@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import ConfigDict, Field
 
 from app.schemas.model import BaseSchema
@@ -44,6 +46,11 @@ class WorkflowRunRequest(BaseSchema):
     input: str = Field(default="")
     node_id: str | None = None
     idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class WorkflowApprovalRequest(BaseSchema):
+    approval_id: str = Field(alias="approvalId", min_length=1, max_length=96)
+    decision: Literal["approve", "reject"]
 
 
 class WorkflowSaveRequest(BaseSchema):

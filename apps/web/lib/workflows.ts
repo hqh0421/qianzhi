@@ -91,7 +91,7 @@ export type WorkflowRun = {
   workflowId: string
   workflowName: string
   invocationSource?: 'platform' | 'external_api' | 'workflow_tool' | string
-  status: 'succeeded' | 'failed' | 'running' | 'pending'
+  status: 'succeeded' | 'failed' | 'running' | 'pending' | 'waiting_approval'
   input: string
   output: string
   steps: Array<{
@@ -126,6 +126,16 @@ export type WorkflowRun = {
     spanCount: number
     hasErrors: boolean
   }
+  approvalId?: string | null
+  approvalStatus?: 'pending' | 'approved' | 'rejected' | 'expired' | null
+  approvalRequest?: {
+    approvalId: string
+    tool: string
+    title: string
+    description?: string
+    arguments?: Record<string, unknown>
+    expiresAt?: string
+  } | null
 }
 
 export type WorkflowRunStepDetail = WorkflowRun['steps'][number] & {
@@ -343,6 +353,17 @@ export async function fetchAllWorkflowRuns(options: {
 export async function fetchWorkflowRunDetail(runId: string): Promise<WorkflowRunDetail> {
   const data = await apiGet<WorkflowRunDetail>(`/workflows/runs/${runId}/steps`)
   return data
+}
+
+export async function resolveWorkflowRunApproval(
+  runId: string,
+  approvalId: string,
+  decision: 'approve' | 'reject',
+): Promise<{ run: WorkflowRun }> {
+  return apiPost<{ run: WorkflowRun }>(`/workflows/runs/${encodeURIComponent(runId)}/approval`, {
+    approvalId,
+    decision,
+  })
 }
 
 export function createFallbackWorkflow(prompt: string): WorkflowDefinition {

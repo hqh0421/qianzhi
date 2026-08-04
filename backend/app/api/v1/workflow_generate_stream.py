@@ -124,6 +124,7 @@ def _build_generation_agent_request(
 async def _generate_stream_events(
     body: WorkflowGenerateRequest,
     workspace_id: str,
+    actor_user_id: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """生成器：先返回工作流数据，再逐块推送解释文本。"""
     start_time = time.time()
@@ -196,6 +197,7 @@ async def _generate_stream_events(
                 model_config=config,
                 progress_callback=_push_progress,
                 abort_signal=abort_signal,
+                trusted_actor_id=actor_user_id,
             )
             if response.status == "aborted":
                 return  # 被取消，不抛异常
@@ -534,6 +536,7 @@ async def _edit_stream_events(
     workflow_id: str,
     body: WorkflowCopilotEditRequest,
     workspace_id: str,
+    actor_user_id: str | None = None,
 ) -> AsyncGenerator[str, None]:
     _EDIT_STEPS = [
         {"stepId": "analyzing", "label": "读取上下文", "description": "读取当前工作流和会话历史", "status": "pending"},
@@ -602,6 +605,7 @@ async def _edit_stream_events(
                 model_config=config,
                 progress_callback=_push_progress,
                 abort_signal=abort_signal,
+                trusted_actor_id=actor_user_id,
             )
 
         copilot_task = asyncio.create_task(_run_copilot())
@@ -862,7 +866,7 @@ async def _edit_stream_events(
 @router.post("/generate/stream")
 async def generate_workflow_stream(
     body: WorkflowGenerateRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
     _csrf: None = Depends(require_csrf_token),
 ):
     """SSE 流式生成/编辑工作流。
@@ -896,7 +900,7 @@ async def generate_workflow_stream(
             max_steps=body.max_steps,
         )
         return StreamingResponse(
-            _edit_stream_events(body.workflow_id, edit_body, workspace_id),
+            _edit_stream_events(body.workflow_id, edit_body, workspace_id, context.user.id if context.user else None),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -906,7 +910,7 @@ async def generate_workflow_stream(
         )
 
     return StreamingResponse(
-        _generate_stream_events(body, workspace_id),
+        _generate_stream_events(body, workspace_id, context.user.id if context.user else None),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -920,7 +924,7 @@ async def generate_workflow_stream(
 async def edit_workflow_stream(
     workflow_id: str,
     body: WorkflowCopilotEditRequest,
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
     _csrf: None = Depends(require_csrf_token),
 ):
     """Primary Copilot edit stream endpoint.
@@ -929,7 +933,7 @@ async def edit_workflow_stream(
     blank-workflow creation path.
     """
     return StreamingResponse(
-        _edit_stream_events(workflow_id, body, current_workspace_id()),
+        _edit_stream_events(workflow_id, body, current_workspace_id(), context.user.id if context.user else None),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -47,7 +47,7 @@ export function WorkflowRunList({
             </span>
           </div>
           <span className="logsRunDate">{formatTime(run.createdAt)}</span>
-          <span><span className={`traceStatusBadge ${statusClass(run.status)}`}>{statusLabels[run.status] ?? run.status}</span></span>
+          <span><span className={`traceStatusBadge ${statusClass(run.status)}`}>{(statusLabels as Record<string, string>)[run.status] ?? (run.status === 'waiting_approval' ? '待审批' : run.status)}</span></span>
           <span className="logsRunModel" title={run.model || '—'}>{run.model || '—'}</span>
           <span className="logsRunNumber">{run.tokens || 0}</span>
           <span className="logsRunNumber">{formatDuration(run.durationMs)}</span>

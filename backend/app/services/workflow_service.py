@@ -10,12 +10,14 @@ import json
 import math
 import re
 import time
-from datetime import datetime
+import uuid
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
+from app.core.agent.tool_safety import approval_key
 from app.core.nodes.utils import build_node_inputs
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
@@ -609,6 +611,9 @@ def _serialize_workflow_run(row) -> dict:
             "tokens": row.tokens,
             "durationMs": row.duration_ms,
             "createdAt": format_datetime(row.created_at),
+            "approvalId": row.approval_id,
+            "approvalStatus": row.approval_status,
+            "approvalRequest": (row.checkpoint or {}).get("approvalRequest"),
         },
         **(
             {"traceSpans": row.trace_spans or [], "traceSummary": row.trace_summary or {}}
@@ -664,6 +669,9 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str, tenant_i
                 "tokens": run.tokens,
                 "durationMs": run.duration_ms,
                 "createdAt": format_datetime(run.created_at),
+                "approvalId": run.approval_id,
+                "approvalStatus": run.approval_status,
+                "approvalRequest": (run.checkpoint or {}).get("approvalRequest"),
             },
             **(
                 {"traceSpans": run.trace_spans or [], "traceSummary": run.trace_summary or {}}
@@ -941,6 +949,9 @@ async def run_workflow(
     idempotency_key: str | None = None,
     workflow_snapshot: dict | None = None,
     input_variables: dict[str, object] | None = None,
+    actor_user_id: str | None = None,
+    resume_checkpoint: dict | None = None,
+    approved_approval_id: str | None = None,
     invocation_source: str = "platform",
 ) -> dict:
     if not idempotency_key:
@@ -953,6 +964,9 @@ async def run_workflow(
             target_node_id,
             workflow_snapshot,
             input_variables,
+            actor_user_id,
+            resume_checkpoint,
+            approved_approval_id,
             invocation_source,
         )
 
@@ -980,6 +994,9 @@ async def run_workflow(
             target_node_id,
             workflow_snapshot,
             input_variables,
+            actor_user_id,
+            resume_checkpoint,
+            approved_approval_id,
             invocation_source,
         )
         result["idempotencyKey"] = idempotency_key
@@ -993,6 +1010,97 @@ async def run_workflow(
         raise
 
 
+async def resume_workflow_run(
+    *,
+    session: AsyncSession,
+    run_id: str,
+    workspace_id: str,
+    actor_user_id: str,
+    approval_id: str,
+    decision: str,
+) -> dict:
+    """Approve or reject one durable workflow write-action checkpoint."""
+    repository = WorkflowRunRepository(session)
+    run = await repository.get_for_update(run_id, tenant_id=workspace_id)
+    if not run:
+        raise ValueError("工作流运行记录不存在。")
+    if run.status != "waiting_approval" or run.approval_status != "pending":
+        raise ValueError("该工作流当前没有等待处理的审批。")
+    if run.approval_id != approval_id:
+        raise ValueError("审批凭证与当前工作流运行不匹配。")
+    if run.actor_user_id and run.actor_user_id != actor_user_id:
+        raise ValueError("只有发起该工作流的成员可以处理审批。")
+    if run.approval_expires_at and run.approval_expires_at <= datetime.now(timezone.utc):
+        result = _workflow_run_row_payload(run, status="expired", approval_status="expired")
+        await repository.update_run(run, result)
+        result.pop("checkpoint", None)
+        return result
+    if decision not in {"approve", "reject"}:
+        raise ValueError("审批决定只能是 approve 或 reject。")
+    if decision == "reject":
+        result = _workflow_run_row_payload(
+            run,
+            status="failed",
+            approval_status="rejected",
+            output="工作流写动作审批已拒绝。",
+            error="工作流写动作审批已拒绝。",
+        )
+        await repository.update_run(run, result)
+        result.pop("checkpoint", None)
+        return result
+
+    checkpoint = dict(run.checkpoint or {})
+    if checkpoint.get("approvalKey") != run.approval_key:
+        raise ValueError("工作流审批快照已失效，请重新运行工作流。")
+    from app.services.model_service import ModelConfigService
+
+    model_config = await ModelConfigService(session).get_config(workspace_id)
+    return await run_workflow(
+        run.workflow_id,
+        run.input,
+        workspace_id=workspace_id,
+        session=session,
+        model_config=model_config,
+        target_node_id=run.target_node_id,
+        actor_user_id=actor_user_id,
+        resume_checkpoint=checkpoint,
+        approved_approval_id=approval_id,
+    )
+
+
+def _workflow_run_row_payload(
+    run,
+    *,
+    status: str,
+    approval_status: str,
+    output: str | None = None,
+    error: str | None = None,
+) -> dict:
+    return {
+        "id": run.id,
+        "workflowId": run.workflow_id,
+        "workflowName": run.workflow_name,
+        "workflowHash": run.workflow_hash or "",
+        "targetNodeId": run.target_node_id or "",
+        "status": status,
+        "input": run.input,
+        "output": output if output is not None else run.output,
+        "steps": run.steps or [],
+        "currentStep": len(run.steps or []),
+        "progress": _calculate_run_progress(run.steps or []),
+        "model": run.model,
+        "tokens": run.tokens,
+        "durationMs": run.duration_ms,
+        "createdAt": run.created_at.isoformat() if run.created_at else "",
+        "actorUserId": run.actor_user_id,
+        "approvalId": run.approval_id,
+        "approvalStatus": approval_status,
+        "approvalKey": run.approval_key,
+        "approvalExpiresAt": run.approval_expires_at,
+        "error": error or "",
+    }
+
+
 async def _run_workflow_uncached(
     workflow_id: str,
     input_text: str,
@@ -1002,6 +1110,9 @@ async def _run_workflow_uncached(
     target_node_id: str | None = None,
     workflow_snapshot: dict | None = None,
     input_variables: dict[str, object] | None = None,
+    actor_user_id: str | None = None,
+    resume_checkpoint: dict | None = None,
+    approved_approval_id: str | None = None,
     invocation_source: str = "platform",
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
@@ -1016,6 +1127,9 @@ async def _run_workflow_uncached(
             target_node_id,
             workflow_snapshot,
             input_variables,
+            actor_user_id,
+            resume_checkpoint,
+            approved_approval_id,
             invocation_source,
         )
     finally:
@@ -1031,9 +1145,13 @@ async def _run_workflow_with_slot(
     target_node_id: str | None = None,
     workflow_snapshot: dict | None = None,
     input_variables: dict[str, object] | None = None,
+    actor_user_id: str | None = None,
+    resume_checkpoint: dict | None = None,
+    approved_approval_id: str | None = None,
     invocation_source: str = "platform",
 ) -> dict:
-    workflow = copy.deepcopy(workflow_snapshot) if workflow_snapshot else (
+    checkpoint = resume_checkpoint or {}
+    workflow = copy.deepcopy(checkpoint.get("workflow") or workflow_snapshot) if (checkpoint or workflow_snapshot) else (
         await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
         if session
         else get_workflow(workflow_id)
@@ -1046,10 +1164,10 @@ async def _run_workflow_with_slot(
     source_workflow_hash = workflow_definition_hash(workflow)
     workflow = _repair_missing_branch_handles(workflow)
     validate_workflow_for_persistence(workflow)
-    started_at = time.time()
-    steps = []
-    step_outputs: dict[str, str] = {}
-    variables = build_initial_variables(input_text)
+    started_at = float(checkpoint.get("startedAt") or time.time())
+    steps = list(checkpoint.get("steps") or [])
+    step_outputs: dict[str, str] = dict(checkpoint.get("stepOutputs") or {})
+    variables = dict(checkpoint.get("variables") or build_initial_variables(input_text))
     if input_variables:
         variables.update(input_variables)
     # Start defaults are fallbacks. Runtime input must win when provided.
@@ -1063,12 +1181,15 @@ async def _run_workflow_with_slot(
                         dv = item.get("defaultValue", "")
                         if variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
-    total_tokens = 0
+    total_tokens = int(checkpoint.get("totalTokens") or 0)
+    active_edge_ids: set[str] = set(checkpoint.get("activeEdgeIds") or [])
+    start_index = int(checkpoint.get("nextIndex") or 0)
+    run_id = str(checkpoint.get("runId") or f"wfr_{int(time.time() * 1000)}")
+    approval_granted = bool(approved_approval_id and checkpoint.get("approvalId") == approved_approval_id)
 
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
     plan = planner.build_plan(workflow["nodes"], workflow["edges"], target_node_id)
-    active_edge_ids: set[str] = set()
     logger.info(
         "Running workflow: id=%s name=%s nodes=%d edges=%d target=%s inputLen=%d model=%s",
         workflow_id,
@@ -1086,6 +1207,8 @@ async def _run_workflow_with_slot(
     )
 
     for i, node in enumerate(plan.nodes):
+        if i < start_index:
+            continue
         node_id = node["id"]
         if not _node_should_run(node_id, node, plan.incoming_edges, active_edge_ids):
             logger.info(
@@ -1143,7 +1266,36 @@ async def _run_workflow_with_slot(
             model_config=model_config,
             session=session,
             workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            workflow_approval_granted=approval_granted,
         )
+        approval = await _workflow_action_approval(context, handler)
+        approval_matches = bool(
+            approval
+            and approval_granted
+            and approval["approvalKey"] == checkpoint.get("approvalKey")
+        )
+        if approval and not approval_matches:
+            return await _pause_workflow_for_approval(
+                session=session,
+                workflow=workflow,
+                workflow_id=workflow_id,
+                workspace_id=workspace_id,
+                workflow_hash=source_workflow_hash,
+                input_text=input_text,
+                target_node_id=target_node_id,
+                actor_user_id=actor_user_id,
+                steps=steps,
+                step_outputs=step_outputs,
+                variables=variables,
+                active_edge_ids=active_edge_ids,
+                total_tokens=total_tokens,
+                started_at=started_at,
+                next_index=i,
+                run_id=run_id,
+                approval=approval,
+            )
+        context.workflow_approval_granted = approval_matches
         step_started_at = time.time()
         step_started_at_iso = _current_node_time_iso()
         timeout_seconds = _node_timeout_seconds(node)
@@ -1224,6 +1376,7 @@ async def _run_workflow_with_slot(
             node_result.outputs.setdefault("maxAttempts", attempt_count)
             node_result.outputs.setdefault("retried", attempt > 1)
         step_duration_ms = int((time.time() - step_started_at) * 1000)
+        approval_granted = False
         result = node_result.to_step_output()
         output = result["output"]
         _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
@@ -1294,7 +1447,7 @@ async def _run_workflow_with_slot(
     status = "failed" if any(step["status"] == "failed" for step in steps) else "succeeded"
 
     result = {
-        "id": f"wfr_{int(time.time() * 1000)}",
+        "id": run_id,
         "workflowId": workflow_id,
         "workflowName": workflow["name"],
         "workflowHash": source_workflow_hash,
@@ -1310,9 +1463,16 @@ async def _run_workflow_with_slot(
         "tokens": total_tokens,
         "durationMs": duration_ms,
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "actorUserId": actor_user_id,
+        "approvalStatus": "approved" if approved_approval_id else None,
     }
     if session:
-        await WorkflowRunRepository(session).create_with_steps(result, tenant_id=workspace_id)
+        repository = WorkflowRunRepository(session)
+        existing = await repository.get(run_id, tenant_id=workspace_id)
+        if existing:
+            await repository.update_run(existing, result)
+        else:
+            await repository.create_with_steps(result, tenant_id=workspace_id)
     logger.info(
         "Workflow run finished: id=%s run=%s source=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
         workflow_id,
@@ -1324,6 +1484,129 @@ async def _run_workflow_with_slot(
         total_tokens,
         safe_log_preview(final_output),
     )
+    return result
+
+
+async def _workflow_action_approval(context: NodeExecutionContext, handler) -> dict | None:
+    """Resolve approval metadata for a workflow tool node without executing it."""
+    if context.node.get("type") != "tool" or context.session is None:
+        return None
+    from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+    from app.core.nodes.handlers._tool import ToolNodeHandler
+
+    if not isinstance(handler, ToolNodeHandler):
+        return None
+    config = handler.resolved_config(context)
+    tool_name = str(config.get("tool") or config.get("toolName") or "").strip()
+    if not tool_name:
+        return None
+    registry = await load_agent_tool_registry(
+        session=context.session,
+        workspace_id=context.workspace_id,
+        actor_user_id=context.actor_user_id,
+    )
+    definition = registry.get(tool_name)
+    if not definition or definition.params.get("approvalMode") != "always":
+        return None
+    arguments = handler._build_payload(config, context)
+    arguments.pop("actor_user_id", None)
+    return {
+        "tool": tool_name,
+        "title": definition.title,
+        "description": definition.description,
+        "arguments": arguments,
+        "approvalKey": approval_key(tool_name, arguments),
+    }
+
+
+async def _pause_workflow_for_approval(
+    *,
+    session: AsyncSession | None,
+    workflow: dict,
+    workflow_id: str,
+    workspace_id: str,
+    workflow_hash: str,
+    input_text: str,
+    target_node_id: str | None,
+    actor_user_id: str | None,
+    steps: list[dict],
+    step_outputs: dict[str, str],
+    variables: dict,
+    active_edge_ids: set[str],
+    total_tokens: int,
+    started_at: float,
+    next_index: int,
+    run_id: str,
+    approval: dict,
+) -> dict:
+    if session is None:
+        raise ValueError("工作流写动作审批需要数据库会话。")
+    approval_id = f"wa_{int(time.time() * 1000)}_{uuid.uuid4().hex[:10]}"
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    checkpoint = {
+        "runId": run_id,
+        "workflow": copy.deepcopy(workflow),
+        "workflowHash": workflow_hash,
+        "input": input_text,
+        "targetNodeId": target_node_id or "",
+        "actorUserId": actor_user_id,
+        "steps": steps,
+        "stepOutputs": step_outputs,
+        "variables": variables,
+        "activeEdgeIds": sorted(active_edge_ids),
+        "totalTokens": total_tokens,
+        "startedAt": started_at,
+        "nextIndex": next_index,
+        "approvalId": approval_id,
+        "approvalKey": approval["approvalKey"],
+        "approvalRequest": {
+            "approvalId": approval_id,
+            "tool": approval["tool"],
+            "title": approval["title"],
+            "description": approval["description"],
+            "arguments": approval["arguments"],
+            "expiresAt": expires_at.isoformat(),
+        },
+    }
+    result = {
+        "id": run_id,
+        "workflowId": workflow_id,
+        "workflowName": workflow.get("name", ""),
+        "workflowHash": workflow_hash,
+        "targetNodeId": target_node_id or "",
+        "status": "waiting_approval",
+        "input": input_text,
+        "output": "工作流已暂停，等待批准后继续。",
+        "steps": steps,
+        "currentStep": len(steps) + 1,
+        "progress": _calculate_run_progress(steps),
+        "model": "",
+        "tokens": total_tokens,
+        "durationMs": int((time.time() - started_at) * 1000),
+        "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "actorUserId": actor_user_id,
+        "approvalId": approval_id,
+        "approvalStatus": "pending",
+        "approvalKey": approval["approvalKey"],
+        "approvalExpiresAt": expires_at,
+        "approvalRequest": {
+            "approvalId": approval_id,
+            "approvalKey": approval["approvalKey"],
+            "tool": approval["tool"],
+            "title": approval["title"],
+            "description": approval["description"],
+            "arguments": approval["arguments"],
+            "expiresAt": expires_at.isoformat(),
+        },
+        "checkpoint": checkpoint,
+    }
+    repository = WorkflowRunRepository(session)
+    existing = await repository.get(run_id, tenant_id=workspace_id)
+    if existing:
+        await repository.update_run(existing, result)
+    else:
+        await repository.create_with_steps(result, tenant_id=workspace_id)
+    result.pop("checkpoint", None)
     return result
 
 
