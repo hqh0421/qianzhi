@@ -155,7 +155,7 @@ class WorkflowToolPublishRequest(BaseSchema):
     tool_key: str = Field(..., min_length=2, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     display_name: str = Field(..., min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
-    successful_run_id: str | None = Field(default=None, max_length=64)
+    version: int | None = Field(default=None, ge=1, le=2_147_483_647)
     source_workflow_hash: str = Field(..., min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
 
 
@@ -204,6 +204,10 @@ class WorkflowToolListResponse(BaseSchema):
 class WorkflowToolPreviewResponse(BaseSchema):
     source_workflow_id: str
     source_workflow_hash: str
+    next_version: int = 1
+    current_tool_key: str | None = None
+    current_display_name: str | None = None
+    current_description: str | None = None
     input_schema: dict
     output_schema: dict
     field_mapping: dict

@@ -153,7 +153,7 @@ async def publish_workflow_tool(
         tool = await service.publish(
             current_workspace_id(), workflow_id,
             tool_key=body.tool_key, display_name=body.display_name, description=body.description,
-            successful_run_id=body.successful_run_id,
+            version=body.version,
             expected_source_hash=body.source_workflow_hash,
             actor_user_id=context.user.id if context.user else None,
         )

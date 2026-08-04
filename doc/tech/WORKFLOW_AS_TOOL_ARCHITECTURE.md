@@ -202,7 +202,7 @@ AgentRuntime
 - 要求至少一个有效开始节点和结束节点。
 - 校验开始变量 ID、名称和结束输出名称稳定且无重复。
 - 阻止引用不存在的模型、知识库、文件、动态工具、MCP、Skill 或其他 Workflow Tool。
-- V1 要求发布前存在至少一次基于当前 workflow hash 的成功试运行。
+- 不查询工作流运行记录，也不把成功试运行作为发布条件；试运行只用于用户主动调试。
 
 #### WorkflowToolSchemaCompiler
 
@@ -524,9 +524,10 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 
 工作流工具栏增加“发布为工具”：
 
-- 首次发布：名称、tool key、description、输入输出预览、风险和成功试运行证据。
+- 首次发布：使用中文表单确认名称、tool key、版本号、description、输入输出预览和风险。
 - 更新发布：草稿与 active revision diff、schema breaking change、受影响 Agent 数量。
-- 已发布状态：版本、调用次数、最近成功率、绑定 Agent、停用和回滚。
+- 已发布状态：展示当前状态和版本历史，支持停用、重新启用、切换版本、发布新版本和解除发布。
+- 解除发布属于不可逆操作，前端必须二次确认；普通下架优先使用可恢复的停用操作。
 
 智能体编辑页：
 
@@ -552,7 +553,7 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 
 ## 15. 兼容与迁移策略
 
-- 不自动把现有所有工作流发布成工具；用户必须显式校验、试运行和发布。
+- 不自动把现有所有工作流发布成工具；用户必须显式保存、确认发布信息并发布，试运行可选。
 - 当前 `run_workflow` 暂时保留，避免破坏 workflow 子智能体已有查询、试运行和诊断能力。
 - 新用户智能体不得把裸 `run_workflow` 写入 `toolRefs`；必须使用 `workflowRefs`。
 - 旧会话里的 `run_workflow` tool call 继续可读，trace 展示为 legacy internal call。
@@ -570,7 +571,7 @@ POST   /api/v1/workflows/{workflowId}/tool-publications/revisions/{revisionId}/a
 
 ### 16.2 发布与版本
 
-- 未校验、未成功试运行、跨工作区资源和坏图不能发布。
+- 未保存/未通过结构校验、跨工作区资源和坏图不能发布；没有试运行记录不影响发布。
 - 发布后编辑草稿不改变 active revision。
 - 并发发布不会产生错乱 active revision。
 - 回滚后新调用命中旧 revision，历史 run 仍指向原 revision。

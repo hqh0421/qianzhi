@@ -1,4 +1,5 @@
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -8,8 +9,13 @@ from app.core.agent.runtime import _attach_workflow_tools_to_subagent
 from app.core.agent.subagent import SubAgentDefinition, SubAgentRegistry
 from app.core.agent.tool_safety import requires_confirmation
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
+from app.models.workflow_tool import WorkflowToolRevision
 from app.services import workflow_service
-from app.services.workflow_tool_service import compile_workflow_tool_contract, workflow_definition_hash
+from app.services.workflow_tool_service import (
+    WorkflowToolService,
+    compile_workflow_tool_contract,
+    workflow_definition_hash,
+)
 
 
 async def _noop(payload, session):  # pragma: no cover - registry fixture only
@@ -52,10 +58,72 @@ def test_compile_contract_from_start_and_end_nodes():
     assert contract["riskSummary"]["sideEffectNodes"][0]["id"] == "api"
 
 
+def test_compile_contract_accepts_dify_style_start_variables():
+    snapshot = _snapshot()
+    snapshot["nodes"][0]["config"]["variables"] = [
+        {
+            "variable": "csv_url",
+            "type": "text-input",
+            "label": "CSV文件URL",
+            "default": "https://example.test/input.csv",
+            "required": True,
+        }
+    ]
+
+    contract = compile_workflow_tool_contract(snapshot)
+
+    assert contract["inputSchema"]["required"] == ["csv_url"]
+    assert contract["inputSchema"]["properties"]["csv_url"]["default"] == "https://example.test/input.csv"
+
+
 def test_definition_hash_ignores_editor_timestamps():
     left = _snapshot()
     right = {**_snapshot(), "updatedAt": "tomorrow", "createdAt": "yesterday"}
     assert workflow_definition_hash(left) == workflow_definition_hash(right)
+
+
+@pytest.mark.asyncio
+async def test_publish_does_not_require_a_previous_workflow_run(monkeypatch):
+    class FakeSession:
+        def __init__(self):
+            self.scalar_results = iter([None, None, 0])
+            self.added = []
+
+        async def scalar(self, statement):
+            return next(self.scalar_results)
+
+        def add(self, value):
+            self.added.append(value)
+
+        async def flush(self):
+            return None
+
+    session = FakeSession()
+    service = WorkflowToolService(session)  # type: ignore[arg-type]
+    service._workflow = AsyncMock(return_value=object())
+    monkeypatch.setattr(workflow_service, "workflow_to_dict", lambda row: _snapshot())
+    expected_hash = workflow_definition_hash(_snapshot())
+
+    async def return_created_tool(workspace_id, workflow_id):
+        return next(item for item in session.added if not isinstance(item, WorkflowToolRevision))
+
+    service.get_by_workflow = return_created_tool  # type: ignore[method-assign]
+
+    tool = await service.publish(
+        "workspace-1",
+        "wf_demo",
+        tool_key="wf_demo",
+        display_name="演示工具",
+        description="无需预运行即可发布",
+        version=3,
+        expected_source_hash=expected_hash,
+        actor_user_id="user-1",
+    )
+
+    revision = next(item for item in session.added if isinstance(item, WorkflowToolRevision))
+    assert tool.tool_key == "wf_demo"
+    assert revision.version == 3
+    assert revision.successful_run_id is None
 
 
 def test_published_workflow_tools_always_require_confirmation():

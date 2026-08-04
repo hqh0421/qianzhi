@@ -2492,6 +2492,16 @@ mark.searchHighlightCurrent {
   color: #6366f1;
 }
 
+.canvasToolbarPublishButton {
+  gap: 5px;
+  width: auto;
+  padding: 0 9px;
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .canvasToolbarDivider {
   background: #e2e8f0;
   height: 16px;
@@ -8995,6 +9005,169 @@ textarea {
   color: #b42318;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.workflowPublishWarnings {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #93370d;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.workflowPublishManagement {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.workflowPublishStatusRow,
+.workflowPublishRevisionList,
+.workflowPublishDangerZone {
+  padding: 12px;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #fcfcfd;
+}
+
+.workflowPublishStatusRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workflowPublishStatusRow > div {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 8px;
+}
+
+.workflowPublishStatusRow > div > span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.workflowPublishStatusRow > div > span.enabled {
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.workflowPublishStatusRow > div > span.disabled {
+  background: #f2f4f7;
+  color: #667085;
+}
+
+.workflowPublishStatusRow strong {
+  overflow: hidden;
+  color: #344054;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflowPublishStatusRow small {
+  grid-column: 1 / -1;
+  color: #b54708;
+  font-size: 10px;
+}
+
+.workflowPublishManagement button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 7px;
+  background: #fff;
+  color: #344054;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.workflowPublishManagement button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.workflowPublishRevisionList {
+  display: grid;
+  gap: 8px;
+}
+
+.workflowPublishRevisionList > strong {
+  color: #344054;
+  font-size: 12px;
+}
+
+.workflowPublishRevisionList > div {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #eaecf0;
+}
+
+.workflowPublishRevisionList > div > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.workflowPublishRevisionList b {
+  color: #101828;
+  font-size: 12px;
+}
+
+.workflowPublishRevisionList em {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #3538cd;
+  font-size: 9px;
+  font-style: normal;
+}
+
+.workflowPublishRevisionList small {
+  color: #98a2b3;
+  font-size: 10px;
+}
+
+.workflowPublishDangerZone {
+  border-color: #fecdca;
+  background: #fffbfa;
+}
+
+.workflowPublishDangerZone > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.workflowPublishDangerZone span {
+  margin-right: auto;
+  color: #b42318;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.workflowPublishManagement button.danger {
+  border-color: #fda29b;
+  color: #b42318;
 }
 
 .workflowRunDialogFooter {
