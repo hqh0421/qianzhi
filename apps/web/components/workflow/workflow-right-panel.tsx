@@ -39,6 +39,7 @@ export function WorkflowRightPanel({
   onCancelGeneration,
   onWorkflowPromptChange,
   onNewConversation,
+  onResolveWorkflowApproval,
   workflows = [],
 }: {
   rightTab: 'copilot' | 'config'
@@ -64,6 +65,7 @@ export function WorkflowRightPanel({
   onCancelGeneration: () => void
   onWorkflowPromptChange: (value: string) => void
   onNewConversation: () => void
+  onResolveWorkflowApproval?: (decision: 'approve' | 'reject') => Promise<void>
   workflows?: WorkflowDefinition[]
 }) {
   return (
@@ -109,6 +111,7 @@ export function WorkflowRightPanel({
           <NodePanel
             lastRun={workflowRun}
             lastStep={selectedStep}
+            onResolveWorkflowApproval={onResolveWorkflowApproval}
           />
         )}
       </div>

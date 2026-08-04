@@ -24,7 +24,23 @@ class ToolNodeHandler(BaseNodeHandler):
         payload = self._build_payload(config, context)
         # Workspace ownership is trusted execution context, never model/node config.
         workspace_id = context.workspace_id
-        registry = await load_agent_tool_registry(session=context.session, workspace_id=workspace_id)
+        registry = await load_agent_tool_registry(
+            session=context.session,
+            workspace_id=workspace_id,
+            actor_user_id=context.actor_user_id,
+        )
+        # The actor is server-owned runtime context and overrides payload data.
+        if context.actor_user_id:
+            payload["actor_user_id"] = context.actor_user_id
+        definition = registry.get(tool_name)
+        if definition and definition.params.get("approvalMode") == "always" and not context.workflow_approval_granted:
+            error = "该集成写动作需要用户审批，当前不能从工作流工具节点直接执行。"
+            return NodeExecutionResult(
+                status="failed",
+                output=error,
+                error=error,
+                inputs=context.inputs,
+            )
         result = await registry.execute(tool_name, payload, session=context.session)
         output = result.summary
         if result.data:

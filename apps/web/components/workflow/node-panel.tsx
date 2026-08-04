@@ -24,14 +24,18 @@ import { tokenizeVariableReferences } from './variable-reference'
 export function NodePanel({
   lastRun = null,
   lastStep = null,
+  onResolveWorkflowApproval,
 }: {
   lastRun?: WorkflowRun | null
   lastStep?: WorkflowRun['steps'][number] | null
+  onResolveWorkflowApproval?: (decision: 'approve' | 'reject') => Promise<void>
 }) {
   const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
+  const [approvalSubmitting, setApprovalSubmitting] = useState(false)
   const [panelTab, setPanelTab] = useState<'settings' | 'last-run'>('settings')
   const [llmModelOptions, setLlmModelOptions] = useState<ModelCatalogSelectOption[]>([])
   const [modelCatalogError, setModelCatalogError] = useState('')
+  const [dynamicTools, setDynamicTools] = useState<ToolOption[]>([])
   const [draftSubBlockValues, setDraftSubBlockValues] = useState<Record<string, unknown>>({})
 
   useEffect(() => {
@@ -70,6 +74,33 @@ export function NodePanel({
     return () => {
       cancelled = true
     }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadIntegrationTools() {
+      try {
+        const data = await apiGet<{ tools?: Array<{ name: string; title: string; description: string; category: string; service?: string; params?: Record<string, unknown> }> }>('/agent/tools')
+        if (cancelled) return
+        const tools = (data.tools || [])
+          .filter((tool) => tool.category === 'integration' && ['gmail', 'feishu', 'dingtalk'].includes(tool.service || ''))
+          .map((tool) => ({
+            name: tool.name,
+            label: tool.title || tool.name,
+            desc: tool.description || '第三方应用动作',
+            icon: tool.service === 'dingtalk' ? '钉' : tool.service === 'feishu' ? '飞' : 'G',
+            group: `${tool.service} 集成`,
+            approval: tool.params?.approvalMode === 'always',
+          }))
+        setDynamicTools(tools)
+      } catch {
+        if (!cancelled) setDynamicTools([])
+      }
+    }
+
+    void loadIntegrationTools()
+    return () => { cancelled = true }
   }, [])
   const node = selectedNodeId ? nodes.find((item) => item.id === selectedNodeId) ?? null : null
   const nodeData = (node?.data ?? {}) as {
@@ -198,6 +229,7 @@ export function NodePanel({
                     allValues={draftSubBlockValues}
                     error={error}
                     modelOptions={llmModelOptions}
+                    dynamicTools={dynamicTools}
                     modelCatalogError={modelCatalogError}
                   />
                 )
@@ -227,6 +259,26 @@ export function NodePanel({
       ) : (
         <div className="nodePanelSection nodePanelSectionLastRun">
           <h3>运行结果</h3>
+          {lastRun?.status === 'waiting_approval' && lastRun.approvalRequest ? (
+            <div className="nodeApprovalCard">
+              <strong>运行前审批</strong>
+              <p>{lastRun.approvalRequest.title}</p>
+              <small>{lastRun.approvalRequest.description || '该动作需要批准后才会执行。'}</small>
+              {lastRun.approvalRequest.arguments ? <pre>{formatJson(lastRun.approvalRequest.arguments)}</pre> : null}
+              <div className="nodeApprovalActions">
+                <button disabled={approvalSubmitting || !onResolveWorkflowApproval} onClick={async () => {
+                  if (!onResolveWorkflowApproval) return
+                  setApprovalSubmitting(true)
+                  try { await onResolveWorkflowApproval('approve') } finally { setApprovalSubmitting(false) }
+                }} type="button">批准并继续</button>
+                <button disabled={approvalSubmitting || !onResolveWorkflowApproval} onClick={async () => {
+                  if (!onResolveWorkflowApproval) return
+                  setApprovalSubmitting(true)
+                  try { await onResolveWorkflowApproval('reject') } finally { setApprovalSubmitting(false) }
+                }} type="button">拒绝</button>
+              </div>
+            </div>
+          ) : null}
           {lastStep ? (
             <div className="nodeLastRunView">
               <div className={`nodeLastRunStatus ${lastStep.status}`}>
@@ -331,6 +383,7 @@ function ConfigField({
   error,
   modelOptions,
   modelCatalogError,
+  dynamicTools,
 }: {
   subBlock: SubBlockConfig
   value: unknown
@@ -339,6 +392,7 @@ function ConfigField({
   error?: string
   modelOptions: ModelCatalogSelectOption[]
   modelCatalogError: string
+  dynamicTools: ToolOption[]
 }) {
   if (subBlock.condition && allValues) {
     const { field, value: requiredValue } = subBlock.condition
@@ -357,7 +411,7 @@ function ConfigField({
         {subBlock.title}
         {subBlock.required ? <span className="nodeFieldRequired"> *</span> : null}
       </span>
-      {renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError)}
+      {renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError, dynamicTools)}
       {error ? <span className="nodeFieldError">{error}</span> : null}
       {subBlock.helper ? <small>{subBlock.helper}</small> : null}
     </div>
@@ -371,10 +425,9 @@ function ConfigField({
  * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
  */
 interface ToolParamDef { id: string; label: string; type: 'input' | 'textarea' | 'dropdown' | 'switch'; placeholder?: string; options?: { label: string; value: string }[]; defaultValue?: unknown }
+type ToolOption = { name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]; approval?: boolean }
 
-const AVAILABLE_TOOLS: {
-  name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]
-}[] = [
+const AVAILABLE_TOOLS: ToolOption[] = [
   // 搜索与浏览
   { name: 'web_search', label: '网络搜索', desc: '通过 DuckDuckGo 搜索网络内容', icon: '🔍', group: '搜索与浏览', params: [
     { id: 'query', label: '搜索关键词', type: 'input', placeholder: '{{start.query}}', defaultValue: '' },
@@ -422,7 +475,7 @@ const AVAILABLE_TOOLS: {
   ]},
 ]
 
-function ToolSelector({ value, onChange }: { value?: unknown; onChange: (v: unknown) => void }) {
+function ToolSelector({ value, onChange, dynamicTools = [] }: { value?: unknown; onChange: (v: unknown) => void; dynamicTools?: ToolOption[] }) {
   // 数据格式: [{ name: 'web_search', params: { query: '...' } }]
   const toolArray: { name: string; params?: Record<string, any> }[] = Array.isArray(value)
     ? value.map((t: any) => typeof t === 'string' ? { name: t, params: {} } : { name: t?.name || '', params: t?.params || {} }).filter((t: any) => t.name)
@@ -448,11 +501,12 @@ function ToolSelector({ value, onChange }: { value?: unknown; onChange: (v: unkn
     onChange(next)
   }
 
+  const toolCatalog = [...AVAILABLE_TOOLS, ...dynamicTools]
   const filtered = search
-    ? AVAILABLE_TOOLS.filter((t) => t.label.toLowerCase().includes(search.toLowerCase()) || t.name.toLowerCase().includes(search.toLowerCase()))
-    : AVAILABLE_TOOLS
+    ? toolCatalog.filter((t) => t.label.toLowerCase().includes(search.toLowerCase()) || t.name.toLowerCase().includes(search.toLowerCase()))
+    : toolCatalog
 
-  const groups = new Map<string, typeof AVAILABLE_TOOLS>()
+  const groups = new Map<string, ToolOption[]>()
   for (const tool of filtered) {
     const g = groups.get(tool.group) || []
     g.push(tool)
@@ -460,7 +514,7 @@ function ToolSelector({ value, onChange }: { value?: unknown; onChange: (v: unkn
   }
 
   const selectedToolDefs = toolArray.map((t) => ({
-    ...AVAILABLE_TOOLS.find((d) => d.name === t.name)!,
+    ...toolCatalog.find((d) => d.name === t.name)!,
     storedParams: t.params,
   })).filter((t) => t.name)
 
@@ -548,6 +602,7 @@ function ToolSelector({ value, onChange }: { value?: unknown; onChange: (v: unkn
                         <div style={{ fontWeight: 500 }}>{tool.label}</div>
                         <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tool.desc}</div>
                       </div>
+                      {tool.approval && <span style={{ color: '#b45309', fontSize: 10 }}>需审批</span>}
                       {active && <span style={{ color: '#2563eb', fontSize: 12 }}>✓</span>}
                     </button>
                   )
@@ -766,6 +821,7 @@ function renderField(
   error?: string,
   modelOptions: ModelCatalogSelectOption[] = [],
   modelCatalogError = '',
+  dynamicTools: ToolOption[] = [],
 ) {
   const errorStyle = error ? { borderColor: '#ef4444' } : undefined
 
@@ -865,11 +921,15 @@ function renderField(
   }
 
   if (subBlock.type === 'tool-selector') {
-    return <ToolSelector value={value} onChange={onChange} />
+    return <ToolSelector value={value} onChange={onChange} dynamicTools={dynamicTools} />
+  }
+
+  if (subBlock.type === 'integration-tool') {
+    return <IntegrationToolSelector value={stringValue(value)} onChange={(next) => onChange(next)} dynamicTools={dynamicTools} error={error} />
   }
 
   if (subBlock.type === 'tool-input') {
-    return <ToolSelector value={value} onChange={onChange} />
+    return <ToolSelector value={value} onChange={onChange} dynamicTools={dynamicTools} />
   }
 
   if (subBlock.type === 'messages-input') {
@@ -914,6 +974,35 @@ function renderField(
       placeholder={subBlock.placeholder}
       value={stringValue(value)}
     />
+  )
+}
+
+function IntegrationToolSelector({
+  value,
+  onChange,
+  dynamicTools,
+  error,
+}: {
+  value: string
+  onChange: (value: string) => void
+  dynamicTools: ToolOption[]
+  error?: string
+}) {
+  return (
+    <select
+      onChange={(event) => onChange(event.target.value)}
+      style={error ? { borderColor: '#ef4444' } : undefined}
+      value={value || ''}
+    >
+      <option value="" disabled>
+        {dynamicTools.length ? '选择已授权的插件动作' : '暂无可用插件动作，请先配置连接'}
+      </option>
+      {dynamicTools.map((tool) => (
+        <option key={tool.name} value={tool.name}>
+          {tool.label}{tool.approval ? ' · 运行前审批' : ''}
+        </option>
+      ))}
+    </select>
   )
 }
 

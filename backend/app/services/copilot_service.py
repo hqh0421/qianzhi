@@ -66,6 +66,7 @@ async def edit_workflow_with_copilot(
     model_config=None,
     progress_callback=None,
     abort_signal: AbortSignal | None = None,
+    trusted_actor_id: str | None = None,
 ) -> WorkflowCopilotEditResponse:
     if not request.workspace_id:
         raise ValueError("缺少工作区上下文")
@@ -141,6 +142,7 @@ async def edit_workflow_with_copilot(
         abort_signal=abort_signal,
         dry_run=request.dry_run,
         initial_workflow_preview=base_workflow if request.dry_run else None,
+        trusted_actor_id=trusted_actor_id,
     )
     workflow_diff = merge_workflow_diffs(collect_workflow_diffs(runtime_response.tool_calls))
     supervision = supervise_workflow_copilot_edit(request.prompt, runtime_response.tool_calls, workflow_diff)

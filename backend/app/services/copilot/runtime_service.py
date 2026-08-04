@@ -26,6 +26,7 @@ async def run_workflow_copilot_runtime(
     dry_run: bool = False,
     initial_workflow_preview: dict[str, Any] | None = None,
     initial_block_id_mapping: dict[str, str] | None = None,
+    trusted_actor_id: str | None = None,
 ):
     """Execute the generic AgentRuntime for a workflow-copilot turn."""
 
@@ -52,5 +53,5 @@ async def run_workflow_copilot_runtime(
         # Workflow Copilot edit mode is an explicit authorization to edit the
         # selected workflow. Other risky tools keep their normal approval gate.
         preapproved_tool_names={"edit_workflow"},
+        trusted_actor_id=trusted_actor_id,
     )
-

@@ -368,6 +368,7 @@ class WorkflowToolService:
                     session=session,
                     workflow_snapshot=revision.workflow_snapshot,
                     input_variables=business_args,
+                    actor_user_id=payload.get("actor_user_id"),
                 )
             finally:
                 _workflow_call_chain.reset(token)

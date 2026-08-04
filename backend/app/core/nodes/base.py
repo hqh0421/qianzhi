@@ -16,6 +16,8 @@ class NodeExecutionContext:
     step_outputs: dict[str, str]
     variables: dict[str, Any]
     workspace_id: str
+    actor_user_id: str | None = None
+    workflow_approval_granted: bool = False
     inputs: dict[str, Any] = field(default_factory=dict)
     model_config: Any = None
     session: Any = None

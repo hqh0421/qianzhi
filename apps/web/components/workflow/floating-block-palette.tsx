@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { getAllBlocks } from '@/blocks/registry'
+import { apiGet } from '@/lib/api'
 import { useWorkflowStore } from '@/stores/workflow'
 import type { NodeCategory } from '@/blocks/types'
 import { BlockIcon } from './block-icon'
@@ -31,13 +32,44 @@ interface FloatingBlockPaletteProps {
   onClose: () => void
 }
 
+type IntegrationPaletteTool = {
+  name: string
+  title: string
+  description: string
+  category?: string
+  service?: string
+  approval?: boolean
+}
+
 export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const [activeTab, setActiveTab] = useState<NodeCategory>('blocks')
   const [query, setQuery] = useState('')
+  const [integrationTools, setIntegrationTools] = useState<IntegrationPaletteTool[]>([])
   const blocks = getAllBlocks()
   const addBlock = useWorkflowStore((state) => state.addBlock)
+  const addToolBlock = useWorkflowStore((state) => state.addToolBlock)
   const nodes = useWorkflowStore((state) => state.nodes)
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    async function loadIntegrationTools() {
+      try {
+        const data = await apiGet<{ tools?: IntegrationPaletteTool[] }>('/agent/tools')
+        if (!cancelled) {
+          setIntegrationTools((data.tools || []).filter((tool) => (
+            tool.category === 'integration'
+            && ['gmail', 'feishu', 'dingtalk'].includes(tool.service || '')
+          )))
+        }
+      } catch {
+        if (!cancelled) setIntegrationTools([])
+      }
+    }
+    void loadIntegrationTools()
+    return () => { cancelled = true }
+  }, [open])
 
   // 点击外部关闭
   useEffect(() => {
@@ -90,6 +122,14 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
     },
     {} as Record<string, typeof blocks>
   )
+
+  const filteredIntegrationTools = integrationTools.filter((tool) => {
+    if (!normalizedQuery) return true
+    return [tool.name, tool.title, tool.description, tool.service || '']
+      .join(' ')
+      .toLowerCase()
+      .includes(normalizedQuery)
+  })
 
   const onDragStart = (event: React.DragEvent, blockType: string) => {
     event.dataTransfer.setData('application/reactflow', blockType)
@@ -145,11 +185,35 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
         />
       </label>
       <div className="floatingPaletteBody">
-        {filteredBlocks.length === 0 ? (
+        {filteredBlocks.length === 0 && !(activeTab === 'tools' && filteredIntegrationTools.length) ? (
           <div className="floatingPaletteEmpty">
             没有匹配的内容块，试试搜索“LLM”“知识库”“HTTP”或切换节点/工具。
           </div>
-        ) : Object.entries(CATEGORY_LABELS).map(([cat, label]) => {
+        ) : <>
+          {activeTab === 'tools' && filteredIntegrationTools.length > 0 && (
+            <div className="floatingPaletteCategory">
+              <div className="floatingPaletteCatLabel">🔗 已授权插件动作</div>
+              {filteredIntegrationTools.map((tool) => (
+                <div
+                  key={tool.name}
+                  className="floatingPaletteItem"
+                  onClick={() => {
+                    addToolBlock(tool.name, tool.title, {
+                      x: 140 + Math.random() * 160,
+                      y: 120 + Math.random() * 120,
+                    })
+                    onClose()
+                  }}
+                  style={{ borderLeftColor: '#0EA5E9' }}
+                >
+                  <BlockIcon className="floatingPaletteIcon" color="#0EA5E9" icon="plug" size={14} />
+                  <span className="floatingPaletteName">{tool.title || tool.name}</span>
+                  {tool.approval && <span className="floatingPalettePriority p1">审批</span>}
+                </div>
+              ))}
+            </div>
+          )}
+          {Object.entries(CATEGORY_LABELS).map(([cat, label]) => {
           const items = grouped[cat]
           if (!items?.length) return null
           return (
@@ -173,7 +237,8 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
               ))}
             </div>
           )
-        })}
+          })}
+        </>}
       </div>
     </div>
   )

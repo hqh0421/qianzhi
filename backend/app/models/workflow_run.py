@@ -27,6 +27,12 @@ class WorkflowRun(Base):
     tokens: Mapped[int] = mapped_column(Integer, default=0)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     tenant_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    actor_user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    approval_id: Mapped[str | None] = mapped_column(String(96), nullable=True, unique=True)
+    approval_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    approval_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    approval_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checkpoint: Mapped[dict] = mapped_column(JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     step_runs: Mapped[list["WorkflowStepRun"]] = relationship(

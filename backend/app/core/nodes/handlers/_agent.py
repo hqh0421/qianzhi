@@ -56,6 +56,7 @@ class AgentNodeHandler:
             request,
             model_config=context.model_config,
             session=context.session,
+            trusted_actor_id=context.actor_user_id,
         )
 
         tool_calls = [call.model_dump(by_alias=True) for call in response.tool_calls]

@@ -27,6 +27,7 @@ export interface WorkflowStore {
   onNodesChange: (changes: NodeChange[]) => void
   onEdgesChange: (changes: EdgeChange[]) => void
   addBlock: (type: string, position: { x: number; y: number }) => void
+  addToolBlock: (toolName: string, toolTitle: string, position: { x: number; y: number }) => void
   removeBlock: (id: string) => void
   selectNode: (id: string | null) => void
   updateNodeData: (id: string, data: Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>)) => void
@@ -331,6 +332,39 @@ export const useWorkflowStore = create<WorkflowStore>()(
         }
 
         set({ nodes: [...state.nodes, newNode] })
+      },
+
+      addToolBlock: (toolName, toolTitle, position) => {
+        const config = getBlock('tool')
+        if (!config) return
+
+        const state = get()
+        useUndoRedoStore.getState().pushUndo(getSnapshot(state))
+        const id = getNextId()
+        const subBlockValues: Record<string, unknown> = {}
+        config.subBlocks.forEach((sb) => {
+          subBlockValues[sb.id] = sb.value ?? ''
+        })
+        subBlockValues.tool = toolName
+
+        const newNode: Node = {
+          id,
+          type: 'workflow-block',
+          selected: true,
+          position,
+          data: {
+            blockType: 'tool',
+            name: toolTitle || toolName,
+            color: config.color,
+            icon: config.icon,
+            subBlockValues,
+            enabled: true,
+          },
+        }
+        set({
+          nodes: [...state.nodes.map((node) => ({ ...node, selected: false })), newNode],
+          selectedNodeId: id,
+        })
       },
 
       removeBlock: (id) => {

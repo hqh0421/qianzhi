@@ -24,6 +24,7 @@ export interface SubBlockConfig {
     | 'tool-array'
     | 'tool-selector'
     | 'tool-input'
+    | 'integration-tool'
     | 'messages-input'
     | 'skill-selector'
     | 'response-format'

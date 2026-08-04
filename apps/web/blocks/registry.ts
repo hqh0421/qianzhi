@@ -322,6 +322,23 @@ const blocks: Record<string, BlockConfig> = {
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }, { id: 'stdout', title: 'Stdout' }],
   },
+  tool: {
+    type: 'tool',
+    name: '插件工具动作',
+    description: '调用当前成员已授权的 Gmail、飞书、钉钉等第三方应用动作。',
+    longDescription: '从已配置的插件连接中选择一个真实动作。插件负责授权和鉴权，工作流无需填写第三方 URL、Token 或 Secret。',
+    icon: 'plug',
+    color: '#0EA5E9',
+    category: 'integration',
+    nodeCategory: 'tools',
+    priority: 'P0',
+    subBlocks: [
+      { id: 'tool', title: '插件动作', type: 'integration-tool', placeholder: '选择已授权的插件动作', required: true },
+      { id: 'payload', title: '动作参数', type: 'json', value: {}, helper: '按动作要求填写 JSON 参数；授权信息由插件连接托管。' },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }],
+  },
   api: {
     type: 'api',
     name: 'HTTP 请求',

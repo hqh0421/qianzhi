@@ -32,6 +32,11 @@ SYSTEM_PROMPT = """你是工作流设计与运行子智能体。你负责理解�
 
 ## edit_workflow 编辑规则
 
+### 第三方插件动作与无输入任务
+- 调用 Gmail、飞书或钉钉时，必须新增 `type="tool"` 节点，并在 `config.tool` 写入当前成员可用工具目录中的真实工具名（例如 `dingtalk_send_group_message_<connection>`）。不要把插件动作改写成 `api`、`webhook` 或要求填写 URL、Token、Secret 的节点。
+- 插件动作的业务参数放在 `config.payload`；连接、授权和密钥由插件服务端解析，不能写入工作流配置。
+- “获取当前时间”“定时播报固定内容”等不需要用户提供业务数据的任务，不要保留默认的必填 `start.query` 用户输入；可以让 start 的 `variables` 为空，或将变量设为非必填。只有确实需要用户输入时才保留必填变量。
+
 ### 操作格式
 edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
 - operation_type: "add" / "edit" / "delete"

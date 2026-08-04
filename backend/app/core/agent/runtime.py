@@ -490,6 +490,64 @@ def _attach_workflow_tools_to_subagent(
     workflow_agent.description += f" 当前工作区还可处理已发布流程：{catalog_titles}。"
 
 
+def _attach_integration_tools_to_workflow_subagent(
+    registry: AgentToolRegistry,
+    subagent_registry: SubAgentRegistry,
+) -> None:
+    """Expose request-scoped integration actions to workflow orchestration."""
+    workflow_agent = subagent_registry.get("workflow")
+    if workflow_agent is None:
+        return
+    integration_tools = sorted(
+        (
+            tool for tool in registry.list()
+            if tool.exposed
+            and (tool.category or "").lower() == "integration"
+            and (tool.service or "").lower() in {"gmail", "feishu", "dingtalk"}
+        ),
+        key=lambda item: item.name,
+    )
+    if not integration_tools:
+        return
+    existing_names = set(workflow_agent.tools)
+    for tool in integration_tools:
+        if tool.name not in existing_names:
+            workflow_agent.tools.append(tool.name)
+            existing_names.add(tool.name)
+
+    marker = "<workflow_integration_catalog>"
+    catalog = []
+    for tool in integration_tools:
+        schema = tool.input_schema_override or tool.input_model.model_json_schema()
+        catalog.append({
+            "tool": tool.name,
+            "service": tool.service,
+            "title": " ".join(str(tool.title or tool.name).split())[:100],
+            "description": " ".join(str(tool.description or "").split())[:240],
+            "approvalMode": (tool.params or {}).get("approvalMode"),
+            "inputs": sorted(str(key) for key in (schema.get("properties") or {})),
+        })
+    catalog_json = json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))
+    integration_prompt = (
+        "\n\n## 当前成员可用的第三方应用动作\n"
+        f"{marker}{catalog_json}</workflow_integration_catalog>\n"
+        "当用户明确要求发送钉钉群消息、创建钉钉待办或调用 Gmail/飞书动作时，必须使用目录中的真实 tool 名称。"
+        "通过 edit_workflow 新增 type=tool 节点，并在 config.tool 写入真实 tool 名称；"
+        "不要使用 gmail/slack/wecom 等旧通信节点替代，也不要只创建说明文本节点。"
+        "写动作仅在工作流运行时进入运行前审批，编排阶段不执行第三方动作。"
+    )
+    existing_prompt = workflow_agent.system_prompt
+    start = existing_prompt.find(marker)
+    if start >= 0:
+        block_start = existing_prompt.rfind("\n\n## 当前成员可用的第三方应用动作", 0, start)
+        prefix = existing_prompt[:block_start if block_start >= 0 else start]
+        suffix_start = existing_prompt.find("</workflow_integration_catalog>", start)
+        suffix = "" if block_start >= 0 else (existing_prompt[suffix_start + len("</workflow_integration_catalog>"):] if suffix_start >= 0 else "")
+        workflow_agent.system_prompt = prefix + integration_prompt.lstrip("\n") + suffix
+    else:
+        workflow_agent.system_prompt += integration_prompt
+
+
 def _resolve_subagent_scope(
     default_subagent_registry: SubAgentRegistry,
     requested_tool_names: set[str],
@@ -620,6 +678,7 @@ class AgentRuntime:
         )
         default_subagent_registry = create_default_subagent_registry()
         _attach_workflow_tools_to_subagent(full_registry, default_subagent_registry)
+        _attach_integration_tools_to_workflow_subagent(full_registry, default_subagent_registry)
         requested_tool_names = _resolve_requested_tool_names(request)
         subagent_registry, subagent_internal_tools = _resolve_subagent_scope(
             default_subagent_registry,

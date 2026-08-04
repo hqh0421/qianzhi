@@ -18,7 +18,6 @@ from app.core.nodes import create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
-from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.schemas.workflow import WorkflowRunRequest
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
@@ -55,6 +54,7 @@ async def _execute_with_streaming(
     execution_id: str,
     event_queue: asyncio.Queue,
     tenant_id: str,
+    actor_user_id: str | None = None,
 ) -> dict:
     """执行工作流，通过 queue 推送事件。"""
     from app.core.nodes import NodeExecutionContext, NodeExecutionResult
@@ -173,6 +173,7 @@ async def _execute_with_streaming(
             step_outputs=step_outputs, variables=variables,
             inputs=node_inputs, model_config=node_model_config, session=session,
             workspace_id=tenant_id,
+            actor_user_id=actor_user_id,
         )
         step_started_at = time.time()
         step_started_at_iso = workflow_service._current_node_time_iso()
@@ -354,6 +355,7 @@ async def _execute_with_streaming(
 async def _stream_workflow_events(
     request: WorkflowRunRequest,
     tenant_id: str,
+    actor_user_id: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """生成器：包装工作流执行，通过 queue 中转 SSE 事件。"""
     execution_id = f"exec_{int(time.time() * 1000)}"
@@ -385,22 +387,16 @@ async def _stream_workflow_events(
 
         session = session_factory.create_session()
         try:
-            result = await _execute_with_streaming(
-                session=session, workflow_id=request.workflow_id,
-                input_text=request.input, model_config=config,
-                target_node_id=request.node_id, execution_id=execution_id,
-                event_queue=event_queue, tenant_id=tenant_id,
+            result = await workflow_service.run_workflow(
+                request.workflow_id,
+                request.input,
+                workspace_id=tenant_id,
+                model_config=config,
+                session=session,
+                target_node_id=request.node_id,
+                actor_user_id=actor_user_id,
             )
-            try:
-                await WorkflowRunRepository(session).create_with_steps(result, tenant_id=tenant_id)
-                await session.commit()
-            except Exception:
-                await session.rollback()
-                logger.exception(
-                    "Stream workflow run persist failed: execution=%s workflow=%s",
-                    execution_id,
-                    request.workflow_id,
-                )
+            await session.commit()
             duration_ms = int((time.time() - start_time) * 1000)
             await event_queue.put(_sse_event("execution:completed", {
                 "executionId": execution_id, "workflowId": request.workflow_id,
@@ -414,6 +410,9 @@ async def _stream_workflow_events(
                 "steps": result.get("steps", []),
                 "traceSpans": result.get("traceSpans", []),
                 "traceSummary": result.get("traceSummary", {}),
+                "approvalId": result.get("approvalId"),
+                "approvalStatus": result.get("approvalStatus"),
+                "approvalRequest": result.get("approvalRequest"),
             }))
         except Exception as e:
             logger.exception(
@@ -484,7 +483,7 @@ async def run_workflow_stream(
     """SSE 流式执行工作流。"""
     logger.info("POST /workflows/run/stream workflowId=%s input=%s", body.workflow_id, body.input[:80])
     return StreamingResponse(
-        _stream_workflow_events(body, context.workspace_id),
+        _stream_workflow_events(body, context.workspace_id, context.user.id if context.user else None),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
