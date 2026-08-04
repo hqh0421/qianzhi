@@ -76,6 +76,13 @@ Write-Host ""
 Write-Host "[4/5] Starting frontend (Next.js + pnpm dev --turbopack)..."
 $webDir = "$root\apps\web"
 
+# 清除旧版 webpack 缓存，避免 Turbopack 不兼容
+$nextDevDir = "$webDir\.next-dev"
+if (Test-Path $nextDevDir) {
+    Write-Host "  Clearing old webpack cache (.next-dev) for Turbopack compatibility..." -ForegroundColor DarkGray
+    Remove-Item -Recurse -Force $nextDevDir
+}
+
 $frontendCmd = "chcp 65001 > `$null; Set-Location '$webDir'; Write-Host 'Frontend: pnpm dev' -ForegroundColor Yellow; pnpm dev"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $frontendCmd) -WindowStyle Normal
 
