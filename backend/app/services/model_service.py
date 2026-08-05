@@ -16,6 +16,7 @@ from app.core.rag.rerank.rerank_model import ModelReranker
 from app.libs.encryption import is_masked_secret, mask_secret
 from app.libs.logging import get_logger
 from app.models.identity import Workspace
+from app.models.model_config import ModelConfig
 from app.repositories.model_provider_repository import ModelProviderConfigRepository
 from app.repositories.model_repository import ModelConfigRepository
 from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
