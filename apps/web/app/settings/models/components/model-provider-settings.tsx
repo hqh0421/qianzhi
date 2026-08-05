@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, CircleHelp, Plus, Search } from 'lucide-react'
 import { builtInProviderIds, cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
+import { useToastStore } from '@/stores/toast'
 import ProviderCard from './provider-card'
 import DefaultModelSelect from './default-model-select'
 import ProviderIcon from './provider-icon'
@@ -31,7 +32,16 @@ export default function ModelProviderSettings() {
   const [testingModelId, setTestingModelId] = useState('')
   const [testResults, setTestResults] = useState<Record<string, { ok: boolean; message: string }>>({})
   const [autoTestTrigger, setAutoTestTrigger] = useState(0)
-  const pendingAutoTests = useRef<Array<{ providerId: CatalogProviderId; resultKey: string; modelType: CatalogModelType; baseUrl: string; fullUrl: boolean | null; model: string; apiKey: string }>>([])
+  const pendingAutoTests = useRef<Array<{
+    providerId: CatalogProviderId
+    resultKey: string
+    modelType: CatalogModelType
+    baseUrl: string
+    fullUrl: boolean | null
+    model: string
+    apiKey: string
+    thinkingMode: boolean
+  }>>([])
 
   useEffect(() => {
     void loadCatalog()
@@ -48,16 +58,37 @@ export default function ModelProviderSettings() {
         setTestingModelId(test.resultKey)
         setError('')
         try {
-          const data = await apiPost<{ ok?: boolean; message?: string; error?: string }>('/model/providers/test', {
+          const data = await apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>('/model/providers/test', {
             providerId: test.providerId,
             modelType: test.modelType,
             baseUrl: test.baseUrl,
             fullUrl: test.fullUrl,
             model: test.model,
             apiKey: test.apiKey,
+            thinkingMode: test.thinkingMode,
+            modelId: test.resultKey,
           })
           if (!data.ok)
             throw new Error(data.error || data.message || '连接测试失败')
+
+          if (data.thinkingDisabled) {
+            setCatalog(current => ({
+              ...current,
+              providers: current.providers.map(provider =>
+                provider.id === test.providerId
+                  ? {
+                      ...provider,
+                      models: provider.models.map(model =>
+                        model.id === test.resultKey
+                          ? { ...model, thinkingMode: false }
+                          : model,
+                      ),
+                    }
+                  : provider,
+              ),
+            }))
+            useToastStore.getState().addToast('info', '该模型不支持 Thinking 模式，已自动关闭')
+          }
 
           setTestResults(current => ({
             ...current,
@@ -140,16 +171,38 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const data = await apiPost<{ ok?: boolean; message?: string; error?: string }>('/model/providers/test', {
+      const data = await apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>('/model/providers/test', {
         providerId: provider.id,
         modelType: model.type,
         baseUrl: model.baseUrl || provider.credentialBaseUrl,
         fullUrl: model.fullUrl ?? provider.credentialFullUrl,
         model: model.modelId,
         apiKey: model.apiKey || provider.credentialApiKey,
+        thinkingMode: model.thinkingMode,
+        modelId: model.id,
       })
       if (!data.ok)
         throw new Error(data.error || data.message || '连接测试失败')
+
+      if (data.thinkingDisabled) {
+        setCatalog(current => ({
+          ...current,
+          providers: current.providers.map(p =>
+            p.id === provider.id
+              ? {
+                  ...p,
+                  models: p.models.map(m =>
+                    m.id === model.id
+                      ? { ...m, thinkingMode: false }
+                      : m,
+                  ),
+                }
+              : p,
+          ),
+        }))
+        if (!options.silent)
+          useToastStore.getState().addToast('info', '该模型不支持 Thinking 模式，已自动关闭')
+      }
 
       const message = data.message || '连接测试通过。'
       setTestResults(current => ({
@@ -252,7 +305,16 @@ export default function ModelProviderSettings() {
 
     // Capture model info for auto-test before closing modal
     const provider = catalog.providers.find(p => p.id === credentialForm.providerId)
-    const autoTestInfos: Array<{ providerId: CatalogProviderId; resultKey: string; modelType: CatalogModelType; baseUrl: string; fullUrl: boolean | null; model: string; apiKey: string }> = []
+    const autoTestInfos: Array<{
+      providerId: CatalogProviderId
+      resultKey: string
+      modelType: CatalogModelType
+      baseUrl: string
+      fullUrl: boolean | null
+      model: string
+      apiKey: string
+      thinkingMode: boolean
+    }> = []
     if (provider) {
       for (const model of provider.models) {
         autoTestInfos.push({
@@ -263,6 +325,7 @@ export default function ModelProviderSettings() {
           fullUrl: model.fullUrl ?? credentialForm.fullUrl ?? null,
           model: model.modelId,
           apiKey: model.apiKey || credentialForm.apiKey.trim() || provider.credentialApiKey || '',
+          thinkingMode: model.thinkingMode,
         })
       }
     }
@@ -312,6 +375,7 @@ export default function ModelProviderSettings() {
       fullUrl: resolvedBaseUrl ? resolvedFullUrl : null,
       model: modelIdentifier,
       apiKey: resolvedApiKey,
+      thinkingMode: modelForm.thinkingMode,
     }
 
     const nextCatalog = buildNextCatalog(modelForm.providerId, (provider) => {
@@ -483,16 +547,37 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const data = await apiPost<{ ok?: boolean; message?: string; error?: string }>('/model/providers/test', {
+      const data = await apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>('/model/providers/test', {
         providerId: provider.id,
         modelType: model.type,
         baseUrl: model.baseUrl || provider.credentialBaseUrl,
         fullUrl: model.fullUrl ?? provider.credentialFullUrl,
         model: model.modelId,
         apiKey: model.apiKey || provider.credentialApiKey,
+        thinkingMode: model.thinkingMode,
+        modelId: model.id,
       })
       if (!data.ok)
         throw new Error(data.error || data.message || '连接测试失败')
+
+      if (data.thinkingDisabled) {
+        setCatalog(current => ({
+          ...current,
+          providers: current.providers.map(p =>
+            p.id === provider.id
+              ? {
+                  ...p,
+                  models: p.models.map(m =>
+                    m.id === model.id
+                      ? { ...m, thinkingMode: false }
+                      : m,
+                  ),
+                }
+              : p,
+          ),
+        }))
+        useToastStore.getState().addToast('info', '该模型不支持 Thinking 模式，已自动关闭')
+      }
 
       setTestResults(current => ({
         ...current,

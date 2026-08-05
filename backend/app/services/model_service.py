@@ -457,6 +457,14 @@ class ModelConfigService:
         await self._touch_catalog_version(workspace)
         return config
 
+    async def disable_model_thinking(self, config_id: str, workspace_id: str) -> ModelConfig | None:
+        """当连接测试发现模型不支持 thinking 时，自动关闭 thinking 模式。"""
+        workspace = await self._lock_workspace(workspace_id)
+        config = await self._repo.set_thinking_mode(config_id, workspace_id, False)
+        if config is not None:
+            await self._touch_catalog_version(workspace)
+        return config
+
 
 async def test_model_connection(
     provider_id: str,
@@ -467,6 +475,7 @@ async def test_model_connection(
     api_key: str,
     temperature: float,
     max_tokens: int,
+    thinking_mode: bool = False,
 ) -> tuple[bool, str]:
     """测试模型连接。返回 (是否成功, 消息)。不依赖 DB session。"""
     normalized_api_key = normalize_api_key(api_key)
@@ -523,6 +532,7 @@ async def test_model_connection(
                 messages=[{"role": "user", "content": "Hello, reply with one word."}],
                 temperature=temperature,
                 max_tokens=50,
+                thinking_level="medium" if thinking_mode else None,
             )
         finally:
             http_client = getattr(provider, "http_client", None)

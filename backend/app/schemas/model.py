@@ -176,6 +176,8 @@ class ModelTestRequest(BaseSchema):
     api_key: str = Field(default="", max_length=500)
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_tokens: int = Field(default=12000, ge=1, le=128000)
+    thinking_mode: bool = Field(default=False, alias="thinkingMode")
+    model_id: str = Field(default="", max_length=100, alias="modelId")
 
     @field_validator("base_url")
     @classmethod
@@ -186,6 +188,7 @@ class ModelTestRequest(BaseSchema):
 class ModelTestResponse(BaseSchema):
     ok: bool
     message: str = ""
+    thinking_disabled: bool = Field(default=False, alias="thinkingDisabled")
 
 
 class ModelEnabledRequest(BaseSchema):

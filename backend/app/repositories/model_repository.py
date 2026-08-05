@@ -224,3 +224,16 @@ class ModelConfigRepository:
             config.is_default = False
         await self._session.flush()
         return config
+
+    async def set_thinking_mode(self, config_id: str, workspace_id: str, thinking_mode: bool) -> ModelConfig | None:
+        stmt = select(ModelConfig).where(
+            ModelConfig.id == config_id,
+            ModelConfig.workspace_id == workspace_id,
+        )
+        result = await self._session.execute(stmt)
+        config = result.scalar_one_or_none()
+        if config is None:
+            return None
+        config.thinking_mode = thinking_mode
+        await self._session.flush()
+        return config

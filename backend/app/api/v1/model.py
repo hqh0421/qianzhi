@@ -258,6 +258,9 @@ async def test_model(
         finally:
             await session.close()
 
+    ok = False
+    message = "连接测试失败"
+    thinking_disabled = False
     try:
         async with asyncio.timeout(45):
             ok, message = await test_model_connection(
@@ -269,11 +272,41 @@ async def test_model(
                 api_key=api_key,
                 temperature=body.temperature,
                 max_tokens=body.max_tokens,
+                thinking_mode=body.thinking_mode,
             )
+            if not ok and body.thinking_mode:
+                # 首次测试失败且开启了 thinking，尝试关闭 thinking 后重测，确认是否为 thinking 参数导致失败
+                ok_retry, message_retry = await test_model_connection(
+                    provider_id=body.provider_id,
+                    model_type=body.model_type,
+                    base_url=body.base_url,
+                    is_full_url=body.is_full_url,
+                    model=body.model,
+                    api_key=api_key,
+                    temperature=body.temperature,
+                    max_tokens=body.max_tokens,
+                    thinking_mode=False,
+                )
+                if ok_retry:
+                    ok = True
+                    message = f"{message_retry}（该模型不支持 Thinking 模式，已自动关闭。）"
+                    thinking_disabled = True
+                    if body.model_id:
+                        disable_session = session_factory.create_session()
+                        try:
+                            service = ModelConfigService(disable_session)
+                            await service.disable_model_thinking(body.model_id, current_workspace_id())
+                            await disable_session.commit()
+                            logger.info("Auto disabled thinking_mode for model_id=%s", body.model_id)
+                        except Exception:
+                            await disable_session.rollback()
+                            logger.exception("Auto disable thinking_mode failed: model_id=%s", body.model_id)
+                        finally:
+                            await disable_session.close()
     except TimeoutError:
         ok, message = False, "连接测试超时（45 秒），请检查模型服务地址和网络。"
-    logger.info("Test result: ok=%s msg=%s", ok, message[:100])
-    return ModelTestResponse(ok=ok, message=message)
+    logger.info("Test result: ok=%s thinking_disabled=%s msg=%s", ok, thinking_disabled, message[:100])
+    return ModelTestResponse(ok=ok, message=message, thinking_disabled=thinking_disabled)
 
 
 # ── 设置默认模型 ──────────────────────────────────────────────────
