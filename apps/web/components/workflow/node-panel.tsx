@@ -36,11 +36,20 @@ export function NodePanel({
   const [llmModelOptions, setLlmModelOptions] = useState<ModelCatalogSelectOption[]>([])
   const [modelCatalogError, setModelCatalogError] = useState('')
   const [dynamicTools, setDynamicTools] = useState<ToolOption[]>([])
+  const [dynamicToolsError, setDynamicToolsError] = useState('')
   const [draftSubBlockValues, setDraftSubBlockValues] = useState<Record<string, unknown>>({})
 
   useEffect(() => {
     setPanelTab('settings')
   }, [selectedNodeId])
+
+  useEffect(() => {
+    // A write-action workflow pauses before the tool node is recorded as done.
+    // Switch to the result tab so the approval request is visible immediately.
+    if (lastRun?.status === 'waiting_approval' && lastRun.approvalRequest) {
+      setPanelTab('last-run')
+    }
+  }, [lastRun?.approvalId, lastRun?.approvalRequest, lastRun?.status])
 
   useEffect(() => {
     let cancelled = false
@@ -81,21 +90,26 @@ export function NodePanel({
 
     async function loadIntegrationTools() {
       try {
-        const data = await apiGet<{ tools?: Array<{ name: string; title: string; description: string; category: string; service?: string; params?: Record<string, unknown> }> }>('/agent/tools')
+        const data = await apiGet<{ tools?: Array<{ name: string; title: string; description: string; category: string; service?: string; params?: Record<string, unknown>; inputSchema?: ToolInputSchema }> }>('/agents/tools')
         if (cancelled) return
         const tools = (data.tools || [])
-          .filter((tool) => tool.category === 'integration' && ['gmail', 'feishu', 'dingtalk'].includes(tool.service || ''))
+          .filter((tool) => tool.category === 'integration')
           .map((tool) => ({
             name: tool.name,
             label: tool.title || tool.name,
             desc: tool.description || '第三方应用动作',
             icon: tool.service === 'dingtalk' ? '钉' : tool.service === 'feishu' ? '飞' : 'G',
             group: `${tool.service} 集成`,
+            inputSchema: tool.inputSchema,
             approval: tool.params?.approvalMode === 'always',
           }))
         setDynamicTools(tools)
-      } catch {
-        if (!cancelled) setDynamicTools([])
+        setDynamicToolsError('')
+      } catch (error) {
+        if (!cancelled) {
+          setDynamicTools([])
+          setDynamicToolsError(error instanceof Error ? error.message : '插件动作加载失败')
+        }
       }
     }
 
@@ -230,6 +244,7 @@ export function NodePanel({
                     error={error}
                     modelOptions={llmModelOptions}
                     dynamicTools={dynamicTools}
+                    dynamicToolsError={dynamicToolsError}
                     modelCatalogError={modelCatalogError}
                   />
                 )
@@ -259,7 +274,7 @@ export function NodePanel({
       ) : (
         <div className="nodePanelSection nodePanelSectionLastRun">
           <h3>运行结果</h3>
-          {lastRun?.status === 'waiting_approval' && lastRun.approvalRequest ? (
+          {lastRun?.status === 'waiting_approval' && lastRun.approvalRequest?.nodeId === node.id ? (
             <div className="nodeApprovalCard">
               <strong>运行前审批</strong>
               <p>{lastRun.approvalRequest.title}</p>
@@ -384,6 +399,7 @@ function ConfigField({
   modelOptions,
   modelCatalogError,
   dynamicTools,
+  dynamicToolsError,
 }: {
   subBlock: SubBlockConfig
   value: unknown
@@ -393,6 +409,7 @@ function ConfigField({
   modelOptions: ModelCatalogSelectOption[]
   modelCatalogError: string
   dynamicTools: ToolOption[]
+  dynamicToolsError: string
 }) {
   if (subBlock.condition && allValues) {
     const { field, value: requiredValue } = subBlock.condition
@@ -411,7 +428,7 @@ function ConfigField({
         {subBlock.title}
         {subBlock.required ? <span className="nodeFieldRequired"> *</span> : null}
       </span>
-      {renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError, dynamicTools)}
+      {renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError, dynamicTools, dynamicToolsError)}
       {error ? <span className="nodeFieldError">{error}</span> : null}
       {subBlock.helper ? <small>{subBlock.helper}</small> : null}
     </div>
@@ -425,7 +442,8 @@ function ConfigField({
  * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
  */
 interface ToolParamDef { id: string; label: string; type: 'input' | 'textarea' | 'dropdown' | 'switch'; placeholder?: string; options?: { label: string; value: string }[]; defaultValue?: unknown }
-type ToolOption = { name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]; approval?: boolean }
+type ToolInputSchema = { properties?: Record<string, { title?: string; description?: string; type?: string }>; required?: string[] }
+type ToolOption = { name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]; inputSchema?: ToolInputSchema; approval?: boolean }
 
 const AVAILABLE_TOOLS: ToolOption[] = [
   // 搜索与浏览
@@ -822,6 +840,7 @@ function renderField(
   modelOptions: ModelCatalogSelectOption[] = [],
   modelCatalogError = '',
   dynamicTools: ToolOption[] = [],
+  dynamicToolsError = '',
 ) {
   const errorStyle = error ? { borderColor: '#ef4444' } : undefined
 
@@ -925,7 +944,7 @@ function renderField(
   }
 
   if (subBlock.type === 'integration-tool') {
-    return <IntegrationToolSelector value={stringValue(value)} onChange={(next) => onChange(next)} dynamicTools={dynamicTools} error={error} />
+    return <IntegrationToolSelector value={stringValue(value)} onChange={(next) => onChange(next)} dynamicTools={dynamicTools} dynamicToolsError={dynamicToolsError} error={error} />
   }
 
   if (subBlock.type === 'tool-input') {
@@ -981,28 +1000,38 @@ function IntegrationToolSelector({
   value,
   onChange,
   dynamicTools,
+  dynamicToolsError,
   error,
 }: {
   value: string
   onChange: (value: string) => void
   dynamicTools: ToolOption[]
+  dynamicToolsError: string
   error?: string
 }) {
+  const selected = dynamicTools.find((tool) => tool.name === value)
+  const properties = selected?.inputSchema?.properties || {}
+  const required = selected?.inputSchema?.required || []
   return (
-    <select
-      onChange={(event) => onChange(event.target.value)}
-      style={error ? { borderColor: '#ef4444' } : undefined}
-      value={value || ''}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <select onChange={(event) => onChange(event.target.value)} style={error ? { borderColor: '#ef4444' } : undefined} value={value || ''}>
       <option value="" disabled>
-        {dynamicTools.length ? '选择已授权的插件动作' : '暂无可用插件动作，请先配置连接'}
+        {dynamicToolsError
+          ? `${dynamicToolsError}，请刷新页面或检查登录状态`
+          : dynamicTools.length
+            ? '选择已授权的插件动作'
+            : '暂无可用插件动作，请先在集成中心完成连接并启用动作'}
       </option>
-      {dynamicTools.map((tool) => (
-        <option key={tool.name} value={tool.name}>
-          {tool.label}{tool.approval ? ' · 运行前审批' : ''}
-        </option>
-      ))}
+      {dynamicTools.map((tool) => <option key={tool.name} value={tool.name}>{tool.label}{tool.approval ? ' · 运行前审批' : ''}</option>)}
     </select>
+    {selected && required.length > 0 ? (
+      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 7, color: '#64748b', fontSize: 11, lineHeight: 1.6, padding: '7px 9px' }}>
+        <strong style={{ color: '#334155' }}>配置动作参数</strong>
+        <div>必填：{required.map((key) => properties[key]?.title || key).join('、')}</div>
+        <div>请在下方“动作参数”中填写固定资源或映射上游节点输出。</div>
+      </div>
+    ) : null}
+    </div>
   )
 }
 

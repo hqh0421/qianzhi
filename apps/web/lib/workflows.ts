@@ -130,6 +130,7 @@ export type WorkflowRun = {
   approvalStatus?: 'pending' | 'approved' | 'rejected' | 'expired' | null
   approvalRequest?: {
     approvalId: string
+    nodeId?: string
     tool: string
     title: string
     description?: string

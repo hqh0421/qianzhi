@@ -3,33 +3,32 @@
 
 $root = Split-Path -Parent $PSScriptRoot
 
+function Stop-DevPythonProcess {
+    param(
+        [string]$Label,
+        [string]$CommandPattern
+    )
+
+    $matches = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -match '^python(\.exe)?$' -and $_.CommandLine -match $CommandPattern
+    }
+    foreach ($process in $matches) {
+        Write-Host "  Killing $Label PID $($process.ProcessId)"
+        Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Host ""
 Write-Host "Stopping Qianzhi dev environment..."
 
 # 1. Kill uvicorn (backend)
 Write-Host "Stopping backend (uvicorn)..."
-Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.CommandLine -match "uvicorn" } catch { $false }
-} | ForEach-Object {
-    Write-Host "  Killing PID $($_.Id)"
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-}
+Stop-DevPythonProcess -Label "uvicorn" -CommandPattern "uvicorn.*app\.main:app"
 
 # 2. Kill Celery worker
 Write-Host "Stopping Celery worker..."
-Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.CommandLine -match "celery" } catch { $false }
-} | ForEach-Object {
-    Write-Host "  Killing PID $($_.Id)"
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-}
-# Also kill any leftover python processes from celery
-Get-Process -Name python -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.MainModule.FileName -match "celery|qianzhi" } catch { $false }
-} | ForEach-Object {
-    Write-Host "  Killing PID $($_.Id)"
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-}
+Stop-DevPythonProcess -Label "Celery worker" -CommandPattern "celery.*app\.tasks"
+Stop-DevPythonProcess -Label "Celery watcher" -CommandPattern "watchfiles.*dev-celery-worker"
 
 # 3. Kill pnpm / node (frontend)
 Write-Host "Stopping frontend (pnpm dev)..."

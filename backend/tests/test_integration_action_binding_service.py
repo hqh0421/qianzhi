@@ -25,6 +25,11 @@ class FakeBindingRepository:
             if row.workspace_id == workspace_id and row.owner_user_id in (None, owner_user_id)
         ]
 
+    async def list_active_for_user(self, workspace_id: str, owner_user_id: str):
+        # Connection status filtering is exercised by the SQL repository; this
+        # in-memory fixture represents only active test connections.
+        return await self.list_for_user(workspace_id, owner_user_id)
+
     async def get(self, connection_id: str, action_id: str):
         return self.rows.get((connection_id, action_id))
 

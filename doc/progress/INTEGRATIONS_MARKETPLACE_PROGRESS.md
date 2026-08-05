@@ -490,6 +490,23 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 已完成本地静态验证：Python `compileall`、前端 TypeScript 检查、`git diff --check`；相关后端测试 `15 passed`。
 - 本条记录随本轮代码提交同步到 Gitee `origin/v1`。
 
+## 2026-08-05 工作流插件动作入口通用化与可诊断提示
+
+- “添加节点 -> 工具”只展示一个通用“插件工具动作”节点；具体动作在节点配置面板中从当前成员可见的集成目录选择，后续新增第三方应用无需增加新的节点入口。
+- 区分“动作接口加载失败”和“当前没有可用动作”：前者提示刷新或检查登录状态，后者提示在集成中心完成连接并启用动作。
+- 钉钉已配置但节点仍无动作时，优先检查连接状态为 `active`，并在对应连接的动作权限中启用群消息/待办动作；服务端仅会注册 `enabled=true` 且 `exposed=true` 的动作绑定。
+
+## 2026-08-05 修复插件动作目录 404
+
+- 修复工作流工具面板调用 `/api/v1/agent/tools` 少写复数路径的问题；后端实际路由为 `/api/v1/agents/tools`。
+- 修复后，已通过租户验收且启用动作的钉钉连接可以正常进入动态工具目录，节点面板不再显示 `Not Found`。
+
+## 2026-08-05 工作区 Agent 搜索集成动作
+
+- 修复工作区 Agent 的专业子智能体快速路径只加载工作流工具、未加载当前成员集成动作的问题；现在会传递可信成员身份并加载可见的集成工具。
+- `search_tools` 不再只覆盖固定应用白名单，后续新增集成动作会自动进入工作流子智能体的发现目录。
+- “用钉钉群消息播报当前时间”现在可以先发现真实钉钉动作，再通过 `load_tool_detail` 获取参数并进入工作流编排。
+
 - 钉钉工作区连接已可由 `IntegrationActionBindingService` 按动作绑定动态生成两个 Agent Tool：`dingtalk_send_group_message`、`dingtalk_create_todo`。
 - 补齐工作流普通执行、流式执行、Agent 节点和 Workflow Tool 的可信成员透传：登录成员 ID 由服务端注入 `NodeExecutionContext`，工具节点不能从工作流配置伪造 actor。
 - 工作流 Tool 节点现在可以加载当前工作区已启用且已暴露的钉钉动作；钉钉发送群消息和创建待办仍沿用 `approval_mode=always`，执行器二次校验连接可见性和 actor。
@@ -498,3 +515,30 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 下一步验收：在真实钉钉租户中启用动作绑定，创建“开始 -> 工具 -> 结束”工作流，分别验证群消息和待办的审批、执行、幂等、审计与失败回传；再实现钉钉事件 Webhook Trigger。
 - 安全边界：工作流工具节点暂时拒绝 `approvalMode=always` 的集成写动作，避免绕过 Agent Runtime 审批；工作流写动作需要下一阶段增加“运行前审批 / 恢复执行”状态机后再开放。
 - Agent 节点配置面板已改为从 `GET /api/v1/agents/tools` 动态加载当前成员可见的 Gmail、飞书、钉钉动作，按服务分组并标记需要审批的写动作；不再依赖硬编码动作列表。
+
+## 2026-08-05 工作流钉钉写动作等待审批可见性
+
+- 根据运行日志确认：开始节点和时间节点执行成功后，钉钉群消息节点在调用第三方 API 前进入 `waiting_approval`，因此不会出现该节点的 `Workflow node done` 日志；`Workflow run persisted ... steps=2` 是审批快照已持久化的证据，不是钉钉接口无响应。
+- 保留钉钉群消息/待办的 `approval_mode=always` 安全策略；补充前端节点面板在工作流进入 `waiting_approval` 时自动切换到“运行结果”页，直接显示审批内容和“批准并继续”，避免用户误以为运行没有反应。
+- 审批通过后调用 `POST /api/v1/workflows/runs/{run_id}/approval`，从保存的 checkpoint 恢复到钉钉工具节点，批准前不会发送群消息。
+- 运行日志底部新增待审批横幅，直接显示“批准并继续/拒绝”按钮；不要求用户先选中钉钉节点或切换右侧面板即可处理暂停的工作流。
+- 审批请求补充工作流节点 ID；右侧“上次运行”只在当前选中节点就是待审批节点时显示审批卡片，运行日志提供“定位审批节点”，避免开始节点显示钉钉审批。
+- 修复工具节点空 JSON 参数阻断上游输入的问题：只有非空 `payload` 才覆盖上游输入；钉钉动作仍必须提供目标群 `robotCode/openConversationId` 以及消息 `title/text`，缺少时会在执行前返回字段校验错误，不会误发消息。
+- 参考 Make、Zapier、n8n 的成熟做法，确定第三方资源采用“搭建时选择、运行时映射”：连接负责授权，节点配置负责选择目标群/机器人，消息标题和正文允许映射上游变量；不建议每次运行让用户手动填写 `robotCode` 和群 ID。
+- 节点动作选择器现在读取工具 `inputSchema`，选中动作后显示必填参数和“固定资源/上游映射”提示，避免用户只看到运行时 Pydantic 报错。
+
+## 2026-08-05 节点 Schema 与集成动作注册逻辑审计
+
+- 明确两条注册链路：静态工作流节点由后端 `NODE_CATALOG` 与 `NodeRegistry` 注册，前端 `blocks/registry.ts` 负责画布入口和配置面板；第三方动作不新增节点类型，而是按当前成员身份动态生成 `AgentToolDefinition`，统一挂载到 `type=tool` 节点的 `config.tool`。
+- 修复运行时工具目录只按动作绑定筛选、未再次校验连接状态的问题：已断开或待重新授权的连接仍保留管理记录，但不会继续进入 Agent/工作流运行时工具注册表。
+- 发现待治理项：前后端各维护一份节点 schema，长期可能出现字段、端口和校验规则漂移；建议后续以前端消费 `/api/v1/workflows/node-schemas` 为主，保留前端 registry 仅作为图标、布局和交互补充。
+- 发现待治理项：通用插件节点当前只动态选择动作，参数仍使用 JSON 编辑器，尚未根据动作 `input_model` 渲染字段、别名和必填校验；这会让 `robotCode`、`openConversationId` 等参数缺失只能在运行时暴露。
+- 验证：Python `compileall` 与 `git diff --check` 通过；定向 pytest 因本地环境缺少 `minio` 依赖未能完成收集，未推送远端。
+
+## 2026-08-05 集成资源参数与 Gmail OAuth 网络验收
+
+- 参数设计文档已归档为 `doc/tech/INTEGRATION_RESOURCE_PARAMETER_DESIGN.md`。采用“连接授权 + 搭建时资源选择 + 运行时业务字段映射”：连接保存凭据，工作流节点保存目标资源标识，标题、正文等业务字段可映射上游输出；不将 `robotCode`、`openConversationId` 等基础设施标识放入每次用户输入。
+- 工作流和 Agent 均通过当前成员可见且连接状态为 `active` 的动作绑定生成工具；断开或待重新授权的连接保留管理记录，但不进入运行时工具目录。写操作继续逐次审批，审批快照持久化后才恢复执行。
+- Gmail OAuth 回调统一使用 `http://localhost:3000/api/v1/integrations/oauth/gmail/callback`；令牌兑换失败已按 `invalid_client`、`invalid_grant`、回调不匹配、网络失败等安全错误码反馈，不暴露授权码、Client Secret 或令牌。
+- Gmail 的令牌兑换、刷新、撤销请求支持专用 `INTEGRATION_OAUTH_PROXY_URL`。本地启动脚本新增 `-OAuthProxyUrl`，已对 `http://127.0.0.1:12334` 验证端口可达并可建立至 `oauth2.googleapis.com` 的 HTTPS CONNECT 通道。
+- 当前状态：代码与本地网络前置条件已完成；真实 Gmail 账号授权、只读探针和写动作审批验收待使用轮换后的 Client Secret 发起全新授权流程后执行。不得在台账、日志或提交中记录 Secret。

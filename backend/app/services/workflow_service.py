@@ -1511,6 +1511,7 @@ async def _workflow_action_approval(context: NodeExecutionContext, handler) -> d
     arguments = handler._build_payload(config, context)
     arguments.pop("actor_user_id", None)
     return {
+        "nodeId": str(context.node.get("id") or ""),
         "tool": tool_name,
         "title": definition.title,
         "description": definition.description,
@@ -1561,6 +1562,7 @@ async def _pause_workflow_for_approval(
         "approvalKey": approval["approvalKey"],
         "approvalRequest": {
             "approvalId": approval_id,
+            "nodeId": approval["nodeId"],
             "tool": approval["tool"],
             "title": approval["title"],
             "description": approval["description"],
@@ -1592,6 +1594,7 @@ async def _pause_workflow_for_approval(
         "approvalRequest": {
             "approvalId": approval_id,
             "approvalKey": approval["approvalKey"],
+            "nodeId": approval["nodeId"],
             "tool": approval["tool"],
             "title": approval["title"],
             "description": approval["description"],

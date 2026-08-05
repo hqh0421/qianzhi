@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, ClipboardCopy, RefreshCw, Search, Upload } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, ClipboardCopy, RefreshCw, Search, Upload, X } from 'lucide-react'
 import type { WorkflowRun } from '@/lib/workflows'
 import { MarkdownRenderer } from '@/components/ui/markdown'
 
@@ -17,6 +17,7 @@ const statusLabels: Record<string, string> = {
   completed: '已完成',
   failed: '失败',
   skipped: '已跳过',
+  waiting_approval: '待审批',
 }
 
 function formatDuration(ms?: number) {
@@ -215,6 +216,8 @@ export function TerminalPanel({
   selectedRunId,
   onSelectRun,
   onRefresh,
+  onResolveWorkflowApproval,
+  onJumpToApprovalNode,
 }: {
   workflowRun: WorkflowRun | null
   workflowError?: string
@@ -222,6 +225,8 @@ export function TerminalPanel({
   selectedRunId?: string | null
   onSelectRun?: (runId: string) => void
   onRefresh?: () => void
+  onResolveWorkflowApproval?: (decision: 'approve' | 'reject') => Promise<void>
+  onJumpToApprovalNode?: (nodeId: string) => void
 }) {
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<DetailTab>('output')
@@ -231,6 +236,7 @@ export function TerminalPanel({
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false)
   const [searchMatchIndex, setSearchMatchIndex] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
+  const [approvalSubmitting, setApprovalSubmitting] = useState(false)
 
   // 计算搜索匹配数（跳过 markdown 列表标记等 DOM 不可见文本）
   function countMatches(value: unknown, search: string, cs: boolean): number {
@@ -454,6 +460,48 @@ export function TerminalPanel({
           </div>
         )}
       </div>
+      {activeRun?.status === 'waiting_approval' && activeRun.approvalRequest ? (
+        <div className="terminalApprovalBanner">
+          <div className="terminalApprovalCopy">
+            <strong>工作流等待运行前审批</strong>
+            <span>{activeRun.approvalRequest.title}，批准后才会发送钉钉消息。</span>
+          </div>
+          <div className="terminalApprovalActions">
+            {activeRun.approvalRequest.nodeId && onJumpToApprovalNode ? (
+              <button
+                className="secondary"
+                onClick={() => onJumpToApprovalNode(activeRun.approvalRequest?.nodeId || '')}
+                type="button"
+              >
+                定位审批节点
+              </button>
+            ) : null}
+            <button
+              disabled={approvalSubmitting || !onResolveWorkflowApproval}
+              onClick={async () => {
+                if (!onResolveWorkflowApproval) return
+                setApprovalSubmitting(true)
+                try { await onResolveWorkflowApproval('approve') } finally { setApprovalSubmitting(false) }
+              }}
+              type="button"
+            >
+              <Check size={14} />批准并继续
+            </button>
+            <button
+              className="secondary"
+              disabled={approvalSubmitting || !onResolveWorkflowApproval}
+              onClick={async () => {
+                if (!onResolveWorkflowApproval) return
+                setApprovalSubmitting(true)
+                try { await onResolveWorkflowApproval('reject') } finally { setApprovalSubmitting(false) }
+              }}
+              type="button"
+            >
+              <X size={14} />拒绝
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div className="terminalBody">
         <div className="runLogLayout">
             <section className="runStepList">

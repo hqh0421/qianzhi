@@ -55,7 +55,7 @@ class ToolNodeHandler(BaseNodeHandler):
 
     def _build_payload(self, config: dict[str, Any], context: NodeExecutionContext) -> dict[str, Any]:
         explicit = config.get("payload")
-        if isinstance(explicit, dict):
+        if isinstance(explicit, dict) and explicit:
             return explicit
         if isinstance(config.get("params"), dict):
             return dict(config["params"])

@@ -30,6 +30,14 @@
 .\scripts\dev.ps1
 ```
 
+Gmail OAuth 需要通过本机 HTTP 代理访问 Google 时，显式传入代理地址；该代理只用于 Gmail 的令牌兑换、刷新和撤销，不影响数据库、前端或其他后端请求：
+
+```powershell
+.\scripts\dev.ps1 -OAuthProxyUrl "http://127.0.0.1:12334"
+```
+
+Google OAuth 回调地址由脚本统一设置为 `http://localhost:3000/api/v1/integrations/oauth/gmail/callback`。该地址必须与 Google Cloud Console 的 Web OAuth 客户端配置完全一致。
+
 **启动的服务：
 
 | 服务 | 地址 | 说明 |
@@ -228,6 +236,9 @@ docker login --username=hqhsec crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.ali
 ```powershell
 # 1. 启动开发环境
 .\scripts\dev.ps1
+
+# 本机代理访问 Google OAuth（可选）
+.\scripts\dev.ps1 -OAuthProxyUrl "http://127.0.0.1:12334"
 
 # 2. 在浏览器打开 http://localhost:3000 开发
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 from base64 import urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,15 @@ GMAIL_COMPOSE_SCOPE = "https://www.googleapis.com/auth/gmail.compose"
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 GMAIL_SCOPES = (GMAIL_READONLY_SCOPE, GMAIL_COMPOSE_SCOPE, GMAIL_SEND_SCOPE)
 OAUTH_STATE_TTL = timedelta(minutes=10)
+logger = logging.getLogger(__name__)
+
+
+class GmailTokenExchangeError(ValueError):
+    """A token-exchange failure with a safe, user-facing reason code."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__("Gmail 授权码交换失败")
 
 
 class IntegrationOAuthService:
@@ -327,7 +337,11 @@ class IntegrationOAuthService:
         if not code.strip():
             raise ValueError("Gmail 未返回授权码")
         try:
-            async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            async with httpx.AsyncClient(
+                timeout=15,
+                trust_env=False,
+                proxy=settings.integration_oauth_proxy_url or None,
+            ) as client:
                 response = await client.post(
                     GOOGLE_TOKEN_URL,
                     data={
@@ -341,15 +355,41 @@ class IntegrationOAuthService:
                 )
                 response.raise_for_status()
                 payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ValueError("Gmail 授权码交换失败，请重新发起连接") from exc
+        except httpx.HTTPStatusError as exc:
+            error_code = ""
+            try:
+                error_payload = exc.response.json()
+                if isinstance(error_payload, dict):
+                    error_code = str(error_payload.get("error") or "").strip().lower()
+            except (TypeError, ValueError):
+                pass
+            logger.warning(
+                "Gmail token exchange rejected by Google: status=%s error=%s",
+                exc.response.status_code,
+                error_code or "unknown",
+            )
+            reason = {
+                "invalid_client": "token_invalid_client",
+                "invalid_grant": "token_invalid_grant",
+                "redirect_uri_mismatch": "token_redirect_uri_mismatch",
+            }.get(error_code, "token_exchange_failed")
+            raise GmailTokenExchangeError(reason) from exc
+        except httpx.HTTPError as exc:
+            logger.warning("Gmail token exchange request failed: %s", type(exc).__name__)
+            raise GmailTokenExchangeError("token_network_error") from exc
+        except ValueError as exc:
+            raise GmailTokenExchangeError("token_response_invalid") from exc
         if not isinstance(payload, dict):
             raise ValueError("Gmail 授权响应无效")
         return payload
 
     async def _refresh_gmail_token(self, refresh_token: str, client_id: str, client_secret: str) -> dict | None:
         try:
-            async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            async with httpx.AsyncClient(
+                timeout=15,
+                trust_env=False,
+                proxy=settings.integration_oauth_proxy_url or None,
+            ) as client:
                 response = await client.post(
                     GOOGLE_TOKEN_URL,
                     data={
@@ -379,7 +419,11 @@ class IntegrationOAuthService:
 
     async def _revoke_gmail_token(self, token: str) -> None:
         try:
-            async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            async with httpx.AsyncClient(
+                timeout=15,
+                trust_env=False,
+                proxy=settings.integration_oauth_proxy_url or None,
+            ) as client:
                 response = await client.post(GOOGLE_REVOKE_URL, data={"token": token})
         except httpx.HTTPError as exc:
             raise ValueError("Gmail 令牌撤销失败，请稍后重试") from exc

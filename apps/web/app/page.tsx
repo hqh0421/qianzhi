@@ -391,6 +391,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
   const autoSave = useAutoSave()
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
+  const selectNode = useWorkflowStore((state) => state.selectNode)
   const canvasNodes = useWorkflowStore((state) => state.nodes)
   const canvasEdges = useWorkflowStore((state) => state.edges)
   const selectedCanvasNode = selectedNodeId ? canvasNodes.find((node) => node.id === selectedNodeId) : null
@@ -2096,6 +2097,11 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
               onRefresh={() => {
                 if (workflow?.id) void loadWorkflowRuns(workflow.id)
+              }}
+              onResolveWorkflowApproval={resolveApproval}
+              onJumpToApprovalNode={(nodeId) => {
+                selectNode(nodeId)
+                setRightTab('config')
               }}
             />
           </div>

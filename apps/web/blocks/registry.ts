@@ -325,7 +325,7 @@ const blocks: Record<string, BlockConfig> = {
   tool: {
     type: 'tool',
     name: '插件工具动作',
-    description: '调用当前成员已授权的 Gmail、飞书、钉钉等第三方应用动作。',
+    description: '调用当前成员已授权的第三方应用动作。',
     longDescription: '从已配置的插件连接中选择一个真实动作。插件负责授权和鉴权，工作流无需填写第三方 URL、Token 或 Secret。',
     icon: 'plug',
     color: '#0EA5E9',

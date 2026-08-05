@@ -1,10 +1,25 @@
 # Qianzhi Local Dev Startup Script
-# Usage: .\scripts\dev.ps1
+# Usage: .\scripts\dev.ps1 [-OAuthCallbackBaseUrl http://localhost:3000]
 # Stop: .\scripts\dev-stop.ps1 or close the backend/frontend terminal windows
+
+param(
+    [string]$OAuthCallbackBaseUrl = "http://localhost:3000",
+    [string]$OAuthProxyUrl = ""
+)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $originalDir = Get-Location
+
+$oauthCallbackBaseUrl = $OAuthCallbackBaseUrl.TrimEnd('/')
+if ($oauthCallbackBaseUrl -notmatch '^https?://[^/]+$') {
+    throw "OAuthCallbackBaseUrl 必须是包含协议、主机和可选端口的基础地址，例如 http://localhost:3000"
+}
+$gmailCallbackUrl = "$oauthCallbackBaseUrl/api/v1/integrations/oauth/gmail/callback"
+$oauthProxyUrl = $OAuthProxyUrl.Trim()
+if ($oauthProxyUrl -and $oauthProxyUrl -notmatch '^https?://[^/]+(?::\d+)?$') {
+    throw "OAuthProxyUrl 必须是 HTTP(S) 代理地址，例如 http://127.0.0.1:12334"
+}
 
 # 1. Start Docker infrastructure (including the isolated Skill Runner)
 Write-Host ""
@@ -56,11 +71,13 @@ Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
 
 Write-Host "[2/5] Starting backend (FastAPI + uvicorn --reload)..."
 
-$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 18080"
+$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; `$env:INTEGRATION_OAUTH_CALLBACK_BASE_URL='$oauthCallbackBaseUrl'; `$env:APP_PUBLIC_URL='$oauthCallbackBaseUrl'; `$env:INTEGRATION_OAUTH_PROXY_URL='$oauthProxyUrl'; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; Write-Host 'Gmail OAuth callback: $gmailCallbackUrl' -ForegroundColor Cyan; if ('$oauthProxyUrl') { Write-Host 'Gmail OAuth proxy: $oauthProxyUrl' -ForegroundColor Cyan }; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 18080"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $backendCmd) -WindowStyle Normal
 
 Write-Host "  Backend:  http://localhost:18080" -ForegroundColor Green
 Write-Host "  Swagger:  http://localhost:18080/docs" -ForegroundColor Green
+Write-Host "  Gmail OAuth callback: $gmailCallbackUrl" -ForegroundColor Cyan
+if ($oauthProxyUrl) { Write-Host "  Gmail OAuth proxy: $oauthProxyUrl" -ForegroundColor Cyan }
 
 # 3. Start Celery Worker
 Write-Host ""
@@ -115,6 +132,7 @@ Write-Host ""
 Write-Host "  Frontend:      http://localhost:3000"
 Write-Host "  Backend:       http://localhost:18080"
 Write-Host "  Swagger:       http://localhost:18080/docs"
+Write-Host "  Gmail callback: $gmailCallbackUrl"
 Write-Host "  Sandbox:       http://localhost:18194"
 Write-Host "  Skill Runner:  http://localhost:18295"
 Write-Host "  SearXNG:    http://localhost:18888"

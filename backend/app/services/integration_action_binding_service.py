@@ -200,7 +200,9 @@ class IntegrationActionBindingService:
             DINGTALK_CREATE_TODO_ACTION: self._build_dingtalk_todo_tool,
         }
         tools: list[AgentToolDefinition] = []
-        for binding in await self._repo.list_for_user(workspace_id, user_id):
+        # Retain disconnected bindings for management, but never expose their
+        # actions to Agent/workflow execution.
+        for binding in await self._repo.list_active_for_user(workspace_id, user_id):
             builder = builders.get(binding.action_id)
             if binding.enabled and binding.exposed and builder is not None:
                 tools.append(builder(binding))
@@ -298,7 +300,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="gmail_search_messages",
-            title=f"搜索 Gmail 邮件（{binding.connection_id[:8]}）",
+            title="搜索 Gmail 邮件",
             description="读取当前已授权 Gmail 账号的邮件摘要；不返回正文、附件或访问令牌。",
             service="gmail",
             input_model=GmailSearchMessagesInput,
@@ -323,7 +325,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="gmail_read_message",
-            title=f"读取 Gmail 邮件（{binding.connection_id[:8]}）",
+            title="读取 Gmail 邮件",
             description="读取指定邮件的纯文本正文和元数据；不返回附件、HTML 源码或访问令牌。",
             service="gmail",
             input_model=GmailReadMessageInput,
@@ -357,7 +359,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="gmail_create_draft",
-            title=f"创建 Gmail 草稿（{binding.connection_id[:8]}）",
+            title="创建 Gmail 草稿",
             description="创建一封纯文本 Gmail 草稿；执行前必须由用户确认收件人、主题和正文。",
             service="gmail",
             input_model=GmailComposeInput,
@@ -391,7 +393,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="gmail_send_message",
-            title=f"发送 Gmail 邮件（{binding.connection_id[:8]}）",
+            title="发送 Gmail 邮件",
             description="向明确收件人发送纯文本 Gmail 邮件；每次发送都必须由用户确认。",
             service="gmail",
             input_model=GmailComposeInput,
@@ -425,7 +427,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="feishu_send_message",
-            title=f"发送飞书消息（{binding.connection_id[:8]}）",
+            title="发送飞书消息",
             description="使用工作区机器人向一个明确目标发送文本消息；每次发送都必须确认。",
             service="feishu",
             input_model=FeishuSendMessageInput,
@@ -458,7 +460,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="feishu_bitable_list_records",
-            title=f"读取飞书多维表格（{binding.connection_id[:8]}）",
+            title="读取飞书多维表格",
             description="分页读取指定多维表格中的记录，最多返回 100 条。",
             service="feishu",
             input_model=FeishuBitableListRecordsInput,
@@ -486,7 +488,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="feishu_bitable_create_record",
-            title=f"新增飞书多维表格记录（{binding.connection_id[:8]}）",
+            title="新增飞书多维表格记录",
             description="向指定多维表格新增一条记录；执行前必须确认字段和值。",
             service="feishu",
             input_model=FeishuBitableWriteInput,
@@ -515,7 +517,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="feishu_bitable_update_record",
-            title=f"更新飞书多维表格记录（{binding.connection_id[:8]}）",
+            title="更新飞书多维表格记录",
             description="更新指定多维表格记录的字段；执行前必须确认记录与字段值。",
             service="feishu",
             input_model=FeishuBitableUpdateInput,
@@ -540,7 +542,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="feishu_docs_read",
-            title=f"读取飞书文档（{binding.connection_id[:8]}）",
+            title="读取飞书文档",
             description="读取一个已授权飞书文档的受限纯文本片段和来源链接。",
             service="feishu",
             input_model=FeishuReadDocumentInput,
@@ -573,7 +575,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="dingtalk_send_group_message",
-            title=f"发送钉钉群消息（{binding.connection_id[:8]}）",
+            title="发送钉钉群消息",
             description="使用企业机器人向一个明确群聊发送 Markdown 消息；每次发送都必须确认。",
             service="dingtalk",
             input_model=DingTalkSendGroupMessageInput,
@@ -609,7 +611,7 @@ class IntegrationActionBindingService:
         return self._definition(
             binding=binding,
             name="dingtalk_create_todo",
-            title=f"创建钉钉待办（{binding.connection_id[:8]}）",
+            title="创建钉钉待办",
             description="为明确执行人创建一个带幂等键的钉钉待办；执行前必须确认。",
             service="dingtalk",
             input_model=DingTalkCreateTodoInput,

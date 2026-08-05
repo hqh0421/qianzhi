@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -52,13 +53,14 @@ from app.services.integration_catalog_service import (
     list_catalog_sources,
 )
 from app.services.integration_installation_service import IntegrationInstallationService
-from app.services.integration_oauth_service import IntegrationOAuthService
+from app.services.integration_oauth_service import GmailTokenExchangeError, IntegrationOAuthService
 from app.services.integration_provider_config_service import IntegrationProviderConfigService
 from app.services.integration_setup_status_service import IntegrationSetupStatusService
 from app.services.integration_workspace_connection_service import IntegrationWorkspaceConnectionService
 
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 oauth_callback_router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 async def _serialize_connection(session, connection: IntegrationConnection) -> IntegrationConnectionSchema:
@@ -704,8 +706,11 @@ async def disconnect_integration_connection(
         await session.close()
 
 
-def _oauth_result_redirect(provider: str, result: str) -> RedirectResponse:
-    query = urlencode({"oauth": provider, "oauthResult": result})
+def _oauth_result_redirect(provider: str, result: str, *, reason: str | None = None) -> RedirectResponse:
+    query_values = {"oauth": provider, "oauthResult": result}
+    if reason:
+        query_values["oauthReason"] = reason
+    query = urlencode(query_values)
     return RedirectResponse(
         f"{settings.app_public_url.rstrip('/')}/integrations?{query}", status_code=status.HTTP_303_SEE_OTHER
     )
@@ -736,12 +741,26 @@ async def complete_gmail_authorization(
         )
         await session.commit()
         return _oauth_result_redirect("gmail", "connected")
-    except ValueError:
+    except ValueError as exc:
+        logger.info("Gmail OAuth callback rejected: %s", exc)
         await session.rollback()
-        return _oauth_result_redirect("gmail", "failed")
+        message = str(exc)
+        reason = (
+            exc.reason
+            if isinstance(exc, GmailTokenExchangeError)
+            else "state_expired"
+            if "授权已失效" in message
+            else "token_exchange_failed"
+            if "授权码交换" in message
+            else "configuration_invalid"
+            if "OAuth 应用" in message or "客户端" in message
+            else "unknown"
+        )
+        return _oauth_result_redirect("gmail", "failed", reason=reason)
     except Exception:
+        logger.exception("Unexpected Gmail OAuth callback failure")
         await session.rollback()
-        return _oauth_result_redirect("gmail", "failed")
+        return _oauth_result_redirect("gmail", "failed", reason="unknown")
     finally:
         await session.close()
 

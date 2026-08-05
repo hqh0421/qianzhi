@@ -2,6 +2,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.integration_action_binding import IntegrationActionBinding
+from app.models.integration_connection import IntegrationConnection
 
 
 class IntegrationActionBindingRepository:
@@ -16,6 +17,31 @@ class IntegrationActionBindingRepository:
                 or_(
                     IntegrationActionBinding.owner_user_id == owner_user_id,
                     IntegrationActionBinding.owner_user_id.is_(None),
+                ),
+            )
+            .order_by(IntegrationActionBinding.updated_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def list_active_for_user(self, workspace_id: str, owner_user_id: str) -> list[IntegrationActionBinding]:
+        """Return bindings whose owning connection is still usable."""
+        result = await self._session.execute(
+            select(IntegrationActionBinding)
+            .join(
+                IntegrationConnection,
+                IntegrationConnection.id == IntegrationActionBinding.connection_id,
+            )
+            .where(
+                IntegrationActionBinding.workspace_id == workspace_id,
+                or_(
+                    IntegrationActionBinding.owner_user_id == owner_user_id,
+                    IntegrationActionBinding.owner_user_id.is_(None),
+                ),
+                IntegrationConnection.workspace_id == workspace_id,
+                IntegrationConnection.status == "active",
+                or_(
+                    IntegrationConnection.owner_user_id == owner_user_id,
+                    IntegrationConnection.owner_user_id.is_(None),
                 ),
             )
             .order_by(IntegrationActionBinding.updated_at.desc())

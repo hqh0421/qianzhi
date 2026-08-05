@@ -504,7 +504,6 @@ def _attach_integration_tools_to_workflow_subagent(
             tool for tool in registry.list()
             if tool.exposed
             and (tool.category or "").lower() == "integration"
-            and (tool.service or "").lower() in {"gmail", "feishu", "dingtalk"}
         ),
         key=lambda item: item.name,
     )
