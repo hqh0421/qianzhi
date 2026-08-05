@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 import httpx
 
+from app.config import settings
 from app.services.integration_oauth_service import (
     GMAIL_COMPOSE_SCOPE,
     GMAIL_SEND_SCOPE,
@@ -143,7 +144,11 @@ class GmailConnectorService:
 
     async def _request_json(self, access_token: str, path: str, params: dict | list[tuple[str, str]]) -> dict:
         try:
-            async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
+            async with httpx.AsyncClient(
+                timeout=15,
+                trust_env=False,
+                proxy=settings.integration_oauth_proxy_url or None,
+            ) as client:
                 response = await client.get(
                     f"{GMAIL_API_BASE_URL}{path}",
                     params=params,
@@ -159,7 +164,11 @@ class GmailConnectorService:
 
     async def _post_json(self, access_token: str, path: str, json_body: dict) -> dict:
         try:
-            async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
+            async with httpx.AsyncClient(
+                timeout=20,
+                trust_env=False,
+                proxy=settings.integration_oauth_proxy_url or None,
+            ) as client:
                 response = await client.post(
                     f"{GMAIL_API_BASE_URL}{path}",
                     json=json_body,

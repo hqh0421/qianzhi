@@ -542,3 +542,9 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - Gmail OAuth 回调统一使用 `http://localhost:3000/api/v1/integrations/oauth/gmail/callback`；令牌兑换失败已按 `invalid_client`、`invalid_grant`、回调不匹配、网络失败等安全错误码反馈，不暴露授权码、Client Secret 或令牌。
 - Gmail 的令牌兑换、刷新、撤销请求支持专用 `INTEGRATION_OAUTH_PROXY_URL`。本地启动脚本新增 `-OAuthProxyUrl`，已对 `http://127.0.0.1:12334` 验证端口可达并可建立至 `oauth2.googleapis.com` 的 HTTPS CONNECT 通道。
 - 当前状态：代码与本地网络前置条件已完成；真实 Gmail 账号授权、只读探针和写动作审批验收待使用轮换后的 Client Secret 发起全新授权流程后执行。不得在台账、日志或提交中记录 Secret。
+
+## 2026-08-05 Gmail 真实租户只读探针网络修复
+
+- 真实租户验收显示连接状态和写操作保护通过，但 Gmail 只读探针失败。根因是 OAuth 令牌交换已配置专用代理，`GmailConnectorService` 的 Gmail REST API 请求仍设置 `trust_env=False` 并直连。
+- 修复：邮件列表、正文读取、草稿创建和邮件发送全部复用 `INTEGRATION_OAUTH_PROXY_URL`；代理仅改变到 Google 的网络路径，不改变动作绑定、授权范围或写操作逐次审批策略。
+- 验证：通过 `httpx` 以 `http://127.0.0.1:12334` 访问 `gmail.googleapis.com`，返回未认证请求预期的 HTTP 401，证明 Gmail API HTTPS 通道可达；请重新执行“真实租户验收”确认只读账户概况探针通过。
