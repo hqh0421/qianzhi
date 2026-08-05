@@ -146,6 +146,26 @@ type PendingWorkflowPublication = {
   publication: WorkflowPublicationSummary | null
 }
 
+function defaultPublishSurfaceValues(publication: WorkflowPublicationSummary | null): Pick<
+  WorkflowPublishValues,
+  'toolEnabled' | 'assistantEnabled' | 'apiEnabled' | 'assistantWelcomeMessage'
+> {
+  if (publication) {
+    return {
+      toolEnabled: publication.toolEnabled,
+      assistantEnabled: publication.assistantEnabled,
+      apiEnabled: publication.apiEnabled,
+      assistantWelcomeMessage: publication.assistantWelcomeMessage || '',
+    }
+  }
+  return {
+    toolEnabled: true,
+    assistantEnabled: false,
+    apiEnabled: false,
+    assistantWelcomeMessage: '',
+  }
+}
+
 function mergeDefined<T extends Record<string, unknown>>(target: T, source?: Partial<T>): T {
   if (!source) return target
   const next = { ...target }
@@ -1568,6 +1588,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           displayName: preview.currentDisplayName || workflow.name,
           description: preview.currentDescription || workflow.description || `执行工作流：${workflow.name}`,
           version: preview.nextVersion || 1,
+          ...defaultPublishSurfaceValues(publication),
         },
         publication,
       })
@@ -1584,8 +1605,15 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       const published = await apiPost<{ registryName: string; revisions: Array<{ version: number; active: boolean }> }>(
         `/workflows/${pendingWorkflowPublication.workflowId}/tool-publications`,
         {
-          ...values,
+          toolKey: values.toolKey,
+          displayName: values.displayName,
+          description: values.description,
+          version: values.version,
           sourceWorkflowHash: pendingWorkflowPublication.sourceWorkflowHash,
+          toolEnabled: values.toolEnabled,
+          assistantEnabled: values.assistantEnabled,
+          apiEnabled: values.apiEnabled,
+          assistantWelcomeMessage: values.assistantWelcomeMessage,
         },
       )
       const activeVersion = published.revisions.find((item) => item.active)?.version

@@ -1,13 +1,50 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { LoaderCircle, Power, RotateCcw, Trash2, UploadCloud, X } from 'lucide-react'
+import {
+  Bot,
+  Braces,
+  ExternalLink,
+  LoaderCircle,
+  Power,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  UploadCloud,
+  Workflow,
+  X,
+} from 'lucide-react'
+import Link from 'next/link'
 
 export interface WorkflowPublishValues {
   displayName: string
   toolKey: string
   version: number
   description: string
+  toolEnabled: boolean
+  assistantEnabled: boolean
+  apiEnabled: boolean
+  assistantWelcomeMessage: string
+}
+
+type SurfaceField = 'toolEnabled' | 'assistantEnabled' | 'apiEnabled'
+
+const surfaceLabels: Record<SurfaceField, { title: string; description: string; icon: typeof Bot }> = {
+  toolEnabled: {
+    title: '智能体工具',
+    description: '允许获得授权的智能体按输入契约调用。',
+    icon: Bot,
+  },
+  assistantEnabled: {
+    title: '流程助手',
+    description: '面向用户的固定流程入口，不经过智能体自主规划。',
+    icon: Workflow,
+  },
+  apiEnabled: {
+    title: 'External API',
+    description: '允许持有服务 API Key 的外部系统调用。',
+    icon: Braces,
+  },
 }
 
 export interface WorkflowPublicationRevision {
@@ -27,6 +64,10 @@ export interface WorkflowPublicationSummary {
   activeRevisionId: string | null
   draftChanged: boolean
   revisions: WorkflowPublicationRevision[]
+  toolEnabled: boolean
+  assistantEnabled: boolean
+  apiEnabled: boolean
+  assistantWelcomeMessage: string
 }
 
 interface WorkflowPublishDialogProps {
@@ -102,7 +143,16 @@ export function WorkflowPublishDialog({
     }
     setError('')
     try {
-      await onPublish({ displayName, toolKey, description, version: currentValues.version })
+      await onPublish({
+        displayName,
+        toolKey,
+        description,
+        version: currentValues.version,
+        toolEnabled: currentValues.toolEnabled,
+        assistantEnabled: currentValues.assistantEnabled,
+        apiEnabled: currentValues.apiEnabled,
+        assistantWelcomeMessage: currentValues.assistantWelcomeMessage.trim(),
+      })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '发布失败，请稍后重试。')
     }
@@ -258,6 +308,56 @@ export function WorkflowPublishDialog({
                 value={values.description}
               />
             </div>
+          </div>
+
+          <div className="workflowPublishSurfaceSection">
+            <div className="workflowPublishSurfaceHeading">
+              <SlidersHorizontal size={16} />
+              <div>
+                <strong>发布方式</strong>
+                <p>选择发布后开放的调用入口，发布后可随时在流程应用中调整。</p>
+              </div>
+            </div>
+            {(Object.entries(surfaceLabels) as Array<[SurfaceField, typeof surfaceLabels[SurfaceField]]>).map(([field, config]) => {
+              const Icon = config.icon
+              return (
+                <div className="workflowPublishSurfaceRow" key={field}>
+                  <span><Icon size={17} /></span>
+                  <div>
+                    <strong>{config.title}</strong>
+                    <p>{config.description}</p>
+                  </div>
+                  <button
+                    aria-checked={values[field]}
+                    className={`workflowPublishSurfaceSwitch ${values[field] ? 'on' : ''}`}
+                    disabled={busy}
+                    onClick={() => setValues({ ...values, [field]: !values[field] })}
+                    role="switch"
+                    type="button"
+                  >
+                    <i />
+                  </button>
+                </div>
+              )
+            })}
+            {values.assistantEnabled ? (
+              <div className="workflowPublishAssistantWelcome">
+                <label htmlFor="workflow-publish-welcome"><span>流程助手欢迎语</span><small>选填</small></label>
+                <textarea
+                  id="workflow-publish-welcome"
+                  maxLength={1000}
+                  onChange={(event) => setValues({ ...values, assistantWelcomeMessage: event.target.value })}
+                  placeholder="用户进入流程助手时看到的开场语"
+                  rows={3}
+                  value={values.assistantWelcomeMessage}
+                />
+              </div>
+            ) : null}
+            {publication ? (
+              <Link className="workflowPublishAppsJump" href="/workflow-apps" onClick={onClose}>
+                <ExternalLink size={14} />前往流程应用查看配置
+              </Link>
+            ) : null}
           </div>
 
           {warnings.length ? (
