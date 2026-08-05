@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from app.core.model.openai_provider import create_provider
+from app.core.model.provider import resolve_thinking_level
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.agent_runtime import AgentRuntimeMessage
@@ -165,6 +166,7 @@ async def complete_text_turn(
             messages=messages,
             temperature=model_config.temperature,
             max_tokens=model_config.max_tokens,
+            thinking_level=resolve_thinking_level(model_config=model_config),
         )
         text = response.text or ""
         return text, response.input_tokens + response.output_tokens, model_config.model

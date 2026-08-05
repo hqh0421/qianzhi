@@ -34,6 +34,7 @@ from app.core.agent.subagent_tooling import (
 from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
+from app.core.model.provider import resolve_thinking_level
 from app.core.nodes import create_default_node_registry
 from app.core.workflow.lint import lint_workflow
 from app.core.workflow.planner import GraphPlanner, WorkflowValidationError
@@ -977,6 +978,7 @@ async def _call_subagent_model(
     tools: list[dict] | None = None,
 ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
     """调用模型，返回 (content, tokens, tool_calls, finish_reason)。"""
+    thinking_level = resolve_thinking_level(model_config=model_config)
     if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
         provider = create_provider(
             model_config.provider_id,
@@ -990,6 +992,7 @@ async def _call_subagent_model(
             temperature=model_config.temperature,
             max_tokens=model_config.max_tokens,
             tools=tools,
+            thinking_level=thinking_level,
         )
         return response.text, {
             "prompt": response.input_tokens,
@@ -998,7 +1001,11 @@ async def _call_subagent_model(
         }, response.tool_calls, response.finish_reason
 
     provider = create_provider("mock", "local://mock", "")
-    response = await provider.chat_completion(model=model_name, messages=messages)
+    response = await provider.chat_completion(
+        model=model_name,
+        messages=messages,
+        thinking_level=thinking_level,
+    )
     return response.text, {
         "prompt": response.input_tokens,
         "completion": response.output_tokens,

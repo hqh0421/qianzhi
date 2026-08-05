@@ -10,6 +10,26 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator, Dict, List, Optional, Protocol, runtime_checkable
 
 
+def resolve_thinking_level(
+    *,
+    model_config: Any | None = None,
+    request_thinking_level: str | None = None,
+    default_level: str = "medium",
+) -> str | None:
+    """解析最终生效的 thinking level。
+
+    优先级：
+    1. 请求/节点级显式配置（非 off）
+    2. 模型配置中心的 thinking_mode 开关
+    3. 默认不启用
+    """
+    if request_thinking_level and request_thinking_level != "off":
+        return request_thinking_level
+    if model_config and getattr(model_config, "thinking_mode", False):
+        return default_level
+    return None
+
+
 @dataclass
 class ModelResponse:
     """模型调用统一响应。"""

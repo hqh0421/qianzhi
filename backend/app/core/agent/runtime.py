@@ -35,6 +35,7 @@ from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
+from app.core.model.provider import resolve_thinking_level
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import (
     AgentCitation,
@@ -1705,6 +1706,10 @@ class AgentRuntime:
         当 abort_signal 存在时，通过后台 task + 轮询检测实现可中断的模型调用，
         避免 HTTP read timeout（最长 300s）阻塞取消响应。
         """
+        thinking_level = resolve_thinking_level(
+            model_config=model_config,
+            request_thinking_level=request.thinking_level if request else None,
+        )
         if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
             provider = create_provider(
                 model_config.provider_id,
@@ -1722,7 +1727,7 @@ class AgentRuntime:
                     response_format=request.response_format if request else None,
                     reasoning_effort=request.reasoning_effort if request else None,
                     verbosity=request.verbosity if request else None,
-                    thinking_level=request.thinking_level if request else None,
+                    thinking_level=thinking_level,
                     previous_interaction_id=request.previous_interaction_id if request else None,
                 ),
                 abort_signal=abort_signal,
@@ -1741,7 +1746,7 @@ class AgentRuntime:
             response_format=request.response_format if request else None,
             reasoning_effort=request.reasoning_effort if request else None,
             verbosity=request.verbosity if request else None,
-            thinking_level=request.thinking_level if request else None,
+            thinking_level=thinking_level,
             previous_interaction_id=request.previous_interaction_id if request else None,
         )
         return response.text, {
@@ -1778,6 +1783,10 @@ class AgentRuntime:
         if not hasattr(provider, "chat_completion_stream"):
             return await self._call_model(messages, model_name, model_config, tools, request, abort_signal)
 
+        thinking_level = resolve_thinking_level(
+            model_config=model_config,
+            request_thinking_level=request.thinking_level if request else None,
+        )
         # 构建与 chat_completion 相同的 payload，使用 stream=True
         payload: dict[str, Any] = {
             "model": model_name,
@@ -1795,9 +1804,7 @@ class AgentRuntime:
             ("verbosity", request.verbosity if request else None),
             (
                 "thinking",
-                {"type": "enabled", "level": request.thinking_level}
-                if request and request.thinking_level
-                else None,
+                {"type": "enabled", "level": thinking_level} if thinking_level else None,
             ),
             ("previous_response_id", request.previous_interaction_id if request else None),
         ]:
