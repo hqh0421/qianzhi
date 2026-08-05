@@ -35,7 +35,7 @@ from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
-from app.core.model.provider import resolve_thinking_level
+from app.core.model.provider import resolve_openai_reasoning_effort, resolve_thinking_level
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import (
     AgentCitation,
@@ -1787,6 +1787,17 @@ class AgentRuntime:
             model_config=model_config,
             request_thinking_level=request.thinking_level if request else None,
         )
+        provider_id = getattr(model_config, "provider_id", "")
+        # Anthropic 使用 thinking 对象；OpenAI/Azure 使用 reasoning_effort；其他 OpenAI 兼容网关两者都不发。
+        if provider_id == "anthropic":
+            anthropic_thinking = {"type": "enabled", "level": thinking_level} if thinking_level else None
+            openai_reasoning_effort = None
+        elif provider_id in ("openai", "azure-openai"):
+            anthropic_thinking = None
+            openai_reasoning_effort = resolve_openai_reasoning_effort(thinking_level)
+        else:
+            anthropic_thinking = None
+            openai_reasoning_effort = None
         # 构建与 chat_completion 相同的 payload，使用 stream=True
         payload: dict[str, Any] = {
             "model": model_name,
@@ -1800,12 +1811,9 @@ class AgentRuntime:
             payload["tool_choice"] = "auto"
         for field, value in [
             ("response_format", request.response_format if request else None),
-            ("reasoning_effort", request.reasoning_effort if request else None),
+            ("reasoning_effort", request.reasoning_effort if request else openai_reasoning_effort),
             ("verbosity", request.verbosity if request else None),
-            (
-                "thinking",
-                {"type": "enabled", "level": thinking_level} if thinking_level else None,
-            ),
+            ("thinking", anthropic_thinking),
             ("previous_response_id", request.previous_interaction_id if request else None),
         ]:
             if value is not None:

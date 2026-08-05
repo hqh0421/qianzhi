@@ -106,9 +106,10 @@ def _format_upstream_error(error: Exception, *, base_url: str, model: str, attem
 class OpenAICompatibleProvider:
     """OpenAI SDK provider for OpenAI-compatible APIs."""
 
-    def __init__(self, base_url: str, api_key: str, is_full_url: bool = False):
+    def __init__(self, base_url: str, api_key: str, is_full_url: bool = False, provider_id: str = ""):
         self.base_url = base_url.rstrip("/")
         self.is_full_url = is_full_url
+        self.provider_id = provider_id
         self.api_key = normalize_api_key(api_key)
         self.http_client = _build_http_client()
         kwargs: dict[str, Any] = {
@@ -120,6 +121,24 @@ class OpenAICompatibleProvider:
         if self.base_url and not self.is_full_url:
             kwargs["base_url"] = self.base_url
         self.client = AsyncOpenAI(**kwargs)
+
+    def _resolve_openai_reasoning_effort(self, thinking_level: str | None) -> str | None:
+        """将 thinking_level 映射为 OpenAI 官方的 reasoning_effort。
+
+        仅对 OpenAI / Azure OpenAI 生效；其他 OpenAI 兼容网关不发送该参数。
+        """
+        if self.provider_id not in ("openai", "azure-openai"):
+            return None
+        if not thinking_level:
+            return None
+        mapping = {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "max": "high",
+        }
+        return mapping.get(thinking_level, "medium")
 
     def _extract_text_content(self, value: Any) -> str:
         if value is None:
@@ -166,6 +185,10 @@ class OpenAICompatibleProvider:
         thinking_level: Optional[str] = None,
         previous_interaction_id: Optional[str] = None,
     ) -> ModelResponse:
+        # Anthropic 使用独立的 AnthropicProvider；本 provider 面向 OpenAI 协议。
+        # OpenAI 官方 / Azure OpenAI 的 reasoning 模型使用 reasoning_effort；
+        # 其他 OpenAI 兼容网关通常不认识 thinking 字段，直接忽略可避免 400。
+        openai_reasoning_effort = reasoning_effort or self._resolve_openai_reasoning_effort(thinking_level)
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -175,9 +198,8 @@ class OpenAICompatibleProvider:
         }
         advanced_fields = {
             "response_format": response_format,
-            "reasoning_effort": reasoning_effort,
+            "reasoning_effort": openai_reasoning_effort,
             "verbosity": verbosity,
-            "thinking": {"type": "enabled", "level": thinking_level} if thinking_level else None,
             "previous_response_id": previous_interaction_id,
         }
         payload.update({key: value for key, value in advanced_fields.items() if value is not None})
@@ -411,6 +433,7 @@ class OpenAICompatibleProvider:
         previous_interaction_id: Optional[str] = None,
     ) -> AsyncIterator[str]:
         """流式调用模型，逐 token yield 文本片段。"""
+        openai_reasoning_effort = reasoning_effort or self._resolve_openai_reasoning_effort(thinking_level)
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -420,9 +443,8 @@ class OpenAICompatibleProvider:
         }
         advanced_fields = {
             "response_format": response_format,
-            "reasoning_effort": reasoning_effort,
+            "reasoning_effort": openai_reasoning_effort,
             "verbosity": verbosity,
-            "thinking": {"type": "enabled", "level": thinking_level} if thinking_level else None,
             "previous_response_id": previous_interaction_id,
         }
         payload.update({key: value for key, value in advanced_fields.items() if value is not None})
@@ -746,5 +768,5 @@ def create_provider(provider_id: str, base_url: str, api_key: str, is_full_url: 
         logger.info("Creating AnthropicProvider base_url=%s", base_url)
         return AnthropicProvider(base_url=base_url, api_key=api_key, is_full_url=is_full_url)
 
-    logger.info("Creating OpenAICompatibleProvider base_url=%s", base_url)
-    return OpenAICompatibleProvider(base_url=base_url, api_key=api_key, is_full_url=is_full_url)
+    logger.info("Creating OpenAICompatibleProvider provider_id=%s base_url=%s", provider_id, base_url)
+    return OpenAICompatibleProvider(base_url=base_url, api_key=api_key, is_full_url=is_full_url, provider_id=provider_id)

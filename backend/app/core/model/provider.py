@@ -30,6 +30,20 @@ def resolve_thinking_level(
     return None
 
 
+def resolve_openai_reasoning_effort(thinking_level: str | None) -> str | None:
+    """将 thinking_level 映射为 OpenAI 官方 reasoning_effort（low/medium/high）。"""
+    if not thinking_level:
+        return None
+    mapping = {
+        "minimal": "low",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "max": "high",
+    }
+    return mapping.get(thinking_level, "medium")
+
+
 @dataclass
 class ModelResponse:
     """模型调用统一响应。"""

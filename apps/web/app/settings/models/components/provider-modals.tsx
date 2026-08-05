@@ -3,6 +3,8 @@ import { AlertTriangle, ChevronDown, Search, Trash2, X } from 'lucide-react'
 import { modelTypeLabels, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
 import { loadProviderModelPresets, type RagflowModelPreset } from '@/lib/ragflow-model-presets'
 
+const thinkingSupportedProviderIds = new Set<CatalogProviderId>(['anthropic', 'openai', 'azure-openai'])
+
 export type ModelFormState = {
   mode: 'create' | 'edit'
   modelIdValue?: string
@@ -419,7 +421,7 @@ export function ModelConfigModal({
             />
             <small className="fieldHint">模型支持的最大上下文 Token 数，用于运行时预算估算。</small>
           </label>
-          {form.type === 'llm' && (
+          {form.type === 'llm' && thinkingSupportedProviderIds.has(form.providerId) && (
             <label className="checkboxField">
               <input
                 checked={form.thinkingMode}
@@ -427,7 +429,7 @@ export function ModelConfigModal({
                 type="checkbox"
               />
               <span>启用 Thinking 模式</span>
-              <small className="fieldHint">仅在服务支持该参数时启用。</small>
+              <small className="fieldHint">{form.providerId === 'anthropic' ? 'Anthropic 使用 thinking 参数。' : 'OpenAI / Azure OpenAI 使用 reasoning_effort 参数，仅对 o 系列模型生效。'}</small>
             </label>
           )}
         </div>
