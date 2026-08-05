@@ -11,6 +11,7 @@ from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.runtime import (
     AgentRuntime,
+    _attach_integration_tools_to_workflow_subagent,
     _attach_workflow_tools_to_subagent,
     _collect_citations_from_tool_calls,
 )
@@ -57,6 +58,7 @@ async def _run_specialist_fast_path(
     workspace_id: str | None,
     model_config: Any | None,
     session: AsyncSession | None,
+    trusted_actor_id: str | None,
     progress_callback,
     abort_signal: AbortSignal | None,
 ) -> tuple[AgentRuntimeRunResponse | None, dict[str, Any]]:
@@ -66,8 +68,13 @@ async def _run_specialist_fast_path(
     if definition is None:
         return None, {"escalationReason": "specialist_not_found"}
 
-    full_registry = await load_agent_tool_registry(session=session, workspace_id=workspace_id)
+    full_registry = await load_agent_tool_registry(
+        session=session,
+        workspace_id=workspace_id,
+        actor_user_id=trusted_actor_id,
+    )
     _attach_workflow_tools_to_subagent(full_registry, subagent_registry)
+    _attach_integration_tools_to_workflow_subagent(full_registry, subagent_registry)
     definition = subagent_registry.get(target or "")
     if definition is None:
         return None, {"escalationReason": "specialist_not_found"}
@@ -194,6 +201,7 @@ async def run_workspace_agent_runtime(
             workspace_id=workspace_id,
             model_config=model_config,
             session=session,
+            trusted_actor_id=trusted_actor_id,
             progress_callback=progress_callback,
             abort_signal=abort_signal,
         )

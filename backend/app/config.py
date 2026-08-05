@@ -8,7 +8,10 @@ class Settings(BaseSettings):
 
     app_name: str = "Qianzhi API"
     app_public_url: str = "http://localhost:3000"
-    integration_oauth_callback_base_url: str = "http://localhost:18080"
+    # OAuth 回调统一由前端开发服务器转发到后端，需与 Google OAuth 控制台完全一致。
+    integration_oauth_callback_base_url: str = "http://localhost:3000"
+    # Optional HTTP(S) proxy used only for third-party OAuth token/revoke calls.
+    integration_oauth_proxy_url: str = ""
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
     auth_enabled: bool = True

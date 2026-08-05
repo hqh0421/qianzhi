@@ -46,6 +46,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
   const [activeTab, setActiveTab] = useState<NodeCategory>('blocks')
   const [query, setQuery] = useState('')
   const [integrationTools, setIntegrationTools] = useState<IntegrationPaletteTool[]>([])
+  const [integrationToolsError, setIntegrationToolsError] = useState('')
   const blocks = getAllBlocks()
   const addBlock = useWorkflowStore((state) => state.addBlock)
   const addToolBlock = useWorkflowStore((state) => state.addToolBlock)
@@ -56,15 +57,16 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
     let cancelled = false
     async function loadIntegrationTools() {
       try {
-        const data = await apiGet<{ tools?: IntegrationPaletteTool[] }>('/agent/tools')
+        const data = await apiGet<{ tools?: IntegrationPaletteTool[] }>('/agents/tools')
         if (!cancelled) {
-          setIntegrationTools((data.tools || []).filter((tool) => (
-            tool.category === 'integration'
-            && ['gmail', 'feishu', 'dingtalk'].includes(tool.service || '')
-          )))
+          setIntegrationTools((data.tools || []).filter((tool) => tool.category === 'integration'))
+          setIntegrationToolsError('')
         }
-      } catch {
-        if (!cancelled) setIntegrationTools([])
+      } catch (error) {
+        if (!cancelled) {
+          setIntegrationTools([])
+          setIntegrationToolsError(error instanceof Error ? error.message : '插件动作加载失败')
+        }
       }
     }
     void loadIntegrationTools()
@@ -185,12 +187,16 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
         />
       </label>
       <div className="floatingPaletteBody">
-        {filteredBlocks.length === 0 && !(activeTab === 'tools' && filteredIntegrationTools.length) ? (
+        {integrationToolsError && activeTab === 'tools' ? (
+          <div className="floatingPaletteEmpty">
+            {integrationToolsError}，请刷新页面或检查登录状态。
+          </div>
+        ) : filteredBlocks.length === 0 && !(activeTab === 'tools' && filteredIntegrationTools.length) ? (
           <div className="floatingPaletteEmpty">
             没有匹配的内容块，试试搜索“LLM”“知识库”“HTTP”或切换节点/工具。
           </div>
         ) : <>
-          {activeTab === 'tools' && filteredIntegrationTools.length > 0 && (
+          {false && activeTab === 'tools' && filteredIntegrationTools.length > 0 && (
             <div className="floatingPaletteCategory">
               <div className="floatingPaletteCatLabel">🔗 已授权插件动作</div>
               {filteredIntegrationTools.map((tool) => (

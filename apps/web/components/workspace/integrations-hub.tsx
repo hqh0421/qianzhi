@@ -267,8 +267,25 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     setPrimaryTab('plugins')
     setPluginView('mine')
     const result = params.get('oauthResult')
+    const reason = params.get('oauthReason')
     setOauthFeedback(
-      result === 'connected' ? 'Gmail 已连接。' : result === 'denied' ? '已取消 Gmail 授权。' : result === 'failed' ? 'Gmail 授权失败，请重新发起连接。' : '',
+      result === 'connected' ? 'Gmail 已连接。' : result === 'denied' ? '已取消 Gmail 授权。' : result === 'failed'
+        ? reason === 'state_expired'
+          ? 'Gmail 授权已过期或已被使用。请在当前页面重新发起连接，并在 10 分钟内完成授权。'
+          : reason === 'token_invalid_client'
+            ? 'Google 拒绝了 Client ID 或 Client Secret。请在 Google Cloud Console 轮换或复制该 Web 客户端的最新 Secret，并更新应用连接后重新发起授权。'
+            : reason === 'token_invalid_grant'
+              ? 'Google 拒绝了本次授权码（可能已过期、已使用，或授权过程中服务曾重启）。请重新发起一次连接，并在当前浏览器中立即完成授权。'
+              : reason === 'token_redirect_uri_mismatch'
+                ? '令牌兑换时的回调地址不匹配。Google OAuth Web 客户端必须精确登记 http://localhost:3000/api/v1/integrations/oauth/gmail/callback。'
+                : reason === 'token_network_error'
+                  ? '后端无法访问 Google 令牌服务。请检查网络或代理设置后重新连接。'
+                  : reason === 'token_exchange_failed' || reason === 'token_response_invalid'
+                    ? 'Gmail 授权码已返回，但令牌兑换失败。请重新发起连接；若持续失败，请根据后端日志中的 Google error 代号排查。'
+                    : reason === 'configuration_invalid'
+                      ? 'Gmail 应用连接配置无效。请检查 OAuth Client ID、Client Secret 和已授权的重定向 URI。'
+                      : 'Gmail 授权失败，请重新发起连接。'
+        : '',
     )
     window.history.replaceState({}, '', window.location.pathname)
   }, [])
