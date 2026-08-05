@@ -58,6 +58,8 @@ _NON_FATAL_REACT_TOOLS = {
 }
 
 SUBAGENT_TOOL_CALL_LIMITS = {
+    # Bound stateful workflow repairs to prevent model retry loops.
+    "edit_workflow": 8,
     "web_search": 15,
     "web_fetch": 12,
     "browser_network_discover": 3,

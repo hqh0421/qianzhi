@@ -27,6 +27,19 @@ def _handle_add(
     skipped = ctx["skipped_items"]
     validation_errors = ctx["validation_errors"]
 
+    # add is not an upsert. Repeated model calls must not create duplicate IDs.
+    if any(str(node.get("id")) == str(op.block_id) for node in workflow.get("nodes", [])):
+        _log_skipped(skipped, {
+            "type": "duplicate_node",
+            "operationType": "add",
+            "blockId": op.block_id,
+            "reason": (
+                f"Block '{op.block_id}' already exists; duplicate add was skipped. "
+                "Use edit to change the existing node."
+            ),
+        })
+        return
+
     node = _create_block_from_params(op.block_id, params, skipped, validation_errors)
     if not node:
         return

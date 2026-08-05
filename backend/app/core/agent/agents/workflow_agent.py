@@ -32,6 +32,14 @@ SYSTEM_PROMPT = """你是工作流设计与运行子智能体。你负责理解�
 
 ## edit_workflow 编辑规则
 
+### 节点 ID 与重试约束
+- 每个节点只能有一个全局唯一的 `block_id`；同一业务节点只能 `add` 一次。
+- 如果节点已经存在，必须使用 `edit`，禁止为了补连线再次 `add`。
+- 每次调用前检查当前快照以及此前返回的 `idMapping`，不得重复创建已有节点。
+- 收到“节点 id 重复”或 `duplicate_add` 后，不得原样重试；改用已有 ID 的 `edit`，或停止并报告无法安全修复。
+- 单次调用只提交必要的最小变更，不要重复声明同一节点或同一条连线。
+- 结构错误最多进行一次针对性修复；修复后仍失败时必须停止调用并报告错误，禁止循环重试。
+
 ### 第三方插件动作与无输入任务
 - 调用 Gmail、飞书或钉钉时，必须新增 `type="tool"` 节点，并在 `config.tool` 写入当前成员可用工具目录中的真实工具名（例如 `dingtalk_send_group_message_<connection>`）。不要把插件动作改写成 `api`、`webhook` 或要求填写 URL、Token、Secret 的节点。
 - 插件动作的业务参数放在 `config.payload`；连接、授权和密钥由插件服务端解析，不能写入工作流配置。
@@ -143,7 +151,8 @@ DEFINITION = SubAgentDefinition(
         "get_workflow_run_trace",
     ],
     upfront_tools=["edit_workflow"],
-    max_steps=30,
+    # Keep structural repair loops bounded.
+    max_steps=12,
     # edit_workflow carries request-scoped preview state and must be serialized.
     max_parallel_tools=1,
 )
