@@ -324,8 +324,16 @@ def _normalize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         content = normalized_msg.get("content")
         if content is None:
             normalized_msg["content"] = ""
+        elif isinstance(content, (dict, list)):
+            normalized_msg["content"] = _sanitize_json_value(content)
         elif not isinstance(content, str):
             normalized_msg["content"] = json.dumps(content, ensure_ascii=False, default=str)
+
+        # PostgreSQL text/JSONB cannot store NUL characters. Attachments
+        # should be represented by parsed text or a storage reference, but
+        # keep this boundary guard for legacy clients and tool results.
+        if isinstance(normalized_msg["content"], str):
+            normalized_msg["content"] = normalized_msg["content"].replace("\x00", "")
 
         if role == "system":
             if system_seen:
@@ -335,6 +343,16 @@ def _normalize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         normalized.append(normalized_msg)
     return normalized
+
+
+def _sanitize_json_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_sanitize_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _sanitize_json_value(item) for key, item in value.items()}
+    return value if value is None or isinstance(value, (bool, int, float)) else str(value)
 
 
 async def _emit_progress(callback: ProgressCallback | None, event: dict[str, Any]) -> None:

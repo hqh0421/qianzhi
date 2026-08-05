@@ -128,6 +128,20 @@ def build_workspace_agent_user_message(
     if attachment_context:
         message = f"{message}\n\n{attachment_context}"
     parsed_items = parsed_attachments or []
+    image_items = [
+        item for item in parsed_items
+        if item.get("isImage") and item.get("storageUrl")
+    ]
+    if image_items:
+        content: list[dict[str, Any]] = [{"type": "text", "text": message}]
+        content.extend(
+            {
+                "type": "image_url",
+                "image_url": {"url": str(item["storageUrl"])},
+            }
+            for item in image_items
+        )
+        message = content
     metadata.update(
         {
             "parsedAttachmentCount": len(parsed_items),

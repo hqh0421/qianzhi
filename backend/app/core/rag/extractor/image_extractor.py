@@ -142,12 +142,26 @@ class DirectImageExtractor(BaseExtractor):
 
         from app.core.rag.entities.document import Document
 
+        ocr_text = ""
+        ocr_count = 0
+        try:
+            from app.core.rag.extractor.ocr_engine import get_ocr_engine
+
+            results = get_ocr_engine(lang="ch").recognize_image(self.file_path)
+            results.sort(key=lambda item: (item.y0, item.x0))
+            ocr_text = "\n".join(item.text for item in results if item.text).strip()
+            ocr_count = len(results)
+        except Exception as exc:
+            logger.warning("Image OCR failed for %s: %s", self.source_name, str(exc)[:200])
+
         return [Document(
-            page_content=f"[Image: {self.source_name}]",
+            page_content=ocr_text or f"[Image: {self.source_name}]",
             metadata={
                 "type": "image",
                 "mime_type": mime_type,
                 "file_path": str(self.file_path),
                 "source": "direct_upload",
+                "ocr": True,
+                "ocr_result_count": ocr_count,
             },
         )]

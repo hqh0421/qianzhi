@@ -102,7 +102,7 @@ export function CopilotPanel({
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
   const [showResourcePalette, setShowResourcePalette] = useState(false)
 
-  const { uploading, error, fileInputRef, handleFileChange } = useFileUpload()
+  const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
 
   useEffect(() => {
     if (transcriptRef.current) {
@@ -150,6 +150,17 @@ export function CopilotPanel({
 
   function removeAttachedFile(index: number) {
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  function handleComposerPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const image = Array.from(event.clipboardData.items)
+      .find((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      ?.getAsFile()
+    if (!image) return
+    event.preventDefault()
+    void uploadFile(image).then((file) => {
+      if (file) setAttachedFiles((prev) => [...prev, file])
+    })
   }
 
   function handleEditMessage(messageId: string) {
@@ -275,6 +286,7 @@ export function CopilotPanel({
         <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
 
         <textarea
+          onPaste={handleComposerPaste}
           ref={composerRef}
           onChange={(event) => onWorkflowPromptChange(event.target.value)}
           onKeyDown={handleComposerKeyDown}

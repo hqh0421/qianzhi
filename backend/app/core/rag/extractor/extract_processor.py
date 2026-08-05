@@ -18,6 +18,7 @@ from app.core.rag.extractor.docx_extractor import DocxExtractor
 from app.core.rag.extractor.excel_extractor import ExcelExtractor
 from app.core.rag.extractor.html_extractor import HtmlExtractor
 from app.core.rag.extractor.csv_extractor import CsvExtractor
+from app.core.rag.extractor.image_extractor import DirectImageExtractor
 from app.libs.logging import get_logger
 
 logger = get_logger("rag.extractor")
@@ -40,6 +41,11 @@ EXTRACTOR_MAP: dict[str, type[BaseExtractor]] = {
     ".htm": HtmlExtractor,
     ".html": HtmlExtractor,
     ".csv": CsvExtractor,
+    ".png": DirectImageExtractor,
+    ".jpg": DirectImageExtractor,
+    ".jpeg": DirectImageExtractor,
+    ".gif": DirectImageExtractor,
+    ".webp": DirectImageExtractor,
 }
 
 

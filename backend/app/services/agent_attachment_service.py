@@ -56,6 +56,20 @@ async def parse_agent_attachments(
             "content": "",
             "truncated": False,
         }
+        if url and storage.is_minio_url(url):
+            object_name = storage.extract_object_name_from_url(url)
+            if object_name:
+                try:
+                    base_result["storageUrl"] = storage.generate_presigned_url(
+                        object_name,
+                        expires_hours=24,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Generate attachment presigned URL failed: id=%s error=%s",
+                        attachment_id or "-",
+                        str(exc)[:200],
+                    )
 
         # 新上传的聊天附件是正式工作区文件资产。必须通过当前工作区查询，
         # 客户端传入的 URL 仅作为旧附件兼容字段，不能绕过文件库权限校验。

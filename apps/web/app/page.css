@@ -7526,6 +7526,51 @@ textarea {
   height: 14px;
 }
 
+.attachedImageThumb {
+  background: #e2e8f0;
+  border: 0;
+  border-radius: 7px;
+  cursor: zoom-in;
+  height: 44px;
+  overflow: hidden;
+  padding: 0;
+  width: 44px;
+}
+
+.attachedImageThumb img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.attachedImagePreview {
+  align-items: center;
+  background: rgba(15, 23, 42, 0.78);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  position: fixed;
+  z-index: 1000;
+}
+
+.attachedImagePreview img {
+  max-height: 88vh;
+  max-width: 90vw;
+  object-fit: contain;
+}
+
+.attachedImagePreviewClose {
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  cursor: pointer;
+  padding: 8px;
+  position: absolute;
+  right: 24px;
+  top: 24px;
+}
+
 .attachedFileName {
   color: #334155;
   font-size: 13px;

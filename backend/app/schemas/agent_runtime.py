@@ -11,7 +11,7 @@ from app.schemas.model import BaseSchema
 
 class AgentRuntimeMessage(BaseSchema):
     role: str = Field(pattern="^(system|user|assistant|tool)$")
-    content: str = ""
+    content: Any = ""
 
 
 class AgentRuntimeToolConfig(BaseSchema):

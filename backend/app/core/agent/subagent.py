@@ -509,7 +509,7 @@ async def run_subagent(
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
-                        "content": json.dumps(result_dict, ensure_ascii=False),
+                        "content": json.dumps(result_dict, ensure_ascii=False, default=str),
                     })
 
                     log_fn = logger.info if result.ok else logger.warning

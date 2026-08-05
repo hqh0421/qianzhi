@@ -10,6 +10,7 @@ export interface UploadedFile {
   size: number
   contentType: string
   libraryFile?: boolean
+  previewUrl?: string
 }
 
 /**
@@ -41,7 +42,9 @@ export function useFileUpload() {
       }
 
       const data: UploadedFile = await response.json()
-      return data
+      return file.type.startsWith('image/')
+        ? { ...data, previewUrl: URL.createObjectURL(file) }
+        : data
     } catch (err) {
       const message = err instanceof Error ? err.message : '上传失败'
       setError(message)

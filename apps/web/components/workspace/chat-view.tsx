@@ -97,7 +97,7 @@ export function ChatView({
   const [historyOpen, setHistoryOpen] = useState(false)
   const [activeHistoryMessageId, setActiveHistoryMessageId] = useState<string | null>(null)
 
-  const { uploading, error, fileInputRef, handleFileChange } = useFileUpload()
+  const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
 
   // 仅使用当前聊天上下文的状态；工作流助手运行态不能阻塞新对话。
   const generating = storeGenerating
@@ -212,6 +212,17 @@ export function ChatView({
     })
   }
 
+  function handleInputPaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const image = Array.from(event.clipboardData.items)
+      .find((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      ?.getAsFile()
+    if (!image) return
+    event.preventDefault()
+    void uploadFile(image).then((file) => {
+      if (file) setAttachedFiles((prev) => [...prev, file])
+    })
+  }
+
   function removeAttachedFile(index: number) {
     setAttachedFiles((prev) => prev.filter((_, i) => i !== index))
   }
@@ -305,7 +316,8 @@ export function ChatView({
         <SelectedResourceRefsList refs={selectedResourceRefs} onRemove={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))} />
 
         <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
-          <textarea
+        <textarea
+          onPaste={handleInputPaste}
             ref={inputRef}
             className="chatInput"
             disabled={generating}

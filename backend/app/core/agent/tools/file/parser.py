@@ -52,6 +52,11 @@ class FileParser:
         ".csv": "csv",
         ".html": "html",
         ".htm": "html",
+        ".png": "image",
+        ".jpg": "image",
+        ".jpeg": "image",
+        ".gif": "image",
+        ".webp": "image",
     }
 
     # 需要回退到旧解析器的格式（rag/extractor 不支持）
@@ -264,6 +269,10 @@ class FileParser:
             "application/json": ".json",
             "text/xml": ".xml",
             "text/markdown": ".md",
+            "image/png": ".png",
+            "image/jpeg": ".jpg",
+            "image/gif": ".gif",
+            "image/webp": ".webp",
         }
         return mime_map.get(mime_type.split(";")[0].strip(), "")
 
