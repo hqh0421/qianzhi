@@ -579,6 +579,12 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     workflow_hash   VARCHAR(64),
     target_node_id  VARCHAR(128),
     invocation_source VARCHAR(32) NOT NULL DEFAULT 'platform',
+    actor_user_id   VARCHAR(100),
+    approval_id     VARCHAR(96),
+    approval_status VARCHAR(24),
+    approval_key    VARCHAR(128),
+    approval_expires_at TIMESTAMPTZ,
+    checkpoint      JSONB         NOT NULL DEFAULT '{}'::jsonb,
     input           TEXT          NOT NULL DEFAULT '',
     output          TEXT          NOT NULL DEFAULT '',
     status          VARCHAR(20)   NOT NULL DEFAULT 'pending',
@@ -781,6 +787,102 @@ CREATE TABLE IF NOT EXISTS embedding_caches (
     PRIMARY KEY (model_name, hash, provider_name)
 );
 
+-- =============================================
+-- 知识图谱实体表（Graph RAG）
+-- =============================================
+CREATE TABLE IF NOT EXISTS graph_entities (
+    id                  VARCHAR(64) PRIMARY KEY,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    canonical_name      VARCHAR(300)  NOT NULL,
+    entity_type         VARCHAR(80)   NOT NULL DEFAULT 'unknown',
+    description         TEXT          NOT NULL DEFAULT '',
+    metadata_json       JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    mention_count       INTEGER       NOT NULL DEFAULT 0,
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_graph_entity_natural_key UNIQUE (workspace_id, knowledge_base_id, canonical_name, entity_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_graph_entities_scope ON graph_entities(workspace_id, knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS ix_graph_entities_workspace_id ON graph_entities(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_graph_entities_knowledge_base_id ON graph_entities(knowledge_base_id);
+
+-- =============================================
+-- 知识图谱关系表
+-- =============================================
+CREATE TABLE IF NOT EXISTS graph_relations (
+    id                  VARCHAR(64) PRIMARY KEY,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    relation_key        VARCHAR(64)   NOT NULL,
+    subject_entity_id   VARCHAR(64)   NOT NULL REFERENCES graph_entities(id) ON DELETE CASCADE,
+    predicate           VARCHAR(160)  NOT NULL,
+    object_entity_id    VARCHAR(64)   NOT NULL REFERENCES graph_entities(id) ON DELETE CASCADE,
+    confidence          FLOAT         NOT NULL DEFAULT 1.0,
+    metadata_json       JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_graph_relation_key UNIQUE (workspace_id, knowledge_base_id, relation_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_graph_relations_scope ON graph_relations(workspace_id, knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_graph_relations_subject ON graph_relations(subject_entity_id);
+CREATE INDEX IF NOT EXISTS idx_graph_relations_object ON graph_relations(object_entity_id);
+CREATE INDEX IF NOT EXISTS ix_graph_relations_workspace_id ON graph_relations(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_graph_relations_knowledge_base_id ON graph_relations(knowledge_base_id);
+
+-- =============================================
+-- 知识图谱事实表
+-- =============================================
+CREATE TABLE IF NOT EXISTS graph_facts (
+    id                  VARCHAR(64) PRIMARY KEY,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    relation_id         VARCHAR(64)   NOT NULL REFERENCES graph_relations(id) ON DELETE CASCADE,
+    fact_key            VARCHAR(64)   NOT NULL,
+    source_document_id  VARCHAR(64)   NOT NULL,
+    source_segment_id   VARCHAR(64)   NOT NULL,
+    evidence_text       TEXT          NOT NULL,
+    valid_from          TIMESTAMPTZ,
+    valid_to            TIMESTAMPTZ,
+    metadata_json       JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    enabled             BOOLEAN       NOT NULL DEFAULT true,
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_graph_fact_key UNIQUE (workspace_id, knowledge_base_id, fact_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_graph_facts_scope ON graph_facts(workspace_id, knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_graph_facts_segment ON graph_facts(knowledge_base_id, source_segment_id);
+CREATE INDEX IF NOT EXISTS ix_graph_facts_workspace_id ON graph_facts(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_graph_facts_knowledge_base_id ON graph_facts(knowledge_base_id);
+CREATE INDEX IF NOT EXISTS ix_graph_facts_relation_id ON graph_facts(relation_id);
+CREATE INDEX IF NOT EXISTS ix_graph_facts_source_document_id ON graph_facts(source_document_id);
+CREATE INDEX IF NOT EXISTS ix_graph_facts_source_segment_id ON graph_facts(source_segment_id);
+
+-- =============================================
+-- 知识图谱构建记录表
+-- =============================================
+CREATE TABLE IF NOT EXISTS graph_build_runs (
+    id                  VARCHAR(64) PRIMARY KEY,
+    workspace_id        VARCHAR(64)   NOT NULL,
+    knowledge_base_id   VARCHAR(64)   NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    extractor_version   VARCHAR(100)  NOT NULL DEFAULT 'p0-explicit-v1',
+    status              VARCHAR(20)   NOT NULL DEFAULT 'running',
+    source_document_ids JSONB         NOT NULL DEFAULT '[]'::jsonb,
+    stats               JSONB         NOT NULL DEFAULT '{}'::jsonb,
+    error_message       TEXT          NOT NULL DEFAULT '',
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_graph_build_runs_scope ON graph_build_runs(workspace_id, knowledge_base_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_graph_build_runs_workspace_id ON graph_build_runs(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_graph_build_runs_knowledge_base_id ON graph_build_runs(knowledge_base_id);
+
 -- ------------------------------------------
 -- 内容类型区分（10 种版面类型，对标 RAGFlow）
 -- ------------------------------------------
@@ -911,11 +1013,9 @@ CREATE TABLE IF NOT EXISTS workspace_files (
 -- 表级说明：供数据库管理工具、运维与数据分析直接读取
 -- ============================================
 COMMENT ON TABLE model_configs IS '模型供应商与模型调用配置，包含连接参数、能力和上下文窗口。';
-COMMENT ON TABLE agents IS '内置或用户配置的智能体定义与运行参数。';
 COMMENT ON TABLE workflows IS '工作流主记录，保存工作流元数据、画布状态和配置。';
 COMMENT ON TABLE workflow_nodes IS '工作流中的节点定义、节点配置和画布位置。';
 COMMENT ON TABLE workflow_edges IS '工作流节点之间的有向连接及端口信息。';
-COMMENT ON TABLE agent_runs IS '智能体单次执行的记录、状态、输入和输出。';
 COMMENT ON TABLE dynamic_tools IS '工作区动态注册的 HTTP、MCP、Skill 等工具定义。';
 COMMENT ON TABLE workspace_skills IS '工作区可供智能体按需加载的 Skill 配置。';
 COMMENT ON TABLE workspace_mcp_servers IS '工作区 MCP 服务端连接与认证配置。';
@@ -932,6 +1032,10 @@ COMMENT ON TABLE knowledge_queries IS '知识库检索请求、命中结果和�
 COMMENT ON TABLE rag_vectors IS '知识库文本片段的向量及向量检索元数据。';
 COMMENT ON TABLE rag_keywords IS '知识库全文检索或关键词召回索引。';
 COMMENT ON TABLE embedding_caches IS '文本嵌入结果缓存，避免重复调用嵌入模型。';
+COMMENT ON TABLE graph_entities IS '按工作区和知识库隔离的知识图谱实体。';
+COMMENT ON TABLE graph_relations IS '知识图谱实体之间的规范化关系。';
+COMMENT ON TABLE graph_facts IS '带来源片段和有效时间的知识图谱事实。';
+COMMENT ON TABLE graph_build_runs IS '知识图谱构建任务及构建统计。';
 COMMENT ON TABLE workflow_checkpoints IS 'Copilot 编辑前的工作流快照，用于回滚和审计。';
 COMMENT ON TABLE agent_runtime_states IS '可恢复的智能体运行时状态、步骤与上下文快照。';
 COMMENT ON TABLE workspace_files IS '工作区上传、生成或引用的文件元数据和存储定位信息。';
@@ -954,6 +1058,7 @@ COMMENT ON TABLE integration_credentials IS '加密存储的集成连接敏感�
 COMMENT ON TABLE integration_action_bindings IS '显式配置的集成动作暴露设置，控制Agent可调用哪些第三方动作。';
 COMMENT ON TABLE data_tables IS '工作区数据表定义，包含Schema和元数据。';
 COMMENT ON TABLE data_table_rows IS '工作区数据表的行数据，支持草稿状态。';
+COMMENT ON TABLE alembic_version IS 'Alembic 数据库迁移版本记录，跟踪已应用的迁移版本号。';
 
 CREATE INDEX IF NOT EXISTS idx_workspace_files_workspace ON workspace_files(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_files_folder ON workspace_files(folder_id);

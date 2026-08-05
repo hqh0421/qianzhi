@@ -5,22 +5,39 @@
  * 包含撤销/重做、保存、手/鼠标模式切换、自动保存开关。
  */
 
-import { useState, useCallback, useEffect } from 'react'
-import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid, UploadCloud } from 'lucide-react'
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid, UploadCloud, Search } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useCanvasStore } from '@/stores/canvas'
 import { getLayoutByElk, applyElkLayout } from './utils/elk-layout'
 import { registerSaveStatusCallback, setAutoSave, useAutoSave } from './auto-save'
+import { getAllBlocks } from '@/blocks/registry'
+import { BlockIcon } from './block-icon'
+import type { NodeCategory } from '@/blocks/types'
+
+const CATEGORY_LABELS: Record<string, string> = {
+  blocks: '基础节点',
+  trigger: '触发',
+  ai: '模型能力',
+  core: '数据处理',
+  logic: '逻辑控制',
+  integration: '系统集成',
+  communication: '输出通知',
+}
+
+const TAB_LABELS: Record<NodeCategory, string> = {
+  blocks: '节点',
+  tools: '工具',
+}
 
 interface CanvasToolbarProps {
   onSave?: () => Promise<void>
-  onAddNode?: () => void
   workflowId?: string | null
   onPublish?: () => Promise<void>
 }
 
-export function CanvasToolbar({ onSave, onAddNode, workflowId, onPublish }: CanvasToolbarProps) {
+export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarProps) {
   const undo = useWorkflowStore((s) => s.undo)
   const redo = useWorkflowStore((s) => s.redo)
   const canUndo = useUndoRedoStore((s) => s.undoStack.length > 0)
@@ -32,6 +49,62 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId, onPublish }: Canv
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
   const toggleFullscreen = useCanvasStore((s) => s.toggleFullscreen)
   const autoSave = useAutoSave()
+
+  // ── 工作流节点列表弹窗 ──
+  const [showAddPopover, setShowAddPopover] = useState(false)
+  const [addQuery, setAddQuery] = useState('')
+  const [addTab, setAddTab] = useState<NodeCategory>('blocks')
+  const addRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!showAddPopover) return
+    function handlePointerDown(event: MouseEvent) {
+      if (addRef.current && !addRef.current.contains(event.target as Node)) {
+        setShowAddPopover(false)
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setShowAddPopover(false)
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [showAddPopover])
+
+  const addBlocks = useMemo(() => {
+    const blocks = getAllBlocks()
+    const normalizedQuery = addQuery.trim().toLowerCase()
+    return blocks
+      .filter((b) => b.nodeCategory === addTab)
+      .filter((b) => {
+        if (!normalizedQuery) return true
+        return [b.name, b.type, b.description, b.longDescription || '']
+          .some((v) => v.toLowerCase().includes(normalizedQuery))
+      })
+      .sort((a, b) => {
+        const rank: Record<string, number> = { P0: 0, P1: 1, P2: 2 }
+        return (rank[a.priority] ?? 99) - (rank[b.priority] ?? 99) || a.name.localeCompare(b.name, 'zh-CN')
+      })
+      .filter((b) => {
+        if (b.type === 'start' || b.type === 'end') {
+          const nodes = useWorkflowStore.getState().nodes
+          return !nodes.some((n) => ((n.data as { blockType?: string }).blockType || n.type) === b.type)
+        }
+        return true
+      })
+  }, [addQuery, addTab])
+
+  const groupedAddBlocks = useMemo(() => {
+    return addBlocks.reduce<Record<string, typeof addBlocks>>((groups, block) => {
+      const label = CATEGORY_LABELS[block.category] || block.category
+      groups[label] ||= []
+      groups[label].push(block)
+      return groups
+    }, {})
+  }, [addBlocks])
 
   // 注册保存状态回调
   useEffect(() => {
@@ -119,17 +192,73 @@ export function CanvasToolbar({ onSave, onAddNode, workflowId, onPublish }: Canv
 
       <div className="canvasToolbarDivider" />
 
-      {/* 添加节点 */}
-      {onAddNode && (
+      {/* 添加节点 — 工作流列表 */}
+      <div className="toolbarAddNodeWrapper" ref={addRef}>
         <button
           className="canvasToolbarButton"
-          onClick={onAddNode}
+          onClick={() => setShowAddPopover((v) => !v)}
           title="添加节点"
           type="button"
         >
-          <Plus size={15} />
+          <Plus size={15} strokeWidth={2.5} />
         </button>
-      )}
+
+        {showAddPopover ? (
+          <div className="toolbarAddNodePopover">
+            <div className="nodeQuickAddTabs">
+              {(Object.keys(TAB_LABELS) as NodeCategory[]).map((tab) => (
+                <button
+                  className={addTab === tab ? 'active' : ''}
+                  key={tab}
+                  onClick={() => setAddTab(tab)}
+                  type="button"
+                >
+                  {TAB_LABELS[tab]}
+                </button>
+              ))}
+            </div>
+            <label className="nodeQuickAddSearch">
+              <Search size={14} />
+              <input
+                autoFocus
+                onChange={(event) => setAddQuery(event.target.value)}
+                placeholder="搜索节点或工具..."
+                value={addQuery}
+              />
+            </label>
+            <div className="nodeQuickAddBody">
+              {Object.keys(groupedAddBlocks).length ? Object.entries(groupedAddBlocks).map(([category, blocks]) => (
+                <section className="nodeQuickAddGroup" key={category}>
+                  <div>{category}</div>
+                  {blocks.map((block) => (
+                    <button
+                      className="nodeQuickAddItem"
+                      key={block.type}
+                      onClick={() => {
+                        useWorkflowStore.getState().addBlock(block.type, {
+                          x: 140 + Math.random() * 160,
+                          y: 120 + Math.random() * 120,
+                        })
+                        setShowAddPopover(false)
+                        setAddQuery('')
+                      }}
+                      type="button"
+                    >
+                      <BlockIcon color={block.color} icon={block.icon} size={15} />
+                      <span>
+                        <strong>{block.name}</strong>
+                        <small>{block.description}</small>
+                      </span>
+                    </button>
+                  ))}
+                </section>
+              )) : (
+                <div className="nodeQuickAddEmpty">没有匹配的节点。</div>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
 
       <div className="canvasToolbarDivider" />
 

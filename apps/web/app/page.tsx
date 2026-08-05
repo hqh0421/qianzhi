@@ -70,10 +70,6 @@ const WorkflowCanvas = dynamic(
   () => import('@/components/workflow/workflow-canvas').then(module => module.WorkflowCanvas),
   { ssr: false },
 )
-const FloatingBlockPalette = dynamic(
-  () => import('@/components/workflow/floating-block-palette').then(module => module.FloatingBlockPalette),
-  { ssr: false },
-)
 const WorkflowRightPanel = dynamic(
   () => import('@/components/workflow/workflow-right-panel').then(module => module.WorkflowRightPanel),
   { ssr: false },
@@ -353,7 +349,6 @@ export default function HomePage() {
   }, [])
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
-  const [showFloatingPalette, setShowFloatingPalette] = useState(false)
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
   // ── Sidebar conversation history ──
@@ -2054,7 +2049,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                 <CanvasToolbar
                   onSave={saveWorkflowState}
                   onPublish={publishWorkflowAsTool}
-                  onAddNode={() => setShowFloatingPalette((v) => !v)}
                   workflowId={workflow?.id}
                 />
                 {isRunningWorkflow && (
@@ -2064,10 +2058,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                   />
                 )}
                 <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
-                <FloatingBlockPalette
-                  open={showFloatingPalette}
-                  onClose={() => setShowFloatingPalette(false)}
-                />
               </section>
             </div>
             <TerminalPanel
