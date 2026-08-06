@@ -20,6 +20,12 @@ $oauthProxyUrl = $OAuthProxyUrl.Trim()
 if ($oauthProxyUrl -and $oauthProxyUrl -notmatch '^https?://[^/]+(?::\d+)?$') {
     throw "OAuthProxyUrl 必须是 HTTP(S) 代理地址，例如 http://127.0.0.1:12334"
 }
+$backendEnvironment = "`$env:INTEGRATION_OAUTH_CALLBACK_BASE_URL='$oauthCallbackBaseUrl'; `$env:APP_PUBLIC_URL='$oauthCallbackBaseUrl'"
+if ($oauthProxyUrl) {
+    # A command-line value takes precedence. Without it, retain the local
+    # backend/.env value instead of overwriting it with an empty setting.
+    $backendEnvironment += "; `$env:INTEGRATION_OAUTH_PROXY_URL='$oauthProxyUrl'"
+}
 
 # 1. Start Docker infrastructure (including the isolated Skill Runner)
 Write-Host ""
@@ -71,7 +77,7 @@ Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
 
 Write-Host "[2/5] Starting backend (FastAPI + uvicorn --reload)..."
 
-$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; `$env:INTEGRATION_OAUTH_CALLBACK_BASE_URL='$oauthCallbackBaseUrl'; `$env:APP_PUBLIC_URL='$oauthCallbackBaseUrl'; `$env:INTEGRATION_OAUTH_PROXY_URL='$oauthProxyUrl'; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; Write-Host 'Gmail OAuth callback: $gmailCallbackUrl' -ForegroundColor Cyan; if ('$oauthProxyUrl') { Write-Host 'Gmail OAuth proxy: $oauthProxyUrl' -ForegroundColor Cyan }; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 18080"
+$backendCmd = "chcp 65001 > `$null; Set-Location '$backendDir'; . .\.venv\Scripts\activate.ps1; $backendEnvironment; Write-Host 'Backend: uvicorn --reload' -ForegroundColor Yellow; Write-Host 'Gmail OAuth callback: $gmailCallbackUrl' -ForegroundColor Cyan; if ('$oauthProxyUrl') { Write-Host 'Gmail OAuth proxy: $oauthProxyUrl' -ForegroundColor Cyan }; uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 18080"
 Start-Process powershell -ArgumentList @("-NoExit", "-Command", $backendCmd) -WindowStyle Normal
 
 Write-Host "  Backend:  http://localhost:18080" -ForegroundColor Green

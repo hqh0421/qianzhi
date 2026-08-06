@@ -548,3 +548,10 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 真实租户验收显示连接状态和写操作保护通过，但 Gmail 只读探针失败。根因是 OAuth 令牌交换已配置专用代理，`GmailConnectorService` 的 Gmail REST API 请求仍设置 `trust_env=False` 并直连。
 - 修复：邮件列表、正文读取、草稿创建和邮件发送全部复用 `INTEGRATION_OAUTH_PROXY_URL`；代理仅改变到 Google 的网络路径，不改变动作绑定、授权范围或写操作逐次审批策略。
 - 验证：通过 `httpx` 以 `http://127.0.0.1:12334` 访问 `gmail.googleapis.com`，返回未认证请求预期的 HTTP 401，证明 Gmail API HTTPS 通道可达；请重新执行“真实租户验收”确认只读账户概况探针通过。
+
+## 2026-08-06 Gmail 重启配置修复与“我的插件”体验重构
+
+- 修复本地 `dev.ps1` 在未传 `-OAuthProxyUrl` 时把 `INTEGRATION_OAUTH_PROXY_URL` 覆盖为空的问题；代理可持久配置在被 Git 忽略的 `backend/.env`，命令行参数仍具有更高优先级。`backend/.env.example` 同步给出回调地址和代理配置说明。
+- Gmail 真实租户验收不再把 Gmail API 的所有拒绝压缩为“邮件查询失败”：401 明确提示重新授权，403 明确提示 Gmail API 启用或 Scope 不足，429 提示稍后重试，网络失败提示检查代理。凭据、Scope 已通过时会保留在验收报告中。
+- “我的插件”调整为任务导向布局：应用设置作为顶层主操作，启用/停用与卸载降为生命周期操作；连接区突出“连接/添加账号”主按钮，将“管理连接”保留为次级入口；验收结果使用成功/失败状态卡片，移动端改为纵向易点击布局。
+- 验证：PowerShell 解析、Python `compileall`、Gmail Connector/验收/OAuth 定向测试 `18 passed`、前端 `tsc --noEmit -p apps/web/tsconfig.check.json` 与 `git diff --check` 通过。

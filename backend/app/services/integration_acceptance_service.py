@@ -85,9 +85,28 @@ class IntegrationAcceptanceService:
         ]
         if missing:
             return checks
-        payload = await GmailConnectorService(self._session)._request_json(access_token, "/profile", {})
+        try:
+            payload = await GmailConnectorService(self._session)._request_json(access_token, "/profile", {})
+        except ValueError as exc:
+            checks.append(
+                {
+                    "id": "provider_probe",
+                    "label": "Gmail 只读探针",
+                    "status": "failed",
+                    "message": str(exc),
+                }
+            )
+            return checks
         if not payload.get("emailAddress"):
-            raise ValueError("Gmail 只读探针返回无效账户信息")
+            checks.append(
+                {
+                    "id": "provider_probe",
+                    "label": "Gmail 只读探针",
+                    "status": "failed",
+                    "message": "Gmail 只读探针返回无效账户信息",
+                }
+            )
+            return checks
         checks.append(
             {
                 "id": "provider_probe",

@@ -803,13 +803,15 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                           </div>
                           <span className={`marketplaceStatus ${installation.status}`}>{installationStatusLabels[installation.status]}</span>
                             <div className="marketplaceInstallationActions">
-                              <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
-                                {installation.enabled ? '停用' : '启用'}
-                              </button>
                               <button className="ghostButton primaryAction" disabled={pending} onClick={() => provider ? openPluginSetup(plugin) : setSelectedPlugin(plugin)} type="button">
-                                {configured ? '管理连接' : '配置应用'}
+                                {configured ? '应用设置' : '配置应用'}
                               </button>
-                              <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
+                              <div className="marketplaceInstallationLifecycle">
+                                <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
+                                  {installation.enabled ? '停用' : '启用'}
+                                </button>
+                                <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
+                              </div>
                             </div>
                             {provider ? (
                               <div className="marketplaceInstallationConnections">
@@ -820,13 +822,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                   </div>
                                   <div className="marketplaceInstallationConnectionActions">
                                     {provider === 'gmail' && configured ? (
-                                      <button className="ghostButton" disabled={startingGmailAuthorization} onClick={handleGmailAuthorization} type="button">{startingGmailAuthorization ? '正在授权' : activeConnectionCount ? '添加账号' : '连接 Gmail'}</button>
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGmailAuthorization} onClick={handleGmailAuthorization} type="button">{startingGmailAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Gmail 账号' : '连接 Gmail'}</button>
                                     ) : null}
                                     {provider !== 'gmail' && configured && !activeConnectionCount ? (
-                                      <button className="ghostButton" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(provider)} type="button">{connectingProvider === provider ? '连接并验收中' : '连接并验收'}</button>
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(provider)} type="button">{connectingProvider === provider ? '正在连接并验收…' : '连接并验收'}</button>
                                     ) : null}
                                     <button aria-expanded={expandedConnectionProvider === provider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === provider ? null : provider)} type="button">
-                                      {activeConnectionCount ? `${activeConnectionCount} 个连接` : '连接管理'} <ChevronDown className={expandedConnectionProvider === provider ? 'rotated' : ''} size={16} />
+                                      {activeConnectionCount ? `管理连接（${activeConnectionCount}）` : '查看连接'} <ChevronDown className={expandedConnectionProvider === provider ? 'rotated' : ''} size={16} />
                                     </button>
                                   </div>
                                 </div>

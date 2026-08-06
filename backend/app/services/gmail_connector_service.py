@@ -5,6 +5,7 @@ from __future__ import annotations
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from email.message import EmailMessage
 from email.utils import parseaddr
+import logging
 from urllib.parse import quote
 
 import httpx
@@ -19,6 +20,11 @@ from app.services.integration_oauth_service import (
 GMAIL_API_BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
 METADATA_HEADERS = ("From", "To", "Subject", "Date")
 MESSAGE_BODY_MAX_CHARS = 20_000
+logger = logging.getLogger(__name__)
+
+
+class GmailApiRequestError(ValueError):
+    """Gmail API failure with a safe remediation message."""
 
 
 class GmailConnectorService:
@@ -156,8 +162,13 @@ class GmailConnectorService:
                 )
             response.raise_for_status()
             payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ValueError("Gmail 邮件查询失败，请稍后重试或重新授权") from exc
+        except httpx.HTTPStatusError as exc:
+            raise self._gmail_api_error(exc, operation="查询邮件") from exc
+        except httpx.HTTPError as exc:
+            logger.warning("Gmail API request failed: type=%s", type(exc).__name__)
+            raise GmailApiRequestError("无法连接 Gmail 服务，请检查代理后重试") from exc
+        except ValueError as exc:
+            raise GmailApiRequestError("Gmail 邮件响应无效，请稍后重试") from exc
         if not isinstance(payload, dict):
             raise ValueError("Gmail 邮件响应无效")
         return payload
@@ -179,11 +190,42 @@ class GmailConnectorService:
                 )
             response.raise_for_status()
             payload = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ValueError("Gmail 写入失败，请稍后重试或重新授权") from exc
+        except httpx.HTTPStatusError as exc:
+            raise self._gmail_api_error(exc, operation="写入邮件") from exc
+        except httpx.HTTPError as exc:
+            logger.warning("Gmail API request failed: type=%s", type(exc).__name__)
+            raise GmailApiRequestError("无法连接 Gmail 服务，请检查代理后重试") from exc
+        except ValueError as exc:
+            raise GmailApiRequestError("Gmail 写入响应无效，请稍后重试") from exc
         if not isinstance(payload, dict):
             raise ValueError("Gmail 写入响应无效")
         return payload
+
+    @staticmethod
+    def _gmail_api_error(exc: httpx.HTTPStatusError, *, operation: str) -> GmailApiRequestError:
+        response = exc.response
+        provider_status = ""
+        try:
+            payload = response.json()
+            error = payload.get("error") if isinstance(payload, dict) else None
+            provider_status = str(error.get("status") or "").upper() if isinstance(error, dict) else ""
+        except (TypeError, ValueError):
+            pass
+        logger.warning(
+            "Gmail API %s rejected: status=%s provider_status=%s",
+            operation,
+            response.status_code,
+            provider_status or "unknown",
+        )
+        if response.status_code == 401:
+            return GmailApiRequestError("Gmail 访问令牌已失效或被撤销，请重新授权")
+        if response.status_code == 403 and provider_status in {"ACCESS_TOKEN_SCOPE_INSUFFICIENT", "PERMISSION_DENIED"}:
+            return GmailApiRequestError("Gmail 授权范围不足，请确认已授予 gmail.readonly 后重新授权")
+        if response.status_code == 403:
+            return GmailApiRequestError("Gmail API 拒绝访问，请确认 Google Cloud 已启用 Gmail API 并检查授权范围")
+        if response.status_code == 429:
+            return GmailApiRequestError("Gmail API 请求过于频繁，请稍后重试")
+        return GmailApiRequestError(f"Gmail {operation}被服务端拒绝（HTTP {response.status_code}），请稍后重试或重新授权")
 
     @staticmethod
     def _build_raw_message(

@@ -38,6 +38,8 @@ Gmail OAuth 需要通过本机 HTTP 代理访问 Google 时，显式传入代理
 
 Google OAuth 回调地址由脚本统一设置为 `http://localhost:3000/api/v1/integrations/oauth/gmail/callback`。该地址必须与 Google Cloud Console 的 Web OAuth 客户端配置完全一致。
 
+若本机长期需要代理，请在 `backend/.env` 设置 `INTEGRATION_OAUTH_PROXY_URL=http://127.0.0.1:12334`。未传入 `-OAuthProxyUrl` 时，启动脚本会保留该本地配置；传入参数时以参数优先。
+
 **启动的服务：
 
 | 服务 | 地址 | 说明 |
