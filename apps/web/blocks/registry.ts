@@ -20,8 +20,8 @@ const blocks: Record<string, BlockConfig> = {
         id: 'variables',
         title: '输入变量',
         type: 'variables',
-        value: [{ id: 'query', type: 'paragraph', label: '用户输入', required: true }],
-        helper: '定义工作流启动时需要用户填写的输入变量。每个变量会生成一个独立的输出端口，可通过 {{start.变量ID}} 引用。',
+        value: [],
+        helper: '仅在运行时需要用户补充信息时添加。每个变量会生成独立输出端口，可通过 {{start.变量ID}} 引用。',
       },
     ],
     inputs: [],
@@ -41,7 +41,7 @@ const blocks: Record<string, BlockConfig> = {
     nodeCategory: 'blocks',
     priority: 'P0',
     subBlocks: [
-      { id: 'outputs', title: '输出变量', type: 'end-outputs', value: [{ variable: 'result', value: '{{start.query}}' }], required: true, helper: '定义最终返回字段。节点输出请使用 {{节点ID.输出字段}}，例如 {{llm.output}}。开始节点输入可用 {{start.query}}。' },
+      { id: 'outputs', title: '输出变量', type: 'end-outputs', value: [{ variable: 'result', value: '{{start.output}}' }], required: true, helper: '定义最终返回字段。节点输出请使用 {{节点ID.输出字段}}，例如 {{llm.output}}；开始节点原始输出可用 {{start.output}}。' },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [],
@@ -334,7 +334,7 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P0',
     subBlocks: [
       { id: 'tool', title: '插件动作', type: 'integration-tool', placeholder: '选择已授权的插件动作', required: true },
-      { id: 'payload', title: '动作参数', type: 'json', value: {}, helper: '按动作要求填写 JSON 参数；授权信息由插件连接托管。' },
+      { id: 'payload', title: '动作参数', type: 'json', value: {}, helper: '字段由所选动作自动生成，可填写固定值或映射上游变量；授权信息由插件连接托管。' },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],

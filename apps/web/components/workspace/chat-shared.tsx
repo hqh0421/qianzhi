@@ -682,9 +682,14 @@ export function UserMessageActions({ content, onEdit }: { content: string; onEdi
 }
 
 export function WorkflowMessageBubble({
+  liveGeneration,
   message,
   onEdit,
 }: {
+  liveGeneration?: {
+    steps: GenerationStep[]
+    activities: GenerationActivity[]
+  }
   message: Message
   onEdit?: (messageId: string) => void
 }) {
@@ -704,9 +709,14 @@ export function WorkflowMessageBubble({
         </div>
       ) : (
         <div className="messageAssistantText">
+          {liveGeneration ? (
+            <div className="workflowLiveProcess" data-workflow-live-process>
+              <GenerationThinkingPanel steps={liveGeneration.steps} activities={liveGeneration.activities} />
+            </div>
+          ) : null}
           <CompletedThinkingPanel steps={[]} activities={activities} />
-          <MarkdownRenderer content={assistantContent} />
           <ToolTimeline toolCalls={toolCalls} />
+          <MarkdownRenderer content={assistantContent} />
           {toolCalls.length > 0 || lines.length > 0 ? (
             <div className="copilotChangeSummary">
               {toolCalls.length > 0 ? (

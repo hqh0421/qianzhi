@@ -2735,6 +2735,26 @@ mark.searchHighlightCurrent {
   scroll-behavior: smooth;
 }
 
+.workflowLiveProcess {
+  position: sticky;
+  top: -1px;
+  z-index: 4;
+  margin: 0 0 10px;
+  padding: 6px 0 8px;
+  background: linear-gradient(180deg, #fff 0%, #fff 82%, rgba(255, 255, 255, 0));
+}
+
+.workflowLiveProcess > .liveGenerationMessage,
+.workflowLiveProcess .messageAssistantText {
+  margin: 0;
+  padding: 0;
+}
+
+.messageAssistantText > .copilotToolTimeline:first-of-type {
+  margin-top: 2px;
+  margin-bottom: 10px;
+}
+
 .liveGenerationMessage {
   animation: fadeInUp 0.25s ease-out;
   min-height: 52px;
@@ -9598,13 +9618,257 @@ textarea {
 }
 
 .variablesEditorRuntimeHint {
-  padding: 9px 10px;
+  padding: 11px 12px;
   border: 1px solid #dbe4ff;
   border-radius: 8px;
   background: #f5f7ff;
-  color: #526070;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.variablesEditorEmpty {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.variablesEditorEmpty strong {
+  color: #334155;
+  font-size: 13px;
+}
+
+.variablesEditorEmpty span {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.fieldOptional {
+  margin-left: 4px;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.runtimeRequiredToggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.runtimeRequiredToggle > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.runtimeRequiredSwitch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 160ms ease;
+}
+
+.runtimeRequiredSwitch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+  transition: transform 160ms ease;
+}
+
+.runtimeRequiredToggle > input:checked + .runtimeRequiredSwitch {
+  background: #2563eb;
+}
+
+.runtimeRequiredToggle > input:checked + .runtimeRequiredSwitch i {
+  transform: translateX(14px);
+}
+
+.runtimeRequiredToggle:focus-within {
+  border-color: #93c5fd;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.12);
+}
+
+.runtimeRequiredCopy {
+  display: grid;
+  gap: 2px;
+}
+
+.runtimeRequiredCopy strong {
+  color: #334155;
+  font-size: 12px;
+}
+
+.runtimeRequiredCopy small {
+  margin: 0;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.integrationPayloadEditor {
+  display: grid;
+  gap: 14px;
+}
+
+.integrationPayloadHint {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.integrationActionField {
+  display: grid;
+  gap: 6px;
+}
+
+.integrationActionFieldTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.integrationActionFieldTitle b {
+  color: #ef4444;
+}
+
+.integrationActionFieldTitle code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #f1f5f9;
+  color: #64748b;
   font-size: 10px;
-  line-height: 1.5;
+  font-weight: 500;
+}
+
+.integrationActionField > small {
+  margin: 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.integrationStringList {
+  display: grid;
+  gap: 7px;
+}
+
+.integrationStringRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+}
+
+.integrationStringInput {
+  min-width: 0;
+}
+
+.integrationListAdd,
+.integrationListRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d9e1ec;
+  border-radius: 8px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+}
+
+.integrationListAdd {
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.integrationListRemove {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.integrationListAdd:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.integrationListRemove:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.integrationOptionalFields {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.integrationOptionalFields summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+  padding: 0 11px;
+  color: #475569;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+  list-style: none;
+}
+
+.integrationOptionalFields summary::-webkit-details-marker {
+  display: none;
+}
+
+.integrationOptionalFields summary span {
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  text-align: center;
+  font-size: 10px;
+}
+
+.integrationOptionalFields > div {
+  display: grid;
+  gap: 14px;
+  padding: 12px;
+  border-top: 1px solid #e2e8f0;
 }
 
 @media (max-width: 640px) {

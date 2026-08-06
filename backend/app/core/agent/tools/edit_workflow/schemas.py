@@ -28,6 +28,7 @@ class EditWorkflowOperation(BaseModel):
         description=(
             "Parameters for the operation (optional).\n"
             'For add: {"type": "llm", "name": "节点名称", "config": {"systemPrompt": "系统提示词"}}\n'
+            'For an integration tool node: {"type": "tool", "name": "发送 Gmail 邮件", "config": {"tool": "gmail_send_message", "payload": {"to": ["recipient@example.com"], "subject": "测试 Gmail 邮件", "bodyText": "当前时间：{{current_time.datetime}}\\n测试 Gmail 邮件发送"}}}. The exact tool name and fields must come from load_tool_detail; connection credentials never belong in config.\n'
             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["downstream_node_id"]}}\n'
             'connections 对齐 Sim，用于声明当前节点的出边：{"sourceHandle": ["targetNodeId"]} 表示从当前节点的 sourceHandle 出口连到 targetNodeId\n'
             '单出口节点用 "source"，多出口节点用对应的 handle ID：\n'
@@ -108,6 +109,7 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                         "description": (
                             "Parameters for the operation (optional).\n"
                             'For add: {"type": "llm", "name": "节点名称", "config": {"systemPrompt": "系统提示词"}}\n'
+                            'For an integration tool node: {"type": "tool", "name": "发送 Gmail 邮件", "config": {"tool": "gmail_send_message", "payload": {"to": ["recipient@example.com"], "subject": "测试 Gmail 邮件", "bodyText": "当前时间：{{current_time.datetime}}\\n测试 Gmail 邮件发送"}}}. The exact tool name and fields must come from load_tool_detail; connection credentials never belong in config.\n'
                             'For edit: {"config": {"temperature": 0.5}} or {"connections": {"source": ["downstream_node_id"]}}\n'
                             'connections.source = 当前节点的单出口下游节点列表，边方向: 当前节点 → target\n'
                             '多出口节点请在当前节点上使用 {"true": ["target_id"]} / {"false": [...]} / {"item": [...]} / {"done": [...]}，或 [{"block": "...", "handle": "target"}]\n'
@@ -120,15 +122,6 @@ EDIT_WORKFLOW_FLAT_SCHEMA: dict[str, Any] = {
                 },
                 "required": ["operation_type", "block_id"],
             },
-        },
-        "workflowId": {
-            "type": "string",
-            "description": "Workflow ID to edit.",
-        },
-        "dryRun": {
-            "type": "boolean",
-            "description": "If true, preview changes without actually applying them. Defaults to false.",
-            "default": False,
         },
     },
     "required": ["operations"],

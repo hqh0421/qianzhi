@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
 import ModelCatalogSelect, { type ModelCatalogSelectOption } from '@/components/ui/model-catalog-select'
@@ -421,6 +422,9 @@ function ConfigField({
       return null
     }
   }
+  const selectedIntegrationTool = subBlock.id === 'payload'
+    ? dynamicTools.find((tool) => tool.name === stringValue(allValues?.tool))
+    : undefined
 
   return (
     <div className="nodeField">
@@ -428,7 +432,13 @@ function ConfigField({
         {subBlock.title}
         {subBlock.required ? <span className="nodeFieldRequired"> *</span> : null}
       </span>
-      {renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError, dynamicTools, dynamicToolsError)}
+      {selectedIntegrationTool?.inputSchema ? (
+        <IntegrationPayloadEditor
+          schema={selectedIntegrationTool.inputSchema}
+          value={toObject(value)}
+          onChange={onChange}
+        />
+      ) : renderField(subBlock, value, onChange, error, modelOptions, modelCatalogError, dynamicTools, dynamicToolsError)}
       {error ? <span className="nodeFieldError">{error}</span> : null}
       {subBlock.helper ? <small>{subBlock.helper}</small> : null}
     </div>
@@ -442,8 +452,148 @@ function ConfigField({
  * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
  */
 interface ToolParamDef { id: string; label: string; type: 'input' | 'textarea' | 'dropdown' | 'switch'; placeholder?: string; options?: { label: string; value: string }[]; defaultValue?: unknown }
-type ToolInputSchema = { properties?: Record<string, { title?: string; description?: string; type?: string }>; required?: string[] }
+type ToolInputSchema = {
+  properties?: Record<string, {
+    title?: string
+    description?: string
+    type?: string
+    items?: { type?: string }
+    enum?: unknown[]
+    default?: unknown
+  }>
+  required?: string[]
+}
 type ToolOption = { name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]; inputSchema?: ToolInputSchema; approval?: boolean }
+
+function actionKeyFingerprint(value: string) {
+  return value.replace(/[^a-z0-9]/gi, '').toLowerCase()
+}
+
+function readActionValue(payload: Record<string, unknown>, key: string) {
+  if (key in payload) return payload[key]
+  const fingerprint = actionKeyFingerprint(key)
+  const legacyKey = Object.keys(payload).find((candidate) => actionKeyFingerprint(candidate) === fingerprint)
+  return legacyKey ? payload[legacyKey] : undefined
+}
+
+function writeActionValue(payload: Record<string, unknown>, key: string, value: unknown) {
+  const fingerprint = actionKeyFingerprint(key)
+  const withoutLegacyKeys = Object.fromEntries(
+    Object.entries(payload).filter(([candidate]) => actionKeyFingerprint(candidate) !== fingerprint),
+  )
+  return { ...withoutLegacyKeys, [key]: value }
+}
+
+function hasConfiguredActionValue(payload: Record<string, unknown>, key: string) {
+  const value = readActionValue(payload, key)
+  if (Array.isArray(value)) return value.some((item) => String(item).trim())
+  if (value && typeof value === 'object') return Object.keys(value).length > 0
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function IntegrationStringList({ value, onChange, placeholder }: {
+  value: unknown
+  onChange: (value: string[]) => void
+  placeholder?: string
+}) {
+  const items = Array.isArray(value)
+    ? value.map((item) => String(item))
+    : typeof value === 'string' && value.trim() ? [value] : ['']
+  const update = (index: number, nextValue: string) => {
+    const next = items.map((item, itemIndex) => itemIndex === index ? nextValue : item)
+    onChange(next)
+  }
+  return (
+    <div className="integrationStringList">
+      {items.map((item, index) => (
+        <div className="integrationStringRow" key={index}>
+          <div className="integrationStringInput">
+            <VarInput value={item} onChange={(next) => update(index, next)} placeholder={placeholder} />
+          </div>
+          {items.length > 1 ? (
+            <button
+              aria-label="删除此项"
+              className="integrationListRemove"
+              onClick={() => onChange(items.filter((_, itemIndex) => itemIndex !== index))}
+              title="删除"
+              type="button"
+            >
+              <Trash2 size={15} />
+            </button>
+          ) : null}
+        </div>
+      ))}
+      <button className="integrationListAdd" onClick={() => onChange([...items, ''])} type="button">
+        <Plus size={15} /> 添加一项
+      </button>
+    </div>
+  )
+}
+
+function IntegrationPayloadEditor({ schema, value, onChange }: {
+  schema: ToolInputSchema
+  value: Record<string, unknown>
+  onChange: (value: unknown) => void
+}) {
+  const properties = schema.properties || {}
+  const required = new Set(schema.required || [])
+  const update = (key: string, nextValue: unknown) => onChange(writeActionValue(value, key, nextValue))
+  const entries = Object.entries(properties)
+  const primaryEntries = entries.filter(([key]) => required.has(key) || hasConfiguredActionValue(value, key))
+  const optionalEntries = entries.filter(([key]) => !required.has(key) && !hasConfiguredActionValue(value, key))
+
+  const renderActionField = ([key, definition]: [string, NonNullable<ToolInputSchema['properties']>[string]]) => {
+    const fieldValue = readActionValue(value, key) ?? definition.default ?? ''
+    const title = definition.title || key
+    const multiline = /(?:body|text|description)/i.test(key)
+    return (
+      <label className="integrationActionField" key={key}>
+        <span className="integrationActionFieldTitle">
+          <span>{title}{required.has(key) ? <b> *</b> : null}</span>
+          {title !== key ? <code>{key}</code> : null}
+        </span>
+        {definition.type === 'array' ? (
+          <IntegrationStringList
+            value={fieldValue}
+            onChange={(next) => update(key, next)}
+            placeholder={key === 'to' ? 'recipient@example.com 或 {{start.to}}' : `{{start.${key}}}`}
+          />
+        ) : definition.type === 'object' ? (
+          <KeyValueEditor value={toObject(fieldValue)} onChange={(next) => update(key, next)} />
+        ) : Array.isArray(definition.enum) ? (
+          <select value={stringValue(fieldValue)} onChange={(event) => update(key, event.target.value)}>
+            <option value="" disabled>请选择</option>
+            {definition.enum.map((option) => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
+          </select>
+        ) : definition.type === 'integer' || definition.type === 'number' ? (
+          <input type="number" value={typeof fieldValue === 'number' ? fieldValue : Number(fieldValue || 0)} onChange={(event) => update(key, Number(event.target.value))} />
+        ) : (
+          <VarInput
+            value={stringValue(fieldValue)}
+            onChange={(next) => update(key, next)}
+            placeholder={`{{start.${key}}}`}
+            type={multiline ? 'textarea' : 'text'}
+            rows={multiline ? 4 : 1}
+          />
+        )}
+        {definition.description ? <small>{definition.description}</small> : null}
+      </label>
+    )
+  }
+
+  return (
+    <div className="integrationPayloadEditor">
+      <div className="integrationPayloadHint">字段来自已选插件动作；可填写固定值，也可选择上游变量。</div>
+      {primaryEntries.map(renderActionField)}
+      {optionalEntries.length ? (
+        <details className="integrationOptionalFields">
+          <summary>可选参数 <span>{optionalEntries.length}</span></summary>
+          <div>{optionalEntries.map(renderActionField)}</div>
+        </details>
+      ) : null}
+    </div>
+  )
+}
 
 const AVAILABLE_TOOLS: ToolOption[] = [
   // 搜索与浏览

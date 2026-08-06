@@ -104,10 +104,27 @@ export function CopilotPanel({
 
   const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
 
+  const liveAssistantMessageIndex = isGeneratingWorkflow
+    && orderedMessages[orderedMessages.length - 1]?.role === 'assistant'
+    ? orderedMessages.length - 1
+    : -1
+
   useEffect(() => {
-    if (transcriptRef.current) {
-      transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
-    }
+    const transcript = transcriptRef.current
+    if (!transcript) return
+
+    requestAnimationFrame(() => {
+      if (isGeneratingWorkflow) {
+        const processPanel = transcript.querySelector<HTMLElement>('[data-workflow-live-process]')
+        if (processPanel) {
+          const transcriptTop = transcript.getBoundingClientRect().top
+          const processTop = processPanel.getBoundingClientRect().top - transcriptTop + transcript.scrollTop
+          transcript.scrollTo({ top: Math.max(0, processTop - 12), behavior: 'auto' })
+          return
+        }
+      }
+      transcript.scrollTop = transcript.scrollHeight
+    })
   }, [orderedMessages.length, isGeneratingWorkflow])
 
   const generating = isGeneratingWorkflow
@@ -182,11 +199,23 @@ export function CopilotPanel({
           </>
         )}
 
-        {orderedMessages.map((msg) => (
-          <WorkflowMessageBubble key={msg.id} message={msg} onEdit={handleEditMessage} />
+        {orderedMessages.map((msg, index) => (
+          <WorkflowMessageBubble
+            key={msg.id}
+            liveGeneration={index === liveAssistantMessageIndex ? {
+              activities: generationActivities,
+              steps: generationSteps,
+            } : undefined}
+            message={msg}
+            onEdit={handleEditMessage}
+          />
         ))}
 
-        {generating && <LiveGenerationMessage steps={generationSteps} activities={generationActivities} />}
+        {generating && liveAssistantMessageIndex < 0 ? (
+          <div className="workflowLiveProcess" data-workflow-live-process>
+            <LiveGenerationMessage steps={generationSteps} activities={generationActivities} />
+          </div>
+        ) : null}
 
         {workflowError ? (
           <div className="copilotError">

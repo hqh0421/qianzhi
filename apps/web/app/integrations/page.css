@@ -2609,6 +2609,202 @@
   .marketplaceFilters { margin-top: 4px; }
 }
 
+/* Gmail mailbox is an in-context workspace, not a page-bottom appendix. */
+.marketplaceMailboxBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(2px);
+}
+
+.marketplaceMailbox.marketplaceMailboxDrawer {
+  width: min(960px, calc(100vw - 64px));
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #e4e7ec;
+  border-radius: 0;
+  box-shadow: -18px 0 48px rgba(15, 23, 42, 0.14);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxHeader {
+  min-width: 0;
+  padding: 18px 20px;
+  border-bottom: 1px solid #eaecf0;
+}
+
+.marketplaceMailboxTitle {
+  display: flex;
+  align-items: center;
+  min-width: max-content;
+  gap: 10px;
+  margin-right: auto;
+}
+
+.marketplaceMailboxTitle > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #fef3f2;
+  color: #d92d20;
+}
+
+.marketplaceMailboxTitle > div {
+  margin: 0;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxSearch {
+  flex: 0 1 330px;
+  min-width: 180px;
+  background: #fff;
+}
+
+.marketplaceMailboxError {
+  margin: 12px 20px 0;
+}
+
+.marketplaceMailboxWorkspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.marketplaceMailboxListPane,
+.marketplaceMailboxReadingPane {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.marketplaceMailboxListPane {
+  border-right: 1px solid #eaecf0;
+  background: #fcfcfd;
+}
+
+.marketplaceMailboxPaneTitle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  padding: 0 16px;
+  border-bottom: 1px solid #eaecf0;
+  background: rgba(252, 252, 253, 0.96);
+  color: #344054;
+  font-size: 13px;
+}
+
+.marketplaceMailboxPaneTitle span {
+  color: #98a2b3;
+  font-size: 11px;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxMessages {
+  border-top: 0;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxMessage {
+  padding: 14px 16px;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxMessage:hover,
+.marketplaceMailboxDrawer .marketplaceMailboxMessage.active {
+  background: #f5f8ff;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxMessage.active {
+  box-shadow: inset 3px 0 #175cd3;
+}
+
+.marketplaceMailboxReadingPane {
+  padding: 20px;
+  background: #fff;
+}
+
+.marketplaceMailboxReadingEmpty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  height: 100%;
+  gap: 7px;
+  color: #98a2b3;
+  text-align: center;
+}
+
+.marketplaceMailboxReadingEmpty strong {
+  color: #475467;
+  font-size: 14px;
+}
+
+.marketplaceMailboxReadingEmpty span {
+  max-width: 300px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxDetail {
+  min-height: 100%;
+  padding: 0;
+  border: 0;
+  background: #fff;
+}
+
+.marketplaceMailboxDrawer .marketplaceMailboxDetail pre {
+  max-height: none;
+  overflow: visible;
+}
+
+@media (max-width: 760px) {
+  .marketplaceMailbox.marketplaceMailboxDrawer {
+    width: 100vw;
+  }
+
+  .marketplaceMailboxDrawer .marketplaceMailboxHeader {
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+
+  .marketplaceMailboxDrawer .marketplaceMailboxSearch {
+    order: 3;
+    flex-basis: calc(100% - 74px);
+  }
+
+  .marketplaceMailboxWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+
+  .marketplaceMailboxListPane,
+  .marketplaceMailboxReadingPane {
+    overflow: visible;
+  }
+
+  .marketplaceMailboxListPane {
+    max-height: 42vh;
+    overflow: auto;
+    border-right: 0;
+    border-bottom: 1px solid #eaecf0;
+  }
+
+  .marketplaceMailboxReadingPane {
+    min-height: 42vh;
+    padding: 16px;
+  }
+}
+
 /* 2026-08-04 plugin center polish: quiet navigation, clear scanning rhythm. */
 .integrationsRoutePage {
   --integration-page: #f5f6f8;

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from email.message import EmailMessage
 from email.utils import parseaddr
-import logging
 from urllib.parse import quote
 
 import httpx
@@ -205,22 +205,37 @@ class GmailConnectorService:
     def _gmail_api_error(exc: httpx.HTTPStatusError, *, operation: str) -> GmailApiRequestError:
         response = exc.response
         provider_status = ""
+        provider_reasons: set[str] = set()
         try:
             payload = response.json()
             error = payload.get("error") if isinstance(payload, dict) else None
-            provider_status = str(error.get("status") or "").upper() if isinstance(error, dict) else ""
+            if isinstance(error, dict):
+                provider_status = str(error.get("status") or "").upper()
+                for items_key in ("errors", "details"):
+                    items = error.get(items_key)
+                    if isinstance(items, list):
+                        provider_reasons.update(
+                            str(item.get("reason") or "").upper()
+                            for item in items
+                            if isinstance(item, dict) and item.get("reason")
+                        )
         except (TypeError, ValueError):
             pass
         logger.warning(
-            "Gmail API %s rejected: status=%s provider_status=%s",
+            "Gmail API %s rejected: status=%s provider_status=%s provider_reasons=%s",
             operation,
             response.status_code,
             provider_status or "unknown",
+            ",".join(sorted(provider_reasons)) or "unknown",
         )
         if response.status_code == 401:
             return GmailApiRequestError("Gmail 访问令牌已失效或被撤销，请重新授权")
-        if response.status_code == 403 and provider_status in {"ACCESS_TOKEN_SCOPE_INSUFFICIENT", "PERMISSION_DENIED"}:
+        if response.status_code == 403 and provider_reasons & {"ACCESSNOTCONFIGURED", "SERVICE_DISABLED"}:
+            return GmailApiRequestError("当前 Google Cloud 项目未启用 Gmail API，请在 API 库启用 Gmail API 后重试")
+        if response.status_code == 403 and provider_status == "ACCESS_TOKEN_SCOPE_INSUFFICIENT":
             return GmailApiRequestError("Gmail 授权范围不足，请确认已授予 gmail.readonly 后重新授权")
+        if response.status_code == 403 and "DOMAINPOLICY" in provider_reasons:
+            return GmailApiRequestError("Google Workspace 域策略禁止该应用访问 Gmail，请联系域管理员放行")
         if response.status_code == 403:
             return GmailApiRequestError("Gmail API 拒绝访问，请确认 Google Cloud 已启用 Gmail API 并检查授权范围")
         if response.status_code == 429:

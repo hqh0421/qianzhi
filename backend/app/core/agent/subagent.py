@@ -317,6 +317,30 @@ async def run_subagent(
             })
 
         if api_tool_calls:
+            for tc in api_tool_calls:
+                arguments = tc["arguments"]
+                if tc["name"] == "edit_workflow":
+                    # These fields are request-scoped safety context.  They must
+                    # never be chosen by the sub-agent model: otherwise a model
+                    # can silently turn a real edit into a dry run (or target a
+                    # different workflow).
+                    arguments.pop("workflow_id", None)
+                    arguments.pop("workspace_id", None)
+                    arguments.pop("dry_run", None)
+                    if workflow_id:
+                        arguments["workflowId"] = workflow_id
+                    if workspace_id:
+                        arguments["workspaceId"] = workspace_id
+                    arguments["dryRun"] = dry_run
+                else:
+                    if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
+                        arguments["workflowId"] = workflow_id
+                    if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                        arguments["workspaceId"] = workspace_id
+
+            # Persist the enforced arguments in the model transcript.  Keeping
+            # the model's original dryRun=true call here made later turns think
+            # every edit was still only a preview.
             assistant_msg: dict[str, Any] = {"role": "assistant", "content": content or ""}
             assistant_msg["tool_calls"] = [
                 {
@@ -331,15 +355,6 @@ async def run_subagent(
             ]
             if not replaying_approved_calls:
                 messages.append(assistant_msg)
-
-            for tc in api_tool_calls:
-                arguments = tc["arguments"]
-                if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
-                    arguments["workflowId"] = workflow_id
-                if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
-                    arguments["workspaceId"] = workspace_id
-                if dry_run and tc["name"] == "edit_workflow":
-                    arguments["dryRun"] = True
 
             approval_requests = []
             for tc in api_tool_calls:
@@ -396,15 +411,23 @@ async def run_subagent(
                 """
                 tool_name = tc["name"]
                 arguments = tc["arguments"]
-                if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
-                    arguments["workflowId"] = workflow_id
-                if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
-                    arguments["workspaceId"] = workspace_id
-                # dryRun 是运行时安全上下文，不能依赖子智能体模型自行填写。
-                # 主 Agent 处于预览模式时，所有子智能体 edit_workflow 调用
-                # 都必须被强制覆盖，防止生成预览的同时提前修改数据库。
-                if dry_run and tool_name == "edit_workflow":
-                    arguments["dryRun"] = True
+                if tool_name == "edit_workflow":
+                    # Keep this in sync with the approval path above.  A replay
+                    # or direct execution must not restore model-supplied
+                    # workflow/dry-run values.
+                    arguments.pop("workflow_id", None)
+                    arguments.pop("workspace_id", None)
+                    arguments.pop("dry_run", None)
+                    if workflow_id:
+                        arguments["workflowId"] = workflow_id
+                    if workspace_id:
+                        arguments["workspaceId"] = workspace_id
+                    arguments["dryRun"] = dry_run
+                else:
+                    if workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
+                        arguments["workflowId"] = workflow_id
+                    if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                        arguments["workspaceId"] = workspace_id
 
                 tool_limit = SUBAGENT_TOOL_CALL_LIMITS.get(tool_name)
                 if tool_limit is not None:
@@ -647,10 +670,30 @@ async def run_subagent(
                 execution_report["errors"] = all_errors
                 ok = False
 
+    # A valid dry-run is a completed preview, not an incomplete edit.  The
+    # outer workflow copilot owns the user confirmation/apply step, so asking
+    # the main agent to delegate again can only create duplicate preview calls.
+    preview_ready = (
+        dry_run
+        and definition.name == "workflow"
+        and edited_workflow
+        and ok
+        and not execution_report.get("dagIssues")
+    )
+    if preview_ready:
+        needs_continuation = False
+        execution_report["needsContinuation"] = False
+        execution_report["previewReady"] = True
+
     # ── 构建续传提示（基于结构化报告）───────────────────────────
     content = last_content or ""
     continuation_hint = ""
-    if needs_continuation:
+    if preview_ready:
+        content = (
+            "已生成工作流变更预览，结构校验通过；当前未写入数据库。"
+            "请使用“确认并应用”提交该预览，或关闭“编辑需确认”后再次发起编辑。"
+        )
+    elif needs_continuation:
         continuation_hint = _build_continuation_hint(execution_report, effective_max_steps)
     elif execution_report.get("dagIssues"):
         # 即使不需要续传，如果 DAG 有问题也要告知

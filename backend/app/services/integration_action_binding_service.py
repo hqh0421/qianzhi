@@ -55,77 +55,79 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
 
 
 class GmailSearchMessagesInput(BaseSchema):
-    query: str = Field(default="", max_length=500, description="可选 Gmail 搜索条件，例如 from:alice@example.com")
-    max_results: int = Field(default=10, alias="maxResults", ge=1, le=20)
-    page_token: str = Field(default="", alias="pageToken", max_length=512)
+    query: str = Field(default="", max_length=500, title="搜索条件", description="可选 Gmail 搜索条件，例如 from:alice@example.com")
+    max_results: int = Field(default=10, alias="maxResults", ge=1, le=20, title="最大结果数")
+    page_token: str = Field(default="", alias="pageToken", max_length=512, title="下一页标记")
 
 
 class GmailReadMessageInput(BaseSchema):
-    message_id: str = Field(alias="messageId", min_length=1, max_length=512)
+    message_id: str = Field(alias="messageId", min_length=1, max_length=512, title="邮件 ID")
 
 
 class GmailComposeInput(BaseSchema):
-    to: list[str] = Field(min_length=1, max_length=50, description="收件人邮箱地址列表")
-    cc: list[str] = Field(default_factory=list, max_length=50)
-    bcc: list[str] = Field(default_factory=list, max_length=50)
-    subject: str = Field(min_length=1, max_length=998)
-    body_text: str = Field(alias="bodyText", min_length=1, max_length=100_000)
+    to: list[str] = Field(min_length=1, max_length=50, title="收件人", description="收件人邮箱地址列表")
+    cc: list[str] = Field(default_factory=list, max_length=50, title="抄送")
+    bcc: list[str] = Field(default_factory=list, max_length=50, title="密送")
+    subject: str = Field(min_length=1, max_length=998, title="邮件主题")
+    body_text: str = Field(alias="bodyText", min_length=1, max_length=100_000, title="邮件正文")
 
 
 class FeishuSendMessageInput(BaseSchema):
-    receive_id_type: Literal["chat_id", "open_id", "user_id", "union_id", "email"] = Field(alias="receiveIdType")
-    receive_id: str = Field(alias="receiveId", min_length=1, max_length=256)
-    text: str = Field(min_length=1, max_length=20_000)
+    receive_id_type: Literal["chat_id", "open_id", "user_id", "union_id", "email"] = Field(alias="receiveIdType", title="接收者类型")
+    receive_id: str = Field(alias="receiveId", min_length=1, max_length=256, title="接收者 ID")
+    text: str = Field(min_length=1, max_length=20_000, title="消息正文")
 
 
 class FeishuBitableListRecordsInput(BaseSchema):
-    app_token: str = Field(alias="appToken", min_length=1, max_length=256)
-    table_id: str = Field(alias="tableId", min_length=1, max_length=256)
-    page_size: int = Field(default=20, alias="pageSize", ge=1, le=100)
-    page_token: str = Field(default="", alias="pageToken", max_length=512)
-    filter_expression: str = Field(default="", alias="filter", max_length=2_000)
+    app_token: str = Field(alias="appToken", min_length=1, max_length=256, title="多维表格 App Token")
+    table_id: str = Field(alias="tableId", min_length=1, max_length=256, title="数据表 ID")
+    page_size: int = Field(default=20, alias="pageSize", ge=1, le=100, title="每页数量")
+    page_token: str = Field(default="", alias="pageToken", max_length=512, title="下一页标记")
+    filter_expression: str = Field(default="", alias="filter", max_length=2_000, title="筛选条件")
 
 
 class FeishuBitableWriteInput(BaseSchema):
-    app_token: str = Field(alias="appToken", min_length=1, max_length=256)
-    table_id: str = Field(alias="tableId", min_length=1, max_length=256)
-    fields: dict[str, Any]
+    app_token: str = Field(alias="appToken", min_length=1, max_length=256, title="多维表格 App Token")
+    table_id: str = Field(alias="tableId", min_length=1, max_length=256, title="数据表 ID")
+    fields: dict[str, Any] = Field(title="记录字段")
     client_token: str = Field(
         alias="clientToken",
         min_length=8,
         max_length=64,
+        title="幂等键",
         description="本次写入的唯一幂等键；重试必须复用同一个值",
     )
 
 
 class FeishuBitableUpdateInput(FeishuBitableWriteInput):
-    record_id: str = Field(alias="recordId", min_length=1, max_length=256)
+    record_id: str = Field(alias="recordId", min_length=1, max_length=256, title="记录 ID")
 
 
 class FeishuReadDocumentInput(BaseSchema):
-    document_id: str = Field(alias="documentId", min_length=1, max_length=256)
+    document_id: str = Field(alias="documentId", min_length=1, max_length=256, title="文档 ID")
 
 
 class DingTalkSendGroupMessageInput(BaseSchema):
-    robot_code: str = Field(alias="robotCode", min_length=1, max_length=256)
-    open_conversation_id: str = Field(alias="openConversationId", min_length=1, max_length=512)
-    title: str = Field(min_length=1, max_length=200)
-    text: str = Field(min_length=1, max_length=20_000)
+    robot_code: str = Field(alias="robotCode", min_length=1, max_length=256, title="机器人编码")
+    open_conversation_id: str = Field(alias="openConversationId", min_length=1, max_length=512, title="群会话 ID")
+    title: str = Field(min_length=1, max_length=200, title="消息标题")
+    text: str = Field(min_length=1, max_length=20_000, title="消息正文")
 
 
 class DingTalkCreateTodoInput(BaseSchema):
-    union_id: str = Field(alias="unionId", min_length=1, max_length=256)
-    subject: str = Field(min_length=1, max_length=200)
-    executor_ids: list[str] = Field(alias="executorIds", min_length=1, max_length=50)
+    union_id: str = Field(alias="unionId", min_length=1, max_length=256, title="创建人 Union ID")
+    subject: str = Field(min_length=1, max_length=200, title="待办主题")
+    executor_ids: list[str] = Field(alias="executorIds", min_length=1, max_length=50, title="执行人 Union ID 列表")
     source_id: str = Field(
         alias="sourceId",
         min_length=8,
         max_length=128,
+        title="幂等键",
         description="本次待办的唯一幂等键；重试必须复用同一个值",
     )
-    description: str = Field(default="", max_length=5_000)
-    due_at: datetime | None = Field(default=None, alias="dueAt")
-    priority: Literal[10, 20, 30, 40] = 20
+    description: str = Field(default="", max_length=5_000, title="待办说明")
+    due_at: datetime | None = Field(default=None, alias="dueAt", title="截止时间")
+    priority: Literal[10, 20, 30, 40] = Field(default=20, title="优先级")
 
 
 class IntegrationActionBindingService:

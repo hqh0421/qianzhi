@@ -234,6 +234,7 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
    - 分析已完成的操作（从 toolCalls 中查看）
    - 重新委派子智能体，在任务描述中包含：已完成的步骤摘要 + 需要继续的具体操作
    - 续传时可以传入更大的 `maxSteps` 值
+   - 但当工具结果标记 `previewReady: true` 或 `dryRun: true` 且结构校验通过时，这是“等待用户确认”的成功预览，绝不能重新委派、重试或要求子智能体绕过 dry-run。
 10. **重试上限**：同一个子智能体（workflow/knowledge）连续失败或返回 `ok=false` 后，最多重试 **2 次**。如果第 2 次重试仍然失败，必须停止重试，如实报告错误和已完成的步骤，不要继续调用。
 11. **固定编辑协议**：workflow 子智能体只能使用 add/edit/delete/insert/extract，并通过 `params.connections` 描述业务拓扑；不得要求它调用 connect/disconnect/validate。
 12. **禁止手动修改节点位置**：不要通过 `edit_workflow` 修改节点 `position`、`x`、`y` 等坐标字段。每次编辑由后端 targeted ELK 自动布局；只需确保节点、参数和业务拓扑正确。

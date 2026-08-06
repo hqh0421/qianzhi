@@ -3,6 +3,7 @@ from email import policy
 from email.parser import BytesParser
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from app.schemas.integration_connection import GmailMessageListResponse
@@ -17,6 +18,26 @@ class FakeOAuthService:
     async def get_gmail_access_token(self, **kwargs):
         self.calls.append(kwargs)
         return SimpleNamespace(id=kwargs["connection_id"]), "access-token-kept-server-side"
+
+
+def test_gmail_api_disabled_error_has_actionable_remediation() -> None:
+    request = httpx.Request("GET", "https://gmail.googleapis.com/gmail/v1/users/me/profile")
+    response = httpx.Response(
+        403,
+        request=request,
+        json={
+            "error": {
+                "status": "PERMISSION_DENIED",
+                "errors": [{"reason": "accessNotConfigured"}],
+                "details": [{"reason": "SERVICE_DISABLED"}],
+            }
+        },
+    )
+    error = GmailConnectorService._gmail_api_error(
+        httpx.HTTPStatusError("forbidden", request=request, response=response), operation="查询邮件"
+    )
+
+    assert "未启用 Gmail API" in str(error)
 
 
 @pytest.mark.asyncio

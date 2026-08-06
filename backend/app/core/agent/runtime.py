@@ -1101,6 +1101,27 @@ class AgentRuntime:
             last_step_had_tool_calls = bool(api_tool_calls)
             if api_tool_calls:
                 # 将 assistant 消息（含 tool_calls）加入 messages
+                for tc in api_tool_calls:
+                    arguments = tc["arguments"]
+                    if tc["name"] == "edit_workflow":
+                        # The request, not the model, owns the target workflow
+                        # and preview mode for stateful workflow mutations.
+                        arguments.pop("workflow_id", None)
+                        arguments.pop("workspace_id", None)
+                        arguments.pop("dry_run", None)
+                        if request.workflow_id:
+                            arguments["workflowId"] = request.workflow_id
+                        if request.workspace_id:
+                            arguments["workspaceId"] = request.workspace_id
+                        arguments["dryRun"] = request.dry_run
+                    else:
+                        if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
+                            arguments["workflowId"] = request.workflow_id
+                        if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                            arguments["workspaceId"] = request.workspace_id
+
+                # The transcript must reflect the request-scoped values above;
+                # otherwise the next model turn sees a stale dryRun=true call.
                 assistant_msg: dict[str, Any] = {"role": "assistant", "content": content or ""}
                 assistant_msg["tool_calls"] = [
                     {
@@ -1112,15 +1133,6 @@ class AgentRuntime:
                 ]
                 if not replaying_approved_calls:
                     messages.append(assistant_msg)
-
-                for tc in api_tool_calls:
-                    arguments = tc["arguments"]
-                    if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
-                        arguments["workflowId"] = request.workflow_id
-                    if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
-                        arguments["workspaceId"] = request.workspace_id
-                    if request.dry_run and tc["name"] == "edit_workflow":
-                        arguments["dryRun"] = True
 
                 approval_requests = []
                 for tc in api_tool_calls:
@@ -1170,10 +1182,20 @@ class AgentRuntime:
 
                     name = tc["name"]
                     arguments = tc["arguments"]
-                    if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
-                        arguments["workflowId"] = request.workflow_id
-                    if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
-                        arguments["workspaceId"] = request.workspace_id
+                    if name == "edit_workflow":
+                        arguments.pop("workflow_id", None)
+                        arguments.pop("workspace_id", None)
+                        arguments.pop("dry_run", None)
+                        if request.workflow_id:
+                            arguments["workflowId"] = request.workflow_id
+                        if request.workspace_id:
+                            arguments["workspaceId"] = request.workspace_id
+                        arguments["dryRun"] = request.dry_run
+                    else:
+                        if request.workflow_id and "workflowId" not in arguments and "workflow_id" not in arguments:
+                            arguments["workflowId"] = request.workflow_id
+                        if request.workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
+                            arguments["workspaceId"] = request.workspace_id
                     tool_trace: dict[str, Any] = {}
 
                     logger.info(
@@ -1289,9 +1311,6 @@ class AgentRuntime:
                             errors=sub_result.errors or None,
                         )
                     else:
-                        # 传递 dryRun 参数到 edit_workflow 工具
-                        if request.dry_run and name == "edit_workflow":
-                            arguments["dryRun"] = True
                         cache_key = _tool_cache_key(name, arguments)
                         tool_budget = TOOL_CALL_BUDGETS.get(name)
                         tool_budget_usage = (

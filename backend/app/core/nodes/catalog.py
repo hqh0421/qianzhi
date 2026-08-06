@@ -58,9 +58,9 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                 "variables",
                 "输入变量",
                 "variables",
-                default_value=[{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}],
-                required=True,
-                helper="定义工作流启动时需要用户填写的输入变量。每个变量会生成一个独立的输出端口，可通过 {{start.变量ID}} 引用。",
+                default_value=[],
+                required=False,
+                helper="仅在运行时需要用户补充信息时添加。每个变量会生成一个独立输出端口，可通过 {{start.变量ID}} 引用。",
             )
         ],
     },
@@ -335,7 +335,13 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("output", "输出")],
         "subBlocks": [
             _field("tool", "插件动作", "integration-tool", placeholder="选择已授权的插件动作", required=True),
-            _field("payload", "动作参数", "json", default_value={}, helper="按动作要求填写 JSON 参数；插件连接负责鉴权。"),
+            _field(
+                "payload",
+                "动作参数",
+                "json",
+                default_value={},
+                helper="字段由所选动作自动生成，可填写固定值或映射上游变量；插件连接负责鉴权。",
+            ),
         ],
     },
     "datetime": {
@@ -429,17 +435,6 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
             _field("retryMaxDelayMs", "最大重试延迟（毫秒）", "number", default_value=30000),
             _field("retryNonIdempotent", "重试非幂等方法", "switch", default_value=False),
         ],
-    },
-    "tool": {
-        "type": "tool",
-        "name": "工具调用",
-        "description": "调用注册工具或 MCP 工具。",
-        "category": "integration",
-        "nodeCategory": "tools",
-        "priority": "P1",
-        "inputs": [_port("input", "输入")],
-        "outputs": [_port("output", "输出")],
-        "subBlocks": [_field("tool", "工具", "input", placeholder="tool id")],
     },
     "json": {
         "type": "json",

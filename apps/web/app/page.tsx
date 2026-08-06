@@ -215,6 +215,7 @@ function normalizeStarterVariables(value: unknown): WorkflowStarterVariable[] {
       label: item.label!,
       type: item.type!,
       required: item.required !== false,
+      defaultValue: item.defaultValue || '',
       options: item.options || [],
     }))
 }
@@ -1455,7 +1456,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           title: '开始',
           description: '工作流入口，定义用户输入变量。',
           config: {
-            variables: [{ id: 'query', type: 'paragraph', label: '用户输入', required: true }],
+            variables: [],
           },
           position: { x: 60, y: 160 },
           enabled: true,
@@ -1468,7 +1469,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           title: '结束',
           description: '工作流出口，定义最终输出。',
           config: {
-            outputs: [{ variable: 'result', value: '{{start.query}}' }],
+            outputs: [{ variable: 'result', value: '{{start.output}}' }],
           },
           position: { x: 540, y: 160 },
           enabled: true,

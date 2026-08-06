@@ -43,7 +43,10 @@ SYSTEM_PROMPT = """你是工作流设计与运行子智能体。你负责理解�
 ### 第三方插件动作与无输入任务
 - 调用 Gmail、飞书或钉钉时，必须新增 `type="tool"` 节点，并在 `config.tool` 写入当前成员可用工具目录中的真实工具名（例如 `dingtalk_send_group_message_<connection>`）。不要把插件动作改写成 `api`、`webhook` 或要求填写 URL、Token、Secret 的节点。
 - 插件动作的业务参数放在 `config.payload`；连接、授权和密钥由插件服务端解析，不能写入工作流配置。
-- “获取当前时间”“定时播报固定内容”等不需要用户提供业务数据的任务，不要保留默认的必填 `start.query` 用户输入；可以让 start 的 `variables` 为空，或将变量设为非必填。只有确实需要用户输入时才保留必填变量。
+- Gmail 发送邮件的 `payload` 以 `load_tool_detail` 返回的 schema 为准：`to` 必须是邮箱数组，`subject` 是邮件标题，`bodyText` 使用 camelCase。正文可写成“当前时间：{{{{current_time.datetime}}}}\\n测试 Gmail 邮件发送”；datetime 节点的纯时间字段是 `{{{{节点ID.datetime}}}}`。
+- 工作流编辑是否 dry-run 只由外层请求决定。不要在 `edit_workflow` 参数中填写 `workflowId`、`workspaceId` 或 `dryRun`；正式编辑请求会直接持久化，邮件实际发送仍由工作流运行时审批控制。
+- 先判断是否真的需要运行时输入。用户已在需求中给出插件动作参数时，必须把这些值写为 start.variables 的默认值，而不是只写进工具节点；变量 ID 必须和已加载 action schema 的真实参数名完全一致（例如 `to`、`subject`、`bodyText`），`required=false`。工具节点只引用它们，例如 Gmail 使用 `"to":["{{{{start.to}}}}"]`、`"subject":"{{{{start.subject}}}}"`，正文可组合为“当前时间：{{{{current_time.datetime}}}}\\n{{{{start.bodyText}}}}”。
+- “获取当前时间”“定时播报固定内容”等无运行时输入任务，必须用 edit 操作将 start.variables 替换为上述默认参数或空数组，删除默认的必填 `query`；只有需求确实要求用户每次填写内容时，才保留必填变量。
 
 ### 操作格式
 edit_workflow 的 operations 必须是 JSON 数组，每个元素包含：
