@@ -2643,6 +2643,20 @@ mark.searchHighlightCurrent {
   padding: 8px 12px;
 }
 
+.nodeRunTopAction {
+  display: none !important;
+}
+
+.nodePanelRunActions {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.nodePanelRunActions button {
+  flex: 1;
+}
+
 .copilotTopActions button,
 .rightTabs button {
   align-items: center;
@@ -4201,6 +4215,18 @@ textarea {
   justify-content: center;
   min-height: 36px;
   padding: 0 12px;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nodeActionButton:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #b9c7da;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.nodeActionButton.primary:hover:not(:disabled) {
+  background: #15803d;
+  border-color: #15803d;
 }
 
 .nodeActionButton.primary {

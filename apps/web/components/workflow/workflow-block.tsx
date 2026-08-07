@@ -55,8 +55,9 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const removeBlock = useWorkflowStore((state) => state.removeBlock)
   const updateNodeData = useWorkflowStore((state) => state.updateNodeData)
   const config = getBlock(blockType)
-  const inputs = config?.inputs ?? []
   const outputs = getNodeOutputPorts(blockType, subBlockValues)
+  const acceptsIncomingFlow = blockType !== 'start' && blockType !== 'webhook'
+  const emitsOutgoingFlow = blockType !== 'end'
 
   useEffect(() => {
     if (!menuOpen) return
@@ -113,18 +114,17 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
       className={classNames}
       style={{ '--workflow-node-accent': color } as CSSProperties}
     >
-      {inputs.map((input) => (
+      {acceptsIncomingFlow ? (
         <Handle
           className="workflowNodeHandle target"
-          id={input.id}
-          key={`input-${input.id}`}
+          id="input"
           position={Position.Left}
           style={{ top: '50%' }}
           type="target"
         />
-      ))}
+      ) : null}
 
-      {outputs.map((output, index) => {
+      {emitsOutgoingFlow && outputs.map((output, index) => {
         const top = outputs.length === 1
           ? '50%'
           : `${22 + (56 * index) / Math.max(outputs.length - 1, 1)}%`

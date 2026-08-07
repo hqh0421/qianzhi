@@ -242,6 +242,16 @@ function serializeStarterVariableInputs(variables: WorkflowStarterVariable[], in
     .join('；')
 }
 
+function getNodeRunVariables(block: ReturnType<typeof getBlock> | null): WorkflowStarterVariable[] {
+  if (!block) return []
+  return (block.runtimeInputs ?? block.inputs).map((input) => ({
+    id: input.id,
+    type: 'text',
+    label: input.title,
+    required: true,
+  }))
+}
+
 function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record<string, string>) {
   const starterVariables = getStarterVariables(workflow)
   if (!starterVariables.length) return {}
@@ -446,6 +456,10 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       ? getCanvasStarterVariables(canvasNodes)
       : getStarterVariables(workflow),
     [canvasNodes, workflow],
+  )
+  const selectedNodeRunVariables = useMemo(
+    () => getNodeRunVariables(selectedBlockConfig),
+    [selectedBlockConfig],
   )
 
   // ── Undo/Redo ──
@@ -1417,13 +1431,18 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   // ── Wrapper: 从一次性运行窗口启动 SSE，不把输入回写到节点配置 ──
   async function submitRunDialog(values: Record<string, string>) {
     if (!workflow || !runDialogMode) return
-    const nodeAcceptsInput = selectedBlockConfig ? selectedBlockConfig.inputs.length > 0 : true
-    const variables = runDialogMode === 'workflow' || nodeAcceptsInput ? runStarterVariables : []
+    const nodeRunVariables = selectedNodeRunVariables
+    const nodeAcceptsInput = nodeRunVariables.length > 0
+    const variables = runDialogMode === 'workflow' ? runStarterVariables : nodeRunVariables
     const serializedInput = serializeStarterVariableInputs(variables, values)
 
     setWorkflowInput(values)
     setWorkflowError('')
-    await saveWorkflowState({ throwOnError: true })
+    // 单节点测试只验证当前节点能力，不要求整个画布已经组成合法工作流。
+    // 完整流程运行仍需先保存并由后端执行工作流合法性校验。
+    if (runDialogMode === 'workflow') {
+      await saveWorkflowState({ throwOnError: true })
+    }
 
     if (runDialogMode === 'workflow') {
       void executeStream({
@@ -1439,6 +1458,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       workflowId: workflow.id,
       input: nodeAcceptsInput ? serializedInput : '',
       nodeId: selectedNodeId,
+      workflowSnapshot: workflow as unknown as Record<string, unknown>,
     })
   }
 
@@ -2146,9 +2166,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
             ? '执行节点'
             : '测试运行'}
         workflowName={workflow?.name || '当前工作流'}
-        variables={runDialogMode !== 'workflow' && selectedBlockConfig?.inputs.length === 0
-          ? []
-          : runStarterVariables}
+        variables={runDialogMode === 'workflow' ? runStarterVariables : selectedNodeRunVariables}
         onClose={() => setRunDialogMode(null)}
         onRun={submitRunDialog}
       />

@@ -1163,7 +1163,6 @@ async def _run_workflow_with_slot(
     # compatibility repairs must not change the version identity of a run.
     source_workflow_hash = workflow_definition_hash(workflow)
     workflow = _repair_missing_branch_handles(workflow)
-    validate_workflow_for_persistence(workflow)
     started_at = float(checkpoint.get("startedAt") or time.time())
     steps = list(checkpoint.get("steps") or [])
     step_outputs: dict[str, str] = dict(checkpoint.get("stepOutputs") or {})
@@ -1189,7 +1188,20 @@ async def _run_workflow_with_slot(
 
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
-    plan = planner.build_plan(workflow["nodes"], workflow["edges"], target_node_id)
+    if target_node_id:
+        # 单节点测试只关心目标节点自身的能力。不要因为工作流中其他
+        # 节点/连线尚未配置完成而阻断测试；同时不把上游节点自动带入执行。
+        target_node = next(
+            (node for node in workflow.get("nodes", []) if node.get("id") == target_node_id),
+            None,
+        )
+        if target_node is None:
+            raise WorkflowValidationError(f"目标节点 {target_node_id} 不存在")
+        plan = planner.build_plan([target_node], [], target_node_id)
+    else:
+        # 完整流程运行仍必须通过完整的工作流合法性校验。
+        validate_workflow_for_persistence(workflow)
+        plan = planner.build_plan(workflow["nodes"], workflow["edges"], None)
     logger.info(
         "Running workflow: id=%s name=%s nodes=%d edges=%d target=%s inputLen=%d model=%s",
         workflow_id,

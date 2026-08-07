@@ -51,6 +51,8 @@ export interface BlockConfig {
   nodeCategory: NodeCategory
   priority: 'P0' | 'P1' | 'P2'
   subBlocks: SubBlockConfig[]
+  /** 单节点测试时需要用户提供的运行时参数；省略时沿用 inputs。 */
+  runtimeInputs?: { id: string; title: string }[]
   inputs: { id: string; title: string }[]
   outputs: { id: string; title: string }[]
   tools?: { access: string[] }

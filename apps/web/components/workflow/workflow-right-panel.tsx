@@ -71,11 +71,11 @@ export function WorkflowRightPanel({
   return (
     <aside className="copilotPane">
       <div className="copilotTopActions">
-        <button disabled={!selectedNodeId || isRunningNode} onClick={() => onRunSelectedNode('debug')} type="button">
+        <button className="nodeRunTopAction" disabled={!selectedNodeId || isRunningNode} onClick={() => onRunSelectedNode('debug')} type="button">
           <Bug size={15} />
           {isRunningNode ? '调试中' : '调试节点'}
         </button>
-        <button disabled={!selectedNodeId || isRunningNode} onClick={() => onRunSelectedNode('run')} type="button">
+        <button className="nodeRunTopAction" disabled={!selectedNodeId || isRunningNode} onClick={() => onRunSelectedNode('run')} type="button">
           <Play size={15} />
           {isRunningNode ? '执行中' : '执行节点'}
         </button>
@@ -111,6 +111,8 @@ export function WorkflowRightPanel({
           <NodePanel
             lastRun={workflowRun}
             lastStep={selectedStep}
+            isRunningNode={isRunningNode}
+            onRunSelectedNode={onRunSelectedNode}
             onResolveWorkflowApproval={onResolveWorkflowApproval}
           />
         )}

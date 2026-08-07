@@ -579,7 +579,10 @@ const blocks: Record<string, BlockConfig> = {
         helper: '选择时区，输出的日期时间将按此时区格式化。',
       },
     ],
+    // 当前时间由节点自身按配置生成，不接收运行时用户输入。
+    inputs: [],
     inputs: [{ id: 'input', title: '输入' }],
+    runtimeInputs: [],
     outputs: [{ id: 'datetime', title: '日期时间' }],
   },
   knowledge: {

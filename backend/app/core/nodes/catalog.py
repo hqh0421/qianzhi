@@ -85,7 +85,8 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "category": "logic",
         "nodeCategory": "blocks",
         "priority": "P0",
-        "inputs": [_port("input", "输入")],
+        # 当前时间由节点自身按配置生成，不接收运行时用户输入。
+        "inputs": [],
         "outputs": [],
         "subBlocks": [_field("outputs", "输出变量", "end-outputs", default_value=[], required=True)],
     },

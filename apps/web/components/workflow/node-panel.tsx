@@ -5,6 +5,7 @@
  * 参考 Sim/Dify 的 schema-driven 思路：节点只声明 subBlocks，面板按字段类型渲染表单。
  */
 
+import { Bug, Play } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import type { SubBlockConfig } from '@/blocks/types'
@@ -26,10 +27,14 @@ export function NodePanel({
   lastRun = null,
   lastStep = null,
   onResolveWorkflowApproval,
+  onRunSelectedNode,
+  isRunningNode = false,
 }: {
   lastRun?: WorkflowRun | null
   lastStep?: WorkflowRun['steps'][number] | null
   onResolveWorkflowApproval?: (decision: 'approve' | 'reject') => Promise<void>
+  onRunSelectedNode?: (mode: 'run' | 'debug') => void
+  isRunningNode?: boolean
 }) {
   const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
   const [approvalSubmitting, setApprovalSubmitting] = useState(false)
@@ -194,6 +199,15 @@ export function NodePanel({
           />
           启用
         </label>
+      </div>
+
+      <div className="nodePanelRunActions">
+        <button className="nodeActionButton" disabled={isRunningNode} onClick={() => onRunSelectedNode?.('debug')} type="button">
+          <Bug size={14} /> 调试当前节点
+        </button>
+        <button className="nodeActionButton primary" disabled={isRunningNode} onClick={() => onRunSelectedNode?.('run')} type="button">
+          <Play size={14} /> 执行当前节点
+        </button>
       </div>
 
       <div className="nodePanelTabs">
