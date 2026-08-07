@@ -19,6 +19,7 @@ class WorkflowNodeSchema(BaseSchema):
     enabled: bool = True
     outputs: dict = Field(default_factory=dict)
     data: dict = Field(default_factory=dict)
+    data_bindings: list[dict] = Field(default_factory=list, alias="dataBindings")
 
 
 class WorkflowEdgeSchema(BaseSchema):
@@ -47,6 +48,7 @@ class WorkflowRunRequest(BaseSchema):
     node_id: str | None = None
     idempotency_key: str | None = Field(default=None, max_length=128)
     workflow_snapshot: dict | None = Field(default=None, alias="workflowSnapshot")
+    pinned_step_outputs: dict[str, str] = Field(default_factory=dict, alias="pinnedStepOutputs")
 
 
 class WorkflowApprovalRequest(BaseSchema):
@@ -241,6 +243,15 @@ class WorkflowToolPreviewResponse(BaseSchema):
 class WorkflowNodePortSchema(BaseSchema):
     id: str
     title: str
+    value_type: str = Field(default="any", alias="valueType")
+
+
+class WorkflowNodeFlowSchema(BaseSchema):
+    accepts_incoming: bool = Field(default=True, alias="acceptsIncoming")
+    emits_outgoing: bool = Field(default=True, alias="emitsOutgoing")
+    target_handle: str = Field(default="input", alias="targetHandle")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class WorkflowNodeSubBlockSchema(BaseSchema):
@@ -263,6 +274,8 @@ class WorkflowNodeDefinitionSchema(BaseSchema):
     priority: str
     inputs: list[WorkflowNodePortSchema] = Field(default_factory=list)
     outputs: list[WorkflowNodePortSchema] = Field(default_factory=list)
+    runtime_inputs: list[WorkflowNodePortSchema] = Field(default_factory=list, alias="runtimeInputs")
+    flow: WorkflowNodeFlowSchema = Field(default_factory=WorkflowNodeFlowSchema)
     sub_blocks: list[WorkflowNodeSubBlockSchema] = Field(default_factory=list, alias="subBlocks")
     handler_available: bool = Field(default=False, alias="handlerAvailable")
 

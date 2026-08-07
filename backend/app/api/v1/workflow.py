@@ -887,6 +887,7 @@ async def run_workflow(
             session=session,
             target_node_id=body.node_id,
             workflow_snapshot=body.workflow_snapshot if body.node_id else None,
+            pinned_step_outputs=body.pinned_step_outputs if body.node_id else None,
             idempotency_key=body.idempotency_key,
             actor_user_id=context.user.id if context.user else None,
         )

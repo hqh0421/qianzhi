@@ -48,6 +48,7 @@ function toCanvasNode(node: WorkflowNode, streaming?: boolean): Node {
       color: block?.color ?? '#6366f1',
       icon: block?.icon ?? 'brain',
       subBlockValues: node.config,
+      dataBindings: node.dataBindings || [],
       enabled: node.enabled !== false,
       stepStatus: streaming ? 'running' : null,
     },

@@ -13,10 +13,13 @@ from app.core.nodes.registry import NodeRegistry
 
 
 def _clone_port(port: dict[str, Any]) -> dict[str, Any]:
-    return {
+    cloned = {
         "id": str(port.get("id") or ""),
         "title": str(port.get("title") or port.get("id") or ""),
     }
+    if port.get("valueType") is not None:
+        cloned["valueType"] = str(port.get("valueType") or "any")
+    return cloned
 
 
 def _clone_sub_block(field: dict[str, Any]) -> dict[str, Any]:
@@ -46,6 +49,8 @@ def build_node_schema(definition: dict[str, Any], *, handler_available: bool) ->
         "priority": str(definition.get("priority") or "P9"),
         "inputs": [_clone_port(item) for item in definition.get("inputs") or []],
         "outputs": [_clone_port(item) for item in definition.get("outputs") or []],
+        "runtimeInputs": [_clone_port(item) for item in definition.get("runtimeInputs") or []],
+        "flow": deepcopy(definition.get("flow") or {}),
         "subBlocks": [_clone_sub_block(item) for item in definition.get("subBlocks") or []],
         "handlerAvailable": handler_available,
     }

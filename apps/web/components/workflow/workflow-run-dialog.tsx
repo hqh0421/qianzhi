@@ -30,6 +30,7 @@ export function WorkflowRunDialog({
   title,
   workflowName,
   variables,
+  pinnedOutputs = [],
   onClose,
   onRun,
 }: {
@@ -37,10 +38,12 @@ export function WorkflowRunDialog({
   title: string
   workflowName: string
   variables: WorkflowStarterVariable[]
+  pinnedOutputs?: Array<{ id: string, label: string }>
   onClose: () => void
-  onRun: (values: Record<string, string>) => Promise<void>
+  onRun: (values: Record<string, string>, pinnedOutputs: Record<string, string>) => Promise<void>
 }) {
   const [values, setValues] = useState<Record<string, string>>({})
+  const [pinnedValues, setPinnedValues] = useState<Record<string, string>>({})
   const [files, setFiles] = useState<Record<string, UploadedRunFile>>({})
   const [uploadingId, setUploadingId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -49,6 +52,7 @@ export function WorkflowRunDialog({
   useEffect(() => {
     if (!open) return
     setValues({})
+    setPinnedValues({})
     setFiles({})
     setUploadingId(null)
     setSubmitting(false)
@@ -123,7 +127,7 @@ export function WorkflowRunDialog({
     setSubmitting(true)
     setError('')
     try {
-      await onRun(values)
+      await onRun(values, pinnedValues)
       onClose()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '启动运行失败，请重试。')
@@ -288,6 +292,27 @@ export function WorkflowRunDialog({
               当前工作流没有定义运行输入，点击下方按钮即可开始。
             </div>
           )}
+
+          {pinnedOutputs.length ? (
+            <div className="workflowRunFields workflowRunPinnedFields">
+              <div className="workflowRunDialogIntro">
+                <strong>Pin Data（模拟上游输出）</strong>
+                <span>仅用于本次单节点测试。填写 JSON 或普通文本，不会保存到画布。</span>
+              </div>
+              {pinnedOutputs.map((pin) => (
+                <div className="workflowRunField" key={pin.id}>
+                  <label htmlFor={`workflow-pin-${pin.id}`}><span>{pin.label}</span><small>可选</small></label>
+                  <textarea
+                    id={`workflow-pin-${pin.id}`}
+                    onChange={(event) => setPinnedValues((current) => ({ ...current, [pin.id]: event.target.value }))}
+                    placeholder='例如 {"output":"示例值"}'
+                    rows={3}
+                    value={pinnedValues[pin.id] || ''}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           {error ? <div className="workflowRunDialogError">{error}</div> : null}
         </div>

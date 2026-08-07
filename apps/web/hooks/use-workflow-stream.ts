@@ -107,6 +107,7 @@ interface ExecuteStreamOptions {
   input: string
   nodeId?: string
   workflowSnapshot?: Record<string, unknown>
+  pinnedStepOutputs?: Record<string, string>
   callbacks?: WorkflowStreamCallbacks
 }
 
@@ -164,7 +165,7 @@ export function useWorkflowStream() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const execute = useCallback(async (options: ExecuteStreamOptions) => {
-    const { workflowId, input, nodeId, workflowSnapshot, callbacks = {} } = options
+    const { workflowId, input, nodeId, workflowSnapshot, pinnedStepOutputs, callbacks = {} } = options
 
     // 取消之前的流
     abortControllerRef.current?.abort()
@@ -205,6 +206,7 @@ export function useWorkflowStream() {
       const body: Record<string, unknown> = { workflowId, input }
       if (nodeId) body.nodeId = nodeId
       if (nodeId && workflowSnapshot) body.workflowSnapshot = workflowSnapshot
+      if (nodeId && pinnedStepOutputs && Object.keys(pinnedStepOutputs).length) body.pinnedStepOutputs = pinnedStepOutputs
 
       const response = await fetch(directStreamApiUrl('/workflows/run/stream'), {
         method: 'POST',

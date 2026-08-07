@@ -38,7 +38,7 @@ import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
 import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, fetchConversationMessages, resolveWorkflowRunApproval } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
-import { getBlock } from '@/blocks/registry'
+import { getBlock, hydrateBlockSchemas } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
 import { useGenerateStream } from '@/hooks/use-generate-stream'
 import { type AgentResourceRef, type AgentSurface } from '@/hooks/use-agent-chat'
@@ -441,6 +441,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
   const [isApplyingWorkflowPreview, setIsApplyingWorkflowPreview] = useState(false)
   const [runDialogMode, setRunDialogMode] = useState<'workflow' | 'node-run' | 'node-debug' | null>(null)
+  const [, setNodeSchemaVersion] = useState(0)
   const [pendingWorkflowPublication, setPendingWorkflowPublication] = useState<PendingWorkflowPublication | null>(null)
   const [isPublishingWorkflow, setIsPublishingWorkflow] = useState(false)
   const [isManagingWorkflowPublication, setIsManagingWorkflowPublication] = useState(false)
@@ -461,6 +462,16 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     () => getNodeRunVariables(selectedBlockConfig),
     [selectedBlockConfig],
   )
+  const selectedNodePinnedOutputs = useMemo(() => {
+    if (!selectedNodeId) return []
+    const selected = canvasNodes.find((node) => node.id === selectedNodeId)
+    const bindings = (selected?.data as { dataBindings?: Array<{ sourceNodeId?: string }> } | undefined)?.dataBindings || []
+    return [...new Set(bindings.map((binding) => binding.sourceNodeId).filter(Boolean) as string[])].map((nodeId) => {
+      const source = canvasNodes.find((node) => node.id === nodeId)
+      const sourceName = String((source?.data as { name?: string } | undefined)?.name || nodeId)
+      return { id: nodeId, label: `${sourceName} 的输出` }
+    })
+  }, [canvasNodes, selectedNodeId])
 
   // ── Undo/Redo ──
   const undoStack = useUndoRedoStore((s) => s.undoStack)
@@ -521,6 +532,21 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const clipboardRef = useRef<Array<{ blockType: string; name: string; subBlockValues: Record<string, unknown> }>>([])
 
   useEffect(() => { void loadWorkflows() }, [])
+
+  // Keep the canvas projection aligned with the backend schema that is also
+  // supplied to the workflow Copilot. UI-only presentation stays client-side.
+  useEffect(() => {
+    void apiGet<{ nodes?: Parameters<typeof hydrateBlockSchemas>[0] }>('/workflows/node-schemas')
+      .then(({ nodes }) => {
+        if (nodes) {
+          hydrateBlockSchemas(nodes)
+          setNodeSchemaVersion((version) => version + 1)
+        }
+      })
+      .catch(() => {
+        // The static registry remains a safe offline fallback during startup.
+      })
+  }, [])
 
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
@@ -1429,7 +1455,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   }
 
   // ── Wrapper: 从一次性运行窗口启动 SSE，不把输入回写到节点配置 ──
-  async function submitRunDialog(values: Record<string, string>) {
+  async function submitRunDialog(values: Record<string, string>, pinnedOutputs: Record<string, string> = {}) {
     if (!workflow || !runDialogMode) return
     const nodeRunVariables = selectedNodeRunVariables
     const nodeAcceptsInput = nodeRunVariables.length > 0
@@ -1454,11 +1480,46 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
     if (!selectedNodeId) throw new Error('请选择要执行的节点。')
     setRightTab('config')
+    // 单节点测试必须使用当前画布快照，而不是最近一次保存到数据库的定义。
+    // 这让刚新增或刚修改的节点也能被正确测试，同时不会触发整图保存门禁。
+    const workflowSnapshot: WorkflowDefinition = {
+      ...workflow,
+      nodes: canvasNodes.map((node) => {
+        const data = node.data as {
+          blockType?: string
+          name?: string
+          subBlockValues?: Record<string, unknown>
+          dataBindings?: WorkflowDefinition['nodes'][number]['dataBindings']
+          enabled?: boolean
+        }
+        const blockType = data.blockType || 'llm'
+        const block = getBlock(blockType)
+        return {
+          id: node.id,
+          type: blockType as WorkflowDefinition['nodes'][number]['type'],
+          title: data.name || block?.name || blockType,
+          description: block?.description || '',
+          config: data.subBlockValues || {},
+          dataBindings: data.dataBindings || [],
+          enabled: data.enabled !== false,
+          position: node.position,
+        } as WorkflowDefinition['nodes'][number]
+      }),
+      edges: canvasEdges.map((edge) => ({
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle,
+        targetHandle: edge.targetHandle,
+      })),
+      updatedAt: new Date().toISOString(),
+    }
     void executeStream({
       workflowId: workflow.id,
       input: nodeAcceptsInput ? serializedInput : '',
       nodeId: selectedNodeId,
-      workflowSnapshot: workflow as unknown as Record<string, unknown>,
+      workflowSnapshot: workflowSnapshot as unknown as Record<string, unknown>,
+      pinnedStepOutputs: Object.fromEntries(Object.entries(pinnedOutputs).filter(([, value]) => value.trim())),
     })
   }
 
@@ -1533,6 +1594,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           blockType?: string
           name?: string
           subBlockValues?: Record<string, unknown>
+          dataBindings?: WorkflowDefinition['nodes'][number]['dataBindings']
           enabled?: boolean
         }
         const blockType = data.blockType || 'llm'
@@ -1543,6 +1605,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           title: data.name || block?.name || blockType,
           description: block?.description || '',
           config: data.subBlockValues || {},
+          dataBindings: data.dataBindings || [],
           enabled: data.enabled !== false,
           position: node.position,
         } as WorkflowDefinition['nodes'][number]
@@ -2167,6 +2230,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
             : '测试运行'}
         workflowName={workflow?.name || '当前工作流'}
         variables={runDialogMode === 'workflow' ? runStarterVariables : selectedNodeRunVariables}
+        pinnedOutputs={runDialogMode === 'workflow' ? [] : selectedNodePinnedOutputs}
         onClose={() => setRunDialogMode(null)}
         onRun={submitRunDialog}
       />

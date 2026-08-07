@@ -110,7 +110,36 @@ def _node_retry_count(node: dict) -> int:
         value = int(raw_retry_count)
     except (TypeError, ValueError):
         return 0
-    return min(MAX_NODE_RETRY_COUNT, max(0, value))
+    retries = min(MAX_NODE_RETRY_COUNT, max(0, value))
+    if retries and not _node_allows_retry(node):
+        logger.warning(
+            "Retries suppressed for potentially non-idempotent node: node=%s type=%s",
+            node.get("id") or "-",
+            node.get("type") or "-",
+        )
+        return 0
+    return retries
+
+
+def _node_allows_retry(node: dict) -> bool:
+    """Keep retries safe by default for operations that may create side effects.
+
+    HTTP reads are retryable. HTTP write methods and generic tool calls require
+    an explicit ``retryNonIdempotent`` opt-in because the remote side may have
+    completed the request before a timeout or transport error was observed.
+    """
+    node_type = str(node.get("type") or "").strip()
+    if node_type not in {"api", "tool"}:
+        return True
+
+    config = node.get("config") or {}
+    if bool(config.get("retryNonIdempotent")):
+        return True
+    if node_type == "tool":
+        return False
+
+    method = str(config.get("method") or "GET").upper()
+    return method in {"GET", "HEAD", "OPTIONS", "TRACE"}
 
 
 def _node_retry_delay_ms(node: dict) -> int:
@@ -953,6 +982,7 @@ async def run_workflow(
     resume_checkpoint: dict | None = None,
     approved_approval_id: str | None = None,
     invocation_source: str = "platform",
+    pinned_step_outputs: dict[str, str] | None = None,
 ) -> dict:
     if not idempotency_key:
         return await _run_workflow_uncached(
@@ -968,6 +998,7 @@ async def run_workflow(
             resume_checkpoint,
             approved_approval_id,
             invocation_source,
+            pinned_step_outputs,
         )
 
     cache_key = _run_idempotency_cache_key(
@@ -998,6 +1029,7 @@ async def run_workflow(
             resume_checkpoint,
             approved_approval_id,
             invocation_source,
+            pinned_step_outputs,
         )
         result["idempotencyKey"] = idempotency_key
         result["idempotentReplay"] = False
@@ -1114,6 +1146,7 @@ async def _run_workflow_uncached(
     resume_checkpoint: dict | None = None,
     approved_approval_id: str | None = None,
     invocation_source: str = "platform",
+    pinned_step_outputs: dict[str, str] | None = None,
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
     await _acquire_workflow_run_slot(workflow_id)
@@ -1131,6 +1164,7 @@ async def _run_workflow_uncached(
             resume_checkpoint,
             approved_approval_id,
             invocation_source,
+            pinned_step_outputs,
         )
     finally:
         await _release_workflow_run_slot(workflow_id)
@@ -1149,6 +1183,7 @@ async def _run_workflow_with_slot(
     resume_checkpoint: dict | None = None,
     approved_approval_id: str | None = None,
     invocation_source: str = "platform",
+    pinned_step_outputs: dict[str, str] | None = None,
 ) -> dict:
     checkpoint = resume_checkpoint or {}
     workflow = copy.deepcopy(checkpoint.get("workflow") or workflow_snapshot) if (checkpoint or workflow_snapshot) else (
@@ -1166,6 +1201,12 @@ async def _run_workflow_with_slot(
     started_at = float(checkpoint.get("startedAt") or time.time())
     steps = list(checkpoint.get("steps") or [])
     step_outputs: dict[str, str] = dict(checkpoint.get("stepOutputs") or {})
+    if target_node_id and pinned_step_outputs:
+        step_outputs.update({
+            str(node_id): str(output)
+            for node_id, output in pinned_step_outputs.items()
+            if str(node_id).strip()
+        })
     variables = dict(checkpoint.get("variables") or build_initial_variables(input_text))
     if input_variables:
         variables.update(input_variables)

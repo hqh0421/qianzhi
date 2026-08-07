@@ -17,6 +17,7 @@ from app.core.nodes.handlers._knowledge import KnowledgeNodeHandler
 from app.core.nodes.handlers._list import ListNodeHandler
 from app.core.nodes.handlers._llm import LlmNodeHandler
 from app.core.nodes.handlers._loop import IterationNodeHandler, LoopNodeHandler
+from app.core.nodes.handlers._parallel import MergeNodeHandler, ParallelNodeHandler
 from app.core.nodes.handlers._router import RouterNodeHandler
 from app.core.nodes.handlers._search import SearchNodeHandler
 from app.core.nodes.handlers._start import (
@@ -41,6 +42,7 @@ __all__ = [
     "LlmNodeHandler", "CodeNodeHandler", "TemplateNodeHandler",
     "ApiNodeHandler", "ConditionNodeHandler",
     "LoopNodeHandler", "IterationNodeHandler",
+    "ParallelNodeHandler", "MergeNodeHandler",
     "VariableNodeHandler", "VarAggNodeHandler", "ParamExtractNodeHandler",
     "ClassifierNodeHandler", "DatetimeNodeHandler", "CalculatorNodeHandler",
     "KnowledgeNodeHandler", "RouterNodeHandler", "WaitNodeHandler",

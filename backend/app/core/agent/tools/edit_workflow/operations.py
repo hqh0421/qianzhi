@@ -12,7 +12,7 @@ from .builders import (
     _normalize_start_variables_config,
 )
 from .helpers import _find_node, _log_skipped
-from .validation import validate_inputs_for_block
+from .validation import validate_data_bindings, validate_inputs_for_block
 
 logger = get_logger("agent.tools.edit_workflow.operations")
 
@@ -101,6 +101,11 @@ def _handle_edit(
         # condition 节点编辑后自动对齐 case_id 与 _targetBranches
         if node.get("type") == "condition":
             _normalize_condition_config(node.get("config") or {})
+
+    if "dataBindings" in params:
+        data_bindings, binding_errors = validate_data_bindings(params.get("dataBindings"), op.block_id)
+        validation_errors.extend(binding_errors)
+        node["dataBindings"] = data_bindings
 
     # connections：替换该节点所有出边，延迟到 pass 2（对齐 Sim）
     connections = params.get("connections")

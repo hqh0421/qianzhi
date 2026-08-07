@@ -30,7 +30,10 @@ class GraphPlanner:
 
     _STATIC_REQUIRED_SOURCE_HANDLE_RULES: dict[str, set[str]] = {
         "loop": {"item", "done"},
-        "iteration": {"item", "done"},
+        # Iteration is a container whose outer graph only continues after the
+        # body has aggregated its ordered output array. It is not the legacy
+        # loop fan-out node.
+        "iteration": {"output"},
     }
     _NO_INCOMING_TYPES = {"start", "webhook"}
     _NO_OUTGOING_TYPES = {"end"}
@@ -49,6 +52,8 @@ class GraphPlanner:
         self._validate_edges(nodes, edges)
         self._validate_ports_and_entry(nodes, edges, target_node_id)
         self._validate_connectivity(nodes, edges, target_node_id)
+        self._validate_data_bindings(nodes, edges, target_node_id)
+        self._validate_iteration_subgraphs(nodes, target_node_id)
 
         required_node_ids = self._collect_required_node_ids(nodes, edges, target_node_id)
         plan_nodes = [node for node in nodes if node["id"] in required_node_ids]
@@ -232,6 +237,221 @@ class GraphPlanner:
             raise WorkflowValidationError(
                 f"存在未接入主路径的结束节点：{titles}。请确保至少有一条执行路径能到达结束节点。"
             )
+
+    def _validate_data_bindings(
+        self,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]],
+        target_node_id: str | None,
+    ) -> None:
+        """Validate explicit data mappings for persisted/full workflow execution.
+
+        A mapping is data flow, not a control-flow handle.  It must nevertheless
+        originate from an ancestor that has run before the target node.  Single
+        node runs deliberately skip this check: they are isolated node tests and
+        may inject values without a complete upstream graph.
+        """
+        if target_node_id:
+            return
+
+        node_map = {str(node["id"]): node for node in nodes}
+        incoming_edges = self._group_edges_by_target(edges)
+        ancestor_cache: dict[str, set[str]] = {}
+
+        def ancestors(node_id: str) -> set[str]:
+            cached = ancestor_cache.get(node_id)
+            if cached is not None:
+                return cached
+            result: set[str] = set()
+            for edge in incoming_edges.get(node_id, []):
+                source_id = str(edge.get("source") or "")
+                if source_id and source_id not in result:
+                    result.add(source_id)
+                    result.update(ancestors(source_id))
+            ancestor_cache[node_id] = result
+            return result
+
+        for node in nodes:
+            node_id = str(node["id"])
+            bindings = node.get("dataBindings")
+            if bindings is None:
+                continue
+            if not isinstance(bindings, list):
+                raise WorkflowValidationError(f"节点 {node.get('title', node_id)} 的 dataBindings 必须是数组。")
+
+            available_ancestors = ancestors(node_id)
+            for index, binding in enumerate(bindings):
+                prefix = f"节点 {node.get('title', node_id)} 的 dataBindings[{index}]"
+                if not isinstance(binding, dict):
+                    raise WorkflowValidationError(f"{prefix} 必须是对象。")
+                source_id = str(binding.get("sourceNodeId") or "").strip()
+                source_output = str(binding.get("sourceOutput") or "output").strip()
+                target_field = str(binding.get("targetField") or "").strip()
+                if not source_id or not target_field:
+                    raise WorkflowValidationError(f"{prefix} 必须包含 sourceNodeId 和 targetField。")
+                if source_id not in node_map:
+                    raise WorkflowValidationError(f"{prefix} 引用了不存在的来源节点 {source_id}。")
+                if source_id not in available_ancestors:
+                    raise WorkflowValidationError(f"{prefix} 的来源节点必须位于当前节点的上游执行路径。")
+                if node_map[source_id].get("enabled", True) is False:
+                    raise WorkflowValidationError(f"{prefix} 引用了已禁用的来源节点。")
+
+                # "output" is the cross-node default envelope. Named fields must
+                # be explicitly advertised by the source node's canonical schema.
+                if source_output not in {"", "output"}:
+                    source_type = str(node_map[source_id].get("type") or "")
+                    definition = self.registry.definition(source_type) or {}
+                    outputs_by_id = {
+                        str(port.get("id") or ""): port
+                        for port in (definition.get("outputs") or [])
+                        if isinstance(port, dict)
+                    }
+                    if source_output not in outputs_by_id:
+                        raise WorkflowValidationError(
+                            f"{prefix} 引用了来源节点未声明的输出字段 {source_output}。"
+                        )
+
+                    source_value_type = str(outputs_by_id[source_output].get("valueType") or "any")
+                else:
+                    source_value_type = "any"
+
+                target_value_type = str(
+                    binding.get("targetType") or self._infer_binding_target_type(node, target_field)
+                ).strip().lower() or "any"
+                if not self._are_binding_types_compatible(source_value_type, target_value_type):
+                    raise WorkflowValidationError(
+                        f"{prefix} 的来源类型 {source_value_type} 与目标字段类型 {target_value_type} 不兼容。"
+                    )
+
+    def _validate_iteration_subgraphs(
+        self,
+        nodes: list[dict[str, Any]],
+        target_node_id: str | None,
+    ) -> None:
+        """Validate the Dify-style iteration container contract.
+
+        Iteration bodies are separate from the outer DAG. The executor can run
+        a body once per item without introducing a cycle into the main canvas.
+        Legacy nodes without an ``iteration`` config remain readable until the
+        execution migration is complete. Isolated node tests skip this check.
+        """
+        if target_node_id:
+            return
+
+        for node in nodes:
+            if node.get("type") != "iteration":
+                continue
+            config = node.get("config") or {}
+            iteration = config.get("iteration")
+            if iteration is None:
+                continue
+            prefix = f"iteration node {node.get('title', node.get('id'))}"
+            if not isinstance(iteration, dict):
+                raise WorkflowValidationError(f"{prefix}: iteration must be an object")
+
+            input_selector = iteration.get("inputSelector")
+            if not isinstance(input_selector, str) or not input_selector.strip():
+                raise WorkflowValidationError(f"{prefix}: inputSelector is required")
+            output_selector = iteration.get("outputSelector")
+            if not isinstance(output_selector, dict):
+                raise WorkflowValidationError(f"{prefix}: outputSelector is required")
+
+            body = iteration.get("body")
+            if not isinstance(body, dict):
+                raise WorkflowValidationError(f"{prefix}: body graph is required")
+            body_nodes = body.get("nodes")
+            body_edges = body.get("edges", [])
+            if not isinstance(body_nodes, list) or not body_nodes:
+                raise WorkflowValidationError(f"{prefix}: body.nodes must be a non-empty array")
+            if not isinstance(body_edges, list):
+                raise WorkflowValidationError(f"{prefix}: body.edges must be an array")
+
+            body_ids: set[str] = set()
+            for body_node in body_nodes:
+                if not isinstance(body_node, dict):
+                    raise WorkflowValidationError(f"{prefix}: body.nodes must contain objects")
+                body_id = str(body_node.get("id") or "").strip()
+                body_type = str(body_node.get("type") or "").strip()
+                if not body_id or not body_type:
+                    raise WorkflowValidationError(f"{prefix}: body nodes require id and type")
+                if body_id in body_ids:
+                    raise WorkflowValidationError(f"{prefix}: duplicate body node id {body_id}")
+                if body_type in {"start", "webhook", "end", "iteration", "loop"}:
+                    raise WorkflowValidationError(f"{prefix}: nested control node {body_id} is not supported")
+                if not self.registry.has(body_type):
+                    raise WorkflowValidationError(f"{prefix}: body node {body_id} has no handler")
+                body_ids.add(body_id)
+
+            in_degree = {body_id: 0 for body_id in body_ids}
+            children = {body_id: [] for body_id in body_ids}
+            for edge in body_edges:
+                if not isinstance(edge, dict):
+                    raise WorkflowValidationError(f"{prefix}: body.edges must contain objects")
+                source = str(edge.get("source") or "").strip()
+                target = str(edge.get("target") or "").strip()
+                if source not in body_ids or target not in body_ids:
+                    raise WorkflowValidationError(f"{prefix}: body edge references a missing node")
+                if source == target:
+                    raise WorkflowValidationError(f"{prefix}: body graph cannot self-connect")
+                in_degree[target] += 1
+                children[source].append(target)
+
+            entry_node_id = str(body.get("entryNodeId") or "").strip()
+            root_ids = {body_id for body_id, degree in in_degree.items() if degree == 0}
+            if not entry_node_id or entry_node_id not in root_ids:
+                raise WorkflowValidationError(f"{prefix}: entryNodeId must point to a body entry node")
+
+            output_node_id = str(output_selector.get("nodeId") or "").strip()
+            output_field = str(output_selector.get("output") or "output").strip()
+            if output_node_id not in body_ids or not output_field:
+                raise WorkflowValidationError(f"{prefix}: outputSelector must point to a body node output")
+
+            queue = list(root_ids)
+            visited: list[str] = []
+            remaining_degree = dict(in_degree)
+            while queue:
+                current = queue.pop(0)
+                visited.append(current)
+                for child in children[current]:
+                    remaining_degree[child] -= 1
+                    if remaining_degree[child] == 0:
+                        queue.append(child)
+            if len(visited) != len(body_ids):
+                raise WorkflowValidationError(f"{prefix}: body graph contains a cycle")
+
+            parallelism = iteration.get("parallelism", 1)
+            if not isinstance(parallelism, int) or isinstance(parallelism, bool) or parallelism < 1:
+                raise WorkflowValidationError(f"{prefix}: parallelism must be an integer >= 1")
+            error_strategy = str(iteration.get("errorStrategy") or "fail_fast")
+            if error_strategy not in {"fail_fast", "continue_on_error"}:
+                raise WorkflowValidationError(f"{prefix}: invalid errorStrategy")
+
+    def _infer_binding_target_type(self, node: dict[str, Any], target_field: str) -> str:
+        """Infer direct config-field types; nested paths stay deliberately open."""
+        if "." in target_field:
+            return "any"
+        definition = self.registry.definition(str(node.get("type") or "")) or {}
+        field_types = {
+            str(field.get("id") or ""): str(field.get("type") or "")
+            for field in (definition.get("subBlocks") or [])
+            if isinstance(field, dict)
+        }
+        return {
+            "input": "string",
+            "textarea": "string",
+            "select": "string",
+            "dropdown": "string",
+            "variable": "string",
+            "number": "number",
+            "switch": "boolean",
+            "json": "object",
+            "variables": "array",
+            "list": "array",
+        }.get(field_types.get(target_field), "any")
+
+    @staticmethod
+    def _are_binding_types_compatible(source_type: str, target_type: str) -> bool:
+        return source_type in {"", "any"} or target_type in {"", "any"} or source_type == target_type
 
     def _topological_sort(self, nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
         node_map = {node["id"]: node for node in nodes}

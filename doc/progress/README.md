@@ -53,6 +53,7 @@
 | [知识图谱与图向量专项台账](KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md) | [知识图谱与 Graph RAG](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | 图谱/图向量数据模型、融合策略、存储演进和专项验收 |
 | [用户管理](USER_MANAGEMENT_PROGRESS.md) | [用户管理参考](../tech/USER_MANAGEMENT_REFERENCE.md) | 认证、工作区、成员、角色与能力 |
 | [工作流护栏](WORKFLOW_GUARDRAILS_PROGRESS.md) | [执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md) | 保存、预览、并发、事务、权限与恢复 |
+| [工作流生产化](WORKFLOW_PRODUCTION_PROGRESS.md) | [执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](../tech/NODE_ELEMENTS.md) | 节点 schema、单节点执行、数据映射、运行治理与生产验证 |
 | [Copilot 场景可靠性](COPILOT_SCENARIO_RELIABILITY_TEST.md) | Agent/工作流方案 | 场景回归、验证模板和失败复盘 |
 | [Agent 附件 QA](AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent、文件、RAG 方案 | 附件问答质量、日志基线和优化验收 |
 | [动态页面抓取](DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | [动态页面抓取方案](../tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 当前能力、DPC 工作项、真实站点验证和剩余治理项 |

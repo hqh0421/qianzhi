@@ -143,6 +143,49 @@ def validate_inputs_for_block(
     return valid_inputs, errors
 
 
+def validate_data_bindings(value: Any, block_id: str) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+    """Normalize the data-flow contract accepted by the Copilot edit protocol.
+
+    Graph-level source existence, reachability and output-schema checks remain
+    the responsibility of GraphPlanner after all batch operations are applied.
+    """
+    if not isinstance(value, list):
+        return [], [_field_error(block_id, "", "dataBindings", value, "dataBindings must be an array")]
+
+    valid_bindings: list[dict[str, str]] = []
+    errors: list[dict[str, Any]] = []
+    for index, item in enumerate(value):
+        field = f"dataBindings[{index}]"
+        if not isinstance(item, dict):
+            errors.append(_field_error(block_id, "", field, item, "Data binding must be an object"))
+            continue
+        source_node_id = str(item.get("sourceNodeId") or "").strip()
+        source_output = str(item.get("sourceOutput") or "output").strip()
+        target_field = str(item.get("targetField") or "").strip()
+        if not source_node_id or not target_field:
+            errors.append(_field_error(
+                block_id,
+                "",
+                field,
+                item,
+                "Data binding requires sourceNodeId and targetField",
+            ))
+            continue
+        binding = {
+            "sourceNodeId": source_node_id,
+            "sourceOutput": source_output or "output",
+            "targetField": target_field,
+        }
+        target_type = str(item.get("targetType") or "").strip().lower()
+        if target_type:
+            if target_type not in {"string", "number", "boolean", "object", "array", "file", "any"}:
+                errors.append(_field_error(block_id, "", f"{field}.targetType", target_type, "Unsupported targetType"))
+                continue
+            binding["targetType"] = target_type
+        valid_bindings.append(binding)
+    return valid_bindings, errors
+
+
 def _condition_branch_ids_from_config(config: dict[str, Any]) -> list[str]:
     if_else_config = config.get("ifElseConfig")
     if not isinstance(if_else_config, dict):

@@ -8,8 +8,11 @@ from typing import Any, Dict
 NodeDefinition = Dict[str, Any]
 
 
-def _port(port_id: str, title: str) -> Dict[str, str]:
-    return {"id": port_id, "title": title}
+def _port(port_id: str, title: str, value_type: str | None = None) -> Dict[str, str]:
+    port: Dict[str, str] = {"id": port_id, "title": title}
+    if value_type:
+        port["valueType"] = value_type
+    return port
 
 
 def _field(
@@ -353,7 +356,8 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "nodeCategory": "blocks",
         "priority": "P1",
         "inputs": [_port("input", "输入")],
-        "outputs": [_port("output", "输出")],
+        "runtimeInputs": [],
+        "outputs": [_port("datetime", "日期时间")],
         "subBlocks": [
             _field(
                 "format",
@@ -665,10 +669,83 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     },
 }
 
+# Fan-out and merge are explicit control-flow boundaries. They are added here
+# rather than inferred from ordinary multi-edge nodes so Copilot and the canvas
+# receive the same executable contract.
+NODE_CATALOG.setdefault("parallel", {
+    "type": "parallel", "name": "并行分支", "description": "并行启动多个下游分支。",
+    "category": "logic", "nodeCategory": "blocks", "priority": "P1",
+    "inputs": [_port("input", "输入")], "outputs": [_port("output", "输出")], "subBlocks": [],
+})
+NODE_CATALOG.setdefault("merge", {
+    "type": "merge", "name": "汇合", "description": "收集多个分支的输出后继续执行。",
+    "category": "logic", "nodeCategory": "blocks", "priority": "P1",
+    "inputs": [_port("input", "输入")], "outputs": [_port("output", "输出"), _port("items", "结果", "object")], "subBlocks": [],
+})
+
+
+def _normalize_node_definition(definition: NodeDefinition) -> NodeDefinition:
+    """Attach platform-wide graph and node-test semantics to a catalog entry.
+
+    The catalog is the canonical contract shared by the workflow agent, API and
+    editor.  Flow ports must never be inferred from a node's data inputs.
+    """
+    normalized = deepcopy(definition)
+    node_type = str(normalized.get("type") or "")
+    normalized.setdefault(
+        "flow",
+        {
+            "acceptsIncoming": node_type not in {"start", "webhook"},
+            "emitsOutgoing": node_type != "end",
+            "targetHandle": "input",
+        },
+    )
+    # A node may opt in to interactive single-node test parameters.  This is
+    # deliberately separate from data inputs and control-flow handles.
+    normalized.setdefault("runtimeInputs", deepcopy(normalized.get("inputs") or []))
+    if node_type == "iteration":
+        # The outer iteration node exposes a single continuation port. Its
+        # body graph is configured independently and produces an ordered item
+        # array after all item executions have completed.
+        outputs = normalized.setdefault("outputs", [])
+        if not any(isinstance(port, dict) and port.get("id") == "items" for port in outputs):
+            outputs.append(_port("items", "Items", "array"))
+        fields = normalized.setdefault("subBlocks", [])
+        if not any(isinstance(field, dict) and field.get("id") == "iteration" for field in fields):
+            fields.append({
+                "id": "iteration",
+                "title": "Iteration container",
+                "type": "iteration-config",
+                "helper": "inputSelector, body, outputSelector, parallelism and errorStrategy",
+            })
+    for port_group in ("inputs", "outputs", "runtimeInputs"):
+        ports = normalized.get(port_group)
+        if not isinstance(ports, list):
+            continue
+        for port in ports:
+            if not isinstance(port, dict):
+                continue
+            port.setdefault("valueType", _infer_port_value_type(str(port.get("id") or "")))
+    return normalized
+
+
+def _infer_port_value_type(port_id: str) -> str:
+    """Supply a safe default contract while node schemas migrate to typed ports."""
+    normalized = port_id.strip().lower()
+    if normalized in {"status", "count", "tokens", "inputtokens", "outputtokens"}:
+        return "number"
+    if normalized in {"headers", "scores", "metadata", "json"}:
+        return "object"
+    if normalized in {"documents", "results", "items", "files"}:
+        return "array"
+    if normalized in {"datetime", "selectedpath", "text", "content", "output", "input", "query"}:
+        return "string" if normalized != "output" else "any"
+    return "any"
+
 def get_node_definition(node_type: str) -> Dict[str, Any] | None:
     definition = NODE_CATALOG.get(node_type)
-    return deepcopy(definition) if definition else None
+    return _normalize_node_definition(definition) if definition else None
 
 
 def list_node_definitions() -> list[Dict[str, Any]]:
-    return [deepcopy(definition) for definition in NODE_CATALOG.values()]
+    return [_normalize_node_definition(definition) for definition in NODE_CATALOG.values()]

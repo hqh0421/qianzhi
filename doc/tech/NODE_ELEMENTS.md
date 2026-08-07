@@ -19,6 +19,43 @@
 - `backend/app/core/nodes/catalog.py`
 - `backend/app/core/agent/tools/edit_workflow/`
 
+## 画布控制流端口与运行时输入（强制规范）
+
+工作流节点有两类彼此独立的接口，新增或修改节点时不得混用：
+
+| 接口 | 用途 | 定义位置 | 是否影响画布连线 |
+| --- | --- | --- | --- |
+| 控制流端口 | 决定节点的前后执行顺序与边连接 | 公共画布节点渲染器 | 是 |
+| `runtimeInputs` | 决定“执行当前节点 / 调试当前节点”弹窗向用户收集哪些参数 | 前端 BlockConfig | 否 |
+| 开始节点 `variables` | 决定完整工作流运行、发布为工具时的入口参数 | 开始节点配置 | 否 |
+
+### 控制流端口规则
+
+- 普通节点（包括没有用户输入的日期时间、等待、通知等节点）固定拥有一个控制流入端口 `input` 和至少一个控制流出端口。
+- `start` 与 `webhook` 是入口节点：不渲染控制流入端口。
+- `end` 是终点节点：不渲染控制流出端口。
+- 条件、循环等节点可以拥有多个带语义的**出**端口；其入端口仍是独立且固定的控制流端口。
+- 不得再通过 `BlockConfig.inputs` 的数量决定是否渲染左侧连接点。
+
+### 单节点测试规则
+
+- 完整流程运行只收集开始节点 `variables`。
+- 单节点执行或调试只收集当前节点 `runtimeInputs`；未声明时为兼容已有节点，暂回退读取 `inputs`。
+- `runtimeInputs: []` 表示该节点可直接执行，不显示必填输入；这不会移除其控制流连接点。
+- 新节点应显式声明 `runtimeInputs`，避免依赖兼容回退。
+
+规范来源是 `backend/app/core/nodes/catalog.py`：它同时供节点 schema API 和工作流智能体读取。`apps/web/blocks/registry.ts` 是客户端展示投影，只保留图标、配色和专用字段控件，并在启动时以 `/workflows/node-schemas` 返回的规范 schema 覆盖端口、输出与 `runtimeInputs`。`apps/web/components/workflow/workflow-block.tsx` 统一渲染控制流端口；`apps/web/app/page.tsx` 根据 `runtimeInputs` 生成单节点执行弹窗。
+
+节点间的值传递统一使用 `dataBindings`：`sourceNodeId` 指向上游节点，`sourceOutput` 指向 schema 中声明的输出字段（或通用 `output`），`targetField` 是当前节点配置路径。保存与完整运行会校验来源节点存在、已启用且位于上游路径；单节点调试不套用该图级校验。
+
+单节点调试可携带临时 `pinnedStepOutputs`，以来源节点 ID 为键提供其模拟输出。节点面板只会为当前节点 `dataBindings` 中引用的来源展示该输入；该数据仅用于本次目标节点执行，进入与正常上游输出相同的映射解析链路，不会保存至工作流，也不会传给完整流程运行。需要具名 `sourceOutput` 时，模拟值应填写包含对应字段的 JSON。
+
+`iteration` 使用专用的容器配置，而不是通用 JSON 键值表：可配置列表输入、最大迭代数、并发数和失败策略，并可初始化一个处理 `{{iteration.item}}` 的模板子图。该基础表单用于生成可执行的容器契约；完整的子图嵌套画布编辑仍在后续阶段。
+
+`edit_workflow` 的 `add` 和 `edit` 操作均可传入顶层 `dataBindings`。编辑引擎先校验映射结构并规范化默认 `sourceOutput: "output"`，再在整批操作完成后由 `GraphPlanner` 校验来源节点、上游可达性和具名输出字段；因此工作流智能体可以生产与 UI 完全等价的数据流定义。
+
+端口 schema 统一携带 `valueType`（`string`、`number`、`boolean`、`object`、`array`、`file`、`any`）。当前目录以渐进推断方式为已知输出和直接配置字段提供类型；当映射两端类型都明确且不兼容时，保存与完整运行会阻断。未知、动态或嵌套字段保持 `any`，后续再逐步扩展为完整的结构化类型系统。
+
 ## 一、文档目标
 
 本节以"工具能力如何进入工作流"为中心，回答四件事：

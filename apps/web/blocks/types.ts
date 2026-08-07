@@ -29,6 +29,7 @@ export interface SubBlockConfig {
     | 'skill-selector'
     | 'response-format'
     | 'input-format'
+    | 'iteration-config'
   placeholder?: string
   value?: unknown
   options?: { label: string; value: string }[]
@@ -39,6 +40,18 @@ export interface SubBlockConfig {
 }
 
 export type NodeCategory = 'blocks' | 'tools'
+
+export interface BlockFlowConfig {
+  acceptsIncoming: boolean
+  emitsOutgoing: boolean
+  targetHandle: string
+}
+
+export interface BlockPortConfig {
+  id: string
+  title: string
+  valueType?: 'string' | 'number' | 'boolean' | 'object' | 'array' | 'file' | 'any'
+}
 
 export interface BlockConfig {
   type: string
@@ -52,9 +65,11 @@ export interface BlockConfig {
   priority: 'P0' | 'P1' | 'P2'
   subBlocks: SubBlockConfig[]
   /** 单节点测试时需要用户提供的运行时参数；省略时沿用 inputs。 */
-  runtimeInputs?: { id: string; title: string }[]
-  inputs: { id: string; title: string }[]
-  outputs: { id: string; title: string }[]
+  runtimeInputs?: BlockPortConfig[]
+  /** 控制流能力来自规范节点 schema，独立于 inputs/runtimeInputs。 */
+  flow?: BlockFlowConfig
+  inputs: BlockPortConfig[]
+  outputs: BlockPortConfig[]
   tools?: { access: string[] }
   /** 触发器配置（对齐 Sim triggers 字段） */
   triggers?: {

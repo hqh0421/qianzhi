@@ -5,6 +5,11 @@
 
 import type { BlockConfig, NodeCategory } from './types'
 
+type NodeSchemaProjection = Pick<
+  BlockConfig,
+  'type' | 'name' | 'description' | 'inputs' | 'outputs' | 'runtimeInputs' | 'flow' | 'subBlocks'
+>
+
 const blocks: Record<string, BlockConfig> = {
   start: {
     type: 'start',
@@ -822,6 +827,43 @@ function notifyBlock(
 
 export function getBlock(type: string): BlockConfig | undefined {
   return blocks[type]
+}
+
+Object.assign(blocks, {
+  parallel: {
+    type: 'parallel', name: '并行分支', description: '将流程拆分为多个下游分支执行。',
+    icon: 'parallel', color: '#6366F1', category: 'logic', nodeCategory: 'blocks', priority: 'P1',
+    subBlocks: [], inputs: [{ id: 'input', title: '输入' }], outputs: [{ id: 'output', title: '输出' }],
+  },
+  merge: {
+    type: 'merge', name: '汇合', description: '收集多个分支输出后继续执行。',
+    icon: 'merge', color: '#0EA5E9', category: 'logic', nodeCategory: 'blocks', priority: 'P1',
+    subBlocks: [], inputs: [{ id: 'input', title: '输入' }], outputs: [{ id: 'output', title: '输出' }, { id: 'items', title: '结果', valueType: 'object' }],
+  },
+} satisfies Record<string, BlockConfig>)
+
+/**
+ * Applies the backend canonical node schema while retaining UI-only metadata
+ * (icon, color and specialised editor components) from this client registry.
+ */
+export function hydrateBlockSchemas(schemas: NodeSchemaProjection[]): void {
+  for (const schema of schemas) {
+    const block = blocks[schema.type]
+    if (!block) continue
+    blocks[schema.type] = {
+      ...block,
+      name: schema.name,
+      description: schema.description,
+      inputs: schema.inputs,
+      outputs: schema.outputs,
+      runtimeInputs: schema.runtimeInputs,
+      flow: schema.flow,
+      // Existing client editors retain their specialised field definitions.
+      // Iteration is schema-led because its container contract is shared with
+      // the executor and Copilot.
+      subBlocks: schema.type === 'iteration' ? schema.subBlocks : block.subBlocks,
+    }
+  }
 }
 
 export function getAllBlocks(): BlockConfig[] {

@@ -49,6 +49,11 @@ export type WorkflowNode = {
   enabled?: boolean
   outputs?: Record<string, unknown>
   data?: Record<string, unknown>
+  dataBindings?: Array<{
+    sourceNodeId: string
+    sourceOutput?: string
+    targetField: string
+  }>
 }
 
 export type WorkflowStarterVariable = {

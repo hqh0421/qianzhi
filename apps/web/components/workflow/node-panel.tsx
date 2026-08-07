@@ -5,9 +5,8 @@
  * 参考 Sim/Dify 的 schema-driven 思路：节点只声明 subBlocks，面板按字段类型渲染表单。
  */
 
-import { Bug, Play } from 'lucide-react'
+import { Bug, Play, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
 import ModelCatalogSelect, { type ModelCatalogSelectOption } from '@/components/ui/model-catalog-select'
@@ -15,7 +14,7 @@ import { apiGet } from '@/lib/api'
 import type { ModelCatalog } from '@/lib/model-catalog'
 import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
-import { ConditionBuilderEditor, EndOutputsEditor, KeyValueEditor, VariablesEditor } from './editors'
+import { ConditionBuilderEditor, EndOutputsEditor, IterationConfigEditor, KeyValueEditor, VariablesEditor } from './editors'
 import { operatorNeedsValue, stringValue, toEndOutputs, toIfElseConfig, toObject, toVariables } from './editors'
 import { getNodeOutputPorts } from './dynamic-outputs'
 import { NodeNextStep } from './node-next-step'
@@ -36,7 +35,7 @@ export function NodePanel({
   onRunSelectedNode?: (mode: 'run' | 'debug') => void
   isRunningNode?: boolean
 }) {
-  const { nodes, selectedNodeId, updateNodeData } = useWorkflowStore()
+  const { nodes, edges, selectedNodeId, updateNodeData } = useWorkflowStore()
   const [approvalSubmitting, setApprovalSubmitting] = useState(false)
   const [panelTab, setPanelTab] = useState<'settings' | 'last-run'>('settings')
   const [llmModelOptions, setLlmModelOptions] = useState<ModelCatalogSelectOption[]>([])
@@ -127,6 +126,7 @@ export function NodePanel({
     blockType?: string
     name?: string
     subBlockValues?: Record<string, unknown>
+    dataBindings?: DataBinding[]
     color?: string
   }
   const blockType = nodeData.blockType || ''
@@ -135,6 +135,9 @@ export function NodePanel({
   const color = nodeData.color || '#6366f1'
   const config = blockType ? getBlock(blockType) : null
   const outputPorts = config ? getNodeOutputPorts(blockType, subBlockValues) : []
+  const dataBindings = nodeData.dataBindings || []
+  const upstreamNodeIds = node ? getUpstreamNodeIds(node.id, edges) : new Set<string>()
+  const bindingSourceNodes = nodes.filter((item) => upstreamNodeIds.has(item.id))
 
   const prevSubBlockValuesRef = useRef(subBlockValues)
   const prevSubBlockValuesJsonRef = useRef(JSON.stringify(subBlockValues))
@@ -176,6 +179,28 @@ export function NodePanel({
 
   const handleRename = (value: string) => {
     updateNodeData(node.id, { name: value })
+  }
+
+  const updateDataBindings = (nextBindings: DataBinding[]) => {
+    updateNodeData(node.id, { dataBindings: nextBindings })
+  }
+
+  const updateDataBinding = (index: number, patch: Partial<DataBinding>) => {
+    updateDataBindings(dataBindings.map((binding, bindingIndex) => (
+      bindingIndex === index ? { ...binding, ...patch } : binding
+    )))
+  }
+
+  const addDataBinding = () => {
+    const sourceNode = bindingSourceNodes[0]
+    updateDataBindings([
+      ...dataBindings,
+      {
+        sourceNodeId: sourceNode?.id || '',
+        sourceOutput: 'output',
+        targetField: '',
+      },
+    ])
   }
 
   return (
@@ -268,6 +293,66 @@ export function NodePanel({
           </div>
 
           <div className="nodePanelSection">
+            <div className="nodeDataBindingHeading">
+              <div>
+                <h3>数据输入映射</h3>
+                <small>将上游节点的输出写入当前节点配置；不会改变画布连线或执行顺序。</small>
+              </div>
+              <button className="nodeDataBindingAdd" disabled={!bindingSourceNodes.length} onClick={addDataBinding} type="button">
+                <Plus size={14} /> 添加映射
+              </button>
+            </div>
+            {dataBindings.length ? (
+              <div className="nodeDataBindingList">
+                {dataBindings.map((binding, index) => {
+                  const sourceNode = bindingSourceNodes.find((item) => item.id === binding.sourceNodeId)
+                  const sourceData = (sourceNode?.data ?? {}) as { blockType?: string, subBlockValues?: Record<string, unknown> }
+                  const sourceConfig = sourceData.blockType ? getBlock(sourceData.blockType) : null
+                  const sourceOutputs = sourceConfig
+                    ? getNodeOutputPorts(sourceData.blockType || '', sourceData.subBlockValues || {})
+                    : []
+                  return (
+                    <div className="nodeDataBindingRow" key={`${binding.sourceNodeId}-${binding.targetField}-${index}`}>
+                      <select
+                        aria-label="来源节点"
+                        onChange={(event) => updateDataBinding(index, { sourceNodeId: event.target.value, sourceOutput: 'output' })}
+                        value={binding.sourceNodeId}
+                      >
+                        <option value="">选择来源节点</option>
+                        {bindingSourceNodes.map((item) => (
+                          <option key={item.id} value={item.id}>{String((item.data as { name?: string }).name || item.id)}</option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="来源输出"
+                        disabled={!binding.sourceNodeId}
+                        onChange={(event) => updateDataBinding(index, { sourceOutput: event.target.value })}
+                        value={binding.sourceOutput || 'output'}
+                      >
+                        <option value="output">默认输出</option>
+                        {sourceOutputs.filter((output) => output.id !== 'output').map((output) => (
+                          <option key={output.id} value={output.id}>{output.title}</option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label="目标配置字段"
+                        onChange={(event) => updateDataBinding(index, { targetField: event.target.value })}
+                        placeholder="目标字段，如 body.customer.email"
+                        value={binding.targetField}
+                      />
+                      <button aria-label="删除映射" className="nodeDataBindingDelete" onClick={() => updateDataBindings(dataBindings.filter((_, bindingIndex) => bindingIndex !== index))} type="button">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="nodeDataBindingEmpty">当前节点暂无显式数据映射。需要引用上游结果时再添加即可。</div>
+            )}
+          </div>
+
+          <div className="nodePanelSection">
             <h3>下一步</h3>
             <div className="nodeNextStepSection">
               {outputPorts.length ? (
@@ -326,6 +411,19 @@ export function NodePanel({
                 <span>输出</span>
                 <pre>{formatJson(lastStep.output || (lastStep.outputs as any)?.output || lastStep.outputs)}</pre>
               </div>
+              {getIterationTraces(lastStep.outputs).length ? (
+                <div className="nodeLastRunBlock">
+                  <span>迭代明细</span>
+                  <details>
+                    <summary>{`查看 ${getIterationTraces(lastStep.outputs).length} 个元素的子步骤`}</summary>
+                    {getIterationTraces(lastStep.outputs).map((trace, index) => (
+                      <pre key={`${String(trace.index ?? index)}-${trace.status ?? 'unknown'}`}>
+                        {formatJson(trace)}
+                      </pre>
+                    ))}
+                  </details>
+                </div>
+              ) : null}
               <div className="nodeLastRunMeta">
                 <InfoRow label="开始时间" value={lastStep.startedAt || lastRun?.createdAt || 'N/A'} />
                 <InfoRow label="模型" value={lastRun?.model || 'N/A'} />
@@ -379,6 +477,14 @@ function getOutputNumber(outputs: unknown, key: string) {
     return Number.isFinite(parsed) ? parsed : undefined
   }
   return undefined
+}
+
+function getIterationTraces(outputs: unknown): Array<Record<string, unknown>> {
+  if (!outputs || typeof outputs !== 'object') return []
+  const traces = (outputs as Record<string, unknown>).traces
+  return Array.isArray(traces)
+    ? traces.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    : []
 }
 
 /** 校验单个字段，返回错误消息或 undefined */
@@ -465,6 +571,27 @@ function ConfigField({
  * 参考 Sim 的 tool-input 组件：内置工具来自 block 注册表中 category === 'tools' 的 blocks。
  * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
  */
+type DataBinding = {
+  sourceNodeId: string
+  sourceOutput?: string
+  targetField: string
+}
+
+function getUpstreamNodeIds(targetNodeId: string, edges: Array<{ source: string, target: string }>) {
+  const upstreamIds = new Set<string>()
+  const pending = [targetNodeId]
+  while (pending.length) {
+    const targetId = pending.pop()
+    if (!targetId) continue
+    for (const edge of edges) {
+      if (edge.target !== targetId || upstreamIds.has(edge.source)) continue
+      upstreamIds.add(edge.source)
+      pending.push(edge.source)
+    }
+  }
+  return upstreamIds
+}
+
 interface ToolParamDef { id: string; label: string; type: 'input' | 'textarea' | 'dropdown' | 'switch'; placeholder?: string; options?: { label: string; value: string }[]; defaultValue?: unknown }
 type ToolInputSchema = {
   properties?: Record<string, {
@@ -1089,6 +1216,10 @@ function renderField(
 
   if (subBlock.type === 'json') {
     return <KeyValueEditor value={toObject(value)} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'iteration-config') {
+    return <IterationConfigEditor value={value} onChange={onChange} />
   }
 
   if (subBlock.type === 'response-format') {

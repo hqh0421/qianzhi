@@ -56,8 +56,9 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const updateNodeData = useWorkflowStore((state) => state.updateNodeData)
   const config = getBlock(blockType)
   const outputs = getNodeOutputPorts(blockType, subBlockValues)
-  const acceptsIncomingFlow = blockType !== 'start' && blockType !== 'webhook'
-  const emitsOutgoingFlow = blockType !== 'end'
+  const acceptsIncomingFlow = config?.flow?.acceptsIncoming ?? (blockType !== 'start' && blockType !== 'webhook')
+  const emitsOutgoingFlow = config?.flow?.emitsOutgoing ?? blockType !== 'end'
+  const targetHandle = config?.flow?.targetHandle || 'input'
 
   useEffect(() => {
     if (!menuOpen) return
@@ -117,7 +118,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
       {acceptsIncomingFlow ? (
         <Handle
           className="workflowNodeHandle target"
-          id="input"
+          id={targetHandle}
           position={Position.Left}
           style={{ top: '50%' }}
           type="target"

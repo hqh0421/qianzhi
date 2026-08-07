@@ -83,6 +83,12 @@ def build_node_inputs(
         port_inputs[port_id] = existing
 
     resolved_config = render_template_value(config, user_input, step_outputs, variables, upstream_output)
+    binding_values, binding_errors = resolve_data_bindings(
+        node.get("dataBindings"),
+        step_outputs,
+    )
+    for target_field, value in binding_values.items():
+        _assign_config_value(resolved_config, target_field, value)
     primary_input = upstream_output if upstream_node_ids else ""
     display_inputs = build_display_inputs(resolved_config, upstream_output, port_inputs)
     inputs: dict[str, Any] = {
@@ -99,9 +105,61 @@ def build_node_inputs(
         "ports": port_inputs,
         "variables": dict(variables),
         "displayInputs": display_inputs,
+        "dataBindings": binding_values,
+        "bindingErrors": binding_errors,
     }
     inputs.update(port_inputs)
     return inputs
+
+
+def resolve_data_bindings(
+    bindings: object,
+    step_outputs: dict[str, str],
+) -> tuple[dict[str, Any], list[str]]:
+    """Resolve explicit data bindings without consulting control-flow handles."""
+    resolved: dict[str, Any] = {}
+    errors: list[str] = []
+    if not isinstance(bindings, list):
+        return resolved, errors
+    for index, binding in enumerate(bindings):
+        if not isinstance(binding, dict):
+            errors.append(f"dataBindings[{index}] 必须是对象")
+            continue
+        target = str(binding.get("targetField") or "").strip()
+        source_node_id = str(binding.get("sourceNodeId") or "").strip()
+        source_output = str(binding.get("sourceOutput") or "output").strip()
+        if not target or not source_node_id:
+            errors.append(f"dataBindings[{index}] 缺少 targetField 或 sourceNodeId")
+            continue
+        raw = step_outputs.get(source_node_id)
+        if raw is None:
+            errors.append(f"dataBindings[{index}] 上游节点 {source_node_id} 尚无输出")
+            continue
+        value = parse_execution_output(raw)
+        if source_output not in {"", "output"}:
+            if isinstance(value, dict) and source_output in value:
+                value = value[source_output]
+            else:
+                errors.append(f"dataBindings[{index}] 找不到输出字段 {source_output}")
+                continue
+        resolved[target] = value
+    return resolved, errors
+
+
+def _assign_config_value(config: Any, target_field: str, value: Any) -> None:
+    if not isinstance(config, dict):
+        return
+    path = [part for part in target_field.removeprefix("config.").split(".") if part]
+    if not path:
+        return
+    current = config
+    for part in path[:-1]:
+        child = current.get(part)
+        if not isinstance(child, dict):
+            child = {}
+            current[part] = child
+        current = child
+    current[path[-1]] = value
 
 
 def coerce_bool(value: Any, default: bool) -> bool:

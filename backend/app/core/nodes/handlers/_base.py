@@ -19,11 +19,11 @@ class BaseNodeHandler:
     node_type = ""
 
     def config(self, context: NodeExecutionContext) -> dict:
-        return context.node.get("config", {}) or {}
+        resolved = context.inputs.get("resolvedConfig")
+        return resolved if isinstance(resolved, dict) else context.node.get("config", {}) or {}
 
     def resolved_config(self, context: NodeExecutionContext) -> dict:
-        resolved = context.inputs.get("resolvedConfig")
-        return resolved if isinstance(resolved, dict) else self.config(context)
+        return self.config(context)
 
     def upstream(self, context: NodeExecutionContext) -> str:
         upstream = context.inputs.get("upstreamOutput")

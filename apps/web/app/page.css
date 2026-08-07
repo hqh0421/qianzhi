@@ -4029,6 +4029,102 @@ textarea {
   margin: 0;
 }
 
+.nodeDataBindingHeading {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.nodeDataBindingHeading small {
+  color: #94a3b8;
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+
+.nodeDataBindingAdd,
+.nodeDataBindingDelete {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dbe4f0;
+  border-radius: 7px;
+  color: #4f46e5;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 700;
+  gap: 5px;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.nodeDataBindingAdd:hover:not(:disabled) {
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+}
+
+.nodeDataBindingAdd:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.nodeDataBindingList {
+  display: grid;
+  gap: 8px;
+}
+
+.nodeDataBindingRow {
+  align-items: center;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) minmax(88px, .75fr) minmax(0, 1.25fr) 30px;
+}
+
+.nodeDataBindingRow input,
+.nodeDataBindingRow select {
+  background: #fff;
+  border: 1px solid #dbe4f0;
+  border-radius: 7px;
+  color: #334155;
+  font-size: 12px;
+  height: 32px;
+  min-width: 0;
+  outline: none;
+  padding: 0 8px;
+}
+
+.nodeDataBindingRow input:focus,
+.nodeDataBindingRow select:focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 2px rgb(99 102 241 / 12%);
+}
+
+.nodeDataBindingDelete {
+  color: #94a3b8;
+  padding: 0;
+  width: 30px;
+}
+
+.nodeDataBindingDelete:hover {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  color: #e11d48;
+}
+
+.nodeDataBindingEmpty {
+  background: #f8fafc;
+  border: 1px dashed #dbe4f0;
+  border-radius: 8px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 10px;
+}
+
 .nodeNextStepSection {
   display: grid;
   gap: 10px;
@@ -9922,4 +10018,90 @@ textarea {
   .workflowRunDialogFooter button {
     flex: 1;
   }
+}
+
+.iterationConfigEditor {
+  display: grid;
+  gap: 10px;
+}
+
+.iterationBodyCard {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #f8fbff;
+}
+
+.iterationBodyCard strong {
+  color: #1e3a8a;
+  font-size: 13px;
+}
+
+.iterationBodyCard small {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.iterationBodyCard label {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.iterationBodyCard textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+
+.iterationSubgraphEditor {
+  display: grid;
+  gap: 8px;
+}
+
+.iterationSubgraphToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.iterationSubgraphToolbar > span {
+  margin-right: auto;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.iterationSubgraphToolbar button {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.iterationSubgraphToolbar button:hover {
+  border-color: #6172f3;
+  color: #4f46e5;
+}
+
+.iterationSubgraphCanvas {
+  height: 220px;
+  overflow: hidden;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.iterationSubgraphCanvas .react-flow__node-default {
+  min-width: 130px;
+  border-color: #a5b4fc;
+  border-radius: 8px;
+  color: #312e81;
+  font-size: 11px;
 }

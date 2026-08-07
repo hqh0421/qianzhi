@@ -15,7 +15,7 @@ from .helpers import (
     _normalize_start_variables_config,
     _validate_node_type,
 )
-from .validation import validate_inputs_for_block, validate_source_handle_for_block, validate_target_handle
+from .validation import validate_data_bindings, validate_inputs_for_block, validate_source_handle_for_block, validate_target_handle
 
 logger = get_logger("agent.tools.edit_workflow.builders")
 
@@ -139,6 +139,11 @@ def _create_block_from_params(
     if node_type == "condition":
         _normalize_condition_config(config)
 
+    data_bindings: list[dict[str, str]] = []
+    if "dataBindings" in params:
+        data_bindings, binding_errors = validate_data_bindings(params.get("dataBindings"), block_id)
+        validation_errors.extend(binding_errors)
+
     node: dict[str, Any] = {
         "id": block_id,
         "type": node_type,
@@ -151,6 +156,8 @@ def _create_block_from_params(
         "outputs": {},
         "data": {"category": definition.get("category", "")},
     }
+    if "dataBindings" in params:
+        node["dataBindings"] = data_bindings
 
     return node
 

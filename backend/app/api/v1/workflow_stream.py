@@ -395,6 +395,7 @@ async def _stream_workflow_events(
                 session=session,
                 target_node_id=request.node_id,
                 workflow_snapshot=request.workflow_snapshot if request.node_id else None,
+                pinned_step_outputs=request.pinned_step_outputs if request.node_id else None,
                 actor_user_id=actor_user_id,
             )
             await session.commit()

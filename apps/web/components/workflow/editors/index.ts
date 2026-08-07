@@ -1,6 +1,8 @@
 export { ConditionBuilderEditor } from './condition-builder-editor'
 export { EndOutputsEditor } from './end-outputs-editor'
 export { KeyValueEditor } from './key-value-editor'
+export { IterationConfigEditor } from './iteration-config-editor'
+export { IterationSubgraphEditor } from './iteration-subgraph-editor'
 export type {
   ConditionComparisonOperator,
   ConditionLogicalOperator,
