@@ -271,6 +271,41 @@ def validate_router_handle(source_handle: str, block_id: str, config: dict[str, 
     }
 
 
+def _classifier_branch_ids_from_config(config: dict[str, Any]) -> list[str]:
+    """读取分类器声明的分类分支 id（id 优先，name 回退），与 GraphPlanner 保持一致。"""
+    categories = config.get("categories")
+    if isinstance(categories, str):
+        try:
+            categories = json.loads(categories)
+        except ValueError:
+            return []
+    if categories is None:
+        categories = config.get("classes") or []
+    result: list[str] = []
+    if isinstance(categories, list):
+        for raw in categories:
+            if isinstance(raw, dict):
+                handle = str(raw.get("id") or raw.get("name") or raw.get("label") or "").strip()
+                if handle:
+                    result.append(handle)
+    return result
+
+
+def validate_classifier_handle(source_handle: str, block_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    branch_ids = _classifier_branch_ids_from_config(config)
+    if not branch_ids:
+        if source_handle == "source":
+            return {"valid": True}
+        return {"valid": False, "error": f'Invalid classifier handle "{source_handle}" - no categories defined'}
+    if source_handle in branch_ids:
+        return {"valid": True, "normalizedHandle": source_handle}
+    return {
+        "valid": False,
+        "error": f'Invalid classifier handle "{source_handle}". Valid handles: {", ".join(branch_ids)}',
+    }
+
+
+
 def validate_source_handle_for_block(
     source_handle: str,
     source_block_type: str,
@@ -290,7 +325,14 @@ def validate_source_handle_for_block(
         return {"valid": False, "error": f'Invalid source handle "{source_handle}" for parallel block'}
     if source_block_type == "condition":
         return validate_condition_handle(source_handle, str(source_block.get("id") or ""), config)
+    if source_block_type == "classifier":
+        # 已声明 categories 时按分类 id 校验；未声明时退化为通用数据输出校验。
+        if _classifier_branch_ids_from_config(config):
+            return validate_classifier_handle(source_handle, str(source_block.get("id") or ""), config)
     if source_block_type == "router":
+        # 已声明 routes 时按 router-{route_id} 校验；未声明时接受 source 或 router- 前缀（直通）。
+        if _router_branch_ids_from_config(config):
+            return validate_router_handle(source_handle, str(source_block.get("id") or ""), config)
         if source_handle == "source" or source_handle.startswith("router-"):
             return {"valid": True}
         return {"valid": False, "error": f'Invalid source handle "{source_handle}" for router block'}

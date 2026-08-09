@@ -496,8 +496,71 @@ class GraphPlanner:
     def _get_allowed_source_handles(self, node: dict[str, Any]) -> set[str] | None:
         node_type = str(node.get("type") or "")
         if node_type == "condition":
-            return self._get_condition_source_handles(node)
-        return self._STATIC_REQUIRED_SOURCE_HANDLE_RULES.get(node_type)
+            handles = self._get_condition_source_handles(node)
+        elif node_type == "classifier":
+            handles = self._get_classifier_source_handles(node)
+        elif node_type == "router":
+            handles = self._get_router_source_handles(node)
+        else:
+            handles = self._STATIC_REQUIRED_SOURCE_HANDLE_RULES.get(node_type)
+        if handles is not None:
+            # ``error`` is a universal failure-branch handle: any node that
+            # declares strict branch handles may also declare an error edge.
+            handles = handles | {"error"}
+        return handles
+
+    def _get_classifier_source_handles(self, node: dict[str, Any]) -> set[str] | None:
+        """分类器按已声明的 categories 生成动态分支端口。
+
+        返回分类 id 集合（无 id 时回退到 name）；未声明任何分类时返回 None，
+        退化为非严格节点以兼容存量直通连法。与 ClassifierNodeHandler 使用的
+        ``selected_handles``（id 优先、name 回退）保持一致。
+        """
+        import json
+
+        config = node.get("config") or {}
+        categories = config.get("categories")
+        if isinstance(categories, str) and categories.strip():
+            try:
+                categories = json.loads(categories)
+            except ValueError:
+                categories = []
+        if categories is None:
+            categories = config.get("classes") or []
+        handles: set[str] = set()
+        if isinstance(categories, list):
+            for raw in categories:
+                if isinstance(raw, dict):
+                    handle = str(
+                        raw.get("id") or raw.get("name") or raw.get("label") or ""
+                    ).strip()
+                    if handle:
+                        handles.add(handle)
+        return handles or None
+
+    def _get_router_source_handles(self, node: dict[str, Any]) -> set[str] | None:
+        """路由器按已声明的 routes 生成动态分支端口，端口 id 为 ``router-{route_id}``。
+
+        未声明 routes 时返回 None，退化为非严格直通节点。与 Copilot 编辑校验
+        ``validate_router_handle`` 的归一化句柄一致。
+        """
+        import json
+
+        config = node.get("config") or {}
+        routes = config.get("routes")
+        if isinstance(routes, str) and routes.strip():
+            try:
+                routes = json.loads(routes)
+            except ValueError:
+                routes = []
+        handles: set[str] = set()
+        if isinstance(routes, list):
+            for raw in routes:
+                if isinstance(raw, dict):
+                    route_id = str(raw.get("id") or "").strip()
+                    if route_id:
+                        handles.add(f"router-{route_id}")
+        return handles or None
 
     def _get_condition_source_handles(self, node: dict[str, Any]) -> set[str]:
         config = node.get("config") or {}

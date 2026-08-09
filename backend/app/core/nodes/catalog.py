@@ -7,6 +7,19 @@ from typing import Any, Dict
 
 NodeDefinition = Dict[str, Any]
 
+# Nodes whose execution can fail at runtime. They may declare an ``error``
+# control-flow output handle so a failed run routes to a recovery branch
+# instead of silently stopping or cascading empty inputs downstream.
+FALLIBLE_NODE_TYPES: frozenset[str] = frozenset({
+    "llm", "agent", "api", "tool", "code", "knowledge", "search",
+    "table", "file", "file_parser", "classifier", "router",
+    "evaluator", "translate", "iteration",
+})
+
+# The ``error`` handle is a control-flow port, not a data output. It is valid
+# on every fallible node and is activated only when the node execution fails.
+ERROR_HANDLE = "error"
+
 
 def _port(port_id: str, title: str, value_type: str | None = None) -> Dict[str, str]:
     port: Dict[str, str] = {"id": port_id, "title": title}
@@ -183,7 +196,17 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "inputs": [_port("input", "输入")],
         "outputs": [_port("label", "分类"), _port("score", "置信度")],
         "subBlocks": [
-            _field("categories", "分类选项", "json", default_value=[]),
+            _field(
+                "categories",
+                "分类选项",
+                "json",
+                default_value=[],
+                placeholder='[{"id": "presale", "name": "售前咨询", "keywords": ["产品", "价格"]}]',
+                helper=(
+                    "声明分类分支，每项为 {id, name, keywords?, pattern?}。每个分类生成一个控制流出端口，"
+                    "端口 id 为分类 id（无 id 时用 name）；连线 sourceHandle 必须使用该 id。"
+                ),
+            ),
             _field("prompt", "分类提示词", "textarea", placeholder="请判断用户问题属于哪个分类"),
         ],
     },
@@ -536,6 +559,17 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "outputs": [_port("output", "输出"), _port("selectedPath", "选中路径")],
         "subBlocks": [
             _field("systemPrompt", "路由提示词", "textarea", placeholder="描述每个分支的用途，让模型自动选择", required=True),
+            _field(
+                "routes",
+                "路由分支",
+                "json",
+                default_value=[],
+                placeholder='[{"id": "branch_a", "name": "分支A", "description": "命中条件描述"}]',
+                helper=(
+                    "声明路由分支，每项为 {id, name, description}。每个分支生成一个控制流出端口，"
+                    "端口 id 为 router-{id}；连线 sourceHandle 必须使用该 id。留空时路由节点退化为直通节点。"
+                ),
+            ),
             _field("model", "模型", "model-select", placeholder="留空使用全局模型配置"),
             _field("temperature", "Temperature", "number", default_value=0.3),
         ],
@@ -700,6 +734,10 @@ def _normalize_node_definition(definition: NodeDefinition) -> NodeDefinition:
             "targetHandle": "input",
         },
     )
+    # Fallible nodes may declare an ``error`` control-flow output handle so
+    # failures can be routed to a recovery branch. Non-fallible nodes (pure
+    # logic / passthrough) never trigger error routing.
+    normalized["fallible"] = node_type in FALLIBLE_NODE_TYPES
     # A node may opt in to interactive single-node test parameters.  This is
     # deliberately separate from data inputs and control-flow handles.
     normalized.setdefault("runtimeInputs", deepcopy(normalized.get("inputs") or []))

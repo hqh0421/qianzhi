@@ -732,7 +732,7 @@ def _infer_current_step(steps: list[dict]) -> str | None:
 
 # ── 规则兜底生成 ──────────────────────────────────────────────
 
-_FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
+_FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] = [
     (
         ["小红书", "抖音", "内容", "文案", "种草"],
         "内容种草生成工作流",
@@ -742,6 +742,7 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
             {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"systemPrompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_generate.output}}"}]}},
         ],
+        None,
     ),
     (
         ["会议", "纪要", "记录"],
@@ -752,6 +753,7 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
             {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"systemPrompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_summary.output}}"}]}},
         ],
+        None,
     ),
     (
         ["简历", "优化", "求职"],
@@ -762,16 +764,26 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict]]] = [
             {"id": "llm_optimize", "type": "llm", "title": "优化输出", "config": {"systemPrompt": "根据分析结果优化简历，突出亮点。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_optimize.output}}"}]}},
         ],
+        None,
     ),
     (
         ["客户", "回复", "自动", "客服"],
         "客户自动回复工作流",
         [
             {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]}},
-            {"id": "classifier", "type": "classifier", "title": "意图分类", "config": {"classes": [{"name": "售前咨询", "description": "产品相关问题"}, {"name": "售后服务", "description": "投诉/退换"}, {"name": "其他", "description": "无法分类"}]}},
+            {"id": "classifier", "type": "classifier", "title": "意图分类", "config": {"categories": [{"id": "presale", "name": "售前咨询", "description": "产品相关问题", "keywords": ["产品", "价格", "购买"]}, {"id": "aftersale", "name": "售后服务", "description": "投诉/退换", "keywords": ["投诉", "退", "换", "售后"]}, {"id": "other", "name": "其他", "description": "无法分类"}]}},
             {"id": "llm_presale", "type": "llm", "title": "售前回复", "config": {"systemPrompt": "你是专业售前顾问，礼貌回答客户的产品问题。"}},
             {"id": "llm_aftersale", "type": "llm", "title": "售后回复", "config": {"systemPrompt": "你是专业售后客服，耐心处理客户问题。"}},
             {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_presale.output}}"}]}},
+        ],
+        # 显式分支边：分类器按意图路由到对应回复节点，其余直达终点。
+        [
+            {"id": "e_start_classifier", "source": "start", "target": "classifier"},
+            {"id": "e_classifier_presale", "source": "classifier", "target": "llm_presale", "sourceHandle": "presale"},
+            {"id": "e_classifier_aftersale", "source": "classifier", "target": "llm_aftersale", "sourceHandle": "aftersale"},
+            {"id": "e_classifier_other", "source": "classifier", "target": "end", "sourceHandle": "other"},
+            {"id": "e_presale_end", "source": "llm_presale", "target": "end"},
+            {"id": "e_aftersale_end", "source": "llm_aftersale", "target": "end"},
         ],
     ),
 ]
@@ -918,6 +930,20 @@ def create_blank_workflow(prompt: str) -> dict:
     }
 
 
+def _calculate_positions(nodes: list[dict]) -> list[dict]:
+    """为缺少 position 的节点补一个网格布局，保证画布打开时节点不重叠。"""
+    column_width = 480
+    row_height = 220
+    per_row = 3
+    for index, node in enumerate(nodes):
+        if node.get("position"):
+            continue
+        col = index % per_row
+        row = index // per_row
+        node["position"] = {"x": 60 + col * column_width, "y": 80 + row * row_height}
+    return nodes
+
+
 def create_fallback_workflow(prompt: str) -> dict:
     """规则兜底生成工作流（不依赖模型）。"""
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -926,10 +952,12 @@ def create_fallback_workflow(prompt: str) -> dict:
 
     name = "智能任务执行工作流"
     nodes = None
-    for keywords, pattern_name, pattern_nodes in _FALLBACK_PATTERNS:
+    pattern_edges: list[dict] | None = None
+    for keywords, pattern_name, pattern_nodes, pattern_edges_opt in _FALLBACK_PATTERNS:
         if any(kw in topic for kw in keywords):
             name = pattern_name
             nodes = [dict(n) for n in pattern_nodes]
+            pattern_edges = [dict(e) for e in pattern_edges_opt] if pattern_edges_opt else None
             break
 
     if nodes is None:
@@ -941,13 +969,16 @@ def create_fallback_workflow(prompt: str) -> dict:
 
     nodes = _calculate_positions(nodes)
 
-    edges = []
-    for i in range(len(nodes) - 1):
-        edges.append({
-            "id": f"e_{nodes[i]['id']}_{nodes[i+1]['id']}",
-            "source": nodes[i]["id"],
-            "target": nodes[i + 1]["id"],
-        })
+    if pattern_edges is not None:
+        edges = pattern_edges
+    else:
+        edges = []
+        for i in range(len(nodes) - 1):
+            edges.append({
+                "id": f"e_{nodes[i]['id']}_{nodes[i+1]['id']}",
+                "source": nodes[i]["id"],
+                "target": nodes[i + 1]["id"],
+            })
 
     workflow = {
         "id": wf_id,
@@ -1223,6 +1254,7 @@ async def _run_workflow_with_slot(
                             variables[vid] = dv
     total_tokens = int(checkpoint.get("totalTokens") or 0)
     active_edge_ids: set[str] = set(checkpoint.get("activeEdgeIds") or [])
+    error_branch_taken: list[str] = list(checkpoint.get("errorBranchTaken") or [])
     start_index = int(checkpoint.get("nextIndex") or 0)
     run_id = str(checkpoint.get("runId") or f"wfr_{int(time.time() * 1000)}")
     approval_granted = bool(approved_approval_id and checkpoint.get("approvalId") == approved_approval_id)
@@ -1342,6 +1374,7 @@ async def _run_workflow_with_slot(
                 step_outputs=step_outputs,
                 variables=variables,
                 active_edge_ids=active_edge_ids,
+                error_branch_taken=error_branch_taken,
                 total_tokens=total_tokens,
                 started_at=started_at,
                 next_index=i,
@@ -1432,7 +1465,19 @@ async def _run_workflow_with_slot(
         approval_granted = False
         result = node_result.to_step_output()
         output = result["output"]
-        _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
+        if result.get("status") == "failed":
+            # 失败节点只路由到显式声明的错误分支（sourceHandle == "error"），
+            # 成功出边一律不激活；没有 error 出边时该分支自然终止，
+            # 运行最终按“未处理失败”判为 failed。
+            has_error_branch = any(
+                edge.get("sourceHandle") == "error"
+                for edge in plan.outgoing_edges.get(node_id, [])
+            )
+            _activate_error_edges_only(node_id, plan.outgoing_edges, active_edge_ids)
+            if has_error_branch:
+                error_branch_taken.append(node_id)
+        else:
+            _activate_outgoing_edges(node_id, plan.outgoing_edges, active_edge_ids, result.get("selectedHandles"))
         step_tokens = _step_token_count(result)
         total_tokens += step_tokens
 
@@ -1497,7 +1542,10 @@ async def _run_workflow_with_slot(
         succeeded_steps = [step for step in steps if step["status"] == "succeeded"]
         final_output = succeeded_steps[-1]["output"] if succeeded_steps else ""
     duration_ms = int((time.time() - started_at) * 1000)
-    status = "failed" if any(step["status"] == "failed" for step in steps) else "succeeded"
+    failed_node_ids = {step["nodeId"] for step in steps if step.get("status") == "failed"}
+    # 失败被 error 分支接住的视为已处理；只有未处理失败才把整次运行判为 failed。
+    unhandled_failures = [node_id for node_id in failed_node_ids if node_id not in set(error_branch_taken)]
+    status = "failed" if unhandled_failures else "succeeded"
 
     result = {
         "id": run_id,
@@ -1518,6 +1566,8 @@ async def _run_workflow_with_slot(
         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "actorUserId": actor_user_id,
         "approvalStatus": "approved" if approved_approval_id else None,
+        "errorBranchTaken": error_branch_taken,
+        "unhandledFailures": unhandled_failures,
     }
     if session:
         repository = WorkflowRunRepository(session)
@@ -1587,6 +1637,7 @@ async def _pause_workflow_for_approval(
     step_outputs: dict[str, str],
     variables: dict,
     active_edge_ids: set[str],
+    error_branch_taken: list[str],
     total_tokens: int,
     started_at: float,
     next_index: int,
@@ -1608,6 +1659,7 @@ async def _pause_workflow_for_approval(
         "stepOutputs": step_outputs,
         "variables": variables,
         "activeEdgeIds": sorted(active_edge_ids),
+        "errorBranchTaken": error_branch_taken,
         "totalTokens": total_tokens,
         "startedAt": started_at,
         "nextIndex": next_index,
@@ -1785,6 +1837,17 @@ def _activate_outgoing_edges(
         if selected_handles is not None and handle and handle not in selected_handles:
             continue
         active_edge_ids.add(edge["id"])
+
+
+def _activate_error_edges_only(
+    node_id: str,
+    outgoing_edges: dict[str, list[dict]],
+    active_edge_ids: set[str],
+):
+    """失败节点只激活显式声明的错误分支，成功出边保持未激活。"""
+    for edge in outgoing_edges.get(node_id, []):
+        if edge.get("sourceHandle") == "error":
+            active_edge_ids.add(edge["id"])
 
 
 def _get_upstream_output(node_id: str, step_outputs: dict, edges: list[dict]) -> str:

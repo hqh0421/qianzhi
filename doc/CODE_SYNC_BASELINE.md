@@ -143,6 +143,7 @@ Skill Run 表和工作流预览专表。
 
 - 工作流定义、节点、连线、运行和步骤运行已持久化。
 - 执行前使用 Registry 和 guardrails 校验节点类型、拓扑、handle 与变量引用。
+- 可失败节点统一暴露 `error` 控制流端口：失败时只路由到显式 `error` 出边，被接住的失败不计入运行失败。分类器按 `categories`、路由器按 `routes` 生成动态分支端口，GraphPlanner 校验 sourceHandle 命中已声明分支；lint 诊断缺 error 出边与未连线分支（均非阻断）。
 - `edit_workflow` 是工作流 Copilot 的稳定写入协议；模型不直接绕过预览确认写库。
 - Checkpoint、预览快照恢复和前端确认链路已有基础实现。
 - 当前存在真实 handler、受限 handler 和显式 stub；节点出现在目录中不等于具备生产执行能力。

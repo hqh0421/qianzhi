@@ -37,6 +37,25 @@
 - 条件、循环等节点可以拥有多个带语义的**出**端口；其入端口仍是独立且固定的控制流端口。
 - 不得再通过 `BlockConfig.inputs` 的数量决定是否渲染左侧连接点。
 
+### 可失败节点与 error 控制流端口
+
+可失败节点（执行可能失败的节点）统一额外暴露一个 `error` 控制流出端口，用于在失败时把执行路由到错误恢复分支，而不是静默终止或把空值级联到下游。
+
+- 规范来源是 `backend/app/core/nodes/catalog.py` 的 `FALLIBLE_NODE_TYPES` 与 `ERROR_HANDLE`；`_normalize_node_definition` 为这些节点标记 `fallible: true`。`error` 是控制流端口，**不**写入节点的数据 `outputs`，也不参与 `dataBindings`。
+- 当前可失败节点：`llm`、`agent`、`api`、`tool`、`code`、`knowledge`、`search`、`table`、`file`、`file_parser`、`classifier`、`router`、`evaluator`、`translate`、`iteration`。纯逻辑/直通节点（`condition`、`template`、`variable`、`start`、`end` 等）不可失败，不暴露 `error` 端口。
+- 前端 `apps/web/components/workflow/dynamic-outputs.ts` 依据 `FALLIBLE_BLOCK_TYPES` 为可失败节点追加 `error` 端口；`workflow-edge.tsx` 把 `sourceHandle == "error"` 的连线渲染为红色虚线，与正常控制流边区分。
+- 执行语义与运行状态判定见 [执行引擎](WORKFLOW_EXECUTION_ENGINE.md)“错误分支与失败恢复执行语义”：失败节点只激活 `error` 出边；被接住的失败不计入运行失败。
+
+### 分类器/路由器动态分支端口
+
+分类器和路由器是动态分支节点：它们的控制流出端口不写在 catalog 的静态 `outputs` 里，而是按节点配置实时生成，与条件节点的 `ifElseConfig` 分支端口同构。
+
+- 分类器：`categories`（兼容历史 `classes`）每项 `{id, name, keywords?, pattern?}` 生成一个出端口，端口 id 为分类 `id`（无 id 时用 `name`）。`ClassifierNodeHandler` 命中分类后用同一 id 作为 `selected_handles`，激活对应分支。
+- 路由器：`routes` 每项 `{id, name, description?}` 生成一个出端口，端口 id 为 `router-{route_id}`（与 Copilot 编辑校验 `validate_router_handle` 归一化后的句柄一致）。`RouterNodeHandler` 在系统提示中列出可用分支 id 约束模型回复，并据此设置 `selected_handles`。
+- 端口来源单一：前端 `dynamic-outputs.ts` 的 `buildClassifierPorts` / `buildRouterPorts` 与后端 `GraphPlanner._get_classifier_source_handles` / `_get_router_source_handles` 读取同一份配置字段、使用同一套 id 规则。动态端口节点（含此前未注册的 `classifier`）不再依赖 registry 静态 `outputs` 即可渲染端口。
+- 严格性与兼容：声明分支后，出边 `sourceHandle` 必须命中已声明分支（或 `error`），否则保存/整流被拒；未声明任何分支时退化为直通节点，允许默认出边，兼容存量连法。
+- 可达性诊断：`lint_workflow` 的 `unconnectedBranches` 列出已声明但未连线的分支（非阻断），提示该分支运行时永远不会被选中。设计细节见 [执行引擎](WORKFLOW_EXECUTION_ENGINE.md)“动态分支与可达性诊断”。
+
 ### 单节点测试规则
 
 - 完整流程运行只收集开始节点 `variables`。

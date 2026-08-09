@@ -458,6 +458,22 @@ const blocks: Record<string, BlockConfig> = {
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],
   },
+  classifier: {
+    type: 'classifier',
+    name: '分类器',
+    description: '根据输入内容进行意图或类别判断，按分类路由到不同分支',
+    icon: 'classifier',
+    color: '#0EA5E9',
+    category: 'ai',
+    nodeCategory: 'blocks',
+    priority: 'P0',
+    subBlocks: [
+      { id: 'categories', title: '分类选项', type: 'json', value: [], helper: '声明分类分支，每项 {id, name, keywords?, pattern?}。每个分类生成一个出端口；连线 sourceHandle 使用该 id。' },
+      { id: 'prompt', title: '分类提示词', type: 'textarea', placeholder: '请判断用户问题属于哪个分类', rows: 3 },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'label', title: '分类' }, { id: 'score', title: '置信度' }],
+  },
   router: {
     type: 'router',
     name: '智能路由',
@@ -469,6 +485,7 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P1',
     subBlocks: [
       { id: 'systemPrompt', title: '路由提示词', type: 'textarea', placeholder: '描述每个分支的用途，让模型自动选择', rows: 4, required: true },
+      { id: 'routes', title: '路由分支', type: 'json', value: [], helper: '声明分支，每项 {id, name, description}。每个分支生成一个出端口（router-{id}）；留空时退化为直通节点。' },
       { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
       { id: 'temperature', title: 'Temperature', type: 'number', value: 0.3 },
     ],

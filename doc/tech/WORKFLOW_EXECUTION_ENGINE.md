@@ -204,6 +204,26 @@ class NodeExecutionResult:
 - 当前进程内执行已提供节点超时、每工作流并发上限和五分钟幂等结果合并；Celery/Redis 的跨进程执行、持久化幂等键与可靠取消仍属于下一阶段。
 - 节点重试遵循副作用安全默认值：HTTP 的 `GET`、`HEAD`、`OPTIONS`、`TRACE` 可重试；HTTP 写方法和通用工具调用必须显式配置 `retryNonIdempotent: true` 才会重试，避免网络超时后重复写入第三方系统。
 
+#### 错误分支与失败恢复执行语义（2026-08-09）
+
+可失败节点（`FALLIBLE_NODE_TYPES`：llm/agent/api/tool/code/knowledge/search/table/file/file_parser/classifier/router/evaluator/translate/iteration）统一暴露一个 `error` 控制流输出端口。`error` 是控制流端口，不进入节点的数据 `outputs`，也不参与 `dataBindings`。
+
+- 端口来源：`backend/app/core/nodes/catalog.py` 的 `FALLIBLE_NODE_TYPES` 与 `ERROR_HANDLE` 是规范来源；`_normalize_node_definition` 为可失败节点标记 `fallible: true`。前端 `dynamic-outputs.ts` 据此追加 `error` 端口，`workflow-edge.tsx` 把 `sourceHandle == "error"` 的边渲染为红色虚线。
+- 连线校验：`GraphPlanner._get_allowed_source_handles` 对已声明严格分支端口的节点（condition/loop/iteration）在原有句柄集合上追加 `error`，允许其同时连出正常分支与错误分支；普通可失败节点的 `error` 出边不受严格句柄校验阻断。
+- 执行路由：节点失败时执行器只激活显式 `sourceHandle == "error"` 的出边，成功出边一律不激活；没有 error 出边时该分支自然终止。
+- 运行状态语义：被 error 分支接住的失败视为已处理，不计入运行失败；只有 `unhandledFailures`（无 error 出边的失败节点）非空时整次运行才判为 `failed`。`errorBranchTaken` 与 `unhandledFailures` 随 run 结果返回，并写入 checkpoint，审批恢复后保留。
+- 诊断：`lint_workflow` 的 `nodesWithoutErrorBranch` 列出缺少 error 出边的可失败节点，作为非阻断提示（不抬高 `hasIssues`）；缺 error 分支是合法状态，仅提示该节点失败时会直接终止分支、不会被接住。
+
+#### 动态分支与可达性诊断（2026-08-09）
+
+条件节点之外，分类器和路由器也按配置生成动态控制流分支端口，并在发布前校验可达性。
+
+- 分类器：`categories`（兼容历史 `classes`）每项生成一个出端口，端口 id 为分类 `id`（无 id 时用 `name`），与 `ClassifierNodeHandler` 的 `selected_handles` 一致。`GraphPlanner._get_classifier_source_handles` 读取配置返回该 id 集合。
+- 路由器：`routes` 每项生成一个出端口，端口 id 为 `router-{route_id}`，与 Copilot 编辑校验 `validate_router_handle` 的归一化句柄一致。`GraphPlanner._get_router_source_handles` 读取配置返回该集合。`RouterNodeHandler` 在系统提示中约束模型只回复分支 id，`_match_route_id` 把回复匹配到 route id 并产出 `selected_handles={router-{id}}`。
+- 严格性：声明分支后，出边 `sourceHandle` 必须命中已声明分支（或 `error`），否则保存/整流被 `GraphPlanner` 拒绝；未声明任何分支时退化为非严格直通节点（允许默认出边），兼容存量连法与 error 分支测试。
+- 可达性诊断：`lint_workflow` 的 `unconnectedBranches` 列出分类器/路由器已声明但未连线的分支（非阻断，不抬高 `hasIssues`），提示该分支运行时永远不会被选中。Copilot `edit_workflow` 的 `validate_source_handle_for_block` 同步增加分类器分支句柄校验，并在路由器声明 routes 时收紧为按 route id 校验。
+- 端口来源单一：前端 `dynamic-outputs.ts` 的 `buildClassifierPorts` / `buildRouterPorts` 与后端 planner 读取同一份配置字段、使用同一套 id 规则，保证画布端口、保存校验与执行路由三者一致。
+
 ### P1：可观测和协作体验（3-5 天）
 
 - SSE/轮询推送节点运行中、成功、失败、跳过状态。

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.core.nodes.catalog import FALLIBLE_NODE_TYPES
 from app.core.workflow.edges import workflow_edge_key
 
 _TEMPLATE_REF_RE = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)(?:\.[^}]*)?\s*\}\}")
@@ -56,6 +57,8 @@ def lint_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
 
     invalid_references = _find_invalid_references(nodes, edges, node_ids)
     redundant_edges = _find_redundant_edges(edges, node_ids)
+    nodes_without_error_branch = _find_nodes_without_error_branch(nodes, edges)
+    unconnected_branches = _find_unconnected_branches(nodes, edges)
 
     return {
         "orphanBlocks": orphan_blocks,
@@ -63,6 +66,8 @@ def lint_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
         "danglingEdges": dangling_edges,
         "invalidReferences": invalid_references,
         "redundantEdges": redundant_edges,
+        "nodesWithoutErrorBranch": nodes_without_error_branch,
+        "unconnectedBranches": unconnected_branches,
         "hasIssues": bool(
             orphan_blocks
             or dead_end_blocks
@@ -71,6 +76,97 @@ def lint_workflow(workflow: dict[str, Any]) -> dict[str, Any]:
             or redundant_edges
         ),
     }
+
+
+def _find_nodes_without_error_branch(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """诊断项（非阻断）：可失败节点是否缺少 error 出边。
+
+    缺少 error 分支是合法状态，仅提示该节点失败时会直接终止分支、不会被接住。
+    """
+    error_sources = {
+        str(edge.get("source") or "")
+        for edge in edges
+        if edge.get("sourceHandle") == "error"
+    }
+    return [
+        {"blockId": n["id"], "blockName": n.get("title", ""), "blockType": n.get("type", "")}
+        for n in nodes
+        if n.get("id") and n.get("type") in FALLIBLE_NODE_TYPES and n["id"] not in error_sources
+    ]
+
+
+def _find_unconnected_branches(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """诊断项（非阻断）：分类器/路由器已声明但未连线的分支。
+
+    与 GraphPlanner 的动态端口来源一致：classifier 按 categories 的 id（无 id 用 name），
+    router 按 routes 的 ``router-{id}``。未连线的分支不会阻断保存，但运行时永远不会被选中。
+    """
+    import json
+
+    # source node id -> set of declared branch handles that have an outgoing edge
+    wired: dict[str, set[str]] = {}
+    for edge in edges:
+        handle = edge.get("sourceHandle")
+        if handle:
+            wired.setdefault(str(edge.get("source") or ""), set()).add(str(handle))
+
+    missing: list[dict[str, str]] = []
+    for node in nodes:
+        node_id = str(node.get("id") or "")
+        node_type = node.get("type")
+        config = node.get("config") or {}
+        if node_type == "classifier":
+            categories = config.get("categories")
+            if categories is None:
+                categories = config.get("classes") or []
+            if isinstance(categories, str):
+                try:
+                    categories = json.loads(categories)
+                except ValueError:
+                    categories = []
+            if not isinstance(categories, list):
+                continue
+            wired_handles = wired.get(node_id, set())
+            for raw in categories:
+                if not isinstance(raw, dict):
+                    continue
+                handle = str(raw.get("id") or raw.get("name") or raw.get("label") or "").strip()
+                if handle and handle not in wired_handles:
+                    missing.append({
+                        "blockId": node_id,
+                        "blockName": node.get("title", ""),
+                        "blockType": "classifier",
+                        "branch": handle,
+                    })
+        elif node_type == "router":
+            routes = config.get("routes")
+            if isinstance(routes, str):
+                try:
+                    routes = json.loads(routes)
+                except ValueError:
+                    routes = []
+            if not isinstance(routes, list):
+                continue
+            wired_handles = wired.get(node_id, set())
+            for raw in routes:
+                if not isinstance(raw, dict):
+                    continue
+                route_id = str(raw.get("id") or "").strip()
+                handle = f"router-{route_id}" if route_id else ""
+                if handle and handle not in wired_handles:
+                    missing.append({
+                        "blockId": node_id,
+                        "blockName": node.get("title", ""),
+                        "blockType": "router",
+                        "branch": handle,
+                    })
+    return missing
 
 
 def workflow_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:

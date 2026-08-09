@@ -19,6 +19,7 @@ function WorkflowEdgeComponent({
   style = {},
   markerEnd,
   selected,
+  sourceHandleId,
 }: EdgeProps) {
   const [edgePath] = getBezierPath({
     sourceX: sourceX - 8,
@@ -30,6 +31,8 @@ function WorkflowEdgeComponent({
     curvature: 0.16,
   })
 
+  const isError = sourceHandleId === 'error'
+
   return (
     <BaseEdge
       id={id}
@@ -37,7 +40,8 @@ function WorkflowEdgeComponent({
       markerEnd={markerEnd}
       style={{
         strokeWidth: selected ? 2.2 : 1.7,
-        stroke: selected ? '#6172f3' : '#98a2b3',
+        stroke: isError ? (selected ? '#d92d20' : '#f04438') : selected ? '#6172f3' : '#98a2b3',
+        strokeDasharray: isError ? '5 4' : undefined,
         ...style,
       }}
     />

@@ -1,7 +1,7 @@
 # 工作流生产化进度台账
 
-更新时间：2026-08-07  
-状态：部分完成  
+更新时间：2026-08-09  
+状态：部分完成（路线项 #4 进行中）  
 主方案：[执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](../tech/NODE_ELEMENTS.md)、[Workflow-as-Tool](../tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)  
 责任范围：工作流画布、节点 schema、生成/编辑、保存/发布、执行、运行记录与运行治理。
 
@@ -17,6 +17,8 @@
 | 运行记录与回放 | 已完成基础版 | `workflow_runs` / `workflow_step_runs`、历史查询 API、前端运行日志与节点着色回放 | 现有 Repository/API/前端状态链路 | 脱敏、保留策略和导出治理按当前优先级后置 |
 | 节点超时、重试、并发与幂等 | 已完成基础版 | 节点 timeout、每工作流并发上限、五分钟内存级幂等合并；非幂等 API/工具默认不重试 | `test_node_catalog_contract.py` 重试安全用例 | 均为进程内能力；多实例下需 Redis/队列与持久化幂等键 |
 | 审批与 checkpoint 恢复 | 部分完成 | 工具写操作可暂停审批，checkpoint 持久化并恢复 | 运行 API 与仓储实现 | 仅覆盖现有审批路径，取消与恢复状态机仍不完整 |
+| 错误分支与失败恢复 | 已完成基础版 | 可失败节点统一暴露 `error` 控制流端口；失败时只路由到显式 `error` 出边，被接住的失败不计入运行失败；`errorBranchTaken`/`unhandledFailures` 随 run 返回并写入 checkpoint | `test_node_catalog_contract.py` 错误分支用例 | 仅进程内 |
+| 动态分支与可达性诊断 | 已完成基础版 | 分类器按 `categories`、路由器按 `routes` 生成动态控制流出端口；GraphPlanner 校验 sourceHandle 命中已声明分支；lint 诊断未连线的分支（非阻断）；未声明分支时退化为直通以兼容存量 | `test_node_catalog_contract.py` 动态分支用例 | 浏览器 E2E 与真实租户验收待补 |
 | 跨进程执行治理 | 未开始 | 无 | 无 | Celery/Redis 队列、可靠取消、分布式并发、持久化幂等与重试调度 |
 | 版本与发布治理 | 部分完成 | 发布为工具、workflow hash、preview base hash、发布 revision 基础能力 | 现有发布 API | 完整 revision、乐观锁、多用户冲突处理与回滚待补 |
 | 生产验证 | 未开始 | 单元契约测试已覆盖部分关键路径 | 2026-08-07：`14 passed` | 真实租户 E2E、并发/故障注入、压测、告警与灰度发布待补 |
@@ -47,7 +49,7 @@
 | 1 | 共同基础 | 节点 I/O 类型契约与显式映射类型校验 | 已完成基础版 | schema 已声明 `valueType`；保存/整流会拒绝已知来源、目标类型不兼容的映射 |
 | 2 | 画布 / Dify | 单节点调试 Pin Data | 已完成基础版 | 可为当前节点的数据映射来源录入模拟输出，独立测试有依赖的节点 |
 | 3 | 画布 / Dify | 循环、迭代、并行、汇合的功能闭环（V1） | 已完成 | 嵌套子图可视化编辑可保存；迭代逐项、失败策略、有序聚合可运行；并行分支/汇合可在画布创建、连接、执行、回放。任务级并发调度和独立子步骤存储移入 V2 |
-| 4 | 画布 / Dify | 动态分支、错误分支与失败恢复 | 未开始 | 条件/分类器/路由端口可视化，发布前可达性和失败路径可诊断 |
+| 4 | 画布 / Dify | 动态分支、错误分支与失败恢复 | 已完成基础版 | 条件/分类器/路由端口可视化，发布前可达性和失败路径可诊断。错误分支、分类器/路由器动态分支端口与可达性诊断均已落地并通过契约测试（2026-08-09） |
 | 5 | 画布 / Dify | 子流程与工作流调用节点 | 未开始 | 输入输出契约、版本固定、递归限制和运行记录完整可追踪 |
 | 6 | 画布 / Dify | 草稿/发布版本、差异与回滚 | 未开始 | 发布版本不可被草稿覆盖，可查看差异并回滚 |
 | 7 | Copilot / Sim | schema 驱动的分阶段生成 | 未开始 | Agent 先读取节点 schema/上游引用，再生成连接与数据映射 |
@@ -63,6 +65,30 @@
 4. 设计细节留在 `doc/tech/`；本台账只记录代码事实、验证结果、风险和下一步。
 5. 路线表中标记“进行中”的一项未达到其验收门禁前，不得切换到下一项；阶段性代码只能记录在交付日志，不能替代该项完成状态。
 6. V1 以用户可正常配置、运行、回放为优先；不影响功能正确性的调度、队列和存储架构增强统一进入 V2，不得阻塞当前路线项收口。
+
+## 2026-08-09 交付记录
+
+- 路线项 #4（动态分支、错误分支与失败恢复）收口为“已完成基础版”：错误分支与失败恢复、分类器/路由器动态分支端口与发布前可达性诊断均已落地并通过契约测试。
+
+- 已完成基础版：错误分支与失败恢复。
+  - 规范来源 `backend/app/core/nodes/catalog.py` 新增 `FALLIBLE_NODE_TYPES` 与 `ERROR_HANDLE`；`_normalize_node_definition` 为可失败节点标记 `fallible: true`。`error` 是控制流端口，独立于数据输出，不进入节点 `outputs`。
+  - 前端 `apps/web/components/workflow/dynamic-outputs.ts` 为可失败节点追加 `error` 输出端口；`workflow-edge.tsx` 把 `sourceHandleId === "error"` 的连线渲染为红色虚线，与正常控制流边区分。
+  - `GraphPlanner._get_allowed_source_handles` 对已声明严格分支端口的节点（condition/loop/iteration）放行 `error` 出边；`lint.py` 新增 `nodesWithoutErrorBranch` 诊断项（非阻断，不抬高 `hasIssues`），提示可失败节点缺少 error 出边。
+  - 执行语义：`workflow_service._run_workflow_with_slot` 在节点失败时只激活显式 `error` 出边、不激活成功出边；`errorBranchTaken` 记录被接住的失败节点，`unhandledFailures` 记录无 error 出边的失败节点；运行状态只在存在未处理失败时判为 `failed`，被接住的失败不影响整次运行结果。`errorBranchTaken` 写入 checkpoint，审批恢复后保留。
+
+- 已完成基础版：分类器/路由器动态分支端口与可达性诊断。
+  - 分类器按 `categories`（兼容历史 `classes`）生成动态控制流出端口，端口 id 为分类 id（无 id 时用 name），与 `ClassifierNodeHandler` 的 `selected_handles` 一致；路由器按 `routes` 生成端口，端口 id 为 `router-{route_id}`，与 Copilot 编辑校验 `validate_router_handle` 的归一化句柄一致。未声明分支时两者退化为非严格直通节点，兼容存量连法。
+  - `GraphPlanner` 新增 `_get_classifier_source_handles` / `_get_router_source_handles`：声明分支后出边 sourceHandle 必须命中已声明分支（或 `error`），否则保存/整流被拒。
+  - `RouterNodeHandler` 重写为分支感知：读取 `routes`，在系统提示中约束模型只回复分支 id，`_match_route_id` 把回复匹配到 route id 并产出 `selected_handles={router-{id}}`；无 routes 时保持直通语义。
+  - `lint.py` 新增 `unconnectedBranches` 诊断项（非阻断）：列出分类器/路由器已声明但未连线的分支，提示运行时该分支永远不会被选中。
+  - Copilot `edit_workflow` 校验新增分类器分支句柄校验，并在路由器声明 routes 时收紧为按 route id 校验（未声明时仍接受 `source`/`router-` 前缀）。
+  - 前端 `dynamic-outputs.ts` 新增 `buildClassifierPorts` / `buildRouterPorts`，动态端口节点不再依赖 registry 静态 outputs（修复分类器此前无输出端口的问题）；`blocks/registry.ts` 为路由器补 `routes` 配置项，并补全 `classifier` 节点注册项（图标/配色/`categories` 配置）。
+  - 兜底工作流 `create_fallback_workflow` 的客服场景改用分类器分支边（按意图路由到对应回复节点），并补回缺失的 `_calculate_positions` 网格布局函数（此前为潜在 NameError）。
+- 代码证据：`backend/app/core/nodes/catalog.py`、`backend/app/core/workflow/planner.py`、`backend/app/core/workflow/lint.py`、`backend/app/services/workflow_service.py`、`backend/app/core/nodes/handlers/_router.py`、`backend/app/core/agent/tools/edit_workflow/validation.py`、`apps/web/components/workflow/dynamic-outputs.ts`、`apps/web/components/workflow/workflow-edge.tsx`、`apps/web/blocks/registry.ts`。
+- 验证结果：`cd backend && .\\.venv\\Scripts\\python.exe -m pytest tests/test_node_catalog_contract.py -q -p no:cacheprovider`，结果 `26 passed`（含错误分支 5 项、动态分支 10 项）。全量 `tests/`（忽略预先损坏的 `test_node_registry_handlers.py`）`331 passed`，3 项失败均为既有问题（SSE 签名、`_IncludedRouter.path`、`_run_specialist_fast_path` 参数），与本次改动无关。前端 `pnpm run type-check` 无新增错误（既有 3 项错误为历史遗留）。
+- 设计细节：见 [执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md)“错误分支与失败恢复执行语义”“动态分支与可达性诊断”与 [节点体系](../tech/NODE_ELEMENTS.md)“可失败节点与 error 控制流端口”“分类器/路由器动态分支端口”。
+- 已知风险：浏览器 E2E 与真实租户验收待补；跨进程队列、可靠取消与持久化幂等仍属 V2。
+- 下一步：路线项 #5（子流程与工作流调用节点）。
 
 ## 2026-08-07 交付记录
 
