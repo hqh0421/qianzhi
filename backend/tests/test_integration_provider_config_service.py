@@ -39,11 +39,32 @@ async def test_overview_exposes_only_configuration_state_and_default_modes() -> 
 
     overview = await service.list_overview("workspace-a")
 
-    assert [(item["provider"], item["configured"], item["authorization_mode"]) for item in overview] == [
+    assert len(overview) == 11
+    assert [(item["provider"], item["configured"], item["authorization_mode"]) for item in overview[:3]] == [
         ("gmail", False, "user_oauth"),
         ("feishu", False, "workspace_app"),
         ("dingtalk", False, "workspace_app"),
     ]
+    assert {item["provider"] for item in overview} == {
+        "gmail",
+        "feishu",
+        "dingtalk",
+        "google-calendar",
+        "wecom",
+        "wechat",
+        "outlook",
+        "github",
+        "slack",
+        "notion",
+        "google-calendar",
+        "microsoft-teams",
+    }
+    assert {item["provider"] for item in overview if item["runtime_ready"]} == {
+        "gmail",
+        "feishu",
+        "dingtalk",
+        "google-calendar",
+    }
 
 
 @pytest.mark.asyncio
@@ -133,7 +154,7 @@ async def test_provider_rejects_an_unsupported_authorization_mode(
 ) -> None:
     service = build_service()
 
-    with pytest.raises(ValueError, match="Gmail 仅支持个人 OAuth"):
+    with pytest.raises(ValueError, match="仅支持"):
         await service.save_configuration(
             workspace_id="workspace-a",
             provider=provider,
@@ -141,4 +162,65 @@ async def test_provider_rejects_an_unsupported_authorization_mode(
             client_secret=f"{provider}-secret",
             authorization_mode=authorization_mode,
             enabled=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_outlook_structured_configuration_supports_three_fields_and_preserves_blanks() -> None:
+    service = build_service()
+
+    created = await service.save_configuration(
+        workspace_id="workspace-a",
+        provider="outlook",
+        client_id="",
+        client_secret=None,
+        authorization_mode="user_oauth",
+        enabled=True,
+        credentials={
+            "tenantId": "tenant-a",
+            "clientId": "outlook-client",
+            "clientSecret": "outlook-secret",
+        },
+    )
+    updated = await service.save_configuration(
+        workspace_id="workspace-a",
+        provider="outlook",
+        client_id="",
+        client_secret=None,
+        authorization_mode="user_oauth",
+        enabled=True,
+        credentials={
+            "tenantId": "",
+            "clientId": "outlook-client-next",
+            "clientSecret": "",
+        },
+    )
+
+    assert created.client_id == "__structured_credentials_v1__"
+    assert "outlook-secret" in created.client_secret
+    assert "tenant-a" in updated.client_secret
+    assert "outlook-client-next" in updated.client_secret
+    overview = next(item for item in await service.list_overview("workspace-a") if item["provider"] == "outlook")
+    assert overview["configured"] is True
+    assert "outlook-secret" not in str(overview)
+    assert [field["key"] for field in overview["credential_fields"]] == [
+        "tenantId",
+        "clientId",
+        "clientSecret",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_structured_configuration_rejects_unknown_fields() -> None:
+    service = build_service()
+
+    with pytest.raises(ValueError, match="不支持的凭据字段"):
+        await service.save_configuration(
+            workspace_id="workspace-a",
+            provider="notion",
+            client_id="",
+            client_secret=None,
+            authorization_mode="api_key",
+            enabled=True,
+            credentials={"password": "must-not-be-stored"},
         )

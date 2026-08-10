@@ -17,12 +17,22 @@ from app.services import identity_service
 from app.services.dingtalk_connector_service import DingTalkConnectorService
 from app.services.feishu_connector_service import FEISHU_RECEIVE_ID_TYPES, FeishuConnectorService
 from app.services.gmail_connector_service import GmailConnectorService
-from app.services.integration_oauth_service import GMAIL_COMPOSE_SCOPE, GMAIL_SEND_SCOPE
+from app.services.google_calendar_connector_service import GoogleCalendarConnectorService
+from app.services.integration_oauth_service import (
+    GMAIL_COMPOSE_SCOPE,
+    GMAIL_SEND_SCOPE,
+    GOOGLE_CALENDAR_EVENTS_SCOPE,
+    GOOGLE_CALENDAR_READONLY_SCOPE,
+)
 
 GMAIL_SEARCH_MESSAGES_ACTION = "gmail.search_messages"
 GMAIL_READ_MESSAGE_ACTION = "gmail.read_message"
 GMAIL_CREATE_DRAFT_ACTION = "gmail.create_draft"
 GMAIL_SEND_MESSAGE_ACTION = "gmail.send_message"
+GOOGLE_CALENDAR_LIST_EVENTS_ACTION = "google-calendar.list_events"
+GOOGLE_CALENDAR_FIND_FREE_TIME_ACTION = "google-calendar.find_free_time"
+GOOGLE_CALENDAR_CREATE_EVENT_ACTION = "google-calendar.create_event"
+GOOGLE_CALENDAR_UPDATE_EVENT_ACTION = "google-calendar.update_event"
 FEISHU_SEND_MESSAGE_ACTION = "feishu.send_message"
 FEISHU_BITABLE_LIST_RECORDS_ACTION = "feishu.bitable.list_records"
 FEISHU_BITABLE_CREATE_RECORD_ACTION = "feishu.bitable.create_record"
@@ -44,6 +54,26 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
         "approval_mode": "always",
         "required_scope": GMAIL_SEND_SCOPE,
     },
+    GOOGLE_CALENDAR_LIST_EVENTS_ACTION: {
+        "provider": "google-calendar",
+        "approval_mode": "not_required",
+        "required_scope": GOOGLE_CALENDAR_READONLY_SCOPE,
+    },
+    GOOGLE_CALENDAR_FIND_FREE_TIME_ACTION: {
+        "provider": "google-calendar",
+        "approval_mode": "not_required",
+        "required_scope": GOOGLE_CALENDAR_READONLY_SCOPE,
+    },
+    GOOGLE_CALENDAR_CREATE_EVENT_ACTION: {
+        "provider": "google-calendar",
+        "approval_mode": "always",
+        "required_scope": GOOGLE_CALENDAR_EVENTS_SCOPE,
+    },
+    GOOGLE_CALENDAR_UPDATE_EVENT_ACTION: {
+        "provider": "google-calendar",
+        "approval_mode": "always",
+        "required_scope": GOOGLE_CALENDAR_EVENTS_SCOPE,
+    },
     FEISHU_SEND_MESSAGE_ACTION: {"provider": "feishu", "approval_mode": "always"},
     FEISHU_BITABLE_LIST_RECORDS_ACTION: {"provider": "feishu", "approval_mode": "not_required"},
     FEISHU_BITABLE_CREATE_RECORD_ACTION: {"provider": "feishu", "approval_mode": "always"},
@@ -55,7 +85,9 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
 
 
 class GmailSearchMessagesInput(BaseSchema):
-    query: str = Field(default="", max_length=500, title="搜索条件", description="可选 Gmail 搜索条件，例如 from:alice@example.com")
+    query: str = Field(
+        default="", max_length=500, title="搜索条件", description="可选 Gmail 搜索条件，例如 from:alice@example.com"
+    )
     max_results: int = Field(default=10, alias="maxResults", ge=1, le=20, title="最大结果数")
     page_token: str = Field(default="", alias="pageToken", max_length=512, title="下一页标记")
 
@@ -72,8 +104,50 @@ class GmailComposeInput(BaseSchema):
     body_text: str = Field(alias="bodyText", min_length=1, max_length=100_000, title="邮件正文")
 
 
+class GoogleCalendarListEventsInput(BaseSchema):
+    calendar_id: str = Field(default="primary", alias="calendarId", min_length=1, max_length=512, title="日历 ID")
+    time_min: datetime | None = Field(default=None, alias="timeMin", title="开始时间")
+    time_max: datetime | None = Field(default=None, alias="timeMax", title="结束时间")
+    query: str = Field(default="", max_length=500, title="搜索关键词")
+    max_results: int = Field(default=20, alias="maxResults", ge=1, le=50, title="最大结果数")
+    page_token: str = Field(default="", alias="pageToken", max_length=512, title="下一页标记")
+
+
+class GoogleCalendarFindFreeTimeInput(BaseSchema):
+    calendar_ids: list[str] = Field(
+        default_factory=lambda: ["primary"], alias="calendarIds", min_length=1, max_length=20
+    )
+    time_min: datetime = Field(alias="timeMin", title="开始时间")
+    time_max: datetime = Field(alias="timeMax", title="结束时间")
+    time_zone: str = Field(default="UTC", alias="timeZone", min_length=1, max_length=100)
+
+
+class GoogleCalendarCreateEventInput(BaseSchema):
+    calendar_id: str = Field(default="primary", alias="calendarId", min_length=1, max_length=512)
+    summary: str = Field(min_length=1, max_length=1024, title="日程标题")
+    start_at: datetime = Field(alias="startAt", title="开始时间")
+    end_at: datetime = Field(alias="endAt", title="结束时间")
+    time_zone: str = Field(default="UTC", alias="timeZone", min_length=1, max_length=100)
+    description: str = Field(default="", max_length=20_000, title="日程说明")
+    attendees: list[str] = Field(default_factory=list, max_length=100, title="参与人邮箱")
+    idempotency_key: str = Field(alias="idempotencyKey", min_length=8, max_length=128, title="幂等键")
+
+
+class GoogleCalendarUpdateEventInput(BaseSchema):
+    calendar_id: str = Field(default="primary", alias="calendarId", min_length=1, max_length=512)
+    event_id: str = Field(alias="eventId", min_length=1, max_length=1024, title="事件 ID")
+    summary: str | None = Field(default=None, min_length=1, max_length=1024)
+    start_at: datetime | None = Field(default=None, alias="startAt")
+    end_at: datetime | None = Field(default=None, alias="endAt")
+    time_zone: str | None = Field(default=None, alias="timeZone", min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=20_000)
+    attendees: list[str] | None = Field(default=None, max_length=100)
+
+
 class FeishuSendMessageInput(BaseSchema):
-    receive_id_type: Literal["chat_id", "open_id", "user_id", "union_id", "email"] = Field(alias="receiveIdType", title="接收者类型")
+    receive_id_type: Literal["chat_id", "open_id", "user_id", "union_id", "email"] = Field(
+        alias="receiveIdType", title="接收者类型"
+    )
     receive_id: str = Field(alias="receiveId", min_length=1, max_length=256, title="接收者 ID")
     text: str = Field(min_length=1, max_length=20_000, title="消息正文")
 
@@ -167,7 +241,7 @@ class IntegrationActionBindingService:
         required_scope = spec.get("required_scope")
         granted_scopes = getattr(connection, "granted_scopes", [])
         if enabled and required_scope and required_scope not in granted_scopes:
-            raise ValueError("Gmail 连接缺少该动作所需权限，请断开后重新授权")
+            raise ValueError("当前连接缺少该动作所需权限，请断开后重新授权")
         return await self._repo.upsert(
             {
                 "id": uuid4().hex,
@@ -193,6 +267,10 @@ class IntegrationActionBindingService:
             GMAIL_READ_MESSAGE_ACTION: self._build_gmail_read_tool,
             GMAIL_CREATE_DRAFT_ACTION: self._build_gmail_draft_tool,
             GMAIL_SEND_MESSAGE_ACTION: self._build_gmail_send_tool,
+            GOOGLE_CALENDAR_LIST_EVENTS_ACTION: self._build_google_calendar_list_tool,
+            GOOGLE_CALENDAR_FIND_FREE_TIME_ACTION: self._build_google_calendar_free_time_tool,
+            GOOGLE_CALENDAR_CREATE_EVENT_ACTION: self._build_google_calendar_create_tool,
+            GOOGLE_CALENDAR_UPDATE_EVENT_ACTION: self._build_google_calendar_update_tool,
             FEISHU_SEND_MESSAGE_ACTION: self._build_feishu_send_tool,
             FEISHU_BITABLE_LIST_RECORDS_ACTION: self._build_feishu_bitable_list_tool,
             FEISHU_BITABLE_CREATE_RECORD_ACTION: self._build_feishu_bitable_create_tool,
@@ -399,6 +477,141 @@ class IntegrationActionBindingService:
             description="向明确收件人发送纯文本 Gmail 邮件；每次发送都必须由用户确认。",
             service="gmail",
             input_model=GmailComposeInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_google_calendar_list_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            time_min = payload.get("time_min")
+            time_max = payload.get("time_max")
+            result = await GoogleCalendarConnectorService(session).list_events(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                calendar_id=payload["calendar_id"],
+                time_min=time_min.isoformat() if isinstance(time_min, datetime) else "",
+                time_max=time_max.isoformat() if isinstance(time_max, datetime) else "",
+                query=payload["query"],
+                max_results=payload["max_results"],
+                page_token=payload["page_token"],
+            )
+            await self._audit(session, binding, actor, {"resultCount": len(result["events"])})
+            return AgentToolExecutionResult(
+                ok=True,
+                summary=f"已读取 {len(result['events'])} 条 Google 日历事件",
+                data=result,
+            )
+
+        return self._definition(
+            binding=binding,
+            name="google_calendar_list_events",
+            title="查询 Google 日历事件",
+            description="按时间范围和关键词读取已授权日历中的事件摘要。",
+            service="google-calendar",
+            input_model=GoogleCalendarListEventsInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_google_calendar_free_time_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GoogleCalendarConnectorService(session).find_free_time(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                calendar_ids=payload["calendar_ids"],
+                time_min=payload["time_min"].isoformat(),
+                time_max=payload["time_max"].isoformat(),
+                time_zone=payload["time_zone"],
+            )
+            await self._audit(session, binding, actor, {"calendarCount": len(payload["calendar_ids"])})
+            return AgentToolExecutionResult(ok=True, summary="已查询 Google 日历忙闲时间", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="google_calendar_find_free_time",
+            title="查询 Google 日历忙闲",
+            description="读取一个或多个已授权日历在指定时间范围内的忙闲区间。",
+            service="google-calendar",
+            input_model=GoogleCalendarFindFreeTimeInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_google_calendar_create_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GoogleCalendarConnectorService(session).create_event(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                calendar_id=payload["calendar_id"],
+                summary=payload["summary"],
+                start_date_time=payload["start_at"].isoformat(),
+                end_date_time=payload["end_at"].isoformat(),
+                time_zone=payload["time_zone"],
+                idempotency_key=payload["idempotency_key"],
+                description=payload["description"],
+                attendees=payload["attendees"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"eventId": result["id"], "attendeeCount": len(payload["attendees"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="已创建 Google 日历事件", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="google_calendar_create_event",
+            title="创建 Google 日历事件",
+            description="创建带幂等键的日历事件；每次写入都必须确认标题、时间和参与人。",
+            service="google-calendar",
+            input_model=GoogleCalendarCreateEventInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_google_calendar_update_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            start_at = payload.get("start_at")
+            end_at = payload.get("end_at")
+            result = await GoogleCalendarConnectorService(session).update_event(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                calendar_id=payload["calendar_id"],
+                event_id=payload["event_id"],
+                summary=payload.get("summary"),
+                start_date_time=start_at.isoformat() if isinstance(start_at, datetime) else None,
+                end_date_time=end_at.isoformat() if isinstance(end_at, datetime) else None,
+                time_zone=payload.get("time_zone"),
+                description=payload.get("description"),
+                attendees=payload.get("attendees"),
+            )
+            await self._audit(session, binding, actor, {"eventId": result["id"]})
+            return AgentToolExecutionResult(ok=True, summary="已更新 Google 日历事件", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="google_calendar_update_event",
+            title="更新 Google 日历事件",
+            description="更新指定日历事件；每次写入都必须确认事件和变更内容。",
+            service="google-calendar",
+            input_model=GoogleCalendarUpdateEventInput,
             executor=executor,
             read_only=False,
         )

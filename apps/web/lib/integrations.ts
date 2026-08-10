@@ -23,6 +23,8 @@ export interface IntegrationCatalogItem {
   features: string[]
   setupSteps: string[]
   deprecated: boolean
+  configurationAvailable: boolean
+  runtimeReady: boolean
 }
 
 export interface IntegrationCatalogResponse {
@@ -39,6 +41,8 @@ export interface IntegrationInstallation {
   workspaceId: string
   pluginId: string
   version: string
+  latestVersion: string
+  updateAvailable: boolean
   status: IntegrationInstallationStatus
   enabled: boolean
   installedBy: string | null
@@ -46,8 +50,63 @@ export interface IntegrationInstallation {
   updatedAt: string
 }
 
-export type IntegrationProvider = 'gmail' | 'feishu' | 'dingtalk'
-export type IntegrationAuthorizationMode = 'user_oauth' | 'workspace_app'
+export interface IntegrationAffectedResource {
+  resourceType: 'connection' | 'action_binding' | 'workflow'
+  resourceId: string
+  name: string
+  detail: string
+}
+
+export interface IntegrationInstallationImpact {
+  installationId: string
+  pluginId: string
+  connectionCount: number
+  enabledActionCount: number
+  workflowCount: number
+  resources: IntegrationAffectedResource[]
+  impactHash: string
+}
+
+export interface IntegrationUpgradePreview {
+  installationId: string
+  pluginId: string
+  currentVersion: string
+  targetVersion: string
+  updateAvailable: boolean
+  diff: {
+    baselineAvailable: boolean
+    addedActions: string[]
+    removedActions: string[]
+    addedPermissions: string[]
+    removedPermissions: string[]
+    addedDataClassifications: string[]
+    removedDataClassifications: string[]
+    releaseNotes: string[]
+    riskLevel: 'none' | 'low' | 'high'
+    reviewRequired: boolean
+  }
+  impact: IntegrationInstallationImpact
+}
+
+export type NativeIntegrationProvider = 'gmail' | 'google-calendar' | 'feishu' | 'dingtalk'
+export type IntegrationProvider =
+  | NativeIntegrationProvider
+  | 'wecom'
+  | 'wechat'
+  | 'outlook'
+  | 'github'
+  | 'slack'
+  | 'notion'
+  | 'microsoft-teams'
+export type IntegrationAuthorizationMode = 'user_oauth' | 'workspace_app' | 'api_key' | 'webhook'
+
+export interface IntegrationCredentialField {
+  key: string
+  label: string
+  secret: boolean
+  required: boolean
+  placeholder: string
+}
 
 export interface IntegrationProviderConfigOverview {
   provider: IntegrationProvider
@@ -55,9 +114,14 @@ export interface IntegrationProviderConfigOverview {
   configured: boolean
   authorizationMode: IntegrationAuthorizationMode
   enabled: boolean
+  credentialFields: IntegrationCredentialField[]
+  summary: string
+  setupSteps: string[]
+  runtimeReady: boolean
+  runtimeKind: 'native_connector' | 'configuration_only'
 }
 
-export type IntegrationSetupStatus = 'not_installed' | 'disabled' | 'ready' | 'needs_configuration' | 'needs_connection' | 'reauth_required' | 'connected'
+export type IntegrationSetupStatus = 'not_installed' | 'disabled' | 'ready' | 'needs_configuration' | 'needs_connection' | 'reauth_required' | 'connected' | 'configuration_saved'
 
 export interface IntegrationSetupStatusItem {
   pluginId: string
@@ -69,11 +133,13 @@ export interface IntegrationSetupStatusItem {
   activeConnectionCount: number
   reauthConnectionCount: number
   status: IntegrationSetupStatus
+  runtimeReady: boolean
+  runtimeKind: 'native_connector' | 'configuration_only'
 }
 
 export interface IntegrationConnection {
   id: string
-  provider: IntegrationProvider
+  provider: NativeIntegrationProvider
   authMode: IntegrationAuthorizationMode
   displayName: string
   status: 'active' | 'reauth_required' | 'revoked'
@@ -93,7 +159,7 @@ export interface IntegrationAcceptanceCheck {
 
 export interface IntegrationAcceptanceResponse {
   connectionId: string
-  provider: IntegrationProvider
+  provider: NativeIntegrationProvider
   status: 'passed' | 'failed'
   checkedAt: string
   checks: IntegrationAcceptanceCheck[]
@@ -104,6 +170,10 @@ export type IntegrationActionId =
   | 'gmail.read_message'
   | 'gmail.create_draft'
   | 'gmail.send_message'
+  | 'google-calendar.list_events'
+  | 'google-calendar.find_free_time'
+  | 'google-calendar.create_event'
+  | 'google-calendar.update_event'
   | 'feishu.send_message'
   | 'feishu.bitable.list_records'
   | 'feishu.bitable.create_record'
@@ -170,8 +240,31 @@ export function updateIntegrationInstallation(installationId: string, enabled: b
   return apiPatch<IntegrationInstallation>(`/integrations/installations/${installationId}`, { enabled })
 }
 
-export function uninstallIntegration(installationId: string) {
-  return apiDelete<{ ok: boolean; id: string }>(`/integrations/installations/${installationId}`)
+export function getIntegrationInstallationImpact(installationId: string) {
+  return apiGet<IntegrationInstallationImpact>(`/integrations/installations/${installationId}/impact`)
+}
+
+export function getIntegrationUpgradePreview(installationId: string) {
+  return apiGet<IntegrationUpgradePreview>(`/integrations/installations/${installationId}/upgrade-preview`)
+}
+
+export function upgradeIntegration(installationId: string, preview: IntegrationUpgradePreview) {
+  return apiPost<IntegrationInstallation>(`/integrations/installations/${installationId}/upgrade`, {
+    expectedCurrentVersion: preview.currentVersion,
+    targetVersion: preview.targetVersion,
+    expectedImpactHash: preview.impact.impactHash,
+    confirmed: true,
+  })
+}
+
+export function uninstallIntegration(installationId: string, impactHash?: string) {
+  const searchParams = new URLSearchParams()
+  if (impactHash) {
+    searchParams.set('confirmImpact', 'true')
+    searchParams.set('expectedImpactHash', impactHash)
+  }
+  const suffix = searchParams.size ? `?${searchParams.toString()}` : ''
+  return apiDelete<{ ok: boolean; id: string }>(`/integrations/installations/${installationId}${suffix}`)
 }
 
 export function listIntegrationProviderConfigs() {
@@ -185,8 +278,9 @@ export function listIntegrationSetupStatus() {
 export function saveIntegrationProviderConfig(
   provider: IntegrationProvider,
   body: {
-    clientId: string
+    clientId?: string
     clientSecret?: string
+    credentials?: Record<string, string>
     authorizationMode: IntegrationAuthorizationMode
     enabled: boolean
   },
@@ -201,8 +295,11 @@ export function listIntegrationConnections() {
 export function startGmailAuthorization(displayName = '我的 Gmail') {
   return apiPost<{ authorizationUrl: string }>('/integrations/connections/gmail/authorize', { displayName })
 }
+export function startGoogleCalendarAuthorization(displayName = '我的 Google 日历') {
+  return apiPost<{ authorizationUrl: string }>('/integrations/connections/google-calendar/authorize', { displayName })
+}
 
-export function connectWorkspaceIntegration(provider: Exclude<IntegrationProvider, 'gmail'>, displayName = '') {
+export function connectWorkspaceIntegration(provider: Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar'>, displayName = '') {
   return apiPost<IntegrationConnection>(`/integrations/connections/${provider}/workspace`, { displayName })
 }
 

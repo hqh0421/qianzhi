@@ -1,7 +1,7 @@
 # 集成与插件市场进度台账
 
-更新时间：2026-08-06
-状态：唯一插件市场台账；Gmail、飞书、钉钉 P0 集成及 Agent/工作流参数链路已完成，真实租户复验、M4 市场治理与 P1 事件订阅待后续实施
+更新时间：2026-08-10
+状态：唯一插件市场台账；11 个市场插件均已具备应用配置入口，Gmail、飞书、钉钉、Google Calendar 为原生运行 Connector，其余 7 个为“配置已保存/运行待接入”；Google Calendar 1.0.0 的 OAuth、验收与四个动作已完成，真实租户复验、其余 MCP/Connector 扩展、M4 签名/回滚与 P1 事件订阅待实施
 主方案：[SaaS 连接器与授权架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场结构与交付方案](../tech/THIRD_PARTY_APP_MARKETPLACE.md)
 
 > 本台账只记录三方应用插件市场、应用授权和 Connector 的实施状态。现有 Skill/MCP 能力仍由后端、前端和项目总览台账追踪；当前代码事实以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
@@ -10,15 +10,16 @@
 
 | 能力 | 当前状态 | 证据 | 下一步 |
 | :--- | :--- | :--- | :--- |
-| 集成入口 | 三家 Connector P0 完成 | `/integrations` 提供 11 个目录插件；其中 Gmail、飞书、钉钉开放真实 Connector，“我的插件”展示真实安装、配置、连接和动作状态 | M1 后续补版本更新提示与影响分析 |
+| 集成入口 | 11 个插件配置入口完成，四家 Connector P0 完成 | `/integrations` 提供 11 个目录插件并全部支持动态应用配置；Gmail、飞书、钉钉、Google Calendar 开放真实 Connector，其余 7 个明确显示运行待 MCP/Connector 接入 | 依次接入 Outlook、GitHub、Notion 和钉钉用户授权/MCP |
 | Skill 市场接入 | 已有导入主链 | 支持 SkillHub、GitHub、URL、本地包安装与来源同步 | 继续作为技能页能力，不混入三方应用市场 |
 | MCP 管理 | 已有工具子集 | MCP Server/Tool 管理、发现、HTTP 与受部署开关限制的 stdio | 已收纳到独立“自定义集成”入口 |
-| 插件 Catalog 与安装记录 | M1 部分完成 | 代码内置 11 个目录插件，Gmail、飞书、钉钉提供真实 Connector；Catalog 已提供严格 SemVer，安装记录从 Catalog 读取版本，安装/停用/卸载 API 已按工作区隔离并写审计 | M1 继续补版本持久化、更新提示、版本 diff 和受影响资源分析 |
-| 通用 Credentials/Connection | 三家 P0 完成 | Gmail 使用个人 OAuth；飞书/钉钉使用工作区企业应用 Connection；token 加密保存，支持按需刷新、手动验证和断开，且不进入 API/Agent 上下文 | 补跨进程分布式刷新锁、密钥轮换和真实租户联调 |
+| 插件 Catalog 与安装记录 | M1 已完成（基础版） | 代码内置 11 个目录插件；安装记录持久化当前版本，API 返回最新版本与可升级状态；Gmail、飞书、钉钉、Google Calendar 具有不可变版本快照，可预览动作、权限、数据分类差异及连接/动作/工作流影响，升级与有依赖卸载均需显式确认并写审计 | M4 将代码内快照升级为签名发布物、兼容性检查和可回滚版本仓库 |
+| 通用 Credentials/Connection | 11 家应用配置、四家运行 Connection 完成 | 统一 Provider Registry 覆盖 11 个插件的授权模式和动态字段；Gmail/Google Calendar 使用个人 OAuth，飞书/钉钉使用工作区企业应用 Connection；凭据和 Token 加密保存且不进入 API/Agent 上下文 | 将其余 7 家从 configuration_only 逐步升级为 OAuth/MCP/Connector，并补刷新锁与密钥轮换 |
 | Gmail Connector | P0 完成 | owner 可搜索/读取邮件、创建草稿和发送邮件；四个动作均需显式绑定，草稿/发送即使在 `full_access` 下也逐次审批 | 真实 Google 测试账号验收、增量授权与事件同步 |
 | 飞书 Connector | P0 完成 | 工作区共享连接支持发消息、多维表格读/新增/更新和文档读取；写动作强制审批，表格写入要求幂等键 | 真实租户权限验收、Webhook 与资源级授权 |
 | 钉钉 Connector | P0 完成 | 工作区共享连接支持机器人群消息和创建待办；写动作强制审批，待办使用 `sourceId` 幂等键，P0 禁止 @所有人 | 真实租户权限验收、事件回调与更多业务动作 |
-| 市场治理 | 未开始 | 无版本审阅、签名扫描、权限 diff 或更新回滚 | M4 建设可信来源与升级流程 |
+| Google Calendar Connector | P0 代码完成 | 个人 Google OAuth/PKCE 连接支持查询日程、查询忙闲、创建和更新事件；写动作强制审批，创建事件使用幂等键 | 真实 Google 测试账号只读验收与专用测试日历写动作复验 |
+| 市场治理 | 部分完成（升级审阅底座） | 已实现版本提示、权限/动作/数据分类 diff、风险分级、受影响资源快照哈希、显式确认和升级审计；不自动升级现有安装 | M4 补可信来源、包签名/扫描、发布物归档、兼容性门禁和回滚 |
 
 ## 统一管理范围
 
@@ -26,7 +27,7 @@
 
 - 插件 Catalog、市场卡片、详情抽屉、安装/卸载和版本信息。
 - “我的”页面、安装状态、配置进度、应用配置弹窗和本地化配置流程。
-- Gmail、飞书、钉钉的 Connection、动作绑定、权限、连接抽屉和租户验收。
+- Gmail、飞书、钉钉、Google Calendar 的 Connection、动作绑定、权限、连接抽屉和租户验收。
 - 真实租户验收、浏览器回归、Webhook、刷新锁、资源授权和市场治理。
 
 Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只有它们在插件市场页面中的入口或展示行为记录在本台账。
@@ -35,34 +36,35 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 | 能力 | 状态 | 当前事实 | 后续 |
 | :--- | :--- | :--- | :--- |
-| Catalog 元数据 | 已完成 | 卡片和详情包含版本、发布者、分类、标签、能力、配置要求和安装步骤；本地安装状态来自工作区记录，不展示未经验证的外部安装量 | Catalog 快照同步与版本差异审阅 |
+| Catalog 元数据 | 已完成基础版 | 卡片和详情包含版本、发布者、分类、标签、能力、配置要求和安装步骤；Gmail、飞书、钉钉、Google Calendar 增加安全相关发布快照，记录动作、权限、数据分类和发布说明 | 将代码内快照迁移到签名 Catalog 发布物 |
 | 常见插件目录 | 已完成（目录层） | 已接入钉钉、企业微信、微信、Outlook、Gmail、GitHub、Slack、Notion 等中文目录项 | 按 Connector 完成度逐个开放真实授权 |
-| 安装与详情 | 已完成 | 市场保留“安装”和“详情”两块；详情抽屉可本地安装/卸载，不跳转外部市场 | 增加安装兼容性检查和升级影响提示 |
-| 安装状态 | 部分完成 | 真实状态以 `integration_installations` 为准；目录版本为展示快照，安装不等于授权 | 版本持久化、升级、回滚和受影响资源分析 |
+| 安装与详情 | 已完成 | 市场保留“安装”和“详情”两块；“我的插件”对旧版本显示升级入口，升级弹窗展示版本差异、风险、依赖资源和发布说明；卸载先展示资源影响 | 增加安装兼容性、签名验证和回滚入口 |
+| 安装状态 | 已完成基础版 | 真实状态以 `integration_installations` 为准；已安装版本不会被目录静默覆盖，目录新版本只触发提示；升级提交校验当前版本、目标版本和最新影响哈希 | M4 补历史发布物归档与一键回滚 |
 
 ## “我的”页面与配置体验
 
 | 能力 | 状态 | 当前事实 | 验收关注 |
 | :--- | :--- | :--- | :--- |
 | 我的插件工作台 | 已完成基线 | 展示安装数、停用数、连接数，支持搜索及全部/待配置/已连接/已停用筛选；Gmail 邮件使用右侧列表/正文双栏抽屉，不再追加到页面底部 | 已完成空工作区桌面/移动端浏览器回归；带真实连接的抽屉数据态继续随租户验收复核 |
-| 插件生命周期 | 已完成 | 卡片内支持启用/停用、配置应用、查看详情和卸载，保留当前插件上下文和错误信息 | 状态刷新与失败重试体验 |
-| 应用配置 | 已完成基线 | Gmail、飞书、钉钉均使用本地弹窗；显示准备说明、字段、OAuth 回调地址和 Secret 留空保留规则；`setupStatus` 已统一聚合安装、配置和连接状态 | 真实租户失败重试与连接数据态浏览器回归 |
+| 插件生命周期 | 已完成 | 卡片内支持启用/停用、配置应用、查看详情、升级审阅和卸载；升级/卸载期间保留当前上下文，资源快照变化时拒绝旧确认并要求重新审阅 | 补升级失败恢复与回滚体验 |
+| 应用配置 | 11 个插件已完成统一基线 | 统一弹窗由后端 Provider Registry 下发字段、说明和步骤；Outlook 等多字段 Provider 可保存结构化加密凭据，未知字段被拒绝，Secret 留空保留且不回显；`setupStatus` 区分配置保存与运行连接 | 迁移到版本化 Credential Vault，并补真实租户失败重试与浏览器数据态回归 |
 | 连接管理 | 已完成基线 | 连接数量和“连接管理”归属在对应插件卡片内，展开连接抽屉后查看验证、断开、租户验收和动作权限 | 移动端溢出、加载和空状态回归 |
-| 非 Connector 插件 | 已完成 | 只展示安装与详情，不进入应用授权，避免“已安装”被误认为“已授权” | Connector 接入后补 Provider 专属引导 |
+| 非 Connector 插件 | 配置入口已完成，运行待接入 | 企业微信、微信、Outlook、GitHub、Slack、Notion、Teams 均可打开专属字段表单并安全保存；状态为 `configuration_saved`，市场显示“规划动作”，不会误报为已连接或动作可用 | 按账号授权与 MCP 集成方案接入真实 OAuth/MCP/Connector |
 
 ## 真实租户验收
 
 ### 当前结论
 
-- 代码能力已完成：`POST /api/v1/integrations/connections/{connection_id}/acceptance` 提供脱敏、只读验收。
-- 真实租户结论仍未形成完整通过证据：Gmail 已有真实 OAuth 连接，2026-08-06 本地日志确认邮件列表和正文接口均返回 HTTP 200；但一键验收报告与写动作复验尚未留档。飞书、钉钉仍缺真实企业租户凭据。Mock、单元测试和空工作区浏览器回归均不能替代真实租户验收。
-- 安全边界已完成：验收不发 Gmail 邮件、不创建草稿、不发送飞书消息、不写飞书多维表格、不发钉钉群消息、不创建钉钉待办。
+- 代码能力已完成：`POST /api/v1/integrations/connections/{connection_id}/acceptance` 为 Gmail、飞书、钉钉、Google Calendar 提供脱敏、只读验收。
+- 真实租户结论仍未形成完整通过证据：Gmail 已有真实 OAuth 连接，2026-08-06 本地日志确认邮件列表和正文接口均返回 HTTP 200；但一键验收报告与写动作复验尚未留档。Google Calendar 尚未使用真实测试账号执行一键验收；飞书、钉钉仍缺真实企业租户凭据。Mock、单元测试和空工作区浏览器回归均不能替代真实租户验收。
+- 安全边界已完成：验收不发 Gmail 邮件、不创建草稿、不创建或更新 Google 日历事件、不发送飞书消息、不写飞书多维表格、不发钉钉群消息、不创建钉钉待办。
 
 ### 自动检查项
 
 | Provider | 检查内容 | 代码状态 |
 | :--- | :--- | :--- |
 | Gmail | 连接状态、Token lease、`gmail.readonly` Scope、`users/me/profile` 只读探针 | 已实现 |
+| Google Calendar | 连接状态、Token lease、Calendar 双 Scope、`calendars/primary` 只读探针 | 已实现 |
 | 飞书 | 连接状态、租户 Token 获取、企业应用令牌链路 | 已实现 |
 | 钉钉 | 连接状态、企业应用 Token 获取、企业应用令牌链路 | 已实现 |
 | 全部 | 写操作保护、`integration.connection_acceptance_checked` 审计、不返回 Secret/Token | 已实现 |
@@ -70,6 +72,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 ### 真实执行清单
 
 - Gmail：真实测试邮箱 OAuth、只读探针、搜索/正文/草稿/发送动作绑定与审批；发送使用专用测试收件箱。
+- Google Calendar：真实测试账号 OAuth、主日历只读探针、日程/忙闲查询及创建/更新动作绑定与审批；写操作使用专用测试日历。
 - 飞书：真实企业应用配置、租户验收、消息/多维表格/文档资源权限；写操作使用专用测试群和测试表。
 - 钉钉：真实企业应用配置、租户验收、机器人群消息/待办权限；写操作使用专用测试群和测试用户。
 - 每次记录工作区、Provider、Connection ID、时间、平台应用版本、管理员及截图/平台审计记录；不得记录 Secret、Token 或邮件正文。
@@ -78,16 +81,17 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 | 门禁 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| 代码与自动化检查 | 已完成 | 验收、目录、Connection、三家 Connector 定向回归已覆盖 |
+| 代码与自动化检查 | 已完成 | 验收、目录、Connection、四家 Connector 定向回归已覆盖 |
 | Gmail 真实只读验收 | 部分通过，待验收报告 | 邮件列表与正文真实接口已返回 HTTP 200，证明 API、Scope 和代理链路可用；仍需重新执行一键验收并保存脱敏报告 |
+| Google Calendar 真实只读验收 | 待执行 | 需要可用的 Google 测试账号、启用 Calendar API 的 OAuth 应用和专用测试日历 |
 | 飞书、钉钉真实只读验收 | 待执行 | 需要可用的真实企业租户和平台应用配置 |
-| 三家真实写操作验收 | 待执行 | 必须在动作绑定、审批和专用测试资源下执行 |
+| 四家真实写操作验收 | 待执行 | 必须在动作绑定、审批和专用测试资源下执行 |
 | 资源级 Grant 回读 | 未完成 | 飞书/钉钉尚未提供完整资源级授权回读 |
 
 ## 统一交互约定
 
 1. 市场负责发现、详情和安装；“我的”负责已安装插件生命周期与配置进度。
-2. 安装目录插件不会自动进入应用连接区域，只有具备 Connector 的 Provider 才显示授权入口。
+2. 所有目录插件安装后都可进入应用配置；只有已具备运行 Connector/MCP 的 Provider 才显示账号授权、连接管理和动作入口。
 3. 配置弹窗、连接抽屉和验收结果均在本地页面完成，不跳转外部 Marketplace。
 4. Secret 只提交后端加密保存，前端不读取或回显；更新时留空表示保留原密文。
 5. 连接失效只进入 `reauth_required`，不删除安装记录，也不静默切换其他账号。
@@ -164,15 +168,15 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 | ID | 目标 | 状态 | 验收摘要 |
 | :--- | :--- | :--- | :--- |
 | IMP-M0 | 市场信息架构 | 已完成 | 可浏览官方只读目录；市场、我的、授权与现有 Skill/MCP 高级入口共存 |
-| IMP-M1 | 安装与版本记录 | 部分完成 | Gmail、飞书、钉钉可安装、停用、卸载且有审计；版本目录、升级提示和卸载影响分析待完成 |
-| IMP-M2 | OAuth 与连接生命周期 | 已完成（P0） | Gmail OAuth/PKCE/个人 Connection，以及飞书/钉钉工作区应用 Connection、加密 token、刷新与断开已实现 |
-| IMP-M3 | 企业 Connector 与受控动作 | 已完成（P0） | 三家共 11 个动作已接入 Agent Registry；owner/工作区权限、可信 actor、scope 和写操作审批均在服务端复核 |
-| IMP-M4 | 市场治理 | 未开始 | 来源、签名、权限 diff、升级审阅和回滚不允许绕过 |
+| IMP-M1 | 安装与版本记录 | 已完成（基础版） | Gmail、飞书、钉钉可安装、停用、卸载和显式升级；安装版本持久化，支持更新提示、版本 diff、影响分析、快照过期保护与审计 |
+| IMP-M2 | OAuth 与连接生命周期 | 已完成（P0） | Gmail/Google Calendar OAuth/PKCE/个人 Connection，以及飞书/钉钉工作区应用 Connection、加密 token、刷新与断开已实现 |
+| IMP-M3 | 企业 Connector 与受控动作 | 已完成（P0） | 四家共 15 个动作已接入 Agent Registry；owner/工作区权限、可信 actor、scope 和写操作审批均在服务端复核 |
+| IMP-M4 | 市场治理 | 进行中 | 权限 diff、升级审阅和影响快照已落地；可信来源、包签名/扫描、兼容性门禁、发布物归档和回滚仍不允许绕过 |
 
 ## 验证清单
 
 - `integration.manage` 以外成员不能安装工作区插件、修改共享 Connection 或查看令牌元数据。
-- 个人 Gmail 连接不能被同工作区其他成员枚举或调用；飞书/钉钉 P0 仅提供管理员建立的工作区共享连接。
+- 个人 Gmail/Google Calendar 连接不能被同工作区其他成员枚举或调用；飞书/钉钉 P0 仅提供管理员建立的工作区共享连接。
 - 发送消息、邮件、待办、日程和表格写入必须经过动作级审批；安装或授权本身不能绕过审批。
 - Connection 失效只进入 `reauth_required`，不会删除安装记录或让 Agent 静默改用其他账号。
 - 插件更新若增加 scopes、动作或数据分类，必须经过版本差异审阅后才能启用。
@@ -568,3 +572,114 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 插件矩阵复核：Gmail 4 个、飞书 5 个、钉钉 2 个 P0 动作均已接入同一 Agent/工作流执行、可信 actor、动作绑定和审批链路，未发现新的 P0 代码缺口。P1 Webhook/事件触发、资源级 Grant、跨进程刷新锁和 M4 版本治理仍按原里程碑保留，不能以本地测试替代。
 - 真实 Gmail 只读补充证据：开发环境中同一 Connection 的邮件列表接口与邮件正文接口分别返回 HTTP 200；日志只记录路由、状态码和耗时，台账不记录邮件正文、Token 或 Secret。该证据不代表发信动作或一键租户验收报告已通过。
 - 验证：集成、Connector、OAuth、动作绑定、工作流与权限定向测试 `69 passed, 1 skipped`；前端 `pnpm type-check` 通过；Python `compileall` 与 Ruff 非行长规则检查通过；浏览器桌面及 `390×844` 窄屏回归无横向溢出、无控制台错误；`git diff --check` 通过。
+
+## 2026-08-10 插件版本升级审阅与资源影响分析
+
+### 本轮完成
+
+- IMP-M1 版本治理基础版完成：安装记录继续固定已安装 `version`，目录响应新增 `latestVersion` 与 `updateAvailable`；目录版本变化只产生提示，不静默覆盖现有安装。
+- Gmail、飞书、钉钉增加不可变发布快照，记录动作、权限、数据分类与发布说明；保留 `0.9.0` 历史快照用于验证 `1.0.0` 升级差异。其他目录插件在没有历史快照时按“基线未知/高风险”处理，不伪造精确差异。
+- 新增影响分析：按工作区统计安装关联的 Connection、已启用且暴露的动作绑定，以及引用该插件动作的工作流；同一工作流的多个节点合并展示。结果排序后连同当前安装版本生成 SHA-256 `impactHash`。
+- 新增 `GET /api/v1/integrations/installations/{id}/impact`、`GET /installations/{id}/upgrade-preview` 和 `POST /installations/{id}/upgrade`。升级必须同时提交已审阅的当前版本、目录目标版本、影响哈希和 `confirmed=true`；版本或资源变化会返回冲突并要求重新预览。
+- 卸载改为两阶段确认：前端先展示连接、动作和工作流影响；存在依赖时，后端 `DELETE /installations/{id}` 必须收到最新 `expectedImpactHash` 与 `confirmImpact=true`，防止只改前端确认文案就绕过门禁。
+- “我的插件”对旧版本显示“当前 → 最新”及升级入口；审阅弹窗展示新增/移除动作、权限、数据分类、发布说明、风险级别和受影响资源。升级和卸载审计补充版本及影响数量，不记录 Secret、Token 或业务正文。
+- 当前 Catalog 中三家 Connector 均为 `1.0.0`，所以新安装不会人为显示升级；历史安装或目录后续发布更高版本时入口自动出现。测试使用 `0.9.0 → 1.0.0` 验证流程，没有为了展示功能虚构新发布版本。
+
+### 开源项目借鉴
+
+- Dify 本地参考：`reference-projects/dify/web/app/components/plugins/update-plugin/from-market-place.tsx` 在升级确认框中并列展示原版本与目标版本，并在用户确认后跟踪升级任务；`plugin-detail-panel/detail-header/hooks/use-detail-header-state.ts` 通过 `latest_version !== version` 判断更新提示；后端实现位于 `reference-projects/dify/api/core/plugin/plugin_service.py`。线上对应代码：[Dify 插件市场升级弹窗](https://github.com/langgenius/dify/blob/main/web/app/components/plugins/update-plugin/from-market-place.tsx)；其 [v1.3.0 发布说明](https://github.com/langgenius/dify/discussions/18612) 也明确增加插件新版本 UI 提示。
+- n8n 本地参考：`reference-projects/n8n/packages/workflow/src/versioned-node-type.ts` 为不同节点版本保留独立实现，`reference-projects/n8n/packages/workflow/src/workflow.ts` 按工作流节点保存的 `typeVersion` 解析实现。线上对应代码：[VersionedNodeType](https://github.com/n8n-io/n8n/blob/master/packages/workflow/src/versioned-node-type.ts) 与 [workflow.ts](https://github.com/n8n-io/n8n/blob/master/packages/workflow/src/workflow.ts)。
+- 本项目只借鉴治理模式，没有复制上游代码：采用 Dify 的“明确提示 + 当前/目标版本 + 显式确认”，并吸收 n8n 的“运行资产继续绑定既有版本”原则；在此基础上增加权限/数据分类差异、工作区资源影响和快照哈希门禁，适配本项目的 Connection、Action Binding、Workflow 与审计模型。
+
+### 代码与验证证据
+
+- 后端：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_installation_service.py`、`backend/app/schemas/integration_installation.py`、`backend/app/api/v1/integrations.py`。
+- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`、`apps/web/app/integrations/page.css`。
+- 测试：完整集成模块回归 `49 passed`；本次 Python 文件 Ruff 全部通过，`compileall` 通过；本次两个前端文件的 TypeScript 定向编译诊断通过，`git diff --check` 通过。
+- Web 全量 `tsc --noEmit` 当前仍被本轮之外的既有问题阻断：`apps/web/blocks/registry.ts` 存在重复对象属性，`apps/web/components/workflow/editors/iteration-config-editor.tsx` 的 Edge 类型与可空 `sourceHandle` 不一致；输出未指向本次集成文件。仓库 ESLint 9 尚未提供 `eslint.config.*`，不能作为本轮通过证据。
+
+### 剩余边界与下一步
+
+- IMP-M4 尚未完成可信来源、发布包签名/扫描、兼容性矩阵、不可变发布物存储和一键回滚；本轮代码内发布快照只是治理底座，不能宣称供应链安全完成。
+- 影响哈希提供乐观并发保护，但尚未用数据库事务锁覆盖“最终校验到提交”之间的极短竞态；M4 应增加安装行锁/发布事务及失败恢复记录。
+- 当前严格 SemVer 只接受三段数字版本，不处理预发布标签；后续 Catalog 服务化时统一引入成熟 SemVer 解析与升级通道策略。
+- 下一实现顺序：M4 签名发布物与版本归档/回滚，随后 P1 Gmail/飞书/钉钉事件 Webhook；真实租户验收仍按本台账门禁独立执行。
+
+## 2026-08-10 11 个插件统一应用配置与 MCP/账号授权调研
+
+### 本轮问题结论
+
+- 根因确认：市场有 11 个插件，但后端 `IntegrationProvider`、Provider Config Service 和前端配置入口只注册 Gmail、飞书、钉钉，导致 Outlook 等 8 个插件只能安装/查看详情，无法打开应用配置。
+- 本轮新增统一 Provider Registry，覆盖 Gmail、飞书、钉钉、企业微信、微信公众号、Outlook、GitHub、Slack、Notion、Google Calendar、Microsoft Teams 的授权模式、动态凭据字段、说明、步骤和运行类型。
+- 前端移除三家白名单和固定双字段表单。所有已安装插件均有“配置应用/应用设置”入口，Outlook 可填写 Tenant ID、Client ID、Client Secret，Slack/Teams/微信等按各自字段动态渲染。
+- 结构化凭据继续经过现有模型的服务端加密列保存；更新时空值保留旧密文，Overview/API 不返回任何凭据值，未知字段直接拒绝，审计只记录字段名。
+- Gmail、飞书、钉钉继续标记为 `native_connector`；其余 8 个标记为 `configuration_only`。聚合状态新增 `configuration_saved`，市场把动作数标为“规划动作”，详情和“我的插件”明确提示“运行连接待接入”，不把可配置误报为可运行。
+- 当前结构化凭据暂时复用现有加密 `client_secret` 列保存白名单 JSON，没有新增明文字段；长期应迁移到独立、版本化的 Credential Vault。
+
+### 开源方案与决策
+
+- 新增方案文档：[插件账号授权与 MCP 集成方案](../tech/PLUGIN_ACCOUNT_AUTH_AND_MCP_INTEGRATION_PROPOSAL.md)。
+- 安全结论：不实现第三方账号密码收集。用户点击连接后应在 Google、Microsoft、钉钉、GitHub 等官方页面输入账号、密码和 MFA，本项目只接收 OAuth 授权码/Token；API Key/Webhook 由管理员最小权限配置。
+- 钉钉：优先借鉴本地 `reference-projects/dingtalk-workspace-cli` 的浏览器登录、Device Flow、多账号 Profile、Token 刷新和 MCP 服务发现；该仓库来自钉钉官方开源组织。
+- Google：保留现有 Gmail OAuth 基础设施，Google Calendar 优先复用同一 Token/Scope 模型；Google 官方 `google/mcp` 已列出 Workspace 开源 MCP，可作为后续广覆盖参考。
+- GitHub/Notion：优先评估官方 MCP Server；GitHub 支持浏览器 OAuth/设备码/PAT，Notion 支持 stdio/Streamable HTTP 和 Integration Token。
+- Microsoft：企业租户评估官方 Mail/Calendar/Teams 远程 MCP；普通 Outlook/Teams 以 Microsoft Graph OAuth Connector 兜底。
+- 通用平台：Nango 最适合作为多租户 OAuth Broker 候选但需 Elastic License/免费版能力评审；Activepieces 适合借鉴 Piece→MCP 与审批；Composio 可最快覆盖长尾插件但依赖托管后端和外部令牌托管，只作为显式启用的可选云模式。
+
+### 代码证据
+
+- Provider 注册与安全保存：`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_provider_config_service.py`、`backend/app/schemas/integration_provider_config.py`。
+- 状态与目录能力：`backend/app/services/integration_setup_status_service.py`、`backend/app/services/integration_catalog_service.py`、`backend/app/schemas/integration_setup.py`、`backend/app/schemas/integration_catalog.py`。
+- API 与审计：`backend/app/api/v1/integrations.py`。
+- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- 测试：`backend/tests/test_integration_provider_config_service.py`、`backend/tests/test_integration_setup_status_service.py`、`backend/tests/test_integration_catalog_service.py`。
+
+### 验证
+
+- 全部集成相关后端回归：`53 passed, 1 skipped`；跳过项为既有环境条件测试。
+- 本轮 Python 文件 Ruff 检查全部通过。
+- 本次两个前端文件的 TypeScript 定向编译诊断通过。
+- Web 全量 TypeScript 仍被本轮之外既有问题阻断：`apps/web/blocks/registry.ts` 重复对象属性，以及 `apps/web/components/workflow/editors/iteration-config-editor.tsx` Edge 类型不兼容；错误未指向集成文件。
+- 项目 ESLint 9 未提供 `eslint.config.*`，因此不能把 ESLint 作为通过证据。
+
+### 下一步顺序
+
+1. Outlook 实现 Microsoft Entra Authorization Code + PKCE 和 Graph Mail 验收。
+2. GitHub 接官方 MCP OAuth；Notion 接官方 MCP sidecar/HTTP。
+3. 钉钉以 dingtalk-workspace-cli 做 Device/OAuth + 服务发现 POC，同时保留当前企业 App Connector。
+4. Nango 自建版做多租户 OAuth POC并完成许可证评审；Activepieces/Composio 只作为 sidecar或可选云模式评估。
+
+## 2026-08-10 Google Calendar 1.0.0 原生 Connector
+
+### 本轮完成
+
+- Google Calendar 从 `0.1.0 configuration_only` 升级为 `1.0.0 native_connector`。新安装直接使用 1.0.0；已安装 0.1.0 不会被静默提升，必须先审阅新增的 4 个动作、2 个 OAuth Scope 和 3 类数据分类后显式升级，旧版在聚合状态中不会误显示为可连接。
+- 复用 Gmail 的 Google Authorization Code + PKCE 基础设施，但为 Calendar 使用独立回调 `/api/v1/integrations/oauth/google-calendar/callback`、独立一次性 state 和 `calendar.readonly` / `calendar.events` Scope。Token 只保存在服务端 Connection Credential 中，支持过期前刷新、撤销和 `reauth_required`。
+- 新增 Calendar API Adapter：查询事件、查询多个日历忙闲、创建事件、更新事件。返回值只保留事件 ID、标题、时间、有限长度说明、参与人状态和链接，不返回访问令牌；创建事件从幂等键生成稳定的 Google event ID。
+- 新增 4 个显式动作：`google-calendar.list_events`、`google-calendar.find_free_time`、`google-calendar.create_event`、`google-calendar.update_event`。读取动作不要求审批；创建和更新在动作绑定、Agent Runtime 与 `full_access` 模式下仍逐次强制审批。
+- 新增只读租户验收：校验连接、Token、双 Scope，并调用 `calendars/primary`；验收不会创建或更新日程。插件中心支持保存 Google OAuth Web 应用、显示准确回调地址、发起个人授权、管理连接、执行验收和逐项启停动作。
+- 兼容 0.1.0 已保存的结构化 OAuth 配置：升级后可继续读取旧 JSON 白名单凭据，用户下次保存时迁移到原生双字段存储格式，不要求重新暴露或手工复制 Secret。
+
+### 安全与运行边界
+
+- 本项目不收集 Google 账号密码或 MFA；用户只在 Google 官方授权页登录。本项目保存的是工作区管理员配置的 OAuth Client 与用户授权后返回的 Token。
+- `calendar.events` 只作为创建/更新动作的服务端 Scope 门禁；连接存在并不自动开放动作，动作必须由连接 owner 显式启用。个人 Calendar Connection 不能被同工作区其他成员枚举或调用。
+- 创建事件要求 8 字符以上幂等键，参与人地址规范化并去重；更新事件至少包含一个变更字段，开始/结束时间必须同时提交。401、403、404、409、429 和 Calendar API 未启用均返回脱敏、可操作的错误信息。
+- 当前仅完成代码与自动化验收，尚未使用真实 Google 测试账号形成 Calendar 一键验收报告，也未执行专用测试日历的创建/更新复验，因此不能标记真实租户通过。
+
+### 代码与验证证据
+
+- 后端：`backend/app/services/google_calendar_connector_service.py`、`backend/app/services/integration_oauth_service.py`、`backend/app/services/integration_action_binding_service.py`、`backend/app/services/integration_acceptance_service.py`、`backend/app/api/v1/integrations.py`。
+- 目录与兼容：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_provider_config_service.py`、`backend/app/services/integration_setup_status_service.py`。
+- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- Calendar、既有集成与数据库修复迁移定向回归：`54 passed`；本轮相关 Python 文件 Ruff 检查通过，`git diff --check` 通过。
+- 数据库检查已关闭既有漂移：新增前向修复迁移 `20260810_0045`；统一迁移链为工作流调度 `0042/0043`、Graph RAG `0044`、API Key schema 修复 `0045`。本地 PostgreSQL 已校准并升级至唯一 head `20260810_0045`；`workflow_tool_api_keys.created_at/updated_at` 已收紧为非空，`key_prefix` 索引已补齐；工作流调度模型补回 `uq_workflow_schedules_workflow_source_node` 唯一约束，与 `0043` 迁移保持一致。`alembic check` 返回 `No new upgrade operations detected`。
+- 后端全量回归最终为 `413 passed, 1 skipped`；同步更新 SSE/路由/Workspace Agent 的旧测试契约，并为普通 `/agents/chat` 补齐可信 actor 上下文回归，当前仅有 `.pytest_cache` 目录 ACL 导致的非功能性警告。
+- Web 全量 TypeScript 检查 `pnpm --filter @qianzhi/web type-check` 已通过。
+
+### 下一步顺序
+
+1. 使用专用 Google 测试账号和测试日历执行 OAuth、只读探针、查询/忙闲、创建/更新及审批全链路验收，只记录脱敏报告。
+2. 实现 Outlook 的 Microsoft Entra Authorization Code + PKCE、Graph Mail 只读验收和受控邮件动作。
+3. 接入 GitHub 官方 MCP OAuth 与 Notion 官方 MCP sidecar/HTTP；随后推进钉钉用户授权/服务发现 POC。
+4. 延续 IMP-M4 的签名发布物、兼容性门禁、版本归档和回滚；真实租户与供应链治理不得由单元测试替代。

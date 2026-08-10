@@ -22,6 +22,8 @@ class IntegrationCatalogItem(BaseSchema):
     component_types: list[Literal["connector", "mcp", "skill"]] = Field(alias="componentTypes")
     action_count: int = Field(default=0, ge=0, alias="actionCount")
     availability: CatalogAvailability
+    configuration_available: bool = Field(default=True, alias="configurationAvailable")
+    runtime_ready: bool = Field(default=False, alias="runtimeReady")
     risk_level: Literal["read", "write", "external"] = Field(alias="riskLevel")
     detail_url: str = Field(default="", alias="detailUrl")
     tags: list[str] = Field(default_factory=list)

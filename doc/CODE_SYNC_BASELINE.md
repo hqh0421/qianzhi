@@ -50,7 +50,7 @@ FastAPI
 | 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
 | Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度 |
 | Agent Registry | `/api/v1/agents/registry` | 动态工具、MCP、Skill 管理 |
-| 集成目录 | `/api/v1/integrations` | 三家官方目录、安装、加密应用配置与 Connection 生命周期；Gmail 支持个人 OAuth 和搜索/正文/草稿/发送，飞书支持消息/多维表格/文档，钉钉支持群消息/待办；动作显式绑定并执行 owner/工作区权限与审批复核 |
+| 集成目录 | `/api/v1/integrations` | 11 个插件目录和统一加密应用配置；Gmail 与 Google Calendar 支持个人 OAuth，飞书/钉钉支持工作区 Connection；Gmail 提供搜索/正文/草稿/发送，Calendar 提供日程/忙闲/创建/更新，飞书提供消息/多维表格/文档，钉钉提供群消息/待办；动作显式绑定并执行 owner/工作区权限、Scope 与审批复核 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
@@ -156,12 +156,9 @@ Skill Run 表和工作流预览专表。
 - 支持异步索引、父子分段、多知识库检索、Embedding 缓存、结果格式化、解析器路由和 RAPTOR 基础能力。
 - 前端具有知识库列表、创建向导、文档详情、分段、命中测试和统计页面。
 - Graph RAG P0 已在 PostgreSQL 中加入实体、关系、事实和构建运行表；`GraphService` 支持显式 `主体 -- 关系 --> 客体` 标记的离线构建、按工作区/知识库隔离的只读查询以及与现有 PgVector 命中 ID 的证据合并。P0 API 为 `POST /api/v1/knowledge-bases/{kb_id}/graph/build` 和 `POST /api/v1/knowledge-bases/{kb_id}/graph/search`。
-- Graph RAG P1 已支持把现有 PgVector 命中的分段作为图谱锚点，进行最多两跳关系扩展；`KnowledgeService.retrieve()` 对关系问题自动路由并返回合并上下文/去重引用，同时将路由与命中统计写入 `knowledge_queries.retrieval_config`。Graph build API 现在支持 `documentIds` / `replaceExisting` 按文档增量重建，文档删除会清理对应图事实及孤立关系/实体。评测集位于 `backend/evals/graph_rag_p1_eval.json`。仍没有 LLM 实体抽取、实体消歧、时间事实、社区摘要和生产级冲突治理；普通向量/关键词链路保持不变。
-- Graph RAG 评测指标位于 `backend/evals/graph_rag_metrics.py`，已提供 Recall@K、引用覆盖率、关系事实精确率、关系三元组准确率、路由准确率、缺失样本报告及多案例聚合；当前仅完成确定性单元测试，真实人工答案与线上样本统计待补。
-- Graph RAG 评测入口 `backend/evals/graph_rag_metrics.py` 现支持精确关系三元组命中率，以及可选延迟 P50/P95、token 平均值和样本数统计；未采集字段保持 `null`，避免虚构线上质量结论。
-- Graph RAG 评测新增 `backend/evals/graph_rag_metrics.py` 文件入口，可对采集的检索结果计算路由准确率、Recall@K、引用覆盖率和关系事实准确率，并显式报告缺失样本。
-- Agent 知识工具 `knowledge_search` 已透传 Graph RAG 的路由、图谱事实、合并上下文和引用，知识库 Agent 会优先使用合并上下文；离线指标位于 `backend/evals/graph_rag_metrics.py`。
-- Graph RAG 评测新增 `backend/evals/graph_rag_metrics.py`，可对真实检索结果计算路由正确率、Recall@K、引用覆盖率和关系事实准确率；目前仍需补充人工标注答案集，才能评估最终回答质量。
+- Graph RAG P1 已支持把 PgVector 命中分段作为图谱锚点，进行最多两跳扩展；关系问题自动路由并返回融合分数、预算内上下文和去重引用。图查询具备节点上限、超时向量降级和上下文 token 门禁，预算与运行指标写入 knowledge_queries.retrieval_config；P2 的增量重建、时间事实、冲突治理、实体归一化与别名保留已有首个可验证切片。
+- Graph RAG 评测器支持路由准确率、纯向量/混合 Recall@K、召回提升、引用覆盖率、关系事实/三元组准确率、超时率、截断率、图查询 P50/P95 和上下文 token 均值；查询日志保存向量、图谱和引用来源快照，可直接复算并通过 CLI 质量门禁阻止退化。真实人工答案与线上样本结论仍待补。
+- Agent 知识工具 knowledge_search 已透传 Graph RAG 路由、图谱事实、合并上下文、引用、超时和预算观测；普通向量/关键词链路保持不变。
 - `doc/progress/RAG_PROGRESS.md` 后半部分保留了分阶段研发记录；当前状态以该文档顶部总览和本文为准。
 
 ## 9. 模型与配置事实

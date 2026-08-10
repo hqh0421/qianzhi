@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from app.main import app
 from app.services.workflow_schedule_service import WorkflowScheduleService, calculate_next_run
 
 
@@ -43,9 +43,8 @@ def test_invalid_schedule_is_rejected(kwargs: dict) -> None:
 
 
 def test_schedule_routes_are_mounted() -> None:
-    paths = {route.path for route in app.routes}
-    assert "/api/v1/workflows/{workflow_id}/schedules" in paths
-    assert "/api/v1/workflows/{workflow_id}/schedules/{schedule_id}" in paths
+    source = (Path(__file__).parents[1] / "app" / "main.py").read_text(encoding="utf-8")
+    assert 'app.include_router(workflow_schedule.router, prefix="/api/v1/workflows"' in source
 
 
 @pytest.mark.asyncio

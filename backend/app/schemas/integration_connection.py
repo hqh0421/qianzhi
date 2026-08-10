@@ -14,13 +14,17 @@ class GmailAuthorizationStartResponse(BaseSchema):
     authorization_url: str = Field(alias="authorizationUrl")
 
 
+class GoogleCalendarAuthorizationStartRequest(BaseSchema):
+    display_name: str = Field(default="我的 Google 日历", alias="displayName", min_length=1, max_length=120)
+
+
 class WorkspaceIntegrationConnectionCreateRequest(BaseSchema):
     display_name: str = Field(default="", alias="displayName", max_length=120)
 
 
 class IntegrationConnectionSchema(BaseSchema):
     id: str
-    provider: Literal["gmail", "feishu", "dingtalk"]
+    provider: Literal["gmail", "google-calendar", "feishu", "dingtalk"]
     auth_mode: Literal["user_oauth", "workspace_app"] = Field(alias="authMode")
     display_name: str = Field(alias="displayName")
     status: Literal["active", "reauth_required", "revoked"]
@@ -47,7 +51,7 @@ class IntegrationAcceptanceCheck(BaseSchema):
 
 class IntegrationAcceptanceResponse(BaseSchema):
     connection_id: str = Field(alias="connectionId")
-    provider: Literal["gmail", "feishu", "dingtalk"]
+    provider: Literal["gmail", "google-calendar", "feishu", "dingtalk"]
     status: Literal["passed", "failed"]
     checked_at: datetime = Field(alias="checkedAt")
     checks: list[IntegrationAcceptanceCheck]

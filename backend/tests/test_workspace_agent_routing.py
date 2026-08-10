@@ -93,6 +93,7 @@ def test_file_read_fast_path_does_not_require_citations(monkeypatch) -> None:
             workspace_id="workspace-1",
             model_config=None,
             session=None,
+            trusted_actor_id=None,
             progress_callback=None,
             abort_signal=None,
         )

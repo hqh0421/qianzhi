@@ -3553,3 +3553,161 @@
     flex: 1;
   }
 }
+/* Version-governance review for marketplace upgrades. */
+.marketplaceUpgradeModal {
+  width: min(680px, 100%);
+}
+
+.marketplaceUpgradeVersions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 14px;
+  border: 1px solid #dbe7ff;
+  border-radius: 10px;
+  background: #f5f8ff;
+  color: #475467;
+}
+
+.marketplaceUpgradeVersions > span:not([aria-hidden]) {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+}
+
+.marketplaceUpgradeVersions small {
+  color: #667085;
+  font-size: 12px;
+}
+
+.marketplaceUpgradeVersions strong {
+  color: #175cd3;
+  font-size: 18px;
+}
+
+.marketplaceUpgradeWarning,
+.marketplaceUpgradeCurrent {
+  padding: 10px 12px;
+  border: 1px solid #fedf89;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #93370d;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.marketplaceUpgradeCurrent {
+  border-color: #abefc6;
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.marketplaceUpgradeSection {
+  display: grid;
+  gap: 10px;
+}
+
+.marketplaceUpgradeSection h3,
+.marketplaceUpgradeSection p,
+.marketplaceUpgradeSection ul {
+  margin: 0;
+}
+
+.marketplaceUpgradeSection h3 {
+  color: #1d2939;
+  font-size: 14px;
+}
+
+.marketplaceUpgradeSection p,
+.marketplaceUpgradeSection li {
+  color: #667085;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.marketplaceUpgradeImpact {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.marketplaceUpgradeImpact span {
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid #eaecf0;
+  border-radius: 8px;
+  color: #667085;
+  font-size: 12px;
+  text-align: center;
+}
+
+.marketplaceUpgradeImpact b {
+  color: #101828;
+  font-size: 18px;
+}
+
+.marketplaceUpgradeDiffGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.marketplaceUpgradeDiffGrid > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #eaecf0;
+  border-radius: 8px;
+}
+
+.marketplaceUpgradeDiffGrid strong {
+  color: #344054;
+  font-size: 12px;
+}
+
+.marketplaceUpgradeDiffGrid span {
+  overflow-wrap: anywhere;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.marketplaceUpgradeResourceList {
+  display: grid;
+  gap: 6px;
+  max-height: 150px;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.marketplaceUpgradeResourceList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: #f9fafb;
+}
+
+.marketplaceUpgradeResourceList strong {
+  color: #344054;
+  font-weight: 600;
+}
+
+.marketplaceUpgradeButton {
+  color: #175cd3;
+}
+
+@media (max-width: 640px) {
+  .marketplaceUpgradeDiffGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .marketplaceUpgradeImpact {
+    gap: 5px;
+  }
+}

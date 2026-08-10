@@ -32,6 +32,8 @@ import {
   connectWorkspaceIntegration,
   disconnectIntegrationConnection,
   getGmailMessage,
+  getIntegrationInstallationImpact,
+  getIntegrationUpgradePreview,
   listGmailMessages,
   installIntegration,
   listIntegrationActionBindings,
@@ -43,15 +45,19 @@ import {
   saveIntegrationProviderConfig,
   setIntegrationActionBinding,
   startGmailAuthorization,
+  startGoogleCalendarAuthorization,
   refreshIntegrationConnection,
   runIntegrationAcceptance,
   uninstallIntegration,
   updateIntegrationInstallation,
+  upgradeIntegration,
   type IntegrationCatalogAvailability,
   type IntegrationCatalogItem,
   type IntegrationAuthorizationMode,
   type IntegrationInstallation,
   type IntegrationProvider,
+  type NativeIntegrationProvider,
+  type IntegrationUpgradePreview,
   type IntegrationProviderConfigOverview,
   type IntegrationSetupStatusItem,
   type IntegrationCatalogResponse,
@@ -127,7 +133,7 @@ const installationStatusLabels = {
   disabled: '已停用',
 }
 
-const actionsByProvider: Record<IntegrationProvider, Array<{
+const actionsByProvider: Record<NativeIntegrationProvider, Array<{
   id: IntegrationActionId
   label: string
   approval: boolean
@@ -137,6 +143,12 @@ const actionsByProvider: Record<IntegrationProvider, Array<{
     { id: 'gmail.read_message', label: '读取正文', approval: false },
     { id: 'gmail.create_draft', label: '创建草稿', approval: true },
     { id: 'gmail.send_message', label: '发送邮件', approval: true },
+  ],
+  'google-calendar': [
+    { id: 'google-calendar.list_events', label: '查询日程', approval: false },
+    { id: 'google-calendar.find_free_time', label: '查询忙闲', approval: false },
+    { id: 'google-calendar.create_event', label: '创建日程', approval: true },
+    { id: 'google-calendar.update_event', label: '更新日程', approval: true },
   ],
   feishu: [
     { id: 'feishu.send_message', label: '发送消息', approval: true },
@@ -151,32 +163,25 @@ const actionsByProvider: Record<IntegrationProvider, Array<{
   ],
 }
 
-const providerSetupGuides: Record<IntegrationProvider, {
-  summary: string
-  fields: string[]
-  steps: string[]
-}> = {
-  gmail: {
-    summary: '需要 Google OAuth Web 应用凭据；用户授权后才能连接个人 Gmail。',
-    fields: ['OAuth Client ID', 'OAuth Client Secret'],
-    steps: ['在 Google Cloud 创建 OAuth Client（Web application）', '启用 Gmail API，并配置下面显示的回调地址', '保存 Client ID/Secret 后，点击“连接 Gmail”完成个人授权'],
-  },
-  feishu: {
-    summary: '需要飞书企业自建应用的 App ID 和 App Secret；连接后由工作区共享。',
-    fields: ['App ID', 'App Secret'],
-    steps: ['在飞书开放平台创建企业自建应用', '开启机器人、消息或所需资源权限，并发布应用', '保存 App ID/Secret 后，点击“连接工作区”获取租户令牌'],
-  },
-  dingtalk: {
-    summary: '需要钉钉企业应用的 AppKey 和 AppSecret；连接后由工作区共享。',
-    fields: ['AppKey', 'AppSecret'],
-    steps: ['在钉钉开放平台创建企业内部应用', '配置机器人/待办等所需权限并发布应用', '保存 AppKey/AppSecret 后，点击“连接工作区”获取租户令牌'],
-  },
+const authorizationModeLabels: Record<IntegrationAuthorizationMode, string> = {
+  user_oauth: '用户 OAuth 授权',
+  workspace_app: '工作区企业应用',
+  api_key: '访问令牌 / API Key',
+  webhook: 'Webhook / 回调凭据',
 }
 
 const providerNames: Record<IntegrationProvider, string> = {
   gmail: 'Gmail',
   feishu: '飞书',
   dingtalk: '钉钉',
+  wecom: '企业微信',
+  wechat: '微信公众号',
+  outlook: 'Outlook',
+  github: 'GitHub',
+  slack: 'Slack',
+  notion: 'Notion',
+  'google-calendar': 'Google Calendar',
+  'microsoft-teams': 'Microsoft Teams',
 }
 
 export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: string }) {
@@ -201,15 +206,16 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [catalogReload, setCatalogReload] = useState(0)
   const [changingInstallationId, setChangingInstallationId] = useState('')
   const [configuringProvider, setConfiguringProvider] = useState<IntegrationProvider | null>(null)
-  const [providerForm, setProviderForm] = useState({ clientId: '', clientSecret: '', authorizationMode: 'workspace_app' as IntegrationAuthorizationMode })
+  const [providerForm, setProviderForm] = useState({ credentials: {} as Record<string, string>, authorizationMode: 'workspace_app' as IntegrationAuthorizationMode })
   const [savingProvider, setSavingProvider] = useState(false)
   const [startingGmailAuthorization, setStartingGmailAuthorization] = useState(false)
-  const [connectingProvider, setConnectingProvider] = useState<IntegrationProvider | ''>('')
+  const [startingGoogleCalendarAuthorization, setStartingGoogleCalendarAuthorization] = useState(false)
+  const [connectingProvider, setConnectingProvider] = useState<NativeIntegrationProvider | ''>('')
   const [changingConnectionId, setChangingConnectionId] = useState('')
   const [connectionFeedback, setConnectionFeedback] = useState<Record<string, string>>({})
   const [acceptanceByConnectionId, setAcceptanceByConnectionId] = useState<Record<string, IntegrationAcceptanceResponse>>({})
   const [acceptanceConnectionId, setAcceptanceConnectionId] = useState('')
-  const [expandedConnectionProvider, setExpandedConnectionProvider] = useState<IntegrationProvider | null>(null)
+  const [expandedConnectionProvider, setExpandedConnectionProvider] = useState<NativeIntegrationProvider | null>(null)
   const [mailboxConnectionId, setMailboxConnectionId] = useState('')
   const [mailboxQuery, setMailboxQuery] = useState('')
   const [mailboxMessages, setMailboxMessages] = useState<GmailMessageSummary[]>([])
@@ -218,6 +224,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [loadingMailbox, setLoadingMailbox] = useState(false)
   const [mailboxError, setMailboxError] = useState('')
   const [oauthFeedback, setOauthFeedback] = useState('')
+  const [upgradePreview, setUpgradePreview] = useState<IntegrationUpgradePreview | null>(null)
 
   useEffect(() => {
     let active = true
@@ -263,30 +270,39 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    if (params.get('oauth') !== 'gmail') return
+    const oauthProvider = params.get('oauth')
+    if (oauthProvider !== 'gmail' && oauthProvider !== 'google-calendar') return
     setPrimaryTab('plugins')
     setPluginView('mine')
     const result = params.get('oauthResult')
     const reason = params.get('oauthReason')
-    setOauthFeedback(
-      result === 'connected' ? 'Gmail 已连接。' : result === 'denied' ? '已取消 Gmail 授权。' : result === 'failed'
-        ? reason === 'state_expired'
-          ? 'Gmail 授权已过期或已被使用。请在当前页面重新发起连接，并在 10 分钟内完成授权。'
-          : reason === 'token_invalid_client'
-            ? 'Google 拒绝了 Client ID 或 Client Secret。请在 Google Cloud Console 轮换或复制该 Web 客户端的最新 Secret，并更新应用连接后重新发起授权。'
-            : reason === 'token_invalid_grant'
-              ? 'Google 拒绝了本次授权码（可能已过期、已使用，或授权过程中服务曾重启）。请重新发起一次连接，并在当前浏览器中立即完成授权。'
-              : reason === 'token_redirect_uri_mismatch'
-                ? '令牌兑换时的回调地址不匹配。Google OAuth Web 客户端必须精确登记 http://localhost:3000/api/v1/integrations/oauth/gmail/callback。'
-                : reason === 'token_network_error'
-                  ? '后端无法访问 Google 令牌服务。请检查网络或代理设置后重新连接。'
-                  : reason === 'token_exchange_failed' || reason === 'token_response_invalid'
-                    ? 'Gmail 授权码已返回，但令牌兑换失败。请重新发起连接；若持续失败，请根据后端日志中的 Google error 代号排查。'
-                    : reason === 'configuration_invalid'
-                      ? 'Gmail 应用连接配置无效。请检查 OAuth Client ID、Client Secret 和已授权的重定向 URI。'
-                      : 'Gmail 授权失败，请重新发起连接。'
-        : '',
-    )
+    const providerLabel = oauthProvider === 'gmail' ? 'Gmail' : 'Google Calendar'
+    const callbackPath = `/api/v1/integrations/oauth/${oauthProvider}/callback`
+    let message = ''
+    if (result === 'connected') {
+      message = `${providerLabel} 已连接。`
+    } else if (result === 'denied') {
+      message = `已取消 ${providerLabel} 授权。`
+    } else if (result === 'failed') {
+      if (reason === 'state_expired') {
+        message = `${providerLabel} 授权已过期或已被使用。请重新发起连接，并在 10 分钟内完成授权。`
+      } else if (reason === 'token_invalid_client') {
+        message = 'Google 拒绝了 Client ID 或 Client Secret。请更新 OAuth Web 客户端凭据后重试。'
+      } else if (reason === 'token_invalid_grant') {
+        message = 'Google 拒绝了本次授权码。请在当前浏览器重新发起并立即完成授权。'
+      } else if (reason === 'token_redirect_uri_mismatch') {
+        message = `令牌兑换时的回调地址不匹配。Google OAuth Web 客户端必须精确登记 ${window.location.origin}${callbackPath}。`
+      } else if (reason === 'token_network_error') {
+        message = '后端无法访问 Google 令牌服务。请检查网络或代理设置后重新连接。'
+      } else if (reason === 'token_exchange_failed' || reason === 'token_response_invalid') {
+        message = `${providerLabel} 授权码已返回，但令牌兑换失败。请重新发起连接并检查后端日志。`
+      } else if (reason === 'configuration_invalid') {
+        message = `${providerLabel} 应用连接配置无效。请检查 OAuth Client ID、Client Secret 和回调地址。`
+      } else {
+        message = `${providerLabel} 授权失败，请重新发起连接。`
+      }
+    }
+    setOauthFeedback(message)
     window.history.replaceState({}, '', window.location.pathname)
   }, [])
 
@@ -296,17 +312,25 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const bindingByConnectionAction = new Map(
     actionBindings.map((binding) => [`${binding.connectionId}:${binding.actionId}`, binding]),
   )
+  const activeProviderConfig = configuringProvider
+    ? providerConfigByProvider.get(configuringProvider)
+    : null
   const filteredMineInstallations = installations.filter((installation) => {
     const plugin = catalog?.items.find((item) => item.id === installation.pluginId)
     if (!plugin) return false
-    const provider = ['gmail', 'feishu', 'dingtalk'].includes(plugin.id) ? plugin.id as IntegrationProvider : null
+    const provider = plugin.id as IntegrationProvider
     const setup = setupStatusByPlugin.get(plugin.id)
-    const configured = provider ? (setup?.configured ?? providerConfigByProvider.get(provider)?.configured === true) : true
-    const connected = provider ? (setup?.activeConnectionCount ? setup.activeConnectionCount > 0 : connections.some((connection) => connection.provider === provider && connection.status === 'active')) : false
+    const config = providerConfigByProvider.get(provider)
+    const configured = setup?.configured ?? config?.configured === true
+    const runtimeReady = setup?.runtimeReady ?? config?.runtimeReady ?? plugin.runtimeReady
+    const connected = setup?.activeConnectionCount
+      ? setup.activeConnectionCount > 0
+      : connections.some((connection) => connection.provider === provider && connection.status === 'active')
+    const setupComplete = configured && (!runtimeReady || connected)
     const matchesFilter = mineFilter === 'all'
       || (mineFilter === 'disabled' && !installation.enabled)
       || (mineFilter === 'connected' && connected)
-      || (mineFilter === 'needs_config' && installation.enabled && (!configured || !connected))
+      || (mineFilter === 'needs_config' && installation.enabled && !setupComplete)
     const searchable = `${plugin.name} ${plugin.publisher} ${plugin.category}`.toLowerCase()
     return matchesFilter && (!mineQuery.trim() || searchable.includes(mineQuery.trim().toLowerCase()))
   })
@@ -356,12 +380,46 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
-  async function handleUninstall(installation: IntegrationInstallation) {
-    if (changingInstallationId || !window.confirm(`确定卸载 ${installation.pluginId} 插件吗？`)) return
+  async function handleOpenUpgrade(installation: IntegrationInstallation) {
+    if (changingInstallationId) return
     setChangingInstallationId(installation.id)
     setInstallationsError('')
     try {
-      await uninstallIntegration(installation.id)
+      setUpgradePreview(await getIntegrationUpgradePreview(installation.id))
+    } catch (error) {
+      setInstallationsError(error instanceof Error ? error.message : '读取插件升级信息失败')
+    } finally {
+      setChangingInstallationId('')
+    }
+  }
+
+  async function handleConfirmUpgrade() {
+    if (!upgradePreview || changingInstallationId) return
+    setChangingInstallationId(upgradePreview.installationId)
+    setInstallationsError('')
+    try {
+      const updated = await upgradeIntegration(upgradePreview.installationId, upgradePreview)
+      setInstallations((current) => current.map((item) => item.id === updated.id ? updated : item))
+      setUpgradePreview(null)
+      await refreshSetupStatus()
+    } catch (error) {
+      setInstallationsError(error instanceof Error ? error.message : '升级插件失败，请重新审阅变更')
+    } finally {
+      setChangingInstallationId('')
+    }
+  }
+
+  async function handleUninstall(installation: IntegrationInstallation) {
+    if (changingInstallationId) return
+    setChangingInstallationId(installation.id)
+    setInstallationsError('')
+    try {
+      const impact = await getIntegrationInstallationImpact(installation.id)
+      const impactSummary = impact.resources.length
+        ? `当前影响：${impact.connectionCount} 个连接、${impact.enabledActionCount} 个已启用动作、${impact.workflowCount} 个工作流。`
+        : '当前未发现连接、动作或工作流引用。'
+      if (!window.confirm(`确定卸载 ${installation.pluginId} 插件吗？\n\n${impactSummary}`)) return
+      await uninstallIntegration(installation.id, impact.impactHash)
       setInstallations((current) => current.filter((item) => item.id !== installation.id))
       setSelectedPlugin(null)
       await refreshSetupStatus()
@@ -377,17 +435,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     setProviderConfigsError('')
     setConfiguringProvider(provider)
     setProviderForm({
-      clientId: '',
-      clientSecret: '',
-      authorizationMode: config?.authorizationMode || (provider === 'gmail' ? 'user_oauth' : 'workspace_app'),
+      credentials: {},
+      authorizationMode: config?.authorizationMode || 'workspace_app',
     })
   }
 
   function openPluginSetup(plugin: IntegrationCatalogItem) {
-    if (!['gmail', 'feishu', 'dingtalk'].includes(plugin.id)) {
-      setSelectedPlugin(plugin)
-      return
-    }
+    setSelectedPlugin(null)
     setPrimaryTab('plugins')
     setPluginView('mine')
     openProviderConfig(plugin.id as IntegrationProvider)
@@ -400,14 +454,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     setProviderConfigsError('')
     try {
       const saved = await saveIntegrationProviderConfig(configuringProvider, {
-        clientId: providerForm.clientId,
-        ...(providerForm.clientSecret ? { clientSecret: providerForm.clientSecret } : {}),
+        credentials: providerForm.credentials,
         authorizationMode: providerForm.authorizationMode,
         enabled: true,
       })
       setProviderConfigs((current) => current.map((item) => item.provider === saved.provider ? saved : item))
       setConfiguringProvider(null)
-      setProviderForm({ clientId: '', clientSecret: '', authorizationMode: 'workspace_app' })
+      setProviderForm({ credentials: {}, authorizationMode: 'workspace_app' })
       await refreshSetupStatus()
     } catch (error) {
       setProviderConfigsError(error instanceof Error ? error.message : '保存应用配置失败')
@@ -429,6 +482,18 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
+  async function handleGoogleCalendarAuthorization() {
+    if (startingGoogleCalendarAuthorization) return
+    setStartingGoogleCalendarAuthorization(true)
+    setProviderConfigsError('')
+    try {
+      const { authorizationUrl } = await startGoogleCalendarAuthorization()
+      window.location.assign(authorizationUrl)
+    } catch (error) {
+      setProviderConfigsError(error instanceof Error ? error.message : '无法发起 Google Calendar 授权')
+      setStartingGoogleCalendarAuthorization(false)
+    }
+  }
   async function handleActionBinding(connection: IntegrationConnection, actionId: IntegrationActionId) {
     if (changingConnectionId) return
     setChangingConnectionId(connection.id)
@@ -452,7 +517,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
-  async function handleWorkspaceConnection(provider: Exclude<IntegrationProvider, 'gmail'>) {
+  async function handleWorkspaceConnection(provider: Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar'>) {
     if (connectingProvider) return
     setConnectingProvider(provider)
     setProviderConfigsError('')
@@ -588,7 +653,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
-  function renderProviderConnections(provider: IntegrationProvider) {
+  function renderProviderConnections(provider: NativeIntegrationProvider) {
     if (expandedConnectionProvider !== provider) return null
     const providerConnections = connections.filter((connection) => connection.provider === provider)
     return <div className="marketplaceInlineConnections">
@@ -728,7 +793,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                           <div className="marketplaceCardFooter">
                             <div className="marketplaceCardMeta">
                             <span>{plugin.category}</span>
-                            <span>{plugin.actionCount} 个动作</span>
+                            <span>{plugin.actionCount} 个{plugin.runtimeReady ? '可用' : '规划'}动作</span>
                             </div>
                             <span className={`marketplaceStatus marketplaceCardState ${installation?.status || (plugin.availability === 'available' ? 'available' : 'planned')}`}>
                               {installation ? (installation.status === 'disabled' ? <Clock3 size={13} /> : <ShieldCheck size={13} />) : plugin.availability === 'available' ? <Plus size={13} /> : <Clock3 size={13} />}
@@ -780,10 +845,12 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                       const plugin = catalog?.items.find((item) => item.id === installation.pluginId)
                       if (!plugin) return null
                       const pending = changingInstallationId === installation.id
-                      const provider = ['gmail', 'feishu', 'dingtalk'].includes(plugin.id) ? plugin.id as IntegrationProvider : null
-                      const config = provider ? providerConfigByProvider.get(provider) : null
+                      const provider = plugin.id as IntegrationProvider
+                      const config = providerConfigByProvider.get(provider)
                       const setup = setupStatusByPlugin.get(plugin.id)
-                      const providerConnections = provider ? connections.filter((connection) => connection.provider === provider) : []
+                      const runtimeReady = setup?.runtimeReady ?? config?.runtimeReady ?? plugin.runtimeReady
+                      const nativeProvider = runtimeReady ? provider as NativeIntegrationProvider : null
+                      const providerConnections = nativeProvider ? connections.filter((connection) => connection.provider === nativeProvider) : []
                       const activeConnectionCount = setup?.activeConnectionCount ?? providerConnections.filter((connection) => connection.status === 'active').length
                       const reauthConnectionCount = setup?.reauthConnectionCount ?? providerConnections.filter((connection) => connection.status === 'reauth_required').length
                       const configured = setup?.configured ?? config?.configured ?? false
@@ -792,28 +859,39 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                            <span className={`marketplacePluginIcon icon-${plugin.id}`}><IntegrationBrandIcon iconKey={plugin.iconKey} pluginId={plugin.id} size={32} /></span>
                           <div className="marketplaceInstallationCopy">
                             <h2>{plugin.name}</h2>
-                            {provider ? (
-                              <div className="marketplaceSetupChecklist" aria-label={`${plugin.name} 配置进度`}>
-                                <span className="done">✓ 安装</span>
-                                <span className={configured ? 'done' : 'pending'}>{configured ? '✓ 应用已配置' : '应用待配置'}</span>
-                                <span className={activeConnectionCount ? 'done' : 'pending'}>{activeConnectionCount ? `✓ 已连接 ${activeConnectionCount}` : reauthConnectionCount ? `${reauthConnectionCount} 个连接需重连` : '账号待连接'}</span>
-                              </div>
-                            ) : <span className="marketplaceSetupHint">插件已安装；详情页查看配置方式</span>}
-                            <p>{installation.enabled ? `v${installation.version} · 官方插件已安装` : `v${installation.version} · 插件已停用`}</p>
+                            <div className="marketplaceSetupChecklist" aria-label={`${plugin.name} 配置进度`}>
+                              <span className="done">✓ 安装</span>
+                              <span className={configured ? 'done' : 'pending'}>{configured ? '✓ 应用已配置' : '应用待配置'}</span>
+                              <span className={runtimeReady && activeConnectionCount ? 'done' : 'pending'}>
+                                {runtimeReady
+                                  ? activeConnectionCount
+                                    ? `✓ 已连接 ${activeConnectionCount}`
+                                    : reauthConnectionCount
+                                      ? `${reauthConnectionCount} 个连接需重连`
+                                      : '账号待连接'
+                                  : '运行连接待接入'}
+                              </span>
+                            </div>
+                            <p>{installation.updateAvailable ? `v${installation.version} → v${installation.latestVersion} · 有可用更新` : installation.enabled ? `v${installation.version} · 官方插件已安装` : `v${installation.version} · 插件已停用`}</p>
                           </div>
                           <span className={`marketplaceStatus ${installation.status}`}>{installationStatusLabels[installation.status]}</span>
                             <div className="marketplaceInstallationActions">
-                              <button className="ghostButton primaryAction" disabled={pending} onClick={() => provider ? openPluginSetup(plugin) : setSelectedPlugin(plugin)} type="button">
+                              <button className="ghostButton primaryAction" disabled={pending} onClick={() => openPluginSetup(plugin)} type="button">
                                 {configured ? '应用设置' : '配置应用'}
                               </button>
                               <div className="marketplaceInstallationLifecycle">
+                                {installation.updateAvailable ? (
+                                  <button className="ghostButton marketplaceUpgradeButton" disabled={pending} onClick={() => void handleOpenUpgrade(installation)} type="button">
+                                    升级至 v{installation.latestVersion}
+                                  </button>
+                                ) : null}
                                 <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
                                   {installation.enabled ? '停用' : '启用'}
                                 </button>
                                 <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
                               </div>
                             </div>
-                            {provider ? (
+                            {nativeProvider ? (
                               <div className="marketplaceInstallationConnections">
                                 <div className="marketplaceInstallationConnectionSummary">
                                   <div>
@@ -821,18 +899,21 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                     <span>{configured ? (activeConnectionCount ? `已连接 ${activeConnectionCount} 个账号` : reauthConnectionCount ? `${reauthConnectionCount} 个连接需要重新验证` : '应用已配置，等待建立连接') : '先完成应用配置，再建立账号连接'}</span>
                                   </div>
                                   <div className="marketplaceInstallationConnectionActions">
-                                    {provider === 'gmail' && configured ? (
+                                    {nativeProvider === 'gmail' && configured ? (
                                       <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGmailAuthorization} onClick={handleGmailAuthorization} type="button">{startingGmailAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Gmail 账号' : '连接 Gmail'}</button>
                                     ) : null}
-                                    {provider !== 'gmail' && configured && !activeConnectionCount ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(provider)} type="button">{connectingProvider === provider ? '正在连接并验收…' : '连接并验收'}</button>
+                                    {nativeProvider === 'google-calendar' && configured ? (
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGoogleCalendarAuthorization} onClick={handleGoogleCalendarAuthorization} type="button">{startingGoogleCalendarAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加日历账号' : '连接 Google 日历'}</button>
                                     ) : null}
-                                    <button aria-expanded={expandedConnectionProvider === provider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === provider ? null : provider)} type="button">
+                                    {nativeProvider !== 'gmail' && nativeProvider !== 'google-calendar' && configured && !activeConnectionCount ? (
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(nativeProvider)} type="button">{connectingProvider === nativeProvider ? '正在连接并验收…' : '连接并验收'}</button>
+                                    ) : null}
+                                    <button aria-expanded={expandedConnectionProvider === nativeProvider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === nativeProvider ? null : nativeProvider)} type="button">
                                       {activeConnectionCount ? `管理连接（${activeConnectionCount}）` : '查看连接'} <ChevronDown className={expandedConnectionProvider === provider ? 'rotated' : ''} size={16} />
                                     </button>
                                   </div>
                                 </div>
-                                {expandedConnectionProvider === provider ? renderProviderConnections(provider) : null}
+                                {expandedConnectionProvider === nativeProvider ? renderProviderConnections(nativeProvider) : null}
                               </div>
                             ) : null}
                         </article>
@@ -945,6 +1026,56 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
           </>
         ) : null}
 
+        {upgradePreview ? (
+          <div className="marketplaceModalBackdrop" onMouseDown={() => { if (!changingInstallationId) setUpgradePreview(null) }} role="presentation">
+            <section aria-label="插件升级审阅" aria-modal="true" className="marketplaceProviderModal marketplaceUpgradeModal" onMouseDown={(event) => event.stopPropagation()} role="dialog">
+              <header className="marketplaceProviderFormHeader">
+                <div>
+                  <p>升级前审阅</p>
+                  <h2>{catalog?.items.find((item) => item.id === upgradePreview.pluginId)?.name || upgradePreview.pluginId}</h2>
+                </div>
+                <button aria-label="关闭升级审阅" className="marketplaceCardAction" disabled={Boolean(changingInstallationId)} onClick={() => setUpgradePreview(null)} title="关闭" type="button"><X size={19} /></button>
+              </header>
+              <div className="marketplaceUpgradeVersions">
+                <span><small>当前版本</small><strong>v{upgradePreview.currentVersion}</strong></span>
+                <span aria-hidden="true">→</span>
+                <span><small>目标版本</small><strong>v{upgradePreview.targetVersion}</strong></span>
+              </div>
+              {!upgradePreview.diff.baselineAvailable ? <div className="marketplaceUpgradeWarning">当前版本缺少可信发布快照，无法完整计算差异，本次升级按高风险处理。</div> : null}
+              {upgradePreview.diff.riskLevel === 'high' ? <div className="marketplaceUpgradeWarning">新版本新增动作、权限或数据访问范围，请确认后再升级。</div> : null}
+              <section className="marketplaceUpgradeSection">
+                <h3>受影响资源</h3>
+                <div className="marketplaceUpgradeImpact">
+                  <span><b>{upgradePreview.impact.connectionCount}</b>连接</span>
+                  <span><b>{upgradePreview.impact.enabledActionCount}</b>已启用动作</span>
+                  <span><b>{upgradePreview.impact.workflowCount}</b>工作流</span>
+                </div>
+                {upgradePreview.impact.resources.length ? (
+                  <ul className="marketplaceUpgradeResourceList">
+                    {upgradePreview.impact.resources.slice(0, 6).map((resource) => <li key={`${resource.resourceType}:${resource.resourceId}`}><strong>{resource.name}</strong><span>{resource.detail}</span></li>)}
+                    {upgradePreview.impact.resources.length > 6 ? <li>另有 {upgradePreview.impact.resources.length - 6} 项资源</li> : null}
+                  </ul>
+                ) : <p>当前未发现依赖此插件的连接、动作或工作流。</p>}
+              </section>
+              <section className="marketplaceUpgradeSection">
+                <h3>版本差异</h3>
+                <div className="marketplaceUpgradeDiffGrid">
+                  <div><strong>新增动作</strong><span>{upgradePreview.diff.addedActions.length ? upgradePreview.diff.addedActions.join('、') : '无'}</span></div>
+                  <div><strong>新增权限</strong><span>{upgradePreview.diff.addedPermissions.length ? upgradePreview.diff.addedPermissions.join('、') : '无'}</span></div>
+                  <div><strong>新增数据范围</strong><span>{upgradePreview.diff.addedDataClassifications.length ? upgradePreview.diff.addedDataClassifications.join('、') : '无'}</span></div>
+                  <div><strong>移除内容</strong><span>{[...upgradePreview.diff.removedActions, ...upgradePreview.diff.removedPermissions, ...upgradePreview.diff.removedDataClassifications].join('、') || '无'}</span></div>
+                </div>
+              </section>
+              {upgradePreview.diff.releaseNotes.length ? <section className="marketplaceUpgradeSection"><h3>发布说明</h3><ul>{upgradePreview.diff.releaseNotes.map((note) => <li key={note}>{note}</li>)}</ul></section> : null}
+              {!upgradePreview.updateAvailable ? <div className="marketplaceUpgradeCurrent">当前已是目录中的最新版本。</div> : null}
+              <div className="marketplaceProviderFormActions">
+                <button className="ghostButton" disabled={Boolean(changingInstallationId)} onClick={() => setUpgradePreview(null)} type="button">取消</button>
+                <button className="marketplaceInstallButton" disabled={!upgradePreview.updateAvailable || Boolean(changingInstallationId)} onClick={() => void handleConfirmUpgrade()} type="button">{changingInstallationId ? '升级中…' : '确认升级'}</button>
+              </div>
+            </section>
+          </div>
+        ) : null}
+
         {configuringProvider ? (
           <div className="marketplaceModalBackdrop" onMouseDown={() => setConfiguringProvider(null)} role="presentation">
             <form className="marketplaceProviderModal" onMouseDown={(event) => event.stopPropagation()} onSubmit={handleProviderConfigSave}>
@@ -955,31 +1086,50 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                 </div>
                 <button aria-label="关闭应用配置" className="marketplaceCardAction" onClick={() => setConfiguringProvider(null)} title="关闭" type="button"><X size={19} /></button>
               </header>
-              <section className="marketplaceProviderGuide">
-                <strong>配置前准备</strong>
-                <p>{providerSetupGuides[configuringProvider!].summary}</p>
-                <div className="marketplaceProviderGuideFields">需要填写：{providerSetupGuides[configuringProvider!].fields.join('、')}</div>
-                <ol>{providerSetupGuides[configuringProvider!].steps.map((step) => <li key={step}>{step}</li>)}</ol>
-                {configuringProvider === 'gmail' ? <p className="marketplaceCallbackHint">Google OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/gmail/callback` : '/api/v1/integrations/oauth/gmail/callback'}</code></p> : null}
-              </section>
-              <label>
-                <span>{configuringProvider === 'feishu' ? 'App ID' : configuringProvider === 'dingtalk' ? 'AppKey' : 'OAuth Client ID'}</span>
-                <input autoComplete="off" onChange={(event) => setProviderForm((current) => ({ ...current, clientId: event.target.value }))} placeholder={providerConfigByProvider.get(configuringProvider!)?.configured ? '留空则保留当前 ID' : '请输入应用 ID'} required={!providerConfigByProvider.get(configuringProvider!)?.configured} value={providerForm.clientId} />
-              </label>
-              <label>
-                <span>{configuringProvider === 'feishu' ? 'App Secret' : configuringProvider === 'dingtalk' ? 'AppSecret' : 'OAuth Client Secret'}</span>
-                <input autoComplete="new-password" onChange={(event) => setProviderForm((current) => ({ ...current, clientSecret: event.target.value }))} placeholder={providerConfigByProvider.get(configuringProvider!)?.configured ? '留空则保留当前 Secret' : '请输入应用 Secret'} required={!providerConfigByProvider.get(configuringProvider!)?.configured} type="password" value={providerForm.clientSecret} />
-              </label>
-              <label>
-                <span>授权模式</span>
-                <select disabled value={providerForm.authorizationMode}>
-                  <option value={configuringProvider === 'gmail' ? 'user_oauth' : 'workspace_app'}>{configuringProvider === 'gmail' ? '个人 OAuth' : '工作区企业应用'}</option>
-                </select>
-              </label>
+              {activeProviderConfig ? (
+                <>
+                  <section className="marketplaceProviderGuide">
+                    <strong>配置前准备</strong>
+                    <p>{activeProviderConfig.summary}</p>
+                    <div className="marketplaceProviderGuideFields">
+                      需要填写：{activeProviderConfig.credentialFields.map((field) => field.label).join('、')}
+                    </div>
+                    <ol>{activeProviderConfig.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+                    {configuringProvider === 'gmail' || configuringProvider === 'google-calendar' ? <p className="marketplaceCallbackHint">Google OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/${configuringProvider}/callback` : `/api/v1/integrations/oauth/${configuringProvider}/callback`}</code></p> : null}
+                  </section>
+                  {activeProviderConfig.credentialFields.map((field) => (
+                    <label key={field.key}>
+                      <span>{field.label}</span>
+                      <input
+                        autoComplete={field.secret ? 'new-password' : 'off'}
+                        onChange={(event) => setProviderForm((current) => ({
+                          ...current,
+                          credentials: { ...current.credentials, [field.key]: event.target.value },
+                        }))}
+                        placeholder={activeProviderConfig.configured ? '留空则保留已保存值' : field.placeholder}
+                        required={field.required && !activeProviderConfig.configured}
+                        type={field.secret ? 'password' : 'text'}
+                        value={providerForm.credentials[field.key] || ''}
+                      />
+                    </label>
+                  ))}
+                  <label>
+                    <span>授权模式</span>
+                    <select disabled value={providerForm.authorizationMode}>
+                      <option value={activeProviderConfig.authorizationMode}>{authorizationModeLabels[activeProviderConfig.authorizationMode]}</option>
+                    </select>
+                  </label>
+                  {!activeProviderConfig.runtimeReady ? (
+                    <div className="marketplaceDetailNotice">
+                      <Clock3 size={16} /> 本次仅加密保存应用配置；运行连接和动作将在对应 MCP / Connector 接入后开放。
+                    </div>
+                  ) : null}
+                </>
+              ) : <div className="marketplaceProviderGuide">正在读取配置字段…</div>}
               {providerConfigsError ? <div className="marketplaceInlineError" role="alert">{providerConfigsError}</div> : null}
               <div className="marketplaceProviderFormActions">
                 <button className="ghostButton" onClick={() => setConfiguringProvider(null)} type="button">取消</button>
-                <button className="marketplaceInstallButton" disabled={savingProvider} type="submit">{savingProvider ? '保存中…' : '保存配置'}</button>
+                <button className="marketplaceInstallButton" disabled={savingProvider || !activeProviderConfig} type="submit">{savingProvider ? '保存中…' : '保存配置'}</button>
               </div>
             </form>
           </div>
@@ -999,15 +1149,19 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
               <div className="marketplaceDetailTags">{selectedPlugin.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
               <div className="marketplaceDetailStats">
                 <div><strong>v{selectedPlugin.version}</strong><span>当前版本</span></div>
-                <div><strong>{selectedPlugin.actionCount}</strong><span>可用动作</span></div>
+                <div><strong>{selectedPlugin.actionCount}</strong><span>{selectedPlugin.runtimeReady ? '可用动作' : '规划动作'}</span></div>
                 <div><strong>{riskLabels[selectedPlugin.riskLevel]}</strong><span>安全策略</span></div>
               </div>
               {selectedPlugin.features.length ? <section className="marketplaceDetailSectionChinese"><h3>你可以用它</h3><ul>{selectedPlugin.features.map((feature) => <li key={feature}>{feature}</li>)}</ul></section> : null}
               {selectedPlugin.requirements.length ? <section className="marketplaceDetailSectionChinese"><h3>配置前准备</h3><ul>{selectedPlugin.requirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul></section> : null}
               {selectedPlugin.setupSteps.length ? <section className="marketplaceDetailSectionChinese"><h3>安装与配置</h3><ol>{selectedPlugin.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol></section> : null}
+              {!selectedPlugin.runtimeReady ? (
+                <div className="marketplaceDetailNotice"><Clock3 size={16} /> 当前支持安全保存应用配置；运行连接和动作仍待 MCP / Connector 接入。</div>
+              ) : null}
               {installationByPlugin.get(selectedPlugin.id as IntegrationInstallation['pluginId']) ? (
                 <div className="marketplaceDetailActions">
-                   <div className="marketplaceDetailNotice"><ShieldCheck size={16} /> 已安装。完成应用配置和连接后，可按连接显式启用动作。</div>
+                  <div className="marketplaceDetailNotice"><ShieldCheck size={16} /> 已安装。应用凭据只在服务端加密保存，不返回明文。</div>
+                  <button className="marketplaceInstallButton" onClick={() => openPluginSetup(selectedPlugin)} type="button">配置应用</button>
                   <button className="ghostButton danger" disabled={changingInstallationId === installationByPlugin.get(selectedPlugin.id as IntegrationInstallation['pluginId'])?.id} onClick={() => handleUninstall(installationByPlugin.get(selectedPlugin.id as IntegrationInstallation['pluginId'])!)} type="button">卸载插件</button>
                 </div>
               ) : (

@@ -233,15 +233,15 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --
 - 构建和回滚按工作区/知识库获取 PostgreSQL 事务级 advisory lock，并由“唯一活动版本”部分索引兜底，避免并发任务形成双活动版本。
 - 新增 `GET /api/v1/knowledge-bases/{kb_id}/graph/versions` 和 `POST /api/v1/knowledge-bases/{kb_id}/graph/versions/{version_id}/rollback`；仅活动版本可回滚，回滚结果写入独立 `rollback-v1` 构建审计。
 - Alembic `20260810_0044` 会将来源仍有效的既有事实回填为版本 1；无效来源事实保持未版本化并继续由孤儿监控暴露，不做静默修复。部署 `init.sql` 已同步表、外键、索引和表注释。
-- 本机 PostgreSQL 的 Graph RAG 版本治理结构已完成验证；集成远端工作流迁移后统一以 `20260810_0044` 为 Graph RAG migration revision。真实事务内验证通过：版本 1 命中 PostgreSQL，版本 2 命中 PgVector，回滚后重新命中 PostgreSQL；版本状态为 `2=rolled_back, 1=active`，临时业务数据已回滚。
-- Graph RAG 专项测试为 `34 passed`，Python 编译和差异格式检查通过。当前 `alembic check` 不再报告 Graph schema 漂移，仅保留仓库既有 `workflow_tool_api_keys` 可空性和 `key_prefix` 索引漂移。
+- 本机 PostgreSQL 的 Graph RAG 版本治理结构已完成验证；集成工作流调度迁移后统一以 `20260810_0044` 为 Graph RAG migration revision。真实事务内验证通过：版本 1 命中 PostgreSQL，版本 2 命中 PgVector，回滚后重新命中 PostgreSQL；版本状态为 `2=rolled_back, 1=active`，临时业务数据已回滚。
+- Graph RAG 专项测试为 `34 passed`，Python 编译和差异格式检查通过。后续由 `20260810_0045` 前向迁移关闭 `workflow_tool_api_keys` 可空性和 `key_prefix` 索引漂移；当前 `alembic check` 无待生成操作。
 
 ## 2026-08-10 Graph RAG 数据库与台账复核
 
-- 本机 PostgreSQL 的 Graph RAG 表结构已核验；合并远端工作流迁移后目标链为 `20260810_0042 → 20260810_0043 → 20260810_0044`；`graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`、`graph_document_versions` 均存在且已有表注释。
+- 本机 PostgreSQL 目标迁移链为 `20260810_0042 → 20260810_0043 → 20260810_0044 → 20260810_0045`；Graph RAG 结构由 `20260810_0044` 提供，`graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`、`graph_document_versions` 均存在且已有表注释。
 - 版本治理所需的 `graph_facts.document_version_id`、`graph_facts.build_run_id`、事实版本索引和“每文档唯一活动版本”部分唯一索引均已核验。
 - 当前数据库图实体、关系、事实、文档版本、running 构建任务和孤儿事实均为 0；不存在临时集成验证数据残留。
-- `alembic check` 仅保留仓库既有 `workflow_tool_api_keys` 的两个可空性差异和 `key_prefix` 索引差异，未发现 Graph RAG 新漂移。
+- `20260810_0045` 已补齐 `workflow_tool_api_keys` 的两个非空约束和 `key_prefix` 索引；数据库升级后 `alembic check` 返回 `No new upgrade operations detected`，Graph RAG 与其他 ORM 均无 schema 漂移。
 - 台账已区分已完成的 P0/P1/P2 基础闭环与尚未完成的真实答案质量验收、孤儿事实自动修复、LLM 抽取和 P3 专用图存储评估，避免把未实施能力标为完成。
 
 ## 质量评测与指标台账

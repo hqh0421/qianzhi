@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,6 +11,13 @@ class WorkflowSchedule(TimestampMixin, Base):
     """Single-instance V1 workflow schedule."""
 
     __tablename__ = "workflow_schedules"
+    __table_args__ = (
+        UniqueConstraint(
+            "workflow_id",
+            "source_node_id",
+            name="uq_workflow_schedules_workflow_source_node",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)

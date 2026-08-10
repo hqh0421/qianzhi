@@ -397,7 +397,7 @@ async def resume_agent_runtime(
 async def run_agent_chat(
     body: AgentChatRequest,
     x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
-    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     body = body.model_copy(update={"workspace_id": current_workspace_id()})

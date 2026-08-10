@@ -4,8 +4,7 @@ from app.services.integration_catalog_service import list_catalog_items
 from app.services.integration_installation_service import IntegrationInstallationService
 from app.services.integration_oauth_service import IntegrationOAuthService
 from app.services.integration_provider_config_service import IntegrationProviderConfigService
-
-CONNECTOR_PROVIDERS = {"gmail", "feishu", "dingtalk"}
+from app.services.integration_provider_registry import NATIVE_CONNECTOR_PROVIDERS
 
 
 class IntegrationSetupStatusService:
@@ -27,15 +26,18 @@ class IntegrationSetupStatusService:
         result: list[dict[str, object]] = []
         for plugin in list_catalog_items():
             installation = installation_by_plugin.get(plugin.id)
-            provider = plugin.id if plugin.id in CONNECTOR_PROVIDERS else None
-            provider_connections = connections_by_provider.get(provider or "", [])
+            provider = plugin.id
+            runtime_ready = provider in NATIVE_CONNECTOR_PROVIDERS and (
+                installation is None or installation.version == plugin.version
+            )
+            provider_connections = connections_by_provider.get(provider, []) if runtime_ready else []
             active_count = sum(connection.status == "active" for connection in provider_connections)
             reauth_count = sum(connection.status == "reauth_required" for connection in provider_connections)
-            configured = configured_by_provider.get(provider or "", True)
+            configured = configured_by_provider.get(provider, False)
             status = self._status(
                 installed=installation is not None,
                 enabled=bool(installation and installation.enabled),
-                is_connector=provider is not None,
+                is_connector=runtime_ready,
                 configured=configured,
                 active_count=active_count,
                 reauth_count=reauth_count,
@@ -47,6 +49,8 @@ class IntegrationSetupStatusService:
                     "enabled": bool(installation and installation.enabled),
                     "version": installation.version if installation else None,
                     "configured": configured,
+                    "runtime_ready": runtime_ready,
+                    "runtime_kind": "native_connector" if runtime_ready else "configuration_only",
                     "connection_count": len(provider_connections),
                     "active_connection_count": active_count,
                     "reauth_connection_count": reauth_count,
@@ -70,7 +74,7 @@ class IntegrationSetupStatusService:
         if not enabled:
             return "disabled"
         if not is_connector:
-            return "ready"
+            return "configuration_saved" if configured else "needs_configuration"
         if not configured:
             return "needs_configuration"
         if reauth_count and not active_count:

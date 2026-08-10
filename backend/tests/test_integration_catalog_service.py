@@ -1,4 +1,9 @@
-from app.services.integration_catalog_service import list_catalog_items
+from app.services.integration_catalog_service import (
+    catalog_has_update,
+    get_catalog_release,
+    get_current_catalog_release,
+    list_catalog_items,
+)
 
 
 def test_catalog_items_support_keyword_search() -> None:
@@ -40,3 +45,26 @@ def test_marketplace_catalog_has_eleven_installable_plugins_with_brand_metadata(
     assert len(items) == 11
     assert all(item.availability == "available" for item in items)
     assert all(item.icon_key for item in items)
+
+
+def test_catalog_release_snapshots_drive_update_availability() -> None:
+    previous = get_catalog_release("gmail", "0.9.0")
+    current = get_current_catalog_release("gmail")
+
+    assert previous is not None
+    assert current is not None
+    assert current.actions - previous.actions == {"gmail.create_draft", "gmail.send_message"}
+    assert catalog_has_update("gmail", "0.9.0") is True
+    assert catalog_has_update("gmail", "1.0.0") is False
+
+
+def test_catalog_distinguishes_configuration_support_from_runtime_readiness() -> None:
+    items = list_catalog_items()
+
+    assert all(item.configuration_available for item in items)
+    assert {item.id for item in items if item.runtime_ready} == {
+        "gmail",
+        "feishu",
+        "dingtalk",
+        "google-calendar",
+    }

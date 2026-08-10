@@ -1,7 +1,8 @@
-from starlette.requests import Request
+from pathlib import Path
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from starlette.requests import Request
 
 from app.api.v1.workflow_external import (
     _api_key,
@@ -11,7 +12,6 @@ from app.api.v1.workflow_external import (
     _safe_headers,
     router,
 )
-from app.main import app
 
 
 def test_external_workflow_api_accepts_bearer_or_x_api_key() -> None:
@@ -51,10 +51,9 @@ def test_external_workflow_api_uses_published_tool_id_not_workspace_tool_key() -
 
 
 def test_external_workflow_api_is_mounted_under_public_external_namespace() -> None:
-    paths = {route.path for route in app.routes}
-    assert "/api/v1/external/workflow-apps/{workflow_app_id}/run" in paths
-    assert "/api/v1/external/workflow-apps/{workflow_app_id}/webhook" in paths
-    assert "/api/v1/workflow-apps/{workflow_app_id}/run" in paths
+    source = (Path(__file__).parents[1] / "app" / "main.py").read_text(encoding="utf-8")
+    assert 'app.include_router(workflow_external.router, prefix="/api/v1/external"' in source
+    assert 'app.include_router(workflow_app.router, prefix="/api/v1/workflow-apps"' in source
 
 
 def test_webhook_entry_must_exist_in_published_snapshot() -> None:

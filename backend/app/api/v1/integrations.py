@@ -26,6 +26,7 @@ from app.schemas.integration_connection import (
     GmailAuthorizationStartResponse,
     GmailMessageDetail,
     GmailMessageListResponse,
+    GoogleCalendarAuthorizationStartRequest,
     IntegrationAcceptanceResponse,
     IntegrationConnectionDeleteResponse,
     IntegrationConnectionSchema,
@@ -34,8 +35,11 @@ from app.schemas.integration_connection import (
 from app.schemas.integration_installation import (
     IntegrationInstallationCreateRequest,
     IntegrationInstallationDeleteResponse,
+    IntegrationInstallationImpact,
     IntegrationInstallationSchema,
     IntegrationInstallationUpdateRequest,
+    IntegrationUpgradePreview,
+    IntegrationUpgradeRequest,
 )
 from app.schemas.integration_provider_config import (
     IntegrationProvider,
@@ -48,12 +52,18 @@ from app.services.gmail_connector_service import GmailConnectorService
 from app.services.integration_acceptance_service import IntegrationAcceptanceService
 from app.services.integration_action_binding_service import IntegrationActionBindingService
 from app.services.integration_catalog_service import (
+    catalog_has_update,
+    get_catalog_item,
     list_catalog_categories,
     list_catalog_items,
     list_catalog_sources,
 )
 from app.services.integration_installation_service import IntegrationInstallationService
-from app.services.integration_oauth_service import GmailTokenExchangeError, IntegrationOAuthService
+from app.services.integration_oauth_service import (
+    GmailTokenExchangeError,
+    GoogleCalendarTokenExchangeError,
+    IntegrationOAuthService,
+)
 from app.services.integration_provider_config_service import IntegrationProviderConfigService
 from app.services.integration_setup_status_service import IntegrationSetupStatusService
 from app.services.integration_workspace_connection_service import IntegrationWorkspaceConnectionService
@@ -122,12 +132,16 @@ async def _serialize_installation(session, installation) -> IntegrationInstallat
 
 def _installation_schema(installation) -> IntegrationInstallationSchema:
     """Build an installation response from loaded scalar values."""
+    catalog_item = get_catalog_item(installation.plugin_id)
+    latest_version = catalog_item.version if catalog_item is not None else installation.version
     return IntegrationInstallationSchema.model_validate(
         {
             "id": installation.id,
             "workspaceId": installation.workspace_id,
             "pluginId": installation.plugin_id,
             "version": installation.version,
+            "latestVersion": latest_version,
+            "updateAvailable": catalog_has_update(installation.plugin_id, installation.version),
             "status": installation.status,
             "enabled": installation.enabled,
             "installedBy": installation.installed_by,
@@ -203,6 +217,7 @@ async def upsert_integration_provider_config(
             client_secret=body.client_secret,
             authorization_mode=body.authorization_mode,
             enabled=body.enabled,
+            credentials=body.credentials,
         )
         await identity_service.append_audit_log(
             session,
@@ -211,7 +226,12 @@ async def upsert_integration_provider_config(
             action="integration.provider_configured",
             resource_type="integration_provider_config",
             resource_id=record.id,
-            metadata={"provider": provider, "authorizationMode": record.authorization_mode, "enabled": record.enabled},
+            metadata={
+                "provider": provider,
+                "authorizationMode": record.authorization_mode,
+                "enabled": record.enabled,
+                "credentialFields": sorted(body.credentials),
+            },
         )
         await session.commit()
         overview = next(
@@ -503,6 +523,42 @@ async def start_gmail_authorization(
         await session.close()
 
 
+@router.post("/connections/google-calendar/authorize", response_model=GmailAuthorizationStartResponse)
+async def start_google_calendar_authorization(
+    body: GoogleCalendarAuthorizationStartRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 OAuth 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        authorization_url = await IntegrationOAuthService(session).start_google_calendar_authorization(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            display_name=body.display_name,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.oauth_started",
+            resource_type="integration_connection",
+            resource_id="google-calendar",
+            metadata={"provider": "google-calendar"},
+        )
+        await session.commit()
+        return GmailAuthorizationStartResponse(authorization_url=authorization_url)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
 @router.post(
     "/connections/{provider}/workspace",
     response_model=IntegrationConnectionSchema,
@@ -567,11 +623,21 @@ async def refresh_integration_connection(
                 connection_id=connection_id,
             )
         else:
-            connection = await IntegrationOAuthService(session).refresh_gmail_connection(
-                workspace_id=context.workspace_id,
-                user_id=context.user.id,
-                connection_id=connection_id,
-            )
+            oauth_service = IntegrationOAuthService(session)
+            if existing.provider == "gmail":
+                connection = await oauth_service.refresh_gmail_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "google-calendar":
+                connection = await oauth_service.refresh_google_calendar_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            else:
+                raise ValueError("暂不支持刷新该个人 OAuth 连接")
         await identity_service.append_audit_log(
             session,
             workspace_id=context.workspace_id,
@@ -677,11 +743,21 @@ async def disconnect_integration_connection(
                 connection_id=connection_id,
             )
         else:
-            ok = await IntegrationOAuthService(session).disconnect_gmail_connection(
-                workspace_id=context.workspace_id,
-                user_id=context.user.id,
-                connection_id=connection_id,
-            )
+            oauth_service = IntegrationOAuthService(session)
+            if existing.provider == "gmail":
+                ok = await oauth_service.disconnect_gmail_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "google-calendar":
+                ok = await oauth_service.disconnect_google_calendar_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            else:
+                raise ValueError("暂不支持断开该个人 OAuth 连接")
         await identity_service.append_audit_log(
             session,
             workspace_id=context.workspace_id,
@@ -765,6 +841,59 @@ async def complete_gmail_authorization(
         await session.close()
 
 
+@oauth_callback_router.get("/oauth/google-calendar/callback", include_in_schema=False)
+async def complete_google_calendar_authorization(
+    code: str = Query("", max_length=4096),
+    state_value: str = Query("", alias="state", max_length=512),
+    error: str = Query("", max_length=128),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationOAuthService(session)
+        if error:
+            await service.reject_google_calendar_authorization(state_value)
+            await session.commit()
+            return _oauth_result_redirect("google-calendar", "denied")
+        connection = await service.complete_google_calendar_authorization(code=code, raw_state=state_value)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=connection.workspace_id,
+            actor_id=connection.owner_user_id,
+            action="integration.connection_authorized",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={
+                "provider": "google-calendar",
+                "authMode": "user_oauth",
+                "scopes": connection.granted_scopes,
+            },
+        )
+        await session.commit()
+        return _oauth_result_redirect("google-calendar", "connected")
+    except ValueError as exc:
+        logger.info("Google Calendar OAuth callback rejected: %s", exc)
+        await session.rollback()
+        message = str(exc)
+        reason = (
+            exc.reason
+            if isinstance(exc, GoogleCalendarTokenExchangeError)
+            else "state_expired"
+            if "授权已失效" in message
+            else "token_exchange_failed"
+            if "授权码交换" in message
+            else "configuration_invalid"
+            if "OAuth 应用" in message or "客户端" in message
+            else "unknown"
+        )
+        return _oauth_result_redirect("google-calendar", "failed", reason=reason)
+    except Exception:
+        logger.exception("Unexpected Google Calendar OAuth callback failure")
+        await session.rollback()
+        return _oauth_result_redirect("google-calendar", "failed", reason="unknown")
+    finally:
+        await session.close()
+
+
 @router.post("/installations", response_model=IntegrationInstallationSchema, status_code=status.HTTP_201_CREATED)
 async def install_integration(
     body: IntegrationInstallationCreateRequest,
@@ -793,6 +922,95 @@ async def install_integration(
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/installations/{installation_id}/impact", response_model=IntegrationInstallationImpact)
+async def get_integration_installation_impact(
+    installation_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    session = session_factory.create_session()
+    try:
+        impact = await IntegrationInstallationService(session).get_impact(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+        )
+        return IntegrationInstallationImpact.model_validate(impact)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.get("/installations/{installation_id}/upgrade-preview", response_model=IntegrationUpgradePreview)
+async def preview_integration_upgrade(
+    installation_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    session = session_factory.create_session()
+    try:
+        preview = await IntegrationInstallationService(session).preview_upgrade(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+        )
+        return IntegrationUpgradePreview.model_validate(preview)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/installations/{installation_id}/upgrade", response_model=IntegrationInstallationSchema)
+async def upgrade_integration(
+    installation_id: str,
+    body: IntegrationUpgradeRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationInstallationService(session)
+        preview = await service.preview_upgrade(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+        )
+        record = await service.upgrade(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            expected_current_version=body.expected_current_version,
+            target_version=body.target_version,
+            expected_impact_hash=body.expected_impact_hash,
+            confirmed=body.confirmed,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="integration.upgraded",
+            resource_type="integration_installation",
+            resource_id=record.id,
+            metadata={
+                "pluginId": record.plugin_id,
+                "fromVersion": body.expected_current_version,
+                "toVersion": record.version,
+                "riskLevel": preview["diff"]["risk_level"],
+                "connectionCount": preview["impact"]["connection_count"],
+                "enabledActionCount": preview["impact"]["enabled_action_count"],
+                "workflowCount": preview["impact"]["workflow_count"],
+            },
+        )
+        await session.commit()
+        return await _serialize_installation(session, record)
+    except ValueError as exc:
+        await session.rollback()
+        message = str(exc)
+        conflict = "已变化" in message or "重新审阅" in message or "重新获取" in message
+        raise HTTPException(status_code=409 if conflict else 400, detail=message) from exc
     except Exception:
         await session.rollback()
         raise
@@ -838,6 +1056,13 @@ async def update_integration_installation(
 @router.delete("/installations/{installation_id}", response_model=IntegrationInstallationDeleteResponse)
 async def uninstall_integration(
     installation_id: str,
+    expected_impact_hash: str | None = Query(
+        None,
+        alias="expectedImpactHash",
+        min_length=64,
+        max_length=64,
+    ),
+    confirm_impact: bool = Query(False, alias="confirmImpact"),
     context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
@@ -850,6 +1075,15 @@ async def uninstall_integration(
         )
         if record is None:
             raise HTTPException(status_code=404, detail="插件安装记录不存在")
+        impact = await service.get_impact(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+        )
+        if impact["resources"] and (not confirm_impact or expected_impact_hash != impact["impact_hash"]):
+            raise HTTPException(
+                status_code=409,
+                detail="插件仍被连接、动作或工作流引用，请重新审阅并确认卸载影响",
+            )
         ok = await service.uninstall(workspace_id=context.workspace_id, installation_id=installation_id)
         if ok:
             await identity_service.append_audit_log(
@@ -859,7 +1093,12 @@ async def uninstall_integration(
                 action="integration.uninstalled",
                 resource_type="integration_installation",
                 resource_id=installation_id,
-                metadata={"pluginId": record.plugin_id},
+                metadata={
+                    "pluginId": record.plugin_id,
+                    "connectionCount": impact["connection_count"],
+                    "enabledActionCount": impact["enabled_action_count"],
+                    "workflowCount": impact["workflow_count"],
+                },
             )
         await session.commit()
         return IntegrationInstallationDeleteResponse(ok=ok, id=installation_id)
