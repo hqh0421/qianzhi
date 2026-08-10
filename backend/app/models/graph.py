@@ -4,7 +4,7 @@
 P0 不在图表中复制向量；向量召回继续使用 PgVector 的 rag_vectors 表，图谱只提供结构化补充证据。
 """
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -66,6 +66,8 @@ class GraphFact(TimestampMixin, Base):
         UniqueConstraint("workspace_id", "knowledge_base_id", "fact_key", name="uq_graph_fact_key"),
         Index("idx_graph_facts_scope", "workspace_id", "knowledge_base_id", "enabled"),
         Index("idx_graph_facts_segment", "knowledge_base_id", "source_segment_id"),
+        Index("idx_graph_facts_document_version", "document_version_id"),
+        Index("idx_graph_facts_build_run", "build_run_id"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -74,6 +76,12 @@ class GraphFact(TimestampMixin, Base):
         String(64), ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True
     )
     relation_id: Mapped[str] = mapped_column(String(64), ForeignKey("graph_relations.id", ondelete="CASCADE"), index=True)
+    document_version_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("graph_document_versions.id", ondelete="CASCADE"), nullable=True
+    )
+    build_run_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("graph_build_runs.id", ondelete="SET NULL"), nullable=True
+    )
     fact_key: Mapped[str] = mapped_column(String(64))
     source_document_id: Mapped[str] = mapped_column(String(64), index=True)
     source_segment_id: Mapped[str] = mapped_column(String(64), index=True)
@@ -100,3 +108,49 @@ class GraphBuildRun(TimestampMixin, Base):
     source_document_ids: Mapped[list] = mapped_column(JSONB, default=list)
     stats: Mapped[dict] = mapped_column(JSONB, default=dict)
     error_message: Mapped[str] = mapped_column(Text, default="")
+
+
+class GraphDocumentVersion(TimestampMixin, Base):
+    """文档级图谱事实快照及当前激活指针。"""
+
+    __tablename__ = "graph_document_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id", "knowledge_base_id", "document_id", "version_number",
+            name="uq_graph_document_version_number",
+        ),
+        Index(
+            "idx_graph_document_versions_scope",
+            "workspace_id", "knowledge_base_id", "document_id", "status",
+        ),
+        Index("idx_graph_document_versions_build_run", "build_run_id"),
+        Index("idx_graph_document_versions_previous", "previous_version_id"),
+        Index(
+            "uq_graph_document_version_active",
+            "workspace_id", "knowledge_base_id", "document_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), index=True)
+    knowledge_base_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("knowledge_bases.id", ondelete="CASCADE"), index=True
+    )
+    document_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("knowledge_documents.id", ondelete="CASCADE"), index=True
+    )
+    build_run_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("graph_build_runs.id", ondelete="RESTRICT")
+    )
+    previous_version_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("graph_document_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    version_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    fact_count: Mapped[int] = mapped_column(Integer, default=0)
+    activated_at: Mapped[object | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    superseded_at: Mapped[object | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rolled_back_at: Mapped[object | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_json: Mapped[dict] = mapped_column(JSONB, default=dict)

@@ -1,6 +1,8 @@
 """Knowledge service coordinating repository and RAG pipeline."""
 
+import asyncio
 import re
+import time
 import uuid
 from pathlib import Path
 
@@ -29,7 +31,12 @@ from app.schemas.knowledge import (
 )
 from app.services.model_service import ModelConfigService
 from app.services.object_storage_service import ObjectStorageService, build_legacy_knowledge_upload_object_name
-from app.services.graph_service import GraphService, build_hybrid_context, route_graph_query
+from app.services.graph_service import (
+    GraphService,
+    build_hybrid_context,
+    fuse_graph_vector_evidence,
+    route_graph_query,
+)
 from app.utils.datetime import format_datetime_or_none
 
 logger = get_logger("service.knowledge")
@@ -1016,7 +1023,15 @@ class KnowledgeService:
 
         graph_route = route_graph_query(req.query)
         graph_results: list[dict] = []
-        hybrid_context = {"context": "", "citations": []}
+        graph_timed_out = False
+        graph_latency_ms = 0.0
+        hybrid_context = {
+            "context": "",
+            "citations": [],
+            "context_truncated": False,
+            "context_token_estimate": 0,
+            "context_budget_tokens": req.graph_context_max_tokens,
+        }
         vector_hits = [
             {
                 "content": item.content,
@@ -1029,25 +1044,41 @@ class KnowledgeService:
         ]
         if req.graph_enabled and graph_route["route"] == "graph_relation":
             vector_segment_ids = [item["segment_id"] for item in vector_hits if item.get("segment_id")]
+            graph_started_at = time.perf_counter()
             try:
                 async with session_factory.create_session() as graph_session:
-                    graph_results = await self._graph_service.search_hybrid(
-                        graph_session,
-                        workspace_id=workspace_id,
-                        knowledge_base_id=kb_id,
-                        query=req.query,
-                        vector_segment_ids=vector_segment_ids,
-                        top_k=req.top_k,
-                        hops=req.graph_hops,
-                        conflict_policy=req.graph_conflict_policy,
+                    graph_results = await asyncio.wait_for(
+                        self._graph_service.search_hybrid(
+                            graph_session,
+                            workspace_id=workspace_id,
+                            knowledge_base_id=kb_id,
+                            query=req.query,
+                            vector_segment_ids=vector_segment_ids,
+                            top_k=req.top_k,
+                            hops=req.graph_hops,
+                            conflict_policy=req.graph_conflict_policy,
+                            max_nodes=req.graph_max_nodes,
+                        ),
+                        timeout=req.graph_timeout_ms / 1000,
                     )
+            except TimeoutError:
+                graph_timed_out = True
+                logger.warning(
+                    "Graph RAG enhancement timed out after %d ms for knowledge base %s",
+                    req.graph_timeout_ms,
+                    kb_id,
+                )
             except Exception:
                 logger.exception("Graph RAG enhancement failed for knowledge base %s", kb_id)
+            finally:
+                graph_latency_ms = round((time.perf_counter() - graph_started_at) * 1000, 3)
         if req.graph_enabled:
+            graph_results = fuse_graph_vector_evidence(graph_results, vector_hits)
             hybrid_context = build_hybrid_context(
                 req.query,
                 graph_results=graph_results,
                 vector_hits=vector_hits,
+                max_tokens=req.graph_context_max_tokens,
             )
 
         # 构建命中结果：父子检索返回父块时，同时保留实际命中的子块 ID。
@@ -1078,6 +1109,20 @@ class KnowledgeService:
             from app.db.session_factory import session_factory
             from app.models.knowledge import KnowledgeQuery
 
+            vector_source_segment_ids = sorted({
+                str(item["segment_id"]) for item in hit_results if item.get("segment_id")
+            })
+            graph_source_segment_ids = sorted({
+                str(item["source_segment_id"])
+                for item in graph_results
+                if item.get("source_segment_id")
+            })
+            citation_source_segment_ids = sorted({
+                str(item["segment_id"])
+                for item in hybrid_context.get("citations", [])
+                if item.get("segment_id")
+            })
+
             query_record = KnowledgeQuery(
                 id=str(uuid.uuid4()),
                 knowledge_base_id=kb_id,
@@ -1099,8 +1144,18 @@ class KnowledgeService:
                     "graph_route_reasons": graph_route["reasons"],
                     "graph_hops": req.graph_hops,
                     "graph_conflict_policy": req.graph_conflict_policy,
+                    "graph_max_nodes": req.graph_max_nodes,
+                    "graph_timeout_ms": req.graph_timeout_ms,
+                    "graph_context_max_tokens": req.graph_context_max_tokens,
+                    "graph_timed_out": graph_timed_out,
+                    "graph_latency_ms": graph_latency_ms,
                     "graph_result_count": len(graph_results),
                     "graph_citation_count": len(hybrid_context.get("citations", [])),
+                    "graph_context_truncated": hybrid_context.get("context_truncated", False),
+                    "graph_context_token_estimate": hybrid_context.get("context_token_estimate", 0),
+                    "vector_source_segment_ids": vector_source_segment_ids,
+                    "graph_source_segment_ids": graph_source_segment_ids,
+                    "citation_source_segment_ids": citation_source_segment_ids,
                 },
             )
             async with session_factory.create_session() as session:
@@ -1145,8 +1200,13 @@ class KnowledgeService:
             route_confidence=graph_route["confidence"],
             route_reasons=graph_route["reasons"],
             graph_results=graph_results,
+            graph_timed_out=graph_timed_out,
+            graph_latency_ms=graph_latency_ms,
             context=hybrid_context.get("context", ""),
             citations=hybrid_context.get("citations", []),
+            context_truncated=hybrid_context.get("context_truncated", False),
+            context_token_estimate=hybrid_context.get("context_token_estimate", 0),
+            context_budget_tokens=hybrid_context.get("context_budget_tokens", req.graph_context_max_tokens),
         )
 
     async def preview_segmentation(self, req) -> tuple:

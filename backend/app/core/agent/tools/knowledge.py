@@ -20,6 +20,9 @@ class KnowledgeSearchInput(BaseModel):
     graph_enabled: bool = Field(default=True, alias="graphEnabled")
     graph_hops: int = Field(default=1, alias="graphHops", ge=1, le=2)
     graph_conflict_policy: str = Field(default="all", alias="graphConflictPolicy")
+    graph_max_nodes: int = Field(default=50, alias="graphMaxNodes", ge=2, le=500)
+    graph_timeout_ms: int = Field(default=1500, alias="graphTimeoutMs", ge=50, le=30000)
+    graph_context_max_tokens: int = Field(default=2000, alias="graphContextMaxTokens", ge=128, le=32000)
     knowledge_base_id: str = Field(..., alias="knowledgeBaseId", description="知识库 ID")
     workspace_id: str | None = Field(default=None, alias="workspaceId")
     query: str = Field(..., description="搜索查询文本")
@@ -57,6 +60,9 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
     graph_enabled = payload.get("graph_enabled", payload.get("graphEnabled", True))
     graph_hops = payload.get("graph_hops", payload.get("graphHops", 1))
     graph_conflict_policy = payload.get("graph_conflict_policy", payload.get("graphConflictPolicy", "all"))
+    graph_max_nodes = payload.get("graph_max_nodes", payload.get("graphMaxNodes", 50))
+    graph_timeout_ms = payload.get("graph_timeout_ms", payload.get("graphTimeoutMs", 1500))
+    graph_context_max_tokens = payload.get("graph_context_max_tokens", payload.get("graphContextMaxTokens", 2000))
 
     try:
         from app.schemas.knowledge import RetrieveRequest
@@ -72,6 +78,9 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
             graph_enabled=graph_enabled,
             graph_hops=graph_hops,
             graph_conflict_policy=graph_conflict_policy,
+            graph_max_nodes=graph_max_nodes,
+            graph_timeout_ms=graph_timeout_ms,
+            graph_context_max_tokens=graph_context_max_tokens,
         )
         resp = await kb_service.retrieve(kb_id, workspace_id, req)
 
@@ -100,6 +109,11 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
                 "graphResults": resp.graph_results,
                 "context": resp.context,
                 "citations": resp.citations,
+                "graphTimedOut": resp.graph_timed_out,
+                "graphLatencyMs": resp.graph_latency_ms,
+                "contextTruncated": resp.context_truncated,
+                "contextTokenEstimate": resp.context_token_estimate,
+                "contextBudgetTokens": resp.context_budget_tokens,
             },
         )
     except Exception as e:

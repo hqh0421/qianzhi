@@ -35,10 +35,13 @@ from app.schemas.knowledge import (
     ReindexAllRequest,
     GraphBuildResponse,
     GraphBuildRequest,
+    GraphGovernanceResponse,
+    GraphDocumentVersionListResponse,
+    GraphRollbackResponse,
     GraphSearchRequest,
     GraphSearchResponse,
 )
-from app.models.knowledge import KnowledgeBase
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument
 from app.services.graph_service import GraphService, build_hybrid_context
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
@@ -219,15 +222,145 @@ async def build_graph_rag_p0(
         )
         if not kb:
             raise HTTPException(status_code=404, detail="知识库不存在")
-        result = await graph_service.build_for_knowledge_base(
+        try:
+            result = await graph_service.build_for_knowledge_base(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                document_ids=(req.document_ids if req else ()),
+                replace_existing=(req.replace_existing if req else True),
+            )
+        except Exception as exc:
+            await session.rollback()
+            await graph_service.reconcile_stale_build_runs(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+            )
+            failed_run = await graph_service.record_failed_build_run(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                document_ids=(req.document_ids if req else ()),
+                error=str(exc),
+                failure_stage="scope_validation" if isinstance(exc, ValueError) else "build",
+            )
+            await session.commit()
+            logger.exception("Graph RAG build failed; audit run %s recorded", failed_run["run_id"])
+            raise HTTPException(
+                status_code=400 if isinstance(exc, ValueError) else 500,
+                detail={"message": str(exc)[:500], "runId": failed_run["run_id"]},
+            ) from exc
+        await session.commit()
+    return GraphBuildResponse(**result)
+
+
+
+@router.get(
+    "/{kb_id}/graph/governance",
+    response_model=GraphGovernanceResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+)
+async def get_graph_governance_status(
+    kb_id: str,
+    stale_after_minutes: int = Query(default=30, ge=1, le=1440, alias="staleAfterMinutes"),
+    recent_limit: int = Query(default=10, ge=1, le=50, alias="recentLimit"),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Return Graph RAG build health and auditable recent runs."""
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        result = await graph_service.get_governance_status(
             session,
             workspace_id=context.workspace_id,
             knowledge_base_id=kb_id,
-            document_ids=(req.document_ids if req else ()),
-            replace_existing=(req.replace_existing if req else True),
+            stale_after_minutes=stale_after_minutes,
+            recent_limit=recent_limit,
         )
+    return GraphGovernanceResponse(**result)
+
+
+@router.get(
+    "/{kb_id}/graph/versions",
+    response_model=GraphDocumentVersionListResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+)
+async def list_graph_document_versions(
+    kb_id: str,
+    document_id: str | None = Query(default=None, alias="documentId"),
+    limit: int = Query(default=100, ge=1, le=500),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """List auditable document-level graph snapshots."""
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        if document_id:
+            document_exists = await session.scalar(
+                select(KnowledgeDocument.id).where(
+                    KnowledgeDocument.id == document_id,
+                    KnowledgeDocument.workspace_id == context.workspace_id,
+                    KnowledgeDocument.knowledge_base_id == kb_id,
+                )
+            )
+            if not document_exists:
+                raise HTTPException(status_code=404, detail="Document not found")
+        result = await graph_service.list_document_versions(
+            session,
+            workspace_id=context.workspace_id,
+            knowledge_base_id=kb_id,
+            document_id=document_id,
+            limit=limit,
+        )
+    return GraphDocumentVersionListResponse(**result)
+
+
+@router.post(
+    "/{kb_id}/graph/versions/{version_id}/rollback",
+    response_model=GraphRollbackResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)],
+)
+async def rollback_graph_document_version(
+    kb_id: str,
+    version_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Roll back the active document graph snapshot and persist an audit run."""
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        try:
+            result = await graph_service.rollback_document_version(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                version_id=version_id,
+            )
+        except ValueError as exc:
+            await session.rollback()
+            status_code = 404 if "not found" in str(exc).lower() else 409
+            raise HTTPException(status_code=status_code, detail=str(exc)) from exc
         await session.commit()
-    return GraphBuildResponse(**result)
+    return GraphRollbackResponse(**result)
 
 
 @router.post(
@@ -241,6 +374,7 @@ async def search_graph_rag_p0(
     context: WorkspaceContext = Depends(current_workspace_context),
 ):
     """执行带工作区/知识库边界的 Graph RAG P0/P1 混合调试查询。"""
+    timed_out = False
     async with session_factory.create_session() as session:
         kb = await session.scalar(
             select(KnowledgeBase).where(
@@ -250,18 +384,31 @@ async def search_graph_rag_p0(
         )
         if not kb:
             raise HTTPException(status_code=404, detail="知识库不存在")
-        results = await graph_service.search_hybrid(
-            session,
-            workspace_id=context.workspace_id,
-            knowledge_base_id=kb_id,
-            query=req.query,
-            vector_segment_ids=req.vector_segment_ids,
-            top_k=req.top_k,
-            hops=req.hops,
-            as_of=req.as_of,
-            conflict_policy=req.conflict_policy,
-        )
-    merged_context = build_hybrid_context(req.query, graph_results=results)
+        try:
+            results = await asyncio.wait_for(
+                graph_service.search_hybrid(
+                    session,
+                    workspace_id=context.workspace_id,
+                    knowledge_base_id=kb_id,
+                    query=req.query,
+                    vector_segment_ids=req.vector_segment_ids,
+                    top_k=req.top_k,
+                    hops=req.hops,
+                    as_of=req.as_of,
+                    conflict_policy=req.conflict_policy,
+                    max_nodes=req.max_nodes,
+                ),
+                timeout=req.timeout_ms / 1000,
+            )
+        except TimeoutError:
+            timed_out = True
+            results = []
+            logger.warning("Graph RAG debug search timed out after %d ms for %s", req.timeout_ms, kb_id)
+    merged_context = build_hybrid_context(
+        req.query,
+        graph_results=results,
+        max_tokens=req.context_max_tokens,
+    )
     return GraphSearchResponse(
         query=req.query,
         results=results,
@@ -270,6 +417,10 @@ async def search_graph_rag_p0(
         route_confidence=merged_context["route_confidence"],
         route_reasons=merged_context["route_reasons"],
         context=merged_context["context"],
+        timed_out=timed_out,
+        context_truncated=merged_context["context_truncated"],
+        context_token_estimate=merged_context["context_token_estimate"],
+        context_budget_tokens=merged_context["context_budget_tokens"],
         citations=merged_context["citations"],
         as_of=req.as_of,
     )
@@ -291,6 +442,7 @@ def _query_log_to_response(item) -> QueryLogResponse:
         source=item.source,
         hit_count=len(hit_results),
         retrieval_config=item.retrieval_config or {},
+        hit_results=hit_results,
         created_at=format_datetime(item.created_at),
     )
 

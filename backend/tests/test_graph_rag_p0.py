@@ -1,9 +1,16 @@
+import asyncio
+
 from app.services.graph_service import (
+    GraphService,
     build_hybrid_context,
+    graph_governance_status,
+    estimate_context_tokens,
     extract_graph_candidates,
     fuse_graph_vector_evidence,
     merge_graph_with_vector_hits,
+    merge_entity_alias,
     normalize_graph_name,
+    graph_entity_key,
     route_graph_query,
 )
 
@@ -20,6 +27,8 @@ def test_p0_extracts_explicit_triples_with_normalized_names():
         ("PgVector", "stores", "embeddings"),
     ]
     assert normalize_graph_name("  A   B，") == "A B"
+    assert normalize_graph_name("ＰｏｓｔｇｒｅＳＱＬ") == "PostgreSQL"
+    assert graph_entity_key("PostgreSQL") == graph_entity_key("ｐｏｓｔｇｒｅｓｑｌ")
 
 
 def test_explicit_temporal_marker_is_carried_by_graph_candidate():
@@ -28,6 +37,32 @@ def test_explicit_temporal_marker_is_carried_by_graph_candidate():
     )
     assert candidates[0].valid_from.isoformat() == "2025-01-01T00:00:00+00:00"
     assert candidates[0].valid_to.isoformat() == "2025-12-31T00:00:00+00:00"
+
+
+def test_natural_chinese_date_range_is_carried_by_graph_candidate():
+    candidate = extract_graph_candidates(
+        "2025年1月1日至2025年12月31日期间：千智 -- 使用 --> PostgreSQL"
+    )[0]
+    assert candidate.subject == "千智"
+    assert candidate.valid_from.isoformat() == "2025-01-01T00:00:00+00:00"
+    assert candidate.valid_to.isoformat() == "2026-01-01T00:00:00+00:00"
+
+
+def test_natural_open_time_bounds_are_supported():
+    candidates = extract_graph_candidates(
+        "自2025-01-01起 Qianzhi -- uses --> PostgreSQL\n"
+        "截至2025年12月31日 Qianzhi -- uses --> PgVector"
+    )
+    assert candidates[0].valid_from.isoformat() == "2025-01-01T00:00:00+00:00"
+    assert candidates[0].valid_to is None
+    assert candidates[1].valid_from is None
+    assert candidates[1].valid_to.isoformat() == "2026-01-01T00:00:00+00:00"
+
+
+def test_ambiguous_relative_time_is_not_inferred():
+    candidate = extract_graph_candidates("Qianzhi -- 去年开始使用 --> PostgreSQL")[0]
+    assert candidate.valid_from is None
+    assert candidate.valid_to is None
 
 
 def test_p0_graph_evidence_can_overlap_existing_pgvector_hits():
@@ -169,6 +204,33 @@ def test_conflict_rank_is_exposed_in_graph_schema():
     assert item.conflict_rank == 1
 
 
+def test_graph_search_item_exposes_entity_aliases():
+    from app.schemas.knowledge import GraphSearchItem
+
+    item = GraphSearchItem(
+        subject="PostgreSQL",
+        subject_aliases=["postgresql"],
+        predicate="provides",
+        object="PgVector",
+        object_aliases=["pgvector"],
+        source_document_id="doc-1",
+        source_segment_id="seg-1",
+        evidence_text="PostgreSQL provides PgVector",
+    )
+    assert item.subject_aliases == ["postgresql"]
+    assert item.object_aliases == ["pgvector"]
+
+
+def test_entity_alias_merge_preserves_metadata_and_deduplicates():
+    metadata = merge_entity_alias(
+        {"source": "explicit", "aliases": ["postgresql"]},
+        "PostgreSQL",
+        "POSTGRESQL",
+    )
+    assert metadata["source"] == "explicit"
+    assert set(metadata["aliases"]) == {"postgresql", "POSTGRESQL"}
+
+
 def test_graph_build_request_accepts_incremental_document_aliases():
     from app.schemas.knowledge import GraphBuildRequest
 
@@ -177,3 +239,179 @@ def test_graph_build_request_accepts_incremental_document_aliases():
     )
     assert request.document_ids == ["doc-1"]
     assert request.replace_existing is True
+
+
+def test_graph_rag_budget_aliases_are_exposed_by_request_contracts():
+    from app.schemas.knowledge import GraphSearchRequest, RetrieveRequest
+
+    graph_request = GraphSearchRequest.model_validate(
+        {
+            "query": "relationship between A and B",
+            "maxNodes": 24,
+            "timeoutMs": 900,
+            "contextMaxTokens": 512,
+        }
+    )
+    retrieve_request = RetrieveRequest.model_validate(
+        {
+            "query": "relationship between A and B",
+            "graphMaxNodes": 24,
+            "graphTimeoutMs": 900,
+            "graphContextMaxTokens": 512,
+        }
+    )
+
+    assert (graph_request.max_nodes, graph_request.timeout_ms, graph_request.context_max_tokens) == (24, 900, 512)
+    assert (
+        retrieve_request.graph_max_nodes,
+        retrieve_request.graph_timeout_ms,
+        retrieve_request.graph_context_max_tokens,
+    ) == (24, 900, 512)
+
+
+def test_hybrid_context_token_budget_keeps_citations_consistent():
+    context = build_hybrid_context(
+        "find documents",
+        vector_hits=[
+            {"segment_id": "seg-1", "content": "first segment " * 100, "score": 0.9},
+            {"segment_id": "seg-2", "content": "second segment " * 100, "score": 0.8},
+        ],
+        max_tokens=40,
+    )
+
+    assert context["context_truncated"] is True
+    assert context["context_token_estimate"] <= 40
+    assert estimate_context_tokens(context["context"]) <= 40
+    assert [item["segment_id"] for item in context["citations"]] == ["seg-1"]
+    assert "[V1]" in context["context"]
+    assert "seg-2" not in context["context"]
+
+def test_graph_governance_health_degrades_on_stale_or_orphan_data():
+    assert graph_governance_status(orphan_facts=0, stale_runs=0) == "healthy"
+    assert graph_governance_status(orphan_facts=1, stale_runs=0) == "degraded"
+    assert graph_governance_status(orphan_facts=0, stale_runs=1) == "degraded"
+
+
+def test_failed_graph_build_run_is_auditable_and_sanitized():
+    class FakeSession:
+        def __init__(self):
+            self.added = None
+
+        def add(self, item):
+            self.added = item
+
+        async def flush(self):
+            return None
+
+    session = FakeSession()
+    result = asyncio.run(
+        GraphService().record_failed_build_run(
+            session,
+            workspace_id="ws-1",
+            knowledge_base_id="kb-1",
+            document_ids=["doc-2", "doc-1", "doc-1"],
+            error="x" * 2500,
+            failure_stage="scope_validation",
+        )
+    )
+
+    assert result["status"] == "failed"
+    assert result["source_document_ids"] == ["doc-1", "doc-2"]
+    assert result["stats"] == {"failure_stage": "scope_validation"}
+    assert len(result["error_message"]) == 2000
+    assert session.added.workspace_id == "ws-1"
+
+
+def test_graph_governance_response_exposes_recent_build_audit():
+    from app.schemas.knowledge import GraphGovernanceResponse
+
+    response = GraphGovernanceResponse.model_validate(
+        {
+            "status": "degraded",
+            "facts": 3,
+            "orphan_facts": 1,
+            "stale_runs": 1,
+            "run_counts": {"completed": 2, "failed": 1},
+            "recent_runs": [
+                {
+                    "run_id": "gbr-1",
+                    "status": "failed",
+                    "extractor_version": "p0-explicit-v1",
+                    "source_document_ids": ["doc-1"],
+                    "stats": {"failure_stage": "build"},
+                    "error_message": "failed",
+                    "created_at": "2026-08-10T00:00:00Z",
+                    "updated_at": "2026-08-10T00:00:01Z",
+                }
+            ],
+        }
+    )
+
+    assert response.status == "degraded"
+    assert response.recent_runs[0].run_id == "gbr-1"
+
+
+def test_graph_version_migration_declares_snapshot_lineage_and_backfill():
+    from pathlib import Path
+
+    migration = Path(
+        "migrations/versions/20260810_0044_add_graph_document_versions.py"
+    ).read_text(encoding="utf-8")
+
+    assert '"graph_document_versions"' in migration
+    assert '"document_version_id"' in migration
+    assert '"build_run_id"' in migration
+    assert "uq_graph_document_version_active" in migration
+    assert "legacy-backfill-v1" in migration
+    assert "previous_version_id" in migration
+
+
+def test_graph_version_and_rollback_response_contracts():
+    from app.schemas.knowledge import (
+        GraphDocumentVersionListResponse,
+        GraphRollbackResponse,
+    )
+
+    versions = GraphDocumentVersionListResponse.model_validate(
+        {
+            "versions": [
+                {
+                    "version_id": "gdv-2",
+                    "document_id": "doc-1",
+                    "build_run_id": "gbr-2",
+                    "previous_version_id": "gdv-1",
+                    "version_number": 2,
+                    "status": "active",
+                    "fact_count": 3,
+                    "created_at": "2026-08-10T00:00:00Z",
+                    "updated_at": "2026-08-10T00:00:01Z",
+                }
+            ],
+            "total": 1,
+        }
+    )
+    rollback = GraphRollbackResponse.model_validate(
+        {
+            "run_id": "gbr-rollback",
+            "document_id": "doc-1",
+            "action": "rollback",
+            "rolled_back_version_id": "gdv-2",
+            "restored_version_id": "gdv-1",
+            "disabled_facts": 3,
+            "restored_facts": 2,
+        }
+    )
+
+    assert versions.versions[0].previous_version_id == "gdv-1"
+    assert rollback.action == "rollback"
+    assert rollback.restored_version_id == "gdv-1"
+
+
+def test_graph_fact_model_is_bound_to_document_version_and_build_run():
+    from app.models.graph import GraphFact
+
+    assert GraphFact.__table__.c.document_version_id.foreign_keys
+    assert GraphFact.__table__.c.build_run_id.foreign_keys
+    assert {
+        item.name for item in GraphFact.__table__.indexes
+    } >= {"idx_graph_facts_document_version", "idx_graph_facts_build_run"}

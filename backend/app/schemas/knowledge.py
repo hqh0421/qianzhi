@@ -231,6 +231,7 @@ class QueryLogResponse(BaseModel):
     source: str = "user"
     hit_count: int = 0
     retrieval_config: dict = {}
+    hit_results: list[dict] = []
     created_at: str
 
 
@@ -263,6 +264,9 @@ class GraphBuildResponse(BaseModel):
     relations: int = 0
     facts: int = 0
     replaced_facts: int = 0
+    document_versions: int = 0
+    version_ids: list[str] = Field(default_factory=list)
+    stale_runs_reconciled: int = 0
 
 
 class GraphBuildRequest(BaseModel):
@@ -274,11 +278,78 @@ class GraphBuildRequest(BaseModel):
     replace_existing: bool = Field(default=True, alias="replaceExisting")
 
 
+class GraphBuildRunItem(BaseModel):
+    """Auditable Graph RAG build run."""
+
+    run_id: str
+    status: str
+    extractor_version: str
+    source_document_ids: list[str] = Field(default_factory=list)
+    stats: dict[str, Any] = Field(default_factory=dict)
+    error_message: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class GraphGovernanceResponse(BaseModel):
+    """Graph RAG production-governance status."""
+
+    status: Literal["healthy", "degraded"] = "healthy"
+    entities: int = 0
+    relations: int = 0
+    facts: int = 0
+    orphan_facts: int = 0
+    stale_runs: int = 0
+    run_counts: dict[str, int] = Field(default_factory=dict)
+    last_completed_at: datetime | None = None
+    recent_runs: list[GraphBuildRunItem] = Field(default_factory=list)
+
+
+class GraphDocumentVersionItem(BaseModel):
+    """Auditable document-level graph snapshot."""
+
+    version_id: str
+    document_id: str
+    build_run_id: str
+    previous_version_id: str | None = None
+    version_number: int
+    status: Literal["active", "superseded", "rolled_back"]
+    fact_count: int = 0
+    activated_at: datetime | None = None
+    superseded_at: datetime | None = None
+    rolled_back_at: datetime | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+
+class GraphDocumentVersionListResponse(BaseModel):
+    """Document graph version history."""
+
+    versions: list[GraphDocumentVersionItem] = Field(default_factory=list)
+    total: int = 0
+
+
+class GraphRollbackResponse(BaseModel):
+    """Audited document graph rollback result."""
+
+    run_id: str
+    document_id: str
+    action: Literal["rollback"] = "rollback"
+    rolled_back_version_id: str
+    restored_version_id: str | None = None
+    disabled_facts: int = 0
+    restored_facts: int = 0
+
+
 class GraphSearchRequest(BaseModel):
     """Graph RAG P0/P1 调试查询。"""
 
     model_config = ConfigDict(populate_by_name=True)
 
+    max_nodes: int = Field(default=50, ge=2, le=500, alias="maxNodes")
+    timeout_ms: int = Field(default=1500, ge=50, le=30000, alias="timeoutMs")
+    context_max_tokens: int = Field(default=2000, ge=128, le=32000, alias="contextMaxTokens")
     query: str = Field(..., min_length=1, max_length=500)
     top_k: int = Field(default=10, ge=1, le=50)
     vector_segment_ids: list[str] = Field(default_factory=list, max_length=100, alias="vectorSegmentIds")
@@ -294,9 +365,13 @@ class GraphSearchItem(BaseModel):
 
     kind: str = "graph_fact"
     subject: str
+    subject_aliases: list[str] = Field(default_factory=list)
     predicate: str
     object: str
+    object_aliases: list[str] = Field(default_factory=list)
     confidence: float = 1.0
+    vector_score: float = 0.0
+    graph_vector_score: float = 0.0
     source_document_id: str
     source_segment_id: str
     evidence_text: str
@@ -322,6 +397,10 @@ class GraphSearchResponse(BaseModel):
     context: str = ""
     citations: list[dict[str, Any]] = Field(default_factory=list)
     as_of: datetime | None = None
+    timed_out: bool = False
+    context_truncated: bool = False
+    context_token_estimate: int = 0
+    context_budget_tokens: int = 0
 
 
 # ── Retrieve ──────────────────────────────────────────────────────────
@@ -357,6 +436,10 @@ class RetrieveRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     graph_enabled: bool = Field(default=True, alias="graphEnabled", description="是否启用关系问题的图谱增强")
     graph_hops: int = Field(default=1, ge=1, le=2, alias="graphHops", description="关系问题的图谱扩展跳数")
+
+    graph_max_nodes: int = Field(default=50, ge=2, le=500, alias="graphMaxNodes")
+    graph_timeout_ms: int = Field(default=1500, ge=50, le=30000, alias="graphTimeoutMs")
+    graph_context_max_tokens: int = Field(default=2000, ge=128, le=32000, alias="graphContextMaxTokens")
     graph_conflict_policy: Literal["all", "prefer_vector", "prefer_latest"] = Field(
         default="all", alias="graphConflictPolicy", description="关系冲突事实返回策略"
     )
@@ -394,6 +477,11 @@ class RetrieveResponse(BaseModel):
     context: str = ""
     citations: list[dict] = []
 
+    graph_timed_out: bool = False
+    graph_latency_ms: float = 0.0
+    context_truncated: bool = False
+    context_token_estimate: int = 0
+    context_budget_tokens: int = 0
 
 # ── Segmentation Preview ──────────────────────────────────────────────
 

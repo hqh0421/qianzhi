@@ -51,11 +51,12 @@
 
 - `graph_entities`：实体名称、规范名称、类型、摘要、Embedding、`workspace_id`、`knowledge_base_id`。
 - `graph_relations`：源实体、目标实体、关系类型、置信度、状态和唯一性键。
-- `graph_facts`：关系对应的事实文本、有效起止时间、发现时间、来源段落和来源文档。
-- `graph_mentions`：实体/关系在文档段落中的出现位置，用于引用和回溯。
-- `graph_build_runs`：抽取模型、提示版本、输入文档版本、状态、错误、成本和统计。
+- `graph_facts`：关系对应的事实文本、有效起止时间、来源段落、来源文档、文档版本和构建任务。
+- `graph_document_versions`：文档级不可变事实快照、唯一活动状态、前序版本和回滚时间线。
+- `graph_mentions`：实体/关系在文档段落中的出现位置，用于引用和回溯；当前以 `graph_facts.source_segment_id` 满足最小闭环，独立 mention 表待语义抽取阶段评估。
+- `graph_build_runs`：抽取模型、提示版本、输入文档版本、状态、错误、成本和统计；回滚也作为独立任务审计。
 
-表名只是方案建议，当前数据库尚未创建这些表。
+当前 PostgreSQL 已落地 `graph_entities`、`graph_relations`、`graph_facts`、`graph_document_versions`、`graph_build_runs`；PgVector 仍由现有向量表负责，不在图表重复存储。
 
 ### 3.2 来源与权限
 
@@ -84,7 +85,7 @@
 - **实体关系问答**：实体识别后检索一跳或两跳邻居，并与文本证据合并。
 - **多跳问答**：限制跳数、节点数量和 token 预算，按来源段落补充证据。
 - **全局问题**：在图谱规模和摘要准备充分后，使用社区摘要；V1 默认关闭，避免高成本和不稳定答案。
-- **时间问题**：只有存在有效时间字段时才启用时间过滤；当前支持显式 `[YYYY-MM-DD..YYYY-MM-DD]` 事实标记和 `asOf` 查询，未知时间不做自然语言推断。
+- **时间问题**：只有存在有效时间字段时才启用时间过滤；当前支持显式 `[YYYY-MM-DD..YYYY-MM-DD]`、受控绝对日期表达（`自…起`、`截至…`、`…至…`）和 `asOf` 查询；模糊相对时间不自动推断。
 
 ### 4.2 结果格式
 
@@ -130,6 +131,8 @@
 - 根据规模和查询延迟再评估 Neo4j、FalkorDB 等专用图存储。
 - 增加审计、版本、回滚、成本和质量监控。
 
+当前 P2 已完成作用域一致性、生产治理和文档版本回滚闭环：构建和查询实时校验来源文档/分段；失败构建写入独立审计，陈旧 running 任务可协调；成功重建生成文档级不可变版本并切换唯一活动版本；回滚恢复前序事实并记录独立审计。治理状态接口可观测图规模、孤儿事实和最近构建，剩余缺口是孤儿事实自动修复。
+
 ## 6. 关键约束与验收指标
 
 - 图谱能力必须可关闭，关闭后现有 RAG 行为不变。
@@ -161,6 +164,6 @@ GraphBuildService
 
 ## 8. 当前实现状态
 
-P0 最小闭环已落地：PostgreSQL 中已有 `graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs` 四张表；`GraphService` 支持显式三元组离线构建、来源段落绑定、工作区/知识库隔离查询和与现有 PgVector 命中结果合并；知识库 API 已提供构建与只读调试查询入口。
+P0/P2 数据基线已落地：PostgreSQL 中已有 `graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`、`graph_document_versions` 五张表；`GraphService` 支持显式三元组离线构建、来源段落绑定、工作区/知识库隔离查询和与现有 PgVector 命中结果合并；知识库 API 已提供构建与只读调试查询入口。
 
-P0/P1 仍不包含 LLM 自动抽取、实体消歧、时间事实、社区摘要。Agent 知识工具已接收 Graph RAG 的路由、合并上下文和引用，但尚未建立真实 PgVector 运行样本和人工答案集。当前评测集只验证确定性路由和证据结构，不代表答案质量已达标。普通向量/关键词检索行为保持不变。本文件的完整实施状态见[Graph RAG 进度台账](../progress/GRAPH_RAG_PROGRESS.md)。
+P0/P1 仍不包含 LLM 自动抽取、语义级同名实体消歧和社区摘要；P2 已补充大小写/全半角归一化、实体别名保留、显式及受控自然语言时间事实和冲突裁决首个切片。Agent 知识工具已接收 Graph RAG 的路由、合并上下文和引用，但尚未建立真实 PgVector 运行样本和人工答案集。当前评测集只验证确定性路由和证据结构，不代表答案质量已达标。普通向量/关键词检索行为保持不变。本文件的完整实施状态见[Graph RAG 进度台账](../progress/GRAPH_RAG_PROGRESS.md)。

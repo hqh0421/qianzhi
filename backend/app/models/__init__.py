@@ -3,7 +3,7 @@ from app.models.conversation import Conversation, ConversationMessage
 from app.models.data_table import DataTable, DataTableRow
 from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
-from app.models.graph import GraphBuildRun, GraphEntity, GraphFact, GraphRelation
+from app.models.graph import GraphBuildRun, GraphDocumentVersion, GraphEntity, GraphFact, GraphRelation
 from app.models.identity import (
     AuditLog,
     AuthSession,
@@ -42,6 +42,7 @@ __all__ = [
     "DynamicTool",
     "EmbeddingCache",
     "GraphBuildRun",
+    "GraphDocumentVersion",
     "GraphEntity",
     "GraphFact",
     "GraphRelation",

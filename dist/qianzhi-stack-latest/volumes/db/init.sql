@@ -268,7 +268,7 @@ COMMENT ON TABLE workflow_step_runs IS '工作流运行过程中每个节点步�
 CREATE TABLE IF NOT EXISTS graph_entities (
     id VARCHAR(64) PRIMARY KEY,
     workspace_id VARCHAR(64) NOT NULL,
-    knowledge_base_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
     canonical_name VARCHAR(300) NOT NULL,
     entity_type VARCHAR(80) NOT NULL DEFAULT 'unknown',
     description TEXT NOT NULL DEFAULT '',
@@ -283,7 +283,7 @@ CREATE TABLE IF NOT EXISTS graph_entities (
 CREATE TABLE IF NOT EXISTS graph_relations (
     id VARCHAR(64) PRIMARY KEY,
     workspace_id VARCHAR(64) NOT NULL,
-    knowledge_base_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
     relation_key VARCHAR(64) NOT NULL,
     subject_entity_id VARCHAR(64) NOT NULL REFERENCES graph_entities(id) ON DELETE CASCADE,
     predicate VARCHAR(160) NOT NULL,
@@ -296,11 +296,45 @@ CREATE TABLE IF NOT EXISTS graph_relations (
     UNIQUE (workspace_id, knowledge_base_id, relation_key)
 );
 
+CREATE TABLE IF NOT EXISTS graph_build_runs (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    extractor_version VARCHAR(100) NOT NULL DEFAULT 'p0-explicit-v1',
+    status VARCHAR(20) NOT NULL DEFAULT 'running',
+    source_document_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    stats JSONB NOT NULL DEFAULT '{}'::jsonb,
+    error_message TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS graph_document_versions (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    document_id VARCHAR(64) NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+    build_run_id VARCHAR(64) NOT NULL REFERENCES graph_build_runs(id) ON DELETE RESTRICT,
+    previous_version_id VARCHAR(64) REFERENCES graph_document_versions(id) ON DELETE SET NULL,
+    version_number INTEGER NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    fact_count INTEGER NOT NULL DEFAULT 0,
+    activated_at TIMESTAMPTZ,
+    superseded_at TIMESTAMPTZ,
+    rolled_back_at TIMESTAMPTZ,
+    metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (workspace_id, knowledge_base_id, document_id, version_number)
+);
+
 CREATE TABLE IF NOT EXISTS graph_facts (
     id VARCHAR(64) PRIMARY KEY,
     workspace_id VARCHAR(64) NOT NULL,
-    knowledge_base_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
     relation_id VARCHAR(64) NOT NULL REFERENCES graph_relations(id) ON DELETE CASCADE,
+    document_version_id VARCHAR(64) REFERENCES graph_document_versions(id) ON DELETE CASCADE,
+    build_run_id VARCHAR(64) REFERENCES graph_build_runs(id) ON DELETE SET NULL,
     fact_key VARCHAR(64) NOT NULL,
     source_document_id VARCHAR(64) NOT NULL,
     source_segment_id VARCHAR(64) NOT NULL,
@@ -314,23 +348,21 @@ CREATE TABLE IF NOT EXISTS graph_facts (
     UNIQUE (workspace_id, knowledge_base_id, fact_key)
 );
 
-CREATE TABLE IF NOT EXISTS graph_build_runs (
-    id VARCHAR(64) PRIMARY KEY,
-    workspace_id VARCHAR(64) NOT NULL,
-    knowledge_base_id VARCHAR(64) NOT NULL,
-    extractor_version VARCHAR(100) NOT NULL DEFAULT 'p0-explicit-v1',
-    status VARCHAR(20) NOT NULL DEFAULT 'running',
-    source_document_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    stats JSONB NOT NULL DEFAULT '{}'::jsonb,
-    error_message TEXT NOT NULL DEFAULT '',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+CREATE INDEX IF NOT EXISTS idx_graph_entities_scope ON graph_entities (workspace_id, knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_graph_relations_scope ON graph_relations (workspace_id, knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_graph_build_runs_scope ON graph_build_runs (workspace_id, knowledge_base_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_graph_document_versions_scope ON graph_document_versions (workspace_id, knowledge_base_id, document_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_graph_document_version_active ON graph_document_versions (workspace_id, knowledge_base_id, document_id) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_graph_facts_scope ON graph_facts (workspace_id, knowledge_base_id, enabled);
+CREATE INDEX IF NOT EXISTS idx_graph_facts_segment ON graph_facts (knowledge_base_id, source_segment_id);
+CREATE INDEX IF NOT EXISTS idx_graph_facts_document_version ON graph_facts (document_version_id);
+CREATE INDEX IF NOT EXISTS idx_graph_facts_build_run ON graph_facts (build_run_id);
 
 COMMENT ON TABLE graph_entities IS '按工作区和知识库隔离的知识图谱实体';
 COMMENT ON TABLE graph_relations IS '知识图谱实体之间的规范化关系';
-COMMENT ON TABLE graph_facts IS '带来源片段和有效时间的知识图谱事实';
-COMMENT ON TABLE graph_build_runs IS '知识图谱构建任务及构建统计';
+COMMENT ON TABLE graph_build_runs IS '知识图谱构建、失败和回滚审计任务';
+COMMENT ON TABLE graph_document_versions IS '文档级图谱事实版本、活动状态和回滚血缘';
+COMMENT ON TABLE graph_facts IS '绑定构建版本、来源片段和有效时间的知识图谱事实';
 
 -- ------------------------------------------
 -- 完成

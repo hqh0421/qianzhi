@@ -8,21 +8,32 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
-from sqlalchemy import delete, exists, or_, select
+from sqlalchemy import case, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.graph import GraphBuildRun, GraphEntity, GraphFact, GraphRelation
-from app.models.knowledge import DocumentSegment
+from app.models.graph import GraphBuildRun, GraphDocumentVersion, GraphEntity, GraphFact, GraphRelation
+from app.models.knowledge import DocumentSegment, KnowledgeDocument
 
 TRIPLE_PATTERN = re.compile(
     r"^\s*(?:\[(?P<valid_from>\d{4}-\d{2}-\d{2})?(?:\.\.(?P<valid_to>\d{4}-\d{2}-\d{2})?)?\]\s*)?"
     r"(?P<subject>[^\-\n]{1,120}?)\s*--\s*(?P<predicate>[^\-\n]{1,120}?)\s*-->\s*(?P<object>[^\.\n]{1,160})\s*\.?\s*$",
     re.MULTILINE,
+)
+
+DATE_TOKEN_PATTERN = r"\d{4}(?:-\d{1,2}-\d{1,2}|年\d{1,2}月\d{1,2}日)"
+NATURAL_TIME_PREFIX_PATTERN = re.compile(
+    rf"^\s*(?:"
+    rf"自\s*(?P<range_from>{DATE_TOKEN_PATTERN})\s*(?:起\s*)?(?:至|到)\s*(?P<range_to>{DATE_TOKEN_PATTERN})\s*(?:止)?"
+    rf"|(?P<plain_from>{DATE_TOKEN_PATTERN})\s*(?:至|到)\s*(?P<plain_to>{DATE_TOKEN_PATTERN})\s*(?:期间)?"
+    rf"|自\s*(?P<open_from>{DATE_TOKEN_PATTERN})\s*起?"
+    rf"|截至\s*(?P<open_to>{DATE_TOKEN_PATTERN})"
+    rf")\s*[：:,，]?\s*"
 )
 
 RELATION_QUERY_CUES = frozenset(
@@ -66,9 +77,50 @@ def _parse_date_marker(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
 
 
+def _parse_natural_date(value: str | None, *, end_exclusive: bool = False) -> datetime | None:
+    """解析受控的 ISO/中文绝对日期；结束日期转换为右开区间。"""
+    if not value:
+        return None
+    normalized = value.replace("年", "-").replace("月", "-").replace("日", "")
+    parsed = datetime.strptime(normalized, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    return parsed + timedelta(days=1) if end_exclusive else parsed
+
+
+def _extract_natural_time_prefix(line: str) -> tuple[str, datetime | None, datetime | None]:
+    """提取行首确定性自然语言时间，返回去除前缀后的三元组文本。"""
+    match = NATURAL_TIME_PREFIX_PATTERN.match(line or "")
+    if not match:
+        return line, None, None
+    valid_from = _parse_natural_date(
+        match.group("range_from") or match.group("plain_from") or match.group("open_from")
+    )
+    valid_to = _parse_natural_date(
+        match.group("range_to") or match.group("plain_to") or match.group("open_to"),
+        end_exclusive=True,
+    )
+    return line[match.end():], valid_from, valid_to
+
+
 def normalize_graph_name(value: str) -> str:
     """规范化实体/关系名称，避免同一段落的空白差异制造重复节点。"""
-    return re.sub(r"\s+", " ", value.strip()).strip(" ,，。;；")
+    normalized = unicodedata.normalize("NFKC", value or "")
+    return re.sub(r"\s+", " ", normalized.strip()).strip(" ,，。;；")
+
+
+def graph_entity_key(value: str) -> str:
+    """生成不区分大小写和全/半角差异的实体解析键。"""
+    return normalize_graph_name(value).casefold()
+
+
+def merge_entity_alias(metadata: dict[str, Any] | None, canonical_name: str, observed_name: str) -> dict[str, Any]:
+    """把实体变体合并进元数据，同时保留其他扩展字段。"""
+    merged = dict(metadata or {})
+    if observed_name == canonical_name:
+        return merged
+    aliases = {str(item) for item in merged.get("aliases") or [] if str(item)}
+    aliases.add(observed_name)
+    merged["aliases"] = sorted(aliases, key=lambda item: (item.casefold(), item))
+    return merged
 
 
 def extract_graph_candidates(text: str) -> list[GraphCandidate]:
@@ -78,20 +130,24 @@ def extract_graph_candidates(text: str) -> list[GraphCandidate]:
     避免在没有抽取模型评测集时把 LLM 幻觉误认为图谱能力。
     """
     candidates: list[GraphCandidate] = []
-    for match in TRIPLE_PATTERN.finditer(text or ""):
+    for raw_line in (text or "").splitlines():
+        triple_text, natural_from, natural_to = _extract_natural_time_prefix(raw_line)
+        match = TRIPLE_PATTERN.fullmatch(triple_text)
+        if not match:
+            continue
         subject = normalize_graph_name(match.group("subject"))
         predicate = normalize_graph_name(match.group("predicate"))
         object_name = normalize_graph_name(match.group("object"))
         if subject and predicate and object_name:
-            evidence = match.group(0).strip()
+            evidence = raw_line.strip()
             candidates.append(
                 GraphCandidate(
                     subject,
                     predicate,
                     object_name,
                     evidence,
-                    _parse_date_marker(match.group("valid_from")),
-                    _parse_date_marker(match.group("valid_to")),
+                    natural_from or _parse_date_marker(match.group("valid_from")),
+                    natural_to or _parse_date_marker(match.group("valid_to")),
                 )
             )
     return candidates
@@ -111,7 +167,7 @@ def route_graph_query(query: str) -> dict[str, Any]:
 
 
 def _hash_key(*parts: str) -> str:
-    raw = "\x1f".join(normalize_graph_name(part).lower() for part in parts)
+    raw = "\x1f".join(graph_entity_key(part) for part in parts)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -169,12 +225,35 @@ def fuse_graph_vector_evidence(
     return sorted(fused, key=lambda item: (-float(item["graph_vector_score"]), item.get("source_segment_id", "")))
 
 
+def estimate_context_tokens(text: str) -> int:
+    """Estimate context tokens without coupling retrieval to a model tokenizer."""
+    cjk_count = len(re.findall(r"[\u3400-\u9fff]", text or ""))
+    other_count = len(re.sub(r"[\s\u3400-\u9fff]", "", text or ""))
+    return cjk_count + (other_count + 3) // 4
+
+
+def _truncate_to_token_budget(text: str, max_tokens: int) -> str:
+    if not text or max_tokens <= 0:
+        return ""
+    if estimate_context_tokens(text) <= max_tokens:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if estimate_context_tokens(text[:middle]) <= max_tokens:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low].rstrip()
+
+
 def build_hybrid_context(
     query: str,
     *,
     graph_results: Iterable[dict[str, Any]] = (),
     vector_hits: Iterable[dict[str, Any]] = (),
     max_chars: int = 8000,
+    max_tokens: int = 2000,
 ) -> dict[str, Any]:
     """把图事实和 PgVector 文本命中合并成带引用的 LLM 上下文。
 
@@ -257,31 +336,218 @@ def build_hybrid_context(
         if segment_id:
             citation_by_segment[segment_id] = citation
 
-    context_parts = []
+    max_chars = max(1, int(max_chars))
+    max_tokens = max(1, int(max_tokens))
+    separator = "\n\n---\n\n"
+    separator_tokens = estimate_context_tokens(separator)
+    context_parts: list[str] = []
+    included_citation_ids: set[str] = set()
     total_chars = 0
+    total_tokens = 0
+    context_truncated = False
     for block in blocks:
-        if total_chars + len(block) > max_chars:
-            remaining = max_chars - total_chars
-            if remaining > 80:
-                context_parts.append(block[: remaining - 3] + "...")
+        separator_chars = len(separator) if context_parts else 0
+        separator_token_cost = separator_tokens if context_parts else 0
+        remaining_chars = max_chars - total_chars - separator_chars
+        remaining_tokens = max_tokens - total_tokens - separator_token_cost
+        if remaining_chars <= 0 or remaining_tokens <= 0:
+            context_truncated = True
             break
-        context_parts.append(block)
-        total_chars += len(block)
+        block_part = _truncate_to_token_budget(block[:remaining_chars], remaining_tokens)
+        if not block_part:
+            context_truncated = True
+            break
+        context_parts.append(block_part)
+        citation_match = re.match(r"\[([^\]]+)\]", block)
+        if citation_match:
+            included_citation_ids.add(citation_match.group(1))
+        total_chars += separator_chars + len(block_part)
+        total_tokens += separator_token_cost + estimate_context_tokens(block_part)
+        if block_part != block:
+            context_truncated = True
+            break
+    context = separator.join(context_parts)
+    included_citations = [item for item in citations if item["id"] in included_citation_ids]
     return {
         "query": query,
         "route": route["route"],
         "route_confidence": route["confidence"],
         "route_reasons": route["reasons"],
-        "context": "\n\n---\n\n".join(context_parts),
-        "citations": citations,
+        "context": context,
+        "citations": included_citations,
         "graph_result_count": len(graph_items),
         "vector_result_count": len(vector_items),
+        "context_truncated": context_truncated,
+        "context_token_estimate": estimate_context_tokens(context),
+        "context_budget_tokens": max_tokens,
     }
+
+def graph_governance_status(*, orphan_facts: int, stale_runs: int) -> str:
+    """Return a stable health label for Graph RAG production governance."""
+    if orphan_facts > 0 or stale_runs > 0:
+        return "degraded"
+    return "healthy"
+
 
 
 class GraphService:
     """图谱构建和受权限范围约束的只读查询。"""
 
+
+    @staticmethod
+    def _build_run_to_dict(run: GraphBuildRun) -> dict[str, Any]:
+        return {
+            "run_id": run.id,
+            "status": run.status,
+            "extractor_version": run.extractor_version,
+            "source_document_ids": list(run.source_document_ids or []),
+            "stats": dict(run.stats or {}),
+            "error_message": run.error_message or "",
+            "created_at": run.created_at,
+            "updated_at": run.updated_at,
+        }
+
+    async def reconcile_stale_build_runs(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: str,
+        knowledge_base_id: str,
+        stale_after_minutes: int = 30,
+    ) -> int:
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=max(1, stale_after_minutes))
+        result = await session.execute(
+            update(GraphBuildRun)
+            .where(
+                GraphBuildRun.workspace_id == workspace_id,
+                GraphBuildRun.knowledge_base_id == knowledge_base_id,
+                GraphBuildRun.status == "running",
+                GraphBuildRun.created_at < cutoff,
+            )
+            .values(
+                status="failed",
+                error_message="Build run exceeded the stale threshold and was reconciled automatically.",
+            )
+        )
+        return int(result.rowcount or 0)
+
+    async def record_failed_build_run(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: str,
+        knowledge_base_id: str,
+        document_ids: Iterable[str] = (),
+        error: str,
+        failure_stage: str = "build",
+        extractor_version: str = "p0-explicit-v1",
+    ) -> dict[str, Any]:
+        run = GraphBuildRun(
+            id=f"gbr_{uuid.uuid4().hex}",
+            workspace_id=workspace_id,
+            knowledge_base_id=knowledge_base_id,
+            extractor_version=extractor_version,
+            status="failed",
+            source_document_ids=sorted({str(item).strip() for item in document_ids if str(item).strip()}),
+            stats={"failure_stage": failure_stage},
+            error_message=str(error)[:2000],
+        )
+        session.add(run)
+        await session.flush()
+        return self._build_run_to_dict(run)
+
+    async def get_governance_status(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: str,
+        knowledge_base_id: str,
+        stale_after_minutes: int = 30,
+        recent_limit: int = 10,
+    ) -> dict[str, Any]:
+        run_scope = (
+            GraphBuildRun.workspace_id == workspace_id,
+            GraphBuildRun.knowledge_base_id == knowledge_base_id,
+        )
+        run_count_rows = (
+            await session.execute(
+                select(GraphBuildRun.status, func.count(GraphBuildRun.id))
+                .where(*run_scope)
+                .group_by(GraphBuildRun.status)
+            )
+        ).all()
+        run_counts = {str(status): int(count) for status, count in run_count_rows}
+        stale_cutoff = datetime.now(timezone.utc) - timedelta(minutes=max(1, stale_after_minutes))
+        stale_runs = int(
+            await session.scalar(
+                select(func.count(GraphBuildRun.id)).where(
+                    *run_scope,
+                    GraphBuildRun.status == "running",
+                    GraphBuildRun.created_at < stale_cutoff,
+                )
+            )
+            or 0
+        )
+        document_exists = exists(
+            select(KnowledgeDocument.id).where(
+                KnowledgeDocument.id == GraphFact.source_document_id,
+                KnowledgeDocument.workspace_id == workspace_id,
+                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                KnowledgeDocument.enabled.is_(True),
+            )
+        )
+        segment_exists = exists(
+            select(DocumentSegment.id).where(
+                DocumentSegment.id == GraphFact.source_segment_id,
+                DocumentSegment.workspace_id == workspace_id,
+                DocumentSegment.knowledge_base_id == knowledge_base_id,
+                DocumentSegment.enabled.is_(True),
+            )
+        )
+        fact_scope = (
+            GraphFact.workspace_id == workspace_id,
+            GraphFact.knowledge_base_id == knowledge_base_id,
+        )
+        orphan_facts = int(
+            await session.scalar(
+                select(func.count(GraphFact.id)).where(*fact_scope, or_(~document_exists, ~segment_exists))
+            )
+            or 0
+        )
+        counts = {}
+        for name, model in (("entities", GraphEntity), ("relations", GraphRelation), ("facts", GraphFact)):
+            counts[name] = int(
+                await session.scalar(
+                    select(func.count(model.id)).where(
+                        model.workspace_id == workspace_id,
+                        model.knowledge_base_id == knowledge_base_id,
+                        model.enabled.is_(True),
+                    )
+                )
+                or 0
+            )
+        recent_runs = list(
+            (
+                await session.scalars(
+                    select(GraphBuildRun)
+                    .where(*run_scope)
+                    .order_by(GraphBuildRun.created_at.desc())
+                    .limit(max(1, min(int(recent_limit), 50)))
+                )
+            ).all()
+        )
+        last_completed_at = await session.scalar(
+            select(func.max(GraphBuildRun.updated_at)).where(*run_scope, GraphBuildRun.status == "completed")
+        )
+        return {
+            "status": graph_governance_status(orphan_facts=orphan_facts, stale_runs=stale_runs),
+            **counts,
+            "orphan_facts": orphan_facts,
+            "stale_runs": stale_runs,
+            "run_counts": run_counts,
+            "last_completed_at": last_completed_at,
+            "recent_runs": [self._build_run_to_dict(run) for run in recent_runs],
+        }
     async def build_for_knowledge_base(
         self,
         session: AsyncSession,
@@ -292,6 +558,27 @@ class GraphService:
         document_ids: Iterable[str] = (),
         replace_existing: bool = True,
     ) -> dict[str, Any]:
+        requested_document_ids = {str(item).strip() for item in document_ids if str(item).strip()}
+        await session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(
+                f"graph-build:{workspace_id}:{knowledge_base_id}", 0
+            )))
+        )
+        document_query = select(KnowledgeDocument.id).where(
+            KnowledgeDocument.workspace_id == workspace_id,
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+            KnowledgeDocument.enabled.is_(True),
+        )
+        if requested_document_ids:
+            document_query = document_query.where(KnowledgeDocument.id.in_(requested_document_ids))
+        visible_document_ids = set((await session.scalars(document_query)).all())
+        if requested_document_ids and visible_document_ids != requested_document_ids:
+            raise ValueError("One or more graph build documents are unavailable in the current scope.")
+        target_document_ids = requested_document_ids or visible_document_ids
+
+        stale_runs_reconciled = await self.reconcile_stale_build_runs(
+            session, workspace_id=workspace_id, knowledge_base_id=knowledge_base_id
+        )
         run_id = f"gbr_{uuid.uuid4().hex}"
         run = GraphBuildRun(
             id=run_id,
@@ -299,47 +586,126 @@ class GraphService:
             knowledge_base_id=knowledge_base_id,
             extractor_version=extractor_version,
             status="running",
+            source_document_ids=sorted(target_document_ids),
         )
         session.add(run)
         await session.flush()
 
-        result = await session.execute(
-            select(DocumentSegment).where(
-                DocumentSegment.workspace_id == workspace_id,
-                DocumentSegment.knowledge_base_id == knowledge_base_id,
-                DocumentSegment.enabled.is_(True),
-            )
-        )
-        segments = list(result.scalars().all())
-        requested_document_ids = {str(item).strip() for item in document_ids if str(item).strip()}
-        if requested_document_ids:
-            segments = [segment for segment in segments if segment.document_id in requested_document_ids]
-        target_document_ids = {segment.document_id for segment in segments}
-        replaced_facts = 0
-        if replace_existing:
-            for document_id in target_document_ids:
-                cleanup = await self.delete_for_document(
-                    session,
-                    workspace_id=workspace_id,
-                    knowledge_base_id=knowledge_base_id,
-                    document_id=document_id,
+        segments = list(
+            (
+                await session.execute(
+                    select(DocumentSegment).where(
+                        DocumentSegment.workspace_id == workspace_id,
+                        DocumentSegment.knowledge_base_id == knowledge_base_id,
+                        DocumentSegment.enabled.is_(True),
+                        DocumentSegment.document_id.in_(target_document_ids or {"__no_document__"}),
+                        exists(
+                            select(KnowledgeDocument.id).where(
+                                KnowledgeDocument.id == DocumentSegment.document_id,
+                                KnowledgeDocument.workspace_id == workspace_id,
+                                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                                KnowledgeDocument.enabled.is_(True),
+                            )
+                        ),
+                    )
                 )
-                replaced_facts += cleanup["facts"]
+            ).scalars().all()
+        )
+        now = datetime.now(timezone.utc)
+        replaced_facts = 0
+        document_versions: dict[str, GraphDocumentVersion] = {}
+
+        for document_id in sorted(target_document_ids):
+            current = await session.scalar(
+                select(GraphDocumentVersion)
+                .where(
+                    GraphDocumentVersion.workspace_id == workspace_id,
+                    GraphDocumentVersion.knowledge_base_id == knowledge_base_id,
+                    GraphDocumentVersion.document_id == document_id,
+                    GraphDocumentVersion.status == "active",
+                )
+                .with_for_update()
+            )
+            if not replace_existing and current is not None:
+                document_versions[document_id] = current
+                continue
+            max_version = int(
+                await session.scalar(
+                    select(func.coalesce(func.max(GraphDocumentVersion.version_number), 0)).where(
+                        GraphDocumentVersion.workspace_id == workspace_id,
+                        GraphDocumentVersion.knowledge_base_id == knowledge_base_id,
+                        GraphDocumentVersion.document_id == document_id,
+                    )
+                )
+                or 0
+            )
+            if current is not None:
+                current.status = "superseded"
+                current.superseded_at = now
+            if replace_existing:
+                disabled = await session.execute(
+                    update(GraphFact)
+                    .where(
+                        GraphFact.workspace_id == workspace_id,
+                        GraphFact.knowledge_base_id == knowledge_base_id,
+                        GraphFact.source_document_id == document_id,
+                        GraphFact.enabled.is_(True),
+                    )
+                    .values(enabled=False)
+                )
+                replaced_facts += int(disabled.rowcount or 0)
+            await session.flush()
+            version = GraphDocumentVersion(
+                id=f"gdv_{uuid.uuid4().hex}",
+                workspace_id=workspace_id,
+                knowledge_base_id=knowledge_base_id,
+                document_id=document_id,
+                build_run_id=run_id,
+                previous_version_id=current.id if current else None,
+                version_number=max_version + 1,
+                status="active",
+                activated_at=now,
+                metadata_json={"extractor_version": extractor_version, "replace_existing": replace_existing},
+            )
+            session.add(version)
+            document_versions[document_id] = version
+            await session.flush()
+            if not replace_existing and current is None:
+                await session.execute(
+                    update(GraphFact)
+                    .where(
+                        GraphFact.workspace_id == workspace_id,
+                        GraphFact.knowledge_base_id == knowledge_base_id,
+                        GraphFact.source_document_id == document_id,
+                        GraphFact.document_version_id.is_(None),
+                    )
+                    .values(document_version_id=version.id, build_run_id=run_id)
+                )
+
         entity_cache: dict[tuple[str, str], GraphEntity] = {}
         relation_cache: dict[str, GraphRelation] = {}
-        document_ids: set[str] = set()
-        counts = {"segments": len(segments), "candidates": 0, "entities": 0, "relations": 0, "facts": 0}
+        counts = {
+            "segments": len(segments), "candidates": 0, "entities": 0,
+            "relations": 0, "facts": 0,
+            "document_versions": len(document_versions) if replace_existing else sum(
+                1 for version in document_versions.values() if version.build_run_id == run_id
+            ),
+            "stale_runs_reconciled": stale_runs_reconciled,
+        }
 
         async def get_entity(name: str) -> GraphEntity:
-            key = (name.lower(), "unknown")
+            key = (graph_entity_key(name), "unknown")
             if key in entity_cache:
-                entity_cache[key].mention_count += 1
-                return entity_cache[key]
+                cached = entity_cache[key]
+                if name != cached.canonical_name:
+                    cached.metadata_json = merge_entity_alias(cached.metadata_json, cached.canonical_name, name)
+                cached.mention_count += 1
+                return cached
             existing = await session.scalar(
                 select(GraphEntity).where(
                     GraphEntity.workspace_id == workspace_id,
                     GraphEntity.knowledge_base_id == knowledge_base_id,
-                    GraphEntity.canonical_name == name,
+                    func.lower(GraphEntity.canonical_name) == name.lower(),
                     GraphEntity.entity_type == "unknown",
                 )
             )
@@ -354,18 +720,22 @@ class GraphService:
             if existing is None:
                 session.add(entity)
                 counts["entities"] += 1
+            elif name != existing.canonical_name:
+                existing.metadata_json = merge_entity_alias(existing.metadata_json, existing.canonical_name, name)
             entity.mention_count += 1
             entity_cache[key] = entity
             await session.flush()
             return entity
 
         for segment in segments:
-            document_ids.add(segment.document_id)
+            document_version = document_versions[segment.document_id]
             for candidate in extract_graph_candidates(segment.content):
                 counts["candidates"] += 1
                 subject = await get_entity(candidate.subject)
                 object_entity = await get_entity(candidate.object)
-                relation_key = _hash_key(workspace_id, knowledge_base_id, candidate.subject, candidate.predicate, candidate.object)
+                relation_key = _hash_key(
+                    workspace_id, knowledge_base_id, candidate.subject, candidate.predicate, candidate.object
+                )
                 relation = relation_cache.get(relation_key)
                 if relation is None:
                     relation = await session.scalar(
@@ -390,15 +760,17 @@ class GraphService:
                     counts["relations"] += 1
                     await session.flush()
                 relation_cache[relation_key] = relation
-                fact_key = _hash_key(relation_key, segment.id, candidate.evidence_text)
-                exists = await session.scalar(
+                existing_fact = await session.scalar(
                     select(GraphFact.id).where(
                         GraphFact.workspace_id == workspace_id,
                         GraphFact.knowledge_base_id == knowledge_base_id,
-                        GraphFact.fact_key == fact_key,
+                        GraphFact.document_version_id == document_version.id,
+                        GraphFact.relation_id == relation.id,
+                        GraphFact.source_segment_id == segment.id,
+                        GraphFact.evidence_text == candidate.evidence_text,
                     )
                 )
-                if exists:
+                if existing_fact:
                     continue
                 session.add(
                     GraphFact(
@@ -406,7 +778,9 @@ class GraphService:
                         workspace_id=workspace_id,
                         knowledge_base_id=knowledge_base_id,
                         relation_id=relation.id,
-                        fact_key=fact_key,
+                        document_version_id=document_version.id,
+                        build_run_id=run_id,
+                        fact_key=_hash_key(relation_key, segment.id, candidate.evidence_text, document_version.id),
                         source_document_id=segment.document_id,
                         source_segment_id=segment.id,
                         evidence_text=candidate.evidence_text,
@@ -416,12 +790,151 @@ class GraphService:
                 )
                 counts["facts"] += 1
 
+        await session.flush()
+        version_ids: list[str] = []
+        for version in document_versions.values():
+            version.fact_count = int(
+                await session.scalar(
+                    select(func.count(GraphFact.id)).where(GraphFact.document_version_id == version.id)
+                )
+                or 0
+            )
+            version_ids.append(version.id)
         run.status = "completed"
-        run.source_document_ids = sorted(document_ids)
         counts["replaced_facts"] = replaced_facts
+        counts["version_ids"] = sorted(version_ids)
         run.stats = counts
         await session.flush()
         return {"run_id": run_id, "status": run.status, **counts}
+
+    @staticmethod
+    def _document_version_to_dict(version: GraphDocumentVersion) -> dict[str, Any]:
+        return {
+            "version_id": version.id,
+            "document_id": version.document_id,
+            "build_run_id": version.build_run_id,
+            "previous_version_id": version.previous_version_id,
+            "version_number": version.version_number,
+            "status": version.status,
+            "fact_count": version.fact_count,
+            "activated_at": version.activated_at,
+            "superseded_at": version.superseded_at,
+            "rolled_back_at": version.rolled_back_at,
+            "metadata": version.metadata_json or {},
+            "created_at": version.created_at,
+            "updated_at": version.updated_at,
+        }
+
+    async def list_document_versions(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: str,
+        knowledge_base_id: str,
+        document_id: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        filters = [
+            GraphDocumentVersion.workspace_id == workspace_id,
+            GraphDocumentVersion.knowledge_base_id == knowledge_base_id,
+        ]
+        if document_id:
+            filters.append(GraphDocumentVersion.document_id == document_id)
+        total = int(await session.scalar(select(func.count(GraphDocumentVersion.id)).where(*filters)) or 0)
+        versions = list(
+            (
+                await session.scalars(
+                    select(GraphDocumentVersion)
+                    .where(*filters)
+                    .order_by(GraphDocumentVersion.document_id, GraphDocumentVersion.version_number.desc())
+                    .limit(max(1, min(limit, 500)))
+                )
+            ).all()
+        )
+        return {"versions": [self._document_version_to_dict(item) for item in versions], "total": total}
+
+    async def rollback_document_version(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: str,
+        knowledge_base_id: str,
+        version_id: str,
+    ) -> dict[str, Any]:
+        await session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(
+                f"graph-build:{workspace_id}:{knowledge_base_id}", 0
+            )))
+        )
+        current = await session.scalar(
+            select(GraphDocumentVersion)
+            .where(
+                GraphDocumentVersion.id == version_id,
+                GraphDocumentVersion.workspace_id == workspace_id,
+                GraphDocumentVersion.knowledge_base_id == knowledge_base_id,
+            )
+            .with_for_update()
+        )
+        if current is None:
+            raise ValueError("Graph document version not found in the current scope.")
+        if current.status != "active":
+            raise ValueError("Only the active graph document version can be rolled back.")
+
+        now = datetime.now(timezone.utc)
+        disabled = await session.execute(
+            update(GraphFact)
+            .where(GraphFact.document_version_id == current.id, GraphFact.enabled.is_(True))
+            .values(enabled=False)
+        )
+        current.status = "rolled_back"
+        current.rolled_back_at = now
+        await session.flush()
+
+        restored: GraphDocumentVersion | None = None
+        restored_count = 0
+        if current.previous_version_id:
+            restored = await session.scalar(
+                select(GraphDocumentVersion)
+                .where(
+                    GraphDocumentVersion.id == current.previous_version_id,
+                    GraphDocumentVersion.workspace_id == workspace_id,
+                    GraphDocumentVersion.knowledge_base_id == knowledge_base_id,
+                    GraphDocumentVersion.document_id == current.document_id,
+                )
+                .with_for_update()
+            )
+            if restored is None:
+                raise ValueError("Previous graph document version is unavailable.")
+            restored.status = "active"
+            restored.activated_at = now
+            restored.superseded_at = None
+            restored.rolled_back_at = None
+            enabled = await session.execute(
+                update(GraphFact).where(GraphFact.document_version_id == restored.id).values(enabled=True)
+            )
+            restored_count = int(enabled.rowcount or 0)
+
+        rollback_run_id = f"gbr_{uuid.uuid4().hex}"
+        stats = {
+            "action": "rollback",
+            "rolled_back_version_id": current.id,
+            "restored_version_id": restored.id if restored else None,
+            "disabled_facts": int(disabled.rowcount or 0),
+            "restored_facts": restored_count,
+        }
+        session.add(
+            GraphBuildRun(
+                id=rollback_run_id,
+                workspace_id=workspace_id,
+                knowledge_base_id=knowledge_base_id,
+                extractor_version="rollback-v1",
+                status="completed",
+                source_document_ids=[current.document_id],
+                stats=stats,
+            )
+        )
+        await session.flush()
+        return {"run_id": rollback_run_id, "document_id": current.document_id, **stats}
 
     async def delete_for_document(
         self,
@@ -444,6 +957,13 @@ class GraphService:
         relation_result = await session.execute(select(GraphFact.relation_id).where(*fact_scope))
         relation_ids = {row[0] for row in relation_result if row[0]}
         fact_result = await session.execute(delete(GraphFact).where(*fact_scope))
+        version_result = await session.execute(
+            delete(GraphDocumentVersion).where(
+                GraphDocumentVersion.workspace_id == workspace_id,
+                GraphDocumentVersion.knowledge_base_id == knowledge_base_id,
+                GraphDocumentVersion.document_id == document_id,
+            )
+        )
 
         relation_scope = (
             GraphRelation.workspace_id == workspace_id,
@@ -468,6 +988,7 @@ class GraphService:
         entity_result = await session.execute(delete(GraphEntity).where(*entity_scope))
         return {
             "facts": int(fact_result.rowcount or 0),
+            "versions": int(version_result.rowcount or 0),
             "relations": int(relation_result.rowcount or 0),
             "entities": int(entity_result.rowcount or 0),
         }
@@ -502,6 +1023,7 @@ class GraphService:
         hops: int = 1,
         as_of: datetime | None = None,
         conflict_policy: str = "all",
+        max_nodes: int = 50,
     ) -> list[dict[str, Any]]:
         """用 PgVector 命中分段驱动图谱一/两跳扩展。
 
@@ -515,6 +1037,7 @@ class GraphService:
         if not terms and not vector_ids:
             return []
         hops = max(1, min(int(hops), 2))
+        max_nodes = max(2, min(int(max_nodes), 500))
         if conflict_policy not in {"all", "prefer_vector", "prefer_latest"}:
             raise ValueError("conflict_policy must be all, prefer_vector, or prefer_latest")
 
@@ -528,6 +1051,23 @@ class GraphService:
             GraphFact.enabled.is_(True),
             GraphRelation.workspace_id == workspace_id,
             GraphRelation.knowledge_base_id == knowledge_base_id,
+            exists(
+                select(KnowledgeDocument.id).where(
+                    KnowledgeDocument.id == GraphFact.source_document_id,
+                    KnowledgeDocument.workspace_id == workspace_id,
+                    KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                    KnowledgeDocument.enabled.is_(True),
+                )
+            ),
+            exists(
+                select(DocumentSegment.id).where(
+                    DocumentSegment.id == GraphFact.source_segment_id,
+                    DocumentSegment.document_id == GraphFact.source_document_id,
+                    DocumentSegment.workspace_id == workspace_id,
+                    DocumentSegment.knowledge_base_id == knowledge_base_id,
+                    DocumentSegment.enabled.is_(True),
+                )
+            ),
             GraphRelation.enabled.is_(True),
             subject_entity.workspace_id == workspace_id,
             subject_entity.knowledge_base_id == knowledge_base_id,
@@ -549,6 +1089,7 @@ class GraphService:
         ]
         direct_match = or_(*match_clauses) if match_clauses else None
         vector_match = GraphFact.source_segment_id.in_(vector_ids) if vector_ids else None
+        seed_order = [case((vector_match, 0), else_=1), GraphFact.id] if vector_match is not None else [GraphFact.id]
         seed_filters = [direct_match, vector_match]
         seed_filters = [item for item in seed_filters if item is not None]
         stmt = (
@@ -557,10 +1098,20 @@ class GraphService:
             .join(subject_entity, GraphRelation.subject_entity_id == subject_entity.id)
             .join(object_entity, GraphRelation.object_entity_id == object_entity.id)
             .where(*scope, or_(*seed_filters))
+            .order_by(*seed_order)
+            .limit(max_nodes * 4)
         )
-        rows = list((await session.execute(stmt)).all())
+        candidate_rows = list((await session.execute(stmt)).all())
+        rows = []
+        entity_ids: set[Any] = set()
+        for row in candidate_rows:
+            _, _, subject, object_entity_row = row
+            row_entity_ids = {subject.id, object_entity_row.id}
+            if len(entity_ids | row_entity_ids) > max_nodes:
+                continue
+            rows.append(row)
+            entity_ids.update(row_entity_ids)
         seen_fact_ids = {fact.id for fact, _, _, _ in rows}
-        entity_ids = {entity.id for _, relation, subject, object_entity in rows for entity in (subject, object_entity)}
         collected = [self._row_to_result(fact, relation, subject, object_entity, hop=1, vector_ids=vector_ids) for fact, relation, subject, object_entity in rows]
 
         if hops == 2 and entity_ids:
@@ -573,11 +1124,17 @@ class GraphService:
                     *scope,
                     or_(GraphRelation.subject_entity_id.in_(entity_ids), GraphRelation.object_entity_id.in_(entity_ids)),
                 )
+                .order_by(GraphFact.id)
+                .limit(max_nodes * 4)
             )
             expanded_rows = (await session.execute(expansion_stmt)).all()
             for fact, relation, subject, object_entity in expanded_rows:
                 if fact.id in seen_fact_ids:
                     continue
+                expanded_entity_ids = {subject.id, object_entity.id}
+                if len(entity_ids | expanded_entity_ids) > max_nodes:
+                    continue
+                entity_ids.update(expanded_entity_ids)
                 seen_fact_ids.add(fact.id)
                 collected.append(self._row_to_result(fact, relation, subject, object_entity, hop=2, vector_ids=vector_ids))
 
@@ -663,9 +1220,13 @@ class GraphService:
         return {
             "kind": "graph_fact",
             "subject": subject.canonical_name,
+            "subject_aliases": list((subject.metadata_json or {}).get("aliases") or []),
             "predicate": relation.predicate,
             "object": object_entity.canonical_name,
+            "object_aliases": list((object_entity.metadata_json or {}).get("aliases") or []),
             "confidence": relation.confidence,
+            "vector_score": 0.0,
+            "graph_vector_score": float(relation.confidence or 0.0),
             "source_document_id": fact.source_document_id,
             "source_segment_id": fact.source_segment_id,
             "evidence_text": fact.evidence_text,
