@@ -7,7 +7,7 @@ import type { BlockConfig, NodeCategory } from './types'
 
 type NodeSchemaProjection = Pick<
   BlockConfig,
-  'type' | 'name' | 'description' | 'inputs' | 'outputs' | 'runtimeInputs' | 'flow' | 'subBlocks'
+  'type' | 'name' | 'description' | 'inputs' | 'outputs' | 'runtimeInputs' | 'flow' | 'subBlocks' | 'handlerAvailable'
 >
 
 const blocks: Record<string, BlockConfig> = {
@@ -383,16 +383,13 @@ const blocks: Record<string, BlockConfig> = {
   webhook: {
     type: 'webhook',
     name: 'Webhook',
-    description: 'HTTP 触发入口',
+    description: '发布流程应用后生成固定 POST 地址的 HTTP 触发入口',
     icon: 'webhook',
     color: '#3B82F6',
     category: 'trigger',
     nodeCategory: 'blocks',
     priority: 'P0',
-    subBlocks: [
-      { id: 'path', title: '路径', type: 'input', placeholder: '/webhook/customer-created' },
-      { id: 'method', title: '方法', type: 'select', value: 'POST', options: [{ label: 'POST', value: 'POST' }, { label: 'GET', value: 'GET' }] },
-    ],
+    subBlocks: [],
     inputs: [],
     outputs: [{ id: 'output', title: '输出' }],
   },
@@ -405,8 +402,17 @@ const blocks: Record<string, BlockConfig> = {
     category: 'core',
     nodeCategory: 'blocks',
     priority: 'P0',
+    longDescription: '使用沙箱化 Jinja 模板确定性地生成文本。支持 {{ 变量 }}、{% if %} 条件、{% for %} 循环和 upper/join/default 等内置过滤器；变量缺失或语法错误会让节点明确失败。',
     subBlocks: [
-      { id: 'template', title: '文本模板', type: 'textarea', placeholder: '客户需求：{{start.query}}\\n模型结果：{{llm.output}}', rows: 5, required: true },
+      {
+        id: 'template',
+        title: '文本模板（Jinja）',
+        type: 'textarea',
+        placeholder: '{% for item in items %}\\n- {{ item.name }}\\n{% endfor %}\\n共 {{ items | length }} 项',
+        helper: '可引用运行变量和节点输出，如 {{ start.query }}、{{ llm.output }}；支持循环、条件和过滤器。',
+        rows: 8,
+        required: true,
+      },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],
@@ -430,16 +436,13 @@ const blocks: Record<string, BlockConfig> = {
   loop: {
     type: 'loop',
     name: '循环',
-    description: '遍历列表逐项处理',
+    description: '重复执行内部子图，直到满足退出条件或达到最大次数',
     icon: 'repeat',
     color: '#A855F7',
     category: 'logic',
     nodeCategory: 'blocks',
     priority: 'P0',
-    subBlocks: [
-      { id: 'listVariable', title: '列表变量', type: 'input', placeholder: '{{list_node.items}}' },
-      { id: 'iterationLimit', title: '迭代上限', type: 'number', value: 100 },
-    ],
+    subBlocks: [{ id: 'loop', title: '循环配置', type: 'loop-config', required: true }],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'item', title: 'Item' }, { id: 'done', title: 'Done' }],
   },
@@ -470,6 +473,8 @@ const blocks: Record<string, BlockConfig> = {
     subBlocks: [
       { id: 'categories', title: '分类选项', type: 'json', value: [], helper: '声明分类分支，每项 {id, name, keywords?, pattern?}。每个分类生成一个出端口；连线 sourceHandle 使用该 id。' },
       { id: 'prompt', title: '分类提示词', type: 'textarea', placeholder: '请判断用户问题属于哪个分类', rows: 3 },
+      { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
+      { id: 'temperature', title: 'Temperature', type: 'number', value: 0.1 },
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'label', title: '分类' }, { id: 'score', title: '置信度' }],
@@ -507,6 +512,22 @@ const blocks: Record<string, BlockConfig> = {
     ],
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],
+  },
+  human_approval: {
+    type: 'human_approval',
+    name: '人工确认',
+    description: '暂停工作流，等待用户批准或拒绝后继续',
+    icon: 'check-circle',
+    color: '#F97316',
+    category: 'logic',
+    nodeCategory: 'blocks',
+    priority: 'P0',
+    subBlocks: [
+      { id: 'title', title: '确认标题', type: 'input', value: '请确认后继续', required: true },
+      { id: 'message', title: '确认说明', type: 'textarea', placeholder: '说明需要确认的内容、风险和影响。', rows: 4, required: true },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'output', title: '输出' }, { id: 'approved', title: '已批准', valueType: 'boolean' }],
   },
   search: {
     type: 'search',
@@ -602,7 +623,6 @@ const blocks: Record<string, BlockConfig> = {
       },
     ],
     // 当前时间由节点自身按配置生成，不接收运行时用户输入。
-    inputs: [],
     inputs: [{ id: 'input', title: '输入' }],
     runtimeInputs: [],
     outputs: [{ id: 'datetime', title: '日期时间' }],
@@ -782,6 +802,73 @@ const blocks: Record<string, BlockConfig> = {
     inputs: [{ id: 'input', title: '输入' }],
     outputs: [{ id: 'output', title: '输出' }],
   },
+  schedule_trigger: {
+    type: 'schedule_trigger',
+    name: '定时触发',
+    description: '按分钟、每天或每周自动运行当前工作流；V1 使用单实例调度服务。',
+    icon: 'clock',
+    color: '#8B5CF6',
+    category: 'trigger',
+    nodeCategory: 'blocks',
+    priority: 'P0',
+    flow: { acceptsIncoming: false, emitsOutgoing: true, targetHandle: 'input' },
+    subBlocks: [
+      { id: 'enabled', title: '启用计划', type: 'switch', value: true },
+      { id: 'scheduleType', title: '调度类型', type: 'select', value: 'daily', options: [{ label: '按分钟', value: 'interval' }, { label: '每天', value: 'daily' }, { label: '每周', value: 'weekly' }] },
+      { id: 'intervalMinutes', title: '间隔分钟', type: 'number', value: 60, condition: { field: 'scheduleType', value: 'interval' } },
+      { id: 'timeOfDay', title: '执行时间', type: 'input', value: '09:00', placeholder: 'HH:MM', condition: { field: 'scheduleType', value: ['daily', 'weekly'] } },
+      { id: 'weekdays', title: '星期（0-6）', type: 'json', value: [0], helper: '0 表示周一，6 表示周日。', condition: { field: 'scheduleType', value: 'weekly' } },
+      { id: 'timezone', title: '时区', type: 'input', value: 'Asia/Shanghai', required: true },
+      { id: 'inputs', title: '固定输入', type: 'json', value: {}, helper: '每次定时运行注入工作流的 JSON 对象。' },
+    ],
+    inputs: [],
+    outputs: [{ id: 'output', title: '输出' }],
+  },
+  json: {
+    type: 'json', name: 'JSON 处理', description: '解析、读取、写入或序列化 JSON', icon: 'braces', color: '#2563EB', category: 'core', nodeCategory: 'blocks', priority: 'P1',
+    subBlocks: [
+      { id: 'operation', title: '操作', type: 'select', value: 'parse', options: [{ label: '解析', value: 'parse' }, { label: '读取字段', value: 'get' }, { label: '写入字段', value: 'set' }, { label: '序列化', value: 'stringify' }] },
+      { id: 'value', title: 'JSON 输入', type: 'json', value: {} },
+      { id: 'path', title: '字段路径', type: 'input', placeholder: 'customer.name' },
+      { id: 'setValue', title: '写入值', type: 'textarea', placeholder: '新值或 {{变量}}' },
+    ], inputs: [{ id: 'input', title: '输入' }], outputs: [{ id: 'output', title: '输出' }],
+  },
+  list: {
+    type: 'list', name: '列表处理', description: '规范化、读取、切片、过滤或连接列表', icon: 'list', color: '#0891B2', category: 'core', nodeCategory: 'blocks', priority: 'P1',
+    subBlocks: [
+      { id: 'operation', title: '操作', type: 'select', value: 'normalize', options: [{ label: '规范化', value: 'normalize' }, { label: '长度', value: 'length' }, { label: '第一项', value: 'first' }, { label: '最后一项', value: 'last' }, { label: '连接文本', value: 'join' }, { label: '切片', value: 'slice' }, { label: '过滤空值', value: 'filter_empty' }] },
+      { id: 'items', title: '列表输入', type: 'json', value: [] },
+      { id: 'separator', title: '连接符', type: 'input', value: '\n' },
+      { id: 'start', title: '开始位置', type: 'number', value: 0 },
+      { id: 'end', title: '结束位置', type: 'number' },
+    ], inputs: [{ id: 'input', title: '输入' }], outputs: [{ id: 'output', title: '输出' }, { id: 'items', title: '列表' }],
+  },
+  'var-agg': {
+    type: 'var-agg', name: '变量聚合', description: '从互斥分支选择首个非空结果或收集全部结果', icon: 'combine', color: '#9333EA', category: 'core', nodeCategory: 'blocks', priority: 'P1',
+    subBlocks: [
+      { id: 'variables', title: '聚合变量', type: 'json', value: [], helper: '变量引用数组，例如 ["branch_a.output", "branch_b.output"]' },
+      { id: 'mode', title: '聚合模式', type: 'select', value: 'first_non_empty', options: [{ label: '首个非空值', value: 'first_non_empty' }, { label: '收集全部', value: 'collect' }] },
+    ], inputs: [{ id: 'input', title: '输入' }], outputs: [{ id: 'output', title: '输出' }],
+  },
+  'param-extract': {
+    type: 'param-extract',
+    name: '参数提取',
+    description: '使用大模型从自然语言提取结构化参数',
+    icon: 'braces',
+    color: '#7C3AED',
+    category: 'ai',
+    nodeCategory: 'blocks',
+    priority: 'P1',
+    subBlocks: [
+      { id: 'text', title: '待提取文本', type: 'textarea', placeholder: '{{start.query}}', rows: 4 },
+      { id: 'parameters', title: '参数定义', type: 'json', value: [], required: true, helper: '每项包含 name、type、description、required 和可选 default。' },
+      { id: 'instruction', title: '提取指令', type: 'textarea', placeholder: '补充字段识别规则和边界', rows: 3 },
+      { id: 'model', title: '模型', type: 'model-select', placeholder: '留空使用全局模型配置' },
+      { id: 'temperature', title: 'Temperature', type: 'number', value: 0.1 },
+    ],
+    inputs: [{ id: 'input', title: '输入' }],
+    outputs: [{ id: 'params', title: '参数' }],
+  },
 }
 
 function simpleBlock(
@@ -875,10 +962,11 @@ export function hydrateBlockSchemas(schemas: NodeSchemaProjection[]): void {
       outputs: schema.outputs,
       runtimeInputs: schema.runtimeInputs,
       flow: schema.flow,
+      handlerAvailable: schema.handlerAvailable,
       // Existing client editors retain their specialised field definitions.
-      // Iteration is schema-led because its container contract is shared with
+      // Container nodes are schema-led because their contract is shared with
       // the executor and Copilot.
-      subBlocks: schema.type === 'iteration' ? schema.subBlocks : block.subBlocks,
+      subBlocks: ['iteration', 'loop'].includes(schema.type) ? schema.subBlocks : block.subBlocks,
     }
   }
 }

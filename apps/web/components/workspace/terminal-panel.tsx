@@ -1,13 +1,17 @@
 'use client'
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, ClipboardCopy, RefreshCw, Search, Upload, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, ClipboardCopy, Download, ExternalLink, Files, RefreshCw, Search, Upload, X } from 'lucide-react'
+import { publicApiUrl } from '@/lib/api-config'
 import type { WorkflowRun } from '@/lib/workflows'
+import { fetchWorkflowCheckpoints, revertWorkflowCheckpoint, type WorkflowCheckpoint } from '@/lib/workflows'
 import { MarkdownRenderer } from '@/components/ui/markdown'
+import { useToastStore } from '@/stores/toast'
 
 type DetailTab = 'output' | 'input' | 'error' | 'raw'
 type Step = WorkflowRun['steps'][number]
 type JsonRecord = Record<string, unknown>
+type RunArtifactFile = { id: string; name: string; mimeType: string; size?: number }
 
 const statusLabels: Record<string, string> = {
   idle: '等待',
@@ -16,6 +20,7 @@ const statusLabels: Record<string, string> = {
   succeeded: '已完成',
   completed: '已完成',
   failed: '失败',
+  cancelled: '已停止',
   skipped: '已跳过',
   waiting_approval: '待审批',
 }
@@ -72,6 +77,32 @@ function stringifyInline(value: unknown) {
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return JSON.stringify(value, null, 2)
+}
+
+function collectArtifactFiles(value: unknown, result = new Map<string, RunArtifactFile>()): Map<string, RunArtifactFile> {
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectArtifactFiles(item, result))
+    return result
+  }
+  if (!isRecord(value)) return result
+  const id = typeof value.id === 'string' ? value.id : typeof value.fileId === 'string' ? value.fileId : ''
+  if (id.startsWith('file_')) {
+    result.set(id, {
+      id,
+      name: typeof value.name === 'string' && value.name ? value.name : id,
+      mimeType: typeof value.mime_type === 'string' ? value.mime_type : typeof value.mimeType === 'string' ? value.mimeType : 'application/octet-stream',
+      size: typeof value.size === 'number' ? value.size : undefined,
+    })
+  }
+  Object.values(value).forEach((item) => collectArtifactFiles(item, result))
+  return result
+}
+
+function formatFileSize(size?: number) {
+  if (size === undefined) return ''
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
 function formatErrorCode(error?: string) {
@@ -218,6 +249,8 @@ export function TerminalPanel({
   onRefresh,
   onResolveWorkflowApproval,
   onJumpToApprovalNode,
+  workflowId,
+  onWorkflowCheckpointRestored,
 }: {
   workflowRun: WorkflowRun | null
   workflowError?: string
@@ -227,6 +260,8 @@ export function TerminalPanel({
   onRefresh?: () => void
   onResolveWorkflowApproval?: (decision: 'approve' | 'reject') => Promise<void>
   onJumpToApprovalNode?: (nodeId: string) => void
+  workflowId?: string | null
+  onWorkflowCheckpointRestored?: (workflowId: string) => Promise<void> | void
 }) {
   const [selectedStepKey, setSelectedStepKey] = useState<string | null>(null)
   const [detailTab, setDetailTab] = useState<DetailTab>('output')
@@ -237,6 +272,46 @@ export function TerminalPanel({
   const [searchMatchIndex, setSearchMatchIndex] = useState(0)
   const [collapsed, setCollapsed] = useState(false)
   const [approvalSubmitting, setApprovalSubmitting] = useState(false)
+  const [checkpoints, setCheckpoints] = useState<WorkflowCheckpoint[]>([])
+  const [checkpointOpen, setCheckpointOpen] = useState(false)
+  const [checkpointLoading, setCheckpointLoading] = useState(false)
+  const [checkpointError, setCheckpointError] = useState('')
+  const [revertingCheckpointId, setRevertingCheckpointId] = useState<string | null>(null)
+
+  const loadCheckpoints = async () => {
+    if (!workflowId) return
+    setCheckpointLoading(true)
+    setCheckpointError('')
+    try {
+      setCheckpoints(await fetchWorkflowCheckpoints(workflowId))
+    } catch (error) {
+      setCheckpointError(error instanceof Error ? error.message : '加载检查点失败')
+    } finally {
+      setCheckpointLoading(false)
+    }
+  }
+
+  const toggleCheckpoints = () => {
+    const nextOpen = !checkpointOpen
+    setCheckpointOpen(nextOpen)
+    if (nextOpen) void loadCheckpoints()
+  }
+
+  const restoreCheckpoint = async (checkpoint: WorkflowCheckpoint) => {
+    if (revertingCheckpointId) return
+    setRevertingCheckpointId(checkpoint.id)
+    setCheckpointError('')
+    try {
+      const result = await revertWorkflowCheckpoint(checkpoint.id)
+      await onWorkflowCheckpointRestored?.(result.workflowId)
+      setCheckpoints((items) => items.filter((item) => item.id !== checkpoint.id))
+      setCheckpointOpen(false)
+    } catch (error) {
+      setCheckpointError(error instanceof Error ? error.message : '恢复检查点失败')
+    } finally {
+      setRevertingCheckpointId(null)
+    }
+  }
 
   // 计算搜索匹配数（跳过 markdown 列表标记等 DOM 不可见文本）
   function countMatches(value: unknown, search: string, cs: boolean): number {
@@ -284,6 +359,20 @@ export function TerminalPanel({
     error: selectedStep.error,
     data: selectedStepExtra?.data,
   } : null, [selectedStep, selectedStepExtra?.data])
+  const runArtifacts = useMemo(() => {
+    if (activeRun?.artifacts) {
+      return {
+        files: activeRun.artifacts.files.map((file) => ({ ...file, size: file.size ?? undefined })),
+        structuredOutputs: activeRun.artifacts.structuredOutputs,
+      }
+    }
+    const files = new Map<string, RunArtifactFile>()
+    activeSteps.forEach((step) => collectArtifactFiles(step.outputs, files))
+    const endSteps = activeSteps.filter((step) => step.type === 'end' && hasMeaningfulValue(step.outputs))
+    const structuredOutputs = Object.fromEntries(endSteps.map((step) => [step.title || step.nodeId, step.outputs]))
+    return { files: [...files.values()], structuredOutputs }
+  }, [activeRun?.artifacts, activeSteps])
+  const hasRunArtifacts = runArtifacts.files.length > 0 || Object.keys(runArtifacts.structuredOutputs).length > 0
 
   useEffect(() => {
     if (!activeRun || !activeSteps.length) {
@@ -335,6 +424,27 @@ export function TerminalPanel({
     anchor.download = `workflow-run-${activeRun.id}.json`
     anchor.click()
     URL.revokeObjectURL(url)
+  }
+
+  const accessArtifactFile = async (file: RunArtifactFile, open: boolean) => {
+    try {
+      const headers = new Headers()
+      const token = localStorage.getItem('qianzhi_auth_token')
+      const workspaceId = localStorage.getItem('qianzhi_workspace_id')
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+      if (workspaceId) headers.set('X-Workspace-ID', workspaceId)
+      const response = await fetch(publicApiUrl(`/files/workspace/${file.id}/download`), { headers })
+      if (!response.ok) throw new Error(`文件获取失败（${response.status}）`)
+      const url = URL.createObjectURL(await response.blob())
+      const anchor = document.createElement('a')
+      anchor.href = url
+      if (open) anchor.target = '_blank'
+      else anchor.download = file.name
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    } catch (error) {
+      useToastStore.getState().addToast('error', error instanceof Error ? error.message : '文件获取失败')
+    }
   }
 
   const matchCount = contentSearch ? countMatches(detailValue, contentSearch, searchCaseSensitive) : 0
@@ -392,6 +502,7 @@ export function TerminalPanel({
           <button disabled={!onRefresh || isRunActive} onClick={onRefresh} title="刷新运行记录" type="button"><RefreshCw size={16} /></button>
           <button disabled={!selectedStep} onClick={() => void copyDetail()} title="复制当前详情" type="button"><ClipboardCopy size={16} /></button>
           <button disabled={!activeRun} onClick={exportRun} title="导出本次运行 JSON" type="button"><Upload size={16} /></button>
+          <button disabled={!workflowId || isRunActive} onClick={toggleCheckpoints} title="恢复工作流检查点" type="button">检查点</button>
           <button
             aria-expanded={!collapsed}
             onClick={() => setCollapsed((current) => !current)}
@@ -460,11 +571,27 @@ export function TerminalPanel({
           </div>
         )}
       </div>
+      {checkpointOpen ? (
+        <section className="terminalCheckpointPanel">
+          <div><strong>恢复到检查点</strong><small>恢复会覆盖当前画布，并移除本检查点。</small></div>
+          {checkpointLoading ? <p>正在加载检查点…</p> : null}
+          {checkpointError ? <p className="terminalCheckpointError">{checkpointError}</p> : null}
+          {!checkpointLoading && !checkpointError && checkpoints.length === 0 ? <p>当前工作流没有可恢复的检查点。</p> : null}
+          {checkpoints.map((checkpoint) => (
+            <div className="terminalCheckpointRow" key={checkpoint.id}>
+              <span><b>{checkpoint.label || '未命名检查点'}</b><small>{checkpoint.createdAt ? formatRunTime(checkpoint.createdAt) : ''}</small></span>
+              <button disabled={Boolean(revertingCheckpointId)} onClick={() => void restoreCheckpoint(checkpoint)} type="button">
+                {revertingCheckpointId === checkpoint.id ? '恢复中…' : '恢复'}
+              </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
       {activeRun?.status === 'waiting_approval' && activeRun.approvalRequest ? (
         <div className="terminalApprovalBanner">
           <div className="terminalApprovalCopy">
-            <strong>工作流等待运行前审批</strong>
-            <span>{activeRun.approvalRequest.title}，批准后才会发送钉钉消息。</span>
+            <strong>工作流等待人工确认</strong>
+            <span>{activeRun.approvalRequest.title}{activeRun.approvalRequest.description ? `：${activeRun.approvalRequest.description}` : ''}</span>
           </div>
           <div className="terminalApprovalActions">
             {activeRun.approvalRequest.nodeId && onJumpToApprovalNode ? (
@@ -501,6 +628,13 @@ export function TerminalPanel({
             </button>
           </div>
         </div>
+      ) : null}
+      {activeRun && !isRunActive && hasRunArtifacts ? (
+        <section className="terminalArtifacts">
+          <header><span><Files size={15} /></span><div><strong>运行产物</strong><small>{runArtifacts.files.length} 个文件 · {Object.keys(runArtifacts.structuredOutputs).length} 组结构化输出</small></div></header>
+          {runArtifacts.files.length ? <div className="terminalArtifactFiles">{runArtifacts.files.map((file) => <div key={file.id}><span><strong>{file.name}</strong><small>{file.mimeType}{file.size !== undefined ? ` · ${formatFileSize(file.size)}` : ''}</small></span><button onClick={() => void accessArtifactFile(file, true)} title="打开" type="button"><ExternalLink size={14} /></button><button onClick={() => void accessArtifactFile(file, false)} title="下载" type="button"><Download size={14} /></button></div>)}</div> : null}
+          {Object.keys(runArtifacts.structuredOutputs).length ? <details><summary>结构化输出</summary><button onClick={() => void navigator.clipboard.writeText(JSON.stringify(runArtifacts.structuredOutputs, null, 2))} type="button"><ClipboardCopy size={13} />复制 JSON</button><pre>{JSON.stringify(runArtifacts.structuredOutputs, null, 2)}</pre></details> : null}
+        </section>
       ) : null}
       <div className="terminalBody">
         <div className="runLogLayout">

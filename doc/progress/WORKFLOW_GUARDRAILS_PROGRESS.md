@@ -1,5 +1,147 @@
 # 工作流 V1 演示闭环与 V2 生产化进度
 
+## 2026-08-10 V1 功能闭环同步
+
+后续工作流功能统一按“文档登记 → 验收测试 → 实现 → 回归 → 文档回填”推进。功能未同时具备代码、测试和回归证据时，不标记为完成。
+
+| 功能项 | 状态 | 本轮实现 | 验收与证据 |
+| :--- | :--- | :--- | :--- |
+| 节点能力声明与真实执行一致 | 已完成 | 前端消费后端 `handlerAvailable`，所有节点添加入口过滤无执行器节点；修复并行/汇合节点测试与真实 Registry 脱节 | `test_node_registry_handlers.py`、`test_node_catalog_contract.py`；前端 TypeScript 类型检查通过 |
+| 工作流停止运行 | 已完成 | 运行按钮在执行期间切换为“停止运行”；停止 SSE 后将运行及当前节点收口为 `cancelled`，终端与日志列表显示“已停止” | 前端 TypeScript 类型检查通过；Abort 后不再遗留 `running/pending` 乐观状态 |
+| 取消记录持久化 | 已完成 | 流式 `executionId` 与持久化 run ID 统一；客户端停止或断开时写入 `cancelled`、耗时和取消原因，刷新后仍可查询 | `test_workflow_cancellation.py`；工作流后端回归通过 |
+| Checkpoint 恢复入口 | 已完成 | 运行终端可加载当前工作流检查点、执行恢复并重新加载画布；修复 `/workflows/checkpoints` 被 `/{workflow_id}` 抢占的路由顺序 | `test_resource_router_protection.py`；前端 TypeScript 类型检查通过 |
+| Webhook 真实触发入口 | 已完成 | 流程应用暴露独立 Webhook 地址，复用发布快照、API Key、输入契约、运行记录和审计；支持请求体及 `body/query/headers/method` 映射，敏感头脱敏 | `test_workflow_external_api.py`；相关后端 43 项及前端 TypeScript 类型检查通过 |
+| 定时触发管理 | 已完成 | 工作流支持按分钟、每天、每周创建计划，配置时区和输入，执行计划启停/删除，并保留下一次时间及最近 10 次触发结果 | `test_workflow_schedule.py`；后端执行回归及前端 TypeScript 类型检查通过 |
+| 运行结果产物统一交付 | 已完成 | 后端统一提取文件产物和结束节点结构化输出；终端集中展示文件名称、类型、大小，支持鉴权打开/下载及结构化 JSON 复制 | `test_workflow_run_artifacts.py`；前端 TypeScript 类型检查通过 |
+
+### 当前下一项
+
+“运行中步骤的服务端取消快照”已完成：执行器按节点开始/结束更新活动快照，取消时把已完成步骤、当前节点、token 和耗时写入同一条 `cancelled` 运行记录；当前节点从 `running` 收口为 `cancelled`。跨进程快照与 worker 恢复仍归 V2。
+
+“通用人工确认节点”已完成：任意业务步骤可通过 `human_approval` 暂停，生成稳定审批契约；批准后透传上游结果继续执行，拒绝沿用持久化审批终止链路。前端节点库和终端审批提示已贯通。
+
+“Webhook 触发入口”已完成：包含 webhook 节点的发布版本获得独立触发地址，外部请求仍使用流程应用 API Key，并进入统一运行记录与审计链路。签名轮换、限流集群和高可用事件队列进入 V2。
+
+“定时触发管理”已完成 V1 闭环：计划创建、启停、删除、时区换算、到期执行、统一运行记录和最近触发结果均已贯通。实现明确为单实例调度；分布式调度、选主、租约和故障转移归 V2。
+
+“运行结果产物统一交付”已完成：实时与历史运行使用相同 `artifacts` 契约，文件产物去重后集中展示，结构化输出按结束节点分组。产物保留周期、跨存储归档和生命周期治理归 V2。
+
+本轮代码事实复核列出的 V1 大功能缺口已全部闭环。下一步重新按代码和需求文档复核剩余功能项，不提前开发 V2 系统优化。
+
+## 2026-08-10 节点契约与 Dify 对齐复核
+
+### 代码事实
+
+- 后端目录与 Registry 当前均为 32 种节点，未发现“目录声明可执行但缺少 handler”的节点。
+- 前端启动时会读取 `/workflows/node-schemas` 同步名称、输入输出端口和可执行状态；Copilot 新增节点也使用同一后端 Registry 校验类型。
+- 普通节点的前端专用配置表单仍保留本地静态定义，只有迭代容器完全使用后端 `subBlocks`，因此配置字段仍存在漂移风险。
+
+### V1 必须修正的契约问题
+
+| 优先级 | 节点 | 问题 |
+| :--- | :--- | :--- |
+| P0 | Loop | 已完成：真实执行内部 DAG，支持初始值、`loop.previous/index`、退出条件、最大 100 次、逐轮轨迹和 Planner 子图门禁 |
+| P0 | 分类器 | 已完成：`prompt/model/temperature` 接入真实模型，模型被约束为返回声明分类 ID；无可用模型或回复不可识别时回退关键词/正则 |
+| P0 | 参数提取 | 已完成：补齐文本、字段定义、指令、模型、Temperature；真实模型返回 JSON 后按声明类型转换，无模型/异常时回退正则键值提取 |
+| P0 | JSON/List/变量聚合 | 已完成：后端目录、前端专用表单和 Copilot 字段统一；JSON/List 暴露真实操作参数，变量聚合支持指定变量及首个非空/收集全部模式 |
+| P1 | Template | 已完成：沙箱化 Jinja 支持变量、循环、条件和内置过滤器；模板源码绕过通用预渲染，缺失变量/语法错误明确失败 |
+| P1 | Webhook | 已完成：移除未生效的 `path/method` 画布字段，明确真实入口为已发布流程应用生成的固定 POST 地址 |
+
+### 对齐 Dify 后建议新增
+
+1. `schedule_trigger`：已完成。画布入口节点复用现有 V1 单实例计划服务，保存画布时同步节点托管计划。
+2. `human_input`：待完成。在现有批准/拒绝之外支持暂停后填写文本、数字、选择项等字段，再把结果注入后续节点。
+3. 暂不新增 Dify `Answer` 与持久会话 `Variable Assigner`：两者主要服务 Chatflow；当前 V1 工作流已有 End 和运行时 Variable。
+4. 暂不做插件 Integration Trigger、分布式触发和节点市场治理，保留到后续产品范围或 V2。
+
+### 建议开发顺序
+
+Loop、分类器、参数提取、JSON/List/变量聚合、Template/Webhook、`schedule_trigger` 已完成；下一项为 `human_input`。继续执行“文档 → 测试 → 开发 → 回归 → 文档”的闭环。
+
+### Loop 完成证据
+
+- 后端 `LoopNodeHandler` 每轮执行独立内部 DAG，并将上一轮输出作为下一轮 `loop.previous`。
+- 支持 `equals/not_equals/contains/truthy/empty` 退出条件、最大次数和逐轮内部步骤轨迹。
+- GraphPlanner 对循环体入口、节点 handler、边、环路、输出选择器、退出条件和最大次数执行保存门禁。
+- 前端新增 Loop 专用配置器和嵌套子图编辑入口，Copilot 继续消费同一后端 `loop-config` 声明。
+- `test_node_catalog_contract.py` 新增满足条件停止和达到最大次数停止用例；相关后端 31 项及前端 TypeScript 检查通过。
+
+### 分类器完成证据
+
+- 分类器配置补齐模型和 Temperature，原 `prompt` 现在真实进入模型系统提示。
+- 模型只能从已声明分类 ID 中返回一个，结果继续驱动画布动态分支 handle。
+- 未配置真实模型、模型调用失败或回复不能匹配分类时，保留关键词/正则确定性降级。
+- `test_node_catalog_contract.py` 覆盖模型提示、模型选择、分类 ID 和分支输出；定向 30 项通过。
+
+### 参数提取完成证据
+
+- 节点目录、前端配置与 Copilot schema 统一包含待提取文本、参数定义、补充指令、模型和 Temperature。
+- 模型被约束只返回 JSON 对象，结果按 string/integer/number/boolean 声明转换并执行必填校验。
+- 无模型、调用异常或非法 JSON 时回退原有正则/键值规则。
+- `test_node_catalog_contract.py` 覆盖模型抽取、类型转换、指令透传和无模型降级；定向 32 项及前端类型检查通过。
+
+### JSON/List/变量聚合完成证据
+
+- JSON 暴露 parse/get/set/stringify 及 value/path/setValue；List 暴露 normalize/length/first/last/join/slice/filter_empty 及对应参数。
+- 变量聚合可显式选择 `node.output` 引用，并支持首个非空值或收集全部值。
+- 三类节点已进入前端节点库，后端目录字段同时供 Copilot 校验，不再使用无法执行的泛化 `config` 包装。
+- `test_node_catalog_contract.py` 覆盖 JSON 路径读取、List 切片和两种变量聚合模式；定向 34 项通过。
+
+### Template/Webhook 完成证据
+
+- Template 使用 `SandboxedEnvironment + StrictUndefined`，支持 Jinja 变量、循环、条件和内置过滤器，不调用模型。
+- 运行时输入构建保留 Template 原始源码，避免循环局部变量被通用 `{{ ... }}` 预渲染提前消费；显式数据绑定仍可覆盖模板字段。
+- 缺失变量、非法语法或不安全访问统一返回失败节点与可诊断错误，不再静默生成残缺文本。
+- 前端补充 Jinja 示例、能力说明和变量引用提示；Webhook 前后端目录均不再暴露未执行的路径/方法字段。
+- `test_node_catalog_contract.py + test_workflow_external_api.py` 共 45 项通过，前端 TypeScript 类型检查通过。
+
+### schedule_trigger 完成证据
+
+- 新增无上游 `schedule_trigger` 入口节点，前端目录、后端目录、Planner、Registry 和 Copilot schema 使用同一组 `interval/daily/weekly` 配置字段。
+- 保存确认后的画布会创建或更新节点托管计划；删除节点只删除对应托管计划，不影响原有手工计划。
+- 节点托管计划在管理页明确标识，必须回到画布修改或删除，避免计划列表与画布配置双向覆盖。
+- 新增迁移 `20260810_0043` 记录 `source_node_id`，迁移链保持单一 head。
+- 节点契约、Planner、计划同步、Registry、外部入口和工作流相关回归共 66 项通过；前端 TypeScript 类型检查通过。
+
+## 2026-08-10 代码事实复核
+
+### 已完善并同步为完成
+
+| 模块 | 代码事实 |
+| :--- | :--- |
+| 对话生成与增量编辑 | 生成、编辑、SSE、preview/base hash、确认/取消和最终 DAG 门禁均有 API 与契约测试 |
+| 核心可执行节点 | start/end、LLM、Agent、知识、条件/路由、模板/变量、代码、HTTP、工具、文件、表格、等待、循环/迭代、并行/汇合均注册真实 handler；前端过滤无 handler 节点 |
+| 运行与日志 | 同步/流式运行、步骤状态、输入输出、错误、耗时、token、trace、历史查询、停止及取消快照已贯通 |
+| Checkpoint | 创建、列表、恢复、删除 API 与前端恢复入口已贯通，恢复后重新加载画布 |
+| 流程应用 | 不可变 revision、Workflow Tool、流程助手、External API、Webhook、API Key、surface 开关和历史版本激活已落地 |
+| V1 最低安全线 | 工作区隔离、DAG/端口校验、base hash、密钥保护、写工具审批、错误分支、超时和有限重试已落地 |
+
+### 仍需开发的 V1 功能
+
+| 优先级 | 功能缺口 | 当前代码边界 |
+| :--- | :--- | :--- |
+| — | 本轮复核项已清零 | Webhook、定时触发、统一产物交付均已完成；后续重新执行代码事实复核 |
+
+### 明确放入 V2 的系统优化
+
+| 优先级 | 安全红线 | 当前边界 | V2 验收要求 |
+| :--- | :--- | :--- | :--- |
+| V2-P0-00 | Jinja/Template 模板注入与资源耗尽隔离 | 当前为后端进程内 `SandboxedEnvironment + StrictUndefined`，不是独立容器/进程，不能作为多租户生产级安全边界 | 复用或建设独立 Sandbox 执行服务；语言沙箱与 OS/进程隔离双层防护；限制 CPU、内存、时间、模板/输出长度；默认禁网、限制文件系统；变量只允许可序列化数据；通过属性穿透、对象链逃逸、循环/输出放大、超时、错误脱敏及跨租户隔离测试 |
+
+该项排在 V2 工作流生产化队列最前，属于生产准入红线而非普通性能优化。完成前，Template 仅适用于受控、可信模板或 V1 演示环境，不得宣称支持不可信用户模板的多租户生产运行。
+
+跨进程队列和恢复、Redis 持久幂等、多人实时协作、完整 revision 冲突治理、企业审计/告警、压测、灰度发布、复杂补偿事务和跨租户市场分发均不作为当前 V1 功能开发项。
+
+### 本轮新增完成证据
+
+| 功能 | 测试 |
+| :--- | :--- |
+| 取消时保留服务端步骤快照 | `test_workflow_cancellation.py` 覆盖已完成步骤、当前取消节点、稳定 run ID 和 token |
+| 通用人工确认节点 | `test_workflow_human_approval.py` 覆盖审批契约、未批准阻断、批准后透传和 Registry 可执行声明 |
+| Webhook 真实触发入口 | `test_workflow_external_api.py` 覆盖路由、发布快照入口校验、载荷映射、敏感请求头脱敏和 UTF-8 响应 |
+| 定时触发管理 | `test_workflow_schedule.py` 覆盖按分钟/每天/每周的下次执行计算、时区、非法配置和 API 路由 |
+| 运行结果产物统一交付 | `test_workflow_run_artifacts.py` 覆盖嵌套文件识别、去重、结束节点结构化输出和非文件 ID 排除 |
+
 更新时间：2026-07-20（按当前 `edit_workflow`、预览确认、DAG/lint、Registry 与运行入口复核）
 
 ## 当前版本策略
@@ -82,6 +224,7 @@ V1 先保证错误可以定位到节点、端口、连接或字段；稳定机�
 
 | 编号 | V2 能力 | 当前基础 |
 | :--- | :--- | :--- |
+| WF-V2-00 | Jinja/Template 独立 Sandbox 与模板注入防护 | 已有进程内 Jinja 沙箱和严格变量检查；独立执行边界、资源配额及攻击回归待补 |
 | WF-V2-01 | 完整 revision、乐观锁和多标签页/用户/AI 并发冲突 | 已有 preview base hash 基础 |
 | WF-V2-02 | workflow、节点、边原子事务与幂等 confirm | 已有保存与确认主链，完整事务/幂等待补 |
 | WF-V2-03 | OAuth、MCP、模型、知识库、文件和工具的完整资源授权 | 已有工作区上下文和部分资源校验 |

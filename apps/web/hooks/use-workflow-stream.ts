@@ -478,7 +478,34 @@ export function useWorkflowStream() {
         },
       })
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        // A user-initiated stop must leave a visible terminal state. Previously
+        // the UI merely closed the stream, leaving the optimistic run stuck in
+        // “running”/“pending” until a refresh.
+        useExecutionStore.setState((state) => {
+          const currentRun = state.workflowRun || pendingRun
+          const stoppedSteps = currentRun.steps.map((step) => (
+            step.status === 'running'
+              ? { ...step, status: 'cancelled' as const, error: '用户已停止运行' }
+              : step
+          ))
+          return {
+            workflowRun: {
+              ...currentRun,
+              status: 'cancelled',
+              currentStep: null,
+              steps: stoppedSteps,
+              progress: {
+                total: stoppedSteps.length,
+                succeeded: stoppedSteps.filter((step) => step.status === 'succeeded').length,
+                failed: stoppedSteps.filter((step) => step.status === 'failed').length,
+                skipped: stoppedSteps.filter((step) => step.status === 'skipped').length,
+              },
+            },
+          }
+        })
+        return
+      }
       const store = useExecutionStore.getState()
       store.setIsRunningWorkflow(false)
       store.setIsRunningNode(false)

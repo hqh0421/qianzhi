@@ -45,6 +45,53 @@ def _key_reference(raw_key: str) -> str:
     return f"{raw_key[:14]}..." if raw_key else "missing"
 
 
+def _has_webhook_entry(snapshot: dict) -> bool:
+    return any(
+        isinstance(node, dict) and node.get("type") == "webhook"
+        for node in snapshot.get("nodes", [])
+    )
+
+
+def _map_webhook_inputs(payload: dict, schema: dict, request: Request) -> dict:
+    properties = schema.get("properties") or {}
+    mapped = {name: payload[name] for name in properties if name in payload}
+    context_values = {
+        "body": payload,
+        "query": dict(request.query_params),
+        "headers": _safe_headers(request),
+        "method": request.method,
+    }
+    for name, value in context_values.items():
+        if name in properties:
+            mapped[name] = value
+    return mapped
+
+
+@router.post("/workflow-apps/{workflow_app_id}/webhook")
+async def trigger_external_workflow_webhook(
+    workflow_app_id: str,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
+):
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Webhook 请求体必须是 JSON 对象") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Webhook 请求体必须是 JSON 对象")
+    request.state.webhook_payload = payload
+    request.state.invocation_source = "webhook"
+    request.state.audit_action = "workflow.app_webhook_called"
+    return await run_external_workflow_tool(
+        workflow_app_id,
+        ExternalWorkflowRunRequest(inputs=payload),
+        request,
+        authorization,
+        x_api_key,
+    )
+
+
 @router.post("/workflow-apps/{workflow_app_id}/run")
 @router.post("/workflow-tools/{workflow_app_id}/run", deprecated=True)
 async def run_external_workflow_tool(
@@ -89,6 +136,19 @@ async def run_external_workflow_tool(
         )
         if tool is None:
             raise HTTPException(status_code=404, detail="工作流工具不存在")
+        invocation_source = getattr(request.state, "invocation_source", "external_api")
+        if invocation_source == "webhook":
+            active_revision = next(
+                (revision for revision in tool.revisions if revision.id == tool.active_revision_id),
+                None,
+            )
+            if active_revision is None or not _has_webhook_entry(active_revision.workflow_snapshot):
+                raise HTTPException(status_code=409, detail="当前发布版本没有 Webhook 入口节点")
+            body.inputs = _map_webhook_inputs(
+                getattr(request.state, "webhook_payload", body.inputs),
+                active_revision.input_schema,
+                request,
+            )
         definition = WorkflowToolService(session).build_tool_definition(tool)
         try:
             payload = definition.input_model.model_validate(body.inputs).model_dump()
@@ -107,13 +167,13 @@ async def run_external_workflow_tool(
             tool.active_revision_id,
             json.dumps(payload, ensure_ascii=False, default=str),
         )
-        payload["__invocation_source"] = "external_api"
+        payload["__invocation_source"] = invocation_source
         result = await definition.executor(payload, session)
         await append_audit_log(
             session,
             workspace_id=tool.workspace_id,
             actor_id=None,
-            action="workflow.app_external_called",
+            action=getattr(request.state, "audit_action", "workflow.app_external_called"),
             resource_type="workflow_app",
             resource_id=tool.id,
             metadata={

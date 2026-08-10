@@ -79,6 +79,7 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
     const normalizedQuery = addQuery.trim().toLowerCase()
     return blocks
       .filter((b) => b.nodeCategory === addTab)
+      .filter((b) => b.handlerAvailable !== false)
       .filter((b) => {
         if (!normalizedQuery) return true
         return [b.name, b.type, b.description, b.longDescription || '']

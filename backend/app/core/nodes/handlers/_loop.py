@@ -17,6 +17,9 @@ class LoopNodeHandler(BaseNodeHandler):
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         config = self.resolved_config(context)
+        loop = config.get("loop")
+        if isinstance(loop, dict):
+            return await self._execute_container(context, loop)
         list_expr = config.get("listVariable") or config.get("items") or self.upstream(context) or context.user_input
         rendered = list_expr if isinstance(list_expr, str) else str(list_expr)
         count = parse_list_count(rendered)
@@ -26,6 +29,37 @@ class LoopNodeHandler(BaseNodeHandler):
             selected_handles={"done"},
             inputs=context.inputs,
             outputs={"count": count, "selectedHandle": "done"},
+        )
+
+    async def _execute_container(self, context: NodeExecutionContext, loop: dict[str, Any]) -> NodeExecutionResult:
+        body = loop.get("body") or {}
+        output_selector = loop.get("outputSelector") or {}
+        limit = min(_positive_int(loop.get("maxIterations"), default=10), 100)
+        previous = loop.get("initialValue", self.upstream(context) or context.user_input)
+        traces: list[dict[str, Any]] = []
+        stopped_by = "max_iterations"
+        for index in range(limit):
+            try:
+                trace = await _execute_iteration_body(
+                    body=body, output_selector=output_selector, context=context, index=index, item=previous,
+                )
+            except Exception as exc:
+                return NodeExecutionResult(
+                    status="failed", output=f"{context.node['title']} loop failed at iteration {index}",
+                    selected_handles=set(), inputs=context.inputs,
+                    outputs={"result": previous, "iterations": len(traces), "traces": traces}, error=str(exc),
+                )
+            previous = trace.get("output")
+            traces.append(trace)
+            if _loop_should_stop(previous, loop.get("stopWhen")):
+                stopped_by = "condition"
+                break
+        context.variables["loop"] = {"result": previous, "iterations": len(traces), "stoppedBy": stopped_by}
+        return NodeExecutionResult(
+            output=json.dumps(previous, ensure_ascii=False, default=str), selected_handles={"done"},
+            inputs=context.inputs,
+            outputs={"result": previous, "output": previous, "iterations": len(traces),
+                     "stoppedBy": stopped_by, "traces": traces},
         )
 
 
@@ -139,7 +173,11 @@ async def _execute_iteration_body(
     from app.core.nodes.registry import create_default_node_registry
 
     registry = create_default_node_registry()
-    local_variables = {**context.variables, "iteration": {"item": item, "index": index}}
+    local_variables = {
+        **context.variables,
+        "iteration": {"item": item, "index": index},
+        "loop": {"previous": item, "index": index},
+    }
     local_outputs: dict[str, str] = {}
     active_edges: set[str] = set()
     steps: list[dict[str, Any]] = []
@@ -193,3 +231,21 @@ def _topological_body_order(
     if len(ordered) != len(nodes):
         raise ValueError("iteration body contains a cycle")
     return ordered
+
+
+def _loop_should_stop(value: Any, condition: Any) -> bool:
+    if not isinstance(condition, dict):
+        return False
+    operator = str(condition.get("operator") or "equals")
+    expected = condition.get("value")
+    if operator == "equals":
+        return value == expected or str(value) == str(expected)
+    if operator == "not_equals":
+        return value != expected and str(value) != str(expected)
+    if operator == "contains":
+        return str(expected) in str(value)
+    if operator == "truthy":
+        return bool(value)
+    if operator == "empty":
+        return value in (None, "", [], {})
+    return False

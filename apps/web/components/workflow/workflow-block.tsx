@@ -56,7 +56,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const updateNodeData = useWorkflowStore((state) => state.updateNodeData)
   const config = getBlock(blockType)
   const outputs = getNodeOutputPorts(blockType, subBlockValues)
-  const acceptsIncomingFlow = config?.flow?.acceptsIncoming ?? (blockType !== 'start' && blockType !== 'webhook')
+  const acceptsIncomingFlow = config?.flow?.acceptsIncoming ?? !['start', 'webhook', 'schedule_trigger'].includes(blockType)
   const emitsOutgoingFlow = config?.flow?.emitsOutgoing ?? blockType !== 'end'
   const targetHandle = config?.flow?.targetHandle || 'input'
 

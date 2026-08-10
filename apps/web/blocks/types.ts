@@ -30,6 +30,7 @@ export interface SubBlockConfig {
     | 'response-format'
     | 'input-format'
     | 'iteration-config'
+    | 'loop-config'
   placeholder?: string
   value?: unknown
   options?: { label: string; value: string }[]
@@ -63,6 +64,12 @@ export interface BlockConfig {
   category: 'trigger' | 'ai' | 'core' | 'logic' | 'integration' | 'communication' | 'blocks'
   nodeCategory: NodeCategory
   priority: 'P0' | 'P1' | 'P2'
+  /**
+   * Runtime availability returned by the backend node registry.  ``undefined``
+   * is retained for the bundled offline registry so the editor stays usable
+   * while the schema request is still loading.
+   */
+  handlerAvailable?: boolean
   subBlocks: SubBlockConfig[]
   /** 单节点测试时需要用户提供的运行时参数；省略时沿用 inputs。 */
   runtimeInputs?: BlockPortConfig[]

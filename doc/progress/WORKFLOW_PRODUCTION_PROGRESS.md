@@ -103,3 +103,15 @@
 - 验证结果：`cd backend && .\\.venv\\Scripts\\python.exe -m pytest tests/test_node_catalog_contract.py tests/test_workflow_generation_final_gate.py -q`，结果 `19 passed`；存在 pytest cache 权限警告，不影响测试结果。
 - 已知风险：前端 TypeScript 检查受本机 Node 读取 `C:\\Users\\lenovo` 的 `EPERM` 权限错误阻断；尚未完成浏览器 E2E 验收。
 - 下一步：先设计并实现持久 run 状态机与任务队列接口，再接入可靠取消、分布式并发与持久化幂等。
+## 2026-08-10 V1/V2 边界复核
+
+- V1 已完成请求级可靠取消：客户端停止会取消执行任务，并持久化 `cancelled` 运行、已完成步骤、当前取消节点、token、耗时和取消原因。
+- V1 已完成 Checkpoint 前端恢复入口及路由可达性修复。
+- V1 已完成人工确认、Webhook、单实例定时触发管理、`schedule_trigger` 画布入口和统一产物交付；下一节点项为 `human_input`，不提前进入 V2 系统优化。
+- 跨实例取消、分布式活动快照、worker 重启恢复、持久化幂等和故障注入仍属于 V2，本阶段不扩大范围。
+
+## 2026-08-10 schedule_trigger 画布入口
+
+- 新增无上游定时触发节点，配置复用单实例计划服务的按分钟、每天、每周、时区和固定输入契约。
+- 保存画布自动同步节点托管计划，通过 `source_node_id` 与手工计划隔离；托管计划只能从画布修改或删除。
+- Alembic 单一 head 为 `20260810_0043`；相关后端回归 66 项及前端 TypeScript 类型检查通过。

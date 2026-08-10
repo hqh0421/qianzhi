@@ -9,12 +9,14 @@ export type WorkflowNodeType =
   | 'code'
   | 'api'
   | 'webhook'
+  | 'schedule_trigger'
   | 'template'
   | 'variable'
   | 'loop'
   | 'iteration'
   | 'router'
   | 'wait'
+  | 'human_approval'
   | 'search'
   | 'translate'
   | 'evaluator'
@@ -96,14 +98,18 @@ export type WorkflowRun = {
   workflowId: string
   workflowName: string
   invocationSource?: 'platform' | 'external_api' | 'workflow_tool' | string
-  status: 'succeeded' | 'failed' | 'running' | 'pending' | 'waiting_approval'
+  status: 'succeeded' | 'failed' | 'cancelled' | 'running' | 'pending' | 'waiting_approval'
   input: string
   output: string
+  artifacts?: {
+    files: Array<{ id: string; name: string; mimeType: string; size?: number | null }>
+    structuredOutputs: Record<string, unknown>
+  }
   steps: Array<{
     nodeId: string
     title: string
     type: WorkflowNodeType
-    status: 'succeeded' | 'failed' | 'skipped' | 'running' | 'pending'
+    status: 'succeeded' | 'failed' | 'cancelled' | 'skipped' | 'running' | 'pending'
     output: string
     inputs?: Record<string, unknown>
     outputs?: Record<string, unknown>
@@ -156,6 +162,15 @@ export type WorkflowRunStepDetail = WorkflowRun['steps'][number] & {
 export type WorkflowRunDetail = {
   run: Omit<WorkflowRun, 'steps'>
   steps: WorkflowRunStepDetail[]
+}
+
+export type WorkflowCheckpoint = {
+  id: string
+  workflowId: string
+  conversationId?: string | null
+  messageId?: string | null
+  label: string
+  createdAt?: string | null
 }
 
 export type WorkflowTraceSpan = {
@@ -370,6 +385,21 @@ export async function resolveWorkflowRunApproval(
     approvalId,
     decision,
   })
+}
+
+export async function fetchWorkflowCheckpoints(workflowId: string): Promise<WorkflowCheckpoint[]> {
+  const params = new URLSearchParams({ workflow_id: workflowId, limit: '20' })
+  return apiGet<WorkflowCheckpoint[]>(`/workflows/checkpoints?${params.toString()}`)
+}
+
+export async function revertWorkflowCheckpoint(checkpointId: string): Promise<{
+  workflowId: string
+  checkpointId: string
+  revertedAt: string
+  nodeCount: number
+  edgeCount: number
+}> {
+  return apiPost(`/workflows/checkpoints/${encodeURIComponent(checkpointId)}/revert`, {})
 }
 
 export function createFallbackWorkflow(prompt: string): WorkflowDefinition {

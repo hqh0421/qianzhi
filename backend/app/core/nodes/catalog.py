@@ -83,15 +83,38 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "webhook": {
         "type": "webhook",
         "name": "Webhook",
-        "description": "HTTP 触发入口。",
+        "description": "发布流程应用后生成固定 POST 地址的 HTTP 触发入口。",
+        "category": "trigger",
+        "nodeCategory": "blocks",
+        "priority": "P0",
+        "inputs": [],
+        "outputs": [_port("output", "输出")],
+        "subBlocks": [],
+    },
+    "schedule_trigger": {
+        "type": "schedule_trigger",
+        "name": "定时触发",
+        "description": "按分钟、每天或每周自动运行当前工作流；V1 使用单实例调度服务。",
         "category": "trigger",
         "nodeCategory": "blocks",
         "priority": "P0",
         "inputs": [],
         "outputs": [_port("output", "输出")],
         "subBlocks": [
-            _field("path", "路径", "input", placeholder="/webhook/customer-created"),
-            _field("method", "方法", "select", default_value="POST", options=["POST", "GET"]),
+            _field("enabled", "启用计划", "switch", default_value=True),
+            _field(
+                "scheduleType",
+                "调度类型",
+                "dropdown",
+                default_value="daily",
+                options=["interval", "daily", "weekly"],
+                required=True,
+            ),
+            _field("intervalMinutes", "间隔分钟", "number", default_value=60),
+            _field("timeOfDay", "执行时间", "input", default_value="09:00", placeholder="HH:MM"),
+            _field("weekdays", "星期（0-6）", "json", default_value=[0], helper="0 表示周一，6 表示周日。"),
+            _field("timezone", "时区", "input", default_value="Asia/Shanghai", required=True),
+            _field("inputs", "固定输入", "json", default_value={}, helper="每次定时运行注入工作流的 JSON 对象。"),
         ],
     },
     "end": {
@@ -208,6 +231,8 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                 ),
             ),
             _field("prompt", "分类提示词", "textarea", placeholder="请判断用户问题属于哪个分类"),
+            _field("model", "模型", "model-select", placeholder="留空使用全局模型配置"),
+            _field("temperature", "Temperature", "number", default_value=0.1),
         ],
     },
     "condition": {
@@ -263,16 +288,13 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     "loop": {
         "type": "loop",
         "name": "循环",
-        "description": "遍历列表后输出完成分支。",
+        "description": "重复执行内部子图，直到满足退出条件或达到最大次数。",
         "category": "logic",
         "nodeCategory": "blocks",
         "priority": "P0",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("item", "Item"), _port("done", "Done")],
-        "subBlocks": [
-            _field("listVariable", "列表变量", "input", placeholder="{{list_node.items}}"),
-            _field("iterationLimit", "迭代上限", "number", default_value=100),
-        ],
+        "subBlocks": [_field("loop", "循环配置", "loop-config", required=True)],
     },
     "iteration": {
         "type": "iteration",
@@ -338,7 +360,10 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P1",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("output", "输出")],
-        "subBlocks": [],
+        "subBlocks": [
+            _field("variables", "聚合变量", "json", default_value=[], helper="变量引用数组，例如 ['branch_a.output']"),
+            _field("mode", "聚合模式", "select", default_value="first_non_empty", options=["first_non_empty", "collect"]),
+        ],
     },
     "param-extract": {
         "type": "param-extract",
@@ -349,7 +374,13 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P1",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("params", "参数")],
-        "subBlocks": [_field("parameters", "参数定义", "json", default_value=[])],
+        "subBlocks": [
+            _field("text", "待提取文本", "textarea", placeholder="{{start.query}}"),
+            _field("parameters", "参数定义", "json", default_value=[], required=True),
+            _field("instruction", "提取指令", "textarea", placeholder="补充字段识别规则和边界"),
+            _field("model", "模型", "model-select", placeholder="留空使用全局模型配置"),
+            _field("temperature", "Temperature", "number", default_value=0.1),
+        ],
     },
     "tool": {
         "type": "tool",
@@ -473,7 +504,12 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P2",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("output", "输出")],
-        "subBlocks": [],
+        "subBlocks": [
+            _field("operation", "操作", "select", default_value="parse", options=["parse", "get", "set", "stringify"]),
+            _field("value", "JSON 输入", "json", default_value={}),
+            _field("path", "字段路径", "input", placeholder="customer.name"),
+            _field("setValue", "写入值", "textarea", placeholder="新值或 {{变量}}"),
+        ],
     },
     "list": {
         "type": "list",
@@ -484,7 +520,13 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "priority": "P2",
         "inputs": [_port("input", "输入")],
         "outputs": [_port("output", "输出")],
-        "subBlocks": [],
+        "subBlocks": [
+            _field("operation", "操作", "select", default_value="normalize", options=["normalize", "length", "first", "last", "join", "slice", "filter_empty"]),
+            _field("items", "列表输入", "json", default_value=[]),
+            _field("separator", "连接符", "input", default_value="\n"),
+            _field("start", "开始位置", "number", default_value=0),
+            _field("end", "结束位置", "number"),
+        ],
     },
     "table": {
         "type": "table",
@@ -586,6 +628,20 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "subBlocks": [
             _field("timeValue", "等待时长", "number", default_value=10, required=True),
             _field("timeUnit", "时间单位", "select", default_value="seconds", options=["seconds", "minutes", "hours", "days"]),
+        ],
+    },
+    "human_approval": {
+        "type": "human_approval",
+        "name": "人工确认",
+        "description": "暂停工作流，等待用户批准或拒绝后再继续。",
+        "category": "logic",
+        "nodeCategory": "blocks",
+        "priority": "P0",
+        "inputs": [_port("input", "输入")],
+        "outputs": [_port("output", "输出"), _port("approved", "已批准", "boolean")],
+        "subBlocks": [
+            _field("title", "确认标题", "input", default_value="请确认后继续", required=True),
+            _field("message", "确认说明", "textarea", placeholder="说明需要确认的内容、风险和影响。", required=True),
         ],
     },
     "search": {
@@ -729,7 +785,7 @@ def _normalize_node_definition(definition: NodeDefinition) -> NodeDefinition:
     normalized.setdefault(
         "flow",
         {
-            "acceptsIncoming": node_type not in {"start", "webhook"},
+            "acceptsIncoming": node_type not in {"start", "webhook", "schedule_trigger"},
             "emitsOutgoing": node_type != "end",
             "targetHandle": "input",
         },

@@ -83,6 +83,12 @@ def build_node_inputs(
         port_inputs[port_id] = existing
 
     resolved_config = render_template_value(config, user_input, step_outputs, variables, upstream_output)
+    # Template nodes own the Jinja rendering lifecycle.  Pre-rendering the source
+    # here would consume expressions that refer to local loop variables (for
+    # example ``{{ item.name }}``) before Jinja evaluates the surrounding loop.
+    if node.get("type") == "template" and isinstance(config, dict) and isinstance(resolved_config, dict):
+        if "template" in config:
+            resolved_config["template"] = config["template"]
     binding_values, binding_errors = resolve_data_bindings(
         node.get("dataBindings"),
         step_outputs,
@@ -211,6 +217,24 @@ def render_template(
     if not isinstance(template, str):
         return "" if template is None else str(template)
 
+    context = build_template_context(user_input, step_outputs, variables, prev_output=prev_output)
+
+    def replace(match: re.Match[str]) -> str:
+        path = match.group(1).strip()
+        value = resolve_path(context, path)
+        return "" if value is None else str(value)
+
+    rendered = re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
+    return re.sub(r"(?<!\{)\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}(?!\})", replace, rendered)
+
+
+def build_template_context(
+    user_input: str,
+    step_outputs: dict[str, str],
+    variables: dict[str, Any],
+    *,
+    prev_output: str = "",
+) -> dict[str, Any]:
     context: dict[str, Any] = {
         "input": user_input,
         "query": user_input,
@@ -227,14 +251,7 @@ def render_template(
             if isinstance(parsed_output, dict):
                 node_context.update(parsed_output)
         context[node_id] = node_context
-
-    def replace(match: re.Match[str]) -> str:
-        path = match.group(1).strip()
-        value = resolve_path(context, path)
-        return "" if value is None else str(value)
-
-    rendered = re.sub(r"\{\{\s*([^}]+)\s*\}\}", replace, template)
-    return re.sub(r"(?<!\{)\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}(?!\})", replace, rendered)
+    return context
 
 
 def resolve_path(data: object, path: str) -> object:

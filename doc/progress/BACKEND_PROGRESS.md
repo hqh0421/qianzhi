@@ -1412,3 +1412,91 @@
 - 删除无代码引用的遗留字段 `workflows.published_version_id`、`workflow_runs.updated_at`、`workflow_step_runs.updated_at`。
 - 为 `data_tables`、`data_table_rows` 增加表注释与字段注释，并同步两份归档 SQL 基线。
 - 验证结果：数据库迁移头为 `20260804_0036`，遗留表和字段已不存在，数据表注释已落库，`alembic check` 无待执行变更。
+## 2026-08-10 工作流运行控制与恢复同步
+
+- 流式运行已统一 `executionId` 与数据库 run ID，正常完成和客户端可见记录使用同一稳定标识。
+- 客户端主动停止或连接断开会持久化 `cancelled` 运行记录，包含耗时、执行输入、调用人和取消原因；刷新后可从工作流运行历史查询。
+- Checkpoint API 路由已提前到通用 `/workflows/{workflow_id}` 之前注册，避免字面量 `checkpoints` 被识别成工作流 ID。
+- 新增 `tests/test_workflow_cancellation.py`，并由 `test_resource_router_protection.py` 固化 Checkpoint 路由顺序。
+- 当前边界：取消记录已持久化终态，但取消前步骤的服务端增量快照仍是下一闭环，不在本条“已完成”范围内。
+## 2026-08-10 取消步骤快照闭环
+
+- 执行器在节点开始、跳过和完成时维护运行活动快照。
+- 取消持久化会保留已完成步骤，并将当前 `running/pending` 节点收口为 `cancelled`；同时保留累计 token。
+- `test_workflow_cancellation.py` 已验证客户端可见 ID、持久化 ID、完成步骤和当前取消节点一致。
+- 活动快照当前为单进程 V1 能力；跨进程协调与恢复进入 V2。
+## 2026-08-10 通用人工确认节点
+
+- 新增 `human_approval` P0 节点及真实执行 handler。
+- 节点执行前进入既有 `waiting_approval`、Checkpoint 和批准/拒绝恢复链路；批准后透传上游结果。
+- 原第三方工具写审批保持不变，审批解析已扩展为同时支持显式人工确认节点。
+- `test_workflow_human_approval.py` 覆盖审批契约、执行门禁和 Registry 暴露。
+
+## 2026-08-10 Webhook 真实触发入口
+
+- 新增 `POST /api/v1/external/workflow-apps/{workflow_app_id}/webhook`，只允许当前发布快照包含 Webhook 节点的流程应用触发。
+- 复用流程应用 API Key、启用状态、不可变发布版本、输入契约、执行器、运行记录和审计日志，不建立旁路运行链。
+- JSON 请求体支持按发布字段直接映射；契约声明 `body/query/headers/method` 时注入完整请求上下文，鉴权与 Cookie 等敏感头在日志和变量中脱敏。
+- Webhook 运行写入 `invocation_source=webhook`，审计动作为 `workflow.app_webhook_called`。
+- `test_workflow_external_api.py` 定向 7 项通过；工作流相关回归 43 项通过。
+
+## 2026-08-10 定时触发管理（V1）
+
+- 新增 `workflow_schedules`、迁移 `20260810_0042` 及工作流计划增删改查 API。
+- 支持按分钟、每天、每周三种规则，使用 IANA 时区计算下一次执行时间，并支持固定输入参数。
+- 应用生命周期启动单实例轮询器，到期运行沿用 `workflow_service.run_workflow`，运行来源记为 `schedule`。
+- 每个计划保存下次执行时间、最近状态/错误及最近 10 次触发摘要。
+- V1 不引入 Redis、Celery、分布式锁、选主、租约或故障转移；这些能力明确留在 V2。
+- `test_workflow_schedule.py` 覆盖时间计算、时区、非法配置和路由。
+
+## 2026-08-10 运行结果产物统一交付（V1）
+
+- 运行结果新增统一 `artifacts` 契约，实时结果、历史列表和运行详情保持一致。
+- 自动递归识别文件节点及嵌套输出中的 `file_*` 引用，按文件 ID 去重并保留名称、MIME 类型和大小。
+- 结束节点结构化输出按节点分组交付，不新增重复产物存储表。
+- `test_workflow_run_artifacts.py` 覆盖文件提取、嵌套去重、结构化输出和误识别保护。
+- 产物归档、保留周期、跨存储复制与生命周期治理留在 V2。
+
+## 2026-08-10 Loop 节点真实执行
+
+- Loop 从长度统计占位实现升级为真实循环容器，每轮执行内部 DAG。
+- 支持初始值、`loop.previous`、`loop.index`、五种退出判断、最大 100 次安全边界和逐轮 trace。
+- Planner 对 Loop 内部子图和循环配置执行与 Iteration 同级的保存门禁。
+- 旧 `listVariable` 配置继续只读兼容；新建和 Copilot 编辑统一使用 `config.loop` 容器契约。
+- `test_node_catalog_contract.py` 覆盖条件退出与最大次数退出；相关后端 31 项通过。
+
+## 2026-08-10 分类器节点模型语义
+
+- 分类器的 `prompt/model/temperature` 已接入真实 LLM 调用，不再只是界面占位字段。
+- 系统提示列出合法分类 ID 并约束模型只返回一个 ID，输出 handle 与 Planner 动态分支契约保持一致。
+- 无模型、调用异常和不可识别回复回退现有关键词/正则规则，保证确定性可用性。
+- `test_node_catalog_contract.py` 新增模型分类链路测试，定向 30 项通过。
+
+## 2026-08-10 参数提取节点模型语义
+
+- 参数提取节点接入真实 LLM 结构化抽取，提示中包含字段定义和用户补充指令。
+- 模型 JSON 结果按声明类型转换，并继续执行必填字段门禁。
+- 无模型、模型异常或返回非法 JSON 时自动回退正则/键值提取。
+- `test_node_catalog_contract.py` 覆盖模型路径和规则降级路径，定向 32 项通过。
+
+## 2026-08-10 JSON/List/变量聚合契约收敛
+
+- JSON 与 List handler 已支持的真实操作全部补入节点目录，Copilot 可直接生成对应字段。
+- 变量聚合从“聚合所有上游”补强为可选择变量引用，支持首个非空和收集全部两种模式。
+
+## 2026-08-10 Template 节点 Jinja 语义闭环
+
+- Template 节点接入沙箱化 Jinja，支持变量、循环、条件和内置过滤器，继续保持不调用模型的确定性执行语义。
+- 修复完整运行链路中通用配置预渲染提前消费 Jinja 循环局部变量的问题；Template 源码现在由节点 handler 独占渲染。
+- 启用严格缺失变量检查，变量拼写、模板语法和沙箱访问错误会写入失败步骤，避免静默输出残缺内容。
+- Webhook 节点目录移除运行时未消费的 `path/method` 字段，统一声明发布流程应用生成的固定 POST 地址。
+- `test_node_catalog_contract.py + test_workflow_external_api.py` 共 45 项通过。
+
+## 2026-08-10 schedule_trigger 画布入口闭环
+
+- 新增 `schedule_trigger` P0 入口节点及真实 handler，Planner 将其与 Start/Webhook 一样作为无上游工作流入口。
+- 节点配置复用现有单实例计划服务，支持按分钟、每天、每周、IANA 时区、启停和固定 JSON 输入。
+- 工作流保存时按 `source_node_id` 同步节点托管计划；节点变更执行更新，节点删除只清理托管计划，手工计划不受影响。
+- 新增迁移 `20260810_0043_add_schedule_source_node`，并禁止从计划 API 直接修改或删除画布托管计划。
+- 扩大回归 66 项通过，Alembic 保持单一 `20260810_0043` head。
+- `test_node_catalog_contract.py` 覆盖三类节点关键操作，定向 34 项通过。

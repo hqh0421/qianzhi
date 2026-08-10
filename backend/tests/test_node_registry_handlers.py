@@ -4,11 +4,7 @@ import pytest
 
 from app.core.nodes.base import NodeExecutionContext
 from app.core.nodes.handlers._knowledge import KnowledgeNodeHandler
-from app.core.nodes.handlers._stubs import (
-    HumanInTheLoopNodeHandler,
-    ParallelNodeHandler,
-    TtsNodeHandler,
-)
+from app.core.nodes.handlers._parallel import MergeNodeHandler, ParallelNodeHandler
 from app.core.nodes.handlers._tool import ToolNodeHandler
 from app.core.nodes.registry import create_default_node_registry
 
@@ -19,12 +15,13 @@ def test_registry_uses_real_tool_handler() -> None:
     assert isinstance(registry.get("tool"), ToolNodeHandler)
 
 
-def test_registry_keeps_explicitly_unsupported_nodes_on_failure_handlers() -> None:
+def test_registry_registers_real_parallel_and_merge_handlers() -> None:
     registry = create_default_node_registry()
 
     assert isinstance(registry.get("parallel"), ParallelNodeHandler)
-    assert isinstance(registry.get("human_in_the_loop"), HumanInTheLoopNodeHandler)
-    assert isinstance(registry.get("tts"), TtsNodeHandler)
+    assert isinstance(registry.get("merge"), MergeNodeHandler)
+    assert registry.get("human_in_the_loop") is None
+    assert registry.get("tts") is None
 
 
 @pytest.mark.asyncio

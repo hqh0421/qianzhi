@@ -22,6 +22,7 @@ import { ToastContainer } from '@/components/ui/toast-container'
 import { apiGet, apiPatch } from '@/lib/api'
 import { useToastStore } from '@/stores/toast'
 import { WorkflowApiGuide } from './workflow-api-guide'
+import { WorkflowScheduleManager } from './workflow-schedule-manager'
 import './page.css'
 
 type WorkflowAppRevision = {
@@ -311,6 +312,8 @@ export default function WorkflowAppsPage() {
                 )
               })}
             </section>
+
+            <WorkflowScheduleManager workflowId={selected.sourceWorkflowId} />
 
             <div className="workflowAppDetailActions">
               <Link href={canvasHref(selected)} onClick={() => prepareCanvasOpen(selected)}><ExternalLink size={15} />打开原工作流画布</Link>

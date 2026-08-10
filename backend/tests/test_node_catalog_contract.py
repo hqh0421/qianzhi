@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,7 +12,7 @@ from app.core.agent.tools.edit_workflow.operations import _handle_edit
 from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.base import NodeExecutionContext
-from app.core.nodes.handlers._loop import IterationNodeHandler
+from app.core.nodes.handlers._loop import IterationNodeHandler, LoopNodeHandler
 from app.core.nodes.handlers._parallel import MergeNodeHandler
 from app.core.nodes.catalog import FALLIBLE_NODE_TYPES, get_node_definition, list_node_definitions
 from app.core.nodes.utils import build_node_inputs
@@ -36,6 +37,7 @@ def test_catalog_defines_flow_independently_of_data_and_runtime_inputs():
 
     assert get_node_definition("start")["flow"]["acceptsIncoming"] is False
     assert get_node_definition("webhook")["flow"]["acceptsIncoming"] is False
+    assert get_node_definition("schedule_trigger")["flow"]["acceptsIncoming"] is False
     assert get_node_definition("end")["flow"]["emitsOutgoing"] is False
 
 
@@ -52,6 +54,23 @@ def test_agent_catalog_exposes_the_same_flow_and_runtime_contract():
     assert catalog["llm"]["runtimeInputs"] == catalog["llm"]["inputs"]
     assert any(port["id"] == "items" and port["valueType"] == "array" for port in catalog["iteration"]["outputs"])
     assert any(field["id"] == "iteration" for field in catalog["iteration"]["subBlocks"])
+    schedule = catalog["schedule_trigger"]
+    assert schedule["handlerAvailable"] is True
+    assert {field["id"] for field in schedule["subBlocks"]} >= {
+        "enabled", "scheduleType", "intervalMinutes", "timeOfDay", "weekdays", "timezone", "inputs",
+    }
+
+
+def test_schedule_trigger_is_a_valid_workflow_entry():
+    planner = GraphPlanner(create_default_node_registry())
+    plan = planner.build_plan(
+        [
+            {"id": "schedule", "type": "schedule_trigger", "title": "Daily"},
+            {"id": "end", "type": "end", "title": "End", "config": {"outputs": []}},
+        ],
+        [{"id": "edge", "source": "schedule", "target": "end"}],
+    )
+    assert [node["id"] for node in plan.nodes] == ["schedule", "end"]
 
 
 def test_explicit_data_binding_does_not_depend_on_edge_target_handle():
@@ -272,6 +291,91 @@ def test_iteration_container_executes_body_per_item_and_aggregates_in_order():
     assert result.selected_handles == {"output"}
     assert result.outputs["items"] == ["item=one/0", "item=two/1"]
     assert result.outputs["succeeded"] == 2
+
+
+def test_loop_container_repeats_body_until_output_matches_stop_condition():
+    node = {
+        "id": "loop",
+        "type": "loop",
+        "title": "Loop",
+        "config": {
+            "loop": {
+                "initialValue": "pending",
+                "maxIterations": 5,
+                "stopWhen": {"operator": "equals", "value": "done"},
+                "body": {
+                    "entryNodeId": "value",
+                    "nodes": [{
+                        "id": "value",
+                        "type": "variable",
+                        "title": "Value",
+                        "config": {"variableName": "result", "value": "done"},
+                    }],
+                    "edges": [],
+                },
+                "outputSelector": {"nodeId": "value", "output": "value"},
+            }
+        },
+    }
+    result = asyncio.run(LoopNodeHandler().execute(NodeExecutionContext(
+        node=node, workflow={"nodes": [node], "edges": []}, user_input="",
+        step_outputs={}, variables={}, workspace_id="workspace",
+    )))
+
+    assert result.status == "succeeded"
+    assert result.outputs["iterations"] == 1
+    assert result.outputs["result"] == "done"
+    assert result.outputs["stoppedBy"] == "condition"
+
+
+def test_loop_container_stops_at_max_iterations():
+    node = {
+        "id": "loop", "type": "loop", "title": "Loop",
+        "config": {"loop": {
+            "initialValue": "x", "maxIterations": 2,
+            "stopWhen": {"operator": "equals", "value": "never"},
+            "body": {"entryNodeId": "value", "nodes": [{
+                "id": "value", "type": "variable", "title": "Value",
+                "config": {"variableName": "result", "value": "x"},
+            }], "edges": []},
+            "outputSelector": {"nodeId": "value", "output": "value"},
+        }},
+    }
+    result = asyncio.run(LoopNodeHandler().execute(NodeExecutionContext(
+        node=node, workflow={"nodes": [node], "edges": []}, user_input="",
+        step_outputs={}, variables={}, workspace_id="workspace",
+    )))
+    assert result.outputs["iterations"] == 2
+    assert result.outputs["stoppedBy"] == "max_iterations"
+
+
+def test_loop_container_contract_is_validated_by_planner():
+    planner = GraphPlanner(create_default_node_registry())
+    loop_node = {
+        "id": "loop", "type": "loop", "title": "Loop",
+        "config": {"loop": {
+            "maxIterations": 101,
+            "stopWhen": {"operator": "equals", "value": "done"},
+            "body": {"entryNodeId": "value", "nodes": [{
+                "id": "value", "type": "variable", "title": "Value", "config": {"value": "done"},
+            }], "edges": []},
+            "outputSelector": {"nodeId": "value", "output": "value"},
+        }},
+    }
+    nodes = [
+        {"id": "start", "type": "start", "title": "Start"},
+        loop_node,
+        {"id": "end", "type": "end", "title": "End", "config": {"outputs": []}},
+    ]
+    edges = [
+        {"id": "e1", "source": "start", "target": "loop"},
+        {"id": "e2", "source": "loop", "sourceHandle": "done", "target": "end"},
+    ]
+    with pytest.raises(WorkflowValidationError, match="maxIterations"):
+        planner.build_plan(nodes, edges)
+
+    loop_node["config"]["loop"]["maxIterations"] = 5
+    planner.build_plan(nodes, edges)
 
 
 def test_merge_node_collects_direct_branch_outputs():
@@ -583,6 +687,190 @@ async def test_classifier_handler_emits_category_selected_handle():
     # 命中“售前”分类（keywords 含“产品”）
     assert result.status == "succeeded"
     assert "presale" in (result.selected_handles or set())
+
+
+@pytest.mark.asyncio
+async def test_classifier_uses_model_prompt_and_declared_category_ids(monkeypatch):
+    captured = {}
+
+    class Provider:
+        async def chat_completion(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(text="aftersale")
+
+    from app.core.model import openai_provider
+
+    monkeypatch.setattr(openai_provider, "create_provider", lambda *_args, **_kwargs: Provider())
+    from app.core.nodes.handlers._classifier import ClassifierNodeHandler
+
+    categories = [
+        {"id": "presale", "name": "售前", "description": "购买和价格"},
+        {"id": "aftersale", "name": "售后", "description": "退款和维修"},
+    ]
+    model = SimpleNamespace(
+        provider_id="openai", base_url="https://example.invalid", api_key="key", is_full_url=False,
+        model="test-model",
+    )
+    result = await ClassifierNodeHandler().execute(NodeExecutionContext(
+        node={"id": "clf", "type": "classifier", "title": "分类", "config": {
+            "categories": categories, "prompt": "按业务含义分类", "temperature": 0.2,
+        }},
+        workflow={}, user_input="我要退款", step_outputs={}, variables={}, workspace_id="ws",
+        model_config=model,
+    ))
+
+    assert result.selected_handles == {"aftersale"}
+    assert result.outputs["selected"]["_source"] == "model"
+    assert captured["model"] == "test-model"
+    assert "按业务含义分类" in captured["messages"][0]["content"]
+    assert "aftersale" in captured["messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_parameter_extractor_uses_model_and_coerces_declared_types(monkeypatch):
+    captured = {}
+
+    class Provider:
+        async def chat_completion(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(text='{"name":"张三","age":"28","vip":"true"}')
+
+    from app.core.model import openai_provider
+
+    monkeypatch.setattr(openai_provider, "create_provider", lambda *_args, **_kwargs: Provider())
+    from app.core.nodes.handlers._variable import ParamExtractNodeHandler
+
+    model = SimpleNamespace(
+        provider_id="openai", base_url="https://example.invalid", api_key="key", is_full_url=False,
+        model="test-model",
+    )
+    result = await ParamExtractNodeHandler().execute(NodeExecutionContext(
+        node={"id": "extract", "type": "param-extract", "title": "提取", "config": {
+            "text": "客户张三，28岁，VIP",
+            "instruction": "提取客户资料",
+            "parameters": [
+                {"name": "name", "type": "string", "required": True},
+                {"name": "age", "type": "integer", "required": True},
+                {"name": "vip", "type": "boolean"},
+            ],
+        }},
+        workflow={}, user_input="", step_outputs={}, variables={}, workspace_id="ws", model_config=model,
+    ))
+
+    assert result.status == "succeeded"
+    assert result.outputs["params"] == {"name": "张三", "age": 28, "vip": True}
+    assert captured["model"] == "test-model"
+    assert "提取客户资料" in captured["messages"][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_parameter_extractor_falls_back_to_rules_without_model():
+    from app.core.nodes.handlers._variable import ParamExtractNodeHandler
+
+    result = await ParamExtractNodeHandler().execute(NodeExecutionContext(
+        node={"id": "extract", "type": "param-extract", "title": "提取", "config": {
+            "parameters": [{"name": "age", "type": "integer", "required": True}],
+        }},
+        workflow={}, user_input="age: 18", step_outputs={}, variables={}, workspace_id="ws",
+    ))
+    assert result.outputs["params"] == {"age": 18}
+
+
+@pytest.mark.asyncio
+async def test_json_and_list_nodes_use_declared_catalog_fields():
+    from app.core.nodes.handlers._json import JsonNodeHandler
+    from app.core.nodes.handlers._list import ListNodeHandler
+
+    base = dict(workflow={}, user_input="", step_outputs={}, variables={}, workspace_id="ws")
+    json_result = await JsonNodeHandler().execute(NodeExecutionContext(
+        node={"id": "json", "type": "json", "title": "JSON", "config": {
+            "operation": "get", "value": {"customer": {"name": "张三"}}, "path": "customer.name",
+        }}, **base,
+    ))
+    list_result = await ListNodeHandler().execute(NodeExecutionContext(
+        node={"id": "list", "type": "list", "title": "List", "config": {
+            "operation": "slice", "items": [1, 2, 3, 4], "start": 1, "end": 3,
+        }}, **base,
+    ))
+    assert json_result.outputs["result"] == "张三"
+    assert list_result.outputs["result"] == [2, 3]
+
+
+@pytest.mark.asyncio
+async def test_variable_aggregator_selects_first_non_empty_or_collects_values():
+    from app.core.nodes.handlers._variable import VarAggNodeHandler
+
+    context = NodeExecutionContext(
+        node={"id": "agg", "type": "var-agg", "title": "聚合", "config": {
+            "variables": ["left.output", "right.output"], "mode": "first_non_empty",
+        }}, workflow={}, user_input="", step_outputs={
+            "left": '{"output":""}', "right": '{"output":"ok"}',
+        }, variables={}, workspace_id="ws",
+    )
+    result = await VarAggNodeHandler().execute(context)
+    assert result.outputs["result"] == "ok"
+    context.node["config"]["mode"] = "collect"
+    result = await VarAggNodeHandler().execute(context)
+    assert result.outputs["result"] == ["", "ok"]
+
+
+@pytest.mark.asyncio
+async def test_template_node_supports_jinja_loops_conditions_and_filters():
+    from app.core.nodes.handlers._template import TemplateNodeHandler
+
+    result = await TemplateNodeHandler().execute(NodeExecutionContext(
+        node={"id": "template", "type": "template", "title": "模板", "config": {
+            "template": "{% for item in items %}{% if item.active %}{{ item.name | upper }}{% endif %}{% endfor %}",
+        }},
+        workflow={}, user_input="", step_outputs={},
+        variables={"items": [{"name": "alpha", "active": True}, {"name": "beta", "active": False}]},
+        workspace_id="ws",
+    ))
+    assert result.status == "succeeded"
+    assert result.outputs == {"result": "ALPHA", "output": "ALPHA"}
+
+
+@pytest.mark.asyncio
+async def test_template_node_preserves_jinja_source_through_runtime_input_building():
+    from app.core.nodes.handlers._template import TemplateNodeHandler
+
+    node = {"id": "template", "type": "template", "title": "Template", "config": {
+        "template": "{% for item in items %}{{ loop.index }}.{{ item.name }}{% if not loop.last %}, {% endif %}{% endfor %}",
+    }}
+    workflow = {"nodes": [node], "edges": []}
+    inputs = build_node_inputs(
+        node, workflow, "", {}, {"items": [{"name": "alpha"}, {"name": "beta"}]},
+    )
+
+    assert inputs["resolvedConfig"]["template"] == node["config"]["template"]
+    result = await TemplateNodeHandler().execute(NodeExecutionContext(
+        node=node, workflow=workflow, user_input="", step_outputs={},
+        variables={"items": [{"name": "alpha"}, {"name": "beta"}]},
+        workspace_id="ws", inputs=inputs,
+    ))
+    assert result.status == "succeeded"
+    assert result.outputs["result"] == "1.alpha, 2.beta"
+
+
+@pytest.mark.asyncio
+async def test_template_node_reports_missing_variables_as_a_failed_step():
+    from app.core.nodes.handlers._template import TemplateNodeHandler
+
+    result = await TemplateNodeHandler().execute(NodeExecutionContext(
+        node={"id": "template", "type": "template", "title": "Template", "config": {
+            "template": "{{ missing_value }}",
+        }},
+        workflow={}, user_input="", step_outputs={}, variables={}, workspace_id="ws",
+    ))
+    assert result.status == "failed"
+    assert result.error
+    assert "missing_value" in result.error
+
+
+def test_webhook_catalog_does_not_advertise_ignored_path_or_method_fields():
+    definition = get_node_definition("webhook")
+    assert definition["subBlocks"] == []
+    assert "固定 POST 地址" in definition["description"]
 
 
 def test_lint_reports_unconnected_branches():

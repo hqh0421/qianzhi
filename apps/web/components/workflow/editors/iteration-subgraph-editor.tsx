@@ -4,9 +4,9 @@ import { useMemo } from 'react'
 import ReactFlow, { addEdge, applyEdgeChanges, applyNodeChanges, Background, Controls, type Connection, type Edge, type Node, type OnEdgesChange, type OnNodesChange } from 'reactflow'
 import 'reactflow/dist/style.css'
 
-type BodyNode = { id: string, type: string, title: string, config?: Record<string, unknown>, position?: { x: number, y: number } }
-type BodyEdge = Edge
-type Body = { entryNodeId?: string, nodes?: BodyNode[], edges?: BodyEdge[] }
+export type BodyNode = { id: string, type: string, title: string, config?: Record<string, unknown>, position?: { x: number, y: number } }
+export type BodyEdge = Edge
+export type Body = { entryNodeId?: string, nodes?: BodyNode[], edges?: BodyEdge[] }
 
 const DEFAULTS: Record<string, { title: string, config: Record<string, unknown> }> = {
   template: { title: '文本处理', config: { template: '{{iteration.item}}' } },

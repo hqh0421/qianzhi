@@ -397,6 +397,7 @@ async def _stream_workflow_events(
                 workflow_snapshot=request.workflow_snapshot if request.node_id else None,
                 pinned_step_outputs=request.pinned_step_outputs if request.node_id else None,
                 actor_user_id=actor_user_id,
+                run_id=execution_id,
             )
             await session.commit()
             duration_ms = int((time.time() - start_time) * 1000)
@@ -416,6 +417,24 @@ async def _stream_workflow_events(
                 "approvalStatus": result.get("approvalStatus"),
                 "approvalRequest": result.get("approvalRequest"),
             }))
+        except asyncio.CancelledError:
+            # A client stop/disconnect cancels this producer task. Persist the
+            # terminal state with the same ID announced in execution:started
+            # so logs remain truthful after the browser is refreshed.
+            try:
+                await asyncio.shield(workflow_service.record_cancelled_workflow_run(
+                    session=session,
+                    run_id=execution_id,
+                    workflow_id=request.workflow_id,
+                    workspace_id=tenant_id,
+                    input_text=request.input,
+                    actor_user_id=actor_user_id,
+                    duration_ms=int((time.time() - start_time) * 1000),
+                ))
+                await asyncio.shield(session.commit())
+            except Exception:
+                logger.exception("Failed to persist cancelled workflow run: execution=%s", execution_id)
+            raise
         except Exception as e:
             logger.exception(
                 "Stream execution failed: execution=%s workflow=%s durationMs=%d",

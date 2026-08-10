@@ -35,9 +35,9 @@ class GraphPlanner:
         # loop fan-out node.
         "iteration": {"output"},
     }
-    _NO_INCOMING_TYPES = {"start", "webhook"}
+    _NO_INCOMING_TYPES = {"start", "webhook", "schedule_trigger"}
     _NO_OUTGOING_TYPES = {"end"}
-    _ENTRY_TYPES = {"start", "webhook"}
+    _ENTRY_TYPES = {"start", "webhook", "schedule_trigger"}
 
     def __init__(self, registry: NodeRegistry):
         self.registry = registry
@@ -159,7 +159,7 @@ class GraphPlanner:
             if incoming_count[node["id"]] == 0 and node["type"] in self._ENTRY_TYPES
         ]
         if not entry_nodes:
-            raise WorkflowValidationError("工作流必须包含至少一个没有上游连线的开始或 Webhook 入口节点。")
+            raise WorkflowValidationError("工作流必须包含至少一个没有上游连线的开始、Webhook 或定时触发入口节点。")
 
         terminal_nodes = [
             node
@@ -339,24 +339,35 @@ class GraphPlanner:
             return
 
         for node in nodes:
-            if node.get("type") != "iteration":
+            node_type = str(node.get("type") or "")
+            if node_type not in {"iteration", "loop"}:
                 continue
             config = node.get("config") or {}
-            iteration = config.get("iteration")
-            if iteration is None:
+            container = config.get(node_type)
+            if container is None:
                 continue
-            prefix = f"iteration node {node.get('title', node.get('id'))}"
-            if not isinstance(iteration, dict):
-                raise WorkflowValidationError(f"{prefix}: iteration must be an object")
+            prefix = f"{node_type} node {node.get('title', node.get('id'))}"
+            if not isinstance(container, dict):
+                raise WorkflowValidationError(f"{prefix}: {node_type} must be an object")
 
-            input_selector = iteration.get("inputSelector")
-            if not isinstance(input_selector, str) or not input_selector.strip():
-                raise WorkflowValidationError(f"{prefix}: inputSelector is required")
-            output_selector = iteration.get("outputSelector")
+            if node_type == "iteration":
+                input_selector = container.get("inputSelector")
+                if not isinstance(input_selector, str) or not input_selector.strip():
+                    raise WorkflowValidationError(f"{prefix}: inputSelector is required")
+            else:
+                max_iterations = container.get("maxIterations", 10)
+                if not isinstance(max_iterations, int) or isinstance(max_iterations, bool) or not 1 <= max_iterations <= 100:
+                    raise WorkflowValidationError(f"{prefix}: maxIterations must be an integer between 1 and 100")
+                stop_when = container.get("stopWhen")
+                if not isinstance(stop_when, dict) or stop_when.get("operator") not in {
+                    "equals", "not_equals", "contains", "truthy", "empty",
+                }:
+                    raise WorkflowValidationError(f"{prefix}: stopWhen must declare a supported operator")
+            output_selector = container.get("outputSelector")
             if not isinstance(output_selector, dict):
                 raise WorkflowValidationError(f"{prefix}: outputSelector is required")
 
-            body = iteration.get("body")
+            body = container.get("body")
             if not isinstance(body, dict):
                 raise WorkflowValidationError(f"{prefix}: body graph is required")
             body_nodes = body.get("nodes")
@@ -419,12 +430,13 @@ class GraphPlanner:
             if len(visited) != len(body_ids):
                 raise WorkflowValidationError(f"{prefix}: body graph contains a cycle")
 
-            parallelism = iteration.get("parallelism", 1)
-            if not isinstance(parallelism, int) or isinstance(parallelism, bool) or parallelism < 1:
-                raise WorkflowValidationError(f"{prefix}: parallelism must be an integer >= 1")
-            error_strategy = str(iteration.get("errorStrategy") or "fail_fast")
-            if error_strategy not in {"fail_fast", "continue_on_error"}:
-                raise WorkflowValidationError(f"{prefix}: invalid errorStrategy")
+            if node_type == "iteration":
+                parallelism = container.get("parallelism", 1)
+                if not isinstance(parallelism, int) or isinstance(parallelism, bool) or parallelism < 1:
+                    raise WorkflowValidationError(f"{prefix}: parallelism must be an integer >= 1")
+                error_strategy = str(container.get("errorStrategy") or "fail_fast")
+                if error_strategy not in {"fail_fast", "continue_on_error"}:
+                    raise WorkflowValidationError(f"{prefix}: invalid errorStrategy")
 
     def _infer_binding_target_type(self, node: dict[str, Any], target_field: str) -> str:
         """Infer direct config-field types; nested paths stay deliberately open."""

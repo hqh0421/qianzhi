@@ -28,11 +28,13 @@ from app.api.v1 import (
     workflow_external,
     workflow_external_admin,
     workflow_generate_stream,
+    workflow_schedule,
     workflow_stream,
 )
 from app.config import settings
 from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
 from app.services.object_storage_service import ObjectStorageService
+from app.services.workflow_schedule_service import scheduler_loop
 
 logger = get_logger("main")
 
@@ -98,8 +100,14 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Legacy Skill package migration to MinIO failed")
 
-    # TODO: 初始化 Redis 连接
+    # V1 single-instance scheduler. Distributed coordination remains a V2 concern.
+    schedule_task = asyncio.create_task(scheduler_loop())
     yield
+    schedule_task.cancel()
+    try:
+        await schedule_task
+    except asyncio.CancelledError:
+        pass
 
     # TODO: 关闭 Redis 连接
     logger.info("=== Qianzhi API stopped ===")
@@ -184,11 +192,13 @@ app.include_router(integrations.router, prefix="/api/v1/integrations", tags=["In
 app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
+# Register this literal path before workflow.router's /{workflow_id} route.
+app.include_router(workflow_checkpoint.router, prefix="/api/v1", tags=["Workflow Checkpoints"])
+app.include_router(workflow_schedule.router, prefix="/api/v1/workflows", tags=["Workflow Schedules"])
 app.include_router(workflow.router, prefix="/api/v1/workflows", tags=["Workflows"])
 app.include_router(workflow_app.router, prefix="/api/v1/workflow-apps", tags=["Workflow Apps"])
 app.include_router(workflow_external.router, prefix="/api/v1/external", tags=["Workflow External API"])
 app.include_router(workflow_external_admin.router, prefix="/api/v1/workflows", tags=["Workflow External API Admin"])
-app.include_router(workflow_checkpoint.router, prefix="/api/v1", tags=["Workflow Checkpoints"])
 app.include_router(workflow_stream.router, prefix="/api/v1/workflows", tags=["Workflow Stream"])
 app.include_router(workflow_generate_stream.router, prefix="/api/v1/workflows", tags=["Workflow Generate Stream"])
 app.include_router(knowledge.router, prefix="/api/v1/knowledge-bases", tags=["Knowledge"])

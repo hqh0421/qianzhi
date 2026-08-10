@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from app.api.v1 import (
     agent,
@@ -17,6 +18,13 @@ from app.api.v1.identity import current_workspace_context
 
 
 class ResourceRouterProtectionTests(unittest.TestCase):
+    def test_checkpoint_router_precedes_generic_workflow_id_route(self) -> None:
+        source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
+        self.assertLess(
+            source.index("app.include_router(workflow_checkpoint.router"),
+            source.index("app.include_router(workflow.router"),
+        )
+
     def test_every_resource_router_requires_workspace_context_by_default(self) -> None:
         routers = {
             "agent": agent.router,

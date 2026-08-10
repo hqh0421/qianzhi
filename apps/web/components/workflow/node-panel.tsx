@@ -14,7 +14,7 @@ import { apiGet } from '@/lib/api'
 import type { ModelCatalog } from '@/lib/model-catalog'
 import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
-import { ConditionBuilderEditor, EndOutputsEditor, IterationConfigEditor, KeyValueEditor, VariablesEditor } from './editors'
+import { ConditionBuilderEditor, EndOutputsEditor, IterationConfigEditor, KeyValueEditor, LoopConfigEditor, VariablesEditor } from './editors'
 import { operatorNeedsValue, stringValue, toEndOutputs, toIfElseConfig, toObject, toVariables } from './editors'
 import { getNodeOutputPorts } from './dynamic-outputs'
 import { NodeNextStep } from './node-next-step'
@@ -1220,6 +1220,10 @@ function renderField(
 
   if (subBlock.type === 'iteration-config') {
     return <IterationConfigEditor value={value} onChange={onChange} />
+  }
+
+  if (subBlock.type === 'loop-config') {
+    return <LoopConfigEditor value={value} onChange={onChange} />
   }
 
   if (subBlock.type === 'response-format') {

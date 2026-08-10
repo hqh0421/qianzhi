@@ -23,6 +23,7 @@ from app.models.model_config import ModelConfig, ModelProviderConfig
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
 from app.models.workflow_checkpoint import WorkflowCheckpoint
 from app.models.workflow_run import WorkflowRun, WorkflowStepRun
+from app.models.workflow_schedule import WorkflowSchedule
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
 from app.models.workflow_tool_api_key import WorkflowToolApiKey
 from app.models.workspace_file import WorkspaceFile
@@ -69,6 +70,7 @@ __all__ = [
     "WorkflowEdge",
     "WorkflowNode",
     "WorkflowRun",
+    "WorkflowSchedule",
     "WorkflowStepRun",
     "WorkflowTool",
     "WorkflowToolRevision",

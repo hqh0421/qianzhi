@@ -69,6 +69,7 @@ export function NodeQuickAdd({
 
     return availableBlocks
       .filter((block) => block.nodeCategory === activeTab)
+      .filter((block) => block.handlerAvailable !== false)
       .filter((block) => block.type !== 'end' || !hasEndNode)
       .filter((block) => {
         if (!normalizedQuery) return true

@@ -16,6 +16,12 @@ export function useAvailableNextBlocks(blockType?: string) {
     const currentIsTrigger = current?.category === 'trigger'
 
     return getAllBlocks().filter((block) => {
+      // Never offer a node that the backend has declared non-executable. The
+      // static registry deliberately leaves this undefined as an offline
+      // startup fallback until /workflows/node-schemas has loaded.
+      if (block.handlerAvailable === false)
+        return false
+
       if (ENTRY_BLOCKS.has(block.type))
         return false
 

@@ -14,11 +14,13 @@ from app.core.nodes.handlers._file import FileNodeHandler
 from app.core.nodes.handlers._file_parser import FileParserNodeHandler
 from app.core.nodes.handlers._json import JsonNodeHandler
 from app.core.nodes.handlers._knowledge import KnowledgeNodeHandler
+from app.core.nodes.handlers._human_approval import HumanApprovalNodeHandler
 from app.core.nodes.handlers._list import ListNodeHandler
 from app.core.nodes.handlers._llm import LlmNodeHandler
 from app.core.nodes.handlers._loop import IterationNodeHandler, LoopNodeHandler
 from app.core.nodes.handlers._parallel import MergeNodeHandler, ParallelNodeHandler
 from app.core.nodes.handlers._router import RouterNodeHandler
+from app.core.nodes.handlers._schedule_trigger import ScheduleTriggerNodeHandler
 from app.core.nodes.handlers._search import SearchNodeHandler
 from app.core.nodes.handlers._start import (
     PatchedStartNodeHandler,
@@ -36,6 +38,7 @@ from app.core.nodes.handlers._wait import WaitNodeHandler
 __all__ = [
     "BaseNodeHandler", "StaticMessageNodeHandler",
     "StartNodeHandler", "WebhookNodeHandler",
+    "ScheduleTriggerNodeHandler",
     "PatchedStartNodeHandler", "PatchedWebhookNodeHandler",
     "AgentNodeHandler", "EndNodeHandler",
     "TableNodeHandler",
@@ -46,6 +49,7 @@ __all__ = [
     "VariableNodeHandler", "VarAggNodeHandler", "ParamExtractNodeHandler",
     "ClassifierNodeHandler", "DatetimeNodeHandler", "CalculatorNodeHandler",
     "KnowledgeNodeHandler", "RouterNodeHandler", "WaitNodeHandler",
+    "HumanApprovalNodeHandler",
     "SearchNodeHandler", "TranslateNodeHandler", "EvaluatorNodeHandler",
     "ToolNodeHandler",
     "JsonNodeHandler", "ListNodeHandler",

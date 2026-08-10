@@ -1,7 +1,4 @@
-"""工作流服务：自然语言生成工作流、执行节点。
-
-
-"""
+"""工作流服务：自然语言生成工作流、执行节点。"""
 
 import asyncio
 import copy
@@ -40,6 +37,32 @@ MAX_NODE_RETRY_DELAY_MS = 5000
 IDEMPOTENCY_CACHE_TTL_SECONDS = 300
 MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
 
+# V1 single-process execution snapshot. It preserves completed/current steps
+# when an SSE task is cancelled before the normal final persistence path. A
+# cross-process durable coordinator remains a V2 production concern.
+_ACTIVE_RUN_SNAPSHOTS: dict[str, dict] = {}
+
+
+def _store_active_run_snapshot(
+    run_id: str,
+    *,
+    steps: list[dict],
+    current_step: dict | None = None,
+    total_tokens: int = 0,
+) -> None:
+    snapshot_steps = copy.deepcopy(steps)
+    if current_step:
+        snapshot_steps.append(copy.deepcopy(current_step))
+    _ACTIVE_RUN_SNAPSHOTS[run_id] = {
+        "steps": snapshot_steps,
+        "totalTokens": total_tokens,
+    }
+
+
+def _pop_active_run_snapshot(run_id: str) -> dict:
+    return _ACTIVE_RUN_SNAPSHOTS.pop(run_id, {})
+
+
 # 按节点类型分级的默认超时（参考 Sim 的 plan-based timeout 思路）
 # AI 类节点调用外部 LLM API，延迟不可控，需要更宽松的超时
 _NODE_TYPE_TIMEOUT_SECONDS: dict[str, int] = {
@@ -74,10 +97,7 @@ def _node_timeout_seconds(node: dict) -> float:
     """
     config = node.get("config") or {}
     raw_timeout = (
-        config.get("timeoutSeconds")
-        or config.get("timeout")
-        or config.get("timeoutSec")
-        or node.get("timeoutSeconds")
+        config.get("timeoutSeconds") or config.get("timeout") or config.get("timeoutSec") or node.get("timeoutSeconds")
     )
     if raw_timeout not in (None, ""):
         try:
@@ -99,10 +119,7 @@ def _format_timeout_seconds(timeout_seconds: float) -> str:
 def _node_retry_count(node: dict) -> int:
     config = node.get("config") or {}
     raw_retry_count = (
-        config.get("retryCount")
-        or config.get("maxRetries")
-        or config.get("retries")
-        or node.get("retryCount")
+        config.get("retryCount") or config.get("maxRetries") or config.get("retries") or node.get("retryCount")
     )
     if raw_retry_count in (None, ""):
         return 0
@@ -189,8 +206,7 @@ async def _get_or_create_idempotency_entry(cache_key: str) -> tuple[asyncio.Futu
     now = time.time()
     async with _idempotency_lock:
         expired_keys = [
-            key for key, entry in _idempotency_cache.items()
-            if entry["expiresAt"] <= now and entry["future"].done()
+            key for key, entry in _idempotency_cache.items() if entry["expiresAt"] <= now and entry["future"].done()
         ]
         for key in expired_keys:
             _idempotency_cache.pop(key, None)
@@ -225,6 +241,7 @@ async def _release_workflow_run_slot(workflow_id: str) -> None:
             _workflow_active_run_counts.pop(workflow_id, None)
             return
         _workflow_active_run_counts[workflow_id] = active_count - 1
+
 
 # ── 内存存储（后续迁移到数据库） ──────────────────────────────
 _workflows: list[dict] = []
@@ -284,6 +301,7 @@ def _get_node_branch_handles(node: dict) -> list[str] | None:
     if isinstance(if_else_config, str) and if_else_config.strip():
         try:
             import json
+
             if_else_config = json.loads(if_else_config)
         except Exception:
             if_else_config = None
@@ -402,6 +420,7 @@ def make_workflow_error_message(error: Exception) -> str:
 
 
 # ── 公开 API ──────────────────────────────────────────────────
+
 
 def workflow_to_dict(workflow, nodes=None, edges=None) -> dict:
     """ORM workflow 转前端需要的 camelCase JSON。"""
@@ -573,6 +592,13 @@ async def save_workflow_db(
     validate_workflow_for_persistence(workflow, reject_lint=reject_lint)
     repo = WorkflowRepository(session)
     row = await repo.upsert_definition(workflow, tenant_id=tenant_id)
+    if tenant_id:
+        from app.services.workflow_schedule_service import WorkflowScheduleService
+
+        await WorkflowScheduleService(session).sync_declarative_nodes(
+            workspace_id=tenant_id,
+            workflow=workflow,
+        )
     workflow["pinned"] = row.pinned_at is not None
     workflow["pinnedAt"] = format_datetime(row.pinned_at) if row.pinned_at else None
     return workflow
@@ -592,7 +618,9 @@ async def delete_workflow_db(session: AsyncSession, workflow_id: str, tenant_id:
     return deleted
 
 
-async def list_workflow_runs_db(session: AsyncSession, workflow_id: str, limit: int = 20, tenant_id: str | None = None) -> list[dict]:
+async def list_workflow_runs_db(
+    session: AsyncSession, workflow_id: str, limit: int = 20, tenant_id: str | None = None
+) -> list[dict]:
     repo = WorkflowRunRepository(session)
     rows = await repo.list_by_workflow(workflow_id, limit=limit, tenant_id=tenant_id)
     return [_serialize_workflow_run(row) for row in rows]
@@ -622,6 +650,39 @@ async def list_all_workflow_runs_db(
     return [_serialize_workflow_run(row) for row in rows]
 
 
+def collect_workflow_run_artifacts(steps: list[dict]) -> dict:
+    files: dict[str, dict] = {}
+    structured_outputs: dict[str, object] = {}
+
+    def visit(value: object) -> None:
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+            return
+        if not isinstance(value, dict):
+            return
+        file_id = value.get("id") or value.get("fileId")
+        if isinstance(file_id, str) and file_id.startswith("file_"):
+            files.setdefault(
+                file_id,
+                {
+                    "id": file_id,
+                    "name": value.get("name") or file_id,
+                    "mimeType": value.get("mime_type") or value.get("mimeType") or "application/octet-stream",
+                    "size": value.get("size") if isinstance(value.get("size"), int) else None,
+                },
+            )
+        for item in value.values():
+            visit(item)
+
+    for step in steps:
+        outputs = step.get("outputs") or {}
+        visit(outputs)
+        if step.get("type") == "end" and outputs:
+            structured_outputs[str(step.get("title") or step.get("nodeId") or "结束节点")] = outputs
+    return {"files": list(files.values()), "structuredOutputs": structured_outputs}
+
+
 def _serialize_workflow_run(row) -> dict:
     steps = row.steps or []
     return {
@@ -643,11 +704,14 @@ def _serialize_workflow_run(row) -> dict:
             "approvalId": row.approval_id,
             "approvalStatus": row.approval_status,
             "approvalRequest": (row.checkpoint or {}).get("approvalRequest"),
+            "artifacts": collect_workflow_run_artifacts(steps),
         },
         **(
             {"traceSpans": row.trace_spans or [], "traceSummary": row.trace_summary or {}}
             if (row.trace_spans or row.trace_summary)
-            else build_run_trace_payload(steps, row.input, row.output, row.status, row.duration_ms, row.model, row.tokens)
+            else build_run_trace_payload(
+                steps, row.input, row.output, row.status, row.duration_ms, row.model, row.tokens
+            )
         ),
     }
 
@@ -701,11 +765,14 @@ async def get_workflow_run_steps_db(session: AsyncSession, run_id: str, tenant_i
                 "approvalId": run.approval_id,
                 "approvalStatus": run.approval_status,
                 "approvalRequest": (run.checkpoint or {}).get("approvalRequest"),
+                "artifacts": collect_workflow_run_artifacts(trace_steps),
             },
             **(
                 {"traceSpans": run.trace_spans or [], "traceSummary": run.trace_summary or {}}
                 if (run.trace_spans or run.trace_summary)
-                else build_run_trace_payload(trace_steps, run.input, run.output, run.status, run.duration_ms, run.model, run.tokens)
+                else build_run_trace_payload(
+                    trace_steps, run.input, run.output, run.status, run.duration_ms, run.model, run.tokens
+                )
             ),
         },
         "steps": trace_steps,
@@ -728,8 +795,6 @@ def _infer_current_step(steps: list[dict]) -> str | None:
     return (failed or steps[-1]).get("nodeId")
 
 
-
-
 # ── 规则兜底生成 ──────────────────────────────────────────────
 
 _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] = [
@@ -737,10 +802,30 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] =
         ["小红书", "抖音", "内容", "文案", "种草"],
         "内容种草生成工作流",
         [
-            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]}},
-            {"id": "template", "type": "template", "title": "整理需求", "config": {"template": "需求：{{start.query}}\n请补充投放平台信息。"}},
-            {"id": "llm_generate", "type": "llm", "title": "生成文案", "config": {"systemPrompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_generate.output}}"}]}},
+            {
+                "id": "start",
+                "type": "start",
+                "title": "开始",
+                "config": {"variables": [{"id": "query", "type": "paragraph", "label": "内容需求", "required": True}]},
+            },
+            {
+                "id": "template",
+                "type": "template",
+                "title": "整理需求",
+                "config": {"template": "需求：{{start.query}}\n请补充投放平台信息。"},
+            },
+            {
+                "id": "llm_generate",
+                "type": "llm",
+                "title": "生成文案",
+                "config": {"systemPrompt": "根据需求生成吸引人的种草文案，包含标题、正文、标签。"},
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "title": "结束",
+                "config": {"outputs": [{"variable": "result", "value": "{{llm_generate.output}}"}]},
+            },
         ],
         None,
     ),
@@ -748,10 +833,32 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] =
         ["会议", "纪要", "记录"],
         "会议纪要整理工作流",
         [
-            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]}},
-            {"id": "template", "type": "template", "title": "整理记录", "config": {"template": "会议原文：{{start.transcript}}"}},
-            {"id": "llm_summary", "type": "llm", "title": "生成纪要", "config": {"systemPrompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_summary.output}}"}]}},
+            {
+                "id": "start",
+                "type": "start",
+                "title": "开始",
+                "config": {
+                    "variables": [{"id": "transcript", "type": "paragraph", "label": "会议记录", "required": True}]
+                },
+            },
+            {
+                "id": "template",
+                "type": "template",
+                "title": "整理记录",
+                "config": {"template": "会议原文：{{start.transcript}}"},
+            },
+            {
+                "id": "llm_summary",
+                "type": "llm",
+                "title": "生成纪要",
+                "config": {"systemPrompt": "将会议记录整理为结构化纪要：议题、讨论要点、决议、待办事项。"},
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "title": "结束",
+                "config": {"outputs": [{"variable": "result", "value": "{{llm_summary.output}}"}]},
+            },
         ],
         None,
     ),
@@ -759,10 +866,30 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] =
         ["简历", "优化", "求职"],
         "简历优化工作流",
         [
-            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "resume", "type": "paragraph", "label": "简历内容", "required": True}]}},
-            {"id": "llm_analyze", "type": "llm", "title": "分析简历", "config": {"systemPrompt": "分析简历的优势和不足，给出改进建议。"}},
-            {"id": "llm_optimize", "type": "llm", "title": "优化输出", "config": {"systemPrompt": "根据分析结果优化简历，突出亮点。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_optimize.output}}"}]}},
+            {
+                "id": "start",
+                "type": "start",
+                "title": "开始",
+                "config": {"variables": [{"id": "resume", "type": "paragraph", "label": "简历内容", "required": True}]},
+            },
+            {
+                "id": "llm_analyze",
+                "type": "llm",
+                "title": "分析简历",
+                "config": {"systemPrompt": "分析简历的优势和不足，给出改进建议。"},
+            },
+            {
+                "id": "llm_optimize",
+                "type": "llm",
+                "title": "优化输出",
+                "config": {"systemPrompt": "根据分析结果优化简历，突出亮点。"},
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "title": "结束",
+                "config": {"outputs": [{"variable": "result", "value": "{{llm_optimize.output}}"}]},
+            },
         ],
         None,
     ),
@@ -770,17 +897,65 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] =
         ["客户", "回复", "自动", "客服"],
         "客户自动回复工作流",
         [
-            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]}},
-            {"id": "classifier", "type": "classifier", "title": "意图分类", "config": {"categories": [{"id": "presale", "name": "售前咨询", "description": "产品相关问题", "keywords": ["产品", "价格", "购买"]}, {"id": "aftersale", "name": "售后服务", "description": "投诉/退换", "keywords": ["投诉", "退", "换", "售后"]}, {"id": "other", "name": "其他", "description": "无法分类"}]}},
-            {"id": "llm_presale", "type": "llm", "title": "售前回复", "config": {"systemPrompt": "你是专业售前顾问，礼貌回答客户的产品问题。"}},
-            {"id": "llm_aftersale", "type": "llm", "title": "售后回复", "config": {"systemPrompt": "你是专业售后客服，耐心处理客户问题。"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_presale.output}}"}]}},
+            {
+                "id": "start",
+                "type": "start",
+                "title": "开始",
+                "config": {
+                    "variables": [{"id": "message", "type": "paragraph", "label": "客户消息", "required": True}]
+                },
+            },
+            {
+                "id": "classifier",
+                "type": "classifier",
+                "title": "意图分类",
+                "config": {
+                    "categories": [
+                        {
+                            "id": "presale",
+                            "name": "售前咨询",
+                            "description": "产品相关问题",
+                            "keywords": ["产品", "价格", "购买"],
+                        },
+                        {
+                            "id": "aftersale",
+                            "name": "售后服务",
+                            "description": "投诉/退换",
+                            "keywords": ["投诉", "退", "换", "售后"],
+                        },
+                        {"id": "other", "name": "其他", "description": "无法分类"},
+                    ]
+                },
+            },
+            {
+                "id": "llm_presale",
+                "type": "llm",
+                "title": "售前回复",
+                "config": {"systemPrompt": "你是专业售前顾问，礼貌回答客户的产品问题。"},
+            },
+            {
+                "id": "llm_aftersale",
+                "type": "llm",
+                "title": "售后回复",
+                "config": {"systemPrompt": "你是专业售后客服，耐心处理客户问题。"},
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "title": "结束",
+                "config": {"outputs": [{"variable": "result", "value": "{{llm_presale.output}}"}]},
+            },
         ],
         # 显式分支边：分类器按意图路由到对应回复节点，其余直达终点。
         [
             {"id": "e_start_classifier", "source": "start", "target": "classifier"},
             {"id": "e_classifier_presale", "source": "classifier", "target": "llm_presale", "sourceHandle": "presale"},
-            {"id": "e_classifier_aftersale", "source": "classifier", "target": "llm_aftersale", "sourceHandle": "aftersale"},
+            {
+                "id": "e_classifier_aftersale",
+                "source": "classifier",
+                "target": "llm_aftersale",
+                "sourceHandle": "aftersale",
+            },
             {"id": "e_classifier_other", "source": "classifier", "target": "end", "sourceHandle": "other"},
             {"id": "e_presale_end", "source": "llm_presale", "target": "end"},
             {"id": "e_aftersale_end", "source": "llm_aftersale", "target": "end"},
@@ -792,16 +967,18 @@ _FALLBACK_PATTERNS: list[tuple[list[str], str, list[dict], list[dict] | None]] =
 def _infer_workflow_name(prompt: str) -> str:
     """从用户 prompt 推断工作流名称（取前 20 字符，去掉尾部标点）。"""
     import re
+
     text = prompt.strip()
     if not text:
         return "智能工作流"
     # 去掉首尾标点和空白
-    text = re.sub(r'^[\s，,。.！!？?、；;：:]+', '', text)
-    text = re.sub(r'[\s，,。.！!？?、；;：:]+$', '', text)
+    text = re.sub(r"^[\s，,。.！!？?、；;：:]+", "", text)
+    text = re.sub(r"[\s，,。.！!？?、；;：:]+$", "", text)
     # 截断到 20 字符
     if len(text) > 20:
-        text = text[:20].rsplit('，', 1)[0].rsplit(' ', 1)[0]
+        text = text[:20].rsplit("，", 1)[0].rsplit(" ", 1)[0]
     return text + "工作流" if text else "智能工作流"
+
 
 _GENERIC_WORKFLOW_NAME_PREFIXES = (
     "空白工作流",
@@ -837,7 +1014,9 @@ _NODE_TYPE_LABELS = {
 
 def _is_generic_workflow_name(name: str | None) -> bool:
     value = (name or "").strip()
-    return not value or any(value == prefix or value.startswith(f"{prefix} ") for prefix in _GENERIC_WORKFLOW_NAME_PREFIXES)
+    return not value or any(
+        value == prefix or value.startswith(f"{prefix} ") for prefix in _GENERIC_WORKFLOW_NAME_PREFIXES
+    )
 
 
 def _clean_label(value: object, fallback: str = "") -> str:
@@ -860,10 +1039,7 @@ def _infer_workflow_name_from_graph(workflow: dict) -> str:
     if prompt:
         return _infer_workflow_name(prompt)
 
-    core_nodes = [
-        node for node in workflow.get("nodes", [])
-        if str(node.get("type") or "") not in {"start", "end"}
-    ]
+    core_nodes = [node for node in workflow.get("nodes", []) if str(node.get("type") or "") not in {"start", "end"}]
     labels = [_node_label(node) for node in core_nodes[:2]]
     if labels:
         base = "与".join(labels)
@@ -875,10 +1051,7 @@ def infer_workflow_description(workflow: dict) -> str:
     """Build a stable workflow purpose summary for future tool selection."""
 
     nodes = workflow.get("nodes", []) or []
-    core_nodes = [
-        node for node in nodes
-        if str(node.get("type") or "") not in {"start", "end"}
-    ]
+    core_nodes = [node for node in nodes if str(node.get("type") or "") not in {"start", "end"}]
     if not core_nodes:
         prompt = _clean_label(workflow.get("prompt"), "用户输入")
         return f"接收{prompt}，按工作流配置处理后返回结果。"
@@ -920,8 +1093,26 @@ def create_blank_workflow(prompt: str) -> dict:
         "description": f"根据需求生成：{prompt[:50]}",
         "prompt": prompt,
         "nodes": [
-            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}, "position": {"x": 60, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "trigger"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{start.query}}"}]}, "position": {"x": 540, "y": 160}, "enabled": True, "outputs": {}, "data": {"category": "output"}},
+            {
+                "id": "start",
+                "type": "start",
+                "title": "开始",
+                "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]},
+                "position": {"x": 60, "y": 160},
+                "enabled": True,
+                "outputs": {},
+                "data": {"category": "trigger"},
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "title": "结束",
+                "config": {"outputs": [{"variable": "result", "value": "{{start.query}}"}]},
+                "position": {"x": 540, "y": 160},
+                "enabled": True,
+                "outputs": {},
+                "data": {"category": "output"},
+            },
         ],
         "edges": [{"id": "e_start_end", "source": "start", "target": "end"}],
         "settings": {"manualReviewRequired": True},
@@ -962,9 +1153,24 @@ def create_fallback_workflow(prompt: str) -> dict:
 
     if nodes is None:
         nodes = [
-            {"id": "start", "type": "start", "title": "开始", "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]}},
-            {"id": "llm_plan", "type": "llm", "title": "生成方案", "config": {"systemPrompt": f"请根据以下需求生成方案：{topic}"}},
-            {"id": "end", "type": "end", "title": "结束", "config": {"outputs": [{"variable": "result", "value": "{{llm_plan.output}}"}]}},
+            {
+                "id": "start",
+                "type": "start",
+                "title": "开始",
+                "config": {"variables": [{"id": "query", "type": "paragraph", "label": "用户输入", "required": True}]},
+            },
+            {
+                "id": "llm_plan",
+                "type": "llm",
+                "title": "生成方案",
+                "config": {"systemPrompt": f"请根据以下需求生成方案：{topic}"},
+            },
+            {
+                "id": "end",
+                "type": "end",
+                "title": "结束",
+                "config": {"outputs": [{"variable": "result", "value": "{{llm_plan.output}}"}]},
+            },
         ]
 
     nodes = _calculate_positions(nodes)
@@ -974,11 +1180,13 @@ def create_fallback_workflow(prompt: str) -> dict:
     else:
         edges = []
         for i in range(len(nodes) - 1):
-            edges.append({
-                "id": f"e_{nodes[i]['id']}_{nodes[i+1]['id']}",
-                "source": nodes[i]["id"],
-                "target": nodes[i + 1]["id"],
-            })
+            edges.append(
+                {
+                    "id": f"e_{nodes[i]['id']}_{nodes[i + 1]['id']}",
+                    "source": nodes[i]["id"],
+                    "target": nodes[i + 1]["id"],
+                }
+            )
 
     workflow = {
         "id": wf_id,
@@ -998,6 +1206,7 @@ def create_fallback_workflow(prompt: str) -> dict:
 
 # ── 工作流执行 ────────────────────────────────────────────────
 
+
 async def run_workflow(
     workflow_id: str,
     input_text: str,
@@ -1014,6 +1223,7 @@ async def run_workflow(
     approved_approval_id: str | None = None,
     invocation_source: str = "platform",
     pinned_step_outputs: dict[str, str] | None = None,
+    run_id: str | None = None,
 ) -> dict:
     if not idempotency_key:
         return await _run_workflow_uncached(
@@ -1030,6 +1240,7 @@ async def run_workflow(
             approved_approval_id,
             invocation_source,
             pinned_step_outputs,
+            run_id,
         )
 
     cache_key = _run_idempotency_cache_key(
@@ -1061,6 +1272,7 @@ async def run_workflow(
             approved_approval_id,
             invocation_source,
             pinned_step_outputs,
+            run_id,
         )
         result["idempotencyKey"] = idempotency_key
         result["idempotentReplay"] = False
@@ -1071,6 +1283,61 @@ async def run_workflow(
             future.set_exception(error)
         await _drop_idempotency_entry(cache_key)
         raise
+
+
+async def record_cancelled_workflow_run(
+    *,
+    session: AsyncSession,
+    run_id: str,
+    workflow_id: str,
+    workspace_id: str,
+    input_text: str,
+    actor_user_id: str | None = None,
+    duration_ms: int = 0,
+    reason: str = "client_disconnected",
+) -> dict:
+    """Persist a stream cancellation so it remains visible after refresh.
+
+    Stream cancellation can interrupt execution before the normal final-write
+    path.  This deliberately records a terminal, empty-step run rather than
+    leaving an optimistic client-only run stuck in progress.
+    """
+    repository = WorkflowRunRepository(session)
+    existing = await repository.get(run_id, tenant_id=workspace_id)
+    if existing:
+        return _workflow_run_row_payload(existing)
+
+    workflow = await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
+    active_snapshot = _pop_active_run_snapshot(run_id)
+    cancelled_steps = []
+    for step in active_snapshot.get("steps", []):
+        item = copy.deepcopy(step)
+        if item.get("status") in {"running", "pending"}:
+            item["status"] = "cancelled"
+            item["error"] = item.get("error") or "用户已停止运行"
+        cancelled_steps.append(item)
+    payload = {
+        "id": run_id,
+        "workflowId": workflow_id,
+        "workflowName": (workflow or {}).get("name", ""),
+        "workflowHash": workflow_definition_hash(workflow) if workflow else None,
+        "status": "cancelled",
+        "input": input_text,
+        "output": "",
+        "steps": cancelled_steps,
+        "currentStep": None,
+        "progress": _calculate_run_progress(cancelled_steps),
+        "model": "",
+        "tokens": int(active_snapshot.get("totalTokens") or 0),
+        "durationMs": max(0, int(duration_ms)),
+        "actorUserId": actor_user_id,
+        "invocationSource": "platform",
+        "traceSpans": [],
+        "traceSummary": {"spanCount": 0, "hasErrors": False},
+        "checkpoint": {"cancelReason": reason},
+    }
+    await repository.create_with_steps(payload, tenant_id=workspace_id)
+    return payload
 
 
 async def resume_workflow_run(
@@ -1178,6 +1445,7 @@ async def _run_workflow_uncached(
     approved_approval_id: str | None = None,
     invocation_source: str = "platform",
     pinned_step_outputs: dict[str, str] | None = None,
+    run_id: str | None = None,
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
     await _acquire_workflow_run_slot(workflow_id)
@@ -1196,6 +1464,7 @@ async def _run_workflow_uncached(
             approved_approval_id,
             invocation_source,
             pinned_step_outputs,
+            run_id,
         )
     finally:
         await _release_workflow_run_slot(workflow_id)
@@ -1215,12 +1484,17 @@ async def _run_workflow_with_slot(
     approved_approval_id: str | None = None,
     invocation_source: str = "platform",
     pinned_step_outputs: dict[str, str] | None = None,
+    run_id: str | None = None,
 ) -> dict:
     checkpoint = resume_checkpoint or {}
-    workflow = copy.deepcopy(checkpoint.get("workflow") or workflow_snapshot) if (checkpoint or workflow_snapshot) else (
-        await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
-        if session
-        else get_workflow(workflow_id)
+    workflow = (
+        copy.deepcopy(checkpoint.get("workflow") or workflow_snapshot)
+        if (checkpoint or workflow_snapshot)
+        else (
+            await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
+            if session
+            else get_workflow(workflow_id)
+        )
     )
     if not workflow:
         raise ValueError(f"工作流 {workflow_id} 不存在")
@@ -1233,11 +1507,9 @@ async def _run_workflow_with_slot(
     steps = list(checkpoint.get("steps") or [])
     step_outputs: dict[str, str] = dict(checkpoint.get("stepOutputs") or {})
     if target_node_id and pinned_step_outputs:
-        step_outputs.update({
-            str(node_id): str(output)
-            for node_id, output in pinned_step_outputs.items()
-            if str(node_id).strip()
-        })
+        step_outputs.update(
+            {str(node_id): str(output) for node_id, output in pinned_step_outputs.items() if str(node_id).strip()}
+        )
     variables = dict(checkpoint.get("variables") or build_initial_variables(input_text))
     if input_variables:
         variables.update(input_variables)
@@ -1256,8 +1528,9 @@ async def _run_workflow_with_slot(
     active_edge_ids: set[str] = set(checkpoint.get("activeEdgeIds") or [])
     error_branch_taken: list[str] = list(checkpoint.get("errorBranchTaken") or [])
     start_index = int(checkpoint.get("nextIndex") or 0)
-    run_id = str(checkpoint.get("runId") or f"wfr_{int(time.time() * 1000)}")
+    run_id = str(run_id or checkpoint.get("runId") or f"wfr_{int(time.time() * 1000)}")
     approval_granted = bool(approved_approval_id and checkpoint.get("approvalId") == approved_approval_id)
+    _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
 
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
@@ -1304,17 +1577,20 @@ async def _run_workflow_with_slot(
                 node.get("type"),
                 sorted(active_edge_ids),
             )
-            steps.append({
-                "nodeId": node_id,
-                "title": node["title"],
-                "type": node["type"],
-                "status": "skipped",
-                "output": "未命中当前执行路径，节点已跳过。",
-                "inputs": {},
-                "outputs": {},
-                "error": "",
-                "durationMs": 0,
-            })
+            steps.append(
+                {
+                    "nodeId": node_id,
+                    "title": node["title"],
+                    "type": node["type"],
+                    "status": "skipped",
+                    "output": "未命中当前执行路径，节点已跳过。",
+                    "inputs": {},
+                    "outputs": {},
+                    "error": "",
+                    "durationMs": 0,
+                }
+            )
+            _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
             continue
 
         logger.info(
@@ -1356,12 +1632,10 @@ async def _run_workflow_with_slot(
         )
         approval = await _workflow_action_approval(context, handler)
         approval_matches = bool(
-            approval
-            and approval_granted
-            and approval["approvalKey"] == checkpoint.get("approvalKey")
+            approval and approval_granted and approval["approvalKey"] == checkpoint.get("approvalKey")
         )
         if approval and not approval_matches:
-            return await _pause_workflow_for_approval(
+            paused_result = await _pause_workflow_for_approval(
                 session=session,
                 workflow=workflow,
                 workflow_id=workflow_id,
@@ -1381,9 +1655,29 @@ async def _run_workflow_with_slot(
                 run_id=run_id,
                 approval=approval,
             )
+            _pop_active_run_snapshot(run_id)
+            return paused_result
         context.workflow_approval_granted = approval_matches
         step_started_at = time.time()
         step_started_at_iso = _current_node_time_iso()
+        _store_active_run_snapshot(
+            run_id,
+            steps=steps,
+            total_tokens=total_tokens,
+            current_step={
+                "nodeId": node_id,
+                "title": node["title"],
+                "type": node["type"],
+                "status": "running",
+                "output": "",
+                "inputs": _visible_step_inputs(node_inputs),
+                "outputs": {},
+                "error": "",
+                "tokens": 0,
+                "startedAt": step_started_at_iso,
+                "durationMs": 0,
+            },
+        )
         timeout_seconds = _node_timeout_seconds(node)
         retry_count = _node_retry_count(node)
         retry_delay_ms = _node_retry_delay_ms(node)
@@ -1469,10 +1763,7 @@ async def _run_workflow_with_slot(
             # 失败节点只路由到显式声明的错误分支（sourceHandle == "error"），
             # 成功出边一律不激活；没有 error 出边时该分支自然终止，
             # 运行最终按“未处理失败”判为 failed。
-            has_error_branch = any(
-                edge.get("sourceHandle") == "error"
-                for edge in plan.outgoing_edges.get(node_id, [])
-            )
+            has_error_branch = any(edge.get("sourceHandle") == "error" for edge in plan.outgoing_edges.get(node_id, []))
             _activate_error_edges_only(node_id, plan.outgoing_edges, active_edge_ids)
             if has_error_branch:
                 error_branch_taken.append(node_id)
@@ -1490,29 +1781,36 @@ async def _run_workflow_with_slot(
 
         # 存储结构化输出为 JSON，使 render_template 能解析 node.field 路径
         # 例如 condition 节点引用 knowledge.documents、start.user_input 等
-        extra_fields = {k: v for k, v in step_outputs_structured.items()
-                        if k not in ("output", "selectedHandles") and v not in (None, "", [], {})}
+        extra_fields = {
+            k: v
+            for k, v in step_outputs_structured.items()
+            if k not in ("output", "selectedHandles") and v not in (None, "", [], {})
+        }
         if extra_fields:
             import json as _json
+
             step_outputs[node_id] = _json.dumps(step_outputs_structured, ensure_ascii=False, default=str)
         else:
             step_outputs[node_id] = output
 
-        steps.append({
-            "nodeId": node_id,
-            "title": node["title"],
-            "type": node["type"],
-            "status": result.get("status", "succeeded"),
-            "output": output,
-            "inputs": step_inputs,
-            "outputs": step_outputs_structured,
-            "error": result.get("error") or "",
-            "tokens": step_tokens,
-            "inputTokens": _coerce_int(step_outputs_structured.get("inputTokens")),
-            "outputTokens": _coerce_int(step_outputs_structured.get("outputTokens")),
-            "startedAt": step_started_at_iso,
-            "durationMs": step_duration_ms,
-        })
+        steps.append(
+            {
+                "nodeId": node_id,
+                "title": node["title"],
+                "type": node["type"],
+                "status": result.get("status", "succeeded"),
+                "output": output,
+                "inputs": step_inputs,
+                "outputs": step_outputs_structured,
+                "error": result.get("error") or "",
+                "tokens": step_tokens,
+                "inputTokens": _coerce_int(step_outputs_structured.get("inputTokens")),
+                "outputTokens": _coerce_int(step_outputs_structured.get("outputTokens")),
+                "startedAt": step_started_at_iso,
+                "durationMs": step_duration_ms,
+            }
+        )
+        _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
         if result.get("status") == "failed":
             logger.warning(
                 "Workflow node failed: workflow=%s node=%s title=%s durationMs=%d error=%s inputs=%s outputs=%s",
@@ -1568,6 +1866,7 @@ async def _run_workflow_with_slot(
         "approvalStatus": "approved" if approved_approval_id else None,
         "errorBranchTaken": error_branch_taken,
         "unhandledFailures": unhandled_failures,
+        "artifacts": collect_workflow_run_artifacts(steps),
     }
     if session:
         repository = WorkflowRunRepository(session)
@@ -1576,6 +1875,7 @@ async def _run_workflow_with_slot(
             await repository.update_run(existing, result)
         else:
             await repository.create_with_steps(result, tenant_id=workspace_id)
+    _pop_active_run_snapshot(run_id)
     logger.info(
         "Workflow run finished: id=%s run=%s source=%s status=%s steps=%d durationMs=%d tokens=%d output=%s",
         workflow_id,
@@ -1591,8 +1891,26 @@ async def _run_workflow_with_slot(
 
 
 async def _workflow_action_approval(context: NodeExecutionContext, handler) -> dict | None:
-    """Resolve approval metadata for a workflow tool node without executing it."""
-    if context.node.get("type") != "tool" or context.session is None:
+    """Resolve approval metadata for explicit review and guarded tool nodes."""
+    node_type = context.node.get("type")
+    if node_type == "human_approval":
+        config = handler.resolved_config(context)
+        title = str(config.get("title") or context.node.get("title") or "请确认后继续").strip()
+        message = str(config.get("message") or "请确认是否继续执行后续步骤。").strip()
+        arguments = {
+            "nodeId": str(context.node.get("id") or ""),
+            "message": message,
+        }
+        return {
+            "nodeId": arguments["nodeId"],
+            "tool": "human_approval",
+            "title": title,
+            "description": message,
+            "arguments": arguments,
+            "approvalKey": approval_key("human_approval", arguments),
+        }
+
+    if node_type != "tool" or context.session is None:
         return None
     from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
     from app.core.nodes.handlers._tool import ToolNodeHandler
@@ -1781,7 +2099,9 @@ def _group_edges_by_source(edges: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
-def _node_should_run(node_id: str, node: dict, incoming_edges: dict[str, list[dict]], active_edge_ids: set[str]) -> bool:
+def _node_should_run(
+    node_id: str, node: dict, incoming_edges: dict[str, list[dict]], active_edge_ids: set[str]
+) -> bool:
     if not node.get("enabled", True):
         return False
     incoming = incoming_edges.get(node_id, [])
@@ -1856,7 +2176,9 @@ def _get_upstream_output(node_id: str, step_outputs: dict, edges: list[dict]) ->
     return "\n\n".join(filter(None, [step_outputs.get(sid, "") for sid in upstream_ids]))
 
 
-def _render_template(template: object, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]) -> str:
+def _render_template(
+    template: object, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]
+) -> str:
     if not isinstance(template, str):
         return "" if template is None else str(template)
 
@@ -1928,7 +2250,9 @@ def _build_llm_messages(
     messages: list[dict[str, str]] = []
     system_prompt = config.get("systemPrompt")
     if system_prompt:
-        messages.insert(0, {"role": "system", "content": _render_template(str(system_prompt), user_input, step_outputs, variables)})
+        messages.insert(
+            0, {"role": "system", "content": _render_template(str(system_prompt), user_input, step_outputs, variables)}
+        )
 
     context_text = ""
     context_config = config.get("context") if isinstance(config.get("context"), dict) else {}
@@ -1949,7 +2273,9 @@ def _build_llm_messages(
     return messages
 
 
-def _evaluate_condition(config: dict, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]) -> bool:
+def _evaluate_condition(
+    config: dict, user_input: str, step_outputs: dict[str, str], variables: dict[str, object]
+) -> bool:
     conditions = config.get("conditions")
     if isinstance(conditions, list) and conditions:
         results = []
@@ -1957,7 +2283,11 @@ def _evaluate_condition(config: dict, user_input: str, step_outputs: dict[str, s
             if not isinstance(item, dict):
                 continue
             variable_name = item.get("variable") or item.get("left")
-            left = _render_template("{{" + str(variable_name) + "}}", user_input, step_outputs, variables) if variable_name else ""
+            left = (
+                _render_template("{{" + str(variable_name) + "}}", user_input, step_outputs, variables)
+                if variable_name
+                else ""
+            )
             right = _render_template(item.get("value", ""), user_input, step_outputs, variables)
             operator = str(item.get("operator", "equals"))
             results.append(_compare_values(left, right, operator))
@@ -2059,7 +2389,11 @@ async def _execute_node(
                     continue
                 rendered_outputs[variable_name] = _render_template(value_template, user_input, step_outputs, variables)
         if rendered_outputs:
-            return {"status": "succeeded", "output": json.dumps(rendered_outputs, ensure_ascii=False), "outputs": rendered_outputs}
+            return {
+                "status": "succeeded",
+                "output": json.dumps(rendered_outputs, ensure_ascii=False),
+                "outputs": rendered_outputs,
+            }
         output = upstream or user_input
         return {"status": "succeeded", "output": output, "outputs": {"output": output}}
 
@@ -2115,16 +2449,26 @@ async def _execute_node(
         model_name = runtime_model_config.model if runtime_model_config else "mock"
         if isinstance(raw_model, dict):
             raw_model_id = raw_model.get("id") or raw_model.get("configId") or raw_model.get("modelConfigId")
-            if not (runtime_model_config and raw_model_id and getattr(runtime_model_config, "id", None) == raw_model_id):
+            if not (
+                runtime_model_config and raw_model_id and getattr(runtime_model_config, "id", None) == raw_model_id
+            ):
                 model_name = str(raw_model.get("name") or raw_model.get("model") or model_name)
         elif raw_model and not runtime_model_config:
             model_name = str(raw_model)
         try:
-            temperature = float(config.get("temperature", getattr(runtime_model_config, "temperature", 0.7) if runtime_model_config else 0.7))
+            temperature = float(
+                config.get(
+                    "temperature", getattr(runtime_model_config, "temperature", 0.7) if runtime_model_config else 0.7
+                )
+            )
         except (TypeError, ValueError):
             temperature = getattr(runtime_model_config, "temperature", 0.7) if runtime_model_config else 0.7
         try:
-            max_tokens = int(config.get("maxTokens") or config.get("max_tokens") or (getattr(runtime_model_config, "max_tokens", 4096) if runtime_model_config else 4096))
+            max_tokens = int(
+                config.get("maxTokens")
+                or config.get("max_tokens")
+                or (getattr(runtime_model_config, "max_tokens", 4096) if runtime_model_config else 4096)
+            )
         except (TypeError, ValueError):
             max_tokens = getattr(runtime_model_config, "max_tokens", 4096) if runtime_model_config else 4096
         response_format = _parse_json_like(config.get("responseFormat") or config.get("response_format"))
@@ -2279,6 +2623,9 @@ async def _execute_node(
     # 通信
     if node_type in ("slack", "gmail", "wecom", "discord", "email"):
         recipient = _render_template(config.get("recipient", ""), user_input, step_outputs, variables)
-        return {"status": "succeeded", "output": f"{node['title']}：消息已准备发送到 {recipient or '默认目标'}（模拟）。"}
+        return {
+            "status": "succeeded",
+            "output": f"{node['title']}：消息已准备发送到 {recipient or '默认目标'}（模拟）。",
+        }
 
     return {"status": "succeeded", "output": f"{node['title']}：节点执行完成。"}

@@ -1,6 +1,6 @@
 'use client'
 
-import { Bug, Play } from 'lucide-react'
+import { Bug, Play, Square } from 'lucide-react'
 import { NodePanel } from './node-panel'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowRun } from '@/lib/workflows'
@@ -32,6 +32,7 @@ export function WorkflowRightPanel({
   selectedStep,
   onRunSelectedNode,
   onRunWorkflow,
+  onStopWorkflow,
   onGenerateWorkflow,
   onConfirmWorkflowPreview,
   onCancelWorkflowPreview,
@@ -58,6 +59,7 @@ export function WorkflowRightPanel({
   selectedStep: WorkflowRun['steps'][number] | null
   onRunSelectedNode: (mode: 'run' | 'debug') => void
   onRunWorkflow: () => void
+  onStopWorkflow: () => void
   onGenerateWorkflow: () => void
   onConfirmWorkflowPreview: () => void
   onCancelWorkflowPreview: () => void
@@ -79,10 +81,17 @@ export function WorkflowRightPanel({
           <Play size={15} />
           {isRunningNode ? '执行中' : '执行节点'}
         </button>
-        <button className="runButton" disabled={!workflow || isRunningWorkflow} onClick={onRunWorkflow} type="button">
-          <Play size={15} />
-          {isRunningWorkflow ? '运行中' : '运行流程'}
-        </button>
+        {isRunningWorkflow ? (
+          <button className="runButton" onClick={onStopWorkflow} type="button">
+            <Square size={14} fill="currentColor" />
+            停止运行
+          </button>
+        ) : (
+          <button className="runButton" disabled={!workflow} onClick={onRunWorkflow} type="button">
+            <Play size={15} />
+            运行流程
+          </button>
+        )}
       </div>
       <div className="rightPanelHeader">
         <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>

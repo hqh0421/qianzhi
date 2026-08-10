@@ -86,6 +86,9 @@ export function WorkflowApiGuide({
   const endpoint = typeof window === 'undefined'
     ? `/api/v1/external/workflow-apps/${workflowAppId}/run`
     : `${window.location.origin}/api/v1/external/workflow-apps/${workflowAppId}/run`
+  const webhookEndpoint = typeof window === 'undefined'
+    ? `/api/v1/external/workflow-apps/${workflowAppId}/webhook`
+    : `${window.location.origin}/api/v1/external/workflow-apps/${workflowAppId}/webhook`
   const inputProperties = useMemo(() => schemaProperties(revision?.inputSchema), [revision?.inputSchema])
   const required = useMemo(() => schemaRequired(revision?.inputSchema), [revision?.inputSchema])
   const exampleInputs = useMemo(
@@ -177,6 +180,12 @@ export function WorkflowApiGuide({
         <div><span>POST</span><code>{endpoint}</code></div>
         <button onClick={() => void copy(endpoint, 'endpoint')} type="button">{copied === 'endpoint' ? <Check size={14} /> : <Copy size={14} />}复制地址</button>
       </div>
+
+      <div className="workflowApiEndpoint">
+        <div><span>WEBHOOK</span><code>{webhookEndpoint}</code></div>
+        <button onClick={() => void copy(webhookEndpoint, 'webhook')} type="button">{copied === 'webhook' ? <Check size={14} /> : <Copy size={14} />}复制地址</button>
+      </div>
+      <p className="workflowApiMuted">Webhook 接收 JSON 对象并触发当前发布版本；发布快照必须包含 Webhook 节点，鉴权与输入校验沿用外部 API。</p>
 
       <div className="workflowApiAuthNote"><KeyRound size={15} /><p><strong>鉴权方式</strong>在请求头中传入 <code>Authorization: Bearer YOUR_API_KEY</code>，也兼容 <code>X-API-Key</code>。</p></div>
 

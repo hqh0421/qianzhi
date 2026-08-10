@@ -3,7 +3,14 @@ from starlette.requests import Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
-from app.api.v1.workflow_external import _api_key, _key_reference, _safe_headers, router
+from app.api.v1.workflow_external import (
+    _api_key,
+    _has_webhook_entry,
+    _key_reference,
+    _map_webhook_inputs,
+    _safe_headers,
+    router,
+)
 from app.main import app
 
 
@@ -39,13 +46,51 @@ def test_external_workflow_api_uses_published_tool_id_not_workspace_tool_key() -
     paths = {route.path for route in router.routes}
     assert "/workflow-apps/{workflow_app_id}/run" in paths
     assert "/workflow-tools/{workflow_app_id}/run" in paths
+    assert "/workflow-apps/{workflow_app_id}/webhook" in paths
     assert all("{tool_key}" not in path for path in paths)
 
 
 def test_external_workflow_api_is_mounted_under_public_external_namespace() -> None:
     paths = {route.path for route in app.routes}
     assert "/api/v1/external/workflow-apps/{workflow_app_id}/run" in paths
+    assert "/api/v1/external/workflow-apps/{workflow_app_id}/webhook" in paths
     assert "/api/v1/workflow-apps/{workflow_app_id}/run" in paths
+
+
+def test_webhook_entry_must_exist_in_published_snapshot() -> None:
+    assert _has_webhook_entry({"nodes": [{"id": "hook", "type": "webhook"}]}) is True
+    assert _has_webhook_entry({"nodes": [{"id": "start", "type": "start"}]}) is False
+
+
+def test_webhook_payload_maps_only_published_contract_fields() -> None:
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/hook",
+            "query_string": b"source=crm",
+            "headers": [(b"authorization", b"Bearer secret"), (b"x-trace-id", b"trace-1")],
+        }
+    )
+    schema = {
+        "properties": {
+            "customerId": {"type": "string"},
+            "body": {"type": "object"},
+            "query": {"type": "object"},
+            "headers": {"type": "object"},
+            "method": {"type": "string"},
+        }
+    }
+
+    mapped = _map_webhook_inputs({"customerId": "c-1", "ignored": True}, schema, request)
+
+    assert mapped == {
+        "customerId": "c-1",
+        "body": {"customerId": "c-1", "ignored": True},
+        "query": {"source": "crm"},
+        "headers": {"authorization": "[REDACTED]", "x-trace-id": "trace-1"},
+        "method": "POST",
+    }
 
 
 def test_external_workflow_response_declares_and_preserves_utf8() -> None:

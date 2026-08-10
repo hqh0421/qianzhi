@@ -1,17 +1,13 @@
 'use client'
 
-import { IterationSubgraphEditor } from './iteration-subgraph-editor'
+import { IterationSubgraphEditor, type Body } from './iteration-subgraph-editor'
 
 type IterationConfig = {
   inputSelector?: string
   parallelism?: number
   iterationLimit?: number
   errorStrategy?: 'fail_fast' | 'continue_on_error'
-  body?: {
-    entryNodeId?: string
-    nodes?: Array<{ id: string, type: string, title: string, config?: Record<string, unknown> }>
-    edges?: Array<{ id?: string, source: string, target: string, sourceHandle?: string }>
-  }
+  body?: Body
   outputSelector?: { nodeId?: string, output?: string }
 }
 

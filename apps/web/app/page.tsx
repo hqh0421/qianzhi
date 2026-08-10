@@ -428,7 +428,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   } = useExecutionStore()
 
   // ── SSE 流式执行 ──
-  const { execute: executeStream } = useWorkflowStream()
+  const { execute: executeStream, cancel: cancelWorkflowRun } = useWorkflowStream()
   const { generate: generateStream, cancel: cancelGenerateStream } = useGenerateStream()
   const { send: agentChatSend, cancel: cancelAgentChat } = useAgentChatStream()
 
@@ -845,6 +845,16 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       }
     }
     setWorkflow(workflow || loaded[0])
+  }
+
+  async function handleWorkflowCheckpointRestored(workflowId: string) {
+    const restored = await apiGet<WorkflowDefinition & { error?: string }>(`/workflows/${encodeURIComponent(workflowId)}`)
+    if (!restored.id) throw new Error(restored.error || '检查点已恢复，但无法重新加载工作流')
+    setWorkflows((items) => [restored, ...items.filter((item) => item.id !== workflowId)])
+    setWorkflow(restored)
+    setWorkflowRun(null)
+    setSelectedRunId(null)
+    setWorkflowError('')
   }
 
   async function generateWorkflow(event?: FormEvent<HTMLFormElement>, attachments?: UploadedFile[]) {
@@ -2183,6 +2193,8 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                 if (workflow?.id) void loadWorkflowRuns(workflow.id)
               }}
               onResolveWorkflowApproval={resolveApproval}
+              workflowId={workflow?.id}
+              onWorkflowCheckpointRestored={handleWorkflowCheckpointRestored}
               onJumpToApprovalNode={(nodeId) => {
                 selectNode(nodeId)
                 setRightTab('config')
@@ -2207,6 +2219,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               selectedStep={selectedStep}
               onRunSelectedNode={requestSelectedNodeRun}
               onRunWorkflow={requestWorkflowRun}
+              onStopWorkflow={cancelWorkflowRun}
               onGenerateWorkflow={generateWorkflow}
               onConfirmWorkflowPreview={confirmWorkflowPreview}
               onCancelWorkflowPreview={cancelWorkflowPreview}
