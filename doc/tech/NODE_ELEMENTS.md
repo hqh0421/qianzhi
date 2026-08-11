@@ -110,7 +110,7 @@
 | `api` | `api` | 部分对齐 | 已有真实 HTTP 执行、重试和认证；但配置字段、输出模式和 Sim 仍有差异。 |
 | `router` | `router` | 部分对齐 | 同类能力已接 LLM 路由；但输出结构、分支约束和配置细节未完全对齐。 |
 | `wait` | `wait` | 部分对齐 | 有真实等待执行；当前是进程内 sleep，未对齐 Sim 的持久化暂停/恢复语义。 |
-| `search` | `search` | 部分对齐 | 有真实网络搜索，但当前固定走 Tavily，不是 Sim 的更广义搜索能力抽象。 |
+| `search` | `search` | 部分对齐 | 已支持 SearXNG 搜索、静态正文和按需动态增强；采用平台三层确定性契约，不等同于 Sim 或 Research Agent 的自主检索抽象。 |
 | `translate` | `translate` | 部分对齐 | 已接 LLM 翻译；字段和执行主链可用，但仍偏简化实现。 |
 | `evaluator` | `evaluator` | 部分对齐 | 已接 LLM 评分；输出与配置可用，但还不是 Sim 完整评估器能力。 |
 | `knowledge` | `knowledge` | 部分对齐 | 已接真实知识库检索；但配置、检索模式和 Sim block 细节尚未完全统一。 |
@@ -959,7 +959,7 @@ LLM 看到节点类型列表 → 需要 config 详情时调用 get_block_type_me
 | `calculator` | Sim `evaluator` 简化版 | **已完成** | 数学表达式求值 |
 | `router` | Sim `router` | **已完成** | LLM 智能路由选分支 |
 | `wait` | Sim `wait` | **已完成** | 延迟等待（上限 5 分钟） |
-| `search` | Sim `search` | **已完成** | Tavily API 搜索 |
+| `search` | Sim `search` | **已完成** | SearXNG 搜索 + 静态正文 + 按需动态增强 |
 | `translate` | Sim `translate` | **已完成** | LLM 翻译 |
 | `evaluator` | Sim `evaluator` | **已完成** | LLM 按指标评分 |
 | `loop` / `iteration` | Sim `condition`(loop) / Dify `ITERATION` | **已完成** | 简化版循环 |

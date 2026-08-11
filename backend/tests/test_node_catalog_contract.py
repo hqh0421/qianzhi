@@ -59,6 +59,22 @@ def test_agent_catalog_exposes_the_same_flow_and_runtime_contract():
         "enabled", "scheduleType", "intervalMinutes", "timeOfDay", "weekdays", "timezone", "inputs",
     }
 
+    search = catalog["search"]
+    search_fields = {field["id"]: field for field in search["subBlocks"]}
+    assert search_fields["fetchMode"]["defaultValue"] == "static"
+    assert {option["value"] for option in search_fields["fetchMode"]["options"]} == {
+        "search_only", "static", "enhanced",
+    }
+    assert search_fields["fetchMaxResults"]["condition"] == {
+        "field": "fetchMode", "value": ["static", "enhanced"],
+    }
+    assert search_fields["dynamicMaxResults"]["condition"] == {
+        "field": "fetchMode", "value": "enhanced",
+    }
+    assert {port["id"] for port in search["outputs"]} >= {
+        "output", "results", "fetchedPages", "quality",
+    }
+
 
 def test_catalog_registry_and_api_schema_expose_the_same_node_types():
     registry = create_default_node_registry()

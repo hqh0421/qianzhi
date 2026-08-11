@@ -536,8 +536,8 @@ const blocks: Record<string, BlockConfig> = {
   },
   search: {
     type: 'search',
-    name: '网络搜索',
-    description: '搜索互联网获取实时信息',
+    name: '联网查询',
+    description: '搜索条目，并可按固定流程读取静态或动态网页内容',
     icon: 'search',
     color: '#3B82F6',
     category: 'integration',
@@ -545,9 +545,38 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P1',
     subBlocks: [
       { id: 'query', title: '搜索查询', type: 'textarea', placeholder: '输入搜索关键词', rows: 3, required: true },
+      {
+        id: 'fetchMode', title: '查询模式', type: 'select', value: 'static',
+        options: [
+          { label: '仅搜索条目', value: 'search_only' },
+          { label: '搜索并读取静态正文', value: 'static' },
+          { label: '搜索并增强读取', value: 'enhanced' },
+        ],
+        helper: '静态模式不启动浏览器；增强模式仅在页面明确不完整时升级。',
+      },
+      { id: 'engines', title: '搜索引擎', type: 'input', placeholder: '如 baidu,sogou,bing（留空使用默认）' },
+      { id: 'lang', title: '搜索语言', type: 'select', value: 'zh', options: [{ label: '中文', value: 'zh' }, { label: '英文', value: 'en' }, { label: '自动', value: 'auto' }] },
+      {
+        id: 'recallMode', title: '召回模式', type: 'select', value: 'auto',
+        options: [{ label: '自动', value: 'auto' }, { label: '聚焦', value: 'focused' }, { label: '均衡', value: 'balanced' }, { label: '广泛', value: 'broad' }],
+      },
+      { id: 'maxResults', title: '返回条数', type: 'number', placeholder: '留空自动决定' },
+      { id: 'fetchMaxResults', title: '读取前 N 个结果', type: 'number', value: 3, condition: { field: 'fetchMode', value: ['static', 'enhanced'] } },
+      { id: 'fetchMaxChars', title: '每页正文字符上限', type: 'number', value: 12000, condition: { field: 'fetchMode', value: ['static', 'enhanced'] } },
+      { id: 'dynamicMaxResults', title: '最多增强读取条数', type: 'number', value: 1, helper: '范围 0-3，不使用 AI 浏览器兜底。', condition: { field: 'fetchMode', value: 'enhanced' } },
+      {
+        id: 'timeRange', title: '时间范围', type: 'select', value: '',
+        options: [{ label: '不限', value: '' }, { label: '一天内', value: 'day' }, { label: '一周内', value: 'week' }, { label: '一月内', value: 'month' }, { label: '一年内', value: 'year' }],
+      },
+      { id: 'searxngUrl', title: 'SearXNG 地址', type: 'input', placeholder: '留空使用平台配置' },
     ],
     inputs: [{ id: 'input', title: '输入' }],
-    outputs: [{ id: 'output', title: '输出' }, { id: 'results', title: '搜索结果' }],
+    outputs: [
+      { id: 'output', title: '输出' },
+      { id: 'results', title: '搜索结果' },
+      { id: 'fetchedPages', title: '网页正文' },
+      { id: 'quality', title: '搜索质量' },
+    ],
   },
   translate: {
     type: 'translate',

@@ -22,7 +22,15 @@ from app.core.agent.tools.dynamic_web import (
     _web_site_search,
 )
 from app.core.agent.tools.registry import AgentToolExecutionResult
-from app.core.agent.tools.web_fetch import _analyze_static_content, _clean_html_text, _looks_like_javascript_shell, _score_fetch_quality
+from app.core.agent.tools.web_fetch import (
+    _analyze_static_content,
+    _clean_html_text,
+    _content_quality_metrics,
+    _extract_structured_content,
+    _looks_like_javascript_shell,
+    _score_fetch_quality,
+    _split_markdown_sections,
+)
 from app.core.agent.tools.web_retrieval import (
     BrowserWorkflowStep,
     _browser_workflow_run,
@@ -147,7 +155,7 @@ async def test_web_retrieve_keeps_public_search_on_simple_path(monkeypatch) -> N
 async def test_web_retrieve_upgrades_javascript_shell_once_and_replays_public_api(monkeypatch) -> None:
     async def fake_web_fetch(payload, session):
         return AgentToolExecutionResult(
-            ok=False,
+            ok=True,
             summary="JavaScript shell",
             data={
                 "url": payload["url"],
@@ -720,6 +728,59 @@ def test_long_article_with_scripts_and_incidental_loading_text_is_not_a_dynamic_
     assert signals["requiresBrowser"] is False
     assert quality["level"] == "high"
     assert quality["requiresBrowser"] is False
+
+
+def test_structured_extraction_removes_navigation_and_preserves_article_metadata() -> None:
+    paragraphs = "".join(
+        f"<p>Paragraph {index} explains the implementation, evidence, limitations, "
+        "and validation results in detail.</p>"
+        for index in range(20)
+    )
+    markup = f"""
+    <html><head>
+      <title>Platform extraction test</title>
+      <meta name="author" content="Qianzhi Engineering">
+      <meta property="article:published_time" content="2026-08-11">
+    </head><body>
+      <nav>Home Products Pricing Login Documentation Community</nav>
+      <article><h1>Reliable webpage extraction</h1>{paragraphs}</article>
+      <footer>Copyright Privacy Terms Careers Contact</footer>
+    </body></html>
+    """
+
+    extracted = _extract_structured_content(markup, "https://example.com/article")
+
+    assert extracted["extractionMethod"] == "trafilatura"
+    assert "Paragraph 19" in extracted["text"]
+    assert "Pricing Login" not in extracted["text"]
+    assert extracted["metadata"]["author"] == "Qianzhi Engineering"
+    assert extracted["metadata"]["publishedAt"] == "2026-08-11"
+
+
+def test_quality_downgrades_navigation_heavy_page() -> None:
+    main_text = "Useful article text " * 30
+    fallback_text = main_text + ("Section link Help Login Category " * 120)
+    markup = f"<html><body><nav>{'Section link Help Login Category ' * 120}</nav><main>{main_text}</main></body></html>"
+    metrics = _content_quality_metrics(main_text, fallback_text, markup)
+
+    quality = _score_fetch_quality(
+        main_text,
+        "Portal",
+        extraction_metrics=metrics,
+    )
+
+    assert quality["level"] != "high"
+    assert "weak_main_content" in quality["reasons"] or "navigation_or_link_noise" in quality["reasons"]
+
+
+def test_markdown_sections_preserve_heading_boundaries() -> None:
+    sections = _split_markdown_sections("# Overview\nIntro\n\n## Details\nBody\n\n## Result\nDone")
+
+    assert sections == [
+        {"heading": "Overview", "text": "Intro"},
+        {"heading": "Details", "text": "Body"},
+        {"heading": "Result", "text": "Done"},
+    ]
 
 
 def test_dynamic_discovery_redacts_sensitive_request_metadata() -> None:

@@ -870,7 +870,7 @@ async def _run_web_retrieve(
             deadline=deadline,
         )
         return _wrap_retrieval_result(result=simple_result, route=route, tool_calls=tool_calls)
-    if simple_result.ok or not escalation_reason or str(payload.get("mode") or "auto") == "simple":
+    if not escalation_reason or str(payload.get("mode") or "auto") == "simple":
         route = _route_result(
             selected_route="simple",
             reason_code="simple_quality_sufficient" if simple_result.ok else "simple_path_failed",

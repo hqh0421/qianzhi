@@ -37,6 +37,7 @@ def _field(
     placeholder: str | None = None,
     options: list[str] | None = None,
     helper: str | None = None,
+    condition: dict[str, Any] | None = None,
     required: bool = False,
 ) -> Dict[str, Any]:
     field: Dict[str, Any] = {
@@ -52,6 +53,8 @@ def _field(
         field["options"] = options
     if helper is not None:
         field["helper"] = helper
+    if condition is not None:
+        field["condition"] = condition
     if required:
         field["required"] = True
     return field
@@ -646,15 +649,25 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
     },
     "search": {
         "type": "search",
-        "name": "网络搜索",
-        "description": "通过 SearXNG 聚合多个搜索引擎（百度、搜狗、Bing 等）搜索互联网获取实时信息。",
+        "name": "联网查询",
+        "description": "确定性执行仅搜索、静态正文读取或动态增强读取，并返回逐条关联的结构化结果。",
         "category": "integration",
         "nodeCategory": "tools",
         "priority": "P1",
         "inputs": [_port("input", "输入")],
-        "outputs": [_port("output", "输出"), _port("results", "搜索结果")],
+        "outputs": [
+            _port("output", "输出"),
+            _port("results", "搜索结果"),
+            _port("fetchedPages", "网页正文"),
+            _port("quality", "搜索质量"),
+        ],
         "subBlocks": [
             _field("query", "搜索查询", "textarea", placeholder="输入搜索关键词", required=True),
+            _field("fetchMode", "查询模式", "select", default_value="static", options=[
+                {"value": "search_only", "label": "仅搜索条目"},
+                {"value": "static", "label": "搜索并读取静态正文"},
+                {"value": "enhanced", "label": "搜索并增强读取"},
+            ], helper="静态模式不启动浏览器；增强模式仅对明确不完整的动态页面升级。"),
             _field("engines", "搜索引擎", "input", placeholder="如 baidu,sogou,bing（留空使用默认）"),
             _field("lang", "搜索语言", "select", default_value="zh", options=["zh", "en", "auto"]),
             _field("recallMode", "召回模式", "select", default_value="auto", options=[
@@ -664,9 +677,28 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
                 {"value": "broad", "label": "广泛"},
             ]),
             _field("maxResults", "返回条数", "number", default_value=""),
-            _field("fetchPages", "读取网页正文", "boolean", default_value=True),
-            _field("fetchMaxResults", "读取前 N 个结果", "number", default_value=3),
-            _field("fetchMaxChars", "每页正文字符上限", "number", default_value=12000),
+            _field(
+                "fetchMaxResults",
+                "读取前 N 个结果",
+                "number",
+                default_value=3,
+                condition={"field": "fetchMode", "value": ["static", "enhanced"]},
+            ),
+            _field(
+                "fetchMaxChars",
+                "每页正文字符上限",
+                "number",
+                default_value=12000,
+                condition={"field": "fetchMode", "value": ["static", "enhanced"]},
+            ),
+            _field(
+                "dynamicMaxResults",
+                "最多增强读取条数",
+                "number",
+                default_value=1,
+                helper="仅增强 requiresBrowser 的页面，范围 0-3；不使用 AI 浏览器兜底。",
+                condition={"field": "fetchMode", "value": "enhanced"},
+            ),
             _field("timeRange", "时间范围", "select", default_value="", options=[
                 {"value": "", "label": "不限"},
                 {"value": "day", "label": "一天内"},

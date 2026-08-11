@@ -517,8 +517,8 @@ flowchart TD
 13. `web_search` 已返回轻量质量评分，区分工具执行成功与结果相关性/可信度；时效任务会额外计算 `timeSensitive`、`recentResults`、`staleResults`，并按时间信号 + 可信来源重排候选结果
 14. `web_search` 已支持动态召回计划：不显式传 `max_results` 时，根据查询类型选择 focused/balanced/broad/time-sensitive 返回规模，并从候选池中按相关性、时效、可信域名和域名多样性重排后返回，避免固定条数造成来源不稳定
 15. Agent 回复已支持自动来源引用：runtime 从 `web_search` / `web_fetch` / `knowledge_search` 等工具结果抽取统一 `citations`，写入 response 与 assistant message metadata，前端通过“查看来源”按钮展开引用卡片
-16. 新增轻量 `web_fetch` 工具，用于对 `web_search` 发现的高质量 URL 读取网页正文；默认静态 HTTP 抽取，不走 browser-use
-17. 工作流 `search` 节点后端已接入同一套 `web_search + web_fetch` 工具链，输出 `results` / `fetchedPages` / `quality`，并支持 `recallMode` 与可选 `maxResults`
+16. `web_fetch` 已升级为结构化静态正文读取，返回正文、Markdown、章节、元数据和质量信号；默认不启动浏览器
+17. 工作流 `search` 节点采用 `search_only` / `static` / `enhanced` 三层确定性查询；完整字段、输出、兼容和同步约束见 [联网查询工作流节点技术契约](./WORKFLOW_SEARCH_NODE.md)
 18. `tool_completed` progress 事件已透出搜索质量和预算信息，SSE activity 可展示质量分与剩余调用预算
 
 建议最先完成的事情：
@@ -572,7 +572,7 @@ POST /api/v1/agents/chat/stream
 - 当前检索链路由 `research` 子智能体执行 `web_search -> web_fetch -> dynamic fallback`；
   明确且只读的联网请求可以前置执行，但结果固定回到超级智能体，由其审核来源覆盖、时效、
   冲突和证据缺口后整合输出。
-- 工作流画布中的 `search` 节点也已升级到同一套两层检索结构，避免 Agent 工具与节点执行能力分裂。
+- 工作流画布中的 `search` 节点已升级为三层确定性查询结构；它复用底层联网工具，但不继承 Research Agent 的自主规划与完成判定。
 - “今天/最新/实时/价格/行情/新闻/政策/版本”等时效任务已采用时间优先评分，但时间不是唯一因子，仍会同时比较相关性和来源可信度。
 
 与主流 agent 的差距：

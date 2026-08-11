@@ -262,6 +262,7 @@ class WorkflowNodeSubBlockSchema(BaseSchema):
     placeholder: str | None = None
     options: list[object] = Field(default_factory=list)
     helper: str | None = None
+    condition: dict[str, object] | None = None
     required: bool = False
 
     model_config = ConfigDict(populate_by_name=True)

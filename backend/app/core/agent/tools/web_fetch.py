@@ -11,17 +11,22 @@ import ipaddress
 import re
 import socket
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from pydantic import BaseModel, Field
+from trafilatura import bare_extraction, extract
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+
+MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_REDIRECTS = 5
 
 
 class WebFetchInput(BaseModel):
     url: str = Field(description="要读取的网页 URL，仅支持 http/https")
     max_chars: int = Field(default=12000, alias="maxChars", ge=1000, le=30000, description="返回正文最大字符数")
+    cursor: int = Field(default=0, ge=0, description="长页面续读位置，使用上次返回的 nextCursor")
     timeout_seconds: int = Field(default=12, alias="timeoutSeconds", ge=3, le=30, description="请求超时时间")
 
 
@@ -74,6 +79,99 @@ def _clean_html_text(markup: str) -> tuple[str, str]:
     lines = [_drop_noisy_line(line.strip()) for line in text.splitlines()]
     text = "\n".join(line for line in lines if line)
     return title, text.strip()
+
+
+def _extract_structured_content(markup: str, url: str) -> dict[str, Any]:
+    """Extract the main document while retaining a broad-text fallback."""
+    fallback_title, fallback_text = _clean_html_text(markup)
+    document = None
+    try:
+        document = bare_extraction(
+            markup,
+            url=url,
+            with_metadata=True,
+            include_comments=False,
+            include_tables=True,
+            include_links=True,
+            favor_recall=True,
+        )
+        main_text = str(document.text or "").strip() if document else ""
+        markdown = extract(
+            markup,
+            url=url,
+            output_format="markdown",
+            include_comments=False,
+            include_tables=True,
+            include_links=True,
+            favor_recall=True,
+        ) or ""
+        metadata = {
+            "author": document.author,
+            "publishedAt": document.date,
+            "description": document.description,
+            "siteName": document.sitename,
+            "language": document.language,
+            "canonicalUrl": document.url,
+            "pageType": document.pagetype,
+        } if document else {}
+        metadata = {key: value for key, value in metadata.items() if value not in (None, "", [])}
+    except Exception:
+        main_text = ""
+        markdown = ""
+        metadata = {}
+
+    extraction_method = "trafilatura" if main_text else "fallback_html_text"
+    selected_text = main_text or fallback_text
+    return {
+        "title": str(metadata.get("title") or (document.title if document else "") or fallback_title).strip(),
+        "text": selected_text,
+        "markdown": markdown.strip(),
+        "metadata": metadata,
+        "sections": _split_markdown_sections(markdown),
+        "fallbackText": fallback_text,
+        "extractionMethod": extraction_method,
+    }
+
+
+def _split_markdown_sections(markdown: str, *, max_sections: int = 100) -> list[dict[str, str]]:
+    sections: list[dict[str, str]] = []
+    heading = ""
+    body: list[str] = []
+    for line in markdown.splitlines():
+        match = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
+        if match:
+            if body or heading:
+                sections.append({"heading": heading, "text": "\n".join(body).strip()})
+            heading = match.group(2).strip()
+            body = []
+        else:
+            body.append(line)
+        if len(sections) >= max_sections:
+            break
+    if (body or heading) and len(sections) < max_sections:
+        sections.append({"heading": heading, "text": "\n".join(body).strip()})
+    return [section for section in sections if section["heading"] or section["text"]]
+
+
+def _content_quality_metrics(main_text: str, fallback_text: str, markup: str) -> dict[str, float]:
+    fallback_chars = max(1, len(fallback_text))
+    main_ratio = min(1.0, len(main_text) / fallback_chars)
+    anchor_markup = " ".join(re.findall(r"(?is)<a\b[^>]*>(.*?)</a>", markup))
+    _, anchor_text = _clean_html_text(anchor_markup)
+    link_ratio = min(1.0, len(anchor_text) / fallback_chars)
+    noisy_markup = " ".join(
+        re.findall(r"(?is)<(?:nav|footer|header|aside)\b[^>]*>(.*?)</(?:nav|footer|header|aside)>", markup)
+    )
+    _, noisy_text = _clean_html_text(noisy_markup)
+    navigation_ratio = min(1.0, len(noisy_text) / fallback_chars)
+    lines = [re.sub(r"\s+", " ", line).strip() for line in main_text.splitlines() if line.strip()]
+    duplicate_ratio = 0.0 if not lines else 1.0 - (len(set(lines)) / len(lines))
+    return {
+        "mainContentRatio": round(main_ratio, 4),
+        "linkTextRatio": round(link_ratio, 4),
+        "navigationRatio": round(navigation_ratio, 4),
+        "duplicateLineRatio": round(duplicate_ratio, 4),
+    }
 
 
 def _drop_noisy_line(line: str) -> str:
@@ -162,14 +260,22 @@ def _score_fetch_quality(
     *,
     javascript_shell: bool = False,
     content_signals: dict[str, Any] | None = None,
+    extraction_metrics: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     cjk_count = len(re.findall(r"[\u4e00-\u9fff]", text))
     ascii_word_count = len(re.findall(r"[A-Za-z]{3,}", text))
     text_chars = len(text)
     long_token_count = len(re.findall(r"\S{300,}", text))
+    metrics = extraction_metrics or {}
+    main_content_ratio = metrics.get("mainContentRatio", 1.0)
+    link_text_ratio = metrics.get("linkTextRatio", 0.0)
+    navigation_ratio = metrics.get("navigationRatio", 0.0)
+    duplicate_ratio = metrics.get("duplicateLineRatio", 0.0)
+    noisy_page = link_text_ratio > 0.45 or navigation_ratio > 0.35 or duplicate_ratio > 0.45
+    weak_main_content = text_chars >= 300 and main_content_ratio < 0.25
     if javascript_shell:
         level = "low"
-    elif text_chars >= 1000 and long_token_count == 0:
+    elif text_chars >= 1000 and long_token_count == 0 and not noisy_page and not weak_main_content:
         level = "high"
     elif text_chars >= 300 and long_token_count <= 1:
         level = "medium"
@@ -190,6 +296,10 @@ def _score_fetch_quality(
             reasons.append("loading_placeholders")
         if content_signals and content_signals.get("emptyLabeledValueCount", 0):
             reasons.append("empty_labeled_values")
+    if noisy_page:
+        reasons.append("navigation_or_link_noise")
+    if weak_main_content:
+        reasons.append("weak_main_content")
     return {
         "level": level,
         "textChars": text_chars,
@@ -204,6 +314,7 @@ def _score_fetch_quality(
             else ("low" if javascript_shell else "unknown")
         ),
         "signals": content_signals or {},
+        "metrics": metrics,
     }
 
 
@@ -248,6 +359,7 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
     del session
     url = str(payload.get("url") or "").strip()
     max_chars = int(payload.get("max_chars") or payload.get("maxChars") or 12000)
+    cursor = max(0, int(payload.get("cursor") or 0))
     timeout_seconds = int(payload.get("timeout_seconds") or payload.get("timeoutSeconds") or 12)
 
     parsed = urlparse(url)
@@ -263,15 +375,69 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
     try:
         async with httpx.AsyncClient(
             timeout=timeout_seconds,
-            follow_redirects=True,
-            max_redirects=5,
+            follow_redirects=False,
             transport=httpx.AsyncHTTPTransport(proxy=None),
             headers={
                 "User-Agent": "QianzhiAgent/1.0 (+web_fetch)",
                 "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
             },
         ) as client:
-            response = await client.get(url)
+            current_url = url
+            response: httpx.Response | None = None
+            raw_content = b""
+            for redirect_count in range(MAX_REDIRECTS + 1):
+                current_parsed = urlparse(current_url)
+                if (
+                    current_parsed.scheme not in {"http", "https"}
+                    or not current_parsed.netloc
+                    or _is_private_host(current_parsed.hostname or "")
+                ):
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary="web_fetch 拒绝不安全的重定向目标",
+                        data={"url": url, "finalUrl": current_url},
+                        errors=["Redirect target is not a public HTTP/HTTPS address"],
+                    )
+                async with client.stream("GET", current_url) as streamed_response:
+                    response = streamed_response
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            break
+                        if redirect_count >= MAX_REDIRECTS:
+                            return AgentToolExecutionResult(
+                                ok=False,
+                                summary="web_fetch 请求失败：重定向次数过多",
+                                data={"url": url, "finalUrl": current_url},
+                            )
+                        current_url = urljoin(str(response.url), location)
+                        continue
+                    declared_length = response.headers.get("content-length")
+                    if declared_length and declared_length.isdigit() and int(declared_length) > MAX_RESPONSE_BYTES:
+                        return AgentToolExecutionResult(
+                            ok=False,
+                            summary="web_fetch 拒绝超大响应",
+                            data={"url": url, "finalUrl": str(response.url), "maxResponseBytes": MAX_RESPONSE_BYTES},
+                        )
+                    chunks: list[bytes] = []
+                    downloaded = 0
+                    async for chunk in response.aiter_bytes():
+                        downloaded += len(chunk)
+                        if downloaded > MAX_RESPONSE_BYTES:
+                            return AgentToolExecutionResult(
+                                ok=False,
+                                summary="web_fetch 响应超过大小限制",
+                                data={
+                                    "url": url,
+                                    "finalUrl": str(response.url),
+                                    "maxResponseBytes": MAX_RESPONSE_BYTES,
+                                },
+                            )
+                        chunks.append(chunk)
+                    raw_content = b"".join(chunks)
+                    break
+            if response is None:
+                raise RuntimeError("No HTTP response received")
         content_type = response.headers.get("content-type", "")
         final_url = str(response.url)
         if response.status_code >= 400:
@@ -291,15 +457,40 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 data={"url": url, "finalUrl": final_url, "contentType": content_type},
             )
 
-        raw_text, encoding = _decode_response_text(response)
-        title, text = _clean_html_text(raw_text)
-        content_signals = _analyze_static_content(raw_text, text)
+        decoded_headers = {
+            key: value
+            for key, value in response.headers.items()
+            if key.lower() not in {"content-encoding", "content-length"}
+        }
+        buffered_response = httpx.Response(
+            status_code=response.status_code,
+            headers=decoded_headers,
+            content=raw_content,
+            request=httpx.Request("GET", final_url),
+        )
+        raw_text, encoding = _decode_response_text(buffered_response)
+        extracted = _extract_structured_content(raw_text, final_url)
+        title = extracted["title"]
+        main_text = extracted["text"]
+        fallback_text = extracted["fallbackText"]
+        content_signals = _analyze_static_content(raw_text, fallback_text)
         javascript_shell = bool(content_signals["requiresBrowser"])
+        extraction_metrics = _content_quality_metrics(main_text, fallback_text, raw_text)
+        preserve_broad_text = (
+            javascript_shell
+            or extraction_metrics["mainContentRatio"] < 0.25
+            or extraction_metrics["linkTextRatio"] > 0.45
+        )
+        text = fallback_text if preserve_broad_text else main_text
+        if preserve_broad_text:
+            fallback_title, _ = _clean_html_text(raw_text)
+            title = fallback_title or title
         quality = _score_fetch_quality(
             text,
             title,
             javascript_shell=javascript_shell,
             content_signals=content_signals,
+            extraction_metrics=extraction_metrics,
         )
         if javascript_shell:
             return AgentToolExecutionResult(
@@ -317,14 +508,22 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                     "encoding": encoding,
                     "quality": quality,
                     "text": text,
+                    "mainText": main_text,
+                    "fallbackText": fallback_text,
+                    "markdown": extracted["markdown"],
+                    "metadata": extracted["metadata"],
+                    "sections": extracted["sections"],
+                    "extractionMethod": extracted["extractionMethod"],
                     "textChars": len(text),
                     "rawTextChars": len(text),
                     "requiresBrowser": True,
                 },
                 errors=None,
             )
-        truncated = len(text) > max_chars
-        clipped = text[:max_chars]
+        clipped = text[cursor:cursor + max_chars]
+        truncated = cursor + len(clipped) < len(text)
+        markdown = extracted["markdown"]
+        clipped_markdown = markdown[cursor:cursor + max_chars]
         summary_title = f"《{title[:60]}》" if title else final_url
         quality_note = f"，正文质量 {quality['level']}"
         return AgentToolExecutionResult(
@@ -341,9 +540,19 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 "encoding": encoding,
                 "quality": quality,
                 "text": clipped,
+                "mainText": main_text[cursor:cursor + max_chars],
+                "fallbackText": fallback_text[cursor:cursor + max_chars],
+                "markdown": clipped_markdown,
+                "metadata": extracted["metadata"],
+                "sections": extracted["sections"],
+                "extractionMethod": extracted["extractionMethod"],
                 "textChars": len(clipped),
                 "rawTextChars": len(text),
                 "truncated": truncated,
+                "totalChars": len(text),
+                "returnedChars": len(clipped),
+                "cursor": cursor,
+                "nextCursor": cursor + len(clipped) if truncated else None,
             },
             errors=None,
         )

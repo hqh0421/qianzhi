@@ -479,7 +479,7 @@
 - **真实站点验证（2026-07-30）**：浙江政府采购网 A 路径以 `web_site_search` 返回 3 条结果、总数 2,580,613，未启动浏览器；强制 B 路径经 `browser_network_discover -> web_api_fetch` 成功复现公开 JSON；确定性 RPA 的 `wait_for + extract` 完成 2 个步骤并提取 2,000 字符。
 - **验证结果**：双路径与 RPA 定向测试 34 项通过；后端全量测试 `152 passed, 1 skipped`。剩余工作是产物 TTL/鉴权治理、试点站点批量指标和 P50/P95 成本聚合。
 - **公开 JSON 接口复现**：新增 `web_api_fetch`，用于复现动态页面发现的公开 GET/POST JSON 接口，并限制请求头、凭据字段、SSRF、重定向、超时与响应大小。
-- **Search 节点增强**：工作流 `search` 节点后端已复用 `web_search + web_fetch` 工具链；节点输出保留 `results`，新增 `fetchedPages` 与 `quality`，并支持 `fetchPages`、`fetchMaxResults`、`fetchMaxChars` 控制正文读取。
+- **Search 节点三层查询**：工作流 `search` 节点支持 `search_only`、`static`、`enhanced`；默认静态正文读取，增强模式只升级明确不完整的动态页面且禁用 AI fallback。前端、后端和 AI 助手声明已同步；完整契约见 [`WORKFLOW_SEARCH_NODE.md`](../tech/WORKFLOW_SEARCH_NODE.md)。旧 `fetchPages` 仅保留运行时兼容。
 - **工具 trace 增强**：`AgentRuntime` 在 `tool_completed` progress 事件里透出 `trace.quality` 与 `trace.budget`；主页面 SSE 会把质量分和剩余工具预算写入 activity detail。
 - **搜索/读取预算可观测**：`web_search` 的检索轮数由 Agent 按证据需要自主决定，平台仅保留单轮 15 次安全硬上限；`web_fetch` 单轮预算仍为 3 次成功调用。前端/日志可看到 `maxCalls`、`successfulCalls`、`remainingCalls`、`cacheHit`、`limitReached`。
 

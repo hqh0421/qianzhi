@@ -292,6 +292,7 @@ NODE_CATALOG = """
 
 【集成/工具】
 - api: HTTP 请求。一个输入，两个输出(response/status)。config: {method, url, headers, body}。
+- search: 确定性联网查询。config: {query, fetchMode: "search_only"|"static"|"enhanced", maxResults, fetchMaxResults, fetchMaxChars, dynamicMaxResults, timeRange}。默认 static；enhanced 仅对动态不完整页面升级，且不使用 AI 浏览器兜底。
 - webhook: HTTP 触发入口（类似 start 但接受 HTTP 请求）。无输入，一个输出。
 - tool: 调用注册的工具（搜索/数据库等）。一个输入，一个输出。
 
@@ -1015,7 +1016,7 @@ _NODE_TYPE_LABELS = {
     "api": "调用接口",
     "webhook": "接收 Webhook",
     "tool": "调用工具",
-    "search": "联网搜索",
+    "search": "联网查询",
     "knowledge": "检索知识库",
     "file": "处理文件",
     "file-parser": "解析文件",

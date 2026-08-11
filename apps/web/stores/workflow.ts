@@ -31,6 +31,7 @@ export interface WorkflowStore {
   removeBlock: (id: string) => void
   selectNode: (id: string | null) => void
   updateNodeData: (id: string, data: Record<string, unknown> | ((prev: Record<string, unknown>) => Record<string, unknown>)) => void
+  applyRunPath: (runPath: Map<string, string>) => void
   setWorkflowName: (name: string) => void
   reset: () => void
   loadFromSnapshot: (nodes: Node[], edges: Edge[]) => void
@@ -397,6 +398,30 @@ export const useWorkflowStore = create<WorkflowStore>()(
             }
             return { ...n, data: { ...n.data, ...data } }
           }),
+        })
+      },
+
+      // Execution status is transient presentation state. Updating it must never
+      // rebuild the canvas from the last persisted workflow snapshot.
+      applyRunPath: (runPath) => {
+        set((state) => {
+          let changed = false
+          const nodes = state.nodes.map((node) => {
+            const status = runPath.get(node.id)
+            const stepStatus = status === 'running'
+              ? 'running'
+              : status === 'success'
+                ? 'succeeded'
+                : status === 'error'
+                  ? 'failed'
+                  : status === 'skipped'
+                    ? 'skipped'
+                    : null
+            if ((node.data as { stepStatus?: string | null }).stepStatus === stepStatus) return node
+            changed = true
+            return { ...node, data: { ...node.data, stepStatus } }
+          })
+          return changed ? { nodes } : state
         })
       },
 

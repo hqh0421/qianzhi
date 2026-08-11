@@ -1,6 +1,6 @@
 'use client'
 
-import { Bug, Play, Square } from 'lucide-react'
+import { Play, Square } from 'lucide-react'
 import { NodePanel } from './node-panel'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowRun } from '@/lib/workflows'
@@ -72,15 +72,11 @@ export function WorkflowRightPanel({
 }) {
   return (
     <aside className="copilotPane">
-      <div className="copilotTopActions">
-        <button className="nodeRunTopAction" disabled={!selectedNodeId || isRunningNode} onClick={() => onRunSelectedNode('debug')} type="button">
-          <Bug size={15} />
-          {isRunningNode ? '调试中' : '调试节点'}
-        </button>
-        <button className="nodeRunTopAction" disabled={!selectedNodeId || isRunningNode} onClick={() => onRunSelectedNode('run')} type="button">
-          <Play size={15} />
-          {isRunningNode ? '执行中' : '执行节点'}
-        </button>
+      <div className="rightPanelHeader">
+        <div className="rightPanelTabs">
+          <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>
+          <button className={rightTab === 'config' ? 'active' : ''} onClick={() => setRightTab('config')} type="button">配置</button>
+        </div>
         {isRunningWorkflow ? (
           <button className="runButton" onClick={onStopWorkflow} type="button">
             <Square size={14} fill="currentColor" />
@@ -92,10 +88,6 @@ export function WorkflowRightPanel({
             运行流程
           </button>
         )}
-      </div>
-      <div className="rightPanelHeader">
-        <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>
-        <button className={rightTab === 'config' ? 'active' : ''} onClick={() => setRightTab('config')} type="button">配置</button>
       </div>
       <div className="rightPanelBody">
         {rightTab === 'copilot' ? (

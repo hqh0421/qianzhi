@@ -306,18 +306,10 @@ function normalizeBlockType(type: string) {
   return type === 'input' ? 'start' : type
 }
 
-function toCanvasSnapshot(workflow: WorkflowDefinition, lastRunPath?: Map<string, string>) {
+function toCanvasSnapshot(workflow: WorkflowDefinition) {
   const nodes: Node[] = workflow.nodes.map((node) => {
     const blockType = normalizeBlockType(node.type)
     const block = getBlock(blockType)
-    const lastStatus = lastRunPath?.get(node.id)
-    let stepStatus: 'succeeded' | 'failed' | 'skipped' | 'running' | null = null
-    if (lastRunPath) {
-      if (lastStatus === 'running') stepStatus = 'running'
-      else if (lastStatus === 'success') stepStatus = 'succeeded'
-      else if (lastStatus === 'error') stepStatus = 'failed'
-      else if (lastStatus === 'skipped') stepStatus = 'skipped'
-    }
     return {
       id: node.id,
       type: 'workflow-block',
@@ -329,7 +321,7 @@ function toCanvasSnapshot(workflow: WorkflowDefinition, lastRunPath?: Map<string
         icon: block?.icon ?? 'brain',
         subBlockValues: node.config,
         enabled: true,
-        stepStatus,
+        stepStatus: null,
       },
     }
   })
@@ -380,6 +372,8 @@ export default function HomePage() {
     })
   }, [])
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
+  const [rightPanelWidth, setRightPanelWidth] = useState(420)
+  const [terminalHeight, setTerminalHeight] = useState(258)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
@@ -400,6 +394,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
   const setCanvasEdges = useWorkflowStore((state) => state.setEdges)
   const loadFromSnapshot = useWorkflowStore((state) => state.loadFromSnapshot)
+  const applyRunPath = useWorkflowStore((state) => state.applyRunPath)
   const setWorkflowName = useWorkflowStore((state) => state.setWorkflowName)
   const autoSave = useAutoSave()
   const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
@@ -548,6 +543,53 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         // The static registry remains a safe offline fallback during startup.
       })
   }, [])
+
+  const resizeRightPanel = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = rightPanelWidth
+    const studio = event.currentTarget.closest<HTMLElement>('.workflowStudio')
+    let nextWidth = startWidth
+    const onMove = (moveEvent: PointerEvent) => {
+      nextWidth = Math.max(340, Math.min(720, startWidth - (moveEvent.clientX - startX)))
+      studio?.style.setProperty('--right-panel-width', `${nextWidth}px`)
+    }
+    const onUp = () => {
+      setRightPanelWidth(nextWidth)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }, [rightPanelWidth])
+
+  const resizeTerminal = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const startY = event.clientY
+    const startHeight = terminalHeight
+    const canvasPane = event.currentTarget.closest<HTMLElement>('.canvasPane')
+    let nextHeight = startHeight
+    const onMove = (moveEvent: PointerEvent) => {
+      const maxHeight = Math.max(280, Math.min(560, window.innerHeight * .68))
+      nextHeight = Math.max(180, Math.min(maxHeight, startHeight - (moveEvent.clientY - startY)))
+      canvasPane?.style.setProperty('--terminal-height', `${nextHeight}px`)
+    }
+    const onUp = () => {
+      setTerminalHeight(nextHeight)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    document.body.style.cursor = 'row-resize'
+    document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }, [terminalHeight])
 
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
@@ -705,7 +747,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       return
     }
 
-    const { nodes, edges } = toCanvasSnapshot(workflow, lastRunPath)
+    const { nodes, edges } = toCanvasSnapshot(workflow)
 
     // 比较新旧节点，仅在内容真正变化时才调用 loadFromSnapshot（避免 auto-save 触发清空 undo 栈）
     const currentNodes = useWorkflowStore.getState().nodes
@@ -746,7 +788,13 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     if (nodesChanged || edgesChanged) {
       loadFromSnapshot(nodes, edges)
     }
-  }, [loadFromSnapshot, setWorkflowName, workflow, lastRunPath])
+  }, [loadFromSnapshot, setWorkflowName, workflow])
+
+  useEffect(() => {
+    // Run coloring is transient. Apply it to the current canvas in place so an
+    // unsaved node cannot be replaced by the last persisted workflow snapshot.
+    applyRunPath(lastRunPath)
+  }, [applyRunPath, lastRunPath, workflow?.id])
 
   useEffect(() => {
     // A preview is based on the persisted workflow snapshot at generation start.
@@ -2166,8 +2214,8 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
       {/* ── 内容区 ── */}
       {activeModule === 'workflow' && (
-        <div className="workflowStudio">
-          <div className="canvasPane">
+        <div className="workflowStudio" style={{ '--right-panel-width': `${rightPanelWidth}px` } as React.CSSProperties}>
+          <div className="canvasPane" style={{ '--terminal-height': `${terminalHeight}px` } as React.CSSProperties}>
             <div className="workflowMainGrid blockLibraryCollapsed">
               <section className="reactFlowCanvasPane">
                 <CanvasToolbar
@@ -2184,6 +2232,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                 <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
               </section>
             </div>
+            <div aria-label="调整运行日志高度" className="terminalResizeHandle" onPointerDown={resizeTerminal} role="separator" />
             <TerminalPanel
               workflowRun={workflowRun}
               workflowError={workflowError}
@@ -2203,6 +2252,8 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
             />
           </div>
           {!isFullscreen && (
+            <>
+            <div aria-label="调整右侧面板宽度" className="rightPanelResizeHandle" onPointerDown={resizeRightPanel} role="separator" />
             <WorkflowRightPanel
               rightTab={rightTab}
               setRightTab={setRightTab}
@@ -2231,6 +2282,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               onResolveWorkflowApproval={resolveApproval}
               workflows={workflows}
             />
+            </>
           )}
         </div>
       )}

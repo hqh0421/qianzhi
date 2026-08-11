@@ -4,6 +4,9 @@ Revision ID: 20260810_0044
 Revises: 20260810_0043
 """
 
+import importlib.util
+from pathlib import Path
+
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
@@ -14,12 +17,43 @@ branch_labels = None
 depends_on = None
 
 
+def _reconcile_graph_rag_p0_tables() -> None:
+    """Repair databases stamped past 0032 without its Graph RAG tables."""
+    inspector = sa.inspect(op.get_bind())
+    existing_tables = set(inspector.get_table_names())
+    p0_tables = {
+        "graph_entities",
+        "graph_relations",
+        "graph_facts",
+        "graph_build_runs",
+    }
+    existing_p0_tables = p0_tables & existing_tables
+    if existing_p0_tables == p0_tables:
+        return
+    if existing_p0_tables:
+        missing = ", ".join(sorted(p0_tables - existing_p0_tables))
+        raise RuntimeError(
+            "Partial Graph RAG P0 schema detected; refusing an unsafe automatic repair. "
+            f"Missing tables: {missing}"
+        )
+
+    migration_path = Path(__file__).with_name("20260803_0032_add_graph_rag_p0.py")
+    spec = importlib.util.spec_from_file_location("graph_rag_p0_repair", migration_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load Graph RAG P0 migration: {migration_path}")
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    migration.upgrade()
+
+
 def upgrade() -> None:
     # A local pre-revision build may already have applied this schema under the
     # colliding 20260810_0042 revision. Its tables, constraints and backfill are
     # complete, so retain them while Alembic advances through the unified chain.
     if "graph_document_versions" in sa.inspect(op.get_bind()).get_table_names():
         return
+
+    _reconcile_graph_rag_p0_tables()
 
     op.create_table(
         "graph_document_versions",

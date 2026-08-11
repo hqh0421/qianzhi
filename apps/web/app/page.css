@@ -909,7 +909,7 @@ gap: 4px;
 
 .workflowStudio {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-columns: minmax(0, 1fr) 6px var(--right-panel-width, 420px);
   height: 100vh;
   min-width: 0;
   overflow: hidden;
@@ -917,15 +917,41 @@ gap: 4px;
 
 .canvasPane {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 258px;
+  grid-template-rows: minmax(0, 1fr) 6px var(--terminal-height, 258px);
   min-width: 0;
   overflow: hidden;
   transition: grid-template-rows 0.18s ease;
 }
 
 .canvasPane:has(.terminalPanel.collapsed) {
-  grid-template-rows: minmax(0, 1fr) 45px;
+  grid-template-rows: minmax(0, 1fr) 0 45px;
 }
+
+.terminalResizeHandle,
+.rightPanelResizeHandle {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  z-index: 20;
+}
+
+.terminalResizeHandle { cursor: row-resize; }
+.rightPanelResizeHandle { cursor: col-resize; }
+.canvasPane:has(.terminalPanel.collapsed) .terminalResizeHandle { display: none; }
+
+.terminalResizeHandle::after,
+.rightPanelResizeHandle::after {
+  background: transparent;
+  content: '';
+  inset: 1px;
+  position: absolute;
+  transition: background .15s ease;
+}
+
+.terminalResizeHandle:hover::after,
+.rightPanelResizeHandle:hover::after { background: #aebeff; }
+.terminalResizeHandle::after { height: 2px; left: 0; right: 0; top: 2px; }
+.rightPanelResizeHandle::after { bottom: 0; left: 2px; top: 0; width: 2px; }
 
 .workflowMainGrid {
   display: grid;
@@ -1816,6 +1842,8 @@ gap: 4px;
   background: #fff;
   border-right: 1px solid #dfe5ee;
   border-top: 1px solid #dfe5ee;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   overflow: hidden;
 }
@@ -1838,6 +1866,7 @@ gap: 4px;
   border-bottom: 1px solid #dfe5ee;
   display: flex;
   height: 44px;
+  flex: 0 0 44px;
   justify-content: space-between;
   padding: 0 16px 0 20px;
   position: relative;
@@ -1957,7 +1986,9 @@ gap: 4px;
 }
 
 .terminalBody {
-  height: 213px;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -2307,70 +2338,130 @@ mark.searchHighlightCurrent {
 }
 
 .runDetailPreview {
+  background: #fff;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
-  padding: 12px 18px;
+  padding: 0;
 }
 
-.runDetailPreview header {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 8px;
+.runDetailHeader {
+  align-items: center;
+  border-bottom: 1px solid #edf0f4;
+  display: flex;
+  justify-content: space-between;
+  min-height: 42px;
+  padding: 0 14px;
 }
 
-.runDetailPreview header span {
-  color: #94a3b8;
-  font-size: 12px;
-}
-
-.runDetailPreview header strong {
-  color: #111827;
-  font-size: 13px;
-}
-
-.stepDetailTabs {
+.runDetailTitle,
+.runDetailTools {
   align-items: center;
   display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: 8px;
+  min-width: 0;
 }
 
-.stepDetailTabs button {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  color: #475569;
+.runDetailTitle strong {
+  color: #111827;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runDetailStatus {
+  background: #f1f5f9;
+  border-radius: 999px;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 20px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.runDetailStatus.status-succeeded { background: #ecfdf3; color: #15803d; }
+.runDetailStatus.status-failed { background: #fef2f2; color: #dc2626; }
+.runDetailStatus.status-running,
+.runDetailStatus.status-pending { background: #eef4ff; color: #4f46e5; }
+
+.runDetailType {
+  color: #98a2b3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.runDetailTools button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: #667085;
   cursor: pointer;
-  font-size: 12px;
-  height: 28px;
+  display: inline-flex;
+  height: 26px;
+  justify-content: center;
+  padding: 0;
+  width: 26px;
+}
+
+.runDetailTools button:hover { background: #f2f4f7; color: #344054; }
+.runDetailTools button:disabled { cursor: default; opacity: .4; }
+
+.stepDetailTabs {
+  align-items: stretch;
+  border-bottom: 1px solid #edf0f4;
+  display: flex;
+  gap: 2px;
+  min-height: 34px;
   padding: 0 10px;
 }
 
-.stepDetailTabs button.active {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #fff;
+.stepDetailTabs button {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #7b8798;
+  cursor: pointer;
+  display: flex;
+  gap: 5px;
+  font-size: 12px;
+  margin-bottom: -1px;
+  padding: 0 9px;
+  position: relative;
 }
+
+.stepDetailTabs button.active {
+  border-bottom-color: #6172f3;
+  color: #3448c5;
+  font-weight: 600;
+}
+
+.stepDetailTabs button:hover:not(:disabled) { color: #344054; }
+.stepDetailTabs button:disabled { cursor: default; opacity: .38; }
+.stepDetailTabs button i { background: #ef4444; border-radius: 50%; height: 5px; position: absolute; right: 2px; top: 7px; width: 5px; }
 
 .resultViewer {
   min-height: 0;
   overflow: auto;
-  padding-right: 4px;
+  padding: 10px 14px 14px;
 }
 
 .resultFields {
   display: grid;
-  gap: 8px;
+  gap: 0;
 }
 
 .resultField {
-  background: #f8fafc;
-  border: 1px solid #edf1f6;
-  border-radius: 8px;
+  border-bottom: 1px solid #eef1f5;
   display: grid;
-  gap: 6px;
-  padding: 9px 11px;
+  gap: 5px;
+  padding: 8px 4px 9px;
 }
+
+.resultField:last-child { border-bottom: 0; }
+.resultField:hover { background: #fafbfc; }
 
 .resultFieldMeta {
   align-items: center;
@@ -2467,36 +2558,52 @@ mark.searchHighlightCurrent {
   background: #fff;
   border-left: 1px solid #dfe5ee;
   display: grid;
-  grid-template-rows: 56px 48px minmax(0, 1fr);
+  grid-template-rows: 48px minmax(0, 1fr);
   height: 100vh;
   min-width: 0;
   overflow: hidden;
 }
 
 .rightPanelHeader {
-  align-items: flex-end;
+  align-items: center;
   border-bottom: 1px solid #dfe5ee;
   display: flex;
-  gap: 4px;
-  padding: 8px 12px 0;
-}
-
-.rightPanelHeader button {
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px 7px 0 0;
-  color: #475569;
-  font-size: 14px;
-  height: 36px;
+  gap: 10px;
+  justify-content: space-between;
   padding: 0 12px;
 }
 
-.rightPanelHeader button.active {
-  background: #fff;
-  border-color: #dfe5ee;
-  border-bottom-color: #fff;
-  color: #0f3f9c;
+.rightPanelTabs {
+  align-items: stretch;
+  align-self: stretch;
+  display: flex;
+  gap: 2px;
+}
+
+.rightPanelTabs button {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #475569;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0 10px;
+}
+
+.rightPanelTabs button.active {
+  border-bottom-color: #6172f3;
+  color: #3448c5;
   font-weight: 700;
+}
+
+.rightPanelHeader .runButton {
+  border: 1px solid #16a34a;
+  border-radius: 7px;
+  font-size: 12px;
+  min-height: 32px;
+  min-width: 116px;
+  padding: 0 13px;
+  width: auto;
 }
 
 .rightPanelBody {
@@ -4153,7 +4260,17 @@ textarea {
   align-items: center;
   display: grid;
   gap: 10px;
-  grid-template-columns: auto 22px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.nodeNextStepPlaceholder {
+  color: #64748b;
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .nodeNextStepPath {
@@ -6364,8 +6481,10 @@ textarea {
   }
 
   .canvasPane {
-    grid-template-rows: 520px 258px;
+    grid-template-rows: 520px 6px 258px;
   }
+
+  .rightPanelResizeHandle { display: none; }
 
   .workflowMainGrid {
     grid-template-columns: 220px minmax(0, 1fr);
@@ -10106,14 +10225,28 @@ textarea {
   font-size: 11px;
 }
 
-.terminalCheckpointPanel { display: grid; gap: 8px; margin: 0 12px 10px; padding: 10px; border: 1px solid #dbe4ff; border-radius: 8px; background: #f8faff; color: #475467; font-size: 12px; }
-.terminalCheckpointPanel > div:first-child { display: grid; gap: 2px; color: #344054; }
-.terminalCheckpointPanel small { color: #667085; }
+.terminalCheckpointPanel { background: #fff; border-bottom: 1px solid #e7ebf2; box-shadow: 0 8px 20px rgba(15, 23, 42, .04); color: #475467; display: grid; font-size: 12px; gap: 0; padding: 0 20px 12px; }
+.terminalCheckpointHeader { align-items: center; display: grid; gap: 10px; grid-template-columns: 30px minmax(0, 1fr) 28px; min-height: 52px; }
+.terminalCheckpointHeader > div { display: grid; gap: 2px; min-width: 0; }
+.terminalCheckpointHeader strong { color: #25324a; font-size: 13px; }
+.terminalCheckpointPanel small { color: #8490a3; font-size: 11px; }
+.terminalCheckpointIcon { align-items: center; background: #eef4ff; border-radius: 8px; color: #4f73e8; display: inline-flex; height: 30px; justify-content: center; width: 30px; }
+.terminalCheckpointHeader > button { align-items: center; background: transparent; border: 0; border-radius: 6px; color: #98a2b3; cursor: pointer; display: inline-flex; height: 28px; justify-content: center; padding: 0; width: 28px; }
+.terminalCheckpointHeader > button:hover { background: #f3f5f8; color: #475467; }
 .terminalCheckpointPanel p { margin: 0; }
-.terminalCheckpointError { color: #b42318; }
-.terminalCheckpointRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid #e6ecff; }
+.terminalCheckpointLoading { align-items: center; color: #667085; display: flex; gap: 7px; padding: 10px 0 4px 40px; }
+.terminalCheckpointLoading svg { animation: spin .9s linear infinite; }
+.terminalCheckpointError { background: #fff5f5; border: 1px solid #ffd5d2; border-radius: 8px; color: #b42318; padding: 9px 11px !important; }
+.terminalCheckpointEmpty { align-items: center; background: #f7f9fc; border: 1px dashed #d9e0ea; border-radius: 9px; display: flex; gap: 10px; padding: 10px 12px; }
+.terminalCheckpointEmpty > span { align-items: center; color: #98a2b3; display: inline-flex; justify-content: center; }
+.terminalCheckpointEmpty > div { display: grid; gap: 1px; }
+.terminalCheckpointEmpty strong { color: #526075; font-size: 12px; font-weight: 600; }
+.terminalCheckpointRow { align-items: center; border-top: 1px solid #edf0f5; display: flex; gap: 12px; justify-content: space-between; min-height: 48px; padding: 7px 2px; }
 .terminalCheckpointRow span { display: grid; gap: 2px; min-width: 0; }
-.terminalCheckpointRow button { border: 1px solid #b9c7ff; border-radius: 6px; background: #fff; color: #3b5ccc; padding: 4px 9px; font-size: 12px; }
+.terminalCheckpointRow b { color: #344054; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminalCheckpointRow button { align-items: center; background: #fff; border: 1px solid #d6deed; border-radius: 7px; color: #4569d4; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 11px; gap: 5px; padding: 5px 9px; }
+.terminalCheckpointRow button:hover { background: #f5f8ff; border-color: #b9c8ee; }
+.terminalCheckpointRow button:disabled { cursor: not-allowed; opacity: .55; }
 .terminalArtifacts { display: grid; gap: 8px; margin: 0 12px 10px; padding: 10px; border: 1px solid #c7e5d2; border-radius: 8px; background: #f6fef9; }
 .terminalArtifacts > header { display: flex; align-items: center; gap: 8px; }
 .terminalArtifacts > header > span { display: inline-flex; padding: 6px; border-radius: 6px; background: #dcfae6; color: #087443; }

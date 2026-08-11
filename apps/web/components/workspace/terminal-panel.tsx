@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, ClipboardCopy, Download, ExternalLink, Files, RefreshCw, Search, Upload, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Braces, Check, ChevronDown, ChevronUp, ClipboardCopy, Download, ExternalLink, Files, History, RefreshCw, RotateCcw, Search, TriangleAlert, Upload, X } from 'lucide-react'
 import { publicApiUrl } from '@/lib/api-config'
 import type { WorkflowRun } from '@/lib/workflows'
 import { fetchWorkflowCheckpoints, revertWorkflowCheckpoint, type WorkflowCheckpoint } from '@/lib/workflows'
@@ -419,6 +419,11 @@ export function TerminalPanel({
       : detailTab === 'error'
         ? selectedStep?.error
         : selectedRaw
+  const detailSize = Array.isArray(detailValue)
+    ? `${detailValue.length} 项`
+    : isRecord(detailValue)
+      ? `${Object.keys(detailValue).length} 个字段`
+      : ''
 
   const copyDetail = async () => {
     if (!selectedStep) return
@@ -512,7 +517,17 @@ export function TerminalPanel({
           <button disabled={!onRefresh || isRunActive} onClick={onRefresh} title="刷新运行记录" type="button"><RefreshCw size={16} /></button>
           <button disabled={!selectedStep} onClick={() => void copyDetail()} title="复制当前详情" type="button"><ClipboardCopy size={16} /></button>
           <button disabled={!activeRun} onClick={exportRun} title="导出本次运行 JSON" type="button"><Upload size={16} /></button>
-          <button disabled={!workflowId || isRunActive} onClick={toggleCheckpoints} title="恢复工作流检查点" type="button">检查点</button>
+          <button
+            aria-expanded={checkpointOpen}
+            aria-label="恢复工作流检查点"
+            className={checkpointOpen ? 'active' : ''}
+            disabled={!workflowId || isRunActive}
+            onClick={toggleCheckpoints}
+            title="历史检查点"
+            type="button"
+          >
+            <History size={16} />
+          </button>
           <button
             aria-expanded={!collapsed}
             onClick={() => setCollapsed((current) => !current)}
@@ -583,15 +598,27 @@ export function TerminalPanel({
       </div>
       {checkpointOpen ? (
         <section className="terminalCheckpointPanel">
-          <div><strong>恢复到检查点</strong><small>恢复会覆盖当前画布，并移除本检查点。</small></div>
-          {checkpointLoading ? <p>正在加载检查点…</p> : null}
+          <header className="terminalCheckpointHeader">
+            <span className="terminalCheckpointIcon"><History size={15} /></span>
+            <div>
+              <strong>历史检查点</strong>
+              <small>恢复后将覆盖当前画布，此检查点也会被移除</small>
+            </div>
+            <button aria-label="关闭检查点" onClick={() => setCheckpointOpen(false)} title="关闭" type="button"><X size={14} /></button>
+          </header>
+          {checkpointLoading ? <div className="terminalCheckpointLoading"><RefreshCw size={14} /> 正在加载检查点…</div> : null}
           {checkpointError ? <p className="terminalCheckpointError">{checkpointError}</p> : null}
-          {!checkpointLoading && !checkpointError && checkpoints.length === 0 ? <p>当前工作流没有可恢复的检查点。</p> : null}
+          {!checkpointLoading && !checkpointError && checkpoints.length === 0 ? (
+            <div className="terminalCheckpointEmpty">
+              <span><History size={17} /></span>
+              <div><strong>暂无可恢复的检查点</strong><small>涉及画布变更的操作会在需要时自动创建检查点</small></div>
+            </div>
+          ) : null}
           {checkpoints.map((checkpoint) => (
             <div className="terminalCheckpointRow" key={checkpoint.id}>
               <span><b>{checkpoint.label || '未命名检查点'}</b><small>{checkpoint.createdAt ? formatRunTime(checkpoint.createdAt) : ''}</small></span>
               <button disabled={Boolean(revertingCheckpointId)} onClick={() => void restoreCheckpoint(checkpoint)} type="button">
-                {revertingCheckpointId === checkpoint.id ? '恢复中…' : '恢复'}
+                <RotateCcw size={13} />{revertingCheckpointId === checkpoint.id ? '恢复中…' : '恢复'}
               </button>
             </div>
           ))}
@@ -684,17 +711,22 @@ export function TerminalPanel({
             </section>
 
             <section className="runDetailPreview">
-              <header>
-                <span>节点详情</span>
-                <strong>{selectedStep ? `${selectedStep.title} · ${statusLabels[selectedStep.status] || selectedStep.status}` : '暂无节点'}</strong>
+              <header className="runDetailHeader">
+                <div className="runDetailTitle">
+                  <strong>{selectedStep?.title || '节点详情'}</strong>
+                  {selectedStep ? <span className={`runDetailStatus status-${selectedStep.status}`}>{statusLabels[selectedStep.status] || selectedStep.status}</span> : null}
+                </div>
+                <div className="runDetailTools">
+                  {selectedStep ? <span className="runDetailType">{valueType(detailValue)}{detailSize ? ` · ${detailSize}` : ''}</span> : null}
+                  <button disabled={!selectedStep} onClick={() => void copyDetail()} title="复制当前内容" type="button"><ClipboardCopy size={14} /></button>
+                </div>
               </header>
-              <div className="stepDetailTabs">
-                {(['output', 'input', 'error', 'raw'] as const).map((tab) => (
-                  <button className={detailTab === tab ? 'active' : ''} key={tab} onClick={() => setDetailTab(tab)} type="button">
-                    {tab === 'output' ? '输出' : tab === 'input' ? '输入' : tab === 'error' ? '错误' : '原始'}
-                  </button>
-                ))}
-              </div>
+              <nav aria-label="节点数据视图" className="stepDetailTabs" role="tablist">
+                <button aria-selected={detailTab === 'output'} className={detailTab === 'output' ? 'active' : ''} disabled={!selectedStep} onClick={() => setDetailTab('output')} role="tab" type="button"><ArrowUpFromLine size={13} />输出</button>
+                <button aria-selected={detailTab === 'input'} className={detailTab === 'input' ? 'active' : ''} disabled={!selectedStep} onClick={() => setDetailTab('input')} role="tab" type="button"><ArrowDownToLine size={13} />输入</button>
+                <button aria-selected={detailTab === 'error'} className={`${detailTab === 'error' ? 'active ' : ''}${selectedStep?.error ? 'hasError' : ''}`} disabled={!selectedStep?.error} onClick={() => setDetailTab('error')} role="tab" type="button"><TriangleAlert size={13} />错误{selectedStep?.error ? <i /> : null}</button>
+                <button aria-selected={detailTab === 'raw'} className={detailTab === 'raw' ? 'active' : ''} disabled={!selectedStep} onClick={() => setDetailTab('raw')} role="tab" type="button"><Braces size={13} />原始</button>
+              </nav>
               <div className="resultViewer">
                 {detailTab === 'error'
                   ? <ErrorDetail error={selectedStep?.error} />

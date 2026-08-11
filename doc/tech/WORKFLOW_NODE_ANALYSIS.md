@@ -63,7 +63,7 @@
 | table | 数据表 | P0 | 查询、插入、更新或删除工作区数据表行 |
 | file | 文件 | P1 | 文件操作：读取、写入、追加、下载、压缩、解压、分享 |
 | file_parser | 文件解析 | P1 | 解析 PDF、DOCX、XLSX、PPTX 等文件，提取文本内容 |
-| search | 网络搜索 | P1 | 搜索互联网获取实时信息 |
+| search | 联网查询 | P1 | 三层确定性搜索与网页正文读取 |
 
 ---
 
@@ -109,7 +109,7 @@
 | `knowledge` | 知识库检索 | `KnowledgeNodeHandler` | P0 | 完整实现，文档检索 |
 | `router` | 智能路由 | `RouterNodeHandler` | P1 | 完整实现，LLM 路由 |
 | `wait` | 等待 | `WaitNodeHandler` | P1 | 完整实现，延时执行 |
-| `search` | 网络搜索 | `SearchNodeHandler` | P1 | 完整实现，SearXNG 集成 |
+| `search` | 联网查询 | `SearchNodeHandler` | P1 | 完整实现，支持 search_only/static/enhanced 三层模式 |
 | `translate` | 翻译 | `TranslateNodeHandler` | P1 | 完整实现，LLM 翻译 |
 | `evaluator` | 评估器 | `EvaluatorNodeHandler` | P1 | 完整实现，评分评估 |
 | `file` | 文件 | `FileNodeHandler` | P1 | 完整实现，8 种文件操作 |

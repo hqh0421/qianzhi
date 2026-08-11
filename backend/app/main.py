@@ -82,8 +82,6 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning("MinIO connect attempt %d/3 failed: %s", attempt, str(e)[:120])
             if attempt < 3:
-                import asyncio
-
                 await asyncio.sleep(2)
             else:
                 logger.error("MinIO not available after 3 attempts, file upload will fail")
@@ -177,7 +175,7 @@ async def logging_middleware(request: Request, call_next):
 # CORS 配置：允许前端跨域访问
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:3001"],
+    allow_origins=["http://localhost:3000", "http://localhost:3001", "http://localhost:4000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

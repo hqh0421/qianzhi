@@ -5,16 +5,20 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from app.core.agent.tools.web_fetch import _web_fetch
+from app.core.agent.tools.web_retrieval import _web_retrieve
 from app.core.agent.tools.web_search import _web_search
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.handlers._base import BaseNodeHandler
 from app.core.nodes.utils import render_template
 
 MAX_SEARCH_NODE_FETCHES = 3
+MAX_SEARCH_NODE_CONCURRENCY = 3
 DEFAULT_FETCH_MAX_CHARS = 12000
+FETCH_MODES = {"search_only", "static", "enhanced"}
 
 
 def _coerce_bool(value: Any, fallback: bool = False) -> bool:
@@ -49,13 +53,138 @@ def _coerce_optional_int(value: Any, *, minimum: int, maximum: int) -> int | Non
     return max(minimum, min(maximum, parsed))
 
 
+def _fetch_status(*, ok: bool, data: dict[str, Any], errors: list[str]) -> str:
+    quality = data.get("quality") if isinstance(data.get("quality"), dict) else {}
+    if data.get("requiresBrowser") or quality.get("requiresBrowser"):
+        return "dynamic_required"
+    if ok and data.get("truncated"):
+        return "partial"
+    if ok and (data.get("text") or data.get("json")):
+        return "success"
+    status_code = data.get("statusCode")
+    if status_code in {401, 403}:
+        return "access_denied"
+    if status_code == 429:
+        return "rate_limited"
+    message = " ".join(errors).lower()
+    if "timeout" in message or "超时" in message:
+        return "timeout"
+    return "failed"
+
+
+def _page_from_fetch(
+    item: dict[str, Any],
+    *,
+    index: int,
+    ok: bool,
+    summary: str,
+    data: dict[str, Any],
+    errors: list[str],
+    route: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    quality = data.get("quality") if isinstance(data.get("quality"), dict) else {}
+    return {
+        "searchIndex": index,
+        "ok": ok,
+        "status": _fetch_status(ok=ok, data=data, errors=errors),
+        "summary": summary,
+        "url": str(item.get("url") or ""),
+        "finalUrl": data.get("finalUrl") or item.get("url") or "",
+        "title": data.get("title") or item.get("title") or "",
+        "text": data.get("text") or "",
+        "mainText": data.get("mainText") or "",
+        "fallbackText": data.get("fallbackText") or "",
+        "markdown": data.get("markdown") or "",
+        "metadata": data.get("metadata") or {},
+        "sections": data.get("sections") or [],
+        "extractionMethod": data.get("extractionMethod") or "",
+        "quality": quality,
+        "requiresBrowser": bool(data.get("requiresBrowser") or quality.get("requiresBrowser")),
+        "textChars": data.get("textChars", 0),
+        "totalChars": data.get("totalChars", data.get("rawTextChars", 0)),
+        "returnedChars": data.get("returnedChars", data.get("textChars", 0)),
+        "truncated": bool(data.get("truncated")),
+        "nextCursor": data.get("nextCursor"),
+        "route": route or {},
+        "errors": errors,
+    }
+
+
+async def _fetch_static_page(
+    item: dict[str, Any],
+    *,
+    index: int,
+    max_chars: int,
+    session: Any,
+    semaphore: asyncio.Semaphore,
+) -> dict[str, Any]:
+    url = str(item.get("url") or "").strip()
+    if not url:
+        return _page_from_fetch(
+            item,
+            index=index,
+            ok=False,
+            summary="搜索结果缺少 URL",
+            data={},
+            errors=["Missing result URL"],
+        )
+    async with semaphore:
+        result = await _web_fetch({"url": url, "max_chars": max_chars}, session)
+    return _page_from_fetch(
+        item,
+        index=index,
+        ok=result.ok,
+        summary=result.summary,
+        data=result.data or {},
+        errors=result.errors or [],
+    )
+
+
+async def _enhance_page(
+    page: dict[str, Any],
+    item: dict[str, Any],
+    *,
+    max_chars: int,
+    session: Any,
+) -> dict[str, Any]:
+    result = await _web_retrieve(
+        {
+            "url": item.get("url"),
+            "intent": "read",
+            "mode": "auto",
+            "max_chars": max_chars,
+            "timeout_seconds": 60,
+            "allow_ai_fallback": False,
+        },
+        session,
+    )
+    wrapped = result.data or {}
+    result_data = wrapped.get("result") if isinstance(wrapped.get("result"), dict) else {}
+    enhanced = _page_from_fetch(
+        item,
+        index=int(page.get("searchIndex") or 0),
+        ok=result.ok,
+        summary=result.summary,
+        data=result_data,
+        errors=result.errors or [],
+        route=wrapped.get("route") if isinstance(wrapped.get("route"), dict) else {},
+    )
+    enhanced["enhanced"] = True
+    enhanced["toolCalls"] = wrapped.get("toolCalls") or []
+    return enhanced
+
+
 class SearchNodeHandler(BaseNodeHandler):
     node_type = "search"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
         config = self.config(context)
         raw_query = config.get("query", "")
-        query = render_template(raw_query, context.user_input, context.step_outputs, context.variables) if raw_query else ""
+        query = (
+            render_template(raw_query, context.user_input, context.step_outputs, context.variables)
+            if raw_query
+            else ""
+        )
         if not query:
             query = context.user_input
         if not query or not query.strip():
@@ -71,6 +200,8 @@ class SearchNodeHandler(BaseNodeHandler):
         # 时间范围：空/day/month/year
         time_range = str(config.get("timeRange") or "").strip()
         fetch_pages = _coerce_bool(config.get("fetchPages"), True)
+        configured_mode = str(config.get("fetchMode") or "").strip()
+        fetch_mode = configured_mode if configured_mode in FETCH_MODES else ("static" if fetch_pages else "search_only")
         fetch_max_results = _coerce_int(
             config.get("fetchMaxResults"),
             3,
@@ -83,6 +214,7 @@ class SearchNodeHandler(BaseNodeHandler):
             minimum=1000,
             maximum=30000,
         )
+        dynamic_max_results = _coerce_int(config.get("dynamicMaxResults"), 1, minimum=0, maximum=3)
 
         try:
             search_payload: dict[str, Any] = {
@@ -108,29 +240,41 @@ class SearchNodeHandler(BaseNodeHandler):
             search_data = search_result.data or {}
             results = list(search_data.get("results") or [])
             fetched_pages: list[dict[str, Any]] = []
-            if fetch_pages and fetch_max_results > 0:
-                for item in results[:fetch_max_results]:
-                    url = str(item.get("url") or "").strip()
-                    if not url:
-                        continue
-                    fetch_result = await _web_fetch(
-                        {"url": url, "max_chars": fetch_max_chars},
-                        context.session,
+            if fetch_mode != "search_only" and fetch_max_results > 0:
+                selected_results = results[:fetch_max_results]
+                semaphore = asyncio.Semaphore(MAX_SEARCH_NODE_CONCURRENCY)
+                fetched_pages = await asyncio.gather(
+                    *(
+                        _fetch_static_page(
+                            item,
+                            index=index,
+                            max_chars=fetch_max_chars,
+                            session=context.session,
+                            semaphore=semaphore,
+                        )
+                        for index, item in enumerate(selected_results)
                     )
-                    fetch_data = fetch_result.data or {}
-                    fetched_pages.append(
-                        {
-                            "ok": fetch_result.ok,
-                            "summary": fetch_result.summary,
-                            "url": url,
-                            "finalUrl": fetch_data.get("finalUrl") or url,
-                            "title": fetch_data.get("title") or item.get("title") or "",
-                            "text": fetch_data.get("text") or "",
-                            "textChars": fetch_data.get("textChars", 0),
-                            "truncated": bool(fetch_data.get("truncated")),
-                            "errors": fetch_result.errors or [],
-                        }
-                    )
+                )
+                if fetch_mode == "enhanced" and dynamic_max_results > 0:
+                    enhanced_count = 0
+                    for index, page in enumerate(fetched_pages):
+                        if page.get("status") != "dynamic_required" or enhanced_count >= dynamic_max_results:
+                            continue
+                        fetched_pages[index] = await _enhance_page(
+                            page,
+                            selected_results[index],
+                            max_chars=fetch_max_chars,
+                            session=context.session,
+                        )
+                        enhanced_count += 1
+
+            enriched_results: list[dict[str, Any]] = []
+            fetched_by_index = {int(page["searchIndex"]): page for page in fetched_pages}
+            for index, item in enumerate(results):
+                enriched = dict(item)
+                if index in fetched_by_index:
+                    enriched["fetch"] = fetched_by_index[index]
+                enriched_results.append(enriched)
 
             docs = "\n".join(
                 f"[{i + 1}] [{r.get('title', '')}]({r.get('url', '')})\n{r.get('content', '')[:200]}"
@@ -153,9 +297,10 @@ class SearchNodeHandler(BaseNodeHandler):
             return NodeExecutionResult(
                 output=output,
                 outputs={
-                    "results": results,
+                    "results": enriched_results,
                     "fetchedPages": fetched_pages,
                     "quality": search_data.get("quality") or {},
+                    "fetchMode": fetch_mode,
                     "output": output,
                     "totalResults": search_data.get("totalResults", len(results)),
                 },
