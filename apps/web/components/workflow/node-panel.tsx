@@ -16,7 +16,7 @@ import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
 import { ConditionBuilderEditor, EndOutputsEditor, IterationConfigEditor, KeyValueEditor, LoopConfigEditor, VariablesEditor } from './editors'
 import { operatorNeedsValue, stringValue, toEndOutputs, toIfElseConfig, toObject, toVariables } from './editors'
-import { getNodeOutputPorts } from './dynamic-outputs'
+import { getNodeControlOutputPorts, getNodeDataOutputPorts } from './dynamic-outputs'
 import { NodeNextStep } from './node-next-step'
 import { VariableSelector } from './variable-selector'
 import { VariableDropdown } from './variable-dropdown'
@@ -134,7 +134,7 @@ export function NodePanel({
   const subBlockValues = nodeData.subBlockValues || {}
   const color = nodeData.color || '#6366f1'
   const config = blockType ? getBlock(blockType) : null
-  const outputPorts = config ? getNodeOutputPorts(blockType, subBlockValues) : []
+  const outputPorts = config ? getNodeControlOutputPorts(blockType, subBlockValues) : []
   const dataBindings = nodeData.dataBindings || []
   const upstreamNodeIds = node ? getUpstreamNodeIds(node.id, edges) : new Set<string>()
   const bindingSourceNodes = nodes.filter((item) => upstreamNodeIds.has(item.id))
@@ -309,7 +309,7 @@ export function NodePanel({
                   const sourceData = (sourceNode?.data ?? {}) as { blockType?: string, subBlockValues?: Record<string, unknown> }
                   const sourceConfig = sourceData.blockType ? getBlock(sourceData.blockType) : null
                   const sourceOutputs = sourceConfig
-                    ? getNodeOutputPorts(sourceData.blockType || '', sourceData.subBlockValues || {})
+                    ? getNodeDataOutputPorts(sourceData.blockType || '')
                     : []
                   return (
                     <div className="nodeDataBindingRow" key={`${binding.sourceNodeId}-${binding.targetField}-${index}`}>

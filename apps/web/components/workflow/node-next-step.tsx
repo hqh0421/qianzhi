@@ -4,7 +4,7 @@ import { ArrowRight, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
-import { getNodeOutputPorts } from './dynamic-outputs'
+import { getNodeControlOutputPorts } from './dynamic-outputs'
 import { useAvailableNextBlocks } from './use-available-next-blocks'
 
 export function NodeNextStep({
@@ -56,7 +56,7 @@ export function NodeNextStep({
 
   const sourceNode = useMemo(() => nodes.find((node) => node.id === nodeId), [nodeId, nodes])
   const outputPorts = useMemo(() => {
-    return getNodeOutputPorts(
+    return getNodeControlOutputPorts(
       blockType,
       (sourceNode?.data as { subBlockValues?: Record<string, unknown> } | undefined)?.subBlockValues,
     )

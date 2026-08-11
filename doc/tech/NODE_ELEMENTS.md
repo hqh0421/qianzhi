@@ -36,10 +36,11 @@
 - `end` 是终点节点：不渲染控制流出端口。
 - 条件、循环等节点可以拥有多个带语义的**出**端口；其入端口仍是独立且固定的控制流端口。
 - 不得再通过 `BlockConfig.inputs` 的数量决定是否渲染左侧连接点。
+- 控制流出口同样不得由节点 `outputs`（数据字段）推导：普通节点固定只有 `output` 一个出口；只有 `condition`、`classifier`、`router` 与 legacy `loop` 等显式控制流节点按分支配置渲染多个出口。数据映射与变量选择使用独立的数据输出列表。
 
-### 可失败节点与 error 控制流端口
+### 可失败节点与 error 控制流端口（后续阶段）
 
-可失败节点（执行可能失败的节点）统一额外暴露一个 `error` 控制流出端口，用于在失败时把执行路由到错误恢复分支，而不是静默终止或把空值级联到下游。
+错误恢复分支属于显式控制流能力，不应因节点“可能失败”而自动在画布上增加连接点。当前 V1 普通节点只显示默认控制出口；第 4 项动态错误分支完成后，只有用户显式配置恢复分支的节点才会渲染 `error` 出口。
 
 - 规范来源是 `backend/app/core/nodes/catalog.py` 的 `FALLIBLE_NODE_TYPES` 与 `ERROR_HANDLE`；`_normalize_node_definition` 为这些节点标记 `fallible: true`。`error` 是控制流端口，**不**写入节点的数据 `outputs`，也不参与 `dataBindings`。
 - 当前可失败节点：`llm`、`agent`、`api`、`tool`、`code`、`knowledge`、`search`、`table`、`file`、`file_parser`、`classifier`、`router`、`evaluator`、`translate`、`iteration`。纯逻辑/直通节点（`condition`、`template`、`variable`、`start`、`end` 等）不可失败，不暴露 `error` 端口。

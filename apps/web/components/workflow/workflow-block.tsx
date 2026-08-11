@@ -16,7 +16,7 @@ import {
 import { getBlock } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import { BlockIcon } from './block-icon'
-import { getNodeOutputPorts } from './dynamic-outputs'
+import { getNodeControlOutputPorts } from './dynamic-outputs'
 import { NodeQuickAdd } from './node-quick-add'
 
 type StepStatus = 'succeeded' | 'failed' | 'skipped' | 'running' | null
@@ -55,7 +55,7 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
   const removeBlock = useWorkflowStore((state) => state.removeBlock)
   const updateNodeData = useWorkflowStore((state) => state.updateNodeData)
   const config = getBlock(blockType)
-  const outputs = getNodeOutputPorts(blockType, subBlockValues)
+  const outputs = getNodeControlOutputPorts(blockType, subBlockValues)
   const acceptsIncomingFlow = config?.flow?.acceptsIncoming ?? !['start', 'webhook', 'schedule_trigger'].includes(blockType)
   const emitsOutgoingFlow = config?.flow?.emitsOutgoing ?? blockType !== 'end'
   const targetHandle = config?.flow?.targetHandle || 'input'
