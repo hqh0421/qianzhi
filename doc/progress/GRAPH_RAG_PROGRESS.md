@@ -362,3 +362,12 @@ python -m evals.graph_rag_metrics evals/graph_rag_real_eval.json evals/results/g
 | P0 显式格式被误认为 LLM 抽取 | 保留显式解析器用于可重复验证；另建 `llm-candidate-v1` 候选审核链，二者在审计中可区分 | 已完成一次真实非 mock 候选运行；仍不允许把显式解析器或有限样本当作通用自动抽取质量证明 |
 | 任意 segment ID 绕过权限 | 统一检索从权限过滤后的 PgVector 结果生成锚点；GraphService 对外部 ID 再按工作区、知识库、文档/分段启用状态求交 | 增加真实跨工作区数据库集成用例 |
 | 评测只验证结构 | 已采集 5 条常规样本和 1 条低 Top-K 难例；难例证明混合 Recall 0.5→1.0，且执行引用/关系/答案/P95/token/成本门禁 | Recall lift 目前只有单个难例，需跨知识库/文档复现后才能声明总体质量 |
+
+<!-- graph-scale-benchmark-20260811 -->
+## PostgreSQL 图遍历规模门禁（2026-08-11）
+
+- 新增 `backend/evals/benchmark_graph_postgres.py`：在真实 PostgreSQL 中构造当前工作区内的临时知识库、文档、分段、实体、关系和事实，执行统一 `GraphService.search_hybrid()`，记录插入耗时、P50/P95、超时率与结果数；整个夹具运行在单一事务中并强制回滚，不污染业务数据。
+- 1000 条事实、1001 个实体、2 跳、`top_k=20`、`max_nodes=50`、1500 ms 超时的 30 次测量全部完成：P50 431.861 ms、P95 458.023 ms、超时率 0、最小结果数 20，1000 ms P95 门禁通过。
+- 5000 条高扇出事实、5001 个实体、2 跳、`top_k=20`、`max_nodes=50` 的预热查询超过 3000 ms：完成测量 0、预热超时 1、门禁失败；失败报告同样确认事务已回滚。该结果必须保留为 PostgreSQL 候选扩张优化项，不能以小样本 27.44 ms 覆盖。
+- 该夹具是单中心高扇出的合成压力上界，当前生产灰度仍只有 6 条人工接受事实，因此本次结果触发 P1 查询计划、候选预收敛和索引评估，不直接触发 P3 专用图数据库迁移。只有在真实生产规模、权限过滤后的查询持续超过 P95 1000 ms，或出现锁竞争/容量证据时，才启动专用图存储评审。
+- 证据：`backend/evals/results/graph_postgres_benchmark_1000.json`、`backend/evals/results/graph_postgres_benchmark_5000.json`；压测器超时路径已支持预热超时结构化落盘，专项回归更新为 70 passed。

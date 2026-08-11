@@ -169,3 +169,8 @@ GraphBuildService
 P0/P2 数据基线已落地：PostgreSQL 模型包含 `graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`、`graph_document_versions` 和 `graph_extraction_candidates`；知识库/文档保存灰度配置。`GraphService` 支持显式三元组、来源绑定、隔离查询、版本治理和 PgVector 融合，`GraphExtractionService` 支持受控 LLM 候选抽取与人工审核。实库已执行经过 `20260811_0047`（当前为并行的集成执行审计迁移 0049），候选表 23/23 列有注释；真实灰度 6 条事实全部具备有效来源和证据。
 
 P2 已具备受控候选抽取、失败重放和实体建议能力，但明确不做自动事实写入或语义近似自动合并；建议支持人工相关性反馈审计与回显，反馈本身不修改实体。P1 将向量 `top_k` 与图事实 `graphMaxResults` 解耦后，真实低 Top-K 难例的混合 Recall@K 从 0.5 提升到 1.0，引用与关系准确率为 1.0、图查询 P95 27.44 ms。普通向量/关键词行为保持不变，当前没有 PostgreSQL 不足证据，V1 不引入专用图数据库。本文件的完整实施状态见[Graph RAG 进度台账](../progress/GRAPH_RAG_PROGRESS.md)。
+
+<!-- graph-scale-benchmark-20260811 -->
+## 9. PostgreSQL 规模基线与迁移判据（2026-08-11）
+
+当前 PostgreSQL 实现已用事务回滚式合成夹具验证：1000 条事实的两跳查询 P95 为 458.023 ms并通过 1000 ms 门禁；5000 条单中心高扇出事实在 3000 ms 预热阶段超时。架构上先优化实体/关系候选预收敛、事实来源过滤查询计划和必要索引，并用真实灰度流量复测。单次合成极端失败只证明关系型执行计划需要治理，不足以覆盖现有部署、权限、备份和运维成本而直接引入 Neo4j/FalkorDB；专用图存储仍要求真实生产规模持续超门禁或出现容量/锁竞争证据。
