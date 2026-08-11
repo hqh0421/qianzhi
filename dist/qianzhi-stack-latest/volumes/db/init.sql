@@ -1,4 +1,4 @@
--- 千智 (Qianzhi) 数据库初始化脚本（已同步 20260804_0040）
+-- 千智 (Qianzhi) 数据库初始化脚本（已同步 20260811_0048）
 -- 用法：连接 PostgreSQL 后执行此脚本
 -- psql -U postgres -d qianzhi -f sql/init.sql
 
@@ -263,6 +263,15 @@ COMMENT ON TABLE workflow_runs IS '工作流一次运行的总体状态、输入
 COMMENT ON TABLE workflow_step_runs IS '工作流运行过程中每个节点步骤的状态、输入、输出和错误。';
 
 -- ------------------------------------------
+-- Graph LLM 抽取灰度配置（基础知识库表由完整基线/Alembic 创建）
+ALTER TABLE IF EXISTS knowledge_bases
+    ADD COLUMN IF NOT EXISTS graph_extraction_config JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE IF EXISTS knowledge_documents
+    ADD COLUMN IF NOT EXISTS graph_extraction_config JSONB NOT NULL DEFAULT '{}'::jsonb;
+COMMENT ON COLUMN knowledge_bases.graph_extraction_config
+    IS '知识库级 Graph LLM 抽取灰度、模型和预算配置';
+COMMENT ON COLUMN knowledge_documents.graph_extraction_config
+    IS '文档级 Graph LLM 抽取灰度覆盖配置';
 -- Graph RAG 知识图谱表
 -- ------------------------------------------
 CREATE TABLE IF NOT EXISTS graph_entities (
@@ -348,6 +357,48 @@ CREATE TABLE IF NOT EXISTS graph_facts (
     UNIQUE (workspace_id, knowledge_base_id, fact_key)
 );
 
+CREATE TABLE IF NOT EXISTS graph_extraction_candidates (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    knowledge_base_id VARCHAR(64) NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    build_run_id VARCHAR(64) REFERENCES graph_build_runs(id) ON DELETE SET NULL,
+    candidate_key VARCHAR(64) NOT NULL,
+    source_document_id VARCHAR(64) NOT NULL,
+    source_segment_id VARCHAR(64) NOT NULL,
+    subject VARCHAR(300) NOT NULL,
+    predicate VARCHAR(160) NOT NULL,
+    object VARCHAR(300) NOT NULL,
+    subject_type VARCHAR(80) NOT NULL DEFAULT 'unknown',
+    object_type VARCHAR(80) NOT NULL DEFAULT 'unknown',
+    evidence_text TEXT NOT NULL,
+    confidence FLOAT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    extractor_version VARCHAR(100) NOT NULL DEFAULT 'llm-candidate-v1',
+    raw_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    review_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    reviewed_by VARCHAR(64),
+    reviewed_at TIMESTAMPTZ,
+    accepted_fact_id VARCHAR(64) REFERENCES graph_facts(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_graph_extraction_candidate_run_key
+        UNIQUE (workspace_id, knowledge_base_id, build_run_id, candidate_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_graph_extraction_candidates_scope
+    ON graph_extraction_candidates (workspace_id, knowledge_base_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_graph_extraction_candidates_source
+    ON graph_extraction_candidates (knowledge_base_id, source_document_id, source_segment_id);
+CREATE INDEX IF NOT EXISTS ix_graph_extraction_candidates_workspace_id
+    ON graph_extraction_candidates (workspace_id);
+CREATE INDEX IF NOT EXISTS ix_graph_extraction_candidates_knowledge_base_id
+    ON graph_extraction_candidates (knowledge_base_id);
+CREATE INDEX IF NOT EXISTS ix_graph_extraction_candidates_build_run_id
+    ON graph_extraction_candidates (build_run_id);
+CREATE INDEX IF NOT EXISTS ix_graph_extraction_candidates_source_document_id
+    ON graph_extraction_candidates (source_document_id);
+CREATE INDEX IF NOT EXISTS ix_graph_extraction_candidates_source_segment_id
+    ON graph_extraction_candidates (source_segment_id);
 CREATE INDEX IF NOT EXISTS idx_graph_entities_scope ON graph_entities (workspace_id, knowledge_base_id, enabled);
 CREATE INDEX IF NOT EXISTS idx_graph_relations_scope ON graph_relations (workspace_id, knowledge_base_id, enabled);
 CREATE INDEX IF NOT EXISTS idx_graph_build_runs_scope ON graph_build_runs (workspace_id, knowledge_base_id, created_at);
@@ -363,8 +414,84 @@ COMMENT ON TABLE graph_relations IS '知识图谱实体之间的规范化关系'
 COMMENT ON TABLE graph_build_runs IS '知识图谱构建、失败和回滚审计任务';
 COMMENT ON TABLE graph_document_versions IS '文档级图谱事实版本、活动状态和回滚血缘';
 COMMENT ON TABLE graph_facts IS '绑定构建版本、来源片段和有效时间的知识图谱事实';
+COMMENT ON TABLE graph_extraction_candidates IS 'LLM 图谱抽取的可审查候选、来源和接受/拒绝审计';
+COMMENT ON COLUMN graph_extraction_candidates.id IS '候选 ID';
+COMMENT ON COLUMN graph_extraction_candidates.workspace_id IS '工作区 ID';
+COMMENT ON COLUMN graph_extraction_candidates.knowledge_base_id IS '知识库 ID';
+COMMENT ON COLUMN graph_extraction_candidates.build_run_id IS 'LLM 抽取任务 ID';
+COMMENT ON COLUMN graph_extraction_candidates.candidate_key IS '任务内稳定去重键';
+COMMENT ON COLUMN graph_extraction_candidates.source_document_id IS '来源文档 ID';
+COMMENT ON COLUMN graph_extraction_candidates.source_segment_id IS '来源片段 ID';
+COMMENT ON COLUMN graph_extraction_candidates.subject IS '模型提取的原始主体';
+COMMENT ON COLUMN graph_extraction_candidates.predicate IS '模型提取的原始关系';
+COMMENT ON COLUMN graph_extraction_candidates.object IS '模型提取的原始客体';
+COMMENT ON COLUMN graph_extraction_candidates.subject_type IS '主体类型候选';
+COMMENT ON COLUMN graph_extraction_candidates.object_type IS '客体类型候选';
+COMMENT ON COLUMN graph_extraction_candidates.evidence_text IS '必须能回溯到来源片段的证据文本';
+COMMENT ON COLUMN graph_extraction_candidates.confidence IS '模型置信度';
+COMMENT ON COLUMN graph_extraction_candidates.status IS 'pending/accepted/rejected';
+COMMENT ON COLUMN graph_extraction_candidates.extractor_version IS '抽取器版本';
+COMMENT ON COLUMN graph_extraction_candidates.raw_payload IS '原始模型候选及解析信息';
+COMMENT ON COLUMN graph_extraction_candidates.review_metadata IS '消歧、冲突和人工审核记录';
+COMMENT ON COLUMN graph_extraction_candidates.reviewed_by IS '服务端可信审核人 ID';
+COMMENT ON COLUMN graph_extraction_candidates.reviewed_at IS '审核时间';
+COMMENT ON COLUMN graph_extraction_candidates.accepted_fact_id IS '接受后生成或复用的事实 ID';
+COMMENT ON COLUMN graph_extraction_candidates.created_at IS '创建时间';
+COMMENT ON COLUMN graph_extraction_candidates.updated_at IS '更新时间';
 
+-- 20260811_0048: Notion hosted MCP OAuth dynamic-client metadata.
+-- Existing deployments use Alembic; this guard keeps packaged bootstrap SQL compatible.
+DO $$
+BEGIN
+    IF to_regclass('public.integration_oauth_states') IS NOT NULL
+       AND NOT EXISTS (
+           SELECT 1
+           FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'integration_oauth_states'
+             AND column_name = 'oauth_metadata'
+       ) THEN
+        ALTER TABLE integration_oauth_states
+            ADD COLUMN oauth_metadata VARCHAR(4096) NOT NULL DEFAULT '';
+    END IF;
+END $$;
 -- ------------------------------------------
+-- 20260811_0049: durable idempotency for side-effecting integration actions.
+-- Alembic is canonical; this guard only covers packaged databases that already include integration tables.
+DO $$
+BEGIN
+    IF to_regclass('public.workspaces') IS NOT NULL
+       AND to_regclass('public.users') IS NOT NULL
+       AND to_regclass('public.integration_connections') IS NOT NULL THEN
+        EXECUTE $ddl$
+            CREATE TABLE IF NOT EXISTS integration_action_executions (
+                id VARCHAR(36) PRIMARY KEY,
+                workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                connection_id VARCHAR(36) NOT NULL REFERENCES integration_connections(id) ON DELETE CASCADE,
+                actor_user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                action_id VARCHAR(96) NOT NULL,
+                idempotency_key_hash VARCHAR(64) NOT NULL,
+                request_hash VARCHAR(64) NOT NULL,
+                status VARCHAR(24) NOT NULL DEFAULT 'in_progress',
+                attempt_count INTEGER NOT NULL DEFAULT 1,
+                result_payload JSON NOT NULL DEFAULT '{}'::json,
+                error_code VARCHAR(64) NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT uq_integration_action_executions_connection_action_key
+                    UNIQUE (connection_id, action_id, idempotency_key_hash)
+            )
+        $ddl$;
+        CREATE INDEX IF NOT EXISTS ix_integration_action_executions_workspace_id
+            ON integration_action_executions(workspace_id);
+        CREATE INDEX IF NOT EXISTS ix_integration_action_executions_connection_id
+            ON integration_action_executions(connection_id);
+        CREATE INDEX IF NOT EXISTS ix_integration_action_executions_actor_user_id
+            ON integration_action_executions(actor_user_id);
+        CREATE INDEX IF NOT EXISTS ix_integration_action_executions_workspace_status
+            ON integration_action_executions(workspace_id, status);
+    END IF;
+END $$;
 -- 完成
 -- ------------------------------------------
 DO $$

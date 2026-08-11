@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "gmail",
+  "version": "1.0.0",
+  "actions": [
+    "gmail.create_draft",
+    "gmail.read_message",
+    "gmail.search_messages",
+    "gmail.send_message"
+  ],
+  "permissions": [
+    "https://www.googleapis.com/auth/gmail.compose",
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send"
+  ],
+  "dataClassifications": [
+    "email_body",
+    "email_metadata",
+    "external_recipient"
+  ],
+  "releaseNotes": [
+    "Stable Gmail search, read, draft, and send actions."
+  ]
+}

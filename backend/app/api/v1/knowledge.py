@@ -4,49 +4,10 @@ import asyncio
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from app.libs.logging import get_logger
-from app.schemas.knowledge import (
-    CreateKnowledgeBaseRequest,
-    CreateManualDocumentRequest,
-    DocumentSegmentListResponse,
-    DocumentSegmentResponse,
-    KnowledgeBaseListResponse,
-    KnowledgeBaseResponse,
-    KnowledgeBaseStatisticsResponse,
-    KnowledgeDocumentListResponse,
-    KnowledgeDocumentResponse,
-    QueryLogListResponse,
-    QueryLogResponse,
-    QueryStatisticsResponse,
-    RetrieveRequest,
-    RetrieveResponse,
-    SegmentationPreviewItem,
-    SegmentationPreviewRequest,
-    SegmentationPreviewResponse,
-    UpdateKnowledgeBaseRequest,
-    UpdateSegmentRequest,
-    UploadDocumentResponse,
-    ProcessRuleResponse,
-    UpdateProcessRuleRequest,
-    ReindexAllRequest,
-    GraphBuildResponse,
-    GraphBuildRequest,
-    GraphGovernanceResponse,
-    GraphDocumentVersionListResponse,
-    GraphRollbackResponse,
-    GraphSearchRequest,
-    GraphSearchResponse,
-)
-from app.models.knowledge import KnowledgeBase, KnowledgeDocument
-from app.services.graph_service import GraphService, build_hybrid_context
-from app.services.knowledge_service import KnowledgeService
-from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
-from app.db.session_factory import session_factory
-from app.utils.datetime import format_datetime
 from app.api.v1.identity import (
     WorkspaceContext,
     current_workspace_context,
@@ -55,6 +16,57 @@ from app.api.v1.identity import (
     require_csrf_token,
     require_workspace_capability,
 )
+from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
+from app.models.knowledge import KnowledgeBase, KnowledgeDocument
+from app.schemas.knowledge import (
+    CreateKnowledgeBaseRequest,
+    CreateManualDocumentRequest,
+    DocumentSegmentListResponse,
+    DocumentSegmentResponse,
+    GraphBuildRequest,
+    GraphBuildResponse,
+    GraphCandidateDisambiguationResponse,
+    GraphCandidateReviewRequest,
+    GraphCandidateReviewResponse,
+    GraphDisambiguationFeedbackRequest,
+    GraphDisambiguationFeedbackResponse,
+    GraphDocumentVersionListResponse,
+    GraphExtractionCandidateListResponse,
+    GraphExtractionRetryRequest,
+    GraphExtractionRunRequest,
+    GraphExtractionRunResponse,
+    GraphGovernanceResponse,
+    GraphOrphanRepairRequest,
+    GraphOrphanRepairResponse,
+    GraphRollbackResponse,
+    GraphSearchRequest,
+    GraphSearchResponse,
+    KnowledgeBaseListResponse,
+    KnowledgeBaseResponse,
+    KnowledgeBaseStatisticsResponse,
+    KnowledgeDocumentListResponse,
+    KnowledgeDocumentResponse,
+    ProcessRuleResponse,
+    QueryLogListResponse,
+    QueryLogResponse,
+    QueryStatisticsResponse,
+    ReindexAllRequest,
+    RetrieveRequest,
+    RetrieveResponse,
+    SegmentationPreviewRequest,
+    SegmentationPreviewResponse,
+    UpdateDocumentGraphExtractionRequest,
+    UpdateKnowledgeBaseRequest,
+    UpdateProcessRuleRequest,
+    UpdateSegmentRequest,
+    UploadDocumentResponse,
+)
+from app.services.graph_extraction_service import GraphExtractionService
+from app.services.graph_service import GraphService, build_hybrid_context
+from app.services.knowledge_service import KnowledgeService
+from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
+from app.utils.datetime import format_datetime
 
 logger = get_logger("api.knowledge")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -64,6 +76,7 @@ DEFAULT_WORKSPACE_ID = current_workspace_id
 service = KnowledgeService()
 storage_service = ObjectStorageService()
 graph_service = GraphService()
+graph_extraction_service = GraphExtractionService()
 
 
 async def _append_resource_audit(
@@ -106,6 +119,7 @@ def _kb_to_response(kb, document_count: int = 0) -> KnowledgeBaseResponse:
         indexing_technique=kb.indexing_technique,
         parser_id=kb.parser_id or "paddle_ocr",
         retrieval_config=kb.retrieval_config or {},
+        graph_extraction_config=kb.graph_extraction_config or {},
         enabled=kb.enabled,
         document_count=document_count,
         created_by=kb.created_by,
@@ -126,6 +140,7 @@ def _doc_to_response(doc, hit_count: int = 0) -> KnowledgeDocumentResponse:
         word_count=doc.word_count,
         token_count=doc.token_count,
         error_message=doc.error_message,
+        graph_extraction_config=doc.graph_extraction_config or {},
         enabled=doc.enabled,
         hit_count=hit_count,
         created_at=_format_datetime(doc.created_at),
@@ -286,6 +301,242 @@ async def get_graph_governance_status(
         )
     return GraphGovernanceResponse(**result)
 
+
+@router.post(
+    "/{kb_id}/graph/governance/repair",
+    response_model=GraphOrphanRepairResponse,
+    dependencies=[
+        Depends(require_workspace_capability("knowledge.edit")),
+        Depends(require_csrf_token),
+    ],
+)
+async def repair_graph_orphan_facts(
+    kb_id: str,
+    req: GraphOrphanRepairRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Preview or quarantine active graph facts with invalid source bindings."""
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        result = await graph_service.repair_orphan_facts(
+            session,
+            workspace_id=context.workspace_id,
+            knowledge_base_id=kb_id,
+            dry_run=req.dry_run,
+            limit=req.limit,
+            operator_reason=req.operator_reason,
+            actor_id=(context.user.id if context.user else ""),
+        )
+        if not req.dry_run:
+            await session.commit()
+    return GraphOrphanRepairResponse(**result)
+
+@router.post(
+    "/{kb_id}/graph/extraction/run",
+    response_model=GraphExtractionRunResponse,
+    dependencies=[
+        Depends(require_workspace_capability("knowledge.edit")),
+        Depends(require_csrf_token),
+    ],
+)
+async def run_graph_llm_extraction(
+    kb_id: str,
+    req: GraphExtractionRunRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Run deny-by-default LLM extraction and persist reviewable candidates only."""
+    async with session_factory.create_session() as session:
+        try:
+            result = await graph_extraction_service.extract_candidates(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                document_ids=req.document_ids,
+                actor_id=(context.user.id if context.user else ""),
+            )
+        except ValueError as exc:
+            await session.rollback()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await session.commit()
+    return GraphExtractionRunResponse(**result)
+
+
+@router.post(
+    "/{kb_id}/graph/extraction/runs/{run_id}/retry",
+    response_model=GraphExtractionRunResponse,
+    dependencies=[
+        Depends(require_workspace_capability("knowledge.edit")),
+        Depends(require_csrf_token),
+    ],
+)
+async def retry_graph_llm_extraction_failures(
+    kb_id: str,
+    run_id: str,
+    req: GraphExtractionRetryRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Replay only failed source segments recorded by a scoped extraction run."""
+    async with session_factory.create_session() as session:
+        try:
+            result = await graph_extraction_service.retry_failed_segments(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                failed_run_id=run_id,
+                actor_id=(context.user.id if context.user else ""),
+                reason=req.reason,
+            )
+        except ValueError as exc:
+            await session.rollback()
+            message = str(exc)
+            status_code = 404 if "not found" in message.lower() else 409
+            raise HTTPException(status_code=status_code, detail=message) from exc
+        await session.commit()
+    return GraphExtractionRunResponse(**result)
+
+
+@router.get(
+    "/{kb_id}/graph/extraction/candidates",
+    response_model=GraphExtractionCandidateListResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+)
+async def list_graph_extraction_candidates(
+    kb_id: str,
+    status: str | None = Query(
+        default=None,
+        pattern="^(pending|accepted|rejected)$",
+    ),
+    document_id: str | None = Query(default=None, alias="documentId"),
+    limit: int = Query(default=100, ge=1, le=500),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    async with session_factory.create_session() as session:
+        kb = await session.scalar(
+            select(KnowledgeBase.id).where(
+                KnowledgeBase.id == kb_id,
+                KnowledgeBase.workspace_id == context.workspace_id,
+            )
+        )
+        if not kb:
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+        result = await graph_extraction_service.list_candidates(
+            session,
+            workspace_id=context.workspace_id,
+            knowledge_base_id=kb_id,
+            status=status,
+            document_id=document_id,
+            limit=limit,
+        )
+    return GraphExtractionCandidateListResponse(**result)
+
+
+@router.get(
+    "/{kb_id}/graph/extraction/candidates/{candidate_id}/disambiguation",
+    response_model=GraphCandidateDisambiguationResponse,
+    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+)
+async def suggest_graph_candidate_entities(
+    kb_id: str,
+    candidate_id: str,
+    limit: int = Query(default=5, ge=1, le=20),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Return scoped entity suggestions without mutating aliases or facts."""
+    async with session_factory.create_session() as session:
+        try:
+            result = await graph_extraction_service.suggest_candidate_entities(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                candidate_id=candidate_id,
+                limit=limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return GraphCandidateDisambiguationResponse(**result)
+
+
+@router.post(
+    "/{kb_id}/graph/extraction/candidates/{candidate_id}/disambiguation/feedback",
+    response_model=GraphDisambiguationFeedbackResponse,
+    dependencies=[
+        Depends(require_workspace_capability("knowledge.edit")),
+        Depends(require_csrf_token),
+    ],
+)
+async def record_graph_candidate_disambiguation_feedback(
+    kb_id: str,
+    candidate_id: str,
+    req: GraphDisambiguationFeedbackRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Record scoped human feedback without changing aliases or facts."""
+    async with session_factory.create_session() as session:
+        try:
+            result = await graph_extraction_service.record_disambiguation_feedback(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                candidate_id=candidate_id,
+                side=req.side,
+                suggested_entity_id=req.suggested_entity_id,
+                decision=req.decision,
+                reason=req.reason,
+                actor_id=(context.user.id if context.user else ""),
+            )
+        except ValueError as exc:
+            await session.rollback()
+            message = str(exc)
+            status_code = 404 if "not found" in message.lower() else 409
+            raise HTTPException(status_code=status_code, detail=message) from exc
+        await session.commit()
+    return GraphDisambiguationFeedbackResponse(**result)
+
+@router.post(
+    "/{kb_id}/graph/extraction/candidates/{candidate_id}/review",
+    response_model=GraphCandidateReviewResponse,
+    dependencies=[
+        Depends(require_workspace_capability("knowledge.edit")),
+        Depends(require_csrf_token),
+    ],
+)
+async def review_graph_extraction_candidate(
+    kb_id: str,
+    candidate_id: str,
+    req: GraphCandidateReviewRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Accept with explicit canonicalization or reject without deleting the candidate."""
+    async with session_factory.create_session() as session:
+        try:
+            result = await graph_extraction_service.review_candidate(
+                session,
+                workspace_id=context.workspace_id,
+                knowledge_base_id=kb_id,
+                candidate_id=candidate_id,
+                action=req.action,
+                actor_id=(context.user.id if context.user else ""),
+                reason=req.reason,
+                canonical_subject=req.canonical_subject,
+                canonical_predicate=req.canonical_predicate,
+                canonical_object=req.canonical_object,
+                confirm_subject_alias=req.confirm_subject_alias,
+                confirm_object_alias=req.confirm_object_alias,
+            )
+        except ValueError as exc:
+            await session.rollback()
+            message = str(exc)
+            status_code = 404 if "not found" in message.lower() else 409
+            raise HTTPException(status_code=status_code, detail=message) from exc
+        await session.commit()
+    return GraphCandidateReviewResponse(**result)
 
 @router.get(
     "/{kb_id}/graph/versions",
@@ -646,6 +897,7 @@ async def get_document(kb_id: str, doc_id: str):
         "word_count": doc.word_count,
         "token_count": doc.token_count,
         "error_message": doc.error_message,
+        "graph_extraction_config": doc.graph_extraction_config or {},
         "enabled": doc.enabled,
         "content": content,
         "file_size": file_size,
@@ -653,6 +905,43 @@ async def get_document(kb_id: str, doc_id: str):
         "updated_at": _format_datetime(doc.updated_at),
     }
 
+
+@router.patch(
+    "/{kb_id}/documents/{doc_id}/graph-extraction",
+    response_model=KnowledgeDocumentResponse,
+    dependencies=[
+        Depends(require_workspace_capability("knowledge.edit")),
+        Depends(require_csrf_token),
+    ],
+)
+async def update_document_graph_extraction(
+    kb_id: str,
+    doc_id: str,
+    req: UpdateDocumentGraphExtractionRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """Set a document-level override without bypassing the knowledge-base root gate."""
+    async with session_factory.create_session() as session:
+        document = await session.scalar(
+            select(KnowledgeDocument).where(
+                KnowledgeDocument.id == doc_id,
+                KnowledgeDocument.knowledge_base_id == kb_id,
+                KnowledgeDocument.workspace_id == context.workspace_id,
+            )
+        )
+        if document is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+        document.graph_extraction_config = req.config.model_dump(exclude_none=True)
+        await session.commit()
+        await session.refresh(document)
+    await _append_resource_audit(
+        context,
+        action="knowledge_document.graph_extraction_updated",
+        resource_type="knowledge_document",
+        resource_id=doc_id,
+        metadata={"knowledge_base_id": kb_id},
+    )
+    return _doc_to_response(document)
 
 @router.delete("/{kb_id}/documents/{doc_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
 async def delete_document(
@@ -964,10 +1253,11 @@ async def debug_document(kb_id: str, doc_id: str):
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
-    from app.db.session_factory import session_factory
-    from app.repositories.knowledge_repository import KnowledgeRepository
     from sqlalchemy import select
+
+    from app.db.session_factory import session_factory
     from app.models.knowledge import DocumentSegment
+    from app.repositories.knowledge_repository import KnowledgeRepository
 
     async with session_factory.create_session() as session:
         repo = KnowledgeRepository(session)

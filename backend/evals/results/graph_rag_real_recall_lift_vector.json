@@ -1,0 +1,63 @@
+{
+  "real-graph-recall-lift-low-topk": {
+    "query": "千智与 Sim、Dify 分别是什么关系？",
+    "results": [
+      {
+        "content": "## 一、产品定位\n\n> **千智 = 中国版 Sim：用自然语言一键创建 AI 工作流和数字员工**\n\n千智是一个面向中国企业和个人用户的智能体工作台，让用户通过自然语言创建、调整、运行和复用 AI 工作流与数字员工。",
+        "score": 0.8786666587193872,
+        "document_id": "千智商业BP.md",
+        "document_name": "千智商业BP.md",
+        "metadata": {
+          "doc_id": "f183e612-b1b7-4442-baa7-c7bb9392f923",
+          "format": "markdown",
+          "source": "千智商业BP.md",
+          "heading": "一、产品定位",
+          "doc_hash": "71c7334ce776af9a422bfb1c47c7a027",
+          "segment_id": "f183e612-b1b7-4442-baa7-c7bb9392f923",
+          "chunk_index": 0,
+          "document_id": "千智商业BP.md",
+          "total_chunks": 1,
+          "document_name": "千智商业BP.md",
+          "heading_level": 2,
+          "score": 0.8786666587193872,
+          "vector_id": "f183e612-b1b7-4442-baa7-c7bb9392f923",
+          "semantic_score": 0.8786666587193872
+        }
+      }
+    ],
+    "total": 1,
+    "retrieval_route": "graph_relation",
+    "route_confidence": 0.9,
+    "route_reasons": [
+      "关系"
+    ],
+    "graph_results": [],
+    "context": "",
+    "citations": [],
+    "graph_timed_out": false,
+    "graph_latency_ms": 0.0,
+    "context_truncated": false,
+    "context_token_estimate": 0,
+    "context_budget_tokens": 1200,
+    "latency_ms": 93.8,
+    "answer": "根据检索上下文，千智与 Sim 的关系是：**千智是中国版 Sim**。\n\n关于千智与 Dify 的关系，**检索上下文中未提及**。",
+    "answer_latency_ms": 14994.23,
+    "token_count": 158,
+    "cost_cents": 0.0,
+    "usage": {
+      "input_tokens": 122,
+      "output_tokens": 36,
+      "total_tokens": 158,
+      "cost_cents": 0.0
+    },
+    "end_to_end_latency_ms": 15088.03,
+    "capture": {
+      "workspace_id": "default",
+      "knowledge_base_id": "2e0c5988-a14e-4333-ae29-1bd7339e7f72",
+      "uses_unified_retrieval_service": true,
+      "graph_enabled": false,
+      "answer_generation_included": true,
+      "answer_model": "qwen3.5:9b"
+    }
+  }
+}

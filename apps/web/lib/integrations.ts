@@ -43,6 +43,10 @@ export interface IntegrationInstallation {
   version: string
   latestVersion: string
   updateAvailable: boolean
+  rollbackAvailable: boolean
+  rollbackTargetVersion: string | null
+  releaseSignatureStatus: 'verified' | 'invalid'
+  releaseManifestSha256: string | null
   status: IntegrationInstallationStatus
   enabled: boolean
   installedBy: string | null
@@ -88,15 +92,21 @@ export interface IntegrationUpgradePreview {
   impact: IntegrationInstallationImpact
 }
 
-export type NativeIntegrationProvider = 'gmail' | 'google-calendar' | 'feishu' | 'dingtalk'
+export interface IntegrationRollbackPreview {
+  installationId: string
+  pluginId: string
+  currentVersion: string
+  targetVersion: string
+  rollbackAvailable: boolean
+  diff: IntegrationUpgradePreview['diff']
+  impact: IntegrationInstallationImpact
+}
+export type NativeIntegrationProvider = 'gmail' | 'google-calendar' | 'outlook' | 'github' | 'notion' | 'feishu' | 'dingtalk'
 export type IntegrationProvider =
   | NativeIntegrationProvider
   | 'wecom'
   | 'wechat'
-  | 'outlook'
-  | 'github'
   | 'slack'
-  | 'notion'
   | 'microsoft-teams'
 export type IntegrationAuthorizationMode = 'user_oauth' | 'workspace_app' | 'api_key' | 'webhook'
 
@@ -165,6 +175,19 @@ export interface IntegrationAcceptanceResponse {
   checks: IntegrationAcceptanceCheck[]
 }
 
+export interface IntegrationActionExecution {
+  id: string
+  connectionId: string
+  actionId: 'outlook.create_draft' | 'outlook.send_message'
+  status: 'in_progress' | 'uncertain' | 'succeeded' | 'failed'
+  attemptCount: number
+  errorCode: string
+  canReconcile: boolean
+  reconcileAfter: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export type IntegrationActionId =
   | 'gmail.search_messages'
   | 'gmail.read_message'
@@ -174,6 +197,17 @@ export type IntegrationActionId =
   | 'google-calendar.find_free_time'
   | 'google-calendar.create_event'
   | 'google-calendar.update_event'
+  | 'outlook.search_messages'
+  | 'outlook.read_message'
+  | 'outlook.create_draft'
+  | 'outlook.send_message'
+  | 'github.get_me'
+  | 'github.search_repositories'
+  | 'github.get_file_contents'
+  | 'github.list_issues'
+  | 'notion.get_self'
+  | 'notion.search'
+  | 'notion.fetch'
   | 'feishu.send_message'
   | 'feishu.bitable.list_records'
   | 'feishu.bitable.create_record'
@@ -257,6 +291,20 @@ export function upgradeIntegration(installationId: string, preview: IntegrationU
   })
 }
 
+export function getIntegrationRollbackPreview(installationId: string, targetVersion?: string) {
+  const suffix = targetVersion ? `?targetVersion=${encodeURIComponent(targetVersion)}` : ''
+  return apiGet<IntegrationRollbackPreview>(`/integrations/installations/${installationId}/rollback-preview${suffix}`)
+}
+
+export function rollbackIntegration(installationId: string, preview: IntegrationRollbackPreview) {
+  return apiPost<IntegrationInstallation>(`/integrations/installations/${installationId}/rollback`, {
+    expectedCurrentVersion: preview.currentVersion,
+    targetVersion: preview.targetVersion,
+    expectedImpactHash: preview.impact.impactHash,
+    confirmed: true,
+  })
+}
+
 export function uninstallIntegration(installationId: string, impactHash?: string) {
   const searchParams = new URLSearchParams()
   if (impactHash) {
@@ -298,8 +346,17 @@ export function startGmailAuthorization(displayName = '我的 Gmail') {
 export function startGoogleCalendarAuthorization(displayName = '我的 Google 日历') {
   return apiPost<{ authorizationUrl: string }>('/integrations/connections/google-calendar/authorize', { displayName })
 }
+export function startOutlookAuthorization(displayName = '我的 Outlook') {
+  return apiPost<{ authorizationUrl: string }>('/integrations/connections/outlook/authorize', { displayName })
+}
+export function startGitHubAuthorization(displayName = '我的 GitHub') {
+  return apiPost<{ authorizationUrl: string }>('/integrations/connections/github/authorize', { displayName })
+}
+export function startNotionAuthorization(displayName = '我的 Notion') {
+  return apiPost<{ authorizationUrl: string }>('/integrations/connections/notion/authorize', { displayName })
+}
 
-export function connectWorkspaceIntegration(provider: Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar'>, displayName = '') {
+export function connectWorkspaceIntegration(provider: Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar' | 'outlook' | 'github' | 'notion'>, displayName = '') {
   return apiPost<IntegrationConnection>(`/integrations/connections/${provider}/workspace`, { displayName })
 }
 
@@ -326,8 +383,32 @@ export function refreshIntegrationConnection(connectionId: string) {
   return apiPost<IntegrationConnection>(`/integrations/connections/${connectionId}/refresh`)
 }
 
-export function runIntegrationAcceptance(connectionId: string) {
-  return apiPost<IntegrationAcceptanceResponse>(`/integrations/connections/${connectionId}/acceptance`)
+export interface IntegrationAcceptanceProbe {
+  repositoryOwner?: string
+  repositoryName?: string
+  repositorySearchQuery?: string
+  testFilePath?: string
+  ensureActionBindings?: boolean
+}
+
+export function runIntegrationAcceptance(connectionId: string, probe: IntegrationAcceptanceProbe = {}) {
+  return apiPost<IntegrationAcceptanceResponse>(`/integrations/connections/${connectionId}/acceptance`, probe)
+}
+
+export function listOutlookActionExecutions(connectionId: string) {
+  return apiGet<IntegrationActionExecution[]>(`/integrations/connections/${connectionId}/outlook/action-executions`)
+}
+
+export function reconcileOutlookActionExecution(
+  connectionId: string,
+  executionId: string,
+  resolution: 'confirmed_succeeded' | 'confirmed_not_applied',
+  verification: 'draft_found' | 'sent_item_found' | 'not_found',
+) {
+  return apiPatch<IntegrationActionExecution>(
+    `/integrations/connections/${connectionId}/outlook/action-executions/${executionId}`,
+    { resolution, verification },
+  )
 }
 
 export function disconnectIntegrationConnection(connectionId: string) {

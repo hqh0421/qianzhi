@@ -15,7 +15,9 @@ from app.services.integration_catalog_service import (
     get_catalog_item,
     get_catalog_release,
     get_current_catalog_release,
+    list_catalog_releases,
 )
+from app.services.integration_release_artifact_service import IntegrationReleaseArtifactService
 
 
 def _semver_tuple(version: str) -> tuple[int, int, int]:
@@ -56,6 +58,7 @@ class IntegrationInstallationService:
         catalog_item = get_catalog_item(plugin_id)
         if catalog_item is None:
             raise ValueError("不支持安装该插件")
+        IntegrationReleaseArtifactService().verify(catalog_item.id, catalog_item.version)
         existing = await self._repo.get_by_plugin(workspace_id, plugin_id)
         if existing is not None:
             return existing, False
@@ -277,8 +280,111 @@ class IntegrationInstallationService:
         impact = await self.get_impact(workspace_id=workspace_id, installation_id=installation_id)
         if impact["impact_hash"] != expected_impact_hash:
             raise ValueError("受影响资源已变化，请重新审阅升级影响")
+        IntegrationReleaseArtifactService().verify(record.plugin_id, target_version)
         record.version = target_version
         return record
+
+    async def preview_rollback(
+        self,
+        *,
+        workspace_id: str,
+        installation_id: str,
+        target_version: str = "",
+    ) -> dict[str, object]:
+        record = await self._repo.get(workspace_id, installation_id)
+        if record is None:
+            raise ValueError("Integration installation does not exist.")
+        current = get_catalog_release(record.plugin_id, record.version)
+        if not target_version:
+            target_version = next(
+                (
+                    release.version
+                    for release in list_catalog_releases(record.plugin_id)
+                    if _semver_tuple(release.version) < _semver_tuple(record.version)
+                ),
+                "",
+            )
+        target = get_catalog_release(record.plugin_id, target_version)
+        if current is None or target is None:
+            raise ValueError("Current or target release is not present in the immutable archive.")
+        if _semver_tuple(target.version) >= _semver_tuple(record.version):
+            raise ValueError("Rollback target must be older than the installed version.")
+        verifier = IntegrationReleaseArtifactService()
+        verifier.verify(record.plugin_id, record.version)
+        verifier.verify(record.plugin_id, target.version)
+        return {
+            "installation_id": record.id,
+            "plugin_id": record.plugin_id,
+            "current_version": record.version,
+            "target_version": target.version,
+            "rollback_available": True,
+            "diff": {
+                "baseline_available": True,
+                "added_actions": sorted(target.actions - current.actions),
+                "removed_actions": sorted(current.actions - target.actions),
+                "added_permissions": sorted(target.permissions - current.permissions),
+                "removed_permissions": sorted(current.permissions - target.permissions),
+                "added_data_classifications": sorted(target.data_classifications - current.data_classifications),
+                "removed_data_classifications": sorted(current.data_classifications - target.data_classifications),
+                "release_notes": list(target.release_notes),
+                "risk_level": "high",
+                "review_required": True,
+            },
+            "impact": await self.get_impact(
+                workspace_id=workspace_id,
+                installation_id=installation_id,
+            ),
+        }
+
+    async def rollback(
+        self,
+        *,
+        workspace_id: str,
+        installation_id: str,
+        expected_current_version: str,
+        target_version: str,
+        expected_impact_hash: str,
+        confirmed: bool,
+    ) -> tuple[IntegrationInstallation, int]:
+        if not confirmed:
+            raise ValueError("Integration rollback requires explicit confirmation.")
+        record = await self._repo.get(workspace_id, installation_id)
+        if record is None:
+            raise ValueError("Integration installation does not exist.")
+        if record.version != expected_current_version:
+            raise ValueError("Integration version changed; review the rollback again.")
+        preview = await self.preview_rollback(
+            workspace_id=workspace_id,
+            installation_id=installation_id,
+            target_version=target_version,
+        )
+        if preview["impact"]["impact_hash"] != expected_impact_hash:
+            raise ValueError("Affected resources changed; review the rollback again.")
+        target = get_catalog_release(record.plugin_id, target_version)
+        if target is None:
+            raise ValueError("Rollback target is not archived.")
+        connections_result = await self._session.execute(
+            select(IntegrationConnection.id).where(
+                IntegrationConnection.workspace_id == workspace_id,
+                IntegrationConnection.installation_id == installation_id,
+            )
+        )
+        connection_ids = set(connections_result.scalars().all())
+        disabled_count = 0
+        if connection_ids:
+            bindings_result = await self._session.execute(
+                select(IntegrationActionBinding).where(
+                    IntegrationActionBinding.workspace_id == workspace_id,
+                    IntegrationActionBinding.connection_id.in_(connection_ids),
+                )
+            )
+            for binding in bindings_result.scalars().all():
+                if binding.action_id not in target.actions and (binding.enabled or binding.exposed):
+                    binding.enabled = False
+                    binding.exposed = False
+                    disabled_count += 1
+        record.version = target_version
+        return record, disabled_count
 
     async def uninstall(self, *, workspace_id: str, installation_id: str) -> bool:
         return await self._repo.delete(workspace_id, installation_id)

@@ -1,11 +1,10 @@
 """知识库 API 请求/响应 Schema。"""
 
-from enum import Enum
 from datetime import datetime
+from enum import Enum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
 
 # ── Content Type ──────────────────────────────────────────────────────
 
@@ -24,6 +23,53 @@ class ContentType(str, Enum):
         return value in cls.values()
 
 
+class GraphExtractionKnowledgeBaseConfig(BaseModel):
+    """知识库级 LLM 图谱抽取灰度和成本预算。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    enabled: bool = False
+    default_document_enabled: bool = Field(default=False, alias="defaultDocumentEnabled")
+    model_config_id: str = Field(default="", max_length=64, alias="modelConfigId")
+    max_input_tokens: int = Field(default=4000, ge=256, le=8000, alias="maxInputTokens")
+    max_output_tokens: int = Field(default=1000, ge=128, le=4000, alias="maxOutputTokens")
+    max_candidates_per_segment: int = Field(
+        default=20,
+        ge=1,
+        le=50,
+        alias="maxCandidatesPerSegment",
+    )
+    max_segments_per_run: int = Field(default=100, ge=1, le=500, alias="maxSegmentsPerRun")
+    max_json_repair_attempts: int = Field(
+        default=0,
+        ge=0,
+        le=2,
+        alias="maxJsonRepairAttempts",
+    )
+
+
+class GraphExtractionDocumentConfig(BaseModel):
+    """文档级 LLM 图谱抽取灰度覆盖；未配置字段继承知识库。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    enabled: bool | None = None
+    model_config_id: str | None = Field(default=None, max_length=64, alias="modelConfigId")
+    max_input_tokens: int | None = Field(default=None, ge=256, le=8000, alias="maxInputTokens")
+    max_output_tokens: int | None = Field(default=None, ge=128, le=4000, alias="maxOutputTokens")
+    max_candidates_per_segment: int | None = Field(
+        default=None,
+        ge=1,
+        le=50,
+        alias="maxCandidatesPerSegment",
+    )
+    max_json_repair_attempts: int | None = Field(
+        default=None,
+        ge=0,
+        le=2,
+        alias="maxJsonRepairAttempts",
+    )
+
 # ── Knowledge Base ────────────────────────────────────────────────────
 
 class CreateKnowledgeBaseRequest(BaseModel):
@@ -38,6 +84,10 @@ class CreateKnowledgeBaseRequest(BaseModel):
     retrieval_model: dict | None = Field(None, description="检索模型配置，包含 search_method / reranking_enable / top_k 等")
     parser_id: str | None = Field(default=None, description="PDF 解析器：paddle_ocr / mineru，不传则使用默认值 paddle_ocr")
     resource_scope: Literal["team", "personal"] = "team"
+    graph_extraction_config: GraphExtractionKnowledgeBaseConfig | None = Field(
+        default=None,
+        alias="graphExtractionConfig",
+    )
 
 
 class UpdateKnowledgeBaseRequest(BaseModel):
@@ -50,6 +100,10 @@ class UpdateKnowledgeBaseRequest(BaseModel):
     indexing_technique: str | None = Field(None, description="索引方式")
     parser_id: str | None = Field(None, description="PDF 解析器：paddle_ocr / mineru")
     retrieval_config: dict | None = Field(None, description="检索配置")
+    graph_extraction_config: GraphExtractionKnowledgeBaseConfig | None = Field(
+        default=None,
+        alias="graphExtractionConfig",
+    )
 
 
 class KnowledgeBaseResponse(BaseModel):
@@ -64,6 +118,7 @@ class KnowledgeBaseResponse(BaseModel):
     indexing_technique: str = "high_quality"
     parser_id: str = "paddle_ocr"
     retrieval_config: dict = Field(default_factory=dict)
+    graph_extraction_config: dict = Field(default_factory=dict)
     enabled: bool = True
     document_count: int = 0
     created_by: str | None = None
@@ -134,11 +189,17 @@ class KnowledgeDocumentResponse(BaseModel):
     word_count: int = 0
     token_count: int = 0
     error_message: str | None = None
+    graph_extraction_config: dict = Field(default_factory=dict)
     enabled: bool = True
     hit_count: int = 0
     created_at: str
     updated_at: str
 
+
+class UpdateDocumentGraphExtractionRequest(BaseModel):
+    """更新单文档 Graph LLM 抽取灰度覆盖。"""
+
+    config: GraphExtractionDocumentConfig
 
 class KnowledgeDocumentListResponse(BaseModel):
     """知识库文档列表响应。"""
@@ -278,6 +339,153 @@ class GraphBuildRequest(BaseModel):
     replace_existing: bool = Field(default=True, alias="replaceExisting")
 
 
+class GraphExtractionRunRequest(BaseModel):
+    """按灰度配置运行 LLM 候选抽取。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    document_ids: list[str] = Field(default_factory=list, max_length=100, alias="documentIds")
+
+
+class GraphExtractionRetryRequest(BaseModel):
+    """Replay only failed segments recorded by an earlier extraction run."""
+
+    reason: str = Field(default="", max_length=500)
+
+
+class GraphExtractionRunResponse(BaseModel):
+    """LLM 候选抽取成本与质量审计。"""
+
+    run_id: str
+    status: Literal["completed", "failed"]
+    candidate_count: int = 0
+    rejected_output_count: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    cost_cents: int = 0
+    failed_segment_count: int = 0
+    failed_segments: list[dict[str, Any]] = Field(default_factory=list)
+    repair_attempt_count: int = 0
+    repaired_segment_count: int = 0
+    retry_of_run_id: str | None = None
+    retry_reason: str = ""
+    skipped_document_ids: list[str] = Field(default_factory=list)
+    auto_materialized_facts: Literal[0] = 0
+
+
+class GraphExtractionCandidateItem(BaseModel):
+    """保留原始值、来源和审核结果的图谱候选。"""
+
+    candidate_id: str
+    build_run_id: str | None = None
+    source_document_id: str
+    source_segment_id: str
+    subject: str
+    predicate: str
+    object: str
+    subject_type: str = "unknown"
+    object_type: str = "unknown"
+    evidence_text: str
+    confidence: float = 0.0
+    status: Literal["pending", "accepted", "rejected"]
+    extractor_version: str
+    raw_payload: dict[str, Any] = Field(default_factory=dict)
+    review_metadata: dict[str, Any] = Field(default_factory=dict)
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    accepted_fact_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class GraphExtractionCandidateListResponse(BaseModel):
+    candidates: list[GraphExtractionCandidateItem] = Field(default_factory=list)
+    total: int = 0
+
+
+class GraphEntityDisambiguationSuggestion(BaseModel):
+    """Read-only entity candidate; never implies an automatic semantic merge."""
+
+    entity_id: str
+    canonical_name: str
+    entity_type: str = "unknown"
+    aliases: list[str] = Field(default_factory=list)
+    score: float = 0.0
+    reasons: list[str] = Field(default_factory=list)
+    safe_auto_merge: bool = False
+    mention_count: int = 0
+    feedback_decision: Literal["relevant", "not_relevant", "unsure"] | None = None
+    feedback_reason: str = ""
+
+
+class GraphCandidateDisambiguationResponse(BaseModel):
+    candidate_id: str
+    subject_suggestions: list[GraphEntityDisambiguationSuggestion] = Field(
+        default_factory=list
+    )
+    object_suggestions: list[GraphEntityDisambiguationSuggestion] = Field(
+        default_factory=list
+    )
+    automatic_merge_performed: Literal[False] = False
+
+
+class GraphDisambiguationFeedbackRequest(BaseModel):
+    """Record human relevance feedback without merging an entity."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    side: Literal["subject", "object"]
+    suggested_entity_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        alias="suggestedEntityId",
+    )
+    decision: Literal["relevant", "not_relevant", "unsure"]
+    reason: str = Field(default="", max_length=500)
+
+
+class GraphDisambiguationFeedbackResponse(BaseModel):
+    run_id: str
+    candidate_id: str
+    feedback: dict[str, Any]
+    feedback_count: int = 0
+    automatic_merge_performed: Literal[False] = False
+
+
+class GraphCandidateReviewRequest(BaseModel):
+    """接受或拒绝候选；接受时可显式给出消歧后的规范名称。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    action: Literal["accept", "reject"]
+    reason: str = Field(default="", max_length=500)
+    canonical_subject: str | None = Field(
+        default=None,
+        max_length=300,
+        alias="canonicalSubject",
+    )
+    canonical_predicate: str | None = Field(
+        default=None,
+        max_length=160,
+        alias="canonicalPredicate",
+    )
+    canonical_object: str | None = Field(
+        default=None,
+        max_length=300,
+        alias="canonicalObject",
+    )
+    confirm_subject_alias: bool = Field(default=False, alias="confirmSubjectAlias")
+    confirm_object_alias: bool = Field(default=False, alias="confirmObjectAlias")
+
+
+class GraphCandidateReviewResponse(BaseModel):
+    run_id: str
+    candidate: GraphExtractionCandidateItem
+    accepted_fact_id: str | None = None
+    conflicting_fact_count: int = 0
+
 class GraphBuildRunItem(BaseModel):
     """Auditable Graph RAG build run."""
 
@@ -304,6 +512,38 @@ class GraphGovernanceResponse(BaseModel):
     last_completed_at: datetime | None = None
     recent_runs: list[GraphBuildRunItem] = Field(default_factory=list)
 
+
+class GraphOrphanRepairRequest(BaseModel):
+    """受控孤儿事实修复请求；默认仅预览，不修改数据库。"""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    dry_run: bool = Field(default=True, alias="dryRun")
+    limit: int = Field(default=100, ge=1, le=500)
+    operator_reason: str = Field(default="", max_length=500, alias="operatorReason")
+
+
+class GraphOrphanRepairItem(BaseModel):
+    """可复核的孤儿事实及失效来源原因。"""
+
+    fact_id: str
+    source_document_id: str
+    source_segment_id: str
+    reasons: list[
+        Literal["document_missing_or_disabled", "segment_missing_disabled_or_mismatched"]
+    ] = Field(default_factory=list)
+
+
+class GraphOrphanRepairResponse(BaseModel):
+    """孤儿事实预览或软隔离结果。"""
+
+    run_id: str | None = None
+    action: Literal["preview", "quarantine"]
+    dry_run: bool
+    candidates: int = 0
+    quarantined_facts: int = 0
+    remaining_orphan_facts: int = 0
+    items: list[GraphOrphanRepairItem] = Field(default_factory=list)
 
 class GraphDocumentVersionItem(BaseModel):
     """Auditable document-level graph snapshot."""
@@ -340,6 +580,7 @@ class GraphRollbackResponse(BaseModel):
     restored_version_id: str | None = None
     disabled_facts: int = 0
     restored_facts: int = 0
+    skipped_quarantined_facts: int = 0
 
 
 class GraphSearchRequest(BaseModel):
@@ -438,6 +679,13 @@ class RetrieveRequest(BaseModel):
     graph_hops: int = Field(default=1, ge=1, le=2, alias="graphHops", description="关系问题的图谱扩展跳数")
 
     graph_max_nodes: int = Field(default=50, ge=2, le=500, alias="graphMaxNodes")
+    graph_max_results: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        alias="graphMaxResults",
+        description="图谱增强最多返回的事实数，与向量 top_k 独立",
+    )
     graph_timeout_ms: int = Field(default=1500, ge=50, le=30000, alias="graphTimeoutMs")
     graph_context_max_tokens: int = Field(default=2000, ge=128, le=32000, alias="graphContextMaxTokens")
     graph_conflict_policy: Literal["all", "prefer_vector", "prefer_latest"] = Field(

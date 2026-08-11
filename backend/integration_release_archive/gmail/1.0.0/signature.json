@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 2,
+  "algorithm": "Ed25519",
+  "keyId": "qianzhi-integration-release-2026-08-v2",
+  "signedAt": "2026-08-11T11:07:57Z",
+  "manifestSha256": "0faf66661e672dde292485388be7c82605ba096595e97ecf3ce2cd8a483c23b6",
+  "scanSha256": "7d381c505a4f6ff6aca429df51a7a7cc7d1ff8cae00f67db7db757029616420f",
+  "signature": "A8qh8mAAllvYecea7EuCiUL/61viHefZP5N8xqFwzTCkWVWfKRKIdn7+aJNZhpnBlBSEcBAOqeGTDRKI0Z9iCw=="
+}

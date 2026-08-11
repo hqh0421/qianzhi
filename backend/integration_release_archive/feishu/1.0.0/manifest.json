@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "feishu",
+  "version": "1.0.0",
+  "actions": [
+    "feishu.bitable.create_record",
+    "feishu.bitable.list_records",
+    "feishu.bitable.update_record",
+    "feishu.docs.read",
+    "feishu.send_message"
+  ],
+  "permissions": [
+    "bitable",
+    "document_read",
+    "message",
+    "tenant_access_token"
+  ],
+  "dataClassifications": [
+    "bitable_record",
+    "document_content",
+    "workspace_message"
+  ],
+  "releaseNotes": [
+    "Stable Feishu messaging, Bitable, and document actions."
+  ]
+}

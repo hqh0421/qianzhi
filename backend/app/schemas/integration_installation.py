@@ -17,6 +17,10 @@ class IntegrationInstallationSchema(BaseSchema):
     version: str
     latest_version: str = Field(alias="latestVersion")
     update_available: bool = Field(alias="updateAvailable")
+    rollback_available: bool = Field(alias="rollbackAvailable")
+    rollback_target_version: str | None = Field(default=None, alias="rollbackTargetVersion")
+    release_signature_status: Literal["verified", "invalid"] = Field(alias="releaseSignatureStatus")
+    release_manifest_sha256: str | None = Field(default=None, alias="releaseManifestSha256")
     status: InstallationStatus
     enabled: bool
     installed_by: str | None = Field(default=None, alias="installedBy")
@@ -80,6 +84,23 @@ class IntegrationUpgradePreview(BaseSchema):
 
 
 class IntegrationUpgradeRequest(BaseSchema):
+    expected_current_version: str = Field(alias="expectedCurrentVersion", pattern=r"^\d+\.\d+\.\d+$")
+    target_version: str = Field(alias="targetVersion", pattern=r"^\d+\.\d+\.\d+$")
+    expected_impact_hash: str = Field(alias="expectedImpactHash", min_length=64, max_length=64)
+    confirmed: bool
+
+
+class IntegrationRollbackPreview(BaseSchema):
+    installation_id: str = Field(alias="installationId")
+    plugin_id: str = Field(alias="pluginId")
+    current_version: str = Field(alias="currentVersion")
+    target_version: str = Field(alias="targetVersion")
+    rollback_available: bool = Field(alias="rollbackAvailable")
+    diff: IntegrationUpgradeDiff
+    impact: IntegrationInstallationImpact
+
+
+class IntegrationRollbackRequest(BaseSchema):
     expected_current_version: str = Field(alias="expectedCurrentVersion", pattern=r"^\d+\.\d+\.\d+$")
     target_version: str = Field(alias="targetVersion", pattern=r"^\d+\.\d+\.\d+$")
     expected_impact_hash: str = Field(alias="expectedImpactHash", min_length=64, max_length=64)

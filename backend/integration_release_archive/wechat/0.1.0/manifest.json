@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "wechat",
+  "version": "0.1.0",
+  "actions": [],
+  "permissions": [],
+  "dataClassifications": [],
+  "releaseNotes": [
+    "微信 0.1.0 catalog release."
+  ]
+}

@@ -389,6 +389,36 @@ def graph_governance_status(*, orphan_facts: int, stale_runs: int) -> str:
     return "healthy"
 
 
+def orphan_source_reasons(*, document_exists: bool, segment_exists: bool) -> list[str]:
+    """Return stable audit reasons for a fact whose source is no longer usable."""
+    reasons: list[str] = []
+    if not document_exists:
+        reasons.append("document_missing_or_disabled")
+    if not segment_exists:
+        reasons.append("segment_missing_disabled_or_mismatched")
+    return reasons
+
+
+def _orphan_source_checks(*, workspace_id: str, knowledge_base_id: str):
+    document_exists = exists(
+        select(KnowledgeDocument.id).where(
+            KnowledgeDocument.id == GraphFact.source_document_id,
+            KnowledgeDocument.workspace_id == workspace_id,
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+            KnowledgeDocument.enabled.is_(True),
+        )
+    )
+    segment_exists = exists(
+        select(DocumentSegment.id).where(
+            DocumentSegment.id == GraphFact.source_segment_id,
+            DocumentSegment.document_id == GraphFact.source_document_id,
+            DocumentSegment.workspace_id == workspace_id,
+            DocumentSegment.knowledge_base_id == knowledge_base_id,
+            DocumentSegment.enabled.is_(True),
+        )
+    )
+    return document_exists, segment_exists
+
 
 class GraphService:
     """图谱构建和受权限范围约束的只读查询。"""
@@ -488,25 +518,14 @@ class GraphService:
             )
             or 0
         )
-        document_exists = exists(
-            select(KnowledgeDocument.id).where(
-                KnowledgeDocument.id == GraphFact.source_document_id,
-                KnowledgeDocument.workspace_id == workspace_id,
-                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
-                KnowledgeDocument.enabled.is_(True),
-            )
-        )
-        segment_exists = exists(
-            select(DocumentSegment.id).where(
-                DocumentSegment.id == GraphFact.source_segment_id,
-                DocumentSegment.workspace_id == workspace_id,
-                DocumentSegment.knowledge_base_id == knowledge_base_id,
-                DocumentSegment.enabled.is_(True),
-            )
+        document_exists, segment_exists = _orphan_source_checks(
+            workspace_id=workspace_id,
+            knowledge_base_id=knowledge_base_id,
         )
         fact_scope = (
             GraphFact.workspace_id == workspace_id,
             GraphFact.knowledge_base_id == knowledge_base_id,
+            GraphFact.enabled.is_(True),
         )
         orphan_facts = int(
             await session.scalar(
@@ -547,6 +566,155 @@ class GraphService:
             "run_counts": run_counts,
             "last_completed_at": last_completed_at,
             "recent_runs": [self._build_run_to_dict(run) for run in recent_runs],
+        }
+    async def repair_orphan_facts(
+        self,
+        session: AsyncSession,
+        *,
+        workspace_id: str,
+        knowledge_base_id: str,
+        dry_run: bool = True,
+        limit: int = 100,
+        operator_reason: str = "",
+        actor_id: str = "",
+    ) -> dict[str, Any]:
+        """Preview or quarantine active facts whose source can no longer be trusted.
+
+        Quarantine is deliberately non-destructive: facts are disabled and retain a
+        bounded repair history in metadata. A completed GraphBuildRun records the
+        operator action; dry runs do not mutate the database or create audit rows.
+        """
+        safe_limit = max(1, min(int(limit), 500))
+        if not dry_run:
+            await session.execute(
+                select(func.pg_advisory_xact_lock(func.hashtextextended(
+                    f"graph-build:{workspace_id}:{knowledge_base_id}", 0
+                )))
+            )
+
+        document_exists, segment_exists = _orphan_source_checks(
+            workspace_id=workspace_id,
+            knowledge_base_id=knowledge_base_id,
+        )
+        total_orphans = int(
+            await session.scalar(
+                select(func.count(GraphFact.id)).where(
+                    GraphFact.workspace_id == workspace_id,
+                    GraphFact.knowledge_base_id == knowledge_base_id,
+                    GraphFact.enabled.is_(True),
+                    or_(~document_exists, ~segment_exists),
+                )
+            )
+            or 0
+        )
+        candidate_rows = (
+            await session.execute(
+                select(
+                    GraphFact,
+                    document_exists.label("document_exists"),
+                    segment_exists.label("segment_exists"),
+                )
+                .where(
+                    GraphFact.workspace_id == workspace_id,
+                    GraphFact.knowledge_base_id == knowledge_base_id,
+                    GraphFact.enabled.is_(True),
+                    or_(~document_exists, ~segment_exists),
+                )
+                .order_by(GraphFact.created_at, GraphFact.id)
+                .limit(safe_limit)
+            )
+        ).all()
+
+        items: list[dict[str, Any]] = []
+        reason_counts: dict[str, int] = {}
+        for fact, has_document, has_segment in candidate_rows:
+            reasons = orphan_source_reasons(
+                document_exists=bool(has_document),
+                segment_exists=bool(has_segment),
+            )
+            for reason in reasons:
+                reason_counts[reason] = reason_counts.get(reason, 0) + 1
+            items.append(
+                {
+                    "fact_id": fact.id,
+                    "source_document_id": fact.source_document_id,
+                    "source_segment_id": fact.source_segment_id,
+                    "reasons": reasons,
+                }
+            )
+
+        if dry_run:
+            return {
+                "run_id": None,
+                "action": "preview",
+                "dry_run": True,
+                "candidates": len(items),
+                "quarantined_facts": 0,
+                "remaining_orphan_facts": total_orphans,
+                "items": items,
+            }
+
+        repaired_at = datetime.now(timezone.utc)
+        repair_run_id = f"gbr_{uuid.uuid4().hex}"
+        for (fact, _, _), item in zip(candidate_rows, items, strict=True):
+            metadata = dict(fact.metadata_json or {})
+            history = list(metadata.get("governance_repairs") or [])
+            history.append(
+                {
+                    "run_id": repair_run_id,
+                    "action": "quarantine_orphan_fact",
+                    "reasons": item["reasons"],
+                    "operator_reason": operator_reason.strip(),
+                    "actor_id": actor_id.strip(),
+                    "previous_enabled": True,
+                    "repaired_at": repaired_at.isoformat(),
+                }
+            )
+            metadata["governance_repairs"] = history[-20:]
+            fact.metadata_json = metadata
+            fact.enabled = False
+
+        await session.flush()
+        remaining_orphans = int(
+            await session.scalar(
+                select(func.count(GraphFact.id)).where(
+                    GraphFact.workspace_id == workspace_id,
+                    GraphFact.knowledge_base_id == knowledge_base_id,
+                    GraphFact.enabled.is_(True),
+                    or_(~document_exists, ~segment_exists),
+                )
+            )
+            or 0
+        )
+        run = GraphBuildRun(
+            id=repair_run_id,
+            workspace_id=workspace_id,
+            knowledge_base_id=knowledge_base_id,
+            extractor_version="governance-repair-v1",
+            status="completed",
+            source_document_ids=sorted({item["source_document_id"] for item in items}),
+            stats={
+                "action": "quarantine_orphan_facts",
+                "candidate_count": len(items),
+                "quarantined_fact_count": len(items),
+                "remaining_orphan_fact_count": remaining_orphans,
+                "reason_counts": reason_counts,
+                "fact_ids": [item["fact_id"] for item in items],
+                "operator_reason": operator_reason.strip(),
+                "actor_id": actor_id.strip(),
+            },
+            error_message="",
+        )
+        session.add(run)
+        await session.flush()
+        return {
+            "run_id": repair_run_id,
+            "action": "quarantine",
+            "dry_run": False,
+            "candidates": len(items),
+            "quarantined_facts": len(items),
+            "remaining_orphan_facts": remaining_orphans,
+            "items": items,
         }
     async def build_for_knowledge_base(
         self,
@@ -892,6 +1060,7 @@ class GraphService:
 
         restored: GraphDocumentVersion | None = None
         restored_count = 0
+        skipped_quarantined_count = 0
         if current.previous_version_id:
             restored = await session.scalar(
                 select(GraphDocumentVersion)
@@ -909,8 +1078,23 @@ class GraphService:
             restored.activated_at = now
             restored.superseded_at = None
             restored.rolled_back_at = None
+            quarantined = GraphFact.metadata_json.op("?")("governance_repairs")
+            skipped_quarantined_count = int(
+                await session.scalar(
+                    select(func.count(GraphFact.id)).where(
+                        GraphFact.document_version_id == restored.id,
+                        quarantined,
+                    )
+                )
+                or 0
+            )
             enabled = await session.execute(
-                update(GraphFact).where(GraphFact.document_version_id == restored.id).values(enabled=True)
+                update(GraphFact)
+                .where(
+                    GraphFact.document_version_id == restored.id,
+                    ~quarantined,
+                )
+                .values(enabled=True)
             )
             restored_count = int(enabled.rowcount or 0)
 
@@ -921,6 +1105,7 @@ class GraphService:
             "restored_version_id": restored.id if restored else None,
             "disabled_facts": int(disabled.rowcount or 0),
             "restored_facts": restored_count,
+            "skipped_quarantined_facts": skipped_quarantined_count,
         }
         session.add(
             GraphBuildRun(
@@ -1034,6 +1219,28 @@ class GraphService:
         terms = [normalize_graph_name(item) for item in re.findall(r"[\w\u4e00-\u9fff]+", query or "") if item.strip()]
         terms = list(dict.fromkeys(term for term in terms if len(term) >= 2))
         vector_ids = {str(item).strip() for item in vector_segment_ids if str(item).strip()}
+        if vector_ids:
+            authorized_vector_ids = set(
+                (
+                    await session.scalars(
+                        select(DocumentSegment.id).where(
+                            DocumentSegment.id.in_(vector_ids),
+                            DocumentSegment.workspace_id == workspace_id,
+                            DocumentSegment.knowledge_base_id == knowledge_base_id,
+                            DocumentSegment.enabled.is_(True),
+                            exists(
+                                select(KnowledgeDocument.id).where(
+                                    KnowledgeDocument.id == DocumentSegment.document_id,
+                                    KnowledgeDocument.workspace_id == workspace_id,
+                                    KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                                    KnowledgeDocument.enabled.is_(True),
+                                )
+                            ),
+                        )
+                    )
+                ).all()
+            )
+            vector_ids &= authorized_vector_ids
         if not terms and not vector_ids:
             return []
         hops = max(1, min(int(hops), 2))
@@ -1079,19 +1286,98 @@ class GraphService:
             or_(GraphFact.valid_from.is_(None), GraphFact.valid_from <= effective_as_of),
             or_(GraphFact.valid_to.is_(None), GraphFact.valid_to > effective_as_of),
         )
-        match_clauses = [
-            or_(
-                subject_entity.canonical_name.ilike(f"%{term}%"),
-                object_entity.canonical_name.ilike(f"%{term}%"),
-                GraphRelation.predicate.ilike(f"%{term}%"),
+        async def select_entity_ids(*, fuzzy: bool) -> list[Any]:
+            name_filter = (
+                or_(
+                    *(
+                        GraphEntity.canonical_name.ilike(f"%{term}%")
+                        for term in terms
+                    )
+                )
+                if fuzzy
+                else GraphEntity.canonical_name.in_(terms)
             )
-            for term in terms
+            return list(
+                (
+                    await session.scalars(
+                        select(GraphEntity.id)
+                        .where(
+                            GraphEntity.workspace_id == workspace_id,
+                            GraphEntity.knowledge_base_id == knowledge_base_id,
+                            GraphEntity.enabled.is_(True),
+                            name_filter,
+                        )
+                        .order_by(GraphEntity.id)
+                        .limit(max_nodes * 4)
+                    )
+                ).all()
+            )
+
+        async def select_relation_ids(
+            entity_ids: list[Any], *, fuzzy: bool
+        ) -> list[Any]:
+            predicate_filter = (
+                or_(
+                    *(
+                        GraphRelation.predicate.ilike(f"%{term}%")
+                        for term in terms
+                    )
+                )
+                if fuzzy
+                else GraphRelation.predicate.in_(terms)
+            )
+            relation_match_clauses = [predicate_filter]
+            if entity_ids:
+                relation_match_clauses.append(
+                    or_(
+                        GraphRelation.subject_entity_id.in_(entity_ids),
+                        GraphRelation.object_entity_id.in_(entity_ids),
+                    )
+                )
+            return list(
+                (
+                    await session.scalars(
+                        select(GraphRelation.id)
+                        .where(
+                            GraphRelation.workspace_id == workspace_id,
+                            GraphRelation.knowledge_base_id == knowledge_base_id,
+                            GraphRelation.enabled.is_(True),
+                            or_(*relation_match_clauses),
+                        )
+                        .order_by(GraphRelation.id)
+                        .limit(max_nodes * 4)
+                    )
+                ).all()
+            )
+
+        direct_relation_ids: list[Any] = []
+        if terms:
+            matched_entity_ids = await select_entity_ids(fuzzy=False)
+            direct_relation_ids = await select_relation_ids(
+                matched_entity_ids, fuzzy=False
+            )
+            if not direct_relation_ids:
+                matched_entity_ids = await select_entity_ids(fuzzy=True)
+                direct_relation_ids = await select_relation_ids(
+                    matched_entity_ids, fuzzy=True
+                )
+
+        direct_match = (
+            GraphRelation.id.in_(direct_relation_ids) if direct_relation_ids else None
+        )
+        vector_match = (
+            GraphFact.source_segment_id.in_(vector_ids) if vector_ids else None
+        )
+        seed_order = (
+            [case((vector_match, 0), else_=1), GraphFact.id]
+            if vector_match is not None
+            else [GraphFact.id]
+        )
+        seed_filters = [
+            item for item in (direct_match, vector_match) if item is not None
         ]
-        direct_match = or_(*match_clauses) if match_clauses else None
-        vector_match = GraphFact.source_segment_id.in_(vector_ids) if vector_ids else None
-        seed_order = [case((vector_match, 0), else_=1), GraphFact.id] if vector_match is not None else [GraphFact.id]
-        seed_filters = [direct_match, vector_match]
-        seed_filters = [item for item in seed_filters if item is not None]
+        if not seed_filters:
+            return []
         stmt = (
             select(GraphFact, GraphRelation, subject_entity, object_entity)
             .join(GraphRelation, GraphFact.relation_id == GraphRelation.id)
@@ -1115,6 +1401,23 @@ class GraphService:
         collected = [self._row_to_result(fact, relation, subject, object_entity, hop=1, vector_ids=vector_ids) for fact, relation, subject, object_entity in rows]
 
         if hops == 2 and entity_ids:
+            expansion_relation_stmt = (
+                select(GraphRelation.id)
+                .where(
+                    GraphRelation.workspace_id == workspace_id,
+                    GraphRelation.knowledge_base_id == knowledge_base_id,
+                    GraphRelation.enabled.is_(True),
+                    or_(
+                        GraphRelation.subject_entity_id.in_(entity_ids),
+                        GraphRelation.object_entity_id.in_(entity_ids),
+                    ),
+                )
+                .order_by(GraphRelation.id)
+                .limit(max_nodes * 4)
+            )
+            expansion_relation_ids = list(
+                (await session.scalars(expansion_relation_stmt)).all()
+            )
             expansion_stmt = (
                 select(GraphFact, GraphRelation, subject_entity, object_entity)
                 .join(GraphRelation, GraphFact.relation_id == GraphRelation.id)
@@ -1122,12 +1425,16 @@ class GraphService:
                 .join(object_entity, GraphRelation.object_entity_id == object_entity.id)
                 .where(
                     *scope,
-                    or_(GraphRelation.subject_entity_id.in_(entity_ids), GraphRelation.object_entity_id.in_(entity_ids)),
+                    GraphRelation.id.in_(expansion_relation_ids),
                 )
                 .order_by(GraphFact.id)
                 .limit(max_nodes * 4)
             )
-            expanded_rows = (await session.execute(expansion_stmt)).all()
+            expanded_rows = (
+                (await session.execute(expansion_stmt)).all()
+                if expansion_relation_ids
+                else []
+            )
             for fact, relation, subject, object_entity in expanded_rows:
                 if fact.id in seen_fact_ids:
                     continue

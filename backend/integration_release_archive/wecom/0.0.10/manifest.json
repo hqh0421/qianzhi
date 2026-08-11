@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "wecom",
+  "version": "0.0.10",
+  "actions": [],
+  "permissions": [],
+  "dataClassifications": [],
+  "releaseNotes": [
+    "企业微信 0.0.10 catalog release."
+  ]
+}

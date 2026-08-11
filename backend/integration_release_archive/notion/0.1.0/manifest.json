@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "notion",
+  "version": "0.1.0",
+  "actions": [],
+  "permissions": [],
+  "dataClassifications": [],
+  "releaseNotes": [
+    "Configuration-only Notion integration-token preview."
+  ]
+}

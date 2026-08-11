@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "github",
+  "version": "1.0.0",
+  "actions": [
+    "github.get_file_contents",
+    "github.get_me",
+    "github.list_issues",
+    "github.search_repositories"
+  ],
+  "permissions": [
+    "read:user",
+    "repo"
+  ],
+  "dataClassifications": [
+    "issue_metadata",
+    "repository_content",
+    "repository_metadata"
+  ],
+  "releaseNotes": [
+    "GitHub OAuth with an allowlisted read-only remote MCP toolset."
+  ]
+}

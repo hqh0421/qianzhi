@@ -1,0 +1,51 @@
+{
+  "workspace_id": "default",
+  "fixture_fact_count": 5000,
+  "fixture_entity_count": 5001,
+  "fixture_insert_ms": 871.729,
+  "iterations_requested": 20,
+  "iterations_completed": 0,
+  "warmup_iterations": 3,
+  "warmup_completed": 0,
+  "warmup_timeout_count": 1,
+  "hops": 2,
+  "top_k": 20,
+  "max_nodes": 50,
+  "timeout_ms": 3000,
+  "timeout_count": 1,
+  "timeout_rate": 1.0,
+  "latency_ms_min": null,
+  "latency_ms_mean": null,
+  "latency_ms_p50": null,
+  "latency_ms_p95": null,
+  "latency_ms_max": null,
+  "result_count_min": 0,
+  "result_count_max": 0,
+  "transaction_rolled_back": true,
+  "quality_gates": {
+    "passed": false,
+    "checks": [
+      {
+        "name": "latency_ms_p95",
+        "observed": null,
+        "operator": "<=",
+        "threshold": 1000.0,
+        "passed": false
+      },
+      {
+        "name": "timeout_rate",
+        "observed": 1.0,
+        "operator": "<=",
+        "threshold": 0.0,
+        "passed": false
+      },
+      {
+        "name": "result_count_min",
+        "observed": 0,
+        "operator": ">",
+        "threshold": 0,
+        "passed": false
+      }
+    ]
+  }
+}

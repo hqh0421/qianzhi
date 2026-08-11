@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "google-calendar",
+  "version": "1.0.0",
+  "actions": [
+    "google-calendar.create_event",
+    "google-calendar.find_free_time",
+    "google-calendar.list_events",
+    "google-calendar.update_event"
+  ],
+  "permissions": [
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.readonly"
+  ],
+  "dataClassifications": [
+    "calendar_event_content",
+    "calendar_metadata",
+    "external_attendee"
+  ],
+  "releaseNotes": [
+    "Stable Google Calendar read, availability, create, and update actions."
+  ]
+}

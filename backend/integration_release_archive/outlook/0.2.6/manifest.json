@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "outlook",
+  "version": "0.2.6",
+  "actions": [],
+  "permissions": [],
+  "dataClassifications": [],
+  "releaseNotes": [
+    "Configuration-only Outlook catalog preview."
+  ]
+}

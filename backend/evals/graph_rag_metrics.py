@@ -6,9 +6,11 @@ This makes it usable before an LLM answer benchmark is available.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 import argparse
 import json
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +123,41 @@ def relation_triple_accuracy(expected_relations: Iterable[Any], result: Mapping[
     return len(expected & observed) / len(expected)
 
 
+def _normalize_answer(value: Any) -> str:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return re.sub(r"[^\w\u4e00-\u9fff]+", "", normalized)
+
+
+def _answer_text(result: Mapping[str, Any]) -> str:
+    for key in ("answer", "response", "generated_answer", "generatedAnswer"):
+        value = result.get(key)
+        if isinstance(value, str):
+            return value
+    return ""
+
+
+def answer_exact_match(expected_answers: Iterable[str], result: Mapping[str, Any]) -> float:
+    expected = {
+        _normalize_answer(item)
+        for item in expected_answers
+        if _normalize_answer(item)
+    }
+    if not expected:
+        return 0.0
+    return float(_normalize_answer(_answer_text(result)) in expected)
+
+
+def answer_keyword_accuracy(expected_keywords: Iterable[str], result: Mapping[str, Any]) -> float:
+    expected = {
+        _normalize_answer(item)
+        for item in expected_keywords
+        if _normalize_answer(item)
+    }
+    if not expected:
+        return 0.0
+    answer = _normalize_answer(_answer_text(result))
+    return len({item for item in expected if item in answer}) / len(expected)
+
 def _observed_number(result: Mapping[str, Any], *keys: str) -> float | None:
     config = _retrieval_config(result)
     usage = result.get("usage")
@@ -160,6 +197,8 @@ def evaluate_case(case: Mapping[str, Any], result: Mapping[str, Any]) -> dict[st
     hybrid_recall = recall_at_k(expected_segments, result)
     vector_recall = vector_recall_at_k(expected_segments, result)
     observed_route = _observed_route(result)
+    expected_subjects = case.get("expected_subjects", [])
+    expected_relations = case.get("expected_relations", [])
     scored = {
         "id": case.get("id", ""),
         "route_correct": observed_route == case.get("expected_route"),
@@ -170,15 +209,24 @@ def evaluate_case(case: Mapping[str, Any], result: Mapping[str, Any]) -> dict[st
         "retrieval_recall_lift": round(hybrid_recall - vector_recall, 4),
         "graph_added_source_count": graph_added_source_count(result),
         "citation_coverage": citation_coverage(expected_segments, result),
-        "relation_fact_accuracy": relation_fact_accuracy(case.get("expected_subjects", []), result),
-        "relation_triple_accuracy": relation_triple_accuracy(case.get("expected_relations", []), result),
+        "relation_fact_labeled": bool(expected_subjects),
+        "relation_fact_accuracy": relation_fact_accuracy(expected_subjects, result),
+        "relation_triple_labeled": bool(expected_relations),
+        "relation_triple_accuracy": relation_triple_accuracy(expected_relations, result),
         "graph_attempted": observed_route == "graph_relation",
         "graph_timed_out": _observed_bool(result, "graph_timed_out", "timed_out"),
         "context_truncated": _observed_bool(result, "context_truncated", "graph_context_truncated"),
     }
     observed_metrics = {
         "latency_ms": _observed_number(result, "latency_ms", "latencyMs"),
+        "answer_latency_ms": _observed_number(
+            result, "answer_latency_ms", "answerLatencyMs"
+        ),
+        "end_to_end_latency_ms": _observed_number(
+            result, "end_to_end_latency_ms", "endToEndLatencyMs"
+        ),
         "token_count": _observed_number(result, "token_count", "total_tokens", "totalTokens"),
+        "cost_cents": _observed_number(result, "cost_cents", "costCents"),
         "graph_latency_ms": _observed_number(result, "graph_latency_ms", "graphLatencyMs"),
         "context_token_estimate": _observed_number(
             result,
@@ -188,6 +236,18 @@ def evaluate_case(case: Mapping[str, Any], result: Mapping[str, Any]) -> dict[st
         ),
     }
     scored.update({key: value for key, value in observed_metrics.items() if value is not None})
+    if "end_to_end_latency_ms" not in scored and "latency_ms" in scored:
+        scored["end_to_end_latency_ms"] = round(
+            float(scored["latency_ms"]) + float(scored.get("answer_latency_ms", 0.0)),
+            2,
+        )
+    expected_answers = case.get("expected_answers", [])
+    expected_keywords = case.get("expected_answer_keywords", [])
+    scored["answer_labeled"] = bool(expected_answers or expected_keywords)
+    if expected_answers:
+        scored["answer_exact_match"] = answer_exact_match(expected_answers, result)
+    if expected_keywords:
+        scored["answer_keyword_accuracy"] = answer_keyword_accuracy(expected_keywords, result)
     return scored
 
 
@@ -239,7 +299,18 @@ def evaluate_dataset(
     timeout_count = sum(bool(item["graph_timed_out"]) for item in graph_attempts)
     truncated_count = sum(bool(item["context_truncated"]) for item in graph_attempts)
     latencies = [float(item["latency_ms"]) for item in scored if "latency_ms" in item]
+    answer_latencies = [
+        float(item["answer_latency_ms"])
+        for item in scored
+        if "answer_latency_ms" in item
+    ]
+    end_to_end_latencies = [
+        float(item["end_to_end_latency_ms"])
+        for item in scored
+        if "end_to_end_latency_ms" in item
+    ]
     token_counts = [float(item["token_count"]) for item in scored if "token_count" in item]
+    costs = [float(item["cost_cents"]) for item in scored if "cost_cents" in item]
     graph_latencies = [
         float(item["graph_latency_ms"])
         for item in graph_attempts
@@ -251,6 +322,11 @@ def evaluate_dataset(
         if "context_token_estimate" in item
     ]
     graph_attempt_count = len(graph_attempts)
+    relation_fact_cases = [item for item in scored if item["relation_fact_labeled"]]
+    relation_triple_cases = [item for item in scored if item["relation_triple_labeled"]]
+    answer_labeled_cases = [item for item in scored if item["answer_labeled"]]
+    answer_exact_cases = [item for item in scored if "answer_exact_match" in item]
+    answer_keyword_cases = [item for item in scored if "answer_keyword_accuracy" in item]
     return {
         "total_cases": len(case_items),
         "scored_cases": count,
@@ -265,13 +341,42 @@ def evaluate_dataset(
         "retrieval_recall_lift": mean(evidence_cases, "retrieval_recall_lift"),
         "graph_added_source_count_avg": mean(evidence_cases, "graph_added_source_count"),
         "citation_coverage": mean(scored, "citation_coverage"),
-        "relation_fact_accuracy": mean(scored, "relation_fact_accuracy"),
-        "relation_triple_accuracy": mean(scored, "relation_triple_accuracy"),
+        "relation_fact_sample_count": len(relation_fact_cases),
+        "relation_fact_accuracy": (
+            mean(relation_fact_cases, "relation_fact_accuracy")
+            if relation_fact_cases
+            else None
+        ),
+        "relation_triple_sample_count": len(relation_triple_cases),
+        "relation_triple_accuracy": (
+            mean(relation_triple_cases, "relation_triple_accuracy")
+            if relation_triple_cases
+            else None
+        ),
+        "answer_labeled_sample_count": len(answer_labeled_cases),
+        "answer_exact_match_sample_count": len(answer_exact_cases),
+        "answer_exact_match": (
+            mean(answer_exact_cases, "answer_exact_match") if answer_exact_cases else None
+        ),
+        "answer_keyword_sample_count": len(answer_keyword_cases),
+        "answer_keyword_accuracy": (
+            mean(answer_keyword_cases, "answer_keyword_accuracy")
+            if answer_keyword_cases
+            else None
+        ),
         "latency_sample_count": len(latencies),
         "latency_ms_p50": _percentile(latencies, 0.50),
         "latency_ms_p95": _percentile(latencies, 0.95),
+        "answer_latency_sample_count": len(answer_latencies),
+        "answer_latency_ms_p50": _percentile(answer_latencies, 0.50),
+        "answer_latency_ms_p95": _percentile(answer_latencies, 0.95),
+        "end_to_end_latency_sample_count": len(end_to_end_latencies),
+        "end_to_end_latency_ms_p50": _percentile(end_to_end_latencies, 0.50),
+        "end_to_end_latency_ms_p95": _percentile(end_to_end_latencies, 0.95),
         "token_sample_count": len(token_counts),
         "token_count_avg": round(sum(token_counts) / len(token_counts), 2) if token_counts else None,
+        "cost_sample_count": len(costs),
+        "cost_cents_avg": round(sum(costs) / len(costs), 4) if costs else None,
         "graph_attempt_count": graph_attempt_count,
         "graph_timeout_count": timeout_count,
         "graph_timeout_rate": (
@@ -299,6 +404,12 @@ def evaluate_quality_gates(
     max_graph_timeout_rate: float | None = None,
     max_graph_latency_p95_ms: float | None = None,
     max_context_token_avg: float | None = None,
+    max_cost_cents_avg: float | None = None,
+    max_end_to_end_latency_p95_ms: float | None = None,
+    min_citation_coverage: float | None = None,
+    min_relation_fact_accuracy: float | None = None,
+    min_relation_triple_accuracy: float | None = None,
+    min_answer_keyword_accuracy: float | None = None,
 ) -> dict[str, Any]:
     """Evaluate CI gates without treating missing observations as passing."""
     checks: list[dict[str, Any]] = []
@@ -346,6 +457,50 @@ def evaluate_quality_gates(
         max_context_token_avg,
         minimum=False,
     )
+    add_check(
+        "cost_cents_avg",
+        report.get("cost_cents_avg") if report.get("cost_sample_count") else None,
+        max_cost_cents_avg,
+        minimum=False,
+    )
+    add_check(
+        "end_to_end_latency_ms_p95",
+        report.get("end_to_end_latency_ms_p95")
+        if report.get("end_to_end_latency_sample_count")
+        else None,
+        max_end_to_end_latency_p95_ms,
+        minimum=False,
+    )
+    add_check(
+        "citation_coverage",
+        report.get("citation_coverage") if report.get("scored_cases") else None,
+        min_citation_coverage,
+        minimum=True,
+    )
+    add_check(
+        "relation_fact_accuracy",
+        report.get("relation_fact_accuracy")
+        if report.get("relation_fact_sample_count")
+        else None,
+        min_relation_fact_accuracy,
+        minimum=True,
+    )
+    add_check(
+        "relation_triple_accuracy",
+        report.get("relation_triple_accuracy")
+        if report.get("relation_triple_sample_count")
+        else None,
+        min_relation_triple_accuracy,
+        minimum=True,
+    )
+    add_check(
+        "answer_keyword_accuracy",
+        report.get("answer_keyword_accuracy")
+        if report.get("answer_keyword_sample_count")
+        else None,
+        min_answer_keyword_accuracy,
+        minimum=True,
+    )
     return {"passed": all(item["passed"] for item in checks), "checks": checks}
 
 def evaluate_files(eval_path: str | Path, results_path: str | Path) -> dict[str, Any]:
@@ -364,7 +519,17 @@ def evaluate_files(eval_path: str | Path, results_path: str | Path) -> dict[str,
     result_items = results.values() if isinstance(results, dict) else results
     if any(
         not isinstance(item, Mapping)
-        or not any(key in item for key in ("route", "retrieval_route", "citations", "graph_results", "hit_results", "retrieval_config"))
+        or not any(
+            key in item
+            for key in (
+                "route",
+                "retrieval_route",
+                "citations",
+                "graph_results",
+                "hit_results",
+                "retrieval_config",
+            )
+        )
         for item in result_items
     ):
         raise ValueError("results file contains no Graph RAG retrieval output fields")
@@ -379,6 +544,13 @@ def main() -> int:
     parser.add_argument("--max-graph-timeout-rate", type=float)
     parser.add_argument("--max-graph-latency-p95-ms", type=float)
     parser.add_argument("--max-context-token-avg", type=float)
+    parser.add_argument("--max-cost-cents-avg", type=float)
+    parser.add_argument("--max-end-to-end-latency-p95-ms", type=float)
+    parser.add_argument("--min-citation-coverage", type=float)
+    parser.add_argument("--min-relation-fact-accuracy", type=float)
+    parser.add_argument("--min-relation-triple-accuracy", type=float)
+    parser.add_argument("--min-answer-keyword-accuracy", type=float)
+    parser.add_argument("--output-path", type=Path)
     args = parser.parse_args()
     report = evaluate_files(args.eval_path, args.results_path)
     quality_gates = evaluate_quality_gates(
@@ -387,10 +559,20 @@ def main() -> int:
         max_graph_timeout_rate=args.max_graph_timeout_rate,
         max_graph_latency_p95_ms=args.max_graph_latency_p95_ms,
         max_context_token_avg=args.max_context_token_avg,
+        max_cost_cents_avg=args.max_cost_cents_avg,
+        max_end_to_end_latency_p95_ms=args.max_end_to_end_latency_p95_ms,
+        min_citation_coverage=args.min_citation_coverage,
+        min_relation_fact_accuracy=args.min_relation_fact_accuracy,
+        min_relation_triple_accuracy=args.min_relation_triple_accuracy,
+        min_answer_keyword_accuracy=args.min_answer_keyword_accuracy,
     )
     if quality_gates["checks"]:
         report["quality_gates"] = quality_gates
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    rendered = json.dumps(report, ensure_ascii=False, indent=2)
+    if args.output_path is not None:
+        args.output_path.parent.mkdir(parents=True, exist_ok=True)
+        args.output_path.write_text(rendered, encoding="utf-8")
+    print(rendered)
     return 0 if quality_gates["passed"] else 2
 
 

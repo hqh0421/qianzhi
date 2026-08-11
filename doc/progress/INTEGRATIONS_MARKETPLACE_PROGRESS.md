@@ -1,7 +1,7 @@
 # 集成与插件市场进度台账
 
-更新时间：2026-08-10
-状态：唯一插件市场台账；11 个市场插件均已具备应用配置入口，Gmail、飞书、钉钉、Google Calendar 为原生运行 Connector，其余 7 个为“配置已保存/运行待接入”；Google Calendar 1.0.0 的 OAuth、验收与四个动作已完成，真实租户复验、其余 MCP/Connector 扩展、M4 签名/回滚与 P1 事件订阅待实施
+更新时间：2026-08-11
+状态：唯一插件市场台账；11 个市场插件均已具备应用配置入口，Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 与 Notion 为可运行 Connector/MCP，其余 4 个为“配置已保存/运行待接入”；Notion 官方托管 MCP、OAuth 刷新分布式锁、MCP 兼容门禁、Outlook 写动作持久化幂等与管理员人工核销、IMP-M4 应用层签名归档/静态扫描/回滚 UI 主链已完成，真实 GitHub/Notion/钉钉用户授权验收与 P1 事件订阅待实施
 主方案：[SaaS 连接器与授权架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场结构与交付方案](../tech/THIRD_PARTY_APP_MARKETPLACE.md)
 
 > 本台账只记录三方应用插件市场、应用授权和 Connector 的实施状态。现有 Skill/MCP 能力仍由后端、前端和项目总览台账追踪；当前代码事实以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
@@ -10,16 +10,18 @@
 
 | 能力 | 当前状态 | 证据 | 下一步 |
 | :--- | :--- | :--- | :--- |
-| 集成入口 | 11 个插件配置入口完成，四家 Connector P0 完成 | `/integrations` 提供 11 个目录插件并全部支持动态应用配置；Gmail、飞书、钉钉、Google Calendar 开放真实 Connector，其余 7 个明确显示运行待 MCP/Connector 接入 | 依次接入 Outlook、GitHub、Notion 和钉钉用户授权/MCP |
+| 集成入口 | 11 个插件配置入口完成，七家 Connector/MCP P0 代码完成 | `/integrations` 提供 11 个目录插件并全部支持动态应用配置；Gmail、飞书、钉钉、Google Calendar、Outlook 开放原生 Connector，GitHub 与 Notion 开放官方托管远程 MCP，其余 4 个明确显示运行待接入 | 完成 GitHub/Notion 真实租户验收并推进钉钉用户授权 POC |
 | Skill 市场接入 | 已有导入主链 | 支持 SkillHub、GitHub、URL、本地包安装与来源同步 | 继续作为技能页能力，不混入三方应用市场 |
 | MCP 管理 | 已有工具子集 | MCP Server/Tool 管理、发现、HTTP 与受部署开关限制的 stdio | 已收纳到独立“自定义集成”入口 |
-| 插件 Catalog 与安装记录 | M1 已完成（基础版） | 代码内置 11 个目录插件；安装记录持久化当前版本，API 返回最新版本与可升级状态；Gmail、飞书、钉钉、Google Calendar 具有不可变版本快照，可预览动作、权限、数据分类差异及连接/动作/工作流影响，升级与有依赖卸载均需显式确认并写审计 | M4 将代码内快照升级为签名发布物、兼容性检查和可回滚版本仓库 |
-| 通用 Credentials/Connection | 11 家应用配置、四家运行 Connection 完成 | 统一 Provider Registry 覆盖 11 个插件的授权模式和动态字段；Gmail/Google Calendar 使用个人 OAuth，飞书/钉钉使用工作区企业应用 Connection；凭据和 Token 加密保存且不进入 API/Agent 上下文 | 将其余 7 家从 configuration_only 逐步升级为 OAuth/MCP/Connector，并补刷新锁与密钥轮换 |
+| 插件 Catalog 与安装记录 | M1 已完成，M4 应用层主链完成 | 代码内置 11 个目录插件；18 个不可变版本发布物具有 manifest、静态扫描报告和 Ed25519 签名；安装、升级和回滚均校验发布物，回滚预览展示连接/动作/工作流影响并需显式确认 | 将发布密钥和扫描迁移到 CI/HSM/KMS、制品仓库与独立恶意代码扫描平台 |
+| 通用 Credentials/Connection | 11 家应用配置、七家运行 Connection 完成 | 统一 Provider Registry 覆盖 11 个插件的授权模式和动态字段；Gmail/Google Calendar/Outlook/GitHub/Notion 使用个人 OAuth，飞书/钉钉使用工作区企业应用 Connection；凭据和 Token 加密保存且不进入 API/Agent 上下文 | 将其余 4 家从 configuration_only 逐步升级为 OAuth/MCP/Connector，并补密钥轮换与真实租户复验 |
 | Gmail Connector | P0 完成 | owner 可搜索/读取邮件、创建草稿和发送邮件；四个动作均需显式绑定，草稿/发送即使在 `full_access` 下也逐次审批 | 真实 Google 测试账号验收、增量授权与事件同步 |
 | 飞书 Connector | P0 完成 | 工作区共享连接支持发消息、多维表格读/新增/更新和文档读取；写动作强制审批，表格写入要求幂等键 | 真实租户权限验收、Webhook 与资源级授权 |
 | 钉钉 Connector | P0 完成 | 工作区共享连接支持机器人群消息和创建待办；写动作强制审批，待办使用 `sourceId` 幂等键，P0 禁止 @所有人 | 真实租户权限验收、事件回调与更多业务动作 |
 | Google Calendar Connector | P0 代码完成 | 个人 Google OAuth/PKCE 连接支持查询日程、查询忙闲、创建和更新事件；写动作强制审批，创建事件使用幂等键 | 真实 Google 测试账号只读验收与专用测试日历写动作复验 |
-| 市场治理 | 部分完成（升级审阅底座） | 已实现版本提示、权限/动作/数据分类 diff、风险分级、受影响资源快照哈希、显式确认和升级审计；不自动升级现有安装 | M4 补可信来源、包签名/扫描、发布物归档、兼容性门禁和回滚 |
+| Outlook Connector | P0 代码完成 | 个人 Microsoft Entra OAuth/PKCE 连接支持 Graph Mail 搜索、纯文本正文、创建草稿和发送邮件；写动作在 `full_access` 下仍强制审批 | 真实 Microsoft 测试账号只读验收、组织同意策略和专用收件箱写动作复验 |
+| GitHub 官方 MCP | P0 代码完成 | 个人 GitHub OAuth/PKCE Token 仅服务端加密保存；官方远程 MCP 固定只读 headers 和四个允许工具，动作仍需 owner 显式绑定 | 真实 GitHub OAuth App、私有测试仓库、组织 SSO/策略和远程 MCP 探针复验 |
+| 市场治理 | IMP-M4 应用层主链完成 | 已实现可信公钥、Ed25519 签名信封 v2、确定性静态扫描、不可变发布物归档、MCP 兼容门禁、升级/回滚影响审阅、显式确认和审计；市场卡片展示签名状态并提供最近旧版本回滚入口 | 补 CI/HSM/KMS 托管、SBOM/恶意代码扫描、制品仓库灾备和跨版本数据库迁移回滚 |
 
 ## 统一管理范围
 
@@ -27,7 +29,7 @@
 
 - 插件 Catalog、市场卡片、详情抽屉、安装/卸载和版本信息。
 - “我的”页面、安装状态、配置进度、应用配置弹窗和本地化配置流程。
-- Gmail、飞书、钉钉、Google Calendar 的 Connection、动作绑定、权限、连接抽屉和租户验收。
+- Gmail、飞书、钉钉、Google Calendar、Outlook 的 Connection、动作绑定、权限、连接抽屉和租户验收。
 - 真实租户验收、浏览器回归、Webhook、刷新锁、资源授权和市场治理。
 
 Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只有它们在插件市场页面中的入口或展示行为记录在本台账。
@@ -36,7 +38,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 | 能力 | 状态 | 当前事实 | 后续 |
 | :--- | :--- | :--- | :--- |
-| Catalog 元数据 | 已完成基础版 | 卡片和详情包含版本、发布者、分类、标签、能力、配置要求和安装步骤；Gmail、飞书、钉钉、Google Calendar 增加安全相关发布快照，记录动作、权限、数据分类和发布说明 | 将代码内快照迁移到签名 Catalog 发布物 |
+| Catalog 元数据 | 已完成基础版 | 卡片和详情包含版本、发布者、分类、标签、能力、配置要求和安装步骤；Gmail、飞书、钉钉、Google Calendar、Outlook 增加安全相关发布快照，记录动作、权限、数据分类和发布说明 | 将代码内快照迁移到签名 Catalog 发布物 |
 | 常见插件目录 | 已完成（目录层） | 已接入钉钉、企业微信、微信、Outlook、Gmail、GitHub、Slack、Notion 等中文目录项 | 按 Connector 完成度逐个开放真实授权 |
 | 安装与详情 | 已完成 | 市场保留“安装”和“详情”两块；“我的插件”对旧版本显示升级入口，升级弹窗展示版本差异、风险、依赖资源和发布说明；卸载先展示资源影响 | 增加安装兼容性、签名验证和回滚入口 |
 | 安装状态 | 已完成基础版 | 真实状态以 `integration_installations` 为准；已安装版本不会被目录静默覆盖，目录新版本只触发提示；升级提交校验当前版本、目标版本和最新影响哈希 | M4 补历史发布物归档与一键回滚 |
@@ -49,15 +51,15 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 | 插件生命周期 | 已完成 | 卡片内支持启用/停用、配置应用、查看详情、升级审阅和卸载；升级/卸载期间保留当前上下文，资源快照变化时拒绝旧确认并要求重新审阅 | 补升级失败恢复与回滚体验 |
 | 应用配置 | 11 个插件已完成统一基线 | 统一弹窗由后端 Provider Registry 下发字段、说明和步骤；Outlook 等多字段 Provider 可保存结构化加密凭据，未知字段被拒绝，Secret 留空保留且不回显；`setupStatus` 区分配置保存与运行连接 | 迁移到版本化 Credential Vault，并补真实租户失败重试与浏览器数据态回归 |
 | 连接管理 | 已完成基线 | 连接数量和“连接管理”归属在对应插件卡片内，展开连接抽屉后查看验证、断开、租户验收和动作权限 | 移动端溢出、加载和空状态回归 |
-| 非 Connector 插件 | 配置入口已完成，运行待接入 | 企业微信、微信、Outlook、GitHub、Slack、Notion、Teams 均可打开专属字段表单并安全保存；状态为 `configuration_saved`，市场显示“规划动作”，不会误报为已连接或动作可用 | 按账号授权与 MCP 集成方案接入真实 OAuth/MCP/Connector |
+| 非 Connector 插件 | 配置入口已完成，运行待接入 | 企业微信、微信、Slack、Teams 均可打开专属字段表单并安全保存；状态为 `configuration_saved`，市场显示“规划动作”，不会误报为已连接或动作可用 | 按账号授权与 MCP 集成方案接入真实 OAuth/MCP/Connector |
 
 ## 真实租户验收
 
 ### 当前结论
 
-- 代码能力已完成：`POST /api/v1/integrations/connections/{connection_id}/acceptance` 为 Gmail、飞书、钉钉、Google Calendar 提供脱敏、只读验收。
-- 真实租户结论仍未形成完整通过证据：Gmail 已有真实 OAuth 连接，2026-08-06 本地日志确认邮件列表和正文接口均返回 HTTP 200；但一键验收报告与写动作复验尚未留档。Google Calendar 尚未使用真实测试账号执行一键验收；飞书、钉钉仍缺真实企业租户凭据。Mock、单元测试和空工作区浏览器回归均不能替代真实租户验收。
-- 安全边界已完成：验收不发 Gmail 邮件、不创建草稿、不创建或更新 Google 日历事件、不发送飞书消息、不写飞书多维表格、不发钉钉群消息、不创建钉钉待办。
+- 代码能力已完成：`POST /api/v1/integrations/connections/{connection_id}/acceptance` 为 Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 提供脱敏、只读验收。
+- 真实租户结论仍未形成完整通过证据：Gmail 已有真实 OAuth 连接，2026-08-06 本地日志确认邮件列表和正文接口均返回 HTTP 200；但一键验收报告与写动作复验尚未留档。Google Calendar、Outlook 与 GitHub 尚未使用真实测试账号执行一键验收；飞书、钉钉仍缺真实企业租户凭据。Mock、单元测试和空工作区浏览器回归均不能替代真实租户验收。
+- 安全边界已完成：验收不发 Gmail/Outlook 邮件、不创建草稿、不创建或更新 Google 日历事件、不执行 GitHub 写工具、不发送飞书消息、不写飞书多维表格、不发钉钉群消息、不创建钉钉待办。
 
 ### 自动检查项
 
@@ -65,6 +67,8 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 | :--- | :--- | :--- |
 | Gmail | 连接状态、Token lease、`gmail.readonly` Scope、`users/me/profile` 只读探针 | 已实现 |
 | Google Calendar | 连接状态、Token lease、Calendar 双 Scope、`calendars/primary` 只读探针 | 已实现 |
+| Outlook | 连接状态、Token lease、`Mail.Read`/`Mail.ReadWrite`/`Mail.Send`、`mailFolders/inbox` 只读探针 | 已实现 |
+| GitHub | 连接状态、Token、`repo`/`read:user`、官方远程 MCP `get_me` 只读探针 | 已实现 |
 | 飞书 | 连接状态、租户 Token 获取、企业应用令牌链路 | 已实现 |
 | 钉钉 | 连接状态、企业应用 Token 获取、企业应用令牌链路 | 已实现 |
 | 全部 | 写操作保护、`integration.connection_acceptance_checked` 审计、不返回 Secret/Token | 已实现 |
@@ -73,6 +77,8 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 - Gmail：真实测试邮箱 OAuth、只读探针、搜索/正文/草稿/发送动作绑定与审批；发送使用专用测试收件箱。
 - Google Calendar：真实测试账号 OAuth、主日历只读探针、日程/忙闲查询及创建/更新动作绑定与审批；写操作使用专用测试日历。
+- Outlook：真实 Microsoft 测试账号 OAuth、收件箱概况只读探针、邮件搜索/正文/草稿/发送动作绑定与审批；发送使用专用测试收件箱。
+- GitHub：真实 OAuth App、个人授权、官方远程 MCP 当前账号探针、仓库搜索、文件读取和 Issue 列表；使用专用测试仓库，不记录仓库内容或 Token。
 - 飞书：真实企业应用配置、租户验收、消息/多维表格/文档资源权限；写操作使用专用测试群和测试表。
 - 钉钉：真实企业应用配置、租户验收、机器人群消息/待办权限；写操作使用专用测试群和测试用户。
 - 每次记录工作区、Provider、Connection ID、时间、平台应用版本、管理员及截图/平台审计记录；不得记录 Secret、Token 或邮件正文。
@@ -81,11 +87,13 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 | 门禁 | 状态 | 说明 |
 | :--- | :--- | :--- |
-| 代码与自动化检查 | 已完成 | 验收、目录、Connection、四家 Connector 定向回归已覆盖 |
+| 代码与自动化检查 | 已完成 | 验收、目录、Connection、七家 Connector/MCP 定向回归已覆盖 |
 | Gmail 真实只读验收 | 部分通过，待验收报告 | 邮件列表与正文真实接口已返回 HTTP 200，证明 API、Scope 和代理链路可用；仍需重新执行一键验收并保存脱敏报告 |
 | Google Calendar 真实只读验收 | 待执行 | 需要可用的 Google 测试账号、启用 Calendar API 的 OAuth 应用和专用测试日历 |
+| Outlook 真实只读验收 | 待执行 | 需要 Microsoft 测试账号、Entra Web 应用、委托权限同意和专用测试邮箱 |
+| GitHub 真实只读验收 | 待执行 | 需要 GitHub OAuth App、测试账号、专用测试仓库及组织 OAuth/SSO 策略允许远程 MCP |
 | 飞书、钉钉真实只读验收 | 待执行 | 需要可用的真实企业租户和平台应用配置 |
-| 四家真实写操作验收 | 待执行 | 必须在动作绑定、审批和专用测试资源下执行 |
+| 五家真实写操作验收 | 待执行 | 必须在动作绑定、审批和专用测试资源下执行 |
 | 资源级 Grant 回读 | 未完成 | 飞书/钉钉尚未提供完整资源级授权回读 |
 
 ## 统一交互约定
@@ -168,15 +176,15 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 | ID | 目标 | 状态 | 验收摘要 |
 | :--- | :--- | :--- | :--- |
 | IMP-M0 | 市场信息架构 | 已完成 | 可浏览官方只读目录；市场、我的、授权与现有 Skill/MCP 高级入口共存 |
-| IMP-M1 | 安装与版本记录 | 已完成（基础版） | Gmail、飞书、钉钉可安装、停用、卸载和显式升级；安装版本持久化，支持更新提示、版本 diff、影响分析、快照过期保护与审计 |
-| IMP-M2 | OAuth 与连接生命周期 | 已完成（P0） | Gmail/Google Calendar OAuth/PKCE/个人 Connection，以及飞书/钉钉工作区应用 Connection、加密 token、刷新与断开已实现 |
-| IMP-M3 | 企业 Connector 与受控动作 | 已完成（P0） | 四家共 15 个动作已接入 Agent Registry；owner/工作区权限、可信 actor、scope 和写操作审批均在服务端复核 |
-| IMP-M4 | 市场治理 | 进行中 | 权限 diff、升级审阅和影响快照已落地；可信来源、包签名/扫描、兼容性门禁、发布物归档和回滚仍不允许绕过 |
+| IMP-M1 | 安装与版本记录 | 已完成（基础版） | Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 可安装、停用、卸载和显式升级；安装版本持久化，支持更新提示、版本 diff、影响分析、快照过期保护与审计 |
+| IMP-M2 | OAuth 与连接生命周期 | 已完成（P0） | Gmail/Google Calendar/Outlook/GitHub OAuth/PKCE/个人 Connection，以及飞书/钉钉工作区应用 Connection、加密 token、刷新与断开已实现 |
+| IMP-M3 | 企业 Connector 与受控动作 | 已完成（P0） | 七家共 26 个动作已接入 Agent Registry；owner/工作区权限、可信 actor、scope 和写操作审批均在服务端复核 |
+| IMP-M4 | 市场治理 | 应用层主链已完成，平台级待续 | 权限 diff、影响快照、可信公钥、签名信封 v2、确定性静态扫描、MCP 兼容门禁、18 个版本归档和显式回滚 UI/API 已落地且 fail closed；CI/HSM/KMS、SBOM/恶意代码扫描、制品灾备和数据库迁移回滚待续 |
 
 ## 验证清单
 
 - `integration.manage` 以外成员不能安装工作区插件、修改共享 Connection 或查看令牌元数据。
-- 个人 Gmail/Google Calendar 连接不能被同工作区其他成员枚举或调用；飞书/钉钉 P0 仅提供管理员建立的工作区共享连接。
+- 个人 Gmail/Google Calendar/Outlook/GitHub 连接不能被同工作区其他成员枚举或调用；飞书/钉钉 P0 仅提供管理员建立的工作区共享连接。
 - 发送消息、邮件、待办、日程和表格写入必须经过动作级审批；安装或授权本身不能绕过审批。
 - Connection 失效只进入 `reauth_required`，不会删除安装记录或让 Agent 静默改用其他账号。
 - 插件更新若增加 scopes、动作或数据分类，必须经过版本差异审阅后才能启用。
@@ -600,10 +608,10 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 ### 剩余边界与下一步
 
-- IMP-M4 尚未完成可信来源、发布包签名/扫描、兼容性矩阵、不可变发布物存储和一键回滚；本轮代码内发布快照只是治理底座，不能宣称供应链安全完成。
+- 该阶段记录在本轮前尚未完成 IMP-M4；2026-08-11 已补 Ed25519 签名归档、兼容门禁、确定性静态扫描和显式回滚 UI/API 主链。当前扫描覆盖发布目录白名单、符号链接、大小、标识符、动作命名空间及元数据约束；SBOM、病毒/恶意代码或容器扫描、CI/HSM/KMS 密钥托管与灾备演练仍待实施。
 - 影响哈希提供乐观并发保护，但尚未用数据库事务锁覆盖“最终校验到提交”之间的极短竞态；M4 应增加安装行锁/发布事务及失败恢复记录。
 - 当前严格 SemVer 只接受三段数字版本，不处理预发布标签；后续 Catalog 服务化时统一引入成熟 SemVer 解析与升级通道策略。
-- 下一实现顺序：M4 签名发布物与版本归档/回滚，随后 P1 Gmail/飞书/钉钉事件 Webhook；真实租户验收仍按本台账门禁独立执行。
+- 下一实现顺序：将 M4 应用层能力接入 CI/KMS 与制品平台，随后推进 P1 Gmail/飞书/钉钉事件 Webhook；真实租户验收仍按本台账门禁独立执行。
 
 ## 2026-08-10 11 个插件统一应用配置与 MCP/账号授权调研
 
@@ -683,3 +691,153 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 2. 实现 Outlook 的 Microsoft Entra Authorization Code + PKCE、Graph Mail 只读验收和受控邮件动作。
 3. 接入 GitHub 官方 MCP OAuth 与 Notion 官方 MCP sidecar/HTTP；随后推进钉钉用户授权/服务发现 POC。
 4. 延续 IMP-M4 的签名发布物、兼容性门禁、版本归档和回滚；真实租户与供应链治理不得由单元测试替代。
+
+## 2026-08-11 Outlook 1.0.0 原生 Connector
+
+### 本轮完成
+
+- Outlook 从 `0.2.6 configuration_only` 升级为 `1.0.0 native_connector`。新安装直接使用 1.0.0；旧安装必须审阅新增的 4 个动作、Graph 委托权限和数据分类后显式升级，不会被静默提升。
+- 新增 Microsoft Entra v2 Authorization Code + S256 PKCE：按应用配置选择租户端点，使用独立回调、一次性 state 和服务端 PKCE verifier；Token 仅以现有 Connection Credential 加密保存，支持过期前刷新、refresh token 轮换和 `reauth_required`。
+- 新增 Microsoft Graph Mail Adapter：搜索邮件、读取纯文本正文、创建草稿和直接发送邮件。返回数据经过白名单裁剪，正文最多 20,000 字符，不返回 access/refresh token。
+- 新增 4 个显式动作：`outlook.search_messages`、`outlook.read_message`、`outlook.create_draft`、`outlook.send_message`。读取动作不要求审批；草稿和发送在 `full_access` 下仍逐次强制审批，并在绑定与执行时复核连接 owner、可信 actor 和 Scope。
+- 新增只读租户验收：校验连接、Token 和 `Mail.Read`、`Mail.ReadWrite`、`Mail.Send`，调用收件箱概况探针；验收不会创建草稿或发送邮件。
+- 修复原生 Provider 配置存储只兼容双字段的问题：Outlook 的 Tenant ID、Client ID、Client Secret 使用结构化加密格式保存，Secret 留空更新可保留旧值，未知字段仍被拒绝。
+- 集成中心支持保存 Entra Web 应用、展示准确回调地址、发起个人授权、管理连接、执行验收和逐项启停 Outlook 动作。
+
+### 官方契约与安全边界
+
+- 实现遵循 Microsoft 官方的 [OAuth 2.0 Authorization Code + PKCE](https://learn.microsoft.com/en-in/entra/identity-platform/v2-oauth2-auth-code-flow)、[Microsoft Graph 委托授权](https://learn.microsoft.com/en-us/graph/auth-v2-user)和 [refresh token 生命周期](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens)契约。
+- 本项目不收集 Microsoft 账号密码或 MFA；用户仅在 Microsoft 官方登录页完成身份验证。本项目保存管理员配置的 OAuth Client 和授权后返回的 Token。
+- 采用 Microsoft Graph 委托权限而非应用权限。连接存在不代表动作自动开放，所有动作仍需连接 owner 显式绑定；个人 Outlook Connection 不能被同工作区其他成员枚举或调用。
+- `Mail.ReadWrite` 只开放草稿创建，`Mail.Send` 只开放发送；收件人地址在服务端校验、规范化和去重。Graph 错误被映射为脱敏消息，不透出上游响应体或凭据。
+- 当前断开操作删除本地加密 Credential 并禁用连接。Microsoft 没有面向应用的单 refresh token 精确撤销接口，因此断开不宣称会退出用户全部 Microsoft 会话；组织管理员仍可通过 Entra 撤销用户授权。
+- P0 不支持附件、HTML 正文、共享邮箱/代理邮箱和事件订阅。草稿/发送现要求调用方提供执行幂等键：成功结果可持久化回放；相同键不同内容拒绝；处理中、进程中断或上游超时等结果不确定状态 fail closed，要求人工核对邮箱后处置，不再自动重试。
+- 当前仅完成代码与自动化验收，尚未用真实 Microsoft 测试账号形成一键验收报告，也未执行专用测试邮箱的草稿/发送复验，不能标记真实租户通过。
+
+### 代码与验证证据
+
+- 后端：`backend/app/services/outlook_connector_service.py`、`backend/app/services/integration_oauth_service.py`、`backend/app/services/integration_action_binding_service.py`、`backend/app/services/integration_acceptance_service.py`、`backend/app/api/v1/integrations.py`。
+- 目录与配置：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_provider_config_service.py`。
+- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- Outlook 专项回归 `16 passed`；全部集成与 Connector/安全回归 `93 passed`；后端全量回归 `432 passed, 1 skipped`。前端 TypeScript 检查通过。
+- Outlook 本轮复用现有加密 Credential/Connection 表，无需新增迁移。后续 Graph RAG `20260811_0046` 已应用到本地数据库；本轮同步迁移列注释到 ORM 元数据后，数据库与唯一 head 一致，`alembic check` 返回 `No new upgrade operations detected`。
+
+### 下一步顺序
+
+1. 使用专用 Microsoft 测试账号、Entra Web 应用和测试邮箱执行 OAuth、只读探针、搜索/正文、草稿/发送及审批全链路验收，只保存脱敏报告。
+2. 接入 GitHub 官方 MCP OAuth 与 Notion 官方 MCP sidecar/HTTP；随后推进钉钉用户授权/服务发现 POC。
+3. 推进 Outlook/Gmail P1 邮件事件订阅，并在真实测试邮箱验收中复核人工核销与原执行键安全重试。
+4. 延续 IMP-M4 的签名发布物、兼容性门禁、版本归档和回滚。
+
+## 2026-08-11 GitHub 1.0.0 官方远程 MCP Connector
+
+### 本轮完成
+
+- GitHub 从 `0.3.7 configuration_only` 升级为 `1.0.0 native_connector`。旧安装不会静默升级，必须审阅新增的 4 个动作、`repo`/`read:user` Scope 和三类数据分类后显式升级。
+- 新增 GitHub OAuth App Web Flow + S256 PKCE：使用独立回调、10 分钟一次性 state 和服务端 verifier；用户只在 GitHub 官方页面登录，本项目不收集 GitHub 密码或 MFA。
+- OAuth access token、可选 refresh token 和过期时间只保存在现有加密 Integration Credential 中，不写入可通过 MCP 管理 API 回显的 `workspace_mcp_servers.headers`。
+- 新增 GitHub 官方远程 MCP 适配器，固定访问 `https://api.githubcopilot.com/mcp/`，并在服务端强制 `X-MCP-Readonly: true`、限定 `context,repos,issues` toolset 和四个工具允许清单。
+- 新增 4 个显式只读动作：`github.get_me`、`github.search_repositories`、`github.get_file_contents`、`github.list_issues`。所有动作仍需 Connection owner 显式绑定，执行时复核可信 actor、连接状态和 Scope。
+- 新增只读租户验收：检查 Token、`repo`/`read:user`，再调用官方 MCP `get_me`；验收不会创建 Issue、修改文件、创建 PR 或调用其他写工具。
+- 插件中心支持配置 GitHub OAuth App Client ID/Secret、显示回调地址、发起授权、管理连接、执行验收和逐项启停四个 MCP 动作。
+
+### 官方契约与安全边界
+
+- GitHub 官方说明远程 MCP Server 要求 Authorization Token，但服务器本身不提供登录服务，宿主应用必须通过 GitHub App/OAuth App 或 PAT 取得 Token，参见 [Host Integration Guide](https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md)。
+- 远程服务端点、OAuth/PAT 两种接入方式和本地 Server 方案来自 [GitHub 官方 MCP Server](https://github.com/github/github-mcp-server)；远程配置 headers 和只读开关来自 [Remote Server 文档](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md)。
+- P0 选择 GitHub OAuth App，是为了实现“配置 Client ID/Secret 后用户点击登录”的产品流程。OAuth App 的 `repo` Scope 较宽，不能像 GitHub App installation permissions 那样细分到只读 Contents/Issues；因此服务端同时强制远程 MCP 只读模式和工具允许清单。后续企业版应优先迁移 GitHub App 并限制仓库安装范围。
+- 官方 MCP 工具名可能随上游演进；当前只允许四个已核对的稳定工具，不自动暴露远程服务发现到的其他工具。返回文本最多 30,000 字符，不返回 Token，也不记录仓库正文到集成审计。
+- OAuth App Token 通常长期有效；如果上游返回 GitHub App 风格的过期 Token/refresh token，当前生命周期服务支持刷新和 refresh token 轮换。断开时先调用 GitHub OAuth Application Token 撤销接口，再删除本地 Connection；远程撤销失败不会阻止本地断开。
+- 当前仅完成代码与 Mock 自动化验收，尚未用真实 GitHub OAuth App、私有测试仓库、组织 SSO/OAuth App 策略形成验收报告，不能标记真实租户通过。
+
+### 代码与验证证据
+
+- OAuth 与 MCP：`backend/app/services/github_oauth_service.py`、`backend/app/services/github_mcp_connector_service.py`。
+- Catalog、配置、动作与验收：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_action_binding_service.py`、`backend/app/services/integration_acceptance_service.py`。
+- API 与前端：`backend/app/api/v1/integrations.py`、`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- GitHub 专项回归 `9 passed`；全部集成相关回归 `108 passed, 1 skipped`；当前后端全量回归 `454 passed, 1 skipped`；前端 TypeScript 检查和 GitHub 相关 Ruff 均通过。
+- 数据库和仓库唯一 head 均为 `20260811_0046`。本轮 GitHub 复用现有加密 Credential/Connection 表，无新增迁移；同步 Graph 0046 列注释到 ORM 元数据后，`alembic check` 返回 `No new upgrade operations detected`。
+
+### 下一步顺序
+
+1. 使用专用 GitHub OAuth App、测试账号和测试仓库执行登录、`get_me`、仓库搜索、文件读取、Issue 列表及动作绑定全链路验收，只保存脱敏报告。
+2. 接入 Notion 官方远程 MCP/OAuth，复用本轮“加密 Connection Token + 托管 MCP allowlist”适配模式。
+3. 推进钉钉用户授权/服务发现 POC，并保留现有企业 App Connector。
+4. 完成 OAuth 刷新分布式锁、MCP 上游工具版本兼容检查，以及 IMP-M4 签名发布物、版本归档和回滚。
+
+## 2026-08-11 Notion 托管 MCP、钉钉用户授权 POC 与 IMP-M4 收口
+
+### 本轮完成
+
+- **运行 Connector/MCP 增至 7 家、动作增至 26 个**：Notion 1.0.0 从 configuration-only 升级为官方托管 MCP 原生连接；剩余 configuration-only 为企业微信、微信、Slack、Microsoft Teams 4 家。
+- **Notion OAuth/MCP**：完成 Protected Resource/Authorization Server 元数据发现、动态客户端注册、PKCE、`resource` 参数、加密 OAuth state metadata、加密 Connection Token/refresh token、刷新/撤销、前端 OAuth 回归和三动作显式绑定；上游新增工具不会自动进入 Agent。
+- **GitHub 全链路验收入口**：验收请求可提供专用测试仓库参数并显式启用四个只读动作绑定，按生产 Agent 工具路径执行 `get_me`、仓库搜索、文件读取和 Issue 列表；验收结果不保存账号、仓库、文件、Issue 或 MCP 原始输出。当前环境没有专用 OAuth App/测试账号/测试仓库，真实调用仍为 BLOCKED，脱敏报告见 `doc/acceptance/GITHUB_MCP_ACCEPTANCE_2026-08-11.md`。
+- **钉钉用户授权 POC**：新增受管理员保护的服务发现接口；默认返回官方能力离线基线，启用时只允许 `dws schema --all --format json`，具有 20 秒/5 MB 限制，只保存 Schema SHA-256。现有企业 App Connector 保留，未改写其凭据和动作。
+- **OAuth 刷新分布式锁**：Gmail、Google Calendar、Outlook、GitHub、Notion、飞书/钉钉企业连接刷新统一使用 Redis owner-token 锁；Redis 不可用时回退到现有数据库凭据行锁。
+- **MCP 兼容门禁**：客户端首选协议升级到 `2025-11-25`；GitHub/Notion 每次连接后检查协商协议、tools/list、语义别名和 object 输入 Schema，不兼容时 fail closed。
+- **IMP-M4**：归档 18 个不可变版本 manifest、静态 scan report 和 Ed25519 signature；签名信封 v2 同时覆盖 manifest/scan SHA-256、key ID 与签署时间。安装/升级/回滚前必须校验目录快照、文件白名单、扫描结论、可信公钥生命周期和签名。市场卡片展示签名状态并提供最近旧版本回滚入口，影响审阅确认后才允许执行；私钥不写入仓库，后续发布通过 `backend/scripts/publish_integration_release.py` 从外部密钥注入。
+- **数据库**：新增 `20260811_0048`，`integration_oauth_states.oauth_metadata` 使用 `EncryptedString(4096)`；本地 PostgreSQL 已从 `0047` 升级到单一 head `0048`，打包 init.sql 已同步幂等 guard。
+
+### 验证证据
+
+- 后端针对性测试：签名扫描/密钥生命周期与安装回滚联合回归 `16 passed`；最终全量回归：`484 passed, 1 skipped`。
+- 前端：`npm run type-check` 通过。
+- Alembic：单一 head `20260811_0048`，本地数据库 current 为 `20260811_0048`。
+- 签名归档：18 个 manifest、18 个 scan report、18 个 signature；全量签名/扫描验证，以及 manifest、scan、额外文件和撤销密钥篡改拒绝测试通过。
+- 方案文档：`doc/tech/NOTION_MCP_DINGTALK_USER_AUTH_POC.md`。
+
+### 仍待真实环境完成
+
+1. 使用专用 GitHub OAuth App、测试账号和测试仓库执行真实登录与四项 MCP 调用；当前不能用 Mock/单测替代真实租户结论。
+2. 使用专用 Notion 测试工作区完成官方 OAuth、Token 刷新、`get_self/search/fetch` 真实调用和撤销回归。
+3. 安装并固定受信任 `dws` 版本，在钉钉测试租户完成浏览器回环/设备码登录、Profile 隔离和只读服务发现。
+4. 发布密钥应迁移到 CI/HSM/KMS，并补 SBOM、病毒/恶意代码或容器扫描、平台托管密钥轮换、跨版本数据库迁移回滚与灾备演练；本轮完成的是 IMP-M4 的应用层签名、静态扫描和回滚主链，不等同于完整供应链平台。
+## 2026-08-11 IMP-M4 签名扫描、密钥生命周期与回滚 UI
+
+### 本轮完成
+
+- 安装记录 API 新增 `releaseSignatureStatus`、`releaseManifestSha256`、`rollbackAvailable` 和 `rollbackTargetVersion`；默认选择严格小于当前版本的最近不可变归档，缺少旧版本或签名异常时关闭回滚入口。
+- “我的插件”卡片显示发布签名验证状态；存在可回滚版本时，可打开影响审阅弹窗查看当前/目标版本、连接、动作绑定、工作流、移除动作、权限和数据范围，显式确认后才调用回滚 API。
+- 发布归档升级为签名信封 v2：签名同时覆盖 manifest 与 scan report 的 SHA-256、key ID 和签署时间；发布目录只允许 `manifest.json`、`scan.json`、`signature.json`，拒绝符号链接、超限文件和未归档可执行文件。
+- 静态扫描固定检查插件/版本标识符、动作 ID 命名空间、动作/权限/数据分类数量与长度等约束。可信密钥支持 `active`、`retired`、`revoked`/禁用状态和有效期；active/retired 可验证历史签名，撤销、禁用或签署时间越界均 fail closed。
+- 基线脚本支持 `--refresh-signatures` 生成 v2 归档；发布脚本只接受与 active 可信公钥匹配的外部 Ed25519 私钥，归档路径已存在时拒绝覆盖。
+
+### 验证与剩余边界
+
+- Ruff 通过；前端 `npm run type-check` 通过；后端全量回归 `484 passed, 1 skipped`。
+- 18 个已归档版本均具有 manifest、scan report 和 signature；已覆盖合法验证、manifest/scan 篡改、额外文件、撤销密钥、自动选择最近旧版本和无旧版本拒绝。
+- 当前为仓库内应用层确定性静态扫描，不替代独立 SBOM、病毒/恶意代码或容器扫描；私钥仍需由 CI/HSM/KMS 注入，制品仓库 WORM/灾备和数据库迁移回滚仍待平台化。
+- GitHub、Notion 与钉钉真实租户验收仍需要专用账号、应用和测试资源；本轮没有以 Mock 或自动化测试替代真实验收结论。
+## 2026-08-11 Outlook 写动作持久化幂等
+
+### 本轮完成
+
+- outlook.create_draft 与 outlook.send_message 新增必填 idempotencyKey；同一次用户确认或工作流重试必须复用同一键，不再依赖单进程内存缓存。
+- 新增 integration_action_executions 持久化记录和 20260811_0049 迁移。唯一键按 Connection、Action 和执行键 SHA-256 隔离；数据库不保存原始执行键、收件人、主题或正文，只保存请求摘要、最小结果和安全错误码。
+- 远程调用前使用独立短事务提交 in_progress 占位，并发请求只能有一个执行者。成功后保存最小结果并支持安全回放；同一执行键对应不同请求摘要时直接拒绝。
+- Microsoft Graph 明确且非 408 的 4xx 拒绝记为 failed，允许修复原因后复用同一执行键重试；408、5xx、网络超时、连接中断、成功响应无法解析或进程在回写前中断均保持 uncertain/in_progress 并 fail closed，禁止自动重发。
+- 打包数据库初始化脚本增加 0049 兼容 guard；仅在工作区、用户和 Connection 基础表存在时创建执行表，正式部署仍以 Alembic 为准。
+
+### 验证与剩余边界
+
+- 新增成功持久化、成功回放、远端调用不重复、结果不确定阻断、明确拒绝可重试、执行键内容冲突、408/5xx 不确定性和状态决策测试；定向回归 13 passed，后端全量回归 492 passed, 1 skipped，相关 Ruff 检查通过。仓库与本地 PostgreSQL 均为唯一 head 20260811_0049，alembic check 返回 No new upgrade operations detected。
+- uncertain 或超过 5 分钟的 in_progress 记录现可由具有 integration.manage 权限的管理员在人工核对“草稿箱/已发送”后核销；系统不自动清理或自动推断结果，核销成功、确认未执行和后续原键重试均保留审计边界。
+- 本轮未执行真实 Microsoft 租户写入，不能替代专用测试邮箱下的 OAuth、审批、草稿和发送全链路验收；P1 邮件事件订阅仍未完成。
+## 2026-08-11 Outlook 不确定写入管理员人工核销
+
+### 本轮完成
+
+- 新增受 integration.manage 能力保护的待核销列表与核销 API；写操作同时要求 CSRF，普通成员不能读取或修改其他用户的个人 Outlook 写入记录。
+- 列表只返回执行记录 ID、动作、状态、尝试次数、安全错误码和时间，不返回收件人、主题、正文、请求摘要、原始执行键或执行键哈希。
+- uncertain 记录可在人工检查邮箱后核销；in_progress 必须超过 5 分钟保护期，避免管理员与仍在运行的 Graph 请求竞态。
+- “确认已执行”按动作强制匹配证据：创建草稿只能选择 draft_found，发送邮件只能选择 sent_item_found；核销后状态变为 succeeded，相同执行键仅回放最小结果。
+- “确认未执行”必须选择 not_found，核销后状态变为 failed，允许在重新审批后使用原执行键重试。状态变化使用行锁，已核销记录拒绝重复处理。
+- 每次核销写入 integration.action_execution_reconciled 审计，记录 Connection、动作、证据类型、决议和最终状态，不记录邮件内容。
+- 插件中心 Outlook 连接抽屉新增“待核销写入”入口，展示保护期、脱敏记录和两个显式确认动作；提交前再次提示管理员先检查草稿箱或已发送。
+- 同步补齐后端 IntegrationActionId Schema 中既有 Outlook、GitHub 和 Notion 动作，避免这些动作绑定响应被旧 Literal 契约拒绝。
+
+### 验证与剩余边界
+
+- 人工核销隔离、脱敏、保护期、证据匹配、成功回放、确认未执行后重试、非 Outlook 拒绝和权限/CSRF 契约定向回归 19 passed；后端全量回归 501 passed, 1 skipped，相关 Ruff 与 Web TypeScript 检查通过。仓库与本地 PostgreSQL 均为唯一 head 20260811_0049，alembic check 返回 No new upgrade operations detected。
+- 本轮复用 20260811_0049 执行表，无新增迁移。仍需在专用 Microsoft 测试邮箱中执行真实 Graph 超时/人工核对/核销/原键重试演练；自动化测试不能替代该真实租户结论。
+- Outlook/Gmail P1 邮件事件订阅仍未完成。

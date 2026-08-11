@@ -33,6 +33,8 @@ _ALWAYS_CONFIRMATION_TOOL_PREFIXES = (
     "workflow_tool_",
     "gmail_create_draft_",
     "gmail_send_message_",
+    "outlook_create_draft_",
+    "outlook_send_message_",
     "google_calendar_create_event_",
     "google_calendar_update_event_",
     "feishu_send_message_",

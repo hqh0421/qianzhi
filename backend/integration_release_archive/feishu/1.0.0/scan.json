@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "scannerVersion": "qianzhi-integration-static-1",
+  "status": "passed",
+  "manifestSha256": "e09f4e57323391b2dd2f8f18a09528b9b76c8b5dadbb559b2ea0837552d4b05b",
+  "checks": [
+    "archive_file_allowlist",
+    "catalog_manifest_match",
+    "identifier_policy",
+    "action_namespace_policy",
+    "metadata_size_policy"
+  ]
+}

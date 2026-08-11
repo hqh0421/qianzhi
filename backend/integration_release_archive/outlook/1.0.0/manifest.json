@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "outlook",
+  "version": "1.0.0",
+  "actions": [
+    "outlook.create_draft",
+    "outlook.read_message",
+    "outlook.search_messages",
+    "outlook.send_message"
+  ],
+  "permissions": [
+    "https://graph.microsoft.com/Mail.Read",
+    "https://graph.microsoft.com/Mail.ReadWrite",
+    "https://graph.microsoft.com/Mail.Send",
+    "offline_access"
+  ],
+  "dataClassifications": [
+    "email_body",
+    "email_metadata",
+    "external_recipient"
+  ],
+  "releaseNotes": [
+    "Stable Outlook search, read, draft, and send actions through Microsoft Graph."
+  ]
+}

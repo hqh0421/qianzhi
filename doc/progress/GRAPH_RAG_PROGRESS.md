@@ -1,16 +1,16 @@
 # Graph RAG 与知识图谱进度台账
 
-更新时间：2026-08-10
+更新时间：2026-08-11
 对应方案：[知识图谱与 Graph RAG 技术方案](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
 
 ## 当前基线
 
-- **状态**：P0 最小闭环、P1 混合检索功能闭环和 P2 文档版本/生产治理基础闭环已完成；真实答案质量验收、孤儿事实自动修复、LLM 抽取和专用图存储评估仍待后续阶段。
+- **状态**：P0 最小闭环、P1 混合检索闭环和 P2 文档版本/生产治理闭环均已完成；受控 LLM 候选抽取已在真实 PostgreSQL、单知识库/单文档和本机非 mock LLM 上完成灰度运行、人工审核、来源闭环及五条人工评测样本验收。
 - **现有基础**：千智已有文档解析、分段、Embedding、关键词检索、混合检索、重排、元数据过滤、异步索引和查询日志。
-- **当前能力**：已新增 PostgreSQL 图实体/关系/事实/构建任务表、显式三元组离线构建服务、来源片段绑定、工作区隔离和只读 Graph RAG 调试 API；PgVector 仍负责原有向量召回，图谱结果可按来源 segment 与向量命中合并，并支持最多两跳扩展、关系问题路由、带去重引用的上下文合并和 `hop/vector_overlap` 标记。
-- **当前缺口**：尚无 LLM 实体关系抽取、语义级实体消歧、模糊相对时间推断、社区摘要和正式质量样本；已具备大小写/全半角归一化、别名保留及受控绝对日期抽取，复杂同名实体仍待产品化治理。
+- **当前能力**：PostgreSQL 已承载图实体、关系、事实、文档版本、构建审计和 LLM 抽取候选；显式三元组与 LLM 候选都绑定来源片段。LLM 抽取按知识库/文档灰度启用，候选默认 `pending`，只有人工接受后才生成事实。PgVector 仍负责原有向量召回；图谱结果支持最多两跳扩展、独立 `graphMaxResults` 结果门禁、关系问题路由、预算内上下文合并与去重引用。实体建议支持可审计人工反馈，但反馈不触发别名或事实变更。
+- **当前缺口**：真实基线仍只覆盖 1 个知识库、1 份文档、5 个常规问题、1 个低 Top-K 难例和 6 条人工接受事实，尚不足以代表大规模正确率；自动语义级同名实体裁决、模糊相对时间推断和社区摘要仍未实现。当前只允许规范等价名称自动形成别名，人工反馈只用于后续校准，不自动修改实体。
 - **设计原则**：图谱作为现有 RAG 的可选增强层，不替换现有检索链路；所有图事实必须保留来源和工作区权限边界。
-- **版本边界**：V1 先做单知识库、有限文档和离线/灰度验证；生产级增量更新、时间事实和全局社区摘要进入后续阶段。
+- **版本边界**：V1 固定使用 PostgreSQL + PgVector，支持单知识库、有限文档和离线/灰度验证；不预设 Neo4j/FalkorDB 等专用图数据库迁移，社区摘要继续后置。
 
 ## 开源参考项目
 
@@ -27,6 +27,8 @@
 - `reference-projects/lightrag`
 - `reference-projects/graphiti`
 - `reference-projects/neo4j-graphrag-python`
+
+许可证、版本、供应链与漏洞结论见[参考项目合规审计](../reference/GRAPH_RAG_REFERENCE_PROJECTS_COMPLIANCE.md)。四个目录均为研究快照，未进入千智运行时依赖。
 
 ### 2026-08-03 评测能力补充
 
@@ -93,16 +95,16 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --
 | 阶段 | 范围 | 交付物 | 验收条件 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
 | P0 | Schema 与离线概念验证 | 图实体/关系/事实/来源模型；构建任务；调试查询 | 单知识库样例可重建，事实可回溯到段落，现有 RAG 不受影响 | 已完成 |
-| P1 | 混合检索闭环 | 关系问题路由、一/两跳扩展、上下文合并、引用和日志 | 关系型评测集的引用覆盖率和答案质量优于纯向量基线，且有超时/节点/token 限制 | 功能闭环已完成：默认检索、融合引用、预算降级和离线指标已完成；人工答案集及真实质量/延迟/成本验收待补 |
-| P2 | 时间与生产治理 | 增量更新、事实冲突、时间有效期、版本、成本和质量监控 | 重建、删除、权限变更和历史事实查询可验证；具备回滚和审计 | 基础闭环已完成：删除/增量重建、时间事实、冲突裁决、作用域一致性、成功版本快照、失败审计、生产监控和按文档回滚已完成；孤儿事实自动修复待补 |
+| P1 | 混合检索闭环 | 关系问题路由、一/两跳扩展、上下文合并、引用和日志 | 关系型评测集的引用覆盖率和答案质量优于纯向量基线，且有超时/节点/token 限制 | 已完成有限灰度验收：常规 5 条样本混合引用/关系/关键词均为 1.0；新增低 Top-K 难例后，混合 Recall@K 由纯向量 0.5 提升至 1.0，图查询 P95 27.44 ms，全部难例门禁通过 |
+| P2 | 时间与生产治理 | 增量更新、事实冲突、时间有效期、版本、成本和质量监控 | 重建、删除、权限变更和历史事实查询可验证；具备回滚和审计 | 基础闭环已完成：删除/增量重建、时间事实、冲突裁决、版本/失败审计、回滚、孤儿修复，以及按知识库/文档灰度的 LLM 候选抽取与人工审核已完成 |
 | P3 | 专用图存储评估 | Neo4j/FalkorDB 等规模评估与迁移方案 | 仅在 PostgreSQL 图表无法满足规模/延迟时引入，完成压测和运维评审 | 未开始 |
 
 ## 下一步工作
 
-1. 导入真实知识库样本与人工答案标签，执行纯向量/混合检索的引用覆盖、答案质量、P95 延迟和 token 成本验收。
-2. 实现孤儿事实的受控自动修复：仅处理可安全判定的失效来源，保留修复前后审计和人工复核入口。
-3. 在评测集和成本门禁稳定后，引入可灰度的 LLM 实体/关系抽取和语义级实体消歧。
-4. 仅当 PostgreSQL 图表的规模、遍历延迟或社区分析需求超过当前边界时，评估 Neo4j/FalkorDB 等专用图存储。
+1. 将已验证的低 Top-K 难例扩充到多知识库、多文档和同名异义场景，确认 `Recall lift=0.5` 不是单样本偶然结果。
+2. 对本轮修复生成的 3 个候选进行人工接受/拒绝标注，形成“修复后候选质量”样本；继续监控本机 Embedding/LLM 模型切换的冷启动 P95。
+3. 通过消歧反馈 API 收集简称、同名异义和类型不匹配标签，再离线校准名称、别名、类型和证据上下文权重；任何反馈仍不得直接自动合并。
+4. 继续在 PostgreSQL 上做规模压测；只有持续超过图查询 P95 1000 ms 门禁、出现不可接受超时/锁竞争或容量证据时，才启动专用图存储评估。
 
 ## P0 验证证据（2026-08-03）
 
@@ -242,8 +244,77 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --
 - 版本治理所需的 `graph_facts.document_version_id`、`graph_facts.build_run_id`、事实版本索引和“每文档唯一活动版本”部分唯一索引均已核验。
 - 当前数据库图实体、关系、事实、文档版本、running 构建任务和孤儿事实均为 0；不存在临时集成验证数据残留。
 - `20260810_0045` 已补齐 `workflow_tool_api_keys` 的两个非空约束和 `key_prefix` 索引；数据库升级后 `alembic check` 返回 `No new upgrade operations detected`，Graph RAG 与其他 ORM 均无 schema 漂移。
-- 台账已区分已完成的 P0/P1/P2 基础闭环与尚未完成的真实答案质量验收、孤儿事实自动修复、LLM 抽取和 P3 专用图存储评估，避免把未实施能力标为完成。
+- 台账已区分已完成的 P0/P1/P2 基础闭环与尚未完成的真实答案质量验收、LLM 抽取和 P3 专用图存储评估，避免把未实施能力标为完成。
 
+## P2 孤儿事实受控修复闭环（2026-08-11）
+
+- 新增 POST /api/v1/knowledge-bases/{kb_id}/graph/governance/repair，要求 knowledge.edit 与 CSRF 校验；请求默认 dryRun=true，先返回候选事实、来源 ID 和稳定原因码，作为人工复核入口。
+- 仅将“来源文档不存在/禁用”或“来源片段不存在/禁用/归属文档不匹配”的活动事实判定为可安全修复；工作区和知识库条件贯穿文档、片段与事实查询，避免跨作用域处理。
+- 显式执行时与图谱构建共用 PostgreSQL advisory lock，按 limit 分批把候选事实软隔离为 enabled=false；不硬删除事实、关系或实体。文档版本回滚会跳过带治理隔离记录的事实并审计跳过数量，避免重新启用失效来源。
+- 每条事实在 metadata_json.governance_repairs 保存最近 20 次修复记录；每次执行同时写入 graph_build_runs，记录原因计数、事实 ID、服务端可信操作者 ID、操作者说明、修复数量和剩余孤儿数量。
+- 治理健康度只统计仍可进入检索的活动孤儿事实，因此隔离后可恢复健康状态；历史隔离事实仍可通过事实元数据和构建审计复核。
+- Graph RAG 专项回归为 37 passed，Python 编译和差异格式检查通过。本机 PostgreSQL localhost:15432 当前未启动，真实事务集成验证因连接被拒绝未执行，待数据库服务恢复后补跑，未将其误记为通过。
+
+## P2 LLM 候选抽取灰度与人工审核（2026-08-11）
+
+- `knowledge_bases.graph_extraction_config`、`knowledge_documents.graph_extraction_config` 和候选表由 Alembic `20260811_0046` 管理，`20260811_0047` 补齐候选时间字段注释；策略默认拒绝，必须先启用知识库，再由默认文档策略或文档覆盖显式放行。配置同时限定模型、输入/输出 token、每段候选数和每次分段数。
+- `POST /api/v1/knowledge-bases/{kb_id}/graph/extraction/run` 只处理当前工作区、当前知识库、启用且通过灰度策略的文档；使用工作区内已配置的非 mock LLM。构建审计记录 token、成本、失败分段、跳过文档和可信操作者。
+- LLM 输出必须是严格 JSON，证据必须逐字存在于来源分段。原始候选载荷、原始实体/关系、来源文档/分段、置信度和抽取器版本写入 `graph_extraction_candidates`；抽取不会自动生成事实，响应固定报告 `auto_materialized_facts=0`。
+- 候选通过列表和审核 API 进入 `accept/reject`。人工接受时可覆盖规范化主体/关系/客体；服务再次校验来源权限和证据仍存在，保留原值、审核人、原因和候选 ID。同主体/同关系的不同客体作为冲突事实并存，不做简单覆盖。
+- 调用者提供的向量 segment ID 在 `GraphService` 内再次与当前工作区、知识库、启用文档和启用分段求交；统一检索仍由 `KnowledgeService.retrieve()` 从权限过滤后的 PgVector 命中生成锚点。
+- 实库已经过 `20260811_0047`，当前已继续执行并行的集成执行审计迁移并处于 `20260811_0049`；候选表 23/23 列均有数据库注释，`alembic check` 无 Graph schema 漂移。`0047` 已不再是待执行项。
+
+## 真实灰度抽取、人工审核与来源闭环（2026-08-11）
+
+- 灰度作用域固定为工作区 `default`、知识库 `2e0c5988-a14e-4333-ae29-1bd7339e7f72`、文档 `34ee8693-dcc2-4cc2-8d50-2fb1ccb04a11`；知识库默认不启用其他文档，只对该文档显式启用。
+- 使用本机 Ollama `qwen3.5:9b`（ModelConfig `1955feea-2e7d-4253-a291-989d20bccc3a`）作为非 mock LLM，知识内容不出本机。Ollama provider 改用原生 `/api/chat` 并默认 `think=false`，避免输出预算全部消耗在 thinking，仍保留 JSON、token 和成本观测。
+- 构建运行 `gbr_cb81557125bf4cc5a1f70d6375b5d431` 完成：6 个候选、输入 981 token、输出 886 token、合计 1867 token、本地成本 0 分；1 个分段因 malformed JSON 失败，6 个不合规原始输出被拒绝，自动物化事实为 0。
+- 6 个候选经人工规范化后全部接受，生成 6 条事实、6 条关系和 7 个实体；6/6 事实均能联结到当前启用来源分段且证据非空。同一“千智—借鉴”谓词下的 Dify 与 Sim 两个客体同时保留，没有覆盖。
+- 人工关系方向修正曾暴露把 `Dify`/`Sim` 误并为“千智”别名的问题。现已改为：仅 NFKC 规范等价或审核请求显式 `confirmSubjectAlias`/`confirmObjectAlias` 时合并别名；错误别名已清理并在实体和候选审核元数据中保留修正审计。
+- 修复候选审核事务中更新后实体过期导致的 `MissingGreenlet`：审核后先 flush/refresh 再序列化，首次失败事务已回滚，无部分事实写入。
+
+## 真实 PgVector / 混合检索与人工答案验收（2026-08-11）
+
+- `backend/evals/graph_rag_real_eval.json` 包含 5 条真实样本，均带工作区、真实 `knowledge_base_id`、来源分段、人工答案和关键词；其中 2 条关系问题带精确三元组金标准。
+- `capture_graph_rag_results.py` 支持 `vector`/`hybrid` 模式，并用同一本机非 mock LLM 基于真实检索上下文生成答案；结果同时记录检索、答案生成、端到端延迟、token 和成本。
+- 指标只在带人工关系标签的样本上聚合关系正确率，避免无关系问题默认满分抬高结果；新增引用、关系事实、关系三元组、答案关键词和端到端 P95 门禁，缺失观测仍按失败处理。
+
+| 运行 | Recall@K | 引用覆盖率 | 关系事实/三元组准确率（2 条） | 答案关键词准确率 | 检索 P95 | 答案 P95 | 端到端 P95 | 平均 token | 每问成本 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 纯向量冷态 | 1.00 | 0.00 | 0.00 / 0.00 | 0.85 | 3718.24 ms | 15521.46 ms | 18754.45 ms | 862.0 | 0 分 |
+| 纯向量热态 | 1.00 | 0.00 | 0.00 / 0.00 | 0.85 | 88.89 ms | 3774.26 ms | 3845.75 ms | 862.0 | 0 分 |
+| 混合检索热态 | 1.00 | 1.00 | 1.00 / 1.00 | 1.00 | 133.72 ms | 4765.43 ms | 4846.09 ms | 1281.2 | 0 分 |
+
+- 混合检索的图查询 P95 为 23.20 ms、图上下文平均 958 token、超时率和截断率均为 0；全部质量门禁通过。纯向量热态在 5 秒端到端门禁下通过，冷态为 18.75 秒并明确失败，说明生产部署必须关注 Ollama 模型预热/驻留，不能把启动顺序误算为图检索收益。
+- 两种检索 Recall@K 均为 1.0，召回提升为 0；当前结论仅证明引用闭环和关系答案质量改善，不证明召回率提升。混合平均 token 比纯向量高约 48.6%，需要继续用预算门禁约束。
+- 当前只有 6 条事实，尚不能证明 PostgreSQL 大规模容量，但图查询 P95 23.20 ms 远低于 1000 ms 门禁且无超时，因此没有触发专用图存储评估。
+- 结果与报告固化在 `backend/evals/results/graph_rag_real_vector.json`、`graph_rag_real_vector_warm.json`、`graph_rag_real_hybrid.json` 及对应 `*_report.json`；冷态报告故意保留 5 秒门禁失败证据。
+
+## 失败分段修复重放与实体建议（2026-08-11）
+
+- 灰度配置新增 `maxJsonRepairAttempts`，默认 0、最大 2；未显式启用时 malformed JSON 只失败一次，不会隐式增加 token 或费用。模型调用、解析错误、原始输出、repair strategy、token 和成本均写入候选或 `graph_build_runs.stats`。
+- `POST /api/v1/knowledge-bases/{kb_id}/graph/extraction/runs/{run_id}/retry` 只接受历史运行 ID；服务从该运行的 `failed_segments` 解析分段，再次校验工作区、知识库、启用文档和分段。客户端不能传任意 segment ID，来源失效时记录不可重试失败。
+- 修复顺序为“严格解析 → 显式预算开启时保守本地语法修复 → 本地修复失败后才调用 LLM 修复”。本地修复仅处理已知字段缺冒号/缺字符串起始引号，不改变字段值；修复结果仍必须通过 JSON 结构、候选上限和证据逐字存在校验。
+- 真实失败运行首次按一次 LLM 修复重放：2 次模型调用、805 token、仍失败；加入解析错误提示后再次重放为 833 token，模型仍确定性复现错误，两次失败均保留审计。随后保守本地修复以 1 次模型调用、346 token 成功，生成 3 个 `pending` 候选、拒绝 1 个不合规候选、自动物化事实为 0。
+- 新增候选级只读 `disambiguation` 接口，在当前工作区/知识库最多 1000 个启用实体内有界排序，返回规范名、已有别名、类型、名称/证据相似理由、分数和提及数。只有 NFKC 规范等价且类型兼容标记 `safe_auto_merge=true`；已有别名和语义近似仍要求人工确认，接口固定返回 `automatic_merge_performed=false`。
+- 真实数据库验证：修复产生的 3 个新候选因当前图中没有相关实体而返回空建议；既有“千智”候选准确返回同作用域“千智”实体，分数 1.0、规范等价且类型兼容，但未执行任何合并。
+- 本轮完整 Graph RAG 专项回归为 `64 passed`，Ruff、Python 编译和 `alembic check` 均通过；该阶段数据库与唯一 head 为 `20260811_0048`；本轮后续已安全升级并行迁移，当前数据库与唯一 head 为 `20260811_0049`。Graph 改动仍只有请求/日志 JSON 契约，无 Graph schema 迁移。
+
+## 独立图结果预算、真实 Recall lift 与消歧反馈（2026-08-11）
+
+- 修复统一检索把图结果上限错误复用向量 `top_k` 的问题。新增 `graphMaxResults`（默认 20、范围 1–100），并在调用图服务时再与 `graphMaxNodes` 取最小值；该字段已贯通 Retrieve schema、Agent `knowledge_search`、真实评测采集器和 `knowledge_queries.retrieval_config`。
+- 原实现按向量重叠优先排序后执行 `[:top_k]`，当向量 `top_k=1` 时，图扩展即使找到新来源也必然被截掉。修复后向量结果数量和图事实数量分别受 `top_k` 与 `graphMaxResults` 控制，仍共同受节点、超时和上下文 token 门禁约束。
+- 新增真实人工难例 `graph_rag_real_recall_lift_eval.json`：向量 `top_k=1`、图结果上限 8，问题同时询问千智与 Sim、Dify 的关系，金标准包含两个来源分段和三条关系事实。
+
+| 运行 | Vector Recall@K | Hybrid Recall@K | Recall lift | 引用覆盖率 | 关系事实/三元组 | 答案关键词 | 图查询 P95 | 端到端 P95 | token | 成本 |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 纯向量 | 0.50 | 0.50 | 0.00 | 0.00 | 0.00 / 0.00 | 0.40 | 0 ms | 15088.03 ms | 158 | 0 分 |
+| 混合检索 | 0.50 | 1.00 | **+0.50** | 1.00 | 1.00 / 1.00 | 0.80 | 27.44 ms | 5035.17 ms | 414 | 0 分 |
+
+- 混合检索在 219 token 图上下文内补回第二个来源分段和 Dify/Sim 关系事实，无超时；最小 Recall lift 0.5、引用/关系 1.0、答案关键词 0.8、图 P95 1000 ms、端到端 P95 6000 ms 等门禁全部通过。纯向量基线按相同门禁明确失败。
+- 新增 `POST /api/v1/knowledge-bases/{kb_id}/graph/extraction/candidates/{candidate_id}/disambiguation/feedback`，要求 `knowledge.edit` 与 CSRF。反馈包含 subject/object、作用域内实体 ID、`relevant/not_relevant/unsure`、原因、操作者和时间，并写入候选最近 50 条反馈及 `entity-disambiguation-feedback-v1` 构建审计。
+- 建议接口回显当前候选对各实体的最新反馈。真实 PostgreSQL 事务验证中反馈可见、审计运行存在、关系数和事实数均未变化、`automatic_merge_performed=false`；验证数据已回滚。
+- 本轮 Graph RAG 专项回归 `67 passed`，Agent 知识工具策略另有 `13 passed`；Ruff、Python 编译通过。新增字段属于请求/日志 JSON 契约，不需要数据库迁移。
 ## 质量评测与指标台账
 
 评测实现统一维护在 `backend/evals/graph_rag_metrics.py`，不再单独维护评测台账文件。
@@ -259,15 +330,18 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --
 | 关系事实准确率 | 预期关系事实是否被图谱结果召回 | 已支持离线计算 |
 | 关系三元组准确率 | 召回三元组与金标准三元组精确匹配 | 已支持离线计算 |
 | 超时与上下文截断 | 图查询超时率、上下文截断率 | 已支持日志复算与质量门禁 |
-| 延迟与 token | 图查询 P50/P95、上下文 token 均值和样本数 | 已支持日志复算与质量门禁；等待真实样本结论 |
+| 延迟与 token | 检索、答案生成、端到端与图查询 P50/P95，上下文与总 token 样本 | 5 条真实样本已采集；冷/热态分开记录并配置门禁 |
+| 人工答案质量 | 答案精确匹配、人工关键词覆盖准确率 | 5 条人工标签已执行；热态纯向量 0.85，混合 1.00 |
+| 每问成本 | `usage.cost_cents` / `cost_cents` 平均值 | 本机 Ollama 两组均为 0 分；外部计费模型仍需另行校准 |
 
 ### 评测入口与验证
 
 ```text
-python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --min-retrieval-recall-lift 0 --max-graph-timeout-rate 0.05 --max-graph-latency-p95-ms 1500 --max-context-token-avg 2000
+python -m evals.capture_graph_rag_results evals/graph_rag_real_eval.json evals/results/graph_rag_real_hybrid.json --workspace-id default --graph-mode hybrid --answer-model-config-id <local-non-mock-model-id>
+python -m evals.graph_rag_metrics evals/graph_rag_real_eval.json evals/results/graph_rag_real_hybrid.json --min-retrieval-recall-lift 0 --max-graph-timeout-rate 0 --max-graph-latency-p95-ms 1000 --max-context-token-avg 1200 --max-end-to-end-latency-p95-ms 6000 --min-citation-coverage 1 --min-relation-fact-accuracy 1 --min-relation-triple-accuracy 1 --min-answer-keyword-accuracy 0.95 --max-cost-cents-avg 0 --output-path evals/results/graph_rag_real_hybrid_report.json
 ```
 
-当前自动化测试覆盖 Graph RAG 路由、上下文、指标和请求契约；缺失响应会记录到 `missing_case_ids`，不会静默计为零分。当前仍没有人工标注答案、真实线上响应快照和正式质量结论。
+当前已提交真实人工标签、纯向量/混合响应快照和验收报告。完整 Graph RAG 专项回归为 `67 passed`，Agent 知识工具策略另有 `13 passed`，Ruff 与 Python 编译检查通过；缺失响应会记录到 `missing_case_ids`，缺失人工答案、关系标签、延迟或成本观测不会被质量门禁当作通过。
 
 ### 统一维护规则
 
@@ -275,14 +349,16 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --
 - 知识图谱/图向量的数据模型、融合策略和存储演进更新 [`KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md`](KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md)。
 - 原独立评测记录已合并，本目录不再维护第三份 Graph RAG 台账。
 
-## 风险与未决事项
+## 风险控制与未决事项
 
-- LLM 抽取成本可能高于普通向量索引，必须支持按知识库/文档灰度启用。
-- 实体消歧和事实冲突比三元组抽取更容易影响答案质量，需要保留候选和来源，不能简单覆盖。
-- 图遍历扩大上下文后可能造成 token 和延迟失控，必须有跳数、节点数和预算门禁。
-- 迁移到专用图数据库会引入额外部署、权限同步、备份和运维成本，V1 暂不预设。
-- GraphRAG 方案和外部参考项目都不是当前实现证据；实施后必须同步 `CODE_SYNC_BASELINE.md`、RAG 台账和测试。
-- 四个参考仓库是浅克隆快照，不能直接作为生产依赖；需要单独做许可证、供应链、版本和漏洞评估。
-- 当前 P0 的抽取格式是显式 `主体 -- 关系 --> 客体`，仅用于可重复验证数据库和引用闭环，不代表已经具备 LLM 自动知识抽取能力。
-- P1 的向量锚定参数必须来自已完成权限过滤的 PgVector 结果，不能接受跨工作区或跨知识库的任意 segment ID；正式接入时需在统一检索服务内生成并校验该参数。
-- 当前评测只验证确定性路由、上下文结构和预期来源，不代表答案正确率；下一步需要接入真实 PgVector 检索结果和人工标注答案，计算 Recall@K、引用覆盖率、关系事实准确率、延迟和成本。
+| 原风险 | 已落地控制 | 仍需验证 |
+| :--- | :--- | :--- |
+| LLM 抽取成本 | 默认关闭；知识库/文档灰度限制模型、token、候选和分段；JSON 修复默认 0、上限 2；失败按历史运行重放并完整记账；本地保守修复优先于额外 LLM 调用 | 外部计费模型需单独授权和校准；修复后的 3 个候选仍待人工质量标注 |
+| 实体消歧与事实冲突 | LLM 只生成候选；规范等价或审核人显式确认才合并别名；作用域内建议支持可审计人工反馈和回显；反馈不修改别名/事实；同主谓不同客体并存 | 反馈数据尚少，需更多简称、同名异义和类型不匹配样本校准 |
+| 图遍历 token/延迟失控 | 跳数、节点数、独立图结果数、图查询超时、上下文 token 和向量降级门禁均已生效；低 Top-K 难例图 P95 27.44 ms、上下文 219 token、无超时 | 样本规模仍小；需继续压测并监控难例混合 token 从 158 增至 414 |
+| 专用图数据库运维成本 | V1 固定 PostgreSQL + PgVector，内部接口保持可替换，不引入新数据库运行依赖 | 只有规模/延迟证据触发 P3 评估 |
+| 方案与参考项目被误当实现 | 本轮同步代码基线、Graph/RAG/图向量台账和 67 项专项测试 | 后续每次实施仍需持续同步 |
+| 浅克隆参考仓库供应链 | 已固定 commit，并完成许可证、版本、锁依赖与 `pip-audit` 审计；未发现生产代码导入 | 四仓库均未获生产准入，未来引入需完整克隆、签名、SBOM、hash pin 和 CI 扫描 |
+| P0 显式格式被误认为 LLM 抽取 | 保留显式解析器用于可重复验证；另建 `llm-candidate-v1` 候选审核链，二者在审计中可区分 | 已完成一次真实非 mock 候选运行；仍不允许把显式解析器或有限样本当作通用自动抽取质量证明 |
+| 任意 segment ID 绕过权限 | 统一检索从权限过滤后的 PgVector 结果生成锚点；GraphService 对外部 ID 再按工作区、知识库、文档/分段启用状态求交 | 增加真实跨工作区数据库集成用例 |
+| 评测只验证结构 | 已采集 5 条常规样本和 1 条低 Top-K 难例；难例证明混合 Recall 0.5→1.0，且执行引用/关系/答案/P95/token/成本门禁 | Recall lift 目前只有单个难例，需跨知识库/文档复现后才能声明总体质量 |

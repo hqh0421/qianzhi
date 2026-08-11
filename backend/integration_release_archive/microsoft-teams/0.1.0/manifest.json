@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "microsoft-teams",
+  "version": "0.1.0",
+  "actions": [],
+  "permissions": [],
+  "dataClassifications": [],
+  "releaseNotes": [
+    "Microsoft Teams 0.1.0 catalog release."
+  ]
+}

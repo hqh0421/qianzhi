@@ -115,7 +115,7 @@ _CATALOG_ITEMS = (
     ),
     IntegrationCatalogItem(
         id="outlook",
-        version="0.2.6",
+        version="1.0.0",
         name="Outlook",
         publisher="Microsoft",
         description="通过 Microsoft Graph OAuth 读取、搜索、创建草稿和发送 Outlook 邮件。",
@@ -123,33 +123,35 @@ _CATALOG_ITEMS = (
         source="official",
         iconKey="mail",
         componentTypes=["connector"],
-        actionCount=8,
+        actionCount=4,
         availability="available",
+        runtimeReady=True,
         riskLevel="external",
         tags=["生产力", "邮件"],
         installCount=0,
         requirements=["Microsoft Entra 应用", "Microsoft Graph 邮件委托权限"],
-        features=["列出邮件", "读取邮件", "创建和发送草稿", "为草稿添加附件"],
+        features=["搜索邮件", "读取纯文本正文", "创建草稿", "发送审批邮件"],
         setupSteps=["创建 Entra 应用", "配置 Graph 委托权限", "安装并完成授权"],
     ),
     IntegrationCatalogItem(
         id="github",
-        version="0.3.7",
+        version="1.0.0",
         name="GitHub",
         publisher="GitHub",
-        description="搜索代码仓库并读取开发协作上下文。",
+        description="通过 GitHub OAuth 连接官方远程 MCP，读取仓库、文件和 Issue 上下文。",
         category="开发工具",
         source="official",
         iconKey="book-open-text",
         componentTypes=["mcp"],
         actionCount=4,
         availability="available",
+        runtimeReady=True,
         riskLevel="read",
-        tags=["工具", "开发"],
+        tags=["工具", "开发", "MCP"],
         installCount=0,
-        requirements=["GitHub API Key 或 OAuth Token"],
-        features=["搜索代码仓库", "读取仓库元数据", "在 Agent 和工作流中调用"],
-        setupSteps=["创建 GitHub Token", "安装插件", "将 Token 保存在服务端凭据仓库"],
+        requirements=["GitHub OAuth App", "GitHub Remote MCP 可访问"],
+        features=["读取当前用户", "搜索仓库", "读取文件", "列出 Issue"],
+        setupSteps=["创建 GitHub OAuth App", "登记回调地址", "安装并通过 GitHub 官方页面授权"],
     ),
     IntegrationCatalogItem(
         id="slack",
@@ -171,21 +173,22 @@ _CATALOG_ITEMS = (
     ),
     IntegrationCatalogItem(
         id="notion",
-        version="0.1.0",
+        version="1.0.0",
         name="Notion",
-        publisher="千智认证",
-        description="搜索和读取 Notion 页面、数据库，作为 Agent 的知识上下文。",
+        publisher="Notion",
+        description="通过 Notion 官方托管 MCP 搜索和读取已授权的页面、数据库及数据源。",
         category="知识与协作",
         source="official",
         iconKey="book-open-text",
-        componentTypes=["connector"],
+        componentTypes=["mcp"],
         actionCount=3,
         availability="available",
+        runtimeReady=True,
         riskLevel="read",
-        tags=["知识库", "生产力"],
-        requirements=["Notion Integration Token", "已共享页面或数据库"],
-        features=["搜索页面", "读取页面内容", "读取数据库记录"],
-        setupSteps=["创建 Notion Integration", "共享目标页面", "授权工作区"],
+        tags=["知识库", "MCP", "OAuth"],
+        requirements=["Notion 官方托管 MCP 可访问", "用户完成 OAuth 授权"],
+        features=["读取当前工作区身份", "搜索工作区", "读取页面或数据源"],
+        setupSteps=["安装插件", "通过 Notion 官方页面授权", "启用需要的只读动作"],
     ),
     IntegrationCatalogItem(
         id="google-calendar",
@@ -294,6 +297,48 @@ _CURRENT_RELEASES: dict[str, IntegrationCatalogRelease] = {
         data_classifications=frozenset({"group_message", "todo_content", "external_recipient"}),
         release_notes=("Stable DingTalk group message and todo actions.",),
     ),
+    "outlook": IntegrationCatalogRelease(
+        version="1.0.0",
+        actions=frozenset(
+            {
+                "outlook.search_messages",
+                "outlook.read_message",
+                "outlook.create_draft",
+                "outlook.send_message",
+            }
+        ),
+        permissions=frozenset(
+            {
+                "offline_access",
+                "https://graph.microsoft.com/Mail.Read",
+                "https://graph.microsoft.com/Mail.ReadWrite",
+                "https://graph.microsoft.com/Mail.Send",
+            }
+        ),
+        data_classifications=frozenset({"email_metadata", "email_body", "external_recipient"}),
+        release_notes=("Stable Outlook search, read, draft, and send actions through Microsoft Graph.",),
+    ),
+    "github": IntegrationCatalogRelease(
+        version="1.0.0",
+        actions=frozenset(
+            {
+                "github.get_me",
+                "github.search_repositories",
+                "github.get_file_contents",
+                "github.list_issues",
+            }
+        ),
+        permissions=frozenset({"repo", "read:user"}),
+        data_classifications=frozenset({"repository_metadata", "repository_content", "issue_metadata"}),
+        release_notes=("GitHub OAuth with an allowlisted read-only remote MCP toolset.",),
+    ),
+    "notion": IntegrationCatalogRelease(
+        version="1.0.0",
+        actions=frozenset({"notion.get_self", "notion.search", "notion.fetch"}),
+        permissions=frozenset({"notion_mcp_user_oauth"}),
+        data_classifications=frozenset({"workspace_identity", "workspace_search", "page_content"}),
+        release_notes=("Official hosted Notion MCP with a managed read-only allowlist.",),
+    ),
     "google-calendar": IntegrationCatalogRelease(
         version="1.0.0",
         actions=frozenset(
@@ -339,11 +384,46 @@ _RELEASE_HISTORY: dict[tuple[str, str], IntegrationCatalogRelease] = {
         data_classifications=frozenset({"group_message", "external_recipient"}),
         release_notes=("DingTalk group message preview.",),
     ),
+    ("outlook", "0.2.6"): IntegrationCatalogRelease(
+        version="0.2.6",
+        release_notes=("Configuration-only Outlook catalog preview.",),
+    ),
+    ("github", "0.3.7"): IntegrationCatalogRelease(
+        version="0.3.7",
+        release_notes=("Configuration-only GitHub token catalog preview.",),
+    ),
+    ("notion", "0.1.0"): IntegrationCatalogRelease(
+        version="0.1.0",
+        release_notes=("Configuration-only Notion integration-token preview.",),
+    ),
     ("google-calendar", "0.1.0"): IntegrationCatalogRelease(
         version="0.1.0",
         release_notes=("Configuration-only Google Calendar catalog preview.",),
     ),
 }
+
+
+def list_catalog_releases(plugin_id: str) -> list[IntegrationCatalogRelease]:
+    """Return immutable archived release metadata, newest first."""
+    normalized = plugin_id.strip().casefold()
+    releases = [
+        release for (release_plugin_id, _), release in _RELEASE_HISTORY.items() if release_plugin_id == normalized
+    ]
+    current = _CURRENT_RELEASES.get(normalized)
+    if current is None:
+        item = get_catalog_item(normalized)
+        if item is not None:
+            current = IntegrationCatalogRelease(
+                version=item.version,
+                release_notes=(f"{item.name} {item.version} catalog release.",),
+            )
+    if current is not None and all(release.version != current.version for release in releases):
+        releases.append(current)
+    return sorted(releases, key=lambda release: tuple(int(part) for part in release.version.split(".")), reverse=True)
+
+
+def list_all_catalog_releases() -> list[tuple[str, IntegrationCatalogRelease]]:
+    return [(item.id, release) for item in _CATALOG_ITEMS for release in list_catalog_releases(item.id)]
 
 
 def get_catalog_release(plugin_id: str, version: str) -> IntegrationCatalogRelease | None:
@@ -352,7 +432,16 @@ def get_catalog_release(plugin_id: str, version: str) -> IntegrationCatalogRelea
     current = _CURRENT_RELEASES.get(normalized_plugin_id)
     if current and current.version == normalized_version:
         return current
-    return _RELEASE_HISTORY.get((normalized_plugin_id, normalized_version))
+    historical = _RELEASE_HISTORY.get((normalized_plugin_id, normalized_version))
+    if historical is not None:
+        return historical
+    item = get_catalog_item(normalized_plugin_id)
+    if item is not None and item.version == normalized_version:
+        return IntegrationCatalogRelease(
+            version=item.version,
+            release_notes=(f"{item.name} {item.version} catalog release.",),
+        )
+    return None
 
 
 def get_current_catalog_release(plugin_id: str) -> IntegrationCatalogRelease | None:

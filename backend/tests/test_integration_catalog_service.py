@@ -67,4 +67,7 @@ def test_catalog_distinguishes_configuration_support_from_runtime_readiness() ->
         "feishu",
         "dingtalk",
         "google-calendar",
+        "outlook",
+        "github",
+        "notion",
     }

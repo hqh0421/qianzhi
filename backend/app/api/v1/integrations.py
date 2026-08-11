@@ -20,16 +20,26 @@ from app.schemas.integration_action_binding import (
     IntegrationActionBindingSchema,
     IntegrationActionBindingUpsertRequest,
 )
+from app.schemas.integration_action_execution import (
+    IntegrationActionExecutionReconcileRequest,
+    IntegrationActionExecutionSchema,
+)
 from app.schemas.integration_catalog import CatalogSource, IntegrationCatalogResponse
 from app.schemas.integration_connection import (
+    GitHubAuthorizationStartRequest,
     GmailAuthorizationStartRequest,
     GmailAuthorizationStartResponse,
     GmailMessageDetail,
     GmailMessageListResponse,
     GoogleCalendarAuthorizationStartRequest,
+    IntegrationAcceptanceRequest,
     IntegrationAcceptanceResponse,
     IntegrationConnectionDeleteResponse,
     IntegrationConnectionSchema,
+    NotionAuthorizationStartRequest,
+    OutlookAuthorizationStartRequest,
+    OutlookMessageDetail,
+    OutlookMessageListResponse,
     WorkspaceIntegrationConnectionCreateRequest,
 )
 from app.schemas.integration_installation import (
@@ -38,6 +48,8 @@ from app.schemas.integration_installation import (
     IntegrationInstallationImpact,
     IntegrationInstallationSchema,
     IntegrationInstallationUpdateRequest,
+    IntegrationRollbackPreview,
+    IntegrationRollbackRequest,
     IntegrationUpgradePreview,
     IntegrationUpgradeRequest,
 )
@@ -48,14 +60,18 @@ from app.schemas.integration_provider_config import (
 )
 from app.schemas.integration_setup import IntegrationSetupStatusResponse
 from app.services import identity_service
+from app.services.dingtalk_user_poc_service import DingTalkUserPocService
+from app.services.github_oauth_service import GitHubOAuthService, GitHubTokenExchangeError
 from app.services.gmail_connector_service import GmailConnectorService
 from app.services.integration_acceptance_service import IntegrationAcceptanceService
 from app.services.integration_action_binding_service import IntegrationActionBindingService
+from app.services.integration_action_reconciliation_service import IntegrationActionReconciliationService
 from app.services.integration_catalog_service import (
     catalog_has_update,
     get_catalog_item,
     list_catalog_categories,
     list_catalog_items,
+    list_catalog_releases,
     list_catalog_sources,
 )
 from app.services.integration_installation_service import IntegrationInstallationService
@@ -63,10 +79,14 @@ from app.services.integration_oauth_service import (
     GmailTokenExchangeError,
     GoogleCalendarTokenExchangeError,
     IntegrationOAuthService,
+    OutlookTokenExchangeError,
 )
 from app.services.integration_provider_config_service import IntegrationProviderConfigService
+from app.services.integration_release_artifact_service import IntegrationReleaseArtifactService
 from app.services.integration_setup_status_service import IntegrationSetupStatusService
 from app.services.integration_workspace_connection_service import IntegrationWorkspaceConnectionService
+from app.services.notion_oauth_service import NotionOAuthError, NotionOAuthService
+from app.services.outlook_connector_service import OutlookConnectorService
 
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 oauth_callback_router = APIRouter()
@@ -134,6 +154,22 @@ def _installation_schema(installation) -> IntegrationInstallationSchema:
     """Build an installation response from loaded scalar values."""
     catalog_item = get_catalog_item(installation.plugin_id)
     latest_version = catalog_item.version if catalog_item is not None else installation.version
+    previous_version = next(
+        (
+            release.version
+            for release in list_catalog_releases(installation.plugin_id)
+            if tuple(int(part) for part in release.version.split("."))
+            < tuple(int(part) for part in installation.version.split("."))
+        ),
+        None,
+    )
+    try:
+        artifact = IntegrationReleaseArtifactService().verify(installation.plugin_id, installation.version)
+        signature_status = "verified"
+        manifest_sha256 = artifact["manifestSha256"]
+    except ValueError:
+        signature_status = "invalid"
+        manifest_sha256 = None
     return IntegrationInstallationSchema.model_validate(
         {
             "id": installation.id,
@@ -142,6 +178,10 @@ def _installation_schema(installation) -> IntegrationInstallationSchema:
             "version": installation.version,
             "latestVersion": latest_version,
             "updateAvailable": catalog_has_update(installation.plugin_id, installation.version),
+            "rollbackAvailable": previous_version is not None and signature_status == "verified",
+            "rollbackTargetVersion": previous_version,
+            "releaseSignatureStatus": signature_status,
+            "releaseManifestSha256": manifest_sha256,
             "status": installation.status,
             "enabled": installation.enabled,
             "installedBy": installation.installed_by,
@@ -176,6 +216,13 @@ async def list_integration_installations(
         return [_installation_schema(record) for record in records]
     finally:
         await session.close()
+
+
+@router.get("/providers/dingtalk/user-auth-poc")
+async def inspect_dingtalk_user_auth_poc(
+    _context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    return await DingTalkUserPocService().discover()
 
 
 @router.get("/provider-configs", response_model=list[IntegrationProviderConfigOverview])
@@ -487,6 +534,84 @@ async def get_gmail_message(
         await session.close()
 
 
+@router.get("/connections/{connection_id}/outlook/messages", response_model=OutlookMessageListResponse)
+async def list_outlook_messages(
+    connection_id: str,
+    query: str = Query("", max_length=512),
+    max_results: int = Query(10, alias="maxResults", ge=1, le=25),
+    page_token: str = Query("", alias="pageToken", max_length=16),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 Outlook 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        result = await OutlookConnectorService(session).list_messages(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            query=query.strip(),
+            max_results=max_results,
+            page_token=page_token.strip(),
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.outlook_messages_read",
+            resource_type="integration_connection",
+            resource_id=connection_id,
+            metadata={"provider": "outlook", "resultCount": len(result["messages"])},
+        )
+        await session.commit()
+        return OutlookMessageListResponse.model_validate(result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/connections/{connection_id}/outlook/messages/{message_id}", response_model=OutlookMessageDetail)
+async def get_outlook_message(
+    connection_id: str,
+    message_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 Outlook 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        result = await OutlookConnectorService(session).get_message(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            connection_id=connection_id,
+            message_id=message_id,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.outlook_message_read",
+            resource_type="integration_connection",
+            resource_id=connection_id,
+            metadata={"provider": "outlook"},
+        )
+        await session.commit()
+        return OutlookMessageDetail.model_validate(result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
 @router.post("/connections/gmail/authorize", response_model=GmailAuthorizationStartResponse)
 async def start_gmail_authorization(
     body: GmailAuthorizationStartRequest,
@@ -519,6 +644,111 @@ async def start_gmail_authorization(
     except Exception:
         await session.rollback()
         raise
+    finally:
+        await session.close()
+
+
+@router.post("/connections/outlook/authorize", response_model=GmailAuthorizationStartResponse)
+async def start_outlook_authorization(
+    body: OutlookAuthorizationStartRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 OAuth 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        authorization_url = await IntegrationOAuthService(session).start_outlook_authorization(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            display_name=body.display_name,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.oauth_started",
+            resource_type="integration_connection",
+            resource_id="outlook",
+            metadata={"provider": "outlook"},
+        )
+        await session.commit()
+        return GmailAuthorizationStartResponse(authorization_url=authorization_url)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/connections/github/authorize", response_model=GmailAuthorizationStartResponse)
+async def start_github_authorization(
+    body: GitHubAuthorizationStartRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 OAuth 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        authorization_url = await GitHubOAuthService(session).start_authorization(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            display_name=body.display_name,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.oauth_started",
+            resource_type="integration_connection",
+            resource_id="github",
+            metadata={"provider": "github"},
+        )
+        await session.commit()
+        return GmailAuthorizationStartResponse(authorization_url=authorization_url)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/connections/notion/authorize", response_model=GmailAuthorizationStartResponse)
+async def start_notion_authorization(
+    body: NotionAuthorizationStartRequest,
+    context: WorkspaceContext = Depends(current_workspace_context),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if context.user is None:
+        raise HTTPException(status_code=403, detail="个人 OAuth 连接需要登录用户")
+    session = session_factory.create_session()
+    try:
+        authorization_url = await NotionOAuthService(session).start_authorization(
+            workspace_id=context.workspace_id,
+            user_id=context.user.id,
+            display_name=body.display_name,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id,
+            action="integration.oauth_started",
+            resource_type="integration_connection",
+            resource_id="notion",
+            metadata={"provider": "notion"},
+        )
+        await session.commit()
+        return GmailAuthorizationStartResponse(authorization_url=authorization_url)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     finally:
         await session.close()
 
@@ -636,6 +866,24 @@ async def refresh_integration_connection(
                     user_id=context.user.id,
                     connection_id=connection_id,
                 )
+            elif existing.provider == "outlook":
+                connection = await oauth_service.refresh_outlook_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "github":
+                connection = await GitHubOAuthService(session).refresh_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "notion":
+                connection = await NotionOAuthService(session).refresh_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
             else:
                 raise ValueError("暂不支持刷新该个人 OAuth 连接")
         await identity_service.append_audit_log(
@@ -667,6 +915,7 @@ async def refresh_integration_connection(
 @router.post("/connections/{connection_id}/acceptance", response_model=IntegrationAcceptanceResponse)
 async def run_integration_acceptance(
     connection_id: str,
+    body: IntegrationAcceptanceRequest | None = None,
     context: WorkspaceContext = Depends(current_workspace_context),
     _csrf: None = Depends(require_csrf_token),
 ):
@@ -689,6 +938,7 @@ async def run_integration_acceptance(
             workspace_id=context.workspace_id,
             actor_user_id=context.user.id,
             connection_id=connection_id,
+            probe_config=body.model_dump() if body else {},
         )
         await identity_service.append_audit_log(
             session,
@@ -718,6 +968,81 @@ async def run_integration_acceptance(
         await session.close()
 
 
+@router.get(
+    "/connections/{connection_id}/outlook/action-executions",
+    response_model=list[IntegrationActionExecutionSchema],
+)
+async def list_outlook_action_executions(
+    connection_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationActionReconciliationService(session)
+        rows = await service.list_open(
+            workspace_id=context.workspace_id,
+            connection_id=connection_id,
+        )
+        return [
+            IntegrationActionExecutionSchema.model_validate(service.serialize(row))
+            for row in rows
+        ]
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.patch(
+    "/connections/{connection_id}/outlook/action-executions/{execution_id}",
+    response_model=IntegrationActionExecutionSchema,
+)
+async def reconcile_outlook_action_execution(
+    connection_id: str,
+    execution_id: str,
+    body: IntegrationActionExecutionReconcileRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationActionReconciliationService(session)
+        row = await service.reconcile(
+            workspace_id=context.workspace_id,
+            connection_id=connection_id,
+            execution_id=execution_id,
+            resolution=body.resolution,
+            verification=body.verification,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="integration.action_execution_reconciled",
+            resource_type="integration_action_execution",
+            resource_id=row.id,
+            metadata={
+                "provider": "outlook",
+                "connectionId": connection_id,
+                "actionId": row.action_id,
+                "resolution": body.resolution,
+                "verification": body.verification,
+                "resultingStatus": row.status,
+            },
+        )
+        await session.commit()
+        await session.refresh(row)
+        return IntegrationActionExecutionSchema.model_validate(service.serialize(row))
+    except ValueError as exc:
+        await session.rollback()
+        message = str(exc)
+        status_code = status.HTTP_404_NOT_FOUND if "does not exist" in message else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=status_code, detail=message) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
 @router.delete("/connections/{connection_id}", response_model=IntegrationConnectionDeleteResponse)
 async def disconnect_integration_connection(
     connection_id: str,
@@ -752,6 +1077,24 @@ async def disconnect_integration_connection(
                 )
             elif existing.provider == "google-calendar":
                 ok = await oauth_service.disconnect_google_calendar_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "outlook":
+                ok = await oauth_service.disconnect_outlook_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "github":
+                ok = await GitHubOAuthService(session).disconnect_connection(
+                    workspace_id=context.workspace_id,
+                    user_id=context.user.id,
+                    connection_id=connection_id,
+                )
+            elif existing.provider == "notion":
+                ok = await NotionOAuthService(session).disconnect_connection(
                     workspace_id=context.workspace_id,
                     user_id=context.user.id,
                     connection_id=connection_id,
@@ -894,6 +1237,150 @@ async def complete_google_calendar_authorization(
         await session.close()
 
 
+@oauth_callback_router.get("/oauth/github/callback", include_in_schema=False)
+async def complete_github_authorization(
+    code: str = Query("", max_length=4096),
+    state_value: str = Query("", alias="state", max_length=512),
+    error: str = Query("", max_length=128),
+):
+    session = session_factory.create_session()
+    try:
+        service = GitHubOAuthService(session)
+        if error:
+            await service.reject_authorization(state_value)
+            await session.commit()
+            return _oauth_result_redirect("github", "denied")
+        connection = await service.complete_authorization(code=code, raw_state=state_value)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=connection.workspace_id,
+            actor_id=connection.owner_user_id,
+            action="integration.connection_authorized",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={
+                "provider": "github",
+                "authMode": "user_oauth",
+                "scopes": connection.granted_scopes,
+            },
+        )
+        await session.commit()
+        return _oauth_result_redirect("github", "connected")
+    except ValueError as exc:
+        logger.info("GitHub OAuth callback rejected: %s", exc)
+        await session.rollback()
+        message = str(exc)
+        reason = (
+            exc.reason
+            if isinstance(exc, GitHubTokenExchangeError)
+            else "state_expired"
+            if "授权已失效" in message
+            else "token_exchange_failed"
+            if "授权码交换" in message
+            else "configuration_invalid"
+            if "OAuth App" in message
+            else "unknown"
+        )
+        return _oauth_result_redirect("github", "failed", reason=reason)
+    except Exception:
+        logger.exception("Unexpected GitHub OAuth callback failure")
+        await session.rollback()
+        return _oauth_result_redirect("github", "failed", reason="unknown")
+    finally:
+        await session.close()
+
+
+@oauth_callback_router.get("/oauth/notion/callback", include_in_schema=False)
+async def complete_notion_authorization(
+    code: str = Query("", max_length=4096),
+    state_value: str = Query("", alias="state", max_length=512),
+    error: str = Query("", max_length=128),
+):
+    session = session_factory.create_session()
+    try:
+        service = NotionOAuthService(session)
+        if error:
+            await service.reject_authorization(state_value)
+            await session.commit()
+            return _oauth_result_redirect("notion", "denied")
+        connection = await service.complete_authorization(code=code, raw_state=state_value)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=connection.workspace_id,
+            actor_id=connection.owner_user_id,
+            action="integration.connection_authorized",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={"provider": "notion", "authMode": "user_oauth"},
+        )
+        await session.commit()
+        return _oauth_result_redirect("notion", "connected")
+    except ValueError as exc:
+        logger.info("Notion OAuth callback rejected: %s", exc)
+        await session.rollback()
+        reason = exc.reason if isinstance(exc, NotionOAuthError) else "state_or_configuration_invalid"
+        return _oauth_result_redirect("notion", "failed", reason=reason)
+    except Exception:
+        logger.exception("Unexpected Notion OAuth callback failure")
+        await session.rollback()
+        return _oauth_result_redirect("notion", "failed", reason="unknown")
+    finally:
+        await session.close()
+
+
+@oauth_callback_router.get("/oauth/outlook/callback", include_in_schema=False)
+async def complete_outlook_authorization(
+    code: str = Query("", max_length=4096),
+    state_value: str = Query("", alias="state", max_length=512),
+    error: str = Query("", max_length=128),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationOAuthService(session)
+        if error:
+            await service.reject_outlook_authorization(state_value)
+            await session.commit()
+            return _oauth_result_redirect("outlook", "denied")
+        connection = await service.complete_outlook_authorization(code=code, raw_state=state_value)
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=connection.workspace_id,
+            actor_id=connection.owner_user_id,
+            action="integration.connection_authorized",
+            resource_type="integration_connection",
+            resource_id=connection.id,
+            metadata={
+                "provider": "outlook",
+                "authMode": "user_oauth",
+                "scopes": connection.granted_scopes,
+            },
+        )
+        await session.commit()
+        return _oauth_result_redirect("outlook", "connected")
+    except ValueError as exc:
+        logger.info("Outlook OAuth callback rejected: %s", exc)
+        await session.rollback()
+        message = str(exc)
+        reason = (
+            exc.reason
+            if isinstance(exc, OutlookTokenExchangeError)
+            else "state_expired"
+            if "授权已失效" in message
+            else "token_exchange_failed"
+            if "授权码交换" in message
+            else "configuration_invalid"
+            if "应用配置" in message or "Tenant" in message or "客户端" in message
+            else "unknown"
+        )
+        return _oauth_result_redirect("outlook", "failed", reason=reason)
+    except Exception:
+        logger.exception("Unexpected Outlook OAuth callback failure")
+        await session.rollback()
+        return _oauth_result_redirect("outlook", "failed", reason="unknown")
+    finally:
+        await session.close()
+
+
 @router.post("/installations", response_model=IntegrationInstallationSchema, status_code=status.HTTP_201_CREATED)
 async def install_integration(
     body: IntegrationInstallationCreateRequest,
@@ -1010,6 +1497,80 @@ async def upgrade_integration(
         await session.rollback()
         message = str(exc)
         conflict = "已变化" in message or "重新审阅" in message or "重新获取" in message
+        raise HTTPException(status_code=409 if conflict else 400, detail=message) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/installations/{installation_id}/rollback-preview", response_model=IntegrationRollbackPreview)
+async def preview_integration_rollback(
+    installation_id: str,
+    target_version: str | None = Query(None, alias="targetVersion", pattern=r"^\d+\.\d+\.\d+$"),
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    session = session_factory.create_session()
+    try:
+        preview = await IntegrationInstallationService(session).preview_rollback(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            target_version=target_version or "",
+        )
+        return IntegrationRollbackPreview.model_validate(preview)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/installations/{installation_id}/rollback", response_model=IntegrationInstallationSchema)
+async def rollback_integration(
+    installation_id: str,
+    body: IntegrationRollbackRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        service = IntegrationInstallationService(session)
+        preview = await service.preview_rollback(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            target_version=body.target_version,
+        )
+        record, disabled_action_count = await service.rollback(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            expected_current_version=body.expected_current_version,
+            target_version=body.target_version,
+            expected_impact_hash=body.expected_impact_hash,
+            confirmed=body.confirmed,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="integration.rolled_back",
+            resource_type="integration_installation",
+            resource_id=record.id,
+            metadata={
+                "pluginId": record.plugin_id,
+                "fromVersion": body.expected_current_version,
+                "toVersion": record.version,
+                "manifestVerified": True,
+                "disabledActionCount": disabled_action_count,
+                "connectionCount": preview["impact"]["connection_count"],
+                "workflowCount": preview["impact"]["workflow_count"],
+            },
+        )
+        await session.commit()
+        return await _serialize_installation(session, record)
+    except ValueError as exc:
+        await session.rollback()
+        message = str(exc)
+        conflict = "changed" in message or "review" in message
         raise HTTPException(status_code=409 if conflict else 400, detail=message) from exc
     except Exception:
         await session.rollback()

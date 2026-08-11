@@ -29,14 +29,14 @@ from app.schemas.knowledge import (
     RetrieveResponse,
     RetrieveResultItem,
 )
-from app.services.model_service import ModelConfigService
-from app.services.object_storage_service import ObjectStorageService, build_legacy_knowledge_upload_object_name
 from app.services.graph_service import (
     GraphService,
     build_hybrid_context,
     fuse_graph_vector_evidence,
     route_graph_query,
 )
+from app.services.model_service import ModelConfigService
+from app.services.object_storage_service import ObjectStorageService, build_legacy_knowledge_upload_object_name
 from app.utils.datetime import format_datetime_or_none
 
 logger = get_logger("service.knowledge")
@@ -284,6 +284,11 @@ class KnowledgeService:
             parser_id=parser_id,
             indexing_technique=req.indexing_technique,
             retrieval_config=retrieval_config,
+            graph_extraction_config=(
+                req.graph_extraction_config.model_dump(exclude_none=True)
+                if req.graph_extraction_config
+                else {}
+            ),
             created_by=created_by,
             resource_scope=req.resource_scope,
         )
@@ -338,6 +343,7 @@ class KnowledgeService:
                 "indexing_technique": kb.indexing_technique,
                 "parser_id": kb.parser_id or "paddle_ocr",
                 "retrieval_config": dict(kb.retrieval_config) if kb.retrieval_config else {},
+                "graph_extraction_config": dict(kb.graph_extraction_config or {}),
                 "enabled": kb.enabled,
                 "created_at": now.isoformat(),
                 "updated_at": now.isoformat(),
@@ -398,6 +404,7 @@ class KnowledgeService:
                 "indexing_technique": kb.indexing_technique,
                 "parser_id": kb.parser_id or "paddle_ocr",
                 "retrieval_config": dict(kb.retrieval_config) if kb.retrieval_config else {},
+                "graph_extraction_config": dict(kb.graph_extraction_config or {}),
                 "enabled": kb.enabled,
                 "created_at": "",
                 "updated_at": now.isoformat(),
@@ -1054,7 +1061,7 @@ class KnowledgeService:
                             knowledge_base_id=kb_id,
                             query=req.query,
                             vector_segment_ids=vector_segment_ids,
-                            top_k=req.top_k,
+                            top_k=min(req.graph_max_results, req.graph_max_nodes),
                             hops=req.graph_hops,
                             conflict_policy=req.graph_conflict_policy,
                             max_nodes=req.graph_max_nodes,
@@ -1145,6 +1152,7 @@ class KnowledgeService:
                     "graph_hops": req.graph_hops,
                     "graph_conflict_policy": req.graph_conflict_policy,
                     "graph_max_nodes": req.graph_max_nodes,
+                    "graph_max_results": req.graph_max_results,
                     "graph_timeout_ms": req.graph_timeout_ms,
                     "graph_context_max_tokens": req.graph_context_max_tokens,
                     "graph_timed_out": graph_timed_out,

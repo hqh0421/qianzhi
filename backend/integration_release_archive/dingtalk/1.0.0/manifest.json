@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "dingtalk",
+  "version": "1.0.0",
+  "actions": [
+    "dingtalk.create_todo",
+    "dingtalk.send_group_message"
+  ],
+  "permissions": [
+    "robot_message",
+    "tenant_access_token",
+    "todo_write"
+  ],
+  "dataClassifications": [
+    "external_recipient",
+    "group_message",
+    "todo_content"
+  ],
+  "releaseNotes": [
+    "Stable DingTalk group message and todo actions."
+  ]
+}

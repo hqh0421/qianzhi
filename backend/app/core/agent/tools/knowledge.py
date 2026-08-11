@@ -21,6 +21,7 @@ class KnowledgeSearchInput(BaseModel):
     graph_hops: int = Field(default=1, alias="graphHops", ge=1, le=2)
     graph_conflict_policy: str = Field(default="all", alias="graphConflictPolicy")
     graph_max_nodes: int = Field(default=50, alias="graphMaxNodes", ge=2, le=500)
+    graph_max_results: int = Field(default=20, alias="graphMaxResults", ge=1, le=100)
     graph_timeout_ms: int = Field(default=1500, alias="graphTimeoutMs", ge=50, le=30000)
     graph_context_max_tokens: int = Field(default=2000, alias="graphContextMaxTokens", ge=128, le=32000)
     knowledge_base_id: str = Field(..., alias="knowledgeBaseId", description="知识库 ID")
@@ -61,6 +62,9 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
     graph_hops = payload.get("graph_hops", payload.get("graphHops", 1))
     graph_conflict_policy = payload.get("graph_conflict_policy", payload.get("graphConflictPolicy", "all"))
     graph_max_nodes = payload.get("graph_max_nodes", payload.get("graphMaxNodes", 50))
+    graph_max_results = payload.get(
+        "graph_max_results", payload.get("graphMaxResults", 20)
+    )
     graph_timeout_ms = payload.get("graph_timeout_ms", payload.get("graphTimeoutMs", 1500))
     graph_context_max_tokens = payload.get("graph_context_max_tokens", payload.get("graphContextMaxTokens", 2000))
 
@@ -79,6 +83,7 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
             graph_hops=graph_hops,
             graph_conflict_policy=graph_conflict_policy,
             graph_max_nodes=graph_max_nodes,
+            graph_max_results=graph_max_results,
             graph_timeout_ms=graph_timeout_ms,
             graph_context_max_tokens=graph_context_max_tokens,
         )

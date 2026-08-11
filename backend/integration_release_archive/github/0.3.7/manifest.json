@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "github",
+  "version": "0.3.7",
+  "actions": [],
+  "permissions": [],
+  "dataClassifications": [],
+  "releaseNotes": [
+    "Configuration-only GitHub token catalog preview."
+  ]
+}

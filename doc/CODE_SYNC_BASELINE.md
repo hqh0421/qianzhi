@@ -50,7 +50,7 @@ FastAPI
 | 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
 | Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度 |
 | Agent Registry | `/api/v1/agents/registry` | 动态工具、MCP、Skill 管理 |
-| 集成目录 | `/api/v1/integrations` | 11 个插件目录和统一加密应用配置；Gmail 与 Google Calendar 支持个人 OAuth，飞书/钉钉支持工作区 Connection；Gmail 提供搜索/正文/草稿/发送，Calendar 提供日程/忙闲/创建/更新，飞书提供消息/多维表格/文档，钉钉提供群消息/待办；动作显式绑定并执行 owner/工作区权限、Scope 与审批复核 |
+| 集成目录 | `/api/v1/integrations` | 11 个插件目录和统一加密应用配置；Gmail、Google Calendar、Outlook、GitHub 支持个人 OAuth，飞书/钉钉支持工作区 Connection；GitHub 通过官方远程 MCP 提供账号/仓库/文件/Issue 四个只读动作，其余五家提供邮件、日历、消息、表格、文档和待办动作；六家共 23 个动作显式绑定并执行 owner/工作区权限、Scope 与审批复核 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |
@@ -155,15 +155,17 @@ Skill Run 表和工作流预览专表。
 - 文档上传、解析、分段、Embedding、PgVector、关键词检索、混合检索、重排、元数据过滤和查询日志主链已实现。
 - 支持异步索引、父子分段、多知识库检索、Embedding 缓存、结果格式化、解析器路由和 RAPTOR 基础能力。
 - 前端具有知识库列表、创建向导、文档详情、分段、命中测试和统计页面。
-- Graph RAG P0 已在 PostgreSQL 中加入实体、关系、事实和构建运行表；`GraphService` 支持显式 `主体 -- 关系 --> 客体` 标记的离线构建、按工作区/知识库隔离的只读查询以及与现有 PgVector 命中 ID 的证据合并。P0 API 为 `POST /api/v1/knowledge-bases/{kb_id}/graph/build` 和 `POST /api/v1/knowledge-bases/{kb_id}/graph/search`。
-- Graph RAG P1 已支持把 PgVector 命中分段作为图谱锚点，进行最多两跳扩展；关系问题自动路由并返回融合分数、预算内上下文和去重引用。图查询具备节点上限、超时向量降级和上下文 token 门禁，预算与运行指标写入 knowledge_queries.retrieval_config；P2 的增量重建、时间事实、冲突治理、实体归一化与别名保留已有首个可验证切片。
-- Graph RAG 评测器支持路由准确率、纯向量/混合 Recall@K、召回提升、引用覆盖率、关系事实/三元组准确率、超时率、截断率、图查询 P50/P95 和上下文 token 均值；查询日志保存向量、图谱和引用来源快照，可直接复算并通过 CLI 质量门禁阻止退化。真实人工答案与线上样本结论仍待补。
+- Graph RAG PostgreSQL 模型包含实体、关系、事实、构建运行、文档版本和 LLM 抽取候选；`GraphService` 保留显式 `主体 -- 关系 --> 客体` 构建用于确定性验证，并支持隔离查询、PgVector 证据融合、版本/回滚和孤儿事实软隔离。候选与灰度配置由 `20260811_0046` 管理，`20260811_0047` 补齐时间字段注释；实库已执行经过 0047，当前为并行的集成执行审计迁移 0049，候选表 23/23 列有注释。
+- `GraphExtractionService` 默认拒绝 LLM 抽取，按知识库/文档灰度限制模型、token、候选和分段。JSON 修复默认 0、上限 2；失败重放只接受历史运行 ID 并重新校验来源，保守本地修复优先于额外 LLM。候选不自动生成事实；别名仅在规范等价或审核人显式确认时合并。候选级消歧建议支持作用域内排序、人工反馈审计与回显，反馈固定不执行自动合并或事实变更。
+- Graph RAG P1 把权限过滤后的 PgVector 命中作为最多两跳扩展锚点；外部 segment ID 再按当前作用域和启用来源求交。向量 `top_k` 与图事实 `graphMaxResults` 独立，后者再受 `graphMaxNodes`、超时和上下文 token 门禁约束，所有预算写入 `knowledge_queries.retrieval_config`。低 Top-K 真实难例验证混合 Recall@K 从 0.5 提升到 1.0。
+- Graph RAG 评测器支持路由、纯向量/混合 Recall@K、召回提升、引用、关系事实/三元组、人工答案、超时/截断、检索/生成/端到端 P50/P95、token 和每问成本；缺失观测门禁失败。除 5 条常规样本外，已提交 1 条低 Top-K 难例及响应/报告：混合 Recall lift +0.5、引用/关系 1.0、答案关键词 0.8、图 P95 27.44 ms。
+- 四个 `reference-projects/` 仓库是固定 commit 的浅克隆研究快照，未被应用代码导入；许可证、版本、锁依赖和漏洞扫描记录见 `doc/reference/GRAPH_RAG_REFERENCE_PROJECTS_COMPLIANCE.md`，当前均未获生产依赖准入。
 - Agent 知识工具 knowledge_search 已透传 Graph RAG 路由、图谱事实、合并上下文、引用、超时和预算观测；普通向量/关键词链路保持不变。
 - `doc/progress/RAG_PROGRESS.md` 后半部分保留了分阶段研发记录；当前状态以该文档顶部总览和本文为准。
 
 ## 9. 模型与配置事实
 
-- 模型配置按工作区隔离，覆盖 LLM、Embedding 和 Rerank。
+- 模型配置按工作区隔离，覆盖 LLM、Embedding 和 Rerank。Ollama 非流式调用使用原生 `/api/chat`，默认关闭 thinking，并记录 prompt/eval token；本机模型成本按 0 记录。
 - Provider/模型目录、默认模型、连接测试和 BYOK 已实现。
 - API Key 使用应用加密密钥加密落库，读取接口脱敏，不回传完整密钥。
 - 当前模型密钥和三方应用 Connection 已有专用加密字段，但可供任意插件/MCP 复用的统一 Credentials 表仍未实现。
@@ -201,7 +203,7 @@ Skill Run 表和工作流预览专表。
 
 ## 11. 前端事实
 
-- 工作台、对话、工作流画布、知识库、文件库、数据表、运行日志、模型设置、工作区设置、集成管理和账号安全页面已存在；集成页已贯通 Gmail、飞书、钉钉的安装、配置、连接与动作管理。
+- 工作台、对话、工作流画布、知识库、文件库、数据表、运行日志、模型设置、工作区设置、集成管理和账号安全页面已存在；集成页已贯通 Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 的安装、配置、连接与动作管理。
 - 普通 API 统一通过 `lib/api.ts` 注入工作区和 CSRF；SSE hooks 直连 FastAPI。
 - 会话 store 使用包含工作区和 surface 的 context key，避免主页面与工作流助手串台。
 - 文件库视觉已在 2026-07-16 对齐知识库管理页，并展示会话上传来源。

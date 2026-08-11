@@ -13,6 +13,7 @@ from app.models.integration_connection import IntegrationConnection, Integration
 from app.repositories.integration_installation_repository import IntegrationInstallationRepository
 from app.repositories.integration_oauth_repository import IntegrationOAuthRepository
 from app.repositories.integration_provider_config_repository import IntegrationProviderConfigRepository
+from app.services.integration_refresh_lock_service import with_integration_refresh_lock
 
 FEISHU_TENANT_TOKEN_URL = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
 DINGTALK_APP_TOKEN_URL = "https://api.dingtalk.com/v1.0/oauth2/accessToken"
@@ -159,6 +160,7 @@ class IntegrationWorkspaceConnectionService:
             raise ValueError("工作区应用连接不存在")
         return await self._repo.delete_connection(connection.id)
 
+    @with_integration_refresh_lock
     async def _refresh(self, connection: IntegrationConnection, *, force: bool) -> IntegrationConnection:
         credential = await self._repo.get_credential_for_update(connection.id)
         if credential is None:
@@ -193,8 +195,7 @@ class IntegrationWorkspaceConnectionService:
     async def _require_configuration(self, workspace_id: str, provider: str):
         if not settings.api_encryption_key.strip():
             raise ValueError(
-                "服务端未配置 API_ENCRYPTION_KEY，不能建立企业应用连接；"
-                "请在 backend/.env 配置密钥后重启后端"
+                "服务端未配置 API_ENCRYPTION_KEY，不能建立企业应用连接；请在 backend/.env 配置密钥后重启后端"
             )
         installation = await self._installations.get_by_plugin(workspace_id, provider)
         if installation is None or not installation.enabled:

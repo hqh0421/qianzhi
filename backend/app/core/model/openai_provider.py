@@ -172,6 +172,76 @@ class OpenAICompatibleProvider:
                 return {}
         return {}
 
+    def _ollama_native_chat_url(self) -> str:
+        base_url = self.base_url
+        if base_url.endswith("/v1"):
+            base_url = base_url[:-3]
+        return f"{base_url.rstrip('/')}/api/chat"
+
+    async def _ollama_chat_completion(
+        self,
+        *,
+        model: str,
+        messages: List[Dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+        tools: Optional[List[Dict]],
+        response_format: Optional[Dict[str, Any]],
+        thinking_level: Optional[str],
+    ) -> ModelResponse:
+        """Use Ollama's native API so local reasoning models can disable thinking."""
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "think": bool(thinking_level),
+            "options": {
+                "temperature": temperature,
+                "num_predict": max_tokens,
+            },
+        }
+        if response_format and response_format.get("type") == "json_object":
+            payload["format"] = "json"
+        if tools:
+            payload["tools"] = tools
+
+        started_at = time.perf_counter()
+        response = await self.http_client.post(
+            self._ollama_native_chat_url(),
+            json=payload,
+            headers={"Authorization": f"Bearer {self.api_key}"},
+        )
+        response.raise_for_status()
+        raw = response.json()
+        message = raw.get("message") if isinstance(raw, dict) else {}
+        message = message if isinstance(message, dict) else {}
+        content = self._extract_text_content(message.get("content"))
+        if thinking_level and not content:
+            content = self._extract_text_content(message.get("thinking"))
+        tool_calls = self._extract_openai_tool_calls(message.get("tool_calls"))
+        input_tokens = int(raw.get("prompt_eval_count") or 0)
+        output_tokens = int(raw.get("eval_count") or 0)
+        finish_reason = str(raw.get("done_reason") or "stop")
+        duration_ms = int((time.perf_counter() - started_at) * 1000)
+        logger.info(
+            "Ollama native call done: model=%s inputTokens=%d outputTokens=%d "
+            "toolCalls=%d finishReason=%s durationMs=%d",
+            model,
+            input_tokens,
+            output_tokens,
+            len(tool_calls or []),
+            finish_reason,
+            duration_ms,
+        )
+        return ModelResponse(
+            text=content,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_cents=0,
+            tool_calls=tool_calls,
+            finish_reason=finish_reason,
+        )
+
     async def chat_completion(
         self,
         model: str,
@@ -185,6 +255,16 @@ class OpenAICompatibleProvider:
         thinking_level: Optional[str] = None,
         previous_interaction_id: Optional[str] = None,
     ) -> ModelResponse:
+        if self.provider_id == "ollama" and not self.is_full_url:
+            return await self._ollama_chat_completion(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                tools=tools,
+                response_format=response_format,
+                thinking_level=thinking_level,
+            )
         # Anthropic 使用独立的 AnthropicProvider；本 provider 面向 OpenAI 协议。
         # OpenAI 官方 / Azure OpenAI 的 reasoning 模型使用 reasoning_effort；
         # 其他 OpenAI 兼容网关通常不认识 thinking 字段，直接忽略可避免 400。

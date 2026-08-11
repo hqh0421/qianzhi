@@ -16,19 +16,38 @@ from app.schemas.model import BaseSchema
 from app.services import identity_service
 from app.services.dingtalk_connector_service import DingTalkConnectorService
 from app.services.feishu_connector_service import FEISHU_RECEIVE_ID_TYPES, FeishuConnectorService
+from app.services.github_mcp_connector_service import GitHubMcpConnectorService
+from app.services.github_oauth_service import GITHUB_READ_USER_SCOPE, GITHUB_REPO_SCOPE
 from app.services.gmail_connector_service import GmailConnectorService
 from app.services.google_calendar_connector_service import GoogleCalendarConnectorService
+from app.services.integration_action_idempotency_service import IntegrationActionIdempotencyService
 from app.services.integration_oauth_service import (
     GMAIL_COMPOSE_SCOPE,
     GMAIL_SEND_SCOPE,
     GOOGLE_CALENDAR_EVENTS_SCOPE,
     GOOGLE_CALENDAR_READONLY_SCOPE,
+    OUTLOOK_MAIL_READ_SCOPE,
+    OUTLOOK_MAIL_READWRITE_SCOPE,
+    OUTLOOK_MAIL_SEND_SCOPE,
 )
+from app.services.notion_mcp_connector_service import NotionMcpConnectorService
+from app.services.outlook_connector_service import OutlookConnectorService
 
 GMAIL_SEARCH_MESSAGES_ACTION = "gmail.search_messages"
 GMAIL_READ_MESSAGE_ACTION = "gmail.read_message"
 GMAIL_CREATE_DRAFT_ACTION = "gmail.create_draft"
 GMAIL_SEND_MESSAGE_ACTION = "gmail.send_message"
+OUTLOOK_SEARCH_MESSAGES_ACTION = "outlook.search_messages"
+OUTLOOK_READ_MESSAGE_ACTION = "outlook.read_message"
+OUTLOOK_CREATE_DRAFT_ACTION = "outlook.create_draft"
+OUTLOOK_SEND_MESSAGE_ACTION = "outlook.send_message"
+GITHUB_GET_ME_ACTION = "github.get_me"
+GITHUB_SEARCH_REPOSITORIES_ACTION = "github.search_repositories"
+GITHUB_GET_FILE_CONTENTS_ACTION = "github.get_file_contents"
+GITHUB_LIST_ISSUES_ACTION = "github.list_issues"
+NOTION_GET_SELF_ACTION = "notion.get_self"
+NOTION_SEARCH_ACTION = "notion.search"
+NOTION_FETCH_ACTION = "notion.fetch"
 GOOGLE_CALENDAR_LIST_EVENTS_ACTION = "google-calendar.list_events"
 GOOGLE_CALENDAR_FIND_FREE_TIME_ACTION = "google-calendar.find_free_time"
 GOOGLE_CALENDAR_CREATE_EVENT_ACTION = "google-calendar.create_event"
@@ -53,6 +72,58 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
         "provider": "gmail",
         "approval_mode": "always",
         "required_scope": GMAIL_SEND_SCOPE,
+    },
+    OUTLOOK_SEARCH_MESSAGES_ACTION: {
+        "provider": "outlook",
+        "approval_mode": "not_required",
+        "required_scope": OUTLOOK_MAIL_READ_SCOPE,
+    },
+    OUTLOOK_READ_MESSAGE_ACTION: {
+        "provider": "outlook",
+        "approval_mode": "not_required",
+        "required_scope": OUTLOOK_MAIL_READ_SCOPE,
+    },
+    OUTLOOK_CREATE_DRAFT_ACTION: {
+        "provider": "outlook",
+        "approval_mode": "always",
+        "required_scope": OUTLOOK_MAIL_READWRITE_SCOPE,
+    },
+    OUTLOOK_SEND_MESSAGE_ACTION: {
+        "provider": "outlook",
+        "approval_mode": "always",
+        "required_scope": OUTLOOK_MAIL_SEND_SCOPE,
+    },
+    GITHUB_GET_ME_ACTION: {
+        "provider": "github",
+        "approval_mode": "not_required",
+        "required_scope": GITHUB_READ_USER_SCOPE,
+    },
+    GITHUB_SEARCH_REPOSITORIES_ACTION: {
+        "provider": "github",
+        "approval_mode": "not_required",
+        "required_scope": GITHUB_REPO_SCOPE,
+    },
+    GITHUB_GET_FILE_CONTENTS_ACTION: {
+        "provider": "github",
+        "approval_mode": "not_required",
+        "required_scope": GITHUB_REPO_SCOPE,
+    },
+    GITHUB_LIST_ISSUES_ACTION: {
+        "provider": "github",
+        "approval_mode": "not_required",
+        "required_scope": GITHUB_REPO_SCOPE,
+    },
+    NOTION_GET_SELF_ACTION: {
+        "provider": "notion",
+        "approval_mode": "not_required",
+    },
+    NOTION_SEARCH_ACTION: {
+        "provider": "notion",
+        "approval_mode": "not_required",
+    },
+    NOTION_FETCH_ACTION: {
+        "provider": "notion",
+        "approval_mode": "not_required",
     },
     GOOGLE_CALENDAR_LIST_EVENTS_ACTION: {
         "provider": "google-calendar",
@@ -102,6 +173,78 @@ class GmailComposeInput(BaseSchema):
     bcc: list[str] = Field(default_factory=list, max_length=50, title="密送")
     subject: str = Field(min_length=1, max_length=998, title="邮件主题")
     body_text: str = Field(alias="bodyText", min_length=1, max_length=100_000, title="邮件正文")
+
+
+class OutlookSearchMessagesInput(BaseSchema):
+    query: str = Field(
+        default="",
+        max_length=500,
+        title="搜索条件",
+        description="可选 Outlook 搜索条件，会匹配发件人、主题和正文",
+    )
+    max_results: int = Field(default=10, alias="maxResults", ge=1, le=25, title="最大结果数")
+    page_token: str = Field(default="", alias="pageToken", max_length=16, title="下一页标记")
+
+
+class OutlookReadMessageInput(BaseSchema):
+    message_id: str = Field(alias="messageId", min_length=1, max_length=1024, title="邮件 ID")
+
+
+class OutlookComposeInput(BaseSchema):
+    to: list[str] = Field(min_length=1, max_length=50, title="收件人", description="收件人邮箱地址列表")
+    cc: list[str] = Field(default_factory=list, max_length=50, title="抄送")
+    bcc: list[str] = Field(default_factory=list, max_length=50, title="密送")
+    subject: str = Field(min_length=1, max_length=998, title="邮件主题")
+    body_text: str = Field(alias="bodyText", min_length=1, max_length=100_000, title="纯文本邮件正文")
+    idempotency_key: str = Field(
+        alias="idempotencyKey",
+        min_length=8,
+        max_length=128,
+        title="执行幂等键",
+        description="相同写入重试必须复用同一执行键",
+    )
+
+
+class GitHubGetMeInput(BaseSchema):
+    pass
+
+
+class GitHubSearchRepositoriesInput(BaseSchema):
+    query: str = Field(min_length=1, max_length=500, title="仓库搜索条件")
+    page: int = Field(default=1, ge=1, le=100)
+    per_page: int = Field(default=10, alias="perPage", ge=1, le=50)
+
+
+class GitHubGetFileContentsInput(BaseSchema):
+    owner: str = Field(min_length=1, max_length=100, title="仓库所有者")
+    repo: str = Field(min_length=1, max_length=100, title="仓库名称")
+    path: str = Field(min_length=1, max_length=1024, title="文件或目录路径")
+    ref: str = Field(default="", max_length=256, title="分支、Tag 或 Commit SHA")
+
+
+class GitHubListIssuesInput(BaseSchema):
+    owner: str = Field(min_length=1, max_length=100, title="仓库所有者")
+    repo: str = Field(min_length=1, max_length=100, title="仓库名称")
+    state: Literal["open", "closed"] = "open"
+    page: int = Field(default=1, ge=1, le=100)
+    per_page: int = Field(default=20, alias="perPage", ge=1, le=50)
+
+
+class NotionGetSelfInput(BaseSchema):
+    pass
+
+
+class NotionSearchInput(BaseSchema):
+    query: str = Field(min_length=1, max_length=500, title="搜索条件")
+
+
+class NotionFetchInput(BaseSchema):
+    entity_id: str = Field(
+        alias="entityId",
+        min_length=1,
+        max_length=2048,
+        title="页面、数据库、数据源 URL 或 ID",
+    )
 
 
 class GoogleCalendarListEventsInput(BaseSchema):
@@ -267,6 +410,17 @@ class IntegrationActionBindingService:
             GMAIL_READ_MESSAGE_ACTION: self._build_gmail_read_tool,
             GMAIL_CREATE_DRAFT_ACTION: self._build_gmail_draft_tool,
             GMAIL_SEND_MESSAGE_ACTION: self._build_gmail_send_tool,
+            OUTLOOK_SEARCH_MESSAGES_ACTION: self._build_outlook_search_tool,
+            OUTLOOK_READ_MESSAGE_ACTION: self._build_outlook_read_tool,
+            OUTLOOK_CREATE_DRAFT_ACTION: self._build_outlook_draft_tool,
+            OUTLOOK_SEND_MESSAGE_ACTION: self._build_outlook_send_tool,
+            GITHUB_GET_ME_ACTION: self._build_github_get_me_tool,
+            GITHUB_SEARCH_REPOSITORIES_ACTION: self._build_github_search_repositories_tool,
+            GITHUB_GET_FILE_CONTENTS_ACTION: self._build_github_get_file_contents_tool,
+            GITHUB_LIST_ISSUES_ACTION: self._build_github_list_issues_tool,
+            NOTION_GET_SELF_ACTION: self._build_notion_get_self_tool,
+            NOTION_SEARCH_ACTION: self._build_notion_search_tool,
+            NOTION_FETCH_ACTION: self._build_notion_fetch_tool,
             GOOGLE_CALENDAR_LIST_EVENTS_ACTION: self._build_google_calendar_list_tool,
             GOOGLE_CALENDAR_FIND_FREE_TIME_ACTION: self._build_google_calendar_free_time_tool,
             GOOGLE_CALENDAR_CREATE_EVENT_ACTION: self._build_google_calendar_create_tool,
@@ -479,6 +633,344 @@ class IntegrationActionBindingService:
             input_model=GmailComposeInput,
             executor=executor,
             read_only=False,
+        )
+
+    def _build_outlook_search_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await OutlookConnectorService(session).list_messages(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                query=str(payload.get("query") or ""),
+                max_results=int(payload.get("max_results") or 10),
+                page_token=str(payload.get("page_token") or ""),
+            )
+            await self._audit(session, binding, actor, {"resultCount": len(result["messages"])})
+            return AgentToolExecutionResult(
+                ok=True,
+                summary=f"已从 Outlook 读取 {len(result['messages'])} 封邮件摘要",
+                data=result,
+            )
+
+        return self._definition(
+            binding=binding,
+            name="outlook_search_messages",
+            title="搜索 Outlook 邮件",
+            description="读取当前已授权 Outlook 邮箱的邮件摘要；不返回正文、附件或访问令牌。",
+            service="outlook",
+            input_model=OutlookSearchMessagesInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_outlook_read_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await OutlookConnectorService(session).get_message(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                message_id=str(payload.get("message_id", payload.get("messageId", "")) or ""),
+            )
+            await self._audit(session, binding, actor)
+            return AgentToolExecutionResult(ok=True, summary="已读取 Outlook 邮件纯文本正文", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="outlook_read_message",
+            title="读取 Outlook 邮件",
+            description="读取指定邮件的受限纯文本正文和元数据；不返回附件、HTML 源码或访问令牌。",
+            service="outlook",
+            input_model=OutlookReadMessageInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_outlook_draft_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            message_payload = {
+                "to": payload["to"],
+                "cc": payload["cc"],
+                "bcc": payload["bcc"],
+                "subject": payload["subject"],
+                "body_text": payload["body_text"],
+            }
+            result = await IntegrationActionIdempotencyService().execute(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                action_id=OUTLOOK_CREATE_DRAFT_ACTION,
+                idempotency_key=payload["idempotency_key"],
+                request_payload=message_payload,
+                operation=lambda: OutlookConnectorService(session).create_draft(
+                    workspace_id=binding.workspace_id,
+                    user_id=actor,
+                    connection_id=binding.connection_id,
+                    **message_payload,
+                ),
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"recipientCount": len(payload["to"]) + len(payload["cc"]) + len(payload["bcc"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="已创建 Outlook 草稿", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="outlook_create_draft",
+            title="创建 Outlook 草稿",
+            description="创建一封纯文本 Outlook 草稿；执行前必须由用户确认收件人、主题和正文。",
+            service="outlook",
+            input_model=OutlookComposeInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_outlook_send_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            message_payload = {
+                "to": payload["to"],
+                "cc": payload["cc"],
+                "bcc": payload["bcc"],
+                "subject": payload["subject"],
+                "body_text": payload["body_text"],
+            }
+            result = await IntegrationActionIdempotencyService().execute(
+                workspace_id=binding.workspace_id,
+                actor_user_id=actor,
+                connection_id=binding.connection_id,
+                action_id=OUTLOOK_SEND_MESSAGE_ACTION,
+                idempotency_key=payload["idempotency_key"],
+                request_payload=message_payload,
+                operation=lambda: OutlookConnectorService(session).send_message(
+                    workspace_id=binding.workspace_id,
+                    user_id=actor,
+                    connection_id=binding.connection_id,
+                    **message_payload,
+                ),
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"recipientCount": len(payload["to"]) + len(payload["cc"]) + len(payload["bcc"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="Outlook 邮件已提交发送", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="outlook_send_message",
+            title="发送 Outlook 邮件",
+            description="向明确收件人发送纯文本 Outlook 邮件；每次发送都必须由用户确认。",
+            service="outlook",
+            input_model=OutlookComposeInput,
+            executor=executor,
+            read_only=False,
+        )
+
+    def _build_github_get_me_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GitHubMcpConnectorService(session).get_me(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+            )
+            await self._audit(session, binding, actor)
+            return AgentToolExecutionResult(ok=True, summary="已通过 GitHub MCP 读取当前账号", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="github_get_me",
+            title="读取 GitHub 当前账号",
+            description="通过 GitHub 官方远程 MCP 读取当前授权账号的受限上下文。",
+            service="github",
+            input_model=GitHubGetMeInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_github_search_repositories_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GitHubMcpConnectorService(session).search_repositories(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                query=payload["query"],
+                page=payload["page"],
+                per_page=payload["per_page"],
+            )
+            await self._audit(session, binding, actor, {"queryLength": len(payload["query"])})
+            return AgentToolExecutionResult(ok=True, summary="已通过 GitHub MCP 搜索仓库", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="github_search_repositories",
+            title="搜索 GitHub 仓库",
+            description="通过 GitHub 官方远程 MCP 搜索当前账号可访问的仓库。",
+            service="github",
+            input_model=GitHubSearchRepositoriesInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_github_get_file_contents_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GitHubMcpConnectorService(session).get_file_contents(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                owner=payload["owner"],
+                repo=payload["repo"],
+                path=payload["path"],
+                ref=payload["ref"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"repository": f"{payload['owner']}/{payload['repo']}", "pathLength": len(payload["path"])},
+            )
+            return AgentToolExecutionResult(ok=True, summary="已通过 GitHub MCP 读取仓库文件", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="github_get_file_contents",
+            title="读取 GitHub 仓库文件",
+            description="读取指定仓库和版本中的文件或目录内容，输出最多 30,000 字符。",
+            service="github",
+            input_model=GitHubGetFileContentsInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_github_list_issues_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await GitHubMcpConnectorService(session).list_issues(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                owner=payload["owner"],
+                repo=payload["repo"],
+                state=payload["state"],
+                page=payload["page"],
+                per_page=payload["per_page"],
+            )
+            await self._audit(
+                session,
+                binding,
+                actor,
+                {"repository": f"{payload['owner']}/{payload['repo']}", "state": payload["state"]},
+            )
+            return AgentToolExecutionResult(ok=True, summary="已通过 GitHub MCP 列出 Issue", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="github_list_issues",
+            title="列出 GitHub Issue",
+            description="通过 GitHub 官方远程 MCP 读取指定仓库的 Issue 摘要。",
+            service="github",
+            input_model=GitHubListIssuesInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_notion_get_self_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await NotionMcpConnectorService(session).get_self(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+            )
+            await self._audit(session, binding, actor)
+            return AgentToolExecutionResult(ok=True, summary="已读取 Notion 当前工作区身份", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="notion_get_self",
+            title="读取 Notion 当前工作区",
+            description="通过 Notion 官方托管 MCP 读取当前授权工作区和用户的脱敏上下文。",
+            service="notion",
+            input_model=NotionGetSelfInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_notion_search_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await NotionMcpConnectorService(session).search(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                query=payload["query"],
+            )
+            await self._audit(session, binding, actor, {"queryLength": len(payload["query"])})
+            return AgentToolExecutionResult(ok=True, summary="已搜索 Notion 工作区", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="notion_search",
+            title="搜索 Notion",
+            description="搜索当前账号有权访问的 Notion 页面和已连接内容源。",
+            service="notion",
+            input_model=NotionSearchInput,
+            executor=executor,
+            read_only=True,
+        )
+
+    def _build_notion_fetch_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:
+        async def executor(payload: dict, session) -> AgentToolExecutionResult:
+            actor = self._actor(binding, payload)
+            if actor is None:
+                return self._actor_rejected()
+            result = await NotionMcpConnectorService(session).fetch(
+                workspace_id=binding.workspace_id,
+                user_id=actor,
+                connection_id=binding.connection_id,
+                entity_id=payload["entity_id"],
+            )
+            await self._audit(session, binding, actor, {"entityIdLength": len(payload["entity_id"])})
+            return AgentToolExecutionResult(ok=True, summary="已读取 Notion 内容", data=result)
+
+        return self._definition(
+            binding=binding,
+            name="notion_fetch",
+            title="读取 Notion 内容",
+            description="读取已授权的 Notion 页面、数据库或数据源；输出受服务端长度限制。",
+            service="notion",
+            input_model=NotionFetchInput,
+            executor=executor,
+            read_only=True,
         )
 
     def _build_google_calendar_list_tool(self, binding: IntegrationActionBinding) -> AgentToolDefinition:

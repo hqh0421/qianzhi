@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "gmail",
+  "version": "0.9.0",
+  "actions": [
+    "gmail.read_message",
+    "gmail.search_messages"
+  ],
+  "permissions": [
+    "https://www.googleapis.com/auth/gmail.readonly"
+  ],
+  "dataClassifications": [
+    "email_body",
+    "email_metadata"
+  ],
+  "releaseNotes": [
+    "Gmail read-only preview."
+  ]
+}

@@ -3,14 +3,15 @@ import asyncio
 from app.services.graph_service import (
     GraphService,
     build_hybrid_context,
-    graph_governance_status,
     estimate_context_tokens,
     extract_graph_candidates,
     fuse_graph_vector_evidence,
-    merge_graph_with_vector_hits,
-    merge_entity_alias,
-    normalize_graph_name,
     graph_entity_key,
+    graph_governance_status,
+    merge_entity_alias,
+    merge_graph_with_vector_hits,
+    normalize_graph_name,
+    orphan_source_reasons,
     route_graph_query,
 )
 
@@ -256,6 +257,7 @@ def test_graph_rag_budget_aliases_are_exposed_by_request_contracts():
         {
             "query": "relationship between A and B",
             "graphMaxNodes": 24,
+            "graphMaxResults": 12,
             "graphTimeoutMs": 900,
             "graphContextMaxTokens": 512,
         }
@@ -264,10 +266,19 @@ def test_graph_rag_budget_aliases_are_exposed_by_request_contracts():
     assert (graph_request.max_nodes, graph_request.timeout_ms, graph_request.context_max_tokens) == (24, 900, 512)
     assert (
         retrieve_request.graph_max_nodes,
+        retrieve_request.graph_max_results,
         retrieve_request.graph_timeout_ms,
         retrieve_request.graph_context_max_tokens,
-    ) == (24, 900, 512)
+    ) == (24, 12, 900, 512)
 
+
+def test_unified_retrieval_uses_independent_graph_result_budget():
+    from pathlib import Path
+
+    source = Path("app/services/knowledge_service.py").read_text(encoding="utf-8")
+
+    assert "top_k=min(req.graph_max_results, req.graph_max_nodes)" in source
+    assert '"graph_max_results": req.graph_max_results' in source
 
 def test_hybrid_context_token_budget_keeps_citations_consistent():
     context = build_hybrid_context(
@@ -399,12 +410,14 @@ def test_graph_version_and_rollback_response_contracts():
             "restored_version_id": "gdv-1",
             "disabled_facts": 3,
             "restored_facts": 2,
+            "skipped_quarantined_facts": 1,
         }
     )
 
     assert versions.versions[0].previous_version_id == "gdv-1"
     assert rollback.action == "rollback"
     assert rollback.restored_version_id == "gdv-1"
+    assert rollback.skipped_quarantined_facts == 1
 
 
 def test_graph_fact_model_is_bound_to_document_version_and_build_run():
@@ -415,3 +428,119 @@ def test_graph_fact_model_is_bound_to_document_version_and_build_run():
     assert {
         item.name for item in GraphFact.__table__.indexes
     } >= {"idx_graph_facts_document_version", "idx_graph_facts_build_run"}
+
+def test_orphan_source_reasons_are_stable_and_reviewable():
+    assert orphan_source_reasons(document_exists=True, segment_exists=True) == []
+    assert orphan_source_reasons(document_exists=False, segment_exists=True) == [
+        "document_missing_or_disabled"
+    ]
+    assert orphan_source_reasons(document_exists=True, segment_exists=False) == [
+        "segment_missing_disabled_or_mismatched"
+    ]
+    assert orphan_source_reasons(document_exists=False, segment_exists=False) == [
+        "document_missing_or_disabled",
+        "segment_missing_disabled_or_mismatched",
+    ]
+
+
+def test_graph_orphan_repair_contract_defaults_to_dry_run():
+    from app.schemas.knowledge import GraphOrphanRepairRequest, GraphOrphanRepairResponse
+
+    request = GraphOrphanRepairRequest.model_validate(
+        {"limit": 25, "operatorReason": "nightly governance"}
+    )
+    response = GraphOrphanRepairResponse.model_validate(
+        {
+            "action": "preview",
+            "dry_run": True,
+            "candidates": 1,
+            "remaining_orphan_facts": 1,
+            "items": [
+                {
+                    "fact_id": "gf-1",
+                    "source_document_id": "doc-missing",
+                    "source_segment_id": "seg-missing",
+                    "reasons": [
+                        "document_missing_or_disabled",
+                        "segment_missing_disabled_or_mismatched",
+                    ],
+                }
+            ],
+        }
+    )
+
+    assert request.dry_run is True
+    assert request.operator_reason == "nightly governance"
+    assert response.run_id is None
+    assert response.quarantined_facts == 0
+
+
+def test_graph_orphan_repair_quarantines_fact_and_records_audit_run():
+    from app.models.graph import GraphFact
+
+    fact = GraphFact(
+        id="gf-orphan",
+        workspace_id="ws-1",
+        knowledge_base_id="kb-1",
+        relation_id="gr-1",
+        document_version_id=None,
+        build_run_id=None,
+        fact_key="orphan-key",
+        source_document_id="doc-missing",
+        source_segment_id="seg-missing",
+        evidence_text="orphan evidence",
+        metadata_json={"source": "test"},
+        enabled=True,
+    )
+
+    class CandidateRows:
+        def all(self):
+            return [(fact, False, False)]
+
+    class FakeSession:
+        def __init__(self):
+            self.execute_count = 0
+            self.scalar_values = iter([1, 0])
+            self.added = None
+            self.flush_count = 0
+
+        async def execute(self, _statement):
+            self.execute_count += 1
+            if self.execute_count == 2:
+                return CandidateRows()
+            return None
+
+        async def scalar(self, _statement):
+            return next(self.scalar_values)
+
+        async def flush(self):
+            self.flush_count += 1
+
+        def add(self, item):
+            self.added = item
+
+    session = FakeSession()
+    result = asyncio.run(
+        GraphService().repair_orphan_facts(
+            session,
+            workspace_id="ws-1",
+            knowledge_base_id="kb-1",
+            dry_run=False,
+            limit=10,
+            operator_reason="source removed",
+            actor_id="user-1",
+        )
+    )
+
+    assert result["action"] == "quarantine"
+    assert result["quarantined_facts"] == 1
+    assert result["remaining_orphan_facts"] == 0
+    assert fact.enabled is False
+    repair = fact.metadata_json["governance_repairs"][0]
+    assert repair["run_id"] == result["run_id"]
+    assert repair["operator_reason"] == "source removed"
+    assert repair["actor_id"] == "user-1"
+    assert session.added.extractor_version == "governance-repair-v1"
+    assert session.added.stats["fact_ids"] == ["gf-orphan"]
+    assert session.added.stats["actor_id"] == "user-1"
+    assert session.flush_count == 2

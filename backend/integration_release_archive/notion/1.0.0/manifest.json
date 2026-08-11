@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "notion",
+  "version": "1.0.0",
+  "actions": [
+    "notion.fetch",
+    "notion.get_self",
+    "notion.search"
+  ],
+  "permissions": [
+    "notion_mcp_user_oauth"
+  ],
+  "dataClassifications": [
+    "page_content",
+    "workspace_identity",
+    "workspace_search"
+  ],
+  "releaseNotes": [
+    "Official hosted Notion MCP with a managed read-only allowlist."
+  ]
+}

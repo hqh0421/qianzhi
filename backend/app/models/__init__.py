@@ -3,7 +3,14 @@ from app.models.conversation import Conversation, ConversationMessage
 from app.models.data_table import DataTable, DataTableRow
 from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
-from app.models.graph import GraphBuildRun, GraphDocumentVersion, GraphEntity, GraphFact, GraphRelation
+from app.models.graph import (
+    GraphBuildRun,
+    GraphDocumentVersion,
+    GraphEntity,
+    GraphExtractionCandidate,
+    GraphFact,
+    GraphRelation,
+)
 from app.models.identity import (
     AuditLog,
     AuthSession,
@@ -13,9 +20,10 @@ from app.models.identity import (
     WorkspaceInvitation,
     WorkspaceMember,
 )
-from app.models.integration_installation import IntegrationInstallation
-from app.models.integration_connection import IntegrationConnection, IntegrationCredential
 from app.models.integration_action_binding import IntegrationActionBinding
+from app.models.integration_action_execution import IntegrationActionExecution
+from app.models.integration_connection import IntegrationConnection, IntegrationCredential
+from app.models.integration_installation import IntegrationInstallation
 from app.models.integration_oauth_state import IntegrationOAuthState
 from app.models.integration_provider_config import IntegrationProviderConfig
 from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule, KnowledgeQuery
@@ -44,6 +52,7 @@ __all__ = [
     "GraphBuildRun",
     "GraphDocumentVersion",
     "GraphEntity",
+    "GraphExtractionCandidate",
     "GraphFact",
     "GraphRelation",
     "DocumentSegment",
@@ -55,6 +64,7 @@ __all__ = [
     "IntegrationConnection",
     "IntegrationCredential",
     "IntegrationActionBinding",
+    "IntegrationActionExecution",
     "IntegrationOAuthState",
     "IntegrationProviderConfig",
     "ModelConfig",

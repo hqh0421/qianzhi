@@ -3711,3 +3711,55 @@
     gap: 5px;
   }
 }
+.marketplaceReconciliationReport {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #fedf89;
+  border-radius: 10px;
+  background: #fffcf5;
+  color: #475467;
+  font-size: 12px;
+}
+
+.marketplaceReconciliationReport header strong {
+  color: #93370d;
+}
+
+.marketplaceReconciliationReport p {
+  margin: 0;
+}
+
+.marketplaceReconciliationReport > div {
+  display: grid;
+  gap: 8px;
+}
+
+.marketplaceReconciliationItem {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #f2f4f7;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.marketplaceReconciliationItem > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.marketplaceReconciliationItem time,
+.marketplaceReconciliationItem small {
+  color: #667085;
+}
+
+.marketplaceReconciliationActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

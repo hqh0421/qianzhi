@@ -3,7 +3,7 @@
 提供知识库、文档、文档片段的 ORM 定义。
 """
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, PrimaryKeyConstraint, String, Text, Index
+from sqlalchemy import Boolean, Float, ForeignKey, Index, Integer, PrimaryKeyConstraint, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -25,6 +25,9 @@ class KnowledgeBase(TimestampMixin, Base):
     embedding_dimension: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)  # 向量维度
     parser_id: Mapped[str] = mapped_column(String(32), default="paddle_ocr")  # 解析器: paddle_ocr / mineru
     retrieval_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    graph_extraction_config: Mapped[dict] = mapped_column(
+        JSONB, default=dict, comment="知识库级 Graph LLM 抽取灰度、模型和预算配置"
+    )
     indexing_technique: Mapped[str] = mapped_column(String(20), default="high_quality")  # high_quality / economy
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -63,6 +66,9 @@ class KnowledgeDocument(TimestampMixin, Base):
     word_count: Mapped[int] = mapped_column(Integer, default=0)
     token_count: Mapped[int] = mapped_column(Integer, default=0)
     error_message: Mapped[str] = mapped_column(Text, default="")
+    graph_extraction_config: Mapped[dict] = mapped_column(
+        JSONB, default=dict, comment="文档级 Graph LLM 抽取灰度覆盖配置"
+    )
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
     knowledge_base: Mapped["KnowledgeBase"] = relationship(back_populates="documents")
@@ -95,7 +101,9 @@ class DocumentSegment(TimestampMixin, Base):
     )
     workspace_id: Mapped[str] = mapped_column(String(64), index=True)
     content: Mapped[str] = mapped_column(Text)
-    content_type: Mapped[str] = mapped_column(String(32), default="text")  # text | table | figure | figure_caption | title | table_caption | header | footer | reference | equation
+    # text | table | figure | figure_caption | title | table_caption
+    # header | footer | reference | equation
+    content_type: Mapped[str] = mapped_column(String(32), default="text")
     token_count: Mapped[int] = mapped_column(Integer, default=0)
     keywords: Mapped[list] = mapped_column(JSONB, default=list)
     vector_id: Mapped[str] = mapped_column(String(100), default="")

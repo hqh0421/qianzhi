@@ -78,3 +78,7 @@ async def test_installation_response_refreshes_server_managed_timestamps() -> No
     assert session.refreshed == [installation]
     assert response.id == "installation-a"
     assert response.updated_at == installation.updated_at
+    assert response.release_signature_status == "verified"
+    assert response.release_manifest_sha256 is not None
+    assert response.rollback_available is True
+    assert response.rollback_target_version == "0.9.0"

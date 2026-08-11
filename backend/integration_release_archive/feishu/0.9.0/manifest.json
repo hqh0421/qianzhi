@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "pluginId": "feishu",
+  "version": "0.9.0",
+  "actions": [
+    "feishu.docs.read",
+    "feishu.send_message"
+  ],
+  "permissions": [
+    "document_read",
+    "message",
+    "tenant_access_token"
+  ],
+  "dataClassifications": [
+    "document_content",
+    "workspace_message"
+  ],
+  "releaseNotes": [
+    "Feishu messaging and document preview."
+  ]
+}

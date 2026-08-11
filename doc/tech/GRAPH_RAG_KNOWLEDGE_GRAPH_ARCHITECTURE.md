@@ -1,12 +1,12 @@
 # 知识图谱与 Graph RAG 技术方案
 
-更新时间：2026-08-03  
-状态：方案评审 / 未开始实现  
+更新时间：2026-08-11
+状态：P0/P1/P2 基础闭环、真实灰度验收和失败修复重放已完成；自动同名异义裁决与规模验收待完成
 对应台账：[Graph RAG 进度台账](../progress/GRAPH_RAG_PROGRESS.md)
 
 ## 1. 背景与边界
 
-当前千智知识库已经具备文档解析、分段、Embedding、关键词检索、混合检索、重排、元数据过滤和查询日志，但检索上下文主要仍是相互独立的文本片段，尚未建立实体、关系、事实、时间和来源之间的显式连接。
+当前千智知识库已在既有文档解析、分段、Embedding、关键词/向量混合检索、重排和查询日志之上建立可选的实体、关系、事实、时间、版本与来源连接。首批单知识库/单文档真实灰度已验证来源和关系答案闭环，但 5 条样本不足以代表总体答案质量。
 
 知识图谱在本方案中不是替换现有 RAG 的新数据库，而是为知识库增加一层可追溯的结构化事实和关系检索能力。第一阶段只服务于复杂问题、关系型问题和需要多跳证据的问题；普通关键词/向量问答继续走现有链路。
 
@@ -23,7 +23,7 @@
 
 调研判断：四个项目均值得作为参考样本。千智最适合采用“LightRAG 的增量混合检索 + Graphiti 的来源/时间事实模型 + Microsoft GraphRAG 的社区摘要思路 + Neo4j GraphRAG 的 Retriever 接口边界”，而不是复制任一项目的完整实现。
 
-本地代码快照位于 `reference-projects/`：`microsoft-graphrag`（HEAD `14a00ad`）、`lightrag`（HEAD `301e715`）、`graphiti`（HEAD `7cf0cab`）和 `neo4j-graphrag-python`（HEAD `5a78f7e`）。这些快照用于架构研究，不是千智的运行时依赖。
+本地代码快照位于 `reference-projects/`：`microsoft-graphrag`（HEAD `14a00ad`）、`lightrag`（HEAD `301e715`）、`graphiti`（HEAD `7cf0cab`）和 `neo4j-graphrag-python`（HEAD `5a78f7e`）。这些快照用于架构研究，不是千智的运行时依赖；许可证、版本、供应链与漏洞扫描见[参考项目合规审计](../reference/GRAPH_RAG_REFERENCE_PROJECTS_COMPLIANCE.md)。
 
 代码级调研进一步确认：LightRAG 已将 KV、Vector、Graph 存储抽象和 workspace namespace 分开；Graphiti 将 episode 作为事实来源，并在节点/边上保留创建时间和有效/失效时间；Microsoft GraphRAG 将 Basic、Local、Global、DRIFT 查询分流；Neo4j GraphRAG 则把 Retriever、HybridRetriever、Text2Cypher、KG Builder 和生成层拆成可组合组件。这些事实支持千智先定义内部 `GraphRetriever` 与 `GraphBuildRun` 边界，再决定是否引入专用图数据库。
 
@@ -32,8 +32,10 @@
 ```text
 知识库文档
   → 现有解析 / 分段 / 清洗
-  → Graph Extractor（实体、关系、事实、时间、来源）
-  → Graph Resolver（实体归一化、关系去重、冲突保留）
+  → Governed Graph Extractor（知识库/文档灰度、模型/token/分段预算）
+  → Candidate Store（原始候选、逐字证据、来源、置信度）
+  → Human Review（接受/拒绝、规范名覆盖）
+  → Graph Resolver（实体归一化、别名合并、冲突事实并存）
   → Workspace Graph Store（工作区隔离）
   → Graph Index（实体/关系关键词、向量、邻接索引）
 
@@ -131,7 +133,7 @@
 - 根据规模和查询延迟再评估 Neo4j、FalkorDB 等专用图存储。
 - 增加审计、版本、回滚、成本和质量监控。
 
-当前 P2 已完成作用域一致性、生产治理和文档版本回滚闭环：构建和查询实时校验来源文档/分段；失败构建写入独立审计，陈旧 running 任务可协调；成功重建生成文档级不可变版本并切换唯一活动版本；回滚恢复前序事实并记录独立审计。治理状态接口可观测图规模、孤儿事实和最近构建，剩余缺口是孤儿事实自动修复。
+当前 P2 已完成作用域一致性、生产治理、版本回滚、孤儿事实修复和 LLM 失败分段重放；重放只从历史审计解析分段并重新校验来源。JSON 修复默认关闭、上限 2，本地保守语法修复优先，失败后才调用 LLM，候选仍不自动物化。候选级只读实体建议提供名称、别名、类型和证据上下文排序，但不执行语义近似自动合并。剩余缺口是同名异义人工样本校准与更大规模质量验收。
 
 ## 6. 关键约束与验收指标
 
@@ -164,6 +166,6 @@ GraphBuildService
 
 ## 8. 当前实现状态
 
-P0/P2 数据基线已落地：PostgreSQL 中已有 `graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`、`graph_document_versions` 五张表；`GraphService` 支持显式三元组离线构建、来源段落绑定、工作区/知识库隔离查询和与现有 PgVector 命中结果合并；知识库 API 已提供构建与只读调试查询入口。
+P0/P2 数据基线已落地：PostgreSQL 模型包含 `graph_entities`、`graph_relations`、`graph_facts`、`graph_build_runs`、`graph_document_versions` 和 `graph_extraction_candidates`；知识库/文档保存灰度配置。`GraphService` 支持显式三元组、来源绑定、隔离查询、版本治理和 PgVector 融合，`GraphExtractionService` 支持受控 LLM 候选抽取与人工审核。实库已执行经过 `20260811_0047`（当前为并行的集成执行审计迁移 0049），候选表 23/23 列有注释；真实灰度 6 条事实全部具备有效来源和证据。
 
-P0/P1 仍不包含 LLM 自动抽取、语义级同名实体消歧和社区摘要；P2 已补充大小写/全半角归一化、实体别名保留、显式及受控自然语言时间事实和冲突裁决首个切片。Agent 知识工具已接收 Graph RAG 的路由、合并上下文和引用，但尚未建立真实 PgVector 运行样本和人工答案集。当前评测集只验证确定性路由和证据结构，不代表答案质量已达标。普通向量/关键词检索行为保持不变。本文件的完整实施状态见[Graph RAG 进度台账](../progress/GRAPH_RAG_PROGRESS.md)。
+P2 已具备受控候选抽取、失败重放和实体建议能力，但明确不做自动事实写入或语义近似自动合并；建议支持人工相关性反馈审计与回显，反馈本身不修改实体。P1 将向量 `top_k` 与图事实 `graphMaxResults` 解耦后，真实低 Top-K 难例的混合 Recall@K 从 0.5 提升到 1.0，引用与关系准确率为 1.0、图查询 P95 27.44 ms。普通向量/关键词行为保持不变，当前没有 PostgreSQL 不足证据，V1 不引入专用图数据库。本文件的完整实施状态见[Graph RAG 进度台账](../progress/GRAPH_RAG_PROGRESS.md)。

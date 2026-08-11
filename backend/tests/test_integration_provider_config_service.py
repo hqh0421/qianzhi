@@ -64,6 +64,9 @@ async def test_overview_exposes_only_configuration_state_and_default_modes() -> 
         "feishu",
         "dingtalk",
         "google-calendar",
+        "outlook",
+        "github",
+        "notion",
     }
 
 
@@ -217,10 +220,10 @@ async def test_structured_configuration_rejects_unknown_fields() -> None:
     with pytest.raises(ValueError, match="不支持的凭据字段"):
         await service.save_configuration(
             workspace_id="workspace-a",
-            provider="notion",
+            provider="slack",
             client_id="",
             client_secret=None,
-            authorization_mode="api_key",
+            authorization_mode="user_oauth",
             enabled=True,
             credentials={"password": "must-not-be-stored"},
         )

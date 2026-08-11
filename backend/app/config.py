@@ -1,6 +1,7 @@
+from urllib.parse import urlparse
+
 from pydantic import model_validator
 from pydantic_settings import BaseSettings
-from urllib.parse import urlparse
 
 
 class Settings(BaseSettings):
@@ -12,6 +13,12 @@ class Settings(BaseSettings):
     integration_oauth_callback_base_url: str = "http://localhost:3000"
     # Optional HTTP(S) proxy used only for third-party OAuth token/revoke calls.
     integration_oauth_proxy_url: str = ""
+    integration_oauth_refresh_lock_enabled: bool = True
+    integration_oauth_refresh_lock_wait_seconds: float = 8.0
+    integration_oauth_refresh_lock_lease_seconds: int = 30
+    integration_oauth_refresh_lock_redis_timeout_seconds: float = 0.5
+    dingtalk_dws_poc_enabled: bool = False
+    dingtalk_dws_executable: str = "dws"
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
     auth_enabled: bool = True

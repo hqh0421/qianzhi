@@ -34,7 +34,9 @@ import {
   getGmailMessage,
   getIntegrationInstallationImpact,
   getIntegrationUpgradePreview,
+  getIntegrationRollbackPreview,
   listGmailMessages,
+  listOutlookActionExecutions,
   installIntegration,
   listIntegrationActionBindings,
   listIntegrationConnections,
@@ -45,12 +47,17 @@ import {
   saveIntegrationProviderConfig,
   setIntegrationActionBinding,
   startGmailAuthorization,
+  startGitHubAuthorization,
   startGoogleCalendarAuthorization,
+  startOutlookAuthorization,
+  startNotionAuthorization,
   refreshIntegrationConnection,
   runIntegrationAcceptance,
+  reconcileOutlookActionExecution,
   uninstallIntegration,
   updateIntegrationInstallation,
   upgradeIntegration,
+  rollbackIntegration,
   type IntegrationCatalogAvailability,
   type IntegrationCatalogItem,
   type IntegrationAuthorizationMode,
@@ -58,6 +65,7 @@ import {
   type IntegrationProvider,
   type NativeIntegrationProvider,
   type IntegrationUpgradePreview,
+  type IntegrationRollbackPreview,
   type IntegrationProviderConfigOverview,
   type IntegrationSetupStatusItem,
   type IntegrationCatalogResponse,
@@ -65,6 +73,7 @@ import {
   type IntegrationActionId,
   type IntegrationConnection,
   type IntegrationAcceptanceResponse,
+  type IntegrationActionExecution,
   type GmailMessageSummary,
   type GmailMessageDetail,
 } from '@/lib/integrations'
@@ -150,7 +159,23 @@ const actionsByProvider: Record<NativeIntegrationProvider, Array<{
     { id: 'google-calendar.create_event', label: '创建日程', approval: true },
     { id: 'google-calendar.update_event', label: '更新日程', approval: true },
   ],
-  feishu: [
+  outlook: [
+    { id: 'outlook.search_messages', label: '搜索摘要', approval: false },
+    { id: 'outlook.read_message', label: '读取正文', approval: false },
+    { id: 'outlook.create_draft', label: '创建草稿', approval: true },
+    { id: 'outlook.send_message', label: '发送邮件', approval: true },
+  ],
+  github: [
+    { id: 'github.get_me', label: '读取当前账号', approval: false },
+    { id: 'github.search_repositories', label: '搜索仓库', approval: false },
+    { id: 'github.get_file_contents', label: '读取仓库文件', approval: false },
+    { id: 'github.list_issues', label: '列出 Issue', approval: false },
+  ],
+  notion: [
+    { id: 'notion.get_self', label: '读取当前工作区', approval: false },
+    { id: 'notion.search', label: '搜索 Notion', approval: false },
+    { id: 'notion.fetch', label: '读取页面或数据源', approval: false },
+  ],  feishu: [
     { id: 'feishu.send_message', label: '发送消息', approval: true },
     { id: 'feishu.bitable.list_records', label: '读取多维表格', approval: false },
     { id: 'feishu.bitable.create_record', label: '新增表格记录', approval: true },
@@ -210,10 +235,16 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [savingProvider, setSavingProvider] = useState(false)
   const [startingGmailAuthorization, setStartingGmailAuthorization] = useState(false)
   const [startingGoogleCalendarAuthorization, setStartingGoogleCalendarAuthorization] = useState(false)
+  const [startingOutlookAuthorization, setStartingOutlookAuthorization] = useState(false)
+  const [startingGitHubAuthorization, setStartingGitHubAuthorization] = useState(false)
+  const [startingNotionAuthorization, setStartingNotionAuthorization] = useState(false)
   const [connectingProvider, setConnectingProvider] = useState<NativeIntegrationProvider | ''>('')
   const [changingConnectionId, setChangingConnectionId] = useState('')
   const [connectionFeedback, setConnectionFeedback] = useState<Record<string, string>>({})
   const [acceptanceByConnectionId, setAcceptanceByConnectionId] = useState<Record<string, IntegrationAcceptanceResponse>>({})
+  const [outlookExecutionsByConnectionId, setOutlookExecutionsByConnectionId] = useState<Record<string, IntegrationActionExecution[]>>({})
+  const [loadingOutlookExecutionsConnectionId, setLoadingOutlookExecutionsConnectionId] = useState('')
+  const [reconcilingOutlookExecutionId, setReconcilingOutlookExecutionId] = useState('')
   const [acceptanceConnectionId, setAcceptanceConnectionId] = useState('')
   const [expandedConnectionProvider, setExpandedConnectionProvider] = useState<NativeIntegrationProvider | null>(null)
   const [mailboxConnectionId, setMailboxConnectionId] = useState('')
@@ -225,6 +256,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [mailboxError, setMailboxError] = useState('')
   const [oauthFeedback, setOauthFeedback] = useState('')
   const [upgradePreview, setUpgradePreview] = useState<IntegrationUpgradePreview | null>(null)
+  const [rollbackPreview, setRollbackPreview] = useState<IntegrationRollbackPreview | null>(null)
 
   useEffect(() => {
     let active = true
@@ -271,12 +303,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const oauthProvider = params.get('oauth')
-    if (oauthProvider !== 'gmail' && oauthProvider !== 'google-calendar') return
+    if (oauthProvider !== 'gmail' && oauthProvider !== 'google-calendar' && oauthProvider !== 'outlook' && oauthProvider !== 'github' && oauthProvider !== 'notion') return
     setPrimaryTab('plugins')
     setPluginView('mine')
     const result = params.get('oauthResult')
     const reason = params.get('oauthReason')
-    const providerLabel = oauthProvider === 'gmail' ? 'Gmail' : 'Google Calendar'
+    const providerLabel = oauthProvider === 'gmail' ? 'Gmail' : oauthProvider === 'outlook' ? 'Outlook' : oauthProvider === 'github' ? 'GitHub' : oauthProvider === 'notion' ? 'Notion' : 'Google Calendar'
+    const authorityLabel = oauthProvider === 'outlook' ? 'Microsoft' : oauthProvider === 'github' ? 'GitHub' : oauthProvider === 'notion' ? 'Notion' : 'Google'
     const callbackPath = `/api/v1/integrations/oauth/${oauthProvider}/callback`
     let message = ''
     if (result === 'connected') {
@@ -287,13 +320,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       if (reason === 'state_expired') {
         message = `${providerLabel} 授权已过期或已被使用。请重新发起连接，并在 10 分钟内完成授权。`
       } else if (reason === 'token_invalid_client') {
-        message = 'Google 拒绝了 Client ID 或 Client Secret。请更新 OAuth Web 客户端凭据后重试。'
+        message = `${authorityLabel} 拒绝了 Client ID 或 Client Secret。请更新 OAuth Web 应用凭据后重试。`
       } else if (reason === 'token_invalid_grant') {
-        message = 'Google 拒绝了本次授权码。请在当前浏览器重新发起并立即完成授权。'
+        message = `${authorityLabel} 拒绝了本次授权码。请在当前浏览器重新发起并立即完成授权。`
       } else if (reason === 'token_redirect_uri_mismatch') {
-        message = `令牌兑换时的回调地址不匹配。Google OAuth Web 客户端必须精确登记 ${window.location.origin}${callbackPath}。`
+        message = `令牌兑换时的回调地址不匹配。${authorityLabel} OAuth Web 应用必须精确登记 ${window.location.origin}${callbackPath}。`
       } else if (reason === 'token_network_error') {
-        message = '后端无法访问 Google 令牌服务。请检查网络或代理设置后重新连接。'
+        message = `后端无法访问 ${authorityLabel} 令牌服务。请检查网络或代理设置后重新连接。`
       } else if (reason === 'token_exchange_failed' || reason === 'token_response_invalid') {
         message = `${providerLabel} 授权码已返回，但令牌兑换失败。请重新发起连接并检查后端日志。`
       } else if (reason === 'configuration_invalid') {
@@ -409,6 +442,37 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
+  async function handleOpenRollback(installation: IntegrationInstallation) {
+    if (changingInstallationId || !installation.rollbackAvailable) return
+    setChangingInstallationId(installation.id)
+    setInstallationsError('')
+    try {
+      setRollbackPreview(await getIntegrationRollbackPreview(
+        installation.id,
+        installation.rollbackTargetVersion || undefined,
+      ))
+    } catch (error) {
+      setInstallationsError(error instanceof Error ? error.message : '读取插件回滚信息失败')
+    } finally {
+      setChangingInstallationId('')
+    }
+  }
+
+  async function handleConfirmRollback() {
+    if (!rollbackPreview || changingInstallationId) return
+    setChangingInstallationId(rollbackPreview.installationId)
+    setInstallationsError('')
+    try {
+      const updated = await rollbackIntegration(rollbackPreview.installationId, rollbackPreview)
+      setInstallations((current) => current.map((item) => item.id === updated.id ? updated : item))
+      setRollbackPreview(null)
+      await refreshSetupStatus()
+    } catch (error) {
+      setInstallationsError(error instanceof Error ? error.message : '回滚插件失败，请重新审阅影响')
+    } finally {
+      setChangingInstallationId('')
+    }
+  }
   async function handleUninstall(installation: IntegrationInstallation) {
     if (changingInstallationId) return
     setChangingInstallationId(installation.id)
@@ -494,6 +558,45 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
       setStartingGoogleCalendarAuthorization(false)
     }
   }
+  async function handleOutlookAuthorization() {
+    if (startingOutlookAuthorization) return
+    setStartingOutlookAuthorization(true)
+    setProviderConfigsError('')
+    try {
+      const { authorizationUrl } = await startOutlookAuthorization()
+      window.location.assign(authorizationUrl)
+    } catch (error) {
+      setProviderConfigsError(error instanceof Error ? error.message : '无法发起 Outlook 授权')
+      setStartingOutlookAuthorization(false)
+    }
+  }
+
+  async function handleGitHubAuthorization() {
+    if (startingGitHubAuthorization) return
+    setStartingGitHubAuthorization(true)
+    setProviderConfigsError('')
+    try {
+      const { authorizationUrl } = await startGitHubAuthorization()
+      window.location.assign(authorizationUrl)
+    } catch (error) {
+      setProviderConfigsError(error instanceof Error ? error.message : '无法发起 GitHub 授权')
+      setStartingGitHubAuthorization(false)
+    }
+  }
+
+  async function handleNotionAuthorization() {
+    if (startingNotionAuthorization) return
+    setStartingNotionAuthorization(true)
+    setProviderConfigsError('')
+    try {
+      const { authorizationUrl } = await startNotionAuthorization()
+      window.location.assign(authorizationUrl)
+    } catch (error) {
+      setProviderConfigsError(error instanceof Error ? error.message : '无法发起 Notion 授权')
+      setStartingNotionAuthorization(false)
+    }
+  }
+
   async function handleActionBinding(connection: IntegrationConnection, actionId: IntegrationActionId) {
     if (changingConnectionId) return
     setChangingConnectionId(connection.id)
@@ -517,7 +620,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
-  async function handleWorkspaceConnection(provider: Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar'>) {
+  async function handleWorkspaceConnection(provider: Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar' | 'outlook' | 'github' | 'notion'>) {
     if (connectingProvider) return
     setConnectingProvider(provider)
     setProviderConfigsError('')
@@ -611,6 +714,66 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     }
   }
 
+  async function loadOutlookActionExecutions(connectionId: string) {
+    if (loadingOutlookExecutionsConnectionId) return
+    setLoadingOutlookExecutionsConnectionId(connectionId)
+    try {
+      const records = await listOutlookActionExecutions(connectionId)
+      setOutlookExecutionsByConnectionId((current) => ({ ...current, [connectionId]: records }))
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connectionId]: records.length ? `发现 ${records.length} 条待人工核销写入` : '没有待人工核销的 Outlook 写入',
+      }))
+    } catch (error) {
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connectionId]: error instanceof Error ? error.message : '无法加载 Outlook 待核销记录',
+      }))
+    } finally {
+      setLoadingOutlookExecutionsConnectionId('')
+    }
+  }
+
+  async function handleOutlookExecutionReconciliation(
+    connection: IntegrationConnection,
+    execution: IntegrationActionExecution,
+    applied: boolean,
+  ) {
+    if (!execution.canReconcile || reconcilingOutlookExecutionId) return
+    const actionLabel = execution.actionId === 'outlook.create_draft' ? '创建草稿' : '发送邮件'
+    const prompt = applied
+      ? `请确认你已在 ${execution.actionId === 'outlook.create_draft' ? '草稿箱' : '已发送'}中找到对应邮件。确认后系统会将“${actionLabel}”标记为已执行，后续相同执行键只回放结果。`
+      : `请确认你已人工检查邮箱且未找到对应邮件。确认后系统会将“${actionLabel}”标记为未执行，允许使用原执行键重试。`
+    if (!window.confirm(prompt)) return
+
+    setReconcilingOutlookExecutionId(execution.id)
+    try {
+      const verification = applied
+        ? execution.actionId === 'outlook.create_draft' ? 'draft_found' : 'sent_item_found'
+        : 'not_found'
+      await reconcileOutlookActionExecution(
+        connection.id,
+        execution.id,
+        applied ? 'confirmed_succeeded' : 'confirmed_not_applied',
+        verification,
+      )
+      setOutlookExecutionsByConnectionId((current) => ({
+        ...current,
+        [connection.id]: (current[connection.id] || []).filter((item) => item.id !== execution.id),
+      }))
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connection.id]: applied ? '已核销为远端执行成功' : '已确认远端未执行，可使用原执行键重试',
+      }))
+    } catch (error) {
+      setConnectionFeedback((current) => ({
+        ...current,
+        [connection.id]: error instanceof Error ? error.message : 'Outlook 写入核销失败',
+      }))
+    } finally {
+      setReconcilingOutlookExecutionId('')
+    }
+  }
   async function loadMailbox(connectionId: string, query = mailboxQuery) {
     if (loadingMailbox) return
     setMailboxConnectionId(connectionId)
@@ -662,6 +825,8 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
         const pending = changingConnectionId === connection.id
         const acceptancePending = acceptanceConnectionId === connection.id
         const acceptance = acceptanceByConnectionId[connection.id]
+        const outlookExecutions = outlookExecutionsByConnectionId[connection.id] || []
+        const outlookExecutionsPending = loadingOutlookExecutionsConnectionId === connection.id
         const reauthRequired = connection.status === 'reauth_required'
         return <div className="marketplaceConnectionRow" key={connection.id}>
           <div className="marketplaceConnectionIdentity">
@@ -682,12 +847,28 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
           <div className="marketplaceConnectionCommands" aria-label={`${connection.displayName} 操作`}>
             <button className="ghostButton" disabled={pending || acceptancePending || reauthRequired} onClick={() => void handleConnectionAcceptance(connection)} type="button"><ClipboardCheck size={15} />{acceptancePending ? '验收中' : '租户验收'}</button>
             {connection.provider === 'gmail' ? <button className="ghostButton" disabled={pending || reauthRequired} onClick={() => void loadMailbox(connection.id)} type="button">查看邮件</button> : null}
+            {connection.provider === 'outlook' ? <button className="ghostButton" disabled={pending || outlookExecutionsPending} onClick={() => void loadOutlookActionExecutions(connection.id)} type="button">{outlookExecutionsPending ? '加载中…' : '待核销写入'}</button> : null}
             <button className="ghostButton" disabled={pending} onClick={() => void handleConnectionRefresh(connection)} type="button">{pending ? '验证中…' : '验证'}</button>
             <button className="ghostButton danger" disabled={pending} onClick={() => void handleConnectionDisconnect(connection)} type="button">断开</button>
           </div>
           {acceptance ? <section className={`marketplaceAcceptanceReport ${acceptance.status}`} aria-label={`${connection.displayName} 租户验收报告`}>
             <header><strong>真实租户验收 · {acceptance.status === 'passed' ? '通过' : '未通过'}</strong><time>{new Date(acceptance.checkedAt).toLocaleString()}</time></header>
             <div>{acceptance.checks.map((check) => <span className={`marketplaceAcceptanceCheck ${check.status}`} key={check.id}><b>{check.status === 'passed' ? '通过' : check.status === 'failed' ? '失败' : '跳过'}</b>{check.label}：{check.message}</span>)}</div>
+          </section> : null}
+          {outlookExecutions.length ? <section className="marketplaceReconciliationReport" aria-label={`${connection.displayName} 待人工核销写入`}>
+            <header><strong>Outlook 待人工核销 · {outlookExecutions.length} 条</strong></header>
+            <p>请先人工检查草稿箱或已发送；此处不展示收件人、主题、正文和执行键。</p>
+            <div>{outlookExecutions.map((execution) => {
+              const actionLabel = execution.actionId === 'outlook.create_draft' ? '创建草稿' : '发送邮件'
+              const executionPending = reconcilingOutlookExecutionId === execution.id
+              return <article className="marketplaceReconciliationItem" key={execution.id}>
+                <div><b>{actionLabel}</b><span>{execution.status === 'uncertain' ? '远端结果不确定' : '执行中断待确认'} · 尝试 {execution.attemptCount} 次</span><time>{new Date(execution.updatedAt).toLocaleString()}</time></div>
+                {execution.canReconcile ? <div className="marketplaceReconciliationActions">
+                  <button className="ghostButton" disabled={Boolean(reconcilingOutlookExecutionId)} onClick={() => void handleOutlookExecutionReconciliation(connection, execution, true)} type="button">{executionPending ? '提交中…' : '确认已执行'}</button>
+                  <button className="ghostButton danger" disabled={Boolean(reconcilingOutlookExecutionId)} onClick={() => void handleOutlookExecutionReconciliation(connection, execution, false)} type="button">确认未执行</button>
+                </div> : <small>保护期内不可核销{execution.reconcileAfter ? `，请于 ${new Date(execution.reconcileAfter).toLocaleString()} 后重试` : ''}</small>}
+              </article>
+            })}</div>
           </section> : null}
         </div>
       })}
@@ -872,7 +1053,15 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                   : '运行连接待接入'}
                               </span>
                             </div>
-                            <p>{installation.updateAvailable ? `v${installation.version} → v${installation.latestVersion} · 有可用更新` : installation.enabled ? `v${installation.version} · 官方插件已安装` : `v${installation.version} · 插件已停用`}</p>
+                            <p>
+                              {installation.updateAvailable
+                                ? `v${installation.version} → v${installation.latestVersion} · 有可用更新`
+                                : installation.enabled
+                                  ? `v${installation.version} · 官方插件已安装`
+                                  : `v${installation.version} · 插件已停用`}
+                              {' · '}
+                              {installation.releaseSignatureStatus === 'verified' ? '发布签名已验证' : '发布签名异常'}
+                            </p>
                           </div>
                           <span className={`marketplaceStatus ${installation.status}`}>{installationStatusLabels[installation.status]}</span>
                             <div className="marketplaceInstallationActions">
@@ -883,6 +1072,11 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                 {installation.updateAvailable ? (
                                   <button className="ghostButton marketplaceUpgradeButton" disabled={pending} onClick={() => void handleOpenUpgrade(installation)} type="button">
                                     升级至 v{installation.latestVersion}
+                                  </button>
+                                ) : null}
+                                {installation.rollbackAvailable && installation.rollbackTargetVersion ? (
+                                  <button className="ghostButton" disabled={pending} onClick={() => void handleOpenRollback(installation)} type="button">
+                                    回滚至 v{installation.rollbackTargetVersion}
                                   </button>
                                 ) : null}
                                 <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
@@ -905,7 +1099,16 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                     {nativeProvider === 'google-calendar' && configured ? (
                                       <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGoogleCalendarAuthorization} onClick={handleGoogleCalendarAuthorization} type="button">{startingGoogleCalendarAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加日历账号' : '连接 Google 日历'}</button>
                                     ) : null}
-                                    {nativeProvider !== 'gmail' && nativeProvider !== 'google-calendar' && configured && !activeConnectionCount ? (
+                                    {nativeProvider === 'outlook' && configured ? (
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingOutlookAuthorization} onClick={handleOutlookAuthorization} type="button">{startingOutlookAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Outlook 账号' : '连接 Outlook'}</button>
+                                    ) : null}
+                                    {nativeProvider === 'github' && configured ? (
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGitHubAuthorization} onClick={handleGitHubAuthorization} type="button">{startingGitHubAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 GitHub 账号' : '连接 GitHub MCP'}</button>
+                                    ) : null}
+                                    {nativeProvider === 'notion' && configured ? (
+                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingNotionAuthorization} onClick={handleNotionAuthorization} type="button">{startingNotionAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Notion 工作区' : '连接 Notion MCP'}</button>
+                                    ) : null}
+                                    {nativeProvider !== 'gmail' && nativeProvider !== 'google-calendar' && nativeProvider !== 'outlook' && nativeProvider !== 'github' && nativeProvider !== 'notion' && configured && !activeConnectionCount ? (
                                       <button className="ghostButton primaryAction marketplaceConnectAction" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(nativeProvider)} type="button">{connectingProvider === nativeProvider ? '正在连接并验收…' : '连接并验收'}</button>
                                     ) : null}
                                     <button aria-expanded={expandedConnectionProvider === nativeProvider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === nativeProvider ? null : nativeProvider)} type="button">
@@ -1026,6 +1229,52 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
           </>
         ) : null}
 
+        {rollbackPreview ? (
+          <div className="marketplaceModalBackdrop" onMouseDown={() => { if (!changingInstallationId) setRollbackPreview(null) }} role="presentation">
+            <section aria-label="插件回滚审阅" aria-modal="true" className="marketplaceProviderModal marketplaceUpgradeModal" onMouseDown={(event) => event.stopPropagation()} role="dialog">
+              <header className="marketplaceProviderFormHeader">
+                <div>
+                  <p>签名版本回滚审阅</p>
+                  <h2>{catalog?.items.find((item) => item.id === rollbackPreview.pluginId)?.name || rollbackPreview.pluginId}</h2>
+                </div>
+                <button aria-label="关闭回滚审阅" className="marketplaceCardAction" disabled={Boolean(changingInstallationId)} onClick={() => setRollbackPreview(null)} title="关闭" type="button"><X size={19} /></button>
+              </header>
+              <div className="marketplaceUpgradeVersions">
+                <span><small>当前版本</small><strong>v{rollbackPreview.currentVersion}</strong></span>
+                <span aria-hidden="true">→</span>
+                <span><small>回滚版本</small><strong>v{rollbackPreview.targetVersion}</strong></span>
+              </div>
+              <div className="marketplaceUpgradeWarning">回滚会停用目标版本中不存在的动作；已发布工作流不会被自动改写，请审阅受影响资源。</div>
+              <section className="marketplaceUpgradeSection">
+                <h3>受影响资源</h3>
+                <div className="marketplaceUpgradeImpact">
+                  <span><b>{rollbackPreview.impact.connectionCount}</b>连接</span>
+                  <span><b>{rollbackPreview.impact.enabledActionCount}</b>已启用动作</span>
+                  <span><b>{rollbackPreview.impact.workflowCount}</b>工作流</span>
+                </div>
+                {rollbackPreview.impact.resources.length ? (
+                  <ul className="marketplaceUpgradeResourceList">
+                    {rollbackPreview.impact.resources.slice(0, 6).map((resource) => <li key={`${resource.resourceType}:${resource.resourceId}`}><strong>{resource.name}</strong><span>{resource.detail}</span></li>)}
+                    {rollbackPreview.impact.resources.length > 6 ? <li>另有 {rollbackPreview.impact.resources.length - 6} 项资源</li> : null}
+                  </ul>
+                ) : <p>当前未发现依赖此插件的连接、动作或工作流。</p>}
+              </section>
+              <section className="marketplaceUpgradeSection">
+                <h3>回滚差异</h3>
+                <div className="marketplaceUpgradeDiffGrid">
+                  <div><strong>将停用动作</strong><span>{rollbackPreview.diff.removedActions.join('、') || '无'}</span></div>
+                  <div><strong>移除权限</strong><span>{rollbackPreview.diff.removedPermissions.join('、') || '无'}</span></div>
+                  <div><strong>移除数据范围</strong><span>{rollbackPreview.diff.removedDataClassifications.join('、') || '无'}</span></div>
+                  <div><strong>签名校验</strong><span>当前版本与目标版本均已通过 Ed25519 验证</span></div>
+                </div>
+              </section>
+              <div className="marketplaceProviderFormActions">
+                <button className="ghostButton" disabled={Boolean(changingInstallationId)} onClick={() => setRollbackPreview(null)} type="button">取消</button>
+                <button className="marketplaceInstallButton" disabled={!rollbackPreview.rollbackAvailable || Boolean(changingInstallationId)} onClick={() => void handleConfirmRollback()} type="button">{changingInstallationId ? '回滚中…' : '确认回滚'}</button>
+              </div>
+            </section>
+          </div>
+        ) : null}
         {upgradePreview ? (
           <div className="marketplaceModalBackdrop" onMouseDown={() => { if (!changingInstallationId) setUpgradePreview(null) }} role="presentation">
             <section aria-label="插件升级审阅" aria-modal="true" className="marketplaceProviderModal marketplaceUpgradeModal" onMouseDown={(event) => event.stopPropagation()} role="dialog">
@@ -1096,6 +1345,8 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                     </div>
                     <ol>{activeProviderConfig.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol>
                     {configuringProvider === 'gmail' || configuringProvider === 'google-calendar' ? <p className="marketplaceCallbackHint">Google OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/${configuringProvider}/callback` : `/api/v1/integrations/oauth/${configuringProvider}/callback`}</code></p> : null}
+                    {configuringProvider === 'outlook' ? <p className="marketplaceCallbackHint">Microsoft OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/outlook/callback` : '/api/v1/integrations/oauth/outlook/callback'}</code></p> : null}
+                    {configuringProvider === 'github' ? <p className="marketplaceCallbackHint">GitHub OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/github/callback` : '/api/v1/integrations/oauth/github/callback'}</code></p> : null}
                   </section>
                   {activeProviderConfig.credentialFields.map((field) => (
                     <label key={field.key}>

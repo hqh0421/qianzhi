@@ -253,3 +253,43 @@ async def test_impact_counts_connections_enabled_actions_and_distinct_workflows(
     assert impact["workflow_count"] == 1
     assert len(impact["resources"]) == 3
     assert len(impact["impact_hash"]) == 64
+
+
+@pytest.mark.asyncio
+async def test_rollback_preview_selects_nearest_older_signed_release_by_default() -> None:
+    service = build_service()
+    record, _ = await service.install(workspace_id="workspace-a", plugin_id="gmail", installed_by="user-a")
+
+    async def fake_impact(**_kwargs):
+        return {
+            "installation_id": record.id,
+            "plugin_id": "gmail",
+            "connection_count": 0,
+            "enabled_action_count": 0,
+            "workflow_count": 0,
+            "resources": [],
+            "impact_hash": "c" * 64,
+        }
+
+    service.get_impact = fake_impact
+    preview = await service.preview_rollback(
+        workspace_id="workspace-a",
+        installation_id=record.id,
+    )
+
+    assert preview["current_version"] == "1.0.0"
+    assert preview["target_version"] == "0.9.0"
+    assert preview["rollback_available"] is True
+    assert preview["diff"]["removed_actions"] == ["gmail.create_draft", "gmail.send_message"]
+
+
+@pytest.mark.asyncio
+async def test_rollback_preview_rejects_plugin_without_an_older_archive() -> None:
+    service = build_service()
+    record, _ = await service.install(workspace_id="workspace-a", plugin_id="slack", installed_by="user-a")
+
+    with pytest.raises(ValueError, match="not present in the immutable archive"):
+        await service.preview_rollback(
+            workspace_id="workspace-a",
+            installation_id=record.id,
+        )

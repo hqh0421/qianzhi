@@ -47,6 +47,12 @@ def test_schedule_routes_are_mounted() -> None:
     assert 'app.include_router(workflow_schedule.router, prefix="/api/v1/workflows"' in source
 
 
+def test_lifespan_does_not_shadow_asyncio_module() -> None:
+    from app.main import lifespan
+
+    assert "asyncio" not in lifespan.__wrapped__.__code__.co_varnames
+
+
 @pytest.mark.asyncio
 async def test_canvas_schedule_node_creates_a_managed_schedule() -> None:
     session = Mock()
@@ -59,17 +65,19 @@ async def test_canvas_schedule_node_creates_a_managed_schedule() -> None:
         workspace_id="workspace",
         workflow={
             "id": "workflow",
-            "nodes": [{
-                "id": "daily",
-                "type": "schedule_trigger",
-                "title": "Daily report",
-                "config": {
-                    "scheduleType": "daily",
-                    "timeOfDay": "09:00",
-                    "timezone": "Asia/Shanghai",
-                    "inputs": {"region": "east"},
-                },
-            }],
+            "nodes": [
+                {
+                    "id": "daily",
+                    "type": "schedule_trigger",
+                    "title": "Daily report",
+                    "config": {
+                        "scheduleType": "daily",
+                        "timeOfDay": "09:00",
+                        "timezone": "Asia/Shanghai",
+                        "inputs": {"region": "east"},
+                    },
+                }
+            ],
         },
     )
 

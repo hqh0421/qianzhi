@@ -29,7 +29,8 @@ class IntegrationProviderConfigService:
             spec = PROVIDER_SPECS[provider]
             config = configurations.get(provider)
             credentials = self._load_credentials(config, provider) if config else {}
-            configured = bool(
+            managed_remote_oauth = spec.authorization_mode == "user_oauth" and not spec.credential_fields
+            configured = managed_remote_oauth or bool(
                 config
                 and config.enabled
                 and all(
@@ -42,7 +43,7 @@ class IntegrationProviderConfigService:
                     "name": catalog[provider].name,
                     "configured": configured,
                     "authorization_mode": config.authorization_mode if config else spec.authorization_mode,
-                    "enabled": bool(config and config.enabled),
+                    "enabled": managed_remote_oauth or bool(config and config.enabled),
                     "credential_fields": [
                         {
                             "key": field.key,
@@ -86,7 +87,8 @@ class IntegrationProviderConfigService:
         existing = await self._repo.get(workspace_id, normalized_provider)
         merged = self._load_credentials(existing, normalized_provider) if existing else {}
         submitted = dict(credentials or {})
-        if not submitted and spec.runtime_ready:
+        uses_native_pair_storage = spec.runtime_ready and len(spec.credential_fields) == 2
+        if not submitted and uses_native_pair_storage:
             submitted = {
                 spec.credential_fields[0].key: client_id,
                 spec.credential_fields[1].key: client_secret or "",
@@ -106,7 +108,7 @@ class IntegrationProviderConfigService:
         if missing_labels:
             raise ValueError(f"首次配置必须填写：{'、'.join(missing_labels)}")
 
-        if spec.runtime_ready:
+        if uses_native_pair_storage:
             stored_client_id = merged[spec.credential_fields[0].key]
             stored_client_secret = merged[spec.credential_fields[1].key]
         else:
@@ -137,7 +139,7 @@ class IntegrationProviderConfigService:
         spec = get_provider_spec(provider)
         if spec is None:
             return {}
-        if spec.runtime_ready and config.client_id != STRUCTURED_CONFIG_MARKER:
+        if spec.runtime_ready and len(spec.credential_fields) == 2 and config.client_id != STRUCTURED_CONFIG_MARKER:
             return {
                 spec.credential_fields[0].key: config.client_id,
                 spec.credential_fields[1].key: config.client_secret,

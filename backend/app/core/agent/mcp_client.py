@@ -29,7 +29,7 @@ logger = get_logger("agent.mcp_client")
 
 # 2025-06-18 is the broadly supported Streamable HTTP revision. The server may
 # negotiate an older compatible revision in its initialize response.
-MCP_PROTOCOL_VERSION = "2025-06-18"
+MCP_PROTOCOL_VERSION = "2025-11-25"
 JSONRPC_VERSION = "2.0"
 
 

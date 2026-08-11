@@ -1,0 +1,108 @@
+[
+  {
+    "id": "real-relation-sim",
+    "workspace_id": "default",
+    "knowledge_base_id": "2e0c5988-a14e-4333-ae29-1bd7339e7f72",
+    "query": "千智与 Sim 之间是什么关系？",
+    "expected_route": "graph_relation",
+    "expected_source_segments": [
+      "f183e612-b1b7-4442-baa7-c7bb9392f923",
+      "7f2905ae-cc79-4957-bcd7-774788350ca8"
+    ],
+    "expected_subjects": ["千智"],
+    "expected_relations": [
+      {
+        "subject": "千智",
+        "predicate": "定位",
+        "object": "中国版 Sim"
+      },
+      {
+        "subject": "千智",
+        "predicate": "借鉴",
+        "object": "Sim 的自然语言生成工作流极简体验"
+      }
+    ],
+    "expected_answers": [
+      "千智定位为中国版 Sim，并借鉴 Sim 的自然语言生成工作流极简体验。"
+    ],
+    "expected_answer_keywords": ["千智", "中国版 Sim", "自然语言生成工作流", "极简体验"],
+    "top_k": 8,
+    "graph_hops": 1,
+    "graph_max_nodes": 24,
+    "graph_timeout_ms": 1500,
+    "graph_context_max_tokens": 1200
+  },
+  {
+    "id": "real-relation-dify",
+    "workspace_id": "default",
+    "knowledge_base_id": "2e0c5988-a14e-4333-ae29-1bd7339e7f72",
+    "query": "千智与 Dify 之间是什么关系？",
+    "expected_route": "graph_relation",
+    "expected_source_segments": ["7f2905ae-cc79-4957-bcd7-774788350ca8"],
+    "expected_subjects": ["千智"],
+    "expected_relations": [
+      {
+        "subject": "千智",
+        "predicate": "借鉴",
+        "object": "Dify 的 LLM 应用平台架构与 RAG 管线"
+      }
+    ],
+    "expected_answers": [
+      "千智借鉴 Dify 的 LLM 应用平台架构与 RAG 管线，并强调更轻量、更低门槛和更贴近业务场景。"
+    ],
+    "expected_answer_keywords": ["千智", "Dify", "LLM 应用平台架构", "RAG 管线", "更轻量"],
+    "top_k": 8,
+    "graph_hops": 1,
+    "graph_max_nodes": 24,
+    "graph_timeout_ms": 1500,
+    "graph_context_max_tokens": 1200
+  },
+  {
+    "id": "real-vector-positioning",
+    "workspace_id": "default",
+    "knowledge_base_id": "2e0c5988-a14e-4333-ae29-1bd7339e7f72",
+    "query": "千智的产品定位是什么？",
+    "expected_route": "vector_first",
+    "expected_source_segments": ["f183e612-b1b7-4442-baa7-c7bb9392f923"],
+    "expected_subjects": [],
+    "expected_relations": [],
+    "expected_answers": [
+      "千智是面向中国企业和个人用户的智能体工作台，用自然语言一键创建 AI 工作流和数字员工。"
+    ],
+    "expected_answer_keywords": ["中国企业和个人用户", "智能体工作台", "自然语言", "AI 工作流", "数字员工"],
+    "top_k": 8,
+    "graph_context_max_tokens": 1200
+  },
+  {
+    "id": "real-vector-integrations",
+    "workspace_id": "default",
+    "knowledge_base_id": "2e0c5988-a14e-4333-ae29-1bd7339e7f72",
+    "query": "千智支持哪些中国本土集成？",
+    "expected_route": "vector_first",
+    "expected_source_segments": ["8827597e-2af1-4eca-88fa-f830efe918c3"],
+    "expected_subjects": [],
+    "expected_relations": [],
+    "expected_answers": [
+      "千智重点支持企业微信、钉钉、飞书和国产 SaaS 集成。"
+    ],
+    "expected_answer_keywords": ["企业微信", "钉钉", "飞书", "国产 SaaS"],
+    "top_k": 8,
+    "graph_context_max_tokens": 1200
+  },
+  {
+    "id": "real-vector-market",
+    "workspace_id": "default",
+    "knowledge_base_id": "2e0c5988-a14e-4333-ae29-1bd7339e7f72",
+    "query": "2026 年中国企业 AI 工具市场规模是多少？",
+    "expected_route": "vector_first",
+    "expected_source_segments": ["090b9149-1c52-43ae-94cc-c711917314f3"],
+    "expected_subjects": [],
+    "expected_relations": [],
+    "expected_answers": [
+      "2026 年中国企业 AI 工具市场预计为 500 亿以上人民币。"
+    ],
+    "expected_answer_keywords": ["2026", "中国企业 AI 工具市场", "500 亿", "人民币"],
+    "top_k": 8,
+    "graph_context_max_tokens": 1200
+  }
+]
