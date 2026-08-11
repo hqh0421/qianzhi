@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
+from app.api.v1 import workflow_generate_stream
 from app.core.agent.subagent import _auto_validate_workflow
 from app.core.agent.tools.edit_workflow.helpers import _edge_id
 from app.core.workflow.edges import deduplicate_workflow_edges
@@ -188,3 +191,63 @@ def test_final_gate_allows_distinct_condition_branches_to_converge():
     report = validate_workflow_for_persistence(workflow)
 
     assert report["lint"]["hasIssues"] is False
+
+
+@pytest.mark.asyncio
+async def test_failed_new_generation_discards_committed_blank_workflow(monkeypatch):
+    cleanup_session = type(
+        "CleanupSession",
+        (),
+        {"commit": AsyncMock(), "rollback": AsyncMock()},
+    )()
+    delete_workflow = AsyncMock(return_value=True)
+    close_session = AsyncMock()
+    monkeypatch.setattr(
+        workflow_generate_stream.session_factory,
+        "create_session",
+        lambda: cleanup_session,
+    )
+    monkeypatch.setattr(
+        workflow_generate_stream.workflow_service,
+        "delete_workflow_db",
+        delete_workflow,
+    )
+    monkeypatch.setattr(workflow_generate_stream, "close_session_safely", close_session)
+
+    await workflow_generate_stream._discard_new_generation_workflow("wf_new", "workspace_1")
+
+    delete_workflow.assert_awaited_once_with(
+        cleanup_session,
+        "wf_new",
+        tenant_id="workspace_1",
+    )
+    cleanup_session.commit.assert_awaited_once()
+    cleanup_session.rollback.assert_not_awaited()
+    close_session.assert_awaited_once_with(cleanup_session)
+
+
+@pytest.mark.asyncio
+async def test_generation_cleanup_failure_does_not_replace_original_error(monkeypatch):
+    cleanup_session = type(
+        "CleanupSession",
+        (),
+        {"commit": AsyncMock(), "rollback": AsyncMock()},
+    )()
+    monkeypatch.setattr(
+        workflow_generate_stream.session_factory,
+        "create_session",
+        lambda: cleanup_session,
+    )
+    monkeypatch.setattr(
+        workflow_generate_stream.workflow_service,
+        "delete_workflow_db",
+        AsyncMock(side_effect=RuntimeError("cleanup unavailable")),
+    )
+    close_session = AsyncMock()
+    monkeypatch.setattr(workflow_generate_stream, "close_session_safely", close_session)
+
+    await workflow_generate_stream._discard_new_generation_workflow("wf_new", "workspace_1")
+
+    cleanup_session.commit.assert_not_awaited()
+    cleanup_session.rollback.assert_awaited_once()
+    close_session.assert_awaited_once_with(cleanup_session)

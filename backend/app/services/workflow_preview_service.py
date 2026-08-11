@@ -88,7 +88,7 @@ async def _cleanup_expired(now: float | None = None) -> None:
     expired = [
         preview_id
         for preview_id, preview in _previews.items()
-        if preview.expires_at <= current or preview.status != "pending"
+        if preview.expires_at <= current
     ]
     for preview_id in expired:
         _previews.pop(preview_id, None)
@@ -157,6 +157,10 @@ async def confirm_workflow_preview(
     async with _preview_lock:
         await _cleanup_expired()
         preview = _previews.get(preview_id)
+        if preview and preview.status == "confirming":
+            raise WorkflowPreviewError("预览正在确认，请勿重复提交")
+        if preview and preview.status in {"confirmed", "cancelled"}:
+            raise WorkflowPreviewError("预览已被确认或取消")
         if not preview or preview.status != "pending":
             preview = await _restore_preview_from_conversation(
                 session,
@@ -201,8 +205,12 @@ async def confirm_workflow_preview(
         saved = await workflow_service.save_workflow_db(
             session, workflow_to_save, tenant_id=workspace_id
         )
-        preview.status = "confirmed"
-        _previews.pop(preview_id, None)
+        # The API transaction has not committed yet. Keep the preview in a
+        # non-reentrant state until the caller reports commit success/failure.
+        # Removing it here would make a transient commit failure impossible to
+        # retry even though no workflow change reached the database.
+        preview.status = "confirming"
+        _previews[preview_id] = preview
 
     logger.info(
         "Workflow preview confirmed: id=%s workflow=%s conversation=%s",
@@ -216,6 +224,26 @@ async def confirm_workflow_preview(
         "workflowDiff": preview.workflow_diff,
         "toolCalls": preview.tool_calls,
     }
+
+
+async def finalize_workflow_preview(preview_id: str, *, committed: bool) -> dict[str, Any] | None:
+    """Finalize two-phase preview confirmation after the DB transaction ends."""
+    async with _preview_lock:
+        preview = _previews.get(preview_id)
+        if not preview or preview.status != "confirming":
+            return None
+        if committed:
+            preview.status = "confirmed"
+        else:
+            preview.status = "pending"
+        payload = _preview_payload(preview)
+    logger.info(
+        "Workflow preview confirmation finalized: id=%s committed=%s status=%s",
+        preview_id,
+        committed,
+        payload["status"],
+    )
+    return payload
 
 
 async def _restore_preview_from_conversation(
@@ -339,7 +367,6 @@ async def cancel_workflow_preview(
         if conversation_id and preview.conversation_id and preview.conversation_id != conversation_id:
             raise WorkflowPreviewError("预览不属于当前会话")
         preview.status = "cancelled"
-        _previews.pop(preview_id, None)
 
     logger.info("Workflow preview cancelled: id=%s workflow=%s", preview_id, workflow_id)
     return {"preview": _preview_payload(preview)}

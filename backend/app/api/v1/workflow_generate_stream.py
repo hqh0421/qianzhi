@@ -104,6 +104,38 @@ async def _prepare_generation_workflow(
     return await workflow_service.save_workflow_db(session, blank, tenant_id=workspace_id), False
 
 
+async def _discard_new_generation_workflow(workflow_id: str, workspace_id: str) -> None:
+    """Remove a newly-created generation baseline after abort or failure.
+
+    Existing workflows are never passed to this helper.  A separate session is
+    required because the Copilot session has already been rolled back or may be
+    in cancellation cleanup.  Failure to clean up must not hide the original
+    generation error.
+    """
+    cleanup_session = session_factory.create_session()
+    try:
+        deleted = await workflow_service.delete_workflow_db(
+            cleanup_session,
+            workflow_id,
+            tenant_id=workspace_id,
+        )
+        await cleanup_session.commit()
+        logger.info(
+            "Discarded failed workflow generation baseline: workflow=%s deleted=%s",
+            workflow_id,
+            deleted,
+        )
+    except Exception as cleanup_error:
+        await cleanup_session.rollback()
+        logger.warning(
+            "Failed to discard workflow generation baseline: workflow=%s error=%s",
+            workflow_id,
+            safe_log_preview(str(cleanup_error), 240),
+        )
+    finally:
+        await close_session_safely(cleanup_session)
+
+
 def _build_generation_agent_request(
     body: WorkflowGenerateRequest,
     workflow_id: str,
@@ -422,6 +454,8 @@ async def _generate_stream_events(
         if copilot_task and not copilot_task.done():
             await copilot_task
         await session.rollback()
+        if not reused_existing:
+            await _discard_new_generation_workflow(workflow_id, workspace_id)
         logger.warning(
             "Workflow generate stream cancelled: workflow=%s promptLen=%d elapsedMs=%d",
             workflow_id,
@@ -431,6 +465,8 @@ async def _generate_stream_events(
         raise
     except Exception as e:
         await session.rollback()
+        if not reused_existing:
+            await _discard_new_generation_workflow(workflow_id, workspace_id)
         yield _sse_event("step:completed", {"stepId": "planning", "status": "error", "error": str(e)})
         yield _activity("生成失败", str(e), kind="error", step_id="planning")
         yield _sse_event("error", {"error": str(e)})
@@ -442,6 +478,8 @@ async def _generate_stream_events(
 
     # 检查是否被 abort 取消
     if abort_signal.is_aborted:
+        if not reused_existing:
+            await _discard_new_generation_workflow(workflow_id, workspace_id)
         yield _sse_event("aborted", {"reason": abort_signal.reason, "workflowId": workflow_id})
         yield "data: [DONE]\n\n"
         return
@@ -451,6 +489,9 @@ async def _generate_stream_events(
 
     # 获取最终工作流；预览模式不能重新从数据库加载空白基线。
     session = session_factory.create_session()
+    configuration_error: Exception | None = None
+    workflow = None
+    validation_report = None
     try:
         workflow = response.workflow if body.dry_run and response else None
         if workflow is None:
@@ -467,8 +508,24 @@ async def _generate_stream_events(
             workflow["name"] = new_name
             await workflow_service.save_workflow_db(session, workflow, tenant_id=workspace_id)
         validation_report = validate_workflow_for_persistence(workflow)
+        if not body.dry_run:
+            await session.commit()
+    except Exception as error:
+        await session.rollback()
+        configuration_error = error
     finally:
         await close_session_safely(session)
+    if configuration_error is not None:
+        if not reused_existing:
+            await _discard_new_generation_workflow(workflow_id, workspace_id)
+        yield _sse_event(
+            "step:completed",
+            {"stepId": "configuring", "status": "error", "error": str(configuration_error)},
+        )
+        yield _activity("配置校验失败", str(configuration_error), kind="error", step_id="configuring")
+        yield _sse_event("error", {"error": str(configuration_error)})
+        yield "data: [DONE]\n\n"
+        return
     yield _sse_event("step:completed", {"stepId": "configuring", "status": "completed", "detail": workflow.get("name", "工作流")})
     yield _activity("配置整理完成", workflow.get("name", "工作流"), kind="success", step_id="configuring")
 

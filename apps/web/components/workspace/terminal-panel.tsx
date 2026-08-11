@@ -114,6 +114,15 @@ function formatErrorCode(error?: string) {
 function ErrorDetail({ error }: { error?: string }) {
   if (!error) return <p className="resultEmpty">该节点没有错误信息。</p>
   const code = formatErrorCode(error)
+  const suggestion = /超时|timeout/i.test(error)
+    ? '建议检查外部服务状态或适当调大节点超时时间。'
+    : /sourceHandle|分支|出口/.test(error)
+      ? '建议检查条件、路由或循环节点的分支出口连线。'
+      : /授权|权限|credential|unauthorized|forbidden/i.test(error)
+        ? '建议检查当前工作区连接、凭据和成员权限。'
+        : /不存在|not found/i.test(error)
+          ? '建议检查节点引用的模型、知识库、文件或工具是否仍然可用。'
+          : '建议检查节点配置和输入；修正后可重新运行。'
   return (
     <div className="errorDetail">
       <div className="errorDetailHeader">
@@ -121,6 +130,7 @@ function ErrorDetail({ error }: { error?: string }) {
         {code ? <span>{code}</span> : null}
       </div>
       <pre>{error}</pre>
+      <p className="errorDetailSuggestion">{suggestion}</p>
     </div>
   )
 }

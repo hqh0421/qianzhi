@@ -3,12 +3,17 @@
  * 默认节点来自 doc/tech/NODE_ELEMENTS.md。
  */
 
-import type { BlockConfig, NodeCategory } from './types'
+import type { BlockConfig, NodeCategory, SubBlockConfig } from './types'
 
-type NodeSchemaProjection = Pick<
+type NodeSchemaSubBlock = Omit<SubBlockConfig, 'value' | 'options'> & {
+  defaultValue?: unknown
+  options?: Array<string | { label: string; value: string }>
+}
+
+type NodeSchemaProjection = Omit<Pick<
   BlockConfig,
-  'type' | 'name' | 'description' | 'inputs' | 'outputs' | 'runtimeInputs' | 'flow' | 'subBlocks' | 'handlerAvailable'
->
+  'type' | 'name' | 'description' | 'category' | 'nodeCategory' | 'priority' | 'inputs' | 'outputs' | 'runtimeInputs' | 'flow' | 'subBlocks' | 'handlerAvailable'
+>, 'subBlocks'> & { subBlocks: NodeSchemaSubBlock[] }
 
 const blocks: Record<string, BlockConfig> = {
   start: {
@@ -951,22 +956,56 @@ Object.assign(blocks, {
  * (icon, color and specialised editor components) from this client registry.
  */
 export function hydrateBlockSchemas(schemas: NodeSchemaProjection[]): void {
+  const backendTypes = new Set(schemas.map((schema) => schema.type))
+  for (const block of Object.values(blocks)) {
+    if (!backendTypes.has(block.type)) block.handlerAvailable = false
+  }
+
   for (const schema of schemas) {
-    const block = blocks[schema.type]
-    if (!block) continue
+    const block = blocks[schema.type] || {
+      type: schema.type,
+      name: schema.name,
+      description: schema.description,
+      icon: schema.type,
+      color: '#64748B',
+      category: schema.category,
+      nodeCategory: schema.nodeCategory,
+      priority: schema.priority,
+      subBlocks: [],
+      inputs: [],
+      outputs: [],
+    }
+    const localFields = new Map(block.subBlocks.map((field) => [field.id, field]))
+    const canonicalFields: SubBlockConfig[] = schema.subBlocks.map((field) => {
+      const local = localFields.get(field.id)
+      const { defaultValue, options, ...canonical } = field
+      return {
+        ...local,
+        ...canonical,
+        value: defaultValue !== undefined ? defaultValue : local?.value,
+        options: options?.map((option) => (
+          typeof option === 'string' ? { label: option, value: option } : option
+        )),
+        // These are presentation-only hints and deliberately remain local.
+        rows: local?.rows,
+        condition: local?.condition,
+      }
+    })
     blocks[schema.type] = {
       ...block,
       name: schema.name,
       description: schema.description,
+      category: schema.category,
+      nodeCategory: schema.nodeCategory,
+      priority: schema.priority,
       inputs: schema.inputs,
       outputs: schema.outputs,
       runtimeInputs: schema.runtimeInputs,
       flow: schema.flow,
       handlerAvailable: schema.handlerAvailable,
-      // Existing client editors retain their specialised field definitions.
-      // Container nodes are schema-led because their contract is shared with
-      // the executor and Copilot.
-      subBlocks: ['iteration', 'loop'].includes(schema.type) ? schema.subBlocks : block.subBlocks,
+      // Semantic fields come from the backend canonical contract. The merge
+      // above retains only UI presentation hints such as rows/condition.
+      subBlocks: canonicalFields,
     }
   }
 }

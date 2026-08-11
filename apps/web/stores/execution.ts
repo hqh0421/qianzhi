@@ -34,7 +34,7 @@ function getCaughtErrorMessage(error: unknown, fallback: string) {
 }
 
 // ── 对齐 Sim：从运行步骤构建节点/连线执行结果 Map ──
-type BlockRunStatus = 'running' | 'success' | 'error'
+type BlockRunStatus = 'running' | 'success' | 'error' | 'skipped'
 type EdgeRunStatus = 'success' | 'error'
 type WorkflowInputValues = Record<string, string>
 
@@ -59,8 +59,10 @@ function buildRunPath(
   for (const step of steps) {
     if (step.status === 'succeeded') {
       blockPath.set(step.nodeId, 'success')
-    } else if (step.status === 'failed' || step.status === 'skipped') {
+    } else if (step.status === 'failed') {
       blockPath.set(step.nodeId, 'error')
+    } else if (step.status === 'skipped') {
+      blockPath.set(step.nodeId, 'skipped')
     }
   }
   return { blockPath, edgePath }

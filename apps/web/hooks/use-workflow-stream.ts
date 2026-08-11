@@ -16,7 +16,7 @@ import { directStreamApiUrl } from '@/lib/api-config'
 import type { WorkflowRun } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
 
-type BlockRunStatus = 'success' | 'error'
+type BlockRunStatus = 'success' | 'error' | 'skipped'
 
 interface ExecutionStartedData {
   executionId: string
@@ -146,6 +146,9 @@ async function processSSEStream(
             break
           case 'block:error':
             await callbacks.onBlockError?.(event.data as BlockErrorData)
+            break
+          case 'block:skipped':
+            await callbacks.onBlockCompleted?.(event.data as BlockCompletedData)
             break
           case 'execution:completed':
             await callbacks.onExecutionCompleted?.(event.data as ExecutionCompletedData)
@@ -321,13 +324,14 @@ export function useWorkflowStream() {
           // 对齐 Sim：节点执行成功时着色为 success
           const state = useExecutionStore.getState()
           const newMap = new Map(state.lastRunPath)
-          newMap.set(data.blockId, 'success')
+          const isSkipped = (data as BlockCompletedData & { status?: string }).status === 'skipped'
+          newMap.set(data.blockId, isSkipped ? 'skipped' : 'success')
           // 实时更新运行步骤状态
           const currentRun = state.workflowRun
           if (currentRun) {
             const updatedSteps = currentRun.steps.map((s) =>
               s.nodeId === data.blockId && s.executionOrder === data.executionOrder
-                ? { ...s, status: 'succeeded' as const, output: String(data.output || ''), durationMs: data.durationMs || 0 }
+                ? { ...s, status: isSkipped ? 'skipped' as const : 'succeeded' as const, output: String(data.output || ''), durationMs: data.durationMs || 0 }
                 : s,
             )
             useExecutionStore.setState({
@@ -427,7 +431,7 @@ export function useWorkflowStream() {
           }
           const blockPath = new Map<string, BlockRunStatus>()
           finalSteps.forEach((step) => {
-            blockPath.set(step.nodeId, step.status === 'succeeded' ? 'success' : 'error')
+            blockPath.set(step.nodeId, step.status === 'succeeded' ? 'success' : step.status === 'skipped' ? 'skipped' : 'error')
           })
           useExecutionStore.setState((state) => ({
             workflowRun: run,

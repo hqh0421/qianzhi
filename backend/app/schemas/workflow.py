@@ -260,7 +260,8 @@ class WorkflowNodeSubBlockSchema(BaseSchema):
     type: str
     default_value: object | None = Field(default=None, alias="defaultValue")
     placeholder: str | None = None
-    options: list[str] = Field(default_factory=list)
+    options: list[object] = Field(default_factory=list)
+    helper: str | None = None
     required: bool = False
 
     model_config = ConfigDict(populate_by_name=True)
@@ -271,6 +272,7 @@ class WorkflowNodeDefinitionSchema(BaseSchema):
     name: str
     description: str
     category: str
+    node_category: str = Field(default="blocks", alias="nodeCategory")
     priority: str
     inputs: list[WorkflowNodePortSchema] = Field(default_factory=list)
     outputs: list[WorkflowNodePortSchema] = Field(default_factory=list)

@@ -311,11 +311,12 @@ function toCanvasSnapshot(workflow: WorkflowDefinition, lastRunPath?: Map<string
     const blockType = normalizeBlockType(node.type)
     const block = getBlock(blockType)
     const lastStatus = lastRunPath?.get(node.id)
-    let stepStatus: 'succeeded' | 'failed' | 'running' | null = null
+    let stepStatus: 'succeeded' | 'failed' | 'skipped' | 'running' | null = null
     if (lastRunPath) {
       if (lastStatus === 'running') stepStatus = 'running'
       else if (lastStatus === 'success') stepStatus = 'succeeded'
       else if (lastStatus === 'error') stepStatus = 'failed'
+      else if (lastStatus === 'skipped') stepStatus = 'skipped'
     }
     return {
       id: node.id,

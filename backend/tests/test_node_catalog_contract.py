@@ -12,15 +12,14 @@ from app.core.agent.tools.edit_workflow.operations import _handle_edit
 from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.base import NodeExecutionContext
+from app.core.nodes.catalog import FALLIBLE_NODE_TYPES, get_node_definition, list_node_definitions
 from app.core.nodes.handlers._loop import IterationNodeHandler, LoopNodeHandler
 from app.core.nodes.handlers._parallel import MergeNodeHandler
-from app.core.nodes.catalog import FALLIBLE_NODE_TYPES, get_node_definition, list_node_definitions
 from app.core.nodes.utils import build_node_inputs
 from app.core.workflow.lint import lint_workflow
 from app.core.workflow.planner import GraphPlanner, WorkflowValidationError
-from app.schemas.workflow import WorkflowRunRequest
+from app.schemas.workflow import WorkflowNodeDefinitionSchema, WorkflowRunRequest
 from app.services.workflow_service import _node_retry_count, run_workflow
-
 
 
 def test_catalog_defines_flow_independently_of_data_and_runtime_inputs():
@@ -59,6 +58,39 @@ def test_agent_catalog_exposes_the_same_flow_and_runtime_contract():
     assert {field["id"] for field in schedule["subBlocks"]} >= {
         "enabled", "scheduleType", "intervalMinutes", "timeOfDay", "weekdays", "timezone", "inputs",
     }
+
+
+def test_catalog_registry_and_api_schema_expose_the_same_node_types():
+    registry = create_default_node_registry()
+    definitions = list_node_definitions()
+    catalog_types = {definition["type"] for definition in definitions}
+
+    assert catalog_types == registry.supported_types()
+
+    exposed = build_exposed_node_catalog(registry)
+    serialized = [
+        WorkflowNodeDefinitionSchema.model_validate(definition).model_dump(by_alias=True)
+        for definition in exposed
+    ]
+    assert {definition["type"] for definition in serialized} == catalog_types
+    assert all(definition["handlerAvailable"] is True for definition in serialized)
+    assert all(definition["nodeCategory"] in {"blocks", "tools"} for definition in serialized)
+
+
+def test_node_schema_api_preserves_mixed_options_defaults_and_helpers():
+    registry = create_default_node_registry()
+    exposed = {definition["type"]: definition for definition in build_exposed_node_catalog(registry)}
+    datetime_schema = WorkflowNodeDefinitionSchema.model_validate(exposed["datetime"])
+    datetime_fields = {field.id: field for field in datetime_schema.sub_blocks}
+    format_field = datetime_fields["format"]
+
+    assert isinstance(format_field.options[0], dict)
+    assert format_field.default_value == "%Y-%m-%d %H:%M:%S"
+    assert format_field.helper == "选择输出的日期时间格式。"
+
+    classifier_schema = WorkflowNodeDefinitionSchema.model_validate(exposed["classifier"])
+    classifier_fields = {field.id: field for field in classifier_schema.sub_blocks}
+    assert classifier_fields["categories"].helper
 
 
 def test_schedule_trigger_is_a_valid_workflow_entry():
@@ -448,8 +480,14 @@ async def test_failed_node_without_error_branch_marks_run_failed_and_skips_downs
         ],
         "settings": {},
     }
+    events: list[tuple[str, dict]] = []
+
+    async def capture_event(event_type: str, payload: dict) -> None:
+        events.append((event_type, payload))
+
     result = await run_workflow(
         snapshot["id"], "hello", workspace_id="workspace-1", workflow_snapshot=snapshot,
+        event_callback=capture_event,
     )
     steps = {step["nodeId"]: step for step in result["steps"]}
     assert steps["router"]["status"] == "failed"
@@ -458,6 +496,14 @@ async def test_failed_node_without_error_branch_marks_run_failed_and_skips_downs
     assert result["status"] == "failed"
     assert result["errorBranchTaken"] == []
     assert result["unhandledFailures"] == ["router"]
+    assert [(event_type, payload["nodeId"]) for event_type, payload in events] == [
+        ("node_started", "start"),
+        ("node_completed", "start"),
+        ("node_started", "router"),
+        ("node_failed", "router"),
+        ("node_skipped", "end"),
+    ]
+    assert [step["executionOrder"] for step in result["steps"]] == [0, 1, 2]
 
 
 @pytest.mark.asyncio

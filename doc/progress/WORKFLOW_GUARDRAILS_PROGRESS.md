@@ -47,16 +47,16 @@
 | P1 | Template | 已完成：沙箱化 Jinja 支持变量、循环、条件和内置过滤器；模板源码绕过通用预渲染，缺失变量/语法错误明确失败 |
 | P1 | Webhook | 已完成：移除未生效的 `path/method` 画布字段，明确真实入口为已发布流程应用生成的固定 POST 地址 |
 
-### 对齐 Dify 后建议新增
+### 对齐 Dify 后的节点需求归档
 
 1. `schedule_trigger`：已完成。画布入口节点复用现有 V1 单实例计划服务，保存画布时同步节点托管计划。
-2. `human_input`：待完成。在现有批准/拒绝之外支持暂停后填写文本、数字、选择项等字段，再把结果注入后续节点。
+2. `human_input`：移入 V2。在现有批准/拒绝之外支持暂停后填写文本、数字、选择项等字段，再把结果注入后续节点；与 durable wait、企业审批、超时和恢复统一建设。
 3. 暂不新增 Dify `Answer` 与持久会话 `Variable Assigner`：两者主要服务 Chatflow；当前 V1 工作流已有 End 和运行时 Variable。
 4. 暂不做插件 Integration Trigger、分布式触发和节点市场治理，保留到后续产品范围或 V2。
 
-### 建议开发顺序
+### V1 封板后的处理
 
-Loop、分类器、参数提取、JSON/List/变量聚合、Template/Webhook、`schedule_trigger` 已完成；下一项为 `human_input`。继续执行“文档 → 测试 → 开发 → 回归 → 文档”的闭环。
+Loop、分类器、参数提取、JSON/List/变量聚合、Template/Webhook、`schedule_trigger` 已完成。V1 不再继续扩节点，后续只按三套演示金路径修复阻塞缺陷；`human_input`、子工作流、结构化异常处理、durable wait 和事件触发器统一进入 V2。
 
 ### Loop 完成证据
 

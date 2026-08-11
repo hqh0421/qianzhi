@@ -46,6 +46,7 @@ def build_node_schema(definition: dict[str, Any], *, handler_available: bool) ->
         "name": str(definition.get("name") or ""),
         "description": str(definition.get("description") or ""),
         "category": str(definition.get("category") or ""),
+        "nodeCategory": str(definition.get("nodeCategory") or "blocks"),
         "priority": str(definition.get("priority") or "P9"),
         "inputs": [_clone_port(item) for item in definition.get("inputs") or []],
         "outputs": [_clone_port(item) for item in definition.get("outputs") or []],

@@ -804,20 +804,26 @@ async def confirm_workflow_preview(
             fallback_base_hash=body.fallback_base_hash,
         )
         await session.commit()
+        finalized_preview = await workflow_preview_service.finalize_workflow_preview(
+            body.preview_id,
+            committed=True,
+        )
         return WorkflowPreviewConfirmResponse(
             workflowId=workflow_id,
             conversationId=body.conversation_id,
             workflow=result["workflow"],
             workflowDiff=result.get("workflowDiff") or {},
             toolCalls=result.get("toolCalls") or [],
-            preview=result["preview"],
+            preview=finalized_preview or result["preview"],
         )
     except workflow_preview_service.WorkflowPreviewError as e:
         await session.rollback()
+        await workflow_preview_service.finalize_workflow_preview(body.preview_id, committed=False)
         logger.warning("Confirm workflow preview failed: %s", str(e)[:200])
         raise HTTPException(status_code=409, detail=str(e))
     except Exception:
         await session.rollback()
+        await workflow_preview_service.finalize_workflow_preview(body.preview_id, committed=False)
         logger.exception("Confirm workflow preview failed")
         raise
     finally:

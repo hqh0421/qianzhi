@@ -4,17 +4,17 @@ import asyncio
 import copy
 import hashlib
 import json
-import math
 import re
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
 from app.core.agent.tool_safety import approval_key
+from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
@@ -41,6 +41,21 @@ MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
 # when an SSE task is cancelled before the normal final persistence path. A
 # cross-process durable coordinator remains a V2 production concern.
 _ACTIVE_RUN_SNAPSHOTS: dict[str, dict] = {}
+WorkflowRunEventCallback = Callable[[str, dict], Awaitable[None]]
+
+
+async def _emit_run_event(
+    callback: WorkflowRunEventCallback | None,
+    event_type: str,
+    payload: dict,
+) -> None:
+    if callback is None:
+        return
+    try:
+        await callback(event_type, payload)
+    except Exception:
+        # Progress transport must never change workflow execution semantics.
+        logger.exception("Workflow progress callback failed: event=%s", event_type)
 
 
 def _store_active_run_snapshot(
@@ -1224,6 +1239,7 @@ async def run_workflow(
     invocation_source: str = "platform",
     pinned_step_outputs: dict[str, str] | None = None,
     run_id: str | None = None,
+    event_callback: WorkflowRunEventCallback | None = None,
 ) -> dict:
     if not idempotency_key:
         return await _run_workflow_uncached(
@@ -1241,6 +1257,7 @@ async def run_workflow(
             invocation_source,
             pinned_step_outputs,
             run_id,
+            event_callback,
         )
 
     cache_key = _run_idempotency_cache_key(
@@ -1273,6 +1290,7 @@ async def run_workflow(
             invocation_source,
             pinned_step_outputs,
             run_id,
+            event_callback,
         )
         result["idempotencyKey"] = idempotency_key
         result["idempotentReplay"] = False
@@ -1446,6 +1464,7 @@ async def _run_workflow_uncached(
     invocation_source: str = "platform",
     pinned_step_outputs: dict[str, str] | None = None,
     run_id: str | None = None,
+    event_callback: WorkflowRunEventCallback | None = None,
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
     await _acquire_workflow_run_slot(workflow_id)
@@ -1465,6 +1484,7 @@ async def _run_workflow_uncached(
             invocation_source,
             pinned_step_outputs,
             run_id,
+            event_callback,
         )
     finally:
         await _release_workflow_run_slot(workflow_id)
@@ -1485,6 +1505,7 @@ async def _run_workflow_with_slot(
     invocation_source: str = "platform",
     pinned_step_outputs: dict[str, str] | None = None,
     run_id: str | None = None,
+    event_callback: WorkflowRunEventCallback | None = None,
 ) -> dict:
     checkpoint = resume_checkpoint or {}
     workflow = (
@@ -1588,8 +1609,10 @@ async def _run_workflow_with_slot(
                     "outputs": {},
                     "error": "",
                     "durationMs": 0,
+                    "executionOrder": i,
                 }
             )
+            await _emit_run_event(event_callback, "node_skipped", copy.deepcopy(steps[-1]))
             _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
             continue
 
@@ -1660,6 +1683,17 @@ async def _run_workflow_with_slot(
         context.workflow_approval_granted = approval_matches
         step_started_at = time.time()
         step_started_at_iso = _current_node_time_iso()
+        await _emit_run_event(
+            event_callback,
+            "node_started",
+            {
+                "nodeId": node_id,
+                "title": node["title"],
+                "type": node["type"],
+                "executionOrder": i,
+                "startedAt": step_started_at_iso,
+            },
+        )
         _store_active_run_snapshot(
             run_id,
             steps=steps,
@@ -1808,7 +1842,13 @@ async def _run_workflow_with_slot(
                 "outputTokens": _coerce_int(step_outputs_structured.get("outputTokens")),
                 "startedAt": step_started_at_iso,
                 "durationMs": step_duration_ms,
+                "executionOrder": i,
             }
+        )
+        await _emit_run_event(
+            event_callback,
+            "node_failed" if result.get("status") == "failed" else "node_completed",
+            copy.deepcopy(steps[-1]),
         )
         _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
         if result.get("status") == "failed":

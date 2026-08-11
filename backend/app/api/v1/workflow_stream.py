@@ -10,10 +10,15 @@ import json
 import time
 from typing import AsyncGenerator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from app.api.v1.identity import WorkspaceContext, current_workspace_context, require_csrf_token, require_workspace_capability
+from app.api.v1.identity import (
+    WorkspaceContext,
+    current_workspace_context,
+    require_csrf_token,
+    require_workspace_capability,
+)
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.utils import build_node_inputs
 from app.db.session_factory import close_session_safely, session_factory
@@ -387,6 +392,26 @@ async def _stream_workflow_events(
 
         session = session_factory.create_session()
         try:
+            async def _publish_run_event(event_type: str, payload: dict) -> None:
+                event_names = {
+                    "node_started": "block:started",
+                    "node_completed": "block:completed",
+                    "node_failed": "block:error",
+                    "node_skipped": "block:skipped",
+                }
+                await event_queue.put(_sse_event(event_names[event_type], {
+                    "executionId": execution_id,
+                    "blockId": payload.get("nodeId"),
+                    "blockName": payload.get("title"),
+                    "blockType": payload.get("type"),
+                    "executionOrder": payload.get("executionOrder", 0),
+                    "status": payload.get("status"),
+                    "output": payload.get("output", ""),
+                    "error": payload.get("error", ""),
+                    "durationMs": payload.get("durationMs", 0),
+                    "step": payload,
+                }))
+
             result = await workflow_service.run_workflow(
                 request.workflow_id,
                 request.input,
@@ -398,6 +423,7 @@ async def _stream_workflow_events(
                 pinned_step_outputs=request.pinned_step_outputs if request.node_id else None,
                 actor_user_id=actor_user_id,
                 run_id=execution_id,
+                event_callback=_publish_run_event,
             )
             await session.commit()
             duration_ms = int((time.time() - start_time) * 1000)
