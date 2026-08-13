@@ -18,6 +18,7 @@ export interface SubBlockConfig {
     | 'variables'
     | 'variable'
     | 'model-select'
+    | 'agent-selector'
     | 'end-outputs'
     | 'knowledge-base-selector'
     | 'condition-builder'

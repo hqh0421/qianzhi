@@ -2,25 +2,23 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.utils import get_upstream_output, render_template
-from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
+from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeToolConfig
 from app.services.agent_profiles.super_agent_profile import (
     build_default_super_agent_system_prompt,
     build_default_super_agent_tool_configs,
 )
 
-if TYPE_CHECKING:
-    from app.core.agent.runtime import AgentRuntime
-
-
 class AgentNodeHandler:
     node_type = "agent"
 
     async def execute(self, context: NodeExecutionContext) -> NodeExecutionResult:
-        from app.core.agent.runtime import AgentRuntime
+        from app.core.agent.subagent import run_subagent
+        from app.services.agent_definition_resolver import AgentDefinitionResolver
+        from app.services.workspace_agent_tool_registry import load_workspace_agent_tool_registry
 
         config = context.node.get("config", {}) or {}
         upstream = get_upstream_output(context.node["id"], context.step_outputs, context.workflow.get("edges", []))
@@ -33,57 +31,71 @@ class AgentNodeHandler:
         # 读取 conversationId（3 种记忆模式都需要）
         conversation_id = config.get("conversationId") or config.get("conversation_id")
 
-        request = AgentRuntimeRunRequest(
-            messages=self._build_messages(config, context),
-            tools=self._build_tools(config),
-            workflowId=workflow_id or None,
-            workspaceId=context.workspace_id,
-            conversationId=conversation_id,
-            model=config.get("model") or None,
-            maxSteps=int(config.get("maxSteps") or config.get("max_steps") or 5),
-            responseFormat=config.get("responseFormat") or config.get("response_format"),
-            reasoningEffort=config.get("reasoningEffort") or config.get("reasoning_effort"),
-            verbosity=config.get("verbosity") or None,
-            thinkingLevel=config.get("thinkingLevel") or config.get("thinking_level"),
-            previousInteractionId=config.get("previousInteractionId") or config.get("previous_interaction_id"),
-            temperature=float(config.get("temperature")) if config.get("temperature") is not None else None,
-            memoryType=config.get("memoryType") or config.get("memory_type"),
-            slidingWindowSize=int(config.get("slidingWindowSize")) if config.get("slidingWindowSize") else None,
-            slidingWindowTokens=int(config.get("slidingWindowTokens")) if config.get("slidingWindowTokens") else None,
-            executionMode=config.get("executionMode") or config.get("execution_mode") or "function_calling",
+        resolved = await AgentDefinitionResolver(context.session).resolve(
+            workspace_id=context.workspace_id,
+            config=config,
         )
-        response = await AgentRuntime().run(
-            request,
-            model_config=context.model_config,
+        registry = await load_workspace_agent_tool_registry(
             session=context.session,
-            trusted_actor_id=context.actor_user_id,
+            workspace_id=context.workspace_id,
+            actor_user_id=context.actor_user_id,
+            resolved=resolved,
         )
-
-        tool_calls = [call.model_dump(by_alias=True) for call in response.tool_calls]
+        allowed_tools = set(resolved.definition.tools)
+        child_registry = registry.filtered(allowed_tools)
+        task = upstream or context.user_input
+        if isinstance(config.get("messages"), list):
+            user_messages = [
+                render_template(str(item.get("content") or ""), context.user_input, context.step_outputs, context.variables)
+                for item in config["messages"]
+                if isinstance(item, dict) and item.get("role") == "user" and item.get("content")
+            ]
+            if user_messages:
+                task = user_messages[-1]
+        result = await run_subagent(
+            resolved.definition,
+            task,
+            tool_registry=child_registry,
+            model_name=context.model_config.model if context.model_config else str(config.get("model") or "mock-agent"),
+            model_config=context.model_config,
+            workflow_id=workflow_id or None,
+            workspace_id=context.workspace_id,
+            session=context.session,
+            approval_mode="full_access" if context.workflow_approval_granted else "risk_only",
+            resume_snapshot=context.inputs.get("agentResumeSnapshot") if isinstance(context.inputs.get("agentResumeSnapshot"), dict) else None,
+            approved_tool_call_keys={str(context.inputs.get("approvedAgentToolKey"))}
+            if context.workflow_approval_granted and context.inputs.get("approvedAgentToolKey") else None,
+        )
+        status = "succeeded" if result.ok else "failed"
         outputs: dict[str, Any] = {
-            "output": response.content,
-            "model": response.model,
-            "tokens": response.tokens,
-            "toolCalls": tool_calls,
-            "structured": response.structured,
-            "errors": response.errors,
+            "output": result.content,
+            "model": context.model_config.model if context.model_config else str(config.get("model") or "mock-agent"),
+            "tokens": result.tokens,
+            "toolCalls": result.tool_calls,
+            "errors": result.errors,
+            "agentSource": resolved.source,
+            "agentId": resolved.agent_id,
+            "agentRevision": resolved.revision,
+            "approvalRequired": result.approval_required,
+            "approvalRequests": result.approval_requests,
+            "resumeSnapshot": result.resume_snapshot,
         }
         return NodeExecutionResult(
-            status=response.status,
-            output=response.content,
+            status=status,
+            output=result.content,
             inputs={
-                "messages": [message.model_dump() for message in request.messages],
-                "tools": [tool.model_dump(by_alias=True) for tool in request.tools],
-                "workflowId": request.workflow_id,
-                "reasoningEffort": request.reasoning_effort,
-                "verbosity": request.verbosity,
-                "thinkingLevel": request.thinking_level,
-                "previousInteractionId": request.previous_interaction_id,
+                "task": task,
+                "tools": sorted(allowed_tools),
+                "workflowId": workflow_id or None,
+                "agentMode": config.get("agentMode") or "inline_agent",
+                "agentId": resolved.agent_id,
+                "agentRevision": resolved.revision,
+                "conversationId": conversation_id,
                 "upstream": upstream,
                 **context.inputs,
             },
             outputs=outputs,
-            error="; ".join(response.errors) if response.errors else None,
+            error="; ".join(result.errors) if result.errors else None,
         )
 
     def _build_messages(

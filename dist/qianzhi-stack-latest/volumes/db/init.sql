@@ -492,6 +492,67 @@ BEGIN
             ON integration_action_executions(workspace_id, status);
     END IF;
 END $$;
+
+-- 工作区用户智能体（Agent Draft Spec V1）
+-- ------------------------------------------
+CREATE TABLE IF NOT EXISTS workspace_agents (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    description VARCHAR(1000) NOT NULL DEFAULT '',
+    category VARCHAR(64) NOT NULL DEFAULT '通用',
+    status VARCHAR(32) NOT NULL DEFAULT 'draft',
+    schema_version VARCHAR(16) NOT NULL DEFAULT '1',
+    revision INTEGER NOT NULL DEFAULT 1,
+    draft_spec JSONB NOT NULL DEFAULT '{}'::jsonb,
+    published_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by VARCHAR(64),
+    published_by VARCHAR(64),
+    disabled_reason TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_agents_workspace_name UNIQUE (workspace_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS ix_workspace_agents_workspace_id ON workspace_agents (workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_agents_name ON workspace_agents (name);
+CREATE INDEX IF NOT EXISTS ix_workspace_agents_status ON workspace_agents (status);
+
+COMMENT ON TABLE workspace_agents IS '工作区用户智能体的 V1 草稿、状态和不可变发布快照';
+
+CREATE TABLE IF NOT EXISTS workspace_agent_revisions (
+    id VARCHAR(64) PRIMARY KEY,
+    agent_id VARCHAR(64) NOT NULL REFERENCES workspace_agents(id) ON DELETE CASCADE,
+    workspace_id VARCHAR(64) NOT NULL,
+    revision INTEGER NOT NULL,
+    schema_version VARCHAR(16) NOT NULL DEFAULT '1',
+    snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    published_by VARCHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_agent_revision UNIQUE (agent_id, revision)
+);
+
+CREATE INDEX IF NOT EXISTS ix_workspace_agent_revisions_agent_id ON workspace_agent_revisions (agent_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_agent_revisions_workspace_id ON workspace_agent_revisions (workspace_id);
+COMMENT ON TABLE workspace_agent_revisions IS '工作流和超级智能体可绑定的不可变用户智能体发布版本';
+
+CREATE TABLE IF NOT EXISTS workspace_agent_bindings (
+    id VARCHAR(64) PRIMARY KEY,
+    workspace_id VARCHAR(64) NOT NULL,
+    agent_id VARCHAR(64) NOT NULL REFERENCES workspace_agents(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT true,
+    created_by VARCHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_workspace_agent_binding UNIQUE (workspace_id, agent_id)
+);
+CREATE INDEX IF NOT EXISTS ix_workspace_agent_bindings_workspace_id ON workspace_agent_bindings (workspace_id);
+CREATE INDEX IF NOT EXISTS ix_workspace_agent_bindings_agent_id ON workspace_agent_bindings (agent_id);
+COMMENT ON TABLE workspace_agent_bindings IS '用户智能体加入超级智能体可调用集合的版本绑定';
+
+-- ------------------------------------------
 -- 完成
 -- ------------------------------------------
 DO $$

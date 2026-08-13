@@ -1656,7 +1656,10 @@ async def _run_workflow_with_slot(
         )
         approval = await _workflow_action_approval(context, handler)
         approval_matches = bool(
-            approval and approval_granted and approval["approvalKey"] == checkpoint.get("approvalKey")
+            approval_granted and (
+                (approval and approval["approvalKey"] == checkpoint.get("approvalKey"))
+                or (node.get("type") == "agent" and checkpoint.get("agentNodeId") == node_id)
+            )
         )
         if approval and not approval_matches:
             paused_result = await _pause_workflow_for_approval(
@@ -1695,6 +1698,9 @@ async def _run_workflow_with_slot(
                 "startedAt": step_started_at_iso,
             },
         )
+        if checkpoint.get("agentNodeId") == node_id and checkpoint.get("agentResumeSnapshot"):
+            node_inputs["agentResumeSnapshot"] = checkpoint["agentResumeSnapshot"]
+            node_inputs["approvedAgentToolKey"] = checkpoint.get("approvalKey")
         _store_active_run_snapshot(
             run_id,
             steps=steps,
@@ -1780,6 +1786,40 @@ async def _run_workflow_with_slot(
                 )
                 if retry_delay_ms > 0:
                     await asyncio.sleep(retry_delay_ms / 1000)
+        agent_approval_requests = node_result.outputs.get("approvalRequests") if isinstance(node_result.outputs, dict) else None
+        if agent_approval_requests:
+            request = agent_approval_requests[0]
+            approval = {
+                "nodeId": node_id,
+                "tool": str(request.get("tool") or "agent_tool"),
+                "title": f"{node.get('title') or 'Agent'} 请求执行工具",
+                "description": f"智能体准备调用 {request.get('tool') or '工具'}，批准后从当前步骤继续。",
+                "arguments": dict(request.get("arguments") or {}),
+                "approvalKey": str(request.get("approvalKey") or ""),
+            }
+            paused_result = await _pause_workflow_for_approval(
+                session=session,
+                workflow=workflow,
+                workflow_id=workflow_id,
+                workspace_id=workspace_id,
+                workflow_hash=source_workflow_hash,
+                input_text=input_text,
+                target_node_id=target_node_id,
+                actor_user_id=actor_user_id,
+                steps=steps,
+                step_outputs=step_outputs,
+                variables=variables,
+                active_edge_ids=active_edge_ids,
+                error_branch_taken=error_branch_taken,
+                total_tokens=total_tokens,
+                started_at=started_at,
+                next_index=i,
+                run_id=run_id,
+                approval=approval,
+                agent_resume_snapshot=node_result.outputs.get("resumeSnapshot"),
+            )
+            _pop_active_run_snapshot(run_id)
+            return paused_result
         if retry_count > 0:
             if not node_result.inputs:
                 node_result.inputs = {}
@@ -2002,6 +2042,7 @@ async def _pause_workflow_for_approval(
     next_index: int,
     run_id: str,
     approval: dict,
+    agent_resume_snapshot: dict | None = None,
 ) -> dict:
     if session is None:
         raise ValueError("工作流写动作审批需要数据库会话。")
@@ -2034,6 +2075,9 @@ async def _pause_workflow_for_approval(
             "expiresAt": expires_at.isoformat(),
         },
     }
+    if agent_resume_snapshot:
+        checkpoint["agentNodeId"] = approval["nodeId"]
+        checkpoint["agentResumeSnapshot"] = agent_resume_snapshot
     result = {
         "id": run_id,
         "workflowId": workflow_id,

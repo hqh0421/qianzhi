@@ -19,10 +19,15 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  Plus,
+  Send,
+  Ban,
+  RotateCcw,
+  Pencil,
   Workflow,
 } from 'lucide-react'
-import type { BuiltinSubAgent } from '@/lib/agent-registry'
-import { listBuiltinSubAgents } from '@/lib/agent-registry'
+import type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRunResult } from '@/lib/agent-registry'
+import { disableWorkspaceAgent, generateWorkspaceAgentDraft, listBuiltinSubAgents, listWorkspaceAgentBindings, listWorkspaceAgents, publishWorkspaceAgent, restoreWorkspaceAgentDraft, runWorkspaceAgent, saveWorkspaceAgentDraft, trialRunWorkspaceAgent, updateWorkspaceAgentBinding } from '@/lib/agent-registry'
 import './page.css'
 
 type ScenarioCategory = {
@@ -89,6 +94,26 @@ export default function AgentsPage() {
   const [builtinAgents, setBuiltinAgents] = useState<BuiltinSubAgent[]>([])
   const [builtinLoading, setBuiltinLoading] = useState(true)
   const [builtinError, setBuiltinError] = useState('')
+  const [workspaceAgents, setWorkspaceAgents] = useState<WorkspaceAgent[]>([])
+  const [bindings, setBindings] = useState<WorkspaceAgentBinding[]>([])
+  const [workspaceError, setWorkspaceError] = useState('')
+  const [showCreate, setShowCreate] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [generationRequirement, setGenerationRequirement] = useState('')
+  const [generationHistory, setGenerationHistory] = useState<string[]>([])
+  const [generatedChanges, setGeneratedChanges] = useState<string[]>([])
+  const emptyDraft = { id: undefined as string | undefined, name: '', description: '', category: '通用', instructions: '', toolNames: '', workflowRefs: '', maxSteps: 8 }
+  const [draft, setDraft] = useState(emptyDraft)
+  const [runningAgent, setRunningAgent] = useState<WorkspaceAgent | null>(null)
+  const [runPrompt, setRunPrompt] = useState('')
+  const [runResult, setRunResult] = useState<WorkspaceAgentRunResult | null>(null)
+  const [runMessages, setRunMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([])
+  const [runLoading, setRunLoading] = useState(false)
+
+  const refreshWorkspaceAgents = () => listWorkspaceAgents()
+    .then(setWorkspaceAgents)
+    .catch((error) => setWorkspaceError(error instanceof Error ? error.message : '用户智能体加载失败'))
 
   useEffect(() => {
     let cancelled = false
@@ -96,6 +121,8 @@ export default function AgentsPage() {
       .then((items) => {
         if (!cancelled) setBuiltinAgents(items)
       })
+    void refreshWorkspaceAgents()
+    void listWorkspaceAgentBindings().then(setBindings).catch(() => undefined)
       .catch((error) => {
         if (!cancelled) {
           setBuiltinError(error instanceof Error ? error.message : '系统智能体加载失败')
@@ -108,6 +135,130 @@ export default function AgentsPage() {
       cancelled = true
     }
   }, [])
+
+  async function createAgentDraft() {
+    setSaving(true)
+    setWorkspaceError('')
+    try {
+      const created = await saveWorkspaceAgentDraft({
+        ...draft,
+        toolNames: draft.toolNames.split(',').map((item) => item.trim()).filter(Boolean),
+        workflowRefs: draft.workflowRefs.split(',').map((item) => item.trim()).filter(Boolean),
+      })
+      setWorkspaceAgents((items) => [created, ...items.filter((item) => item.id !== created.id)])
+      setDraft(emptyDraft)
+      setShowCreate(false)
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : '创建智能体失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function generateAgentDraft() {
+    setGenerating(true)
+    setWorkspaceError('')
+    try {
+      const currentDraft = {
+        name: draft.name,
+        description: draft.description,
+        category: draft.category,
+        instructions: draft.instructions,
+        toolNames: draft.toolNames.split(',').map((item) => item.trim()).filter(Boolean),
+        workflowRefs: draft.workflowRefs.split(',').map((item) => item.trim()).filter(Boolean),
+        maxSteps: draft.maxSteps,
+      }
+      const generated = await generateWorkspaceAgentDraft(generationRequirement, {
+        currentDraft: generationHistory.length ? currentDraft : undefined,
+        requirementHistory: generationHistory,
+      })
+      const labels: Record<string, string> = { name: '名称', description: '描述', category: '分类', instructions: '指令', toolNames: '工具', workflowRefs: 'Workflow Tool', maxSteps: '最大步数' }
+      const changes = Object.keys(labels).filter((key) => JSON.stringify(currentDraft[key as keyof typeof currentDraft]) !== JSON.stringify(generated[key as keyof typeof generated]))
+      setGeneratedChanges(changes.map((key) => labels[key]))
+      setGenerationHistory((items) => [...items, generationRequirement.trim()].slice(-10))
+      setGenerationRequirement('')
+      setDraft({
+        id: undefined,
+        name: generated.name,
+        description: generated.description,
+        category: generated.category,
+        instructions: generated.instructions,
+        toolNames: generated.toolNames.join(', '),
+        workflowRefs: generated.workflowRefs.join(', '),
+        maxSteps: generated.maxSteps,
+      })
+      setShowCreate(true)
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : '生成智能体草稿失败')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  function editAgent(agent: WorkspaceAgent) {
+    setDraft({
+      id: agent.id,
+      name: agent.name,
+      description: agent.description,
+      category: agent.category,
+      instructions: agent.draftSpec.instructions || '',
+      toolNames: (agent.draftSpec.toolNames || []).join(', '),
+      workflowRefs: (agent.draftSpec.workflowRefs || []).join(', '),
+      maxSteps: agent.draftSpec.maxSteps || 8,
+    })
+    setShowCreate(true)
+  }
+
+  async function transitionAgent(agent: WorkspaceAgent, action: 'publish' | 'disable' | 'restore') {
+    try {
+      const updated = action === 'publish'
+        ? await publishWorkspaceAgent(agent.id)
+        : action === 'disable'
+          ? await disableWorkspaceAgent(agent.id)
+          : await restoreWorkspaceAgentDraft(agent.id)
+      setWorkspaceAgents((items) => items.map((item) => item.id === updated.id ? updated : item))
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : '更新智能体状态失败')
+    }
+  }
+
+  async function toggleBinding(agent: WorkspaceAgent) {
+    const current = bindings.find((item) => item.agentId === agent.id)
+    try {
+      const updated = await updateWorkspaceAgentBinding(agent.id, !current?.enabled)
+      setBindings((items) => [updated, ...items.filter((item) => item.agentId !== updated.agentId)])
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : '更新超级智能体绑定失败')
+    }
+  }
+
+  async function submitAgentRun(approvalKey?: string) {
+    if (!runningAgent || (!runPrompt.trim() && !approvalKey)) return
+    const prompt = runPrompt.trim() || runMessages.filter((item) => item.role === 'user').at(-1)?.content || '继续执行'
+    if (!approvalKey) {
+      setRunMessages((items) => [...items, { role: 'user', content: prompt }])
+      setRunPrompt('')
+    }
+    setRunLoading(true)
+    setWorkspaceError('')
+    try {
+      const execute = runningAgent.status === 'published' ? runWorkspaceAgent : trialRunWorkspaceAgent
+      const result = await execute(runningAgent.id, {
+        prompt,
+        conversationId: runResult?.conversationId,
+        approvedToolCallKeys: approvalKey ? [approvalKey] : [],
+        resumeSnapshot: approvalKey ? runResult?.resumeSnapshot : undefined,
+      })
+      setRunResult(result)
+      if (result.status !== 'approval_required') {
+        setRunMessages((items) => [...items, { role: 'assistant', content: result.content || result.errors.join('\n') }])
+      }
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : '智能体运行失败')
+    } finally {
+      setRunLoading(false)
+    }
+  }
 
   const keyword = search.trim().toLowerCase()
   const filteredBuiltinAgents = useMemo(() => {
@@ -195,6 +346,92 @@ export default function AgentsPage() {
           ) : (
             <div className="agentsState">没有匹配的系统内置子智能体。</div>
           )}
+        </section>
+
+        <section className="builtinAgentsSection" aria-labelledby="workspace-agents-title">
+          <div className="agentsSectionHeading">
+            <div>
+              <span className="agentsSectionEyebrow"><Bot size={13} /> 工作区资产</span>
+              <h2 id="workspace-agents-title">用户智能体</h2>
+              <p>创建版本化草稿，经确认发布后再进入可运行和委派链路。</p>
+            </div>
+            <button className="agentPrimaryButton" onClick={() => setShowCreate((value) => !value)} type="button"><Plus size={14} /> 新建智能体</button>
+          </div>
+
+          {showCreate ? (
+            <div className="agentDraftForm">
+              <div className="wide agentGenerateBar">
+                <textarea placeholder={generationHistory.length ? '继续补充要求，例如：保留原配置，但增加结构化输出……' : '描述你希望智能体完成的任务，超级智能体会生成受约束草稿，确认后才保存和发布。'} value={generationRequirement} onChange={(event) => setGenerationRequirement(event.target.value)} />
+                <button disabled={generating || !generationRequirement.trim()} onClick={() => void generateAgentDraft()} type="button">{generating ? '生成中…' : generationHistory.length ? '按补充要求迭代' : '超级智能体生成草稿'}</button>
+              </div>
+              {generationHistory.length ? <div className="wide agentGenerationTrace">
+                <span>已进行 {generationHistory.length} 轮生成</span>
+                {generatedChanges.length ? <span>本轮变更：{generatedChanges.join('、')}</span> : <span>本轮内容无变化</span>}
+                <button onClick={() => { setGenerationHistory([]); setGeneratedChanges([]) }} type="button">结束迭代</button>
+              </div> : null}
+              <input placeholder="智能体名称" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+              <input placeholder="分类，例如：市场营销" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} />
+              <input className="wide" placeholder="一句话说明它能完成什么" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+              <textarea className="wide" placeholder="智能体指令：目标、边界、执行要求和输出格式" value={draft.instructions} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} />
+              <input className="wide" placeholder="工具名称，多个用逗号分隔，例如 web_search, file_read" value={draft.toolNames} onChange={(event) => setDraft({ ...draft, toolNames: event.target.value })} />
+              <input className="wide" placeholder="Workflow Tool 引用，多个用逗号分隔" value={draft.workflowRefs} onChange={(event) => setDraft({ ...draft, workflowRefs: event.target.value })} />
+              <label className="agentDraftNumber">最大执行步数<input min={1} max={20} type="number" value={draft.maxSteps} onChange={(event) => setDraft({ ...draft, maxSteps: Number(event.target.value) })} /></label>
+              <div className="wide agentDraftActions">
+                <button onClick={() => { setShowCreate(false); setDraft(emptyDraft) }} type="button">取消</button>
+                <button disabled={saving || !draft.name.trim() || !draft.description.trim() || !draft.instructions.trim()} onClick={() => void createAgentDraft()} type="button">{saving ? '保存中…' : draft.id ? '更新草稿' : '保存草稿'}</button>
+              </div>
+            </div>
+          ) : null}
+
+          {workspaceError ? <div className="agentsState error">{workspaceError}</div> : null}
+          {workspaceAgents.length ? (
+            <div className="builtinAgentsGrid">
+              {workspaceAgents.map((agent) => (
+                <article className="builtinAgentCard" key={agent.id}>
+                  <div className="builtinAgentCardTop">
+                    <span className="builtinAgentIcon"><Bot size={18} /></span>
+                    <span className={`workspaceAgentStatus ${agent.status}`}>{agent.status === 'published' ? '已发布' : agent.status === 'disabled' ? '已停用' : '草稿'}</span>
+                  </div>
+                  <h3>{agent.name}</h3>
+                  <p>{agent.description}</p>
+                  <div className="builtinAgentMeta"><span>{agent.category}</span><span>V{agent.schemaVersion}</span><span>修订 {agent.revision}</span></div>
+                  <div className="workspaceAgentActions">
+                    {agent.status !== 'disabled' ? <button onClick={() => editAgent(agent)} type="button"><Pencil size={13} /> 编辑</button> : null}
+                    {agent.status === 'draft' ? <>
+                      <button onClick={() => { setRunningAgent(agent); setRunResult(null); setRunMessages([]); setRunPrompt('') }} type="button"><Bot size={13} /> 试运行</button>
+                      <button onClick={() => void transitionAgent(agent, 'publish')} type="button"><Send size={13} /> 发布</button>
+                    </> : null}
+                    {agent.status === 'published' ? <>
+                      <button onClick={() => { setRunningAgent(agent); setRunResult(null); setRunMessages([]); setRunPrompt('') }} type="button"><Send size={13} /> 对话测试</button>
+                      <button onClick={() => void toggleBinding(agent)} type="button">{bindings.find((item) => item.agentId === agent.id)?.enabled ? '移出超级智能体' : '加入超级智能体'}</button>
+                      <button onClick={() => void transitionAgent(agent, 'disable')} type="button"><Ban size={13} /> 停用</button>
+                    </> : null}
+                    {agent.status === 'disabled' ? <button onClick={() => void transitionAgent(agent, 'restore')} type="button"><RotateCcw size={13} /> 恢复草稿</button> : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : !workspaceError ? <div className="agentsState">当前工作区还没有用户智能体。</div> : null}
+
+          {runningAgent ? (
+            <div className="workspaceAgentRunner">
+              <div className="workspaceAgentRunnerHeader">
+                <div><strong>{runningAgent.name}</strong><span>{runningAgent.status === 'published' ? `固定运行发布修订 ${runningAgent.revision}` : `草稿试运行 · 修订 ${runningAgent.revision} · 不会发布`}</span></div>
+                <button onClick={() => setRunningAgent(null)} type="button">关闭</button>
+              </div>
+              <div className="workspaceAgentTranscript">
+                {runMessages.length ? runMessages.map((message, index) => <div className={message.role} key={`${message.role}-${index}`}><b>{message.role === 'user' ? '你' : runningAgent.name}</b><p>{message.content}</p></div>) : <p className="empty">发送消息，直接验证这个已发布智能体的提示词和工具配置。</p>}
+              </div>
+              {runResult?.status === 'approval_required' ? <div className="workspaceAgentApproval">
+                <span>智能体请求执行需审批的工具。</span>
+                {runResult.approvalRequests.map((request, index) => <button disabled={runLoading || !request.toolCallKey} key={request.toolCallKey || index} onClick={() => void submitAgentRun(request.toolCallKey)} type="button">批准并继续</button>)}
+              </div> : null}
+              <div className="workspaceAgentComposer">
+                <textarea disabled={runLoading || runResult?.status === 'approval_required'} value={runPrompt} onChange={(event) => setRunPrompt(event.target.value)} placeholder="输入测试消息……" />
+                <button disabled={runLoading || !runPrompt.trim() || runResult?.status === 'approval_required'} onClick={() => void submitAgentRun()} type="button">{runLoading ? '运行中…' : '发送'}</button>
+              </div>
+            </div>
+          ) : null}
         </section>
 
         <section className="scenarioSection" aria-labelledby="scenario-title">

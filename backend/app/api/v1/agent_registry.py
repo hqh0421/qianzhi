@@ -23,12 +23,23 @@ from app.schemas.agent_registry import (
     WorkspaceSkillSchema,
     WorkspaceSkillTrustRequest,
     WorkspaceSkillUpsertRequest,
+    WorkspaceAgentDraftRequest,
+    WorkspaceAgentDisableRequest,
+    WorkspaceAgentSchema,
+    WorkspaceAgentBindingRequest,
+    WorkspaceAgentBindingSchema,
+    WorkspaceAgentGenerateRequest,
+    WorkspaceAgentRunRequest,
+    WorkspaceAgentRunResponse,
 )
 from app.services import identity_service
 from app.services.builtin_agent_catalog_service import list_builtin_subagents
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_runner_service import get_skill_execution_config
 from app.services.workspace_skill_service import WorkspaceSkillService
+from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService
+from app.services.workspace_agent_run_service import WorkspaceAgentRunService
+from app.services.model_config_service import ModelConfigService
 
 logger = get_logger("api.agent_registry")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -49,6 +60,210 @@ async def list_system_builtin_subagents():
         BuiltinSubAgentSchema.model_validate(item)
         for item in list_builtin_subagents()
     ]
+
+
+@router.get("/workspace-agents", response_model=list[WorkspaceAgentSchema])
+async def list_workspace_agents(context: WorkspaceContext = Depends(current_workspace_context)):
+    session = session_factory.create_session()
+    try:
+        return await WorkspaceAgentCatalogService(session).list_agents(context.workspace_id)
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/generate")
+async def generate_workspace_agent_draft(
+    body: WorkspaceAgentGenerateRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        return await WorkspaceAgentCatalogService(session).generate_draft(
+            context.workspace_id,
+            body.requirement,
+            current_draft=body.current_draft,
+            requirement_history=body.requirement_history,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents", response_model=WorkspaceAgentSchema)
+async def save_workspace_agent_draft(
+    body: WorkspaceAgentDraftRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        row = await WorkspaceAgentCatalogService(session).save_draft(
+            context.workspace_id,
+            body.model_dump(by_alias=True, exclude_none=True),
+            context.user.id if context.user else None,
+        )
+        await session.commit()
+        return row
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/{agent_id}/publish", response_model=WorkspaceAgentSchema)
+async def publish_workspace_agent(
+    agent_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        row = await WorkspaceAgentCatalogService(session).publish(
+            context.workspace_id, agent_id, context.user.id if context.user else None
+        )
+        await session.commit()
+        return row
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/{agent_id}/disable", response_model=WorkspaceAgentSchema)
+async def disable_workspace_agent(
+    agent_id: str,
+    body: WorkspaceAgentDisableRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        row = await WorkspaceAgentCatalogService(session).disable(context.workspace_id, agent_id, body.reason)
+        await session.commit()
+        return row
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/{agent_id}/restore", response_model=WorkspaceAgentSchema)
+async def restore_workspace_agent_draft(
+    agent_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        row = await WorkspaceAgentCatalogService(session).restore_draft(context.workspace_id, agent_id)
+        await session.commit()
+        return row
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.get("/workspace-agent-bindings", response_model=list[WorkspaceAgentBindingSchema])
+async def list_workspace_agent_bindings(context: WorkspaceContext = Depends(current_workspace_context)):
+    session = session_factory.create_session()
+    try:
+        return await WorkspaceAgentCatalogService(session).list_bindings(context.workspace_id)
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/{agent_id}/binding", response_model=WorkspaceAgentBindingSchema)
+async def update_workspace_agent_binding(
+    agent_id: str,
+    body: WorkspaceAgentBindingRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        row = await WorkspaceAgentCatalogService(session).set_binding(
+            context.workspace_id, agent_id, enabled=body.enabled,
+            actor_id=context.user.id if context.user else None,
+        )
+        await session.commit()
+        return row
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/{agent_id}/run", response_model=WorkspaceAgentRunResponse)
+async def run_workspace_agent(
+    agent_id: str,
+    body: WorkspaceAgentRunRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        model_config = await ModelConfigService(session).get_config(context.workspace_id)
+        result = await WorkspaceAgentRunService(session).run(
+            workspace_id=context.workspace_id,
+            agent_id=agent_id,
+            prompt=body.prompt,
+            model_config=model_config,
+            actor_user_id=context.user.id if context.user else None,
+            conversation_id=body.conversation_id,
+            approved_tool_call_keys=body.approved_tool_call_keys,
+            resume_snapshot=body.resume_snapshot,
+        )
+        await session.commit()
+        return result
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/workspace-agents/{agent_id}/trial-run", response_model=WorkspaceAgentRunResponse)
+async def trial_run_workspace_agent(
+    agent_id: str,
+    body: WorkspaceAgentRunRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.edit")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        model_config = await ModelConfigService(session).get_config(context.workspace_id)
+        result = await WorkspaceAgentRunService(session).run(
+            workspace_id=context.workspace_id,
+            agent_id=agent_id,
+            prompt=body.prompt,
+            model_config=model_config,
+            actor_user_id=context.user.id if context.user else None,
+            conversation_id=body.conversation_id,
+            approved_tool_call_keys=body.approved_tool_call_keys,
+            resume_snapshot=body.resume_snapshot,
+            trial=True,
+        )
+        await session.commit()
+        return result
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        raise
+    finally:
+        await session.close()
 
 
 @router.get("/skills", response_model=list[WorkspaceSkillSchema])

@@ -37,6 +37,7 @@ from app.models.workflow_tool_api_key import WorkflowToolApiKey
 from app.models.workspace_file import WorkspaceFile
 from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.models.workspace_skill import WorkspaceSkill
+from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRevision
 
 __all__ = [
     "AgentRuntimeState",
@@ -76,6 +77,9 @@ __all__ = [
     "WorkspaceMcpServer",
     "WorkspaceMcpTool",
     "WorkspaceSkill",
+    "WorkspaceAgent",
+    "WorkspaceAgentRevision",
+    "WorkspaceAgentBinding",
     "Workflow",
     "WorkflowCheckpoint",
     "WorkflowEdge",

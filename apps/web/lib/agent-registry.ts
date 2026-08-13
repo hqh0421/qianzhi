@@ -19,6 +19,60 @@ export interface BuiltinSubAgent {
   canDelegate: true
 }
 
+export interface WorkspaceAgent {
+  id: string
+  workspaceId: string
+  name: string
+  description: string
+  category: string
+  status: 'draft' | 'published' | 'disabled'
+  schemaVersion: string
+  revision: number
+  draftSpec: {
+    instructions?: string
+    toolNames?: string[]
+    workflowRefs?: string[]
+    maxSteps?: number
+  }
+  publishedSnapshot: Record<string, unknown>
+  disabledReason: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WorkspaceAgentDraftInput {
+  id?: string
+  name: string
+  description: string
+  category?: string
+  instructions: string
+  toolNames?: string[]
+  workflowRefs?: string[]
+  maxSteps?: number
+}
+
+export interface WorkspaceAgentBinding {
+  id: string
+  workspaceId: string
+  agentId: string
+  revision: number
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WorkspaceAgentRunResult {
+  agentId: string
+  revision: number
+  conversationId: string
+  content: string
+  status: 'succeeded' | 'failed' | 'approval_required'
+  toolCalls: Record<string, unknown>[]
+  errors: string[]
+  approvalRequests: Array<{ toolCallKey?: string; [key: string]: unknown }>
+  resumeSnapshot?: Record<string, unknown> | null
+}
+
 export interface WorkspaceSkill {
   id: string
   workspaceId: string
@@ -121,6 +175,73 @@ export interface DeleteResponse {
 
 export function listBuiltinSubAgents() {
   return apiGet<BuiltinSubAgent[]>('/agents/registry/builtin-subagents')
+}
+
+export function listWorkspaceAgents() {
+  return apiGet<WorkspaceAgent[]>('/agents/registry/workspace-agents')
+}
+
+export function saveWorkspaceAgentDraft(payload: WorkspaceAgentDraftInput) {
+  return apiPost<WorkspaceAgent>('/agents/registry/workspace-agents', payload)
+}
+
+export function generateWorkspaceAgentDraft(requirement: string, options?: {
+  currentDraft?: Record<string, unknown>
+  requirementHistory?: string[]
+}) {
+  return apiPost<{
+    schemaVersion: '1'
+    name: string
+    description: string
+    category: string
+    instructions: string
+    toolNames: string[]
+    workflowRefs: string[]
+    maxSteps: number
+    runtimeMode: 'react'
+  }>('/agents/registry/workspace-agents/generate', {
+    requirement,
+    currentDraft: options?.currentDraft,
+    requirementHistory: options?.requirementHistory || [],
+  })
+}
+
+export function publishWorkspaceAgent(agentId: string) {
+  return apiPost<WorkspaceAgent>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/publish`, {})
+}
+
+export function disableWorkspaceAgent(agentId: string, reason = '') {
+  return apiPost<WorkspaceAgent>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/disable`, { reason })
+}
+
+export function restoreWorkspaceAgentDraft(agentId: string) {
+  return apiPost<WorkspaceAgent>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/restore`, {})
+}
+
+export function listWorkspaceAgentBindings() {
+  return apiGet<WorkspaceAgentBinding[]>('/agents/registry/workspace-agent-bindings')
+}
+
+export function updateWorkspaceAgentBinding(agentId: string, enabled: boolean) {
+  return apiPost<WorkspaceAgentBinding>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/binding`, { enabled })
+}
+
+export function runWorkspaceAgent(agentId: string, payload: {
+  prompt: string
+  conversationId?: string
+  approvedToolCallKeys?: string[]
+  resumeSnapshot?: Record<string, unknown> | null
+}) {
+  return apiPost<WorkspaceAgentRunResult>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/run`, payload)
+}
+
+export function trialRunWorkspaceAgent(agentId: string, payload: {
+  prompt: string
+  conversationId?: string
+  approvedToolCallKeys?: string[]
+  resumeSnapshot?: Record<string, unknown> | null
+}) {
+  return apiPost<WorkspaceAgentRunResult>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/trial-run`, payload)
 }
 
 export function listWorkspaceSkills(workspaceId: string) {

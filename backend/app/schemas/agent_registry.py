@@ -140,6 +140,80 @@ class BuiltinSubAgentSchema(BaseSchema):
     can_delegate: bool = Field(default=True, alias="canDelegate")
 
 
+class WorkspaceAgentDraftRequest(BaseSchema):
+    id: str | None = None
+    name: str
+    description: str
+    category: str = "通用"
+    instructions: str
+    tool_names: list[str] = Field(default_factory=list, alias="toolNames")
+    workflow_refs: list[str] = Field(default_factory=list, alias="workflowRefs")
+    max_steps: int = Field(default=8, ge=1, le=20, alias="maxSteps")
+
+
+class WorkspaceAgentDisableRequest(BaseSchema):
+    reason: str = ""
+
+
+class WorkspaceAgentBindingRequest(BaseSchema):
+    enabled: bool
+
+
+class WorkspaceAgentGenerateRequest(BaseSchema):
+    requirement: str = Field(min_length=1, max_length=5000)
+    current_draft: dict[str, Any] | None = Field(default=None, alias="currentDraft")
+    requirement_history: list[str] = Field(default_factory=list, max_length=10, alias="requirementHistory")
+
+
+class WorkspaceAgentRunRequest(BaseSchema):
+    prompt: str = Field(min_length=1, max_length=5000)
+    conversation_id: str | None = Field(default=None, alias="conversationId")
+    approved_tool_call_keys: set[str] = Field(default_factory=set, alias="approvedToolCallKeys")
+    resume_snapshot: dict[str, Any] | None = Field(default=None, alias="resumeSnapshot")
+
+
+class WorkspaceAgentRunResponse(BaseSchema):
+    agent_id: str = Field(alias="agentId")
+    revision: int
+    conversation_id: str = Field(alias="conversationId")
+    content: str
+    status: Literal["succeeded", "failed", "approval_required"]
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list, alias="toolCalls")
+    errors: list[str] = Field(default_factory=list)
+    approval_requests: list[dict[str, Any]] = Field(default_factory=list, alias="approvalRequests")
+    resume_snapshot: dict[str, Any] | None = Field(default=None, alias="resumeSnapshot")
+
+
+class WorkspaceAgentBindingSchema(BaseSchema):
+    id: str
+    workspace_id: str = Field(alias="workspaceId")
+    agent_id: str = Field(alias="agentId")
+    revision: int
+    enabled: bool
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+    model_config = BaseSchema.model_config | {"from_attributes": True}
+
+
+class WorkspaceAgentSchema(BaseSchema):
+    id: str
+    workspace_id: str = Field(alias="workspaceId")
+    name: str
+    description: str
+    category: str
+    status: Literal["draft", "published", "disabled"]
+    schema_version: str = Field(alias="schemaVersion")
+    revision: int
+    draft_spec: dict[str, Any] = Field(default_factory=dict, alias="draftSpec")
+    published_snapshot: dict[str, Any] = Field(default_factory=dict, alias="publishedSnapshot")
+    disabled_reason: str = Field(default="", alias="disabledReason")
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+    model_config = BaseSchema.model_config | {"from_attributes": True}
+
+
 class DeleteResponse(BaseSchema):
     ok: bool
     id: str

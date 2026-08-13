@@ -177,8 +177,8 @@ def _coerce_operations(raw: Any) -> list[dict[str, Any]]:
         "block_id":       ["id", "nodeId", "blockId", "block_id"],
     }
     _PARAM_ALIASES: dict[str, list[str]] = {
-        "type":        ["nodeType"],
-        "name":        ["title"],
+        "type":        ["type", "nodeType"],
+        "name":        ["name", "title"],
         "config":      ["config", "inputs"],
         "description": ["description"],
         "connections": ["connections"],

@@ -124,11 +124,20 @@ const blocks: Record<string, BlockConfig> = {
     priority: 'P0',
     subBlocks: [
       {
+        id: 'agentRef',
+        title: '智能体来源',
+        type: 'agent-selector',
+        value: 'inline',
+        required: true,
+        helper: '选择系统智能体、已发布用户智能体版本，或使用节点内临时智能体。',
+      },
+      {
         id: 'messages',
         title: '消息',
         type: 'messages-input',
         value: [{ role: 'user', content: '' }],
         helper: '配置 Agent 的消息模板。支持 system / user / assistant 三种角色，使用 {{变量}} 引用上游输出。',
+        condition: { field: 'agentRef', value: 'inline' },
       },
       {
         id: 'model',
@@ -143,6 +152,7 @@ const blocks: Record<string, BlockConfig> = {
         type: 'tool-selector',
         value: [],
         helper: '选择 Agent 在执行过程中可以调用的工具。选中后可展开配置参数。',
+        condition: { field: 'agentRef', value: 'inline' },
       },
       {
         id: 'skills',

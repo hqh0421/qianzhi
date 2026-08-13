@@ -11,6 +11,7 @@ import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
 import ModelCatalogSelect, { type ModelCatalogSelectOption } from '@/components/ui/model-catalog-select'
 import { apiGet } from '@/lib/api'
+import { listBuiltinSubAgents, listWorkspaceAgents } from '@/lib/agent-registry'
 import type { ModelCatalog } from '@/lib/model-catalog'
 import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
@@ -1123,6 +1124,42 @@ function KnowledgeBaseSelector({
   )
 }
 
+function AgentDefinitionSelector({ value, onChange, error }: { value: string; onChange: (v: string) => void; error?: string }) {
+  const [options, setOptions] = useState<Array<{ value: string; label: string; group: string }>>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([listBuiltinSubAgents(), listWorkspaceAgents()])
+      .then(([builtin, workspace]) => {
+        if (cancelled) return
+        const systemAllowed = new Set(['knowledge', 'research', 'file', 'data'])
+        setOptions([
+          ...builtin
+            .filter((agent) => systemAllowed.has(agent.id))
+            .map((agent) => ({ value: `system:${agent.id}`, label: agent.displayName, group: '系统智能体' })),
+          ...workspace
+            .filter((agent) => agent.status === 'published')
+            .map((agent) => ({ value: `workspace:${agent.id}:${agent.revision}`, label: `${agent.name} · 修订 ${agent.revision}`, group: '用户智能体' })),
+        ])
+      })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [])
+
+  const groups = ['系统智能体', '用户智能体']
+  return (
+    <select disabled={loading} onChange={(event) => onChange(event.target.value)} style={error ? { borderColor: '#ef4444' } : undefined} value={value || 'inline'}>
+      <option value="inline">节点内临时智能体</option>
+      {groups.map((group) => (
+        <optgroup key={group} label={group}>
+          {options.filter((item) => item.group === group).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  )
+}
+
 function renderField(
   subBlock: SubBlockConfig,
   value: unknown,
@@ -1143,6 +1180,10 @@ function renderField(
         error={error}
       />
     )
+  }
+
+  if (subBlock.type === 'agent-selector') {
+    return <AgentDefinitionSelector value={stringValue(value)} onChange={onChange} error={error} />
   }
 
   if (subBlock.type === 'select' || subBlock.type === 'dropdown') {

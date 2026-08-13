@@ -171,10 +171,11 @@ NODE_CATALOG: Dict[str, NodeDefinition] = {
         "inputs": [_port("input", "输入")],
         "outputs": [],
         "subBlocks": [
-            _field("instruction", "系统提示词", "textarea", required=True, helper="定义 Agent 的角色、目标和约束。"),
+            _field("agentRef", "智能体来源", "agent-selector", default_value="inline", required=True, helper="可选择系统智能体、已发布的用户智能体版本，或节点内临时智能体。"),
+            _field("instruction", "系统提示词", "textarea", required=True, helper="定义临时 Agent 的角色、目标和约束。", condition={"field": "agentRef", "value": "inline"}),
             _field("model", "模型", "input", placeholder="留空使用默认模型"),
-            _field("tools", "可用工具", "tool-array", default_value=[], helper="Agent 可调用的工具列表。"),
-            _field("maxSteps", "最大步数", "number", default_value=5, helper="Agent 最大工具调用步数。"),
+            _field("tools", "可用工具", "tool-array", default_value=[], helper="临时 Agent 可调用的工具列表。", condition={"field": "agentRef", "value": "inline"}),
+            _field("maxSteps", "最大步数", "number", default_value=5, helper="临时 Agent 最大工具调用步数。", condition={"field": "agentRef", "value": "inline"}),
             _field(
                 "reasoningEffort",
                 "推理强度",

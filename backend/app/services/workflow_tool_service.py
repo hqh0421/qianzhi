@@ -264,6 +264,16 @@ class WorkflowToolService:
             )
         )
 
+    async def get_by_id(self, workspace_id: str, workflow_tool_id: str) -> WorkflowTool | None:
+        return await self.session.scalar(
+            select(WorkflowTool)
+            .options(selectinload(WorkflowTool.revisions))
+            .where(
+                WorkflowTool.workspace_id == workspace_id,
+                WorkflowTool.id == workflow_tool_id,
+            )
+        )
+
     async def list_tools(self, workspace_id: str, *, enabled_only: bool = False) -> list[WorkflowTool]:
         stmt = (
             select(WorkflowTool)
@@ -337,11 +347,14 @@ class WorkflowToolService:
         await self.session.delete(tool)
         await self.session.flush()
 
-    def build_tool_definition(self, tool: WorkflowTool) -> AgentToolDefinition:
-        revision = next((item for item in tool.revisions if item.id == tool.active_revision_id), None)
+    def build_tool_definition(
+        self, tool: WorkflowTool, *, revision_id: str | None = None, registry_name_override: str | None = None
+    ) -> AgentToolDefinition:
+        selected_revision_id = revision_id or tool.active_revision_id
+        revision = next((item for item in tool.revisions if item.id == selected_revision_id), None)
         if revision is None:
             raise ValueError("Workflow Tool 没有可用的激活版本")
-        name = registry_name(tool.tool_key)
+        name = registry_name_override or registry_name(tool.tool_key)
 
         async def execute(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
             if session is None:

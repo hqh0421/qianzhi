@@ -577,12 +577,52 @@ def _resolve_subagent_scope(
     visible_subagents = default_subagent_registry.list()
     if requested_tool_names:
         visible_subagents = [
-            agent for agent in visible_subagents if agent.name in requested_tool_names
+            agent for agent in visible_subagents
+            if agent.name in requested_tool_names or agent.name.startswith("workspace_agent_")
         ]
     visible_registry = SubAgentRegistry()
     for agent in visible_subagents:
         visible_registry.register(agent)
     return visible_registry, subagent_internal_tools
+
+
+async def _attach_bound_workspace_agents(
+    session: AsyncSession | None,
+    workspace_id: str | None,
+    subagent_registry: SubAgentRegistry,
+    tool_registry: AgentToolRegistry | None = None,
+) -> None:
+    if session is None or not workspace_id:
+        return
+    from app.repositories.workspace_agent_repository import WorkspaceAgentRepository
+    from app.services.agent_definition_resolver import draft_spec_v1_to_subagent_definition
+    from app.services.workflow_tool_service import WorkflowToolService
+
+    repository = WorkspaceAgentRepository(session)
+    for binding in await repository.list_bindings(workspace_id, enabled_only=True):
+        agent = await repository.get(workspace_id, binding.agent_id)
+        if agent is None or agent.status == "disabled":
+            continue
+        revision = await repository.get_revision(workspace_id, binding.agent_id, binding.revision)
+        if revision is None:
+            continue
+        if tool_registry is not None:
+            workflow_tool_service = WorkflowToolService(session)
+            for item in revision.snapshot.get("resolvedWorkflowTools", []):
+                if not isinstance(item, dict):
+                    continue
+                workflow_tool = await workflow_tool_service.get_by_id(workspace_id, str(item.get("workflowToolId") or ""))
+                if workflow_tool is None:
+                    continue
+                tool_registry.register(workflow_tool_service.build_tool_definition(
+                    workflow_tool,
+                    revision_id=str(item.get("revisionId") or ""),
+                    registry_name_override=str(item.get("registryName") or ""),
+                ))
+        subagent_registry.register(draft_spec_v1_to_subagent_definition(
+            revision.snapshot,
+            runtime_name=f"workspace_agent_{binding.agent_id}_r{binding.revision}",
+        ))
 
 
 def _build_main_agent_allowed_tool_names(
@@ -695,6 +735,10 @@ class AgentRuntime:
             actor_user_id=trusted_actor_id,
         )
         default_subagent_registry = create_default_subagent_registry()
+        if isinstance(session, AsyncSession):
+            await _attach_bound_workspace_agents(
+                session, request.workspace_id, default_subagent_registry, full_registry
+            )
         _attach_workflow_tools_to_subagent(full_registry, default_subagent_registry)
         _attach_integration_tools_to_workflow_subagent(full_registry, default_subagent_registry)
         requested_tool_names = _resolve_requested_tool_names(request)
