@@ -104,7 +104,7 @@ export function ResourcePalette({
   onDeselectResource,
 }: ResourcePaletteProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const [activeCategoryId, setActiveCategoryId] = useState('workflows')
+  const [activeCategoryId, setActiveCategoryId] = useState('chats')
   const [searchQuery, setSearchQuery] = useState('')
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseResource[]>([])
   const [files, setFiles] = useState<FileResource[]>([])
@@ -136,7 +136,7 @@ export function ResourcePalette({
 
   useEffect(() => {
     if (!open) return
-    setActiveCategoryId('workflows')
+    setActiveCategoryId('chats')
     setActiveFileFolders([])
     let cancelled = false
     async function loadResources() {
@@ -199,77 +199,83 @@ export function ResourcePalette({
 
   const categories: ResourceCategory[] = [
     {
-      id: 'workflows',
-      label: '工作流',
-      icon: <FolderGit2 size={16} />,
-      items: workflows.map((wf) => ({
-        id: wf.id,
-        label: wf.name,
-        description: wf.description || undefined,
-        type: 'workflow',
-        icon: <FolderGit2 size={15} />,
-        selected: selectedIds.has(resourceKey({ type: 'workflow', id: wf.id })),
-        onClick: () => toggleRef({ type: 'workflow', id: wf.id, title: wf.name, active: true }),
-      })),
-    },
-    {
-      id: 'knowledge',
-      label: '知识库',
-      icon: <Database size={16} />,
-      items: knowledgeBases.map((kb) => ({
-        id: kb.id,
-        label: kb.name,
-        description: `${kb.document_count || 0} 个文档${kb.description ? ` · ${kb.description}` : ''}`,
-        type: 'knowledgebase',
-        icon: <Database size={15} />,
-        selected: selectedIds.has(resourceKey({ type: 'knowledgebase', id: kb.id })),
-        onClick: () => toggleRef({ type: 'knowledgebase', id: kb.id, title: kb.name, active: true }),
-      })),
-    },
-    {
-      id: 'files',
-      label: '文件库',
-      icon: <FileText size={16} />,
-      items: [],
-    },
-    {
-      id: 'tables',
-      label: '数据表',
-      icon: <Table size={16} />,
-      items: tables.map((table) => ({
-        id: table.id,
-        label: table.name,
-        description: `${table.rowCount || 0} 行 · ${table.schema?.columns?.length || 0} 列`,
-        type: 'table',
-        icon: <Table size={15} />,
-        selected: selectedIds.has(resourceKey({ type: 'table', id: table.id })),
-        onClick: () => toggleRef({ type: 'table', id: table.id, title: table.name, active: true }),
-      })),
-    },
-    {
       id: 'chats',
       label: '对话',
-      icon: <MessageSquare size={16} />,
+      icon: <img className="resourceDesignIcon" src="/home-ui/agent.png" alt="" />,
       items: conversations.map((conversation) => ({
         id: conversation.id,
         label: conversation.title || '未命名对话',
         description: conversation.surface || 'workspace_agent',
         type: 'chat',
-        icon: <MessageSquare size={15} />,
+        icon: <img className="resourceDesignItemIcon" src="/home-ui/conversation.png" alt="" />,
         selected: selectedIds.has(resourceKey({ type: 'chat', id: conversation.id })),
         onClick: () => toggleRef({ type: 'chat', id: conversation.id, title: conversation.title || '未命名对话', active: true }),
       })),
     },
     {
+      id: 'workflows',
+      label: '流程应用',
+      icon: <img className="resourceDesignIcon" src="/home-ui/new-chat.png" alt="" />,
+      items: workflows.map((wf) => ({
+        id: wf.id,
+        label: wf.name,
+        description: wf.description || undefined,
+        type: 'workflow',
+        icon: <img className="resourceDesignItemIcon" src="/home-ui/workflow-apps.png" alt="" />,
+        selected: selectedIds.has(resourceKey({ type: 'workflow', id: wf.id })),
+        onClick: () => toggleRef({ type: 'workflow', id: wf.id, title: wf.name, active: true }),
+      })),
+    },
+    {
+      id: 'tables',
+      label: '数据表',
+      icon: <img className="resourceDesignIcon" src="/home-ui/table.png" alt="" />,
+      items: tables.map((table) => ({
+        id: table.id,
+        label: table.name,
+        description: `${table.rowCount || 0} 行 · ${table.schema?.columns?.length || 0} 列`,
+        type: 'table',
+        icon: <img className="resourceDesignItemIcon" src="/home-ui/table.png" alt="" />,
+        selected: selectedIds.has(resourceKey({ type: 'table', id: table.id })),
+        onClick: () => toggleRef({ type: 'table', id: table.id, title: table.name, active: true }),
+      })),
+    },
+    {
+      id: 'files',
+      label: '文件库',
+      icon: <img className="resourceDesignIcon" src="/home-ui/files.png" alt="" />,
+      items: [],
+    },
+    {
+      id: 'knowledge',
+      label: '知识库',
+      icon: <img className="resourceDesignIcon" src="/home-ui/knowledge.png" alt="" />,
+      items: knowledgeBases.map((kb) => ({
+        id: kb.id,
+        label: kb.name,
+        description: `${kb.document_count || 0} 个文档${kb.description ? ` · ${kb.description}` : ''}`,
+        type: 'knowledgebase',
+        icon: <img className="resourceDesignItemIcon" src="/home-ui/knowledge.png" alt="" />,
+        selected: selectedIds.has(resourceKey({ type: 'knowledgebase', id: kb.id })),
+        onClick: () => toggleRef({ type: 'knowledgebase', id: kb.id, title: kb.name, active: true }),
+      })),
+    },
+    {
+      id: 'integrations',
+      label: '集成插件',
+      icon: <img className="resourceDesignIcon" src="/home-ui/integrations.png" alt="" />,
+      items: [],
+    },
+    {
       id: 'logs',
-      label: '运行记录',
-      icon: <Logs size={16} />,
+      label: '运行日志',
+      icon: <img className="resourceDesignIcon" src="/home-ui/logs.png" alt="" />,
       items: runs.map((run) => ({
         id: run.id,
         label: run.workflowName || run.id,
         description: [run.status || 'unknown', run.createdAt || ''].filter(Boolean).join(' · '),
         type: 'log',
-        icon: <Logs size={15} />,
+        icon: <img className="resourceDesignItemIcon" src="/home-ui/logs.png" alt="" />,
         selected: selectedIds.has(resourceKey({ type: 'log', id: run.id })),
         onClick: () => toggleRef({ type: 'log', id: run.id, title: run.workflowName || run.id, active: true }),
       })),
@@ -351,7 +357,7 @@ export function ResourcePalette({
 
   function renderSubmenuContent() {
     if (query) {
-      return searchableItems.length ? searchableItems.map(renderResourceItem) : <div className="resourceEmptyItem">No results</div>
+      return searchableItems.length ? searchableItems.map(renderResourceItem) : <div className="resourceEmptyItem">未找到相关资源</div>
     }
     if (activeCategoryId === 'files') {
       return renderFileItems(files, 0)
@@ -360,13 +366,18 @@ export function ResourcePalette({
   }
 
   return (
-    <div className="resourcePalette" ref={panelRef}>
+    <div
+      className="resourcePalette"
+      ref={panelRef}
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+    >
       <div className="resourcePaletteColumn resourcePalettePrimary">
         <label className="resourcePaletteSearch">
           <Search size={16} />
           <input
             type="text"
-            placeholder="Search resources..."
+            placeholder="查找文件资源"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus

@@ -13,5 +13,11 @@ export function formatTime(value?: string) {
 }
 
 export function statusClass(status?: string) {
-  return status === 'failed' || status === 'error' ? 'error' : status === 'running' ? 'running' : 'success'
+  return status === 'failed' || status === 'error'
+    ? 'error'
+    : status === 'running'
+      ? 'running'
+      : status === 'pending' || status === 'waiting_approval'
+        ? 'pending'
+        : 'success'
 }

@@ -5,9 +5,6 @@ import dynamic from 'next/dynamic'
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Edge, Node } from 'reactflow'
 import {
-  Bot,
-  ChevronDown,
-  ChevronRight,
   Copy,
   Database,
   Files,
@@ -23,7 +20,6 @@ import {
   PinOff,
   Plus,
   RefreshCw,
-  Search,
   Settings,
   Table2,
   Trash2,
@@ -1940,20 +1936,18 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         <div className="workspacePicker">
           <Link className="workspaceIdentity" href="/settings/workspace" title="切换工作区">
             <img className="workspaceBrandMini" src="/brand/qianzhi-qiyuan-mark.png" alt="" />
-            <span>{currentWorkspaceName}</span>
-            <ChevronDown size={15} />
+            <span>智能工作台</span>
+            <img className="homeWorkspaceCaret" src="/home-ui/dropdown.png" alt="" />
           </Link>
           <button className="sidebarCollapseButton" onClick={() => setIsSidebarCollapsed((value) => !value)} title={isSidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'} type="button">
-            <PanelLeft className="collapseIcon" size={17} />
+            <img className="homeSidebarCollapse" src="/home-ui/collapse.png" alt="" />
           </button>
         </div>
 
         <div className="sidebarBody">
         <nav className="sidebarNav">
-          <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><MessageSquare size={17} /><span>新对话</span></button>
-          <Link href="/workflow-apps" title="流程应用"><Home size={17} /><span>流程应用</span></Link>
-          <Link href="/agents" title="智能体"><Bot size={17} /><span>智能体</span></Link>
-          <button title="全局搜索" type="button"><Search size={17} /><span>全局搜索</span></button>
+          <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><img className="homeSidebarIcon" src="/home-ui/new-chat.png" alt="" /><span>新对话</span></button>
+          <Link className="sidebarAgentLink" href="/agents" title="智能体"><img className="homeSidebarIcon" src="/home-ui/agent.png" alt="" /><span>智能体</span></Link>
         </nav>
 
         <div className={`sidebarGroup sidebarConversationsGroup${isConversationHistoryCollapsed ? ' collapsed' : ''}`}>
@@ -1969,10 +1963,10 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               title={isConversationHistoryCollapsed ? '展开对话记录' : '收起对话记录'}
               type="button"
             >
-              {isConversationHistoryCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              <img className={`homeSidebarDisclosure${isConversationHistoryCollapsed ? ' collapsed' : ''}`} src="/home-ui/dropdown.png" alt="" />
               <span>对话记录</span>
             </button>
-            <button onClick={newChat} title="新对话" type="button"><Plus size={15} /></button>
+            <button aria-label="新建对话" className="sidebarGroupMore" onClick={newChat} title="新建对话" type="button"><span aria-hidden="true">+</span></button>
           </div>
           {!isConversationHistoryCollapsed ? (
             <div className="sidebarConversationList">
@@ -2005,7 +1999,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                         void submitConversationRename(conv)
                       }}
                     >
-                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <MessageSquare size={14} className="sidebarConversationIcon" />}
+                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <img className="homeSidebarListIcon" src="/home-ui/conversation-record.png" alt="" />}
                       <input
                         aria-label="会话名称"
                         autoFocus
@@ -2026,7 +2020,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                     </form>
                   ) : (
                     <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={displayConversationTitle(conv.title)} type="button">
-                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <MessageSquare size={14} className="sidebarConversationIcon" />}
+                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <img className="homeSidebarListIcon" src="/home-ui/conversation-record.png" alt="" />}
                       <span className="sidebarConversationTitle">{displayConversationTitle(conv.title)}</span>
                     </button>
                   )}
@@ -2088,13 +2082,18 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           ) : null}
         </div>
 
-        <div className="sidebarGroup">
+        <div className="sidebarGroup sidebarFlowAppsGroup">
+          <Link href="/workflow-apps" title="流程应用"><img className="homeSidebarIcon" src="/home-ui/new-chat.png" alt="" /><span>流程应用</span></Link>
+        </div>
+
+        <div className="sidebarGroup sidebarResourcesGroup">
           <span>资源</span>
-          <Link href="/tables" title="数据表"><Table2 size={17} /><span>数据表</span></Link>
-          <Link href="/files" title="文件库"><Files size={17} /><span>文件库</span></Link>
-          <Link href="/knowledge" title="知识库"><Database size={17} /><span>知识库</span></Link>
-          <Link href="/integrations" title="集成插件"><Wrench size={17} /><span>集成插件</span></Link>
-          <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><Logs size={17} /><span>运行日志</span></button>
+          <Link href="/tables" title="数据表"><img className="homeSidebarIcon" src="/home-ui/table.png" alt="" /><span>数据表</span></Link>
+          <Link href="/files" title="文件库"><img className="homeSidebarIcon" src="/home-ui/files.png" alt="" /><span>文件库</span></Link>
+          <Link href="/knowledge" title="知识库"><img className="homeSidebarIcon" src="/home-ui/knowledge.png" alt="" /><span>知识库</span></Link>
+          <Link href="/integrations" title="集成插件"><img className="homeSidebarIcon" src="/home-ui/integrations.png" alt="" /><span>集成插件</span></Link>
+          <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><img className="homeSidebarIcon" src="/home-ui/logs.png" alt="" /><span>运行日志</span></button>
+          <Link href="/settings/models" title="模型配置"><img className="homeSidebarIcon" src="/home-ui/models.png" alt="" /><span>模型配置</span></Link>
         </div>
 
         <div className={`sidebarGroup workflowsGroup${isWorkflowListCollapsed ? ' collapsed' : ''}`}>
@@ -2110,10 +2109,10 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               title={isWorkflowListCollapsed ? '展开工作流列表' : '收起工作流列表'}
               type="button"
             >
-              {isWorkflowListCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              <img className={`homeSidebarDisclosure${isWorkflowListCollapsed ? ' collapsed' : ''}`} src="/home-ui/dropdown.png" alt="" />
               <span>工作流列表</span>
             </button>
-            <button onClick={createNewWorkflow} title="新建" type="button"><Plus size={15} /></button>
+            <button aria-label="新建工作流" className="sidebarGroupMore" onClick={createNewWorkflow} title="新建工作流" type="button"><span aria-hidden="true">+</span></button>
           </div>
           {!isWorkflowListCollapsed ? (
             <div className="sidebarWorkflowList">
@@ -2131,7 +2130,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                         void commitWorkflowRename(item)
                       }}
                     >
-                      {item.pinned ? <Pin className="workflowPin" size={13} /> : <WorkflowIcon className="workflowIcon" size={14} />}
+                      {item.pinned ? <Pin className="workflowPin" size={13} /> : <img className="homeSidebarListIcon" src="/home-ui/workflow-apps.png" alt="" />}
                       <input
                         aria-label="工作流名称"
                         autoFocus
@@ -2153,7 +2152,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                   ) : (
                     <>
                       <button className="workflowItem" onClick={() => { setWorkflow(item); setActiveModule('workflow') }} title={item.name} type="button">
-                        {item.pinned ? <Pin className="workflowPin" size={13} /> : <WorkflowIcon className="workflowIcon" size={14} />}
+                        {item.pinned ? <Pin className="workflowPin" size={13} /> : <img className="homeSidebarListIcon" src="/home-ui/workflow-apps.png" alt="" />}
                         <span>{item.name}</span>
                       </button>
                       <button
@@ -2206,9 +2205,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
               <span className="sidebarAccountMeta"><strong>{currentUser.name}</strong><small>{currentUser.email}</small></span>
             </Link>
           )}
-          <button title="帮助中心" type="button"><HelpCircle size={17} /><span>帮助中心</span></button>
-          <Link href="/settings/models" title="模型配置"><Settings size={17} /><span>模型配置</span></Link>
-          <button title="退出登录" type="button" onClick={async () => { await logout(); window.location.replace('/login') }}><LogOut size={17} /><span>退出登录</span></button>
+          <div className="sidebarFooterActions"><button className="sidebarLogoutButton" title="退出登录" type="button" onClick={async () => { await logout(); window.location.replace('/login') }}><img src="/home-ui/logout.png" alt="" /></button><button className="sidebarHelpLink" title="帮助与反馈" type="button"><span className="sidebarHelpIcon" aria-hidden="true">?</span><span>帮助与反馈</span></button></div>
         </div>
       </aside>}
 
