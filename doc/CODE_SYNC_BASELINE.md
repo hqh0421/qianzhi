@@ -50,7 +50,7 @@ FastAPI
 | 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
 | Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度 |
 | Agent Registry | `/api/v1/agents/registry` | 动态工具、MCP、Skill 管理 |
-| 集成目录 | `/api/v1/integrations` | 11 个插件目录和统一加密应用配置；Gmail、Google Calendar、Outlook、GitHub 支持个人 OAuth，飞书/钉钉支持工作区 Connection；GitHub 通过官方远程 MCP 提供账号/仓库/文件/Issue 四个只读动作，其余五家提供邮件、日历、消息、表格、文档和待办动作；六家共 23 个动作显式绑定并执行 owner/工作区权限、Scope 与审批复核 |
+| 集成目录 | `/api/v1/integrations` | 11 个插件目录和统一加密应用配置；Gmail、Google Calendar、Outlook、GitHub、Notion 支持个人 OAuth，飞书/钉钉支持工作区 Connection；GitHub 与 Notion 使用官方远程 MCP，其余五家使用原生 Connector；七家共 26 个动作显式绑定并执行 owner/工作区权限、Scope 与审批复核 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
 | 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint |

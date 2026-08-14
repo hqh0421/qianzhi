@@ -5,6 +5,21 @@
 主方案：[执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](../tech/NODE_ELEMENTS.md)、[Workflow-as-Tool](../tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)  
 责任范围：工作流画布、节点 schema、生成/编辑、保存/发布、执行、运行记录与运行治理。
 
+> 本文是工作流唯一主进度台账。原 `WORKFLOW_GUARDRAILS_PROGRESS.md` 中仍有效的 V1
+> 验收结论已合并到本文；旧的阶段排期、Sim 对齐任务和已完成 P0 清单不再作为当前待办。
+> 产品范围以 [`prd/v1/03-workflow-automation.md`](../prd/v1/03-workflow-automation.md) 和
+> [`prd/v2/03-workflow-production.md`](../prd/v2/03-workflow-production.md) 为准。
+
+## 产品与技术对应
+
+| 层级 | 权威文档 | 边界 |
+| :--- | :--- | :--- |
+| V1 产品 | [V1 工作流自动化](../prd/v1/03-workflow-automation.md) | 演示闭环、Workflow-as-Tool、基础停止和恢复体验 |
+| V2 产品 | [V2 工作流生产化](../prd/v2/03-workflow-production.md) | 多租户生产安全、持久调度、版本治理与故障恢复 |
+| 技术架构 | [Workflow-as-Tool](../tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md) | 发布调用模型与执行内核 |
+| 节点规范 | [节点体系](../tech/NODE_ELEMENTS.md)、[节点开发规范](../tech/NODE_DEV_STANDARDS.md) | 当前节点契约与新增节点准入 |
+| 验收 | [Copilot 场景可靠性](COPILOT_SCENARIO_RELIABILITY_TEST.md) | 场景回归和失败复盘 |
+
 ## 2026-08-11 V1 封板决策
 
 V1 不再承接生产级架构，也不先建设固定演示路径。剩余工作按通用能力优先级执行：

@@ -114,7 +114,7 @@ backend/runtimes/
 
 工作流通过 `WorkflowExecutor`、节点 Registry 和独立 handler 执行，不再以早期集中式 `_execute_node()` 大分支作为当前架构。执行前进行节点、拓扑、handle 和变量引用校验，运行过程持久化 workflow run 与 step run。
 
-Copilot 写入使用 `edit_workflow` 协议并经过 dry-run、预览确认、基线哈希和 checkpoint 保护。目录中的节点分为真实、受限和 stub 三类；“可在画布出现”不等于“具备生产执行能力”。当前能力明细以 [节点元素](NODE_ELEMENTS.md) 和 [工作流护栏进度](../progress/WORKFLOW_GUARDRAILS_PROGRESS.md) 为准。
+Copilot 写入使用 `edit_workflow` 协议并经过 dry-run、预览确认、基线哈希和 checkpoint 保护。目录中的节点必须同时具备 Catalog 声明与 Registry Handler；“可在画布出现”仍不等于通过多租户生产验收。当前能力明细以 [节点体系](NODE_ELEMENTS.md) 和 [工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) 为准。
 
 ## 8. 知识库与 RAG
 

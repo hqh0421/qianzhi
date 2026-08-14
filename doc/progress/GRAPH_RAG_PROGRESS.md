@@ -1,5 +1,26 @@
 # Graph RAG 与知识图谱进度台账
 
+> 本文同时覆盖知识图谱、图向量融合、Graph RAG 检索和存储演进，是该领域唯一主台账。
+> 原 `KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md` 已合并；不再单独维护第二份状态表。
+
+## 产品与技术对应
+
+- 产品目标：[V1 知识库与 RAG](../prd/v1/04-knowledge-rag.md)
+- 技术架构：[知识图谱与 Graph RAG](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
+- 基础 RAG 台账：[RAG_PROGRESS.md](RAG_PROGRESS.md)
+
+## 图谱与图向量统一状态
+
+| 能力 | 当前状态 | 代码事实 |
+| :--- | :--- | :--- |
+| PostgreSQL 图谱模型 | 已完成 | 实体、关系、事实、构建运行、文档版本和抽取候选均已落库并按工作区/知识库隔离 |
+| 显式三元组与来源回溯 | 已完成 | 图事实绑定来源文档和分段 |
+| 关系路由与两跳检索 | 已完成基线 | PgVector 分段作为锚点，图结果受节点数、token 和超时门禁约束 |
+| 图向量融合 | 已完成基线 | 复用 PgVector 相似度与图事实置信度，不重复维护独立 embedding |
+| LLM 抽取与人工审核 | 灰度完成 | 严格证据校验，只生成待审候选，不自动物化事实 |
+| 实体消歧与冲突处理 | 部分完成 | 已有人工反馈审计；同名异义权重仍需真实标签校准 |
+| 独立 Graph Embedding / 专用图存储 | 未触发 | 仅当真实生产规模持续超过 PostgreSQL 门禁后再评估 |
+
 更新时间：2026-08-11
 对应方案：[知识图谱与 Graph RAG 技术方案](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
 
@@ -346,7 +367,7 @@ python -m evals.graph_rag_metrics evals/graph_rag_real_eval.json evals/results/g
 ### 统一维护规则
 
 - Graph RAG 的检索、路由、引用、评测和质量指标统一更新本台账。
-- 知识图谱/图向量的数据模型、融合策略和存储演进更新 [`KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md`](KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md)。
+- 知识图谱、图向量融合和存储演进统一更新本文，不再拆分第二本台账。
 - 原独立评测记录已合并，本目录不再维护第三份 Graph RAG 台账。
 
 ## 风险控制与未决事项

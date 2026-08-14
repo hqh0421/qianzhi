@@ -1,32 +1,37 @@
-# 技术方案与进度台账映射
+# 产品、技术架构与进度台账映射
 
-更新时间：2026-08-03
+更新时间：2026-08-14
 
-本映射用于把 `doc/tech/` 的参考项目方案与 `doc/progress/` 的实施台账对应起来。一个方案可以关联多个跨模块台账，但插件市场及三方应用集成只允许一个主台账。当前统一校准日为 2026-08-03，历史日期保留为演进记录。
+本表是 `doc/` 的领域导航。每个产品域指定产品目标、主技术架构和唯一主进度台账；代码、迁移和测试仍是最终事实来源。
 
-| 技术方案 | 主进度台账 | 辅助台账 | 维护边界 |
-| :--- | :--- | :--- | :--- |
-| [技术栈](tech/TECH_STACK_SELECTION.md)、[后端架构](tech/backend-architecture.md)、[配置体系](tech/CONFIGURATION_STRATEGY.md)、[SSE](tech/SSE_TRANSPORT.md) | [项目总览](progress/PROJECT_STATUS.md) | [后端](progress/BACKEND_PROGRESS.md)、[前端](progress/FRONTEND_PROGRESS.md) | 基础架构、部署和跨层约束 |
-| [V1 Agent 架构基线](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent 技术实现](tech/AGENT_TECH_IMPLEMENTATION.md)、[AI Agent 生成](tech/AI_AGENT_GENERATION_ARCHITECTURE.md)、[会话系统](tech/CONVERSATION_SYSTEM.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent Runtime、主子智能体职责、工具所有权、会话、Agent 生成与附件体验 |
-| [Workflow-as-Tool](tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](tech/NODE_ELEMENTS.md)、[节点开发规范](tech/NODE_DEV_STANDARDS.md) | [工作流生产化](progress/WORKFLOW_PRODUCTION_PROGRESS.md) | [工作流护栏](progress/WORKFLOW_GUARDRAILS_PROGRESS.md)、[Copilot 场景可靠性](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md)、后端/前端台账 | 节点 schema、单节点执行、数据映射、发布与运行治理；核心链路已实现，跨进程队列、可靠取消和生产验证待补 |
-| [RAG](tech/RAG_TECH_IMPLEMENTATION.md) | [RAG](progress/RAG_PROGRESS.md) | 项目总览 | 知识库、解析、索引、检索与质量 |
-| [知识图谱与 Graph RAG](tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | [Graph RAG](progress/GRAPH_RAG_PROGRESS.md)、[知识图谱与图向量](progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md) | [RAG](progress/RAG_PROGRESS.md)、项目总览 | 实体、关系、事实、来源、图增强检索与专用图存储评估；PostgreSQL + PgVector Graph RAG 已落地，专用图存储仍在评估 |
-| [文件系统](tech/FILE_SYSTEM_IMPLEMENTATION.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、附件 QA | 工作区文件、MinIO、附件和 Agent 文件工具 |
-| [插件集成](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[Skill Runner](tech/SKILL_RUNNER_ARCHITECTURE.md)、[内置 Skill](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、项目总览 | Skill、MCP、动态工具和独立执行器 |
-| [SaaS 连接器](tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场](tech/THIRD_PARTY_APP_MARKETPLACE.md) | [集成与插件市场](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 后端/前端台账、项目总览 | Gmail/飞书/钉钉 P0 已完成；继续追踪真实租户门禁、事件能力与市场治理 |
-| [用户管理参考](tech/USER_MANAGEMENT_REFERENCE.md) | [用户管理](progress/USER_MANAGEMENT_PROGRESS.md) | 项目总览 | 身份、工作区、成员、角色、能力和审计 |
-| [动态网页抓取/RPA](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [动态页面抓取](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 后端、项目总览 | 网页搜索、公开接口发现、浏览器与 RPA 边界 |
+| 产品域 | 产品文档 | 主技术架构 | 主进度台账 | 辅助文档 |
+| :--- | :--- | :--- | :--- | :--- |
+| 产品总纲与版本边界 | [产品方向](prd/PRODUCT_DIRECTION.md)、[V1](prd/v1/README.md)、[V2](prd/v2/README.md) | [技术栈](tech/TECH_STACK_SELECTION.md)、[后端架构](tech/backend-architecture.md) | [项目总览](progress/PROJECT_STATUS.md) | [代码事实基线](CODE_SYNC_BASELINE.md) |
+| 用户与工作区 | [V1 用户与工作区](prd/v1/01-user-workspace.md)、[跨版本用户管理](prd/USER_MANAGEMENT.md) | [身份、工作区与权限](tech/USER_MANAGEMENT_REFERENCE.md) | [用户管理](progress/USER_MANAGEMENT_PROGRESS.md) | 配置、安全和对象存储章节 |
+| 超级智能体与会话 | [V1 Agent 与会话](prd/v1/02-agent-conversation.md) | [V1 架构基线](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](tech/AGENT_TECH_IMPLEMENTATION.md)、[会话系统](tech/CONVERSATION_SYSTEM.md) | [后端](progress/BACKEND_PROGRESS.md) | [前端](progress/FRONTEND_PROGRESS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
+| 智能体库与生成 | [V1 智能体库](prd/v1/09-agent-library-builder.md)、[V2 高码开发](prd/v2/09-agent-code-development.md) | [AI Agent 生成](tech/AI_AGENT_GENERATION_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) | 后端、前端台账 |
+| 工作流与 Workflow App | [V1 工作流](prd/v1/03-workflow-automation.md)、[V2 工作流生产化](prd/v2/03-workflow-production.md) | [Workflow-as-Tool](tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](tech/WORKFLOW_EXECUTION_ENGINE.md)、[节点体系](tech/NODE_ELEMENTS.md)、[节点规范](tech/NODE_DEV_STANDARDS.md) | [工作流生产化](progress/WORKFLOW_PRODUCTION_PROGRESS.md) | [Copilot 场景可靠性](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) |
+| 知识库与 RAG | [V1 知识库与 RAG](prd/v1/04-knowledge-rag.md) | [RAG 技术实现](tech/RAG_TECH_IMPLEMENTATION.md) | [RAG](progress/RAG_PROGRESS.md) | 项目总览 |
+| Graph RAG | [V1 知识库与 RAG](prd/v1/04-knowledge-rag.md) | [知识图谱与 Graph RAG](tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | [Graph RAG](progress/GRAPH_RAG_PROGRESS.md) | RAG 台账 |
+| 文件与附件 | [V1 文件资产](prd/v1/05-file-assets.md) | [文件系统](tech/FILE_SYSTEM_IMPLEMENTATION.md) | [附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 后端、前端台账 |
+| 模型与配置 | [V1 模型配置](prd/v1/06-model-configuration.md) | [配置与密钥](tech/CONFIGURATION_STRATEGY.md) | [项目总览](progress/PROJECT_STATUS.md) | 后端、前端台账 |
+| 插件、Skill 与 MCP | [V1 插件与集成](prd/v1/07-plugins-integrations.md) | [插件集成](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[Skill Runner](tech/SKILL_RUNNER_ARCHITECTURE.md)、[内置 Skill](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | [集成与插件市场](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 后端、前端台账 |
+| SaaS 连接器与市场 | [V1 插件与集成](prd/v1/07-plugins-integrations.md) | [SaaS 连接器](tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方市场](tech/THIRD_PARTY_APP_MARKETPLACE.md) | [集成与插件市场](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | [验收记录](acceptance/GITHUB_MCP_ACCEPTANCE_2026-08-11.md) |
+| 运行与治理 | [V1 运行治理](prd/v1/08-operations-governance.md)、[V2 生产治理](prd/v2/08-production-governance.md) | [日志](tech/LOGGING_ARCHITECTURE.md)、[SSE](tech/SSE_TRANSPORT.md)、[后端架构](tech/backend-architecture.md) | [项目总览](progress/PROJECT_STATUS.md) | 工作流、用户管理台账 |
+| 动态网页与联网 | Agent/工作流产品能力的一部分 | [动态页面抓取](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)、[联网查询节点](tech/WORKFLOW_SEARCH_NODE.md) | [动态页面抓取](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 后端台账 |
 
-## 维护流程
+## 合并后的唯一入口
+
+- 工作流节点现状、能力分层和增强原则统一在 `NODE_ELEMENTS.md`；旧节点分析、总结和增强计划已删除。
+- 工作流进度统一在 `WORKFLOW_PRODUCTION_PROGRESS.md`；旧护栏台账已合并。
+- Graph RAG、知识图谱和图向量进度统一在 `GRAPH_RAG_PROGRESS.md`。
+- 外部项目比较只放 `reference/` 或技术文档的“参考依据”，不能作为当前实现清单。
+
+## 同步顺序
 
 ```text
-外部参考 / 新需求
-  → tech：更新方案、边界、架构和验收目标
-  → 实施：代码、迁移、测试
-  → progress：更新状态、证据、风险和下一步
-  → CODE_SYNC_BASELINE：同步跨模块实现事实
-  → PROJECT_STATUS：更新仅需跨模块关注的摘要
+产品范围变化 → PRD
+架构或契约变化 → tech
+代码、迁移、测试完成 → 对应主进度台账
+跨模块事实变化 → CODE_SYNC_BASELINE → PROJECT_STATUS
 ```
-
-新模块进入开发前，应至少拥有一篇技术方案和一个明确的主进度台账；若只是很小的改动，可复用已有主台账并在其中建立小节。
-# Graph RAG 代码已落地；专项台账仅保留 [`doc/progress/GRAPH_RAG_PROGRESS.md`](progress/GRAPH_RAG_PROGRESS.md) 与 [`doc/progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md`](progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md)

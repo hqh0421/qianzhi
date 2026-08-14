@@ -626,7 +626,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 ### 开源方案与决策
 
-- 新增方案文档：[插件账号授权与 MCP 集成方案](../tech/PLUGIN_ACCOUNT_AUTH_AND_MCP_INTEGRATION_PROPOSAL.md)。
+- 账号授权与 MCP 接入方案已归并到[插件集成架构](../tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)和[SaaS 连接器架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)。
 - 安全结论：不实现第三方账号密码收集。用户点击连接后应在 Google、Microsoft、钉钉、GitHub 等官方页面输入账号、密码和 MFA，本项目只接收 OAuth 授权码/Token；API Key/Webhook 由管理员最小权限配置。
 - 钉钉：优先借鉴本地 `reference-projects/dingtalk-workspace-cli` 的浏览器登录、Device Flow、多账号 Profile、Token 刷新和 MCP 服务发现；该仓库来自钉钉官方开源组织。
 - Google：保留现有 Gmail OAuth 基础设施，Google Calendar 优先复用同一 Token/Scope 模型；Google 官方 `google/mcp` 已列出 Workspace 开源 MCP，可作为后续广覆盖参考。

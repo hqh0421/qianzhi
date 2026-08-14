@@ -988,7 +988,7 @@
 | 会话上下文与工作流变更记录 | 部分完成 | P0 | 已记录 workflowId、toolCalls、workflowDiff、status/supervision；确认/拒绝结果待补 |
 | 生产审计与 Trace | 部分完成 | P0 | 当前已有可视化 `traceSpans` 和前端日志面板；仍待关联 request/conversation/workflow/base revision/diff、持久化 iteration trace、PII 脱敏和导出检索 |
 
-工作流生成、编辑与确认链路的生产准入项和实施顺序统一见 [`WORKFLOW_GUARDRAILS_PROGRESS.md`](WORKFLOW_GUARDRAILS_PROGRESS.md)，本表不再以 Sim 实现一致性作为完成标准。
+工作流生成、编辑与确认链路的生产准入项和实施顺序统一见 [`WORKFLOW_PRODUCTION_PROGRESS.md`](WORKFLOW_PRODUCTION_PROGRESS.md)，本表不再以 Sim 实现一致性作为完成标准。
 
 **Trace 首版说明（更新于 2026-07-01）**
 
@@ -1162,7 +1162,7 @@
 
 ### 当前下一个小目标：V1 客户演示闭环（2026-07-21）
 
-目标：在当前主从 Agent、SSE、多轮会话和稳定编辑协议基线上，优先跑通三套真实客户场景，修复所有影响演示可信度和连续性的错误。完整生产化能力进入 V2，权威顺序见 [`WORKFLOW_GUARDRAILS_PROGRESS.md`](WORKFLOW_GUARDRAILS_PROGRESS.md)。
+目标：在当前主从 Agent、SSE、多轮会话和稳定编辑协议基线上，优先跑通通用工作流闭环，修复影响演示可信度和连续性的错误。完整生产化能力进入 V2，权威顺序见 [`WORKFLOW_PRODUCTION_PROGRESS.md`](WORKFLOW_PRODUCTION_PROGRESS.md)。
 
 交付项：
 

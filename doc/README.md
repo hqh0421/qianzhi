@@ -2,7 +2,7 @@
 
 `doc/` 是千智项目文档的统一入口，按功能模块和文档类型组织。
 
-代码事实校准入口：[`doc/CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md)。当产品规划、历史进度和技术文档表述冲突时，以当前代码、数据库迁移、测试和该基线为准。
+代码事实校准入口：[`doc/CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md)。产品、技术架构与进度的一一对应关系见[总映射](TECH_PROGRESS_MAP.md)。当表述冲突时，以当前代码、数据库迁移、测试和该基线为准。
 
 V1 Agent 架构冻结入口：[`doc/tech/AGENT_V1_ARCHITECTURE_BASELINE.md`](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)。
 主智能体工具面、子智能体工具所有权、快速路径和审核门禁的修改必须同步更新产品、技术、
@@ -80,8 +80,8 @@ V2 生产化专项：
 | 动态页面抓取 | [`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md`](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 简单联网 A、复杂 RPA B、公开接口发现与安全边界 |
 | 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
 | 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
-| SaaS 连接器 | [`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`](tech/SAAS_CONNECTOR_ARCHITECTURE.md) | 钉钉、Gmail、飞书的 OAuth、凭据、连接器与治理方案（提案） |
-| 插件市场 | [`doc/tech/THIRD_PARTY_APP_MARKETPLACE.md`](tech/THIRD_PARTY_APP_MARKETPLACE.md) | 三方应用市场、安装状态、应用授权与运行时绑定结构（提案） |
+| SaaS 连接器 | [`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`](tech/SAAS_CONNECTOR_ARCHITECTURE.md) | 七家可运行 Connector/MCP 的 OAuth、凭据、连接器与治理架构 |
+| 插件市场 | [`doc/tech/THIRD_PARTY_APP_MARKETPLACE.md`](tech/THIRD_PARTY_APP_MARKETPLACE.md) | 三方应用目录、安装、授权、发布物与运行时绑定结构 |
 | Skill 执行 | [`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`](tech/SKILL_RUNNER_ARCHITECTURE.md) | 独立 runner、脚本执行、产物回传与 MinIO 隔离 |
 | 内置 Skill | [`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | Codex Skill 盘点、内置目录、版本与工作区物化方案 |
 | 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
@@ -102,7 +102,7 @@ V2 生产化专项：
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
 | [`doc/progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md`](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 超级智能体附件问答优化 — 日志基线、主流对标、P0/P1/P2 开发与验收清单 |
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
-| [`doc/progress/WORKFLOW_GUARDRAILS_PROGRESS.md`](progress/WORKFLOW_GUARDRAILS_PROGRESS.md) | 工作流生产级稳定性 — 并发、事务、权限、门禁、预览确认与回归基线 |
+| [`doc/progress/WORKFLOW_PRODUCTION_PROGRESS.md`](progress/WORKFLOW_PRODUCTION_PROGRESS.md) | 工作流唯一主台账 — V1 封板、节点契约、运行可靠性与 V2 生产治理 |
 | [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
 | [`doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 动态页面抓取台账 — 当前能力、DPC 工作项、真实站点验证与剩余治理项 |
 | [`doc/progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md`](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 唯一插件市场台账 — Catalog、安装/详情、“我的”、应用授权、Connector、真实租户验收与治理 |
@@ -156,4 +156,4 @@ FastAPI 后端 backend/app
 - 新增功能模块时，同步在 `doc/tech/` 创建技术文档，在本 README 补充导航。
 - 新增或调整技术方案时，必须在 [方案与进度映射](TECH_PROGRESS_MAP.md) 指定主进度台账。
 - 小功能迭代完成后优先更新对应的进度台账；跨模块摘要再同步到 `PROJECT_STATUS.md`。
-# Graph RAG 与知识图谱专项台账仅保留两份：[`doc/progress/GRAPH_RAG_PROGRESS.md`](progress/GRAPH_RAG_PROGRESS.md) 与 [`doc/progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md`](progress/KNOWLEDGE_GRAPH_VECTOR_PROGRESS.md)
+Graph RAG、知识图谱和图向量统一维护在 [`doc/progress/GRAPH_RAG_PROGRESS.md`](progress/GRAPH_RAG_PROGRESS.md)。
