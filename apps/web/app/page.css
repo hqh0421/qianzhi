@@ -10263,3 +10263,1880 @@ textarea {
 .terminalArtifacts details summary { cursor: pointer; font-weight: 600; }
 .terminalArtifacts details > button { position: absolute; top: 3px; right: 0; font-size: 10px; }
 .terminalArtifacts pre { max-height: 180px; margin: 7px 0 0; overflow: auto; padding: 9px; border-radius: 6px; background: #101828; color: #d0d5dd; font-size: 10px; }
+/* ── 首页设计稿：智能工作台落地页 ─────────────────────────────── */
+.simShell {
+  grid-template-columns: 244px minmax(0, 1fr);
+  background: #f7f8fb;
+  color: #303846;
+}
+
+.simSidebar {
+  padding: 14px 12px 12px;
+  border-right: 0;
+  background: #f8f9fc;
+}
+
+.workspacePicker {
+  grid-template-columns: minmax(0, 1fr) 24px;
+  margin-bottom: 14px;
+}
+
+.workspaceIdentity {
+  gap: 8px;
+  grid-template-columns: 32px minmax(0, 1fr) 14px;
+  padding: 2px 3px;
+  color: #303846;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.workspaceIdentity:hover,
+.sidebarNav button:hover,
+.sidebarNav a:hover,
+.sidebarGroup button:hover,
+.sidebarGroup a:hover,
+.sidebarFooter button:hover,
+.sidebarFooter a:hover {
+  background: #eef3fb;
+}
+
+.workspaceBrandMini {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.sidebarCollapseButton {
+  color: #606b79;
+}
+
+.sidebarBody {
+  padding-right: 0;
+}
+
+.sidebarNav,
+.sidebarGroup,
+.sidebarFooter {
+  gap: 2px;
+}
+
+.sidebarNav {
+  margin-bottom: 16px;
+}
+
+.sidebarGroup {
+  margin-bottom: 16px;
+}
+
+.sidebarGroup > span,
+.groupHeader > span {
+  margin: 0 8px 5px;
+  color: #6f7785;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sidebarNav button,
+.sidebarNav a,
+.sidebarGroup button,
+.sidebarGroup a,
+.sidebarFooter button,
+.sidebarFooter a {
+  min-height: 34px;
+  gap: 9px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: #4f5968;
+  font-size: 13px;
+}
+
+.sidebarNav button.active,
+.sidebarNav a.active,
+.sidebarGroup button.active,
+.sidebarGroup a.active {
+  color: #4455f2;
+  background: #eef1ff;
+  font-weight: 600;
+}
+
+.sidebarNav a[href='/agents'],
+.sidebarNav button[title='全局搜索'] {
+  display: none;
+}
+
+.groupHeader button {
+  color: #8b94a2;
+}
+
+.sidebarConversationsGroup,
+.workflowsGroup {
+  margin-bottom: 15px;
+}
+
+.sidebarConversationItem,
+.workflowListRow {
+  min-height: 30px;
+}
+
+.sidebarConversationBtn,
+.workflowItem {
+  font-size: 12px;
+}
+
+.sidebarFooter {
+  padding-top: 8px;
+}
+
+.sidebarFooter a.sidebarAccount {
+  min-height: 52px;
+  margin-bottom: 6px;
+  padding: 8px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.sidebarFooter a.sidebarAccount:hover {
+  border-color: #e4e8ef;
+  background: #fff;
+}
+
+.sidebarAccountAvatar {
+  width: 32px;
+  height: 32px;
+  color: #6477ed;
+  background: #eaf0ff;
+}
+
+.sidebarAccountMeta strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sidebarAccountMeta small {
+  font-size: 10px;
+}
+
+.chatModule {
+  height: calc(100vh - 28px);
+  margin: 14px 12px 14px 0;
+  border: 1px solid #edf0f4;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.chatExperience {
+  border-radius: inherit;
+  background: #fff;
+}
+
+.chatView.chatLanding {
+  align-items: center;
+  justify-content: flex-start;
+  overflow: auto;
+  padding: clamp(90px, 17vh, 140px) 24px 64px;
+}
+
+.chatLanding .chatGreeting {
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0;
+}
+
+.chatLanding .chatGreeting h1 {
+  color: #17191f;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.chatLanding .chatGreeting p {
+  color: #717a88;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.chatLanding .chatInputArea {
+  width: min(736px, 100%);
+  margin-top: 36px;
+  padding: 0;
+  border: 0;
+}
+
+.chatLanding .chatInputForm {
+  min-height: 82px;
+  padding: 15px 20px 6px;
+  border: 1px solid #e7ebf0;
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  background: #fff;
+  box-shadow: 0 10px 20px rgba(25, 42, 70, .06);
+}
+
+.chatLanding .chatInputForm:focus-within {
+  border-color: #dce3ec;
+  box-shadow: 0 10px 24px rgba(67, 83, 111, .11);
+}
+
+.chatLanding .chatInput {
+  min-height: 48px;
+  color: #3e4654;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.chatLanding .chatInputToolbar {
+  min-height: 48px;
+  margin-top: 0;
+  padding: 0 18px;
+  border: 1px solid #e7ebf0;
+  border-top: 0;
+  border-radius: 0 0 18px 18px;
+  background: #fff;
+  box-shadow: 0 13px 18px rgba(25, 42, 70, .06);
+}
+
+.chatLanding .chatToolbarBtn {
+  width: 30px;
+  height: 30px;
+  color: #606b79;
+}
+
+.chatLanding .chatToolbarBtn img,
+.chatLanding .agentApprovalMode > img {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.chatLanding .agentApprovalMode {
+  gap: 5px;
+  color: #7c8592;
+  font-size: 12px;
+}
+
+.chatLanding .chatSendCircle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.chatLanding .chatSendCircle:hover {
+  background: #f3f5f8;
+}
+
+.chatLanding .chatSendCircle img {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+
+.chatLanding .chatSuggestions {
+  margin-top: 62px;
+}
+
+.chatLanding .chatSuggestionsLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #414957;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chatLanding .chatSuggestionsLabel img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.chatLanding .chatSuggestionsGrid {
+  gap: 12px 18px;
+  margin-top: 16px;
+}
+
+.chatLanding .chatSuggestionItem {
+  min-height: 44px;
+  padding: 0 14px;
+  border-color: #edf0f3;
+  border-radius: 9px;
+  background: #fff;
+  color: #697382;
+  font-size: 13px;
+}
+
+.chatLanding .chatSuggestionItem::after {
+  margin-left: auto;
+  color: #929aa7;
+  content: '›';
+  font-size: 22px;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.chatLanding .chatSuggestionItem:hover {
+  border-color: #dce4fb;
+  background: #f9faff;
+  color: #4c61e8;
+}
+
+.chatLanding .chatSuggestionIcon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+@media (max-width: 1000px) {
+  .simShell {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  .chatModule {
+    margin-right: 10px;
+  }
+
+  .chatLanding .chatInputArea {
+    width: min(736px, calc(100vw - 264px));
+  }
+}
+
+@media (max-width: 760px) {
+  .simShell,
+  .simShell.sidebarCollapsed {
+    display: block;
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .simSidebar {
+    display: none;
+  }
+
+  .chatModule {
+    height: calc(100dvh - 24px);
+    margin: 12px;
+  }
+
+  .chatView.chatLanding {
+    padding: 90px 18px 40px;
+  }
+
+  .chatLanding .chatInputArea {
+    width: 100%;
+  }
+
+  .chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.homeSidebarIcon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.homeSidebarCollapse {
+  width: 20px;
+  height: 16px;
+  object-fit: contain;
+}
+
+/* ── 首页设计稿二次对齐：导航、欢迎区和输入操作 ── */
+.simShell {
+  grid-template-columns: 244px minmax(0, 1fr);
+  background: #f6f7fb;
+}
+
+.simSidebar {
+  background: #f6f7fa;
+  padding: 16px 12px 12px;
+}
+
+.simSidebar .workspaceIdentity {
+  min-height: 40px;
+  color: #252b3a;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.simSidebar .workspaceBrandMini {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.sidebarBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
+
+.sidebarNav { order: 1; margin: 0 0 10px; }
+.sidebarConversationsGroup { order: 2; }
+.sidebarFlowAppsGroup { order: 3; }
+.workflowsGroup { order: 4; }
+.sidebarResourcesGroup { order: 5; }
+
+.sidebarNav,
+.sidebarGroup {
+  margin-bottom: 10px;
+}
+
+.sidebarFlowAppsGroup {
+  padding-top: 2px;
+}
+
+.sidebarNav button,
+.sidebarNav a,
+.sidebarGroup button,
+.sidebarGroup a,
+.sidebarFooter button,
+.sidebarFooter a {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #596273;
+  font-size: 13px;
+}
+
+.sidebarNav button.active,
+.sidebarNav a.active,
+.sidebarGroup button.active,
+.sidebarGroup a.active {
+  color: #5c5eea;
+  background: #ececff;
+  font-weight: 600;
+}
+
+.sidebarGroup > span,
+.groupHeader > span,
+.groupHeader .sidebarConversationToggle > span,
+.groupHeader .sidebarWorkflowToggle > span {
+  color: #8a92a1;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.groupHeader {
+  min-height: 30px;
+}
+
+.groupHeader .sidebarConversationToggle,
+.groupHeader .sidebarWorkflowToggle {
+  min-height: 30px;
+  padding-left: 7px;
+}
+
+.groupHeader .sidebarGroupMore {
+  min-height: 28px;
+  padding: 0 7px;
+  color: #9aa2b0;
+  font-size: 11px;
+}
+
+.sidebarConversationBtn,
+.workflowItem {
+  color: #6b7381;
+  font-size: 12px;
+}
+
+.homeSidebarIcon,
+.homeSidebarListIcon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.homeSidebarListIcon {
+  width: 16px;
+  height: 16px;
+}
+
+.sidebarFooter {
+  gap: 4px;
+  padding-top: 10px;
+}
+
+.sidebarFooter a.sidebarAccount {
+  min-height: 48px;
+  margin-bottom: 2px;
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+
+.sidebarFooter .sidebarHelpLink {
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 0 8px;
+  background: transparent;
+}
+
+.sidebarFooter .sidebarHelpLink:hover {
+  background: transparent;
+}
+
+.sidebarHelpLink img {
+  display: block;
+  width: 96px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.chatModule {
+  margin: 12px 12px 12px 0;
+  height: calc(100vh - 24px);
+  border-color: #eceef4;
+  border-radius: 18px;
+}
+
+.chatView.chatLanding {
+  padding: clamp(84px, 14vh, 126px) 28px 64px;
+}
+
+.chatLanding .chatGreeting {
+  gap: 9px;
+}
+
+.chatLanding .chatGreeting h1 {
+  font-size: 28px;
+  letter-spacing: -.4px;
+}
+
+.chatGreetingBrand {
+  position: relative;
+  display: inline-block;
+  margin-left: 2px;
+}
+
+.chatGreetingUnderline {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  display: block;
+  width: 62px;
+  height: auto;
+  max-width: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.chatLanding .chatGreeting p {
+  color: #7b8391;
+  font-size: 14px;
+}
+
+.chatLanding .chatInputArea {
+  position: relative;
+  width: min(736px, 100%);
+  margin-top: 38px;
+}
+
+.chatLanding .chatInputForm {
+  min-height: 88px;
+  padding: 17px 20px 8px;
+  border-color: #e8ebf1;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 8px 20px rgba(30, 41, 59, .055);
+}
+
+.chatLanding .chatInputToolbar {
+  min-height: 50px;
+  padding: 0 18px;
+  border-color: #e8ebf1;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 11px 18px rgba(30, 41, 59, .055);
+}
+
+.chatToolbarMenuAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.chatQuickCreateMenu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: -2px;
+  z-index: 1002;
+  display: grid;
+  width: 164px;
+  padding: 6px;
+  border: 1px solid #e9ebf2;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(31, 41, 55, .14);
+}
+
+.chatQuickCreateMenu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #465066;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chatQuickCreateMenu button:hover {
+  background: #f1f2ff;
+  color: #5b5ee8;
+}
+
+.chatQuickCreateMenu img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.chatResourceMenuAnchor .resourcePalette {
+  left: 0;
+  right: auto;
+  bottom: calc(100% + 10px);
+  max-width: calc(100vw - 56px);
+}
+
+.chatResourceMenuAnchor .resourcePaletteColumn {
+  width: min(360px, calc(100vw - 72px));
+  max-height: min(360px, calc(100dvh - 160px));
+  overflow-y: auto;
+}
+
+.chatResourceMenuAnchor .resourceNestedSubmenu,
+.chatResourceMenuAnchor .resourceSearchSubmenu {
+  position: static;
+  width: auto;
+  min-width: 0;
+  max-height: 220px;
+  margin: 4px 0 4px 12px;
+  border-color: #edf0f5;
+  box-shadow: none;
+}
+
+.chatResourceMenuAnchor .resourceItem {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .chatResourceMenuAnchor .resourcePalette {
+    left: min(-12px, calc(100vw - 392px));
+  }
+
+  .chatLanding .chatInputArea {
+    width: 100%;
+  }
+}
+.homeWorkspaceCaret {
+  width: 10px;
+  height: 6px;
+  object-fit: contain;
+}
+
+.homeSidebarDisclosure {
+  width: 10px;
+  height: 6px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  transition: transform .16s ease;
+}
+
+.homeSidebarDisclosure.collapsed {
+  transform: rotate(-90deg);
+}
+.sidebarAccountMeta small {
+  display: none;
+}
+
+.sidebarAccountMeta {
+  min-width: 0;
+}
+/* 设计稿中审批位于工具栏第二行，页脚仅展示账户与帮助反馈。 */
+.chatLanding .chatInputToolbar {
+  position: relative;
+  align-items: flex-start;
+  min-height: 70px;
+  padding: 8px 18px;
+}
+
+.chatLanding .chatToolbarLeft,
+.chatLanding .chatToolbarRight {
+  min-height: 32px;
+}
+
+.chatLanding .chatToolbarRight {
+  padding-top: 1px;
+}
+
+.chatLanding .agentApprovalMode {
+  position: absolute;
+  bottom: 9px;
+  left: 18px;
+  min-height: 18px;
+  gap: 4px;
+  color: #88909e;
+  font-size: 10px;
+}
+
+.chatLanding .agentApprovalMode > img {
+  width: 14px;
+  height: 14px;
+}
+
+.chatLanding .agentApprovalMode select {
+  height: 18px;
+  padding: 0 14px 0 0;
+  color: #758093;
+  font-size: 10px;
+}
+
+.sidebarAccountMeta small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* ── 首页设计稿最终校准：侧栏字重与输入框控制区 ── */
+.sidebarNav a[href='/agents'] {
+  display: flex;
+}
+
+.sidebarNav button,
+.sidebarNav a,
+.sidebarGroup button,
+.sidebarGroup a,
+.sidebarConversationBtn,
+.workflowItem,
+.sidebarFooter button,
+.sidebarFooter a {
+  font-weight: 400;
+}
+
+.sidebarNav button.active,
+.sidebarNav a.active,
+.sidebarGroup button.active,
+.sidebarGroup a.active,
+.sidebarConversationItem.active .sidebarConversationBtn,
+.workflowListRow.active .workflowItem {
+  font-weight: 500;
+}
+
+.groupHeader .sidebarConversationToggle > span,
+.groupHeader .sidebarWorkflowToggle > span,
+.sidebarGroup > span,
+.groupHeader .sidebarGroupMore {
+  font-weight: 400;
+}
+
+.sidebarAgentLink {
+  color: #596273;
+}
+
+.sidebarFooter .sidebarHelpLink {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  gap: 9px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #596273;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.sidebarFooter .sidebarHelpLink:hover {
+  background: #eef3fb;
+}
+
+.sidebarHelpIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 1.5px solid #687386;
+  border-radius: 50%;
+  color: #687386;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.chatLanding .chatInputToolbar {
+  min-height: 72px;
+  padding: 7px 18px 8px;
+}
+
+.chatLanding .chatToolbarLeft,
+.chatLanding .chatToolbarRight {
+  min-height: 32px;
+  gap: 4px;
+}
+
+.chatLanding .chatToolbarBtn,
+.chatLanding .chatVoiceButton,
+.chatLanding .chatSendCircle {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+}
+
+.chatLanding .chatToolbarBtn img,
+.chatLanding .chatVoiceButton img,
+.chatLanding .chatSendCircle img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.chatLanding .agentApprovalMode {
+  bottom: 7px;
+  left: 18px;
+  height: 22px;
+  min-height: 22px;
+  gap: 4px;
+  padding: 0;
+  border-radius: 5px;
+  color: #7d8796;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.chatLanding .agentApprovalMode:hover {
+  background: transparent;
+  color: #657083;
+}
+
+.chatLanding .agentApprovalMode > img {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  object-fit: contain;
+}
+
+.chatLanding .agentApprovalModeLabel {
+  color: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.chatLanding .agentApprovalMode select {
+  width: 91px;
+  max-width: 91px;
+  height: 22px;
+  appearance: none;
+  padding: 0 16px 0 0;
+  border: 0;
+  background-color: transparent;
+  background-image: url('/home-ui/dropdown.png');
+  background-repeat: no-repeat;
+  background-position: right 2px center;
+  background-size: 8px 5px;
+  color: #667285;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 22px;
+}
+
+.chatLanding .chatToolbarRight {
+  padding-top: 0;
+}
+/* ── 图4/5/6最终对齐：侧栏、输入框审批底栏、完整资源级联菜单 ── */
+.simSidebar .workspaceBrandMini {
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border-radius: 9px;
+  background: #e6f3ff;
+  object-fit: contain;
+}
+
+.sidebarNav button.active {
+  background: transparent;
+  color: #252b35;
+  font-weight: 500;
+}
+
+.sidebarNav button,
+.sidebarNav a,
+.sidebarGroup button,
+.sidebarGroup a {
+  color: #343b47;
+}
+
+.sidebarGroup > span {
+  margin: 8px 10px 7px;
+  color: #272d37;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.groupHeader .sidebarConversationToggle > span,
+.groupHeader .sidebarWorkflowToggle > span {
+  color: #9299a6;
+  font-weight: 400;
+}
+
+.groupHeader .sidebarGroupMore {
+  display: inline-flex;
+  width: auto;
+  min-width: 34px;
+  padding: 0 3px;
+  white-space: nowrap;
+  color: #9aa1ad;
+  font-size: 11px;
+  line-height: 28px;
+}
+
+.sidebarConversationBtn,
+.workflowItem {
+  color: #626b79;
+}
+
+.sidebarConversationItem.active .sidebarConversationBtn,
+.workflowListRow.active .workflowItem {
+  color: #2b3646;
+  background: #f0f2f5;
+  font-weight: 400;
+}
+
+.sidebarResourcesGroup > a,
+.sidebarResourcesGroup > button {
+  color: #29313d;
+  font-weight: 500;
+}
+
+.sidebarAccountAvatar:not(.hasAvatar) {
+  position: relative;
+  color: transparent;
+  background:
+    radial-gradient(circle at 50% 35%, #6290ff 0 4px, transparent 4.5px),
+    radial-gradient(ellipse at 50% 82%, #6290ff 0 9px, transparent 9.5px),
+    #eaf1ff;
+  font-size: 0;
+}
+
+.sidebarAccountAvatar:not(.hasAvatar)::after {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  color: #6e97ff;
+  content: '✦';
+  font-size: 8px;
+  line-height: 1;
+}
+
+.sidebarFooterActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+.sidebarFooter .sidebarLogoutButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  flex: 0 0 36px;
+  padding: 0;
+  border: 1px solid #e1e5eb;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.sidebarLogoutButton img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.sidebarFooter .sidebarHelpLink {
+  width: auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #e1e5eb;
+  border-radius: 9px;
+  background: #fff;
+  color: #343b47;
+}
+
+.sidebarFooter .sidebarHelpLink:hover,
+.sidebarFooter .sidebarLogoutButton:hover {
+  border-color: #d2d8e2;
+  background: #f8f9fb;
+}
+
+.sidebarHelpIcon {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+  border-width: 1.5px;
+  font-size: 12px;
+}
+
+.chatLanding .chatInputForm {
+  min-height: 82px;
+}
+
+.chatLanding .chatInputToolbar {
+  position: relative;
+  align-items: center;
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: 0 0 16px 16px;
+}
+
+.chatLanding .chatToolbarLeft,
+.chatLanding .chatToolbarRight {
+  min-height: 32px;
+}
+
+.chatApprovalBar {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 18px;
+  border-radius: 0 0 16px 16px;
+  background: #f7f7f8;
+  box-shadow: 0 12px 18px rgba(30, 41, 59, .06);
+}
+
+.chatLanding .chatApprovalBar .agentApprovalMode {
+  position: static;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: #7a8493;
+}
+
+.chatLanding .chatApprovalBar .agentApprovalMode > img {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+}
+
+.chatLanding .chatApprovalBar .agentApprovalModeLabel,
+.chatLanding .chatApprovalBar .agentApprovalMode select {
+  font-size: 12px;
+}
+
+.chatLanding .chatApprovalBar .agentApprovalMode select {
+  width: 92px;
+  height: 24px;
+  line-height: 24px;
+}
+
+.chatResourceMenuAnchor .resourcePalette {
+  position: absolute;
+  right: auto;
+  bottom: calc(100% + 12px);
+  left: -12px;
+  display: flex;
+  align-items: flex-start;
+  max-width: calc(100vw - 48px);
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+}
+
+.chatResourceMenuAnchor .resourcePalettePrimary {
+  width: 258px;
+  max-height: min(430px, calc(100dvh - 130px));
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid #e5e8ef;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(38, 48, 65, .14);
+}
+
+.chatResourceMenuAnchor .resourcePaletteSearch {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid #e4e7ed;
+  border-radius: 9px;
+  background: #fff;
+  color: #758092;
+}
+
+.chatResourceMenuAnchor .resourcePaletteSearch input {
+  font-size: 12px;
+}
+
+.chatResourceMenuAnchor .resourcePaletteBody {
+  padding-top: 8px;
+}
+
+.chatResourceMenuAnchor .resourceCategoryHeader {
+  min-height: 40px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #313844;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.chatResourceMenuAnchor .resourceCategoryHeader:hover,
+.chatResourceMenuAnchor .resourceCategoryHeader.active {
+  background: #f1f1f2;
+  color: #4f5cff;
+}
+
+.chatResourceMenuAnchor .resourceCategoryIcon {
+  width: 24px;
+  flex-basis: 24px;
+}
+
+.resourceDesignIcon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.resourceDesignItemIcon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.chatResourceMenuAnchor .resourceCategoryArrow {
+  width: 15px;
+  height: 15px;
+  color: #8d96a5;
+}
+
+.chatResourceMenuAnchor .resourceNestedSubmenu,
+.chatResourceMenuAnchor .resourceSearchSubmenu {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 18px);
+  width: 280px;
+  min-width: 280px;
+  max-height: min(300px, calc(100dvh - 170px));
+  margin: 0;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid #e5e8ef;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 10px 26px rgba(38, 48, 65, .14);
+}
+
+.chatResourceMenuAnchor .resourceItem {
+  min-width: 0;
+  min-height: 40px;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #525b69;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.chatResourceMenuAnchor .resourceItem:hover,
+.chatResourceMenuAnchor .resourceItem.selected {
+  background: #f1f1f2;
+}
+
+@media (max-width: 900px) {
+  .chatResourceMenuAnchor .resourceNestedSubmenu,
+  .chatResourceMenuAnchor .resourceSearchSubmenu {
+    position: static;
+    width: auto;
+    min-width: 0;
+    max-height: 190px;
+    margin: 4px 0 2px 10px;
+    box-shadow: none;
+  }
+}
+/* 首页设计稿最终校准：红框区域 */
+.groupHeader .sidebarGroupMore {
+  flex: 0 0 34px;
+  width: 34px;
+  min-width: 34px;
+  min-height: 26px;
+  justify-content: flex-end;
+  padding: 0;
+  color: #989faa;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.chatLanding .chatInputArea,
+.chatLanding .chatSuggestions,
+.chatLanding .chatSuggestionsGrid {
+  box-sizing: border-box;
+  width: min(736px, 100%);
+  max-width: 100%;
+}
+
+.chatLanding .chatInputForm {
+  min-height: 76px;
+  padding: 14px 20px 4px;
+}
+
+.chatLanding .chatInput {
+  min-height: 48px;
+}
+
+.chatLanding .chatSuggestions {
+  margin-top: 54px;
+}
+
+.chatLanding .chatSuggestionsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+
+.chatLanding .chatSuggestionItem {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.sidebarAccountAvatar:not(.hasAvatar) {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  background:
+    radial-gradient(circle at 50% 34%, #6290ff 0 3.5px, transparent 4px),
+    radial-gradient(ellipse at 50% 78%, #6290ff 0 7px, transparent 7.5px),
+    #eaf1ff;
+}
+
+.sidebarAccountAvatar:not(.hasAvatar)::after {
+  top: 3px;
+  right: 3px;
+  font-size: 7px;
+}
+
+.sidebarFooterActions {
+  min-height: 36px;
+  padding: 0 8px;
+}
+
+.sidebarFooter .sidebarLogoutButton {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.sidebarLogoutButton img {
+  width: 32px;
+  height: 32px;
+}
+
+.sidebarFooter .sidebarLogoutButton:hover {
+  border-color: transparent;
+  background: #eef3fb;
+}
+
+@media (max-width: 760px) {
+  .chatLanding .chatInputArea,
+  .chatLanding .chatSuggestions,
+  .chatLanding .chatSuggestionsGrid {
+    width: 100%;
+  }
+
+  .chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 侧栏列表交互校准：新增按钮、独立滚动区与昵称头像 */
+.groupHeader .sidebarGroupMore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  flex: 0 0 28px;
+  padding: 0;
+  border-radius: 7px;
+  color: #7d8796;
+  line-height: 1;
+}
+
+.groupHeader .sidebarGroupMore > span {
+  display: block;
+  font-size: 22px;
+  font-weight: 300;
+  line-height: 24px;
+  transform: translateY(-1px);
+}
+
+.groupHeader .sidebarGroupMore:hover {
+  background: #eef1f6;
+  color: #4f5f75;
+}
+
+.sidebarConversationList,
+.sidebarWorkflowList {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 0;
+  max-height: 120px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-color: #c9d1de transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.sidebarConversationList::-webkit-scrollbar,
+.sidebarWorkflowList::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebarConversationList::-webkit-scrollbar-thumb,
+.sidebarWorkflowList::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #c9d1de;
+}
+
+.sidebarConversationList::-webkit-scrollbar-track,
+.sidebarWorkflowList::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebarAccountAvatar:not(.hasAvatar) {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  background: #eaf0ff;
+  color: #6477ed;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sidebarAccountAvatar:not(.hasAvatar)::after {
+  display: none;
+  content: none;
+}
+
+/* 仅记录列表独立滚动，侧栏本身不再出现贯穿全高的滚动条。 */
+.sidebarBody {
+  overflow: hidden;
+  padding-right: 0;
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+
+.sidebarBody::-webkit-scrollbar {
+  display: none;
+}
+
+/* 输入区域的工具栏与正文之间保留设计稿分隔线。 */
+.chatLanding .chatInputToolbar {
+  border-top: 1px solid #edf0f4;
+}
+
+.chatLanding .chatSuggestionItem {
+  border-color: #e9edf3;
+  background: #f8f9fb;
+}
+
+.chatLanding .chatSuggestionItem:hover {
+  border-color: #dce4fb;
+  background: #f3f5fa;
+}
+
+/* 工作流操作使用浮层，避免在三行滚动区内挤压、覆盖列表项。 */
+.sidebarWorkflowList:has(.workflowListRow.menuOpen),
+.sidebarConversationList:has(.sidebarConversationItem.menuOpen) {
+  max-height: none;
+  overflow: visible;
+}
+
+.workflowListRow.menuOpen {
+  z-index: 30;
+}
+
+.workflowMenu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  right: 2px;
+  width: 138px;
+  margin: 0;
+}
+
+/* 资源选择器按设计稿作为可点击的双列级联浮层。 */
+.chatResourceMenuAnchor {
+  z-index: 100;
+}
+
+.chatResourceMenuAnchor .resourcePalette {
+  z-index: 1200;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.chatResourceMenuAnchor .resourcePalettePrimary {
+  width: 258px;
+  max-height: none;
+  overflow: visible;
+}
+
+.chatResourceMenuAnchor .resourcePaletteBody,
+.chatResourceMenuAnchor .resourceRowWrap {
+  overflow: visible;
+}
+
+.chatResourceMenuAnchor .resourceNestedSubmenu,
+.chatResourceMenuAnchor .resourceSearchSubmenu {
+  top: 0;
+  left: calc(100% + 14px);
+  width: 280px;
+  min-width: 280px;
+  max-height: 260px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* 图3首页主内容比例。 */
+.chatView.chatLanding {
+  padding-top: clamp(110px, 19vh, 148px);
+}
+
+.chatLanding .chatInputArea,
+.chatLanding .chatSuggestions,
+.chatLanding .chatSuggestionsGrid {
+  width: min(790px, 100%);
+}
+
+.chatLanding .chatInputArea {
+  margin-top: 40px;
+  overflow: visible;
+}
+
+.chatLanding .chatInputForm {
+  min-height: 92px;
+  padding: 16px 20px 8px;
+}
+
+.chatLanding .chatInputToolbar {
+  min-height: 50px;
+  overflow: visible;
+}
+
+.chatLanding .chatApprovalBar {
+  min-height: 36px;
+}
+
+.chatLanding .chatSuggestions {
+  margin-top: 62px;
+}
+
+.chatLanding .chatSuggestionItem {
+  min-height: 46px;
+  background: #fafbfc;
+}
+
+/* ── 运行日志 UI 设计稿（doc/ui/log）最终还原 ── */
+.logsModulePage {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 30px 26px 0;
+  background: #fff;
+  color: #343b47;
+}
+
+.logsModulePage .logsPageHeader {
+  align-items: flex-start;
+  flex: 0 0 52px;
+  padding: 0;
+  border: 0;
+}
+
+.logsPageTitle {
+  display: grid;
+  gap: 3px;
+}
+
+.logsModulePage .logsPageTitle h1 {
+  color: #30343b;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 28px;
+}
+
+.logsModulePage .logsPageTitle > span {
+  color: #8490a2;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.logsPageActions {
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.logsPageActions > button {
+  min-width: 53px;
+  min-height: 33px;
+  gap: 4px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: #eef1ff;
+  color: #4f5eff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.logsPageActions > button:hover {
+  background: #e5e9ff;
+  color: #4051f5;
+}
+
+.logsPageActions > button img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+
+.logsModulePage .logsShell {
+  overflow: hidden;
+}
+
+.logsModulePage .logsToolbar {
+  flex: 0 0 64px;
+  gap: 18px;
+  padding: 0;
+  border: 0;
+}
+
+.logsToolbarStart,
+.logsToolbarEnd,
+.logsModulePage .logsFilters {
+  display: flex;
+  align-items: center;
+}
+
+.logsToolbarStart {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 10px;
+}
+
+.logsViewTabs {
+  box-sizing: border-box;
+  flex: 0 0 118px;
+  height: 31px;
+  padding: 2px;
+  border-radius: 7px;
+  background: #f3f4f6;
+}
+
+.logsViewTabs button {
+  width: 57px;
+  min-height: 27px;
+  padding: 0;
+  border-radius: 6px;
+  color: #7b8492;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.logsViewTabs button.active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(30, 41, 59, .08);
+  color: #333941;
+  font-weight: 500;
+}
+
+.logsModulePage .logsSearch {
+  box-sizing: border-box;
+  width: min(330px, 36vw);
+  min-height: 31px;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid #e5e9ef;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.logsModulePage .logsSearch:focus-within {
+  border-color: #aeb9ff;
+  box-shadow: 0 0 0 2px rgba(79, 94, 255, .08);
+}
+
+.logsModulePage .logsSearch img {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  object-fit: contain;
+}
+
+.logsModulePage .logsSearch input {
+  height: 29px;
+  color: #4a5260;
+  font-size: 12px;
+}
+
+.logsModulePage .logsSearch input::placeholder {
+  color: #8e96a3;
+}
+
+.logsToolbarEnd {
+  flex: 0 0 auto;
+}
+
+.logsModulePage .logsFilters {
+  gap: 10px;
+}
+
+.logsModulePage .logsFilters select,
+.logsModulePage .logsIconButton {
+  box-sizing: border-box;
+  height: 31px;
+  min-height: 31px;
+  border: 1px solid #e5e9ef;
+  border-radius: 7px;
+  background-color: #fff;
+  color: #4c535e;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.logsModulePage .logsFilters select {
+  width: 132px;
+  appearance: none;
+  padding: 0 34px 0 13px;
+  background-image: url('/logs-ui/dropdown.png');
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 9px 6px;
+}
+
+.logsModulePage .logsIconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 98px;
+  padding: 0 13px;
+}
+
+.logsModulePage .logsIconButton img {
+  width: 12px;
+  height: 12px;
+  object-fit: contain;
+}
+
+.logsModulePage .logsWorkbench {
+  overflow: hidden;
+}
+
+.logsModulePage .logsRunList {
+  border: 0;
+  background: #fff;
+  overflow: auto;
+}
+
+.logsTableHeader,
+.logsModulePage .logsRunRow {
+  box-sizing: border-box;
+  grid-template-columns: minmax(250px, 2.05fr) minmax(180px, 1.2fr) minmax(145px, 1fr) 96px minmax(100px, .85fr) 70px 64px;
+  gap: 12px;
+  min-width: 1000px;
+  padding: 0 14px;
+}
+
+.logsTableHeader {
+  min-height: 40px;
+  border: 0;
+  background: #fafafa;
+  color: #4f5661;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.logsModulePage .logsRunRow {
+  min-height: 46px;
+  border-bottom: 1px solid #f0f1f3;
+  color: #535b67;
+}
+
+.logsModulePage .logsRunRow:hover {
+  background: #fafbfc;
+}
+
+.logsModulePage .logsRunRow.active {
+  border-color: #edf0f4;
+  background: #f7f8fb;
+  box-shadow: inset 2px 0 0 #5967ff;
+}
+
+.logsModulePage .logsRunPrimary {
+  align-items: center;
+  gap: 7px;
+}
+
+.logsModulePage .logsRunPrimary > img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  object-fit: contain;
+}
+
+.logsModulePage .logsRunPrimary > span {
+  gap: 1px;
+}
+
+.logsModulePage .logsRunPrimary strong {
+  color: #444b55;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.logsModulePage .logsRunPrimary small {
+  color: #7f8793;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 14px;
+}
+
+.logsRunUser,
+.logsRunDate,
+.logsRunModel,
+.logsRunNumber {
+  min-width: 0;
+  overflow: hidden;
+  color: #5d6570;
+  font-size: 11px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logsRunStatus {
+  display: flex;
+  align-items: center;
+}
+
+.logsStatusAsset {
+  display: block;
+  width: auto;
+  height: 20px;
+  object-fit: contain;
+}
+
+.logsModulePage .traceStatusBadge {
+  min-width: 42px;
+  padding: 3px 8px;
+  text-align: center;
+}
+
+.logsModulePage .traceStatusBadge.pending {
+  border: 1px solid #b9ddff;
+  background: #f4faff;
+  color: #2789e5;
+}
+
+.logsModulePage .logsRunEmpty {
+  min-height: 180px;
+}
+
+.logsDashboard {
+  padding: 0;
+  background: #fff;
+}
+
+@media (max-width: 1180px) {
+  .logsModulePage {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+
+  .logsModulePage .logsToolbar {
+    align-items: center;
+    flex-direction: row;
+    padding: 0;
+  }
+
+  .logsModulePage .logsSearch {
+    width: min(280px, 30vw);
+  }
+}
+
+@media (max-width: 900px) {
+  .logsModulePage {
+    padding: 20px 14px 0;
+  }
+
+  .logsModulePage .logsPageHeader {
+    flex-direction: row;
+    padding: 0;
+  }
+
+  .logsModulePage .logsToolbar {
+    align-items: stretch;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 0;
+  }
+
+  .logsToolbarStart,
+  .logsToolbarEnd {
+    width: 100%;
+  }
+
+  .logsModulePage .logsSearch {
+    width: 100%;
+  }
+
+  .logsToolbarEnd,
+  .logsModulePage .logsFilters {
+    justify-content: flex-end;
+  }
+}

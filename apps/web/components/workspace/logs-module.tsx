@@ -2,18 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import {
-  BarChart3,
   ChevronDown,
   ChevronUp,
-  Download,
-  List,
   Loader2,
-  RefreshCw,
-  Search,
-  Workflow,
   X,
 } from 'lucide-react'
 import { fetchAllWorkflowRuns, fetchWorkflowRunDetail, type WorkflowRun } from '@/lib/workflows'
+import { getCurrentUser } from '@/lib/auth-session'
 import { WorkflowOverview } from '@/components/workspace/logs/overview-panels'
 import { WorkflowRunList } from '@/components/workspace/logs/run-list'
 import { WorkflowTraceView } from '@/components/workspace/logs/trace-view'
@@ -43,11 +38,12 @@ function csvCell(value: unknown) {
   return `"${text.replace(/"/g, '""')}"`
 }
 
-function downloadWorkflowRuns(runs: WorkflowRun[]) {
-  const header = ['运行 ID', '工作流', '调用来源', '状态', '模型', 'Tokens', '耗时(ms)', '运行时间']
+function downloadWorkflowRuns(runs: WorkflowRun[], userEmail: string) {
+  const header = ['运行 ID', '工作流', '用户', '调用来源', '状态', '模型', 'Tokens', '耗时(ms)', '运行时间']
   const rows = runs.map(run => [
     run.id,
     run.workflowName,
+    userEmail,
     run.invocationSource || 'platform',
     run.status,
     run.model,
@@ -77,6 +73,15 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
   const [loading, setLoading] = useState(false)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [userEmail, setUserEmail] = useState('—')
+
+  useEffect(() => {
+    let active = true
+    getCurrentUser()
+      .then((user) => { if (active) setUserEmail(user.email || '—') })
+      .catch(() => { if (active) setUserEmail('—') })
+    return () => { active = false }
+  }, [])
 
   async function hydrateWorkflowRun(run: WorkflowRun) {
     if (run.steps?.length && run.traceSpans?.length) return
@@ -169,34 +174,37 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
     <section className="modulePage logsModulePage">
       <header className="logsPageHeader">
         <div className="logsPageTitle">
-          <span>审计与日志</span>
           <h1>运行日志</h1>
+          <span>审计与日志</span>
         </div>
         <div className="logsPageActions">
           <button
             disabled={!filteredRuns.length}
-            onClick={() => downloadWorkflowRuns(filteredRuns)}
+            onClick={() => downloadWorkflowRuns(filteredRuns, userEmail)}
             type="button"
           >
-            <Download size={15} /> 导出
+            <img src="/logs-ui/export.png" alt="" />导出
           </button>
           <button onClick={() => void loadRuns()} type="button">
-            {loading ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />} 刷新
+            {loading ? <Loader2 size={14} className="spin" /> : <img src="/logs-ui/refresh.png" alt="" />}刷新
           </button>
-          <div className="logsViewTabs">
-            <button className={viewMode === 'logs' ? 'active' : ''} onClick={() => setViewMode('logs')} type="button"><List size={14} />日志</button>
-            <button className={viewMode === 'dashboard' ? 'active' : ''} onClick={() => setViewMode('dashboard')} type="button"><BarChart3 size={14} />概览</button>
-          </div>
+
         </div>
       </header>
       <div className="logsShell">
         <div className="logsToolbar">
-          <label className="logsSearch">
-            <Search size={15} />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索日志、状态、模型..." />
-          </label>
+          <div className="logsToolbarStart">
+            <div className="logsViewTabs">
+              <button className={viewMode === 'logs' ? 'active' : ''} onClick={() => setViewMode('logs')} type="button">日志</button>
+              <button className={viewMode === 'dashboard' ? 'active' : ''} onClick={() => setViewMode('dashboard')} type="button">概览</button>
+            </div>
+            <label className="logsSearch">
+              <img src="/logs-ui/search.png" alt="" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索日志、状态、模型" />
+            </label>
+          </div>
           <div className="logsToolbarEnd">
-            <span className="logsScopeLabel"><Workflow size={14} /> 工作流运行</span>
+
             <div className="logsFilters">
               <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="运行状态筛选">
                 <option value="all">全部状态</option>
@@ -213,7 +221,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                 <option value="status">按状态</option>
               </select>
               <button type="button" className="logsIconButton" onClick={() => setOrder((value) => value === 'desc' ? 'asc' : 'desc')} title={order === 'desc' ? '切换为升序' : '切换为降序'}>
-                {order === 'desc' ? <ChevronDown size={14} /> : <ChevronUp size={14} />}{order === 'desc' ? '降序' : '升序'}
+                {order === 'desc' ? '降序' : '升序'}<img src="/logs-ui/sort.png" alt="" />
               </button>
             </div>
           </div>
@@ -243,7 +251,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
           </section>
         ) : (
           <div className={`logsWorkbench ${activeRun ? 'detailOpen' : ''}`}>
-            <WorkflowRunList runs={filteredRuns} activeRunId={activeRun?.id || null} onSelect={selectWorkflowRun} loading={loading} />
+            <WorkflowRunList runs={filteredRuns} activeRunId={activeRun?.id || null} onSelect={selectWorkflowRun} loading={loading} userLabel={userEmail} />
 
             {activeRun ? (
               <aside className="logsDetailPane">

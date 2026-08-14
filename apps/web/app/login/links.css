@@ -1,1 +1,17 @@
-.forgotLink{margin-top:-10px;text-align:right;color:#2563eb;font-size:12px}.forgotLink:hover{text-decoration:underline}
+.forgotLink {
+  align-self: center;
+  width: 80px;
+  height: 24px;
+  margin-top: 22px;
+  color: #666;
+  font-family: "Source Han Sans CN", "Noto Sans SC", sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.forgotLink:hover {
+  color: #4b7dff;
+}

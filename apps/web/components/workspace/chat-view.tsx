@@ -6,7 +6,7 @@
  */
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, Database, FileText, History, Loader2, Logs, Mic, Paperclip, Plus, ShieldCheck, Slash, Table2, Workflow, X } from 'lucide-react'
+import { Database, FileText, History, Loader2, Logs, Table2, Workflow, X } from 'lucide-react'
 import { useConversationStore } from '@/stores/conversation'
 import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
 import { ConversationInputHistory } from '@/components/workspace/conversation-input-history'
@@ -24,10 +24,10 @@ function deriveSurface(refs: AgentResourceRef[]): AgentSurface {
 }
 
 const suggestedActions = [
-  { icon: '🔗', label: '接入企业微信通知' },
-  { icon: '', label: '增加知识库检索节点' },
-  { icon: '⏰', label: '改成工作日 9 点运行' },
-  { icon: '', label: '把结果写入客户表' },
+  { icon: '/home-ui/recommend-connect.png', label: '接入企业微信通知推送' },
+  { icon: '/home-ui/recommend-workflow.png', label: '增加知识库检索节点' },
+  { icon: '/home-ui/recommend-schedule.png', label: '配置工作日早九点自动运行' },
+  { icon: '/home-ui/table.png', label: '流程结果同步写入客户表单' },
 ]
 
 function ResourceRefIcon({ type }: { type: string }) {
@@ -229,7 +229,7 @@ export function ChatView({
 
   return (
     <div className={`chatExperience${historyOpen ? ' historyOpen' : ''}`}>
-      <section className="chatView">
+      <section className={`chatView${!hasMessages ? ' chatLanding' : ''}`}>
       {userMessages.length > 0 ? <button
         className="chatHistoryToggle"
         aria-expanded={historyOpen}
@@ -289,27 +289,13 @@ export function ChatView({
       {/* ── 居中问候（无消息时）── */}
       {!hasMessages && (
         <div className="chatGreeting">
-          <h1>千智，能帮你做什么？</h1>
-          <p>描述你想自动化的业务流程，我会为你生成工作流。</p>
+          <h1>Hi，我是<span className="chatGreetingBrand">千智<img className="chatGreetingUnderline" src="/home-ui/title-underline.png" alt="" /></span></h1>
+          <p>一键搭建自动化业务流程，打造智能高效业务门户</p>
         </div>
       )}
 
       {/* ── 输入区 ── */}
       <div className="chatInputArea">
-        {/* 资源面板 */}
-        <div style={{ position: 'relative', display: 'inline-block' }}>
-          <ResourcePalette
-            open={showResourcePalette}
-            onClose={() => setShowResourcePalette(false)}
-            workflows={workflows}
-            selectedRefs={selectedResourceRefs}
-            onSelectResource={(ref) => setSelectedResourceRefs((prev) => (
-              prev.some((item) => item.type === ref.type && item.id === ref.id) ? prev : [...prev, ref]
-            ))}
-            onDeselectResource={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))}
-            onSelectWorkflow={onSelectWorkflow}
-          />
-        </div>
 
         {/* 附件列表 */}
         <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
@@ -322,20 +308,34 @@ export function ChatView({
             className="chatInput"
             disabled={generating}
             onKeyDown={handleInputKeyDown}
-            placeholder="需要千智做什么呢？"
+            placeholder="你想完成什么工作？交给千智来处理"
             rows={2}
           />
         </form>
         <div className="chatInputToolbar">
           <div className="chatToolbarLeft">
-            <button
-              type="button"
-              className="chatToolbarBtn"
-              title="添加资源"
-              onClick={() => setShowResourcePalette((v) => !v)}
-            >
-              <Plus size={17} />
-            </button>
+            <div className="chatToolbarMenuAnchor chatResourceMenuAnchor" onMouseDown={(event) => event.stopPropagation()}>
+              <button
+                type="button"
+                className="chatToolbarBtn"
+                title="添加资源"
+                aria-expanded={showResourcePalette}
+                onClick={() => setShowResourcePalette((value) => !value)}
+              >
+                <img src="/home-ui/add.png" alt="" />
+              </button>
+              <ResourcePalette
+                open={showResourcePalette}
+                onClose={() => setShowResourcePalette(false)}
+                workflows={workflows}
+                selectedRefs={selectedResourceRefs}
+                onSelectResource={(ref) => setSelectedResourceRefs((prev) => (
+                  prev.some((item) => item.type === ref.type && item.id === ref.id) ? prev : [...prev, ref]
+                ))}
+                onDeselectResource={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))}
+                onSelectWorkflow={onSelectWorkflow}
+              />
+            </div>
             <button
               type="button"
               className="chatToolbarBtn"
@@ -343,27 +343,13 @@ export function ChatView({
               disabled={uploading || generating}
               onClick={() => fileInputRef.current?.click()}
             >
-              {uploading ? <Loader2 size={17} className="spin" /> : <Paperclip size={17} />}
+              {uploading ? <Loader2 size={17} className="spin" /> : <img src="/home-ui/attachment.png" alt="" />}
             </button>
-            <button type="button" className="chatToolbarBtn" title="斜杠命令"><Slash size={17} /></button>
-            <span className="chatToolbarDivider" aria-hidden="true" />
-            <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
-              <ShieldCheck size={15} aria-hidden="true" />
-              <span className="agentApprovalModeLabel">审批</span>
-              <select
-                aria-label="审批模式"
-                value={approvalMode}
-                onChange={(event) => onApprovalModeChange(event.target.value as AgentApprovalMode)}
-                disabled={generating}
-              >
-                <option value="risk_only">仅风险操作</option>
-                <option value="ask_every_time">请求批准</option>
-                <option value="full_access">完全权限</option>
-              </select>
-            </label>
+                        <button type="button" className="chatToolbarBtn" title="工具"><img src="/home-ui/resources.png" alt="" /></button>
+
           </div>
           <div className="chatToolbarRight">
-            <button type="button" className="chatToolbarBtn" title="语音"><Mic size={17} /></button>
+            <button type="button" className="chatToolbarBtn chatVoiceButton" title="语音"><img src="/home-ui/microphone.png" alt="" /></button>
             {generating ? (
               <button
                 type="button"
@@ -380,10 +366,26 @@ export function ChatView({
                 form="chat-form"
                 title="发送"
               >
-                <ArrowUp size={18} strokeWidth={2.5} />
+                <img src="/home-ui/send.png" alt="" />
               </button>
             )}
           </div>
+        </div>
+        <div className="chatApprovalBar">
+            <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
+              <img src="/home-ui/approval.png" alt="" />
+              <span className="agentApprovalModeLabel">审批 ·</span>
+              <select
+                aria-label="审批模式"
+                value={approvalMode}
+                onChange={(event) => onApprovalModeChange(event.target.value as AgentApprovalMode)}
+                disabled={generating}
+              >
+                <option value="risk_only">仅风险操作</option>
+                <option value="ask_every_time">请求批准</option>
+                <option value="full_access">完全权限</option>
+              </select>
+            </label>
         </div>
 
         {/* 上传错误提示 */}
@@ -399,7 +401,7 @@ export function ChatView({
         {/* ── 建议操作 ── */}
         {!hasMessages && (
           <div className="chatSuggestions">
-            <span className="chatSuggestionsLabel">建议操作</span>
+            <span className="chatSuggestionsLabel"><img src="/home-ui/recommendation.png" alt="" />智能优化推荐</span>
             <div className="chatSuggestionsGrid">
               {suggestedActions.map((action) => (
                 <button
@@ -409,7 +411,7 @@ export function ChatView({
                   onClick={() => handleSuggestionClick(action.label)}
                   type="button"
                 >
-                  <span>{action.icon}</span>
+                  <img className="chatSuggestionIcon" src={action.icon} alt="" />
                   <span>{action.label}</span>
                 </button>
               ))}
