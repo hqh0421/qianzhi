@@ -147,4 +147,22 @@ test.describe('FR-000 visual baseline', () => {
     await input.press('Escape')
     await expect(page.getByRole('button', { name: '基线工作流', exact: true })).toBeVisible()
   })
+
+  test('sidebar collapse state keeps hydration restore and persistence behavior', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('qianzhi_sidebar_conversations_collapsed', 'true')
+      localStorage.setItem('qianzhi_sidebar_workflows_collapsed', 'true')
+    })
+    await page.goto('/')
+    const conversations = page.getByRole('button', { name: '对话记录', exact: true })
+    const workflows = page.getByRole('button', { name: '工作流列表', exact: true })
+    await expect(conversations).toHaveAttribute('aria-expanded', 'false')
+    await expect(workflows).toHaveAttribute('aria-expanded', 'false')
+    await conversations.click()
+    await workflows.click()
+    await expect.poll(() => page.evaluate(() => ({
+      conversations: localStorage.getItem('qianzhi_sidebar_conversations_collapsed'),
+      workflows: localStorage.getItem('qianzhi_sidebar_workflows_collapsed'),
+    }))).toEqual({ conversations: 'false', workflows: 'false' })
+  })
 })

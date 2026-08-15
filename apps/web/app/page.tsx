@@ -108,6 +108,7 @@ import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-del
 import { SidebarConversationGroup } from '@/features/conversations/components/sidebar-conversation-group'
 import { SidebarWorkflowGroup } from '@/features/workflows/components/sidebar-workflow-group'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
+import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -202,8 +203,13 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const [renamingConversationTitle, setRenamingConversationTitle] = useState('')
   const [sidebarDeleteTarget, setSidebarDeleteTarget] = useState<SidebarDeleteTarget | null>(null)
   const [isDeletingSidebarItem, setIsDeletingSidebarItem] = useState(false)
-  const [isConversationHistoryCollapsed, setIsConversationHistoryCollapsed] = useState(false)
-  const [isWorkflowListCollapsed, setIsWorkflowListCollapsed] = useState(false)
+  const {
+    isConversationHistoryCollapsed,
+    isWorkflowListCollapsed,
+    restoreSidebarCollapseState,
+    toggleConversationHistory,
+    toggleWorkflowList,
+  } = useSidebarCollapseState()
   const currentConversationId = useConversationStore((s) => s.conversationId)
 
   // ── Workflow canvas store ──
@@ -364,12 +370,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   useEffect(() => {
     const saved = localStorage.getItem('qianzhi_activeModule')
     const requestedModule = new URLSearchParams(window.location.search).get('module')
-    setIsConversationHistoryCollapsed(
-      localStorage.getItem('qianzhi_sidebar_conversations_collapsed') === 'true',
-    )
-    setIsWorkflowListCollapsed(
-      localStorage.getItem('qianzhi_sidebar_workflows_collapsed') === 'true',
-    )
+    restoreSidebarCollapseState()
     if (requestedModule === 'workflow') {
       setActiveModule('workflow')
     } else if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
@@ -1695,11 +1696,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           onSelect={selectSidebarConversation}
           onStartRename={startConversationRename}
           onSubmitRename={submitConversationRename}
-          onToggleCollapsed={() => setIsConversationHistoryCollapsed((current) => {
-            const next = !current
-            localStorage.setItem('qianzhi_sidebar_conversations_collapsed', String(next))
-            return next
-          })}
+          onToggleCollapsed={toggleConversationHistory}
           onToggleMenu={(conversation) => setSidebarConversationMenuId((current) => current === conversation.id ? null : conversation.id)}
           onTogglePinned={(conversation) => {
             setSidebarConversationMenuId(null)
@@ -1728,11 +1725,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           onSelect={(workflowItem) => { setWorkflow(workflowItem); setActiveModule('workflow') }}
           onStartRename={startWorkflowRename}
           onSubmitRename={commitWorkflowRename}
-          onToggleCollapsed={() => setIsWorkflowListCollapsed((current) => {
-            const next = !current
-            localStorage.setItem('qianzhi_sidebar_workflows_collapsed', String(next))
-            return next
-          })}
+          onToggleCollapsed={toggleWorkflowList}
           onToggleMenu={(workflowItem) => setOpenWorkflowMenuId((current) => current === workflowItem.id ? null : workflowItem.id)}
           onTogglePinned={(workflowItem) => void updateWorkflowPinned(workflowItem)}
           renamingId={renamingWorkflowId}

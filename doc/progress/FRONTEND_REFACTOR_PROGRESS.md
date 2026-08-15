@@ -72,6 +72,7 @@
 | FR-030 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | 12 个无状态叶子/分组步骤 | TypeScript；视觉/交互持续零差异 | 执行 FR-040-01 |
 | FR-040 | 进行中 | `d1b0170` | - | Codex | controller hooks | 待建立首个边界 | 执行 FR-040-01 |
 | FR-040-01 | 已完成 | `0c57f1b` | 本记录所在提交 | Codex | useWorkspaceLayoutState、首页调用、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-040-02 |
+| FR-040-02 | 已完成 | `d47b4e0` | 本记录所在提交 | Codex | useSidebarCollapseState、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `6 passed` | 执行 FR-040-03 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -428,6 +429,21 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线和 2 项侧栏行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联布局 controller。
 - 下一步唯一入口：FR-040-02 审计并抽离侧栏折叠持久化 controller；必须保持 hydration 读取时机与 localStorage key 不变。
+
+## 2026-08-15 FR-040-02 抽离 useSidebarCollapseState
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`d47b4e0`
+- 结果提交：本记录所在提交
+- 目标：搬运会话/工作流分组折叠状态、hydration 恢复函数和两组持久化 toggle。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-sidebar-collapse-state.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 明确禁止：改变 hydration 完成时机、localStorage key/布尔字符串、DOM/样式/文案、会话和工作流 controller。
+- 完成结果：两组折叠 state、hydration 恢复函数和持久化 toggle 已整体迁入 hook；首页 hydration effect 的最终 `setHydrated(true)` 时机保持不变。
+- 契约证据：localStorage key、`=== 'true'` 恢复规则与 `String(next)` 写入规则保持一致；新增交互覆盖初始恢复和两组点击持久化。
+- 门禁结果：TypeScript 通过；3 张视觉基线与 3 项交互共 `6 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联折叠 controller。
+- 下一步唯一入口：FR-040-03 抽离模块导航/hydration controller，保持 URL `module` 优先级、旧模块兼容写回和 activeModule 持久化时序不变。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
