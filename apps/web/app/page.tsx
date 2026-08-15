@@ -105,6 +105,7 @@ import { SidebarResourceLinks } from '@/features/workspace/components/sidebar-re
 import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-account-footer'
 import { WorkspacePicker } from '@/features/workspace/components/workspace-picker'
 import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
+import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1848,9 +1849,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           ) : null}
         </div>
 
-        <div className="sidebarGroup sidebarFlowAppsGroup">
-          <Link href="/workflow-apps" title="流程应用"><img className="homeSidebarIcon" src="/home-ui/new-chat.png" alt="" /><span>流程应用</span></Link>
-        </div>
+        <SidebarFlowAppsLink />
 
         <SidebarResourceLinks activeModule={activeModule} onOpenLogs={() => setActiveModule('logs')} />
 
