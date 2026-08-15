@@ -19,7 +19,6 @@ import {
   Pin,
   PinOff,
   Plus,
-  RefreshCw,
   Settings,
   Table2,
   Trash2,
@@ -106,6 +105,7 @@ import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-ac
 import { WorkspacePicker } from '@/features/workspace/components/workspace-picker'
 import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
 import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
+import { SidebarConversationStatus } from '@/features/conversations/components/sidebar-conversation-status'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1737,21 +1737,12 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           </div>
           {!isConversationHistoryCollapsed ? (
             <div className="sidebarConversationList">
-              {sidebarConversationsLoading && sidebarConversations.length === 0 ? <p>加载中...</p> : null}
-              {sidebarConversationsError ? (
-                <div className="sidebarConversationError" role="alert">
-                  <span>{sidebarConversationsError}</span>
-                  <button
-                    disabled={sidebarConversationsLoading}
-                    onClick={() => void loadSidebarConversations()}
-                    title="重新加载对话记录"
-                    type="button"
-                  >
-                    <RefreshCw size={13} />
-                  </button>
-                </div>
-              ) : null}
-              {!sidebarConversationsLoading && !sidebarConversationsError && sidebarConversations.length === 0 ? <p>暂无对话记录</p> : null}
+              <SidebarConversationStatus
+                error={sidebarConversationsError}
+                isEmpty={sidebarConversations.length === 0}
+                loading={sidebarConversationsLoading}
+                onRetry={() => void loadSidebarConversations()}
+              />
               {sidebarConversations.map((conv) => (
                 <div
                   className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}${sidebarConversationMenuId === conv.id ? ' menuOpen' : ''}`}

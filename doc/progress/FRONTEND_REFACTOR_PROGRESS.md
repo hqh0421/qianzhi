@@ -63,6 +63,7 @@
 | FR-030-04 | 已完成 | `4171af4` | 本记录所在提交 | Codex | WorkspacePicker、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-05 |
 | FR-030-05 | 已完成 | `b2cd7d2` | 本记录所在提交 | Codex | SidebarPrimaryNav、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-06 |
 | FR-030-06 | 已完成 | `f3383d8` | 本记录所在提交 | Codex | SidebarFlowAppsLink、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-07 |
+| FR-030-07 | 已完成 | `d498312` | 本记录所在提交 | Codex | SidebarConversationStatus、首页调用、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-08 |
 | FR-030 | 进行中 | `f2f5494` | - | Codex | 无状态叶子组件 | 持续视觉零差异 | 逐个执行 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -337,6 +338,23 @@
 - 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
+- 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-07 抽离 SidebarConversationStatus
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`d498312`
+- 结果提交：本记录所在提交
+- 目标：原样搬运对话列表加载、错误、重试和空状态分支。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/sidebar-conversation-status.tsx`、本台账。
+- 明确禁止：新增 DOM wrapper、改变分支条件/className/文案/按钮属性、CSS、资源、API、状态或路由。
+- TypeScript：通过。
+- E2E 与视觉：三张冻结基线 `3 passed`。
+- DOM 等价：Fragment 不产生节点；loading p、error div/button 和 empty p 仍是列表直接子级，条件与属性保持。
+- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 回滚方式：`git revert <FR-030-07 结果提交>`。
+- 下一步唯一入口：FR-030-08，抽离 SidebarDeleteDialog；只接收 target/loading/cancel/confirm props。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
 
 ## 2026-08-15 FR-030-06 抽离 SidebarFlowAppsLink
