@@ -2,12 +2,10 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, ArrowLeft, Building2, ChevronDown, Copy, Download, Mail, MoreHorizontal, Plus, ShieldCheck, Users, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Copy, Download, X } from 'lucide-react'
 import { apiDelete, apiGet, apiPatch, apiPost, csrfHeaders } from '@/lib/api'
 import { publicApiUrl } from '@/lib/api-config'
 import './workspace.css'
-import './workspace-ratio.css'
-import './actions.css'
 
 type Workspace = { id: string; name: string; role: string }
 type Member = { id: string; membershipId: string; name: string; email: string; role: string }
@@ -100,6 +98,8 @@ export default function WorkspaceSettingsPage() {
   const [auditAction, setAuditAction] = useState('')
   const [auditResourceType, setAuditResourceType] = useState('')
   const [section, setSection] = useState<'members' | 'security'>('members')
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+  const [memberQuery, setMemberQuery] = useState('')
   const [notice, setNotice] = useState('')
   const [token, setToken] = useState('')
   const [invitationUrl, setInvitationUrl] = useState('')
@@ -112,6 +112,11 @@ export default function WorkspaceSettingsPage() {
   const canTransferOwner = Boolean(capabilities['workspace.owner.transfer'])
   const canRemoveMembers = current?.role === 'owner'
   const canReadAudit = Boolean(capabilities['audit.read'])
+  const visibleMembers = useMemo(() => {
+    const query = memberQuery.trim().toLocaleLowerCase()
+    if (!query) return members
+    return members.filter(member => `${member.name} ${member.email}`.toLocaleLowerCase().includes(query))
+  }, [memberQuery, members])
 
   const auditSearch = (limit: number) => {
     const params = new URLSearchParams({ limit: String(limit) })
@@ -265,42 +270,37 @@ export default function WorkspaceSettingsPage() {
 
   return (
     <main className="workspaceSettingsPage">
-      <header className="settingsTopbar">
-        <button className="backButton" onClick={() => router.push('/')}><ArrowLeft size={17} />返回工作台</button>
-        <div className="settingsBrand"><img src="/brand/qianzhi-qiyuan-mark.png" alt="千智启源" />千智启源</div>
-      </header>
       <div className="settingsLayout">
-        <aside className="settingsSidebar">
-          <p>工作区设置</p>
-          <button className={section === 'members' ? 'active' : ''} onClick={() => setSection('members')}><Building2 size={17} />常规与成员</button>
-          <button className={section === 'security' ? 'active' : ''} disabled={!canReadAudit} onClick={() => setSection('security')}><ShieldCheck size={17} />安全与权限</button>
-        </aside>
-
+        <button className="backButton" aria-label="返回工作台" onClick={() => router.push('/')}><img src="/workspace-ui/left.png" alt="" /></button>
         <section className="settingsContent">
+          <div className="settingsTitle"><span className="settingsTitleIcon"><img src="/workspace-ui/workspace.png" alt="" /></span><h1>工作区设置</h1></div>
+          <nav className="settingsTabs" aria-label="工作区设置">
+            <button className={section === 'members' ? 'active' : ''} onClick={() => setSection('members')}><img src="/workspace-ui/people.png" alt="" />常规与成员</button>
+            <button className={section === 'security' ? 'active' : ''} disabled={!canReadAudit} onClick={() => setSection('security')}><img src="/workspace-ui/security.png" alt="" />安全与权限</button>
+          </nav>
           <div className="settingsHeading">
             <div>
-              <p className="sectionKicker">WORKSPACE SETTINGS</p>
               <h1>工作区与成员</h1>
-              <span>管理团队成员、角色、邀请与安全审计。</span>
+              <span>管理团队成员、角色邀请与安全审计</span>
             </div>
-            <label className="workspaceSelect">
-              <span>当前工作区</span>
-              <select value={workspaceId} onChange={event => switchTo(event.target.value)}>
-                {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name} · {roles[workspace.role]}</option>)}
-              </select>
-              <ChevronDown size={15} />
-            </label>
+            <div className="workspaceSelect">
+              <span>当前选定工作区：</span>
+              <button type="button" aria-haspopup="listbox" aria-expanded={workspaceMenuOpen} onClick={() => setWorkspaceMenuOpen(open => !open)}>
+                <span>{current ? `${current.name} · ${roles[current.role]}` : '正在加载工作区'}</span><ChevronDown size={13} />
+              </button>
+              {workspaceMenuOpen && <div className="workspaceOptions" role="listbox">
+                {workspaces.map(workspace => <button type="button" role="option" aria-selected={workspace.id === workspaceId} className={workspace.id === workspaceId ? 'selected' : ''} key={workspace.id} onClick={() => { setWorkspaceMenuOpen(false); void switchTo(workspace.id) }}>{workspace.name} · {roles[workspace.role]}</button>)}
+              </div>}
+            </div>
           </div>
 
           {notice && <div className="settingsNotice">{notice}</div>}
 
           <div className="summaryCard">
-            <div className="summaryIcon"><Building2 size={21} /></div>
             <div>
               <h2>{current?.name || '正在加载工作区'}</h2>
-              <p>你在此工作区的角色：<b>{roles[current?.role || 'member']}</b></p>
+              <p>工作区角色：<b>{roles[current?.role || 'member']}</b><i />工作区成员：<strong>{members.length}</strong> 位</p>
             </div>
-            <div className="memberCount"><Users size={18} /><b>{members.length}</b><span>位成员</span></div>
             {current?.role !== 'owner' && <button className="leaveWorkspaceButton" onClick={() => void leaveWorkspace()}>退出工作区</button>}
           </div>
 
@@ -308,29 +308,27 @@ export default function WorkspaceSettingsPage() {
             <div className="settingsGrid">
               <section className="settingsCard">
                 <div className="cardHeading">
-                  <div><h2>邀请成员</h2><p>邀请仅可使用一次，并在 7 天后失效。</p></div>
-                  <Mail size={20} />
+                  <span className="cardIcon cardIconBlue"><img src="/workspace-ui/invite.png" alt="" /></span><div><h2>邀请成员</h2><p>邀请仅可使用一次，并在7天后消失</p></div>
                 </div>
                 <form onSubmit={invite} className="inviteForm">
-                  <input data-testid="invitation-email" name="email" type="email" required placeholder="name@company.com" />
-                  <select data-testid="invitation-role" name="role" defaultValue="member">
+                  <label>成员账号：<input data-testid="invitation-email" name="email" type="email" required placeholder="name@company.com" /></label>
+                  <label>角色：<select data-testid="invitation-role" name="role" defaultValue="member">
                     <option value="viewer">观察者</option>
                     <option value="member">成员</option>
                     <option value="editor">编辑者</option>
                     <option value="admin">管理员</option>
-                  </select>
-                  <button data-testid="create-invitation"><Plus size={16} />创建邀请</button>
+                  </select></label>
+                  <button data-testid="create-invitation"><img src="/workspace-ui/create-invite.png" alt="" />创建邀请</button>
                 </form>
                 {token && invitationWorkspaceId === workspaceId && <div data-testid="invitation-url" className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
               </section>
 
               <section className="settingsCard">
                 <div className="cardHeading">
-                  <div><h2>待处理邀请</h2><p>{invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length} 个待接受</p></div>
-                  <MoreHorizontal size={20} />
+                  <span className="cardIcon cardIconPurple"><img src="/workspace-ui/inbox.png" alt="" /></span><div><h2>待处理</h2><p>{invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length}个待处理</p></div>
                 </div>
             <div className="inviteList pendingInviteList">
-                  {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length === 0 && <p className="emptyHint">暂无待处理邀请。</p>}
+                  {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length === 0 && <div className="pendingEmpty"><span className="pendingSkeleton"><i /><b /></span><p>暂无处理请求</p></div>}
                   {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).map(invitation => (
                     <div data-testid="invitation-row" className="inviteRow" key={invitation.id}>
                       <div className="emailAvatar">{invitation.email[0].toUpperCase()}</div>
@@ -345,14 +343,14 @@ export default function WorkspaceSettingsPage() {
 
           {section === 'members' && <section className="settingsCard membersCard">
             <div className="cardHeading">
-              <div><h2>成员</h2><p>角色变更立即影响工作区资源权限。</p></div>
-              <span className="memberPill">{members.length} 位成员</span>
+              <span className="cardIcon cardIconBlue"><img src="/workspace-ui/members.png" alt="" /></span><div><h2>成员管理 <span className="memberPill">{members.length}人</span></h2><p>角色变更立即影响工作区资源权限</p></div>
+              <label className="memberSearch"><img src="/workspace-ui/search.png" alt="" /><input value={memberQuery} onChange={event => setMemberQuery(event.target.value)} placeholder="查找成员" aria-label="查找成员" /></label>
             </div>
             <div className="memberTable">
               <div className="memberTableHead"><span>成员</span><span>角色</span><span>操作</span></div>
-              {members.map(member => (
+              {visibleMembers.map(member => (
                 <div data-testid="member-row" className="memberRow" key={member.id}>
-                  <div className="memberIdentity"><div className="emailAvatar">{member.name[0].toUpperCase()}</div><div><b>{member.name}</b><span>{member.email}</span></div></div>
+                  <div className="memberIdentity"><div className="memberAvatar"><i /><b /></div><div><b>{member.name}</b><span>{member.email}</span></div></div>
                   <select
                     data-testid="member-role"
                     value={member.role}
