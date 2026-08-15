@@ -61,6 +61,7 @@
 | FR-030-02 | 已完成 | `dda0015` | 本记录所在提交 | Codex | SidebarResourceLinks、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-03 |
 | FR-030-03 | 已完成 | `5986241` | 本记录所在提交 | Codex | SidebarAccountFooter、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-04 |
 | FR-030-04 | 已完成 | `4171af4` | 本记录所在提交 | Codex | WorkspacePicker、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-05 |
+| FR-030-05 | 已完成 | `b2cd7d2` | 本记录所在提交 | Codex | SidebarPrimaryNav、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-06 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -335,6 +336,23 @@
 - 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
+- 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-05 抽离 SidebarPrimaryNav
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`b2cd7d2`
+- 结果提交：本记录所在提交
+- 目标：原样搬运新对话与智能体两个主导航入口。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-primary-nav.tsx`、本台账。
+- 明确禁止：改变 DOM/className/顺序/文案/事件、CSS、资源、状态、API、路由和依赖。
+- TypeScript：通过。
+- E2E 与视觉：三张冻结基线 `3 passed`。
+- DOM 等价：nav、button、Link、图标和 span 的结构、顺序、className、href、title 与文案保持。
+- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 回滚方式：`git revert <FR-030-05 结果提交>`。
+- 下一步唯一入口：FR-030-06，抽离 SidebarFlowAppsLink 单一展示入口。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
 
 ## 2026-08-15 FR-030-04 抽离 WorkspacePicker

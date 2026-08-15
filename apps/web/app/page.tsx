@@ -104,6 +104,7 @@ import { RunProgressBar } from '@/features/workflows/components/run-progress-bar
 import { SidebarResourceLinks } from '@/features/workspace/components/sidebar-resource-links'
 import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-account-footer'
 import { WorkspacePicker } from '@/features/workspace/components/workspace-picker'
+import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1713,10 +1714,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         <WorkspacePicker isSidebarCollapsed={isSidebarCollapsed} onToggleSidebar={() => setIsSidebarCollapsed((value) => !value)} />
 
         <div className="sidebarBody">
-        <nav className="sidebarNav">
-          <button className={activeModule === 'chat' ? 'active' : ''} onClick={newChat} title="新对话" type="button"><img className="homeSidebarIcon" src="/home-ui/new-chat.png" alt="" /><span>新对话</span></button>
-          <Link className="sidebarAgentLink" href="/agents" title="智能体"><img className="homeSidebarIcon" src="/home-ui/agent.png" alt="" /><span>智能体</span></Link>
-        </nav>
+        <SidebarPrimaryNav activeModule={activeModule} onNewChat={newChat} />
 
         <div className={`sidebarGroup sidebarConversationsGroup${isConversationHistoryCollapsed ? ' collapsed' : ''}`}>
           <div className="groupHeader">
