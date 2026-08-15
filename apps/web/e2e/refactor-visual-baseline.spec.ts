@@ -122,4 +122,29 @@ test.describe('FR-000 visual baseline', () => {
     await input.press('Escape')
     await expect(page.getByRole('button', { name: '基线对话', exact: true })).toBeVisible()
   })
+
+  test('sidebar workflow row keeps menu and rename cancellation behavior', async ({ page }) => {
+    await page.route('**/api/v1/workflows', (route) => json(route, {
+      workflows: [{
+        id: 'visual-workflow-1',
+        name: '基线工作流',
+        description: '',
+        prompt: '',
+        nodes: [],
+        edges: [],
+        pinned: false,
+        pinnedAt: null,
+        createdAt: '2026-08-15T00:00:00Z',
+        updatedAt: '2026-08-15T00:00:00Z',
+      }],
+    }))
+    await page.goto('/')
+    await page.getByRole('button', { name: '管理工作流：基线工作流' }).click()
+    await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible()
+    await page.getByRole('menuitem', { name: '重命名' }).click()
+    const input = page.getByRole('textbox', { name: '工作流名称' })
+    await expect(input).toHaveValue('基线工作流')
+    await input.press('Escape')
+    await expect(page.getByRole('button', { name: '基线工作流', exact: true })).toBeVisible()
+  })
 })

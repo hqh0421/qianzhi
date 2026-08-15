@@ -107,6 +107,7 @@ import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flo
 import { SidebarConversationStatus } from '@/features/conversations/components/sidebar-conversation-status'
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
 import { SidebarConversationRow } from '@/features/conversations/components/sidebar-conversation-row'
+import { SidebarWorkflowRow } from '@/features/workflows/components/sidebar-workflow-row'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1797,81 +1798,26 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           {!isWorkflowListCollapsed ? (
             <div className="sidebarWorkflowList">
               {workflows.length ? workflows.map((item) => (
-                <div
-                  className={`${workflow?.id === item.id ? 'active ' : ''}workflowListRow${openWorkflowMenuId === item.id ? ' menuOpen' : ''}`}
-                  data-workflow-menu
+                <SidebarWorkflowRow
+                  active={workflow?.id === item.id}
+                  item={item}
                   key={item.id}
-                >
-                  {renamingWorkflowId === item.id ? (
-                    <form
-                      className="workflowRenameForm"
-                      onSubmit={(event) => {
-                        event.preventDefault()
-                        void commitWorkflowRename(item)
-                      }}
-                    >
-                      {item.pinned ? <Pin className="workflowPin" size={13} /> : <img className="homeSidebarListIcon" src="/home-ui/workflow-apps.png" alt="" />}
-                      <input
-                        aria-label="工作流名称"
-                        autoFocus
-                        maxLength={200}
-                        onBlur={() => void commitWorkflowRename(item)}
-                        onChange={(event) => setRenamingWorkflowName(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault()
-                            void commitWorkflowRename(item)
-                          } else if (event.key === 'Escape') {
-                            workflowRenameCancelledRef.current = true
-                            event.currentTarget.blur()
-                          }
-                        }}
-                        value={renamingWorkflowName}
-                      />
-                    </form>
-                  ) : (
-                    <>
-                      <button className="workflowItem" onClick={() => { setWorkflow(item); setActiveModule('workflow') }} title={item.name} type="button">
-                        {item.pinned ? <Pin className="workflowPin" size={13} /> : <img className="homeSidebarListIcon" src="/home-ui/workflow-apps.png" alt="" />}
-                        <span>{item.name}</span>
-                      </button>
-                      <button
-                        aria-expanded={openWorkflowMenuId === item.id}
-                        aria-label={`管理工作流：${item.name}`}
-                        className="workflowMenuButton"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          setOpenWorkflowMenuId((current) => current === item.id ? null : item.id)
-                        }}
-                        title="更多操作"
-                        type="button"
-                      >
-                        <MoreHorizontal size={15} />
-                      </button>
-                    </>
-                  )}
-                  {openWorkflowMenuId === item.id ? (
-                    <div className="workflowMenu" role="menu">
-                      <button onClick={() => startWorkflowRename(item)} role="menuitem" type="button"><Pencil size={13} />重命名</button>
-                      <button onClick={() => void updateWorkflowPinned(item)} role="menuitem" type="button">
-                        {item.pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                        {item.pinned ? '取消置顶' : '置顶'}
-                      </button>
-                      <button onClick={() => { setOpenWorkflowMenuId(null); copyWorkflow(item.id) }} role="menuitem" type="button"><Copy size={13} />复制</button>
-                      <button
-                        className="danger"
-                        onClick={() => {
-                          setOpenWorkflowMenuId(null)
-                          setSidebarDeleteTarget({ kind: 'workflow', id: item.id, name: item.name })
-                        }}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Trash2 size={13} />删除
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
+                  menuOpen={openWorkflowMenuId === item.id}
+                  onCancelRename={() => { workflowRenameCancelledRef.current = true }}
+                  onCopy={(workflowItem) => { setOpenWorkflowMenuId(null); copyWorkflow(workflowItem.id) }}
+                  onDelete={(workflowItem) => {
+                    setOpenWorkflowMenuId(null)
+                    setSidebarDeleteTarget({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
+                  }}
+                  onRenamingNameChange={setRenamingWorkflowName}
+                  onSelect={(workflowItem) => { setWorkflow(workflowItem); setActiveModule('workflow') }}
+                  onStartRename={startWorkflowRename}
+                  onSubmitRename={commitWorkflowRename}
+                  onToggleMenu={(workflowItem) => setOpenWorkflowMenuId((current) => current === workflowItem.id ? null : workflowItem.id)}
+                  onTogglePinned={(workflowItem) => void updateWorkflowPinned(workflowItem)}
+                  renaming={renamingWorkflowId === item.id}
+                  renamingName={renamingWorkflowName}
+                />
               )) : <div className="active workflowListRow"><button className="workflowItem" onClick={createNewWorkflow} type="button">新建空白画布</button></div>}
             </div>
           ) : null}
