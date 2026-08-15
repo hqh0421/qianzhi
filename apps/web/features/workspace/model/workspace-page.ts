@@ -1,4 +1,5 @@
-import type { Node } from 'reactflow'
+import type { Edge, Node } from 'reactflow'
+import { getBlock } from '@/blocks/registry'
 import type {
   ConversationMessageRecord,
   WorkflowDefinition,
@@ -142,4 +143,40 @@ export function toConversationStoreMessages(messages: ConversationMessageRecord[
 
 export function getConversationStorageKey(workflowId: string) {
   return `qianzhi_conversationId:${workflowId}`
+}
+
+export function normalizeBlockType(type: string) {
+  return type === 'input' ? 'start' : type
+}
+
+export function toCanvasSnapshot(workflow: WorkflowDefinition) {
+  const nodes: Node[] = workflow.nodes.map((node) => {
+    const blockType = normalizeBlockType(node.type)
+    const block = getBlock(blockType)
+    return {
+      id: node.id,
+      type: 'workflow-block',
+      position: node.position,
+      data: {
+        blockType,
+        name: node.title,
+        color: block?.color ?? '#6366f1',
+        icon: block?.icon ?? 'brain',
+        subBlockValues: node.config,
+        enabled: true,
+        stepStatus: null,
+      },
+    }
+  })
+
+  const edges: Edge[] = workflow.edges.map((edge) => ({
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+    sourceHandle: edge.sourceHandle || undefined,
+    targetHandle: edge.targetHandle || undefined,
+    type: 'default',
+  }))
+
+  return { nodes, edges }
 }

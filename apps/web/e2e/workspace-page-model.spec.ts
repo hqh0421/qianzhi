@@ -8,11 +8,13 @@ import {
   getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
+  normalizeBlockType,
   normalizeStarterVariables,
   serializeStarterVariableInputs,
   sortPinnedItems,
   syncWorkflowInputs,
   toConversationStoreMessages,
+  toCanvasSnapshot,
   toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
 import type { ConversationMessageRecord, WorkflowDefinition } from '@/lib/workflows'
@@ -285,5 +287,88 @@ test.describe('workspace page pure model', () => {
   test('keeps the conversation storage key contract unchanged', () => {
     expect(getConversationStorageKey('workflow-1')).toBe('qianzhi_conversationId:workflow-1')
     expect(getConversationStorageKey('')).toBe('qianzhi_conversationId:')
+  })
+
+  test('normalizes the legacy input block type only', () => {
+    expect(normalizeBlockType('input')).toBe('start')
+    expect(normalizeBlockType('start')).toBe('start')
+    expect(normalizeBlockType('llm')).toBe('llm')
+  })
+
+  test('maps workflow nodes and edges to the existing canvas snapshot shape', () => {
+    const workflow: WorkflowDefinition = {
+      id: 'workflow-1',
+      name: '工作流',
+      description: '',
+      prompt: '',
+      nodes: [
+        {
+          id: 'start',
+          type: 'input' as WorkflowDefinition['nodes'][number]['type'],
+          title: '输入',
+          description: '',
+          config: { variables: [] },
+          position: { x: 10, y: 20 },
+        },
+        {
+          id: 'unknown',
+          type: 'unknown' as WorkflowDefinition['nodes'][number]['type'],
+          title: '未知节点',
+          description: '',
+          config: { value: 1 },
+          position: { x: 30, y: 40 },
+        },
+      ],
+      edges: [{
+        id: 'edge-1',
+        source: 'start',
+        target: 'unknown',
+        sourceHandle: null,
+        targetHandle: 'input',
+      }],
+      createdAt: '2026-08-14T00:00:00Z',
+      updatedAt: '2026-08-15T00:00:00Z',
+    }
+
+    expect(toCanvasSnapshot(workflow)).toEqual({
+      nodes: [
+        {
+          id: 'start',
+          type: 'workflow-block',
+          position: { x: 10, y: 20 },
+          data: {
+            blockType: 'start',
+            name: '输入',
+            color: '#4CAF50',
+            icon: 'play',
+            subBlockValues: { variables: [] },
+            enabled: true,
+            stepStatus: null,
+          },
+        },
+        {
+          id: 'unknown',
+          type: 'workflow-block',
+          position: { x: 30, y: 40 },
+          data: {
+            blockType: 'unknown',
+            name: '未知节点',
+            color: '#6366f1',
+            icon: 'brain',
+            subBlockValues: { value: 1 },
+            enabled: true,
+            stepStatus: null,
+          },
+        },
+      ],
+      edges: [{
+        id: 'edge-1',
+        source: 'start',
+        target: 'unknown',
+        sourceHandle: undefined,
+        targetHandle: 'input',
+        type: 'default',
+      }],
+    })
   })
 })

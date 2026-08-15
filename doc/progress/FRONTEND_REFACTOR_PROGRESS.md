@@ -18,7 +18,7 @@
 | 重构技术方案 | 已完成 | `doc/tech/FRONTEND_REFACTOR_ARCHITECTURE.md`、提交 `6a218a4` | 文档结构和实施顺序已审查 | 按步骤执行 |
 | FR-000 冻结基线 | 已完成 | `apps/web/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
 | FR-001 模块依赖清单 | 已完成 | `doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` | 代码静态清单与边界分级 | 执行 FR-010-01 |
-| FR-010 纯代码抽离 | 进行中 | FR-010-01 至 FR-010-04-01 已完成 | TypeScript；纯函数 `12 passed`；视觉 `3 passed` | 执行 FR-010-04-02 |
+| FR-010 纯代码抽离 | 进行中 | FR-010-01 至 FR-010-04-02 已完成 | TypeScript；纯函数 `14 passed`；视觉 `3 passed` | 执行 FR-010-05 |
 
 ## 不可破坏约束
 
@@ -47,7 +47,8 @@
 | FR-010-02 | 已完成 | `7526576` | 本记录所在提交 | Codex | workflow preview 纯函数、测试、import、台账 | TypeScript；定向 `6 passed`；视觉 `3 passed` | 执行 FR-010-03 |
 | FR-010-03 | 已完成 | `25f14d9` | 本记录所在提交 | Codex | starter variables 纯函数、测试、import、台账 | TypeScript；定向 `9 passed`；视觉 `3 passed` | 执行 FR-010-04 |
 | FR-010-04-01 | 已完成 | `649ceab` | 本记录所在提交 | Codex | 错误消息、会话消息映射、storage key、测试、import、台账 | TypeScript；定向 `12 passed`；视觉 `3 passed` | 执行 FR-010-04-02 |
-| FR-010-04-02 | 待开始 | FR-010-04-01 结果提交 | - | 待认领 | block type 与 canvas snapshot 纯函数 | - | 等待 FR-010-04-01 同步 |
+| FR-010-04-02 | 已完成 | `a7df268` | 本记录所在提交 | Codex | block type、canvas snapshot、测试、import、台账 | TypeScript；定向 `14 passed`；视觉 `3 passed` | 执行 FR-010-05 |
+| FR-010-05 | 待开始 | FR-010-04-02 结果提交 | - | 待认领 | 发布默认值与节点运行变量纯函数 | - | 完成后复核 FR-010 收口 |
 | FR-020 | 未排期 | - | - | - | feature API 门面 | - | 等待 FR-010 稳定 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
@@ -203,6 +204,28 @@
 - 已知风险：消息映射继续接受后端结构并保留运行时角色过滤；不在本步骤收紧 API DTO。
 - 回滚方式：`git revert <FR-010-04-01 结果提交>`。
 - 下一步唯一入口：FR-010-04-02，只迁移 block type 规范化与 canvas snapshot 映射及其测试。
+- 下一位接手人首先阅读：本记录与依赖清单第 8、9 节。
+
+## 2026-08-15 FR-010-04-02 抽离 Canvas Snapshot 映射
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`a7df268`
+- 结果提交：本记录所在提交
+- 目标：原样迁移旧 block type 兼容和 WorkflowDefinition 到 React Flow snapshot 的映射。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 明确禁止：block registry 内容、Store、JSX、样式、视觉资源、DOM、API、hooks、路由和依赖。
+- 实际修改的文件：与允许范围一致。
+- 行为基线或新增测试：覆盖 legacy `input` 到 `start`；覆盖节点位置、名称、config、registry 颜色/图标、未知节点 fallback，以及边 handle 的 null 到 undefined 兼容。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`14 passed`。
+- E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
+- 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
+- 已知风险：映射仍读取现有 block registry；registry 的 ID、颜色和图标继续视为兼容契约。
+- 回滚方式：`git revert <FR-010-04-02 结果提交>`。
+- 下一步唯一入口：FR-010-05，只迁移发布默认值和节点运行变量两个剩余确定性 helper，完成后复核 FR-010 收口。
 - 下一位接手人首先阅读：本记录与依赖清单第 8、9 节。
 
 ## 2026-08-15 FR-010-03 抽离 Starter Variables 纯函数

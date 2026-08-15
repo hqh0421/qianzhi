@@ -62,6 +62,7 @@ import {
   hasWorkflowContentChanged,
   mergeDefined,
   normalizeStarterVariables,
+  toCanvasSnapshot,
   serializeStarterVariableInputs,
   sortPinnedItems,
   syncWorkflowInputs,
@@ -173,42 +174,6 @@ async function runOptionalPreGenerationSave(save: () => Promise<void>) {
   } catch {
     notifySaveStatus('idle')
   }
-}
-
-function normalizeBlockType(type: string) {
-  return type === 'input' ? 'start' : type
-}
-
-function toCanvasSnapshot(workflow: WorkflowDefinition) {
-  const nodes: Node[] = workflow.nodes.map((node) => {
-    const blockType = normalizeBlockType(node.type)
-    const block = getBlock(blockType)
-    return {
-      id: node.id,
-      type: 'workflow-block',
-      position: node.position,
-      data: {
-        blockType,
-        name: node.title,
-        color: block?.color ?? '#6366f1',
-        icon: block?.icon ?? 'brain',
-        subBlockValues: node.config,
-        enabled: true,
-        stepStatus: null,
-      },
-    }
-  })
-
-  const edges: Edge[] = workflow.edges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    sourceHandle: edge.sourceHandle || undefined,
-    targetHandle: edge.targetHandle || undefined,
-    type: 'default',
-  }))
-
-  return { nodes, edges }
 }
 
 function RunProgressBar({ steps, totalNodes }: { steps: Array<{ nodeId: string; title: string; status: string }>; totalNodes: number }) {
