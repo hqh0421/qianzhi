@@ -100,6 +100,7 @@ import {
   saveWorkflowState as saveWorkflowStateRequest,
   setWorkflowPublicationEnabled,
 } from '@/features/workflows/api/workflows'
+import { listAuthenticatedWorkspaces } from '@/features/workspaces/api/workspaces'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -184,7 +185,7 @@ export default function HomePage() {
   const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
   const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
-    apiGet<Array<{ id: string; name: string }>>('/auth/workspaces').then((workspaces) => {
+    listAuthenticatedWorkspaces().then((workspaces) => {
       const selectedId = localStorage.getItem('qianzhi_workspace_id')
       const selectedWorkspace = workspaces.find(workspace => workspace.id === selectedId) ?? workspaces[0]
       if (selectedWorkspace) setCurrentWorkspaceName(selectedWorkspace.name)

@@ -53,7 +53,8 @@
 | FR-020-01 | 已完成 | `61cd75f` | 本记录所在提交 | Codex | conversations API 门面、路径契约测试、首页调用、台账 | TypeScript；定向 `19 passed`；视觉 `3 passed` | 执行 FR-020-02 |
 | FR-020-02-01 | 已完成 | `215b43b` | 本记录所在提交 | Codex | workflow schema/CRUD API 门面、契约测试、首页调用、台账 | TypeScript；定向 `21 passed`；视觉 `3 passed` | 执行 FR-020-02-02 |
 | FR-020-02-02 | 已完成 | `758cbf2` | 本记录所在提交 | Codex | workflow publication API 门面、契约测试、首页调用、台账 | TypeScript；定向 `22 passed`；视觉 `3 passed` | 执行 FR-020-03 |
-| FR-020-03 | 待开始 | FR-020-02 结果提交 | - | 待认领 | workspaces API 门面 | - | 等待 workflows 门面同步 |
+| FR-020-03-01 | 已完成 | `2f0ded3` | 本记录所在提交 | Codex | 首页工作区列表门面、契约测试、调用、台账 | TypeScript；API 契约 `6 passed`；视觉 `3 passed` | 执行 FR-020-03-02 |
+| FR-020-03-02 | 待开始 | FR-020-03-01 结果提交 | - | 待认领 | 设置页工作区/成员/邀请/角色门面 | - | 等待首页门面同步 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -253,6 +254,28 @@
 - 回滚方式：`git revert <FR-020-02-01 结果提交>`。
 - 下一步唯一入口：FR-020-02-02，只迁移 workflow tool publication 的 preview、读取、发布、状态、版本和删除请求。
 - 下一位接手人首先阅读：本记录和 workflows API 契约测试。
+
+## 2026-08-15 FR-020-03-01 建立首页 Workspaces API 门面
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`2f0ded3`
+- 结果提交：本记录所在提交
+- 目标：将首页 `/auth/workspaces` 请求迁入 workspaces feature API。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspaces/api/workspaces.ts`、对应契约测试、本台账。
+- 明确禁止：设置页成员/邀请/角色请求、底层 API、后端、JSX、样式、DOM、Store、hooks、路由和依赖。
+- 实际修改的文件：与允许范围一致；新增 workspaces API 门面和契约测试。
+- 请求契约：`GET /auth/workspaces` 路径、认证注入、错误传播和调用次数不变。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：三个 feature API 契约文件，`6 passed`。
+- E2E：视觉基线 `3 passed`。
+- 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
+- 样式冻结检查：本步骤未修改任何样式或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：首页 mock 成功命中 `/auth/workspaces`，请求次数仍为一次。
+- 已知风险：工作区设置页仍包含权限敏感请求，下一步单独迁移并复用现有页面 E2E。
+- 回滚方式：`git revert <FR-020-03-01 结果提交>`。
+- 下一步唯一入口：FR-020-03-02，盘点并迁移设置页工作区、成员、邀请和角色请求。
+- 下一位接手人首先阅读：本记录、workspace members E2E 和 workspaces API 契约测试。
 
 ## 2026-08-15 FR-020-02-02 建立 Workflow Publication API 门面
 
