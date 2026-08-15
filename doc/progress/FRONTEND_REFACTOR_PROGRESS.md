@@ -19,6 +19,7 @@
 | FR-000 冻结基线 | 已完成 | `apps/web/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
 | FR-001 模块依赖清单 | 已完成 | `doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` | 代码静态清单与边界分级 | 执行 FR-010-01 |
 | FR-010 纯代码抽离 | 已完成 | FR-010-01 至 FR-010-06 已完成 | TypeScript；纯模型 `17 passed`；视觉 `3 passed` | 执行 FR-020-01 |
+| FR-020 Feature API 门面 | 已完成 | conversations、workflows、workspaces 三个门面 | TypeScript；API 契约；视觉基线 | 执行 FR-030-01 |
 
 ## 不可破坏约束
 
@@ -55,6 +56,7 @@
 | FR-020-02-02 | 已完成 | `758cbf2` | 本记录所在提交 | Codex | workflow publication API 门面、契约测试、首页调用、台账 | TypeScript；定向 `22 passed`；视觉 `3 passed` | 执行 FR-020-03 |
 | FR-020-03-01 | 已完成 | `2f0ded3` | 本记录所在提交 | Codex | 首页工作区列表门面、契约测试、调用、台账 | TypeScript；API 契约 `6 passed`；视觉 `3 passed` | 执行 FR-020-03-02 |
 | FR-020-03-02 | 已完成 | `b55a06c` | 本记录所在提交 | Codex | 设置页工作区/成员/邀请/角色/审计门面、测试、调用、台账 | TypeScript；契约 `3 passed`；成员 `2 passed/1 known failed`；视觉 `3 passed` | 复核 FR-020 收口 |
+| FR-020-04 | 已完成 | `c3a875a` | 本记录所在提交 | Codex | 删除首页无引用 API import、调用覆盖审计、台账 | 两个目标页面无直接 API 调用 | 执行 FR-030-01 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -298,6 +300,20 @@
 - 回滚方式：`git revert <FR-020-03-02 结果提交>`。
 - 下一步唯一入口：复核 FR-020 调用覆盖并收口；若 conversations/workflows/workspaces 门面均无遗漏，则进入 FR-030-01。
 - 下一位接手人首先阅读：本记录、workspaces API 契约测试和成员 E2E 第 45-55 行。
+
+## 2026-08-15 FR-020-04 Feature API 门面收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`c3a875a`
+- 结果提交：本记录所在提交
+- 目标：证明首页与工作区设置页的 conversations、workflows、workspaces 请求已进入命名门面。
+- 实际修改：删除首页已无引用的 `@/lib/api` import，更新台账。
+- 审计证据：`rg` 确认两个页面不再直接调用 `apiGet/apiPost/apiPut/apiPatch/apiDelete`，业务请求均从三个 feature API 导入。
+- 明确未修改：请求实现、JSX、样式、资源、DOM、Store、hooks、路由和依赖。
+- 回滚方式：`git revert <FR-020-04 结果提交>`。
+- 下一步唯一入口：FR-030-01，从首页无状态 `RunProgressBar` 开始；原样搬运 JSX、className、元素顺序和内联 style。
+- 下一位接手人首先阅读：主方案 FR-030、依赖清单第 7、8 节和本记录。
 
 ## 2026-08-15 FR-020-02-02 建立 Workflow Publication API 门面
 

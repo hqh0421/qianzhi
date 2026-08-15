@@ -28,7 +28,6 @@ import {
   X,
 } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvas'
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
