@@ -103,6 +103,7 @@ import { listAuthenticatedWorkspaces } from '@/features/workspaces/api/workspace
 import { RunProgressBar } from '@/features/workflows/components/run-progress-bar'
 import { SidebarResourceLinks } from '@/features/workspace/components/sidebar-resource-links'
 import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-account-footer'
+import { WorkspacePicker } from '@/features/workspace/components/workspace-picker'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1709,16 +1710,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}${isFullscreen ? ' canvasFullscreen' : ''}`}>
       {/* ── 左侧导航 ── */}
       {!isFullscreen && <aside className="simSidebar">
-        <div className="workspacePicker">
-          <Link className="workspaceIdentity" href="/settings/workspace" title="切换工作区">
-            <img className="workspaceBrandMini" src="/brand/qianzhi-qiyuan-mark.png" alt="" />
-            <span>智能工作台</span>
-            <img className="homeWorkspaceCaret" src="/home-ui/dropdown.png" alt="" />
-          </Link>
-          <button className="sidebarCollapseButton" onClick={() => setIsSidebarCollapsed((value) => !value)} title={isSidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'} type="button">
-            <img className="homeSidebarCollapse" src="/home-ui/collapse.png" alt="" />
-          </button>
-        </div>
+        <WorkspacePicker isSidebarCollapsed={isSidebarCollapsed} onToggleSidebar={() => setIsSidebarCollapsed((value) => !value)} />
 
         <div className="sidebarBody">
         <nav className="sidebarNav">

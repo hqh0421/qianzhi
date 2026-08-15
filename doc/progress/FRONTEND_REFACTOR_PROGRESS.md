@@ -60,6 +60,7 @@
 | FR-030-01 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | RunProgressBar 组件、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-02 |
 | FR-030-02 | 已完成 | `dda0015` | 本记录所在提交 | Codex | SidebarResourceLinks、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-03 |
 | FR-030-03 | 已完成 | `5986241` | 本记录所在提交 | Codex | SidebarAccountFooter、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-04 |
+| FR-030-04 | 已完成 | `4171af4` | 本记录所在提交 | Codex | WorkspacePicker、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-05 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -334,6 +335,24 @@
 - 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
+- 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-04 抽离 WorkspacePicker
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`4171af4`
+- 结果提交：本记录所在提交
+- 目标：原样搬运侧栏工作区入口和折叠按钮。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/workspace-picker.tsx`、本台账。
+- 明确禁止：改变 DOM/className/图标/文案/事件、CSS、资源、状态所有权、API、路由和依赖。
+- 实际修改：原样搬运 workspacePicker 根 div、Link、三张图片/文本和折叠 button；状态更新 callback 仍由首页持有。
+- TypeScript：通过。
+- E2E 与视觉：三张冻结基线 `3 passed`。
+- DOM 等价：元素类型、直接子级、顺序、className、href、title 和图片路径保持。
+- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 回滚方式：`git revert <FR-030-04 结果提交>`。
+- 下一步唯一入口：FR-030-05，抽离 SidebarPrimaryNav（新对话与智能体入口），回调由首页注入。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
 
 ## 2026-08-15 FR-030-03 抽离 SidebarAccountFooter
