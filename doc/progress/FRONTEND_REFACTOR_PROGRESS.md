@@ -74,6 +74,7 @@
 | FR-040-01 | 已完成 | `0c57f1b` | 本记录所在提交 | Codex | useWorkspaceLayoutState、首页调用、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-040-02 |
 | FR-040-02 | 已完成 | `d47b4e0` | 本记录所在提交 | Codex | useSidebarCollapseState、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `6 passed` | 执行 FR-040-03 |
 | FR-040-03 | 已完成 | `93d06fd` | 本记录所在提交 | Codex | useWorkspaceModuleController、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `8 passed` | 执行 FR-040-04 |
+| FR-040-04 | 已完成 | `d88d27c` | 本记录所在提交 | Codex | useConversationListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `9 passed` | 明日执行 FR-040-05 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -460,6 +461,23 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线与 5 项交互共 `8 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联模块 controller。
 - 下一步唯一入口：FR-040-04 抽离会话列表 controller；先圈定加载、菜单外部关闭、重命名/置顶/删除的完整状态与 API 边界，不触碰聊天流式发送。
+
+## 2026-08-15 FR-040-04 抽离 useConversationListController
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`d88d27c`
+- 结果提交：本记录所在提交
+- 目标：整体搬运侧栏会话列表加载、菜单监听、选择、重命名、置顶和删除 controller，保留聊天 Store 的上下文隔离语义。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/hooks/use-conversation-list-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 明确禁止：迁移聊天流式发送/回退、改变 URL/body/请求次数、生成中会话保护、菜单监听、DOM/样式/文案。
+- 完成结果：列表状态、加载 effect、菜单外部关闭监听、重命名 ref/状态、选择/置顶/删除及新建会话回填均迁入 controller；首页保留聊天流式发送和共享删除弹窗编排。
+- 请求契约：进入 chat 后列表 GET 仍为 1 次；置顶仍向原 detail URL 发送单次 PATCH `{ pinned: true }`；选择会话仍向原 messages URL 请求 1 次。
+- Store 契约：选择时仍先设置 conversation context 并捕获目标 contextKey；响应到达后若目标上下文正在生成则不覆盖，异常时保留本地快照；删除当前会话仍调用 Store `clear()`。
+- 事件契约：菜单只在打开时注册 document pointerdown，命中 `[data-conversation-menu]` 外部后关闭，并按原依赖清理；Esc 重命名取消仍通过 ref 阻止 blur 提交。
+- 门禁结果：TypeScript 通过；首次全量运行期间宿主长时间暂停导致折叠测试超时，随后该用例单独 `1 passed`，立即完整重跑为 3 张视觉基线与 6 项交互共 `9 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联会话列表 controller。
+- 明日唯一入口：FR-040-05 抽离 `useWorkflowListController`；先为列表 GET、重命名 PATCH、置顶 PATCH、删除 DELETE 和当前工作流回退建立契约门禁，不触碰生成、运行、发布和画布 replay。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

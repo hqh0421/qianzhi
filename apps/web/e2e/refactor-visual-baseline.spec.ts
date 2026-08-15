@@ -102,8 +102,11 @@ test.describe('FR-000 visual baseline', () => {
   })
 
   test('sidebar conversation row keeps menu and rename cancellation behavior', async ({ page }) => {
-    await page.route('**/api/v1/conversations/conversations?**', (route) => json(route, {
-      conversations: [{
+    let listRequests = 0
+    let pinnedPatch: unknown = null
+    await page.route('**/api/v1/conversations/conversations?**', (route) => {
+      listRequests += 1
+      return json(route, { conversations: [{
         id: 'visual-conversation-1',
         title: '基线对话',
         surface: 'workspace_agent',
@@ -111,8 +114,22 @@ test.describe('FR-000 visual baseline', () => {
         pinnedAt: null,
         createdAt: '2026-08-15T00:00:00Z',
         updatedAt: '2026-08-15T00:00:00Z',
-      }],
-    }))
+      }] })
+    })
+    await page.route('**/api/v1/conversations/conversations/visual-conversation-1', async (route) => {
+      pinnedPatch = route.request().postDataJSON()
+      return json(route, {
+        conversation: {
+          id: 'visual-conversation-1',
+          title: '基线对话',
+          surface: 'workspace_agent',
+          pinned: true,
+          pinnedAt: '2026-08-15T00:01:00Z',
+          createdAt: '2026-08-15T00:00:00Z',
+          updatedAt: '2026-08-15T00:01:00Z',
+        },
+      })
+    })
     await page.goto('/')
     await page.getByRole('button', { name: '管理会话：基线对话' }).click()
     await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible()
@@ -121,6 +138,38 @@ test.describe('FR-000 visual baseline', () => {
     await expect(input).toHaveValue('基线对话')
     await input.press('Escape')
     await expect(page.getByRole('button', { name: '基线对话', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '管理会话：基线对话' }).click()
+    await page.getByRole('menuitem', { name: '置顶' }).click()
+    await expect.poll(() => pinnedPatch).toEqual({ pinned: true })
+    expect(listRequests).toBe(1)
+  })
+
+  test('conversation selection keeps one message request and message mapping', async ({ page }) => {
+    let messageRequests = 0
+    await page.route('**/api/v1/conversations/conversations?**', (route) => json(route, {
+      conversations: [{
+        id: 'visual-conversation-select',
+        title: '选择对话',
+        surface: 'workspace_agent',
+        pinned: false,
+        createdAt: '2026-08-15T00:00:00Z',
+        updatedAt: '2026-08-15T00:00:00Z',
+      }],
+    }))
+    await page.route('**/api/v1/conversations/conversations/visual-conversation-select/messages', (route) => {
+      messageRequests += 1
+      return json(route, {
+        messages: [{
+          id: 'visual-message-1',
+          role: 'user',
+          content: '历史消息',
+          createdAt: '2026-08-15T00:00:00Z',
+        }],
+      })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: '选择对话', exact: true }).click()
+    await expect.poll(() => messageRequests).toBe(1)
   })
 
   test('sidebar workflow row keeps menu and rename cancellation behavior', async ({ page }) => {

@@ -68,18 +68,12 @@ import {
   syncWorkflowInputs,
   toConversationStoreMessages,
   toWorkflowSavePayload,
-  type SidebarConversation,
   type SidebarDeleteTarget,
 } from '@/features/workspace/model/workspace-page'
 import {
   createWorkspaceConversation,
-  deleteConversation,
   deleteConversationMessageTail,
   fetchConversationMessages,
-  listConversationMessages,
-  listWorkspaceAgentConversations,
-  patchConversation,
-  renameConversation,
 } from '@/features/conversations/api/conversations'
 import {
   activateWorkflowPublicationRevision,
@@ -109,6 +103,7 @@ import { SidebarWorkflowGroup } from '@/features/workflows/components/sidebar-wo
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
+import { useConversationListController } from '@/features/conversations/hooks/use-conversation-list-controller'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -191,13 +186,6 @@ export default function HomePage() {
   } = useWorkspaceLayoutState()
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
-  // ── Sidebar conversation history ──
-  const [sidebarConversations, setSidebarConversations] = useState<SidebarConversation[]>([])
-  const [sidebarConversationsLoading, setSidebarConversationsLoading] = useState(false)
-const [sidebarConversationsError, setSidebarConversationsError] = useState<string | null>(null)
-  const [sidebarConversationMenuId, setSidebarConversationMenuId] = useState<string | null>(null)
-  const [renamingConversationId, setRenamingConversationId] = useState<string | null>(null)
-  const [renamingConversationTitle, setRenamingConversationTitle] = useState('')
   const [sidebarDeleteTarget, setSidebarDeleteTarget] = useState<SidebarDeleteTarget | null>(null)
   const [isDeletingSidebarItem, setIsDeletingSidebarItem] = useState(false)
   const {
@@ -210,6 +198,25 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const { activeModule, hydrated, setActiveModule } = useWorkspaceModuleController({
     restoreSidebarCollapseState,
   })
+  const {
+    cancelRename: cancelConversationRename,
+    conversations: sidebarConversations,
+    deleteConversationById: deleteSidebarConversation,
+    error: sidebarConversationsError,
+    loadConversations: loadSidebarConversations,
+    loading: sidebarConversationsLoading,
+    menuId: sidebarConversationMenuId,
+    renamingId: renamingConversationId,
+    renamingTitle: renamingConversationTitle,
+    selectConversation: selectSidebarConversation,
+    setMenuId: setSidebarConversationMenuId,
+    setRenamingTitle: setRenamingConversationTitle,
+    startRename: startConversationRename,
+    submitRename: submitConversationRename,
+    toggleMenu: toggleConversationMenu,
+    togglePinned: toggleConversationPinned,
+    upsertConversation: upsertSidebarConversation,
+  } = useConversationListController({ activeModule, setActiveModule })
   const currentConversationId = useConversationStore((s) => s.conversationId)
 
   // ── Workflow canvas store ──
@@ -302,7 +309,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   const skipConversationLoadRef = useRef(false)
   const canvasStreamingRef = useRef(false)
   const canvasReplayAbortRef = useRef<AbortController | null>(null)
-  const conversationRenameCancelledRef = useRef(false)
   const workflowRenameCancelledRef = useRef(false)
 
   async function applyWorkflowWithCanvasReplay(
@@ -365,22 +371,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         // The static registry remains a safe offline fallback during startup.
       })
   }, [])
-
-  // 切换到对话模块时加载侧边栏对话历史
-  useEffect(() => {
-    if (activeModule === 'chat') void loadSidebarConversations()
-  }, [activeModule])
-
-  useEffect(() => {
-    if (!sidebarConversationMenuId) return
-    function closeConversationMenu(event: PointerEvent) {
-      if (!(event.target as HTMLElement).closest('[data-conversation-menu]')) {
-        setSidebarConversationMenuId(null)
-      }
-    }
-    document.addEventListener('pointerdown', closeConversationMenu)
-    return () => document.removeEventListener('pointerdown', closeConversationMenu)
-  }, [sidebarConversationMenuId])
 
   useEffect(() => {
     if (!openWorkflowMenuId) return
@@ -952,120 +942,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     setWorkflowError('')
   }
 
-  // ── Sidebar conversation history ──
-  async function loadSidebarConversations() {
-    setSidebarConversationsLoading(true)
-    setSidebarConversationsError(null)
-    try {
-      const data = await listWorkspaceAgentConversations()
-      setSidebarConversations(data.conversations || [])
-    } catch (error) {
-      setSidebarConversationsError(getErrorMessage(error, '加载对话记录失败'))
-    } finally {
-      setSidebarConversationsLoading(false)
-    }
-  }
-
-  async function deleteSidebarConversation(convId: string) {
-    setSidebarConversationMenuId(null)
-    try {
-      await deleteConversation(convId)
-      setSidebarConversations((prev) => prev.filter((c) => c.id !== convId))
-      // 如果删除的是当前对话，清空聊天
-      const current = useConversationStore.getState()
-      if (current.conversationId === convId) {
-        current.clear()
-      }
-      return true
-    } catch (error) {
-      useToastStore.getState().addToast('error', getErrorMessage(error, '删除会话失败'))
-      return false
-    }
-  }
-
-  async function updateSidebarConversation(
-    conversation: SidebarConversation,
-    patch: { title?: string; pinned?: boolean },
-  ) {
-    try {
-      const data = await patchConversation(conversation.id, patch)
-      setSidebarConversations((current) => {
-        const next = current.map((item) => item.id === conversation.id ? data.conversation : item)
-        return sortPinnedItems(next)
-      })
-      return true
-    } catch (error) {
-      useToastStore.getState().addToast('error', getErrorMessage(error, '更新会话失败'))
-      return false
-    }
-  }
-
-  function startConversationRename(conversation: SidebarConversation) {
-    conversationRenameCancelledRef.current = false
-    setRenamingConversationId(conversation.id)
-    setRenamingConversationTitle(conversation.title || '')
-    setSidebarConversationMenuId(null)
-  }
-
-  async function submitConversationRename(conversation: SidebarConversation) {
-    if (renamingConversationId !== conversation.id) return
-    const cancelled = conversationRenameCancelledRef.current
-    conversationRenameCancelledRef.current = false
-    const title = renamingConversationTitle.trim()
-    setRenamingConversationId(null)
-    setRenamingConversationTitle('')
-    if (cancelled || !title || title === conversation.title) return
-    await updateSidebarConversation(conversation, { title })
-  }
-
-  async function renameSidebarConversation(convId: string) {
-    const conversation = sidebarConversations.find((item) => item.id === convId)
-    if (!conversation) return
-    const title = window.prompt('重命名对话', conversation.title || '未命名对话')?.trim()
-    setSidebarConversationMenuId(null)
-    if (!title || title === conversation.title) return
-    try {
-      const data = await renameConversation(convId, title)
-      setSidebarConversations((items) => items.map((item) => (
-        item.id === convId
-          ? { ...item, title: data.conversation.title, updatedAt: data.conversation.updatedAt }
-          : item
-      )))
-    } catch {
-      useToastStore.getState().addToast('error', '重命名对话失败，请稍后重试')
-    }
-  }
-
-  function selectSidebarConversation(conv: { id: string; surface: string }) {
-    const conversationStore = useConversationStore.getState()
-    conversationStore.setWorkflowContext(null, conv.id)
-    const targetContextKey = useConversationStore.getState().contextKey
-    setActiveModule('chat')
-    void (async () => {
-      try {
-        const data = await listConversationMessages(conv.id)
-        const latestStore = useConversationStore.getState()
-        if (latestStore.getContextSnapshot(targetContextKey).isGenerating) return
-        latestStore.replaceMessages(
-          (data.messages || [])
-            .filter((m) => m.role === 'user' || m.role === 'assistant')
-            .map((m) => ({
-              id: m.id,
-              role: m.role as 'user' | 'assistant',
-              content: m.content || '',
-              timestamp: m.createdAt ? new Date(m.createdAt).getTime() : Date.now(),
-              toolCalls: (m.toolCalls as any[]) || [],
-              workflowDiff: (m.workflowDiff as any) || undefined,
-              metadata: m.metadata || {},
-            })),
-          targetContextKey,
-        )
-      } catch {
-        // 保留本地快照；后台流仍可能在该会话继续写入。
-      }
-    })()
-  }
-
   async function refreshPersistedConversationMessages(conversationId: string) {
     try {
       const history = await fetchConversationMessages(conversationId, 100)
@@ -1137,10 +1013,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         })
         streamConversationId = created.conversation.id
         chatContextKey = conversation.promoteChatContext(streamConversationId, chatContextKey)
-        setSidebarConversations((current) => sortPinnedItems([
-          created.conversation,
-          ...current.filter((item) => item.id !== created.conversation.id),
-        ]))
+        upsertSidebarConversation(created.conversation)
       } catch (error) {
         conversation.updateLastAssistantMessage(
           `抱歉，${getErrorMessage(error, '创建会话失败')}`,
@@ -1664,7 +1537,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           error={sidebarConversationsError}
           loading={sidebarConversationsLoading}
           menuId={sidebarConversationMenuId}
-          onCancelRename={() => { conversationRenameCancelledRef.current = true }}
+          onCancelRename={cancelConversationRename}
           onDelete={(conversation) => {
             setSidebarConversationMenuId(null)
             setSidebarDeleteTarget({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
@@ -1676,11 +1549,8 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           onStartRename={startConversationRename}
           onSubmitRename={submitConversationRename}
           onToggleCollapsed={toggleConversationHistory}
-          onToggleMenu={(conversation) => setSidebarConversationMenuId((current) => current === conversation.id ? null : conversation.id)}
-          onTogglePinned={(conversation) => {
-            setSidebarConversationMenuId(null)
-            void updateSidebarConversation(conversation, { pinned: !conversation.pinned })
-          }}
+          onToggleMenu={toggleConversationMenu}
+          onTogglePinned={toggleConversationPinned}
           renamingId={renamingConversationId}
           renamingTitle={renamingConversationTitle}
         />
