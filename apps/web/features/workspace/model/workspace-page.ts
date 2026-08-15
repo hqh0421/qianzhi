@@ -1,5 +1,9 @@
 import type { Node } from 'reactflow'
-import type { WorkflowDefinition, WorkflowStarterVariable } from '@/lib/workflows'
+import type {
+  ConversationMessageRecord,
+  WorkflowDefinition,
+  WorkflowStarterVariable,
+} from '@/lib/workflows'
 
 type StarterVariableConfig = {
   id?: string
@@ -111,4 +115,31 @@ export function syncWorkflowInputs(workflow: WorkflowDefinition | null, current:
     }
   }
   return next
+}
+
+export function getErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message) return error.message
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message
+    if (typeof message === 'string' && message) return message
+  }
+  return fallback
+}
+
+export function toConversationStoreMessages(messages: ConversationMessageRecord[]) {
+  return messages
+    .filter((message) => message.role === 'user' || message.role === 'assistant' || message.role === 'system')
+    .map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content || '',
+      timestamp: message.createdAt ? new Date(message.createdAt).getTime() : Date.now(),
+      toolCalls: message.toolCalls || [],
+      workflowDiff: message.workflowDiff || {},
+      metadata: message.metadata || {},
+    }))
+}
+
+export function getConversationStorageKey(workflowId: string) {
+  return `qianzhi_conversationId:${workflowId}`
 }

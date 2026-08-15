@@ -3,6 +3,8 @@ import {
   displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
+  getConversationStorageKey,
+  getErrorMessage,
   getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
@@ -10,9 +12,10 @@ import {
   serializeStarterVariableInputs,
   sortPinnedItems,
   syncWorkflowInputs,
+  toConversationStoreMessages,
   toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
-import type { WorkflowDefinition } from '@/lib/workflows'
+import type { ConversationMessageRecord, WorkflowDefinition } from '@/lib/workflows'
 
 test.describe('workspace page pure model', () => {
   test('normalizes generated conversation titles without changing fallback text', () => {
@@ -204,5 +207,83 @@ test.describe('workspace page pure model', () => {
       file: 'new-file',
     })
     expect(syncWorkflowInputs(null, { query: 'existing' })).toEqual({})
+  })
+
+  test('uses supported error messages and otherwise keeps the fallback', () => {
+    expect(getErrorMessage(new Error('network failed'), 'fallback')).toBe('network failed')
+    expect(getErrorMessage({ message: 'backend failed' }, 'fallback')).toBe('backend failed')
+    expect(getErrorMessage({ message: 500 }, 'fallback')).toBe('fallback')
+    expect(getErrorMessage({ message: '' }, 'fallback')).toBe('fallback')
+    expect(getErrorMessage(null, 'fallback')).toBe('fallback')
+  })
+
+  test('maps supported conversation records to store messages with existing defaults', () => {
+    const originalNow = Date.now
+    Date.now = () => 1_788_000_000_000
+    try {
+      const messages = [
+        {
+          id: 'user-1',
+          conversationId: 'conversation-1',
+          workflowId: 'workflow-1',
+          role: 'user',
+          content: '你好',
+          toolCalls: [],
+          workflowDiff: {},
+          metadata: { source: 'test' },
+          createdAt: '2026-08-15T00:00:00.000Z',
+        },
+        {
+          id: 'assistant-1',
+          conversationId: 'conversation-1',
+          workflowId: 'workflow-1',
+          role: 'assistant',
+          content: '',
+          toolCalls: undefined,
+          workflowDiff: undefined,
+          metadata: undefined,
+          createdAt: '',
+        },
+        {
+          id: 'invalid-1',
+          conversationId: 'conversation-1',
+          workflowId: 'workflow-1',
+          role: 'tool',
+          content: 'ignored',
+          toolCalls: [],
+          workflowDiff: {},
+          metadata: {},
+          createdAt: '',
+        },
+      ] as unknown as ConversationMessageRecord[]
+
+      expect(toConversationStoreMessages(messages)).toEqual([
+        {
+          id: 'user-1',
+          role: 'user',
+          content: '你好',
+          timestamp: new Date('2026-08-15T00:00:00.000Z').getTime(),
+          toolCalls: [],
+          workflowDiff: {},
+          metadata: { source: 'test' },
+        },
+        {
+          id: 'assistant-1',
+          role: 'assistant',
+          content: '',
+          timestamp: 1_788_000_000_000,
+          toolCalls: [],
+          workflowDiff: {},
+          metadata: {},
+        },
+      ])
+    } finally {
+      Date.now = originalNow
+    }
+  })
+
+  test('keeps the conversation storage key contract unchanged', () => {
+    expect(getConversationStorageKey('workflow-1')).toBe('qianzhi_conversationId:workflow-1')
+    expect(getConversationStorageKey('')).toBe('qianzhi_conversationId:')
   })
 })

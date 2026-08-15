@@ -56,6 +56,8 @@ import {
   displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
+  getConversationStorageKey,
+  getErrorMessage,
   getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
@@ -63,6 +65,7 @@ import {
   serializeStarterVariableInputs,
   sortPinnedItems,
   syncWorkflowInputs,
+  toConversationStoreMessages,
   toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
 import './page.css'
@@ -164,39 +167,12 @@ function getNodeRunVariables(block: ReturnType<typeof getBlock> | null): Workflo
   }))
 }
 
-function getErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof Error && error.message) return error.message
-  if (error && typeof error === 'object') {
-    const message = (error as { message?: unknown }).message
-    if (typeof message === 'string' && message) return message
-  }
-  return fallback
-}
-
 async function runOptionalPreGenerationSave(save: () => Promise<void>) {
   try {
     await save()
   } catch {
     notifySaveStatus('idle')
   }
-}
-
-function toConversationStoreMessages(messages: Awaited<ReturnType<typeof fetchConversationMessages>>) {
-  return messages
-    .filter((message) => message.role === 'user' || message.role === 'assistant' || message.role === 'system')
-    .map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: message.content || '',
-      timestamp: message.createdAt ? new Date(message.createdAt).getTime() : Date.now(),
-      toolCalls: message.toolCalls || [],
-      workflowDiff: message.workflowDiff || {},
-      metadata: message.metadata || {},
-    }))
-}
-
-function getConversationStorageKey(workflowId: string) {
-  return `qianzhi_conversationId:${workflowId}`
 }
 
 function normalizeBlockType(type: string) {
