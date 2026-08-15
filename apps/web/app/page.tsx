@@ -106,6 +106,7 @@ import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-prima
 import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
 import { SidebarConversationStatus } from '@/features/conversations/components/sidebar-conversation-status'
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
+import { SidebarConversationRow } from '@/features/conversations/components/sidebar-conversation-row'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1744,97 +1745,28 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
                 onRetry={() => void loadSidebarConversations()}
               />
               {sidebarConversations.map((conv) => (
-                <div
-                  className={`sidebarConversationItem ${currentConversationId === conv.id ? 'active' : ''}${sidebarConversationMenuId === conv.id ? ' menuOpen' : ''}`}
-                  data-conversation-menu
+                <SidebarConversationRow
+                  conversation={conv}
+                  currentConversationId={currentConversationId}
                   key={conv.id}
-                >
-                  {renamingConversationId === conv.id ? (
-                    <form
-                      className="sidebarConversationRename"
-                      onSubmit={(event) => {
-                        event.preventDefault()
-                        void submitConversationRename(conv)
-                      }}
-                    >
-                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <img className="homeSidebarListIcon" src="/home-ui/conversation-record.png" alt="" />}
-                      <input
-                        aria-label="会话名称"
-                        autoFocus
-                        maxLength={200}
-                        onBlur={() => void submitConversationRename(conv)}
-                        onChange={(event) => setRenamingConversationTitle(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault()
-                            void submitConversationRename(conv)
-                          } else if (event.key === 'Escape') {
-                            conversationRenameCancelledRef.current = true
-                            event.currentTarget.blur()
-                          }
-                        }}
-                        value={renamingConversationTitle}
-                      />
-                    </form>
-                  ) : (
-                    <button className="sidebarConversationBtn" onClick={() => selectSidebarConversation(conv)} title={displayConversationTitle(conv.title)} type="button">
-                      {conv.pinned ? <Pin size={13} className="sidebarConversationPin" /> : <img className="homeSidebarListIcon" src="/home-ui/conversation-record.png" alt="" />}
-                      <span className="sidebarConversationTitle">{displayConversationTitle(conv.title)}</span>
-                    </button>
-                  )}
-                  {renamingConversationId !== conv.id ? (
-                    <button
-                      aria-expanded={sidebarConversationMenuId === conv.id}
-                      aria-label={`管理会话：${displayConversationTitle(conv.title)}`}
-                      className="sidebarConversationMore"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        setSidebarConversationMenuId((current) => current === conv.id ? null : conv.id)
-                      }}
-                      title="更多操作"
-                      type="button"
-                    >
-                      <MoreHorizontal size={14} />
-                    </button>
-                  ) : null}
-                  {sidebarConversationMenuId === conv.id ? (
-                    <div className="sidebarConversationMenu" role="menu">
-                      <button
-                        onClick={() => startConversationRename(conv)}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Pencil size={13} />重命名
-                      </button>
-                      <button
-                        onClick={() => {
-                          setSidebarConversationMenuId(null)
-                          void updateSidebarConversation(conv, { pinned: !conv.pinned })
-                        }}
-                        role="menuitem"
-                        type="button"
-                      >
-                        {conv.pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                        {conv.pinned ? '取消置顶' : '置顶'}
-                      </button>
-                      <button
-                        className="danger"
-                        onClick={() => {
-                          setSidebarConversationMenuId(null)
-                          setSidebarDeleteTarget({
-                            kind: 'conversation',
-                            id: conv.id,
-                            name: displayConversationTitle(conv.title),
-                          })
-                        }}
-                        role="menuitem"
-                        type="button"
-                      >
-                        <Trash2 size={13} />删除
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
+                  menuOpen={sidebarConversationMenuId === conv.id}
+                  onCancelRename={() => { conversationRenameCancelledRef.current = true }}
+                  onDelete={(conversation) => {
+                    setSidebarConversationMenuId(null)
+                    setSidebarDeleteTarget({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
+                  }}
+                  onRenamingTitleChange={setRenamingConversationTitle}
+                  onSelect={selectSidebarConversation}
+                  onStartRename={startConversationRename}
+                  onSubmitRename={submitConversationRename}
+                  onToggleMenu={(conversation) => setSidebarConversationMenuId((current) => current === conversation.id ? null : conversation.id)}
+                  onTogglePinned={(conversation) => {
+                    setSidebarConversationMenuId(null)
+                    void updateSidebarConversation(conversation, { pinned: !conversation.pinned })
+                  }}
+                  renaming={renamingConversationId === conv.id}
+                  renamingTitle={renamingConversationTitle}
+                />
               ))}
             </div>
           ) : null}

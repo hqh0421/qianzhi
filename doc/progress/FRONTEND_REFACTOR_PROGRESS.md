@@ -65,6 +65,7 @@
 | FR-030-06 | 已完成 | `f3383d8` | 本记录所在提交 | Codex | SidebarFlowAppsLink、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-07 |
 | FR-030-07 | 已完成 | `d498312` | 本记录所在提交 | Codex | SidebarConversationStatus、首页调用、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-08 |
 | FR-030-08 | 已完成 | `5723173` | 本记录所在提交 | Codex | SidebarDeleteDialog、首页调用、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-09 |
+| FR-030-09 | 已完成 | `fb9e60b` | 本记录所在提交 | Codex | SidebarConversationRow、首页 props、交互门禁、台账 | TypeScript；视觉/交互 `4 passed` | 执行 FR-030-10 |
 | FR-030 | 进行中 | `f2f5494` | - | Codex | 无状态叶子组件 | 持续视觉零差异 | 逐个执行 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -340,6 +341,20 @@
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-09 抽离 SidebarConversationRow
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`fb9e60b`
+- 结果提交：本记录所在提交
+- 目标：原样搬运单条会话的选择、重命名表单、更多按钮和操作菜单。
+- 实际修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/sidebar-conversation-row.tsx`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 明确禁止：迁移状态/API、改变 DOM/className/条件/事件顺序/文案、CSS、资源、路由和依赖。
+- 完成结果：所有状态和副作用均通过 props/callback 留在首页；行根节点、重命名表单、选择按钮、更多按钮与菜单的 DOM、className、条件和事件语义保持等价。
+- 门禁结果：TypeScript 通过；3 张既有视觉基线与新增的菜单/重命名取消交互门禁均通过，共 `4 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联实现。
+- 下一步唯一入口：FR-030-10，按同样边界抽离 SidebarWorkflowRow；状态、API 与副作用继续留在首页。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

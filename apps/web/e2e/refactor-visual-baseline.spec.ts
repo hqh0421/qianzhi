@@ -100,4 +100,26 @@ test.describe('FR-000 visual baseline', () => {
       fullPage: true,
     })
   })
+
+  test('sidebar conversation row keeps menu and rename cancellation behavior', async ({ page }) => {
+    await page.route('**/api/v1/conversations/conversations?**', (route) => json(route, {
+      conversations: [{
+        id: 'visual-conversation-1',
+        title: '基线对话',
+        surface: 'workspace_agent',
+        pinned: false,
+        pinnedAt: null,
+        createdAt: '2026-08-15T00:00:00Z',
+        updatedAt: '2026-08-15T00:00:00Z',
+      }],
+    }))
+    await page.goto('/')
+    await page.getByRole('button', { name: '管理会话：基线对话' }).click()
+    await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible()
+    await page.getByRole('menuitem', { name: '重命名' }).click()
+    const input = page.getByRole('textbox', { name: '会话名称' })
+    await expect(input).toHaveValue('基线对话')
+    await input.press('Escape')
+    await expect(page.getByRole('button', { name: '基线对话', exact: true })).toBeVisible()
+  })
 })
