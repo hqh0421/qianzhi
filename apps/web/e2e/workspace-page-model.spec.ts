@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test'
 import {
   displayConversationTitle,
+  extractWorkflowPreviewId,
+  hasWorkflowContentChanged,
+  mergeDefined,
   sortPinnedItems,
   toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
@@ -65,5 +68,54 @@ test.describe('workspace page pure model', () => {
     })
     expect(workflow.pinned).toBe(true)
     expect(workflow.pinnedAt).toBe('2026-08-15T00:00:00Z')
+  })
+
+  test('merges only defined preview metadata without mutating the target', () => {
+    const target = { id: 'preview-1', content: 'old', count: 1 }
+    const result = mergeDefined(target, { content: 'new', count: undefined })
+
+    expect(result).toEqual({ id: 'preview-1', content: 'new', count: 1 })
+    expect(target).toEqual({ id: 'preview-1', content: 'old', count: 1 })
+    expect(mergeDefined(target)).toBe(target)
+  })
+
+  test('extracts an explicit preview id before the nested fallback', () => {
+    expect(extractWorkflowPreviewId({
+      workflowPreviewId: 'explicit',
+      workflowPreview: { id: 'nested' },
+    })).toBe('explicit')
+    expect(extractWorkflowPreviewId({ workflowPreview: { id: 'nested' } })).toBe('nested')
+    expect(extractWorkflowPreviewId({ workflowPreview: { id: 42 } })).toBeUndefined()
+    expect(extractWorkflowPreviewId({ workflowPreviewId: '' })).toBeUndefined()
+  })
+
+  test('detects workflow content changes while ignoring sidebar metadata', () => {
+    const current: WorkflowDefinition = {
+      id: 'workflow-1',
+      name: '工作流',
+      description: 'description',
+      prompt: 'prompt',
+      nodes: [],
+      edges: [],
+      settings: { manualReviewRequired: true },
+      pinned: false,
+      createdAt: '2026-08-14T00:00:00Z',
+      updatedAt: '2026-08-15T00:00:00Z',
+    }
+
+    expect(hasWorkflowContentChanged(current, { ...current, pinned: true })).toBe(false)
+    expect(hasWorkflowContentChanged(current, { ...current, updatedAt: '2026-08-16T00:00:00Z' })).toBe(false)
+    expect(hasWorkflowContentChanged(current, { ...current, prompt: 'changed' })).toBe(true)
+    expect(hasWorkflowContentChanged(current, {
+      ...current,
+      nodes: [{
+        id: 'start',
+        type: 'start',
+        title: '开始',
+        description: '',
+        config: {},
+        position: { x: 0, y: 0 },
+      }],
+    })).toBe(true)
   })
 })

@@ -22,3 +22,32 @@ export function toWorkflowSavePayload(workflow: WorkflowDefinition) {
   const { pinned: _pinned, pinnedAt: _pinnedAt, ...payload } = workflow
   return payload
 }
+
+export function mergeDefined<T extends Record<string, unknown>>(target: T, source?: Partial<T>): T {
+  if (!source) return target
+  const next = { ...target }
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined && value !== null) {
+      ;(next as Record<string, unknown>)[key] = value
+    }
+  }
+  return next
+}
+
+export function extractWorkflowPreviewId(meta: {
+  workflowPreviewId?: string
+  workflowPreview?: Record<string, unknown>
+}): string | undefined {
+  if (meta.workflowPreviewId) return meta.workflowPreviewId
+  const previewId = meta.workflowPreview?.id
+  return typeof previewId === 'string' && previewId ? previewId : undefined
+}
+
+export function hasWorkflowContentChanged(current: WorkflowDefinition, next: WorkflowDefinition): boolean {
+  return current.name !== next.name
+    || current.description !== next.description
+    || current.prompt !== next.prompt
+    || JSON.stringify(current.nodes) !== JSON.stringify(next.nodes)
+    || JSON.stringify(current.edges) !== JSON.stringify(next.edges)
+    || JSON.stringify(current.settings ?? {}) !== JSON.stringify(next.settings ?? {})
+}
