@@ -52,6 +52,11 @@ import type {
   WorkflowPublicationSummary,
   WorkflowPublishValues,
 } from '@/components/workflow/workflow-publish-dialog'
+import {
+  displayConversationTitle,
+  sortPinnedItems,
+  toWorkflowSavePayload,
+} from '@/features/workspace/model/workspace-page'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -98,29 +103,6 @@ type SidebarConversation = {
 type SidebarDeleteTarget =
   | { kind: 'conversation'; id: string; name: string }
   | { kind: 'workflow'; id: string; name: string }
-
-function displayConversationTitle(title: string) {
-  const normalized = (title || '')
-    .replace(/^\s*(?:#{1,6}\s*|\d+[.)、]\s*|[-+]\s*)/, '')
-    .replace(/[*_`~]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return normalized || '未命名对话'
-}
-
-function sortPinnedItems<T extends { pinned?: boolean; pinnedAt?: string | null; updatedAt: string }>(items: T[]) {
-  return [...items].sort((left, right) => {
-    if (Boolean(left.pinned) !== Boolean(right.pinned)) return left.pinned ? -1 : 1
-    const leftTime = new Date(left.pinnedAt || left.updatedAt).getTime()
-    const rightTime = new Date(right.pinnedAt || right.updatedAt).getTime()
-    return rightTime - leftTime
-  })
-}
-
-function toWorkflowSavePayload(workflow: WorkflowDefinition) {
-  const { pinned: _pinned, pinnedAt: _pinnedAt, ...payload } = workflow
-  return payload
-}
 
 type PendingWorkflowPreview = {
   previewId: string

@@ -18,7 +18,7 @@
 | 重构技术方案 | 已完成 | `doc/tech/FRONTEND_REFACTOR_ARCHITECTURE.md`、提交 `6a218a4` | 文档结构和实施顺序已审查 | 按步骤执行 |
 | FR-000 冻结基线 | 已完成 | `apps/web/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
 | FR-001 模块依赖清单 | 已完成 | `doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` | 代码静态清单与边界分级 | 执行 FR-010-01 |
-| FR-010 纯代码抽离 | 待开始 | FR-001 已选定首个单元 | 待补 | 只执行 FR-010-01 |
+| FR-010 纯代码抽离 | 进行中 | FR-010-01 已完成 | TypeScript；纯函数 `3 passed`；视觉 `3 passed` | 执行 FR-010-02 |
 
 ## 不可破坏约束
 
@@ -43,7 +43,8 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | FR-000 | 已完成 | `6a218a4` | 本记录所在提交 | Codex | 测试、截图、测试配置、台账；不改生产行为 | TypeScript；Playwright `3 passed`；样式冻结通过 | 执行 FR-001 |
 | FR-001 | 已完成 | `c5f6083` | 本记录所在提交 | Codex | 文档 | 模块、状态、API、副作用和 CSS 耦合清单 | 执行 FR-010-01 |
-| FR-010 | 待开始 | FR-001 结果提交 | - | 待认领 | 纯类型、常量、纯函数 | - | 只执行 FR-010-01 |
+| FR-010-01 | 已完成 | `2d3954f` | 本记录所在提交 | Codex | 首页 3 个纯函数、测试、import、台账 | TypeScript；定向 `3 passed`；视觉 `3 passed` | 执行 FR-010-02 |
+| FR-010-02 | 待开始 | FR-010-01 结果提交 | - | 待认领 | workflow preview 纯函数与测试 | - | 不得混入 starter variables |
 | FR-020 | 未排期 | - | - | - | feature API 门面 | - | 等待 FR-010 稳定 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
@@ -155,3 +156,25 @@
 - 回滚方式：`git revert <FR-001 结果提交>`。
 - 下一步唯一入口：FR-010-01，只迁移首页会话标题、置顶排序和工作流保存 payload 纯函数，并先建立 characterization tests。
 - 下一位接手人首先阅读：`doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` 第 8、9 节和本记录。
+
+## 2026-08-15 FR-010-01 抽离首页首批纯函数
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`2d3954f`
+- 结果提交：本记录所在提交
+- 目标：在不改变页面行为的前提下，将会话标题清洗、置顶排序和工作流保存 payload 从首页抽到 workspace 纯模型。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、可见文案、Store、API、hooks、路由和依赖。
+- 行为基线或新增测试：覆盖标题 markdown/列表前缀清理与空标题回退；覆盖置顶优先、组内时间倒序和输入数组不变；覆盖保存 payload 排除 `pinned/pinnedAt` 且不修改源对象。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`3 passed`。
+- E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
+- 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：视觉测试页面加载成功，无新增测试错误；本步骤不触及请求实现。
+- 已知风险：其余首页纯函数仍留在 `app/page.tsx`；不能在下一步顺带抽离 starter variables。
+- 回滚方式：`git revert <FR-010-01 结果提交>`。
+- 下一步唯一入口：FR-010-02，只迁移 workflow preview 的合并、ID 提取和变更判断纯函数及其测试。
+- 下一位接手人首先阅读：依赖清单第 8、9 节和本记录。
