@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test'
 import {
+  defaultPublishSurfaceValues,
   displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
   getConversationStorageKey,
   getErrorMessage,
+  getNodeRunVariables,
   getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
@@ -370,5 +372,36 @@ test.describe('workspace page pure model', () => {
         type: 'default',
       }],
     })
+  })
+
+  test('keeps publication surface defaults and persisted values unchanged', () => {
+    expect(defaultPublishSurfaceValues(null)).toEqual({
+      toolEnabled: true,
+      assistantEnabled: false,
+      apiEnabled: false,
+      assistantWelcomeMessage: '',
+    })
+    expect(defaultPublishSurfaceValues({
+      toolEnabled: false,
+      assistantEnabled: true,
+      apiEnabled: true,
+      assistantWelcomeMessage: null,
+    })).toEqual({
+      toolEnabled: false,
+      assistantEnabled: true,
+      apiEnabled: true,
+      assistantWelcomeMessage: '',
+    })
+  })
+
+  test('prefers runtime node inputs and maps them to required text variables', () => {
+    expect(getNodeRunVariables(null)).toEqual([])
+    expect(getNodeRunVariables({
+      inputs: [{ id: 'configured', title: '配置输入' }],
+      runtimeInputs: [{ id: 'runtime', title: '运行输入' }],
+    })).toEqual([{ id: 'runtime', type: 'text', label: '运行输入', required: true }])
+    expect(getNodeRunVariables({
+      inputs: [{ id: 'configured', title: '配置输入' }],
+    })).toEqual([{ id: 'configured', type: 'text', label: '配置输入', required: true }])
   })
 })

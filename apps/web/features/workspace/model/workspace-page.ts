@@ -15,6 +15,50 @@ type StarterVariableConfig = {
   options?: string[]
 }
 
+type PublishSurface = {
+  toolEnabled: boolean
+  assistantEnabled: boolean
+  apiEnabled: boolean
+  assistantWelcomeMessage?: string | null
+}
+
+type NodeRunInput = {
+  id: string
+  title: string
+}
+
+type NodeRunBlock = {
+  inputs: NodeRunInput[]
+  runtimeInputs?: NodeRunInput[]
+}
+
+export function defaultPublishSurfaceValues(publication: PublishSurface | null) {
+  if (publication) {
+    return {
+      toolEnabled: publication.toolEnabled,
+      assistantEnabled: publication.assistantEnabled,
+      apiEnabled: publication.apiEnabled,
+      assistantWelcomeMessage: publication.assistantWelcomeMessage || '',
+    }
+  }
+  return {
+    toolEnabled: true,
+    assistantEnabled: false,
+    apiEnabled: false,
+    assistantWelcomeMessage: '',
+  }
+}
+
+export function getNodeRunVariables(block: NodeRunBlock | null): WorkflowStarterVariable[] {
+  if (!block) return []
+  return (block.runtimeInputs ?? block.inputs).map((input) => ({
+    id: input.id,
+    type: 'text',
+    label: input.title,
+    required: true,
+  }))
+}
+
 export function displayConversationTitle(title: string) {
   const normalized = (title || '')
     .replace(/^\s*(?:#{1,6}\s*|\d+[.)、]\s*|[-+]\s*)/, '')

@@ -53,11 +53,13 @@ import type {
   WorkflowPublishValues,
 } from '@/components/workflow/workflow-publish-dialog'
 import {
+  defaultPublishSurfaceValues,
   displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
   getConversationStorageKey,
   getErrorMessage,
+  getNodeRunVariables,
   getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
@@ -136,37 +138,7 @@ type PendingWorkflowPublication = {
   publication: WorkflowPublicationSummary | null
 }
 
-function defaultPublishSurfaceValues(publication: WorkflowPublicationSummary | null): Pick<
-  WorkflowPublishValues,
-  'toolEnabled' | 'assistantEnabled' | 'apiEnabled' | 'assistantWelcomeMessage'
-> {
-  if (publication) {
-    return {
-      toolEnabled: publication.toolEnabled,
-      assistantEnabled: publication.assistantEnabled,
-      apiEnabled: publication.apiEnabled,
-      assistantWelcomeMessage: publication.assistantWelcomeMessage || '',
-    }
-  }
-  return {
-    toolEnabled: true,
-    assistantEnabled: false,
-    apiEnabled: false,
-    assistantWelcomeMessage: '',
-  }
-}
-
 const initialWorkflowPrompt = ''
-
-function getNodeRunVariables(block: ReturnType<typeof getBlock> | null): WorkflowStarterVariable[] {
-  if (!block) return []
-  return (block.runtimeInputs ?? block.inputs).map((input) => ({
-    id: input.id,
-    type: 'text',
-    label: input.title,
-    required: true,
-  }))
-}
 
 async function runOptionalPreGenerationSave(save: () => Promise<void>) {
   try {
