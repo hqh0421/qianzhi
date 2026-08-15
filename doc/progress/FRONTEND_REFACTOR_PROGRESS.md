@@ -73,6 +73,7 @@
 | FR-040 | 进行中 | `d1b0170` | - | Codex | controller hooks | 待建立首个边界 | 执行 FR-040-01 |
 | FR-040-01 | 已完成 | `0c57f1b` | 本记录所在提交 | Codex | useWorkspaceLayoutState、首页调用、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-040-02 |
 | FR-040-02 | 已完成 | `d47b4e0` | 本记录所在提交 | Codex | useSidebarCollapseState、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `6 passed` | 执行 FR-040-03 |
+| FR-040-03 | 已完成 | `93d06fd` | 本记录所在提交 | Codex | useWorkspaceModuleController、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `8 passed` | 执行 FR-040-04 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -444,6 +445,21 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线与 3 项交互共 `6 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联折叠 controller。
 - 下一步唯一入口：FR-040-03 抽离模块导航/hydration controller，保持 URL `module` 优先级、旧模块兼容写回和 activeModule 持久化时序不变。
+
+## 2026-08-15 FR-040-03 抽离 useWorkspaceModuleController
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`93d06fd`
+- 结果提交：本记录所在提交
+- 目标：整体搬运 activeModule、hydrated、首次恢复和后续持久化 effect。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-workspace-module-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 明确禁止：改变 URL `module=workflow` 优先级、合法模块集合、旧 agents/integrations 回退写入、折叠恢复调用顺序、DOM/样式/路由。
+- 完成结果：activeModule、hydrated、首次恢复 effect 和后续持久化 effect 已整体迁入 hook；折叠恢复作为稳定 callback 在原顺序执行。
+- 契约证据：新增交互分别证明 `?module=workflow` 覆盖已保存 logs，以及旧 agents 值回退并写回 chat；合法模块集合与 hydration 后持久化时序不变。
+- 门禁结果：TypeScript 通过；3 张视觉基线与 5 项交互共 `8 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联模块 controller。
+- 下一步唯一入口：FR-040-04 抽离会话列表 controller；先圈定加载、菜单外部关闭、重命名/置顶/删除的完整状态与 API 边界，不触碰聊天流式发送。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

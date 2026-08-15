@@ -70,7 +70,6 @@ import {
   toWorkflowSavePayload,
   type SidebarConversation,
   type SidebarDeleteTarget,
-  type WorkspaceModule,
 } from '@/features/workspace/model/workspace-page'
 import {
   createWorkspaceConversation,
@@ -109,6 +108,7 @@ import { SidebarConversationGroup } from '@/features/conversations/components/si
 import { SidebarWorkflowGroup } from '@/features/workflows/components/sidebar-workflow-group'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
+import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -171,9 +171,6 @@ async function runOptionalPreGenerationSave(save: () => Promise<void>) {
 export default function HomePage() {
   const { user: currentUser } = useAuth()
   const [currentWorkspaceName, setCurrentWorkspaceName] = useState('千智企业工作台')
-  // ── Module navigation ──
-  const [activeModule, setActiveModule] = useState<WorkspaceModule>('chat')
-  const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
     listAuthenticatedWorkspaces().then((workspaces) => {
       const selectedId = localStorage.getItem('qianzhi_workspace_id')
@@ -210,6 +207,9 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     toggleConversationHistory,
     toggleWorkflowList,
   } = useSidebarCollapseState()
+  const { activeModule, hydrated, setActiveModule } = useWorkspaceModuleController({
+    restoreSidebarCollapseState,
+  })
   const currentConversationId = useConversationStore((s) => s.conversationId)
 
   // ── Workflow canvas store ──
@@ -365,27 +365,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         // The static registry remains a safe offline fallback during startup.
       })
   }, [])
-
-  // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
-  useEffect(() => {
-    const saved = localStorage.getItem('qianzhi_activeModule')
-    const requestedModule = new URLSearchParams(window.location.search).get('module')
-    restoreSidebarCollapseState()
-    if (requestedModule === 'workflow') {
-      setActiveModule('workflow')
-    } else if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
-      setActiveModule(saved)
-    } else if (saved === 'agents' || saved === 'integrations') {
-      localStorage.setItem('qianzhi_activeModule', 'chat')
-    }
-    setHydrated(true)
-  }, [])
-
-  // 持久化当前模块和工作流 ID 到 localStorage
-  useEffect(() => {
-    if (!hydrated) return
-    localStorage.setItem('qianzhi_activeModule', activeModule)
-  }, [activeModule, hydrated])
 
   // 切换到对话模块时加载侧边栏对话历史
   useEffect(() => {

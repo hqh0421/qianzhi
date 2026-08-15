@@ -165,4 +165,18 @@ test.describe('FR-000 visual baseline', () => {
       workflows: localStorage.getItem('qianzhi_sidebar_workflows_collapsed'),
     }))).toEqual({ conversations: 'false', workflows: 'false' })
   })
+
+  test('workspace module controller keeps URL workflow priority', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('qianzhi_activeModule', 'logs'))
+    await page.goto('/?module=workflow')
+    await expect(page.locator('.workflowStudio')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('qianzhi_activeModule'))).toBe('workflow')
+  })
+
+  test('workspace module controller keeps legacy module fallback', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('qianzhi_activeModule', 'agents'))
+    await page.goto('/')
+    await expect(page.locator('.chatModule')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('qianzhi_activeModule'))).toBe('chat')
+  })
 })
