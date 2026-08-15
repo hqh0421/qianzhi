@@ -3,24 +3,30 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, ChevronDown, Copy, Download, X } from 'lucide-react'
-import { apiDelete, apiGet, apiPatch, apiPost, csrfHeaders } from '@/lib/api'
-import { publicApiUrl } from '@/lib/api-config'
+import {
+  createWorkspaceInvitation,
+  exportWorkspaceAuditLogs,
+  getWorkspaceAuditLogs,
+  getWorkspaceCapabilities,
+  getWorkspaceCurrentUser,
+  getWorkspaceInvitations,
+  getWorkspaceMembers,
+  leaveWorkspace as leaveWorkspaceRequest,
+  listWorkspaceSettings,
+  removeWorkspaceMember,
+  resendWorkspaceInvitation,
+  revokeWorkspaceInvitation,
+  switchWorkspace,
+  transferWorkspaceOwner,
+  updateWorkspaceMemberRole,
+  type WorkspaceAuditLog as AuditLog,
+  type WorkspaceCurrentUser as CurrentUser,
+  type WorkspaceInvitation as Invitation,
+  type WorkspaceMember as Member,
+  type WorkspaceWithRole as Workspace,
+} from '@/features/workspaces/api/workspaces'
 import './workspace.css'
 
-type Workspace = { id: string; name: string; role: string }
-type Member = { id: string; membershipId: string; name: string; email: string; role: string }
-type Invitation = { id: string; email: string; role: string; expiresAt: string; acceptedAt?: string; revokedAt?: string }
-type Capabilities = { role: string; capabilities: Record<string, boolean> }
-type AuditLog = {
-  id: string
-  action: string
-  actor_id?: string | null
-  resource_type: string
-  resource_id?: string | null
-  metadata?: Record<string, unknown>
-  created_at: string
-}
-type CurrentUser = { id: string; name: string; email: string }
 type Confirmation = {
   title: string
   description: string
@@ -126,29 +132,29 @@ export default function WorkspaceSettingsPage() {
   }
 
   const load = async (id = localStorage.getItem('qianzhi_workspace_id') || '') => {
-    const list = await apiGet<Workspace[]>('/auth/workspaces')
+    const list = await listWorkspaceSettings()
     setWorkspaces(list)
     const selected = id || list[0]?.id || ''
     setWorkspaceId(selected)
     if (!selected) return
 
     const [memberReply, capabilityReply, me] = await Promise.all([
-      apiGet<{ members: Member[] }>(`/auth/workspaces/${selected}/members`),
-      apiGet<Capabilities>(`/auth/workspaces/${selected}/capabilities`),
-      apiGet<CurrentUser>('/auth/me'),
+      getWorkspaceMembers(selected),
+      getWorkspaceCapabilities(selected),
+      getWorkspaceCurrentUser(),
     ])
     setMembers(memberReply.members)
     setCapabilities(capabilityReply.capabilities || {})
     setCurrentUser(me)
 
     if (capabilityReply.capabilities?.['workspace.member.manage']) {
-      const invitationReply = await apiGet<{ invitations: Invitation[] }>(`/auth/workspaces/${selected}/invitations`)
+      const invitationReply = await getWorkspaceInvitations(selected)
       setInvitations(invitationReply.invitations)
     } else {
       setInvitations([])
     }
     if (section === 'security' && capabilityReply.capabilities?.['audit.read']) {
-      const auditReply = await apiGet<{ logs: AuditLog[] }>(`/auth/workspaces/${selected}/audit-logs?${auditSearch(50)}`)
+      const auditReply = await getWorkspaceAuditLogs(selected, auditSearch(50))
       setAuditLogs(auditReply.logs)
     } else {
       setAuditLogs([])
@@ -165,7 +171,7 @@ export default function WorkspaceSettingsPage() {
     setToken('')
     setInvitationUrl('')
     setInvitationWorkspaceId('')
-    await apiPost(`/auth/switch-workspace?workspace_id=${encodeURIComponent(id)}`)
+    await switchWorkspace(id)
     localStorage.setItem('qianzhi_workspace_id', id)
     await load(id)
   }
@@ -174,7 +180,7 @@ export default function WorkspaceSettingsPage() {
     event.preventDefault()
     const formElement = event.currentTarget
     const form = new FormData(formElement)
-    const reply = await apiPost<{ token: string }>(`/auth/workspaces/${workspaceId}/invitations`, {
+    const reply = await createWorkspaceInvitation(workspaceId, {
       email: form.get('email'),
       role: form.get('role'),
     })
@@ -187,7 +193,7 @@ export default function WorkspaceSettingsPage() {
   }
 
   const resendInvitation = async (invitation: Invitation) => {
-    const reply = await apiPost<{ token: string }>(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}/resend`)
+    const reply = await resendWorkspaceInvitation(workspaceId, invitation.id)
     setToken(reply.token)
     setInvitationUrl(`${window.location.origin}/invitations/accept?token=${encodeURIComponent(reply.token)}`)
     setInvitationWorkspaceId(workspaceId)
@@ -201,7 +207,7 @@ export default function WorkspaceSettingsPage() {
       description: `将所有权移交给 ${member.name} 后，你会降为管理员，且不能直接撤回此操作。`,
       confirmLabel: '确认移交',
       onConfirm: async () => {
-        await apiPost(`/auth/workspaces/${workspaceId}/members/${member.membershipId}/transfer-owner`)
+        await transferWorkspaceOwner(workspaceId, member.membershipId)
         setNotice(`已将所有权转移给 ${member.name}`)
         await load(workspaceId)
       },
@@ -210,7 +216,7 @@ export default function WorkspaceSettingsPage() {
 
   const changeMemberRole = async (member: Member, role: string) => {
     try {
-      await apiPatch(`/auth/workspaces/${workspaceId}/members/${member.membershipId}`, { role })
+      await updateWorkspaceMemberRole(workspaceId, member.membershipId, role)
       setNotice(`已将 ${member.name} 的角色更新为${roles[role] || role}。`)
       await load(workspaceId)
     } catch (reason) {
@@ -224,7 +230,7 @@ export default function WorkspaceSettingsPage() {
       description: '退出后将无法访问其中的资源，除非管理员再次邀请你加入。',
       confirmLabel: '确认退出',
       onConfirm: async () => {
-        await apiDelete(`/auth/workspaces/${workspaceId}/leave`)
+        await leaveWorkspaceRequest(workspaceId)
         localStorage.removeItem('qianzhi_workspace_id')
         router.replace('/')
       },
@@ -233,14 +239,7 @@ export default function WorkspaceSettingsPage() {
 
   const exportAuditLogs = async () => {
     try {
-      const response = await fetch(publicApiUrl(`/auth/workspaces/${workspaceId}/audit-logs/export?${auditSearch(10_000)}`), {
-        method: 'POST',
-        headers: {
-          ...csrfHeaders(),
-          ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
-        },
-        credentials: 'include',
-      })
+      const response = await exportWorkspaceAuditLogs(workspaceId, auditSearch(10_000))
       if (!response.ok) throw new Error(`导出失败 (${response.status})`)
       const blob = await response.blob()
       const url = URL.createObjectURL(blob)
@@ -333,7 +332,7 @@ export default function WorkspaceSettingsPage() {
                     <div data-testid="invitation-row" className="inviteRow" key={invitation.id}>
                       <div className="emailAvatar">{invitation.email[0].toUpperCase()}</div>
                       <div className="inviteIdentity"><b title={invitation.email}>{invitation.email}</b><span>{roles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
-                      {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button data-testid="resend-invitation" className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button data-testid="revoke-invitation" className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/invitations/${invitation.id}`); await load(workspaceId) } })}>撤销</button></div>}
+                      {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button data-testid="resend-invitation" className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button data-testid="revoke-invitation" className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await revokeWorkspaceInvitation(workspaceId, invitation.id); await load(workspaceId) } })}>撤销</button></div>}
                     </div>
                   ))}
                 </div>
@@ -366,7 +365,7 @@ export default function WorkspaceSettingsPage() {
                   {member.role === 'owner' ? <span className="ownerNote">工作区所有者</span> : (
                     <div className="memberActions">
                       {canTransferOwner && <button data-testid="transfer-owner" className="textLink" onClick={() => transfer(member)}>转移所有权</button>}
-                      {canRemoveMembers && <button className="textDanger" onClick={() => setConfirmation({ title: '移除成员', description: `移除 ${member.name} 后，对方将立即失去此工作区的访问权限。`, confirmLabel: '确认移除', onConfirm: async () => { await apiDelete(`/auth/workspaces/${workspaceId}/members/${member.membershipId}`); await load(workspaceId) } })}>移除</button>}
+                      {canRemoveMembers && <button className="textDanger" onClick={() => setConfirmation({ title: '移除成员', description: `移除 ${member.name} 后，对方将立即失去此工作区的访问权限。`, confirmLabel: '确认移除', onConfirm: async () => { await removeWorkspaceMember(workspaceId, member.membershipId); await load(workspaceId) } })}>移除</button>}
                     </div>
                   )}
                 </div>

@@ -54,7 +54,7 @@
 | FR-020-02-01 | 已完成 | `215b43b` | 本记录所在提交 | Codex | workflow schema/CRUD API 门面、契约测试、首页调用、台账 | TypeScript；定向 `21 passed`；视觉 `3 passed` | 执行 FR-020-02-02 |
 | FR-020-02-02 | 已完成 | `758cbf2` | 本记录所在提交 | Codex | workflow publication API 门面、契约测试、首页调用、台账 | TypeScript；定向 `22 passed`；视觉 `3 passed` | 执行 FR-020-03 |
 | FR-020-03-01 | 已完成 | `2f0ded3` | 本记录所在提交 | Codex | 首页工作区列表门面、契约测试、调用、台账 | TypeScript；API 契约 `6 passed`；视觉 `3 passed` | 执行 FR-020-03-02 |
-| FR-020-03-02 | 待开始 | FR-020-03-01 结果提交 | - | 待认领 | 设置页工作区/成员/邀请/角色门面 | - | 等待首页门面同步 |
+| FR-020-03-02 | 已完成 | `b55a06c` | 本记录所在提交 | Codex | 设置页工作区/成员/邀请/角色/审计门面、测试、调用、台账 | TypeScript；契约 `3 passed`；成员 `2 passed/1 known failed`；视觉 `3 passed` | 复核 FR-020 收口 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -276,6 +276,28 @@
 - 回滚方式：`git revert <FR-020-03-01 结果提交>`。
 - 下一步唯一入口：FR-020-03-02，盘点并迁移设置页工作区、成员、邀请和角色请求。
 - 下一位接手人首先阅读：本记录、workspace members E2E 和 workspaces API 契约测试。
+
+## 2026-08-15 FR-020-03-02 建立 Workspace Settings API 门面
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`b55a06c`
+- 结果提交：本记录所在提交
+- 目标：迁移工作区设置页的成员、能力、邀请、所有权、角色、退出和审计请求。
+- 允许修改的文件：`apps/web/app/settings/workspace/page.tsx`、`apps/web/features/workspaces/api/workspaces.ts`、workspaces API 契约测试、本台账。
+- 明确禁止：权限判断、请求 URL/body/header/credentials、下载命名、JSX、样式、视觉资源、DOM、Store、路由和依赖。
+- 实际修改的文件：与允许范围一致；workspaces 门面新增设置、权限和审计请求及类型。
+- 请求契约：所有 URL、query encode、body、HTTP method 不变；审计导出继续使用 CSRF、`X-Workspace-ID`、`credentials: include`。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：workspaces 路径契约 `3 passed`。
+- E2E：视觉 `3 passed`；成员生命周期 `2 passed`，邀请重发用例 1 条既有等待不稳定失败。
+- 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
+- 样式冻结检查：本步骤未修改任何样式或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：设置页 mock 加载成功；成员/能力/当前用户/邀请/审计路径保持原值。
+- 已知失败：`workspace-members.spec.ts` 重发用例在按钮点击后仅等待已经可见的旧 `invitation-url`，未等待 URL 文本变化即读取，因此连续两次得到旧 token；重构前后异步顺序一致，本步骤不混入测试等待修复。
+- 回滚方式：`git revert <FR-020-03-02 结果提交>`。
+- 下一步唯一入口：复核 FR-020 调用覆盖并收口；若 conversations/workflows/workspaces 门面均无遗漏，则进入 FR-030-01。
+- 下一位接手人首先阅读：本记录、workspaces API 契约测试和成员 E2E 第 45-55 行。
 
 ## 2026-08-15 FR-020-02-02 建立 Workflow Publication API 门面
 
