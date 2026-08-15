@@ -52,7 +52,7 @@
 | FR-010-06 | 已完成 | `f44d0da` | 本记录所在提交 | Codex | workspace shell 纯类型、初始常量、import、测试、台账 | TypeScript；定向 `17 passed`；视觉 `3 passed` | 执行 FR-020-01 |
 | FR-020-01 | 已完成 | `61cd75f` | 本记录所在提交 | Codex | conversations API 门面、路径契约测试、首页调用、台账 | TypeScript；定向 `19 passed`；视觉 `3 passed` | 执行 FR-020-02 |
 | FR-020-02-01 | 已完成 | `215b43b` | 本记录所在提交 | Codex | workflow schema/CRUD API 门面、契约测试、首页调用、台账 | TypeScript；定向 `21 passed`；视觉 `3 passed` | 执行 FR-020-02-02 |
-| FR-020-02-02 | 待开始 | FR-020-02-01 结果提交 | - | 待认领 | workflow publication API 门面 | - | 等待 CRUD 门面同步 |
+| FR-020-02-02 | 已完成 | `758cbf2` | 本记录所在提交 | Codex | workflow publication API 门面、契约测试、首页调用、台账 | TypeScript；定向 `22 passed`；视觉 `3 passed` | 执行 FR-020-03 |
 | FR-020-03 | 待开始 | FR-020-02 结果提交 | - | 待认领 | workspaces API 门面 | - | 等待 workflows 门面同步 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
@@ -252,6 +252,28 @@
 - 已知风险：发布、preview、SSE 仍使用旧入口，按独立步骤处理；不删除 `lib/workflows` 兼容出口。
 - 回滚方式：`git revert <FR-020-02-01 结果提交>`。
 - 下一步唯一入口：FR-020-02-02，只迁移 workflow tool publication 的 preview、读取、发布、状态、版本和删除请求。
+- 下一位接手人首先阅读：本记录和 workflows API 契约测试。
+
+## 2026-08-15 FR-020-02-02 建立 Workflow Publication API 门面
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`758cbf2`
+- 结果提交：本记录所在提交
+- 目标：迁移 tool-publications 的 preview、读取、发布、启停、版本激活和删除请求。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/api/workflows.ts`、workflows API 契约测试、本台账。
+- 明确禁止：Copilot preview、SSE、底层 API、后端、请求语义、JSX、样式、DOM、Store、hooks、路由和依赖。
+- 实际修改的文件：与允许范围一致；扩展 workflows 门面和路径契约测试。
+- 请求契约：publication preview/GET/POST/PATCH/DELETE 路径不变；revision ID 继续编码；所有空 body 与发布字段逐字保留。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：workflows、conversations API 与 workspace model，`22 passed`。
+- E2E：视觉基线 `3 passed`。
+- 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：关键页面加载成功；本步骤请求仍为原调用点一对一委托。
+- 已知风险：Copilot preview 与 SSE 继续保留在既有 `lib/workflows`/hooks；不在 API 门面阶段重写流式协议。
+- 回滚方式：`git revert <FR-020-02-02 结果提交>`。
+- 下一步唯一入口：FR-020-03，建立 workspaces API 门面，先覆盖首页当前工作区列表，再覆盖设置页工作区/成员/邀请请求。
 - 下一位接手人首先阅读：本记录和 workflows API 契约测试。
 
 ## 2026-08-15 FR-020-01 建立 Conversations API 门面

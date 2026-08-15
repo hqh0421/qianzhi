@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPut } from '@/lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import type { WorkflowDefinition } from '@/lib/workflows'
 
 export const workflowPaths = {
@@ -7,6 +7,37 @@ export const workflowPaths = {
   detail: (workflowId: string) => `/workflows/${workflowId}`,
   encodedDetail: (workflowId: string) => `/workflows/${encodeURIComponent(workflowId)}`,
   state: (workflowId: string) => `/workflows/${workflowId}/state`,
+  publication: (workflowId: string) => `/workflows/${workflowId}/tool-publications`,
+  publicationPreview: (workflowId: string) => `/workflows/${workflowId}/tool-publications/preview`,
+  activatePublicationRevision: (workflowId: string, revisionId: string) => (
+    `/workflows/${workflowId}/tool-publications/revisions/${encodeURIComponent(revisionId)}/activate`
+  ),
+}
+
+export type WorkflowPublicationPreview = {
+  sourceWorkflowHash: string
+  nextVersion: number
+  currentToolKey?: string | null
+  currentDisplayName?: string | null
+  currentDescription?: string | null
+  warnings?: string[]
+}
+
+export type WorkflowPublicationInput = {
+  toolKey: string
+  displayName: string
+  description: string
+  version: number
+  sourceWorkflowHash: string
+  toolEnabled: boolean
+  assistantEnabled: boolean
+  apiEnabled: boolean
+  assistantWelcomeMessage: string
+}
+
+export type WorkflowPublicationResult = {
+  registryName: string
+  revisions: Array<{ version: number; active: boolean }>
 }
 
 export function getWorkflowNodeSchemas<T>() {
@@ -35,4 +66,28 @@ export function patchWorkflowRequired(workflowId: string, patch: { name?: string
 
 export function deleteWorkflowRequest(workflowId: string) {
   return apiDelete(workflowPaths.detail(workflowId))
+}
+
+export function previewWorkflowPublication(workflowId: string) {
+  return apiPost<WorkflowPublicationPreview>(workflowPaths.publicationPreview(workflowId), {})
+}
+
+export function getWorkflowPublication<T>(workflowId: string) {
+  return apiGet<T>(workflowPaths.publication(workflowId))
+}
+
+export function publishWorkflow(workflowId: string, input: WorkflowPublicationInput) {
+  return apiPost<WorkflowPublicationResult>(workflowPaths.publication(workflowId), input)
+}
+
+export function setWorkflowPublicationEnabled<T>(workflowId: string, enabled: boolean) {
+  return apiPatch<T>(workflowPaths.publication(workflowId), { enabled })
+}
+
+export function activateWorkflowPublicationRevision<T>(workflowId: string, revisionId: string) {
+  return apiPost<T>(workflowPaths.activatePublicationRevision(workflowId, revisionId), {})
+}
+
+export function deleteWorkflowPublication(workflowId: string) {
+  return apiDelete(workflowPaths.publication(workflowId))
 }

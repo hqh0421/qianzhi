@@ -86,13 +86,19 @@ import {
   renameConversation,
 } from '@/features/conversations/api/conversations'
 import {
+  activateWorkflowPublicationRevision,
+  deleteWorkflowPublication,
   deleteWorkflowRequest,
+  getWorkflowPublication,
   getWorkflow,
   getWorkflowNodeSchemas,
   listWorkflows,
   patchWorkflow,
   patchWorkflowRequired,
+  previewWorkflowPublication,
+  publishWorkflow,
   saveWorkflowState as saveWorkflowStateRequest,
+  setWorkflowPublicationEnabled,
 } from '@/features/workflows/api/workflows'
 import './page.css'
 
@@ -1505,19 +1511,9 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       await saveWorkflowState({ throwOnError: true, silent: true })
       const normalizedId = workflow.id.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+/, '')
       const toolKey = `wf_${normalizedId || 'workflow'}`.slice(0, 64)
-      const preview = await apiPost<{
-        sourceWorkflowHash: string
-        nextVersion: number
-        currentToolKey?: string | null
-        currentDisplayName?: string | null
-        currentDescription?: string | null
-        warnings?: string[]
-      }>(
-        `/workflows/${workflow.id}/tool-publications/preview`,
-        {},
-      )
+      const preview = await previewWorkflowPublication(workflow.id)
       const publication = preview.currentToolKey
-        ? await apiGet<WorkflowPublicationSummary>(`/workflows/${workflow.id}/tool-publications`)
+        ? await getWorkflowPublication<WorkflowPublicationSummary>(workflow.id)
         : null
       setPendingWorkflowPublication({
         workflowId: workflow.id,
@@ -1543,8 +1539,8 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     if (!pendingWorkflowPublication) return
     setIsPublishingWorkflow(true)
     try {
-      const published = await apiPost<{ registryName: string; revisions: Array<{ version: number; active: boolean }> }>(
-        `/workflows/${pendingWorkflowPublication.workflowId}/tool-publications`,
+      const published = await publishWorkflow(
+        pendingWorkflowPublication.workflowId,
         {
           toolKey: values.toolKey,
           displayName: values.displayName,
@@ -1581,9 +1577,9 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     if (!current?.publication) return
     setIsManagingWorkflowPublication(true)
     try {
-      const publication = await apiPatch<WorkflowPublicationSummary>(
-        `/workflows/${current.workflowId}/tool-publications`,
-        { enabled: !current.publication.enabled },
+      const publication = await setWorkflowPublicationEnabled<WorkflowPublicationSummary>(
+        current.workflowId,
+        !current.publication.enabled,
       )
       replacePendingPublication(publication)
       useToastStore.getState().addToast(
@@ -1602,9 +1598,9 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     if (!current?.publication) return
     setIsManagingWorkflowPublication(true)
     try {
-      const publication = await apiPost<WorkflowPublicationSummary>(
-        `/workflows/${current.workflowId}/tool-publications/revisions/${encodeURIComponent(revisionId)}/activate`,
-        {},
+      const publication = await activateWorkflowPublicationRevision<WorkflowPublicationSummary>(
+        current.workflowId,
+        revisionId,
       )
       replacePendingPublication(publication)
       const activeVersion = publication.revisions.find((item) => item.active)?.version
@@ -1621,7 +1617,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     if (!current?.publication) return
     setIsManagingWorkflowPublication(true)
     try {
-      await apiDelete(`/workflows/${current.workflowId}/tool-publications`)
+      await deleteWorkflowPublication(current.workflowId)
       setPendingWorkflowPublication(null)
       useToastStore.getState().addToast('success', '已解除工作流工具发布')
     } catch (error) {

@@ -12,4 +12,13 @@ test.describe('workflows API contract', () => {
     expect(workflowPaths.detail('workflow/id')).toBe('/workflows/workflow/id')
     expect(workflowPaths.encodedDetail('workflow/id')).toBe('/workflows/workflow%2Fid')
   })
+
+  test('keeps publication paths and revision encoding unchanged', () => {
+    expect(workflowPaths.publication('workflow-1'))
+      .toBe('/workflows/workflow-1/tool-publications')
+    expect(workflowPaths.publicationPreview('workflow-1'))
+      .toBe('/workflows/workflow-1/tool-publications/preview')
+    expect(workflowPaths.activatePublicationRevision('workflow-1', 'revision/id'))
+      .toBe('/workflows/workflow-1/tool-publications/revisions/revision%2Fid/activate')
+  })
 })
