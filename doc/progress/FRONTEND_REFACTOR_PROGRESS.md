@@ -58,6 +58,7 @@
 | FR-020-03-02 | 已完成 | `b55a06c` | 本记录所在提交 | Codex | 设置页工作区/成员/邀请/角色/审计门面、测试、调用、台账 | TypeScript；契约 `3 passed`；成员 `2 passed/1 known failed`；视觉 `3 passed` | 复核 FR-020 收口 |
 | FR-020-04 | 已完成 | `c3a875a` | 本记录所在提交 | Codex | 删除首页无引用 API import、调用覆盖审计、台账 | 两个目标页面无直接 API 调用 | 执行 FR-030-01 |
 | FR-030-01 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | RunProgressBar 组件、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-02 |
+| FR-030-02 | 已完成 | `dda0015` | 本记录所在提交 | Codex | SidebarResourceLinks、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-03 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -332,6 +333,24 @@
 - 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
+- 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-02 抽离 SidebarResourceLinks
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`dda0015`
+- 结果提交：本记录所在提交
+- 目标：原样搬运侧栏资源链接与运行日志入口。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-resource-links.tsx`、本台账。
+- 明确禁止：改变根元素、链接/按钮顺序、className、图标、文案、事件语义、CSS、资源、Store、API、路由和依赖。
+- 实际修改：原样移动资源组根 div、标题、5 个 Link 和日志 button；首页只传入 activeModule 与原 setState 回调。
+- TypeScript：通过。
+- E2E 与视觉：三张冻结基线 `3 passed`。
+- DOM 等价：根元素、直接子级数量、类型、顺序、className、图标、文案和 href 全部保持。
+- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 回滚方式：`git revert <FR-030-02 结果提交>`。
+- 下一步唯一入口：FR-030-03，抽离侧栏账户展示与 footer actions，logout 作为 callback 注入且保持原异步顺序。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
 
 ## 2026-08-15 FR-020-02-02 建立 Workflow Publication API 门面

@@ -101,6 +101,7 @@ import {
 } from '@/features/workflows/api/workflows'
 import { listAuthenticatedWorkspaces } from '@/features/workspaces/api/workspaces'
 import { RunProgressBar } from '@/features/workflows/components/run-progress-bar'
+import { SidebarResourceLinks } from '@/features/workspace/components/sidebar-resource-links'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1860,15 +1861,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
           <Link href="/workflow-apps" title="流程应用"><img className="homeSidebarIcon" src="/home-ui/new-chat.png" alt="" /><span>流程应用</span></Link>
         </div>
 
-        <div className="sidebarGroup sidebarResourcesGroup">
-          <span>资源</span>
-          <Link href="/tables" title="数据表"><img className="homeSidebarIcon" src="/home-ui/table.png" alt="" /><span>数据表</span></Link>
-          <Link href="/files" title="文件库"><img className="homeSidebarIcon" src="/home-ui/files.png" alt="" /><span>文件库</span></Link>
-          <Link href="/knowledge" title="知识库"><img className="homeSidebarIcon" src="/home-ui/knowledge.png" alt="" /><span>知识库</span></Link>
-          <Link href="/integrations" title="集成插件"><img className="homeSidebarIcon" src="/home-ui/integrations.png" alt="" /><span>集成插件</span></Link>
-          <button className={activeModule === 'logs' ? 'active' : ''} onClick={() => setActiveModule('logs')} title="运行日志" type="button"><img className="homeSidebarIcon" src="/home-ui/logs.png" alt="" /><span>运行日志</span></button>
-          <Link href="/settings/models" title="模型配置"><img className="homeSidebarIcon" src="/home-ui/models.png" alt="" /><span>模型配置</span></Link>
-        </div>
+        <SidebarResourceLinks activeModule={activeModule} onOpenLogs={() => setActiveModule('logs')} />
 
         <div className={`sidebarGroup workflowsGroup${isWorkflowListCollapsed ? ' collapsed' : ''}`}>
           <div className="groupHeader">
