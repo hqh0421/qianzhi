@@ -32,7 +32,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
-import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, fetchConversationMessages, resolveWorkflowRunApproval } from '@/lib/workflows'
+import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, resolveWorkflowRunApproval } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
 import { getBlock, hydrateBlockSchemas } from '@/blocks/registry'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
@@ -75,6 +75,16 @@ import {
   type SidebarDeleteTarget,
   type WorkspaceModule,
 } from '@/features/workspace/model/workspace-page'
+import {
+  createWorkspaceConversation,
+  deleteConversation,
+  deleteConversationMessageTail,
+  fetchConversationMessages,
+  listConversationMessages,
+  listWorkspaceAgentConversations,
+  patchConversation,
+  renameConversation,
+} from '@/features/conversations/api/conversations'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1004,9 +1014,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     setSidebarConversationsLoading(true)
     setSidebarConversationsError(null)
     try {
-      const data = await apiGet<{ conversations: SidebarConversation[] }>(
-        '/conversations/conversations?surface=workspace_agent&limit=100',
-      )
+      const data = await listWorkspaceAgentConversations()
       setSidebarConversations(data.conversations || [])
     } catch (error) {
       setSidebarConversationsError(getErrorMessage(error, '加载对话记录失败'))
@@ -1018,7 +1026,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   async function deleteSidebarConversation(convId: string) {
     setSidebarConversationMenuId(null)
     try {
-      await apiDelete(`/conversations/conversations/${convId}`)
+      await deleteConversation(convId)
       setSidebarConversations((prev) => prev.filter((c) => c.id !== convId))
       // 如果删除的是当前对话，清空聊天
       const current = useConversationStore.getState()
@@ -1037,10 +1045,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     patch: { title?: string; pinned?: boolean },
   ) {
     try {
-      const data = await apiPatch<{ conversation: SidebarConversation }>(
-        `/conversations/conversations/${conversation.id}`,
-        patch,
-      )
+      const data = await patchConversation(conversation.id, patch)
       setSidebarConversations((current) => {
         const next = current.map((item) => item.id === conversation.id ? data.conversation : item)
         return sortPinnedItems(next)
@@ -1077,10 +1082,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     setSidebarConversationMenuId(null)
     if (!title || title === conversation.title) return
     try {
-      const data = await apiPut<{ conversation: { title: string; updatedAt: string } }>(
-        `/conversations/conversations/${convId}`,
-        { title },
-      )
+      const data = await renameConversation(convId, title)
       setSidebarConversations((items) => items.map((item) => (
         item.id === convId
           ? { ...item, title: data.conversation.title, updatedAt: data.conversation.updatedAt }
@@ -1098,9 +1100,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     setActiveModule('chat')
     void (async () => {
       try {
-        const data = await apiGet<{ messages: Array<{ id: string; role: string; content: string; toolCalls?: unknown[]; workflowDiff?: unknown; metadata?: Record<string, unknown>; createdAt?: string }> }>(
-          `/conversations/conversations/${conv.id}/messages`,
-        )
+        const data = await listConversationMessages(conv.id)
         const latestStore = useConversationStore.getState()
         if (latestStore.getContextSnapshot(targetContextKey).isGenerating) return
         latestStore.replaceMessages(
@@ -1142,9 +1142,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
     try {
       if (conversation.conversationId && !messageId.startsWith('msg-')) {
-        await apiDelete(
-          `/conversations/conversations/${conversation.conversationId}/messages/${messageId}/tail`,
-        )
+        await deleteConversationMessageTail(conversation.conversationId, messageId)
       }
       const content = useConversationStore.getState().editUserMessage(messageId)
       useConversationStore.getState().clearGenerationSteps()
@@ -1190,13 +1188,10 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
     if (!streamConversationId) {
       try {
-        const created = await apiPost<{ conversation: SidebarConversation }>(
-          '/conversations/conversations',
-          {
-            surface,
-            title: displayConversationTitle(prompt).slice(0, 80),
-          },
-        )
+        const created = await createWorkspaceConversation({
+          surface,
+          title: displayConversationTitle(prompt).slice(0, 80),
+        })
         streamConversationId = created.conversation.id
         chatContextKey = conversation.promoteChatContext(streamConversationId, chatContextKey)
         setSidebarConversations((current) => sortPinnedItems([

@@ -50,7 +50,7 @@
 | FR-010-04-02 | 已完成 | `a7df268` | 本记录所在提交 | Codex | block type、canvas snapshot、测试、import、台账 | TypeScript；定向 `14 passed`；视觉 `3 passed` | 执行 FR-010-05 |
 | FR-010-05 | 已完成 | `cb0e660` | 本记录所在提交 | Codex | 发布默认值、节点运行变量、测试、import、台账 | TypeScript；定向 `16 passed`；视觉 `3 passed` | 执行 FR-010-06 |
 | FR-010-06 | 已完成 | `f44d0da` | 本记录所在提交 | Codex | workspace shell 纯类型、初始常量、import、测试、台账 | TypeScript；定向 `17 passed`；视觉 `3 passed` | 执行 FR-020-01 |
-| FR-020-01 | 待开始 | FR-010-06 结果提交 | - | 待认领 | conversations API 门面 | - | 不重写底层 `api.ts` |
+| FR-020-01 | 已完成 | `61cd75f` | 本记录所在提交 | Codex | conversations API 门面、路径契约测试、首页调用、台账 | TypeScript；定向 `19 passed`；视觉 `3 passed` | 执行 FR-020-02 |
 | FR-020-02 | 待开始 | FR-020-01 结果提交 | - | 待认领 | workflows API 门面 | - | 等待 conversations 门面同步 |
 | FR-020-03 | 待开始 | FR-020-02 结果提交 | - | 待认领 | workspaces API 门面 | - | 等待 workflows 门面同步 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
@@ -229,6 +229,28 @@
 - 已知风险：Pending Workflow 类型继续靠近其 UI 编排；带副作用保存函数和 RunProgressBar 不属于纯代码迁移范围。
 - 回滚方式：`git revert <FR-010-06 结果提交>`。
 - 下一步唯一入口：FR-020-01，建立 conversations feature API 门面；仍委托现有 `apiGet/apiPost/apiPatch/apiPut/apiDelete`，不改变 URL、body、headers 和错误行为。
+- 下一位接手人首先阅读：主方案 FR-020、依赖清单第 5 节和本记录。
+
+## 2026-08-15 FR-020-01 建立 Conversations API 门面
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`61cd75f`
+- 结果提交：本记录所在提交
+- 目标：用命名函数替代首页会话 URL 字符串，仍委托现有 API helper 与 `lib/workflows` 兼容实现。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/api/conversations.ts`、对应 API 契约测试、本台账。
+- 明确禁止：`lib/api.ts`、后端、URL/body/header/error 语义、JSX、样式、视觉资源、DOM、Store、hooks、路由和依赖。
+- 实际修改的文件：与允许范围一致；新增 `features/conversations/api/conversations.ts` 和路径契约测试。
+- 请求契约：列表、创建、详情、消息和 tail URL 保持逐字一致；PATCH/PUT/POST body 原样透传；底层 API helper 未修改。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：conversations API 与 workspace model，`19 passed`。
+- E2E：视觉基线 `3 passed`，首页 mock 请求成功命中新门面后的原路径。
+- 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：关键页面加载成功，无路径缺失；请求次数与原调用点保持一对一。
+- 已知风险：`lib/workflows` 仍保留工作流会话历史兼容函数，待所有调用迁移后再清理；本步骤不删除旧出口。
+- 回滚方式：`git revert <FR-020-01 结果提交>`。
+- 下一步唯一入口：FR-020-02，建立 workflows feature API 门面，优先迁移首页直接的 workflow CRUD 和发布请求，不改 SSE/preview 协议实现。
 - 下一位接手人首先阅读：主方案 FR-020、依赖清单第 5 节和本记录。
 
 ## 2026-08-15 FR-010-05 收口首页确定性 Helpers
