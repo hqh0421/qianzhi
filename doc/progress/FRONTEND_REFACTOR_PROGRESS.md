@@ -71,6 +71,7 @@
 | FR-030-12 | 已完成 | `2f6e3ed` | 本记录所在提交 | Codex | SidebarWorkflowGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 收口 FR-030 |
 | FR-030 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | 12 个无状态叶子/分组步骤 | TypeScript；视觉/交互持续零差异 | 执行 FR-040-01 |
 | FR-040 | 进行中 | `d1b0170` | - | Codex | controller hooks | 待建立首个边界 | 执行 FR-040-01 |
+| FR-040-01 | 已完成 | `0c57f1b` | 本记录所在提交 | Codex | useWorkspaceLayoutState、首页调用、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-040-02 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -412,6 +413,21 @@
 - 稳定性证据：FR-030 最终门禁为 TypeScript 通过、3 张视觉基线与 2 项侧栏行交互共 `5 passed`；每个子步骤均有独立提交和回滚点。
 - 结构约束：所有请求、Store、localStorage、ref、流式状态与副作用仍在原所有者，FR-030 未改变状态模型和事件结果。
 - 下一步唯一入口：FR-040-01 先抽离 `useWorkspaceLayoutState`；只搬运侧栏折叠、右栏宽度、终端高度与对应监听/持久化，不触碰会话、工作流或流式链路。
+
+## 2026-08-15 FR-040-01 抽离 useWorkspaceLayoutState
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`0c57f1b`
+- 结果提交：本记录所在提交
+- 目标：搬运侧栏开关、右侧面板宽度、终端高度及两个指针拖拽 controller，保持尺寸上下限和监听清理完全一致。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-workspace-layout-state.ts`、本台账。
+- 明确禁止：迁移模块 hydration、分组 localStorage、会话/工作流状态、改变 CSS/DOM/事件绑定/尺寸常量、资源、路由和依赖。
+- 完成结果：三组布局 state 与两个指针拖拽 callback 已整体迁入 hook；首页只消费尺寸、折叠状态、setter 和事件处理器。
+- 等价证据：初始值 `420/258/false`、宽高上下限、直接 CSS 变量更新、body cursor/userSelect、window pointermove/pointerup 的注册和清理顺序完全保留。
+- 门禁结果：TypeScript 通过；3 张视觉基线和 2 项侧栏行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联布局 controller。
+- 下一步唯一入口：FR-040-02 审计并抽离侧栏折叠持久化 controller；必须保持 hydration 读取时机与 localStorage key 不变。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

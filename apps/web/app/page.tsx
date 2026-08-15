@@ -107,6 +107,7 @@ import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flo
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
 import { SidebarConversationGroup } from '@/features/conversations/components/sidebar-conversation-group'
 import { SidebarWorkflowGroup } from '@/features/workflows/components/sidebar-workflow-group'
+import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -182,9 +183,14 @@ export default function HomePage() {
     })
   }, [])
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
-  const [rightPanelWidth, setRightPanelWidth] = useState(420)
-  const [terminalHeight, setTerminalHeight] = useState(258)
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+  const {
+    isSidebarCollapsed,
+    resizeRightPanel,
+    resizeTerminal,
+    rightPanelWidth,
+    setIsSidebarCollapsed,
+    terminalHeight,
+  } = useWorkspaceLayoutState()
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
   // ── Sidebar conversation history ──
@@ -353,53 +359,6 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         // The static registry remains a safe offline fallback during startup.
       })
   }, [])
-
-  const resizeRightPanel = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    const startX = event.clientX
-    const startWidth = rightPanelWidth
-    const studio = event.currentTarget.closest<HTMLElement>('.workflowStudio')
-    let nextWidth = startWidth
-    const onMove = (moveEvent: PointerEvent) => {
-      nextWidth = Math.max(340, Math.min(720, startWidth - (moveEvent.clientX - startX)))
-      studio?.style.setProperty('--right-panel-width', `${nextWidth}px`)
-    }
-    const onUp = () => {
-      setRightPanelWidth(nextWidth)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }, [rightPanelWidth])
-
-  const resizeTerminal = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    const startY = event.clientY
-    const startHeight = terminalHeight
-    const canvasPane = event.currentTarget.closest<HTMLElement>('.canvasPane')
-    let nextHeight = startHeight
-    const onMove = (moveEvent: PointerEvent) => {
-      const maxHeight = Math.max(280, Math.min(560, window.innerHeight * .68))
-      nextHeight = Math.max(180, Math.min(maxHeight, startHeight - (moveEvent.clientY - startY)))
-      canvasPane?.style.setProperty('--terminal-height', `${nextHeight}px`)
-    }
-    const onUp = () => {
-      setTerminalHeight(nextHeight)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-    document.body.style.cursor = 'row-resize'
-    document.body.style.userSelect = 'none'
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }, [terminalHeight])
 
   // hydration 完成后从 localStorage 恢复状态（避免 SSR hydration 不匹配）
   useEffect(() => {
