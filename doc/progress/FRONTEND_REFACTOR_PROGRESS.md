@@ -67,6 +67,7 @@
 | FR-030-08 | 已完成 | `5723173` | 本记录所在提交 | Codex | SidebarDeleteDialog、首页调用、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-09 |
 | FR-030-09 | 已完成 | `fb9e60b` | 本记录所在提交 | Codex | SidebarConversationRow、首页 props、交互门禁、台账 | TypeScript；视觉/交互 `4 passed` | 执行 FR-030-10 |
 | FR-030-10 | 已完成 | `0ae01b8` | 本记录所在提交 | Codex | SidebarWorkflowRow、首页 props、交互门禁、台账 | TypeScript；视觉/交互 `5 passed` | 审计 FR-030 下一叶子 |
+| FR-030-11 | 已完成 | `969a54f` | 本记录所在提交 | Codex | SidebarConversationGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-030-12 |
 | FR-030 | 进行中 | `f2f5494` | - | Codex | 无状态叶子组件 | 持续视觉零差异 | 逐个执行 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -370,6 +371,20 @@
 - 门禁结果：TypeScript 通过；3 张既有视觉基线、会话行交互和新增工作流行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联实现。
 - 下一步唯一入口：从提交结果重新审计首页渲染区，仅选择下一个无状态叶子组件；若无安全叶子则收口 FR-030 并进入 FR-040。
+
+## 2026-08-15 FR-030-11 抽离 SidebarConversationGroup
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`969a54f`
+- 结果提交：本记录所在提交
+- 目标：原样搬运对话分组标题、折叠内容、状态区和会话行列表，形成纯 props 展示边界。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/sidebar-conversation-group.tsx`、本台账。
+- 明确禁止：迁移状态/API/localStorage、副作用或 ref、改变 DOM/className/条件/顺序/文案、CSS、资源、路由和依赖。
+- 完成结果：分组根节点、标题按钮、状态区和会话行列表原样迁移；折叠持久化、状态、API、ref 与副作用继续由首页回调持有。
+- 门禁结果：TypeScript 通过；3 张视觉基线和 2 项行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联分组。
+- 下一步唯一入口：FR-030-12，对称抽离 SidebarWorkflowGroup，保持工作流状态、副作用和 localStorage 所有权不变。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

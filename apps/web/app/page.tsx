@@ -104,10 +104,9 @@ import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-ac
 import { WorkspacePicker } from '@/features/workspace/components/workspace-picker'
 import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
 import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
-import { SidebarConversationStatus } from '@/features/conversations/components/sidebar-conversation-status'
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
-import { SidebarConversationRow } from '@/features/conversations/components/sidebar-conversation-row'
 import { SidebarWorkflowRow } from '@/features/workflows/components/sidebar-workflow-row'
+import { SidebarConversationGroup } from '@/features/conversations/components/sidebar-conversation-group'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1719,59 +1718,37 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         <div className="sidebarBody">
         <SidebarPrimaryNav activeModule={activeModule} onNewChat={newChat} />
 
-        <div className={`sidebarGroup sidebarConversationsGroup${isConversationHistoryCollapsed ? ' collapsed' : ''}`}>
-          <div className="groupHeader">
-            <button
-              aria-expanded={!isConversationHistoryCollapsed}
-              className="sidebarConversationToggle"
-              onClick={() => setIsConversationHistoryCollapsed((current) => {
-                const next = !current
-                localStorage.setItem('qianzhi_sidebar_conversations_collapsed', String(next))
-                return next
-              })}
-              title={isConversationHistoryCollapsed ? '展开对话记录' : '收起对话记录'}
-              type="button"
-            >
-              <img className={`homeSidebarDisclosure${isConversationHistoryCollapsed ? ' collapsed' : ''}`} src="/home-ui/dropdown.png" alt="" />
-              <span>对话记录</span>
-            </button>
-            <button aria-label="新建对话" className="sidebarGroupMore" onClick={newChat} title="新建对话" type="button"><span aria-hidden="true">+</span></button>
-          </div>
-          {!isConversationHistoryCollapsed ? (
-            <div className="sidebarConversationList">
-              <SidebarConversationStatus
-                error={sidebarConversationsError}
-                isEmpty={sidebarConversations.length === 0}
-                loading={sidebarConversationsLoading}
-                onRetry={() => void loadSidebarConversations()}
-              />
-              {sidebarConversations.map((conv) => (
-                <SidebarConversationRow
-                  conversation={conv}
-                  currentConversationId={currentConversationId}
-                  key={conv.id}
-                  menuOpen={sidebarConversationMenuId === conv.id}
-                  onCancelRename={() => { conversationRenameCancelledRef.current = true }}
-                  onDelete={(conversation) => {
-                    setSidebarConversationMenuId(null)
-                    setSidebarDeleteTarget({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
-                  }}
-                  onRenamingTitleChange={setRenamingConversationTitle}
-                  onSelect={selectSidebarConversation}
-                  onStartRename={startConversationRename}
-                  onSubmitRename={submitConversationRename}
-                  onToggleMenu={(conversation) => setSidebarConversationMenuId((current) => current === conversation.id ? null : conversation.id)}
-                  onTogglePinned={(conversation) => {
-                    setSidebarConversationMenuId(null)
-                    void updateSidebarConversation(conversation, { pinned: !conversation.pinned })
-                  }}
-                  renaming={renamingConversationId === conv.id}
-                  renamingTitle={renamingConversationTitle}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
+        <SidebarConversationGroup
+          collapsed={isConversationHistoryCollapsed}
+          conversations={sidebarConversations}
+          currentConversationId={currentConversationId}
+          error={sidebarConversationsError}
+          loading={sidebarConversationsLoading}
+          menuId={sidebarConversationMenuId}
+          onCancelRename={() => { conversationRenameCancelledRef.current = true }}
+          onDelete={(conversation) => {
+            setSidebarConversationMenuId(null)
+            setSidebarDeleteTarget({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
+          }}
+          onNewChat={newChat}
+          onRenamingTitleChange={setRenamingConversationTitle}
+          onRetry={() => void loadSidebarConversations()}
+          onSelect={selectSidebarConversation}
+          onStartRename={startConversationRename}
+          onSubmitRename={submitConversationRename}
+          onToggleCollapsed={() => setIsConversationHistoryCollapsed((current) => {
+            const next = !current
+            localStorage.setItem('qianzhi_sidebar_conversations_collapsed', String(next))
+            return next
+          })}
+          onToggleMenu={(conversation) => setSidebarConversationMenuId((current) => current === conversation.id ? null : conversation.id)}
+          onTogglePinned={(conversation) => {
+            setSidebarConversationMenuId(null)
+            void updateSidebarConversation(conversation, { pinned: !conversation.pinned })
+          }}
+          renamingId={renamingConversationId}
+          renamingTitle={renamingConversationTitle}
+        />
 
         <SidebarFlowAppsLink />
 
