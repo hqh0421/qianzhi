@@ -85,6 +85,15 @@ import {
   patchConversation,
   renameConversation,
 } from '@/features/conversations/api/conversations'
+import {
+  deleteWorkflowRequest,
+  getWorkflow,
+  getWorkflowNodeSchemas,
+  listWorkflows,
+  patchWorkflow,
+  patchWorkflowRequired,
+  saveWorkflowState as saveWorkflowStateRequest,
+} from '@/features/workflows/api/workflows'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -338,7 +347,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   // Keep the canvas projection aligned with the backend schema that is also
   // supplied to the workflow Copilot. UI-only presentation stays client-side.
   useEffect(() => {
-    void apiGet<{ nodes?: Parameters<typeof hydrateBlockSchemas>[0] }>('/workflows/node-schemas')
+    void getWorkflowNodeSchemas<Parameters<typeof hydrateBlockSchemas>[0]>()
       .then(({ nodes }) => {
         if (nodes) {
           hydrateBlockSchemas(nodes)
@@ -677,7 +686,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
   // ── Workflow actions ──
   async function loadWorkflows() {
-    const data = await apiGet<{ workflows?: WorkflowDefinition[] }>('/workflows')
+    const data = await listWorkflows()
     const loaded = data.workflows || []
     if (!loaded.length) {
       const blank = createBlankWorkflow()
@@ -703,7 +712,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   }
 
   async function handleWorkflowCheckpointRestored(workflowId: string) {
-    const restored = await apiGet<WorkflowDefinition & { error?: string }>(`/workflows/${encodeURIComponent(workflowId)}`)
+    const restored = await getWorkflow(workflowId)
     if (!restored.id) throw new Error(restored.error || '检查点已恢复，但无法重新加载工作流')
     setWorkflows((items) => [restored, ...items.filter((item) => item.id !== workflowId)])
     setWorkflow(restored)
@@ -1473,10 +1482,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
     notifySaveStatus('saving')
     try {
-      const data = await apiPut<{ workflow?: WorkflowDefinition }>(
-        `/workflows/${nextWorkflow.id}/state`,
-        toWorkflowSavePayload(nextWorkflow),
-      )
+      const data = await saveWorkflowStateRequest(nextWorkflow.id, toWorkflowSavePayload(nextWorkflow))
       const savedWorkflow = data.workflow || nextWorkflow
       setWorkflow(savedWorkflow)
       setWorkflows((items) => items.map((item) => item.id === savedWorkflow.id ? savedWorkflow : item))
@@ -1649,10 +1655,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
     }
 
     try {
-      const data = await apiPatch<{ workflow?: WorkflowDefinition }>(
-        `/workflows/${item.id}`,
-        { name },
-      )
+      const data = await patchWorkflow(item.id, { name })
       const savedWorkflow = data.workflow || next
       setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
       if (useExecutionStore.getState().workflow?.id === item.id) {
@@ -1679,10 +1682,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
   async function updateWorkflowPinned(item: WorkflowDefinition) {
     setOpenWorkflowMenuId(null)
     try {
-      const data = await apiPatch<{ workflow: WorkflowDefinition }>(
-        `/workflows/${item.id}`,
-        { pinned: !item.pinned },
-      )
+      const data = await patchWorkflowRequired(item.id, { pinned: !item.pinned })
       setWorkflows((current) => sortPinnedItems(
         current.map((candidate) => candidate.id === item.id ? data.workflow : candidate),
       ))
@@ -1696,7 +1696,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
   async function deleteWorkflow(id: string) {
     try {
-      await apiDelete(`/workflows/${id}`)
+      await deleteWorkflowRequest(id)
       const next = workflows.filter((item) => item.id !== id)
       const fallback = next[0] ?? createBlankWorkflow()
       setWorkflows(next.length ? next : [fallback])
