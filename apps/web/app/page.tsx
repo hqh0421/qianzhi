@@ -24,7 +24,6 @@ import {
   Trash2,
   Workflow as WorkflowIcon,
   Wrench,
-  X,
 } from 'lucide-react'
 import { useCanvasStore } from '@/stores/canvas'
 import { logout } from '@/lib/auth-session'
@@ -106,6 +105,7 @@ import { WorkspacePicker } from '@/features/workspace/components/workspace-picke
 import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
 import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
 import { SidebarConversationStatus } from '@/features/conversations/components/sidebar-conversation-status'
+import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -2080,42 +2080,12 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
       )}
 
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} />}
-      {sidebarDeleteTarget ? (
-        <div
-          className="sidebarDeleteOverlay"
-          onMouseDown={() => {
-            if (!isDeletingSidebarItem) setSidebarDeleteTarget(null)
-          }}
-        >
-          <section
-            aria-modal="true"
-            className="sidebarDeleteDialog"
-            onMouseDown={(event) => event.stopPropagation()}
-            role="alertdialog"
-          >
-            <button
-              className="sidebarDeleteClose"
-              disabled={isDeletingSidebarItem}
-              onClick={() => setSidebarDeleteTarget(null)}
-              title="关闭"
-              type="button"
-            >
-              <X size={16} />
-            </button>
-            <div className="sidebarDeleteIcon"><Trash2 size={20} /></div>
-            <div className="sidebarDeleteBody">
-              <h2>删除{sidebarDeleteTarget.kind === 'conversation' ? '对话记录' : '工作流'}？</h2>
-              <p>“{sidebarDeleteTarget.name}”将被永久删除，无法恢复。</p>
-            </div>
-            <footer>
-              <button disabled={isDeletingSidebarItem} onClick={() => setSidebarDeleteTarget(null)} type="button">取消</button>
-              <button className="danger" disabled={isDeletingSidebarItem} onClick={() => void confirmSidebarDelete()} type="button">
-                {isDeletingSidebarItem ? '删除中...' : '删除'}
-              </button>
-            </footer>
-          </section>
-        </div>
-      ) : null}
+      <SidebarDeleteDialog
+        deleting={isDeletingSidebarItem}
+        onCancel={() => setSidebarDeleteTarget(null)}
+        onConfirm={() => void confirmSidebarDelete()}
+        target={sidebarDeleteTarget}
+      />
       <ToastContainer />
     </main>
   )

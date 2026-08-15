@@ -64,6 +64,7 @@
 | FR-030-05 | 已完成 | `b2cd7d2` | 本记录所在提交 | Codex | SidebarPrimaryNav、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-06 |
 | FR-030-06 | 已完成 | `f3383d8` | 本记录所在提交 | Codex | SidebarFlowAppsLink、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-07 |
 | FR-030-07 | 已完成 | `d498312` | 本记录所在提交 | Codex | SidebarConversationStatus、首页调用、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-08 |
+| FR-030-08 | 已完成 | `5723173` | 本记录所在提交 | Codex | SidebarDeleteDialog、首页调用、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-09 |
 | FR-030 | 进行中 | `f2f5494` | - | Codex | 无状态叶子组件 | 持续视觉零差异 | 逐个执行 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -338,6 +339,23 @@
 - 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
+- 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`5723173`
+- 结果提交：本记录所在提交
+- 目标：原样搬运侧栏删除确认 overlay/dialog。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-delete-dialog.tsx`、本台账。
+- 明确禁止：改变 overlay/dialog DOM、事件传播、disabled、className、文案、CSS、资源、删除逻辑、API 或状态。
+- TypeScript：通过。
+- E2E 与视觉：三张冻结基线 `3 passed`。
+- DOM 与事件等价：overlay/section/footer 层级、stopPropagation、禁用态、关闭与确认回调、图标和文案保持。
+- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 回滚方式：`git revert <FR-030-08 结果提交>`。
+- 下一步唯一入口：FR-030-09，抽离 SidebarConversationRow；以 props/callbacks 搬运行、重命名表单和菜单，不迁移状态所有权。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
 
 ## 2026-08-15 FR-030-07 抽离 SidebarConversationStatus
