@@ -50,7 +50,7 @@ app route -> feature controller/component -> feature api/model -> shared api
 
 | 文件 | 行数 | 输入 | 输出/渲染 | 副作用与依赖 | 分级 |
 | :--- | ---: | :--- | :--- | :--- | :--- |
-| `app/page.tsx` | 2382 | Auth、5 个 store、工作流/会话 API、SSE hooks | 工作台全部模式和弹窗 | LocalStorage、URL 参数、全局键盘/指针事件、AbortController、动态加载、直接 DOM style | 测试后抽离 |
+| `app/page.tsx` | 1928（FR-030 收口） | Auth、5 个 store、工作流/会话 API、SSE hooks | 工作台模式编排；侧栏展示已下沉 feature 组件 | LocalStorage、URL 参数、全局键盘/指针事件、AbortController、动态加载、直接 DOM style | FR-040 按 controller 逐组抽离 |
 | `components/workflow/node-panel.tsx` | 1650 | Workflow store、节点定义、模型/智能体/技能/知识库 API | 节点配置、运行结果和工具表单 | 多个请求、异步 focus、由 `page.css` 深层选择器约束 | 暂时禁止整体移动 |
 | `app/tables/[tableId]/page.tsx` | 1495 | URL 参数、`lib/tables`、本地表格状态 | 单元格编辑、筛选、排序、弹窗 | 全局键盘与 mousemove/mouseup、导入导出 | 测试后抽离 |
 | `components/workspace/integrations-hub.tsx` | 1430 | 集成 API、Agent Registry、workspaceId | 市场、安装、OAuth、连接、技能和 MCP | URL query/history、confirm、location 跳转、大量异步状态 | 暂时禁止整体移动 |

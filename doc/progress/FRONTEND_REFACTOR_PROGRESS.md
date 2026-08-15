@@ -69,8 +69,8 @@
 | FR-030-10 | 已完成 | `0ae01b8` | 本记录所在提交 | Codex | SidebarWorkflowRow、首页 props、交互门禁、台账 | TypeScript；视觉/交互 `5 passed` | 审计 FR-030 下一叶子 |
 | FR-030-11 | 已完成 | `969a54f` | 本记录所在提交 | Codex | SidebarConversationGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-030-12 |
 | FR-030-12 | 已完成 | `2f6e3ed` | 本记录所在提交 | Codex | SidebarWorkflowGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 收口 FR-030 |
-| FR-030 | 进行中 | `f2f5494` | - | Codex | 无状态叶子组件 | 持续视觉零差异 | 逐个执行 |
-| FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
+| FR-030 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | 12 个无状态叶子/分组步骤 | TypeScript；视觉/交互持续零差异 | 执行 FR-040-01 |
+| FR-040 | 进行中 | `d1b0170` | - | Codex | controller hooks | 待建立首个边界 | 执行 FR-040-01 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -400,6 +400,18 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线和 2 项行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联分组。
 - 下一步唯一入口：审计并收口 FR-030 的展示边界成果，确认无适合继续独立搬运的无状态叶子后进入 FR-040 controller hooks。
+
+## 2026-08-15 FR-030 阶段收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`f2f5494`
+- 结果提交：本记录所在提交
+- 审计结论：首页侧栏的资源入口、账户区、主导航、Flow Apps、状态/删除弹窗、会话行与分组、工作流行与分组均已形成无状态组件边界；剩余首页 JSX 主要是工作流画布、右面板、运行/发布弹窗和聊天模块编排，不再属于低风险叶子搬运。
+- 规模证据：`apps/web/app/page.tsx` 当前为 1928 行，相比 FR-001 清单记录的 2382 行减少 454 行；CSS 和 `public` 资源全阶段零改动。
+- 稳定性证据：FR-030 最终门禁为 TypeScript 通过、3 张视觉基线与 2 项侧栏行交互共 `5 passed`；每个子步骤均有独立提交和回滚点。
+- 结构约束：所有请求、Store、localStorage、ref、流式状态与副作用仍在原所有者，FR-030 未改变状态模型和事件结果。
+- 下一步唯一入口：FR-040-01 先抽离 `useWorkspaceLayoutState`；只搬运侧栏折叠、右栏宽度、终端高度与对应监听/持久化，不触碰会话、工作流或流式链路。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
