@@ -68,6 +68,7 @@
 | FR-030-09 | 已完成 | `fb9e60b` | 本记录所在提交 | Codex | SidebarConversationRow、首页 props、交互门禁、台账 | TypeScript；视觉/交互 `4 passed` | 执行 FR-030-10 |
 | FR-030-10 | 已完成 | `0ae01b8` | 本记录所在提交 | Codex | SidebarWorkflowRow、首页 props、交互门禁、台账 | TypeScript；视觉/交互 `5 passed` | 审计 FR-030 下一叶子 |
 | FR-030-11 | 已完成 | `969a54f` | 本记录所在提交 | Codex | SidebarConversationGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-030-12 |
+| FR-030-12 | 已完成 | `2f6e3ed` | 本记录所在提交 | Codex | SidebarWorkflowGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 收口 FR-030 |
 | FR-030 | 进行中 | `f2f5494` | - | Codex | 无状态叶子组件 | 持续视觉零差异 | 逐个执行 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -385,6 +386,20 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线和 2 项行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联分组。
 - 下一步唯一入口：FR-030-12，对称抽离 SidebarWorkflowGroup，保持工作流状态、副作用和 localStorage 所有权不变。
+
+## 2026-08-15 FR-030-12 抽离 SidebarWorkflowGroup
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`2f6e3ed`
+- 结果提交：本记录所在提交
+- 目标：原样搬运工作流分组标题、折叠内容、工作流行列表与空态入口，形成纯 props 展示边界。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/components/sidebar-workflow-group.tsx`、本台账。
+- 明确禁止：迁移状态/API/localStorage、副作用或 ref、改变 DOM/className/条件/顺序/文案、CSS、资源、路由和依赖。
+- 完成结果：分组根节点、标题按钮、工作流行列表和空态入口原样迁移；折叠持久化、状态、API、ref 与副作用继续由首页回调持有。
+- 门禁结果：TypeScript 通过；3 张视觉基线和 2 项行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联分组。
+- 下一步唯一入口：审计并收口 FR-030 的展示边界成果，确认无适合继续独立搬运的无状态叶子后进入 FR-040 controller hooks。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

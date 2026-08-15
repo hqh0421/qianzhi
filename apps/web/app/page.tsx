@@ -105,8 +105,8 @@ import { WorkspacePicker } from '@/features/workspace/components/workspace-picke
 import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
 import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
-import { SidebarWorkflowRow } from '@/features/workflows/components/sidebar-workflow-row'
 import { SidebarConversationGroup } from '@/features/conversations/components/sidebar-conversation-group'
+import { SidebarWorkflowGroup } from '@/features/workflows/components/sidebar-workflow-group'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1754,51 +1754,32 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
 
         <SidebarResourceLinks activeModule={activeModule} onOpenLogs={() => setActiveModule('logs')} />
 
-        <div className={`sidebarGroup workflowsGroup${isWorkflowListCollapsed ? ' collapsed' : ''}`}>
-          <div className="groupHeader">
-            <button
-              aria-expanded={!isWorkflowListCollapsed}
-              className="sidebarWorkflowToggle"
-              onClick={() => setIsWorkflowListCollapsed((current) => {
-                const next = !current
-                localStorage.setItem('qianzhi_sidebar_workflows_collapsed', String(next))
-                return next
-              })}
-              title={isWorkflowListCollapsed ? '展开工作流列表' : '收起工作流列表'}
-              type="button"
-            >
-              <img className={`homeSidebarDisclosure${isWorkflowListCollapsed ? ' collapsed' : ''}`} src="/home-ui/dropdown.png" alt="" />
-              <span>工作流列表</span>
-            </button>
-            <button aria-label="新建工作流" className="sidebarGroupMore" onClick={createNewWorkflow} title="新建工作流" type="button"><span aria-hidden="true">+</span></button>
-          </div>
-          {!isWorkflowListCollapsed ? (
-            <div className="sidebarWorkflowList">
-              {workflows.length ? workflows.map((item) => (
-                <SidebarWorkflowRow
-                  active={workflow?.id === item.id}
-                  item={item}
-                  key={item.id}
-                  menuOpen={openWorkflowMenuId === item.id}
-                  onCancelRename={() => { workflowRenameCancelledRef.current = true }}
-                  onCopy={(workflowItem) => { setOpenWorkflowMenuId(null); copyWorkflow(workflowItem.id) }}
-                  onDelete={(workflowItem) => {
-                    setOpenWorkflowMenuId(null)
-                    setSidebarDeleteTarget({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
-                  }}
-                  onRenamingNameChange={setRenamingWorkflowName}
-                  onSelect={(workflowItem) => { setWorkflow(workflowItem); setActiveModule('workflow') }}
-                  onStartRename={startWorkflowRename}
-                  onSubmitRename={commitWorkflowRename}
-                  onToggleMenu={(workflowItem) => setOpenWorkflowMenuId((current) => current === workflowItem.id ? null : workflowItem.id)}
-                  onTogglePinned={(workflowItem) => void updateWorkflowPinned(workflowItem)}
-                  renaming={renamingWorkflowId === item.id}
-                  renamingName={renamingWorkflowName}
-                />
-              )) : <div className="active workflowListRow"><button className="workflowItem" onClick={createNewWorkflow} type="button">新建空白画布</button></div>}
-            </div>
-          ) : null}
-        </div>
+        <SidebarWorkflowGroup
+          activeWorkflowId={workflow?.id ?? null}
+          collapsed={isWorkflowListCollapsed}
+          menuId={openWorkflowMenuId}
+          onCancelRename={() => { workflowRenameCancelledRef.current = true }}
+          onCopy={(workflowItem) => { setOpenWorkflowMenuId(null); copyWorkflow(workflowItem.id) }}
+          onCreate={createNewWorkflow}
+          onDelete={(workflowItem) => {
+            setOpenWorkflowMenuId(null)
+            setSidebarDeleteTarget({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
+          }}
+          onRenamingNameChange={setRenamingWorkflowName}
+          onSelect={(workflowItem) => { setWorkflow(workflowItem); setActiveModule('workflow') }}
+          onStartRename={startWorkflowRename}
+          onSubmitRename={commitWorkflowRename}
+          onToggleCollapsed={() => setIsWorkflowListCollapsed((current) => {
+            const next = !current
+            localStorage.setItem('qianzhi_sidebar_workflows_collapsed', String(next))
+            return next
+          })}
+          onToggleMenu={(workflowItem) => setOpenWorkflowMenuId((current) => current === workflowItem.id ? null : workflowItem.id)}
+          onTogglePinned={(workflowItem) => void updateWorkflowPinned(workflowItem)}
+          renamingId={renamingWorkflowId}
+          renamingName={renamingWorkflowName}
+          workflows={workflows}
+        />
         </div>
 
         <SidebarAccountFooter currentUser={currentUser} onLogout={async () => { await logout(); window.location.replace('/login') }} />
