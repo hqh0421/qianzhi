@@ -62,6 +62,7 @@ import {
   getNodeRunVariables,
   getStarterVariables,
   hasWorkflowContentChanged,
+  initialWorkflowPrompt,
   mergeDefined,
   normalizeStarterVariables,
   toCanvasSnapshot,
@@ -70,6 +71,9 @@ import {
   syncWorkflowInputs,
   toConversationStoreMessages,
   toWorkflowSavePayload,
+  type SidebarConversation,
+  type SidebarDeleteTarget,
+  type WorkspaceModule,
 } from '@/features/workspace/model/workspace-page'
 import './page.css'
 
@@ -102,22 +106,6 @@ const CanvasToolbar = dynamic(
   { ssr: false },
 )
 
-type WorkspaceModule = 'workflow' | 'logs' | 'chat'
-
-type SidebarConversation = {
-  id: string
-  title: string
-  surface: string
-  pinned: boolean
-  pinnedAt?: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-type SidebarDeleteTarget =
-  | { kind: 'conversation'; id: string; name: string }
-  | { kind: 'workflow'; id: string; name: string }
-
 type PendingWorkflowPreview = {
   previewId: string
   baseHash?: string
@@ -137,8 +125,6 @@ type PendingWorkflowPublication = {
   values: WorkflowPublishValues
   publication: WorkflowPublicationSummary | null
 }
-
-const initialWorkflowPrompt = ''
 
 async function runOptionalPreGenerationSave(save: () => Promise<void>) {
   try {

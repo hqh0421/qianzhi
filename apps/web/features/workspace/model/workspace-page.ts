@@ -6,6 +6,24 @@ import type {
   WorkflowStarterVariable,
 } from '@/lib/workflows'
 
+export type WorkspaceModule = 'workflow' | 'logs' | 'chat'
+
+export type SidebarConversation = {
+  id: string
+  title: string
+  surface: string
+  pinned: boolean
+  pinnedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type SidebarDeleteTarget =
+  | { kind: 'conversation'; id: string; name: string }
+  | { kind: 'workflow'; id: string; name: string }
+
+export const initialWorkflowPrompt = ''
+
 type StarterVariableConfig = {
   id?: string
   label?: string

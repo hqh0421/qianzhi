@@ -9,6 +9,7 @@ import {
   getNodeRunVariables,
   getStarterVariables,
   hasWorkflowContentChanged,
+  initialWorkflowPrompt,
   mergeDefined,
   normalizeBlockType,
   normalizeStarterVariables,
@@ -403,5 +404,9 @@ test.describe('workspace page pure model', () => {
     expect(getNodeRunVariables({
       inputs: [{ id: 'configured', title: '配置输入' }],
     })).toEqual([{ id: 'configured', type: 'text', label: '配置输入', required: true }])
+  })
+
+  test('keeps the initial workflow prompt contract unchanged', () => {
+    expect(initialWorkflowPrompt).toBe('')
   })
 })
