@@ -59,6 +59,7 @@
 | FR-020-04 | 已完成 | `c3a875a` | 本记录所在提交 | Codex | 删除首页无引用 API import、调用覆盖审计、台账 | 两个目标页面无直接 API 调用 | 执行 FR-030-01 |
 | FR-030-01 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | RunProgressBar 组件、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-02 |
 | FR-030-02 | 已完成 | `dda0015` | 本记录所在提交 | Codex | SidebarResourceLinks、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-03 |
+| FR-030-03 | 已完成 | `5986241` | 本记录所在提交 | Codex | SidebarAccountFooter、首页 import、台账 | TypeScript；视觉 `3 passed` | 执行 FR-030-04 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
@@ -333,6 +334,24 @@
 - 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
+- 下一位接手人首先阅读：主方案 FR-030 和本记录。
+
+## 2026-08-15 FR-030-03 抽离 SidebarAccountFooter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`5986241`
+- 结果提交：本记录所在提交
+- 目标：原样搬运账户入口、退出和帮助 footer；认证副作用通过 callback 注入。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-account-footer.tsx`、本台账。
+- 明确禁止：改变 logout 时序、DOM/className/元素顺序/文案、CSS、资源、认证、API、Store、路由和依赖。
+- 实际修改：原样搬运 footer DOM；首页注入原 `await logout(); window.location.replace('/login')` callback。
+- TypeScript：通过。
+- E2E 与视觉：三张冻结基线 `3 passed`。
+- DOM 等价：账户 Link、avatar、meta、actions、两个 button 的结构、顺序、className、图片和文案保持。
+- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 回滚方式：`git revert <FR-030-03 结果提交>`。
+- 下一步唯一入口：FR-030-04，抽离侧栏顶部 WorkspacePicker 展示与折叠按钮，折叠回调由首页注入。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
 
 ## 2026-08-15 FR-030-02 抽离 SidebarResourceLinks

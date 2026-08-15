@@ -102,6 +102,7 @@ import {
 import { listAuthenticatedWorkspaces } from '@/features/workspaces/api/workspaces'
 import { RunProgressBar } from '@/features/workflows/components/run-progress-bar'
 import { SidebarResourceLinks } from '@/features/workspace/components/sidebar-resource-links'
+import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-account-footer'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -1965,15 +1966,7 @@ const [sidebarConversationsError, setSidebarConversationsError] = useState<strin
         </div>
         </div>
 
-        <div className="sidebarFooter">
-          {currentUser && (
-            <Link className="sidebarAccount" href="/account/profile" title={`${currentUser.name} · 个人资料与安全`}>
-              <div className={`sidebarAccountAvatar${currentUser.avatar ? ' hasAvatar' : ''}`}>{currentUser.avatar ? <img src={currentUser.avatar} alt={`${currentUser.name} 的头像`} /> : (currentUser.name.trim().slice(0, 2) || '?')}</div>
-              <span className="sidebarAccountMeta"><strong>{currentUser.name}</strong><small>{currentUser.email}</small></span>
-            </Link>
-          )}
-          <div className="sidebarFooterActions"><button className="sidebarLogoutButton" title="退出登录" type="button" onClick={async () => { await logout(); window.location.replace('/login') }}><img src="/home-ui/logout.png" alt="" /></button><button className="sidebarHelpLink" title="帮助与反馈" type="button"><span className="sidebarHelpIcon" aria-hidden="true">?</span><span>帮助与反馈</span></button></div>
-        </div>
+        <SidebarAccountFooter currentUser={currentUser} onLogout={async () => { await logout(); window.location.replace('/login') }} />
       </aside>}
 
       {/* ── 内容区 ── */}
