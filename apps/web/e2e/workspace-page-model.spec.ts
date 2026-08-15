@@ -2,9 +2,14 @@ import { expect, test } from '@playwright/test'
 import {
   displayConversationTitle,
   extractWorkflowPreviewId,
+  getCanvasStarterVariables,
+  getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
+  normalizeStarterVariables,
+  serializeStarterVariableInputs,
   sortPinnedItems,
+  syncWorkflowInputs,
   toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
 import type { WorkflowDefinition } from '@/lib/workflows'
@@ -117,5 +122,87 @@ test.describe('workspace page pure model', () => {
         position: { x: 0, y: 0 },
       }],
     })).toBe(true)
+  })
+
+  test('normalizes only complete starter variable definitions', () => {
+    expect(normalizeStarterVariables([
+      { id: 'query', label: '问题', type: 'text' },
+      { id: 'optional', label: '可选项', type: 'select', required: false, options: ['A', 'B'] },
+      { id: '', label: '缺少 ID', type: 'text' },
+      { id: 'missing-label', type: 'text' },
+      null,
+    ])).toEqual([
+      { id: 'query', label: '问题', type: 'text', required: true, defaultValue: '', options: [] },
+      { id: 'optional', label: '可选项', type: 'select', required: false, defaultValue: '', options: ['A', 'B'] },
+    ])
+    expect(normalizeStarterVariables({})).toEqual([])
+  })
+
+  test('reads variables from workflow and canvas starter nodes', () => {
+    const workflow: WorkflowDefinition = {
+      id: 'workflow-1',
+      name: '工作流',
+      description: '',
+      prompt: '',
+      nodes: [{
+        id: 'webhook',
+        type: 'webhook',
+        title: 'Webhook',
+        description: '',
+        config: { variables: [{ id: 'token', label: 'Token', type: 'text' }] },
+        position: { x: 0, y: 0 },
+      }],
+      edges: [],
+      createdAt: '2026-08-14T00:00:00Z',
+      updatedAt: '2026-08-15T00:00:00Z',
+    }
+
+    expect(getStarterVariables(workflow)).toEqual([
+      { id: 'token', label: 'Token', type: 'text', required: true, defaultValue: '', options: [] },
+    ])
+    expect(getStarterVariables(null)).toEqual([])
+    expect(getCanvasStarterVariables([{
+      id: 'start',
+      type: 'workflow-block',
+      position: { x: 0, y: 0 },
+      data: {
+        blockType: 'start',
+        subBlockValues: { variables: [{ id: 'file', label: '文件', type: 'file' }] },
+      },
+    }])).toEqual([
+      { id: 'file', label: '文件', type: 'file', required: true, defaultValue: '', options: [] },
+    ])
+  })
+
+  test('serializes and synchronizes starter inputs with existing precedence', () => {
+    const variables = [
+      { id: 'query', label: '问题', type: 'text', required: true, defaultValue: '', options: [] },
+      { id: 'file', label: '文件', type: 'file', required: true, defaultValue: 'new-file', options: [] },
+    ]
+    expect(serializeStarterVariableInputs(variables, { query: '  hello  ', file: 'old-file' }))
+      .toBe('query=hello；file=old-file')
+
+    const workflow: WorkflowDefinition = {
+      id: 'workflow-1',
+      name: '工作流',
+      description: '',
+      prompt: '',
+      nodes: [{
+        id: 'start',
+        type: 'start',
+        title: '开始',
+        description: '',
+        config: { variables },
+        position: { x: 0, y: 0 },
+      }],
+      edges: [],
+      createdAt: '2026-08-14T00:00:00Z',
+      updatedAt: '2026-08-15T00:00:00Z',
+    }
+    expect(syncWorkflowInputs(workflow, { query: 'existing', file: 'old-file', removed: 'drop' })).toEqual({
+      query: 'existing',
+      file: 'new-file',
+    })
+    expect(syncWorkflowInputs(null, { query: 'existing' })).toEqual({})
   })
 })

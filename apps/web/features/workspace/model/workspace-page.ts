@@ -1,4 +1,14 @@
-import type { WorkflowDefinition } from '@/lib/workflows'
+import type { Node } from 'reactflow'
+import type { WorkflowDefinition, WorkflowStarterVariable } from '@/lib/workflows'
+
+type StarterVariableConfig = {
+  id?: string
+  label?: string
+  required?: boolean
+  defaultValue?: string
+  type?: string
+  options?: string[]
+}
 
 export function displayConversationTitle(title: string) {
   const normalized = (title || '')
@@ -50,4 +60,55 @@ export function hasWorkflowContentChanged(current: WorkflowDefinition, next: Wor
     || JSON.stringify(current.nodes) !== JSON.stringify(next.nodes)
     || JSON.stringify(current.edges) !== JSON.stringify(next.edges)
     || JSON.stringify(current.settings ?? {}) !== JSON.stringify(next.settings ?? {})
+}
+
+export function normalizeStarterVariables(value: unknown): WorkflowStarterVariable[] {
+  const variables = Array.isArray(value) ? value as StarterVariableConfig[] : []
+  return variables
+    .filter((item): item is WorkflowStarterVariable => !!item?.id && !!item?.label && !!item?.type)
+    .map((item) => ({
+      id: item.id!,
+      label: item.label!,
+      type: item.type!,
+      required: item.required !== false,
+      defaultValue: item.defaultValue || '',
+      options: item.options || [],
+    }))
+}
+
+export function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStarterVariable[] {
+  if (!workflow) return []
+  const starterNode = workflow.nodes.find((node) => node.type === 'start' || node.type === 'webhook')
+  if (!starterNode) return []
+  return normalizeStarterVariables(starterNode.config?.variables)
+}
+
+export function getCanvasStarterVariables(nodes: Node[]): WorkflowStarterVariable[] {
+  const starterNode = nodes.find((node) => {
+    const data = node.data as { blockType?: string }
+    return data.blockType === 'start' || data.blockType === 'webhook' || node.type === 'start'
+  })
+  const data = starterNode?.data as { subBlockValues?: Record<string, unknown> } | undefined
+  return normalizeStarterVariables(data?.subBlockValues?.variables)
+}
+
+export function serializeStarterVariableInputs(variables: WorkflowStarterVariable[], input: Record<string, string>) {
+  return variables
+    .map((item) => `${item.id}=${(input[item.id] || '').trim()}`)
+    .join('；')
+}
+
+export function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record<string, string>) {
+  const starterVariables = getStarterVariables(workflow)
+  if (!starterVariables.length) return {}
+  const next: Record<string, string> = {}
+  for (const item of starterVariables) {
+    // 如果是文件类型且 defaultValue 有值，优先使用 defaultValue（支持重新上传）
+    if (item.type === 'file' && item.defaultValue) {
+      next[item.id] = item.defaultValue
+    } else {
+      next[item.id] = item.defaultValue || current[item.id] || ''
+    }
+  }
+  return next
 }

@@ -55,9 +55,14 @@ import type {
 import {
   displayConversationTitle,
   extractWorkflowPreviewId,
+  getCanvasStarterVariables,
+  getStarterVariables,
   hasWorkflowContentChanged,
   mergeDefined,
+  normalizeStarterVariables,
+  serializeStarterVariableInputs,
   sortPinnedItems,
+  syncWorkflowInputs,
   toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
 import './page.css'
@@ -149,51 +154,6 @@ function defaultPublishSurfaceValues(publication: WorkflowPublicationSummary | n
 
 const initialWorkflowPrompt = ''
 
-type StarterVariableConfig = {
-  id?: string
-  label?: string
-  required?: boolean
-  defaultValue?: string
-  type?: string
-  options?: string[]
-}
-
-function normalizeStarterVariables(value: unknown): WorkflowStarterVariable[] {
-  const variables = Array.isArray(value) ? value as StarterVariableConfig[] : []
-  return variables
-    .filter((item): item is WorkflowStarterVariable => !!item?.id && !!item?.label && !!item?.type)
-    .map((item) => ({
-      id: item.id!,
-      label: item.label!,
-      type: item.type!,
-      required: item.required !== false,
-      defaultValue: item.defaultValue || '',
-      options: item.options || [],
-    }))
-}
-
-function getStarterVariables(workflow: WorkflowDefinition | null): WorkflowStarterVariable[] {
-  if (!workflow) return []
-  const starterNode = workflow.nodes.find((node) => node.type === 'start' || node.type === 'webhook')
-  if (!starterNode) return []
-  return normalizeStarterVariables(starterNode.config?.variables)
-}
-
-function getCanvasStarterVariables(nodes: Node[]): WorkflowStarterVariable[] {
-  const starterNode = nodes.find((node) => {
-    const data = node.data as { blockType?: string }
-    return data.blockType === 'start' || data.blockType === 'webhook' || node.type === 'start'
-  })
-  const data = starterNode?.data as { subBlockValues?: Record<string, unknown> } | undefined
-  return normalizeStarterVariables(data?.subBlockValues?.variables)
-}
-
-function serializeStarterVariableInputs(variables: WorkflowStarterVariable[], input: Record<string, string>) {
-  return variables
-    .map((item) => `${item.id}=${(input[item.id] || '').trim()}`)
-    .join('；')
-}
-
 function getNodeRunVariables(block: ReturnType<typeof getBlock> | null): WorkflowStarterVariable[] {
   if (!block) return []
   return (block.runtimeInputs ?? block.inputs).map((input) => ({
@@ -202,21 +162,6 @@ function getNodeRunVariables(block: ReturnType<typeof getBlock> | null): Workflo
     label: input.title,
     required: true,
   }))
-}
-
-function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record<string, string>) {
-  const starterVariables = getStarterVariables(workflow)
-  if (!starterVariables.length) return {}
-  const next: Record<string, string> = {}
-  for (const item of starterVariables) {
-    // 如果是文件类型且 defaultValue 有值，优先使用 defaultValue（支持重新上传）
-    if (item.type === 'file' && item.defaultValue) {
-      next[item.id] = item.defaultValue
-    } else {
-      next[item.id] = item.defaultValue || current[item.id] || ''
-    }
-  }
-  return next
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
