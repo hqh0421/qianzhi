@@ -17,8 +17,8 @@
 | 工作区设置视觉基线 | 已完成 | `apps/web/app/settings/workspace`、`apps/web/public/workspace-ui`、提交 `b6b1b05` | TypeScript、diff check、页面人工验收 | 后续重构不得改变当前视觉 |
 | 重构技术方案 | 已完成 | `doc/tech/FRONTEND_REFACTOR_ARCHITECTURE.md`、提交 `6a218a4` | 文档结构和实施顺序已审查 | 按步骤执行 |
 | FR-000 冻结基线 | 已完成 | `apps/web/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
-| FR-001 模块依赖清单 | 未开始 | 待补 | 待补 | 输出职责和依赖清单 |
-| FR-010 纯代码抽离 | 未开始 | 待补 | 待补 | FR-001 后选择首个单元 |
+| FR-001 模块依赖清单 | 已完成 | `doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` | 代码静态清单与边界分级 | 执行 FR-010-01 |
+| FR-010 纯代码抽离 | 待开始 | FR-001 已选定首个单元 | 待补 | 只执行 FR-010-01 |
 
 ## 不可破坏约束
 
@@ -42,8 +42,8 @@
 | 步骤 | 状态 | 基线提交 | 结果提交 | 负责人 | 允许修改范围 | 验证证据 | 下一步 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | FR-000 | 已完成 | `6a218a4` | 本记录所在提交 | Codex | 测试、截图、测试配置、台账；不改生产行为 | TypeScript；Playwright `3 passed`；样式冻结通过 | 执行 FR-001 |
-| FR-001 | 未开始 | FR-000 结果提交 | - | 待认领 | 文档 | - | 输出依赖清单 |
-| FR-010 | 阻塞于 FR-001 | - | - | - | 纯类型、常量、纯函数 | - | 选择首个抽离单元 |
+| FR-001 | 已完成 | `c5f6083` | 本记录所在提交 | Codex | 文档 | 模块、状态、API、副作用和 CSS 耦合清单 | 执行 FR-010-01 |
+| FR-010 | 待开始 | FR-001 结果提交 | - | 待认领 | 纯类型、常量、纯函数 | - | 只执行 FR-010-01 |
 | FR-020 | 未排期 | - | - | - | feature API 门面 | - | 等待 FR-010 稳定 |
 | FR-030 | 未排期 | - | - | - | 无状态叶子组件 | - | 等待 API 门面稳定 |
 | FR-040 | 未排期 | - | - | - | controller hooks | - | 等待叶子组件稳定 |
@@ -132,3 +132,26 @@
 - 回滚方式：回滚本记录所在提交即可删除新增测试、截图和可选测试浏览器路径。
 - 下一步唯一入口：FR-001，只输出模块依赖清单，不移动生产代码。
 - 下一位接手人首先阅读：主方案第 5 节、本文“当前工作区提醒”和本记录。
+
+## 2026-08-15 FR-001 建立模块依赖与迁移边界清单
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`c5f6083`
+- 结果提交：本记录所在提交
+- 目标：让下一位开发者无需重新通读全部大文件即可安全选择首个迁移单元。
+- 允许修改的文件：`doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md`、`doc/tech/README.md`、本台账。
+- 实际修改的文件：新增模块依赖清单，并更新技术文档索引和本台账。
+- 明确未修改：生产 TS/TSX、样式、视觉资源、DOM、文案、API 契约、依赖和配置。
+- 分析证据：统计前端 TS/TSX 文件行数；检查主要大文件声明与 import；全局搜索 Store、fetch/API、LocalStorage、Cookie、AbortController、定时器和事件监听；检查结构型 CSS 选择器。
+- 结论：首个安全迁移单元是 `app/page.tsx` 顶部纯函数；流式链路、Store 结构、OAuth、Route Handler 和深层 DOM 暂时禁止移动。
+- TypeScript：本步骤无生产代码变更；沿用 FR-000 已通过基线，并执行文档 diff 检查。
+- 定向测试：不适用，纯文档步骤。
+- E2E：不适用，纯文档步骤；未改变 FR-000 基线。
+- 视觉对比：不适用，未修改前端运行时代码、样式或资源。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 浏览器控制台与网络请求检查：不适用，未修改运行时。
+- 已知风险：部分领域仍直接 `fetch`；工作台样式大量依赖直接子级、邻接关系、`:has()` 和 `:nth-child()`；迁移必须逐单元验证。
+- 回滚方式：`git revert <FR-001 结果提交>`。
+- 下一步唯一入口：FR-010-01，只迁移首页会话标题、置顶排序和工作流保存 payload 纯函数，并先建立 characterization tests。
+- 下一位接手人首先阅读：`doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` 第 8、9 节和本记录。

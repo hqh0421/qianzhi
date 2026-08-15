@@ -25,6 +25,6 @@
 | SaaS 连接器和市场 | [SaaS 连接器](SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方市场](THIRD_PARTY_APP_MARKETPLACE.md) | [资源参数](INTEGRATION_RESOURCE_PARAMETER_DESIGN.md)、[授权 POC](NOTION_MCP_DINGTALK_USER_AUTH_POC.md) | [集成与插件市场](../progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) |
 | 动态网页与联网 | [动态页面抓取](DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [联网查询节点](WORKFLOW_SEARCH_NODE.md) | [动态页面抓取](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
 | 平台基础与运行治理 | [技术栈](TECH_STACK_SELECTION.md)、[后端架构](backend-architecture.md) | [日志](LOGGING_ARCHITECTURE.md)、[SSE](SSE_TRANSPORT.md)、[配置](CONFIGURATION_STRATEGY.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| 前端结构重构 | [前端无样式变更重构](FRONTEND_REFACTOR_ARCHITECTURE.md) | 零样式变更、单步提交、可回滚交接 | [前端重构台账](../progress/FRONTEND_REFACTOR_PROGRESS.md) |
+| 前端结构重构 | [前端无样式变更重构](FRONTEND_REFACTOR_ARCHITECTURE.md) | [模块依赖与迁移边界](FRONTEND_MODULE_DEPENDENCY_INVENTORY.md)、零样式变更、单步提交 | [前端重构台账](../progress/FRONTEND_REFACTOR_PROGRESS.md) |
 
 完整的产品—技术—进度一一对应关系见[总映射](../TECH_PROGRESS_MAP.md)。
