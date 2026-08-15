@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const browserExecutablePath = process.env.E2E_BROWSER_PATH?.trim()
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
@@ -12,5 +14,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [{
+    name: 'chromium',
+    use: {
+      ...devices['Desktop Chrome'],
+      ...(browserExecutablePath ? { launchOptions: { executablePath: browserExecutablePath } } : {}),
+    },
+  }],
 })

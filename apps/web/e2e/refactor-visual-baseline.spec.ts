@@ -1,0 +1,103 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+
+const baselineUser = {
+  id: 'visual-user-1',
+  name: 'Qianzhi Baseline',
+  email: 'baseline@example.test',
+}
+
+const baselineWorkspace = {
+  id: 'visual-workspace-1',
+  name: '智能工作台',
+  role: 'owner',
+}
+
+function json(route: Route, body: unknown) {
+  return route.fulfill({
+    status: 200,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify(body),
+  })
+}
+
+async function installBaselineApi(page: Page) {
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+
+    if (path === '/api/v1/auth/me') return json(route, baselineUser)
+    if (path === '/api/v1/auth/workspaces') return json(route, [baselineWorkspace])
+    if (path === `/api/v1/auth/workspaces/${baselineWorkspace.id}/members`) {
+      return json(route, {
+        members: [{
+          id: baselineUser.id,
+          membershipId: 'visual-membership-1',
+          name: baselineUser.name,
+          email: baselineUser.email,
+          role: 'owner',
+        }],
+      })
+    }
+    if (path === `/api/v1/auth/workspaces/${baselineWorkspace.id}/capabilities`) {
+      return json(route, {
+        role: 'owner',
+        capabilities: {
+          'workspace.member.manage': true,
+          'workspace.owner.transfer': true,
+          'audit.read': true,
+        },
+      })
+    }
+    if (path === `/api/v1/auth/workspaces/${baselineWorkspace.id}/invitations`) {
+      return json(route, { invitations: [] })
+    }
+    if (path === '/api/v1/workflows') return json(route, { workflows: [] })
+    if (path === '/api/v1/workflows/node-schemas') return json(route, { nodes: [] })
+    if (path === '/api/v1/conversations/conversations') return json(route, { conversations: [] })
+
+    return json(route, {})
+  })
+}
+
+test.describe('FR-000 visual baseline', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test.beforeEach(async ({ context, page }) => {
+    await context.addCookies([{
+      name: 'qianzhi_access_token',
+      value: 'visual-baseline-session',
+      domain: 'localhost',
+      path: '/',
+    }])
+    await installBaselineApi(page)
+  })
+
+  test('workspace shell remains visually stable', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.locator('.simShell')).toBeVisible()
+    await expect(page).toHaveScreenshot('workspace-shell.png', {
+      animations: 'disabled',
+      fullPage: true,
+    })
+  })
+
+  test('workspace settings remains visually stable', async ({ page }) => {
+    await page.goto('/settings/workspace')
+    await expect(page.getByRole('heading', { name: '工作区与成员' })).toBeVisible()
+    await expect(page.getByText(baselineUser.email)).toBeVisible()
+    await expect(page).toHaveScreenshot('workspace-settings.png', {
+      animations: 'disabled',
+      fullPage: true,
+    })
+  })
+
+  test('workspace switcher popover remains visually stable', async ({ page }) => {
+    await page.goto('/settings/workspace')
+    await page.getByRole('button', { name: /智能工作台 · 所有者/ }).click()
+    await expect(page.getByRole('option', { name: '智能工作台 · 所有者' })).toBeVisible()
+    await expect(page).toHaveScreenshot('workspace-settings-switcher.png', {
+      animations: 'disabled',
+      fullPage: true,
+    })
+  })
+})
