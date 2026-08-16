@@ -70,7 +70,7 @@
 | FR-030-11 | 已完成 | `969a54f` | 本记录所在提交 | Codex | SidebarConversationGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-030-12 |
 | FR-030-12 | 已完成 | `2f6e3ed` | 本记录所在提交 | Codex | SidebarWorkflowGroup、首页 props、台账 | TypeScript；视觉/交互 `5 passed` | 收口 FR-030 |
 | FR-030 | 已完成 | `f2f5494` | 本记录所在提交 | Codex | 12 个无状态叶子/分组步骤 | TypeScript；视觉/交互持续零差异 | 执行 FR-040-01 |
-| FR-040 | 进行中 | `d1b0170` | - | Codex | controller hooks | 待建立首个边界 | 执行 FR-040-01 |
+| FR-040 | 已完成 | `d1b0170` | 本记录所在提交 | Codex | 布局/模块/折叠/会话列表/工作流列表/删除 controllers | TypeScript；定向/视觉/交互持续通过 | 执行 FR-050-01 |
 | FR-040-01 | 已完成 | `0c57f1b` | 本记录所在提交 | Codex | useWorkspaceLayoutState、首页调用、台账 | TypeScript；视觉/交互 `5 passed` | 执行 FR-040-02 |
 | FR-040-02 | 已完成 | `d47b4e0` | 本记录所在提交 | Codex | useSidebarCollapseState、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `6 passed` | 执行 FR-040-03 |
 | FR-040-03 | 已完成 | `93d06fd` | 本记录所在提交 | Codex | useWorkspaceModuleController、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `8 passed` | 执行 FR-040-04 |
@@ -79,7 +79,7 @@
 | FR-040-05-02 | 已完成 | `cbb3bbf` | 本记录所在提交 | Codex | useWorkflowListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 下一 controller |
 | FR-040-06 | 已完成 | `3bc94be` | 本记录所在提交 | Codex | useSidebarDeleteController、首页调用、删除交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 收口 |
 | FR-040-07 | 已完成 | `01e1f9b` | 本记录所在提交 | Codex | useWorkspaceLayoutState 右栏页签、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-040 |
-| FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
+| FR-050 | 进行中 | `55a2f60` | - | Codex | 工作台页面壳 | 待建立首个边界 | 执行 FR-050-01 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
@@ -545,6 +545,20 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动。本地服务验证后已停止。
 - 回滚方式：回滚本记录所在提交即可恢复首页局部页签 state。
 - 下一步唯一入口：完成 FR-040 阶段收口审计与文档提交；FR-050 从最新基线先抽只接收 props/callback 的工作台侧栏壳，再逐步拆内容区壳。
+
+## 2026-08-16 FR-040 阶段收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`d1b0170`
+- 结果提交：本记录所在提交
+- 完成边界：`useWorkspaceLayoutState`、`useSidebarCollapseState`、`useWorkspaceModuleController`、`useConversationListController`、`useWorkflowListController`、`useSidebarDeleteController` 已建立；空白工作流工厂作为 controller 依赖迁入纯模型。
+- 规模证据：`apps/web/app/page.tsx` 当前 1571 行；相比 FR-030 收口的 1928 行减少 357 行，相比 FR-001 的 2382 行减少 811 行。
+- 行为证据：最终 TypeScript 通过；纯模型定向最高 `18 passed`；视觉/交互门禁扩展到 3 张截图与 7 项关键交互共 `10 passed`；全阶段 CSS 和 `public` 资源零改动。
+- 请求/时序证据：会话与工作流列表请求次数、URL/body、URL/localStorage 优先级、菜单 document 监听、Escape、乐观更新/回滚、删除分派与最后一项回退均有测试或等价搬运记录。
+- 明确保留：首页剩余 effect 直接涉及 workflow conversation context、生成/预览、运行/审批、发布、canvas replay/sync、auto-save、全局快捷键和 SSE；依赖清单将其列为高风险核心，FR-040 不拆散其生命周期，待 FR-050 页面壳稳定后按 FR-060/070 的 adapter 与专项门禁处理。
+- 回滚策略：每个子步骤均为独立提交；阶段收口仅更新文档，不改变运行时代码。
+- 下一步唯一入口：FR-050-01 抽离 `WorkspaceSidebarShell`；只组合已稳定的侧栏组件/controllers props，不新增 wrapper、不移动状态/API/Store，不改变 aside/sidebarBody 的 DOM 直接子级。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
