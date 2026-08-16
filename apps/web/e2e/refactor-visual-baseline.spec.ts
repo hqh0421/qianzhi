@@ -173,20 +173,47 @@ test.describe('FR-000 visual baseline', () => {
   })
 
   test('sidebar workflow row keeps menu and rename cancellation behavior', async ({ page }) => {
-    await page.route('**/api/v1/workflows', (route) => json(route, {
-      workflows: [{
+    let listRequests = 0
+    const mutations: Array<{ method: string; body: unknown }> = []
+    let workflowName = '基线工作流'
+    let pinned = false
+    await page.route('**/api/v1/workflows', (route) => {
+      listRequests += 1
+      return json(route, { workflows: [{
         id: 'visual-workflow-1',
-        name: '基线工作流',
+        name: workflowName,
         description: '',
         prompt: '',
         nodes: [],
         edges: [],
-        pinned: false,
+        pinned,
         pinnedAt: null,
         createdAt: '2026-08-15T00:00:00Z',
         updatedAt: '2026-08-15T00:00:00Z',
-      }],
-    }))
+      }] })
+    })
+    await page.route('**/api/v1/workflows/visual-workflow-1', async (route) => {
+      const method = route.request().method()
+      const body = route.request().postDataJSON() ?? null
+      mutations.push({ method, body })
+      if (method === 'DELETE') return json(route, {})
+      if ((body as { name?: string })?.name) workflowName = (body as { name: string }).name
+      if (typeof (body as { pinned?: unknown })?.pinned === 'boolean') pinned = (body as { pinned: boolean }).pinned
+      return json(route, {
+        workflow: {
+          id: 'visual-workflow-1',
+          name: workflowName,
+          description: '',
+          prompt: '',
+          nodes: [],
+          edges: [],
+          pinned,
+          pinnedAt: pinned ? '2026-08-16T00:01:00Z' : null,
+          createdAt: '2026-08-15T00:00:00Z',
+          updatedAt: '2026-08-16T00:01:00Z',
+        },
+      })
+    })
     await page.goto('/')
     await page.getByRole('button', { name: '管理工作流：基线工作流' }).click()
     await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible()
@@ -195,6 +222,41 @@ test.describe('FR-000 visual baseline', () => {
     await expect(input).toHaveValue('基线工作流')
     await input.press('Escape')
     await expect(page.getByRole('button', { name: '基线工作流', exact: true })).toBeVisible()
+    expect(mutations).toEqual([])
+
+    await page.getByRole('button', { name: '管理工作流：基线工作流' }).click()
+    await page.getByRole('menuitem', { name: '重命名' }).click()
+    const renameInput = page.getByRole('textbox', { name: '工作流名称' })
+    await renameInput.fill('重命名工作流')
+    await renameInput.press('Enter')
+    await expect.poll(() => mutations).toContainEqual({ method: 'PATCH', body: { name: '重命名工作流' } })
+    await expect(page.getByRole('button', { name: '重命名工作流', exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: '管理工作流：重命名工作流' }).click()
+    await page.getByRole('menuitem', { name: '置顶' }).click()
+    await expect.poll(() => mutations).toContainEqual({ method: 'PATCH', body: { pinned: true } })
+
+    await page.getByRole('button', { name: '管理工作流：重命名工作流' }).click()
+    await page.getByRole('menuitem', { name: '删除' }).click()
+    const dialog = page.getByRole('alertdialog')
+    await expect(dialog.getByRole('heading', { name: '删除工作流？' })).toBeVisible()
+    await dialog.getByRole('button', { name: '删除', exact: true }).click()
+    await expect.poll(() => mutations.filter((mutation) => mutation.method === 'DELETE').length).toBe(1)
+    await expect(page.getByRole('button', { name: '空白工作流', exact: true })).toBeVisible()
+    expect(listRequests).toBe(1)
+  })
+
+  test('workflow list keeps workflowId URL priority over saved selection', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('qianzhi_workflowId', 'saved-workflow'))
+    await page.route('**/api/v1/workflows', (route) => json(route, {
+      workflows: [
+        { id: 'requested-workflow', name: 'URL 工作流', description: '', prompt: '', nodes: [], edges: [], createdAt: '2026-08-15T00:00:00Z', updatedAt: '2026-08-15T00:00:00Z' },
+        { id: 'saved-workflow', name: '已保存工作流', description: '', prompt: '', nodes: [], edges: [], createdAt: '2026-08-15T00:00:00Z', updatedAt: '2026-08-15T00:00:00Z' },
+      ],
+    }))
+    await page.goto('/?workflowId=requested-workflow')
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('qianzhi_workflowId'))).toBe('requested-workflow')
+    await expect(page.getByRole('button', { name: 'URL 工作流', exact: true }).locator('..')).toHaveClass(/active/)
   })
 
   test('sidebar collapse state keeps hydration restore and persistence behavior', async ({ page }) => {

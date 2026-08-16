@@ -76,6 +76,7 @@
 | FR-040-03 | 已完成 | `93d06fd` | 本记录所在提交 | Codex | useWorkspaceModuleController、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `8 passed` | 执行 FR-040-04 |
 | FR-040-04 | 已完成 | `d88d27c` | 本记录所在提交 | Codex | useConversationListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `9 passed` | 明日执行 FR-040-05 |
 | FR-040-05-01 | 已完成 | `1da4473` | 本记录所在提交 | Codex | createBlankWorkflow、纯函数测试、首页 import、台账 | TypeScript；定向 `18 passed`；视觉/交互 `9 passed` | 执行 FR-040-05-02 |
+| FR-040-05-02 | 已完成 | `cbb3bbf` | 本记录所在提交 | Codex | useWorkflowListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 下一 controller |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -494,6 +495,23 @@
 - 门禁结果：TypeScript 通过；纯模型定向 `18 passed`；首次合并运行时因本地 3000 服务未启动导致视觉组统一 `ERR_CONNECTION_REFUSED`，随后显式启动本地 Next 服务并重跑视觉/交互 `9 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联工厂。
 - 下一步唯一入口：FR-040-05-02 抽离 `useWorkflowListController`，复用该纯工厂；不触碰生成、运行、发布和画布 replay。
+
+## 2026-08-16 FR-040-05-02 抽离 useWorkflowListController
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`cbb3bbf`
+- 结果提交：本记录所在提交
+- 目标：整体搬运工作流列表首次加载、菜单监听、新建/选择/复制、重命名、置顶和删除 controller。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/hooks/use-workflow-list-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 明确禁止：改变 Store 结构、URL/body/请求次数、URL/localStorage 恢复优先级、乐观更新/回滚、最后一项空白回退、生成/运行/发布/save/replay、DOM/CSS/资源。
+- 完成结果：首次列表加载、URL/localStorage 恢复、菜单外部监听、新建/选择/复制、重命名、置顶和删除已整体迁入 controller；Store 仍由既有 Execution/Workflow Store 持有，首页继续负责生成、运行、发布、保存和 replay。
+- 请求契约：列表 GET 仍为 1 次；Esc 取消重命名为 0 次写请求；提交名称仍单次 PATCH `{ name }`；置顶仍单次 PATCH `{ pinned: true }`；确认删除仍单次 DELETE 原 detail URL。
+- 状态契约：`workflowId` URL 参数仍高于 localStorage；命中后仍写回同 key；重命名保持乐观更新、成功替换和失败回滚；删除当前/最后一项仍选择首项或使用同一空白工厂回退。
+- 事件契约：菜单只在打开时注册 document pointerdown，外部点击关闭并按原依赖清理；复制和删除打开弹窗前仍先关闭菜单。
+- 门禁结果：TypeScript 通过；3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动。本地服务仅用于门禁，验证后已停止。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联工作流列表 controller。
+- 下一步唯一入口：重新审计 FR-040 剩余成组状态/副作用；优先选择不涉及 SSE、生成、运行、发布或 canvas replay 的 controller，若无安全边界则正式收口 FR-040 并进入 FR-050。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

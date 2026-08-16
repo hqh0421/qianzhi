@@ -51,7 +51,6 @@ import type {
 } from '@/components/workflow/workflow-publish-dialog'
 import {
   defaultPublishSurfaceValues,
-  createBlankWorkflow,
   displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
@@ -65,7 +64,6 @@ import {
   normalizeStarterVariables,
   toCanvasSnapshot,
   serializeStarterVariableInputs,
-  sortPinnedItems,
   syncWorkflowInputs,
   toConversationStoreMessages,
   toWorkflowSavePayload,
@@ -79,13 +77,9 @@ import {
 import {
   activateWorkflowPublicationRevision,
   deleteWorkflowPublication,
-  deleteWorkflowRequest,
   getWorkflowPublication,
   getWorkflow,
   getWorkflowNodeSchemas,
-  listWorkflows,
-  patchWorkflow,
-  patchWorkflowRequired,
   previewWorkflowPublication,
   publishWorkflow,
   saveWorkflowState as saveWorkflowStateRequest,
@@ -105,6 +99,7 @@ import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspac
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
 import { useConversationListController } from '@/features/conversations/hooks/use-conversation-list-controller'
+import { useWorkflowListController } from '@/features/workflows/hooks/use-workflow-list-controller'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -253,15 +248,36 @@ export default function HomePage() {
     loadWorkflowRunDetail,
   } = useExecutionStore()
 
+  const {
+    cancelRename: cancelWorkflowRename,
+    closeMenu: closeWorkflowMenu,
+    copyWorkflow,
+    createWorkflow: createNewWorkflow,
+    deleteWorkflowById: deleteWorkflow,
+    menuId: openWorkflowMenuId,
+    renamingId: renamingWorkflowId,
+    renamingName: renamingWorkflowName,
+    selectWorkflow: selectSidebarWorkflow,
+    setRenamingName: setRenamingWorkflowName,
+    startRename: startWorkflowRename,
+    submitRename: commitWorkflowRename,
+    toggleMenu: toggleWorkflowMenu,
+    togglePinned: updateWorkflowPinned,
+  } = useWorkflowListController({
+    setActiveModule,
+    setWorkflow,
+    setWorkflowName,
+    setWorkflows,
+    workflow,
+    workflows,
+  })
+
   // ── SSE 流式执行 ──
   const { execute: executeStream, cancel: cancelWorkflowRun } = useWorkflowStream()
   const { generate: generateStream, cancel: cancelGenerateStream } = useGenerateStream()
   const { send: agentChatSend, cancel: cancelAgentChat } = useAgentChatStream()
 
   // ── Local state (kept in page.tsx) ──
-  const [openWorkflowMenuId, setOpenWorkflowMenuId] = useState<string | null>(null)
-  const [renamingWorkflowId, setRenamingWorkflowId] = useState<string | null>(null)
-  const [renamingWorkflowName, setRenamingWorkflowName] = useState('')
   const [workflowPrompt, setWorkflowPrompt] = useState(initialWorkflowPrompt)
   const [isGeneratingWorkflow, setIsGeneratingWorkflow] = useState(false)
   const [pendingWorkflowPreview, setPendingWorkflowPreview] = useState<PendingWorkflowPreview | null>(null)
@@ -310,7 +326,6 @@ export default function HomePage() {
   const skipConversationLoadRef = useRef(false)
   const canvasStreamingRef = useRef(false)
   const canvasReplayAbortRef = useRef<AbortController | null>(null)
-  const workflowRenameCancelledRef = useRef(false)
 
   async function applyWorkflowWithCanvasReplay(
     nextWorkflow: WorkflowDefinition,
@@ -356,8 +371,6 @@ export default function HomePage() {
   // ── 节点复制粘贴剪贴板 ──
   const clipboardRef = useRef<Array<{ blockType: string; name: string; subBlockValues: Record<string, unknown> }>>([])
 
-  useEffect(() => { void loadWorkflows() }, [])
-
   // Keep the canvas projection aligned with the backend schema that is also
   // supplied to the workflow Copilot. UI-only presentation stays client-side.
   useEffect(() => {
@@ -372,17 +385,6 @@ export default function HomePage() {
         // The static registry remains a safe offline fallback during startup.
       })
   }, [])
-
-  useEffect(() => {
-    if (!openWorkflowMenuId) return
-    function closeWorkflowMenu(event: PointerEvent) {
-      if (!(event.target as HTMLElement).closest('[data-workflow-menu]')) {
-        setOpenWorkflowMenuId(null)
-      }
-    }
-    document.addEventListener('pointerdown', closeWorkflowMenu)
-    return () => document.removeEventListener('pointerdown', closeWorkflowMenu)
-  }, [openWorkflowMenuId])
 
   useEffect(() => {
     if (!sidebarDeleteTarget || isDeletingSidebarItem) return
@@ -610,32 +612,6 @@ export default function HomePage() {
   }, [isGeneratingWorkflow, pendingWorkflowPreview])
 
   // ── Workflow actions ──
-  async function loadWorkflows() {
-    const data = await listWorkflows()
-    const loaded = data.workflows || []
-    if (!loaded.length) {
-      const blank = createBlankWorkflow()
-      setWorkflows([blank])
-      setWorkflow(blank)
-      return
-    }
-    setWorkflows(loaded)
-
-    // 恢复之前选中的工作流
-    const requestedWorkflowId = new URLSearchParams(window.location.search).get('workflowId')
-    const savedWorkflowId = localStorage.getItem('qianzhi_workflowId')
-    const targetWorkflowId = requestedWorkflowId || savedWorkflowId
-    if (targetWorkflowId) {
-      const targetWorkflow = loaded.find((item) => item.id === targetWorkflowId)
-      if (targetWorkflow) {
-        setWorkflow(targetWorkflow)
-        localStorage.setItem('qianzhi_workflowId', targetWorkflow.id)
-        return
-      }
-    }
-    setWorkflow(workflow || loaded[0])
-  }
-
   async function handleWorkflowCheckpointRestored(workflowId: string) {
     const restored = await getWorkflow(workflowId)
     if (!restored.id) throw new Error(restored.error || '检查点已恢复，但无法重新加载工作流')
@@ -1200,13 +1176,6 @@ export default function HomePage() {
     return 'llm'
   }
 
-  function createNewWorkflow() {
-    const next = createBlankWorkflow(`空白工作流 ${workflows.length + 1}`)
-    setWorkflows((c) => [next, ...c])
-    setWorkflow(next)
-    setActiveModule('workflow')
-  }
-
   async function saveWorkflowState(options?: { throwOnError?: boolean; silent?: boolean; settings?: WorkflowSettings }) {
     if (!workflow) return
     const edgesForSave =
@@ -1388,83 +1357,6 @@ export default function HomePage() {
     }
   }
 
-  function startWorkflowRename(item: WorkflowDefinition) {
-    workflowRenameCancelledRef.current = false
-    setRenamingWorkflowId(item.id)
-    setRenamingWorkflowName(item.name)
-    setOpenWorkflowMenuId(null)
-  }
-
-  async function commitWorkflowRename(item: WorkflowDefinition) {
-    if (renamingWorkflowId !== item.id) return
-    const cancelled = workflowRenameCancelledRef.current
-    workflowRenameCancelledRef.current = false
-    const name = renamingWorkflowName.trim()
-    setRenamingWorkflowId(null)
-    setRenamingWorkflowName('')
-    if (cancelled || !name || name === item.name) return
-
-    const next = { ...item, name, updatedAt: new Date().toISOString() }
-    setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? next : candidate))
-    if (workflow?.id === item.id) {
-      setWorkflow(next)
-      setWorkflowName(name)
-    }
-
-    try {
-      const data = await patchWorkflow(item.id, { name })
-      const savedWorkflow = data.workflow || next
-      setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
-      if (useExecutionStore.getState().workflow?.id === item.id) {
-        setWorkflow(savedWorkflow)
-        setWorkflowName(savedWorkflow.name)
-      }
-    } catch (error) {
-      setWorkflows((items) => items.map((candidate) => candidate.id === item.id ? item : candidate))
-      if (useExecutionStore.getState().workflow?.id === item.id) {
-        setWorkflow(item)
-        setWorkflowName(item.name)
-      }
-      useToastStore.getState().addToast('error', getErrorMessage(error, '重命名失败，请稍后重试'))
-    }
-  }
-
-  function copyWorkflow(id: string) {
-    const cur = workflows.find((i) => i.id === id); if (!cur) return
-    const now = new Date().toISOString()
-    const copied = { ...cur, id: `wf_${Date.now()}`, name: `${cur.name} 副本`, createdAt: now, updatedAt: now }
-    setWorkflows((i) => [copied, ...i]); setWorkflow(copied); setActiveModule('workflow')
-  }
-
-  async function updateWorkflowPinned(item: WorkflowDefinition) {
-    setOpenWorkflowMenuId(null)
-    try {
-      const data = await patchWorkflowRequired(item.id, { pinned: !item.pinned })
-      setWorkflows((current) => sortPinnedItems(
-        current.map((candidate) => candidate.id === item.id ? data.workflow : candidate),
-      ))
-      if (useExecutionStore.getState().workflow?.id === item.id) {
-        setWorkflow(data.workflow)
-      }
-    } catch (error) {
-      useToastStore.getState().addToast('error', getErrorMessage(error, '更新工作流失败'))
-    }
-  }
-
-  async function deleteWorkflow(id: string) {
-    try {
-      await deleteWorkflowRequest(id)
-      const next = workflows.filter((item) => item.id !== id)
-      const fallback = next[0] ?? createBlankWorkflow()
-      setWorkflows(next.length ? next : [fallback])
-      if (useExecutionStore.getState().workflow?.id === id) setWorkflow(fallback)
-      return true
-    } catch (error) {
-      useToastStore.getState().addToast('error', getErrorMessage(error, '删除工作流失败'))
-      return false
-    }
-  }
-
   async function confirmSidebarDelete() {
     if (!sidebarDeleteTarget || isDeletingSidebarItem) return
     setIsDeletingSidebarItem(true)
@@ -1523,19 +1415,19 @@ export default function HomePage() {
           activeWorkflowId={workflow?.id ?? null}
           collapsed={isWorkflowListCollapsed}
           menuId={openWorkflowMenuId}
-          onCancelRename={() => { workflowRenameCancelledRef.current = true }}
-          onCopy={(workflowItem) => { setOpenWorkflowMenuId(null); copyWorkflow(workflowItem.id) }}
+          onCancelRename={cancelWorkflowRename}
+          onCopy={(workflowItem) => { closeWorkflowMenu(); copyWorkflow(workflowItem.id) }}
           onCreate={createNewWorkflow}
           onDelete={(workflowItem) => {
-            setOpenWorkflowMenuId(null)
+            closeWorkflowMenu()
             setSidebarDeleteTarget({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
           }}
           onRenamingNameChange={setRenamingWorkflowName}
-          onSelect={(workflowItem) => { setWorkflow(workflowItem); setActiveModule('workflow') }}
+          onSelect={selectSidebarWorkflow}
           onStartRename={startWorkflowRename}
           onSubmitRename={commitWorkflowRename}
           onToggleCollapsed={toggleWorkflowList}
-          onToggleMenu={(workflowItem) => setOpenWorkflowMenuId((current) => current === workflowItem.id ? null : workflowItem.id)}
+          onToggleMenu={toggleWorkflowMenu}
           onTogglePinned={(workflowItem) => void updateWorkflowPinned(workflowItem)}
           renamingId={renamingWorkflowId}
           renamingName={renamingWorkflowName}
