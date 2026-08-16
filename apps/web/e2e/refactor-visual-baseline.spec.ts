@@ -102,14 +102,21 @@ test.describe('FR-000 visual baseline', () => {
   })
 
   test('workspace confirmation keeps dialog and overlay cancellation behavior', async ({ page }) => {
-    await page.route(`**/api/v1/auth/workspaces/${baselineWorkspace.id}/invitations`, (route) => json(route, {
-      invitations: [{
-        id: 'visual-invitation-1',
-        email: 'pending@example.test',
-        role: 'member',
-        expiresAt: '2026-08-23T00:00:00Z',
-      }],
-    }))
+    let revokeRequests = 0
+    await page.route(`**/api/v1/auth/workspaces/${baselineWorkspace.id}/invitations/**`, (route) => {
+      if (route.request().method() === 'DELETE') revokeRequests += 1
+      return json(route, {})
+    })
+    await page.route(`**/api/v1/auth/workspaces/${baselineWorkspace.id}/invitations`, (route) => {
+      return json(route, {
+        invitations: revokeRequests === 0 ? [{
+          id: 'visual-invitation-1',
+          email: 'pending@example.test',
+          role: 'member',
+          expiresAt: '2026-08-23T00:00:00Z',
+        }] : [],
+      })
+    })
     await page.goto('/settings/workspace')
 
     await page.getByTestId('revoke-invitation').click()
@@ -124,6 +131,12 @@ test.describe('FR-000 visual baseline', () => {
     await page.getByTestId('revoke-invitation').click()
     await dialog.getByRole('button', { name: '取消' }).click()
     await expect(dialog).toBeHidden()
+
+    await page.getByTestId('revoke-invitation').click()
+    await dialog.getByRole('button', { name: '确认撤销' }).click()
+    await expect.poll(() => revokeRequests).toBe(1)
+    await expect(dialog).toBeHidden()
+    await expect(page.getByTestId('revoke-invitation')).toHaveCount(0)
   })
 
   test('workspace audit filters keep selection and clear behavior', async ({ page }) => {

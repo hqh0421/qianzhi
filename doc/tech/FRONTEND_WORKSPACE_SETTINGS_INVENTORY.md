@@ -80,6 +80,7 @@ FR-070-01-02 只新增 `features/workspaces/model/workspace-settings.ts`，迁�
 - FR-070-01-05：成员标题/搜索/表格/actions 已原样迁入 `WorkspaceMembersSection`，disabled 条件提炼为纯权限谓词并覆盖 owner/admin/self 矩阵；页面继续持有 query、API 与 confirmation。TypeScript、model `5 passed`、视觉/交互 `11 passed`。
 - FR-070-01-06：审计标题、导出、filters、清除与日志列表已原样迁入 `WorkspaceAuditSection`；query/load/Blob 导出仍由页面持有。新增 security filter 交互后完整套件为 `12 passed`，CSS/public 零改动。
 - FR-070-01-07：settingsLayout/settingsContent、返回、标题/tabs、工作区下拉、notice 与 summary 已原样迁入 `WorkspaceSettingsShell`，三个内容区通过 children 保持原位置。TypeScript、视觉/交互 `12 passed`，CSS/public 零改动。
+- FR-070-01-08-01：连续的数据闭包已整体迁入单一 `useWorkspaceSettingsController`；设置页降至 122 行纯组合层，仍保留 router、clipboard/window 边界。TypeScript、model/API `8 passed`、视觉/交互 `12 passed`，并验证确认撤销真实 mock DELETE 与 reload；CSS/public 零改动。
 
 ## 7. Controller 审计结论
 

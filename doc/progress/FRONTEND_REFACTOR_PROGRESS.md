@@ -99,7 +99,7 @@
 | FR-060-05-02 | 已完成 | `efd82b1` | 本记录所在提交 | Codex | workflow history availability adapter、首页读取 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-08 |
 | FR-060-08 | 已完成 | `18a407a` | 本记录所在提交 | Codex | Store 直连复扫、风险归类、依赖清单收口 | 文档审计；运行代码零改动 | 执行 FR-070-01 |
 | FR-070 | 进行中 | `db7e7de` | - | Codex | 其他大模块 | 按风险顺序执行 | FR-070-01 工作区设置 |
-| FR-070-01 | 进行中 | `db7e7de` | - | Codex | 工作区设置页 | 审计先行 | 执行 FR-070-01-01 |
+| FR-070-01 | 进行中 | `db7e7de` | - | Codex | 工作区设置页 | 组件/model/controller 已分层且样式冻结 | 执行 FR-070-01-09 收口 |
 | FR-070-01-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 页面职责、DOM/API 冻结、九步迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-01-02 |
 | FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
 | FR-070-01-03 | 已完成 | `5c7d4de` | 本记录所在提交 | Codex | WorkspaceConfirmationDialog、页面 props、弹窗交互门禁 | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-04 |
@@ -108,6 +108,7 @@
 | FR-070-01-06 | 已完成 | `6d2ee27` | 本记录所在提交 | Codex | WorkspaceAuditSection、页面 props/callbacks、筛选交互门禁 | TypeScript；视觉/交互 `12 passed` | 执行 FR-070-01-07 |
 | FR-070-01-07 | 已完成 | `7c9e602` | 本记录所在提交 | Codex | WorkspaceSettingsShell、页面 children/props | TypeScript；视觉/交互 `12 passed` | 审计 FR-070-01-08 controller |
 | FR-070-01-08-00 | 已完成 | `57cca7a` | 本记录所在提交 | Codex | controller 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-01-08-01 |
+| FR-070-01-08-01 | 已完成 | `e8fc837` | 本记录所在提交 | Codex | useWorkspaceSettingsController、页面组合、mock/API/视觉门禁 | TypeScript；model/API `8 passed`；视觉/交互 `12 passed` | 执行 FR-070-01-09 收口 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1010,6 +1011,26 @@
 - 明确禁止：controller 迁移时重排/合并请求、优化 effect dependencies、改变错误处理、拆 confirmation 闭包、修改 JSX/CSS/资源。
 - 运行门禁：本步骤只修改文档，TS/TSX/CSS/public 零改动。
 - 下一步唯一入口：FR-070-01-08-01 新增 `useWorkspaceSettingsController` 并整体搬运；补 mocked controller 关键行为后运行 API、视觉/交互门禁。
+
+## 2026-08-16 FR-070-01-08-01 抽离 useWorkspaceSettingsController
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`e8fc837`
+- 结果提交：本记录所在提交
+- 目标：整体搬运连续的 state/derived/load/effect/actions 到单一 workspaces feature hook，页面只保留 router、clipboard/window 与组件 props 组合。
+- 允许修改的文件：设置页、`apps/web/features/workspaces/hooks/use-workspace-settings-controller.ts`、视觉/交互 baseline、专项清单、本台账。
+- 明确禁止：重排 state/Promise.all/条件请求、优化 effect dependencies、改变 localStorage/token/URL/Blob、请求/API/错误文案、confirmation onConfirm/confirming、组件 DOM/CSS/资源。
+- 实际修改：新增单一 `useWorkspaceSettingsController`，整体接管原 17 组 state、派生、load/effect 和全部数据 actions；设置页由约 259 行降至 122 行，只保留 router、clipboard/window 与四个组件的 props 组合。
+- 行为等价：state 声明、Promise.all/条件加载、effect dependencies、localStorage/token/URL/Blob、错误文案与 confirmation onConfirm 闭包保持原顺序；邀请撤销与成员移除的 confirmation 创建也进入同一闭包边界。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：workspace settings model/API `8 passed`，请求路径、audit query、筛选/权限纯函数保持。
+- E2E 与视觉：完整视觉/交互套件 `12 passed`；三张冻结截图一致，并覆盖工作区下拉、审计筛选、确认框 overlay/cancel，以及真实 mock DELETE 后重新加载邀请列表。
+- 样式冻结检查：相对 `e8fc837` 未修改任何 `apps/web/**/*.css` 或 `apps/web/public/**` 文件。
+- 浏览器/运行检查：Next 页面编译成功，设置页和首页测试路由正常；测试结束后开发服务器与临时结果已清理。
+- 已知风险：controller 仍按冻结基线保留 effect 的现有闭包依赖；本阶段不做依赖优化，避免改变请求次数/时序。
+- 回滚方式：`git revert <FR-070-01-08-01 结果提交>`。
+- 下一步唯一入口：FR-070-01-09 只做职责、行数、API 直连、CSS/public 和全量门禁复扫，以独立文档提交关闭工作区设置阶段。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
