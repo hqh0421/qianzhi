@@ -84,6 +84,7 @@
 | FR-050-02 | 已完成 | `db7e54b` | 本记录所在提交 | Codex | WorkflowStudioShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-03 |
 | FR-050-03 | 已完成 | `de595dc` | 本记录所在提交 | Codex | WorkspaceContentShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-050 收口 |
 | FR-050-04 | 已完成 | `c93e05e` | 本记录所在提交 | Codex | ChatWorkspace、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-05 |
+| FR-050-05 | 已完成 | `e795a31` | 本记录所在提交 | Codex | WorkspaceShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-050 并进入 FR-060 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
@@ -627,6 +628,22 @@
 - 门禁结果：TypeScript 通过；从干净的 3000 端口执行 3 张视觉基线与 7 项交互共 `10 passed`；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 `WorkspaceContentShell` 内联 chatModule wrapper。
 - 下一步唯一入口：执行 FR-050-05，抽离只负责 hydration、`simShell` className 与顶层 slots 的 `WorkspaceShell`；不得迁移业务状态或新增 DOM。
+
+## 2026-08-16 FR-050-05 抽离 WorkspaceShell
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`e795a31`
+- 结果提交：本记录所在提交
+- 目标：抽离顶层 `WorkspaceShell`，原样持有 hydration 空壳、`main.simShell` 动态 className、sidebar/content 两个 slots。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/workspace-shell.tsx`、本台账。
+- 明确禁止：新增 DOM wrapper、改变 main/sidebar/content 层级或顺序、fullscreen/collapse/hydration 条件、业务节点创建与 props、状态所有权、CSS/资源/文案。
+- 完成结果：新增 `WorkspaceShell`，原样持有 hydration 空壳、`main.simShell` 的折叠/全屏 className，以及 sidebar/content 两个 slots；首页继续创建全部业务节点与 props。
+- DOM/样式契约：hydration 未完成时仍只渲染空 `main.simShell`；完成后 main、sidebar、content 的节点层级和顺序不变，未新增 wrapper；未修改 CSS、公共资源或文案。
+- 状态/行为契约：`hydrated`、`isFullscreen`、`isSidebarCollapsed` 及其控制器仍由首页持有；fullscreen 下隐藏 sidebar 的条件原样保留。
+- 门禁结果：TypeScript 通过；从干净的 3000 端口执行 3 张视觉基线与 7 项交互共 `10 passed`；精确清理测试产生的 node listener 后，3000/3001 无残留。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联 hydration 与顶层 main。
+- 下一步唯一入口：独立提交 FR-050 阶段收口文档，核对首页职责和依赖清单后进入 FR-060；不得在收口提交中夹带代码。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

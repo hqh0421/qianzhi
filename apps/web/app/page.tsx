@@ -90,6 +90,7 @@ import { WorkspaceSidebarShell } from '@/features/workspace/components/workspace
 import { WorkflowStudioShell } from '@/features/workflows/components/workflow-studio-shell'
 import { WorkspaceContentShell } from '@/features/workspace/components/workspace-content-shell'
 import { ChatWorkspace } from '@/features/conversations/components/chat-workspace'
+import { WorkspaceShell } from '@/features/workspace/components/workspace-shell'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
@@ -1356,13 +1357,155 @@ export default function HomePage() {
   // ── Render ──
   const selectedStep = workflowRun?.steps.find((step) => step.nodeId === selectedNodeId) ?? null
 
-  // hydration 期间不渲染任何内容，避免闪烁
-  if (!hydrated) return <main className="simShell" />
-
   return (
-    <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}${isFullscreen ? ' canvasFullscreen' : ''}`}>
-      {/* ── 左侧导航 ── */}
-      {!isFullscreen && (
+    <WorkspaceShell
+      content={(
+        <WorkspaceContentShell
+          activeModule={activeModule}
+          chatContent={(
+            <ChatWorkspace
+              chatViewProps={{
+                onSend: handleChatSend,
+                onCancel: () => {
+                  const conversation = useConversationStore.getState()
+                  const chatContextKey = conversation.contextKey
+                  cancelAgentChat(chatContextKey)
+                  conversation.setGenerating(false, chatContextKey)
+                  conversation.clearGenerationSteps(chatContextKey)
+                },
+                workflows,
+                onSelectWorkflow: (wf) => {
+                  setWorkflow(wf)
+                  setActiveModule('workflow')
+                },
+                approvalMode: agentApprovalMode,
+                onApprovalModeChange: setAgentApprovalMode,
+                onApprove: approvePendingToolCalls,
+                onRewind: rewindChatToMessage,
+              }}
+            />
+          )}
+          deleteDialog={(
+            <SidebarDeleteDialog
+              deleting={isDeletingSidebarItem}
+              onCancel={cancelSidebarDelete}
+              onConfirm={() => void confirmSidebarDelete()}
+              target={sidebarDeleteTarget}
+            />
+          )}
+          logsContent={<LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} />}
+          publishDialog={(
+            <WorkflowPublishDialog
+              initialValues={pendingWorkflowPublication?.values || null}
+              managing={isManagingWorkflowPublication}
+              onClose={() => {
+                if (!isPublishingWorkflow) setPendingWorkflowPublication(null)
+              }}
+              onPublish={confirmWorkflowToolPublication}
+              onActivateRevision={activateWorkflowToolRevision}
+              onToggleEnabled={toggleWorkflowToolEnabled}
+              onUnpublish={unpublishWorkflowTool}
+              open={pendingWorkflowPublication !== null}
+              publication={pendingWorkflowPublication?.publication || null}
+              publishing={isPublishingWorkflow}
+              warnings={pendingWorkflowPublication?.warnings}
+              workflowName={pendingWorkflowPublication?.workflowName || '当前工作流'}
+            />
+          )}
+          runDialog={(
+            <WorkflowRunDialog
+              open={runDialogMode !== null}
+              title={runDialogMode === 'node-debug'
+                ? '调试节点'
+                : runDialogMode === 'node-run'
+                  ? '执行节点'
+                  : '测试运行'}
+              workflowName={workflow?.name || '当前工作流'}
+              variables={runDialogMode === 'workflow' ? runStarterVariables : selectedNodeRunVariables}
+              pinnedOutputs={runDialogMode === 'workflow' ? [] : selectedNodePinnedOutputs}
+              onClose={() => setRunDialogMode(null)}
+              onRun={submitRunDialog}
+            />
+          )}
+          toastContainer={<ToastContainer />}
+          workflowContent={(
+            <WorkflowStudioShell
+              canvasToolbar={(
+                <CanvasToolbar
+                  onSave={saveWorkflowState}
+                  onPublish={publishWorkflowAsTool}
+                  workflowId={workflow?.id}
+                />
+              )}
+              isFullscreen={isFullscreen}
+              onResizeRightPanel={resizeRightPanel}
+              onResizeTerminal={resizeTerminal}
+              rightPanel={(
+                <WorkflowRightPanel
+                  rightTab={rightTab}
+                  setRightTab={setRightTab}
+                  selectedNodeId={selectedNodeId}
+                  isRunningNode={isRunningNode}
+                  isRunningWorkflow={isRunningWorkflow}
+                  workflow={workflow}
+                  workflowPrompt={workflowPrompt}
+                  workflowError={workflowError}
+                  isGeneratingWorkflow={isGeneratingWorkflow}
+                  pendingWorkflowPreview={pendingWorkflowPreview}
+                  isApplyingWorkflowPreview={isApplyingWorkflowPreview}
+                  manualReviewRequired={workflow?.settings?.manualReviewRequired !== false}
+                  workflowRun={workflowRun}
+                  selectedStep={selectedStep}
+                  onRunSelectedNode={requestSelectedNodeRun}
+                  onRunWorkflow={requestWorkflowRun}
+                  onStopWorkflow={cancelWorkflowRun}
+                  onGenerateWorkflow={generateWorkflow}
+                  onConfirmWorkflowPreview={confirmWorkflowPreview}
+                  onCancelWorkflowPreview={cancelWorkflowPreview}
+                  onManualReviewRequiredChange={setManualReviewRequired}
+                  onCancelGeneration={cancelWorkflowGeneration}
+                  onWorkflowPromptChange={setWorkflowPrompt}
+                  onNewConversation={newConversation}
+                  onResolveWorkflowApproval={resolveApproval}
+                  workflows={workflows}
+                />
+              )}
+              rightPanelWidth={rightPanelWidth}
+              runProgressBar={isRunningWorkflow ? (
+                <RunProgressBar
+                  steps={workflowRun?.steps ?? []}
+                  totalNodes={workflow?.nodes.length ?? 0}
+                />
+              ) : null}
+              terminalHeight={terminalHeight}
+              terminalPanel={(
+                <TerminalPanel
+                  workflowRun={workflowRun}
+                  workflowError={workflowError}
+                  workflowRuns={workflowRuns}
+                  selectedRunId={selectedRunId}
+                  onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
+                  onRefresh={() => {
+                    if (workflow?.id) void loadWorkflowRuns(workflow.id)
+                  }}
+                  onResolveWorkflowApproval={resolveApproval}
+                  workflowId={workflow?.id}
+                  onWorkflowCheckpointRestored={handleWorkflowCheckpointRestored}
+                  onJumpToApprovalNode={(nodeId) => {
+                    selectNode(nodeId)
+                    setRightTab('config')
+                  }}
+                />
+              )}
+              workflowCanvas={<WorkflowCanvas onNodeSelect={() => setRightTab('config')} />}
+            />
+          )}
+        />
+      )}
+      hydrated={hydrated}
+      isFullscreen={isFullscreen}
+      isSidebarCollapsed={isSidebarCollapsed}
+      sidebar={!isFullscreen ? (
         <WorkspaceSidebarShell
           accountFooterProps={{ currentUser, onLogout: async () => { await logout(); window.location.replace('/login') } }}
           conversationGroupProps={{
@@ -1418,150 +1561,7 @@ export default function HomePage() {
             onToggleSidebar: () => setIsSidebarCollapsed((value) => !value),
           }}
         />
-      )}
-
-      {/* ── 内容区 ── */}
-      <WorkspaceContentShell
-        activeModule={activeModule}
-        chatContent={(
-          <ChatWorkspace
-            chatViewProps={{
-              onSend: handleChatSend,
-              onCancel: () => {
-                const conversation = useConversationStore.getState()
-                const chatContextKey = conversation.contextKey
-                cancelAgentChat(chatContextKey)
-                conversation.setGenerating(false, chatContextKey)
-                conversation.clearGenerationSteps(chatContextKey)
-              },
-              workflows,
-              onSelectWorkflow: (wf) => {
-                setWorkflow(wf)
-                setActiveModule('workflow')
-              },
-              approvalMode: agentApprovalMode,
-              onApprovalModeChange: setAgentApprovalMode,
-              onApprove: approvePendingToolCalls,
-              onRewind: rewindChatToMessage,
-            }}
-          />
-        )}
-        deleteDialog={(
-          <SidebarDeleteDialog
-            deleting={isDeletingSidebarItem}
-            onCancel={cancelSidebarDelete}
-            onConfirm={() => void confirmSidebarDelete()}
-            target={sidebarDeleteTarget}
-          />
-        )}
-        logsContent={<LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} />}
-        publishDialog={(
-          <WorkflowPublishDialog
-            initialValues={pendingWorkflowPublication?.values || null}
-            managing={isManagingWorkflowPublication}
-            onClose={() => {
-              if (!isPublishingWorkflow) setPendingWorkflowPublication(null)
-            }}
-            onPublish={confirmWorkflowToolPublication}
-            onActivateRevision={activateWorkflowToolRevision}
-            onToggleEnabled={toggleWorkflowToolEnabled}
-            onUnpublish={unpublishWorkflowTool}
-            open={pendingWorkflowPublication !== null}
-            publication={pendingWorkflowPublication?.publication || null}
-            publishing={isPublishingWorkflow}
-            warnings={pendingWorkflowPublication?.warnings}
-            workflowName={pendingWorkflowPublication?.workflowName || '当前工作流'}
-          />
-        )}
-        runDialog={(
-          <WorkflowRunDialog
-            open={runDialogMode !== null}
-            title={runDialogMode === 'node-debug'
-              ? '调试节点'
-              : runDialogMode === 'node-run'
-                ? '执行节点'
-                : '测试运行'}
-            workflowName={workflow?.name || '当前工作流'}
-            variables={runDialogMode === 'workflow' ? runStarterVariables : selectedNodeRunVariables}
-            pinnedOutputs={runDialogMode === 'workflow' ? [] : selectedNodePinnedOutputs}
-            onClose={() => setRunDialogMode(null)}
-            onRun={submitRunDialog}
-          />
-        )}
-        toastContainer={<ToastContainer />}
-        workflowContent={(
-          <WorkflowStudioShell
-            canvasToolbar={(
-              <CanvasToolbar
-                onSave={saveWorkflowState}
-                onPublish={publishWorkflowAsTool}
-                workflowId={workflow?.id}
-              />
-            )}
-            isFullscreen={isFullscreen}
-            onResizeRightPanel={resizeRightPanel}
-            onResizeTerminal={resizeTerminal}
-            rightPanel={(
-              <WorkflowRightPanel
-                rightTab={rightTab}
-                setRightTab={setRightTab}
-                selectedNodeId={selectedNodeId}
-                isRunningNode={isRunningNode}
-                isRunningWorkflow={isRunningWorkflow}
-                workflow={workflow}
-                workflowPrompt={workflowPrompt}
-                workflowError={workflowError}
-                isGeneratingWorkflow={isGeneratingWorkflow}
-                pendingWorkflowPreview={pendingWorkflowPreview}
-                isApplyingWorkflowPreview={isApplyingWorkflowPreview}
-                manualReviewRequired={workflow?.settings?.manualReviewRequired !== false}
-                workflowRun={workflowRun}
-                selectedStep={selectedStep}
-                onRunSelectedNode={requestSelectedNodeRun}
-                onRunWorkflow={requestWorkflowRun}
-                onStopWorkflow={cancelWorkflowRun}
-                onGenerateWorkflow={generateWorkflow}
-                onConfirmWorkflowPreview={confirmWorkflowPreview}
-                onCancelWorkflowPreview={cancelWorkflowPreview}
-                onManualReviewRequiredChange={setManualReviewRequired}
-                onCancelGeneration={cancelWorkflowGeneration}
-                onWorkflowPromptChange={setWorkflowPrompt}
-                onNewConversation={newConversation}
-                onResolveWorkflowApproval={resolveApproval}
-                workflows={workflows}
-              />
-            )}
-            rightPanelWidth={rightPanelWidth}
-            runProgressBar={isRunningWorkflow ? (
-              <RunProgressBar
-                steps={workflowRun?.steps ?? []}
-                totalNodes={workflow?.nodes.length ?? 0}
-              />
-            ) : null}
-            terminalHeight={terminalHeight}
-            terminalPanel={(
-              <TerminalPanel
-                workflowRun={workflowRun}
-                workflowError={workflowError}
-                workflowRuns={workflowRuns}
-                selectedRunId={selectedRunId}
-                onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
-                onRefresh={() => {
-                  if (workflow?.id) void loadWorkflowRuns(workflow.id)
-                }}
-                onResolveWorkflowApproval={resolveApproval}
-                workflowId={workflow?.id}
-                onWorkflowCheckpointRestored={handleWorkflowCheckpointRestored}
-                onJumpToApprovalNode={(nodeId) => {
-                  selectNode(nodeId)
-                  setRightTab('config')
-                }}
-              />
-            )}
-            workflowCanvas={<WorkflowCanvas onNodeSelect={() => setRightTab('config')} />}
-          />
-        )}
-      />
-    </main>
+      ) : null}
+    />
   )
 }
