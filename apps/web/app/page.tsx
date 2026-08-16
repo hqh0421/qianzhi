@@ -44,6 +44,7 @@ import { useAutoSave, notifySaveStatus } from '@/components/workflow/auto-save'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
+import { useCurrentConversationId } from '@/features/conversations/store/use-conversation-context-store-adapter'
 import type { UploadedFile } from '@/hooks/use-file-upload'
 import type {
   WorkflowPublicationSummary,
@@ -211,7 +212,7 @@ export default function HomePage() {
     togglePinned: toggleConversationPinned,
     upsertConversation: upsertSidebarConversation,
   } = useConversationListController({ activeModule, setActiveModule })
-  const currentConversationId = useConversationStore((s) => s.conversationId)
+  const currentConversationId = useCurrentConversationId()
 
   // ── Workflow canvas store ──
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)

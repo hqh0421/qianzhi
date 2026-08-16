@@ -95,6 +95,7 @@
 | FR-060-06-02 | 已完成 | `6093f68` | 本记录所在提交 | Codex | conversation view adapter、CopilotPanel 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-07 |
 | FR-060-07-01 | 已完成 | `eb87c87` | 本记录所在提交 | Codex | execution active-workflow read adapter、workflow list controller | TypeScript；定向/API `4 passed`；视觉/交互 `10 passed` | 审计 FR-060-07 下一只读调用方 |
 | FR-060-07-02 | 已完成 | `31a9854` | 本记录所在提交 | Codex | execution page adapter、首页响应式 state/actions | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 审计 FR-060 收口 |
+| FR-060-06-03 | 已完成 | `f066957` | 本记录所在提交 | Codex | conversation context ID 只读 adapter、首页响应式读取 | TypeScript；定向/API `3 passed`；视觉/交互 `10 passed` | 执行 FR-060-05-02 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -819,6 +820,23 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页直接 `useExecutionStore()` 解构。
 - 下一步唯一入口：FR-060-08 阶段审计，核对剩余直接 Store 调用均属于明确冻结的 workflow 写操作、conversation context/stream、execution approval/SSE/API 或既有跨 Store 协作；仅文档收口后进入 FR-070。
+
+## 2026-08-16 FR-060-06-03 Conversation context ID read adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`f066957`
+- 结果提交：本记录所在提交
+- 目标：补齐审计发现的首页 `conversationId` 单字段响应式读取，通过 conversations feature context adapter 隔离直接 selector。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/store/use-conversation-context-store-adapter.ts`、`apps/web/e2e/conversation-context-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改 Conversation Store、首页任何 imperative getState、contextKey/snapshot/promote/stream、消息发送参数、DOM/CSS/资源/文案。
+- 完成结果：新增 `selectCurrentConversationId` 与 `useCurrentConversationId`，首页唯一的 conversationId 响应式读取改经 conversations feature adapter。
+- 行为契约：null/string 值原样透传；聊天发送的 conversationId 参数与侧栏 currentConversationId props 仍使用同一响应式值。
+- 边界核对：Conversation Store、首页所有 imperative getState、contextKey/snapshot/promote/stream、DOM/CSS/文案均未修改。
+- 契约门禁：TypeScript 通过；context adapter 与 conversations API 定向测试 `3 passed`；视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复首页 direct conversationId selector。
+- 下一步唯一入口：FR-060-05-02 迁移首页 undo/redo 可用态只读 selector；不得迁移 workflow undo/redo 动作、快捷键、snapshot 或 Store 跨调用。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
