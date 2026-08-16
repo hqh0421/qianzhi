@@ -81,6 +81,7 @@
 | FR-040-07 | 已完成 | `01e1f9b` | 本记录所在提交 | Codex | useWorkspaceLayoutState 右栏页签、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-040 |
 | FR-050 | 进行中 | `55a2f60` | - | Codex | 工作台页面壳 | 待建立首个边界 | 执行 FR-050-01 |
 | FR-050-01 | 已完成 | `a3907b8` | 本记录所在提交 | Codex | WorkspaceSidebarShell、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-02 |
+| FR-050-02 | 已完成 | `db7e54b` | 本记录所在提交 | Codex | WorkflowStudioShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-03 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
@@ -576,6 +577,22 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动。本地服务验证后已停止。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联侧栏壳。
 - 下一步唯一入口：FR-050-02 抽离 `WorkflowStudioShell`；先定义现有 props/callback 边界，原样迁移 workflowStudio/canvasPane/right panel DOM，不迁移状态、Store、API、SSE 或业务函数。
+
+## 2026-08-16 FR-050-02 抽离 WorkflowStudioShell
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`db7e54b`
+- 结果提交：本记录所在提交
+- 目标：原样搬运 workflowStudio、canvasPane、canvas section、terminal 和 right panel 的页面骨架，内容以现有 React 节点槽位注入。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/components/workflow-studio-shell.tsx`、本台账。
+- 明确禁止：改变 dynamic import/加载时序、增加 wrapper、改变 className/直接子级/顺序/条件/style CSS 变量、状态/Store/API/SSE/业务函数、CSS/资源。
+- 完成结果：workflowStudio、canvasPane、workflowMainGrid、canvas section、terminal resize/slot、right resize/slot 骨架迁入 shell；首页继续创建全部 dynamic 内容节点和业务 props。
+- DOM 契约：没有新增 wrapper；直接子级、Fragment、fullscreen 条件、两个 separator、CSS 变量 style 与顺序完全保留。
+- 加载契约：TerminalPanel、WorkflowCanvas、WorkflowRightPanel 的 dynamic 声明和实例创建仍在首页，未改成静态 import；RunProgressBar 条件仍由首页计算。
+- 门禁结果：TypeScript 通过；3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动。本地服务验证后已停止。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联工作流内容壳。
+- 下一步唯一入口：FR-050-03 抽离 `WorkspaceContentShell`，只组合 workflow/chat/logs 三个已有内容节点和固定条件，不移动 dialogs/toast 或业务状态；保持 chatModule wrapper 与模块互斥规则。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

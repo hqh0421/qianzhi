@@ -88,6 +88,7 @@ import { listAuthenticatedWorkspaces } from '@/features/workspaces/api/workspace
 import { RunProgressBar } from '@/features/workflows/components/run-progress-bar'
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
 import { WorkspaceSidebarShell } from '@/features/workspace/components/workspace-sidebar-shell'
+import { WorkflowStudioShell } from '@/features/workflows/components/workflow-studio-shell'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
@@ -1420,46 +1421,18 @@ export default function HomePage() {
 
       {/* ── 内容区 ── */}
       {activeModule === 'workflow' && (
-        <div className="workflowStudio" style={{ '--right-panel-width': `${rightPanelWidth}px` } as React.CSSProperties}>
-          <div className="canvasPane" style={{ '--terminal-height': `${terminalHeight}px` } as React.CSSProperties}>
-            <div className="workflowMainGrid blockLibraryCollapsed">
-              <section className="reactFlowCanvasPane">
-                <CanvasToolbar
-                  onSave={saveWorkflowState}
-                  onPublish={publishWorkflowAsTool}
-                  workflowId={workflow?.id}
-                />
-                {isRunningWorkflow && (
-                  <RunProgressBar
-                    steps={workflowRun?.steps ?? []}
-                    totalNodes={workflow?.nodes.length ?? 0}
-                  />
-                )}
-                <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
-              </section>
-            </div>
-            <div aria-label="调整运行日志高度" className="terminalResizeHandle" onPointerDown={resizeTerminal} role="separator" />
-            <TerminalPanel
-              workflowRun={workflowRun}
-              workflowError={workflowError}
-              workflowRuns={workflowRuns}
-              selectedRunId={selectedRunId}
-              onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
-              onRefresh={() => {
-                if (workflow?.id) void loadWorkflowRuns(workflow.id)
-              }}
-              onResolveWorkflowApproval={resolveApproval}
+        <WorkflowStudioShell
+          canvasToolbar={(
+            <CanvasToolbar
+              onSave={saveWorkflowState}
+              onPublish={publishWorkflowAsTool}
               workflowId={workflow?.id}
-              onWorkflowCheckpointRestored={handleWorkflowCheckpointRestored}
-              onJumpToApprovalNode={(nodeId) => {
-                selectNode(nodeId)
-                setRightTab('config')
-              }}
             />
-          </div>
-          {!isFullscreen && (
-            <>
-            <div aria-label="调整右侧面板宽度" className="rightPanelResizeHandle" onPointerDown={resizeRightPanel} role="separator" />
+          )}
+          isFullscreen={isFullscreen}
+          onResizeRightPanel={resizeRightPanel}
+          onResizeTerminal={resizeTerminal}
+          rightPanel={(
             <WorkflowRightPanel
               rightTab={rightTab}
               setRightTab={setRightTab}
@@ -1488,9 +1461,36 @@ export default function HomePage() {
               onResolveWorkflowApproval={resolveApproval}
               workflows={workflows}
             />
-            </>
           )}
-        </div>
+          rightPanelWidth={rightPanelWidth}
+          runProgressBar={isRunningWorkflow ? (
+            <RunProgressBar
+              steps={workflowRun?.steps ?? []}
+              totalNodes={workflow?.nodes.length ?? 0}
+            />
+          ) : null}
+          terminalHeight={terminalHeight}
+          terminalPanel={(
+            <TerminalPanel
+              workflowRun={workflowRun}
+              workflowError={workflowError}
+              workflowRuns={workflowRuns}
+              selectedRunId={selectedRunId}
+              onSelectRun={(runId) => void loadWorkflowRunDetail(runId)}
+              onRefresh={() => {
+                if (workflow?.id) void loadWorkflowRuns(workflow.id)
+              }}
+              onResolveWorkflowApproval={resolveApproval}
+              workflowId={workflow?.id}
+              onWorkflowCheckpointRestored={handleWorkflowCheckpointRestored}
+              onJumpToApprovalNode={(nodeId) => {
+                selectNode(nodeId)
+                setRightTab('config')
+              }}
+            />
+          )}
+          workflowCanvas={<WorkflowCanvas onNodeSelect={() => setRightTab('config')} />}
+        />
       )}
 
       <WorkflowRunDialog
