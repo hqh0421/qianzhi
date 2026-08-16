@@ -98,8 +98,8 @@
 | FR-060-06-03 | 已完成 | `f066957` | 本记录所在提交 | Codex | conversation context ID 只读 adapter、首页响应式读取 | TypeScript；定向/API `3 passed`；视觉/交互 `10 passed` | 执行 FR-060-05-02 |
 | FR-060-05-02 | 已完成 | `efd82b1` | 本记录所在提交 | Codex | workflow history availability adapter、首页读取 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-08 |
 | FR-060-08 | 已完成 | `18a407a` | 本记录所在提交 | Codex | Store 直连复扫、风险归类、依赖清单收口 | 文档审计；运行代码零改动 | 执行 FR-070-01 |
-| FR-070 | 进行中 | `db7e7de` | - | Codex | 其他大模块 | 按风险顺序执行 | FR-070-01 工作区设置 |
-| FR-070-01 | 进行中 | `db7e7de` | - | Codex | 工作区设置页 | 组件/model/controller 已分层且样式冻结 | 执行 FR-070-01-09 收口 |
+| FR-070 | 进行中 | `db7e7de` | - | Codex | 其他大模块 | 按风险顺序执行 | FR-070-02 文件页 |
+| FR-070-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 工作区设置页九步渐进拆分 | TypeScript、定向/API、视觉/交互与样式冻结持续通过 | 执行 FR-070-02-01 文件页审计 |
 | FR-070-01-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 页面职责、DOM/API 冻结、九步迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-01-02 |
 | FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
 | FR-070-01-03 | 已完成 | `5c7d4de` | 本记录所在提交 | Codex | WorkspaceConfirmationDialog、页面 props、弹窗交互门禁 | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-04 |
@@ -109,6 +109,8 @@
 | FR-070-01-07 | 已完成 | `7c9e602` | 本记录所在提交 | Codex | WorkspaceSettingsShell、页面 children/props | TypeScript；视觉/交互 `12 passed` | 审计 FR-070-01-08 controller |
 | FR-070-01-08-00 | 已完成 | `57cca7a` | 本记录所在提交 | Codex | controller 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-01-08-01 |
 | FR-070-01-08-01 | 已完成 | `e8fc837` | 本记录所在提交 | Codex | useWorkspaceSettingsController、页面组合、mock/API/视觉门禁 | TypeScript；model/API `8 passed`；视觉/交互 `12 passed` | 执行 FR-070-01-09 收口 |
+| FR-070-01-09 | 已完成 | `3fc0c84` | 本记录所在提交 | Codex | 工作区设置职责/依赖/行数/API/CSS/public/门禁复扫 | 文档审计；代码门禁复用 `3fc0c84` 的完整证据 | 执行 FR-070-02-01 文件页审计 |
+| FR-070-02 | 未开始 | - | - | - | 文件页 | 先审计 496 行页面与 758 行冻结 CSS | 执行 FR-070-02-01 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1031,6 +1033,22 @@
 - 已知风险：controller 仍按冻结基线保留 effect 的现有闭包依赖；本阶段不做依赖优化，避免改变请求次数/时序。
 - 回滚方式：`git revert <FR-070-01-08-01 结果提交>`。
 - 下一步唯一入口：FR-070-01-09 只做职责、行数、API 直连、CSS/public 和全量门禁复扫，以独立文档提交关闭工作区设置阶段。
+
+## 2026-08-16 FR-070-01-09 工作区设置阶段收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`3fc0c84`
+- 结果提交：本记录所在提交
+- 修改范围：仅专项清单、模块依赖清单和本台账；运行代码、测试、CSS 与 public 零改动。
+- 职责复扫：入口由初始约 415 行降至 122 行，只导入 feature components/controller，并保留 router、clipboard、window.open 与 props 组合；无 React state/effect、直接 API 或 model 业务调用。
+- feature 边界：5 个展示组件、1 个纯 model、1 个 API 门面和 1 个单一 controller 均位于 `features/workspaces`；controller 独占连续的数据/副作用闭包，页面不再编排 load/confirmation。
+- 门禁证据：代码基线 `3fc0c84` 已通过 TypeScript、model/API `8 passed`、完整视觉/交互 `12 passed`；三张冻结截图一致，mock DELETE/reload 与 audit filters 通过。
+- 样式冻结：`git diff --name-only e8fc837 -- 'apps/web/**/*.css' 'apps/web/public/**'` 无输出；FR-070-01 全阶段未修改 `workspace.css`、`actions.css`、`workspace-ratio.css` 或 workspace UI 资源。
+- 请求与副作用：页面无直接数据请求；API 路径/audit query 契约由定向测试覆盖，controller 保持 localStorage、token URL、Blob URL 与确认闭包时序。
+- 遗留风险：现有 effect dependencies 作为行为基线保留；若未来修正请求竞争或闭包依赖，必须作为功能改造另立步骤，不并入无样式重构。
+- 回滚方式：文档提交可单独 `git revert <FR-070-01-09 结果提交>`；代码回滚点为 `3fc0c84`。
+- 下一步唯一入口：FR-070-02-01 文件页审计；先冻结 496 行页面的上传、搜索、菜单、删除与预览行为，以及 758 行 `page.css` 依赖，再决定最小拆分顺序，禁止先改代码。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

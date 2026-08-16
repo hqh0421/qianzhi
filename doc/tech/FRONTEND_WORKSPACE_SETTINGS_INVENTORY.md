@@ -96,3 +96,15 @@ FR-070-01-02 只新增 `features/workspaces/model/workspace-settings.ts`，迁�
 hook 唯一外部输入是退出工作区成功后的路由 callback；返回值只供现有四个组件组装 props。clipboard.writeText、window.open 和返回工作台 router.push 仍留在页面，因为它们是组件事件边界，不与数据 controller 共享状态。
 
 冻结要求：原 state 声明顺序、load 内 Promise.all 和条件请求、effect dependencies、每个 async action 的 try/catch/finally、localStorage/Blob URL 以及 confirmation onConfirm 闭包必须整体等价。
+
+## 8. FR-070-01 完成结论
+
+FR-070-01 已完成。入口由初始约 415 行降至 122 行，并成为只负责路由/浏览器事件边界与 feature 组件组合的薄页面：
+
+- 页面不再持有 React state/effect，不再直接依赖 workspace API 或业务 model；
+- `features/workspaces` 形成 API、纯 model、单一 controller 与 5 个展示组件的明确边界；
+- controller 保留原 state、请求、effect、localStorage、token/URL、Blob 和 confirmation 闭包时序；
+- TypeScript、model/API `8 passed`、完整视觉/交互 `12 passed`；
+- 相对 controller 基线 `e8fc837`，CSS/public 冻结检查无输出；整个阶段未修改设置页样式与视觉资源。
+
+后续若修改 effect dependencies、请求竞争或错误策略，应视为行为改造另立项目；不得回填到本次无样式重构。FR-070 的下一入口为文件页专项审计。
