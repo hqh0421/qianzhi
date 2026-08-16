@@ -1,15 +1,10 @@
 'use client'
 
-import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownUp,
-  ArrowLeft,
-  ChevronRight,
   Download,
   File,
   FileCode,
-  FilePlus,
   FileText,
   Files,
   Folder,
@@ -17,7 +12,6 @@ import {
   Image,
   Loader2,
   Save,
-  Search,
   Trash2,
   Upload,
   X,
@@ -32,6 +26,8 @@ import {
   saveWorkspaceFileContent,
   uploadWorkspaceFile,
 } from '@/features/files/api/files'
+import { FilesOptions } from '@/features/files/components/files-options'
+import { FilesPageHeader } from '@/features/files/components/files-page-header'
 import {
   formatFileSize,
   getDisplayFileItems,
@@ -40,7 +36,6 @@ import {
   getTypeInfo,
   isEditable,
   isFolder,
-  typeFilters,
   type FileItem,
   type FileScopeFilter,
   type SortField,
@@ -224,80 +219,32 @@ export default function FilesPage() {
   return (
     <div className="filesPage">
       <div className="filesShell">
-        <div className="filesTopBreadcrumb">
-          <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
-          <span>/</span>
-          <span className="current">文件库</span>
-        </div>
-
-        <div className="filesHeader">
-          <div className="filesHeaderLeft">
-            <div className="filesHeaderIcon"><Files size={20} /></div>
-            <div>
-              <h1 className="filesHeaderTitle">文件库</h1>
-              <p className="filesHeaderDesc">统一管理工作区文件、文件夹和会话上传资产。</p>
-            </div>
-          </div>
-          <div className="filesHeaderActions">
-            <input ref={fileInputRef} type="file" hidden onChange={handleUpload} />
-            <button className="filesChip" onClick={handleNewFile} type="button"><FilePlus size={14} />新建文件</button>
-            <button className="filesChip" onClick={handleNewFolder} type="button"><FolderPlus size={14} />新建文件夹</button>
-            <button className="filesChip filesChipPrimary" onClick={() => fileInputRef.current?.click()} disabled={uploading} type="button">
-              {uploading ? <Loader2 size={14} className="spin" /> : <Upload size={14} />}
-              上传文件
-            </button>
-          </div>
-        </div>
-
-        <div className="filesStatsGrid">
-          <div><span>文件</span><strong>{stats.regularFiles}</strong></div>
-          <div><span>文件夹</span><strong>{stats.folders}</strong></div>
-          <div><span>总大小</span><strong>{formatFileSize(stats.totalSize)}</strong></div>
-        </div>
+        <FilesPageHeader
+          fileInputRef={fileInputRef}
+          onNewFile={() => void handleNewFile()}
+          onNewFolder={() => void handleNewFolder()}
+          onUpload={handleUpload}
+          stats={stats}
+          uploading={uploading}
+        />
 
         <div className="filesPanel">
-          <div className="filesOptions">
-            <div className="filesBreadcrumb">
-              <button className={!currentFolderId ? 'filesBreadcrumbCurrent' : 'filesBreadcrumbItem'} onClick={() => handleBreadcrumbClick(-1)} type="button">
-                <Files size={14} />
-                全部文件
-              </button>
-              {folderStack.filter((item) => item.id).map((item, index) => (
-                <span key={item.id} className="filesBreadcrumbSegment">
-                  <ChevronRight size={12} className="filesBreadcrumbSep" />
-                  <button className="filesBreadcrumbItem" onClick={() => handleBreadcrumbClick(index)} type="button">{item.name}</button>
-                </span>
-              ))}
-              {currentFolderId ? (
-                <span className="filesBreadcrumbSegment">
-                  <ChevronRight size={12} className="filesBreadcrumbSep" />
-                  <span className="filesBreadcrumbCurrent">{currentFolderName}</span>
-                </span>
-              ) : null}
-            </div>
-
-            <div className="filesControls">
-              <label className="filesSearch">
-                <Search className="filesSearchIcon" size={14} />
-                <input type="text" placeholder="搜索文件..." value={search} onChange={(event) => setSearch(event.target.value)} />
-              </label>
-              <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
-                {typeFilters.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-              </select>
-              <select value={scopeFilter} onChange={(event) => setScopeFilter(event.target.value as typeof scopeFilter)}><option value="all">全部归属</option><option value="team">团队共享</option><option value="personal">个人</option></select>
-              <select value={sortField} onChange={(event) => setSortField(event.target.value as SortField)}>
-                <option value="created_at">创建时间</option>
-                <option value="updated_at">更新时间</option>
-                <option value="name">名称</option>
-                <option value="size">大小</option>
-                <option value="type">类型</option>
-              </select>
-              <button className="filesSortButton" onClick={() => setSortOrder((value) => value === 'asc' ? 'desc' : 'asc')} title="切换排序方向" type="button">
-                <ArrowDownUp size={14} />
-                {sortOrder === 'asc' ? '升序' : '降序'}
-              </button>
-            </div>
-          </div>
+          <FilesOptions
+            currentFolderId={currentFolderId}
+            currentFolderName={currentFolderName}
+            folderStack={folderStack}
+            onBreadcrumbClick={handleBreadcrumbClick}
+            onScopeFilterChange={setScopeFilter}
+            onSearchChange={setSearch}
+            onSortFieldChange={setSortField}
+            onToggleSortOrder={() => setSortOrder((value) => value === 'asc' ? 'desc' : 'asc')}
+            onTypeFilterChange={setTypeFilter}
+            scopeFilter={scopeFilter}
+            search={search}
+            sortField={sortField}
+            sortOrder={sortOrder}
+            typeFilter={typeFilter}
+          />
 
           {loading ? (
             <div className="filesLoader"><Loader2 size={24} className="spin" /></div>

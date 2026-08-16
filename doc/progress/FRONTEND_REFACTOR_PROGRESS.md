@@ -115,6 +115,7 @@
 | FR-070-02-02 | 已完成 | `2405fcc` | 本记录所在提交 | Codex | 文件页 mock、桌面截图、查询/筛选/导航/CRUD 交互门禁 | TypeScript；文件页 `4 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-03 纯 model/types |
 | FR-070-02-03 | 已完成 | `c6136da` | 本记录所在提交 | Codex | files DTO/filters/size/kind/type/editable/filter-sort-stats 纯 model | TypeScript；model `6 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-04 API 门面 |
 | FR-070-02-04 | 已完成 | `685dd49` | 本记录所在提交 | Codex | files API path/request 门面与页面等价调用 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-05 Header/Stats/Controls |
+| FR-070-02-05 | 已完成 | `af7248a` | 本记录所在提交 | Codex | FilesPageHeader/FilesOptions 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-06 FileList |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1127,6 +1128,25 @@
 - 样式冻结：相对 `685dd49` 未修改 CSS/public；JSX、state/effect 和可见文案零改动。
 - 回滚方式：`git revert <FR-070-02-04 结果提交>`。
 - 下一步唯一入口：FR-070-02-05 抽 Header/Stats/Controls 展示边界；先逐段保持根 DOM/直接子级/className 与 file input ref，所有 state/actions 继续由页面 props/callbacks 注入。
+
+## 2026-08-16 FR-070-02-05 抽离 FilesPageHeader / FilesOptions
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`af7248a`
+- 结果提交：本记录所在提交
+- 目标：原样搬运顶部 breadcrumb/header/actions/stats 和 panel options/breadcrumb/controls，形成无状态展示组件。
+- 允许修改：文件页、两个 files components、专项清单和本台账。
+- 明确禁止：新增 DOM wrapper、改变直接子级/className/文案/图标/属性、file input ref、state/effect/actions/API、CSS/public、依赖。
+- 实际修改：新增 61 行 `FilesPageHeader` 与 86 行 `FilesOptions`；页面降至 347 行，所有 state/ref/actions 仍由页面持有并通过 props 注入。
+- DOM 等价：header 组件以 Fragment 返回，top breadcrumb/header/stats 仍是 `.filesShell` 直接子级；options 保留单一 `.filesOptions` 根并仍是 `.filesPanel` 直接子级，未新增浏览器节点。
+- 事件等价：file input/ref、new file/folder、upload、breadcrumb、search、type/scope/sort 与 toggle callbacks 保持原属性和调用顺序。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：files model/API `9 passed`。
+- E2E/视觉：完整视觉/交互 `16 passed`，文件页截图、upload/create、搜索筛选排序和键盘文件夹导航均通过。
+- 样式冻结：相对 `af7248a` 未修改 CSS/public；className、文案、图标尺寸和响应式 DOM 零变化。
+- 回滚方式：`git revert <FR-070-02-05 结果提交>`。
+- 下一步唯一入口：FR-070-02-06 抽离 FileList（loading/empty/header/items）；必须保持 `.filesCards.filesList > .filesListHeader/.filesCard`、display:contents 后代、footer span 顺序和 folder/actions 键盘/冒泡语义。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

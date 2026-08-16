@@ -95,3 +95,4 @@ features/files/components
 - FR-070-02-02：已在生产代码零改动前提下新增稳定文件/文件夹 mock、1440×900 `files-page.png` 和 4 项文件页交互/请求测试；文件页专项 `4 passed`，完整视觉/交互套件提升至 `16 passed`。覆盖下载 href、搜索 query、筛选排序、键盘导航、文件/文件夹创建、上传、编辑和删除；CSS/public 零改动。
 - FR-070-02-03：DTO、filters、size/extension/folder/kind/type/editable、filter-sort 与 stats 已迁入 116 行纯 model；页面仅改 import/useMemo 调用并降至 410 行，JSX/state/effect/API 不变。model `6 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-04：8 类直接 fetch/download 路径已迁入 68 行 files API 门面；页面降至 400 行并无直接 fetch/CSRF/硬编码 files path，action/state/error/reload 时序不变。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
+- FR-070-02-05：顶部 breadcrumb/header/actions/stats 以 Fragment 原样迁入 `FilesPageHeader`，panel options/controls 原样迁入 `FilesOptions`；页面降至 347 行，直接子级、file input ref 与所有 state/actions 不变。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
