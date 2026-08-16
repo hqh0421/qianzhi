@@ -39,6 +39,7 @@ import { useAgentChatStream } from '@/hooks/use-agent-chat-stream'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
+import { useWorkflowExecutionPageStoreAdapter } from '@/features/workflows/store/use-workflow-execution-page-store-adapter'
 import { useAutoSave, notifySaveStatus } from '@/components/workflow/auto-save'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
@@ -243,7 +244,7 @@ export default function HomePage() {
     lastRunPath,
     loadWorkflowRuns,
     loadWorkflowRunDetail,
-  } = useExecutionStore()
+  } = useWorkflowExecutionPageStoreAdapter()
 
   const {
     cancelRename: cancelWorkflowRename,

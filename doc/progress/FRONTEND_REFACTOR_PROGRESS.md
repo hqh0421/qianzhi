@@ -94,6 +94,7 @@
 | FR-060-06-01 | 已完成 | `e639010` | 本记录所在提交 | Codex | conversation view adapter、ChatView 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06-02 |
 | FR-060-06-02 | 已完成 | `6093f68` | 本记录所在提交 | Codex | conversation view adapter、CopilotPanel 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-07 |
 | FR-060-07-01 | 已完成 | `eb87c87` | 本记录所在提交 | Codex | execution active-workflow read adapter、workflow list controller | TypeScript；定向/API `4 passed`；视觉/交互 `10 passed` | 审计 FR-060-07 下一只读调用方 |
+| FR-060-07-02 | 已完成 | `31a9854` | 本记录所在提交 | Codex | execution page adapter、首页响应式 state/actions | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 审计 FR-060 收口 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -801,6 +802,23 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 controller 对 Execution Store 的四处直接读取。
 - 下一步唯一入口：审计 FR-060-07 是否还有不涉及 API/SSE 写入的 execution 只读调用方；若首页响应式运行视图可独立适配，则拆为 FR-060-07-02，否则进入 FR-060-08 阶段审计。
+
+## 2026-08-16 FR-060-07-02 Workflow execution page adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`31a9854`
+- 结果提交：本记录所在提交
+- 目标：新增 workflows feature page adapter，隔离首页对 Execution Store 响应式 state/actions 的整组直接解构，同时保持旧 whole-store 订阅范围。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/store/use-workflow-execution-page-store-adapter.ts`、`apps/web/e2e/workflow-execution-page-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：改为细粒度 selector、修改 Store/state/action、首页 approval imperative `getState`、Store API/SSE、effect 依赖与调用时序、DOM/CSS/资源/文案。
+- 完成结果：新增 `useWorkflowExecutionPageStoreAdapter`，首页原有 19 个 Execution state/action 字段改经 workflows feature adapter 映射。
+- 订阅/引用契约：adapter 内仍无 selector 调用 `useExecutionStore()`，保留旧 whole-store 订阅；返回字段和 action 均为原引用，没有包装或缓存。
+- 边界核对：首页 approval 的 imperative getState/setWorkflowRun/loadWorkflowRuns、Execution Store 内 API、`use-workflow-stream`、所有 effect 依赖与调用时序未修改。
+- 契约门禁：TypeScript 通过；代表性 state/action 引用映射定向测试 `1 passed`；视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复首页直接 `useExecutionStore()` 解构。
+- 下一步唯一入口：FR-060-08 阶段审计，核对剩余直接 Store 调用均属于明确冻结的 workflow 写操作、conversation context/stream、execution approval/SSE/API 或既有跨 Store 协作；仅文档收口后进入 FR-070。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
