@@ -75,6 +75,7 @@
 | FR-040-02 | 已完成 | `d47b4e0` | 本记录所在提交 | Codex | useSidebarCollapseState、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `6 passed` | 执行 FR-040-03 |
 | FR-040-03 | 已完成 | `93d06fd` | 本记录所在提交 | Codex | useWorkspaceModuleController、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `8 passed` | 执行 FR-040-04 |
 | FR-040-04 | 已完成 | `d88d27c` | 本记录所在提交 | Codex | useConversationListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `9 passed` | 明日执行 FR-040-05 |
+| FR-040-05-01 | 已完成 | `1da4473` | 本记录所在提交 | Codex | createBlankWorkflow、纯函数测试、首页 import、台账 | TypeScript；定向 `18 passed`；视觉/交互 `9 passed` | 执行 FR-040-05-02 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -478,6 +479,21 @@
 - 门禁结果：TypeScript 通过；首次全量运行期间宿主长时间暂停导致折叠测试超时，随后该用例单独 `1 passed`，立即完整重跑为 3 张视觉基线与 6 项交互共 `9 passed`；CSS 与 `public` 资源零改动。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联会话列表 controller。
 - 明日唯一入口：FR-040-05 抽离 `useWorkflowListController`；先为列表 GET、重命名 PATCH、置顶 PATCH、删除 DELETE 和当前工作流回退建立契约门禁，不触碰生成、运行、发布和画布 replay。
+
+## 2026-08-16 FR-040-05-01 迁移 createBlankWorkflow
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`1da4473`
+- 结果提交：本记录所在提交
+- 目标：先解除工作流列表 controller 对首页内联空白工作流工厂的反向依赖，为 FR-040-05-02 提供纯模型入口。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 明确禁止：改变 ID/时间生成、默认文案、节点/边配置、调用时机、DOM、CSS、资源、API、Store。
+- 完成结果：空白工作流工厂已迁入 workspace 纯模型；首页所有原调用点改为 import，工厂输出结构与调用时机不变。
+- 契约证据：新增测试覆盖默认/自定义名称、`wf_${Date.now()}` ID 时间窗、同值 createdAt/updatedAt、开始/结束节点完整配置和固定边。
+- 门禁结果：TypeScript 通过；纯模型定向 `18 passed`；首次合并运行时因本地 3000 服务未启动导致视觉组统一 `ERR_CONNECTION_REFUSED`，随后显式启动本地 Next 服务并重跑视觉/交互 `9 passed`；CSS 与 `public` 资源零改动。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联工厂。
+- 下一步唯一入口：FR-040-05-02 抽离 `useWorkflowListController`，复用该纯工厂；不触碰生成、运行、发布和画布 replay。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

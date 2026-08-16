@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import {
   defaultPublishSurfaceValues,
+  createBlankWorkflow,
   displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
@@ -23,6 +24,47 @@ import {
 import type { ConversationMessageRecord, WorkflowDefinition } from '@/lib/workflows'
 
 test.describe('workspace page pure model', () => {
+  test('creates the existing blank workflow topology and metadata', () => {
+    const before = Date.now()
+    const workflow = createBlankWorkflow('测试空白工作流')
+    const after = Date.now()
+    const generatedId = Number(workflow.id.slice(3))
+
+    expect(generatedId).toBeGreaterThanOrEqual(before)
+    expect(generatedId).toBeLessThanOrEqual(after)
+    expect(workflow).toMatchObject({
+      name: '测试空白工作流',
+      description: '手动创建的空白画布。',
+      prompt: '',
+      nodes: [
+        {
+          id: 'start',
+          type: 'start',
+          title: '开始',
+          config: { variables: [] },
+          position: { x: 60, y: 160 },
+          enabled: true,
+          outputs: {},
+          data: { category: 'trigger' },
+        },
+        {
+          id: 'end',
+          type: 'end',
+          title: '结束',
+          config: { outputs: [{ variable: 'result', value: '{{start.output}}' }] },
+          position: { x: 540, y: 160 },
+          enabled: true,
+          outputs: {},
+          data: { category: 'output' },
+        },
+      ],
+      edges: [{ id: 'e_start_end', source: 'start', target: 'end' }],
+    })
+    expect(workflow.createdAt).toBe(workflow.updatedAt)
+    expect(Number.isNaN(Date.parse(workflow.createdAt))).toBe(false)
+    expect(createBlankWorkflow().name).toBe('空白工作流')
+  })
+
   test('normalizes generated conversation titles without changing fallback text', () => {
     expect(displayConversationTitle('  ## **实施方案**  ')).toBe('实施方案')
     expect(displayConversationTitle('1.  第一项')).toBe('第一项')
