@@ -93,6 +93,7 @@
 | FR-060-05 | 已完成 | `a5b24f3` | 本记录所在提交 | Codex | workflow editor selectedNodeId adapter、3 个叶子消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06 |
 | FR-060-06-01 | 已完成 | `e639010` | 本记录所在提交 | Codex | conversation view adapter、ChatView 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06-02 |
 | FR-060-06-02 | 已完成 | `6093f68` | 本记录所在提交 | Codex | conversation view adapter、CopilotPanel 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-07 |
+| FR-060-07-01 | 已完成 | `eb87c87` | 本记录所在提交 | Codex | execution active-workflow read adapter、workflow list controller | TypeScript；定向/API `4 passed`；视觉/交互 `10 passed` | 审计 FR-060-07 下一只读调用方 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -783,6 +784,23 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 CopilotPanel 的四个直接 selector。
 - 下一步唯一入口：FR-060-07 审计 execution list/read adapter 的最小调用方，优先 workflow list controller；不得迁移 `use-workflow-stream` 的 getState/setState 或 Store 内 API。
+
+## 2026-08-16 FR-060-07-01 Workflow list execution read adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`eb87c87`
+- 结果提交：本记录所在提交
+- 目标：新增 workflows feature execution 只读 adapter，隔离 `useWorkflowListController` 对当前 execution workflow ID 的四处 imperative 读取。
+- 允许修改的文件：`apps/web/features/workflows/hooks/use-workflow-list-controller.ts`、`apps/web/features/workflows/store/workflow-execution-store-adapter.ts`、`apps/web/e2e/workflow-execution-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改 Execution Store、Store 内 API、`use-workflow-stream`、setWorkflow 注入、重命名/置顶/删除请求与乐观回滚时序、CSS/资源/DOM/文案。
+- 完成结果：新增 `selectExecutionWorkflowId` 与 `getActiveExecutionWorkflowId`，workflow list controller 的四处当前 workflow ID 读取改经 workflows feature adapter。
+- 时序契约：重命名成功、重命名回滚、置顶成功与删除成功仍分别在异步结果到达时读取最新 Store state；null 与 ID 语义不变。
+- 边界核对：Execution Store、Store 内 API、`use-workflow-stream`、setWorkflow 注入、HTTP 请求、乐观更新/回滚、Toast、DOM/CSS/文案均未修改。
+- 契约门禁：TypeScript 通过；adapter null/id 与 workflows API 定向测试 `4 passed`；视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复 controller 对 Execution Store 的四处直接读取。
+- 下一步唯一入口：审计 FR-060-07 是否还有不涉及 API/SSE 写入的 execution 只读调用方；若首页响应式运行视图可独立适配，则拆为 FR-060-07-02，否则进入 FR-060-08 阶段审计。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

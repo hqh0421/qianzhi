@@ -12,7 +12,7 @@ import {
   type WorkspaceModule,
 } from '@/features/workspace/model/workspace-page'
 import type { WorkflowDefinition } from '@/lib/workflows'
-import { useExecutionStore } from '@/stores/execution'
+import { getActiveExecutionWorkflowId } from '@/features/workflows/store/workflow-execution-store-adapter'
 import { useToastStore } from '@/stores/toast'
 
 type SetWorkflows = (
@@ -120,13 +120,13 @@ export function useWorkflowListController({
       const data = await patchWorkflow(item.id, { name })
       const savedWorkflow = data.workflow || next
       setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
-      if (useExecutionStore.getState().workflow?.id === item.id) {
+      if (getActiveExecutionWorkflowId() === item.id) {
         setWorkflow(savedWorkflow)
         setWorkflowName(savedWorkflow.name)
       }
     } catch (renameError) {
       setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? item : candidate))
-      if (useExecutionStore.getState().workflow?.id === item.id) {
+      if (getActiveExecutionWorkflowId() === item.id) {
         setWorkflow(item)
         setWorkflowName(item.name)
       }
@@ -151,7 +151,7 @@ export function useWorkflowListController({
       setWorkflows((current) => sortPinnedItems(
         current.map((candidate) => candidate.id === item.id ? data.workflow : candidate),
       ))
-      if (useExecutionStore.getState().workflow?.id === item.id) setWorkflow(data.workflow)
+      if (getActiveExecutionWorkflowId() === item.id) setWorkflow(data.workflow)
     } catch (pinError) {
       useToastStore.getState().addToast('error', getErrorMessage(pinError, '更新工作流失败'))
     }
@@ -163,7 +163,7 @@ export function useWorkflowListController({
       const next = workflows.filter((item) => item.id !== id)
       const fallback = next[0] ?? createBlankWorkflow()
       setWorkflows(next.length ? next : [fallback])
-      if (useExecutionStore.getState().workflow?.id === id) setWorkflow(fallback)
+      if (getActiveExecutionWorkflowId() === id) setWorkflow(fallback)
       return true
     } catch (deleteError) {
       useToastStore.getState().addToast('error', getErrorMessage(deleteError, '删除工作流失败'))

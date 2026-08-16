@@ -90,3 +90,4 @@ const isFullscreen = useCanvasStore((state) => state.isFullscreen)
 - FR-060-05：已新增 workflow editor selected-node 只读 adapter，VariablesEditor、EndOutputsEditor、ConditionBuilderEditor 三个叶子消费者已迁移；本地 draft 与 effect 依赖不变。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
 - FR-060-06-01：已新增 conversation view adapter 并迁移 ChatView 的消息、生成态、步骤、活动与编辑动作读取；引用、排序和滚动行为保持，CopilotPanel/context/stream 未迁移。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
 - FR-060-06-02：CopilotPanel 已通过专用组合 hook 复用 conversation view selectors，仅保留原四个订阅，不新增 isGenerating；workflow 生成 props 与 context/stream 不变。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
+- FR-060-07-01：已新增 execution active-workflow 只读 adapter，workflow list controller 的重命名成功/回滚、置顶与删除判断均在原时点读取最新 workflow ID；Execution Store API/SSE 未迁移。TypeScript、定向/API `4 passed`、视觉/交互 `10 passed`。
