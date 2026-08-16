@@ -117,6 +117,7 @@
 | FR-070-02-04 | 已完成 | `685dd49` | 本记录所在提交 | Codex | files API path/request 门面与页面等价调用 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-05 Header/Stats/Controls |
 | FR-070-02-05 | 已完成 | `af7248a` | 本记录所在提交 | Codex | FilesPageHeader/FilesOptions 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-06 FileList |
 | FR-070-02-06 | 已完成 | `4ff0a50` | 本记录所在提交 | Codex | FilesList loading/empty/grid rows 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-07 Dialogs |
+| FR-070-02-07 | 已完成 | `4560dac` | 本记录所在提交 | Codex | FilesEditor/Create/DeleteDialog 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-08-00 controller 审计 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1167,6 +1168,25 @@
 - 样式冻结：相对 `4ff0a50` 未修改 CSS/public；无新增浏览器 wrapper 或可见变化。
 - 回滚方式：`git revert <FR-070-02-06 结果提交>`。
 - 下一步唯一入口：FR-070-02-07 抽离 editor/create/delete 三个 Dialog；只接收 state/value/callback props，必须保持 overlay mouse/click 事件、stopPropagation、disabled、role 和所有 DOM/className。
+
+## 2026-08-16 FR-070-02-07 抽离文件页 Dialogs
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`4560dac`
+- 结果提交：本记录所在提交
+- 目标：分别原样搬运 editor/create/delete overlay/modal DOM 为无状态组件，页面继续持有 state/actions。
+- 允许修改：文件页、三个 files dialog components、专项清单和本台账。
+- 明确禁止：新增 wrapper、改变 overlay 作为 filesPage 直接子级、click/mousedown/stopPropagation、disabled、role/aria、字段/文案/图标、state/actions/API、CSS/public。
+- 实际修改：新增 41 行 editor、43 行 create、22 行 delete 三个无状态 dialog；页面保留全部 editor/create/delete state 与 submit/delete/save actions，页面仍为 262 行。
+- DOM 等价：三个组件按原条件返回 null 或原 overlay 根，overlay 仍是 `.filesPage` 直接子级；modal 内 header/fields/scope/actions 顺序、className、role/aria 和图标不变。
+- 事件等价：editor click close/modal stopPropagation，create/delete mousedown close/modal stopPropagation，creating 禁止背景/按钮关闭、save/create disabled 与回调时序保持。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：files model/API `9 passed`。
+- E2E/视觉：完整视觉/交互 `16 passed`，create 两种请求、editor GET/PUT、delete overlay cancel/DELETE/reload 和文件页截图均通过。
+- 样式冻结：相对 `4560dac` 未修改 CSS/public；无新增 DOM wrapper、文案或可见变化。
+- 回滚方式：`git revert <FR-070-02-07 结果提交>`。
+- 下一步唯一入口：FR-070-02-08-00 只审计剩余 22 组 state、load/search effect、folder/editor/create/delete/upload 闭包与 ref 边界，决定单一 files controller 输入输出；不得先移动代码。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

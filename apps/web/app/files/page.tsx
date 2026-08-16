@@ -2,13 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  FileText,
-  Loader2,
-  Save,
-  Trash2,
-  X,
-} from 'lucide-react'
-import {
   createWorkspaceFile,
   deleteWorkspaceFile,
   listWorkspaceFiles,
@@ -16,13 +9,15 @@ import {
   saveWorkspaceFileContent,
   uploadWorkspaceFile,
 } from '@/features/files/api/files'
+import { FilesCreateDialog } from '@/features/files/components/files-create-dialog'
+import { FilesDeleteDialog } from '@/features/files/components/files-delete-dialog'
+import { FilesEditorDialog } from '@/features/files/components/files-editor-dialog'
 import { FilesList } from '@/features/files/components/files-list'
 import { FilesOptions } from '@/features/files/components/files-options'
 import { FilesPageHeader } from '@/features/files/components/files-page-header'
 import {
   getDisplayFileItems,
   getFileStats,
-  isFolder,
   type FileItem,
   type FileScopeFilter,
   type SortField,
@@ -238,25 +233,30 @@ export default function FilesPage() {
         </div>
       </div>
 
-      {editorOpen ? (
-        <div className="filesEditorOverlay" onClick={() => setEditorOpen(false)}>
-          <div className="filesEditorModal" onClick={(event) => event.stopPropagation()}>
-            <div className="filesEditorHeader">
-              <div className="filesEditorTitle"><FileText size={16} /><span>编辑：{editorFileName}</span></div>
-              <div className="filesEditorActions">
-                <button className="filesEditorSave" onClick={handleSaveEditor} disabled={editorSaving} type="button">
-                  {editorSaving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-                  保存
-                </button>
-                <button className="filesEditorClose" onClick={() => setEditorOpen(false)} type="button"><X size={16} /></button>
-              </div>
-            </div>
-            <textarea className="filesEditorContent" value={editorContent} onChange={(event) => setEditorContent(event.target.value)} spellCheck={false} />
-          </div>
-        </div>
-      ) : null}
-      {createKind ? <div className="filesCreateOverlay" onMouseDown={() => !creating && setCreateKind(null)}><section className="filesCreateModal" role="dialog" aria-modal="true" onMouseDown={event => event.stopPropagation()}><div className="filesCreateHeader"><div><h2>新建{createKind === 'folder' ? '文件夹' : '文件'}</h2><p>选择归属后，资源会按工作区权限规则管理。</p></div><button onClick={() => setCreateKind(null)} disabled={creating} type="button"><X size={17} /></button></div><label className="filesCreateField"><span>名称</span><input autoFocus placeholder={createKind === 'folder' ? '例如：项目资料' : '例如：notes.txt'} value={createName} onChange={event => setCreateName(event.target.value)} /></label><fieldset className="filesCreateScope"><legend>资源归属</legend><label className={createScope === 'team' ? 'active' : ''}><input checked={createScope === 'team'} name="file-scope" type="radio" onChange={() => setCreateScope('team')} /><span>工作区团队共享</span><small>管理员与所有者可删除</small></label><label className={createScope === 'personal' ? 'active' : ''}><input checked={createScope === 'personal'} name="file-scope" type="radio" onChange={() => setCreateScope('personal')} /><span>仅当前个人</span><small>仅在你的个人资源中使用</small></label></fieldset><div className="filesCreateActions"><button className="filesChip" disabled={creating} onClick={() => setCreateKind(null)} type="button">取消</button><button className="filesChip filesChipPrimary" disabled={creating || !createName.trim()} onClick={() => void submitCreate()} type="button">{creating ? '创建中...' : '创建'}</button></div></section></div> : null}
-      {deleteTarget ? <div className="filesCreateOverlay" onMouseDown={() => setDeleteTarget(null)}><section className="filesDeleteModal" role="alertdialog" aria-modal="true" onMouseDown={event => event.stopPropagation()}><div className="filesDeleteIcon"><Trash2 size={19} /></div><div><h2>删除{isFolder(deleteTarget) ? '文件夹' : '文件'}？</h2><p>“{deleteTarget.name}”将被永久删除，无法恢复。</p></div><div className="filesCreateActions"><button className="filesChip" onClick={() => setDeleteTarget(null)} type="button">取消</button><button className="filesDeleteButton" onClick={() => void handleDelete(deleteTarget)} type="button">删除</button></div></section></div> : null}
+      <FilesEditorDialog
+        content={editorContent}
+        fileName={editorFileName}
+        onClose={() => setEditorOpen(false)}
+        onContentChange={setEditorContent}
+        onSave={() => void handleSaveEditor()}
+        open={editorOpen}
+        saving={editorSaving}
+      />
+      <FilesCreateDialog
+        creating={creating}
+        kind={createKind}
+        name={createName}
+        onClose={() => setCreateKind(null)}
+        onNameChange={setCreateName}
+        onScopeChange={setCreateScope}
+        onSubmit={() => void submitCreate()}
+        scope={createScope}
+      />
+      <FilesDeleteDialog
+        onClose={() => setDeleteTarget(null)}
+        onDelete={(target) => void handleDelete(target)}
+        target={deleteTarget}
+      />
     </div>
   )
 }

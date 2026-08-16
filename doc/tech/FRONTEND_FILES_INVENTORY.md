@@ -97,3 +97,4 @@ features/files/components
 - FR-070-02-04：8 类直接 fetch/download 路径已迁入 68 行 files API 门面；页面降至 400 行并无直接 fetch/CSRF/硬编码 files path，action/state/error/reload 时序不变。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-05：顶部 breadcrumb/header/actions/stats 以 Fragment 原样迁入 `FilesPageHeader`，panel options/controls 原样迁入 `FilesOptions`；页面降至 347 行，直接子级、file input ref 与所有 state/actions 不变。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-06：loading/empty/list 三个互斥分支已原样迁入无 wrapper 的 `FilesList`；filesList 直接子级、display:contents 后代、footer span 顺序与 folder/actions 事件保持，页面降至 262 行。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
+- FR-070-02-07：editor/create/delete overlay/modal 已分别迁入三个无状态 Dialog；条件根仍为 filesPage 直接子级，页面保留全部 state/actions。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
