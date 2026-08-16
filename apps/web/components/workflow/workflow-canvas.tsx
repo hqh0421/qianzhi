@@ -16,7 +16,10 @@ import ReactFlow, {
 import 'reactflow/dist/style.css'
 
 import { useWorkflowStore } from '@/stores/workflow'
-import { useCanvasStore } from '@/stores/canvas'
+import {
+  getWorkflowCanvasInstance,
+  useWorkflowCanvasStoreAdapter,
+} from '@/features/workflows/store/use-workflow-canvas-store-adapter'
 import { WorkflowBlock } from './workflow-block'
 import { WorkflowEdge } from './workflow-edge'
 
@@ -24,11 +27,9 @@ const nodeTypes = { 'workflow-block': WorkflowBlock }
 const edgeTypes = { default: WorkflowEdge }
 
 function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void }) {
-  const setReactFlowInstance = useCanvasStore((s) => s.setReactFlowInstance)
+  const { mode, setMode, setReactFlowInstance } = useWorkflowCanvasStoreAdapter()
   const { nodes, edges, onNodesChange, onEdgesChange, addEdge: storeAddEdge, addBlock, selectNode } =
     useWorkflowStore()
-  const mode = useCanvasStore((s) => s.mode)
-  const setMode = useCanvasStore((s) => s.setMode)
 
   const onConnect = useCallback(
     (connection: Connection) => {
@@ -46,7 +47,7 @@ function CanvasInner({ onNodeSelect }: { onNodeSelect?: (nodeId: string) => void
     (event: React.DragEvent) => {
       event.preventDefault()
       const type = event.dataTransfer.getData('application/reactflow')
-      const instance = useCanvasStore.getState().reactFlowInstance
+      const instance = getWorkflowCanvasInstance()
       if (!type || !instance) return
 
       const position = instance.screenToFlowPosition({

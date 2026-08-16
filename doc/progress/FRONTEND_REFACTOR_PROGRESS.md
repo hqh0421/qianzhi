@@ -88,6 +88,7 @@
 | FR-060 | 进行中 | `36277a8` | - | Codex | Store 适配与职责拆分 | 审计先行 | 执行 FR-060-02 |
 | FR-060-01 | 已完成 | `36277a8` | 本记录所在提交 | Codex | Store 职责、消费者、冻结契约与迁移顺序 | 文档审计 | 执行 workspace shell adapter |
 | FR-060-02 | 已完成 | `e02aa54` | 本记录所在提交 | Codex | workspace shell fullscreen adapter、首页迁移、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-03 |
+| FR-060-03 | 已完成 | `16386df` | 本记录所在提交 | Codex | workflow canvas mode/instance adapter、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-04 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -693,6 +694,23 @@
 - 样式/资源冻结：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页直接 fullscreen selector，并移除 adapter 与定向测试。
 - 下一步唯一入口：FR-060-03 适配 `WorkflowCanvas` 的 mode 与 ReactFlow instance 读写；先补 selector/action 委托测试，不迁移 CanvasToolbar 或改变实例生命周期。
+
+## 2026-08-16 FR-060-03 Workflow canvas interaction adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`16386df`
+- 结果提交：本记录所在提交
+- 目标：新增 workflows feature 画布 adapter，隔离 `WorkflowCanvas` 对 Canvas Store 的 mode、setMode、ReactFlow instance 注册与 drop 时实例读取。
+- 允许修改的文件：`apps/web/components/workflow/workflow-canvas.tsx`、`apps/web/features/workflows/store/use-workflow-canvas-store-adapter.ts`、`apps/web/e2e/workflow-canvas-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改 `stores/canvas.ts`、CanvasToolbar、Workflow Store、ReactFlow props/DOM/style、键盘事件、drop 坐标换算、CSS/资源/文案。
+- 完成结果：新增 `useWorkflowCanvasStoreAdapter`，WorkflowCanvas 的 mode、setMode、ReactFlow instance 注册与 drop 时最新 instance 读取均改经 workflows feature adapter；adapter 继续委托旧 Canvas Store。
+- 行为契约：H/V 键盘切换、cursor/pan/selection ReactFlow props、onInit 注册、drop 发生时读取最新 instance 及 screenToFlowPosition 时序不变；action 引用未包装。
+- 边界核对：CanvasToolbar、Workflow Store、`stores/canvas.ts`、ReactFlow DOM/props/style 与 CSS 均未修改。
+- 契约门禁：TypeScript 通过；mode 和 action 引用透传定向测试 `1 passed`；从干净的 3000 端口执行视觉/交互 `10 passed`。
+- 资源/环境：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
+- 回滚方式：回滚本记录所在提交即可恢复 WorkflowCanvas 对 Canvas Store 的直接调用。
+- 下一步唯一入口：FR-060-04 为 CanvasToolbar 增加 canvas/undo 适配边界；先审计 toolbar 的响应式 selector 与 imperative getState，保持按钮、快捷键和自动布局完全不变。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
