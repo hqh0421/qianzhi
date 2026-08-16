@@ -94,3 +94,21 @@ const isFullscreen = useCanvasStore((state) => state.isFullscreen)
 - FR-060-07-02：已新增 execution page adapter，首页整组响应式 state/actions 改经 feature 边界；adapter 继续无 selector 订阅旧 Store，state/action 引用不变，approval imperative 与 SSE 未迁移。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
 - FR-060-06-03：首页 conversationId 响应式读取已迁入 context 只读 adapter；消息发送与侧栏继续获得原 null/ID，所有 imperative context/snapshot/stream 操作冻结。TypeScript、定向/API `3 passed`、视觉/交互 `10 passed`。
 - FR-060-05-02：首页 undo/redo 可用态已迁入 history 只读 adapter，仍严格按原栈长度派生；Workflow Store action、快捷键、snapshot 与 CanvasToolbar 不变。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
+
+## 7. FR-060 收口审计
+
+FR-060 已为架构方案指定的四个责任域建立兼容边界：
+
+- workspace shell：fullscreen、画布 mode/instance、toolbar canvas/history 读取均经 adapter；
+- workflow editor：selectedNodeId 叶子读取与首页 history availability 已经 adapter；
+- workflow run：workflow list active ID 与首页响应式 execution state/actions 已经 adapter；
+- conversation：ChatView、CopilotPanel 与首页 conversationId 已经 view/context adapter。
+
+剩余直接调用按风险归类如下：
+
+- `use-workflow-stream` 对 Execution Store 的事件级 `getState/setState`，以及首页 approval imperative 流程：SSE、审批、运行详情和 API 时序耦合，冻结到专项测试后处理；
+- `use-generate-stream`、`use-agent-chat-stream`、会话列表 controller 与首页对 Conversation Store 的 imperative 调用：涉及 contextKey、非活动快照、草稿提升和后台续写，冻结；
+- 首页、WorkflowCanvas、CanvasToolbar、节点组件与 `workflow-canvas-stream` 对 Workflow Store 的写操作：涉及 React Flow 引用、snapshot、快捷键、replay 和节点更新顺序，归入 FR-070 工作流节点面板/编辑器核心；
+- Workflow Store 到 UndoRedo Store、Execution Store 到 Toast Store 的既有依赖：未新增同类耦合，拆除前必须先建立 service/transaction 契约。
+
+因此 FR-060 完成的是“明确责任、建立 adapter、迁移低风险调用方”，不是伪装成低风险的一次性 Store 重写。旧 Store 入口仅在对应高风险消费者后续全部迁移并通过专项门禁后删除。

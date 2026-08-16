@@ -85,7 +85,7 @@
 | FR-050-03 | 已完成 | `de595dc` | 本记录所在提交 | Codex | WorkspaceContentShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-050 收口 |
 | FR-050-04 | 已完成 | `c93e05e` | 本记录所在提交 | Codex | ChatWorkspace、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-05 |
 | FR-050-05 | 已完成 | `e795a31` | 本记录所在提交 | Codex | WorkspaceShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-050 并进入 FR-060 |
-| FR-060 | 进行中 | `36277a8` | - | Codex | Store 适配与职责拆分 | 审计先行 | 执行 FR-060-02 |
+| FR-060 | 已完成 | `36277a8` | 本记录所在提交 | Codex | 四个 Store 责任域、10 个渐进 adapter/迁移步骤 | 类型/定向/视觉/样式冻结持续通过 | 执行 FR-070-01 |
 | FR-060-01 | 已完成 | `36277a8` | 本记录所在提交 | Codex | Store 职责、消费者、冻结契约与迁移顺序 | 文档审计 | 执行 workspace shell adapter |
 | FR-060-02 | 已完成 | `e02aa54` | 本记录所在提交 | Codex | workspace shell fullscreen adapter、首页迁移、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-03 |
 | FR-060-03 | 已完成 | `16386df` | 本记录所在提交 | Codex | workflow canvas mode/instance adapter、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-04 |
@@ -97,7 +97,8 @@
 | FR-060-07-02 | 已完成 | `31a9854` | 本记录所在提交 | Codex | execution page adapter、首页响应式 state/actions | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 审计 FR-060 收口 |
 | FR-060-06-03 | 已完成 | `f066957` | 本记录所在提交 | Codex | conversation context ID 只读 adapter、首页响应式读取 | TypeScript；定向/API `3 passed`；视觉/交互 `10 passed` | 执行 FR-060-05-02 |
 | FR-060-05-02 | 已完成 | `efd82b1` | 本记录所在提交 | Codex | workflow history availability adapter、首页读取 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-08 |
-| FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
+| FR-060-08 | 已完成 | `18a407a` | 本记录所在提交 | Codex | Store 直连复扫、风险归类、依赖清单收口 | 文档审计；运行代码零改动 | 执行 FR-070-01 |
+| FR-070 | 待启动 | - | - | Codex | 其他大模块 | - | FR-070-01 工作区设置 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -855,6 +856,20 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页对 undoStack/redoStack 的直接订阅。
 - 下一步唯一入口：FR-060-08 重新扫描 Store 直连并按风险分类，独立文档收口；不得在审计提交中夹带代码。
+
+## 2026-08-16 FR-060-08 Store adapter 阶段收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`18a407a`
+- 结果提交：本记录所在提交
+- 审计范围：重新全局扫描 Workflow、Execution、Conversation、Canvas、UndoRedo Store 的 hook/import/getState/setState；核对所有 adapter 文件、调用方和既有跨 Store 依赖。
+- 完成结果：架构指定的 workflow-editor、workflow-run、conversation、workspace-shell 四个责任域均已有 feature adapter；低风险视图/selector/action 引用已渐进迁移。
+- 剩余直连：仅保留 workflow/ReactFlow 写操作与 snapshot/replay、conversation context/后台快照/stream、execution approval/SSE/API，以及既有 workflow→undo-redo、execution→toast 协作；均已写入 Store 清单并分配到高风险专项。
+- 阶段门禁：所有代码步骤分别通过 TypeScript、定向测试和视觉/交互 `10 passed`；本收口提交只修改文档；FR-060 全阶段 CSS、`apps/web/public/`、DOM 与文案零改动。
+- 安全结论：禁止在 FR-070 的低风险页面拆分中顺带修改上述 Store/SSE/context 核心；工作流节点面板与编辑器核心到其风险顺序时单独建立门禁。
+- 回滚方式：本提交仅文档；各 adapter 可按进度表独立逆序回滚。
+- 下一步唯一入口：FR-070-01 工作区设置页；先审计 415 行页面的状态/API/DOM 边界，优先抽纯 model 或无状态展示块，保持现有设计稿样式完全不变。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

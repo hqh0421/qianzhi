@@ -67,11 +67,11 @@ FR-060 的字段级职责、消费者和最小迁移顺序见 `doc/tech/FRONTEND
 
 | Store | 当前所有权 | 迁移约束 |
 | :--- | :--- | :--- |
-| `stores/workflow.ts` | 画布节点、边、选择、编辑操作和部分撤销重做 | 先建 selector/adapter；不得改变节点更新顺序 |
-| `stores/execution.ts` | 当前工作流、运行列表、运行详情、审批和执行状态 | 网络加载与 UI 状态混合；FR-060 前不重写 |
-| `stores/conversation.ts` | 按上下文保存消息、生成步骤、活动和工作流上下文 | contextKey 与工作区隔离语义必须保持 |
-| `stores/canvas.ts` | 画布工具模式、缩放相关 UI、全屏 | 仅 UI 状态，可在页面壳稳定后适配 |
-| `stores/undo-redo.ts` | 独立撤销/重做快照 | 与 workflow store 存在职责重叠，暂不合并 |
+| `stores/workflow.ts` | 画布节点、边、选择、编辑操作和部分撤销重做 | FR-060 已建 editor/history adapter；核心写操作留至 FR-070 工作流编辑器专项，不得改变节点更新顺序 |
+| `stores/execution.ts` | 当前工作流、运行列表、运行详情、审批和执行状态 | FR-060 已建 list/page adapter；approval、Store API 与 SSE 保持冻结，后续需专项契约 |
+| `stores/conversation.ts` | 按上下文保存消息、生成步骤、活动和工作流上下文 | FR-060 已建 view/context read adapter；contextKey、后台快照与 stream 写入继续冻结 |
+| `stores/canvas.ts` | 画布工具模式、缩放相关 UI、全屏 | FR-060 已迁 workspace shell、WorkflowCanvas、CanvasToolbar；首页快捷键 imperative 路径随编辑器核心处理 |
+| `stores/undo-redo.ts` | 独立撤销/重做快照 | FR-060 已适配可用态读取；与 workflow Store 的既有跨调用暂不合并 |
 | `stores/toast.ts` | 全局提示队列和自动移除 | 作为 shared UI store，不迁入单一 feature |
 
 组件不得新增跨 store 的直接编排；新增跨域流程应进入 controller/service。旧调用只有在所有消费者迁移完成后才能删除。
