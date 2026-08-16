@@ -63,6 +63,8 @@ app route -> feature controller/component -> feature api/model -> shared api
 
 ## 4. 状态所有权
 
+FR-060 的字段级职责、消费者和最小迁移顺序见 `doc/tech/FRONTEND_STORE_RESPONSIBILITY_INVENTORY.md`。
+
 | Store | 当前所有权 | 迁移约束 |
 | :--- | :--- | :--- |
 | `stores/workflow.ts` | 画布节点、边、选择、编辑操作和部分撤销重做 | 先建 selector/adapter；不得改变节点更新顺序 |

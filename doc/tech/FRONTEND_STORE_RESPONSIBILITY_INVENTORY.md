@@ -1,0 +1,83 @@
+# 前端 Store 职责与迁移清单
+
+更新时间：2026-08-16  
+适用阶段：FR-060  
+基线提交：`36277a8`
+
+## 1. 目的与冻结原则
+
+本清单是 FR-060 的唯一 Store 迁移入口。目标不是立即改写 Zustand Store，而是先用 feature adapter/selector 隔离调用方，再逐个迁移消费者，最后才评估状态结构调整。
+
+冻结原则：
+
+- 不改变 state 字段、action 参数、默认值、更新顺序或 Zustand middleware。
+- 不改变 workflow 快照、undo/redo 入栈时机、React Flow 节点/边引用语义。
+- 不改变 conversation `contextKey`、工作区隔离、草稿提升和后台生成快照语义。
+- 不改变 execution 请求 URL/body、运行列表选择、节点着色、错误文案或 SSE 事件顺序。
+- adapter 第一轮只委托旧 Store；旧入口在全部消费者完成迁移前保留。
+- 禁止新增 Store 到 Store 的直接调用；既有 `workflow -> undo-redo`、`execution -> toast` 先记录为债务，不在低风险 adapter 步骤中顺带移除。
+
+## 2. 当前职责与消费者
+
+| 目标域 | 当前 Store | 字段/动作职责 | 直接消费者 | 已知耦合与首轮约束 |
+| :--- | :--- | :--- | :--- | :--- |
+| workspace shell UI | `stores/canvas.ts` | `mode`、fullscreen、ReactFlow instance 及 setters | `app/page.tsx`、`CanvasToolbar`、`WorkflowCanvas` | fullscreen 属于壳层，mode/instance 属于画布交互；第一步只适配首页 fullscreen 读取，不搬 mode/instance |
+| workflow editor | `stores/workflow.ts` | nodes/edges、选择、增删改、run path、name、snapshot load、undo/redo 门面 | 首页、12 个 workflow 组件/编辑器、`workflow-canvas-stream` | 直接调用 `undo-redo`；节点变更与快照入栈顺序为冻结契约，先迁移只读 selector，后迁移写动作 |
+| undo/redo stack | `stores/undo-redo.ts` | undo/redo 快照栈、深拷贝、最大 50 项 | 首页、`CanvasToolbar`、`workflow` Store | 暂不与 workflow Store 合并；adapter 必须继续由 workflow Store 执行恢复，UI 只能读取 canUndo/canRedo |
+| workflow run | `stores/execution.ts` | 当前 workflow/列表、run 列表与详情、运行态、输入、错误、run path、加载/执行 API | 首页、`use-workflow-stream`、`useWorkflowListController` | 状态、网络和 toast 混合；SSE 大量使用 `getState/setState`，先做只读/列表 adapter，不触碰 stream 写入 |
+| conversation | `stores/conversation.ts` | 多 context 消息快照、conversation/workflow context、生成步骤与活动、草稿提升 | 首页、ChatView、CopilotPanel、两个 stream hook、会话列表 controller；另有 2 个类型消费者 | 模块级 snapshot map 与 localStorage workspace key 是核心隔离契约；先适配只读视图，最后处理 stream 写入 |
+
+补充：`stores/toast.ts` 保持 shared UI Store，不迁入某个 feature；本阶段只记录 `execution -> toast` 依赖，不改变提示行为。
+
+## 3. 冻结契约
+
+### 3.1 Workspace shell / canvas
+
+- 初始 mode 仍为 `hand`，fullscreen 仍为 `false`，ReactFlow instance 仍为 `null`。
+- `toggleFullscreen` 必须基于最新 state 翻转；`setFullscreen` 和 instance setter 参数不变。
+- 页面只消费 fullscreen；工具栏与画布的 mode、缩放、fitView、instance 生命周期暂时保持原调用。
+
+### 3.2 Workflow editor 与 undo/redo
+
+- nodes/edges/selectedNodeId/name 的默认值不变。
+- 删除、拖拽、连线、增删块和节点数据更新的快照保存时机不得改变。
+- `loadFromSnapshot`、`reset`、undo、redo 对栈的清理/入栈顺序不得改变。
+- 第一轮 adapter 不包装 `getState/setState` 流式写入，不改变 React Flow change 应用函数。
+
+### 3.3 Workflow run
+
+- workflow、workflows、workflowRuns、selectedRunId、workflowRun 的选择/回填规则不变。
+- `lastRunPath/lastRunEdges` 继续使用 `Map`，运行详情与最新运行加载后的着色恢复不变。
+- `use-workflow-stream` 的事件顺序、取消、并发保护及直接 `setState` 更新本轮冻结。
+- API 与 toast 从 Store 移出必须作为后续独立高风险步骤，并先增加 service 契约测试。
+
+### 3.4 Conversation
+
+- contextKey 格式、workspace localStorage key、draft 序号、chat/workflow context 切换不变。
+- 非活动 context 的生成与消息更新继续写入对应 snapshot，不能覆盖当前视图。
+- `promoteChatContext`、`getContextSnapshot`、编辑消息截断、clear 的语义不变。
+- 两个 stream hook 的逐事件写入暂不迁移；先让 ChatView/CopilotPanel 通过只读 adapter 消费。
+
+## 4. 最小迁移顺序
+
+| 顺序 | 步骤 | 允许范围 | 必须门禁 |
+| :--- | :--- | :--- | :--- |
+| FR-060-02 | workspace shell fullscreen adapter | 新增 workspace feature adapter；仅迁移 `app/page.tsx` 的 fullscreen selector | TypeScript；adapter 定向测试；视觉/交互 10 项；CSS/public 零改动 |
+| FR-060-03 | canvas interaction adapter | 迁移 `WorkflowCanvas` 的 mode/instance 读写，不迁 toolbar | TypeScript；画布交互定向测试；视觉/交互 |
+| FR-060-04 | toolbar canvas/undo 只读 adapter | 迁移 toolbar 的 mode/fullscreen/canUndo/canRedo selector；动作仍委托旧 Store | TypeScript；撤销/重做与全屏交互；视觉 |
+| FR-060-05 | workflow editor 只读 selectors | 先迁移只读取 selectedNodeId/nodes/edges 的叶子编辑器，每个小批独立提交 | TypeScript；既有 model/视觉门禁；禁止节点写入迁移 |
+| FR-060-06 | conversation view adapter | 迁移 ChatView，再迁 CopilotPanel 的消息/生成态读取与 edit action | TypeScript；会话 context/选择/续写交互；视觉 |
+| FR-060-07 | execution list/read adapter | 迁移 workflow list controller 与只读运行视图；stream 仍直连旧 Store | TypeScript；API/运行列表契约；视觉/交互 |
+| FR-060-08 | 阶段审计 | 核对所有已迁消费者、剩余直连、高风险 service 前置条件 | 全量类型、定向、视觉/交互；文档独立提交 |
+
+FR-060 不承诺在本阶段重写 Store 内部结构。execution API/SSE、conversation stream 写入、workflow/undo 跨 Store 协作只有在新增专项契约测试后才能进入后续阶段。
+
+## 5. 首个代码步骤
+
+FR-060-02 只新增 workspace shell adapter，并把首页的：
+
+```ts
+const isFullscreen = useCanvasStore((state) => state.isFullscreen)
+```
+
+迁移为 feature adapter hook。adapter 内部继续调用原 `useCanvasStore`；`CanvasToolbar`、`WorkflowCanvas`、Store 文件和所有 CSS 均不修改。该步骤用于验证 adapter 路径和门禁流程，不承担 Store 拆分。

@@ -85,7 +85,8 @@
 | FR-050-03 | 已完成 | `de595dc` | 本记录所在提交 | Codex | WorkspaceContentShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-050 收口 |
 | FR-050-04 | 已完成 | `c93e05e` | 本记录所在提交 | Codex | ChatWorkspace、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-05 |
 | FR-050-05 | 已完成 | `e795a31` | 本记录所在提交 | Codex | WorkspaceShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-050 并进入 FR-060 |
-| FR-060 | 待启动 | - | - | Codex | Store 适配与职责拆分 | - | FR-060-01 先做职责/消费者审计 |
+| FR-060 | 进行中 | `36277a8` | - | Codex | Store 适配与职责拆分 | 审计先行 | 执行 FR-060-02 |
+| FR-060-01 | 已完成 | `36277a8` | 本记录所在提交 | Codex | Store 职责、消费者、冻结契约与迁移顺序 | 文档审计 | 执行 workspace shell adapter |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -659,6 +660,22 @@
 - FR-060 安全入口：先审计 `workflow`、`execution`、`conversation`、`canvas`、`undo-redo` 的状态字段和消费者；首个代码步骤只能新增兼容 adapter/selector 并迁移一个低风险调用方，禁止一次性重命名、拆分或互相调用 Store。
 - 回滚方式：本提交只有文档；代码回滚按 FR-050-01 至 FR-050-05 的独立提交逆序执行。
 - 下一步唯一入口：FR-060-01 形成 Store 职责/消费者审计与最小迁移顺序，确认首个 adapter 的冻结契约后再写代码。
+
+## 2026-08-16 FR-060-01 Store 职责与消费者审计
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`36277a8`
+- 结果提交：本记录所在提交
+- 目标：在修改 Store 或调用方之前，记录五个核心 Store 的字段职责、直接消费者、跨 Store 耦合、冻结契约和低风险迁移顺序。
+- 允许修改的文件：`doc/tech/FRONTEND_STORE_RESPONSIBILITY_INVENTORY.md`、`doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md`、本台账。
+- 明确禁止：修改任何 TS/TSX、Store、API、hook、组件、CSS、资源、依赖或运行行为。
+- 完成结果：新增 Store 职责清单，覆盖 canvas/workspace shell、workflow editor、undo/redo、execution 和 conversation 的字段/动作、直接消费者、既有跨 Store 耦合与冻结契约。
+- 审计证据：逐文件读取五个 Store 接口与实现；全局扫描 hook、组件、controller、stream 和 lib 对 Store hook、`getState`、`setState` 的直接调用；确认 `workflow -> undo-redo` 与 `execution -> toast` 两条既有 Store 依赖。
+- 安全结论：首个代码步骤选择首页 fullscreen 只读 selector，风险低于画布 mode/instance、workflow 写动作、execution SSE 和 conversation context 写入；adapter 内继续委托 `useCanvasStore`。
+- 样式/运行冻结：本步骤只修改 3 份文档，未修改 TS/TSX、CSS、公共资源、依赖或运行行为。
+- 回滚方式：回滚本记录所在提交仅移除 FR-060 审计文档，不影响应用代码。
+- 下一步唯一入口：FR-060-02 新增 workspace shell Store adapter，只迁移 `app/page.tsx` 的 fullscreen 读取并增加定向契约测试；不得修改 Store 文件、Toolbar 或 WorkflowCanvas。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
