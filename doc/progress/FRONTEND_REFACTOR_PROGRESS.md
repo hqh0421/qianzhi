@@ -91,6 +91,7 @@
 | FR-060-03 | 已完成 | `16386df` | 本记录所在提交 | Codex | workflow canvas mode/instance adapter、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-04 |
 | FR-060-04 | 已完成 | `a27d5cf` | 本记录所在提交 | Codex | toolbar canvas/undo adapter、定向测试 | TypeScript；定向 `2 passed`；视觉/交互 `10 passed` | 执行 FR-060-05 |
 | FR-060-05 | 已完成 | `a5b24f3` | 本记录所在提交 | Codex | workflow editor selectedNodeId adapter、3 个叶子消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06 |
+| FR-060-06-01 | 已完成 | `e639010` | 本记录所在提交 | Codex | conversation view adapter、ChatView 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06-02 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -747,6 +748,23 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复三个 editor 的直接 selector。
 - 下一步唯一入口：FR-060-06 建立 conversation view adapter，先迁移 ChatView 的消息/生成态读取与 edit action；CopilotPanel 必须作为后续独立小批，保持 contextKey 和 stream 写入冻结。
+
+## 2026-08-16 FR-060-06-01 ChatView conversation adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`e639010`
+- 结果提交：本记录所在提交
+- 目标：新增 conversations feature 只读/单动作 adapter，迁移 ChatView 的 messages、isGenerating、generationSteps、generationActivities 与 editUserMessage。
+- 允许修改的文件：`apps/web/components/workspace/chat-view.tsx`、`apps/web/features/conversations/store/use-conversation-view-store-adapter.ts`、`apps/web/e2e/conversation-view-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改 Conversation Store、contextKey/snapshot/localStorage、任何 stream hook、CopilotPanel、消息排序/滚动/编辑行为、DOM/CSS/资源/文案。
+- 完成结果：新增 `useConversationViewStoreAdapter`，ChatView 的 messages、isGenerating、generationSteps、generationActivities 与 editUserMessage 改经 conversations feature adapter。
+- 行为契约：四组数据与 edit action 引用原样透传；消息复制排序、生成态派生、滚动 effect、编辑/回退调用时机均不变。
+- 边界核对：Conversation Store、contextKey/snapshot/localStorage、两个 stream hook、CopilotPanel、DOM/CSS/文案均未修改。
+- 契约门禁：TypeScript 通过；集合/生成态/action 引用定向测试 `1 passed`；含会话选择与消息映射的视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复 ChatView 的五个直接 selector。
+- 下一步唯一入口：FR-060-06-02 复用 conversation view adapter 迁移 CopilotPanel；不得扩大到 stream 写入、context controller 或首页 imperative getState。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

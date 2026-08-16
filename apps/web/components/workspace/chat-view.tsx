@@ -7,7 +7,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Database, FileText, History, Loader2, Logs, Table2, Workflow, X } from 'lucide-react'
-import { useConversationStore } from '@/stores/conversation'
+import { useConversationViewStoreAdapter } from '@/features/conversations/store/use-conversation-view-store-adapter'
 import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
 import { ConversationInputHistory } from '@/components/workspace/conversation-input-history'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
@@ -80,15 +80,17 @@ export function ChatView({
   onApprove: (approvalId: string, keys: string[]) => void | Promise<void>
   onRewind?: (messageId: string) => Promise<string | null>
 }) {
-  const messages = useConversationStore((s) => s.messages)
+  const {
+    editUserMessage,
+    generationActivities,
+    generationSteps,
+    isGenerating: storeGenerating,
+    messages,
+  } = useConversationViewStoreAdapter()
   const orderedMessages = useMemo(
     () => [...messages].sort((a, b) => a.timestamp - b.timestamp),
     [messages],
   )
-  const storeGenerating = useConversationStore((s) => s.isGenerating)
-  const generationSteps = useConversationStore((s) => s.generationSteps)
-  const generationActivities = useConversationStore((s) => s.generationActivities)
-  const editUserMessage = useConversationStore((s) => s.editUserMessage)
   const messagesRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
