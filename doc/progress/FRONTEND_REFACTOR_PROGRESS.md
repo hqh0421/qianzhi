@@ -87,6 +87,7 @@
 | FR-050-05 | 已完成 | `e795a31` | 本记录所在提交 | Codex | WorkspaceShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-050 并进入 FR-060 |
 | FR-060 | 进行中 | `36277a8` | - | Codex | Store 适配与职责拆分 | 审计先行 | 执行 FR-060-02 |
 | FR-060-01 | 已完成 | `36277a8` | 本记录所在提交 | Codex | Store 职责、消费者、冻结契约与迁移顺序 | 文档审计 | 执行 workspace shell adapter |
+| FR-060-02 | 已完成 | `e02aa54` | 本记录所在提交 | Codex | workspace shell fullscreen adapter、首页迁移、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-03 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -676,6 +677,22 @@
 - 样式/运行冻结：本步骤只修改 3 份文档，未修改 TS/TSX、CSS、公共资源、依赖或运行行为。
 - 回滚方式：回滚本记录所在提交仅移除 FR-060 审计文档，不影响应用代码。
 - 下一步唯一入口：FR-060-02 新增 workspace shell Store adapter，只迁移 `app/page.tsx` 的 fullscreen 读取并增加定向契约测试；不得修改 Store 文件、Toolbar 或 WorkflowCanvas。
+
+## 2026-08-16 FR-060-02 Workspace shell fullscreen adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`e02aa54`
+- 结果提交：本记录所在提交
+- 目标：新增 workspace feature Store adapter，用命名 selector/hook 隔离首页对 `CanvasStore.isFullscreen` 的直接读取。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/store/use-workspace-shell-store-adapter.ts`、`apps/web/e2e/workspace-shell-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改 `stores/canvas.ts`、CanvasToolbar、WorkflowCanvas、fullscreen 默认值/更新动作、DOM、CSS、资源、文案、其他 Store/API/SSE。
+- 完成结果：新增 `selectWorkspaceShellFullscreen` 与 `useWorkspaceShellStoreAdapter`；首页 fullscreen 响应式读取改由 feature adapter 提供，adapter 仍委托原 `useCanvasStore`。
+- 边界核对：首页键盘流程中的 `useCanvasStore.getState()` 未迁移；CanvasToolbar、WorkflowCanvas、`stores/canvas.ts` 与其他 Store 均未修改。
+- 契约门禁：TypeScript 通过；纯 selector 对 false/true 的透传定向测试 `1 passed`；从干净的 3000 端口执行 3 张视觉基线与 7 项交互共 `10 passed`。
+- 样式/资源冻结：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
+- 回滚方式：回滚本记录所在提交即可恢复首页直接 fullscreen selector，并移除 adapter 与定向测试。
+- 下一步唯一入口：FR-060-03 适配 `WorkflowCanvas` 的 mode 与 ReactFlow instance 读写；先补 selector/action 委托测试，不迁移 CanvasToolbar 或改变实例生命周期。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

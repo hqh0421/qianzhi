@@ -1,7 +1,7 @@
 # 前端 Store 职责与迁移清单
 
-更新时间：2026-08-16  
-适用阶段：FR-060  
+更新时间：2026-08-16
+适用阶段：FR-060
 基线提交：`36277a8`
 
 ## 1. 目的与冻结原则
@@ -81,3 +81,7 @@ const isFullscreen = useCanvasStore((state) => state.isFullscreen)
 ```
 
 迁移为 feature adapter hook。adapter 内部继续调用原 `useCanvasStore`；`CanvasToolbar`、`WorkflowCanvas`、Store 文件和所有 CSS 均不修改。该步骤用于验证 adapter 路径和门禁流程，不承担 Store 拆分。
+
+## 6. 迁移记录
+
+- FR-060-02：已新增 `useWorkspaceShellStoreAdapter` 和纯 selector，首页的 fullscreen 响应式读取已迁移；首页键盘流程中的 `useCanvasStore.getState()`、CanvasToolbar 与 WorkflowCanvas 保持原样，留给后续画布交互 adapter。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。

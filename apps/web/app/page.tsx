@@ -25,13 +25,13 @@ import {
   Workflow as WorkflowIcon,
   Wrench,
 } from 'lucide-react'
-import { useCanvasStore } from '@/stores/canvas'
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
 import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, resolveWorkflowRunApproval } from '@/lib/workflows'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
 import { getBlock, hydrateBlockSchemas } from '@/blocks/registry'
+import { useCanvasStore } from '@/stores/canvas'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
 import { useGenerateStream } from '@/hooks/use-generate-stream'
 import { type AgentResourceRef, type AgentSurface } from '@/hooks/use-agent-chat'
@@ -91,6 +91,7 @@ import { WorkflowStudioShell } from '@/features/workflows/components/workflow-st
 import { WorkspaceContentShell } from '@/features/workspace/components/workspace-content-shell'
 import { ChatWorkspace } from '@/features/conversations/components/chat-workspace'
 import { WorkspaceShell } from '@/features/workspace/components/workspace-shell'
+import { useWorkspaceShellStoreAdapter } from '@/features/workspace/store/use-workspace-shell-store-adapter'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
@@ -178,7 +179,7 @@ export default function HomePage() {
     setRightTab,
     terminalHeight,
   } = useWorkspaceLayoutState()
-  const isFullscreen = useCanvasStore((s) => s.isFullscreen)
+  const { isFullscreen } = useWorkspaceShellStoreAdapter()
 
   const {
     isConversationHistoryCollapsed,
