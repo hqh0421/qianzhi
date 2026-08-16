@@ -110,7 +110,8 @@
 | FR-070-01-08-00 | 已完成 | `57cca7a` | 本记录所在提交 | Codex | controller 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-01-08-01 |
 | FR-070-01-08-01 | 已完成 | `e8fc837` | 本记录所在提交 | Codex | useWorkspaceSettingsController、页面组合、mock/API/视觉门禁 | TypeScript；model/API `8 passed`；视觉/交互 `12 passed` | 执行 FR-070-01-09 收口 |
 | FR-070-01-09 | 已完成 | `3fc0c84` | 本记录所在提交 | Codex | 工作区设置职责/依赖/行数/API/CSS/public/门禁复扫 | 文档审计；代码门禁复用 `3fc0c84` 的完整证据 | 执行 FR-070-02-01 文件页审计 |
-| FR-070-02 | 未开始 | - | - | - | 文件页 | 先审计 496 行页面与 758 行冻结 CSS | 执行 FR-070-02-01 |
+| FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 先冻结测试，再按 model/API/components/controller 顺序 | 执行 FR-070-02-02 文件页基线 |
+| FR-070-02-01 | 已完成 | `249c414` | 本记录所在提交 | Codex | 496 行页面职责、22 组 state、请求/DOM/CSS 与九步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-02-02 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1049,6 +1050,22 @@
 - 遗留风险：现有 effect dependencies 作为行为基线保留；若未来修正请求竞争或闭包依赖，必须作为功能改造另立步骤，不并入无样式重构。
 - 回滚方式：文档提交可单独 `git revert <FR-070-01-09 结果提交>`；代码回滚点为 `3fc0c84`。
 - 下一步唯一入口：FR-070-02-01 文件页审计；先冻结 496 行页面的上传、搜索、菜单、删除与预览行为，以及 758 行 `page.css` 依赖，再决定最小拆分顺序，禁止先改代码。
+
+## 2026-08-16 FR-070-02-01 文件页审计
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`249c414`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `doc/tech/FRONTEND_FILES_INVENTORY.md`，同步模块依赖清单与本台账；运行代码、测试、CSS/public 零改动。
+- 页面证据：`app/files/page.tsx` 496 行，包含 DTO/model helpers、22 组 state、1 个 file input ref、load/防抖/过滤排序统计、8 类请求/下载入口、文件夹导航和全部 JSX。
+- 样式证据：`page.css` 758 行；文件行通过七列 grid、`display: contents`、footer `nth-child` 和 hover/focus 后代选择器绑定 DOM，overlay z-index 与响应式 grid 也必须冻结。
+- 测试缺口：现有完整视觉/交互套件没有 `/files`；代码迁移前必须先新增文件页 mock、桌面截图和关键交互/请求门禁。
+- 请求冻结：完整记录 list/upload/create/folder/delete/content/download 的路径、method、query/body/header、reload 与错误时序。
+- 迁移结论：采用 baseline → pure model/types → API 门面 → Header/Stats/Controls → FileList → Dialogs → controller audit/code → close 九步顺序；禁止先整体搬页或改 CSS。
+- 运行门禁：本步骤只改文档，TS/TSX/CSS/public 零改动；`git diff --check` 必须通过。
+- 回滚方式：`git revert <FR-070-02-01 结果提交>`。
+- 下一步唯一入口：FR-070-02-02 文件页冻结基线；只允许新增/更新测试和截图，不改生产代码或样式。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

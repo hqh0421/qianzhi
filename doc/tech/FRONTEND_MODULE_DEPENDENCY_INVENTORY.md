@@ -35,7 +35,7 @@ app route -> feature controller/component -> feature api/model -> shared api
 | `/` | `app/page.tsx` | 工作台壳、会话、工作流、请求、弹窗和模式切换 | `workspace`、`conversations`、`workflows` |
 | `/settings/workspace` | `app/settings/workspace/page.tsx`（122 行） | FR-070-01 已收口：页面仅保留 router/浏览器事件与 feature props 组合；数据闭包、纯 model、API 和展示组件归入 feature | `workspaces` |
 | `/settings/models` | `app/settings/models/**` | 模型供应商、模型目录和默认模型 | `model-settings` |
-| `/files` | `app/files/page.tsx` | 文件列表、检索、上传与操作 | `files` |
+| `/files` | `app/files/page.tsx`（496 行） | FR-070-02 审计：22 组 state、列表/上传/创建/删除/编辑请求、文件夹导航和全部 JSX；按专项清单渐进拆分 | `files` |
 | `/agents` | `app/agents/page.tsx` | 工作区智能体管理 | `agents` |
 | `/integrations` | `app/integrations/page.tsx` 与 `integrations-hub.tsx` | 插件、技能、MCP、OAuth 和连接 | `integrations` |
 | `/knowledge/**` | `app/knowledge/**` | 知识库、文档、分段、检索与统计 | `knowledge` |
