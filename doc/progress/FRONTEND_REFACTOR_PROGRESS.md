@@ -103,6 +103,7 @@
 | FR-070-01-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 页面职责、DOM/API 冻结、九步迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-01-02 |
 | FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
 | FR-070-01-03 | 已完成 | `5c7d4de` | 本记录所在提交 | Codex | WorkspaceConfirmationDialog、页面 props、弹窗交互门禁 | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-04 |
+| FR-070-01-04 | 已完成 | `61a56d8` | 本记录所在提交 | Codex | WorkspaceInvitationsSection、页面 props/callbacks | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-05 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -922,6 +923,23 @@
 - 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动，icon 比例、下拉位置和关闭弹窗视觉不变；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复页面内联 modal，并移除新增交互用例。
 - 下一步唯一入口：FR-070-01-04 抽离 InvitationsSection；只接收 props/callbacks，必须原样保留邀请 icon 方框、两列 DOM、form/testid、token box 和 pending list 条件。
+
+## 2026-08-16 FR-070-01-04 抽离 WorkspaceInvitationsSection
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`61a56d8`
+- 结果提交：本记录所在提交
+- 目标：将邀请成员与待处理两张卡原样迁入 workspaces feature component，页面继续持有 API/state/confirmation/browser side effects。
+- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-invitations-section.tsx`、专项清单、本台账。
+- 明确禁止：改变 settingsGrid/两卡 DOM、cardIcon 方框与图片、form 字段/默认值/testid、token 条件、pending empty/row/actions、button 属性/文案、CSS/资源/API/state。
+- 完成结果：新增 `WorkspaceInvitationsSection`，原样持有 settingsGrid、邀请卡、待处理卡、form、token box、empty 和 invitation rows；页面按原条件渲染并注入数据/callbacks。
+- 设计稿契约：invite/inbox 小 icon 继续嵌入 `cardIcon` 方框，图片路径与 DOM 层级不变；两列布局、下拉位置和全页视觉无差异。
+- 行为契约：form/testid/defaultValue/required、token 来源工作区条件、复制/打开、重发/撤销按钮与 pending 判定不变；页面继续持有 invite/resend/revoke/load、confirmation、clipboard/window。
+- 门禁结果：TypeScript 通过；包含设置页两张截图与确认弹窗行为的完整视觉/交互 `11 passed`。
+- 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复页面内联两张邀请卡。
+- 下一步唯一入口：FR-070-01-05 抽离 MembersSection；页面继续持有 member query/state、角色变更、移交/移除 confirmation 与 API，严格保持成员 icon 方框、权限 disabled 和表格 DOM。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

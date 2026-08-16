@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ChevronDown, Copy, Download } from 'lucide-react'
+import { ChevronDown, Download } from 'lucide-react'
 import {
   createWorkspaceInvitation,
   exportWorkspaceAuditLogs,
@@ -39,6 +39,7 @@ import {
   WorkspaceConfirmationDialog,
   type WorkspaceConfirmation,
 } from '@/features/workspaces/components/workspace-confirmation-dialog'
+import { WorkspaceInvitationsSection } from '@/features/workspaces/components/workspace-invitations-section'
 import './workspace.css'
 
 export default function WorkspaceSettingsPage() {
@@ -244,40 +245,16 @@ export default function WorkspaceSettingsPage() {
           </div>
 
           {section === 'members' && canManageMembers && (
-            <div className="settingsGrid">
-              <section className="settingsCard">
-                <div className="cardHeading">
-                  <span className="cardIcon cardIconBlue"><img src="/workspace-ui/invite.png" alt="" /></span><div><h2>邀请成员</h2><p>邀请仅可使用一次，并在7天后消失</p></div>
-                </div>
-                <form onSubmit={invite} className="inviteForm">
-                  <label>成员账号：<input data-testid="invitation-email" name="email" type="email" required placeholder="name@company.com" /></label>
-                  <label>角色：<select data-testid="invitation-role" name="role" defaultValue="member">
-                    <option value="viewer">观察者</option>
-                    <option value="member">成员</option>
-                    <option value="editor">编辑者</option>
-                    <option value="admin">管理员</option>
-                  </select></label>
-                  <button data-testid="create-invitation"><img src="/workspace-ui/create-invite.png" alt="" />创建邀请</button>
-                </form>
-                {token && invitationWorkspaceId === workspaceId && <div data-testid="invitation-url" className="tokenBox inviteLinkBox"><code>{invitationUrl}</code><button type="button" title="复制接受链接" onClick={() => navigator.clipboard.writeText(invitationUrl)}><Copy size={16} /></button><button type="button" title="打开接受页" onClick={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}>打开</button></div>}
-              </section>
-
-              <section className="settingsCard">
-                <div className="cardHeading">
-                  <span className="cardIcon cardIconPurple"><img src="/workspace-ui/inbox.png" alt="" /></span><div><h2>待处理</h2><p>{pendingInvitations.length}个待处理</p></div>
-                </div>
-            <div className="inviteList pendingInviteList">
-                  {pendingInvitations.length === 0 && <div className="pendingEmpty"><span className="pendingSkeleton"><i /><b /></span><p>暂无处理请求</p></div>}
-                  {pendingInvitations.map(invitation => (
-                    <div data-testid="invitation-row" className="inviteRow" key={invitation.id}>
-                      <div className="emailAvatar">{invitation.email[0].toUpperCase()}</div>
-                      <div className="inviteIdentity"><b title={invitation.email}>{invitation.email}</b><span>{workspaceRoles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
-                      {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button data-testid="resend-invitation" className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button data-testid="revoke-invitation" className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await revokeWorkspaceInvitation(workspaceId, invitation.id); await load(workspaceId) } })}>撤销</button></div>}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
+            <WorkspaceInvitationsSection
+              invitationUrl={invitationUrl}
+              onCopyInvitationUrl={() => void navigator.clipboard.writeText(invitationUrl)}
+              onInvite={invite}
+              onOpenInvitationUrl={() => window.open(invitationUrl, '_blank', 'noopener,noreferrer')}
+              onResendInvitation={(invitation) => void resendInvitation(invitation)}
+              onRevokeInvitation={(invitation) => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await revokeWorkspaceInvitation(workspaceId, invitation.id); await load(workspaceId) } })}
+              pendingInvitations={pendingInvitations}
+              showInvitationUrl={Boolean(token && invitationWorkspaceId === workspaceId)}
+            />
           )}
 
           {section === 'members' && <section className="settingsCard membersCard">
