@@ -98,3 +98,21 @@ features/files/components
 - FR-070-02-05：顶部 breadcrumb/header/actions/stats 以 Fragment 原样迁入 `FilesPageHeader`，panel options/controls 原样迁入 `FilesOptions`；页面降至 347 行，直接子级、file input ref 与所有 state/actions 不变。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-06：loading/empty/list 三个互斥分支已原样迁入无 wrapper 的 `FilesList`；filesList 直接子级、display:contents 后代、footer span 顺序与 folder/actions 事件保持，页面降至 262 行。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-07：editor/create/delete overlay/modal 已分别迁入三个无状态 Dialog；条件根仍为 filesPage 直接子级，页面保留全部 state/actions。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
+
+## 7. Controller 审计结论
+
+展示边界稳定后，文件页为 262 行，剩余逻辑是一个连续闭包：22 组 state、1 个 file input ref、`loadFiles`、load/search 两个 effect、display/stats 两个 memo，以及上传、创建、删除、文件夹导航、编辑读写 actions。
+
+禁止拆成 upload/navigation/editor/dialog 等多个相互调用的 hook。它们共同依赖 `loadFiles`、`currentFolderId`、搜索复位和弹窗 state；upload 还依赖同一 file input ref 的 finally reset。FR-070-02-08-01 采用唯一且无外部输入的 `useFilesController()`，整体搬运：
+
+- 原顺序声明的 22 组 state 与 file input ref；
+- load callback、load effect、250ms debounce effect；
+- displayItems/stats memo；
+- upload/new file/new folder/create/delete；
+- folder push、breadcrumb slice 与 search/debouncedSearch 复位；
+- editor open/read/content/save/close；
+- 组件所需 setters/open/close/toggle callbacks。
+
+页面最终只组合 `FilesPageHeader`、`FilesOptions`、`FilesList` 和三个 Dialog，不直接依赖 files API/model 或 React state hooks。controller 迁移必须保持 load dependencies、setter 顺序、reload/close 顺序、finally/ref reset 和错误文案，禁止同时增加 AbortController、reducer 或请求竞争修复。
+
+代码步骤需在既有门禁上增强文件夹内 create/upload 的 `folder_id` 和 upload input reset 断言，以证明迁移后的 actions 捕获当前 folder/ref，而非旧闭包。

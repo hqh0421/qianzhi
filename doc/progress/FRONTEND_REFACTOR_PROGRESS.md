@@ -110,7 +110,7 @@
 | FR-070-01-08-00 | 已完成 | `57cca7a` | 本记录所在提交 | Codex | controller 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-01-08-01 |
 | FR-070-01-08-01 | 已完成 | `e8fc837` | 本记录所在提交 | Codex | useWorkspaceSettingsController、页面组合、mock/API/视觉门禁 | TypeScript；model/API `8 passed`；视觉/交互 `12 passed` | 执行 FR-070-01-09 收口 |
 | FR-070-01-09 | 已完成 | `3fc0c84` | 本记录所在提交 | Codex | 工作区设置职责/依赖/行数/API/CSS/public/门禁复扫 | 文档审计；代码门禁复用 `3fc0c84` 的完整证据 | 执行 FR-070-02-01 文件页审计 |
-| FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 前 7/10 步完成，生产样式持续冻结 | 明日执行 FR-070-02-08-00 controller 审计 |
+| FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 前 8/10 步完成，生产样式持续冻结 | 执行 FR-070-02-08-01 controller 迁移 |
 | FR-070-02-01 | 已完成 | `249c414` | 本记录所在提交 | Codex | 496 行页面职责、22 组 state、请求/DOM/CSS 与九步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-02-02 |
 | FR-070-02-02 | 已完成 | `2405fcc` | 本记录所在提交 | Codex | 文件页 mock、桌面截图、查询/筛选/导航/CRUD 交互门禁 | TypeScript；文件页 `4 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-03 纯 model/types |
 | FR-070-02-03 | 已完成 | `c6136da` | 本记录所在提交 | Codex | files DTO/filters/size/kind/type/editable/filter-sort-stats 纯 model | TypeScript；model `6 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-04 API 门面 |
@@ -118,6 +118,7 @@
 | FR-070-02-05 | 已完成 | `af7248a` | 本记录所在提交 | Codex | FilesPageHeader/FilesOptions 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-06 FileList |
 | FR-070-02-06 | 已完成 | `4ff0a50` | 本记录所在提交 | Codex | FilesList loading/empty/grid rows 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-07 Dialogs |
 | FR-070-02-07 | 已完成 | `4560dac` | 本记录所在提交 | Codex | FilesEditor/Create/DeleteDialog 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-08-00 controller 审计 |
+| FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -1196,6 +1197,23 @@
 - 样式冻结：相对 `4560dac` 未修改 CSS/public；无新增 DOM wrapper、文案或可见变化。
 - 回滚方式：`git revert <FR-070-02-07 结果提交>`。
 - 下一步唯一入口：FR-070-02-08-00 只审计剩余 22 组 state、load/search effect、folder/editor/create/delete/upload 闭包与 ref 边界，决定单一 files controller 输入输出；不得先移动代码。
+
+## 2026-08-16 FR-070-02-08-00 Files Controller 审计
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`af54f1e`
+- 结果提交：本记录所在提交
+- 修改范围：仅文件页专项清单与本台账；TS/TSX、测试、CSS/public 零改动。
+- 当前证据：页面 262 行，仍连续持有 22 组 state、1 个 file input ref、`loadFiles`、两个 effect、两个 memo 和上传/创建/删除/导航/编辑 actions。
+- 耦合结论：upload/create/delete/save 共用 `loadFiles`；load 依赖 folder/debounced search；folder/breadcrumb 同时更新 stack/id/name/search；upload 还需 ref reset。拆成多个 hook 会暴露 load/setters/ref 并产生跨 hook 编排。
+- 选择边界：采用唯一 `useFilesController()`，无外部输入；整体接管 22 组 state、ref、load/effects/memos/actions，返回现有六个组件所需 values/ref/callbacks。alert/timer/file input reset 属于该闭包，不留在页面。
+- 页面保留：仅 `FilesPageHeader`、`FilesOptions`、`FilesList`、三个 Dialog 的 props 组合和 `page.css` import；不直接依赖 API/model/React state/effect。
+- 冻结时序：state 声明顺序，load callback dependencies，load effect，250ms timer cleanup，upload finally/ref reset，create/delete/save 的 reload/close 顺序，folder/breadcrumb setter 顺序与所有 error/alert 文案逐项保持。
+- 明确不做：不引入 AbortController、不修 stale response、不合并 state/reducer、不优化 async/错误策略、不调整 dialog 可访问性；这些均可能改变行为，须另立功能项目。
+- 迁移门禁增强：在现有 auth `4 passed`、files model/API `9 passed`、完整视觉/交互 `17 passed` 基础上，controller 代码步骤补充文件夹内 create/upload 的 `folder_id` 与 input reset 断言，保护闭包来源。
+- 回滚方式：`git revert <FR-070-02-08-00 结果提交>`。
+- 下一步唯一入口：FR-070-02-08-01 新增单一 `useFilesController` 并整体搬运；页面只解构返回值和组合 props，禁止分批移动闭包、改 JSX/CSS 或顺带修行为。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
