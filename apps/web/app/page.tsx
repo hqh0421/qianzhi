@@ -171,13 +171,14 @@ export default function HomePage() {
       // AuthBoundary and the shared API client own session refresh and login redirects.
     })
   }, [])
-  const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const {
     isSidebarCollapsed,
     resizeRightPanel,
     resizeTerminal,
     rightPanelWidth,
+    rightTab,
     setIsSidebarCollapsed,
+    setRightTab,
     terminalHeight,
   } = useWorkspaceLayoutState()
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)

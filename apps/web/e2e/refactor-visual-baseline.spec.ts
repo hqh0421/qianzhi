@@ -299,6 +299,13 @@ test.describe('FR-000 visual baseline', () => {
     await page.goto('/?module=workflow')
     await expect(page.locator('.workflowStudio')).toBeVisible()
     await expect.poll(() => page.evaluate(() => localStorage.getItem('qianzhi_activeModule'))).toBe('workflow')
+    const assistantTab = page.getByRole('button', { name: '助手', exact: true })
+    const configTab = page.getByRole('button', { name: '配置', exact: true })
+    await expect(assistantTab).toHaveClass(/active/)
+    await configTab.click()
+    await expect(configTab).toHaveClass(/active/)
+    await assistantTab.click()
+    await expect(assistantTab).toHaveClass(/active/)
   })
 
   test('workspace module controller keeps legacy module fallback', async ({ page }) => {

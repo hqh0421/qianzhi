@@ -1,6 +1,7 @@
 import { useCallback, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 export function useWorkspaceLayoutState() {
+  const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
   const [rightPanelWidth, setRightPanelWidth] = useState(420)
   const [terminalHeight, setTerminalHeight] = useState(258)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
@@ -57,7 +58,9 @@ export function useWorkspaceLayoutState() {
     resizeRightPanel,
     resizeTerminal,
     rightPanelWidth,
+    rightTab,
     setIsSidebarCollapsed,
+    setRightTab,
     terminalHeight,
   }
 }
