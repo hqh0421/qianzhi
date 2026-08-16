@@ -33,7 +33,7 @@ app route -> feature controller/component -> feature api/model -> shared api
 | 路由/入口 | 当前实现 | 当前职责 | 目标 feature |
 | :--- | :--- | :--- | :--- |
 | `/` | `app/page.tsx` | 工作台壳、会话、工作流、请求、弹窗和模式切换 | `workspace`、`conversations`、`workflows` |
-| `/settings/workspace` | `app/settings/workspace/page.tsx` | 工作区切换、邀请、成员与权限 | `workspace` |
+| `/settings/workspace` | `app/settings/workspace/page.tsx` | 工作区切换、邀请、成员、权限与审计；FR-070-01 按专项清单渐进拆分 | `workspace` |
 | `/settings/models` | `app/settings/models/**` | 模型供应商、模型目录和默认模型 | `model-settings` |
 | `/files` | `app/files/page.tsx` | 文件列表、检索、上传与操作 | `files` |
 | `/agents` | `app/agents/page.tsx` | 工作区智能体管理 | `agents` |
