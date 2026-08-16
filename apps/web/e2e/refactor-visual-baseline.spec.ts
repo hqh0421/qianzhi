@@ -234,6 +234,7 @@ test.describe('FR-000 visual baseline', () => {
     const createRequests: Array<{ path: string; body: unknown }> = []
     let uploadRequests = 0
     let uploadBody = ''
+    let uploadUrl = ''
     await page.route('**/api/v1/files/workspace/**', (route) => {
       const request = route.request()
       const url = new URL(request.url())
@@ -243,6 +244,7 @@ test.describe('FR-000 visual baseline', () => {
       if (request.method() === 'POST' && url.pathname === '/api/v1/files/workspace/upload') {
         uploadRequests += 1
         uploadBody = request.postData() || ''
+        uploadUrl = request.url()
         return json(route, {})
       }
       if (request.method() === 'POST' && ['/api/v1/files/workspace/create', '/api/v1/files/workspace/folder'].includes(url.pathname)) {
@@ -283,6 +285,31 @@ test.describe('FR-000 visual baseline', () => {
     })
     await expect.poll(() => uploadRequests).toBe(1)
     expect(uploadBody).toContain('upload.txt')
+    await expect(page.locator('input[type="file"]')).toHaveValue('')
+
+    const folderRow = page.locator('.filesCard.folder').filter({ hasText: '项目资料' })
+    await folderRow.click()
+    await expect(page.locator('.filesBreadcrumbCurrent')).toContainText('项目资料')
+
+    await page.getByRole('button', { name: '新建文件', exact: true }).click()
+    dialog = page.locator('.filesCreateModal')
+    await dialog.getByLabel('名称').fill('folder-draft.txt')
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect.poll(() => createRequests.length).toBe(3)
+    expect(createRequests[2]).toEqual({
+      path: '/api/v1/files/workspace/create',
+      body: { name: 'folder-draft.txt', content: '', folder_id: 'visual-folder-1', resource_scope: 'team' },
+    })
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'folder-upload.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('folder upload baseline'),
+    })
+    await expect.poll(() => uploadRequests).toBe(2)
+    expect(uploadBody).toContain('folder-upload.txt')
+    expect(new URL(uploadUrl).searchParams.get('folder_id')).toBe('visual-folder-1')
+    await expect(page.locator('input[type="file"]')).toHaveValue('')
   })
 
   test('files page keeps editor and delete confirmation behavior', async ({ page }) => {
