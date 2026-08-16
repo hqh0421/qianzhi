@@ -114,6 +114,7 @@
 | FR-070-02-01 | 已完成 | `249c414` | 本记录所在提交 | Codex | 496 行页面职责、22 组 state、请求/DOM/CSS 与九步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-02-02 |
 | FR-070-02-02 | 已完成 | `2405fcc` | 本记录所在提交 | Codex | 文件页 mock、桌面截图、查询/筛选/导航/CRUD 交互门禁 | TypeScript；文件页 `4 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-03 纯 model/types |
 | FR-070-02-03 | 已完成 | `c6136da` | 本记录所在提交 | Codex | files DTO/filters/size/kind/type/editable/filter-sort-stats 纯 model | TypeScript；model `6 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-04 API 门面 |
+| FR-070-02-04 | 已完成 | `685dd49` | 本记录所在提交 | Codex | files API path/request 门面与页面等价调用 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-05 Header/Stats/Controls |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1107,6 +1108,25 @@
 - 浏览器检查：复用现有本地 Next 服务，页面编译/请求正常；仅清理本轮测试结果，不干预外部运行进程。
 - 回滚方式：`git revert <FR-070-02-03 结果提交>`。
 - 下一步唯一入口：FR-070-02-04 建立 files API 门面并迁移页面等价调用；先固定 path/query/body/header 响应契约，不移动 state/effect/actions/JSX 或修改样式。
+
+## 2026-08-16 FR-070-02-04 文件页 API 门面
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`685dd49`
+- 结果提交：本记录所在提交
+- 目标：把文件页直接 fetch 与路径构建迁入 `features/files/api/files.ts`，页面 action/error/reload 时序保持原样。
+- 允许修改：文件页、files API 门面、API 契约测试、专项清单和本台账。
+- 明确禁止：移动/合并 state/effect/actions、改变 URL/query 顺序、method/header/body/response parsing、错误文案、JSX/DOM/CSS/public、依赖。
+- 实际修改：新增 68 行 files API 门面和 3 项 path 契约测试；页面 8 类请求/下载入口改用门面，降至 400 行且无直接 `fetch`、CSRF 或硬编码 files API 路径。
+- 协议等价：list 固定 `limit=300` 后按 folder/search 顺序编码；upload 可选 folder query/FormData；create/folder JSON；delete/content/download path、method、cache、headers/body 与 Response 处理保持。
+- 页面时序：loading/uploading/creating/editorSaving、res.ok/json/detail、alert、reload、input reset、overlay 状态仍由原 action 原顺序持有，未进入 API 层。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：files model/API `9 passed`；API 覆盖 list/upload 可选 query 及 create/folder/item/content/download 路径。
+- E2E/视觉：完整视觉/交互 `16 passed`；mock 再次验证搜索 query、两种 create body、multipart upload、content GET/PUT、DELETE/reload 和 download href。
+- 样式冻结：相对 `685dd49` 未修改 CSS/public；JSX、state/effect 和可见文案零改动。
+- 回滚方式：`git revert <FR-070-02-04 结果提交>`。
+- 下一步唯一入口：FR-070-02-05 抽 Header/Stats/Controls 展示边界；先逐段保持根 DOM/直接子级/className 与 file input ref，所有 state/actions 继续由页面 props/callbacks 注入。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

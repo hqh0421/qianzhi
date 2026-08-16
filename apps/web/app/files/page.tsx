@@ -22,8 +22,16 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { csrfHeaders } from '@/lib/api'
 import { formatDate } from '@/lib/datetime'
+import {
+  createWorkspaceFile,
+  deleteWorkspaceFile,
+  filePaths,
+  listWorkspaceFiles,
+  readWorkspaceFileContent,
+  saveWorkspaceFileContent,
+  uploadWorkspaceFile,
+} from '@/features/files/api/files'
 import {
   formatFileSize,
   getDisplayFileItems,
@@ -34,7 +42,6 @@ import {
   isFolder,
   typeFilters,
   type FileItem,
-  type FileListResponse,
   type FileScopeFilter,
   type SortField,
   type SortOrder,
@@ -78,12 +85,7 @@ export default function FilesPage() {
   const loadFiles = useCallback(async () => {
     setLoading(true)
     try {
-      const params = new URLSearchParams()
-      params.set('limit', '300')
-      if (currentFolderId) params.set('folder_id', currentFolderId)
-      if (debouncedSearch) params.set('search', debouncedSearch)
-      const res = await fetch(`/api/v1/files/workspace/list?${params.toString()}`, { cache: 'no-store' })
-      const data: FileListResponse = await res.json()
+      const data = await listWorkspaceFiles(currentFolderId, debouncedSearch)
       setFiles(data.files || [])
     } catch {
       setFiles([])
@@ -110,15 +112,7 @@ export default function FilesPage() {
     if (!file) return
     setUploading(true)
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const params = new URLSearchParams()
-      if (currentFolderId) params.set('folder_id', currentFolderId)
-      const res = await fetch(`/api/v1/files/workspace/upload${params.toString() ? `?${params.toString()}` : ''}`, {
-        method: 'POST',
-        headers: csrfHeaders(),
-        body: formData,
-      })
+      const res = await uploadWorkspaceFile(file, currentFolderId)
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: '上传失败' }))
         alert(err.detail || '上传失败')
@@ -143,11 +137,11 @@ export default function FilesPage() {
     if (!createKind || !createName.trim()) return
     setCreating(true)
     try {
-      const isFolder = createKind === 'folder'
-      const res = await fetch(isFolder ? '/api/v1/files/workspace/folder' : '/api/v1/files/workspace/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
-        body: JSON.stringify({ name: createName.trim(), content: '', folder_id: currentFolderId, resource_scope: createScope }),
+      const res = await createWorkspaceFile(createKind, {
+        name: createName.trim(),
+        content: '',
+        folder_id: currentFolderId,
+        resource_scope: createScope,
       })
       if (!res.ok) throw new Error((await res.json().catch(() => ({ detail: '创建失败' }))).detail || '创建失败')
       await loadFiles()
@@ -167,7 +161,7 @@ export default function FilesPage() {
 
   async function handleDelete(item: FileItem) {
     try {
-      const res = await fetch(`/api/v1/files/workspace/${item.id}`, { method: 'DELETE', headers: csrfHeaders() })
+      const res = await deleteWorkspaceFile(item.id)
       if (!res.ok) throw new Error((await res.json().catch(() => ({ detail: '删除失败' }))).detail || '删除失败')
       await loadFiles()
       setDeleteTarget(null)
@@ -201,7 +195,7 @@ export default function FilesPage() {
 
   async function handleOpenEditor(file: FileItem) {
     try {
-      const res = await fetch(`/api/v1/files/workspace/${file.id}/content`, { cache: 'no-store' })
+      const res = await readWorkspaceFileContent(file.id)
       if (!res.ok) throw new Error('读取失败')
       const data = await res.json()
       setEditorFileId(file.id)
@@ -216,11 +210,7 @@ export default function FilesPage() {
   async function handleSaveEditor() {
     setEditorSaving(true)
     try {
-      const res = await fetch(`/api/v1/files/workspace/${editorFileId}/content`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
-        body: JSON.stringify({ content: editorContent }),
-      })
+      const res = await saveWorkspaceFileContent(editorFileId, editorContent)
       if (!res.ok) throw new Error('保存失败')
       setEditorOpen(false)
       await loadFiles()
@@ -354,7 +344,7 @@ export default function FilesPage() {
                       </div>
                       <div className="filesCardActions" onClick={(event) => event.stopPropagation()}>
                         {!folder && (
-                          <a className="filesActionBtn" href={`/api/v1/files/workspace/${item.id}/download`} title="下载">
+                          <a className="filesActionBtn" href={filePaths.download(item.id)} title="下载">
                             <Download size={14} />
                           </a>
                         )}
