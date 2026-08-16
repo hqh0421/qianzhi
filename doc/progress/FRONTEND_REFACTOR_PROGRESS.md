@@ -112,6 +112,7 @@
 | FR-070-01-09 | 已完成 | `3fc0c84` | 本记录所在提交 | Codex | 工作区设置职责/依赖/行数/API/CSS/public/门禁复扫 | 文档审计；代码门禁复用 `3fc0c84` 的完整证据 | 执行 FR-070-02-01 文件页审计 |
 | FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 先冻结测试，再按 model/API/components/controller 顺序 | 执行 FR-070-02-02 文件页基线 |
 | FR-070-02-01 | 已完成 | `249c414` | 本记录所在提交 | Codex | 496 行页面职责、22 组 state、请求/DOM/CSS 与九步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-02-02 |
+| FR-070-02-02 | 已完成 | `2405fcc` | 本记录所在提交 | Codex | 文件页 mock、桌面截图、查询/筛选/导航/CRUD 交互门禁 | TypeScript；文件页 `4 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-03 纯 model/types |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1066,6 +1067,26 @@
 - 运行门禁：本步骤只改文档，TS/TSX/CSS/public 零改动；`git diff --check` 必须通过。
 - 回滚方式：`git revert <FR-070-02-01 结果提交>`。
 - 下一步唯一入口：FR-070-02-02 文件页冻结基线；只允许新增/更新测试和截图，不改生产代码或样式。
+
+## 2026-08-16 FR-070-02-02 文件页冻结基线
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`2405fcc`
+- 结果提交：本记录所在提交
+- 目标：在任何文件页生产代码迁移前，冻结桌面视觉、DOM 与关键请求/交互语义。
+- 允许修改：`apps/web/e2e/refactor-visual-baseline.spec.ts`、对应新截图、文件页专项清单与本台账。
+- 明确禁止：修改 `app/files/page.tsx`、`page.css`、其他生产代码、依赖、可见文案或现有截图。
+- 实际修改：为完整视觉/交互套件增加稳定文件夹/文本文件 mock、`files-page.png` 桌面截图和 4 个文件页用例；生产代码零改动。
+- 覆盖结果：验证下载 href、250ms trim 搜索 query、类型/归属过滤、排序方向、Enter 文件夹导航/根返回、文件/文件夹创建路径与 body、multipart 上传、内容 GET/PUT、删除 overlay cancel/DELETE/reload。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向门禁：文件页 `4 passed`；扩展后的完整视觉/交互套件由 `12` 提升为 `16 passed`，原三张截图继续一致。
+- 视觉人工核对：1440×900 文件页截图中的 header、统计、controls、七列列表、文件夹/文件图标与 action 位置符合当前实现，作为后续冻结基线。
+- 样式冻结：相对 `2405fcc` 未修改任何生产代码、CSS 或 public 资源；仅新增测试与测试截图。
+- 可访问性记录：现有 create/delete section 虽有 dialog role 但无 accessible name；测试按冻结 class 容器与内部 heading 定位，本步骤不顺带修行为/DOM。
+- 浏览器检查：Next `/files` 编译并加载成功，所有 mock 请求命中预期方法/路径；测试服务器与临时结果已清理。
+- 回滚方式：`git revert <FR-070-02-02 结果提交>`。
+- 下一步唯一入口：FR-070-02-03 只迁移 DTO、filters 与确定性 size/kind/type/editable/filter-sort-stats 纯 model 并补测试；不得移动 JSX、state、effect、API 或修改样式。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

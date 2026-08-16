@@ -89,3 +89,7 @@ features/files/components
 ```
 
 页面最终只保留 feature 组合和浏览器输入边界。API 门面必须继续请求现有 `/api/v1/files/workspace/**` 路径，不迁移代理/后端协议，不引入新依赖。
+
+## 6. 迁移记录
+
+- FR-070-02-02：已在生产代码零改动前提下新增稳定文件/文件夹 mock、1440×900 `files-page.png` 和 4 项文件页交互/请求测试；文件页专项 `4 passed`，完整视觉/交互套件提升至 `16 passed`。覆盖下载 href、搜索 query、筛选排序、键盘导航、文件/文件夹创建、上传、编辑和删除；CSS/public 零改动。

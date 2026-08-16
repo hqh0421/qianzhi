@@ -12,6 +12,30 @@ const baselineWorkspace = {
   role: 'owner',
 }
 
+const baselineFiles = [{
+  id: 'visual-folder-1',
+  name: '项目资料',
+  size: 0,
+  mime_type: 'folder',
+  folder_id: null,
+  created_at: '2026-08-14T08:00:00Z',
+  updated_at: '2026-08-15T08:00:00Z',
+  metadata: {},
+  created_by: 'Qianzhi Baseline',
+  resource_scope: 'team',
+}, {
+  id: 'visual-file-1',
+  name: 'notes.txt',
+  size: 1536,
+  mime_type: 'text/plain',
+  folder_id: null,
+  created_at: '2026-08-13T08:00:00Z',
+  updated_at: '2026-08-16T08:00:00Z',
+  metadata: { source: 'chat_attachment' },
+  created_by: 'Qianzhi Baseline',
+  resource_scope: 'personal',
+}]
+
 function json(route: Route, body: unknown) {
   return route.fulfill({
     status: 200,
@@ -50,6 +74,12 @@ async function installBaselineApi(page: Page) {
     }
     if (path === `/api/v1/auth/workspaces/${baselineWorkspace.id}/invitations`) {
       return json(route, { invitations: [] })
+    }
+    if (path === '/api/v1/files/workspace/list') {
+      return json(route, { files: baselineFiles, total: baselineFiles.length })
+    }
+    if (path === '/api/v1/files/workspace/visual-file-1/content') {
+      return json(route, { content: 'baseline content' })
     }
     if (path === '/api/v1/workflows') return json(route, { workflows: [] })
     if (path === '/api/v1/workflows/node-schemas') return json(route, { nodes: [] })
@@ -154,6 +184,155 @@ test.describe('FR-000 visual baseline', () => {
     await page.getByRole('button', { name: '清除筛选' }).click()
     await expect(actionFilter).toHaveValue('')
     await expect(resourceFilter).toHaveValue('')
+  })
+
+  test('files page remains visually stable', async ({ page }) => {
+    await page.goto('/files')
+    await expect(page.getByRole('heading', { name: '文件库' })).toBeVisible()
+    await expect(page.getByText('notes.txt')).toBeVisible()
+    await expect(page.locator('.filesCard').filter({ hasText: 'notes.txt' }).getByTitle('下载'))
+      .toHaveAttribute('href', '/api/v1/files/workspace/visual-file-1/download')
+    await expect(page).toHaveScreenshot('files-page.png', {
+      animations: 'disabled',
+      fullPage: true,
+    })
+  })
+
+  test('files page keeps search, filters, sorting and folder navigation behavior', async ({ page }) => {
+    const listUrls: string[] = []
+    await page.route('**/api/v1/files/workspace/list?**', (route) => {
+      listUrls.push(route.request().url())
+      return json(route, { files: baselineFiles, total: baselineFiles.length })
+    })
+    await page.goto('/files')
+
+    await page.getByPlaceholder('搜索文件...').fill('  notes  ')
+    await expect.poll(() => listUrls.some(url => new URL(url).searchParams.get('search') === 'notes')).toBe(true)
+
+    const filters = page.locator('.filesControls select')
+    await filters.nth(0).selectOption('chat')
+    await filters.nth(1).selectOption('personal')
+    await expect(page.locator('.filesCard')).toHaveCount(1)
+    await expect(page.getByText('notes.txt')).toBeVisible()
+
+    await page.getByRole('button', { name: '降序' }).click()
+    await expect(page.getByRole('button', { name: '升序' })).toBeVisible()
+
+    await filters.nth(0).selectOption('all')
+    await filters.nth(1).selectOption('all')
+    const folderRow = page.locator('.filesCard.folder').filter({ hasText: '项目资料' })
+    await folderRow.focus()
+    await folderRow.press('Enter')
+    await expect.poll(() => listUrls.some(url => new URL(url).searchParams.get('folder_id') === 'visual-folder-1')).toBe(true)
+    await expect(page.locator('.filesBreadcrumbCurrent')).toContainText('项目资料')
+
+    await page.getByRole('button', { name: '全部文件' }).click()
+    await expect.poll(() => listUrls.at(-1) ? new URL(listUrls.at(-1)!).searchParams.has('folder_id') : true).toBe(false)
+  })
+
+  test('files page keeps create and upload request contracts', async ({ page }) => {
+    const createRequests: Array<{ path: string; body: unknown }> = []
+    let uploadRequests = 0
+    let uploadBody = ''
+    await page.route('**/api/v1/files/workspace/**', (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (url.pathname === '/api/v1/files/workspace/list') {
+        return json(route, { files: baselineFiles, total: baselineFiles.length })
+      }
+      if (request.method() === 'POST' && url.pathname === '/api/v1/files/workspace/upload') {
+        uploadRequests += 1
+        uploadBody = request.postData() || ''
+        return json(route, {})
+      }
+      if (request.method() === 'POST' && ['/api/v1/files/workspace/create', '/api/v1/files/workspace/folder'].includes(url.pathname)) {
+        createRequests.push({ path: url.pathname, body: request.postDataJSON() })
+        return json(route, {})
+      }
+      return json(route, {})
+    })
+    await page.goto('/files')
+
+    await page.getByRole('button', { name: '新建文件夹', exact: true }).click()
+    let dialog = page.locator('.filesCreateModal')
+    await expect(dialog.getByRole('heading', { name: '新建文件夹' })).toBeVisible()
+    await dialog.getByLabel('名称').fill('设计资料')
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect.poll(() => createRequests.length).toBe(1)
+    expect(createRequests[0]).toEqual({
+      path: '/api/v1/files/workspace/folder',
+      body: { name: '设计资料', content: '', folder_id: null, resource_scope: 'team' },
+    })
+
+    await page.getByRole('button', { name: '新建文件', exact: true }).click()
+    dialog = page.locator('.filesCreateModal')
+    await expect(dialog.getByRole('heading', { name: '新建文件' })).toBeVisible()
+    await dialog.getByLabel('名称').fill('draft.txt')
+    await dialog.getByRole('radio').nth(1).check()
+    await dialog.getByRole('button', { name: '创建', exact: true }).click()
+    await expect.poll(() => createRequests.length).toBe(2)
+    expect(createRequests[1]).toEqual({
+      path: '/api/v1/files/workspace/create',
+      body: { name: 'draft.txt', content: '', folder_id: null, resource_scope: 'personal' },
+    })
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'upload.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('upload baseline'),
+    })
+    await expect.poll(() => uploadRequests).toBe(1)
+    expect(uploadBody).toContain('upload.txt')
+  })
+
+  test('files page keeps editor and delete confirmation behavior', async ({ page }) => {
+    let savedBody: unknown = null
+    let deleteRequests = 0
+    let visibleFiles = [...baselineFiles]
+    await page.route('**/api/v1/files/workspace/**', (route) => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      if (path === '/api/v1/files/workspace/list') {
+        return json(route, { files: visibleFiles, total: visibleFiles.length })
+      }
+      if (path === '/api/v1/files/workspace/visual-file-1/content' && request.method() === 'GET') {
+        return json(route, { content: 'baseline content' })
+      }
+      if (path === '/api/v1/files/workspace/visual-file-1/content' && request.method() === 'PUT') {
+        savedBody = request.postDataJSON()
+        return json(route, {})
+      }
+      if (path === '/api/v1/files/workspace/visual-file-1' && request.method() === 'DELETE') {
+        deleteRequests += 1
+        visibleFiles = visibleFiles.filter(item => item.id !== 'visual-file-1')
+        return json(route, {})
+      }
+      return json(route, {})
+    })
+    await page.goto('/files')
+
+    let fileRow = page.locator('.filesCard').filter({ hasText: 'notes.txt' })
+    await fileRow.getByTitle('编辑').click()
+    const editor = page.locator('.filesEditorModal')
+    await expect(editor).toBeVisible()
+    await editor.locator('textarea').fill('updated content')
+    await editor.getByRole('button', { name: '保存' }).click()
+    await expect.poll(() => savedBody).toEqual({ content: 'updated content' })
+    await expect(editor).toBeHidden()
+
+    fileRow = page.locator('.filesCard').filter({ hasText: 'notes.txt' })
+    await fileRow.getByTitle('删除').click()
+    const alertDialog = page.locator('.filesDeleteModal')
+    await expect(alertDialog).toBeVisible()
+    await expect(alertDialog.getByRole('heading', { name: '删除文件？' })).toBeVisible()
+    await page.locator('.filesCreateOverlay').click({ position: { x: 5, y: 5 } })
+    await expect(alertDialog).toBeHidden()
+
+    await fileRow.getByTitle('删除').click()
+    await alertDialog.getByRole('button', { name: '删除', exact: true }).click()
+    await expect.poll(() => deleteRequests).toBe(1)
+    await expect(alertDialog).toBeHidden()
+    await expect(page.getByText('notes.txt')).toHaveCount(0)
   })
 
   test('sidebar conversation row keeps menu and rename cancellation behavior', async ({ page }) => {
