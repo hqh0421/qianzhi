@@ -92,6 +92,7 @@
 | FR-060-04 | 已完成 | `a27d5cf` | 本记录所在提交 | Codex | toolbar canvas/undo adapter、定向测试 | TypeScript；定向 `2 passed`；视觉/交互 `10 passed` | 执行 FR-060-05 |
 | FR-060-05 | 已完成 | `a5b24f3` | 本记录所在提交 | Codex | workflow editor selectedNodeId adapter、3 个叶子消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06 |
 | FR-060-06-01 | 已完成 | `e639010` | 本记录所在提交 | Codex | conversation view adapter、ChatView 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06-02 |
+| FR-060-06-02 | 已完成 | `6093f68` | 本记录所在提交 | Codex | conversation view adapter、CopilotPanel 单一消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-07 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -765,6 +766,23 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 ChatView 的五个直接 selector。
 - 下一步唯一入口：FR-060-06-02 复用 conversation view adapter 迁移 CopilotPanel；不得扩大到 stream 写入、context controller 或首页 imperative getState。
+
+## 2026-08-16 FR-060-06-02 CopilotPanel conversation adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`6093f68`
+- 结果提交：本记录所在提交
+- 目标：在既有 conversation view adapter 中增加 Copilot 专用组合 hook，迁移 messages、generationSteps、generationActivities 与 editUserMessage 四个既有订阅。
+- 允许修改的文件：`apps/web/components/workspace/copilot-panel.tsx`、既有 conversation view adapter/定向测试、Store 职责清单、本台账。
+- 明确禁止：新增 isGenerating 订阅、修改 Conversation Store、workflow 生成状态、stream/context、排序/滚动/编辑、DOM/CSS/资源/文案。
+- 完成结果：在既有 adapter 中新增 `useConversationCopilotStoreAdapter`，CopilotPanel 的 messages、generationSteps、generationActivities 与 editUserMessage 已迁移。
+- 订阅契约：专用组合 hook 只调用原四个 selector，没有订阅 ChatView 使用的 isGenerating；数组与 action 引用保持原样。
+- 边界核对：workflow 生成状态仍来自原 props；Conversation Store、stream/context、排序/滚动/编辑、DOM/CSS/文案均未修改。
+- 契约门禁：TypeScript 通过；共用 selector 引用定向测试 `1 passed`；视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复 CopilotPanel 的四个直接 selector。
+- 下一步唯一入口：FR-060-07 审计 execution list/read adapter 的最小调用方，优先 workflow list controller；不得迁移 `use-workflow-stream` 的 getState/setState 或 Store 内 API。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff } from '@/lib/workflows'
-import { useConversationStore } from '@/stores/conversation'
+import { useConversationCopilotStoreAdapter } from '@/features/conversations/store/use-conversation-view-store-adapter'
 import { AttachedFilesList, LiveGenerationMessage, WorkflowMessageBubble } from '@/components/workspace/chat-shared'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
 import { ResourcePalette } from '@/components/workspace/resource-palette'
@@ -89,14 +89,11 @@ export function CopilotPanel({
   onNewConversation: () => void
   workflows?: WorkflowDefinition[]
 }) {
-  const messages = useConversationStore((s) => s.messages)
+  const { editUserMessage, generationActivities, generationSteps, messages } = useConversationCopilotStoreAdapter()
   const orderedMessages = useMemo(
     () => [...messages].sort((a, b) => a.timestamp - b.timestamp),
     [messages],
   )
-  const generationSteps = useConversationStore((s) => s.generationSteps)
-  const generationActivities = useConversationStore((s) => s.generationActivities)
-  const editUserMessage = useConversationStore((s) => s.editUserMessage)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])

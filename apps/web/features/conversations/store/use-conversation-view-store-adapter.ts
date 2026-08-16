@@ -24,3 +24,12 @@ export function useConversationViewStoreAdapter() {
 
   return { editUserMessage, generationActivities, generationSteps, isGenerating, messages }
 }
+
+export function useConversationCopilotStoreAdapter() {
+  const messages = useConversationStore(selectConversationViewMessages)
+  const generationSteps = useConversationStore(selectConversationViewGenerationSteps)
+  const generationActivities = useConversationStore(selectConversationViewGenerationActivities)
+  const editUserMessage = useConversationStore(selectConversationViewEditUserMessage)
+
+  return { editUserMessage, generationActivities, generationSteps, messages }
+}
