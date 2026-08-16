@@ -27,7 +27,7 @@ export function WorkspaceContentShell({
       {activeModule === 'workflow' ? workflowContent : null}
       {runDialog}
       {publishDialog}
-      {activeModule === 'chat' && <div className="chatModule">{chatContent}</div>}
+      {activeModule === 'chat' ? chatContent : null}
       {activeModule === 'logs' ? logsContent : null}
       {deleteDialog}
       {toastContainer}

@@ -83,6 +83,7 @@
 | FR-050-01 | 已完成 | `a3907b8` | 本记录所在提交 | Codex | WorkspaceSidebarShell、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-02 |
 | FR-050-02 | 已完成 | `db7e54b` | 本记录所在提交 | Codex | WorkflowStudioShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-03 |
 | FR-050-03 | 已完成 | `de595dc` | 本记录所在提交 | Codex | WorkspaceContentShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-050 收口 |
+| FR-050-04 | 已完成 | `c93e05e` | 本记录所在提交 | Codex | ChatWorkspace、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-05 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
@@ -610,6 +611,22 @@
 - 门禁结果：TypeScript 通过；发现旧 Next 子进程占用 3000 后，精确清理测试 listener，从干净的 3000 对当前代码重跑 3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动，最终无测试 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联顶层内容排序。
 - 下一步唯一入口：审计并收口 FR-050；若路由页已只负责 controller/业务节点创建与壳 props 组装，则更新依赖清单后进入 FR-060 Store adapter，禁止为了减少行数继续拆散高风险业务函数。
+
+## 2026-08-16 FR-050-04 抽离 ChatWorkspace
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`c93e05e`
+- 结果提交：本记录所在提交
+- 目标：按主方案补齐 ChatWorkspace，将 chatModule wrapper 与 ChatView 组合迁入会话 feature。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/chat-workspace.tsx`、`apps/web/features/workspace/components/workspace-content-shell.tsx`、本台账。
+- 明确禁止：改变 chatModule DOM/className、ChatView props/callback、模块条件、聊天 Store/API/SSE、dynamic 行为、CSS/资源/文案。
+- 完成结果：新增 `ChatWorkspace`，由会话 feature 原样持有唯一的 `div.chatModule` wrapper 与 `ChatView`；`WorkspaceContentShell` 只保留 chat 模块条件，不再拥有聊天 DOM。
+- DOM/样式契约：`chatModule` className、wrapper 层级、ChatView 在 wrapper 内的位置及 main sibling 顺序均不变；未修改 CSS、公共资源或文案。
+- 状态/行为契约：ChatView 的全部 props、取消生成、选择工作流、审批模式和回退回调仍由首页原样创建，未迁移聊天 Store、API 或 SSE 所有权。
+- 门禁结果：TypeScript 通过；从干净的 3000 端口执行 3 张视觉基线与 7 项交互共 `10 passed`；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复 `WorkspaceContentShell` 内联 chatModule wrapper。
+- 下一步唯一入口：执行 FR-050-05，抽离只负责 hydration、`simShell` className 与顶层 slots 的 `WorkspaceShell`；不得迁移业务状态或新增 DOM。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

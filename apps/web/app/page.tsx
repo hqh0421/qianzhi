@@ -39,7 +39,6 @@ import { useAgentChatStream } from '@/hooks/use-agent-chat-stream'
 import { useWorkflowStore } from '@/stores/workflow'
 import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
-import { ChatView } from '@/components/workspace/chat-view'
 import { useAutoSave, notifySaveStatus } from '@/components/workflow/auto-save'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
@@ -90,6 +89,7 @@ import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-del
 import { WorkspaceSidebarShell } from '@/features/workspace/components/workspace-sidebar-shell'
 import { WorkflowStudioShell } from '@/features/workflows/components/workflow-studio-shell'
 import { WorkspaceContentShell } from '@/features/workspace/components/workspace-content-shell'
+import { ChatWorkspace } from '@/features/conversations/components/chat-workspace'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
@@ -1424,24 +1424,26 @@ export default function HomePage() {
       <WorkspaceContentShell
         activeModule={activeModule}
         chatContent={(
-          <ChatView
-            onSend={handleChatSend}
-            onCancel={() => {
-              const conversation = useConversationStore.getState()
-              const chatContextKey = conversation.contextKey
-              cancelAgentChat(chatContextKey)
-              conversation.setGenerating(false, chatContextKey)
-              conversation.clearGenerationSteps(chatContextKey)
+          <ChatWorkspace
+            chatViewProps={{
+              onSend: handleChatSend,
+              onCancel: () => {
+                const conversation = useConversationStore.getState()
+                const chatContextKey = conversation.contextKey
+                cancelAgentChat(chatContextKey)
+                conversation.setGenerating(false, chatContextKey)
+                conversation.clearGenerationSteps(chatContextKey)
+              },
+              workflows,
+              onSelectWorkflow: (wf) => {
+                setWorkflow(wf)
+                setActiveModule('workflow')
+              },
+              approvalMode: agentApprovalMode,
+              onApprovalModeChange: setAgentApprovalMode,
+              onApprove: approvePendingToolCalls,
+              onRewind: rewindChatToMessage,
             }}
-            workflows={workflows}
-            onSelectWorkflow={(wf) => {
-              setWorkflow(wf)
-              setActiveModule('workflow')
-            }}
-            approvalMode={agentApprovalMode}
-            onApprovalModeChange={setAgentApprovalMode}
-            onApprove={approvePendingToolCalls}
-            onRewind={rewindChatToMessage}
           />
         )}
         deleteDialog={(
