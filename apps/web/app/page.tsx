@@ -86,14 +86,8 @@ import {
 } from '@/features/workflows/api/workflows'
 import { listAuthenticatedWorkspaces } from '@/features/workspaces/api/workspaces'
 import { RunProgressBar } from '@/features/workflows/components/run-progress-bar'
-import { SidebarResourceLinks } from '@/features/workspace/components/sidebar-resource-links'
-import { SidebarAccountFooter } from '@/features/workspace/components/sidebar-account-footer'
-import { WorkspacePicker } from '@/features/workspace/components/workspace-picker'
-import { SidebarPrimaryNav } from '@/features/workspace/components/sidebar-primary-nav'
-import { SidebarFlowAppsLink } from '@/features/workspace/components/sidebar-flow-apps-link'
 import { SidebarDeleteDialog } from '@/features/workspace/components/sidebar-delete-dialog'
-import { SidebarConversationGroup } from '@/features/conversations/components/sidebar-conversation-group'
-import { SidebarWorkflowGroup } from '@/features/workflows/components/sidebar-workflow-group'
+import { WorkspaceSidebarShell } from '@/features/workspace/components/workspace-sidebar-shell'
 import { useWorkspaceLayoutState } from '@/features/workspace/hooks/use-workspace-layout-state'
 import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-collapse-state'
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
@@ -1366,67 +1360,63 @@ export default function HomePage() {
   return (
     <main className={`simShell${isSidebarCollapsed ? ' sidebarCollapsed' : ''}${isFullscreen ? ' canvasFullscreen' : ''}`}>
       {/* ── 左侧导航 ── */}
-      {!isFullscreen && <aside className="simSidebar">
-        <WorkspacePicker isSidebarCollapsed={isSidebarCollapsed} onToggleSidebar={() => setIsSidebarCollapsed((value) => !value)} />
-
-        <div className="sidebarBody">
-        <SidebarPrimaryNav activeModule={activeModule} onNewChat={newChat} />
-
-        <SidebarConversationGroup
-          collapsed={isConversationHistoryCollapsed}
-          conversations={sidebarConversations}
-          currentConversationId={currentConversationId}
-          error={sidebarConversationsError}
-          loading={sidebarConversationsLoading}
-          menuId={sidebarConversationMenuId}
-          onCancelRename={cancelConversationRename}
-          onDelete={(conversation) => {
-            setSidebarConversationMenuId(null)
-            requestSidebarDelete({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
+      {!isFullscreen && (
+        <WorkspaceSidebarShell
+          accountFooterProps={{ currentUser, onLogout: async () => { await logout(); window.location.replace('/login') } }}
+          conversationGroupProps={{
+            collapsed: isConversationHistoryCollapsed,
+            conversations: sidebarConversations,
+            currentConversationId,
+            error: sidebarConversationsError,
+            loading: sidebarConversationsLoading,
+            menuId: sidebarConversationMenuId,
+            onCancelRename: cancelConversationRename,
+            onDelete: (conversation) => {
+              setSidebarConversationMenuId(null)
+              requestSidebarDelete({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
+            },
+            onNewChat: newChat,
+            onRenamingTitleChange: setRenamingConversationTitle,
+            onRetry: () => void loadSidebarConversations(),
+            onSelect: selectSidebarConversation,
+            onStartRename: startConversationRename,
+            onSubmitRename: submitConversationRename,
+            onToggleCollapsed: toggleConversationHistory,
+            onToggleMenu: toggleConversationMenu,
+            onTogglePinned: toggleConversationPinned,
+            renamingId: renamingConversationId,
+            renamingTitle: renamingConversationTitle,
           }}
-          onNewChat={newChat}
-          onRenamingTitleChange={setRenamingConversationTitle}
-          onRetry={() => void loadSidebarConversations()}
-          onSelect={selectSidebarConversation}
-          onStartRename={startConversationRename}
-          onSubmitRename={submitConversationRename}
-          onToggleCollapsed={toggleConversationHistory}
-          onToggleMenu={toggleConversationMenu}
-          onTogglePinned={toggleConversationPinned}
-          renamingId={renamingConversationId}
-          renamingTitle={renamingConversationTitle}
-        />
-
-        <SidebarFlowAppsLink />
-
-        <SidebarResourceLinks activeModule={activeModule} onOpenLogs={() => setActiveModule('logs')} />
-
-        <SidebarWorkflowGroup
-          activeWorkflowId={workflow?.id ?? null}
-          collapsed={isWorkflowListCollapsed}
-          menuId={openWorkflowMenuId}
-          onCancelRename={cancelWorkflowRename}
-          onCopy={(workflowItem) => { closeWorkflowMenu(); copyWorkflow(workflowItem.id) }}
-          onCreate={createNewWorkflow}
-          onDelete={(workflowItem) => {
-            closeWorkflowMenu()
-            requestSidebarDelete({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
+          primaryNavProps={{ activeModule, onNewChat: newChat }}
+          resourceLinksProps={{ activeModule, onOpenLogs: () => setActiveModule('logs') }}
+          workflowGroupProps={{
+            activeWorkflowId: workflow?.id ?? null,
+            collapsed: isWorkflowListCollapsed,
+            menuId: openWorkflowMenuId,
+            onCancelRename: cancelWorkflowRename,
+            onCopy: (workflowItem) => { closeWorkflowMenu(); copyWorkflow(workflowItem.id) },
+            onCreate: createNewWorkflow,
+            onDelete: (workflowItem) => {
+              closeWorkflowMenu()
+              requestSidebarDelete({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
+            },
+            onRenamingNameChange: setRenamingWorkflowName,
+            onSelect: selectSidebarWorkflow,
+            onStartRename: startWorkflowRename,
+            onSubmitRename: commitWorkflowRename,
+            onToggleCollapsed: toggleWorkflowList,
+            onToggleMenu: toggleWorkflowMenu,
+            onTogglePinned: (workflowItem) => void updateWorkflowPinned(workflowItem),
+            renamingId: renamingWorkflowId,
+            renamingName: renamingWorkflowName,
+            workflows,
           }}
-          onRenamingNameChange={setRenamingWorkflowName}
-          onSelect={selectSidebarWorkflow}
-          onStartRename={startWorkflowRename}
-          onSubmitRename={commitWorkflowRename}
-          onToggleCollapsed={toggleWorkflowList}
-          onToggleMenu={toggleWorkflowMenu}
-          onTogglePinned={(workflowItem) => void updateWorkflowPinned(workflowItem)}
-          renamingId={renamingWorkflowId}
-          renamingName={renamingWorkflowName}
-          workflows={workflows}
+          workspacePickerProps={{
+            isSidebarCollapsed,
+            onToggleSidebar: () => setIsSidebarCollapsed((value) => !value),
+          }}
         />
-        </div>
-
-        <SidebarAccountFooter currentUser={currentUser} onLogout={async () => { await logout(); window.location.replace('/login') }} />
-      </aside>}
+      )}
 
       {/* ── 内容区 ── */}
       {activeModule === 'workflow' && (
