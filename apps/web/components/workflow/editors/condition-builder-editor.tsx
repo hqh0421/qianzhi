@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useWorkflowStore } from '@/stores/workflow'
+import { useWorkflowEditorSelectedNodeId } from '@/features/workflows/store/use-workflow-editor-store-adapter'
 import { VariableDropdown } from '../variable-dropdown'
 import { VariableSelector } from '../variable-selector'
 import type {
@@ -51,7 +51,7 @@ export function ConditionBuilderEditor({
   value: IfElseConfigValue
   onChange: (value: IfElseConfigValue) => void
 }) {
-  const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
+  const selectedNodeId = useWorkflowEditorSelectedNodeId()
   const [draftConfig, setDraftConfig] = useState<IfElseConfigValue>(value)
 
   useEffect(() => {

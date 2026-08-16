@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useWorkflowStore } from '@/stores/workflow'
+import { useWorkflowEditorSelectedNodeId } from '@/features/workflows/store/use-workflow-editor-store-adapter'
 import { VariableSelector } from '../variable-selector'
 import type { EndOutputItem } from './types'
 
@@ -12,7 +12,7 @@ export function EndOutputsEditor({
   value: EndOutputItem[]
   onChange: (value: EndOutputItem[]) => void
 }) {
-  const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
+  const selectedNodeId = useWorkflowEditorSelectedNodeId()
   const [draftItems, setDraftItems] = useState<EndOutputItem[]>(value)
 
   useEffect(() => {

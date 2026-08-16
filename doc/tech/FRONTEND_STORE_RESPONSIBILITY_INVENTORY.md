@@ -87,3 +87,4 @@ const isFullscreen = useCanvasStore((state) => state.isFullscreen)
 - FR-060-02：已新增 `useWorkspaceShellStoreAdapter` 和纯 selector，首页的 fullscreen 响应式读取已迁移；首页键盘流程中的 `useCanvasStore.getState()`、CanvasToolbar 与 WorkflowCanvas 保持原样，留给后续画布交互 adapter。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
 - FR-060-03：已新增 `useWorkflowCanvasStoreAdapter`；WorkflowCanvas 的 mode、setMode、instance 注册和 drop 时最新 instance 读取均经 adapter 委托旧 Canvas Store。CanvasToolbar、Store 文件和 ReactFlow 契约未修改。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。
 - FR-060-04：已新增 `useWorkflowToolbarStoreAdapter`；CanvasToolbar 的 mode/fullscreen、instance 读取及 canUndo/canRedo 派生已迁移，Workflow Store undo/redo 与节点/布局逻辑保持直连。TypeScript、定向 `2 passed`、视觉/交互 `10 passed`。
+- FR-060-05：已新增 workflow editor selected-node 只读 adapter，VariablesEditor、EndOutputsEditor、ConditionBuilderEditor 三个叶子消费者已迁移；本地 draft 与 effect 依赖不变。TypeScript、定向 `1 passed`、视觉/交互 `10 passed`。

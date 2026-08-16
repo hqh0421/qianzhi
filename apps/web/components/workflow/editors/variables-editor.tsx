@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { useWorkflowStore } from '@/stores/workflow'
+import { useWorkflowEditorSelectedNodeId } from '@/features/workflows/store/use-workflow-editor-store-adapter'
 import type { VariableItem } from './types'
 import { VARIABLE_TYPES } from './types'
 
@@ -13,7 +13,7 @@ export function VariablesEditor({
   value: VariableItem[]
   onChange: (value: VariableItem[] | ((prev: VariableItem[]) => VariableItem[])) => void
 }) {
-  const selectedNodeId = useWorkflowStore((state) => state.selectedNodeId)
+  const selectedNodeId = useWorkflowEditorSelectedNodeId()
   const [draftItems, setDraftItems] = useState<VariableItem[]>(value)
 
   useEffect(() => {

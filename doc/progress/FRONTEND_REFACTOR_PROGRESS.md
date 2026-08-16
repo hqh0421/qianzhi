@@ -90,6 +90,7 @@
 | FR-060-02 | 已完成 | `e02aa54` | 本记录所在提交 | Codex | workspace shell fullscreen adapter、首页迁移、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-03 |
 | FR-060-03 | 已完成 | `16386df` | 本记录所在提交 | Codex | workflow canvas mode/instance adapter、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-04 |
 | FR-060-04 | 已完成 | `a27d5cf` | 本记录所在提交 | Codex | toolbar canvas/undo adapter、定向测试 | TypeScript；定向 `2 passed`；视觉/交互 `10 passed` | 执行 FR-060-05 |
+| FR-060-05 | 已完成 | `a5b24f3` | 本记录所在提交 | Codex | workflow editor selectedNodeId adapter、3 个叶子消费者 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-06 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -729,6 +730,23 @@
 - 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复 CanvasToolbar 对 Canvas/UndoRedo Store 的直接访问。
 - 下一步唯一入口：FR-060-05 从只读取 `selectedNodeId` 的 workflow 叶子编辑器开始建立 editor selector adapter；先逐一核对消费者，禁止迁移 nodes/edges 写动作或合并大组件。
+
+## 2026-08-16 FR-060-05 Workflow editor selected-node adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`a5b24f3`
+- 结果提交：本记录所在提交
+- 目标：新增 workflow editor 只读 selector adapter，迁移 VariablesEditor、EndOutputsEditor、ConditionBuilderEditor 对 `selectedNodeId` 的直接读取。
+- 允许修改的文件：上述 3 个 editor、`apps/web/features/workflows/store/use-workflow-editor-store-adapter.ts`、`apps/web/e2e/workflow-editor-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改 Workflow Store、nodes/edges、updateNodeData、editor 本地 draft/effect 依赖、DOM/className/文案、CSS/资源或其他消费者。
+- 完成结果：新增 `selectWorkflowEditorSelectedNodeId` 与 `useWorkflowEditorSelectedNodeId`，三个叶子 editor 的 selectedNodeId 读取改经 workflows feature adapter。
+- 行为契约：null/string 值原样透传；三个 editor 的本地 draft、commit、onChange 与 useEffect 依赖保持原样，切换节点时的同步时机不变。
+- 边界核对：Workflow Store、nodes/edges、updateNodeData、其他 workflow 消费者、DOM/className/文案均未修改。
+- 契约门禁：TypeScript 通过；selectedNodeId null/string 定向测试 `1 passed`；视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复三个 editor 的直接 selector。
+- 下一步唯一入口：FR-060-06 建立 conversation view adapter，先迁移 ChatView 的消息/生成态读取与 edit action；CopilotPanel 必须作为后续独立小批，保持 contextKey 和 stream 写入冻结。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
