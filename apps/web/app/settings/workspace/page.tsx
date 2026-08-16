@@ -25,6 +25,16 @@ import {
   type WorkspaceMember as Member,
   type WorkspaceWithRole as Workspace,
 } from '@/features/workspaces/api/workspaces'
+import {
+  buildWorkspaceAuditSearch,
+  filterWorkspaceMembers,
+  formatWorkspaceAuditTime,
+  getPendingWorkspaceInvitations,
+  safeWorkspaceDownloadName,
+  workspaceAuditActionLabel,
+  workspaceAuditResourceLabel,
+  workspaceRoles,
+} from '@/features/workspaces/model/workspace-settings'
 import './workspace.css'
 
 type Confirmation = {
@@ -33,65 +43,6 @@ type Confirmation = {
   confirmLabel: string
   onConfirm: () => Promise<void>
 }
-
-const roles: Record<string, string> = { owner: '所有者', admin: '管理员', editor: '编辑者', member: '成员', viewer: '观察者' }
-const auditActionLabels: Record<string, string> = {
-  'auth.password_reset_requested': '请求重置密码',
-  'auth.password_reset_completed': '完成重置密码',
-  'auth.password_changed': '修改密码',
-  'auth.profile_updated': '更新个人资料',
-  'auth.session_revoked': '撤销登录会话',
-  'workspace.created': '创建工作区',
-  'workspace.switched': '切换工作区',
-  'workspace.member.added': '添加成员',
-  'workspace.member.role_changed': '修改成员角色',
-  'workspace.member.left': '退出工作区',
-  'workspace.member.removed': '移除成员',
-  'workspace.owner.transferred': '转移所有权',
-  'workspace.invitation.created': '创建邀请',
-  'workspace.invitation.accepted': '接受邀请',
-  'workspace.invitation.resent': '重新发送邀请',
-  'workspace.invitation.revoked': '撤销邀请',
-  'workflow.saved': '保存工作流',
-  'workflow.deleted': '删除工作流',
-  'workflow.run': '运行工作流',
-  'conversation.created': '创建会话',
-  'conversation.message_added': '发送会话消息',
-  'conversation.deleted': '删除会话',
-  'model.config.saved': '保存模型配置',
-  'model.catalog.saved': '保存模型目录',
-  'model.default.changed': '切换默认模型',
-  'model.status.changed': '更新模型启用状态',
-  'knowledge_base.created': '创建知识库',
-  'knowledge_base.updated': '更新知识库',
-  'knowledge_base.deleted': '删除知识库',
-  'knowledge_base.reindex_requested': '请求批量重建索引',
-  'knowledge_base.process_rule_updated': '更新知识库处理规则',
-  'knowledge_document.uploaded': '上传知识库文档',
-  'knowledge_document.created': '创建手工文档',
-  'knowledge_document.deleted': '删除知识库文档',
-  'knowledge_document.reindexed': '重建文档索引',
-  'audit.exported': '导出审计日志',
-}
-const auditResourceLabels: Record<string, string> = {
-  user: '用户', workspace: '工作区', workspace_member: '成员关系', workspace_invitation: '邀请',
-  workflow: '工作流', conversation: '会话', model_config: '模型配置', model_catalog: '模型目录',
-  knowledge_base: '知识库', knowledge_document: '知识库文档',
-  auth_session: '登录会话', audit_log: '审计日志',
-}
-
-function formatTime(value?: string) {
-  if (!value) return '-'
-  try {
-    return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
-  } catch {
-    return value
-  }
-}
-
-function auditActionLabel(action: string) { return auditActionLabels[action] || action }
-function auditResourceLabel(resourceType: string) { return auditResourceLabels[resourceType] || resourceType }
-function safeDownloadName(value?: string) { return (value || '当前工作区').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) }
 
 export default function WorkspaceSettingsPage() {
   const router = useRouter()
@@ -118,18 +69,10 @@ export default function WorkspaceSettingsPage() {
   const canTransferOwner = Boolean(capabilities['workspace.owner.transfer'])
   const canRemoveMembers = current?.role === 'owner'
   const canReadAudit = Boolean(capabilities['audit.read'])
-  const visibleMembers = useMemo(() => {
-    const query = memberQuery.trim().toLocaleLowerCase()
-    if (!query) return members
-    return members.filter(member => `${member.name} ${member.email}`.toLocaleLowerCase().includes(query))
-  }, [memberQuery, members])
+  const visibleMembers = useMemo(() => filterWorkspaceMembers(members, memberQuery), [memberQuery, members])
+  const pendingInvitations = useMemo(() => getPendingWorkspaceInvitations(invitations), [invitations])
 
-  const auditSearch = (limit: number) => {
-    const params = new URLSearchParams({ limit: String(limit) })
-    if (auditAction) params.set('action', auditAction)
-    if (auditResourceType) params.set('resource_type', auditResourceType)
-    return params.toString()
-  }
+  const auditSearch = (limit: number) => buildWorkspaceAuditSearch(limit, auditAction, auditResourceType)
 
   const load = async (id = localStorage.getItem('qianzhi_workspace_id') || '') => {
     const list = await listWorkspaceSettings()
@@ -217,7 +160,7 @@ export default function WorkspaceSettingsPage() {
   const changeMemberRole = async (member: Member, role: string) => {
     try {
       await updateWorkspaceMemberRole(workspaceId, member.membershipId, role)
-      setNotice(`已将 ${member.name} 的角色更新为${roles[role] || role}。`)
+      setNotice(`已将 ${member.name} 的角色更新为${workspaceRoles[role] || role}。`)
       await load(workspaceId)
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : '角色更新失败，请稍后重试。')
@@ -245,7 +188,7 @@ export default function WorkspaceSettingsPage() {
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = `审计日志-${safeDownloadName(current?.name)}-${new Date().toISOString().slice(0, 10)}.csv`
+      anchor.download = `审计日志-${safeWorkspaceDownloadName(current?.name)}-${new Date().toISOString().slice(0, 10)}.csv`
       anchor.click()
       URL.revokeObjectURL(url)
       setNotice('审计日志 CSV 已开始下载。')
@@ -285,10 +228,10 @@ export default function WorkspaceSettingsPage() {
             <div className="workspaceSelect">
               <span>当前选定工作区：</span>
               <button type="button" aria-haspopup="listbox" aria-expanded={workspaceMenuOpen} onClick={() => setWorkspaceMenuOpen(open => !open)}>
-                <span>{current ? `${current.name} · ${roles[current.role]}` : '正在加载工作区'}</span><ChevronDown size={13} />
+                <span>{current ? `${current.name} · ${workspaceRoles[current.role]}` : '正在加载工作区'}</span><ChevronDown size={13} />
               </button>
               {workspaceMenuOpen && <div className="workspaceOptions" role="listbox">
-                {workspaces.map(workspace => <button type="button" role="option" aria-selected={workspace.id === workspaceId} className={workspace.id === workspaceId ? 'selected' : ''} key={workspace.id} onClick={() => { setWorkspaceMenuOpen(false); void switchTo(workspace.id) }}>{workspace.name} · {roles[workspace.role]}</button>)}
+                {workspaces.map(workspace => <button type="button" role="option" aria-selected={workspace.id === workspaceId} className={workspace.id === workspaceId ? 'selected' : ''} key={workspace.id} onClick={() => { setWorkspaceMenuOpen(false); void switchTo(workspace.id) }}>{workspace.name} · {workspaceRoles[workspace.role]}</button>)}
               </div>}
             </div>
           </div>
@@ -298,7 +241,7 @@ export default function WorkspaceSettingsPage() {
           <div className="summaryCard">
             <div>
               <h2>{current?.name || '正在加载工作区'}</h2>
-              <p>工作区角色：<b>{roles[current?.role || 'member']}</b><i />工作区成员：<strong>{members.length}</strong> 位</p>
+              <p>工作区角色：<b>{workspaceRoles[current?.role || 'member']}</b><i />工作区成员：<strong>{members.length}</strong> 位</p>
             </div>
             {current?.role !== 'owner' && <button className="leaveWorkspaceButton" onClick={() => void leaveWorkspace()}>退出工作区</button>}
           </div>
@@ -324,14 +267,14 @@ export default function WorkspaceSettingsPage() {
 
               <section className="settingsCard">
                 <div className="cardHeading">
-                  <span className="cardIcon cardIconPurple"><img src="/workspace-ui/inbox.png" alt="" /></span><div><h2>待处理</h2><p>{invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length}个待处理</p></div>
+                  <span className="cardIcon cardIconPurple"><img src="/workspace-ui/inbox.png" alt="" /></span><div><h2>待处理</h2><p>{pendingInvitations.length}个待处理</p></div>
                 </div>
             <div className="inviteList pendingInviteList">
-                  {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).length === 0 && <div className="pendingEmpty"><span className="pendingSkeleton"><i /><b /></span><p>暂无处理请求</p></div>}
-                  {invitations.filter(invitation => !invitation.acceptedAt && !invitation.revokedAt).map(invitation => (
+                  {pendingInvitations.length === 0 && <div className="pendingEmpty"><span className="pendingSkeleton"><i /><b /></span><p>暂无处理请求</p></div>}
+                  {pendingInvitations.map(invitation => (
                     <div data-testid="invitation-row" className="inviteRow" key={invitation.id}>
                       <div className="emailAvatar">{invitation.email[0].toUpperCase()}</div>
-                      <div className="inviteIdentity"><b title={invitation.email}>{invitation.email}</b><span>{roles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
+                      <div className="inviteIdentity"><b title={invitation.email}>{invitation.email}</b><span>{workspaceRoles[invitation.role]} · {invitation.acceptedAt ? '已接受' : invitation.revokedAt ? '已撤销' : '等待接受'}</span></div>
                       {!invitation.acceptedAt && !invitation.revokedAt && <div className="inviteActions"><button data-testid="resend-invitation" className="textLink" onClick={() => void resendInvitation(invitation)}>重新生成链接</button><button data-testid="revoke-invitation" className="textDanger" onClick={() => setConfirmation({ title: '撤销邀请', description: `撤销后，${invitation.email} 将无法使用当前邀请链接加入工作区。`, confirmLabel: '确认撤销', onConfirm: async () => { await revokeWorkspaceInvitation(workspaceId, invitation.id); await load(workspaceId) } })}>撤销</button></div>}
                     </div>
                   ))}
@@ -414,7 +357,7 @@ export default function WorkspaceSettingsPage() {
                 {auditLogs.map(log => (
                   <div className="inviteRow" key={log.id}>
                     <div className="emailAvatar">审</div>
-                    <div><b>{auditActionLabel(log.action)}</b><span>{auditResourceLabel(log.resource_type)} · {formatTime(log.created_at)}</span></div>
+                    <div><b>{workspaceAuditActionLabel(log.action)}</b><span>{workspaceAuditResourceLabel(log.resource_type)} · {formatWorkspaceAuditTime(log.created_at)}</span></div>
                   </div>
                 ))}
               </div>

@@ -101,6 +101,7 @@
 | FR-070 | 进行中 | `db7e7de` | - | Codex | 其他大模块 | 按风险顺序执行 | FR-070-01 工作区设置 |
 | FR-070-01 | 进行中 | `db7e7de` | - | Codex | 工作区设置页 | 审计先行 | 执行 FR-070-01-01 |
 | FR-070-01-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 页面职责、DOM/API 冻结、九步迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-01-02 |
+| FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -886,6 +887,23 @@
 - 运行门禁：本步骤只修改文档，不运行应用代码测试；CSS、资源、TS/TSX 零改动。
 - 回滚方式：回滚本记录所在提交只移除专项清单与台账，不影响页面。
 - 下一步唯一入口：FR-070-01-02 迁移纯 model 并补定向测试；不得移动 JSX、state、effect、API 或修改样式。
+
+## 2026-08-16 FR-070-01-02 工作区设置纯 model
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`a7e4f8f`
+- 结果提交：本记录所在提交
+- 目标：迁移角色/审计标签、时间/下载名、审计 query、成员过滤与待处理邀请等纯逻辑到 workspaces feature model。
+- 允许修改的文件：`apps/web/app/settings/workspace/page.tsx`、`apps/web/features/workspaces/model/workspace-settings.ts`、`apps/web/e2e/workspace-settings-model.spec.ts`、专项清单、本台账。
+- 明确禁止：移动或修改 JSX、state、effect、API/controller、权限条件、DOM/className/文案、CSS、workspace-ui 资源和依赖。
+- 完成结果：新增 workspace settings 纯 model，迁移完整角色/审计映射、时间、下载文件名、审计 query、成员检索和待处理邀请派生；页面改为调用命名函数。
+- 等价契约：角色和未知 action/resource fallback、URLSearchParams 字段/编码、成员空查询原数组引用、待处理判定、非法时间 fallback、文件名非法字符与 60 字符截断均有定向测试。
+- 页面边界：22 组 state、load/switch/invite/member/audit controller、全部 JSX/权限条件和 API 调用未移动；重复 invitation filter 仅替换为同一 useMemo 派生数组。
+- 门禁结果：TypeScript 通过；model 与 workspace API `7 passed`；三张视觉基线与七项交互 `10 passed`，两张设置页截图零差异。
+- 样式/资源冻结：三份设置页 CSS 与 `apps/web/public/workspace-ui/**` 零改动；icon 方框比例和下拉位置保持；3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复页面内联纯函数与重复邀请过滤。
+- 下一步唯一入口：FR-070-01-03 抽离 ConfirmationDialog，只搬运原 modal DOM 与 props/callback；不得修改 overlay/stopPropagation/disabled/className/文案或 confirmation controller。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

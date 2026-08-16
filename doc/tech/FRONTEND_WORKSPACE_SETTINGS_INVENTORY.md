@@ -70,3 +70,7 @@ FR-070-01-02 只新增 `features/workspaces/model/workspace-settings.ts`，迁�
 - `getPendingWorkspaceInvitations`。
 
 该步骤不移动 state、effect、API、JSX 或样式。
+
+## 6. 迁移记录
+
+- FR-070-01-02：角色/审计标签、时间、下载名、audit query、成员过滤和待处理邀请已迁入纯 model；页面 JSX/state/effect/API 不变。TypeScript、model/API `7 passed`、视觉/交互 `10 passed`，CSS/public 零改动。
