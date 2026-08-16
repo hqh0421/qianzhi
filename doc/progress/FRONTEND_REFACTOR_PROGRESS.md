@@ -89,6 +89,7 @@
 | FR-060-01 | 已完成 | `36277a8` | 本记录所在提交 | Codex | Store 职责、消费者、冻结契约与迁移顺序 | 文档审计 | 执行 workspace shell adapter |
 | FR-060-02 | 已完成 | `e02aa54` | 本记录所在提交 | Codex | workspace shell fullscreen adapter、首页迁移、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-03 |
 | FR-060-03 | 已完成 | `16386df` | 本记录所在提交 | Codex | workflow canvas mode/instance adapter、定向测试 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-04 |
+| FR-060-04 | 已完成 | `a27d5cf` | 本记录所在提交 | Codex | toolbar canvas/undo adapter、定向测试 | TypeScript；定向 `2 passed`；视觉/交互 `10 passed` | 执行 FR-060-05 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -711,6 +712,23 @@
 - 资源/环境：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复 WorkflowCanvas 对 Canvas Store 的直接调用。
 - 下一步唯一入口：FR-060-04 为 CanvasToolbar 增加 canvas/undo 适配边界；先审计 toolbar 的响应式 selector 与 imperative getState，保持按钮、快捷键和自动布局完全不变。
+
+## 2026-08-16 FR-060-04 CanvasToolbar canvas/undo adapter
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`a27d5cf`
+- 结果提交：本记录所在提交
+- 目标：新增 workflows feature toolbar adapter，隔离 CanvasToolbar 对 Canvas Store 的 mode/fullscreen/instance 和 UndoRedo Store 的 canUndo/canRedo 读取。
+- 允许修改的文件：`apps/web/components/workflow/canvas-toolbar.tsx`、`apps/web/features/workflows/store/use-workflow-toolbar-store-adapter.ts`、`apps/web/e2e/workflow-toolbar-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 明确禁止：修改任一 Store、Workflow Store undo/redo 门面、节点读取/自动布局/addBlock、按钮 DOM/className/disabled/title/顺序、键盘行为、CSS/资源/文案。
+- 完成结果：新增 `useWorkflowToolbarStoreAdapter`，CanvasToolbar 的 mode/setMode、fullscreen/toggle、最新 instance 读取及 UndoRedo 栈可用态均经 workflows feature adapter 委托旧 Store。
+- 行为契约：Canvas action 引用未包装；canUndo/canRedo 仍严格按旧栈长度派生；缩放、fitView 与自动布局仍在执行时读取最新 instance。
+- 边界核对：Workflow Store 的 undo/redo、nodes/edges/setNodes/addBlock 与自动布局算法保持原入口；任一 Store、按钮 DOM/className/disabled/title/顺序均未修改。
+- 契约门禁：TypeScript 通过；Canvas 值/action 与 UndoRedo 可用态定向测试 `2 passed`；视觉/交互 `10 passed`。
+- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
+- 回滚方式：回滚本记录所在提交即可恢复 CanvasToolbar 对 Canvas/UndoRedo Store 的直接访问。
+- 下一步唯一入口：FR-060-05 从只读取 `selectedNodeId` 的 workflow 叶子编辑器开始建立 editor selector adapter；先逐一核对消费者，禁止迁移 nodes/edges 写动作或合并大组件。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

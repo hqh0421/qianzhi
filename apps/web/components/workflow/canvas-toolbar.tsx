@@ -8,8 +8,10 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
 import { MousePointer2, Hand, Redo2, Save, Undo2, Maximize2, Minimize2, Plus, ZoomIn, ZoomOut, Maximize, LayoutGrid, UploadCloud, Search } from 'lucide-react'
 import { useWorkflowStore } from '@/stores/workflow'
-import { useUndoRedoStore } from '@/stores/undo-redo'
-import { useCanvasStore } from '@/stores/canvas'
+import {
+  getWorkflowToolbarCanvasInstance,
+  useWorkflowToolbarStoreAdapter,
+} from '@/features/workflows/store/use-workflow-toolbar-store-adapter'
 import { getLayoutByElk, applyElkLayout } from './utils/elk-layout'
 import { registerSaveStatusCallback, setAutoSave, useAutoSave } from './auto-save'
 import { getAllBlocks } from '@/blocks/registry'
@@ -40,14 +42,9 @@ interface CanvasToolbarProps {
 export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarProps) {
   const undo = useWorkflowStore((s) => s.undo)
   const redo = useWorkflowStore((s) => s.redo)
-  const canUndo = useUndoRedoStore((s) => s.undoStack.length > 0)
-  const canRedo = useUndoRedoStore((s) => s.redoStack.length > 0)
+  const { canRedo, canUndo, isFullscreen, mode, setMode, toggleFullscreen } = useWorkflowToolbarStoreAdapter()
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [isPublishing, setIsPublishing] = useState(false)
-  const mode = useCanvasStore((s) => s.mode)
-  const setMode = useCanvasStore((s) => s.setMode)
-  const isFullscreen = useCanvasStore((s) => s.isFullscreen)
-  const toggleFullscreen = useCanvasStore((s) => s.toggleFullscreen)
   const autoSave = useAutoSave()
 
   // ── 工作流节点列表弹窗 ──
@@ -143,7 +140,7 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
     setIsLayouting(true)
     try {
       const { nodes, edges, setNodes } = useWorkflowStore.getState()
-      const { reactFlowInstance } = useCanvasStore.getState()
+      const reactFlowInstance = getWorkflowToolbarCanvasInstance()
       if (!nodes.length) return
 
       const layout = await getLayoutByElk(nodes, edges)
@@ -266,7 +263,7 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
       {/* 缩放控制 */}
       <button
         className="canvasToolbarButton"
-        onClick={() => useCanvasStore.getState().reactFlowInstance?.zoomIn()}
+        onClick={() => getWorkflowToolbarCanvasInstance()?.zoomIn()}
         title="放大"
         type="button"
       >
@@ -274,7 +271,7 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
       </button>
       <button
         className="canvasToolbarButton"
-        onClick={() => useCanvasStore.getState().reactFlowInstance?.zoomOut()}
+        onClick={() => getWorkflowToolbarCanvasInstance()?.zoomOut()}
         title="缩小"
         type="button"
       >
@@ -282,7 +279,7 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
       </button>
       <button
         className="canvasToolbarButton"
-        onClick={() => useCanvasStore.getState().reactFlowInstance?.fitView({ padding: 0.2 })}
+        onClick={() => getWorkflowToolbarCanvasInstance()?.fitView({ padding: 0.2 })}
         title="适应画布"
         type="button"
       >
