@@ -107,6 +107,7 @@
 | FR-070-01-05 | 已完成 | `7f85282` | 本记录所在提交 | Codex | WorkspaceMembersSection、权限谓词/测试、页面 callbacks | TypeScript；model `5 passed`；视觉/交互 `11 passed` | 执行 FR-070-01-06 |
 | FR-070-01-06 | 已完成 | `6d2ee27` | 本记录所在提交 | Codex | WorkspaceAuditSection、页面 props/callbacks、筛选交互门禁 | TypeScript；视觉/交互 `12 passed` | 执行 FR-070-01-07 |
 | FR-070-01-07 | 已完成 | `7c9e602` | 本记录所在提交 | Codex | WorkspaceSettingsShell、页面 children/props | TypeScript；视觉/交互 `12 passed` | 审计 FR-070-01-08 controller |
+| FR-070-01-08-00 | 已完成 | `57cca7a` | 本记录所在提交 | Codex | controller 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-01-08-01 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -995,6 +996,20 @@
 - 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复页面内联顶层设置壳。
 - 下一步唯一入口：FR-070-01-08 重新审计剩余约束与 controller；只有 load/switch/invite/member/audit/confirmation 能作为单一 hook 保持闭包和 effect 时序时才迁移，否则记录保留并直接阶段收口。
+
+## 2026-08-16 FR-070-01-08-00 工作区设置 controller 审计
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`57cca7a`
+- 结果提交：本记录所在提交
+- 审计证据：设置页现为约 259 行；逐一映射 17 组 state、7 项派生、load/effect/switch、邀请、成员、审计、confirmation 之间的闭包依赖。
+- 结论：拆成多个 hook 会暴露并交叉传递 load/setNotice/setConfirmation/workspaceId；选择单一 controller 整体搬运连续逻辑，能保持调用顺序并避免新增跨 hook 编排。
+- 页面保留：useRouter、返回工作台、clipboard、window.open 和四个组件的 JSX props 组装。
+- hook 输入：仅 `onLeaveWorkspace`；hook 输出为现有组件所需 state/derived/setters/actions，不新增业务抽象。
+- 明确禁止：controller 迁移时重排/合并请求、优化 effect dependencies、改变错误处理、拆 confirmation 闭包、修改 JSX/CSS/资源。
+- 运行门禁：本步骤只修改文档，TS/TSX/CSS/public 零改动。
+- 下一步唯一入口：FR-070-01-08-01 新增 `useWorkspaceSettingsController` 并整体搬运；补 mocked controller 关键行为后运行 API、视觉/交互门禁。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

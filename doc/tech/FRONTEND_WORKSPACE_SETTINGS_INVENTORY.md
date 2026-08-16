@@ -52,7 +52,8 @@
 | FR-070-01-05 | MembersSection | 成员检索、表格、权限 disabled 与 actions 展示 | TypeScript、权限矩阵 mock、视觉 |
 | FR-070-01-06 | AuditSection | filters、清除、导出和日志列表展示 | TypeScript、筛选 query/API、视觉 |
 | FR-070-01-07 | WorkspaceSettingsHeader | 返回、标题、tabs、下拉、notice、summary | TypeScript、下拉视觉/交互 |
-| FR-070-01-08 | data controller 审计/迁移 | 仅在展示边界稳定后整体搬运 load/switch/actions；不得拆散异步时序 | API 契约、成员生命周期、视觉/交互 |
+| FR-070-01-08-00 | data controller 审计 | 核对 state/闭包依赖并固定单一 hook 边界 | 只改文档 |
+| FR-070-01-08-01 | settings controller | 整体搬运连续的 state/derived/load/effect/actions；页面只组合 props | API 契约、mock controller 交互、视觉/交互 |
 | FR-070-01-09 | 阶段收口 | 复扫职责、行数、CSS/public、剩余风险 | 全量门禁、纯文档提交 |
 
 任何步骤若需要改 CSS 才能保持视觉，立即回退该步骤并重新选择组件边界，禁止以“像素修复”掩盖 DOM 不等价。
@@ -79,3 +80,18 @@ FR-070-01-02 只新增 `features/workspaces/model/workspace-settings.ts`，迁�
 - FR-070-01-05：成员标题/搜索/表格/actions 已原样迁入 `WorkspaceMembersSection`，disabled 条件提炼为纯权限谓词并覆盖 owner/admin/self 矩阵；页面继续持有 query、API 与 confirmation。TypeScript、model `5 passed`、视觉/交互 `11 passed`。
 - FR-070-01-06：审计标题、导出、filters、清除与日志列表已原样迁入 `WorkspaceAuditSection`；query/load/Blob 导出仍由页面持有。新增 security filter 交互后完整套件为 `12 passed`，CSS/public 零改动。
 - FR-070-01-07：settingsLayout/settingsContent、返回、标题/tabs、工作区下拉、notice 与 summary 已原样迁入 `WorkspaceSettingsShell`，三个内容区通过 children 保持原位置。TypeScript、视觉/交互 `12 passed`，CSS/public 零改动。
+
+## 7. Controller 审计结论
+
+展示边界稳定后，设置页剩余约 259 行，其中 state/derived/load/effect/actions 是一段连续且高度共享的闭包：邀请、成员、审计和 confirmation 都依赖同一个 `workspaceId`、`load`、`setNotice` 与 `setConfirmation`。
+
+禁止拆成多个相互调用的 hook。FR-070-01-08-01 采用单一 `useWorkspaceSettingsController`，整体搬运：
+
+- 17 组页面 state 与 current/capabilities/visibleMembers/pendingInvitations 派生；
+- auditSearch、load、section/filter effect、switchTo；
+- invite/resend、transfer/role/leave、audit export、executeConfirmation；
+- revoke invitation 与 remove member 的 confirmation 创建闭包。
+
+hook 唯一外部输入是退出工作区成功后的路由 callback；返回值只供现有四个组件组装 props。clipboard.writeText、window.open 和返回工作台 router.push 仍留在页面，因为它们是组件事件边界，不与数据 controller 共享状态。
+
+冻结要求：原 state 声明顺序、load 内 Promise.all 和条件请求、effect dependencies、每个 async action 的 try/catch/finally、localStorage/Blob URL 以及 confirmation onConfirm 闭包必须整体等价。
