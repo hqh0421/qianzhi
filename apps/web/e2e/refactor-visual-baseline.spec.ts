@@ -104,6 +104,7 @@ test.describe('FR-000 visual baseline', () => {
   test('sidebar conversation row keeps menu and rename cancellation behavior', async ({ page }) => {
     let listRequests = 0
     let pinnedPatch: unknown = null
+    let deleteRequests = 0
     await page.route('**/api/v1/conversations/conversations?**', (route) => {
       listRequests += 1
       return json(route, { conversations: [{
@@ -117,6 +118,10 @@ test.describe('FR-000 visual baseline', () => {
       }] })
     })
     await page.route('**/api/v1/conversations/conversations/visual-conversation-1', async (route) => {
+      if (route.request().method() === 'DELETE') {
+        deleteRequests += 1
+        return json(route, {})
+      }
       pinnedPatch = route.request().postDataJSON()
       return json(route, {
         conversation: {
@@ -141,6 +146,18 @@ test.describe('FR-000 visual baseline', () => {
     await page.getByRole('button', { name: '管理会话：基线对话' }).click()
     await page.getByRole('menuitem', { name: '置顶' }).click()
     await expect.poll(() => pinnedPatch).toEqual({ pinned: true })
+
+    await page.getByRole('button', { name: '管理会话：基线对话' }).click()
+    await page.getByRole('menuitem', { name: '删除' }).click()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('alertdialog')).toBeHidden()
+
+    await page.getByRole('button', { name: '管理会话：基线对话' }).click()
+    await page.getByRole('menuitem', { name: '删除' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click()
+    await expect.poll(() => deleteRequests).toBe(1)
+    await expect(page.getByRole('button', { name: '基线对话', exact: true })).toBeHidden()
     expect(listRequests).toBe(1)
   })
 

@@ -67,7 +67,6 @@ import {
   syncWorkflowInputs,
   toConversationStoreMessages,
   toWorkflowSavePayload,
-  type SidebarDeleteTarget,
 } from '@/features/workspace/model/workspace-page'
 import {
   createWorkspaceConversation,
@@ -100,6 +99,7 @@ import { useSidebarCollapseState } from '@/features/workspace/hooks/use-sidebar-
 import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-workspace-module-controller'
 import { useConversationListController } from '@/features/conversations/hooks/use-conversation-list-controller'
 import { useWorkflowListController } from '@/features/workflows/hooks/use-workflow-list-controller'
+import { useSidebarDeleteController } from '@/features/workspace/hooks/use-sidebar-delete-controller'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -182,8 +182,6 @@ export default function HomePage() {
   } = useWorkspaceLayoutState()
   const isFullscreen = useCanvasStore((s) => s.isFullscreen)
 
-  const [sidebarDeleteTarget, setSidebarDeleteTarget] = useState<SidebarDeleteTarget | null>(null)
-  const [isDeletingSidebarItem, setIsDeletingSidebarItem] = useState(false)
   const {
     isConversationHistoryCollapsed,
     isWorkflowListCollapsed,
@@ -270,6 +268,16 @@ export default function HomePage() {
     setWorkflows,
     workflow,
     workflows,
+  })
+  const {
+    cancelDelete: cancelSidebarDelete,
+    confirmDelete: confirmSidebarDelete,
+    deleting: isDeletingSidebarItem,
+    requestDelete: requestSidebarDelete,
+    target: sidebarDeleteTarget,
+  } = useSidebarDeleteController({
+    deleteConversation: deleteSidebarConversation,
+    deleteWorkflow,
   })
 
   // ── SSE 流式执行 ──
@@ -385,15 +393,6 @@ export default function HomePage() {
         // The static registry remains a safe offline fallback during startup.
       })
   }, [])
-
-  useEffect(() => {
-    if (!sidebarDeleteTarget || isDeletingSidebarItem) return
-    function closeDeleteDialog(event: KeyboardEvent) {
-      if (event.key === 'Escape') setSidebarDeleteTarget(null)
-    }
-    window.addEventListener('keydown', closeDeleteDialog)
-    return () => window.removeEventListener('keydown', closeDeleteDialog)
-  }, [isDeletingSidebarItem, sidebarDeleteTarget])
 
   useEffect(() => {
     if (activeModule === 'chat') {
@@ -1357,16 +1356,6 @@ export default function HomePage() {
     }
   }
 
-  async function confirmSidebarDelete() {
-    if (!sidebarDeleteTarget || isDeletingSidebarItem) return
-    setIsDeletingSidebarItem(true)
-    const deleted = sidebarDeleteTarget.kind === 'conversation'
-      ? await deleteSidebarConversation(sidebarDeleteTarget.id)
-      : await deleteWorkflow(sidebarDeleteTarget.id)
-    setIsDeletingSidebarItem(false)
-    if (deleted) setSidebarDeleteTarget(null)
-  }
-
   // ── Render ──
   const selectedStep = workflowRun?.steps.find((step) => step.nodeId === selectedNodeId) ?? null
 
@@ -1392,7 +1381,7 @@ export default function HomePage() {
           onCancelRename={cancelConversationRename}
           onDelete={(conversation) => {
             setSidebarConversationMenuId(null)
-            setSidebarDeleteTarget({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
+            requestSidebarDelete({ kind: 'conversation', id: conversation.id, name: displayConversationTitle(conversation.title) })
           }}
           onNewChat={newChat}
           onRenamingTitleChange={setRenamingConversationTitle}
@@ -1420,7 +1409,7 @@ export default function HomePage() {
           onCreate={createNewWorkflow}
           onDelete={(workflowItem) => {
             closeWorkflowMenu()
-            setSidebarDeleteTarget({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
+            requestSidebarDelete({ kind: 'workflow', id: workflowItem.id, name: workflowItem.name })
           }}
           onRenamingNameChange={setRenamingWorkflowName}
           onSelect={selectSidebarWorkflow}
@@ -1571,7 +1560,7 @@ export default function HomePage() {
       {activeModule === 'logs' && <LogsModule workflowRun={workflowRun} workflowRuns={workflowRuns} />}
       <SidebarDeleteDialog
         deleting={isDeletingSidebarItem}
-        onCancel={() => setSidebarDeleteTarget(null)}
+        onCancel={cancelSidebarDelete}
         onConfirm={() => void confirmSidebarDelete()}
         target={sidebarDeleteTarget}
       />

@@ -77,6 +77,7 @@
 | FR-040-04 | 已完成 | `d88d27c` | 本记录所在提交 | Codex | useConversationListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `9 passed` | 明日执行 FR-040-05 |
 | FR-040-05-01 | 已完成 | `1da4473` | 本记录所在提交 | Codex | createBlankWorkflow、纯函数测试、首页 import、台账 | TypeScript；定向 `18 passed`；视觉/交互 `9 passed` | 执行 FR-040-05-02 |
 | FR-040-05-02 | 已完成 | `cbb3bbf` | 本记录所在提交 | Codex | useWorkflowListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 下一 controller |
+| FR-040-06 | 已完成 | `3bc94be` | 本记录所在提交 | Codex | useSidebarDeleteController、首页调用、删除交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 收口 |
 | FR-050 | 未排期 | - | - | - | 工作台页面壳 | - | 等待 controller 稳定 |
 | FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
@@ -512,6 +513,22 @@
 - 门禁结果：TypeScript 通过；3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动。本地服务仅用于门禁，验证后已停止。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联工作流列表 controller。
 - 下一步唯一入口：重新审计 FR-040 剩余成组状态/副作用；优先选择不涉及 SSE、生成、运行、发布或 canvas replay 的 controller，若无安全边界则正式收口 FR-040 并进入 FR-050。
+
+## 2026-08-16 FR-040-06 抽离 useSidebarDeleteController
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`3bc94be`
+- 结果提交：本记录所在提交
+- 目标：整体搬运共享侧栏删除目标、删除中锁、Escape 监听和会话/工作流删除分派。
+- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-sidebar-delete-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 明确禁止：改变实际 delete API/controller、重复提交保护、成功/失败关闭规则、Overlay DOM/CSS/文案、SSE/生成/运行/发布。
+- 完成结果：删除目标、删除中锁、Escape effect、取消/请求/确认及按 kind 分派已整体迁入 controller；会话和工作流的实际删除实现继续由各自列表 controller 持有。
+- 交互契约：弹窗打开且非删除中时才注册 window keydown；Escape 关闭且不发 DELETE；再次打开确认后仅发 1 次 DELETE；删除中仍阻止重复确认和 Escape，只有实际删除返回 true 才清空目标。
+- 分派契约：conversation/workflow 仍按同一 `SidebarDeleteTarget.kind` 分派，两个列表 controller 的成功回退和错误 toast 未改变。
+- 门禁结果：TypeScript 通过；3 张视觉基线与 7 项交互共 `10 passed`；CSS 与 `public` 资源零改动。本地服务验证后已停止。
+- 回滚方式：回滚本记录所在提交即可恢复首页内联删除编排。
+- 下一步唯一入口：审计 FR-040 完成定义；剩余 controller 若均涉及生成/运行/发布/SSE/replay 高风险链路，则文档化收口 FR-040，并从最新基线进入 FR-050 页面壳。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
