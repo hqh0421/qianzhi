@@ -79,13 +79,13 @@
 | FR-040-05-02 | 已完成 | `cbb3bbf` | 本记录所在提交 | Codex | useWorkflowListController、首页调用、API/交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 下一 controller |
 | FR-040-06 | 已完成 | `3bc94be` | 本记录所在提交 | Codex | useSidebarDeleteController、首页调用、删除交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-040 收口 |
 | FR-040-07 | 已完成 | `01e1f9b` | 本记录所在提交 | Codex | useWorkspaceLayoutState 右栏页签、首页调用、交互门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-040 |
-| FR-050 | 进行中 | `55a2f60` | - | Codex | 工作台页面壳 | 待建立首个边界 | 执行 FR-050-01 |
+| FR-050 | 已完成 | `55a2f60` | 本记录所在提交 | Codex | 5 个工作台/会话/工作流壳层步骤 | TypeScript；视觉/交互持续 `10 passed` | 执行 FR-060-01 |
 | FR-050-01 | 已完成 | `a3907b8` | 本记录所在提交 | Codex | WorkspaceSidebarShell、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-02 |
 | FR-050-02 | 已完成 | `db7e54b` | 本记录所在提交 | Codex | WorkflowStudioShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-03 |
 | FR-050-03 | 已完成 | `de595dc` | 本记录所在提交 | Codex | WorkspaceContentShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 审计 FR-050 收口 |
 | FR-050-04 | 已完成 | `c93e05e` | 本记录所在提交 | Codex | ChatWorkspace、首页 props、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 执行 FR-050-05 |
 | FR-050-05 | 已完成 | `e795a31` | 本记录所在提交 | Codex | WorkspaceShell、首页 slots、视觉门禁、台账 | TypeScript；视觉/交互 `10 passed` | 收口 FR-050 并进入 FR-060 |
-| FR-060 | 未排期 | - | - | - | Store 适配与职责拆分 | - | 页面拆分后执行 |
+| FR-060 | 待启动 | - | - | Codex | Store 适配与职责拆分 | - | FR-060-01 先做职责/消费者审计 |
 | FR-070 | 未排期 | - | - | - | 其他大模块 | - | 按风险顺序逐个执行 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -644,6 +644,21 @@
 - 门禁结果：TypeScript 通过；从干净的 3000 端口执行 3 张视觉基线与 7 项交互共 `10 passed`；精确清理测试产生的 node listener 后，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页内联 hydration 与顶层 main。
 - 下一步唯一入口：独立提交 FR-050 阶段收口文档，核对首页职责和依赖清单后进入 FR-060；不得在收口提交中夹带代码。
+
+## 2026-08-16 FR-050 阶段收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`87b6fa9`
+- 结果提交：本记录所在提交
+- 阶段范围：依次建立 `WorkspaceSidebarShell`、`WorkflowStudioShell`、`WorkspaceContentShell`、`ChatWorkspace`、`WorkspaceShell` 五个稳定壳层边界；FR-030 已完成的侧栏叶子/分组组件继续复用。
+- 完成定义核对：首页的可见顶层 DOM 与条件已由壳层固定，`app/page.tsx` 负责页面组合、业务节点 props 与尚未迁移的高风险流程；每个壳步骤均独立提交并推送。
+- 规模证据：`apps/web/app/page.tsx` 当前 1493 行；相比 FR-040 收口 1571 行减少 78 行，相比 FR-001 的 2382 行减少 889 行。阶段内 CSS、`apps/web/public/` 与可见文案零改动。
+- 门禁证据：五个步骤均通过 TypeScript；每步从干净端口执行 3 张视觉基线与 7 项交互，均为 `10 passed`；最终无 3000/3001 测试 listener 残留。
+- 仍保留的高风险职责：workflow/conversation context、生成与预览、运行与审批、发布、canvas replay/sync、auto-save、全局快捷键、AbortController 和 SSE 生命周期。它们未因壳层拆分而改变所有权或时序。
+- FR-060 安全入口：先审计 `workflow`、`execution`、`conversation`、`canvas`、`undo-redo` 的状态字段和消费者；首个代码步骤只能新增兼容 adapter/selector 并迁移一个低风险调用方，禁止一次性重命名、拆分或互相调用 Store。
+- 回滚方式：本提交只有文档；代码回滚按 FR-050-01 至 FR-050-05 的独立提交逆序执行。
+- 下一步唯一入口：FR-060-01 形成 Store 职责/消费者审计与最小迁移顺序，确认首个 adapter 的冻结契约后再写代码。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
