@@ -37,9 +37,9 @@ import { useGenerateStream } from '@/hooks/use-generate-stream'
 import { type AgentResourceRef, type AgentSurface } from '@/hooks/use-agent-chat'
 import { useAgentChatStream } from '@/hooks/use-agent-chat-stream'
 import { useWorkflowStore } from '@/stores/workflow'
-import { useUndoRedoStore } from '@/stores/undo-redo'
 import { useExecutionStore } from '@/stores/execution'
 import { useWorkflowExecutionPageStoreAdapter } from '@/features/workflows/store/use-workflow-execution-page-store-adapter'
+import { useWorkflowHistoryAvailability } from '@/features/workflows/store/use-workflow-history-store-adapter'
 import { useAutoSave, notifySaveStatus } from '@/components/workflow/auto-save'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
@@ -325,10 +325,7 @@ export default function HomePage() {
   }, [canvasNodes, selectedNodeId])
 
   // ── Undo/Redo ──
-  const undoStack = useUndoRedoStore((s) => s.undoStack)
-  const redoStack = useUndoRedoStore((s) => s.redoStack)
-  const canUndo = undoStack.length > 0
-  const canRedo = redoStack.length > 0
+  const { canRedo, canUndo } = useWorkflowHistoryAvailability()
 
   // ── canvas 同步时间戳：加载/生成/切换工作流后 3 秒内跳过 auto-save ──
   const lastSyncTimeRef = useRef(0)
