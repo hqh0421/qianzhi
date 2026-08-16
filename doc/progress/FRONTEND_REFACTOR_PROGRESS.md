@@ -116,6 +116,7 @@
 | FR-070-02-03 | 已完成 | `c6136da` | 本记录所在提交 | Codex | files DTO/filters/size/kind/type/editable/filter-sort-stats 纯 model | TypeScript；model `6 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-04 API 门面 |
 | FR-070-02-04 | 已完成 | `685dd49` | 本记录所在提交 | Codex | files API path/request 门面与页面等价调用 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-05 Header/Stats/Controls |
 | FR-070-02-05 | 已完成 | `af7248a` | 本记录所在提交 | Codex | FilesPageHeader/FilesOptions 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-06 FileList |
+| FR-070-02-06 | 已完成 | `4ff0a50` | 本记录所在提交 | Codex | FilesList loading/empty/grid rows 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-07 Dialogs |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1147,6 +1148,25 @@
 - 样式冻结：相对 `af7248a` 未修改 CSS/public；className、文案、图标尺寸和响应式 DOM 零变化。
 - 回滚方式：`git revert <FR-070-02-05 结果提交>`。
 - 下一步唯一入口：FR-070-02-06 抽离 FileList（loading/empty/header/items）；必须保持 `.filesCards.filesList > .filesListHeader/.filesCard`、display:contents 后代、footer span 顺序和 folder/actions 键盘/冒泡语义。
+
+## 2026-08-16 FR-070-02-06 抽离 FilesList
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`4ff0a50`
+- 结果提交：本记录所在提交
+- 目标：原样搬运 loading、empty、list header/items 三个互斥分支为单一无状态 FilesList。
+- 允许修改：文件页、`features/files/components/files-list.tsx`、专项清单和本台账。
+- 明确禁止：新增 wrapper、改变 `.filesCards.filesList` 直接子级、display:contents 后代/footer span 顺序、folder role/tabIndex/keyboard、actions stopPropagation、下载/edit/delete 条件、state/actions/API、CSS/public。
+- 实际修改：新增 135 行无状态 `FilesList`，三个互斥分支各自直接返回原 `.filesLoader`、`.filesEmpty` 或 `.filesCards.filesList` 根；页面降至 262 行。
+- DOM 等价：list header 与每个 card 仍是 filesList 直接子级；cardTop/cardFooter、meta、actions 和 footer 三个 span 顺序不变，CSS grid/display:contents/nth-child 契约保持。
+- 事件等价：folder click/Enter/Space、preventDefault、role/tabIndex、actions stopPropagation、download href、editable 条件与 delete callback 保持。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：files model/API `9 passed`。
+- E2E/视觉：完整视觉/交互 `16 passed`，文件页截图、键盘导航、download/edit/delete 和 reload 均通过。
+- 样式冻结：相对 `4ff0a50` 未修改 CSS/public；无新增浏览器 wrapper 或可见变化。
+- 回滚方式：`git revert <FR-070-02-06 结果提交>`。
+- 下一步唯一入口：FR-070-02-07 抽离 editor/create/delete 三个 Dialog；只接收 state/value/callback props，必须保持 overlay mouse/click 事件、stopPropagation、disabled、role 和所有 DOM/className。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

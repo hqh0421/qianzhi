@@ -2,39 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Download,
-  File,
-  FileCode,
   FileText,
-  Files,
-  Folder,
-  FolderPlus,
-  Image,
   Loader2,
   Save,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react'
-import { formatDate } from '@/lib/datetime'
 import {
   createWorkspaceFile,
   deleteWorkspaceFile,
-  filePaths,
   listWorkspaceFiles,
   readWorkspaceFileContent,
   saveWorkspaceFileContent,
   uploadWorkspaceFile,
 } from '@/features/files/api/files'
+import { FilesList } from '@/features/files/components/files-list'
 import { FilesOptions } from '@/features/files/components/files-options'
 import { FilesPageHeader } from '@/features/files/components/files-page-header'
 import {
-  formatFileSize,
   getDisplayFileItems,
-  getFileKind,
   getFileStats,
-  getTypeInfo,
-  isEditable,
   isFolder,
   type FileItem,
   type FileScopeFilter,
@@ -42,15 +29,6 @@ import {
   type SortOrder,
 } from '@/features/files/model/files'
 import './page.css'
-
-function getFileIcon(item: FileItem) {
-  const kind = getFileKind(item)
-  if (kind === 'folder') return <Folder size={18} />
-  if (kind === 'image') return <Image size={18} />
-  if (kind === 'code' || kind === 'data') return <FileCode size={18} />
-  if (kind === 'document') return <FileText size={18} />
-  return <File size={18} />
-}
 
 export default function FilesPage() {
   const [files, setFiles] = useState<FileItem[]>([])
@@ -246,80 +224,17 @@ export default function FilesPage() {
             typeFilter={typeFilter}
           />
 
-          {loading ? (
-            <div className="filesLoader"><Loader2 size={24} className="spin" /></div>
-          ) : displayItems.length === 0 ? (
-            <div className="filesEmpty">
-              <Files size={38} />
-              <p>{search || typeFilter !== 'all' ? '没有匹配的文件' : '这里还没有文件'}</p>
-              {!search && typeFilter === 'all' ? (
-                <div className="filesEmptyActions">
-                  <button className="filesChip filesChipPrimary" onClick={() => fileInputRef.current?.click()} type="button"><Upload size={14} />上传文件</button>
-                  <button className="filesChip" onClick={handleNewFolder} type="button"><FolderPlus size={14} />新建文件夹</button>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <div className="filesCards filesList">
-              <div className="filesListHeader" role="row">
-                <span className="filesListNameHeader">名称</span>
-                <span>类型</span>
-                <span>大小</span>
-                <span>归属</span>
-                <span>更新时间</span>
-                <span>操作</span>
-              </div>
-              {displayItems.map((item) => {
-                const folder = isFolder(item)
-                const typeInfo = getTypeInfo(item)
-                return (
-                  <div
-                    key={item.id}
-                    className={`filesCard ${folder ? 'folder' : ''}`}
-                    onClick={folder ? () => handleFolderClick(item) : undefined}
-                    onKeyDown={(event) => {
-                      if (!folder || (event.key !== 'Enter' && event.key !== ' ')) return
-                      event.preventDefault()
-                      handleFolderClick(item)
-                    }}
-                    role={folder ? 'button' : undefined}
-                    tabIndex={folder ? 0 : undefined}
-                  >
-                    <div className="filesCardTop">
-                      <div className="filesCardIcon" style={{ color: typeInfo.color, background: `${typeInfo.color}12` }}>
-                        {getFileIcon(item)}
-                      </div>
-                      <div className="filesCardActions" onClick={(event) => event.stopPropagation()}>
-                        {!folder && (
-                          <a className="filesActionBtn" href={filePaths.download(item.id)} title="下载">
-                            <Download size={14} />
-                          </a>
-                        )}
-                        {isEditable(item) ? (
-                          <button className="filesActionBtn" onClick={() => handleOpenEditor(item)} title="编辑" type="button">
-                            <FileText size={14} />
-                          </button>
-                        ) : null}
-                        <button className="filesActionBtn filesDeleteBtn" onClick={() => setDeleteTarget(item)} title="删除" type="button">
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="filesCardName" title={item.name}>{item.name}</div>
-                    <div className="filesCardMeta">
-                      <span className="filesTypeBadge" style={{ color: typeInfo.color, background: `${typeInfo.color}12` }}>{typeInfo.label}</span>
-                      {item.metadata?.source === 'chat_attachment' ? <span className="filesSourceBadge">会话上传</span> : null}
-                    </div>
-                    <div className="filesCardFooter">
-                      <span>{folder ? '—' : formatFileSize(item.size)}</span>
-                      <span>{item.resource_scope === 'personal' ? '个人' : '团队'} · {item.created_by || '我'}</span>
-                      <span>{formatDate(item.updated_at || item.created_at)}</span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
+          <FilesList
+            items={displayItems}
+            loading={loading}
+            onDelete={setDeleteTarget}
+            onNewFolder={() => void handleNewFolder()}
+            onOpenEditor={(item) => void handleOpenEditor(item)}
+            onOpenFolder={handleFolderClick}
+            onUpload={() => fileInputRef.current?.click()}
+            search={search}
+            typeFilter={typeFilter}
+          />
         </div>
       </div>
 
