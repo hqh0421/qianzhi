@@ -32,7 +32,8 @@ app route -> feature controller/component -> feature api/model -> shared api
 
 | 路由/入口 | 当前实现 | 当前职责 | 目标 feature |
 | :--- | :--- | :--- | :--- |
-| `/` | `app/page.tsx` | 工作台壳、会话、工作流、请求、弹窗和模式切换 | `workspace`、`conversations`、`workflows` |
+| `/chat/new` | `app/chat/new/page.tsx` → 复用 `app/page.tsx` | 登录默认的新对话主工作台；pathname 强制 chat，避免恢复旧 workflow/logs 模块 | `workspace`、`conversations`、`workflows` |
+| `/` | `app/page.tsx` | 旧链接兼容工作台入口；继续支持 workflow query/localStorage 语义，不在 FR-ROUTE-01 强制重定向 | `workspace`、`conversations`、`workflows` |
 | `/settings/workspace` | `app/settings/workspace/page.tsx`（122 行） | FR-070-01 已收口：页面仅保留 router/浏览器事件与 feature props 组合；数据闭包、纯 model、API 和展示组件归入 feature | `workspaces` |
 | `/settings/models` | `app/settings/models/**` | 模型供应商、模型目录和默认模型 | `model-settings` |
 | `/files` | `app/files/page.tsx`（496 行） | FR-070-02 审计：22 组 state、列表/上传/创建/删除/编辑请求、文件夹导航和全部 JSX；按专项清单渐进拆分 | `files` |
@@ -42,7 +43,7 @@ app route -> feature controller/component -> feature api/model -> shared api
 | `/tables/**` | `app/tables/**` | 表定义、行列编辑、导入导出 | `tables` |
 | `/workflow-apps` | `app/workflow-apps/**` | 工作流发布入口、定时任务和 API 指引 | `workflows` |
 | `/logs` | `app/logs/page.tsx` 与 `components/workspace/logs/**` | 运行记录、链路与详情 | `workflows` |
-| 认证路由 | `app/login`、密码恢复、邀请接受 | 登录、恢复与邀请接受 | `auth` |
+| 认证路由 | `app/login`、密码恢复、邀请接受 | 登录、恢复与邀请接受；缺省或 root next 登录后进入 `/chat/new`，安全非根深链保持 | `auth` |
 
 `app/api/**/route.ts` 是浏览器与后端之间的代理/流式边界，不得在页面拆分时顺带迁移或改变响应语义。
 

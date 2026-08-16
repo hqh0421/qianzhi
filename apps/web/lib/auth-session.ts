@@ -23,6 +23,8 @@ export interface AuthReply {
   workspaces: AuthWorkspace[]
 }
 
+export const DEFAULT_AUTHENTICATED_PATH = '/chat/new'
+
 export function persistAuthenticatedWorkspace(reply: Pick<AuthReply, 'workspaces'>) {
   // Token persistence is owned by HttpOnly cookies. Remove legacy browser-readable tokens.
   localStorage.removeItem('qianzhi_auth_token')
@@ -40,8 +42,8 @@ export function clearClientSession() {
   localStorage.removeItem('qianzhi_workspace_id')
 }
 
-export function safeNextPath(value: string | null, fallback = '/') {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/login')) return fallback
+export function safeNextPath(value: string | null, fallback = DEFAULT_AUTHENTICATED_PATH) {
+  if (!value || value === '/' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/login')) return fallback
   return value
 }
 

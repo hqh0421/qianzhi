@@ -548,4 +548,36 @@ test.describe('FR-000 visual baseline', () => {
     await expect(page.locator('.chatModule')).toBeVisible()
     await expect.poll(() => page.evaluate(() => localStorage.getItem('qianzhi_activeModule'))).toBe('chat')
   })
+
+  test('login submission lands on the new-chat route with the chat module active', async ({ context, page }) => {
+    let loggedIn = false
+    await context.clearCookies()
+    await page.route('**/api/v1/auth/me', (route) => {
+      if (loggedIn) return json(route, baselineUser)
+      return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ detail: 'unauthorized' }) })
+    })
+    await page.route('**/api/v1/auth/login', (route) => {
+      loggedIn = true
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json; charset=utf-8',
+        headers: { 'Set-Cookie': 'qianzhi_access_token=login-route-session; Path=/; SameSite=Lax' },
+        body: JSON.stringify({
+          access_token: 'login-route-access',
+          refresh_token: 'login-route-refresh',
+          user: baselineUser,
+          workspaces: [baselineWorkspace],
+        }),
+      })
+    })
+    await page.addInitScript(() => localStorage.setItem('qianzhi_activeModule', 'workflow'))
+    await page.goto('/login?next=%2F')
+    await expect(page.getByTestId('auth-submit')).toBeEnabled()
+    await page.getByLabel('邮箱号').fill('baseline@example.test')
+    await page.getByLabel('密码', { exact: true }).fill('baseline-password')
+    await page.getByTestId('auth-submit').click()
+    await expect(page).toHaveURL('/chat/new')
+    await expect(page.locator('.chatModule')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('qianzhi_activeModule'))).toBe('chat')
+  })
 })

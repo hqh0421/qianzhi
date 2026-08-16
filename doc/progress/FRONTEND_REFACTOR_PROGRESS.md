@@ -1,6 +1,6 @@
 # 前端无样式变更重构进度台账
 
-更新时间：2026-08-15
+更新时间：2026-08-16
 
 状态：进行中
 
@@ -110,7 +110,7 @@
 | FR-070-01-08-00 | 已完成 | `57cca7a` | 本记录所在提交 | Codex | controller 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-01-08-01 |
 | FR-070-01-08-01 | 已完成 | `e8fc837` | 本记录所在提交 | Codex | useWorkspaceSettingsController、页面组合、mock/API/视觉门禁 | TypeScript；model/API `8 passed`；视觉/交互 `12 passed` | 执行 FR-070-01-09 收口 |
 | FR-070-01-09 | 已完成 | `3fc0c84` | 本记录所在提交 | Codex | 工作区设置职责/依赖/行数/API/CSS/public/门禁复扫 | 文档审计；代码门禁复用 `3fc0c84` 的完整证据 | 执行 FR-070-02-01 文件页审计 |
-| FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 先冻结测试，再按 model/API/components/controller 顺序 | 执行 FR-070-02-02 文件页基线 |
+| FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 前 7/10 步完成，生产样式持续冻结 | 明日执行 FR-070-02-08-00 controller 审计 |
 | FR-070-02-01 | 已完成 | `249c414` | 本记录所在提交 | Codex | 496 行页面职责、22 组 state、请求/DOM/CSS 与九步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-02-02 |
 | FR-070-02-02 | 已完成 | `2405fcc` | 本记录所在提交 | Codex | 文件页 mock、桌面截图、查询/筛选/导航/CRUD 交互门禁 | TypeScript；文件页 `4 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-03 纯 model/types |
 | FR-070-02-03 | 已完成 | `c6136da` | 本记录所在提交 | Codex | files DTO/filters/size/kind/type/editable/filter-sort-stats 纯 model | TypeScript；model `6 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-04 API 门面 |
@@ -118,6 +118,7 @@
 | FR-070-02-05 | 已完成 | `af7248a` | 本记录所在提交 | Codex | FilesPageHeader/FilesOptions 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-06 FileList |
 | FR-070-02-06 | 已完成 | `4ff0a50` | 本记录所在提交 | Codex | FilesList loading/empty/grid rows 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-07 Dialogs |
 | FR-070-02-07 | 已完成 | `4560dac` | 本记录所在提交 | Codex | FilesEditor/Create/DeleteDialog 无状态展示边界 | TypeScript；model/API `9 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-08-00 controller 审计 |
+| FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1187,6 +1188,40 @@
 - 样式冻结：相对 `4560dac` 未修改 CSS/public；无新增 DOM wrapper、文案或可见变化。
 - 回滚方式：`git revert <FR-070-02-07 结果提交>`。
 - 下一步唯一入口：FR-070-02-08-00 只审计剩余 22 组 state、load/search effect、folder/editor/create/delete/upload 闭包与 ref 边界，决定单一 files controller 输入输出；不得先移动代码。
+
+## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`6fc22f0`
+- 结果提交：本记录所在提交
+- 用户目标：登录成功后默认进入“新对话”主页面，并为该页面建立明确子路由。
+- 路由决策：使用 `/chat/new`；复用现有主工作台组件，不复制/移动 `app/page.tsx`，不修改可见样式。
+- 兼容规则：无 next 或 `next=/` 进入 `/chat/new`；合法非根深链继续返回原路径；外部、`//` 与 `/login` next 继续拒绝。
+- 新对话规则：`/chat/new` 必须覆盖历史 `qianzhi_activeModule=workflow/logs` 为 chat，避免 URL 名为新对话却显示旧模块。
+- 允许修改：auth 路径 helper、`app/chat/new/page.tsx`、workspace module controller、路由/交互测试、依赖/进度文档。
+- 明确禁止：复制主页面、修改登录/首页 DOM/CSS/文案、改认证 API/cookie/workspace key、破坏合法 next 深链或夹带用户现有修改。
+- 实际实现：新增 `app/chat/new/page.tsx` 直接复用现有主页面；默认 authenticated path 改为 `/chat/new`，`next=/` 也 canonicalize 到该路径；workspace module controller 在该 pathname 下优先选择 chat。
+- 深链兼容：`/files`、`/?workflowId=...` 等合法非根 next 原样保留；外部 URL、protocol-relative 和 `/login` 循环继续回退，显式 caller fallback 仍可用。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：auth landing path `4 passed`，覆盖缺省/root、安全深链、恶意 next 与显式 fallback。
+- 登录交互：真实 mock 401 检查态、表单 POST `/auth/login`、Set-Cookie、full navigation 后到 `/chat/new`；即使 localStorage 保存 workflow，也验证 chat 可见且持久化为 chat。
+- E2E/视觉：完整套件提升至 `17 passed`；原工作台、工作区设置/下拉、文件页四张截图继续一致。
+- 样式冻结：未修改任何 CSS/public、登录或首页 DOM/文案；主页面代码没有复制。
+- 回滚方式：`git revert <FR-ROUTE-01 结果提交>`。
+- 后续规则：新登录默认入口使用 `/chat/new`；根 `/` 暂作兼容入口，不在本次需求中强制重定向，避免破坏带 workflow query 的旧链接。
+
+## 2026-08-16 今日停止点与剩余重构进度
+
+- 今日状态：按用户要求，在完成登录新对话子路由后停止继续迁移；所有已完成代码步骤均已独立验证，当前提交完成后推送 `origin/v1`。
+- 已完成基础阶段：FR-000、FR-001、FR-010、FR-020、FR-030、FR-040、FR-050、FR-060 全部完成。
+- 已完成其他模块：FR-070-01 工作区设置九步全部完成并收口；登录默认落点 FR-ROUTE-01 完成。
+- 当前模块进度：FR-070-02 文件页已完成 01 审计、02 基线、03 model、04 API、05 header/options、06 list、07 dialogs；共完成计划 10 个步骤中的 7 个。
+- 文件页剩余 3 步：FR-070-02-08-00 controller 审计、FR-070-02-08-01 单一 controller 迁移、FR-070-02-09 阶段收口。
+- FR-070 后续大模块（按既定风险顺序）：03 智能体页、04 模型设置、05 集成中心、06 知识库详情、07 数据表详情、08 工作流节点面板、09 工作流编辑器核心。每个模块均须先审计/补基线，再按纯 model/API/展示/controller 的最小闭环执行，不能跨模块混合。
+- FR-080 尚未开始：删除无调用兼容出口、更新最终架构/feature 所有权、循环依赖检查、完整 TypeScript/E2E/build、全局 CSS/public 冻结与完成审计。
+- 进度表达：FR-070 的 9 个大模块中，工作区设置 1 个已收口，文件页为第 2 个且完成 7/10 步；其余 7 个大模块未启动。不同模块风险/工作量差异很大，不用虚假总百分比代替上述可核验证据。
+- 明日唯一入口：从本记录所在提交开始执行 FR-070-02-08-00，只做 files controller 闭包审计并独立提交；禁止直接写 hook、修改 CSS/public 或夹带当前工作区中的依赖锁/后端修改。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

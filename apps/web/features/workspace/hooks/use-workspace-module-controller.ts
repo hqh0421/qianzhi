@@ -12,8 +12,11 @@ export function useWorkspaceModuleController({ restoreSidebarCollapseState }: Op
   useEffect(() => {
     const saved = localStorage.getItem('qianzhi_activeModule')
     const requestedModule = new URLSearchParams(window.location.search).get('module')
+    const requestedNewChat = window.location.pathname === '/chat/new'
     restoreSidebarCollapseState()
-    if (requestedModule === 'workflow') {
+    if (requestedNewChat) {
+      setActiveModule('chat')
+    } else if (requestedModule === 'workflow') {
       setActiveModule('workflow')
     } else if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
       setActiveModule(saved)
