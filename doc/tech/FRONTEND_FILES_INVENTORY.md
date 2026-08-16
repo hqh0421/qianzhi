@@ -93,3 +93,4 @@ features/files/components
 ## 6. 迁移记录
 
 - FR-070-02-02：已在生产代码零改动前提下新增稳定文件/文件夹 mock、1440×900 `files-page.png` 和 4 项文件页交互/请求测试；文件页专项 `4 passed`，完整视觉/交互套件提升至 `16 passed`。覆盖下载 href、搜索 query、筛选排序、键盘导航、文件/文件夹创建、上传、编辑和删除；CSS/public 零改动。
+- FR-070-02-03：DTO、filters、size/extension/folder/kind/type/editable、filter-sort 与 stats 已迁入 116 行纯 model；页面仅改 import/useMemo 调用并降至 410 行，JSX/state/effect/API 不变。model `6 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。

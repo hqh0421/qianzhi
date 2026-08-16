@@ -113,6 +113,7 @@
 | FR-070-02 | 进行中 | `249c414` | - | Codex | 文件页 | 先冻结测试，再按 model/API/components/controller 顺序 | 执行 FR-070-02-02 文件页基线 |
 | FR-070-02-01 | 已完成 | `249c414` | 本记录所在提交 | Codex | 496 行页面职责、22 组 state、请求/DOM/CSS 与九步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-02-02 |
 | FR-070-02-02 | 已完成 | `2405fcc` | 本记录所在提交 | Codex | 文件页 mock、桌面截图、查询/筛选/导航/CRUD 交互门禁 | TypeScript；文件页 `4 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-03 纯 model/types |
+| FR-070-02-03 | 已完成 | `c6136da` | 本记录所在提交 | Codex | files DTO/filters/size/kind/type/editable/filter-sort-stats 纯 model | TypeScript；model `6 passed`；完整视觉/交互 `16 passed` | 执行 FR-070-02-04 API 门面 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -1087,6 +1088,25 @@
 - 浏览器检查：Next `/files` 编译并加载成功，所有 mock 请求命中预期方法/路径；测试服务器与临时结果已清理。
 - 回滚方式：`git revert <FR-070-02-02 结果提交>`。
 - 下一步唯一入口：FR-070-02-03 只迁移 DTO、filters 与确定性 size/kind/type/editable/filter-sort-stats 纯 model 并补测试；不得移动 JSX、state、effect、API 或修改样式。
+
+## 2026-08-16 FR-070-02-03 文件页纯 model/types
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`c6136da`
+- 结果提交：本记录所在提交
+- 目标：迁移 DTO、筛选项和确定性 size/kind/type/editable/filter-sort-stats 逻辑，建立无 React/DOM/API 副作用的 files model。
+- 允许修改：文件页、`features/files/model/files.ts`、纯函数测试、专项清单和本台账。
+- 明确禁止：移动或修改 JSX、22 组 state、ref、effect、load/actions/fetch、DOM/className/文案、CSS/public、依赖。
+- 实际修改：新增 116 行 files 纯 model，迁移 DTO、scope/sort types、type filters、size/extension/folder/kind/type/editable、filter-sort 和 stats；页面仅替换 import 与两个 useMemo 调用，降至 410 行。
+- 纯函数等价：保留 MIME/扩展名判断优先级、PDF 标签颜色、editable allowlist、缺省 team、chat source、文件夹优先、中文 locale、时间/方向排序及非突变语义。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：`files-model.spec.ts` `6 passed`，覆盖单位边界、扩展名、kind/type、editable、筛选排序/不突变和统计。
+- E2E/视觉：完整 `refactor-visual-baseline.spec.ts` `16 passed`，文件页与原三张冻结截图均零差异，CRUD/query/导航交互继续通过。
+- 样式冻结：相对 `c6136da` 未修改任何 CSS 或 public 资源；页面 JSX、state/effect/fetch 零改动。
+- 浏览器检查：复用现有本地 Next 服务，页面编译/请求正常；仅清理本轮测试结果，不干预外部运行进程。
+- 回滚方式：`git revert <FR-070-02-03 结果提交>`。
+- 下一步唯一入口：FR-070-02-04 建立 files API 门面并迁移页面等价调用；先固定 path/query/body/header 响应契约，不移动 state/effect/actions/JSX 或修改样式。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
