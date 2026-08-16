@@ -102,6 +102,7 @@
 | FR-070-01 | 进行中 | `db7e7de` | - | Codex | 工作区设置页 | 审计先行 | 执行 FR-070-01-01 |
 | FR-070-01-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 页面职责、DOM/API 冻结、九步迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-01-02 |
 | FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
+| FR-070-01-03 | 已完成 | `5c7d4de` | 本记录所在提交 | Codex | WorkspaceConfirmationDialog、页面 props、弹窗交互门禁 | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-04 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -904,6 +905,23 @@
 - 样式/资源冻结：三份设置页 CSS 与 `apps/web/public/workspace-ui/**` 零改动；icon 方框比例和下拉位置保持；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复页面内联纯函数与重复邀请过滤。
 - 下一步唯一入口：FR-070-01-03 抽离 ConfirmationDialog，只搬运原 modal DOM 与 props/callback；不得修改 overlay/stopPropagation/disabled/className/文案或 confirmation controller。
+
+## 2026-08-16 FR-070-01-03 抽离 WorkspaceConfirmationDialog
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`5c7d4de`
+- 结果提交：本记录所在提交
+- 目标：将设置页确认弹窗原样迁入 workspaces feature component，页面继续持有 confirmation/confirming 与执行 controller。
+- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-confirmation-dialog.tsx`、视觉/交互基线 spec、专项清单、本台账。
+- 明确禁止：改变 overlay/dialog DOM、stopPropagation、overlay/关闭/取消/确认事件、disabled、className、aria、图标、文案、confirmation 闭包与错误处理、CSS/资源。
+- 完成结果：新增 `WorkspaceConfirmationDialog` 与导出的 confirmation 类型，原样持有 overlay、dialog、关闭按钮、警告图标、标题/描述和 footer；页面只传 state 与 controller callbacks。
+- DOM/事件契约：根元素、直接子级、className、role/aria、stopPropagation、overlay/关闭/取消/确认事件、confirming 文案与 disabled 均保持。
+- controller 边界：confirmation 闭包、executeConfirmation、错误 notice、setConfirming 和 setConfirmation 仍由页面持有，未迁移任何 API。
+- 门禁增强：新增真实设置页 pending invitation mock，验证 dialog 内点击不关闭、overlay 与取消按钮关闭；TypeScript 通过，三张视觉基线与八项交互共 `11 passed`。
+- 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动，icon 比例、下拉位置和关闭弹窗视觉不变；3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复页面内联 modal，并移除新增交互用例。
+- 下一步唯一入口：FR-070-01-04 抽离 InvitationsSection；只接收 props/callbacks，必须原样保留邀请 icon 方框、两列 DOM、form/testid、token box 和 pending list 条件。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

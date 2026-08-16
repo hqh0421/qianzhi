@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, ChevronDown, Copy, Download, X } from 'lucide-react'
+import { ChevronDown, Copy, Download } from 'lucide-react'
 import {
   createWorkspaceInvitation,
   exportWorkspaceAuditLogs,
@@ -35,14 +35,11 @@ import {
   workspaceAuditResourceLabel,
   workspaceRoles,
 } from '@/features/workspaces/model/workspace-settings'
+import {
+  WorkspaceConfirmationDialog,
+  type WorkspaceConfirmation,
+} from '@/features/workspaces/components/workspace-confirmation-dialog'
 import './workspace.css'
-
-type Confirmation = {
-  title: string
-  description: string
-  confirmLabel: string
-  onConfirm: () => Promise<void>
-}
 
 export default function WorkspaceSettingsPage() {
   const router = useRouter()
@@ -62,7 +59,7 @@ export default function WorkspaceSettingsPage() {
   const [invitationUrl, setInvitationUrl] = useState('')
   const [invitationWorkspaceId, setInvitationWorkspaceId] = useState('')
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null)
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [confirmation, setConfirmation] = useState<WorkspaceConfirmation | null>(null)
   const [confirming, setConfirming] = useState(false)
   const current = useMemo(() => workspaces.find(workspace => workspace.id === workspaceId), [workspaces, workspaceId])
   const canManageMembers = Boolean(capabilities['workspace.member.manage'])
@@ -365,20 +362,12 @@ export default function WorkspaceSettingsPage() {
           )}
         </section>
       </div>
-      {confirmation && (
-        <div className="workspaceModalOverlay" role="presentation" onMouseDown={() => !confirming && setConfirmation(null)}>
-          <section className="workspaceConfirmModal" role="dialog" aria-modal="true" aria-labelledby="workspace-confirm-title" onMouseDown={event => event.stopPropagation()}>
-            <button className="workspaceModalClose" aria-label="关闭" disabled={confirming} onClick={() => setConfirmation(null)}><X size={18} /></button>
-            <div className="workspaceModalIcon"><AlertTriangle size={20} /></div>
-            <h2 id="workspace-confirm-title">{confirmation.title}</h2>
-            <p>{confirmation.description}</p>
-            <div className="workspaceModalActions">
-              <button className="workspaceModalCancel" disabled={confirming} onClick={() => setConfirmation(null)}>取消</button>
-              <button data-testid="workspace-confirm" className="workspaceModalConfirm" disabled={confirming} onClick={() => void executeConfirmation()}>{confirming ? '处理中…' : confirmation.confirmLabel}</button>
-            </div>
-          </section>
-        </div>
-      )}
+      <WorkspaceConfirmationDialog
+        confirmation={confirmation}
+        confirming={confirming}
+        onCancel={() => setConfirmation(null)}
+        onConfirm={() => void executeConfirmation()}
+      />
     </main>
   )
 }

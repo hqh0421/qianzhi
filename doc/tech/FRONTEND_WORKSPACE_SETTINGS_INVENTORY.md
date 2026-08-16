@@ -74,3 +74,4 @@ FR-070-01-02 只新增 `features/workspaces/model/workspace-settings.ts`，迁�
 ## 6. 迁移记录
 
 - FR-070-01-02：角色/审计标签、时间、下载名、audit query、成员过滤和待处理邀请已迁入纯 model；页面 JSX/state/effect/API 不变。TypeScript、model/API `7 passed`、视觉/交互 `10 passed`，CSS/public 零改动。
+- FR-070-01-03：确认弹窗 DOM 已原样迁入 `WorkspaceConfirmationDialog`，页面继续持有 confirmation controller；新增 dialog/overlay/cancel 行为门禁后完整视觉/交互套件提升为 `11 passed`，CSS/public 零改动。

@@ -101,6 +101,31 @@ test.describe('FR-000 visual baseline', () => {
     })
   })
 
+  test('workspace confirmation keeps dialog and overlay cancellation behavior', async ({ page }) => {
+    await page.route(`**/api/v1/auth/workspaces/${baselineWorkspace.id}/invitations`, (route) => json(route, {
+      invitations: [{
+        id: 'visual-invitation-1',
+        email: 'pending@example.test',
+        role: 'member',
+        expiresAt: '2026-08-23T00:00:00Z',
+      }],
+    }))
+    await page.goto('/settings/workspace')
+
+    await page.getByTestId('revoke-invitation').click()
+    const dialog = page.getByRole('dialog', { name: '撤销邀请' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('heading', { name: '撤销邀请' }).click()
+    await expect(dialog).toBeVisible()
+
+    await page.locator('.workspaceModalOverlay').click({ position: { x: 5, y: 5 } })
+    await expect(dialog).toBeHidden()
+
+    await page.getByTestId('revoke-invitation').click()
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   test('sidebar conversation row keeps menu and rename cancellation behavior', async ({ page }) => {
     let listRequests = 0
     let pinnedPatch: unknown = null
