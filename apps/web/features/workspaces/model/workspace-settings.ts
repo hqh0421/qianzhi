@@ -104,3 +104,19 @@ export function filterWorkspaceMembers(members: WorkspaceMember[], query: string
 export function getPendingWorkspaceInvitations(invitations: WorkspaceInvitation[]) {
   return invitations.filter((invitation) => !invitation.acceptedAt && !invitation.revokedAt)
 }
+
+export function isWorkspaceMemberRoleDisabled({
+  canManageMembers,
+  currentUserId,
+  currentWorkspaceRole,
+  member,
+}: {
+  canManageMembers: boolean
+  currentUserId?: string
+  currentWorkspaceRole?: string
+  member: WorkspaceMember
+}) {
+  return !canManageMembers
+    || member.role === 'owner'
+    || (currentWorkspaceRole === 'admin' && (member.id === currentUserId || member.role === 'admin'))
+}

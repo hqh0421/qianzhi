@@ -104,6 +104,7 @@
 | FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
 | FR-070-01-03 | 已完成 | `5c7d4de` | 本记录所在提交 | Codex | WorkspaceConfirmationDialog、页面 props、弹窗交互门禁 | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-04 |
 | FR-070-01-04 | 已完成 | `61a56d8` | 本记录所在提交 | Codex | WorkspaceInvitationsSection、页面 props/callbacks | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-05 |
+| FR-070-01-05 | 已完成 | `7f85282` | 本记录所在提交 | Codex | WorkspaceMembersSection、权限谓词/测试、页面 callbacks | TypeScript；model `5 passed`；视觉/交互 `11 passed` | 执行 FR-070-01-06 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -940,6 +941,24 @@
 - 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复页面内联两张邀请卡。
 - 下一步唯一入口：FR-070-01-05 抽离 MembersSection；页面继续持有 member query/state、角色变更、移交/移除 confirmation 与 API，严格保持成员 icon 方框、权限 disabled 和表格 DOM。
+
+## 2026-08-16 FR-070-01-05 抽离 WorkspaceMembersSection
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`7f85282`
+- 结果提交：本记录所在提交
+- 目标：原样迁移成员标题/搜索/表格/角色/actions，并把既有 disabled 表达式抽成可测试的纯权限谓词。
+- 允许修改的文件：设置页、workspace settings model/测试、`apps/web/features/workspaces/components/workspace-members-section.tsx`、专项清单、本台账。
+- 明确禁止：改变成员 icon 方框、表格/row DOM、select options/value/testid、权限结果、移交/移除展示、query/state、API/confirmation、CSS/资源/文案。
+- 完成结果：新增 `WorkspaceMembersSection`，原样持有成员 cardHeading、搜索、表头、rows、role select 与 actions；页面按 members section 条件渲染并注入 state/callbacks。
+- 权限契约：既有 disabled 表达式提炼为 `isWorkspaceMemberRoleDisabled`；不可管理、owner、admin 自身、admin 对 admin、admin 对普通成员与 owner 管理普通成员均有定向断言。
+- 设计稿/DOM：members 小 icon 继续嵌入 cardIcon 方框；表格直接子级、option 顺序、testid、owner note、transfer/remove 条件与文案不变。
+- controller 边界：memberQuery、changeMemberRole、transfer、remove confirmation/load/API 仍由页面持有。
+- 门禁结果：TypeScript 通过；workspace model `5 passed`；完整视觉/交互 `11 passed`。
+- 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复内联成员卡和权限表达式。
+- 下一步唯一入口：FR-070-01-06 抽离 AuditSection；只接收 filters/logs 与 callbacks，保持 select options/query 字段、清除条件、导出按钮、日志 DOM 和权限条件。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

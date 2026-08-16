@@ -4,6 +4,7 @@ import {
   filterWorkspaceMembers,
   formatWorkspaceAuditTime,
   getPendingWorkspaceInvitations,
+  isWorkspaceMemberRoleDisabled,
   safeWorkspaceDownloadName,
   workspaceAuditActionLabel,
   workspaceAuditResourceLabel,
@@ -50,5 +51,18 @@ test.describe('workspace settings pure model', () => {
     expect(safeWorkspaceDownloadName()).toBe('当前工作区')
     expect(safeWorkspaceDownloadName('A/B:C*D?E"F<G>H|I')).toBe('A_B_C_D_E_F_G_H_I')
     expect(safeWorkspaceDownloadName('x'.repeat(80))).toHaveLength(60)
+  })
+
+  test('keeps member role permission boundaries', () => {
+    const member = { id: 'member-1', membershipId: 'membership-1', name: 'Member', email: 'member@example.test', role: 'member' }
+    const admin = { ...member, id: 'admin-2', role: 'admin' }
+    const owner = { ...member, id: 'owner-1', role: 'owner' }
+
+    expect(isWorkspaceMemberRoleDisabled({ canManageMembers: false, currentWorkspaceRole: 'member', member })).toBe(true)
+    expect(isWorkspaceMemberRoleDisabled({ canManageMembers: true, currentWorkspaceRole: 'owner', member })).toBe(false)
+    expect(isWorkspaceMemberRoleDisabled({ canManageMembers: true, currentWorkspaceRole: 'owner', member: owner })).toBe(true)
+    expect(isWorkspaceMemberRoleDisabled({ canManageMembers: true, currentUserId: 'member-1', currentWorkspaceRole: 'admin', member })).toBe(true)
+    expect(isWorkspaceMemberRoleDisabled({ canManageMembers: true, currentUserId: 'admin-1', currentWorkspaceRole: 'admin', member: admin })).toBe(true)
+    expect(isWorkspaceMemberRoleDisabled({ canManageMembers: true, currentUserId: 'admin-1', currentWorkspaceRole: 'admin', member })).toBe(false)
   })
 })

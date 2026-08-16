@@ -40,6 +40,7 @@ import {
   type WorkspaceConfirmation,
 } from '@/features/workspaces/components/workspace-confirmation-dialog'
 import { WorkspaceInvitationsSection } from '@/features/workspaces/components/workspace-invitations-section'
+import { WorkspaceMembersSection } from '@/features/workspaces/components/workspace-members-section'
 import './workspace.css'
 
 export default function WorkspaceSettingsPage() {
@@ -257,38 +258,22 @@ export default function WorkspaceSettingsPage() {
             />
           )}
 
-          {section === 'members' && <section className="settingsCard membersCard">
-            <div className="cardHeading">
-              <span className="cardIcon cardIconBlue"><img src="/workspace-ui/members.png" alt="" /></span><div><h2>成员管理 <span className="memberPill">{members.length}人</span></h2><p>角色变更立即影响工作区资源权限</p></div>
-              <label className="memberSearch"><img src="/workspace-ui/search.png" alt="" /><input value={memberQuery} onChange={event => setMemberQuery(event.target.value)} placeholder="查找成员" aria-label="查找成员" /></label>
-            </div>
-            <div className="memberTable">
-              <div className="memberTableHead"><span>成员</span><span>角色</span><span>操作</span></div>
-              {visibleMembers.map(member => (
-                <div data-testid="member-row" className="memberRow" key={member.id}>
-                  <div className="memberIdentity"><div className="memberAvatar"><i /><b /></div><div><b>{member.name}</b><span>{member.email}</span></div></div>
-                  <select
-                    data-testid="member-role"
-                    value={member.role}
-                    disabled={!canManageMembers || member.role === 'owner' || (current?.role === 'admin' && (member.id === currentUser?.id || member.role === 'admin'))}
-                    onChange={event => void changeMemberRole(member, event.target.value)}
-                  >
-                    {member.role === 'owner' && <option value="owner">所有者</option>}
-                    <option value="admin">管理员</option>
-                    <option value="editor">编辑者</option>
-                    <option value="member">成员</option>
-                    <option value="viewer">观察者</option>
-                  </select>
-                  {member.role === 'owner' ? <span className="ownerNote">工作区所有者</span> : (
-                    <div className="memberActions">
-                      {canTransferOwner && <button data-testid="transfer-owner" className="textLink" onClick={() => transfer(member)}>转移所有权</button>}
-                      {canRemoveMembers && <button className="textDanger" onClick={() => setConfirmation({ title: '移除成员', description: `移除 ${member.name} 后，对方将立即失去此工作区的访问权限。`, confirmLabel: '确认移除', onConfirm: async () => { await removeWorkspaceMember(workspaceId, member.membershipId); await load(workspaceId) } })}>移除</button>}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>}
+          {section === 'members' && (
+            <WorkspaceMembersSection
+              canManageMembers={canManageMembers}
+              canRemoveMembers={canRemoveMembers}
+              canTransferOwner={canTransferOwner}
+              currentUserId={currentUser?.id}
+              currentWorkspaceRole={current?.role}
+              memberCount={members.length}
+              memberQuery={memberQuery}
+              members={visibleMembers}
+              onMemberQueryChange={setMemberQuery}
+              onRemoveMember={(member) => setConfirmation({ title: '移除成员', description: `移除 ${member.name} 后，对方将立即失去此工作区的访问权限。`, confirmLabel: '确认移除', onConfirm: async () => { await removeWorkspaceMember(workspaceId, member.membershipId); await load(workspaceId) } })}
+              onRoleChange={(member, role) => void changeMemberRole(member, role)}
+              onTransferOwner={(member) => void transfer(member)}
+            />
+          )}
 
           {section === 'security' && canReadAudit && (
             <section className="settingsCard membersCard auditCard">
