@@ -2,7 +2,6 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ChevronDown } from 'lucide-react'
 import {
   createWorkspaceInvitation,
   exportWorkspaceAuditLogs,
@@ -39,6 +38,7 @@ import {
 import { WorkspaceInvitationsSection } from '@/features/workspaces/components/workspace-invitations-section'
 import { WorkspaceMembersSection } from '@/features/workspaces/components/workspace-members-section'
 import { WorkspaceAuditSection } from '@/features/workspaces/components/workspace-audit-section'
+import { WorkspaceSettingsShell } from '@/features/workspaces/components/workspace-settings-shell'
 import './workspace.css'
 
 export default function WorkspaceSettingsPage() {
@@ -209,40 +209,21 @@ export default function WorkspaceSettingsPage() {
 
   return (
     <main className="workspaceSettingsPage">
-      <div className="settingsLayout">
-        <button className="backButton" aria-label="返回工作台" onClick={() => router.push('/')}><img src="/workspace-ui/left.png" alt="" /></button>
-        <section className="settingsContent">
-          <div className="settingsTitle"><span className="settingsTitleIcon"><img src="/workspace-ui/workspace.png" alt="" /></span><h1>工作区设置</h1></div>
-          <nav className="settingsTabs" aria-label="工作区设置">
-            <button className={section === 'members' ? 'active' : ''} onClick={() => setSection('members')}><img src="/workspace-ui/people.png" alt="" />常规与成员</button>
-            <button className={section === 'security' ? 'active' : ''} disabled={!canReadAudit} onClick={() => setSection('security')}><img src="/workspace-ui/security.png" alt="" />安全与权限</button>
-          </nav>
-          <div className="settingsHeading">
-            <div>
-              <h1>工作区与成员</h1>
-              <span>管理团队成员、角色邀请与安全审计</span>
-            </div>
-            <div className="workspaceSelect">
-              <span>当前选定工作区：</span>
-              <button type="button" aria-haspopup="listbox" aria-expanded={workspaceMenuOpen} onClick={() => setWorkspaceMenuOpen(open => !open)}>
-                <span>{current ? `${current.name} · ${workspaceRoles[current.role]}` : '正在加载工作区'}</span><ChevronDown size={13} />
-              </button>
-              {workspaceMenuOpen && <div className="workspaceOptions" role="listbox">
-                {workspaces.map(workspace => <button type="button" role="option" aria-selected={workspace.id === workspaceId} className={workspace.id === workspaceId ? 'selected' : ''} key={workspace.id} onClick={() => { setWorkspaceMenuOpen(false); void switchTo(workspace.id) }}>{workspace.name} · {workspaceRoles[workspace.role]}</button>)}
-              </div>}
-            </div>
-          </div>
-
-          {notice && <div className="settingsNotice">{notice}</div>}
-
-          <div className="summaryCard">
-            <div>
-              <h2>{current?.name || '正在加载工作区'}</h2>
-              <p>工作区角色：<b>{workspaceRoles[current?.role || 'member']}</b><i />工作区成员：<strong>{members.length}</strong> 位</p>
-            </div>
-            {current?.role !== 'owner' && <button className="leaveWorkspaceButton" onClick={() => void leaveWorkspace()}>退出工作区</button>}
-          </div>
-
+      <WorkspaceSettingsShell
+        canReadAudit={canReadAudit}
+        current={current}
+        memberCount={members.length}
+        notice={notice}
+        onBack={() => router.push('/')}
+        onLeaveWorkspace={() => void leaveWorkspace()}
+        onSectionChange={setSection}
+        onSelectWorkspace={(id) => { setWorkspaceMenuOpen(false); void switchTo(id) }}
+        onToggleWorkspaceMenu={() => setWorkspaceMenuOpen(open => !open)}
+        section={section}
+        workspaceId={workspaceId}
+        workspaceMenuOpen={workspaceMenuOpen}
+        workspaces={workspaces}
+      >
           {section === 'members' && canManageMembers && (
             <WorkspaceInvitationsSection
               invitationUrl={invitationUrl}
@@ -284,8 +265,7 @@ export default function WorkspaceSettingsPage() {
               resourceType={auditResourceType}
             />
           )}
-        </section>
-      </div>
+      </WorkspaceSettingsShell>
       <WorkspaceConfirmationDialog
         confirmation={confirmation}
         confirming={confirming}

@@ -106,6 +106,7 @@
 | FR-070-01-04 | 已完成 | `61a56d8` | 本记录所在提交 | Codex | WorkspaceInvitationsSection、页面 props/callbacks | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-05 |
 | FR-070-01-05 | 已完成 | `7f85282` | 本记录所在提交 | Codex | WorkspaceMembersSection、权限谓词/测试、页面 callbacks | TypeScript；model `5 passed`；视觉/交互 `11 passed` | 执行 FR-070-01-06 |
 | FR-070-01-06 | 已完成 | `6d2ee27` | 本记录所在提交 | Codex | WorkspaceAuditSection、页面 props/callbacks、筛选交互门禁 | TypeScript；视觉/交互 `12 passed` | 执行 FR-070-01-07 |
+| FR-070-01-07 | 已完成 | `7c9e602` | 本记录所在提交 | Codex | WorkspaceSettingsShell、页面 children/props | TypeScript；视觉/交互 `12 passed` | 审计 FR-070-01-08 controller |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -976,7 +977,24 @@
 - 门禁增强：新增 security tab 交互，验证两项筛选选择与清除复位；TypeScript 通过，三张视觉基线与九项交互共 `12 passed`。
 - 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复页面内联 audit card 和移除新增交互测试。
-- 下一步唯一入口：FR-070-01-07 抽离 WorkspaceSettingsHeader；必须保留返回按钮、标题/tab icon 方框、工作区下拉位置/层级、notice、summary 和 leave 条件，页面持有 router/menu/section/switch/leave。
+- 下一步唯一入口：FR-070-01-07 抽离 WorkspaceSettingsShell；必须保留 settingsLayout/settingsContent、返回按钮、标题/tab icon 方框、工作区下拉位置/层级、notice、summary 和 leave 条件，页面持有 router/menu/section/switch/leave。
+
+## 2026-08-16 FR-070-01-07 抽离 WorkspaceSettingsShell
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`7c9e602`
+- 结果提交：本记录所在提交
+- 目标：原样迁移 settingsLayout/settingsContent 顶层壳、返回、标题、tabs、heading/工作区下拉、notice 和 summary，以 children 接收已拆三块内容。
+- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-settings-shell.tsx`、专项清单、本台账。
+- 明确禁止：新增 wrapper、改变父子层级/顺序、title/tab icon 方框、dropdown DOM/位置/z-index、aria/disabled、notice/summary/leave 条件、router/menu/section/switch/leave 状态与时序、CSS/资源/文案。
+- 完成结果：新增 `WorkspaceSettingsShell`，原样持有 settingsLayout/settingsContent、返回按钮、标题、tabs、settingsHeading/工作区下拉、notice 与 summary；三个已拆内容区作为 children 仍位于 summary 后。
+- DOM/设计稿契约：未新增 wrapper；父子层级/顺序、title/tab icon 方框、图片路径、aria/disabled、下拉 options DOM 和 summary/leave 条件不变。
+- controller 边界：router.push、section、workspaceMenuOpen、switchTo、leaveWorkspace 与全部数据仍由页面持有并通过 callbacks 注入。
+- 门禁结果：TypeScript 通过；设置页/下拉两张截图、security filter 和完整交互共 `12 passed`，下拉向下偏移和层级零差异。
+- 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复页面内联顶层设置壳。
+- 下一步唯一入口：FR-070-01-08 重新审计剩余约束与 controller；只有 load/switch/invite/member/audit/confirmation 能作为单一 hook 保持闭包和 effect 时序时才迁移，否则记录保留并直接阶段收口。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 
