@@ -105,6 +105,7 @@
 | FR-070-01-03 | 已完成 | `5c7d4de` | 本记录所在提交 | Codex | WorkspaceConfirmationDialog、页面 props、弹窗交互门禁 | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-04 |
 | FR-070-01-04 | 已完成 | `61a56d8` | 本记录所在提交 | Codex | WorkspaceInvitationsSection、页面 props/callbacks | TypeScript；视觉/交互 `11 passed` | 执行 FR-070-01-05 |
 | FR-070-01-05 | 已完成 | `7f85282` | 本记录所在提交 | Codex | WorkspaceMembersSection、权限谓词/测试、页面 callbacks | TypeScript；model `5 passed`；视觉/交互 `11 passed` | 执行 FR-070-01-06 |
+| FR-070-01-06 | 已完成 | `6d2ee27` | 本记录所在提交 | Codex | WorkspaceAuditSection、页面 props/callbacks、筛选交互门禁 | TypeScript；视觉/交互 `12 passed` | 执行 FR-070-01-07 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
 ## 当前工作区提醒
@@ -959,6 +960,23 @@
 - 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复内联成员卡和权限表达式。
 - 下一步唯一入口：FR-070-01-06 抽离 AuditSection；只接收 filters/logs 与 callbacks，保持 select options/query 字段、清除条件、导出按钮、日志 DOM 和权限条件。
+
+## 2026-08-16 FR-070-01-06 抽离 WorkspaceAuditSection
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`6d2ee27`
+- 结果提交：本记录所在提交
+- 目标：原样迁移安全审计标题、导出按钮、两项筛选、清除按钮和日志列表，并增加筛选/清除交互门禁。
+- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-audit-section.tsx`、视觉/交互 baseline、专项清单、本台账。
+- 明确禁止：改变 section/card DOM、select options/value/testid、清除条件、日志 label/time、导出行为/query/API/Blob、权限条件、CSS/资源/文案。
+- 完成结果：新增 `WorkspaceAuditSection`，原样持有 cardHeading、导出按钮、action/resource filters、清除按钮、empty 与 log rows；页面按 security/canReadAudit 条件渲染并注入 callbacks。
+- DOM/数据契约：select testid/value/options/顺序、清除显示条件、日志 action/resource/time label、列表 DOM 与文案不变。
+- controller 边界：audit state、section/load effect、buildWorkspaceAuditSearch、getWorkspaceAuditLogs、export POST/CSRF/header/Blob URL/文件名均留在页面/API 门面。
+- 门禁增强：新增 security tab 交互，验证两项筛选选择与清除复位；TypeScript 通过，三张视觉基线与九项交互共 `12 passed`。
+- 样式/资源冻结：三份 CSS 与 workspace-ui 资源零改动；3000/3001 无 listener 残留。
+- 回滚方式：回滚本记录所在提交即可恢复页面内联 audit card 和移除新增交互测试。
+- 下一步唯一入口：FR-070-01-07 抽离 WorkspaceSettingsHeader；必须保留返回按钮、标题/tab icon 方框、工作区下拉位置/层级、notice、summary 和 leave 条件，页面持有 router/menu/section/switch/leave。
 
 ## 2026-08-15 FR-030-08 抽离 SidebarDeleteDialog
 

@@ -126,6 +126,23 @@ test.describe('FR-000 visual baseline', () => {
     await expect(dialog).toBeHidden()
   })
 
+  test('workspace audit filters keep selection and clear behavior', async ({ page }) => {
+    await page.route(`**/api/v1/auth/workspaces/${baselineWorkspace.id}/audit-logs?**`, (route) => json(route, { logs: [] }))
+    await page.goto('/settings/workspace')
+    await page.getByRole('button', { name: '安全与权限' }).click()
+
+    const actionFilter = page.getByTestId('audit-action-filter')
+    const resourceFilter = page.getByTestId('audit-resource-filter')
+    await actionFilter.selectOption('workspace.member.removed')
+    await resourceFilter.selectOption('workspace_member')
+    await expect(actionFilter).toHaveValue('workspace.member.removed')
+    await expect(resourceFilter).toHaveValue('workspace_member')
+
+    await page.getByRole('button', { name: '清除筛选' }).click()
+    await expect(actionFilter).toHaveValue('')
+    await expect(resourceFilter).toHaveValue('')
+  })
+
   test('sidebar conversation row keeps menu and rename cancellation behavior', async ({ page }) => {
     let listRequests = 0
     let pinnedPatch: unknown = null

@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ChevronDown, Download } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import {
   createWorkspaceInvitation,
   exportWorkspaceAuditLogs,
@@ -28,11 +28,8 @@ import {
 import {
   buildWorkspaceAuditSearch,
   filterWorkspaceMembers,
-  formatWorkspaceAuditTime,
   getPendingWorkspaceInvitations,
   safeWorkspaceDownloadName,
-  workspaceAuditActionLabel,
-  workspaceAuditResourceLabel,
   workspaceRoles,
 } from '@/features/workspaces/model/workspace-settings'
 import {
@@ -41,6 +38,7 @@ import {
 } from '@/features/workspaces/components/workspace-confirmation-dialog'
 import { WorkspaceInvitationsSection } from '@/features/workspaces/components/workspace-invitations-section'
 import { WorkspaceMembersSection } from '@/features/workspaces/components/workspace-members-section'
+import { WorkspaceAuditSection } from '@/features/workspaces/components/workspace-audit-section'
 import './workspace.css'
 
 export default function WorkspaceSettingsPage() {
@@ -276,51 +274,15 @@ export default function WorkspaceSettingsPage() {
           )}
 
           {section === 'security' && canReadAudit && (
-            <section className="settingsCard membersCard auditCard">
-              <div className="cardHeading">
-                <div><h2>安全审计</h2><p>仅展示当前工作区内的成员、模型、知识库与资源安全事件。</p></div>
-                <button type="button" className="textLink auditExportButton" onClick={() => void exportAuditLogs()}><Download size={15} />导出 CSV</button>
-              </div>
-              <div className="auditFilters" aria-label="审计筛选">
-                <label>动作
-                  <select data-testid="audit-action-filter" value={auditAction} onChange={event => setAuditAction(event.target.value)}>
-                    <option value="">全部动作</option>
-                    <option value="workspace.member.removed">成员移除</option>
-                    <option value="workspace.owner.transferred">所有权转移</option>
-                    <option value="workspace.invitation.revoked">邀请撤销</option>
-                    <option value="auth.password_changed">密码修改</option>
-                    <option value="model.config.saved">模型配置保存</option>
-                    <option value="model.status.changed">模型启用状态更新</option>
-                    <option value="knowledge_base.deleted">知识库删除</option>
-                    <option value="knowledge_document.deleted">知识库文档删除</option>
-                  </select>
-                </label>
-                <label>资源
-                  <select data-testid="audit-resource-filter" value={auditResourceType} onChange={event => setAuditResourceType(event.target.value)}>
-                    <option value="">全部资源</option>
-                    <option value="workspace_member">成员关系</option>
-                    <option value="workspace_invitation">邀请</option>
-                    <option value="user">用户</option>
-                    <option value="model_config">模型配置</option>
-                    <option value="model_catalog">模型目录</option>
-                    <option value="knowledge_base">知识库</option>
-                    <option value="knowledge_document">知识库文档</option>
-                    <option value="conversation">会话</option>
-                    <option value="workflow">工作流</option>
-                  </select>
-                </label>
-                {(auditAction || auditResourceType) && <button type="button" className="textLink" onClick={() => { setAuditAction(''); setAuditResourceType('') }}>清除筛选</button>}
-              </div>
-              <div className="inviteList auditList">
-                {auditLogs.length === 0 && <p className="emptyHint">暂无审计事件。</p>}
-                {auditLogs.map(log => (
-                  <div className="inviteRow" key={log.id}>
-                    <div className="emailAvatar">审</div>
-                    <div><b>{workspaceAuditActionLabel(log.action)}</b><span>{workspaceAuditResourceLabel(log.resource_type)} · {formatWorkspaceAuditTime(log.created_at)}</span></div>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <WorkspaceAuditSection
+              action={auditAction}
+              logs={auditLogs}
+              onActionChange={setAuditAction}
+              onClearFilters={() => { setAuditAction(''); setAuditResourceType('') }}
+              onExport={() => void exportAuditLogs()}
+              onResourceTypeChange={setAuditResourceType}
+              resourceType={auditResourceType}
+            />
           )}
         </section>
       </div>
