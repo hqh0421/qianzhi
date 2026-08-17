@@ -291,7 +291,7 @@ export function ChatView({
       {/* ── 居中问候（无消息时）── */}
       {!hasMessages && (
         <div className="chatGreeting">
-          <h1>Hi，我是<span className="chatGreetingBrand">千智<img className="chatGreetingUnderline" src="/home-ui/title-underline.png" alt="" /></span></h1>
+          <h1>Hi， 我是<span className="chatGreetingBrand">千智<img className="chatGreetingUnderline" src="/home-ui/title-underline.png" alt="" /></span></h1>
           <p>一键搭建自动化业务流程，打造智能高效业务门户</p>
         </div>
       )}
@@ -303,8 +303,9 @@ export function ChatView({
         <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
         <SelectedResourceRefsList refs={selectedResourceRefs} onRemove={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))} />
 
-        <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
-        <textarea
+        <div className="chatComposerSurface">
+          <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
+            <textarea
           onPaste={handleInputPaste}
             ref={inputRef}
             className="chatInput"
@@ -313,8 +314,8 @@ export function ChatView({
             placeholder="你想完成什么工作？交给千智来处理"
             rows={2}
           />
-        </form>
-        <div className="chatInputToolbar">
+          </form>
+          <div className="chatInputToolbar">
           <div className="chatToolbarLeft">
             <div className="chatToolbarMenuAnchor chatResourceMenuAnchor" onMouseDown={(event) => event.stopPropagation()}>
               <button
@@ -372,6 +373,7 @@ export function ChatView({
               </button>
             )}
           </div>
+        </div>
         </div>
         <div className="chatApprovalBar">
             <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
