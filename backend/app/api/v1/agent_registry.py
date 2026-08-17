@@ -39,7 +39,7 @@ from app.services.workspace_skill_runner_service import get_skill_execution_conf
 from app.services.workspace_skill_service import WorkspaceSkillService
 from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService
 from app.services.workspace_agent_run_service import WorkspaceAgentRunService
-from app.services.model_config_service import ModelConfigService
+from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent_registry")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])

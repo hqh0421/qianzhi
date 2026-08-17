@@ -89,3 +89,6 @@ backend/runtimes/**/tests/runtime-temp/
 apps/web/e2e/
 apps/web/playwright.config.ts
 pytest-cache-files-*/
+
+# UI 参考
+ui/

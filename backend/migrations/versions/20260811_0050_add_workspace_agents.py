@@ -1,15 +1,15 @@
 """add V1 workspace agent drafts
 
-Revision ID: 20260811_0046
-Revises: 20260810_0045
+Revision ID: 20260811_0050
+Revises: 20260811_0049
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "20260811_0046"
-down_revision = "20260810_0045"
+revision = "20260811_0050"
+down_revision = "20260811_0049"
 branch_labels = None
 depends_on = None
 
