@@ -3,13 +3,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowUp,
   Loader2,
-  Mic,
-  Paperclip,
-  Plus,
-  ShieldCheck,
-  Slash,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -130,14 +124,7 @@ export function CopilotPanel({
   const hasMessages = orderedMessages.length > 0
   const isEditingWorkflow = Boolean(workflow)
   const suggestions = isEditingWorkflow ? editWorkflowSuggestions : newWorkflowSuggestions
-  const assistantTitle = isEditingWorkflow ? (workflow?.name || '继续修改当前工作流') : '创建一个新工作流'
-  const emptyDescription = useMemo(() => {
-    if (!workflow) return '描述你想自动化的业务流程，我会从零生成可编辑、可运行的工作流。'
-    return workflow.description || '当前工作流已加载。你可以继续让我增加节点、调整条件、修改通知方式或优化配置。'
-  }, [workflow])
-  const modeHint = isEditingWorkflow
-    ? '我会先读取当前节点和会话历史，再通过小步工具调用完成修改，并把变更同步到画布。'
-    : '我会根据你的业务目标规划节点、连线和基础配置，然后直接生成到画布。'
+
   const composerPlaceholder = generating
     ? '正在处理工作流...'
     : '需要千智做什么呢？'
@@ -189,11 +176,17 @@ export function CopilotPanel({
     <div className={`copilotContent ${generating ? 'copilotGenerating' : ''}`}>
       <div className="copilotTranscript" ref={transcriptRef}>
         {!hasMessages && !generating && (
-          <>
-            <h2>{assistantTitle}</h2>
-            <p>{emptyDescription}</p>
-            <p>{modeHint}</p>
-          </>
+          <div className="copilotEmptyState">
+            <img className="copilotEmptyMark" src="/workflow-ui/assistant-mark.png" alt="" />
+            <h2>Hi， 我是千智</h2>
+            <div className="followUps" aria-label={isEditingWorkflow ? '常用修改' : '常用创建'}>
+              {suggestions.map((suggestion) => (
+                <button key={suggestion} onClick={() => onWorkflowPromptChange(suggestion)} type="button">
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         {orderedMessages.map((msg, index) => (
@@ -263,18 +256,7 @@ export function CopilotPanel({
           </div>
         ) : null}
 
-        {!hasMessages && !generating && (
-          <div className="followUps">
-            <span>{isEditingWorkflow ? '常用修改' : '常用创建'}</span>
-            {suggestions.map((suggestion, index) => (
-              <button key={suggestion} onClick={() => onWorkflowPromptChange(suggestion)} type="button">
-                <small>{index + 1}</small>
-                {suggestion}
-                <span>&rarr;</span>
-              </button>
-            ))}
-          </div>
-        )}
+
       </div>
 
       {/* 隐藏的文件输入 */}
@@ -286,107 +268,106 @@ export function CopilotPanel({
         accept="*/*"
       />
 
-      {/* 资源面板 */}
-      <div style={{ position: 'relative', display: 'inline-block' }}>
-        <ResourcePalette
-          open={showResourcePalette}
-          onClose={() => setShowResourcePalette(false)}
-          workflows={workflows}
-          selectedRefs={attachedFiles.map((f) => ({ type: 'file', id: f.id, title: f.name, active: true }))}
-          onSelectResource={(ref) => {
-            if (ref.type === 'file') {
-              setAttachedFiles((prev) => [
-                ...prev,
-                { id: ref.id, url: '', name: ref.title || ref.id, size: 0, contentType: '' },
-              ])
-            }
-          }}
-          onDeselectResource={(refId) => {
-            setAttachedFiles((prev) => prev.filter((f) => f.id !== refId))
-          }}
-        />
-      </div>
-
-      <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={handleFormSubmit}>
-        {/* 附件列表 */}
-        <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
-
-        <textarea
-          onPaste={handleComposerPaste}
-          ref={composerRef}
-          onChange={(event) => onWorkflowPromptChange(event.target.value)}
-          onKeyDown={handleComposerKeyDown}
-          placeholder={composerPlaceholder}
-          rows={3}
-          value={workflowPrompt}
-          disabled={generating}
-        />
-        <div className="copilotToolbar">
-          <div className="chatToolbarLeft">
-            <button
-              type="button"
-              disabled={generating}
-              onClick={() => setShowResourcePalette((v) => !v)}
-              title="添加资源"
+      <div className="copilotComposerDock">
+        {onManualReviewRequiredChange ? (
+          <div className="copilotApprovalBar">
+            <label
+              className="copilotApprovalMode"
+              title={manualReviewRequired ? '工作流编辑将在确认后应用' : '工作流编辑将直接应用'}
             >
-              <Plus size={17} />
-            </button>
-            <button
-              type="button"
-              disabled={generating || uploading}
-              title={uploading ? '上传中...' : '上传附件'}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              {uploading ? <Loader2 size={17} className="spin" /> : <Paperclip size={17} />}
-            </button>
-            <button type="button" disabled={generating} title="快捷命令">
-              <Slash size={17} />
-            </button>
-            {workflow && onManualReviewRequiredChange ? (
-              <>
-                <span className="chatToolbarDivider" aria-hidden="true" />
-                <label
-                  className={`copilotReviewToggle copilotReviewToggleToolbar ${manualReviewRequired ? 'active' : ''}`}
-                  title={manualReviewRequired ? '工作流编辑将在确认后应用' : '工作流编辑将直接应用'}
+              <input
+                type="checkbox"
+                checked={manualReviewRequired}
+                disabled={generating || isApplyingWorkflowPreview}
+                onChange={(event) => onManualReviewRequiredChange(event.target.checked)}
+              />
+              <img className="copilotApprovalIcon" src="/workflow-ui/approval.png" alt="" />
+              <span>审批 · {manualReviewRequired ? '编辑需确认' : '直接应用'}</span>
+              <img className="copilotApprovalChevron" src="/workflow-ui/chevron-down.png" alt="" />
+            </label>
+          </div>
+        ) : null}
+
+        <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={handleFormSubmit}>
+          <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
+
+          <textarea
+            onPaste={handleComposerPaste}
+            ref={composerRef}
+            onChange={(event) => onWorkflowPromptChange(event.target.value)}
+            onKeyDown={handleComposerKeyDown}
+            placeholder={composerPlaceholder}
+            rows={3}
+            value={workflowPrompt}
+            disabled={generating}
+          />
+          <div className="copilotToolbar">
+            <div className="chatToolbarLeft">
+              <button type="button" disabled={generating} onClick={onNewConversation} title="新对话">
+                <img src="/workflow-ui/add.png" alt="" />
+              </button>
+              <button
+                type="button"
+                disabled={generating || uploading}
+                title={uploading ? '上传中...' : '上传附件'}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {uploading ? <Loader2 size={20} className="spin" /> : <img src="/workflow-ui/attachment.png" alt="" />}
+              </button>
+              <div className="copilotResourceMenuAnchor">
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => setShowResourcePalette((value) => !value)}
+                  title="添加资源"
                 >
-                  <input
-                    type="checkbox"
-                    checked={manualReviewRequired}
-                    disabled={generating || isApplyingWorkflowPreview}
-                    onChange={(event) => onManualReviewRequiredChange(event.target.checked)}
-                  />
-                  <ShieldCheck size={15} aria-hidden="true" />
-                  <span>{manualReviewRequired ? '编辑需确认' : '编辑直接应用'}</span>
-                </label>
-              </>
-            ) : null}
-          </div>
-          <div className="chatToolbarRight">
-            <button type="button" disabled={generating} title="语音">
-              <Mic size={17} />
-            </button>
-            {generating ? (
-              <button className="chatSendCircle" onClick={onCancelGeneration} type="button" title="中止回答">
-                <X size={18} strokeWidth={2.5} />
+                  <img src="/workflow-ui/resources.png" alt="" />
+                </button>
+                <ResourcePalette
+                  open={showResourcePalette}
+                  onClose={() => setShowResourcePalette(false)}
+                  workflows={workflows}
+                  selectedRefs={attachedFiles.map((file) => ({ type: 'file', id: file.id, title: file.name, active: true }))}
+                  onSelectResource={(ref) => {
+                    if (ref.type === 'file') {
+                      setAttachedFiles((previous) => [
+                        ...previous,
+                        { id: ref.id, url: '', name: ref.title || ref.id, size: 0, contentType: '' },
+                      ])
+                    }
+                  }}
+                  onDeselectResource={(refId) => {
+                    setAttachedFiles((previous) => previous.filter((file) => file.id !== refId))
+                  }}
+                />
+              </div>
+            </div>
+            <div className="chatToolbarRight">
+              <button type="button" disabled={generating} title="语音">
+                <img src="/workflow-ui/microphone.png" alt="" />
               </button>
-            ) : (
-              <button className="chatSendCircle" type="submit" title="发送">
-                <ArrowUp size={18} strokeWidth={2.5} />
-              </button>
-            )}
+              {generating ? (
+                <button className="chatSendCircle" onClick={onCancelGeneration} type="button" title="中止回答">
+                  <X size={18} strokeWidth={2.5} />
+                </button>
+              ) : (
+                <button className="chatSendCircle" type="submit" title="发送">
+                  <img src="/workflow-ui/send.png" alt="" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* 上传错误提示 */}
-        {error && (
-          <div className="uploadError">
-            {error}
-            <button type="button" onClick={() => {}} className="uploadErrorClose">
-              <X size={12} />
-            </button>
-          </div>
-        )}
-      </form>
+          {error && (
+            <div className="uploadError">
+              {error}
+              <button type="button" onClick={() => {}} className="uploadErrorClose">
+                <X size={12} />
+              </button>
+            </div>
+          )}
+        </form>
+      </div>
     </div>
   )
 }

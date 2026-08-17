@@ -12148,15 +12148,41 @@ textarea {
 
 .chatLanding .chatGreeting {
   gap: 10px;
+  overflow: visible;
 }
 
 .chatLanding .chatGreeting h1 {
   margin: 0;
+  overflow: visible;
   color: #111827;
   font-size: 32px;
   font-weight: 700;
   letter-spacing: 0;
   line-height: 44px;
+}
+
+.chatLanding .chatGreetingBrand {
+  position: relative;
+  z-index: 0;
+  display: inline-block;
+  margin-left: 2px;
+  overflow: visible;
+}
+
+.chatLanding .chatGreetingUnderline {
+  position: absolute;
+  right: auto;
+  bottom: -8px;
+  left: 50%;
+  z-index: 1;
+  display: block;
+  width: 71px;
+  height: 15px;
+  max-width: none;
+  object-fit: contain;
+  opacity: 1;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .chatLanding .chatGreeting p {
@@ -12404,5 +12430,369 @@ textarea {
 
   .chatLanding .chatSuggestionsGrid {
     grid-template-columns: 1fr;
+  }
+}
+/* 工作流右侧 AI 助手：doc/ui/workflow 设计稿基准 */
+.copilotPane:is(.copilotTabActive, .configTabActive) {
+  grid-template-rows: 126px minmax(0, 1fr);
+  background: #fff;
+  font-family: "Source Han Sans CN", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelHeader {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  padding: 76px 16px 0;
+  border-bottom: 1px solid #eef0f4;
+  background: #fff;
+}
+
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelTabs {
+  display: grid;
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: 2px;
+  border-radius: 18px;
+  background: #f4f4f5;
+}
+
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelTabs button {
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #4c4c4c;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 28px;
+  box-shadow: none;
+}
+
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelTabs button.active {
+  background: #fff;
+  color: #4353ff;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelHeader::before {
+  position: absolute;
+  top: 58px;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: #eef0f4;
+  content: "";
+}
+
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelHeader .runButton {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  display: inline-flex;
+  width: 101px;
+  min-width: 101px;
+  height: 38px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0 !important;
+  border-radius: 8px;
+  background: #3945ff;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.copilotPane.copilotTabActive .rightPanelBody {
+  min-height: 0;
+  overflow: hidden;
+  background: #fff;
+}
+
+.copilotPane.copilotTabActive .copilotContent {
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  background: #fff;
+}
+
+.copilotPane.copilotTabActive .copilotTranscript {
+  min-height: 0;
+  padding: 0 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.copilotEmptyState {
+  display: flex;
+  min-height: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 126px;
+  text-align: center;
+}
+
+.copilotEmptyMark {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.copilotPane .copilotEmptyState h2 {
+  margin: 16px 0 0;
+  color: #111;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 30px;
+}
+
+.copilotEmptyState .followUps {
+  display: flex;
+  width: 100%;
+  margin: 28px 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.copilotEmptyState .followUps button {
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+  border: 1px solid #e8ecf2;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #fff 0%, #fefeff 100%);
+  color: #515967;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: 0 2px 5px rgba(31, 45, 61, .03);
+}
+
+.copilotEmptyState .followUps button:hover {
+  border-color: #dbe2ee;
+  background: #fafbff;
+  color: #4353ff;
+}
+
+.copilotComposerDock {
+  position: relative;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: 46px 16px 28px;
+  background: #fff;
+}
+
+.copilotApprovalBar {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 16px;
+  z-index: 0;
+  height: 68px;
+  box-sizing: border-box;
+  padding: 15px 30px 0;
+  border-radius: 22px;
+  background: #f7f7f8;
+}
+
+.copilotApprovalMode {
+  position: relative;
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 7px;
+  color: #697587;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.copilotApprovalMode input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.copilotApprovalMode:has(input:focus-visible) {
+  outline: 2px solid rgba(67, 83, 255, .25);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.copilotApprovalMode:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.copilotApprovalIcon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  object-fit: contain;
+}
+
+.copilotApprovalChevron {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  object-fit: contain;
+}
+
+.copilotPane .copilotComposer {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-height: 138px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 22px 24px 12px;
+  border: 1px solid #e7ebf1;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(31, 45, 61, .10);
+}
+
+.copilotPane .copilotComposer textarea {
+  display: block;
+  min-height: 60px;
+  max-height: 120px;
+  box-sizing: border-box;
+  padding: 0;
+  overflow-y: auto;
+  resize: none;
+  color: #3f4b5d;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+}
+
+.copilotPane .copilotComposer textarea::placeholder {
+  color: #97a3b6;
+  opacity: 1;
+}
+
+.copilotPane .copilotComposer .copilotToolbar {
+  min-height: 40px;
+  margin-top: 4px;
+}
+
+.copilotPane .copilotComposer .chatToolbarLeft,
+.copilotPane .copilotComposer .chatToolbarRight {
+  min-height: 40px;
+  align-items: center;
+}
+
+.copilotPane .copilotComposer .chatToolbarLeft {
+  gap: 2px;
+}
+
+.copilotPane .copilotComposer .chatToolbarRight {
+  gap: 8px;
+}
+
+.copilotPane .copilotComposer button:not(.chatSendCircle) {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5f6f84;
+}
+
+.copilotPane .copilotComposer button:not(.chatSendCircle):hover:not(:disabled) {
+  background: #f5f7fa;
+}
+
+.copilotPane .copilotComposer button:not(.chatSendCircle) img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.copilotResourceMenuAnchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.copilotResourceMenuAnchor .resourcePalette {
+  bottom: calc(100% + 12px);
+  left: -88px;
+}
+
+.copilotPane .copilotComposer .chatToolbarRight > button:first-child img {
+  width: 20px;
+  height: 20px;
+}
+
+.copilotPane .copilotComposer .chatSendCircle {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+}
+
+.copilotPane .copilotComposer .chatSendCircle img {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.copilotPane .copilotComposer.composerDisabled .chatSendCircle {
+  background: #1d1d1f;
+}
+
+@media (max-height: 760px) {
+  .copilotEmptyState {
+    padding-top: 56px;
+  }
+
+  .copilotEmptyState .followUps {
+    margin-top: 20px;
+    gap: 10px;
+  }
+
+  .copilotComposerDock {
+    padding-bottom: 16px;
   }
 }

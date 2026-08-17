@@ -71,7 +71,7 @@ export function WorkflowRightPanel({
   workflows?: WorkflowDefinition[]
 }) {
   return (
-    <aside className="copilotPane">
+    <aside className={`copilotPane ${rightTab === 'copilot' ? 'copilotTabActive' : 'configTabActive'}`}>
       <div className="rightPanelHeader">
         <div className="rightPanelTabs">
           <button className={rightTab === 'copilot' ? 'active' : ''} onClick={() => setRightTab('copilot')} type="button">助手</button>

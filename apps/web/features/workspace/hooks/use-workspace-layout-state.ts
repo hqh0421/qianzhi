@@ -2,7 +2,7 @@ import { useCallback, useState, type PointerEvent as ReactPointerEvent } from 'r
 
 export function useWorkspaceLayoutState() {
   const [rightTab, setRightTab] = useState<'copilot' | 'config'>('copilot')
-  const [rightPanelWidth, setRightPanelWidth] = useState(420)
+  const [rightPanelWidth, setRightPanelWidth] = useState(414)
   const [terminalHeight, setTerminalHeight] = useState(258)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
 
