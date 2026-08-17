@@ -14,6 +14,14 @@ from app.libs.logging import get_logger
 from app.schemas.agent_registry import (
     BuiltinSubAgentSchema,
     DeleteResponse,
+    WorkspaceAgentBindingRequest,
+    WorkspaceAgentBindingSchema,
+    WorkspaceAgentDisableRequest,
+    WorkspaceAgentDraftRequest,
+    WorkspaceAgentGenerateRequest,
+    WorkspaceAgentRunRequest,
+    WorkspaceAgentRunResponse,
+    WorkspaceAgentSchema,
     WorkspaceMcpServerSchema,
     WorkspaceMcpServerUpsertRequest,
     WorkspaceMcpToolSchema,
@@ -23,23 +31,15 @@ from app.schemas.agent_registry import (
     WorkspaceSkillSchema,
     WorkspaceSkillTrustRequest,
     WorkspaceSkillUpsertRequest,
-    WorkspaceAgentDraftRequest,
-    WorkspaceAgentDisableRequest,
-    WorkspaceAgentSchema,
-    WorkspaceAgentBindingRequest,
-    WorkspaceAgentBindingSchema,
-    WorkspaceAgentGenerateRequest,
-    WorkspaceAgentRunRequest,
-    WorkspaceAgentRunResponse,
 )
 from app.services import identity_service
 from app.services.builtin_agent_catalog_service import list_builtin_subagents
+from app.services.model_service import ModelConfigService
+from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService
+from app.services.workspace_agent_run_service import WorkspaceAgentRunService
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_runner_service import get_skill_execution_config
 from app.services.workspace_skill_service import WorkspaceSkillService
-from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService
-from app.services.workspace_agent_run_service import WorkspaceAgentRunService
-from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent_registry")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -56,10 +56,7 @@ def _skill_response(item) -> WorkspaceSkillSchema:
 async def list_system_builtin_subagents():
     """返回当前运行时真实注册的系统子智能体，不暴露系统提示词。"""
 
-    return [
-        BuiltinSubAgentSchema.model_validate(item)
-        for item in list_builtin_subagents()
-    ]
+    return [BuiltinSubAgentSchema.model_validate(item) for item in list_builtin_subagents()]
 
 
 @router.get("/workspace-agents", response_model=list[WorkspaceAgentSchema])
@@ -189,7 +186,9 @@ async def update_workspace_agent_binding(
     session = session_factory.create_session()
     try:
         row = await WorkspaceAgentCatalogService(session).set_binding(
-            context.workspace_id, agent_id, enabled=body.enabled,
+            context.workspace_id,
+            agent_id,
+            enabled=body.enabled,
             actor_id=context.user.id if context.user else None,
         )
         await session.commit()
@@ -271,8 +270,7 @@ async def list_workspace_skills(context: WorkspaceContext = Depends(current_work
     session = session_factory.create_session()
     try:
         items = [
-            _skill_response(item)
-            for item in await WorkspaceSkillService(session).list_skills(context.workspace_id)
+            _skill_response(item) for item in await WorkspaceSkillService(session).list_skills(context.workspace_id)
         ]
         await session.commit()
         return items

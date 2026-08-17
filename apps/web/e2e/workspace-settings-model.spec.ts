@@ -8,6 +8,7 @@ import {
   safeWorkspaceDownloadName,
   workspaceAuditActionLabel,
   workspaceAuditResourceLabel,
+  workspaceMemberAvatarLabel,
   workspaceRoles,
 } from '@/features/workspaces/model/workspace-settings'
 import type { WorkspaceInvitation, WorkspaceMember } from '@/features/workspaces/api/workspaces'
@@ -19,6 +20,14 @@ test.describe('workspace settings pure model', () => {
     expect(workspaceAuditActionLabel('custom.action')).toBe('custom.action')
     expect(workspaceAuditResourceLabel('workspace_invitation')).toBe('邀请')
     expect(workspaceAuditResourceLabel('custom_resource')).toBe('custom_resource')
+  })
+
+  test('builds stable member avatar labels from names', () => {
+    expect(workspaceMemberAvatarLabel('Fu11', 'fu@example.test')).toBe('Fu')
+    expect(workspaceMemberAvatarLabel('ALICE', 'alice@example.test')).toBe('Al')
+    expect(workspaceMemberAvatarLabel('周悦颐', 'zhou@example.test')).toBe('周悦')
+    expect(workspaceMemberAvatarLabel('', 'demo@example.test')).toBe('De')
+    expect(workspaceMemberAvatarLabel()).toBe('?')
   })
 
   test('preserves audit query names and optional filters', () => {

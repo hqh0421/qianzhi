@@ -553,6 +553,48 @@ CREATE INDEX IF NOT EXISTS ix_workspace_agent_bindings_agent_id ON workspace_age
 COMMENT ON TABLE workspace_agent_bindings IS '用户智能体加入超级智能体可调用集合的版本绑定';
 
 -- ------------------------------------------
+-- 20260811_0050: durable integration upgrade/rollback recovery records.
+-- Alembic is canonical; this guard keeps packaged bootstrap SQL compatible.
+DO $$
+BEGIN
+    IF to_regclass('public.workspaces') IS NOT NULL
+       AND to_regclass('public.users') IS NOT NULL
+       AND to_regclass('public.integration_installations') IS NOT NULL THEN
+        EXECUTE $ddl$
+            CREATE TABLE IF NOT EXISTS integration_release_operations (
+                id VARCHAR(36) PRIMARY KEY,
+                workspace_id VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                installation_id VARCHAR(36) NOT NULL REFERENCES integration_installations(id) ON DELETE CASCADE,
+                actor_user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+                plugin_id VARCHAR(64) NOT NULL,
+                operation_type VARCHAR(16) NOT NULL,
+                status VARCHAR(16) NOT NULL DEFAULT 'in_progress',
+                from_version VARCHAR(32) NOT NULL,
+                target_version VARCHAR(32) NOT NULL,
+                impact_hash VARCHAR(64) NOT NULL,
+                error_code VARCHAR(64) NOT NULL DEFAULT '',
+                recovery_action VARCHAR(32) NOT NULL DEFAULT 'wait',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                CONSTRAINT ck_integration_release_operations_type
+                    CHECK (operation_type IN ('upgrade', 'rollback')),
+                CONSTRAINT ck_integration_release_operations_status
+                    CHECK (status IN ('in_progress', 'succeeded', 'failed'))
+            )
+        $ddl$;
+        CREATE INDEX IF NOT EXISTS ix_integration_release_operations_workspace_id
+            ON integration_release_operations(workspace_id);
+        CREATE INDEX IF NOT EXISTS ix_integration_release_operations_installation_id
+            ON integration_release_operations(installation_id);
+        CREATE INDEX IF NOT EXISTS ix_integration_release_operations_actor_user_id
+            ON integration_release_operations(actor_user_id);
+        CREATE INDEX IF NOT EXISTS ix_integration_release_ops_workspace_installation_created
+            ON integration_release_operations(workspace_id, installation_id, created_at);
+        CREATE INDEX IF NOT EXISTS ix_integration_release_ops_workspace_status
+            ON integration_release_operations(workspace_id, status);
+    END IF;
+END $$;
+-- ------------------------------------------
 -- 完成
 -- ------------------------------------------
 DO $$

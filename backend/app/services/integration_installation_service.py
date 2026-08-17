@@ -267,7 +267,7 @@ class IntegrationInstallationService:
     ) -> IntegrationInstallation:
         if not confirmed:
             raise ValueError("插件升级必须经过显式审阅确认")
-        record = await self._repo.get(workspace_id, installation_id)
+        record = await self._repo.get_for_update(workspace_id, installation_id)
         if record is None:
             raise ValueError("插件安装记录不存在")
         if record.version != expected_current_version:
@@ -348,7 +348,7 @@ class IntegrationInstallationService:
     ) -> tuple[IntegrationInstallation, int]:
         if not confirmed:
             raise ValueError("Integration rollback requires explicit confirmation.")
-        record = await self._repo.get(workspace_id, installation_id)
+        record = await self._repo.get_for_update(workspace_id, installation_id)
         if record is None:
             raise ValueError("Integration installation does not exist.")
         if record.version != expected_current_version:

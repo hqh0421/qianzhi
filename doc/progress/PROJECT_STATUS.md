@@ -1,6 +1,6 @@
 # 千智项目进度总览
 
-更新时间：2026-08-11
+更新时间：2026-08-17
 
 ## 2026-08-11 智能体库 V1-2 基础链路
 
@@ -8,7 +8,7 @@
 - **真实目录**：智能体页面继续直接读取运行时六个内置子智能体，不维护第二份运行定义。
 - **用户智能体基础**：新增 `workspace_agents`、`Agent Draft Spec V1` 规范化、工作区隔离的草稿列表/保存、发布、停用和恢复 API；发布保存带 revision 的快照，运行模式固定为 `react`。
 - **前端闭环**：智能体库新增用户智能体区，可新建草稿并执行发布、停用和恢复状态操作。
-- **数据库双基线**：本地开发/已有数据库使用 Alembic `20260811_0046`；容器发行包首次启动使用 `dist/qianzhi-stack-latest/volumes/db/init.sql`，两处均已同步 `workspace_agents`，并增加一致性测试防止后续漏改。
+- **数据库双基线**：本地开发/已有数据库使用 Alembic `20260817_0051`；容器发行包首次启动使用 `dist/qianzhi-stack-latest/volumes/db/init.sql`，两处均已同步 `workspace_agents`，并增加一致性测试防止后续漏改。
 - **不可变版本**：新增 `workspace_agent_revisions`；每次发布形成独立 revision，工作流节点绑定 `agentId + revision`，后续编辑或再发布不会改写旧节点行为。Alembic 与发行容器初始化 SQL 已同步。
 - **统一 Agent 节点**：新增 `AgentDefinitionResolver`，统一解析系统智能体、用户发布版本和节点内临时智能体，并全部转换为 `SubAgentDefinition` 复用 `run_subagent()`。系统智能体首批开放 knowledge/research/file/data；workflow/skill 在节点内由服务端拒绝。
 - **Agent 节点 UI**：节点配置面板新增动态智能体选择器，读取真实系统目录和当前工作区已发布用户智能体，不维护静态用户列表。
@@ -22,16 +22,15 @@
 - **本轮验证**：独立会话、草稿真实试运行、Workflow Tool revision 固定、生成器多轮上下文、Resolver、节点执行、不可变版本、双 SQL 基线、Binding 定向测试 `31 passed`；前端 TypeScript 检查与后端 compileall 通过。此前工作流与相关回归合计 `216 passed`。
 - **尚未完成**：本节列出的智能体库 V1 基础功能块已完成；后续进入整体验收、真实数据库迁移和浏览器手工链路验证。
 
-## 当前基线（2026-08-11）
+## 当前基线（2026-08-17）
 
 - **当前阶段**：V1 客户演示版持续收口；跨模块优先级以本页为准，专项证据见对应进度台账。
 - **三方应用集成**：Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub、Notion 七家 P0 主链已完成，包含市场安装、厂商配置、OAuth/企业 Connection、刷新/断开、
-  26 个动作、可信 actor、动作级审批和集成中心页面；当前缺口是真实租户写操作验收、Webhook、跨进程刷新锁、资源级授权、
-  签名发布物、版本归档/回滚和社区发布体系。
+  26 个动作、可信 actor、动作级审批、跨进程刷新锁、MCP 兼容门禁、签名发布物、版本归档/回滚和发布事务恢复；当前缺口是真实租户验收、Webhook、资源级授权、
+  CI/HSM/KMS 与独立扫描/制品仓库等平台化治理。
 - **插件工作流与交互收口**：插件动作参数已按七家 Connector/MCP 的真实 schema 动态渲染并在执行前归一化；开始节点默认无必填 `query`，用户已给出的动作参数可作为非必填默认值；工作流预览不会再因模型反复传 `dryRun` 而重复委派。Gmail 邮件改为右侧抽屉，助手生成过程固定在回复顶部。
 - **集成中心入口**：插件市场、我的插件、应用授权、自定义集成四类职责已拆分；MCP Server/Tool 不再隐藏在插件安装页。
-- **当前质量门禁**：完整后端测试 `454 passed, 1 skipped`，前端 TypeScript 检查通过；pytest 缓存目录仍有本地 Windows 权限警告，
-  不影响测试结果。
+- **当前质量门禁**：本轮集成目录/Provider、OAuth/MCP、发布治理、Graph RAG 和迁移基线回归 `89 passed, 1 skipped`；相关 Ruff、Python 编译、前端 TypeScript、Alembic 唯一 head/current/check 均通过。最近一次完整后端回归记录为 `501 passed, 1 skipped`，本轮不以定向回归替代完整回归。
 - **事实来源**：代码、迁移和测试优先；跨模块实现摘要同步到[代码事实基线](../CODE_SYNC_BASELINE.md)。
 
 - **Skill 与 Runner**：完整包已按工作区存入 MinIO；首个系统内置 `skill-creator`
@@ -163,7 +162,7 @@
 - Skill 已达到“安装、存储、加载、受控 Python 执行 MVP”，不是完整 Skill Marketplace；
   缺搜索预览、签名扫描、版本回滚、执行审批、运行审计和每次运行独立的强隔离沙箱。
 - MCP 已达到“标准协议的 Tool 子集”，不是完整 MCP Host；缺 Resources、Prompts、OAuth、审批和新客户端能力。
-- 集成中心七家 P0 主链已完成；后续重点是 GitHub/Notion 真实租户与钉钉用户授权验收、刷新锁、供应链治理和开发者发布体系。
+- 集成中心七家 P0 主链、刷新锁、MCP 兼容门禁和 IMP-M4 应用层发布治理已完成；后续重点是 GitHub/Notion 真实租户与钉钉用户授权验收，以及 CI/HSM/KMS、独立扫描和开发者发布体系。
 
 ## 2026-07-13 MCP 协议 & Skill 增强
 
@@ -190,7 +189,7 @@
 - **文件系统（P1）**：✅ 已完成。统一文件存储 + 14 个 Agent 工具 + 前端文件库页面，详见 `BACKEND_PROGRESS.md`
 - **数据表系统（P1）**：该 2026-07-06 需求已于 2026-07-24 完成首版；工作区数据表、Agent/工作流读写、资源引用和导入导出已落地，触发器、工作流组、公式列与协作能力继续增强。
 - **去掉自动追加上游输出**：agent/llm/router/api 四个 handler 移除自动追加上游输出逻辑，只用用户显式 `{{nodeId.output}}` 引用
-- **集成插件中心（P1）**：🚧 七家 P0 代码主链完成。Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub、Notion 已贯通目录、安装、授权/连接、26 个动作和写操作 HITL；真实租户、Webhook、版本 diff/回滚、通用 Credential 和社区治理待补
+- **集成插件中心（P1）**：🚧 七家 P0 代码主链完成。Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub、Notion 已贯通目录、安装、授权/连接、26 个动作和写操作 HITL；版本 diff、签名归档、应用层回滚和失败恢复已落地，真实租户、Webhook、通用 Credential 和平台化社区治理待补
 
 ## 2026-07-06 近期代码同步
 
@@ -437,7 +436,7 @@
 | 12. 用户与工作区 | 前端 + 后端 | P0 | ToC 基线可测试 | 注册登录、HttpOnly Cookie、自动 refresh、全局路由守卫、个人资料/账号安全、工作区/成员/邀请/Owner 转移已验证；IDOR 核心矩阵已验收，CSRF/后台任务/对象存储端到端验收、统一权限矩阵边缘接口与 ToB 企业身份待补 |
 | 13. 配置体系与密钥管理 | 后端 + 运维 | P0 | 部分完成 | 系统配置走 env；模型 BYOK 与三方应用 Connection 使用专用加密字段；通用插件/MCP Credential、key version 和密钥轮换待补 |
 | 14. 文件系统 | 前端 + 后端 | P1 | 已完成基线 | 后端 CRUD + 14 个 Agent 文件工具 + 会话附件正式资产 + 前端文件库页面；解析缓存与生命周期治理待补 |
-| 15. 集成插件中心 | 前端 + 后端 | P1 | 七家 P0 代码完成 | Gmail/飞书/钉钉/Google Calendar/Outlook/GitHub/Notion 的目录、安装、应用配置、OAuth/企业连接、26 个动作与写操作 HITL 已完成；真实租户联调、Webhook、签名发布物/版本回滚和其余 OAuth/MCP 待补 |
+| 15. 集成插件中心 | 前端 + 后端 | P1 | 七家 P0 与应用层发布治理完成 | Gmail/飞书/钉钉/Google Calendar/Outlook/GitHub/Notion 的目录、安装、应用配置、OAuth/企业连接、26 个动作、写操作 HITL、刷新锁、兼容门禁、签名发布物、版本回滚和失败恢复已完成；真实租户联调、Webhook、其余 OAuth/MCP 与平台化供应链治理待补 |
 | 16. 动态工具体系 | 后端 | P1 | 已完成 | HTTP/MCP/Skill 三类动态工具注册、Schema 构建、执行器已实现 |
 | 17. 工作流 Checkpoint | 后端 | P0 | 已完成 | workflow_checkpoint ORM + service + repository + API |
 | 18. Agent 运行时状态 | 后端 | P0 | 已完成 | agent_runtime_state ORM + service + Alembic 迁移，支持中断恢复 |

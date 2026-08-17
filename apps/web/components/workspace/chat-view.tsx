@@ -291,7 +291,7 @@ export function ChatView({
       {/* ── 居中问候（无消息时）── */}
       {!hasMessages && (
         <div className="chatGreeting">
-          <h1>Hi， 我是<span className="chatGreetingBrand">千智<img className="chatGreetingUnderline" src="/home-ui/title-underline.png" alt="" /></span></h1>
+          <h1>Hi， 我是<span className="chatGreetingBrand">千智<img className="chatGreetingUnderline" src="/home-ui/docuihomeassets.png" alt="" /></span></h1>
           <p>一键搭建自动化业务流程，打造智能高效业务门户</p>
         </div>
       )}

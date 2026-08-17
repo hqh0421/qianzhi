@@ -105,3 +105,20 @@ class IntegrationRollbackRequest(BaseSchema):
     target_version: str = Field(alias="targetVersion", pattern=r"^\d+\.\d+\.\d+$")
     expected_impact_hash: str = Field(alias="expectedImpactHash", min_length=64, max_length=64)
     confirmed: bool
+
+
+class IntegrationReleaseOperationSchema(BaseSchema):
+    id: str
+    installation_id: str = Field(alias="installationId")
+    plugin_id: str = Field(alias="pluginId")
+    operation_type: Literal["upgrade", "rollback"] = Field(alias="operationType")
+    status: Literal["in_progress", "succeeded", "failed"]
+    from_version: str = Field(alias="fromVersion")
+    target_version: str = Field(alias="targetVersion")
+    impact_hash: str = Field(alias="impactHash")
+    error_code: str = Field(alias="errorCode")
+    recovery_action: Literal["wait", "none", "review_and_retry"] = Field(alias="recoveryAction")
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+    model_config = BaseSchema.model_config | {"from_attributes": True}

@@ -1,15 +1,15 @@
 """add V1 workspace agent drafts
 
-Revision ID: 20260811_0050
-Revises: 20260811_0049
+Revision ID: 20260817_0051
+Revises: 20260811_0050
 """
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "20260811_0050"
-down_revision = "20260811_0049"
+revision = "20260817_0051"
+down_revision = "20260811_0050"
 branch_labels = None
 depends_on = None
 
@@ -25,8 +25,15 @@ def upgrade() -> None:
         sa.Column("status", sa.String(length=32), nullable=False, server_default="draft"),
         sa.Column("schema_version", sa.String(length=16), nullable=False, server_default="1"),
         sa.Column("revision", sa.Integer(), nullable=False, server_default="1"),
-        sa.Column("draft_spec", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
-        sa.Column("published_snapshot", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "draft_spec", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
+        sa.Column(
+            "published_snapshot",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
         sa.Column("created_by", sa.String(length=64), nullable=True),
         sa.Column("published_by", sa.String(length=64), nullable=True),
         sa.Column("disabled_reason", sa.Text(), nullable=False, server_default=""),
@@ -45,7 +52,9 @@ def upgrade() -> None:
         sa.Column("workspace_id", sa.String(length=64), nullable=False),
         sa.Column("revision", sa.Integer(), nullable=False),
         sa.Column("schema_version", sa.String(length=16), nullable=False, server_default="1"),
-        sa.Column("snapshot", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+        sa.Column(
+            "snapshot", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")
+        ),
         sa.Column("published_by", sa.String(length=64), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),

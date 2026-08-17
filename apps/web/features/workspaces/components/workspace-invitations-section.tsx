@@ -46,6 +46,7 @@ export function WorkspaceInvitationsSection({
       <section className="settingsCard">
         <div className="cardHeading">
           <span className="cardIcon cardIconPurple"><img src="/workspace-ui/inbox.png" alt="" /></span><div><h2>待处理</h2><p>{pendingInvitations.length}个待处理</p></div>
+          <span className="pendingMenu" aria-hidden="true">•••</span>
         </div>
         <div className="inviteList pendingInviteList">
           {pendingInvitations.length === 0 && <div className="pendingEmpty"><span className="pendingSkeleton"><i /><b /></span><p>暂无处理请求</p></div>}

@@ -8,6 +8,7 @@ from app.services.integration_installation_service import IntegrationInstallatio
 class FakeInstallationRepository:
     def __init__(self):
         self.rows: dict[tuple[str, str], SimpleNamespace] = {}
+        self.locked_ids: list[str] = []
 
     async def list_all(self, workspace_id: str):
         return [row for (row_workspace_id, _), row in self.rows.items() if row_workspace_id == workspace_id]
@@ -21,6 +22,10 @@ class FakeInstallationRepository:
             ),
             None,
         )
+
+    async def get_for_update(self, workspace_id: str, installation_id: str):
+        self.locked_ids.append(installation_id)
+        return await self.get(workspace_id, installation_id)
 
     async def get_by_plugin(self, workspace_id: str, plugin_id: str):
         return self.rows.get((workspace_id, plugin_id))
@@ -186,6 +191,7 @@ async def test_upgrade_preview_reports_privilege_diff_and_requires_fresh_impact(
         confirmed=True,
     )
     assert upgraded.version == "1.0.0"
+    assert record.id in service._repo.locked_ids
 
 
 @pytest.mark.asyncio

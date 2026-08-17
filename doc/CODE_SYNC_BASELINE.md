@@ -78,7 +78,7 @@ FastAPI
 - 文件与配置：`workspace_files`、`model_configs`、`model_provider_configs`、`dynamic_tools`、
   `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`、`integration_installations`、
   `integration_provider_configs`、`integration_oauth_states`、`integration_connections`、`integration_credentials`、
-  `integration_action_bindings`、`integration_action_executions`。
+  `integration_action_bindings`、`integration_action_executions`、`integration_release_operations`。
 
 当前仍未实现：通用 Credentials 表、平台内置 Skill 目录表、Skill Run 表、工作流预览专表。
 
@@ -241,6 +241,7 @@ FastAPI
 - 工作流 Pinning、取消、Schedule、预览事务、作为工具发布。
 - Graph RAG P0/P1、抽取治理、Postgres 规模基准。
 - 工作区自定义智能体目录与运行时（新增，覆盖 `workspace_agents` 主链）。
+- 数据库迁移保持单一链：`20260811_0050` 增加集成发布操作恢复记录，`20260817_0051` 增加 Workspace Agent 表；发行包 `init.sql` 与 ORM 基线同步。
 
 **以下功能已实现，但暂缺专项测试，不能视为已验收：**
 

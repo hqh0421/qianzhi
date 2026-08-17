@@ -44,6 +44,9 @@ class FakeRepository:
             return self.row
         return None
 
+    async def get_for_update(self, workspace_id, installation_id):
+        return await self.get(workspace_id, installation_id)
+
 
 class FakeScalars:
     def __init__(self, rows):

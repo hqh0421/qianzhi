@@ -101,6 +101,21 @@ export interface IntegrationRollbackPreview {
   diff: IntegrationUpgradePreview['diff']
   impact: IntegrationInstallationImpact
 }
+
+export interface IntegrationReleaseOperation {
+  id: string
+  installationId: string
+  pluginId: string
+  operationType: 'upgrade' | 'rollback'
+  status: 'in_progress' | 'succeeded' | 'failed'
+  fromVersion: string
+  targetVersion: string
+  impactHash: string
+  errorCode: string
+  recoveryAction: 'wait' | 'none' | 'review_and_retry'
+  createdAt: string
+  updatedAt: string
+}
 export type NativeIntegrationProvider = 'gmail' | 'google-calendar' | 'outlook' | 'github' | 'notion' | 'feishu' | 'dingtalk'
 export type IntegrationProvider =
   | NativeIntegrationProvider
@@ -305,6 +320,13 @@ export function rollbackIntegration(installationId: string, preview: Integration
   })
 }
 
+
+export function listIntegrationReleaseOperations(installationId: string, limit = 20) {
+  const boundedLimit = Math.max(1, Math.min(limit, 50))
+  return apiGet<IntegrationReleaseOperation[]>(
+    `/integrations/installations/${installationId}/release-operations?limit=${boundedLimit}`,
+  )
+}
 export function uninstallIntegration(installationId: string, impactHash?: string) {
   const searchParams = new URLSearchParams()
   if (impactHash) {

@@ -26,6 +26,7 @@ from app.models.integration_connection import IntegrationConnection, Integration
 from app.models.integration_installation import IntegrationInstallation
 from app.models.integration_oauth_state import IntegrationOAuthState
 from app.models.integration_provider_config import IntegrationProviderConfig
+from app.models.integration_release_operation import IntegrationReleaseOperation
 from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule, KnowledgeQuery
 from app.models.model_config import ModelConfig, ModelProviderConfig
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
@@ -34,10 +35,10 @@ from app.models.workflow_run import WorkflowRun, WorkflowStepRun
 from app.models.workflow_schedule import WorkflowSchedule
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
 from app.models.workflow_tool_api_key import WorkflowToolApiKey
+from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRevision
 from app.models.workspace_file import WorkspaceFile
 from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.models.workspace_skill import WorkspaceSkill
-from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRevision
 
 __all__ = [
     "AgentRuntimeState",
@@ -68,6 +69,7 @@ __all__ = [
     "IntegrationActionExecution",
     "IntegrationOAuthState",
     "IntegrationProviderConfig",
+    "IntegrationReleaseOperation",
     "ModelConfig",
     "ModelProviderConfig",
     "WorkspaceFile",

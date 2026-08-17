@@ -21,7 +21,7 @@
 | 实体消歧与冲突处理 | 部分完成 | 已有人工反馈审计；同名异义权重仍需真实标签校准 |
 | 独立 Graph Embedding / 专用图存储 | 未触发 | 仅当真实生产规模持续超过 PostgreSQL 门禁后再评估 |
 
-更新时间：2026-08-11
+更新时间：2026-08-17
 对应方案：[知识图谱与 Graph RAG 技术方案](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
 
 ## 当前基线

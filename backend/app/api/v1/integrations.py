@@ -48,6 +48,7 @@ from app.schemas.integration_installation import (
     IntegrationInstallationImpact,
     IntegrationInstallationSchema,
     IntegrationInstallationUpdateRequest,
+    IntegrationReleaseOperationSchema,
     IntegrationRollbackPreview,
     IntegrationRollbackRequest,
     IntegrationUpgradePreview,
@@ -83,6 +84,10 @@ from app.services.integration_oauth_service import (
 )
 from app.services.integration_provider_config_service import IntegrationProviderConfigService
 from app.services.integration_release_artifact_service import IntegrationReleaseArtifactService
+from app.services.integration_release_operation_service import (
+    IntegrationReleaseOperationService,
+    classify_release_operation_error,
+)
 from app.services.integration_setup_status_service import IntegrationSetupStatusService
 from app.services.integration_workspace_connection_service import IntegrationWorkspaceConnectionService
 from app.services.notion_oauth_service import NotionOAuthError, NotionOAuthService
@@ -189,6 +194,90 @@ def _installation_schema(installation) -> IntegrationInstallationSchema:
             "updatedAt": installation.updated_at,
         }
     )
+
+
+async def _begin_release_operation(
+    *,
+    workspace_id: str,
+    installation_id: str,
+    operation_type: str,
+    expected_current_version: str,
+    target_version: str,
+    impact_hash: str,
+    actor_user_id: str | None,
+) -> str:
+    operation_session = session_factory.create_session()
+    try:
+        operation = await IntegrationReleaseOperationService(operation_session).start(
+            workspace_id=workspace_id,
+            installation_id=installation_id,
+            operation_type=operation_type,
+            expected_current_version=expected_current_version,
+            target_version=target_version,
+            impact_hash=impact_hash,
+            actor_user_id=actor_user_id,
+        )
+        await identity_service.append_audit_log(
+            operation_session,
+            workspace_id=workspace_id,
+            actor_id=actor_user_id,
+            action="integration.release_operation_started",
+            resource_type="integration_release_operation",
+            resource_id=operation.id,
+            metadata={
+                "installationId": installation_id,
+                "pluginId": operation.plugin_id,
+                "operationType": operation_type,
+                "fromVersion": expected_current_version,
+                "targetVersion": target_version,
+            },
+        )
+        await operation_session.commit()
+        return operation.id
+    except Exception:
+        await operation_session.rollback()
+        raise
+    finally:
+        await operation_session.close()
+
+
+async def _persist_release_operation_failure(
+    *,
+    workspace_id: str,
+    operation_id: str,
+    actor_user_id: str | None,
+    error_code: str,
+) -> None:
+    failure_session = session_factory.create_session()
+    try:
+        operation = await IntegrationReleaseOperationService(failure_session).mark_failed(
+            workspace_id=workspace_id,
+            operation_id=operation_id,
+            error_code=error_code,
+        )
+        await identity_service.append_audit_log(
+            failure_session,
+            workspace_id=workspace_id,
+            actor_id=actor_user_id,
+            action="integration.release_operation_failed",
+            resource_type="integration_release_operation",
+            resource_id=operation.id,
+            metadata={
+                "installationId": operation.installation_id,
+                "pluginId": operation.plugin_id,
+                "operationType": operation.operation_type,
+                "fromVersion": operation.from_version,
+                "targetVersion": operation.target_version,
+                "errorCode": operation.error_code,
+                "recoveryAction": operation.recovery_action,
+            },
+        )
+        await failure_session.commit()
+    except Exception:
+        await failure_session.rollback()
+        logger.exception("Failed to persist integration release operation failure: %s", operation_id)
+    finally:
+        await failure_session.close()
 
 
 @router.get("/catalog", response_model=IntegrationCatalogResponse)
@@ -983,10 +1072,7 @@ async def list_outlook_action_executions(
             workspace_id=context.workspace_id,
             connection_id=connection_id,
         )
-        return [
-            IntegrationActionExecutionSchema.model_validate(service.serialize(row))
-            for row in rows
-        ]
+        return [IntegrationActionExecutionSchema.model_validate(service.serialize(row)) for row in rows]
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     finally:
@@ -1043,6 +1129,8 @@ async def reconcile_outlook_action_execution(
         raise
     finally:
         await session.close()
+
+
 @router.delete("/connections/{connection_id}", response_model=IntegrationConnectionDeleteResponse)
 async def disconnect_integration_connection(
     connection_id: str,
@@ -1434,6 +1522,33 @@ async def get_integration_installation_impact(
         await session.close()
 
 
+@router.get(
+    "/installations/{installation_id}/release-operations",
+    response_model=list[IntegrationReleaseOperationSchema],
+)
+async def list_integration_release_operations(
+    installation_id: str,
+    limit: int = Query(20, ge=1, le=50),
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    session = session_factory.create_session()
+    try:
+        installation = await IntegrationInstallationService(session).get_installation(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+        )
+        if installation is None:
+            raise HTTPException(status_code=404, detail="Integration installation does not exist.")
+        records = await IntegrationReleaseOperationService(session).list_for_installation(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            limit=limit,
+        )
+        return [IntegrationReleaseOperationSchema.model_validate(record) for record in records]
+    finally:
+        await session.close()
+
+
 @router.get("/installations/{installation_id}/upgrade-preview", response_model=IntegrationUpgradePreview)
 async def preview_integration_upgrade(
     installation_id: str,
@@ -1460,7 +1575,18 @@ async def upgrade_integration(
     _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
+    operation_id: str | None = None
+    actor_user_id = context.user.id if context.user else None
     try:
+        operation_id = await _begin_release_operation(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            operation_type="upgrade",
+            expected_current_version=body.expected_current_version,
+            target_version=body.target_version,
+            impact_hash=body.expected_impact_hash,
+            actor_user_id=actor_user_id,
+        )
         service = IntegrationInstallationService(session)
         preview = await service.preview_upgrade(
             workspace_id=context.workspace_id,
@@ -1474,14 +1600,19 @@ async def upgrade_integration(
             expected_impact_hash=body.expected_impact_hash,
             confirmed=body.confirmed,
         )
+        await IntegrationReleaseOperationService(session).mark_succeeded(
+            workspace_id=context.workspace_id,
+            operation_id=operation_id,
+        )
         await identity_service.append_audit_log(
             session,
             workspace_id=context.workspace_id,
-            actor_id=context.user.id if context.user else None,
+            actor_id=actor_user_id,
             action="integration.upgraded",
             resource_type="integration_installation",
             resource_id=record.id,
             metadata={
+                "operationId": operation_id,
                 "pluginId": record.plugin_id,
                 "fromVersion": body.expected_current_version,
                 "toVersion": record.version,
@@ -1491,15 +1622,31 @@ async def upgrade_integration(
                 "workflowCount": preview["impact"]["workflow_count"],
             },
         )
+        await session.flush()
+        response = await _serialize_installation(session, record)
         await session.commit()
-        return await _serialize_installation(session, record)
+        return response
     except ValueError as exc:
         await session.rollback()
+        if operation_id is not None:
+            await _persist_release_operation_failure(
+                workspace_id=context.workspace_id,
+                operation_id=operation_id,
+                actor_user_id=actor_user_id,
+                error_code=classify_release_operation_error(exc),
+            )
         message = str(exc)
         conflict = "已变化" in message or "重新审阅" in message or "重新获取" in message
         raise HTTPException(status_code=409 if conflict else 400, detail=message) from exc
-    except Exception:
+    except Exception as exc:
         await session.rollback()
+        if operation_id is not None:
+            await _persist_release_operation_failure(
+                workspace_id=context.workspace_id,
+                operation_id=operation_id,
+                actor_user_id=actor_user_id,
+                error_code=classify_release_operation_error(exc),
+            )
         raise
     finally:
         await session.close()
@@ -1533,7 +1680,18 @@ async def rollback_integration(
     _csrf: None = Depends(require_csrf_token),
 ):
     session = session_factory.create_session()
+    operation_id: str | None = None
+    actor_user_id = context.user.id if context.user else None
     try:
+        operation_id = await _begin_release_operation(
+            workspace_id=context.workspace_id,
+            installation_id=installation_id,
+            operation_type="rollback",
+            expected_current_version=body.expected_current_version,
+            target_version=body.target_version,
+            impact_hash=body.expected_impact_hash,
+            actor_user_id=actor_user_id,
+        )
         service = IntegrationInstallationService(session)
         preview = await service.preview_rollback(
             workspace_id=context.workspace_id,
@@ -1548,14 +1706,19 @@ async def rollback_integration(
             expected_impact_hash=body.expected_impact_hash,
             confirmed=body.confirmed,
         )
+        await IntegrationReleaseOperationService(session).mark_succeeded(
+            workspace_id=context.workspace_id,
+            operation_id=operation_id,
+        )
         await identity_service.append_audit_log(
             session,
             workspace_id=context.workspace_id,
-            actor_id=context.user.id if context.user else None,
+            actor_id=actor_user_id,
             action="integration.rolled_back",
             resource_type="integration_installation",
             resource_id=record.id,
             metadata={
+                "operationId": operation_id,
                 "pluginId": record.plugin_id,
                 "fromVersion": body.expected_current_version,
                 "toVersion": record.version,
@@ -1565,15 +1728,31 @@ async def rollback_integration(
                 "workflowCount": preview["impact"]["workflow_count"],
             },
         )
+        await session.flush()
+        response = await _serialize_installation(session, record)
         await session.commit()
-        return await _serialize_installation(session, record)
+        return response
     except ValueError as exc:
         await session.rollback()
+        if operation_id is not None:
+            await _persist_release_operation_failure(
+                workspace_id=context.workspace_id,
+                operation_id=operation_id,
+                actor_user_id=actor_user_id,
+                error_code=classify_release_operation_error(exc),
+            )
         message = str(exc)
         conflict = "changed" in message or "review" in message
         raise HTTPException(status_code=409 if conflict else 400, detail=message) from exc
-    except Exception:
+    except Exception as exc:
         await session.rollback()
+        if operation_id is not None:
+            await _persist_release_operation_failure(
+                workspace_id=context.workspace_id,
+                operation_id=operation_id,
+                actor_user_id=actor_user_id,
+                error_code=classify_release_operation_error(exc),
+            )
         raise
     finally:
         await session.close()

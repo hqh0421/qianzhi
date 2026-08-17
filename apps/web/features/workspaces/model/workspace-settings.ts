@@ -101,6 +101,18 @@ export function filterWorkspaceMembers(members: WorkspaceMember[], query: string
   return members.filter((member) => `${member.name} ${member.email}`.toLocaleLowerCase().includes(normalizedQuery))
 }
 
+export function workspaceMemberAvatarLabel(name?: string, email?: string) {
+  const source = (name || email?.split('@')[0] || '').trim()
+  if (!source) return '?'
+
+  const leadingLetters = source.match(/^[A-Za-z]+/)?.[0]
+  if (leadingLetters) {
+    return leadingLetters[0].toUpperCase() + leadingLetters.slice(1, 2).toLowerCase()
+  }
+
+  return Array.from(source.replace(/\s+/g, '')).slice(0, 2).join('') || '?'
+}
+
 export function getPendingWorkspaceInvitations(invitations: WorkspaceInvitation[]) {
   return invitations.filter((invitation) => !invitation.acceptedAt && !invitation.revokedAt)
 }

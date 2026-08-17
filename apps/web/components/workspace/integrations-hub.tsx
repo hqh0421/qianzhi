@@ -42,6 +42,7 @@ import {
   listIntegrationConnections,
   listIntegrationCatalog,
   listIntegrationInstallations,
+  listIntegrationReleaseOperations,
   listIntegrationProviderConfigs,
   listIntegrationSetupStatus,
   saveIntegrationProviderConfig,
@@ -62,6 +63,7 @@ import {
   type IntegrationCatalogItem,
   type IntegrationAuthorizationMode,
   type IntegrationInstallation,
+  type IntegrationReleaseOperation,
   type IntegrationProvider,
   type NativeIntegrationProvider,
   type IntegrationUpgradePreview,
@@ -140,6 +142,26 @@ const riskLabels = {
 const installationStatusLabels = {
   configuration_required: '已安装',
   disabled: '已停用',
+}
+
+
+const releaseOperationErrorLabels: Record<string, string> = {
+  archive_verification_failed: '发布物签名、扫描或归档校验失败',
+  confirmation_required: '操作未完成显式确认',
+  impact_conflict: '受影响资源已变化，需要重新审阅',
+  internal_error: '内部执行失败，请检查服务日志后重试',
+  invalid_target: '目标版本或发布通道无效',
+  version_conflict: '安装版本已变化，需要重新获取预览',
+}
+
+function releaseOperationStatus(operation: IntegrationReleaseOperation) {
+  if (operation.status === 'succeeded') return { label: '已完成', tone: 'success' }
+  if (operation.status === 'failed') return { label: '失败待复核', tone: 'failed' }
+  const updatedAt = new Date(operation.updatedAt).getTime()
+  const stale = Number.isFinite(updatedAt) && Date.now() - updatedAt > 5 * 60 * 1000
+  return stale
+    ? { label: '执行中断待复核', tone: 'failed' }
+    : { label: '执行中', tone: 'pending' }
 }
 
 const actionsByProvider: Record<NativeIntegrationProvider, Array<{
@@ -257,6 +279,9 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   const [oauthFeedback, setOauthFeedback] = useState('')
   const [upgradePreview, setUpgradePreview] = useState<IntegrationUpgradePreview | null>(null)
   const [rollbackPreview, setRollbackPreview] = useState<IntegrationRollbackPreview | null>(null)
+  const [releaseOperationsByInstallationId, setReleaseOperationsByInstallationId] = useState<Record<string, IntegrationReleaseOperation[]>>({})
+  const [expandedReleaseOperationsId, setExpandedReleaseOperationsId] = useState('')
+  const [loadingReleaseOperationsId, setLoadingReleaseOperationsId] = useState('')
 
   useEffect(() => {
     let active = true
@@ -438,6 +463,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     } catch (error) {
       setInstallationsError(error instanceof Error ? error.message : '升级插件失败，请重新审阅变更')
     } finally {
+      if (expandedReleaseOperationsId === upgradePreview.installationId) await refreshReleaseOperations(upgradePreview.installationId)
       setChangingInstallationId('')
     }
   }
@@ -470,8 +496,30 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     } catch (error) {
       setInstallationsError(error instanceof Error ? error.message : '回滚插件失败，请重新审阅影响')
     } finally {
+      if (expandedReleaseOperationsId === rollbackPreview.installationId) await refreshReleaseOperations(rollbackPreview.installationId)
       setChangingInstallationId('')
     }
+  }
+
+  async function refreshReleaseOperations(installationId: string) {
+    setLoadingReleaseOperationsId(installationId)
+    try {
+      const records = await listIntegrationReleaseOperations(installationId)
+      setReleaseOperationsByInstallationId((current) => ({ ...current, [installationId]: records }))
+    } catch (error) {
+      setInstallationsError(error instanceof Error ? error.message : '读取发布操作记录失败')
+    } finally {
+      setLoadingReleaseOperationsId('')
+    }
+  }
+
+  async function handleToggleReleaseOperations(installationId: string) {
+    if (expandedReleaseOperationsId === installationId) {
+      setExpandedReleaseOperationsId('')
+      return
+    }
+    setExpandedReleaseOperationsId(installationId)
+    await refreshReleaseOperations(installationId)
   }
   async function handleUninstall(installation: IntegrationInstallation) {
     if (changingInstallationId) return
@@ -1079,12 +1127,55 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                                     回滚至 v{installation.rollbackTargetVersion}
                                   </button>
                                 ) : null}
+                                <button className="ghostButton" disabled={pending} onClick={() => void handleToggleReleaseOperations(installation.id)} type="button">
+                                  {expandedReleaseOperationsId === installation.id ? '收起发布记录' : '发布记录'}
+                                </button>
                                 <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
                                   {installation.enabled ? '停用' : '启用'}
                                 </button>
                                 <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
                               </div>
                             </div>
+                            {expandedReleaseOperationsId === installation.id ? (
+                              <section aria-label="发布操作记录" aria-live="polite" className="marketplaceReleaseOperations">
+                                <div className="marketplaceReleaseOperationsHeader">
+                                  <div>
+                                    <strong>发布操作记录</strong>
+                                    <span>仅展示版本、状态和脱敏恢复原因</span>
+                                  </div>
+                                  <button className="ghostButton" disabled={loadingReleaseOperationsId === installation.id} onClick={() => void refreshReleaseOperations(installation.id)} type="button">
+                                    {loadingReleaseOperationsId === installation.id ? '刷新中…' : '刷新'}
+                                  </button>
+                                </div>
+                                {loadingReleaseOperationsId === installation.id && !releaseOperationsByInstallationId[installation.id] ? (
+                                  <p className="marketplaceReleaseOperationsEmpty">正在读取发布记录…</p>
+                                ) : (releaseOperationsByInstallationId[installation.id] || []).length ? (
+                                  <ul className="marketplaceReleaseOperationsList">
+                                    {(releaseOperationsByInstallationId[installation.id] || []).map((operation) => {
+                                      const presentation = releaseOperationStatus(operation)
+                                      return (
+                                        <li key={operation.id}>
+                                          <div className="marketplaceReleaseOperationSummary">
+                                            <div>
+                                              <strong>{operation.operationType === 'upgrade' ? '升级' : '回滚'} v{operation.fromVersion} → v{operation.targetVersion}</strong>
+                                              <span>{new Date(operation.createdAt).toLocaleString('zh-CN')}</span>
+                                            </div>
+                                            <span className={`marketplaceReleaseOperationStatus ${presentation.tone}`}>{presentation.label}</span>
+                                          </div>
+                                          {operation.errorCode ? (
+                                            <p>{releaseOperationErrorLabels[operation.errorCode] || '操作失败，请重新审阅后重试'}</p>
+                                          ) : presentation.label === '执行中断待复核' ? (
+                                            <p>服务中断或执行超时，请先核对当前安装版本，再重新获取预览。</p>
+                                          ) : null}
+                                        </li>
+                                      )
+                                    })}
+                                  </ul>
+                                ) : (
+                                  <p className="marketplaceReleaseOperationsEmpty">暂无升级或回滚操作记录。</p>
+                                )}
+                              </section>
+                            ) : null}
                             {nativeProvider ? (
                               <div className="marketplaceInstallationConnections">
                                 <div className="marketplaceInstallationConnectionSummary">

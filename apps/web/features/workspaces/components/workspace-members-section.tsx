@@ -1,5 +1,5 @@
 import type { WorkspaceMember } from '@/features/workspaces/api/workspaces'
-import { isWorkspaceMemberRoleDisabled } from '@/features/workspaces/model/workspace-settings'
+import { isWorkspaceMemberRoleDisabled, workspaceMemberAvatarLabel } from '@/features/workspaces/model/workspace-settings'
 
 type Props = {
   canManageMembers: boolean
@@ -40,7 +40,7 @@ export function WorkspaceMembersSection({
         <div className="memberTableHead"><span>成员</span><span>角色</span><span>操作</span></div>
         {members.map(member => (
           <div data-testid="member-row" className="memberRow" key={member.id}>
-            <div className="memberIdentity"><div className="memberAvatar"><i /><b /></div><div><b>{member.name}</b><span>{member.email}</span></div></div>
+            <div className="memberIdentity"><div className="memberAvatar" aria-hidden="true">{workspaceMemberAvatarLabel(member.name, member.email)}</div><div><b>{member.name}</b><span>{member.email}</span></div></div>
             <select
               data-testid="member-role"
               value={member.role}

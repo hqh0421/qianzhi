@@ -25,6 +25,17 @@ class IntegrationInstallationRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_for_update(self, workspace_id: str, installation_id: str) -> IntegrationInstallation | None:
+        result = await self._session.execute(
+            select(IntegrationInstallation)
+            .where(
+                IntegrationInstallation.workspace_id == workspace_id,
+                IntegrationInstallation.id == installation_id,
+            )
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
     async def get_by_plugin(self, workspace_id: str, plugin_id: str) -> IntegrationInstallation | None:
         result = await self._session.execute(
             select(IntegrationInstallation).where(

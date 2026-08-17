@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
 import type { WorkspaceWithRole } from '@/features/workspaces/api/workspaces'
 import { workspaceRoles } from '@/features/workspaces/model/workspace-settings'
 
@@ -55,7 +54,7 @@ export function WorkspaceSettingsShell({
           <div className="workspaceSelect">
             <span>当前选定工作区：</span>
             <button type="button" aria-haspopup="listbox" aria-expanded={workspaceMenuOpen} onClick={onToggleWorkspaceMenu}>
-              <span>{current ? `${current.name} · ${workspaceRoles[current.role]}` : '正在加载工作区'}</span><ChevronDown size={13} />
+              <span>{current ? `${current.name} · ${workspaceRoles[current.role]}` : '正在加载工作区'}</span><img className="workspaceSelectChevron" src="/workspace-ui/right.png" alt="" />
             </button>
             {workspaceMenuOpen && <div className="workspaceOptions" role="listbox">
               {workspaces.map(workspace => <button type="button" role="option" aria-selected={workspace.id === workspaceId} className={workspace.id === workspaceId ? 'selected' : ''} key={workspace.id} onClick={() => onSelectWorkspace(workspace.id)}>{workspace.name} · {workspaceRoles[workspace.role]}</button>)}
