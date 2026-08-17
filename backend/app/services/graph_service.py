@@ -1362,9 +1362,70 @@ class GraphService:
                     matched_entity_ids, fuzzy=True
                 )
 
-        direct_match = (
-            GraphRelation.id.in_(direct_relation_ids) if direct_relation_ids else None
+        candidate_fact_scope = (
+            GraphFact.workspace_id == workspace_id,
+            GraphFact.knowledge_base_id == knowledge_base_id,
+            GraphFact.enabled.is_(True),
+            exists(
+                select(KnowledgeDocument.id).where(
+                    KnowledgeDocument.id == GraphFact.source_document_id,
+                    KnowledgeDocument.workspace_id == workspace_id,
+                    KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+                    KnowledgeDocument.enabled.is_(True),
+                )
+            ),
+            exists(
+                select(DocumentSegment.id).where(
+                    DocumentSegment.id == GraphFact.source_segment_id,
+                    DocumentSegment.document_id == GraphFact.source_document_id,
+                    DocumentSegment.workspace_id == workspace_id,
+                    DocumentSegment.knowledge_base_id == knowledge_base_id,
+                    DocumentSegment.enabled.is_(True),
+                )
+            ),
+            or_(GraphFact.valid_from.is_(None), GraphFact.valid_from <= effective_as_of),
+            or_(GraphFact.valid_to.is_(None), GraphFact.valid_to > effective_as_of),
         )
+        candidate_fact_ids: list[Any] = []
+        seen_candidate_fact_ids: set[Any] = set()
+
+        async def append_candidate_fact_ids(
+            filter_clause: Any,
+            *order_columns: Any,
+            stage: str,
+        ) -> None:
+            selected_ids = (
+                await session.scalars(
+                    select(GraphFact.id)
+                    .where(*candidate_fact_scope, filter_clause)
+                    .order_by(*order_columns)
+                    .limit(max_nodes * 4)
+                    .execution_options(graph_query_stage=stage)
+                )
+            ).all()
+            for fact_id in selected_ids:
+                if fact_id in seen_candidate_fact_ids:
+                    continue
+                seen_candidate_fact_ids.add(fact_id)
+                candidate_fact_ids.append(fact_id)
+
+        if vector_ids:
+            await append_candidate_fact_ids(
+                GraphFact.source_segment_id.in_(vector_ids),
+                GraphFact.source_segment_id,
+                GraphFact.id,
+                stage="select_vector_fact_ids",
+            )
+        if direct_relation_ids:
+            await append_candidate_fact_ids(
+                GraphFact.relation_id.in_(direct_relation_ids),
+                GraphFact.relation_id,
+                GraphFact.id,
+                stage="select_relation_fact_ids",
+            )
+        if not candidate_fact_ids:
+            return []
+
         vector_match = (
             GraphFact.source_segment_id.in_(vector_ids) if vector_ids else None
         )
@@ -1373,19 +1434,15 @@ class GraphService:
             if vector_match is not None
             else [GraphFact.id]
         )
-        seed_filters = [
-            item for item in (direct_match, vector_match) if item is not None
-        ]
-        if not seed_filters:
-            return []
         stmt = (
             select(GraphFact, GraphRelation, subject_entity, object_entity)
             .join(GraphRelation, GraphFact.relation_id == GraphRelation.id)
             .join(subject_entity, GraphRelation.subject_entity_id == subject_entity.id)
             .join(object_entity, GraphRelation.object_entity_id == object_entity.id)
-            .where(*scope, or_(*seed_filters))
+            .where(*scope, GraphFact.id.in_(candidate_fact_ids))
             .order_by(*seed_order)
             .limit(max_nodes * 4)
+            .execution_options(graph_query_stage="hydrate_seed_facts")
         )
         candidate_rows = list((await session.execute(stmt)).all())
         rows = []
@@ -1418,6 +1475,26 @@ class GraphService:
             expansion_relation_ids = list(
                 (await session.scalars(expansion_relation_stmt)).all()
             )
+            expansion_fact_ids = (
+                list(
+                    (
+                        await session.scalars(
+                            select(GraphFact.id)
+                            .where(
+                                *candidate_fact_scope,
+                                GraphFact.relation_id.in_(expansion_relation_ids),
+                            )
+                            .order_by(GraphFact.relation_id, GraphFact.id)
+                            .limit(max_nodes * 4)
+                            .execution_options(
+                                graph_query_stage="select_expansion_fact_ids"
+                            )
+                        )
+                    ).all()
+                )
+                if expansion_relation_ids
+                else []
+            )
             expansion_stmt = (
                 select(GraphFact, GraphRelation, subject_entity, object_entity)
                 .join(GraphRelation, GraphFact.relation_id == GraphRelation.id)
@@ -1425,14 +1502,15 @@ class GraphService:
                 .join(object_entity, GraphRelation.object_entity_id == object_entity.id)
                 .where(
                     *scope,
-                    GraphRelation.id.in_(expansion_relation_ids),
+                    GraphFact.id.in_(expansion_fact_ids),
                 )
                 .order_by(GraphFact.id)
                 .limit(max_nodes * 4)
+                .execution_options(graph_query_stage="hydrate_expanded_facts")
             )
             expanded_rows = (
                 (await session.execute(expansion_stmt)).all()
-                if expansion_relation_ids
+                if expansion_fact_ids
                 else []
             )
             for fact, relation, subject, object_entity in expanded_rows:

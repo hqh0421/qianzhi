@@ -20,6 +20,98 @@ from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocume
 from app.services.graph_service import GraphService
 
 
+def _statement_stage(statement: Any, operation: str) -> str:
+    get_options = getattr(statement, "get_execution_options", None)
+    if callable(get_options):
+        tagged_stage = get_options().get("graph_query_stage")
+        if tagged_stage:
+            return str(tagged_stage)
+    rendered = str(statement).lower()
+    if "document_segments" in rendered and "graph_facts" not in rendered:
+        return "authorize_vector_segments"
+    if "graph_entities" in rendered and "graph_relations" not in rendered:
+        return "select_seed_entities"
+    if "graph_relations" in rendered and "graph_facts" not in rendered:
+        if "subject_entity_id" in rendered or "object_entity_id" in rendered:
+            return "select_relation_candidates"
+        return "select_relations"
+    if "graph_facts" in rendered:
+        if "graph_relations" in rendered:
+            if "case when" in rendered:
+                return "hydrate_seed_facts"
+            return "hydrate_expanded_facts"
+        if "source_segment_id" in rendered:
+            return "select_vector_fact_ids"
+        if "relation_id" in rendered:
+            return "select_relation_fact_ids"
+        return "select_facts"
+    return operation
+
+
+class _ProfiledSession:
+    """Record GraphService database stages without changing production APIs."""
+
+    def __init__(self, session: Any, samples: list[dict[str, Any]]) -> None:
+        self._session = session
+        self._samples = samples
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+    async def _measure(
+        self,
+        operation: str,
+        statement: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        started = time.perf_counter()
+        completed = False
+        try:
+            result = await getattr(self._session, operation)(
+                statement, *args, **kwargs
+            )
+            completed = True
+            return result
+        finally:
+            self._samples.append(
+                {
+                    "stage": _statement_stage(statement, operation),
+                    "latency_ms": round(
+                        (time.perf_counter() - started) * 1000, 3
+                    ),
+                    "completed": completed,
+                }
+            )
+
+    async def execute(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        return await self._measure("execute", statement, *args, **kwargs)
+
+    async def scalars(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        return await self._measure("scalars", statement, *args, **kwargs)
+
+
+def summarize_stage_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for sample in samples:
+        grouped.setdefault(str(sample["stage"]), []).append(sample)
+    return {
+        stage: {
+            "count": len(items),
+            "completed": sum(bool(item["completed"]) for item in items),
+            "latency_ms_mean": round(
+                statistics.fmean(float(item["latency_ms"]) for item in items), 3
+            ),
+            "latency_ms_p95": percentile(
+                [float(item["latency_ms"]) for item in items], 0.95
+            ),
+            "latency_ms_max": round(
+                max(float(item["latency_ms"]) for item in items), 3
+            ),
+        }
+        for stage, items in grouped.items()
+    }
+
 def percentile(values: list[float], ratio: float) -> float | None:
     if not values:
         return None
@@ -242,6 +334,7 @@ async def run_benchmark(
     timeout_count = 0
     warmup_completed = 0
     warmup_timeout_count = 0
+    stage_samples: list[dict[str, Any]] = []
     insert_started = time.perf_counter()
 
     async with session_factory.create_session() as session:
@@ -271,7 +364,7 @@ async def run_benchmark(
 
             async def execute_once() -> int:
                 results = await service.search_hybrid(
-                    session,
+                    _ProfiledSession(session, stage_samples),
                     workspace_id=workspace_id,
                     knowledge_base_id=fixture["knowledge_base"]["id"],
                     query="BenchmarkHub relationship",
@@ -331,6 +424,7 @@ async def run_benchmark(
                 "latency_ms_max": round(max(latencies), 3) if latencies else None,
                 "result_count_min": min(result_counts) if result_counts else 0,
                 "result_count_max": max(result_counts) if result_counts else 0,
+                "database_stages": summarize_stage_samples(stage_samples),
                 "transaction_rolled_back": False,
             }
             report["quality_gates"] = evaluate_benchmark_gate(

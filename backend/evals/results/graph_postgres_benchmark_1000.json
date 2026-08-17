@@ -2,30 +2,90 @@
   "workspace_id": "default",
   "fixture_fact_count": 1000,
   "fixture_entity_count": 1001,
-  "fixture_insert_ms": 276.068,
+  "fixture_insert_ms": 260.503,
   "iterations_requested": 30,
   "iterations_completed": 30,
   "warmup_iterations": 5,
+  "warmup_completed": 5,
+  "warmup_timeout_count": 0,
   "hops": 2,
   "top_k": 20,
   "max_nodes": 50,
   "timeout_ms": 1500,
   "timeout_count": 0,
   "timeout_rate": 0.0,
-  "latency_ms_min": 415.479,
-  "latency_ms_mean": 435.102,
-  "latency_ms_p50": 431.861,
-  "latency_ms_p95": 458.023,
-  "latency_ms_max": 481.065,
+  "latency_ms_min": 75.457,
+  "latency_ms_mean": 85.148,
+  "latency_ms_p50": 78.766,
+  "latency_ms_p95": 117.265,
+  "latency_ms_max": 129.476,
   "result_count_min": 20,
   "result_count_max": 20,
+  "database_stages": {
+    "authorize_vector_segments": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 2.58,
+      "latency_ms_p95": 4.162,
+      "latency_ms_max": 5.628
+    },
+    "select_seed_entities": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 1.89,
+      "latency_ms_p95": 2.286,
+      "latency_ms_max": 3.506
+    },
+    "select_relation_candidates": {
+      "count": 70,
+      "completed": 70,
+      "latency_ms_mean": 3.715,
+      "latency_ms_p95": 5.165,
+      "latency_ms_max": 25.295
+    },
+    "select_vector_fact_ids": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 2.001,
+      "latency_ms_p95": 2.35,
+      "latency_ms_max": 5.069
+    },
+    "select_relation_fact_ids": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 8.283,
+      "latency_ms_p95": 9.38,
+      "latency_ms_max": 12.13
+    },
+    "hydrate_seed_facts": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 25.886,
+      "latency_ms_p95": 42.001,
+      "latency_ms_max": 55.437
+    },
+    "select_expansion_fact_ids": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 8.772,
+      "latency_ms_p95": 11.192,
+      "latency_ms_max": 13.271
+    },
+    "hydrate_expanded_facts": {
+      "count": 35,
+      "completed": 35,
+      "latency_ms_mean": 24.024,
+      "latency_ms_p95": 32.939,
+      "latency_ms_max": 38.318
+    }
+  },
   "transaction_rolled_back": true,
   "quality_gates": {
     "passed": true,
     "checks": [
       {
         "name": "latency_ms_p95",
-        "observed": 458.023,
+        "observed": 117.265,
         "operator": "<=",
         "threshold": 1000.0,
         "passed": true

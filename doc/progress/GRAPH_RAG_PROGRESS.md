@@ -125,7 +125,7 @@ python -m evals.graph_rag_metrics evals/graph_rag_p1_eval.json <results.json> --
 1. 将已验证的低 Top-K 难例扩充到多知识库、多文档和同名异义场景，确认 `Recall lift=0.5` 不是单样本偶然结果。
 2. 对本轮修复生成的 3 个候选进行人工接受/拒绝标注，形成“修复后候选质量”样本；继续监控本机 Embedding/LLM 模型切换的冷启动 P95。
 3. 通过消歧反馈 API 收集简称、同名异义和类型不匹配标签，再离线校准名称、别名、类型和证据上下文权重；任何反馈仍不得直接自动合并。
-4. 继续在 PostgreSQL 上做规模压测；只有持续超过图查询 P95 1000 ms 门禁、出现不可接受超时/锁竞争或容量证据时，才启动专用图存储评估。
+4. 在多知识库、多文档和更大事实梯度上持续复测 PostgreSQL；只有真实流量持续超过图查询 P95 1000 ms 门禁、出现不可接受超时/锁竞争或容量证据时，才启动专用图存储评估。
 
 ## P0 验证证据（2026-08-03）
 
@@ -385,10 +385,12 @@ python -m evals.graph_rag_metrics evals/graph_rag_real_eval.json evals/results/g
 | 评测只验证结构 | 已采集 5 条常规样本和 1 条低 Top-K 难例；难例证明混合 Recall 0.5→1.0，且执行引用/关系/答案/P95/token/成本门禁 | Recall lift 目前只有单个难例，需跨知识库/文档复现后才能声明总体质量 |
 
 <!-- graph-scale-benchmark-20260811 -->
-## PostgreSQL 图遍历规模门禁（2026-08-11）
+## PostgreSQL 图遍历规模门禁（2026-08-17）
 
-- 新增 `backend/evals/benchmark_graph_postgres.py`：在真实 PostgreSQL 中构造当前工作区内的临时知识库、文档、分段、实体、关系和事实，执行统一 `GraphService.search_hybrid()`，记录插入耗时、P50/P95、超时率与结果数；整个夹具运行在单一事务中并强制回滚，不污染业务数据。
-- 1000 条事实、1001 个实体、2 跳、`top_k=20`、`max_nodes=50`、1500 ms 超时的 30 次测量全部完成：P50 431.861 ms、P95 458.023 ms、超时率 0、最小结果数 20，1000 ms P95 门禁通过。
-- 5000 条高扇出事实、5001 个实体、2 跳、`top_k=20`、`max_nodes=50` 的预热查询超过 3000 ms：完成测量 0、预热超时 1、门禁失败；失败报告同样确认事务已回滚。该结果必须保留为 PostgreSQL 候选扩张优化项，不能以小样本 27.44 ms 覆盖。
-- 该夹具是单中心高扇出的合成压力上界，当前生产灰度仍只有 6 条人工接受事实，因此本次结果触发 P1 查询计划、候选预收敛和索引评估，不直接触发 P3 专用图数据库迁移。只有在真实生产规模、权限过滤后的查询持续超过 P95 1000 ms，或出现锁竞争/容量证据时，才启动专用图存储评审。
-- 证据：`backend/evals/results/graph_postgres_benchmark_1000.json`、`backend/evals/results/graph_postgres_benchmark_5000.json`；压测器超时路径已支持预热超时结构化落盘，专项回归更新为 70 passed。
+- `backend/evals/benchmark_graph_postgres.py` 在真实 PostgreSQL 中构造当前工作区内的临时知识库、文档、分段、实体、关系和事实，执行统一 `GraphService.search_hybrid()`；夹具始终在单一事务中回滚，不污染业务数据。压测报告现按权限锚点、实体候选、关系候选、向量/关系 fact ID 预取、种子事实水合和扩张事实水合记录阶段 P95，超时或取消阶段也会保留完成状态。
+- 已定位原 5000 条高扇出超时根因：实体和关系候选均在毫秒级，慢点是直接在高扇出事实集合上执行实体连接、来源校验与排序。`GraphService` 现先按权限过滤后的 `source_segment_id` 或作用域内 `relation_id` 有界预取 fact ID，再只对有限 fact 执行实体连接和来源水合；二跳扩张采用同一策略。
+- 候选预取同时校验工作区、知识库、事实启用状态、有效时间、启用文档、启用分段和文档归属，最终水合再次执行完整来源校验，避免无效或越权 fact 抢占候选预算。
+- 1000 条事实、1001 个实体、2 跳、`top_k=20`、`max_nodes=50`、1500 ms 超时的 30 次正式测量全部完成：P50 78.766 ms、P95 117.265 ms、超时率 0、最小结果数 20；相对优化前 P95 458.023 ms 明显下降。
+- 5000 条单中心高扇出事实、5001 个实体、2 跳、`top_k=20`、`max_nodes=50`、3000 ms 超时的 20 次正式测量全部完成：P50 205.582 ms、P95 263.102 ms、最大值 278.440 ms、超时率 0、最小结果数 20；原预热超时门禁已关闭。
+- 两档报告均通过 1000 ms P95、零超时和非空结果门禁并确认事务回滚。该合成结果证明当前 PostgreSQL 查询路径仍有可接受余量，但不等同于生产容量承诺；只有真实灰度规模持续超门禁或出现锁竞争/容量证据时才启动 P3 专用图存储评审。
+- 证据：`backend/evals/results/graph_postgres_benchmark_1000.json`、`backend/evals/results/graph_postgres_benchmark_5000.json`；Graph RAG 专项回归为 72 passed。
