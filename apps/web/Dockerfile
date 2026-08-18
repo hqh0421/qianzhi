@@ -19,6 +19,16 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8080
 
+# 安装基础调试工具
+RUN apk add --no-cache \
+    vim \
+    curl \
+    less \
+    net-tools \
+    bind-tools \
+    iproute2 \
+    procps
+
 COPY --from=builder /app/node_modules /node_modules
 COPY --from=builder /app/apps/web/.next/standalone /app
 COPY --from=builder /app/apps/web/.next/static /app/.next/static

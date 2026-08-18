@@ -13,17 +13,44 @@
 #   .\scripts\build.ps1 -NoCache
 #   .\scripts\build.ps1 -Push
 #   .\scripts\build.ps1 -Version 1.0 -Push
+#   .\scripts\build.ps1 -Only backend                    # 只构建 backend
+#   .\scripts\build.ps1 -Only backend,web -Push          # 构建并推送 backend 和 web
+#   .\scripts\build.ps1 -Only skill-runner -Version 1.0  # 构建 skill-runner 并打版本标签
+#   .\scripts\build.ps1 -SkipBuild -Push                 # 纯推送，不构建（使用已有镜像）
+#   .\scripts\build.ps1 -SkipBuild -Only backend -Push   # 只推送 backend，不构建
 
 param(
     [string]$Version = "",
     [switch]$Save,
     [switch]$NoCache,
-    [switch]$Push
+    [switch]$Push,
+    [switch]$SkipBuild,
+    [string[]]$Only = @()
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $tag = if ($Version) { $Version } else { "latest" }
+
+# 判断是否应该构建指定镜像
+function Test-ShouldBuild {
+    param([string]$ImageName)
+    if ($Only.Count -eq 0) { return $true }
+    return $Only -contains $ImageName
+}
+
+# 验证 -Only 参数
+$validImages = @("backend", "web", "skill-runner")
+foreach ($img in $Only) {
+    if ($validImages -notcontains $img) {
+        Write-Host "Error: Invalid image name '$img'. Valid options: $($validImages -join ', ')" -ForegroundColor Red
+        exit 1
+    }
+}
+
+if ($Only.Count -gt 0) {
+    Write-Host "Building only: $($Only -join ', ')" -ForegroundColor Cyan
+}
 
 # 镜像仓库配置
 $registry = "crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com"
@@ -47,8 +74,8 @@ $webRemoteVersion = "$registryPrefix/qianzhi-web:$tag"
 $skillRunnerRemoteVersion = "$registryPrefix/qianzhi-skill-runner:$tag"
 
 # 第三方镜像列表
-$tpOriginal = @("nginx:alpine", "langgenius/dify-sandbox:0.2.12", "docker.1ms.run/pgvector/pgvector:pg16", "redis:7-alpine", "minio/minio:latest")
-$tpLocal = @("qianzhi-nginx:v1", "qianzhi-sandbox:v1", "qianzhi-postgres:v1", "qianzhi-redis:v1", "qianzhi-minio:v1")
+$tpOriginal = @("nginx:alpine", "langgenius/dify-sandbox:0.2.12", "docker.1ms.run/pgvector/pgvector:pg16", "redis:7-alpine", "minio/minio:latest", "blazordevlab/paddleocrapi:latest", "searxng/searxng:latest")
+$tpLocal = @("qianzhi-nginx:v1", "qianzhi-sandbox:v1", "qianzhi-postgres:v1", "qianzhi-redis:v1", "qianzhi-minio:v1", "qianzhi-paddleocr:v1", "qianzhi-searxng:v1")
 
 # Bundle 中需要导出的所有镜像
 $bundleImages = @($backendImageLatest, $webImageLatest, $skillRunnerImageLatest)
@@ -60,11 +87,31 @@ function Invoke-Docker {
         [string]$ErrorMessage
     )
 
-    docker @CommandArgs
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host ""
-        Write-Host "  $ErrorMessage" -ForegroundColor Red
-        exit 1
+    # docker 可能向 stderr 输出警告信息，临时关闭 Stop 模式避免误中断
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        docker @CommandArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ""
+            Write-Host "  $ErrorMessage" -ForegroundColor Red
+            exit 1
+        }
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+}
+
+function Test-ImageExists {
+    param([string]$Image)
+
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        docker image inspect $Image *> $null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $previousPreference
     }
 }
 
@@ -118,123 +165,137 @@ Write-Host "  Qianzhi Stack Bundle Builder"
 Write-Host "========================================"
 Write-Host ""
 
-Write-Host "Validating production Compose (including Skill Runner) ..."
-Test-ProductionCompose
-Write-Host "  Production Compose is valid and includes Skill Runner." -ForegroundColor Green
-Write-Host ""
+if ($SkipBuild) {
+    Write-Host "  SkipBuild mode: skipping image builds, using existing local images." -ForegroundColor Cyan
+    Write-Host ""
+} else {
+    Write-Host "Validating production Compose (including Skill Runner) ..."
+    Test-ProductionCompose
+    Write-Host "  Production Compose is valid and includes Skill Runner." -ForegroundColor Green
+    Write-Host ""
+}
 
 Write-Host "[1/6] Building backend image ..."
-# 检查并删除本地旧版本
-docker image inspect $backendImageLatest *> $null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "  Found existing $backendImageLatest, removing ..." -ForegroundColor Yellow
-    docker rmi -f $backendImageLatest
-}
-if ($Version) {
-    docker image inspect $backendImageVersion *> $null
-    if ($LASTEXITCODE -eq 0) {
+if ($SkipBuild -or -not (Test-ShouldBuild "backend")) {
+    Write-Host "  Skipped" -ForegroundColor DarkGray
+} else {
+    # 检查并删除本地旧版本
+    if (Test-ImageExists $backendImageLatest) {
+        Write-Host "  Found existing $backendImageLatest, removing ..." -ForegroundColor Yellow
+        docker rmi -f $backendImageLatest
+    }
+    if ($Version -and (Test-ImageExists $backendImageVersion)) {
         Write-Host "  Found existing $backendImageVersion, removing ..." -ForegroundColor Yellow
         docker rmi -f $backendImageVersion
     }
+    $backendArgs = @("build", "--provenance=false", "-f", "$root\backend\Dockerfile", "-t", $backendImageLatest)
+    if ($NoCache) {
+        $backendArgs += "--no-cache"
+        Write-Host "  backend: no cache" -ForegroundColor DarkGray
+    }
+    $backendArgs += "$root\backend"
+    Invoke-Docker -CommandArgs $backendArgs -ErrorMessage "Backend image build failed!"
+    Write-Host "  Built: $backendImageLatest" -ForegroundColor Green
 }
-$backendArgs = @("build", "-f", "$root\backend\Dockerfile", "-t", $backendImageLatest)
-if ($NoCache) {
-    $backendArgs += "--no-cache"
-    Write-Host "  backend: no cache" -ForegroundColor DarkGray
-}
-$backendArgs += "$root\backend"
-Invoke-Docker -CommandArgs $backendArgs -ErrorMessage "Backend image build failed!"
-Write-Host "  Built: $backendImageLatest" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "[2/6] Building Skill Runner image ..."
-# 检查并删除本地旧版本
-docker image inspect $skillRunnerImageLatest *> $null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "  Found existing $skillRunnerImageLatest, removing ..." -ForegroundColor Yellow
-    docker rmi -f $skillRunnerImageLatest
-}
-if ($Version) {
-    docker image inspect $skillRunnerImageVersion *> $null
-    if ($LASTEXITCODE -eq 0) {
+if ($SkipBuild -or -not (Test-ShouldBuild "skill-runner")) {
+    Write-Host "  Skipped" -ForegroundColor DarkGray
+} else {
+    # 检查并删除本地旧版本
+    if (Test-ImageExists $skillRunnerImageLatest) {
+        Write-Host "  Found existing $skillRunnerImageLatest, removing ..." -ForegroundColor Yellow
+        docker rmi -f $skillRunnerImageLatest
+    }
+    if ($Version -and (Test-ImageExists $skillRunnerImageVersion)) {
         Write-Host "  Found existing $skillRunnerImageVersion, removing ..." -ForegroundColor Yellow
         docker rmi -f $skillRunnerImageVersion
     }
+    $skillRunnerRoot = "$root\backend\runtimes\skill_runner"
+    $skillRunnerArgs = @("build", "--provenance=false", "-f", "$skillRunnerRoot\Dockerfile", "-t", $skillRunnerImageLatest)
+    if ($NoCache) {
+        $skillRunnerArgs += "--no-cache"
+        Write-Host "  skill-runner: no cache" -ForegroundColor DarkGray
+    }
+    $skillRunnerArgs += $skillRunnerRoot
+    Invoke-Docker -CommandArgs $skillRunnerArgs -ErrorMessage "Skill Runner image build failed!"
+    Write-Host "  Built: $skillRunnerImageLatest" -ForegroundColor Green
 }
-$skillRunnerRoot = "$root\backend\runtimes\skill_runner"
-$skillRunnerArgs = @("build", "-f", "$skillRunnerRoot\Dockerfile", "-t", $skillRunnerImageLatest)
-if ($NoCache) {
-    $skillRunnerArgs += "--no-cache"
-    Write-Host "  skill-runner: no cache" -ForegroundColor DarkGray
-}
-$skillRunnerArgs += $skillRunnerRoot
-Invoke-Docker -CommandArgs $skillRunnerArgs -ErrorMessage "Skill Runner image build failed!"
-Write-Host "  Built: $skillRunnerImageLatest" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "[3/6] Building web image ..."
-# 检查并删除本地旧版本
-docker image inspect $webImageLatest *> $null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "  Found existing $webImageLatest, removing ..." -ForegroundColor Yellow
-    docker rmi -f $webImageLatest
-}
-if ($Version) {
-    docker image inspect $webImageVersion *> $null
-    if ($LASTEXITCODE -eq 0) {
+if ($SkipBuild -or -not (Test-ShouldBuild "web")) {
+    Write-Host "  Skipped" -ForegroundColor DarkGray
+} else {
+    # 检查并删除本地旧版本
+    if (Test-ImageExists $webImageLatest) {
+        Write-Host "  Found existing $webImageLatest, removing ..." -ForegroundColor Yellow
+        docker rmi -f $webImageLatest
+    }
+    if ($Version -and (Test-ImageExists $webImageVersion)) {
         Write-Host "  Found existing $webImageVersion, removing ..." -ForegroundColor Yellow
         docker rmi -f $webImageVersion
     }
+    $webArgs = @("build", "--provenance=false", "-f", "$root\apps\web\Dockerfile", "-t", $webImageLatest)
+    if ($NoCache) {
+        $webArgs += "--no-cache"
+        Write-Host "  web: no cache" -ForegroundColor DarkGray
+    }
+    $webArgs += "$root"
+    Invoke-Docker -CommandArgs $webArgs -ErrorMessage "Web image build failed!"
+    Write-Host "  Built: $webImageLatest" -ForegroundColor Green
 }
-$webArgs = @("build", "-f", "$root\apps\web\Dockerfile", "-t", $webImageLatest)
-if ($NoCache) {
-    $webArgs += "--no-cache"
-    Write-Host "  web: no cache" -ForegroundColor DarkGray
-}
-$webArgs += "$root"
-Invoke-Docker -CommandArgs $webArgs -ErrorMessage "Web image build failed!"
-Write-Host "  Built: $webImageLatest" -ForegroundColor Green
 
 Write-Host ""
 Write-Host "[4/6] Pulling third-party images and re-tagging ..."
-for ($i = 0; $i -lt $tpOriginal.Count; $i++) {
-    $originalImage = $tpOriginal[$i]
-    $localImage = $tpLocal[$i]
-    
-    # 检查是否有本地镜像，如果没有就拉取
-    docker image inspect $originalImage *> $null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  Pulling: $originalImage" -ForegroundColor DarkGray
-        Invoke-Docker -CommandArgs @("pull", $originalImage) -ErrorMessage "Failed to pull image $originalImage"
-    } else {
-        Write-Host "  Using local image: $originalImage" -ForegroundColor DarkGray
+if ($SkipBuild) {
+    Write-Host "  Skipped" -ForegroundColor DarkGray
+} else {
+    for ($i = 0; $i -lt $tpOriginal.Count; $i++) {
+        $originalImage = $tpOriginal[$i]
+        $localImage = $tpLocal[$i]
+        
+        # 检查是否有本地镜像，如果没有就拉取
+        if (-not (Test-ImageExists $originalImage)) {
+            Write-Host "  Pulling: $originalImage" -ForegroundColor DarkGray
+            Invoke-Docker -CommandArgs @("pull", $originalImage) -ErrorMessage "Failed to pull image $originalImage"
+        } else {
+            Write-Host "  Using local image: $originalImage" -ForegroundColor DarkGray
+        }
+
+        # 删除旧的本地标记（如果存在）
+        if (Test-ImageExists $localImage) {
+            docker rmi -f $localImage
+        }
+        
+        # 重新标记为 qianzhi 开头的镜像
+        Invoke-Docker -CommandArgs @("tag", $originalImage, $localImage) -ErrorMessage "Failed to tag $originalImage to $localImage"
+        Write-Host "  Re-tagged: $originalImage -> $localImage" -ForegroundColor Green
     }
-    
-    # 删除旧的本地标记（如果存在）
-    docker image inspect $localImage *> $null
-    if ($LASTEXITCODE -eq 0) {
-        docker rmi -f $localImage
-    }
-    
-    # 重新标记为 qianzhi 开头的镜像
-    Invoke-Docker -CommandArgs @("tag", $originalImage, $localImage) -ErrorMessage "Failed to tag $originalImage to $localImage"
-    Write-Host "  Re-tagged: $originalImage -> $localImage" -ForegroundColor Green
+    Write-Host "  All third-party images ready." -ForegroundColor Green
 }
-Write-Host "  All third-party images ready." -ForegroundColor Green
 
 if ($Version) {
-    docker tag $backendImageLatest $backendImageVersion
-    docker tag $webImageLatest $webImageVersion
-    docker tag $skillRunnerImageLatest $skillRunnerImageVersion
+    Write-Host ""
+    Write-Host "  Tagging version images ..."
+    if (Test-ShouldBuild "backend") {
+        docker tag $backendImageLatest $backendImageVersion
+        Write-Host "  Tagged: $backendImageVersion" -ForegroundColor Green
+    }
+    if (Test-ShouldBuild "web") {
+        docker tag $webImageLatest $webImageVersion
+        Write-Host "  Tagged: $webImageVersion" -ForegroundColor Green
+    }
+    if (Test-ShouldBuild "skill-runner") {
+        docker tag $skillRunnerImageLatest $skillRunnerImageVersion
+        Write-Host "  Tagged: $skillRunnerImageVersion" -ForegroundColor Green
+    }
     if ($LASTEXITCODE -ne 0) {
         Write-Host ""
         Write-Host "  Version tag failed!" -ForegroundColor Red
         exit 1
     }
-    Write-Host ""
-    Write-Host "  Tagged: $backendImageVersion" -ForegroundColor Green
-    Write-Host "  Tagged: $webImageVersion" -ForegroundColor Green
-    Write-Host "  Tagged: $skillRunnerImageVersion" -ForegroundColor Green
 }
 
 if (-not $Save) {
@@ -306,13 +367,23 @@ if (-not $Push) {
 
     # 标记远程镜像
     Write-Host "  Tagging images for remote registry ..."
-    Invoke-Docker -CommandArgs @("tag", $backendImageLatest, $backendRemoteLatest) -ErrorMessage "Failed to tag $backendImageLatest to $backendRemoteLatest"
-    Invoke-Docker -CommandArgs @("tag", $webImageLatest, $webRemoteLatest) -ErrorMessage "Failed to tag $webImageLatest to $webRemoteLatest"
-    Invoke-Docker -CommandArgs @("tag", $skillRunnerImageLatest, $skillRunnerRemoteLatest) -ErrorMessage "Failed to tag $skillRunnerImageLatest to $skillRunnerRemoteLatest"
-    if ($Version) {
-        Invoke-Docker -CommandArgs @("tag", $backendImageLatest, $backendRemoteVersion) -ErrorMessage "Failed to tag $backendImageLatest to $backendRemoteVersion"
-        Invoke-Docker -CommandArgs @("tag", $webImageLatest, $webRemoteVersion) -ErrorMessage "Failed to tag $webImageLatest to $webRemoteVersion"
-        Invoke-Docker -CommandArgs @("tag", $skillRunnerImageLatest, $skillRunnerRemoteVersion) -ErrorMessage "Failed to tag $skillRunnerImageLatest to $skillRunnerRemoteVersion"
+    if (Test-ShouldBuild "backend") {
+        Invoke-Docker -CommandArgs @("tag", $backendImageLatest, $backendRemoteLatest) -ErrorMessage "Failed to tag $backendImageLatest to $backendRemoteLatest"
+        if ($Version) {
+            Invoke-Docker -CommandArgs @("tag", $backendImageLatest, $backendRemoteVersion) -ErrorMessage "Failed to tag $backendImageLatest to $backendRemoteVersion"
+        }
+    }
+    if (Test-ShouldBuild "web") {
+        Invoke-Docker -CommandArgs @("tag", $webImageLatest, $webRemoteLatest) -ErrorMessage "Failed to tag $webImageLatest to $webRemoteLatest"
+        if ($Version) {
+            Invoke-Docker -CommandArgs @("tag", $webImageLatest, $webRemoteVersion) -ErrorMessage "Failed to tag $webImageLatest to $webRemoteVersion"
+        }
+    }
+    if (Test-ShouldBuild "skill-runner") {
+        Invoke-Docker -CommandArgs @("tag", $skillRunnerImageLatest, $skillRunnerRemoteLatest) -ErrorMessage "Failed to tag $skillRunnerImageLatest to $skillRunnerRemoteLatest"
+        if ($Version) {
+            Invoke-Docker -CommandArgs @("tag", $skillRunnerImageLatest, $skillRunnerRemoteVersion) -ErrorMessage "Failed to tag $skillRunnerImageLatest to $skillRunnerRemoteVersion"
+        }
     }
     
     # 标记第三方镜像为远程格式
@@ -327,29 +398,34 @@ if (-not $Push) {
     Write-Host ""
 
     # 推送镜像
-    Write-Host "  Pushing backend image ..."
-    Invoke-Docker -CommandArgs @("push", $backendRemoteLatest) -ErrorMessage "Failed to push backend image"
-    Write-Host "  Pushed: $backendRemoteLatest" -ForegroundColor Green
+    if (Test-ShouldBuild "backend") {
+        Write-Host "  Pushing backend image ..."
+        Invoke-Docker -CommandArgs @("push", $backendRemoteLatest) -ErrorMessage "Failed to push backend image"
+        Write-Host "  Pushed: $backendRemoteLatest" -ForegroundColor Green
+        if ($Version) {
+            Invoke-Docker -CommandArgs @("push", $backendRemoteVersion) -ErrorMessage "Failed to push backend version image"
+            Write-Host "  Pushed: $backendRemoteVersion" -ForegroundColor Green
+        }
+    }
 
-    Write-Host "  Pushing web image ..."
-    Invoke-Docker -CommandArgs @("push", $webRemoteLatest) -ErrorMessage "Failed to push web image"
-    Write-Host "  Pushed: $webRemoteLatest" -ForegroundColor Green
+    if (Test-ShouldBuild "web") {
+        Write-Host "  Pushing web image ..."
+        Invoke-Docker -CommandArgs @("push", $webRemoteLatest) -ErrorMessage "Failed to push web image"
+        Write-Host "  Pushed: $webRemoteLatest" -ForegroundColor Green
+        if ($Version) {
+            Invoke-Docker -CommandArgs @("push", $webRemoteVersion) -ErrorMessage "Failed to push web version image"
+            Write-Host "  Pushed: $webRemoteVersion" -ForegroundColor Green
+        }
+    }
 
-    Write-Host "  Pushing skill-runner image ..."
-    Invoke-Docker -CommandArgs @("push", $skillRunnerRemoteLatest) -ErrorMessage "Failed to push skill-runner image"
-    Write-Host "  Pushed: $skillRunnerRemoteLatest" -ForegroundColor Green
-
-    if ($Version) {
-        Write-Host ""
-        Write-Host "  Pushing version tags ..."
-        Invoke-Docker -CommandArgs @("push", $backendRemoteVersion) -ErrorMessage "Failed to push backend version image"
-        Write-Host "  Pushed: $backendRemoteVersion" -ForegroundColor Green
-
-        Invoke-Docker -CommandArgs @("push", $webRemoteVersion) -ErrorMessage "Failed to push web version image"
-        Write-Host "  Pushed: $webRemoteVersion" -ForegroundColor Green
-
-        Invoke-Docker -CommandArgs @("push", $skillRunnerRemoteVersion) -ErrorMessage "Failed to push skill-runner version image"
-        Write-Host "  Pushed: $skillRunnerRemoteVersion" -ForegroundColor Green
+    if (Test-ShouldBuild "skill-runner") {
+        Write-Host "  Pushing skill-runner image ..."
+        Invoke-Docker -CommandArgs @("push", $skillRunnerRemoteLatest) -ErrorMessage "Failed to push skill-runner image"
+        Write-Host "  Pushed: $skillRunnerRemoteLatest" -ForegroundColor Green
+        if ($Version) {
+            Invoke-Docker -CommandArgs @("push", $skillRunnerRemoteVersion) -ErrorMessage "Failed to push skill-runner version image"
+            Write-Host "  Pushed: $skillRunnerRemoteVersion" -ForegroundColor Green
+        }
     }
     
     Write-Host ""

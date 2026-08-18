@@ -248,7 +248,7 @@ services:
     restart: unless-stopped
 
   paddleocr:
-    image: blazordevlab/paddleocrapi:latest
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-paddleocr:v1
     container_name: qianzhi-paddleocr
     environment:
       - TZ=Asia/Shanghai
@@ -259,7 +259,7 @@ services:
     mem_reservation: 2g
 
   searxng:
-    image: searxng/searxng:latest
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-searxng:v1
     container_name: qianzhi-searxng
     environment:
       - SEARXNG_BASE_URL=http://searxng:8080/

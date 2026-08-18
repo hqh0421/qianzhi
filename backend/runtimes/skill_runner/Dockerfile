@@ -7,6 +7,9 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# 使用阿里云 Debian 镜像加速
+RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libcairo2 \
         libpango-1.0-0 \
@@ -28,6 +31,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libopenjp2-7-dev \
         libtiff-dev \
         libxcb1 \
+        vim \
+        curl \
+        less \
+        net-tools \
+        procps \
+        dnsutils \
+        iputils-ping \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir uv \
     && groupadd --gid 10001 qianzhi \
