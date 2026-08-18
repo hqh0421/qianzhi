@@ -38,5 +38,5 @@ ENV BROWSER_USE_DISABLE_EXTENSIONS=1
 
 EXPOSE 8000
 
-# 单容器运行时先迁移再启动；Compose 部署还会用独立 migration 服务做启动门禁。
-CMD ["sh", "-c", "python -m alembic upgrade head && python -m alembic check && exec gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000"]
+# 生产环境通过 db 的 docker-entrypoint-initdb.d 初始化数据库，无需启动时迁移。
+CMD ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]

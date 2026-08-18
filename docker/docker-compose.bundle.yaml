@@ -26,28 +26,14 @@ services:
       - "8080"
     restart: unless-stopped
 
-  migrations:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
-    container_name: qianzhi-migrations
-    working_dir: /app
-    command: ["sh", "-c", "python -m alembic upgrade head && python -m alembic check"]
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
-      - APP_ENV=production
-      - TZ=Asia/Shanghai
-    restart: "no"
-
   backend:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
     container_name: qianzhi-backend
     working_dir: /app
     command: ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
     depends_on:
-      migrations:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
       redis:
         condition: service_started
       minio:
@@ -100,8 +86,8 @@ services:
     working_dir: /app
     command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info"]
     depends_on:
-      migrations:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
       redis:
         condition: service_started
       minio:
@@ -184,6 +170,7 @@ services:
       - "15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./volumes/db/legacy_init.sql:/docker-entrypoint-initdb.d/legacy_init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d qianzhi"]
       interval: 5s

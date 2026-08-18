@@ -9,8 +9,8 @@
 
 | 项目 | GitHub | 本地路径 | 拉取方式 |
 | --- | --- | --- | --- |
-| Sim | https://github.com/simstudioai/sim | `reference-projects/sim` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
-| Dify | https://github.com/langgenius/dify | `reference-projects/dify` | `git clone --depth 1`，代理 `http://127.0.0.1:12334` |
+| Sim | https://github.com/simstudioai/sim | `reference-projects/sim` | `git clone --depth 1`；快照 `417ae2075`（2026-08-17，v0.8.2），代理 `http://127.0.0.1:7892` |
+| Dify | https://github.com/langgenius/dify | `reference-projects/dify` | `git clone --depth 1`；快照 `b02072ba`（2026-08-17），代理 `http://127.0.0.1:7892` |
 | Pi | https://github.com/earendil-works/pi | `reference-projects/pi` | `git clone --depth 1`，代理 `http://127.0.0.1:7892` |
 | scrapy-playwright | https://github.com/scrapy-plugins/scrapy-playwright | `reference-projects/scrapy-playwright` | `git clone --depth 1`；动态页面抓取、Playwright 生命周期与请求路由参考 |
 | Crawl4AI | https://github.com/unclecode/crawl4ai | `reference-projects/crawl4ai` | `git clone --depth 1`；SPA 网络请求发现、控制台诊断与浏览器采集参考 |

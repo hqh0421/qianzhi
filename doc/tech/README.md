@@ -16,7 +16,7 @@
 | 产品能力 | 主技术文档 | 补充规范 | 主进度台账 |
 | :--- | :--- | :--- | :--- |
 | 用户、工作区、权限 | [用户管理与权限](USER_MANAGEMENT_REFERENCE.md) | [配置与密钥](CONFIGURATION_STRATEGY.md) | [用户管理](../progress/USER_MANAGEMENT_PROGRESS.md) |
-| 超级智能体、子智能体、会话 | [V1 架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](AGENT_TECH_IMPLEMENTATION.md)、[会话系统](CONVERSATION_SYSTEM.md) | [SSE](SSE_TRANSPORT.md) | [后端](../progress/BACKEND_PROGRESS.md) |
+| 超级智能体、子智能体、会话 | [V1 架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](AGENT_TECH_IMPLEMENTATION.md)、[会话系统](CONVERSATION_SYSTEM.md) | [SSE](SSE_TRANSPORT.md)、[主流 Agent 框架对比](AGENT_FRAMEWORK_COMPARISON.md) | [后端](../progress/BACKEND_PROGRESS.md) |
 | 智能体库与生成 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | V1 基线、Agent Runtime | [项目总览](../progress/PROJECT_STATUS.md) |
 | 工作流、流程应用 | [Workflow-as-Tool](WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](WORKFLOW_EXECUTION_ENGINE.md) | [节点体系](NODE_ELEMENTS.md)、[节点开发规范](NODE_DEV_STANDARDS.md)、[联网查询节点](WORKFLOW_SEARCH_NODE.md) | [工作流生产化](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 知识库、RAG、Graph RAG | [RAG](RAG_TECH_IMPLEMENTATION.md)、[Graph RAG](GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | [文件系统](FILE_SYSTEM_IMPLEMENTATION.md) | [RAG](../progress/RAG_PROGRESS.md)、[Graph RAG](../progress/GRAPH_RAG_PROGRESS.md) |
