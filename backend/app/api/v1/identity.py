@@ -25,17 +25,31 @@ WORKSPACE_COOKIE = "qianzhi_workspace_id"
 CSRF_COOKIE = "qianzhi_csrf_token"
 
 
-def _cookie_secure() -> bool:
-    return settings.app_env.lower() in {"production", "prod"}
+def _is_https_request(request: Request | None) -> bool:
+    if request is None:
+        return False
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    if forwarded_proto:
+        return forwarded_proto.lower() == "https"
+    return request.url.scheme == "https"
 
 
-def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None = None) -> None:
+def _cookie_secure(request: Request | None = None) -> bool:
+    if settings.app_env.lower() not in {"production", "prod"}:
+        return False
+    # 生产环境下仅当请求明确为 HTTPS 时才标记 Secure；
+    # 这样 HTTP（如 IP 临时访问）和 HTTPS（域名 + Cloudflare）都能正常工作。
+    return _is_https_request(request)
+
+
+def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None = None, request: Request | None = None) -> None:
+    secure = _cookie_secure(request)
     response.set_cookie(
         ACCESS_COOKIE,
         auth["access_token"],
         max_age=settings.auth_session_hours * 60 * 60,
         httponly=True,
-        secure=_cookie_secure(),
+        secure=secure,
         samesite="lax",
         path="/",
     )
@@ -45,7 +59,7 @@ def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None =
             workspace_id,
             max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
             httponly=True,
-            secure=_cookie_secure(),
+            secure=secure,
             samesite="lax",
             path="/",
         )
@@ -54,7 +68,7 @@ def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None =
         auth["refresh_token"],
         max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
         httponly=True,
-        secure=_cookie_secure(),
+        secure=secure,
         samesite="lax",
         path="/",
     )
@@ -63,17 +77,18 @@ def _set_auth_cookies(response: Response, auth: dict, workspace_id: str | None =
         secrets.token_urlsafe(32),
         max_age=settings.auth_refresh_session_days * 24 * 60 * 60,
         httponly=False,
-        secure=_cookie_secure(),
+        secure=secure,
         samesite="lax",
         path="/",
     )
 
 
-def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie(ACCESS_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
-    response.delete_cookie(REFRESH_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
-    response.delete_cookie(WORKSPACE_COOKIE, httponly=True, secure=_cookie_secure(), samesite="lax", path="/")
-    response.delete_cookie(CSRF_COOKIE, secure=_cookie_secure(), samesite="lax", path="/")
+def _clear_auth_cookies(response: Response, request: Request | None = None) -> None:
+    secure = _cookie_secure(request)
+    response.delete_cookie(ACCESS_COOKIE, httponly=True, secure=secure, samesite="lax", path="/")
+    response.delete_cookie(REFRESH_COOKIE, httponly=True, secure=secure, samesite="lax", path="/")
+    response.delete_cookie(WORKSPACE_COOKIE, httponly=True, secure=secure, samesite="lax", path="/")
+    response.delete_cookie(CSRF_COOKIE, secure=secure, samesite="lax", path="/")
 
 
 def _access_token(authorization: str | None, cookie_token: str | None) -> str:
@@ -221,14 +236,14 @@ def _audit_log_filters(workspace_id: str, action: str | None, resource_type: str
 
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
-async def register(body: RegisterRequest, response: Response, session: AsyncSession = Depends(get_session)):
+async def register(body: RegisterRequest, request: Request, response: Response, session: AsyncSession = Depends(get_session)):
     if not settings.auth_allow_registration:
         raise HTTPException(status_code=403, detail="当前环境不允许注册")
     user, _ = await identity_service.register(session, **body.model_dump())
     auth = await identity_service.issue_session(session, user)
     await session.commit()
     user_workspaces = await identity_service.list_workspaces(session, user.id)
-    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None)
+    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None, request)
     return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
 
 
@@ -240,12 +255,13 @@ async def login(body: LoginRequest, request: Request, response: Response, sessio
     auth = await identity_service.issue_session(session, user, ip_address=ip_address, user_agent=user_agent)
     await session.commit()
     user_workspaces = await identity_service.list_workspaces(session, user.id)
-    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None)
+    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None, request)
     return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
 
 
 @router.post("/refresh", response_model=AuthResponse)
 async def refresh(
+    request: Request,
     response: Response,
     body: RefreshTokenRequest | None = None,
     refresh_cookie: str | None = Cookie(None, alias=REFRESH_COOKIE),
@@ -254,14 +270,14 @@ async def refresh(
 ):
     refresh_token = body.refresh_token if body else refresh_cookie
     if not refresh_token:
-        _clear_auth_cookies(response)
+        _clear_auth_cookies(response, request)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期")
     user, auth = await identity_service.rotate_refresh_token(session, refresh_token)
     await session.commit()
     user_workspaces = await identity_service.list_workspaces(session, user.id)
     workspace_ids = {workspace["id"] for workspace in user_workspaces}
     selected_workspace = workspace_cookie if workspace_cookie in workspace_ids else (user_workspaces[0]["id"] if user_workspaces else None)
-    _set_auth_cookies(response, auth, selected_workspace)
+    _set_auth_cookies(response, auth, selected_workspace, request)
     return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
 
 
@@ -311,6 +327,7 @@ async def reset_password(body: ResetPasswordRequest, session: AsyncSession = Dep
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_csrf_token)])
 async def logout(
+    request: Request,
     response: Response,
     authorization: str | None = Header(None),
     access_cookie: str | None = Cookie(None, alias=ACCESS_COOKIE),
@@ -322,7 +339,7 @@ async def logout(
         if row:
             row.revoked_at = datetime.now(UTC)
             await session.commit()
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, request)
 
 
 @router.get("/me", response_model=UserResponse)
