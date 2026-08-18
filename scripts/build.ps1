@@ -131,9 +131,17 @@ function Copy-BundleFile {
 function Test-ProductionCompose {
     $composeFile = Join-Path $root "docker/docker-compose.bundle.yaml"
     $originalToken = [Environment]::GetEnvironmentVariable("SKILL_RUNNER_INTERNAL_TOKEN", "Process")
+    $originalEncryptionKey = [Environment]::GetEnvironmentVariable("API_ENCRYPTION_KEY", "Process")
+    $originalCallbackUrl = [Environment]::GetEnvironmentVariable("INTEGRATION_OAUTH_CALLBACK_BASE_URL", "Process")
     try {
         if (-not $originalToken) {
             $env:SKILL_RUNNER_INTERNAL_TOKEN = "build-validation-only"
+        }
+        if (-not $originalEncryptionKey) {
+            $env:API_ENCRYPTION_KEY = "build-validation-only"
+        }
+        if (-not $originalCallbackUrl) {
+            $env:INTEGRATION_OAUTH_CALLBACK_BASE_URL = "https://build-validation-only.local"
         }
 
         docker compose -f $composeFile config --quiet
@@ -155,6 +163,16 @@ function Test-ProductionCompose {
             Remove-Item Env:SKILL_RUNNER_INTERNAL_TOKEN -ErrorAction SilentlyContinue
         } else {
             $env:SKILL_RUNNER_INTERNAL_TOKEN = $originalToken
+        }
+        if ($null -eq $originalEncryptionKey) {
+            Remove-Item Env:API_ENCRYPTION_KEY -ErrorAction SilentlyContinue
+        } else {
+            $env:API_ENCRYPTION_KEY = $originalEncryptionKey
+        }
+        if ($null -eq $originalCallbackUrl) {
+            Remove-Item Env:INTEGRATION_OAUTH_CALLBACK_BASE_URL -ErrorAction SilentlyContinue
+        } else {
+            $env:INTEGRATION_OAUTH_CALLBACK_BASE_URL = $originalCallbackUrl
         }
     }
 }
