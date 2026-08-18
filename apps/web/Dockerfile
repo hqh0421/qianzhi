@@ -32,6 +32,7 @@ RUN apk add --no-cache \
 COPY --from=builder /app/node_modules /node_modules
 COPY --from=builder /app/apps/web/.next/standalone /app
 COPY --from=builder /app/apps/web/.next/static /app/.next/static
+COPY --from=builder /app/apps/web/public /app/public
 
 EXPOSE 8080
 
