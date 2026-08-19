@@ -101,3 +101,4 @@ lib/agent-registry.ts
 - FR-070-03-02：已新增稳定 auth/agent registry mock、1440×900 `agents-page` 截图及 5 项 characterization tests。覆盖 builtin/scenario 搜索、generate/save payload、publish/disable/restore/binding，以及 draft trial、approval resume 和 published run；智能体专项 `5 passed`、联合完整视觉/交互 `22 passed`，生产 TS/TSX、CSS/public 零改动。
 - FR-070-03-03：5 类 DTO、空/编辑/生成草稿映射、comma 序列化、生成差异/history、搜索/scenario 与 run/resume payload 已迁入 207 行纯 model；综合 lib 保留 type re-export，页面降至 407 行且 state/effect/API/JSX 不变。model `6 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-04：11 个智能体请求与 10 类 path/payload 规则已迁入 90 行 agents API；页面仅切换 import，综合 lib 以兼容 re-export 服务 node panel 并继续持有 skills/MCP。model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
+- FR-070-03-05：breadcrumb/header/search/builtin section 已以 Fragment 原样迁入 98 行无状态组件；四个根仍为 agentsShell 直接子级，card id/icon/meta/footer 与 loading/error/empty 条件不变。页面降至 334 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。

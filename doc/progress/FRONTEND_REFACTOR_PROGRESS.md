@@ -123,11 +123,12 @@
 | FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-070-02-08-01 | 已完成 | `d7099de` | 本记录所在提交 | Codex | useFilesController、97 行页面组合、folder/ref 闭包门禁 | TypeScript；model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 收口 |
 | FR-070-02-09 | 已完成 | `805a2df` | 本记录所在提交 | Codex | 文件页职责、所有权、依赖、API、行数、CSS/public 与门禁复扫 | 文档审计；复用当前 TypeScript、定向 `9 passed`、完整 `17 passed` 证据 | 执行 FR-070-03 智能体页审计 |
-| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 4/12，生产样式冻结 | 执行 FR-070-03-05 Header/Search/Builtin section |
+| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 5/12，生产样式冻结 | 执行 FR-070-03-06 Draft form |
 | FR-070-03-01 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 477 行页面、19 state、11 API、DOM/CSS/副作用与十二步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-03-02 冻结基线 |
 | FR-070-03-02 | 已完成 | `6b138e6` | 本记录所在提交 | Codex | 智能体 mock、桌面截图、搜索/draft/status/binding/run/approval 门禁 | TypeScript；智能体 `5 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-03 纯 model/types |
 | FR-070-03-03 | 已完成 | `c9cb078` | 本记录所在提交 | Codex | agents DTO、draft/generation/search/scenario/run 纯 model 与兼容 type re-export | TypeScript；model `6 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-04 agents API 门面 |
 | FR-070-03-04 | 已完成 | `51d6c96` | 本记录所在提交 | Codex | 11 个 agents 请求/path/payload 门面与综合 lib 兼容 re-export | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-05 Header/Search/Builtin section |
+| FR-070-03-05 | 已完成 | `8655865` | 本记录所在提交 | Codex | AgentsHeaderBuiltinSection 无 wrapper 展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-06 Draft form |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -151,8 +152,8 @@
 ## 当前执行点（2026-08-19）
 
 - 当前远端基线：`805a2df`（当前设计视觉基线已刷新并通过完整 `17 passed`）。
-- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 4/12，model 与 API 边界已落位。
-- 下一步唯一入口：FR-070-03-05 只抽 breadcrumb/header/search 与 builtin section 无状态展示；页面继续持有 search/loading/error/list 与全部 actions/effects。
+- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 5/12，model/API 与首个展示边界已落位。
+- 下一步唯一入口：FR-070-03-06 只抽 Draft form；所有 draft/generation state 与 create/generate actions 继续由页面 props/callback 注入。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1348,6 +1349,24 @@
 - 样式冻结：相对 `51d6c96` 未修改 CSS/public、DOM/className/文案/响应式；agents CSS blob不变。
 - 回滚方式：`git revert <FR-070-03-04 结果提交>`。
 - 下一步唯一入口：FR-070-03-05 只搬运 breadcrumb/header/search 与 builtin loading/error/grid/empty 展示，props/callback 注入；禁止移动状态、请求、副作用、用户智能体或 scenario。
+
+## 2026-08-19 FR-070-03-05 抽离 Header/Search/Builtin Section
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`8655865`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `features/agents/components/agents-header-builtin-section.tsx`，页面改为 props 组合，并同步专项清单与本台账。
+- DOM 等价：组件用 Fragment 返回 breadcrumb、header、search、builtin section 四个原直接子级；未新增浏览器 wrapper，元素/className/aria/id/文案顺序不变。
+- builtin 分支：loading/error/grid/empty 条件、count 使用未过滤总数、iconKey fallback、card `id=builtin-*`、meta/footer 与 icon size 全部保持。
+- 状态边界：search、builtin list/loading/error 与过滤结果仍由页面拥有；组件只接收值和 `onSearchChange`，无 effect/API/action。
+- 页面结果：407 行降至 334 行；新增无状态组件 98 行，用户智能体、draft、runner、scenario 与所有 19 state/effect/actions 未动。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：agents model/API `10 passed`。
+- E2E/视觉：智能体基线与原完整基线联合 `22 passed`，截图/搜索分支一致。
+- 样式冻结：相对 `8655865` 未修改 CSS/public、可见 DOM/className/文案/响应式；agents CSS blob 不变。
+- 回滚方式：`git revert <FR-070-03-05 结果提交>`。
+- 下一步唯一入口：FR-070-03-06 只搬运 `agentDraftForm` 原 DOM 为无状态组件；必须保持 grid/.wide、generate/history/actions 顺序、disabled 与 inline reset callbacks，不移动 state/API。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
