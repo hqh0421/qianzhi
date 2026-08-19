@@ -1,4 +1,3 @@
-import { Trash2, X } from 'lucide-react'
 import type { SidebarDeleteTarget } from '@/features/workspace/model/workspace-page'
 
 export function SidebarDeleteDialog({ deleting, onCancel, onConfirm, target }: { deleting: boolean; onCancel: () => void; onConfirm: () => void; target: SidebarDeleteTarget | null }) {
@@ -16,24 +15,15 @@ export function SidebarDeleteDialog({ deleting, onCancel, onConfirm, target }: {
         onMouseDown={(event) => event.stopPropagation()}
         role="alertdialog"
       >
-        <button
-          className="sidebarDeleteClose"
-          disabled={deleting}
-          onClick={onCancel}
-          title="关闭"
-          type="button"
-        >
-          <X size={16} />
-        </button>
-        <div className="sidebarDeleteIcon"><Trash2 size={20} /></div>
+        <div className="sidebarDeleteIcon"><img src="/home-ui/delete-task.png" alt="" /></div>
         <div className="sidebarDeleteBody">
-          <h2>删除{target.kind === 'conversation' ? '对话记录' : '工作流'}？</h2>
-          <p>“{target.name}”将被永久删除，无法恢复。</p>
+          <h2>删除任务</h2>
+          <p>确认后将从列表中删除“{target.name}”任务，请确认是否删除。</p>
         </div>
         <footer>
           <button disabled={deleting} onClick={onCancel} type="button">取消</button>
           <button className="danger" disabled={deleting} onClick={onConfirm} type="button">
-            {deleting ? '删除中...' : '删除'}
+            {deleting ? '删除中...' : '确认删除'}
           </button>
         </footer>
       </section>

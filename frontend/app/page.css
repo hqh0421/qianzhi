@@ -12796,3 +12796,898 @@ textarea {
     padding-bottom: 16px;
   }
 }
+/* UI 稿：工作流三项操作悬浮卡片。 */
+.workflowMenu {
+  box-sizing: border-box;
+  top: -4px;
+  right: -154px;
+  width: 138px;
+  gap: 0;
+  margin: 0;
+  padding: 10px 8px;
+  border: 1px solid #e7eaf0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 18px rgba(35, 45, 66, 0.15);
+}
+
+.workflowMenu button {
+  min-height: 42px;
+  padding: 0 9px;
+  gap: 12px;
+  border-radius: 9px;
+  color: #20242c;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.workflowMenu button img {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  object-fit: contain;
+}
+
+.workflowMenu button:hover {
+  color: #20242c;
+  background: #f5f7fb;
+}
+
+.workflowMenu button.danger,
+.workflowMenu button.danger:hover {
+  color: #ff4747;
+}
+
+.workflowMenu button.danger:hover {
+  background: #fff4f4;
+}
+
+/* UI 稿：删除任务确认框。 */
+.sidebarDeleteOverlay {
+  background: rgba(0, 0, 0, 0.56);
+  padding: 20px;
+}
+
+.sidebarDeleteDialog {
+  box-sizing: border-box;
+  width: min(490px, 100%);
+  min-height: 174px;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 8px;
+  padding: 24px 24px 22px 32px;
+  border: 0;
+  border-radius: 23px;
+  box-shadow: none;
+}
+
+.sidebarDeleteIcon {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.sidebarDeleteIcon img {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+.sidebarDeleteBody {
+  gap: 7px;
+  padding: 2px 0 0;
+}
+
+.sidebarDeleteBody h2 {
+  color: #17191f;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.sidebarDeleteBody p {
+  color: #343840;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.sidebarDeleteDialog footer {
+  align-self: end;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 0;
+}
+
+.sidebarDeleteDialog footer button {
+  min-width: 79px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #e5e7ec;
+  border-radius: 8px;
+  color: #17191f;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.sidebarDeleteDialog footer button.danger,
+.sidebarDeleteDialog footer button.danger:hover:not(:disabled) {
+  background: #4545ff;
+  border-color: #4545ff;
+  color: #fff;
+}
+
+@media (max-width: 620px) {
+  .workflowMenu {
+    right: 2px;
+    top: calc(100% + 4px);
+  }
+
+  .sidebarDeleteDialog {
+    width: 100%;
+    padding: 22px;
+  }
+}
+
+/* 菜单打开时允许卡片越过侧栏边界，关闭后恢复原滚动约束。 */
+.simSidebar:has(.workflowListRow.menuOpen),
+.sidebarBody:has(.workflowListRow.menuOpen) {
+  overflow: visible;
+}
+
+/* 运行日志概览：2026-08 UI 稿。 */
+.logsModulePage {
+  --logs-content-left: clamp(150px, 16.5vw, 340px);
+  --logs-content-right: clamp(24px, 13.4vw, 280px);
+}
+
+.logsModulePage .logsPageHeader {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  padding-right: var(--logs-content-right);
+}
+
+.logsBackButton {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 9px;
+  background: #f5f7fb;
+}
+
+.logsBackButton img {
+  width: 16px;
+  height: 16px;
+  transform: rotate(180deg);
+  object-fit: contain;
+}
+
+.logsModulePage .logsPageTitle {
+  margin-left: var(--logs-content-left);
+}
+
+.logsModulePage .logsPageActions {
+  margin-left: auto;
+}
+
+.logsModulePage .logsShell {
+  flex: 1 1 auto;
+  margin-right: var(--logs-content-right);
+  margin-left: var(--logs-content-left);
+}
+
+.logsDashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  overflow: auto;
+  padding: 0 0 24px;
+  background: #fff;
+}
+
+.logsMetricsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 26px;
+}
+
+.logsDashboard .logsMetricCard {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 121px;
+  padding: 15px 25px 14px;
+  border: 1px solid #e7e9ed;
+  border-radius: 17px;
+  background: #fff;
+}
+
+.logsDashboard .logsMetricCard > img {
+  position: absolute;
+  top: 15px;
+  right: 25px;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.logsDashboard .logsMetricCard > span {
+  color: #636a75;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 23px;
+}
+
+.logsDashboard .logsMetricCard > strong {
+  margin-top: 5px;
+  color: #2b2e34;
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.logsDashboard .logsMetricCard > small {
+  margin-top: auto;
+  color: #7c89a3;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.logsDashboard .logsMetricCard > small b {
+  color: #343941;
+  font-weight: 600;
+}
+
+.logsDashboard .logsStatusSummary {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 39% minmax(0, 1fr);
+  gap: 0;
+  min-height: 270px;
+  padding: 26px 26px 22px;
+  border: 1px solid #e7e9ed;
+  border-radius: 17px;
+  background: #fff;
+}
+
+.logsChartPanel {
+  position: relative;
+  min-width: 0;
+  border-right: 1px solid #edf0f3;
+}
+
+.logsChartPanel h2 {
+  margin: 0;
+  color: #30343a;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.logsDonutWrap {
+  position: relative;
+  width: 365px;
+  max-width: 92%;
+  height: 190px;
+  margin: 4px auto 0;
+}
+
+.logsDonut,
+.logsDonutDepth {
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  width: 220px;
+  height: 154px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+.logsDonutDepth {
+  top: 43px;
+  background: linear-gradient(90deg, #0f7894, #289db6 56%, #4474d3);
+}
+
+.logsDonut {
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 -5px 8px rgba(17, 76, 100, .13);
+}
+
+.logsDonut::after {
+  width: 106px;
+  height: 70px;
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+
+.logsDonut strong {
+  position: absolute;
+  z-index: 1;
+  color: #22252a;
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.logsChartLabel {
+  position: absolute;
+  z-index: 2;
+  color: #262a31;
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.logsChartLabel b {
+  font-weight: 500;
+}
+
+.logsChartLabel i {
+  position: absolute;
+  top: 7px;
+  width: 50px;
+  height: 1px;
+  background: currentColor;
+}
+
+.logsChartLabel.success {
+  top: 110px;
+  left: 1px;
+  color: #249fba;
+  text-align: right;
+}
+
+.logsChartLabel.success i {
+  left: calc(100% + 8px);
+}
+
+.logsChartLabel.failed {
+  top: 53px;
+  right: 0;
+  color: #ff6f6b;
+}
+
+.logsChartLabel.failed i {
+  right: calc(100% + 8px);
+}
+
+.logsChartLabel.running {
+  top: 4px;
+  left: 54px;
+  color: #5d79ff;
+  text-align: right;
+}
+
+.logsChartLabel.running i {
+  left: calc(100% + 8px);
+}
+
+.logsChartLabel.success,
+.logsChartLabel.failed,
+.logsChartLabel.running {
+  color: #2f333a;
+}
+
+.logsChartLabel.success i { background: #3bbbd4; }
+.logsChartLabel.failed i { background: #ff8d88; }
+.logsChartLabel.running i { background: #5d79ff; }
+
+.logsChartLegend {
+  position: absolute;
+  right: 18px;
+  bottom: 0;
+  left: 18px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  color: #7b818b;
+  font-size: 10px;
+}
+
+.logsChartLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.logsChartLegend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.logsChartLegend i.success { background: #3bbbd4; }
+.logsChartLegend i.failed { background: #ff8d88; }
+.logsChartLegend i.running { background: #5d79ff; }
+
+.logsStatusTable {
+  display: grid;
+  align-content: center;
+  padding: 0 26px 0 52px;
+}
+
+.logsStatusTableHeader,
+.logsStatusTableRow {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 90px 80px;
+  align-items: center;
+}
+
+.logsStatusTableHeader {
+  min-height: 42px;
+  color: #333840;
+  font-size: 14px;
+}
+
+.logsStatusTableHeader span:nth-child(n + 2) {
+  text-align: right;
+}
+
+.logsStatusTableRow {
+  min-height: 54px;
+  color: #383d45;
+  font-size: 13px;
+}
+
+.logsStatusTableRow > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logsStatusTableRow img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.logsStatusTableRow strong,
+.logsStatusTableRow b {
+  font-weight: 400;
+  text-align: right;
+}
+
+@media (max-width: 1400px) {
+  .logsModulePage {
+    --logs-content-left: clamp(80px, 10vw, 140px);
+    --logs-content-right: clamp(20px, 5vw, 70px);
+  }
+
+  .logsMetricsGrid {
+    gap: 14px;
+  }
+
+  .logsDashboard .logsStatusSummary {
+    grid-template-columns: minmax(400px, 44%) minmax(0, 1fr);
+  }
+
+  .logsStatusTable {
+    padding-left: 28px;
+  }
+}
+
+@media (max-width: 980px) {
+  .logsModulePage {
+    --logs-content-left: 0px;
+    --logs-content-right: 0px;
+  }
+
+  .logsModulePage .logsPageTitle {
+    margin-left: 52px;
+  }
+
+  .logsMetricsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .logsDashboard .logsStatusSummary {
+    grid-template-columns: 1fr;
+  }
+
+  .logsChartPanel {
+    border-right: 0;
+    border-bottom: 1px solid #edf0f3;
+    padding-bottom: 22px;
+  }
+
+  .logsStatusTable {
+    padding: 18px 0 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .logsMetricsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .logsStatusTableHeader,
+  .logsStatusTableRow {
+    grid-template-columns: minmax(130px, 1fr) 56px 64px;
+  }
+
+  .logsDonutWrap {
+    transform: scale(.86);
+    transform-origin: center top;
+  }
+}
+
+/* 2026-08-19 验收修正：侧栏列表图标与紧凑操作菜单。 */
+.homeSidebarListIcon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.workflowMenu,
+.sidebarConversationMenu {
+  box-sizing: border-box;
+  width: 130px;
+  gap: 0;
+  padding: 7px 7px;
+  border: 1px solid #e7e9ee;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 5px 12px rgba(37, 45, 62, .12);
+}
+
+.workflowMenu {
+  top: -4px;
+  right: -136px;
+}
+
+.sidebarConversationMenu {
+  right: -136px;
+  width: 130px;
+}
+
+.workflowMenu button,
+.sidebarConversationMenu button {
+  min-height: 35px;
+  gap: 10px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: #333943;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.workflowMenu button img,
+.sidebarConversationMenu button img {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  object-fit: contain;
+}
+
+.workflowMenuButton[aria-expanded='true'],
+.sidebarConversationMore[aria-expanded='true'] {
+  background: #edf2ff;
+  color: #4146ff;
+}
+
+.workflowMenu button.danger,
+.sidebarConversationMenu button.danger {
+  color: #ff4747;
+}
+
+.simSidebar:has(.sidebarConversationItem.menuOpen),
+.sidebarBody:has(.sidebarConversationItem.menuOpen) {
+  overflow: visible;
+}
+
+/* 运行日志列表：使用完整可用宽度，禁止横向滚动。 */
+.logsModulePage .logsWorkbench,
+.logsModulePage .logsRunList {
+  width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.logsTableHeader,
+.logsModulePage .logsRunRow {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 28fr) minmax(0, 18fr) minmax(0, 16fr) minmax(74px, 10fr) minmax(0, 11fr) minmax(58px, 8fr) minmax(58px, 9fr);
+  gap: 0;
+  padding: 0 18px;
+}
+
+.logsTableHeader > span,
+.logsModulePage .logsRunRow > span,
+.logsModulePage .logsRunRow > div {
+  padding-right: 12px;
+}
+
+.logsModulePage .logsRunRow {
+  min-height: 60px;
+}
+
+.logsModulePage .logsRunPrimary strong {
+  font-size: 14px;
+}
+
+.logsRunUser,
+.logsRunDate,
+.logsRunModel,
+.logsRunNumber {
+  font-size: 12px;
+}
+
+/* 概览分布图：稳定、可访问的 SVG 分段环图。 */
+.logsDonutWrap {
+  width: 390px;
+  max-width: 96%;
+  height: 190px;
+}
+
+.logsDonutChart {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.logsDonutChart circle {
+  fill: none;
+  stroke-width: 44px;
+}
+
+.logsDonutDepth circle {
+  stroke: #16849d;
+}
+
+.logsDonutSegments circle {
+  fill: none;
+  stroke-linecap: butt;
+}
+
+.logsDonutSegments .success { stroke: #3bbbd4; }
+.logsDonutSegments .failed { stroke: #ff8d88; }
+.logsDonutSegments .running { stroke: #5d79ff; }
+
+.logsDonutTotal {
+  fill: #22252a;
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.logsChartLabel.success {
+  top: 109px;
+  left: 5px;
+}
+
+.logsChartLabel.failed {
+  top: 54px;
+  right: 1px;
+}
+
+.logsChartLabel.running {
+  top: 5px;
+  left: 60px;
+}
+
+@media (max-width: 900px) {
+  .workflowMenu,
+  .sidebarConversationMenu {
+    right: 2px;
+  }
+
+
+}
+
+/* 严格按验收设计稿校准日志内容宽度、返回方向和分页。 */
+.logsModulePage {
+  --logs-content-left: clamp(120px, 12vw, 250px);
+  --logs-content-right: clamp(20px, 10vw, 210px);
+}
+
+.logsBackButton img {
+  transform: rotate(90deg);
+}
+
+.sidebarGroupMoreText {
+  width: auto;
+  min-width: 34px;
+  padding: 0;
+  color: #8b929d;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.logsDonutDepthLayer circle {
+  fill: none;
+  stroke: #16849d;
+  stroke-width: 44px;
+}
+
+.logsListView {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.logsListView .logsWorkbench {
+  flex: 1 1 auto;
+}
+
+.logsPagination {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  flex: 0 0 52px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-top: 1px solid #edf0f3;
+  color: #7b8492;
+  font-size: 12px;
+}
+
+.logsPagination > div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.logsPagination button {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+  background: #fff;
+  color: #535b67;
+  font: inherit;
+}
+
+.logsPagination button:hover:not(:disabled) {
+  border-color: #aeb8ff;
+  color: #4454f5;
+}
+
+.logsPagination button.active {
+  border-color: #4f5eff;
+  background: #eef1ff;
+  color: #3f4fff;
+  font-weight: 600;
+}
+
+.logsPagination button:disabled {
+  cursor: not-allowed;
+  opacity: .42;
+}
+
+.logsPagination > label {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 7px;
+}
+
+.logsPagination select {
+  height: 30px;
+  padding: 0 25px 0 9px;
+  border: 1px solid #e3e7ee;
+  border-radius: 6px;
+  background: #fff;
+  color: #535b67;
+  font: inherit;
+}
+
+@media (max-width: 900px) {
+  .logsModulePage {
+    --logs-content-left: 0px;
+    --logs-content-right: 0px;
+  }
+
+  .logsPagination {
+    grid-template-columns: 1fr auto;
+  }
+
+  .logsPagination > span {
+    display: none;
+  }
+
+  .logsPagination > div {
+    justify-self: start;
+  }
+}
+
+/* 侧栏分组标题：使用 UI 图标库的新版新增图标。 */
+.groupHeader .sidebarGroupMore .sidebarGroupAddIcon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+/* 2026-08-19 验收：会话操作 PNG 状态图标、固定十行日志分页。 */
+.sidebarConversationMore > img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 20px;
+  max-height: 20px;
+  object-fit: contain;
+}
+
+.logsListView,
+.logsListView .logsWorkbench {
+  flex: 0 0 auto;
+}
+
+.logsModulePage .logsRunRow {
+  height: 60px;
+  min-height: 60px;
+}
+
+.logsPageSize {
+  justify-self: end;
+  color: #7b8492;
+}
+
+/* 工作流行尾操作按钮与会话记录共用 PNG 普通/选中态。 */
+.workflowMenuButton > img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 20px;
+  max-height: 20px;
+  object-fit: contain;
+}
+
+/* 会话操作菜单与工作流菜单保持相同的右侧浮层定位。 */
+.sidebarConversationItem.menuOpen {
+  z-index: 30;
+}
+
+.sidebarConversationMenu {
+  position: absolute;
+  z-index: 40;
+  top: -4px;
+  right: -136px;
+  width: 130px;
+  margin: 0;
+}
+
+/* 会话菜单窄屏回落到侧栏内部，避免超出视口。 */
+@media (max-width: 900px) {
+  .sidebarConversationMenu {
+    top: calc(100% + 4px);
+    right: 2px;
+  }
+}
+
+/* 日志分页选择 20/50 条时启用表格内滚动，分页栏保持可见。 */
+.logsListView.scrollPage .logsWorkbench {
+  height: 640px;
+  min-height: 640px;
+  max-height: 640px;
+  overflow: hidden;
+}
+
+.logsListView.scrollPage .logsRunList {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.logsListView.scrollPage .logsTableHeader {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}

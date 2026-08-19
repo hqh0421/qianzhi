@@ -53,7 +53,9 @@ export function SidebarWorkflowGroup({
           <img className={`homeSidebarDisclosure${collapsed ? ' collapsed' : ''}`} src="/home-ui/dropdown.png" alt="" />
           <span>工作流列表</span>
         </button>
-        <button aria-label="新建工作流" className="sidebarGroupMore" onClick={onCreate} title="新建工作流" type="button"><span aria-hidden="true">+</span></button>
+        <button aria-label="新建工作流" className="sidebarGroupMore" onClick={onCreate} title="新建工作流" type="button">
+          <img className="sidebarGroupAddIcon" src="/home-ui/add.png" alt="" />
+        </button>
       </div>
       {!collapsed ? (
         <div className="sidebarWorkflowList">

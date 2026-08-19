@@ -70,6 +70,8 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
   const [statusFilter, setStatusFilter] = useState('all')
   const [sort, setSort] = useState('created_at')
   const [order, setOrder] = useState<'asc' | 'desc'>('desc')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
   const [loading, setLoading] = useState(false)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -145,6 +147,19 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
     () => runs,
     [runs],
   )
+  const totalPages = Math.max(1, Math.ceil(filteredRuns.length / pageSize))
+  const visibleRuns = useMemo(
+    () => filteredRuns.slice((page - 1) * pageSize, page * pageSize),
+    [filteredRuns, page, pageSize],
+  )
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, statusFilter, sort, order, pageSize])
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, totalPages))
+  }, [totalPages])
   const activeRun = selectedRunId ? filteredRuns.find((run) => run.id === selectedRunId) || null : null
   const traceSpans = activeRun?.traceSpans?.length ? activeRun.traceSpans : buildStepTraceSpans(activeRun)
   const selectedRunIndex = activeRun ? filteredRuns.findIndex(run => run.id === activeRun.id) : -1
@@ -152,7 +167,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
   const dashboard = useMemo(() => {
     const succeeded = runs.filter(run => run.status === 'succeeded').length
     const failed = runs.filter(run => run.status === 'failed').length
-    const running = runs.filter(run => run.status === 'running' || run.status === 'pending').length
+    const running = runs.filter(run => run.status !== 'succeeded' && run.status !== 'failed').length
     const totalDuration = runs.reduce((sum, run) => sum + (run.durationMs || 0), 0)
     const totalTokens = runs.reduce((sum, run) => sum + (run.tokens || 0), 0)
     return {
@@ -164,6 +179,10 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
       averageDuration: runs.length ? totalDuration / runs.length : 0,
     }
   }, [runs])
+
+  const successPercent = dashboard.total ? dashboard.succeeded / dashboard.total * 100 : 0
+  const failedPercent = dashboard.total ? dashboard.failed / dashboard.total * 100 : 0
+  const runningPercent = dashboard.total ? dashboard.running / dashboard.total * 100 : 0
 
   function navigateWorkflowRun(delta: number) {
     const next = filteredRuns[selectedRunIndex + delta]
@@ -211,6 +230,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                 <option value="succeeded">成功</option>
                 <option value="failed">失败</option>
                 <option value="running">运行中</option>
+                <option value="waiting_approval">待审批</option>
                 <option value="pending">等待中</option>
               </select>
               <select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="排序字段">
@@ -230,28 +250,61 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
 
         {viewMode === 'dashboard' ? (
           <section className="logsDashboard">
-            <div className="logsMetricCard"><span>运行总数</span><strong>{dashboard.total}</strong><small>当前筛选范围</small></div>
-            <div className="logsMetricCard success"><span>成功</span><strong>{dashboard.succeeded}</strong><small>{dashboard.total ? Math.round(dashboard.succeeded / dashboard.total * 100) : 0}% 成功率</small></div>
-            <div className="logsMetricCard danger"><span>失败</span><strong>{dashboard.failed}</strong><small>{dashboard.running} 条正在执行</small></div>
-            <div className="logsMetricCard"><span>平均耗时</span><strong>{formatDuration(dashboard.averageDuration)}</strong><small>{dashboard.totalTokens.toLocaleString()} Tokens</small></div>
+            <div className="logsMetricsGrid">
+              <article className="logsMetricCard">
+                <img src="/logs-ui/metric-total.png" alt="" /><span>运行总数</span><strong>{dashboard.total}</strong><small>当前筛选范围</small>
+              </article>
+              <article className="logsMetricCard">
+                <img src="/logs-ui/overview-success.png" alt="" /><span>成功</span><strong>{dashboard.succeeded}</strong><small>成功率：<b>{successPercent.toFixed(1)}%</b></small>
+              </article>
+              <article className="logsMetricCard">
+                <img src="/logs-ui/metric-failed.png" alt="" /><span>失败</span><strong>{dashboard.failed}</strong><small>正在执行：<b>{dashboard.running}</b></small>
+              </article>
+              <article className="logsMetricCard">
+                <img src="/logs-ui/metric-duration.png" alt="" /><span>平均耗时</span><strong>{formatDuration(dashboard.averageDuration)}</strong><small>累计消耗：<b>{dashboard.totalTokens.toLocaleString()}</b> Tokens</small>
+              </article>
+            </div>
             <div className="logsStatusSummary">
-              <h2>运行状态分布</h2>
-              {[
-                ['成功', dashboard.succeeded, 'success'],
-                ['失败', dashboard.failed, 'error'],
-                ['进行中', dashboard.running, 'running'],
-              ].map(([label, count, tone]) => (
-                <div className="logsStatusSummaryRow" key={String(label)}>
-                  <span>{label}</span>
-                  <div><i className={String(tone)} style={{ width: `${dashboard.total ? Number(count) / dashboard.total * 100 : 0}%` }} /></div>
-                  <strong>{count}</strong>
+              <div className="logsChartPanel">
+                <h2>运行状态分布</h2>
+                <div className="logsDonutWrap">
+                  <svg className="logsDonutChart" viewBox="0 0 240 180" aria-label={`运行总数 ${dashboard.total}，成功 ${successPercent.toFixed(1)}%，失败 ${failedPercent.toFixed(1)}%，运行中 ${runningPercent.toFixed(1)}%`} role="img">
+                    <g className="logsDonutDepthLayer" transform="translate(120 93) scale(1 .72) rotate(-90)">
+                      <circle r="70" pathLength="100" />
+                    </g>
+                    <g className="logsDonutSegments" transform="translate(120 80) scale(1 .72) rotate(-90)">
+                      <circle className="success" r="70" pathLength="100" strokeDasharray={`${successPercent} ${100 - successPercent}`} />
+                      <circle className="failed" r="70" pathLength="100" strokeDasharray={`${failedPercent} ${100 - failedPercent}`} strokeDashoffset={-successPercent} />
+                      <circle className="running" r="70" pathLength="100" strokeDasharray={`${runningPercent} ${100 - runningPercent}`} strokeDashoffset={-(successPercent + failedPercent)} />
+                    </g>
+                    <text className="logsDonutTotal" x="120" y="86" textAnchor="middle">{dashboard.total}</text>
+                  </svg>
+                  <div className="logsChartLabel success"><i />运行成功<br /><b>{successPercent.toFixed(1)}%</b></div>
+                  <div className="logsChartLabel failed"><i />运行失败<br /><b>{failedPercent.toFixed(1)}%</b></div>
+                  <div className="logsChartLabel running"><i />运行中<br /><b>{runningPercent.toFixed(1)}%</b></div>
                 </div>
-              ))}
+                <div className="logsChartLegend"><span><i className="success" />运行成功</span><span><i className="failed" />运行失败</span><span><i className="running" />运行中</span></div>
+              </div>
+              <div className="logsStatusTable">
+                <div className="logsStatusTableHeader"><span>状态</span><span>数量</span><span>占比</span></div>
+                {[
+                  ['运行成功', dashboard.succeeded, successPercent, 'success', '/logs-ui/overview-success.png'],
+                  ['运行失败', dashboard.failed, failedPercent, 'failed', '/logs-ui/metric-failed.png'],
+                  ['运行中', dashboard.running, runningPercent, 'running', '/logs-ui/status-running.png'],
+                ].map(([label, count, percent, tone, icon]) => (
+                  <div className="logsStatusTableRow" key={String(label)}>
+                    <span><img src={String(icon)} alt="" />{label}</span>
+                    <strong>{count}</strong>
+                    <b>{Number(percent).toFixed(1)}%</b>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         ) : (
+          <div className={`logsListView${pageSize > 10 ? ' scrollPage' : ''}`}>
           <div className={`logsWorkbench ${activeRun ? 'detailOpen' : ''}`}>
-            <WorkflowRunList runs={filteredRuns} activeRunId={activeRun?.id || null} onSelect={selectWorkflowRun} loading={loading} userLabel={userEmail} />
+            <WorkflowRunList runs={visibleRuns} activeRunId={activeRun?.id || null} onSelect={selectWorkflowRun} loading={loading} userLabel={userEmail} />
 
             {activeRun ? (
               <aside className="logsDetailPane">
@@ -278,6 +331,18 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                 </div>
               </aside>
             ) : null}
+          </div>
+          <footer className="logsPagination" aria-label="运行日志分页">
+            <span>共 {filteredRuns.length} 条</span>
+            <div>
+              <button disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))} type="button">上一页</button>
+              {Array.from({ length: totalPages }, (_, index) => index + 1).map((pageNumber) => (
+                <button className={pageNumber === page ? 'active' : ''} key={pageNumber} onClick={() => setPage(pageNumber)} type="button">{pageNumber}</button>
+              ))}
+              <button disabled={page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} type="button">下一页</button>
+            </div>
+            <label className="logsPageSize">每页<select aria-label="每页条数" value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}><option value={10}>10 条</option><option value={20}>20 条</option><option value={50}>50 条</option></select></label>
+          </footer>
           </div>
         )}
       </div>

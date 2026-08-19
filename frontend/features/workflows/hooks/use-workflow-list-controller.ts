@@ -4,11 +4,13 @@ import {
   listWorkflows,
   patchWorkflow,
   patchWorkflowRequired,
+  saveWorkflowState,
 } from '@/features/workflows/api/workflows'
 import {
   createBlankWorkflow,
   getErrorMessage,
   sortPinnedItems,
+  toWorkflowSavePayload,
   type WorkspaceModule,
 } from '@/features/workspace/model/workspace-page'
 import type { WorkflowDefinition } from '@/lib/workflows'
@@ -125,12 +127,23 @@ export function useWorkflowListController({
         setWorkflowName(savedWorkflow.name)
       }
     } catch (renameError) {
-      setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? item : candidate))
-      if (getActiveExecutionWorkflowId() === item.id) {
-        setWorkflow(item)
-        setWorkflowName(item.name)
+      try {
+        // A new blank workflow is local until its first full-state save.
+        const data = await saveWorkflowState(item.id, toWorkflowSavePayload(next))
+        const savedWorkflow = data.workflow || next
+        setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
+        if (getActiveExecutionWorkflowId() === item.id) {
+          setWorkflow(savedWorkflow)
+          setWorkflowName(savedWorkflow.name)
+        }
+      } catch (saveError) {
+        setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? item : candidate))
+        if (getActiveExecutionWorkflowId() === item.id) {
+          setWorkflow(item)
+          setWorkflowName(item.name)
+        }
+        useToastStore.getState().addToast('error', getErrorMessage(saveError || renameError, '重命名失败，请稍后重试'))
       }
-      useToastStore.getState().addToast('error', getErrorMessage(renameError, '重命名失败，请稍后重试'))
     }
   }, [renamingId, renamingName, setWorkflow, setWorkflowName, setWorkflows, workflow?.id])
 

@@ -58,7 +58,9 @@ export function SidebarConversationGroup({
           <img className={`homeSidebarDisclosure${collapsed ? ' collapsed' : ''}`} src="/home-ui/dropdown.png" alt="" />
           <span>对话记录</span>
         </button>
-        <button aria-label="新建对话" className="sidebarGroupMore" onClick={onNewChat} title="新建对话" type="button"><span aria-hidden="true">+</span></button>
+        <button aria-label="新建对话" className="sidebarGroupMore" onClick={onNewChat} title="新建对话" type="button">
+          <img className="sidebarGroupAddIcon" src="/home-ui/add.png" alt="" />
+        </button>
       </div>
       {!collapsed ? (
         <div className="sidebarConversationList">

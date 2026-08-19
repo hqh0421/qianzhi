@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Eye, EyeOff } from 'lucide-react'
+import { CircleAlert, Eye, EyeOff } from 'lucide-react'
 import { apiPost } from '@/lib/api'
 import {
   AuthReply,
@@ -28,6 +28,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [motionReady, setMotionReady] = useState(false)
   const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   useEffect(() => {
     let active = true
@@ -48,7 +49,21 @@ export default function LoginPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
+    const email = String(form.get('email') || '').trim()
+    const password = String(form.get('password') || '')
+    const nextFieldErrors: Record<string, string> = {}
+
+    if (registering && !String(form.get('name') || '').trim()) nextFieldErrors.name = '请输入你的姓名'
+    if (registering && !String(form.get('workspace') || '').trim()) nextFieldErrors.workspace = '请输入工作区名称'
+    if (!email) nextFieldErrors.email = '请输入邮箱地址'
+    else if (!email.includes('@')) nextFieldErrors.email = '请在电子邮件地址中包含“@”，邮箱号缺少“@”'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextFieldErrors.email = '请输入有效的电子邮件地址'
+    if (!password) nextFieldErrors.password = '请输入密码'
+    else if (registering && password.length < 12) nextFieldErrors.password = '密码至少需要 12 位字符'
+
+    setFieldErrors(nextFieldErrors)
     setError('')
+    if (Object.keys(nextFieldErrors).length) return
     setSubmitting(true)
     try {
       const reply = await apiPost<AuthReply>(
@@ -80,6 +95,7 @@ export default function LoginPage() {
   function switchAuthMode() {
     formRef.current?.reset()
     setError('')
+    setFieldErrors({})
     setShowPassword(false)
     setRegistering(value => !value)
   }
@@ -99,22 +115,34 @@ export default function LoginPage() {
         </div>
       </section>
       <section className="authPanel">
-        <form ref={formRef} className="authCard" onSubmit={submit} aria-busy={disabled}>
+        <form ref={formRef} className="authCard" onSubmit={submit} aria-busy={disabled} noValidate>
           <div className="authHeader">
             <h2>{registering ? '创建工作区' : '欢迎使用千智'}</h2>
-            <p>{checkingSession ? '正在确认登录状态…' : '千智起源 · AI 工作空间 · 从这里开始智能创作'}</p>
+            <p>{checkingSession ? '正在确认登录状态…' : '千智启源 · AI 工作空间 · 从这里开始智能创作'}</p>
           </div>
           <div className="authFields">
             {registering && <>
-              <input name="name" required placeholder="请输入你的姓名" aria-label="姓名" autoComplete="name" disabled={disabled}/>
-              <input name="workspace" required placeholder="请输入工作区名称（例：我的智能工作台）" aria-label="工作区名称" autoComplete="organization" disabled={disabled}/>
+              <div className="authField">
+                <input className={fieldErrors.name ? 'isInvalid' : ''} aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldErrors.name ? 'name-error' : undefined} name="name" required placeholder="请输入你的姓名" aria-label="姓名" autoComplete="name" disabled={disabled} onChange={() => setFieldErrors(current => ({ ...current, name: '' }))}/>
+                {fieldErrors.name && <p className="authFieldError" id="name-error" role="alert"><CircleAlert aria-hidden="true" />{fieldErrors.name}</p>}
+              </div>
+              <div className="authField">
+                <input className={fieldErrors.workspace ? 'isInvalid' : ''} aria-invalid={Boolean(fieldErrors.workspace)} aria-describedby={fieldErrors.workspace ? 'workspace-error' : undefined} name="workspace" required placeholder="请输入工作区名称（例：我的智能工作台）" aria-label="工作区名称" autoComplete="organization" disabled={disabled} onChange={() => setFieldErrors(current => ({ ...current, workspace: '' }))}/>
+                {fieldErrors.workspace && <p className="authFieldError" id="workspace-error" role="alert"><CircleAlert aria-hidden="true" />{fieldErrors.workspace}</p>}
+              </div>
             </>}
-            <input name="email" type="email" required placeholder="请输入邮箱号" aria-label="邮箱号" autoComplete="email" disabled={disabled}/>
-            <div className="passwordField">
-              <input name="password" type={showPassword ? 'text' : 'password'} required minLength={registering ? 12 : 1} placeholder={registering ? '请输入密码（至少12位字符）' : '请输入密码'} aria-label="密码" autoComplete={registering ? 'new-password' : 'current-password'} disabled={disabled}/>
-              <button className="authPasswordToggle" type="button" aria-label={showPassword ? '隐藏密码' : '显示密码'} aria-pressed={showPassword} disabled={disabled} onClick={() => setShowPassword(value => !value)}>
-                <PasswordIcon aria-hidden="true" size={20} strokeWidth={1.5} />
-              </button>
+            <div className="authField">
+              <input className={fieldErrors.email ? 'isInvalid' : ''} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? 'email-error' : undefined} name="email" type="email" required placeholder="请输入邮箱号" aria-label="邮箱号" autoComplete="email" disabled={disabled} onChange={() => setFieldErrors(current => ({ ...current, email: '' }))}/>
+              {fieldErrors.email && <p className="authFieldError" id="email-error" role="alert"><CircleAlert aria-hidden="true" />{fieldErrors.email}</p>}
+            </div>
+            <div className="authField">
+              <div className="passwordField">
+                <input className={fieldErrors.password ? 'isInvalid' : ''} aria-invalid={Boolean(fieldErrors.password)} aria-describedby={fieldErrors.password ? 'password-error' : undefined} name="password" type={showPassword ? 'text' : 'password'} required minLength={registering ? 12 : 1} placeholder={registering ? '请输入密码（至少12位字符）' : '请输入密码'} aria-label="密码" autoComplete={registering ? 'new-password' : 'current-password'} disabled={disabled} onChange={() => setFieldErrors(current => ({ ...current, password: '' }))}/>
+                <button className="authPasswordToggle" type="button" aria-label={showPassword ? '隐藏密码' : '显示密码'} aria-pressed={showPassword} disabled={disabled} onClick={() => setShowPassword(value => !value)}>
+                  <PasswordIcon aria-hidden="true" size={20} strokeWidth={1.5} />
+                </button>
+              </div>
+              {fieldErrors.password && <p className="authFieldError" id="password-error" role="alert"><CircleAlert aria-hidden="true" />{fieldErrors.password}</p>}
             </div>
           </div>
           {error && <div className="authError" role="alert" aria-live="polite">{error}</div>}

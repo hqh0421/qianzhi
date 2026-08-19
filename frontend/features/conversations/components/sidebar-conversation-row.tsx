@@ -1,4 +1,4 @@
-import { MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { Pin } from 'lucide-react'
 import { displayConversationTitle, type SidebarConversation } from '@/features/workspace/model/workspace-page'
 
 type Props = {
@@ -82,17 +82,17 @@ export function SidebarConversationRow({
           title="更多操作"
           type="button"
         >
-          <MoreHorizontal size={14} />
+          <img src={menuOpen ? '/home-ui/conversation-more-active.png' : '/home-ui/conversation-more.png'} alt="" />
         </button>
       ) : null}
       {menuOpen ? (
         <div className="sidebarConversationMenu" role="menu">
-          <button onClick={() => onStartRename(conv)} role="menuitem" type="button"><Pencil size={13} />重命名</button>
+          <button onClick={() => onStartRename(conv)} role="menuitem" type="button"><img src="/home-ui/workflow-rename.png" alt="" />重命名</button>
           <button onClick={() => onTogglePinned(conv)} role="menuitem" type="button">
-            {conv.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+            <img src="/home-ui/workflow-pin.png" alt="" />
             {conv.pinned ? '取消置顶' : '置顶'}
           </button>
-          <button className="danger" onClick={() => onDelete(conv)} role="menuitem" type="button"><Trash2 size={13} />删除</button>
+          <button className="danger" onClick={() => onDelete(conv)} role="menuitem" type="button"><img src="/home-ui/workflow-delete.png" alt="" />删除</button>
         </div>
       ) : null}
     </div>

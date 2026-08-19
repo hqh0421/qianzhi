@@ -1,4 +1,4 @@
-import { Copy, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { Pin } from 'lucide-react'
 import type { WorkflowDefinition } from '@/lib/workflows'
 
 type Props = {
@@ -83,19 +83,18 @@ export function SidebarWorkflowRow({
             title="更多操作"
             type="button"
           >
-            <MoreHorizontal size={15} />
+            <img src={menuOpen ? '/home-ui/workflow-more-active.png' : '/home-ui/workflow-more.png'} alt="" />
           </button>
         </>
       )}
       {menuOpen ? (
         <div className="workflowMenu" role="menu">
-          <button onClick={() => onStartRename(item)} role="menuitem" type="button"><Pencil size={13} />重命名</button>
+          <button onClick={() => onStartRename(item)} role="menuitem" type="button"><img src="/home-ui/workflow-rename.png" alt="" />重命名</button>
           <button onClick={() => onTogglePinned(item)} role="menuitem" type="button">
-            {item.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+            <img src="/home-ui/workflow-pin.png" alt="" />
             {item.pinned ? '取消置顶' : '置顶'}
           </button>
-          <button onClick={() => onCopy(item)} role="menuitem" type="button"><Copy size={13} />复制</button>
-          <button className="danger" onClick={() => onDelete(item)} role="menuitem" type="button"><Trash2 size={13} />删除</button>
+          <button className="danger" onClick={() => onDelete(item)} role="menuitem" type="button"><img src="/home-ui/workflow-delete.png" alt="" />删除</button>
         </div>
       ) : null}
     </div>

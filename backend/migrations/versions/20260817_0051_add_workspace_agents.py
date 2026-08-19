@@ -1,4 +1,4 @@
-"""add V1 workspace agent drafts
+"""add V1 workspace agent drafts, revisions, and bindings
 
 Revision ID: 20260817_0051
 Revises: 20260811_0050
@@ -37,14 +37,15 @@ def upgrade() -> None:
         sa.Column("created_by", sa.String(length=64), nullable=True),
         sa.Column("published_by", sa.String(length=64), nullable=True),
         sa.Column("disabled_reason", sa.Text(), nullable=False, server_default=""),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "name", name="uq_workspace_agents_workspace_name"),
     )
     op.create_index("ix_workspace_agents_workspace_id", "workspace_agents", ["workspace_id"])
     op.create_index("ix_workspace_agents_name", "workspace_agents", ["name"])
     op.create_index("ix_workspace_agents_status", "workspace_agents", ["status"])
+
     op.create_table(
         "workspace_agent_revisions",
         sa.Column("id", sa.String(length=64), nullable=False),
@@ -56,14 +57,15 @@ def upgrade() -> None:
             "snapshot", postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")
         ),
         sa.Column("published_by", sa.String(length=64), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.ForeignKeyConstraint(["agent_id"], ["workspace_agents.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("agent_id", "revision", name="uq_workspace_agent_revision"),
     )
     op.create_index("ix_workspace_agent_revisions_agent_id", "workspace_agent_revisions", ["agent_id"])
     op.create_index("ix_workspace_agent_revisions_workspace_id", "workspace_agent_revisions", ["workspace_id"])
+
     op.create_table(
         "workspace_agent_bindings",
         sa.Column("id", sa.String(length=64), nullable=False),
@@ -72,8 +74,8 @@ def upgrade() -> None:
         sa.Column("revision", sa.Integer(), nullable=False),
         sa.Column("enabled", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         sa.Column("created_by", sa.String(length=64), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.ForeignKeyConstraint(["agent_id"], ["workspace_agents.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("workspace_id", "agent_id", name="uq_workspace_agent_binding"),
@@ -83,13 +85,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_workspace_agent_bindings_agent_id", table_name="workspace_agent_bindings")
-    op.drop_index("ix_workspace_agent_bindings_workspace_id", table_name="workspace_agent_bindings")
     op.drop_table("workspace_agent_bindings")
-    op.drop_index("ix_workspace_agent_revisions_workspace_id", table_name="workspace_agent_revisions")
-    op.drop_index("ix_workspace_agent_revisions_agent_id", table_name="workspace_agent_revisions")
     op.drop_table("workspace_agent_revisions")
-    op.drop_index("ix_workspace_agents_status", table_name="workspace_agents")
-    op.drop_index("ix_workspace_agents_name", table_name="workspace_agents")
-    op.drop_index("ix_workspace_agents_workspace_id", table_name="workspace_agents")
     op.drop_table("workspace_agents")
