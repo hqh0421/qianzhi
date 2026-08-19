@@ -33,7 +33,7 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ../apps/web:/app
+      - ../frontend:/app
       - web_node_modules:/app/node_modules
     environment:
       - BACKEND_API_URL=http://backend:8000

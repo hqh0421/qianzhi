@@ -86,9 +86,9 @@ backend/tests/**/*.py[cod]
 backend/runtimes/**/tests/**/__pycache__/
 backend/runtimes/**/tests/**/*.py[cod]
 backend/runtimes/**/tests/runtime-temp/
-apps/web/e2e/
-apps/web/playwright.config.ts
-apps/web/test-results/
+frontend/e2e/
+frontend/playwright.config.ts
+frontend/test-results/
 pytest-cache-files-*/
 
 # UI 参考

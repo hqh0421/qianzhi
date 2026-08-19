@@ -35,15 +35,15 @@ def _find_elk_script() -> str:
     if path := os.environ.get("QIANZHI_ELK_LAYOUT_SCRIPT"):
         return path
 
-    # 从当前文件向上追溯到仓库根目录，再到 apps/web/scripts
+    # 从当前文件向上追溯到仓库根目录，再到 frontend/scripts
     current_file = Path(__file__).resolve()
     repo_root = current_file.parents[4]  # backend/app/core/workflow -> qianzhi
-    script_path = repo_root / "apps" / "web" / "scripts" / "elk-layout.mjs"
+    script_path = repo_root / "frontend" / "scripts" / "elk-layout.mjs"
     if script_path.exists():
         return str(script_path)
 
     # 兜底：相对路径（Docker 等场景）
-    return "apps/web/scripts/elk-layout.mjs"
+    return "frontend/scripts/elk-layout.mjs"
 
 
 def _run_elk_layout(nodes: List[dict], edges: List[dict]) -> Dict[str, dict]:

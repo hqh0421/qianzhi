@@ -33,7 +33,7 @@ uv sync
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8500
 
 # 启动前端（新终端）
-cd apps/web
+cd frontend
 pnpm install
 pnpm dev
 ```
@@ -144,7 +144,7 @@ docker compose -f docker-compose.yaml down -v
 
 ```
 qianzhi/
-├── apps/web/          # Next.js 前端
+├── frontend/          # Next.js 前端
 ├── backend/           # FastAPI 后端
 │   ├── app/
 │   │   ├── api/v1/    # API 路由
@@ -191,8 +191,8 @@ qianzhi/
 
 保存链路：
 
-1. `/settings/models` 通过 `apps/web/app/settings/models/components/model-provider-settings.tsx` 组装目录请求
-2. `apps/web/lib/api.ts` 直接请求后端 `backend/app/api/v1/model.py`
+1. `/settings/models` 通过 `frontend/app/settings/models/components/model-provider-settings.tsx` 组装目录请求
+2. `frontend/lib/api.ts` 直接请求后端 `backend/app/api/v1/model.py`
 3. 后端在同一目录保存事务中写入 `model_provider_configs` 和 `model_configs`
 
 ## 数据库字段
