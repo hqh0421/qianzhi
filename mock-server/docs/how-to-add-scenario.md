@@ -8,7 +8,7 @@
 2. **模拟接口清单**：所有接口的列表（路径、方法、说明、请求体），附调用示例
 3. **技术架构设计**：架构图、状态管理方式、与原始系统的对应关系（如有迁移）
 
-参考示例：`scenarios/forex/README.md`
+参考示例：`scenarios/nbyh_whxjfz/README.md`
 
 ## 快速开始
 
@@ -189,5 +189,5 @@ pnpm dev
 curl http://localhost:4100/_mock/scenarios
 
 # 查看某场景的接口列表
-curl http://localhost:4100/_mock/scenarios/forex/routes
+curl http://localhost:4100/_mock/scenarios/nbyh_whxjfz/routes
 ```

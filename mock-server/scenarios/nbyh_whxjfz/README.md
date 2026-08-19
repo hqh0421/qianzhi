@@ -1,4 +1,4 @@
-# 外汇辅助交易场景
+# 宁波银行外汇询价辅助（nbyh_whxjfz）
 
 ## 业务场景解读
 
@@ -53,7 +53,7 @@
 │                                                          │
 │  ┌─────────────────────────────────────────────────┐    │
 │  │              Scenario Router                     │    │
-│  │  X-Mock-Scenario: forex → /api/forex/*           │    │
+│  │  X-Mock-Scenario: nbyh_whxjfz → /api/forex/*           │    │
 │  └────────────────────┬────────────────────────────┘    │
 │                       │                                  │
 │  ┌────────────────────▼────────────────────────────┐    │
@@ -149,7 +149,7 @@ curl http://localhost:4100/api/forex/market/snapshot
 # 2. 询价：USD/CNY 即期买入 200 万
 curl -X POST http://localhost:4100/api/forex/quote \
   -H "Content-Type: application/json" \
-  -H "X-Mock-Scenario: forex" \
+  -H "X-Mock-Scenario: nbyh_whxjfz" \
   -d '{"currency":"USD/CNY","direction":"BUY","amount":200,"customer_id":"client_001","operator_id":"op_001"}'
 
 # 3. 锁价（用上一步返回的 inquiry_id）
