@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronsDown, ChevronsUp, Loader2, Pencil, PlugZap, Plus, Settings, Trash2 } from 'lucide-react'
 import { modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
-import ProviderIcon from './provider-icon'
+import ProviderIcon from '@/features/model-settings/components/provider-icon'
 
 export default function ProviderCard({
   provider,

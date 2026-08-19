@@ -20,9 +20,9 @@ import {
   type ModelFormState,
   type PendingModelDelete,
 } from '@/features/model-settings/model/model-settings'
-import ProviderCard from './provider-card'
-import DefaultModelSelect from './default-model-select'
-import ProviderIcon from './provider-icon'
+import ProviderCard from '@/features/model-settings/components/provider-card'
+import DefaultModelSelect from '@/features/model-settings/components/default-model-select'
+import ProviderIcon from '@/features/model-settings/components/provider-icon'
 import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal } from './provider-modals'
 
 function createModelId() {

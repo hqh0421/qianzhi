@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import type { CatalogModel, CatalogProvider } from '@/lib/model-catalog'
-import ProviderIcon from '@/app/settings/models/components/provider-icon'
+import ProviderIcon from '@/features/model-settings/components/provider-icon'
 import styles from './model-catalog-select.module.css'
 
 export type ModelCatalogSelectOption = {
