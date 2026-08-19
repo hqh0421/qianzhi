@@ -95,3 +95,7 @@ lib/agent-registry.ts
 ```
 
 页面最终只组合 feature 展示与 controller。该阶段不改后端、不引入依赖、不合并智能体 chat hooks，也不提前触碰 node panel。
+
+## 7. 迁移记录
+
+- FR-070-03-02：已新增稳定 auth/agent registry mock、1440×900 `agents-page` 截图及 5 项 characterization tests。覆盖 builtin/scenario 搜索、generate/save payload、publish/disable/restore/binding，以及 draft trial、approval resume 和 published run；智能体专项 `5 passed`、联合完整视觉/交互 `22 passed`，生产 TS/TSX、CSS/public 零改动。
