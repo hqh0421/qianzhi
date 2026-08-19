@@ -19,7 +19,7 @@
 | 工作流 Copilot 编辑 | `POST /api/v1/workflows/{workflowId}/copilot/edit/stream` |
 | 工作流运行 | `POST /api/v1/workflows/run/stream` |
 
-前端统一通过 `apps/web/lib/api-config.ts` 的 `directStreamApiUrl()` 构造地址。本地默认连接 `http://localhost:18080`，部署环境使用浏览器可访问的 `NEXT_PUBLIC_API_BASE`。
+前端统一通过 `frontend/lib/api-config.ts` 的 `directStreamApiUrl()` 构造地址。本地默认连接 `http://localhost:18080`，部署环境使用浏览器可访问的 `NEXT_PUBLIC_API_BASE`。
 
 ## 实现约束
 

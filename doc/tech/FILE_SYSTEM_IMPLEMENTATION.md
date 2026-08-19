@@ -18,7 +18,7 @@
 ## 2. 架构
 
 ```text
-前端文件库页面 (apps/web/app/files/page.tsx)
+前端文件库页面 (frontend/app/files/page.tsx)
   → /api/v1/files/* (API 路由)
   → FileService (backend/app/core/file_system/service.py)
   → FileStorageService (backend/app/core/file_system/storage.py)
@@ -186,7 +186,7 @@ Agent 文件工具
 
 ## 9. 前端页面
 
-`apps/web/app/files/page.tsx`
+`frontend/app/files/page.tsx`
 
 - 文件/文件夹浏览器，支持面包屑导航和文件夹钻取
 - 视觉结构与知识库管理页一致：浅灰背景、居中内容区、标题区和白色卡片面板
@@ -207,4 +207,4 @@ Agent 文件工具
 - `backend/app/core/agent/tools/file/` — 14 个 Agent 文件工具
 - `backend/app/core/nodes/handlers/_file.py` — 工作流文件节点
 - `backend/app/services/object_storage_service.py` — MinIO 底层服务
-- `apps/web/app/files/page.tsx` — 前端文件库页面
+- `frontend/app/files/page.tsx` — 前端文件库页面

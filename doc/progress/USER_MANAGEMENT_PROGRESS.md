@@ -168,7 +168,7 @@
 ## 八、2026-07-21 ToC 门禁推进记录
 
 - [x] Playwright 成员生命周期 E2E 已改为运行时注册隔离 Owner/Admin/Member 账号，不再依赖人工种子账号或真实测试邮箱；覆盖邀请重发后旧链接失效、撤销、接受邀请、非 Owner 退出、Admin 不可转移所有权，以及 Owner 转移。
-- [ ] CI/部署环境仍需启动 Web、API、PostgreSQL、Redis、Celery 与 Chromium 后实际执行 `pnpm --filter @qianzhi/web test:e2e`；本地仅完成 TypeScript 编译和用例代码校验，不能替代浏览器验收。
+- [ ] CI/部署环境仍需启动 Web、API、PostgreSQL、Redis、Celery 与 Chromium 后实际执行 `pnpm --filter @qianzhi/frontend test:e2e`；本地仅完成 TypeScript 编译和用例代码校验，不能替代浏览器验收。
 - [x] 审计告警已实现为默认关闭的 SMTP 最小事件通知：配置 `AUDIT_ALERT_EMAILS` 后仅对密码安全、成员移除、Owner 转移和邀请撤销等高风险动作发送 action、工作区和资源标识，不发送审计 metadata、令牌、密码或消息正文；投递失败不会回滚业务操作。
 - [x] 统一 capability dependency 新增模型读取 `model.read` 覆盖，模型配置、目录、rerank 和 embedding 读取均不再依赖固定角色判断。
 - [ ] Celery 实际消费、SSE 断线重连、MinIO 下载授权仍是部署环境端到端门禁；当前仅有 workspace 传播与受控代理的契约回归，未标记完成。

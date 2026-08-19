@@ -6,7 +6,7 @@
 
 ## 1. 当前边界
 
-入口 `apps/web/app/settings/workspace/page.tsx` 当前约 415 行，同时承担：
+入口 `frontend/app/settings/workspace/page.tsx` 当前约 415 行，同时承担：
 
 - 角色、审计动作、审计资源的中文映射；
 - 时间、下载文件名、审计查询、成员检索和待处理邀请派生；

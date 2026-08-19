@@ -1,7 +1,7 @@
 # 千智代码事实基线
 
 校准日期：2026-08-17
-事实源：当前工作区 `backend/app/`、`backend/runtimes/`、`backend/migrations/`、`apps/web/` 与自动化测试
+事实源：当前工作区 `backend/app/`、`backend/runtimes/`、`backend/migrations/`、`frontend/` 与自动化测试
 用途：统一产品、技术、架构和进度文档中的当前实现口径；本文是“代码事实”的跨模块摘要，不是技术细节说明书。
 
 ## 1. 阅读规则

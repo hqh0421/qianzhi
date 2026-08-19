@@ -6,7 +6,7 @@
 
 ## 1. 当前边界
 
-入口 `apps/web/app/files/page.tsx` 共 496 行，配套 `page.css` 共 758 行。当前页面同时承担：
+入口 `frontend/app/files/page.tsx` 共 496 行，配套 `page.css` 共 758 行。当前页面同时承担：
 
 - `FileItem`、列表响应、排序字段/方向和筛选项定义；
 - 文件大小、扩展名、文件夹判断、文件类型/颜色、图标和可编辑性判断；
@@ -44,7 +44,7 @@
 
 ## 3. CSS、DOM 与视觉冻结
 
-FR-070-02 禁止修改 `apps/web/app/files/page.css`、任何 public 资源、可见文案、className 和响应式行为。以下 DOM 约束尤其敏感：
+FR-070-02 禁止修改 `frontend/app/files/page.css`、任何 public 资源、可见文案、className 和响应式行为。以下 DOM 约束尤其敏感：
 
 - `.filesPage > .filesShell` 与 editor/create/delete overlays 均为页面根直接子级；
 - `.filesCards.filesList .filesCard` 使用七列固定 grid，`.filesCardTop` 和 `.filesCardFooter` 依赖 `display: contents` 把后代放入父 grid；

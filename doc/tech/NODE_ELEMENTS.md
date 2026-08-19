@@ -26,7 +26,7 @@ Gmail、飞书、钉钉等能力属于动态工具生态，不进入核心节点
 | 后端 Catalog | `backend/app/core/nodes/catalog.py` | 名称、类别、配置 schema、输入输出、控制流端口和可执行声明 |
 | 后端 Registry | `backend/app/core/nodes/registry.py` | `node_type → Handler` 运行时映射 |
 | Handler | `backend/app/core/nodes/handlers/` | 节点真实执行逻辑 |
-| 前端 Registry | `apps/web/blocks/registry.ts` | 展示组件及少量 UI 元数据，不能另建业务 schema |
+| 前端 Registry | `frontend/blocks/registry.ts` | 展示组件及少量 UI 元数据，不能另建业务 schema |
 | API | `/api/v1/workflows/node-schemas` | 向前端与 Copilot 输出规范节点契约 |
 
 Catalog 与 Registry 类型集合必须由阻断测试保持一致。前端不得把本地静态定义当作后端能力事实。

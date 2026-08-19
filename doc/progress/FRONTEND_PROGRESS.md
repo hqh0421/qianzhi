@@ -11,21 +11,21 @@
 - 动作复选框保留受控状态，以服务端返回的绑定结果回写启停状态，并补充动作级可访问名称；请求期间当前连接动作区禁用，
   防止重复提交和状态乱跳。
 - “验证”按钮增加“验证中…”状态，成功后显示“验证成功”或“验证完成，需要重新连接”，服务端错误继续在授权区展示。
-- 前端全量 TypeScript 检查当前仍被既有 `apps/web/lib/plugins.ts`、`apps/web/lib/workflows.ts` 中的
+- 前端全量 TypeScript 检查当前仍被既有 `frontend/lib/plugins.ts`、`frontend/lib/workflows.ts` 中的
   `WorkflowNodeType` 类型错误阻断，非本次集成页面改动引入。
 
 ### 2026-08-03 集成验收前端类型阻断清理
 
 - 清理工作流插件市场中已经不在 `WorkflowNodeType` 基线内的旧入口，并将 fallback 工作流的旧
   `schedule/input/output` 类型映射到当前有效的 `start/variable/end` 类型。
-- 验证：`pnpm --filter @qianzhi/web type-check` 通过；三方集成后端定向测试 `19 passed`。
+- 验证：`pnpm --filter @qianzhi/frontend type-check` 通过；三方集成后端定向测试 `19 passed`。
 
 ### 2026-08-03 插件市场状态文案与真实授权状态同步
 
 - 清理“授权能力将在下一阶段接入”旧占位文案；“我的插件”现在根据真实 Provider 配置和 Connection 状态显示
   “待配置应用”“应用已配置，等待建立连接”或“已连接 N 个个人账号/工作区应用”。
 - 已安装插件仍保留版本、启停和卸载操作，授权动作统一在“应用授权”页按连接管理。
-- 验证：`pnpm --filter @qianzhi/web type-check`、`git diff --check` 通过。
+- 验证：`pnpm --filter @qianzhi/frontend type-check`、`git diff --check` 通过。
 
 ### 2026-08-03 集成中心信息架构重构
 
@@ -34,7 +34,7 @@
 - “应用授权”集中负责 Gmail、飞书、钉钉的 Client 配置、账号/工作区 Connection、验证、断开和 Agent 动作权限。
 - “自定义集成”成为独立一级入口，明确承载 MCP Server/Tool，用于内部 API、私有服务和市场之外的扩展能力，
   不再作为“我的插件”的隐藏高级区。
-- 验证：`pnpm --filter @qianzhi/web type-check`、`git diff --check` 通过。
+- 验证：`pnpm --filter @qianzhi/frontend type-check`、`git diff --check` 通过。
 
 ### 2026-08-03 integrations 页面样式统一
 
@@ -42,7 +42,7 @@
 - 市场、我的插件、应用授权、自定义集成、Skills 与 MCP Registry 统一使用白色面板、8px 圆角、灰色边框、
   深色主按钮、统一输入框焦点态和状态标签。
 - 新增四个一级入口后的移动端导航支持换行，避免窄屏下入口挤压和溢出。
-- 验证：`pnpm --filter @qianzhi/web type-check`、`git diff --check` 通过。
+- 验证：`pnpm --filter @qianzhi/frontend type-check`、`git diff --check` 通过。
 
 ### 2026-07-30 Gmail、飞书、钉钉 P0 集成中心
 
@@ -50,7 +50,7 @@
 - Gmail 个人连接展示搜索、正文、草稿、发送四个独立动作；飞书展示消息、多维表格读/新增/更新、文档五项动作；钉钉展示群消息与待办两项动作。
 - 连接行按 Provider 展示可用动作；所有外发和写入动作明确标记“每次审批”，读取动作可独立启停，失效连接禁用动作与读取入口。
 - 厂商配置表单按 Gmail OAuth Client ID、飞书 App ID、钉钉 AppKey 显示对应文案；Secret 更新留空继续由服务端保留密文。
-- 验证：仓库现有 TypeScript 编译器执行 `tsc --noEmit -p apps/web/tsconfig.check.json` 通过；与完整后端快照共同回归为 `214 passed, 1 skipped`。
+- 验证：仓库现有 TypeScript 编译器执行 `tsc --noEmit -p frontend/tsconfig.check.json` 通过；与完整后端快照共同回归为 `214 passed, 1 skipped`。
 
 ### 2026-07-30 侧栏持久化操作与后台续写闭环
 
@@ -101,7 +101,7 @@
   Tool 管理收纳到“我的插件 → 自定义集成”。
 - 应用授权页明确处于未接入状态，目录卡片也显示“待接入”，避免产生已安装、已授权或可直接调用
   Gmail、飞书、钉钉的错误预期。
-- 已验证：`pnpm --filter @qianzhi/web type-check` 通过。
+- 已验证：`pnpm --filter @qianzhi/frontend type-check` 通过。
 
 ### 2026-07-30 Gmail、飞书、钉钉安装记录 M1（第一阶段）
 
@@ -110,7 +110,7 @@
   安装状态，不以静态标签伪造已授权。
 - 应用授权仍明确显示为空状态，直到 M2 加入 Connection 与 OAuth；前端不收集 token、client secret
   或自定义 Authorization header。
-- 已验证：`pnpm --filter @qianzhi/web type-check` 通过。
+- 已验证：`pnpm --filter @qianzhi/frontend type-check` 通过。
 
 ### 2026-07-30 三方应用凭据配置 M2（底座）
 
@@ -231,14 +231,14 @@
 
 ### 已落地
 
-- **登录/注册入口**：`apps/web/app/login/page.tsx` 已提供登录、注册切换、品牌化登录页和未登录入口；`forgot-password`、`reset-password`、`account/security` 页面已接入密码找回、重置和修改密码流程。
-- **路由守卫**：`apps/web/middleware.ts` 在无会话 Cookie 时将受保护页面重定向到 `/login?next=...`；`components/auth/auth-boundary.tsx` 在客户端二次校验真实会话，避免仅靠 Cookie 存在误判。
-- **会话续期**：`apps/web/lib/auth-session.ts` / API 客户端已支持 401 后 refresh token 轮换并重试原请求；登录、退出和超时收尾会清理本地工作区状态。
-- **CSRF 请求头**：`apps/web/lib/api.ts` 会从 `qianzhi_csrf_token` Cookie 读取 token，并在非 GET 请求中自动带上 `X-CSRF-Token`。
+- **登录/注册入口**：`frontend/app/login/page.tsx` 已提供登录、注册切换、品牌化登录页和未登录入口；`forgot-password`、`reset-password`、`account/security` 页面已接入密码找回、重置和修改密码流程。
+- **路由守卫**：`frontend/middleware.ts` 在无会话 Cookie 时将受保护页面重定向到 `/login?next=...`；`components/auth/auth-boundary.tsx` 在客户端二次校验真实会话，避免仅靠 Cookie 存在误判。
+- **会话续期**：`frontend/lib/auth-session.ts` / API 客户端已支持 401 后 refresh token 轮换并重试原请求；登录、退出和超时收尾会清理本地工作区状态。
+- **CSRF 请求头**：`frontend/lib/api.ts` 会从 `qianzhi_csrf_token` Cookie 读取 token，并在非 GET 请求中自动带上 `X-CSRF-Token`。
 - **文件写请求保护**：文件库、对话附件、资源面板和节点文件上传使用统一 CSRF 请求头，配合后端 editor 权限校验。
-- **工作区与成员管理**：`apps/web/app/settings/workspace/page.tsx` 已提供工作区切换、创建、成员列表、角色变更、移除、Owner 转移、邀请创建/撤销等主链路；`apps/web/app/invitations/accept/page.tsx` 已接入邀请接受页。
+- **工作区与成员管理**：`frontend/app/settings/workspace/page.tsx` 已提供工作区切换、创建、成员列表、角色变更、移除、Owner 转移、邀请创建/撤销等主链路；`frontend/app/invitations/accept/page.tsx` 已接入邀请接受页。
 - **能力与审计展示**：工作区设置页已消费 capability API，按后端能力展示成员管理、Owner 转移和安全审计；账号安全页已提供设备会话列表和撤销入口。
-- **品牌资源**：登录页和工作台侧边栏已改用 `apps/web/public/brand/qianzhi-qiyuan-mark.png`，公司名统一为“千智启源 / Qianzhi Qiyuan”。
+- **品牌资源**：登录页和工作台侧边栏已改用 `frontend/public/brand/qianzhi-qiyuan-mark.png`，公司名统一为“千智启源 / Qianzhi Qiyuan”。
 - **流式请求基线**：主页面 Agent、工作流 Copilot 和工作流运行仍坚持浏览器直连 FastAPI，避免 Next.js Route Handler / rewrite 造成 SSE 缓冲。
 
 ### 当前不足
@@ -333,7 +333,7 @@
 
 #### 文件系统页面
 
-- **文件库页面**：`apps/web/app/files/page.tsx` + `page.css`，表格展示文件列表（名称/大小/类型/创建时间/删除）
+- **文件库页面**：`frontend/app/files/page.tsx` + `page.css`，表格展示文件列表（名称/大小/类型/创建时间/删除）
 - **上传功能**：通过隐藏 `<input type="file">` 触发，POST 到 `/api/v1/files/workspace/upload`，上传后刷新列表
 - **新建文件/文件夹**：prompt 输入名称后创建
 - **搜索过滤**：带 300ms 防抖的文件名搜索
@@ -386,14 +386,14 @@
 
 - 新对话页已接入通用 Agent Chat，并通过 `use-agent-chat-stream.ts` 调用 `/api/v1/agents/chat/stream`
 - 已新增资源/附件基础能力：
-  - `apps/web/hooks/use-agent-chat.ts`
-  - `apps/web/hooks/use-agent-chat-stream.ts`
-  - `apps/web/hooks/use-file-upload.ts`
-  - `apps/web/components/workspace/resource-palette.tsx`
+  - `frontend/hooks/use-agent-chat.ts`
+  - `frontend/hooks/use-agent-chat-stream.ts`
+  - `frontend/hooks/use-file-upload.ts`
+  - `frontend/components/workspace/resource-palette.tsx`
 - 已新增并接入 workspace 历史会话组件：`conversation-history.tsx`
 - 新对话页采用懒创建：首条用户消息发送时解析或创建 `workspace_agent` conversation；空白新对话不落库，消息落库后可在历史会话中回放
 - 用户消息先入队、助手消息流式更新，前端展示顺序已按消息序列修正
-- 前端日期展示统一通过 `apps/web/lib/datetime.ts` 使用 `Asia/Shanghai`
+- 前端日期展示统一通过 `frontend/lib/datetime.ts` 使用 `Asia/Shanghai`
 - 日志页已拆分为 run list / overview / trace 等子模块
 - 工作流运行 trace 已可在前端日志面板查看
 
@@ -817,7 +817,7 @@
 
 - **开始节点 Value 优先级修复**：运行工作流和调试节点时，前端序列化输入改为优先读取开始节点当前 `defaultValue`，避免页面状态中残留的上一轮 `workflowInput` 覆盖用户刚在右侧配置面板填写的新值。
 - **输入状态同步修复**：`syncWorkflowInputs()` 改为以开始节点配置值为准，只有配置值为空时才回退旧运行输入，解决“输入天气但后端仍收到你是谁”的问题。
-- **验证记录**：`pnpm --filter @qianzhi/web type-check` 通过，`git diff --check` 通过。
+- **验证记录**：`pnpm --filter @qianzhi/frontend type-check` 通过，`git diff --check` 通过。
 # 2026-07-24 数据表前端首版
 
 - `/tables` 已新增类 spreadsheet 管理页面，包含表列表、统计、创建/重命名/删除、CSV 导入导出、列新增/重命名/删除、行新增/删除和单元格编辑。
@@ -827,20 +827,20 @@
 ### 2026-07-24 数据表 Sim 对齐版
 - `/tables` 重构为 Sim 风格资源列表页：资源标题、Import CSV/New table 操作、搜索、行数过滤、排序方向、资源表格列和行级菜单均已对齐。
 - 新增 `/tables/[tableId]` 详情页：支持单元格内联编辑、筛选、排序、查找、列新增/重命名/类型修改/删除、列宽拖拽、列顺序调整、固定列、行新增/复制/删除、批量选择操作条和右侧行详情抽屉。
-- `apps/web/lib/tables.ts` 清理乱码并补齐前端数据表 API：当前表 CSV 追加导入、带鉴权 CSV 下载、批量插入/更新/删除等能力已暴露给页面复用。
-- 验证：`pnpm --filter @qianzhi/web type-check` 通过，`git diff --check` 通过。
+- `frontend/lib/tables.ts` 清理乱码并补齐前端数据表 API：当前表 CSV 追加导入、带鉴权 CSV 下载、批量插入/更新/删除等能力已暴露给页面复用。
+- 验证：`pnpm --filter @qianzhi/frontend type-check` 通过，`git diff --check` 通过。
 ### 2026-07-24 数据表页面中文化与千智风格回归
 - 数据表功能继续借鉴 `reference-projects/sim`，但页面视觉已从偏 Sim 的资源页风格调整回千智现有 `/knowledge`、`/files` 风格：浅灰背景、居中内容壳、紫色主按钮、12px 卡片圆角、统一输入框焦点态。
 - `/tables` 和 `/tables/[tableId]` 的可见页面文案、按钮、菜单、筛选排序、空状态、tooltip 已统一为中文。
 - 详情表格保留工作台需要的宽屏布局，同时主色、边框、按钮和抽屉样式已与项目现有资源页面保持一致。
-- 验证：`pnpm --filter @qianzhi/web type-check` 通过，`git diff --check` 通过。
+- 验证：`pnpm --filter @qianzhi/frontend type-check` 通过，`git diff --check` 通过。
 
 ### 2026-07-24 数据表 Sim 细节补齐
 - `/tables` 列表页新增“工作区 / 数据表”面包屑，创建者列改为 Sim 式头像 + 用户名展示；当前用户创建的数据表优先显示登录用户头像与名称。
 - `/tables/[tableId]` 详情页顶部“新建列”改为右上角弹出表单，不再因列名为空导致按钮不可点击；弹窗内可设置列名、类型、必填和唯一。
 - 列头菜单的“必填 / 唯一”复选框已改为可直接切换并调用列更新接口，菜单点击不会被外层关闭事件吞掉。
 - 详情表格左侧选择列与序号列继续按 Sim 表格交互收敛，列类型标签改为中文展示，整体仍保留千智项目的紫色主按钮、浅灰页面背景和中文文案。
-- 验证：`pnpm --filter @qianzhi/web type-check` 通过，`git diff --check` 通过。
+- 验证：`pnpm --filter @qianzhi/frontend type-check` 通过，`git diff --check` 通过。
 ### 2026-07-24 数据表草稿、资源归属与运行日志统一
 
 - 数据表新增行支持草稿状态：必填列在用户逐格填写期间不再中断，补齐后自动转为正式记录。

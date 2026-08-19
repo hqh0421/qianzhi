@@ -38,7 +38,7 @@ ORM：SQLAlchemy 2.0
 
 ```text
 Browser
-  -> Next.js Web (apps/web, port 3000)
+  -> Next.js Web (frontend, port 3000)
   -> fetch('/api/v1/*')
   -> Next.js rewrites
   -> FastAPI API (backend/app, port 8000)
@@ -63,7 +63,7 @@ worker  -> Redis broker + PostgreSQL
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `apps/web/` | Next.js 前端，包含工作台、模型配置页、旧备份 API |
+| `frontend/` | Next.js 前端，包含工作台、模型配置页、旧备份 API |
 | `backend/app/main.py` | FastAPI 应用入口，lifespan 中初始化 Session Factory |
 | `backend/app/db/` | **Session Factory 单例**（对标 Dify `core/db/session_factory.py`），启动时 configure 一次 |
 | `backend/app/api/v1/` | API 控制层（Controller），薄路由 + 统一 session 生命周期管理 |

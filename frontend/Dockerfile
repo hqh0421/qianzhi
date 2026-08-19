@@ -10,7 +10,7 @@ RUN corepack enable && pnpm install --frozen-lockfile
 COPY frontend frontend
 
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN pnpm --filter @qianzhi/web build
+RUN pnpm --filter @qianzhi/frontend build
 
 FROM node:22-alpine AS runner
 

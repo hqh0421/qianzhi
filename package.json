@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "packageManager": "pnpm@10.12.1",
   "scripts": {
-    "dev": "pnpm --filter @qianzhi/web dev",
-    "build": "pnpm --filter @qianzhi/web build",
-    "lint": "pnpm --filter @qianzhi/web lint",
-    "type-check": "pnpm --filter @qianzhi/web type-check"
+    "dev": "pnpm --filter @qianzhi/frontend dev",
+    "build": "pnpm --filter @qianzhi/frontend build",
+    "lint": "pnpm --filter @qianzhi/frontend lint",
+    "type-check": "pnpm --filter @qianzhi/frontend type-check"
   }
 }

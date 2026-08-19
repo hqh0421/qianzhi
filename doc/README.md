@@ -139,7 +139,7 @@ V2 生产化专项：
 ## 当前架构
 
 ```text
-Next.js 前端 apps/web (port 3000)
+Next.js 前端 frontend (port 3000)
   → 普通 API：fetch('/api/v1/*') → Next.js rewrites → FastAPI
   → SSE API：浏览器直连 FastAPI（开发环境 port 18080）
 FastAPI 后端 backend/app
