@@ -1,77 +1,7 @@
 import { ApiError, apiDelete, apiGet, apiPost, csrfHeaders } from '@/lib/api'
 import { publicApiUrl } from '@/lib/api-config'
-
-export interface BuiltinSubAgent {
-  id: string
-  displayName: string
-  description: string
-  category: string
-  iconKey: string
-  sourceType: 'system'
-  kind: 'subagent'
-  status: 'published'
-  runtimeMode: 'react'
-  invocationModes: ['super_agent']
-  toolNames: string[]
-  maxSteps: number
-  maxParallelTools: number
-  canRunStandalone: false
-  canDelegate: true
-}
-
-export interface WorkspaceAgent {
-  id: string
-  workspaceId: string
-  name: string
-  description: string
-  category: string
-  status: 'draft' | 'published' | 'disabled'
-  schemaVersion: string
-  revision: number
-  draftSpec: {
-    instructions?: string
-    toolNames?: string[]
-    workflowRefs?: string[]
-    maxSteps?: number
-  }
-  publishedSnapshot: Record<string, unknown>
-  disabledReason: string
-  createdAt: string
-  updatedAt: string
-}
-
-export interface WorkspaceAgentDraftInput {
-  id?: string
-  name: string
-  description: string
-  category?: string
-  instructions: string
-  toolNames?: string[]
-  workflowRefs?: string[]
-  maxSteps?: number
-}
-
-export interface WorkspaceAgentBinding {
-  id: string
-  workspaceId: string
-  agentId: string
-  revision: number
-  enabled: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-export interface WorkspaceAgentRunResult {
-  agentId: string
-  revision: number
-  conversationId: string
-  content: string
-  status: 'succeeded' | 'failed' | 'approval_required'
-  toolCalls: Record<string, unknown>[]
-  errors: string[]
-  approvalRequests: Array<{ toolCallKey?: string; [key: string]: unknown }>
-  resumeSnapshot?: Record<string, unknown> | null
-}
+import type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentDraftInput, WorkspaceAgentRunResult } from '@/features/agents/model/agents'
+export type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentDraftInput, WorkspaceAgentRunResult } from '@/features/agents/model/agents'
 
 export interface WorkspaceSkill {
   id: string

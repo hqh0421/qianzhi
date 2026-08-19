@@ -99,3 +99,4 @@ lib/agent-registry.ts
 ## 7. 迁移记录
 
 - FR-070-03-02：已新增稳定 auth/agent registry mock、1440×900 `agents-page` 截图及 5 项 characterization tests。覆盖 builtin/scenario 搜索、generate/save payload、publish/disable/restore/binding，以及 draft trial、approval resume 和 published run；智能体专项 `5 passed`、联合完整视觉/交互 `22 passed`，生产 TS/TSX、CSS/public 零改动。
+- FR-070-03-03：5 类 DTO、空/编辑/生成草稿映射、comma 序列化、生成差异/history、搜索/scenario 与 run/resume payload 已迁入 207 行纯 model；综合 lib 保留 type re-export，页面降至 407 行且 state/effect/API/JSX 不变。model `6 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
