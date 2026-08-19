@@ -123,12 +123,13 @@
 | FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-070-02-08-01 | 已完成 | `d7099de` | 本记录所在提交 | Codex | useFilesController、97 行页面组合、folder/ref 闭包门禁 | TypeScript；model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 收口 |
 | FR-070-02-09 | 已完成 | `805a2df` | 本记录所在提交 | Codex | 文件页职责、所有权、依赖、API、行数、CSS/public 与门禁复扫 | 文档审计；复用当前 TypeScript、定向 `9 passed`、完整 `17 passed` 证据 | 执行 FR-070-03 智能体页审计 |
-| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 5/12，生产样式冻结 | 执行 FR-070-03-06 Draft form |
+| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 6/12，生产样式冻结 | 执行 FR-070-03-07 Workspace agent grid |
 | FR-070-03-01 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 477 行页面、19 state、11 API、DOM/CSS/副作用与十二步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-03-02 冻结基线 |
 | FR-070-03-02 | 已完成 | `6b138e6` | 本记录所在提交 | Codex | 智能体 mock、桌面截图、搜索/draft/status/binding/run/approval 门禁 | TypeScript；智能体 `5 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-03 纯 model/types |
 | FR-070-03-03 | 已完成 | `c9cb078` | 本记录所在提交 | Codex | agents DTO、draft/generation/search/scenario/run 纯 model 与兼容 type re-export | TypeScript；model `6 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-04 agents API 门面 |
 | FR-070-03-04 | 已完成 | `51d6c96` | 本记录所在提交 | Codex | 11 个 agents 请求/path/payload 门面与综合 lib 兼容 re-export | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-05 Header/Search/Builtin section |
 | FR-070-03-05 | 已完成 | `8655865` | 本记录所在提交 | Codex | AgentsHeaderBuiltinSection 无 wrapper 展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-06 Draft form |
+| FR-070-03-06 | 已完成 | `2318810` | 本记录所在提交 | Codex | AgentDraftForm 无状态受控展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-07 Workspace agent grid |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -152,8 +153,8 @@
 ## 当前执行点（2026-08-19）
 
 - 当前远端基线：`805a2df`（当前设计视觉基线已刷新并通过完整 `17 passed`）。
-- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 5/12，model/API 与首个展示边界已落位。
-- 下一步唯一入口：FR-070-03-06 只抽 Draft form；所有 draft/generation state 与 create/generate actions 继续由页面 props/callback 注入。
+- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 6/12，Draft form 已抽离。
+- 下一步唯一入口：FR-070-03-07 只抽 Workspace agent grid/cards/status/actions；页面继续拥有 agents/bindings 与 edit/transition/toggle/run-open callbacks。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1367,6 +1368,24 @@
 - 样式冻结：相对 `8655865` 未修改 CSS/public、可见 DOM/className/文案/响应式；agents CSS blob 不变。
 - 回滚方式：`git revert <FR-070-03-05 结果提交>`。
 - 下一步唯一入口：FR-070-03-06 只搬运 `agentDraftForm` 原 DOM 为无状态组件；必须保持 grid/.wide、generate/history/actions 顺序、disabled 与 inline reset callbacks，不移动 state/API。
+
+## 2026-08-19 FR-070-03-06 抽离 AgentDraftForm
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`2318810`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `features/agents/components/agent-draft-form.tsx`，页面改为受控 props/callback 组合，并同步专项清单与本台账。
+- DOM 等价：show=false 返回 null；show=true 直接返回原 `.agentDraftForm`，generate bar、trace、七个字段/label 与 actions 顺序、`.wide` class 和 input 属性不变。
+- 交互等价：placeholder 分支、generate/save 文案、trim-based disabled、maxSteps Number 转换、history reset 与 cancel 时 draft reset 的页面 callback 顺序保持。
+- 状态边界：draft、generationRequirement/history/changes、generating/saving 与 generate/save/cancel actions 仍由页面持有；组件无 state/effect/API。
+- 页面结果：334 行降至 326 行；新增 60 行无状态组件，workspace grid/runner/scenario 与 mount effect/actions 未动。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：agents model/API `10 passed`。
+- E2E/视觉：智能体基线与原完整基线联合 `22 passed`，generate/save payload 与截图一致。
+- 样式冻结：相对 `2318810` 未修改 CSS/public、可见 DOM/className/文案/响应式；agents CSS blob 不变。
+- 回滚方式：`git revert <FR-070-03-06 结果提交>`。
+- 下一步唯一入口：FR-070-03-07 只搬运 workspace agent grid/card/status/actions 展示；必须保持状态条件、fragment 按钮顺序与 callbacks，不移动 agents/bindings state 或 API。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
