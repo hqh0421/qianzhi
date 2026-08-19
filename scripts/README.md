@@ -276,7 +276,7 @@ docker login --username=hqhsec crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.ali
 ### 依赖安装问题
 
 - 后端依赖：在 `backend/` 目录运行 `uv sync`
-- 前端依赖：在 `apps/web/` 目录运行 `pnpm install`
+- 前端依赖：在 `frontend/` 目录运行 `pnpm install`
 
 ### 推送镜像失败
 

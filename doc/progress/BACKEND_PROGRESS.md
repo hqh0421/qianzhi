@@ -560,7 +560,7 @@
 - **API 端点**：`api/v1/file.py` 新增工作区文件库 CRUD（upload/list/create/folder/delete/rename/move/download），已补 `session.commit()` 修复数据未持久化问题
 - **8 个 Agent 文件工具**：`tools/file/` 目录下 file_read/write/fetch/get_content/append/compress/decompress/manage_sharing
 - **文件解析引擎**：`tools/file/parser.py`，复用 RAG extractor
-- **前端页面**：`apps/web/app/files/page.tsx` + `page.css`，表格展示、上传、新建文件/文件夹、删除、搜索，样式已对齐知识库页面
+- **前端页面**：`frontend/app/files/page.tsx` + `page.css`，表格展示、上传、新建文件/文件夹、删除、搜索，样式已对齐知识库页面
 - **前端上传刷新修复**：上传后检查 `res.ok` 并调用 `loadFiles()` 刷新列表；`handleNewFile` 补上缺失的 `content` 字段
 
 #### 动态工具体系
@@ -673,7 +673,7 @@
 
 ### 后续 P0
 
-- 继续压缩前后端重复定义，减少 `apps/web/blocks/registry.ts` 和 `backend/app/core/nodes/catalog.py` 的人工双维护漂移。
+- 继续压缩前后端重复定义，减少 `frontend/blocks/registry.ts` 和 `backend/app/core/nodes/catalog.py` 的人工双维护漂移。
 - 将 Copilot 快照、查询工具、lint/validate 统一迁移到新的节点字段语义，尤其是 Agent/Condition/Tool 相关节点。
 - 在动态工具接入前，先把核心节点的 source handle、config schema、引用规则稳定下来。
 
@@ -1356,7 +1356,7 @@
 
 ### 已验证
 
-- `pnpm --filter @qianzhi/web type-check` 通过。
+- `pnpm --filter @qianzhi/frontend type-check` 通过。
 - FastAPI 相关导入检查通过。
 - 后端 `run_workflow()` 的结构化返回字段检查通过。
 - 2026-07-24 二次运行输入问题已定位为前端旧 `workflowInput` 序列化优先级导致；后端开始节点仅在运行入参为空时回退节点默认值，当前执行口径保持不变。

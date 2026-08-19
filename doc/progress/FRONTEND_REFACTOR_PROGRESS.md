@@ -8,15 +8,15 @@
 
 视觉基线：`b6b1b05`（复刻工作区设置页面）
 
-责任范围：`apps/web` 的代码结构、模块边界、状态职责、数据访问和测试保护。默认不包含任何 UI、样式、文案或资源调整。
+责任范围：`frontend` 的代码结构、模块边界、状态职责、数据访问和测试保护。默认不包含任何 UI、样式、文案或资源调整。
 
 ## 当前基线
 
 | 能力 | 状态 | 代码证据 | 已验证 | 风险或下一步 |
 | :--- | :--- | :--- | :--- | :--- |
-| 工作区设置视觉基线 | 已完成 | `apps/web/app/settings/workspace`、`apps/web/public/workspace-ui`、提交 `b6b1b05` | TypeScript、diff check、页面人工验收 | 后续重构不得改变当前视觉 |
+| 工作区设置视觉基线 | 已完成 | `frontend/app/settings/workspace`、`frontend/public/workspace-ui`、提交 `b6b1b05` | TypeScript、diff check、页面人工验收 | 后续重构不得改变当前视觉 |
 | 重构技术方案 | 已完成 | `doc/tech/FRONTEND_REFACTOR_ARCHITECTURE.md`、提交 `6a218a4` | 文档结构和实施顺序已审查 | 按步骤执行 |
-| FR-000 冻结基线 | 已完成 | `apps/web/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
+| FR-000 冻结基线 | 已完成 | `frontend/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
 | FR-001 模块依赖清单 | 已完成 | `doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` | 代码静态清单与边界分级 | 执行 FR-010-01 |
 | FR-010 纯代码抽离 | 已完成 | FR-010-01 至 FR-010-06 已完成 | TypeScript；纯模型 `17 passed`；视觉 `3 passed` | 执行 FR-020-01 |
 | FR-020 Feature API 门面 | 已完成 | conversations、workflows、workspaces 三个门面 | TypeScript；API 契约；视觉基线 | 执行 FR-030-01 |
@@ -197,7 +197,7 @@
 - 基线提交：`6a218a4`
 - 结果提交：本记录所在提交
 - 目标：在不修改生产页面和样式的前提下，为首批重构入口建立可重复视觉保护。
-- 允许修改的文件：`apps/web/e2e/`、`apps/web/playwright.config.ts`、本台账。
+- 允许修改的文件：`frontend/e2e/`、`frontend/playwright.config.ts`、本台账。
 - 实际修改的文件：新增 `refactor-visual-baseline.spec.ts`、3 张 Windows Chromium 基线截图；Playwright 配置增加可选 `E2E_BROWSER_PATH`；更新本台账。
 - 明确未修改：生产 TS/TSX、样式、视觉资源、DOM、文案和 API 契约。
 - 行为基线或新增测试：固定用户、工作区、成员、权限和空列表响应；覆盖工作台首页、工作区设置及工作区切换浮层。
@@ -205,7 +205,7 @@
 - 定向测试：mock API 路径和页面关键元素断言通过。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：3 张基线首次生成后立即无更新参数回放，`3 passed`；截图已人工检查。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：测试使用确定性 mock API；关键页面成功完成加载和截图，无测试报告错误。
 - 已知风险：截图名称包含 `win32`，其他操作系统需要在统一 CI 环境生成对应平台基线；现有完整工作区成员 E2E 仍依赖本地后端数据库。
 - 回滚方式：回滚本记录所在提交即可删除新增测试、截图和可选测试浏览器路径。
@@ -228,7 +228,7 @@
 - 定向测试：不适用，纯文档步骤。
 - E2E：不适用，纯文档步骤；未改变 FR-000 基线。
 - 视觉对比：不适用，未修改前端运行时代码、样式或资源。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：不适用，未修改运行时。
 - 已知风险：部分领域仍直接 `fetch`；工作台样式大量依赖直接子级、邻接关系、`:has()` 和 `:nth-child()`；迁移必须逐单元验证。
 - 回滚方式：`git revert <FR-001 结果提交>`。
@@ -242,7 +242,7 @@
 - 基线提交：`2d3954f`
 - 结果提交：本记录所在提交
 - 目标：在不改变页面行为的前提下，将会话标题清洗、置顶排序和工作流保存 payload 从首页抽到 workspace 纯模型。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 实际修改的文件：与允许范围一致。
 - 明确未修改：JSX、样式、视觉资源、DOM、可见文案、Store、API、hooks、路由和依赖。
 - 行为基线或新增测试：覆盖标题 markdown/列表前缀清理与空标题回退；覆盖置顶优先、组内时间倒序和输入数组不变；覆盖保存 payload 排除 `pinned/pinnedAt` 且不修改源对象。
@@ -250,7 +250,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`3 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功，无新增测试错误；本步骤不触及请求实现。
 - 已知风险：其余首页纯函数仍留在 `app/page.tsx`；不能在下一步顺带抽离 starter variables。
 - 回滚方式：`git revert <FR-010-01 结果提交>`。
@@ -264,7 +264,7 @@
 - 基线提交：`649ceab`
 - 结果提交：本记录所在提交
 - 目标：原样迁移错误消息提取、服务端会话消息到 Store 消息的映射，以及会话 LocalStorage key 生成。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 明确禁止：`runOptionalPreGenerationSave`、block type、canvas snapshot、JSX、样式、视觉资源、DOM、Store、API、hooks、路由和依赖。
 - 拆分理由：canvas snapshot 依赖 block registry 与 React Flow 映射，单独作为 FR-010-04-02 验证和回滚。
 - 实际修改的文件：与允许范围一致。
@@ -273,7 +273,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`12 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
 - 已知风险：消息映射继续接受后端结构并保留运行时角色过滤；不在本步骤收紧 API DTO。
 - 回滚方式：`git revert <FR-010-04-01 结果提交>`。
@@ -287,7 +287,7 @@
 - 基线提交：`f44d0da`
 - 结果提交：本记录所在提交
 - 目标：迁移 WorkspaceModule、SidebarConversation、SidebarDeleteTarget 和初始工作流 prompt。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 明确禁止：PendingWorkflowPreview、PendingWorkflowPublication、JSX、样式、视觉资源、DOM、Store、API、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致。
 - 行为基线或新增测试：TypeScript 保护三个导出类型；运行时测试保护空初始工作流 prompt。
@@ -295,7 +295,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`17 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
 - 已知风险：Pending Workflow 类型继续靠近其 UI 编排；带副作用保存函数和 RunProgressBar 不属于纯代码迁移范围。
 - 回滚方式：`git revert <FR-010-06 结果提交>`。
@@ -309,7 +309,7 @@
 - 基线提交：`215b43b`
 - 结果提交：本记录所在提交
 - 目标：迁移 node schemas、列表、详情、state 保存、PATCH 更新和 DELETE 请求到命名门面。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/api/workflows.ts`、对应契约测试、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/api/workflows.ts`、对应契约测试、本台账。
 - 明确禁止：发布、preview、SSE、`lib/api.ts`、后端、请求契约、JSX、样式、DOM、Store、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致；新增 workflows CRUD 门面和路径契约测试。
 - 请求契约：保留 restore detail 的 `encodeURIComponent`，普通 CRUD 保持原始 ID；schema、列表、state、PATCH 和 DELETE 路径及 body 不变。
@@ -317,7 +317,7 @@
 - 定向测试：workflows、conversations API 与 workspace model，`21 passed`。
 - E2E：视觉基线 `3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：页面 mock 成功命中原 schema/list/detail 请求；请求次数保持一对一。
 - 已知风险：发布、preview、SSE 仍使用旧入口，按独立步骤处理；不删除 `lib/workflows` 兼容出口。
 - 回滚方式：`git revert <FR-020-02-01 结果提交>`。
@@ -331,7 +331,7 @@
 - 基线提交：`2f0ded3`
 - 结果提交：本记录所在提交
 - 目标：将首页 `/auth/workspaces` 请求迁入 workspaces feature API。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspaces/api/workspaces.ts`、对应契约测试、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspaces/api/workspaces.ts`、对应契约测试、本台账。
 - 明确禁止：设置页成员/邀请/角色请求、底层 API、后端、JSX、样式、DOM、Store、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致；新增 workspaces API 门面和契约测试。
 - 请求契约：`GET /auth/workspaces` 路径、认证注入、错误传播和调用次数不变。
@@ -339,7 +339,7 @@
 - 定向测试：三个 feature API 契约文件，`6 passed`。
 - E2E：视觉基线 `3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何样式或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：首页 mock 成功命中 `/auth/workspaces`，请求次数仍为一次。
 - 已知风险：工作区设置页仍包含权限敏感请求，下一步单独迁移并复用现有页面 E2E。
 - 回滚方式：`git revert <FR-020-03-01 结果提交>`。
@@ -353,7 +353,7 @@
 - 基线提交：`b55a06c`
 - 结果提交：本记录所在提交
 - 目标：迁移工作区设置页的成员、能力、邀请、所有权、角色、退出和审计请求。
-- 允许修改的文件：`apps/web/app/settings/workspace/page.tsx`、`apps/web/features/workspaces/api/workspaces.ts`、workspaces API 契约测试、本台账。
+- 允许修改的文件：`frontend/app/settings/workspace/page.tsx`、`frontend/features/workspaces/api/workspaces.ts`、workspaces API 契约测试、本台账。
 - 明确禁止：权限判断、请求 URL/body/header/credentials、下载命名、JSX、样式、视觉资源、DOM、Store、路由和依赖。
 - 实际修改的文件：与允许范围一致；workspaces 门面新增设置、权限和审计请求及类型。
 - 请求契约：所有 URL、query encode、body、HTTP method 不变；审计导出继续使用 CSRF、`X-Workspace-ID`、`credentials: include`。
@@ -361,7 +361,7 @@
 - 定向测试：workspaces 路径契约 `3 passed`。
 - E2E：视觉 `3 passed`；成员生命周期 `2 passed`，邀请重发用例 1 条既有等待不稳定失败。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何样式或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：设置页 mock 加载成功；成员/能力/当前用户/邀请/审计路径保持原值。
 - 已知失败：`workspace-members.spec.ts` 重发用例在按钮点击后仅等待已经可见的旧 `invitation-url`，未等待 URL 文本变化即读取，因此连续两次得到旧 token；重构前后异步顺序一致，本步骤不混入测试等待修复。
 - 回滚方式：`git revert <FR-020-03-02 结果提交>`。
@@ -389,13 +389,13 @@
 - 基线提交：`f2f5494`
 - 结果提交：本记录所在提交
 - 目标：把首页无状态运行进度条迁入 workflows feature component。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/components/run-progress-bar.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/components/run-progress-bar.tsx`、本台账。
 - 明确禁止：新增 wrapper、修改 JSX/className/顺序/文案/内联 style、CSS、资源、Store、API、hooks、路由和依赖。
 - 实际修改：原样移动组件函数，首页改为 import；渲染树未增加任何元素。
 - TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：根 `div`、track/fill、文本与百分比 span 顺序、className 和 width style 逐字保留。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-01 结果提交>`。
 - 下一步唯一入口：FR-030-02，审计首页渲染区并抽离下一个只接收 props 的展示叶子组件。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -407,7 +407,7 @@
 - 基线提交：`fb9e60b`
 - 结果提交：本记录所在提交
 - 目标：原样搬运单条会话的选择、重命名表单、更多按钮和操作菜单。
-- 实际修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/sidebar-conversation-row.tsx`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 实际修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/components/sidebar-conversation-row.tsx`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：迁移状态/API、改变 DOM/className/条件/事件顺序/文案、CSS、资源、路由和依赖。
 - 完成结果：所有状态和副作用均通过 props/callback 留在首页；行根节点、重命名表单、选择按钮、更多按钮与菜单的 DOM、className、条件和事件语义保持等价。
 - 门禁结果：TypeScript 通过；3 张既有视觉基线与新增的菜单/重命名取消交互门禁均通过，共 `4 passed`；CSS 与 `public` 资源零改动。
@@ -421,7 +421,7 @@
 - 基线提交：`0ae01b8`
 - 结果提交：本记录所在提交
 - 目标：原样搬运单条工作流的选择、重命名表单、更多按钮和操作菜单。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/components/sidebar-workflow-row.tsx`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/components/sidebar-workflow-row.tsx`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：迁移状态/API、改变 DOM/className/条件/事件顺序/文案、CSS、资源、路由和依赖。
 - 完成结果：状态与副作用均通过 props/callback 留在首页；行根节点、重命名表单、选择按钮、更多按钮与菜单的 DOM、className、条件和事件语义保持等价。
 - 门禁结果：TypeScript 通过；3 张既有视觉基线、会话行交互和新增工作流行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
@@ -435,7 +435,7 @@
 - 基线提交：`969a54f`
 - 结果提交：本记录所在提交
 - 目标：原样搬运对话分组标题、折叠内容、状态区和会话行列表，形成纯 props 展示边界。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/sidebar-conversation-group.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/components/sidebar-conversation-group.tsx`、本台账。
 - 明确禁止：迁移状态/API/localStorage、副作用或 ref、改变 DOM/className/条件/顺序/文案、CSS、资源、路由和依赖。
 - 完成结果：分组根节点、标题按钮、状态区和会话行列表原样迁移；折叠持久化、状态、API、ref 与副作用继续由首页回调持有。
 - 门禁结果：TypeScript 通过；3 张视觉基线和 2 项行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
@@ -449,7 +449,7 @@
 - 基线提交：`2f6e3ed`
 - 结果提交：本记录所在提交
 - 目标：原样搬运工作流分组标题、折叠内容、工作流行列表与空态入口，形成纯 props 展示边界。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/components/sidebar-workflow-group.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/components/sidebar-workflow-group.tsx`、本台账。
 - 明确禁止：迁移状态/API/localStorage、副作用或 ref、改变 DOM/className/条件/顺序/文案、CSS、资源、路由和依赖。
 - 完成结果：分组根节点、标题按钮、工作流行列表和空态入口原样迁移；折叠持久化、状态、API、ref 与副作用继续由首页回调持有。
 - 门禁结果：TypeScript 通过；3 张视觉基线和 2 项行交互均通过，共 `5 passed`；CSS 与 `public` 资源零改动。
@@ -463,7 +463,7 @@
 - 基线提交：`f2f5494`
 - 结果提交：本记录所在提交
 - 审计结论：首页侧栏的资源入口、账户区、主导航、Flow Apps、状态/删除弹窗、会话行与分组、工作流行与分组均已形成无状态组件边界；剩余首页 JSX 主要是工作流画布、右面板、运行/发布弹窗和聊天模块编排，不再属于低风险叶子搬运。
-- 规模证据：`apps/web/app/page.tsx` 当前为 1928 行，相比 FR-001 清单记录的 2382 行减少 454 行；CSS 和 `public` 资源全阶段零改动。
+- 规模证据：`frontend/app/page.tsx` 当前为 1928 行，相比 FR-001 清单记录的 2382 行减少 454 行；CSS 和 `public` 资源全阶段零改动。
 - 稳定性证据：FR-030 最终门禁为 TypeScript 通过、3 张视觉基线与 2 项侧栏行交互共 `5 passed`；每个子步骤均有独立提交和回滚点。
 - 结构约束：所有请求、Store、localStorage、ref、流式状态与副作用仍在原所有者，FR-030 未改变状态模型和事件结果。
 - 下一步唯一入口：FR-040-01 先抽离 `useWorkspaceLayoutState`；只搬运侧栏折叠、右栏宽度、终端高度与对应监听/持久化，不触碰会话、工作流或流式链路。
@@ -475,7 +475,7 @@
 - 基线提交：`0c57f1b`
 - 结果提交：本记录所在提交
 - 目标：搬运侧栏开关、右侧面板宽度、终端高度及两个指针拖拽 controller，保持尺寸上下限和监听清理完全一致。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-workspace-layout-state.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/hooks/use-workspace-layout-state.ts`、本台账。
 - 明确禁止：迁移模块 hydration、分组 localStorage、会话/工作流状态、改变 CSS/DOM/事件绑定/尺寸常量、资源、路由和依赖。
 - 完成结果：三组布局 state 与两个指针拖拽 callback 已整体迁入 hook；首页只消费尺寸、折叠状态、setter 和事件处理器。
 - 等价证据：初始值 `420/258/false`、宽高上下限、直接 CSS 变量更新、body cursor/userSelect、window pointermove/pointerup 的注册和清理顺序完全保留。
@@ -490,7 +490,7 @@
 - 基线提交：`d47b4e0`
 - 结果提交：本记录所在提交
 - 目标：搬运会话/工作流分组折叠状态、hydration 恢复函数和两组持久化 toggle。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-sidebar-collapse-state.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/hooks/use-sidebar-collapse-state.ts`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：改变 hydration 完成时机、localStorage key/布尔字符串、DOM/样式/文案、会话和工作流 controller。
 - 完成结果：两组折叠 state、hydration 恢复函数和持久化 toggle 已整体迁入 hook；首页 hydration effect 的最终 `setHydrated(true)` 时机保持不变。
 - 契约证据：localStorage key、`=== 'true'` 恢复规则与 `String(next)` 写入规则保持一致；新增交互覆盖初始恢复和两组点击持久化。
@@ -505,7 +505,7 @@
 - 基线提交：`93d06fd`
 - 结果提交：本记录所在提交
 - 目标：整体搬运 activeModule、hydrated、首次恢复和后续持久化 effect。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-workspace-module-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/hooks/use-workspace-module-controller.ts`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：改变 URL `module=workflow` 优先级、合法模块集合、旧 agents/integrations 回退写入、折叠恢复调用顺序、DOM/样式/路由。
 - 完成结果：activeModule、hydrated、首次恢复 effect 和后续持久化 effect 已整体迁入 hook；折叠恢复作为稳定 callback 在原顺序执行。
 - 契约证据：新增交互分别证明 `?module=workflow` 覆盖已保存 logs，以及旧 agents 值回退并写回 chat；合法模块集合与 hydration 后持久化时序不变。
@@ -520,7 +520,7 @@
 - 基线提交：`d88d27c`
 - 结果提交：本记录所在提交
 - 目标：整体搬运侧栏会话列表加载、菜单监听、选择、重命名、置顶和删除 controller，保留聊天 Store 的上下文隔离语义。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/hooks/use-conversation-list-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/hooks/use-conversation-list-controller.ts`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：迁移聊天流式发送/回退、改变 URL/body/请求次数、生成中会话保护、菜单监听、DOM/样式/文案。
 - 完成结果：列表状态、加载 effect、菜单外部关闭监听、重命名 ref/状态、选择/置顶/删除及新建会话回填均迁入 controller；首页保留聊天流式发送和共享删除弹窗编排。
 - 请求契约：进入 chat 后列表 GET 仍为 1 次；置顶仍向原 detail URL 发送单次 PATCH `{ pinned: true }`；选择会话仍向原 messages URL 请求 1 次。
@@ -537,7 +537,7 @@
 - 基线提交：`1da4473`
 - 结果提交：本记录所在提交
 - 目标：先解除工作流列表 controller 对首页内联空白工作流工厂的反向依赖，为 FR-040-05-02 提供纯模型入口。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 明确禁止：改变 ID/时间生成、默认文案、节点/边配置、调用时机、DOM、CSS、资源、API、Store。
 - 完成结果：空白工作流工厂已迁入 workspace 纯模型；首页所有原调用点改为 import，工厂输出结构与调用时机不变。
 - 契约证据：新增测试覆盖默认/自定义名称、`wf_${Date.now()}` ID 时间窗、同值 createdAt/updatedAt、开始/结束节点完整配置和固定边。
@@ -552,7 +552,7 @@
 - 基线提交：`cbb3bbf`
 - 结果提交：本记录所在提交
 - 目标：整体搬运工作流列表首次加载、菜单监听、新建/选择/复制、重命名、置顶和删除 controller。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/hooks/use-workflow-list-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/hooks/use-workflow-list-controller.ts`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：改变 Store 结构、URL/body/请求次数、URL/localStorage 恢复优先级、乐观更新/回滚、最后一项空白回退、生成/运行/发布/save/replay、DOM/CSS/资源。
 - 完成结果：首次列表加载、URL/localStorage 恢复、菜单外部监听、新建/选择/复制、重命名、置顶和删除已整体迁入 controller；Store 仍由既有 Execution/Workflow Store 持有，首页继续负责生成、运行、发布、保存和 replay。
 - 请求契约：列表 GET 仍为 1 次；Esc 取消重命名为 0 次写请求；提交名称仍单次 PATCH `{ name }`；置顶仍单次 PATCH `{ pinned: true }`；确认删除仍单次 DELETE 原 detail URL。
@@ -569,7 +569,7 @@
 - 基线提交：`3bc94be`
 - 结果提交：本记录所在提交
 - 目标：整体搬运共享侧栏删除目标、删除中锁、Escape 监听和会话/工作流删除分派。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-sidebar-delete-controller.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/hooks/use-sidebar-delete-controller.ts`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：改变实际 delete API/controller、重复提交保护、成功/失败关闭规则、Overlay DOM/CSS/文案、SSE/生成/运行/发布。
 - 完成结果：删除目标、删除中锁、Escape effect、取消/请求/确认及按 kind 分派已整体迁入 controller；会话和工作流的实际删除实现继续由各自列表 controller 持有。
 - 交互契约：弹窗打开且非删除中时才注册 window keydown；Escape 关闭且不发 DELETE；再次打开确认后仅发 1 次 DELETE；删除中仍阻止重复确认和 Escape，只有实际删除返回 true 才清空目标。
@@ -585,7 +585,7 @@
 - 基线提交：`01e1f9b`
 - 结果提交：本记录所在提交
 - 目标：将遗漏的右侧面板 `copilot/config` 局部布局状态归入既有布局 hook。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/hooks/use-workspace-layout-state.ts`、`apps/web/e2e/refactor-visual-baseline.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/hooks/use-workspace-layout-state.ts`、`frontend/e2e/refactor-visual-baseline.spec.ts`、本台账。
 - 明确禁止：改变默认页签、节点选择跳转配置页签、按钮/DOM/CSS/文案、右面板业务内容、API/Store/SSE。
 - 完成结果：右侧面板 `rightTab/setRightTab` 已归入布局 hook；首页、节点选择和运行跳转继续使用同一 setter。
 - 交互契约：默认仍为 copilot/“助手”；配置和助手双向切换保持 active class；节点选择与跳转配置的既有调用点未改变。
@@ -600,7 +600,7 @@
 - 基线提交：`d1b0170`
 - 结果提交：本记录所在提交
 - 完成边界：`useWorkspaceLayoutState`、`useSidebarCollapseState`、`useWorkspaceModuleController`、`useConversationListController`、`useWorkflowListController`、`useSidebarDeleteController` 已建立；空白工作流工厂作为 controller 依赖迁入纯模型。
-- 规模证据：`apps/web/app/page.tsx` 当前 1571 行；相比 FR-030 收口的 1928 行减少 357 行，相比 FR-001 的 2382 行减少 811 行。
+- 规模证据：`frontend/app/page.tsx` 当前 1571 行；相比 FR-030 收口的 1928 行减少 357 行，相比 FR-001 的 2382 行减少 811 行。
 - 行为证据：最终 TypeScript 通过；纯模型定向最高 `18 passed`；视觉/交互门禁扩展到 3 张截图与 7 项关键交互共 `10 passed`；全阶段 CSS 和 `public` 资源零改动。
 - 请求/时序证据：会话与工作流列表请求次数、URL/body、URL/localStorage 优先级、菜单 document 监听、Escape、乐观更新/回滚、删除分派与最后一项回退均有测试或等价搬运记录。
 - 明确保留：首页剩余 effect 直接涉及 workflow conversation context、生成/预览、运行/审批、发布、canvas replay/sync、auto-save、全局快捷键和 SSE；依赖清单将其列为高风险核心，FR-040 不拆散其生命周期，待 FR-050 页面壳稳定后按 FR-060/070 的 adapter 与专项门禁处理。
@@ -614,7 +614,7 @@
 - 基线提交：`a3907b8`
 - 结果提交：本记录所在提交
 - 目标：将已稳定的侧栏组件组合迁入页面壳，首页只组装 props/callbacks。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/workspace-sidebar-shell.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/workspace-sidebar-shell.tsx`、本台账。
 - 明确禁止：新增 wrapper、改变 aside/sidebarBody、直接子级顺序、className、条件、回调、状态/API/Store/localStorage、CSS、资源、文案。
 - 完成结果：`aside.simSidebar`、`div.sidebarBody` 及其已稳定子组件组合迁入页面壳；首页仅构造原 props/callbacks 对象并保留 fullscreen 条件。
 - DOM 契约：没有新增 wrapper；WorkspacePicker、sidebarBody、SidebarAccountFooter 仍是 aside 直接子级；sidebarBody 内主导航、会话组、Flow Apps、资源、工作流组顺序完全不变。
@@ -630,7 +630,7 @@
 - 基线提交：`db7e54b`
 - 结果提交：本记录所在提交
 - 目标：原样搬运 workflowStudio、canvasPane、canvas section、terminal 和 right panel 的页面骨架，内容以现有 React 节点槽位注入。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/components/workflow-studio-shell.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/components/workflow-studio-shell.tsx`、本台账。
 - 明确禁止：改变 dynamic import/加载时序、增加 wrapper、改变 className/直接子级/顺序/条件/style CSS 变量、状态/Store/API/SSE/业务函数、CSS/资源。
 - 完成结果：workflowStudio、canvasPane、workflowMainGrid、canvas section、terminal resize/slot、right resize/slot 骨架迁入 shell；首页继续创建全部 dynamic 内容节点和业务 props。
 - DOM 契约：没有新增 wrapper；直接子级、Fragment、fullscreen 条件、两个 separator、CSS 变量 style 与顺序完全保留。
@@ -646,7 +646,7 @@
 - 基线提交：`de595dc`
 - 结果提交：本记录所在提交
 - 目标：用无 DOM wrapper 的内容壳固定 main 中 workflow、dialogs、chat、logs、delete、toast 的既有条件和 sibling 顺序。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/workspace-content-shell.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/workspace-content-shell.tsx`、本台账。
 - 明确禁止：新增 DOM wrapper、改变 main 直接子级顺序、chatModule wrapper、模块条件、dynamic import、节点创建/业务 props、dialog/toast 状态、CSS/资源。
 - 完成结果：无 DOM wrapper 的内容壳已固定 workflow、run dialog、publish dialog、chatModule、logs、delete dialog、toast 的原 sibling 顺序；首页继续创建所有节点和业务 props。
 - DOM 契约：workflow/chat/logs 条件互斥规则不变；chatModule 是唯一原有 wrapper；dialogs 和 toast 在 main 中的相对顺序不变；Fragment 不产生节点。
@@ -662,7 +662,7 @@
 - 基线提交：`c93e05e`
 - 结果提交：本记录所在提交
 - 目标：按主方案补齐 ChatWorkspace，将 chatModule wrapper 与 ChatView 组合迁入会话 feature。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/chat-workspace.tsx`、`apps/web/features/workspace/components/workspace-content-shell.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/components/chat-workspace.tsx`、`frontend/features/workspace/components/workspace-content-shell.tsx`、本台账。
 - 明确禁止：改变 chatModule DOM/className、ChatView props/callback、模块条件、聊天 Store/API/SSE、dynamic 行为、CSS/资源/文案。
 - 完成结果：新增 `ChatWorkspace`，由会话 feature 原样持有唯一的 `div.chatModule` wrapper 与 `ChatView`；`WorkspaceContentShell` 只保留 chat 模块条件，不再拥有聊天 DOM。
 - DOM/样式契约：`chatModule` className、wrapper 层级、ChatView 在 wrapper 内的位置及 main sibling 顺序均不变；未修改 CSS、公共资源或文案。
@@ -678,7 +678,7 @@
 - 基线提交：`e795a31`
 - 结果提交：本记录所在提交
 - 目标：抽离顶层 `WorkspaceShell`，原样持有 hydration 空壳、`main.simShell` 动态 className、sidebar/content 两个 slots。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/workspace-shell.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/workspace-shell.tsx`、本台账。
 - 明确禁止：新增 DOM wrapper、改变 main/sidebar/content 层级或顺序、fullscreen/collapse/hydration 条件、业务节点创建与 props、状态所有权、CSS/资源/文案。
 - 完成结果：新增 `WorkspaceShell`，原样持有 hydration 空壳、`main.simShell` 的折叠/全屏 className，以及 sidebar/content 两个 slots；首页继续创建全部业务节点与 props。
 - DOM/样式契约：hydration 未完成时仍只渲染空 `main.simShell`；完成后 main、sidebar、content 的节点层级和顺序不变，未新增 wrapper；未修改 CSS、公共资源或文案。
@@ -695,7 +695,7 @@
 - 结果提交：本记录所在提交
 - 阶段范围：依次建立 `WorkspaceSidebarShell`、`WorkflowStudioShell`、`WorkspaceContentShell`、`ChatWorkspace`、`WorkspaceShell` 五个稳定壳层边界；FR-030 已完成的侧栏叶子/分组组件继续复用。
 - 完成定义核对：首页的可见顶层 DOM 与条件已由壳层固定，`app/page.tsx` 负责页面组合、业务节点 props 与尚未迁移的高风险流程；每个壳步骤均独立提交并推送。
-- 规模证据：`apps/web/app/page.tsx` 当前 1493 行；相比 FR-040 收口 1571 行减少 78 行，相比 FR-001 的 2382 行减少 889 行。阶段内 CSS、`apps/web/public/` 与可见文案零改动。
+- 规模证据：`frontend/app/page.tsx` 当前 1493 行；相比 FR-040 收口 1571 行减少 78 行，相比 FR-001 的 2382 行减少 889 行。阶段内 CSS、`frontend/public/` 与可见文案零改动。
 - 门禁证据：五个步骤均通过 TypeScript；每步从干净端口执行 3 张视觉基线与 7 项交互，均为 `10 passed`；最终无 3000/3001 测试 listener 残留。
 - 仍保留的高风险职责：workflow/conversation context、生成与预览、运行与审批、发布、canvas replay/sync、auto-save、全局快捷键、AbortController 和 SSE 生命周期。它们未因壳层拆分而改变所有权或时序。
 - FR-060 安全入口：先审计 `workflow`、`execution`、`conversation`、`canvas`、`undo-redo` 的状态字段和消费者；首个代码步骤只能新增兼容 adapter/selector 并迁移一个低风险调用方，禁止一次性重命名、拆分或互相调用 Store。
@@ -725,12 +725,12 @@
 - 基线提交：`e02aa54`
 - 结果提交：本记录所在提交
 - 目标：新增 workspace feature Store adapter，用命名 selector/hook 隔离首页对 `CanvasStore.isFullscreen` 的直接读取。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/store/use-workspace-shell-store-adapter.ts`、`apps/web/e2e/workspace-shell-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/store/use-workspace-shell-store-adapter.ts`、`frontend/e2e/workspace-shell-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 `stores/canvas.ts`、CanvasToolbar、WorkflowCanvas、fullscreen 默认值/更新动作、DOM、CSS、资源、文案、其他 Store/API/SSE。
 - 完成结果：新增 `selectWorkspaceShellFullscreen` 与 `useWorkspaceShellStoreAdapter`；首页 fullscreen 响应式读取改由 feature adapter 提供，adapter 仍委托原 `useCanvasStore`。
 - 边界核对：首页键盘流程中的 `useCanvasStore.getState()` 未迁移；CanvasToolbar、WorkflowCanvas、`stores/canvas.ts` 与其他 Store 均未修改。
 - 契约门禁：TypeScript 通过；纯 selector 对 false/true 的透传定向测试 `1 passed`；从干净的 3000 端口执行 3 张视觉基线与 7 项交互共 `10 passed`。
-- 样式/资源冻结：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
+- 样式/资源冻结：CSS 与 `frontend/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页直接 fullscreen selector，并移除 adapter 与定向测试。
 - 下一步唯一入口：FR-060-03 适配 `WorkflowCanvas` 的 mode 与 ReactFlow instance 读写；先补 selector/action 委托测试，不迁移 CanvasToolbar 或改变实例生命周期。
 
@@ -741,13 +741,13 @@
 - 基线提交：`16386df`
 - 结果提交：本记录所在提交
 - 目标：新增 workflows feature 画布 adapter，隔离 `WorkflowCanvas` 对 Canvas Store 的 mode、setMode、ReactFlow instance 注册与 drop 时实例读取。
-- 允许修改的文件：`apps/web/components/workflow/workflow-canvas.tsx`、`apps/web/features/workflows/store/use-workflow-canvas-store-adapter.ts`、`apps/web/e2e/workflow-canvas-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/components/workflow/workflow-canvas.tsx`、`frontend/features/workflows/store/use-workflow-canvas-store-adapter.ts`、`frontend/e2e/workflow-canvas-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 `stores/canvas.ts`、CanvasToolbar、Workflow Store、ReactFlow props/DOM/style、键盘事件、drop 坐标换算、CSS/资源/文案。
 - 完成结果：新增 `useWorkflowCanvasStoreAdapter`，WorkflowCanvas 的 mode、setMode、ReactFlow instance 注册与 drop 时最新 instance 读取均改经 workflows feature adapter；adapter 继续委托旧 Canvas Store。
 - 行为契约：H/V 键盘切换、cursor/pan/selection ReactFlow props、onInit 注册、drop 发生时读取最新 instance 及 screenToFlowPosition 时序不变；action 引用未包装。
 - 边界核对：CanvasToolbar、Workflow Store、`stores/canvas.ts`、ReactFlow DOM/props/style 与 CSS 均未修改。
 - 契约门禁：TypeScript 通过；mode 和 action 引用透传定向测试 `1 passed`；从干净的 3000 端口执行视觉/交互 `10 passed`。
-- 资源/环境：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
+- 资源/环境：CSS 与 `frontend/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复 WorkflowCanvas 对 Canvas Store 的直接调用。
 - 下一步唯一入口：FR-060-04 为 CanvasToolbar 增加 canvas/undo 适配边界；先审计 toolbar 的响应式 selector 与 imperative getState，保持按钮、快捷键和自动布局完全不变。
 
@@ -758,13 +758,13 @@
 - 基线提交：`a27d5cf`
 - 结果提交：本记录所在提交
 - 目标：新增 workflows feature toolbar adapter，隔离 CanvasToolbar 对 Canvas Store 的 mode/fullscreen/instance 和 UndoRedo Store 的 canUndo/canRedo 读取。
-- 允许修改的文件：`apps/web/components/workflow/canvas-toolbar.tsx`、`apps/web/features/workflows/store/use-workflow-toolbar-store-adapter.ts`、`apps/web/e2e/workflow-toolbar-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/components/workflow/canvas-toolbar.tsx`、`frontend/features/workflows/store/use-workflow-toolbar-store-adapter.ts`、`frontend/e2e/workflow-toolbar-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改任一 Store、Workflow Store undo/redo 门面、节点读取/自动布局/addBlock、按钮 DOM/className/disabled/title/顺序、键盘行为、CSS/资源/文案。
 - 完成结果：新增 `useWorkflowToolbarStoreAdapter`，CanvasToolbar 的 mode/setMode、fullscreen/toggle、最新 instance 读取及 UndoRedo 栈可用态均经 workflows feature adapter 委托旧 Store。
 - 行为契约：Canvas action 引用未包装；canUndo/canRedo 仍严格按旧栈长度派生；缩放、fitView 与自动布局仍在执行时读取最新 instance。
 - 边界核对：Workflow Store 的 undo/redo、nodes/edges/setNodes/addBlock 与自动布局算法保持原入口；任一 Store、按钮 DOM/className/disabled/title/顺序均未修改。
 - 契约门禁：TypeScript 通过；Canvas 值/action 与 UndoRedo 可用态定向测试 `2 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后精确清理 node listener，3000/3001 无残留。
 - 回滚方式：回滚本记录所在提交即可恢复 CanvasToolbar 对 Canvas/UndoRedo Store 的直接访问。
 - 下一步唯一入口：FR-060-05 从只读取 `selectedNodeId` 的 workflow 叶子编辑器开始建立 editor selector adapter；先逐一核对消费者，禁止迁移 nodes/edges 写动作或合并大组件。
 
@@ -775,13 +775,13 @@
 - 基线提交：`a5b24f3`
 - 结果提交：本记录所在提交
 - 目标：新增 workflow editor 只读 selector adapter，迁移 VariablesEditor、EndOutputsEditor、ConditionBuilderEditor 对 `selectedNodeId` 的直接读取。
-- 允许修改的文件：上述 3 个 editor、`apps/web/features/workflows/store/use-workflow-editor-store-adapter.ts`、`apps/web/e2e/workflow-editor-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：上述 3 个 editor、`frontend/features/workflows/store/use-workflow-editor-store-adapter.ts`、`frontend/e2e/workflow-editor-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 Workflow Store、nodes/edges、updateNodeData、editor 本地 draft/effect 依赖、DOM/className/文案、CSS/资源或其他消费者。
 - 完成结果：新增 `selectWorkflowEditorSelectedNodeId` 与 `useWorkflowEditorSelectedNodeId`，三个叶子 editor 的 selectedNodeId 读取改经 workflows feature adapter。
 - 行为契约：null/string 值原样透传；三个 editor 的本地 draft、commit、onChange 与 useEffect 依赖保持原样，切换节点时的同步时机不变。
 - 边界核对：Workflow Store、nodes/edges、updateNodeData、其他 workflow 消费者、DOM/className/文案均未修改。
 - 契约门禁：TypeScript 通过；selectedNodeId null/string 定向测试 `1 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复三个 editor 的直接 selector。
 - 下一步唯一入口：FR-060-06 建立 conversation view adapter，先迁移 ChatView 的消息/生成态读取与 edit action；CopilotPanel 必须作为后续独立小批，保持 contextKey 和 stream 写入冻结。
 
@@ -792,13 +792,13 @@
 - 基线提交：`e639010`
 - 结果提交：本记录所在提交
 - 目标：新增 conversations feature 只读/单动作 adapter，迁移 ChatView 的 messages、isGenerating、generationSteps、generationActivities 与 editUserMessage。
-- 允许修改的文件：`apps/web/components/workspace/chat-view.tsx`、`apps/web/features/conversations/store/use-conversation-view-store-adapter.ts`、`apps/web/e2e/conversation-view-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/components/workspace/chat-view.tsx`、`frontend/features/conversations/store/use-conversation-view-store-adapter.ts`、`frontend/e2e/conversation-view-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 Conversation Store、contextKey/snapshot/localStorage、任何 stream hook、CopilotPanel、消息排序/滚动/编辑行为、DOM/CSS/资源/文案。
 - 完成结果：新增 `useConversationViewStoreAdapter`，ChatView 的 messages、isGenerating、generationSteps、generationActivities 与 editUserMessage 改经 conversations feature adapter。
 - 行为契约：四组数据与 edit action 引用原样透传；消息复制排序、生成态派生、滚动 effect、编辑/回退调用时机均不变。
 - 边界核对：Conversation Store、contextKey/snapshot/localStorage、两个 stream hook、CopilotPanel、DOM/CSS/文案均未修改。
 - 契约门禁：TypeScript 通过；集合/生成态/action 引用定向测试 `1 passed`；含会话选择与消息映射的视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 ChatView 的五个直接 selector。
 - 下一步唯一入口：FR-060-06-02 复用 conversation view adapter 迁移 CopilotPanel；不得扩大到 stream 写入、context controller 或首页 imperative getState。
 
@@ -809,13 +809,13 @@
 - 基线提交：`6093f68`
 - 结果提交：本记录所在提交
 - 目标：在既有 conversation view adapter 中增加 Copilot 专用组合 hook，迁移 messages、generationSteps、generationActivities 与 editUserMessage 四个既有订阅。
-- 允许修改的文件：`apps/web/components/workspace/copilot-panel.tsx`、既有 conversation view adapter/定向测试、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/components/workspace/copilot-panel.tsx`、既有 conversation view adapter/定向测试、Store 职责清单、本台账。
 - 明确禁止：新增 isGenerating 订阅、修改 Conversation Store、workflow 生成状态、stream/context、排序/滚动/编辑、DOM/CSS/资源/文案。
 - 完成结果：在既有 adapter 中新增 `useConversationCopilotStoreAdapter`，CopilotPanel 的 messages、generationSteps、generationActivities 与 editUserMessage 已迁移。
 - 订阅契约：专用组合 hook 只调用原四个 selector，没有订阅 ChatView 使用的 isGenerating；数组与 action 引用保持原样。
 - 边界核对：workflow 生成状态仍来自原 props；Conversation Store、stream/context、排序/滚动/编辑、DOM/CSS/文案均未修改。
 - 契约门禁：TypeScript 通过；共用 selector 引用定向测试 `1 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 CopilotPanel 的四个直接 selector。
 - 下一步唯一入口：FR-060-07 审计 execution list/read adapter 的最小调用方，优先 workflow list controller；不得迁移 `use-workflow-stream` 的 getState/setState 或 Store 内 API。
 
@@ -826,13 +826,13 @@
 - 基线提交：`eb87c87`
 - 结果提交：本记录所在提交
 - 目标：新增 workflows feature execution 只读 adapter，隔离 `useWorkflowListController` 对当前 execution workflow ID 的四处 imperative 读取。
-- 允许修改的文件：`apps/web/features/workflows/hooks/use-workflow-list-controller.ts`、`apps/web/features/workflows/store/workflow-execution-store-adapter.ts`、`apps/web/e2e/workflow-execution-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/features/workflows/hooks/use-workflow-list-controller.ts`、`frontend/features/workflows/store/workflow-execution-store-adapter.ts`、`frontend/e2e/workflow-execution-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 Execution Store、Store 内 API、`use-workflow-stream`、setWorkflow 注入、重命名/置顶/删除请求与乐观回滚时序、CSS/资源/DOM/文案。
 - 完成结果：新增 `selectExecutionWorkflowId` 与 `getActiveExecutionWorkflowId`，workflow list controller 的四处当前 workflow ID 读取改经 workflows feature adapter。
 - 时序契约：重命名成功、重命名回滚、置顶成功与删除成功仍分别在异步结果到达时读取最新 Store state；null 与 ID 语义不变。
 - 边界核对：Execution Store、Store 内 API、`use-workflow-stream`、setWorkflow 注入、HTTP 请求、乐观更新/回滚、Toast、DOM/CSS/文案均未修改。
 - 契约门禁：TypeScript 通过；adapter null/id 与 workflows API 定向测试 `4 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复 controller 对 Execution Store 的四处直接读取。
 - 下一步唯一入口：审计 FR-060-07 是否还有不涉及 API/SSE 写入的 execution 只读调用方；若首页响应式运行视图可独立适配，则拆为 FR-060-07-02，否则进入 FR-060-08 阶段审计。
 
@@ -843,13 +843,13 @@
 - 基线提交：`31a9854`
 - 结果提交：本记录所在提交
 - 目标：新增 workflows feature page adapter，隔离首页对 Execution Store 响应式 state/actions 的整组直接解构，同时保持旧 whole-store 订阅范围。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/store/use-workflow-execution-page-store-adapter.ts`、`apps/web/e2e/workflow-execution-page-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/store/use-workflow-execution-page-store-adapter.ts`、`frontend/e2e/workflow-execution-page-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：改为细粒度 selector、修改 Store/state/action、首页 approval imperative `getState`、Store API/SSE、effect 依赖与调用时序、DOM/CSS/资源/文案。
 - 完成结果：新增 `useWorkflowExecutionPageStoreAdapter`，首页原有 19 个 Execution state/action 字段改经 workflows feature adapter 映射。
 - 订阅/引用契约：adapter 内仍无 selector 调用 `useExecutionStore()`，保留旧 whole-store 订阅；返回字段和 action 均为原引用，没有包装或缓存。
 - 边界核对：首页 approval 的 imperative getState/setWorkflowRun/loadWorkflowRuns、Execution Store 内 API、`use-workflow-stream`、所有 effect 依赖与调用时序未修改。
 - 契约门禁：TypeScript 通过；代表性 state/action 引用映射定向测试 `1 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页直接 `useExecutionStore()` 解构。
 - 下一步唯一入口：FR-060-08 阶段审计，核对剩余直接 Store 调用均属于明确冻结的 workflow 写操作、conversation context/stream、execution approval/SSE/API 或既有跨 Store 协作；仅文档收口后进入 FR-070。
 
@@ -860,13 +860,13 @@
 - 基线提交：`f066957`
 - 结果提交：本记录所在提交
 - 目标：补齐审计发现的首页 `conversationId` 单字段响应式读取，通过 conversations feature context adapter 隔离直接 selector。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/store/use-conversation-context-store-adapter.ts`、`apps/web/e2e/conversation-context-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/store/use-conversation-context-store-adapter.ts`、`frontend/e2e/conversation-context-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 Conversation Store、首页任何 imperative getState、contextKey/snapshot/promote/stream、消息发送参数、DOM/CSS/资源/文案。
 - 完成结果：新增 `selectCurrentConversationId` 与 `useCurrentConversationId`，首页唯一的 conversationId 响应式读取改经 conversations feature adapter。
 - 行为契约：null/string 值原样透传；聊天发送的 conversationId 参数与侧栏 currentConversationId props 仍使用同一响应式值。
 - 边界核对：Conversation Store、首页所有 imperative getState、contextKey/snapshot/promote/stream、DOM/CSS/文案均未修改。
 - 契约门禁：TypeScript 通过；context adapter 与 conversations API 定向测试 `3 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页 direct conversationId selector。
 - 下一步唯一入口：FR-060-05-02 迁移首页 undo/redo 可用态只读 selector；不得迁移 workflow undo/redo 动作、快捷键、snapshot 或 Store 跨调用。
 
@@ -877,13 +877,13 @@
 - 基线提交：`efd82b1`
 - 结果提交：本记录所在提交
 - 目标：新增 workflow history 只读 adapter，将首页对 undoStack/redoStack 的直接订阅收敛为 canUndo/canRedo。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/store/use-workflow-history-store-adapter.ts`、`apps/web/e2e/workflow-history-store-adapter.spec.ts`、Store 职责清单、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/store/use-workflow-history-store-adapter.ts`、`frontend/e2e/workflow-history-store-adapter.spec.ts`、Store 职责清单、本台账。
 - 明确禁止：修改 UndoRedo/Workflow Store、栈内容/深拷贝/最大长度、undo/redo action、快捷键与 snapshot 时序、CanvasToolbar、DOM/CSS/资源/文案。
 - 完成结果：新增 `selectWorkflowCanUndo`、`selectWorkflowCanRedo` 与 `useWorkflowHistoryAvailability`，首页不再直接订阅两个完整快照栈。
 - 行为契约：canUndo/canRedo 仍严格由对应旧栈 length 是否大于零派生；空/非空四种结果与旧实现一致。
 - 边界核对：UndoRedo/Workflow Store、栈内容与深拷贝、undo/redo action、快捷键、snapshot 时序、CanvasToolbar、DOM/CSS/文案均未修改。
 - 契约门禁：TypeScript 通过；空/非空派生定向测试 `1 passed`；视觉/交互 `10 passed`。
-- 样式/环境：CSS 与 `apps/web/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
+- 样式/环境：CSS 与 `frontend/public/` 零改动；测试结束后 3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复首页对 undoStack/redoStack 的直接订阅。
 - 下一步唯一入口：FR-060-08 重新扫描 Store 直连并按风险分类，独立文档收口；不得在审计提交中夹带代码。
 
@@ -896,7 +896,7 @@
 - 审计范围：重新全局扫描 Workflow、Execution、Conversation、Canvas、UndoRedo Store 的 hook/import/getState/setState；核对所有 adapter 文件、调用方和既有跨 Store 依赖。
 - 完成结果：架构指定的 workflow-editor、workflow-run、conversation、workspace-shell 四个责任域均已有 feature adapter；低风险视图/selector/action 引用已渐进迁移。
 - 剩余直连：仅保留 workflow/ReactFlow 写操作与 snapshot/replay、conversation context/后台快照/stream、execution approval/SSE/API，以及既有 workflow→undo-redo、execution→toast 协作；均已写入 Store 清单并分配到高风险专项。
-- 阶段门禁：所有代码步骤分别通过 TypeScript、定向测试和视觉/交互 `10 passed`；本收口提交只修改文档；FR-060 全阶段 CSS、`apps/web/public/`、DOM 与文案零改动。
+- 阶段门禁：所有代码步骤分别通过 TypeScript、定向测试和视觉/交互 `10 passed`；本收口提交只修改文档；FR-060 全阶段 CSS、`frontend/public/`、DOM 与文案零改动。
 - 安全结论：禁止在 FR-070 的低风险页面拆分中顺带修改上述 Store/SSE/context 核心；工作流节点面板与编辑器核心到其风险顺序时单独建立门禁。
 - 回滚方式：本提交仅文档；各 adapter 可按进度表独立逆序回滚。
 - 下一步唯一入口：FR-070-01 工作区设置页；先审计 415 行页面的状态/API/DOM 边界，优先抽纯 model 或无状态展示块，保持现有设计稿样式完全不变。
@@ -922,13 +922,13 @@
 - 基线提交：`a7e4f8f`
 - 结果提交：本记录所在提交
 - 目标：迁移角色/审计标签、时间/下载名、审计 query、成员过滤与待处理邀请等纯逻辑到 workspaces feature model。
-- 允许修改的文件：`apps/web/app/settings/workspace/page.tsx`、`apps/web/features/workspaces/model/workspace-settings.ts`、`apps/web/e2e/workspace-settings-model.spec.ts`、专项清单、本台账。
+- 允许修改的文件：`frontend/app/settings/workspace/page.tsx`、`frontend/features/workspaces/model/workspace-settings.ts`、`frontend/e2e/workspace-settings-model.spec.ts`、专项清单、本台账。
 - 明确禁止：移动或修改 JSX、state、effect、API/controller、权限条件、DOM/className/文案、CSS、workspace-ui 资源和依赖。
 - 完成结果：新增 workspace settings 纯 model，迁移完整角色/审计映射、时间、下载文件名、审计 query、成员检索和待处理邀请派生；页面改为调用命名函数。
 - 等价契约：角色和未知 action/resource fallback、URLSearchParams 字段/编码、成员空查询原数组引用、待处理判定、非法时间 fallback、文件名非法字符与 60 字符截断均有定向测试。
 - 页面边界：22 组 state、load/switch/invite/member/audit controller、全部 JSX/权限条件和 API 调用未移动；重复 invitation filter 仅替换为同一 useMemo 派生数组。
 - 门禁结果：TypeScript 通过；model 与 workspace API `7 passed`；三张视觉基线与七项交互 `10 passed`，两张设置页截图零差异。
-- 样式/资源冻结：三份设置页 CSS 与 `apps/web/public/workspace-ui/**` 零改动；icon 方框比例和下拉位置保持；3000/3001 无 listener 残留。
+- 样式/资源冻结：三份设置页 CSS 与 `frontend/public/workspace-ui/**` 零改动；icon 方框比例和下拉位置保持；3000/3001 无 listener 残留。
 - 回滚方式：回滚本记录所在提交即可恢复页面内联纯函数与重复邀请过滤。
 - 下一步唯一入口：FR-070-01-03 抽离 ConfirmationDialog，只搬运原 modal DOM 与 props/callback；不得修改 overlay/stopPropagation/disabled/className/文案或 confirmation controller。
 
@@ -939,7 +939,7 @@
 - 基线提交：`5c7d4de`
 - 结果提交：本记录所在提交
 - 目标：将设置页确认弹窗原样迁入 workspaces feature component，页面继续持有 confirmation/confirming 与执行 controller。
-- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-confirmation-dialog.tsx`、视觉/交互基线 spec、专项清单、本台账。
+- 允许修改的文件：设置页、`frontend/features/workspaces/components/workspace-confirmation-dialog.tsx`、视觉/交互基线 spec、专项清单、本台账。
 - 明确禁止：改变 overlay/dialog DOM、stopPropagation、overlay/关闭/取消/确认事件、disabled、className、aria、图标、文案、confirmation 闭包与错误处理、CSS/资源。
 - 完成结果：新增 `WorkspaceConfirmationDialog` 与导出的 confirmation 类型，原样持有 overlay、dialog、关闭按钮、警告图标、标题/描述和 footer；页面只传 state 与 controller callbacks。
 - DOM/事件契约：根元素、直接子级、className、role/aria、stopPropagation、overlay/关闭/取消/确认事件、confirming 文案与 disabled 均保持。
@@ -956,7 +956,7 @@
 - 基线提交：`61a56d8`
 - 结果提交：本记录所在提交
 - 目标：将邀请成员与待处理两张卡原样迁入 workspaces feature component，页面继续持有 API/state/confirmation/browser side effects。
-- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-invitations-section.tsx`、专项清单、本台账。
+- 允许修改的文件：设置页、`frontend/features/workspaces/components/workspace-invitations-section.tsx`、专项清单、本台账。
 - 明确禁止：改变 settingsGrid/两卡 DOM、cardIcon 方框与图片、form 字段/默认值/testid、token 条件、pending empty/row/actions、button 属性/文案、CSS/资源/API/state。
 - 完成结果：新增 `WorkspaceInvitationsSection`，原样持有 settingsGrid、邀请卡、待处理卡、form、token box、empty 和 invitation rows；页面按原条件渲染并注入数据/callbacks。
 - 设计稿契约：invite/inbox 小 icon 继续嵌入 `cardIcon` 方框，图片路径与 DOM 层级不变；两列布局、下拉位置和全页视觉无差异。
@@ -973,7 +973,7 @@
 - 基线提交：`7f85282`
 - 结果提交：本记录所在提交
 - 目标：原样迁移成员标题/搜索/表格/角色/actions，并把既有 disabled 表达式抽成可测试的纯权限谓词。
-- 允许修改的文件：设置页、workspace settings model/测试、`apps/web/features/workspaces/components/workspace-members-section.tsx`、专项清单、本台账。
+- 允许修改的文件：设置页、workspace settings model/测试、`frontend/features/workspaces/components/workspace-members-section.tsx`、专项清单、本台账。
 - 明确禁止：改变成员 icon 方框、表格/row DOM、select options/value/testid、权限结果、移交/移除展示、query/state、API/confirmation、CSS/资源/文案。
 - 完成结果：新增 `WorkspaceMembersSection`，原样持有成员 cardHeading、搜索、表头、rows、role select 与 actions；页面按 members section 条件渲染并注入 state/callbacks。
 - 权限契约：既有 disabled 表达式提炼为 `isWorkspaceMemberRoleDisabled`；不可管理、owner、admin 自身、admin 对 admin、admin 对普通成员与 owner 管理普通成员均有定向断言。
@@ -991,7 +991,7 @@
 - 基线提交：`6d2ee27`
 - 结果提交：本记录所在提交
 - 目标：原样迁移安全审计标题、导出按钮、两项筛选、清除按钮和日志列表，并增加筛选/清除交互门禁。
-- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-audit-section.tsx`、视觉/交互 baseline、专项清单、本台账。
+- 允许修改的文件：设置页、`frontend/features/workspaces/components/workspace-audit-section.tsx`、视觉/交互 baseline、专项清单、本台账。
 - 明确禁止：改变 section/card DOM、select options/value/testid、清除条件、日志 label/time、导出行为/query/API/Blob、权限条件、CSS/资源/文案。
 - 完成结果：新增 `WorkspaceAuditSection`，原样持有 cardHeading、导出按钮、action/resource filters、清除按钮、empty 与 log rows；页面按 security/canReadAudit 条件渲染并注入 callbacks。
 - DOM/数据契约：select testid/value/options/顺序、清除显示条件、日志 action/resource/time label、列表 DOM 与文案不变。
@@ -1008,7 +1008,7 @@
 - 基线提交：`7c9e602`
 - 结果提交：本记录所在提交
 - 目标：原样迁移 settingsLayout/settingsContent 顶层壳、返回、标题、tabs、heading/工作区下拉、notice 和 summary，以 children 接收已拆三块内容。
-- 允许修改的文件：设置页、`apps/web/features/workspaces/components/workspace-settings-shell.tsx`、专项清单、本台账。
+- 允许修改的文件：设置页、`frontend/features/workspaces/components/workspace-settings-shell.tsx`、专项清单、本台账。
 - 明确禁止：新增 wrapper、改变父子层级/顺序、title/tab icon 方框、dropdown DOM/位置/z-index、aria/disabled、notice/summary/leave 条件、router/menu/section/switch/leave 状态与时序、CSS/资源/文案。
 - 完成结果：新增 `WorkspaceSettingsShell`，原样持有 settingsLayout/settingsContent、返回按钮、标题、tabs、settingsHeading/工作区下拉、notice 与 summary；三个已拆内容区作为 children 仍位于 summary 后。
 - DOM/设计稿契约：未新增 wrapper；父子层级/顺序、title/tab icon 方框、图片路径、aria/disabled、下拉 options DOM 和 summary/leave 条件不变。
@@ -1039,14 +1039,14 @@
 - 基线提交：`e8fc837`
 - 结果提交：本记录所在提交
 - 目标：整体搬运连续的 state/derived/load/effect/actions 到单一 workspaces feature hook，页面只保留 router、clipboard/window 与组件 props 组合。
-- 允许修改的文件：设置页、`apps/web/features/workspaces/hooks/use-workspace-settings-controller.ts`、视觉/交互 baseline、专项清单、本台账。
+- 允许修改的文件：设置页、`frontend/features/workspaces/hooks/use-workspace-settings-controller.ts`、视觉/交互 baseline、专项清单、本台账。
 - 明确禁止：重排 state/Promise.all/条件请求、优化 effect dependencies、改变 localStorage/token/URL/Blob、请求/API/错误文案、confirmation onConfirm/confirming、组件 DOM/CSS/资源。
 - 实际修改：新增单一 `useWorkspaceSettingsController`，整体接管原 17 组 state、派生、load/effect 和全部数据 actions；设置页由约 259 行降至 122 行，只保留 router、clipboard/window 与四个组件的 props 组合。
 - 行为等价：state 声明、Promise.all/条件加载、effect dependencies、localStorage/token/URL/Blob、错误文案与 confirmation onConfirm 闭包保持原顺序；邀请撤销与成员移除的 confirmation 创建也进入同一闭包边界。
 - TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
 - 定向测试：workspace settings model/API `8 passed`，请求路径、audit query、筛选/权限纯函数保持。
 - E2E 与视觉：完整视觉/交互套件 `12 passed`；三张冻结截图一致，并覆盖工作区下拉、审计筛选、确认框 overlay/cancel，以及真实 mock DELETE 后重新加载邀请列表。
-- 样式冻结检查：相对 `e8fc837` 未修改任何 `apps/web/**/*.css` 或 `apps/web/public/**` 文件。
+- 样式冻结检查：相对 `e8fc837` 未修改任何 `frontend/**/*.css` 或 `frontend/public/**` 文件。
 - 浏览器/运行检查：Next 页面编译成功，设置页和首页测试路由正常；测试结束后开发服务器与临时结果已清理。
 - 已知风险：controller 仍按冻结基线保留 effect 的现有闭包依赖；本阶段不做依赖优化，避免改变请求次数/时序。
 - 回滚方式：`git revert <FR-070-01-08-01 结果提交>`。
@@ -1062,7 +1062,7 @@
 - 职责复扫：入口由初始约 415 行降至 122 行，只导入 feature components/controller，并保留 router、clipboard、window.open 与 props 组合；无 React state/effect、直接 API 或 model 业务调用。
 - feature 边界：5 个展示组件、1 个纯 model、1 个 API 门面和 1 个单一 controller 均位于 `features/workspaces`；controller 独占连续的数据/副作用闭包，页面不再编排 load/confirmation。
 - 门禁证据：代码基线 `3fc0c84` 已通过 TypeScript、model/API `8 passed`、完整视觉/交互 `12 passed`；三张冻结截图一致，mock DELETE/reload 与 audit filters 通过。
-- 样式冻结：`git diff --name-only e8fc837 -- 'apps/web/**/*.css' 'apps/web/public/**'` 无输出；FR-070-01 全阶段未修改 `workspace.css`、`actions.css`、`workspace-ratio.css` 或 workspace UI 资源。
+- 样式冻结：`git diff --name-only e8fc837 -- 'frontend/**/*.css' 'frontend/public/**'` 无输出；FR-070-01 全阶段未修改 `workspace.css`、`actions.css`、`workspace-ratio.css` 或 workspace UI 资源。
 - 请求与副作用：页面无直接数据请求；API 路径/audit query 契约由定向测试覆盖，controller 保持 localStorage、token URL、Blob URL 与确认闭包时序。
 - 遗留风险：现有 effect dependencies 作为行为基线保留；若未来修正请求竞争或闭包依赖，必须作为功能改造另立步骤，不并入无样式重构。
 - 回滚方式：文档提交可单独 `git revert <FR-070-01-09 结果提交>`；代码回滚点为 `3fc0c84`。
@@ -1091,7 +1091,7 @@
 - 基线提交：`2405fcc`
 - 结果提交：本记录所在提交
 - 目标：在任何文件页生产代码迁移前，冻结桌面视觉、DOM 与关键请求/交互语义。
-- 允许修改：`apps/web/e2e/refactor-visual-baseline.spec.ts`、对应新截图、文件页专项清单与本台账。
+- 允许修改：`frontend/e2e/refactor-visual-baseline.spec.ts`、对应新截图、文件页专项清单与本台账。
 - 明确禁止：修改 `app/files/page.tsx`、`page.css`、其他生产代码、依赖、可见文案或现有截图。
 - 实际修改：为完整视觉/交互套件增加稳定文件夹/文本文件 mock、`files-page.png` 桌面截图和 4 个文件页用例；生产代码零改动。
 - 覆盖结果：验证下载 href、250ms trim 搜索 query、类型/归属过滤、排序方向、Enter 文件夹导航/根返回、文件/文件夹创建路径与 body、multipart 上传、内容 GET/PUT、删除 overlay cancel/DELETE/reload。
@@ -1276,12 +1276,12 @@
 - 基线提交：`5723173`
 - 结果提交：本记录所在提交
 - 目标：原样搬运侧栏删除确认 overlay/dialog。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-delete-dialog.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/sidebar-delete-dialog.tsx`、本台账。
 - 明确禁止：改变 overlay/dialog DOM、事件传播、disabled、className、文案、CSS、资源、删除逻辑、API 或状态。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 与事件等价：overlay/section/footer 层级、stopPropagation、禁用态、关闭与确认回调、图标和文案保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-08 结果提交>`。
 - 下一步唯一入口：FR-030-09，抽离 SidebarConversationRow；以 props/callbacks 搬运行、重命名表单和菜单，不迁移状态所有权。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1293,12 +1293,12 @@
 - 基线提交：`d498312`
 - 结果提交：本记录所在提交
 - 目标：原样搬运对话列表加载、错误、重试和空状态分支。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/components/sidebar-conversation-status.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/components/sidebar-conversation-status.tsx`、本台账。
 - 明确禁止：新增 DOM wrapper、改变分支条件/className/文案/按钮属性、CSS、资源、API、状态或路由。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：Fragment 不产生节点；loading p、error div/button 和 empty p 仍是列表直接子级，条件与属性保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-07 结果提交>`。
 - 下一步唯一入口：FR-030-08，抽离 SidebarDeleteDialog；只接收 target/loading/cancel/confirm props。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1310,12 +1310,12 @@
 - 基线提交：`f3383d8`
 - 结果提交：本记录所在提交
 - 目标：原样搬运流程应用侧栏入口。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-flow-apps-link.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/sidebar-flow-apps-link.tsx`、本台账。
 - 明确禁止：改变 DOM/className/href/图标/文案、CSS、资源、状态、API、路由和依赖。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：根 div、Link、img、span、className、href、title、图标和文案保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-06 结果提交>`。
 - 下一步唯一入口：FR-030-07，抽离 SidebarConversationStatus（加载、错误、空状态）展示分支，不迁移列表行。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1327,12 +1327,12 @@
 - 基线提交：`b2cd7d2`
 - 结果提交：本记录所在提交
 - 目标：原样搬运新对话与智能体两个主导航入口。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-primary-nav.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/sidebar-primary-nav.tsx`、本台账。
 - 明确禁止：改变 DOM/className/顺序/文案/事件、CSS、资源、状态、API、路由和依赖。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：nav、button、Link、图标和 span 的结构、顺序、className、href、title 与文案保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-05 结果提交>`。
 - 下一步唯一入口：FR-030-06，抽离 SidebarFlowAppsLink 单一展示入口。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1344,13 +1344,13 @@
 - 基线提交：`4171af4`
 - 结果提交：本记录所在提交
 - 目标：原样搬运侧栏工作区入口和折叠按钮。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/workspace-picker.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/workspace-picker.tsx`、本台账。
 - 明确禁止：改变 DOM/className/图标/文案/事件、CSS、资源、状态所有权、API、路由和依赖。
 - 实际修改：原样搬运 workspacePicker 根 div、Link、三张图片/文本和折叠 button；状态更新 callback 仍由首页持有。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：元素类型、直接子级、顺序、className、href、title 和图片路径保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-04 结果提交>`。
 - 下一步唯一入口：FR-030-05，抽离 SidebarPrimaryNav（新对话与智能体入口），回调由首页注入。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1362,13 +1362,13 @@
 - 基线提交：`5986241`
 - 结果提交：本记录所在提交
 - 目标：原样搬运账户入口、退出和帮助 footer；认证副作用通过 callback 注入。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-account-footer.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/sidebar-account-footer.tsx`、本台账。
 - 明确禁止：改变 logout 时序、DOM/className/元素顺序/文案、CSS、资源、认证、API、Store、路由和依赖。
 - 实际修改：原样搬运 footer DOM；首页注入原 `await logout(); window.location.replace('/login')` callback。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：账户 Link、avatar、meta、actions、两个 button 的结构、顺序、className、图片和文案保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-03 结果提交>`。
 - 下一步唯一入口：FR-030-04，抽离侧栏顶部 WorkspacePicker 展示与折叠按钮，折叠回调由首页注入。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1380,13 +1380,13 @@
 - 基线提交：`dda0015`
 - 结果提交：本记录所在提交
 - 目标：原样搬运侧栏资源链接与运行日志入口。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/components/sidebar-resource-links.tsx`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/components/sidebar-resource-links.tsx`、本台账。
 - 明确禁止：改变根元素、链接/按钮顺序、className、图标、文案、事件语义、CSS、资源、Store、API、路由和依赖。
 - 实际修改：原样移动资源组根 div、标题、5 个 Link 和日志 button；首页只传入 activeModule 与原 setState 回调。
 - TypeScript：通过。
 - E2E 与视觉：三张冻结基线 `3 passed`。
 - DOM 等价：根元素、直接子级数量、类型、顺序、className、图标、文案和 href 全部保持。
-- 样式冻结检查：未修改任何样式或 `apps/web/public/` 文件。
+- 样式冻结检查：未修改任何样式或 `frontend/public/` 文件。
 - 回滚方式：`git revert <FR-030-02 结果提交>`。
 - 下一步唯一入口：FR-030-03，抽离侧栏账户展示与 footer actions，logout 作为 callback 注入且保持原异步顺序。
 - 下一位接手人首先阅读：主方案 FR-030 和本记录。
@@ -1398,7 +1398,7 @@
 - 基线提交：`758cbf2`
 - 结果提交：本记录所在提交
 - 目标：迁移 tool-publications 的 preview、读取、发布、启停、版本激活和删除请求。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workflows/api/workflows.ts`、workflows API 契约测试、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workflows/api/workflows.ts`、workflows API 契约测试、本台账。
 - 明确禁止：Copilot preview、SSE、底层 API、后端、请求语义、JSX、样式、DOM、Store、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致；扩展 workflows 门面和路径契约测试。
 - 请求契约：publication preview/GET/POST/PATCH/DELETE 路径不变；revision ID 继续编码；所有空 body 与发布字段逐字保留。
@@ -1406,7 +1406,7 @@
 - 定向测试：workflows、conversations API 与 workspace model，`22 passed`。
 - E2E：视觉基线 `3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：关键页面加载成功；本步骤请求仍为原调用点一对一委托。
 - 已知风险：Copilot preview 与 SSE 继续保留在既有 `lib/workflows`/hooks；不在 API 门面阶段重写流式协议。
 - 回滚方式：`git revert <FR-020-02-02 结果提交>`。
@@ -1420,7 +1420,7 @@
 - 基线提交：`61cd75f`
 - 结果提交：本记录所在提交
 - 目标：用命名函数替代首页会话 URL 字符串，仍委托现有 API helper 与 `lib/workflows` 兼容实现。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/conversations/api/conversations.ts`、对应 API 契约测试、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/conversations/api/conversations.ts`、对应 API 契约测试、本台账。
 - 明确禁止：`lib/api.ts`、后端、URL/body/header/error 语义、JSX、样式、视觉资源、DOM、Store、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致；新增 `features/conversations/api/conversations.ts` 和路径契约测试。
 - 请求契约：列表、创建、详情、消息和 tail URL 保持逐字一致；PATCH/PUT/POST body 原样透传；底层 API helper 未修改。
@@ -1428,7 +1428,7 @@
 - 定向测试：conversations API 与 workspace model，`19 passed`。
 - E2E：视觉基线 `3 passed`，首页 mock 请求成功命中新门面后的原路径。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：关键页面加载成功，无路径缺失；请求次数与原调用点保持一对一。
 - 已知风险：`lib/workflows` 仍保留工作流会话历史兼容函数，待所有调用迁移后再清理；本步骤不删除旧出口。
 - 回滚方式：`git revert <FR-020-01 结果提交>`。
@@ -1442,7 +1442,7 @@
 - 基线提交：`cb0e660`
 - 结果提交：本记录所在提交
 - 目标：抽离发布 surface 默认值与节点运行变量映射，不让 feature model 反向依赖 UI 组件类型。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 明确禁止：迁移 UI 组件类型、JSX、样式、视觉资源、DOM、Store、API、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致。
 - 行为基线或新增测试：覆盖无发布记录时的四项默认值、已有发布记录值与空欢迎语；覆盖 runtimeInputs 优先于 inputs 和节点运行变量映射。
@@ -1450,7 +1450,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`16 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
 - 已知风险：发布 surface 使用结构化输入避免 feature model 反向依赖 UI 类型；若组件契约扩展需同步测试。
 - 回滚方式：`git revert <FR-010-05 结果提交>`。
@@ -1464,7 +1464,7 @@
 - 基线提交：`a7df268`
 - 结果提交：本记录所在提交
 - 目标：原样迁移旧 block type 兼容和 WorkflowDefinition 到 React Flow snapshot 的映射。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 明确禁止：block registry 内容、Store、JSX、样式、视觉资源、DOM、API、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致。
 - 行为基线或新增测试：覆盖 legacy `input` 到 `start`；覆盖节点位置、名称、config、registry 颜色/图标、未知节点 fallback，以及边 handle 的 null 到 undefined 兼容。
@@ -1472,7 +1472,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`14 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
 - 已知风险：映射仍读取现有 block registry；registry 的 ID、颜色和图标继续视为兼容契约。
 - 回滚方式：`git revert <FR-010-04-02 结果提交>`。
@@ -1486,7 +1486,7 @@
 - 基线提交：`25f14d9`
 - 结果提交：本记录所在提交
 - 目标：原样迁移 starter variables 的规范化、工作流/画布读取、输入序列化和输入同步函数。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 明确禁止：消息映射、canvas snapshot、JSX、样式、视觉资源、DOM、Store、API、hooks、路由和依赖。
 - 实际修改的文件：与允许范围一致。
 - 行为基线或新增测试：覆盖无效变量过滤、默认 required/options/defaultValue、工作流与画布 start/webhook 节点读取、输入去空格序列化、文件默认值优先和旧输入同步。
@@ -1494,7 +1494,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`9 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
 - 已知风险：`getNodeRunVariables` 依赖 block registry，本步骤按范围继续留在首页；不在纯函数迁移中改动变量优先级规则。
 - 回滚方式：`git revert <FR-010-03 结果提交>`。
@@ -1508,7 +1508,7 @@
 - 基线提交：`7526576`
 - 结果提交：本记录所在提交
 - 目标：原样迁移 preview metadata 合并、preview ID 提取和工作流内容变更判断。
-- 允许修改的文件：`apps/web/app/page.tsx`、`apps/web/features/workspace/model/workspace-page.ts`、`apps/web/e2e/workspace-page-model.spec.ts`、本台账。
+- 允许修改的文件：`frontend/app/page.tsx`、`frontend/features/workspace/model/workspace-page.ts`、`frontend/e2e/workspace-page-model.spec.ts`、本台账。
 - 实际修改的文件：与允许范围一致。
 - 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、hooks、路由和依赖。
 - 行为基线或新增测试：覆盖忽略 null/undefined 的非突变合并、显式与嵌套 preview ID 优先级、忽略侧栏元数据并识别工作流内容变化。
@@ -1516,7 +1516,7 @@
 - 定向测试：`playwright test e2e/workspace-page-model.spec.ts --workers=1`，`6 passed`。
 - E2E：`playwright test e2e/refactor-visual-baseline.spec.ts --workers=1`，`3 passed`。
 - 视觉对比：工作台壳、工作区设置和工作区切换浮层均与 FR-000 基线一致。
-- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `apps/web/public/` 文件。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 浏览器控制台与网络请求检查：视觉测试页面加载成功；本步骤不触及请求实现。
 - 已知风险：变更判断继续使用 JSON 序列化并保持原有顺序敏感语义；本步骤不做算法优化。
 - 回滚方式：`git revert <FR-010-02 结果提交>`。

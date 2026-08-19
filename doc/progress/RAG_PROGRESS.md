@@ -221,8 +221,8 @@ backend/app/core/rag/extractor/
 - `backend/app/tasks/knowledge_tasks.py`（Celery 任务使用配置）
 - `backend/app/models/knowledge.py`（content_type 字段）
 - `backend/sql/init.sql`（content_type 列+迁移脚本）
-- `apps/web/app/knowledge/[id]/page.tsx`（前端策略对话框+表格渲染）
-- `apps/web/app/knowledge/[id]/page.css`（表格/文本样式）
+- `frontend/app/knowledge/[id]/page.tsx`（前端策略对话框+表格渲染）
+- `frontend/app/knowledge/[id]/page.css`（表格/文本样式）
 
 **表格/文本内容区分能力**：
 
@@ -805,8 +805,8 @@ class KnowledgeRetrievalNodeHandler(NodeHandler):
 
 **已实现文件**：
 - `backend/app/api/v1/knowledge.py`（`GET /{kb_id}/documents/{doc_id}/download`）
-- `apps/web/app/api/knowledge/[id]/documents/[docId]/download/route.ts`（前端代理）
-- `apps/web/app/knowledge/[id]/page.tsx`（下载按钮）
+- `frontend/app/api/knowledge/[id]/documents/[docId]/download/route.ts`（前端代理）
+- `frontend/app/knowledge/[id]/page.tsx`（下载按钮）
 
 **对标 Dify**：
 
@@ -833,8 +833,8 @@ class KnowledgeRetrievalNodeHandler(NodeHandler):
 - `backend/app/models/knowledge.py`（KnowledgeQuery ORM）
 - `backend/app/services/knowledge_service.py`（retrieve 方法中记录查询）
 - `backend/app/api/v1/knowledge.py`（`GET /{kb_id}/queries`）
-- `apps/web/app/api/knowledge/[id]/queries/route.ts`（前端代理）
-- `apps/web/app/knowledge/[id]/page.tsx`（查询记录 Tab）
+- `frontend/app/api/knowledge/[id]/queries/route.ts`（前端代理）
+- `frontend/app/knowledge/[id]/page.tsx`（查询记录 Tab）
 
 **查询记录实体**：
 
@@ -877,7 +877,7 @@ class KnowledgeQuery(Base):
 - `backend/app/schemas/knowledge.py`（processing_rule 字段）
 - `backend/app/services/knowledge_service.py`（规则应用）
 - `backend/app/api/v1/knowledge.py`（PATCH 更新规则）
-- `apps/web/app/knowledge/[id]/page.tsx`（设置页处理规则配置）
+- `frontend/app/knowledge/[id]/page.tsx`（设置页处理规则配置）
 
 **处理规则配置**：
 
@@ -1070,20 +1070,20 @@ results = await processor.process(
 | 左侧导航 | ✅ 已完成 | Dify 左侧导航 | 文档/召回测试/设置 |
 
 **已实现文件**：
-- `apps/web/app/knowledge/page.tsx` - 知识库列表页
-- `apps/web/app/knowledge/[id]/page.tsx` - 知识库详情页（Dify 风格）
-- `apps/web/app/knowledge/[id]/page.css` - 详情页样式
-- `apps/web/app/api/knowledge/route.ts` - API 路由
-- `apps/web/app/api/knowledge/[id]/route.ts` - 知识库 CRUD API
-- `apps/web/app/api/knowledge/[id]/documents/route.ts` - 文档 API
-- `apps/web/app/api/knowledge/[id]/documents/[docId]/download/route.ts` - 文件下载代理
-- `apps/web/app/api/knowledge/[id]/queries/route.ts` - 查询记录 API
-- `apps/web/app/page.tsx` - 左侧导航入口（已集成）
+- `frontend/app/knowledge/page.tsx` - 知识库列表页
+- `frontend/app/knowledge/[id]/page.tsx` - 知识库详情页（Dify 风格）
+- `frontend/app/knowledge/[id]/page.css` - 详情页样式
+- `frontend/app/api/knowledge/route.ts` - API 路由
+- `frontend/app/api/knowledge/[id]/route.ts` - 知识库 CRUD API
+- `frontend/app/api/knowledge/[id]/documents/route.ts` - 文档 API
+- `frontend/app/api/knowledge/[id]/documents/[docId]/download/route.ts` - 文件下载代理
+- `frontend/app/api/knowledge/[id]/queries/route.ts` - 查询记录 API
+- `frontend/app/page.tsx` - 左侧导航入口（已集成）
 
 **页面结构**（Dify 风格）：
 
 ```
-apps/web/
+frontend/
 ├── app/knowledge/
 │   ├── page.tsx                    # 知识库列表
 │   ── [id]/
@@ -1137,10 +1137,10 @@ apps/web/
 | **分块详情模态框** | ✅ 已完成 | RAGFlow 段落详情 | 完整内容+关键词+页码 |
 
 **已实现文件**：
-- `apps/web/app/knowledge/[id]/hit-testing/page.tsx` - 召回测试页面
-- `apps/web/app/knowledge/[id]/hit-testing/page.css` - 召回测试样式
-- `apps/web/app/api/knowledge/[id]/retrieve/route.ts` - 检索 API
-- `apps/web/app/api/knowledge/[id]/queries/route.ts` - 查询记录 API
+- `frontend/app/knowledge/[id]/hit-testing/page.tsx` - 召回测试页面
+- `frontend/app/knowledge/[id]/hit-testing/page.css` - 召回测试样式
+- `frontend/app/api/knowledge/[id]/retrieve/route.ts` - 检索 API
+- `frontend/app/api/knowledge/[id]/queries/route.ts` - 查询记录 API
 
 **页面布局**（RAGFlow 风格）：
 
@@ -1195,9 +1195,9 @@ apps/web/
 | 统计页签切换 | ✅ 已完成 | Tab 切换 | 统计/记录互切 |
 
 **已实现文件**：
-- `apps/web/app/knowledge/[id]/statistics/page.tsx` - 查询统计页面
-- `apps/web/app/knowledge/[id]/statistics/page.css` - 统计页样式
-- `apps/web/app/api/v1/knowledge-bases/[id]/queries/statistics/route.ts` - 统计 API
+- `frontend/app/knowledge/[id]/statistics/page.tsx` - 查询统计页面
+- `frontend/app/knowledge/[id]/statistics/page.css` - 统计页样式
+- `frontend/app/api/v1/knowledge-bases/[id]/queries/statistics/route.ts` - 统计 API
 
 ---
 
@@ -1213,8 +1213,8 @@ apps/web/
 | 分块详情模态 | ✅ 已完成 | 详情展示 | 点击查看详情 |
 
 **已实现文件**：
-- `apps/web/app/knowledge/multi-retrieval/page.tsx` - 多知识库检索页面
-- `apps/web/app/knowledge/multi-retrieval/page.css` - 多库检索样式
+- `frontend/app/knowledge/multi-retrieval/page.tsx` - 多知识库检索页面
+- `frontend/app/knowledge/multi-retrieval/page.css` - 多库检索样式
 
 ---
 
@@ -1878,7 +1878,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 
 #### 2. 知识库设置页保存按钮优化
 
-**变更文件**：`apps/web/app/knowledge/[id]/page.tsx`、`apps/web/app/knowledge/[id]/page.css`
+**变更文件**：`frontend/app/knowledge/[id]/page.tsx`、`frontend/app/knowledge/[id]/page.css`
 
 **变更内容**：
 - 新增 `hasUnsavedChanges` 状态跟踪，自动检测各设置项是否被修改
@@ -1927,7 +1927,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 
 #### 4. 端口变更至 18081
 
-**文件**：`apps/web/lib/api-config.ts`
+**文件**：`frontend/lib/api-config.ts`
 
 **问题**：多个残留 uvicorn 僵尸进程占用 18080 端口，无法释放
 
@@ -2086,7 +2086,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 ### 2026-07-10 创建知识库向导新增 Rerank 模型选择
 
 **变更文件**：
-- `apps/web/components/knowledge/create-wizard.tsx`
+- `frontend/components/knowledge/create-wizard.tsx`
 - `backend/app/services/knowledge_service.py`
 
 **变更内容**：
@@ -2104,7 +2104,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 
 **修复**：将 PDF 解析器选择移到两个数据源条件块之外，作为通用配置项始终显示。
 
-**变更文件**：`apps/web/components/knowledge/create-wizard.tsx`
+**变更文件**：`frontend/components/knowledge/create-wizard.tsx`
 
 **2. 修复首次创建知识库时 JSON 解析错误**
 
@@ -2121,7 +2121,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 **变更文件**：
 - `backend/app/services/knowledge_service.py`
 - `backend/app/api/v1/knowledge.py`
-- `apps/web/components/knowledge/create-wizard.tsx`
+- `frontend/components/knowledge/create-wizard.tsx`
 
 ### 2026-07-10 父子分段模式可配置
 
@@ -2142,7 +2142,7 @@ RAGFlow 提供了完善的 NLP 工具链：
 - Celery 索引任务同样根据 `KnowledgeProcessRule.rules.chunk_mode` 选择对应的索引处理器
 
 **变更文件**：
-- `apps/web/components/knowledge/create-wizard.tsx`
+- `frontend/components/knowledge/create-wizard.tsx`
 - `backend/app/services/knowledge_service.py`
 - `backend/app/tasks/knowledge_tasks.py`
 

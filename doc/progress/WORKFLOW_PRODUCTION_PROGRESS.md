@@ -110,7 +110,7 @@ V1 不再承接生产级架构，也不先建设固定演示路径。剩余工�
 
 - 已完成基础版：错误分支与失败恢复。
   - 规范来源 `backend/app/core/nodes/catalog.py` 新增 `FALLIBLE_NODE_TYPES` 与 `ERROR_HANDLE`；`_normalize_node_definition` 为可失败节点标记 `fallible: true`。`error` 是控制流端口，独立于数据输出，不进入节点 `outputs`。
-  - 前端 `apps/web/components/workflow/dynamic-outputs.ts` 为可失败节点追加 `error` 输出端口；`workflow-edge.tsx` 把 `sourceHandleId === "error"` 的连线渲染为红色虚线，与正常控制流边区分。
+  - 前端 `frontend/components/workflow/dynamic-outputs.ts` 为可失败节点追加 `error` 输出端口；`workflow-edge.tsx` 把 `sourceHandleId === "error"` 的连线渲染为红色虚线，与正常控制流边区分。
   - `GraphPlanner._get_allowed_source_handles` 对已声明严格分支端口的节点（condition/loop/iteration）放行 `error` 出边；`lint.py` 新增 `nodesWithoutErrorBranch` 诊断项（非阻断，不抬高 `hasIssues`），提示可失败节点缺少 error 出边。
   - 执行语义：`workflow_service._run_workflow_with_slot` 在节点失败时只激活显式 `error` 出边、不激活成功出边；`errorBranchTaken` 记录被接住的失败节点，`unhandledFailures` 记录无 error 出边的失败节点；运行状态只在存在未处理失败时判为 `failed`，被接住的失败不影响整次运行结果。`errorBranchTaken` 写入 checkpoint，审批恢复后保留。
 
@@ -122,7 +122,7 @@ V1 不再承接生产级架构，也不先建设固定演示路径。剩余工�
   - Copilot `edit_workflow` 校验新增分类器分支句柄校验，并在路由器声明 routes 时收紧为按 route id 校验（未声明时仍接受 `source`/`router-` 前缀）。
   - 前端 `dynamic-outputs.ts` 新增 `buildClassifierPorts` / `buildRouterPorts`，动态端口节点不再依赖 registry 静态 outputs（修复分类器此前无输出端口的问题）；`blocks/registry.ts` 为路由器补 `routes` 配置项，并补全 `classifier` 节点注册项（图标/配色/`categories` 配置）。
   - 兜底工作流 `create_fallback_workflow` 的客服场景改用分类器分支边（按意图路由到对应回复节点），并补回缺失的 `_calculate_positions` 网格布局函数（此前为潜在 NameError）。
-- 代码证据：`backend/app/core/nodes/catalog.py`、`backend/app/core/workflow/planner.py`、`backend/app/core/workflow/lint.py`、`backend/app/services/workflow_service.py`、`backend/app/core/nodes/handlers/_router.py`、`backend/app/core/agent/tools/edit_workflow/validation.py`、`apps/web/components/workflow/dynamic-outputs.ts`、`apps/web/components/workflow/workflow-edge.tsx`、`apps/web/blocks/registry.ts`。
+- 代码证据：`backend/app/core/nodes/catalog.py`、`backend/app/core/workflow/planner.py`、`backend/app/core/workflow/lint.py`、`backend/app/services/workflow_service.py`、`backend/app/core/nodes/handlers/_router.py`、`backend/app/core/agent/tools/edit_workflow/validation.py`、`frontend/components/workflow/dynamic-outputs.ts`、`frontend/components/workflow/workflow-edge.tsx`、`frontend/blocks/registry.ts`。
 - 验证结果：`cd backend && .\\.venv\\Scripts\\python.exe -m pytest tests/test_node_catalog_contract.py -q -p no:cacheprovider`，结果 `26 passed`（含错误分支 5 项、动态分支 10 项）。全量 `tests/`（忽略预先损坏的 `test_node_registry_handlers.py`）`331 passed`，3 项失败均为既有问题（SSE 签名、`_IncludedRouter.path`、`_run_specialist_fast_path` 参数），与本次改动无关。前端 `pnpm run type-check` 无新增错误（既有 3 项错误为历史遗留）。
 - 设计细节：见 [执行引擎](../tech/WORKFLOW_EXECUTION_ENGINE.md)“错误分支与失败恢复执行语义”“动态分支与可达性诊断”与 [节点体系](../tech/NODE_ELEMENTS.md)“可失败节点与 error 控制流端口”“分类器/路由器动态分支端口”。
 - 已知风险：浏览器 E2E 与真实租户验收待补；跨进程队列、可靠取消与持久化幂等仍属 V2。
@@ -137,7 +137,7 @@ V1 不再承接生产级架构，也不先建设固定演示路径。剩余工�
 - 已完成（V1）：循环、迭代、并行、汇合功能闭环。迭代容器支持可保存的嵌套子图画布、逐项执行、失败策略、并发上限和有序聚合；并行分支与汇合节点已进入画布、Copilot schema 和执行器，汇合可回放分支输出。V2 再补任务级并发调度、独立子步骤表和队列隔离，不影响当前功能正确使用。
 
 - 已完成：规范 schema 收敛、控制流/运行时输入分层、单节点快照执行、显式数据映射 UI 与后端解析、Copilot `edit_workflow` 数据映射协议、映射静态校验、非幂等操作默认不重试。
-- 代码证据：`backend/app/core/nodes/catalog.py`、`backend/app/core/workflow/planner.py`、`backend/app/core/nodes/utils.py`、`backend/app/core/agent/tools/edit_workflow/`、`backend/app/services/workflow_service.py`、`apps/web/components/workflow/node-panel.tsx`。
+- 代码证据：`backend/app/core/nodes/catalog.py`、`backend/app/core/workflow/planner.py`、`backend/app/core/nodes/utils.py`、`backend/app/core/agent/tools/edit_workflow/`、`backend/app/services/workflow_service.py`、`frontend/components/workflow/node-panel.tsx`。
 - 验证结果：`cd backend && .\\.venv\\Scripts\\python.exe -m pytest tests/test_node_catalog_contract.py tests/test_workflow_generation_final_gate.py -q`，结果 `19 passed`；存在 pytest cache 权限警告，不影响测试结果。
 - 已知风险：前端 TypeScript 检查受本机 Node 读取 `C:\\Users\\lenovo` 的 `EPERM` 权限错误阻断；尚未完成浏览器 E2E 验收。
 - 下一步：先设计并实现持久 run 状态机与任务队列接口，再接入可靠取消、分布式并发与持久化幂等。

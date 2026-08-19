@@ -121,8 +121,8 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 修复市场页面插件内容落入左侧导航栏的问题：`marketplaceSection` 使用两列布局时，标题、筛选和插件列表统一收纳到 `marketplaceMain` 右侧内容容器，避免 CSS Grid 自动排布造成导航与插件重叠。
 - 顶部集成导航恢复文档流定位，插件内容不会在滚动或布局变化时滑入导航层下方。
 - 收敛“我的”页面视觉层次：移除厚重选中/悬浮阴影，改为轻边框和浅背景反馈，保留键盘聚焦时的可识别状态。
-- 代码证据：`apps/web/components/workspace/integrations-hub.tsx`、`apps/web/app/integrations/page.css`。
-- 验证：本地 `apps/web/node_modules/.bin/tsc.cmd --noEmit -p apps/web/tsconfig.check.json` 通过；`git diff --check` 通过。`pnpm --filter @qianzhi/web type-check` 本次未完成，命令长时间无输出后停止，未发现代码错误证据。
+- 代码证据：`frontend/components/workspace/integrations-hub.tsx`、`frontend/app/integrations/page.css`。
+- 验证：本地 `frontend/node_modules/.bin/tsc.cmd --noEmit -p frontend/tsconfig.check.json` 通过；`git diff --check` 通过。`pnpm --filter @qianzhi/frontend type-check` 本次未完成，命令长时间无输出后停止，未发现代码错误证据。
 
 ## 2026-08-04 顶部固定导航与统一分类筛选
 
@@ -130,7 +130,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 移除市场和“我的”侧栏中的“添加插件”按钮，插件安装入口统一通过市场卡片详情完成，避免侧栏出现与页面任务无关的主操作。
 - 分类查询移动为侧栏固定控件，并同时作用于“市场”和“我的”页面；“我的”页面不再缺少分类筛选上下文。
 - 分类选择框改为轻边框、统一圆角、自定义下拉箭头和明确键盘聚焦态，去除厚重阴影。
-- 代码证据：`apps/web/components/workspace/integrations-hub.tsx`、`apps/web/app/integrations/page.css`。
+- 代码证据：`frontend/components/workspace/integrations-hub.tsx`、`frontend/app/integrations/page.css`。
 - 待验证：浏览器桌面/移动端回归，重点确认 sticky 导航、侧栏分类筛选和长列表滚动不遮挡内容。
 
 ## 2026-08-04 市场文案与“我的”页面视觉收敛
@@ -148,7 +148,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 市场卡片、右侧详情面板和“我的”页面统一使用品牌图标组件，优先加载对应插件的原生 Simple Icons 品牌图标，加载失败时回退到 Catalog 图标。
 - 右侧详情面板改为品牌首屏、版本/动作/安全策略摘要、能力、配置准备、安装步骤和底部固定操作区；配置说明仍留在本地页面，不跳转外部 Marketplace。
 - “我的”页面统一卡片、图标、状态、配置进度和连接管理样式，保持 Gmail/飞书/钉钉连接抽屉的现有能力。
-- 验证：`apps/web/node_modules/.bin/tsc.cmd --noEmit -p apps/web/tsconfig.check.json` 通过；`backend` 集成 Catalog 测试 `6 passed`；`git diff --check` 通过。`pnpm --filter @qianzhi/web type-check` 本次未采用，因环境在依赖解析阶段无响应。
+- 验证：`frontend/node_modules/.bin/tsc.cmd --noEmit -p frontend/tsconfig.check.json` 通过；`backend` 集成 Catalog 测试 `6 passed`；`git diff --check` 通过。`pnpm --filter @qianzhi/frontend type-check` 本次未采用，因环境在依赖解析阶段无响应。
 
 ## 2026-08-04 市场安装状态与顶部导航体验优化
 
@@ -156,7 +156,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 市场卡片将“可安装 / 已安装 / 已停用 / 即将接入”提升到插件标题区，以状态徽标明确区分目录可用性与本地安装状态；卡片底部仅保留分类和动作数量。
 - “我的”页面继续沿用统一的白底、细边框、状态色和卡片节奏，增强统计区、筛选工具栏、空状态、安装列表与连接区域的视觉层级。
 - 移动端导航、搜索、添加插件、统计卡片和安装列表改为纵向布局，避免按钮挤压和横向溢出。
-- 代码证据：`apps/web/components/workspace/integrations-hub.tsx`、`apps/web/app/integrations/page.css`。
+- 代码证据：`frontend/components/workspace/integrations-hub.tsx`、`frontend/app/integrations/page.css`。
 - 验证：本地 TypeScript 检查通过；桌面端、390×844 移动端截图检查通过；滚动后顶部导航保持固定；`git diff --check` 通过。
 - 已知边界：本次浏览器验证使用无安装记录的空工作区，已安装卡片状态路径已由 DOM/CSS 和代码检查覆盖，带真实安装记录的工作区仍需补充回归。
 
@@ -167,7 +167,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 市场卡片统一为简洁白底、细边框、低饱和状态徽标和固定底部元信息，保留品牌图标、描述、分类、动作数量和安装状态。
 - “我的”页面改为可扫描的插件工作台列表：统计、筛选、安装状态、配置动作和连接区域分层展示；主操作使用深色强调，停用/卸载等次级操作保持克制。
 - 桌面端使用双栏布局，移动端自动切换为单栏布局，插件列表操作和连接管理不会横向溢出。
-- 代码证据：`apps/web/components/workspace/integrations-hub.tsx`、`apps/web/app/integrations/page.css`。
+- 代码证据：`frontend/components/workspace/integrations-hub.tsx`、`frontend/app/integrations/page.css`。
 - 验证：本地 TypeScript 检查通过，`git diff --check` 通过；未改变安装、配置、Connection、动作绑定和验收接口。
 - 后续：补充带真实安装记录的桌面/移动端 Playwright 回归，重点检查连接抽屉、配置弹窗和详情抽屉的滚动与焦点管理。
 
@@ -199,7 +199,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 本阶段没有安装、授权、令牌、凭据或外部 API 调用；任何“添加”入口仅进入现有自定义集成管理，
   避免将目录浏览误导为已连接能力。
 - 验证通过：`backend/.venv/Scripts/python.exe -m pytest tests/test_integration_catalog_service.py`
-  （3 passed）、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+  （3 passed）、`pnpm --filter @qianzhi/frontend type-check`、`git diff --check`。
 - 已知边界：目录仍是代码内置静态数据，不含数据库版本、安装记录、权限审阅或真实 OAuth 回调；
   这些属于 IMP-M1 至 IMP-M4。
 
@@ -213,7 +213,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
   `integration.manage` 和 CSRF，安装、启用、停用、卸载均写入审计日志。
 - “我的插件”接入真实 API，支持停用、启用、卸载和错误反馈；应用授权页继续为空状态，防止未完成的
   Gmail OAuth、飞书/钉钉企业应用被误认为可用。
-- 验证通过：目录与安装服务测试 `7 passed`、`pnpm --filter @qianzhi/web type-check`、
+- 验证通过：目录与安装服务测试 `7 passed`、`pnpm --filter @qianzhi/frontend type-check`、
   `alembic upgrade head`、`alembic check`、`git diff --check`。
 - 已知边界：目录和版本仍是代码内置的 `1.0.0`，无升级审阅；没有 Connection/Credential、OAuth state、
   厂商 API Adapter 或 Agent 动作绑定。这些按 IMP-M2/M3 实施。
@@ -228,7 +228,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 应用授权页已将已安装插件展示为“未配置 / 等待授权”，工作区管理员可填写应用凭据；首次配置强制提供
   Secret，且服务端必须配置 `API_ENCRYPTION_KEY`；后续更新留空会保留服务端密文，不会将旧 Secret
   送回浏览器。
-- 验证通过：集成相关测试 `10 passed`、`pnpm --filter @qianzhi/web type-check`、`alembic upgrade head`、
+- 验证通过：集成相关测试 `10 passed`、`pnpm --filter @qianzhi/frontend type-check`、`alembic upgrade head`、
   `alembic check`、`git diff --check`。
 - 已知边界：尚无 `integration_connections`、`integration_credentials`、OAuth state、PKCE、回调、
   刷新/撤销或厂商 Adapter；保存应用凭据不代表可以访问 Gmail、飞书或钉钉账号。
@@ -248,7 +248,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
   `${INTEGRATION_OAUTH_CALLBACK_BASE_URL}/api/v1/integrations/oauth/gmail/callback`，并设置
   `API_ENCRYPTION_KEY`；生产环境回调基地址必须为 HTTPS。
 - 验证通过：相关服务测试 `14 passed`、`alembic upgrade head`、`alembic check`、
-  `pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+  `pnpm --filter @qianzhi/frontend type-check`、`git diff --check`。
 - 已知边界：没有 token 懒刷新、远端 revoke、账号身份读取、Connection 删除/重连、动作绑定或 Gmail
   Adapter；飞书、钉钉仍未进入 OAuth/企业应用回调。授权成功不代表 Agent 已获邮件读取能力。
 
@@ -261,7 +261,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 断开连接优先请求 Google revoke endpoint；已失效令牌视作完成撤销。网络或非预期厂商失败会回滚事务并保留本地
   Connection/Credential，用户可重试；远端确认后才级联删除本地加密 token。
 - 应用授权页列出当前成员的 Gmail 别名、状态、刷新和断开操作。没有任何 Gmail 邮件读取、草稿或发送入口。
-- 验证通过：集成相关测试 `17 passed`、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 验证通过：集成相关测试 `17 passed`、`pnpm --filter @qianzhi/frontend type-check`、`git diff --check`。
 - 已知边界：刷新尚未由 Connector Runtime 自动按需触发，也没有分布式刷新锁、连接共享、远端账号身份读取或
   飞书/钉钉企业连接。
 
@@ -274,7 +274,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
   原始 MIME、附件或完整正文。检索词不进入审计日志，审计仅记录 provider 和结果数量。
 - 当保存的 access token 在一分钟内到期时，Connector 会先使用已有刷新机制续期；失效 Connection 直接要求
   重新授权，不会换用其他连接。授权页为个人 Gmail Connection 提供最近邮件预览和关键词查询。
-- 验证通过：集成相关测试 `20 passed`、`pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+- 验证通过：集成相关测试 `20 passed`、`pnpm --filter @qianzhi/frontend type-check`、`git diff --check`。
 - 已知边界：该动作尚未注册为 Agent/工作流 Tool；原因是运行时还未向工具执行器传递不可伪造的当前成员身份。
   后续将先完成 action binding 与可信 actor context，再接入邮件详情、草稿和发送审批。
 
@@ -289,7 +289,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
   从认证上下文注入不可伪造的 actor ID，执行前再次校验 owner，拒绝模型参数伪造和同工作区成员越权。
 - 授权页已提供“启用/停用 Agent 读取”。动作只返回邮件摘要，执行审计不记录搜索词、正文、附件或令牌。
 - 验证通过：集成相关测试 `22 passed`、`alembic upgrade head`、`alembic check`、
-  `pnpm --filter @qianzhi/web type-check`、`git diff --check`。
+  `pnpm --filter @qianzhi/frontend type-check`、`git diff --check`。
 - 已知边界：工作区聊天已传递可信成员 actor；工作流 Tool 节点仍不接受个人 Gmail 连接，避免没有可验证 owner
   的后台运行越权。共享 Connection、邮件详情、草稿、发送和写操作审批仍待后续里程碑。
 
@@ -313,7 +313,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 新增独立的 `gmail.read_message` 动作绑定。账号本人必须显式启用，Agent Runtime 再以认证注入的 actor ID
   二次校验；它和 `gmail.search_messages` 分开启停，避免“可搜索”隐式扩大为“可读正文”。
 - 应用授权页的邮件摘要可点击查看详情，并提供“启用/停用 Agent 正文”开关。
-- 验证通过：集成相关测试 `25 passed`、`pnpm --filter @qianzhi/web type-check`、`alembic check`、
+- 验证通过：集成相关测试 `25 passed`、`pnpm --filter @qianzhi/frontend type-check`、`alembic check`、
   `git diff --check`。
 - 已知边界：没有 HTML 正文渲染、附件下载、线程聚合、草稿、发送或任何写操作；这些能力必须在动作级审批
   与范围升级审阅完成后再实现。
@@ -392,7 +392,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 前端：动作复选框增加明确的可访问名称；动作启停显示成功反馈；“验证”按钮显示“验证中…”并在完成后显示
   “验证成功/验证完成，需要重新连接”，失败继续显示服务端错误。
 - 验证：动作绑定与三家连接定向测试 `19 passed`，本次后端文件 Ruff、`compileall`、`git diff --check` 通过。
-- 前端同步清理已移除工作流节点的残留类型入口后，全量 `pnpm --filter @qianzhi/web type-check` 已通过。
+- 前端同步清理已移除工作流节点的残留类型入口后，全量 `pnpm --filter @qianzhi/frontend type-check` 已通过。
 
 ## 2026-08-03 插件市场安装状态文案同步
 
@@ -432,7 +432,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 插件卡片的配置进度不再显示硬编码的“2 应用待配置/3 账号待连接”，改为根据真实 Provider Config、active
   Connection 和 `reauth_required` 状态动态显示“应用待配置、账号待连接、已连接 N 个或需重连”。
 - “管理授权”按钮按当前阶段改为“配置应用”或“管理连接”，与实际行为一致；非 Connector 插件仍只保留安装和详情。
-- 验证：`apps/web/node_modules/.bin/tsc.cmd --noEmit -p apps/web/tsconfig.check.json`、`git diff --check` 通过。
+- 验证：`frontend/node_modules/.bin/tsc.cmd --noEmit -p frontend/tsconfig.check.json`、`git diff --check` 通过。
 - 尚未完成：桌面/移动端 Playwright 截图回归、统一 `setupStatus` 聚合接口、版本升级审阅和真实租户执行；这些继续在本台账追踪。
 
 ## 2026-08-04 插件市场与“我的”页面导航统一
@@ -442,7 +442,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 市场卡片将“可安装 / 已安装 / 已停用”等状态与详情动作统一放到卡片右下角，和底部元信息、动作数量保持同一操作区，卡片结构更符合扫描习惯。
 - “我的”页面与市场统一使用品牌图标、白底卡片、浅灰边界和深色主操作；保留配置进度、连接管理、动作权限和租户验收，不改变既有 API 行为。
 - 响应式规则：桌面端使用左侧导航 + 内容区，移动端导航回落为顶部纵向面板，搜索、筛选和操作按钮不发生横向溢出。
-- 验证：`apps/web/node_modules/.bin/tsc.cmd --noEmit -p apps/web/tsconfig.check.json`、`git diff --check` 通过。
+- 验证：`frontend/node_modules/.bin/tsc.cmd --noEmit -p frontend/tsconfig.check.json`、`git diff --check` 通过。
 - 待补：桌面/移动端 Playwright 截图回归，以及基于真实登录态的市场安装、我的筛选和配置弹窗交互验收。
 
 ## 2026-08-04 导航重叠与“我的”选中态修复
@@ -450,7 +450,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 修复市场插件内容在顶部集成导航滚动层下透出或重叠的问题：顶部导航改为不透明背景，侧边市场/我的导航使用与顶部导航一致的 sticky 偏移。
 - 优化“我的”选中态：移除厚重黑色填充和外部阴影，改为浅灰背景与内描边，保持选中状态清晰但不抢夺插件列表视觉焦点。
 - 移动端继续使用静态子导航，避免 sticky 层在窄屏与插件卡片重叠。
-- 验证：`apps/web/node_modules/.bin/tsc.cmd --noEmit -p apps/web/tsconfig.check.json`、`git diff --check` 通过。
+- 验证：`frontend/node_modules/.bin/tsc.cmd --noEmit -p frontend/tsconfig.check.json`、`git diff --check` 通过。
 - 后续：补桌面/移动端 Playwright 截图回归，重点检查滚动、长插件名称和配置弹窗打开时的层级关系。
 
 ## 2026-08-04 setupStatus 聚合状态接口
@@ -484,7 +484,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 接入已有 `GET /api/v1/integrations/setup-status` 聚合结果作为“我的”页面配置进度的优先数据源，避免卡片继续只读取 Provider Config 或本地连接列表。
 - 安装、启用/停用、卸载、保存应用配置、建立工作区连接、刷新连接和断开连接后主动刷新聚合状态，页面会及时更新“应用已配置 / 账号待连接 / 已连接 / 需重连”等阶段状态。
 - 聚合状态刷新失败时保留本地安装和连接结果，不阻断当前操作完成，避免状态摘要接口短暂异常放大为整个页面不可用。
-- 代码证据：`apps/web/components/workspace/integrations-hub.tsx`。
+- 代码证据：`frontend/components/workspace/integrations-hub.tsx`。
 - 验证：本地 TypeScript 检查与 `git diff --check` 通过。
 
 - 新增 `GET /api/v1/integrations/setup-status`，服务端统一聚合 Catalog、工作区安装记录、Provider 配置和当前成员可见 Connection。
@@ -492,7 +492,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
   `not_installed`、`disabled`、`ready`、`needs_configuration`、`needs_connection`、`reauth_required`、`connected`。
 - “我的”页面改用聚合结果计算配置进度和连接摘要，连接详情、动作权限、验收和 Gmail 邮件预览仍使用原有明细接口，避免敏感数据进入聚合响应。
 - 代码证据：`backend/app/services/integration_setup_status_service.py`、`backend/app/schemas/integration_setup.py`、
-  `backend/app/api/v1/integrations.py`、`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+  `backend/app/api/v1/integrations.py`、`frontend/lib/integrations.ts`、`frontend/components/workspace/integrations-hub.tsx`。
 - 验证：后端定向测试 `8 passed`、Ruff、Python 编译检查、前端 TypeScript 和 `git diff --check` 通过。
 
 ## 2026-08-04 钉钉接入 Agent 与工作流执行链路
@@ -567,7 +567,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 修复本地 `dev.ps1` 在未传 `-OAuthProxyUrl` 时把 `INTEGRATION_OAUTH_PROXY_URL` 覆盖为空的问题；代理可持久配置在被 Git 忽略的 `backend/.env`，命令行参数仍具有更高优先级。`backend/.env.example` 同步给出回调地址和代理配置说明。
 - Gmail 真实租户验收不再把 Gmail API 的所有拒绝压缩为“邮件查询失败”：401 明确提示重新授权，403 明确提示 Gmail API 启用或 Scope 不足，429 提示稍后重试，网络失败提示检查代理。凭据、Scope 已通过时会保留在验收报告中。
 - “我的插件”调整为任务导向布局：应用设置作为顶层主操作，启用/停用与卸载降为生命周期操作；连接区突出“连接/添加账号”主按钮，将“管理连接”保留为次级入口；验收结果使用成功/失败状态卡片，移动端改为纵向易点击布局。
-- 验证：PowerShell 解析、Python `compileall`、Gmail Connector/验收/OAuth 定向测试 `18 passed`、前端 `tsc --noEmit -p apps/web/tsconfig.check.json` 与 `git diff --check` 通过。
+- 验证：PowerShell 解析、Python `compileall`、Gmail Connector/验收/OAuth 定向测试 `18 passed`、前端 `tsc --noEmit -p frontend/tsconfig.check.json` 与 `git diff --check` 通过。
 
 ## 2026-08-06 插件动作、工作流与交互体验收口
 
@@ -602,9 +602,9 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 ### 代码与验证证据
 
 - 后端：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_installation_service.py`、`backend/app/schemas/integration_installation.py`、`backend/app/api/v1/integrations.py`。
-- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`、`apps/web/app/integrations/page.css`。
+- 前端：`frontend/lib/integrations.ts`、`frontend/components/workspace/integrations-hub.tsx`、`frontend/app/integrations/page.css`。
 - 测试：完整集成模块回归 `49 passed`；本次 Python 文件 Ruff 全部通过，`compileall` 通过；本次两个前端文件的 TypeScript 定向编译诊断通过，`git diff --check` 通过。
-- Web 全量 `tsc --noEmit` 当前仍被本轮之外的既有问题阻断：`apps/web/blocks/registry.ts` 存在重复对象属性，`apps/web/components/workflow/editors/iteration-config-editor.tsx` 的 Edge 类型与可空 `sourceHandle` 不一致；输出未指向本次集成文件。仓库 ESLint 9 尚未提供 `eslint.config.*`，不能作为本轮通过证据。
+- Web 全量 `tsc --noEmit` 当前仍被本轮之外的既有问题阻断：`frontend/blocks/registry.ts` 存在重复对象属性，`frontend/components/workflow/editors/iteration-config-editor.tsx` 的 Edge 类型与可空 `sourceHandle` 不一致；输出未指向本次集成文件。仓库 ESLint 9 尚未提供 `eslint.config.*`，不能作为本轮通过证据。
 
 ### 剩余边界与下一步
 
@@ -639,7 +639,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - Provider 注册与安全保存：`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_provider_config_service.py`、`backend/app/schemas/integration_provider_config.py`。
 - 状态与目录能力：`backend/app/services/integration_setup_status_service.py`、`backend/app/services/integration_catalog_service.py`、`backend/app/schemas/integration_setup.py`、`backend/app/schemas/integration_catalog.py`。
 - API 与审计：`backend/app/api/v1/integrations.py`。
-- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- 前端：`frontend/lib/integrations.ts`、`frontend/components/workspace/integrations-hub.tsx`。
 - 测试：`backend/tests/test_integration_provider_config_service.py`、`backend/tests/test_integration_setup_status_service.py`、`backend/tests/test_integration_catalog_service.py`。
 
 ### 验证
@@ -647,7 +647,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 - 全部集成相关后端回归：`53 passed, 1 skipped`；跳过项为既有环境条件测试。
 - 本轮 Python 文件 Ruff 检查全部通过。
 - 本次两个前端文件的 TypeScript 定向编译诊断通过。
-- Web 全量 TypeScript 仍被本轮之外既有问题阻断：`apps/web/blocks/registry.ts` 重复对象属性，以及 `apps/web/components/workflow/editors/iteration-config-editor.tsx` Edge 类型不兼容；错误未指向集成文件。
+- Web 全量 TypeScript 仍被本轮之外既有问题阻断：`frontend/blocks/registry.ts` 重复对象属性，以及 `frontend/components/workflow/editors/iteration-config-editor.tsx` Edge 类型不兼容；错误未指向集成文件。
 - 项目 ESLint 9 未提供 `eslint.config.*`，因此不能把 ESLint 作为通过证据。
 
 ### 下一步顺序
@@ -679,11 +679,11 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 - 后端：`backend/app/services/google_calendar_connector_service.py`、`backend/app/services/integration_oauth_service.py`、`backend/app/services/integration_action_binding_service.py`、`backend/app/services/integration_acceptance_service.py`、`backend/app/api/v1/integrations.py`。
 - 目录与兼容：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_provider_config_service.py`、`backend/app/services/integration_setup_status_service.py`。
-- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- 前端：`frontend/lib/integrations.ts`、`frontend/components/workspace/integrations-hub.tsx`。
 - Calendar、既有集成与数据库修复迁移定向回归：`54 passed`；本轮相关 Python 文件 Ruff 检查通过，`git diff --check` 通过。
 - 数据库检查已关闭既有漂移：新增前向修复迁移 `20260810_0045`；统一迁移链为工作流调度 `0042/0043`、Graph RAG `0044`、API Key schema 修复 `0045`。本地 PostgreSQL 已校准并升级至唯一 head `20260810_0045`；`workflow_tool_api_keys.created_at/updated_at` 已收紧为非空，`key_prefix` 索引已补齐；工作流调度模型补回 `uq_workflow_schedules_workflow_source_node` 唯一约束，与 `0043` 迁移保持一致。`alembic check` 返回 `No new upgrade operations detected`。
 - 后端全量回归最终为 `413 passed, 1 skipped`；同步更新 SSE/路由/Workspace Agent 的旧测试契约，并为普通 `/agents/chat` 补齐可信 actor 上下文回归，当前仅有 `.pytest_cache` 目录 ACL 导致的非功能性警告。
-- Web 全量 TypeScript 检查 `pnpm --filter @qianzhi/web type-check` 已通过。
+- Web 全量 TypeScript 检查 `pnpm --filter @qianzhi/frontend type-check` 已通过。
 
 ### 下一步顺序
 
@@ -718,7 +718,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 - 后端：`backend/app/services/outlook_connector_service.py`、`backend/app/services/integration_oauth_service.py`、`backend/app/services/integration_action_binding_service.py`、`backend/app/services/integration_acceptance_service.py`、`backend/app/api/v1/integrations.py`。
 - 目录与配置：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_provider_config_service.py`。
-- 前端：`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- 前端：`frontend/lib/integrations.ts`、`frontend/components/workspace/integrations-hub.tsx`。
 - Outlook 专项回归 `16 passed`；全部集成与 Connector/安全回归 `93 passed`；后端全量回归 `432 passed, 1 skipped`。前端 TypeScript 检查通过。
 - Outlook 本轮复用现有加密 Credential/Connection 表，无需新增迁移。后续 Graph RAG `20260811_0046` 已应用到本地数据库；本轮同步迁移列注释到 ORM 元数据后，数据库与唯一 head 一致，`alembic check` 返回 `No new upgrade operations detected`。
 
@@ -754,7 +754,7 @@ Skill/MCP 的通用能力仍由后端、前端和项目总览台账追踪；只�
 
 - OAuth 与 MCP：`backend/app/services/github_oauth_service.py`、`backend/app/services/github_mcp_connector_service.py`。
 - Catalog、配置、动作与验收：`backend/app/services/integration_catalog_service.py`、`backend/app/services/integration_provider_registry.py`、`backend/app/services/integration_action_binding_service.py`、`backend/app/services/integration_acceptance_service.py`。
-- API 与前端：`backend/app/api/v1/integrations.py`、`apps/web/lib/integrations.ts`、`apps/web/components/workspace/integrations-hub.tsx`。
+- API 与前端：`backend/app/api/v1/integrations.py`、`frontend/lib/integrations.ts`、`frontend/components/workspace/integrations-hub.tsx`。
 - GitHub 专项回归 `9 passed`；全部集成相关回归 `108 passed, 1 skipped`；当前后端全量回归 `454 passed, 1 skipped`；前端 TypeScript 检查和 GitHub 相关 Ruff 均通过。
 - 数据库和仓库唯一 head 均为 `20260811_0046`。本轮 GitHub 复用现有加密 Credential/Connection 表，无新增迁移；同步 Graph 0046 列注释到 ORM 元数据后，`alembic check` 返回 `No new upgrade operations detected`。
 

@@ -253,5 +253,5 @@ async with ConversationLockContext(conversation_id):
 - `backend/app/services/context_compression_service.py` — 上下文压缩
 - `backend/app/schemas/conversation.py` — Pydantic 模式
 - `backend/app/schemas/agent_session.py` — Agent Session 模式
-- `apps/web/components/workspace/conversation-input-history.tsx` — 当前会话输入历史定位
-- `apps/web/components/workspace/chat-view.tsx` — 历史定位、滚动联动和发送时回退
+- `frontend/components/workspace/conversation-input-history.tsx` — 当前会话输入历史定位
+- `frontend/components/workspace/chat-view.tsx` — 历史定位、滚动联动和发送时回退

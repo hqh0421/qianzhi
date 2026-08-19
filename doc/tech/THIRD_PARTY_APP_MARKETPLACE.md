@@ -48,7 +48,7 @@
 
 ## 2. 当前基线与参考结论
 
-当前前端 [IntegrationsHub](../../apps/web/components/workspace/integrations-hub.tsx) 使用“集成总览 / Skills / MCP”页签；后端 `agent_registry` 已管理工作区 Skill、MCP Server 和 MCP Tool。`DynamicTool.auth_config` 与 MCP `headers` 仍可能承载认证数据，因此不能直接作为 SaaS 市场的凭据模型。
+当前前端 [IntegrationsHub](../../frontend/components/workspace/integrations-hub.tsx) 使用“集成总览 / Skills / MCP”页签；后端 `agent_registry` 已管理工作区 Skill、MCP Server 和 MCP Tool。`DynamicTool.auth_config` 与 MCP `headers` 仍可能承载认证数据，因此不能直接作为 SaaS 市场的凭据模型。
 
 本方案的结构取自以下本地参考快照：
 
@@ -204,7 +204,7 @@ backend/app/
     action_binding_service.py
   api/v1/integrations.py
 
-apps/web/
+frontend/
   app/integrations/page.tsx             # 仅页面壳与路由状态
   components/workspace/integrations/
     marketplace/                         # 搜索、筛选、卡片、详情、安装向导

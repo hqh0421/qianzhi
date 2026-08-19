@@ -37,7 +37,7 @@
 每个重构提交必须执行：
 
 ```powershell
-git diff --name-only <STEP_BASE>...HEAD -- apps/web | rg '\.(css|scss|sass|less)$|^apps/web/public/'
+git diff --name-only <STEP_BASE>...HEAD -- frontend | rg '\.(css|scss|sass|less)$|^frontend/public/'
 ```
 
 预期无输出。若有输出，本步骤不得合并。
@@ -50,8 +50,8 @@ git diff --name-only <STEP_BASE>...HEAD -- apps/web | rg '\.(css|scss|sass|less)
 
 | 区域 | 当前事实 | 主要风险 |
 | :--- | :--- | :--- |
-| 工作台首页 | `apps/web/app/page.tsx` 约 2382 行 | 页面同时承担壳层、会话、工作流、请求与弹窗编排 |
-| 首页样式 | `apps/web/app/page.css` 约 12142 行 | 全局选择器多，禁止在结构重构阶段触碰 |
+| 工作台首页 | `frontend/app/page.tsx` 约 2382 行 | 页面同时承担壳层、会话、工作流、请求与弹窗编排 |
+| 首页样式 | `frontend/app/page.css` 约 12142 行 | 全局选择器多，禁止在结构重构阶段触碰 |
 | 工作流节点面板 | `components/workflow/node-panel.tsx` 约 1650 行 | 节点目录、配置表单和交互逻辑集中 |
 | 集成中心 | `components/workspace/integrations-hub.tsx` 约 1430 行 | Catalog、安装、授权和 Connection 混合 |
 | 数据表详情 | `app/tables/[tableId]/page.tsx` 约 1495 行 | 数据请求、编辑、表格行为与弹窗混合 |
@@ -65,7 +65,7 @@ git diff --name-only <STEP_BASE>...HEAD -- apps/web | rg '\.(css|scss|sass|less)
 目标目录按业务能力组织，但不要求一次性迁移：
 
 ```text
-apps/web/
+frontend/
   app/                         # 路由入口，只负责页面组装
   features/
     auth/
@@ -250,7 +250,7 @@ features/workspaces/api/workspaces.ts
 最低门禁：
 
 ```powershell
-apps/web/node_modules/.bin/tsc.cmd --noEmit -p apps/web/tsconfig.check.json
+frontend/node_modules/.bin/tsc.cmd --noEmit -p frontend/tsconfig.check.json
 git diff --check
 ```
 

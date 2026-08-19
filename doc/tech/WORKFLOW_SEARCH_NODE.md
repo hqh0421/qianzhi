@@ -91,7 +91,7 @@
 任何字段、默认值、选项或输出变化，都必须在同一个变更中同步：
 
 1. 后端权威目录：`backend/app/core/nodes/catalog.py`
-2. 前端配置注册：`apps/web/blocks/registry.ts`
+2. 前端配置注册：`frontend/blocks/registry.ts`
 3. AI 助手暴露目录：由 `backend/app/core/agent/node_catalog.py` 从后端目录生成
 
 API 模型 `backend/app/schemas/workflow.py` 必须保留子配置的 `condition`，否则条件显示规则会在接口序列化时丢失。
