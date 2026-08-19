@@ -136,7 +136,7 @@
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
-| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 9/11，生产样式冻结 | 执行 FR-070-04-09 路由/feature 所有权复扫 |
+| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 10/11，生产样式冻结 | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-01 | 已完成 | `78f3bb6` | 本记录所在提交 | Codex | 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、API/DOM/CSS 与十一步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-04-02 冻结基线 |
 | FR-070-04-02 | 已完成 | `a961a93` | 本记录所在提交 | Codex | 模型设置 auth/API mock、桌面截图、搜索/筛选/CRUD/default/toggle/test/modal 门禁 | TypeScript；模型设置 `5 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-03 纯 model/types |
 | FR-070-04-03 | 已完成 | `1318abc` | 本记录所在提交 | Codex | 表单 types/mapping、provider/catalog 查找更新、搜索/筛选/统计/default/options 纯 model | TypeScript；model+页面 `11 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-04 API 门面 |
@@ -146,6 +146,7 @@
 | FR-070-04-07 | 已完成 | `8420aed` | 本记录所在提交 | Codex | 185 行 ModelSettingsView notices/default/configured/catalog/modals 无状态展示壳 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 审计 FR-070-04-08-00 controller |
 | FR-070-04-08-00 | 已完成 | `5c0ed01` | 本记录所在提交 | Codex | 13 state、pending queue ref、2 effect、4 memo、15 actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-04-08-01 controller |
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
+| FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -168,9 +169,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`f5f0319`（模型设置 controller 审计完成，运行代码零改动）。
-- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 9/11，单一 controller 已抽离，app-local 适配器为 8 行。
-- 下一步唯一入口：FR-070-04-09 将 8 行 ModelProviderSettings 适配器归入 feature 并让 24 行 route 直接 import；复扫 app-local components、依赖方向与兼容出口，不修改 route DOM/Script/CSS。
+- 当前远端基线：`6a6c985`（模型设置 controller 已抽离，定向 `14 passed`、联合 `27 passed`）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 10/11，route 已直接依赖完整 feature 所有权。
+- 下一步唯一入口：FR-070-04-10 只复扫模型设置最终职责/所有权/依赖/API/行数、CSS/public 与完整门禁证据，以独立文档提交关闭阶段。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1665,6 +1666,23 @@
 - 样式冻结：相对 `f5f0319` 未修改 CSS/public、DOM/className/文案/响应式；模型设置 CSS blob 不变。
 - 回滚方式：`git revert <FR-070-04-08-01 结果提交>`。
 - 下一步唯一入口：FR-070-04-09 把 8 行适配器迁入 feature components，route 直接 import feature；删除空 app-local components 边界并复扫依赖，禁止修改 route DOM/Script/CSS 或兼容 catalog 出口。
+
+## 2026-08-19 FR-070-04-09 模型设置路由与 Feature 所有权复扫
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`6a6c985`
+- 结果提交：本记录所在提交
+- 修改范围：8 行 ModelProviderSettings 适配器迁入 `features/model-settings/components`；route 改为 absolute feature import；删除最后一个 app-local components 文件。
+- 路由冻结：`app/settings/models/page.tsx` 保持 24 行，`'use client'`、Link/Script/ArrowLeft、main/section/topbar/back link DOM、`/ragflow/iconfont.js` 与 afterInteractive 策略均未改。
+- 所有权结果：app route 目录只剩 page.tsx/page.css；feature 包含 API、model、hook 与 6 个 component 文件；全前端无 `@/app/settings/models`、旧 app components 或反向 app import。
+- 依赖方向：route → feature adapter → view/hook → API/model；共享 ModelCatalogSelect → feature ProviderIcon；API → lib/api/catalog types。`lib/model-catalog.ts` 继续服务其他模块，不提前搬移或删出口。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：model/API/页面 `14 passed`。
+- 联合 E2E/视觉：模型设置、智能体与原完整基线 `27 passed`。
+- 样式冻结：相对 `6a6c985` 未修改 CSS/public、DOM/className/文案/响应式；模型设置 CSS blob 不变。
+- 回滚方式：`git revert <FR-070-04-09 结果提交>`。
+- 下一步唯一入口：FR-070-04-10 仅复扫最终 route/feature 职责、依赖/API、行数、兼容出口、CSS/public 和门禁，独立文档收口；不得修改运行代码。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 

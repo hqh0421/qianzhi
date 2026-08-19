@@ -99,3 +99,5 @@ lib/model-catalog.ts
 load/persist、catalog helper closure、silent/manual test、provider delete、三类 open、credential/model save、model delete、default set/clear、enable pretest/toggle 共 15 组动作与四个 memo 整体迁入。hook 无业务输入，只依赖 feature API/model、model catalog defaults 与 toast store；输出值/setters/actions供 ModelSettingsView 适配器组合，不暴露 queue ref 或通用 API。
 
 FR-070-04-08-01 已按上述边界完成：13 state、queue ref、两个 effect、四个 memo 与 15 组动作整体迁入 625 行 `useModelSettingsController`；app-local 适配器降至 8 行且无状态/副作用/API。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
+
+FR-070-04-09 已把 8 行适配器迁入 feature，24 行 route 直接 import feature；app route 目录只剩 page.tsx/page.css，全前端无旧 app components 或 feature→app 反向依赖。route DOM/Script、定向 `14 passed`、联合 `27 passed` 与 CSS/public 均保持。

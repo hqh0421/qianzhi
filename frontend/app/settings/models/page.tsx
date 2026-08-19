@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import Script from 'next/script'
 import { ArrowLeft } from 'lucide-react'
-import ModelProviderSettings from './components/model-provider-settings'
+import ModelProviderSettings from '@/features/model-settings/components/model-provider-settings'
 import './page.css'
 
 export default function ModelSettingsPage() {
