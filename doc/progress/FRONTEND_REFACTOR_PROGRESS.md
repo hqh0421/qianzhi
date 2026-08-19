@@ -136,6 +136,8 @@
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
+| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 1/11，生产样式冻结 | 执行 FR-070-04-02 冻结基线 |
+| FR-070-04-01 | 已完成 | `78f3bb6` | 本记录所在提交 | Codex | 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、API/DOM/CSS 与十一步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-04-02 冻结基线 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -158,9 +160,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`803be7c`（智能体单一 controller 已抽离并通过联合视觉/交互 `22 passed`）。
-- 当前 FR-070：工作区设置、文件页与智能体页均已完成并收口；下一模块为模型设置。
-- 下一步唯一入口：FR-070-04-01 模型设置页审计；先定位页面并冻结职责、state/effect/API、DOM/CSS/public、现有测试和最小迁移顺序，不修改运行代码。
+- 当前远端基线：`78f3bb6`（智能体页十二步已完成并收口）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 1/11 审计。
+- 下一步唯一入口：FR-070-04-02 只新增模型设置页 auth/API mock、桌面截图及搜索/筛选/CRUD/default/toggle/test/modal characterization；禁止修改生产代码、CSS/public。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1501,6 +1503,22 @@
 - 最终结论：FR-070-03 十二步全部完成，达到 route composition → feature components/controller → API/model 的既定所有权目标；已知 mount error/cancel 语义按冻结契约保留，不在无样式重构中修正。
 - 回滚方式：本步骤仅文档，可 `git revert <FR-070-03-11 结果提交>`；代码按 FR-070-03 各独立结果提交逆序回滚。
 - 下一步唯一入口：FR-070-04-01 模型设置页审计；先定位并冻结职责/state/effect/API/DOM/CSS/public、既有测试和最小迁移顺序，禁止先移动运行代码。
+
+## 2026-08-19 FR-070-04-01 模型设置页审计
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`78f3bb6`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `FRONTEND_MODEL_SETTINGS_INVENTORY.md` 并更新本台账；运行代码、测试、CSS/public 零改动。
+- 代码边界：路由 24 行；主组件 820 行；既有 ProviderCard/DefaultModelSelect/ProviderIcon 共 254 行，provider-modals 574 行，CSS 425 行。
+- 状态/副作用：13 组 state、pendingAutoTests ref、load mount effect、autoTestTrigger 顺序队列 effect、4 个 memo；队列 cancel/shift/test/result/thinking toast 时序列为最高风险闭包。
+- API 边界：8 个调用点覆盖 GET/PUT catalog、POST provider test、PUT default、PATCH enabled；payload、credential mask/fullUrl 三态、silent test 与成功后排队语义全部冻结。
+- DOM/资源：冻结 route Script/back link、notices、两列 workspace、default/configured/catalog、provider card、四类 modal 及 iconfont/SVG/img fallback；`page.css` blob 为 `e05e793e3253d42fd28d7cf3fd4453833831c770`。
+- 测试缺口：现有完整基线未覆盖 `/settings/models`，也没有 model settings API/交互测试；因此下一步必须先补 mock、截图和关键交互 characterization。
+- 迁移顺序：基线 → 纯 model → API facade → 叶子组件归属 → modals 归属 → 无状态展示壳 → controller 审计/整体搬运 → route/所有权复扫 → 收口，共十一步。
+- 回滚方式：`git revert <FR-070-04-01 结果提交>`。
+- 下一步唯一入口：FR-070-04-02 只新增稳定 auth/model API mock、桌面截图和搜索/筛选/CRUD/default/toggle/test/modal 交互门禁；禁止修改生产 TS/TSX、CSS/public。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
