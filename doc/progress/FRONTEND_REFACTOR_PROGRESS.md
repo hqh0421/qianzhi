@@ -123,10 +123,11 @@
 | FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-070-02-08-01 | 已完成 | `d7099de` | 本记录所在提交 | Codex | useFilesController、97 行页面组合、folder/ref 闭包门禁 | TypeScript；model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 收口 |
 | FR-070-02-09 | 已完成 | `805a2df` | 本记录所在提交 | Codex | 文件页职责、所有权、依赖、API、行数、CSS/public 与门禁复扫 | 文档审计；复用当前 TypeScript、定向 `9 passed`、完整 `17 passed` 证据 | 执行 FR-070-03 智能体页审计 |
-| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 3/12，生产样式冻结 | 执行 FR-070-03-04 agents API 门面 |
+| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 4/12，生产样式冻结 | 执行 FR-070-03-05 Header/Search/Builtin section |
 | FR-070-03-01 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 477 行页面、19 state、11 API、DOM/CSS/副作用与十二步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-03-02 冻结基线 |
 | FR-070-03-02 | 已完成 | `6b138e6` | 本记录所在提交 | Codex | 智能体 mock、桌面截图、搜索/draft/status/binding/run/approval 门禁 | TypeScript；智能体 `5 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-03 纯 model/types |
 | FR-070-03-03 | 已完成 | `c9cb078` | 本记录所在提交 | Codex | agents DTO、draft/generation/search/scenario/run 纯 model 与兼容 type re-export | TypeScript；model `6 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-04 agents API 门面 |
+| FR-070-03-04 | 已完成 | `51d6c96` | 本记录所在提交 | Codex | 11 个 agents 请求/path/payload 门面与综合 lib 兼容 re-export | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-05 Header/Search/Builtin section |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -150,8 +151,8 @@
 ## 当前执行点（2026-08-19）
 
 - 当前远端基线：`805a2df`（当前设计视觉基线已刷新并通过完整 `17 passed`）。
-- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 3/12，纯 model/types 已落位。
-- 下一步唯一入口：FR-070-03-04 建立 `features/agents/api/agents.ts`，迁移 11 个智能体请求并保留 `lib/agent-registry` 兼容 re-export；不移动 state/effect/actions/JSX。
+- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 4/12，model 与 API 边界已落位。
+- 下一步唯一入口：FR-070-03-05 只抽 breadcrumb/header/search 与 builtin section 无状态展示；页面继续持有 search/loading/error/list 与全部 actions/effects。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1329,6 +1330,24 @@
 - 明确未做：未移动请求、state/effect/actions/JSX，未修 mount error/cancel 时序，未删除综合 lib 兼容出口。
 - 回滚方式：`git revert <FR-070-03-03 结果提交>`。
 - 下一步唯一入口：FR-070-03-04 只建立 agents API 门面并迁移等价调用，补 path/body 契约测试；禁止移动状态/副作用/展示或修改样式。
+
+## 2026-08-19 FR-070-03-04 建立 Agents API 门面
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`51d6c96`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `features/agents/api/agents.ts` 与 API 契约测试，页面改从 feature API import；综合 `lib/agent-registry.ts` 改为函数兼容 re-export；同步专项清单与本台账。
+- path 所有权：builtin/workspace/generate/bindings 4 个集合路径与 publish/disable/restore/binding/run/trial-run 6 个编码动态路径集中到 `agentPaths`。
+- 请求等价：11 个现有函数继续委托 `apiGet/apiPost`，保持 POST 空对象、disable 默认 reason、binding enabled、generation undefined/history default 与 run payload 原样透传。
+- 兼容边界：node panel 继续从综合 lib 使用两个 list 函数，lib 仅 re-export agents API；skills/MCP 的类型与请求仍留在 lib，未跨阶段迁移。
+- 页面结果：只切换 import source；19 state、effect/memo/actions、JSX/DOM 和错误/请求时序零改动。
+- 定向测试：agents model/API `10 passed`，新增集合 path、动态 id 编码、run/trial 分离与 generation payload 默认值覆盖。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- E2E/视觉：智能体基线与原完整基线联合 `22 passed`。
+- 样式冻结：相对 `51d6c96` 未修改 CSS/public、DOM/className/文案/响应式；agents CSS blob不变。
+- 回滚方式：`git revert <FR-070-03-04 结果提交>`。
+- 下一步唯一入口：FR-070-03-05 只搬运 breadcrumb/header/search 与 builtin loading/error/grid/empty 展示，props/callback 注入；禁止移动状态、请求、副作用、用户智能体或 scenario。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 

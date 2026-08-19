@@ -1,7 +1,19 @@
 import { ApiError, apiDelete, apiGet, apiPost, csrfHeaders } from '@/lib/api'
 import { publicApiUrl } from '@/lib/api-config'
-import type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentDraftInput, WorkspaceAgentRunResult } from '@/features/agents/model/agents'
 export type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentDraftInput, WorkspaceAgentRunResult } from '@/features/agents/model/agents'
+export {
+  disableWorkspaceAgent,
+  generateWorkspaceAgentDraft,
+  listBuiltinSubAgents,
+  listWorkspaceAgentBindings,
+  listWorkspaceAgents,
+  publishWorkspaceAgent,
+  restoreWorkspaceAgentDraft,
+  runWorkspaceAgent,
+  saveWorkspaceAgentDraft,
+  trialRunWorkspaceAgent,
+  updateWorkspaceAgentBinding,
+} from '@/features/agents/api/agents'
 
 export interface WorkspaceSkill {
   id: string
@@ -101,77 +113,6 @@ export interface WorkspaceMcpToolInput {
 export interface DeleteResponse {
   ok: boolean
   id: string
-}
-
-export function listBuiltinSubAgents() {
-  return apiGet<BuiltinSubAgent[]>('/agents/registry/builtin-subagents')
-}
-
-export function listWorkspaceAgents() {
-  return apiGet<WorkspaceAgent[]>('/agents/registry/workspace-agents')
-}
-
-export function saveWorkspaceAgentDraft(payload: WorkspaceAgentDraftInput) {
-  return apiPost<WorkspaceAgent>('/agents/registry/workspace-agents', payload)
-}
-
-export function generateWorkspaceAgentDraft(requirement: string, options?: {
-  currentDraft?: Record<string, unknown>
-  requirementHistory?: string[]
-}) {
-  return apiPost<{
-    schemaVersion: '1'
-    name: string
-    description: string
-    category: string
-    instructions: string
-    toolNames: string[]
-    workflowRefs: string[]
-    maxSteps: number
-    runtimeMode: 'react'
-  }>('/agents/registry/workspace-agents/generate', {
-    requirement,
-    currentDraft: options?.currentDraft,
-    requirementHistory: options?.requirementHistory || [],
-  })
-}
-
-export function publishWorkspaceAgent(agentId: string) {
-  return apiPost<WorkspaceAgent>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/publish`, {})
-}
-
-export function disableWorkspaceAgent(agentId: string, reason = '') {
-  return apiPost<WorkspaceAgent>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/disable`, { reason })
-}
-
-export function restoreWorkspaceAgentDraft(agentId: string) {
-  return apiPost<WorkspaceAgent>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/restore`, {})
-}
-
-export function listWorkspaceAgentBindings() {
-  return apiGet<WorkspaceAgentBinding[]>('/agents/registry/workspace-agent-bindings')
-}
-
-export function updateWorkspaceAgentBinding(agentId: string, enabled: boolean) {
-  return apiPost<WorkspaceAgentBinding>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/binding`, { enabled })
-}
-
-export function runWorkspaceAgent(agentId: string, payload: {
-  prompt: string
-  conversationId?: string
-  approvedToolCallKeys?: string[]
-  resumeSnapshot?: Record<string, unknown> | null
-}) {
-  return apiPost<WorkspaceAgentRunResult>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/run`, payload)
-}
-
-export function trialRunWorkspaceAgent(agentId: string, payload: {
-  prompt: string
-  conversationId?: string
-  approvedToolCallKeys?: string[]
-  resumeSnapshot?: Record<string, unknown> | null
-}) {
-  return apiPost<WorkspaceAgentRunResult>(`/agents/registry/workspace-agents/${encodeURIComponent(agentId)}/trial-run`, payload)
 }
 
 export function listWorkspaceSkills(workspaceId: string) {
