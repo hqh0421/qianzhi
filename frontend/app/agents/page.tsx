@@ -17,6 +17,7 @@ import { disableWorkspaceAgent, generateWorkspaceAgentDraft, listBuiltinSubAgent
 import { AgentDraftForm } from '@/features/agents/components/agent-draft-form'
 import { AgentsHeaderBuiltinSection } from '@/features/agents/components/agents-header-builtin-section'
 import { WorkspaceAgentGrid } from '@/features/agents/components/workspace-agent-grid'
+import { WorkspaceAgentRunner } from '@/features/agents/components/workspace-agent-runner'
 import {
   appendGenerationRequirement,
   createAgentRunPayload,
@@ -239,25 +240,17 @@ export default function AgentsPage() {
             onTransition={(agent, action) => void transitionAgent(agent, action)}
           />
 
-          {runningAgent ? (
-            <div className="workspaceAgentRunner">
-              <div className="workspaceAgentRunnerHeader">
-                <div><strong>{runningAgent.name}</strong><span>{runningAgent.status === 'published' ? `固定运行发布修订 ${runningAgent.revision}` : `草稿试运行 · 修订 ${runningAgent.revision} · 不会发布`}</span></div>
-                <button onClick={() => setRunningAgent(null)} type="button">关闭</button>
-              </div>
-              <div className="workspaceAgentTranscript">
-                {runMessages.length ? runMessages.map((message, index) => <div className={message.role} key={`${message.role}-${index}`}><b>{message.role === 'user' ? '你' : runningAgent.name}</b><p>{message.content}</p></div>) : <p className="empty">发送消息，直接验证这个已发布智能体的提示词和工具配置。</p>}
-              </div>
-              {runResult?.status === 'approval_required' ? <div className="workspaceAgentApproval">
-                <span>智能体请求执行需审批的工具。</span>
-                {runResult.approvalRequests.map((request, index) => <button disabled={runLoading || !request.toolCallKey} key={request.toolCallKey || index} onClick={() => void submitAgentRun(request.toolCallKey)} type="button">批准并继续</button>)}
-              </div> : null}
-              <div className="workspaceAgentComposer">
-                <textarea disabled={runLoading || runResult?.status === 'approval_required'} value={runPrompt} onChange={(event) => setRunPrompt(event.target.value)} placeholder="输入测试消息……" />
-                <button disabled={runLoading || !runPrompt.trim() || runResult?.status === 'approval_required'} onClick={() => void submitAgentRun()} type="button">{runLoading ? '运行中…' : '发送'}</button>
-              </div>
-            </div>
-          ) : null}
+          <WorkspaceAgentRunner
+            agent={runningAgent}
+            loading={runLoading}
+            messages={runMessages}
+            onApprove={(toolCallKey) => void submitAgentRun(toolCallKey)}
+            onClose={() => setRunningAgent(null)}
+            onPromptChange={setRunPrompt}
+            onSubmit={() => void submitAgentRun()}
+            prompt={runPrompt}
+            result={runResult}
+          />
         </section>
 
         <section className="scenarioSection" aria-labelledby="scenario-title">

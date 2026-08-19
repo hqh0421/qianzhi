@@ -104,3 +104,4 @@ lib/agent-registry.ts
 - FR-070-03-05：breadcrumb/header/search/builtin section 已以 Fragment 原样迁入 98 行无状态组件；四个根仍为 agentsShell 直接子级，card id/icon/meta/footer 与 loading/error/empty 条件不变。页面降至 334 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-06：`agentDraftForm` 已原样迁入 60 行无状态受控组件；grid/.wide、generate/history/fields/actions、disabled 和 reset callback 顺序不变。页面降至 326 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-07：workspace error/grid/empty 与 card status/actions 已以 Fragment 原样迁入 46 行无状态组件；按钮条件/顺序、icon/size 和 run-open 重置语义不变。页面降至 303 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
+- FR-070-03-08：runner header/transcript/approval/composer 已原样迁入 37 行无状态组件；agent null、消息 role/key、approval 与 composer disabled、trial/published 文案不变。页面降至 296 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
