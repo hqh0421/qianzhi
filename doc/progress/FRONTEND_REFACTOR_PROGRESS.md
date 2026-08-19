@@ -123,7 +123,7 @@
 | FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-070-02-08-01 | 已完成 | `d7099de` | 本记录所在提交 | Codex | useFilesController、97 行页面组合、folder/ref 闭包门禁 | TypeScript；model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 收口 |
 | FR-070-02-09 | 已完成 | `805a2df` | 本记录所在提交 | Codex | 文件页职责、所有权、依赖、API、行数、CSS/public 与门禁复扫 | 文档审计；复用当前 TypeScript、定向 `9 passed`、完整 `17 passed` 证据 | 执行 FR-070-03 智能体页审计 |
-| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 8/12，生产样式冻结 | 执行 FR-070-03-09 Scenario section |
+| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 9/12，生产样式冻结 | 审计 FR-070-03-10 controller |
 | FR-070-03-01 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 477 行页面、19 state、11 API、DOM/CSS/副作用与十二步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-03-02 冻结基线 |
 | FR-070-03-02 | 已完成 | `6b138e6` | 本记录所在提交 | Codex | 智能体 mock、桌面截图、搜索/draft/status/binding/run/approval 门禁 | TypeScript；智能体 `5 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-03 纯 model/types |
 | FR-070-03-03 | 已完成 | `c9cb078` | 本记录所在提交 | Codex | agents DTO、draft/generation/search/scenario/run 纯 model 与兼容 type re-export | TypeScript；model `6 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-04 agents API 门面 |
@@ -132,6 +132,7 @@
 | FR-070-03-06 | 已完成 | `2318810` | 本记录所在提交 | Codex | AgentDraftForm 无状态受控展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-07 Workspace agent grid |
 | FR-070-03-07 | 已完成 | `035813a` | 本记录所在提交 | Codex | WorkspaceAgentGrid 卡片/状态/actions 无状态展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-08 Runner |
 | FR-070-03-08 | 已完成 | `6d8313a` | 本记录所在提交 | Codex | WorkspaceAgentRunner transcript/approval/composer 无状态展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-09 Scenario section |
+| FR-070-03-09 | 已完成 | `5858195` | 本记录所在提交 | Codex | AgentsScenarioSection 常量/icon/grid 无状态展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 审计 FR-070-03-10-00 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -154,9 +155,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`6d8313a`（Workspace agent grid 已抽离，联合视觉/交互 `22 passed`）。
-- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 8/12，Runner 已抽离。
-- 下一步唯一入口：FR-070-03-09 只抽 Scenario 常量、icon 映射与过滤结果展示；页面继续拥有 search/filteredScenarioCategories。
+- 当前远端基线：`5858195`（Runner 已抽离，联合视觉/交互 `22 passed`）。
+- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 9/12，Scenario section 已抽离。
+- 下一步唯一入口：FR-070-03-10-00 只审计 19 组 state、mount effect、memo 与 actions 的闭包/输入输出；不得先移动运行代码。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1424,6 +1425,24 @@
 - 样式冻结：相对 `6d8313a` 未修改 CSS/public、可见 DOM/className/文案/响应式；agents CSS blob保持 `8f08b410f64731facc67eccea6538546e369ba61`。
 - 回滚方式：`git revert <FR-070-03-08 结果提交>`。
 - 下一步唯一入口：FR-070-03-09 只搬运 Scenario 常量/icon 映射与过滤结果展示；必须保持 section/grid/card/footer 层级、icon size、搜索空态，不移动 search state 或 memo。
+
+## 2026-08-19 FR-070-03-09 抽离 AgentsScenarioSection
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`5858195`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `features/agents/components/agents-scenario-section.tsx`，把 Scenario icon 映射和原 section/grid/empty 展示整体迁入，页面只注入过滤结果，并同步专项清单与本台账。
+- DOM 等价：组件直接返回原 `.scenarioSection`，heading、eyebrow/count、grid/card top/examples/footer 与 empty 分支的层级、直接子级、className、文案和顺序不变。
+- 展示等价：六类 `ScenarioIconKey` 到 Lucide icon 的映射、13/19 icon size、category/example keys、0 个已发布智能体和场景预留 footer 保持。
+- 状态边界：search、keyword 与 filteredScenarioCategories memo 仍由页面持有；组件只接收 categories，无 state/effect/API。
+- 页面结果：296 行降至 243 行；新增 58 行无状态组件，19 组 state、mount effect、两个 memo 与所有 actions 未动。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：agents model/API `10 passed`。
+- E2E/视觉：智能体基线与原完整基线联合 `22 passed`，builtin/scenario 搜索与截图一致。
+- 样式冻结：相对 `5858195` 未修改 CSS/public、可见 DOM/className/文案/响应式；agents CSS blob 保持 `8f08b410f64731facc67eccea6538546e369ba61`。
+- 回滚方式：`git revert <FR-070-03-09 结果提交>`。
+- 下一步唯一入口：FR-070-03-10-00 只审计剩余 19 组 state、mount effect、两个 memo 与 actions 的闭包/输入输出，确认单一 controller 可整体等价搬运；不得先移动运行代码。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 

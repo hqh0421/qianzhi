@@ -105,3 +105,4 @@ lib/agent-registry.ts
 - FR-070-03-06：`agentDraftForm` 已原样迁入 60 行无状态受控组件；grid/.wide、generate/history/fields/actions、disabled 和 reset callback 顺序不变。页面降至 326 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-07：workspace error/grid/empty 与 card status/actions 已以 Fragment 原样迁入 46 行无状态组件；按钮条件/顺序、icon/size 和 run-open 重置语义不变。页面降至 303 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-08：runner header/transcript/approval/composer 已原样迁入 37 行无状态组件；agent null、消息 role/key、approval 与 composer disabled、trial/published 文案不变。页面降至 296 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
+- FR-070-03-09：Scenario icon 映射与 section/grid/card/footer/empty 已整体迁入 58 行无状态组件；页面只注入搜索过滤结果，六类 icon、keys、层级与文案不变。页面降至 243 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。

@@ -1,21 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import type { LucideIcon } from 'lucide-react'
 import {
-  BarChart3,
   Bot,
-  BriefcaseBusiness,
-  Building2,
-  GraduationCap,
-  Headphones,
-  Megaphone,
-  ShoppingBag,
   Plus,
 } from 'lucide-react'
 import { disableWorkspaceAgent, generateWorkspaceAgentDraft, listBuiltinSubAgents, listWorkspaceAgentBindings, listWorkspaceAgents, publishWorkspaceAgent, restoreWorkspaceAgentDraft, runWorkspaceAgent, saveWorkspaceAgentDraft, trialRunWorkspaceAgent, updateWorkspaceAgentBinding } from '@/features/agents/api/agents'
 import { AgentDraftForm } from '@/features/agents/components/agent-draft-form'
 import { AgentsHeaderBuiltinSection } from '@/features/agents/components/agents-header-builtin-section'
+import { AgentsScenarioSection } from '@/features/agents/components/agents-scenario-section'
 import { WorkspaceAgentGrid } from '@/features/agents/components/workspace-agent-grid'
 import { WorkspaceAgentRunner } from '@/features/agents/components/workspace-agent-runner'
 import {
@@ -33,21 +26,11 @@ import {
   serializeAgentDraft,
   workspaceAgentToDraft,
   type BuiltinSubAgent,
-  type ScenarioIconKey,
   type WorkspaceAgent,
   type WorkspaceAgentBinding,
   type WorkspaceAgentRunResult,
 } from '@/features/agents/model/agents'
 import './page.css'
-
-const scenarioAgentIcons: Record<ScenarioIconKey, LucideIcon> = {
-  education: GraduationCap,
-  ecommerce: ShoppingBag,
-  enterprise: BriefcaseBusiness,
-  marketing: Megaphone,
-  'customer-service': Headphones,
-  'data-operations': BarChart3,
-}
 
 export default function AgentsPage() {
   const [search, setSearch] = useState('')
@@ -253,43 +236,7 @@ export default function AgentsPage() {
           />
         </section>
 
-        <section className="scenarioSection" aria-labelledby="scenario-title">
-          <div className="agentsSectionHeading">
-            <div>
-              <span className="agentsSectionEyebrow muted"><Building2 size={13} /> 场景目录</span>
-              <h2 id="scenario-title">场景智能体</h2>
-              <p>先建立一级行业入口；真实智能体发布后再进入对应场景，不展示模拟数据。</p>
-            </div>
-            <span className="agentsSectionCount">规划中</span>
-          </div>
-
-          {filteredScenarioCategories.length ? (
-            <div className="scenarioGrid">
-              {filteredScenarioCategories.map((category) => {
-                const ScenarioIcon = scenarioAgentIcons[category.iconKey]
-                return (
-                  <article className="scenarioCard" key={category.id}>
-                    <div className="scenarioCardTop">
-                      <span className="scenarioIcon"><ScenarioIcon size={19} /></span>
-                      <span className="scenarioStatus">待建设</span>
-                    </div>
-                    <h3>{category.name}</h3>
-                    <p>{category.description}</p>
-                    <div className="scenarioExamples">
-                      {category.examples.map((example) => <span key={example}>{example}</span>)}
-                    </div>
-                    <footer>
-                      <span>0 个已发布智能体</span>
-                      <span>场景预留</span>
-                    </footer>
-                  </article>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="agentsState">没有匹配的行业场景。</div>
-          )}
-        </section>
+        <AgentsScenarioSection categories={filteredScenarioCategories} />
       </div>
     </main>
   )
