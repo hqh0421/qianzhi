@@ -97,7 +97,7 @@ Write-Host "  Celery Worker started in new window" -ForegroundColor Green
 # 4. Start frontend (Next.js)
 Write-Host ""
 Write-Host "[4/5] Starting frontend (Next.js + pnpm dev --turbopack)..."
-$webDir = "$root\apps\web"
+$webDir = "$root\frontend"
 
  $nextDevDir = Join-Path -Path $webDir -ChildPath '.next-dev'
 

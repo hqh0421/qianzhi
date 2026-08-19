@@ -255,7 +255,7 @@ if ($SkipBuild -or -not (Test-ShouldBuild "web")) {
         Write-Host "  Found existing $webImageVersion, removing ..." -ForegroundColor Yellow
         docker rmi -f $webImageVersion
     }
-    $webArgs = @("build", "--provenance=false", "-f", "$root\apps\web\Dockerfile", "-t", $webImageLatest)
+    $webArgs = @("build", "--provenance=false", "-f", "$root\frontend\Dockerfile", "-t", $webImageLatest)
     if ($NoCache) {
         $webArgs += "--no-cache"
         Write-Host "  web: no cache" -ForegroundColor DarkGray
