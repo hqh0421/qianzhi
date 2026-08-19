@@ -100,7 +100,7 @@
 | FR-060-06-03 | 已完成 | `f066957` | 本记录所在提交 | Codex | conversation context ID 只读 adapter、首页响应式读取 | TypeScript；定向/API `3 passed`；视觉/交互 `10 passed` | 执行 FR-060-05-02 |
 | FR-060-05-02 | 已完成 | `efd82b1` | 本记录所在提交 | Codex | workflow history availability adapter、首页读取 | TypeScript；定向 `1 passed`；视觉/交互 `10 passed` | 执行 FR-060-08 |
 | FR-060-08 | 已完成 | `18a407a` | 本记录所在提交 | Codex | Store 直连复扫、风险归类、依赖清单收口 | 文档审计；运行代码零改动 | 执行 FR-070-01 |
-| FR-070 | 进行中 | `db7e7de` | - | Codex | 其他大模块 | 工作区设置、文件页已收口 | FR-070-03 智能体页冻结基线 |
+| FR-070 | 进行中 | `db7e7de` | - | Codex | 其他大模块 | 工作区设置、文件页、智能体页已收口 | FR-070-04 模型设置页审计 |
 | FR-070-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 工作区设置页九步渐进拆分 | TypeScript、定向/API、视觉/交互与样式冻结持续通过 | 执行 FR-070-02-01 文件页审计 |
 | FR-070-01-01 | 已完成 | `db7e7de` | 本记录所在提交 | Codex | 页面职责、DOM/API 冻结、九步迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-01-02 |
 | FR-070-01-02 | 已完成 | `a7e4f8f` | 本记录所在提交 | Codex | 工作区设置纯 model、页面调用、定向测试 | TypeScript；model/API `7 passed`；视觉/交互 `10 passed` | 执行 FR-070-01-03 |
@@ -123,7 +123,7 @@
 | FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-070-02-08-01 | 已完成 | `d7099de` | 本记录所在提交 | Codex | useFilesController、97 行页面组合、folder/ref 闭包门禁 | TypeScript；model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 收口 |
 | FR-070-02-09 | 已完成 | `805a2df` | 本记录所在提交 | Codex | 文件页职责、所有权、依赖、API、行数、CSS/public 与门禁复扫 | 文档审计；复用当前 TypeScript、定向 `9 passed`、完整 `17 passed` 证据 | 执行 FR-070-03 智能体页审计 |
-| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 11/12，生产样式冻结 | 执行 FR-070-03-11 阶段收口 |
+| FR-070-03 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 智能体页十二步渐进拆分 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed`；CSS blob 不变 | 执行 FR-070-04-01 模型设置页审计 |
 | FR-070-03-01 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 477 行页面、19 state、11 API、DOM/CSS/副作用与十二步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-03-02 冻结基线 |
 | FR-070-03-02 | 已完成 | `6b138e6` | 本记录所在提交 | Codex | 智能体 mock、桌面截图、搜索/draft/status/binding/run/approval 门禁 | TypeScript；智能体 `5 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-03 纯 model/types |
 | FR-070-03-03 | 已完成 | `c9cb078` | 本记录所在提交 | Codex | agents DTO、draft/generation/search/scenario/run 纯 model 与兼容 type re-export | TypeScript；model `6 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-04 agents API 门面 |
@@ -135,6 +135,7 @@
 | FR-070-03-09 | 已完成 | `5858195` | 本记录所在提交 | Codex | AgentsScenarioSection 常量/icon/grid 无状态展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 审计 FR-070-03-10-00 controller |
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
+| FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -157,9 +158,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`e24ea6d`（Agents controller 审计已完成，运行代码零改动）。
-- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 11/12，单一 controller 已抽离，页面为 90 行组合层。
-- 下一步唯一入口：FR-070-03-11 只复扫职责/所有权/依赖/API/行数、CSS/public 与完整门禁证据，以独立文档提交关闭智能体页阶段。
+- 当前远端基线：`803be7c`（智能体单一 controller 已抽离并通过联合视觉/交互 `22 passed`）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已完成并收口；下一模块为模型设置。
+- 下一步唯一入口：FR-070-04-01 模型设置页审计；先定位页面并冻结职责、state/effect/API、DOM/CSS/public、现有测试和最小迁移顺序，不修改运行代码。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1480,6 +1481,26 @@
 - 样式冻结：相对 `e24ea6d` 未修改 CSS/public、DOM/className/文案/响应式；agents CSS blob 保持 `8f08b410f64731facc67eccea6538546e369ba61`。
 - 回滚方式：`git revert <FR-070-03-10-01 结果提交>`。
 - 下一步唯一入口：FR-070-03-11 仅复扫智能体页最终职责/所有权/依赖/行数/API、CSS/public 和门禁证据，完成阶段收口；不得顺带修改运行代码。
+
+## 2026-08-19 FR-070-03-11 智能体页阶段收口
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`803be7c`
+- 结果提交：本记录所在提交
+- 修改范围：只更新本台账与 `FRONTEND_AGENTS_INVENTORY.md`；运行代码、测试、CSS/public 零改动。
+- 最终职责：`app/agents/page.tsx` 为 90 行路由组合层，只保留 workspace section heading 和五个 feature 展示组件组合；搜索、19 组 state、mount effect、两个 memo、11 个 API 调用与全部 CRUD/generate/binding/run actions 由单一 controller 持有。
+- feature 所有权：`features/agents` 包含 207 行纯 model、90 行 API facade、5 个无状态展示组件和 208 行 controller；依赖保持 page → components/hook → API/model，API → `lib/api`，未形成反向或跨 feature 依赖。
+- 兼容边界：`lib/agent-registry.ts` 继续保留 agents type/API re-export 以服务尚未进入 FR-070-08 的 node panel，并继续拥有 skills/MCP；只能在 FR-080 无调用复扫后删除。
+- API 复扫：页面无 `features/agents/api`、`lib/agent-registry`、`apiGet/apiPost` 或具体请求函数直连；11 个 agents 请求均收敛在 facade/controller，path/body 契约测试 `10 passed`。
+- 行数证据：页面由初始 477 行降至 90 行；controller 208 行。未为减行继续拆分 workspace section heading，也未混入 node panel/chat hooks。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 在代码基线 `803be7c` 前通过。
+- 定向测试：agents model/API `10 passed`。
+- E2E/视觉：智能体 characterization 与原完整基线联合 `22 passed`，覆盖截图、搜索、generate/save、status/binding、trial/published run 与 approval resume。
+- 样式冻结：阶段起点 `bfd2488` 与 `803be7c` 的 `frontend/app/agents/page.css` blob 均为 `8f08b410f64731facc67eccea6538546e369ba61`；全阶段 CSS/public diff 无输出。
+- 最终结论：FR-070-03 十二步全部完成，达到 route composition → feature components/controller → API/model 的既定所有权目标；已知 mount error/cancel 语义按冻结契约保留，不在无样式重构中修正。
+- 回滚方式：本步骤仅文档，可 `git revert <FR-070-03-11 结果提交>`；代码按 FR-070-03 各独立结果提交逆序回滚。
+- 下一步唯一入口：FR-070-04-01 模型设置页审计；先定位并冻结职责/state/effect/API/DOM/CSS/public、既有测试和最小迁移顺序，禁止先移动运行代码。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 

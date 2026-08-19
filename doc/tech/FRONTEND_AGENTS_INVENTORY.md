@@ -125,3 +125,9 @@ mount effect 必须原样整体搬运：builtin、workspace agents、bindings �
 hook 无业务参数，依赖仅指向 `features/agents/api/agents.ts` 与 `features/agents/model/agents.ts`；页面解构输出并组合现有四个展示组件。页面仍直接拥有 workspace section heading 的 JSX，controller 步骤不新增组件、不动 DOM/CSS/public。
 
 FR-070-03-10-01 已按上述边界完成：19 组 state、单一 mount effect、两个 memo 与全部动作整体迁入 208 行 `useAgentsController`；页面降至 90 行且不再直连 React 状态/副作用或 agents API。TypeScript、model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
+
+## 9. 阶段收口（FR-070-03-11）
+
+FR-070-03 十二步全部完成。路由页最终 90 行，只组合既有 DOM heading、5 个无状态 feature 组件和单一 controller；页面无 React state/effect/memo、agents API 或综合 lib 直连。feature 内部依赖单向，11 个 API 契约集中，controller 保留所有冻结时序。
+
+阶段起点 `bfd2488` 与最终代码基线 `803be7c` 的 agents CSS blob 同为 `8f08b410f64731facc67eccea6538546e369ba61`，CSS/public 零变化；最终门禁为 TypeScript、model/API `10 passed`、联合视觉/交互 `22 passed`。兼容 re-export 留待 FR-080，下一步进入 FR-070-04 模型设置页审计。
