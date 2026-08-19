@@ -106,3 +106,20 @@ lib/agent-registry.ts
 - FR-070-03-07：workspace error/grid/empty 与 card status/actions 已以 Fragment 原样迁入 46 行无状态组件；按钮条件/顺序、icon/size 和 run-open 重置语义不变。页面降至 303 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-08：runner header/transcript/approval/composer 已原样迁入 37 行无状态组件；agent null、消息 role/key、approval 与 composer disabled、trial/published 文案不变。页面降至 296 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-09：Scenario icon 映射与 section/grid/card/footer/empty 已整体迁入 58 行无状态组件；页面只注入搜索过滤结果，六类 icon、keys、层级与文案不变。页面降至 243 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
+
+## 8. Controller 闭包审计（FR-070-03-10-00）
+
+单一 `useAgentsController` 可以整体持有当前页面的 19 组 state：
+
+- 搜索/builtin：search、builtinAgents、builtinLoading、builtinError；
+- workspace：workspaceAgents、bindings、workspaceError；
+- draft/generation：showCreate、saving、generating、generationRequirement、generationHistory、generatedChanges、draft；
+- runner：runningAgent、runPrompt、runResult、runMessages、runLoading。
+
+`emptyDraft = createEmptyAgentDraft()` 当前在每次 render 创建，并被 draft 初值、save 成功和 cancel callback 闭包使用。迁移时它与上述 state/actions 一起进入 hook，不使用 module singleton 或 memo 改变数组引用语义。
+
+mount effect 必须原样整体搬运：builtin、workspace agents、bindings 并行启动；builtin success、builtin error 分支与 loading finally 才检查 cancelled；workspace/bindings setter 不检查；bindings 首个 catch 继续吞错，后续 catch 的既有可达性不修正；cleanup 只写 cancelled，不增加 AbortController。
+
+两个 memo 保持为 builtin `[builtinAgents, keyword]` 与 scenario `[keyword]`。refresh/save/generate/edit/transition/toggleBinding/submitRun 和页面现有的 create toggle/cancel/end iteration/open runner/close runner setters 必须由 hook 同一闭包输出，保留头部 upsert、原位 map、history 截断、loading/error finally、approval resume 和消息追加顺序。
+
+hook 无业务参数，依赖仅指向 `features/agents/api/agents.ts` 与 `features/agents/model/agents.ts`；页面解构输出并组合现有四个展示组件。页面仍直接拥有 workspace section heading 的 JSX，controller 步骤不新增组件、不动 DOM/CSS/public。
