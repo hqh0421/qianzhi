@@ -89,3 +89,11 @@ lib/model-catalog.ts
 - FR-070-04-05：ProviderIcon 78 行、DefaultModelSelect 39 行、ProviderCard 137 行已原样迁入 feature components；主组件与共享 ModelCatalogSelect 消费者更新为单向 feature import，内部 JSX/state/props 零改动。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-06：574 行 provider-modals 已原样迁入 feature components；五个 modal、三类 compatibility type export、preset effect、overlay/role/form/disabled 全部保留。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-07：notices/default/configured/catalog 与四类 modal composition 已以 Fragment 迁入 185 行无状态 ModelSettingsView；主组件 768→626 行，13 state/ref/effects/memo/actions 未动。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
+
+## 8. Controller 闭包审计（FR-070-04-08-00）
+
+单一 `useModelSettingsController` 将整体持有 catalog/loading/saving/error、query/modelTypeFilter、modelForm/credentialForm/pendingModelDelete/pendingProviderDelete、testingModelId/testResults/autoTestTrigger 共 13 组 state，以及 pendingAutoTests ref。
+
+两个 effect 不可拆分或优化：mount effect 无依赖调用 loadCatalog；queue effect 仅依赖 trigger，顺序 shift ref 中测试，逐项设置 testing/error/results，thinkingDisabled 更新 catalog/toast，cleanup 只设置 cancelled。保存凭据先捕获全部模型测试信息、persist 成功才关 modal并 push/trigger；保存模型在 create 分支现场生成 ID/createdAt，persist 成功后按服务端 catalog 重新解析 resultKey 再 push/trigger。
+
+load/persist、catalog helper closure、silent/manual test、provider delete、三类 open、credential/model save、model delete、default set/clear、enable pretest/toggle 共 15 组动作与四个 memo 整体迁入。hook 无业务输入，只依赖 feature API/model、model catalog defaults 与 toast store；输出值/setters/actions供 ModelSettingsView 适配器组合，不暴露 queue ref 或通用 API。

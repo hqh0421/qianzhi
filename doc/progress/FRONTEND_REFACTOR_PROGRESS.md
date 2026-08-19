@@ -136,7 +136,7 @@
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
-| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 7/11，生产样式冻结 | 审计 FR-070-04-08 controller |
+| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 8/11，生产样式冻结 | 执行 FR-070-04-08-01 controller |
 | FR-070-04-01 | 已完成 | `78f3bb6` | 本记录所在提交 | Codex | 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、API/DOM/CSS 与十一步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-04-02 冻结基线 |
 | FR-070-04-02 | 已完成 | `a961a93` | 本记录所在提交 | Codex | 模型设置 auth/API mock、桌面截图、搜索/筛选/CRUD/default/toggle/test/modal 门禁 | TypeScript；模型设置 `5 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-03 纯 model/types |
 | FR-070-04-03 | 已完成 | `1318abc` | 本记录所在提交 | Codex | 表单 types/mapping、provider/catalog 查找更新、搜索/筛选/统计/default/options 纯 model | TypeScript；model+页面 `11 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-04 API 门面 |
@@ -144,6 +144,7 @@
 | FR-070-04-05 | 已完成 | `c0b6519` | 本记录所在提交 | Codex | ProviderIcon/DefaultModelSelect/ProviderCard feature 归属与消费者 imports | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-06 弹窗归属 |
 | FR-070-04-06 | 已完成 | `5343594` | 本记录所在提交 | Codex | 574 行 provider modals 全量 feature 归属与全部导出保留 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-07 页面展示壳 |
 | FR-070-04-07 | 已完成 | `8420aed` | 本记录所在提交 | Codex | 185 行 ModelSettingsView notices/default/configured/catalog/modals 无状态展示壳 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 审计 FR-070-04-08-00 controller |
+| FR-070-04-08-00 | 已完成 | `5c0ed01` | 本记录所在提交 | Codex | 13 state、pending queue ref、2 effect、4 memo、15 actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-04-08-01 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -166,9 +167,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`8420aed`（完整模型设置 modals 已归入 feature，联合 `27 passed`）。
-- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 7/11，无状态页面展示壳已抽离。
-- 下一步唯一入口：FR-070-04-08-00 只审计 13 state、pendingAutoTests ref、两个 effect、四个 memo 与全部 actions 的闭包/输入输出；不得先移动运行代码。
+- 当前远端基线：`5c0ed01`（ModelSettingsView 已抽离，定向 `14 passed`、联合 `27 passed`）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 8/11，controller 闭包审计已完成。
+- 下一步唯一入口：FR-070-04-08-01 新增单一 `useModelSettingsController` 并整体搬运 13 state、queue ref、两个 effect、四个 memo 与全部 actions；页面适配器只组合 view props，禁止分批移动或修正队列语义。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1627,6 +1628,25 @@
 - 样式冻结：相对 `8420aed` 未修改 CSS/public、可见 DOM/className/文案/响应式；模型设置 CSS blob不变。
 - 回滚方式：`git revert <FR-070-04-07 结果提交>`。
 - 下一步唯一入口：FR-070-04-08-00 只审计剩余 13 state、ref、两个 effect、四个 memo 与 actions 的完整闭包，确认单一 controller 可整体等价搬运；不得先改运行代码。
+
+## 2026-08-19 FR-070-04-08-00 Model Settings Controller 审计
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`5c0ed01`
+- 结果提交：本记录所在提交
+- 修改范围：只更新本台账与 `FRONTEND_MODEL_SETTINGS_INVENTORY.md`；运行代码、测试、CSS/public 零改动。
+- 状态闭包：13 组 state 分为 catalog/load/save/error 4、search/filter 2、model/credential/delete forms 4、testing/results/trigger 3；pendingAutoTests ref 与 autoTestTrigger 不可拆分。
+- mount effect：无依赖调用 loadCatalog，保留 loading/error/catalog/finally 顺序；不增加 cancelled/abort，也不改变首次 default catalog 展示。
+- queue effect：仅依赖 autoTestTrigger，trigger=0 或空队列直接返回；while 逐个 shift，逐项 testing/error/test/result，thinkingDisabled 时 immutable catalog 写入与 toast，finally 清 testing；cleanup 只设置 cancelled。不得并行化、清空 ref、合并手动 test 或改变成功消息前缀。
+- 动作闭包：load/persist、catalog provider update/owner lookup、silent/manual test、provider delete、open forms、credential save/queue、model create/edit/save/queue、model delete/results cleanup、default set/clear、enable pretest/toggle 共 15 组必须整体迁入。
+- 非纯时序：createModelId 的 Date.now/Math.random 与 createdAt 的 new Date 必须继续只在 saveModel create 分支执行；credential/model mask、endpoint inheritance、fullUrl null/boolean 与保存成功后关 modal/排队顺序保持。
+- 派生闭包：四个 memo 的依赖保持 `[catalog.providers, query]`、`[modelTypeFilter, searchedProviders]`、`[searchedProviders]`、`[catalog.providers]`；configured/enabled/modelsForType 继续由纯 model 派生。
+- controller 输入/输出：hook 无业务参数，只依赖 model settings API/model、model catalog defaults 与 toast store；输出 ModelSettingsView 所需全部值/setters/actions，不向适配器暴露通用 api 或 queue ref。
+- 风险判断：现有 5 项 characterization 覆盖 create/persist/auto queue、manual/silent test、default/toggle、credential multi-test 与 delete，允许单一 hook 整体搬运；不在迁移中补行为修复。
+- 验证证据：文档审计；运行代码零改动，复用 `5c0ed01` 的 TypeScript、定向 `14 passed`、联合 `27 passed`。
+- 回滚方式：本步骤仅文档，可 `git revert <FR-070-04-08-00 结果提交>`。
+- 下一步唯一入口：FR-070-04-08-01 新增 `features/model-settings/hooks/use-model-settings-controller.ts` 并整体搬运；适配器只解构并组合 ModelSettingsView，完整门禁后独立提交。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
