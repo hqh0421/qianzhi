@@ -99,6 +99,7 @@ features/files/components
 - FR-070-02-06：loading/empty/list 三个互斥分支已原样迁入无 wrapper 的 `FilesList`；filesList 直接子级、display:contents 后代、footer span 顺序与 folder/actions 事件保持，页面降至 262 行。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-07：editor/create/delete overlay/modal 已分别迁入三个无状态 Dialog；条件根仍为 filesPage 直接子级，页面保留全部 state/actions。model/API `9 passed`、完整视觉/交互 `16 passed`，CSS/public 零改动。
 - FR-070-02-08-01：22 组 state、ref、load/debounce effects、memos 与全部 actions 已整体迁入唯一无入参 `useFilesController`；页面降至 97 行纯组合层，不再直接依赖 React state/effect、files API/model。新增文件夹内 create/upload `folder_id` 与 upload input reset 断言；model/API `9 passed`、完整视觉/交互 `17 passed`，CSS/public 零改动。
+- FR-070-02-09：最终复扫确认 97 行页面只组合六个 components 与单一 controller，所有请求集中于 files API，model/components/hook 依赖方向符合目标。当前 `frontend` 新路径 TypeScript、model/API `9 passed`、完整视觉/交互 `17 passed`；文件页 CSS 与 `249c414` 初始 blob 完全一致，阶段正式收口。
 
 ## 7. Controller 审计结论
 
@@ -117,3 +118,7 @@ features/files/components
 页面最终只组合 `FilesPageHeader`、`FilesOptions`、`FilesList` 和三个 Dialog，不直接依赖 files API/model 或 React state hooks。controller 迁移必须保持 load dependencies、setter 顺序、reload/close 顺序、finally/ref reset 和错误文案，禁止同时增加 AbortController、reducer 或请求竞争修复。
 
 代码步骤需在既有门禁上增强文件夹内 create/upload 的 `folder_id` 和 upload input reset 断言，以证明迁移后的 actions 捕获当前 folder/ref，而非旧闭包。
+
+## 8. 阶段收口结论
+
+FR-070-02 十步已全部完成。最终所有权与第 5 节目标一致：route page 只组合，controller 持有浏览器状态与副作用，API 门面独占网络契约，model 持有确定性规则，components 保留原 DOM。文件页不再需要结构迁移；任何 stale request、错误策略、可访问性或视觉调整都必须作为独立功能项目处理，不能混入后续无样式重构。
