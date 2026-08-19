@@ -1,0 +1,7 @@
+{
+  "name": "forex",
+  "description": "外汇辅助交易场景 — 迁移自 forex-poc，模拟银行定价/风控/成交三大系统",
+  "version": "1.0.0",
+  "baseDelay": 200,
+  "baseUrl": "/api/forex"
+}
