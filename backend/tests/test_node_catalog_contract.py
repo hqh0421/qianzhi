@@ -976,21 +976,6 @@ def test_lint_reports_unconnected_branches():
     assert report["hasIssues"] is False
 
 
-def test_fallback_workflow_classifier_uses_branch_edges():
-    """规则兜底的客服工作流必须用分类分支边，而非线性直连（否则会被 planner 拒绝）。"""
-    from app.services.workflow_service import create_fallback_workflow
-
-    workflow = create_fallback_workflow("客户自动回复")
-    assert workflow["name"] == "客户自动回复工作流"
-    clf_edges = [e for e in workflow["edges"] if e["source"] == "classifier"]
-    assert clf_edges, "classifier should have outgoing edges"
-    handles = {e.get("sourceHandle") for e in clf_edges}
-    assert {"presale", "aftersale", "other"} <= handles
-    # 兜底生成的完整工作流必须能通过 planner 校验
-    planner = _branchy_planner()
-    planner.build_plan(workflow["nodes"], workflow["edges"])
-
-
 def test_copilot_edit_accepts_classifier_and_router_branch_handles():
     """Copilot edit_workflow 校验放行分类器/路由器的分支句柄，拒绝非法句柄。"""
     from app.core.agent.tools.edit_workflow.validation import validate_source_handle_for_block

@@ -41,6 +41,8 @@ import { useExecutionStore } from '@/stores/execution'
 import { useWorkflowExecutionPageStoreAdapter } from '@/features/workflows/store/use-workflow-execution-page-store-adapter'
 import { useWorkflowHistoryAvailability } from '@/features/workflows/store/use-workflow-history-store-adapter'
 import { useAutoSave, notifySaveStatus } from '@/components/workflow/auto-save'
+import { getLayoutByElk, applyElkLayout } from '@/components/workflow/utils/elk-layout'
+import { getWorkflowToolbarCanvasInstance } from '@/features/workflows/store/use-workflow-toolbar-store-adapter'
 import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
@@ -332,6 +334,22 @@ export default function HomePage() {
   const skipConversationLoadRef = useRef(false)
   const canvasStreamingRef = useRef(false)
   const canvasReplayAbortRef = useRef<AbortController | null>(null)
+
+  // ── 生成完成后自动全图布局（复用 ELK 引擎） ──
+  const autoLayoutAfterGeneration = useCallback(async () => {
+    try {
+      const { nodes, edges, setNodes } = useWorkflowStore.getState()
+      if (!nodes.length) return
+      const layout = await getLayoutByElk(nodes, edges)
+      const updated = applyElkLayout(nodes, layout)
+      setNodes(updated)
+      requestAnimationFrame(() => {
+        getWorkflowToolbarCanvasInstance()?.fitView({ padding: 0.2, duration: 300 })
+      })
+    } catch (e) {
+      console.error('Auto layout after generation failed:', e)
+    }
+  }, [])
 
   async function applyWorkflowWithCanvasReplay(
     nextWorkflow: WorkflowDefinition,
@@ -733,6 +751,7 @@ export default function HomePage() {
               if (canvasApplied) {
                 setWorkflowError('')
                 useToastStore.getState().addToast('success', '工作流修改已应用，画布已同步最新结果。')
+                await autoLayoutAfterGeneration()
               } else {
                 const interruptedMessage = '工作流修改已应用，但画布同步被中止，请重新打开该工作流刷新画布。'
                 completionFallback = interruptedMessage
@@ -792,6 +811,9 @@ export default function HomePage() {
             // 先添加空的 assistant 消息，后续 chunk 逐块更新
             conversation.addAssistantMessage('', undefined, workflowContextKey)
             void applyWorkflowWithCanvasReplay(wf, undefined, { activateModule: false })
+              .then(async (ok) => {
+                if (ok) await autoLayoutAfterGeneration()
+              })
           },
           onChunk: (text) => {
             streamedText += text
@@ -863,6 +885,7 @@ export default function HomePage() {
       const savedWorkflow = data.workflow
       notifySaveStatus('saved')
       await applyWorkflowWithCanvasReplay(savedWorkflow, data.workflowDiff || preview.workflowDiff)
+      await autoLayoutAfterGeneration()
       setPendingWorkflowPreview(null)
       useConversationStore.getState().addAssistantMessage('已确认并应用本次预览变更。', {
         toolCalls: data.toolCalls || preview.toolCalls,
@@ -1053,6 +1076,8 @@ export default function HomePage() {
 
           void applyWorkflowWithCanvasReplay(wf, meta.workflowDiff as WorkflowDiff | undefined, {
             isNewWorkflow,
+          }).then(async (ok) => {
+            if (ok) await autoLayoutAfterGeneration()
           })
         }
         conversation.setGenerating(false, chatContextKey)
