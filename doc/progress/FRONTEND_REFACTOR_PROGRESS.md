@@ -136,9 +136,10 @@
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
-| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 2/11，生产样式冻结 | 执行 FR-070-04-03 纯 model/types |
+| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 3/11，生产样式冻结 | 执行 FR-070-04-04 API 门面 |
 | FR-070-04-01 | 已完成 | `78f3bb6` | 本记录所在提交 | Codex | 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、API/DOM/CSS 与十一步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-04-02 冻结基线 |
 | FR-070-04-02 | 已完成 | `a961a93` | 本记录所在提交 | Codex | 模型设置 auth/API mock、桌面截图、搜索/筛选/CRUD/default/toggle/test/modal 门禁 | TypeScript；模型设置 `5 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-03 纯 model/types |
+| FR-070-04-03 | 已完成 | `1318abc` | 本记录所在提交 | Codex | 表单 types/mapping、provider/catalog 查找更新、搜索/筛选/统计/default/options 纯 model | TypeScript；model+页面 `11 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-04 API 门面 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -161,9 +162,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`a961a93`（模型设置页审计完成，运行代码零改动）。
-- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 2/11，专项基线已冻结。
-- 下一步唯一入口：FR-070-04-03 只迁移搜索/统计/default/options、catalog update、form/payload 等确定性纯 model/types 并补定向测试；不得移动 JSX/state/effect/API 或修改样式。
+- 当前远端基线：`1318abc`（模型设置专项 `5 passed`、联合视觉/交互 `27 passed`）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 3/11，纯 model/types 已迁移。
+- 下一步唯一入口：FR-070-04-04 建立 model settings API 门面并迁移 8 个等价调用点，补 method/path/body 契约测试；不得移动 state/effect/JSX 或修改样式。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1537,6 +1538,24 @@
 - 样式冻结：相对 `a961a93` 未修改生产代码、CSS/public；模型设置 CSS blob 保持 `e05e793e3253d42fd28d7cf3fd4453833831c770`。
 - 回滚方式：`git revert <FR-070-04-02 结果提交>`；只回退测试、截图和记录。
 - 下一步唯一入口：FR-070-04-03 只抽确定性纯 model/types 并补测试；禁止移动 JSX、13 state、ref、effect、API 或修改样式。
+
+## 2026-08-19 FR-070-04-03 抽离模型设置纯 Model/Types
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`1318abc`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `features/model-settings/model/model-settings.ts` 与纯函数测试；主组件切换等价调用；provider-modals 的三类 form state 改为 type import + compatibility re-export。
+- 纯 model：迁移 provider configured、catalog provider immutable update、model owner lookup、create/edit/credential form mapping、provider/model 字段搜索、type filter/count、enabled count、enabled default map 与 type options，共 12 个确定性出口。
+- 类型所有权：ModelFormState、CredentialFormState、ProviderFormState、PendingModelDelete 归入 feature model；app-local modals 暂保前三类 type re-export，避免提前破坏消费者，待组件归属步骤统一迁移。
+- 行为等价：保留 provider/type/model 搜索字段与 normalization、provider order、enabled/default 条件、baseUrl/fullUrl fallback、form 默认参数和 immutable reference 行为；createModelId/createdAt、state/effect/API/JSX 未动。
+- 页面结果：主组件 820 行降至 768 行；新增 126 行纯 model。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：纯 model `6 passed`，与模型设置页面合计 `11 passed`。
+- 联合 E2E/视觉：模型设置、智能体与原完整基线 `27 passed`。
+- 样式冻结：相对 `1318abc` 未修改 CSS/public、DOM/className/文案/响应式；模型设置 CSS blob 不变。
+- 回滚方式：`git revert <FR-070-04-03 结果提交>`。
+- 下一步唯一入口：FR-070-04-04 只建立 typed API facade 并迁移 GET/PUT catalog、POST test、PUT default、PATCH enabled 的 8 个等价调用点；不得移动状态、副作用、展示或修改样式。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 

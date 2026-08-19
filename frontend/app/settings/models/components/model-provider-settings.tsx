@@ -3,16 +3,27 @@ import { ArrowUpRight, CircleHelp, Plus, Search } from 'lucide-react'
 import { builtInProviderIds, cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import { useToastStore } from '@/stores/toast'
+import {
+  countEnabledModels,
+  countProviderTypes,
+  createAddModelForm,
+  createCredentialForm,
+  createEditModelForm,
+  filterProvidersByType,
+  findProviderForModel as findCatalogProviderForModel,
+  getDefaultModels,
+  getModelsForType,
+  providerConfigured,
+  searchModelProviders,
+  updateCatalogProvider,
+  type CredentialFormState,
+  type ModelFormState,
+  type PendingModelDelete,
+} from '@/features/model-settings/model/model-settings'
 import ProviderCard from './provider-card'
 import DefaultModelSelect from './default-model-select'
 import ProviderIcon from './provider-icon'
-import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal, type CredentialFormState, type ModelFormState } from './provider-modals'
-
-type PendingModelDelete = { providerId: CatalogProviderId; providerName: string; modelId: string; modelName: string }
-
-function providerConfigured(provider: CatalogProvider) {
-  return provider.models.length > 0
-}
+import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal } from './provider-modals'
 
 function createModelId() {
   return `mdl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
@@ -154,14 +165,11 @@ export default function ModelProviderSettings() {
   }
 
   function buildNextCatalog(providerId: CatalogProviderId, updater: (provider: CatalogProvider) => CatalogProvider) {
-    return {
-      ...catalog,
-      providers: catalog.providers.map(provider => provider.id === providerId ? updater(provider) : provider),
-    }
+    return updateCatalogProvider(catalog, providerId, updater)
   }
 
   function findProviderForModel(model: CatalogModel) {
-    return catalog.providers.find(provider => provider.models.some(item => item.id === model.id))
+    return findCatalogProviderForModel(catalog, model)
   }
 
   async function runModelConnectionTest(provider: CatalogProvider, model: CatalogModel, options: { silent?: boolean } = {}) {
@@ -254,49 +262,17 @@ export default function ModelProviderSettings() {
 
   function openAddModel(provider: CatalogProvider) {
     setError('')
-    setModelForm({
-      mode: 'create',
-      providerId: provider.id,
-      name: '',
-      modelId: '',
-      type: provider.supportedTypes[0],
-      baseUrl: provider.credentialBaseUrl,
-      fullUrl: provider.credentialFullUrl,
-      apiKey: '',
-      temperature: 0.7,
-      maxTokens: 12000,
-      contextWindow: 128000,
-      thinkingMode: false,
-    })
+    setModelForm(createAddModelForm(provider))
   }
 
   function openEditModel(provider: CatalogProvider, model: CatalogModel) {
     setError('')
-    setModelForm({
-      mode: 'edit',
-      modelIdValue: model.id,
-      providerId: provider.id,
-      name: model.name,
-      modelId: model.modelId,
-      type: model.type,
-      baseUrl: model.baseUrl || provider.credentialBaseUrl,
-      fullUrl: model.fullUrl ?? provider.credentialFullUrl,
-      apiKey: model.apiKey,
-      temperature: model.temperature,
-      maxTokens: model.maxTokens,
-      contextWindow: model.contextWindow,
-      thinkingMode: model.thinkingMode,
-    })
+    setModelForm(createEditModelForm(provider, model))
   }
 
   function openCredentials(provider: CatalogProvider) {
     setError('')
-    setCredentialForm({
-      providerId: provider.id,
-      baseUrl: provider.credentialBaseUrl,
-      fullUrl: provider.credentialFullUrl,
-      apiKey: provider.credentialApiKey,
-    })
+    setCredentialForm(createCredentialForm(provider))
   }
 
   async function saveCredentials() {
@@ -597,48 +573,20 @@ export default function ModelProviderSettings() {
   }
 
   const searchedProviders = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
-    return catalog.providers.filter((provider) => {
-      const providerHit = !normalizedQuery || [provider.name, provider.description, provider.vendor]
-        .some(text => text.toLowerCase().includes(normalizedQuery))
-      const modelHit = Boolean(normalizedQuery) && provider.models.some(model =>
-        [model.name, model.modelId, modelTypeLabels[model.type]]
-          .some(text => text.toLowerCase().includes(normalizedQuery)),
-      )
-      return providerHit || modelHit
-    })
+    return searchModelProviders(catalog.providers, query)
   }, [catalog.providers, query])
-  const availableProviders = useMemo(() => searchedProviders.filter(provider =>
-    modelTypeFilter === 'all' || provider.supportedTypes.includes(modelTypeFilter),
-  ), [modelTypeFilter, searchedProviders])
-  const providerTypeCounts = useMemo(() => ({
-    all: searchedProviders.length,
-    llm: searchedProviders.filter(provider => provider.supportedTypes.includes('llm')).length,
-    'text-embedding': searchedProviders.filter(provider => provider.supportedTypes.includes('text-embedding')).length,
-    rerank: searchedProviders.filter(provider => provider.supportedTypes.includes('rerank')).length,
-  }), [searchedProviders])
+  const availableProviders = useMemo(() => filterProvidersByType(searchedProviders, modelTypeFilter), [modelTypeFilter, searchedProviders])
+  const providerTypeCounts = useMemo(() => countProviderTypes(searchedProviders), [searchedProviders])
 
   const configuredProviders = catalog.providers.filter(providerConfigured)
-  const enabledModels = catalog.providers.reduce(
-    (sum, provider) => sum + provider.models.filter(model => model.enabled).length,
-    0,
-  )
+  const enabledModels = countEnabledModels(catalog.providers)
   const defaultModelTypes = ['llm', 'text-embedding', 'rerank'] as const
   const defaultModels = useMemo(() => {
-    const result: Partial<Record<CatalogModelType, string>> = {}
-    for (const provider of catalog.providers) {
-      for (const model of provider.models) {
-        if (model.enabled && model.isDefault)
-          result[model.type] = model.id
-      }
-    }
-    return result
+    return getDefaultModels(catalog.providers)
   }, [catalog.providers])
 
   function modelsForType(type: CatalogModelType) {
-    return catalog.providers.flatMap(provider => provider.models
-      .filter(model => model.enabled && model.type === type)
-      .map(model => ({ model, provider })))
+    return getModelsForType(catalog.providers, type)
   }
 
   return (

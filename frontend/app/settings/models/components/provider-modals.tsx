@@ -2,39 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ChevronDown, Search, Trash2, X } from 'lucide-react'
 import { modelTypeLabels, type CatalogModelType, type CatalogProvider, type CatalogProviderId } from '@/lib/model-catalog'
 import { loadProviderModelPresets, type RagflowModelPreset } from '@/lib/ragflow-model-presets'
+import type { CredentialFormState, ModelFormState, ProviderFormState } from '@/features/model-settings/model/model-settings'
+
+export type { CredentialFormState, ModelFormState, ProviderFormState } from '@/features/model-settings/model/model-settings'
 
 const thinkingSupportedProviderIds = new Set<CatalogProviderId>(['anthropic', 'openai', 'azure-openai'])
-
-export type ModelFormState = {
-  mode: 'create' | 'edit'
-  modelIdValue?: string
-  providerId: CatalogProviderId
-  name: string
-  modelId: string
-  type: CatalogModelType
-  baseUrl: string
-  fullUrl: boolean
-  apiKey: string
-  temperature: number
-  maxTokens: number
-  contextWindow: number
-  thinkingMode: boolean
-}
-
-export type CredentialFormState = {
-  providerId: CatalogProviderId
-  baseUrl: string
-  fullUrl: boolean
-  apiKey: string
-}
-
-export type ProviderFormState = {
-  name: string
-  id: string
-  baseUrl: string
-  fullUrl: boolean
-  apiKey: string
-}
 
 export function DeleteModelConfirmModal({
   modelName,
