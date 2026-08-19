@@ -136,8 +136,9 @@
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
-| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 1/11，生产样式冻结 | 执行 FR-070-04-02 冻结基线 |
+| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 2/11，生产样式冻结 | 执行 FR-070-04-03 纯 model/types |
 | FR-070-04-01 | 已完成 | `78f3bb6` | 本记录所在提交 | Codex | 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、API/DOM/CSS 与十一步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-04-02 冻结基线 |
+| FR-070-04-02 | 已完成 | `a961a93` | 本记录所在提交 | Codex | 模型设置 auth/API mock、桌面截图、搜索/筛选/CRUD/default/toggle/test/modal 门禁 | TypeScript；模型设置 `5 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-03 纯 model/types |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -160,9 +161,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`78f3bb6`（智能体页十二步已完成并收口）。
-- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 1/11 审计。
-- 下一步唯一入口：FR-070-04-02 只新增模型设置页 auth/API mock、桌面截图及搜索/筛选/CRUD/default/toggle/test/modal characterization；禁止修改生产代码、CSS/public。
+- 当前远端基线：`a961a93`（模型设置页审计完成，运行代码零改动）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 2/11，专项基线已冻结。
+- 下一步唯一入口：FR-070-04-03 只迁移搜索/统计/default/options、catalog update、form/payload 等确定性纯 model/types 并补定向测试；不得移动 JSX/state/effect/API 或修改样式。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1519,6 +1520,23 @@
 - 迁移顺序：基线 → 纯 model → API facade → 叶子组件归属 → modals 归属 → 无状态展示壳 → controller 审计/整体搬运 → route/所有权复扫 → 收口，共十一步。
 - 回滚方式：`git revert <FR-070-04-01 结果提交>`。
 - 下一步唯一入口：FR-070-04-02 只新增稳定 auth/model API mock、桌面截图和搜索/筛选/CRUD/default/toggle/test/modal 交互门禁；禁止修改生产 TS/TSX、CSS/public。
+
+## 2026-08-19 FR-070-04-02 模型设置页冻结基线
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`a961a93`
+- 结果提交：本记录所在提交
+- 修改范围：仅新增 `e2e/model-settings-baseline.spec.ts`、Windows Chromium 桌面截图与文档；生产 TS/TSX、CSS/public 零改动。
+- mock 边界：固定 auth/workspace 与三供应商/五模型 catalog；捕获 method/path/body，稳定响应整体 catalog、provider test、default 与 enabled 请求。
+- 视觉门禁：1440×900、fullPage、animations disabled 的 `model-settings-page`，覆盖 route/top bar、default/configured/catalog 两列、icon/select/card 与当前响应式布局。
+- 交互/API：5 项测试覆盖 provider 搜索、type filter、添加 modal overlay 取消、模型创建 PUT 与保存后自动 POST、手动测试、silent default 前置测试、默认 PUT、enabled PATCH、credential PUT/两模型顺序自动测试、删除确认 PUT。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 模型设置专项：`5 passed`。
+- 联合 E2E/视觉：模型设置、智能体与原完整基线共 `27 passed`。
+- 样式冻结：相对 `a961a93` 未修改生产代码、CSS/public；模型设置 CSS blob 保持 `e05e793e3253d42fd28d7cf3fd4453833831c770`。
+- 回滚方式：`git revert <FR-070-04-02 结果提交>`；只回退测试、截图和记录。
+- 下一步唯一入口：FR-070-04-03 只抽确定性纯 model/types 并补测试；禁止移动 JSX、13 state、ref、effect、API 或修改样式。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 

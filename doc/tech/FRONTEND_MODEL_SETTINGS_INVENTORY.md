@@ -83,3 +83,4 @@ lib/model-catalog.ts
 ## 7. 迁移记录
 
 - FR-070-04-01：已完成 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、8 请求点、既有 4 个组件文件、425 行 CSS 与资源/消费者审计；确定上述十一步顺序，运行代码零改动。
+- FR-070-04-02：已新增稳定 auth/model catalog mock、1440×900 `model-settings-page` 截图与 5 项 characterization tests；覆盖搜索/筛选/modal、create/persist/auto-test、manual/default/toggle、credential/delete 契约。模型专项 `5 passed`、联合视觉/交互 `27 passed`，生产 TS/TSX、CSS/public 零改动。
