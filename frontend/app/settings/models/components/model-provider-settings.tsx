@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, CircleHelp, Plus, Search } from 'lucide-react'
 import { builtInProviderIds, cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
-import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import { useToastStore } from '@/stores/toast'
+import { getModelCatalog, saveModelCatalog, testModelProvider, updateDefaultModel, updateModelEnabled } from '@/features/model-settings/api/model-settings'
 import {
   countEnabledModels,
   countProviderTypes,
@@ -69,7 +69,7 @@ export default function ModelProviderSettings() {
         setTestingModelId(test.resultKey)
         setError('')
         try {
-          const data = await apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>('/model/providers/test', {
+          const data = await testModelProvider({
             providerId: test.providerId,
             modelType: test.modelType,
             baseUrl: test.baseUrl,
@@ -127,7 +127,7 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const data = await apiGet<{ catalog?: ModelCatalog; error?: string }>('/model/catalog')
+      const data = await getModelCatalog()
 
       if (!data.catalog)
         throw new Error(data.error || '读取模型供应商配置失败')
@@ -147,7 +147,7 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const data = await apiPut<{ catalog?: ModelCatalog; error?: string }>('/model/catalog', nextCatalog)
+      const data = await saveModelCatalog(nextCatalog)
 
       if (!data.catalog)
         throw new Error(data.error || '保存模型供应商配置失败')
@@ -179,7 +179,7 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const data = await apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>('/model/providers/test', {
+      const data = await testModelProvider({
         providerId: provider.id,
         modelType: model.type,
         baseUrl: model.baseUrl || provider.credentialBaseUrl,
@@ -467,7 +467,7 @@ export default function ModelProviderSettings() {
       if (!test.ok)
         throw new Error(`默认模型未更新：${test.message}。请先修改模型配置并重新测试。`)
 
-      const data = await apiPut<{ ok?: boolean; catalog?: ModelCatalog; error?: string }>('/model/catalog/default', { modelId: model.id, modelType: model.type })
+      const data = await updateDefaultModel(model.id, model.type)
       if (!data.ok)
         throw new Error(data.error || '设置默认模型失败')
       if (data.catalog)
@@ -481,7 +481,7 @@ export default function ModelProviderSettings() {
   async function clearDefaultModel(modelType: CatalogModelType) {
     setError('')
     try {
-      const data = await apiPut<{ ok?: boolean; catalog?: ModelCatalog; error?: string }>('/model/catalog/default', { modelId: '', modelType })
+      const data = await updateDefaultModel('', modelType)
       if (!data.ok)
         throw new Error(data.error || '清除默认模型失败')
       if (data.catalog)
@@ -506,7 +506,7 @@ export default function ModelProviderSettings() {
           throw new Error(`模型未启用：${test.message}。请先修改模型配置并重新测试。`)
       }
 
-      const data = await apiPatch<{ ok?: boolean; enabled?: boolean; catalog?: ModelCatalog; error?: string }>(`/model/catalog/models/${model.id}/enabled`, { enabled })
+      const data = await updateModelEnabled(model.id, enabled)
       if (!data.ok)
         throw new Error(data.error || '更新模型状态失败')
       if (data.catalog)
@@ -523,7 +523,7 @@ export default function ModelProviderSettings() {
     setError('')
 
     try {
-      const data = await apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>('/model/providers/test', {
+      const data = await testModelProvider({
         providerId: provider.id,
         modelType: model.type,
         baseUrl: model.baseUrl || provider.credentialBaseUrl,
