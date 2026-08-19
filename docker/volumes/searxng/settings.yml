@@ -8,6 +8,7 @@ use_default_settings:
       - sogou
       - 360search
       - quark
+      - yandex
 
 general:
   instance_name: "Qianzhi Search"
@@ -28,8 +29,9 @@ server:
   image_proxy: false
   limiter: false
 
-# 仅启用可从中国大陆直接访问的通用搜索引擎。
+# 启用可从中国大陆访问的通用搜索引擎。
 # keep_only 是严格白名单，可避免 SearXNG 默认配置或后续升级重新启用国外引擎。
+# yandex 作为 baidu/sogou 触发 CAPTCHA 时的 fallback 引擎。
 engines:
   - name: baidu
     disabled: false
@@ -41,5 +43,8 @@ engines:
     disabled: false
     timeout: 15.0
   - name: quark
+    disabled: false
+    timeout: 15.0
+  - name: yandex
     disabled: false
     timeout: 15.0
