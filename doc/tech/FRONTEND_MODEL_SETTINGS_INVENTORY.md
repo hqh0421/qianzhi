@@ -88,3 +88,4 @@ lib/model-catalog.ts
 - FR-070-04-04：四类 model settings path、test/default/enabled payload 与 typed response 已集中到 48 行 API facade，主组件 8 个调用点等价切换且不再直连 `lib/api`。model/API/页面 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-05：ProviderIcon 78 行、DefaultModelSelect 39 行、ProviderCard 137 行已原样迁入 feature components；主组件与共享 ModelCatalogSelect 消费者更新为单向 feature import，内部 JSX/state/props 零改动。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-06：574 行 provider-modals 已原样迁入 feature components；五个 modal、三类 compatibility type export、preset effect、overlay/role/form/disabled 全部保留。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
+- FR-070-04-07：notices/default/configured/catalog 与四类 modal composition 已以 Fragment 迁入 185 行无状态 ModelSettingsView；主组件 768→626 行，13 state/ref/effects/memo/actions 未动。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。

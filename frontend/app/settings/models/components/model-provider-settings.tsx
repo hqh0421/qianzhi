@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, CircleHelp, Plus, Search } from 'lucide-react'
-import { builtInProviderIds, cloneDefaultModelCatalog, modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
+import { builtInProviderIds, cloneDefaultModelCatalog, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import { useToastStore } from '@/stores/toast'
 import { getModelCatalog, saveModelCatalog, testModelProvider, updateDefaultModel, updateModelEnabled } from '@/features/model-settings/api/model-settings'
 import {
@@ -20,10 +19,7 @@ import {
   type ModelFormState,
   type PendingModelDelete,
 } from '@/features/model-settings/model/model-settings'
-import ProviderCard from '@/features/model-settings/components/provider-card'
-import DefaultModelSelect from '@/features/model-settings/components/default-model-select'
-import ProviderIcon from '@/features/model-settings/components/provider-icon'
-import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal } from '@/features/model-settings/components/provider-modals'
+import { ModelSettingsView } from '@/features/model-settings/components/model-settings-view'
 
 function createModelId() {
   return `mdl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
@@ -580,7 +576,6 @@ export default function ModelProviderSettings() {
 
   const configuredProviders = catalog.providers.filter(providerConfigured)
   const enabledModels = countEnabledModels(catalog.providers)
-  const defaultModelTypes = ['llm', 'text-embedding', 'rerank'] as const
   const defaultModels = useMemo(() => {
     return getDefaultModels(catalog.providers)
   }, [catalog.providers])
@@ -589,180 +584,43 @@ export default function ModelProviderSettings() {
     return getModelsForType(catalog.providers, type)
   }
 
-  return (
-    <>
-      {loading ? <div className="pageNotice pageLevelNotice">正在读取模型供应商配置...</div> : null}
-      {error ? <div className="pageError pageLevelNotice" role="alert">{error}</div> : null}
-
-      <div className="providerWorkspace">
-        <div className="providerContent">
-          <section className="defaultModelsPanel">
-            <div className="regionHead">
-              <div>
-                <h2>设置默认模型</h2>
-                <p>请在开始工作前完成这些设置。</p>
-              </div>
-            </div>
-            <div className="defaultModelForm">
-              {defaultModelTypes.map((type) => {
-                const options = modelsForType(type)
-                return (
-                  <label className="defaultModelRow" key={type}>
-                    <span className="defaultModelLabel">
-                      {type === 'llm' ? <b aria-hidden>*</b> : null}{modelTypeLabels[type]}
-                      <span className="defaultModelHelp" title={`未显式指定模型时，${modelTypeLabels[type]} 任务将使用这里选择的模型。`}>
-                        <CircleHelp aria-label={`${modelTypeLabels[type]} 默认模型说明`} size={13} />
-                      </span>
-                    </span>
-                    <DefaultModelSelect
-                      ariaLabel={`默认 ${modelTypeLabels[type]} 模型`}
-                      allowClear={type !== 'llm'}
-                      disabled={saving || options.length === 0}
-                      onChange={model => void setDefaultModel(model)}
-                      onClear={() => void clearDefaultModel(type)}
-                      options={options}
-                      value={defaultModels[type] || ''}
-                    />
-                  </label>
-                )
-              })}
-            </div>
-          </section>
-
-          <section className="configuredSection">
-            <div className="regionHead configuredHead">
-              <div>
-                <h2>已配置的模型</h2>
-                <p>{configuredProviders.length} 个供应商 · {enabledModels} 个模型已启用</p>
-              </div>
-            </div>
-            <div className="configuredProviderList">
-              {!loading && configuredProviders.map(provider => (
-                <ProviderCard
-                  key={provider.id}
-                  provider={provider}
-                  onAddModel={openAddModel}
-                  onManageCredentials={openCredentials}
-                  onRemoveModel={removeModel}
-                  onEditModel={openEditModel}
-                  onTestModel={testModelConnection}
-                  onRemoveProvider={removeProviderInstance}
-                  onToggleModel={toggleModel}
-                  testingModelId={testingModelId}
-                  testResults={testResults}
-                />
-              ))}
-              {!loading && configuredProviders.length === 0 && (
-                <div className="emptyConfiguredState">
-                  <strong>还没有可用模型</strong>
-                  <span>从右侧选择供应商并添加首个模型。</span>
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-
-        <aside className="providerCatalog">
-          <div className="catalogHead">
-            <h2>可选模型</h2>
-          </div>
-          <div className="providerControls">
-            <label className="providerSearch">
-              <Search size={16} />
-              <input
-                aria-label="搜索可选供应商"
-                value={query}
-                onChange={event => setQuery(event.target.value)}
-                placeholder="搜索供应商或模型"
-              />
-            </label>
-            <div className="modelTypeFilters" aria-label="按模型类型筛选" role="group">
-              {(['all', 'llm', 'text-embedding', 'rerank'] as const).map(type => (
-                <button aria-pressed={modelTypeFilter === type} className={modelTypeFilter === type ? 'active' : ''} key={type} onClick={() => setModelTypeFilter(type)} type="button">
-                  {type === 'all' ? 'All' : modelTypeLabels[type]}
-                  <span>{providerTypeCounts[type]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="catalogProviderList">
-            {!loading && availableProviders.map(provider => (
-              <article className="catalogProviderItem" key={provider.id} onClick={() => openAddModel(provider)} tabIndex={0} onKeyDown={event => {
-                if (event.target !== event.currentTarget)
-                  return
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  openAddModel(provider)
-                }
-              }}>
-                <div className="catalogProviderTop">
-                  <div className="providerLogo"><ProviderIcon providerId={provider.id} /></div>
-                  <div className="availableProviderInfo">
-                    <strong>
-                      {provider.name}
-                      {provider.docsUrl ? <a aria-label={`打开 ${provider.name} 文档`} href={provider.docsUrl} onClick={event => event.stopPropagation()} rel="noreferrer" target="_blank"><ArrowUpRight size={14} /></a> : null}
-                    </strong>
-                    <span>{provider.models.length ? `${provider.models.length} 个模型已配置` : '尚未配置'}</span>
-                  </div>
-                  <div className="availableProviderActions">
-                    <button className="compactAddButton" onClick={event => { event.stopPropagation(); openAddModel(provider) }} type="button">
-                      <Plus size={12} /> 添加
-                    </button>
-                  </div>
-                </div>
-                <div className="catalogTypeRow">
-                  {provider.supportedTypes.map(type => <span className="typeChip" key={type}>{modelTypeLabels[type]}</span>)}
-                </div>
-              </article>
-            ))}
-            {!loading && availableProviders.length === 0 ? <div className="catalogEmpty">没有匹配的供应商</div> : null}
-          </div>
-        </aside>
-      </div>
-
-      {modelForm && (
-        <ModelConfigModal
-          form={modelForm}
-          providers={catalog.providers}
-          onChange={setModelForm}
-          onClose={() => setModelForm(null)}
-          onSave={() => void saveModel()}
-          error={error}
-          saving={saving}
-        />
-      )}
-
-      {pendingModelDelete && (
-        <DeleteModelConfirmModal
-          modelName={pendingModelDelete.modelName}
-          providerName={pendingModelDelete.providerName}
-          saving={saving}
-          onCancel={() => !saving && setPendingModelDelete(null)}
-          onConfirm={() => void confirmRemoveModel()}
-        />
-      )}
-
-      {pendingProviderDelete && (
-        <DeleteProviderConfirmModal
-          modelCount={pendingProviderDelete.models.length}
-          providerName={pendingProviderDelete.name}
-          saving={saving}
-          onCancel={() => !saving && setPendingProviderDelete(null)}
-          onConfirm={() => void confirmRemoveProviderInstance()}
-        />
-      )}
-
-      {credentialForm && (
-        <CredentialConfigModal
-          form={credentialForm}
-          providers={catalog.providers}
-          onChange={setCredentialForm}
-          onClose={() => setCredentialForm(null)}
-          onSave={() => void saveCredentials()}
-          error={error}
-          saving={saving}
-        />
-      )}
-    </>
-  )
+  return <ModelSettingsView
+    availableProviders={availableProviders}
+    catalog={catalog}
+    configuredProviders={configuredProviders}
+    credentialForm={credentialForm}
+    defaultModels={defaultModels}
+    enabledModels={enabledModels}
+    error={error}
+    loading={loading}
+    modelForm={modelForm}
+    modelsForType={modelsForType}
+    modelTypeFilter={modelTypeFilter}
+    onAddModel={openAddModel}
+    onCancelModelDelete={() => !saving && setPendingModelDelete(null)}
+    onCancelProviderDelete={() => !saving && setPendingProviderDelete(null)}
+    onClearDefaultModel={(type) => void clearDefaultModel(type)}
+    onConfirmRemoveModel={() => void confirmRemoveModel()}
+    onConfirmRemoveProvider={() => void confirmRemoveProviderInstance()}
+    onCredentialFormChange={setCredentialForm}
+    onEditModel={openEditModel}
+    onManageCredentials={openCredentials}
+    onModelFormChange={setModelForm}
+    onModelTypeFilterChange={setModelTypeFilter}
+    onQueryChange={setQuery}
+    onRemoveModel={removeModel}
+    onRemoveProvider={removeProviderInstance}
+    onSaveCredentials={() => void saveCredentials()}
+    onSaveModel={() => void saveModel()}
+    onSetDefaultModel={(model) => void setDefaultModel(model)}
+    onTestModel={testModelConnection}
+    onToggleModel={toggleModel}
+    pendingModelDelete={pendingModelDelete}
+    pendingProviderDelete={pendingProviderDelete}
+    providerTypeCounts={providerTypeCounts}
+    query={query}
+    saving={saving}
+    testingModelId={testingModelId}
+    testResults={testResults}
+  />
 }
