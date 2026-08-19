@@ -87,7 +87,7 @@ lib/model-catalog.ts
 - FR-070-04-03：form/pending types、表单 mapping、provider/catalog 查找更新、搜索/筛选/type count/enabled/default/options 已迁入 126 行纯 model；主组件 820→768 行，app-local modals 暂保 type re-export。纯 model `6 passed`、模型合计 `11 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-04：四类 model settings path、test/default/enabled payload 与 typed response 已集中到 48 行 API facade，主组件 8 个调用点等价切换且不再直连 `lib/api`。model/API/页面 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-05：ProviderIcon 78 行、DefaultModelSelect 39 行、ProviderCard 137 行已原样迁入 feature components；主组件与共享 ModelCatalogSelect 消费者更新为单向 feature import，内部 JSX/state/props 零改动。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
-- FR-070-04-06：574 行 provider-modals 已原样迁入 feature components；五个 modal、三类 compatibility type export、preset effect、overlay/role/form/disabled 全部保留。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
+- FR-070-04-06：FR-070-04-03 迁出 form types 后剩余的 546 行 provider-modals 已原样迁入 feature components；五个 modal、三类 compatibility type export、preset effect、overlay/role/form/disabled 全部保留。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 - FR-070-04-07：notices/default/configured/catalog 与四类 modal composition 已以 Fragment 迁入 185 行无状态 ModelSettingsView；主组件 768→626 行，13 state/ref/effects/memo/actions 未动。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 
 ## 8. Controller 闭包审计（FR-070-04-08-00）
@@ -101,3 +101,9 @@ load/persist、catalog helper closure、silent/manual test、provider delete、�
 FR-070-04-08-01 已按上述边界完成：13 state、queue ref、两个 effect、四个 memo 与 15 组动作整体迁入 625 行 `useModelSettingsController`；app-local 适配器降至 8 行且无状态/副作用/API。定向 `14 passed`、联合 `27 passed`，CSS/public 零改动。
 
 FR-070-04-09 已把 8 行适配器迁入 feature，24 行 route 直接 import feature；app route 目录只剩 page.tsx/page.css，全前端无旧 app components 或 feature→app 反向依赖。route DOM/Script、定向 `14 passed`、联合 `27 passed` 与 CSS/public 均保持。
+
+## 9. 阶段收口（FR-070-04-10）
+
+FR-070-04 十一步全部完成。24 行 route 只组合原 Link/Script/DOM 与 8 行 feature adapter；feature 内由 185 行无状态 view、625 行 controller、48 行 API、126 行 model 及原样归属的 leaf/modals 组成，依赖单向且 app-local components 已清空。
+
+阶段起点 `78f3bb6` 与最终代码基线 `5a306ba` 的模型设置 CSS blob 同为 `e05e793e3253d42fd28d7cf3fd4453833831c770`，CSS/public 零变化；最终门禁为 TypeScript、定向 `14 passed`、联合视觉/交互 `27 passed`。model catalog 与 modal compatibility 出口留待 FR-080，下一步进入 FR-070-05 集成中心审计。
