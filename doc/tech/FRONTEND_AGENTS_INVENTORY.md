@@ -103,3 +103,4 @@ lib/agent-registry.ts
 - FR-070-03-04：11 个智能体请求与 10 类 path/payload 规则已迁入 90 行 agents API；页面仅切换 import，综合 lib 以兼容 re-export 服务 node panel 并继续持有 skills/MCP。model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-05：breadcrumb/header/search/builtin section 已以 Fragment 原样迁入 98 行无状态组件；四个根仍为 agentsShell 直接子级，card id/icon/meta/footer 与 loading/error/empty 条件不变。页面降至 334 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
 - FR-070-03-06：`agentDraftForm` 已原样迁入 60 行无状态受控组件；grid/.wide、generate/history/fields/actions、disabled 和 reset callback 顺序不变。页面降至 326 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。
+- FR-070-03-07：workspace error/grid/empty 与 card status/actions 已以 Fragment 原样迁入 46 行无状态组件；按钮条件/顺序、icon/size 和 run-open 重置语义不变。页面降至 303 行，model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。

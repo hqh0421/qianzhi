@@ -12,14 +12,11 @@ import {
   Megaphone,
   ShoppingBag,
   Plus,
-  Send,
-  Ban,
-  RotateCcw,
-  Pencil,
 } from 'lucide-react'
 import { disableWorkspaceAgent, generateWorkspaceAgentDraft, listBuiltinSubAgents, listWorkspaceAgentBindings, listWorkspaceAgents, publishWorkspaceAgent, restoreWorkspaceAgentDraft, runWorkspaceAgent, saveWorkspaceAgentDraft, trialRunWorkspaceAgent, updateWorkspaceAgentBinding } from '@/features/agents/api/agents'
 import { AgentDraftForm } from '@/features/agents/components/agent-draft-form'
 import { AgentsHeaderBuiltinSection } from '@/features/agents/components/agents-header-builtin-section'
+import { WorkspaceAgentGrid } from '@/features/agents/components/workspace-agent-grid'
 import {
   appendGenerationRequirement,
   createAgentRunPayload,
@@ -232,35 +229,15 @@ export default function AgentsPage() {
             show={showCreate}
           />
 
-          {workspaceError ? <div className="agentsState error">{workspaceError}</div> : null}
-          {workspaceAgents.length ? (
-            <div className="builtinAgentsGrid">
-              {workspaceAgents.map((agent) => (
-                <article className="builtinAgentCard" key={agent.id}>
-                  <div className="builtinAgentCardTop">
-                    <span className="builtinAgentIcon"><Bot size={18} /></span>
-                    <span className={`workspaceAgentStatus ${agent.status}`}>{agent.status === 'published' ? '已发布' : agent.status === 'disabled' ? '已停用' : '草稿'}</span>
-                  </div>
-                  <h3>{agent.name}</h3>
-                  <p>{agent.description}</p>
-                  <div className="builtinAgentMeta"><span>{agent.category}</span><span>V{agent.schemaVersion}</span><span>修订 {agent.revision}</span></div>
-                  <div className="workspaceAgentActions">
-                    {agent.status !== 'disabled' ? <button onClick={() => editAgent(agent)} type="button"><Pencil size={13} /> 编辑</button> : null}
-                    {agent.status === 'draft' ? <>
-                      <button onClick={() => { setRunningAgent(agent); setRunResult(null); setRunMessages([]); setRunPrompt('') }} type="button"><Bot size={13} /> 试运行</button>
-                      <button onClick={() => void transitionAgent(agent, 'publish')} type="button"><Send size={13} /> 发布</button>
-                    </> : null}
-                    {agent.status === 'published' ? <>
-                      <button onClick={() => { setRunningAgent(agent); setRunResult(null); setRunMessages([]); setRunPrompt('') }} type="button"><Send size={13} /> 对话测试</button>
-                      <button onClick={() => void toggleBinding(agent)} type="button">{bindings.find((item) => item.agentId === agent.id)?.enabled ? '移出超级智能体' : '加入超级智能体'}</button>
-                      <button onClick={() => void transitionAgent(agent, 'disable')} type="button"><Ban size={13} /> 停用</button>
-                    </> : null}
-                    {agent.status === 'disabled' ? <button onClick={() => void transitionAgent(agent, 'restore')} type="button"><RotateCcw size={13} /> 恢复草稿</button> : null}
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : !workspaceError ? <div className="agentsState">当前工作区还没有用户智能体。</div> : null}
+          <WorkspaceAgentGrid
+            agents={workspaceAgents}
+            bindings={bindings}
+            error={workspaceError}
+            onEdit={editAgent}
+            onOpenRun={(agent) => { setRunningAgent(agent); setRunResult(null); setRunMessages([]); setRunPrompt('') }}
+            onToggleBinding={(agent) => void toggleBinding(agent)}
+            onTransition={(agent, action) => void transitionAgent(agent, action)}
+          />
 
           {runningAgent ? (
             <div className="workspaceAgentRunner">
