@@ -1,0 +1,97 @@
+# 智能体页无样式重构清单
+
+更新时间：2026-08-19
+
+适用阶段：FR-070-03
+
+基线提交：`bfd2488`
+
+## 1. 当前体量与职责
+
+- 路由：`frontend/app/agents/page.tsx`，477 行。
+- 样式：`frontend/app/agents/page.css`，427 行，当前 blob `8f08b410f64731facc67eccea6538546e369ba61`。
+- feature 现状：不存在 `frontend/features/agents`；页面直接依赖综合型 `lib/agent-registry.ts`。
+- 状态：19 组 state，覆盖搜索、系统/工作区列表、bindings、错误/loading、草稿生成/编辑、runner 对话和审批恢复。
+- 副作用：1 个 mount effect，同时启动 builtin、workspace agents、bindings 三条请求；2 个搜索 memo。
+- actions：refresh、save draft、generate draft、edit、publish/disable/restore、binding toggle、trial/published run/approval resume 共 7 组。
+- 展示：breadcrumb/header/search、系统智能体、用户智能体草稿表单、用户卡片/actions、runner、六类场景目录。
+
+## 2. 数据与 API 边界
+
+页面当前从 `lib/agent-registry.ts` 使用 4 类 DTO 与 11 个函数：
+
+- GET builtin subagents、workspace agents、workspace bindings；
+- POST save/generate draft；
+- POST publish、disable、restore、binding；
+- POST published run、trial-run，并复用 approval resume payload。
+
+`lib/agent-registry.ts` 同时承载 skills 与 MCP，不能整文件搬入 agents feature。FR-070-03 只迁移智能体 DTO/path/request 到 `features/agents`，综合 lib 暂保兼容 re-export，供尚未进入 FR-070-08 的 node panel 使用；兼容出口只允许在 FR-080 无调用复扫后删除。
+
+必须冻结以下契约：
+
+- 所有 `/agents/registry/**` path、`encodeURIComponent(agentId)`、POST 空对象和 disable 默认 `{ reason: '' }`；
+- save draft 的 comma split → trim → filter、category/maxSteps 与 id 更新语义；
+- generate 的首轮 `currentDraft: undefined`、history 数组、最近 10 轮截断和字段变更 labels；
+- publish/disable/restore 后原位 map，save 后头部 upsert，binding 后头部 upsert；
+- published 使用 `/run`，draft 使用 `/trial-run`；approval resume 保留原 prompt、conversationId、单一 approved key 与 resumeSnapshot。
+
+## 3. 副作用与闭包风险
+
+mount effect 的当前时序必须先 characterization，不得在迁移中“顺便修复”：
+
+1. builtin 请求独立 `.then`，只在未 cancelled 时写入；
+2. workspace refresh 独立触发并以 workspaceError 接收失败；
+3. bindings 请求决定 builtinLoading 的 finally；首个 catch 吞掉 binding error，后续 builtinError catch 通常不可达；
+4. cleanup 只设置 cancelled，不 abort 请求；workspace/bindings 成功 setter 没有 cancelled guard。
+
+这些行为存在明显改进空间，但修正会改变请求失败/卸载语义，必须另立功能步骤；controller 迁移只能在测试保护下整体等价搬运。
+
+## 4. DOM 与 CSS 冻结
+
+FR-070-03 禁止修改 `frontend/app/agents/page.css`、public、可见文案、Lucide icon/size、className、DOM 直接子级和响应式行为。重点约束：
+
+- `.agentsPage > .agentsShell` 及 breadcrumb/header/search/三个 section 顺序；
+- `.builtinAgentsGrid` / `.scenarioGrid` 的 article 直接子级、card top/meta/footer 顺序；
+- builtin card `id=builtin-${agent.id}` 的 `:target` 语义；
+- draft form 的 CSS grid、`.wide` 跨列、generate/history/actions 顺序和 button disabled 条件；
+- fragment 产生的 draft/published actions 原顺序，不新增 wrapper；
+- runner header/transcript/approval/composer 顺序、message role class、approval button key/disabled；
+- 900px/640px media queries 与 spin keyframes。
+
+当前没有智能体页专属截图或 CRUD/run characterization tests，不能先拆 JSX。
+
+## 5. 最小迁移顺序
+
+| 步骤 | 迁移单元 | 允许范围 | 主要门禁 |
+| :--- | :--- | :--- | :--- |
+| FR-070-03-01 | 页面审计 | 本清单与进度台账 | 只改文档 |
+| FR-070-03-02 | 智能体页冻结基线 | mock、桌面截图、搜索/draft/status/binding/run/approval 交互 | TypeScript、智能体页与完整视觉/交互 |
+| FR-070-03-03 | 纯 model/types | DTO、draft factory/序列化、filter、generated changes、run payload helper | 纯函数测试、API/视觉 |
+| FR-070-03-04 | agents API 门面 | 11 个智能体请求与兼容 re-export；不动 state/JSX | path/body 契约、mock 次数/参数 |
+| FR-070-03-05 | Header/Search/Builtin section | 只搬运 breadcrumb/header/search 与 builtin 展示分支 | DOM、搜索/loading/error/截图 |
+| FR-070-03-06 | Draft form | 只接收值/setters/actions；保持 grid、disabled、trace | create/generate payload、DOM/视觉 |
+| FR-070-03-07 | Workspace agent grid | 只搬运 cards/status/actions；callbacks 注入 | action 条件/顺序、状态迁移 |
+| FR-070-03-08 | Runner | transcript/approval/composer 无状态展示 | trial/run/resume payload、disabled |
+| FR-070-03-09 | Scenario section | 场景常量与过滤结果展示 | 搜索、grid/footer、视觉 |
+| FR-070-03-10-00 | controller 审计 | 复核 19 state、effect/memo/actions 完整闭包 | 只改文档 |
+| FR-070-03-10-01 | agents controller | 审计证明等价后整体搬运 | 请求时序、CRUD/run/approval、完整视觉 |
+| FR-070-03-11 | 阶段收口 | 职责、依赖、API、CSS/public、全量门禁复扫 | 纯文档提交 |
+
+每步独立提交并推送。若需要改 CSS、增加浏览器 DOM wrapper 或修正 mount/error 行为才能抽离，立即回退并缩小边界。
+
+## 6. 目标所有权
+
+```text
+app/agents/page.tsx
+  -> features/agents/components/*
+  -> features/agents/hooks/use-agents-controller.ts
+features/agents/hooks
+  -> features/agents/api/agents.ts
+  -> features/agents/model/agents.ts
+features/agents/components
+  -> props + model types/constants
+lib/agent-registry.ts
+  -> temporary compatibility re-exports + skills/MCP ownership
+```
+
+页面最终只组合 feature 展示与 controller。该阶段不改后端、不引入依赖、不合并智能体 chat hooks，也不提前触碰 node panel。
