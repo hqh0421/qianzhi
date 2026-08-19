@@ -1,12 +1,12 @@
 # 前端无样式变更重构进度台账
 
-更新时间：2026-08-16
+更新时间：2026-08-19
 
 状态：进行中
 
 主方案：[前端无样式变更重构方案](../tech/FRONTEND_REFACTOR_ARCHITECTURE.md)
 
-视觉基线：`b6b1b05`（复刻工作区设置页面）
+视觉基线：FR-000-02 本记录所在提交（包含已合入的首页/工作区 UI，4 张截图）
 
 责任范围：`frontend` 的代码结构、模块边界、状态职责、数据访问和测试保护。默认不包含任何 UI、样式、文案或资源调整。
 
@@ -17,6 +17,7 @@
 | 工作区设置视觉基线 | 已完成 | `frontend/app/settings/workspace`、`frontend/public/workspace-ui`、提交 `b6b1b05` | TypeScript、diff check、页面人工验收 | 后续重构不得改变当前视觉 |
 | 重构技术方案 | 已完成 | `doc/tech/FRONTEND_REFACTOR_ARCHITECTURE.md`、提交 `6a218a4` | 文档结构和实施顺序已审查 | 按步骤执行 |
 | FR-000 冻结基线 | 已完成 | `frontend/e2e/refactor-visual-baseline.spec.ts` 及 3 张基线截图 | TypeScript；Playwright `3 passed`；截图人工检查 | 执行 FR-001 |
+| FR-000-02 当前设计基线刷新 | 已完成 | 3 张受产品 UI 变更影响的截图；文件页截图保持 | TypeScript；定向 `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 |
 | FR-001 模块依赖清单 | 已完成 | `doc/tech/FRONTEND_MODULE_DEPENDENCY_INVENTORY.md` | 代码静态清单与边界分级 | 执行 FR-010-01 |
 | FR-010 纯代码抽离 | 已完成 | FR-010-01 至 FR-010-06 已完成 | TypeScript；纯模型 `17 passed`；视觉 `3 passed` | 执行 FR-020-01 |
 | FR-020 Feature API 门面 | 已完成 | conversations、workflows、workspaces 三个门面 | TypeScript；API 契约；视觉基线 | 执行 FR-030-01 |
@@ -43,6 +44,7 @@
 | 步骤 | 状态 | 基线提交 | 结果提交 | 负责人 | 允许修改范围 | 验证证据 | 下一步 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | FR-000 | 已完成 | `6a218a4` | 本记录所在提交 | Codex | 测试、截图、测试配置、台账；不改生产行为 | TypeScript；Playwright `3 passed`；样式冻结通过 | 执行 FR-001 |
+| FR-000-02 | 已完成 | `8498ce5` | 本记录所在提交 | Codex | 仅 3 张当前设计截图与台账；不改生产代码/CSS/public | TypeScript；files model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 |
 | FR-001 | 已完成 | `c5f6083` | 本记录所在提交 | Codex | 文档 | 模块、状态、API、副作用和 CSS 耦合清单 | 执行 FR-010-01 |
 | FR-010-01 | 已完成 | `2d3954f` | 本记录所在提交 | Codex | 首页 3 个纯函数、测试、import、台账 | TypeScript；定向 `3 passed`；视觉 `3 passed` | 执行 FR-010-02 |
 | FR-010-02 | 已完成 | `7526576` | 本记录所在提交 | Codex | workflow preview 纯函数、测试、import、台账 | TypeScript；定向 `6 passed`；视觉 `3 passed` | 执行 FR-010-03 |
@@ -123,13 +125,30 @@
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
-## 当前执行点（2026-08-16）
+## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
-- 最新已推送提交：`d7099de`（文件页 Controller 边界审计）。
-- 当前 FR-070：工作区设置已收口；文件页 Controller 代码与完整门禁已完成，正在同步 FR-070-02-08-01 结果。
-- 下一步唯一入口：提交并推送 FR-070-02-08-01 后执行 FR-070-02-09，只做职责、依赖、行数、API、CSS/public 与门禁证据复扫，不再改文件页运行代码。
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`8498ce5`
+- 结果提交：本记录所在提交
+- 原因：原 3 张首页/工作区截图建立后，产品 UI 提交 `7fc27ac`、`a034bbc`、`fa50abc` 已正式合入并修改首页 composer/助手样式及工作区视觉资源；随后仓库将 `apps/web` 原样重命名为 `frontend`。旧截图不再代表当前已接受设计。
+- 差异归因：首次完整测试 14/17 通过，3 项仅在 screenshot assertion 失败；相关生产变更可追溯至上述 3 个既有提交，文件页截图与全部交互持续通过。
+- 实际修改：只重新生成 `workspace-shell`、`workspace-settings`、`workspace-settings-switcher` 三张 Windows Chromium 基线；`files-page` 未变化。
+- 明确未修改：生产 TS/TSX、CSS、public、DOM、className、文案、路由、API 和依赖均零改动。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：files model/API `9 passed`。
+- E2E/视觉：刷新后完整视觉/交互 `17 passed`。
+- 文件页样式冻结：初始文件页基线 `249c414:apps/web/app/files/page.css` 与当前 `HEAD:frontend/app/files/page.css` blob 均为 `0b7642125c5528c63e746ddde562d7051e8d3358`。
+- 回滚方式：`git revert <FR-000-02 结果提交>`；不得回滚已接受产品 UI，只回退测试基线与本记录。
+- 下一步唯一入口：FR-070-02-09 文件页阶段收口，只复扫并记录证据，不修改运行代码或样式。
+
+## 当前执行点（2026-08-19）
+
+- 当前远端基线：`8498ce5`（前端目录重命名及脚本修复已合入）；FR-000-02 当前设计基线刷新待本记录提交推送。
+- 当前 FR-070：工作区设置已收口；文件页 Controller 代码完成，文件页为 9/10。
+- 下一步唯一入口：FR-070-02-09，只做职责、依赖、行数、API、CSS/public 与门禁证据复扫，不再改文件页运行代码。
 - 文件页收口后，按智能体、模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
-- 当前工作区仍有用户自己的 `.gitignore`、依赖锁/工作区配置和后端/迁移改动；继续使用明确路径暂存，禁止 `git add -A`。
+- 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
 ## 当前工作区提醒
 
