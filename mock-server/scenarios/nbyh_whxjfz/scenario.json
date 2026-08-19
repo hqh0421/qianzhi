@@ -1,0 +1,7 @@
+{
+  "name": "nbyh_whxjfz",
+  "description": "宁波银行外汇询价辅助 — 模拟银行定价/风控/成交三大系统",
+  "version": "1.0.0",
+  "baseDelay": 200,
+  "baseUrl": "/api/forex"
+}

@@ -22,8 +22,8 @@ pnpm build && pnpm start
 调用方通过以下方式指定场景：
 
 ```
-Header:  X-Mock-Scenario: forex
-Query:   ?_scenario=forex
+Header:  X-Mock-Scenario: nbyh_whxjfz
+Query:   ?_scenario=nbyh_whxjfz
 ```
 
 不指定时使用 `_default` 场景。
@@ -48,7 +48,7 @@ mock-server/
 │   └── utils/            # 工具（模板引擎、假数据）
 ├── scenarios/            # 业务场景（按文件夹隔离）
 │   ├── _default/         # 默认兜底
-│   ├── forex/            # 外汇交易
+│   ├── nbyh_whxjfz/            # 宁波银行外汇询价辅助
 │   └── ...               # 按客户/行业扩展
 └── docs/                 # 使用指南
 ```
