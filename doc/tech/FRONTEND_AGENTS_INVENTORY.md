@@ -123,3 +123,5 @@ mount effect 必须原样整体搬运：builtin、workspace agents、bindings �
 两个 memo 保持为 builtin `[builtinAgents, keyword]` 与 scenario `[keyword]`。refresh/save/generate/edit/transition/toggleBinding/submitRun 和页面现有的 create toggle/cancel/end iteration/open runner/close runner setters 必须由 hook 同一闭包输出，保留头部 upsert、原位 map、history 截断、loading/error finally、approval resume 和消息追加顺序。
 
 hook 无业务参数，依赖仅指向 `features/agents/api/agents.ts` 与 `features/agents/model/agents.ts`；页面解构输出并组合现有四个展示组件。页面仍直接拥有 workspace section heading 的 JSX，controller 步骤不新增组件、不动 DOM/CSS/public。
+
+FR-070-03-10-01 已按上述边界完成：19 组 state、单一 mount effect、两个 memo 与全部动作整体迁入 208 行 `useAgentsController`；页面降至 90 行且不再直连 React 状态/副作用或 agents API。TypeScript、model/API `10 passed`、联合视觉/交互 `22 passed`，CSS/public 零改动。

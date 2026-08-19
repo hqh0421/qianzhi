@@ -123,7 +123,7 @@
 | FR-070-02-08-00 | 已完成 | `af54f1e` | 本记录所在提交 | Codex | 22 组 state、ref、effect、memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-02-08-01 |
 | FR-070-02-08-01 | 已完成 | `d7099de` | 本记录所在提交 | Codex | useFilesController、97 行页面组合、folder/ref 闭包门禁 | TypeScript；model/API `9 passed`；完整视觉/交互 `17 passed` | 执行 FR-070-02-09 收口 |
 | FR-070-02-09 | 已完成 | `805a2df` | 本记录所在提交 | Codex | 文件页职责、所有权、依赖、API、行数、CSS/public 与门禁复扫 | 文档审计；复用当前 TypeScript、定向 `9 passed`、完整 `17 passed` 证据 | 执行 FR-070-03 智能体页审计 |
-| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 10/12，生产样式冻结 | 执行 FR-070-03-10-01 controller |
+| FR-070-03 | 进行中 | `bfd2488` | - | Codex | 智能体页十二步渐进拆分 | 已完成 11/12，生产样式冻结 | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-01 | 已完成 | `bfd2488` | 本记录所在提交 | Codex | 477 行页面、19 state、11 API、DOM/CSS/副作用与十二步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-03-02 冻结基线 |
 | FR-070-03-02 | 已完成 | `6b138e6` | 本记录所在提交 | Codex | 智能体 mock、桌面截图、搜索/draft/status/binding/run/approval 门禁 | TypeScript；智能体 `5 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-03 纯 model/types |
 | FR-070-03-03 | 已完成 | `c9cb078` | 本记录所在提交 | Codex | agents DTO、draft/generation/search/scenario/run 纯 model 与兼容 type re-export | TypeScript；model `6 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-04 agents API 门面 |
@@ -134,6 +134,7 @@
 | FR-070-03-08 | 已完成 | `6d8313a` | 本记录所在提交 | Codex | WorkspaceAgentRunner transcript/approval/composer 无状态展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-09 Scenario section |
 | FR-070-03-09 | 已完成 | `5858195` | 本记录所在提交 | Codex | AgentsScenarioSection 常量/icon/grid 无状态展示边界 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 审计 FR-070-03-10-00 controller |
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
+| FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -156,9 +157,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`099fea1`（Scenario section 已抽离，联合视觉/交互 `22 passed`）。
-- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 10/12，controller 闭包审计已完成。
-- 下一步唯一入口：FR-070-03-10-01 新增单一 `useAgentsController` 并整体搬运审计确认的 19 组 state、mount effect、两个 memo 与 actions；页面只组合 props，禁止分批移动闭包或修正时序。
+- 当前远端基线：`e24ea6d`（Agents controller 审计已完成，运行代码零改动）。
+- 当前 FR-070：工作区设置与文件页均已收口；智能体页完成 11/12，单一 controller 已抽离，页面为 90 行组合层。
+- 下一步唯一入口：FR-070-03-11 只复扫职责/所有权/依赖/API/行数、CSS/public 与完整门禁证据，以独立文档提交关闭智能体页阶段。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1462,6 +1463,23 @@
 - 验证证据：文档审计；`git diff --name-only` 应仅包含两份文档，复用基线 `099fea1` 已通过的 TypeScript、model/API `10 passed`、联合视觉/交互 `22 passed`。
 - 回滚方式：本步骤仅文档，可 `git revert <FR-070-03-10-00 结果提交>`。
 - 下一步唯一入口：FR-070-03-10-01 新增单一 `features/agents/hooks/use-agents-controller.ts` 并整体搬运；保持 effect 与所有闭包原样，页面只解构并组合 props，运行完整门禁后独立提交。
+
+## 2026-08-19 FR-070-03-10-01 抽离 useAgentsController
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`e24ea6d`
+- 结果提交：本记录所在提交
+- 修改范围：新增 `features/agents/hooks/use-agents-controller.ts`，把审计确认的 19 组 state、mount effect、两个 memo、refresh/CRUD/generate/binding/run/approval actions 整体搬运；页面只解构输出并组合既有展示组件。
+- 副作用等价：builtin、workspace agents、bindings 三条 mount 请求的启动顺序、cancelled guard 范围、吞错 catch、finally 与 cleanup 均原样保留；未引入 callback/memo/abort 或修复既有可达性。
+- 状态/action 等价：`emptyDraft` 仍随 hook render 创建；save/generate 的 upsert/history/reset、status map、binding upsert、trial/published execute 选择、approval resume 与 messages/result/loading/error 顺序不变。
+- 页面结果：243 行降至 90 行；controller 208 行并只依赖 agents API/model。页面不再包含 useState/useEffect/useMemo、API 直连或业务 action，只保留 workspace section heading 与四个展示组件组合。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：agents model/API `10 passed`。
+- E2E/视觉：智能体基线与原完整基线联合 `22 passed`，搜索、generate/save、状态迁移、binding、trial/published run、approval resume 与截图一致。
+- 样式冻结：相对 `e24ea6d` 未修改 CSS/public、DOM/className/文案/响应式；agents CSS blob 保持 `8f08b410f64731facc67eccea6538546e369ba61`。
+- 回滚方式：`git revert <FR-070-03-10-01 结果提交>`。
+- 下一步唯一入口：FR-070-03-11 仅复扫智能体页最终职责/所有权/依赖/行数/API、CSS/public 和门禁证据，完成阶段收口；不得顺带修改运行代码。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
