@@ -23,7 +23,7 @@ import {
 import ProviderCard from '@/features/model-settings/components/provider-card'
 import DefaultModelSelect from '@/features/model-settings/components/default-model-select'
 import ProviderIcon from '@/features/model-settings/components/provider-icon'
-import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal } from './provider-modals'
+import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal } from '@/features/model-settings/components/provider-modals'
 
 function createModelId() {
   return `mdl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`

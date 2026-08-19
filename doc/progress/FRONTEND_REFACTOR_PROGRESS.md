@@ -136,12 +136,13 @@
 | FR-070-03-10-00 | 已完成 | `099fea1` | 本记录所在提交 | Codex | 19 组 state、mount effect、两个 memo、actions 闭包/输入输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-03-10-01 controller |
 | FR-070-03-10-01 | 已完成 | `e24ea6d` | 本记录所在提交 | Codex | useAgentsController、90 行页面组合、请求/CRUD/run 闭包 | TypeScript；model/API `10 passed`；联合视觉/交互 `22 passed` | 执行 FR-070-03-11 阶段收口 |
 | FR-070-03-11 | 已完成 | `803be7c` | 本记录所在提交 | Codex | 智能体页职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `803be7c` 完整门禁证据 | 执行 FR-070-04-01 模型设置页审计 |
-| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 5/11，生产样式冻结 | 执行 FR-070-04-06 弹窗归属 |
+| FR-070-04 | 进行中 | `78f3bb6` | - | Codex | 模型设置页十一步渐进拆分 | 已完成 6/11，生产样式冻结 | 执行 FR-070-04-07 页面展示壳 |
 | FR-070-04-01 | 已完成 | `78f3bb6` | 本记录所在提交 | Codex | 24 行路由、820 行主组件、13 state/1 ref/2 effect/4 memo、API/DOM/CSS 与十一步顺序 | 文档审计；运行代码零改动 | 执行 FR-070-04-02 冻结基线 |
 | FR-070-04-02 | 已完成 | `a961a93` | 本记录所在提交 | Codex | 模型设置 auth/API mock、桌面截图、搜索/筛选/CRUD/default/toggle/test/modal 门禁 | TypeScript；模型设置 `5 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-03 纯 model/types |
 | FR-070-04-03 | 已完成 | `1318abc` | 本记录所在提交 | Codex | 表单 types/mapping、provider/catalog 查找更新、搜索/筛选/统计/default/options 纯 model | TypeScript；model+页面 `11 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-04 API 门面 |
 | FR-070-04-04 | 已完成 | `280278f` | 本记录所在提交 | Codex | 四类 model settings path、typed payload/response 与 8 个等价调用点 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-05 叶子组件归属 |
 | FR-070-04-05 | 已完成 | `c0b6519` | 本记录所在提交 | Codex | ProviderIcon/DefaultModelSelect/ProviderCard feature 归属与消费者 imports | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-06 弹窗归属 |
+| FR-070-04-06 | 已完成 | `5343594` | 本记录所在提交 | Codex | 574 行 provider modals 全量 feature 归属与全部导出保留 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-07 页面展示壳 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -164,9 +165,9 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`c0b6519`（模型设置 API 门面已建立，定向 `14 passed`、联合 `27 passed`）。
-- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 5/11，三个叶子组件已归入 feature。
-- 下一步唯一入口：FR-070-04-06 原样迁移完整 provider-modals 及全部导出到 feature components，并更新主组件 import；不得拆分/删除 CustomProviderModal、修改 overlay/form/disabled 或样式。
+- 当前远端基线：`5343594`（三个模型设置叶子组件已归入 feature，联合 `27 passed`）。
+- 当前 FR-070：工作区设置、文件页与智能体页均已收口；模型设置完成 6/11，完整 modals 已归入 feature。
+- 下一步唯一入口：FR-070-04-07 抽 notices/default/configured/catalog 与 modal composition 为无状态展示壳；所有 13 state、ref/effects/memo/actions 继续由主组件 props/callback 注入，禁止新增 DOM wrapper。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
 - 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
 
@@ -1591,6 +1592,22 @@
 - 样式冻结：相对 `c0b6519` 未修改 CSS/public、DOM/className/文案/响应式；模型设置 CSS blob 不变。
 - 回滚方式：`git revert <FR-070-04-05 结果提交>`。
 - 下一步唯一入口：FR-070-04-06 只原样迁移完整 provider-modals 到 feature，并更新 import；四类 form exports、CustomProviderModal、preset effect、overlay/role/disabled 全部保留。
+
+## 2026-08-19 FR-070-04-06 模型设置弹窗归属迁移
+
+- 状态：已完成
+- 负责人：Codex
+- 基线提交：`5343594`
+- 结果提交：本记录所在提交
+- 修改范围：574 行 `provider-modals.tsx` 原样迁入 `features/model-settings/components`，主组件只更新 import 路径。
+- 导出冻结：DeleteModelConfirmModal、DeleteProviderConfirmModal、CustomProviderModal、ModelConfigModal、CredentialConfigModal 及 Model/Credential/ProviderFormState compatibility type re-export 全部保留。
+- 行为冻结：RagflowPresetPicker 的 local state/ref/effect、preset 去重/选择、overlay click/Escape、dialog/alertdialog role、字段/参数/disabled/actions 与 URL guide 未改；未删除当前主页面未调用的 custom provider 能力。
+- TypeScript：`tsc --noEmit --incremental false -p tsconfig.check.json` 通过。
+- 定向测试：model/API/页面 `14 passed`。
+- 联合 E2E/视觉：模型设置、智能体与原完整基线 `27 passed`。
+- 样式冻结：相对 `5343594` 未修改 CSS/public、DOM/className/文案/响应式；模型设置 CSS blob 不变。
+- 回滚方式：`git revert <FR-070-04-06 结果提交>`。
+- 下一步唯一入口：FR-070-04-07 抽 notices/default/configured/catalog 和 modal composition 为单一无状态 view；必须用 Fragment 保持原直接子级，state/ref/effect/memo/actions 继续留在主组件。
 
 ## 2026-08-16 FR-ROUTE-01 登录默认进入新对话子路由
 
