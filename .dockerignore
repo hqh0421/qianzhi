@@ -5,8 +5,8 @@
 **/.pytest_cache/
 **/.ruff_cache/
 **/logs/
-!apps/web/components/workspace/logs/
-!apps/web/components/workspace/logs/**
+!frontend/components/workspace/logs/
+!frontend/components/workspace/logs/**
 **/uploads/
 **/.git/
 **/.vscode/

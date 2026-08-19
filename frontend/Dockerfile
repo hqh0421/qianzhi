@@ -3,11 +3,11 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY apps/web/package.json apps/web/package.json
+COPY frontend/package.json frontend/package.json
 
 RUN corepack enable && pnpm install --frozen-lockfile
 
-COPY apps/web apps/web
+COPY frontend frontend
 
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @qianzhi/web build
@@ -30,9 +30,9 @@ RUN apk add --no-cache \
     procps
 
 COPY --from=builder /app/node_modules /node_modules
-COPY --from=builder /app/apps/web/.next/standalone /app
-COPY --from=builder /app/apps/web/.next/static /app/.next/static
-COPY --from=builder /app/apps/web/public /app/public
+COPY --from=builder /app/frontend/.next/standalone /app
+COPY --from=builder /app/frontend/.next/static /app/.next/static
+COPY --from=builder /app/frontend/public /app/public
 
 EXPOSE 8080
 
