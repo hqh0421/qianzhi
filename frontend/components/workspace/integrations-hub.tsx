@@ -77,6 +77,7 @@ import {
   type GmailMessageDetail,
 } from '@/features/integrations/api/integrations'
 import { IntegrationsHeader } from '@/features/integrations/components/integrations-header'
+import { PluginSubnav } from '@/features/integrations/components/plugin-subnav'
 import {
   actionsByProvider,
   authorizationModeLabels,
@@ -819,37 +820,18 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
 
         {primaryTab === 'plugins' ? (
           <section className="marketplaceSection">
-            <div className="marketplaceSubnav">
-              <div className="marketplaceViewTabs" role="tablist" aria-label="插件视图">
-                <button aria-selected={pluginView === 'marketplace'} className={pluginView === 'marketplace' ? 'active' : ''} onClick={() => setPluginView('marketplace')} role="tab" type="button"><ShoppingBag size={16} />市场</button>
-                <button aria-selected={pluginView === 'mine'} className={pluginView === 'mine' ? 'active' : ''} onClick={() => { setQuery(''); setCategory(''); setPluginView('mine') }} role="tab" type="button"><PackageOpen size={16} />我的</button>
-              </div>
-              <div className="marketplaceSideNavMeta">
-                <span>插件中心</span>
-                <small>{pluginView === 'marketplace' ? '浏览、安装和查看详情' : '管理已安装插件和连接'}</small>
-              </div>
-              <label className="marketplaceSideSearch">
-                <Search size={16} />
-                <input
-                  aria-label={pluginView === 'marketplace' ? '搜索插件' : '搜索我的插件'}
-                  onChange={(event) => pluginView === 'marketplace' ? setQuery(event.target.value) : setMineQuery(event.target.value)}
-                  placeholder={pluginView === 'marketplace' ? '搜索插件' : '搜索我的插件'}
-                  value={pluginView === 'marketplace' ? query : mineQuery}
-                />
-              </label>
-              <div className="marketplaceFilters">
-                <label>
-                  <span>插件分类</span>
-                  <div className="marketplaceCategorySelect">
-                    <select aria-label="按分类筛选" onChange={(event) => setCategory(event.target.value)} value={category}>
-                      <option value="">全部分类</option>
-                      {catalog?.categories.map((item) => <option key={item} value={item}>{item}</option>)}
-                    </select>
-                    <ChevronDown aria-hidden size={15} />
-                  </div>
-                </label>
-              </div>
-            </div>
+            <PluginSubnav
+              category={category}
+              categories={catalog?.categories || []}
+              mineQuery={mineQuery}
+              onCategoryChange={setCategory}
+              onMarketplace={() => setPluginView('marketplace')}
+              onMine={() => { setQuery(''); setCategory(''); setPluginView('mine') }}
+              onMineQueryChange={setMineQuery}
+              onQueryChange={setQuery}
+              pluginView={pluginView}
+              query={query}
+            />
 
             <div className="marketplaceMain">
             {pluginView === 'marketplace' ? (

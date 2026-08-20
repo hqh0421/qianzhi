@@ -148,12 +148,13 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Header 展示拆分完成 | 执行 FR-070-05-05-02 插件 subnav |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Header/subnav 展示拆分完成 | 执行 FR-070-05-05-03 Catalog |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
 | FR-070-05-04 | 已完成 | `4b38d95` | `ad18699` | Codex | 30 个 integrations feature API/type compatibility exports 与主组件导入迁移 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05 Header/Tab/Catalog |
-| FR-070-05-05-01 | 已完成 | `ad18699` | 本记录所在提交 | Codex | IntegrationsHeader breadcrumb/一级 tab/context 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-02 插件 subnav |
+| FR-070-05-05-01 | 已完成 | `ad18699` | `ee277d9` | Codex | IntegrationsHeader breadcrumb/一级 tab/context 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-02 插件 subnav |
+| FR-070-05-05-02 | 已完成 | `ee277d9` | 本记录所在提交 | Codex | PluginSubnav view tabs/meta/search/category 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-03 Catalog |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -229,6 +230,18 @@
 - 样式冻结：相对 `ad18699` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-05-01 结果提交>`。
 - 下一步唯一入口：FR-070-05-05-02，只拆插件 subnav（view tabs/meta/search/category）无状态展示。
+## 2026-08-20 FR-070-05-05-02 集成中心插件 subnav 展示边界
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`ee277d9`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `PluginSubnav`，迁移市场/我的 tab、meta、受控搜索和分类 select；父组件显式传入原 state/setter callbacks。
+- 行为冻结：切换“我的”仍按原顺序清空 market query、category 后切 view；搜索仍按当前 view 写入对应 state；所有节点顺序、className、role/ARIA、文案和 icon size 不变。
+- 门禁：TypeScript 通过；API/model/页面合计 `7 passed`；市场截图零差异。
+- 样式冻结：相对 `ee277d9` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-05-02 结果提交>`。
+- 下一步唯一入口：FR-070-05-05-03，只拆 Catalog title/loading/error/empty/grid 展示。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
