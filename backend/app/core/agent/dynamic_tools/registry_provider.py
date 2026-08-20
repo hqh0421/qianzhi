@@ -14,6 +14,7 @@ from app.core.agent.tools.file import (
     register_file_decompress_tool,
     register_file_delete_tool,
     register_file_fetch_tool,
+    register_file_generate_docx_tool,
     register_file_get_content_tool,
     register_file_list_tool,
     register_file_manage_sharing_tool,
@@ -43,6 +44,7 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     register_file_get_content_tool(registry)
     register_file_write_tool(registry)
     register_file_fetch_tool(registry)
+    register_file_generate_docx_tool(registry)
     register_file_append_tool(registry)
     register_file_compress_tool(registry)
     register_file_decompress_tool(registry)
