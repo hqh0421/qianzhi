@@ -148,8 +148,9 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | 审计完成 | 执行 FR-070-05-02 冻结基线 |
-| FR-070-05-01 | 已完成 | `f1a11ed` | 本记录所在提交 | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | 审计、专项基线完成 | 执行 FR-070-05-03 纯 model/types |
+| FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
+| FR-070-05-02 | 已完成 | `ea02993` | 本记录所在提交 | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -173,6 +174,20 @@
 - 样式冻结门禁：相对 `f1a11ed` 无 frontend 生产差异，CSS/public 检查无输出；`git diff --check` 通过。
 - 回滚方式：本步骤仅文档，可 `git revert <FR-070-05-01 结果提交>`。
 - 下一步唯一入口：FR-070-05-02，只新增集成中心 mock、桌面截图和关键交互/API characterization；禁止修改生产 TS/TSX、CSS/public。
+## 2026-08-20 FR-070-05-02 集成中心冻结基线
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`ea02993`。
+- 结果提交：本记录所在提交。
+- 实际修改：只新增 `frontend/e2e/integrations-baseline.spec.ts` 及其 Windows Chromium 截图；未修改任何生产 TS/TSX、CSS 或 public 资源。
+- 冻结范围：workspace/auth 与六类首屏 integrations 请求 mock；市场桌面视觉；搜索 query、分类 category、插件详情打开/关闭；安装 `POST /integrations/installations` 的 `{ pluginId }` payload；安装后“我的”页可见性。
+- TypeScript：`pnpm --dir frontend type-check` 通过。
+- 定向/视觉：`E2E_BROWSER_PATH=...chrome.exe pnpm --dir frontend exec playwright test e2e/integrations-baseline.spec.ts --workers=1`，`3 passed`；快照非更新模式复验通过。
+- 既有全量门禁：沿用 FR-070-05-01 已记录的 14 passed / 3 个任务开始前已知失败；本步骤未修改对应生产页面或既有测试/快照。
+- 样式冻结：相对 `ea02993`，生产 CSS/public 无差异；新增截图仅位于 Playwright 测试快照目录；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-02 结果提交>`。
+- 下一步唯一入口：FR-070-05-03，只提取集成中心纯 model/types 并补单元测试；禁止修改 DOM、文案、CSS/public 或请求行为。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
