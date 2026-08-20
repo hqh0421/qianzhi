@@ -80,6 +80,7 @@ import { PluginSubnav } from '@/features/integrations/components/plugin-subnav'
 import { IntegrationBrandIcon, PluginCatalog } from '@/features/integrations/components/plugin-catalog'
 import { PluginMineHeader } from '@/features/integrations/components/plugin-mine-header'
 import { PluginMineEmpty, PluginMineNoMatches, PluginMineNotices } from '@/features/integrations/components/plugin-mine-feedback'
+import { PluginInstallationSummary } from '@/features/integrations/components/plugin-installation-summary'
 import {
   actionsByProvider,
   authorizationModeLabels,
@@ -829,58 +830,22 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                       const configured = setup?.configured ?? config?.configured ?? false
                       return (
                         <article className="marketplaceInstallation" key={installation.id}>
-                           <span className={`marketplacePluginIcon icon-${plugin.id}`}><IntegrationBrandIcon iconKey={plugin.iconKey} pluginId={plugin.id} size={32} /></span>
-                          <div className="marketplaceInstallationCopy">
-                            <h2>{plugin.name}</h2>
-                            <div className="marketplaceSetupChecklist" aria-label={`${plugin.name} 配置进度`}>
-                              <span className="done">✓ 安装</span>
-                              <span className={configured ? 'done' : 'pending'}>{configured ? '✓ 应用已配置' : '应用待配置'}</span>
-                              <span className={runtimeReady && activeConnectionCount ? 'done' : 'pending'}>
-                                {runtimeReady
-                                  ? activeConnectionCount
-                                    ? `✓ 已连接 ${activeConnectionCount}`
-                                    : reauthConnectionCount
-                                      ? `${reauthConnectionCount} 个连接需重连`
-                                      : '账号待连接'
-                                  : '运行连接待接入'}
-                              </span>
-                            </div>
-                            <p>
-                              {installation.updateAvailable
-                                ? `v${installation.version} → v${installation.latestVersion} · 有可用更新`
-                                : installation.enabled
-                                  ? `v${installation.version} · 官方插件已安装`
-                                  : `v${installation.version} · 插件已停用`}
-                              {' · '}
-                              {installation.releaseSignatureStatus === 'verified' ? '发布签名已验证' : '发布签名异常'}
-                            </p>
-                          </div>
-                          <span className={`marketplaceStatus ${installation.status}`}>{installationStatusLabels[installation.status]}</span>
-                            <div className="marketplaceInstallationActions">
-                              <button className="ghostButton primaryAction" disabled={pending} onClick={() => openPluginSetup(plugin)} type="button">
-                                {configured ? '应用设置' : '配置应用'}
-                              </button>
-                              <div className="marketplaceInstallationLifecycle">
-                                {installation.updateAvailable ? (
-                                  <button className="ghostButton marketplaceUpgradeButton" disabled={pending} onClick={() => void handleOpenUpgrade(installation)} type="button">
-                                    升级至 v{installation.latestVersion}
-                                  </button>
-                                ) : null}
-                                {installation.rollbackAvailable && installation.rollbackTargetVersion ? (
-                                  <button className="ghostButton" disabled={pending} onClick={() => void handleOpenRollback(installation)} type="button">
-                                    回滚至 v{installation.rollbackTargetVersion}
-                                  </button>
-                                ) : null}
-                                <button className="ghostButton" disabled={pending} onClick={() => void handleToggleReleaseOperations(installation.id)} type="button">
-                                  {expandedReleaseOperationsId === installation.id ? '收起发布记录' : '发布记录'}
-                                </button>
-                                <button className="ghostButton" disabled={pending} onClick={() => handleInstallationEnabled(installation, !installation.enabled)} type="button">
-                                  {installation.enabled ? '停用' : '启用'}
-                                </button>
-                                <button className="ghostButton danger" disabled={pending} onClick={() => handleUninstall(installation)} type="button">卸载</button>
-                              </div>
-                            </div>
-                            {expandedReleaseOperationsId === installation.id ? (
+                          <PluginInstallationSummary
+                            activeConnectionCount={activeConnectionCount}
+                            configured={configured}
+                            installation={installation}
+                            onConfigure={() => openPluginSetup(plugin)}
+                            onRollback={() => void handleOpenRollback(installation)}
+                            onToggleEnabled={() => handleInstallationEnabled(installation, !installation.enabled)}
+                            onToggleReleaseOperations={() => void handleToggleReleaseOperations(installation.id)}
+                            onUninstall={() => handleUninstall(installation)}
+                            onUpgrade={() => void handleOpenUpgrade(installation)}
+                            pending={pending}
+                            plugin={plugin}
+                            reauthConnectionCount={reauthConnectionCount}
+                            releaseOperationsExpanded={expandedReleaseOperationsId === installation.id}
+                            runtimeReady={runtimeReady}
+                          />                            {expandedReleaseOperationsId === installation.id ? (
                               <section aria-label="发布操作记录" aria-live="polite" className="marketplaceReleaseOperations">
                                 <div className="marketplaceReleaseOperationsHeader">
                                   <div>
