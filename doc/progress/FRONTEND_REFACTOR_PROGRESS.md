@@ -148,8 +148,31 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | 审计完成 | 执行 FR-070-05-02 冻结基线 |
+| FR-070-05-01 | 已完成 | `f1a11ed` | 本记录所在提交 | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
+
+## 2026-08-20 FR-070-05-01 集成中心审计
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`f1a11ed`。
+- 结果提交：本记录所在提交。
+- 目标：冻结集成中心职责、状态/副作用、API、DOM/CSS/public 耦合、测试缺口与后续最小迁移顺序；本步骤不修改运行代码。
+- 路由边界：`frontend/app/integrations/page.tsx` 仅从 `qianzhi_workspace_id` hydration `workspaceId`，组合 `IntegrationsHub` 与 `ToastContainer`；不得改变 LocalStorage key、effect 时机或根 Fragment 顺序。
+- 主组件事实：`frontend/components/workspace/integrations-hub.tsx` 1521 行；`IntegrationsHub` 持有 51 组 state、2 个 effect、29 个 load/refresh/open/handle 闭包；`IntegrationBrandIcon` 另持有单一图片失败开关。
+- 副作用冻结：首个 effect 依赖 `category/catalogReload/query/workspaceId`，并行请求 catalog/installations/provider configs/setup status/connections/action bindings，以 `active` 标志抑制卸载后写入；第二个 mount effect 解析 OAuth query、生成既有反馈并调用 `history.replaceState` 清理查询参数。
+- API 边界：当前从 `lib/integrations.ts` 直接导入 catalog、安装/启停/卸载、升级/回滚/发布记录、provider config、OAuth、connection、action binding、acceptance、Outlook reconciliation 与 Gmail mailbox 请求；迁移时必须保留所有 path/query/body/header、Promise 并发、刷新次数和错误文案。
+- 展示边界：主页面包含顶部返回/一级 tab、插件市场/我的插件、Skill/MCP 管理、Catalog 详情、provider config、Connection/actions/acceptance、Gmail mailbox、升级/回滚与发布记录；CSS 全由 `frontend/app/integrations/page.css` 的既有选择器驱动，禁止增加 wrapper 或更改直接子级、className、role、ARIA、事件冒泡和可见文案。
+- 样式与资源冻结基线：`frontend/app/integrations/page.css` blob `a0d4b73243a4179a54098c52b042d0cfb8fce1cd`；`frontend/public` tree 清单哈希 `b2b13b8453d989bbbb13cf24dd6db13dc176e3b0`。后续步骤不得修改 CSS 或 public。
+- 测试缺口：当前没有集成中心专项 Playwright；FR-070-05-02 必须先新增稳定 workspace/auth/integrations mocks、桌面截图以及 tab/search/filter/install/config/connection/upgrade/rollback 基本交互门禁。
+- 最小迁移顺序：05-02 冻结基线；05-03 纯 model/types；05-04 integrations feature API 门面；05-05 Header/Tab/Catalog 展示；05-06 Mine/Installation/Release 展示；05-07 Provider/Connection/Mailbox 展示；05-08-00 controller 审计；05-08-01 单一 controller 整体搬运；05-09 route/feature 所有权复扫；05-10 阶段收口。
+- 明确禁止：修改 CSS/public、修复既有 OAuth/错误/并发行为、改变 DOM/文案、重写底层 transport、合并多个迁移步骤或纳入其他工作区修改。
+- 门禁证据：TypeScript 通过；完整视觉/交互 17 项中 14 passed，3 项为基线提交前已存在的已知失败（workspace shell 12 像素差异；会话/工作流删除弹窗旧标题/确认定位器不再匹配当前已合入 UI）；本步骤生产代码零改动，未将既有失败归因于审计。
+- 样式冻结门禁：相对 `f1a11ed` 无 frontend 生产差异，CSS/public 检查无输出；`git diff --check` 通过。
+- 回滚方式：本步骤仅文档，可 `git revert <FR-070-05-01 结果提交>`。
+- 下一步唯一入口：FR-070-05-02，只新增集成中心 mock、桌面截图和关键交互/API characterization；禁止修改生产 TS/TSX、CSS/public。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
@@ -170,11 +193,11 @@
 
 ## 当前执行点（2026-08-19）
 
-- 当前远端基线：`5a306ba`（模型设置 route/feature 所有权已完成，联合 `27 passed`）。
+- 当前远端基线：`f1a11ed`（登录 CSS 构建残片修复已合入；模型设置已收口）。
 - 当前 FR-070：工作区设置、文件页、智能体页与模型设置均已完成并收口；下一模块为集成中心。
-- 下一步唯一入口：FR-070-05-01 集成中心审计；先定位 route/consumer 并冻结 `IntegrationsHub` 职责、state/ref/effect/API、DOM/CSS/public、现有测试和最小迁移顺序，不修改运行代码。
+- 下一步唯一入口：FR-070-05-02 集成中心冻结基线；只新增 mock、截图与 characterization tests，不修改生产代码、CSS/public。
 - 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
-- 当前工作区存在用户并行修改的 `frontend/app/page.tsx`；继续使用明确路径暂存，禁止 `git add -A`，不得覆盖或纳入重构提交。
+- 本步骤开始时工作区干净；后续继续使用明确路径暂存，禁止 `git add -A`，任何新出现的用户未提交修改均不得覆盖或纳入重构提交。
 
 ## 当前工作区提醒
 
