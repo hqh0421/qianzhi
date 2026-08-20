@@ -78,6 +78,7 @@ import {
 import { IntegrationsHeader } from '@/features/integrations/components/integrations-header'
 import { PluginSubnav } from '@/features/integrations/components/plugin-subnav'
 import { IntegrationBrandIcon, PluginCatalog } from '@/features/integrations/components/plugin-catalog'
+import { PluginMineHeader } from '@/features/integrations/components/plugin-mine-header'
 import {
   actionsByProvider,
   authorizationModeLabels,
@@ -799,27 +800,13 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
               />
             ) : (
               <div className="marketplaceMine">
-                <div className="marketplaceMineHeader">
-                  <div>
-                    <p className="marketplaceEyebrow">我的插件</p>
-                    <h1>已安装插件</h1>
-                    <p>集中查看配置进度、连接状态和动作权限。</p>
-                  </div>
-                  <div className="marketplaceMineStats" aria-label="插件状态概览">
-                    <span><b>{installations.length}</b>已安装</span>
-                    <span><b>{installations.filter((item) => !item.enabled).length}</b>已停用</span>
-                    <span><b>{connections.filter((item) => item.status === 'active').length}</b>已连接</span>
-                  </div>
-                </div>
-                <div className="marketplaceMineToolbar">
-                  <div className="marketplaceMineFilters" role="tablist" aria-label="我的插件筛选">
-                    <button aria-selected={mineFilter === 'all'} className={mineFilter === 'all' ? 'active' : ''} onClick={() => setMineFilter('all')} role="tab" type="button">全部</button>
-                    <button aria-selected={mineFilter === 'needs_config'} className={mineFilter === 'needs_config' ? 'active' : ''} onClick={() => setMineFilter('needs_config')} role="tab" type="button"><SlidersHorizontal size={14} />待配置</button>
-                    <button aria-selected={mineFilter === 'connected'} className={mineFilter === 'connected' ? 'active' : ''} onClick={() => setMineFilter('connected')} role="tab" type="button"><CheckCircle2 size={14} />已连接</button>
-                    <button aria-selected={mineFilter === 'disabled'} className={mineFilter === 'disabled' ? 'active' : ''} onClick={() => setMineFilter('disabled')} role="tab" type="button">已停用</button>
-                  </div>
-                </div>
-                {installationsError ? <div className="marketplaceInlineError" role="alert">{installationsError}</div> : null}
+                <PluginMineHeader
+                  connectedCount={connections.filter((item) => item.status === 'active').length}
+                  disabledCount={installations.filter((item) => !item.enabled).length}
+                  filter={mineFilter}
+                  installedCount={installations.length}
+                  onFilterChange={setMineFilter}
+                />                {installationsError ? <div className="marketplaceInlineError" role="alert">{installationsError}</div> : null}
                 {providerConfigsError ? <div className="marketplaceInlineError" role="alert">{providerConfigsError}</div> : null}
                 {oauthFeedback ? <div className="marketplaceOauthFeedback" role="status">{oauthFeedback}</div> : null}
                 {installations.length === 0 ? (
