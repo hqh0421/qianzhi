@@ -132,14 +132,14 @@ export function hasWorkflowContentChanged(current: WorkflowDefinition, next: Wor
 export function normalizeStarterVariables(value: unknown): WorkflowStarterVariable[] {
   const variables = Array.isArray(value) ? value as StarterVariableConfig[] : []
   return variables
-    .filter((item): item is WorkflowStarterVariable => !!item?.id && !!item?.label && !!item?.type)
+    .filter((item): item is StarterVariableConfig => !!item && typeof item === 'object' && !!item.id)
     .map((item) => ({
       id: item.id!,
-      label: item.label!,
-      type: item.type!,
+      label: item.label || item.id!,
+      type: item.type || 'text',
       required: item.required !== false,
       defaultValue: item.defaultValue || '',
-      options: item.options || [],
+      options: Array.isArray(item.options) ? item.options : [],
     }))
 }
 

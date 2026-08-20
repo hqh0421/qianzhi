@@ -174,16 +174,19 @@ test.describe('workspace page pure model', () => {
     })).toBe(true)
   })
 
-  test('normalizes only complete starter variable definitions', () => {
+  test('normalizes starter variables and tolerates missing label/type', () => {
     expect(normalizeStarterVariables([
       { id: 'query', label: '问题', type: 'text' },
       { id: 'optional', label: '可选项', type: 'select', required: false, options: ['A', 'B'] },
       { id: '', label: '缺少 ID', type: 'text' },
       { id: 'missing-label', type: 'text' },
+      { id: 'missing-type', label: '缺类型' },
       null,
     ])).toEqual([
       { id: 'query', label: '问题', type: 'text', required: true, defaultValue: '', options: [] },
       { id: 'optional', label: '可选项', type: 'select', required: false, defaultValue: '', options: ['A', 'B'] },
+      { id: 'missing-label', label: 'missing-label', type: 'text', required: true, defaultValue: '', options: [] },
+      { id: 'missing-type', label: '缺类型', type: 'text', required: true, defaultValue: '', options: [] },
     ])
     expect(normalizeStarterVariables({})).toEqual([])
   })
