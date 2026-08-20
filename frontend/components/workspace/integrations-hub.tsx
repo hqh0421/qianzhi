@@ -77,7 +77,7 @@ import {
   type IntegrationActionExecution,
   type GmailMessageSummary,
   type GmailMessageDetail,
-} from '@/lib/integrations'
+} from '@/features/integrations/api/integrations'
 import {
   actionsByProvider,
   authorizationModeLabels,
