@@ -148,10 +148,15 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | 审计、基线、纯 model 完成 | 执行 FR-070-05-04 API 门面 |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Mine header 展示拆分完成 | 执行 FR-070-05-06-02 Installation rows |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
-| FR-070-05-03 | 已完成 | `07ed54d` | 本记录所在提交 | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
+| FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
+| FR-070-05-04 | 已完成 | `4b38d95` | `ad18699` | Codex | 30 个 integrations feature API/type compatibility exports 与主组件导入迁移 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05 Header/Tab/Catalog |
+| FR-070-05-05-01 | 已完成 | `ad18699` | `ee277d9` | Codex | IntegrationsHeader breadcrumb/一级 tab/context 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-02 插件 subnav |
+| FR-070-05-05-02 | 已完成 | `ee277d9` | `6873e75` | Codex | PluginSubnav view tabs/meta/search/category 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-03 Catalog |
+| FR-070-05-05-03 | 已完成 | `6873e75` | `c6489e8` | Codex | PluginCatalog title/feedback/grid 与 IntegrationBrandIcon 展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-06 Mine/Installation/Release |
+| FR-070-05-06-01 | 已完成 | `c6489e8` | 本记录所在提交 | Codex | PluginMineHeader title/stats/filter toolbar 无状态展示边界 | TypeScript；定向 `6 passed`；视觉复验 `1 passed` | 执行 FR-070-05-06-02 Installation rows |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -202,6 +207,67 @@
 - 样式冻结：相对 `07ed54d` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-03 结果提交>`。
 - 下一步唯一入口：FR-070-05-04，将 `lib/integrations.ts` 的现有调用经 feature API 门面等价转发；禁止修改 transport/path/query/body/时序、DOM 或样式。
+## 2026-08-20 FR-070-05-04 集成中心 feature API 门面
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`4b38d95`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `frontend/features/integrations/api/integrations.ts`，以直接 alias 形式导出主组件使用的 30 个请求函数及相关 DTO；`IntegrationsHub` 只切换 import source。
+- 契约冻结：feature 函数与 `lib/integrations.ts` 导出逐项 identity 相等，没有新增 wrapper，因此 transport、path/query/body/header、异常与 Promise 行为原样保留。
+- TypeScript：`pnpm --dir frontend type-check` 通过。
+- 定向/视觉：API identity `1 passed`、纯 model `3 passed`、页面基线 `3 passed`，合计 `7 passed`。
+- 样式冻结：相对 `4b38d95` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-04 结果提交>`。
+- 下一步唯一入口：FR-070-05-05，只拆 Header/一级 tab/插件 subnav/catalog 无状态展示；必须原样保留节点顺序、className、role/ARIA、文案和事件。
+## 2026-08-20 FR-070-05-05-01 集成中心 Header 展示边界
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`ad18699`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `IntegrationsHeader`，原样迁移 breadcrumb、一级 tab 和 context；父组件只传 `primaryTab` 与原 setter。
+- DOM 冻结：未增加 wrapper；根仍为 `.integrationsTopbar`，节点顺序、Link href、className、role/ARIA、文案、icon size 与 click 语义不变。
+- 门禁：TypeScript 通过；API/model/页面合计 `7 passed`；市场截图非更新模式零差异。
+- 样式冻结：相对 `ad18699` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-05-01 结果提交>`。
+- 下一步唯一入口：FR-070-05-05-02，只拆插件 subnav（view tabs/meta/search/category）无状态展示。
+## 2026-08-20 FR-070-05-05-02 集成中心插件 subnav 展示边界
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`ee277d9`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `PluginSubnav`，迁移市场/我的 tab、meta、受控搜索和分类 select；父组件显式传入原 state/setter callbacks。
+- 行为冻结：切换“我的”仍按原顺序清空 market query、category 后切 view；搜索仍按当前 view 写入对应 state；所有节点顺序、className、role/ARIA、文案和 icon size 不变。
+- 门禁：TypeScript 通过；API/model/页面合计 `7 passed`；市场截图零差异。
+- 样式冻结：相对 `ee277d9` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-05-02 结果提交>`。
+- 下一步唯一入口：FR-070-05-05-03，只拆 Catalog title/loading/error/empty/grid 展示。
+## 2026-08-20 FR-070-05-05-03 集成中心 Catalog 展示边界
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`6873e75`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `PluginCatalog` 与 `IntegrationBrandIcon`，迁移 title、error/retry、loading、empty、grid/card 和图标失败回退；父组件只传 catalog 状态、installation map 与 callbacks。
+- 行为冻结：卡片 click 与 Enter/Space 打开详情、Space preventDefault、重试 reload 自增、状态/icon/文案及外部 logo URL 原样保留；未增加 DOM wrapper。
+- 门禁：TypeScript 通过；API/model/页面合计 `7 passed`；市场截图零差异。
+- 样式冻结：相对 `6873e75` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-05-03 结果提交>`。
+- 下一步唯一入口：FR-070-05-06，按子步骤拆 Mine header/filter/empty、Installation rows、Release 展示。
+## 2026-08-20 FR-070-05-06-01 集成中心 Mine Header 展示边界
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`c6489e8`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `PluginMineHeader`，迁移“我的插件”标题、三项统计和四个受控筛选 tab；父组件传入原派生计数、state 与 setter。
+- DOM/行为冻结：Fragment 不产生 wrapper；原两个直接子节点、className、role/ARIA、文案、icon size 与筛选值不变。
+- 门禁：TypeScript 通过；首轮 API/model/交互 `6 passed`，市场截图发生一次外部图标/开发渲染瞬态 1120 像素差异；未更新快照，立即以相同代码单独复验 `1 passed`。本步骤组件只在未显示的 Mine 分支，市场 DOM 未变化。
+- 样式冻结：相对 `c6489e8` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-06-01 结果提交>`。
+- 下一步唯一入口：FR-070-05-06-02，只拆 Mine feedback/empty/installation list rows，发布记录另列子步骤。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 

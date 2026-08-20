@@ -1,9 +1,7 @@
 'use client'
 
-import Link from 'next/link'
-import { type FormEvent, type KeyboardEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import {
-  ArrowLeft,
   BookOpenText,
   BriefcaseBusiness,
   CalendarDays,
@@ -23,7 +21,6 @@ import {
   Settings2,
   X,
 } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
 import type { WorkspaceMcpServer } from '@/lib/agent-registry'
 import { McpServerManager } from '@/components/workspace/integrations/mcp-server-manager'
 import { McpToolManager } from '@/components/workspace/integrations/mcp-tool-manager'
@@ -77,7 +74,11 @@ import {
   type IntegrationActionExecution,
   type GmailMessageSummary,
   type GmailMessageDetail,
-} from '@/lib/integrations'
+} from '@/features/integrations/api/integrations'
+import { IntegrationsHeader } from '@/features/integrations/components/integrations-header'
+import { PluginSubnav } from '@/features/integrations/components/plugin-subnav'
+import { IntegrationBrandIcon, PluginCatalog } from '@/features/integrations/components/plugin-catalog'
+import { PluginMineHeader } from '@/features/integrations/components/plugin-mine-header'
 import {
   actionsByProvider,
   authorizationModeLabels,
@@ -93,45 +94,6 @@ import {
   type PluginView,
   type PrimaryTab,
 } from '@/features/integrations/model/integrations'
-const iconByKey: Record<string, LucideIcon> = {
-  'book-open-text': BookOpenText,
-  'calendar-days': CalendarDays,
-  'mail': Mail,
-  'message-circle': MessageCircle,
-  'messages-square': MessagesSquare,
-  'shopping-bag': ShoppingBag,
-}
-
-const nativeLogoByPlugin: Record<string, string> = {
-  gmail: 'gmail',
-  feishu: 'lark',
-  dingtalk: 'dingtalk',
-  wechat: 'wechat',
-  outlook: 'microsoftoutlook',
-  github: 'github',
-  slack: 'slack',
-  notion: 'notion',
-  'google-calendar': 'googlecalendar',
-  'microsoft-teams': 'microsoftteams',
-}
-
-function IntegrationBrandIcon({ pluginId, iconKey, size = 28 }: { pluginId: string; iconKey: string; size?: number }) {
-  const [nativeIconFailed, setNativeIconFailed] = useState(false)
-  const Icon = iconByKey[iconKey] || BriefcaseBusiness
-  const logo = nativeLogoByPlugin[pluginId]
-
-  if (!logo || nativeIconFailed) return <Icon size={size} />
-  return (
-    <img
-      alt=""
-      height={size}
-      onError={() => setNativeIconFailed(true)}
-      src={`https://cdn.simpleicons.org/${logo}`}
-      width={size}
-    />
-  )
-}
-
 export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: string }) {
   const [servers, setServers] = useState<WorkspaceMcpServer[]>([])
   const [primaryTab, setPrimaryTab] = useState<PrimaryTab>('plugins')
@@ -747,13 +709,6 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
     if (mailboxConnectionId) void loadMailbox(mailboxConnectionId)
   }
 
-  function openPluginFromKeyboard(event: KeyboardEvent<HTMLElement>, plugin: IntegrationCatalogItem) {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      setSelectedPlugin(plugin)
-    }
-  }
-
   function renderProviderConnections(provider: NativeIntegrationProvider) {
     if (expandedConnectionProvider !== provider) return null
     const providerConnections = connections.filter((connection) => connection.provider === provider)
@@ -816,138 +771,42 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
   return (
     <div className="integrationsRoutePage">
       <div className="integrationsShell">
-        <div className="integrationsTopbar">
-          <nav className="integrationsBreadcrumb" aria-label="面包屑导航">
-            <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
-            <span>/</span>
-            <span className="current">集成中心</span>
-          </nav>
-
-          <header className="marketplaceHeader">
-            <div className="marketplacePrimaryTabs" role="tablist" aria-label="集成中心分类">
-              <button aria-selected={primaryTab === 'plugins'} className={primaryTab === 'plugins' ? 'active' : ''} onClick={() => setPrimaryTab('plugins')} role="tab" type="button">
-                插件
-              </button>
-              <button aria-selected={primaryTab === 'skills'} className={primaryTab === 'skills' ? 'active' : ''} onClick={() => setPrimaryTab('skills')} role="tab" type="button">
-                技能
-              </button>
-              <button aria-selected={primaryTab === 'custom'} className={primaryTab === 'custom' ? 'active' : ''} onClick={() => setPrimaryTab('custom')} role="tab" type="button">
-                自定义集成
-              </button>
-            </div>
-            <div className="marketplaceHeaderContext">
-              <PackageOpen size={17} />
-              <span>{primaryTab === 'plugins' ? '发现并管理工作区插件' : primaryTab === 'skills' ? '管理 Agent 技能' : '连接内部服务与工具'}</span>
-            </div>
-          </header>
-        </div>
+        <IntegrationsHeader primaryTab={primaryTab} onPrimaryTabChange={setPrimaryTab} />
 
         {primaryTab === 'plugins' ? (
           <section className="marketplaceSection">
-            <div className="marketplaceSubnav">
-              <div className="marketplaceViewTabs" role="tablist" aria-label="插件视图">
-                <button aria-selected={pluginView === 'marketplace'} className={pluginView === 'marketplace' ? 'active' : ''} onClick={() => setPluginView('marketplace')} role="tab" type="button"><ShoppingBag size={16} />市场</button>
-                <button aria-selected={pluginView === 'mine'} className={pluginView === 'mine' ? 'active' : ''} onClick={() => { setQuery(''); setCategory(''); setPluginView('mine') }} role="tab" type="button"><PackageOpen size={16} />我的</button>
-              </div>
-              <div className="marketplaceSideNavMeta">
-                <span>插件中心</span>
-                <small>{pluginView === 'marketplace' ? '浏览、安装和查看详情' : '管理已安装插件和连接'}</small>
-              </div>
-              <label className="marketplaceSideSearch">
-                <Search size={16} />
-                <input
-                  aria-label={pluginView === 'marketplace' ? '搜索插件' : '搜索我的插件'}
-                  onChange={(event) => pluginView === 'marketplace' ? setQuery(event.target.value) : setMineQuery(event.target.value)}
-                  placeholder={pluginView === 'marketplace' ? '搜索插件' : '搜索我的插件'}
-                  value={pluginView === 'marketplace' ? query : mineQuery}
-                />
-              </label>
-              <div className="marketplaceFilters">
-                <label>
-                  <span>插件分类</span>
-                  <div className="marketplaceCategorySelect">
-                    <select aria-label="按分类筛选" onChange={(event) => setCategory(event.target.value)} value={category}>
-                      <option value="">全部分类</option>
-                      {catalog?.categories.map((item) => <option key={item} value={item}>{item}</option>)}
-                    </select>
-                    <ChevronDown aria-hidden size={15} />
-                  </div>
-                </label>
-              </div>
-            </div>
+            <PluginSubnav
+              category={category}
+              categories={catalog?.categories || []}
+              mineQuery={mineQuery}
+              onCategoryChange={setCategory}
+              onMarketplace={() => setPluginView('marketplace')}
+              onMine={() => { setQuery(''); setCategory(''); setPluginView('mine') }}
+              onMineQueryChange={setMineQuery}
+              onQueryChange={setQuery}
+              pluginView={pluginView}
+              query={query}
+            />
 
             <div className="marketplaceMain">
             {pluginView === 'marketplace' ? (
-              <>
-                <div className="marketplaceTitleRow">
-                  <div>
-                    <p>精选</p>
-                    <h1>{catalog ? `${catalog.totalCount} 个插件` : '插件市场'}</h1>
-                  </div>
-                </div>
-                {catalogError ? (
-                  <div className="marketplaceFeedback" role="alert">
-                    <p>{catalogError}</p>
-                    <button onClick={() => setCatalogReload((value) => value + 1)} type="button">重试</button>
-                  </div>
-                ) : null}
-                {loadingCatalog ? <div className="marketplaceLoading">正在加载插件目录</div> : null}
-                {!loadingCatalog && !catalogError && catalog?.items.length === 0 ? (
-                  <div className="marketplaceEmpty"><Search size={22} /><p>没有找到匹配的插件</p></div>
-                ) : null}
-                {!loadingCatalog && !catalogError && catalog?.items.length ? (
-                  <div className="marketplaceGrid">
-                    {catalog.items.map((plugin) => {
-                      const installation = installationByPlugin.get(plugin.id as IntegrationInstallation['pluginId'])
-                      return (
-                        <article className="marketplaceCard" key={plugin.id} onClick={() => setSelectedPlugin(plugin)} onKeyDown={(event) => openPluginFromKeyboard(event, plugin)} role="button" tabIndex={0}>
-                          <div className="marketplaceCardTop">
-                             <span className={`marketplacePluginIcon icon-${plugin.id}`}><IntegrationBrandIcon iconKey={plugin.iconKey} pluginId={plugin.id} size={36} /></span>
-                            <div className="marketplaceCardTitle">
-                              <h2>{plugin.name}</h2>
-                              <span>{plugin.publisher}</span>
-                            </div>
-                          </div>
-                          <p className="marketplaceCardDescription">{plugin.description}</p>
-                          <div className="marketplaceCardFooter">
-                            <div className="marketplaceCardMeta">
-                            <span>{plugin.category}</span>
-                            <span>{plugin.actionCount} 个{plugin.runtimeReady ? '可用' : '规划'}动作</span>
-                            </div>
-                            <span className={`marketplaceStatus marketplaceCardState ${installation?.status || (plugin.availability === 'available' ? 'available' : 'planned')}`}>
-                              {installation ? (installation.status === 'disabled' ? <Clock3 size={13} /> : <ShieldCheck size={13} />) : plugin.availability === 'available' ? <Plus size={13} /> : <Clock3 size={13} />}
-                              {installation ? installationStatusLabels[installation.status] : availabilityLabels[plugin.availability]}
-                            </span>
-                          </div>
-                        </article>
-                      )
-                    })}
-                  </div>
-                ) : null}
-              </>
+              <PluginCatalog
+                catalog={catalog}
+                catalogError={catalogError}
+                installationByPlugin={installationByPlugin}
+                loadingCatalog={loadingCatalog}
+                onOpen={setSelectedPlugin}
+                onRetry={() => setCatalogReload((value) => value + 1)}
+              />
             ) : (
               <div className="marketplaceMine">
-                <div className="marketplaceMineHeader">
-                  <div>
-                    <p className="marketplaceEyebrow">我的插件</p>
-                    <h1>已安装插件</h1>
-                    <p>集中查看配置进度、连接状态和动作权限。</p>
-                  </div>
-                  <div className="marketplaceMineStats" aria-label="插件状态概览">
-                    <span><b>{installations.length}</b>已安装</span>
-                    <span><b>{installations.filter((item) => !item.enabled).length}</b>已停用</span>
-                    <span><b>{connections.filter((item) => item.status === 'active').length}</b>已连接</span>
-                  </div>
-                </div>
-                <div className="marketplaceMineToolbar">
-                  <div className="marketplaceMineFilters" role="tablist" aria-label="我的插件筛选">
-                    <button aria-selected={mineFilter === 'all'} className={mineFilter === 'all' ? 'active' : ''} onClick={() => setMineFilter('all')} role="tab" type="button">全部</button>
-                    <button aria-selected={mineFilter === 'needs_config'} className={mineFilter === 'needs_config' ? 'active' : ''} onClick={() => setMineFilter('needs_config')} role="tab" type="button"><SlidersHorizontal size={14} />待配置</button>
-                    <button aria-selected={mineFilter === 'connected'} className={mineFilter === 'connected' ? 'active' : ''} onClick={() => setMineFilter('connected')} role="tab" type="button"><CheckCircle2 size={14} />已连接</button>
-                    <button aria-selected={mineFilter === 'disabled'} className={mineFilter === 'disabled' ? 'active' : ''} onClick={() => setMineFilter('disabled')} role="tab" type="button">已停用</button>
-                  </div>
-                </div>
-                {installationsError ? <div className="marketplaceInlineError" role="alert">{installationsError}</div> : null}
+                <PluginMineHeader
+                  connectedCount={connections.filter((item) => item.status === 'active').length}
+                  disabledCount={installations.filter((item) => !item.enabled).length}
+                  filter={mineFilter}
+                  installedCount={installations.length}
+                  onFilterChange={setMineFilter}
+                />                {installationsError ? <div className="marketplaceInlineError" role="alert">{installationsError}</div> : null}
                 {providerConfigsError ? <div className="marketplaceInlineError" role="alert">{providerConfigsError}</div> : null}
                 {oauthFeedback ? <div className="marketplaceOauthFeedback" role="status">{oauthFeedback}</div> : null}
                 {installations.length === 0 ? (
