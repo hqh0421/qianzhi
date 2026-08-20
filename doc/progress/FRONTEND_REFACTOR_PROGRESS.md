@@ -148,7 +148,7 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Mine header 展示拆分完成 | 执行 FR-070-05-06-02 Installation rows |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Mine notices/空态拆分完成 | 执行 FR-070-05-06-02-02 Installation row |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
@@ -156,7 +156,8 @@
 | FR-070-05-05-01 | 已完成 | `ad18699` | `ee277d9` | Codex | IntegrationsHeader breadcrumb/一级 tab/context 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-02 插件 subnav |
 | FR-070-05-05-02 | 已完成 | `ee277d9` | `6873e75` | Codex | PluginSubnav view tabs/meta/search/category 无状态展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-05-03 Catalog |
 | FR-070-05-05-03 | 已完成 | `6873e75` | `c6489e8` | Codex | PluginCatalog title/feedback/grid 与 IntegrationBrandIcon 展示边界 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-06 Mine/Installation/Release |
-| FR-070-05-06-01 | 已完成 | `c6489e8` | 本记录所在提交 | Codex | PluginMineHeader title/stats/filter toolbar 无状态展示边界 | TypeScript；定向 `6 passed`；视觉复验 `1 passed` | 执行 FR-070-05-06-02 Installation rows |
+| FR-070-05-06-01 | 已完成 | `c6489e8` | `e34a6b8` | Codex | PluginMineHeader title/stats/filter toolbar 无状态展示边界 | TypeScript；定向 `6 passed`；视觉复验 `1 passed` | 执行 FR-070-05-06-02 Installation rows |
+| FR-070-05-06-02-01 | 已完成 | `e34a6b8` | 本记录所在提交 | Codex | PluginMineNotices/Empty/NoMatches 无状态展示边界；外部品牌图门禁等待 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-06-02-02 Installation row |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -268,6 +269,19 @@
 - 样式冻结：相对 `c6489e8` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-06-01 结果提交>`。
 - 下一步唯一入口：FR-070-05-06-02，只拆 Mine feedback/empty/installation list rows，发布记录另列子步骤。
+## 2026-08-20 FR-070-05-06-02-01 集成中心 Mine notices/空态
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`e34a6b8`。
+- 结果提交：本记录所在提交。
+- 实际修改：新增 `PluginMineNotices`、`PluginMineEmpty`、`PluginMineNoMatches`，原样迁移三类反馈与两个空态；父组件只传原字符串和浏览市场 callback。
+- 视觉门禁稳定化：市场快照两次首次运行均在 Simple Icons 外部图片未完成时产生同一 1120 像素瞬态差异；未更新快照，只在既有基线截图前等待 `.marketplaceGrid img` 的 `complete && naturalWidth > 0`，随后完整专项 `7 passed`。
+- DOM/行为冻结：Fragment 不产生 wrapper；className、role/status、heading、文案、icon size 和浏览市场 callback 不变。
+- TypeScript：`pnpm --dir frontend type-check` 通过。
+- 样式冻结：相对 `e34a6b8` 无 CSS/public 变更；测试快照未改；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-06-02-01 结果提交>`。
+- 下一步唯一入口：FR-070-05-06-02-02，只拆 installation row 基础信息与 lifecycle actions；发布记录和连接区继续保持父组件所有权。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 

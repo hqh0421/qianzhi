@@ -74,6 +74,7 @@ test.describe('FR-070-05 integrations baseline', () => {
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: '2 个插件' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Gmail' })).toBeVisible()
+    await expect.poll(() => page.locator('.marketplaceGrid img').evaluateAll((images) => images.every((image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true)
     await expect(page).toHaveScreenshot('integrations-marketplace-page.png', { animations: 'disabled', fullPage: true })
   })
 
