@@ -81,6 +81,7 @@ import { IntegrationBrandIcon, PluginCatalog } from '@/features/integrations/com
 import { PluginMineHeader } from '@/features/integrations/components/plugin-mine-header'
 import { PluginMineEmpty, PluginMineNoMatches, PluginMineNotices } from '@/features/integrations/components/plugin-mine-feedback'
 import { PluginInstallationSummary } from '@/features/integrations/components/plugin-installation-summary'
+import { PluginReleaseOperations } from '@/features/integrations/components/plugin-release-operations'
 import {
   actionsByProvider,
   authorizationModeLabels,
@@ -89,8 +90,6 @@ import {
   filterMineInstallations,
   installationStatusLabels,
   providerNames,
-  releaseOperationErrorLabels,
-  releaseOperationStatus,
   riskLabels,
   type MineFilter,
   type PluginView,
@@ -846,44 +845,11 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                             releaseOperationsExpanded={expandedReleaseOperationsId === installation.id}
                             runtimeReady={runtimeReady}
                           />                            {expandedReleaseOperationsId === installation.id ? (
-                              <section aria-label="发布操作记录" aria-live="polite" className="marketplaceReleaseOperations">
-                                <div className="marketplaceReleaseOperationsHeader">
-                                  <div>
-                                    <strong>发布操作记录</strong>
-                                    <span>仅展示版本、状态和脱敏恢复原因</span>
-                                  </div>
-                                  <button className="ghostButton" disabled={loadingReleaseOperationsId === installation.id} onClick={() => void refreshReleaseOperations(installation.id)} type="button">
-                                    {loadingReleaseOperationsId === installation.id ? '刷新中…' : '刷新'}
-                                  </button>
-                                </div>
-                                {loadingReleaseOperationsId === installation.id && !releaseOperationsByInstallationId[installation.id] ? (
-                                  <p className="marketplaceReleaseOperationsEmpty">正在读取发布记录…</p>
-                                ) : (releaseOperationsByInstallationId[installation.id] || []).length ? (
-                                  <ul className="marketplaceReleaseOperationsList">
-                                    {(releaseOperationsByInstallationId[installation.id] || []).map((operation) => {
-                                      const presentation = releaseOperationStatus(operation)
-                                      return (
-                                        <li key={operation.id}>
-                                          <div className="marketplaceReleaseOperationSummary">
-                                            <div>
-                                              <strong>{operation.operationType === 'upgrade' ? '升级' : '回滚'} v{operation.fromVersion} → v{operation.targetVersion}</strong>
-                                              <span>{new Date(operation.createdAt).toLocaleString('zh-CN')}</span>
-                                            </div>
-                                            <span className={`marketplaceReleaseOperationStatus ${presentation.tone}`}>{presentation.label}</span>
-                                          </div>
-                                          {operation.errorCode ? (
-                                            <p>{releaseOperationErrorLabels[operation.errorCode] || '操作失败，请重新审阅后重试'}</p>
-                                          ) : presentation.label === '执行中断待复核' ? (
-                                            <p>服务中断或执行超时，请先核对当前安装版本，再重新获取预览。</p>
-                                          ) : null}
-                                        </li>
-                                      )
-                                    })}
-                                  </ul>
-                                ) : (
-                                  <p className="marketplaceReleaseOperationsEmpty">暂无升级或回滚操作记录。</p>
-                                )}
-                              </section>
+                              <PluginReleaseOperations
+                                loading={loadingReleaseOperationsId === installation.id}
+                                onRefresh={() => void refreshReleaseOperations(installation.id)}
+                                records={releaseOperationsByInstallationId[installation.id]}
+                              />
                             ) : null}
                             {nativeProvider ? (
                               <div className="marketplaceInstallationConnections">
