@@ -10,7 +10,21 @@ import {
   RefreshCw, ChevronRight, Edit3, Save, X, Copy, BarChart3,
 } from 'lucide-react'
 import { formatDateTime } from '@/lib/datetime'
-import { csrfHeaders } from '@/lib/api'
+import {
+  createManualKnowledgeDocument,
+  deleteKnowledgeDocument,
+  fetchEmbeddingModels,
+  fetchKnowledgeBase,
+  fetchKnowledgeDocuments,
+  fetchKnowledgeProcessRule,
+  fetchKnowledgeSegments,
+  fetchRerankModels,
+  reindexKnowledgeBase,
+  updateKnowledgeBase,
+  updateKnowledgeProcessRule,
+  updateKnowledgeSegment,
+  uploadKnowledgeDocument,
+} from '@/features/knowledge/api/knowledge-detail'
 import {
   STRATEGY_HELP,
   getContentTypeConfig,
@@ -96,7 +110,7 @@ export default function KnowledgeDetailPage() {
 
 
   const loadKb = useCallback(async () => {
-    try { const r = await fetch(`/api/v1/knowledge-bases/${kbId}`); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description);
+    try { const r = await fetchKnowledgeBase(kbId); if (r.ok) { const d = await r.json(); setKb(d); setKbName(d.name); setKbDesc(d.description);
       // 初始化解析器
       setParserId(d.parser_id || 'paddle_ocr')
       // 初始化检索配置
@@ -137,7 +151,7 @@ export default function KnowledgeDetailPage() {
   const loadDocs = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const r = await fetch(`/api/v1/knowledge-bases/${kbId}/documents`, { cache: 'no-store' })
+      const r = await fetchKnowledgeDocuments(kbId)
       const d = await r.json()
       setDocs(d.items || [])
       setDocTotal(d.total || 0)
@@ -244,11 +258,7 @@ export default function KnowledgeDetailPage() {
     setUploading(true)
     try {
       const fd = new FormData(); fd.append('file', file)
-      await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, {
-        method: 'POST',
-        headers: csrfHeaders(),
-        body: fd,
-      })
+      await uploadKnowledgeDocument(kbId, fd)
       await loadDocs(true)
     } finally { setUploading(false) }
   }
@@ -265,11 +275,7 @@ export default function KnowledgeDetailPage() {
     try {
       for (const file of files) {
         const fd = new FormData(); fd.append('file', file)
-        await fetch(`/api/v1/knowledge-bases/${kbId}/documents/upload`, {
-          method: 'POST',
-          headers: csrfHeaders(),
-          body: fd,
-        })
+        await uploadKnowledgeDocument(kbId, fd)
       }
       await loadDocs(true)
     } finally {
@@ -279,22 +285,19 @@ export default function KnowledgeDetailPage() {
 
   async function addManual() {
     if (!manualName.trim() || !manualContent.trim()) return
-    await fetch(`/api/v1/knowledge-bases/${kbId}/documents/manual`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: manualName, content: manualContent }),
-    })
+    await createManualKnowledgeDocument(kbId, { name: manualName, content: manualContent })
     setShowManual(false); setManualName(''); setManualContent(''); await loadDocs(true)
   }
 
   async function delDoc(id: string) {
     if (!confirm('确定删除该文档？')) return
-    await fetch(`/api/v1/knowledge-bases/${kbId}/documents/${id}`, { method: 'DELETE' })
+    await deleteKnowledgeDocument(kbId, id)
     await loadDocs(true)
   }
 
   async function viewSegs(doc: Doc) {
     setSelDoc(doc); setSegsLoading(true)
-    try { const r = await fetch(`/api/v1/knowledge-bases/documents/${doc.id}/segments`); const d = await r.json(); setSegs(d.items || []) }
+    try { const r = await fetchKnowledgeSegments(doc.id); const d = await r.json(); setSegs(d.items || []) }
     catch { setSegs([]) } finally { setSegsLoading(false) }
   }
 
@@ -322,11 +325,7 @@ export default function KnowledgeDetailPage() {
     setSavingSeg(true)
     try {
       const keywords = editKeywords.split(',').map(k => k.trim()).filter(Boolean)
-      const res = await fetch(`/api/v1/knowledge-bases/segments/${editingSeg.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: editContent, keywords }),
-      })
+      const res = await updateKnowledgeSegment(editingSeg.id, { content: editContent, keywords })
       if (res.ok) {
         // 更新本地状态
         setSegs(prev => prev.map(s => s.id === editingSeg.id ? { ...s, content: editContent, keywords } : s))
@@ -344,11 +343,7 @@ export default function KnowledgeDetailPage() {
   // 切换分块启用状态
   async function toggleSegEnabled(seg: Seg) {
     try {
-      await fetch(`/api/v1/knowledge-bases/segments/${seg.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: !seg.enabled }),
-      })
+      await updateKnowledgeSegment(seg.id, { enabled: !seg.enabled })
       setSegs(prev => prev.map(s => s.id === seg.id ? { ...s, enabled: !s.enabled } : s))
     } catch (err) {
       console.error('切换分段状态失败:', err)
@@ -420,11 +415,7 @@ export default function KnowledgeDetailPage() {
       if (process.env.NODE_ENV === 'development') {
         console.log('doSaveSettings: sending PATCH', body)
       }
-      const res = await fetch(`/api/v1/knowledge-bases/${kbId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
+      const res = await updateKnowledgeBase(kbId, body)
       if (!res.ok) {
         const errText = await res.text()
         console.error('Save failed:', res.status, errText)
@@ -438,13 +429,9 @@ export default function KnowledgeDetailPage() {
 
       // 2. 同时保存分段配置（合并到主保存流程）
       try {
-        const ruleResponse = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: processRule.mode,
-            rules: processRule.rules,
-          }),
+        const ruleResponse = await updateKnowledgeProcessRule(kbId, {
+          mode: processRule.mode,
+          rules: processRule.rules,
         })
         if (!ruleResponse.ok) throw new Error(await ruleResponse.text())
         setInitialState(prev => ({ ...prev, process_rule: processRule }))
@@ -456,11 +443,7 @@ export default function KnowledgeDetailPage() {
       setHasUnsavedChanges(false)
       if (shouldRevectorize) {
         try {
-          const reindexRes = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: processRule.mode, rules: processRule.rules }),
-          })
+          const reindexRes = await reindexKnowledgeBase(kbId, { mode: processRule.mode, rules: processRule.rules })
           if (!reindexRes.ok) console.error('Reindex failed:', reindexRes.status)
           setTimeout(() => loadDocs(true), 3000)
         } catch (e) { console.error('Reindex error:', e) }
@@ -475,7 +458,7 @@ export default function KnowledgeDetailPage() {
   // 加载 Embedding 模型列表（从模型配置）
   async function loadEmbeddingModels() {
     try {
-      const r = await fetch('/api/v1/model/embedding-models')
+      const r = await fetchEmbeddingModels()
       if (r.ok) {
         const d = await r.json()
         setEmbeddingModels(d.models || [])
@@ -486,7 +469,7 @@ export default function KnowledgeDetailPage() {
   // 加载 Rerank 模型列表，自动选择默认模型
   async function loadRerankModels() {
     try {
-      const r = await fetch('/api/v1/model/rerank-models')
+      const r = await fetchRerankModels()
       if (r.ok) {
         const d = await r.json()
         const models = d.models || []
@@ -503,7 +486,7 @@ export default function KnowledgeDetailPage() {
   // 加载分段配置
   async function loadProcessRule() {
     try {
-      const res = await fetch(`/api/v1/knowledge-bases/${kbId}/process-rule`)
+      const res = await fetchKnowledgeProcessRule(kbId)
       const data = await res.json()
       const rule = {
         mode: data.mode || 'custom',
@@ -527,11 +510,7 @@ export default function KnowledgeDetailPage() {
     setReindexing(true)
     setReindexResult(null)
     try {
-      const res = await fetch(`/api/v1/knowledge-bases/${kbId}/reindex-all`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: processRule.mode, rules: processRule.rules }),
-      })
+      const res = await reindexKnowledgeBase(kbId, { mode: processRule.mode, rules: processRule.rules })
       const data = await res.json()
       setReindexResult({
         ok: true,
