@@ -217,6 +217,14 @@
 | FR-070-08-09 | 已完成 | `288d7e5` | `4884381` | Codex | NodePanel 迁入 features/workflows/components，compat re-export | TypeScript；style clean | 执行 FR-070-08-10 消费者迁移 |
 | FR-070-08-10 | 已完成 | `4884381` | `08038bc` | Codex | workflow-right-panel 直连 feature import，删除 compat stub | TypeScript；style clean | 执行 FR-070-08-11 阶段收口 |
 | FR-070-08-11 | 已完成 | `08038bc` | 本记录所在提交 | Codex | 节点面板职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | 文档审计；8 feature files 1747 行；style clean | 执行 FR-070-09-01 工作流编辑器核心审计 |
+| FR-070-09 | 已完成 | `45c2b8a` | 本记录所在提交 | Codex | 工作流编辑器核心 model/hooks/components 渐进拆分与收口 | TypeScript；style clean | 执行 FR-080 收尾治理 |
+| FR-070-09-01 | 已完成 | `45c2b8a` | 本记录所在提交 | Codex | 15 组件 4482 行、canvas-toolbar 6 state/3 effect、floating-palette 4 state/2 effect、publish-dialog 386 行、run-dialog 351 行审计 | 文档审计；运行代码零改动 | 执行 FR-070-09-02 常量与类型提取 |
+| FR-070-09-02 | 已完成 | `45c2b8a` | `28ee599` | Codex | 常量/类型迁入 canvas-editor.ts model（CANVAS/FLOATING_LABELS、IntegrationPaletteTool、UploadedRunFile、formatFileSize） | TypeScript；style clean | 执行 FR-070-09-03 canvas toolbar controller |
+| FR-070-09-03 | 已完成 | `28ee599` | `85cc6ba` | Codex | useCanvasToolbarController 166 行：6 state/3 effect/2 memo/6 actions，canvas-toolbar 379→229 行 | TypeScript；style clean | 执行 FR-070-09-04 floating palette controller |
+| FR-070-09-04 | 已完成 | `85cc6ba` | `a210cd6` | Codex | useFloatingPaletteController 132 行：4 state/2 effect/filter/sort/actions，floating-palette 252→120 行 | TypeScript；style clean | 执行 FR-070-09-05 feature 归属 |
+| FR-070-09-05 | 已完成 | `a210cd6` | `3f862dc` | Codex | 4 组件迁入 features/workflows/components，compat re-exports | TypeScript；style clean | 执行 FR-070-09-06 消费者迁移 |
+| FR-070-09-06 | 已完成 | `3f862dc` | `effd83c` | Codex | page.tsx 直连 feature imports，删除 4 个 compat stubs | TypeScript；style clean | 执行 FR-070-09-07 阶段收口 |
+| FR-070-09-07 | 已完成 | `effd83c` | 本记录所在提交 | Codex | 编辑器核心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | 文档审计；7 feature files 1491 行；style clean | 执行 FR-080 收尾治理 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -2810,3 +2818,25 @@
 - 已知遗留：`components/workflow/dynamic-outputs.ts` 和 `components/workflow/node-next-step.ts` 仍为共享组件，待 FR-070-09 工作流编辑器核心重构时一并处理。
 - 回滚方式：逐步骤 revert（FR-070-08-02 至 FR-070-08-10）。
 - 下一步唯一入口：FR-070-09-01 工作流编辑器核心审计。
+
+## 2026-08-20 FR-070-09-07 编辑器核心阶段收口
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`45c2b8a`。
+- 目标：复扫编辑器核心职责、所有权、依赖、行数、CSS/public 与门禁。
+- 结果：7 个新增 feature files，1491 行总计。
+- 文件清单：
+  - `features/workflows/components/canvas-toolbar.tsx` — 229 行（工具栏视图壳层）
+  - `features/workflows/components/floating-block-palette.tsx` — 120 行（浮动面板视图壳层）
+  - `features/workflows/components/workflow-publish-dialog.tsx` — 386 行（发布对话框）
+  - `features/workflows/components/workflow-run-dialog.tsx` — 341 行（运行对话框）
+  - `features/workflows/model/canvas-editor.ts` — 117 行（常量/类型/工具函数）
+  - `features/workflows/hooks/use-canvas-toolbar-controller.ts` — 166 行（toolbar controller）
+  - `features/workflows/hooks/use-floating-palette-controller.ts` — 132 行（palette controller）
+- CSS/public 变更：零。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：`git diff 45c2b8a...HEAD -- frontend` 无 `.css/.scss/.sass/.less` 或 `public/` 变更。
+- 剩余 components/workflow/ 文件（1706 行）：workflow-canvas、workflow-right-panel、workflow-block、node-quick-add、node-next-step、variable-dropdown、variable-selector、variable-reference、dynamic-outputs、block-icon、editors/ 等——均为 React Flow 集成或小型共享组件，暂不迁移。
+- 回滚方式：逐步骤 revert（FR-070-09-02 至 FR-070-09-06）。
+- 下一步唯一入口：FR-080 收尾治理。
