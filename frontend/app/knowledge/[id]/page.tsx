@@ -1,16 +1,14 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import {
-  FileText, Upload, Plus, Trash2,
-  CheckCircle2, XCircle, Clock, Search, Eye,
-  Loader2, FileDown, MoreHorizontal,
+  CheckCircle2, XCircle, Clock, Eye,
+  Loader2,
   RefreshCw, ChevronRight, Edit3, Save, X, Copy,
 } from 'lucide-react'
-import { formatDateTime } from '@/lib/datetime'
 import { KnowledgeDetailSidebar, KnowledgeDetailTopBar } from '@/features/knowledge/components/knowledge-detail-chrome'
+import { KnowledgeDocumentsView } from '@/features/knowledge/components/knowledge-documents-view'
 import {
   createManualKnowledgeDocument,
   deleteKnowledgeDocument,
@@ -562,98 +560,24 @@ export default function KnowledgeDetailPage() {
         {/* Main Content */}
         <div className="kdContentArea">
           {tab === 'documents' && (
-            <div className="kdDocPage">
-              <div className="kdDocToolbar">
-                <div className="kdDocSearch">
-                  <Search size={14} />
-                  <input
-                    placeholder="搜索文档名称..."
-                    value={docSearch}
-                    onChange={e => setDocSearch(e.target.value)}
-                  />
-                </div>
-                <div className="kdDocActions">
-                  <label className="kdBtn kdBtnOutline" style={{ cursor: 'pointer' }}>
-                    <Plus size={14} /> 添加文件
-                    <input
-                      type="file"
-                      accept=".txt,.md,.pdf,.docx,.xlsx,.html,.csv"
-                      onChange={uploadFileFromToolbar}
-                      style={{ display: 'none' }}
-                      multiple
-                    />
-                  </label>
-                  <button className="kdBtn kdBtnOutline" onClick={() => setShowManual(true)}>
-                    <Plus size={14} /> 添加文本
-                  </button>
-                </div>
-              </div>
-
-              <div className="kdDocTable">
-                <div className="kdDocTableHeader">
-                  <div className="kdDocCol" style={{ width: 40 }}></div>
-                  <div className="kdDocCol" style={{ flex: 1 }}>名称</div>
-                  <div className="kdDocCol" style={{ width: 80 }}>分段模式</div>
-                  <div className="kdDocCol" style={{ width: 80 }}>字符数</div>
-                  <div className="kdDocCol" style={{ width: 80 }}>命中次数</div>
-                  <div className="kdDocCol" style={{ width: 160 }}>上传时间</div>
-                  <div className="kdDocCol" style={{ width: 80 }}>状态</div>
-                  <div className="kdDocCol" style={{ width: 100 }}>操作</div>
-                </div>
-
-                {loading ? (
-                  <div className="kdLoader" style={{ minHeight: 200 }}><div className="kbSpinner" /></div>
-                ) : filteredDocs.length === 0 ? (
-                  <div className="kdEmpty">
-                    <FileText size={48} style={{ color: '#d1d5db' }} />
-                    <p style={{ color: '#9ca3af', marginTop: 12 }}>
-                      {docSearch ? '未找到匹配的文档' : '暂无文档'}
-                    </p>
-                    <p style={{ color: '#d1d5db', fontSize: 12, marginTop: 4 }}>
-                      {docSearch ? '尝试其他搜索词' : '点击顶部「添加文件」或工具栏「添加文本」开始'}
-                    </p>
-                  </div>
-                ) : (
-                  filteredDocs.map(doc => (
-                    <div key={doc.id} className="kdDocTableRow">
-                      <div className="kdDocCol" style={{ width: 40 }}>
-                        <input type="checkbox" className="kdCheckbox" />
-                      </div>
-                      <div className="kdDocCol" style={{ flex: 1 }}>
-                        <Link href={`/knowledge/${kbId}/documents/${doc.id}`} className="kdDocFileName">
-                          <FileText size={14} style={{ color: '#6366f1', flexShrink: 0 }} />
-                          <span className="kdDocName">{doc.name}</span>
-                        </Link>
-                      </div>
-                      <div className="kdDocCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>
-                        {kb.retrieval_config?.processing_rule?.mode === 'custom' ? '自定义' : '通用'}
-                      </div>
-                      <div className="kdDocCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>{doc.word_count}</div>
-                      <div className="kdDocCol" style={{ width: 80, fontSize: 12, color: '#6b7280' }}>{doc.hit_count || 0}</div>
-                      <div className="kdDocCol" style={{ width: 160, fontSize: 12, color: '#6b7280' }}>{formatDateTime(doc.created_at)}</div>
-                      <div className="kdDocCol" style={{ width: 80 }}>{badge(doc.status)}</div>
-                      <div className="kdDocCol" style={{ width: 100 }}>
-                        <div className="kdDocRowActions">
-                          <button className="kdRowAction" onClick={() => viewSegs(doc)} title="查看片段"><Eye size={14} /></button>
-                          {doc.source_type === 'upload' && doc.path && (
-                            <button className="kdRowAction" onClick={() => downloadFile(doc)} title="预览/下载"><FileDown size={14} /></button>
-                          )}
-                          <button className="kdRowAction" onClick={() => delDoc(doc.id)} title="删除"><Trash2 size={14} /></button>
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {docTotal > 20 && (
-                <div className="kdPagination">
-                  <button className="kdBtn kdBtnOutline" disabled={docPage <= 1} onClick={() => { setDocPage(p => p - 1); loadDocs(true) }}>上一页</button>
-                  <span>{docPage} / {Math.ceil(docTotal / 20)}</span>
-                  <button className="kdBtn kdBtnOutline" disabled={docPage * 20 >= docTotal} onClick={() => { setDocPage(p => p + 1); loadDocs(true) }}>下一页</button>
-                </div>
-              )}
-            </div>
+            <KnowledgeDocumentsView
+              knowledgeBaseId={kbId}
+              knowledgeBase={kb}
+              search={docSearch}
+              onSearchChange={setDocSearch}
+              onUpload={uploadFileFromToolbar}
+              onOpenManual={() => setShowManual(true)}
+              loading={loading}
+              documents={filteredDocs}
+              renderStatus={badge}
+              onViewSegments={viewSegs}
+              onDownload={downloadFile}
+              onDelete={delDoc}
+              total={docTotal}
+              page={docPage}
+              onPreviousPage={() => { setDocPage(p => p - 1); loadDocs(true) }}
+              onNextPage={() => { setDocPage(p => p + 1); loadDocs(true) }}
+            />
           )}
 
           {tab === 'settings' && (
