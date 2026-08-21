@@ -186,6 +186,8 @@
 | FR-070-06-06-01 | 已完成 | `dc50d48` | `643ef10` | Codex | 618 行 useKnowledgeDetailController 整体迁移、252 行 page 等名组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch；style clean | 执行 FR-070-06-07 route/feature 复扫 |
 | FR-070-06-07 | 已完成 | `643ef10` | `66a2d4d` | Codex | 248 行 KnowledgeDetailPageView feature 归属、14 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership/style clean | 执行 FR-070-06-08 阶段收口 |
 | FR-070-06-08 | 已完成 | `66a2d4d` | 本记录所在提交 | Codex | 知识库职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-07-01 数据表详情审计 |
+| FR-070-07 | 进行中 | `d828798` | - | Codex | 数据表详情渐进拆分 | 单体职责审计完成 | 执行 FR-070-07-02 冻结专项基线 |
+| FR-070-07-01 | 已完成 | `d828798` | 本记录所在提交 | Codex | 1495 行、page 41 state/2 effect/2 memo/1 ref、内嵌编辑器/API/DOM/CSS 审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-07-02 冻结专项基线 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -595,6 +597,18 @@
 - 门禁：TypeScript 通过；API/model/页面 `7 passed` 且非更新视觉截图通过；route/ownership/direct-fetch 扫描 clean；从阶段基线 `3660820` 到 `66a2d4d` 无生产 CSS/public 变化。
 - 回滚方式：按 FR-070-06 各独立子步骤逆序 revert；本收口步骤仅更新台账。
 - 下一步唯一入口：FR-070-07-01 数据表详情审计；只记录 page 职责、state/effect/API/DOM/CSS、现有门禁与最小功能块顺序，不修改运行代码。
+## 2026-08-21 FR-070-07-01 数据表详情审计
+
+- 状态：已完成；运行代码零改动。
+- 基线提交：`d828798`；结果提交：本记录所在提交。
+- 当前规模：`app/tables/[tableId]/page.tsx` 1495 行、`page.css` 28101 bytes；文件合计 51 state/8 effect/3 memo/6 ref，其中 page 本体自 545 行起持有 41 state/2 effect/2 memo/1 ref。
+- 内嵌功能块：10 个纯 helper 后集中定义 CellEditor、CellEditDialog、InlineCellEditor、DisplayCell；page 混合 table/rows 查询、filter/sort、列 CRUD/pin/move/resize、行新增/复制/删除、CSV、cell edit、row drawer、column/enrichment/dialog/picker JSX。
+- API 边界：20 余调用均来自 `lib/tables` 的 get/query/updateTable、column CRUD、row CRUD、CSV import/download；迁移 facade 必须保持参数、limit 1000、filter/sort、position、metadata、刷新次数和错误文案。
+- 高风险：cell local draft/keyboard/blur/portal 时序、active cell/dialog/drawer 互斥、pointer resize listener/ref、selected rows/filter delete、column order/pinned metadata、dialog onConfirm Promise 闭包和 overlay 冒泡。
+- 基线缺口：当前无 tables-detail 专项测试；FR-070-07-02 先建立稳定 auth/table API mocks、固定桌面截图和 filter/sort/cell/row/column/dialog 请求契约，禁止修改生产代码。
+- 最小顺序：专项基线 → 纯 model/types → feature API facade → 既有 cell editors 归属迁移 → header/toolbar/grid/drawer/pickers/dialog 功能块 → 单一 controller → route/feature 所有权 → 收口。
+- 门禁：TypeScript 通过；既有全局视觉/交互 17 项仍为 14 passed、3 个历史已知失败（workspace shell 12 pixels、会话删除旧按钮定位、工作流删除旧标题定位），与本审计零代码改动无因果关系；CSS/public 零变更。
+- 下一步唯一入口：FR-070-07-02，只新增数据表详情 mocks、API/交互 characterization 与桌面视觉快照；不得修改生产 TS/TSX、CSS/public。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
