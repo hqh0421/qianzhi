@@ -199,6 +199,7 @@
 | FR-070-07-05-02-02 | 已完成 | `37d88d5` | 本记录所在提交 | Codex | 受控 TableDetailHeader（CSV + column picker/composer） | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-03 grid/action bar |
 | FR-070-07-05-02-03 | 已完成 | `64ef27f` | 本记录所在提交 | Codex | 受控 TableDetailGrid + ActionBar 功能块 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-04 column/row drawers |
 | FR-070-07-05-02-04 | 已完成 | `64ef27f` | `9f4a20e` | Codex | 受控 TableColumnConfigDrawer + TableRowDrawer | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-05 enrichment drawer |
+| FR-070-07-05-02-05 | 已完成 | `9f4a20e` | `6cd1339` | Codex | 受控 TableEnrichmentDrawer + enrichmentOptions + EnrichmentOption type | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-06 dialog |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -718,6 +719,17 @@
 - 规模：page 从 916 行降至 857 行。
 - 回滚方式：`git revert 9f4a20e`。
 - 下一步唯一入口：FR-070-07-05-02-05，只迁移 EnrichmentDrawer 为受控功能块；不移动 enrichment state/actions。
+## 2026-08-21 FR-070-07-05-02-05 抽离数据表 Enrichment Drawer
+
+- 状态：已完成；page 仍持有全部 enrichment state/actions。
+- 基线提交：`9f4a20e`；结果提交：`6cd1339`。
+- 迁移内容：EnrichmentOption 类型迁入 feature model；enrichmentOptions 常量与 TableEnrichmentDrawer 迁入 `features/tables/components/table-detail-enrichment.tsx`；页面以受控 props 组合。
+- 等价性：header back/close、search filter、option click、config form name/type/inputs、resultFields、create disabled/busy 文案、DOM/className/icon size 不变；清理页面 22 个不再使用的 Lucide icon import。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；style clean；`git diff --check` 通过。
+- 样式冻结：CSS/public 零变更。
+- 规模：page 从 857 行降至 717 行。
+- 回滚方式：`git revert 6cd1339`。
+- 下一步唯一入口：FR-070-07-05-02-06，只迁移通用 Dialog overlay 为受控功能块。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
