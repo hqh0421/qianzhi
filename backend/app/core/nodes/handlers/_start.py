@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.handlers._base import BaseNodeHandler
+from app.core.nodes.utils import start_variable_key
 
 
 class StartNodeHandler(BaseNodeHandler):
@@ -19,8 +20,10 @@ class StartNodeHandler(BaseNodeHandler):
         result: dict[str, Any] = {}
         if isinstance(starter_variables, list):
             for item in starter_variables:
-                if isinstance(item, dict) and item.get("id"):
-                    var_id = str(item["id"])
+                if isinstance(item, dict):
+                    var_id = start_variable_key(item)
+                    if not var_id:
+                        continue
                     value = context.user_input or item.get("defaultValue", "")
                     context.variables[var_id] = value
                     result[var_id] = value
@@ -40,7 +43,7 @@ class PatchedStartNodeHandler(BaseNodeHandler):
         config = self.config(context)
         starter_variables = config.get("variables", [])
         variable_items = (
-            [item for item in starter_variables if isinstance(item, dict) and item.get("id")]
+            [item for item in starter_variables if isinstance(item, dict) and start_variable_key(item)]
             if isinstance(starter_variables, list)
             else []
         )
@@ -50,7 +53,7 @@ class PatchedStartNodeHandler(BaseNodeHandler):
         missing_required_labels: list[str] = []
 
         for item in variable_items:
-            var_id = str(item["id"])
+            var_id = start_variable_key(item)
             current_value = context.variables.get(var_id)
             default_value = item.get("defaultValue", "")
             if current_value not in (None, ""):

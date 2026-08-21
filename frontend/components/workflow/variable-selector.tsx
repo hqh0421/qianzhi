@@ -24,6 +24,8 @@ interface VariableOption {
 
 type StarterVariable = {
   id?: string
+  name?: string
+  variable?: string
   label?: string
 }
 
@@ -69,11 +71,12 @@ export function VariableSelector({ value, onChange, placeholder }: VariableSelec
       const dynamicOutputs = (blockType === 'start' || blockType === 'webhook')
         ? [
             ...starterVariables
-              .filter((item) => item?.id)
-              .map((item) => ({
-                id: String(item.id),
-                title: item.label || String(item.id),
-              })),
+              .map((item) => {
+                // 兼容 LLM 生成的 name / Dify 兼容的 variable 键名。
+                const id = item?.id || item?.name || item?.variable || ''
+                return id ? { id: String(id), title: item.label || String(id) } : null
+              })
+              .filter((item): item is { id: string, title: string } => item !== null),
             { id: 'output', title: '输出' },
           ]
         : null

@@ -20,7 +20,7 @@ from app.api.v1.identity import (
     require_workspace_capability,
 )
 from app.core.nodes import create_default_node_registry
-from app.core.nodes.utils import build_node_inputs
+from app.core.nodes.utils import build_node_inputs, start_variable_key
 from app.db.session_factory import close_session_safely, session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.workflow import WorkflowRunRequest
@@ -99,10 +99,10 @@ async def _execute_with_streaming(
             sv = (node.get("config") or {}).get("variables", [])
             if isinstance(sv, list):
                 for item in sv:
-                    if isinstance(item, dict) and item.get("id"):
-                        vid = str(item["id"])
+                    if isinstance(item, dict):
+                        vid = start_variable_key(item)
                         dv = item.get("defaultValue", "")
-                        if variables.get(vid) in (None, "") and dv not in (None, ""):
+                        if vid and variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
     plan = build_runnable_plan(workflow, target_node_id)
     registry = create_default_node_registry()

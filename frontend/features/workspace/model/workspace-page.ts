@@ -26,6 +26,9 @@ export const initialWorkflowPrompt = ''
 
 type StarterVariableConfig = {
   id?: string
+  // LLM 生成的工作流用 name、Dify 兼容导入用 variable 作键名，读取时统一归一到 id。
+  name?: string
+  variable?: string
   label?: string
   required?: boolean
   defaultValue?: string
@@ -132,11 +135,18 @@ export function hasWorkflowContentChanged(current: WorkflowDefinition, next: Wor
 export function normalizeStarterVariables(value: unknown): WorkflowStarterVariable[] {
   const variables = Array.isArray(value) ? value as StarterVariableConfig[] : []
   return variables
-    .filter((item): item is StarterVariableConfig => !!item && typeof item === 'object' && !!item.id)
-    .map((item) => ({
-      id: item.id!,
-      label: item.label || item.id!,
-      type: item.type || 'text',
+    .filter((item): item is StarterVariableConfig => !!item && typeof item === 'object')
+    .map((item) => {
+      const id = item.id || item.name || item.variable || ''
+      // 后端/LLM 常写 JSON Schema 风格的 'string'，对齐为前端类型 'text'。
+      const type = item.type === 'string' ? 'text' : (item.type || 'text')
+      return { item, id, type }
+    })
+    .filter((entry): entry is { item: StarterVariableConfig, id: string, type: string } => Boolean(entry.id))
+    .map(({ item, id, type }) => ({
+      id,
+      label: item.label || id,
+      type,
       required: item.required !== false,
       defaultValue: item.defaultValue || '',
       options: Array.isArray(item.options) ? item.options : [],

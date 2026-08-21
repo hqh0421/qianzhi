@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.agent.dynamic_tools.schema_builder import build_input_model
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+from app.core.nodes.utils import start_variable_key
 from app.models.workflow import Workflow
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
 from app.services import workflow_service
@@ -58,9 +59,10 @@ def compile_workflow_tool_contract(snapshot: dict[str, Any]) -> dict[str, Any]:
     for item in (starts[0].get("config") or {}).get("variables", []) or []:
         if not isinstance(item, dict):
             continue
-        # Native nodes use ``id`` while Dify-compatible start variables use
-        # ``variable``. Both forms are accepted by the workflow editor/runtime.
-        field_id = str(item.get("id") or item.get("variable") or "").strip()
+        # Native nodes use ``id``, Dify-compatible start variables use
+        # ``variable``, and LLM-generated workflows may use ``name``.
+        # All forms are accepted by the workflow editor/runtime.
+        field_id = start_variable_key(item)
         if not field_id or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field_id):
             raise ValueError(f"开始节点变量标识不合法：{field_id or '<empty>'}")
         if field_id in properties:

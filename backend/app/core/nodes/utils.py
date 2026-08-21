@@ -19,6 +19,20 @@ def get_upstream_node_ids(node_id: str, edges: list[dict]) -> list[str]:
     return [str(edge["source"]) for edge in edges if edge.get("target") == node_id and edge.get("source")]
 
 
+def start_variable_key(item: dict[str, Any]) -> str:
+    """开始节点变量的统一键名。
+
+    历史上存在三种写法：``id``（前端原生）、``name``（LLM 生成工作流）、
+    ``variable``（Dify 兼容导入）。读取侧统一走本函数，避免某种形状的
+    变量在运行弹窗或执行器中被静默丢弃。
+    """
+    for key in ("id", "name", "variable"):
+        value = str(item.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
 def parse_execution_output(value: Any) -> Any:
     if not isinstance(value, str):
         return value

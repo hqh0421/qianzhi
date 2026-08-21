@@ -5,6 +5,7 @@ import pytest
 from app.core.nodes.base import NodeExecutionContext
 from app.core.nodes.handlers._knowledge import KnowledgeNodeHandler
 from app.core.nodes.handlers._parallel import MergeNodeHandler, ParallelNodeHandler
+from app.core.nodes.handlers._start import PatchedStartNodeHandler
 from app.core.nodes.handlers._tool import ToolNodeHandler
 from app.core.nodes.registry import create_default_node_registry
 
@@ -13,6 +14,34 @@ def test_registry_uses_real_tool_handler() -> None:
     registry = create_default_node_registry()
 
     assert isinstance(registry.get("tool"), ToolNodeHandler)
+
+
+@pytest.mark.asyncio
+async def test_start_handler_accepts_name_keyed_variables() -> None:
+    """LLM 生成的工作流把变量键名写成 name，start 节点不能静默丢弃。"""
+    context = NodeExecutionContext(
+        node={
+            "id": "start",
+            "title": "开始",
+            "config": {
+                "variables": [
+                    {"name": "text", "type": "string", "label": "待翻译文本", "required": True},
+                    {"name": "target_language", "type": "string", "label": "目标语言", "required": True},
+                ]
+            },
+        },
+        workflow={},
+        user_input="",
+        step_outputs={},
+        variables={"text": "hello", "target_language": "英语"},
+        workspace_id="workspace-1",
+    )
+
+    result = await PatchedStartNodeHandler().execute(context)
+
+    assert result.status == "succeeded"
+    assert context.variables["text"] == "hello"
+    assert context.variables["target_language"] == "英语"
 
 
 def test_registry_registers_real_parallel_and_merge_handlers() -> None:

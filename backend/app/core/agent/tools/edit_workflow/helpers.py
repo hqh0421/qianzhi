@@ -89,6 +89,13 @@ def _normalize_start_variables_config(config: dict[str, Any]) -> dict[str, Any]:
             normalized_variables.append(item)
             continue
         next_item = dict(item)
+        # LLM 生成的变量可能用 ``name``（或 Dify 风格 ``variable``）作键名，
+        # 统一改写为前端/运行时使用的 ``id``，避免运行弹窗静默丢变量。
+        if not str(next_item.get("id") or "").strip():
+            alias = str(next_item.get("name") or next_item.get("variable") or "").strip()
+            if alias:
+                next_item["id"] = alias
+                changed = True
         if next_item.get("type") == "select" and isinstance(next_item.get("options"), list):
             raw_options = next_item["options"]
             compact_options: list[str] = []
@@ -108,7 +115,7 @@ def _normalize_start_variables_config(config: dict[str, Any]) -> dict[str, Any]:
         normalized_variables.append(next_item)
 
     if changed:
-        logger.info("Normalized start variables config: compacted select options to string array")
+        logger.info("Normalized start variables config: aliased variable keys to id, compacted select options")
         return {**config, "variables": normalized_variables}
     return config
 

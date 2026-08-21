@@ -76,6 +76,20 @@ def test_compile_contract_accepts_dify_style_start_variables():
     assert contract["inputSchema"]["properties"]["csv_url"]["default"] == "https://example.test/input.csv"
 
 
+def test_compile_contract_accepts_name_keyed_start_variables():
+    """LLM 生成的工作流（/workflows/generate）会把变量键名写成 name。"""
+    snapshot = _snapshot()
+    snapshot["nodes"][0]["config"]["variables"] = [
+        {"name": "text", "type": "string", "label": "待翻译文本", "required": True},
+        {"name": "target_language", "type": "string", "label": "目标语言", "required": True},
+    ]
+
+    contract = compile_workflow_tool_contract(snapshot)
+
+    assert contract["inputSchema"]["required"] == ["text", "target_language"]
+    assert set(contract["inputSchema"]["properties"]) == {"text", "target_language"}
+
+
 def test_definition_hash_ignores_editor_timestamps():
     left = _snapshot()
     right = {**_snapshot(), "updatedAt": "tomorrow", "createdAt": "yesterday"}

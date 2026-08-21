@@ -17,6 +17,7 @@ from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.nodes import create_default_node_registry
 from app.core.nodes.catalog import list_node_definitions
+from app.core.nodes.utils import start_variable_key
 from app.core.workflow import GraphPlanner
 from app.schemas.model import BaseSchema
 from app.services import workflow_service
@@ -83,7 +84,7 @@ def _workflow_variable_tags(workflow: dict[str, Any]) -> list[dict[str, str]]:
         for item in node.get("config", {}).get("variables", []) or []:
             if not isinstance(item, dict):
                 continue
-            var_id = str(item.get("id") or "").strip()
+            var_id = start_variable_key(item)
             label = str(item.get("label") or var_id).strip()
             if not var_id:
                 continue
@@ -278,9 +279,11 @@ async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSessi
         input_schema: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
         if node_type == "start":
             for item in config.get("variables", []) or []:
-                if not isinstance(item, dict) or not item.get("id"):
+                if not isinstance(item, dict):
                     continue
-                field_id = str(item["id"])
+                field_id = start_variable_key(item)
+                if not field_id:
+                    continue
                 field_type = str(item.get("type") or "paragraph")
                 label = str(item.get("label") or field_id)
                 required = bool(item.get("required"))

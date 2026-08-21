@@ -23,6 +23,8 @@ interface VariableOption {
 
 type StarterVariable = {
   id?: string
+  name?: string
+  variable?: string
   label?: string
   type?: string
 }
@@ -98,12 +100,12 @@ export function VariableDropdown({ open, onClose, onSelect, filter = '' }: Varia
           blockType === 'start' || blockType === 'webhook'
             ? [
                 ...starterVariables
-                  .filter((item) => item?.id)
-                  .map((item) => ({
-                    id: String(item.id),
-                    title: item.label || String(item.id),
-                    type: item.type || 'String',
-                  })),
+                  .map((item) => {
+                    // 兼容 LLM 生成的 name / Dify 兼容的 variable 键名。
+                    const id = item?.id || item?.name || item?.variable || ''
+                    return id ? { id: String(id), title: item.label || String(id), type: item.type || 'String' } : null
+                  })
+                  .filter((item): item is { id: string, title: string, type: string } => item !== null),
                 { id: 'output', title: '输出', type: 'String' },
               ]
             : null

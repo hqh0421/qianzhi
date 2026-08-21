@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tool_safety import approval_key
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
-from app.core.nodes.utils import build_node_inputs
+from app.core.nodes.utils import build_node_inputs, start_variable_key
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
 from app.core.workflow.guardrails import validate_workflow_for_persistence
@@ -910,7 +910,7 @@ def infer_workflow_description(workflow: dict) -> str:
         for item in (node.get("config") or {}).get("variables", []) or []:
             if not isinstance(item, dict):
                 continue
-            label = _clean_label(item.get("label") or item.get("id"))
+            label = _clean_label(item.get("label") or start_variable_key(item))
             if label:
                 start_vars.append(label)
 
@@ -1291,10 +1291,10 @@ async def _run_workflow_with_slot(
             sv = (node.get("config") or {}).get("variables", [])
             if isinstance(sv, list):
                 for item in sv:
-                    if isinstance(item, dict) and item.get("id"):
-                        vid = str(item["id"])
+                    if isinstance(item, dict):
+                        vid = start_variable_key(item)
                         dv = item.get("defaultValue", "")
-                        if variables.get(vid) in (None, "") and dv not in (None, ""):
+                        if vid and variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
     total_tokens = int(checkpoint.get("totalTokens") or 0)
     active_edge_ids: set[str] = set(checkpoint.get("activeEdgeIds") or [])
@@ -2207,8 +2207,10 @@ async def _execute_node(
         starter_variables = config.get("variables", [])
         if isinstance(starter_variables, list):
             for item in starter_variables:
-                if isinstance(item, dict) and item.get("id"):
-                    variables[str(item["id"])] = user_input
+                if isinstance(item, dict):
+                    vid = start_variable_key(item)
+                    if vid:
+                        variables[vid] = user_input
         return {"status": "succeeded", "output": f"收到输入：{user_input}"}
 
     if node_type in ("end",):

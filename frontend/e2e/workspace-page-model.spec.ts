@@ -191,6 +191,20 @@ test.describe('workspace page pure model', () => {
     expect(normalizeStarterVariables({})).toEqual([])
   })
 
+  test('normalizes LLM-generated name-keyed and Dify variable-keyed starter variables', () => {
+    // LLM 生成的工作流（/workflows/generate）写出的形状：name + JSON Schema 类型。
+    expect(normalizeStarterVariables([
+      { name: 'text', type: 'string', label: '待翻译文本', required: true },
+      { name: 'target_language', type: 'string', label: '目标语言', required: true },
+      // Dify 兼容导入用 variable 作键名。
+      { variable: 'query', label: '查询', type: 'paragraph' },
+    ])).toEqual([
+      { id: 'text', label: '待翻译文本', type: 'text', required: true, defaultValue: '', options: [] },
+      { id: 'target_language', label: '目标语言', type: 'text', required: true, defaultValue: '', options: [] },
+      { id: 'query', label: '查询', type: 'paragraph', required: true, defaultValue: '', options: [] },
+    ])
+  })
+
   test('reads variables from workflow and canvas starter nodes', () => {
     const workflow: WorkflowDefinition = {
       id: 'workflow-1',
