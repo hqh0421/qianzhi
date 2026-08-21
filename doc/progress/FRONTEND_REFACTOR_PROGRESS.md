@@ -205,13 +205,18 @@
 | FR-070-07-06-01 | 已完成 | `beabf44` | `52bd30b` | Codex | 660 行 useTableDetailController、157 行 page 组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch | 执行 FR-070-07-07 route/feature |
 | FR-070-07-07 | 已完成 | `52bd30b` | `dd3f6b7` | Codex | 151 行 TableDetailPageView feature 归属、11 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership clean | 执行 FR-070-07-08 阶段收口 |
 | FR-070-07-08 | 已完成 | `dd3f6b7` | 本记录所在提交 | Codex | 数据表职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-08-01 工作流节点面板审计 |
-| FR-070-08 | 进行中 | `a4fa67c` | - | Codex | 工作流节点面板 | TypeScript；style clean | FR-070-08-07 controller hooks |
+| FR-070-08 | 已完成 | `a4fa67c` | 本记录所在提交 | Codex | 工作流节点面板 model/API/components/controller/route 渐进拆分与收口 | TypeScript；style clean | 执行 FR-070-09-01 工作流编辑器核心审计 |
 | FR-070-08-01 | 已完成 | `a4fa67c` | 本记录所在提交 | Codex | 1651 行、7 state/6 effect/16 子组件、API/DOM/CSS 审计 | 文档审计；运行代码零改动 | 执行 FR-070-08-02 纯工具与类型 |
 | FR-070-08-02 | 已完成 | `5a53173` | `8f73376` | Codex | 11 纯函数、4 类型、AVAILABLE_TOOLS 常量迁入 features/workflows | TypeScript；1651→1474 行；style clean | 执行 FR-070-08-03 API hooks |
 | FR-070-08-03 | 已完成 | `08e0212` | `369f9cb` | Codex | useLlmModels/useIntegrationTools hooks 迁入 features/workflows/hooks | TypeScript；1474→1406 行；style clean | 执行 FR-070-08-04 VarInput |
 | FR-070-08-04 | 已完成 | `369f9cb` | `a0491c0` | Codex | VarInput 245 行迁入 features/workflows/components | TypeScript；1406→1020 行；style clean | 执行 FR-070-08-05 集成组件 |
 | FR-070-08-05 | 已完成 | `a0491c0` | `6eccfc6` | Codex | IntegrationStringList/PayloadEditor/ToolSelector 151 行迁入 features/workflows/components | TypeScript；style clean | 执行 FR-070-08-06 字段渲染组件 |
 | FR-070-08-06 | 已完成 | `6eccfc6` | `b4a9822` | Codex | ConfigField/ToolSelector/MessagesInput 等 10 组件 645 行迁入 node-panel-fields.tsx，node-panel.tsx 1651→373 行 | TypeScript；style clean | 执行 FR-070-08-07 controller hooks |
+| FR-070-08-07 | 已完成 | `b4a9822` | `38d35d8` | Codex | useNodePanelController 161 行：3 state/3 effect/2 ref/12 derived/7 actions | TypeScript；style clean | 执行 FR-070-08-08 视图简化 |
+| FR-070-08-08 | 已完成 | `38d35d8` | `288d7e5` | Codex | NodePanel 373→271 行使用 controller，去除内联 state/effect/ref | TypeScript；style clean | 执行 FR-070-08-09 feature 归属 |
+| FR-070-08-09 | 已完成 | `288d7e5` | `4884381` | Codex | NodePanel 迁入 features/workflows/components，compat re-export | TypeScript；style clean | 执行 FR-070-08-10 消费者迁移 |
+| FR-070-08-10 | 已完成 | `4884381` | `08038bc` | Codex | workflow-right-panel 直连 feature import，删除 compat stub | TypeScript；style clean | 执行 FR-070-08-11 阶段收口 |
+| FR-070-08-11 | 已完成 | `08038bc` | 本记录所在提交 | Codex | 节点面板职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | 文档审计；8 feature files 1747 行；style clean | 执行 FR-070-09-01 工作流编辑器核心审计 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -2721,3 +2726,87 @@
 - 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
 - 回滚方式：`git revert b4a9822`。
 - 下一步唯一入口：FR-070-08-07，controller hooks 提取。
+
+## 2026-08-20 FR-070-08-07 添加 NodePanel controller hook
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`b4a9822`。
+- 结果提交：`38d35d8`。
+- 目标：创建 useNodePanelController，将 NodePanel 的 3 state/3 effect/2 ref/12 derived/7 actions 迁入 features/workflows/hooks。
+- 允许修改的文件：`frontend/features/workflows/hooks/use-node-panel-controller.ts`（新增）。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、路由和依赖。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert 38d35d8`。
+- 下一步唯一入口：FR-070-08-08，视图简化。
+
+## 2026-08-20 FR-070-08-08 NodePanel 视图简化
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`38d35d8`。
+- 结果提交：`288d7e5`。
+- 目标：NodePanel 去除内联 state/effect/ref，仅保留 JSX 渲染逻辑。
+- 允许修改的文件：`frontend/components/workflow/node-panel.tsx`、`frontend/features/workflows/hooks/use-node-panel-controller.ts`。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：样式、视觉资源、DOM 结构、文案、Store、API、路由和依赖。
+- 行为基线：NodePanel 373→271 行；零 state、零 effect、零 ref；所有逻辑通过 controller 管理。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert 288d7e5`。
+- 下一步唯一入口：FR-070-08-09，feature 归属迁移。
+
+## 2026-08-20 FR-070-08-09 feature 归属迁移
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`288d7e5`。
+- 结果提交：`4884381`。
+- 目标：NodePanel 迁入 features/workflows/components，原位置保留 compat re-export。
+- 允许修改的文件：`frontend/components/workflow/node-panel.tsx`、`frontend/features/workflows/components/node-panel.tsx`（新增）。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、hooks、路由和依赖。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert 4884381`。
+- 下一步唯一入口：FR-070-08-10，消费者直连 feature import。
+
+## 2026-08-20 FR-070-08-10 消费者迁移与 compat 删除
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`4884381`。
+- 结果提交：`08038bc`。
+- 目标：workflow-right-panel 直连 feature import，删除 compat re-export stub。
+- 允许修改的文件：`frontend/components/workflow/node-panel.tsx`（删除）、`frontend/components/workflow/workflow-right-panel.tsx`。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、hooks、路由和依赖。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert 08038bc`。
+- 下一步唯一入口：FR-070-08-11，阶段收口。
+
+## 2026-08-20 FR-070-08-11 节点面板阶段收口
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`a4fa67c`。
+- 目标：复扫节点面板职责、所有权、依赖、行数、CSS/public 与门禁。
+- 结果：8 个 feature files，1747 行总计（原 1651 行单文件拆分为模块化结构）。
+- 文件清单：
+  - `features/workflows/components/node-panel.tsx` — 271 行（视图壳层）
+  - `features/workflows/components/node-panel-fields.tsx` — 645 行（字段渲染组件）
+  - `features/workflows/components/node-panel-var-input.tsx` — 245 行（变量输入）
+  - `features/workflows/components/node-panel-integration.tsx` — 151 行（集成组件）
+  - `features/workflows/model/node-panel.ts` — 81 行（类型与常量）
+  - `features/workflows/utils/node-panel-utils.ts` — 108 行（纯工具函数）
+  - `features/workflows/hooks/use-node-panel-api.ts` — 85 行（API hooks）
+  - `features/workflows/hooks/use-node-panel-controller.ts` — 161 行（controller hook）
+- CSS/public 变更：零。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：`git diff a4fa67c...HEAD -- frontend` 无 `.css/.scss/.sass/.less` 或 `public/` 变更。
+- 已知遗留：`components/workflow/dynamic-outputs.ts` 和 `components/workflow/node-next-step.ts` 仍为共享组件，待 FR-070-09 工作流编辑器核心重构时一并处理。
+- 回滚方式：逐步骤 revert（FR-070-08-02 至 FR-070-08-10）。
+- 下一步唯一入口：FR-070-09-01 工作流编辑器核心审计。
