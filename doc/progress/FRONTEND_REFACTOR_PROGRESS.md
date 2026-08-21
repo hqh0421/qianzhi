@@ -191,6 +191,7 @@
 | FR-070-07-02 | 已完成 | `692330e` | 本记录所在提交 | Codex | 稳定 table/rows API mock、桌面截图、查找与 draft-row 请求契约 | TypeScript；table detail `2 passed`；style clean | 执行 FR-070-07-03 纯 model/types |
 | FR-070-07-03 | 已完成 | `0078a8b` | 本记录所在提交 | Codex | table detail types/constants/value/filter/sort/blank-row 纯 model | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-07-04 feature API facade |
 | FR-070-07-04 | 已完成 | `6972686` | 本记录所在提交 | Codex | 12 个 transport-identity-preserving table detail API facade 出口 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-00 cell editor 归属审计 |
+| FR-070-07-05-00 | 已完成 | `aaef266` | 本记录所在提交 | Codex | 四个内嵌 cell editor/display 的 props/state/effect/API/DOM 迁移边界审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-07-05-01 cell editors 归属迁移 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -643,6 +644,16 @@
 - 门禁：TypeScript 通过；API identity + model + 非更新页面视觉/交互 `7 passed`；`git diff --check` 通过。
 - 样式冻结：CSS/public/DOM/className/文案/资源零变更。
 - 下一步唯一入口：FR-070-07-05-00，只审计现有 CellEditor/CellEditDialog/InlineCellEditor/DisplayCell 的 import、state/effect/API/DOM 边界与最小归属迁移，不修改运行代码。
+## 2026-08-21 FR-070-07-05-00 数据表 Cell 编辑器归属审计
+
+- 状态：已完成；运行代码零改动。
+- 基线提交：`aaef266`；结果提交：本记录所在提交。
+- 边界：CellEditor 135-247、CellEditDialog 248-317、InlineCellEditor 318-430、DisplayCell 431-450；page 本体自 452 行开始。
+- 可整体迁移依赖：四组件只依赖 React local state/ref/effect、feature model helper、feature API `updateRow`、`Check` 图标及显式 props；不读取 page state，不闭包捕获 page action。
+- 行为冻结：保留 required 校验文案、宽松/严格 parse 差异、focus/select/showPicker、blur/Enter/Escape/Ctrl+Enter、savingRef 防重、onSaved/onClose 次序、boolean checkbox 与所有 DOM/className/ARIA。
+- 迁移方式：下一步整段移动至 `features/tables/components/table-detail-cells.tsx`，页面同名 import；不重写 JSX、不合并组件、不改变 API 调用。
+- 门禁：TypeScript 通过；API/model/非更新页面视觉与交互 `7 passed`；CSS/public 零变化。
+- 下一步唯一入口：FR-070-07-05-01，仅执行上述四组件整体归属迁移。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
