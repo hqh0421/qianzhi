@@ -24,7 +24,7 @@ class StartNodeHandler(BaseNodeHandler):
                     var_id = start_variable_key(item)
                     if not var_id:
                         continue
-                    value = context.user_input or item.get("defaultValue", "")
+                    value = context.user_input or item.get("default", item.get("defaultValue", ""))
                     context.variables[var_id] = value
                     result[var_id] = value
         output = json.dumps(result, ensure_ascii=False) if result else context.user_input
@@ -55,7 +55,7 @@ class PatchedStartNodeHandler(BaseNodeHandler):
         for item in variable_items:
             var_id = start_variable_key(item)
             current_value = context.variables.get(var_id)
-            default_value = item.get("defaultValue", "")
+            default_value = item.get("default", item.get("defaultValue", ""))
             if current_value not in (None, ""):
                 value = current_value
             elif default_value not in (None, ""):

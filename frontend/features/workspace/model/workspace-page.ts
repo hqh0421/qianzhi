@@ -25,15 +25,17 @@ export type SidebarDeleteTarget =
 export const initialWorkflowPrompt = ''
 
 type StarterVariableConfig = {
+  key?: string
   id?: string
   // LLM 生成的工作流用 name、Dify 兼容导入用 variable 作键名，读取时统一归一到 id。
   name?: string
   variable?: string
   label?: string
   required?: boolean
+  default?: string
   defaultValue?: string
   type?: string
-  options?: string[]
+  options?: Array<string | { label?: string, value?: unknown }>
 }
 
 type PublishSurface = {
@@ -70,14 +72,44 @@ export function defaultPublishSurfaceValues(publication: PublishSurface | null) 
   }
 }
 
-export function getNodeRunVariables(block: NodeRunBlock | null): WorkflowStarterVariable[] {
+function collectTemplateReferences(value: unknown, references: Set<string>) {
+  if (typeof value === 'string') {
+    for (const match of value.matchAll(/\{\{\s*([A-Za-z_][\w-]*)\.([A-Za-z_][\w-]*)\s*\}\}/g)) {
+      references.add(`${match[1]}.${match[2]}`)
+    }
+    return
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectTemplateReferences(item, references))
+    return
+  }
+  if (value && typeof value === 'object') {
+    Object.values(value as Record<string, unknown>).forEach((item) => collectTemplateReferences(item, references))
+  }
+}
+
+export function getNodeRunVariables(
+  block: NodeRunBlock | null,
+  nodeConfig: Record<string, unknown> = {},
+  starterVariables: WorkflowStarterVariable[] = [],
+): WorkflowStarterVariable[] {
   if (!block) return []
-  return (block.runtimeInputs ?? block.inputs).map((input) => ({
+  const references = new Set<string>()
+  collectTemplateReferences(nodeConfig, references)
+  const referencedStarterKeys = new Set(
+    [...references]
+      .filter((reference) => reference.startsWith('start.'))
+      .map((reference) => reference.slice('start.'.length)),
+  )
+  const referencedStarterInputs = starterVariables.filter((item) => referencedStarterKeys.has(item.id))
+  const specialRuntimeInputs = (block.runtimeInputs ?? block.inputs).map((input) => ({
     id: input.id,
     type: 'text',
     label: input.title,
     required: true,
   }))
+  const merged = [...referencedStarterInputs, ...specialRuntimeInputs]
+  return [...new Map(merged.map((item) => [item.id, item])).values()]
 }
 
 export function displayConversationTitle(title: string) {
@@ -137,7 +169,7 @@ export function normalizeStarterVariables(value: unknown): WorkflowStarterVariab
   return variables
     .filter((item): item is StarterVariableConfig => !!item && typeof item === 'object')
     .map((item) => {
-      const id = item.id || item.name || item.variable || ''
+      const id = item.key || item.id || item.name || item.variable || ''
       // 后端/LLM 常写 JSON Schema 风格的 'string'，对齐为前端类型 'text'。
       const type = item.type === 'string' ? 'text' : (item.type || 'text')
       return { item, id, type }
@@ -148,8 +180,10 @@ export function normalizeStarterVariables(value: unknown): WorkflowStarterVariab
       label: item.label || id,
       type,
       required: item.required !== false,
-      defaultValue: item.defaultValue || '',
-      options: Array.isArray(item.options) ? item.options : [],
+      defaultValue: item.default ?? item.defaultValue ?? '',
+      options: Array.isArray(item.options)
+        ? item.options.map((option) => typeof option === 'string' ? option : String(option.value ?? ''))
+        : [],
     }))
 }
 
@@ -170,9 +204,7 @@ export function getCanvasStarterVariables(nodes: Node[]): WorkflowStarterVariabl
 }
 
 export function serializeStarterVariableInputs(variables: WorkflowStarterVariable[], input: Record<string, string>) {
-  return variables
-    .map((item) => `${item.id}=${(input[item.id] || '').trim()}`)
-    .join('；')
+  return Object.fromEntries(variables.map((item) => [item.id, (input[item.id] || '').trim()]))
 }
 
 export function syncWorkflowInputs(workflow: WorkflowDefinition | null, current: Record<string, string>) {

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tool_safety import approval_key
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
-from app.core.nodes.utils import build_node_inputs, start_variable_key
+from app.core.nodes.utils import build_node_inputs, canonicalize_start_variables, start_variable_key
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
 from app.core.workflow.guardrails import validate_workflow_for_persistence
@@ -521,6 +521,7 @@ def save_workflow(workflow: dict) -> dict:
     # Deprecated dev fallback:
     # 仅用于 DB 写失败时的临时内存保存，不应继续扩散到新链路。
     global _workflows
+    canonicalize_start_variables(workflow)
     removed_duplicate_edges = deduplicate_workflow_edges(workflow)
     if removed_duplicate_edges:
         logger.info(
@@ -594,6 +595,7 @@ async def save_workflow_db(
     *,
     reject_lint: bool = True,
 ) -> dict:
+    canonicalize_start_variables(workflow)
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     workflow.setdefault("createdAt", now)
     workflow["updatedAt"] = now
@@ -1293,7 +1295,7 @@ async def _run_workflow_with_slot(
                 for item in sv:
                     if isinstance(item, dict):
                         vid = start_variable_key(item)
-                        dv = item.get("defaultValue", "")
+                        dv = item.get("default", item.get("defaultValue", ""))
                         if vid and variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
     total_tokens = int(checkpoint.get("totalTokens") or 0)

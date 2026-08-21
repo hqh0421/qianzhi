@@ -1,5 +1,7 @@
 """工作流 API：列表、生成、执行。"""
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -880,14 +882,15 @@ async def run_workflow(
     context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
-    logger.info("POST /workflows/run workflowId=%s input=%s", body.workflow_id, body.input[:80])
+    input_text = body.input or (json.dumps(body.inputs, ensure_ascii=False, default=str) if body.inputs else "")
+    logger.info("POST /workflows/run workflowId=%s inputKeys=%s", body.workflow_id, sorted(body.inputs))
     config = await _load_model_config()
 
     session = session_factory.create_session()
     try:
         result = await workflow_service.run_workflow(
             body.workflow_id,
-            body.input,
+            input_text,
             workspace_id=current_workspace_id(),
             model_config=config,
             session=session,
@@ -896,6 +899,7 @@ async def run_workflow(
             pinned_step_outputs=body.pinned_step_outputs if body.node_id else None,
             idempotency_key=body.idempotency_key,
             actor_user_id=context.user.id if context.user else None,
+            input_variables=body.inputs,
         )
         await identity_service.append_audit_log(
             session,

@@ -26,11 +26,59 @@ def start_variable_key(item: dict[str, Any]) -> str:
     ``variable``（Dify 兼容导入）。读取侧统一走本函数，避免某种形状的
     变量在运行弹窗或执行器中被静默丢弃。
     """
-    for key in ("id", "name", "variable"):
+    for key in ("key", "id", "name", "variable"):
         value = str(item.get(key) or "").strip()
         if value:
             return value
     return ""
+
+
+def canonicalize_start_variables(workflow: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Start input fields to the platform's canonical persisted shape."""
+    type_aliases = {"text": "string"}
+    for node in workflow.get("nodes", []) or []:
+        if node.get("type") not in {"start", "webhook"}:
+            continue
+        config = node.get("config") or {}
+        raw_variables = config.get("variables")
+        if not isinstance(raw_variables, list):
+            continue
+        normalized: list[Any] = []
+        seen_keys: set[str] = set()
+        for item in raw_variables:
+            if not isinstance(item, dict):
+                normalized.append(item)
+                continue
+            field_key = start_variable_key(item)
+            if not field_key:
+                raise ValueError("开始节点输入字段缺少 key")
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field_key):
+                raise ValueError(f"开始节点输入字段 key 不合法：{field_key}")
+            if field_key in seen_keys:
+                raise ValueError(f"开始节点存在重复输入字段：{field_key}")
+            seen_keys.add(field_key)
+            field_type = str(item.get("type") or "string").strip().lower()
+            canonical: dict[str, Any] = {
+                "key": field_key,
+                "label": str(item.get("label") or field_key),
+                "type": type_aliases.get(field_type, field_type),
+                "required": item.get("required") is True,
+            }
+            description = item.get("description")
+            if description not in (None, ""):
+                canonical["description"] = description
+            default = item.get("default", item.get("defaultValue"))
+            if default not in (None, ""):
+                canonical["default"] = default
+            options = item.get("options")
+            if isinstance(options, list):
+                canonical["options"] = [
+                    option if isinstance(option, dict) else {"label": str(option), "value": option}
+                    for option in options
+                ]
+            normalized.append(canonical)
+        node["config"] = {**config, "variables": normalized}
+    return workflow
 
 
 def parse_execution_output(value: Any) -> Any:

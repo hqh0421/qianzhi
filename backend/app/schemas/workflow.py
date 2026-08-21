@@ -44,6 +44,8 @@ class WorkflowGenerateRequest(BaseSchema):
 
 class WorkflowRunRequest(BaseSchema):
     workflow_id: str
+    inputs: dict[str, object] = Field(default_factory=dict)
+    # Deprecated compatibility field. New callers must send ``inputs``.
     input: str = Field(default="")
     node_id: str | None = None
     idempotency_key: str | None = Field(default=None, max_length=128)

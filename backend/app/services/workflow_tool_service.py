@@ -73,11 +73,14 @@ def compile_workflow_tool_contract(snapshot: dict[str, Any]) -> dict[str, Any]:
             "title": str(item.get("label") or field_id),
             "description": str(item.get("description") or item.get("label") or field_id),
         }
-        default_value = item.get("defaultValue", item.get("default"))
+        default_value = item.get("default", item.get("defaultValue"))
         if default_value not in (None, ""):
             schema["default"] = default_value
         if item.get("options"):
-            schema["enum"] = list(item["options"])
+            schema["enum"] = [
+                option.get("value") if isinstance(option, dict) else option
+                for option in item["options"]
+            ]
         properties[field_id] = schema
         input_mapping[field_id] = field_id
         if item.get("required"):

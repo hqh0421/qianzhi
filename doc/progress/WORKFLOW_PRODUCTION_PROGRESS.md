@@ -47,8 +47,9 @@ V1 不再承接生产级架构，也不先建设固定演示路径。剩余工�
 
 | 能力 | 状态 | 已落地证据 | 已验证 | 风险或下一步 |
 | :--- | :--- | :--- | :--- | :--- |
-| 规范节点 schema | 已完成基础版 | `backend/app/core/nodes/catalog.py` 是规范来源；API、Agent/Copilot 和前端 registry 消费同一份 `inputs`、`outputs`、`runtimeInputs`、`flow` | `backend/tests/test_node_catalog_contract.py` | 动态插件输出端口和更细粒度数据类型尚未纳入 schema |
-| 控制流与运行时输入分层 | 已完成 | 画布控制端口由 `flow` 声明；`start/webhook` 无入边、`end` 无出边；单节点弹窗读取 `runtimeInputs` | 节点 schema 契约测试 | 需补浏览器 E2E 覆盖所有节点类别 |
+| 规范节点 schema | 基础完成 | Catalog 是节点类型规范来源；Start 保存统一写 `key/default`，边界继续读取 `id/name/variable/defaultValue`；重复和非法 key 已阻断 | `test_workflow_input_contract.py`、`test_node_catalog_contract.py` | 补存量数据离线迁移和所有导入 surface 的 E2E |
+| 控制流与运行时输入分层 | 部分完成 | 画布控制端口由 `flow` 声明；单节点弹窗已扫描实例中的 `{{start.xxx}}` 并合并特殊 `runtimeInputs` | TypeScript 类型检查、输入契约测试 | 扩展到 Jinja、context/vision、工具参数和结构化选择器的完整依赖 AST |
+| 结构化运行输入 | 基础完成 | Web 完整流程与单节点 SSE 已统一发送 JSON `inputs`，后端保留旧 `input` 只作迁移兼容 | `test_workflow_input_contract.py` | 加入完整类型转换/未知字段校验，逐步删除字符串兼容入口 |
 | 单节点执行 | 已完成基础版 | 使用当前画布 `workflowSnapshot`，跳过整图结构/映射校验，只执行目标节点 | 节点 schema 契约测试 | 对依赖上游数据的节点，后续补 pin data/历史输入选择器 |
 | 显式数据映射 | 已完成基础版 | `dataBindings` 可在节点面板编辑，也可由 Copilot `edit_workflow` 新增/编辑；运行时写入 `resolvedConfig`，与 `targetHandle` 独立 | 映射解析、Copilot 编辑协议与 GraphPlanner 契约测试 | 目标字段类型兼容和分支可达性分析未完成 |
 | 保存/整流前图校验 | 已完成基础版 | GraphPlanner 校验入口、终点、边、端口、连通性、映射来源与声明输出 | `test_node_catalog_contract.py`、`test_workflow_generation_final_gate.py` | 分类器动态分支、插件自定义端口、复杂 disabled 策略待补 |

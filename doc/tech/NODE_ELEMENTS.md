@@ -1,12 +1,14 @@
 # 工作流节点与工具体系
 
-更新时间：2026-08-14
+更新时间：2026-08-21
 
 产品范围：[V1 工作流自动化](../prd/v1/03-workflow-automation.md)、[V2 工作流生产化](../prd/v2/03-workflow-production.md)
 
 当前状态：[工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md)
 
 本文取代旧的节点分析、节点总结和节点增强计划，只保留当前架构与稳定约束。
+
+节点定义、生成、入口输入和单节点测试的不可变原则以[工作流节点定义、生成与运行输入统一契约](WORKFLOW_NODE_INPUT_CONTRACT.md)为最高规范；本文不得作出与其冲突的解释。
 
 ## 1. 核心原则
 
@@ -42,6 +44,8 @@ Catalog 与 Registry 类型集合必须由阻断测试保持一致。前端不�
 - 是否有真实 Handler；
 - 超时、重试和副作用边界。
 
+其中 `inputs` 是节点数据端口，`runtimeInputs` 只是在无法自动推导时补充单节点测试参数；两者都不是工作流入口输入 schema。工作流入口输入只由 Start 的规范变量契约定义，单节点测试输入必须由节点实例的实际未满足依赖推导。
+
 控制流端口只连接执行路径。节点数据通过显式 `dataBindings` 引用已启用的上游输出；运行时解析结果写入 `resolvedConfig`。
 
 ## 4. 核心节点类别
@@ -59,8 +63,11 @@ Catalog 与 Registry 类型集合必须由阻断测试保持一致。前端不�
 ## 5. 单节点测试与整图运行
 
 - 单节点测试使用当前画布快照，只校验目标节点及其直接输入。
-- 依赖上游数据时可使用显式映射、运行时输入或 Pin Data。
+- 单节点测试必须扫描目标节点配置中的变量引用、`dataBindings`、类型专用依赖和特殊 `runtimeInputs`，只向用户索取未被常量、默认值或 Pin Data 满足的依赖。
+- 依赖上游数据时优先使用显式映射或 Pin Data，不得把上游依赖伪装成新的工作流入口字段。
+- 只有推导后的未满足依赖集合为空时，界面才能显示“无需输入”。
 - 整图运行必须通过入口、终点、连通性、端口、映射来源和类型检查。
+- 整图运行只接受按 Start schema 校验的结构化 JSON `inputs`，不得新增字符串拼接输入协议。
 - 节点失败、跳过、取消、审批等待都必须产生可回放状态。
 
 ## 6. 新增能力的判断顺序
@@ -84,5 +91,6 @@ Catalog 与 Registry 类型集合必须由阻断测试保持一致。前端不�
 4. Copilot 可见 schema；
 5. 成功、失败、缺参、端口和数据映射测试；
 6. [工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md)。
+7. [统一输入契约](WORKFLOW_NODE_INPUT_CONTRACT.md)中的生成同构与运行输入验收矩阵。
 
 详细编码规范见[节点开发规范](NODE_DEV_STANDARDS.md)，运行语义见[执行引擎](WORKFLOW_EXECUTION_ENGINE.md)。

@@ -2,6 +2,7 @@ import type { Node } from 'reactflow'
 import { getBlock } from '@/blocks/registry'
 
 type StarterVariable = {
+  key?: string
   id?: string
   name?: string
   variable?: string
@@ -72,7 +73,7 @@ export function resolveVariableReferenceDisplay(
         ...starterVariables
           .map((item) => {
             // 兼容 LLM 生成的 name / Dify 兼容的 variable 键名。
-            const id = item?.id || item?.name || item?.variable || ''
+            const id = item?.key || item?.id || item?.name || item?.variable || ''
             return id ? { id: String(id), title: item.label || String(id) } : null
           })
           .filter((item): item is { id: string, title: string } => item !== null),

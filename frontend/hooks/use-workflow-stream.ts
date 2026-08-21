@@ -104,7 +104,7 @@ interface WorkflowStreamCallbacks {
 
 interface ExecuteStreamOptions {
   workflowId: string
-  input: string
+  inputs: Record<string, unknown>
   nodeId?: string
   workflowSnapshot?: Record<string, unknown>
   pinnedStepOutputs?: Record<string, string>
@@ -168,7 +168,8 @@ export function useWorkflowStream() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const execute = useCallback(async (options: ExecuteStreamOptions) => {
-    const { workflowId, input, nodeId, workflowSnapshot, pinnedStepOutputs, callbacks = {} } = options
+    const { workflowId, inputs, nodeId, workflowSnapshot, pinnedStepOutputs, callbacks = {} } = options
+    const input = JSON.stringify(inputs)
 
     // 取消之前的流
     abortControllerRef.current?.abort()
@@ -206,7 +207,7 @@ export function useWorkflowStream() {
     }))
 
     try {
-      const body: Record<string, unknown> = { workflowId, input }
+      const body: Record<string, unknown> = { workflowId, inputs }
       if (nodeId) body.nodeId = nodeId
       if (nodeId && workflowSnapshot) body.workflowSnapshot = workflowSnapshot
       if (nodeId && pinnedStepOutputs && Object.keys(pinnedStepOutputs).length) body.pinnedStepOutputs = pinnedStepOutputs

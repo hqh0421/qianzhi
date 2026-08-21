@@ -101,7 +101,7 @@ async def _execute_with_streaming(
                 for item in sv:
                     if isinstance(item, dict):
                         vid = start_variable_key(item)
-                        dv = item.get("defaultValue", "")
+                        dv = item.get("default", item.get("defaultValue", ""))
                         if vid and variables.get(vid) in (None, "") and dv not in (None, ""):
                             variables[vid] = dv
     plan = build_runnable_plan(workflow, target_node_id)
@@ -366,6 +366,9 @@ async def _stream_workflow_events(
     execution_id = f"exec_{int(time.time() * 1000)}"
     start_time = time.time()
     event_queue: asyncio.Queue[str | None] = asyncio.Queue()
+    input_text = request.input or (
+        json.dumps(request.inputs, ensure_ascii=False, default=str) if request.inputs else ""
+    )
 
     async def _producer():
         """在后台线程执行工作流，通过 queue 推送事件。"""
@@ -414,7 +417,7 @@ async def _stream_workflow_events(
 
             result = await workflow_service.run_workflow(
                 request.workflow_id,
-                request.input,
+                input_text,
                 workspace_id=tenant_id,
                 model_config=config,
                 session=session,
@@ -424,6 +427,7 @@ async def _stream_workflow_events(
                 actor_user_id=actor_user_id,
                 run_id=execution_id,
                 event_callback=_publish_run_event,
+                input_variables=request.inputs,
             )
             await session.commit()
             duration_ms = int((time.time() - start_time) * 1000)
@@ -453,7 +457,7 @@ async def _stream_workflow_events(
                     run_id=execution_id,
                     workflow_id=request.workflow_id,
                     workspace_id=tenant_id,
-                    input_text=request.input,
+                    input_text=input_text,
                     actor_user_id=actor_user_id,
                     duration_ms=int((time.time() - start_time) * 1000),
                 ))
@@ -528,7 +532,7 @@ async def run_workflow_stream(
     _csrf: None = Depends(require_csrf_token),
 ):
     """SSE 流式执行工作流。"""
-    logger.info("POST /workflows/run/stream workflowId=%s input=%s", body.workflow_id, body.input[:80])
+    logger.info("POST /workflows/run/stream workflowId=%s inputKeys=%s", body.workflow_id, sorted(body.inputs))
     return StreamingResponse(
         _stream_workflow_events(body, context.workspace_id, context.user.id if context.user else None),
         media_type="text/event-stream",

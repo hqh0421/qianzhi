@@ -51,7 +51,11 @@ export function WorkflowRunDialog({
 
   useEffect(() => {
     if (!open) return
-    setValues({})
+    setValues(Object.fromEntries(
+      variables
+        .filter((variable) => variable.defaultValue !== undefined && variable.defaultValue !== '')
+        .map((variable) => [variable.id, String(variable.defaultValue)]),
+    ))
     setPinnedValues({})
     setFiles({})
     setUploadingId(null)

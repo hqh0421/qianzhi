@@ -312,8 +312,12 @@ export default function HomePage() {
     [canvasNodes, workflow],
   )
   const selectedNodeRunVariables = useMemo(
-    () => getNodeRunVariables(selectedBlockConfig),
-    [selectedBlockConfig],
+    () => getNodeRunVariables(
+      selectedBlockConfig,
+      ((selectedCanvasNode?.data as { subBlockValues?: Record<string, unknown> } | undefined)?.subBlockValues || {}),
+      runStarterVariables,
+    ),
+    [selectedBlockConfig, selectedCanvasNode, runStarterVariables],
   )
   const selectedNodePinnedOutputs = useMemo(() => {
     if (!selectedNodeId) return []
@@ -1125,7 +1129,7 @@ export default function HomePage() {
     const nodeRunVariables = selectedNodeRunVariables
     const nodeAcceptsInput = nodeRunVariables.length > 0
     const variables = runDialogMode === 'workflow' ? runStarterVariables : nodeRunVariables
-    const serializedInput = serializeStarterVariableInputs(variables, values)
+    const structuredInputs = serializeStarterVariableInputs(variables, values)
 
     setWorkflowInput(values)
     setWorkflowError('')
@@ -1138,7 +1142,7 @@ export default function HomePage() {
     if (runDialogMode === 'workflow') {
       void executeStream({
         workflowId: workflow.id,
-        input: serializedInput,
+        inputs: structuredInputs,
       })
       return
     }
@@ -1181,7 +1185,7 @@ export default function HomePage() {
     }
     void executeStream({
       workflowId: workflow.id,
-      input: nodeAcceptsInput ? serializedInput : '',
+      inputs: nodeAcceptsInput ? structuredInputs : {},
       nodeId: selectedNodeId,
       workflowSnapshot: workflowSnapshot as unknown as Record<string, unknown>,
       pinnedStepOutputs: Object.fromEntries(Object.entries(pinnedOutputs).filter(([, value]) => value.trim())),

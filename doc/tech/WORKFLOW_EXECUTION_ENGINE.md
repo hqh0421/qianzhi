@@ -1,12 +1,14 @@
 # 工作流执行引擎架构
 
-更新时间：2026-08-14
+更新时间：2026-08-21
 
 产品范围：[V1 工作流自动化](../prd/v1/03-workflow-automation.md)、[V2 工作流生产化](../prd/v2/03-workflow-production.md)
 
 当前状态：[工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md)
 
 本文只描述当前执行架构和稳定契约，不维护排期或完成度。
+
+运行输入的字段模型、来源、优先级、结构化传输和单节点依赖推导以[工作流节点定义、生成与运行输入统一契约](WORKFLOW_NODE_INPUT_CONTRACT.md)为准。
 
 ## 1. 架构边界
 
@@ -28,14 +30,22 @@ API / Agent / Workflow App / Webhook / Schedule
 ## 2. 执行生命周期
 
 1. 入口解析用户、工作区、工作流以及发布 revision。
-2. 输入按开始节点或 Workflow App schema 校验。
+2. 所有 surface 使用同一输入解析器，按开始节点规范 schema 校验结构化 JSON `inputs`；Workflow App schema 必须由同一入口契约编译，不能形成第二套定义。
 3. GraphPlanner 校验入口/终点、边、端口、连通性和映射来源。
 4. 执行器生成节点输入快照，调用 Registry 中的 Handler。
 5. 节点产生结构化输出、错误、控制流结果和文件产物。
 6. Run、Step、审批/checkpoint 和产物写入持久化层。
 7. 实时入口发送 SSE；历史入口读取相同的权威运行记录。
 
-## 3. 控制流语义
+运行时必须保存不可变的结构化输入快照。调用方值优先于字段默认值；缺失必填、未知字段和类型错误在进入图执行前失败。字符串拼接协议和 Handler 自行拆分输入不属于正式契约。
+
+## 3. 单节点执行语义
+
+单节点执行不是“给每个数据端口生成一个文本框”。执行前必须根据节点实例解析变量引用、`dataBindings`、prompt/context/vision 等类型专用依赖，并扣除常量、默认值、Pin Data 和可复用上游输出，只显示剩余的未满足依赖。
+
+测试覆盖值作为 `testOverrides` 进入本次执行上下文，不写回工作流定义。`runtimeInputs` 只允许补充无法静态推导的特殊参数，不得替代实例依赖分析。
+
+## 4. 控制流语义
 
 - `start`/`webhook` 没有入边，`end` 没有出边。
 - 条件、分类器和路由器使用声明的动态 `sourceHandle`。
@@ -43,7 +53,7 @@ API / Agent / Workflow App / Webhook / Schedule
 - 循环和迭代使用独立子图与局部变量作用域，结果顺序保持确定性。
 - disabled/skipped、取消和审批等待必须形成明确终态，不能显示为成功。
 
-## 4. 可靠性边界
+## 5. 可靠性边界
 
 V1 已具备基础节点超时、有限重试、进程内并发/幂等、运行记录、停止、审批和 checkpoint。以下能力属于 V2 生产边界：
 
@@ -56,7 +66,7 @@ V1 已具备基础节点超时、有限重试、进程内并发/幂等、运行�
 
 这些状态只在[工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md)维护。
 
-## 5. Handler 契约
+## 6. Handler 契约
 
 每个 Handler 必须：
 
@@ -66,12 +76,14 @@ V1 已具备基础节点超时、有限重试、进程内并发/幂等、运行�
 - 遵守取消、超时、重试和副作用策略；
 - 不绕过工作区、凭据和资源授权；
 - 通过成功、缺参、失败、超时和权限测试。
+- 新 Handler 读取结构化 `workflowInputs`、`resolvedConfig`、`portInputs` 和 `upstreamOutputs`；不得新增依赖整段 `user_input` 或 `upstream or user_input` 的隐式真值回退。
 
 新增节点的具体步骤见[节点开发规范](NODE_DEV_STANDARDS.md)。
 
-## 6. 相关架构
+## 7. 相关架构
 
 - [节点体系](NODE_ELEMENTS.md)：节点、动态工具及 Catalog/Registry 契约。
+- [统一输入契约](WORKFLOW_NODE_INPUT_CONTRACT.md)：节点定义、生成同构、入口输入与单节点测试的冻结原则。
 - [Workflow-as-Tool](WORKFLOW_AS_TOOL_ARCHITECTURE.md)：发布版本、工具身份和调用 surface。
 - [SSE 规范](SSE_TRANSPORT.md)：浏览器直连与事件传输边界。
 - [后端架构](backend-architecture.md)：API、Service、Repository 和基础设施分层。

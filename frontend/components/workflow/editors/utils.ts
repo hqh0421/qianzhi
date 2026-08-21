@@ -55,16 +55,16 @@ export function toEndOutputs(value: unknown): EndOutputItem[] {
 }
 
 export function normalizeVariable(value: unknown): VariableItem {
-  const item = value && typeof value === 'object' ? value as Partial<VariableItem> & { name?: string, variable?: string } : {}
+  const item = value && typeof value === 'object' ? value as Partial<VariableItem> & { key?: string, name?: string, variable?: string, default?: string } : {}
   // LLM 生成的工作流用 name、Dify 兼容导入用 variable 作键名，统一归一到 id。
-  const id = item.id || item.name || item.variable || 'query'
+  const id = item.key || item.id || item.name || item.variable || 'query'
   return {
     id,
     label: item.label || '用户输入',
     // 后端/LLM 常写 JSON Schema 风格的 'string'，对齐为前端类型 'text'。
     type: item.type === 'string' ? 'text' : (item.type || 'paragraph'),
     required: item.required !== false,
-    defaultValue: item.defaultValue,
+    defaultValue: item.default ?? item.defaultValue,
   }
 }
 

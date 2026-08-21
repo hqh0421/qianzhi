@@ -1,10 +1,12 @@
 # 节点开发规范
 
-版本：v1.1
-日期：2026-07-16（按当前 catalog、registry 与 handlers 校准）
+版本：v1.2
+日期：2026-08-21（加入统一节点输入契约门禁）
 适用范围：千智工作流所有节点类型的新增、修改、删除。
 
 > 节点出现在 catalog 或前端面板中不等于生产可用。提交时必须明确标记真实、受限或 stub，并以 [节点元素清单](NODE_ELEMENTS.md) 和 Guardrails 测试结果为准。
+
+> 强制基线：所有节点开发必须遵守[工作流节点定义、生成与运行输入统一契约](WORKFLOW_NODE_INPUT_CONTRACT.md)。`inputs`、入口字段和单节点测试输入不得混用。
 
 ---
 
@@ -173,6 +175,14 @@ context.variables["myVar"] = value
 context.variables[f"{context.node['id']}_result"] = value
 ```
 
+### 3.6 输入分层
+
+- `inputs` 只声明数据端口；不能据此直接生成完整流程运行表单。
+- `runtimeInputs` 只声明无法从节点实例配置中推导的特殊测试参数；禁止把它当成单节点测试输入的完整列表。
+- 工作流入口字段只在 Start 规范 schema 中声明。
+- Handler 必须读取结构化输入和 `resolvedConfig`；新代码不得使用整段 `user_input` 兜底缺失字段。
+- 需要上游值时使用显式变量引用或 `dataBindings`，单节点测试用 Pin Data 满足依赖。
+
 ---
 
 ## 四、Schema 字段类型
@@ -281,3 +291,6 @@ _field(
 6. **LLM 调用统一走 `openai_provider.create_provider()`** — 不要直接用 httpx 调 API。
 7. **模板渲染用 `render_template()`** — 不要自己拼字符串。
 8. **每个 handler 文件只放一个主要类** — 相关的子类可以放同一个文件（如 Notify 的 5 个渠道）。
+9. **禁止创建第二套输入协议** — 手动、AI 生成、导入、API、Workflow App 和单节点测试必须通过统一规范化/解析层。
+10. **禁止字符串拼接运行输入** — 新接口和重构统一传 JSON `inputs` 对象。
+11. **节点输入相关修改必须补同构测试** — 至少证明手动配置和 AI 生成的等价定义规范化后相同。
