@@ -3,12 +3,12 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import {
-  CheckCircle2, XCircle, Clock, Eye,
-  Loader2,
-  RefreshCw, ChevronRight, Edit3, Save, X, Copy,
+  CheckCircle2, XCircle, Clock,
+  RefreshCw, ChevronRight,
 } from 'lucide-react'
 import { KnowledgeDetailSidebar, KnowledgeDetailTopBar } from '@/features/knowledge/components/knowledge-detail-chrome'
 import { KnowledgeDocumentsView } from '@/features/knowledge/components/knowledge-documents-view'
+import { KnowledgeSegmentEditModal, KnowledgeSegmentsPanel } from '@/features/knowledge/components/knowledge-segments-view'
 import {
   createManualKnowledgeDocument,
   deleteKnowledgeDocument,
@@ -26,7 +26,6 @@ import {
 } from '@/features/knowledge/api/knowledge-detail'
 import {
   STRATEGY_HELP,
-  getContentTypeConfig,
   getInitialKnowledgeDetailTab,
   shouldPollKnowledgeDocuments,
 } from '@/features/knowledge/model/knowledge-detail'
@@ -965,83 +964,17 @@ export default function KnowledgeDetailPage() {
           )}
         </div>
 
-        {/* Right Panel - Segments */}
-          {selDoc && (
-            <div className="kdRightPanel">
-              <div className="kdRightPanelHeader">
-                <span className="kdRightPanelTitle">
-                  <Eye size={14} style={{ marginRight: 6 }} />
-                  {selDoc.name}
-                </span>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <span style={{ fontSize: 11, color: '#9ca3af' }}>{segs.length} 个分段</span>
-                  <button className="kdRightPanelClose" onClick={() => setSelDoc(null)}><XCircle size={16} /></button>
-                </div>
-              </div>
-              <div className="kdRightPanelContent">
-                {segsLoading ? <div className="kdLoader" style={{ minHeight: 200 }}><div className="kbSpinner" /></div>
-                  : segs.length === 0 ? <div className="kdEmpty" style={{ padding: 24 }}><p>暂无片段</p></div>
-                  : segs.map(s => {
-                    const ct = s.content_type || 'text'
-                    const typeConf = getContentTypeConfig(ct)
-                    return (
-                    <div key={s.id} className={`kdSegCard ${!s.enabled ? 'kdSegCardDisabled' : ''}`}>
-                      <div className="kdSegCardHeader">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="kdSegCardPos">段落 #{s.position + 1}</span>
-                          <span className="kdSegCardTokens">{s.token_count} tokens</span>
-                          {/* 内容类型标签 */}
-                          <span className="kdSegTypeBadge" style={{
-                            color: typeConf.color,
-                            background: typeConf.bg,
-                            border: `1px solid ${typeConf.border}`,
-                          }}>
-                            {typeConf.label}
-                          </span>
-                          {!s.enabled && <span className="kdSegDisabledBadge">已禁用</span>}
-                        </div>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          <button className="kdSegAction" onClick={() => openSegDetail(s)} title="编辑">
-                            <Edit3 size={12} />
-                          </button>
-                          <button className="kdSegAction" onClick={() => toggleSegEnabled(s)} title={s.enabled ? '禁用' : '启用'}>
-                            {s.enabled ? <X size={12} /> : <CheckCircle2 size={12} />}
-                          </button>
-                          <button className="kdSegAction" onClick={() => copySegContent(s.content)} title="复制">
-                            <Copy size={12} />
-                          </button>
-                        </div>
-                      </div>
-                      {/* 不同内容类型渲染方式 */}
-                      {ct === 'table' ? (
-                        <div
-                          className="kdSegCardContent kdSegCardContentTable"
-                          dangerouslySetInnerHTML={{ __html: s.content }}
-                        />
-                      ) : ct === 'figure' ? (
-                        <div
-                          className="kdSegCardContent kdSegContentFigure"
-                          dangerouslySetInnerHTML={{ __html: s.content }}
-                        />
-                      ) : ct === 'equation' ? (
-                        <div className="kdSegCardContent kdSegContentEquation">{s.content}</div>
-                      ) : (
-                        <div className="kdSegCardContent">{s.content}</div>
-                      )}
-                      {s.keywords && s.keywords.length > 0 && (
-                        <div className="kdSegKeywords">
-                          {s.keywords.map((k, i) => (
-                            <span key={i} className="kdSegKeyword">{k}</span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    )
-                  })
-                }
-              </div>
-            </div>
-          )}
+        {selDoc && (
+          <KnowledgeSegmentsPanel
+            document={selDoc}
+            segments={segs}
+            loading={segsLoading}
+            onClose={() => setSelDoc(null)}
+            onEdit={openSegDetail}
+            onToggle={toggleSegEnabled}
+            onCopy={copySegContent}
+          />
+        )}
       </div>
 
       {showManual && (
@@ -1058,51 +991,19 @@ export default function KnowledgeDetailPage() {
         </div>
       )}
 
-      {/* 分段编辑模态框 */}
       {showSegDetail && editingSeg && (
-        <div className="kdModal kdModalLarge" onClick={closeSegDetail}>
-          <div className="kdModalBox kdModalSegEdit" onClick={e => e.stopPropagation()}>
-            <div className="kdModalSegHeader">
-              <div>
-                <h2 className="kdModalTitle" style={{ margin: 0 }}>编辑分段 #{editingSeg.position + 1}</h2>
-                <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0' }}>
-                  {editingSeg.token_count} tokens · {selDoc?.name}
-                </p>
-              </div>
-              <button className="kdRightPanelClose" onClick={closeSegDetail}><XCircle size={20} /></button>
-            </div>
-
-            <div className="kdModalSegBody">
-              <div className="kdField">
-                <label>分段内容</label>
-                <textarea
-                  value={editContent}
-                  onChange={e => setEditContent(e.target.value)}
-                  rows={12}
-                  style={{ resize: 'vertical', fontFamily: 'monospace', fontSize: 13, lineHeight: 1.6 }}
-                />
-              </div>
-
-              <div className="kdField">
-                <label>关键词（逗号分隔）</label>
-                <input
-                  value={editKeywords}
-                  onChange={e => setEditKeywords(e.target.value)}
-                  placeholder="例如：考试, 职业教育, 联合考试"
-                />
-              </div>
-            </div>
-
-            <div className="kdModalBtns">
-              <button className="kdBtn kdBtnOutline" onClick={closeSegDetail}>取消</button>
-              <button className="kdBtn kdBtnPrimary" onClick={saveSegEdit} disabled={savingSeg || !editContent.trim()}>
-                {savingSeg ? <><Loader2 size={14} className="kdSpin" /> 保存中...</> : <><Save size={14} /> 保存</>}
-              </button>
-            </div>
-          </div>
-        </div>
+        <KnowledgeSegmentEditModal
+          segment={editingSeg}
+          documentName={selDoc?.name}
+          content={editContent}
+          keywords={editKeywords}
+          saving={savingSeg}
+          onContentChange={setEditContent}
+          onKeywordsChange={setEditKeywords}
+          onClose={closeSegDetail}
+          onSave={saveSegEdit}
+        />
       )}
-
       {/* 确认弹窗 */}
       {confirmModal.open && (
         <div className="kdModal" onClick={() => setConfirmModal(p => ({ ...p, open: false }))}>
