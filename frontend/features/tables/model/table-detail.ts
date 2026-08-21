@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react'
 import type { TableColumn, TableColumnType } from '@/lib/tables'
 
 export const columnTypes: Array<{ value: TableColumnType; label: string }> = [
@@ -107,4 +108,15 @@ export function sortColumns(columns: TableColumn[], order?: string[], pinned?: s
     .map((key) => byKey.get(key)!)
   const pinnedSet = new Set(pinned || [])
   return [...ordered.filter((column) => pinnedSet.has(columnKey(column))), ...ordered.filter((column) => !pinnedSet.has(columnKey(column)))]
+}
+
+export type EnrichmentOption = {
+  id: string
+  label: string
+  description: string
+  outputName: string
+  outputType: TableColumnType
+  inputs: string[]
+  resultFields: string[]
+  icon: LucideIcon
 }
