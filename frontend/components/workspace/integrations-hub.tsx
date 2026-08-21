@@ -82,6 +82,7 @@ import { PluginMineHeader } from '@/features/integrations/components/plugin-mine
 import { PluginMineEmpty, PluginMineNoMatches, PluginMineNotices } from '@/features/integrations/components/plugin-mine-feedback'
 import { PluginInstallationSummary } from '@/features/integrations/components/plugin-installation-summary'
 import { PluginReleaseOperations } from '@/features/integrations/components/plugin-release-operations'
+import { PluginConnectionSummary } from '@/features/integrations/components/plugin-connection-summary'
 import {
   actionsByProvider,
   authorizationModeLabels,
@@ -844,7 +845,8 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                             reauthConnectionCount={reauthConnectionCount}
                             releaseOperationsExpanded={expandedReleaseOperationsId === installation.id}
                             runtimeReady={runtimeReady}
-                          />                            {expandedReleaseOperationsId === installation.id ? (
+                          />
+                            {expandedReleaseOperationsId === installation.id ? (
                               <PluginReleaseOperations
                                 loading={loadingReleaseOperationsId === installation.id}
                                 onRefresh={() => void refreshReleaseOperations(installation.id)}
@@ -852,38 +854,29 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
                               />
                             ) : null}
                             {nativeProvider ? (
-                              <div className="marketplaceInstallationConnections">
-                                <div className="marketplaceInstallationConnectionSummary">
-                                  <div>
-                                    <strong>应用连接</strong>
-                                    <span>{configured ? (activeConnectionCount ? `已连接 ${activeConnectionCount} 个账号` : reauthConnectionCount ? `${reauthConnectionCount} 个连接需要重新验证` : '应用已配置，等待建立连接') : '先完成应用配置，再建立账号连接'}</span>
-                                  </div>
-                                  <div className="marketplaceInstallationConnectionActions">
-                                    {nativeProvider === 'gmail' && configured ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGmailAuthorization} onClick={handleGmailAuthorization} type="button">{startingGmailAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Gmail 账号' : '连接 Gmail'}</button>
-                                    ) : null}
-                                    {nativeProvider === 'google-calendar' && configured ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGoogleCalendarAuthorization} onClick={handleGoogleCalendarAuthorization} type="button">{startingGoogleCalendarAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加日历账号' : '连接 Google 日历'}</button>
-                                    ) : null}
-                                    {nativeProvider === 'outlook' && configured ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingOutlookAuthorization} onClick={handleOutlookAuthorization} type="button">{startingOutlookAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Outlook 账号' : '连接 Outlook'}</button>
-                                    ) : null}
-                                    {nativeProvider === 'github' && configured ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingGitHubAuthorization} onClick={handleGitHubAuthorization} type="button">{startingGitHubAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 GitHub 账号' : '连接 GitHub MCP'}</button>
-                                    ) : null}
-                                    {nativeProvider === 'notion' && configured ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={startingNotionAuthorization} onClick={handleNotionAuthorization} type="button">{startingNotionAuthorization ? '正在跳转授权…' : activeConnectionCount ? '添加 Notion 工作区' : '连接 Notion MCP'}</button>
-                                    ) : null}
-                                    {nativeProvider !== 'gmail' && nativeProvider !== 'google-calendar' && nativeProvider !== 'outlook' && nativeProvider !== 'github' && nativeProvider !== 'notion' && configured && !activeConnectionCount ? (
-                                      <button className="ghostButton primaryAction marketplaceConnectAction" disabled={Boolean(connectingProvider) || Boolean(acceptanceConnectionId)} onClick={() => void handleWorkspaceConnection(nativeProvider)} type="button">{connectingProvider === nativeProvider ? '正在连接并验收…' : '连接并验收'}</button>
-                                    ) : null}
-                                    <button aria-expanded={expandedConnectionProvider === nativeProvider} className="ghostButton marketplaceConnectionToggle" onClick={() => setExpandedConnectionProvider(expandedConnectionProvider === nativeProvider ? null : nativeProvider)} type="button">
-                                      {activeConnectionCount ? `管理连接（${activeConnectionCount}）` : '查看连接'} <ChevronDown className={expandedConnectionProvider === provider ? 'rotated' : ''} size={16} />
-                                    </button>
-                                  </div>
-                                </div>
+                              <PluginConnectionSummary
+                                acceptancePending={Boolean(acceptanceConnectionId)}
+                                activeConnectionCount={activeConnectionCount}
+                                configured={configured}
+                                connectingProvider={connectingProvider}
+                                expanded={expandedConnectionProvider === nativeProvider}
+                                onGmailAuthorization={handleGmailAuthorization}
+                                onGitHubAuthorization={handleGitHubAuthorization}
+                                onGoogleCalendarAuthorization={handleGoogleCalendarAuthorization}
+                                onNotionAuthorization={handleNotionAuthorization}
+                                onOutlookAuthorization={handleOutlookAuthorization}
+                                onToggle={() => setExpandedConnectionProvider(expandedConnectionProvider === nativeProvider ? null : nativeProvider)}
+                                onWorkspaceConnection={() => void handleWorkspaceConnection(nativeProvider as Exclude<NativeIntegrationProvider, 'gmail' | 'google-calendar' | 'outlook' | 'github' | 'notion'>)}
+                                provider={nativeProvider}
+                                reauthConnectionCount={reauthConnectionCount}
+                                startingGmailAuthorization={startingGmailAuthorization}
+                                startingGitHubAuthorization={startingGitHubAuthorization}
+                                startingGoogleCalendarAuthorization={startingGoogleCalendarAuthorization}
+                                startingNotionAuthorization={startingNotionAuthorization}
+                                startingOutlookAuthorization={startingOutlookAuthorization}
+                              >
                                 {expandedConnectionProvider === nativeProvider ? renderProviderConnections(nativeProvider) : null}
-                              </div>
+                              </PluginConnectionSummary>
                             ) : null}
                         </article>
                       )
