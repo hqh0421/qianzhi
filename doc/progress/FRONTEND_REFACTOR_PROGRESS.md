@@ -205,6 +205,8 @@
 | FR-070-07-06-01 | 已完成 | `beabf44` | `52bd30b` | Codex | 660 行 useTableDetailController、157 行 page 组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch | 执行 FR-070-07-07 route/feature |
 | FR-070-07-07 | 已完成 | `52bd30b` | `dd3f6b7` | Codex | 151 行 TableDetailPageView feature 归属、11 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership clean | 执行 FR-070-07-08 阶段收口 |
 | FR-070-07-08 | 已完成 | `dd3f6b7` | 本记录所在提交 | Codex | 数据表职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-08-01 工作流节点面板审计 |
+| FR-070-08 | 进行中 | `a4fa67c` | - | Codex | 工作流节点面板 | 审计中 | FR-070-08-02 纯工具与类型 |
+| FR-070-08-01 | 已完成 | `a4fa67c` | 本记录所在提交 | Codex | 1651 行、7 state/6 effect/16 子组件、API/DOM/CSS 审计 | 文档审计；运行代码零改动 | 执行 FR-070-08-02 纯工具与类型 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -787,6 +789,33 @@
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；route/ownership/direct-fetch 扫描 clean；从阶段基线 `d828798` 到 `dd3f6b7` 无生产 CSS/public 变化。
 - 回滚方式：按 FR-070-07 各独立子步骤逆序 revert。
 - 下一步唯一入口：FR-070-08-01 工作流节点面板审计；先记录 node-panel 职责、state/effect/API/DOM/CSS 与最小迁移顺序，不修改运行代码。
+## 2026-08-21 FR-070-08-01 工作流节点面板审计
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`a4fa67c`。
+- 结果提交：本记录所在提交。
+- 目标：冻结工作流节点面板职责、state/effect/API/DOM/CSS 与最小迁移顺序；本步骤不修改运行代码。
+- 文件事实：`frontend/components/workflow/node-panel.tsx` 1651 行；单一导出 `NodePanel`；被 `workflow-right-panel.tsx` 消费（`WorkflowRightPanel` → `WorkflowStudioShell` → `frontend/app/page.tsx`）。
+- 职责：schema-driven 节点配置面板——按 block registry 的 subBlocks 定义动态渲染表单、管理数据绑定映射、展示上次运行结果与审批卡片。
+- 主组件 state（7 组 useState）：`approvalSubmitting`、`panelTab`（settings/last-run）、`llmModelOptions`、`modelCatalogError`、`dynamicTools`、`dynamicToolsError`、`draftSubBlockValues`。
+- 主组件 effect（6 组 useEffect）：① selectedNodeId 变化重置 tab；② lastRun approval 自动切 last-run tab；③ 加载 LLM model catalog（`/model/catalog`）；④ 加载 integration tools（`/agents/tools`）；⑤ subBlockValues JSON 深比较同步 draft。
+- 主组件 derived：node/nodeData/blockType/name/subBlockValues/color/config/outputPorts/dataBindings/upstreamNodeIds/bindingSourceNodes（均通过 `useWorkflowStore()` + `getBlock()` + `getNodeControlOutputPorts()` + `getUpstreamNodeIds()` 计算）。
+- 主组件 actions（8 个）：handleChange、handleRename、updateDataBindings、updateDataBinding、addDataBinding、formatDuration/formatJson/hasMeaningfulValue/getOutputNumber/getIterationTraces（纯函数）。
+- Props 输入（5 个）：lastRun、lastStep、onResolveWorkflowApproval、onRunSelectedNode、isRunningNode。
+- Store 依赖：`useWorkflowStore`（nodes、edges、selectedNodeId、updateNodeData）。
+- 16 个内部子组件：ConfigField（515–567，条件字段渲染）、IntegrationStringList（636–673）、IntegrationPayloadEditor（675–738）、ToolSelector（788–928，含 3 组内部 state）、MessagesInput（933–1000）、SkillSelector（1005–1076，含 3 组 state + `/agent_registry/skills` API）、KnowledgeBaseSelector（1078–1125，含 2 组 state + `/knowledge-bases` API）、AgentDefinitionSelector（1127–1161，含 2 组 state + `agent-registry` API）、renderField（1163–1337，schema 分发 20+ 字段类型）、IntegrationToolSelector（1339–1376）、VarInput（1382–1619，含 5 组 state + useWorkflowStore + tokenizeVariableReferences）、InfoRow（1626–1633）、PortList（1635–1642）、EmptyState（1644–1650）。
+- 11 个纯工具函数（无 React 依赖）：formatDuration、formatJson、hasMeaningfulValue、getOutputNumber、getIterationTraces、validateSubBlock、getUpstreamNodeIds、actionKeyFingerprint、readActionValue、writeActionValue、hasConfiguredActionValue。
+- 5 个类型/常量：DataBinding、ToolParamDef、ToolInputSchema、ToolOption、AVAILABLE_TOOLS（740–786，静态工具目录 11 项）。
+- API 调用（4 个）：`apiGet('/model/catalog')`（LLM 模型）、`apiGet('/agents/tools')`（集成工具）、`apiGet('/agent_registry/skills')`（SkillSelector 内部）、`apiGet('/knowledge-bases')`（KnowledgeBaseSelector 内部）；`listBuiltinSubAgents()` + `listWorkspaceAgents()`（AgentDefinitionSelector 内部）。
+- 外部组件依赖：`ModelCatalogSelect`（components/ui）、`VariableSelector`/`VariableDropdown`/`VariableReference`（./variable-*）、`NodeNextStep`（./node-next-step）、`getNodeControlOutputPorts`/`getNodeDataOutputPorts`（./dynamic-outputs）、`ConditionBuilderEditor`/`EndOutputsEditor`/`IterationConfigEditor`/`KeyValueEditor`/`LoopConfigEditor`/`VariablesEditor` + 类型转换（./editors）、`getBlock`/`SubBlockConfig`（@blocks）。
+- CSS 类名依赖（27 个）：nodePanel、nodePanelHeader、nodeTitleInput、nodeEnableToggle、nodePanelRunActions、nodeActionButton、nodePanelTabs、nodePanelSection、nodeForm、nodeField、nodeFieldRequired、nodeFieldError、nodeDataBinding*（6 个）、nodeNextStepSection、nodeNextStepEmpty、nodePanelSectionLastRun、nodeApprovalCard、nodeApprovalActions、nodeLastRun*（5 个）、nodeInfoRow、nodePanelEmpty、integration*（8 个）、switchControl、codeTextarea。
+- 明确禁止：修改 CSS/public、修复既有行为、改变 DOM/文案、改变 API 调用行为或参数格式、合并多个迁移步骤或纳入其他工作区修改。
+- 最小迁移顺序：08-02 纯工具函数与类型常量；08-03 API hooks（useLlmModels/useIntegrationTools/useSkillList/useKnowledgeBaseOptions/useAgentOptions）；08-04 集成载荷编辑器（IntegrationStringList + IntegrationPayloadEditor + IntegrationToolSelector）；08-05 工具与技能选择器（ToolSelector + SkillSelector + MessagesInput）；08-06 数据获取选择器（KnowledgeBaseSelector + AgentDefinitionSelector）；08-07 VarInput；08-08 配置字段与展示（renderField + ConfigField + InfoRow + PortList + EmptyState）；08-09 主面板分区（NodePanelSettingsTab + NodePanelLastRunTab + NodePanelHeader）；08-10 controller hooks（useSubBlockDraft + useDataBindingActions + useNodePanelData）；08-11 简化 NodePanel 编排；08-12 feature 归属（迁入 features/workflows/components/）；08-13 阶段收口。
+- 门禁证据：TypeScript 通过；既有全局视觉/交互 `14 passed`、3 个已知失败；本步骤生产代码零改动。
+- 样式冻结门禁：相对 `a4fa67c` 无 frontend 生产差异，CSS/public 检查无输出；`git diff --check` 通过。
+- 回滚方式：本步骤仅文档，可 `git revert <FR-070-08-01 结果提交>`。
+- 下一步唯一入口：FR-070-08-02，只提取纯工具函数、类型与 AVAILABLE_TOOLS 常量到 `features/workflows/`；禁止修改 DOM、文案、CSS/public 或请求行为。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
@@ -806,7 +835,7 @@
 
 ## 当前执行点（2026-08-21）
 
-- 当前远端基线：`dd3f6b7`（数据表详情已收口）。
+- 当前远端基线：`a4fa67c`（工作流节点面板审计已完成）。
 - 当前 FR-070：工作区设置、文件页、智能体页、模型设置、集成中心、知识库详情与数据表详情均已完成并收口；下一模块为工作流节点面板。
 - 下一步唯一入口：FR-070-08-01 工作流节点面板审计；先记录 node-panel 职责、state/effect/API/DOM/CSS 与最小迁移顺序，不修改运行代码。
 - 后续按工作流节点面板、工作流编辑器核心、FR-080 顺序继续。
