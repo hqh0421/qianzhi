@@ -192,6 +192,7 @@
 | FR-070-07-03 | 已完成 | `0078a8b` | 本记录所在提交 | Codex | table detail types/constants/value/filter/sort/blank-row 纯 model | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-07-04 feature API facade |
 | FR-070-07-04 | 已完成 | `6972686` | 本记录所在提交 | Codex | 12 个 transport-identity-preserving table detail API facade 出口 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-00 cell editor 归属审计 |
 | FR-070-07-05-00 | 已完成 | `aaef266` | 本记录所在提交 | Codex | 四个内嵌 cell editor/display 的 props/state/effect/API/DOM 迁移边界审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-07-05-01 cell editors 归属迁移 |
+| FR-070-07-05-01 | 已完成 | `e9d8a26` | 本记录所在提交 | Codex | 四个 cell editor/display 原段迁入 feature components | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-07-05-02 header/toolbar/grid 展示块 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -654,6 +655,16 @@
 - 迁移方式：下一步整段移动至 `features/tables/components/table-detail-cells.tsx`，页面同名 import；不重写 JSX、不合并组件、不改变 API 调用。
 - 门禁：TypeScript 通过；API/model/非更新页面视觉与交互 `7 passed`；CSS/public 零变化。
 - 下一步唯一入口：FR-070-07-05-01，仅执行上述四组件整体归属迁移。
+## 2026-08-21 FR-070-07-05-01 迁移数据表 Cell 编辑器归属
+
+- 状态：已完成；组件逻辑与 JSX 原段迁移。
+- 基线提交：`e9d8a26`；结果提交：本记录所在提交。
+- 迁移内容：CellEditor、CellEditDialog、InlineCellEditor、DisplayCell 移入 `features/tables/components/table-detail-cells.tsx`；页面保留实际使用的 DisplayCell/InlineCellEditor 同名 import。
+- 等价性：local state/ref/effect、updateRow 参数、校验/错误文案、focus/blur/key/picker 时序、onSaved/onClose 顺序、DOM/className/ARIA 均未改写。
+- 规模：route page 从 1402 行降至 1086 行；未删除两个当前未引用但已存在的兼容组件。
+- 门禁：TypeScript 通过；API/model/非更新页面视觉与交互 `7 passed`；`git diff --check` 通过。
+- 样式冻结：CSS/public 零变更，视觉截图无差异。
+- 下一步唯一入口：FR-070-07-05-02，先审计 header/toolbar/grid 的显式 props 与 DOM 直接子级，再分块迁移；不动 controller state/effect/actions。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
