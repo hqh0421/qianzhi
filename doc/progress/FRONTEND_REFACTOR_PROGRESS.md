@@ -148,7 +148,7 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Gmail mailbox 拆分完成 | 执行 FR-070-05-07-04 Provider config modal |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Provider/Connection/Mailbox 展示拆分完成 | 审计 FR-070-05-08-00 controller |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
@@ -164,7 +164,8 @@
 | FR-070-05-07-00 | 已完成 | `4dd2550` | `97be14a` | Codex | Provider/Connection/Mailbox state/actions/DOM 闭包与迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-07-01 Connection summary |
 | FR-070-05-07-01 | 已完成 | `97be14a` | `39673a7` | Codex | PluginConnectionSummary summary/OAuth/workspace connect/toggle 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-02 Inline connection rows |
 | FR-070-05-07-02 | 已完成 | `39673a7` | `2f7d42f` | Codex | PluginConnectionRows identity/actions/commands/acceptance/reconciliation 展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-03 Gmail mailbox |
-| FR-070-05-07-03 | 已完成 | `2f7d42f` | 本记录所在提交 | Codex | GmailMailboxDrawer form/list/reading/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-04 Provider config modal |
+| FR-070-05-07-03 | 已完成 | `2f7d42f` | `7f84597` | Codex | GmailMailboxDrawer form/list/reading/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-04 Provider config modal |
+| FR-070-05-07-04 | 已完成 | `7f84597` | 本记录所在提交 | Codex | ProviderConfigModal guide/fields/callback/actions/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-08-00 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -374,6 +375,15 @@
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；截图通过；相对 `2f7d42f` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-07-03 结果提交>`。
 - 下一步唯一入口：FR-070-05-07-04，只提取 provider config modal；provider form state/save action 继续由父级注入。
+## 2026-08-21 FR-070-05-07-04 Provider config modal
+
+- 状态：已完成。
+- 基线提交：`7f84597`；结果提交：本记录所在提交。
+- 实际修改：新增 `ProviderConfigModal`，迁移 header/guide/callback hints、credential fields、authorization mode、runtime notice、error/actions/overlay；父组件注入 form state、credential setter、close 与 submit。
+- DOM/行为冻结：modal/form 直接层级、overlay mouse down、form stopPropagation/submit、字段 autocomplete/type/required/placeholder、callback URL、disabled 和文案不变。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；截图通过；相对 `7f84597` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-07-04 结果提交>`。
+- 下一步唯一入口：FR-070-05-08-00，只审计剩余 state/effects/actions 与单一 controller 输入输出，不先移动运行代码。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 

@@ -84,6 +84,7 @@ import { PluginReleaseOperations } from '@/features/integrations/components/plug
 import { PluginConnectionSummary } from '@/features/integrations/components/plugin-connection-summary'
 import { PluginConnectionRows } from '@/features/integrations/components/plugin-connection-rows'
 import { GmailMailboxDrawer } from '@/features/integrations/components/gmail-mailbox-drawer'
+import { ProviderConfigModal } from '@/features/integrations/components/provider-config-modal'
 import {
   authorizationModeLabels,
   availabilityLabels,
@@ -990,66 +991,18 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
         ) : null}
 
         {configuringProvider ? (
-          <div className="marketplaceModalBackdrop" onMouseDown={() => setConfiguringProvider(null)} role="presentation">
-            <form className="marketplaceProviderModal" onMouseDown={(event) => event.stopPropagation()} onSubmit={handleProviderConfigSave}>
-              <header className="marketplaceProviderFormHeader">
-                <div>
-                  <p>本地应用配置</p>
-                  <h2>{providerConfigByProvider.get(configuringProvider!)?.name || providerNames[configuringProvider!]}</h2>
-                </div>
-                <button aria-label="关闭应用配置" className="marketplaceCardAction" onClick={() => setConfiguringProvider(null)} title="关闭" type="button"><X size={19} /></button>
-              </header>
-              {activeProviderConfig ? (
-                <>
-                  <section className="marketplaceProviderGuide">
-                    <strong>配置前准备</strong>
-                    <p>{activeProviderConfig.summary}</p>
-                    <div className="marketplaceProviderGuideFields">
-                      需要填写：{activeProviderConfig.credentialFields.map((field) => field.label).join('、')}
-                    </div>
-                    <ol>{activeProviderConfig.setupSteps.map((step) => <li key={step}>{step}</li>)}</ol>
-                    {configuringProvider === 'gmail' || configuringProvider === 'google-calendar' ? <p className="marketplaceCallbackHint">Google OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/${configuringProvider}/callback` : `/api/v1/integrations/oauth/${configuringProvider}/callback`}</code></p> : null}
-                    {configuringProvider === 'outlook' ? <p className="marketplaceCallbackHint">Microsoft OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/outlook/callback` : '/api/v1/integrations/oauth/outlook/callback'}</code></p> : null}
-                    {configuringProvider === 'github' ? <p className="marketplaceCallbackHint">GitHub OAuth 回调地址：<code>{typeof window !== 'undefined' ? `${window.location.origin}/api/v1/integrations/oauth/github/callback` : '/api/v1/integrations/oauth/github/callback'}</code></p> : null}
-                  </section>
-                  {activeProviderConfig.credentialFields.map((field) => (
-                    <label key={field.key}>
-                      <span>{field.label}</span>
-                      <input
-                        autoComplete={field.secret ? 'new-password' : 'off'}
-                        onChange={(event) => setProviderForm((current) => ({
-                          ...current,
-                          credentials: { ...current.credentials, [field.key]: event.target.value },
-                        }))}
-                        placeholder={activeProviderConfig.configured ? '留空则保留已保存值' : field.placeholder}
-                        required={field.required && !activeProviderConfig.configured}
-                        type={field.secret ? 'password' : 'text'}
-                        value={providerForm.credentials[field.key] || ''}
-                      />
-                    </label>
-                  ))}
-                  <label>
-                    <span>授权模式</span>
-                    <select disabled value={providerForm.authorizationMode}>
-                      <option value={activeProviderConfig.authorizationMode}>{authorizationModeLabels[activeProviderConfig.authorizationMode]}</option>
-                    </select>
-                  </label>
-                  {!activeProviderConfig.runtimeReady ? (
-                    <div className="marketplaceDetailNotice">
-                      <Clock3 size={16} /> 本次仅加密保存应用配置；运行连接和动作将在对应 MCP / Connector 接入后开放。
-                    </div>
-                  ) : null}
-                </>
-              ) : <div className="marketplaceProviderGuide">正在读取配置字段…</div>}
-              {providerConfigsError ? <div className="marketplaceInlineError" role="alert">{providerConfigsError}</div> : null}
-              <div className="marketplaceProviderFormActions">
-                <button className="ghostButton" onClick={() => setConfiguringProvider(null)} type="button">取消</button>
-                <button className="marketplaceInstallButton" disabled={savingProvider || !activeProviderConfig} type="submit">{savingProvider ? '保存中…' : '保存配置'}</button>
-              </div>
-            </form>
-          </div>
+          <ProviderConfigModal
+            authorizationMode={providerForm.authorizationMode}
+            config={activeProviderConfig || null}
+            credentials={providerForm.credentials}
+            error={providerConfigsError}
+            onClose={() => setConfiguringProvider(null)}
+            onCredentialChange={(key, value) => setProviderForm((current) => ({ ...current, credentials: { ...current.credentials, [key]: value } }))}
+            onSubmit={handleProviderConfigSave}
+            provider={configuringProvider}
+            saving={savingProvider}
+          />
         ) : null}
-
         {selectedPlugin ? (
           <div className="marketplaceDetailBackdrop" onMouseDown={() => setSelectedPlugin(null)} role="presentation">
               <aside aria-label={`${selectedPlugin.name} 插件详情`} className="marketplaceDetail" onMouseDown={(event) => event.stopPropagation()}>
