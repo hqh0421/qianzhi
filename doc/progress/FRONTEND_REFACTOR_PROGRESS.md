@@ -171,9 +171,10 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
-| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | 专项 API/视觉/交互基线已冻结 | 执行 FR-070-06-03 纯 model/types |
+| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | 纯 model/types 已迁移 | 执行 FR-070-06-04 feature API facade |
 | FR-070-06-01 | 已完成 | `3660820` | `55d84f3` | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
-| FR-070-06-02 | 已完成 | `55d84f3` | 本记录所在提交 | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
+| FR-070-06-02 | 已完成 | `55d84f3` | `ceb87f1` | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
+| FR-070-06-03 | 已完成 | `ceb87f1` | 本记录所在提交 | Codex | knowledge types、content/strategy 常量、tab/polling/content helper 与纯测试 | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-06-04 feature API facade |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -467,6 +468,15 @@
 - 迭代记录：首次运行因缺少登录 cookie 被 auth guard 导向登录页，未生成快照；补齐与应用一致的 cookie/user/workspace mock 后 `3 passed`，随后非更新模式复验仍为 `3 passed`。
 - 门禁：TypeScript 通过；知识库详情专项视觉/交互 `3 passed`；`git diff --check` 通过；相对 `55d84f3` 无生产 CSS/public 变化。
 - 下一步唯一入口：FR-070-06-03，只提取知识库详情纯 types/constants/derived helpers 并补纯 model 测试；禁止修改 DOM、文案、CSS/public、请求与 effect 时序。
+## 2026-08-21 FR-070-06-03 知识库详情纯 Model/Types
+
+- 状态：已完成。
+- 基线提交：`ceb87f1`；结果提交：本记录所在提交。
+- 实际修改：新增 feature model，机械迁移 KnowledgeBase/Document/Segment/ModelConfigItem/Tab 类型、10 种内容类型视觉 token 与 9 种分块策略说明；页面改为导入，不改变值。
+- 纯 helper：只提取初始 tab 选择、pending/processing 轮询判定和未知内容类型回退 text；调用点替换为等价函数。
+- 逻辑/视觉冻结：状态所有权、8 个 effect、16 个 fetch、事件、JSX/DOM/className/文案、inline style、CSS/public 均未改变。
+- 门禁：TypeScript 通过；纯 model 3 项与页面视觉/交互 3 项合计 `6 passed`；`git diff --check` 通过；相对 `ceb87f1` 无生产 CSS/public 变化。
+- 下一步唯一入口：FR-070-06-04，建立 knowledge detail feature API facade 并将现有 fetch 等价转发；必须保持 URL、method、headers/body、cache、Promise/刷新/错误处理和调用时序。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
