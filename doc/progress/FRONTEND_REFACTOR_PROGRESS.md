@@ -196,6 +196,7 @@
 | FR-070-07-05-01A | 已完成 | `171db86` | 本记录所在提交 | Codex | 清理 cell components 单一 EOF 空行告警 | TypeScript；页面 `2 passed`；diff clean | 审计 FR-070-07-05-02 header/toolbar/grid 展示块 |
 | FR-070-07-05-02-00 | 已完成 | `791b021` | 本记录所在提交 | Codex | header/options/grid/action/drawer/picker/dialog DOM 与 props 边界审计 | TypeScript；既有专项门禁保持；运行代码零改动 | 执行 FR-070-07-05-02-01 toolbar |
 | FR-070-07-05-02-01 | 已完成 | `918eb58` | 本记录所在提交 | Codex | 受控 TableDetailToolbar + filter panel 功能块 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-02 header |
+| FR-070-07-05-02-02 | 已完成 | `37d88d5` | 本记录所在提交 | Codex | 受控 TableDetailHeader（CSV + column picker/composer） | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-03 grid/action bar |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -686,6 +687,15 @@
 - 门禁：TypeScript 通过；API/model/非更新页面视觉与交互 `7 passed`；`git diff --check` 通过。
 - 样式冻结：CSS/public 零变更，视觉截图无差异。
 - 下一步唯一入口：FR-070-07-05-02-02，只迁移 Header（CSV controls + column picker/composer）为受控组件；不迁移 controller logic。
+## 2026-08-21 FR-070-07-05-02-02 抽离数据表 Header
+
+- 状态：已完成；page 继续持有 file ref、table/state 与全部 actions。
+- 基线提交：`37d88d5`；结果提交：本记录所在提交。
+- 迁移内容：Header、CSV input/buttons、header column type picker 与 new-column composer 原样迁入受控 `TableDetailHeader`。
+- 等价性：file input ref 与 handleCsvChange 原引用传入；export 仍调用同一 facade；toggle/open/create/cancel setters 与 actions 原样传入；stopPropagation、autoFocus、条件位置、DOM/className/icon/文案不变。
+- 门禁：TypeScript 通过；API/model/非更新页面视觉与交互 `7 passed`；`git diff --check` 通过。
+- 样式冻结：CSS/public 零变更，视觉截图无差异。
+- 下一步唯一入口：FR-070-07-05-02-03，只迁移 GridShell/table/empty 与紧随其后的 ActionBar 为受控展示块；不改变 selection/editor/resize/action 实现。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
