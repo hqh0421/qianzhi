@@ -198,6 +198,7 @@
 | FR-070-07-05-02-01 | 已完成 | `918eb58` | 本记录所在提交 | Codex | 受控 TableDetailToolbar + filter panel 功能块 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-02 header |
 | FR-070-07-05-02-02 | 已完成 | `37d88d5` | 本记录所在提交 | Codex | 受控 TableDetailHeader（CSV + column picker/composer） | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-03 grid/action bar |
 | FR-070-07-05-02-03 | 已完成 | `64ef27f` | 本记录所在提交 | Codex | 受控 TableDetailGrid + ActionBar 功能块 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-04 column/row drawers |
+| FR-070-07-05-02-04 | 已完成 | `64ef27f` | `9f4a20e` | Codex | 受控 TableColumnConfigDrawer + TableRowDrawer | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-05 enrichment drawer |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -706,6 +707,17 @@
 - 门禁：TypeScript 通过；API/model/非更新页面视觉与交互 `7 passed`；`git diff --check` 通过。
 - 样式冻结：CSS/public 零变更，视觉截图无差异。
 - 下一步唯一入口：FR-070-07-05-02-04，只迁移 ColumnConfigDrawer 与 RowDrawer 为受控 sibling 功能块，不移动其 action 实现。
+## 2026-08-21 FR-070-07-05-02-04 抽离数据表 Column Config 与 Row Drawer
+
+- 状态：已完成；page 仍持有全部 state/actions。
+- 基线提交：`64ef27f`；结果提交：`9f4a20e`。
+- 迁移内容：ColumnConfigDrawer（编辑列侧栏）与 RowDrawer（行详情侧栏）原样迁入 `features/tables/components/table-detail-drawers.tsx`；页面以受控 props 组合。
+- 等价性：column editor name/type/required/unique setters、save/cancel callbacks、autoFocus、checkbox、busy disabled、DOM/className/文案不变；row drawer 的 textarea onChange/blur、required missing 校验、duplicate/delete callbacks、error role=alert 均不变。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；完整视觉 `14 passed`/3 个历史已知失败；`git diff --check` 通过。
+- 样式冻结：相对 `64ef27f` 无 CSS/public 变更。
+- 规模：page 从 916 行降至 857 行。
+- 回滚方式：`git revert 9f4a20e`。
+- 下一步唯一入口：FR-070-07-05-02-05，只迁移 EnrichmentDrawer 为受控功能块；不移动 enrichment state/actions。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
