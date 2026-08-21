@@ -10,13 +10,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SubBlockConfig } from '@/blocks/types'
 import { getBlock } from '@/blocks/registry'
 import ModelCatalogSelect, { type ModelCatalogSelectOption } from '@/components/ui/model-catalog-select'
+import type { DataBinding, ToolInputSchema, ToolOption, ToolParamDef } from '@/features/workflows/model/node-panel'
+import { AVAILABLE_TOOLS } from '@/features/workflows/model/node-panel'
+import { actionKeyFingerprint, formatDuration, formatJson, getIterationTraces, getOutputNumber, getUpstreamNodeIds, hasConfiguredActionValue, hasMeaningfulValue, readActionValue, validateSubBlock, writeActionValue } from '@/features/workflows/utils/node-panel-utils'
 import { apiGet } from '@/lib/api'
 import { listBuiltinSubAgents, listWorkspaceAgents } from '@/lib/agent-registry'
 import type { ModelCatalog } from '@/lib/model-catalog'
 import type { WorkflowRun } from '@/lib/workflows'
 import { useWorkflowStore } from '@/stores/workflow'
 import { ConditionBuilderEditor, EndOutputsEditor, IterationConfigEditor, KeyValueEditor, LoopConfigEditor, VariablesEditor } from './editors'
-import { operatorNeedsValue, stringValue, toEndOutputs, toIfElseConfig, toObject, toVariables } from './editors'
+import { stringValue, toEndOutputs, toIfElseConfig, toObject, toVariables } from './editors'
 import { getNodeControlOutputPorts, getNodeDataOutputPorts } from './dynamic-outputs'
 import { NodeNextStep } from './node-next-step'
 import { VariableSelector } from './variable-selector'
@@ -446,71 +449,6 @@ export function NodePanel({
   )
 }
 
-function formatDuration(ms?: number) {
-  if (!ms) return '0ms'
-  if (ms < 1000) return `${ms}ms`
-  return `${(ms / 1000).toFixed(3)}s`
-}
-
-function formatJson(value: unknown) {
-  if (value === undefined || value === null || value === '') return '暂无数据'
-  if (typeof value === 'string') return value
-  try {
-    return JSON.stringify(value, null, 2)
-  } catch {
-    return String(value)
-  }
-}
-
-function hasMeaningfulValue(value: unknown) {
-  if (value === undefined || value === null || value === '') return false
-  if (Array.isArray(value)) return value.length > 0
-  if (typeof value === 'object') return Object.keys(value).length > 0
-  return true
-}
-
-function getOutputNumber(outputs: unknown, key: string) {
-  if (!outputs || typeof outputs !== 'object') return undefined
-  const value = (outputs as Record<string, unknown>)[key]
-  if (typeof value === 'number') return value
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : undefined
-  }
-  return undefined
-}
-
-function getIterationTraces(outputs: unknown): Array<Record<string, unknown>> {
-  if (!outputs || typeof outputs !== 'object') return []
-  const traces = (outputs as Record<string, unknown>).traces
-  return Array.isArray(traces)
-    ? traces.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-    : []
-}
-
-/** 校验单个字段，返回错误消息或 undefined */
-function validateSubBlock(subBlock: SubBlockConfig, value: unknown): string | undefined {
-  if (subBlock.type === 'end-outputs') {
-    const outputs = toEndOutputs(value)
-    if (!outputs.length) return `${subBlock.title}不能为空`
-    const invalidItem = outputs.find((item) => !item.variable.trim() || !item.value.trim())
-    return invalidItem ? `${subBlock.title}不能为空` : undefined
-  }
-  if (subBlock.type === 'condition-builder') {
-    const config = toIfElseConfig(value)
-    if (!config.cases.length) return `${subBlock.title}至少需要一个 IF 条件分支`
-    const invalidCase = config.cases.find((item) => !item.conditions.length)
-    if (invalidCase) return `${subBlock.title}中的每个分支至少需要一个条件`
-    const invalidCondition = config.cases
-      .flatMap((item) => item.conditions)
-      .find((item) => !item.variable_selector.length || !item.comparison_operator || (operatorNeedsValue(item.comparison_operator) && !String(item.value ?? '').trim()))
-    return invalidCondition ? `${subBlock.title}中存在未填写完整的条件` : undefined
-  }
-  if (!subBlock.required) return undefined
-  const v = stringValue(value).trim()
-  if (!v || v === '0') return `${subBlock.title}不能为空`
-  return undefined
-}
 
 function ConfigField({
   subBlock,
@@ -566,72 +504,6 @@ function ConfigField({
   )
 }
 
-/** 可用工具列表（对齐 Sim 的 tool-input，中文标签） */
-/**
- * 平台实际注册的工具列表（与 backend ToolRegistryProvider 保持一致）。
- * 参考 Sim 的 tool-input 组件：内置工具来自 block 注册表中 category === 'tools' 的 blocks。
- * 我们平台的 agent 可用工具 = ToolRegistryProvider 注册的 workflow tools。
- */
-type DataBinding = {
-  sourceNodeId: string
-  sourceOutput?: string
-  targetField: string
-}
-
-function getUpstreamNodeIds(targetNodeId: string, edges: Array<{ source: string, target: string }>) {
-  const upstreamIds = new Set<string>()
-  const pending = [targetNodeId]
-  while (pending.length) {
-    const targetId = pending.pop()
-    if (!targetId) continue
-    for (const edge of edges) {
-      if (edge.target !== targetId || upstreamIds.has(edge.source)) continue
-      upstreamIds.add(edge.source)
-      pending.push(edge.source)
-    }
-  }
-  return upstreamIds
-}
-
-interface ToolParamDef { id: string; label: string; type: 'input' | 'textarea' | 'dropdown' | 'switch'; placeholder?: string; options?: { label: string; value: string }[]; defaultValue?: unknown }
-type ToolInputSchema = {
-  properties?: Record<string, {
-    title?: string
-    description?: string
-    type?: string
-    items?: { type?: string }
-    enum?: unknown[]
-    default?: unknown
-  }>
-  required?: string[]
-}
-type ToolOption = { name: string; label: string; desc: string; icon: string; group: string; params?: ToolParamDef[]; inputSchema?: ToolInputSchema; approval?: boolean }
-
-function actionKeyFingerprint(value: string) {
-  return value.replace(/[^a-z0-9]/gi, '').toLowerCase()
-}
-
-function readActionValue(payload: Record<string, unknown>, key: string) {
-  if (key in payload) return payload[key]
-  const fingerprint = actionKeyFingerprint(key)
-  const legacyKey = Object.keys(payload).find((candidate) => actionKeyFingerprint(candidate) === fingerprint)
-  return legacyKey ? payload[legacyKey] : undefined
-}
-
-function writeActionValue(payload: Record<string, unknown>, key: string, value: unknown) {
-  const fingerprint = actionKeyFingerprint(key)
-  const withoutLegacyKeys = Object.fromEntries(
-    Object.entries(payload).filter(([candidate]) => actionKeyFingerprint(candidate) !== fingerprint),
-  )
-  return { ...withoutLegacyKeys, [key]: value }
-}
-
-function hasConfiguredActionValue(payload: Record<string, unknown>, key: string) {
-  const value = readActionValue(payload, key)
-  if (Array.isArray(value)) return value.some((item) => String(item).trim())
-  if (value && typeof value === 'object') return Object.keys(value).length > 0
-  return value !== undefined && value !== null && String(value).trim() !== ''
-}
 
 function IntegrationStringList({ value, onChange, placeholder }: {
   value: unknown
@@ -736,54 +608,6 @@ function IntegrationPayloadEditor({ schema, value, onChange }: {
     </div>
   )
 }
-
-const AVAILABLE_TOOLS: ToolOption[] = [
-  // 搜索与浏览
-  { name: 'web_search', label: '网络搜索', desc: '通过 DuckDuckGo 搜索网络内容', icon: '🔍', group: '搜索与浏览', params: [
-    { id: 'query', label: '搜索关键词', type: 'input', placeholder: '{{start.query}}', defaultValue: '' },
-    { id: 'maxResults', label: '最大结果数', type: 'input', placeholder: '5', defaultValue: '5' },
-  ]},
-  { name: 'browser', label: '浏览器自动化', desc: '控制浏览器进行网页操作', icon: '🌐', group: '搜索与浏览', params: [
-    { id: 'url', label: '目标 URL', type: 'input', placeholder: 'https://example.com' },
-    { id: 'action', label: '操作', type: 'dropdown', options: [{ label: '打开页面', value: 'open' }, { label: '提取内容', value: 'extract' }, { label: '截图', value: 'screenshot' }], defaultValue: 'open' },
-  ]},
-  // 数据与请求
-  { name: 'http_request', label: 'HTTP 请求', desc: '发送自定义 HTTP 请求', icon: '🔗', group: '数据与请求', params: [
-    { id: 'url', label: 'URL', type: 'input', placeholder: 'https://api.example.com/data' },
-    { id: 'method', label: '方法', type: 'dropdown', options: [{ label: 'GET', value: 'GET' }, { label: 'POST', value: 'POST' }, { label: 'PUT', value: 'PUT' }, { label: 'DELETE', value: 'DELETE' }], defaultValue: 'GET' },
-    { id: 'headers', label: 'Headers (JSON)', type: 'textarea', placeholder: '{"Content-Type": "application/json"}' },
-    { id: 'body', label: 'Body', type: 'textarea', placeholder: '请求体' },
-  ]},
-  { name: 'knowledge_retrieval', label: '知识库检索', desc: '从知识库中检索相关内容', icon: '📚', group: '数据与请求', params: [
-    { id: 'query', label: '检索查询', type: 'input', placeholder: '{{start.query}}' },
-    { id: 'topK', label: '返回条数', type: 'input', placeholder: '3', defaultValue: '3' },
-  ]},
-  { name: 'knowledge_index', label: '知识库索引', desc: '向知识库中写入文档', icon: '📝', group: '数据与请求', params: [
-    { id: 'content', label: '文档内容', type: 'textarea', placeholder: '要索引的文本内容' },
-    { id: 'metadata', label: '元数据 (JSON)', type: 'textarea', placeholder: '{"source": "workflow"}' },
-  ]},
-  // 文件操作
-  { name: 'file_read', label: '读取文件', desc: '读取项目 workspace 中的文件', icon: '📄', group: '文件操作', params: [
-    { id: 'path', label: '文件路径', type: 'input', placeholder: './data/input.txt' },
-  ]},
-  { name: 'file_write', label: '写入文件', desc: '向项目 workspace 写入文件', icon: '✏️', group: '文件操作', params: [
-    { id: 'path', label: '文件路径', type: 'input', placeholder: './output/result.txt' },
-    { id: 'content', label: '文件内容', type: 'textarea', placeholder: '要写入的内容' },
-  ]},
-  { name: 'file_list', label: '列出文件', desc: '列出目录中的文件', icon: '📋', group: '文件操作', params: [
-    { id: 'path', label: '目录路径', type: 'input', placeholder: './data' },
-  ]},
-  { name: 'file_delete', label: '删除文件', desc: '删除项目 workspace 中的文件', icon: '🗑️', group: '文件操作', params: [
-    { id: 'path', label: '文件路径', type: 'input', placeholder: './output/temp.txt' },
-  ]},
-  // 生成
-  { name: 'text_to_image', label: '文本生成图片', desc: '通过 Pollinations 生成图片', icon: '🎨', group: '生成', params: [
-    { id: 'prompt', label: '图片描述', type: 'textarea', placeholder: '描述要生成的图片内容' },
-  ]},
-  { name: 'tts', label: '文本转语音', desc: '通过 MiniMax TTS 将文本转为语音', icon: '🔊', group: '生成', params: [
-    { id: 'text', label: '文本内容', type: 'textarea', placeholder: '要转换的文本' },
-  ]},
-]
 
 function ToolSelector({ value, onChange, dynamicTools = [] }: { value?: unknown; onChange: (v: unknown) => void; dynamicTools?: ToolOption[] }) {
   // 数据格式: [{ name: 'web_search', params: { query: '...' } }]
