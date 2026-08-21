@@ -186,7 +186,7 @@
 | FR-070-06-06-01 | 已完成 | `dc50d48` | `643ef10` | Codex | 618 行 useKnowledgeDetailController 整体迁移、252 行 page 等名组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch；style clean | 执行 FR-070-06-07 route/feature 复扫 |
 | FR-070-06-07 | 已完成 | `643ef10` | `66a2d4d` | Codex | 248 行 KnowledgeDetailPageView feature 归属、14 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership/style clean | 执行 FR-070-06-08 阶段收口 |
 | FR-070-06-08 | 已完成 | `66a2d4d` | 本记录所在提交 | Codex | 知识库职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-07-01 数据表详情审计 |
-| FR-070-07 | 进行中 | `d828798` | - | Codex | 数据表详情渐进拆分 | 单体职责审计完成 | 执行 FR-070-07-02 冻结专项基线 |
+| FR-070-07 | 已完成 | `d828798` | 本记录所在提交 | Codex | 数据表详情 model/API/view/controller/route 渐进拆分与收口 | TypeScript；API/model/页面 `7 passed`；样式冻结 | 执行 FR-070-08-01 工作流节点面板审计 |
 | FR-070-07-01 | 已完成 | `d828798` | 本记录所在提交 | Codex | 1495 行、page 41 state/2 effect/2 memo/1 ref、内嵌编辑器/API/DOM/CSS 审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-07-02 冻结专项基线 |
 | FR-070-07-02 | 已完成 | `692330e` | 本记录所在提交 | Codex | 稳定 table/rows API mock、桌面截图、查找与 draft-row 请求契约 | TypeScript；table detail `2 passed`；style clean | 执行 FR-070-07-03 纯 model/types |
 | FR-070-07-03 | 已完成 | `0078a8b` | 本记录所在提交 | Codex | table detail types/constants/value/filter/sort/blank-row 纯 model | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-07-04 feature API facade |
@@ -202,6 +202,9 @@
 | FR-070-07-05-02-05 | 已完成 | `9f4a20e` | `6cd1339` | Codex | 受控 TableEnrichmentDrawer + enrichmentOptions + EnrichmentOption type | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-06 dialog |
 | FR-070-07-05-02-06 | 已完成 | `6cd1339` | `3dcf4bc` | Codex | 受控 TableDetailDialog overlay + 页面零 lucide-react import | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-07-06-00 controller |
 | FR-070-07-06-00 | 已完成 | `87f2537` | 本记录所在提交 | Codex | 42 state/2 effect/2 memo/29 actions/死状态审计 | 文档审计；运行代码零改动 | 执行 FR-070-07-06-01 controller |
+| FR-070-07-06-01 | 已完成 | `beabf44` | `52bd30b` | Codex | 660 行 useTableDetailController、157 行 page 组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch | 执行 FR-070-07-07 route/feature |
+| FR-070-07-07 | 已完成 | `52bd30b` | `dd3f6b7` | Codex | 151 行 TableDetailPageView feature 归属、11 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership clean | 执行 FR-070-07-08 阶段收口 |
+| FR-070-07-08 | 已完成 | `dd3f6b7` | 本记录所在提交 | Codex | 数据表职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-08-01 工作流节点面板审计 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -754,6 +757,36 @@
 - controller 输出：页面组合所需全部 state/setters、columns/displayRows/allSelected 派生值、29 个 callbacks；page 只负责 useParams、fileInputRef 与功能块组合。
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；CSS/public 与运行代码零变更。
 - 下一步唯一入口：FR-070-07-06-01，新增单一 `useTableDetailController` 并整体搬运；页面只等名解构。
+## 2026-08-21 FR-070-07-06-01 数据表详情 Controller 整体迁移
+
+- 状态：已完成。
+- 基线提交：`beabf44`；结果提交：`52bd30b`。
+- 实际修改：新增 660 行 `useTableDetailController(tableId)`，原文搬运 42 state、1 useRef、2 useEffect、2 useMemo、29 actions；page 以 `c.` 前缀组合 6 个 feature 组件，降至 157 行。
+- 闭包冻结：loadEverything/键盘 effect/startResize/handleCsvChange finally/persistTable/handleDeleteRows throw 等时序原样复制；新增 onExportCsv/onPageClick 简单 helper 减少页面 lambda。
+- 依赖方向：hook 仅依赖 feature API/model，不依赖 view；page 无 useState/useEffect/useRef/useCallback/useMemo 或直接 fetch。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；page state/effect/fetch 扫描为空；style clean；`git diff --check` 通过。
+- 回滚方式：`git revert 52bd30b`。
+- 下一步唯一入口：FR-070-07-07，复扫 route/feature 所有权、残留 app-local imports。
+## 2026-08-21 FR-070-07-07 数据表详情 Route/Feature 所有权
+
+- 状态：已完成。
+- 基线提交：`52bd30b`；结果提交：`dd3f6b7`。
+- 所有权调整：将 151 行功能组合迁入 `TableDetailPageView`；动态 route 缩为 11 行，只解析 params、挂载 feature view 并保留原 `page.css` import。
+- 依赖复扫：controller/API/model/components/view 均归属 `features/tables`；route 不持有业务 state/effect/action；feature view 只依赖 controller/model/components，不反向依赖 app route。
+- DOM/逻辑冻结：feature view 直接返回原 `.qtPage` 根，未增加 wrapper；tableId 值、功能块条件和 sibling 顺序不变；CSS/public 零变更。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；legacy import/direct-fetch 扫描 clean；style clean。
+- 回滚方式：`git revert dd3f6b7`。
+- 下一步唯一入口：FR-070-07-08 阶段收口。
+## 2026-08-21 FR-070-07-08 数据表详情阶段收口
+
+- 状态：已完成；运行代码零改动。
+- 基线提交：`dd3f6b7`；结果提交：本记录所在提交。
+- 职责/所有权：11 行动态 route 仅持有 params/CSS adapter；11 个 tables feature 文件持有 151 行 view、660 行 controller、API/model 和 6 类展示功能块。
+- 依赖/API：route 无业务 state/effect/action/fetch；feature 无反向 app import；所有 API 调用仅存在 `features/tables/api/table-detail.ts` 的 12 个 facade。
+- 逻辑/视觉：原 1495 行 page 的状态、副作用、请求、动作与 JSX 均按功能块等价迁移；无业务条件、调用时序、DOM、文案、CSS 或 public 资源变化。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；route/ownership/direct-fetch 扫描 clean；从阶段基线 `d828798` 到 `dd3f6b7` 无生产 CSS/public 变化。
+- 回滚方式：按 FR-070-07 各独立子步骤逆序 revert。
+- 下一步唯一入口：FR-070-08-01 工作流节点面板审计；先记录 node-panel 职责、state/effect/API/DOM/CSS 与最小迁移顺序，不修改运行代码。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
@@ -771,12 +804,12 @@
 - 回滚方式：`git revert <FR-000-02 结果提交>`；不得回滚已接受产品 UI，只回退测试基线与本记录。
 - 下一步唯一入口：FR-070-02-09 文件页阶段收口，只复扫并记录证据，不修改运行代码或样式。
 
-## 当前执行点（2026-08-19）
+## 当前执行点（2026-08-21）
 
-- 当前远端基线：`f1a11ed`（登录 CSS 构建残片修复已合入；模型设置已收口）。
-- 当前 FR-070：工作区设置、文件页、智能体页与模型设置均已完成并收口；下一模块为集成中心。
-- 下一步唯一入口：FR-070-05-02 集成中心冻结基线；只新增 mock、截图与 characterization tests，不修改生产代码、CSS/public。
-- 后续按模型设置、集成、知识库详情、数据表详情、节点面板、编辑器核心、FR-080 顺序继续。
+- 当前远端基线：`dd3f6b7`（数据表详情已收口）。
+- 当前 FR-070：工作区设置、文件页、智能体页、模型设置、集成中心、知识库详情与数据表详情均已完成并收口；下一模块为工作流节点面板。
+- 下一步唯一入口：FR-070-08-01 工作流节点面板审计；先记录 node-panel 职责、state/effect/API/DOM/CSS 与最小迁移顺序，不修改运行代码。
+- 后续按工作流节点面板、工作流编辑器核心、FR-080 顺序继续。
 - 本步骤开始时工作区干净；后续继续使用明确路径暂存，禁止 `git add -A`，任何新出现的用户未提交修改均不得覆盖或纳入重构提交。
 
 ## 当前工作区提醒
