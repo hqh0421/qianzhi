@@ -205,8 +205,9 @@
 | FR-070-07-06-01 | 已完成 | `beabf44` | `52bd30b` | Codex | 660 行 useTableDetailController、157 行 page 组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch | 执行 FR-070-07-07 route/feature |
 | FR-070-07-07 | 已完成 | `52bd30b` | `dd3f6b7` | Codex | 151 行 TableDetailPageView feature 归属、11 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership clean | 执行 FR-070-07-08 阶段收口 |
 | FR-070-07-08 | 已完成 | `dd3f6b7` | 本记录所在提交 | Codex | 数据表职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-08-01 工作流节点面板审计 |
-| FR-070-08 | 进行中 | `a4fa67c` | - | Codex | 工作流节点面板 | 审计中 | FR-070-08-02 纯工具与类型 |
+| FR-070-08 | 进行中 | `a4fa67c` | - | Codex | 工作流节点面板 | 审计中 | FR-070-08-03 API hooks |
 | FR-070-08-01 | 已完成 | `a4fa67c` | 本记录所在提交 | Codex | 1651 行、7 state/6 effect/16 子组件、API/DOM/CSS 审计 | 文档审计；运行代码零改动 | 执行 FR-070-08-02 纯工具与类型 |
+| FR-070-08-02 | 已完成 | `5a53173` | `8f73376` | Codex | 11 纯函数、4 类型、AVAILABLE_TOOLS 常量迁入 features/workflows | TypeScript；1651→1474 行；style clean | 执行 FR-070-08-03 API hooks |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -816,6 +817,17 @@
 - 样式冻结门禁：相对 `a4fa67c` 无 frontend 生产差异，CSS/public 检查无输出；`git diff --check` 通过。
 - 回滚方式：本步骤仅文档，可 `git revert <FR-070-08-01 结果提交>`。
 - 下一步唯一入口：FR-070-08-02，只提取纯工具函数、类型与 AVAILABLE_TOOLS 常量到 `features/workflows/`；禁止修改 DOM、文案、CSS/public 或请求行为。
+## 2026-08-21 FR-070-08-02 抽离工作流节点面板纯工具与类型
+
+- 状态：已完成。
+- 基线提交：`5a53173`；结果提交：`8f73376`。
+- 实际修改：新增 `features/workflows/model/node-panel.ts`（4 类型 + AVAILABLE_TOOLS 常量）和 `features/workflows/utils/node-panel-utils.ts`（11 纯函数）；`node-panel.tsx` 删除原始定义并改为 feature import。
+- 提取清单：formatDuration、formatJson、hasMeaningfulValue、getOutputNumber、getIterationTraces、validateSubBlock、getUpstreamNodeIds、actionKeyFingerprint、readActionValue、writeActionValue、hasConfiguredActionValue；DataBinding、ToolParamDef、ToolInputSchema、ToolOption；AVAILABLE_TOOLS（11 项静态工具目录）。
+- 行数：node-panel.tsx 1651→1474（-177 行）；feature 新增 129 行 model + 94 行 utils。
+- TypeScript：通过。
+- 样式冻结：相对 `5a53173`，生产 CSS/public 无差异；`git diff --check` 通过。
+- 回滚方式：`git revert 8f73376`。
+- 下一步唯一入口：FR-070-08-03，只提取 API hooks（useLlmModels/useIntegrationTools 等）到 features/workflows/hooks/；禁止修改 DOM、文案、CSS/public。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
