@@ -17,21 +17,7 @@ import { registerSaveStatusCallback, setAutoSave, useAutoSave } from './auto-sav
 import { getAllBlocks } from '@/blocks/registry'
 import { BlockIcon } from './block-icon'
 import type { NodeCategory } from '@/blocks/types'
-
-const CATEGORY_LABELS: Record<string, string> = {
-  blocks: '基础节点',
-  trigger: '触发',
-  ai: '模型能力',
-  core: '数据处理',
-  logic: '逻辑控制',
-  integration: '系统集成',
-  communication: '输出通知',
-}
-
-const TAB_LABELS: Record<NodeCategory, string> = {
-  blocks: '节点',
-  tools: '工具',
-}
+import { CANVAS_CATEGORY_LABELS, CANVAS_TAB_LABELS } from '@/features/workflows/model/canvas-editor'
 
 interface CanvasToolbarProps {
   onSave?: () => Promise<void>
@@ -97,7 +83,7 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
 
   const groupedAddBlocks = useMemo(() => {
     return addBlocks.reduce<Record<string, typeof addBlocks>>((groups, block) => {
-      const label = CATEGORY_LABELS[block.category] || block.category
+      const label = CANVAS_CATEGORY_LABELS[block.category] || block.category
       groups[label] ||= []
       groups[label].push(block)
       return groups
@@ -204,14 +190,14 @@ export function CanvasToolbar({ onSave, workflowId, onPublish }: CanvasToolbarPr
         {showAddPopover ? (
           <div className="toolbarAddNodePopover">
             <div className="nodeQuickAddTabs">
-              {(Object.keys(TAB_LABELS) as NodeCategory[]).map((tab) => (
+              {(Object.keys(CANVAS_TAB_LABELS) as NodeCategory[]).map((tab) => (
                 <button
                   className={addTab === tab ? 'active' : ''}
                   key={tab}
                   onClick={() => setAddTab(tab)}
                   type="button"
                 >
-                  {TAB_LABELS[tab]}
+                  {CANVAS_TAB_LABELS[tab]}
                 </button>
               ))}
             </div>

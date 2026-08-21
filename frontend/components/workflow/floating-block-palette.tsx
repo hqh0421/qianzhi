@@ -11,34 +11,13 @@ import { getAllBlocks } from '@/blocks/registry'
 import { apiGet } from '@/lib/api'
 import { useWorkflowStore } from '@/stores/workflow'
 import type { NodeCategory } from '@/blocks/types'
+import { FLOATING_CATEGORY_LABELS, FLOATING_TAB_LABELS } from '@/features/workflows/model/canvas-editor'
+import type { IntegrationPaletteTool } from '@/features/workflows/model/canvas-editor'
 import { BlockIcon } from './block-icon'
-
-const CATEGORY_LABELS: Record<string, string> = {
-  trigger: '\u25B6 \u89E6\u53D1',
-  ai: '\u{1F9E0} AI',
-  core: '\u{1F527} \u6570\u636E',
-  logic: '\u{1F500} \u903B\u8F91',
-  integration: '\u{1F517} \u96C6\u6210',
-  communication: '\u{1F4E8} \u901A\u77E5',
-}
-
-const NODE_CATEGORY_LABELS: Record<NodeCategory, string> = {
-  blocks: '\u8282\u70B9',
-  tools: '\u5DE5\u5177',
-}
 
 interface FloatingBlockPaletteProps {
   open: boolean
   onClose: () => void
-}
-
-type IntegrationPaletteTool = {
-  name: string
-  title: string
-  description: string
-  category?: string
-  service?: string
-  approval?: boolean
 }
 
 export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProps) {
@@ -157,7 +136,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
       </div>
       {/* Tab 切换：节点 / 工具 */}
       <div style={{ display: 'flex', borderBottom: '1px solid #e5e7eb' }}>
-        {(Object.keys(NODE_CATEGORY_LABELS) as NodeCategory[]).map((tab) => (
+        {(Object.keys(FLOATING_TAB_LABELS) as NodeCategory[]).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -174,7 +153,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
               transition: 'all 0.15s',
             }}
           >
-            {NODE_CATEGORY_LABELS[tab]}
+            {FLOATING_TAB_LABELS[tab]}
           </button>
         ))}
       </div>
@@ -220,7 +199,7 @@ export function FloatingBlockPalette({ open, onClose }: FloatingBlockPaletteProp
               ))}
             </div>
           )}
-          {Object.entries(CATEGORY_LABELS).map(([cat, label]) => {
+          {Object.entries(FLOATING_CATEGORY_LABELS).map(([cat, label]) => {
           const items = grouped[cat]
           if (!items?.length) return null
           return (

@@ -12,18 +12,8 @@ import {
 } from 'lucide-react'
 import type { WorkflowStarterVariable } from '@/lib/workflows'
 import { csrfHeaders } from '@/lib/api'
-
-type UploadedRunFile = {
-  name: string
-  size: number
-  url: string
-}
-
-function formatFileSize(size: number) {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`
-  return `${(size / 1024 / 1024).toFixed(1)} MB`
-}
+import { formatFileSize } from '@/features/workflows/model/canvas-editor'
+import type { UploadedRunFile } from '@/features/workflows/model/canvas-editor'
 
 export function WorkflowRunDialog({
   open,
