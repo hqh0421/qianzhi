@@ -188,6 +188,7 @@
 | FR-070-06-08 | 已完成 | `66a2d4d` | 本记录所在提交 | Codex | 知识库职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-07-01 数据表详情审计 |
 | FR-070-07 | 进行中 | `d828798` | - | Codex | 数据表详情渐进拆分 | 单体职责审计完成 | 执行 FR-070-07-02 冻结专项基线 |
 | FR-070-07-01 | 已完成 | `d828798` | 本记录所在提交 | Codex | 1495 行、page 41 state/2 effect/2 memo/1 ref、内嵌编辑器/API/DOM/CSS 审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-07-02 冻结专项基线 |
+| FR-070-07-02 | 已完成 | `692330e` | 本记录所在提交 | Codex | 稳定 table/rows API mock、桌面截图、查找与 draft-row 请求契约 | TypeScript；table detail `2 passed`；style clean | 执行 FR-070-07-03 纯 model/types |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -609,6 +610,18 @@
 - 最小顺序：专项基线 → 纯 model/types → feature API facade → 既有 cell editors 归属迁移 → header/toolbar/grid/drawer/pickers/dialog 功能块 → 单一 controller → route/feature 所有权 → 收口。
 - 门禁：TypeScript 通过；既有全局视觉/交互 17 项仍为 14 passed、3 个历史已知失败（workspace shell 12 pixels、会话删除旧按钮定位、工作流删除旧标题定位），与本审计零代码改动无因果关系；CSS/public 零变更。
 - 下一步唯一入口：FR-070-07-02，只新增数据表详情 mocks、API/交互 characterization 与桌面视觉快照；不得修改生产 TS/TSX、CSS/public。
+
+## 2026-08-21 FR-070-07-02 数据表详情专项基线
+
+- 状态：已完成；生产代码零改动。
+- 基线提交：`692330e`；结果提交：本记录所在提交。
+- 新增基线：固定 1440×900 Windows Chromium 桌面视口，以稳定 table/rows API mock 锁定数据表详情截图。
+- 交互契约：锁定本地查找仅过滤当前 rows；新增空行继续 POST `/tables/{tableId}/rows`，body 保持 `{ data: { name: null, score: null, active: null }, allowDraft: true }`。
+- 请求边界：GET table 与 POST rows/query 保持既有路径；本步骤只在测试路由内响应，不修改 `lib/tables` 或生产调用点。
+- 门禁：TypeScript 通过；首次更新生成截图后，非更新视觉/交互 `2 passed`；`git diff --check` 通过。
+- 样式冻结：生产 `.css` 与 `frontend/public` 零变更；新增内容仅为 e2e 规格与 Windows Chromium 截图。
+- 下一步唯一入口：FR-070-07-03，只迁移 table detail 纯 types/constants/value/filter/sort/blank-row helpers 并补纯测试，不迁移 state/effect/JSX/API。
+
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
