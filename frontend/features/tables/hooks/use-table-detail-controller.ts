@@ -1,0 +1,660 @@
+import { ChangeEvent, MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  addColumn,
+  deleteColumn,
+  deleteRow,
+  deleteRowsByFilter,
+  downloadTableCsv,
+  getTable,
+  importCsvIntoTable,
+  insertRow,
+  queryRows,
+  updateColumn,
+  updateRow,
+  updateTable,
+  type DataTable,
+  type DataTableRow,
+  type SortDirection,
+  type TableColumn,
+  type TableColumnType,
+} from '@/features/tables/api/table-detail'
+import type { EnrichmentOption } from '@/features/tables/model/table-detail'
+import {
+  blankRow,
+  buildFilter,
+  isEmptyValue,
+  sortColumns,
+  valueToText,
+  columnKey,
+  type TableDialog,
+} from '@/features/tables/model/table-detail'
+
+export function useTableDetailController(tableId: string) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [table, setTable] = useState<DataTable | null>(null)
+  const [rows, setRows] = useState<DataTableRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [filterColumn, setFilterColumn] = useState('')
+  const [filterOperator, setFilterOperator] = useState('$contains')
+  const [filterValue, setFilterValue] = useState('')
+  const [sortColumn, setSortColumn] = useState('')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
+  const [findOpen, setFindOpen] = useState(false)
+  const [findText, setFindText] = useState('')
+  const [columnMenu, setColumnMenu] = useState<string | null>(null)
+  const [activeRow, setActiveRow] = useState<DataTableRow | null>(null)
+  const [rowDrawerError, setRowDrawerError] = useState('')
+  const [newColumnOpen, setNewColumnOpen] = useState(false)
+  const [newColumnPickerAnchor, setNewColumnPickerAnchor] = useState<'header' | 'inline' | null>(null)
+  const [newColumnPosition, setNewColumnPosition] = useState<number | undefined>(undefined)
+  const [newColumnName, setNewColumnName] = useState('')
+  const [newColumnType, setNewColumnType] = useState<TableColumnType>('text')
+  const [newColumnRequired, setNewColumnRequired] = useState(false)
+  const [newColumnUnique, setNewColumnUnique] = useState(false)
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({})
+  const [renamingColumn, setRenamingColumn] = useState<{ id: string; name: string } | null>(null)
+  const [focusCell, setFocusCell] = useState<{ rowId: string; columnId: string } | null>(null)
+  const [cellEditor, setCellEditor] = useState<{ row: DataTableRow; column: TableColumn } | null>(null)
+  const [editingColumn, setEditingColumn] = useState<TableColumn | null>(null)
+  const [columnEditorName, setColumnEditorName] = useState('')
+  const [columnEditorType, setColumnEditorType] = useState<TableColumnType>('text')
+  const [columnEditorRequired, setColumnEditorRequired] = useState(false)
+  const [columnEditorUnique, setColumnEditorUnique] = useState(false)
+  const [enrichmentOpen, setEnrichmentOpen] = useState(false)
+  const [enrichmentSearch, setEnrichmentSearch] = useState('')
+  const [selectedEnrichment, setSelectedEnrichment] = useState<EnrichmentOption | null>(null)
+  const [enrichmentColumnName, setEnrichmentColumnName] = useState('')
+  const [enrichmentColumnType, setEnrichmentColumnType] = useState<TableColumnType>('text')
+  const [enrichmentInputs, setEnrichmentInputs] = useState<Record<string, string>>({})
+  const [dialog, setDialog] = useState<TableDialog | null>(null)
+  const [dialogValue, setDialogValue] = useState('')
+  const [dialogBusy, setDialogBusy] = useState(false)
+
+  const columns = useMemo(
+    () => sortColumns(table?.schema.columns || [], table?.metadata.columnOrder, table?.metadata.pinnedColumns),
+    [table],
+  )
+
+  const displayRows = useMemo(() => {
+    if (!findText.trim()) return rows
+    const term = findText.trim().toLowerCase()
+    return rows.filter((row) => columns.some((column) => valueToText(row.data[columnKey(column)]).toLowerCase().includes(term)))
+  }, [columns, findText, rows])
+
+  function showError(error: unknown, fallback: string) {
+    setDialog({
+      mode: 'error',
+      title: '操作失败',
+      message: error instanceof Error ? error.message : fallback,
+    })
+  }
+
+  async function confirmDialogAction() {
+    if (!dialog || dialog.mode === 'error') {
+      setDialog(null)
+      return
+    }
+    setDialogBusy(true)
+    try {
+      if (dialog.mode === 'input') {
+        const nextValue = dialogValue.trim()
+        if (!nextValue) return
+        await dialog.onConfirm(nextValue)
+      } else {
+        await dialog.onConfirm()
+      }
+      setDialog(null)
+      setDialogValue('')
+    } catch (error) {
+      showError(error, '操作失败')
+    } finally {
+      setDialogBusy(false)
+    }
+  }
+
+  async function loadEverything() {
+    setLoading(true)
+    try {
+      const nextTable = await getTable(tableId)
+      setTable(nextTable)
+      setColumnWidths(nextTable.metadata.columnWidths || {})
+      const filter = buildFilter(filterColumn, filterOperator, filterValue)
+      const sort = sortColumn ? { [sortColumn]: sortDirection } : undefined
+      const result = await queryRows(tableId, { filter, sort, limit: 1000 })
+      setRows(result.rows || [])
+      setSelectedRows(new Set())
+    } catch (error) {
+      showError(error, '加载数据表失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadEverything()
+  }, [tableId])
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        setFindOpen(true)
+      }
+      if (event.key === 'Escape') {
+        setFindOpen(false)
+        setFindText('')
+        setColumnMenu(null)
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [])
+
+  async function persistTable(next: DataTable) {
+    setTable(next)
+    await updateTable(next.id, { metadata: next.metadata })
+  }
+
+  function toggleColumnTypePicker(anchor: 'header' | 'inline', position = columns.length) {
+    const next = newColumnPickerAnchor === anchor ? null : anchor
+    setNewColumnPickerAnchor(next)
+    setNewColumnPosition(next ? position : undefined)
+    setNewColumnOpen(false)
+    setEnrichmentOpen(false)
+    setEditingColumn(null)
+    setColumnMenu(null)
+  }
+
+  function openEnrichmentPicker(position = newColumnPosition ?? columns.length) {
+    setNewColumnPosition(position)
+    setNewColumnPickerAnchor(null)
+    setNewColumnOpen(false)
+    setColumnMenu(null)
+    setSelectedEnrichment(null)
+    setEnrichmentSearch('')
+    setEditingColumn(null)
+    setEnrichmentOpen(true)
+  }
+
+  function openColumnComposer(type: TableColumnType = 'text', position = newColumnPosition ?? columns.length) {
+    setNewColumnName('')
+    setNewColumnType(type)
+    setNewColumnRequired(false)
+    setNewColumnUnique(false)
+    setNewColumnPosition(position)
+    setNewColumnPickerAnchor(null)
+    setColumnMenu(null)
+    setEnrichmentOpen(false)
+    setSelectedEnrichment(null)
+    setEditingColumn(null)
+    setNewColumnOpen(true)
+  }
+
+  function openColumnEditor(column: TableColumn) {
+    setEditingColumn(column)
+    setColumnEditorName(column.name)
+    setColumnEditorType(column.type)
+    setColumnEditorRequired(!!column.required)
+    setColumnEditorUnique(!!column.unique)
+    setColumnMenu(null)
+    setNewColumnOpen(false)
+    setNewColumnPickerAnchor(null)
+    setEnrichmentOpen(false)
+    setSelectedEnrichment(null)
+  }
+
+  function chooseEnrichment(option: EnrichmentOption) {
+    setSelectedEnrichment(option)
+    setEnrichmentColumnName(option.outputName)
+    setEnrichmentColumnType(option.outputType)
+    setEnrichmentInputs(Object.fromEntries(option.inputs.map((input) => [input, ''])))
+  }
+
+  async function handleAddColumn() {
+    if (!table || !newColumnName.trim()) return
+    setBusy(true)
+    try {
+      const updated = await addColumn(table.id, {
+        name: newColumnName.trim(),
+        type: newColumnType,
+        required: newColumnRequired,
+        unique: newColumnUnique,
+      }, newColumnPosition)
+      setTable(updated)
+      setNewColumnName('')
+      setNewColumnType('text')
+      setNewColumnRequired(false)
+      setNewColumnUnique(false)
+      setNewColumnPosition(undefined)
+      setNewColumnOpen(false)
+      await loadRowsOnly(updated)
+    } catch (error) {
+      showError(error, '添加列失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSaveColumnEditor() {
+    if (!table || !editingColumn || !columnEditorName.trim()) return
+    setBusy(true)
+    try {
+      const updated = await updateColumn(table.id, columnKey(editingColumn), {
+        name: columnEditorName.trim(),
+        type: columnEditorType,
+        required: columnEditorRequired,
+        unique: columnEditorUnique,
+      })
+      const fresh = await getTable(updated.id)
+      setTable(fresh)
+      setColumnWidths(fresh.metadata.columnWidths || {})
+      setEditingColumn(null)
+      await loadRowsOnly(fresh)
+    } catch (error) {
+      showError(error, '更新列失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCreateEnrichmentColumn() {
+    if (!table || !selectedEnrichment || !enrichmentColumnName.trim()) return
+    setBusy(true)
+    try {
+      const updated = await addColumn(table.id, {
+        name: enrichmentColumnName.trim(),
+        type: enrichmentColumnType,
+        required: false,
+        unique: false,
+      }, newColumnPosition)
+      setTable(updated)
+      setSelectedEnrichment(null)
+      setEnrichmentColumnName('')
+      setEnrichmentColumnType('text')
+      setEnrichmentInputs({})
+      setNewColumnPosition(undefined)
+      setEnrichmentOpen(false)
+      await loadRowsOnly(updated)
+    } catch (error) {
+      showError(error, '添加扩展能力列失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function loadRowsOnly(nextTable = table) {
+    if (!nextTable) return
+    const filter = buildFilter(filterColumn, filterOperator, filterValue)
+    const sort = sortColumn ? { [sortColumn]: sortDirection } : undefined
+    const result = await queryRows(nextTable.id, { filter, sort, limit: 1000 })
+    setRows(result.rows || [])
+  }
+
+  async function handleUpdateColumn(column: TableColumn, updates: Partial<Pick<TableColumn, 'name' | 'type' | 'required' | 'unique'>>) {
+    if (!table) return
+    setBusy(true)
+    try {
+      const updated = await updateColumn(table.id, columnKey(column), updates)
+      setTable(updated)
+      setColumnMenu(null)
+    } catch (error) {
+      showError(error, '更新列失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleToggleColumnFlag(
+    column: TableColumn,
+    key: 'required' | 'unique',
+    checked: boolean,
+  ) {
+    if (!table) return
+    setBusy(true)
+    try {
+      const updated = await updateColumn(table.id, columnKey(column), { [key]: checked })
+      setTable(updated)
+    } catch (error) {
+      showError(error, '更新列约束失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function requestDeleteColumn(column: TableColumn) {
+    if (!table) return
+    setDialog({
+      mode: 'confirm',
+      title: '删除列',
+      message: `确认删除列"${column.name}"？这一列的数据也会被移除。`,
+      confirmLabel: '删除',
+      danger: true,
+      onConfirm: async () => {
+        const updated = await deleteColumn(table.id, columnKey(column))
+        setTable(updated)
+        setEditingColumn(null)
+        await loadRowsOnly(updated)
+      },
+    })
+  }
+
+  async function handleDeleteColumn(column: TableColumn) {
+    if (!table) return
+    const updated = await deleteColumn(table.id, columnKey(column))
+    setTable(updated)
+    await loadRowsOnly(updated)
+  }
+
+  async function handleAddRow(position?: number) {
+    if (!table) return
+    setBusy(true)
+    try {
+      const result = await insertRow(table.id, blankRow(columns), position, true)
+      setRows((current) => {
+        const next = [...current]
+        next.splice(Math.max(0, Math.min(position ?? next.length, next.length)), 0, result.row)
+        return next
+      })
+      setTable((current) => current ? { ...current, rowCount: current.rowCount + 1 } : current)
+      const firstRequiredColumn = columns.find((column) => column.required) || columns[0]
+      if (firstRequiredColumn) {
+        setCellEditor({ row: result.row, column: firstRequiredColumn })
+      }
+    } catch (error) {
+      showError(error, '添加行失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDuplicateRows(ids: string[]) {
+    if (!table) return
+    setBusy(true)
+    try {
+      for (const row of rows.filter((item) => ids.includes(item.id))) {
+        await insertRow(table.id, row.data)
+      }
+      await loadEverything()
+    } catch (error) {
+      showError(error, '复制行失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function requestDeleteRows(ids: string[], afterDelete?: () => void) {
+    if (!table || !ids.length) return
+    setDialog({
+      mode: 'confirm',
+      title: '删除行',
+      message: `确认删除 ${ids.length} 行？`,
+      confirmLabel: '删除',
+      danger: true,
+      onConfirm: async () => {
+        await handleDeleteRows(ids)
+        afterDelete?.()
+      },
+    })
+  }
+
+  async function handleDeleteRows(ids: string[]) {
+    if (!table || !ids.length) return
+    setBusy(true)
+    try {
+      if (ids.length === 1) await deleteRow(table.id, ids[0])
+      else await deleteRowsByFilter(table.id, { rowIds: ids })
+      await loadEverything()
+    } catch (error) {
+      showError(error, '删除行失败')
+      throw error
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCsvChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    if (!file || !table) return
+    setBusy(true)
+    try {
+      const result = await importCsvIntoTable(table.id, file)
+      setTable(result.table)
+      await loadRowsOnly(result.table)
+    } catch (error) {
+      showError(error, 'CSV 导入失败')
+    } finally {
+      setBusy(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  async function handleMoveColumn(column: TableColumn, delta: number) {
+    if (!table) return
+    const keys = columns.map(columnKey)
+    const from = keys.indexOf(columnKey(column))
+    const to = Math.max(0, Math.min(keys.length - 1, from + delta))
+    if (from === to) return
+    keys.splice(to, 0, keys.splice(from, 1)[0])
+    await persistTable({ ...table, metadata: { ...table.metadata, columnOrder: keys } })
+    setColumnMenu(null)
+  }
+
+  async function handleTogglePin(column: TableColumn) {
+    if (!table) return
+    const key = columnKey(column)
+    const pinned = new Set(table.metadata.pinnedColumns || [])
+    if (pinned.has(key)) pinned.delete(key)
+    else pinned.add(key)
+    await persistTable({ ...table, metadata: { ...table.metadata, pinnedColumns: [...pinned] } })
+    setColumnMenu(null)
+  }
+
+  function startResize(event: ReactMouseEvent, key: string) {
+    if (!table) return
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = columnWidths[key] || 180
+    let latest = startWidth
+    const onMove = (moveEvent: MouseEvent) => {
+      latest = Math.max(120, Math.min(520, startWidth + moveEvent.clientX - startX))
+      setColumnWidths((current) => ({ ...current, [key]: latest }))
+    }
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      const nextWidths = { ...columnWidths, [key]: latest }
+      setColumnWidths(nextWidths)
+      void persistTable({ ...table, metadata: { ...table.metadata, columnWidths: nextWidths } })
+    }
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }
+
+  function toggleRow(rowId: string) {
+    setSelectedRows((current) => {
+      const next = new Set(current)
+      if (next.has(rowId)) next.delete(rowId)
+      else next.add(rowId)
+      return next
+    })
+  }
+
+  function handleSavedRow(nextRow: DataTableRow) {
+    setRows((current) => current.map((row) => (row.id === nextRow.id ? nextRow : row)))
+    setActiveRow((current) => (current?.id === nextRow.id ? nextRow : current))
+  }
+
+  async function handleCellActivate(row: DataTableRow, column: TableColumn) {
+    if (column.type !== 'boolean') {
+      setCellEditor({ row, column })
+      return
+    }
+    if (!table) return
+    const key = columnKey(column)
+    const nextValue = row.data[key] === true ? false : true
+    try {
+      const result = await updateRow(table.id, row.id, { [key]: nextValue })
+      handleSavedRow(result.row)
+    } catch (error) {
+      showError(error, '保存布尔值失败')
+    }
+  }
+
+  function openRowDrawer(row: DataTableRow) {
+    setRowDrawerError('')
+    setActiveRow(row)
+  }
+
+  async function handleDrawerCellSave(column: TableColumn) {
+    if (!table || !activeRow) return
+    const key = columnKey(column)
+    const value = activeRow.data[key]
+    if (column.required && isEmptyValue(value)) {
+      setRowDrawerError(`"${column.name}"为必填项，请填写后再保存`)
+      return
+    }
+
+    setRowDrawerError('')
+    try {
+      const result = await updateRow(table.id, activeRow.id, { [key]: value })
+      handleSavedRow(result.row)
+    } catch (error) {
+      setRowDrawerError(error instanceof Error ? error.message : '保存行数据失败')
+    }
+  }
+
+  const allSelected = displayRows.length > 0 && displayRows.every((row) => selectedRows.has(row.id))
+
+  function onExportCsv() {
+    if (table) void downloadTableCsv(table.id, table.name)
+  }
+
+  function onPageClick() {
+    setColumnMenu(null)
+    setNewColumnOpen(false)
+    setNewColumnPickerAnchor(null)
+  }
+
+  return {
+    // refs
+    fileInputRef,
+    // state
+    table,
+    setTable,
+    rows,
+    setRows,
+    loading,
+    busy,
+    selectedRows,
+    setSelectedRows,
+    filterOpen,
+    setFilterOpen,
+    filterColumn,
+    setFilterColumn,
+    filterOperator,
+    setFilterOperator,
+    filterValue,
+    setFilterValue,
+    sortColumn,
+    setSortColumn,
+    sortDirection,
+    setSortDirection,
+    findOpen,
+    setFindOpen,
+    findText,
+    setFindText,
+    columnMenu,
+    setColumnMenu,
+    activeRow,
+    setActiveRow,
+    rowDrawerError,
+    setRowDrawerError,
+    newColumnOpen,
+    setNewColumnOpen,
+    newColumnPickerAnchor,
+    setNewColumnPickerAnchor,
+    newColumnPosition,
+    setNewColumnPosition,
+    newColumnName,
+    setNewColumnName,
+    newColumnType,
+    setNewColumnType,
+    newColumnRequired,
+    setNewColumnRequired,
+    newColumnUnique,
+    setNewColumnUnique,
+    columnWidths,
+    renamingColumn,
+    setRenamingColumn,
+    focusCell,
+    setFocusCell,
+    cellEditor,
+    setCellEditor,
+    editingColumn,
+    setEditingColumn,
+    columnEditorName,
+    setColumnEditorName,
+    columnEditorType,
+    setColumnEditorType,
+    columnEditorRequired,
+    setColumnEditorRequired,
+    columnEditorUnique,
+    setColumnEditorUnique,
+    enrichmentOpen,
+    setEnrichmentOpen,
+    enrichmentSearch,
+    setEnrichmentSearch,
+    selectedEnrichment,
+    setSelectedEnrichment,
+    enrichmentColumnName,
+    setEnrichmentColumnName,
+    enrichmentColumnType,
+    setEnrichmentColumnType,
+    enrichmentInputs,
+    setEnrichmentInputs,
+    dialog,
+    setDialog,
+    dialogValue,
+    setDialogValue,
+    dialogBusy,
+    // derived
+    columns,
+    displayRows,
+    allSelected,
+    // actions
+    showError,
+    confirmDialogAction,
+    loadEverything,
+    loadRowsOnly,
+    toggleColumnTypePicker,
+    openEnrichmentPicker,
+    openColumnComposer,
+    openColumnEditor,
+    chooseEnrichment,
+    handleAddColumn,
+    handleSaveColumnEditor,
+    handleCreateEnrichmentColumn,
+    handleUpdateColumn,
+    handleToggleColumnFlag,
+    requestDeleteColumn,
+    handleDeleteColumn,
+    handleAddRow,
+    handleDuplicateRows,
+    requestDeleteRows,
+    handleDeleteRows,
+    handleCsvChange,
+    handleMoveColumn,
+    handleTogglePin,
+    startResize,
+    toggleRow,
+    handleSavedRow,
+    handleCellActivate,
+    openRowDrawer,
+    handleDrawerCellSave,
+    onExportCsv,
+    onPageClick,
+  }
+}
