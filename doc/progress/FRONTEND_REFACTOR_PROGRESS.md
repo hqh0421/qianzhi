@@ -193,6 +193,7 @@
 | FR-070-07-04 | 已完成 | `6972686` | 本记录所在提交 | Codex | 12 个 transport-identity-preserving table detail API facade 出口 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-00 cell editor 归属审计 |
 | FR-070-07-05-00 | 已完成 | `aaef266` | 本记录所在提交 | Codex | 四个内嵌 cell editor/display 的 props/state/effect/API/DOM 迁移边界审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-07-05-01 cell editors 归属迁移 |
 | FR-070-07-05-01 | 已完成 | `e9d8a26` | 本记录所在提交 | Codex | 四个 cell editor/display 原段迁入 feature components | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-07-05-02 header/toolbar/grid 展示块 |
+| FR-070-07-05-01A | 已完成 | `171db86` | 本记录所在提交 | Codex | 清理 cell components 单一 EOF 空行告警 | TypeScript；页面 `2 passed`；diff clean | 审计 FR-070-07-05-02 header/toolbar/grid 展示块 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 

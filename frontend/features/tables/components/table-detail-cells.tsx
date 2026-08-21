@@ -330,4 +330,3 @@ export function DisplayCell({ column, row, onOpenEditor }: { column: TableColumn
   }
   return <button className={className} onClick={() => onOpenEditor(row, column)} type="button"><span>{value || (missing ? '必填' : '')}</span></button>
 }
-
