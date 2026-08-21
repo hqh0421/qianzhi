@@ -8,6 +8,7 @@ from app.core.agent.tools.discovery import register_discovery_tools
 from app.core.agent.tools.dynamic_web import register_dynamic_web_tools
 from app.core.agent.tools.edit_workflow import register_edit_workflow_tool
 from app.core.agent.tools.file import (
+    register_file_analyze_docx_template_tool,
     register_file_append_tool,
     register_file_compress_tool,
     register_file_create_folder_tool,
@@ -45,6 +46,7 @@ def create_static_agent_tool_registry() -> AgentToolRegistry:
     register_file_write_tool(registry)
     register_file_fetch_tool(registry)
     register_file_generate_docx_tool(registry)
+    register_file_analyze_docx_template_tool(registry)
     register_file_append_tool(registry)
     register_file_compress_tool(registry)
     register_file_decompress_tool(registry)
