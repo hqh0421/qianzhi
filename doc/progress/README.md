@@ -55,7 +55,6 @@
 | [Copilot 场景可靠性](COPILOT_SCENARIO_RELIABILITY_TEST.md) | Agent/工作流方案 | 场景回归、验证模板和失败复盘 |
 | [Agent 附件 QA](AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | Agent、文件、RAG 方案 | 附件问答质量、日志基线和优化验收 |
 | [动态页面抓取](DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | [动态页面抓取方案](../tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 当前能力、DPC 工作项、真实站点验证和剩余治理项 |
-| [前端无样式变更重构](FRONTEND_REFACTOR_PROGRESS.md) | [前端重构方案](../tech/FRONTEND_REFACTOR_ARCHITECTURE.md) | 零样式变更约束、逐步拆分、验证证据、回滚点与交接入口 |
 | [唯一插件市场台账](INTEGRATIONS_MARKETPLACE_PROGRESS.md) | [SaaS 连接器](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[插件市场](../tech/THIRD_PARTY_APP_MARKETPLACE.md) | Catalog、安装/详情、“我的”、配置弹窗、授权、Connector、真实租户验收与生态治理；同主题不再拆分专项台账 |
 
 ## 更新约定
