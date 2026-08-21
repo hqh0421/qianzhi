@@ -167,7 +167,8 @@
 | FR-070-05-07-03 | 已完成 | `2f7d42f` | `7f84597` | Codex | GmailMailboxDrawer form/list/reading/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-04 Provider config modal |
 | FR-070-05-07-04 | 已完成 | `7f84597` | `fb6a1fd` | Codex | ProviderConfigModal guide/fields/callback/actions/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-08-00 controller |
 | FR-070-05-08-00 | 已完成 | `fb6a1fd` | `6e582f4` | Codex | 50 state、2 effect、25 actions 与 controller 闭包/输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-05-08-01 controller |
-| FR-070-05-08-01 | 已完成 | `6e582f4` | 本记录所在提交 | Codex | useIntegrationsController 整体迁移 state/effects/derived/actions，页面等名解构 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-09 route/feature 复扫 |
+| FR-070-05-08-01 | 已完成 | `6e582f4` | `4a51c03` | Codex | useIntegrationsController 整体迁移 state/effects/derived/actions，页面等名解构 | TypeScript；API/model/页面 `7 passed`；后续修正 CR | 执行 FR-070-05-08-02 换行门禁修正 |
+| FR-070-05-08-02 | 已完成 | `4a51c03` | 本记录所在提交 | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -408,6 +409,15 @@
 - 样式冻结：相对 `6e582f4` 无 CSS/public 变更。
 - 回滚方式：`git revert <FR-070-05-08-01 结果提交>`。
 - 下一步唯一入口：FR-070-05-09，复扫 route/feature 所有权、残留 app-local/legacy imports 与可继续下沉的纯展示；不得在复扫步骤修改行为或样式。
+## 2026-08-21 FR-070-05-08-02 Controller hook 换行门禁修正
+
+- 状态：已完成。
+- 基线提交：`4a51c03`；结果提交：本记录所在提交。
+- 原因：08-01 的 shell 命令未启用 fail-fast，`git diff --check` 报告 hook 中 5 行 CR 尾随字符后仍继续提交；逻辑、类型与视觉测试当时均通过，但 diff 门禁不完整。
+- 修正：只将 `use-integrations-controller.ts` 的残留 CR 统一为仓库 LF；无代码 token、控制流、DOM、CSS/public 或快照变化。
+- 门禁：`git diff --check` 无输出；TypeScript 通过；API/model/页面 `7 passed`；CSS/public 冻结无输出。
+- 历史处理：不改写已推送提交，以本独立修正提交保留可审计记录；后续组合命令必须先显式确认门禁结果再提交。
+- 下一步唯一入口：FR-070-05-09 route/feature 所有权复扫。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
