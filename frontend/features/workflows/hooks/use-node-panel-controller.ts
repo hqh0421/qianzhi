@@ -113,6 +113,10 @@ export function useNodePanelController({
     ])
   }
 
+  const handleToggleEnabled = (enabled: boolean) => {
+    updateNodeData(node!.id, { enabled })
+  }
+
   const handleApproval = async (decision: 'approve' | 'reject') => {
     if (!onResolveWorkflowApproval) return
     setApprovalSubmitting(true)
@@ -151,6 +155,7 @@ export function useNodePanelController({
     updateDataBinding,
     addDataBinding,
     updateDataBindings,
+    handleToggleEnabled,
     handleApproval,
   }
 }
