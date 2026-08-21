@@ -171,6 +171,8 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
+| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | 单体职责审计完成 | 执行 FR-070-06-02 冻结专项基线 |
+| FR-070-06-01 | 已完成 | `3660820` | 本记录所在提交 | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -443,6 +445,18 @@
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`，视觉截图未更新；legacy import、view state/effect/API、CSS/public 扫描均无违规结果。
 - 回滚方式：本步骤仅台账提交；运行代码回滚以各子步骤独立提交为单位执行。
 - 下一步唯一入口：FR-070-06-01 知识库详情审计；先记录职责、状态/effect/API/DOM/CSS/public、现有门禁和最小迁移顺序，不修改运行代码或样式。
+## 2026-08-21 FR-070-06-01 知识库详情审计
+
+- 状态：已完成；本步骤运行代码零改动。
+- 基线提交：`3660820`；结果提交：本记录所在提交。
+- 当前规模：`app/knowledge/[id]/page.tsx` 1299 行、42 个 `useState` 调用、8 个 effect、3 个 callback；同目录 `page.css` 17369 bytes，另有 documents detail、hit-testing、statistics 子路由，尚无 `features/knowledge`。
+- 职责混合：知识库/文档加载与轮询、单/多文件上传、手工文档、文档删除/下载、segment 查看/编辑/启停/复制、基本设置与二次确认、embedding/rerank 模型、process rule、reindex、四个 tab 的大段 JSX 集中在单页。
+- API 边界：16 处直接 `fetch` 覆盖 knowledge base、documents/upload/manual/delete、segments CRUD、embedding/rerank models、process-rule、reindex-all；后续 facade 必须冻结 URL、method、headers/body、cache、并发/轮询/刷新次数和错误文案。
+- 状态/effect 风险：document polling、kbId 切换、embedding 初始化/前值 ref、settings dirty tracking 与模型/rule 加载存在闭包耦合；controller 必须整体迁移，不能在展示拆分阶段移动副作用。
+- 基线缺口：当前无知识库专项 Playwright；FR-070-06-02 先建立稳定 auth/knowledge/model mocks、固定视口截图及 tab/document/settings/segment 关键交互与请求契约，禁止先改生产代码。
+- 最小顺序：专项基线 → 纯 model/types → feature API facade → header/tabs 与各无状态 section → modal/detail 展示 → 单一 controller → route/feature 所有权复扫 → 阶段收口。
+- 门禁：TypeScript 通过；既有全局视觉/交互 17 项为 14 passed、3 个历史已知失败（workspace shell 12 pixels；会话删除旧按钮定位；工作流删除旧标题定位），与本审计零代码改动无因果关系；CSS/public 零变更。
+- 下一步唯一入口：FR-070-06-02，只新增知识库详情 mock、桌面截图与 API/交互 characterization tests；不得修改生产 TS/TSX、CSS/public。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
