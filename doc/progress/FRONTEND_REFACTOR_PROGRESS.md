@@ -205,9 +205,13 @@
 | FR-070-07-06-01 | 已完成 | `beabf44` | `52bd30b` | Codex | 660 行 useTableDetailController、157 行 page 组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch | 执行 FR-070-07-07 route/feature |
 | FR-070-07-07 | 已完成 | `52bd30b` | `dd3f6b7` | Codex | 151 行 TableDetailPageView feature 归属、11 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership clean | 执行 FR-070-07-08 阶段收口 |
 | FR-070-07-08 | 已完成 | `dd3f6b7` | 本记录所在提交 | Codex | 数据表职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-08-01 工作流节点面板审计 |
-| FR-070-08 | 进行中 | `a4fa67c` | - | Codex | 工作流节点面板 | 审计中 | FR-070-08-03 API hooks |
+| FR-070-08 | 进行中 | `a4fa67c` | - | Codex | 工作流节点面板 | TypeScript；style clean | FR-070-08-07 controller hooks |
 | FR-070-08-01 | 已完成 | `a4fa67c` | 本记录所在提交 | Codex | 1651 行、7 state/6 effect/16 子组件、API/DOM/CSS 审计 | 文档审计；运行代码零改动 | 执行 FR-070-08-02 纯工具与类型 |
 | FR-070-08-02 | 已完成 | `5a53173` | `8f73376` | Codex | 11 纯函数、4 类型、AVAILABLE_TOOLS 常量迁入 features/workflows | TypeScript；1651→1474 行；style clean | 执行 FR-070-08-03 API hooks |
+| FR-070-08-03 | 已完成 | `08e0212` | `369f9cb` | Codex | useLlmModels/useIntegrationTools hooks 迁入 features/workflows/hooks | TypeScript；1474→1406 行；style clean | 执行 FR-070-08-04 VarInput |
+| FR-070-08-04 | 已完成 | `369f9cb` | `a0491c0` | Codex | VarInput 245 行迁入 features/workflows/components | TypeScript；1406→1020 行；style clean | 执行 FR-070-08-05 集成组件 |
+| FR-070-08-05 | 已完成 | `a0491c0` | `6eccfc6` | Codex | IntegrationStringList/PayloadEditor/ToolSelector 151 行迁入 features/workflows/components | TypeScript；style clean | 执行 FR-070-08-06 字段渲染组件 |
+| FR-070-08-06 | 已完成 | `6eccfc6` | `b4a9822` | Codex | ConfigField/ToolSelector/MessagesInput 等 10 组件 645 行迁入 node-panel-fields.tsx，node-panel.tsx 1651→373 行 | TypeScript；style clean | 执行 FR-070-08-07 controller hooks |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -2669,3 +2673,51 @@
 - 回滚方式：`git revert <FR-010-02 结果提交>`。
 - 下一步唯一入口：FR-010-03，只迁移 starter variables 的规范化、读取、序列化和同步纯函数及其测试。
 - 下一位接手人首先阅读：依赖清单第 8、9 节和本记录。
+
+## 2026-08-19 FR-070-08-04 提取 VarInput 组件
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`369f9cb`。
+- 结果提交：`a0491c0`。
+- 目标：将 VarInput（支持 `/` 触发变量选择的输入框）从 node-panel.tsx 迁入 features/workflows/components。
+- 允许修改的文件：`frontend/components/workflow/node-panel.tsx`、`frontend/features/workflows/components/node-panel-var-input.tsx`（新增）。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、hooks、路由和依赖。
+- 行为基线或新增测试：VarInput 245 行原段迁入，使用 useWorkflowStore 获取 nodes，tokenizeVariableReferences 渲染 display segments。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert a0491c0`。
+- 下一步唯一入口：FR-070-08-05，提取集成组件。
+
+## 2026-08-19 FR-070-08-05 提取集成载荷组件
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`a0491c0`。
+- 结果提交：`6eccfc6`。
+- 目标：将 IntegrationStringList、IntegrationPayloadEditor、IntegrationToolSelector 从 node-panel.tsx 迁入 features/workflows/components。
+- 允许修改的文件：`frontend/components/workflow/node-panel.tsx`、`frontend/features/workflows/components/node-panel-integration.tsx`（新增）。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、hooks、路由和依赖。
+- 行为基线或新增测试：三个组件 151 行原段迁入，依赖 VarInput、KeyValueEditor、action value 工具函数。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert 6eccfc6`。
+- 下一步唯一入口：FR-070-08-06，提取字段渲染组件。
+
+## 2026-08-19 FR-070-08-06 提取字段渲染组件
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`6eccfc6`。
+- 结果提交：`b4a9822`。
+- 目标：将 ConfigField、ToolSelector、MessagesInput、SkillSelector、KnowledgeBaseSelector、AgentDefinitionSelector、renderField、InfoRow、PortList、EmptyState 共 10 个组件/函数迁入 node-panel-fields.tsx，清理 node-panel.tsx 废弃 imports。
+- 允许修改的文件：`frontend/components/workflow/node-panel.tsx`、`frontend/features/workflows/components/node-panel-fields.tsx`（新增）。
+- 实际修改的文件：与允许范围一致。
+- 明确未修改：JSX、样式、视觉资源、DOM、文案、Store、API、hooks、路由和依赖。
+- 行为基线或新增测试：645 行 feature 文件；node-panel.tsx 从 1651 行缩减至 373 行，仅保留 NodePanel 组件与受控 imports。
+- TypeScript：`tsc --noEmit` 通过。
+- 样式冻结检查：本步骤未修改任何 `.css/.scss/.sass/.less` 或 `frontend/public/` 文件。
+- 回滚方式：`git revert b4a9822`。
+- 下一步唯一入口：FR-070-08-07，controller hooks 提取。
