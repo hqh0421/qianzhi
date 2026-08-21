@@ -148,7 +148,7 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Mine/Installation/Release 展示拆分完成 | 执行 FR-070-05-07 Provider/Connection/Mailbox |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Provider/Connection/Mailbox 审计完成 | 执行 FR-070-05-07-01 Connection summary |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
@@ -160,7 +160,8 @@
 | FR-070-05-06-02-01 | 已完成 | `e34a6b8` | `1da7a85` | Codex | PluginMineNotices/Empty/NoMatches 无状态展示边界；外部品牌图门禁等待 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-06-02-02 Installation row |
 | FR-070-05-06-02-00 | 已完成 | `1da7a85` | `fae3a95` | Codex | installation row 派生值、callbacks、发布记录与连接区闭包审计 | 文档审计；运行代码零改动 | 执行 FR-070-05-06-02-02-01 row summary/lifecycle |
 | FR-070-05-06-02-02-01 | 已完成 | `fae3a95` | `8bdd7a5` | Codex | PluginInstallationSummary 基础信息/checklist/status/lifecycle 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-06-02-02-02 Release operations |
-| FR-070-05-06-02-02-02 | 已完成 | `8bdd7a5` | 本记录所在提交 | Codex | PluginReleaseOperations loading/empty/list/status/error 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07 Provider/Connection/Mailbox |
+| FR-070-05-06-02-02-02 | 已完成 | `8bdd7a5` | `4dd2550` | Codex | PluginReleaseOperations loading/empty/list/status/error 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-07 Provider/Connection/Mailbox |
+| FR-070-05-07-00 | 已完成 | `4dd2550` | 本记录所在提交 | Codex | Provider/Connection/Mailbox state/actions/DOM 闭包与迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-07-01 Connection summary |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -327,6 +328,20 @@
 - 样式冻结：相对 `8bdd7a5` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-06-02-02-02 结果提交>`。
 - 下一步唯一入口：FR-070-05-07，先审计 Provider/Connection/Mailbox 的 props/闭包，再按 connection summary、inline rows、mailbox、provider config 分小步迁移。
+## 2026-08-21 FR-070-05-07-00 Provider/Connection/Mailbox 审计
+
+- 状态：已完成。
+- 负责人：Codex。
+- 基线提交：`4dd2550`。
+- 结果提交：本记录所在提交。
+- 当前事实：主组件 1196 行；该域持有 provider config 4 组、connection/acceptance/reconciliation 9 组、mailbox 7 组状态，并依赖 OAuth/workspace connect、binding、refresh/acceptance/disconnect、Outlook reconciliation、Gmail list/detail actions。
+- 展示迁移顺序：07-01 installation connection summary/authorize/toggle；07-02 inline connection rows/action bindings/acceptance/reconciliation；07-03 Gmail mailbox drawer；07-04 provider config modal。每步只搬 JSX，状态与动作继续由父级注入。
+- 事件冻结：OAuth pending/文案、expanded provider toggle、action checkbox disabled/approval、disconnect/refresh/acceptance、mailbox backdrop/stopPropagation/form submit、provider modal submit/overlay 均不得改变。
+- DOM 冻结：connection summary/inline rows 继续处于 `.marketplaceInstallationConnections`；mailbox 与 provider modal 保持 shell 的直接后代及现有 role/ARIA。
+- 明确禁止：在展示步骤移动 state/API、重写 `renderProviderConnections` 的派生语义、合并 mailbox/provider modal，或修改 CSS/public。
+- 门禁：本步骤运行代码零改动；执行当前 TypeScript、专项视觉/交互与 CSS/public 冻结。
+- 回滚方式：本步骤仅文档，可 `git revert <FR-070-05-07-00 结果提交>`。
+- 下一步唯一入口：FR-070-05-07-01，只提取 installation connection summary 与 authorize/toggle actions；inline rows仍由父 render slot 注入。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
