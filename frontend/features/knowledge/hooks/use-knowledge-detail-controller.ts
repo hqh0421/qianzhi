@@ -27,7 +27,8 @@ import type {
   KnowledgeSegment as Seg,
 } from '@/features/knowledge/model/knowledge-detail'
 
-export function useKnowledgeDetailController(kbId: string, initialTab: Tab) {  const [kb, setKb] = useState<KnowledgeBase | null>(null)
+export function useKnowledgeDetailController(kbId: string, initialTab: Tab) {
+  const [kb, setKb] = useState<KnowledgeBase | null>(null)
   const [docs, setDocs] = useState<Doc[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
