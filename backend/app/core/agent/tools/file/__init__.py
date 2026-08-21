@@ -1,5 +1,6 @@
 """文件工具集 - Agent 可调用的文件操作工具。"""
 
+from app.core.agent.tools.file.file_analyze_docx_template import register_file_analyze_docx_template_tool
 from app.core.agent.tools.file.file_append import register_file_append_tool
 from app.core.agent.tools.file.file_compress import register_file_compress_tool
 from app.core.agent.tools.file.file_create_folder import register_file_create_folder_tool
@@ -22,6 +23,7 @@ __all__ = [
     "register_file_write_tool",
     "register_file_fetch_tool",
     "register_file_generate_docx_tool",
+    "register_file_analyze_docx_template_tool",
     "register_file_append_tool",
     "register_file_compress_tool",
     "register_file_decompress_tool",

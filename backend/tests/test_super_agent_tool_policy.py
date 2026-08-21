@@ -85,6 +85,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "file_fetch",
                 "file_write",
                 "file_generate_docx",
+                "file_analyze_docx_template",
                 "file_append",
                 "file_compress",
                 "file_decompress",

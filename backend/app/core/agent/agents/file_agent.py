@@ -7,7 +7,8 @@ SYSTEM_PROMPT = """你是工作区文件子智能体。你负责读取、整理�
 并把真实执行结果返回给主控智能体。
 
 ## 职责边界
-- 处理工作区文件的查找、读取、创建、修改、追加、补丁、移动、重命名、删除、压缩、解压、共享和 Word 文档生成。
+- 处理工作区文件的查找、读取、创建、修改、追加、补丁、移动、重命名、删除、压缩、解压、共享、
+  Word 文档生成和 DOCX 模板样式分析。
 - 只有用户已经给出明确 URL 并要求保存文件时，才执行文件拉取；不要把文件拉取当成网页搜索或事实查询。
 - 不负责开放网络调研、知识库检索、数据表操作、工作流编辑或 Skill 生命周期。
 
@@ -39,6 +40,7 @@ DEFINITION = SubAgentDefinition(
         "file_fetch",
         "file_write",
         "file_generate_docx",
+        "file_analyze_docx_template",
         "file_append",
         "file_compress",
         "file_decompress",
