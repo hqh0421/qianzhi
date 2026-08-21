@@ -171,7 +171,7 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
-| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | Route 14 行直连 feature view | 执行 FR-070-06-08 阶段收口 |
+| FR-070-06 | 已完成 | `3660820` | 本记录所在提交 | Codex | 知识库详情 model/API/view/controller/route 渐进拆分与收口 | TypeScript；API/model/页面 `7 passed`；样式冻结 | 执行 FR-070-07-01 数据表详情审计 |
 | FR-070-06-01 | 已完成 | `3660820` | `55d84f3` | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
 | FR-070-06-02 | 已完成 | `55d84f3` | `ceb87f1` | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
 | FR-070-06-03 | 已完成 | `ceb87f1` | `4cbb086` | Codex | knowledge types、content/strategy 常量、tab/polling/content helper 与纯测试 | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-06-04 feature API facade |
@@ -184,7 +184,8 @@
 | FR-070-06-05-05 | 已完成 | `6ddbbf0` | `82c4bb5` | Codex | 452 行 KnowledgeSettingsView 与 process/reindex typed controlled props | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-06-06-00 controller |
 | FR-070-06-06-00 | 已完成 | `82c4bb5` | `dc50d48` | Codex | 685 行 page、42 state、8 effect、2 ref、3 callback、19 actions/controller 闭包审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-06-06-01 controller |
 | FR-070-06-06-01 | 已完成 | `dc50d48` | `643ef10` | Codex | 618 行 useKnowledgeDetailController 整体迁移、252 行 page 等名组合 | TypeScript；API/model/页面 `7 passed`；page 零 state/effect/fetch；style clean | 执行 FR-070-06-07 route/feature 复扫 |
-| FR-070-06-07 | 已完成 | `643ef10` | 本记录所在提交 | Codex | 248 行 KnowledgeDetailPageView feature 归属、14 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership/style clean | 执行 FR-070-06-08 阶段收口 |
+| FR-070-06-07 | 已完成 | `643ef10` | `66a2d4d` | Codex | 248 行 KnowledgeDetailPageView feature 归属、14 行 route adapter | TypeScript；API/model/页面 `7 passed`；ownership/style clean | 执行 FR-070-06-08 阶段收口 |
+| FR-070-06-08 | 已完成 | `66a2d4d` | 本记录所在提交 | Codex | 知识库职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-07-01 数据表详情审计 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -584,6 +585,16 @@
 - 顺带格式修正：将 controller 函数声明与首个 state 从同一源码行拆为两行，无 token/逻辑变化。
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；ownership 扫描仅 route 引用 feature view、view 引用 controller；`git diff --check` 与相对 `643ef10` 样式冻结通过。
 - 下一步唯一入口：FR-070-06-08 阶段收口，只复扫职责、所有权、依赖、API、行数、CSS/public 与完整门禁证据，不修改运行代码。
+## 2026-08-21 FR-070-06-08 知识库详情阶段收口
+
+- 状态：已完成；本步骤运行代码零改动。
+- 基线提交：`66a2d4d`；结果提交：本记录所在提交。
+- 职责/所有权：14 行动态 route 仅持有 params/searchParams/initialTab/CSS adapter；9 个 knowledge feature 文件持有 247 行 view、619 行 controller、API/model 和 5 类展示功能块。
+- 依赖/API：route 无业务 state/effect/action/fetch；feature 无反向 app import；所有直接 fetch 仅存在 `features/knowledge/api/knowledge-detail.ts` 的 13 个 Response-preserving facade。
+- 逻辑/视觉：原 1299 行 page 的状态、副作用、请求、动作与 JSX 均按功能块等价迁移；无业务条件、调用时序、DOM、文案、CSS 或 public 资源变化。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed` 且非更新视觉截图通过；route/ownership/direct-fetch 扫描 clean；从阶段基线 `3660820` 到 `66a2d4d` 无生产 CSS/public 变化。
+- 回滚方式：按 FR-070-06 各独立子步骤逆序 revert；本收口步骤仅更新台账。
+- 下一步唯一入口：FR-070-07-01 数据表详情审计；只记录 page 职责、state/effect/API/DOM/CSS、现有门禁与最小功能块顺序，不修改运行代码。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
