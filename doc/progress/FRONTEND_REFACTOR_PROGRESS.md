@@ -148,7 +148,7 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Connection summary 拆分完成 | 执行 FR-070-05-07-02 Inline connection rows |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Inline connection rows 拆分完成 | 执行 FR-070-05-07-03 Gmail mailbox |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
@@ -162,7 +162,8 @@
 | FR-070-05-06-02-02-01 | 已完成 | `fae3a95` | `8bdd7a5` | Codex | PluginInstallationSummary 基础信息/checklist/status/lifecycle 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-06-02-02-02 Release operations |
 | FR-070-05-06-02-02-02 | 已完成 | `8bdd7a5` | `4dd2550` | Codex | PluginReleaseOperations loading/empty/list/status/error 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-07 Provider/Connection/Mailbox |
 | FR-070-05-07-00 | 已完成 | `4dd2550` | `97be14a` | Codex | Provider/Connection/Mailbox state/actions/DOM 闭包与迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-07-01 Connection summary |
-| FR-070-05-07-01 | 已完成 | `97be14a` | 本记录所在提交 | Codex | PluginConnectionSummary summary/OAuth/workspace connect/toggle 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-02 Inline connection rows |
+| FR-070-05-07-01 | 已完成 | `97be14a` | `39673a7` | Codex | PluginConnectionSummary summary/OAuth/workspace connect/toggle 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-02 Inline connection rows |
+| FR-070-05-07-02 | 已完成 | `39673a7` | 本记录所在提交 | Codex | PluginConnectionRows identity/actions/commands/acceptance/reconciliation 展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-03 Gmail mailbox |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -353,6 +354,16 @@
 - 样式冻结：相对 `97be14a` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-07-01 结果提交>`。
 - 下一步唯一入口：FR-070-05-07-02，提取 inline connection rows/actions/acceptance/reconciliation；所有状态与 callbacks 由父级注入。
+## 2026-08-21 FR-070-05-07-02 Inline connection rows 展示
+
+- 状态：已完成。
+- 基线提交：`39673a7`；结果提交：本记录所在提交。
+- 实际修改：新增 `PluginConnectionRows`，整体迁移 provider rows、identity/status、action binding、commands、acceptance report 与 Outlook reconciliation；删除父级 render helper。
+- 所有权冻结：connections/bindings、pending IDs、feedback/reports/executions maps 与全部 API actions 仍由父组件持有并注入；父级 binding map 因 toggle handler 继续保留。
+- DOM/行为冻结：empty/row 直接子级、checkbox checked/disabled、命令顺序、审批与核销文案/日期/disabled 语义不变。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；截图通过；相对 `39673a7` 无 CSS/public 变更；`git diff --check` 通过。
+- 回滚方式：`git revert <FR-070-05-07-02 结果提交>`。
+- 下一步唯一入口：FR-070-05-07-03，只提取 Gmail mailbox drawer 展示与表单事件；mailbox state/load actions 继续由父级注入。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
