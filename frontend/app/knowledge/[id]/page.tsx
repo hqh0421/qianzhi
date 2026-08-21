@@ -9,6 +9,8 @@ import {
 import { KnowledgeDetailSidebar, KnowledgeDetailTopBar } from '@/features/knowledge/components/knowledge-detail-chrome'
 import { KnowledgeDocumentsView } from '@/features/knowledge/components/knowledge-documents-view'
 import { KnowledgeSegmentEditModal, KnowledgeSegmentsPanel } from '@/features/knowledge/components/knowledge-segments-view'
+import { KnowledgeConfirmModal, KnowledgeManualDocumentModal } from '@/features/knowledge/components/knowledge-modals'
+import type { KnowledgeConfirmModalState } from '@/features/knowledge/components/knowledge-modals'
 import {
   createManualKnowledgeDocument,
   deleteKnowledgeDocument,
@@ -101,7 +103,7 @@ export default function KnowledgeDetailPage() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
 
   // 确认弹窗状态
-  const [confirmModal, setConfirmModal] = useState<{ open: boolean; title: string; message: string; type: 'success' | 'warning' | 'error'; onConfirm?: () => void; onSecondary?: () => void; secondaryLabel?: string }>({
+  const [confirmModal, setConfirmModal] = useState<KnowledgeConfirmModalState>({
     open: false, title: '', message: '', type: 'success',
   })
 
@@ -978,19 +980,16 @@ export default function KnowledgeDetailPage() {
       </div>
 
       {showManual && (
-        <div className="kdModal" onClick={() => setShowManual(false)}>
-          <div className="kdModalBox" onClick={e => e.stopPropagation()}>
-            <h2 className="kdModalTitle">添加文本</h2>
-            <div className="kdField"><label>文档名称 *</label><input value={manualName} onChange={e => setManualName(e.target.value)} placeholder="例如：FAQ文档" /></div>
-            <div className="kdField"><label>文档内容 *</label><textarea value={manualContent} onChange={e => setManualContent(e.target.value)} placeholder="粘贴或输入文档内容..." rows={10} style={{ resize: 'none', fontFamily: 'monospace', fontSize: 13 }} /></div>
-            <div className="kdModalBtns">
-              <button className="kdBtn kdBtnOutline" onClick={() => { setShowManual(false); setManualName(''); setManualContent('') }}>取消</button>
-              <button className="kdBtn kdBtnPrimary" onClick={addManual} disabled={!manualName.trim() || !manualContent.trim()}>添加</button>
-            </div>
-          </div>
-        </div>
+        <KnowledgeManualDocumentModal
+          name={manualName}
+          content={manualContent}
+          onNameChange={setManualName}
+          onContentChange={setManualContent}
+          onDismiss={() => setShowManual(false)}
+          onCancel={() => { setShowManual(false); setManualName(''); setManualContent('') }}
+          onAdd={addManual}
+        />
       )}
-
       {showSegDetail && editingSeg && (
         <KnowledgeSegmentEditModal
           segment={editingSeg}
@@ -1004,46 +1003,19 @@ export default function KnowledgeDetailPage() {
           onSave={saveSegEdit}
         />
       )}
-      {/* 确认弹窗 */}
       {confirmModal.open && (
-        <div className="kdModal" onClick={() => setConfirmModal(p => ({ ...p, open: false }))}>
-          <div className="kdModalBox" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 16 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: confirmModal.type === 'success' ? '#dcfce7' : confirmModal.type === 'error' ? '#fee2e2' : '#fef3c7',
-              }}>
-                {confirmModal.type === 'success' ? <CheckCircle2 size={20} style={{ color: '#16a34a' }} /> :
-                 confirmModal.type === 'error' ? <XCircle size={20} style={{ color: '#dc2626' }} /> :
-                 <span style={{ fontSize: 18 }}>⚠</span>}
-              </div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: '#171717' }}>{confirmModal.title}</h3>
-                <p style={{ margin: '8px 0 0', fontSize: 13, color: '#6b7280', lineHeight: 1.6 }}>{confirmModal.message}</p>
-              </div>
-            </div>
-            <div className="kdModalBtns" style={{ marginTop: 20 }}>
-              {confirmModal.type === 'warning' && confirmModal.onSecondary && (
-                <button className="kdBtn kdBtnOutline" onClick={() => {
-                  setConfirmModal(p => ({ ...p, open: false }))
-                  if (confirmModal.onSecondary) confirmModal.onSecondary()
-                }}>
-                  {confirmModal.secondaryLabel || '取消'}
-                </button>
-              )}
-              <button
-                className="kdBtn kdBtnPrimary"
-                onClick={() => {
-                  setConfirmModal(p => ({ ...p, open: false }))
-                  if (confirmModal.onConfirm) confirmModal.onConfirm()
-                }}
-              >
-                {confirmModal.type === 'warning' ? '确认并重新向量化' : '确定'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <KnowledgeConfirmModal
+          modal={confirmModal}
+          onDismiss={() => setConfirmModal((current) => ({ ...current, open: false }))}
+          onSecondary={() => {
+            setConfirmModal((current) => ({ ...current, open: false }))
+            if (confirmModal.onSecondary) confirmModal.onSecondary()
+          }}
+          onConfirm={() => {
+            setConfirmModal((current) => ({ ...current, open: false }))
+            if (confirmModal.onConfirm) confirmModal.onConfirm()
+          }}
+        />
       )}
     </div>
   )
