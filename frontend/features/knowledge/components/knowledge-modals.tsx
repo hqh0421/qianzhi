@@ -1,4 +1,5 @@
 import { CheckCircle2, XCircle } from 'lucide-react'
+import type { KnowledgeConfirmModalState } from '@/features/knowledge/model/knowledge-detail'
 
 interface KnowledgeManualDocumentModalProps {
   name: string
@@ -26,15 +27,6 @@ export function KnowledgeManualDocumentModal({ name, content, onNameChange, onCo
   )
 }
 
-export interface KnowledgeConfirmModalState {
-  open: boolean
-  title: string
-  message: string
-  type: 'success' | 'warning' | 'error'
-  onConfirm?: () => void
-  onSecondary?: () => void
-  secondaryLabel?: string
-}
 
 interface KnowledgeConfirmModalProps {
   modal: KnowledgeConfirmModalState

@@ -62,6 +62,15 @@ export interface KnowledgeProcessRule {
   }
 }
 
+export interface KnowledgeConfirmModalState {
+  open: boolean
+  title: string
+  message: string
+  type: 'success' | 'warning' | 'error'
+  onConfirm?: () => void
+  onSecondary?: () => void
+  secondaryLabel?: string
+}
 export interface KnowledgeReindexResult {
   ok: boolean
   reindexed?: number
