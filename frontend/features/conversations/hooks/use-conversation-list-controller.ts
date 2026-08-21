@@ -9,6 +9,7 @@ import {
 import { getErrorMessage, sortPinnedItems, type SidebarConversation, type WorkspaceModule } from '@/features/workspace/model/workspace-page'
 import { useConversationStore } from '@/stores/conversation'
 import { useToastStore } from '@/stores/toast'
+import { conversationPath, pushWorkspaceRecordPath } from '@/features/workspace/model/workspace-route'
 
 type Options = {
   activeModule: WorkspaceModule
@@ -56,7 +57,10 @@ export function useConversationListController({ activeModule, setActiveModule }:
       await deleteConversation(conversationId)
       setConversations((current) => current.filter((conversation) => conversation.id !== conversationId))
       const current = useConversationStore.getState()
-      if (current.conversationId === conversationId) current.clear()
+      if (current.conversationId === conversationId) {
+        current.clear()
+        pushWorkspaceRecordPath('/chat/new')
+      }
       return true
     } catch (deleteError) {
       useToastStore.getState().addToast('error', getErrorMessage(deleteError, '删除会话失败'))
@@ -125,6 +129,7 @@ export function useConversationListController({ activeModule, setActiveModule }:
     conversationStore.setWorkflowContext(null, conversation.id)
     const targetContextKey = useConversationStore.getState().contextKey
     setActiveModule('chat')
+    pushWorkspaceRecordPath(conversationPath(conversation.id))
     void (async () => {
       try {
         const data = await listConversationMessages(conversation.id)

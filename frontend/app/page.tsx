@@ -102,6 +102,7 @@ import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-wor
 import { useConversationListController } from '@/features/conversations/hooks/use-conversation-list-controller'
 import { useWorkflowListController } from '@/features/workflows/hooks/use-workflow-list-controller'
 import { useSidebarDeleteController } from '@/features/workspace/hooks/use-sidebar-delete-controller'
+import { conversationPath, pushWorkspaceRecordPath, routeRecordId } from '@/features/workspace/model/workspace-route'
 import './page.css'
 
 const TerminalPanel = dynamic(
@@ -215,6 +216,20 @@ export default function HomePage() {
     upsertConversation: upsertSidebarConversation,
   } = useConversationListController({ activeModule, setActiveModule })
   const currentConversationId = useCurrentConversationId()
+
+  useEffect(() => {
+    const requestedConversationId = routeRecordId(window.location.pathname, 'conversations')
+      || new URLSearchParams(window.location.search).get('conversationId')
+    if (!requestedConversationId || requestedConversationId === currentConversationId) return
+    const requestedConversation = sidebarConversations.find((item) => item.id === requestedConversationId)
+    if (requestedConversation) selectSidebarConversation(requestedConversation)
+  }, [currentConversationId, selectSidebarConversation, sidebarConversations])
+
+  useEffect(() => {
+    const reloadForHistoryNavigation = () => window.location.reload()
+    window.addEventListener('popstate', reloadForHistoryNavigation)
+    return () => window.removeEventListener('popstate', reloadForHistoryNavigation)
+  }, [])
 
   // ── Workflow canvas store ──
   const setCanvasNodes = useWorkflowStore((state) => state.setNodes)
@@ -979,6 +994,7 @@ export default function HomePage() {
     setActiveModule('chat')
     const store = useConversationStore.getState()
     store.startNewChatContext()
+    pushWorkspaceRecordPath('/chat/new')
     // 不主动创建空会话，等第一条消息发送时由后端懒创建
   }
 
@@ -1015,6 +1031,7 @@ export default function HomePage() {
         streamConversationId = created.conversation.id
         chatContextKey = conversation.promoteChatContext(streamConversationId, chatContextKey)
         upsertSidebarConversation(created.conversation)
+        window.history.replaceState({}, '', conversationPath(streamConversationId))
       } catch (error) {
         conversation.updateLastAssistantMessage(
           `抱歉，${getErrorMessage(error, '创建会话失败')}`,
@@ -1404,8 +1421,7 @@ export default function HomePage() {
                 },
                 workflows,
                 onSelectWorkflow: (wf) => {
-                  setWorkflow(wf)
-                  setActiveModule('workflow')
+                  selectSidebarWorkflow(wf)
                 },
                 approvalMode: agentApprovalMode,
                 onApprovalModeChange: setAgentApprovalMode,
@@ -1562,7 +1578,7 @@ export default function HomePage() {
             renamingTitle: renamingConversationTitle,
           }}
           primaryNavProps={{ activeModule, onNewChat: newChat }}
-          resourceLinksProps={{ activeModule, onOpenLogs: () => setActiveModule('logs') }}
+          resourceLinksProps={{ activeModule, onOpenLogs: () => { setActiveModule('logs'); pushWorkspaceRecordPath('/logs') } }}
           workflowGroupProps={{
             activeWorkflowId: workflow?.id ?? null,
             collapsed: isWorkflowListCollapsed,

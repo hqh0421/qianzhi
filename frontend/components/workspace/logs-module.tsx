@@ -13,6 +13,7 @@ import { WorkflowOverview } from '@/components/workspace/logs/overview-panels'
 import { WorkflowRunList } from '@/components/workspace/logs/run-list'
 import { WorkflowTraceView } from '@/components/workspace/logs/trace-view'
 import { formatDuration } from '@/components/workspace/logs/utils'
+import { logPath, pushWorkspaceRecordPath, routeRecordId } from '@/features/workspace/model/workspace-route'
 
 function buildStepTraceSpans(run: WorkflowRun | null) {
   if (!run?.steps?.length) return []
@@ -110,14 +111,23 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
         sort,
         order,
       })
-      const nextSelectedId = (
-        selectedRunId && nextRuns.some((run) => run.id === selectedRunId)
-          ? selectedRunId
-          : null
+      const requestedRunId = routeRecordId(window.location.pathname, 'logs')
+        || new URLSearchParams(window.location.search).get('runId')
+      let resolvedRuns = nextRuns
+      let nextSelectedId = requestedRunId || (
+        selectedRunId && nextRuns.some((run) => run.id === selectedRunId) ? selectedRunId : null
       )
-      setRuns(nextRuns)
+      if (requestedRunId && !nextRuns.some((run) => run.id === requestedRunId)) {
+        try {
+          const detail = await fetchWorkflowRunDetail(requestedRunId)
+          resolvedRuns = [{ ...detail.run, steps: detail.steps } as WorkflowRun, ...nextRuns]
+        } catch {
+          nextSelectedId = null
+        }
+      }
+      setRuns(resolvedRuns)
       setSelectedRunId(nextSelectedId)
-      const selectedRun = nextRuns.find((run) => run.id === nextSelectedId)
+      const selectedRun = resolvedRuns.find((run) => run.id === nextSelectedId)
       if (selectedRun) void hydrateWorkflowRun(selectedRun)
     } catch (err) {
       setError(err instanceof Error ? err.message : '运行记录加载失败')
@@ -136,9 +146,11 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
   async function selectWorkflowRun(run: WorkflowRun) {
     if (selectedRunId === run.id) {
       setSelectedRunId(null)
+      pushWorkspaceRecordPath('/logs')
       return
     }
     setSelectedRunId(run.id)
+    pushWorkspaceRecordPath(logPath(run.id))
     setDetailTab('overview')
     await hydrateWorkflowRun(run)
   }
@@ -313,7 +325,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                   <div>
                     <button disabled={selectedRunIndex <= 0} onClick={() => navigateWorkflowRun(-1)} title="上一条" type="button"><ChevronUp size={16} /></button>
                     <button disabled={selectedRunIndex < 0 || selectedRunIndex >= filteredRuns.length - 1} onClick={() => navigateWorkflowRun(1)} title="下一条" type="button"><ChevronDown size={16} /></button>
-                    <button onClick={() => setSelectedRunId(null)} title="关闭详情" type="button"><X size={16} /></button>
+                    <button onClick={() => { setSelectedRunId(null); pushWorkspaceRecordPath('/logs') }} title="关闭详情" type="button"><X size={16} /></button>
                   </div>
                 </div>
                 <div className="logsDetailTabs">

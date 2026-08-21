@@ -13,11 +13,16 @@ export function useWorkspaceModuleController({ restoreSidebarCollapseState }: Op
     const saved = localStorage.getItem('qianzhi_activeModule')
     const requestedModule = new URLSearchParams(window.location.search).get('module')
     const requestedNewChat = window.location.pathname === '/chat/new'
+    const requestedConversation = /^\/conversations\/[^/]+\/?$/.test(window.location.pathname)
+    const requestedWorkflow = /^\/workflows\/[^/]+\/?$/.test(window.location.pathname)
+    const requestedLogs = /^\/logs(?:\/[^/]+)?\/?$/.test(window.location.pathname)
     restoreSidebarCollapseState()
-    if (requestedNewChat) {
+    if (requestedNewChat || requestedConversation) {
       setActiveModule('chat')
-    } else if (requestedModule === 'workflow') {
+    } else if (requestedWorkflow || requestedModule === 'workflow') {
       setActiveModule('workflow')
+    } else if (requestedLogs || requestedModule === 'logs') {
+      setActiveModule('logs')
     } else if (saved === 'workflow' || saved === 'logs' || saved === 'chat') {
       setActiveModule(saved)
     } else if (saved === 'agents' || saved === 'integrations') {

@@ -30,6 +30,18 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [
       {
+        source: '/conversations/:conversationId',
+        destination: '/?module=chat&conversationId=:conversationId',
+      },
+      {
+        source: '/workflows/:workflowId',
+        destination: '/?module=workflow&workflowId=:workflowId',
+      },
+      {
+        source: '/logs/:runId',
+        destination: '/?module=logs&runId=:runId',
+      },
+      {
         source: '/api/v1/:path*',
         destination: `${backendApiUrl()}/:path*`,
       },

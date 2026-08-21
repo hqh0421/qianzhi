@@ -16,6 +16,7 @@ import {
 import type { WorkflowDefinition } from '@/lib/workflows'
 import { getActiveExecutionWorkflowId } from '@/features/workflows/store/workflow-execution-store-adapter'
 import { useToastStore } from '@/stores/toast'
+import { pushWorkspaceRecordPath, routeRecordId, workflowPath } from '@/features/workspace/model/workspace-route'
 
 type SetWorkflows = (
   workflows: WorkflowDefinition[] | ((current: WorkflowDefinition[]) => WorkflowDefinition[]),
@@ -55,7 +56,8 @@ export function useWorkflowListController({
       }
       setWorkflows(loaded)
 
-      const requestedWorkflowId = new URLSearchParams(window.location.search).get('workflowId')
+      const requestedWorkflowId = routeRecordId(window.location.pathname, 'workflows')
+        || new URLSearchParams(window.location.search).get('workflowId')
       const savedWorkflowId = localStorage.getItem('qianzhi_workflowId')
       const targetWorkflowId = requestedWorkflowId || savedWorkflowId
       if (targetWorkflowId) {
@@ -84,11 +86,13 @@ export function useWorkflowListController({
     setWorkflows((current) => [next, ...current])
     setWorkflow(next)
     setActiveModule('workflow')
+    pushWorkspaceRecordPath(workflowPath(next.id))
   }, [setActiveModule, setWorkflow, setWorkflows, workflows.length])
 
   const selectWorkflow = useCallback((item: WorkflowDefinition) => {
     setWorkflow(item)
     setActiveModule('workflow')
+    pushWorkspaceRecordPath(workflowPath(item.id))
   }, [setActiveModule, setWorkflow])
 
   const startRename = useCallback((item: WorkflowDefinition) => {
@@ -155,6 +159,7 @@ export function useWorkflowListController({
     setWorkflows((items) => [copied, ...items])
     setWorkflow(copied)
     setActiveModule('workflow')
+    pushWorkspaceRecordPath(workflowPath(copied.id))
   }, [setActiveModule, setWorkflow, setWorkflows, workflows])
 
   const togglePinned = useCallback(async (item: WorkflowDefinition) => {
@@ -176,7 +181,10 @@ export function useWorkflowListController({
       const next = workflows.filter((item) => item.id !== id)
       const fallback = next[0] ?? createBlankWorkflow()
       setWorkflows(next.length ? next : [fallback])
-      if (getActiveExecutionWorkflowId() === id) setWorkflow(fallback)
+      if (getActiveExecutionWorkflowId() === id) {
+        setWorkflow(fallback)
+        pushWorkspaceRecordPath(workflowPath(fallback.id))
+      }
       return true
     } catch (deleteError) {
       useToastStore.getState().addToast('error', getErrorMessage(deleteError, '删除工作流失败'))
