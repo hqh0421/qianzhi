@@ -48,17 +48,21 @@ export function publicApiUrl(path = '') {
 }
 
 // ── 浏览器直连后端的流式接口 URL ──
-// SSE 当前禁止经过 Next.js Route Handler/rewrite。浏览器端优先使用当前页面 origin，
-// 这样无论是本地开发、IP 访问还是 HTTPS 域名部署都能自动对齐；SSR 场景回退到
-// NEXT_PUBLIC_API_BASE 或默认的 localhost:18080。
+// SSE 当前禁止经过 Next.js Route Handler/rewrite。
+// - 显式配置 NEXT_PUBLIC_API_BASE 时，始终直连该浏览器可访问的后端 origin。
+// - 本地开发时默认直连 dev.ps1 启动的 FastAPI 18080 端口，绝不能使用前端 origin。
+// - 生产同源部署时使用当前 origin；该 origin 必须由 Nginx/网关将 /api 直接路由到
+//   FastAPI，不能回落到 Next.js。生产前后端不同源时必须配置 NEXT_PUBLIC_API_BASE。
 export function directStreamApiUrl(path = '') {
   const normalizedPath = ensureLeadingSlash(path)
   const fullPath = normalizedPath.startsWith(API_PREFIX)
     ? normalizedPath
     : `${API_PREFIX}${normalizedPath === '/' ? '' : normalizedPath}`
-  const isBrowser = typeof window !== 'undefined'
-  const browserBackendOrigin = isBrowser
-    ? window.location.origin
-    : (process.env.NEXT_PUBLIC_API_BASE?.trim() || DEFAULT_BACKEND_ORIGIN)
+  const explicitBackendOrigin = process.env.NEXT_PUBLIC_API_BASE?.trim()
+  const isProductionBrowser =
+    typeof window !== 'undefined' && process.env.NODE_ENV === 'production'
+  const browserBackendOrigin = explicitBackendOrigin || (
+    isProductionBrowser ? window.location.origin : DEFAULT_BACKEND_ORIGIN
+  )
   return `${trimTrailingSlash(browserBackendOrigin)}${fullPath}`
 }
