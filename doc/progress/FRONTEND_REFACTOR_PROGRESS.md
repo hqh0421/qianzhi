@@ -226,7 +226,7 @@
 | FR-070-09-06 | 已完成 | `3f862dc` | `effd83c` | Codex | page.tsx 直连 feature imports，删除 4 个 compat stubs | TypeScript；style clean | 执行 FR-070-09-07 阶段收口 |
 | FR-070-09-07 | 已完成 | `effd83c` | 本记录所在提交 | Codex | 编辑器核心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | 文档审计；7 feature files 1491 行；style clean | 执行 FR-080 收尾治理 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
-| FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
+| FR-080 | 已完成 | `83f91aa` | 本记录所在提交 | Codex | 清理 compat 导出、架构文档更新、循环依赖检查、类型/样式冻结全量验证 | TypeScript；style clean；120 feature files 8437 行 | 重构完成 |
 
 ## 2026-08-20 FR-070-05-01 集成中心审计
 
