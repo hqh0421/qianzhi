@@ -171,7 +171,7 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
-| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | Settings 展示块已迁移，page 686 行 | 审计 FR-070-06-06-00 controller |
+| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | Controller 整体边界已审计 | 执行 FR-070-06-06-01 controller |
 | FR-070-06-01 | 已完成 | `3660820` | `55d84f3` | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
 | FR-070-06-02 | 已完成 | `55d84f3` | `ceb87f1` | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
 | FR-070-06-03 | 已完成 | `ceb87f1` | `4cbb086` | Codex | knowledge types、content/strategy 常量、tab/polling/content helper 与纯测试 | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-06-04 feature API facade |
@@ -181,7 +181,8 @@
 | FR-070-06-05-02 | 已完成 | `625287b` | `115ec04` | Codex | KnowledgeDocumentsView toolbar/table/empty/rows/pagination 无状态展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-03 Segments |
 | FR-070-06-05-03 | 已完成 | `115ec04` | `bc9150d` | Codex | KnowledgeSegmentsPanel 与 KnowledgeSegmentEditModal 受控展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-04 Modals |
 | FR-070-06-05-04 | 已完成 | `bc9150d` | `6ddbbf0` | Codex | KnowledgeManualDocumentModal/KnowledgeConfirmModal 受控展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-05 Settings |
-| FR-070-06-05-05 | 已完成 | `6ddbbf0` | 本记录所在提交 | Codex | 452 行 KnowledgeSettingsView 与 process/reindex typed controlled props | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-06-06-00 controller |
+| FR-070-06-05-05 | 已完成 | `6ddbbf0` | `82c4bb5` | Codex | 452 行 KnowledgeSettingsView 与 process/reindex typed controlled props | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-06-06-00 controller |
+| FR-070-06-06-00 | 已完成 | `82c4bb5` | 本记录所在提交 | Codex | 685 行 page、42 state、8 effect、2 ref、3 callback、19 actions/controller 闭包审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-06-06-01 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -551,6 +552,16 @@
 - 规模：page 从约 1000 行降至 686 行；Settings view 452 行。行数变化仅来自功能块所有权迁移。
 - 门禁：TypeScript 通过；API/model/页面 `7 passed` 且非更新视觉截图通过；`git diff --check` 与相对 `6ddbbf0` 样式冻结通过。
 - 下一步唯一入口：FR-070-06-06-00，只审计 page 剩余 state/effects/actions 的闭包、controller 输入输出与必须整体迁移的边界；运行代码零改动。
+## 2026-08-21 FR-070-06-06-00 Knowledge Controller 审计
+
+- 状态：已完成；运行代码零改动。
+- 基线提交：`82c4bb5`；结果提交：本记录所在提交。
+- 当前事实：page 685 行，仍持有 42 个 useState 调用、8 个 effects、2 refs、3 callbacks、19 个 load/upload/document/segment/settings/reindex actions，以及 filteredDocs/strategy visibility 派生值。
+- 整体迁移边界：除 params/searchParams 与最终 JSX 组合外，所有 state/effect/ref/derived/actions 必须作为单一 `useKnowledgeDetailController(kbId, initialTab)` 原文搬运；禁止分批迁移 effect 闭包或在迁移时重写状态结构。
+- 时序冻结：loadKb/loadDocs 首载、2 秒 polling、settings tab 三请求、embedding default/prev ref 自动保存、dirty JSON 比较、upload 串行、segment save 后刷新、save settings→process rule→可选 reindex、3/5 秒延迟刷新全部保持。
+- 输出边界：controller 返回所有 controlled view props、setters 和 callbacks；page 只负责 useParams/useSearchParams、loading fallback、功能块组合与原条件/sibling 顺序。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；CSS/public 与运行代码零变更。
+- 下一步唯一入口：FR-070-06-06-01，新增单一 controller 并整体机械搬运 state/effects/refs/derived/actions；页面只等名解构，不改变任何逻辑、请求、DOM 或样式。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
