@@ -51,7 +51,7 @@ import type { UploadedFile } from '@/hooks/use-file-upload'
 import type {
   WorkflowPublicationSummary,
   WorkflowPublishValues,
-} from '@/components/workflow/workflow-publish-dialog'
+} from '@/features/workflows/components/workflow-publish-dialog'
 import {
   defaultPublishSurfaceValues,
   displayConversationTitle,
@@ -122,15 +122,15 @@ const WorkflowRightPanel = dynamic(
   { ssr: false },
 )
 const WorkflowRunDialog = dynamic(
-  () => import('@/components/workflow/workflow-run-dialog').then(module => module.WorkflowRunDialog),
+  () => import('@/features/workflows/components/workflow-run-dialog').then(module => module.WorkflowRunDialog),
   { ssr: false },
 )
 const WorkflowPublishDialog = dynamic(
-  () => import('@/components/workflow/workflow-publish-dialog').then(module => module.WorkflowPublishDialog),
+  () => import('@/features/workflows/components/workflow-publish-dialog').then(module => module.WorkflowPublishDialog),
   { ssr: false },
 )
 const CanvasToolbar = dynamic(
-  () => import('@/components/workflow/canvas-toolbar').then(module => module.CanvasToolbar),
+  () => import('@/features/workflows/components/canvas-toolbar').then(module => module.CanvasToolbar),
   { ssr: false },
 )
 
