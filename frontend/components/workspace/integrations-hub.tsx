@@ -83,6 +83,7 @@ import { PluginInstallationSummary } from '@/features/integrations/components/pl
 import { PluginReleaseOperations } from '@/features/integrations/components/plugin-release-operations'
 import { PluginConnectionSummary } from '@/features/integrations/components/plugin-connection-summary'
 import { PluginConnectionRows } from '@/features/integrations/components/plugin-connection-rows'
+import { GmailMailboxDrawer } from '@/features/integrations/components/gmail-mailbox-drawer'
 import {
   authorizationModeLabels,
   availabilityLabels,
@@ -877,75 +878,19 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
         {primaryTab === 'plugins' && pluginView === 'mine' ? (
           <>
             {mailboxConnectionId ? (
-              <div
-                className="marketplaceMailboxBackdrop"
-                onMouseDown={() => { setMailboxConnectionId(''); setMailboxMessages([]); setMailboxMessageDetail(null); setMailboxError('') }}
-                role="presentation"
-              >
-                <section
-                  aria-label="Gmail 邮件预览"
-                  aria-modal="true"
-                  className="marketplaceMailbox marketplaceMailboxDrawer"
-                  onMouseDown={(event) => event.stopPropagation()}
-                  role="dialog"
-                >
-                  <form className="marketplaceMailboxHeader" onSubmit={handleMailboxSearch}>
-                    <div className="marketplaceMailboxTitle">
-                      <span><Mail size={18} /></span>
-                      <div>
-                        <p>Gmail 邮箱</p>
-                        <h2>邮件浏览</h2>
-                      </div>
-                    </div>
-                    <label className="marketplaceMailboxSearch">
-                      <Search size={15} />
-                      <input aria-label="搜索 Gmail 邮件" onChange={(event) => setMailboxQuery(event.target.value)} placeholder="主题、发件人或关键词" value={mailboxQuery} />
-                    </label>
-                    <button className="ghostButton primaryAction" disabled={loadingMailbox} type="submit">查询</button>
-                    <button aria-label="关闭邮件预览" className="marketplaceCardAction" onClick={() => { setMailboxConnectionId(''); setMailboxMessages([]); setMailboxMessageDetail(null); setMailboxError('') }} title="关闭" type="button"><X size={18} /></button>
-                  </form>
-                  {mailboxError ? <div className="marketplaceInlineError marketplaceMailboxError" role="alert">{mailboxError}</div> : null}
-                  <div className="marketplaceMailboxWorkspace">
-                    <section className="marketplaceMailboxListPane" aria-label="邮件列表">
-                      <div className="marketplaceMailboxPaneTitle"><strong>最近邮件</strong><span>{mailboxMessages.length ? `${mailboxMessages.length} 封` : '最近 10 封'}</span></div>
-                      {loadingMailbox ? <div className="marketplaceMailboxEmpty">正在读取邮件</div> : null}
-                      {!loadingMailbox && !mailboxError && mailboxMessages.length === 0 ? <div className="marketplaceMailboxEmpty">没有匹配的邮件</div> : null}
-                      {!loadingMailbox && mailboxMessages.length ? (
-                        <div className="marketplaceMailboxMessages">
-                          {mailboxMessages.map((message) => (
-                            <button
-                              aria-pressed={mailboxMessageDetail?.id === message.id}
-                              className={`marketplaceMailboxMessage ${mailboxMessageDetail?.id === message.id ? 'active' : ''}`}
-                              key={message.id}
-                              onClick={() => void loadMailboxMessage(message.id)}
-                              type="button"
-                            >
-                              <div><strong>{message.subject || '无主题'}</strong><span>{message.from || '未知发件人'}</span></div>
-                              <time>{message.date}</time>
-                              <p>{message.snippet}</p>
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                    </section>
-                    <section className="marketplaceMailboxReadingPane" aria-label="邮件正文">
-                      {loadingMailboxMessage ? <div className="marketplaceMailboxEmpty">正在读取邮件正文</div> : null}
-                      {!loadingMailboxMessage && !mailboxMessageDetail ? (
-                        <div className="marketplaceMailboxReadingEmpty"><Mail size={24} /><strong>选择一封邮件</strong><span>邮件正文会在这里打开，无需离开插件管理页。</span></div>
-                      ) : null}
-                      {mailboxMessageDetail ? (
-                        <article className="marketplaceMailboxDetail">
-                          <div><strong>{mailboxMessageDetail.subject || '无主题'}</strong><span>{mailboxMessageDetail.from || '未知发件人'} · {mailboxMessageDetail.date}</span></div>
-                          <pre>{mailboxMessageDetail.bodyText || '这封邮件没有可展示的纯文本正文。'}</pre>
-                          {mailboxMessageDetail.bodyTruncated ? <p>正文过长，仅展示前 20,000 个字符。</p> : null}
-                        </article>
-                      ) : null}
-                    </section>
-                  </div>
-                </section>
-              </div>
-            ) : null}
-          </>
+              <GmailMailboxDrawer
+                error={mailboxError}
+                loading={loadingMailbox}
+                loadingMessage={loadingMailboxMessage}
+                messageDetail={mailboxMessageDetail}
+                messages={mailboxMessages}
+                onClose={() => { setMailboxConnectionId(''); setMailboxMessages([]); setMailboxMessageDetail(null); setMailboxError('') }}
+                onQueryChange={setMailboxQuery}
+                onSearch={handleMailboxSearch}
+                onSelectMessage={(messageId) => void loadMailboxMessage(messageId)}
+                query={mailboxQuery}
+              />
+            ) : null}          </>
         ) : null}
 
         {rollbackPreview ? (
