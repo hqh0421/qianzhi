@@ -4,12 +4,13 @@ import Link from 'next/link'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import {
-  ArrowLeft, Database, FileText, Upload, Plus, Trash2,
+  FileText, Upload, Plus, Trash2,
   CheckCircle2, XCircle, Clock, Search, Eye,
-  Settings, Loader2, FileDown, Target, MoreHorizontal,
-  RefreshCw, ChevronRight, Edit3, Save, X, Copy, BarChart3,
+  Loader2, FileDown, MoreHorizontal,
+  RefreshCw, ChevronRight, Edit3, Save, X, Copy,
 } from 'lucide-react'
 import { formatDateTime } from '@/lib/datetime'
+import { KnowledgeDetailSidebar, KnowledgeDetailTopBar } from '@/features/knowledge/components/knowledge-detail-chrome'
 import {
   createManualKnowledgeDocument,
   deleteKnowledgeDocument,
@@ -548,34 +549,15 @@ export default function KnowledgeDetailPage() {
 
   return (
     <div className="kbDetailPage">
-      {/* Top Header */}
-      <div className="kdTopBar">
-        <div className="kdTopBarLeft">
-          <Link href="/knowledge" className="kdTopBarBack"><ArrowLeft size={16} /></Link>
-          <div className="kdTopBarIcon"><Database size={16} /></div>
-          <div>
-            <div className="kdTopBarTitle">{kb.name}</div>
-            <div className="kdTopBarDesc">{kb.description || '知识库描述'}</div>
-          </div>
-        </div>
-      </div>
+      <KnowledgeDetailTopBar knowledgeBase={kb} />
 
       <div className="kdMainLayout">
-        {/* Left Sidebar */}
-        <div className="kdSidebar">
-          <button className={`kdSidebarItem ${tab === 'documents' ? 'active' : ''}`} onClick={() => { setTab('documents'); setSelDoc(null) }}>
-            <FileText size={16} /> 文档
-          </button>
-          <Link href={`/knowledge/${kbId}/hit-testing`} className={`kdSidebarItem ${tab === 'hitTesting' ? 'active' : ''}`}>
-            <Target size={16} /> 召回测试
-          </Link>
-          <Link href={`/knowledge/${kbId}/statistics`} className={`kdSidebarItem ${tab === 'statistics' ? 'active' : ''}`}>
-            <BarChart3 size={16} /> 查询统计
-          </Link>
-          <button className={`kdSidebarItem ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
-            <Settings size={16} /> 设置
-          </button>
-        </div>
+        <KnowledgeDetailSidebar
+          knowledgeBaseId={kbId}
+          tab={tab}
+          onSelectDocuments={() => { setTab('documents'); setSelDoc(null) }}
+          onSelectSettings={() => setTab('settings')}
+        />
 
         {/* Main Content */}
         <div className="kdContentArea">

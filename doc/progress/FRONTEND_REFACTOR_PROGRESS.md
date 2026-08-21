@@ -171,12 +171,13 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
-| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | 展示功能块边界已审计 | 执行 FR-070-06-05-01 Header/Sidebar |
+| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | Header/Sidebar 展示块已迁移 | 执行 FR-070-06-05-02 Documents |
 | FR-070-06-01 | 已完成 | `3660820` | `55d84f3` | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
 | FR-070-06-02 | 已完成 | `55d84f3` | `ceb87f1` | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
 | FR-070-06-03 | 已完成 | `ceb87f1` | `4cbb086` | Codex | knowledge types、content/strategy 常量、tab/polling/content helper 与纯测试 | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-06-04 feature API facade |
 | FR-070-06-04 | 已完成 | `4cbb086` | `af15d30` | Codex | 13 个 knowledge detail Response-preserving API facade 与页面零直接 fetch | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-06-05-00 展示功能块 |
-| FR-070-06-05-00 | 已完成 | `af15d30` | 本记录所在提交 | Codex | 1243 行页面 Header/Sidebar/Documents/Settings/Segments/Modal props/DOM 边界审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-06-05-01 Header/Sidebar |
+| FR-070-06-05-00 | 已完成 | `af15d30` | `3892d51` | Codex | 1243 行页面 Header/Sidebar/Documents/Settings/Segments/Modal props/DOM 边界审计 | TypeScript；API/model/页面 `7 passed`；运行代码零改动 | 执行 FR-070-06-05-01 Header/Sidebar |
+| FR-070-06-05-01 | 已完成 | `3892d51` | 本记录所在提交 | Codex | KnowledgeDetailTopBar/Sidebar 无状态展示与父级 tab/selDoc callbacks | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-02 Documents |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -499,6 +500,15 @@
 - 最小顺序：05-01 TopBar+Sidebar；05-02 Documents；05-03 RightPanel+segment modal；05-04 manual+confirm modals；05-05 Settings controlled view；随后 06 controller 整体迁移。
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；CSS/public 与运行代码零变更。
 - 下一步唯一入口：FR-070-06-05-01，只提取 TopBar 与 Sidebar 无状态展示；父页面保留 tab/selDoc 状态和切换 callback，不改变 DOM、文案、href、className 或 icon size。
+## 2026-08-21 FR-070-06-05-01 Knowledge Detail Header/Sidebar
+
+- 状态：已完成。
+- 基线提交：`3892d51`；结果提交：本记录所在提交。
+- 实际修改：新增 `KnowledgeDetailTopBar` 与 `KnowledgeDetailSidebar` 两个无状态功能块；页面只传 kb/kbId/tab 与 documents/settings callbacks。
+- 状态/逻辑冻结：tab、selDoc 与 setters 仍由 page 持有；documents 点击仍按原顺序 setTab 后清 selDoc，settings 仍只 setTab；两个 Link href 和 active 条件不变。
+- DOM/视觉冻结：组件根直接替代原 `.kdTopBar`/`.kdSidebar`，未增加 wrapper；节点顺序、className、文案、fallback、icon 与 size 完全保留；CSS/public 零变更。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed` 且截图非更新模式通过；`git diff --check` 与相对 `3892d51` 样式冻结通过。
+- 下一步唯一入口：FR-070-06-05-02，只提取 Documents toolbar/table/pagination 无状态展示；父页面保留 search/upload/loading/docs/paging 状态及全部 actions。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
