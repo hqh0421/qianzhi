@@ -171,8 +171,9 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
-| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | 单体职责审计完成 | 执行 FR-070-06-02 冻结专项基线 |
-| FR-070-06-01 | 已完成 | `3660820` | 本记录所在提交 | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
+| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | 专项 API/视觉/交互基线已冻结 | 执行 FR-070-06-03 纯 model/types |
+| FR-070-06-01 | 已完成 | `3660820` | `55d84f3` | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
+| FR-070-06-02 | 已完成 | `55d84f3` | 本记录所在提交 | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -457,6 +458,15 @@
 - 最小顺序：专项基线 → 纯 model/types → feature API facade → header/tabs 与各无状态 section → modal/detail 展示 → 单一 controller → route/feature 所有权复扫 → 阶段收口。
 - 门禁：TypeScript 通过；既有全局视觉/交互 17 项为 14 passed、3 个历史已知失败（workspace shell 12 pixels；会话删除旧按钮定位；工作流删除旧标题定位），与本审计零代码改动无因果关系；CSS/public 零变更。
 - 下一步唯一入口：FR-070-06-02，只新增知识库详情 mock、桌面截图与 API/交互 characterization tests；不得修改生产 TS/TSX、CSS/public。
+## 2026-08-21 FR-070-06-02 知识库详情专项基线
+
+- 状态：已完成；生产 TS/TSX、CSS/public 零改动。
+- 基线提交：`55d84f3`；结果提交：本记录所在提交。
+- 新增门禁：稳定 auth/workspace、knowledge base/documents/segments、embedding/rerank/process-rule mocks；固定 1440×900 桌面截图 `knowledge-detail-page.png`。
+- 行为/API 契约：覆盖详情与文档表加载、手工文档 POST body、segment panel/edit PUT、settings 模型/rule 加载、名称 dirty state 与保存按钮启用。
+- 迭代记录：首次运行因缺少登录 cookie 被 auth guard 导向登录页，未生成快照；补齐与应用一致的 cookie/user/workspace mock 后 `3 passed`，随后非更新模式复验仍为 `3 passed`。
+- 门禁：TypeScript 通过；知识库详情专项视觉/交互 `3 passed`；`git diff --check` 通过；相对 `55d84f3` 无生产 CSS/public 变化。
+- 下一步唯一入口：FR-070-06-03，只提取知识库详情纯 types/constants/derived helpers 并补纯 model 测试；禁止修改 DOM、文案、CSS/public、请求与 effect 时序。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
