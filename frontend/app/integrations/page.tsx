@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { ToastContainer } from '@/components/ui/toast-container'
-import { IntegrationsHub } from '@/components/workspace/integrations-hub'
+import { IntegrationsHub } from '@/features/integrations/components/integrations-hub'
 import './page.css'
 
 export default function IntegrationsPage() {

@@ -148,7 +148,7 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Controller 整体迁移完成 | 执行 FR-070-05-09 route/feature 复扫 |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Route 已直连 feature，legacy 组件路径已移除 | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
@@ -168,7 +168,8 @@
 | FR-070-05-07-04 | 已完成 | `7f84597` | `fb6a1fd` | Codex | ProviderConfigModal guide/fields/callback/actions/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-08-00 controller |
 | FR-070-05-08-00 | 已完成 | `fb6a1fd` | `6e582f4` | Codex | 50 state、2 effect、25 actions 与 controller 闭包/输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-05-08-01 controller |
 | FR-070-05-08-01 | 已完成 | `6e582f4` | `4a51c03` | Codex | useIntegrationsController 整体迁移 state/effects/derived/actions，页面等名解构 | TypeScript；API/model/页面 `7 passed`；后续修正 CR | 执行 FR-070-05-08-02 换行门禁修正 |
-| FR-070-05-08-02 | 已完成 | `4a51c03` | 本记录所在提交 | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
+| FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
+| FR-070-05-09 | 已完成 | `87e1146` | 本记录所在提交 | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -419,6 +420,17 @@
 - 历史处理：不改写已推送提交，以本独立修正提交保留可审计记录；后续组合命令必须先显式确认门禁结果再提交。
 - 下一步唯一入口：FR-070-05-09 route/feature 所有权复扫。
 
+## 2026-08-21 FR-070-05-09 Route/Feature 所有权复扫
+
+- 状态：已完成。
+- 基线提交：`87e1146`；结果提交：本记录所在提交。
+- 所有权调整：将唯一被 `/integrations` route 消费的 `IntegrationsHub` 从 legacy `components/workspace` 路径迁入 `features/integrations/components`；route 直接导入 feature，旧路径不再存在消费者。
+- 依赖复扫：view 仅组合 feature components、controller、纯 model label 与 3 个 type-only DTO；不再直接持有 integrations transport、state、effect 或 API actions。
+- 兼容边界：`frontend/lib/integrations.ts` 仍是 feature API facade/model types 的 transport/DTO 来源，留待 FR-080 全局消费者扫描后再决定清理，不在本步骤改动请求契约。
+- 规模证据：`IntegrationsHub` 保持 571 行，`useIntegrationsController` 保持 820 行；本步骤仅移动所有权、改 route import 和清理失效 import，不改变 JSX、DOM、文案或行为。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed` 且视觉基线未更新；`git diff --check` 通过；相对 `87e1146` 无 CSS/public 变更。
+- 回滚方式：`git revert <FR-070-05-09 结果提交>`。
+- 下一步唯一入口：FR-070-05-10 集成中心阶段收口，只复扫职责、所有权、依赖、API、行数、CSS/public 与门禁证据，不修改运行代码。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成

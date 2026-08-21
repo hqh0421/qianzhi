@@ -1,6 +1,5 @@
 'use client'
 
-import { type FormEvent, useEffect, useState } from 'react'
 import {
   BookOpenText,
   BriefcaseBusiness,
@@ -20,60 +19,9 @@ import {
   Settings2,
   X,
 } from 'lucide-react'
-import type { WorkspaceMcpServer } from '@/lib/agent-registry'
 import { McpServerManager } from '@/components/workspace/integrations/mcp-server-manager'
 import { McpToolManager } from '@/components/workspace/integrations/mcp-tool-manager'
 import { SkillManager } from '@/components/workspace/integrations/skill-manager'
-import {
-  connectWorkspaceIntegration,
-  disconnectIntegrationConnection,
-  getGmailMessage,
-  getIntegrationInstallationImpact,
-  getIntegrationUpgradePreview,
-  getIntegrationRollbackPreview,
-  listGmailMessages,
-  listOutlookActionExecutions,
-  installIntegration,
-  listIntegrationActionBindings,
-  listIntegrationConnections,
-  listIntegrationCatalog,
-  listIntegrationInstallations,
-  listIntegrationReleaseOperations,
-  listIntegrationProviderConfigs,
-  listIntegrationSetupStatus,
-  saveIntegrationProviderConfig,
-  setIntegrationActionBinding,
-  startGmailAuthorization,
-  startGitHubAuthorization,
-  startGoogleCalendarAuthorization,
-  startOutlookAuthorization,
-  startNotionAuthorization,
-  refreshIntegrationConnection,
-  runIntegrationAcceptance,
-  reconcileOutlookActionExecution,
-  uninstallIntegration,
-  updateIntegrationInstallation,
-  upgradeIntegration,
-  rollbackIntegration,
-  type IntegrationCatalogItem,
-  type IntegrationAuthorizationMode,
-  type IntegrationReleaseOperation,
-  type IntegrationActionId,
-  type IntegrationInstallation,
-  type IntegrationProvider,
-  type NativeIntegrationProvider,
-  type IntegrationUpgradePreview,
-  type IntegrationRollbackPreview,
-  type IntegrationProviderConfigOverview,
-  type IntegrationSetupStatusItem,
-  type IntegrationCatalogResponse,
-  type IntegrationActionBinding,
-  type IntegrationConnection,
-  type IntegrationAcceptanceResponse,
-  type IntegrationActionExecution,
-  type GmailMessageSummary,
-  type GmailMessageDetail,
-} from '@/features/integrations/api/integrations'
 import { IntegrationsHeader } from '@/features/integrations/components/integrations-header'
 import { PluginSubnav } from '@/features/integrations/components/plugin-subnav'
 import { IntegrationBrandIcon, PluginCatalog } from '@/features/integrations/components/plugin-catalog'
@@ -86,18 +34,12 @@ import { PluginConnectionRows } from '@/features/integrations/components/plugin-
 import { GmailMailboxDrawer } from '@/features/integrations/components/gmail-mailbox-drawer'
 import { ProviderConfigModal } from '@/features/integrations/components/provider-config-modal'
 import { useIntegrationsController } from '@/features/integrations/hooks/use-integrations-controller'
-import {
-  authorizationModeLabels,
-  availabilityLabels,
-  componentTypeLabels,
-  filterMineInstallations,
-  installationStatusLabels,
-  providerNames,
-  riskLabels,
-  type MineFilter,
-  type PluginView,
-  type PrimaryTab,
-} from '@/features/integrations/model/integrations'
+import { riskLabels } from '@/features/integrations/model/integrations'
+import type {
+  IntegrationInstallation,
+  IntegrationProvider,
+  NativeIntegrationProvider,
+} from '@/features/integrations/api/integrations'
 export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: string }) {
   const {
     servers,
