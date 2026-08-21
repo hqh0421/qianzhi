@@ -1,7 +1,7 @@
 'use client'
 
 import { Play, Square } from 'lucide-react'
-import { NodePanel } from './node-panel'
+import { NodePanel } from '@/features/workflows/components/node-panel'
 import { CopilotPanel } from '@/components/workspace/copilot-panel'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowRun } from '@/lib/workflows'
 
