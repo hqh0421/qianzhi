@@ -148,7 +148,7 @@
 | FR-070-04-08-01 | 已完成 | `f5f0319` | 本记录所在提交 | Codex | useModelSettingsController、8 行适配器、queue/CRUD/default/toggle/test 闭包 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-09 路由/feature 所有权复扫 |
 | FR-070-04-09 | 已完成 | `6a6c985` | 本记录所在提交 | Codex | 8 行适配器 feature 归属、24 行 route 直连 feature、app-local/依赖复扫 | TypeScript；model/API/页面 `14 passed`；联合视觉/交互 `27 passed` | 执行 FR-070-04-10 阶段收口 |
 | FR-070-04-10 | 已完成 | `5a306ba` | 本记录所在提交 | Codex | 模型设置职责/所有权/依赖/API/行数/CSS/public/门禁复扫 | 文档审计；复用 `5a306ba` 完整门禁证据 | 执行 FR-070-05-01 集成中心审计 |
-| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Provider/Connection/Mailbox 展示拆分完成 | 审计 FR-070-05-08-00 controller |
+| FR-070-05 | 进行中 | `f1a11ed` | - | Codex | 集成中心渐进拆分 | Controller 闭包审计完成 | 执行 FR-070-05-08-01 controller |
 | FR-070-05-01 | 已完成 | `f1a11ed` | `ea02993` | Codex | 1521 行 IntegrationsHub、51 state、2 effect、29 actions、API/DOM/CSS/public 与最小迁移顺序 | 文档审计；运行代码零改动 | 执行 FR-070-05-02 冻结基线 |
 | FR-070-05-02 | 已完成 | `ea02993` | `07ed54d` | Codex | 集成中心 auth/API mock、市场桌面截图、搜索/分类/详情/安装/我的页门禁 | TypeScript；集成中心 `3 passed` | 执行 FR-070-05-03 纯 model/types |
 | FR-070-05-03 | 已完成 | `07ed54d` | `4b38d95` | Codex | integrations view types、labels/actions、发布状态与“我的插件”筛选纯 model | TypeScript；model+页面 `6 passed` | 执行 FR-070-05-04 API 门面 |
@@ -165,7 +165,8 @@
 | FR-070-05-07-01 | 已完成 | `97be14a` | `39673a7` | Codex | PluginConnectionSummary summary/OAuth/workspace connect/toggle 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-02 Inline connection rows |
 | FR-070-05-07-02 | 已完成 | `39673a7` | `2f7d42f` | Codex | PluginConnectionRows identity/actions/commands/acceptance/reconciliation 展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-03 Gmail mailbox |
 | FR-070-05-07-03 | 已完成 | `2f7d42f` | `7f84597` | Codex | GmailMailboxDrawer form/list/reading/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 执行 FR-070-05-07-04 Provider config modal |
-| FR-070-05-07-04 | 已完成 | `7f84597` | 本记录所在提交 | Codex | ProviderConfigModal guide/fields/callback/actions/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-08-00 controller |
+| FR-070-05-07-04 | 已完成 | `7f84597` | `fb6a1fd` | Codex | ProviderConfigModal guide/fields/callback/actions/overlay 无状态展示 | TypeScript；API/model/页面 `7 passed` | 审计 FR-070-05-08-00 controller |
+| FR-070-05-08-00 | 已完成 | `fb6a1fd` | 本记录所在提交 | Codex | 50 state、2 effect、25 actions 与 controller 闭包/输出审计 | 文档审计；运行代码零改动 | 执行 FR-070-05-08-01 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -384,6 +385,17 @@
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；截图通过；相对 `7f84597` 无 CSS/public 变更；`git diff --check` 通过。
 - 回滚方式：`git revert <FR-070-05-07-04 结果提交>`。
 - 下一步唯一入口：FR-070-05-08-00，只审计剩余 state/effects/actions 与单一 controller 输入输出，不先移动运行代码。
+## 2026-08-21 FR-070-05-08-00 Integrations controller 审计
+
+- 状态：已完成。
+- 基线提交：`fb6a1fd`；结果提交：本记录所在提交。
+- 当前事实：主组件 1047 行，持有 50 组 state、2 个 effect、25 个 refresh/load/open/handle actions；首 effect 依赖 query/category/catalogReload/workspaceId 并带 active guard，OAuth effect 仅 mount 并 replaceState。
+- 整体迁移结论：所有 state、两个 effects、四类 maps/filtered derived values 与 25 个 actions 必须作为单一 `useIntegrationsController(workspaceId)` 整体搬运；禁止按 API 域拆多个 hook，以免改变闭包、刷新次数和 pending 排他。
+- controller 输出：页面组合所需 state/setters、catalog/installations/config/setup/connections/bindings maps、filtered installations、preview/modal/mailbox state，以及当前 callbacks；`servers/setServers` 可留 view adapter，因为仅服务 custom MCP 子页且无 integrations API。
+- effect/事件冻结：并行 Promise.all 顺序与 active guard、OAuth query 解析/replaceState、mailbox 默认 query closure、upgrade/rollback preview confirmation、setup refresh fallback 均原样复制。
+- 适配器约束：主组件只调用 hook 并组合现有 feature components/尚未拆的 upgrade/detail/custom views；不得借 controller 步骤修改 JSX、文案、CSS/public 或错误处理。
+- 门禁：文档审计，运行代码零改动；当前 TypeScript、专项 `7 passed` 与样式冻结证据有效。
+- 下一步唯一入口：FR-070-05-08-01，新增单一 `useIntegrationsController` 并整体搬运 state/effects/derived/actions；页面只解构，不分批提交闭包。
 
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
