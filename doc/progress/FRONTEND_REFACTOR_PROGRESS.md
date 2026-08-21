@@ -201,6 +201,7 @@
 | FR-070-07-05-02-04 | 已完成 | `64ef27f` | `9f4a20e` | Codex | 受控 TableColumnConfigDrawer + TableRowDrawer | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-05 enrichment drawer |
 | FR-070-07-05-02-05 | 已完成 | `9f4a20e` | `6cd1339` | Codex | 受控 TableEnrichmentDrawer + enrichmentOptions + EnrichmentOption type | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-06 dialog |
 | FR-070-07-05-02-06 | 已完成 | `6cd1339` | `3dcf4bc` | Codex | 受控 TableDetailDialog overlay + 页面零 lucide-react import | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-07-06-00 controller |
+| FR-070-07-06-00 | 已完成 | `87f2537` | 本记录所在提交 | Codex | 42 state/2 effect/2 memo/29 actions/死状态审计 | 文档审计；运行代码零改动 | 执行 FR-070-07-06-01 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -742,6 +743,17 @@
 - 规模：page 从 717 行降至 689 行；页面不再直接依赖 lucide-react。
 - 回滚方式：`git revert 3dcf4bc`。
 - 下一步唯一入口：FR-070-07-06-00，审计 page 剩余 state/effects/actions 的闭包与 controller 输入输出。
+## 2026-08-21 FR-070-07-06-00 数据表详情 Controller 审计
+
+- 状态：已完成；运行代码零改动。
+- 基线提交：`87f2537`；结果提交：本记录所在提交。
+- 当前事实：page 689 行，持有 42 useState、1 useRef、2 useEffect、2 useMemo、29 个 actions/callbacks。
+- 整体迁移边界：除 params/useParams 与最终 JSX 组合外，所有 state/effect/ref/derived/actions 必须作为单一 `useTableDetailController(tableId)` 原文搬运；禁止分批迁移 effect 闭包或重写状态结构。
+- 时序冻结：loadEverything 首载、Ctrl+F/Escape 键盘 effect、loadRowsOnly 查询/排序/limit 1000、persistTable metadata、startResize mousemove/mouseup listener、CSV import finally 清理 input value、布尔 toggle updateRow 均保持。
+- 死状态：`renamingColumn` 与 `focusCell` 声明后未被任何 JSX、prop 或 callback 读取；controller 整体迁移时保留声明以保持行为等价，FR-080 可清理。
+- controller 输出：页面组合所需全部 state/setters、columns/displayRows/allSelected 派生值、29 个 callbacks；page 只负责 useParams、fileInputRef 与功能块组合。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；CSS/public 与运行代码零变更。
+- 下一步唯一入口：FR-070-07-06-01，新增单一 `useTableDetailController` 并整体搬运；页面只等名解构。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
