@@ -47,6 +47,28 @@ export interface KnowledgeModelConfigItem {
   is_default: boolean
 }
 
+export interface KnowledgeProcessRule {
+  mode: string
+  rules: {
+    chunk_token_num?: number
+    chunk_overlap?: number
+    separator?: string
+    strategy?: string
+    similarity_threshold?: number
+    window_step?: number
+    parent_chunk_size?: number
+    child_chunk_size?: number
+    [key: string]: unknown
+  }
+}
+
+export interface KnowledgeReindexResult {
+  ok: boolean
+  reindexed?: number
+  total?: number
+  errors?: Array<{ doc_id: string; error: string }>
+  message?: string
+}
 export type KnowledgeDetailTab = 'documents' | 'hitTesting' | 'statistics' | 'settings'
 
 export interface ContentTypeConfig {

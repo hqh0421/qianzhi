@@ -171,7 +171,7 @@
 | FR-070-05-08-02 | 已完成 | `4a51c03` | `87e1146` | Codex | controller hook 5 行 CR 尾随字符清理与门禁复验 | TypeScript；API/model/页面 `7 passed`；diff clean | 执行 FR-070-05-09 route/feature 复扫 |
 | FR-070-05-09 | 已完成 | `87e1146` | `4e348dc` | Codex | IntegrationsHub 迁入 feature、route 直连 feature、legacy consumer/样式复扫 | TypeScript；API/model/页面 `7 passed`；diff/style clean | 执行 FR-070-05-10 阶段收口 |
 | FR-070-05-10 | 已完成 | `4e348dc` | 本记录所在提交 | Codex | 集成中心职责/所有权/依赖/API/行数/CSS/public/门禁收口复扫 | TypeScript；API/model/页面 `7 passed`；审计 clean | 执行 FR-070-06-01 知识库详情审计 |
-| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | Modal 展示块已迁移 | 执行 FR-070-06-05-05 Settings |
+| FR-070-06 | 进行中 | `3660820` | - | Codex | 知识库详情渐进拆分 | Settings 展示块已迁移，page 686 行 | 审计 FR-070-06-06-00 controller |
 | FR-070-06-01 | 已完成 | `3660820` | `55d84f3` | Codex | 1299 行、42 state、8 effect、16 fetch、DOM/CSS/API 与最小迁移顺序审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-06-02 冻结专项基线 |
 | FR-070-06-02 | 已完成 | `55d84f3` | `ceb87f1` | Codex | 知识库详情 auth/API mock、桌面截图、manual/segment/settings characterization | TypeScript；知识库详情 `3 passed`；style clean | 执行 FR-070-06-03 纯 model/types |
 | FR-070-06-03 | 已完成 | `ceb87f1` | `4cbb086` | Codex | knowledge types、content/strategy 常量、tab/polling/content helper 与纯测试 | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-06-04 feature API facade |
@@ -180,7 +180,8 @@
 | FR-070-06-05-01 | 已完成 | `3892d51` | `625287b` | Codex | KnowledgeDetailTopBar/Sidebar 无状态展示与父级 tab/selDoc callbacks | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-02 Documents |
 | FR-070-06-05-02 | 已完成 | `625287b` | `115ec04` | Codex | KnowledgeDocumentsView toolbar/table/empty/rows/pagination 无状态展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-03 Segments |
 | FR-070-06-05-03 | 已完成 | `115ec04` | `bc9150d` | Codex | KnowledgeSegmentsPanel 与 KnowledgeSegmentEditModal 受控展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-04 Modals |
-| FR-070-06-05-04 | 已完成 | `bc9150d` | 本记录所在提交 | Codex | KnowledgeManualDocumentModal/KnowledgeConfirmModal 受控展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-05 Settings |
+| FR-070-06-05-04 | 已完成 | `bc9150d` | `6ddbbf0` | Codex | KnowledgeManualDocumentModal/KnowledgeConfirmModal 受控展示 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-06-05-05 Settings |
+| FR-070-06-05-05 | 已完成 | `6ddbbf0` | 本记录所在提交 | Codex | 452 行 KnowledgeSettingsView 与 process/reindex typed controlled props | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-06-06-00 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -540,6 +541,16 @@
 - 迁移纠错：首次按首个 closing div 截取确认弹窗留下旧 JSX 尾段，未提交；立即按页面根尾部重建并经 TypeScript/视觉门禁确认结构正确。
 - 门禁：TypeScript 通过；API/model/页面 `7 passed`；`git diff --check` 与相对 `bc9150d` 样式冻结通过。
 - 下一步唯一入口：FR-070-06-05-05，只整体迁移 Settings controlled view；所有 state/effect/initial snapshot/save/reindex actions 继续由 page 通过 props 注入。
+## 2026-08-21 FR-070-06-05-05 Knowledge Settings View
+
+- 状态：已完成。
+- 基线提交：`6ddbbf0`；结果提交：本记录所在提交。
+- 实际修改：从 page 精确截取并整体迁移 452 行 Settings controlled JSX；补充 KnowledgeProcessRule/KnowledgeReindexResult 纯类型，组件通过明确 props 接收所有值/setters/actions。
+- 状态/逻辑冻结：kb/model lists/parser/process rule/retrieval/reindex/dirty/save 状态、8 个 effects、initial snapshot、loadKb/loadProcessRule/showSaveConfirm/reindexAll 均继续由 page 持有；组件不发请求、不持有 state/effect。
+- DOM/视觉冻结：`.kdSettingsPageWrapper` 根及内部全部节点、field 顺序、input/select 属性、inline style、条件和文案由原文本机械搬运；CSS/public 零变更。
+- 规模：page 从约 1000 行降至 686 行；Settings view 452 行。行数变化仅来自功能块所有权迁移。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed` 且非更新视觉截图通过；`git diff --check` 与相对 `6ddbbf0` 样式冻结通过。
+- 下一步唯一入口：FR-070-06-06-00，只审计 page 剩余 state/effects/actions 的闭包、controller 输入输出与必须整体迁移的边界；运行代码零改动。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
