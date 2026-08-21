@@ -190,6 +190,7 @@
 | FR-070-07-01 | 已完成 | `d828798` | 本记录所在提交 | Codex | 1495 行、page 41 state/2 effect/2 memo/1 ref、内嵌编辑器/API/DOM/CSS 审计 | TypeScript；既有全局视觉/交互 `14 passed`、3 个已知失败 | 执行 FR-070-07-02 冻结专项基线 |
 | FR-070-07-02 | 已完成 | `692330e` | 本记录所在提交 | Codex | 稳定 table/rows API mock、桌面截图、查找与 draft-row 请求契约 | TypeScript；table detail `2 passed`；style clean | 执行 FR-070-07-03 纯 model/types |
 | FR-070-07-03 | 已完成 | `0078a8b` | 本记录所在提交 | Codex | table detail types/constants/value/filter/sort/blank-row 纯 model | TypeScript；model/页面 `6 passed`；style clean | 执行 FR-070-07-04 feature API facade |
+| FR-070-07-04 | 已完成 | `6972686` | 本记录所在提交 | Codex | 12 个 transport-identity-preserving table detail API facade 出口 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-00 cell editor 归属审计 |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -633,6 +634,15 @@
 - 门禁：TypeScript 通过；model + 非更新页面视觉/交互 `6 passed`；`git diff --check` 通过。
 - 样式冻结：生产 CSS/public 零变更；DOM/className/文案/资源零变更。
 - 下一步唯一入口：FR-070-07-04，只建立 response-preserving feature API facade 并将页面 import 迁入，不改变底层 `lib/tables`、请求 path/body/次数/时序。
+## 2026-08-21 FR-070-07-04 数据表详情 feature API 门面
+
+- 状态：已完成；底层 transport 实现零改动。
+- 基线提交：`6972686`；结果提交：本记录所在提交。
+- 迁移内容：新增 `features/tables/api/table-detail.ts`，原样 re-export 页面使用的 12 个 table/row/column/CSV 函数及相关 types；页面仅切换 import 来源。
+- 契约保证：门面导出与 `lib/tables` 对应函数保持引用恒等，因此 path/query/body/header/默认 limit/Response、调用次数与时序不变。
+- 门禁：TypeScript 通过；API identity + model + 非更新页面视觉/交互 `7 passed`；`git diff --check` 通过。
+- 样式冻结：CSS/public/DOM/className/文案/资源零变更。
+- 下一步唯一入口：FR-070-07-05-00，只审计现有 CellEditor/CellEditDialog/InlineCellEditor/DisplayCell 的 import、state/effect/API/DOM 边界与最小归属迁移，不修改运行代码。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成

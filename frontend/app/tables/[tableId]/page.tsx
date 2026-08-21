@@ -49,7 +49,7 @@ import {
   type SortDirection,
   type TableColumn,
   type TableColumnType,
-} from '@/lib/tables'
+} from '@/features/tables/api/table-detail'
 import {
   blankRow,
   buildFilter,
