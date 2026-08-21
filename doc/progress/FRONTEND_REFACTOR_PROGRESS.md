@@ -200,6 +200,7 @@
 | FR-070-07-05-02-03 | 已完成 | `64ef27f` | 本记录所在提交 | Codex | 受控 TableDetailGrid + ActionBar 功能块 | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-04 column/row drawers |
 | FR-070-07-05-02-04 | 已完成 | `64ef27f` | `9f4a20e` | Codex | 受控 TableColumnConfigDrawer + TableRowDrawer | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-05 enrichment drawer |
 | FR-070-07-05-02-05 | 已完成 | `9f4a20e` | `6cd1339` | Codex | 受控 TableEnrichmentDrawer + enrichmentOptions + EnrichmentOption type | TypeScript；API/model/页面 `7 passed`；style clean | 执行 FR-070-07-05-02-06 dialog |
+| FR-070-07-05-02-06 | 已完成 | `6cd1339` | `3dcf4bc` | Codex | 受控 TableDetailDialog overlay + 页面零 lucide-react import | TypeScript；API/model/页面 `7 passed`；style clean | 审计 FR-070-07-06-00 controller |
 | FR-ROUTE-01 | 已完成 | `6fc22f0` | 本记录所在提交 | Codex | `/chat/new` 主工作台子路由与登录默认落点 | TypeScript；auth path `4 passed`；完整视觉/交互 `17 passed` | 登录默认落点已完成 |
 | FR-080 | 未排期 | - | - | - | 清理与全量验证 | - | 所有迁移完成后执行 |
 
@@ -730,6 +731,17 @@
 - 规模：page 从 857 行降至 717 行。
 - 回滚方式：`git revert 6cd1339`。
 - 下一步唯一入口：FR-070-07-05-02-06，只迁移通用 Dialog overlay 为受控功能块。
+## 2026-08-21 FR-070-07-05-02-06 抽离数据表 Dialog
+
+- 状态：已完成；page 仍持有 dialog/dialogValue/dialogBusy state 与 confirmDialogAction。
+- 基线提交：`6cd1339`；结果提交：`3dcf4bc`。
+- 迁移内容：通用 confirm/input/error Dialog overlay 原样迁入 `features/tables/components/table-detail-dialog.tsx`；页面以受控 props 组合；清理页面全部 lucide-react import。
+- 等价性：overlay mouseDown close、dialog stopPropagation、close disabled、icon 条件、input autoFocus/onKeyDown Enter、footer 按钮 disabled/文案/danger class 不变。
+- 门禁：TypeScript 通过；API/model/页面 `7 passed`；style clean；`git diff --check` 通过。
+- 样式冻结：CSS/public 零变更。
+- 规模：page 从 717 行降至 689 行；页面不再直接依赖 lucide-react。
+- 回滚方式：`git revert 3dcf4bc`。
+- 下一步唯一入口：FR-070-07-06-00，审计 page 剩余 state/effects/actions 的闭包与 controller 输入输出。
 ## 2026-08-19 FR-000-02 刷新当前设计视觉基线
 
 - 状态：已完成
