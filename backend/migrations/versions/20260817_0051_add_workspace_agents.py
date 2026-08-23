@@ -15,6 +15,20 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # The first version of this migration accidentally reused the Graph RAG
+    # 0046 revision id. Some development databases may already contain all
+    # three tables even though Alembic could not record this branch reliably.
+    # Treat that complete schema as applied; reject a partial schema instead of
+    # silently producing a half-created Agent registry.
+    existing_tables = set(sa.inspect(op.get_bind()).get_table_names())
+    agent_tables = {"workspace_agents", "workspace_agent_revisions", "workspace_agent_bindings"}
+    present_tables = existing_tables & agent_tables
+    if present_tables == agent_tables:
+        return
+    if present_tables:
+        missing = ", ".join(sorted(agent_tables - present_tables))
+        raise RuntimeError(f"Workspace Agent schema is partial; missing tables: {missing}")
+
     op.create_table(
         "workspace_agents",
         sa.Column("id", sa.String(length=64), nullable=False),

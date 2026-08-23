@@ -2,12 +2,14 @@
 
 import { FormEvent, useEffect, useState } from 'react'
 import { Download, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import type { WorkspaceSkill, WorkspaceSkillImportInput, WorkspaceSkillInput } from '@/lib/agent-registry'
+import type { WorkspaceSkill, WorkspaceSkillImportInput, WorkspaceSkillInput, WorkspaceSkillPreview, WorkspaceSkillRegistryResult } from '@/lib/agent-registry'
 import {
   deleteWorkspaceSkill,
   importWorkspaceSkill,
   listWorkspaceSkills,
+  previewWorkspaceSkill,
   saveWorkspaceSkill,
+  searchWorkspaceSkillRegistry,
   syncWorkspaceSkill,
   updateWorkspaceSkillEnabled,
   updateWorkspaceSkillTrust,
@@ -42,6 +44,10 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   const [skills, setSkills] = useState<WorkspaceSkill[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [preview, setPreview] = useState<WorkspaceSkillPreview | null>(null)
+  const [registryQuery, setRegistryQuery] = useState('')
+  const [registryResults, setRegistryResults] = useState<WorkspaceSkillRegistryResult[]>([])
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [syncingId, setSyncingId] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
@@ -76,6 +82,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
     setForm({ ...EMPTY_FORM, workspaceId })
     setImportForm({ ...EMPTY_IMPORT_FORM, workspaceId })
     setPackageFile(null)
+    setPreview(null)
   }
 
   function startEdit(skill: WorkspaceSkill) {
@@ -113,6 +120,32 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
       addToast('error', message)
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handlePreview() {
+    if (editorMode === 'manual' || editorMode === 'upload') return
+    setPreviewing(true)
+    try {
+      setPreview(await previewWorkspaceSkill({ ...importForm, sourceType: editorMode }))
+      addToast('success', 'Skill 包校验通过，可确认安装')
+    } catch (error) {
+      setPreview(null)
+      addToast('error', error instanceof Error ? error.message : '预览 Skill 失败')
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  async function handleRegistrySearch() {
+    if (!importForm.registryUrl || !registryQuery.trim()) return
+    setPreviewing(true)
+    try {
+      setRegistryResults(await searchWorkspaceSkillRegistry(importForm.registryUrl, registryQuery.trim()))
+    } catch (error) {
+      addToast('error', error instanceof Error ? error.message : '搜索 Registry 失败')
+    } finally {
+      setPreviewing(false)
     }
   }
 
@@ -284,6 +317,26 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                 />
               </label>
               <label>
+                搜索 Registry
+                <input onChange={(event) => setRegistryQuery(event.target.value)} placeholder="名称、描述或关键词" value={registryQuery} />
+              </label>
+              <button className="ghostButton" disabled={previewing || !registryQuery.trim()} onClick={() => { void handleRegistrySearch() }} type="button">
+                搜索可安装 Skills
+              </button>
+              {registryResults.map((item) => (
+                <button
+                  className="ghostButton"
+                  key={`${item.namespace}/${item.slug}`}
+                  onClick={() => {
+                    setImportForm((current) => ({ ...current, namespace: item.namespace, slug: item.slug, version: item.version }))
+                    setPreview(null)
+                  }}
+                  type="button"
+                >
+                  {item.name} · {item.namespace}/{item.slug} · {item.version}
+                </button>
+              ))}
+              <label>
                 Namespace
                 <input
                   onChange={(event) => setImportForm((current) => ({ ...current, namespace: event.target.value }))}
@@ -366,6 +419,24 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
               value={form.name}
             />
           </label> : null}
+
+          {!['manual', 'upload'].includes(editorMode) ? (
+            <>
+              <button className="ghostButton" disabled={previewing} onClick={() => { void handlePreview() }} type="button">
+                {previewing ? '校验中…' : '预览并校验安装包'}
+              </button>
+              {preview ? (
+                <div className="registryListItem">
+                  <strong>{preview.name} {preview.version ? `· ${preview.version}` : ''}</strong>
+                  <p>{preview.description || '暂无描述'}</p>
+                  <small>
+                    {preview.packageFilename} · {(preview.packageSize / 1024).toFixed(1)} KB · {preview.contentHash.slice(0, 12)}
+                    {preview.executable ? ' · 包含 Runner 入口，安装后仍需人工审核' : ' · 仅指令内容'}
+                  </small>
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
           {editorMode === 'manual' ? <label>
             描述

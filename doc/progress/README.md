@@ -9,7 +9,7 @@
 | 领域 | 当前判断 | 当前主线 | 主台账 |
 | :--- | :--- | :--- | :--- |
 | V1 工作台与工作流 | 通用闭环已形成，生产级能力进入 V2 | 封板验证、跨进程执行和版本治理 | [项目总览](PROJECT_STATUS.md)、[工作流生产化](WORKFLOW_PRODUCTION_PROGRESS.md) |
-| Agent 与 Copilot | 主从 Agent、工具发现、流式事件和增量编辑已形成基线 | 可信工具调用、人工审核、trace 和附件质量 | [后端](BACKEND_PROGRESS.md)、[前端](FRONTEND_PROGRESS.md)、[Copilot 场景](COPILOT_SCENARIO_RELIABILITY_TEST.md) |
+| Agent 与 Copilot | 主从 Agent、工具发现、流式事件和增量编辑已形成基线 | 可信工具调用、人工审核、trace 和附件质量 | [项目总览](PROJECT_STATUS.md)、[后端](BACKEND_PROGRESS.md)、[Copilot 场景](COPILOT_SCENARIO_RELIABILITY_TEST.md) |
 | 知识库与 RAG | 核心检索链路已完成 | 解析质量、引用定位、多模态和生产观测 | [RAG](RAG_PROGRESS.md) |
 | 用户与工作区 | ToC 基线可测试 | ToB 权限边缘、对象存储端到端和安全运营 | [用户管理](USER_MANAGEMENT_PROGRESS.md) |
 | SaaS 集成 | Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub、Notion 七家 P0 代码主链完成 | 真实租户验收、Webhook、刷新锁、资源授权和版本治理 | [集成与插件市场](INTEGRATIONS_MARKETPLACE_PROGRESS.md) |
@@ -47,7 +47,6 @@
 | :--- | :--- | :--- |
 | [项目总览](PROJECT_STATUS.md) | 全部模块 | V1/V2 总状态、跨模块优先级和已知问题 |
 | [后端开发](BACKEND_PROGRESS.md) | 后端架构、Agent、文件、Skill、配置 | API、服务、模型、迁移、测试和技术债务 |
-| [前端开发](FRONTEND_PROGRESS.md) | 前端交互与各专题方案 | 页面、组件、状态管理、体验与 E2E |
 | [RAG](RAG_PROGRESS.md) | [RAG 技术实现](../tech/RAG_TECH_IMPLEMENTATION.md) | 索引、检索、数据集和对标差距 |
 | [Graph RAG 与知识图谱](GRAPH_RAG_PROGRESS.md) | [知识图谱与 Graph RAG](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | 开源参考、图谱建模、混合检索、质量评测和实施阶段 |
 | [用户管理](USER_MANAGEMENT_PROGRESS.md) | [用户管理参考](../tech/USER_MANAGEMENT_REFERENCE.md) | 认证、工作区、成员、角色与能力 |

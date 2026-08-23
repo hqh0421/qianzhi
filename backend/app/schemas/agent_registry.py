@@ -57,6 +57,33 @@ class WorkspaceSkillImportRequest(BaseSchema):
     enabled: bool = True
 
 
+class WorkspaceSkillPreviewRequest(WorkspaceSkillImportRequest):
+    """Validate and inspect a remote Skill package without installing it."""
+
+
+class WorkspaceSkillPreviewSchema(BaseSchema):
+    name: str
+    description: str = ""
+    version: str = ""
+    source_path: str = Field(default="SKILL.md", alias="sourcePath")
+    content_hash: str = Field(alias="contentHash")
+    package_filename: str = Field(alias="packageFilename")
+    package_size: int = Field(alias="packageSize")
+    manifest: dict[str, Any] = Field(default_factory=dict)
+    executable: bool = False
+    execution: dict[str, Any] | None = None
+    trust_status: str = Field(default="unverified", alias="trustStatus")
+
+
+class WorkspaceSkillRegistryResultSchema(BaseSchema):
+    namespace: str
+    slug: str
+    name: str
+    description: str = ""
+    version: str = "latest"
+    source_url: str = Field(default="", alias="sourceUrl")
+
+
 class WorkspaceSkillTrustRequest(BaseSchema):
     status: Literal["verified", "unverified"]
 

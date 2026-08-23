@@ -318,6 +318,47 @@ class WorkspaceSkillImportService:
     def __init__(self, *, client: httpx.AsyncClient | None = None):
         self._client = client
 
+    async def search_registry(
+        self, registry_url: str, query: str, *, auth_token: str = "", limit: int = 20
+    ) -> list[dict[str, str]]:
+        base = registry_url.strip().rstrip("/")
+        if not base or not query.strip():
+            raise SkillImportError("invalid_search", "Registry URL 和搜索词不能为空")
+        url = f"{base}/api/v1/skills"
+        await validate_outbound_url(url, allow_private_network=settings.integration_allow_private_network)
+        client = self._client or httpx.AsyncClient(timeout=15.0, follow_redirects=False, trust_env=False)
+        owns_client = self._client is None
+        headers = {"Accept": "application/json"}
+        if auth_token.strip():
+            headers["Authorization"] = f"Bearer {auth_token.strip()}"
+        try:
+            response = await client.get(url, params={"search": query.strip(), "limit": max(1, min(limit, 50))}, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise SkillImportError("registry_search_failed", f"Registry 搜索失败: {exc}") from exc
+        finally:
+            if owns_client:
+                await client.aclose()
+        items = payload if isinstance(payload, list) else payload.get("items", payload.get("data", [])) if isinstance(payload, dict) else []
+        results: list[dict[str, str]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            namespace = str(item.get("namespace") or item.get("owner") or "global")
+            slug = str(item.get("slug") or item.get("id") or "")
+            if not slug:
+                continue
+            results.append({
+                "namespace": namespace,
+                "slug": slug,
+                "name": str(item.get("name") or item.get("title") or slug),
+                "description": str(item.get("description") or item.get("summary") or ""),
+                "version": str(item.get("version") or item.get("latestVersion") or "latest"),
+                "sourceUrl": str(item.get("url") or item.get("sourceUrl") or ""),
+            })
+        return results
+
     async def download_and_parse(self, payload: dict[str, Any]) -> ImportedSkillPackage:
         download_url, source_ref, source_path = build_skill_download_url(payload)
         auth_token = str(payload.get("auth_token") or "").strip()

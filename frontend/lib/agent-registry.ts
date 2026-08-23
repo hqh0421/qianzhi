@@ -86,6 +86,29 @@ export interface WorkspaceSkillImportInput {
   enabled: boolean
 }
 
+export interface WorkspaceSkillPreview {
+  name: string
+  description: string
+  version: string
+  sourcePath: string
+  contentHash: string
+  packageFilename: string
+  packageSize: number
+  manifest: Record<string, unknown>
+  executable: boolean
+  execution: { runtime?: string; entrypoint?: string; timeoutSeconds?: number } | null
+  trustStatus: string
+}
+
+export interface WorkspaceSkillRegistryResult {
+  namespace: string
+  slug: string
+  name: string
+  description: string
+  version: string
+  sourceUrl: string
+}
+
 export interface WorkspaceMcpServerInput {
   id?: string
   workspaceId: string
@@ -125,6 +148,15 @@ export function saveWorkspaceSkill(payload: WorkspaceSkillInput) {
 
 export function importWorkspaceSkill(payload: WorkspaceSkillImportInput) {
   return apiPost<WorkspaceSkill>('/agents/registry/skills/import', payload)
+}
+
+export function previewWorkspaceSkill(payload: WorkspaceSkillImportInput) {
+  return apiPost<WorkspaceSkillPreview>('/agents/registry/skills/preview', payload)
+}
+
+export function searchWorkspaceSkillRegistry(registryUrl: string, query: string) {
+  const params = new URLSearchParams({ registryUrl, query })
+  return apiGet<WorkspaceSkillRegistryResult[]>(`/agents/registry/skills/registry/search?${params}`)
 }
 
 export async function uploadWorkspaceSkillPackage(file: File, enabled = true): Promise<WorkspaceSkill> {

@@ -1,6 +1,12 @@
 # 千智后端开发进度台账
 
-更新时间：2026-08-03
+更新时间：2026-08-23
+
+## 2026-08-23 Registry 搜索与安装预览
+
+- 新增开放 Registry 搜索适配与 `/agents/registry/skills/registry/search` 查询入口，兼容常见 `items/data` 响应并统一 namespace、slug、版本和描述字段。
+- 新增 `/agents/registry/skills/preview`：复用安装下载、SSRF 防护、重定向限制、压缩包安全校验和内容哈希计算，但不写数据库或对象存储。
+- 集成中心增加“搜索 → 选择 → 预览校验 → 安装”交互；预览明确显示包哈希、大小、Runner 入口和 `unverified` 状态。
 
 ## 当前基线（2026-08-03）
 
@@ -200,7 +206,7 @@
 
 - `PUT /model/catalog/default` 支持为 Text Embedding / Rerank 传入空 `modelId`，清除该类型默认模型并更新时间戳与审计日志；LLM 仍保持必选。
 
-当前主线：V1 客户演示版。优先保证三套真实场景的 Agent、工作流、知识库、文件和运行结果闭环；revision、完整事务幂等、队列恢复、企业审计和规模化治理进入 V2。
+当前主线：V1 平台收口。优先保证真实数据库迁移、权限边界、核心模块访问和工作区资产持久化通过整体验收；revision、完整事务幂等、队列恢复、企业审计和规模化治理进入 V2。
 
 ### 2026-07-21 模型供应商实例与目录治理
 
@@ -1162,7 +1168,7 @@
 
 ### 当前下一个小目标：V1 客户演示闭环（2026-07-21）
 
-目标：在当前主从 Agent、SSE、多轮会话和稳定编辑协议基线上，优先跑通通用工作流闭环，修复影响演示可信度和连续性的错误。完整生产化能力进入 V2，权威顺序见 [`WORKFLOW_PRODUCTION_PROGRESS.md`](WORKFLOW_PRODUCTION_PROGRESS.md)。
+目标：在当前主从 Agent、SSE、多轮会话和稳定编辑协议基线上，通过可重复的平台整体验收，修复所有影响主链可信度和连续性的错误。完整生产化能力进入 V2，权威顺序见 [`WORKFLOW_PRODUCTION_PROGRESS.md`](WORKFLOW_PRODUCTION_PROGRESS.md)。
 
 交付项：
 
@@ -1175,7 +1181,7 @@
 | 变更预览/确认 | P0 | 部分完成 | 已支持 `apply=false` / dryRun、确认/取消；待补人工审核策略与持久化 |
 | checkpoint / summary / memory 压缩 | P0 | 部分完成 | checkpoint 已实现；继续验证长会话压缩和恢复 |
 | edit_workflow 稳定协议 | P0 | 已完成 | 已删除模型侧 connect/disconnect/validate，统一使用 params.connections，固定引擎闭环不可回退 |
-| V1 演示场景回归 | V1-P0 | 待补 | 三套真实场景覆盖生成、编辑、确认、运行、结果和错误恢复 |
+| V1 平台整体验收 | V1-P0 | 已落地门禁 | `pnpm accept:v1` 覆盖迁移、权限关键回归、类型检查、浏览器核心模块和工作区资产持久化 |
 | baseHash 最低冲突保护 | V1-P0 | 部分完成 | 演示中旧 preview 不覆盖已变化画布；完整 revision 进入 V2 |
 | 基础一致保存与停止体验 | V1-P0 | 部分完成 | 不出现半张图，停止后前端不继续应用变更，失败可重试或恢复 checkpoint |
 | revision、事务幂等、完整权限和跨实例恢复 | V2-P0 | 待补 | 详见 V2 工作流生产化 PRD，不作为当前 V1 演示退出条件 |

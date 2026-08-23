@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -28,6 +28,9 @@ from app.schemas.agent_registry import (
     WorkspaceMcpToolUpsertRequest,
     WorkspaceSkillEnabledRequest,
     WorkspaceSkillImportRequest,
+    WorkspaceSkillPreviewRequest,
+    WorkspaceSkillPreviewSchema,
+    WorkspaceSkillRegistryResultSchema,
     WorkspaceSkillSchema,
     WorkspaceSkillTrustRequest,
     WorkspaceSkillUpsertRequest,
@@ -39,6 +42,7 @@ from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogSe
 from app.services.workspace_agent_run_service import WorkspaceAgentRunService
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_runner_service import get_skill_execution_config
+from app.services.workspace_skill_import_service import WorkspaceSkillImportService
 from app.services.workspace_skill_service import WorkspaceSkillService
 
 logger = get_logger("api.agent_registry")
@@ -327,6 +331,54 @@ async def import_workspace_skill(
         raise
     finally:
         await session.close()
+
+
+@router.post("/skills/preview", response_model=WorkspaceSkillPreviewSchema)
+async def preview_workspace_skill(
+    body: WorkspaceSkillPreviewRequest,
+    _context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """Download, validate and summarize a Skill package without persisting it."""
+    try:
+        package = await WorkspaceSkillImportService().download_and_parse(body.model_dump())
+        execution = package.manifest.get("execution")
+        if not isinstance(execution, dict):
+            metadata = package.manifest.get("metadata")
+            execution = metadata.get("execution") if isinstance(metadata, dict) else None
+        return WorkspaceSkillPreviewSchema(
+            name=package.name,
+            description=package.description,
+            version=package.version,
+            sourcePath=package.source_path,
+            contentHash=package.content_hash,
+            packageFilename=package.package_filename,
+            packageSize=len(package.package_bytes),
+            manifest=package.manifest,
+            executable=isinstance(execution, dict),
+            execution=execution if isinstance(execution, dict) else None,
+            trustStatus="unverified",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        logger.exception("Preview workspace skill failed")
+        raise
+
+
+@router.get("/skills/registry/search", response_model=list[WorkspaceSkillRegistryResultSchema])
+async def search_workspace_skill_registry(
+    registry_url: str = Query(alias="registryUrl"),
+    query: str = Query(min_length=1, max_length=120),
+    limit: int = Query(default=20, ge=1, le=50),
+    _context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    try:
+        return await WorkspaceSkillImportService().search_registry(
+            registry_url, query, limit=limit
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/skills/upload", response_model=WorkspaceSkillSchema)

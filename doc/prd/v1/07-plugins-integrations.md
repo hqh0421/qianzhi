@@ -2,7 +2,7 @@
 
 版本：V1.1
 
-更新时间：2026-07-20（按当前动态工具、Skill 与 MCP 工具子集复核）
+更新时间：2026-08-23（按 Registry 搜索、安装预览和当前 trace 能力复核）
 
 状态：P0 接入底座已实现，生态治理与市场能力分阶段建设
 
@@ -66,7 +66,7 @@ V1 的目标不是立刻建设完整商业市场，而是先完成“从主流�
 | 能力域 | 当前等级 | 已实现 | 主要缺口 |
 | :--- | :---: | :--- | :--- |
 | Skill 运行时 | 3/5 | 工作区 CRUD、参数替换、frontmatter、按需加载、文本资源加载 | 脚本沙箱、依赖检查、资源对象存储 |
-| 开源 Skill 接入 | 3/5 | SkillHub 版本/标签安装、GitHub blob/tree、直接 URL、同步 | 在线搜索/预览、批量安装、多 Registry 配置 |
+| 开源 Skill 接入 | 4/5 | SkillHub 搜索、版本/标签安装、安装前包预览，GitHub blob/tree、直接 URL、同步 | 批量安装、多 Registry 持久配置 |
 | Skill 供应链 | 2/5 | 来源、版本、路径、SHA-256、包清单、大小/路径/UTF-8 校验 | 签名、SBOM、恶意内容扫描、许可证与作者验证 |
 | MCP Tool 子集 | 3/5 | initialize、分页 tools/list、tools/call、ping、HTTP/stdio、结构化结果元数据 | OAuth、审批、重试/恢复、完整 SSE 流 |
 | 完整 MCP Host | 1/5 | 工具能力和基础会话 | Resources、Prompts、Sampling/Elicitation、Tasks |
@@ -174,7 +174,7 @@ V1 的目标不是立刻建设完整商业市场，而是先完成“从主流�
 - `check_updates(installed_ref)`
 - `publish(package, channel)`
 
-当前已经实现 SkillHub `download/resolve-by-path` 的最小适配，搜索、发布和签名放入后续里程碑。
+当前已经实现 SkillHub `search/download/resolve-by-path` 的最小适配和安装前包校验预览；发布、多 Registry 配置和更完整的签名互操作放入后续里程碑。
 
 ## 7. 验收标准
 
@@ -191,12 +191,12 @@ V1 的目标不是立刻建设完整商业市场，而是先完成“从主流�
 
 ### 7.2 V1 完整退出标准
 
-- 集成中心可搜索至少一个开放 Registry，并先预览再安装。
+- [x] 集成中心可搜索兼容 SkillHub API 的开放 Registry，并先预览校验再安装。
 - 安装前展示作者、许可证、权限、依赖、签名/扫描状态和版本。
 - 高风险 Tool/MCP 调用支持 approve/edit/reject，并可恢复原运行。
 - 凭据以 Credential 引用保存，不在 MCP headers 或日志中明文回显。
 - Skill/Plugin 支持版本历史、升级差异和回滚。
-- 调用成功率、延迟、错误、版本和来源可在 trace 中检索。
+- [ ] 调用成功率、延迟、错误、版本和来源可在统一 trace 中检索（当前只有工作流 trace 与 Outlook 写动作对账，不能视为插件统一追踪已完成）。
 
 ## 8. 分阶段路线
 

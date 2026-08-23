@@ -98,7 +98,7 @@ V2 生产化专项：
 | :--- | :--- |
 | [`doc/progress/PROJECT_STATUS.md`](progress/PROJECT_STATUS.md) | 项目总台账 — 模块状态、前后端分工、优先级、已知问题 |
 | [`doc/progress/BACKEND_PROGRESS.md`](progress/BACKEND_PROGRESS.md) | 后端开发进度 — 模块详情、工具索引、技术债务 |
-| [`doc/progress/FRONTEND_PROGRESS.md`](progress/FRONTEND_PROGRESS.md) | 前端开发进度 — 组件清单、Store 清单、体验优化 |
+| [`doc/tech/FRONTEND_ARCHITECTURE.md`](tech/FRONTEND_ARCHITECTURE.md) | 前端活架构、既定重构结论与当前结构债务 |
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
 | [`doc/progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md`](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 超级智能体附件问答优化 — 日志基线、主流对标、P0/P1/P2 开发与验收清单 |
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |

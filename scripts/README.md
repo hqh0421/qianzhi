@@ -87,7 +87,27 @@ Google OAuth 回调地址由脚本统一设置为 `http://localhost:3000/api/v1/
 
 ---
 
-### 4. `build.ps1` - 构建发布版本 Bundle/推送镜像
+### 4. `accept-v1.ps1` - V1 平台整体验收
+
+在开发环境启动后执行一套可重复门禁：Alembic 单 head、真实数据库升级、ORM/迁移差异、
+后端关键回归、前端类型检查，以及注册、登录态恢复、核心模块访问和用户智能体持久化的真实浏览器验收。
+
+```powershell
+pnpm accept:v1
+```
+
+排查时可以只跑非浏览器门禁，或跳过后端关键回归：
+
+```powershell
+.\scripts\accept-v1.ps1 -SkipBrowser
+.\scripts\accept-v1.ps1 -SkipBackendTests
+```
+
+验收使用唯一测试账号和工作区，不依赖固定演示数据；生成的数据保留用于检查迁移和工作区隔离结果。
+
+---
+
+### 5. `build.ps1` - 构建发布版本 Bundle/推送镜像
 
 构建完整的发布版本，包括：
 
