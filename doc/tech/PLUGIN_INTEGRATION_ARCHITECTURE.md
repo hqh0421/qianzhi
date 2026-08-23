@@ -20,7 +20,7 @@
 - 工具延迟加载（deferred tools）
 - Agent Tool Registry 统一执行协议
 - 独立 `qianzhi-skill-runner` 执行声明式 Python Skill
-- 产物注册为 `WorkspaceFile`，在通用超级智能体对话中提供鉴权下载
+- 产物注册为 `WorkspaceFile`，在全局主 Agent 对话中提供鉴权下载
 - 动态 HTTP 与 HTTP MCP 工具在执行及每次重定向前执行出站 URL/DNS 校验，默认拒绝非 HTTPS、私网、回环和保留地址，并禁用环境代理与自动重定向
 - 26 个官方 Connector 动作统一记录成功/失败、耗时、错误码、安装版本和来源；Trace 不保存请求参数、正文或凭据
 
@@ -251,7 +251,7 @@ MCP 服务器暴露的工具定义。
 
 ### 默认 upfront 工具
 
-当前共享默认超级智能体 profile 的 upfront 工具：
+当前共享默认监督型 Agent profile 的 upfront 工具：
 - `workflow` — 工作流子智能体
 - `knowledge` — 知识库子智能体
 - `web_search` — 联网搜索
@@ -365,7 +365,7 @@ Skill 仍然只作为提示词/知识型 Skill 加载。当前 runner 是共享�
 ### 10.4 平台内置 Skill
 
 当前代码已具备平台内置 Skill 目录、`source_type=builtin` 工作区物化链路，以及内置
-`skill-creator`。超级智能体委派 Skill 子智能体，由其通过 `create_workspace_skill` 创建或
+`skill-creator`。全局主 Agent 委派 Skill 子智能体，由其通过 `create_workspace_skill` 创建或
 安装，并在更新前通过 `inspect_workspace_skill` 读取现有定义；底层仍复用
 `workspace_skills`、MinIO 和 Runner。
 多版本目录和升级 API 仍是后续能力。详细方案见

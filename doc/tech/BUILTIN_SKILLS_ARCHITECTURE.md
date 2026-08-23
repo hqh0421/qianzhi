@@ -116,8 +116,8 @@ backend/builtin_skills/
 1. `skill-creator`
    - 复用 Codex 的简洁、渐进式披露和包校验原则。
    - 第一版支持根据结构化参数生成 `SKILL.md`、可选资源文件和 ZIP 产物。
-   - ZIP 作为 `WorkspaceFile` 返回，用户可在超级智能体对话中下载。
-   - 超级智能体委派 Skill 子智能体，由其通过 `create_workspace_skill` 调用；Tool 只委托
+   - ZIP 作为 `WorkspaceFile` 返回，用户可在全局主 Agent 对话中下载。
+   - 全局主 Agent 委派 Skill 子智能体，由其通过 `create_workspace_skill` 调用；Tool 只委托
      受信任内置创建器，默认安装生成结果。
    - 更新前通过 `inspect_workspace_skill` 读取现有文本资源和 `contentHash`，再以
      `operation=update`、同名和该哈希重新生成；拒绝同名创建覆盖及检查后的过期更新。

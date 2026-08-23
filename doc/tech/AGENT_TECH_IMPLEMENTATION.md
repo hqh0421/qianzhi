@@ -5,14 +5,14 @@
 AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)。
 
 V1 当前规范性拓扑、工具所有权与变更门禁以
-[V1 超级智能体架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)为准。本文保留早期演进分析；
+[V1 全局主 Agent 架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)为准。本文保留早期演进分析；
 带日期的旧阶段记录只用于追溯，不得覆盖该基线和本文“当前”章节。
 
 ## 1. 结论摘要
 
 当前千智后端已经具备一套**可复用的 AgentRuntime 内核**，包括：
 - 多步 tool calling loop
-- 主智能体 + 子智能体调度
+- 全局主 Agent + 子智能体调度
 - workflow / knowledge / research / file / data / skill 子智能体
 - 进度事件与首版 trace
 
@@ -87,17 +87,17 @@ V1 当前规范性拓扑、工具所有权与变更门禁以
 - 新对话页默认走 `surface=workspace_agent`
 - 前端新对话是工作区级 conversation 入口，不再直接绑某个 workflow
 - 后端 `workspace_agent` 已接入 `AgentRuntime`，不再是普通单轮 completion handler
-- `workspace_agent` 与工作流 `agent` 节点已经开始共享默认超级智能体 profile
-- 当前主智能体只保留 `workflow`、`knowledge`、`research`、`file`、`data`、`skill`
+- `workspace_agent` 与工作流 `agent` 节点已经开始共享默认监督型 Agent profile
+- 当前全局主 Agent 只保留 `workflow`、`knowledge`、`research`、`file`、`data`、`skill`
   六个专业子智能体入口，以及 `search_tools` / `load_tool_detail` 两个动态工具发现入口
-- 文件、数据表、Skill 和开放网络工具全部由对应子智能体独占，不能通过主智能体白名单
+- 文件、数据表、Skill 和开放网络工具全部由对应子智能体独占，不能通过全局主 Agent 白名单
   或动态工具发现绕过边界
 - 子智能体采用“高频核心 schema 常驻 + 其余内部工具先摘要搜索、再按需加载详情”的渐进式注入策略
 
 目标定位则应明确为：
 
 - `workspace_agent` 不是一个简单的“工作区聊天助手”
-- 它应该成为**统一面向用户的超级智能体入口**
+- 它应该成为**统一面向用户的全局主 Agent 入口**
 - workflow、knowledge、research、file、data、skill 已成为其可调度的领域子智能体；
   未覆盖的 workspace MCP 和第三方集成通过受控 discovery 扩展
 - 用户只面对一个统一入口，不需要先自己判断应该去工作流、知识库、文件库还是数据库页面
@@ -106,12 +106,12 @@ V1 当前规范性拓扑、工具所有权与变更门禁以
 
 - 统一用户入口
 - 白名单控制的工具/子智能体编排层
-- 意图识别 + 任务规划 + 多步执行的超级智能体主入口
+- 意图识别 + 任务规划 + 多步执行的全局主 Agent 入口
 
-这一定位与当前主流超级智能体架构方向一致：
+这一定位与当前主流多智能体编排架构方向一致：
 
 - 统一入口接收用户任务
-- 平台先做保守的简单任务路由，主智能体再处理监督路径中的上下文判断和规划
+- 平台先做保守的简单任务路由，全局主 Agent 再处理监督路径中的上下文判断和规划
 - 按需搜索/加载具体工具
 - 必要时委派给更专业的子智能体
 - 最终把多步执行结果统一收口给用户
@@ -137,7 +137,7 @@ flowchart LR
   FastSpecialists -->|"knowledge / research 固定审核"| Planner
   FastSpecialists -->|"file / data 完整直返"| WorkspaceAgent
   FastSpecialists -->|"失败 / 续传 / 审批"| Runtime
-  Runtime --> Planner["主智能体 LLM"]
+  Runtime --> Planner["全局主 Agent LLM"]
   Planner -->|"tool_call: workflow"| WorkflowAgent["workflow 子智能体"]
   Planner -->|"tool_call: knowledge"| KnowledgeAgent["knowledge 子智能体"]
   Planner -->|"tool_call: research"| ResearchAgent["research 子智能体"]
@@ -158,7 +158,7 @@ flowchart LR
 
 | 模块 | 文件 | 当前职责 |
 | :--- | :--- | :--- |
-| 主智能体运行时 | `backend/app/core/agent/runtime.py` | 多轮 tool calling、工具执行、子智能体委派、结果回灌 |
+| 全局主 Agent 运行时 | `backend/app/core/agent/runtime.py` | 多轮 tool calling、工具执行、子智能体委派、结果回灌 |
 | 子智能体框架 | `backend/app/core/agent/subagent.py` | `SubAgentDefinition`、`SubAgentRegistry`、`run_subagent()` |
 | 子智能体注册 | `backend/app/core/agent/agents/__init__.py` | 注册默认子智能体 |
 | workflow 子智能体 | `backend/app/core/agent/agents/workflow_agent.py` | 工作流感知与编辑 |
@@ -174,9 +174,9 @@ flowchart LR
 | Copilot 服务编排 | `backend/app/services/copilot_service.py` | 历史消息、runtime 调用、监督重试、落消息 |
 | 工作流流式入口 | `backend/app/api/v1/workflow_generate_stream.py` | SSE 包装、活动事件转发 |
 
-### 2.3 当前主智能体可见能力
+### 2.3 当前全局主 Agent 可见能力
 
-当前共享默认超级智能体 profile 已从“主智能体直接持有领域工具”收敛为“专业子智能体入口 +
+当前共享默认监督型 Agent profile 已从“全局主 Agent 直接持有领域工具”收敛为“专业子智能体入口 +
 动态工具发现入口”。默认白名单固定为：
 
 1. 子智能体委派工具
@@ -191,12 +191,12 @@ flowchart LR
 - `search_tools`
 - `load_tool_detail`
 
-主智能体不再直接持有文件、数据表、Skill、开放网络或浏览器工具。workspace MCP、第三方集成和
+全局主 Agent 不再直接持有文件、数据表、Skill、开放网络或浏览器工具。workspace MCP、第三方集成和
 其他运行时动态工具仍通过两段式发现/加载进入主控，但不能重新加载任何子智能体内部工具。
 
 说明：
 - 所有子智能体内部工具在运行时先按完整默认子智能体注册表计算 ownership，再筛选本轮可见
-  子智能体；因此即使调用方定制白名单或隐藏某个子智能体，也不能把其内部工具暴露给主智能体。
+  子智能体；因此即使调用方定制白名单或隐藏某个子智能体，也不能把其内部工具暴露给全局主 Agent。
 - 工作流名称和 `description` 由 `workflow_service.save_workflow_db()` 的固定元数据逻辑自动维护，`description` 用于后续智能体选择工作流工具，不再依赖 Agent 调用重命名工具。
 - 会话标题由 `conversation_title_service.py` 作为固定生命周期维护：首轮 assistant 回复落库后生成短标题，写回 `conversations.title`，并在 `memory.autoTitleGenerated` 标记，避免后续轮次或用户自定义标题被覆盖。
 - `SubAgentDefinition.upfront_tools` 只常驻每个领域最高频的核心 schema；其余内部工具继续通过
@@ -208,9 +208,11 @@ flowchart LR
 
 补充说明：
 
-- 以上“主智能体”描述，当前已经同时适用于 `workspace_agent` 默认链路，以及未显式覆写工具配置时的工作流 `agent` 节点。
-- `workflow_copilot` 仍保留自己的工作流编辑主链和监督重试逻辑，但底层运行时内核与工具治理方向已开始向同一套超级智能体 profile 收敛。
-- 因此“统一超级智能体入口”已覆盖工作流、知识库、开放网络、文件、数据表和 Skill；
+- 以上全局监督、运行时与工具治理规则适用于 `workspace_agent` 默认链路，也适用于未显式覆写工具
+  配置的工作流 `agent` 节点；后者仍是工作流内联子智能体，不因此成为全局主 Agent。
+- `workflow_copilot` 是工作流局部编排器，保留自己的工作流编辑链路和监督重试逻辑；它复用
+  `AgentRuntime` 和工具治理能力，但不称为全局主 Agent，也不承担跨领域最终交付。
+- 因此“统一全局主 Agent 入口”已覆盖工作流、知识库、开放网络、文件、数据表和 Skill；
   下一步工具收口重点是为运行时未知的 MCP/第三方集成增加按类别授权的专业子智能体机制。
 
 ### 2.4 当前真实入口
@@ -225,9 +227,9 @@ flowchart LR
 | `POST /api/v1/agents/{agent_id}/run` | Agent 原型运行 | 部分，但目前不是主路径 |
 
 结论：
-- 当前“多智能体系统”的主入口仍然是 **workflow copilot**
+- 当前工作流编辑场景最成熟的入口仍然是 **workflow copilot**
 - 但 `workspace_agent` 已经具备受白名单控制的多步工具编排能力，不再是纯聊天入口
-- 更准确的判断是：统一超级智能体入口已经起步，但默认工具面和跨资源能力仍在继续收敛
+- 更准确的判断是：统一全局主 Agent 入口已经起步，但默认工具面和跨资源能力仍在继续收敛
 
 ---
 
@@ -280,24 +282,24 @@ flowchart LR
 
 ### 3.2 Sim / Codex / Claude Code 这类主流架构的关键特征
 
-从当前主流超级智能体实现看，核心共同点不是“页面长得像聊天框”，而是下面这些后端能力：
+从当前主流多智能体产品实现看，核心共同点不是“页面长得像聊天框”，而是下面这些后端能力：
 
 - 一个统一入口承接用户任务，而不是按能力拆很多独立入口让用户自己判断
-- 主智能体承担意图识别、任务规划、工具选择、结果收口
+- 全局主 Agent 承担意图识别、任务规划、工具选择、结果收口
 - 专业能力以工具或子智能体暴露，例如工作流、文件、知识库、浏览器、数据库
 - 默认不注入全部工具细节，而是通过工具发现/延迟加载控制上下文成本
 - 用白名单或 allow-list 控制不同入口可见的工具集合
 
 对应到千智，可对比如下：
 
-| 能力 | 主流超级智能体 | 千智当前 |
+| 能力 | 主流多智能体产品 | 千智当前 |
 | :--- | :--- | :--- |
 | 统一用户入口 | 有 | 新对话页已有入口，`workspace_agent` 已接入 `AgentRuntime` |
-| 主智能体规划 + 多步执行 | 有 | `workflow_copilot` 与 `workspace_agent` 都已具备基础能力 |
+| 编排器规划 + 多步执行 | 有 | 工作流局部编排器与全局主 Agent 都已具备基础能力 |
 | 工作流能力作为可调度工具/子智能体 | 有 | 已有 `workflow` 子智能体，`workspace_agent` 可直接委派 |
-| 工具白名单/受控暴露 | 有 | 已具备，默认超级智能体 profile 已开始收敛 |
-| 工具 discovery / deferred loading | 有 | 主智能体与子智能体都已接入 |
-| 并行工具执行 | 有（Sim 所有 provider 原生 Promise.allSettled） | 已对齐：主智能体 `return_exceptions=True` + 子智能体 `asyncio.gather + Semaphore` |
+| 工具白名单/受控暴露 | 有 | 已具备，默认监督型 Agent profile 已开始收敛 |
+| 工具 discovery / deferred loading | 有 | 全局主 Agent 与子智能体都已接入 |
+| 并行工具执行 | 有（Sim 所有 provider 原生 Promise.allSettled） | 已对齐：全局主 Agent `return_exceptions=True` + 子智能体 `asyncio.gather + Semaphore` |
 | chat/session 抽象 | 通用 | conversation 已泛化，但各 branch 行为仍有差异 |
 | 统一 trace / lifecycle | 有 | 首版已具备，仍未完整统一 |
 
@@ -307,27 +309,27 @@ flowchart LR
 
 - Sim 对大量 integration / workspace 工具采用 deferred loading。
 - Sim 提供类似 `list_integration_tools` / `load_integration_tool` 的两段式发现与加载链路。
-- 千智此前是“主智能体 upfront 注入全部可见工具完整 schema + prompt 内再重复一份工具目录文本”。
+- 千智此前是“全局主 Agent upfront 注入全部可见工具完整 schema + prompt 内再重复一份工具目录文本”。
 
 当前代码落地后的对齐状态：
 
 - 已对齐的方向：
   - `workspace_agent` 已切到 `AgentRuntime`
-  - `workspace_agent` 与工作流 `agent` 节点开始共享默认超级智能体 profile
+  - `workspace_agent` 与工作流 `agent` 节点开始共享默认监督型 Agent profile
   - 默认 upfront 能力固定为 `workflow` / `knowledge` / `research` / `file` / `data` /
     `skill` 六个子智能体入口和两个 discovery 工具；
-    `web_search` / `web_fetch` / 动态网页工具不再直接暴露给主智能体
+    `web_search` / `web_fetch` / 动态网页工具不再直接暴露给全局主 Agent
   - `workspace_agent` 入口已增加保守的 code-first router：高置信、单领域、只读的
     `research` / `knowledge` / `file` / `data` 请求直接进入对应子智能体；写操作、跨领域、多轮会话、
-    附件/资源上下文、审批恢复和低置信请求继续进入超级智能体
-  - `research` / `knowledge` 预执行结果固定交给超级智能体审核；`file` / `data` 的完整只读
+    附件/资源上下文、审批恢复和低置信请求继续进入全局主 Agent
+  - `research` / `knowledge` 预执行结果固定交给全局主 Agent 审核；`file` / `data` 的完整只读
     结果可以直返；失败、需续传或需审批时自动升级，预执行结果、引用和 token 消耗合并到最终 trace
-  - 主智能体增加 `search_tools` / `load_tool_detail`
+  - 全局主 Agent 增加 `search_tools` / `load_tool_detail`
   - workspace MCP / 第三方集成等未被领域子智能体覆盖的动态工具改为默认延迟加载；
     Skill 生命周期工具归 `skill` 子智能体
-  - 主智能体 prompt 中的工具目录不再展开全部 deferred 工具参数
+  - 全局主 Agent prompt 中的工具目录不再展开全部 deferred 工具参数
   - 六个领域子智能体均采用 `upfront_tools` + discovery/load 模式，默认不一次注入全部内部工具 schema
-  - 主智能体和子智能体都已采用“先摘要、后详情”的渐进式工具注入策略
+  - 全局主 Agent 和子智能体都已采用“先摘要、后详情”的渐进式工具注入策略
 
 - 仍未完全对齐的点：
   - 目前没有做到像 Sim 那样更细粒度的 integration 级 `list_*` / `load_*` 专用协议
@@ -335,13 +337,13 @@ flowchart LR
 
 ### 3.2.1 当前固定架构基线
 
-从 2026-07-30 起，“前置确定性路由 + 专业快速路径 + 超级智能体监督路径”是
+从 2026-07-30 起，“前置确定性路由 + 专业快速路径 + 全局主 Agent 监督路径”是
 `workspace_agent` 的正式架构，不再作为临时过渡方案：
 
-- 路由器负责判断是否简单，不先调用主智能体模型分类。
+- 路由器负责判断是否简单，不先调用全局主 Agent 模型分类。
 - 快速路径当前只开放首轮、高置信、单领域、只读的 research / knowledge / file / data。
-- 主智能体处理普通回答、多轮上下文、模糊任务、跨领域任务、副作用操作和升级审核。
-- 开放网络工具归 research，主智能体不能通过显式配置或动态发现绕过委派。
+- 全局主 Agent 处理普通回答、多轮上下文、模糊任务、跨领域任务、副作用操作和升级审核。
+- 开放网络工具归 research，全局主 Agent 不能通过显式配置或动态发现绕过委派。
 - research / knowledge 固定升级审核；file / data 通过完整性门禁后可直返，未通过时自动升级，
   并保留完整审计和成本数据。
 
@@ -353,16 +355,16 @@ flowchart LR
 千智当前不是“没有多智能体”。
 
 真正的差距是：
-- **主流超级智能体把多能力系统产品化成了统一入口**
-- **千智已经把六个通用领域能力收口为子智能体，主智能体能力面刻意保持窄而稳定**
+- **主流多智能体产品把多能力系统产品化成了统一入口**
+- **千智已经把六个通用领域能力收口为子智能体，全局主 Agent 能力面刻意保持窄而稳定**
 - **当前主要差距转为 trace、lifecycle、资源上下文和外部集成治理**
 
 因此后续对齐重点应该是：
-- 让 `workspace_agent` 成为统一超级智能体入口
+- 让 `workspace_agent` 成为统一全局主 Agent 入口
 - 抽象统一 session
 - 抽象统一 context / trace / attachment / resource 模型
 - 让 `workflow_copilot` 从“唯一主路径”降级为“一个专业 branch / tool 能力”
-- 在不扩大主智能体领域工具面的前提下，继续完善子智能体、外部集成和治理能力
+- 在不扩大全局主 Agent 领域工具面的前提下，继续完善子智能体、外部集成和治理能力
 
 ---
 
@@ -375,22 +377,22 @@ flowchart LR
 当前新对话页已经统一到 `workspace_agent` surface，且后端已接入 `AgentRuntime` 与前置路由，
 默认直接暴露的能力已按冻结基线收口：
 
-- 主智能体白名单只包含六个专业子智能体入口和两个 discovery 编排工具；
+- 全局主 Agent 白名单只包含六个专业子智能体入口和两个 discovery 编排工具；
   文件、数据表、Skill 和开放网络内部工具不直接暴露
 - file、data 和 skill 已作为领域子智能体纳入统一入口；未覆盖的 workspace MCP 与第三方
   集成通过受控 discovery 扩展
 - trace、resume、资源上下文消费等生产化能力仍未完全补齐
 
-这意味着后续重点不是继续给主智能体堆工具，而是提高以下场景的完整度：
+这意味着后续重点不是继续给全局主 Agent 堆工具，而是提高以下场景的完整度：
 
 - 通用企业助理
 - 文件分析助理
 - 知识库助手
 - workflow 编排入口
 - 数据查询 / 资源编排助理
-- 超级智能体统一入口
+- 全局主 Agent 统一入口
 
-它已经不是单纯“能落库的聊天分支”，但离完整超级智能体入口还有一段距离。
+它已经不是单纯“能落库的聊天分支”，但离完整全局主 Agent 入口还有一段距离。
 
 #### 问题 2：`workflow_copilot` 仍然是最成熟的专业工作流主链
 
@@ -420,7 +422,7 @@ flowchart LR
 当前边界如下：
 
 - workflow、knowledge、research、file、data、skill 已成为六个领域子智能体
-- 领域内部工具由对应子智能体独占，不再沉到主智能体默认工具面
+- 领域内部工具由对应子智能体独占，不再沉到全局主 Agent 默认工具面
 - workspace MCP、第三方集成和更多资源能力仍需完善 discovery、权限和审批治理
 - `workspace_agent` 已成为监督、审核和整合层，而不是所有领域工具的直接执行层
 
@@ -461,7 +463,7 @@ flowchart TD
 
 - `workspace_agent` = 统一用户入口
 - 不是“工作区问答”
-- 而是“超级智能体主入口”
+- 而是“全局主 Agent 入口”
 
 #### 第二层：session lifecycle 层
 
@@ -496,20 +498,20 @@ flowchart TD
 
 ## 6. 推荐改造路线
 
-### 6.1 Phase 1：先把 `workspace_agent` 升级为超级智能体入口
+### 6.1 Phase 1：先把 `workspace_agent` 升级为全局主 Agent 入口
 
-目标：不一次性推翻现有实现，先让新对话页后端从“普通 completion”升级成“统一超级智能体主入口”。
+目标：不一次性推翻现有实现，先让新对话页后端从“普通 completion”升级成“统一全局主 Agent 入口”。
 
 当前该阶段已基本完成首版落地：
 
 1. `workspace_agent` 已复用 `AgentRuntime`
-2. 已有独立工具白名单和默认超级智能体 prompt
+2. 已有独立工具白名单和默认全局主 Agent prompt
 3. 默认只注入少量白名单工具 + `search_tools` / `load_tool_detail`
 4. 已可委派 `workflow`、`knowledge`
-5. `web_search` 已收敛为 `research` 子智能体内部工具，主智能体通过委派执行联网调研
-6. 与工作流 `agent` 节点已开始共享默认超级智能体 profile
+5. `web_search` 已收敛为 `research` 子智能体内部工具，全局主 Agent 通过委派执行联网调研
+6. 与工作流 `agent` 节点已开始共享默认监督型 Agent profile
 7. 新对话页 `/agents/chat/stream` 已补齐步骤、活动、工具、子智能体进度事件，前端 `ChatView` 可直接展示实时执行过程
-8. `workspace_agent` 已显式使用 `executionMode="react"`，由主智能体按 ReAct 循环完成“决策 -> 工具调用 -> Observation -> 最终回答”
+8. `workspace_agent` 已显式使用 `executionMode="react"`，由全局主 Agent 按 ReAct 循环完成“决策 -> 工具调用 -> Observation -> 最终回答”
 9. `workspace_agent` 已接入动态步数预算：简单任务 5 步，搜索/行情/新闻类任务 10 步，复杂分析/工作流/排查类任务 12 步，显式 `maxSteps` 上限 20
 10. `AgentRuntime` 已补最终综合回答保护：最后一轮仍为工具调用且无错误时，会追加一次无工具模型调用，避免把 `Agent executed tools...` 暴露给用户
 11. `web_search` 的检索轮数和来源覆盖由 Agent 根据任务复杂度与证据充分性自主决定；平台仅保留单轮最多 15 次的安全硬上限，重复参数继续复用缓存
@@ -523,16 +525,16 @@ flowchart TD
 
 ### 6.1.1 统一意图确认协议
 
-主 Agent、工作流 Copilot 和全部子智能体的意图确认规则集中在
+全局主 Agent、工作流局部编排器和全部子智能体的意图确认规则集中在
 `backend/app/core/agent/prompt_policies.py`，避免各领域提示词各自解释“什么时候应该问用户”。
 
-- 主 Agent 在任何执行、委派或写入前检查目标、对象、范围、约束、输出和完成标准；模糊请求必须二次确认。
+- 全局主 Agent 在任何执行、委派或写入前检查目标、对象、范围、约束、输出和完成标准；模糊请求必须二次确认。
 - 只读查询只用于发现资源和核实客观技术事实，不得替用户决定偏好、目标、范围或风险取舍。
 - 子智能体无法取得完整任务契约时返回机器可识别的 `[需要澄清]` 契约，不调用执行型工具。
 - `create_default_subagent_registry()` 为六个内置定义注入协议；发布智能体与内联 Agent 在 resolver 层注入；
   `run_subagent()` 再做幂等兜底，保证其他调用路径也不会遗漏。
-- `workspace_agent/runtime_service.py` 将快速路径的澄清结果升级给超级智能体，并明确要求先问用户、
-  不得重新委派；工作流 Copilot 复用相同的主 Agent 协议。
+- `workspace_agent/runtime_service.py` 将快速路径的澄清结果升级给全局主 Agent，并明确要求先问用户、
+  不得重新委派；工作流局部编排器复用相同的意图确认协议，但不因此成为全局主 Agent。
 - Agent Draft Spec 生成器继续只生成领域指令，并按角色、边界、流程、工具、证据、验收和输出格式组织，
   不复制平台统一协议，避免上下文冗余与规则漂移。
 
@@ -565,7 +567,7 @@ flowchart TD
 | `agent_session_service.py` | 统一 session 创建、历史读取、消息落库 |
 | `agent_branch_resolver.py` | 根据 workflowId / workspaceId / mode / attachments 决定 branch |
 | `agent_payload_builder.py` | 根据 branch 构造 system prompt / user context |
-| `workspace_agent_payload.py` | 超级智能体入口专用 prompt / 白名单 / planner 规则 |
+| `workspace_agent_payload.py` | 全局主 Agent 入口专用 prompt / 白名单 / planner 规则 |
 | `workspace_agent_tool_policy.py` | `workspace_agent` 工具白名单与 allow-list 策略 |
 | `agent_trace_service.py` | 统一 runtime progress / stream event / persisted trace 映射 |
 
@@ -606,7 +608,7 @@ flowchart TD
 - 工具失败或明确的计划失效数据触发一次重规划；`replanCount < 1` 是运行时硬门禁。
 - 审批快照保存 `executionStrategy / activePlan / planSource / replanCount / replanReasons`。批准时重放
   原工具调用，不重新规划；拒绝时服务端向每个待执行调用写入 `rejected=true / requiresReplan=true`
-  Observation，禁止执行原调用，并把必填 `approvalFeedback` 作为新约束交给主 Agent 重新规划。
+  Observation，禁止执行原调用，并把必填 `approvalFeedback` 作为新约束交给全局主 Agent 重新规划。
 - 审批请求使用 `approvalDecision=approve|reject`。批准必须携带完整 `approvedToolCallKeys`；拒绝不接受
   批准凭证替代建议，必须携带不超过 2000 字符的 `approvalFeedback`。状态所有权、30 分钟有效期和
   单次消费继续在服务端校验；最终 runtime state 写入 `approvalAudit`。
@@ -615,7 +617,7 @@ flowchart TD
 - progress 新增 `subagent_strategy_selected`、`subagent_plan_created`、`subagent_replanned`；最终
   `executionReport` 保留策略决策、计划、来源和重规划信息。
 - 六个内置定义由 registry 统一设为 `auto`；自定义/内联 Agent 在 resolver 层读取
-  `executionStrategy`，缺失时默认 `auto`。主 Agent委派 schema 允许显式覆盖。
+  `executionStrategy`，缺失时默认 `auto`。全局主 Agent 委派 schema 允许显式覆盖。
 
 这是当前主流的“按复杂度逐步增加编排”路线，而不是所有请求统一套重型规划：
 
@@ -650,10 +652,10 @@ POST /api/v1/agents/chat/stream
 - 同一主页面会话内，conversation id 保持不变，历史消息会带入模型。
 - 上下文压缩阈值当前为 15 轮；未达到阈值时，历史直接进入模型，不走摘要压缩。
 - 股票行情、A 股大盘、板块强弱等联网问题统一委派 `research`；后续增加行情专业子智能体时，
-  再由主智能体按领域路由，不直接调用底层联网工具。
+  再由全局主 Agent 按领域路由，不直接调用底层联网工具。
 - 旧逻辑下固定 5 步容易在多轮搜索后耗尽，暴露 fallback；动态步数 + 最终 synthesis + 搜索预算后，主页面行情类问题能在 3 次搜索后正常总结。
 - 当前检索链路由 `research` 子智能体执行 `web_search -> web_fetch -> dynamic fallback`；
-  明确且只读的联网请求可以前置执行，但结果固定回到超级智能体，由其审核来源覆盖、时效、
+  明确且只读的联网请求可以前置执行，但结果固定回到全局主 Agent，由其审核来源覆盖、时效、
   冲突和证据缺口后整合输出。
 - 工作流画布中的 `search` 节点已升级为三层确定性查询结构；它复用底层联网工具，但不继承 Research Agent 的自主规划与完成判定。
 - “今天/最新/实时/价格/行情/新闻/政策/版本”等时效任务已采用时间优先评分，但时间不是唯一因子，仍会同时比较相关性和来源可信度。
@@ -702,7 +704,7 @@ session 需要统一承载：
 | Branch | 说明 |
 | :--- | :--- |
 | `workflow_copilot` | 专业工作流编辑 branch；后续可逐步降级为 `workspace_agent` 的专业能力 |
-| `workspace_agent` | 统一超级智能体入口，负责意图识别、任务规划、工具/子智能体调度 |
+| `workspace_agent` | 统一全局主 Agent 入口，负责意图识别、任务规划、工具/子智能体调度 |
 | `knowledge_agent` | 以 KB 为主上下文的问答 / 检索 / 摘要 |
 | `file_agent` | 以附件和文件解析为主的提取 / 摘要 / 结构化处理 |
 
@@ -716,7 +718,7 @@ session 需要统一承载：
 
 - `workspace_agent` 有独立工具白名单
 - 不同租户/工作区/页面可有不同 allow-list
-- 主智能体只默认拿少量常驻能力
+- 全局主 Agent 只默认拿少量常驻能力
 - 更多工具通过 discovery/load 按需进入上下文
 - workflow / knowledge / file / database / browser / MCP / skill 都逐步纳入统一工具目录
 
@@ -808,25 +810,25 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 
 - 主从进程内多智能体框架
 - workflow / knowledge / research / file / data / skill 六个子智能体
-- 主智能体多步 tool loop
-- 主智能体和子智能体并行工具执行（对齐 Sim 的 Promise.allSettled 模式：asyncio.gather + Semaphore + return_exceptions=True）
+- 全局主 Agent 多步 tool loop
+- 全局主 Agent 和子智能体并行工具执行（对齐 Sim 的 Promise.allSettled 模式：asyncio.gather + Semaphore + return_exceptions=True）
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造
 - `workspace_agent` 已接入 `AgentRuntime`
 - `workspace_agent` 默认工具白名单已落地
-- `workspace_agent` 与工作流 `agent` 节点已开始共享默认超级智能体 profile
-- 主智能体与子智能体都已采用"先摘要、后详情"的工具注入策略
+- `workspace_agent` 与工作流 `agent` 节点已开始共享默认监督型 Agent profile
+- 全局主 Agent 与子智能体都已采用"先摘要、后详情"的工具注入策略
 - `workspace_agent` 已显式启用 ReAct 执行模式
 - 搜索/行情/新闻类主页面问题已支持动态步数预算
 - `AgentRuntime` 已具备最后一轮工具调用后的最终综合回答兜底
 - `web_search` 已具备首版单轮工具预算与重复调用缓存
 - 低价值 fallback 历史已在模型输入前过滤
 - `web_search` 已具备首版搜索质量评分
-- `web_fetch` 仅对 `research` 子智能体开放，用于读取搜索候选 URL 正文；主智能体不直接加载
+- `web_fetch` 仅对 `research` 子智能体开放，用于读取搜索候选 URL 正文；全局主 Agent 不直接加载
 - 工具完成事件已透出质量/预算 trace 元数据
 - 14 个文件工具全面对齐 Sim Copilot 服务端文件操作（read/get_content/write/append/fetch+headers/compress/decompress/manage_sharing/rename/delete/move/list/create_folder/patch search_replace+anchored）
-- 文件工具已全部收口到 `file` 子智能体，主智能体白名单不再直接开放
+- 文件工具已全部收口到 `file` 子智能体，全局主 Agent 白名单不再直接开放
 - 文件工具 executor 接口已修复（与 registry 的 `(payload, session)` 签名对齐）
 
 ### 部分完成
@@ -836,12 +838,12 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - agent 原型 API
 - workflow 右侧 Copilot 会话体验
 - `workspace_agent` 新对话页入口与 conversation 闭环
-- `workspace_agent` 作为超级智能体入口的产品定位已经明确，但可调度能力范围仍在扩展中
+- `workspace_agent` 作为全局主 Agent 入口的产品定位已经明确，但可调度能力范围仍在扩展中
 - message governance / 历史污染清理
 - 工具结果质量评分与低相关 Observation 处理
 - 前端工具质量/预算展示
 - 静态网页正文抽取与浏览器级抽取的 fallback 策略
-- 前置确定性路由、专业快速路径、结果门禁和超级智能体升级兜底
+- 前置确定性路由、专业快速路径、结果门禁和全局主 Agent 升级兜底
 
 ### 未完成但必须补
 
@@ -916,7 +918,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `backend/app/services/agent_chat_service.py` | 通用 agent chat 主链；当前已切到 dispatcher + handler registry 结构 |
 | `backend/app/services/agent_chat_handlers/workflow_copilot_handler.py` | workflow_copilot branch handler，复用旧 copilot facade 保持前端无感 |
 | `backend/app/services/agent_chat_handlers/workspace_agent_handler.py` | workspace_agent branch handler，包含附件预解析、历史上下文和 AgentRuntime 调用 |
-| `backend/app/services/agent_profiles/super_agent_profile.py` | 默认超级智能体共享 profile，统一工具白名单与系统提示词骨架 |
+| `backend/app/services/agent_profiles/super_agent_profile.py` | 默认监督型 Agent 共享 profile，统一工具白名单与系统提示词骨架 |
 | `backend/app/services/agent_chat_handlers/file_agent_handler.py` | file_agent branch handler，首版真实消费附件并解析文件内容 |
 | `backend/app/services/agent_chat_handlers/knowledge_agent_handler.py` | knowledge_agent branch handler，首版真实调用知识库检索 |
 | `backend/app/services/agent_chat_handlers/common.py` | 通用 turn 日志、资源摘要、模型调用辅助层 |
@@ -939,14 +941,14 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 
 ### 目标
 
-- 单个主智能体工具、子智能体工具或子智能体模型调用失败，不得直接中断用户本轮对话。
+- 单个全局主 Agent 工具、子智能体工具或子智能体模型调用失败，不得直接中断用户本轮对话。
 - 失败必须作为结构化 Observation 回传主控智能体，由主控选择重试、替代工具、跳过不可恢复步骤或给出降级结论。
 - 前端将失败展示为执行过程中的告警；只在模型/传输层不可恢复错误或用户主动取消时结束 SSE 流。
 
 ### 当前实现
 
 1. `AgentToolRegistry.execute()` 将参数校验和执行异常规范化为 `{ok:false, summary, errors}`，不向上抛出普通工具异常。
-2. 主智能体把每个工具结果写回 `messages` 的 `tool` Observation；`ok=false` 的失败信息也会进入下一轮模型上下文。
+2. 全局主 Agent 把每个工具结果写回 `messages` 的 `tool` Observation；`ok=false` 的失败信息也会进入下一轮模型上下文。
 3. 子智能体使用同一协议；子工具异常和子模型调用异常被封装进 `SubAgentResult.errors/executionReport`，再作为子智能体工具结果回传主控。
 4. 主控将工具失败视为告警而非 terminal error，仍执行最终综合并发出 SSE `done`；连续三轮全部工具失败时会提示模型改用替代方案或总结已有信息，但不直接中断本轮。
 5. 只有模型调用失败、HTTP/SSE 传输失败、guardrail 拒绝或用户取消才会标记整轮为 `failed/aborted`。

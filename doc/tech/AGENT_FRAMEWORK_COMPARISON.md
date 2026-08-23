@@ -17,7 +17,8 @@
 
 千智的"高码框架"（`backend/app/core/agent/` 的 `AgentRuntime` + `SubAgentDefinition`/`SubAgentRegistry` + 六个领域子智能体 + 统一入口）在形态上属于 **OpenAI Agents SDK / LangChain AgentExecutor 同代**的多轮 function-calling 架构：
 
-- 主 Agent 多步 ReAct tool-calling loop；子智能体按复杂度自适应 ReAct / Plan-and-Execute
+- 全局主 Agent 多步 ReAct tool-calling loop；工作流局部编排器复用同一 runtime；子智能体按复杂度
+  自适应 ReAct / Plan-and-Execute
 - 子智能体以 function tool 形式被主控委派（supervisor 模式）
 - 请求级工具白名单与所有权隔离
 - SSE 进度流 + 关系库快照持久化
@@ -56,7 +57,7 @@ flowchart LR
   Entry --> Router["代码优先保守路由器<br/>(关键词/领域/置信度)"]
   Router -->|"单领域只读快速路径"| Specialist["knowledge / research / file / data"]
   Router -->|"监督路径"| Runtime["AgentRuntime"]
-  Runtime --> Planner["主智能体 LLM loop"]
+  Runtime --> Planner["全局主 Agent LLM loop"]
   Planner -->|"function tool 委派"| Sub["workflow / knowledge / research / file / data / skill 子智能体"]
   Planner -->|"search_tools / load_tool_detail"| Discovery["动态工具发现与渐进注入"]
   Sub --> SubLoop["子智能体独立 LLM loop"]
@@ -86,7 +87,7 @@ flowchart LR
 ### 2.4 路由与工具治理
 
 - 代码优先路由器（`services/workspace_agent/routing_service.py:70`）：关键词/正则匹配单领域只读意图 → 快速路径（knowledge/research/file/data，带置信度）；多领域、写操作、有历史、有附件/资源 → 监督路径。
-- 主智能体默认只暴露八个入口：六个子智能体委派工具 + `search_tools` + `load_tool_detail`（V1 基线第 2 节）。
+- 全局主 Agent 默认只暴露八个入口：六个子智能体委派工具 + `search_tools` + `load_tool_detail`（V1 基线第 2 节）。
 - 工具所有权隔离：子智能体只拿到 `definition.tools` 过滤的 registry；主控 allowlist 显式剔除子智能体内部工具（runtime.py:752、:766）；discovery 不能重新加载已归属子智能体的内部工具。
 - 渐进式注入：`upfront_tools` 直注高频 schema，其余经 `search_tools`/`load_tool_detail` 摘要搜索 + 详情加载（`subagent_tooling.py`）；`load_tool_detail` 在循环内动态注入 `openai_tools`（runtime.py:1488-1502）。
 

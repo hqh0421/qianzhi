@@ -10,7 +10,7 @@
 
 千智 V1 应采用“**自然语言需求 → 能力目录检索 → 严格结构化草稿 → 服务端编译与校验 → 受限测试 → 用户确认发布**”的方案。
 
-超级智能体负责理解、澄清、生成和迭代，不直接：
+全局主 Agent 负责理解、澄清、生成和迭代，不直接：
 
 - 生成 Python 子智能体代码。
 - 修改 `backend/app/core/agent/agents/`。
@@ -51,15 +51,15 @@ Copilot Studio 的自然语言创建入口会根据用户描述生成名称、�
 
 ### 2.2 OpenAI Agents SDK 与安全建议
 
-OpenAI Agents SDK 将 Agent 定义为 instructions、tools、handoffs、guardrails 和 structured output 等少量原语；管理者模式把专业 Agent 暴露为工具，主 Agent 保持会话控制。
+OpenAI Agents SDK 将 Agent 定义为 instructions、tools、handoffs、guardrails 和 structured output 等少量原语；管理者模式把专业 Agent 暴露为工具，由管理 Agent 保持会话控制。
 
 OpenAI 的 Structured Outputs 使用 JSON Schema 约束模型输出；Agent 安全文档建议用结构化输出限制节点间数据流，不把不可信内容直接注入高优先级 developer message，并组合 guardrail、工具确认与字段校验。Evals 使用有 schema 的测试数据和明确 grader 判断输出是否满足目标。
 
 对千智的启示：
 
-- 超级智能体必须使用严格 JSON Schema 生成 `Agent Draft Spec V1`。
+- 全局主 Agent 必须使用严格 JSON Schema 生成 `Agent Draft Spec V1`。
 - 用户原始需求只作为用户数据，不拼接进固定平台系统策略。
-- 子智能体继续采用“Agent as tool”而不是 handoff，主 Agent 负责最终交付。
+- 子智能体继续采用“Agent as tool”而不是 handoff，全局主 Agent 负责最终交付。
 - 发布门禁需要代表性测试用例和确定性检查，不能只依靠模型自评。
 
 官方依据：
@@ -78,7 +78,7 @@ Agentforce 使用 subagents、actions、reasoning instructions、variables 和 r
 
 - 高风险业务规则不能只写进提示词，应继续由服务端权限与审批策略控制。
 - 生成的 instructions 与工具/资源引用应分开保存。
-- 超级智能体可以建议工具，但必须由真实 catalog 解析为资源引用。
+- 全局主 Agent 可以建议工具，但必须由真实 catalog 解析为资源引用。
 - 工作流适合承接固定业务路径，用户子智能体只处理需要模型判断的部分。
 
 官方依据：
@@ -89,7 +89,7 @@ Agentforce 使用 subagents、actions、reasoning instructions、variables 和 r
 
 ### 2.4 LangChain、Google ADK 与 Anthropic
 
-LangChain 的 supervisor/subagent 模式让主 Agent 把子智能体当工具调用，子智能体默认使用隔离上下文并只把最终结果返回主 Agent。Google ADK 同样把层级化、多 Agent 组合和可控部署作为核心能力。
+LangChain 的 supervisor/subagent 模式让 supervisor 把子智能体当工具调用，子智能体默认使用隔离上下文并只把最终结果返回 supervisor。Google ADK 同样把层级化、多 Agent 组合和可控部署作为核心能力。
 
 Anthropic 建议从最简单方案开始，只在结果需要时增加 Agent 复杂度；Agent 应从环境工具结果获得 ground truth，并设置人工 checkpoint、停止条件、沙箱测试和 guardrail。其 evaluator-optimizer 模式适合有明确质量标准、可以通过反馈迭代改进的生成任务。
 
@@ -98,7 +98,7 @@ Anthropic 建议从最简单方案开始，只在结果需要时增加 Agent 复
 - 子智能体生成本身采用有限的“生成 → 校验反馈 → 最多一次修正”。
 - 不让生成器递归创建多级子智能体。
 - 测试任务必须有最大步骤、预算和停止条件。
-- 子智能体保持短上下文，发布后的执行继续由超级智能体收口。
+- 子智能体保持短上下文，发布后的执行继续由全局主 Agent 收口。
 
 官方依据：
 
@@ -130,7 +130,7 @@ Dify 将 Agent、模型、工具、RAG、工作流和可观测性作为分离能
 6. 测试与预览发生在发布之前。
 7. 发布产生可追踪版本，运行绑定具体版本。
 8. 高风险能力继续使用权限、确认和 guardrail。
-9. 子智能体作为主 Agent 的工具，主 Agent保留最终会话控制权。
+9. 子智能体作为全局主 Agent 的工具，全局主 Agent 保留最终会话控制权。
 
 千智不应复制某一家产品的完整 Builder，而应实现与现有架构一致的最小闭环。
 
@@ -139,7 +139,7 @@ Dify 将 Agent、模型、工具、RAG、工作流和可观测性作为分离能
 ```text
 用户需求
   ↓
-通用超级智能体
+全局主 Agent
   ├── 澄清目标、受众、输入、输出与边界
   ├── search_agent_capabilities
   ├── get_agent_capability_detail
@@ -172,7 +172,7 @@ Publish Service
   ├── 可选写入 Agent Binding
   └── 记录 audit metadata
            ↓
-独立会话 / 超级智能体按需调用
+独立会话 / 全局主 Agent 按需调用
 ```
 
 ### 4.1 关键边界
@@ -183,11 +183,11 @@ Publish Service
 - instructions 是用户可见行为描述；平台系统策略由 compiler 固定拼装。
 - 发布接口只接受已保存草稿 ID 和预期 revision，不能直接接受一份新的自由 JSON。
 - 测试通过不等于自动发布，发布必须由用户显式确认。
-- 用户智能体默认只能被超级智能体一级调用，不能递归调用其他用户智能体。
+- 用户智能体默认只能被全局主 Agent 一级调用，不能递归调用其他用户智能体。
 
 ## 5. Agent Draft Spec V1
 
-建议使用 Pydantic 定义，并把 JSON Schema 作为超级智能体结构化输出约束。
+建议使用 Pydantic 定义，并把 JSON Schema 作为全局主 Agent 结构化输出约束。
 
 ```json
 {
@@ -286,7 +286,7 @@ execution_strategy
 
 ### 6.1 Stage 1：需求澄清
 
-超级智能体先提取：
+全局主 Agent 先提取：
 
 - 核心任务和成功标准。
 - 目标用户。
@@ -327,7 +327,7 @@ get_agent_capability_detail(kind, id)
 
 ### 6.3 Stage 3：结构化草稿生成
 
-超级智能体调用：
+全局主 Agent 调用：
 
 ```text
 propose_agent_draft(requirement_summary, candidate_capabilities)
@@ -405,7 +405,7 @@ V1 默认规则：
 - 每项能力的风险、数据范围和审批策略。
 - 与上一草稿的 diff。
 - 测试结果和未解决警告。
-- “发布后加入超级智能体”开关。
+- “发布后加入全局主 Agent”开关。
 
 用户确认时提交：
 
@@ -479,7 +479,7 @@ created_at
 updated_at
 ```
 
-绑定只决定超级智能体是否可发现，不改变 Agent Definition 本身。
+绑定只决定全局主 Agent 是否可发现，不改变 Agent Definition 本身。
 
 ## 8. 后端模块设计
 
@@ -514,11 +514,11 @@ backend/app/
 - validator：纯规则校验，尽量不依赖模型。
 - test_runner：受限运行和结构化报告。
 - runtime_adapter：转换为当前 `SubAgentDefinition`。
-- tools：向超级智能体暴露受控创建工具。
+- tools：向全局主 Agent 暴露受控创建工具。
 
 V1 不新建公共 SDK 包，不重构整个 `subagent.py`。
 
-## 9. API 与超级智能体工具
+## 9. API 与全局主 Agent 工具
 
 ### 9.1 用户页面 API
 
@@ -541,7 +541,7 @@ PUT    /api/v1/agents/definitions/{agent_id}/binding
 - 校验 `expectedRevision`。
 - 不接受客户端提供 `workspaceId` 覆盖当前工作区。
 
-### 9.2 超级智能体内部工具
+### 9.2 全局主 Agent 内部工具
 
 ```text
 search_agent_capabilities
@@ -579,12 +579,12 @@ async def load_workspace_subagent_registry(
 
 1. 注册现有 workflow、knowledge、research、file、data、skill 六个内置定义。
 2. 查询当前工作区已发布且启用的 Agent。
-3. 按 `Agent Binding` 过滤可供超级智能体调用的定义。
+3. 按 `Agent Binding` 过滤可供全局主 Agent 调用的定义。
 4. 用 `DraftSpecV1ToRuntimeAdapter` 编译用户 Agent。
 5. 对内部 tool name 做冲突检查。
 6. 继续使用 `_build_subagent_tool_registry()` 限制子智能体内部工具。
 
-独立运行和超级智能体委派必须调用同一 adapter，避免两条链路行为不同。
+独立运行和全局主 Agent 委派必须调用同一 adapter，避免两条链路行为不同。
 
 ### 10.1 运行时命名
 
@@ -612,7 +612,7 @@ generated_agent__{agent_id_short}
 
 建议采用“对话生成 + 右侧草稿卡片”：
 
-- 左侧继续与超级智能体对话。
+- 左侧继续与全局主 Agent 对话。
 - 右侧展示结构化字段、能力引用、风险和测试。
 - 用户可以在表单中直接修正字段，也可以继续用自然语言修改。
 - 每次修改都产生草稿 revision，避免旧 SSE 结果覆盖新状态。
@@ -679,11 +679,11 @@ agent_draft:publish_ready
 
 ### 13.2 集成测试
 
-- 超级智能体从需求生成草稿。
+- 全局主 Agent 从需求生成草稿。
 - 能力搜索只返回当前工作区资源。
 - 草稿验证、测试、确认发布完整闭环。
-- 发布后可独立运行并可选加入超级智能体。
-- 未绑定的用户 Agent 不暴露给超级智能体。
+- 发布后可独立运行并可选加入全局主 Agent。
+- 未绑定的用户 Agent 不暴露给全局主 Agent。
 - revision 更新不影响已有会话。
 - 审批暂停与恢复仍保留 agent revision。
 - 停用后历史可读但不能新运行。
@@ -733,7 +733,7 @@ V1 建议先建立 30-50 个固定需求，覆盖：
 - test runner。
 - 测试报告和预览卡片。
 - revision/hash 发布事务。
-- 绑定超级智能体。
+- 绑定全局主 Agent。
 
 ### Phase 4：体验与评测
 
@@ -748,7 +748,7 @@ V1 推荐修改：
 
 - 新增 Agent 草稿和 revision 数据模型。
 - 新增 capability catalog、compiler、validator、test runner、adapter。
-- 给超级智能体注册只读发现和草稿编辑工具。
+- 给全局主 Agent 注册只读发现和草稿编辑工具。
 - 把 `AgentRuntime` 创建默认子智能体 registry 的位置替换为工作区加载函数。
 - 将 `/agents/{agent_id}/run` 逐步改为复用 AgentRuntime 和同一 adapter。
 - 前端智能体库和生成预览使用新 API。
@@ -761,7 +761,7 @@ V1 不修改：
 - 高码 Agent Package 和代码加载。
 - 多级递归子智能体。
 
-这样既能交付超级智能体生成子智能体，又把内部 SDK 变更风险留给 V2。
+这样既能交付全局主 Agent 生成子智能体，又把内部 SDK 变更风险留给 V2。
 
 ## 16. 关键技术决策
 
@@ -770,7 +770,7 @@ V1 不修改：
 - instructions 与平台系统策略分离。
 - 生成、测试和发布分离。
 - 发布必须由用户显式确认。
-- 独立运行和被超级智能体调用复用同一 adapter。
+- 独立运行和被全局主 Agent 调用复用同一 adapter。
 - 发布产生不可变 revision，任务绑定具体 revision。
 - V1 使用现有 runtime，V2 再统一内部 SDK。
 - V2 必须提供 `Agent Draft Spec V1` 迁移器。

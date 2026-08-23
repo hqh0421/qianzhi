@@ -112,7 +112,7 @@ backend/runtimes/
 
 `AgentRuntime` 承担统一的多步模型/工具循环。当前支持 `workspace_agent`、`workflow_copilot`、`file_agent`、`knowledge_agent` 等内置 surface，以及工作区自定义智能体的 `user_agent`、`user_agent_trial` surface。
 
-主入口在 **内置 `workspace_agent` surface** 中只委派给 6 个内置子智能体，不直接调用其内部工具；工作区自定义智能体发布并绑定后，可作为额外子智能体被主智能体调用。
+全局主 Agent 在 **内置 `workspace_agent` surface** 中只委派给 6 个内置子智能体，不直接调用其内部工具；工作区自定义智能体发布并绑定后，可作为额外子智能体被全局主 Agent 调用。
 
 会话使用 `conversations` 和 `conversation_messages` 持久化，并以工作区、surface、scope 和 key 形成唯一边界。新对话采用懒创建：没有首条用户消息时不落空会话。模型上下文含压缩与并发锁基础能力，但完整 trace tree、统一预算、可学习路由和独立 Agent Definition **ORM** 仍未生产化。Agent Definition resolver（非 ORM）已实现并测试。
 

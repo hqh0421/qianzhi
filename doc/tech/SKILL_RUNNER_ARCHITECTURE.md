@@ -97,7 +97,7 @@ workspace/{workspaceId}/files/{fileId}_{filename}
 
 `WorkspaceFile.metadata` 保存 `runId`、`skillId`、`skillName`、包内产物路径和
 SHA-256。工具结果返回 `fileId`、`name`、`mimeType`、`size` 和后端鉴权下载路径；
-超级智能体对话从工具结果渲染文件卡片，浏览器下载统一经过
+全局主 Agent 对话从工具结果渲染文件卡片，浏览器下载统一经过
 `/api/v1/files/workspace/{fileId}/download`，不暴露 MinIO 地址。runner 不持有 MinIO
 密钥；第一阶段产物通过受限响应返回后，由后端写入 MinIO。后续大文件模式可以改为
 后端签发限定对象路径、大小和有效期的一次性上传票据。
@@ -158,7 +158,7 @@ Base64 传输是第一阶段的受限同步协议，适合当前 Skill 包和文
 | 超时/资源 | 最长 120 秒、子进程内存 512 MiB、进程数 32 |
 | 产物 | 最多 50 个、单文件 20 MiB、合计 50 MiB |
 | 日志 | stdout/stderr 各截断到 64 KiB，尚未独立持久化 |
-| 产物下载 | 已注册 `WorkspaceFile`，超级智能体和文件中心可下载 |
+| 产物下载 | 已注册 `WorkspaceFile`，全局主 Agent 和文件中心可下载 |
 | 任务治理 | 没有 Skill Run 表、持久化队列、取消、重试和运行历史 |
 | 隔离强度 | 共享容器内受限子进程，不适合任意不可信代码 |
 | 依赖 | runner 镜像固定依赖，不支持 Skill 运行时动态安装 |
@@ -181,7 +181,7 @@ Base64 传输是第一阶段的受限同步协议，适合当前 Skill 包和文
 
 ## 11. 本地验证示例
 
-仓库提供 [`backend/runtimes/skill_runner/examples/word-report`](../../backend/runtimes/skill_runner/examples/word-report/) 示例。将该目录中的 `SKILL.md` 和 `scripts/` 作为 ZIP 根目录压缩后，在集成页面上传；随后让超级智能体执行 `word-report`，参数示例：
+仓库提供 [`backend/runtimes/skill_runner/examples/word-report`](../../backend/runtimes/skill_runner/examples/word-report/) 示例。将该目录中的 `SKILL.md` 和 `scripts/` 作为 ZIP 根目录压缩后，在集成页面上传；随后让全局主 Agent 执行 `word-report`，参数示例：
 
 ```json
 {

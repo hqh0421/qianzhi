@@ -29,7 +29,7 @@
 2. 开始节点变量编译为工具输入 schema，结束节点输出编译为输出 schema。
 3. 模型只传业务参数；工作流 ID、版本、工作区、actor、调用链和 trace 由服务端可信注入。
 4. Workflow Tool surface 复用统一 `AgentToolRegistry`、渐进工具加载、审批、停止、SSE 和 trace，不新建第二套 Agent 工具协议。
-5. 超级智能体默认工具面保持不变；工作流领域仍先委派 `workflow` 子智能体。
+5. 全局主 Agent 默认工具面保持不变；工作流领域仍先委派 `workflow` 子智能体。
 6. 用户智能体通过 `workflowRefs` 显式获得 Workflow Tool；系统 `workflow` 子智能体可在自己的领域目录中渐进发现。
 7. 流程助手不进入 `AgentRuntime`：它没有 ReAct、动态工具发现或自主路由，只校验输入并执行绑定的发布快照。
 8. External API 是 Workflow App 的私有 API Key surface；公开 MCP 与匿名调用仍不在 V1 范围。
@@ -231,7 +231,7 @@ AgentRuntime
 - 从当前工作区加载 enabled Workflow Tools。
 - 根据 active revision 构造 `AgentToolDefinition`。
 - 工具 schema 直接使用 revision 的 `input_schema`，不在每轮重新解析工作流图。
-- 主智能体 discovery 不能借此绕过领域隔离；候选按调用主体和资源绑定过滤。
+- 全局主 Agent discovery 不能借此绕过领域隔离；候选按调用主体和资源绑定过滤。
 
 #### WorkflowToolExternalApiService
 
@@ -388,16 +388,16 @@ Agent workspace
 
 ## 8. 注册、发现与工具所有权
 
-### 8.1 主智能体
+### 8.1 全局主 Agent
 
-默认主智能体工具集合仍严格保持：
+默认全局主 Agent 工具集合仍严格保持：
 
 ```text
 workflow / knowledge / research / file / data / skill
 search_tools / load_tool_detail
 ```
 
-Workflow Tool 不作为新的 upfront 工具直接注入主智能体。工作流领域任务仍委派 `workflow` 子智能体，避免破坏 V1 领域工具隔离基线。
+Workflow Tool 不作为新的 upfront 工具直接注入全局主 Agent。工作流领域任务仍委派 `workflow` 子智能体，避免破坏 V1 领域工具隔离基线。
 
 ### 8.2 `workflow` 子智能体
 
@@ -627,7 +627,7 @@ POST   /api/v1/external/workflow-tools/{workflowToolId}/run
 
 ### 16.3 Agent 调用
 
-- 主智能体默认工具集合不发生变化。
+- 全局主 Agent 默认工具集合不发生变化。
 - workflow 子智能体可渐进发现已授权工具，不能发现跨工作区或 disabled 工具。
 - 用户智能体只能调用 `workflowRefs` 中的工具。
 - 模型参数中伪造 workspace、workflow ID、actor 或 revision 被忽略/拒绝。
@@ -669,7 +669,7 @@ POST   /api/v1/external/workflow-tools/{workflowToolId}/run
 
 1. 只有不可变发布版本可被调用，草稿和当前 DB 版本永不作为正式调用目标。
 2. V1 一个源工作流只对应一个 Workflow App，通过 revision 更新而不是重复发布多个应用。
-3. 超级智能体默认工具面保持不变，Tool surface 仍由 `workflow` 子智能体或显式用户智能体绑定使用。
+3. 全局主 Agent 默认工具面保持不变，Tool surface 仍由 `workflow` 子智能体或显式用户智能体绑定使用。
 4. 流程助手是固定工作流入口，不使用 AgentRuntime 的自主规划、动态工具发现或路由。
 5. External API 是 Workflow App 的 API Key 私有 surface；公开 MCP Server 与匿名调用后续再做。
 6. 待完成：前端入口管理、Agent Builder `workflowRefs` 持久化绑定、异步/流式 API 与企业级限流/幂等策略。
