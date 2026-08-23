@@ -11,19 +11,23 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import urljoin
 
 import httpx
 
+from app.config import settings
 from app.core.agent.mcp_client import (
     McpClient,
     McpError,
     McpToolResult,
-    _parse_response,
 )
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.libs.logging import get_logger
+from app.libs.outbound_url import validate_outbound_url
 
 logger = get_logger("agent.dynamic_tools.mcp")
+
+_MAX_REDIRECTS = 5
 
 _MCP_CONTEXT_KEYS = (
     "workspaceId",
@@ -232,8 +236,22 @@ async def _execute_direct_http(
     )
 
     try:
-        async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True) as client:
-            response = await client.post(endpoint, headers=headers, json=request_body)
+        current_endpoint = await validate_outbound_url(
+            endpoint,
+            allow_private_network=settings.integration_allow_private_network,
+        )
+        async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False, trust_env=False) as client:
+            for redirect_count in range(_MAX_REDIRECTS + 1):
+                response = await client.post(current_endpoint, headers=headers, json=request_body)
+                if not response.is_redirect:
+                    break
+                location = response.headers.get("location", "")
+                if not location or redirect_count >= _MAX_REDIRECTS:
+                    raise ValueError("动态 MCP 工具重定向次数超限或缺少目标地址")
+                current_endpoint = await validate_outbound_url(
+                    urljoin(str(response.url), location),
+                    allow_private_network=settings.integration_allow_private_network,
+                )
         response_text = response.text
         try:
             response_data = response.json()

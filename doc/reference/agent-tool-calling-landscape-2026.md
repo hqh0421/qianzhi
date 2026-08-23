@@ -279,7 +279,7 @@ MCP 官方文档把它定义为连接 AI 应用与外部数据源、工具和系
 
 - `doc/tech/AGENT_TECH_IMPLEMENTATION.md`
 - `doc/tech/NODE_ELEMENTS.md`
-- `doc/backend-architecture.md`
+- `doc/tech/backend-architecture.md`
 - `doc/reference/reference-projects-research.md`
 
 ## 9. 外部参考链接

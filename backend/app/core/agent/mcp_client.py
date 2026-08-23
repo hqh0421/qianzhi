@@ -20,10 +20,13 @@ import sys
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urljoin
 
 import httpx
 
+from app.config import settings
 from app.libs.logging import get_logger
+from app.libs.outbound_url import validate_outbound_url
 
 logger = get_logger("agent.mcp_client")
 
@@ -31,6 +34,7 @@ logger = get_logger("agent.mcp_client")
 # negotiate an older compatible revision in its initialize response.
 MCP_PROTOCOL_VERSION = "2025-11-25"
 JSONRPC_VERSION = "2.0"
+_MAX_HTTP_REDIRECTS = 5
 
 
 # ---------------------------------------------------------------------------
@@ -154,7 +158,8 @@ class HttpMcpTransport(McpTransport):
     async def connect(self) -> None:
         self._client = httpx.AsyncClient(
             timeout=self._timeout,
-            follow_redirects=True,
+            follow_redirects=False,
+            trust_env=False,
         )
 
     async def send(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -174,11 +179,25 @@ class HttpMcpTransport(McpTransport):
         )
 
         try:
-            response = await self._client.post(
+            current_endpoint = await validate_outbound_url(
                 self._endpoint,
-                headers=headers,
-                json=request,
+                allow_private_network=settings.integration_allow_private_network,
             )
+            for redirect_count in range(_MAX_HTTP_REDIRECTS + 1):
+                response = await self._client.post(
+                    current_endpoint,
+                    headers=headers,
+                    json=request,
+                )
+                if not response.is_redirect:
+                    break
+                location = response.headers.get("location", "")
+                if not location or redirect_count >= _MAX_HTTP_REDIRECTS:
+                    raise McpError("MCP HTTP redirect limit exceeded or target missing")
+                current_endpoint = await validate_outbound_url(
+                    urljoin(str(response.url), location),
+                    allow_private_network=settings.integration_allow_private_network,
+                )
         except httpx.TimeoutException as exc:
             raise McpError(f"MCP HTTP timeout after {self._timeout}s: {self._endpoint}") from exc
         except httpx.RequestError as exc:

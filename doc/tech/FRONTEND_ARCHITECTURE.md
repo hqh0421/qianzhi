@@ -31,11 +31,11 @@
 ```text
 frontend/
   app/                    # 路由入口 + API Route Handlers
-  features/               # Feature-sliced 模块（120 文件，10 个域）
+  features/               # Feature-sliced 模块（121 文件，10 个域）
     agents/               #   8 文件 — 智能体管理
     conversations/        #   8 文件 — 会话消息与上下文
     files/                #   9 文件 — 文件库
-    integrations/         #  15 文件 — 插件、技能、MCP、OAuth
+    integrations/         #  16 文件 — 插件、技能、MCP、OAuth、动作 Trace
     knowledge/            #   9 文件 — 知识库详情
     model-settings/       #   9 文件 — 模型供应商与默认模型
     tables/               #  11 文件 — 数据表
@@ -47,7 +47,7 @@ frontend/
   lib/                    # 共享工具库（15 文件：api、workflows、integrations 等）
   hooks/                  # 共享 hooks（5 个流式/上传 hook）
   blocks/                 # 工作流节点注册表（types.ts + registry.ts）
-  e2e/                    # Playwright 测试（44 specs + visual baselines）
+  e2e/                    # Playwright 测试（36 specs + visual baselines）
   public/                 # 静态资源
 ```
 

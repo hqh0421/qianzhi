@@ -30,7 +30,7 @@
 - 普通工作流 Run 原缺显式取消与重试，现已补齐服务端 API、状态治理和前端入口。
 - 文件删除、模型停用原缺引用影响保护，现已补影响查询、确定性哈希、409 并发门禁和前端确认。
 - 插件动作原只有局部成功审计，现已统一记录成功/失败、耗时、错误码、版本和来源，且不保存参数、正文或凭据。
-- 动态 HTTP 工具已补原始 URL 与每次重定向的 SSRF 门禁，默认拒绝非 HTTPS、私网、回环和保留地址。
+- 动态 HTTP 与 HTTP MCP 工具已补原始 URL 与每次重定向的 SSRF 门禁，默认拒绝非 HTTPS、私网、回环和保留地址。
 - 发行包已 stamp 数据库与 ORM 存在索引/注释漂移，迁移 `20260823_0053` 已幂等修复。
 - 七家全部真实租户、完整 Agent iteration trace、通用 Credentials、Webhook 和跨实例恢复已从 V1 阻断项移入 V2。
 
@@ -38,7 +38,7 @@
 
 - 提交基线：`2d8ff2e feat: close remaining v1 governance gaps`，已推送 `origin/v1`。
 - Alembic：单一 head `20260823_0053`；真实 PostgreSQL `upgrade/check/current` 全部通过。
-- 后端完整回归：`564 passed, 1 skipped`。
+- 后端完整回归：`566 passed, 1 skipped`（补齐动态 MCP 执行期出站门禁后复验）。
 - V1 核心验收：`43 passed, 1 skipped`。
 - 前端：TypeScript 检查和生产构建通过。
 - Playwright：90 个 API/模型/静态契约用例通过；关键交互串行回归 7/7 通过；真实平台注册与核心模块 2/2 通过；成员生命周期与权限边界 3/3 通过。

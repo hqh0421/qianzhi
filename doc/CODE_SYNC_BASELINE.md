@@ -221,7 +221,7 @@ FastAPI
   MinIO，已有内置包可显式同步；`run_user_skill` 只允许执行 `trust_status=verified`
   的 Skill，未验证包不会进入可执行工具目录。独立多版本目录/安装 API、发布签名、
   Skill Run 审计和不可信代码强隔离仍未实现。
-- 动态 HTTP 工具在执行期和每次重定向前都执行统一出站 URL/解析地址校验，默认拒绝非 HTTPS、私网、回环和保留地址；客户端禁用环境代理和自动重定向。动态 MCP 的服务地址在创建/更新时使用同一校验器，运行时仅使用已持久化配置。
+- 动态 HTTP 与 HTTP MCP 工具在执行期和每次重定向前都执行统一出站 URL/解析地址校验，默认拒绝非 HTTPS、私网、回环和保留地址；客户端禁用环境代理和自动重定向。动态 MCP 即使使用模板化服务地址，也会在运行时重新校验，不能由请求参数绕过保存阶段门禁。
 - MCP 当前是工具调用子集，不是完整 MCP Host；Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、完整恢复和工具级审批尚未实现。
 
 ## 11. 前端事实

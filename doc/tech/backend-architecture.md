@@ -1,6 +1,6 @@
 # 千智后端架构
 
-最后校准：2026-08-17
+最后校准：2026-08-23
 事实范围：`backend/app/`、`backend/runtimes/`、`backend/migrations/`、`backend/tests/`
 跨模块摘要：[代码事实基线](../CODE_SYNC_BASELINE.md)
 
@@ -84,7 +84,7 @@ backend/runtimes/
 | 路由文件 | 主要职责 |
 | :--- | :--- |
 | `identity.py` | 注册、登录、会话、密码、工作区、成员、邀请、能力、审计、审计导出 |
-| `model.py` | 工作区模型目录、默认模型、连接测试和 BYOK |
+| `model.py` | 工作区模型目录、默认模型、连接测试、BYOK 和停用前引用影响分析 |
 | `agent.py` | Agent 普通与流式对话入口、动态工具 |
 | `agent_registry.py` | MCP Server/Tool、Skill 管理、内置子智能体、Workspace Agent 定义/发布/绑定/运行 |
 | `agent_session.py` | 多 surface Agent session 解析 |
@@ -92,9 +92,9 @@ backend/runtimes/
 | `workflow*.py` | 工作流 CRUD、生成/编辑、运行、SSE、Schedule |
 | `workflow_checkpoint.py` | Checkpoint、预览确认和恢复边界 |
 | `knowledge.py` | 知识库、文档、索引、检索、统计、Graph RAG |
-| `file.py` | 临时文件、会话附件、工作区文件库 |
+| `file.py` | 临时文件、会话附件、工作区文件库和删除前引用影响分析 |
 | `data_table.py` | 工作区数据表、列/行管理、CSV 导入导出 |
-| `integrations.py` | 插件目录/安装、厂商配置、OAuth 回调、Connection、动作绑定/执行、验收、升级/回滚 |
+| `integrations.py` | 插件目录/安装、厂商配置、OAuth 回调、Connection、动作绑定/执行、统一动作 Trace、验收、升级/回滚 |
 
 所有工作区资源接口都必须经过成员校验。服务端当前工作区按 `X-Workspace-ID` 请求头优先、`qianzhi_workspace_id` Cookie 兜底解析；解析到 ID 不代表授权，仍必须验证 `workspace_members`。
 
@@ -118,11 +118,11 @@ backend/runtimes/
 
 ## 7. 工作流执行
 
-工作流通过 `WorkflowExecutor`、节点 Registry 和独立 handler 执行，运行时不再使用早期集中式 `_execute_node()` 大分支。但 `backend/app/services/workflow_service.py:2439-2716` 仍保留该函数的死亡代码，含对不存在的 `error` 节点类型的分支，需清理。
+工作流通过 `WorkflowExecutor`、节点 Registry 和独立 handler 执行，运行时不再使用早期集中式 `_execute_node()` 大分支。`workflow_service.py` 中仍保留未被生产路径调用的旧 `_execute_node()`，只作为待删除的代码债务，不代表当前节点运行能力。
 
-执行前进行节点、拓扑、handle 和变量引用校验，运行过程持久化 workflow run 与 step run。
+执行前进行节点、拓扑、handle 和变量引用校验，运行过程持久化 workflow run 与 step run。普通 Run 支持显式取消，并允许失败、取消或过期的运行按原输入创建新 Run 重试；进程内活动任务映射按 `workspace_id + run_id` 隔离，跨实例恢复属于 V2。
 
-Copilot 写入使用 `edit_workflow` 协议并经过 dry-run、预览确认、基线哈希和 checkpoint 保护。目录中的节点必须同时具备 Catalog 声明与 Registry Handler；“可在画布出现”仍不等于通过多租户生产验收。当前能力明细以 [节点体系](NODE_ELEMENTS.md) 和 [工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) 为准。
+Copilot 写入使用 `edit_workflow` 协议并经过 dry-run、数据库预览事务、预览确认、基线哈希和 checkpoint 保护。目录中的节点必须同时具备 Catalog 声明与 Registry Handler；“可在画布出现”仍不等于通过多租户生产验收。当前能力明细以 [节点体系](NODE_ELEMENTS.md) 和 [工作流生产化进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) 为准。
 
 `human_in_the_loop`、`tts`、`file-search` 在后端与前端 registry 中均无对应节点类型，无法出现在画布上。
 
@@ -142,16 +142,19 @@ Graph RAG 已落地：包含实体、关系、事实、构建运行、文档版�
 - 主页面会话上传直接创建正式工作区文件，返回真实 `file_*` ID，来源标记为 `chat_attachment`。
 - Agent 按当前 `workspace_id + file_id` 读取和解析；无法证明工作区归属的旧 `chat_attachments/` URL 不允许绕过边界读取。
 - 当前发送轮同步解析并限制正文注入量；解析缓存、按问题检索、页码引用和跨轮自动复用仍是后续优化项。
+- 删除工作区文件前先查询工作流和知识文档引用，确认请求必须携带确定性 `impactHash`；影响快照变化时返回 409，直接关联的知识文档进入失效状态而不是继续伪装可用。
 
 ## 10. 模型与插件
 
 模型配置按工作区和模型类型管理，支持 Provider 连接测试、默认模型和加密 BYOK。动态扩展支持 HTTP、MCP 和 Skill 三类工具。
 
-出站 URL 在 Workspace MCP Server 保存、动态工具注册等路径执行 SSRF 校验，但**动态 HTTP 工具和动态 MCP 工具的执行路径尚未覆盖**（`backend/app/core/agent/dynamic_tools/executors/http_executor.py` 无执行期校验），这是已知安全缺口。
+动态 HTTP 与 HTTP MCP 工具在执行原始 URL 和每次重定向前都调用统一出站校验，默认拒绝非 HTTPS、私网、回环和保留地址，并禁用环境代理与自动重定向；动态 HTTP 日志摘要同时去除 query/fragment。Workspace MCP Server 保存和动态工具注册也执行同一门禁，请求参数不能把模板化端点改到私网目标。
 
-MCP 当前实现的是工具管理和调用子集，不是完整 MCP Host；Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、完整恢复和工具级审批尚未实现。插件/MCP 通用 Credentials 模型也尚未建立。
+MCP 当前实现的是工具管理和调用子集，不是完整 MCP Host；Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks 和完整恢复尚未实现。官方 Connector 写动作已具备逐次审批，但任意第三方 MCP 的通用逐工具审批和通用 Credentials 模型仍属于 V2。
 
-Integrations 面已完整：7 家已连接厂商（Gmail、Google Calendar、Outlook、GitHub、Notion、飞书、钉钉）、11 个目录插件、26 个显式绑定动作；升级/回滚/发布签名、跨进程刷新锁、厂商验收探针框架已实现。
+Integrations 面的 V1 主链已完整：7 家可运行厂商（Gmail、Google Calendar、Outlook、GitHub、Notion、飞书、钉钉）、11 个目录插件、26 个显式绑定动作；升级/回滚/发布签名、跨进程刷新锁和厂商验收探针框架已实现。26 个官方动作统一写入 `integration_action_traces`，记录成功/失败、耗时、错误码、安装版本和来源，但不保存请求参数、正文、Token 或 Credential。
+
+模型停用前同样计算工作流、智能体和知识库引用影响，并使用 `impactHash` 防止旧确认覆盖新依赖关系。
 
 ## 11. 数据与基础设施边界
 
@@ -159,18 +162,20 @@ Integrations 面已完整：7 家已连接厂商（Gmail、Google Calendar、Out
 - MinIO 保存文件二进制，数据库保存工作区归属、对象键、元数据和生命周期状态。
 - Celery 任务不能依赖 HTTP 请求中的隐式工作区状态，任务参数必须带资源 ID 和工作区 ID。
 - SSE 由浏览器直连 FastAPI；普通 JSON API 可经 Next.js rewrite。两条链都必须携带一致的 Cookie、CSRF 和工作区上下文。
+- 当前 Alembic 为单一 head `20260823_0053`；`0052` 增加官方动作 Trace，`0053` 幂等修复已 stamp 发行数据库的数据表索引与注释漂移。生产发布必须通过 `upgrade/check/current`，不能仅依赖初始化 SQL。
 
-## 12. 尚未闭环的架构项
+## 12. V2 架构承接项
 
-- 完整 IDOR 自动化矩阵、设备/IP 风控、审计告警。
-- Agent Definition 独立 ORM、完整 trace/评测、统一 token/tool budget。
-- 工作流企业级异步调度、补偿、独立预览持久化。
-- 附件解析缓存、长文档查询相关检索、引用定位和病毒扫描。
-- 外部知识源、成熟检索路由。
-- MCP 全协议、统一凭据保险库和工具级审批。
-- 动态 HTTP/MCP 工具执行期的 SSRF 校验缺口。
-- 早期集中式 `_execute_node()` 死代码清理。
+以下内容不构成 V1 功能缺口，统一由 V2 产品规划和仍在推进的专项台账承接：
+
+- 新增资源的完整 IDOR 扩展、设备/IP 风控、企业审计告警和安全运营。
+- 标准化 Agent Definition/Package、完整 iteration trace、固定评测阈值及统一 token/tool budget。
+- 工作流持久队列、跨实例取消/恢复、幂等、事务补偿、完整 revision 和生产调度。
+- 附件解析缓存、长文档查询相关检索、页码引用、多模态增强和病毒扫描。
+- 外部知识源、成熟 Agentic retrieval router 和生产规模质量门禁。
+- MCP 全协议、通用凭据保险库和任意第三方工具的通用审批策略。
+- 早期 `_execute_node()` 死代码清理，以及不改变功能的持续分层治理。
 
 ## 13. 文档维护规则
 
-架构事实改变时，先更新代码和迁移，再同步本文及 [代码事实基线](../CODE_SYNC_BASELINE.md)；功能完成度同步更新 `doc/progress/`，产品目标变化同步更新 `doc/prd/`。历史研究结论保留在 `doc/reference/`，不得写成当前实现。
+本文是后端统一架构入口；领域技术文档只补充专项契约，不另建第二份后端总架构。架构事实改变时，先更新代码和迁移，再同步本文及[代码事实基线](../CODE_SYNC_BASELINE.md)；跨模块完成度只更新[项目总览](../progress/PROJECT_STATUS.md)，产品目标变化同步更新 `doc/prd/`。历史研究结论保留在 `doc/reference/`，不得写成当前实现。
