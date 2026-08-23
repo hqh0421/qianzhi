@@ -1,5 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost, csrfHeaders } from '@/lib/api'
-import { publicApiUrl } from '@/lib/api-config'
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPostBlob } from '@/lib/api'
 
 export type WorkspaceSummary = {
   id: string
@@ -97,13 +96,11 @@ export function removeWorkspaceMember(workspaceId: string, membershipId: string)
   return apiDelete(workspacePaths.member(workspaceId, membershipId))
 }
 
-export function exportWorkspaceAuditLogs(workspaceId: string, search: string) {
-  return fetch(publicApiUrl(workspacePaths.auditExport(workspaceId, search)), {
-    method: 'POST',
-    headers: {
-      ...csrfHeaders(),
-      ...(localStorage.getItem('qianzhi_workspace_id') ? { 'X-Workspace-ID': localStorage.getItem('qianzhi_workspace_id')! } : {}),
-    },
-    credentials: 'include',
-  })
+export async function exportWorkspaceAuditLogs(workspaceId: string, search: string) {
+  try {
+    return await apiPostBlob(workspacePaths.auditExport(workspaceId, search))
+  } catch (reason) {
+    if (reason instanceof ApiError) throw new Error(`导出失败 (${reason.status})`)
+    throw reason
+  }
 }

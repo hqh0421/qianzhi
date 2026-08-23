@@ -1,8 +1,10 @@
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostFormDataResponse, apiPut } from '@/lib/api'
 import type { WorkflowDefinition } from '@/lib/workflows'
+import type { UploadedRunFile } from '@/features/workflows/model/canvas-editor'
 
 export const workflowPaths = {
   collection: '/workflows',
+  runFileUpload: '/files/upload',
   nodeSchemas: '/workflows/node-schemas',
   detail: (workflowId: string) => `/workflows/${workflowId}`,
   encodedDetail: (workflowId: string) => `/workflows/${encodeURIComponent(workflowId)}`,
@@ -12,6 +14,26 @@ export const workflowPaths = {
   activatePublicationRevision: (workflowId: string, revisionId: string) => (
     `/workflows/${workflowId}/tool-publications/revisions/${encodeURIComponent(revisionId)}/activate`
   ),
+}
+
+export async function uploadWorkflowRunFile(file: File): Promise<UploadedRunFile> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const response = await apiPostFormDataResponse(workflowPaths.runFileUpload, formData)
+  const data = await response.json().catch(() => ({})) as {
+    detail?: string
+    name?: string
+    size?: number
+    url?: string
+  }
+  if (!response.ok || !data.url) {
+    throw new Error(data.detail || '文件上传失败，请重试。')
+  }
+  return {
+    name: data.name || file.name,
+    size: data.size ?? file.size,
+    url: data.url,
+  }
 }
 
 export type WorkflowPublicationPreview = {

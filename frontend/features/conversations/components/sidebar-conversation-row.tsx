@@ -1,5 +1,5 @@
 import { Pin } from 'lucide-react'
-import { displayConversationTitle, type SidebarConversation } from '@/features/workspace/model/workspace-page'
+import { displayConversationTitle, type SidebarConversation } from '@/features/conversations/model/sidebar-conversation'
 
 type Props = {
   conversation: SidebarConversation

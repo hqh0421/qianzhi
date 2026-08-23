@@ -6,17 +6,7 @@ import type {
   WorkflowStarterVariable,
 } from '@/lib/workflows'
 
-export type WorkspaceModule = 'workflow' | 'logs' | 'chat'
-
-export type SidebarConversation = {
-  id: string
-  title: string
-  surface: string
-  pinned: boolean
-  pinnedAt?: string | null
-  createdAt: string
-  updatedAt: string
-}
+export type { WorkspaceModule } from '@/lib/workspace-route'
 
 export type SidebarDeleteTarget =
   | { kind: 'conversation'; id: string; name: string }
@@ -112,29 +102,6 @@ export function getNodeRunVariables(
   return [...new Map(merged.map((item) => [item.id, item])).values()]
 }
 
-export function displayConversationTitle(title: string) {
-  const normalized = (title || '')
-    .replace(/^\s*(?:#{1,6}\s*|\d+[.)、]\s*|[-+]\s*)/, '')
-    .replace(/[*_`~]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return normalized || '未命名对话'
-}
-
-export function sortPinnedItems<T extends { pinned?: boolean; pinnedAt?: string | null; updatedAt: string }>(items: T[]) {
-  return [...items].sort((left, right) => {
-    if (Boolean(left.pinned) !== Boolean(right.pinned)) return left.pinned ? -1 : 1
-    const leftTime = new Date(left.pinnedAt || left.updatedAt).getTime()
-    const rightTime = new Date(right.pinnedAt || right.updatedAt).getTime()
-    return rightTime - leftTime
-  })
-}
-
-export function toWorkflowSavePayload(workflow: WorkflowDefinition) {
-  const { pinned: _pinned, pinnedAt: _pinnedAt, ...payload } = workflow
-  return payload
-}
-
 export function mergeDefined<T extends Record<string, unknown>>(target: T, source?: Partial<T>): T {
   if (!source) return target
   const next = { ...target }
@@ -222,15 +189,6 @@ export function syncWorkflowInputs(workflow: WorkflowDefinition | null, current:
   return next
 }
 
-export function getErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof Error && error.message) return error.message
-  if (error && typeof error === 'object') {
-    const message = (error as { message?: unknown }).message
-    if (typeof message === 'string' && message) return message
-  }
-  return fallback
-}
-
 export function toConversationStoreMessages(messages: ConversationMessageRecord[]) {
   return messages
     .filter((message) => message.role === 'user' || message.role === 'assistant' || message.role === 'system')
@@ -283,41 +241,4 @@ export function toCanvasSnapshot(workflow: WorkflowDefinition) {
   }))
 
   return { nodes, edges }
-}
-
-export function createBlankWorkflow(name = '空白工作流'): WorkflowDefinition {
-  const now = new Date().toISOString()
-  return {
-    id: `wf_${Date.now()}`,
-    name,
-    description: '手动创建的空白画布。',
-    prompt: '',
-    nodes: [
-      {
-        id: 'start',
-        type: 'start',
-        title: '开始',
-        description: '工作流入口，定义用户输入变量。',
-        config: { variables: [] },
-        position: { x: 60, y: 160 },
-        enabled: true,
-        outputs: {},
-        data: { category: 'trigger' },
-      },
-      {
-        id: 'end',
-        type: 'end',
-        title: '结束',
-        description: '工作流出口，定义最终输出。',
-        config: { outputs: [{ variable: 'result', value: '{{start.output}}' }] },
-        position: { x: 540, y: 160 },
-        enabled: true,
-        outputs: {},
-        data: { category: 'output' },
-      },
-    ],
-    edges: [{ id: 'e_start_end', source: 'start', target: 'end' }],
-    createdAt: now,
-    updatedAt: now,
-  }
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getAllBlocks } from '@/blocks/registry'
 import type { NodeCategory } from '@/blocks/types'
 import { apiGet } from '@/lib/api'
-import { useWorkflowStore } from '@/stores/workflow'
+import { useFloatingPaletteStoreAdapter } from '@/features/workflows/store/use-floating-palette-store-adapter'
 import { FLOATING_CATEGORY_LABELS } from '@/features/workflows/model/canvas-editor'
 import type { IntegrationPaletteTool } from '@/features/workflows/model/canvas-editor'
 
@@ -16,9 +16,7 @@ export function useFloatingPaletteController({ open, onClose }: {
   const [integrationTools, setIntegrationTools] = useState<IntegrationPaletteTool[]>([])
   const [integrationToolsError, setIntegrationToolsError] = useState('')
   const blocks = getAllBlocks()
-  const addBlock = useWorkflowStore((state) => state.addBlock)
-  const addToolBlock = useWorkflowStore((state) => state.addToolBlock)
-  const nodes = useWorkflowStore((state) => state.nodes)
+  const { addBlock, addToolBlock, nodes } = useFloatingPaletteStoreAdapter()
 
   useEffect(() => {
     if (!open) return

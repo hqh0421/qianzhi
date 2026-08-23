@@ -1,6 +1,6 @@
 import { SidebarConversationRow } from '@/features/conversations/components/sidebar-conversation-row'
 import { SidebarConversationStatus } from '@/features/conversations/components/sidebar-conversation-status'
-import type { SidebarConversation } from '@/features/workspace/model/workspace-page'
+import type { SidebarConversation } from '@/features/conversations/model/sidebar-conversation'
 
 type Props = {
   collapsed: boolean

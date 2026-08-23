@@ -1,5 +1,14 @@
-import { csrfHeaders } from '@/lib/api'
+import {
+  apiDeleteResponse,
+  apiGetResponse,
+  apiPostFormDataResponse,
+  apiPostResponse,
+  apiPutResponse,
+} from '@/lib/api'
 import type { FileListResponse } from '@/features/files/model/files'
+import type { ResourceImpact } from '@/lib/model/resource-impact'
+
+export type { ResourceImpact } from '@/lib/model/resource-impact'
 
 export const filePaths = {
   list: (folderId: string | null, search: string) => {
@@ -23,18 +32,14 @@ export const filePaths = {
 }
 
 export function listWorkspaceFiles(folderId: string | null, search: string) {
-  return fetch(filePaths.list(folderId, search), { cache: 'no-store' })
+  return apiGetResponse(filePaths.list(folderId, search), { cache: 'no-store' })
     .then(response => response.json() as Promise<FileListResponse>)
 }
 
 export function uploadWorkspaceFile(file: File, folderId: string | null) {
   const formData = new FormData()
   formData.append('file', file)
-  return fetch(filePaths.upload(folderId), {
-    method: 'POST',
-    headers: csrfHeaders(),
-    body: formData,
-  })
+  return apiPostFormDataResponse(filePaths.upload(folderId), formData)
 }
 
 type CreateWorkspaceFileInput = {
@@ -45,23 +50,11 @@ type CreateWorkspaceFileInput = {
 }
 
 export function createWorkspaceFile(kind: 'file' | 'folder', input: CreateWorkspaceFileInput) {
-  return fetch(kind === 'folder' ? filePaths.folder : filePaths.create, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
-    body: JSON.stringify(input),
-  })
-}
-
-export type ResourceImpact = {
-  resourceType: 'file' | 'model'
-  resourceId: string
-  impactHash: string
-  count: number
-  items: Array<{ type: string; id: string; name: string; field: string }>
+  return apiPostResponse(kind === 'folder' ? filePaths.folder : filePaths.create, input)
 }
 
 export function getWorkspaceFileImpact(fileId: string) {
-  return fetch(filePaths.impact(fileId), { cache: 'no-store' }).then(async response => {
+  return apiGetResponse(filePaths.impact(fileId), { cache: 'no-store' }).then(async response => {
     if (!response.ok) throw new Error((await response.json().catch(() => ({ detail: '影响分析失败' }))).detail || '影响分析失败')
     return response.json() as Promise<ResourceImpact>
   })
@@ -70,17 +63,13 @@ export function getWorkspaceFileImpact(fileId: string) {
 export function deleteWorkspaceFile(fileId: string, impactHash = '') {
   const params = new URLSearchParams()
   if (impactHash) params.set('impactHash', impactHash)
-  return fetch(`${filePaths.file(fileId)}${params.toString() ? `?${params}` : ''}`, { method: 'DELETE', headers: csrfHeaders() })
+  return apiDeleteResponse(`${filePaths.file(fileId)}${params.toString() ? `?${params}` : ''}`)
 }
 
 export function readWorkspaceFileContent(fileId: string) {
-  return fetch(filePaths.content(fileId), { cache: 'no-store' })
+  return apiGetResponse(filePaths.content(fileId), { cache: 'no-store' })
 }
 
 export function saveWorkspaceFileContent(fileId: string, content: string) {
-  return fetch(filePaths.content(fileId), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...csrfHeaders() },
-    body: JSON.stringify({ content }),
-  })
+  return apiPutResponse(filePaths.content(fileId), { content })
 }

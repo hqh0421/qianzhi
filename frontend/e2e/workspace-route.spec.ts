@@ -4,7 +4,7 @@ import {
   logPath,
   routeRecordId,
   workflowPath,
-} from '@/features/workspace/model/workspace-route'
+} from '@/lib/workspace-route'
 
 test.describe('workspace record routes', () => {
   test('builds stable child URLs from database IDs', () => {

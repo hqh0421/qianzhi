@@ -3,16 +3,9 @@ import {
   fetchConversationMessages as fetchConversationMessagesCompat,
   type ConversationMessageRecord,
 } from '@/lib/workflows'
+import type { SidebarConversation } from '@/features/conversations/model/sidebar-conversation'
 
-export type ConversationSummary = {
-  id: string
-  title: string
-  surface: string
-  pinned: boolean
-  pinnedAt?: string | null
-  createdAt: string
-  updatedAt: string
-}
+export type ConversationSummary = SidebarConversation
 
 export type ConversationMessageSummary = {
   id: string

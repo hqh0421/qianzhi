@@ -1,6 +1,6 @@
 import { ApiError, apiDelete, apiGet, apiPost, csrfHeaders } from '@/lib/api'
 import { publicApiUrl } from '@/lib/api-config'
-export type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentDraftInput, WorkspaceAgentRunResult } from '@/features/agents/model/agents'
+export type { BuiltinSubAgent, WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentDraftInput, WorkspaceAgentRunResult } from '@/lib/agent-registry-types'
 export {
   disableWorkspaceAgent,
   generateWorkspaceAgentDraft,
@@ -13,7 +13,7 @@ export {
   saveWorkspaceAgentDraft,
   trialRunWorkspaceAgent,
   updateWorkspaceAgentBinding,
-} from '@/features/agents/api/agents'
+} from '@/lib/agent-registry-data'
 
 export interface WorkspaceSkill {
   id: string

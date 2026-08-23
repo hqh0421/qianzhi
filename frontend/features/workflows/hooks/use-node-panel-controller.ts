@@ -4,7 +4,7 @@ import { getBlock } from '@/blocks/registry'
 import type { DataBinding } from '@/features/workflows/model/node-panel'
 import { getUpstreamNodeIds } from '@/features/workflows/utils/node-panel-utils'
 import type { WorkflowRun } from '@/lib/workflows'
-import { useWorkflowStore } from '@/stores/workflow'
+import { useNodePanelStoreAdapter } from '@/features/workflows/store/use-node-panel-store-adapter'
 import { getNodeControlOutputPorts, type WorkflowOutputPort } from '@/components/workflow/dynamic-outputs'
 
 export function useNodePanelController({
@@ -20,7 +20,7 @@ export function useNodePanelController({
   onRunSelectedNode?: (mode: 'run' | 'debug') => void
   isRunningNode?: boolean
 } = {}) {
-  const { nodes, edges, selectedNodeId, updateNodeData } = useWorkflowStore()
+  const { nodes, edges, selectedNodeId, updateNodeData } = useNodePanelStoreAdapter()
   const [approvalSubmitting, setApprovalSubmitting] = useState(false)
   const [panelTab, setPanelTab] = useState<'settings' | 'last-run'>('settings')
   const [draftSubBlockValues, setDraftSubBlockValues] = useState<Record<string, unknown>>({})

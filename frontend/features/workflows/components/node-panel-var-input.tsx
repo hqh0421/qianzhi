@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useWorkflowStore } from '@/stores/workflow'
+import { useNodePanelVarInputStoreAdapter } from '@/features/workflows/store/use-node-panel-var-input-store-adapter'
 import { VariableDropdown } from '@/components/workflow/variable-dropdown'
 import { tokenizeVariableReferences } from '@/components/workflow/variable-reference'
 
@@ -24,7 +24,7 @@ export function VarInput({
   const [draftValue, setDraftValue] = useState(value)
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
   const [posStyle, setPosStyle] = useState<React.CSSProperties>({})
-  const nodes = useWorkflowStore((state) => state.nodes)
+  const nodes = useNodePanelVarInputStoreAdapter()
   const displaySegments = useMemo(() => tokenizeVariableReferences(value || '', nodes), [value, nodes])
 
   useEffect(() => {

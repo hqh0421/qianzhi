@@ -195,9 +195,7 @@ export function useWorkspaceSettingsController({ onLeaveWorkspace }: Options) {
 
   const exportAuditLogs = async () => {
     try {
-      const response = await exportWorkspaceAuditLogs(workspaceId, auditSearch(10_000))
-      if (!response.ok) throw new Error(`导出失败 (${response.status})`)
-      const blob = await response.blob()
+      const blob = await exportWorkspaceAuditLogs(workspaceId, auditSearch(10_000))
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url

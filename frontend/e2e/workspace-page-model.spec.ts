@@ -1,12 +1,9 @@
 import { expect, test } from '@playwright/test'
 import {
   defaultPublishSurfaceValues,
-  createBlankWorkflow,
-  displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
   getConversationStorageKey,
-  getErrorMessage,
   getNodeRunVariables,
   getStarterVariables,
   hasWorkflowContentChanged,
@@ -15,13 +12,19 @@ import {
   normalizeBlockType,
   normalizeStarterVariables,
   serializeStarterVariableInputs,
-  sortPinnedItems,
   syncWorkflowInputs,
   toConversationStoreMessages,
   toCanvasSnapshot,
-  toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
-import type { ConversationMessageRecord, WorkflowDefinition } from '@/lib/workflows'
+import { displayConversationTitle } from '@/features/conversations/model/sidebar-conversation'
+import { getErrorMessage } from '@/lib/errors'
+import { sortPinnedItems } from '@/lib/pinned-items'
+import {
+  createBlankWorkflow,
+  toWorkflowSavePayload,
+  type ConversationMessageRecord,
+  type WorkflowDefinition,
+} from '@/lib/workflows'
 
 test.describe('workspace page pure model', () => {
   test('creates the existing blank workflow topology and metadata', () => {

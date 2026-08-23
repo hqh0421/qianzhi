@@ -28,8 +28,10 @@ import {
 import { logout } from '@/lib/auth-session'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
-import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, resolveWorkflowRunApproval } from '@/lib/workflows'
+import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, resolveWorkflowRunApproval, toWorkflowSavePayload } from '@/lib/workflows'
+import { getErrorMessage } from '@/lib/errors'
 import { replayWorkflowCanvas } from '@/lib/workflow-canvas-stream'
+import { displayConversationTitle } from '@/features/conversations/model/sidebar-conversation'
 import { getBlock, hydrateBlockSchemas } from '@/blocks/registry'
 import { useCanvasStore } from '@/stores/canvas'
 import { useWorkflowStream } from '@/hooks/use-workflow-stream'
@@ -55,11 +57,9 @@ import type {
 } from '@/features/workflows/components/workflow-publish-dialog'
 import {
   defaultPublishSurfaceValues,
-  displayConversationTitle,
   extractWorkflowPreviewId,
   getCanvasStarterVariables,
   getConversationStorageKey,
-  getErrorMessage,
   getNodeRunVariables,
   getStarterVariables,
   hasWorkflowContentChanged,
@@ -70,7 +70,6 @@ import {
   serializeStarterVariableInputs,
   syncWorkflowInputs,
   toConversationStoreMessages,
-  toWorkflowSavePayload,
 } from '@/features/workspace/model/workspace-page'
 import {
   createWorkspaceConversation,
@@ -103,7 +102,7 @@ import { useWorkspaceModuleController } from '@/features/workspace/hooks/use-wor
 import { useConversationListController } from '@/features/conversations/hooks/use-conversation-list-controller'
 import { useWorkflowListController } from '@/features/workflows/hooks/use-workflow-list-controller'
 import { useSidebarDeleteController } from '@/features/workspace/hooks/use-sidebar-delete-controller'
-import { conversationPath, pushWorkspaceRecordPath, routeRecordId } from '@/features/workspace/model/workspace-route'
+import { conversationPath, pushWorkspaceRecordPath, routeRecordId } from '@/lib/workspace-route'
 import './page.css'
 
 const TerminalPanel = dynamic(

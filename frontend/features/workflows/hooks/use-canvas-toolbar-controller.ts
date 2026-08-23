@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
-import { useWorkflowStore } from '@/stores/workflow'
 import {
   getWorkflowToolbarCanvasInstance,
+  getWorkflowToolbarEditorState,
   useWorkflowToolbarStoreAdapter,
 } from '@/features/workflows/store/use-workflow-toolbar-store-adapter'
 import { getLayoutByElk, applyElkLayout } from '@/components/workflow/utils/elk-layout'
@@ -15,9 +15,7 @@ export function useCanvasToolbarController({ onSave, workflowId, onPublish }: {
   workflowId?: string | null
   onPublish?: () => Promise<void>
 } = {}) {
-  const undo = useWorkflowStore((s) => s.undo)
-  const redo = useWorkflowStore((s) => s.redo)
-  const { canRedo, canUndo, isFullscreen, mode, setMode, toggleFullscreen } = useWorkflowToolbarStoreAdapter()
+  const { canRedo, canUndo, isFullscreen, mode, redo, setMode, toggleFullscreen, undo } = useWorkflowToolbarStoreAdapter()
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [isPublishing, setIsPublishing] = useState(false)
   const autoSave = useAutoSave()
@@ -62,7 +60,7 @@ export function useCanvasToolbarController({ onSave, workflowId, onPublish }: {
       })
       .filter((b) => {
         if (b.type === 'start' || b.type === 'end') {
-          const nodes = useWorkflowStore.getState().nodes
+          const { nodes } = getWorkflowToolbarEditorState()
           return !nodes.some((n) => ((n.data as { blockType?: string }).blockType || n.type) === b.type)
         }
         return true
@@ -110,7 +108,7 @@ export function useCanvasToolbarController({ onSave, workflowId, onPublish }: {
     if (isLayouting) return
     setIsLayouting(true)
     try {
-      const { nodes, edges, setNodes } = useWorkflowStore.getState()
+      const { nodes, edges, setNodes } = getWorkflowToolbarEditorState()
       const reactFlowInstance = getWorkflowToolbarCanvasInstance()
       if (!nodes.length) return
 
@@ -129,7 +127,7 @@ export function useCanvasToolbarController({ onSave, workflowId, onPublish }: {
   }, [isLayouting])
 
   const handleAddBlock = useCallback((blockType: string) => {
-    useWorkflowStore.getState().addBlock(blockType, {
+    getWorkflowToolbarEditorState().addBlock(blockType, {
       x: 140 + Math.random() * 160,
       y: 120 + Math.random() * 120,
     })

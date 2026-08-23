@@ -7,16 +7,13 @@ import {
   saveWorkflowState,
 } from '@/features/workflows/api/workflows'
 import {
-  createBlankWorkflow,
-  getErrorMessage,
-  sortPinnedItems,
-  toWorkflowSavePayload,
-  type WorkspaceModule,
-} from '@/features/workspace/model/workspace-page'
-import type { WorkflowDefinition } from '@/lib/workflows'
-import { getActiveExecutionWorkflowId } from '@/features/workflows/store/workflow-execution-store-adapter'
-import { useToastStore } from '@/stores/toast'
-import { pushWorkspaceRecordPath, routeRecordId, workflowPath } from '@/features/workspace/model/workspace-route'
+  getActiveWorkflowListId,
+  showWorkflowListError,
+} from '@/features/workflows/store/workflow-list-store-adapter'
+import { getErrorMessage } from '@/lib/errors'
+import { sortPinnedItems } from '@/lib/pinned-items'
+import { createBlankWorkflow, toWorkflowSavePayload, type WorkflowDefinition } from '@/lib/workflows'
+import { pushWorkspaceRecordPath, routeRecordId, workflowPath, type WorkspaceModule } from '@/lib/workspace-route'
 
 type SetWorkflows = (
   workflows: WorkflowDefinition[] | ((current: WorkflowDefinition[]) => WorkflowDefinition[]),
@@ -126,7 +123,7 @@ export function useWorkflowListController({
       const data = await patchWorkflow(item.id, { name })
       const savedWorkflow = data.workflow || next
       setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
-      if (getActiveExecutionWorkflowId() === item.id) {
+      if (getActiveWorkflowListId() === item.id) {
         setWorkflow(savedWorkflow)
         setWorkflowName(savedWorkflow.name)
       }
@@ -136,17 +133,17 @@ export function useWorkflowListController({
         const data = await saveWorkflowState(item.id, toWorkflowSavePayload(next))
         const savedWorkflow = data.workflow || next
         setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? savedWorkflow : candidate))
-        if (getActiveExecutionWorkflowId() === item.id) {
+        if (getActiveWorkflowListId() === item.id) {
           setWorkflow(savedWorkflow)
           setWorkflowName(savedWorkflow.name)
         }
       } catch (saveError) {
         setWorkflows((current) => current.map((candidate) => candidate.id === item.id ? item : candidate))
-        if (getActiveExecutionWorkflowId() === item.id) {
+        if (getActiveWorkflowListId() === item.id) {
           setWorkflow(item)
           setWorkflowName(item.name)
         }
-        useToastStore.getState().addToast('error', getErrorMessage(saveError || renameError, '重命名失败，请稍后重试'))
+        showWorkflowListError(getErrorMessage(saveError || renameError, '重命名失败，请稍后重试'))
       }
     }
   }, [renamingId, renamingName, setWorkflow, setWorkflowName, setWorkflows, workflow?.id])
@@ -169,9 +166,9 @@ export function useWorkflowListController({
       setWorkflows((current) => sortPinnedItems(
         current.map((candidate) => candidate.id === item.id ? data.workflow : candidate),
       ))
-      if (getActiveExecutionWorkflowId() === item.id) setWorkflow(data.workflow)
+      if (getActiveWorkflowListId() === item.id) setWorkflow(data.workflow)
     } catch (pinError) {
-      useToastStore.getState().addToast('error', getErrorMessage(pinError, '更新工作流失败'))
+      showWorkflowListError(getErrorMessage(pinError, '更新工作流失败'))
     }
   }, [setWorkflow, setWorkflows])
 
@@ -181,13 +178,13 @@ export function useWorkflowListController({
       const next = workflows.filter((item) => item.id !== id)
       const fallback = next[0] ?? createBlankWorkflow()
       setWorkflows(next.length ? next : [fallback])
-      if (getActiveExecutionWorkflowId() === id) {
+      if (getActiveWorkflowListId() === id) {
         setWorkflow(fallback)
         pushWorkspaceRecordPath(workflowPath(fallback.id))
       }
       return true
     } catch (deleteError) {
-      useToastStore.getState().addToast('error', getErrorMessage(deleteError, '删除工作流失败'))
+      showWorkflowListError(getErrorMessage(deleteError, '删除工作流失败'))
       return false
     }
   }, [setWorkflow, setWorkflows, workflows])

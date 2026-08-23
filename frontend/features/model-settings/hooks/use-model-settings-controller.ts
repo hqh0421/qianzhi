@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { builtInProviderIds, cloneDefaultModelCatalog, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
-import { useToastStore } from '@/stores/toast'
+import { showModelSettingsInfo } from '@/features/model-settings/store/model-settings-toast-adapter'
 import { getModelCatalog, getModelImpact, saveModelCatalog, testModelProvider, updateDefaultModel, updateModelEnabled } from '@/features/model-settings/api/model-settings'
 import {
   countEnabledModels,
@@ -93,7 +93,7 @@ export function useModelSettingsController() {
                   : provider,
               ),
             }))
-            useToastStore.getState().addToast('info', '该模型不支持 Thinking 模式，已自动关闭')
+            showModelSettingsInfo('该模型不支持 Thinking 模式，已自动关闭')
           }
 
           setTestResults(current => ({
@@ -204,7 +204,7 @@ export function useModelSettingsController() {
           ),
         }))
         if (!options.silent)
-          useToastStore.getState().addToast('info', '该模型不支持 Thinking 模式，已自动关闭')
+          showModelSettingsInfo('该模型不支持 Thinking 模式，已自动关闭')
       }
 
       const message = data.message || '连接测试通过。'
@@ -559,7 +559,7 @@ export function useModelSettingsController() {
               : p,
           ),
         }))
-        useToastStore.getState().addToast('info', '该模型不支持 Thinking 模式，已自动关闭')
+        showModelSettingsInfo('该模型不支持 Thinking 模式，已自动关闭')
       }
 
       setTestResults(current => ({

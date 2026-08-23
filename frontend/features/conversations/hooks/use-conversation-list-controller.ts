@@ -6,10 +6,17 @@ import {
   patchConversation,
   renameConversation,
 } from '@/features/conversations/api/conversations'
-import { getErrorMessage, sortPinnedItems, type SidebarConversation, type WorkspaceModule } from '@/features/workspace/model/workspace-page'
-import { useConversationStore } from '@/stores/conversation'
-import { useToastStore } from '@/stores/toast'
-import { conversationPath, pushWorkspaceRecordPath } from '@/features/workspace/model/workspace-route'
+import type { SidebarConversation } from '@/features/conversations/model/sidebar-conversation'
+import {
+  activateConversationContext,
+  clearActiveConversation,
+  isConversationContextGenerating,
+  replaceConversationContextMessages,
+  showConversationListError,
+} from '@/features/conversations/store/conversation-list-store-adapter'
+import { getErrorMessage } from '@/lib/errors'
+import { sortPinnedItems } from '@/lib/pinned-items'
+import { conversationPath, pushWorkspaceRecordPath, type WorkspaceModule } from '@/lib/workspace-route'
 
 type Options = {
   activeModule: WorkspaceModule
@@ -56,14 +63,12 @@ export function useConversationListController({ activeModule, setActiveModule }:
     try {
       await deleteConversation(conversationId)
       setConversations((current) => current.filter((conversation) => conversation.id !== conversationId))
-      const current = useConversationStore.getState()
-      if (current.conversationId === conversationId) {
-        current.clear()
+      if (clearActiveConversation(conversationId)) {
         pushWorkspaceRecordPath('/chat/new')
       }
       return true
     } catch (deleteError) {
-      useToastStore.getState().addToast('error', getErrorMessage(deleteError, '删除会话失败'))
+      showConversationListError(getErrorMessage(deleteError, '删除会话失败'))
       return false
     }
   }, [])
@@ -79,7 +84,7 @@ export function useConversationListController({ activeModule, setActiveModule }:
       ))
       return true
     } catch (updateError) {
-      useToastStore.getState().addToast('error', getErrorMessage(updateError, '更新会话失败'))
+      showConversationListError(getErrorMessage(updateError, '更新会话失败'))
       return false
     }
   }, [])
@@ -120,22 +125,19 @@ export function useConversationListController({ activeModule, setActiveModule }:
           : item
       )))
     } catch {
-      useToastStore.getState().addToast('error', '重命名对话失败，请稍后重试')
+      showConversationListError('重命名对话失败，请稍后重试')
     }
   }, [conversations])
 
   const selectConversation = useCallback((conversation: { id: string; surface: string }) => {
-    const conversationStore = useConversationStore.getState()
-    conversationStore.setWorkflowContext(null, conversation.id)
-    const targetContextKey = useConversationStore.getState().contextKey
+    const targetContextKey = activateConversationContext(conversation.id)
     setActiveModule('chat')
     pushWorkspaceRecordPath(conversationPath(conversation.id))
     void (async () => {
       try {
         const data = await listConversationMessages(conversation.id)
-        const latestStore = useConversationStore.getState()
-        if (latestStore.getContextSnapshot(targetContextKey).isGenerating) return
-        latestStore.replaceMessages(
+        if (isConversationContextGenerating(targetContextKey)) return
+        replaceConversationContextMessages(
           (data.messages || [])
             .filter((message) => message.role === 'user' || message.role === 'assistant')
             .map((message) => ({
@@ -143,8 +145,8 @@ export function useConversationListController({ activeModule, setActiveModule }:
               role: message.role as 'user' | 'assistant',
               content: message.content || '',
               timestamp: message.createdAt ? new Date(message.createdAt).getTime() : Date.now(),
-              toolCalls: (message.toolCalls as any[]) || [],
-              workflowDiff: (message.workflowDiff as any) || undefined,
+              toolCalls: message.toolCalls || [],
+              workflowDiff: message.workflowDiff || undefined,
               metadata: message.metadata || {},
             })),
           targetContextKey,

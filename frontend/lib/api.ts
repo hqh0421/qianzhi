@@ -12,6 +12,15 @@ const PUBLIC_AUTH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refre
 let refreshPromise: Promise<boolean> | null = null
 const inFlightGetRequests = new Map<string, Promise<unknown>>()
 
+type ApiAuthMode = 'required' | 'optional' | 'none'
+
+type ApiRequestOptions = {
+  signal?: AbortSignal
+  headers?: Record<string, string>
+  auth?: ApiAuthMode
+  cache?: RequestCache
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -35,25 +44,25 @@ export function csrfHeaders(): Record<string, string> {
   return token ? { 'X-CSRF-Token': token } : {}
 }
 
-function buildHeaders(hasBody: boolean, extra?: Record<string, string>, method = 'GET'): Headers {
-  const h = new Headers()
-  if (hasBody) h.set('Content-Type', 'application/json')
+function buildHeaders(hasBody: boolean, extra?: Record<string, string>, method = 'GET'): Record<string, string> {
+  const headers: Record<string, string> = {}
+  if (hasBody) headers['Content-Type'] = 'application/json'
   if (typeof window !== 'undefined') {
     const token = localStorage.getItem('qianzhi_auth_token')
     const workspaceId = localStorage.getItem('qianzhi_workspace_id')
-    if (token) h.set('Authorization', `Bearer ${token}`)
-    if (workspaceId) h.set('X-Workspace-ID', workspaceId)
+    if (token) headers.Authorization = `Bearer ${token}`
+    if (workspaceId) headers['X-Workspace-ID'] = workspaceId
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
       const csrf = csrfHeaders()['X-CSRF-Token']
-      if (csrf) h.set('X-CSRF-Token', csrf)
+      if (csrf) headers['X-CSRF-Token'] = csrf
     }
   }
   if (extra) {
     for (const [k, v] of Object.entries(extra)) {
-      if (v !== undefined) h.set(k, v)
+      if (v !== undefined) headers[k] = v
     }
   }
-  return h
+  return headers
 }
 
 function needsCsrf(method: string): boolean {
@@ -82,12 +91,14 @@ function extractMessage(body: unknown, fallback: string): string {
   return fallback
 }
 
-async function request<T>(
+async function requestResponse(
   method: string,
   path: string,
-  body?: unknown,
-  options?: { signal?: AbortSignal; headers?: Record<string, string>; auth?: 'required' | 'optional' | 'none' },
-): Promise<T> {
+  body?: BodyInit,
+  options?: ApiRequestOptions,
+  jsonBody = false,
+  omitGetMethod = false,
+): Promise<Response> {
   const url = publicApiUrl(path)
   const hasBody = body !== undefined && method !== 'GET'
   const authMode = options?.auth ?? (PUBLIC_AUTH_PATHS.has(path) ? 'none' : 'required')
@@ -95,10 +106,11 @@ async function request<T>(
   await ensureCsrfCookie(method, authMode, path)
 
   let response = await fetch(url, {
-    method,
-    headers: buildHeaders(hasBody, options?.headers, method),
-    body: hasBody ? JSON.stringify(body) : undefined,
+    method: omitGetMethod && method === 'GET' ? undefined : method,
+    headers: buildHeaders(hasBody && jsonBody, options?.headers, method),
+    body: hasBody ? body : undefined,
     signal: options?.signal,
+    cache: options?.cache,
     credentials: 'include',
   })
 
@@ -106,10 +118,11 @@ async function request<T>(
     refreshPromise ??= refreshSession().finally(() => { refreshPromise = null })
     if (await refreshPromise) {
       response = await fetch(url, {
-        method,
-        headers: buildHeaders(hasBody, options?.headers, method),
-        body: hasBody ? JSON.stringify(body) : undefined,
+        method: omitGetMethod && method === 'GET' ? undefined : method,
+        headers: buildHeaders(hasBody && jsonBody, options?.headers, method),
+        body: hasBody ? body : undefined,
         signal: options?.signal,
+        cache: options?.cache,
         credentials: 'include',
       })
     } else if (authMode === 'required') {
@@ -119,6 +132,23 @@ async function request<T>(
       window.location.replace(target)
     }
   }
+  return response
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options?: ApiRequestOptions,
+): Promise<T> {
+  const hasBody = body !== undefined && method !== 'GET'
+  const response = await requestResponse(
+    method,
+    path,
+    hasBody ? JSON.stringify(body) : undefined,
+    options,
+    hasBody,
+  )
   const text = await response.text()
 
   if (response.status === 204) return undefined as T
@@ -234,6 +264,57 @@ export function apiPatch<T>(path: string, body?: unknown, options?: { signal?: A
 
 export function apiDelete<T>(path: string, options?: { signal?: AbortSignal; auth?: 'required' | 'optional' | 'none' }): Promise<T> {
   return request<T>('DELETE', path, undefined, options)
+}
+
+// Raw-response helpers keep legacy callers that inspect ok/status/body on the
+// shared auth, workspace, CSRF, and refresh transport instead of using fetch.
+export function apiGetResponse(path: string, options?: ApiRequestOptions): Promise<Response> {
+  return requestResponse('GET', path, undefined, options, false, true)
+}
+
+export function apiPostResponse(path: string, body?: unknown, options?: ApiRequestOptions): Promise<Response> {
+  const hasBody = body !== undefined
+  return requestResponse('POST', path, hasBody ? JSON.stringify(body) : undefined, options, hasBody)
+}
+
+export function apiPostFormDataResponse(path: string, body: FormData, options?: ApiRequestOptions): Promise<Response> {
+  return requestResponse('POST', path, body, options)
+}
+
+export function apiPutResponse(path: string, body?: unknown, options?: ApiRequestOptions): Promise<Response> {
+  const hasBody = body !== undefined
+  return requestResponse('PUT', path, hasBody ? JSON.stringify(body) : undefined, options, hasBody)
+}
+
+export function apiPatchResponse(path: string, body?: unknown, options?: ApiRequestOptions): Promise<Response> {
+  const hasBody = body !== undefined
+  return requestResponse('PATCH', path, hasBody ? JSON.stringify(body) : undefined, options, hasBody)
+}
+
+export function apiDeleteResponse(path: string, options?: ApiRequestOptions): Promise<Response> {
+  return requestResponse('DELETE', path, undefined, options)
+}
+
+export async function apiPostBlob(path: string, body?: unknown, options?: ApiRequestOptions): Promise<Blob> {
+  const response = await apiPostResponse(path, body, options)
+  if (!response.ok) {
+    const text = await response.text()
+    const contentType = response.headers.get('content-type') || ''
+    let parsed: unknown
+    if (contentType.includes('application/json') && text) {
+      try {
+        parsed = JSON.parse(text)
+      } catch {
+        parsed = undefined
+      }
+    }
+    throw new ApiError(
+      response.status,
+      extractMessage(parsed, `请求失败 (${response.status})`),
+      parsed ?? text,
+    )
+  }
+  return response.blob()
 }
 
 // ── SSE 流式（对齐 Dify ssePost）──

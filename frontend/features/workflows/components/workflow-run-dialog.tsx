@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import type { WorkflowStarterVariable } from '@/lib/workflows'
-import { csrfHeaders } from '@/lib/api'
+import { uploadWorkflowRunFile } from '@/features/workflows/api/workflows'
 import { formatFileSize } from '@/features/workflows/model/canvas-editor'
 import type { UploadedRunFile } from '@/features/workflows/model/canvas-editor'
 
@@ -73,29 +73,10 @@ export function WorkflowRunDialog({
     setUploadingId(variableId)
     setError('')
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const response = await fetch('/api/v1/files/upload', {
-        method: 'POST',
-        headers: csrfHeaders(),
-        body: formData,
-      })
-      const data = await response.json().catch(() => ({})) as {
-        detail?: string
-        name?: string
-        size?: number
-        url?: string
-      }
-      if (!response.ok || !data.url) {
-        throw new Error(data.detail || '文件上传失败，请重试。')
-      }
+      const data = await uploadWorkflowRunFile(file)
       setFiles((current) => ({
         ...current,
-        [variableId]: {
-          name: data.name || file.name,
-          size: data.size ?? file.size,
-          url: data.url!,
-        },
+        [variableId]: data,
       }))
       updateValue(variableId, data.url)
     } catch (reason) {

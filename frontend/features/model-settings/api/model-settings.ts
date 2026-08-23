@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import type { CatalogModelType, CatalogProviderId, ModelCatalog } from '@/lib/model-catalog'
-import type { ResourceImpact } from '@/features/files/api/files'
+import type { ResourceImpact } from '@/lib/model/resource-impact'
 
 export type ModelConnectionTestPayload = {
   providerId: CatalogProviderId

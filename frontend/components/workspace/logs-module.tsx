@@ -14,7 +14,7 @@ import { WorkflowOverview } from '@/components/workspace/logs/overview-panels'
 import { WorkflowRunList } from '@/components/workspace/logs/run-list'
 import { WorkflowTraceView } from '@/components/workspace/logs/trace-view'
 import { formatDuration } from '@/components/workspace/logs/utils'
-import { logPath, pushWorkspaceRecordPath, routeRecordId } from '@/features/workspace/model/workspace-route'
+import { logPath, pushWorkspaceRecordPath, routeRecordId } from '@/lib/workspace-route'
 
 function buildStepTraceSpans(run: WorkflowRun | null) {
   if (!run?.steps?.length) return []
