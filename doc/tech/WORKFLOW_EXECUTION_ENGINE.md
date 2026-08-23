@@ -1,6 +1,6 @@
 # 工作流执行引擎架构
 
-更新时间：2026-08-21
+更新时间：2026-08-23
 
 产品范围：[V1 工作流自动化](../prd/v1/03-workflow-automation.md)、[V2 工作流生产化](../prd/v2/03-workflow-production.md)
 
@@ -36,6 +36,8 @@ API / Agent / Workflow App / Webhook / Schedule
 5. 节点产生结构化输出、错误、控制流结果和文件产物。
 6. Run、Step、审批/checkpoint 和产物写入持久化层。
 7. 实时入口发送 SSE；历史入口读取相同的权威运行记录。
+
+运行控制契约：流式客户端断开会取消生产任务并以同一 `runId` 持久化 `cancelled`；普通运行可调用 `POST /workflows/runs/{runId}/cancel` 显式停止当前实例，失败、取消或过期记录可调用 `POST /workflows/runs/{runId}/retry` 从原输入和目标节点重新开始。取消以 `workspaceId + runId` 限定；跨实例协调属于 V2。
 
 运行时必须保存不可变的结构化输入快照。调用方值优先于字段默认值；缺失必填、未知字段和类型错误在进入图执行前失败。字符串拼接协议和 Handler 自行拆分输入不属于正式契约。
 

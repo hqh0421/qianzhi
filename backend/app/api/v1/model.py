@@ -27,12 +27,14 @@ from app.schemas.model import (
 )
 from app.services import identity_service
 from app.services.model_service import ModelCatalogConflictError, ModelConfigService, test_model_connection
+from app.services.resource_impact_service import ResourceImpactService
 
 logger = get_logger("api.model")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 
 # ── Response wrappers ──────────────────────────────────────────────────
+
 
 class ConfigWrapper(BaseModel):
     config: ModelConfigResponse | None = None
@@ -238,10 +240,7 @@ async def test_model(
             if (
                 resolved_saved_secret
                 and saved_endpoint
-                and (
-                    not _same_endpoint(body.base_url, saved_endpoint[0])
-                    or body.is_full_url != saved_endpoint[1]
-                )
+                and (not _same_endpoint(body.base_url, saved_endpoint[0]) or body.is_full_url != saved_endpoint[1])
             ):
                 raise HTTPException(
                     status_code=400,
@@ -311,6 +310,7 @@ async def test_model(
 
 # ── 设置默认模型 ──────────────────────────────────────────────────
 
+
 class SetDefaultRequest(BaseModel):
     model_config = {
         "alias_generator": lambda name: "".join(
@@ -318,7 +318,9 @@ class SetDefaultRequest(BaseModel):
         ),
         "populate_by_name": True,
     }
-    model_id: str = Field(default="", max_length=100, description="要设为默认的 model config id；空字符串表示清除可选类型默认值")
+    model_id: str = Field(
+        default="", max_length=100, description="要设为默认的 model config id；空字符串表示清除可选类型默认值"
+    )
     model_type: str = Field(
         ...,
         pattern="^(llm|text-embedding|rerank)$",
@@ -387,6 +389,13 @@ async def set_model_enabled(
     try:
         workspace_id = current_workspace_id()
         service = ModelConfigService(session)
+        if not body.enabled:
+            impact = await ResourceImpactService(session).model_impact(workspace_id, model_id)
+            if impact["count"] and body.impact_hash != impact["impactHash"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "resource_impact_confirmation_required", "impact": impact},
+                )
         config = await service.set_model_enabled(model_id, workspace_id, body.enabled)
         if config is None:
             raise HTTPException(status_code=404, detail="模型配置不存在或不属于当前工作区")
@@ -418,7 +427,22 @@ async def set_model_enabled(
         await session.close()
 
 
+@router.get("/catalog/models/{model_id}/impact")
+async def get_model_impact(
+    model_id: str,
+    _context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+):
+    session = session_factory.create_session()
+    try:
+        return await ResourceImpactService(session).model_impact(current_workspace_id(), model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
 # ── 获取可用 Rerank 模型列表 ──────────────────────────────────────────
+
 
 class RerankModelItem(BaseModel):
     id: str
@@ -467,6 +491,7 @@ async def get_rerank_models(
 
 # ── 获取可用 Embedding 模型列表 ──────────────────────────────────────────
 
+
 @router.get("/embedding-models")
 async def get_embedding_models(
     _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
@@ -479,9 +504,7 @@ async def get_embedding_models(
         configs = await service._repo.list_all(workspace_id=current_workspace_id())
         # 兼容两种类型名称："embedding" 和 "text-embedding"
         embedding_configs = [
-            config
-            for config in configs
-            if config.model_type in {"embedding", "text-embedding"} and config.enabled
+            config for config in configs if config.model_type in {"embedding", "text-embedding"} and config.enabled
         ]
         logger.info(
             "Found %d embedding configs: %s",

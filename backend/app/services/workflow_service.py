@@ -41,6 +41,7 @@ MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
 # when an SSE task is cancelled before the normal final persistence path. A
 # cross-process durable coordinator remains a V2 production concern.
 _ACTIVE_RUN_SNAPSHOTS: dict[str, dict] = {}
+_ACTIVE_RUN_TASKS: dict[str, tuple[str, asyncio.Task]] = {}
 WorkflowRunEventCallback = Callable[[str, dict], Awaitable[None]]
 
 
@@ -76,6 +77,14 @@ def _store_active_run_snapshot(
 
 def _pop_active_run_snapshot(run_id: str) -> dict:
     return _ACTIVE_RUN_SNAPSHOTS.pop(run_id, {})
+
+
+def cancel_active_workflow_run(run_id: str, workspace_id: str) -> bool:
+    active = _ACTIVE_RUN_TASKS.get(run_id)
+    if not active or active[0] != workspace_id or active[1].done():
+        return False
+    active[1].cancel("user_cancelled")
+    return True
 
 
 # 按节点类型分级的默认超时（参考 Sim 的 plan-based timeout 思路）
@@ -1169,6 +1178,30 @@ async def resume_workflow_run(
     )
 
 
+async def retry_workflow_run(
+    *, session: AsyncSession, run_id: str, workspace_id: str, actor_user_id: str
+) -> dict:
+    repository = WorkflowRunRepository(session)
+    run = await repository.get(run_id, tenant_id=workspace_id)
+    if run is None:
+        raise ValueError("工作流运行记录不存在。")
+    if run.status not in {"failed", "cancelled", "expired"}:
+        raise ValueError("只有失败、已取消或已过期的运行可以重试。")
+    from app.services.model_service import ModelConfigService
+
+    model_config = await ModelConfigService(session).get_config(workspace_id)
+    return await run_workflow(
+        run.workflow_id,
+        run.input,
+        workspace_id=workspace_id,
+        session=session,
+        model_config=model_config,
+        target_node_id=run.target_node_id,
+        actor_user_id=actor_user_id,
+        invocation_source="retry",
+    )
+
+
 def _workflow_run_row_payload(
     run,
     *,
@@ -1220,7 +1253,11 @@ async def _run_workflow_uncached(
     event_callback: WorkflowRunEventCallback | None = None,
 ) -> dict:
     """执行工作流：按执行计划运行各节点。"""
+    run_id = str(run_id or (resume_checkpoint or {}).get("runId") or f"wfr_{int(time.time() * 1000)}")
     await _acquire_workflow_run_slot(workflow_id)
+    task = asyncio.current_task()
+    if task is not None:
+        _ACTIVE_RUN_TASKS[run_id] = (workspace_id, task)
     try:
         return await _run_workflow_with_slot(
             workflow_id,
@@ -1240,6 +1277,9 @@ async def _run_workflow_uncached(
             event_callback,
         )
     finally:
+        active = _ACTIVE_RUN_TASKS.get(run_id)
+        if active and active[1] is task:
+            _ACTIVE_RUN_TASKS.pop(run_id, None)
         await _release_workflow_run_slot(workflow_id)
 
 

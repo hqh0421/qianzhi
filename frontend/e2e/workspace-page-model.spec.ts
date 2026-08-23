@@ -247,7 +247,7 @@ test.describe('workspace page pure model', () => {
       { id: 'file', label: '文件', type: 'file', required: true, defaultValue: 'new-file', options: [] },
     ]
     expect(serializeStarterVariableInputs(variables, { query: '  hello  ', file: 'old-file' }))
-      .toBe('query=hello；file=old-file')
+      .toEqual({ query: 'hello', file: 'old-file' })
 
     const workflow: WorkflowDefinition = {
       id: 'workflow-1',

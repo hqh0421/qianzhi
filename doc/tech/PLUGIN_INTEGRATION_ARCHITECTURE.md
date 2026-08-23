@@ -1,6 +1,6 @@
 # 插件与集成架构
 
-更新时间：2026-07-31（按 Skill 信任门禁、六领域 Agent 工具所有权、独立 runner 和内置 Skill 复核）
+更新时间：2026-08-23（补充动态 HTTP 出站门禁与官方动作统一 Trace）
 
 ## 1. 概述
 
@@ -21,6 +21,8 @@
 - Agent Tool Registry 统一执行协议
 - 独立 `qianzhi-skill-runner` 执行声明式 Python Skill
 - 产物注册为 `WorkspaceFile`，在通用超级智能体对话中提供鉴权下载
+- 动态 HTTP 工具在执行及每次重定向前执行出站 URL/DNS 校验，默认拒绝非 HTTPS、私网、回环和保留地址，并禁用环境代理与自动重定向
+- 26 个官方 Connector 动作统一记录成功/失败、耗时、错误码、安装版本和来源；Trace 不保存请求参数、正文或凭据
 
 ## 2. 架构
 

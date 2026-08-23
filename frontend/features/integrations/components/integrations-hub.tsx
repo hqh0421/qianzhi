@@ -29,6 +29,7 @@ import { PluginMineHeader } from '@/features/integrations/components/plugin-mine
 import { PluginMineEmpty, PluginMineNoMatches, PluginMineNotices } from '@/features/integrations/components/plugin-mine-feedback'
 import { PluginInstallationSummary } from '@/features/integrations/components/plugin-installation-summary'
 import { PluginReleaseOperations } from '@/features/integrations/components/plugin-release-operations'
+import { PluginActionTraces } from '@/features/integrations/components/plugin-action-traces'
 import { PluginConnectionSummary } from '@/features/integrations/components/plugin-connection-summary'
 import { PluginConnectionRows } from '@/features/integrations/components/plugin-connection-rows'
 import { GmailMailboxDrawer } from '@/features/integrations/components/gmail-mailbox-drawer'
@@ -344,6 +345,7 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
 
         {primaryTab === 'plugins' && pluginView === 'mine' ? (
           <>
+            <PluginActionTraces />
             {mailboxConnectionId ? (
               <GmailMailboxDrawer
                 error={mailboxError}

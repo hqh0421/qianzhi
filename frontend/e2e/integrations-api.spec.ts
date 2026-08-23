@@ -7,6 +7,7 @@ test('integrations feature API keeps the legacy transport functions by identity'
     'listIntegrationCatalog', 'listIntegrationInstallations', 'installIntegration', 'updateIntegrationInstallation',
     'getIntegrationInstallationImpact', 'getIntegrationUpgradePreview', 'upgradeIntegration',
     'getIntegrationRollbackPreview', 'rollbackIntegration', 'listIntegrationReleaseOperations', 'uninstallIntegration',
+    'listIntegrationActionTraces',
     'listIntegrationProviderConfigs', 'listIntegrationSetupStatus', 'saveIntegrationProviderConfig',
     'listIntegrationConnections', 'listIntegrationActionBindings', 'setIntegrationActionBinding',
     'startGmailAuthorization', 'startGoogleCalendarAuthorization', 'startOutlookAuthorization',

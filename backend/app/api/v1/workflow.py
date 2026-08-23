@@ -1,6 +1,8 @@
 """工作流 API：列表、生成、执行。"""
 
+import asyncio
 import json
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -29,9 +31,9 @@ from app.schemas.copilot import (
     WorkflowPreviewConfirmResponse,
 )
 from app.schemas.workflow import (
+    WorkflowApprovalRequest,
     WorkflowAppSurfaceUpdateRequest,
     WorkflowGenerateRequest,
-    WorkflowApprovalRequest,
     WorkflowListEntryUpdateRequest,
     WorkflowListResponse,
     WorkflowNodeDefinitionListResponse,
@@ -484,6 +486,40 @@ async def resolve_workflow_run_approval(
         await session.close()
 
 
+@router.post("/runs/{run_id}/cancel")
+async def cancel_workflow_run(
+    run_id: str,
+    _context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    if not workflow_service.cancel_active_workflow_run(run_id, current_workspace_id()):
+        raise HTTPException(status_code=409, detail="运行不存在、已结束或不在当前服务进程")
+    return {"ok": True, "runId": run_id, "status": "cancelling"}
+
+
+@router.post("/runs/{run_id}/retry")
+async def retry_workflow_run(
+    run_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    try:
+        result = await workflow_service.retry_workflow_run(
+            session=session,
+            run_id=run_id,
+            workspace_id=current_workspace_id(),
+            actor_user_id=context.user.id if context.user else "",
+        )
+        await session.commit()
+        return WorkflowRunWrapper(run=result)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
 @router.put("/{workflow_id}/state")
 async def save_workflow_state(
     workflow_id: str,
@@ -885,6 +921,7 @@ async def run_workflow(
     input_text = body.input or (json.dumps(body.inputs, ensure_ascii=False, default=str) if body.inputs else "")
     logger.info("POST /workflows/run workflowId=%s inputKeys=%s", body.workflow_id, sorted(body.inputs))
     config = await _load_model_config()
+    run_id = f"wfr_{uuid.uuid4().hex}"
 
     session = session_factory.create_session()
     try:
@@ -900,6 +937,7 @@ async def run_workflow(
             idempotency_key=body.idempotency_key,
             actor_user_id=context.user.id if context.user else None,
             input_variables=body.inputs,
+            run_id=run_id,
         )
         await identity_service.append_audit_log(
             session,
@@ -924,6 +962,19 @@ async def run_workflow(
             result.get("durationMs", 0),
         )
         return WorkflowRunWrapper(run=result)
+    except asyncio.CancelledError:
+        await session.rollback()
+        await workflow_service.record_cancelled_workflow_run(
+            session=session,
+            run_id=run_id,
+            workflow_id=body.workflow_id,
+            workspace_id=current_workspace_id(),
+            input_text=input_text,
+            actor_user_id=context.user.id if context.user else None,
+            reason="user_cancelled",
+        )
+        await session.commit()
+        raise
     except WorkflowValidationError as e:
         await session.rollback()
         friendly_error = workflow_service.make_workflow_error_message(e)

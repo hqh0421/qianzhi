@@ -8,10 +8,10 @@ test.describe('V1 平台整体验收', () => {
 
     await page.goto('/login')
     await page.getByTestId('auth-toggle-register').click()
-    await page.getByPlaceholder('你的姓名').fill('V1 验收用户')
-    await page.getByPlaceholder('例如：我的智能工作台').fill(workspace)
-    await page.getByPlaceholder('name@example.com').fill(email)
-    await page.getByPlaceholder('至少 12 位字符').fill(`Qianzhi-${nonce}-Pass!`)
+    await page.getByLabel('姓名').fill('V1 验收用户')
+    await page.getByLabel('工作区名称').fill(workspace)
+    await page.getByLabel('邮箱号').fill(email)
+    await page.getByRole('textbox', { name: '密码', exact: true }).fill(`Qianzhi-${nonce}-Pass!`)
     await page.getByTestId('auth-submit').click()
 
     await expect(page).toHaveURL(/\/chat\/new$/, { timeout: 30_000 })

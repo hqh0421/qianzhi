@@ -193,6 +193,7 @@ class ModelTestResponse(BaseSchema):
 
 class ModelEnabledRequest(BaseSchema):
     enabled: bool
+    impact_hash: str = Field(default="", alias="impactHash", max_length=64)
 
 
 def _validate_endpoint(value: str, *, allow_empty: bool, allow_local_mock: bool) -> str:

@@ -5,9 +5,10 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  RotateCcw,
   X,
 } from 'lucide-react'
-import { fetchAllWorkflowRuns, fetchWorkflowRunDetail, type WorkflowRun } from '@/lib/workflows'
+import { fetchAllWorkflowRuns, fetchWorkflowRunDetail, retryWorkflowRun, type WorkflowRun } from '@/lib/workflows'
 import { getCurrentUser } from '@/lib/auth-session'
 import { WorkflowOverview } from '@/components/workspace/logs/overview-panels'
 import { WorkflowRunList } from '@/components/workspace/logs/run-list'
@@ -75,6 +76,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
   const [pageSize, setPageSize] = useState(10)
   const [loading, setLoading] = useState(false)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
+  const [retryingRunId, setRetryingRunId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [userEmail, setUserEmail] = useState('—')
 
@@ -201,6 +203,22 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
     if (next) void selectWorkflowRun(next)
   }
 
+  async function retryRun(run: WorkflowRun) {
+    setRetryingRunId(run.id)
+    setError('')
+    try {
+      const result = await retryWorkflowRun(run.id)
+      const nextRun = result.run
+      setRuns((items) => [nextRun, ...items.filter((item) => item.id !== nextRun.id)])
+      setSelectedRunId(nextRun.id)
+      pushWorkspaceRecordPath(logPath(nextRun.id))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '重试工作流失败')
+    } finally {
+      setRetryingRunId(null)
+    }
+  }
+
   return (
     <section className="modulePage logsModulePage">
       <header className="logsPageHeader">
@@ -323,6 +341,11 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                 <div className="logsDrawerHeader">
                   <strong>运行详情</strong>
                   <div>
+                    {activeRun.status === 'failed' || activeRun.status === 'cancelled' ? (
+                      <button disabled={retryingRunId === activeRun.id} onClick={() => void retryRun(activeRun)} title="从头重试" type="button">
+                        {retryingRunId === activeRun.id ? <Loader2 className="spin" size={16} /> : <RotateCcw size={16} />}
+                      </button>
+                    ) : null}
                     <button disabled={selectedRunIndex <= 0} onClick={() => navigateWorkflowRun(-1)} title="上一条" type="button"><ChevronUp size={16} /></button>
                     <button disabled={selectedRunIndex < 0 || selectedRunIndex >= filteredRuns.length - 1} onClick={() => navigateWorkflowRun(1)} title="下一条" type="button"><ChevronDown size={16} /></button>
                     <button onClick={() => { setSelectedRunId(null); pushWorkspaceRecordPath('/logs') }} title="关闭详情" type="button"><X size={16} /></button>

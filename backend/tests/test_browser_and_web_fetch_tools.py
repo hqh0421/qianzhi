@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+os.environ.setdefault("BROWSER_USE_CONFIG_DIR", str(Path(__file__).resolve().parent / ".browseruse"))
 
 import browser_use
 import browser_use.browser

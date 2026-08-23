@@ -17,6 +17,7 @@ export const filePaths = {
   create: '/api/v1/files/workspace/create',
   folder: '/api/v1/files/workspace/folder',
   file: (fileId: string) => `/api/v1/files/workspace/${fileId}`,
+  impact: (fileId: string) => `/api/v1/files/workspace/${fileId}/impact`,
   content: (fileId: string) => `/api/v1/files/workspace/${fileId}/content`,
   download: (fileId: string) => `/api/v1/files/workspace/${fileId}/download`,
 }
@@ -51,8 +52,25 @@ export function createWorkspaceFile(kind: 'file' | 'folder', input: CreateWorksp
   })
 }
 
-export function deleteWorkspaceFile(fileId: string) {
-  return fetch(filePaths.file(fileId), { method: 'DELETE', headers: csrfHeaders() })
+export type ResourceImpact = {
+  resourceType: 'file' | 'model'
+  resourceId: string
+  impactHash: string
+  count: number
+  items: Array<{ type: string; id: string; name: string; field: string }>
+}
+
+export function getWorkspaceFileImpact(fileId: string) {
+  return fetch(filePaths.impact(fileId), { cache: 'no-store' }).then(async response => {
+    if (!response.ok) throw new Error((await response.json().catch(() => ({ detail: '影响分析失败' }))).detail || '影响分析失败')
+    return response.json() as Promise<ResourceImpact>
+  })
+}
+
+export function deleteWorkspaceFile(fileId: string, impactHash = '') {
+  const params = new URLSearchParams()
+  if (impactHash) params.set('impactHash', impactHash)
+  return fetch(`${filePaths.file(fileId)}${params.toString() ? `?${params}` : ''}`, { method: 'DELETE', headers: csrfHeaders() })
 }
 
 export function readWorkspaceFileContent(fileId: string) {

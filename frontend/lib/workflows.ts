@@ -387,6 +387,14 @@ export async function resolveWorkflowRunApproval(
   })
 }
 
+export async function cancelWorkflowRun(runId: string): Promise<{ ok: boolean; runId: string; status: 'cancelling' }> {
+  return apiPost(`/workflows/runs/${encodeURIComponent(runId)}/cancel`, {})
+}
+
+export async function retryWorkflowRun(runId: string): Promise<{ run: WorkflowRun }> {
+  return apiPost<{ run: WorkflowRun }>(`/workflows/runs/${encodeURIComponent(runId)}/retry`, {})
+}
+
 export async function fetchWorkflowCheckpoints(workflowId: string): Promise<WorkflowCheckpoint[]> {
   const params = new URLSearchParams({ workflow_id: workflowId, limit: '20' })
   return apiGet<WorkflowCheckpoint[]>(`/workflows/checkpoints?${params.toString()}`)

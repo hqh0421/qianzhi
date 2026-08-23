@@ -132,6 +132,26 @@ export interface IntegrationCredentialField {
   required: boolean
   placeholder: string
 }
+export interface IntegrationActionTrace {
+  id: string
+  connectionId: string
+  actorUserId: string | null
+  provider: string
+  actionId: string
+  toolName: string
+  status: 'succeeded' | 'failed'
+  durationMs: number
+  errorCode: string
+  version: string
+  source: string
+  summary: string
+  createdAt: string
+}
+
+export interface IntegrationActionTraceResponse {
+  items: IntegrationActionTrace[]
+  summary: { total: number; succeeded: number; failed: number; successRate: number; averageDurationMs: number }
+}
 
 export interface IntegrationProviderConfigOverview {
   provider: IntegrationProvider
@@ -335,6 +355,13 @@ export function uninstallIntegration(installationId: string, impactHash?: string
   }
   const suffix = searchParams.size ? `?${searchParams.toString()}` : ''
   return apiDelete<{ ok: boolean; id: string }>(`/integrations/installations/${installationId}${suffix}`)
+}
+export function listIntegrationActionTraces(filters: { search?: string; provider?: string; status?: string } = {}) {
+  const params = new URLSearchParams()
+  if (filters.search) params.set('search', filters.search)
+  if (filters.provider) params.set('provider', filters.provider)
+  if (filters.status) params.set('status', filters.status)
+  return apiGet<IntegrationActionTraceResponse>(`/integrations/action-traces${params.size ? `?${params}` : ''}`)
 }
 
 export function listIntegrationProviderConfigs() {

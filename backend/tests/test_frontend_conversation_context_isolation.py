@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB = ROOT / "apps" / "web"
+WEB = ROOT / "frontend"
 
 
 class FrontendConversationContextIsolationTests(unittest.TestCase):
@@ -37,57 +37,60 @@ class FrontendConversationContextIsolationTests(unittest.TestCase):
         self.assertIn("{ activateModule: false }", page)
 
     def test_conversation_history_load_cannot_overwrite_a_background_stream(self) -> None:
-        page = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
+        controller = (WEB / "features" / "conversations" / "hooks" / "use-conversation-list-controller.ts").read_text(encoding="utf-8")
 
         self.assertIn(
             "const targetContextKey = useConversationStore.getState().contextKey",
-            page,
+            controller,
         )
         self.assertIn(
             "latestStore.getContextSnapshot(targetContextKey).isGenerating",
-            page,
+            controller,
         )
         self.assertIn(
             "targetContextKey,\n        )",
-            page,
+            controller,
         )
 
     def test_sidebar_actions_remain_visible_and_workflow_rename_is_inline(self) -> None:
         page = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
+        conversation_row = (WEB / "features" / "conversations" / "components" / "sidebar-conversation-row.tsx").read_text(encoding="utf-8")
+        workflow_row = (WEB / "features" / "workflows" / "components" / "sidebar-workflow-row.tsx").read_text(encoding="utf-8")
+        workflow_controller = (WEB / "features" / "workflows" / "hooks" / "use-workflow-list-controller.ts").read_text(encoding="utf-8")
+        workflow_api = (WEB / "features" / "workflows" / "api" / "workflows.ts").read_text(encoding="utf-8")
+        delete_dialog = (WEB / "features" / "workspace" / "components" / "sidebar-delete-dialog.tsx").read_text(encoding="utf-8")
         styles = (WEB / "app" / "page.css").read_text(encoding="utf-8")
 
-        self.assertIn('aria-label={`管理会话：${displayConversationTitle(conv.title)}`}', page)
-        self.assertIn("{conv.pinned ? '取消置顶' : '置顶'}", page)
-        self.assertIn('aria-label="工作流名称"', page)
-        self.assertIn('onBlur={() => void submitConversationRename(conv)}', page)
-        self.assertIn("onBlur={() => void commitWorkflowRename(item)}", page)
-        self.assertIn("void commitWorkflowRename(item)", page)
-        self.assertIn("void updateWorkflowPinned(item)", page)
-        self.assertIn('className="sidebarDeleteOverlay"', page)
-        self.assertNotIn("window.prompt('重命名工作流'", page)
-        self.assertNotIn("window.confirm(", page)
-        self.assertNotIn('<button title="更多" type="button"><MoreHorizontal', page)
+        self.assertIn('aria-label={`管理会话：${displayConversationTitle(conv.title)}`}', conversation_row)
+        self.assertIn("{conv.pinned ? '取消置顶' : '置顶'}", conversation_row)
+        self.assertIn('aria-label="工作流名称"', workflow_row)
+        self.assertIn('onBlur={() => void onSubmitRename(conv)}', conversation_row)
+        self.assertIn("onBlur={() => void onSubmitRename(item)}", workflow_row)
+        self.assertIn('className="sidebarDeleteOverlay"', delete_dialog)
+        self.assertNotIn("window.prompt('重命名工作流'", workflow_controller)
+        self.assertNotIn("window.confirm(", workflow_controller)
         self.assertIn("grid-template-columns: minmax(0, 1fr) 24px;", styles)
         self.assertIn(".workflowMenu {\n", styles)
         workflow_menu_styles = styles.split(".workflowMenu {\n", 1)[1].split("}\n", 1)[0]
         self.assertIn("grid-column: 1 / -1;", workflow_menu_styles)
         self.assertNotIn("position: absolute;", workflow_menu_styles)
         self.assertIn("toWorkflowSavePayload(nextWorkflow)", page)
-        self.assertIn("apiPatch<{ workflow?: WorkflowDefinition }>", page)
-        self.assertIn("`/workflows/${item.id}`,\n        { name },", page)
-        self.assertIn("<WorkflowIcon", page)
+        self.assertIn("apiPatch<{ workflow?: WorkflowDefinition }>", workflow_api)
+        self.assertIn("patchWorkflow(item.id, { name })", workflow_controller)
         self.assertIn(".sidebarGroup .sidebarConversationBtn,\n.sidebarConversationRename input", styles)
 
     def test_sidebar_history_load_failure_is_retryable_and_keeps_existing_items(self) -> None:
         page = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
-        start = page.index("async function loadSidebarConversations()")
-        end = page.index("\n  async function deleteSidebarConversation", start)
-        load_flow = page[start:end]
+        controller = (WEB / "features" / "conversations" / "hooks" / "use-conversation-list-controller.ts").read_text(encoding="utf-8")
+        status = (WEB / "features" / "conversations" / "components" / "sidebar-conversation-status.tsx").read_text(encoding="utf-8")
+        start = controller.index("const loadConversations = useCallback")
+        end = controller.index("\n  useEffect", start)
+        load_flow = controller[start:end]
 
-        self.assertIn("setSidebarConversationsError(null)", load_flow)
-        self.assertIn("setSidebarConversationsError(", load_flow)
-        self.assertNotIn("setSidebarConversations([])", load_flow)
-        self.assertIn('className="sidebarConversationError"', page)
+        self.assertIn("setError(null)", load_flow)
+        self.assertIn("setError(", load_flow)
+        self.assertNotIn("setConversations([])", load_flow)
+        self.assertIn('className="sidebarConversationError"', status)
         self.assertIn("void loadSidebarConversations()", page)
 
     def test_first_send_creates_history_before_starting_the_background_stream(self) -> None:
@@ -100,7 +103,7 @@ class FrontendConversationContextIsolationTests(unittest.TestCase):
         self.assertIn("streamConversationId = created.conversation.id", send_flow)
         self.assertIn("chatContextKey = conversation.promoteChatContext", send_flow)
         self.assertLess(
-            send_flow.index("'/conversations/conversations'"),
+            send_flow.index("createWorkspaceConversation"),
             send_flow.index("await agentChatSend"),
         )
         self.assertIn(

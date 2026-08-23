@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -89,3 +90,23 @@ def test_stream_execution_uses_the_same_id_for_runtime_and_persistence():
 
     assert "run_id=execution_id" in source
     assert "record_cancelled_workflow_run" in source
+
+
+@pytest.mark.asyncio
+async def test_explicit_cancel_is_scoped_to_workspace():
+    started = asyncio.Event()
+
+    async def worker():
+        started.set()
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(worker())
+    await started.wait()
+    workflow_service._ACTIVE_RUN_TASKS["run_demo"] = ("workspace_a", task)
+    try:
+        assert workflow_service.cancel_active_workflow_run("run_demo", "workspace_b") is False
+        assert workflow_service.cancel_active_workflow_run("run_demo", "workspace_a") is True
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        workflow_service._ACTIVE_RUN_TASKS.pop("run_demo", None)

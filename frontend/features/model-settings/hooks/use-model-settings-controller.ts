@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { builtInProviderIds, cloneDefaultModelCatalog, type CatalogModel, type CatalogModelType, type CatalogProvider, type CatalogProviderId, type ModelCatalog } from '@/lib/model-catalog'
 import { useToastStore } from '@/stores/toast'
-import { getModelCatalog, saveModelCatalog, testModelProvider, updateDefaultModel, updateModelEnabled } from '@/features/model-settings/api/model-settings'
+import { getModelCatalog, getModelImpact, saveModelCatalog, testModelProvider, updateDefaultModel, updateModelEnabled } from '@/features/model-settings/api/model-settings'
 import {
   countEnabledModels,
   countProviderTypes,
@@ -501,7 +501,19 @@ export function useModelSettingsController() {
           throw new Error(`模型未启用：${test.message}。请先修改模型配置并重新测试。`)
       }
 
-      const data = await updateModelEnabled(model.id, enabled)
+      let impactHash = ''
+      if (!enabled) {
+        const impact = await getModelImpact(model.id)
+        impactHash = impact.impactHash
+        if (impact.count) {
+          const sample = impact.items.slice(0, 5).map(entry => `• ${entry.name}（${entry.type}）`).join('\n')
+          const approved = window.confirm(
+            `该模型正在被 ${impact.count} 个资源引用，停用后相关工作流、智能体或知识库将无法正常运行。\n\n${sample}${impact.count > 5 ? `\n…另有 ${impact.count - 5} 项` : ''}\n\n确认停用？`,
+          )
+          if (!approved) return
+        }
+      }
+      const data = await updateModelEnabled(model.id, enabled, impactHash)
       if (!data.ok)
         throw new Error(data.error || '更新模型状态失败')
       if (data.catalog)

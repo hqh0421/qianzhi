@@ -1,5 +1,6 @@
 import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api'
 import type { CatalogModelType, CatalogProviderId, ModelCatalog } from '@/lib/model-catalog'
+import type { ResourceImpact } from '@/features/files/api/files'
 
 export type ModelConnectionTestPayload = {
   providerId: CatalogProviderId
@@ -17,14 +18,15 @@ export const modelSettingsPaths = {
   test: '/model/providers/test',
   defaults: '/model/catalog/default',
   enabled: (modelId: string) => `/model/catalog/models/${modelId}/enabled`,
+  impact: (modelId: string) => `/model/catalog/models/${modelId}/impact`,
 }
 
 export function createDefaultModelPayload(modelId: string, modelType: CatalogModelType) {
   return { modelId, modelType }
 }
 
-export function createModelEnabledPayload(enabled: boolean) {
-  return { enabled }
+export function createModelEnabledPayload(enabled: boolean, impactHash = '') {
+  return impactHash ? { enabled, impactHash } : { enabled }
 }
 
 export function getModelCatalog() {
@@ -43,6 +45,10 @@ export function updateDefaultModel(modelId: string, modelType: CatalogModelType)
   return apiPut<{ ok?: boolean; catalog?: ModelCatalog; error?: string }>(modelSettingsPaths.defaults, createDefaultModelPayload(modelId, modelType))
 }
 
-export function updateModelEnabled(modelId: string, enabled: boolean) {
-  return apiPatch<{ ok?: boolean; enabled?: boolean; catalog?: ModelCatalog; error?: string }>(modelSettingsPaths.enabled(modelId), createModelEnabledPayload(enabled))
+export function getModelImpact(modelId: string) {
+  return apiGet<ResourceImpact>(modelSettingsPaths.impact(modelId))
+}
+
+export function updateModelEnabled(modelId: string, enabled: boolean, impactHash = '') {
+  return apiPatch<{ ok?: boolean; enabled?: boolean; catalog?: ModelCatalog; error?: string }>(modelSettingsPaths.enabled(modelId), createModelEnabledPayload(enabled, impactHash))
 }

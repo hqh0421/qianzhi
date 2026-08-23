@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
+from time import perf_counter
 from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import Field
+from sqlalchemy import select
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 from app.models.integration_action_binding import IntegrationActionBinding
+from app.models.integration_action_trace import IntegrationActionTrace
+from app.models.integration_connection import IntegrationConnection
+from app.models.integration_installation import IntegrationInstallation
 from app.repositories.integration_action_binding_repository import IntegrationActionBindingRepository
 from app.repositories.integration_oauth_repository import IntegrationOAuthRepository
 from app.schemas.model import BaseSchema
@@ -439,8 +445,78 @@ class IntegrationActionBindingService:
         for binding in await self._repo.list_active_for_user(workspace_id, user_id):
             builder = builders.get(binding.action_id)
             if binding.enabled and binding.exposed and builder is not None:
-                tools.append(builder(binding))
+                tools.append(self._with_trace(binding, builder(binding)))
         return tools
+
+    def _with_trace(self, binding: IntegrationActionBinding, definition: AgentToolDefinition) -> AgentToolDefinition:
+        executor = definition.executor
+
+        async def traced_executor(payload: dict, session) -> AgentToolExecutionResult:
+            started = perf_counter()
+            actor_user_id = str(payload.get("actor_user_id") or "").strip() or None
+            result: AgentToolExecutionResult | None = None
+            failure: Exception | None = None
+            try:
+                result = await executor(payload, session)
+                return result
+            except Exception as exc:
+                failure = exc
+                raise
+            finally:
+                if session is not None:
+                    version = ""
+                    source = "official_catalog"
+                    try:
+                        async with session.begin_nested():
+                            installation = (
+                                await session.execute(
+                                    select(IntegrationInstallation)
+                                    .join(
+                                        IntegrationConnection,
+                                        IntegrationConnection.installation_id == IntegrationInstallation.id,
+                                    )
+                                    .where(
+                                        IntegrationConnection.id == binding.connection_id,
+                                        IntegrationConnection.workspace_id == binding.workspace_id,
+                                    )
+                                )
+                            ).scalar_one_or_none()
+                            if installation is not None:
+                                version = installation.version
+                                source = str((installation.config or {}).get("source") or "official_catalog")
+                            ok = failure is None and result is not None and result.ok
+                            session.add(
+                                IntegrationActionTrace(
+                                    workspace_id=binding.workspace_id,
+                                    connection_id=binding.connection_id,
+                                    actor_user_id=actor_user_id,
+                                    provider=str(
+                                        ACTION_SPECS.get(binding.action_id, {}).get("provider")
+                                        or binding.action_id.split(".", 1)[0]
+                                    ),
+                                    action_id=binding.action_id,
+                                    tool_name=definition.name,
+                                    status="succeeded" if ok else "failed",
+                                    duration_ms=max(0, round((perf_counter() - started) * 1000)),
+                                    error_code=(
+                                        type(failure).__name__
+                                        if failure is not None
+                                        else "tool_result_error"
+                                        if not ok
+                                        else ""
+                                    )[:64],
+                                    version=version,
+                                    source=source[:64],
+                                    summary=(result.summary if result is not None else "集成动作执行异常")[:500],
+                                )
+                            )
+                            await session.flush()
+                    except Exception:
+                        # Trace persistence must not change connector behavior;
+                        # the surrounding transaction still owns commit/rollback.
+                        pass
+
+        return replace(definition, executor=traced_executor)
 
     @staticmethod
     def _actor(binding: IntegrationActionBinding, payload: dict) -> str | None:

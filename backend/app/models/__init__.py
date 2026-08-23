@@ -22,6 +22,7 @@ from app.models.identity import (
 )
 from app.models.integration_action_binding import IntegrationActionBinding
 from app.models.integration_action_execution import IntegrationActionExecution
+from app.models.integration_action_trace import IntegrationActionTrace
 from app.models.integration_connection import IntegrationConnection, IntegrationCredential
 from app.models.integration_installation import IntegrationInstallation
 from app.models.integration_oauth_state import IntegrationOAuthState
@@ -67,6 +68,7 @@ __all__ = [
     "IntegrationCredential",
     "IntegrationActionBinding",
     "IntegrationActionExecution",
+    "IntegrationActionTrace",
     "IntegrationOAuthState",
     "IntegrationProviderConfig",
     "IntegrationReleaseOperation",

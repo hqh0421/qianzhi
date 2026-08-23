@@ -2,7 +2,7 @@
 
 版本：V1.3
 
-更新时间：2026-08-03
+更新时间：2026-08-23
 
 状态：当前主攻版本，目标为高完成度演示、内部试用和客户交流
 
@@ -98,13 +98,13 @@ V1 主智能体默认只持有 `workflow`、`knowledge`、`research`、`file`、
 | :--- | :--- | :--- | :--- | :--- |
 | 用户与工作区 | P0 | ToC 主链可测试 | 注册登录顺畅、资源基本隔离，满足单用户和演示工作区使用 | [01-user-workspace.md](01-user-workspace.md) |
 | 通用超级智能体与会话 | P0 | 统一入口与多 surface 已有基础版 | 简单任务直接交付，复杂任务按需扩展，主 Agent 统一收口且回复体验自然 | [02-agent-conversation.md](02-agent-conversation.md) |
-| 智能体库与智能生成 | P1 | 静态场景智能体页面和代码内置子智能体已存在，尚未统一持久化 | 统一展示系统与用户智能体，支持超级智能体生成、独立使用和加入超级智能体；高码开发进入 V2 | [09-agent-library-builder.md](09-agent-library-builder.md) |
-| 工作流自动化与 Workflow-as-Tool | P0 | 生成编辑可用，已有通用 `run_workflow` 内部工具；尚无按发布版本生成的独立工作流工具 | 对话生成、画布编辑、预览确认、真实运行，并把已发布工作流作为强类型工具供 Agent 复用 | [03-workflow-automation.md](03-workflow-automation.md) |
+| 智能体库与智能生成 | P1 | 系统目录、用户智能体草稿/修订/发布/停用/独立运行/Binding 已持久化 | 统一展示系统与用户智能体，支持超级智能体生成、独立使用和加入超级智能体；高码开发进入 V2 | [09-agent-library-builder.md](09-agent-library-builder.md) |
+| 工作流自动化与 Workflow-as-Tool | P0 | 生成编辑、预览事务、Checkpoint、真实运行和版本锁定 Workflow Tool 已落地 | 对话生成、画布编辑、预览确认、真实运行，并把已发布工作流作为强类型工具供 Agent 复用 | [03-workflow-automation.md](03-workflow-automation.md) |
 | 知识库与 RAG | P0 | 核心索引检索链已落地 | 私有资料可上传、索引、检索、问答并展示来源 | [04-knowledge-rag.md](04-knowledge-rag.md) |
 | 文件资产 | P0 | 文件库与 Agent 文件工具已有基础版 | 文件可上传、管理并被 Agent 和工作流真实使用 | [05-file-assets.md](05-file-assets.md) |
 | 模型与配置 | P0 | 模型目录和 BYOK 加密已落地 | 用户可配置并选择演示所需模型，错误提示清楚 | [06-model-configuration.md](06-model-configuration.md) |
 | 插件与集成 | P1 | SkillHub/GitHub/URL 安装与 MCP Tool 子集已落地 | 演示 1-2 个真实集成，完整审批和供应链治理进入 V2 | [07-plugins-integrations.md](07-plugins-integrations.md) |
-| 运行与治理 | P0 | SSE、checkpoint、运行记录部分完成 | 让客户看清执行过程、结果和失败原因，具备基础停止与恢复体验 | [08-operations-governance.md](08-operations-governance.md) |
+| 运行与治理 | P0 | SSE、运行/步骤/Trace、审批恢复、显式停止和失败重试已形成 V1 基线 | 让客户看清执行过程、结果和失败原因，具备基础停止与恢复体验 | [08-operations-governance.md](08-operations-governance.md) |
 
 ## 6. V1 主链路
 

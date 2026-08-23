@@ -1,10 +1,16 @@
 # 集成与插件市场进度台账
 
-更新时间：2026-08-17
-状态：唯一插件市场台账；11 个市场插件均已具备应用配置入口，Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 与 Notion 为可运行 Connector/MCP，其余 4 个为“配置已保存/运行待接入”；Notion 官方托管 MCP、OAuth 刷新分布式锁、MCP 兼容门禁、Outlook 写动作持久化幂等与管理员人工核销、IMP-M4 应用层签名归档/静态扫描/回滚 UI/发布事务恢复主链已完成，真实 GitHub/Notion/钉钉用户授权验收与 P1 事件订阅待实施
+更新时间：2026-08-23
+状态：V1 边界已闭环。11 个市场插件均具备配置入口，Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 与 Notion 为可运行 Connector/MCP；统一动作 Trace、OAuth 刷新锁、MCP 兼容门禁、写动作幂等/核销、签名归档、静态扫描、回滚 UI 与发布恢复已完成。七家真实租户全覆盖、其余 4 家运行接入和 P1 事件订阅继续作为 V2/专项增强。
 主方案：[SaaS 连接器与授权架构](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方应用插件市场结构与交付方案](../tech/THIRD_PARTY_APP_MARKETPLACE.md)
 
 > 本台账只记录三方应用插件市场、应用授权和 Connector 的实施状态。现有 Skill/MCP 能力仍由后端、前端和项目总览台账追踪；当前代码事实以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
+
+## 2026-08-23 V1 统一调用 Trace
+
+- 26 个官方动作已从“只在成功时写审计”升级为统一 Trace：成功/失败、耗时、错误码、安装版本、来源、连接和动作均可按工作区检索，并提供成功率和平均延迟聚合。
+- “插件 · 我的”增加调用记录、关键词/状态筛选和刷新入口；请求参数、邮件正文、Token 与 Credential 不进入 Trace。
+- V1 真实集成退出条件按总 PRD 校准为演示 1–2 个连接器；七家全部真实租户、Webhook、通用 Credential、SBOM/HSM 和企业供应链治理继续作为 V2/专项增强，不再阻断 V1 封板。
 
 ## 当前基线
 

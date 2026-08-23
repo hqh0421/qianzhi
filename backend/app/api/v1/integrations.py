@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy import func, or_, select
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -14,6 +15,7 @@ from app.api.v1.identity import (
 )
 from app.config import settings
 from app.db.session_factory import session_factory
+from app.models.integration_action_trace import IntegrationActionTrace
 from app.models.integration_connection import IntegrationConnection
 from app.repositories.integration_oauth_repository import IntegrationOAuthRepository
 from app.schemas.integration_action_binding import (
@@ -24,6 +26,7 @@ from app.schemas.integration_action_execution import (
     IntegrationActionExecutionReconcileRequest,
     IntegrationActionExecutionSchema,
 )
+from app.schemas.integration_action_trace import IntegrationActionTraceSchema
 from app.schemas.integration_catalog import CatalogSource, IntegrationCatalogResponse
 from app.schemas.integration_connection import (
     GitHubAuthorizationStartRequest,
@@ -96,6 +99,64 @@ from app.services.outlook_connector_service import OutlookConnectorService
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 oauth_callback_router = APIRouter()
 logger = logging.getLogger(__name__)
+
+
+@router.get("/action-traces")
+async def list_integration_action_traces(
+    provider: str = Query(default="", max_length=32),
+    action_id: str = Query(default="", alias="actionId", max_length=96),
+    connection_id: str = Query(default="", alias="connectionId", max_length=36),
+    trace_status: str = Query(default="", alias="status", max_length=16),
+    search: str = Query(default="", max_length=120),
+    limit: int = Query(default=100, ge=1, le=500),
+    _context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+):
+    """Search all official connector calls without exposing request/result secrets."""
+    session = session_factory.create_session()
+    try:
+        filters = [IntegrationActionTrace.workspace_id == _context.workspace_id]
+        if provider:
+            filters.append(IntegrationActionTrace.provider == provider)
+        if action_id:
+            filters.append(IntegrationActionTrace.action_id == action_id)
+        if connection_id:
+            filters.append(IntegrationActionTrace.connection_id == connection_id)
+        if trace_status:
+            filters.append(IntegrationActionTrace.status == trace_status)
+        if search:
+            pattern = f"%{search}%"
+            filters.append(or_(
+                IntegrationActionTrace.action_id.ilike(pattern),
+                IntegrationActionTrace.summary.ilike(pattern),
+                IntegrationActionTrace.error_code.ilike(pattern),
+            ))
+        rows = list((await session.execute(
+            select(IntegrationActionTrace)
+            .where(*filters)
+            .order_by(IntegrationActionTrace.created_at.desc())
+            .limit(limit)
+        )).scalars())
+        aggregate = (await session.execute(
+            select(
+                func.count(IntegrationActionTrace.id),
+                func.count(IntegrationActionTrace.id).filter(IntegrationActionTrace.status == "succeeded"),
+                func.avg(IntegrationActionTrace.duration_ms),
+            ).where(*filters)
+        )).one()
+        total = int(aggregate[0] or 0)
+        succeeded = int(aggregate[1] or 0)
+        return {
+            "items": [IntegrationActionTraceSchema.model_validate(row) for row in rows],
+            "summary": {
+                "total": total,
+                "succeeded": succeeded,
+                "failed": total - succeeded,
+                "successRate": round(succeeded / total, 4) if total else 0,
+                "averageDurationMs": round(float(aggregate[2] or 0), 2),
+            },
+        }
+    finally:
+        await session.close()
 
 
 async def _serialize_connection(session, connection: IntegrationConnection) -> IntegrationConnectionSchema:

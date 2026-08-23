@@ -19,6 +19,7 @@ from app.api.v1.identity import (
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.services.object_storage_service import ObjectStorageService, build_workspace_object_prefix
+from app.services.resource_impact_service import ResourceImpactService
 
 logger = get_logger("api.file")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -363,7 +364,11 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
     "/workspace/{file_id}",
     dependencies=[Depends(require_workspace_capability("file.delete")), Depends(require_csrf_token)],
 )
-async def workspace_delete_file(file_id: str, context=Depends(current_workspace_context)):
+async def workspace_delete_file(
+    file_id: str,
+    context=Depends(current_workspace_context),
+    impact_hash: str = Query(default="", alias="impactHash", max_length=64),
+):
     """永久删除文件（DB + MinIO）。"""
     try:
         async with session_factory.create_session() as session:
@@ -375,6 +380,14 @@ async def workspace_delete_file(file_id: str, context=Depends(current_workspace_
                 raise ValueError("文件不存在")
             if record.resource_scope == "team" and context.role not in {"owner", "admin"}:
                 raise HTTPException(status_code=403, detail="团队共享文件仅工作区管理员或所有者可以删除")
+            impact_service = ResourceImpactService(session)
+            impact = await impact_service.file_impact(context.workspace_id, file_id)
+            if impact["count"] and impact_hash != impact["impactHash"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "resource_impact_confirmation_required", "impact": impact},
+                )
+            await impact_service.invalidate_file_documents(context.workspace_id, file_id)
             await svc.permanent_delete_file(file_id, context.workspace_id)
             await session.commit()
             return {"success": True}
@@ -385,6 +398,19 @@ async def workspace_delete_file(file_id: str, context=Depends(current_workspace_
     except Exception as e:
         logger.error("删除文件失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="删除失败")
+
+
+@router.get("/workspace/{file_id}/impact")
+async def workspace_file_impact(
+    file_id: str,
+    context=Depends(require_workspace_capability("file.delete")),
+):
+    async with session_factory.create_session() as session:
+        from app.core.file_system.service import FileService
+
+        if not await FileService(session).get_file(file_id, context.workspace_id):
+            raise HTTPException(status_code=404, detail="文件不存在")
+        return await ResourceImpactService(session).file_impact(context.workspace_id, file_id)
 
 
 @router.post(

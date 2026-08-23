@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import {
   createWorkspaceFile,
   deleteWorkspaceFile,
+  getWorkspaceFileImpact,
   listWorkspaceFiles,
   readWorkspaceFileContent,
   saveWorkspaceFileContent,
@@ -122,7 +123,15 @@ export function useFilesController() {
 
   async function handleDelete(item: FileItem) {
     try {
-      const res = await deleteWorkspaceFile(item.id)
+      const impact = await getWorkspaceFileImpact(item.id)
+      if (impact.count) {
+        const sample = impact.items.slice(0, 5).map(entry => `• ${entry.name}（${entry.type}）`).join('\n')
+        const approved = window.confirm(
+          `“${item.name}”正在被 ${impact.count} 个资源引用。删除后知识库文档会标记为失效，其他引用需手工修复。\n\n${sample}${impact.count > 5 ? `\n…另有 ${impact.count - 5} 项` : ''}\n\n确认永久删除？`,
+        )
+        if (!approved) return
+      }
+      const res = await deleteWorkspaceFile(item.id, impact.impactHash)
       if (!res.ok) throw new Error((await res.json().catch(() => ({ detail: '删除失败' }))).detail || '删除失败')
       await loadFiles()
       setDeleteTarget(null)

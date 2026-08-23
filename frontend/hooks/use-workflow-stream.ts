@@ -13,7 +13,7 @@
 import { useCallback, useRef } from 'react'
 import { csrfHeaders } from '@/lib/api'
 import { directStreamApiUrl } from '@/lib/api-config'
-import type { WorkflowRun } from '@/lib/workflows'
+import { cancelWorkflowRun as cancelWorkflowRunRequest, type WorkflowRun } from '@/lib/workflows'
 import { useExecutionStore } from '@/stores/execution'
 
 type BlockRunStatus = 'success' | 'error' | 'skipped'
@@ -535,10 +535,17 @@ export function useWorkflowStream() {
   }, [])
 
   const cancel = useCallback(() => {
-    abortControllerRef.current?.abort()
     const store = useExecutionStore.getState()
     store.setIsRunningWorkflow(false)
     store.setIsRunningNode(false)
+    const runId = store.workflowRun?.id
+    if (runId?.startsWith('wfr_')) {
+      void cancelWorkflowRunRequest(runId)
+        .catch(() => undefined)
+        .finally(() => abortControllerRef.current?.abort())
+      return
+    }
+    abortControllerRef.current?.abort()
   }, [])
 
   return { execute, cancel }

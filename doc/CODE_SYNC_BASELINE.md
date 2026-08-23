@@ -1,6 +1,6 @@
 # 千智代码事实基线
 
-校准日期：2026-08-17
+校准日期：2026-08-23
 事实源：当前工作区 `backend/app/`、`backend/runtimes/`、`backend/migrations/`、`frontend/` 与自动化测试
 用途：统一产品、技术、架构和进度文档中的当前实现口径；本文是“代码事实”的跨模块摘要，不是技术细节说明书。
 
@@ -49,13 +49,13 @@ FastAPI
 | 域 | 前缀 | 当前事实 |
 | :--- | :--- | :--- |
 | 身份与工作区 | `/api/v1/auth` | 注册、登录、refresh、退出、密码、工作区、成员、邀请、能力、审计、审计导出 |
-| 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK |
+| 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK、停用影响分析与确认门禁 |
 | Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度、动态工具 |
 | Agent Registry | `/api/v1/agents/registry` | MCP Server/Tool、Skill 管理、内置子智能体、Workspace Agent 定义/发布/绑定/运行 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
-| 集成目录 | `/api/v1/integrations` | 插件目录/安装、厂商配置、OAuth 回调、Connection、动作绑定/执行、验收、升级/回滚 |
+| 集成目录 | `/api/v1/integrations` | 插件目录/安装、厂商配置、OAuth 回调、Connection、动作绑定/执行、验收、升级/回滚、统一动作 Trace |
 | 会话 | `/api/v1/conversations` | 工作区隔离的会话和消息 |
-| 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、Checkpoint、Schedule |
+| 工作流 | `/api/v1/workflows` | CRUD、运行、生成、流式、审批恢复、显式取消/重试、Checkpoint、Schedule |
 | Workflow Apps | `/api/v1/workflow-apps` | 工作流应用的发布与访问面管理 |
 | Workflow External | `/api/v1/external` | 工作流外部 API 调用 |
 | 知识库 | `/api/v1/knowledge-bases` | 文档、索引、检索、统计、查询日志、Graph RAG |
@@ -78,7 +78,7 @@ FastAPI
 - 文件与配置：`workspace_files`、`model_configs`、`model_provider_configs`、`dynamic_tools`、
   `workspace_mcp_servers`、`workspace_mcp_tools`、`workspace_skills`、`integration_installations`、
   `integration_provider_configs`、`integration_oauth_states`、`integration_connections`、`integration_credentials`、
-  `integration_action_bindings`、`integration_action_executions`、`integration_release_operations`。
+  `integration_action_bindings`、`integration_action_executions`、`integration_action_traces`、`integration_release_operations`。
 
 当前仍未实现：通用 Credentials 表、平台内置 Skill 目录表、Skill Run 表、工作流预览专表。
 
@@ -143,6 +143,7 @@ FastAPI
   和 `temp`。
 - 对象键由统一构造器生成，工作区名称不进入权限边界；旧 `knowledge_uploads/` 等对象仅保留数据库已授权资源的读取兼容。
 - 文件库支持上传、列表、创建文本、创建文件夹、读取、更新、重命名、移动、删除和下载。
+- 永久删除前按工作区计算知识库、工作流、用户智能体和会话元数据引用，返回确定性 `impactHash`；有引用时服务端要求匹配哈希，确认删除后直接关联的知识库文档进入明确 `error` 状态。
 - Agent 文件工具共 14 个：读取、内容提取、写入、追加、抓取、压缩、解压、分享、重命名、删除、移动、列表、建文件夹和补丁编辑。
 - 主页面会话上传直接创建 `workspace_files` 正式资产，返回真实 `file_*` ID，并标记 `context/source=chat_attachment`。
 - Agent 解析新附件时按当前 `workspace_id + file_id` 读取；无法证明工作区归属的旧全局 `chat_attachments/` URL 在生产请求中拒绝读取并要求重新上传。
@@ -155,7 +156,8 @@ FastAPI
 - 执行前使用 Registry 和 guardrails 校验节点类型、拓扑、handle 与变量引用。
 - 可失败节点统一暴露 `error` 控制流端口：失败时只路由到显式 `error` 出边，被接住的失败不计入运行失败。分类器按 `categories`、路由器按 `routes` 生成动态分支端口，GraphPlanner 校验 sourceHandle 命中已声明分支；lint 诊断缺 error 出边与未连线分支（均非阻断）。
 - `edit_workflow` 是工作流 Copilot 的稳定写入协议；模型不直接绕过预览确认写库。
-- Checkpoint、预览快照恢复和前端确认链路已有基础实现。
+- Checkpoint、数据库预览事务、持久化审批恢复和前端确认链路已实现。
+- 流式运行断开会持久化最终取消态；普通 Run 支持按 `runId + workspaceId` 显式取消，失败/取消/过期运行可从日志入口从头重试。跨实例任务协调进入 V2。
 - 当前节点目录中所有类型均具备 Catalog 声明与 Registry Handler；缺失 handler 的节点类型在执行前被硬拒绝，不存在显式 stub handler。
 - `human_in_the_loop`、`tts`、`file-search` 在后端与前端 registry 中均无对应节点类型，无法出现在画布上。
 - 独立预览表、多实例确认共享、完整恢复补偿和企业级调度仍未完成。
@@ -186,6 +188,7 @@ FastAPI
 
 - 模型配置按工作区隔离，覆盖 LLM、Embedding 和 Rerank。Ollama 非流式调用使用原生 `/api/chat`，默认关闭 thinking，并记录 prompt/eval token；本机模型成本按 0 记录。
 - Provider/模型目录、默认模型、连接测试和 BYOK 已实现。
+- 停用模型前会查询知识库、工作流和用户智能体引用；存在影响时需要提交与当前引用集合匹配的 `impactHash`，避免检查后资源变化造成误停用。
 - API Key 使用应用加密密钥加密落库，读取接口脱敏，不回传完整密钥。
 - 当前模型密钥和三方应用 Connection 已有专用加密字段，但可供任意插件/MCP 复用的统一 Credentials 表仍未实现。
 
@@ -199,6 +202,7 @@ FastAPI
 - Gmail、Google Calendar、Outlook、GitHub、Notion 支持个人 OAuth；飞书/钉钉支持工作区企业应用 Connection。
   GitHub 与 Notion 使用官方远程 MCP，其余五家使用原生 Connector。
 - 26 个动作显式绑定并执行 owner/工作区权限、Scope 与审批复核；11 个写入/外发动作即使在 `full_access` 下也固定逐次审批，token 不进入 API、日志或模型。
+- 26 个官方动作统一写入 `integration_action_traces`，可按工作区检索成功/失败、延迟、错误码、安装版本与来源，并聚合成功率和平均延迟；请求参数、正文和凭据不进入 Trace。
 - 跨进程刷新锁已实现（`backend/app/services/integration_refresh_lock_service.py`），默认可配置开启。
 - 厂商租户验收探针框架、集成升级/回滚/发布签名与市场版本治理已实现；真实厂商租户验收、Webhook、细粒度 Connection grant、后台 Workflow 身份仍待完善。
 - 动态工具支持 HTTP、MCP 和 Skill 三类。
@@ -217,7 +221,7 @@ FastAPI
   MinIO，已有内置包可显式同步；`run_user_skill` 只允许执行 `trust_status=verified`
   的 Skill，未验证包不会进入可执行工具目录。独立多版本目录/安装 API、发布签名、
   Skill Run 审计和不可信代码强隔离仍未实现。
-- 出站 URL 执行 SSRF 校验，但**动态 HTTP 工具和动态 MCP 工具的执行路径尚未覆盖**（`backend/app/core/agent/dynamic_tools/executors/http_executor.py` 无执行期校验）。这是已知安全缺口。
+- 动态 HTTP 工具在执行期和每次重定向前都执行统一出站 URL/解析地址校验，默认拒绝非 HTTPS、私网、回环和保留地址；客户端禁用环境代理和自动重定向。动态 MCP 的服务地址在创建/更新时使用同一校验器，运行时仅使用已持久化配置。
 - MCP 当前是工具调用子集，不是完整 MCP Host；Resources、Prompts、OAuth 自动发现、Sampling、Elicitation、Tasks、完整恢复和工具级审批尚未实现。
 
 ## 11. 前端事实
@@ -241,7 +245,8 @@ FastAPI
 - 工作流 Pinning、取消、Schedule、预览事务、作为工具发布。
 - Graph RAG P0/P1、抽取治理、Postgres 规模基准。
 - 工作区自定义智能体目录与运行时（新增，覆盖 `workspace_agents` 主链）。
-- 数据库迁移保持单一链：`20260811_0050` 增加集成发布操作恢复记录，`20260817_0051` 增加 Workspace Agent 表；发行包 `init.sql` 与 ORM 基线同步。
+- 数据库迁移保持单一链，当前 head 为 `20260823_0053`：`0052` 增加统一动作 Trace，`0053` 幂等修复 stamp 发行数据库遗漏的数据表索引/注释；真实 PostgreSQL 的 `upgrade/check/current` 已通过。
+- 完整后端、前端类型/生产构建、真实平台注册/核心模块和成员生命周期/权限边界均已执行；当前 V1 PRD 边界内没有未闭环功能块。
 
 **以下功能已实现，但暂缺专项测试，不能视为已验收：**
 
