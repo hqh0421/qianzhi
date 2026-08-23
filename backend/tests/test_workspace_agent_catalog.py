@@ -1,8 +1,8 @@
-import pytest
 from types import SimpleNamespace
 
-from app.services.workspace_agent_catalog_service import normalize_agent_draft_spec
-from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService
+import pytest
+
+from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService, normalize_agent_draft_spec
 
 
 def test_normalize_agent_draft_spec_builds_stable_v1_contract():
@@ -15,6 +15,7 @@ def test_normalize_agent_draft_spec_builds_stable_v1_contract():
         "workflowRefs": ["wf_2", "wf_1", "wf_1"],
         "maxSteps": 99,
         "runtimeMode": "plan-and-execute",
+        "executionStrategy": "plan-and-execute",
     })
 
     assert result == {
@@ -27,7 +28,18 @@ def test_normalize_agent_draft_spec_builds_stable_v1_contract():
         "workflowRefs": ["wf_1", "wf_2"],
         "maxSteps": 20,
         "runtimeMode": "react",
+        "executionStrategy": "plan_and_execute",
     }
+
+
+def test_normalize_agent_draft_spec_rejects_unknown_execution_strategy():
+    with pytest.raises(ValueError, match="executionStrategy"):
+        normalize_agent_draft_spec({
+            "name": "助手",
+            "description": "说明",
+            "instructions": "执行任务",
+            "executionStrategy": "unknown",
+        })
 
 
 @pytest.mark.parametrize("field", ["name", "description", "instructions"])
@@ -113,6 +125,7 @@ async def test_super_agent_generation_returns_validated_draft_without_saving(mon
     result = await service.generate_draft("ws_1", "创建一个调研助手")
     assert result["schemaVersion"] == "1"
     assert result["runtimeMode"] == "react"
+    assert result["executionStrategy"] == "auto"
     assert result["toolNames"] == ["web_search"]
 
 

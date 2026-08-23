@@ -268,6 +268,8 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("确认前不得调用执行型工具", prompt)
         self.assertIn("已经明确或已经确认的事项不得重复询问", prompt)
         self.assertIn("如果子智能体返回 `[需要澄清]`", prompt)
+        self.assertIn("`executionStrategy=auto`", prompt)
+        self.assertIn("`plan_and_execute`", prompt)
         for definition in create_default_subagent_registry().list():
             for internal_tool in definition.tools:
                 self.assertNotIn(internal_tool, prompt)
@@ -294,7 +296,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         for definition in definitions.values():
             self.assertIn("意图确认协议（强制）", definition.system_prompt)
             self.assertIn("`[需要澄清]`", definition.system_prompt)
-            self.assertIn("确认前状态：未执行任何变更", definition.system_prompt)
+            self.assertIn("确认前状态：若尚未执行", definition.system_prompt)
 
     def test_create_workspace_skill_is_available_without_deferred_loading(self):
         registry = AgentToolRegistry()

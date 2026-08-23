@@ -100,6 +100,73 @@ def test_subagent_approval_resumes_exact_pending_tool_without_replanning(monkeyp
     assert model_events == ["initial_model", "final_model"]
 
 
+def test_plan_subagent_approval_resume_reuses_original_plan(monkeypatch):
+    executions: list[dict] = []
+    registry = _delete_registry(executions)
+    calls: list[str] = []
+
+    async def initial_model(messages, *_args, **_kwargs):
+        if "你现在只负责生成执行计划" in messages[0]["content"]:
+            calls.append("plan")
+            return (
+                '{"objective":"删除文件","steps":[{"id":"P1","description":"删除 file-1",'
+                '"successCriteria":"删除成功"}]}',
+                {},
+                [],
+                "stop",
+            )
+        calls.append("execute")
+        return "", {}, [
+            {"id": "call-delete", "name": "file_delete", "arguments": {"file_id": "file-1"}}
+        ], "tool_calls"
+
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", initial_model)
+    definition = SubAgentDefinition(
+        name="file",
+        description="文件操作",
+        system_prompt="执行文件任务",
+        tools=["file_delete"],
+        max_steps=3,
+        execution_strategy="plan_and_execute",
+    )
+    pending = asyncio.run(
+        run_subagent(
+            definition,
+            "删除 file-1",
+            tool_registry=registry,
+            model_name="mock",
+            model_config=None,
+            approval_mode="risk_only",
+        )
+    )
+
+    approved_key = pending.approval_requests[0]["approvalKey"]
+    assert pending.resume_snapshot["activePlan"]["objective"] == "删除文件"
+
+    async def final_model(*_args, **_kwargs):
+        calls.append("finish")
+        return "删除完成", {}, [], "stop"
+
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", final_model)
+    completed = asyncio.run(
+        run_subagent(
+            definition,
+            "继续",
+            tool_registry=registry,
+            model_name="mock",
+            model_config=None,
+            approval_mode="risk_only",
+            approved_tool_call_keys={approved_key},
+            resume_snapshot=pending.resume_snapshot,
+        )
+    )
+
+    assert calls == ["plan", "execute", "finish"]
+    assert executions == [{"file_id": "file-1"}]
+    assert completed.execution_report["executionStrategy"]["selected"] == "plan_and_execute"
+    assert completed.execution_report["plan"]["objective"] == "删除文件"
+
+
 def test_main_runtime_persists_waiting_state_and_resumes_exact_call(monkeypatch):
     executions: list[dict] = []
     registry = _delete_registry(executions)

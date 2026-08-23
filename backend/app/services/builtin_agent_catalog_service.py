@@ -64,6 +64,7 @@ def list_builtin_subagents() -> list[dict[str, Any]]:
                 "kind": "subagent",
                 "status": "published",
                 "runtime_mode": "react",
+                "execution_strategy": definition.execution_strategy,
                 "invocation_modes": ["super_agent"],
                 "tool_names": list(definition.tools),
                 "max_steps": definition.max_steps,

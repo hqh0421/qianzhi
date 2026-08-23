@@ -50,6 +50,7 @@ def test_draft_spec_adapter_builds_runtime_definition():
     assert "`[需要澄清]`" in definition.system_prompt
     assert definition.tools == ["file_read"]
     assert definition.max_steps == 9
+    assert definition.execution_strategy == "auto"
 
 
 @pytest.mark.asyncio
@@ -76,6 +77,7 @@ async def test_resolver_binds_exact_published_workspace_revision():
     assert result.definition.name == "workspace_agent_agent_1_r3"
     assert result.definition.tools == ["web_search", "workflow_tool_report__rev_tool_rev_7"]
     assert result.workflow_tools[0]["revisionId"] == "tool_rev_7"
+    assert result.definition.execution_strategy == "auto"
 
 
 @pytest.mark.asyncio

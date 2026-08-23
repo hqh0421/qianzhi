@@ -24,7 +24,7 @@ def test_subagent_clarification_protocol_has_machine_visible_escalation_contract
 
     assert "`[需要澄清]`" in prompt
     assert "待用户确认" in prompt
-    assert "未执行任何变更" in prompt
+    assert "若尚未执行" in prompt
     assert "不得重复询问已确认事项" in prompt
 
 

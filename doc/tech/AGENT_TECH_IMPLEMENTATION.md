@@ -575,7 +575,55 @@ flowchart TD
 - API 仍维持现有统一入口，不要求前端重写
 - 先把新对话真正变成“工具型入口”
 
-### 6.1.2 2026-07-07 主页面 Agent 运行验证
+### 6.1.2 子智能体 ReAct / Plan-and-Execute 自适应执行
+
+子智能体运行内核在 `backend/app/core/agent/subagent.py`，策略选择和计划契约集中在
+`backend/app/core/agent/subagent_strategy.py`。
+
+```text
+委派任务
+  ↓ executionStrategy 显式覆盖？
+  ├── react / plan_and_execute → 直接采用
+  └── auto → 确定性复杂度评分
+        ├── score < 3  → ReAct 工具循环
+        └── score >= 3 → 无工具规划调用
+                           ↓ 最多 8 步结构化计划
+                         工具执行循环
+                           ↓ 工具失败/计划失效信号
+                         最多一次重规划
+```
+
+实现约束：
+
+- `runtimeMode=react` 表示底层仍是多步 tool-calling loop；`executionStrategy` 是其上的执行编排策略，
+  两个字段不能混用。
+- `resolve_subagent_execution_strategy()` 只使用请求长度、子句数量、阶段表达、复杂关键词等确定性
+  signals，不额外调用分类模型；显式覆盖优先。
+- 简单任务直接进入原 ReAct 循环，不增加模型调用，因此相对“所有任务先规划”降低延迟和 token。
+- 复杂任务通过 `_request_subagent_plan()` 做独立无工具规划；模型未返回合法 JSON 时使用单步有界
+  fallback，不因规划格式失败阻断任务。
+- 规划阶段若发现意图不清，直接返回 `[需要澄清]`，执行工具数保持 0。
+- 工具失败或明确的计划失效数据触发一次重规划；`replanCount < 1` 是运行时硬门禁。
+- 审批快照保存 `executionStrategy / activePlan / planSource / replanCount / replanReasons`；恢复时重放
+  原工具调用，不重新规划。
+- progress 新增 `subagent_strategy_selected`、`subagent_plan_created`、`subagent_replanned`；最终
+  `executionReport` 保留策略决策、计划、来源和重规划信息。
+- 六个内置定义由 registry 统一设为 `auto`；自定义/内联 Agent 在 resolver 层读取
+  `executionStrategy`，缺失时默认 `auto`。主 Agent委派 schema 允许显式覆盖。
+
+这是当前主流的“按复杂度逐步增加编排”路线，而不是所有请求统一套重型规划：
+
+- [OpenAI Agent 实践指南](https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/)
+  建议从简单单 Agent 循环开始，仅在复杂度确有需要时增加编排。
+- [Anthropic Building effective agents](https://www.anthropic.com/engineering/building-effective-agents)
+  强调简单、可组合模式，并把 orchestrator-workers 用于无法预先固定子任务的复杂任务。
+- [LangGraph Workflows and agents](https://langchain-ai.github.io/langgraph/agents/tools/)
+  将动态 Agent 与显式 workflow/规划作为可组合模式，并要求用状态和事件保持可观察性。
+
+V1 当前实现是独立规划调用、执行循环和一次重规划，不具备计划步骤级持久 checkpoint；完整可插拔
+`AgentStrategy`、时间旅行、跨实例恢复和 evaluator-optimizer 仍属于 V2，文档不得提前宣称完成。
+
+### 6.1.3 2026-07-07 主页面 Agent 运行验证
 
 本轮排查主页面连续对话，确认当前运行路径如下：
 

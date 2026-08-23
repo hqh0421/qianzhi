@@ -1,8 +1,8 @@
 # 主流 Agent 框架架构对比与千智高码框架优化方向
 
-版本：V1.0 草稿
+版本：V1.1 草稿
 
-更新时间：2026-08-17
+更新时间：2026-08-23
 
 状态：调研对比 + 优化建议；**调研结论与优化建议不构成已实现能力**，以[代码事实基线](../CODE_SYNC_BASELINE.md)和 `doc/tech/` 当前实现文档为准。
 
@@ -17,7 +17,7 @@
 
 千智的"高码框架"（`backend/app/core/agent/` 的 `AgentRuntime` + `SubAgentDefinition`/`SubAgentRegistry` + 六个领域子智能体 + 统一入口）在形态上属于 **OpenAI Agents SDK / LangChain AgentExecutor 同代**的多轮 function-calling 架构：
 
-- 多步 tool calling loop（ReAct 风格）
+- 主 Agent 多步 ReAct tool-calling loop；子智能体按复杂度自适应 ReAct / Plan-and-Execute
 - 子智能体以 function tool 形式被主控委派（supervisor 模式）
 - 请求级工具白名单与所有权隔离
 - SSE 进度流 + 关系库快照持久化
@@ -26,14 +26,17 @@
 与 2025-2026 主流框架对比，核心差距不在"能不能跑多步循环"，而在**执行模型与生产治理的抽象层**：
 
 1. **无独立执行图/状态机抽象**：LangGraph 用 StateGraph + checkpointer 把"状态转移 + 持久化 + 恢复"变成一等公民；千智的循环是命令式 `for step in range(...)`，resume 靠全量消息快照，无时间旅行、无图级可视化。
-2. **运行时与 Agent 定义耦合**：Codex / Claude Agent SDK 强调"配置/策略与执行解耦"（approval 模式、sandbox、hooks 可插拔）；千智的执行模式（react/plan_and_execute）目前靠 system prompt 前缀拼装，不是可校验、可恢复的独立策略对象。
+2. **完整策略对象仍缺失**：子智能体已有确定性策略决策、独立规划调用、执行事件和一次重规划，
+   但仍由命令式 runner 承载；主 `AgentRuntime` 的 `plan_and_execute` 仍只是 prompt 前缀。
+   与 Codex / Claude / LangGraph 的可插拔策略、状态机和持久 checkpoint 仍有差距。
 3. **生命周期形态不同**：Codex / Claude Agent 是"长活会话 + 可接管命令式进程"（交互式、可中断可续跑）；千智是"每轮 HTTP 请求的短活循环 + 状态落库"，更接近 SaaS 平台形态。这不是差距而是形态选择，但说明主流治理能力（逐 token checkpoint、human-in-the-loop 中断点、审计 replay）需要按平台形态自建。
 4. **观测链路弱**：OpenAI Agents SDK 的 tracing、LangSmith、OpenTelemetry 都是"开箱即用"的 span 树；千智是自研轻量 span/事件流，无标准导出。
 5. **运行时环境抽象缺位**：Codex/Claude 有 sandbox 或权限沙盒（文件/命令/网络最小权限）；千智当前是"请求级工具审批（risk_only 三模式）"，无独立的代码/命令执行沙箱。V2 已把受控代码扩展列入计划。
 
 **优先优化方向（详见第 6 节）**：
 
-- P0：把执行策略抽象为可校验的 `AgentStrategy` 对象（对齐 V2 PRD 已有规划），并把 resume 从全量快照升级为"步级 checkpoint + 时间旅行"。
+- P0：把 V1 子智能体有界混合策略升级为可校验、可持久的 `AgentStrategy` 对象，
+  并把 resume 从全量快照升级为"计划步骤级 checkpoint + 时间旅行"。
 - P0：接入标准观测（OpenTelemetry / 自研 trace 树导出），让子智能体 span 与工具 span 形成可检索树。
 - P1：给运行时补充 token 级滑窗压缩与工具结果摘要治理，替换"仅会话层 15 轮摘要 + loop 内预警"。
 - P1：明确手写代码执行与命令执行的安全边界（沙箱或独立 runner，对齐 V2-D）。
@@ -65,14 +68,18 @@ flowchart LR
 
 - `AgentRuntime.run()`（`core/agent/runtime.py:646`）是命令式 `for step in range(start_step, effective_max_steps)` 循环（:946）：模型调用 → 解析 tool_calls → 执行工具 → 结果作为 tool message 回灌 → 下一轮。
 - 终止条件：模型返回空 tool_calls（:1655）、步数耗尽、abort 信号（:948-950）。
-- 执行模式 `execution_mode`：`react`（追加 ReAct 提示，workspace 入口固定）、`plan_and_execute`、`function_calling`、`single_turn`（:798-819、:835）。模式通过 system prompt 前缀拼装，没有独立的策略对象。
+- 主 `AgentRuntime.execution_mode` 支持 `react / plan_and_execute / function_calling / single_turn`；其中主运行时的
+  `plan_and_execute` 仍通过 system prompt 前缀拼装。子智能体另有 `executionStrategy`，`auto` 通过确定性
+  评分选择 ReAct 或独立“规划调用 → 执行循环”，并保留一次重规划硬上限。
 - 错误分层：模型调用异常 → `fatal_errors` 终止；工具失败 → 结构化 Observation 进 `all_errors`，不影响终态（:826-828）；连续 ≥3 轮全失败注入恢复提示（:1640-1654）。
 
 ### 2.3 子智能体体系
 
-- `SubAgentDefinition`（`core/agent/subagent.py:76-87`）：`name / description / system_prompt / tools / upfront_tools / max_steps(默认5) / max_parallel_tools(默认3)`。
+- `SubAgentDefinition` 包含 `name / description / system_prompt / tools / upfront_tools / max_steps /
+  max_parallel_tools / execution_strategy`；六个内置 Agent 运行时默认 `auto`。
 - `run_subagent()`（:158）有独立 LLM loop 和独立工具集（= 发现工具 + upfront 完整 schema，:990）。
-- 子智能体通过主控的 function tool 委派（`SubAgentInput{task, maxSteps}` schema，runtime.py:400-412）；结果回灌为 tool message（`ok/summary/needsContinuation/executionReport/toolCalls`，:1335-1343）。
+- 子智能体通过主控的 function tool 委派（`SubAgentInput{task, maxSteps, executionStrategy}`）；主控可显式
+  覆盖自动策略。结果回灌包含 `executionReport`，保留策略、计划和重规划元数据。
 - **默认不能递归**：子智能体 tools 只含内部工具，不再注入子智能体 schema（V1 不变量之一）。
 - 步数耗尽未完成时基于结构化执行报告生成精确续传提示，主控可重新委派（`_build_main_agent_continuation_hint`，:227-295）。
 
@@ -215,8 +222,8 @@ flowchart LR
 
 | 差异点 | 主流框架 | 千智当前 | 影响 |
 | :--- | :--- | :--- | :--- |
-| 循环实现 | LangGraph 是显式状态机（StateGraph + reducer + checkpointer）；OpenAI/Codex/Claude 是模型 tool loop | 命令式 `for step in range(...)` + 模式靠 system prompt 前缀拼装 | 无图级可视化、无节点级断点/回滚、策略不可独立校验 |
-| 策略对象 | OpenAI Agent 是纯配置对象；DeepAgents 有 Agent 基类；Codex 有配置层 | `SubAgentDefinition` 已含运行参数，但主循环策略（react/plan_and_execute）未对象化 | V2 PRD 已规划 `AgentStrategy`，执行中 |
+| 循环实现 | LangGraph 是显式状态机（StateGraph + reducer + checkpointer）；OpenAI/Codex/Claude 是模型 tool loop | 主循环仍是命令式 `for step`；子智能体增加独立规划阶段和有界重规划 | 已能混合执行，但无图级可视化、计划步骤 checkpoint 或时间旅行 |
+| 策略对象 | OpenAI Agent 是纯配置对象；DeepAgents 有 Agent 基类；Codex 有配置层 | `SubAgentDefinition.execution_strategy` + 确定性 decision 已落地，但尚非统一可插拔状态机 | V2 继续升级为正式 `AgentStrategy` |
 | 终止条件 | 模型自停 + 步数/预算 | 模型自停 + 步数 + 预算 + 连续失败恢复 | 接近；千智多了"连续失败≥3 次注入恢复"这一安全网 |
 
 ### 4.2 状态与恢复
@@ -255,7 +262,7 @@ flowchart LR
 
 | 主流抽象 | 千智对应 | 差距 |
 | :--- | :--- | :--- |
-| Agent 对象（OpenAI） | `SubAgentDefinition` | 缺独立 `AgentDefinition` 协议（V2 规划中）；主循环策略未对象化 |
+| Agent 对象（OpenAI） | `SubAgentDefinition` | 已含执行策略配置；仍缺独立、可序列化的正式 `AgentDefinition` 协议 |
 | Runner / Executor | `AgentRuntime` / `run_subagent` | 命令式循环 vs 状态图；无统一 `AgentExecutionContext`/`AgentResult`（V2 规划中） |
 | Checkpointer | `agent_runtime_state_service` | 全量快照 vs 图节点级 checkpoint + 时间旅行 |
 | Handoff | 单层 agent-as-tool 委派 | 无控制权移交原语 |
@@ -268,7 +275,8 @@ flowchart LR
 
 千智不是"没有多智能体"，也不是"循环跑不起来"。差距的本质有三层：
 
-1. **抽象层缺失**：主流框架把"执行策略、状态转移、持久化恢复、观测"变成**可编程、可校验、可替换的对象**（StateGraph、Checkpointer、Runner、hooks）；千智的 AgentRuntime 是**能力完整但结构单薄**的命令式实现——同一套循环能跑，但要"恢复中途、回滚节点、热替换策略、导出 trace"就缺少抓手。
+1. **完整抽象仍缺失**：V1 已把子智能体策略选择、计划和重规划做成独立模块与结构化事件，但主流框架
+   会进一步把状态转移、持久恢复和观测做成可编程、可替换对象。千智仍无法按计划步骤恢复、回滚或时间旅行。
 2. **运行时与业务耦合**：千智把工具所有权、审批、路由、步数预算全部绑在 `workspace_agent` 链路上，通用内核与业务策略的边界靠文档约定维护（V1 基线的八入口、不变量）。主流框架用配置/策略对象天然解耦。
 3. **生产治理未闭环**：逐 token checkpoint、human-in-the-loop 断点、可检索 trace、标准观测导出、代码执行沙箱——这些是主流框架"企业级"标签背后的真实能力，千智或没有、或只到首版。这与 [AGENT_TECH_IMPLEMENTATION.md](AGENT_TECH_IMPLEMENTATION.md) 第 4 节的结论一致：下一步重点不是堆工具，而是 trace、lifecycle、资源上下文与外部集成治理。
 
@@ -282,7 +290,8 @@ flowchart LR
 
 ### P0（建议优先做，与 V2-A 对齐）
 
-1. **执行策略对象化（AgentStrategy）**：把 `react / plan_and_execute / single_turn` 从 system prompt 前缀拼装，抽象为带状态、检查点、事件、恢复协议的策略对象。V2 PRD 已定义 `AgentStrategy` 目标，直接承接。
+1. **执行策略插件化（AgentStrategy）**：在 V1 `auto / react / plan_and_execute` 有界混合执行基础上，
+   抽象统一状态、计划步骤 checkpoint、事件和恢复协议；同时替换主 `AgentRuntime` 仍存在的 prompt-only 模式。
 2. **resume 升级为步级 checkpoint + 时间旅行**：在 `agent_runtime_state_service` 全量快照基础上，增加"步级 checkpoint + 快照 diff/回滚"；至少支持"审批前回滚到该步执行前"。LangGraph checkpointer + time travel 是参照。
 3. **观测标准化**：把自研 span/事件映射到统一 trace 模型（可导出 OTLP 或提供可检索 trace API），子智能体 span + 工具 span + 引用形成完整树。OpenAI Agents SDK tracing / LangSmith 为参照。
 

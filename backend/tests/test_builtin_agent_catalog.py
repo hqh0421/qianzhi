@@ -25,6 +25,7 @@ def test_builtin_agent_catalog_projects_real_runtime_definitions():
         assert item["max_steps"] == definition.max_steps
         assert item["max_parallel_tools"] == definition.max_parallel_tools
         assert item["runtime_mode"] == "react"
+        assert item["execution_strategy"] == "auto"
         assert item["can_run_standalone"] is False
         assert item["can_delegate"] is True
         assert "system_prompt" not in item

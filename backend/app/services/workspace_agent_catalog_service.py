@@ -5,6 +5,7 @@ import re
 from copy import deepcopy
 from uuid import uuid4
 
+from app.core.agent.subagent_strategy import normalize_subagent_execution_strategy
 from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRevision
 from app.repositories.workspace_agent_repository import WorkspaceAgentRepository
 
@@ -31,6 +32,7 @@ def normalize_agent_draft_spec(payload: dict) -> dict:
         "workflowRefs": sorted({str(item).strip() for item in payload.get("workflowRefs", []) if str(item).strip()}),
         "maxSteps": max(1, min(int(payload.get("maxSteps") or 8), 20)),
         "runtimeMode": "react",
+        "executionStrategy": normalize_subagent_execution_strategy(payload.get("executionStrategy")),
     }
 
 
@@ -179,6 +181,7 @@ class WorkspaceAgentCatalogService:
                     "你是千智的智能体定义编译器。根据用户需求生成 Agent Draft Spec V1。"
                     "只返回 JSON 对象，不输出代码或 Markdown。runtimeMode 必须为 react；"
                     "toolNames 只能选自提供的工具目录；maxSteps 必须在 1 到 20。"
+                    "executionStrategy 必须为 auto、react 或 plan_and_execute，默认 auto。"
                     "instructions 应按角色与目标、能力边界、执行流程、工具规则、证据与验收、输出格式组织，"
                     "使用明确可测试的动作描述，处理失败和边界情况，避免重复平台统一的意图确认与安全协议。"
                 )},
@@ -188,7 +191,10 @@ class WorkspaceAgentCatalogService:
                     "currentDraft": current_draft or None,
                     "instruction": "如果提供 currentDraft，请在保留未被新要求否定内容的基础上迭代，返回完整的新草稿。",
                     "availableTools": tool_catalog,
-                    "outputFields": ["name", "description", "category", "instructions", "toolNames", "workflowRefs", "maxSteps"],
+                    "outputFields": [
+                        "name", "description", "category", "instructions", "toolNames",
+                        "workflowRefs", "maxSteps", "executionStrategy",
+                    ],
                 }, ensure_ascii=False)},
             ],
             temperature=0.2,

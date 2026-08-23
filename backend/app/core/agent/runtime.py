@@ -1277,6 +1277,10 @@ class AgentRuntime:
                                 max_steps_override = max(1, min(50, int(raw_max_steps)))
                             except (ValueError, TypeError):
                                 max_steps_override = None
+                        execution_strategy_override = (
+                            arguments.get("execution_strategy")
+                            or arguments.get("executionStrategy")
+                        )
 
                         sub_result = await run_subagent(
                             subagent_def,
@@ -1290,6 +1294,7 @@ class AgentRuntime:
                             progress_callback=progress_callback,
                             abort_signal=abort_signal,
                             max_steps_override=max_steps_override,
+                            execution_strategy_override=execution_strategy_override,
                             dry_run=request.dry_run,
                             initial_workflow_preview=current_workflow_preview,
                             initial_block_id_mapping=current_block_id_mapping,

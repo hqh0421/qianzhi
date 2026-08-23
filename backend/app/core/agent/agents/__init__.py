@@ -33,6 +33,7 @@ def register_default_subagents(registry: SubAgentRegistry) -> None:
             replace(
                 definition,
                 system_prompt=append_subagent_clarification_protocol(definition.system_prompt),
+                execution_strategy="auto",
                 tools=list(definition.tools),
                 upfront_tools=list(definition.upfront_tools),
             )

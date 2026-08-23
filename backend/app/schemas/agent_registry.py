@@ -156,6 +156,10 @@ class BuiltinSubAgentSchema(BaseSchema):
     kind: Literal["subagent"] = "subagent"
     status: Literal["published"] = "published"
     runtime_mode: Literal["react"] = Field(default="react", alias="runtimeMode")
+    execution_strategy: Literal["auto", "react", "plan_and_execute"] = Field(
+        default="auto",
+        alias="executionStrategy",
+    )
     invocation_modes: list[Literal["super_agent"]] = Field(
         default_factory=lambda: ["super_agent"],
         alias="invocationModes",
@@ -176,6 +180,10 @@ class WorkspaceAgentDraftRequest(BaseSchema):
     tool_names: list[str] = Field(default_factory=list, alias="toolNames")
     workflow_refs: list[str] = Field(default_factory=list, alias="workflowRefs")
     max_steps: int = Field(default=8, ge=1, le=20, alias="maxSteps")
+    execution_strategy: Literal["auto", "react", "plan_and_execute"] = Field(
+        default="auto",
+        alias="executionStrategy",
+    )
 
 
 class WorkspaceAgentDisableRequest(BaseSchema):

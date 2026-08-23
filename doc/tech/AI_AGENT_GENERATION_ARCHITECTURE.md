@@ -217,6 +217,7 @@ Publish Service
     }
   ],
   "executionPolicy": {
+    "executionStrategy": "auto",
     "maxSteps": 6,
     "maxParallelTools": 1,
     "timeoutSeconds": 120
@@ -273,6 +274,10 @@ max_steps
 
 max_parallel_tools
   = min(spec.maxParallelTools, capability_safety_limit)
+
+execution_strategy
+  = validate(spec.executionStrategy or "auto")
+  # auto / react / plan_and_execute
 ```
 
 不要让显示名称直接成为 tool name，避免中文、重命名和名称冲突破坏历史调用。

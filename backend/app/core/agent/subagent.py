@@ -16,7 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import Field
@@ -24,7 +24,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortSignal
-from app.core.agent.prompt_policies import append_subagent_clarification_protocol
+from app.core.agent.prompt_policies import (
+    append_subagent_clarification_protocol,
+    is_subagent_clarification_request,
+)
+from app.core.agent.subagent_strategy import (
+    build_subagent_planner_messages,
+    parse_subagent_plan,
+    render_subagent_execution_plan,
+    resolve_subagent_execution_strategy,
+)
 from app.core.agent.subagent_tooling import (
     SUBAGENT_DISCOVERY_TOOL_NAMES,
     build_subagent_discovery_tools,
@@ -85,6 +94,7 @@ class SubAgentDefinition:
     upfront_tools: list[str] = field(default_factory=list)  # 高频工具直接注入完整 schema
     max_steps: int = 5  # 子智能体最大 LLM 步数
     max_parallel_tools: int = 3  # 单步最大并行工具数（1 = 顺序执行）
+    execution_strategy: Literal["auto", "react", "plan_and_execute"] = "react"
 
 
 @dataclass
@@ -140,6 +150,11 @@ class SubAgentInput(BaseSchema):
         le=50,
         description="最大执行步数（可选，覆盖子智能体默认值，1-50）",
     )
+    execution_strategy: Literal["auto", "react", "plan_and_execute"] | None = Field(
+        default=None,
+        alias="executionStrategy",
+        description="执行策略覆盖：auto / react / plan_and_execute；默认使用子智能体定义",
+    )
 
 
 # ── 子智能体执行引擎 ──────────────────────────────────────────────
@@ -169,6 +184,7 @@ async def run_subagent(
     progress_callback: ProgressCallback | None = None,
     abort_signal: AbortSignal | None = None,
     max_steps_override: int | None = None,
+    execution_strategy_override: str | None = None,
     dry_run: bool = False,
     initial_workflow_preview: dict[str, Any] | None = None,
     initial_block_id_mapping: dict[str, str] | None = None,
@@ -180,6 +196,7 @@ async def run_subagent(
     """运行子智能体：独立 LLM 调用循环 + 工具执行。
 
     max_steps_override: 如果提供，覆盖 definition.max_steps（上限 50）
+    execution_strategy_override: 主智能体可显式覆盖 auto / react / plan_and_execute
     dry_run: 继承主 Agent 的预览模式；工作流编辑工具在该模式下禁止落库
     """
     span_id = f"sub-{uuid.uuid4().hex[:12]}"
@@ -187,14 +204,26 @@ async def run_subagent(
 
     # 确定实际使用的 max_steps
     effective_max_steps = max_steps_override if max_steps_override else definition.max_steps
+    strategy_decision = resolve_subagent_execution_strategy(
+        task,
+        execution_strategy_override or definition.execution_strategy,
+    )
+    strategy_metadata = strategy_decision.to_dict()
+    if resume_snapshot and isinstance(resume_snapshot.get("executionStrategy"), dict):
+        strategy_metadata = dict(resume_snapshot["executionStrategy"])
+    selected_at_start = str(strategy_metadata.get("selected") or strategy_decision.selected)
+    strategy_score_at_start = int(strategy_metadata.get("score") or 0)
 
     logger.info(
-        "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d dryRun=%s",
+        "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d "
+        "strategy=%s score=%d dryRun=%s",
         span_id,
         definition.name,
         safe_log_preview(task, 200),
         definition.tools,
         effective_max_steps,
+        selected_at_start,
+        strategy_score_at_start,
         dry_run,
     )
     await _emit_progress(progress_callback, {
@@ -202,6 +231,14 @@ async def run_subagent(
         "spanId": span_id,
         "name": definition.name,
         "task": safe_log_preview(task, 200),
+        "executionStrategy": selected_at_start,
+        "strategyScore": strategy_score_at_start,
+    })
+    await _emit_progress(progress_callback, {
+        "type": "subagent_strategy_selected",
+        "spanId": span_id,
+        "name": definition.name,
+        **strategy_metadata,
     })
 
     current_time = datetime.now(ZoneInfo(settings.app_timezone)).strftime(
@@ -233,6 +270,10 @@ async def run_subagent(
     start_step = 0
     replay_tool_calls: list[dict[str, Any]] | None = None
     replay_content = ""
+    active_plan: dict[str, Any] | None = None
+    plan_source = ""
+    replan_count = 0
+    replan_reasons: list[str] = []
     if resume_snapshot:
         messages = list(resume_snapshot.get("messages") or messages)
         all_tool_calls = list(resume_snapshot.get("allToolCalls") or [])
@@ -243,6 +284,58 @@ async def run_subagent(
         start_step = max(0, int(resume_snapshot.get("step") or 0))
         replay_tool_calls = list(resume_snapshot.get("pendingToolCalls") or [])
         replay_content = str(resume_snapshot.get("content") or "")
+        active_plan = resume_snapshot.get("activePlan")
+        plan_source = str(resume_snapshot.get("planSource") or "")
+        replan_count = max(0, int(resume_snapshot.get("replanCount") or 0))
+        replan_reasons = [str(item) for item in resume_snapshot.get("replanReasons") or []]
+
+    selected_strategy = str(strategy_metadata.get("selected") or strategy_decision.selected)
+    if selected_strategy == "plan_and_execute" and not resume_snapshot:
+        active_plan, clarification, plan_tokens, plan_source = await _request_subagent_plan(
+            system_prompt=messages[0]["content"],
+            task=task,
+            model_name=model_name,
+            model_config=model_config,
+        )
+        for key in total_tokens:
+            total_tokens[key] += plan_tokens.get(key, 0)
+        if clarification:
+            execution_report = {
+                "agentName": definition.name,
+                "ok": True,
+                "needsContinuation": False,
+                "executionStrategy": strategy_metadata,
+                "plan": None,
+                "planSource": "clarification",
+                "replanCount": 0,
+            }
+            await _emit_progress(progress_callback, {
+                "type": "subagent_completed",
+                "spanId": span_id,
+                "name": definition.name,
+                "ok": True,
+                "needsContinuation": False,
+                "toolCallCount": 0,
+                "errorCount": 0,
+                "tokens": total_tokens,
+                "durationMs": int((time.time() - span_start) * 1000),
+                "executionReport": execution_report,
+            })
+            return SubAgentResult(
+                ok=True,
+                content=clarification,
+                tokens=total_tokens,
+                execution_report=execution_report,
+            )
+        if active_plan is not None:
+            messages[0]["content"] += render_subagent_execution_plan(active_plan)
+            await _emit_progress(progress_callback, {
+                "type": "subagent_plan_created",
+                "spanId": span_id,
+                "name": definition.name,
+                "stepCount": len(active_plan.get("steps") or []),
+                "source": plan_source,
+            })
 
     for step in range(start_step, effective_max_steps):
         if abort_signal and abort_signal.is_aborted:
@@ -251,6 +344,8 @@ async def run_subagent(
             break
 
         step_start = time.time()
+        step_had_tool_failure = False
+        step_invalidated_plan = False
         replaying_approved_calls = replay_tool_calls is not None
         if replaying_approved_calls:
             content = replay_content
@@ -396,6 +491,11 @@ async def run_subagent(
                         "content": content,
                         "workflowPreview": current_workflow_preview,
                         "blockIdMapping": current_block_id_mapping,
+                        "executionStrategy": strategy_metadata,
+                        "activePlan": active_plan,
+                        "planSource": plan_source,
+                        "replanCount": replan_count,
+                        "replanReasons": replan_reasons,
                     },
                 )
 
@@ -557,8 +657,11 @@ async def run_subagent(
                     })
 
                     if not result.ok:
+                        step_had_tool_failure = True
                         if tool_name not in _NON_FATAL_REACT_TOOLS:
                             all_errors.extend(result.errors or [result.summary])
+                    elif _tool_result_invalidates_plan(result_dict):
+                        step_invalidated_plan = True
             else:
                 # 顺序执行
                 for tc in api_tool_calls:
@@ -625,8 +728,59 @@ async def run_subagent(
                     })
 
                     if not result.ok:
+                        step_had_tool_failure = True
                         if tool_name not in _NON_FATAL_REACT_TOOLS:
                             all_errors.extend(result.errors or [result.summary])
+                    elif _tool_result_invalidates_plan(result_dict):
+                        step_invalidated_plan = True
+
+            if (
+                selected_strategy == "plan_and_execute"
+                and (step_had_tool_failure or step_invalidated_plan)
+                and replan_count < 1
+                and step + 1 < effective_max_steps
+            ):
+                observations = [
+                    {
+                        "tool": item.get("name"),
+                        "ok": (item.get("result") or {}).get("ok"),
+                        "summary": (item.get("result") or {}).get("summary"),
+                        "errors": (item.get("result") or {}).get("errors") or [],
+                    }
+                    for item in all_tool_calls[-6:]
+                ]
+                replan_reason = "tool_failure" if step_had_tool_failure else "plan_invalidated_by_observation"
+                replan_reasons.append(replan_reason)
+                revised_plan, clarification, replan_tokens, revised_source = await _request_subagent_plan(
+                    system_prompt=messages[0]["content"],
+                    task=task,
+                    model_name=model_name,
+                    model_config=model_config,
+                    previous_plan=active_plan,
+                    observations=observations,
+                )
+                for key in total_tokens:
+                    total_tokens[key] += replan_tokens.get(key, 0)
+                replan_count += 1
+                if clarification:
+                    last_content = clarification
+                    model_finished_naturally = True
+                    break
+                if revised_plan is not None:
+                    active_plan = revised_plan
+                    plan_source = revised_source
+                    messages[0]["content"] += render_subagent_execution_plan(
+                        revised_plan,
+                        revision=replan_count,
+                    )
+                    await _emit_progress(progress_callback, {
+                        "type": "subagent_replanned",
+                        "spanId": span_id,
+                        "name": definition.name,
+                        "replanCount": replan_count,
+                        "stepCount": len(revised_plan.get("steps") or []),
+                        "source": revised_source,
+                    })
         else:
             model_finished_naturally = True  # 模型无工具调用，主动结束
             break
@@ -647,6 +801,13 @@ async def run_subagent(
     execution_report = _build_execution_report(
         all_tool_calls, definition.name, workflow_id, ok, needs_continuation, all_errors,
     )
+    execution_report.update({
+        "executionStrategy": strategy_metadata,
+        "plan": active_plan,
+        "planSource": plan_source or None,
+        "replanCount": replan_count,
+        "replanReasons": replan_reasons,
+    })
 
     # ── 自动 validate：workflow 子智能体完成 edit 后校验 DAG ─────
     edited_workflow = any(call.get("name") == "edit_workflow" for call in all_tool_calls)
@@ -729,6 +890,10 @@ async def run_subagent(
         "errorCount": len(all_errors),
         "tokens": total_tokens,
         "durationMs": span_duration_ms,
+        "executionStrategy": selected_strategy,
+        "strategyScore": strategy_metadata.get("score", 0),
+        "planStepCount": len((active_plan or {}).get("steps") or []),
+        "replanCount": replan_count,
         "executionReport": execution_report,
     })
 
@@ -1015,6 +1180,50 @@ def _build_subagent_tools(
         if schema:
             tools.append(schema)
     return tools
+
+
+def _tool_result_invalidates_plan(result: dict[str, Any]) -> bool:
+    """Recognize explicit tool signals that facts changed after planning."""
+    data = result.get("data") if isinstance(result, dict) else None
+    if not isinstance(data, dict):
+        return False
+    return any(
+        data.get(key) is True
+        for key in ("requiresReplan", "planInvalidated", "changedSincePlan", "staleObservation")
+    )
+
+
+async def _request_subagent_plan(
+    *,
+    system_prompt: str,
+    task: str,
+    model_name: str,
+    model_config: Any,
+    previous_plan: dict[str, Any] | None = None,
+    observations: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any] | None, str, dict[str, int], str]:
+    """Run an isolated no-tool planning call and return a validated bounded plan."""
+    messages = build_subagent_planner_messages(
+        system_prompt=system_prompt,
+        task=task,
+        previous_plan=previous_plan,
+        observations=observations,
+    )
+    try:
+        content, tokens, _, _ = await _call_subagent_model(
+            messages,
+            model_name,
+            model_config,
+            tools=None,
+        )
+    except Exception as exc:
+        logger.warning("Sub-agent planner call failed, using bounded fallback plan: %s", str(exc)[:500])
+        plan, _ = parse_subagent_plan("", task)
+        return plan, "", {"prompt": 0, "completion": 0, "total": 0}, "fallback_error"
+    if is_subagent_clarification_request(content):
+        return None, content.strip(), tokens, "clarification"
+    plan, source = parse_subagent_plan(content, task)
+    return plan, "", tokens, source
 
 
 async def _call_subagent_model(

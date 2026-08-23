@@ -51,6 +51,14 @@ export function AgentDraftForm({
       <input className="wide" placeholder="工具名称，多个用逗号分隔，例如 web_search, file_read" value={draft.toolNames} onChange={(event) => onDraftChange({ ...draft, toolNames: event.target.value })} />
       <input className="wide" placeholder="Workflow Tool 引用，多个用逗号分隔" value={draft.workflowRefs} onChange={(event) => onDraftChange({ ...draft, workflowRefs: event.target.value })} />
       <label className="agentDraftNumber">最大执行步数<input min={1} max={20} type="number" value={draft.maxSteps} onChange={(event) => onDraftChange({ ...draft, maxSteps: Number(event.target.value) })} /></label>
+      <label className="agentDraftNumber">执行策略<select value={draft.executionStrategy} onChange={(event) => onDraftChange({
+        ...draft,
+        executionStrategy: event.target.value as AgentDraftFormValue['executionStrategy'],
+      })}>
+        <option value="auto">自适应（推荐）</option>
+        <option value="react">ReAct（低延迟）</option>
+        <option value="plan_and_execute">Plan-and-Execute（复杂任务）</option>
+      </select></label>
       <div className="wide agentDraftActions">
         <button onClick={onCancel} type="button">取消</button>
         <button disabled={saving || !draft.name.trim() || !draft.description.trim() || !draft.instructions.trim()} onClick={onSave} type="button">{saving ? '保存中…' : draft.id ? '更新草稿' : '保存草稿'}</button>

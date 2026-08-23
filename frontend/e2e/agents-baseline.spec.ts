@@ -13,6 +13,7 @@ const builtinAgents = [{
   kind: 'subagent',
   status: 'published',
   runtimeMode: 'react',
+  executionStrategy: 'auto',
   invocationModes: ['super_agent'],
   toolNames: ['workflow_read', 'workflow_run'],
   maxSteps: 8,
@@ -24,7 +25,10 @@ const builtinAgents = [{
 const draftAgent = {
   id: 'draft-agent-1', workspaceId: workspace.id, name: '草稿助手', description: '用于验证草稿链路。', category: '测试',
   status: 'draft', schemaVersion: '1', revision: 2,
-  draftSpec: { instructions: '保持准确', toolNames: ['file_read'], workflowRefs: ['wf-1'], maxSteps: 6 },
+  draftSpec: {
+    instructions: '保持准确', toolNames: ['file_read'], workflowRefs: ['wf-1'], maxSteps: 6,
+    executionStrategy: 'auto',
+  },
   publishedSnapshot: {}, disabledReason: '', createdAt: '2026-08-19T00:00:00Z', updatedAt: '2026-08-19T00:00:00Z',
 }
 
@@ -65,7 +69,8 @@ async function installAgentApi(page: Page, requests: CapturedRequest[]) {
     if (path === '/agents/registry/workspace-agents/generate') {
       return json(route, {
         schemaVersion: '1', name: '生成助手', description: '根据需求生成的草稿', category: '企业办公',
-        instructions: '先分析再输出', toolNames: ['web_search', 'file_read'], workflowRefs: ['wf-generated'], maxSteps: 9, runtimeMode: 'react',
+        instructions: '先分析再输出', toolNames: ['web_search', 'file_read'], workflowRefs: ['wf-generated'],
+        maxSteps: 9, runtimeMode: 'react', executionStrategy: 'auto',
       })
     }
     if (path === '/agents/registry/workspace-agents' && method === 'POST') {
@@ -151,6 +156,7 @@ test.describe('FR-070-03 agents baseline', () => {
       body: {
         name: '生成助手', description: '根据需求生成的草稿', category: '企业办公', instructions: '先分析再输出',
         toolNames: ['web_search', 'file_read'], workflowRefs: ['wf-generated'], maxSteps: 9,
+        executionStrategy: 'auto',
       },
     })
     await expect(page.getByText('生成助手')).toBeVisible()

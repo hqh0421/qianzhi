@@ -354,6 +354,38 @@ async def _generate_stream_events(
                     kind="subagent",
                     step_id="building",
                 )
+            elif event_type == "subagent_strategy_selected":
+                selected = str(event.get("selected") or "react")
+                yield _sse_event("subagent:strategy_selected", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "requested": event.get("requested"),
+                    "selected": selected,
+                    "score": event.get("score", 0),
+                    "signals": event.get("signals") or [],
+                    "reason": event.get("reason"),
+                })
+                yield _activity(
+                    f"{event.get('name')} 选择执行策略",
+                    "Plan-and-Execute" if selected == "plan_and_execute" else "ReAct（低延迟）",
+                    kind="analysis",
+                    step_id="building",
+                )
+            elif event_type in {"subagent_plan_created", "subagent_replanned"}:
+                replanned = event_type == "subagent_replanned"
+                yield _sse_event("subagent:replanned" if replanned else "subagent:plan_created", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "stepCount": event.get("stepCount", 0),
+                    "replanCount": event.get("replanCount", 0),
+                    "source": event.get("source"),
+                })
+                yield _activity(
+                    f"{event.get('name')} {'修订' if replanned else '生成'}执行计划",
+                    f"共 {event.get('stepCount', 0)} 步",
+                    kind="analysis",
+                    step_id="building",
+                )
             elif event_type == "subagent_tool_started":
                 agent_name = str(event.get("name") or "")
                 tool_name = str(event.get("tool") or "")
@@ -399,6 +431,10 @@ async def _generate_stream_events(
                     "ok": ok,
                     "toolCallCount": tool_count,
                     "durationMs": duration_ms,
+                    "executionStrategy": event.get("executionStrategy"),
+                    "strategyScore": event.get("strategyScore", 0),
+                    "planStepCount": event.get("planStepCount", 0),
+                    "replanCount": event.get("replanCount", 0),
                 })
                 yield _activity(
                     f"{agent_name} 子智能体{'完成' if ok else '失败'}",
@@ -772,6 +808,42 @@ async def _edit_stream_events(
                 if tool_calls:
                     detail += f"，调用: {', '.join(str(name) for name in tool_calls)}"
                 yield _activity(f"{event.get('name')} 分析中", detail, kind="subagent", step_id="building")
+            elif event_type == "subagent_strategy_selected":
+                selected = str(event.get("selected") or "react")
+                for payload in _start_building(f"{event.get('name')} 已选择执行策略"):
+                    yield payload
+                yield _sse_event("subagent:strategy_selected", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "requested": event.get("requested"),
+                    "selected": selected,
+                    "score": event.get("score", 0),
+                    "signals": event.get("signals") or [],
+                    "reason": event.get("reason"),
+                })
+                yield _activity(
+                    f"{event.get('name')} 选择执行策略",
+                    "Plan-and-Execute" if selected == "plan_and_execute" else "ReAct（低延迟）",
+                    kind="analysis",
+                    step_id="building",
+                )
+            elif event_type in {"subagent_plan_created", "subagent_replanned"}:
+                replanned = event_type == "subagent_replanned"
+                for payload in _start_building(f"{event.get('name')} 正在{'修订' if replanned else '生成'}计划"):
+                    yield payload
+                yield _sse_event("subagent:replanned" if replanned else "subagent:plan_created", {
+                    "spanId": event.get("spanId"),
+                    "name": event.get("name"),
+                    "stepCount": event.get("stepCount", 0),
+                    "replanCount": event.get("replanCount", 0),
+                    "source": event.get("source"),
+                })
+                yield _activity(
+                    f"{event.get('name')} {'修订' if replanned else '生成'}执行计划",
+                    f"共 {event.get('stepCount', 0)} 步",
+                    kind="analysis",
+                    step_id="building",
+                )
             elif event_type == "subagent_tool_started":
                 for payload in _start_building(f"{event.get('name')} 正在调用 {event.get('tool')}"):
                     yield payload
@@ -809,6 +881,10 @@ async def _edit_stream_events(
                     "ok": ok,
                     "toolCallCount": event.get("toolCallCount", 0),
                     "durationMs": event.get("durationMs", 0),
+                    "executionStrategy": event.get("executionStrategy"),
+                    "strategyScore": event.get("strategyScore", 0),
+                    "planStepCount": event.get("planStepCount", 0),
+                    "replanCount": event.get("replanCount", 0),
                 })
                 yield _activity(
                     f"{event.get('name')} 子智能体{'完成' if ok else '失败'}",

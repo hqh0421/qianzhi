@@ -1,3 +1,5 @@
+export type AgentExecutionStrategy = 'auto' | 'react' | 'plan_and_execute'
+
 export interface BuiltinSubAgent {
   id: string
   displayName: string
@@ -8,6 +10,7 @@ export interface BuiltinSubAgent {
   kind: 'subagent'
   status: 'published'
   runtimeMode: 'react'
+  executionStrategy: AgentExecutionStrategy
   invocationModes: ['super_agent']
   toolNames: string[]
   maxSteps: number
@@ -30,6 +33,7 @@ export interface WorkspaceAgent {
     toolNames?: string[]
     workflowRefs?: string[]
     maxSteps?: number
+    executionStrategy?: AgentExecutionStrategy
   }
   publishedSnapshot: Record<string, unknown>
   disabledReason: string
@@ -46,6 +50,7 @@ export interface WorkspaceAgentDraftInput {
   toolNames?: string[]
   workflowRefs?: string[]
   maxSteps?: number
+  executionStrategy?: AgentExecutionStrategy
 }
 
 export interface WorkspaceAgentBinding {
@@ -79,6 +84,7 @@ export interface AgentDraftForm {
   toolNames: string
   workflowRefs: string
   maxSteps: number
+  executionStrategy: AgentExecutionStrategy
 }
 
 export interface GeneratedAgentDraft {
@@ -89,6 +95,7 @@ export interface GeneratedAgentDraft {
   toolNames: string[]
   workflowRefs: string[]
   maxSteps: number
+  executionStrategy: AgentExecutionStrategy
 }
 
 export type AgentRunMessage = { role: 'user' | 'assistant'; content: string }
@@ -113,7 +120,17 @@ export const scenarioCategories: ScenarioCategory[] = [
 ]
 
 export function createEmptyAgentDraft(): AgentDraftForm {
-  return { id: undefined, name: '', description: '', category: '通用', instructions: '', toolNames: '', workflowRefs: '', maxSteps: 8 }
+  return {
+    id: undefined,
+    name: '',
+    description: '',
+    category: '通用',
+    instructions: '',
+    toolNames: '',
+    workflowRefs: '',
+    maxSteps: 8,
+    executionStrategy: 'auto',
+  }
 }
 
 function splitCommaValues(value: string) {
@@ -133,6 +150,7 @@ export function createGenerationDraft(draft: AgentDraftForm) {
     toolNames: splitCommaValues(draft.toolNames),
     workflowRefs: splitCommaValues(draft.workflowRefs),
     maxSteps: draft.maxSteps,
+    executionStrategy: draft.executionStrategy,
   }
 }
 
@@ -146,6 +164,7 @@ export function generatedAgentToDraft(generated: GeneratedAgentDraft): AgentDraf
     toolNames: generated.toolNames.join(', '),
     workflowRefs: generated.workflowRefs.join(', '),
     maxSteps: generated.maxSteps,
+    executionStrategy: generated.executionStrategy || 'auto',
   }
 }
 
@@ -159,11 +178,13 @@ export function workspaceAgentToDraft(agent: WorkspaceAgent): AgentDraftForm {
     toolNames: (agent.draftSpec.toolNames || []).join(', '),
     workflowRefs: (agent.draftSpec.workflowRefs || []).join(', '),
     maxSteps: agent.draftSpec.maxSteps || 8,
+    executionStrategy: agent.draftSpec.executionStrategy || 'auto',
   }
 }
 
 const generatedFieldLabels: Record<keyof GeneratedAgentDraft, string> = {
-  name: '名称', description: '描述', category: '分类', instructions: '指令', toolNames: '工具', workflowRefs: 'Workflow Tool', maxSteps: '最大步数',
+  name: '名称', description: '描述', category: '分类', instructions: '指令', toolNames: '工具',
+  workflowRefs: 'Workflow Tool', maxSteps: '最大步数', executionStrategy: '执行策略',
 }
 
 export function getGeneratedChangeLabels(current: GeneratedAgentDraft, generated: GeneratedAgentDraft) {

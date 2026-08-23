@@ -7,6 +7,7 @@ from typing import Any
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.prompt_policies import append_subagent_clarification_protocol
 from app.core.agent.subagent import SubAgentDefinition
+from app.core.agent.subagent_strategy import normalize_subagent_execution_strategy
 from app.repositories.workspace_agent_repository import WorkspaceAgentRepository
 
 NODE_ALLOWED_SYSTEM_AGENTS = {"knowledge", "research", "file", "data"}
@@ -44,6 +45,9 @@ def draft_spec_v1_to_subagent_definition(spec: dict[str, Any], *, runtime_name: 
         ])),
         max_steps=max(1, min(int(spec.get("maxSteps") or 8), 20)),
         max_parallel_tools=3,
+        execution_strategy=normalize_subagent_execution_strategy(
+            spec.get("executionStrategy"),
+        ),
     )
 
 
@@ -144,5 +148,8 @@ class AgentDefinitionResolver:
             tools=tool_names,
             max_steps=max(1, min(int(config.get("maxSteps") or 5), 20)),
             max_parallel_tools=3,
+            execution_strategy=normalize_subagent_execution_strategy(
+                config.get("executionStrategy"),
+            ),
         )
         return ResolvedAgentDefinition(definition, "inline")

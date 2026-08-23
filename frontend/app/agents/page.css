@@ -182,6 +182,7 @@
 }
 
 .agentDraftForm input,
+.agentDraftForm select,
 .agentDraftForm textarea {
   width: 100%;
   padding: 10px 11px;
@@ -196,6 +197,7 @@
 .agentDraftForm .wide { grid-column: 1 / -1; }
 .agentDraftNumber { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: 12px; }
 .agentDraftNumber input { width: 90px; }
+.agentDraftNumber select { width: 210px; background: #fff; }
 .agentDraftActions { display: flex; justify-content: flex-end; gap: 8px; }
 .agentGenerateBar { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #edf1f6; }
 .agentGenerateBar textarea { min-height: 74px; }
