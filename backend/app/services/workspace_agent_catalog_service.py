@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from copy import deepcopy
 import json
 import re
+from copy import deepcopy
 from uuid import uuid4
 
 from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRevision
 from app.repositories.workspace_agent_repository import WorkspaceAgentRepository
-
 
 ALLOWED_STATUSES = {"draft", "published", "disabled"}
 
@@ -180,6 +179,8 @@ class WorkspaceAgentCatalogService:
                     "你是千智的智能体定义编译器。根据用户需求生成 Agent Draft Spec V1。"
                     "只返回 JSON 对象，不输出代码或 Markdown。runtimeMode 必须为 react；"
                     "toolNames 只能选自提供的工具目录；maxSteps 必须在 1 到 20。"
+                    "instructions 应按角色与目标、能力边界、执行流程、工具规则、证据与验收、输出格式组织，"
+                    "使用明确可测试的动作描述，处理失败和边界情况，避免重复平台统一的意图确认与安全协议。"
                 )},
                 {"role": "user", "content": json.dumps({
                     "requirement": requirement,

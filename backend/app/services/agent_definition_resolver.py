@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.prompt_policies import append_subagent_clarification_protocol
 from app.core.agent.subagent import SubAgentDefinition
 from app.repositories.workspace_agent_repository import WorkspaceAgentRepository
-
 
 NODE_ALLOWED_SYSTEM_AGENTS = {"knowledge", "research", "file", "data"}
 
@@ -37,7 +37,7 @@ def draft_spec_v1_to_subagent_definition(spec: dict[str, Any], *, runtime_name: 
     return SubAgentDefinition(
         name=runtime_name,
         description=str(spec.get("description") or spec.get("name") or runtime_name),
-        system_prompt=instructions,
+        system_prompt=append_subagent_clarification_protocol(instructions),
         tools=list(dict.fromkeys([
             *[str(item) for item in spec.get("toolNames", []) if str(item).strip()],
             *workflow_tool_names,
@@ -140,7 +140,7 @@ class AgentDefinitionResolver:
         definition = SubAgentDefinition(
             name="inline_workflow_agent",
             description="工作流节点内临时智能体",
-            system_prompt=instructions,
+            system_prompt=append_subagent_clarification_protocol(instructions),
             tools=tool_names,
             max_steps=max(1, min(int(config.get("maxSteps") or 5), 20)),
             max_parallel_tools=3,

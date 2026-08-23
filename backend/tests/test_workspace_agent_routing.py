@@ -104,6 +104,47 @@ def test_file_read_fast_path_does_not_require_citations(monkeypatch) -> None:
     assert metadata["needsSupervisorReview"] is False
 
 
+def test_fast_path_clarification_is_escalated_without_direct_delivery(monkeypatch) -> None:
+    async def load_registry(**_kwargs):
+        return AgentToolRegistry()
+
+    async def run_file_agent(*_args, **_kwargs):
+        return SubAgentResult(
+            ok=True,
+            content=(
+                "[需要澄清]\n当前理解：读取一个工作区文件。\n"
+                "待用户确认：具体文件。\n确认前状态：未执行任何变更。"
+            ),
+        )
+
+    monkeypatch.setattr(
+        "app.services.workspace_agent.runtime_service.load_agent_tool_registry",
+        load_registry,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.runtime_service.run_subagent",
+        run_file_agent,
+    )
+    decision = route_workspace_agent_request("读取工作区文件")
+
+    response, metadata = asyncio.run(
+        _run_specialist_fast_path(
+            decision=decision,
+            task="读取工作区文件",
+            workspace_id="workspace-1",
+            model_config=None,
+            session=None,
+            trusted_actor_id=None,
+            progress_callback=None,
+            abort_signal=None,
+        )
+    )
+
+    assert response is None
+    assert metadata["clarificationRequired"] is True
+    assert metadata["escalationReason"] == "clarification_required"
+
+
 def test_cross_domain_request_uses_supervisor() -> None:
     decision = route_workspace_agent_request("搜索最新行业资料并创建一个工作流")
 

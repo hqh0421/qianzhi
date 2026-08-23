@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortSignal
+from app.core.agent.prompt_policies import append_subagent_clarification_protocol
 from app.core.agent.subagent_tooling import (
     SUBAGENT_DISCOVERY_TOOL_NAMES,
     build_subagent_discovery_tools,
@@ -210,7 +211,7 @@ async def run_subagent(
         {
             "role": "system",
             "content": (
-                f"{definition.system_prompt}\n\n"
+                f"{append_subagent_clarification_protocol(definition.system_prompt)}\n\n"
                 f"当前时间：{current_time}（{settings.app_timezone}）"
             ),
         },

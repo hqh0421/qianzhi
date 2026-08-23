@@ -13,6 +13,7 @@ from app.core.agent.agents.knowledge_agent import DEFINITION as KNOWLEDGE_DEFINI
 from app.core.agent.agents.research_agent import DEFINITION as RESEARCH_DEFINITION
 from app.core.agent.agents.skill_agent import DEFINITION as SKILL_DEFINITION
 from app.core.agent.agents.workflow_agent import DEFINITION as WORKFLOW_DEFINITION
+from app.core.agent.prompt_policies import append_subagent_clarification_protocol
 from app.core.agent.subagent import SubAgentRegistry
 
 
@@ -31,6 +32,7 @@ def register_default_subagents(registry: SubAgentRegistry) -> None:
         registry.register(
             replace(
                 definition,
+                system_prompt=append_subagent_clarification_protocol(definition.system_prompt),
                 tools=list(definition.tools),
                 upfront_tools=list(definition.upfront_tools),
             )

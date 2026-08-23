@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.prompt_policies import is_subagent_clarification_request
 from app.core.agent.runtime import (
     AgentRuntime,
     _attach_integration_tools_to_workflow_subagent,
@@ -95,8 +96,10 @@ async def _run_specialist_fast_path(
     nested_calls = _nested_runtime_tool_calls(sub_result.tool_calls)
     citations = _collect_citations_from_tool_calls(nested_calls)
     evidence_specialist = target in {"knowledge", "research"}
+    clarification_required = is_subagent_clarification_request(sub_result.content)
     needs_review = (
         evidence_specialist
+        or clarification_required
         or not sub_result.ok
         or sub_result.needs_continuation
         or sub_result.approval_required
@@ -110,6 +113,7 @@ async def _run_specialist_fast_path(
         "confidence": decision.confidence,
         "fastPath": True,
         "needsSupervisorReview": needs_review,
+        "clarificationRequired": clarification_required,
     }
     top_level_call = AgentRuntimeToolCall(
         name=target or "specialist",
@@ -131,12 +135,16 @@ async def _run_specialist_fast_path(
             "specialistCitations": citations,
             "specialistTokens": sub_result.tokens,
             "escalationReason": (
-                "approval_required"
-                if sub_result.approval_required
+                "clarification_required"
+                if clarification_required
                 else (
-                    "specialist_requires_supervisor_review"
-                    if target in {"knowledge", "research"}
-                    else "specialist_result_incomplete"
+                    "approval_required"
+                    if sub_result.approval_required
+                    else (
+                        "specialist_requires_supervisor_review"
+                        if target in {"knowledge", "research"}
+                        else "specialist_result_incomplete"
+                    )
                 )
             ),
         }
@@ -218,10 +226,16 @@ async def run_workspace_agent_runtime(
         )
         specialist_content = str(specialist_meta.get("specialistContent") or "").strip()
         if specialist_content:
+            review_instruction = (
+                "子智能体已暂停且未执行变更。请直接向用户提出其中的待确认问题；"
+                "确认前不得再次委派或执行。"
+                if specialist_meta.get("escalationReason") == "clarification_required"
+                else "请审核该结果的证据完整性；若证据不足可再次委派，否则直接整合回答。"
+            )
             user_message = (
                 f"{user_message}\n\n"
                 f"[{decision.target_agent} 子智能体预执行结果]\n{specialist_content}\n\n"
-                "请审核该结果的证据完整性；若证据不足可再次委派，否则直接整合回答。"
+                f"{review_instruction}"
             )
 
     effective_max_steps = resolve_workspace_agent_max_steps(user_message, max_steps)

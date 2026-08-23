@@ -521,6 +521,35 @@ flowchart TD
 17. 工作流 `search` 节点采用 `search_only` / `static` / `enhanced` 三层确定性查询；完整字段、输出、兼容和同步约束见 [联网查询工作流节点技术契约](./WORKFLOW_SEARCH_NODE.md)
 18. `tool_completed` progress 事件已透出搜索质量和预算信息，SSE activity 可展示质量分与剩余调用预算
 
+### 6.1.1 统一意图确认协议
+
+主 Agent、工作流 Copilot 和全部子智能体的意图确认规则集中在
+`backend/app/core/agent/prompt_policies.py`，避免各领域提示词各自解释“什么时候应该问用户”。
+
+- 主 Agent 在任何执行、委派或写入前检查目标、对象、范围、约束、输出和完成标准；模糊请求必须二次确认。
+- 只读查询只用于发现资源和核实客观技术事实，不得替用户决定偏好、目标、范围或风险取舍。
+- 子智能体无法取得完整任务契约时返回机器可识别的 `[需要澄清]` 契约，不调用执行型工具。
+- `create_default_subagent_registry()` 为六个内置定义注入协议；发布智能体与内联 Agent 在 resolver 层注入；
+  `run_subagent()` 再做幂等兜底，保证其他调用路径也不会遗漏。
+- `workspace_agent/runtime_service.py` 将快速路径的澄清结果升级给超级智能体，并明确要求先问用户、
+  不得重新委派；工作流 Copilot 复用相同的主 Agent 协议。
+- Agent Draft Spec 生成器继续只生成领域指令，并按角色、边界、流程、工具、证据、验收和输出格式组织，
+  不复制平台统一协议，避免上下文冗余与规则漂移。
+
+该设计把平台恒定规则与领域提示词分层：平台策略集中注入，领域 Prompt 只描述专业完成标准；
+同时使用清晰任务契约、边界情况、结构化交接和最小必要上下文，提高可测试性与多 Agent 交接稳定性。
+
+设计依据采用主流 Agent 的共同原则，并按千智“模糊意图必须确认”的产品要求收紧：
+
+- [OpenAI《A practical guide to building agents》](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf)：
+  指令应清晰、步骤应映射到具体动作或输出，并显式处理信息不完整等边界情况。
+- [Anthropic《Trustworthy agents in practice》](https://www.anthropic.com/research/trustworthy-agents)：
+  不确定性涉及用户意图或偏好时应停止并请求澄清，同时避免无意义地过度打断。
+- [Anthropic《Building effective agents》](https://www.anthropic.com/engineering/building-effective-agents)：
+  优先使用简单、可组合、可验证的模式，不用复杂提示词掩盖工具和交接边界。
+- [LangChain Context engineering](https://docs.langchain.com/oss/python/langchain/context-engineering)：
+  将 system prompt、消息、工具和输出结构作为独立上下文组件管理，并按执行阶段提供最小必要信息。
+
 建议最先完成的事情：
 
 1. `workspace_agent` 改为复用 `AgentRuntime`
@@ -546,7 +575,7 @@ flowchart TD
 - API 仍维持现有统一入口，不要求前端重写
 - 先把新对话真正变成“工具型入口”
 
-### 6.1.1 2026-07-07 主页面 Agent 运行验证
+### 6.1.2 2026-07-07 主页面 Agent 运行验证
 
 本轮排查主页面连续对话，确认当前运行路径如下：
 

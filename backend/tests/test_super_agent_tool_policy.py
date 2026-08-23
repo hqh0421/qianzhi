@@ -253,7 +253,8 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
             "委派契约",
             "动态工具与外部集成",
             "安全与权限",
-            "失败、歧义与恢复",
+            "意图确认协议（强制）",
+            "失败与恢复",
             "最终回答",
         ):
             self.assertIn(section, prompt)
@@ -263,6 +264,10 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("审核 Observation", prompt)
         self.assertIn("互不依赖的子任务可以并行委派", prompt)
         self.assertIn("不要原样拼接子智能体输出", prompt)
+        self.assertIn("必须暂停执行并向用户做一次二次确认", prompt)
+        self.assertIn("确认前不得调用执行型工具", prompt)
+        self.assertIn("已经明确或已经确认的事项不得重复询问", prompt)
+        self.assertIn("如果子智能体返回 `[需要澄清]`", prompt)
         for definition in create_default_subagent_registry().list():
             for internal_tool in definition.tools:
                 self.assertNotIn(internal_tool, prompt)
@@ -286,6 +291,10 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("影响行数", definitions["data"].system_prompt)
         self.assertIn("验收标准", definitions["skill"].system_prompt)
         self.assertIn("真实运行记录和 trace", definitions["workflow"].system_prompt)
+        for definition in definitions.values():
+            self.assertIn("意图确认协议（强制）", definition.system_prompt)
+            self.assertIn("`[需要澄清]`", definition.system_prompt)
+            self.assertIn("确认前状态：未执行任何变更", definition.system_prompt)
 
     def test_create_workspace_skill_is_available_without_deferred_loading(self):
         registry = AgentToolRegistry()

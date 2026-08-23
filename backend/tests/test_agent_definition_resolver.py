@@ -45,7 +45,9 @@ def test_draft_spec_adapter_builds_runtime_definition():
         "runtimeMode": "react",
     }, runtime_name="workspace_agent_a_r1")
     assert definition.name == "workspace_agent_a_r1"
-    assert definition.system_prompt == "执行任务"
+    assert definition.system_prompt.startswith("执行任务")
+    assert "意图确认协议（强制）" in definition.system_prompt
+    assert "`[需要澄清]`" in definition.system_prompt
     assert definition.tools == ["file_read"]
     assert definition.max_steps == 9
 
@@ -93,7 +95,8 @@ async def test_resolver_keeps_inline_agent_compatible():
         "maxSteps": 6,
     })
     assert result.source == "inline"
-    assert result.definition.system_prompt == "分析输入"
+    assert result.definition.system_prompt.startswith("分析输入")
+    assert "意图确认协议（强制）" in result.definition.system_prompt
     assert result.definition.tools == ["file_read"]
 
 

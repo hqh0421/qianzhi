@@ -9,6 +9,7 @@ import json
 from typing import Any
 
 from app.core.agent.node_catalog import build_exposed_node_catalog
+from app.core.agent.prompt_policies import build_main_agent_clarification_protocol
 from app.core.agent.tool_catalog import build_exposed_tool_catalog, is_deferred_for_main_agent
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.nodes.registry import create_default_node_registry
@@ -219,13 +220,15 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
     tool_catalog = render_tool_catalog(registry)
     node_catalog = render_node_catalog(node_definitions)
     harness = render_workflow_copilot_harness()
+    clarification_protocol = build_main_agent_clarification_protocol()
     prompt = f"""你是千智工作流 Copilot。你的职责是理解用户需求，规划工作流编辑方案，然后通过子智能体执行。
 
 ## 核心规则
 1. **不要直接调用 edit_workflow 等编辑工具**——那些工具只有 workflow 子智能体才能访问。你只通过子智能体委派任务。
 2. **不要输出大段解释文本**——直接调用工具完成用户请求。
 3. 工作流快照中的节点信息是你决策的依据，包括节点 ID、类型、变量定义等。
-4. 如果用户需求不明确，先用查询工具（如 get_block_type_metadata）了解节点能力，再委派子智能体。
+4. 用户目标明确但缺少客观节点信息时，可以先用只读查询工具（如 get_block_type_metadata）核实；
+   用户意图或取舍不明确时必须按下方意图确认协议先询问用户。
 5. 任何新增、删除、修改节点/连线/配置/提示词的请求，都必须调用 `workflow` 子智能体实际执行；禁止只用自然语言回复"已完成"。
 6. 修改 LLM/大模型节点提示词时，任务描述必须明确要求 workflow 子智能体编辑目标节点的 `config.systemPrompt` 字段。
 7. 修改 condition 节点时，任务描述必须明确要求 workflow 子智能体使用 `config.ifElseConfig`，并按 Dify `IF_ELSE` schema 编辑 `_targetBranches`、`logical_operator`、`cases`、`conditions`。
@@ -239,6 +242,8 @@ def build_workflow_copilot_system_prompt(registry: AgentToolRegistry) -> tuple[s
 11. **固定编辑协议**：workflow 子智能体只能使用 add/edit/delete/insert/extract，并通过 `params.connections` 描述业务拓扑；不得要求它调用 connect/disconnect/validate。
 12. **禁止手动修改节点位置**：不要通过 `edit_workflow` 修改节点 `position`、`x`、`y` 等坐标字段。每次编辑由后端 targeted ELK 自动布局；只需确保节点、参数和业务拓扑正确。
 13. **连线验收**：AI 只声明业务拓扑，实际边由系统生成。委派时要求每条语义连线只声明一次；不同 condition 分支可以汇聚到同一节点，但必须使用各自真实的 sourceHandle；子智能体返回 lint/DAG 问题时必须继续修复，不能宣称完成。
+
+{clarification_protocol}
 
 {harness}
 
