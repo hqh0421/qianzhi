@@ -47,6 +47,7 @@ import { ToastContainer } from '@/components/ui/toast-container'
 import { useToastStore } from '@/stores/toast'
 import { useConversationStore } from '@/stores/conversation'
 import { useCurrentConversationId } from '@/features/conversations/store/use-conversation-context-store-adapter'
+import type { AgentApprovalResolution } from '@/features/conversations/model/agent-approval'
 import type { UploadedFile } from '@/hooks/use-file-upload'
 import type {
   WorkflowPublicationSummary,
@@ -1005,9 +1006,9 @@ export default function HomePage() {
     attachments?: UploadedFile[],
     resourceRefs?: AgentResourceRef[],
     surface: AgentSurface = 'workspace_agent',
-    approvedToolCallKeys?: string[],
-    approvalId?: string,
+    approval?: AgentApprovalResolution,
   ) {
+    const approvedToolCallKeys = approval?.approvedToolCallKeys
     const conversation = useConversationStore.getState()
     let chatContextKey = conversation.contextKey
     let streamConversationId = conversation.conversationId
@@ -1054,7 +1055,9 @@ export default function HomePage() {
       resourceRefs,
       approvalMode: agentApprovalMode,
       approvedToolCallKeys,
-      approvalId,
+      approvalId: approval?.approvalId,
+      approvalDecision: approval?.decision,
+      approvalFeedback: approval?.feedback,
     }, {
       onChunk: (text) => {
         streamedText += text
@@ -1114,18 +1117,6 @@ export default function HomePage() {
         conversation.clearGenerationSteps(chatContextKey)
       },
     })
-  }
-
-  async function approvePendingToolCalls(approvalId: string, keys: string[]) {
-    if (!approvalId || !keys.length) return
-    await handleChatSend(
-      '继续执行已批准操作',
-      undefined,
-      undefined,
-      'workspace_agent',
-      keys,
-      approvalId,
-    )
   }
 
   function requestWorkflowRun() {
@@ -1425,7 +1416,6 @@ export default function HomePage() {
                 },
                 approvalMode: agentApprovalMode,
                 onApprovalModeChange: setAgentApprovalMode,
-                onApprove: approvePendingToolCalls,
                 onRewind: rewindChatToMessage,
               }}
             />

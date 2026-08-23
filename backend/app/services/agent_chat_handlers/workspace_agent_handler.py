@@ -87,6 +87,7 @@ async def handle_workspace_agent_chat(
     )
     started_at = log_agent_turn_start(branch, request, session_context.conversation.id)
     is_approval_resume = bool(request.approval_id)
+    is_approval_rejection = is_approval_resume and request.approval_decision == "reject"
     attachment_summary = [] if is_approval_resume else summarize_attachments(request.attachments)
     resource_summary = [] if is_approval_resume else summarize_resource_refs(request.resource_refs)
     table_context = await _load_table_context(session, branch.workspace_id, resource_summary)
@@ -148,6 +149,18 @@ async def handle_workspace_agent_chat(
         )
 
     if is_approval_resume:
+        if is_approval_rejection:
+            await session_context.repository.add_message(
+                session_context.conversation,
+                role="user",
+                content=request.prompt,
+                metadata={
+                    "source": "workspace_agent_approval",
+                    "approvalId": request.approval_id,
+                    "approvalDecision": "rejected",
+                    "approvalFeedback": request.approval_feedback,
+                },
+            )
         history_messages = []
         system_prompt = ""
         user_message = ""
@@ -221,6 +234,8 @@ async def handle_workspace_agent_chat(
         approval_mode=request.approval_mode,
         approved_tool_call_keys=request.approved_tool_call_keys,
         approval_id=request.approval_id,
+        approval_decision=request.approval_decision,
+        approval_feedback=request.approval_feedback,
         routing_prompt=request.prompt,
         has_attachments=bool(request.attachments),
         has_resource_refs=bool(request.resource_refs),
@@ -257,7 +272,8 @@ async def handle_workspace_agent_chat(
                 prior.metadata_ = {
                     **prior_metadata,
                     "approvalRequests": [],
-                    "approvalStatus": "approved",
+                    "approvalStatus": "rejected" if is_approval_rejection else "approved",
+                    "approvalFeedback": request.approval_feedback if is_approval_rejection else None,
                 }
                 session.add(prior)
                 break

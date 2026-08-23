@@ -703,6 +703,16 @@ async def run_agent_chat_stream(
                         }
                     )
                     yield _activity("等待审批", detail, kind="info", step_id="executing")
+                elif event_type == "approval_rejected":
+                    yield _sse_data(
+                        {
+                            "type": "approval:rejected",
+                            "data": {
+                                "approvalId": event.get("approvalId"),
+                                "feedback": event.get("feedback"),
+                            },
+                        }
+                    )
                 elif event_type == "subagent_started":
                     if planning_started:
                         yield _sse_data(

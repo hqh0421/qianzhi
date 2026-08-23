@@ -97,7 +97,7 @@ class FrontendConversationContextIsolationTests(unittest.TestCase):
         page = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
         store = (WEB / "stores" / "conversation.ts").read_text(encoding="utf-8")
         start = page.index("async function handleChatSend")
-        end = page.index("async function approvePendingToolCalls", start)
+        end = page.index("function requestWorkflowRun", start)
         send_flow = page[start:end]
 
         self.assertIn("streamConversationId = created.conversation.id", send_flow)

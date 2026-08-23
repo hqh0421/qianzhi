@@ -8,6 +8,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Database, FileText, History, Loader2, Logs, Table2, Workflow, X } from 'lucide-react'
 import { useConversationViewStoreAdapter } from '@/features/conversations/store/use-conversation-view-store-adapter'
+import { AgentApprovalCards } from '@/features/conversations/components/agent-approval-cards'
+import { useConversationApprovalResolutionController } from '@/features/conversations/hooks/use-conversation-approval-resolution-controller'
+import { getAgentApprovalRequests, type AgentApprovalResolution } from '@/features/conversations/model/agent-approval'
 import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
 import { ConversationInputHistory } from '@/components/workspace/conversation-input-history'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
@@ -68,18 +71,17 @@ export function ChatView({
   onSelectWorkflow,
   approvalMode,
   onApprovalModeChange,
-  onApprove,
   onRewind,
 }: {
-  onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface, approvedToolCallKeys?: string[]) => void
+  onSend: (prompt: string, attachments?: UploadedFile[], resourceRefs?: AgentResourceRef[], surface?: AgentSurface, approval?: AgentApprovalResolution) => void | Promise<void>
   onCancel?: () => void
   workflows?: WorkflowDefinition[]
   onSelectWorkflow?: (workflow: WorkflowDefinition) => void
   approvalMode: AgentApprovalMode
   onApprovalModeChange: (mode: AgentApprovalMode) => void
-  onApprove: (approvalId: string, keys: string[]) => void | Promise<void>
   onRewind?: (messageId: string) => Promise<string | null>
 }) {
+  const approvalController = useConversationApprovalResolutionController({ onSend })
   const {
     editUserMessage,
     generationActivities,
@@ -264,7 +266,13 @@ export function ChatView({
                   activities: generationActivities,
                   defaultExpanded: true,
                 } : undefined}
-                onApprove={onApprove}
+                approvalContent={(
+                  <AgentApprovalCards
+                    requests={getAgentApprovalRequests(msg)}
+                    onApprove={approvalController.approve}
+                    onReject={approvalController.reject}
+                  />
+                )}
               />
             </div>
           ))}

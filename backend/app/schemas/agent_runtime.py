@@ -29,6 +29,11 @@ class AgentRuntimeRunRequest(BaseSchema):
         alias="approvalMode",
         description="工具审批模式：完全权限、每次请求批准、仅风险操作批准",
     )
+    approval_decision: Literal["approve", "reject"] | None = Field(
+        default=None,
+        alias="approvalDecision",
+    )
+    approval_feedback: str | None = Field(default=None, alias="approvalFeedback")
     workflow_id: str | None = Field(default=None, alias="workflowId")
     workspace_id: str | None = Field(default=None, alias="workspaceId")
     conversation_id: str | None = Field(default=None, alias="conversationId")

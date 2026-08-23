@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas.agent_runtime import AgentCitation, AgentRuntimeToolCall
 from app.schemas.agent_session import AgentAttachmentSchema, AgentResourceRefSchema, AgentSurface
@@ -27,6 +27,25 @@ class AgentChatRequest(BaseSchema):
     )
     approved_tool_call_keys: set[str] = Field(default_factory=set, alias="approvedToolCallKeys")
     approval_id: str | None = Field(default=None, alias="approvalId")
+    approval_decision: Literal["approve", "reject"] | None = Field(
+        default=None,
+        alias="approvalDecision",
+    )
+    approval_feedback: str | None = Field(
+        default=None,
+        alias="approvalFeedback",
+        max_length=2000,
+    )
+
+    @model_validator(mode="after")
+    def validate_approval_decision(self):
+        if self.approval_decision and not self.approval_id:
+            raise ValueError("审批决定必须关联有效的 approvalId。")
+        if self.approval_decision == "reject" and not (self.approval_feedback or "").strip():
+            raise ValueError("不批准时必须填写执行建议。")
+        if self.approval_decision == "approve" and not self.approved_tool_call_keys:
+            raise ValueError("批准时必须提供完整的工具调用凭证。")
+        return self
 
 
 class AgentChatResponse(BaseSchema):

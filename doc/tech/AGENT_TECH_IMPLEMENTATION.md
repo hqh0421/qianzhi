@@ -604,8 +604,14 @@ flowchart TD
   fallback，不因规划格式失败阻断任务。
 - 规划阶段若发现意图不清，直接返回 `[需要澄清]`，执行工具数保持 0。
 - 工具失败或明确的计划失效数据触发一次重规划；`replanCount < 1` 是运行时硬门禁。
-- 审批快照保存 `executionStrategy / activePlan / planSource / replanCount / replanReasons`；恢复时重放
-  原工具调用，不重新规划。
+- 审批快照保存 `executionStrategy / activePlan / planSource / replanCount / replanReasons`。批准时重放
+  原工具调用，不重新规划；拒绝时服务端向每个待执行调用写入 `rejected=true / requiresReplan=true`
+  Observation，禁止执行原调用，并把必填 `approvalFeedback` 作为新约束交给主 Agent 重新规划。
+- 审批请求使用 `approvalDecision=approve|reject`。批准必须携带完整 `approvedToolCallKeys`；拒绝不接受
+  批准凭证替代建议，必须携带不超过 2000 字符的 `approvalFeedback`。状态所有权、30 分钟有效期和
+  单次消费继续在服务端校验；最终 runtime state 写入 `approvalAudit`。
+- 前端实现位于 `features/conversations/model|hooks|components`；卡片 UI、拒绝弹窗和动作状态由
+  conversation feature controller 管理，`app/page.tsx` 仅向 `ChatWorkspace` 装配统一 `onSend`。
 - progress 新增 `subagent_strategy_selected`、`subagent_plan_created`、`subagent_replanned`；最终
   `executionReport` 保留策略决策、计划、来源和重规划信息。
 - 六个内置定义由 registry 统一设为 `auto`；自定义/内联 Agent 在 resolver 层读取

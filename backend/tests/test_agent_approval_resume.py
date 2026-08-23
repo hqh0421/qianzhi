@@ -271,3 +271,99 @@ def test_main_runtime_persists_waiting_state_and_resumes_exact_call(monkeypatch)
         assert "不能重复批准" in str(exc)
     else:
         raise AssertionError("重复批准必须被拒绝")
+
+
+def test_main_runtime_rejection_skips_pending_tools_and_replans_with_feedback(monkeypatch):
+    executions: list[dict] = []
+    registry = _delete_registry(executions)
+    saved: dict = {}
+    progress_events: list[dict] = []
+
+    async def load_registry(**_kwargs):
+        return registry
+
+    async def save_state(_session, **kwargs):
+        saved.update(kwargs)
+        saved["runtime_status"] = kwargs["status"]
+        return {"id": kwargs["state_id"]}
+
+    async def update_state(_session, state_id, **kwargs):
+        assert state_id
+        if kwargs.get("status"):
+            saved["runtime_status"] = kwargs["status"]
+        if kwargs.get("extra") is not None:
+            saved["updated_extra"] = kwargs["extra"]
+        return True
+
+    async def get_state(_session, state_id, **_kwargs):
+        return SimpleNamespace(
+            id=state_id,
+            conversation_id="conversation-reject",
+            workflow_id=None,
+            status=saved["runtime_status"],
+            current_step=saved["current_step"],
+            messages=saved["messages"],
+            extra=saved["extra"],
+        )
+
+    async def cleanup_states(*_args, **_kwargs):
+        return 0
+
+    async def progress(event):
+        progress_events.append(event)
+
+    monkeypatch.setattr("app.core.agent.runtime.load_agent_tool_registry", load_registry)
+    monkeypatch.setattr("app.services.agent_runtime_state_service.save_runtime_state", save_state)
+    monkeypatch.setattr("app.services.agent_runtime_state_service.update_runtime_state", update_state)
+    monkeypatch.setattr("app.services.agent_runtime_state_service.get_runtime_state", get_state)
+    monkeypatch.setattr("app.services.agent_runtime_state_service.cleanup_old_states", cleanup_states)
+
+    runtime = AgentRuntime()
+
+    async def initial_model(*_args, **_kwargs):
+        return "", {"prompt": 1, "completion": 1, "total": 2}, [
+            {"id": "call-delete", "name": "file_delete", "arguments": {"file_id": "file-1"}},
+        ], "tool_calls"
+
+    monkeypatch.setattr(runtime, "_call_model_streaming", initial_model)
+    request = AgentRuntimeRunRequest(
+        conversationId="conversation-reject",
+        workspaceId="workspace-1",
+        messages=[AgentRuntimeMessage(role="user", content="删除 file-1")],
+        maxSteps=3,
+        approvalMode="risk_only",
+    )
+    pending = asyncio.run(runtime.run(request, session=object()))
+
+    async def replanned_model(messages, *_args, **_kwargs):
+        rejected_tool_results = [
+            item for item in messages
+            if item.get("role") == "tool" and '"rejected": true' in item.get("content", "")
+        ]
+        assert len(rejected_tool_results) == 1
+        assert "只归档，不要删除" in messages[-1]["content"]
+        assert executions == []
+        return "已改为归档方案", {"prompt": 1, "completion": 1, "total": 2}, [], "stop"
+
+    monkeypatch.setattr(runtime, "_call_model_streaming", replanned_model)
+    rejected_request = request.model_copy(
+        update={
+            "approval_decision": "reject",
+            "approval_feedback": "只归档，不要删除",
+        }
+    )
+    completed = asyncio.run(
+        runtime.run(
+            rejected_request,
+            session=object(),
+            approval_state_id=pending.structured["approvalId"],
+            progress_callback=progress,
+        )
+    )
+
+    assert completed.status == "succeeded"
+    assert completed.content == "已改为归档方案"
+    assert executions == []
+    assert any(event["type"] == "approval_rejected" for event in progress_events)
+    assert saved["updated_extra"]["approvalAudit"]["decision"] == "rejected"
+    assert saved["updated_extra"]["approvalAudit"]["feedback"] == "只归档，不要删除"

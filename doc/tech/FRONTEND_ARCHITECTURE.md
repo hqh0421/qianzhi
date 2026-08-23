@@ -31,9 +31,9 @@
 ```text
 frontend/
   app/                    # 路由入口 + API Route Handlers
-  features/               # Feature-sliced 模块（121 文件，10 个域）
+  features/               # Feature-sliced 模块（125 文件，10 个域）
     agents/               #   8 文件 — 智能体管理
-    conversations/        #   8 文件 — 会话消息与上下文
+    conversations/        #  12 文件 — 会话消息、上下文与人工审核
     files/                #   9 文件 — 文件库
     integrations/         #  16 文件 — 插件、技能、MCP、OAuth、动作 Trace
     knowledge/            #   9 文件 — 知识库详情
@@ -332,7 +332,18 @@ export function getWorkflowToolbarCanvasInstance() {
 
 ## 8. Feature 特定 API 契约
 
-### 8.1 文件库（files）
+### 8.1 会话（conversations）
+
+- 人工审核领域类型和过滤函数位于 `model/agent-approval.ts`，保持纯 TypeScript。
+- 审批卡片状态、拒绝建议弹窗和提交动作分别由 conversation controller 管理；视图位于
+  `components/agent-approval-cards.tsx`。
+- `app/page.tsx` 不定义批准/拒绝业务动作，只提供统一 `onSend`；conversation controller 将批准或
+  拒绝解析为类型化 `AgentApprovalResolution`。
+- 批准保留原工具调用 key；拒绝建议必填并发送 `approvalDecision=reject`，不得伪装为普通新消息或
+  仅在客户端隐藏旧卡片。
+- 卡片与弹窗复用既有全局样式契约，本次功能不增加 CSS 或 public 资源。
+
+### 8.2 文件库（files）
 
 | 端点 | 方法 | 关键语义 |
 |:---|:---|:---|
@@ -346,7 +357,7 @@ export function getWorkflowToolbarCanvasInstance() {
 
 行为规则：250ms 搜索防抖 → 服务端查询；类型/归属筛选为客户端过滤；文件夹优先排序（`zh-Hans-CN` collation）；`resource_scope` 默认 team；文件夹导航 push-stack + 搜索重置。
 
-### 8.2 智能体（agents）
+### 8.3 智能体（agents）
 
 - 11 个请求在 `/agents/registry/**` 下，使用 `encodeURIComponent(agentId)`
 - 草稿保存：逗号分割 → trim → filter
@@ -357,7 +368,7 @@ export function getWorkflowToolbarCanvasInstance() {
 
 **已知有意缺陷**（需独立项目处理）：mount effect 中 bindings 首个 catch 吞错误使 builtinError catch 几乎不可达；workspace/bindings 成功 setter 缺 cancelled guard；cleanup 只设 cancelled 不 abort。
 
-### 8.3 模型设置（model-settings）
+### 8.4 模型设置（model-settings）
 
 - 4 路径 8 调用点：`GET/PUT /model/catalog`、`POST /model/providers/test`、`PUT /model/catalog/default`、`PATCH /model/catalog/models/:id/enabled`
 - 启用模型**必须先静默测试**
@@ -365,7 +376,7 @@ export function getWorkflowToolbarCanvasInstance() {
 - 凭据继承：密钥不透明掩码，`fullUrl` null/boolean 三态
 - `lib/model-catalog.ts` 有外部消费者（workflow、knowledge），不能整体迁入 feature
 
-### 8.4 工作区设置（workspaces）
+### 8.5 工作区设置（workspaces）
 
 - 邀请加载需要 `workspace.member_manage` 权限；审计加载需要 `audit.read` 权限
 - 管理员不能修改自己或其他管理员；owner 角色不可编辑

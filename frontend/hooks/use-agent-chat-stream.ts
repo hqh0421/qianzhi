@@ -62,6 +62,8 @@ export function useAgentChatStream() {
       if (input.approvalMode) body.approvalMode = input.approvalMode
       if (input.approvedToolCallKeys?.length) body.approvedToolCallKeys = input.approvedToolCallKeys
       if (input.approvalId) body.approvalId = input.approvalId
+      if (input.approvalDecision) body.approvalDecision = input.approvalDecision
+      if (input.approvalFeedback) body.approvalFeedback = input.approvalFeedback
 
       const streamPath = '/agents/chat/stream'
       const response = await fetch(directStreamApiUrl(streamPath), {
@@ -187,6 +189,15 @@ export function useAgentChatStream() {
                 approvalRequests.push(approval)
                 callbacks?.onApprovalRequired?.(approval)
               }
+              break
+            }
+            case 'approval:rejected': {
+              useConversationStore.getState().appendGenerationActivity({
+                title: '审核未批准，正在重新规划',
+                detail: String(parsed.data?.feedback || '已收到新的执行建议'),
+                kind: 'analysis',
+                timestamp: Date.now(),
+              }, contextKey)
               break
             }
             case 'heartbeat': {

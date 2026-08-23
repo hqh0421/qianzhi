@@ -684,6 +684,8 @@ class AgentRuntime:
         start_step = 0
         conversation_id = getattr(request, "conversation_id", None)
         resume_extra: dict[str, Any] = {}
+        approval_rejected = False
+        approval_audit: dict[str, Any] = {}
         if approval_state_id and session:
             from app.services.agent_runtime_state_service import get_runtime_state, update_runtime_state
 
@@ -703,14 +705,67 @@ class AgentRuntime:
                 raise ValueError("该审批请求已超过 30 分钟有效期，请重新发起任务。")
             resume_extra = dict(saved_state.extra or {})
             required_keys = set(resume_extra.get("approvalKeys") or [])
-            if not required_keys or not required_keys.issubset(request.approved_tool_call_keys):
-                raise ValueError("批准凭证不完整或已失效，请刷新后重试。")
+            if not required_keys:
+                raise ValueError("审批凭证已失效，请刷新后重试。")
             messages = _normalize_messages(saved_state.messages)
             start_step = saved_state.current_step
             runtime_state_id = saved_state.id
             saved_approval_mode = resume_extra.get("approvalMode")
             if saved_approval_mode:
                 request = request.model_copy(update={"approval_mode": saved_approval_mode})
+
+            approval_decision = request.approval_decision or "approve"
+            if approval_decision == "reject":
+                feedback = (request.approval_feedback or "").strip()
+                if not feedback:
+                    raise ValueError("不批准时必须填写执行建议。")
+                approval_rejected = True
+                approval_audit = {
+                    "decision": "rejected",
+                    "feedback": feedback,
+                    "approvalKeys": sorted(required_keys),
+                }
+                rejected_result = {
+                    "ok": False,
+                    "rejected": True,
+                    "requiresReplan": True,
+                    "summary": "人工审核未批准该操作，禁止执行原工具调用。",
+                    "feedback": feedback,
+                }
+                for tool_call in resume_extra.get("pendingToolCalls") or []:
+                    tool_call_id = str(tool_call.get("id") or "")
+                    if tool_call_id:
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tool_call_id,
+                                "content": json.dumps(rejected_result, ensure_ascii=False),
+                            }
+                        )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "人工审核未批准上一项待执行操作。不得执行原工具调用；"
+                            f"请根据以下执行建议重新规划并继续：{feedback}"
+                        ),
+                    }
+                )
+                await _emit_progress(
+                    progress_callback,
+                    {
+                        "type": "approval_rejected",
+                        "approvalId": approval_state_id,
+                        "feedback": feedback,
+                    },
+                )
+            elif not required_keys.issubset(request.approved_tool_call_keys):
+                raise ValueError("批准凭证不完整或已失效，请刷新后重试。")
+            else:
+                approval_audit = {
+                    "decision": "approved",
+                    "approvalKeys": sorted(required_keys),
+                }
             await update_runtime_state(session, saved_state.id, status="running")
         elif resume_state_id and session:
             from app.services.agent_runtime_state_service import get_latest_runtime_state
@@ -841,9 +896,10 @@ class AgentRuntime:
         replay_content = ""
         replay_subagent_snapshots: dict[str, dict[str, Any]] = {}
         if resume_extra:
-            replay_tool_calls = list(resume_extra.get("pendingToolCalls") or [])
-            replay_content = str(resume_extra.get("content") or "")
-            replay_subagent_snapshots = dict(resume_extra.get("subagentSnapshots") or {})
+            if not approval_rejected:
+                replay_tool_calls = list(resume_extra.get("pendingToolCalls") or [])
+                replay_content = str(resume_extra.get("content") or "")
+                replay_subagent_snapshots = dict(resume_extra.get("subagentSnapshots") or {})
             total_tokens.update(resume_extra.get("tokens") or {})
             all_tool_calls.extend(
                 AgentRuntimeToolCall.model_validate(item)
@@ -1743,7 +1799,7 @@ class AgentRuntime:
                         current_step=step + 1,
                         status=status,
                         error_message=error_msg,
-                        extra={},
+                        extra={"approvalAudit": approval_audit} if approval_audit else {},
                     )
                 else:
                     # 创建新状态

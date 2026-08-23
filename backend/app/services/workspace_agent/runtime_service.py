@@ -179,6 +179,8 @@ async def run_workspace_agent_runtime(
     approval_mode: str = "risk_only",
     approved_tool_call_keys: set[str] | None = None,
     approval_id: str | None = None,
+    approval_decision: str | None = None,
+    approval_feedback: str | None = None,
     routing_prompt: str | None = None,
     has_attachments: bool = False,
     has_resource_refs: bool = False,
@@ -259,6 +261,8 @@ async def run_workspace_agent_runtime(
         executionMode="react",
         approvalMode=approval_mode,
         approvedToolCallKeys=approved_tool_call_keys or set(),
+        approvalDecision=approval_decision,
+        approvalFeedback=approval_feedback,
     )
     response = await AgentRuntime().run(
         runtime_request,

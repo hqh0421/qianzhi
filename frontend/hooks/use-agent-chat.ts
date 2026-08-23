@@ -40,6 +40,8 @@ export interface AgentChatInput {
   approvalMode?: AgentApprovalMode
   approvedToolCallKeys?: string[]
   approvalId?: string
+  approvalDecision?: 'approve' | 'reject'
+  approvalFeedback?: string
 }
 
 export interface AgentChatResult {
@@ -98,6 +100,11 @@ export function useAgentChat() {
       if (input.attachments?.length) body.attachments = input.attachments
       if (input.resourceRefs?.length) body.resourceRefs = input.resourceRefs
       if (input.maxSteps) body.maxSteps = input.maxSteps
+      if (input.approvalMode) body.approvalMode = input.approvalMode
+      if (input.approvedToolCallKeys?.length) body.approvedToolCallKeys = input.approvedToolCallKeys
+      if (input.approvalId) body.approvalId = input.approvalId
+      if (input.approvalDecision) body.approvalDecision = input.approvalDecision
+      if (input.approvalFeedback) body.approvalFeedback = input.approvalFeedback
 
       const wrapper = await apiPost<{ result: AgentChatResult }>('/agents/chat', body, { signal: ac.signal })
       callbacks?.onSuccess?.(wrapper.result)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -20,7 +20,6 @@ import {
   Link,
   Loader2,
   Pencil,
-  ShieldCheck,
   Sparkles,
   Table2,
   Workflow,
@@ -76,7 +75,7 @@ function looksLikeRawJson(content: string) {
   return value.startsWith('{') || value.startsWith('```json') || value.includes('"action"') || value.includes('"params"')
 }
 
-function toolLabel(name: string) {
+export function toolLabel(name: string) {
   return TOOL_LABELS[name] || name
 }
 
@@ -125,62 +124,6 @@ type Citation = {
   score?: number | null
   toolName?: string
   sourceIndex?: number
-}
-
-type ApprovalRequest = {
-  tool: string
-  arguments: Record<string, unknown>
-  approvalKey: string
-  approvalId: string
-  approvalKeys: string[]
-  subagentName?: string
-}
-
-function getApprovalRequests(message: Message): ApprovalRequest[] {
-  const value = message.metadata?.approvalRequests
-  return Array.isArray(value) ? value.filter((item): item is ApprovalRequest => (
-    Boolean(item)
-    && typeof item === 'object'
-    && typeof (item as ApprovalRequest).approvalKey === 'string'
-    && typeof (item as ApprovalRequest).approvalId === 'string'
-  )) : []
-}
-
-function ApprovalCards({
-  requests,
-  onApprove,
-}: {
-  requests: ApprovalRequest[]
-  onApprove?: (approvalId: string, keys: string[]) => void | Promise<void>
-}) {
-  const [submittingApprovalId, setSubmittingApprovalId] = useState<string | null>(null)
-  if (!requests.length) return null
-  return <div className="agentApprovalCards">
-    {requests.map((request) => <div className="agentApprovalCard" key={request.approvalKey}>
-      <span className="agentApprovalCardIcon" aria-hidden="true"><ShieldCheck size={17} /></span>
-      <div className="agentApprovalCardBody">
-        <span className="agentApprovalCardEyebrow">需要你的确认</span>
-        <b>{toolLabel(request.tool)}</b>
-        <p>{request.subagentName ? `${request.subagentName} 子智能体` : '智能体'}准备执行此操作，批准后将从当前步骤继续。</p>
-      </div>
-      <button
-        type="button"
-        onClick={async () => {
-          setSubmittingApprovalId(request.approvalId)
-          try {
-            await onApprove?.(request.approvalId, request.approvalKeys || [request.approvalKey])
-          } finally {
-            setSubmittingApprovalId(null)
-          }
-        }}
-        disabled={!onApprove || submittingApprovalId === request.approvalId}
-      >
-        {submittingApprovalId === request.approvalId
-          ? <><Loader2 size={14} className="spin" />正在继续</>
-          : <><Check size={14} />批准并继续</>}
-      </button>
-    </div>)}
-  </div>
 }
 
 function getMessageCitations(message: Message): Citation[] {
@@ -520,7 +463,7 @@ export function BasicMessageBubble({
   message,
   onEdit,
   liveGeneration,
-  onApprove,
+  approvalContent,
 }: {
   message: Message
   onEdit?: (messageId: string, content: string) => boolean | void | Promise<boolean | void>
@@ -529,7 +472,7 @@ export function BasicMessageBubble({
     activities: GenerationActivity[]
     defaultExpanded?: boolean
   }
-  onApprove?: (approvalId: string, keys: string[]) => void | Promise<void>
+  approvalContent?: ReactNode
 }) {
   const [editing, setEditing] = useState(false)
   const [editContent, setEditContent] = useState(message.content)
@@ -540,7 +483,6 @@ export function BasicMessageBubble({
   const activities = getMessageActivities(message)
   const completedSteps = getMessageSteps(message)
   const skillArtifacts = getSkillArtifacts(message.toolCalls || [])
-  const approvalRequests = getApprovalRequests(message)
   const selectedSkill =
     typeof message.metadata?.selectedSkill === 'string' ? message.metadata.selectedSkill : null
 
@@ -649,7 +591,7 @@ export function BasicMessageBubble({
           ) : null}
           <MarkdownRenderer content={message.content} />
           <SkillArtifactPanel artifacts={skillArtifacts} />
-          <ApprovalCards requests={approvalRequests} onApprove={onApprove} />
+          {approvalContent}
           <CitationPanel citations={citations} />
         </div>
       )}
