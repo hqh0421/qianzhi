@@ -1,7 +1,9 @@
 # V1 工作流自动化产品规划
 
-更新时间：2026-08-21
-实现口径：V1 进入封板阶段，只以完整、顺畅、可信、可重复的平台主链为目标。主链、Registry、Guardrails、Checkpoint、预览确认、Workflow App 与通用 `run_workflow` 已有实现；V1 后续只修复影响主链的缺陷，不再新增生产级引擎能力。完整生产能力统一进入 [V2 工作流生产化](../v2/03-workflow-production.md)。
+更新时间：2026-08-23
+状态：V1 工作流功能与工程基线已封板
+
+实现口径：完整、顺畅、可信、可重复的平台主链已完成。主链、Registry、Guardrails、Checkpoint、预览确认、Workflow App、通用 `run_workflow`、显式取消和失败重试均已有实现；后续生产级引擎能力统一进入 [V2 工作流生产化](../v2/03-workflow-production.md)。
 
 ## 0. V1 封板决策
 

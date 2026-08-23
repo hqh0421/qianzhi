@@ -14,7 +14,7 @@ V1 Agent 架构冻结入口：[`doc/tech/AGENT_V1_ARCHITECTURE_BASELINE.md`](tec
 | :--- | :--- |
 | `doc/prd/` | 产品定位、PRD、路线图 |
 | `doc/tech/` | 参考项目对齐的技术方案、架构决策与开发规范；见[技术方案索引](tech/README.md) |
-| `doc/progress/` | 对应方案的进度台账、测试清单与门禁记录；见[进度台账索引](progress/README.md) |
+| `doc/progress/` | 项目总进度及仍未完成的专项台账；已完成专项收口后删除，见[进度索引](progress/README.md) |
 | `doc/reference/` | 外部参考项目、竞品调研、行业分析 |
 
 ## 文档事实层级
@@ -22,7 +22,7 @@ V1 Agent 架构冻结入口：[`doc/tech/AGENT_V1_ARCHITECTURE_BASELINE.md`](tec
 1. 当前代码、迁移和测试。
 2. [`CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md) 的跨模块事实摘要。
 3. `doc/tech/` 当前实现说明。
-4. `doc/progress/` 顶部状态总览；旧日期章节作为历史记录保留。
+4. `doc/progress/PROJECT_STATUS.md` 当前状态总览及仍在推进的专项台账。
 5. `doc/prd/` 产品目标与范围。
 6. `doc/reference/` 外部调研，不代表已经实现。
 
@@ -97,15 +97,12 @@ V2 生产化专项：
 | 文档 | 说明 |
 | :--- | :--- |
 | [`doc/progress/PROJECT_STATUS.md`](progress/PROJECT_STATUS.md) | 项目总台账 — 模块状态、前后端分工、优先级、已知问题 |
-| [`doc/progress/BACKEND_PROGRESS.md`](progress/BACKEND_PROGRESS.md) | 后端开发进度 — 模块详情、工具索引、技术债务 |
 | [`doc/tech/FRONTEND_ARCHITECTURE.md`](tech/FRONTEND_ARCHITECTURE.md) | 前端活架构、既定重构结论与当前结构债务 |
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
 | [`doc/progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md`](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 超级智能体附件问答优化 — 日志基线、主流对标、P0/P1/P2 开发与验收清单 |
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
 | [`doc/progress/WORKFLOW_PRODUCTION_PROGRESS.md`](progress/WORKFLOW_PRODUCTION_PROGRESS.md) | 工作流唯一主台账 — V1 封板、节点契约、运行可靠性与 V2 生产治理 |
-| [`doc/progress/COPILOT_SCENARIO_RELIABILITY_TEST.md`](progress/COPILOT_SCENARIO_RELIABILITY_TEST.md) | Copilot 测试清单 — 场景定义、能力基线、测试模板 |
 | [`doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) | 动态页面抓取台账 — 当前能力、DPC 工作项、真实站点验证与剩余治理项 |
-| [`doc/progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md`](progress/INTEGRATIONS_MARKETPLACE_PROGRESS.md) | 唯一插件市场台账 — Catalog、安装/详情、“我的”、应用授权、Connector、真实租户验收与治理 |
 
 ### 参考调研
 
@@ -150,10 +147,10 @@ FastAPI 后端 backend/app
 
 - 产品设计、PRD 更新到 `doc/prd/`；V1 模块文档统一维护在 `doc/prd/v1/`。
 - 技术方案、架构文档、开发规范更新到 `doc/tech/`。
-- 进度台账、测试清单、对齐记录更新到 `doc/progress/`。
+- 跨模块状态更新到 `doc/progress/PROJECT_STATUS.md`；只有尚未闭环的专项才在 `doc/progress/` 保留独立台账。
 - 参考调研、竞品分析更新到 `doc/reference/`。
 - 文档必须使用 UTF-8 编码，中文不能出现乱码。
 - 新增功能模块时，同步在 `doc/tech/` 创建技术文档，在本 README 补充导航。
 - 新增或调整技术方案时，必须在 [方案与进度映射](TECH_PROGRESS_MAP.md) 指定主进度台账。
-- 小功能迭代完成后优先更新对应的进度台账；跨模块摘要再同步到 `PROJECT_STATUS.md`。
+- 专项完成后将最终结论同步到 `PROJECT_STATUS.md`，实现约束同步到技术文档，然后删除详细进度流水及其引用。
 Graph RAG、知识图谱和图向量统一维护在 [`doc/progress/GRAPH_RAG_PROGRESS.md`](progress/GRAPH_RAG_PROGRESS.md)。

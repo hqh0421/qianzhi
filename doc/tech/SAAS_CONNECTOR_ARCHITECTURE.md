@@ -1,13 +1,13 @@
 # SaaS 连接器与授权架构方案
 
-状态：Gmail、飞书、钉钉 P0 代码实现完成；真实租户上线验收与 P1 事件能力待实施
-更新时间：2026-08-03
-适用范围：钉钉、Gmail、飞书，以及后续同类协作 SaaS 集成
+状态：V1 七家可运行 Connector/MCP 代码主链已封板；真实租户全覆盖与事件能力进入 V2
+更新时间：2026-08-23
+适用范围：Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub、Notion，以及后续同类协作 SaaS 集成
 
-> 本文同时记录目标架构与当前实现边界。当前代码已具备三家的目录、安装、加密应用配置、Connection、
-> Credential 和动作绑定：Gmail 已实现个人 OAuth/PKCE、刷新、撤销、搜索/正文/草稿/发送；飞书和钉钉
-> 已实现工作区企业应用连接、token 按需刷新和受控动作。所有写动作固定逐次审批，令牌不进入 API、
-> Agent 上下文或普通审计。真实厂商租户验收、Webhook、跨进程刷新锁和细粒度 grant 属于后续门禁。
+> 本文同时记录目标架构与当前实现边界。当前代码已具备七家的目录、安装、加密应用配置、Connection/MCP、
+> 动作绑定和统一调用 Trace；Gmail、Google Calendar、Outlook 使用个人 OAuth，飞书、钉钉使用工作区企业
+> Connection，GitHub、Notion 使用官方托管远程 MCP。所有写动作固定逐次审批，令牌不进入 API、Agent 上下文
+> 或调用 Trace。七家真实租户全覆盖、Webhook 和细粒度 Grant 属于 V2 门禁。
 > 现状以 [代码事实基线](../CODE_SYNC_BASELINE.md) 为准。
 
 当前集成中心的信息架构已收口为：插件市场负责目录和安装，“我的插件”负责安装生命周期，应用授权负责

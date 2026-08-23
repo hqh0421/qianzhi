@@ -1,7 +1,7 @@
 # 第三方应用插件市场结构与交付方案
 
-状态：Gmail、飞书、钉钉 P0 集成已完成；M1 版本治理与 M4 开放生态仍待实施
-更新时间：2026-08-03
+状态：V1 市场、版本治理和应用层供应链主链已封板；企业级供应链与真实租户全覆盖进入 V2
+更新时间：2026-08-23
 范围：集成中心的插件市场、我的插件、技能与应用授权
 
 > 本文定义目标结构，并标注当前 P0 实现边界。`/integrations` 已提供 Gmail、飞书、钉钉的官方目录、
@@ -48,7 +48,7 @@
 
 ## 2. 当前基线与参考结论
 
-当前前端 [IntegrationsHub](../../frontend/components/workspace/integrations-hub.tsx) 使用“集成总览 / Skills / MCP”页签；后端 `agent_registry` 已管理工作区 Skill、MCP Server 和 MCP Tool。`DynamicTool.auth_config` 与 MCP `headers` 仍可能承载认证数据，因此不能直接作为 SaaS 市场的凭据模型。
+当前前端 [IntegrationsHub](../../frontend/features/integrations/components/integrations-hub.tsx) 已按“市场 / 我的 / 应用授权 / 自定义集成”划分职责；后端 `agent_registry` 管理工作区 Skill、MCP Server 和 MCP Tool。`DynamicTool.auth_config` 与 MCP `headers` 不作为 SaaS 市场凭据模型，官方连接器凭据由独立 Provider Config / Connection 边界加密保存。
 
 本方案的结构取自以下本地参考快照：
 
@@ -252,20 +252,13 @@ available
 | M3 企业 Connector | 飞书/钉钉企业连接、工作区共享、审批与动作配置 | ProviderAdapter、企业权限校验、执行审计 | 带可信 actor 的 Agent 只能使用已授权动作；后台 Workflow 在 P1 接入 |
 | M4 生态治理 | 社区来源、签名/扫描、版本 diff、精选运营 | 发布审核、信任状态、升级/回滚 | 未验证包不会静默升级或自动获得高风险权限 |
 
-### 7.1 当前实现映射（2026-07-30）
+### 7.1 当前实现映射（2026-08-23）
 
-- M0 已完成：市场、我的插件、技能、应用授权的一级结构以及只读目录检索已上线。
-- M1 第一阶段已完成：目录收敛为 Gmail、飞书、钉钉；`integration_installations` 按工作区持久化
-  安装状态，支持安装、启停、卸载与审计。
-- M1 未完成：目录/版本表、升级提示、版本差异审阅和卸载影响分析。
-- M2 已完成应用凭据配置底座：`integration_provider_configs` 独立加密保存厂商 Client Secret，
-  仅返回配置状态，且不借用插件配置或 MCP headers。
-- M2 已完成 Gmail 个人 OAuth/PKCE、加密 Credential、按需/手动刷新、远端撤销和失效重连；
-  飞书、钉钉已完成工作区企业应用 Connection、加密 token、验证刷新和断开。
-- M3 P0 已完成：三家共 11 个动作通过显式 action binding 进入带可信 actor 的 Agent Registry；
-  Gmail scope、个人 owner、工作区管理权限和共享边界均由后端复核。所有外发与写入动作固定逐次审批。
-- 尚未完成且不属于本轮 P0：真实厂商租户验收、Webhook/Push、后台 Workflow 身份、分布式刷新锁、
-  连接 grant、市场版本 diff/回滚和社区供应链治理。
+- M0/M1 已完成：11 个目录插件具备市场、详情、安装、启停、卸载、升级审阅、资源影响确认和版本状态；Registry 安装先校验并预览哈希、大小、入口与信任状态。
+- M2/M3 的 V1 主链已完成：统一 Provider 配置覆盖 11 家；Gmail、飞书、钉钉、Google Calendar、Outlook、GitHub 与 Notion 七家已具备可运行 Connector/MCP，官方动作经显式绑定、可信 actor 和写动作审批进入 Agent Runtime。
+- M4 应用层主链已完成：18 个不可变发布物具备 Ed25519 签名、确定性静态扫描、兼容门禁、版本 diff、显式升级/回滚、操作恢复记录和统一动作 Trace。
+- 调用 Trace 覆盖 26 个官方动作的成功/失败、耗时、错误码、安装版本和来源，不记录参数、正文、Token 或 Credential。
+- V2 承接：七家真实租户全覆盖、其余四家运行接入、Webhook/Push、通用 Credential Vault、资源级 Grant、CI/HSM/KMS、SBOM/恶意代码扫描、制品仓库灾备和跨版本数据库回滚。
 
 ## 8. 验收标准
 

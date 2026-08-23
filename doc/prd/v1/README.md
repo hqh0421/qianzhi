@@ -4,9 +4,9 @@
 
 更新时间：2026-08-23
 
-状态：当前主攻版本，目标为高完成度演示、内部试用和客户交流
+状态：功能与工程基线已封板；客户交流作为运营活动继续，不再产生 V1 功能待办
 
-> 本目录描述产品目标和验收口径，不等同于完成清单；当前实现状态以 [代码事实基线](../../CODE_SYNC_BASELINE.md) 和 `doc/progress/` 为准。
+> 本目录描述已封板的 V1 产品目标和验收口径；最终完成结论见[项目进度总览](../../progress/PROJECT_STATUS.md)，当前实现事实见[代码事实基线](../../CODE_SYNC_BASELINE.md)。
 
 > 跨版本长期方向以[千智产品方向总纲](../PRODUCT_DIRECTION.md)为最高产品基线。V1 先把核心构想做成顺畅、完整、可反复演示的平台，用于真实客户交流和需求验证；稳定性、规模化和企业生产治理进入 [V2](../v2/README.md)。
 
@@ -16,7 +16,7 @@
 
 V1 的核心任务是证明产品构想成立：客户能快速看懂平台解决什么问题，能够亲自完成核心流程，并愿意继续讨论具体业务场景。V1 不按企业生产系统承诺交付。
 
-V1 不追求一次性成为完整低代码平台或企业生产平台，先建立四个闭环：
+V1 不追求一次性成为完整低代码平台或企业生产平台，已经建立五个闭环：
 
 1. 用户注册后能够进入自己的工作空间并保持稳定会话。
 2. 用户能够通过对话创建、修改、运行并回滚工作流。
@@ -96,15 +96,15 @@ V1 主智能体默认只持有 `workflow`、`knowledge`、`research`、`file`、
 
 | 模块 | V1 优先级 | 当前实现基线 | V1 产品目标 | 文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 用户与工作区 | P0 | ToC 主链可测试 | 注册登录顺畅、资源基本隔离，满足单用户和演示工作区使用 | [01-user-workspace.md](01-user-workspace.md) |
-| 通用超级智能体与会话 | P0 | 统一入口与多 surface 已有基础版 | 简单任务直接交付，复杂任务按需扩展，主 Agent 统一收口且回复体验自然 | [02-agent-conversation.md](02-agent-conversation.md) |
-| 智能体库与智能生成 | P1 | 系统目录、用户智能体草稿/修订/发布/停用/独立运行/Binding 已持久化 | 统一展示系统与用户智能体，支持超级智能体生成、独立使用和加入超级智能体；高码开发进入 V2 | [09-agent-library-builder.md](09-agent-library-builder.md) |
-| 工作流自动化与 Workflow-as-Tool | P0 | 生成编辑、预览事务、Checkpoint、真实运行和版本锁定 Workflow Tool 已落地 | 对话生成、画布编辑、预览确认、真实运行，并把已发布工作流作为强类型工具供 Agent 复用 | [03-workflow-automation.md](03-workflow-automation.md) |
-| 知识库与 RAG | P0 | 核心索引检索链已落地 | 私有资料可上传、索引、检索、问答并展示来源 | [04-knowledge-rag.md](04-knowledge-rag.md) |
-| 文件资产 | P0 | 文件库与 Agent 文件工具已有基础版 | 文件可上传、管理并被 Agent 和工作流真实使用 | [05-file-assets.md](05-file-assets.md) |
-| 模型与配置 | P0 | 模型目录和 BYOK 加密已落地 | 用户可配置并选择演示所需模型，错误提示清楚 | [06-model-configuration.md](06-model-configuration.md) |
-| 插件与集成 | P1 | SkillHub/GitHub/URL 安装与 MCP Tool 子集已落地 | 演示 1-2 个真实集成，完整审批和供应链治理进入 V2 | [07-plugins-integrations.md](07-plugins-integrations.md) |
-| 运行与治理 | P0 | SSE、运行/步骤/Trace、审批恢复、显式停止和失败重试已形成 V1 基线 | 让客户看清执行过程、结果和失败原因，具备基础停止与恢复体验 | [08-operations-governance.md](08-operations-governance.md) |
+| 用户与工作区 | P0 | V1 已完成 | 注册登录顺畅、资源基本隔离，满足单用户和演示工作区使用 | [01-user-workspace.md](01-user-workspace.md) |
+| 通用超级智能体与会话 | P0 | V1 已完成 | 简单任务直接交付，复杂任务按需扩展，主 Agent 统一收口且回复体验自然 | [02-agent-conversation.md](02-agent-conversation.md) |
+| 智能体库与智能生成 | P1 | V1 已完成 | 统一展示系统与用户智能体，支持超级智能体生成、独立使用和加入超级智能体；高码开发进入 V2 | [09-agent-library-builder.md](09-agent-library-builder.md) |
+| 工作流自动化与 Workflow-as-Tool | P0 | V1 已完成 | 对话生成、画布编辑、预览确认、真实运行，并把已发布工作流作为强类型工具供 Agent 复用 | [03-workflow-automation.md](03-workflow-automation.md) |
+| 知识库与 RAG | P0 | V1 已完成 | 私有资料可上传、索引、检索、问答并展示来源 | [04-knowledge-rag.md](04-knowledge-rag.md) |
+| 文件资产 | P0 | V1 已完成 | 文件可上传、管理并被 Agent 和工作流真实使用 | [05-file-assets.md](05-file-assets.md) |
+| 模型与配置 | P0 | V1 已完成 | 用户可配置并选择演示所需模型，错误提示清楚 | [06-model-configuration.md](06-model-configuration.md) |
+| 插件与集成 | P1 | V1 已完成 | 演示 1-2 个真实集成，企业级供应链治理进入 V2 | [07-plugins-integrations.md](07-plugins-integrations.md) |
+| 运行与治理 | P0 | V1 已完成 | 让客户看清执行过程、结果和失败原因，具备基础停止与恢复体验 | [08-operations-governance.md](08-operations-governance.md) |
 
 ## 6. V1 主链路
 
@@ -157,10 +157,10 @@ V1 不做完整闭环：
 
 | 阶段 | 目标 | 退出条件 |
 | :--- | :--- | :--- |
-| V1-A 基础可用 | 登录、工作区、模型配置、统一对话 | 新用户能够独立完成首次任务 |
-| V1-B 核心闭环 | 工作流、知识库、文件、Agent 联动 | 数据库迁移、权限边界和浏览器核心模块主链通过平台整体验收 |
-| V1-C 演示打磨 | 视觉一致、交互顺畅、错误可理解、演示数据可复位 | 演示脚本可连续重复执行，关键路径最小回归通过 |
-| V1-D 客户交流 | 面向真实客户演示并收集场景、部署和采购反馈 | 形成客户反馈清单、V1 修正项和 V2 优先级 |
+| V1-A 基础可用 | 已完成 | 登录、工作区、模型配置和统一对话通过验收 |
+| V1-B 核心闭环 | 已完成 | 数据库迁移、权限边界和浏览器核心模块主链通过平台整体验收 |
+| V1-C 演示打磨 | 已完成工程封板 | 关键路径自动化、真实浏览器主链、数据库迁移与前端构建通过；固定场景脚本不作为退出条件 |
+| V1-D 客户交流 | 持续运营活动 | 客户反馈直接进入 V2 产品优先级，不再回开 V1 功能范围 |
 
 ## 9. V2 承接方向
 

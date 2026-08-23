@@ -1,7 +1,7 @@
 # 用户管理产品方案：ToC 基线与 ToB 演进
 
-更新时间：2026-07-16
-状态：ToC 基线可测试，ToB 企业能力规划中
+更新时间：2026-08-23
+状态：V1 ToC 基线已封板，ToB 企业能力进入 V2
 
 ## 1. 产品定位
 
@@ -13,7 +13,7 @@
 - 未登录用户不能进入工作台，已登录用户不能停留在登录页。
 - access session 失效后可以通过 refresh session 自动恢复。
 - 用户只能访问自己加入的工作区及其资源。
-- 工作区具备 Owner、Admin、Editor、Member 四种固定角色。
+- 工作区具备 Owner、Admin、Editor、Member、Viewer 五种固定角色与 capability API。
 - 后续可以在不推翻当前账号和工作区模型的前提下升级为 ToB 企业管理。
 
 ## 2. 当前 ToC 模式
