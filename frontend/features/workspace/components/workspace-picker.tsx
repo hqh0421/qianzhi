@@ -9,7 +9,11 @@ export function WorkspacePicker({ isSidebarCollapsed, onToggleSidebar }: { isSid
         <img className="homeWorkspaceCaret" src="/home-ui/dropdown.png" alt="" />
       </Link>
       <button className="sidebarCollapseButton" onClick={onToggleSidebar} title={isSidebarCollapsed ? '展开侧边栏' : '折叠侧边栏'} type="button">
-        <img className="homeSidebarCollapse" src="/home-ui/collapse.png" alt="" />
+        <img
+          className="homeSidebarCollapse"
+          src={isSidebarCollapsed ? '/home-ui/sidebar-expand-new.png' : '/home-ui/sidebar-collapse-new.png'}
+          alt=""
+        />
       </button>
     </div>
   )

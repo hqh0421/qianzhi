@@ -13691,3 +13691,1358 @@ textarea {
   top: 0;
   z-index: 3;
 }
+
+/* 2026-08-21: updated chat send icons, collapsed sidebar icons, and citation drawer */
+.sidebarCollapsed .workspaceIdentity {
+  display: none;
+}
+
+.sidebarCollapsed .workspacePicker {
+  gap: 0;
+  margin: 18px 0 14px;
+  width: 100%;
+}
+
+.sidebarCollapsed .sidebarCollapseButton {
+  background: transparent;
+  border-radius: 8px;
+  height: 40px;
+  width: 40px;
+}
+
+.sidebarCollapsed .sidebarCollapseButton:hover {
+  background: #eef3fb;
+}
+
+.homeSidebarCollapse {
+  display: block;
+  height: 20px;
+  object-fit: contain;
+  width: 20px;
+}
+
+.chatSendCircle {
+  background: transparent;
+}
+
+.chatSendCircle:hover:not(:disabled) {
+  background: #f3f5f8;
+}
+
+.chatSendCircle:disabled {
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.chatSendCircle img {
+  display: block;
+  height: 36px;
+  object-fit: contain;
+  width: 36px;
+}
+
+.messageCitations {
+  align-items: center;
+  display: inline-flex;
+  margin: 0 0 12px;
+  white-space: normal;
+}
+
+.citationReferencePill {
+  align-items: center;
+  background: #eef3ff;
+  border: 0;
+  border-radius: 8px;
+  color: #3155ff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+}
+
+.citationReferencePill:hover {
+  background: #e6edff;
+}
+
+.citationReferenceArrow {
+  align-items: center;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  display: inline-flex;
+  height: 17px;
+  justify-content: center;
+  width: 17px;
+}
+
+.citationReferenceArrow svg {
+  margin-left: 1px;
+}
+
+.citationDrawerLayer {
+  inset: 0;
+  pointer-events: auto;
+  position: fixed;
+  z-index: 80;
+}
+
+.citationDrawer {
+  background: #f8faff;
+  border-left: 1px solid #e5e9f2;
+  box-shadow: -12px 0 28px rgba(15, 23, 42, 0.06);
+  color: #1f2937;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin-left: auto;
+  max-width: 360px;
+  padding: 20px 12px;
+  width: 320px;
+}
+
+.citationDrawerHeader {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  padding: 0 2px 14px;
+}
+
+.citationDrawerHeader h2 {
+  color: #1f2937;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.citationDrawerClose {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+
+.citationDrawerClose:hover {
+  background: #edf2fb;
+  color: #334155;
+}
+
+.citationDrawerList {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.citationDrawerItem {
+  background: #fff;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+  padding: 12px;
+}
+
+.citationDrawerItem:first-child {
+  background: #edf3ff;
+}
+
+.citationDrawerItemHeader {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.citationDrawerSource {
+  align-items: center;
+  color: #5d6a7c;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.citationDrawerSource span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.citationDrawerIndex {
+  align-items: center;
+  background: #fff;
+  border-radius: 999px;
+  color: #3155ff;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  height: 18px;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+}
+
+.citationDrawerTitle {
+  align-items: center;
+  color: #3f4650;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 650;
+  gap: 5px;
+  line-height: 1.55;
+  margin-bottom: 5px;
+  text-decoration: none;
+}
+
+.citationDrawerTitle:hover {
+  color: #3155ff;
+}
+
+.citationDrawerSnippet {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: #657386;
+  display: -webkit-box;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow: hidden;
+}
+
+.citationDrawerMeta {
+  color: #8a95a5;
+  font-size: 11px;
+  margin-top: 6px;
+}
+
+/* 2026-08-21: send button icon ratio correction */
+.chatSendCircle,
+.chatLanding .chatSendCircle {
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  width: 32px;
+}
+
+.chatSendCircle:hover:not(:disabled),
+.chatLanding .chatSendCircle:hover:not(:disabled) {
+  background: transparent;
+}
+
+.chatSendCircle img,
+.chatLanding .chatSendCircle img,
+.copilotPane .copilotComposer .chatSendCircle img {
+  display: block;
+  height: 32px;
+  max-height: 32px;
+  max-width: 32px;
+  object-fit: contain;
+  width: 32px;
+}
+
+.chatSendCircle:disabled {
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+/* 2026-08-21: approval dropdown, compact input history, and post-send composer */
+.agentApprovalMode {
+  display: inline-flex;
+  padding: 0;
+  position: relative;
+}
+
+.agentApprovalMode:hover {
+  background: transparent;
+}
+
+.agentApprovalTrigger {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: #111827;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  gap: 8px;
+  height: 34px;
+  line-height: 1;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.agentApprovalTrigger:hover {
+  background: rgba(241, 245, 249, 0.82);
+}
+
+.agentApprovalTrigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.agentApprovalTrigger img {
+  display: block;
+  height: 24px;
+  object-fit: contain;
+  width: 24px;
+}
+
+.agentApprovalTrigger svg {
+  color: #6b7280;
+  transition: transform 0.15s ease;
+}
+
+.agentApprovalTrigger svg.open {
+  transform: rotate(180deg);
+}
+
+.agentApprovalDropdown {
+  background: #fff;
+  border: 1px solid #e4e7ec;
+  border-radius: 18px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  display: grid;
+  gap: 2px;
+  left: 42px;
+  min-width: 158px;
+  padding: 11px 10px;
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 50;
+}
+
+.agentApprovalDropdown button {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: #555;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  height: 36px;
+  line-height: 1;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.agentApprovalDropdown button.active,
+.agentApprovalDropdown button:hover {
+  background: #f2f2f2;
+  color: #333;
+}
+
+.chatInputHistory:hover,
+.chatInputHistory:focus-within,
+.chatInputHistory.open {
+  max-width: min(340px, calc(100% - 40px));
+  min-width: 0;
+  padding: 22px 16px 22px 24px;
+  width: max-content;
+}
+
+.chatInputHistoryList {
+  align-items: end;
+  width: max-content;
+}
+
+.chatInputHistoryItem {
+  width: max-content;
+}
+
+.chatInputHistoryJump {
+  max-width: 286px;
+  width: max-content;
+}
+
+.chatInputHistoryText {
+  display: block;
+  max-width: 264px;
+}
+
+.chatView:not(.chatLanding) .chatMessages {
+  padding-bottom: 178px;
+}
+
+.chatView:not(.chatLanding) .chatInputArea {
+  background: transparent;
+  border-top: 0;
+  bottom: 22px;
+  box-sizing: border-box;
+  left: 50%;
+  max-width: min(760px, calc(100% - 72px));
+  padding: 0;
+  position: absolute;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 72px));
+  z-index: 7;
+}
+
+.chatView:not(.chatLanding) .chatComposerSurface {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.10);
+  overflow: hidden;
+}
+
+.chatView:not(.chatLanding) .chatInputForm {
+  border: 0;
+  box-shadow: none;
+  min-height: 88px;
+  padding: 0;
+}
+
+.chatView:not(.chatLanding) .chatInput {
+  color: #1f2937;
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 76px;
+  padding: 18px 20px 8px;
+}
+
+.chatView:not(.chatLanding) .chatInput::placeholder {
+  color: #9aa8bd;
+}
+
+.chatView:not(.chatLanding) .chatInputToolbar {
+  align-items: center;
+  border: 0;
+  box-shadow: none;
+  display: flex;
+  height: 46px;
+  justify-content: space-between;
+  padding: 0 18px 12px;
+}
+
+.chatView:not(.chatLanding) .chatApprovalBar {
+  background: rgba(249, 250, 252, 0.94);
+  border-radius: 0 0 18px 18px;
+  box-shadow: 0 16px 24px rgba(15, 23, 42, 0.06);
+  margin: 0;
+  min-height: 52px;
+  padding: 9px 22px 11px;
+}
+
+.chatView:not(.chatLanding) .chatToolbarBtn,
+.chatView:not(.chatLanding) .chatVoiceButton,
+.chatView:not(.chatLanding) .chatSendCircle {
+  height: 32px;
+  width: 32px;
+}
+
+/* 2026-08-21: references as split sidebar instead of overlay drawer */
+.chatMainColumn {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.chatView.withReferences {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 40px;
+  padding: 0 24px 0 0;
+}
+
+.chatView.withReferences .chatMainColumn {
+  justify-self: center;
+  max-width: 920px;
+  width: 100%;
+}
+
+.chatView.withReferences .chatMessages {
+  padding-left: 36px;
+  padding-right: 36px;
+}
+
+.chatView.withReferences .chatInputArea {
+  max-width: min(760px, calc(100% - 72px));
+  width: min(760px, calc(100% - 72px));
+}
+
+.chatView.withReferences .citationDrawer {
+  align-self: stretch;
+  background: #f8faff;
+  border-left: 1px solid #e5e9f2;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+  max-width: none;
+  min-height: 0;
+  padding: 20px 12px;
+  position: relative;
+  width: 330px;
+  z-index: 1;
+}
+
+.chatView.withReferences .citationDrawerHeader {
+  padding: 0 2px 18px;
+}
+
+.chatView.withReferences .citationDrawerList {
+  padding-right: 4px;
+}
+
+.chatView.withReferences .citationDrawerItem {
+  border-radius: 10px;
+  padding: 12px;
+}
+
+@media (max-width: 1100px) {
+  .chatView.withReferences {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px;
+    padding-right: 16px;
+  }
+
+  .chatView.withReferences .citationDrawer {
+    width: 300px;
+  }
+}
+
+@media (max-width: 860px) {
+  .chatView.withReferences {
+    display: flex;
+    padding: 0;
+  }
+
+  .chatView.withReferences .citationDrawer {
+    border-left: 1px solid #e5e9f2;
+    bottom: 0;
+    box-shadow: -12px 0 28px rgba(15, 23, 42, 0.06);
+    height: 100%;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: min(320px, 86vw);
+    z-index: 20;
+  }
+}
+
+/* 2026-08-21: restore chat landing approval bar and split-reference proportions */
+.chatLanding .chatMainColumn {
+  width: 100%;
+}
+
+.chatLanding .chatApprovalBar {
+  align-items: center;
+  min-height: 42px;
+  padding: 7px 28px 10px;
+}
+
+.chatLanding .agentApprovalMode {
+  height: 24px;
+}
+
+.chatLanding .agentApprovalTrigger {
+  color: #7d8795;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 5px;
+  height: 24px;
+  line-height: 1;
+  padding: 0;
+}
+
+.chatLanding .agentApprovalTrigger:hover {
+  background: transparent;
+}
+
+.chatLanding .agentApprovalTrigger img {
+  height: 18px;
+  opacity: 0.78;
+  width: 18px;
+}
+
+.chatLanding .agentApprovalTrigger svg {
+  height: 12px;
+  width: 12px;
+}
+
+.chatLanding .agentApprovalDropdown {
+  border-radius: 10px;
+  left: 24px;
+  min-width: 96px;
+  padding: 6px;
+  top: calc(100% + 4px);
+}
+
+.chatLanding .agentApprovalDropdown button {
+  border-radius: 5px;
+  font-size: 12px;
+  height: 28px;
+  padding: 0 6px;
+}
+
+.chatView:not(.chatLanding) .agentApprovalTrigger {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 7px;
+  height: 30px;
+  padding: 0 6px;
+}
+
+.chatView:not(.chatLanding) .agentApprovalTrigger img {
+  height: 22px;
+  width: 22px;
+}
+
+.chatView:not(.chatLanding) .agentApprovalTrigger svg {
+  height: 13px;
+  width: 13px;
+}
+
+.chatView:not(.chatLanding) .agentApprovalDropdown {
+  left: 38px;
+}
+
+.chatView.withReferences {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) 342px;
+  padding: 0;
+}
+
+.chatView.withReferences .chatMainColumn {
+  justify-self: stretch;
+  max-width: none;
+  min-width: 0;
+  width: 100%;
+}
+
+.chatView.withReferences .chatMessages {
+  padding-left: clamp(72px, 8vw, 188px);
+  padding-right: clamp(72px, 7vw, 160px);
+}
+
+.chatView.withReferences .chatInputArea {
+  max-width: min(880px, calc(100% - clamp(144px, 16vw, 300px)));
+  width: min(880px, calc(100% - clamp(144px, 16vw, 300px)));
+}
+
+.chatView.withReferences .citationDrawer {
+  border-left: 1px solid #e7ecf4;
+  box-shadow: none;
+  padding: 20px 18px;
+  width: 342px;
+}
+
+@media (max-width: 1280px) {
+  .chatView.withReferences {
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+
+  .chatView.withReferences .chatMessages {
+    padding-left: 48px;
+    padding-right: 48px;
+  }
+
+  .chatView.withReferences .chatInputArea {
+    max-width: min(760px, calc(100% - 96px));
+    width: min(760px, calc(100% - 96px));
+  }
+
+  .chatView.withReferences .citationDrawer {
+    width: 318px;
+  }
+}
+
+/* 2026-08-21: unify composer/content axis for new chat and conversation pages */
+.chatView {
+  --chat-design-column-width: 860px;
+  --chat-design-column-gutter: 32px;
+}
+
+.chatLanding .chatInputArea,
+.chatView:not(.chatLanding) .chatInputArea {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+
+.chatView:not(.chatLanding) .chatMessages {
+  align-items: center;
+  padding-left: var(--chat-design-column-gutter);
+  padding-right: var(--chat-design-column-gutter);
+}
+
+.chatView:not(.chatLanding) .chatMessage,
+.chatView:not(.chatLanding) .liveGenerationMessage {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+
+.chatView:not(.chatLanding) .chatMessageUser {
+  align-self: center;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chatView:not(.chatLanding) .chatMessageAssistant {
+  align-self: center;
+}
+
+.chatView.withReferences {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) 342px;
+  padding: 0;
+}
+
+.chatView.withReferences .chatMainColumn {
+  justify-self: stretch;
+  max-width: none;
+  min-width: 0;
+  width: 100%;
+}
+
+.chatView.withReferences .chatMessages {
+  align-items: center;
+  padding-left: var(--chat-design-column-gutter);
+  padding-right: var(--chat-design-column-gutter);
+}
+
+.chatView.withReferences .chatInputArea,
+.chatView.withReferences .chatMessage,
+.chatView.withReferences .liveGenerationMessage {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+
+.chatView.withReferences .citationDrawer {
+  border-left: 1px solid #e7ecf4;
+  box-shadow: none;
+  padding: 20px 18px;
+  width: 342px;
+}
+
+@media (max-width: 1280px) {
+  .chatView {
+    --chat-design-column-width: 760px;
+    --chat-design-column-gutter: 24px;
+  }
+
+  .chatView.withReferences {
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+
+  .chatView.withReferences .citationDrawer {
+    width: 318px;
+  }
+}
+
+/* 2026-08-23: center landing composer block inside the main canvas */
+.chatView.chatLanding .chatMainColumn {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 100%;
+  width: 100%;
+}
+
+.chatView.chatLanding .chatInputArea,
+.chatView.chatLanding .chatSuggestions,
+.chatView.chatLanding .chatSuggestionsGrid {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: min(860px, calc(100% - 64px));
+  width: min(860px, calc(100% - 64px));
+}
+
+.chatView.chatLanding .chatSuggestions {
+  align-self: center;
+}
+
+.chatView.chatLanding .chatSuggestionsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .chatView.chatLanding .chatInputArea,
+  .chatView.chatLanding .chatSuggestions,
+  .chatView.chatLanding .chatSuggestionsGrid {
+    max-width: calc(100% - 40px);
+    width: calc(100% - 40px);
+  }
+}
+
+/* 2026-08-23: align conversation answers and composer to the same design column */
+.chatView:not(.chatLanding) {
+  --chat-design-column-width: 860px;
+  --chat-design-column-gutter: 32px;
+}
+
+.chatView:not(.chatLanding) .chatMessages {
+  align-items: center;
+  padding-left: var(--chat-design-column-gutter);
+  padding-right: var(--chat-design-column-gutter);
+}
+
+.chatView:not(.chatLanding) .chatMessage,
+.chatView:not(.chatLanding) .liveGenerationMessage,
+.chatView:not(.chatLanding) .chatInputArea {
+  align-self: center;
+  box-sizing: border-box;
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+
+.chatView:not(.chatLanding) .chatMessageAssistant,
+.chatView:not(.chatLanding) .chatMessageUser {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.chatView:not(.chatLanding) .chatMessageAssistantText,
+.chatView:not(.chatLanding) .chatMessageUserText {
+  max-width: 100%;
+}
+
+.chatView:not(.chatLanding) .chatComposerSurface {
+  border: 1px solid #dce3ee;
+  border-radius: 20px;
+  box-shadow: 0 12px 24px -12px rgba(31, 45, 61, .24);
+}
+
+.chatView:not(.chatLanding) .chatInputForm,
+.chatView:not(.chatLanding) .chatInputForm:focus-within {
+  min-height: 112px;
+  padding: 24px 28px 12px;
+}
+
+.chatView:not(.chatLanding) .chatInput {
+  min-height: 72px;
+}
+
+.chatView:not(.chatLanding) .chatInputToolbar {
+  min-height: 60px;
+  padding: 0 24px;
+}
+
+.chatView:not(.chatLanding) .chatApprovalBar {
+  border-radius: 0 0 20px 20px;
+  min-height: 52px;
+  padding: 9px 28px 11px;
+}
+
+.chatView:not(.chatLanding) .agentApprovalTrigger,
+.chatView:not(.chatLanding) .agentApprovalTrigger span {
+  font-weight: 400;
+}
+
+.chatView.withReferences .chatMessage,
+.chatView.withReferences .liveGenerationMessage,
+.chatView.withReferences .chatInputArea {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+
+@media (max-width: 900px) {
+  .chatView:not(.chatLanding) {
+    --chat-design-column-gutter: 20px;
+  }
+}
+
+/* 2026-08-23: pixel-match /chat/new landing canvas to the supplied design */
+.chatView.chatLanding {
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 182px 0 48px;
+}
+
+.chatView.chatLanding .chatMainColumn {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  margin: 0 auto;
+  max-width: 940px;
+  min-height: 0;
+  overflow: visible;
+  width: min(940px, calc(100% - 80px));
+}
+
+.chatLanding .chatGreeting {
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.chatLanding .chatGreeting h1 {
+  color: #030b1b;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 48px;
+}
+
+.chatLanding .chatGreeting p {
+  color: #5d6b84;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+
+.chatLanding .chatGreetingUnderline {
+  bottom: -7px;
+  height: 14px;
+  width: 68px;
+}
+
+.chatView.chatLanding .chatInputArea {
+  margin: 49px auto 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+.chatLanding .chatComposerSurface {
+  border: 1px solid #e2e7ef;
+  border-radius: 24px;
+  box-shadow: 0 14px 28px -14px rgba(27, 42, 64, .26);
+  overflow: hidden;
+}
+
+.chatLanding .chatInputForm,
+.chatLanding .chatInputForm:focus-within {
+  min-height: 113px;
+  padding: 22px 26px 8px;
+}
+
+.chatLanding .chatInput {
+  color: #344256;
+  font-size: 16px;
+  line-height: 24px;
+  min-height: 83px;
+}
+
+.chatLanding .chatInput::placeholder {
+  color: #9aa8bb;
+}
+
+.chatLanding .chatInputToolbar {
+  min-height: 58px;
+  padding: 0 26px 12px;
+}
+
+.chatLanding .chatToolbarLeft {
+  gap: 20px;
+}
+
+.chatLanding .chatToolbarRight {
+  gap: 16px;
+}
+
+.chatLanding .chatToolbarBtn img,
+.chatLanding .chatVoiceButton img {
+  height: 20px;
+  width: 20px;
+}
+
+.chatLanding .chatSendCircle,
+.chatLanding .chatSendCircle img {
+  height: 36px;
+  width: 36px;
+}
+
+.chatLanding .chatApprovalBar {
+  align-items: center;
+  border-radius: 0 0 24px 24px;
+  margin: 0;
+  min-height: 44px;
+  padding: 8px 28px 10px;
+}
+
+.chatLanding .agentApprovalTrigger,
+.chatLanding .agentApprovalTrigger span {
+  color: #6f7c90;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.chatLanding .agentApprovalTrigger img {
+  height: 19px;
+  width: 19px;
+}
+
+.chatView.chatLanding .chatSuggestions {
+  align-self: stretch;
+  margin: 76px auto 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+.chatLanding .chatSuggestionsLabel {
+  color: #222936;
+  font-size: 17px;
+  font-weight: 700;
+  gap: 9px;
+  line-height: 24px;
+}
+
+.chatLanding .chatSuggestionsLabel img {
+  height: 18px;
+  width: 18px;
+}
+
+.chatView.chatLanding .chatSuggestionsGrid {
+  column-gap: 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 24px 0 0;
+  max-width: 100%;
+  row-gap: 14px;
+  width: 100%;
+}
+
+.chatLanding .chatSuggestionItem {
+  border: 1px solid #e4e9f1;
+  border-radius: 10px;
+  color: #5f6d7f;
+  font-size: 16px;
+  font-weight: 400;
+  height: 56px;
+  padding: 0 22px;
+}
+
+.chatLanding .chatSuggestionIcon {
+  height: 22px;
+  margin-right: 14px;
+  width: 22px;
+}
+
+@media (max-width: 1100px) {
+  .chatView.chatLanding {
+    padding: 86px 0 40px;
+  }
+
+  .chatView.chatLanding .chatMainColumn {
+    width: calc(100% - 48px);
+  }
+
+  .chatLanding .chatGreeting h1 {
+    font-size: 32px;
+    line-height: 44px;
+  }
+
+  .chatView.chatLanding .chatInputArea {
+    margin-top: 42px;
+  }
+
+  .chatView.chatLanding .chatSuggestions {
+    margin-top: 56px;
+  }
+}
+
+@media (max-width: 720px) {
+  .chatView.chatLanding {
+    padding-top: 58px;
+  }
+
+  .chatView.chatLanding .chatMainColumn {
+    width: calc(100% - 32px);
+  }
+
+  .chatView.chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+/* 2026-08-23: keep the conversation composer fixed below the scrollable messages */
+.chatView:not(.chatLanding) .chatMainColumn {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chatView:not(.chatLanding) .chatMessages {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: 32px;
+}
+
+.chatView:not(.chatLanding) .chatInputArea,
+.chatView.withReferences .chatInputArea {
+  bottom: auto;
+  flex: 0 0 auto;
+  left: auto;
+  margin: 0 auto 22px;
+  position: relative;
+  transform: none;
+}
+
+@media (max-width: 760px) {
+  .chatView:not(.chatLanding) .chatMessages {
+    padding-bottom: 24px;
+  }
+
+  .chatView:not(.chatLanding) .chatInputArea,
+  .chatView.withReferences .chatInputArea {
+    margin-bottom: 12px;
+  }
+}
+/* 2026-08-23: final shared chat column and composer contract */
+.chatView {
+  --chat-design-column-gutter: 32px;
+  --chat-design-column-width: 940px;
+}
+
+.chatView:not(.chatLanding) .chatMessage,
+.chatView:not(.chatLanding) .liveGenerationMessage,
+.chatView:not(.chatLanding) .chatInputArea,
+.chatView.withReferences .chatMessage,
+.chatView.withReferences .liveGenerationMessage,
+.chatView.withReferences .chatInputArea {
+  box-sizing: border-box;
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+
+.chatView:not(.chatLanding) .chatMessageAssistantText,
+.chatView:not(.chatLanding) .chatMessageUserWrap {
+  width: 100%;
+}
+
+.chatLanding .chatInputArea,
+.chatView:not(.chatLanding) .chatInputArea {
+  background: transparent;
+  border: 0;
+  overflow: visible;
+  padding: 0;
+}
+
+.chatLanding .chatComposerSurface,
+.chatView:not(.chatLanding) .chatComposerSurface {
+  background: #fff;
+  border: 1px solid #e2e7ef;
+  border-radius: 24px;
+  box-shadow: 0 14px 28px -14px rgba(27, 42, 64, .26);
+  overflow: hidden;
+}
+
+.chatLanding .chatInputForm,
+.chatLanding .chatInputForm:focus-within,
+.chatView:not(.chatLanding) .chatInputForm,
+.chatView:not(.chatLanding) .chatInputForm:focus-within {
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: none;
+  height: 113px;
+  min-height: 113px;
+  padding: 22px 26px 8px;
+}
+
+.chatLanding .chatInput,
+.chatView:not(.chatLanding) .chatInput {
+  color: #344256;
+  font-size: 16px;
+  line-height: 24px;
+  min-height: 83px;
+  padding: 0;
+}
+
+.chatLanding .chatInputToolbar,
+.chatView:not(.chatLanding) .chatInputToolbar {
+  height: 58px;
+  margin-top: 0;
+  min-height: 58px;
+  padding: 0 26px 12px;
+}
+
+.chatLanding .chatSendCircle,
+.chatView:not(.chatLanding) .chatSendCircle,
+.chatLanding .chatSendCircle img,
+.chatView:not(.chatLanding) .chatSendCircle img {
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  max-width: 32px;
+  width: 32px;
+}
+
+.chatLanding .chatApprovalBar,
+.chatView:not(.chatLanding) .chatApprovalBar {
+  align-items: center;
+  background: #f7f7f8;
+  border-radius: 0 0 24px 24px;
+  box-shadow: 0 12px 18px rgba(30, 41, 59, .06);
+  margin: 0;
+  min-height: 44px;
+  overflow: visible;
+  padding: 8px 28px 10px;
+  position: relative;
+  z-index: 30;
+}
+
+.chatLanding .agentApprovalTrigger,
+.chatLanding .agentApprovalTrigger span,
+.chatView:not(.chatLanding) .agentApprovalTrigger,
+.chatView:not(.chatLanding) .agentApprovalTrigger span {
+  color: #6f7c90;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.agentApprovalMode {
+  position: relative;
+  z-index: 31;
+}
+
+.chatLanding .agentApprovalDropdown,
+.chatView:not(.chatLanding) .agentApprovalDropdown {
+  background: #fff;
+  border: 1px solid #e4e7ec;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(30, 41, 59, .14);
+  min-width: 116px;
+  padding: 8px;
+  z-index: 80;
+}
+
+.chatLanding .agentApprovalDropdown {
+  bottom: auto;
+  left: 42px;
+  top: calc(100% + 5px);
+}
+
+.chatView:not(.chatLanding) .agentApprovalDropdown {
+  bottom: calc(100% + 7px);
+  left: 38px;
+  top: auto;
+}
+
+.chatLanding .agentApprovalDropdown button,
+.chatView:not(.chatLanding) .agentApprovalDropdown button {
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 400;
+  height: 32px;
+  padding: 0 8px;
+}
+
+.chatAssistantActions {
+  align-items: center;
+  border-top: 1px solid #e8ebf0;
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 22px;
+  min-height: 48px;
+  padding: 13px 0 3px;
+  position: relative;
+  width: 100%;
+}
+
+.chatAssistantActionGroup {
+  align-items: center;
+  display: flex;
+  gap: 15px;
+}
+
+.chatAssistantActionBtn {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: #718096;
+  cursor: pointer;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  transition: background .15s ease, color .15s ease;
+  width: 30px;
+}
+
+.chatAssistantActionBtn:hover,
+.chatAssistantActionBtn.active,
+.chatAssistantActionBtn[aria-pressed='true'] {
+  background: #f1f4f8;
+  color: #344256;
+}
+
+
+@media (max-width: 1100px) {
+  .chatView {
+    --chat-design-column-gutter: 24px;
+  }
+}
+
+@media (max-width: 720px) {
+  .chatView {
+    --chat-design-column-gutter: 16px;
+  }
+
+  .chatAssistantActionGroup {
+    gap: 6px;
+  }
+
+}
+
+/* 2026-08-24: one conversation scrollbar, with messages and composer aligned */
+.chatView:not(.chatLanding) .chatMainColumn {
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.chatView:not(.chatLanding) .chatMessages,
+.chatView.withReferences .chatMessages {
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.chatView:not(.chatLanding) .chatMessage,
+.chatView:not(.chatLanding) .liveGenerationMessage,
+.chatView.withReferences .chatMessage,
+.chatView.withReferences .liveGenerationMessage {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.chatView:not(.chatLanding) .chatInputArea,
+.chatView.withReferences .chatInputArea {
+  margin-left: auto;
+  margin-right: auto;
+}

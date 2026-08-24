@@ -6,12 +6,13 @@
  */
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { Database, FileText, History, Loader2, Logs, Table2, Workflow, X } from 'lucide-react'
+import { ChevronDown, Database, FileText, History, Loader2, Logs, Table2, Workflow, X } from 'lucide-react'
 import { useConversationViewStoreAdapter } from '@/features/conversations/store/use-conversation-view-store-adapter'
+import { useCurrentConversationId } from '@/features/conversations/store/use-conversation-context-store-adapter'
 import { AgentApprovalCards } from '@/features/conversations/components/agent-approval-cards'
 import { useConversationApprovalResolutionController } from '@/features/conversations/hooks/use-conversation-approval-resolution-controller'
 import { getAgentApprovalRequests, type AgentApprovalResolution } from '@/features/conversations/model/agent-approval'
-import { AttachedFilesList, BasicMessageBubble, LiveGenerationMessage } from '@/components/workspace/chat-shared'
+import { AttachedFilesList, BasicMessageBubble, CitationDrawer, LiveGenerationMessage, type Citation } from '@/components/workspace/chat-shared'
 import { ConversationInputHistory } from '@/components/workspace/conversation-input-history'
 import { useFileUpload, type UploadedFile } from '@/hooks/use-file-upload'
 import { ResourcePalette } from '@/components/workspace/resource-palette'
@@ -26,6 +27,11 @@ function deriveSurface(refs: AgentResourceRef[]): AgentSurface {
   return 'workspace_agent'
 }
 
+const approvalModeOptions: Array<{ value: AgentApprovalMode; label: string }> = [
+  { value: 'risk_only', label: '仅风险操作' },
+  { value: 'ask_every_time', label: '请求批准' },
+  { value: 'full_access', label: '完全权限' },
+]
 const suggestedActions = [
   { icon: '/home-ui/recommend-connect.png', label: '接入企业微信通知推送' },
   { icon: '/home-ui/recommend-workflow.png', label: '增加知识库检索节点' },
@@ -82,6 +88,7 @@ export function ChatView({
   onRewind?: (messageId: string) => Promise<string | null>
 }) {
   const approvalController = useConversationApprovalResolutionController({ onSend })
+  const currentConversationId = useCurrentConversationId()
   const {
     editUserMessage,
     generationActivities,
@@ -96,10 +103,24 @@ export function ChatView({
   const messagesRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
+  const [inputValue, setInputValue] = useState('')
   const [selectedResourceRefs, setSelectedResourceRefs] = useState<AgentResourceRef[]>([])
   const [showResourcePalette, setShowResourcePalette] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [approvalMenuOpen, setApprovalMenuOpen] = useState(false)
+  const firstMessageId = orderedMessages[0]?.id ?? null
+  const conversationViewKey = currentConversationId || firstMessageId || 'new'
+  const [citationView, setCitationView] = useState<{ ownerKey: string; citations: Citation[] }>({
+    ownerKey: conversationViewKey,
+    citations: [],
+  })
+  const activeCitations = citationView.ownerKey === conversationViewKey ? citationView.citations : []
   const [activeHistoryMessageId, setActiveHistoryMessageId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setCitationView({ ownerKey: conversationViewKey, citations: [] })
+    setApprovalMenuOpen(false)
+  }, [conversationViewKey])
 
   const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
 
@@ -107,6 +128,8 @@ export function ChatView({
   const generating = storeGenerating
 
   const hasMessages = orderedMessages.length > 0
+  const approvalModeLabel = approvalModeOptions.find((item) => item.value === approvalMode)?.label || '仅风险操作'
+
   const userMessages = useMemo(
     () => orderedMessages.filter((message) => message.role === 'user' && message.content.trim()),
     [orderedMessages],
@@ -156,6 +179,7 @@ export function ChatView({
     const surface: AgentSurface = deriveSurface(selectedResourceRefs)
     onSend(input.value.trim(), attachedFiles.length > 0 ? attachedFiles : undefined, refs, surface)
     input.value = ''
+    setInputValue('')
     setAttachedFiles([])
     setSelectedResourceRefs([])
   }
@@ -173,6 +197,16 @@ export function ChatView({
     if (!originalContent) return false
     onSend(nextContent)
     return true
+  }
+
+  async function handleRetryAssistant(messageIndex: number) {
+    if (generating) return
+    for (let index = messageIndex - 1; index >= 0; index -= 1) {
+      const message = orderedMessages[index]
+      if (message.role !== 'user' || !message.content.trim()) continue
+      await handleEditMessage(message.id, message.content)
+      return
+    }
   }
 
   function handleHistorySelect(messageId: string) {
@@ -206,6 +240,7 @@ export function ChatView({
     const surface: AgentSurface = deriveSurface(selectedResourceRefs)
     onSend(input.value.trim(), attachedFiles.length > 0 ? attachedFiles : undefined, refs, surface)
     input.value = ''
+    setInputValue('')
     setAttachedFiles([])
     setSelectedResourceRefs([])
   }
@@ -233,7 +268,8 @@ export function ChatView({
 
   return (
     <div className={`chatExperience${historyOpen ? ' historyOpen' : ''}`}>
-      <section className={`chatView${!hasMessages ? ' chatLanding' : ''}`}>
+      <section className={`chatView${!hasMessages ? ' chatLanding' : ''}${activeCitations.length ? ' withReferences' : ''}`}>
+        <div className="chatMainColumn">
       {userMessages.length > 0 ? <button
         className="chatHistoryToggle"
         aria-expanded={historyOpen}
@@ -273,6 +309,8 @@ export function ChatView({
                     onReject={approvalController.reject}
                   />
                 )}
+                onOpenCitations={(citations) => setCitationView({ ownerKey: conversationViewKey, citations })}
+                onRetry={msg.role === 'assistant' ? () => void handleRetryAssistant(index) : undefined}
               />
             </div>
           ))}
@@ -318,9 +356,11 @@ export function ChatView({
             ref={inputRef}
             className="chatInput"
             disabled={generating}
+            onChange={(event) => setInputValue(event.target.value)}
             onKeyDown={handleInputKeyDown}
             placeholder="你想完成什么工作？交给千智来处理"
             rows={2}
+            value={inputValue}
           />
           </form>
           <div className="chatInputToolbar">
@@ -368,36 +408,59 @@ export function ChatView({
                 title="中止回答"
                 onClick={onCancel}
               >
-                <X size={18} strokeWidth={2.5} />
+                <img src="/home-ui/chat-submit-ready.png" alt="" />
               </button>
             ) : (
               <button
                 type="submit"
                 className="chatSendCircle"
+                disabled={!inputValue.trim()}
                 form="chat-form"
                 title="发送"
               >
-                <img src="/home-ui/send.png" alt="" />
+                <img src="/home-ui/chat-submit-idle.png" alt="" />
               </button>
             )}
           </div>
         </div>
         </div>
         <div className="chatApprovalBar">
-            <label className="agentApprovalMode" title="选择智能体执行工具时的审批规则">
+          <div className="agentApprovalMode" onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setApprovalMenuOpen(false)
+          }}>
+            <button
+              type="button"
+              className="agentApprovalTrigger"
+              title="选择智能体执行工具时的审批规则"
+              aria-expanded={approvalMenuOpen}
+              onClick={() => {
+                if (!generating) setApprovalMenuOpen((value) => !value)
+              }}
+              disabled={generating}
+            >
               <img src="/home-ui/approval.png" alt="" />
-              <span className="agentApprovalModeLabel">审批 ·</span>
-              <select
-                aria-label="审批模式"
-                value={approvalMode}
-                onChange={(event) => onApprovalModeChange(event.target.value as AgentApprovalMode)}
-                disabled={generating}
-              >
-                <option value="risk_only">仅风险操作</option>
-                <option value="ask_every_time">请求批准</option>
-                <option value="full_access">完全权限</option>
-              </select>
-            </label>
+              <span>审批 · {approvalModeLabel}</span>
+              <ChevronDown className={approvalMenuOpen ? 'open' : ''} size={16} />
+            </button>
+            {approvalMenuOpen ? (
+              <div className="agentApprovalDropdown">
+                {approvalModeOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={option.value === approvalMode ? 'active' : ''}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      onApprovalModeChange(option.value)
+                      setApprovalMenuOpen(false)
+                    }}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {/* 上传错误提示 */}
@@ -431,6 +494,13 @@ export function ChatView({
           </div>
         )}
       </div>
+        </div>
+        {activeCitations.length ? (
+          <CitationDrawer
+            citations={activeCitations}
+            onClose={() => setCitationView({ ownerKey: conversationViewKey, citations: [] })}
+          />
+        ) : null}
       </section>
       {userMessages.length > 0 ? (
         <ConversationInputHistory

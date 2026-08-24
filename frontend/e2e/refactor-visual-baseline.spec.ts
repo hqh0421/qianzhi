@@ -450,6 +450,85 @@ test.describe('FR-000 visual baseline', () => {
     await expect.poll(() => messageRequests).toBe(1)
   })
 
+  test('switching conversations closes the previous citation sidebar', async ({ page }) => {
+    await page.route('**/api/v1/conversations/conversations?**', (route) => json(route, {
+      conversations: [
+        {
+          id: 'visual-citation-conversation-1',
+          title: '资料会话一',
+          surface: 'workspace_agent',
+          pinned: false,
+          createdAt: '2026-08-15T00:00:00Z',
+          updatedAt: '2026-08-15T00:00:00Z',
+        },
+        {
+          id: 'visual-citation-conversation-2',
+          title: '资料会话二',
+          surface: 'workspace_agent',
+          pinned: false,
+          createdAt: '2026-08-15T00:01:00Z',
+          updatedAt: '2026-08-15T00:01:00Z',
+        },
+      ],
+    }))
+    await page.route('**/api/v1/conversations/conversations/*/messages', (route) => {
+      const firstConversation = route.request().url().includes('visual-citation-conversation-1')
+      return json(route, {
+        messages: firstConversation ? [
+          {
+            id: 'visual-citation-user-1',
+            role: 'user',
+            content: '请查资料',
+            createdAt: '2026-08-15T00:00:00Z',
+          },
+          {
+            id: 'visual-citation-assistant-1',
+            role: 'assistant',
+            content: '这是带参考资料的回答。',
+            createdAt: '2026-08-15T00:00:01Z',
+            metadata: {
+              citations: [{ type: 'web', title: '资料来源', url: 'https://example.test/source' }],
+            },
+          },
+        ] : [{
+          id: 'visual-citation-user-2',
+          role: 'user',
+          content: '这是另一个会话。',
+          createdAt: '2026-08-15T00:01:00Z',
+        }],
+      })
+    })
+
+    await page.goto('/')
+    await page.getByRole('button', { name: '资料会话一', exact: true }).click()
+    await page.getByRole('button', { name: '参考1条资料' }).click()
+    await expect(page.getByRole('complementary', { name: '参考资料' })).toBeVisible()
+
+    await page.getByRole('button', { name: '资料会话二', exact: true }).click()
+    await expect(page.getByRole('complementary', { name: '参考资料' })).toHaveCount(0)
+
+    const messageBox = await page.locator('.chatMessage').first().boundingBox()
+    const inputAreaBox = await page.locator('.chatInputArea').boundingBox()
+    const chatViewBox = await page.locator('.chatView').boundingBox()
+    expect(messageBox).not.toBeNull()
+    expect(inputAreaBox).not.toBeNull()
+    expect(chatViewBox).not.toBeNull()
+    expect(Math.abs((messageBox?.width || 0) - (inputAreaBox?.width || 0))).toBeLessThanOrEqual(1)
+    expect(Math.abs((messageBox?.x || 0) - (inputAreaBox?.x || 0))).toBeLessThanOrEqual(1)
+    expect((chatViewBox?.y || 0) + (chatViewBox?.height || 0) - ((inputAreaBox?.y || 0) + (inputAreaBox?.height || 0))).toBeLessThanOrEqual(24)
+    await expect(page.locator('.chatAssistantJumpToComposer')).toHaveCount(0)
+    await expect(page.locator('.chatMainColumn')).toHaveCSS('overflow-y', 'auto')
+    await expect(page.locator('.chatMessages')).toHaveCSS('overflow', 'visible')
+
+    await page.getByRole('button', { name: '审批 · 仅风险操作', exact: true }).click()
+    const approvalMenu = page.locator('.agentApprovalDropdown')
+    await expect(approvalMenu).toBeVisible()
+    const menuBox = await approvalMenu.boundingBox()
+    expect(menuBox).not.toBeNull()
+    expect(menuBox?.y || 0).toBeGreaterThanOrEqual(0)
+    expect((menuBox?.y || 0) + (menuBox?.height || 0)).toBeLessThanOrEqual(900)
+  })
+
   test('sidebar workflow row keeps menu and rename cancellation behavior', async ({ page }) => {
     let listRequests = 0
     const mutations: Array<{ method: string; body: unknown }> = []

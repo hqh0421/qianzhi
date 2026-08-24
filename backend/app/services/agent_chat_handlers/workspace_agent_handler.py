@@ -324,6 +324,7 @@ async def handle_workspace_agent_chat(
             "promptMeta": prompt_meta,
             "contextMeta": context_meta,
             "approvalRequests": approval_requests,
+            "citations": citations,
             **skill_meta,
         },
     )

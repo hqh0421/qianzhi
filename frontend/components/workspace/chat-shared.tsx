@@ -19,7 +19,13 @@ import {
   FileText,
   Link,
   Loader2,
+  MoreHorizontal,
   Pencil,
+  RotateCcw,
+  Share2,
+  ThumbsDown,
+  ThumbsUp,
+  Volume2,
   Sparkles,
   Table2,
   Workflow,
@@ -114,7 +120,7 @@ function buildAssistantSummary(message: Message) {
   return message.content
 }
 
-type Citation = {
+export type Citation = {
   type?: string
   title?: string
   url?: string | null
@@ -254,51 +260,141 @@ function citationIcon(type?: string) {
   return Link
 }
 
-function CitationPanel({ citations }: { citations: Citation[] }) {
-  const [open, setOpen] = useState(false)
-  if (!citations.length) return null
+export function CitationDrawer({ citations, onClose }: { citations: Citation[]; onClose: () => void }) {
   return (
-    <div className="messageCitations">
-      <button type="button" className="citationToggle" onClick={() => setOpen((value) => !value)}>
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        查看来源 {citations.length}
-      </button>
-      {open ? (
-        <div className="citationList">
-          {citations.map((citation, index) => {
-            const Icon = citationIcon(citation.type)
-            const title = citation.title || citation.documentName || citation.url || `来源 ${index + 1}`
-            const isWebUrl = citation.url && /^https?:\/\//i.test(citation.url)
-            return (
-              <div className="citationItem" key={`${citation.type || 'source'}-${citation.url || citation.documentId || 'unknown'}-${index}`}>
-                <div className="citationBadge">
+    <aside className="citationDrawer" aria-label="参考资料">
+      <div className="citationDrawerHeader">
+        <h2>参考资料（{citations.length}）</h2>
+        <button type="button" className="citationDrawerClose" onClick={onClose} title="关闭">
+          <X size={17} />
+        </button>
+      </div>
+      <div className="citationDrawerList">
+        {citations.map((citation, index) => {
+          const Icon = citationIcon(citation.type)
+          const title = citation.title || citation.documentName || citation.url || `来源 ${index + 1}`
+          const isWebUrl = citation.url && /^https?:\/\//i.test(citation.url)
+          return (
+            <div className="citationDrawerItem" key={`${citation.type || 'source'}-${citation.url || citation.documentId || 'unknown'}-${index}`}>
+              <div className="citationDrawerItemHeader">
+                <span className="citationDrawerSource">
                   <Icon size={13} />
-                  <span>{citation.sourceIndex || index + 1}</span>
-                </div>
-                <div className="citationBody">
-                  <div className="citationMeta">
-                    <span>{citationLabel(citation.type)}</span>
-                    {typeof citation.score === 'number' ? <span>相关度 {citation.score.toFixed(2)}</span> : null}
-                  </div>
-                  {isWebUrl ? (
-                    <a className="citationTitle" href={citation.url || ''} target="_blank" rel="noreferrer">
-                      {title}
-                      <ExternalLink size={12} />
-                    </a>
-                  ) : (
-                    <div className="citationTitle">{title}</div>
-                  )}
-                  {citation.snippet ? <div className="citationSnippet">{citation.snippet}</div> : null}
-                </div>
+                  <span>{citation.documentName || citationLabel(citation.type)}</span>
+                </span>
+                <span className="citationDrawerIndex">{citation.sourceIndex || index + 1}</span>
               </div>
-            )
-          })}
-        </div>
-      ) : null}
-    </div>
+              {isWebUrl ? (
+                <a className="citationDrawerTitle" href={citation.url || ''} target="_blank" rel="noreferrer">
+                  {title}
+                  <ExternalLink size={12} />
+                </a>
+              ) : (
+                <div className="citationDrawerTitle">{title}</div>
+              )}
+              {citation.snippet ? <div className="citationDrawerSnippet">{citation.snippet}</div> : null}
+              {typeof citation.score === 'number' ? <div className="citationDrawerMeta">相关度 {citation.score.toFixed(2)}</div> : null}
+            </div>
+          )
+        })}
+      </div>
+    </aside>
   )
 }
 
+function CitationPanel({ citations, onOpen }: { citations: Citation[]; onOpen?: (citations: Citation[]) => void }) {
+  if (!citations.length) return null
+  return (
+    <div className="messageCitations">
+      <button type="button" className="citationReferencePill" onClick={() => onOpen?.(citations)}>
+        <span>参考{citations.length}条资料</span>
+        <span className="citationReferenceArrow"><ChevronRight size={13} /></span>
+      </button>
+    </div>
+  )
+}
+function AssistantMessageActions({ content, onRetry }: { content: string; onRetry?: () => void }) {
+  const [copied, setCopied] = useState(false)
+  const [feedback, setFeedback] = useState<'up' | 'down' | null>(null)
+  const [speaking, setSpeaking] = useState(false)
+
+  useEffect(() => () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+  }, [])
+
+  function handleCopy() {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  function handleSpeak() {
+    if (!('speechSynthesis' in window)) return
+    if (speaking) {
+      window.speechSynthesis.cancel()
+      setSpeaking(false)
+      return
+    }
+    const utterance = new SpeechSynthesisUtterance(content)
+    utterance.lang = 'zh-CN'
+    utterance.onend = () => setSpeaking(false)
+    utterance.onerror = () => setSpeaking(false)
+    window.speechSynthesis.speak(utterance)
+    setSpeaking(true)
+  }
+
+  async function handleShare() {
+    if (navigator.share) {
+      await navigator.share({ text: content }).catch(() => undefined)
+      return
+    }
+    await navigator.clipboard.writeText(content)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
+  return (
+    <div className="chatAssistantActions">
+      <div className="chatAssistantActionGroup">
+        <button className="chatAssistantActionBtn" onClick={handleCopy} title="复制" type="button">
+          {copied ? <Check size={18} /> : <Copy size={18} />}
+        </button>
+        {onRetry ? (
+          <button className="chatAssistantActionBtn" onClick={onRetry} title="重新生成" type="button">
+            <RotateCcw size={18} />
+          </button>
+        ) : null}
+        <button className={`chatAssistantActionBtn${speaking ? ' active' : ''}`} onClick={handleSpeak} title={speaking ? '停止朗读' : '朗读'} type="button">
+          <Volume2 size={19} />
+        </button>
+        <button
+          aria-pressed={feedback === 'up'}
+          className={`chatAssistantActionBtn${feedback === 'up' ? ' active' : ''}`}
+          onClick={() => setFeedback((value) => value === 'up' ? null : 'up')}
+          title="有帮助"
+          type="button"
+        >
+          <ThumbsUp size={18} />
+        </button>
+        <button
+          aria-pressed={feedback === 'down'}
+          className={`chatAssistantActionBtn${feedback === 'down' ? ' active' : ''}`}
+          onClick={() => setFeedback((value) => value === 'down' ? null : 'down')}
+          title="没有帮助"
+          type="button"
+        >
+          <ThumbsDown size={18} />
+        </button>
+        <button className="chatAssistantActionBtn" onClick={() => void handleShare()} title="分享" type="button">
+          <Share2 size={19} />
+        </button>
+        <button className="chatAssistantActionBtn" title="更多" type="button">
+          <MoreHorizontal size={20} />
+        </button>
+      </div>
+    </div>
+  )
+}
 function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
   if (!toolCalls.length) return null
   return (
@@ -464,6 +560,8 @@ export function BasicMessageBubble({
   onEdit,
   liveGeneration,
   approvalContent,
+  onOpenCitations,
+  onRetry,
 }: {
   message: Message
   onEdit?: (messageId: string, content: string) => boolean | void | Promise<boolean | void>
@@ -473,6 +571,8 @@ export function BasicMessageBubble({
     defaultExpanded?: boolean
   }
   approvalContent?: ReactNode
+  onOpenCitations?: (citations: Citation[]) => void
+  onRetry?: () => void
 }) {
   const [editing, setEditing] = useState(false)
   const [editContent, setEditContent] = useState(message.content)
@@ -592,7 +692,10 @@ export function BasicMessageBubble({
           <MarkdownRenderer content={message.content} />
           <SkillArtifactPanel artifacts={skillArtifacts} />
           {approvalContent}
-          <CitationPanel citations={citations} />
+          <CitationPanel citations={citations} onOpen={onOpenCitations} />
+          {!liveGeneration && message.content.trim() ? (
+            <AssistantMessageActions content={message.content} onRetry={onRetry} />
+          ) : null}
         </div>
       )}
     </div>

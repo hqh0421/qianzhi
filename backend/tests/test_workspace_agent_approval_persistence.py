@@ -2,7 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 from app.schemas.agent_chat import AgentChatRequest
-from app.schemas.agent_runtime import AgentRuntimeRunResponse
+from app.schemas.agent_runtime import AgentCitation, AgentRuntimeRunResponse
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.workspace_agent_handler import handle_workspace_agent_chat
 
@@ -41,6 +41,7 @@ def test_waiting_approval_requests_are_persisted_with_assistant_message(monkeypa
                 "approvalId": "approval-state-1",
                 "approvalRequests": [approval_request],
             },
+            citations=[AgentCitation(type="web", title="行情来源", url="https://example.com/a-share", sourceIndex=1)],
         )
 
     async def compress_history(*_args, **_kwargs):
@@ -89,6 +90,7 @@ def test_waiting_approval_requests_are_persisted_with_assistant_message(monkeypa
     assert response.approval_requests == [approval_request]
     assert added_messages[-1]["role"] == "assistant"
     assert added_messages[-1]["metadata"]["approvalRequests"] == [approval_request]
+    assert added_messages[-1]["metadata"]["citations"][0]["url"] == "https://example.com/a-share"
 
 
 def test_workspace_agent_forwards_server_trusted_actor_to_runtime(monkeypatch):
