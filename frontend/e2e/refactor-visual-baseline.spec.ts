@@ -490,12 +490,32 @@ test.describe('FR-000 visual baseline', () => {
               citations: [{ type: 'web', title: '资料来源', url: 'https://example.test/source' }],
             },
           },
-        ] : [{
-          id: 'visual-citation-user-2',
-          role: 'user',
-          content: '这是另一个会话。',
-          createdAt: '2026-08-15T00:01:00Z',
-        }],
+        ] : [
+          {
+            id: 'visual-citation-user-2',
+            role: 'user',
+            content: '第一个定位问题',
+            createdAt: '2026-08-15T00:01:00Z',
+          },
+          {
+            id: 'visual-citation-assistant-2',
+            role: 'assistant',
+            content: '用于验证主滚动容器的长回答。'.repeat(180),
+            createdAt: '2026-08-15T00:01:01Z',
+          },
+          {
+            id: 'visual-citation-user-3',
+            role: 'user',
+            content: '第二个定位问题',
+            createdAt: '2026-08-15T00:02:00Z',
+          },
+          {
+            id: 'visual-citation-assistant-3',
+            role: 'assistant',
+            content: '第二段回答。',
+            createdAt: '2026-08-15T00:02:01Z',
+          },
+        ],
       })
     })
 
@@ -519,6 +539,23 @@ test.describe('FR-000 visual baseline', () => {
     await expect(page.locator('.chatAssistantJumpToComposer')).toHaveCount(0)
     await expect(page.locator('.chatMainColumn')).toHaveCSS('overflow-y', 'auto')
     await expect(page.locator('.chatMessages')).toHaveCSS('overflow', 'visible')
+    await expect(page.locator('.chatInputArea')).toHaveCSS('position', 'sticky')
+
+    const composerBottomY = (await page.locator('.chatInputArea').boundingBox())?.y || 0
+    await page.locator('.chatMainColumn').evaluate((element) => element.scrollTo({ top: 0 }))
+    await expect.poll(async () => (await page.locator('.chatMainColumn').evaluate((element) => element.scrollTop))).toBeLessThanOrEqual(1)
+    const composerTopY = (await page.locator('.chatInputArea').boundingBox())?.y || 0
+    expect(Math.abs(composerBottomY - composerTopY)).toBeLessThanOrEqual(1)
+
+    await page.locator('.chatInputHistory').hover()
+    await page.getByRole('button', { name: '第二个定位问题', exact: true }).click()
+    await expect.poll(async () => {
+      const target = await page.locator('#chat-message-visual-citation-user-3').boundingBox()
+      const container = await page.locator('.chatMainColumn').boundingBox()
+      const composer = await page.locator('.chatInputArea').boundingBox()
+      if (!target || !container || !composer) return false
+      return target.y >= container.y && target.y < composer.y
+    }).toBe(true)
 
     await page.getByRole('button', { name: '审批 · 仅风险操作', exact: true }).click()
     const approvalMenu = page.locator('.agentApprovalDropdown')

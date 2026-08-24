@@ -214,8 +214,15 @@ export function ChatView({
     const container = messagesRef.current
     const message = document.getElementById(`chat-message-${messageId}`)
     if (container && message) {
-      const targetTop = message.offsetTop - Math.max(0, (container.clientHeight - message.clientHeight) / 2)
-      container.scrollTo({ top: targetTop, behavior: 'smooth' })
+      const containerRect = container.getBoundingClientRect()
+      const messageRect = message.getBoundingClientRect()
+      const composerHeight = container.querySelector<HTMLElement>('.chatInputArea')?.offsetHeight ?? 0
+      const visibleHeight = Math.max(0, container.clientHeight - composerHeight)
+      const targetTop = container.scrollTop
+        + messageRect.top
+        - containerRect.top
+        - Math.max(24, (visibleHeight - messageRect.height) / 2)
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' })
     }
     if (window.matchMedia('(max-width: 760px)').matches) setHistoryOpen(false)
   }
@@ -269,7 +276,7 @@ export function ChatView({
   return (
     <div className={`chatExperience${historyOpen ? ' historyOpen' : ''}`}>
       <section className={`chatView${!hasMessages ? ' chatLanding' : ''}${activeCitations.length ? ' withReferences' : ''}`}>
-        <div className="chatMainColumn">
+        <div className="chatMainColumn" onScroll={handleMessagesScroll} ref={messagesRef}>
       {userMessages.length > 0 ? <button
         className="chatHistoryToggle"
         aria-expanded={historyOpen}
@@ -291,7 +298,7 @@ export function ChatView({
 
       {/* ── 消息列表（有消息时显示）── */}
       {hasMessages && (
-        <div className="chatMessages" onScroll={handleMessagesScroll} ref={messagesRef}>
+        <div className="chatMessages">
           {orderedMessages.map((msg, index) => (
             <div id={`chat-message-${msg.id}`} key={msg.id}>
               <BasicMessageBubble
