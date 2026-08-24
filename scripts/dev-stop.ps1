@@ -32,15 +32,13 @@ Stop-DevPythonProcess -Label "Celery watcher" -CommandPattern "watchfiles.*dev-c
 
 # 3. Kill pnpm / node (frontend)
 Write-Host "Stopping frontend (pnpm dev)..."
-Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.CommandLine -match "next-server|pnpm|qianzhi" } catch { $false }
+$frontendPathPattern = [regex]::Escape((Join-Path $root "frontend"))
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -match '^(node|pnpm)(\.exe|\.cmd)?$' -and
+    ($_.CommandLine -match $frontendPathPattern -or $_.CommandLine -match 'next(\.exe)? dev')
 } | ForEach-Object {
-    Write-Host "  Killing PID $($_.Id)"
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-}
-Get-Process -Name pnpm -ErrorAction SilentlyContinue | ForEach-Object {
-    Write-Host "  Killing PID $($_.Id)"
-    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+    Write-Host "  Killing frontend PID $($_.ProcessId)"
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
 }
 
 # 4. Kill backend/frontend terminal windows

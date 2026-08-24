@@ -34,8 +34,7 @@ V2 回答的问题是：
 | :--- | :--- |
 | 用户与工作区 | 企业组织、细粒度权限、服务账号、SSO/SCIM/MFA 和完整资源隔离 |
 | Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理，以及固定路由/委派评测集和质量阈值 |
-| Agent SDK 与高码开发 | 内部 SDK 重构、V1 草稿迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[高码子智能体开发与同步](09-agent-code-development.md) |
-| Agent Harness 与场景化高码开发 | 面向交付/售前的高码场景包、mock 演示与可演进 Agent Package；详见[Agent Harness](10-agent-harness.md) |
+| Agent SDK、Harness 与高码开发 | 内部 SDK 重构、Harness runtime hooks、V1 草稿/场景包迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[统一规划](09-agent-code-development.md) |
 | 工作流 | 版本、乐观锁、事务、幂等、资源授权、发布与回滚；详见[工作流生产化](03-workflow-production.md) |
 | 知识库与文件 | 大规模异步处理、版本治理、权限继承、引用追踪、数据保留与清理 |
 | 模型与 Credentials | 企业凭据中心、密钥轮换、配额、成本、模型路由与降级 |
@@ -72,3 +71,30 @@ V2 回答的问题是：
 - 每项生产能力必须有明确故障模型、验收标准和自动化证据。
 - 企业交付采用“确定性业务骨架 + 有边界的智能节点”，生产流程不得依赖模型临场自由修改。
 - V2 需求可以在 V1 阶段预留接口，但不得反向拖慢 V1 演示闭环。
+
+## 7. 交付波次
+
+V2 按依赖关系推进，不按页面或模块平均铺开：
+
+| 波次 | 目标 | 核心交付 | 退出门槛 |
+| :--- | :--- | :--- | :--- |
+| V2-A 生产基础 | 让 V1 主链可安全、可恢复、可观测运行 | 强隔离 Sandbox、统一 Credentials、任务队列与取消恢复、完整 trace、备份恢复基线 | 安全测试、故障注入、恢复演练和 SLO 基线通过 |
+| V2-B 领域生产化 | 补齐真实客户高价值链路 | 工作流版本/事务/触发器，RAG 大文件/多模态/引用，Agent lifecycle/eval，连接器真实租户与 Webhook | 目标客户场景具备固定数据集、质量阈值和容量报告 |
+| V2-C 企业交付 | 形成可治理、可升级的交付产品 | SSO/SCIM/MFA/RBAC、Agent Package/CLI/Git、资源级 Grant、灰度/回滚、私有化运维 | 多环境发布、权限矩阵、供应链和升级回滚验收通过 |
+
+优先级由客户允许的数据范围、真实连接器和运行规模校准。未经过 V2-A 门禁的能力只能作为
+内部预览或受控试点，不能承诺多租户生产交付。
+
+## 8. 统一专项入口
+
+| 专项 | 产品/进度入口 |
+| :--- | :--- |
+| Agent SDK、Harness 与高码 | [Agent 统一规划](09-agent-code-development.md) |
+| 工作流生产化 | [工作流规划](03-workflow-production.md)、[进度台账](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
+| 生产运行与治理 | [生产治理](08-production-governance.md) |
+| 企业身份与权限 | [用户管理演进](../USER_MANAGEMENT.md)、[进度台账](../../progress/USER_MANAGEMENT_PROGRESS.md) |
+| RAG / Graph RAG | [RAG 台账](../../progress/RAG_PROGRESS.md)、[Graph RAG 台账](../../progress/GRAPH_RAG_PROGRESS.md) |
+| 动态网页 | [动态页面抓取台账](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
+
+专项文档只维护本领域未完成范围和验收证据；跨模块优先级与最终状态统一进入
+[项目总览](../../progress/PROJECT_STATUS.md)。

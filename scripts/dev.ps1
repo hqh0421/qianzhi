@@ -11,6 +11,21 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $originalDir = Get-Location
 
+function Assert-CommandAvailable([string]$Name, [string]$InstallHint) {
+    if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
+        throw "缺少命令 '$Name'。$InstallHint"
+    }
+}
+
+Assert-CommandAvailable "docker" "请安装并启动 Docker Desktop。"
+Assert-CommandAvailable "uv" "请安装 uv，并确保它已加入 PATH。"
+Assert-CommandAvailable "pnpm" "请通过 Corepack 或 npm 安装 pnpm 10。"
+
+docker compose version | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "当前 Docker 未提供 Compose v2；请升级 Docker Desktop。"
+}
+
 $oauthCallbackBaseUrl = $OAuthCallbackBaseUrl.TrimEnd('/')
 if ($oauthCallbackBaseUrl -notmatch '^https?://[^/]+$') {
     throw "OAuthCallbackBaseUrl 必须是包含协议、主机和可选端口的基础地址，例如 http://localhost:3000"
@@ -58,7 +73,14 @@ if (-not (Test-Path "$backendDir\.venv\Scripts\activate.ps1")) {
     Write-Host "  Creating .venv with Python 3.12..."
     Set-Location $backendDir
     uv venv --python 3.12
-    uv sync
+}
+
+Write-Host "  Synchronizing locked backend development dependencies..."
+Set-Location $backendDir
+uv sync --extra dev --frozen
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  Backend dependency sync failed." -ForegroundColor Red
+    exit 1
 }
 
 Write-Host "  Applying Alembic migrations..."
@@ -70,8 +92,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 uv run python -m alembic check
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "  ORM models changed without a matching migration (warning only)." -ForegroundColor Yellow
+    Write-Host "  ORM models changed without a matching migration; startup aborted." -ForegroundColor Red
     Write-Host "  Generate one if needed: uv run python -m alembic revision --autogenerate -m 'describe_change'" -ForegroundColor DarkGray
+    exit 1
 }
 Write-Host "  Database schema is at Alembic head." -ForegroundColor Green
 
@@ -98,8 +121,6 @@ Write-Host "  Celery Worker started in new window" -ForegroundColor Green
 Write-Host ""
 Write-Host "[4/5] Starting frontend (Next.js + pnpm dev --turbopack)..."
 $webDir = "$root\frontend"
-
- $nextDevDir = Join-Path -Path $webDir -ChildPath '.next-dev'
 
 # 清除旧版 webpack 缓存，避免 Turbopack 不兼容
 $nextDevDir = "$webDir\.next-dev"

@@ -562,7 +562,11 @@ def _attach_integration_tools_to_workflow_subagent(
         block_start = existing_prompt.rfind("\n\n## 当前成员可用的第三方应用动作", 0, start)
         prefix = existing_prompt[:block_start if block_start >= 0 else start]
         suffix_start = existing_prompt.find("</workflow_integration_catalog>", start)
-        suffix = "" if block_start >= 0 else (existing_prompt[suffix_start + len("</workflow_integration_catalog>"):] if suffix_start >= 0 else "")
+        suffix = ""
+        if block_start < 0 and suffix_start >= 0:
+            suffix = existing_prompt[
+                suffix_start + len("</workflow_integration_catalog>"):
+            ]
         workflow_agent.system_prompt = prefix + integration_prompt.lstrip("\n") + suffix
     else:
         workflow_agent.system_prompt += integration_prompt
@@ -613,7 +617,10 @@ async def _attach_bound_workspace_agents(
             for item in revision.snapshot.get("resolvedWorkflowTools", []):
                 if not isinstance(item, dict):
                     continue
-                workflow_tool = await workflow_tool_service.get_by_id(workspace_id, str(item.get("workflowToolId") or ""))
+                workflow_tool = await workflow_tool_service.get_by_id(
+                    workspace_id,
+                    str(item.get("workflowToolId") or ""),
+                )
                 if workflow_tool is None:
                     continue
                 tool_registry.register(workflow_tool_service.build_tool_definition(
@@ -793,6 +800,11 @@ class AgentRuntime:
             workspace_id=request.workspace_id,
             actor_user_id=trusted_actor_id,
         )
+        # Harness/request-scoped tools must exist before child tool views are
+        # built; otherwise an injected subagent cannot receive its declared
+        # injected tools.
+        for extra_tool in extra_tools or ():
+            full_registry.register(extra_tool)
         default_subagent_registry = create_default_subagent_registry()
         for extra_subagent in extra_subagents or ():
             default_subagent_registry.register(extra_subagent)
@@ -818,8 +830,6 @@ class AgentRuntime:
         subagent_tool_registry = _build_subagent_tool_registry(full_registry, subagent_registry)
 
         registry = full_registry
-        for extra_tool in extra_tools or ():
-            registry.register(extra_tool)
         if requested_tool_names:
             allowed_tool_names = _build_main_agent_allowed_tool_names(
                 registry,

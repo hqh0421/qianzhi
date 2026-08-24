@@ -1,10 +1,10 @@
-# V2 高码子智能体开发与同步产品规划
+# V2 Agent SDK、Harness 与高码开发产品规划
 
 版本：V2.0
 
-更新时间：2026-07-29
+更新时间：2026-08-24
 
-状态：由 V1 移入 V2 的内部 SDK 与高码开发生产化专项
+状态：V1 Harness Phase 1 仅作内部预览；正式 SDK、Harness、Agent Package 与治理统一由 V2 承接
 
 前置能力：[V1 智能体库与智能生成](../v1/09-agent-library-builder.md)
 
@@ -214,7 +214,28 @@ V2 可以先交付纯声明式高码标准，再根据真实需求开放受支�
 
 ## 11. V2 分期
 
-### 11.1 V2-A：内部 SDK 与兼容迁移
+### 11.1 Harness Phase 1 兼容与演进
+
+Harness 是 Runtime 之上的开发者组装层，不是新的执行引擎。V1 验证期已落地内部
+Phase 1 骨架：
+
+- `create_agent()` 将额外工具和一级子智能体注入现有 `AgentRuntime`；
+- `MockBackend` 将声明式 mock 路由转换为 Agent Tool；
+- `ScenarioLoader` / `ScenarioRunner` 加载 `agent.yaml`、`demo.yaml` 和基础断言；
+- `agent-scenarios/forex-assistant/` 与 `scripts/run-scenario.py` 提供内部示例。
+
+该骨架不进入 V1 产品验收。V2 将它并入正式 Agent Package，而不是继续发展一套平行定义：
+
+- 接通 model request/response、tool execution、after-agent 等 runtime hooks；
+- 实现 skills、memory、permissions、summarization、trace 等治理 middleware；
+- 增加 Workspace、Filesystem、Sandbox backend；
+- 把场景包 schema、eval 报告、CLI、版本和发布统一到 Agent Definition；
+- 演示中心只消费已校验场景包，不另存一份 Agent 配置。
+
+新增场景的目标是验证可复用标准，不以场景数量作为生产完成度。默认保持一级委派，
+不开放无限递归子智能体。
+
+### 11.2 V2-A：内部 SDK 与兼容迁移
 
 - 正式 Agent Definition 与版本策略。
 - AgentExecutionContext、类型化事件和结果。
@@ -224,7 +245,7 @@ V2 可以先交付纯声明式高码标准，再根据真实需求开放受支�
 - `Agent Draft Spec V1` 迁移器和兼容回归测试。
 - 将现有六个内置领域子智能体迁入内部 SDK。
 
-### 11.2 V2-B：运行策略与声明式高码标准
+### 11.3 V2-B：运行策略与声明式高码标准
 
 - 实现并评测 `plan_and_execute`，包括计划状态、重规划和断点恢复。
 - 根据真实场景验证后再开放 evaluator-optimizer 与确定性工作流策略。
@@ -234,14 +255,14 @@ V2 可以先交付纯声明式高码标准，再根据真实需求开放受支�
 - Tool、Skill、MCP、Workflow、Knowledge 引用。
 - 本地包和 CLI 来源。
 
-### 11.3 V2-C：仓库同步与团队治理
+### 11.4 V2-C：仓库同步与团队治理
 
 - Git 手动同步、diff 和 commit 追踪。
 - 团队审核、发布策略和签名。
 - CI 检查与经授权的自动同步。
 - 多环境发布和兼容性报告。
 
-### 11.4 V2-D：受控代码扩展
+### 11.5 V2-D：受控代码扩展
 
 - 独立代码沙箱和受支持语言。
 - 依赖构建、扫描、配额和运行审计。

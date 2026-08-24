@@ -65,6 +65,7 @@ venv/
 .conda/
 .python-version
 uv.lock
+!backend/uv.lock
 
 # Celery
 celerybeat-schedule

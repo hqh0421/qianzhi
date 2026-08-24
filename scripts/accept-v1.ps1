@@ -43,6 +43,12 @@ try {
                 tests/test_workflow_cancellation.py `
                 tests/test_workspace_agent_catalog.py `
                 tests/test_workspace_agent_run_service.py `
+                tests/test_agent_harness.py `
+                tests/test_super_agent_tool_policy.py `
+                tests/test_workspace_agent_routing.py `
+                tests/test_agent_approval_resume.py `
+                tests/test_agent_approval_decision_schema.py `
+                tests/test_subagent_execution_strategy.py `
                 tests/test_file_scope_permissions.py `
                 tests/test_knowledge_task_workspace_scope.py `
                 tests/test_model_authorization.py

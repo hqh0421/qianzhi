@@ -40,10 +40,11 @@ def test_create_agent_injects_mock_tools_and_first_level_subagents() -> None:
                     "name": "reviewer",
                     "description": "Review results",
                     "system_prompt": "Review the supplied result.",
+                    "tools": ["read_quote"],
                 }
             ],
         )
 
     assert [tool.name for tool in agent.tools] == ["read_quote"]
     assert [subagent.name for subagent in agent.subagents] == ["reviewer"]
-    assert agent.subagents[0].tools == []
+    assert agent.subagents[0].tools == ["read_quote"]

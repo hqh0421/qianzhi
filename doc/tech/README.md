@@ -1,6 +1,6 @@
 # 技术架构索引
 
-更新时间：2026-08-23
+更新时间：2026-08-24
 
 `doc/tech/` 只维护架构、契约、边界和开发规范；跨模块完成度与最终验收进入[项目总览](../progress/PROJECT_STATUS.md)，只有未闭环专项保留独立台账。代码事实冲突时，以代码、迁移、测试和[代码事实基线](../CODE_SYNC_BASELINE.md)为准。
 
@@ -18,7 +18,7 @@
 | 用户、工作区、权限 | [用户管理与权限](USER_MANAGEMENT_REFERENCE.md) | [配置与密钥](CONFIGURATION_STRATEGY.md) | [用户管理](../progress/USER_MANAGEMENT_PROGRESS.md) |
 | 全局主 Agent、工作流局部编排器、子智能体与会话 | [V1 架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](AGENT_TECH_IMPLEMENTATION.md)、[会话系统](CONVERSATION_SYSTEM.md) | [SSE](SSE_TRANSPORT.md)、[主流 Agent 框架对比](AGENT_FRAMEWORK_COMPARISON.md) | [项目总览](../progress/PROJECT_STATUS.md)、[附件 QA](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 智能体库与生成 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | V1 基线、Agent Runtime | [项目总览](../progress/PROJECT_STATUS.md) |
-| Agent 高码开发 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | [V2 高码开发](../prd/v2/09-agent-code-development.md) | [项目总览](../progress/PROJECT_STATUS.md) |
+| Agent SDK、Harness 与高码开发 | [Agent Harness](AGENT_HARNESS_ARCHITECTURE.md)、[AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | [V2 统一规划](../prd/v2/09-agent-code-development.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 工作流、流程应用 | [统一节点输入契约](WORKFLOW_NODE_INPUT_CONTRACT.md)、[Workflow-as-Tool](WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](WORKFLOW_EXECUTION_ENGINE.md) | [节点体系](NODE_ELEMENTS.md)、[节点开发规范](NODE_DEV_STANDARDS.md)、[联网查询节点](WORKFLOW_SEARCH_NODE.md) | [工作流生产化](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 知识库、RAG、Graph RAG | [RAG](RAG_TECH_IMPLEMENTATION.md)、[Graph RAG](GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | [文件系统](FILE_SYSTEM_IMPLEMENTATION.md) | [RAG](../progress/RAG_PROGRESS.md)、[Graph RAG](../progress/GRAPH_RAG_PROGRESS.md) |
 | 文件与附件 | [文件系统](FILE_SYSTEM_IMPLEMENTATION.md) | RAG、Agent Runtime | [附件 QA](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |

@@ -1,7 +1,6 @@
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "frontend"
 
@@ -37,14 +36,16 @@ class FrontendConversationContextIsolationTests(unittest.TestCase):
         self.assertIn("{ activateModule: false }", page)
 
     def test_conversation_history_load_cannot_overwrite_a_background_stream(self) -> None:
-        controller = (WEB / "features" / "conversations" / "hooks" / "use-conversation-list-controller.ts").read_text(encoding="utf-8")
+        controller = (WEB / "features" / "conversations" / "hooks" / "use-conversation-list-controller.ts").read_text(
+            encoding="utf-8"
+        )
 
         self.assertIn(
-            "const targetContextKey = useConversationStore.getState().contextKey",
+            "const targetContextKey = activateConversationContext(conversation.id)",
             controller,
         )
         self.assertIn(
-            "latestStore.getContextSnapshot(targetContextKey).isGenerating",
+            "isConversationContextGenerating(targetContextKey)",
             controller,
         )
         self.assertIn(
@@ -54,17 +55,25 @@ class FrontendConversationContextIsolationTests(unittest.TestCase):
 
     def test_sidebar_actions_remain_visible_and_workflow_rename_is_inline(self) -> None:
         page = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
-        conversation_row = (WEB / "features" / "conversations" / "components" / "sidebar-conversation-row.tsx").read_text(encoding="utf-8")
-        workflow_row = (WEB / "features" / "workflows" / "components" / "sidebar-workflow-row.tsx").read_text(encoding="utf-8")
-        workflow_controller = (WEB / "features" / "workflows" / "hooks" / "use-workflow-list-controller.ts").read_text(encoding="utf-8")
+        conversation_row = (
+            WEB / "features" / "conversations" / "components" / "sidebar-conversation-row.tsx"
+        ).read_text(encoding="utf-8")
+        workflow_row = (WEB / "features" / "workflows" / "components" / "sidebar-workflow-row.tsx").read_text(
+            encoding="utf-8"
+        )
+        workflow_controller = (WEB / "features" / "workflows" / "hooks" / "use-workflow-list-controller.ts").read_text(
+            encoding="utf-8"
+        )
         workflow_api = (WEB / "features" / "workflows" / "api" / "workflows.ts").read_text(encoding="utf-8")
-        delete_dialog = (WEB / "features" / "workspace" / "components" / "sidebar-delete-dialog.tsx").read_text(encoding="utf-8")
+        delete_dialog = (WEB / "features" / "workspace" / "components" / "sidebar-delete-dialog.tsx").read_text(
+            encoding="utf-8"
+        )
         styles = (WEB / "app" / "page.css").read_text(encoding="utf-8")
 
-        self.assertIn('aria-label={`管理会话：${displayConversationTitle(conv.title)}`}', conversation_row)
+        self.assertIn("aria-label={`管理会话：${displayConversationTitle(conv.title)}`}", conversation_row)
         self.assertIn("{conv.pinned ? '取消置顶' : '置顶'}", conversation_row)
         self.assertIn('aria-label="工作流名称"', workflow_row)
-        self.assertIn('onBlur={() => void onSubmitRename(conv)}', conversation_row)
+        self.assertIn("onBlur={() => void onSubmitRename(conv)}", conversation_row)
         self.assertIn("onBlur={() => void onSubmitRename(item)}", workflow_row)
         self.assertIn('className="sidebarDeleteOverlay"', delete_dialog)
         self.assertNotIn("window.prompt('重命名工作流'", workflow_controller)
@@ -81,8 +90,12 @@ class FrontendConversationContextIsolationTests(unittest.TestCase):
 
     def test_sidebar_history_load_failure_is_retryable_and_keeps_existing_items(self) -> None:
         page = (WEB / "app" / "page.tsx").read_text(encoding="utf-8")
-        controller = (WEB / "features" / "conversations" / "hooks" / "use-conversation-list-controller.ts").read_text(encoding="utf-8")
-        status = (WEB / "features" / "conversations" / "components" / "sidebar-conversation-status.tsx").read_text(encoding="utf-8")
+        controller = (WEB / "features" / "conversations" / "hooks" / "use-conversation-list-controller.ts").read_text(
+            encoding="utf-8"
+        )
+        status = (WEB / "features" / "conversations" / "components" / "sidebar-conversation-status.tsx").read_text(
+            encoding="utf-8"
+        )
         start = controller.index("const loadConversations = useCallback")
         end = controller.index("\n  useEffect", start)
         load_flow = controller[start:end]

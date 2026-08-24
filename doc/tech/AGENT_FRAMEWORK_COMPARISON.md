@@ -319,7 +319,7 @@ flowchart LR
 
 ## 7. 与 V2 高码规划的关系
 
-本对比文档的优化方向与 [V2 高码子智能体开发与同步产品规划](../prd/v2/09-agent-code-development.md) 直接衔接：
+本对比文档的优化方向与 [V2 Agent SDK、Harness 与高码开发规划](../prd/v2/09-agent-code-development.md) 直接衔接：
 
 - V2 的 `AgentStrategy`（react / plan_and_execute / evaluator_optimizer / deterministic_workflow）正是本文档 P0-1"执行策略对象化"的产品化落地。
 - V2 的 `AgentDefinition / AgentExecutionContext / AgentResult / AgentEvent` 对应本文档 P0-2/P0-3 的状态与观测抽象。

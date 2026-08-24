@@ -62,8 +62,7 @@ V2 生产化与高码专项：
 | :--- | :--- |
 | 工作流生产化 | [`03-workflow-production.md`](prd/v2/03-workflow-production.md) |
 | 生产运行与治理 | [`08-production-governance.md`](prd/v2/08-production-governance.md) |
-| Agent SDK 与高码开发 | [`09-agent-code-development.md`](prd/v2/09-agent-code-development.md) |
-| Agent Harness 与场景化高码开发 | [`10-agent-harness.md`](prd/v2/10-agent-harness.md) |
+| Agent SDK、Harness 与高码开发 | [`09-agent-code-development.md`](prd/v2/09-agent-code-development.md) |
 
 ### 技术文档（按功能模块）
 
@@ -120,7 +119,7 @@ V2 生产化与高码专项：
 
 - **想了解产品全貌**：`doc/prd/v1/README.md`
 - **想了解 Agent 核心**：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
-- **想了解 Agent Harness 与高码场景**：`doc/tech/AGENT_HARNESS_ARCHITECTURE.md` → `doc/prd/v2/10-agent-harness.md`
+- **想了解 Agent Harness 与高码场景**：`doc/tech/AGENT_HARNESS_ARCHITECTURE.md` → `doc/prd/v2/09-agent-code-development.md`
 - **想了解工作流**：`doc/tech/WORKFLOW_NODE_INPUT_CONTRACT.md` → `doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
 - **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
 - **想了解知识图谱 / Graph RAG**：`doc/tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md` + `doc/progress/GRAPH_RAG_PROGRESS.md`
