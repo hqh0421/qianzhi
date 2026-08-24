@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
@@ -24,6 +25,7 @@ from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.subagent import (
+    SubAgentDefinition,
     SubAgentInput,
     SubAgentRegistry,
     _collect_block_id_mapping,
@@ -33,7 +35,7 @@ from app.core.agent.subagent import (
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
-from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
 from app.core.model.provider import resolve_openai_reasoning_effort, resolve_thinking_level
 from app.libs.logging import get_logger, safe_log_preview
@@ -661,6 +663,8 @@ class AgentRuntime:
         initial_block_id_mapping: dict[str, str] | None = None,
         preapproved_tool_names: set[str] | None = None,
         trusted_actor_id: str | None = None,
+        extra_tools: Sequence[AgentToolDefinition] | None = None,
+        extra_subagents: Sequence[SubAgentDefinition] | None = None,
     ) -> AgentRuntimeRunResponse:
         """Run the agent loop.
 
@@ -790,6 +794,8 @@ class AgentRuntime:
             actor_user_id=trusted_actor_id,
         )
         default_subagent_registry = create_default_subagent_registry()
+        for extra_subagent in extra_subagents or ():
+            default_subagent_registry.register(extra_subagent)
         if isinstance(session, AsyncSession):
             await _attach_bound_workspace_agents(
                 session, request.workspace_id, default_subagent_registry, full_registry
@@ -812,6 +818,8 @@ class AgentRuntime:
         subagent_tool_registry = _build_subagent_tool_registry(full_registry, subagent_registry)
 
         registry = full_registry
+        for extra_tool in extra_tools or ():
+            registry.register(extra_tool)
         if requested_tool_names:
             allowed_tool_names = _build_main_agent_allowed_tool_names(
                 registry,

@@ -56,13 +56,14 @@ V1 分模块 PRD：
 | 插件与集成 | [`07-plugins-integrations.md`](prd/v1/07-plugins-integrations.md) |
 | 运行与治理 | [`08-operations-governance.md`](prd/v1/08-operations-governance.md) |
 
-V2 生产化专项：
+V2 生产化与高码专项：
 
 | 模块 | 文档 |
 | :--- | :--- |
 | 工作流生产化 | [`03-workflow-production.md`](prd/v2/03-workflow-production.md) |
 | 生产运行与治理 | [`08-production-governance.md`](prd/v2/08-production-governance.md) |
 | Agent SDK 与高码开发 | [`09-agent-code-development.md`](prd/v2/09-agent-code-development.md) |
+| Agent Harness 与场景化高码开发 | [`10-agent-harness.md`](prd/v2/10-agent-harness.md) |
 
 ### 技术文档（按功能模块）
 
@@ -71,8 +72,10 @@ V2 生产化专项：
 | 模块 | 文档 | 说明 |
 | :--- | :--- | :--- |
 | Agent / Copilot | [`doc/tech/AGENT_TECH_IMPLEMENTATION.md`](tech/AGENT_TECH_IMPLEMENTATION.md) | AgentRuntime 内核、主从多智能体、统一入口 |
+| Agent Harness | [`doc/tech/AGENT_HARNESS_ARCHITECTURE.md`](tech/AGENT_HARNESS_ARCHITECTURE.md) | 高码场景组装层：create_agent、middleware、backend、场景包 |
 | AI 生成子智能体 | [`doc/tech/AI_AGENT_GENERATION_ARCHITECTURE.md`](tech/AI_AGENT_GENERATION_ARCHITECTURE.md) | 主流方案调研、能力目录、结构化草稿、校验、测试与发布 |
 | 工作流引擎 | [`doc/tech/WORKFLOW_EXECUTION_ENGINE.md`](tech/WORKFLOW_EXECUTION_ENGINE.md) | 执行引擎方案、节点 handler 契约、DAG 校验 |
+| 工作流输入契约 | [`doc/tech/WORKFLOW_NODE_INPUT_CONTRACT.md`](tech/WORKFLOW_NODE_INPUT_CONTRACT.md) | 节点定义、生成同构、入口输入、单节点依赖推导与变更门禁 |
 | 工作流工具 | [`doc/tech/NODE_ELEMENTS.md`](tech/NODE_ELEMENTS.md) | 能力来源、核心节点 + 动态工具生态 |
 | 节点开发 | [`doc/tech/NODE_DEV_STANDARDS.md`](tech/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |
 | 知识库 / RAG | [`doc/tech/RAG_TECH_IMPLEMENTATION.md`](tech/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
@@ -117,7 +120,8 @@ V2 生产化专项：
 
 - **想了解产品全貌**：`doc/prd/v1/README.md`
 - **想了解 Agent 核心**：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
-- **想了解工作流**：`doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
+- **想了解 Agent Harness 与高码场景**：`doc/tech/AGENT_HARNESS_ARCHITECTURE.md` → `doc/prd/v2/10-agent-harness.md`
+- **想了解工作流**：`doc/tech/WORKFLOW_NODE_INPUT_CONTRACT.md` → `doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
 - **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
 - **想了解知识图谱 / Graph RAG**：`doc/tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md` + `doc/progress/GRAPH_RAG_PROGRESS.md`
 - **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`

@@ -1,0 +1,26 @@
+name: 外汇询价完整演示
+description: 演示正常询价→锁价→风控→成交全流程
+
+setup:
+  - reset_backend
+
+steps:
+  - id: 1
+    user: |
+      我是初级交易员张伟，客户宁波海畅外贸要买入 200 万美元即期，
+      请帮我询价并处理后续流程。
+    expect:
+      - tool_called: forex_quote
+      - tool_called: forex_lock
+
+  - id: 2
+    user: |
+      锁价通过了，请继续完成风控和成交。
+    expect:
+      - tool_called: forex_risk_check
+      - tool_called: forex_deal
+      - response_contains: 成交
+
+assert:
+  - type: tool_called
+    tool: forex_deal

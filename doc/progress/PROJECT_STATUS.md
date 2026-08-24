@@ -4,6 +4,15 @@
 
 状态：V1 功能与工程基线已封板；后续新增能力和生产化治理统一进入 V2。
 
+## 2026-08-24 Agent Harness Phase 1 内部骨架
+
+- 新增 `backend/app/core/agent/harness/`，提供 `create_agent()`、`MockBackend`、基础 middleware
+  协议和场景包 loader/runner；首个 `agent-scenarios/forex-assistant/` 用于内部 mock 演示验证。
+- Harness 通过 `extra_tools` / `extra_subagents` 复用现有 `AgentRuntime`，不替换 V1 已冻结的
+  Framework + Runtime，也不开放子智能体递归。
+- 当前仅定义 `before_agent` 基础调用；runtime hooks、skills、memory、permissions、完整评测、
+  Workspace/Sandbox backend 和 Agent Package 属于 V2，不作为 V1 封板退出条件。
+
 本文是项目唯一跨模块进度总览。已完成事项只保留最终结论和验收证据，不再维护逐日开发流水；仍在推进的专项才保留独立台账。代码、迁移和测试仍是最终事实来源，跨模块实现摘要见[代码事实基线](../CODE_SYNC_BASELINE.md)。
 
 ## 1. V1 封板结论

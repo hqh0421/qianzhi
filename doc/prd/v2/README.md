@@ -35,6 +35,7 @@ V2 回答的问题是：
 | 用户与工作区 | 企业组织、细粒度权限、服务账号、SSO/SCIM/MFA 和完整资源隔离 |
 | Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理，以及固定路由/委派评测集和质量阈值 |
 | Agent SDK 与高码开发 | 内部 SDK 重构、V1 草稿迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[高码子智能体开发与同步](09-agent-code-development.md) |
+| Agent Harness 与场景化高码开发 | 面向交付/售前的高码场景包、mock 演示与可演进 Agent Package；详见[Agent Harness](10-agent-harness.md) |
 | 工作流 | 版本、乐观锁、事务、幂等、资源授权、发布与回滚；详见[工作流生产化](03-workflow-production.md) |
 | 知识库与文件 | 大规模异步处理、版本治理、权限继承、引用追踪、数据保留与清理 |
 | 模型与 Credentials | 企业凭据中心、密钥轮换、配额、成本、模型路由与降级 |

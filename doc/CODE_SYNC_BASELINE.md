@@ -148,6 +148,10 @@ FastAPI
 - 会话和消息持久化到 PostgreSQL，支持会话并发锁、自动标题、基础幂等和上下文压缩。
 - 新空对话采用懒创建，没有用户消息时不持久化空会话。
 - 完整 trace tree、统一工具预算策略和可学习路由尚未生产化；当前使用确定性置信规则作为固定基线。
+- `backend/app/core/agent/harness/` 已有内部 Phase 1 骨架：`create_agent()` 可把额外工具和
+  一级子智能体注入现有 `AgentRuntime`，`MockBackend` 与场景包 loader/runner 支持外汇示例。
+  该骨架不属于 V1 超级智能体生产基线；runtime middleware hooks、skills、memory、permissions、
+  完整 eval、Workspace/Sandbox backend 和 Agent Package 均归入 V2。
 
 ## 6. 文件与附件事实
 
