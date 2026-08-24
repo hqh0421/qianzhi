@@ -15043,6 +15043,9 @@ textarea {
 
 .chatView:not(.chatLanding) .chatInputArea,
 .chatView.withReferences .chatInputArea {
+  bottom: 0;
   margin-left: auto;
   margin-right: auto;
+  position: sticky;
+  z-index: 40;
 }
