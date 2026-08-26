@@ -130,18 +130,26 @@ function Copy-BundleFile {
 
 function Test-ProductionCompose {
     $composeFile = Join-Path $root "docker/docker-compose.bundle.yaml"
-    $originalToken = [Environment]::GetEnvironmentVariable("SKILL_RUNNER_INTERNAL_TOKEN", "Process")
-    $originalEncryptionKey = [Environment]::GetEnvironmentVariable("API_ENCRYPTION_KEY", "Process")
-    $originalCallbackUrl = [Environment]::GetEnvironmentVariable("INTEGRATION_OAUTH_CALLBACK_BASE_URL", "Process")
+    # Compose 中所有 ${VAR:?} 强制插值变量:校验时若环境未设置则注入占位值。
+    # 真实凭据只存在于部署机 docker/.env,构建机无需持有。
+    $placeholderVars = @(
+        "SECRET_KEY",
+        "POSTGRES_PASSWORD",
+        "REDIS_PASSWORD",
+        "MINIO_ROOT_USER",
+        "MINIO_ROOT_PASSWORD",
+        "CODE_EXECUTION_API_KEY",
+        "SKILL_RUNNER_INTERNAL_TOKEN",
+        "API_ENCRYPTION_KEY",
+        "INTEGRATION_OAUTH_CALLBACK_BASE_URL"
+    )
+    $originalValues = @{}
     try {
-        if (-not $originalToken) {
-            $env:SKILL_RUNNER_INTERNAL_TOKEN = "build-validation-only"
-        }
-        if (-not $originalEncryptionKey) {
-            $env:API_ENCRYPTION_KEY = "build-validation-only"
-        }
-        if (-not $originalCallbackUrl) {
-            $env:INTEGRATION_OAUTH_CALLBACK_BASE_URL = "https://build-validation-only.local"
+        foreach ($name in $placeholderVars) {
+            $originalValues[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
+            if (-not $originalValues[$name]) {
+                [Environment]::SetEnvironmentVariable($name, "build-validation-only", "Process")
+            }
         }
 
         docker compose -f $composeFile config --quiet
@@ -159,20 +167,12 @@ function Test-ProductionCompose {
             throw "Production Compose does not reference $skillRunnerRemoteLatest."
         }
     } finally {
-        if ($null -eq $originalToken) {
-            Remove-Item Env:SKILL_RUNNER_INTERNAL_TOKEN -ErrorAction SilentlyContinue
-        } else {
-            $env:SKILL_RUNNER_INTERNAL_TOKEN = $originalToken
-        }
-        if ($null -eq $originalEncryptionKey) {
-            Remove-Item Env:API_ENCRYPTION_KEY -ErrorAction SilentlyContinue
-        } else {
-            $env:API_ENCRYPTION_KEY = $originalEncryptionKey
-        }
-        if ($null -eq $originalCallbackUrl) {
-            Remove-Item Env:INTEGRATION_OAUTH_CALLBACK_BASE_URL -ErrorAction SilentlyContinue
-        } else {
-            $env:INTEGRATION_OAUTH_CALLBACK_BASE_URL = $originalCallbackUrl
+        foreach ($name in $placeholderVars) {
+            if ($null -eq $originalValues[$name]) {
+                [Environment]::SetEnvironmentVariable($name, $null, "Process")
+            } else {
+                [Environment]::SetEnvironmentVariable($name, $originalValues[$name], "Process")
+            }
         }
     }
 }
@@ -344,7 +344,13 @@ if (-not $Save) {
     @"
 Qianzhi stack bundle
 1. docker load -i images.tar
-2. Set a random SKILL_RUNNER_INTERNAL_TOKEN environment variable.
+2. Create a .env file next to docker-compose.yaml with strong random values for:
+   SECRET_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD, MINIO_ROOT_USER,
+   MINIO_ROOT_PASSWORD, CODE_EXECUTION_API_KEY, SKILL_RUNNER_INTERNAL_TOKEN,
+   API_ENCRYPTION_KEY, INTEGRATION_OAUTH_CALLBACK_BASE_URL
+   (note: POSTGRES_PASSWORD must match the password already set inside an
+    existing pgdata volume; MINIO root credentials must match an existing
+    minio_data volume or MinIO will fail to start)
 3. docker compose -f docker-compose.yaml up -d
 Included custom images:
 - $backendImageLatest
