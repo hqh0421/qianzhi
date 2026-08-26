@@ -1,9 +1,13 @@
-# 千智 Docker Compose - 开发模式
-# 用法：
-#   启动：docker compose up -d
-#   重启后端（代码改动后）：docker compose restart backend worker
-#   查看日志：docker compose logs -f backend
-#   停止：docker compose down
+# 千智 Docker Compose - 开发模式(2026-08-26 安全加固版)
+# 加固内容:
+#   1. 所有发布到宿主机的端口一律绑定 127.0.0.1,杜绝经公网/局域网直连容器服务。
+#   2. 弱口令(postgres/minioadmin/dify-sandbox)全部改为从 .env 插值。
+#   3. Redis 启用 requirepass;沙箱增加 no-new-privileges / pids_limit / mem_limit。
+# 用法:
+#   启动:docker compose up -d
+#   重启后端(代码改动后):docker compose restart backend worker
+#   查看日志:docker compose logs -f backend
+#   停止:docker compose down
 
 services:
   # Nginx 反向代理
@@ -22,7 +26,7 @@ services:
       - backend
     restart: unless-stopped
 
-  # Next.js 前端（开发模式：挂载源码 + 热重载）
+  # Next.js 前端(开发模式:挂载源码 + 热重载)
   web:
     image: node:22-alpine
     container_name: qianzhi-web
@@ -31,7 +35,7 @@ services:
     expose:
       - "8080"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ../frontend:/app
       - web_node_modules:/app/node_modules
@@ -40,7 +44,7 @@ services:
       - TZ=Asia/Shanghai
     restart: unless-stopped
 
-  # 数据库迁移是 API/Worker 的启动门禁，避免模型与表结构漂移。
+  # 数据库迁移是 API/Worker 的启动门禁,避免模型与表结构漂移。
   migrations:
     image: python:3.12-slim
     working_dir: /app
@@ -56,12 +60,12 @@ services:
       - ../backend:/app
       - backend_venv:/app/.venv
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
       - APP_ENV=development
       - TZ=Asia/Shanghai
     restart: "no"
 
-  # FastAPI 后端（开发模式：挂载源码 + uvicorn --reload）
+  # FastAPI 后端(开发模式:挂载源码 + uvicorn --reload)
   backend:
     image: python:3.12-slim
     container_name: qianzhi-backend
@@ -73,7 +77,7 @@ services:
     expose:
       - "8888"
     ports:
-      - "8888:8888"
+      - "127.0.0.1:8888:8888"
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -89,13 +93,13 @@ services:
       - ../backend:/app
       - backend_venv:/app/.venv
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/2
       - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:?请在 .env 配置 MINIO_ROOT_USER}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:?请在 .env 配置 MINIO_ROOT_PASSWORD}
       - MINIO_BUCKET=qianzhi
       - SEARXNG_URL=http://searxng:8080
       - APP_ENV=development
@@ -103,7 +107,7 @@ services:
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
-      - CODE_EXECUTION_API_KEY=dify-sandbox
+      - CODE_EXECUTION_API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
       - CODE_EXECUTION_SSL_VERIFY=true
       - CODE_EXECUTION_CONNECT_TIMEOUT=10
       - CODE_EXECUTION_READ_TIMEOUT=60
@@ -111,7 +115,7 @@ services:
       - CODE_EXECUTION_ENABLE_NETWORK=true
       - SKILL_RUNNER_ENABLED=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
-      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:-change-me-skill-runner}
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - OCR_SERVICE_URL=http://paddleocr:8000
       - TZ=Asia/Shanghai
     networks:
@@ -124,7 +128,7 @@ services:
     image: langgenius/dify-sandbox:0.2.12
     container_name: qianzhi-sandbox
     environment:
-      - API_KEY=dify-sandbox
+      - API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
       - GIN_MODE=release
       - WORKER_TIMEOUT=15
       - ENABLE_NETWORK=true
@@ -142,25 +146,29 @@ services:
       - ./volumes/sandbox/dependencies:/dependencies
       - ./volumes/sandbox/conf:/conf
     ports:
-      - "18194:18194"
+      - "127.0.0.1:18194:18194"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
     restart: unless-stopped
 
-  # 工作区 Skill 脚本执行服务：不持有数据库或 MinIO 凭据，不映射宿主机端口。
+  # 工作区 Skill 脚本执行服务:不持有数据库或 MinIO 凭据,不映射公网端口。
   qianzhi-skill-runner:
     build:
       context: ../backend/runtimes/skill_runner
       dockerfile: Dockerfile
     container_name: qianzhi-skill-runner
     environment:
-      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:-change-me-skill-runner}
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - SKILL_RUNNER_MAX_TIMEOUT_SECONDS=120
       - SKILL_RUNNER_MAX_MEMORY_BYTES=536870912
       - TZ=Asia/Shanghai
     expose:
       - "18295"
     ports:
-      # 开发模式的后端运行在宿主机，通过 localhost 调用 Skill Runner。
-      - "18295:18295"
+      # 开发模式的后端运行在宿主机,通过 localhost 调用 Skill Runner(仅绑定回环)。
+      - "127.0.0.1:18295:18295"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=128m
@@ -182,7 +190,7 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # Celery Worker（开发模式：挂载源码 + 热重载）
+  # Celery Worker(开发模式:挂载源码 + 热重载)
   worker:
     image: python:3.12-slim
     container_name: qianzhi-worker
@@ -206,19 +214,19 @@ services:
       - ../backend:/app
       - backend_venv:/app/.venv
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/2
       - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:?请在 .env 配置 MINIO_ROOT_USER}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:?请在 .env 配置 MINIO_ROOT_PASSWORD}
       - MINIO_BUCKET=qianzhi
       - SEARXNG_URL=http://searxng:8080
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
-      - CODE_EXECUTION_API_KEY=dify-sandbox
+      - CODE_EXECUTION_API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
       - CODE_EXECUTION_SSL_VERIFY=true
       - CODE_EXECUTION_CONNECT_TIMEOUT=10
       - CODE_EXECUTION_READ_TIMEOUT=60
@@ -226,7 +234,7 @@ services:
       - CODE_EXECUTION_ENABLE_NETWORK=true
       - SKILL_RUNNER_ENABLED=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
-      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:-change-me-skill-runner}
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - OCR_SERVICE_URL=http://paddleocr:8000
       - TZ=Asia/Shanghai
     networks:
@@ -234,20 +242,22 @@ services:
       - skill_runner_internal
     restart: unless-stopped
 
-  # PostgreSQL 数据库（带 pgvector 扩展）
+  # PostgreSQL 数据库(带 pgvector 扩展)
   db:
     image: docker.1ms.run/pgvector/pgvector:pg16
     container_name: qianzhi-db
     command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # 注意:生产/开发共用同一数据卷,密码已于 2026-08-26 在库内轮换,
+      # 此处必须与库内实际密码一致(见 .env 的 POSTGRES_PASSWORD)。
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}
       POSTGRES_DB: qianzhi
       TZ: Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "15432:5432"
+      - "127.0.0.1:15432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d qianzhi"]
       interval: 5s
@@ -262,32 +272,32 @@ services:
   redis:
     image: redis:7-alpine
     container_name: qianzhi-redis
-    command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && redis-server"]
+    command: ["sh", "-c", "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && redis-server --requirepass \"${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}\""]
     environment:
       - TZ=Asia/Shanghai
     volumes:
       - redisdata:/data
     ports:
-      - "16379:6379"
+      - "127.0.0.1:16379:6379"
     restart: unless-stopped
 
-  # MinIO 对象存储（S3 兼容，存储上传文件）
+  # MinIO 对象存储(S3 兼容,存储上传文件)
   minio:
     image: minio/minio:latest
     container_name: qianzhi-minio
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请在 .env 配置 MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 配置 MINIO_ROOT_PASSWORD}
       TZ: Asia/Shanghai
     volumes:
       - minio_data:/data
     ports:
-      - "19000:9000"  # S3 API（避开 Hyper-V 保留范围 8965-9064）
-      - "19001:9001"  # Web 控制台
+      - "127.0.0.1:19000:9000"  # S3 API(避开 Hyper-V 保留范围 8965-9064)
+      - "127.0.0.1:19001:9001"  # Web 控制台
     restart: unless-stopped
 
-  # PaddleOCR 文字识别服务（CPU 版本）
+  # PaddleOCR 文字识别服务(CPU 版本)
   # 基于社区预构建镜像 blazordevlab/paddleocrapi:latest
   # GitHub: https://github.com/neozhu/PaddleOCRFastAPI
   paddleocr:
@@ -296,12 +306,12 @@ services:
     environment:
       - TZ=Asia/Shanghai
     ports:
-      - "18765:8000"
+      - "127.0.0.1:18765:8000"
     restart: unless-stopped
     mem_limit: 4g
     mem_reservation: 2g
 
-  # SearXNG 联网搜索引擎（聚合百度、搜狗、Bing 等）
+  # SearXNG 联网搜索引擎(聚合百度、搜狗、Bing 等)
   searxng:
     image: searxng/searxng:latest
     container_name: qianzhi-searxng
@@ -316,7 +326,7 @@ services:
       - ./volumes/searxng/settings.yml:/etc/searxng/settings.yml:ro
       - searxng_data:/var/cache/searxng
     ports:
-      - "18888:8080"
+      - "127.0.0.1:18888:8080"
     restart: unless-stopped
 
 volumes:

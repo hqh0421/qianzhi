@@ -23,7 +23,7 @@ search:
     - json
 
 server:
-  secret_key: "qianzhi-searxng-secret-key-change-me"
+  secret_key: "c61f29ed9511ccffd16412d6441a94257c1a61955760c40a44ac6c7e545066c8"
   port: 8080
   bind_address: "0.0.0.0"
   image_proxy: false

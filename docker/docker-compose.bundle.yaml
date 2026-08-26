@@ -1,3 +1,11 @@
+# =============================================================================
+# 千智 Docker Compose - 生产模式(2026-08-26 安全加固版)
+# 加固内容:
+#   1. 移除所有内网服务(db/redis/minio/sandbox/paddleocr/searxng)的宿主机端口发布,
+#      仅保留 nginx:80 对外;服务间通过 Docker 内部网络通信。
+#   2. 所有凭据改为从 .env 插值(${VAR:?}),不再硬编码弱口令。
+#   3. 沙箱增加 no-new-privileges / pids_limit / mem_limit 限制。
+# =============================================================================
 services:
   nginx:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-nginx:v1
@@ -48,25 +56,25 @@ services:
       paddleocr:
         condition: service_started
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/2
       - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:?请在 .env 配置 MINIO_ROOT_USER}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:?请在 .env 配置 MINIO_ROOT_PASSWORD}
       - MINIO_BUCKET=qianzhi
       - MINIO_SECURE=false
       - SEARXNG_URL=http://searxng:8080
       - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
-      - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请配置 API_ENCRYPTION_KEY（可用 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" 生成）}
-      - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（生产环境须为 HTTPS 域名）}
+      - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请在 .env 配置 API_ENCRYPTION_KEY（Fernet 密钥）}
+      - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请在 .env 配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（HTTPS 域名）}
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
-      - CODE_EXECUTION_API_KEY=dify-sandbox
+      - CODE_EXECUTION_API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
       - CODE_EXECUTION_SSL_VERIFY=true
       - CODE_EXECUTION_CONNECT_TIMEOUT=10
       - CODE_EXECUTION_READ_TIMEOUT=60
@@ -104,25 +112,25 @@ services:
       paddleocr:
         condition: service_started
     environment:
-      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/qianzhi
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}@redis:6379/2
       - MINIO_ENDPOINT=minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:?请在 .env 配置 MINIO_ROOT_USER}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:?请在 .env 配置 MINIO_ROOT_PASSWORD}
       - MINIO_BUCKET=qianzhi
       - MINIO_SECURE=false
       - SEARXNG_URL=http://searxng:8080
       - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
-      - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请配置 API_ENCRYPTION_KEY（可用 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" 生成）}
-      - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（生产环境须为 HTTPS 域名）}
+      - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请在 .env 配置 API_ENCRYPTION_KEY（Fernet 密钥）}
+      - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请在 .env 配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（HTTPS 域名）}
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194
-      - CODE_EXECUTION_API_KEY=dify-sandbox
+      - CODE_EXECUTION_API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
       - CODE_EXECUTION_SSL_VERIFY=true
       - CODE_EXECUTION_CONNECT_TIMEOUT=10
       - CODE_EXECUTION_READ_TIMEOUT=60
@@ -141,7 +149,7 @@ services:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-sandbox:v1
     container_name: qianzhi-sandbox
     environment:
-      - API_KEY=dify-sandbox
+      - API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
       - GIN_MODE=release
       - WORKER_TIMEOUT=15
       - ENABLE_NETWORK=true
@@ -155,8 +163,13 @@ services:
       - 8.8.8.8
       - 8.8.4.4
       - 114.114.114.114
-    ports:
-      - "18194:18194"
+    # 安全加固:不再发布宿主机端口,仅内部网络可达
+    expose:
+      - "18194"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 2g
     volumes:
       - ./volumes/sandbox/conf:/conf:ro
       - ./volumes/sandbox/dependencies:/dependencies:ro
@@ -168,11 +181,12 @@ services:
     command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # 注意:数据卷已用新密码初始化(2026-08-26 已在库内执行 ALTER USER 轮换),
+      # 此处必须与库内实际密码一致,否则后端无法连接。
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}
       POSTGRES_DB: qianzhi
       TZ: Asia/Shanghai
-    ports:
-      - "15432:5432"
+    # 安全加固:移除 15432 宿主机端口发布,仅内部网络可达
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./volumes/db/legacy_init.sql:/docker-entrypoint-initdb.d/legacy_init.sql:ro
@@ -215,11 +229,10 @@ services:
   redis:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-redis:v1
     container_name: qianzhi-redis
-    command: ["redis-server"]
+    # 安全加固:启用 requirepass;移除 16379 宿主机端口发布
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}"]
     environment:
       - TZ=Asia/Shanghai
-    ports:
-      - "16379:6379"
     volumes:
       - redisdata:/data
       - /usr/share/zoneinfo/Asia/Shanghai:/etc/localtime:ro
@@ -230,12 +243,10 @@ services:
     container_name: qianzhi-minio
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?请在 .env 配置 MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 配置 MINIO_ROOT_PASSWORD}
       TZ: Asia/Shanghai
-    ports:
-      - "19000:9000"
-      - "19001:9001"
+    # 安全加固:移除 19000/19001 宿主机端口发布
     volumes:
       - minio_data:/data
     restart: unless-stopped
@@ -245,8 +256,9 @@ services:
     container_name: qianzhi-paddleocr
     environment:
       - TZ=Asia/Shanghai
-    ports:
-      - "18765:8000"
+    # 安全加固:移除 18765 宿主机端口发布,仅内部网络可达
+    expose:
+      - "8000"
     restart: unless-stopped
     mem_limit: 4g
     mem_reservation: 2g
@@ -264,8 +276,9 @@ services:
     volumes:
       - ./volumes/searxng/settings.yml:/etc/searxng/settings.yml:ro
       - searxng_data:/var/cache/searxng
-    ports:
-      - "18888:8080"
+    # 安全加固:移除 18888 宿主机端口发布
+    expose:
+      - "8080"
     restart: unless-stopped
 
 volumes:
