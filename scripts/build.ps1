@@ -410,12 +410,16 @@ if (-not $Push) {
         }
     }
     
-    # 标记第三方镜像为远程格式
-    for ($i = 0; $i -lt $tpLocal.Count; $i++) {
-        $localImage = $tpLocal[$i]
-        $remoteImage = "$registryPrefix/$localImage"
-        Invoke-Docker -CommandArgs @("tag", $localImage, $remoteImage) -ErrorMessage "Failed to tag $localImage to $remoteImage"
-        Write-Host "  Tagged: $localImage -> $remoteImage" -ForegroundColor Green
+    # 标记第三方镜像为远程格式（指定 -Only 时跳过，第三方镜像通常在首次全量推送后已在仓库中）
+    if ($Only.Count -eq 0) {
+        for ($i = 0; $i -lt $tpLocal.Count; $i++) {
+            $localImage = $tpLocal[$i]
+            $remoteImage = "$registryPrefix/$localImage"
+            Invoke-Docker -CommandArgs @("tag", $localImage, $remoteImage) -ErrorMessage "Failed to tag $localImage to $remoteImage"
+            Write-Host "  Tagged: $localImage -> $remoteImage" -ForegroundColor Green
+        }
+    } else {
+        Write-Host "  Skipping third-party image tagging (-Only specified)" -ForegroundColor DarkGray
     }
     
     Write-Host "  Tagged successfully" -ForegroundColor Green
@@ -452,12 +456,17 @@ if (-not $Push) {
         }
     }
     
-    Write-Host ""
-    Write-Host "  Pushing third-party images ..."
-    for ($i = 0; $i -lt $tpLocal.Count; $i++) {
-        $remoteImage = "$registryPrefix/$($tpLocal[$i])"
-        Invoke-Docker -CommandArgs @("push", $remoteImage) -ErrorMessage "Failed to push $remoteImage"
-        Write-Host "  Pushed: $remoteImage" -ForegroundColor Green
+    if ($Only.Count -eq 0) {
+        Write-Host ""
+        Write-Host "  Pushing third-party images ..."
+        for ($i = 0; $i -lt $tpLocal.Count; $i++) {
+            $remoteImage = "$registryPrefix/$($tpLocal[$i])"
+            Invoke-Docker -CommandArgs @("push", $remoteImage) -ErrorMessage "Failed to push $remoteImage"
+            Write-Host "  Pushed: $remoteImage" -ForegroundColor Green
+        }
+    } else {
+        Write-Host ""
+        Write-Host "  Skipping third-party image push (-Only specified)" -ForegroundColor DarkGray
     }
 
     Write-Host ""
