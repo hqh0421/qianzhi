@@ -1,4 +1,4 @@
-# Qianzhi Local Dev Startup Script
+﻿# Qianzhi Local Dev Startup Script
 # Usage: .\scripts\dev.ps1 [-OAuthCallbackBaseUrl http://localhost:3000]
 # Stop: .\scripts\dev-stop.ps1 or close the backend/frontend terminal windows
 
