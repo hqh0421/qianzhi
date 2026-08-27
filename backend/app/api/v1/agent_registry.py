@@ -608,6 +608,10 @@ async def upsert_workspace_mcp_tool(
     context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
+    # 安全门禁: stdio 工具会在服务器上 spawn 任意子进程(见 security-tests/v1 PoC-4)。
+    # 写入侧拦截, 与 /mcp/discover 的既有门禁保持一致。
+    if body.config.get("command") and not settings.mcp_stdio_enabled:
+        raise HTTPException(status_code=403, detail="服务端 MCP stdio 默认关闭，请由部署者显式启用")
     session = session_factory.create_session()
     try:
         payload = body.model_dump()

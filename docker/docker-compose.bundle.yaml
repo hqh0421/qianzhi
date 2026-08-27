@@ -33,6 +33,8 @@ services:
       - TZ=Asia/Shanghai
     expose:
       - "8080"
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   backend:
@@ -70,6 +72,8 @@ services:
       - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
+      # 生产严禁匿名自助注册(2026-08-27 安全审计),新用户走邀请制
+      - AUTH_ALLOW_REGISTRATION=${AUTH_ALLOW_REGISTRATION:-false}
       - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请在 .env 配置 API_ENCRYPTION_KEY（Fernet 密钥）}
       - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请在 .env 配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（HTTPS 域名）}
       - CODE_SANDBOX_ENABLED=true
@@ -87,6 +91,8 @@ services:
       - TZ=Asia/Shanghai
     expose:
       - "8000"
+    security_opt:
+      - no-new-privileges:true
     networks:
       - default
       - skill_runner_internal
@@ -127,6 +133,8 @@ services:
       - OCR_SERVICE_URL=http://paddleocr:8000
       - APP_ENV=production
       - DEBUG=false
+      # 生产严禁匿名自助注册(2026-08-27 安全审计),新用户走邀请制
+      - AUTH_ALLOW_REGISTRATION=${AUTH_ALLOW_REGISTRATION:-false}
       - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请在 .env 配置 API_ENCRYPTION_KEY（Fernet 密钥）}
       - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请在 .env 配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（HTTPS 域名）}
       - CODE_SANDBOX_ENABLED=true
@@ -142,6 +150,8 @@ services:
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - TZ=Asia/Shanghai
+    security_opt:
+      - no-new-privileges:true
     networks:
       - default
       - skill_runner_internal

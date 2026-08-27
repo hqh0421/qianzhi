@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ── Content Type ──────────────────────────────────────────────────────
 
@@ -653,6 +653,22 @@ class MetadataConditionRequest(BaseModel):
     field: str = Field(..., description="元数据字段名")
     operator: str = Field(..., description="比较操作符：eq, ne, in, not_in, contains, gt, lt, gte, lte")
     value: Any = Field(..., description="比较值")
+
+    @field_validator("field")
+    @classmethod
+    def validate_field_name(cls, value: str) -> str:
+        # 字段名会进入 SQL 拼接,白名单校验(与向量库执行侧同一校验函数)。
+        # 注意: 必须抛 PydanticCustomError 而非裸 ValueError —— 裸异常对象会进入
+        # exc.errors() 的 ctx, 导致全局 422 处理器 json.dumps 失败变成 500。
+        from pydantic_core import PydanticCustomError
+
+        from app.core.rag.vector_store.pgvector_store import validate_metadata_field_name
+
+        try:
+            validate_metadata_field_name(value)
+        except ValueError as exc:
+            raise PydanticCustomError("metadata_field_invalid", str(exc)) from exc
+        return value
 
 
 class MetadataFilterRequest(BaseModel):

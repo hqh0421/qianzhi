@@ -14,6 +14,9 @@ build/
 .env.*
 !.env.example
 
+# 安全测试材料(含攻击 PoC 与敏感证据), 严禁提交到远程仓库
+/security-tests/
+
 # 数据目录
 data/
 

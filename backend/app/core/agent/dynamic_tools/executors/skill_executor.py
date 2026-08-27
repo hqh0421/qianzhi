@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.core.agent.dynamic_tools.executors.common import parse_json_like, render_value, resolve_workspace_file
+from app.core.agent.dynamic_tools.executors.common import first_non_empty, parse_json_like, render_value, resolve_workspace_file
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.libs.logging import get_logger
 
@@ -137,7 +137,11 @@ def _load_skill_content(entry: dict[str, Any], payload: dict[str, Any]) -> tuple
     # 文件路径
     file_path = entry.get("filePath") or entry.get("file_path") or entry.get("path")
     if file_path not in (None, ""):
-        resolved = resolve_workspace_file(str(render_value(file_path, payload)))
+        workspace_id = first_non_empty(payload, "workspaceId", "workspace_id")
+        resolved = resolve_workspace_file(
+            str(render_value(file_path, payload)),
+            workspace_id=str(workspace_id) if workspace_id else None,
+        )
         raw = Path(resolved).read_text(encoding="utf-8")
         metadata, body = parse_frontmatter(raw)
         return body, str(resolved), metadata

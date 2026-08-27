@@ -135,6 +135,13 @@ async def _execute_via_mcp_protocol(
         timeout = float(tool_config.get("timeoutSeconds") or 60)
         client = McpClient.http(endpoint, headers=headers, timeout_seconds=timeout)
     elif command and isinstance(command, list) and len(command) > 0:
+        # 执行侧纵深防御: 即使历史数据里残留 config.command, 未显式启用也不 spawn。
+        if not settings.mcp_stdio_enabled:
+            return AgentToolExecutionResult(
+                ok=False,
+                summary="MCP stdio 已被部署侧禁用",
+                errors=["mcp_stdio_enabled=false: config.command 不允许执行"],
+            )
         env = tool_config.get("env")
         cwd = tool_config.get("cwd")
         client = McpClient.stdio(command, env=env, cwd=cwd)

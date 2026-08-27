@@ -20,6 +20,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iputils-ping \
     && rm -rf /var/lib/apt/lists/*
 
+# 创建非 root 运行用户
+RUN groupadd --gid 10000 qianzhi \
+    && useradd --uid 10000 --gid 10000 --no-create-home --shell /usr/sbin/nologin qianzhi
+
 # 安装 uv 包管理器
 RUN pip install --no-cache-dir uv
 
@@ -35,8 +39,11 @@ COPY . .
 ENV PATH="/app/.venv/bin:${PATH}"
 ENV BROWSER_USE_EXECUTABLE_PATH=/usr/bin/chromium
 ENV BROWSER_USE_DISABLE_EXTENSIONS=1
+ENV HOME=/tmp
 
 EXPOSE 8000
+
+USER 10000:10000
 
 # 生产环境通过 db 的 docker-entrypoint-initdb.d 初始化数据库，无需启动时迁移。
 CMD ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]

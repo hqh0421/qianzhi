@@ -624,6 +624,11 @@ async def discover_mcp_tools(
     if endpoint:
         client = McpClient.http(endpoint, headers=headers)
     elif command:
+        # 纵深防御: 即使调用方漏掉门禁, 这里也拒绝 stdio spawn。
+        from app.config import settings
+
+        if not settings.mcp_stdio_enabled:
+            raise ValueError("服务端 MCP stdio 默认关闭，请由部署者显式启用")
         client = McpClient.stdio(command, env=env, cwd=cwd)
     else:
         raise ValueError("Must provide either endpoint or command")

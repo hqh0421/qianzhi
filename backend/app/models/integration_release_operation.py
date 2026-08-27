@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -9,6 +9,14 @@ class IntegrationReleaseOperation(UUIDMixin, TimestampMixin, Base):
 
     __tablename__ = "integration_release_operations"
     __table_args__ = (
+        CheckConstraint(
+            "operation_type IN ('upgrade', 'rollback')",
+            name="ck_integration_release_operations_type",
+        ),
+        CheckConstraint(
+            "status IN ('in_progress', 'succeeded', 'failed')",
+            name="ck_integration_release_operations_status",
+        ),
         Index(
             "ix_integration_release_ops_workspace_installation_created",
             "workspace_id",

@@ -105,6 +105,8 @@ services:
       - SEARXNG_URL=http://searxng:8080
       - APP_ENV=development
       - DEBUG=true
+      # 自助注册默认关闭(2026-08-27 安全审计);本地如需注册,在 .env 设 AUTH_ALLOW_REGISTRATION=true
+      - AUTH_ALLOW_REGISTRATION=${AUTH_ALLOW_REGISTRATION:-false}
       - CODE_SANDBOX_ENABLED=true
       - CODE_SANDBOX_PROVIDER=qianzhi
       - CODE_EXECUTION_ENDPOINT=http://qianzhi-sandbox:18194

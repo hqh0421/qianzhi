@@ -56,20 +56,11 @@ async def parse_agent_attachments(
             "content": "",
             "truncated": False,
         }
-        if url and storage.is_minio_url(url):
-            object_name = storage.extract_object_name_from_url(url)
-            if object_name:
-                try:
-                    base_result["storageUrl"] = storage.generate_presigned_url(
-                        object_name,
-                        expires_hours=24,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "Generate attachment presigned URL failed: id=%s error=%s",
-                        attachment_id or "-",
-                        str(exc)[:200],
-                    )
+        # 安全修复(2026-08-27 审计): 历史上这里先按客户端提供的 URL 签发
+        # presigned URL,再做归属校验——校验失败时 storageUrl 已进响应,
+        # 导致跨工作区对象可被签名下载。现改为仅在下方归属确认后签发:
+        # file_ 附件用文件库记录里的 record.key 签发,旧 URL 附件在
+        # object_belongs_to_workspace 通过后才签发。
 
         # 新上传的聊天附件是正式工作区文件资产。必须通过当前工作区查询，
         # 客户端传入的 URL 仅作为旧附件兼容字段，不能绕过文件库权限校验。
@@ -83,6 +74,20 @@ async def parse_agent_attachments(
                 buffer = await file_service.get_file_content(record.id)
                 filename = record.name
                 base_result["name"] = filename
+                # 归属已由 file_service.get_file(attachment_id, workspace_id) 确认,
+                # 用库内记录的 key 签发(而非客户端传入的 URL),杜绝越权签名。
+                if record.key:
+                    try:
+                        base_result["storageUrl"] = storage.generate_presigned_url(
+                            record.key,
+                            expires_hours=24,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Generate attachment presigned URL failed: id=%s error=%s",
+                            attachment_id or "-",
+                            str(exc)[:200],
+                        )
                 parsed = await parse_file(
                     buffer,
                     filename=filename,
@@ -129,6 +134,19 @@ async def parse_agent_attachments(
             base_result["error"] = "附件不属于当前工作区，请重新上传到文件库"
             results.append(base_result)
             continue
+
+        # 归属校验通过后才允许签发下载链接(2026-08-27 审计修复)。
+        try:
+            base_result["storageUrl"] = storage.generate_presigned_url(
+                object_name,
+                expires_hours=24,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Generate attachment presigned URL failed: id=%s error=%s",
+                attachment_id or "-",
+                str(exc)[:200],
+            )
 
         try:
             buffer, _ = await storage.download_bytes(object_name)

@@ -111,11 +111,18 @@ async def lifespan(app: FastAPI):
     logger.info("=== Qianzhi API stopped ===")
 
 
+# 安全收敛(2026-08-27 审计): API 目录与 Swagger 仅开发环境暴露,
+# 生产/预发一律关闭, 避免匿名枚举全部端点与参数结构。
+_docs_enabled = settings.app_env.lower() in {"development", "dev"}
+
 app = FastAPI(
     title=settings.app_name,
     description="Qianzhi Agent Platform API",
     version="0.1.0",
     lifespan=lifespan,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
 )
 
 
@@ -128,16 +135,20 @@ async def request_validation_exception_handler(request: Request, exc: RequestVal
     except Exception:
         decoded_body = "<failed-to-read-body>"
 
+    # default=str: 校验错误 ctx 里可能携带异常对象(如自定义 validator 抛出),
+    # 兜底序列化, 避免 422 处理器自身崩溃变成 500(2026-08-27 审计回归发现)。
     logger.warning(
         "Request validation failed: method=%s path=%s errors=%s body=%s",
         request.method,
         request.url.path,
-        json.dumps(exc.errors(), ensure_ascii=False),
+        json.dumps(exc.errors(), ensure_ascii=False, default=str),
         decoded_body[:4000],
     )
+    # 先经 JSON 往返序列化净化(异常对象 -> 字符串), 防止响应渲染再次抛错。
+    sanitized_errors = json.loads(json.dumps(exc.errors(), ensure_ascii=False, default=str))
     return JSONResponse(
         status_code=422,
-        content={"detail": exc.errors()},
+        content={"detail": sanitized_errors},
     )
 
 

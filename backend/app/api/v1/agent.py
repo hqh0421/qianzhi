@@ -18,6 +18,7 @@ from app.api.v1.identity import (
     require_csrf_token,
     require_workspace_capability,
 )
+from app.config import settings
 from app.core.agent.abort import AbortSignal
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.dynamic_tools.service import DynamicToolService
@@ -235,6 +236,9 @@ async def upsert_dynamic_tool(
     _: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
     _csrf: None = Depends(require_csrf_token),
 ):
+    # 安全门禁: toolType=mcp 且 config.command 会在服务器上 spawn 子进程。
+    if body.tool_type == "mcp" and body.config.get("command") and not settings.mcp_stdio_enabled:
+        raise HTTPException(status_code=403, detail="服务端 MCP stdio 默认关闭，请由部署者显式启用")
     session = session_factory.create_session()
     try:
         payload = body.model_dump()

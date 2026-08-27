@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     secret_key: str = "change-me-in-production"
     auth_enabled: bool = True
-    auth_allow_registration: bool = True
+    # 安全默认: 生产不允许匿名自助注册(2026-08-27 审计: 注册即得工作区 owner)。
+    # 开发/内网如需开放, 由 AUTH_ALLOW_REGISTRATION=true 显式开启。
+    auth_allow_registration: bool = False
     auth_session_hours: int = 168
     auth_refresh_session_days: int = 30
     auth_password_reset_minutes: int = 30
@@ -89,6 +91,10 @@ class Settings(BaseSettings):
     integration_allow_private_network: bool = False
     skill_import_max_bytes: int = 20 * 1024 * 1024
     mcp_stdio_enabled: bool = False
+
+    # skill filePath 能力的本地文件根目录(绝对路径)。留空 = 禁用该能力。
+    # 安全要求: 不得为文件系统根目录;文件按 <root>/<workspace_id>/ 隔离。
+    workspace_files_root: str = ""
 
     # 独立 Skill Runner。用户脚本不在 backend/worker 进程内执行。
     skill_runner_enabled: bool = True

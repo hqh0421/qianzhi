@@ -21,6 +21,16 @@ logger = get_logger("rag.vector_store")
 UNIFIED_TABLE = "rag_vectors"
 
 
+# 元数据字段名会被原样拼进 SQL(JSONB 键查找),必须白名单校验防注入。
+# 见 2026-08-27 安全审计: security-tests/v1/poc3_sql_metadata_filter.py。
+_METADATA_FIELD_PATTERN = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
+
+
+def validate_metadata_field_name(field: str) -> None:
+    if not isinstance(field, str) or not _METADATA_FIELD_PATTERN.fullmatch(field):
+        raise ValueError(f"非法的元数据字段名: {str(field)[:64]!r}")
+
+
 class PgVectorStore(BaseVectorStore):
     """基于 PostgreSQL + pgvector 的统一向量存储。
 
@@ -280,6 +290,8 @@ class PgVectorStore(BaseVectorStore):
             field = cond.get("field", "")
             op = cond.get("op", "eq")
             value = cond.get("value")
+
+            validate_metadata_field_name(field)
 
             param_name = f"meta_{i}"
 
