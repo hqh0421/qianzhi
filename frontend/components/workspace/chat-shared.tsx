@@ -54,6 +54,7 @@ const TOOL_LABELS: Record<string, string> = {
   research: '联网研究智能体',
   rpa: 'RPA 智能体',
   run_browser_task: '执行浏览器任务',
+  cancel_browser_task: '取消浏览器任务',
   list_workflows: '列出工作流',
   edit_workflow: '编辑工作流',
   run_workflow: '运行工作流',
@@ -423,21 +424,37 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
           ? data.hostedBrowser as Record<string, unknown>
           : null
         const liveViewUrl = typeof hostedBrowser?.liveViewUrl === 'string' ? hostedBrowser.liveViewUrl : ''
+        const browserStatus = data && typeof data.status === 'string' ? data.status : ''
+        const browserSteps = data && Array.isArray(data.steps)
+          ? data.steps.filter((step): step is Record<string, unknown> => Boolean(step) && typeof step === 'object')
+          : []
         return (
           <div className={`copilotToolStep ${call.result?.ok === false ? 'toolStepError' : ''}`} key={`${call.name}-${index}`}>
             <span className="toolStepIndex">{index + 1}</span>
             <div className="toolStepBody">
               <strong>{toolLabel(call.name)}</strong>
               <span>{[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')}</span>
+              {browserSteps.length ? (
+                <div className="browserTaskSteps" aria-label="浏览器执行步骤">
+                  {browserSteps.map((step, stepIndex) => (
+                    <span className={step.ok === false ? 'failed' : 'completed'} key={`${String(step.action || 'step')}-${stepIndex}`}>
+                      {step.ok === false ? '失败' : '完成'} · {String(step.action || '浏览器动作')}
+                      {typeof step.durationMs === 'number' ? ` · ${step.durationMs}ms` : ''}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               {liveViewUrl ? (
                 <div className="hostedBrowserLoginPanel">
                   <iframe
-                    allow="clipboard-read; clipboard-write"
-                    sandbox="allow-same-origin allow-scripts"
+                    allow="autoplay; clipboard-read; clipboard-write"
+                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
                     src={liveViewUrl}
                     title="安全浏览器登录窗口"
                   />
-                  <p>请在窗口内完成登录。密码和验证码不会发送给智能体；完成后在对话中告诉我“已登录，继续”。</p>
+                  <p>{browserStatus === 'waiting_login'
+                    ? '请在窗口内完成登录。密码和验证码不会发送给智能体；完成后在对话中告诉我“已登录，继续”。'
+                    : '云端浏览器正在保持本次任务会话；智能体会根据页面快照继续执行。'}</p>
                 </div>
               ) : null}
             </div>

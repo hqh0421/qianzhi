@@ -87,6 +87,8 @@ services:
         condition: service_started
       qianzhi-skill-runner:
         condition: service_healthy
+      rpa-worker:
+        condition: service_healthy
       searxng:
         condition: service_started
     volumes:
@@ -119,6 +121,8 @@ services:
       - SKILL_RUNNER_ENABLED=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
+      - RPA_WORKER_ENDPOINT=http://rpa-worker:18310
+      - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:-change-me-rpa-worker}
       - OCR_SERVICE_URL=http://paddleocr:8000
       - TZ=Asia/Shanghai
     networks:
@@ -188,6 +192,40 @@ services:
       - skill_runner_internal
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18295/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # 受控浏览动作执行层：不启动本地Chrome，只连接Steel提供的远程CDP。
+  rpa-worker:
+    build:
+      context: ../backend/runtimes/rpa_worker
+      dockerfile: Dockerfile
+    container_name: qianzhi-rpa-worker
+    environment:
+      - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:-change-me-rpa-worker}
+      - RPA_WORKER_ALLOWED_CDP_HOSTS=steel-browser
+      - RPA_WORKER_MAX_TIMEOUT_MS=120000
+      # Steel开源单实例并发仍在演进；首个闭环先强制串行，后续按Steel实例横向扩容。
+      - RPA_WORKER_MAX_CONCURRENT_RUNS=1
+      - TZ=Asia/Shanghai
+    ports:
+      - "127.0.0.1:18310:18310"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    depends_on:
+      - steel-browser
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18310/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -320,9 +358,9 @@ services:
     image: ghcr.io/steel-dev/steel-browser:latest
     container_name: qianzhi-steel-browser
     environment:
-      # Steel 用这两个公开地址生成 Live View 与 CDP URL；必须对应宿主机映射端口。
+      # Live View对宿主机公开；CDP只在Docker内部交给RPA Worker。
       - DOMAIN=127.0.0.1:18300
-      - CDP_DOMAIN=127.0.0.1:19223
+      - CDP_DOMAIN=steel-browser:9223
       - TZ=Asia/Shanghai
     ports:
       - "127.0.0.1:18300:3000"

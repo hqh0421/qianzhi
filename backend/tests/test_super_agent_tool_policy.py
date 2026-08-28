@@ -63,7 +63,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "web_api_fetch",
             ],
         )
-        self.assertEqual(definitions["rpa"].tools, ["run_browser_task"])
+        self.assertEqual(definitions["rpa"].tools, ["run_browser_task", "cancel_browser_task"])
         self.assertTrue(set(definitions["rpa"].tools).issubset(registry_names))
         self.assertTrue(
             {

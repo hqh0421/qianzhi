@@ -1,0 +1,4 @@
+interface:
+  display_name: "RPA Browser"
+  short_description: "Operate Qianzhi's controlled cloud browser"
+  default_prompt: "Use $rpa-browser to complete this website task in the Qianzhi cloud browser."

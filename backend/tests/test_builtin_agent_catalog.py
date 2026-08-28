@@ -13,6 +13,7 @@ def test_builtin_agent_catalog_projects_real_runtime_definitions():
         "workflow",
         "knowledge",
         "research",
+        "rpa",
         "file",
         "data",
         "skill",

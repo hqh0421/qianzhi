@@ -4,7 +4,7 @@
 
 更新时间：2026-08-28
 
-状态：架构方案已确认；V2-B1 已完成内置 RPA、`waiting_login`、Steel Live View和对话内嵌面板，agent-browser 执行层、持久 Profile与自动恢复待开发
+状态：V2-B1闭环开发中；已完成内置RPA Skill/Agent、受控Tool、agent-browser Worker代码、Steel适配、`waiting_login`/恢复契约、Live View、结构化步骤和取消回收；真实Steel Docker端到端冒烟待本机Docker环境验收
 
 技术方案：[超级智能体 RPA 技术架构](../../tech/SUPER_AGENT_RPA_ARCHITECTURE.md)
 
@@ -251,6 +251,8 @@ Browser Task 在会话中显示：
 | Next | 加密Browser Profile | 3-5人日 | 用户授权保存、同用户/工作区/域名恢复、过期与撤销；未达安全门禁不发布 |
 
 P0通过后才继续P1；如果agent-browser远程CDP或License验证不通过，回退现有Playwright Driver，不影响Steel和产品交互层。P0-P4构成首个内部预览里程碑，Profile作为下一里程碑，避免首期同时承担凭据持久化风险。
+
+当前证据：`agent-browser 0.33.1`已固定并通过真实WebSocket CDP的`open/snapshot/get url/close`跨命令冒烟；Apache-2.0许可证已核验。CLI明确不允许远程CDP与自身`--allowed-domains`同时使用，因此域名控制由千智Tool校验每个目标URL，Worker在每个动作后执行当前URL守卫，并在越域后、任何快照进入模型前停止；生产还需在Browser Runtime网络层阻断私网与metadata地址。Steel真实容器冒烟脚本为`scripts/rpa-smoke.ps1`。
 
 ### V2-B1：只读 Browser Task
 

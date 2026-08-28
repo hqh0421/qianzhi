@@ -11,8 +11,8 @@
 .\scripts\dev.ps1
 ```
 
-脚本会启动 PostgreSQL、Redis、MinIO、SearXNG、Sandbox、Skill Runner、PaddleOCR，
-并在独立终端启动 FastAPI、Celery Worker 和 Next.js。
+脚本会启动 PostgreSQL、Redis、MinIO、SearXNG、Sandbox、Skill Runner、PaddleOCR、
+Steel Browser 和 RPA Worker，并在独立终端启动 FastAPI、Celery Worker 和 Next.js。
 
 | 服务 | 地址 |
 | :--- | :--- |
@@ -21,6 +21,8 @@
 | Swagger | http://localhost:18080/docs |
 | MinIO Console | http://localhost:19001 |
 | SearXNG | http://localhost:18888 |
+| Steel Browser | http://localhost:18300 |
+| RPA Worker | http://localhost:18310 |
 
 停止开发环境：
 

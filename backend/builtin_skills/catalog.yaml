@@ -8,3 +8,7 @@ skills:
       runtime: python
       entrypoint: scripts/main.py
       timeoutSeconds: 30
+  - key: rpa-browser
+    path: rpa-browser
+    version: 0.1.0
+    enabledByDefault: true

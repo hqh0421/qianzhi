@@ -3766,6 +3766,27 @@ mark.searchHighlightCurrent {
   overflow: hidden;
 }
 
+.browserTaskSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.browserTaskSteps span {
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 999px;
+  color: var(--text-secondary, #667085);
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 8px;
+}
+
+.browserTaskSteps span.failed {
+  border-color: rgba(220, 38, 38, 0.28);
+  color: #b42318;
+}
+
 .hostedBrowserLoginPanel iframe {
   background: #f8fafc;
   border: 0;

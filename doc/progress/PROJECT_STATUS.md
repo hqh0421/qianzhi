@@ -20,7 +20,7 @@
 - P0-1：联网搜索的 URL 获取、详情抓取、结构化错误、确定性动态降级和来源/阶段展示。
 - P0-2：Skill 触发与执行稳定性、统一 Run/Step/Event、失败恢复、固定评测集和会话内可观测展示。
 - 两项按[统一专项计划](../prd/v2/10-web-and-skill-reliability.md)推进，先建立失败样本、trace 和指标基线，再修复主链并设置发布门禁。
-- 超级智能体 RPA 已确认纯SaaS架构：`RPA Skill + 受控Tool + agent-browser RPA Worker + 自托管Steel Browser Runtime`；Playwright保留确定性回放/诊断兜底，Browser Use降为语义自愈备选。当前先做远程CDP POC，再依次完成Worker、Tool/UI接入、登录接管和安全门禁，详见[RPA 产品规划](../prd/v2/11-super-agent-rpa.md)。
+- 超级智能体 RPA 已确认纯SaaS架构：`RPA Skill + 受控Tool + agent-browser RPA Worker + 自托管Steel Browser Runtime`；Playwright保留确定性回放/诊断兜底，Browser Use降为语义自愈备选。V2-B1 已落地内置 `rpa` 子智能体与 `rpa-browser` Skill、`run_browser_task`/`cancel_browser_task` 受控 Tool、固定 `agent-browser 0.33.1` 的轻量 Worker（命令白名单、CDP 主机白名单、逐步导航守卫）和 Steel 会话/`waiting_login`/恢复契约，远程 CDP 跨命令冒烟通过；剩余为真实 Steel Docker 全链冒烟验收与生产网络隔离、持久队列、Profile，详见[RPA 产品规划](../prd/v2/11-super-agent-rpa.md)。
 
 ## 1. V1 封板结论
 

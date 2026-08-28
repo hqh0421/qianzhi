@@ -1,0 +1,13 @@
+{
+  "name": "qianzhi-rpa-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "agent-browser": "0.33.1"
+  }
+}

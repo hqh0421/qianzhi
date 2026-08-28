@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "qianzhi-rpa-worker-test-"));
+process.env.NODE_ENV = "test";
+process.env.RPA_WORKER_INTERNAL_TOKEN = "test-token";
+process.env.RPA_WORKER_ALLOWED_CDP_HOSTS = "steel-browser";
+process.env.RPA_WORKER_WORK_DIR = temp;
+process.env.AGENT_BROWSER_BIN = process.execPath;
+process.env.AGENT_BROWSER_BIN_ARGS = JSON.stringify([path.resolve("fake-agent-browser.mjs")]);
+process.env.TEST_AGENT_BROWSER_STATE_DIR = temp;
+
+const { server } = await import("./server.mjs");
+
+test("HTTP worker executes a scoped command sequence", async (context) => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  context.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(temp, { recursive: true, force: true });
+  });
+  const address = server.address();
+  const base = `http://127.0.0.1:${address.port}`;
+  const unauthorized = await fetch(`${base}/v1/runs`, { method: "POST", body: "{}" });
+  assert.equal(unauthorized.status, 401);
+
+  const response = await fetch(`${base}/v1/runs`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-token", "content-type": "application/json" },
+    body: JSON.stringify({
+      runId: "integration-run",
+      workspaceId: "workspace",
+      userId: "user",
+      browserSessionId: "steel-session",
+      cdpUrl: "ws://steel-browser:9223/devtools/browser/scoped-token",
+      allowedDomains: ["example.com"],
+      timeoutMs: 3000,
+      commands: [
+        { action: "open", url: "https://example.com/" },
+        { action: "snapshot" },
+        { action: "close" },
+      ],
+    }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.steps.map((step) => step.action), ["open", "snapshot", "close"]);
+  assert.equal(result.steps[1].stdout.includes("Example"), true);
+  assert.equal(result.steps.some((step) => step.stdout.includes("scoped-token")), false);
+});

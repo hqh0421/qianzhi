@@ -109,6 +109,13 @@ class Settings(BaseSettings):
     skill_runner_max_artifact_bytes: int = 20 * 1024 * 1024
     skill_runner_max_total_artifact_bytes: int = 50 * 1024 * 1024
 
+    # 受控 RPA Worker：只执行白名单 agent-browser 命令，并连接自托管 Steel CDP。
+    rpa_worker_enabled: bool = True
+    rpa_worker_endpoint: str = "http://127.0.0.1:18310"
+    rpa_worker_internal_token: str = "change-me-rpa-worker"
+    rpa_worker_connect_timeout_seconds: float = 5
+    rpa_worker_max_timeout_seconds: int = 120
+
     # OCR 服务配置
     ocr_service_url: str = "http://127.0.0.1:18765"  # 开发环境默认映射端口
 
@@ -127,6 +134,12 @@ class Settings(BaseSettings):
             and self.skill_runner_internal_token == "change-me-skill-runner"
         ):
             raise ValueError("生产环境必须配置 SKILL_RUNNER_INTERNAL_TOKEN")
+        if (
+            self.app_env.lower() in {"production", "prod"}
+            and self.rpa_worker_enabled
+            and self.rpa_worker_internal_token == "change-me-rpa-worker"
+        ):
+            raise ValueError("生产环境必须配置 RPA_WORKER_INTERNAL_TOKEN")
         callback_url = urlparse(self.integration_oauth_callback_base_url)
         if callback_url.scheme not in {"http", "https"} or not callback_url.netloc:
             raise ValueError("INTEGRATION_OAUTH_CALLBACK_BASE_URL 必须是完整的 HTTP(S) 地址")

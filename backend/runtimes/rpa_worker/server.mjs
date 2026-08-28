@@ -1,0 +1,250 @@
+import http from "node:http";
+import { spawn } from "node:child_process";
+
+const PORT = boundedInt(process.env.RPA_WORKER_PORT, 18310, 1024, 65535);
+const INTERNAL_TOKEN = process.env.RPA_WORKER_INTERNAL_TOKEN || "change-me-rpa-worker";
+const MAX_BODY_BYTES = boundedInt(process.env.RPA_WORKER_MAX_BODY_BYTES, 262144, 1024, 1048576);
+const MAX_TIMEOUT_MS = boundedInt(process.env.RPA_WORKER_MAX_TIMEOUT_MS, 120000, 5000, 300000);
+const MAX_CONCURRENT_RUNS = boundedInt(process.env.RPA_WORKER_MAX_CONCURRENT_RUNS, 2, 1, 16);
+const ALLOWED_CDP_HOSTS = new Set(
+  (process.env.RPA_WORKER_ALLOWED_CDP_HOSTS || "steel-browser,127.0.0.1,localhost")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean),
+);
+const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const REF = /^@e\d+$/;
+const SAFE_SELECTOR = /^[^\r\n\0]{1,500}$/;
+const active = new Map();
+const runningRuns = new Set();
+const cancelledRuns = new Set();
+
+function boundedInt(value, fallback, minimum, maximum) {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  return Number.isFinite(parsed) ? Math.max(minimum, Math.min(maximum, parsed)) : fallback;
+}
+
+function send(response, status, payload) {
+  const body = JSON.stringify(payload);
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  response.end(body);
+}
+
+async function readJson(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new Error("request_too_large");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+}
+
+function validateRequest(payload) {
+  for (const field of ["runId", "workspaceId", "userId", "browserSessionId"]) {
+    if (!RUN_ID.test(String(payload[field] || ""))) throw new Error(`invalid_${field}`);
+  }
+  const cdp = new URL(String(payload.cdpUrl || ""));
+  if (!["ws:", "wss:"].includes(cdp.protocol) || !ALLOWED_CDP_HOSTS.has(cdp.hostname.toLowerCase())) {
+    throw new Error("cdp_not_allowed");
+  }
+  if (!Array.isArray(payload.allowedDomains) || payload.allowedDomains.length === 0) {
+    throw new Error("allowed_domains_required");
+  }
+  const domains = payload.allowedDomains.map((domain) => String(domain).trim().toLowerCase());
+  if (domains.some((domain) => !/^(\*\.)?[a-z0-9.-]+$/.test(domain))) throw new Error("invalid_allowed_domain");
+  if (!Array.isArray(payload.commands) || payload.commands.length < 1 || payload.commands.length > 20) {
+    throw new Error("invalid_commands");
+  }
+  for (const command of payload.commands) {
+    if (command?.action !== "open") continue;
+    const target = new URL(String(command.url || ""));
+    if (!hostnameAllowed(target.hostname, domains)) throw new Error("navigation_domain_not_allowed");
+  }
+  return { ...payload, cdpUrl: cdp.toString(), allowedDomains: domains };
+}
+
+function hostnameAllowed(hostname, domains) {
+  const normalized = String(hostname || "").toLowerCase();
+  return domains.some((domain) => (
+    domain.startsWith("*.")
+      ? normalized.endsWith(domain.slice(1)) && normalized !== domain.slice(2)
+      : normalized === domain
+  ));
+}
+
+function findHttpUrl(value) {
+  if (typeof value === "string") return /^https?:\/\//i.test(value) ? value : "";
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findHttpUrl(item);
+      if (found) return found;
+    }
+  } else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if (key.toLowerCase().includes("url")) {
+        const found = findHttpUrl(item);
+        if (found) return found;
+      }
+    }
+  }
+  return "";
+}
+
+function currentUrl(stdout) {
+  try {
+    const found = findHttpUrl(JSON.parse(stdout));
+    if (found) return found;
+  } catch {}
+  return stdout.match(/https?:\/\/[^\s"\\]+/i)?.[0] || "";
+}
+
+function commandArgs(command) {
+  const action = String(command?.action || "");
+  const target = String(command.ref || command.selector || "");
+  if (action === "open") {
+    const target = new URL(String(command.url || ""));
+    if (!["http:", "https:"].includes(target.protocol)) throw new Error("invalid_open_url");
+    return ["open", target.toString()];
+  }
+  if (action === "snapshot") return ["snapshot", "-i", "-c"];
+  if (action === "click" && (REF.test(target) || SAFE_SELECTOR.test(target))) return ["click", target];
+  if (action === "fill" && (REF.test(target) || SAFE_SELECTOR.test(target)) && String(command.value || "").length <= 1000) {
+    return ["fill", target, String(command.value || "")];
+  }
+  if (action === "select" && (REF.test(target) || SAFE_SELECTOR.test(target)) && String(command.value || "").length <= 500) {
+    return ["select", target, String(command.value || "")];
+  }
+  if (action === "get_text" && (REF.test(target) || SAFE_SELECTOR.test(target))) return ["get", "text", target];
+  if (action === "scroll") {
+    const distance = boundedInt(Math.abs(Number(command.distance || 300)), 300, 1, 5000);
+    return ["scroll", Number(command.distance || 300) < 0 ? "up" : "down", String(distance)];
+  }
+  if (action === "press" && /^(Enter|Tab|Escape|ArrowUp|ArrowDown|PageUp|PageDown)$/.test(String(command.key || ""))) {
+    return ["press", String(command.key)];
+  }
+  if (action === "wait") return ["wait", String(boundedInt(command.ms, 500, 0, 5000))];
+  if (action === "close") return ["close"];
+  throw new Error(`action_not_allowed:${action}`);
+}
+
+function runCommand(runId, baseArgs, args, timeoutMs) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let prefix = [];
+    try { prefix = JSON.parse(process.env.AGENT_BROWSER_BIN_ARGS || "[]"); } catch {}
+    if (!Array.isArray(prefix) || prefix.some((value) => typeof value !== "string")) prefix = [];
+    const workDir = process.env.RPA_WORKER_WORK_DIR || "/tmp/qianzhi-rpa";
+    const child = spawn(process.env.AGENT_BROWSER_BIN || "/app/node_modules/.bin/agent-browser", [...prefix, ...baseArgs, ...args], {
+      cwd: workDir,
+      env: {
+        PATH: process.env.PATH,
+        HOME: workDir,
+        AGENT_BROWSER_CONTENT_BOUNDARIES: "1",
+        AGENT_BROWSER_MAX_OUTPUT: "30000",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    active.set(runId, child);
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const append = (current, chunk) => (current + chunk.toString("utf8")).slice(-65536);
+    child.stdout.on("data", (chunk) => { stdout = append(stdout, chunk); });
+    child.stderr.on("data", (chunk) => { stderr = append(stderr, chunk); });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      active.delete(runId);
+      resolve({ ok: false, exitCode: -1, durationMs: Date.now() - started, stdout, stderr: error.message });
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      active.delete(runId);
+      resolve({
+        ok: code === 0 && !timedOut,
+        exitCode: code ?? -1,
+        signal: signal || "",
+        timedOut,
+        durationMs: Date.now() - started,
+        stdout,
+        stderr: timedOut ? "command_timeout" : stderr,
+      });
+    });
+  });
+}
+
+async function execute(payload) {
+  runningRuns.add(payload.runId);
+  const session = `${payload.workspaceId}-${payload.userId}-${payload.browserSessionId}`.slice(0, 120);
+  const timeoutMs = boundedInt(payload.timeoutMs, 60000, 5000, MAX_TIMEOUT_MS);
+  const baseArgs = [
+    "--session", session,
+    "--cdp", payload.cdpUrl,
+    "--json",
+  ];
+  const steps = [];
+  try {
+    for (let index = 0; index < payload.commands.length; index += 1) {
+      if (cancelledRuns.has(payload.runId)) break;
+      const args = commandArgs(payload.commands[index]);
+      const result = await runCommand(payload.runId, baseArgs, args, timeoutMs);
+      result.stdout = result.stdout.replaceAll(payload.cdpUrl, "[REDACTED_CDP_URL]");
+      result.stderr = result.stderr.replaceAll(payload.cdpUrl, "[REDACTED_CDP_URL]");
+      steps.push({ sequence: index + 1, action: payload.commands[index].action, ...result });
+      if (!result.ok || cancelledRuns.has(payload.runId)) break;
+      if (payload.commands[index].action === "close") continue;
+      const guard = await runCommand(payload.runId, baseArgs, ["get", "url"], timeoutMs);
+      const pageUrl = currentUrl(guard.stdout);
+      if (!guard.ok || !pageUrl || !hostnameAllowed(new URL(pageUrl).hostname, payload.allowedDomains)) {
+        steps.push({
+          sequence: index + 1,
+          action: "navigation_guard",
+          ok: false,
+          exitCode: guard.exitCode,
+          durationMs: guard.durationMs,
+          stdout: "",
+          stderr: !guard.ok ? "failed_to_verify_current_url" : "navigation_domain_not_allowed",
+        });
+        break;
+      }
+    }
+  } finally {
+    runningRuns.delete(payload.runId);
+  }
+  if (cancelledRuns.delete(payload.runId)) return { runId: payload.runId, status: "cancelled", session, steps };
+  const succeeded = steps.length === payload.commands.length && steps.every((step) => step.ok);
+  return { runId: payload.runId, status: succeeded ? "succeeded" : "failed", session, steps };
+}
+
+const server = http.createServer(async (request, response) => {
+  if (request.method === "GET" && request.url === "/health") return send(response, 200, { status: "ok" });
+  if (request.headers.authorization !== `Bearer ${INTERNAL_TOKEN}`) return send(response, 401, { error: "unauthorized" });
+  const cancelMatch = request.url?.match(/^\/v1\/runs\/([A-Za-z0-9_-]+)\/cancel$/);
+  if (request.method === "POST" && cancelMatch) {
+    const exists = runningRuns.has(cancelMatch[1]);
+    if (exists) cancelledRuns.add(cancelMatch[1]);
+    const child = active.get(cancelMatch[1]);
+    if (child) child.kill("SIGKILL");
+    return send(response, 200, { runId: cancelMatch[1], status: exists ? "cancelling" : "not_running" });
+  }
+  if (request.method !== "POST" || request.url !== "/v1/runs") return send(response, 404, { error: "not_found" });
+  try {
+    const payload = validateRequest(await readJson(request));
+    if (runningRuns.has(payload.runId)) return send(response, 409, { error: "run_already_active" });
+    if (runningRuns.size >= MAX_CONCURRENT_RUNS) return send(response, 429, { error: "worker_capacity_exhausted" });
+    return send(response, 200, await execute(payload));
+  } catch (error) {
+    const code = error?.message === "request_too_large" ? 413 : 400;
+    return send(response, code, { error: String(error?.message || error) });
+  }
+});
+
+if (process.env.NODE_ENV !== "test") server.listen(PORT, "0.0.0.0");
+
+export { commandArgs, currentUrl, hostnameAllowed, validateRequest };
+export { server };

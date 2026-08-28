@@ -39,6 +39,7 @@ from app.core.agent.tools.web_fetch import (
 from app.core.agent.tools.web_retrieval import (
     BrowserWorkflowStep,
     _browser_workflow_run,
+    _cancel_browser_task,
     _create_hosted_login_session,
     _execute_workflow_step,
     _run_browser_task,
@@ -102,6 +103,184 @@ async def test_run_browser_task_requests_login_without_marking_whole_task_failed
     assert result.data["status"] == "waiting_login"
     assert result.data["requiresUserAction"] is True
     assert result.data["targetOrigin"] == "https://example.com"
+
+
+@pytest.mark.asyncio
+async def test_run_browser_task_uses_agent_browser_worker_and_keeps_partial_session(monkeypatch) -> None:
+    monkeypatch.setenv("STEEL_BROWSER_URL", "http://127.0.0.1:18300")
+    monkeypatch.setattr(web_retrieval.settings, "rpa_worker_enabled", True)
+    web_retrieval._HOSTED_RPA_SESSIONS.clear()
+
+    async def fake_create(url, *, actor_user_id, workspace_id):
+        web_retrieval._HOSTED_RPA_SESSIONS["steel-1"] = {
+            "cdpUrl": "ws://steel-browser:9223/devtools/browser/secret",
+            "liveViewUrl": "http://127.0.0.1:18300/v1/sessions/steel-1/player",
+            "actorUserId": actor_user_id,
+            "workspaceId": workspace_id,
+            "targetUrl": url,
+            "expiresAt": float("inf"),
+        }
+        return {"provider": "steel", "sessionId": "steel-1", "liveViewUrl": "http://viewer"}
+
+    class FakeWorker:
+        async def run(self, **kwargs):
+            assert kwargs["commands"] == [
+                {"action": "open", "url": "https://example.com"},
+                {"action": "snapshot"},
+            ]
+            return {"runId": kwargs["run_id"], "status": "succeeded", "steps": [{"stdout": "button @e1 More"}]}
+
+    monkeypatch.setattr(web_retrieval, "_create_hosted_login_session", fake_create)
+    monkeypatch.setattr(web_retrieval, "RpaWorkerService", FakeWorker)
+    result = await _run_browser_task(
+        {
+            "url": "https://example.com",
+            "objective": "查看详情",
+            "actor_user_id": "user-1",
+            "workspace_id": "workspace-1",
+        },
+        None,
+    )
+    assert result.ok is True
+    assert result.data["status"] == "partial"
+    assert result.data["engine"] == "agent_browser"
+    assert result.data["browserSessionId"] == "steel-1"
+    assert result.data["sessionReleased"] is False
+
+
+@pytest.mark.asyncio
+async def test_agent_browser_login_waits_and_resumes_same_steel_session(monkeypatch) -> None:
+    monkeypatch.setenv("STEEL_BROWSER_URL", "http://127.0.0.1:18300")
+    monkeypatch.setattr(web_retrieval.settings, "rpa_worker_enabled", True)
+    web_retrieval._HOSTED_RPA_SESSIONS.clear()
+    calls = []
+
+    async def fake_create(url, *, actor_user_id, workspace_id):
+        web_retrieval._HOSTED_RPA_SESSIONS["steel-login"] = {
+            "cdpUrl": "ws://steel-browser:9223/devtools/browser/secret",
+            "liveViewUrl": "http://127.0.0.1:18300/v1/sessions/steel-login/player",
+            "actorUserId": actor_user_id,
+            "workspaceId": workspace_id,
+            "targetUrl": url,
+            "expiresAt": float("inf"),
+        }
+        return {"provider": "steel", "sessionId": "steel-login", "liveViewUrl": "http://viewer"}
+
+    class FakeWorker:
+        async def run(self, **kwargs):
+            calls.append((kwargs["browser_session_id"], kwargs["commands"]))
+            text = "link @e1 Sign in" if len(calls) == 1 else "heading Account dashboard"
+            return {"runId": kwargs["run_id"], "status": "succeeded", "steps": [{"stdout": text}]}
+
+    monkeypatch.setattr(web_retrieval, "_create_hosted_login_session", fake_create)
+    monkeypatch.setattr(web_retrieval, "RpaWorkerService", FakeWorker)
+    first = await _run_browser_task(
+        {
+            "url": "https://example.com/account",
+            "objective": "读取账户信息",
+            "actor_user_id": "login-user",
+            "workspace_id": "login-workspace",
+        },
+        None,
+    )
+    assert first.data["status"] == "waiting_login"
+    assert first.data["browserSessionId"] == "steel-login"
+
+    resumed = await _run_browser_task(
+        {
+            "url": "https://example.com/account",
+            "objective": "已登录，继续读取账户信息",
+            "browser_session_id": "steel-login",
+            "actor_user_id": "login-user",
+            "workspace_id": "login-workspace",
+        },
+        None,
+    )
+    assert resumed.data["status"] == "partial"
+    assert resumed.data["browserSessionId"] == "steel-login"
+    assert calls[0][0] == calls[1][0] == "steel-login"
+    assert calls[1][1] == [{"action": "snapshot"}]
+
+
+@pytest.mark.asyncio
+async def test_run_browser_task_resumes_and_releases_after_extract(monkeypatch) -> None:
+    monkeypatch.setenv("STEEL_BROWSER_URL", "http://127.0.0.1:18300")
+    monkeypatch.setattr(web_retrieval.settings, "rpa_worker_enabled", True)
+    web_retrieval._HOSTED_RPA_SESSIONS["steel-2"] = {
+        "cdpUrl": "ws://steel-browser:9223/devtools/browser/secret",
+        "liveViewUrl": "http://127.0.0.1:18300/v1/sessions/steel-2/player",
+        "actorUserId": "user-2",
+        "workspaceId": "workspace-2",
+        "targetUrl": "https://example.com",
+        "expiresAt": float("inf"),
+    }
+    released = []
+
+    class FakeWorker:
+        async def run(self, **kwargs):
+            assert kwargs["browser_session_id"] == "steel-2"
+            if kwargs["commands"] == [{"action": "close"}]:
+                return {"runId": kwargs["run_id"], "status": "succeeded", "steps": []}
+            assert kwargs["commands"] == [{"action": "snapshot"}]
+            return {"runId": kwargs["run_id"], "status": "succeeded", "steps": [{"stdout": "page content"}]}
+
+    async def fake_release(session_id):
+        released.append(session_id)
+        web_retrieval._HOSTED_RPA_SESSIONS.pop(session_id, None)
+
+    monkeypatch.setattr(web_retrieval, "RpaWorkerService", FakeWorker)
+    monkeypatch.setattr(web_retrieval, "_release_hosted_session", fake_release)
+    result = await _run_browser_task(
+        {
+            "url": "https://example.com",
+            "objective": "提取当前页面",
+            "steps": [{"action": "extract"}],
+            "browser_session_id": "steel-2",
+            "actor_user_id": "user-2",
+            "workspace_id": "workspace-2",
+        },
+        None,
+    )
+    assert result.ok is True
+    assert result.data["status"] == "succeeded"
+    assert result.data["sessionReleased"] is True
+    assert released == ["steel-2"]
+
+
+@pytest.mark.asyncio
+async def test_cancel_browser_task_closes_owned_session(monkeypatch) -> None:
+    web_retrieval._HOSTED_RPA_SESSIONS["steel-cancel"] = {
+        "cdpUrl": "ws://steel-browser:9223/devtools/browser/secret",
+        "liveViewUrl": "http://127.0.0.1:18300/v1/sessions/steel-cancel/player",
+        "actorUserId": "user-cancel",
+        "workspaceId": "workspace-cancel",
+        "targetUrl": "https://example.com",
+        "expiresAt": float("inf"),
+    }
+    calls = []
+
+    class FakeWorker:
+        async def run(self, **kwargs):
+            calls.append(kwargs["commands"])
+            return {"runId": kwargs["run_id"], "status": "succeeded", "steps": []}
+
+    async def fake_release(session_id):
+        web_retrieval._HOSTED_RPA_SESSIONS.pop(session_id, None)
+
+    monkeypatch.setattr(web_retrieval, "RpaWorkerService", FakeWorker)
+    monkeypatch.setattr(web_retrieval, "_release_hosted_session", fake_release)
+    result = await _cancel_browser_task(
+        {
+            "browser_session_id": "steel-cancel",
+            "actor_user_id": "user-cancel",
+            "workspace_id": "workspace-cancel",
+        },
+        None,
+    )
+    assert result.ok is True
+    assert result.data["status"] == "cancelled"
+    assert result.data["sessionReleased"] is True
+    assert calls == [[{"action": "close"}]]
 
 
 @pytest.fixture(autouse=True)

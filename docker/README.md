@@ -75,6 +75,7 @@ docker compose down -v
 | SearXNG | 18888 | 联网搜索 |
 | OCR | 18765 | OCR 识别服务 |
 | Steel Browser | 18300 | 自托管 RPA 浏览器 Runner / Live View |
+| RPA Worker | 18310 | 受控 agent-browser 执行服务 |
 
 ---
 

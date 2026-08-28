@@ -4,7 +4,7 @@
 
 更新时间：2026-08-28
 
-状态：SaaS目标架构已确认 + V2-B1最小实现；agent-browser RPA Worker、生产级持久任务、审批恢复和Profile尚未完成
+状态：SaaS目标架构已确认；V2-B1已实现agent-browser RPA Worker与Tool/UI主链代码，真实Steel Docker冒烟待环境验收；生产级持久队列、Browser Runtime网络隔离和Profile不在首个闭环
 
 产品规划：[V2 超级智能体 RPA](../prd/v2/11-super-agent-rpa.md)
 
@@ -291,11 +291,11 @@ class VisualDriver(Protocol):
 
 ### 6.5 Browser Runtime 契约
 
-首期不把业务层绑定到具体云浏览器供应商。Browser Task service只依赖最小能力：创建/关闭会话、获取短期 Live View、切换用户与 Agent 控制权、保存/恢复/撤销 Profile。供应商会话 ID 和 Live View URL 不进入模型上下文；URL短期有效并绑定当前用户。
+首期不把业务层绑定到具体云浏览器供应商。Browser Task service只依赖最小能力：创建/关闭会话、获取短期 Live View、切换用户与 Agent 控制权。CDP URL绝不进入模型上下文；当前开发闭环的Steel Live View是持有者可操作的短期capability URL，生产发布前必须改由千智鉴权网关按用户和任务授权。
 
-当前代码已先落地登录识别契约：`run_browser_task` 遇到登录或访问控制返回 `status=waiting_login`、`requiresUserAction=true`，不会把整个 RPA 标记失败。实际 Live View、持久 Profile 和恢复接口属于下一开发切片。
+当前代码已落地登录识别和恢复契约：`run_browser_task` 遇到登录或访问控制返回`waiting_login`与同一`browserSessionId`，用户登录后携带该ID继续快照，不会把整个RPA标记失败。Live View已嵌入现有时间线；持久Profile不在首个闭环。
 
-当前首个 Live View adapter 使用自托管 Steel Browser Sessions API。开发脚本自动启动独立 Chromium Runner并设置 `STEEL_BROWSER_URL=http://127.0.0.1:18300`，不依赖第三方账号或付费 Key；后端创建隔离会话并把交互式 Live View嵌入现有工具步骤。前端只得到同一 Runner签发的短期会话 URL，后端会校验来源。未配置或 Runner不可用时保持 `waiting_login` 提示，不回退到不安全的普通 iframe。生产环境仍需补租户鉴权网关、会话回收、Profile加密和自动恢复。
+当前首个Live View adapter使用自托管Steel Sessions API。开发脚本自动启动独立Chromium Runner，不依赖第三方账号或付费Key；后端创建隔离会话、校验Live View来源并嵌入现有工具步骤。完成、取消、超时和非登录失败会主动关闭agent-browser并调用Steel release；Steel TTL作为孤儿会话兜底。生产环境仍需补Live View租户鉴权网关和Browser Runtime网络隔离。
 
 ### 6.5 审批
 
@@ -353,7 +353,9 @@ Runner 不持有平台数据库权限。它只获得短期 Run token、允许域
 
 首期不一次实现完整异步任务API，只提供现有 `run_browser_task` 所需的内部调用：创建/执行/取消/释放。Worker镜像固定agent-browser版本，命令参数由服务端构造，不接受Skill传入任意Shell；每次调用必须包含 `workspaceId + userId + runId + allowedOrigins`，CDP URL只在Backend与Worker之间传递，不进入模型上下文或普通日志。
 
-Worker与Steel通过Docker内部网络通信；只有Backend可以调用Worker。Live View由Backend签发短期用户访问能力后提供给前端，不能直接暴露Steel管理接口。
+Worker与Steel通过Docker内部网络通信；只有Backend可以调用Worker。开发闭环暂时使用Steel随机Session产生的Live View capability URL；生产必须由千智鉴权反向代理只开放当前用户的player/stream，不能暴露Steel管理API。
+
+实现版本固定`agent-browser 0.33.1`。Worker不开放Shell，只接受`open/snapshot/click/fill/select/scroll/wait/get_text/press/close`映射；CDP主机、租户标识、输入大小、超时、并发和命令数受限。由于agent-browser官方禁止在远程CDP附着模式启用其`--allowed-domains`网络拦截，Worker不传递这个不兼容参数，而是：创建前由Backend执行公网URL/SSRF门禁、Worker校验所有显式导航域名、每个动作后调用`get url`复核，越域时不再返回页面快照。Browser Runtime层的私网eBPF/代理防火墙属于生产发布门禁，不能用应用层复核冒充完整网络隔离。
 
 ## 9. 与现有代码的迁移
 

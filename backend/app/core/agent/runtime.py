@@ -1470,7 +1470,14 @@ class AgentRuntime:
                             )
                             result_dict = result.to_dict()
                         else:
-                            runtime_context = {"actor_user_id": trusted_actor_id} if trusted_actor_id else None
+                            runtime_context = {"actor_user_id": trusted_actor_id} if trusted_actor_id else {}
+                            if name in {"run_browser_task", "cancel_browser_task"}:
+                                if request.workspace_id:
+                                    runtime_context["workspace_id"] = request.workspace_id
+                                if conversation_id:
+                                    runtime_context["conversation_id"] = conversation_id
+                            if not runtime_context:
+                                runtime_context = None
                             if request.dry_run and name == "edit_workflow":
                                 runtime_context = dict(runtime_context or {})
                                 if current_workflow_preview is not None:

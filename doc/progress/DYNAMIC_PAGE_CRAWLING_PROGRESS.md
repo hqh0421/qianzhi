@@ -28,7 +28,7 @@ V2 优先计划：[联网获取与 Skill 执行可靠性专项](../prd/v2/10-web
 | 小流量试点 | 进行中 | 覆盖筛选、翻页和公开文件下载，并保留结构漂移失败样本 |
 | 聚合指标 | 部分完成 | A/B 命中率、升级率、成功率、P50/P95、浏览器启动数、模型调用数和单位成功成本可查询 |
 | 结构漂移治理 | 部分完成 | 失败率告警、适配器驱逐/重发现和回归样本形成闭环 |
-| 超级智能体 RPA | V2-B1进行中 | 已有内置`rpa`、高层Tool、`waiting_login`、Steel Live View与基础展示；下一步完成agent-browser远程CDP POC、轻量RPA Worker、恢复和安全门禁 |
+| 超级智能体 RPA | V2-B1进行中 | 已完成内置Skill/Agent、高层Tool、轻量Worker、远程CDP实际冒烟、`partial/waiting_login/succeeded/failed/cancelled/timed_out`契约、Live View与步骤展示；待Docker环境运行Steel全链冒烟 |
 
 ## 下一步
 
