@@ -1,5 +1,6 @@
 **/node_modules/
 **/.next/
+**/.next-dev/
 **/__pycache__/
 **/.venv/
 **/.pytest_cache/
@@ -7,6 +8,8 @@
 **/logs/
 !frontend/components/workspace/logs/
 !frontend/components/workspace/logs/**
+!frontend/app/logs/
+!frontend/app/logs/**
 **/uploads/
 **/.git/
 **/.vscode/
