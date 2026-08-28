@@ -36,6 +36,10 @@ RUN uv sync --frozen --no-dev
 # 复制应用代码
 COPY . .
 
+# 非 root 运行用户(uid 10000)需要可写的日志目录,否则启动时
+# setup_logging() 创建 /app/logs 会因权限不足而崩溃
+RUN mkdir -p /app/logs && chown -R qianzhi:qianzhi /app/logs
+
 ENV PATH="/app/.venv/bin:${PATH}"
 ENV BROWSER_USE_EXECUTABLE_PATH=/usr/bin/chromium
 ENV BROWSER_USE_DISABLE_EXTENSIONS=1

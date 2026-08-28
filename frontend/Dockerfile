@@ -20,13 +20,16 @@ ENV NODE_ENV=production
 ENV PORT=8080
 
 
+# Next.js 15.5 在 pnpm monorepo 中的 standalone 产物是嵌套结构:
+# server.js 位于 standalone/frontend/ 下,static/public 必须放入同一子目录,
+# 否则启动即报 Cannot find module '/app/server.js'。
 COPY --from=builder --chown=node:node /app/node_modules /node_modules
 COPY --from=builder --chown=node:node /app/frontend/.next/standalone /app
-COPY --from=builder --chown=node:node /app/frontend/.next/static /app/.next/static
-COPY --from=builder --chown=node:node /app/frontend/public /app/public
+COPY --from=builder --chown=node:node /app/frontend/.next/static /app/frontend/.next/static
+COPY --from=builder --chown=node:node /app/frontend/public /app/frontend/public
 
 EXPOSE 8080
 
 USER node
 
-CMD ["node", "server.js"]
+CMD ["node", "frontend/server.js"]
