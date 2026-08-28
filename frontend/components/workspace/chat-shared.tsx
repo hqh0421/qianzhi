@@ -52,6 +52,8 @@ const TOOL_LABELS: Record<string, string> = {
   workflow: '工作流智能体',
   knowledge: '知识库智能体',
   research: '联网研究智能体',
+  rpa: 'RPA 智能体',
+  run_browser_task: '执行浏览器任务',
   list_workflows: '列出工作流',
   edit_workflow: '编辑工作流',
   run_workflow: '运行工作流',
@@ -92,6 +94,22 @@ function toolTarget(call: WorkflowCopilotToolCall) {
 }
 
 function toolStatus(call: WorkflowCopilotToolCall) {
+  const resultData = call.result?.data
+  if (
+    resultData &&
+    typeof resultData === 'object' &&
+    (resultData as Record<string, unknown>).status === 'waiting_login'
+  ) {
+    return '需要你登录网站，RPA 已安全暂停'
+  }
+  if (
+    call.result?.ok === false &&
+    resultData &&
+    typeof resultData === 'object' &&
+    (resultData as Record<string, unknown>).recoverable === true
+  ) {
+    return call.result.summary || '该来源暂时无法访问，已跳过'
+  }
   if (call.result?.errors?.length) return call.result.errors[0]
   if (call.result?.summary) return call.result.summary
   if (call.result?.ok === false) return '执行失败'
@@ -399,15 +417,33 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
   if (!toolCalls.length) return null
   return (
     <div className="copilotToolTimeline">
-      {toolCalls.map((call, index) => (
-        <div className={`copilotToolStep ${call.result?.ok === false ? 'toolStepError' : ''}`} key={`${call.name}-${index}`}>
-          <span className="toolStepIndex">{index + 1}</span>
-          <div className="toolStepBody">
-            <strong>{toolLabel(call.name)}</strong>
-            <span>{[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')}</span>
+      {toolCalls.map((call, index) => {
+        const data = call.result?.data
+        const hostedBrowser = data && typeof data.hostedBrowser === 'object'
+          ? data.hostedBrowser as Record<string, unknown>
+          : null
+        const liveViewUrl = typeof hostedBrowser?.liveViewUrl === 'string' ? hostedBrowser.liveViewUrl : ''
+        return (
+          <div className={`copilotToolStep ${call.result?.ok === false ? 'toolStepError' : ''}`} key={`${call.name}-${index}`}>
+            <span className="toolStepIndex">{index + 1}</span>
+            <div className="toolStepBody">
+              <strong>{toolLabel(call.name)}</strong>
+              <span>{[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')}</span>
+              {liveViewUrl ? (
+                <div className="hostedBrowserLoginPanel">
+                  <iframe
+                    allow="clipboard-read; clipboard-write"
+                    sandbox="allow-same-origin allow-scripts"
+                    src={liveViewUrl}
+                    title="安全浏览器登录窗口"
+                  />
+                  <p>请在窗口内完成登录。密码和验证码不会发送给智能体；完成后在对话中告诉我“已登录，继续”。</p>
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

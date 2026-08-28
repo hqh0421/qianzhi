@@ -3743,6 +3743,7 @@ mark.searchHighlightCurrent {
   display: grid;
   gap: 2px;
   min-width: 0;
+  width: 100%;
 }
 
 .toolStepBody strong {
@@ -3755,6 +3756,31 @@ mark.searchHighlightCurrent {
   color: #64748b;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.hostedBrowserLoginPanel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.hostedBrowserLoginPanel iframe {
+  background: #f8fafc;
+  border: 0;
+  display: block;
+  height: min(520px, 58vh);
+  width: 100%;
+}
+
+.hostedBrowserLoginPanel p {
+  border-top: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+  padding: 8px 10px;
 }
 
 .copilotComposer {

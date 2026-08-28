@@ -34,14 +34,74 @@ from app.core.agent.tools.web_fetch import (
     _looks_like_javascript_shell,
     _score_fetch_quality,
     _split_markdown_sections,
+    _web_fetch,
 )
 from app.core.agent.tools.web_retrieval import (
     BrowserWorkflowStep,
     _browser_workflow_run,
+    _create_hosted_login_session,
     _execute_workflow_step,
+    _run_browser_task,
     _save_public_download,
     _web_retrieve,
 )
+
+
+@pytest.mark.asyncio
+async def test_hosted_login_session_is_disabled_without_runner(monkeypatch) -> None:
+    monkeypatch.delenv("STEEL_BROWSER_URL", raising=False)
+    assert await _create_hosted_login_session("https://example.com/login") is None
+
+
+@pytest.mark.asyncio
+async def test_run_browser_task_blocks_write_intent() -> None:
+    result = await _run_browser_task(
+        {"url": "https://example.com", "objective": "填写并提交表单"},
+        None,
+    )
+
+    assert result.ok is False
+    assert result.data["reasonCode"] == "write_action_not_supported"
+
+
+@pytest.mark.asyncio
+async def test_run_browser_task_uses_browser_use_for_semantic_goal(monkeypatch) -> None:
+    async def fake_run(payload, _session):
+        assert "只执行只读浏览任务" in payload["task"]
+        assert payload["allowed_domains"] == ["example.com"]
+        return AgentToolExecutionResult(ok=True, summary="done", data={"result": "three rows"})
+
+    monkeypatch.setattr(web_retrieval, "_browser_use_run_task", fake_run)
+    result = await _run_browser_task(
+        {"url": "https://example.com", "objective": "筛选并提取前三条", "max_steps": 4},
+        None,
+    )
+
+    assert result.ok is True
+    assert result.data["engine"] == "browser_use"
+    assert result.data["readOnly"] is True
+
+
+@pytest.mark.asyncio
+async def test_run_browser_task_requests_login_without_marking_whole_task_failed(monkeypatch) -> None:
+    monkeypatch.delenv("STEEL_BROWSER_URL", raising=False)
+    async def fake_run(_payload, _session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="请先登录后继续",
+            errors=["login required"],
+        )
+
+    monkeypatch.setattr(web_retrieval, "_browser_use_run_task", fake_run)
+    result = await _run_browser_task(
+        {"url": "https://example.com/account", "objective": "读取我的订单"},
+        None,
+    )
+
+    assert result.ok is True
+    assert result.data["status"] == "waiting_login"
+    assert result.data["requiresUserAction"] is True
+    assert result.data["targetOrigin"] == "https://example.com"
 
 
 @pytest.fixture(autouse=True)
@@ -297,6 +357,69 @@ async def test_web_retrieve_does_not_treat_http_failure_as_rpa_signal(monkeypatc
     assert result.data["route"]["selectedRoute"] == "simple"
     assert result.data["route"]["reasonCode"] == "simple_path_failed"
     assert result.data["route"]["escalated"] is False
+
+
+@pytest.mark.asyncio
+async def test_web_fetch_returns_structured_recoverable_connect_timeout(monkeypatch) -> None:
+    class TimeoutClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return None
+
+        def stream(self, method, url):
+            raise httpx.ConnectTimeout("", request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: TimeoutClient())
+
+    result = await _web_fetch({"url": "https://unreachable.example/page"}, None)
+
+    assert result.ok is False
+    assert result.summary == "连接目标站点超时，已跳过此来源"
+    assert result.errors == ["connect_timeout"]
+    assert result.data["errorCode"] == "connect_timeout"
+    assert result.data["recoverable"] is True
+    assert result.data["outcome"] == "source_skipped"
+
+
+@pytest.mark.asyncio
+async def test_web_retrieve_stops_quickly_for_unreachable_source(monkeypatch) -> None:
+    async def fake_web_fetch(payload, session):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="无法连接目标站点，已跳过此来源",
+            data={
+                "url": payload["url"],
+                "errorCode": "connect_error",
+                "recoverable": True,
+                "outcome": "source_skipped",
+            },
+            errors=["connect_error"],
+        )
+
+    async def fail_complex_path(*args, **kwargs):
+        raise AssertionError("unreachable source must not spend more budget on browser fallback")
+
+    monkeypatch.setattr(web_retrieval, "_web_fetch", fake_web_fetch)
+    monkeypatch.setattr(web_retrieval, "_run_complex_path", fail_complex_path)
+
+    result = await _web_retrieve(
+        {
+            "url": "https://unreachable.example/page",
+            "mode": "auto",
+            "intent": "read",
+            "timeout_seconds": 60,
+        },
+        None,
+    )
+
+    assert result.ok is False
+    assert result.data["route"]["selectedRoute"] == "stop"
+    assert result.data["route"]["reasonCode"] == "source_unreachable"
+    assert result.data["recoverable"] is True
+    assert result.data["outcome"] == "source_skipped"
+    assert result.data["toolCalls"][0]["arguments"]["timeout_seconds"] == 15
 
 
 @pytest.mark.asyncio

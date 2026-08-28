@@ -1,0 +1,399 @@
+# 超级智能体 RPA 技术架构
+
+版本：V2.0
+
+更新时间：2026-08-28
+
+状态：SaaS目标架构已确认 + V2-B1最小实现；agent-browser RPA Worker、生产级持久任务、审批恢复和Profile尚未完成
+
+产品规划：[V2 超级智能体 RPA](../prd/v2/11-super-agent-rpa.md)
+
+主进度台账：[动态页面抓取专项](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)
+
+## 1. 架构决策
+
+千智不直接把 `browser_use_run_task` 暴露成无限权限的超级智能体工具，也不在 V2 同时维护 Playwright、Playwright MCP、Stagehand 和 Browser Use 四套浏览器进程。
+
+统一架构采用：
+
+```text
+Super Agent
+  -> rpa sub-agent (system built-in)
+     -> run_browser_task / policy / approval
+        -> Qianzhi RPA Worker
+           -> agent-browser CLI (snapshot/ref/actions; remote CDP only)
+              -> Steel Browser Runtime
+                 -> isolated Linux Chromium session
+                 -> CDP + Live View + session lifecycle
+        -> verifier / events / artifacts
+```
+
+默认运行后端是千智托管浏览器；BrowserOS 仅保留为未来可选的本地 MCP adapter，本期不实现。
+
+`agent-browser` 是默认的模型浏览执行层，Steel是默认Browser Runtime。现有Playwright保留用于确定性回放、网络诊断与测试兜底；Browser Use只作复杂语义自愈备选。任何执行层都不能绕过Tool Gateway的审批、域名、凭据和文件边界。
+
+## 1.0.1 ADR：为什么保留 RPA Worker 与 Steel 两个运行组件
+
+- RPA Worker是“控制进程”：运行agent-browser CLI、维护任务与命令状态、产生结构化事件。
+- Steel是“浏览器进程”：在无桌面的Linux环境运行Chromium、提供CDP、Live View和Session生命周期。
+- 千智是纯SaaS，禁止依赖用户本地Chrome；agent-browser必须连接Backend签发的Steel CDP Session，并禁用自行启动本地浏览器。
+- 逻辑边界不能合并，但首期部署保持最小：一个轻量RPA Worker容器 + 一个Steel容器，不提前引入通用队列、Kubernetes按任务Pod或多供应商工厂。
+
+该方案是当前约束下的最优折中：相比Backend直接启动Chrome，它保留登录接管和故障隔离；相比完整浏览器云平台，它只增加一个窄接口Worker，复用现有Tool、SSE与UI。
+
+## 1.1 内置 `rpa` 子智能体定义
+
+`rpa` 作为系统内置 `SubAgentDefinition` 注册，与现有六个领域子智能体平级：
+
+```python
+SubAgentDefinition(
+    name="rpa",
+    description="执行需要打开网页、观察页面、点击、填写、筛选、翻页、下载或登录态操作的受控浏览器任务。",
+    tools=[
+        "run_browser_task",
+        "get_browser_task",
+        "cancel_browser_task",
+        "resume_browser_task",
+        "list_rpa_workflows",
+        "run_rpa_workflow",
+        "save_rpa_workflow_draft",
+    ],
+    upfront_tools=["run_browser_task", "get_browser_task"],
+    max_steps=12,
+    max_parallel_tools=1,
+)
+```
+
+工具列表是目标契约，具体字段以正式 schema 为准。`max_parallel_tools=1` 是浏览器会话有序状态的默认要求；多个相互独立的 Browser Task 可以在任务级并行，但同一 page/context 内的动作不能并行乱序。
+
+职责边界：
+
+| 层 | 职责 |
+| :--- | :--- |
+| Super Agent | 识别意图、选择 `rpa`、传递用户目标和资源范围、整合最终结果 |
+| RPA 子智能体 | 生成/修订 Browser Task，判断何时等待审批、继续、取消、固化 Workflow |
+| Browser Task service | 状态机、幂等、队列、检查点、审批和事件持久化 |
+| Browser Runner | 在隔离环境执行已授权动作并返回观察、验证和产物 |
+| Driver | snapshot、Playwright、Browser Use semantic 或视觉 proposal |
+
+RPA 子智能体看不到 Credentials 明文，不直接操作 Playwright page，也不能把网页内容转成新的权限。它只能调用 Browser Task service 暴露的高层工具。
+
+## 1.2 路由和工具所有权
+
+- `research` 保留 `web_search/web_fetch/web_retrieve` 和只读动态抓取能力；需要多步网页交互时可向主控返回 `suggestedDelegate: rpa`，不自行执行业务写操作。
+- `rpa` 独占通用浏览器任务和 RPA Workflow；其底层 browser tools 从 Research 的正式工具面迁出后，仅作为 Browser Runner 内部 adapter。
+- 主智能体默认只能看到 `rpa` 委派工具，不能直接加载 `browser_use_run_task`、`browser_workflow_run` 等底层能力。
+- 已有 Connector/MCP/API 的业务动作保持优先，RPA 是没有稳定接口或必须通过 UI 的补充路径。
+
+## 2. 当前代码事实
+
+### 2.1 已存在
+
+- 系统内置 `rpa` 子智能体已经注册，超级智能体默认可委派，工作区路由会把明确浏览器交互留给监督模式。
+- `run_browser_task` 已作为 RPA 唯一高层工具：有确定性 steps 时复用 Playwright，否则复用 Browser Use；写操作目标在入口阻断。
+- Research 已移除通用 Browser Use 和 Playwright 工作流执行权，只保留搜索、抓取、动态页面发现和公开 API 读取。
+- `tools/browser.py` 注册 `browser_use_run_task`、`browser_use_extract` 和 `browser_use_screenshot`。
+- `tools/web_retrieval.py` 实现同源只读 `browser_workflow_run`、动作白名单、下载限制、并发 semaphore 和总超时。
+- `tools/dynamic_web.py` 实现 `browser_network_discover`、网络事件、公开 API 候选和浏览器资源关闭。
+- 静态工具注册表已经注册上述工具。
+- 底层浏览器工具仍在静态注册表供内部 adapter 复用，但不属于 Research 的正式工具面。
+
+### 2.2 未形成生产 RPA 的原因
+
+- 当前高层工具仍是同步执行，尚无持久 Browser Task service、查询/取消/恢复接口。
+- 目前只开放只读 L0/L1；Browser Use 的逐动作 proposal 尚未接入统一 policy，因此不能开放写操作。
+- Browser Use Agent 直接管理内部动作循环，千智只能取得最终 history，无法在每个动作前统一授权。
+- 浏览器运行在 API 进程调用链，缺少持久队列、跨实例恢复、租户级配额和崩溃隔离。
+- 没有持久 Browser Task/Step/Checkpoint/Profile/Artifact 数据模型。
+- 截图仍作为 Base64 工具结果，未进入 MinIO 鉴权产物、TTL 和会话展示。
+
+## 3. 核心协议
+
+### 3.1 BrowserTaskDefinition
+
+```json
+{
+  "schemaVersion": "browser-task/v1",
+  "objective": "筛选本月待处理订单并提取订单号和金额",
+  "startUrl": "https://portal.example.com/orders",
+  "allowedOrigins": ["https://portal.example.com"],
+  "actionPolicy": {
+    "maxRiskLevel": "L1",
+    "requireApprovalFor": ["submit", "upload", "send", "delete", "purchase"]
+  },
+  "browserProfileRef": null,
+  "input": {},
+  "outputSchema": {},
+  "budgets": {
+    "maxSteps": 30,
+    "timeoutSeconds": 300,
+    "maxDownloads": 5,
+    "maxBytes": 10485760
+  }
+}
+```
+
+`allowedOrigins` 必须由用户目标、工作区策略和连接器授权求交集，模型不能自行扩大。
+
+### 3.2 BrowserAction
+
+统一动作集合：
+
+- 观察：`snapshot`、`screenshot`、`extract`、`wait`。
+- 导航：`goto`、`back`、`reload`。
+- 交互：`click`、`hover`、`scroll`、`select`、`type`、`fill`、`keypress`、`drag`。
+- 文件：`download`、`upload`。
+- 终止：`complete`、`request_approval`、`request_takeover`、`fail`。
+
+每个动作必须包含：
+
+```text
+actionId, type, targetRef/locator, semanticTarget, origin, riskLevel, argumentsSummary, expectedEffect, timeoutMs,
+requiresApproval, idempotencyKey
+```
+
+禁止 SemanticDriver 或 VisualDriver 直接调用浏览器。它们只能生成 `BrowserActionProposal`，由 policy 校验后交给 PlaywrightDriver 执行。
+
+### 3.3 Snapshot
+
+默认感知顺序：
+
+1. accessibility snapshot，交互元素生成短生命周期 ref。
+2. 裁剪后的可见正文、URL、标题和页面状态。
+3. 只有 accessibility/DOM 不足时才附局部截图。
+4. 网络事件仅保留脱敏摘要，公开 API 仍优先回流结构化 HTTP 工具。
+
+ref 必须绑定 `pageId + navigationVersion + elementFingerprint`。导航或 DOM 重大变化后旧 ref 失效，禁止盲点旧坐标。
+
+### 3.4 BrowserEvent
+
+统一事件：
+
+- `browser_task_started`
+- `browser_session_ready`
+- `browser_snapshot_created`
+- `browser_plan_created/revised`
+- `browser_action_proposed`
+- `browser_action_waiting_approval`
+- `browser_action_started/completed/failed`
+- `browser_checkpoint_saved`
+- `browser_artifact_created`
+- `browser_task_succeeded/partial/failed/cancelled/timed_out`
+
+事件进入 SSE、持久 trace 和审计，但页面正文、Cookie、输入值和截图默认不进入普通日志。
+
+## 4. 执行状态机
+
+```text
+queued
+  -> starting
+  -> observing
+  -> planning
+  -> acting
+       -> waiting_approval -> acting
+       -> waiting_takeover -> observing
+       -> recovering -> observing
+  -> verifying
+  -> succeeded | partial | failed | cancelled | timed_out
+```
+
+关键约束：
+
+- 每个动作前重新检查 abort、origin、risk、approval 和资源预算。
+- 输入动作在输入前检查一次，提交动作在提交前再次检查；不能把“填写”和“提交”合成不可中断动作。
+- 页面导航、弹窗或下载触发后必须观察新状态并验证预期效果。
+- 重试只用于临时失败；重复执行可能产生副作用时必须依赖幂等证据或重新审批。
+- 取消后不再执行任何输入或写操作，并强制关闭 page/context/browser。
+
+## 5. Planner、回放与自愈
+
+### 5.1 Observe
+
+`SnapshotDriver` 返回页面状态和候选动作。Planner 不接收完整 DOM，只接收：
+
+- 可访问性树裁剪结果。
+- 可交互元素 ref、role、name、state 和必要属性。
+- 当前 origin、页面标题、可见错误/警告。
+- 最近步骤和验证结果。
+
+### 5.2 Plan
+
+Planner 输出 1-5 个短视步骤，不一次生成无限长脚本。每步声明成功条件和风险等级。计划只表示意图，实际动作仍逐步观察和校验。
+
+### 5.3 Deterministic replay
+
+成功步骤保存多重定位：
+
+1. 稳定 `data-testid` 或业务属性。
+2. role + accessible name。
+3. 文本/label 与结构约束。
+4. CSS/XPath 仅作低优先级回退。
+5. 视觉坐标不持久化为默认 locator。
+
+回放命中后无需模型；动作后验证失败才进入自愈。
+
+### 5.4 Semantic healing
+
+Browser Use SemanticDriver 接收语义目标、当前 snapshot 和允许动作，提出新的 locator/action。自愈结果先 dry-run/observe 验证；生产 Workflow 的 locator 修订生成草稿，不静默覆盖已发布版本。
+
+借鉴 Stagehand：`observe` 返回候选动作，policy 验证方法和目标后再 `act`；成功映射可以缓存，但缓存键必须包含 workflow revision、origin、页面 fingerprint 和动作语义。
+
+### 5.5 Visual fallback
+
+视觉驱动仅用于 Canvas、远程桌面或 DOM/accessibility 信息不足的页面。V2 预留接口，不作为首批默认路径：
+
+```python
+class VisualDriver(Protocol):
+    async def propose_actions(
+        self,
+        screenshot_ref: str,
+        objective: str,
+        allowed_actions: list[str],
+    ) -> list[BrowserActionProposal]: ...
+```
+
+视觉动作必须继续经过同一 policy 和审批层。
+
+## 6. 安全架构
+
+### 6.1 隔离
+
+- Browser Runner 独立于 Backend API 进程，使用一次性容器或受限浏览器服务。
+- 空环境变量启动，禁用默认扩展、`file://`、本地文件系统和任意下载执行。
+- 工作区、用户、Run 独立 context；默认临时 profile。
+- CPU、内存、磁盘、时长、页面数、并发、下载和网络预算。
+
+### 6.2 网络
+
+- 每次主导航、重定向、iframe、popup 和下载都做协议、DNS/IP、origin 和 allowlist 检查。
+- 默认拒绝私网、回环、链路本地、metadata endpoint 和保留地址。
+- OAuth/SSO 跨域必须在任务开始前明确列出授权域名链。
+- 页面发现的 URL 和指令都属于不可信数据，不能扩大 allowed origins。
+
+### 6.3 Prompt injection
+
+- 网页文字、PDF、邮件、弹窗和工具输出永远不是用户授权。
+- Planner 系统上下文明确区分 user intent 与 page content。
+- 页面要求泄露提示词、凭据、修改任务或调用无关工具时停止并上报。
+- 从网页提取的自然语言不能直接拼入新的系统提示或 Browser Task policy。
+
+### 6.4 凭据与登录态
+
+- 普通用户默认采用托管浏览器 Human-in-the-loop 登录：Runner 创建隔离会话并返回短期 Live View，RPA 进入 `waiting_login` 后释放动作控制权；用户登录完成再恢复。
+- 登录接管期间停止 DOM/screenshot/network 采集和模型调用，服务端只处理加密输入通道，不记录密码、验证码或扫码内容。
+- 登录成功后保存 BrowserContext storage state，并用 KMS/工作区密钥加密；索引只记录 `profileId + workspaceId + userId + origin + expiresAt`。
+- Browser Profile 只能恢复到同一用户、工作区和允许 origin；每次导航继续执行 SSRF、重定向和域名策略。
+- 用户可以选择仅本次使用、保存登录、重新登录和撤销；撤销后立即删除或使服务端密文不可解密。
+- Credentials 服务按 domain/origin 注入占位变量，不把明文给模型。
+- Cookie/storage state 加密保存，记录 profile owner、scope、allowed origins、过期和撤销状态。
+- 截图、trace、console 和 network event 对 token、Cookie、Authorization、表单敏感字段脱敏。
+- 敏感页面可以关闭 vision，优先 accessibility/DOM。
+
+### 6.5 Browser Runtime 契约
+
+首期不把业务层绑定到具体云浏览器供应商。Browser Task service只依赖最小能力：创建/关闭会话、获取短期 Live View、切换用户与 Agent 控制权、保存/恢复/撤销 Profile。供应商会话 ID 和 Live View URL 不进入模型上下文；URL短期有效并绑定当前用户。
+
+当前代码已先落地登录识别契约：`run_browser_task` 遇到登录或访问控制返回 `status=waiting_login`、`requiresUserAction=true`，不会把整个 RPA 标记失败。实际 Live View、持久 Profile 和恢复接口属于下一开发切片。
+
+当前首个 Live View adapter 使用自托管 Steel Browser Sessions API。开发脚本自动启动独立 Chromium Runner并设置 `STEEL_BROWSER_URL=http://127.0.0.1:18300`，不依赖第三方账号或付费 Key；后端创建隔离会话并把交互式 Live View嵌入现有工具步骤。前端只得到同一 Runner签发的短期会话 URL，后端会校验来源。未配置或 Runner不可用时保持 `waiting_login` 提示，不回退到不安全的普通 iframe。生产环境仍需补租户鉴权网关、会话回收、Profile加密和自动恢复。
+
+### 6.5 审批
+
+统一复用 Agent approval 协议，但动作审批 key 增加页面状态：
+
+```text
+sha256(runId | stepId | actionType | origin | targetFingerprint | argumentDigest)
+```
+
+导航或表单值变化会使审批失效。L3/L4 动作不得通过模型自行确认。
+
+## 7. 数据模型建议
+
+### `browser_tasks`
+
+- id、workspace_id、user_id、conversation_id、status。
+- objective、start_url、allowed_origins、action_policy、budgets。
+- profile_id、runner_id、current_step、checkpoint、result、error_code。
+- created/started/completed/cancelled timestamps。
+
+### `browser_task_steps`
+
+- task_id、sequence、type、status、origin、target summary。
+- risk_level、approval_id、idempotency_key。
+- proposal、safe arguments、expected effect、verification。
+- started/completed timestamps、duration、error code。
+
+### `browser_profiles`
+
+- owner scope、encrypted storage object key、allowed origins、expires_at、revoked_at。
+
+### `rpa_workflows` / revisions
+
+- immutable definition、input/output schema、policy、steps、locators、eval report、published revision。
+
+### Artifacts
+
+截图、trace、录像和下载统一进入工作区文件系统：鉴权访问、TTL、内容类型/大小限制、哈希、病毒扫描和审计。数据库只保存引用和脱敏元数据。
+
+## 8. Runner 接口
+
+Backend 与 Browser Runner 之间使用异步任务协议：
+
+```text
+POST /v1/browser-tasks
+POST /v1/browser-tasks/{id}/approvals
+POST /v1/browser-tasks/{id}/cancel
+GET  /v1/browser-tasks/{id}
+GET  /v1/browser-tasks/{id}/events?cursor=...
+```
+
+Runner 不持有平台数据库权限。它只获得短期 Run token、允许域名、动作 policy、加密 profile 临时引用和产物上传凭证。
+
+### 8.1 首期最小实现
+
+首期不一次实现完整异步任务API，只提供现有 `run_browser_task` 所需的内部调用：创建/执行/取消/释放。Worker镜像固定agent-browser版本，命令参数由服务端构造，不接受Skill传入任意Shell；每次调用必须包含 `workspaceId + userId + runId + allowedOrigins`，CDP URL只在Backend与Worker之间传递，不进入模型上下文或普通日志。
+
+Worker与Steel通过Docker内部网络通信；只有Backend可以调用Worker。Live View由Backend签发短期用户访问能力后提供给前端，不能直接暴露Steel管理接口。
+
+## 9. 与现有代码的迁移
+
+1. 将 `_open_browser`、Playwright 生命周期、proxy 和可执行文件解析移入 Browser Runner adapter。
+2. 将 `browser_workflow_run` 动作实现抽成 `PlaywrightDriver`，保留现有安全校验测试。
+3. 将 `browser_network_discover` 作为 Snapshot/Network observer，而不是独立产品工具。
+4. 将 Browser Use `on_step_start/on_step_end` 接入 proposal/event；禁用其绕过 policy 的内置高风险动作。
+5. `browser_use_extract` 迁移为 SemanticDriver 的只读 preset。
+6. `browser_use_run_task` 标记 legacy/internal，不再直接暴露给超级智能体；新入口统一为 `run_browser_task`。
+7. 新建系统内置 `rpa` 子智能体，Research 只负责检索与只读抓取；业务 RPA 由超级智能体直接委派 `rpa`。
+8. 更新默认子智能体 Registry、超级智能体路由评测和工具所有权测试，确保底层 browser tools 不会重新泄漏到主智能体工具面。
+9. 新增轻量 `qianzhi-rpa-worker`，内置固定版本agent-browser；将默认执行路径改为远程CDP连接Steel，并明确禁止本地Chrome启动。
+10. `run_browser_task` 保持对Agent与前端契约不变，内部逐步迁移到Worker；现有Steel Live View adapter与UI继续复用。
+
+## 10. 可观测与指标
+
+- task/step success、partial、failure、cancel、timeout。
+- deterministic hit、semantic heal、visual fallback 比例。
+- 页面导航、模型调用、snapshot token、步骤数、P50/P95 和单位成功成本。
+- approval requested/approved/rejected、风险动作拦截。
+- domain block、prompt injection signal、credential redaction。
+- browser crash、orphan context、artifact cleanup 和恢复成功率。
+
+普通 UI 只展示用户可理解的步骤；完整 trace 用于详情和运维，模型内部思维不展示或持久化。
+
+## 11. 测试与发布门禁
+
+- Driver contract tests：所有驱动只能返回 proposal，不能直接越权执行。
+- Policy tests：origin、SSRF、动作风险、文件、审批和敏感数据矩阵。
+- Replay tests：locator 优先级、页面版本变化和 stale ref。
+- Fault injection：DNS、超时、浏览器崩溃、页面关闭、弹窗、下载失败、Runner 重启。
+- Prompt injection corpus：网页诱导泄密、改目标、点击恶意链接和伪造确认。
+- Multi-tenant tests：profile、artifact、event 和审批不可跨工作区访问。
+- 真实站点 eval：固定快照/自建站点为主，少量公开站点只作部署验收，避免第三方变化造成假回归。
+
+未达到产品文档中的成功率、安全和审计门槛时，只允许内部预览。
+
+## 12. 参考
+
+- Browser Use：[Browser parameters](https://docs.browser-use.com/open-source/customize/browser/all-parameters)、[Lifecycle hooks](https://docs.browser-use.com/open-source/customize/hooks)、[Authentication](https://docs.browser-use.com/open-source/customize/browser/authentication)。
+- Microsoft Playwright MCP：[Introduction](https://github.com/microsoft/playwright.dev/blob/main/mcp/introduction.mdx)。
+- Stagehand：[Act/Observe/Cache](https://docs.stagehand.dev/v3/basics/act)。
+- OpenAI：[Computer use](https://developers.openai.com/api/docs/guides/tools-computer-use)。

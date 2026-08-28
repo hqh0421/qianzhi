@@ -36,6 +36,7 @@ if ($oauthProxyUrl -and $oauthProxyUrl -notmatch '^https?://[^/]+(?::\d+)?$') {
     throw "OAuthProxyUrl 必须是 HTTP(S) 代理地址，例如 http://127.0.0.1:12334"
 }
 $backendEnvironment = "`$env:INTEGRATION_OAUTH_CALLBACK_BASE_URL='$oauthCallbackBaseUrl'; `$env:APP_PUBLIC_URL='$oauthCallbackBaseUrl'"
+$backendEnvironment += "; `$env:STEEL_BROWSER_URL='http://127.0.0.1:18300'"
 if ($oauthProxyUrl) {
     # A command-line value takes precedence. Without it, retain the local
     # backend/.env value instead of overwriting it with an empty setting.
@@ -48,8 +49,8 @@ Write-Host "========================================"
 Write-Host "  Qianzhi Local Dev Environment"
 Write-Host "========================================"
 Write-Host ""
-Write-Host "[1/5] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox + Skill Runner + PaddleOCR)..."
-docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio searxng qianzhi-sandbox qianzhi-skill-runner paddleocr
+Write-Host "[1/5] Starting Docker (PostgreSQL + Redis + MinIO + SearXNG + Dify Sandbox + Skill Runner + PaddleOCR + Steel Browser)..."
+docker compose -f "$root\docker\docker-compose.yaml" up -d db redis minio searxng qianzhi-sandbox qianzhi-skill-runner paddleocr steel-browser
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  Docker failed. Is Docker Desktop running?" -ForegroundColor Red
     exit 1
@@ -62,6 +63,7 @@ Write-Host "  Sandbox:    http://localhost:18194" -ForegroundColor Green
 Write-Host "  Skill Runner: http://localhost:18295" -ForegroundColor Green
 Write-Host "  SearXNG:    http://localhost:18888" -ForegroundColor Green
 Write-Host "  PaddleOCR:  http://localhost:18765" -ForegroundColor Green
+Write-Host "  Steel Browser: http://localhost:18300" -ForegroundColor Green
 Write-Host "  Waiting for DB..."
 Start-Sleep -Seconds 3
 
@@ -164,6 +166,7 @@ Write-Host "  Sandbox:       http://localhost:18194"
 Write-Host "  Skill Runner:  http://localhost:18295"
 Write-Host "  SearXNG:    http://localhost:18888"
 Write-Host "  PaddleOCR:  http://localhost:18765"
+Write-Host "  Steel Browser: http://localhost:18300"
 Write-Host "  PostgreSQL:    localhost:15432"
 Write-Host "  Redis:         localhost:16379"
 Write-Host "  MinIO API:     localhost:19000"

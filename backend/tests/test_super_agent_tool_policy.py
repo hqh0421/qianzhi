@@ -60,13 +60,11 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "web_retrieve",
                 "web_site_search",
                 "browser_network_discover",
-                "browser_workflow_run",
                 "web_api_fetch",
-                "browser_use_extract",
-                "browser_use_run_task",
-                "browser_use_screenshot",
             ],
         )
+        self.assertEqual(definitions["rpa"].tools, ["run_browser_task"])
+        self.assertTrue(set(definitions["rpa"].tools).issubset(registry_names))
         self.assertTrue(
             {
                 "list_workflows",
@@ -122,6 +120,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
             definitions["research"].upfront_tools,
             ["web_retrieve", "web_search"],
         )
+        self.assertEqual(definitions["rpa"].upfront_tools, ["run_browser_task"])
         self.assertEqual(
             definitions["knowledge"].upfront_tools,
             ["list_knowledge_bases", "knowledge_search"],
@@ -190,6 +189,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
             registry,
             {
                 "research",
+                "rpa",
                 "search_tools",
                 "load_tool_detail",
                 "browser_network_discover",
@@ -235,6 +235,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "workflow",
                 "knowledge",
                 "research",
+                "rpa",
                 "file",
                 "data",
                 "skill",
@@ -258,7 +259,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
             "最终回答",
         ):
             self.assertIn(section, prompt)
-        for subagent_name in ("workflow", "knowledge", "research", "file", "data", "skill"):
+        for subagent_name in ("workflow", "knowledge", "research", "rpa", "file", "data", "skill"):
             self.assertIn(f"`{subagent_name}`", prompt)
         self.assertIn("必须委派对应子智能体", prompt)
         self.assertIn("审核 Observation", prompt)

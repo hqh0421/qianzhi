@@ -52,6 +52,13 @@ def test_clear_research_request_uses_specialist_fast_path() -> None:
     assert decision.needs_review is False
 
 
+def test_browser_interaction_is_supervised_and_not_misrouted_to_research() -> None:
+    decision = route_workspace_agent_request("打开网站并点击网页筛选条件，再翻页提取结果")
+
+    assert decision.execution_mode == "supervisor"
+    assert decision.reason == "rpa_requires_supervision"
+
+
 def test_clear_knowledge_request_uses_specialist_fast_path() -> None:
     decision = route_workspace_agent_request("在知识库中查询项目验收标准")
 

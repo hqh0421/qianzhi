@@ -158,7 +158,12 @@ async def _create_llm(model: str | None, session: Any | None) -> tuple[Any, str]
     )
 
 
-async def _open_browser(url: str | None, *, headless: bool):
+async def _open_browser(
+    url: str | None,
+    *,
+    headless: bool,
+    allowed_domains: list[str] | None = None,
+):
     from browser_use.browser import BrowserSession
     from browser_use.browser.profile import ProxySettings
 
@@ -174,6 +179,8 @@ async def _open_browser(url: str | None, *, headless: bool):
     proxy = _resolve_browser_proxy()
     if proxy:
         browser_kwargs["proxy"] = ProxySettings(**proxy)
+    if allowed_domains:
+        browser_kwargs["allowed_domains"] = allowed_domains
     browser = BrowserSession(**browser_kwargs)
     await browser.start()
     if url:
@@ -199,11 +206,12 @@ async def _run_browser_task(
     max_steps: int,
     headless: bool,
     session: Any | None,
+    allowed_domains: list[str] | None = None,
 ) -> tuple[Any, list[str], str]:
     from browser_use import Agent
 
     llm, selected_model = await _create_llm(model, session)
-    browser = await _open_browser(url, headless=headless)
+    browser = await _open_browser(url, headless=headless, allowed_domains=allowed_domains)
     try:
         task_prefix = f"当前浏览器已打开 {url}。" if url else ""
         agent = Agent(task=f"{task_prefix}{task}", llm=llm, browser=browser)
@@ -226,6 +234,7 @@ async def _browser_use_run_task(payload: dict[str, Any], session: Any | None) ->
             max_steps=int(payload.get("max_steps") or 10),
             headless=bool(payload.get("headless", True)),
             session=session,
+            allowed_domains=list(payload.get("allowed_domains") or []) or None,
         )
         result = history.final_result()
         return AgentToolExecutionResult(

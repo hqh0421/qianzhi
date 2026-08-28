@@ -40,6 +40,19 @@ _RESEARCH_TERMS = (
     "查证",
     "调研",
 )
+_RPA_TERMS = (
+    "rpa",
+    "浏览器操作",
+    "打开网站",
+    "点击网页",
+    "网页筛选",
+    "网页翻页",
+    "滚动网页",
+    "展开网页",
+    "网页下载",
+    "已登录网页",
+    "后台系统",
+)
 _FILE_TERMS = (
     "文件",
     "文件夹",
@@ -59,7 +72,6 @@ _INTEGRATION_TERMS = (
     "mcp",
     "集成",
     "连接器",
-    "浏览器操作",
 )
 
 
@@ -88,7 +100,8 @@ def route_workspace_agent_request(
 
     workflow_match = _contains_any(text, _WORKFLOW_TERMS)
     knowledge_match = _contains_any(text, _KNOWLEDGE_TERMS)
-    research_match = _contains_any(text, _RESEARCH_TERMS)
+    rpa_match = _contains_any(text, _RPA_TERMS)
+    research_match = _contains_any(text, _RESEARCH_TERMS) and not rpa_match
     file_match = _contains_any(text, _FILE_TERMS)
     data_match = _contains_any(text, _DATA_TERMS)
     skill_match = _contains_any(text, _SKILL_TERMS)
@@ -99,6 +112,7 @@ def route_workspace_agent_request(
             workflow_match,
             knowledge_match,
             research_match,
+            rpa_match,
             file_match,
             data_match,
             skill_match,
@@ -127,6 +141,8 @@ def route_workspace_agent_request(
             reason="single_domain_read_only",
             confidence=0.94,
         )
+    if rpa_match:
+        return WorkspaceAgentRouteDecision(reason="rpa_requires_supervision")
     if file_match:
         return WorkspaceAgentRouteDecision(
             executionMode="specialist",

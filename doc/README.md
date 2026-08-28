@@ -63,6 +63,7 @@ V2 生产化与高码专项：
 | 工作流生产化 | [`03-workflow-production.md`](prd/v2/03-workflow-production.md) |
 | 生产运行与治理 | [`08-production-governance.md`](prd/v2/08-production-governance.md) |
 | Agent SDK、Harness 与高码开发 | [`09-agent-code-development.md`](prd/v2/09-agent-code-development.md) |
+| 超级智能体 RPA | [`11-super-agent-rpa.md`](prd/v2/11-super-agent-rpa.md) |
 
 ### 技术文档（按功能模块）
 
@@ -80,6 +81,7 @@ V2 生产化与高码专项：
 | 知识库 / RAG | [`doc/tech/RAG_TECH_IMPLEMENTATION.md`](tech/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
 | 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 工作区/资产域隔离、14 个 Agent 文件工具、API |
 | 动态页面抓取 | [`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md`](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 简单联网 A、复杂 RPA B、公开接口发现与安全边界 |
+| 超级智能体 RPA | [`doc/tech/SUPER_AGENT_RPA_ARCHITECTURE.md`](tech/SUPER_AGENT_RPA_ARCHITECTURE.md) | Browser Task、确定性执行、语义自愈、审批、登录态与 Browser Runner |
 | 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
 | 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
 | SaaS 连接器 | [`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`](tech/SAAS_CONNECTOR_ARCHITECTURE.md) | 七家可运行 Connector/MCP 的 OAuth、凭据、连接器与治理架构 |
@@ -125,6 +127,7 @@ V2 生产化与高码专项：
 - **想了解知识图谱 / Graph RAG**：`doc/tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md` + `doc/progress/GRAPH_RAG_PROGRESS.md`
 - **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
 - **想了解动态页面抓取**：`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
+- **想建设超级智能体 RPA**：`doc/prd/v2/11-super-agent-rpa.md` → `doc/tech/SUPER_AGENT_RPA_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
 - **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
 - **想了解插件集成**：`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`
 - **想规划钉钉、Gmail、飞书连接器**：`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`

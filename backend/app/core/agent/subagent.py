@@ -65,6 +65,19 @@ _NON_FATAL_REACT_TOOLS = {
     # edit_workflow diagnostics must be returned to the ReAct loop so the
     # workflow sub-agent can correct and retry instead of failing the task.
     "edit_workflow",
+    # Open-web research is opportunistic: one blocked, rate-limited or
+    # unreachable source is an observation, not a failed research task. The
+    # research agent should disclose the gap and continue with other sources.
+    "web_search",
+    "web_fetch",
+    "web_retrieve",
+    "web_site_search",
+    "browser_network_discover",
+    "web_api_fetch",
+    "browser_workflow_run",
+    "browser_use_extract",
+    "browser_use_run_task",
+    "browser_use_screenshot",
 }
 
 SUBAGENT_TOOL_CALL_LIMITS = {
@@ -801,6 +814,20 @@ async def run_subagent(
     execution_report = _build_execution_report(
         all_tool_calls, definition.name, workflow_id, ok, needs_continuation, all_errors,
     )
+    if definition.name == "research":
+        source_failures = execution_report.get("failures") or []
+        if source_failures and ok:
+            execution_report["status"] = "partial"
+            execution_report["warningCount"] = len(source_failures)
+            execution_report["warnings"] = [
+                {
+                    "tool": item.get("tool"),
+                    "summary": item.get("summary") or "该来源未能读取，已继续其他来源",
+                }
+                for item in source_failures[:10]
+            ]
+        else:
+            execution_report["status"] = "succeeded" if ok else "failed"
     execution_report.update({
         "executionStrategy": strategy_metadata,
         "plan": active_plan,

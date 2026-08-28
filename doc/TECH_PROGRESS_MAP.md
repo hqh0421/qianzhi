@@ -1,6 +1,6 @@
 # 产品、技术架构与进度映射
 
-更新时间：2026-08-24
+更新时间：2026-08-28
 
 本表是 `doc/` 的领域导航。产品文档定义范围，技术文档定义实现与约束，[项目总览](progress/PROJECT_STATUS.md)记录跨模块当前状态；只有仍未完成的专项才保留独立进度台账。
 
@@ -16,7 +16,7 @@
 | 文件与附件 | [V1 文件](prd/v1/05-file-assets.md) | [文件系统](tech/FILE_SYSTEM_IMPLEMENTATION.md) | [项目总览](progress/PROJECT_STATUS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 模型与配置 | [V1 模型配置](prd/v1/06-model-configuration.md) | [配置与密钥](tech/CONFIGURATION_STRATEGY.md) | [项目总览](progress/PROJECT_STATUS.md) |
 | 插件、Skill、MCP 与 SaaS | [V1 插件与集成](prd/v1/07-plugins-integrations.md)、[V2](prd/v2/README.md) | [插件集成](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[SaaS 连接器](tech/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方市场](tech/THIRD_PARTY_APP_MARKETPLACE.md)、[Skill Runner](tech/SKILL_RUNNER_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) |
-| 动态网页与联网 | V1 Agent/工作流范围、V2 生产治理 | [动态页面抓取](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)、[联网查询节点](tech/WORKFLOW_SEARCH_NODE.md) | [动态页面抓取](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
+| 动态网页、联网与超级智能体 RPA | [V2 联网与 Skill 可靠性](prd/v2/10-web-and-skill-reliability.md)、[V2 RPA](prd/v2/11-super-agent-rpa.md) | [动态页面抓取](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)、[超级智能体 RPA](tech/SUPER_AGENT_RPA_ARCHITECTURE.md)、[联网查询节点](tech/WORKFLOW_SEARCH_NODE.md) | [动态页面抓取](progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
 | 运行与治理 | [V1 运行治理](prd/v1/08-operations-governance.md)、[V2 生产治理](prd/v2/08-production-governance.md) | [日志](tech/LOGGING_ARCHITECTURE.md)、[SSE](tech/SSE_TRANSPORT.md)、[后端架构](tech/backend-architecture.md) | [项目总览](progress/PROJECT_STATUS.md)、[工作流生产化](progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 前端架构 | 各模块 PRD | [前端架构](tech/FRONTEND_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) |
 

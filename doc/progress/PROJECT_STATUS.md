@@ -1,6 +1,6 @@
 # 千智项目进度总览
 
-更新时间：2026-08-24
+更新时间：2026-08-28
 
 状态：V1 功能与工程基线已封板；后续新增能力和生产化治理统一进入 V2。
 
@@ -14,6 +14,13 @@
   Workspace/Sandbox backend 和 Agent Package 属于 V2，不作为 V1 封板退出条件。
 
 本文是项目唯一跨模块进度总览。已完成事项只保留最终结论和验收证据，不再维护逐日开发流水；仍在推进的专项才保留独立台账。代码、迁移和测试仍是最终事实来源，跨模块实现摘要见[代码事实基线](../CODE_SYNC_BASELINE.md)。
+
+## 2026-08-28 V2 首批 P0 排期
+
+- P0-1：联网搜索的 URL 获取、详情抓取、结构化错误、确定性动态降级和来源/阶段展示。
+- P0-2：Skill 触发与执行稳定性、统一 Run/Step/Event、失败恢复、固定评测集和会话内可观测展示。
+- 两项按[统一专项计划](../prd/v2/10-web-and-skill-reliability.md)推进，先建立失败样本、trace 和指标基线，再修复主链并设置发布门禁。
+- 超级智能体 RPA 已确认纯SaaS架构：`RPA Skill + 受控Tool + agent-browser RPA Worker + 自托管Steel Browser Runtime`；Playwright保留确定性回放/诊断兜底，Browser Use降为语义自愈备选。当前先做远程CDP POC，再依次完成Worker、Tool/UI接入、登录接管和安全门禁，详见[RPA 产品规划](../prd/v2/11-super-agent-rpa.md)。
 
 ## 1. V1 封板结论
 
@@ -64,11 +71,11 @@
 | 领域 | V2 承接范围 | 当前维护入口 |
 | :--- | :--- | :--- |
 | 身份与权限 | 企业组织、SSO/SCIM/MFA、自定义 RBAC、服务账号、完整 IDOR 与安全运营 | [用户管理台账](USER_MANAGEMENT_PROGRESS.md) |
-| Agent | 固定评测集与阈值、完整 iteration trace、统一 lifecycle、长任务恢复和高码开发 | [V2 Agent 高码开发](../prd/v2/09-agent-code-development.md)、[附件 QA 台账](AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
+| Agent | Skill 触发/执行稳定性与可观测展示、固定评测集与阈值、完整 iteration trace、统一 lifecycle、长任务恢复和高码开发 | [V2 首批 P0](../prd/v2/10-web-and-skill-reliability.md)、[V2 Agent 高码开发](../prd/v2/09-agent-code-development.md)、[附件 QA 台账](AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 工作流 | 持久队列、跨实例恢复、完整 revision、事务补偿、企业审批、触发器、压测与灰度 | [工作流生产化台账](WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 知识与文件 | 大文件流式处理、异步预解析、页码引用、生产规模验证、多模态和生命周期治理 | [RAG 台账](RAG_PROGRESS.md)、[Graph RAG 台账](GRAPH_RAG_PROGRESS.md) |
 | 插件与连接器 | 七家真实租户全覆盖、其余四家运行接入、Webhook、通用 Credentials、资源级 Grant、CI/HSM/KMS、SBOM 与独立扫描 | [V2 产品规划](../prd/v2/README.md)、[生产治理](../prd/v2/08-production-governance.md) |
-| 动态网页 | Docker 冒烟、公开下载试点、批量指标和产物治理 | [动态页面抓取台账](DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
+| 动态网页与 RPA | P0 修复 URL 获取与详情 fetch；V2-B 建设超级智能体 Browser Task、确定性回放、语义自愈、审批和登录态治理 | [V2 首批 P0](../prd/v2/10-web-and-skill-reliability.md)、[RPA 产品规划](../prd/v2/11-super-agent-rpa.md)、[动态页面抓取台账](DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
 | 平台治理 | 队列、限流、SLO、告警、备份恢复、故障演练和标准化私有化交付 | [生产治理](../prd/v2/08-production-governance.md) |
 
 ## 5. 当前仍保留的专项台账

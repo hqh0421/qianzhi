@@ -2,7 +2,7 @@
 
 版本：V2.0
 
-更新时间：2026-08-23
+更新时间：2026-08-28
 
 状态：V1 工程基线已封板；本文件统一承接后续生产化需求
 
@@ -19,6 +19,15 @@ V2 回答的问题是：
 - 失败能否定位、恢复、补偿和审计。
 - 版本能否发布、回滚、灰度并持续运维。
 - SaaS、混合部署和私有化交付是否具备一致的能力边界。
+
+### 1.1 首批开发优先级
+
+切入 V2 后，优先完成两个 P0 用户主链：
+
+1. 联网搜索的 URL 获取、详情抓取、确定性降级与来源展示。
+2. Skill 的触发与执行稳定性、运行过程可观测和结果/产物展示。
+
+范围、拆解和验收门槛见[联网获取与 Skill 执行可靠性专项](10-web-and-skill-reliability.md)。在这两个专项建立固定回归集、结构化错误和发布门禁前，不优先扩展新的搜索工具或 Skill 类型。
 
 ## 2. 进入 V2 的前提
 
@@ -89,6 +98,8 @@ V2 按依赖关系推进，不按页面或模块平均铺开：
 
 | 专项 | 产品/进度入口 |
 | :--- | :--- |
+| 联网获取与 Skill 执行可靠性 | [V2 首批 P0 专项](10-web-and-skill-reliability.md) |
+| 超级智能体 RPA | [RPA 产品规划](11-super-agent-rpa.md)、[技术架构](../../tech/SUPER_AGENT_RPA_ARCHITECTURE.md) |
 | Agent SDK、Harness 与高码 | [Agent 统一规划](09-agent-code-development.md) |
 | 工作流生产化 | [工作流规划](03-workflow-production.md)、[进度台账](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 生产运行与治理 | [生产治理](08-production-governance.md) |

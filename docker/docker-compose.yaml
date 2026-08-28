@@ -315,6 +315,23 @@ services:
     mem_limit: 4g
     mem_reservation: 2g
 
+  # 自托管 Chromium Browser Runner，供 RPA 登录接管和后续远程自动化使用。
+  steel-browser:
+    image: ghcr.io/steel-dev/steel-browser:latest
+    container_name: qianzhi-steel-browser
+    environment:
+      # Steel 用这两个公开地址生成 Live View 与 CDP URL；必须对应宿主机映射端口。
+      - DOMAIN=127.0.0.1:18300
+      - CDP_DOMAIN=127.0.0.1:19223
+      - TZ=Asia/Shanghai
+    ports:
+      - "127.0.0.1:18300:3000"
+      - "127.0.0.1:19223:9223"
+    shm_size: 2gb
+    pids_limit: 512
+    mem_limit: 3g
+    restart: unless-stopped
+
   # SearXNG 联网搜索引擎(聚合百度、搜狗、Bing 等)
   searxng:
     image: searxng/searxng:latest

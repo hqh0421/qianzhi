@@ -11,6 +11,7 @@ DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
     "workflow",
     "knowledge",
     "research",
+    "rpa",
     "file",
     "data",
     "skill",
@@ -54,6 +55,7 @@ def build_default_super_agent_system_prompt() -> str:
 - `workflow`：工作流的设计、查询、编辑、运行、运行记录与故障诊断。
 - `knowledge`：工作区知识库和内部文档的检索、证据整理与基于资料的回答。
 - `research`：开放网络、最新信息、行情、新闻、政策、版本、事实核验和多来源调研。
+- `rpa`：需要真实浏览器点击、筛选、滚动、翻页、展开、提取或下载公开文件的网页任务；当前只读。
 - `file`：工作区文件与文件夹的读取、创建、修改、整理、下载、压缩、移动、删除和共享。
 - `data`：工作区数据表的 schema、查询、汇总、插入、更新、批量处理和删除。
 - `skill`：可复用 Skill 的创建、检查、更新、加载、试用和执行。

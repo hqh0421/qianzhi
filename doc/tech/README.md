@@ -1,6 +1,6 @@
 # 技术架构索引
 
-更新时间：2026-08-24
+更新时间：2026-08-28
 
 `doc/tech/` 只维护架构、契约、边界和开发规范；跨模块完成度与最终验收进入[项目总览](../progress/PROJECT_STATUS.md)，只有未闭环专项保留独立台账。代码事实冲突时，以代码、迁移、测试和[代码事实基线](../CODE_SYNC_BASELINE.md)为准。
 
@@ -25,6 +25,7 @@
 | 插件、Skill、MCP | [插件集成](PLUGIN_INTEGRATION_ARCHITECTURE.md)、[Skill Runner](SKILL_RUNNER_ARCHITECTURE.md)、[内置 Skill](BUILTIN_SKILLS_ARCHITECTURE.md) | [配置与密钥](CONFIGURATION_STRATEGY.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | SaaS 连接器和市场 | [SaaS 连接器](SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方市场](THIRD_PARTY_APP_MARKETPLACE.md) | [资源参数](INTEGRATION_RESOURCE_PARAMETER_DESIGN.md)、[授权 POC](NOTION_MCP_DINGTALK_USER_AUTH_POC.md) | [项目总览](../progress/PROJECT_STATUS.md)、[V2](../prd/v2/README.md) |
 | 动态网页与联网 | [动态页面抓取](DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [联网查询节点](WORKFLOW_SEARCH_NODE.md) | [动态页面抓取](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
+| 超级智能体 RPA | [超级智能体 RPA](SUPER_AGENT_RPA_ARCHITECTURE.md) | [RPA 产品规划](../prd/v2/11-super-agent-rpa.md)、[动态页面抓取](DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [动态页面抓取](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
 | 平台基础与运行治理 | [技术栈](TECH_STACK_SELECTION.md)、[后端架构](backend-architecture.md) | [日志](LOGGING_ARCHITECTURE.md)、[SSE](SSE_TRANSPORT.md)、[配置](CONFIGURATION_STRATEGY.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 前端架构 | [前端架构指南](FRONTEND_ARCHITECTURE.md) | Feature-sliced 分层规则、Controller/API/Store 模式、重构结论、路由映射与结构债务 | [项目总览](../progress/PROJECT_STATUS.md) |
 

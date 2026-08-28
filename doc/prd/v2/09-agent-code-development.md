@@ -2,11 +2,13 @@
 
 版本：V2.0
 
-更新时间：2026-08-24
+更新时间：2026-08-28
 
 状态：V1 Harness Phase 1 仅作内部预览；正式 SDK、Harness、Agent Package 与治理统一由 V2 承接
 
 前置能力：[V1 智能体库与智能生成](../v1/09-agent-library-builder.md)
+
+V2 首批优先项：[联网获取与 Skill 执行可靠性](10-web-and-skill-reliability.md)。Skill Runner 的稳定性、统一运行事件和用户可观测展示先于 Agent Package/CLI 扩展落地。
 
 V1 技术基线：[AI 生成子智能体技术方案](../../tech/AI_AGENT_GENERATION_ARCHITECTURE.md)
 

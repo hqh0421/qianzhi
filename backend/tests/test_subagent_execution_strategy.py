@@ -24,7 +24,7 @@ class _NoInput(BaseModel):
     pass
 
 
-def _registry(*, ok: bool = True) -> AgentToolRegistry:
+def _registry(*, ok: bool = True, tool_name: str = "work") -> AgentToolRegistry:
     registry = AgentToolRegistry()
 
     async def execute(_payload, _session):
@@ -36,7 +36,7 @@ def _registry(*, ok: bool = True) -> AgentToolRegistry:
 
     registry.register(
         AgentToolDefinition(
-            name="work",
+            name=tool_name,
             title="执行",
             description="执行任务",
             category="test",
@@ -46,6 +46,40 @@ def _registry(*, ok: bool = True) -> AgentToolRegistry:
         )
     )
     return registry
+
+
+def test_research_source_failure_is_partial_not_terminal(monkeypatch):
+    model_calls = 0
+
+    async def model(*_args, **_kwargs):
+        nonlocal model_calls
+        model_calls += 1
+        if model_calls == 1:
+            return "", {}, [{"id": "fetch-1", "name": "web_fetch", "arguments": {}}], "tool_calls"
+        return "已跳过不可达来源，并基于其他可用信息返回结果。", {}, [], "stop"
+
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", model)
+    result = asyncio.run(
+        run_subagent(
+            SubAgentDefinition(
+                name="research",
+                description="联网研究",
+                system_prompt="研究公开信息",
+                tools=["web_fetch"],
+                max_steps=3,
+            ),
+            "研究主题",
+            tool_registry=_registry(ok=False, tool_name="web_fetch"),
+            model_name="test",
+            model_config=None,
+        )
+    )
+
+    assert result.ok is True
+    assert result.errors == []
+    assert result.execution_report["status"] == "partial"
+    assert result.execution_report["failureCount"] == 1
+    assert result.execution_report["warningCount"] == 1
 
 
 def test_strategy_selector_uses_react_for_simple_and_plan_for_complex_tasks():

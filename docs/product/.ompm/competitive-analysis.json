@@ -1,0 +1,77 @@
+{
+  "analyses": [
+    {
+      "id": "rpa-browser-runner-2026-08-28",
+      "timestamp": "2026-08-28T00:00:00+08:00",
+      "competitors": ["ChatGPT Cloud Browser", "Manus Cloud Browser", "Browser Use", "Steel Browser", "Browserless", "UiPath"],
+      "feature_matrix": {
+        "cloud_browser_and_human_takeover": {
+          "our_product": "partial",
+          "chatgpt": {"status": "supported", "confidence": "high", "source": {"url": "https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt", "fetched_at": "2026-08-28"}},
+          "manus": {"status": "supported", "confidence": "high", "source": {"url": "https://help.manus.im/en/articles/11711218-how-can-i-take-over-manus-browser-or-vs-code", "fetched_at": "2026-08-28"}},
+          "steel": {"status": "supported", "confidence": "high", "source": {"url": "https://github.com/steel-dev/steel-browser", "fetched_at": "2026-08-28"}}
+        },
+        "self_hosting": {
+          "our_product": "planned",
+          "steel": {"status": "supported", "confidence": "high", "source": {"url": "https://github.com/steel-dev/steel-browser", "fetched_at": "2026-08-28"}},
+          "browserless": {"status": "license_restricted_for_proprietary_commercial_use", "confidence": "high", "source": {"url": "https://github.com/browserless/browserless/blob/main/README.md", "fetched_at": "2026-08-28"}},
+          "browser_use": {"status": "agent_framework_open_source_cloud_runtime_not_equivalent", "confidence": "high", "source": {"url": "https://github.com/browser-use/browser-use/blob/main/CLOUD.md", "fetched_at": "2026-08-28"}}
+        },
+        "commercial_friendly_license": {
+          "our_product": "required",
+          "steel": {"status": "apache-2.0", "confidence": "high", "source": {"url": "https://github.com/steel-dev/steel-browser/blob/main/LICENSE", "fetched_at": "2026-08-28"}},
+          "playwright": {"status": "apache-2.0", "confidence": "high", "source": {"url": "https://github.com/microsoft/playwright/blob/main/LICENSE", "fetched_at": "2026-08-28"}},
+          "browserless": {"status": "sspl-1.0_or_commercial", "confidence": "high", "source": {"url": "https://github.com/browserless/browserless/blob/main/README.md", "fetched_at": "2026-08-28"}}
+        },
+        "persistent_login_profiles": {
+          "our_product": "planned",
+          "steel": {"status": "core_session_state_supported_profile_hardening_needed", "confidence": "high", "source": {"url": "https://github.com/steel-dev/steel-browser", "fetched_at": "2026-08-28"}},
+          "playwright": {"status": "storage_state_supported", "confidence": "high", "source": {"url": "https://playwright.dev/docs/auth", "fetched_at": "2026-08-28"}},
+          "uipath": {"status": "supported_through_robot_orchestrator_credentials", "confidence": "high", "source": {"url": "https://docs.uipath.com/orchestrator/automation-cloud/latest/user-guide/connecting-robots-to-orchestrator", "fetched_at": "2026-08-28"}}
+        },
+        "production_multi_tenant_readiness": {
+          "our_product": "not_started",
+          "steel": {"status": "partial_public_beta_requires_qianzhi_gateway_and_isolation", "confidence": "high", "source": {"url": "https://github.com/steel-dev/steel-browser", "fetched_at": "2026-08-28"}},
+          "browserless": {"status": "supported_in_commercial_enterprise_offering", "confidence": "high", "source": {"url": "https://www.browserless.io/platform/self-hosted", "fetched_at": "2026-08-28"}}
+        }
+      },
+      "gaps": {
+        "missing_features": [
+          {"feature": "durable browser task and session state", "supported_by": ["UiPath", "ChatGPT Cloud Browser"], "confidence": "high"},
+          {"feature": "embedded interactive live view with control handoff", "supported_by": ["Manus", "Steel Browser"], "confidence": "high"},
+          {"feature": "encrypted per-user per-origin browser profiles", "supported_by": ["Browser Use Cloud", "UiPath"], "confidence": "high"}
+        ],
+        "unique_advantages": [
+          {"feature": "reuse existing Qianzhi agent approval, workspace and audit model around an open self-hosted runner", "confidence": "medium", "basis": "architectural inference from current repository and open runner capabilities"}
+        ]
+      },
+      "opportunities": [
+        {"opportunity": "fork or wrap Steel Browser as the first self-hosted runtime instead of building Chrome lifecycle and live viewer from zero", "confidence": "high", "basis": "Apache-2.0, Docker deployment, CDP, sessions and viewer are verified in the official repository"},
+        {"opportunity": "keep Playwright and Browser Use above a provider-neutral runtime so Steel can be replaced", "confidence": "high", "basis": "all verified runners expose CDP or Playwright-compatible connections"}
+      ],
+      "recommendations": [
+        {"recommendation": "Use self-hosted Steel Browser as V2 POC runner and remove Browserbase as the commercial default", "priority": "high"},
+        {"recommendation": "Put a Qianzhi auth/session gateway in front of Steel; never expose its player or CDP endpoint directly", "priority": "high"},
+        {"recommendation": "Add Postgres task/profile metadata, object-storage artifacts and encrypted storage-state before production", "priority": "high"},
+        {"recommendation": "Retain raw Playwright runner as fallback and exit strategy", "priority": "medium"}
+      ]
+    }
+  ],
+  "search_record": {
+    "search_queries_used": [
+      "2026 open source self hosted browser infrastructure AI agents Steel browser GitHub live view sessions license",
+      "2026 open source self hosted browserless browser runner Playwright CDP live view license",
+      "official docs Manus browser operator cloud browser login takeover 2026",
+      "official docs Browser Use cloud live view profiles human takeover"
+    ],
+    "sources_accessed": [
+      {"url": "https://github.com/steel-dev/steel-browser", "title": "Steel Browser", "used_for": "license, self-host, session and CDP capabilities"},
+      {"url": "https://github.com/browserless/browserless/blob/main/README.md", "title": "Browserless README", "used_for": "features and commercial licensing"},
+      {"url": "https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt", "title": "ChatGPT Cloud Browser", "used_for": "cloud browser interaction pattern"},
+      {"url": "https://help.manus.im/en/articles/11711218-how-can-i-take-over-manus-browser-or-vs-code", "title": "Manus browser takeover", "used_for": "human takeover pattern"},
+      {"url": "https://docs.uipath.com/orchestrator/automation-cloud/latest/user-guide/connecting-robots-to-orchestrator", "title": "UiPath robot connection", "used_for": "attended and unattended robot architecture"},
+      {"url": "https://playwright.dev/docs/auth", "title": "Playwright authentication", "used_for": "storage-state persistence"}
+    ]
+  },
+  "last_updated": "2026-08-28"
+}

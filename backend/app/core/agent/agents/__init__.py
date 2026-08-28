@@ -11,6 +11,7 @@ from app.core.agent.agents.data_agent import DEFINITION as DATA_DEFINITION
 from app.core.agent.agents.file_agent import DEFINITION as FILE_DEFINITION
 from app.core.agent.agents.knowledge_agent import DEFINITION as KNOWLEDGE_DEFINITION
 from app.core.agent.agents.research_agent import DEFINITION as RESEARCH_DEFINITION
+from app.core.agent.agents.rpa_agent import DEFINITION as RPA_DEFINITION
 from app.core.agent.agents.skill_agent import DEFINITION as SKILL_DEFINITION
 from app.core.agent.agents.workflow_agent import DEFINITION as WORKFLOW_DEFINITION
 from app.core.agent.prompt_policies import append_subagent_clarification_protocol
@@ -25,6 +26,7 @@ def register_default_subagents(registry: SubAgentRegistry) -> None:
         WORKFLOW_DEFINITION,
         KNOWLEDGE_DEFINITION,
         RESEARCH_DEFINITION,
+        RPA_DEFINITION,
         FILE_DEFINITION,
         DATA_DEFINITION,
         SKILL_DEFINITION,

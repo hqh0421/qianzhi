@@ -15,11 +15,13 @@ from time import monotonic
 from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
+import httpx
 from pydantic import Field, model_validator
 
 from app.core.agent.tools.browser import (
     _browser_launch_args,
     _browser_use_extract,
+    _browser_use_run_task,
     _resolve_browser_executable,
     _resolve_browser_proxy,
 )
@@ -93,6 +95,60 @@ def _rpa_max_download_bytes() -> int:
 
 
 _RPA_SEMAPHORE = asyncio.Semaphore(_rpa_concurrency())
+
+
+async def _create_hosted_login_session(url: str) -> dict[str, str] | None:
+    """Create an interactive session on Qianzhi's self-hosted Steel runtime."""
+    steel_url = os.environ.get("STEEL_BROWSER_URL", "").strip().rstrip("/")
+    if not steel_url:
+        return None
+
+    runner = urlparse(steel_url)
+    if runner.scheme not in {"http", "https"} or not runner.hostname:
+        raise RuntimeError("STEEL_BROWSER_URL 必须是有效的 HTTP(S) 地址")
+    headers = {"Content-Type": "application/json"}
+    api_key = os.environ.get("STEEL_API_KEY", "").strip()
+    if api_key:
+        headers["steel-api-key"] = api_key
+    body: dict[str, Any] = {
+        "timeout": _bounded_env_int("STEEL_SESSION_TIMEOUT_MS", 900_000, 60_000, 3_600_000),
+    }
+    async with httpx.AsyncClient(timeout=20) as client:
+        created = await client.post(f"{steel_url}/v1/sessions", headers=headers, json=body)
+        created.raise_for_status()
+        session_data = created.json()
+        session_id = str(session_data["id"])
+        connect_url = str(session_data.get("websocketUrl") or session_data.get("connectUrl") or "")
+        live_view_url = str(session_data.get("debugUrl") or f"{steel_url}/v1/sessions/{session_id}/player")
+        if not connect_url:
+            raise RuntimeError("Steel Browser 未返回 CDP 连接地址")
+        if api_key and "apiKey=" not in connect_url:
+            separator = "&" if "?" in connect_url else "?"
+            connect_url = f"{connect_url}{separator}apiKey={api_key}"
+
+        from playwright.async_api import async_playwright
+
+        playwright = await async_playwright().start()
+        browser = None
+        try:
+            browser = await playwright.chromium.connect_over_cdp(connect_url)
+            context = browser.contexts[0]
+            page = context.pages[0] if context.pages else await context.new_page()
+            await page.goto(url, wait_until="domcontentloaded", timeout=30_000)
+        finally:
+            if browser is not None:
+                await browser.close()
+            await playwright.stop()
+
+    parsed = urlparse(live_view_url)
+    if parsed.scheme != runner.scheme or parsed.netloc != runner.netloc:
+        raise RuntimeError("Steel Browser 返回了非本 Runner 来源的 Live View URL")
+    separator = "&" if parsed.query else "?"
+    return {
+        "provider": "steel",
+        "sessionId": session_id,
+        "liveViewUrl": f"{live_view_url}{separator}interactive=true&showControls=true",
+    }
 
 
 class BrowserWorkflowStep(BaseSchema):
@@ -174,6 +230,18 @@ class WebRetrieveInput(BaseSchema):
         return self
 
 
+class BrowserTaskInput(BaseSchema):
+    objective: str = Field(min_length=1, max_length=1000, description="要在网页中完成的只读目标")
+    url: str = Field(max_length=2000, description="起始公开网页 URL")
+    steps: list[BrowserWorkflowStep] = Field(
+        default_factory=list,
+        max_length=20,
+        description="可选确定性步骤；提供时优先使用 Playwright",
+    )
+    max_steps: int = Field(default=10, alias="maxSteps", ge=1, le=20, description="AI 浏览器最大步数")
+    timeout_seconds: int = Field(default=60, alias="timeoutSeconds", ge=10, le=120)
+
+
 @dataclass
 class _RpaResources:
     playwright: Any
@@ -251,6 +319,11 @@ def _simple_escalation_reason(result: AgentToolExecutionResult) -> str | None:
     if reason in {"search_adapter_not_found", "ui_state_required"}:
         return reason
     return None
+
+
+def _recoverable_source_failure(result: AgentToolExecutionResult) -> bool:
+    data = result.data if isinstance(result.data, dict) else {}
+    return bool(data.get("recoverable")) and data.get("outcome") == "source_skipped"
 
 
 def _access_control_blocked(result: AgentToolExecutionResult) -> bool:
@@ -651,6 +724,8 @@ def _wrap_retrieval_result(
             "result": result_data,
             "quality": result_data.get("quality") or {"level": "high" if result.ok else "low"},
             "toolCalls": tool_calls,
+            "recoverable": _recoverable_source_failure(result),
+            "outcome": result_data.get("outcome"),
         },
         errors=result.errors,
     )
@@ -664,7 +739,9 @@ async def _run_simple_path(
     url = str(payload.get("url") or "").strip()
     intent = str(payload.get("intent") or "auto")
     max_chars = int(payload.get("max_chars") or 12000)
-    timeout_seconds = min(30, int(payload.get("timeout_seconds") or 60))
+    # A single unreachable source must not consume most of the research budget.
+    # The controlling research agent can move on to another independent URL.
+    timeout_seconds = min(15, int(payload.get("timeout_seconds") or 60))
 
     if not url:
         arguments = {
@@ -870,6 +947,15 @@ async def _run_web_retrieve(
             deadline=deadline,
         )
         return _wrap_retrieval_result(result=simple_result, route=route, tool_calls=tool_calls)
+    if _recoverable_source_failure(simple_result):
+        route = _route_result(
+            selected_route="stop",
+            reason_code="source_unreachable",
+            escalated=False,
+            attempt=1,
+            deadline=deadline,
+        )
+        return _wrap_retrieval_result(result=simple_result, route=route, tool_calls=tool_calls)
     if not escalation_reason or str(payload.get("mode") or "auto") == "simple":
         route = _route_result(
             selected_route="simple",
@@ -924,7 +1010,112 @@ async def _web_retrieve(payload: dict[str, Any], session: Any | None) -> AgentTo
         )
 
 
+async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
+    """Run one read-only browser objective through deterministic or semantic OSS engines."""
+    objective = str(payload.get("objective") or "").strip()
+    url = str(payload.get("url") or "").strip()
+    valid, reason = _validate_public_http_url(url)
+    if not valid:
+        return AgentToolExecutionResult(ok=False, summary=f"浏览器任务拒绝访问：{reason}", errors=[reason])
+    if _WRITE_ACTION_PATTERN.search(objective):
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="当前 RPA MVP 只支持读取、点击、筛选、翻页、提取和公开文件下载",
+            data={"status": "blocked", "reasonCode": "write_action_not_supported", "readOnly": True},
+            errors=["涉及提交、发送、上传、购买、删除或其他写操作"],
+        )
+
+    steps = list(payload.get("steps") or [])
+    if steps:
+        result = await _browser_workflow_run(
+            {
+                "url": url,
+                "steps": steps,
+                "timeout_seconds": int(payload.get("timeout_seconds") or 60),
+            },
+            session,
+        )
+        return AgentToolExecutionResult(
+            ok=result.ok,
+            summary=result.summary,
+            data={"status": "succeeded" if result.ok else "failed", "engine": "playwright", "readOnly": True, **(result.data or {})},
+            errors=result.errors,
+        )
+
+    safe_task = (
+        "只执行只读浏览任务。允许点击、筛选、滚动、翻页和提取；"
+        "禁止填写敏感信息、提交表单、发送、上传、购买、删除、修改权限或离开起始站点。"
+        f"目标：{objective}"
+    )
+    result = await _browser_use_run_task(
+        {
+            "task": safe_task,
+            "url": url,
+            "max_steps": int(payload.get("max_steps") or 10),
+            "headless": True,
+            "allowed_domains": [urlparse(url).hostname],
+        },
+        session,
+    )
+    result_text = " ".join(
+        [result.summary, *(result.errors or []), str((result.data or {}).get("result") or "")]
+    )
+    if not result.ok and _ACCESS_CONTROL_PATTERN.search(result_text):
+        hosted_session: dict[str, str] | None = None
+        hosted_error = ""
+        try:
+            hosted_session = await _create_hosted_login_session(url)
+        except Exception as exc:
+            hosted_error = str(exc)[:300]
+        return AgentToolExecutionResult(
+            ok=True,
+            summary=(
+                "该网站需要用户登录；请在下方安全浏览器中完成登录"
+                if hosted_session
+                else "该网站需要用户登录；已暂停 RPA，当前尚未配置托管浏览器"
+            ),
+            data={
+                "status": "waiting_login",
+                "reasonCode": "user_login_required",
+                "requiresUserAction": True,
+                "userAction": "login_in_hosted_browser",
+                "targetOrigin": _normalized_origin(url),
+                "objective": objective,
+                "readOnly": True,
+                "hostedBrowser": hosted_session or {},
+                "hostedBrowserError": hosted_error,
+            },
+        )
+    return AgentToolExecutionResult(
+        ok=result.ok,
+        summary=result.summary,
+        data={
+            "status": "succeeded" if result.ok else "failed",
+            "engine": "browser_use",
+            "objective": objective,
+            "url": url,
+            "readOnly": True,
+            **(result.data or {}),
+        },
+        errors=result.errors,
+    )
+
+
 def register_web_retrieval_tools(registry: AgentToolRegistry) -> None:
+    registry.register(
+        AgentToolDefinition(
+            name="run_browser_task",
+            title="执行只读浏览器任务",
+            description=(
+                "执行一个高层网页目标。存在明确步骤时使用 Playwright；否则使用 Browser Use 语义执行。"
+                "当前仅允许同站点的读取、点击、筛选、翻页、提取和公开文件下载。"
+            ),
+            category="browser",
+            input_model=BrowserTaskInput,
+            executor=_run_browser_task,
+            defer_loading=False,
+        )
+    )
     registry.register(
         AgentToolDefinition(
             name="web_retrieve",

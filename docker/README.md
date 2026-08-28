@@ -74,6 +74,7 @@ docker compose down -v
 | Skill Runner | 18295 | 技能运行器 |
 | SearXNG | 18888 | 联网搜索 |
 | OCR | 18765 | OCR 识别服务 |
+| Steel Browser | 18300 | 自托管 RPA 浏览器 Runner / Live View |
 
 ---
 

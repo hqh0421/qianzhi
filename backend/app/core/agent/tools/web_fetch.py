@@ -556,8 +556,65 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
             },
             errors=None,
         )
+    except httpx.TimeoutException as exc:
+        if isinstance(exc, httpx.ConnectTimeout):
+            error_code = "connect_timeout"
+            detail = "连接目标站点超时"
+        elif isinstance(exc, httpx.ReadTimeout):
+            error_code = "read_timeout"
+            detail = "等待目标站点响应超时"
+        elif isinstance(exc, httpx.PoolTimeout):
+            error_code = "pool_timeout"
+            detail = "联网请求并发繁忙"
+        else:
+            error_code = "request_timeout"
+            detail = "联网请求超时"
+        return AgentToolExecutionResult(
+            ok=False,
+            summary=f"{detail}，已跳过此来源",
+            data={
+                "url": url,
+                "errorCode": error_code,
+                "recoverable": True,
+                "outcome": "source_skipped",
+            },
+            errors=[error_code],
+        )
+    except httpx.ConnectError:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="无法连接目标站点，已跳过此来源",
+            data={
+                "url": url,
+                "errorCode": "connect_error",
+                "recoverable": True,
+                "outcome": "source_skipped",
+            },
+            errors=["connect_error"],
+        )
+    except httpx.RequestError as exc:
+        error_code = type(exc).__name__.removesuffix("Error").lower() or "request_error"
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="目标网页暂时无法读取，已跳过此来源",
+            data={
+                "url": url,
+                "errorCode": error_code,
+                "recoverable": True,
+                "outcome": "source_skipped",
+            },
+            errors=[error_code],
+        )
     except Exception as exc:
-        return AgentToolExecutionResult(ok=False, summary=f"web_fetch 失败：{str(exc)[:200]}", errors=[str(exc)])
+        error_type = type(exc).__name__ or "UnexpectedError"
+        detail = str(exc).strip()
+        safe_detail = f"：{detail[:160]}" if detail else ""
+        return AgentToolExecutionResult(
+            ok=False,
+            summary=f"网页读取失败{safe_detail}",
+            data={"url": url, "errorCode": "unexpected_fetch_error", "recoverable": False},
+            errors=[error_type],
+        )
 
 
 def register_web_fetch_tools(registry: AgentToolRegistry) -> None:
