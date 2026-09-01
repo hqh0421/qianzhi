@@ -100,6 +100,7 @@ V2 按依赖关系推进，不按页面或模块平均铺开：
 | :--- | :--- |
 | 联网获取与 Skill 执行可靠性 | [V2 首批 P0 专项](10-web-and-skill-reliability.md) |
 | 超级智能体 RPA | [RPA 产品规划](11-super-agent-rpa.md)、[技术架构](../../tech/SUPER_AGENT_RPA_ARCHITECTURE.md) |
+| 平台整体安全 | [V2 安全产品规划](12-platform-security.md)、[整体安全技术架构](../../tech/PLATFORM_SECURITY_ARCHITECTURE.md) |
 | Agent SDK、Harness 与高码 | [Agent 统一规划](09-agent-code-development.md) |
 | 工作流生产化 | [工作流规划](03-workflow-production.md)、[进度台账](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 生产运行与治理 | [生产治理](08-production-governance.md) |

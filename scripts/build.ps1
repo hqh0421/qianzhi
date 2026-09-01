@@ -15,7 +15,7 @@
 #   .\scripts\build.ps1 -Version 1.0 -Push
 #   .\scripts\build.ps1 -Only backend                    # 只构建 backend
 #   .\scripts\build.ps1 -Only backend,web -Push          # 构建并推送 backend 和 web
-#   .\scripts\build.ps1 -Only skill-runner -Version 1.0  # 构建 skill-runner 并打版本标签
+#   .\scripts\build.ps1 -Only skill-runner,rpa-worker -Version 1.0
 #   .\scripts\build.ps1 -SkipBuild -Push                 # 纯推送，不构建（使用已有镜像）
 #   .\scripts\build.ps1 -SkipBuild -Only backend -Push   # 只推送 backend，不构建
 
@@ -40,7 +40,7 @@ function Test-ShouldBuild {
 }
 
 # 验证 -Only 参数
-$validImages = @("backend", "web", "skill-runner")
+$validImages = @("backend", "web", "skill-runner", "rpa-worker")
 foreach ($img in $Only) {
     if ($validImages -notcontains $img) {
         Write-Host "Error: Invalid image name '$img'. Valid options: $($validImages -join ', ')" -ForegroundColor Red
@@ -61,24 +61,28 @@ $registryPrefix = "$registry/$namespace"
 $backendImageLatest = "qianzhi-backend:v1"
 $webImageLatest = "qianzhi-web:v1"
 $skillRunnerImageLatest = "qianzhi-skill-runner:v1"
+$rpaWorkerImageLatest = "qianzhi-rpa-worker:v1"
 $backendImageVersion = "qianzhi-backend:$tag"
 $webImageVersion = "qianzhi-web:$tag"
 $skillRunnerImageVersion = "qianzhi-skill-runner:$tag"
+$rpaWorkerImageVersion = "qianzhi-rpa-worker:$tag"
 
 # 远程镜像名称
 $backendRemoteLatest = "$registryPrefix/qianzhi-backend:v1"
 $webRemoteLatest = "$registryPrefix/qianzhi-web:v1"
 $skillRunnerRemoteLatest = "$registryPrefix/qianzhi-skill-runner:v1"
+$rpaWorkerRemoteLatest = "$registryPrefix/qianzhi-rpa-worker:v1"
 $backendRemoteVersion = "$registryPrefix/qianzhi-backend:$tag"
 $webRemoteVersion = "$registryPrefix/qianzhi-web:$tag"
 $skillRunnerRemoteVersion = "$registryPrefix/qianzhi-skill-runner:$tag"
+$rpaWorkerRemoteVersion = "$registryPrefix/qianzhi-rpa-worker:$tag"
 
 # 第三方镜像列表
-$tpOriginal = @("nginx:alpine", "langgenius/dify-sandbox:0.2.12", "docker.1ms.run/pgvector/pgvector:pg16", "redis:7-alpine", "minio/minio:latest", "blazordevlab/paddleocrapi:latest", "searxng/searxng:latest")
-$tpLocal = @("qianzhi-nginx:v1", "qianzhi-sandbox:v1", "qianzhi-postgres:v1", "qianzhi-redis:v1", "qianzhi-minio:v1", "qianzhi-paddleocr:v1", "qianzhi-searxng:v1")
+$tpOriginal = @("nginx:alpine", "langgenius/dify-sandbox:0.2.12", "docker.1ms.run/pgvector/pgvector:pg16", "redis:7-alpine", "minio/minio:latest", "blazordevlab/paddleocrapi:latest", "searxng/searxng:latest", "ghcr.io/steel-dev/steel-browser:latest")
+$tpLocal = @("qianzhi-nginx:v1", "qianzhi-sandbox:v1", "qianzhi-postgres:v1", "qianzhi-redis:v1", "qianzhi-minio:v1", "qianzhi-paddleocr:v1", "qianzhi-searxng:v1", "qianzhi-steel-browser:v1")
 
 # Bundle 中需要导出的所有镜像
-$bundleImages = @($backendImageLatest, $webImageLatest, $skillRunnerImageLatest)
+$bundleImages = @($backendImageLatest, $webImageLatest, $skillRunnerImageLatest, $rpaWorkerImageLatest)
 $bundleImages += $tpLocal
 
 function Invoke-Docker {
@@ -115,6 +119,32 @@ function Test-ImageExists {
     }
 }
 
+function Test-RemoteImageUpToDate {
+    param([string]$LocalImage, [string]$RemoteImage)
+
+    # 比对本地镜像 config digest 与远程 manifest 中的 config digest,
+    # 一致则说明远程已是同一镜像,跳过推送。
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $localId = docker image inspect --format '{{.Id}}' $LocalImage 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $localId) { return $false }
+
+        $remoteManifestJson = docker manifest inspect $RemoteImage 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $remoteManifestJson) { return $false }
+
+        $remoteManifest = $remoteManifestJson | ConvertFrom-Json
+        $remoteConfigDigest = $remoteManifest.config.digest
+        if (-not $remoteConfigDigest) { return $false }
+
+        return ($localId -eq $remoteConfigDigest)
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+}
+
 function Copy-BundleFile {
     param(
         [string]$Source,
@@ -141,7 +171,9 @@ function Test-ProductionCompose {
         "CODE_EXECUTION_API_KEY",
         "SKILL_RUNNER_INTERNAL_TOKEN",
         "API_ENCRYPTION_KEY",
-        "INTEGRATION_OAUTH_CALLBACK_BASE_URL"
+        "INTEGRATION_OAUTH_CALLBACK_BASE_URL",
+        "RPA_WORKER_INTERNAL_TOKEN",
+        "RPA_BROWSER_PUBLIC_DOMAIN"
     )
     $originalValues = @{}
     try {
@@ -158,13 +190,16 @@ function Test-ProductionCompose {
         }
 
         $services = @(docker compose -f $composeFile config --services)
-        if ($LASTEXITCODE -ne 0 -or $services -notcontains "qianzhi-skill-runner") {
-            throw "Production Compose does not include qianzhi-skill-runner."
+        if ($LASTEXITCODE -ne 0 -or $services -notcontains "qianzhi-skill-runner" -or $services -notcontains "rpa-worker" -or $services -notcontains "steel-browser") {
+            throw "Production Compose does not include the complete Skill/RPA runtime."
         }
 
         $images = @(docker compose -f $composeFile config --images)
         if ($LASTEXITCODE -ne 0 -or $images -notcontains $skillRunnerRemoteLatest) {
             throw "Production Compose does not reference $skillRunnerRemoteLatest."
+        }
+        if ($images -notcontains $rpaWorkerRemoteLatest) {
+            throw "Production Compose does not reference $rpaWorkerRemoteLatest."
         }
     } finally {
         foreach ($name in $placeholderVars) {
@@ -242,7 +277,20 @@ if ($SkipBuild -or -not (Test-ShouldBuild "skill-runner")) {
 }
 
 Write-Host ""
-Write-Host "[3/6] Building web image ..."
+Write-Host "[3/7] Building RPA Worker image ..."
+if ($SkipBuild -or -not (Test-ShouldBuild "rpa-worker")) {
+    Write-Host "  Skipped" -ForegroundColor DarkGray
+} else {
+    $rpaWorkerRoot = "$root\backend\runtimes\rpa_worker"
+    $rpaWorkerArgs = @("build", "--provenance=false", "-f", "$rpaWorkerRoot\Dockerfile", "-t", $rpaWorkerImageLatest)
+    if ($NoCache) { $rpaWorkerArgs += "--no-cache" }
+    $rpaWorkerArgs += $rpaWorkerRoot
+    Invoke-Docker -CommandArgs $rpaWorkerArgs -ErrorMessage "RPA Worker image build failed!"
+    Write-Host "  Built: $rpaWorkerImageLatest" -ForegroundColor Green
+}
+
+Write-Host ""
+Write-Host "[4/7] Building web image ..."
 if ($SkipBuild -or -not (Test-ShouldBuild "web")) {
     Write-Host "  Skipped" -ForegroundColor DarkGray
 } else {
@@ -266,7 +314,7 @@ if ($SkipBuild -or -not (Test-ShouldBuild "web")) {
 }
 
 Write-Host ""
-Write-Host "[4/6] Pulling third-party images and re-tagging ..."
+Write-Host "[5/7] Pulling third-party images and re-tagging ..."
 if ($SkipBuild) {
     Write-Host "  Skipped" -ForegroundColor DarkGray
 } else {
@@ -309,6 +357,10 @@ if ($Version) {
         docker tag $skillRunnerImageLatest $skillRunnerImageVersion
         Write-Host "  Tagged: $skillRunnerImageVersion" -ForegroundColor Green
     }
+    if (Test-ShouldBuild "rpa-worker") {
+        docker tag $rpaWorkerImageLatest $rpaWorkerImageVersion
+        Write-Host "  Tagged: $rpaWorkerImageVersion" -ForegroundColor Green
+    }
     if ($LASTEXITCODE -ne 0) {
         Write-Host ""
         Write-Host "  Version tag failed!" -ForegroundColor Red
@@ -318,7 +370,7 @@ if ($Version) {
 
 if (-not $Save) {
     Write-Host ""
-    Write-Host "[5/6] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
+    Write-Host "[6/7] Skipping bundle export (use -Save to generate delivery package)" -ForegroundColor DarkGray
 } else {
     $distDir = Join-Path $root "dist"
     $bundleDir = Join-Path $distDir "qianzhi-stack-$tag"
@@ -332,7 +384,7 @@ if (-not $Save) {
     New-Item -ItemType Directory -Path $bundleDir | Out-Null
 
     Write-Host ""
-    Write-Host "[5/6] Exporting stack bundle ..."
+    Write-Host "[6/7] Exporting stack bundle ..."
     $saveArgs = @("save", "-o", $imagesTar) + $bundleImages
     Invoke-Docker -CommandArgs $saveArgs -ErrorMessage "Image bundle export failed!"
 
@@ -347,6 +399,7 @@ Qianzhi stack bundle
 2. Create a .env file next to docker-compose.yaml with strong random values for:
    SECRET_KEY, POSTGRES_PASSWORD, REDIS_PASSWORD, MINIO_ROOT_USER,
    MINIO_ROOT_PASSWORD, CODE_EXECUTION_API_KEY, SKILL_RUNNER_INTERNAL_TOKEN,
+   RPA_WORKER_INTERNAL_TOKEN, RPA_BROWSER_PUBLIC_DOMAIN,
    API_ENCRYPTION_KEY, INTEGRATION_OAUTH_CALLBACK_BASE_URL
    (note: POSTGRES_PASSWORD must match the password already set inside an
     existing pgdata volume; MINIO root credentials must match an existing
@@ -356,6 +409,7 @@ Included custom images:
 - $backendImageLatest
 - $webImageLatest
 - $skillRunnerImageLatest
+- $rpaWorkerImageLatest
 Included third-party images (re-tagged):
 "@ | Set-Content -Path $readmeFile -Encoding UTF8
 
@@ -381,10 +435,10 @@ foreach ($img in $tpLocal) {
 
 if (-not $Push) {
     Write-Host ""
-    Write-Host "[6/6] Skipping push to registry (use -Push to push images)" -ForegroundColor DarkGray
+    Write-Host "[7/7] Skipping push to registry (use -Push to push images)" -ForegroundColor DarkGray
 } else {
     Write-Host ""
-    Write-Host "[6/6] Pushing images to registry ..."
+    Write-Host "[7/7] Pushing images to registry ..."
     Write-Host "  Registry: $registry" -ForegroundColor DarkGray
     Write-Host "  Namespace: $namespace" -ForegroundColor DarkGray
     Write-Host ""
@@ -408,6 +462,10 @@ if (-not $Push) {
         if ($Version) {
             Invoke-Docker -CommandArgs @("tag", $skillRunnerImageLatest, $skillRunnerRemoteVersion) -ErrorMessage "Failed to tag $skillRunnerImageLatest to $skillRunnerRemoteVersion"
         }
+    }
+    if (Test-ShouldBuild "rpa-worker") {
+        Invoke-Docker -CommandArgs @("tag", $rpaWorkerImageLatest, $rpaWorkerRemoteLatest) -ErrorMessage "Failed to tag RPA Worker image"
+        if ($Version) { Invoke-Docker -CommandArgs @("tag", $rpaWorkerImageLatest, $rpaWorkerRemoteVersion) -ErrorMessage "Failed to tag RPA Worker version image" }
     }
     
     # 标记第三方镜像为远程格式（指定 -Only 时跳过，第三方镜像通常在首次全量推送后已在仓库中）
@@ -455,12 +513,22 @@ if (-not $Push) {
             Write-Host "  Pushed: $skillRunnerRemoteVersion" -ForegroundColor Green
         }
     }
+    if (Test-ShouldBuild "rpa-worker") {
+        Write-Host "  Pushing RPA Worker image ..."
+        Invoke-Docker -CommandArgs @("push", $rpaWorkerRemoteLatest) -ErrorMessage "Failed to push RPA Worker image"
+        if ($Version) { Invoke-Docker -CommandArgs @("push", $rpaWorkerRemoteVersion) -ErrorMessage "Failed to push RPA Worker version image" }
+    }
     
     if ($Only.Count -eq 0) {
         Write-Host ""
         Write-Host "  Pushing third-party images ..."
         for ($i = 0; $i -lt $tpLocal.Count; $i++) {
-            $remoteImage = "$registryPrefix/$($tpLocal[$i])"
+            $localImage = $tpLocal[$i]
+            $remoteImage = "$registryPrefix/$localImage"
+            if (Test-RemoteImageUpToDate -LocalImage $localImage -RemoteImage $remoteImage) {
+                Write-Host "  Skipped (already up-to-date): $remoteImage" -ForegroundColor DarkGray
+                continue
+            }
             Invoke-Docker -CommandArgs @("push", $remoteImage) -ErrorMessage "Failed to push $remoteImage"
             Write-Host "  Pushed: $remoteImage" -ForegroundColor Green
         }

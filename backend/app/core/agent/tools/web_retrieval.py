@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import re
 import tempfile
@@ -16,6 +17,7 @@ from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
 import httpx
+from redis.asyncio import Redis
 from pydantic import Field, model_validator
 
 from app.config import settings
@@ -66,6 +68,12 @@ _ACCESS_CONTROL_PATTERN = re.compile(
     r"\baccess denied\b)",
     re.IGNORECASE,
 )
+_TARGET_NETWORK_FAILURE_PATTERN = re.compile(
+    r"(ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ERR_CONNECTION_TIMED_OUT|"
+    r"ERR_NAME_NOT_RESOLVED|ERR_ADDRESS_UNREACHABLE|ECONNRESET|ETIMEDOUT|"
+    r"TLS connection|SSL_connect)",
+    re.IGNORECASE,
+)
 _BLOCKED_DOWNLOAD_SUFFIXES = {
     ".bat",
     ".cmd",
@@ -100,11 +108,120 @@ _RPA_SEMAPHORE = asyncio.Semaphore(_rpa_concurrency())
 _HOSTED_RPA_SESSIONS: dict[str, dict[str, Any]] = {}
 
 
+def _shared_rpa_sessions_enabled() -> bool:
+    return os.environ.get("RPA_SESSION_STORE", "memory").strip().lower() == "redis"
+
+
+def _rpa_session_key(session_id: str) -> str:
+    return f"qianzhi:rpa:session:{session_id}"
+
+
+def _rpa_session_redis() -> Redis:
+    timeout = float(os.environ.get("RPA_SESSION_REDIS_TIMEOUT_SECONDS", "3"))
+    return Redis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=timeout,
+        socket_timeout=timeout,
+    )
+
+
+async def _save_hosted_session(session_id: str, data: dict[str, Any], ttl_seconds: int) -> None:
+    _HOSTED_RPA_SESSIONS[session_id] = data
+    if not _shared_rpa_sessions_enabled():
+        return
+    client = _rpa_session_redis()
+    try:
+        await client.set(_rpa_session_key(session_id), json.dumps(data), ex=ttl_seconds)
+        conversation_id = str(data.get("conversationId") or "")
+        if conversation_id:
+            await client.set(f"qianzhi:rpa:conversation:{conversation_id}", session_id, ex=ttl_seconds)
+    except Exception as exc:
+        # Redis outage degrades to the process-local cache; Steel remains usable.
+        logger.warning("RPA shared session write failed; using process-local fallback: %s", type(exc).__name__)
+        return
+    finally:
+        await client.aclose()
+
+
+async def _get_hosted_session(session_id: str) -> dict[str, Any] | None:
+    local = _HOSTED_RPA_SESSIONS.get(session_id)
+    if local:
+        return local
+    if not _shared_rpa_sessions_enabled():
+        return None
+    client = _rpa_session_redis()
+    try:
+        raw = await client.get(_rpa_session_key(session_id))
+        if not raw:
+            return None
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        ttl = await client.ttl(_rpa_session_key(session_id))
+        data["expiresAt"] = monotonic() + max(0, ttl)
+        _HOSTED_RPA_SESSIONS[session_id] = data
+        return data
+    except Exception as exc:
+        logger.warning("RPA shared session read failed: %s", type(exc).__name__)
+        return None
+    finally:
+        await client.aclose()
+
+
+async def _find_conversation_session(conversation_id: str) -> tuple[str, dict[str, Any]] | None:
+    if not conversation_id:
+        return None
+    for session_id, data in _HOSTED_RPA_SESSIONS.items():
+        if data.get("conversationId") == conversation_id:
+            return session_id, data
+    if not _shared_rpa_sessions_enabled():
+        return None
+    client = _rpa_session_redis()
+    try:
+        session_id = await client.get(f"qianzhi:rpa:conversation:{conversation_id}")
+        if not session_id:
+            return None
+    except Exception as exc:
+        logger.warning("RPA conversation session lookup failed: %s", type(exc).__name__)
+        return None
+    finally:
+        await client.aclose()
+    data = await _get_hosted_session(session_id)
+    return (session_id, data) if data else None
+
+
+async def _delete_hosted_session(session_id: str) -> dict[str, Any] | None:
+    data = _HOSTED_RPA_SESSIONS.pop(session_id, None)
+    if not _shared_rpa_sessions_enabled():
+        return data
+    client = _rpa_session_redis()
+    try:
+        if data is None:
+            raw = await client.get(_rpa_session_key(session_id))
+            if raw:
+                parsed = json.loads(raw)
+                data = parsed if isinstance(parsed, dict) else None
+        await client.delete(_rpa_session_key(session_id))
+        conversation_id = str((data or {}).get("conversationId") or "")
+        if conversation_id:
+            index_key = f"qianzhi:rpa:conversation:{conversation_id}"
+            if await client.get(index_key) == session_id:
+                await client.delete(index_key)
+        return data
+    except Exception as exc:
+        logger.warning("RPA shared session cleanup failed: %s", type(exc).__name__)
+        return data
+    finally:
+        await client.aclose()
+
+
 async def _create_hosted_login_session(
     url: str,
     *,
     actor_user_id: str = "anonymous",
     workspace_id: str = "default",
+    conversation_id: str = "",
 ) -> dict[str, str] | None:
     """Create a Steel session; the RPA Worker owns all subsequent CDP actions."""
     steel_url = os.environ.get("STEEL_BROWSER_URL", "").strip().rstrip("/")
@@ -120,55 +237,74 @@ async def _create_hosted_login_session(
         headers["steel-api-key"] = api_key
     timeout_ms = _bounded_env_int("STEEL_SESSION_TIMEOUT_MS", 900_000, 60_000, 3_600_000)
     body: dict[str, Any] = {"timeout": timeout_ms, "inactivityTimeout": timeout_ms}
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
         created = await client.post(f"{steel_url}/v1/sessions", headers=headers, json=body)
         created.raise_for_status()
         session_data = created.json()
         session_id = str(session_data["id"])
         connect_url = str(session_data.get("websocketUrl") or session_data.get("connectUrl") or "")
-        live_view_url = str(session_data.get("debugUrl") or f"{steel_url}/v1/sessions/{session_id}/player")
+        worker_connect_url = os.environ.get("STEEL_WORKER_CDP_URL", "").strip() or connect_url
+        live_view_url = str(
+            session_data.get("sessionViewerUrl")
+            or session_data.get("debugUrl")
+            or f"{steel_url}/v1/sessions/{session_id}/player"
+        )
         if not connect_url:
             with suppress(httpx.HTTPError):
-                await client.post(f"{steel_url}/v1/sessions/{session_id}/release", headers=headers)
+                await client.post(f"{steel_url}/v1/sessions/{session_id}/release", headers=headers, json={})
             raise RuntimeError("Steel Browser 未返回 CDP 连接地址")
+        worker_cdp = urlparse(worker_connect_url)
+        if worker_cdp.scheme not in {"http", "https", "ws", "wss"} or not worker_cdp.hostname:
+            with suppress(httpx.HTTPError):
+                await client.post(f"{steel_url}/v1/sessions/{session_id}/release", headers=headers, json={})
+            raise RuntimeError("Steel Worker CDP地址必须是有效的 http/https/ws/wss URL")
         if api_key and "apiKey=" not in connect_url:
             separator = "&" if "?" in connect_url else "?"
             connect_url = f"{connect_url}{separator}apiKey={api_key}"
+        if api_key and "apiKey=" not in worker_connect_url:
+            separator = "&" if "?" in worker_connect_url else "?"
+            worker_connect_url = f"{worker_connect_url}{separator}apiKey={api_key}"
 
     parsed = urlparse(live_view_url)
     if parsed.scheme != runner.scheme or parsed.netloc != runner.netloc:
-        async with httpx.AsyncClient(timeout=10) as cleanup_client:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as cleanup_client:
             with suppress(httpx.HTTPError):
-                await cleanup_client.post(f"{steel_url}/v1/sessions/{session_id}/release", headers=headers)
+                await cleanup_client.post(f"{steel_url}/v1/sessions/{session_id}/release", headers=headers, json={})
         raise RuntimeError("Steel Browser 返回了非本 Runner 来源的 Live View URL")
     separator = "&" if parsed.query else "?"
-    _HOSTED_RPA_SESSIONS[session_id] = {
-        "cdpUrl": connect_url,
+    stored_session = {
+        "cdpUrl": worker_connect_url,
         "liveViewUrl": f"{live_view_url}{separator}interactive=true&showControls=true",
         "actorUserId": actor_user_id,
         "workspaceId": workspace_id,
+        "conversationId": conversation_id,
         "targetUrl": url,
         "expiresAt": monotonic() + (timeout_ms / 1000),
     }
+    await _save_hosted_session(session_id, stored_session, max(60, timeout_ms // 1000))
     return {
         "provider": "steel",
         "sessionId": session_id,
-        "liveViewUrl": _HOSTED_RPA_SESSIONS[session_id]["liveViewUrl"],
+        "liveViewUrl": stored_session["liveViewUrl"],
     }
 
 
 async def _release_hosted_session(session_id: str) -> None:
-    session_data = _HOSTED_RPA_SESSIONS.pop(session_id, None)
+    session_data = await _delete_hosted_session(session_id)
     steel_url = os.environ.get("STEEL_BROWSER_URL", "").strip().rstrip("/")
     if not session_data or not steel_url:
         return
-    headers: dict[str, str] = {}
+    headers: dict[str, str] = {"Content-Type": "application/json"}
     api_key = os.environ.get("STEEL_API_KEY", "").strip()
     if api_key:
         headers["steel-api-key"] = api_key
-    async with httpx.AsyncClient(timeout=10) as client:
+    async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         with suppress(httpx.HTTPError):
-            response = await client.post(f"{steel_url}/v1/sessions/{session_id}/release", headers=headers)
+            response = await client.post(
+                f"{steel_url}/v1/sessions/{session_id}/release",
+                headers=headers,
+                json={},
+            )
             response.raise_for_status()
 
 
@@ -221,7 +357,6 @@ class BrowserWorkflowStep(BaseSchema):
                 "fill_search",
                 "select",
                 "paginate",
-                "extract",
                 "download_public_file",
             }
             and not self.selector
@@ -1080,36 +1215,33 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
     valid, reason = _validate_public_http_url(url)
     if not valid:
         return AgentToolExecutionResult(ok=False, summary=f"浏览器任务拒绝访问：{reason}", errors=[reason])
-    if _WRITE_ACTION_PATTERN.search(objective):
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="当前 RPA MVP 只支持读取、点击、筛选、翻页、提取和公开文件下载",
-            data={"status": "blocked", "reasonCode": "write_action_not_supported", "readOnly": True},
-            errors=["涉及提交、发送、上传、购买、删除或其他写操作"],
-        )
-
     steps = list(payload.get("steps") or [])
     if settings.rpa_worker_enabled and os.environ.get("STEEL_BROWSER_URL", "").strip():
         actor_user_id = str(payload.get("actor_user_id") or "anonymous")
         workspace_id = str(payload.get("workspace_id") or "default")
+        conversation_id = str(payload.get("conversation_id") or "")
         browser_session_id = str(payload.get("browser_session_id") or "").strip()
+        if not browser_session_id and conversation_id:
+            active_session = await _find_conversation_session(conversation_id)
+            if active_session:
+                browser_session_id = active_session[0]
         new_session = not browser_session_id
         if new_session:
-            hosted = await _create_hosted_login_session(
-                url,
-                actor_user_id=actor_user_id,
-                workspace_id=workspace_id,
-            )
+            create_kwargs = {"actor_user_id": actor_user_id, "workspace_id": workspace_id}
+            if conversation_id:
+                create_kwargs["conversation_id"] = conversation_id
+            hosted = await _create_hosted_login_session(url, **create_kwargs)
             if not hosted:
                 return AgentToolExecutionResult(ok=False, summary="自托管Steel Browser未配置")
             browser_session_id = hosted["sessionId"]
-        session_data = _HOSTED_RPA_SESSIONS.get(browser_session_id)
+        session_data = await _get_hosted_session(browser_session_id)
         if session_data and float(session_data.get("expiresAt") or 0) <= monotonic():
             await _release_hosted_session(browser_session_id)
             session_data = None
         if not session_data or (
             session_data.get("actorUserId") != actor_user_id
             or session_data.get("workspaceId") != workspace_id
+            or (session_data.get("conversationId") and session_data.get("conversationId") != conversation_id)
         ):
             return AgentToolExecutionResult(
                 ok=False,
@@ -1179,21 +1311,34 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
         if worker_result.get("status") != "succeeded":
             await _release_hosted_session(browser_session_id)
             timed_out = any(bool(step.get("timedOut")) for step in worker_result.get("steps") or [])
+            target_unreachable = bool(_TARGET_NETWORK_FAILURE_PATTERN.search(output_text))
             return AgentToolExecutionResult(
                 ok=False,
                 summary=(
                     "云端浏览器执行超时，浏览器会话已回收"
                     if timed_out
-                    else "云端浏览器执行失败，浏览器会话已回收"
+                    else (
+                        "目标网站当前无法从云端浏览器访问，已跳过该站点并回收浏览器会话"
+                        if target_unreachable
+                        else "云端浏览器执行失败，浏览器会话已回收"
+                    )
                 ),
                 data={
                     "status": "timed_out" if timed_out else "failed",
-                    "reasonCode": "rpa_worker_timeout" if timed_out else "rpa_worker_failed",
+                    "reasonCode": (
+                        "rpa_worker_timeout"
+                        if timed_out
+                        else "target_site_unreachable" if target_unreachable else "rpa_worker_failed"
+                    ),
                     "engine": "agent_browser",
                     "steps": worker_result.get("steps") or [],
                     "sessionReleased": True,
                 },
-                errors=["agent-browser command failed"],
+                errors=[
+                    "target site is unreachable from the browser runner"
+                    if target_unreachable
+                    else "agent-browser command failed"
+                ],
             )
         completed = bool(steps and str(steps[-1].get("action") or "") == "extract")
         if completed:
@@ -1310,7 +1455,7 @@ async def _cancel_browser_task(payload: dict[str, Any], session: Any | None) -> 
     browser_session_id = str(payload.get("browser_session_id") or "").strip()
     actor_user_id = str(payload.get("actor_user_id") or "anonymous")
     workspace_id = str(payload.get("workspace_id") or "default")
-    session_data = _HOSTED_RPA_SESSIONS.get(browser_session_id)
+    session_data = await _get_hosted_session(browser_session_id)
     if not session_data or (
         session_data.get("actorUserId") != actor_user_id
         or session_data.get("workspaceId") != workspace_id

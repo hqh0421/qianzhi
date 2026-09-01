@@ -4,6 +4,7 @@ param(
     [string]$SteelUrl = "http://127.0.0.1:18300",
     [string]$WorkerUrl = "http://127.0.0.1:18310",
     [string]$WorkerToken = "change-me-rpa-worker",
+    [string]$WorkerCdpUrl = "http://steel-browser:9223",
     [string]$TargetUrl = "https://example.com"
 )
 
@@ -26,7 +27,7 @@ try {
         workspaceId = "smoke-workspace"
         userId = "smoke-user"
         browserSessionId = $sessionId
-        cdpUrl = $cdpUrl
+        cdpUrl = $(if ($WorkerCdpUrl) { $WorkerCdpUrl } else { $cdpUrl })
         allowedDomains = @($target.Host)
         timeoutMs = 60000
         commands = @(
@@ -47,7 +48,8 @@ try {
 } finally {
     if ($sessionId) {
         try {
-            Invoke-RestMethod -Method Post -Uri "$SteelUrl/v1/sessions/$sessionId/release" -TimeoutSec 10 | Out-Null
+            Invoke-RestMethod -Method Post -Uri "$SteelUrl/v1/sessions/$sessionId/release" `
+                -ContentType "application/json" -Body '{}' -TimeoutSec 10 | Out-Null
         } catch {
             Write-Warning "Steel session release failed: $($_.Exception.Message)"
         }

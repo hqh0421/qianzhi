@@ -116,16 +116,23 @@ export function ChatView({
   })
   const activeCitations = citationView.ownerKey === conversationViewKey ? citationView.citations : []
   const [activeHistoryMessageId, setActiveHistoryMessageId] = useState<string | null>(null)
+  // 仅使用当前聊天上下文的状态；工作流助手运行态不能阻塞新对话。
+  const generating = storeGenerating
 
   useEffect(() => {
     setCitationView({ ownerKey: conversationViewKey, citations: [] })
     setApprovalMenuOpen(false)
   }, [conversationViewKey])
 
-  const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
+  useEffect(() => {
+    const resume = () => {
+      if (!generating) void onSend('我已完成登录，请使用当前托管浏览器会话继续执行之前的任务。')
+    }
+    window.addEventListener('qianzhi:rpa-resume', resume)
+    return () => window.removeEventListener('qianzhi:rpa-resume', resume)
+  }, [generating, onSend])
 
-  // 仅使用当前聊天上下文的状态；工作流助手运行态不能阻塞新对话。
-  const generating = storeGenerating
+  const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
 
   const hasMessages = orderedMessages.length > 0
   const approvalModeLabel = approvalModeOptions.find((item) => item.value === approvalMode)?.label || '仅风险操作'

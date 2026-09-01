@@ -91,6 +91,7 @@ SUBAGENT_TOOL_CALL_LIMITS = {
     "web_retrieve": 8,
     "browser_workflow_run": 3,
 }
+_CONSECUTIVE_FAILURE_LIMITS = {"run_browser_task": 2}
 
 
 # ── 子智能体定义 ─────────────────────────────────────────────────
@@ -193,6 +194,8 @@ async def run_subagent(
     model_config: Any,
     workflow_id: str | None = None,
     workspace_id: str | None = None,
+    actor_user_id: str | None = None,
+    conversation_id: str | None = None,
     session: AsyncSession | None = None,
     progress_callback: ProgressCallback | None = None,
     abort_signal: AbortSignal | None = None,
@@ -276,6 +279,8 @@ async def run_subagent(
     current_block_id_mapping = dict(initial_block_id_mapping or {})
     total_tokens = {"prompt": 0, "completion": 0, "total": 0}
     tool_budget_reservations: dict[str, int] = {}
+    consecutive_tool_failures: dict[str, int] = {}
+    retry_limit_reached = False
     approved_keys = approved_tool_call_keys or set()
     trusted_tool_names = frozenset(preapproved_tool_names or ())
     last_content = ""
@@ -523,6 +528,7 @@ async def run_subagent(
 
                 对齐 Sim 的 Promise.allSettled 模式：单个工具异常不会中断其他并行工具。
                 """
+                nonlocal retry_limit_reached
                 tool_name = tc["name"]
                 arguments = tc["arguments"]
                 if tool_name == "edit_workflow":
@@ -542,6 +548,20 @@ async def run_subagent(
                         arguments["workflowId"] = workflow_id
                     if workspace_id and "workspaceId" not in arguments and "workspace_id" not in arguments:
                         arguments["workspaceId"] = workspace_id
+
+                failure_limit = _CONSECUTIVE_FAILURE_LIMITS.get(tool_name)
+                if failure_limit is not None and consecutive_tool_failures.get(tool_name, 0) >= failure_limit:
+                    retry_limit_reached = True
+                    result = AgentToolExecutionResult(
+                        ok=False,
+                        summary=f"{tool_name} 连续失败，已停止重复调用",
+                        data={
+                            "retryBlocked": True,
+                            "maxConsecutiveFailures": failure_limit,
+                        },
+                        errors=["同一RPA工具连续失败两次，必须先修复原因或等待外部状态变化"],
+                    )
+                    return result, result.to_dict(), 0, tool_name, arguments
 
                 tool_limit = SUBAGENT_TOOL_CALL_LIMITS.get(tool_name)
                 if tool_limit is not None:
@@ -575,8 +595,16 @@ async def run_subagent(
                         result = load_subagent_tool_detail(definition.tools, tool_registry, arguments)
                     else:
                         runtime_context = None
-                        if dry_run and tool_name == "edit_workflow":
+                        if tool_name in {"run_browser_task", "cancel_browser_task"}:
                             runtime_context = {}
+                            if actor_user_id:
+                                runtime_context["actor_user_id"] = actor_user_id
+                            if workspace_id:
+                                runtime_context["workspace_id"] = workspace_id
+                            if conversation_id:
+                                runtime_context["conversation_id"] = conversation_id
+                        if dry_run and tool_name == "edit_workflow":
+                            runtime_context = dict(runtime_context or {})
                             if current_workflow_preview is not None:
                                 runtime_context["current_workflow"] = current_workflow_preview
                             if current_block_id_mapping:
@@ -592,6 +620,10 @@ async def run_subagent(
                         ok=False,
                         summary=f"工具 {tool_name} 执行异常",
                         errors=[str(exc)],
+                    )
+                if failure_limit is not None:
+                    consecutive_tool_failures[tool_name] = (
+                        0 if result.ok else consecutive_tool_failures.get(tool_name, 0) + 1
                     )
                 result_dict = result.to_dict()
                 tool_duration_ms = int((time.time() - tool_start) * 1000)
@@ -746,6 +778,11 @@ async def run_subagent(
                             all_errors.extend(result.errors or [result.summary])
                     elif _tool_result_invalidates_plan(result_dict):
                         step_invalidated_plan = True
+
+            if retry_limit_reached:
+                last_content = "RPA 工具连续失败两次，已停止自动重试；请先处理最近一次错误后再继续。"
+                model_finished_naturally = True
+                break
 
             if (
                 selected_strategy == "plan_and_execute"

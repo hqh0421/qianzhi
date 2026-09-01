@@ -12,12 +12,22 @@ from app.services.agent_profiles.super_agent_profile import (
 )
 from app.services.workspace_skill_runner_service import get_skill_execution_config
 
+_SPECIALIST_PRIVATE_SKILLS = {"rpa-browser"}
+
+
+def _is_supervisor_visible_skill(skill: Any) -> bool:
+    """Keep specialist implementation Skills out of the supervisor catalog."""
+    return (
+        bool(getattr(skill, "enabled", False))
+        and str(getattr(skill, "name", "") or "").strip() not in _SPECIALIST_PRIVATE_SKILLS
+    )
+
 
 def build_skill_catalog_section(skills: list[Any]) -> str:
     """Expose lightweight Skill metadata while keeping full instructions deferred."""
     entries: list[str] = []
     for skill in skills[:50]:
-        if not bool(getattr(skill, "enabled", False)):
+        if not _is_supervisor_visible_skill(skill):
             continue
         name = str(getattr(skill, "name", "") or "").strip()
         description = str(getattr(skill, "description", "") or "").strip()
@@ -53,7 +63,7 @@ def build_workspace_agent_system_prompt(
     prompt = build_default_super_agent_system_prompt() + "\n当前运行位置：工作区新对话入口。"
     if workspace_id:
         prompt += f"\n当前工作区 ID: {workspace_id}"
-    skill_items = [skill for skill in (skills or []) if bool(getattr(skill, "enabled", False))]
+    skill_items = [skill for skill in (skills or []) if _is_supervisor_visible_skill(skill)]
     prompt += build_skill_catalog_section(skill_items)
     metadata = {
         "workspaceId": workspace_id,

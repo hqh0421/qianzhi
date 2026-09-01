@@ -25,6 +25,12 @@ def test_workspace_prompt_exposes_lightweight_enabled_skill_catalog() -> None:
             version="",
             enabled=False,
         ),
+        SimpleNamespace(
+            name="rpa-browser",
+            description="RPA 子智能体私有操作手册",
+            version="0.1.0",
+            enabled=True,
+        ),
     ]
 
     prompt, metadata = build_workspace_agent_system_prompt("workspace-1", skills)
@@ -32,6 +38,7 @@ def test_workspace_prompt_exposes_lightweight_enabled_skill_catalog() -> None:
     assert '<skill name="stock-monitor" version="1.2.0" trust="unverified" executable="false">' in prompt
     assert "查询股票行情并在相关请求中触发" in prompt
     assert "disabled-skill" not in prompt
+    assert "rpa-browser" not in prompt
     assert "完整指令" in prompt
     assert "不得擅自创建" in prompt
     assert metadata["skillCatalogCount"] == 1

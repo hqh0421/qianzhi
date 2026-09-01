@@ -82,6 +82,59 @@ def test_research_source_failure_is_partial_not_terminal(monkeypatch):
     assert result.execution_report["warningCount"] == 1
 
 
+def test_rpa_stops_after_one_retry_of_consecutive_tool_failures(monkeypatch):
+    model_calls = 0
+    executions = 0
+    registry = AgentToolRegistry()
+
+    async def execute(_payload, _session):
+        nonlocal executions
+        executions += 1
+        return AgentToolExecutionResult(ok=False, summary="Steel unavailable", errors=["upstream_502"])
+
+    registry.register(
+        AgentToolDefinition(
+            name="run_browser_task",
+            title="RPA",
+            description="Run browser task",
+            category="test",
+            input_model=_NoInput,
+            executor=execute,
+            defer_loading=False,
+        )
+    )
+
+    async def model(*_args, **_kwargs):
+        nonlocal model_calls
+        model_calls += 1
+        return "", {}, [
+            {"id": f"rpa-{model_calls}", "name": "run_browser_task", "arguments": {}}
+        ], "tool_calls"
+
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", model)
+    result = asyncio.run(
+        run_subagent(
+            SubAgentDefinition(
+                name="rpa",
+                description="RPA",
+                system_prompt="执行RPA",
+                tools=["run_browser_task"],
+                max_steps=8,
+                max_parallel_tools=1,
+            ),
+            "打开网页",
+            tool_registry=registry,
+            model_name="test",
+            model_config=None,
+        )
+    )
+
+    assert executions == 2
+    assert model_calls == 3
+    assert result.ok is False
+    assert result.tool_calls[-1]["result"]["data"]["retryBlocked"] is True
+
+
 def test_strategy_selector_uses_react_for_simple_and_plan_for_complex_tasks():
     simple = resolve_subagent_execution_strategy("读取文件 file-1")
     complex_task = resolve_subagent_execution_strategy(

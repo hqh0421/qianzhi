@@ -271,6 +271,8 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("如果子智能体返回 `[需要澄清]`", prompt)
         self.assertIn("`executionStrategy=auto`", prompt)
         self.assertIn("`plan_and_execute`", prompt)
+        self.assertIn("回答专业问题时默认不使用 emoji", prompt)
+        self.assertIn("仅当用户明确要求", prompt)
         for definition in create_default_subagent_registry().list():
             for internal_tool in definition.tools:
                 self.assertNotIn(internal_tool, prompt)

@@ -109,7 +109,7 @@ audit.read
 
 ### 5.1 当前实现
 
-- Web 登录使用数据库可撤销的随机 access token + refresh token，浏览器通过 HttpOnly Cookie 持久化；生产环境 Cookie 启用 Secure，默认 SameSite=Lax。
+- Web 登录使用数据库可撤销的随机 access token + refresh token，浏览器通过 HttpOnly Cookie 持久化，默认 SameSite=Lax。当前代码仅在识别到HTTPS请求时为生产Cookie启用Secure，仍允许生产HTTP兼容路径；按[整体安全技术架构](PLATFORM_SECURITY_ARCHITECTURE.md)的SEC-P0要求，生产必须强制HTTPS且Secure不得降级。
 - `auth_sessions` 只保存 access/refresh token hash、过期时间和撤销时间，不把原始 token 写入数据库。
 - Next Middleware 负责无 Cookie 时的首跳重定向；全局 AuthBoundary 调用 `/auth/me` 验证服务端会话并触发自动 refresh。
 - FastAPI `CurrentUser` / `WorkspaceContext` 依赖统一解析用户、工作区和成员关系；Bearer Header 暂时作为 API/SSE 兼容路径。

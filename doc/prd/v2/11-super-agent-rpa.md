@@ -4,7 +4,7 @@
 
 更新时间：2026-08-28
 
-状态：V2-B1闭环开发中；已完成内置RPA Skill/Agent、受控Tool、agent-browser Worker代码、Steel适配、`waiting_login`/恢复契约、Live View、结构化步骤和取消回收；真实Steel Docker端到端冒烟待本机Docker环境验收
+状态：V2-B1内部开发闭环已完成；内置RPA Skill仅由RPA子智能体使用，主智能体代码路由直接委派RPA；受控Tool、agent-browser Worker、自托管Steel、`waiting_login`/恢复、Live View、结构化步骤、取消/超时/回收及真实Docker端到端冒烟均已验收。**RPA用户隔离仍为P0生产阻断项，完成鉴权Live View网关、专用运行时网络和跨用户越权测试前不得开放生产。**
 
 技术方案：[超级智能体 RPA 技术架构](../../tech/SUPER_AGENT_RPA_ARCHITECTURE.md)
 
@@ -45,9 +45,9 @@ V2 不把 RPA 等同于联网搜索：
 
 1. 千智为用户和目标站点创建隔离的托管浏览器会话。
 2. RPA 检测到登录页、验证码或二次验证后进入 `waiting_login`，停止模型观察和自动动作。
-3. 对话内展示实时浏览器画面，用户亲自输入密码、扫码或完成 MFA；千智模型不可见敏感输入。
-4. 用户选择“登录完成，继续”，控制权切回 RPA并重新观察页面。
-5. 经用户同意，将 Cookie、localStorage、IndexedDB 等登录状态加密保存为按用户、工作区和站点隔离的 Browser Profile；用户可拒绝保存或随时撤销。
+3. 对话内先展示轻量浏览器卡片，并自动展开右侧 Browser Dock；用户无需打开新地址，可直接输入密码、扫码或完成 MFA，千智模型不可见敏感输入。
+4. 用户点击“已完成登录，继续执行”，控制权切回 RPA并重新观察页面；系统按当前对话自动恢复同一`browserSessionId`，不依赖模型复述会话ID。
+5. 首期只在Steel中维持Cookie、localStorage、IndexedDB等临时登录状态；控制面仅以短TTL保存会话ID、用户/工作区/对话归属、目标域名、状态和过期时间。持久Browser Profile必须另行获得用户授权。
 6. 后续任务优先恢复 Profile；失效时再次请求用户接管，不能把登录失效显示为整个任务失败。
 
 该方案目标是覆盖绝大多数常规网站，不承诺绕过 CAPTCHA、设备绑定、硬件密钥、网站反自动化或服务条款限制。
@@ -166,7 +166,15 @@ Browser Task 在会话中显示：
 
 ### 4.4 登录接管卡片
 
-登录卡片展示目标域名、隔离会话、实时浏览器画面和“登录完成，继续/取消”操作。用户接管期间 AI 失去浏览器控制权，并暂停 DOM、截图和网络内容采集；密码、验证码和扫码内容不得进入提示词、普通日志、截图或回放。登录完成后只保存会话状态，不保存明文密码。
+登录卡片展示目标域名、隔离会话、状态和“在侧边栏操作/取消”。进入`waiting_login`后自动展开右侧Browser Dock，桌面端保持对话与浏览器并排，窄屏使用全屏抽屉。用户直接在Dock中扫码或登录，然后点击“已完成登录，继续执行”；不再要求复制地址或用自然语言声明登录完成。
+
+用户接管期间AI失去浏览器控制权，并暂停DOM、截图和网络内容采集；密码、验证码、Cookie和扫码内容不得进入提示词、业务数据库、普通日志或回放。对话区的按钮通过当前conversation恢复同一临时会话。完成、取消、超时、失败或TTL到期时，必须释放Steel并删除共享会话索引。
+
+生产会话采用三级回收策略：任务完成、取消或失败时立即主动释放；后台回收任务至少每分钟扫描一次过期及孤儿会话并调用Steel release；Backend不可用时由Steel硬超时最终兜底。默认策略为普通会话10分钟无操作回收、单次会话30分钟绝对上限，登录、支付、财务、医疗等敏感站点5分钟无操作回收。剩余时间不足2分钟时在Browser Dock明确提示，用户可手动延长一次，但不得突破绝对上限。
+
+回收审计只保存`sessionId`脱敏摘要、用户/工作区/对话归属、目标origin、创建/最后活动/释放时间、释放原因和持续时长；不得保存Cookie、storage state、密码、验证码、页面正文或截图。关闭Browser Dock时提供“结束并清除会话”，用户退出账号、撤销授权或删除任务时立即回收关联会话。
+
+“资源→浏览器”作为后续会话管理入口，展示当前活动会话、所属对话、站点、状态和剩余时间；主登录路径仍由对话自动拉起Browser Dock，避免用户离开任务上下文。
 
 ### 4.5 结果与复用
 
@@ -248,11 +256,12 @@ Browser Task 在会话中显示：
 | P2 | 接入现有Tool与可观测UI | 2-3人日 | `run_browser_task`切到Worker；逐步展示observe/act/verify；单步骤失败不误报整个Research失败 |
 | P3 | 登录接管闭环 | 3-5人日 | Steel Live View内嵌；`waiting_login -> resume`；用户接管时AI停止观察；登录后同一Session继续 |
 | P4 | 安全与稳定性门禁 | 3-5人日 | 域名/SSRF/写动作审批、并发和资源限制、孤儿会话清理、故障注入、固定评测集 |
+| P0-S | 用户隔离生产门禁 | 3-5人日 | Live View只经千智鉴权网关访问；Redis索引按workspace/user/conversation命名；Steel/CDP进入专用internal network；强制随机服务密钥；用户B持有用户A的session/conversation/Live View标识时全部拒绝且无内容泄露 |
 | Next | 加密Browser Profile | 3-5人日 | 用户授权保存、同用户/工作区/域名恢复、过期与撤销；未达安全门禁不发布 |
 
 P0通过后才继续P1；如果agent-browser远程CDP或License验证不通过，回退现有Playwright Driver，不影响Steel和产品交互层。P0-P4构成首个内部预览里程碑，Profile作为下一里程碑，避免首期同时承担凭据持久化风险。
 
-当前证据：`agent-browser 0.33.1`已固定并通过真实WebSocket CDP的`open/snapshot/get url/close`跨命令冒烟；Apache-2.0许可证已核验。CLI明确不允许远程CDP与自身`--allowed-domains`同时使用，因此域名控制由千智Tool校验每个目标URL，Worker在每个动作后执行当前URL守卫，并在越域后、任何快照进入模型前停止；生产还需在Browser Runtime网络层阻断私网与metadata地址。Steel真实容器冒烟脚本为`scripts/rpa-smoke.ps1`。
+当前证据：`agent-browser 0.33.1`已固定并通过自托管Steel真实容器的`open/snapshot/get url/close/release`跨命令冒烟；GitHub公开登录页已验证返回`waiting_login + browserSessionId + Live View`并在取消后回收，Apache-2.0许可证已核验。Worker先校验`steel-browser`服务名，再固定解析为容器IP连接9223 CDP discovery端点，以兼容Chrome对非IP Host Header的限制。CLI明确不允许远程CDP与自身`--allowed-domains`同时使用，因此域名控制由千智Tool校验每个目标URL，Worker在每个动作后执行当前URL守卫，并在越域后、任何快照进入模型前停止；生产还需在Browser Runtime网络层阻断私网与metadata地址。基础设施冒烟为`scripts/rpa-smoke.ps1`，产品层登录冒烟为`scripts/rpa-backend-smoke.py`。
 
 ### V2-B1：只读 Browser Task
 

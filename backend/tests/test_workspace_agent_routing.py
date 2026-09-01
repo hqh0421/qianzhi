@@ -52,11 +52,19 @@ def test_clear_research_request_uses_specialist_fast_path() -> None:
     assert decision.needs_review is False
 
 
-def test_browser_interaction_is_supervised_and_not_misrouted_to_research() -> None:
+def test_browser_interaction_routes_directly_to_rpa_and_not_research() -> None:
     decision = route_workspace_agent_request("打开网站并点击网页筛选条件，再翻页提取结果")
 
-    assert decision.execution_mode == "supervisor"
-    assert decision.reason == "rpa_requires_supervision"
+    assert decision.execution_mode == "specialist"
+    assert decision.target_agent == "rpa"
+    assert decision.reason == "single_domain_controlled_browser"
+
+
+def test_open_browser_login_request_routes_directly_to_rpa() -> None:
+    decision = route_workspace_agent_request("你给我打开浏览器，登录微信公众号平台")
+
+    assert decision.execution_mode == "specialist"
+    assert decision.target_agent == "rpa"
 
 
 def test_clear_knowledge_request_uses_specialist_fast_path() -> None:

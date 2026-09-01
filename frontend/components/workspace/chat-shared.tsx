@@ -94,8 +94,29 @@ function toolTarget(call: WorkflowCopilotToolCall) {
   return typeof title === 'string' && title ? title : ''
 }
 
+function browserResultData(call: WorkflowCopilotToolCall): Record<string, unknown> | null {
+  const pending: WorkflowCopilotToolCall[] = [call]
+  const visited = new Set<WorkflowCopilotToolCall>()
+
+  while (pending.length > 0) {
+    const current = pending.shift()
+    if (!current || visited.has(current)) continue
+    visited.add(current)
+    const data = current.result?.data
+    if (!data || typeof data !== 'object') continue
+    const record = data as Record<string, unknown>
+    if (record.hostedBrowser && typeof record.hostedBrowser === 'object') return record
+    if (Array.isArray(record.toolCalls)) {
+      for (const nested of record.toolCalls) {
+        if (nested && typeof nested === 'object') pending.push(nested as WorkflowCopilotToolCall)
+      }
+    }
+  }
+  return null
+}
+
 function toolStatus(call: WorkflowCopilotToolCall) {
-  const resultData = call.result?.data
+  const resultData = browserResultData(call) || call.result?.data
   if (
     resultData &&
     typeof resultData === 'object' &&
@@ -419,11 +440,13 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
   return (
     <div className="copilotToolTimeline">
       {toolCalls.map((call, index) => {
-        const data = call.result?.data
+        // RPA 的实际工具结果嵌套在专业子智能体 data.toolCalls 中。
+        const data = browserResultData(call) || call.result?.data
         const hostedBrowser = data && typeof data.hostedBrowser === 'object'
           ? data.hostedBrowser as Record<string, unknown>
           : null
         const liveViewUrl = typeof hostedBrowser?.liveViewUrl === 'string' ? hostedBrowser.liveViewUrl : ''
+        const browserSessionId = typeof data?.browserSessionId === 'string' ? data.browserSessionId : ''
         const browserStatus = data && typeof data.status === 'string' ? data.status : ''
         const browserSteps = data && Array.isArray(data.steps)
           ? data.steps.filter((step): step is Record<string, unknown> => Boolean(step) && typeof step === 'object')
@@ -445,23 +468,60 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
                 </div>
               ) : null}
               {liveViewUrl ? (
-                <div className="hostedBrowserLoginPanel">
-                  <iframe
-                    allow="autoplay; clipboard-read; clipboard-write"
-                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-                    src={liveViewUrl}
-                    title="安全浏览器登录窗口"
-                  />
-                  <p>{browserStatus === 'waiting_login'
-                    ? '请在窗口内完成登录。密码和验证码不会发送给智能体；完成后在对话中告诉我“已登录，继续”。'
-                    : '云端浏览器正在保持本次任务会话；智能体会根据页面快照继续执行。'}</p>
-                </div>
+                <HostedBrowserView
+                  liveViewUrl={liveViewUrl}
+                  sessionId={browserSessionId}
+                  status={browserStatus}
+                />
               ) : null}
             </div>
           </div>
         )
       })}
     </div>
+  )
+}
+
+function HostedBrowserView({ liveViewUrl, sessionId, status }: { liveViewUrl: string; sessionId: string; status: string }) {
+  const [open, setOpen] = useState(status === 'waiting_login')
+
+  useEffect(() => {
+    if (status === 'waiting_login') setOpen(true)
+  }, [status, liveViewUrl])
+
+  function resumeAgent() {
+    setOpen(false)
+    window.dispatchEvent(new CustomEvent('qianzhi:rpa-resume', { detail: { sessionId } }))
+  }
+
+  return (
+    <>
+      <div className="hostedBrowserLoginPanel">
+        <div>
+          <strong>{status === 'waiting_login' ? '浏览器等待你完成登录' : '云端浏览器会话进行中'}</strong>
+          <span>登录信息仅保留在隔离浏览器中，会话结束后自动回收</span>
+        </div>
+        <button onClick={() => setOpen(true)} type="button">在侧边栏操作</button>
+      </div>
+      {open ? (
+        <aside aria-label="千智托管浏览器" className="hostedBrowserDock">
+          <header>
+            <div><strong>千智托管浏览器</strong><span>{status === 'waiting_login' ? '等待用户操作' : '会话进行中'}</span></div>
+            <button aria-label="收起浏览器" onClick={() => setOpen(false)} title="收起" type="button"><X size={18} /></button>
+          </header>
+          <iframe
+            allow="autoplay; clipboard-read; clipboard-write"
+            sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+            src={liveViewUrl}
+            title="安全浏览器登录窗口"
+          />
+          <footer>
+            <p>请直接在上方完成扫码或登录。密码、验证码和 Cookie 不会发送给智能体。</p>
+            <button className="primary" onClick={resumeAgent} type="button">已完成登录，继续执行</button>
+          </footer>
+        </aside>
+      ) : null}
+    </>
   )
 }
 
@@ -736,6 +796,7 @@ export function BasicMessageBubble({
             />
           ) : null}
           <CompletedThinkingPanel steps={completedSteps} activities={activities} />
+          <ToolTimeline toolCalls={message.toolCalls || []} />
           {selectedSkill ? (
             <div className="selectedSkillBadge">
               <Sparkles size={13} />

@@ -7,6 +7,7 @@
 | 产品域 | 产品文档 | 主技术架构 | 当前进度入口 |
 | :--- | :--- | :--- | :--- |
 | 产品总纲与版本边界 | [产品方向](prd/PRODUCT_DIRECTION.md)、[V1](prd/v1/README.md)、[V2](prd/v2/README.md) | [技术栈](tech/TECH_STACK_SELECTION.md)、[后端架构](tech/backend-architecture.md) | [项目总览](progress/PROJECT_STATUS.md) |
+| 平台整体安全 | [V2 安全产品规划](prd/v2/12-platform-security.md) | [整体安全技术架构](tech/PLATFORM_SECURITY_ARCHITECTURE.md)、[用户与权限](tech/USER_MANAGEMENT_REFERENCE.md)、[配置与密钥](tech/CONFIGURATION_STRATEGY.md) | [项目总览](progress/PROJECT_STATUS.md) |
 | 用户、工作区与权限 | [用户管理](prd/USER_MANAGEMENT.md)、[V1 用户工作区](prd/v1/01-user-workspace.md) | [用户与权限](tech/USER_MANAGEMENT_REFERENCE.md)、[配置与密钥](tech/CONFIGURATION_STRATEGY.md) | [用户管理](progress/USER_MANAGEMENT_PROGRESS.md) |
 | 超级智能体与会话 | [V1 Agent 与会话](prd/v1/02-agent-conversation.md) | [V1 架构基线](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](tech/AGENT_TECH_IMPLEMENTATION.md)、[会话系统](tech/CONVERSATION_SYSTEM.md) | [项目总览](progress/PROJECT_STATUS.md)、[附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 智能体库与高码开发 | [V1 智能体库](prd/v1/09-agent-library-builder.md)、[V2 高码开发](prd/v2/09-agent-code-development.md) | [AI Agent 生成](tech/AI_AGENT_GENERATION_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) |

@@ -1,5 +1,8 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import { lookup } from "node:dns/promises";
+import { createHash } from "node:crypto";
 
 const PORT = boundedInt(process.env.RPA_WORKER_PORT, 18310, 1024, 65535);
 const INTERNAL_TOKEN = process.env.RPA_WORKER_INTERNAL_TOKEN || "change-me-rpa-worker";
@@ -46,7 +49,7 @@ function validateRequest(payload) {
     if (!RUN_ID.test(String(payload[field] || ""))) throw new Error(`invalid_${field}`);
   }
   const cdp = new URL(String(payload.cdpUrl || ""));
-  if (!["ws:", "wss:"].includes(cdp.protocol) || !ALLOWED_CDP_HOSTS.has(cdp.hostname.toLowerCase())) {
+  if (!["http:", "https:", "ws:", "wss:"].includes(cdp.protocol) || !ALLOWED_CDP_HOSTS.has(cdp.hostname.toLowerCase())) {
     throw new Error("cdp_not_allowed");
   }
   if (!Array.isArray(payload.allowedDomains) || payload.allowedDomains.length === 0) {
@@ -63,6 +66,13 @@ function validateRequest(payload) {
     if (!hostnameAllowed(target.hostname, domains)) throw new Error("navigation_domain_not_allowed");
   }
   return { ...payload, cdpUrl: cdp.toString(), allowedDomains: domains };
+}
+
+async function resolveCdpUrl(cdpUrl) {
+  const resolved = new URL(cdpUrl);
+  const address = await lookup(resolved.hostname, { family: 4 });
+  resolved.hostname = address.address;
+  return resolved.toString();
 }
 
 function hostnameAllowed(hostname, domains) {
@@ -98,6 +108,14 @@ function currentUrl(stdout) {
     if (found) return found;
   } catch {}
   return stdout.match(/https?:\/\/[^\s"\\]+/i)?.[0] || "";
+}
+
+function requiresNavigationGuard(action) {
+  // `open` returns the authoritative final URL in its own JSON result. Read-only
+  // actions cannot navigate and must not reconnect to CDP just to re-discover a
+  // tab: with multi-target Chromium that extra connection can select about:blank
+  // and falsely fail an otherwise successful run.
+  return action === "click" || action === "press";
 }
 
 function commandArgs(command) {
@@ -136,14 +154,19 @@ function runCommand(runId, baseArgs, args, timeoutMs) {
     try { prefix = JSON.parse(process.env.AGENT_BROWSER_BIN_ARGS || "[]"); } catch {}
     if (!Array.isArray(prefix) || prefix.some((value) => typeof value !== "string")) prefix = [];
     const workDir = process.env.RPA_WORKER_WORK_DIR || "/tmp/qianzhi-rpa";
+    fs.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+    const childEnv = {
+      PATH: process.env.PATH,
+      HOME: workDir,
+      AGENT_BROWSER_CONTENT_BOUNDARIES: "1",
+      AGENT_BROWSER_MAX_OUTPUT: "30000",
+    };
+    if (process.env.NODE_ENV === "test" && process.env.TEST_AGENT_BROWSER_STATE_DIR) {
+      childEnv.TEST_AGENT_BROWSER_STATE_DIR = process.env.TEST_AGENT_BROWSER_STATE_DIR;
+    }
     const child = spawn(process.env.AGENT_BROWSER_BIN || "/app/node_modules/.bin/agent-browser", [...prefix, ...baseArgs, ...args], {
       cwd: workDir,
-      env: {
-        PATH: process.env.PATH,
-        HOME: workDir,
-        AGENT_BROWSER_CONTENT_BOUNDARIES: "1",
-        AGENT_BROWSER_MAX_OUTPUT: "30000",
-      },
+      env: childEnv,
       stdio: ["ignore", "pipe", "pipe"],
     });
     active.set(runId, child);
@@ -180,11 +203,19 @@ function runCommand(runId, baseArgs, args, timeoutMs) {
 
 async function execute(payload) {
   runningRuns.add(payload.runId);
-  const session = `${payload.workspaceId}-${payload.userId}-${payload.browserSessionId}`.slice(0, 120);
+  const sessionIdentity = `${payload.workspaceId}\0${payload.userId}\0${payload.browserSessionId}`;
+  const session = `qz-${createHash("sha256").update(sessionIdentity).digest("hex").slice(0, 32)}`;
   const timeoutMs = boundedInt(payload.timeoutMs, 60000, 5000, MAX_TIMEOUT_MS);
+  let runtimeCdpUrl;
+  try {
+    runtimeCdpUrl = await resolveCdpUrl(payload.cdpUrl);
+  } catch (error) {
+    runningRuns.delete(payload.runId);
+    throw new Error(`cdp_resolution_failed:${error?.code || "unknown"}`);
+  }
   const baseArgs = [
     "--session", session,
-    "--cdp", payload.cdpUrl,
+    "--cdp", runtimeCdpUrl,
     "--json",
   ];
   const steps = [];
@@ -195,9 +226,29 @@ async function execute(payload) {
       const result = await runCommand(payload.runId, baseArgs, args, timeoutMs);
       result.stdout = result.stdout.replaceAll(payload.cdpUrl, "[REDACTED_CDP_URL]");
       result.stderr = result.stderr.replaceAll(payload.cdpUrl, "[REDACTED_CDP_URL]");
+      result.stdout = result.stdout.replaceAll(runtimeCdpUrl, "[REDACTED_CDP_URL]");
+      result.stderr = result.stderr.replaceAll(runtimeCdpUrl, "[REDACTED_CDP_URL]");
       steps.push({ sequence: index + 1, action: payload.commands[index].action, ...result });
       if (!result.ok || cancelledRuns.has(payload.runId)) break;
-      if (payload.commands[index].action === "close") continue;
+      const action = payload.commands[index].action;
+      if (action === "close") continue;
+      if (action === "open") {
+        const openedUrl = currentUrl(result.stdout);
+        if (!openedUrl || !hostnameAllowed(new URL(openedUrl).hostname, payload.allowedDomains)) {
+          steps.push({
+            sequence: index + 1,
+            action: "navigation_guard",
+            ok: false,
+            exitCode: result.exitCode,
+            durationMs: result.durationMs,
+            stdout: "",
+            stderr: openedUrl ? "navigation_domain_not_allowed" : "failed_to_verify_current_url",
+          });
+          break;
+        }
+        continue;
+      }
+      if (!requiresNavigationGuard(action)) continue;
       const guard = await runCommand(payload.runId, baseArgs, ["get", "url"], timeoutMs);
       const pageUrl = currentUrl(guard.stdout);
       if (!guard.ok || !pageUrl || !hostnameAllowed(new URL(pageUrl).hostname, payload.allowedDomains)) {
@@ -246,5 +297,5 @@ const server = http.createServer(async (request, response) => {
 
 if (process.env.NODE_ENV !== "test") server.listen(PORT, "0.0.0.0");
 
-export { commandArgs, currentUrl, hostnameAllowed, validateRequest };
+export { commandArgs, currentUrl, hostnameAllowed, requiresNavigationGuard, resolveCdpUrl, validateRequest };
 export { server };

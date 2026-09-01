@@ -18,7 +18,7 @@ if (command === "close") {
   process.exit(0);
 }
 const url = fs.existsSync(statePath) ? fs.readFileSync(statePath, "utf8") : "https://example.com/";
-if (url.includes("/slow")) await new Promise((resolve) => setTimeout(resolve, 5000));
+if (url.includes("/slow")) await new Promise((resolve) => setTimeout(resolve, 10000));
 const data = command === "snapshot"
   ? { url, snapshot: '- heading "Example" [ref=e1]', refs: { e1: { role: "heading", name: "Example" } } }
   : { url };

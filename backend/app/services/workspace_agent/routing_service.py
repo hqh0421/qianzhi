@@ -42,6 +42,7 @@ _RESEARCH_TERMS = (
 )
 _RPA_TERMS = (
     "rpa",
+    "打开浏览器",
     "浏览器操作",
     "打开网站",
     "点击网页",
@@ -142,7 +143,13 @@ def route_workspace_agent_request(
             confidence=0.94,
         )
     if rpa_match:
-        return WorkspaceAgentRouteDecision(reason="rpa_requires_supervision")
+        return WorkspaceAgentRouteDecision(
+            executionMode="specialist",
+            targetAgent="rpa",
+            needsReview=False,
+            reason="single_domain_controlled_browser",
+            confidence=0.97,
+        )
     if file_match:
         return WorkspaceAgentRouteDecision(
             executionMode="specialist",

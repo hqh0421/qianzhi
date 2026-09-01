@@ -37,7 +37,9 @@ if ($oauthProxyUrl -and $oauthProxyUrl -notmatch '^https?://[^/]+(?::\d+)?$') {
 }
 $backendEnvironment = "`$env:INTEGRATION_OAUTH_CALLBACK_BASE_URL='$oauthCallbackBaseUrl'; `$env:APP_PUBLIC_URL='$oauthCallbackBaseUrl'"
 $backendEnvironment += "; `$env:STEEL_BROWSER_URL='http://127.0.0.1:18300'"
+$backendEnvironment += "; `$env:STEEL_WORKER_CDP_URL='http://steel-browser:9223'"
 $backendEnvironment += "; `$env:RPA_WORKER_ENDPOINT='http://127.0.0.1:18310'; `$env:RPA_WORKER_INTERNAL_TOKEN='change-me-rpa-worker'"
+$backendEnvironment += "; `$env:RPA_SESSION_STORE='redis'"
 if ($oauthProxyUrl) {
     # A command-line value takes precedence. Without it, retain the local
     # backend/.env value instead of overwriting it with an empty setting.

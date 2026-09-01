@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 process.env.NODE_ENV = "test";
-const { commandArgs, currentUrl, hostnameAllowed, validateRequest } = await import("./server.mjs");
+const { commandArgs, currentUrl, hostnameAllowed, requiresNavigationGuard, validateRequest } = await import("./server.mjs");
 
 const validPayload = {
   runId: "run-1",
@@ -45,4 +45,12 @@ test("blocks navigation outside the task domain", () => {
 
 test("extracts the current URL from agent-browser JSON", () => {
   assert.equal(currentUrl('{"success":true,"data":{"url":"https://example.com/path"}}'), "https://example.com/path");
+});
+
+test("only reconnects for actions that may navigate", () => {
+  assert.equal(requiresNavigationGuard("open"), false);
+  assert.equal(requiresNavigationGuard("snapshot"), false);
+  assert.equal(requiresNavigationGuard("get_text"), false);
+  assert.equal(requiresNavigationGuard("click"), true);
+  assert.equal(requiresNavigationGuard("press"), true);
 });

@@ -57,6 +57,10 @@ services:
         condition: service_started
       paddleocr:
         condition: service_started
+      steel-browser:
+        condition: service_started
+      rpa-worker:
+        condition: service_healthy
     environment:
       - SECRET_KEY=${SECRET_KEY:?请在 .env 配置 SECRET_KEY}
       - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
@@ -88,6 +92,15 @@ services:
       - SKILL_RUNNER_ENABLED=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
+      - RPA_WORKER_ENABLED=true
+      - RPA_WORKER_ENDPOINT=http://rpa-worker:18310
+      - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:?请配置 RPA_WORKER_INTERNAL_TOKEN}
+      - RPA_SESSION_STORE=redis
+      - STEEL_BROWSER_URL=http://steel-browser:3000
+      - STEEL_WORKER_CDP_URL=http://steel-browser:9223
+      # 内部服务调用不得被宿主机/机房 HTTP(S)_PROXY 转发。
+      - NO_PROXY=localhost,127.0.0.1,steel-browser,rpa-worker
+      - no_proxy=localhost,127.0.0.1,steel-browser,rpa-worker
       - TZ=Asia/Shanghai
     expose:
       - "8000"
@@ -118,6 +131,10 @@ services:
         condition: service_started
       paddleocr:
         condition: service_started
+      steel-browser:
+        condition: service_started
+      rpa-worker:
+        condition: service_healthy
     environment:
       - SECRET_KEY=${SECRET_KEY:?请在 .env 配置 SECRET_KEY}
       - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
@@ -149,6 +166,14 @@ services:
       - SKILL_RUNNER_ENABLED=true
       - SKILL_RUNNER_ENDPOINT=http://qianzhi-skill-runner:18295
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
+      - RPA_WORKER_ENABLED=true
+      - RPA_WORKER_ENDPOINT=http://rpa-worker:18310
+      - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:?请配置 RPA_WORKER_INTERNAL_TOKEN}
+      - RPA_SESSION_STORE=redis
+      - STEEL_BROWSER_URL=http://steel-browser:3000
+      - STEEL_WORKER_CDP_URL=http://steel-browser:9223
+      - NO_PROXY=localhost,127.0.0.1,steel-browser,rpa-worker
+      - no_proxy=localhost,127.0.0.1,steel-browser,rpa-worker
       - TZ=Asia/Shanghai
     security_opt:
       - no-new-privileges:true
@@ -236,6 +261,59 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
+
+  # RPA动作执行层：只接受后端内网请求，只连接白名单中的Steel CDP。
+  rpa-worker:
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-rpa-worker:v1
+    container_name: qianzhi-rpa-worker
+    environment:
+      - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:?请配置 RPA_WORKER_INTERNAL_TOKEN}
+      - RPA_WORKER_ALLOWED_CDP_HOSTS=steel-browser
+      - RPA_WORKER_MAX_TIMEOUT_MS=120000
+      - RPA_WORKER_MAX_CONCURRENT_RUNS=1
+      - NO_PROXY=localhost,127.0.0.1,steel-browser
+      - no_proxy=localhost,127.0.0.1,steel-browser
+      - TZ=Asia/Shanghai
+    expose:
+      - "18310"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    depends_on:
+      - steel-browser
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18310/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # 自托管浏览器Runner；API/CDP仅通过Docker内网访问，Live View由nginx另行受控暴露。
+  steel-browser:
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-steel-browser:v1
+    container_name: qianzhi-steel-browser
+    environment:
+      - DOMAIN=${RPA_BROWSER_PUBLIC_DOMAIN:?请配置 RPA_BROWSER_PUBLIC_DOMAIN（用户可访问的HTTPS域名）}
+      - CDP_DOMAIN=127.0.0.1:9222
+      - NO_PROXY=localhost,127.0.0.1
+      - no_proxy=localhost,127.0.0.1
+      - TZ=Asia/Shanghai
+    expose:
+      - "3000"
+      - "9223"
+    shm_size: 2gb
+    pids_limit: 512
+    mem_limit: 3g
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
   redis:
