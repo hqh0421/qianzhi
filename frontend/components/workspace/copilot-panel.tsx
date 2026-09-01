@@ -93,7 +93,19 @@ export function CopilotPanel({
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([])
   const [showResourcePalette, setShowResourcePalette] = useState(false)
 
-  const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
+  const {
+    uploading,
+    error,
+    dragging,
+    fileInputRef,
+    uploadFile,
+    handleFileChange,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+    clearError,
+  } = useFileUpload({ disabled: isGeneratingWorkflow })
 
   const liveAssistantMessageIndex = isGeneratingWorkflow
     && orderedMessages[orderedMessages.length - 1]?.role === 'assistant'
@@ -288,7 +300,17 @@ export function CopilotPanel({
           </div>
         ) : null}
 
-        <form className={`copilotComposer ${generating ? 'composerDisabled' : ''}`} onSubmit={handleFormSubmit}>
+        <form
+          className={`copilotComposer${generating ? ' composerDisabled' : ''}${dragging ? ' dragging' : ''}`}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDragOver={handleDragOver}
+          onDrop={(event) => void handleDrop(event, (file) => {
+            setAttachedFiles((prev) => [...prev, file])
+          })}
+          onSubmit={handleFormSubmit}
+        >
+          {dragging ? <div className="composerDropHint" aria-hidden="true">松开以上传文档</div> : null}
           <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
 
           <textarea
@@ -361,7 +383,7 @@ export function CopilotPanel({
           {error && (
             <div className="uploadError">
               {error}
-              <button type="button" onClick={() => {}} className="uploadErrorClose">
+              <button type="button" onClick={clearError} className="uploadErrorClose">
                 <X size={12} />
               </button>
             </div>

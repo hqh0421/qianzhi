@@ -132,7 +132,19 @@ export function ChatView({
     return () => window.removeEventListener('qianzhi:rpa-resume', resume)
   }, [generating, onSend])
 
-  const { uploading, error, fileInputRef, uploadFile, handleFileChange } = useFileUpload()
+  const {
+    uploading,
+    error,
+    dragging,
+    fileInputRef,
+    uploadFile,
+    handleFileChange,
+    handleDragEnter,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+    clearError,
+  } = useFileUpload({ disabled: generating })
 
   const hasMessages = orderedMessages.length > 0
   const approvalModeLabel = approvalModeOptions.find((item) => item.value === approvalMode)?.label || '仅风险操作'
@@ -363,7 +375,16 @@ export function ChatView({
         <AttachedFilesList files={attachedFiles} onRemove={removeAttachedFile} />
         <SelectedResourceRefsList refs={selectedResourceRefs} onRemove={(refId) => setSelectedResourceRefs((prev) => prev.filter((r) => r.id !== refId))} />
 
-        <div className="chatComposerSurface">
+        <div
+          className={`chatComposerSurface${dragging ? ' dragging' : ''}`}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDragOver={handleDragOver}
+          onDrop={(event) => void handleDrop(event, (file) => {
+            setAttachedFiles((prev) => [...prev, file])
+          })}
+        >
+          {dragging ? <div className="composerDropHint" aria-hidden="true">松开以上传文档</div> : null}
           <form className="chatInputForm" id="chat-form" onSubmit={handleSubmit}>
             <textarea
           onPaste={handleInputPaste}
@@ -481,7 +502,7 @@ export function ChatView({
         {error && (
           <div className="uploadError">
             {error}
-            <button type="button" onClick={() => {}} className="uploadErrorClose">
+            <button type="button" onClick={clearError} className="uploadErrorClose">
               <X size={12} />
             </button>
           </div>

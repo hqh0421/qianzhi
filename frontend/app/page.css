@@ -8041,6 +8041,34 @@ textarea {
   background: #fee2e2;
 }
 
+/* 对话输入框拖拽上传：复用现有附件上传链路。 */
+.chatComposerSurface,
+.copilotComposer {
+  position: relative;
+}
+
+.chatComposerSurface.dragging,
+.copilotComposer.dragging {
+  outline: 2px solid #6d72f6;
+  outline-offset: -2px;
+}
+
+.composerDropHint {
+  align-items: center;
+  background: rgba(245, 246, 255, 0.94);
+  border: 2px dashed #6d72f6;
+  border-radius: inherit;
+  color: #4f55d9;
+  display: flex;
+  font-size: 13px;
+  font-weight: 600;
+  inset: 0;
+  justify-content: center;
+  pointer-events: none;
+  position: absolute;
+  z-index: 3;
+}
+
 /* ─ 资源面板 ── */
 .resourcePalette {
   animation: floatingPaletteIn 0.18s ease-out;
@@ -14933,6 +14961,21 @@ textarea {
   border-radius: 24px;
   box-shadow: 0 14px 28px -14px rgba(27, 42, 64, .26);
   overflow: hidden;
+}
+
+/* 资源选择器是输入框上方的浮层，不能被输入框圆角裁剪。 */
+.chatInputArea:has(.resourcePalette) {
+  z-index: 30;
+}
+
+.chatInputArea:has(.resourcePalette) .chatComposerSurface {
+  overflow: visible;
+}
+
+.chatInputArea:has(.resourcePalette) .chatResourceMenuAnchor,
+.chatInputArea:has(.resourcePalette) .resourcePalette {
+  isolation: isolate;
+  z-index: 1200;
 }
 
 .chatLanding .chatInputForm,

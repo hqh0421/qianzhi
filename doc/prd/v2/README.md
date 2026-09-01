@@ -107,6 +107,7 @@ V2 按依赖关系推进，不按页面或模块平均铺开：
 | 企业身份与权限 | [用户管理演进](../USER_MANAGEMENT.md)、[进度台账](../../progress/USER_MANAGEMENT_PROGRESS.md) |
 | RAG / Graph RAG | [RAG 台账](../../progress/RAG_PROGRESS.md)、[Graph RAG 台账](../../progress/GRAPH_RAG_PROGRESS.md) |
 | 动态网页 | [动态页面抓取台账](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
+| 会话附件交互 | [拖拽上传与资源浮层优化](13-conversation-attachment-experience.md) |
 
 专项文档只维护本领域未完成范围和验收证据；跨模块优先级与最终状态统一进入
 [项目总览](../../progress/PROJECT_STATUS.md)。
