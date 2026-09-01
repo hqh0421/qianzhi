@@ -145,6 +145,31 @@ function Test-RemoteImageUpToDate {
     }
 }
 
+function Remove-RegistryTag {
+    param(
+        [string]$RemoteImage,
+        [string]$KeepImage
+    )
+
+    # 推送完成后清理本地 crpi- 前缀别名。只有当保留的短名 tag 与远程 tag
+    # 指向同一镜像时才删除,避免误删镜像层。
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (-not (Test-ImageExists $RemoteImage)) { return }
+        $remoteId = docker image inspect --format '{{.Id}}' $RemoteImage 2>$null
+        $keepId = docker image inspect --format '{{.Id}}' $KeepImage 2>$null
+        if (-not $keepId -or $remoteId -ne $keepId) {
+            Write-Host "  Skipped removing $RemoteImage (differs from $KeepImage)" -ForegroundColor Yellow
+            return
+        }
+        docker rmi $RemoteImage *> $null
+        Write-Host "  Removed local tag: $RemoteImage" -ForegroundColor DarkGray
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+}
+
 function Copy-BundleFile {
     param(
         [string]$Source,
@@ -535,6 +560,32 @@ if (-not $Push) {
     } else {
         Write-Host ""
         Write-Host "  Skipping third-party image push (-Only specified)" -ForegroundColor DarkGray
+    }
+
+    # 推送成功后清理本地 crpi- 前缀 tag：这些只是推送用的别名，
+    # 镜像层仍由 qianzhi-*:v1 短名持有，删除别名不影响本地镜像。
+    Write-Host ""
+    Write-Host "  Cleaning up local registry-prefixed tags ..."
+    if (Test-ShouldBuild "backend") {
+        Remove-RegistryTag -RemoteImage $backendRemoteLatest -KeepImage $backendImageLatest
+        if ($Version) { Remove-RegistryTag -RemoteImage $backendRemoteVersion -KeepImage $backendImageLatest }
+    }
+    if (Test-ShouldBuild "web") {
+        Remove-RegistryTag -RemoteImage $webRemoteLatest -KeepImage $webImageLatest
+        if ($Version) { Remove-RegistryTag -RemoteImage $webRemoteVersion -KeepImage $webImageLatest }
+    }
+    if (Test-ShouldBuild "skill-runner") {
+        Remove-RegistryTag -RemoteImage $skillRunnerRemoteLatest -KeepImage $skillRunnerImageLatest
+        if ($Version) { Remove-RegistryTag -RemoteImage $skillRunnerRemoteVersion -KeepImage $skillRunnerImageLatest }
+    }
+    if (Test-ShouldBuild "rpa-worker") {
+        Remove-RegistryTag -RemoteImage $rpaWorkerRemoteLatest -KeepImage $rpaWorkerImageLatest
+        if ($Version) { Remove-RegistryTag -RemoteImage $rpaWorkerRemoteVersion -KeepImage $rpaWorkerImageLatest }
+    }
+    if ($Only.Count -eq 0) {
+        foreach ($localImage in $tpLocal) {
+            Remove-RegistryTag -RemoteImage "$registryPrefix/$localImage" -KeepImage $localImage
+        }
     }
 
     Write-Host ""
