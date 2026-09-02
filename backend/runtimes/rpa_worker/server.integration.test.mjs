@@ -78,3 +78,30 @@ test("HTTP worker executes a scoped command sequence", async (context) => {
   assert.equal(timedOutResult.steps[0].timedOut, true);
   assert.equal(timedOutResult.steps[0].stderr, "command_timeout");
 });
+
+test("HTTP worker returns inline screenshot payloads and never fails the run on them", async (context) => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  context.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const address = server.address();
+  const base = `http://127.0.0.1:${address.port}`;
+
+  const response = await requestRun(base, "screenshot-run", [
+    { action: "open", url: "https://example.com/" },
+    { action: "screenshot" },
+  ]);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.steps.map((step) => step.action), ["open", "screenshot"]);
+  const shot = result.steps[1];
+  assert.equal(shot.ok, true);
+  assert.ok(shot.screenshotBase64.length > 0);
+  const decoded = Buffer.from(shot.screenshotBase64, "base64");
+  assert.deepEqual([...decoded.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+
+  const screenshotsDir = path.join(temp, "screenshots");
+  const leftovers = fs.existsSync(screenshotsDir) ? fs.readdirSync(screenshotsDir) : [];
+  assert.equal(leftovers.length, 0);
+});

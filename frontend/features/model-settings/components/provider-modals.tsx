@@ -287,6 +287,7 @@ export function ModelConfigModal({
                 maxTokens: preset.maxTokens,
                 contextWindow: preset.contextWindow,
                 thinkingMode: preset.thinkingMode,
+                multimodalEnabled: false,
               })}
               provider={provider}
             />
@@ -393,15 +394,31 @@ export function ModelConfigModal({
             />
             <small className="fieldHint">模型支持的最大上下文 Token 数，用于运行时预算估算。</small>
           </label>
-          {form.type === 'llm' && thinkingSupportedProviderIds.has(form.providerId) && (
+          {form.type === 'llm' && (
             <label className="checkboxField">
               <input
                 checked={form.thinkingMode}
+                disabled={!thinkingSupportedProviderIds.has(form.providerId)}
                 onChange={event => onChange({ ...form, thinkingMode: event.target.checked })}
                 type="checkbox"
               />
               <span>启用 Thinking 模式</span>
-              <small className="fieldHint">{form.providerId === 'anthropic' ? 'Anthropic 使用 thinking 参数。' : 'OpenAI / Azure OpenAI 使用 reasoning_effort 参数，仅对 o 系列模型生效。'}</small>
+              <small className="fieldHint">
+                {thinkingSupportedProviderIds.has(form.providerId)
+                  ? (form.providerId === 'anthropic' ? 'Anthropic 使用 thinking 参数。' : 'OpenAI / Azure OpenAI 使用 reasoning_effort 参数，仅对支持的推理模型生效。')
+                  : '当前供应商适配器尚未实现可验证的 Thinking 参数，暂不可开启。'}
+              </small>
+            </label>
+          )}
+          {form.type === 'llm' && (
+            <label className="checkboxField">
+              <input
+                checked={form.multimodalEnabled}
+                onChange={event => onChange({ ...form, multimodalEnabled: event.target.checked })}
+                type="checkbox"
+              />
+              <span>支持多模态图片输入</span>
+              <small className="fieldHint">开启后优先读取供应商模型能力元数据；无元数据时再发送最小图片探针，不支持时自动关闭。</small>
             </label>
           )}
         </div>

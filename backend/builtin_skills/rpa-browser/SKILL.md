@@ -12,8 +12,10 @@ description: Use the Qianzhi cloud browser when a task requires opening a websit
 1. 首次调用只提供目标和URL，读取返回的紧凑页面快照。
 2. 返回`partial`时保存`browserSessionId`，根据当前快照中的`@eN`引用生成下一组短步骤。
 3. 页面变化后重新观察；不要复用变化前的元素引用。
-4. 最终使用不需要`selector`的`extract`完成任务；工具随后回收Worker与Steel会话。
+4. 最终使用不需要`selector`的`extract`完成任务；默认保留Worker与Steel登录会话至TTL，供同一用户的后续任务复用。仅在用户取消、显式`keepSession=false`或致命故障时回收。
 5. 返回`waiting_login`时停止自动动作，让用户在千智Live View中登录。用户说已登录后，携带原`browserSessionId`继续观察，不新建会话。
+6. 导航菜单优先使用稳定的`text=可见文本`或CSS selector。使用`@e` ref时，每次调用只执行一个可能改变页面的动作，并以返回的新`snapshotId`继续。
+7. 等待页面文字使用`wait_for + expectedText`；工具也兼容把`value`作为等待文本。不要猜测带临时token的业务URL。
 
 ## 权限边界
 

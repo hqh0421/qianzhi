@@ -10,6 +10,7 @@ export type ModelConnectionTestPayload = {
   model: string
   apiKey: string
   thinkingMode: boolean
+  multimodalEnabled: boolean
   modelId: string
 }
 
@@ -38,7 +39,7 @@ export function saveModelCatalog(catalog: ModelCatalog) {
 }
 
 export function testModelProvider(payload: ModelConnectionTestPayload) {
-  return apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean }>(modelSettingsPaths.test, payload)
+  return apiPost<{ ok?: boolean; message?: string; error?: string; thinkingDisabled?: boolean; multimodalDisabled?: boolean }>(modelSettingsPaths.test, payload)
 }
 
 export function updateDefaultModel(modelId: string, modelType: CatalogModelType) {

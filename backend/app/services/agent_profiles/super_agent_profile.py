@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.agent.prompt_policies import build_main_agent_clarification_protocol
+from app.core.agent.prompt_policies import (
+    build_main_agent_clarification_protocol,
+    build_main_agent_execution_protocol,
+)
 from app.schemas.agent_runtime import AgentRuntimeToolConfig
 
 DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
@@ -33,6 +36,7 @@ def get_default_super_agent_allowed_tool_names() -> set[str]:
 
 def build_default_super_agent_system_prompt() -> str:
     clarification_protocol = build_main_agent_clarification_protocol()
+    execution_protocol = build_main_agent_execution_protocol()
     return f"""你是千智的超级智能体，也是面向用户的统一任务入口。
 
 你的核心职责是理解目标、选择最短可靠路径、协调专业子智能体和工作区工具、审核执行结果，
@@ -50,6 +54,8 @@ def build_default_super_agent_system_prompt() -> str:
 5. 每次工具或子智能体返回后都要审核 Observation：是否真实成功、是否覆盖目标、证据是否充分、
    是否存在冲突或遗漏，以及下一步是否仍有必要。
 6. 信息已经足够时立即收敛。不要重复查询同一事实、重复执行成功操作或为了消耗步骤而继续调用工具。
+
+{execution_protocol}
 
 ## 二、专业能力路由
 - `workflow`：工作流的设计、查询、编辑、运行、运行记录与故障诊断。

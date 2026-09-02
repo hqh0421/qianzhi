@@ -14,6 +14,7 @@ export type ModelFormState = {
   maxTokens: number
   contextWindow: number
   thinkingMode: boolean
+  multimodalEnabled: boolean
 }
 
 export type CredentialFormState = {
@@ -57,7 +58,7 @@ export function createAddModelForm(provider: CatalogProvider): ModelFormState {
   return {
     mode: 'create', providerId: provider.id, name: '', modelId: '', type: provider.supportedTypes[0],
     baseUrl: provider.credentialBaseUrl, fullUrl: provider.credentialFullUrl, apiKey: '', temperature: 0.7,
-    maxTokens: 12000, contextWindow: 128000, thinkingMode: false,
+    maxTokens: 12000, contextWindow: 128000, thinkingMode: false, multimodalEnabled: false,
   }
 }
 
@@ -67,6 +68,7 @@ export function createEditModelForm(provider: CatalogProvider, model: CatalogMod
     type: model.type, baseUrl: model.baseUrl || provider.credentialBaseUrl,
     fullUrl: model.fullUrl ?? provider.credentialFullUrl, apiKey: model.apiKey, temperature: model.temperature,
     maxTokens: model.maxTokens, contextWindow: model.contextWindow, thinkingMode: model.thinkingMode,
+    multimodalEnabled: model.multimodalEnabled,
   }
 }
 

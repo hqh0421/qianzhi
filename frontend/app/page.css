@@ -3797,22 +3797,40 @@ mark.searchHighlightCurrent {
   position: fixed;
   right: 0;
   top: 0;
-  width: min(680px, 48vw);
+  width: min(1040px, 64vw);
   z-index: 90;
+}
+
+.hostedBrowserDock.isFullscreen {
+  border-left: 0;
+  width: 100vw;
 }
 
 .hostedBrowserDock header,
 .hostedBrowserDock footer { padding: 12px 14px; }
-.hostedBrowserDock header { align-items: center; border-bottom: 1px solid #e5eaf1; display: flex; justify-content: space-between; }
+.hostedBrowserDock header { align-items: center; border-bottom: 1px solid #e5eaf1; display: flex; gap: 16px; justify-content: space-between; }
 .hostedBrowserDock header > div { display: grid; gap: 2px; }
 .hostedBrowserDock header span { color: #64748b; font-size: 12px; }
-.hostedBrowserDock iframe { background: #f8fafc; border: 0; height: 100%; width: 100%; }
+.hostedBrowserDock .hostedBrowserDockActions { align-items: center; display: flex; flex: 0 0 auto; gap: 8px; }
+.hostedBrowserDock .hostedBrowserDockActions button { align-items: center; display: inline-flex; gap: 6px; justify-content: center; padding: 0 10px; }
+.hostedBrowserDock .hostedBrowserDockActions button:last-child { padding: 0; width: 34px; }
+.hostedBrowserViewport { background: #eef2f6; min-height: 0; overflow: hidden; position: relative; }
+.hostedBrowserDock iframe { background: #f8fafc; border: 0; display: block; height: 100%; width: 100%; }
 .hostedBrowserDock footer { align-items: center; border-top: 1px solid #e5eaf1; display: flex; gap: 12px; justify-content: space-between; }
 .hostedBrowserDock footer p { color: #64748b; font-size: 12px; line-height: 1.45; margin: 0; }
 .hostedBrowserDock button.primary { background: #111827; border-color: #111827; color: #fff; flex: 0 0 auto; }
 
 @media (max-width: 900px) {
   .hostedBrowserDock { width: 100vw; }
+  .hostedBrowserDock header,
+  .hostedBrowserDock footer { padding-left: 12px; padding-right: 12px; }
+  .hostedBrowserDock footer { align-items: stretch; flex-direction: column; }
+  .hostedBrowserDock footer button.primary { min-height: 40px; width: 100%; }
+}
+
+@media (max-width: 520px) {
+  .hostedBrowserDock .hostedBrowserDockActions button span { display: none; }
+  .hostedBrowserDock .hostedBrowserDockActions button { padding: 0; width: 34px; }
 }
 
 .browserTaskSteps {

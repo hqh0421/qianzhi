@@ -9,6 +9,7 @@ from app.core.agent.subagent import (
     run_subagent,
 )
 from app.core.agent.subagent_strategy import (
+    build_subagent_planner_messages,
     normalize_subagent_execution_strategy,
     parse_subagent_plan,
     resolve_subagent_execution_strategy,
@@ -331,3 +332,169 @@ def test_plan_stage_clarification_stops_before_tools(monkeypatch):
     assert result.tool_calls == []
     assert result.content.startswith("[需要澄清]")
     assert result.execution_report["planSource"] == "clarification"
+
+
+def test_plan_mode_accepts_conclusion_after_one_forced_continuation(monkeypatch):
+    """计划未完成时最多顶回一次；第二次无工具调用的收敛必须被接受，不能烧完步数。"""
+    planner_calls = 0
+    executor_calls = 0
+
+    async def model(messages, *_args, tools=None, **_kwargs):
+        nonlocal planner_calls, executor_calls
+        if "你现在只负责生成执行计划" in messages[0]["content"]:
+            planner_calls += 1
+            return (
+                '{"objective":"两步任务","steps":['
+                '{"id":"P1","description":"执行工作","successCriteria":"工具成功"},'
+                '{"id":"P2","description":"再次执行","successCriteria":"工具成功"}]}',
+                {},
+                [],
+                "stop",
+            )
+        executor_calls += 1
+        if executor_calls == 1:
+            return "", {}, [{"id": "work-1", "name": "work", "arguments": {}}], "tool_calls"
+        return f"基于已有结果的收敛总结-{executor_calls}", {}, [], "stop"
+
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", model)
+    result = asyncio.run(
+        run_subagent(
+            SubAgentDefinition(
+                name="test",
+                description="测试",
+                system_prompt="执行任务",
+                tools=["work"],
+                max_steps=8,
+                execution_strategy="plan_and_execute",
+            ),
+            "执行任务",
+            tool_registry=_registry(),
+            model_name="test",
+            model_config=None,
+        )
+    )
+
+    # 1 次工具步 + 最多 2 次纯文本收敛（1 次顶回 + 1 次接受），而不是跑满 8 步
+    assert planner_calls == 1
+    assert executor_calls == 3
+    assert result.content.startswith("基于已有结果的收敛总结-3")
+    assert result.needs_continuation is False
+    # 计划确实未完成：终审如实标记未通过步骤，交回主智能体决策
+    final_judge = result.execution_report["finalJudge"]
+    assert final_judge["passed"] is False
+    assert any("plan_final_judge" in error for error in result.errors)
+
+
+def test_budget_capped_tool_stops_loop_when_model_repeats_after_limit(monkeypatch):
+    """模型在收到"预算已耗尽"后仍重复调用同一工具时，循环必须终止而不是打转到步数耗尽。"""
+    model_calls = 0
+    executions = 0
+
+    async def execute(_payload, _session):
+        nonlocal executions
+        executions += 1
+        return AgentToolExecutionResult(ok=True, summary="完成")
+
+    registry = AgentToolRegistry()
+    registry.register(
+        AgentToolDefinition(
+            name="work",
+            title="执行",
+            description="执行任务",
+            category="test",
+            input_model=_NoInput,
+            executor=execute,
+            defer_loading=False,
+        )
+    )
+
+    async def model(*_args, **_kwargs):
+        nonlocal model_calls
+        model_calls += 1
+        return "", {}, [{"id": f"work-{model_calls}", "name": "work", "arguments": {}}], "tool_calls"
+
+    monkeypatch.setattr("app.core.agent.subagent.SUBAGENT_TOOL_CALL_LIMITS", {"work": 1})
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", model)
+    result = asyncio.run(
+        run_subagent(
+            SubAgentDefinition(
+                name="test",
+                description="测试",
+                system_prompt="执行任务",
+                tools=["work"],
+                max_steps=8,
+                max_parallel_tools=1,
+            ),
+            "执行任务",
+            tool_registry=registry,
+            model_name="test",
+            model_config=None,
+        )
+    )
+
+    assert executions == 1  # 预算内只真实执行一次
+    assert model_calls == 3  # 第 2 次撞预算收到提示，第 3 次再撞即终止
+    assert len(result.tool_calls) == 3
+    assert result.tool_calls[1]["result"]["data"]["limitReached"] is True
+    assert "调用预算已耗尽" in result.content
+    assert result.needs_continuation is True  # 按"有进展但资源耗尽"交回主智能体
+    assert result.ok is True
+
+
+def test_forced_continuation_nudge_mentions_exhausted_budget(monkeypatch):
+    """预算耗尽后的顶回提示应引导模型直接收敛，而不是继续催它调用已被禁用的工具。"""
+    seen_messages: list[list[dict]] = []
+    executor_calls = 0
+
+    async def model(messages, *_args, tools=None, **_kwargs):
+        nonlocal executor_calls
+        seen_messages.append(list(messages))
+        if "你现在只负责生成执行计划" in messages[0]["content"]:
+            return (
+                '{"objective":"两步任务","steps":['
+                '{"id":"P1","description":"执行工作","successCriteria":"工具成功"},'
+                '{"id":"P2","description":"汇总结果","successCriteria":"给出总结"}]}',
+                {},
+                [],
+                "stop",
+            )
+        executor_calls += 1
+        if executor_calls == 1:
+            return "", {}, [{"id": "work-1", "name": "work", "arguments": {}}], "tool_calls"
+        return "收敛总结", {}, [], "stop"
+
+    monkeypatch.setattr("app.core.agent.subagent.SUBAGENT_TOOL_CALL_LIMITS", {"work": 1})
+    monkeypatch.setattr("app.core.agent.subagent._call_subagent_model", model)
+    asyncio.run(
+        run_subagent(
+            SubAgentDefinition(
+                name="test",
+                description="测试",
+                system_prompt="执行任务",
+                tools=["work"],
+                max_steps=8,
+                execution_strategy="plan_and_execute",
+            ),
+            "执行任务",
+            tool_registry=_registry(),
+            model_name="test",
+            model_config=None,
+        )
+    )
+
+    nudges = [
+        message["content"]
+        for messages in seen_messages
+        for message in messages
+        if message.get("role") == "system" and "调用预算已耗尽" in str(message.get("content"))
+    ]
+    assert nudges, "预算耗尽后的顶回提示应告知模型工具不会再被执行"
+    assert executor_calls == 3  # 顶回一次后接受收敛，而不是反复催促
+
+
+def test_planner_prompt_constrains_step_granularity():
+    prompt = build_subagent_planner_messages(system_prompt="系统提示", task="任务")[0]["content"]
+
+    assert "一次工具调用能完成的连续动作不要拆成多步" in prompt
+    assert "检查、确认、读取类任务通常 1-2 步即可完成" in prompt
+    assert "不要预先展开所有分支" in prompt

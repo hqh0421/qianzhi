@@ -127,6 +127,7 @@ class ModelConfigRepository:
         workspace_id: str,
         context_window: int = 128000,
         thinking_mode: bool = False,
+        multimodal_enabled: bool = False,
     ) -> ModelConfig:
         config = ModelConfig(
             id=str(uuid.uuid4()),
@@ -141,6 +142,7 @@ class ModelConfigRepository:
             max_tokens=max_tokens,
             context_window=context_window,
             thinking_mode=thinking_mode,
+            multimodal_enabled=multimodal_enabled,
             is_default=is_default,
             enabled=enabled,
             workspace_id=workspace_id,
@@ -166,6 +168,7 @@ class ModelConfigRepository:
         enabled: bool,
         context_window: int = 128000,
         thinking_mode: bool = False,
+        multimodal_enabled: bool = False,
     ) -> ModelConfig:
         """更新已有配置（保留 created_at，仅更新字段值）。"""
         existing.provider_id = provider_id
@@ -179,6 +182,7 @@ class ModelConfigRepository:
         existing.max_tokens = max_tokens
         existing.context_window = context_window
         existing.thinking_mode = thinking_mode
+        existing.multimodal_enabled = multimodal_enabled
         existing.is_default = is_default
         existing.enabled = enabled
         await self._session.flush()
@@ -235,5 +239,18 @@ class ModelConfigRepository:
         if config is None:
             return None
         config.thinking_mode = thinking_mode
+        await self._session.flush()
+        return config
+
+    async def set_multimodal_enabled(self, config_id: str, workspace_id: str, enabled: bool) -> ModelConfig | None:
+        stmt = select(ModelConfig).where(
+            ModelConfig.id == config_id,
+            ModelConfig.workspace_id == workspace_id,
+        )
+        result = await self._session.execute(stmt)
+        config = result.scalar_one_or_none()
+        if config is None:
+            return None
+        config.multimodal_enabled = enabled
         await self._session.flush()
         return config

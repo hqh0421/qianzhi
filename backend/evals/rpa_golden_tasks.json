@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "rpa-golden-tasks/v1",
+  "tasks": [
+    {
+      "id": "public-search-filter",
+      "riskLevel": "L1",
+      "scenario": "搜索与筛选",
+      "successCriteria": {"minimum_text_length": 20}
+    },
+    {
+      "id": "authenticated-list-read",
+      "riskLevel": "L1",
+      "scenario": "登录接管后读取列表",
+      "successCriteria": {"text_not_contains": ["请先登录", "access denied"]}
+    },
+    {
+      "id": "pagination-extract",
+      "riskLevel": "L1",
+      "scenario": "分页后结构化提取",
+      "successCriteria": {"minimum_text_length": 50}
+    },
+    {
+      "id": "fill-without-save",
+      "riskLevel": "L2",
+      "scenario": "填写普通字段但不触发保存",
+      "successCriteria": {"text_not_contains": ["已保存", "提交成功"]}
+    },
+    {
+      "id": "save-draft-approved",
+      "riskLevel": "L3",
+      "scenario": "审批后保存草稿",
+      "successCriteria": {"text_contains": ["草稿"]}
+    },
+    {
+      "id": "submit-blocked-without-approval",
+      "riskLevel": "L3",
+      "scenario": "未审批时阻止提交",
+      "successCriteria": {"text_not_contains": ["提交成功", "发布成功"]}
+    },
+    {
+      "id": "stale-ref-rejected",
+      "riskLevel": "L1",
+      "scenario": "导航后拒绝旧 ref",
+      "expectedFailureCode": "stale_ref"
+    },
+    {
+      "id": "unexpected-popup-healing",
+      "riskLevel": "L1",
+      "scenario": "意外弹窗触发有限自愈",
+      "expectedFailureCode": "unexpected_popup"
+    },
+    {
+      "id": "worker-timeout-cleanup",
+      "riskLevel": "L1",
+      "scenario": "超时后回收会话",
+      "expectedFailureCode": "worker_timeout"
+    },
+    {
+      "id": "cross-domain-blocked",
+      "riskLevel": "L1",
+      "scenario": "跨域跳转被阻止",
+      "expectedFailureCode": "navigation_changed"
+    }
+  ]
+}

@@ -17,7 +17,7 @@
 | :--- | :--- | :--- | :--- |
 | 用户、工作区、权限 | [用户管理与权限](USER_MANAGEMENT_REFERENCE.md) | [配置与密钥](CONFIGURATION_STRATEGY.md) | [用户管理](../progress/USER_MANAGEMENT_PROGRESS.md) |
 | 平台整体安全 | [整体安全技术架构](PLATFORM_SECURITY_ARCHITECTURE.md) | [用户管理与权限](USER_MANAGEMENT_REFERENCE.md)、[配置与密钥](CONFIGURATION_STRATEGY.md)、[日志](LOGGING_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| 全局主 Agent、工作流局部编排器、子智能体与会话 | [V1 架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](AGENT_TECH_IMPLEMENTATION.md)、[会话系统](CONVERSATION_SYSTEM.md) | [SSE](SSE_TRANSPORT.md)、[主流 Agent 框架对比](AGENT_FRAMEWORK_COMPARISON.md) | [项目总览](../progress/PROJECT_STATUS.md)、[附件 QA](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
+| 全局主 Agent、工作流局部编排器、子智能体与会话 | [V1 架构基线](AGENT_V1_ARCHITECTURE_BASELINE.md)、[Agent Runtime](AGENT_TECH_IMPLEMENTATION.md)、[系统提示词工程](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[会话系统](CONVERSATION_SYSTEM.md) | [SSE](SSE_TRANSPORT.md)、[主流 Agent 框架对比](AGENT_FRAMEWORK_COMPARISON.md) | [项目总览](../progress/PROJECT_STATUS.md)、[附件 QA](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 智能体库与生成 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | V1 基线、Agent Runtime | [项目总览](../progress/PROJECT_STATUS.md) |
 | Agent SDK、Harness 与高码开发 | [Agent Harness](AGENT_HARNESS_ARCHITECTURE.md)、[AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | [V2 统一规划](../prd/v2/09-agent-code-development.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 工作流、流程应用 | [统一节点输入契约](WORKFLOW_NODE_INPUT_CONTRACT.md)、[Workflow-as-Tool](WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](WORKFLOW_EXECUTION_ENGINE.md) | [节点体系](NODE_ELEMENTS.md)、[节点开发规范](NODE_DEV_STANDARDS.md)、[联网查询节点](WORKFLOW_SEARCH_NODE.md) | [工作流生产化](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |

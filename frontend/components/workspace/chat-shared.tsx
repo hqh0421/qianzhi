@@ -19,6 +19,8 @@ import {
   FileText,
   Link,
   Loader2,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   Pencil,
   RotateCcw,
@@ -484,10 +486,26 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
 
 function HostedBrowserView({ liveViewUrl, sessionId, status }: { liveViewUrl: string; sessionId: string; status: string }) {
   const [open, setOpen] = useState(status === 'waiting_login')
+  const [fullscreen, setFullscreen] = useState(false)
 
   useEffect(() => {
     if (status === 'waiting_login') setOpen(true)
   }, [status, liveViewUrl])
+
+  useEffect(() => {
+    if (!open) setFullscreen(false)
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      if (fullscreen) setFullscreen(false)
+      else setOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [fullscreen, open])
 
   function resumeAgent() {
     setOpen(false)
@@ -504,17 +522,37 @@ function HostedBrowserView({ liveViewUrl, sessionId, status }: { liveViewUrl: st
         <button onClick={() => setOpen(true)} type="button">在侧边栏操作</button>
       </div>
       {open ? (
-        <aside aria-label="千智托管浏览器" className="hostedBrowserDock">
+        <aside
+          aria-label="千智托管浏览器"
+          className={`hostedBrowserDock ${fullscreen ? 'isFullscreen' : ''}`}
+        >
           <header>
-            <div><strong>千智托管浏览器</strong><span>{status === 'waiting_login' ? '等待用户操作' : '会话进行中'}</span></div>
-            <button aria-label="收起浏览器" onClick={() => setOpen(false)} title="收起" type="button"><X size={18} /></button>
+            <div>
+              <strong>千智托管浏览器</strong>
+              <span>{status === 'waiting_login' ? '请在下方完成扫码或登录' : '会话进行中'}</span>
+            </div>
+            <div className="hostedBrowserDockActions">
+              <button
+                aria-label={fullscreen ? '退出全屏浏览器' : '全屏显示浏览器'}
+                aria-pressed={fullscreen}
+                onClick={() => setFullscreen((value) => !value)}
+                title={fullscreen ? '退出全屏' : '全屏显示'}
+                type="button"
+              >
+                {fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+                <span>{fullscreen ? '退出全屏' : '全屏'}</span>
+              </button>
+              <button aria-label="收起浏览器" onClick={() => setOpen(false)} title="收起" type="button"><X size={18} /></button>
+            </div>
           </header>
-          <iframe
-            allow="autoplay; clipboard-read; clipboard-write"
-            sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-            src={liveViewUrl}
-            title="安全浏览器登录窗口"
-          />
+          <div className="hostedBrowserViewport">
+            <iframe
+              allow="autoplay; clipboard-read; clipboard-write"
+              sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+              src={liveViewUrl}
+              title="安全浏览器登录窗口"
+            />
+          </div>
           <footer>
             <p>请直接在上方完成扫码或登录。密码、验证码和 Cookie 不会发送给智能体。</p>
             <button className="primary" onClick={resumeAgent} type="button">已完成登录，继续执行</button>
@@ -585,33 +623,34 @@ function CompletedThinkingPanel({ steps, activities }: { steps: GenerationStep[]
         </div>
       </div>
 
-      {steps.length > 0 && (
-        <div className="generationSteps completedGenerationSteps">
-          {steps.map((step) => (
-            <div key={step.stepId} className={`generationStep step-${step.status}`}>
-              <div className="stepIndicator">
-                {step.status === 'completed' ? (
-                  <Check size={12} />
-                ) : step.status === 'error' ? (
-                  <X size={12} />
-                ) : (
-                  <span className="stepDot" />
-                )}
-              </div>
-              <div className="stepContent">
-                <span className="stepLabel">{step.label}</span>
-                {step.detail && <span className="stepDetail">{step.detail}</span>}
-                {step.error && <span className="stepError">{step.error}</span>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {expanded && (
-        <div className="thinkingExpanded completedThinkingExpanded">
-          <ActivityFeed activities={activities} />
-        </div>
+        <>
+          {steps.length > 0 && (
+            <div className="generationSteps completedGenerationSteps">
+              {steps.map((step) => (
+                <div key={step.stepId} className={`generationStep step-${step.status}`}>
+                  <div className="stepIndicator">
+                    {step.status === 'completed' ? (
+                      <Check size={12} />
+                    ) : step.status === 'error' ? (
+                      <X size={12} />
+                    ) : (
+                      <span className="stepDot" />
+                    )}
+                  </div>
+                  <div className="stepContent">
+                    <span className="stepLabel">{step.label}</span>
+                    {step.detail && <span className="stepDetail">{step.detail}</span>}
+                    {step.error && <span className="stepError">{step.error}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="thinkingExpanded completedThinkingExpanded">
+            <ActivityFeed activities={activities} />
+          </div>
+        </>
       )}
     </div>
   )
@@ -858,6 +897,7 @@ export function WorkflowMessageBubble({
   const shouldHideRawContent = !isUser && toolCalls.length > 0 && looksLikeRawJson(message.content)
   const assistantContent = shouldHideRawContent ? buildAssistantSummary(message) : message.content
   const activities = getMessageActivities(message)
+  const completedSteps = getMessageSteps(message)
 
   return (
     <div className={`messageBubble ${isUser ? 'messageUser' : 'messageAssistant'}`}>
@@ -873,7 +913,7 @@ export function WorkflowMessageBubble({
               <GenerationThinkingPanel steps={liveGeneration.steps} activities={liveGeneration.activities} />
             </div>
           ) : null}
-          <CompletedThinkingPanel steps={[]} activities={activities} />
+          <CompletedThinkingPanel steps={completedSteps} activities={activities} />
           <ToolTimeline toolCalls={toolCalls} />
           <MarkdownRenderer content={assistantContent} />
           {toolCalls.length > 0 || lines.length > 0 ? (

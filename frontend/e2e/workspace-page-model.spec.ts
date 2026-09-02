@@ -11,6 +11,7 @@ import {
   mergeDefined,
   normalizeBlockType,
   normalizeStarterVariables,
+  preserveConversationRuntimeDetails,
   serializeStarterVariableInputs,
   syncWorkflowInputs,
   toConversationStoreMessages,
@@ -352,6 +353,28 @@ test.describe('workspace page pure model', () => {
   test('keeps the conversation storage key contract unchanged', () => {
     expect(getConversationStorageKey('workflow-1')).toBe('qianzhi_conversationId:workflow-1')
     expect(getConversationStorageKey('')).toBe('qianzhi_conversationId:')
+  })
+
+  test('preserves completed runtime details when persisted history omits them', () => {
+    const persisted = [{
+      id: 'assistant-server',
+      role: 'assistant',
+      content: '完成',
+      metadata: { citations: [] },
+    }]
+    const current = [{
+      role: 'assistant',
+      metadata: {
+        generationSteps: [{ stepId: 'research', status: 'completed' }],
+        generationActivities: [{ id: 'activity-1', title: '检索完成' }],
+      },
+    }]
+
+    expect(preserveConversationRuntimeDetails(persisted, current)[0].metadata).toEqual({
+      citations: [],
+      generationSteps: [{ stepId: 'research', status: 'completed' }],
+      generationActivities: [{ id: 'activity-1', title: '检索完成' }],
+    })
   })
 
   test('normalizes the legacy input block type only', () => {

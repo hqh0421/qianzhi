@@ -203,6 +203,46 @@ export function toConversationStoreMessages(messages: ConversationMessageRecord[
     }))
 }
 
+type RuntimeDetailMessage = {
+  role: string
+  metadata?: Record<string, unknown>
+}
+
+/** 保留本轮 SSE 产生、但服务端历史尚未持久化的运行详情。 */
+export function preserveConversationRuntimeDetails<T extends RuntimeDetailMessage>(
+  persistedMessages: T[],
+  currentMessages: RuntimeDetailMessage[],
+): T[] {
+  const runtimeDetails = currentMessages
+    .filter((message) => message.role === 'assistant')
+    .map((message) => ({
+      generationSteps: message.metadata?.generationSteps,
+      generationActivities: message.metadata?.generationActivities,
+    }))
+  let assistantIndex = 0
+
+  return persistedMessages.map((message) => {
+    if (message.role !== 'assistant') return message
+    const runtime = runtimeDetails[assistantIndex++]
+    if (!runtime) return message
+    const generationSteps = Array.isArray(message.metadata?.generationSteps)
+      ? message.metadata.generationSteps
+      : runtime.generationSteps
+    const generationActivities = Array.isArray(message.metadata?.generationActivities)
+      ? message.metadata.generationActivities
+      : runtime.generationActivities
+    if (!Array.isArray(generationSteps) && !Array.isArray(generationActivities)) return message
+    return {
+      ...message,
+      metadata: {
+        ...message.metadata,
+        ...(Array.isArray(generationSteps) ? { generationSteps } : {}),
+        ...(Array.isArray(generationActivities) ? { generationActivities } : {}),
+      },
+    }
+  })
+}
+
 export function getConversationStorageKey(workflowId: string) {
   return `qianzhi_conversationId:${workflowId}`
 }

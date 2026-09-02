@@ -1,6 +1,7 @@
 import http from "node:http";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import { lookup } from "node:dns/promises";
 import { createHash } from "node:crypto";
 
@@ -9,6 +10,7 @@ const INTERNAL_TOKEN = process.env.RPA_WORKER_INTERNAL_TOKEN || "change-me-rpa-w
 const MAX_BODY_BYTES = boundedInt(process.env.RPA_WORKER_MAX_BODY_BYTES, 262144, 1024, 1048576);
 const MAX_TIMEOUT_MS = boundedInt(process.env.RPA_WORKER_MAX_TIMEOUT_MS, 120000, 5000, 300000);
 const MAX_CONCURRENT_RUNS = boundedInt(process.env.RPA_WORKER_MAX_CONCURRENT_RUNS, 2, 1, 16);
+const MAX_SCREENSHOT_BYTES = boundedInt(process.env.RPA_WORKER_MAX_SCREENSHOT_BYTES, 4194304, 65536, 16777216);
 const ALLOWED_CDP_HOSTS = new Set(
   (process.env.RPA_WORKER_ALLOWED_CDP_HOSTS || "steel-browser,127.0.0.1,localhost")
     .split(",")
@@ -21,6 +23,7 @@ const SAFE_SELECTOR = /^[^\r\n\0]{1,500}$/;
 const active = new Map();
 const runningRuns = new Set();
 const cancelledRuns = new Set();
+const sessionStates = new Map();
 
 function boundedInt(value, fallback, minimum, maximum) {
   const parsed = Number.parseInt(String(value ?? ""), 10);
@@ -118,7 +121,12 @@ function requiresNavigationGuard(action) {
   return action === "click" || action === "press";
 }
 
-function commandArgs(command) {
+function snapshotBindingValid(command, currentSnapshotId) {
+  const target = String(command?.ref || command?.selector || "");
+  return !REF.test(target) || Boolean(command.snapshotId && command.snapshotId === currentSnapshotId);
+}
+
+function commandArgs(command, workDir = process.env.RPA_WORKER_WORK_DIR || "/tmp/qianzhi-rpa") {
   const action = String(command?.action || "");
   const target = String(command.ref || command.selector || "");
   if (action === "open") {
@@ -130,6 +138,14 @@ function commandArgs(command) {
   if (action === "click" && (REF.test(target) || SAFE_SELECTOR.test(target))) return ["click", target];
   if (action === "fill" && (REF.test(target) || SAFE_SELECTOR.test(target)) && String(command.value || "").length <= 1000) {
     return ["fill", target, String(command.value || "")];
+  }
+  if (action === "upload" && (REF.test(target) || SAFE_SELECTOR.test(target))) {
+    const uploadRoot = path.resolve(workDir, "uploads");
+    const filePath = path.resolve(String(command.filePath || ""));
+    if (!filePath.startsWith(`${uploadRoot}${path.sep}`) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+      throw new Error("upload_file_not_staged");
+    }
+    return ["upload", target, filePath];
   }
   if (action === "select" && (REF.test(target) || SAFE_SELECTOR.test(target)) && String(command.value || "").length <= 500) {
     return ["select", target, String(command.value || "")];
@@ -143,6 +159,19 @@ function commandArgs(command) {
     return ["press", String(command.key)];
   }
   if (action === "wait") return ["wait", String(boundedInt(command.ms, 500, 0, 5000))];
+  if (action === "wait_for" && String(command.expectedText || "")) {
+    return ["wait", "--text", String(command.expectedText).slice(0, 500)];
+  }
+  if (action === "wait_for" && (REF.test(target) || SAFE_SELECTOR.test(target))) return ["wait", target];
+  if (action === "wait_load" && ["load", "domcontentloaded", "networkidle"].includes(String(command.state || ""))) {
+    return ["wait", "--load", String(command.state)];
+  }
+  if (action === "screenshot") {
+    const screenshotsDir = path.resolve(workDir, "screenshots");
+    fs.mkdirSync(screenshotsDir, { recursive: true, mode: 0o700 });
+    const file = path.join(screenshotsDir, `shot-${Date.now()}-${Math.floor(Math.random() * 1e10)}.png`);
+    return ["screenshot", file];
+  }
   if (action === "close") return ["close"];
   throw new Error(`action_not_allowed:${action}`);
 }
@@ -205,6 +234,14 @@ async function execute(payload) {
   runningRuns.add(payload.runId);
   const sessionIdentity = `${payload.workspaceId}\0${payload.userId}\0${payload.browserSessionId}`;
   const session = `qz-${createHash("sha256").update(sessionIdentity).digest("hex").slice(0, 32)}`;
+  const state = sessionStates.get(session) || {
+    navigationVersion: 0,
+    snapshotSequence: 0,
+    currentSnapshotId: "",
+    currentUrl: "",
+    completedIdempotencyKeys: new Set(),
+  };
+  sessionStates.set(session, state);
   const timeoutMs = boundedInt(payload.timeoutMs, 60000, 5000, MAX_TIMEOUT_MS);
   let runtimeCdpUrl;
   try {
@@ -219,18 +256,91 @@ async function execute(payload) {
     "--json",
   ];
   const steps = [];
+  const recordSnapshot = (result) => {
+    state.snapshotSequence += 1;
+    state.currentSnapshotId = createHash("sha256")
+      .update(`${session}\0${state.navigationVersion}\0${state.snapshotSequence}`)
+      .digest("hex")
+      .slice(0, 24);
+    result.snapshotId = state.currentSnapshotId;
+    result.navigationVersion = state.navigationVersion;
+    return result;
+  };
   try {
     for (let index = 0; index < payload.commands.length; index += 1) {
       if (cancelledRuns.has(payload.runId)) break;
-      const args = commandArgs(payload.commands[index]);
+      const command = payload.commands[index];
+      const target = String(command.ref || command.selector || "");
+      if (!snapshotBindingValid(command, state.currentSnapshotId)) {
+        steps.push({
+          sequence: index + 1,
+          action: command.action,
+          semanticAction: command.semanticAction || "",
+          ok: false,
+          failureCode: "stale_ref",
+          snapshotId: state.currentSnapshotId,
+          navigationVersion: state.navigationVersion,
+          stderr: "stale_ref",
+          stdout: "",
+        });
+        break;
+      }
+      const idempotencyKey = String(command.idempotencyKey || "");
+      if (idempotencyKey && state.completedIdempotencyKeys.has(idempotencyKey)) {
+        steps.push({
+          sequence: index + 1,
+          action: command.action,
+          semanticAction: command.semanticAction || "",
+          ok: true,
+          deduplicated: true,
+          idempotencyKey,
+          snapshotId: state.currentSnapshotId,
+          navigationVersion: state.navigationVersion,
+          stdout: "idempotent_replay_skipped",
+          stderr: "",
+        });
+        continue;
+      }
+      const args = commandArgs(command);
       const result = await runCommand(payload.runId, baseArgs, args, timeoutMs);
       result.stdout = result.stdout.replaceAll(payload.cdpUrl, "[REDACTED_CDP_URL]");
       result.stderr = result.stderr.replaceAll(payload.cdpUrl, "[REDACTED_CDP_URL]");
       result.stdout = result.stdout.replaceAll(runtimeCdpUrl, "[REDACTED_CDP_URL]");
       result.stderr = result.stderr.replaceAll(runtimeCdpUrl, "[REDACTED_CDP_URL]");
-      steps.push({ sequence: index + 1, action: payload.commands[index].action, ...result });
+      const action = command.action;
+      if (action === "screenshot") {
+        // Observational aid for backend login detection: never fails the run.
+        let screenshotBase64 = "";
+        const filePath = args[1];
+        if (result.ok && filePath) {
+          try {
+            const buffer = fs.readFileSync(filePath);
+            if (buffer.byteLength <= MAX_SCREENSHOT_BYTES) screenshotBase64 = buffer.toString("base64");
+          } catch {}
+          try { fs.unlinkSync(filePath); } catch {}
+        }
+        steps.push({
+          sequence: index + 1,
+          action,
+          semanticAction: command.semanticAction || "",
+          ok: true,
+          exitCode: result.exitCode,
+          durationMs: result.durationMs,
+          stdout: "",
+          stderr: result.ok ? "" : String(result.stderr || "screenshot_failed").slice(0, 200),
+          screenshotBase64,
+        });
+        continue;
+      }
+      if (result.ok && action === "open") {
+        const openedUrl = currentUrl(result.stdout);
+        state.navigationVersion += 1;
+        state.currentUrl = openedUrl;
+        state.currentSnapshotId = "";
+      }
+      if (result.ok && action === "snapshot") recordSnapshot(result);
+      steps.push({ sequence: index + 1, action, semanticAction: command.semanticAction || "", ...result });
       if (!result.ok || cancelledRuns.has(payload.runId)) break;
-      const action = payload.commands[index].action;
       if (action === "close") continue;
       if (action === "open") {
         const openedUrl = currentUrl(result.stdout);
@@ -248,10 +358,50 @@ async function execute(payload) {
         }
         continue;
       }
-      if (!requiresNavigationGuard(action)) continue;
-      const guard = await runCommand(payload.runId, baseArgs, ["get", "url"], timeoutMs);
-      const pageUrl = currentUrl(guard.stdout);
-      if (!guard.ok || !pageUrl || !hostnameAllowed(new URL(pageUrl).hostname, payload.allowedDomains)) {
+      let pageUrl = state.currentUrl;
+      if (requiresNavigationGuard(action)) {
+        const guard = await runCommand(payload.runId, baseArgs, ["get", "url"], timeoutMs);
+        pageUrl = currentUrl(guard.stdout);
+        if (!guard.ok || !pageUrl || !hostnameAllowed(new URL(pageUrl).hostname, payload.allowedDomains)) {
+          steps.push({
+            sequence: index + 1,
+            action: "navigation_guard",
+            ok: false,
+            exitCode: guard.exitCode,
+            durationMs: guard.durationMs,
+            stdout: "",
+            stderr: !guard.ok ? "failed_to_verify_current_url" : "navigation_domain_not_allowed",
+          });
+          break;
+        }
+      }
+      if (pageUrl && pageUrl !== state.currentUrl) state.navigationVersion += 1;
+      if (["click", "fill", "select", "upload", "press", "wait_for"].includes(action)) {
+        state.currentUrl = pageUrl || state.currentUrl;
+        if (action !== "wait_for") state.navigationVersion += 1;
+        const observation = recordSnapshot(await runCommand(payload.runId, baseArgs, ["snapshot", "-i", "-c"], timeoutMs));
+        const expectedText = String(command.expectedText || "");
+        const textEvidence = expectedText
+          ? await runCommand(payload.runId, baseArgs, ["get", "text", "body"], timeoutMs)
+          : { ok: true, stdout: "", stderr: "" };
+        const postconditionPassed = observation.ok && textEvidence.ok && (!expectedText || textEvidence.stdout.includes(expectedText));
+        const currentStep = steps[steps.length - 1];
+        currentStep.snapshotId = observation.snapshotId;
+        currentStep.navigationVersion = observation.navigationVersion;
+        currentStep.postcondition = {
+          passed: postconditionPassed,
+          expectedText,
+          evidence: (expectedText ? textEvidence.stdout : observation.stdout).slice(0, 30000),
+        };
+        if (!postconditionPassed) {
+          currentStep.ok = false;
+          currentStep.failureCode = "verification_failed";
+          currentStep.stderr = expectedText ? "expected_text_not_found" : "post_action_snapshot_failed";
+          break;
+        }
+      }
+      if (idempotencyKey) state.completedIdempotencyKeys.add(idempotencyKey);
+      if (requiresNavigationGuard(action) && (!pageUrl || !hostnameAllowed(new URL(pageUrl).hostname, payload.allowedDomains))) {
         steps.push({
           sequence: index + 1,
           action: "navigation_guard",
@@ -259,7 +409,7 @@ async function execute(payload) {
           exitCode: guard.exitCode,
           durationMs: guard.durationMs,
           stdout: "",
-          stderr: !guard.ok ? "failed_to_verify_current_url" : "navigation_domain_not_allowed",
+          stderr: "navigation_domain_not_allowed",
         });
         break;
       }
@@ -268,7 +418,8 @@ async function execute(payload) {
     runningRuns.delete(payload.runId);
   }
   if (cancelledRuns.delete(payload.runId)) return { runId: payload.runId, status: "cancelled", session, steps };
-  const succeeded = steps.length === payload.commands.length && steps.every((step) => step.ok);
+  const commandSteps = steps.filter((step) => step.action !== "navigation_guard");
+  const succeeded = commandSteps.length === payload.commands.length && steps.every((step) => step.ok);
   return { runId: payload.runId, status: succeeded ? "succeeded" : "failed", session, steps };
 }
 
@@ -297,5 +448,5 @@ const server = http.createServer(async (request, response) => {
 
 if (process.env.NODE_ENV !== "test") server.listen(PORT, "0.0.0.0");
 
-export { commandArgs, currentUrl, hostnameAllowed, requiresNavigationGuard, resolveCdpUrl, validateRequest };
+export { commandArgs, currentUrl, hostnameAllowed, requiresNavigationGuard, resolveCdpUrl, snapshotBindingValid, validateRequest };
 export { server };

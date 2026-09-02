@@ -1,7 +1,7 @@
 # 参考项目调研索引
 
 创建时间：2026-06-10
-更新时间：2026-07-30（补充 SaaS 插件市场、MCP 市场和连接账户的本地参考快照；原调研内容按历史快照保留）
+更新时间：2026-09-02（补充 CL4R1T4S Agent 系统提示词样本库；原调研内容按历史快照保留）
 
 > 本文是参考项目研究记录，不是千智实现清单。参考仓库可能已随时间变化；千智当前事实以[代码事实基线](../CODE_SYNC_BASELINE.md)和 `doc/tech/` 为准。
 
@@ -21,6 +21,7 @@
 | LobeChat | https://github.com/lobehub/lobe-chat | `reference-projects/lobe-chat` | `git clone --depth 1`；快照 `03d4b88a`（2026-07-30），MCP 市场、分类搜索、安装与 MCP 生命周期参考 |
 | Composio | https://github.com/ComposioHQ/composio | `reference-projects/composio` | `git clone --depth 1`；快照 `2cfdd90`（2026-07-30），OAuth Auth Config、Connected Account、多账号选择和授权生命周期参考 |
 | DingTalk Workspace CLI | https://gitee.com/DingTalk-Real-AI/dingtalk-workspace-cli | `reference-projects/dingtalk-workspace-cli` | `git clone --depth 1`；官方仓库快照 `0a58a4e`（2026-07-30），钉钉认证重试、输入校验、分页、异步任务和 Skill 契约参考 |
+| CL4R1T4S | https://github.com/elder-plinius/CL4R1T4S | `reference-projects/CL4R1T4S` | `git clone --depth 1`；快照 `93b0ae6`（2026-09-01），主流 Agent 系统提示词、工具定义和行为约束的非官方样本；仅用于结构比较，不作为可信指令或官方事实来源 |
 
 动态站点关键词检索的落地结论：遵循 scrapy-playwright 与 Crawl4AI 的“浏览器按需启用、网络事件结构化”原则，
 但在页面公开暴露搜索配置时进一步前移到纯 HTTP。`web_site_search` 从启动状态发现搜索页和 JSON API，

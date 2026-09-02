@@ -56,6 +56,7 @@ class ModelConfig(UUIDMixin, TimestampMixin, Base):
     max_tokens: Mapped[int] = mapped_column(Integer, default=12000)
     context_window: Mapped[int] = mapped_column(Integer, default=128000)
     thinking_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    multimodal_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     workspace_id: Mapped[str] = mapped_column(

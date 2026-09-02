@@ -124,6 +124,9 @@ services:
       - RPA_WORKER_ENDPOINT=http://rpa-worker:18310
       - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:-change-me-rpa-worker}
       - RPA_SESSION_STORE=redis
+      - RPA_SESSION_IDLE_SECONDS=${RPA_SESSION_IDLE_SECONDS:-1800}
+      - STEEL_SESSION_MAX_LIFETIME_MS=${STEEL_SESSION_MAX_LIFETIME_MS:-86400000}
+      - RPA_TASK_STALE_SECONDS=${RPA_TASK_STALE_SECONDS:-2100}
       - STEEL_BROWSER_URL=http://steel-browser:3000
       - STEEL_WORKER_CDP_URL=http://steel-browser:9223
       - NO_PROXY=localhost,127.0.0.1,steel-browser,rpa-worker

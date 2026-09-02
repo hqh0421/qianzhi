@@ -24,6 +24,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortSignal
+from app.core.agent.plan_runtime import (
+    PlanRuntimeState,
+    compact_plan_execution_messages,
+    create_default_plan_verifier_registry,
+    judge_plan_completion,
+    render_plan_ledger,
+)
 from app.core.agent.prompt_policies import (
     append_subagent_clarification_protocol,
     is_subagent_clarification_request,
@@ -31,6 +38,7 @@ from app.core.agent.prompt_policies import (
 from app.core.agent.subagent_strategy import (
     build_subagent_planner_messages,
     parse_subagent_plan,
+    render_current_plan_step,
     render_subagent_execution_plan,
     resolve_subagent_execution_strategy,
 )
@@ -90,8 +98,26 @@ SUBAGENT_TOOL_CALL_LIMITS = {
     "web_site_search": 12,
     "web_retrieve": 8,
     "browser_workflow_run": 3,
+    # A browser task may need one observation and a bounded correction, but
+    # must never consume an entire long-running agent turn.
+    "run_browser_task": 6,
 }
 _CONSECUTIVE_FAILURE_LIMITS = {"run_browser_task": 2}
+# plan_and_execute 模式下，模型无工具调用却被"计划未完成"顶回去的次数上限。
+# 超过后接受模型的收敛结论：反复顶回只会烧掉步数预算（日志中见过连顶 5 次、
+# 多耗 10 万+ tokens 的案例）。
+_MAX_FORCED_CONTINUATIONS = 1
+
+
+def _is_effective_tool_failure(tool_name: str, result: AgentToolExecutionResult) -> bool:
+    """Count bounded RPA healing as a failed attempt for loop protection."""
+    if not result.ok:
+        return True
+    return bool(
+        tool_name == "run_browser_task"
+        and isinstance(result.data, dict)
+        and result.data.get("reasonCode") == "rpa_bounded_healing_completed"
+    )
 
 
 # ── 子智能体定义 ─────────────────────────────────────────────────
@@ -211,7 +237,7 @@ async def run_subagent(
 ) -> SubAgentResult:
     """运行子智能体：独立 LLM 调用循环 + 工具执行。
 
-    max_steps_override: 如果提供，覆盖 definition.max_steps（上限 50）
+    max_steps_override: 如果提供，只能收紧 definition.max_steps，不能放大子智能体预算
     execution_strategy_override: 主智能体可显式覆盖 auto / react / plan_and_execute
     dry_run: 继承主 Agent 的预览模式；工作流编辑工具在该模式下禁止落库
     """
@@ -219,7 +245,11 @@ async def run_subagent(
     span_start = time.time()
 
     # 确定实际使用的 max_steps
-    effective_max_steps = max_steps_override if max_steps_override else definition.max_steps
+    effective_max_steps = (
+        min(max_steps_override, definition.max_steps)
+        if max_steps_override is not None
+        else definition.max_steps
+    )
     strategy_decision = resolve_subagent_execution_strategy(
         task,
         execution_strategy_override or definition.execution_strategy,
@@ -279,6 +309,8 @@ async def run_subagent(
     current_block_id_mapping = dict(initial_block_id_mapping or {})
     total_tokens = {"prompt": 0, "completion": 0, "total": 0}
     tool_budget_reservations: dict[str, int] = {}
+    # 记录每个工具收到"预算已耗尽"提示的次数；重复调用说明模型无法收敛，需终止循环。
+    budget_limit_notifications: dict[str, int] = {}
     consecutive_tool_failures: dict[str, int] = {}
     retry_limit_reached = False
     approved_keys = approved_tool_call_keys or set()
@@ -289,9 +321,13 @@ async def run_subagent(
     replay_tool_calls: list[dict[str, Any]] | None = None
     replay_content = ""
     active_plan: dict[str, Any] | None = None
+    plan_runtime: PlanRuntimeState | None = None
+    plan_verifiers = create_default_plan_verifier_registry()
     plan_source = ""
     replan_count = 0
     replan_reasons: list[str] = []
+    plan_step_index = 0
+    forced_continuations = 0
     if resume_snapshot:
         messages = list(resume_snapshot.get("messages") or messages)
         all_tool_calls = list(resume_snapshot.get("allToolCalls") or [])
@@ -306,6 +342,14 @@ async def run_subagent(
         plan_source = str(resume_snapshot.get("planSource") or "")
         replan_count = max(0, int(resume_snapshot.get("replanCount") or 0))
         replan_reasons = [str(item) for item in resume_snapshot.get("replanReasons") or []]
+        plan_step_index = max(0, int(resume_snapshot.get("planStepIndex") or 0))
+        forced_continuations = max(0, int(resume_snapshot.get("forcedContinuations") or 0))
+        stored_plan_runtime = resume_snapshot.get("planRuntime")
+        if isinstance(stored_plan_runtime, dict):
+            plan_runtime = PlanRuntimeState.model_validate(stored_plan_runtime)
+        elif isinstance(active_plan, dict):
+            plan_runtime = PlanRuntimeState.from_plan(active_plan)
+            plan_runtime.current_step_index = plan_step_index
 
     selected_strategy = str(strategy_metadata.get("selected") or strategy_decision.selected)
     if selected_strategy == "plan_and_execute" and not resume_snapshot:
@@ -346,6 +390,7 @@ async def run_subagent(
                 execution_report=execution_report,
             )
         if active_plan is not None:
+            plan_runtime = PlanRuntimeState.from_plan(active_plan)
             messages[0]["content"] += render_subagent_execution_plan(active_plan)
             await _emit_progress(progress_callback, {
                 "type": "subagent_plan_created",
@@ -364,6 +409,7 @@ async def run_subagent(
         step_start = time.time()
         step_had_tool_failure = False
         step_invalidated_plan = False
+        step_tool_results: list[dict[str, Any]] = []
         replaying_approved_calls = replay_tool_calls is not None
         if replaying_approved_calls:
             content = replay_content
@@ -373,8 +419,18 @@ async def run_subagent(
             replay_tool_calls = None
         try:
             if not replaying_approved_calls:
+                execution_messages = messages
+                if selected_strategy == "plan_and_execute" and active_plan is not None:
+                    if plan_runtime is not None:
+                        plan_runtime.start_current_step()
+                        plan_step_index = plan_runtime.current_step_index
+                    execution_messages = [
+                        *compact_plan_execution_messages(messages),
+                        {"role": "system", "content": render_current_plan_step(active_plan, plan_step_index)},
+                        {"role": "system", "content": render_plan_ledger(plan_runtime)},
+                    ]
                 content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
-                    messages, model_name, model_config, sub_tools
+                    execution_messages, model_name, model_config, sub_tools
                 )
         except Exception as exc:
             error_message = f"子智能体模型调用失败：{str(exc)[:500]}"
@@ -514,6 +570,11 @@ async def run_subagent(
                         "planSource": plan_source,
                         "replanCount": replan_count,
                         "replanReasons": replan_reasons,
+                        "planStepIndex": plan_step_index,
+                        "forcedContinuations": forced_continuations,
+                        "planRuntime": (
+                            plan_runtime.model_dump(by_alias=True, mode="json") if plan_runtime is not None else None
+                        ),
                     },
                 )
 
@@ -531,6 +592,8 @@ async def run_subagent(
                 nonlocal retry_limit_reached
                 tool_name = tc["name"]
                 arguments = tc["arguments"]
+                if plan_runtime is not None:
+                    plan_runtime.record_action_fingerprint(tool_name, arguments)
                 if tool_name == "edit_workflow":
                     # Keep this in sync with the approval path above.  A replay
                     # or direct execution must not restore model-supplied
@@ -567,6 +630,9 @@ async def run_subagent(
                 if tool_limit is not None:
                     reserved = tool_budget_reservations.get(tool_name, 0)
                     if reserved >= tool_limit:
+                        budget_limit_notifications[tool_name] = (
+                            budget_limit_notifications.get(tool_name, 0) + 1
+                        )
                         result = AgentToolExecutionResult(
                             ok=True,
                             summary=f"子智能体本轮 {tool_name} 已达到系统最大调用次数，请基于已有结果继续完成任务。",
@@ -621,9 +687,10 @@ async def run_subagent(
                         summary=f"工具 {tool_name} 执行异常",
                         errors=[str(exc)],
                     )
+                effective_failure = _is_effective_tool_failure(tool_name, result)
                 if failure_limit is not None:
                     consecutive_tool_failures[tool_name] = (
-                        0 if result.ok else consecutive_tool_failures.get(tool_name, 0) + 1
+                        consecutive_tool_failures.get(tool_name, 0) + 1 if effective_failure else 0
                     )
                 result_dict = result.to_dict()
                 tool_duration_ms = int((time.time() - tool_start) * 1000)
@@ -701,12 +768,14 @@ async def run_subagent(
                         "durationMs": tool_duration_ms,
                     })
 
-                    if not result.ok:
+                    if _is_effective_tool_failure(tool_name, result):
                         step_had_tool_failure = True
                         if tool_name not in _NON_FATAL_REACT_TOOLS:
                             all_errors.extend(result.errors or [result.summary])
                     elif _tool_result_invalidates_plan(result_dict):
                         step_invalidated_plan = True
+                    if plan_runtime is not None:
+                        step_tool_results.append(result_dict)
             else:
                 # 顺序执行
                 for tc in api_tool_calls:
@@ -772,17 +841,59 @@ async def run_subagent(
                         "durationMs": tool_duration_ms,
                     })
 
-                    if not result.ok:
+                    if _is_effective_tool_failure(tool_name, result):
                         step_had_tool_failure = True
                         if tool_name not in _NON_FATAL_REACT_TOOLS:
                             all_errors.extend(result.errors or [result.summary])
                     elif _tool_result_invalidates_plan(result_dict):
                         step_invalidated_plan = True
+                    if plan_runtime is not None:
+                        step_tool_results.append(result_dict)
 
             if retry_limit_reached:
                 last_content = "RPA 工具连续失败两次，已停止自动重试；请先处理最近一次错误后再继续。"
                 model_finished_naturally = True
                 break
+
+            repeated_budget_tool = next(
+                (name for name, count in budget_limit_notifications.items() if count >= 2),
+                None,
+            )
+            if repeated_budget_tool is not None:
+                # 模型在收到"预算已耗尽"后仍重复调用同一工具：继续跑只会原地打转。
+                # 按"步数耗尽但有进展"语义交回主智能体（不标记为模型主动收敛）。
+                last_content = (
+                    f"{repeated_budget_tool} 本轮调用预算已耗尽，已停止重复调用；"
+                    "请基于已有结果向用户说明进展、剩余工作与所需支持。"
+                )
+                break
+
+            if selected_strategy == "plan_and_execute" and plan_runtime is not None and step_tool_results:
+                completed_step = plan_runtime.current_step()
+                if completed_step is None:
+                    break
+                aggregate = plan_verifiers.verify(definition.name, completed_step, step_tool_results)
+                plan_runtime.apply_observation(aggregate)
+                plan_step_index = plan_runtime.current_step_index
+                active_plan = plan_runtime.model_dump(by_alias=True, mode="json", exclude={
+                    "recent_fingerprints", "stagnant_observations", "confirmed_facts", "failed_paths", "blockers"
+                })
+                if aggregate.outcome == "passed" and completed_step is not None:
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            f"计划步骤 {completed_step.id} 已通过 Verifier，"
+                            "运行时已将该步骤标记为完成。下一轮只执行新的当前步骤。"
+                        ),
+                    })
+                else:
+                    step_had_tool_failure = True
+                if aggregate.requires_replan or plan_runtime.is_repeating() or plan_runtime.stagnant_observations >= 3:
+                    step_invalidated_plan = True
+                if aggregate.outcome == "blocked":
+                    last_content = "当前计划步骤被外部状态阻塞，需要用户操作或等待外部条件变化后继续。"
+                    model_finished_naturally = True
+                    break
 
             if (
                 selected_strategy == "plan_and_execute"
@@ -817,7 +928,14 @@ async def run_subagent(
                     model_finished_naturally = True
                     break
                 if revised_plan is not None:
-                    active_plan = revised_plan
+                    if plan_runtime is None:
+                        plan_runtime = PlanRuntimeState.from_plan(revised_plan)
+                    else:
+                        plan_runtime.apply_revised_plan(revised_plan)
+                    active_plan = plan_runtime.model_dump(by_alias=True, mode="json", exclude={
+                        "recent_fingerprints", "stagnant_observations", "confirmed_facts", "failed_paths", "blockers"
+                    })
+                    plan_step_index = plan_runtime.current_step_index
                     plan_source = revised_source
                     messages[0]["content"] += render_subagent_execution_plan(
                         revised_plan,
@@ -832,6 +950,31 @@ async def run_subagent(
                         "source": revised_source,
                     })
         else:
+            if (
+                selected_strategy == "plan_and_execute"
+                and active_plan is not None
+                and plan_runtime is not None
+                and not plan_runtime.completed
+                and replan_count == 0
+                and forced_continuations < _MAX_FORCED_CONTINUATIONS
+            ):
+                forced_continuations += 1
+                exhausted_tools = sorted(
+                    name
+                    for name, reserved in tool_budget_reservations.items()
+                    if SUBAGENT_TOOL_CALL_LIMITS.get(name) is not None
+                    and reserved >= SUBAGENT_TOOL_CALL_LIMITS[name]
+                )
+                if exhausted_tools:
+                    # 预算耗尽后再催"调用工具"只会逼出更多无效步骤：让模型直接收敛。
+                    nudge = (
+                        f"工具 {', '.join(exhausted_tools)} 的调用预算已耗尽，不会再被执行。"
+                        "请基于已有工具结果直接总结；如任务因外部阻塞无法完成，请明确说明阻塞原因。"
+                    )
+                else:
+                    nudge = "计划尚未完成，不能提前总结。请调用工具完成当前计划步骤，或明确返回无法继续的外部阻塞。"
+                messages.append({"role": "system", "content": nudge})
+                continue
             model_finished_naturally = True  # 模型无工具调用，主动结束
             break
 
@@ -871,7 +1014,20 @@ async def run_subagent(
         "planSource": plan_source or None,
         "replanCount": replan_count,
         "replanReasons": replan_reasons,
+        "planStepIndex": plan_step_index,
+        "planRuntime": plan_runtime.model_dump(by_alias=True, mode="json") if plan_runtime is not None else None,
     })
+    if plan_runtime is not None:
+        final_judgement = judge_plan_completion(plan_runtime)
+        execution_report["finalJudge"] = final_judgement.model_dump(by_alias=True, mode="json")
+        if model_finished_naturally and not final_judgement.passed and not aborted:
+            ok = False
+            execution_report["ok"] = False
+            gap_ids = ", ".join(str(item.get("stepId")) for item in final_judgement.gaps[:5])
+            judge_error = f"plan_final_judge:未通过步骤 {gap_ids}"
+            if judge_error not in all_errors:
+                all_errors.append(judge_error)
+            execution_report["errors"] = all_errors
 
     # ── 自动 validate：workflow 子智能体完成 edit 后校验 DAG ─────
     edited_workflow = any(call.get("name") == "edit_workflow" for call in all_tool_calls)

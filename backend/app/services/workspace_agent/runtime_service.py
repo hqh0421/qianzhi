@@ -17,6 +17,7 @@ from app.core.agent.runtime import (
     _collect_citations_from_tool_calls,
 )
 from app.core.agent.subagent import run_subagent
+from app.core.agent.subagent_strategy import resolve_subagent_execution_strategy
 from app.libs.logging import get_logger
 from app.schemas.agent_runtime import (
     AgentRuntimeMessage,
@@ -241,6 +242,7 @@ async def run_workspace_agent_runtime(
             )
 
     effective_max_steps = resolve_workspace_agent_max_steps(user_message, max_steps)
+    supervisor_strategy = resolve_subagent_execution_strategy(user_message)
     if effective_max_steps != max_steps:
         logger.info(
             "Workspace agent maxSteps adjusted: requested=%d effective=%d",
@@ -258,7 +260,7 @@ async def run_workspace_agent_runtime(
         ],
         tools=build_workspace_agent_tool_configs(),
         maxSteps=effective_max_steps,
-        executionMode="react",
+        executionMode=supervisor_strategy.selected,
         approvalMode=approval_mode,
         approvedToolCallKeys=approved_tool_call_keys or set(),
         approvalDecision=approval_decision,
@@ -279,6 +281,7 @@ async def run_workspace_agent_runtime(
         "reason": decision.reason,
         "confidence": decision.confidence,
         "fastPath": False,
+        "planningStrategy": supervisor_strategy.to_dict(),
         "escalatedFrom": decision.target_agent if specialist_meta else None,
         "escalationReason": specialist_meta.get("escalationReason"),
     }

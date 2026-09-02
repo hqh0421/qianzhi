@@ -132,6 +132,7 @@ async def test_run_browser_task_uses_agent_browser_worker_and_keeps_partial_sess
             assert kwargs["commands"] == [
                 {"action": "open", "url": "https://example.com"},
                 {"action": "snapshot"},
+                {"action": "screenshot"},
             ]
             return {"runId": kwargs["run_id"], "status": "succeeded", "steps": [{"stdout": "button @e1 More"}]}
 
@@ -151,6 +152,48 @@ async def test_run_browser_task_uses_agent_browser_worker_and_keeps_partial_sess
     assert result.data["engine"] == "agent_browser"
     assert result.data["browserSessionId"] == "steel-1"
     assert result.data["sessionReleased"] is False
+
+
+@pytest.mark.asyncio
+async def test_active_hosted_session_refreshes_control_plane_registry_lease(monkeypatch) -> None:
+    monkeypatch.setenv("RPA_SESSION_STORE", "memory")
+    monkeypatch.setenv("RPA_SESSION_IDLE_SECONDS", "1800")
+    monkeypatch.setenv("STEEL_SESSION_MAX_LIFETIME_MS", "86400000")
+    monkeypatch.setattr(web_retrieval, "monotonic", lambda: 10_000.0)
+    session_data = {"conversationId": "conversation-sliding", "expiresAt": 10_001.0}
+
+    await web_retrieval._touch_hosted_session("steel-sliding", session_data)
+
+    assert session_data["expiresAt"] == 96_400.0
+    assert web_retrieval._HOSTED_RPA_SESSIONS["steel-sliding"] is session_data
+
+
+@pytest.mark.asyncio
+async def test_scoped_session_reuses_login_across_conversations_and_isolates_users(monkeypatch) -> None:
+    monkeypatch.setenv("RPA_SESSION_STORE", "memory")
+    web_retrieval._HOSTED_RPA_SESSIONS.clear()
+    session_data = {
+        "workspaceId": "workspace-1",
+        "actorUserId": "user-1",
+        "conversationId": "old-conversation",
+        "targetUrl": "https://example.com/account",
+        "expiresAt": float("inf"),
+    }
+    web_retrieval._HOSTED_RPA_SESSIONS["steel-scoped"] = session_data
+
+    found = await web_retrieval._find_scoped_session(
+        workspace_id="workspace-1", actor_user_id="user-1", origin="https://example.com"
+    )
+    other_user = await web_retrieval._find_scoped_session(
+        workspace_id="workspace-1", actor_user_id="user-2", origin="https://example.com"
+    )
+    other_origin = await web_retrieval._find_scoped_session(
+        workspace_id="workspace-1", actor_user_id="user-1", origin="https://other.example"
+    )
+
+    assert found == ("steel-scoped", session_data)
+    assert other_user is None
+    assert other_origin is None
 
 
 @pytest.mark.asyncio
@@ -303,7 +346,7 @@ async def test_agent_browser_login_waits_and_resumes_same_steel_session(monkeypa
     assert resumed.data["status"] == "partial"
     assert resumed.data["browserSessionId"] == "steel-login"
     assert calls[0][0] == calls[1][0] == "steel-login"
-    assert calls[1][1] == [{"action": "snapshot"}]
+    assert calls[1][1] == [{"action": "snapshot"}, {"action": "screenshot"}]
 
 
 @pytest.mark.asyncio
@@ -325,7 +368,7 @@ async def test_agent_browser_recovers_active_session_from_conversation(monkeypat
     class FakeWorker:
         async def run(self, **kwargs):
             assert kwargs["browser_session_id"] == "steel-conversation"
-            assert kwargs["commands"] == [{"action": "snapshot"}]
+            assert kwargs["commands"] == [{"action": "snapshot"}, {"action": "screenshot"}]
             return {"runId": kwargs["run_id"], "status": "succeeded", "steps": [{"stdout": "dashboard"}]}
 
     monkeypatch.setattr(web_retrieval, "RpaWorkerService", FakeWorker)
@@ -345,7 +388,7 @@ async def test_agent_browser_recovers_active_session_from_conversation(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_run_browser_task_resumes_and_releases_after_extract(monkeypatch) -> None:
+async def test_run_browser_task_resumes_and_keeps_login_after_extract(monkeypatch) -> None:
     monkeypatch.setenv("STEEL_BROWSER_URL", "http://127.0.0.1:18300")
     monkeypatch.setattr(web_retrieval.settings, "rpa_worker_enabled", True)
     web_retrieval._HOSTED_RPA_SESSIONS["steel-2"] = {
@@ -363,7 +406,7 @@ async def test_run_browser_task_resumes_and_releases_after_extract(monkeypatch) 
             assert kwargs["browser_session_id"] == "steel-2"
             if kwargs["commands"] == [{"action": "close"}]:
                 return {"runId": kwargs["run_id"], "status": "succeeded", "steps": []}
-            assert kwargs["commands"] == [{"action": "snapshot"}]
+            assert kwargs["commands"] == [{"action": "snapshot"}, {"action": "screenshot"}]
             return {"runId": kwargs["run_id"], "status": "succeeded", "steps": [{"stdout": "page content"}]}
 
     async def fake_release(session_id):
@@ -385,8 +428,9 @@ async def test_run_browser_task_resumes_and_releases_after_extract(monkeypatch) 
     )
     assert result.ok is True
     assert result.data["status"] == "succeeded"
-    assert result.data["sessionReleased"] is True
-    assert released == ["steel-2"]
+    assert result.data["sessionReleased"] is False
+    assert result.data["browserSessionId"] == "steel-2"
+    assert released == []
 
 
 @pytest.mark.asyncio

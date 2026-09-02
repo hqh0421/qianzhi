@@ -66,6 +66,7 @@ import {
   initialWorkflowPrompt,
   mergeDefined,
   normalizeStarterVariables,
+  preserveConversationRuntimeDetails,
   toCanvasSnapshot,
   serializeStarterVariableInputs,
   syncWorkflowInputs,
@@ -713,6 +714,9 @@ export default function HomePage() {
             const completedActivities = [
               ...useConversationStore.getState().getContextSnapshot(workflowContextKey).generationActivities,
             ]
+            const completedSteps = [
+              ...useConversationStore.getState().getContextSnapshot(workflowContextKey).generationSteps,
+            ]
             if (editMeta.conversationId) {
               conversation.setConversationId(editMeta.conversationId, workflowContextKey)
               localStorage.setItem(getConversationStorageKey(currentWorkflow.id), editMeta.conversationId)
@@ -723,6 +727,7 @@ export default function HomePage() {
               metadata: {
                 mode: manualReviewRequired ? 'preview' : 'edit',
                 status: editMeta.status || 'succeeded',
+                generationSteps: completedSteps,
                 generationActivities: completedActivities,
               },
             }
@@ -963,7 +968,10 @@ export default function HomePage() {
       const history = await fetchConversationMessages(conversationId, 100)
       const current = useConversationStore.getState()
       if (current.conversationId !== conversationId || current.isGenerating) return
-      current.replaceMessages(toConversationStoreMessages(history), current.contextKey)
+      current.replaceMessages(
+        preserveConversationRuntimeDetails(toConversationStoreMessages(history), current.messages),
+        current.contextKey,
+      )
     } catch {
       // 流式结果已在本地完成，持久化 ID 同步失败不覆盖当前可见消息。
     }

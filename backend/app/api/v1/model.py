@@ -26,7 +26,12 @@ from app.schemas.model import (
     ModelTestResponse,
 )
 from app.services import identity_service
-from app.services.model_service import ModelCatalogConflictError, ModelConfigService, test_model_connection
+from app.services.model_service import (
+    ModelCatalogConflictError,
+    ModelConfigService,
+    test_model_connection,
+    test_model_multimodal,
+)
 from app.services.resource_impact_service import ResourceImpactService
 
 logger = get_logger("api.model")
@@ -260,6 +265,7 @@ async def test_model(
     ok = False
     message = "连接测试失败"
     thinking_disabled = False
+    multimodal_disabled = False
     try:
         async with asyncio.timeout(45):
             ok, message = await test_model_connection(
@@ -302,10 +308,40 @@ async def test_model(
                             logger.exception("Auto disable thinking_mode failed: model_id=%s", body.model_id)
                         finally:
                             await disable_session.close()
+            if ok and body.model_type == "llm" and body.multimodal_enabled:
+                multimodal_ok, multimodal_message = await test_model_multimodal(
+                    provider_id=body.provider_id,
+                    base_url=body.base_url,
+                    is_full_url=body.is_full_url,
+                    model=body.model,
+                    api_key=api_key,
+                )
+                if multimodal_ok:
+                    message = f"{message} {multimodal_message}"
+                else:
+                    multimodal_disabled = True
+                    message = f"{message}（{multimodal_message} 已自动关闭多模态能力。）"
+                    if body.model_id:
+                        disable_session = session_factory.create_session()
+                        try:
+                            service = ModelConfigService(disable_session)
+                            await service.disable_model_multimodal(body.model_id, current_workspace_id())
+                            await disable_session.commit()
+                            logger.info("Auto disabled multimodal for model_id=%s", body.model_id)
+                        except Exception:
+                            await disable_session.rollback()
+                            logger.exception("Auto disable multimodal failed: model_id=%s", body.model_id)
+                        finally:
+                            await disable_session.close()
     except TimeoutError:
         ok, message = False, "连接测试超时（45 秒），请检查模型服务地址和网络。"
     logger.info("Test result: ok=%s thinking_disabled=%s msg=%s", ok, thinking_disabled, message[:100])
-    return ModelTestResponse(ok=ok, message=message, thinking_disabled=thinking_disabled)
+    return ModelTestResponse(
+        ok=ok,
+        message=message,
+        thinking_disabled=thinking_disabled,
+        multimodal_disabled=multimodal_disabled,
+    )
 
 
 # ── 设置默认模型 ──────────────────────────────────────────────────

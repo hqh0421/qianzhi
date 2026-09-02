@@ -169,6 +169,10 @@ def build_subagent_planner_messages(
         '{"objective":"目标","steps":[{"id":"P1","description":"动作",'
         '"successCriteria":"该步完成条件"}],"successCriteria":["整体验收条件"]}。'
         "计划最多 8 步；每步必须可执行、可验证，并只使用当前子智能体职责范围。"
+        "步骤粒度要求：一步对应一个完整子目标，一次工具调用能完成的连续动作不要拆成多步；"
+        "检查、确认、读取类任务通常 1-2 步即可完成；"
+        "条件分支（如果…则…）合并为一步，由执行者根据观察结果选择分支，不要预先展开所有分支；"
+        "不要预先展开可选或假设性的后续步骤。能用更少步骤完成时不要增加步骤。"
         f"{revision_context}"
     )
     return [
@@ -243,4 +247,22 @@ def render_subagent_execution_plan(plan: dict[str, Any], *, revision: int = 0) -
         "以下计划由独立规划阶段生成。按依赖顺序执行，但应根据 Observation 校正具体动作；"
         "不要向用户展示内部计划或思维过程。每完成一步即核验成功标准，信息足够时立即收敛。\n"
         f"{json.dumps(plan, ensure_ascii=False)}"
+    )
+
+
+def render_current_plan_step(plan: dict[str, Any], step_index: int) -> str:
+    """Constrain an executor turn to one explicit plan step."""
+    steps = list(plan.get("steps") or [])
+    if step_index >= len(steps):
+        return (
+            "## Plan-and-Execute 状态\n"
+            "所有计划步骤均已完成。不得继续调用工具；请核对整体验收条件并直接总结结果。"
+        )
+    current = steps[step_index]
+    return (
+        "## Plan-and-Execute 当前步骤\n"
+        f"进度：{step_index + 1}/{len(steps)}。当前只允许执行这一项："
+        f"{json.dumps(current, ensure_ascii=False)}。\n"
+        "不得提前执行后续计划步骤。工具 Observation 明确满足 successCriteria 后，"
+        "运行时才会推进计划游标；若未满足，只修正当前步骤。"
     )

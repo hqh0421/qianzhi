@@ -190,9 +190,31 @@ class OpenAICompatibleProvider:
         thinking_level: Optional[str],
     ) -> ModelResponse:
         """Use Ollama's native API so local reasoning models can disable thinking."""
+        ollama_messages: list[dict[str, Any]] = []
+        for message in messages:
+            content = message.get("content", "")
+            if not isinstance(content, list):
+                ollama_messages.append(dict(message))
+                continue
+            text_parts: list[str] = []
+            images: list[str] = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    text_parts.append(str(part.get("text") or ""))
+                elif part.get("type") == "image_url":
+                    url = str((part.get("image_url") or {}).get("url") or "")
+                    if url.startswith("data:image/") and "," in url:
+                        images.append(url.split(",", 1)[1])
+            converted = {"role": message.get("role", "user"), "content": "\n".join(text_parts)}
+            if images:
+                converted["images"] = images
+            ollama_messages.append(converted)
+
         payload: dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": ollama_messages,
             "stream": False,
             "think": bool(thinking_level),
             "options": {
@@ -638,11 +660,29 @@ class AnthropicProvider:
         previous_interaction_id: Optional[str] = None,
     ) -> ModelResponse:
         system_messages = [m.get("content", "") for m in messages if m.get("role") == "system"]
-        anthropic_messages = [
-            {"role": m["role"], "content": m.get("content", "")}
-            for m in messages
-            if m.get("role") in ("user", "assistant")
-        ]
+        anthropic_messages = []
+        for message in messages:
+            if message.get("role") not in ("user", "assistant"):
+                continue
+            content = message.get("content", "")
+            if isinstance(content, list):
+                blocks: list[dict[str, Any]] = []
+                for part in content:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") == "text":
+                        blocks.append({"type": "text", "text": str(part.get("text") or "")})
+                    elif part.get("type") == "image_url":
+                        url = str((part.get("image_url") or {}).get("url") or "")
+                        if url.startswith("data:image/") and "," in url:
+                            header, data = url.split(",", 1)
+                            media_type = header[5:].split(";", 1)[0]
+                            blocks.append({
+                                "type": "image",
+                                "source": {"type": "base64", "media_type": media_type, "data": data},
+                            })
+                content = blocks
+            anthropic_messages.append({"role": message["role"], "content": content})
         payload: dict[str, Any] = {
             "model": model,
             "messages": anthropic_messages or [{"role": "user", "content": "Hello"}],

@@ -63,6 +63,98 @@ async def test_llm_probe_explains_authentication_failure(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_multimodal_probe_sends_image_and_accepts_valid_response(monkeypatch):
+    class VisionProvider:
+        async def chat_completion(self, **kwargs):
+            content = kwargs["messages"][0]["content"]
+            assert any(item.get("type") == "image_url" for item in content)
+            return ModelResponse(text="红色", input_tokens=0, output_tokens=0)
+
+    monkeypatch.setattr(model_service, "create_provider", lambda *_args, **_kwargs: VisionProvider())
+    monkeypatch.setattr(model_service.secrets, "choice", lambda _items: ("red", ("red", "红"), (255, 0, 0)))
+
+    ok, message = await model_service.test_model_multimodal(
+        provider_id="gateway",
+        base_url="https://gateway.example.com/v1",
+        is_full_url=False,
+        model="vision-model",
+        api_key="secret",
+    )
+
+    assert ok is True
+    assert "多模态图片输入测试通过" in message
+
+
+@pytest.mark.asyncio
+async def test_multimodal_probe_rejects_gateway_that_silently_drops_image(monkeypatch):
+    class ImageDroppingProvider:
+        async def chat_completion(self, **_kwargs):
+            return ModelResponse(
+                text="The user is asking me to describe an image.",
+                input_tokens=0,
+                output_tokens=0,
+            )
+
+    monkeypatch.setattr(model_service, "create_provider", lambda *_args, **_kwargs: ImageDroppingProvider())
+    monkeypatch.setattr(model_service.secrets, "choice", lambda _items: ("blue", ("blue", "蓝"), (0, 80, 255)))
+
+    ok, message = await model_service.test_model_multimodal(
+        provider_id="gateway",
+        base_url="https://gateway.example.com/v1",
+        is_full_url=False,
+        model="text-model",
+        api_key="secret",
+    )
+
+    assert ok is False
+    assert "未读取图片内容" in message
+
+
+@pytest.mark.asyncio
+async def test_multimodal_probe_prefers_authoritative_provider_metadata(monkeypatch):
+    async def metadata(*_args, **_kwargs):
+        return False, "模型元数据显示仅支持：Text。"
+
+    monkeypatch.setattr(model_service, "_model_multimodal_from_metadata", metadata)
+    monkeypatch.setattr(
+        model_service,
+        "create_provider",
+        lambda *_args, **_kwargs: pytest.fail("metadata decision must skip the image request"),
+    )
+
+    ok, message = await model_service.test_model_multimodal(
+        provider_id="tongyi-qianwen",
+        base_url="https://workspace.example.com/compatible-mode/v1",
+        is_full_url=False,
+        model="glm-5.2",
+        api_key="secret",
+    )
+
+    assert ok is False
+    assert "Text" in message
+
+
+@pytest.mark.asyncio
+async def test_multimodal_probe_rejects_model_that_cannot_read_image(monkeypatch):
+    class TextOnlyProvider:
+        async def chat_completion(self, **_kwargs):
+            raise RuntimeError("image input is not supported")
+
+    monkeypatch.setattr(model_service, "create_provider", lambda *_args, **_kwargs: TextOnlyProvider())
+
+    ok, message = await model_service.test_model_multimodal(
+        provider_id="gateway",
+        base_url="https://gateway.example.com/v1",
+        is_full_url=False,
+        model="text-model",
+        api_key="secret",
+    )
+
+    assert ok is False
+    assert "图片输入测试失败" in message
+
+
+@pytest.mark.asyncio
 async def test_strict_reranker_does_not_hide_connection_failure(monkeypatch):
     class FailingClient:
         async def __aenter__(self):

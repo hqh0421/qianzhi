@@ -42,7 +42,7 @@ V2 回答的问题是：
 | 模块 | V2 目标 |
 | :--- | :--- |
 | 用户与工作区 | 企业组织、细粒度权限、服务账号、SSO/SCIM/MFA 和完整资源隔离 |
-| Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理，以及固定路由/委派评测集和质量阈值 |
+| Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理、运行链路持久化与会话/日志双向溯源，以及固定路由/委派评测集和质量阈值；详见[生产运行与治理](08-production-governance.md) |
 | Agent SDK、Harness 与高码开发 | 内部 SDK 重构、Harness runtime hooks、V1 草稿/场景包迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[统一规划](09-agent-code-development.md) |
 | 工作流 | 版本、乐观锁、事务、幂等、资源授权、发布与回滚；详见[工作流生产化](03-workflow-production.md) |
 | 知识库与文件 | 大规模异步处理、版本治理、权限继承、引用追踪、数据保留与清理 |

@@ -115,6 +115,8 @@ class Settings(BaseSettings):
     rpa_worker_internal_token: str = "change-me-rpa-worker"
     rpa_worker_connect_timeout_seconds: float = 5
     rpa_worker_max_timeout_seconds: int = 120
+    # 正则未命中登录文案时，用多模态模型看截图兜底判断是否为登录页。
+    rpa_vision_login_detection: bool = True
 
     # OCR 服务配置
     ocr_service_url: str = "http://127.0.0.1:18765"  # 开发环境默认映射端口

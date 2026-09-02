@@ -47,6 +47,7 @@ export function useModelSettingsController() {
     model: string
     apiKey: string
     thinkingMode: boolean
+    multimodalEnabled: boolean
   }>>([])
 
   useEffect(() => {
@@ -72,6 +73,7 @@ export function useModelSettingsController() {
             model: test.model,
             apiKey: test.apiKey,
             thinkingMode: test.thinkingMode,
+            multimodalEnabled: test.multimodalEnabled,
             modelId: test.resultKey,
           })
           if (!data.ok)
@@ -94,6 +96,17 @@ export function useModelSettingsController() {
               ),
             }))
             showModelSettingsInfo('该模型不支持 Thinking 模式，已自动关闭')
+          }
+          if (data.multimodalDisabled) {
+            setCatalog(current => ({
+              ...current,
+              providers: current.providers.map(provider =>
+                provider.id === test.providerId
+                  ? { ...provider, models: provider.models.map(model => model.id === test.resultKey ? { ...model, multimodalEnabled: false } : model) }
+                  : provider,
+              ),
+            }))
+            showModelSettingsInfo('该模型未通过图片输入测试，已自动关闭多模态能力')
           }
 
           setTestResults(current => ({
@@ -182,6 +195,7 @@ export function useModelSettingsController() {
         model: model.modelId,
         apiKey: model.apiKey || provider.credentialApiKey,
         thinkingMode: model.thinkingMode,
+        multimodalEnabled: model.multimodalEnabled,
         modelId: model.id,
       })
       if (!data.ok)
@@ -205,6 +219,16 @@ export function useModelSettingsController() {
         }))
         if (!options.silent)
           showModelSettingsInfo('该模型不支持 Thinking 模式，已自动关闭')
+      }
+      if (data.multimodalDisabled) {
+        setCatalog(current => ({
+          ...current,
+          providers: current.providers.map(p => p.id === provider.id
+            ? { ...p, models: p.models.map(m => m.id === model.id ? { ...m, multimodalEnabled: false } : m) }
+            : p),
+        }))
+        if (!options.silent)
+          showModelSettingsInfo('该模型未通过图片输入测试，已自动关闭多模态能力')
       }
 
       const message = data.message || '连接测试通过。'
@@ -285,6 +309,7 @@ export function useModelSettingsController() {
       model: string
       apiKey: string
       thinkingMode: boolean
+      multimodalEnabled: boolean
     }> = []
     if (provider) {
       for (const model of provider.models) {
@@ -297,6 +322,7 @@ export function useModelSettingsController() {
           model: model.modelId,
           apiKey: model.apiKey || credentialForm.apiKey.trim() || provider.credentialApiKey || '',
           thinkingMode: model.thinkingMode,
+          multimodalEnabled: model.multimodalEnabled,
         })
       }
     }
@@ -347,6 +373,7 @@ export function useModelSettingsController() {
       model: modelIdentifier,
       apiKey: resolvedApiKey,
       thinkingMode: modelForm.thinkingMode,
+      multimodalEnabled: modelForm.multimodalEnabled,
     }
 
     const nextCatalog = buildNextCatalog(modelForm.providerId, (provider) => {
@@ -376,6 +403,7 @@ export function useModelSettingsController() {
                   maxTokens: modelForm.maxTokens,
                   contextWindow: modelForm.contextWindow,
                   thinkingMode: modelForm.thinkingMode,
+                  multimodalEnabled: modelForm.multimodalEnabled,
                 }
               : model,
           ),
@@ -397,6 +425,7 @@ export function useModelSettingsController() {
             maxTokens: modelForm.maxTokens,
             contextWindow: modelForm.contextWindow,
             thinkingMode: modelForm.thinkingMode,
+            multimodalEnabled: modelForm.multimodalEnabled,
             isDefault: false,
             enabled: true,
             createdAt: new Date().toISOString(),
@@ -538,6 +567,7 @@ export function useModelSettingsController() {
         model: model.modelId,
         apiKey: model.apiKey || provider.credentialApiKey,
         thinkingMode: model.thinkingMode,
+        multimodalEnabled: model.multimodalEnabled,
         modelId: model.id,
       })
       if (!data.ok)

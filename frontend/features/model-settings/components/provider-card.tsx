@@ -82,6 +82,7 @@ export default function ProviderCard({
                 <div className="providerModelTitleRow">
                   <strong>{model.name}</strong>
                   <span className="typeChip subtle">{modelTypeLabels[model.type]}</span>
+                  {model.multimodalEnabled && <span className="typeChip subtle">多模态</span>}
                   {!model.enabled && <span className="disabledBadge">已停用</span>}
                 </div>
                 <span>{model.modelId}</span>

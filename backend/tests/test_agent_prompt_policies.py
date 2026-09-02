@@ -1,9 +1,13 @@
 from app.core.agent.copilot_payload import build_workflow_copilot_system_prompt
 from app.core.agent.prompt_policies import (
     CLARIFICATION_PROTOCOL_MARKER,
+    MAIN_EXECUTION_PROTOCOL_MARKER,
+    SUBAGENT_EXECUTION_PROTOCOL_MARKER,
     append_subagent_clarification_protocol,
     build_main_agent_clarification_protocol,
+    build_main_agent_execution_protocol,
     build_subagent_clarification_protocol,
+    build_subagent_execution_protocol,
     is_subagent_clarification_request,
 )
 from app.core.agent.tools.registry import AgentToolRegistry
@@ -34,6 +38,28 @@ def test_subagent_protocol_append_is_idempotent():
 
     assert twice == once
     assert twice.count(CLARIFICATION_PROTOCOL_MARKER) == 1
+    assert twice.count(SUBAGENT_EXECUTION_PROTOCOL_MARKER) == 1
+
+
+def test_main_execution_protocol_defines_bounded_planning_and_evidence_gate():
+    prompt = build_main_agent_execution_protocol()
+
+    assert MAIN_EXECUTION_PROTOCOL_MARKER in prompt
+    assert "不得为了展示规划能力" in prompt
+    assert "owner、依赖关系和可核验的 successCriteria" in prompt
+    assert "`ok=true` 只表示调用成功" in prompt
+    assert "不得无限重试或无限重规划" in prompt
+    assert "最终验收" in prompt
+
+
+def test_subagent_execution_protocol_defines_current_step_and_handoff_contract():
+    prompt = build_subagent_execution_protocol()
+
+    assert SUBAGENT_EXECUTION_PROTOCOL_MARKER in prompt
+    assert "只执行运行时给出的当前步骤" in prompt
+    assert "不得执行本领域职责之外的动作" in prompt
+    assert "建议的目标子智能体" in prompt
+    assert "部分完成、阻塞或失败" in prompt
 
 
 def test_subagent_clarification_request_marker_is_machine_detectable():

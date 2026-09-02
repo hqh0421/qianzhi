@@ -1,9 +1,14 @@
 """模型配置服务。"""
 
+import base64
 import math
+import secrets
+import struct
+import zlib
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +29,61 @@ from app.services.model_provider_catalog import DEFAULT_PROVIDER_META
 from app.utils.datetime import format_datetime
 
 logger = get_logger("service.model")
+
+
+async def _model_multimodal_from_metadata(
+    provider_id: str,
+    base_url: str,
+    model: str,
+    api_key: str,
+) -> tuple[bool | None, str]:
+    """Return an authoritative modality decision when the provider exposes one."""
+    if provider_id != "tongyi-qianwen":
+        return None, ""
+    parsed = urlsplit(base_url)
+    if not parsed.scheme or not parsed.netloc:
+        return None, ""
+    metadata_url = urlunsplit((parsed.scheme, parsed.netloc, "/api/v1/models", "", ""))
+    try:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            response = await client.get(
+                metadata_url,
+                params={"model": model, "page_size": 20},
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except Exception as exc:
+        logger.info(
+            "Model modality metadata unavailable: provider=%s model=%s error=%s",
+            provider_id,
+            model,
+            str(exc)[:100],
+        )
+        return None, ""
+
+    items = ((payload.get("output") or {}).get("models") or []) if isinstance(payload, dict) else []
+    for item in items:
+        if not isinstance(item, dict) or str(item.get("model") or "") != model:
+            continue
+        metadata = item.get("inference_metadata") or {}
+        modalities = metadata.get("request_modality") if isinstance(metadata, dict) else None
+        if isinstance(modalities, list):
+            supports_image = any(str(value).lower() == "image" for value in modalities)
+            return supports_image, (
+                "模型元数据显示支持图片输入。"
+                if supports_image
+                else f"模型元数据显示仅支持：{', '.join(map(str, modalities)) or '未知'}。"
+            )
+        capabilities = item.get("capabilities")
+        if isinstance(capabilities, list):
+            supports_image = any(str(value).upper() in {"VU", "MULTIMODAL-OMNI"} for value in capabilities)
+            return supports_image, (
+                "模型能力元数据显示支持视觉理解。"
+                if supports_image
+                else "模型能力元数据不包含视觉理解（VU）。"
+            )
+    return None, ""
 
 
 class ModelCatalogConflictError(RuntimeError):
@@ -185,6 +245,7 @@ class ModelConfigService:
                     "max_tokens": item.max_tokens,
                     "context_window": item.context_window,
                     "thinking_mode": item.thinking_mode,
+                    "multimodal_enabled": item.multimodal_enabled,
                     "is_default": item.is_default,
                     "enabled": item.enabled,
                     "createdAt": format_datetime(item.created_at),
@@ -398,6 +459,7 @@ class ModelConfigService:
                         max_tokens=item.max_tokens,
                         context_window=item.context_window,
                         thinking_mode=item.thinking_mode,
+                        multimodal_enabled=item.multimodal_enabled,
                         is_default=item.is_default or auto_default,
                         enabled=item.enabled,
                     )
@@ -415,6 +477,7 @@ class ModelConfigService:
                         max_tokens=item.max_tokens,
                         context_window=item.context_window,
                         thinking_mode=item.thinking_mode,
+                        multimodal_enabled=item.multimodal_enabled,
                         is_default=item.is_default or auto_default,
                         enabled=item.enabled,
                         workspace_id=workspace_id,
@@ -462,6 +525,14 @@ class ModelConfigService:
         """当连接测试发现模型不支持 thinking 时，自动关闭 thinking 模式。"""
         workspace = await self._lock_workspace(workspace_id)
         config = await self._repo.set_thinking_mode(config_id, workspace_id, False)
+        if config is not None:
+            await self._touch_catalog_version(workspace)
+        return config
+
+    async def disable_model_multimodal(self, config_id: str, workspace_id: str) -> ModelConfig | None:
+        """当能力测试发现模型不支持图片输入时，自动关闭多模态能力。"""
+        workspace = await self._lock_workspace(workspace_id)
+        config = await self._repo.set_multimodal_enabled(config_id, workspace_id, False)
         if config is not None:
             await self._touch_catalog_version(workspace)
         return config
@@ -556,3 +627,83 @@ async def test_model_connection(
                 "无效、已过期，或不属于当前服务地址/模型。请重新输入完整凭据并核对供应商控制台中的服务地址与权限。"
             )
         return False, f"连接测试失败：{error_text[:200]}"
+
+
+async def test_model_multimodal(
+    provider_id: str,
+    base_url: str,
+    is_full_url: bool,
+    model: str,
+    api_key: str,
+) -> tuple[bool, str]:
+    """Prefer provider metadata; use a visual challenge only when metadata is unavailable."""
+    normalized_api_key = normalize_api_key(api_key)
+    if provider_id == "ollama" and not normalized_api_key:
+        normalized_api_key = "ollama"
+    if not normalized_api_key:
+        return False, "缺少访问密钥，无法验证多模态能力。"
+
+    metadata_result, metadata_message = await _model_multimodal_from_metadata(
+        provider_id,
+        base_url,
+        model,
+        normalized_api_key,
+    )
+    if metadata_result is not None:
+        return metadata_result, metadata_message
+
+    color_name, color_aliases, rgb = secrets.choice((
+        ("red", ("red", "红"), (255, 0, 0)),
+        ("green", ("green", "绿"), (0, 180, 0)),
+        ("blue", ("blue", "蓝"), (0, 80, 255)),
+        ("yellow", ("yellow", "黄"), (255, 220, 0)),
+        ("purple", ("purple", "紫"), (150, 40, 190)),
+        ("orange", ("orange", "橙"), (255, 120, 0)),
+    ))
+    width = height = 32
+    raw_rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    def png_chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + png_chunk(b"IDAT", zlib.compress(raw_rows))
+        + png_chunk(b"IEND", b"")
+    )
+    image_data_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    provider = create_provider(provider_id, base_url, normalized_api_key, is_full_url=is_full_url)
+    try:
+        response: ModelResponse = await provider.chat_completion(
+            model=model,
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "只回答图片的主色名称，不要解释，也不要复述问题。"},
+                    {"type": "image_url", "image_url": {"url": image_data_url}},
+                ],
+            }],
+            temperature=0,
+            max_tokens=20,
+        )
+    except Exception as exc:
+        return False, f"图片输入测试失败：{str(exc)[:200]}"
+    finally:
+        http_client = getattr(provider, "http_client", None)
+        if http_client is not None:
+            try:
+                await http_client.aclose()
+            except Exception:
+                pass
+
+    answer = response.text.strip().lower()
+    if not answer:
+        return False, "模型接受了图片请求，但没有返回有效文本内容。"
+    if not any(alias in answer for alias in color_aliases):
+        logger.info(
+            "Multimodal probe failed: model=%s expectedColor=%s answer=%s",
+            model,
+            color_name,
+            response.text[:100],
+        )
+        return False, f"模型接口接受了图片请求，但未读取图片内容，返回：{response.text[:100]}"
+    return True, "多模态图片输入测试通过。"

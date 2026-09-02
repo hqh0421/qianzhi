@@ -2,9 +2,9 @@
 
 版本：V2.0
 
-更新时间：2026-08-28
+更新时间：2026-09-01
 
-状态：SaaS目标架构已确认；V2-B1的agent-browser RPA Worker、Tool/UI主链、自托管Steel Docker冒烟与登录接管闭环已验收；生产级持久队列、Browser Runtime网络隔离和Profile不在首个闭环
+状态：受控读写、持久Task/Step/Checkpoint、跨对话临时登录态复用已落地；生产级Browser Runtime网络隔离、Live View鉴权网关和加密持久Profile仍待完成
 
 产品规划：[V2 超级智能体 RPA](../prd/v2/11-super-agent-rpa.md)
 
@@ -53,18 +53,14 @@ SubAgentDefinition(
         "run_browser_task",
         "get_browser_task",
         "cancel_browser_task",
-        "resume_browser_task",
-        "list_rpa_workflows",
-        "run_rpa_workflow",
-        "save_rpa_workflow_draft",
     ],
-    upfront_tools=["run_browser_task", "get_browser_task"],
+    upfront_tools=["run_browser_task"],
     max_steps=12,
     max_parallel_tools=1,
 )
 ```
 
-工具列表是目标契约，具体字段以正式 schema 为准。`max_parallel_tools=1` 是浏览器会话有序状态的默认要求；多个相互独立的 Browser Task 可以在任务级并行，但同一 page/context 内的动作不能并行乱序。
+以上是当前正式工具面。Workflow编译/回放暂由`run_browser_task`内部协议承载，后续只有在独立查询、发布或版本管理确有必要时再拆成专用工具。`max_parallel_tools=1` 是浏览器会话有序状态的默认要求；多个相互独立的 Browser Task 可以在任务级并行，但同一 page/context 内的动作不能并行乱序。
 
 职责边界：
 
@@ -90,7 +86,7 @@ RPA 子智能体看不到 Credentials 明文，不直接操作 Playwright page�
 ### 2.1 已存在
 
 - 系统内置 `rpa` 子智能体已经注册，超级智能体默认可委派，工作区路由会把明确浏览器交互留给监督模式。
-- `run_browser_task` 已作为 RPA 唯一高层工具：有确定性 steps 时复用 Playwright，否则复用 Browser Use；写操作目标在入口阻断。
+- `run_browser_task` 是当前唯一执行型高层工具；`get_browser_task`查询持久任务，`cancel_browser_task`负责显式终止。执行工具支持观察、确定性steps、受控写入、验证、有限恢复和Workflow回放。
 - Research 已移除通用 Browser Use 和 Playwright 工作流执行权，只保留搜索、抓取、动态页面发现和公开 API 读取。
 - `tools/browser.py` 注册 `browser_use_run_task`、`browser_use_extract` 和 `browser_use_screenshot`。
 - `tools/web_retrieval.py` 实现同源只读 `browser_workflow_run`、动作白名单、下载限制、并发 semaphore 和总超时。
@@ -205,6 +201,8 @@ queued
 - 输入动作在输入前检查一次，提交动作在提交前再次检查；不能把“填写”和“提交”合成不可中断动作。
 - 页面导航、弹窗或下载触发后必须观察新状态并验证预期效果。
 - 重试只用于临时失败；重复执行可能产生副作用时必须依赖幂等证据或重新审批。
+- RPA复杂任务继续使用Plan-and-Execute。执行器维护持久化`planStepIndex`，每轮只向模型开放当前计划步骤；只有工具Observation满足该步成功条件后才推进游标。失败停留在当前步，整轮最多重规划一次；`partial/rpa_bounded_healing_completed`按失败尝试计入熔断，连续两次即停止，禁止把恢复快照当作成功而循环。
+- 主智能体传入的`maxSteps`只能收紧、不能超过RPA子智能体自身预算；单轮`run_browser_task`另有硬调用上限。缺失重复的顶层URL时可从首个同源`goto`步骤确定性补齐，避免为纯格式错误增加模型修复轮次。
 - 取消后不再执行任何输入或写操作，并强制关闭 page/context/browser。
 
 ## 5. Planner、回放与自愈
@@ -291,35 +289,37 @@ class VisualDriver(Protocol):
 - 截图、trace、console 和 network event 对 token、Cookie、Authorization、表单敏感字段脱敏。
 - 敏感页面可以关闭 vision，优先 accessibility/DOM。
 
-首个闭环不把Cookie/storage state复制进千智业务库。Steel浏览器进程持有临时登录态；千智共享控制面只保存短TTL元数据和CDP能力引用。共享记录绑定`sessionId + workspaceId + userId + conversationId + targetOrigin + expiresAt`，使生产Gunicorn多Worker、热重载和下一轮对话能恢复同一会话。CDP能力引用不得进入模型、前端或普通日志；Redis不可用时仅允许降级到单进程内存，不能宣称具备跨实例恢复。
+首个闭环不把Cookie/storage state复制进千智业务库。Steel浏览器进程持有临时登录态；千智共享控制面保存短期session元数据和受保护的CDP能力引用。默认登录态作用域是`workspaceId + actorUserId + targetOrigin`，而不是`conversationId`：同一用户在同一工作区访问同一站点时可以跨对话复用；更换用户、工作区或origin后严格隔离。Redis作用域key使用三元组的SHA-256摘要，不暴露身份和站点原文。
 
-用户点击“已完成登录，继续执行”后，Backend根据可信conversation/user/workspace索引查找会话，再校验归属与目标域名；即使模型没有传`browserSessionId`也不会新建浏览器。显式ID和对话索引冲突时拒绝恢复。成功完成、取消、超时、失败和TTL到期均删除索引并调用Steel release；Steel inactivity timeout负责清理Backend崩溃产生的孤儿会话。
+查找顺序固定为：显式且通过校验的`browserSessionId` → 与三元组一致的当前conversation索引 → 三元组作用域索引 → 创建新Steel session。所有命中都重新校验`workspaceId/actorUserId/origin`，不能只信任Redis索引。CDP能力引用不得进入模型、前端或普通日志；Redis不可用时仅允许降级到单进程内存，不能宣称具备跨实例恢复。
+
+默认不按`workspaceId`单独共享登录态，否则同一工作区其他成员可能继承扫码用户的站点权限。团队共用微信公众号等服务账号必须另建显式“工作区共享Browser Profile”，并具备管理员授权、成员可见范围、站点白名单、加密Profile、审计、撤销和强制登出。
 
 #### 6.4.1 临时会话超时与回收
 
 生产环境使用三层回收，而不是只依赖Redis TTL：
 
-1. **请求内主动释放**：任务完成、用户取消、Worker超时/失败、目标不可达、Agent取消时，先关闭agent-browser，再调用Steel Sessions release，最后删除Redis会话键和conversation索引；清理接口必须幂等。
+1. **请求内主动释放**：用户取消、Worker致命错误、目标不可达、会话丢失、硬超时或显式`keepSession=false`时，先关闭agent-browser，再调用Steel Sessions release，最后删除session、conversation和作用域索引；清理接口必须幂等。`extract`完成、`stale_ref`、验证失败和受控导航拒绝不回收登录会话。
 2. **后台Reaper**：至少每60秒扫描活动会话索引，处理`idleExpiresAt`、`absoluteExpiresAt`和状态异常的孤儿会话。Reaper先取得短租约/分布式锁，调用Steel release后写入脱敏释放审计，再删除索引；失败采用有界重试和告警，不能无限续期。
 3. **运行时硬兜底**：Steel同时配置inactivity timeout和absolute timeout；即使Backend、Redis或Reaper故障，Chromium也必须由Runner自行终止。
 
-默认生产参数：普通会话空闲10分钟、绝对上限30分钟；敏感origin空闲5分钟；扫描周期60秒；前端在剩余2分钟时告警。Redis TTL应覆盖绝对上限和短暂清理宽限期，不能先于Reaper删除唯一的待释放索引。任何用户活动只能更新`lastActivityAt/idleExpiresAt`，不得延长`absoluteExpiresAt`；用户最多手动延长一次且仍受绝对上限约束。
+当前默认参数：Steel空闲30分钟、绝对上限24小时、数据库陈旧任务阈值35分钟。Steel根据Live View和CDP真实活动执行`inactivityTimeout`；Redis无法观察跨域Live View内部事件，因此session和作用域索引保留至绝对上限，不能早于浏览器会话丢失。Agent每次操作会刷新进程内和Redis租约。部署参数为`RPA_SESSION_STORE=redis`、`RPA_SESSION_IDLE_SECONDS=1800`、`STEEL_SESSION_MAX_LIFETIME_MS=86400000`、`RPA_TASK_STALE_SECONDS=2100`。
 
 共享控制记录至少包含`sessionIdHash/providerSessionIdRef/workspaceId/userId/conversationId/targetOrigin/status/createdAt/lastActivityAt/idleExpiresAt/absoluteExpiresAt/releaseReason`。CDP URL等能力凭据应单独加密或仅驻留短期内存，不进入审计。释放审计仅记录归属、origin、时序、原因、重试次数和结果，严禁记录Cookie、storage state、密码、验证码、DOM、截图及网络正文。用户退出、撤销授权、删除任务或点击“结束并清除会话”时触发高优先级回收。
 
-当前V2-B1已实现请求内主动释放、Redis TTL、请求恢复前过期检查和Steel 15分钟统一TTL兜底；独立idle/absolute期限、敏感origin策略、后台Reaper、到期提醒及完整释放审计列为生产安全门禁，完成前不得宣称达到最终生产回收标准。
+当前实现已具备三维作用域索引、跨对话复用、Redis租约、请求恢复前归属检查、Steel idle/absolute双期限和陈旧任务标记。独立后台Steel Reaper、敏感origin差异化期限、到期提醒、加密持久Profile及完整释放审计仍是生产增强项。
 
 ### 6.5 Browser Runtime 契约
 
 首期不把业务层绑定到具体云浏览器供应商。Browser Task service只依赖最小能力：创建/关闭会话、获取短期 Live View、切换用户与 Agent 控制权。CDP URL绝不进入模型上下文；当前开发闭环的Steel Live View是持有者可操作的短期capability URL，生产发布前必须改由千智鉴权网关按用户和任务授权。
 
-当前代码已落地登录识别和恢复契约：`run_browser_task`遇到登录或访问控制返回`waiting_login`与同一`browserSessionId`；Browser Dock直接嵌入主对话。临时会话索引通过Redis按对话共享，用户点击继续后自动恢复原会话并重新快照。持久Profile不在首个闭环。
+当前代码已落地登录识别和恢复契约：`run_browser_task`遇到登录或访问控制返回`waiting_login`与同一`browserSessionId`；Browser Dock直接嵌入主对话。临时会话通过Redis按`workspace + user + origin`共享，同一用户切换对话后会自动恢复原会话并重新快照。持久Profile不在首个闭环。
 
-当前首个Live View adapter使用自托管Steel Sessions API。开发脚本自动启动独立Chromium Runner，不依赖第三方账号或付费Key；后端创建隔离会话、校验Live View来源并嵌入现有工具步骤。完成、取消、超时和非登录失败会主动关闭agent-browser并调用Steel release；Steel TTL作为孤儿会话兜底。生产环境仍需补Live View租户鉴权网关和Browser Runtime网络隔离。
+当前首个Live View adapter使用自托管Steel Sessions API。开发脚本自动启动独立Chromium Runner，不依赖第三方账号或付费Key；后端创建隔离会话、校验Live View来源并嵌入现有工具步骤。正常完成默认保留登录态，用户取消或致命故障才主动release；Steel idle/absolute期限作为孤儿会话兜底。生产环境仍需补Live View租户鉴权网关和Browser Runtime网络隔离。
 
 #### P0安全事项：用户与浏览器状态隔离
 
-当前工具调用层已使用服务端可信`userId + workspaceId + conversationId`校验会话归属，每个任务创建独立Steel Session，且RPA Worker会话名包含workspace、user和browser session身份；但这不等于完整的生产租户隔离。当前原始Live View capability URL一旦泄露可能绕过千智权限校验，Steel API/CDP也尚未通过专用internal network和强制服务认证做到最小可达，conversation Redis索引也需要加入workspace/user命名空间。因此该项定级为**P0生产阻断**，不是一般体验优化。
+当前工具调用层使用服务端可信`workspaceId + actorUserId + origin`校验会话归属，RPA Worker会话名包含workspace、user和browser session身份；但这不等于完整的生产租户隔离。当前原始Live View capability URL一旦泄露仍可能绕过千智权限校验，Steel API/CDP也尚未通过专用internal network和强制服务认证做到最小可达。因此Live View鉴权网关仍是**P0生产阻断**，不是一般体验优化。
 
 上线门禁：
 

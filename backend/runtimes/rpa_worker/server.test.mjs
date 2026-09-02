@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 process.env.NODE_ENV = "test";
-const { commandArgs, currentUrl, hostnameAllowed, requiresNavigationGuard, validateRequest } = await import("./server.mjs");
+const { commandArgs, currentUrl, hostnameAllowed, requiresNavigationGuard, snapshotBindingValid, validateRequest } = await import("./server.mjs");
 
 const validPayload = {
   runId: "run-1",
@@ -53,4 +56,40 @@ test("only reconnects for actions that may navigate", () => {
   assert.equal(requiresNavigationGuard("get_text"), false);
   assert.equal(requiresNavigationGuard("click"), true);
   assert.equal(requiresNavigationGuard("press"), true);
+});
+
+test("uses element conditions instead of fixed sleeps for deterministic waits", () => {
+  assert.deepEqual(commandArgs({ action: "wait_for", selector: "#loaded" }), ["wait", "#loaded"]);
+  assert.deepEqual(
+    commandArgs({ action: "wait_for", selector: "body", expectedText: "用户分析" }),
+    ["wait", "--text", "用户分析"],
+  );
+  assert.deepEqual(commandArgs({ action: "wait", ms: 250 }), ["wait", "250"]);
+  assert.deepEqual(commandArgs({ action: "wait_load", state: "networkidle" }), ["wait", "--load", "networkidle"]);
+});
+
+test("binds element refs to the snapshot that exposed them", () => {
+  assert.equal(snapshotBindingValid({ action: "click", selector: "@e12", snapshotId: "snap-1" }, "snap-1"), true);
+  assert.equal(snapshotBindingValid({ action: "click", selector: "@e12", snapshotId: "snap-old" }, "snap-1"), false);
+  assert.equal(snapshotBindingValid({ action: "click", selector: "button.save" }, "snap-1"), true);
+});
+
+test("only uploads files staged inside the isolated upload directory", () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "qianzhi-rpa-worker-"));
+  const uploadDir = path.join(workDir, "uploads");
+  fs.mkdirSync(uploadDir);
+  const staged = path.join(uploadDir, "cover.png");
+  fs.writeFileSync(staged, "fixture");
+  assert.deepEqual(commandArgs({ action: "upload", selector: "input[type=file]", filePath: staged }, workDir), ["upload", "input[type=file]", staged]);
+  assert.throws(() => commandArgs({ action: "upload", selector: "input", filePath: path.join(workDir, "outside.png") }, workDir), /upload_file_not_staged/);
+  fs.rmSync(workDir, { recursive: true, force: true });
+});
+
+test("screenshots are staged inside the isolated work directory", () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "qianzhi-rpa-worker-"));
+  const args = commandArgs({ action: "screenshot" }, workDir);
+  assert.equal(args[0], "screenshot");
+  assert.ok(args[1].startsWith(path.join(workDir, "screenshots")));
+  assert.ok(args[1].endsWith(".png"));
+  fs.rmSync(workDir, { recursive: true, force: true });
 });

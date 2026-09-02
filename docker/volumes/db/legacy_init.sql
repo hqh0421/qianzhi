@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS model_configs (
     max_tokens      INTEGER      NOT NULL DEFAULT 12000,
     context_window  INTEGER      NOT NULL DEFAULT 128000,
     thinking_mode   BOOLEAN      NOT NULL DEFAULT false,
+    multimodal_enabled BOOLEAN   NOT NULL DEFAULT false,
     is_default      BOOLEAN      NOT NULL DEFAULT false,
     enabled         BOOLEAN      NOT NULL DEFAULT true,
     workspace_id    VARCHAR(36) NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -152,6 +153,7 @@ CREATE TABLE IF NOT EXISTS model_configs (
 );
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS context_window INTEGER NOT NULL DEFAULT 128000;
 ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS thinking_mode BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE model_configs ADD COLUMN IF NOT EXISTS multimodal_enabled BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE model_configs ALTER COLUMN max_tokens SET DEFAULT 12000;
 CREATE INDEX IF NOT EXISTS idx_model_configs_type_default ON model_configs(model_type, is_default, enabled);
 CREATE INDEX IF NOT EXISTS idx_model_configs_provider_model ON model_configs(provider_id, model, model_type);
@@ -1223,8 +1225,28 @@ COMMENT ON TABLE integration_release_operations IS '集成发布操作记录。'
 -- =============================================
 -- 完成
 -- =============================================
+CREATE TABLE IF NOT EXISTS rpa_browser_tasks (
+    id VARCHAR(64) PRIMARY KEY, workspace_id VARCHAR(100) NOT NULL, actor_user_id VARCHAR(100) NOT NULL,
+    conversation_id VARCHAR(100), browser_session_hash VARCHAR(64) NOT NULL, origin VARCHAR(500) NOT NULL,
+    objective TEXT NOT NULL, status VARCHAR(32) NOT NULL, execution_mode VARCHAR(32) NOT NULL DEFAULT 'agent_planned',
+    failure_code VARCHAR(64), checkpoint JSONB NOT NULL DEFAULT '{}'::jsonb,
+    workflow_definition JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS rpa_browser_steps (
+    id VARCHAR(96) PRIMARY KEY, task_id VARCHAR(64) NOT NULL REFERENCES rpa_browser_tasks(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL, action VARCHAR(40) NOT NULL, status VARCHAR(24) NOT NULL, target_hash VARCHAR(32),
+    snapshot_id VARCHAR(128), navigation_version INTEGER, failure_code VARCHAR(64), postcondition_passed BOOLEAN,
+    duration_ms INTEGER NOT NULL DEFAULT 0, metadata JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS rpa_browser_checkpoints (
+    id VARCHAR(96) PRIMARY KEY, task_id VARCHAR(64) NOT NULL REFERENCES rpa_browser_tasks(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL, state JSONB NOT NULL DEFAULT '{}'::jsonb, resumable BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_rpa_browser_tasks_workspace_id ON rpa_browser_tasks(workspace_id);
+CREATE INDEX IF NOT EXISTS ix_rpa_browser_steps_task_id ON rpa_browser_steps(task_id);
+CREATE INDEX IF NOT EXISTS ix_rpa_browser_checkpoints_task_id ON rpa_browser_checkpoints(task_id);
 DO $$
 BEGIN
     RAISE NOTICE 'Qianzhi database initialized successfully (v2, 52 tables)';
 END $$;
-

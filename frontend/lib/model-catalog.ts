@@ -14,6 +14,7 @@ export type CatalogModel = {
   maxTokens: number
   contextWindow: number
   thinkingMode: boolean
+  multimodalEnabled: boolean
   isDefault: boolean
   enabled: boolean
   createdAt: string

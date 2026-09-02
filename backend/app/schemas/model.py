@@ -56,6 +56,7 @@ class ModelConfigResponse(BaseSchema):
     max_tokens: int
     context_window: int = 128000
     thinking_mode: bool = False
+    multimodal_enabled: bool = False
     is_default: bool = False
     enabled: bool = True
 
@@ -72,6 +73,7 @@ class CatalogModelItem(BaseSchema):
     max_tokens: int = Field(default=12000, ge=1, le=128000)
     context_window: int = Field(default=128000, ge=1, le=10000000)
     thinking_mode: bool = Field(default=False)
+    multimodal_enabled: bool = Field(default=False)
     is_default: bool = Field(default=False, alias="isDefault")
     enabled: bool = True
     created_at: str = Field(..., min_length=1, alias="createdAt")
@@ -177,6 +179,7 @@ class ModelTestRequest(BaseSchema):
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_tokens: int = Field(default=12000, ge=1, le=128000)
     thinking_mode: bool = Field(default=False, alias="thinkingMode")
+    multimodal_enabled: bool = Field(default=False, alias="multimodalEnabled")
     model_id: str = Field(default="", max_length=100, alias="modelId")
 
     @field_validator("base_url")
@@ -189,6 +192,7 @@ class ModelTestResponse(BaseSchema):
     ok: bool
     message: str = ""
     thinking_disabled: bool = Field(default=False, alias="thinkingDisabled")
+    multimodal_disabled: bool = Field(default=False, alias="multimodalDisabled")
 
 
 class ModelEnabledRequest(BaseSchema):

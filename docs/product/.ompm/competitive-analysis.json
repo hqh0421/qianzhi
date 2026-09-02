@@ -41,9 +41,7 @@
           {"feature": "embedded interactive live view with control handoff", "supported_by": ["Manus", "Steel Browser"], "confidence": "high"},
           {"feature": "encrypted per-user per-origin browser profiles", "supported_by": ["Browser Use Cloud", "UiPath"], "confidence": "high"}
         ],
-        "unique_advantages": [
-          {"feature": "reuse existing Qianzhi agent approval, workspace and audit model around an open self-hosted runner", "confidence": "medium", "basis": "architectural inference from current repository and open runner capabilities"}
-        ]
+        "unique_advantages": [{"feature": "reuse existing Qianzhi agent approval, workspace and audit model around an open self-hosted runner", "confidence": "medium", "basis": "architectural inference from current repository and open runner capabilities"}]
       },
       "opportunities": [
         {"opportunity": "fork or wrap Steel Browser as the first self-hosted runtime instead of building Chrome lifecycle and live viewer from zero", "confidence": "high", "basis": "Apache-2.0, Docker deployment, CDP, sessions and viewer are verified in the official repository"},
@@ -55,6 +53,56 @@
         {"recommendation": "Add Postgres task/profile metadata, object-storage artifacts and encrypted storage-state before production", "priority": "high"},
         {"recommendation": "Retain raw Playwright runner as fallback and exit strategy", "priority": "medium"}
       ]
+    },
+    {
+      "id": "rpa-browser-agents-2026-09-01",
+      "timestamp": "2026-09-01T00:00:00+08:00",
+      "competitors": ["Browser Use", "Stagehand", "Playwright MCP", "Skyvern", "OpenAI Computer Use", "UiPath"],
+      "feature_matrix": {
+        "snapshot_ref": {
+          "our_product": "partial",
+          "playwright_mcp": {"status": "supported", "confidence": "high", "source": {"url": "https://playwright.dev/mcp/snapshots", "fetched_at": "2026-09-01"}}
+        },
+        "observe_validate_act": {
+          "our_product": "partial",
+          "stagehand": {"status": "supported", "confidence": "high", "source": {"url": "https://docs.stagehand.dev/v3/basics/observe", "fetched_at": "2026-09-01"}}
+        },
+        "workflow_replay_cache": {
+          "our_product": "missing",
+          "skyvern": {"status": "supported", "confidence": "high", "source": {"url": "https://github.com/Skyvern-AI/skyvern", "fetched_at": "2026-09-01"}}
+        },
+        "visual_fallback": {
+          "our_product": "planned",
+          "openai_computer_use": {"status": "supported", "confidence": "high", "source": {"url": "https://developers.openai.com/api/docs/guides/tools-computer-use", "fetched_at": "2026-09-01"}}
+        },
+        "jit_healing": {
+          "our_product": "missing",
+          "uipath": {"status": "supported", "confidence": "high", "source": {"url": "https://docs.uipath.com/agents/automation-cloud/latest/user-guide-ha/what-is-healing-agent", "fetched_at": "2026-09-01"}}
+        },
+        "durable_orchestration": {
+          "our_product": "missing",
+          "uipath": {"status": "supported", "confidence": "high", "source": {"url": "https://docs.uipath.com/maestro/automation-cloud/latest/user-guide/overview", "fetched_at": "2026-09-01"}}
+        }
+      },
+      "gaps": {
+        "missing_features": [
+          {"feature": "versioned snapshot refs and postcondition verification", "supported_by": ["Playwright MCP", "Stagehand"], "confidence": "high"},
+          {"feature": "bounded JIT healing ladder", "supported_by": ["UiPath", "Stagehand"], "confidence": "high"},
+          {"feature": "successful trajectory compilation and deterministic replay", "supported_by": ["Skyvern", "Stagehand"], "confidence": "high"},
+          {"feature": "durable task-step-checkpoint orchestration", "supported_by": ["UiPath"], "confidence": "high"}
+        ],
+        "unique_advantages": [
+          {"feature": "existing Steel human takeover and controlled agent-browser worker", "confidence": "high", "basis": "verified in local architecture and code"}
+        ]
+      },
+      "opportunities": [
+        {"opportunity": "retain one controlled executor while adapting semantic and visual engines as proposal drivers", "confidence": "high", "basis": "common separation across official architectures"}
+      ],
+      "recommendations": [
+        {"recommendation": "build evaluation and independent verifier first", "priority": "high"},
+        {"recommendation": "add versioned refs, postconditions, and deterministic waits", "priority": "high"},
+        {"recommendation": "add bounded healing and workflow replay before visual CUA", "priority": "high"}
+      ]
     }
   ],
   "search_record": {
@@ -62,7 +110,13 @@
       "2026 open source self hosted browser infrastructure AI agents Steel browser GitHub live view sessions license",
       "2026 open source self hosted browserless browser runner Playwright CDP live view license",
       "official docs Manus browser operator cloud browser login takeover 2026",
-      "official docs Browser Use cloud live view profiles human takeover"
+      "official docs Browser Use cloud live view profiles human takeover",
+      "browser-use agent browser hooks planner validation memory 2026",
+      "Stagehand v3 observe act extract cache agent hybrid CUA",
+      "Playwright MCP accessibility snapshot tools 2026",
+      "OpenAI computer use tool safety browser 2026",
+      "Skyvern architecture workflow browser automation verification",
+      "UiPath Healing Agent Maestro agentic orchestration official"
     ],
     "sources_accessed": [
       {"url": "https://github.com/steel-dev/steel-browser", "title": "Steel Browser", "used_for": "license, self-host, session and CDP capabilities"},
@@ -70,8 +124,16 @@
       {"url": "https://help.openai.com/en/articles/20001280-using-cloud-browser-in-chatgpt", "title": "ChatGPT Cloud Browser", "used_for": "cloud browser interaction pattern"},
       {"url": "https://help.manus.im/en/articles/11711218-how-can-i-take-over-manus-browser-or-vs-code", "title": "Manus browser takeover", "used_for": "human takeover pattern"},
       {"url": "https://docs.uipath.com/orchestrator/automation-cloud/latest/user-guide/connecting-robots-to-orchestrator", "title": "UiPath robot connection", "used_for": "attended and unattended robot architecture"},
-      {"url": "https://playwright.dev/docs/auth", "title": "Playwright authentication", "used_for": "storage-state persistence"}
+      {"url": "https://playwright.dev/docs/auth", "title": "Playwright authentication", "used_for": "storage-state persistence"},
+      {"url": "https://github.com/browser-use/browser-use", "title": "Browser Use", "used_for": "agent, tools, sessions"},
+      {"url": "https://github.com/browser-use/benchmark", "title": "Browser Use Benchmark", "used_for": "evaluation design"},
+      {"url": "https://docs.stagehand.dev/v3/basics/observe", "title": "Stagehand Observe", "used_for": "observe-act-cache protocol"},
+      {"url": "https://playwright.dev/mcp/snapshots", "title": "Playwright MCP Snapshots", "used_for": "snapshot and ref lifecycle"},
+      {"url": "https://github.com/Skyvern-AI/skyvern", "title": "Skyvern", "used_for": "workflow and visual agent architecture"},
+      {"url": "https://developers.openai.com/api/docs/guides/tools-computer-use", "title": "OpenAI Computer Use", "used_for": "visual loop and safety"},
+      {"url": "https://docs.uipath.com/agents/automation-cloud/latest/user-guide-ha/what-is-healing-agent", "title": "UiPath Healing Agent", "used_for": "JIT healing"},
+      {"url": "https://docs.uipath.com/maestro/automation-cloud/latest/user-guide/overview", "title": "UiPath Maestro", "used_for": "durable orchestration"}
     ]
   },
-  "last_updated": "2026-08-28"
+  "last_updated": "2026-09-01T00:00:00+08:00"
 }

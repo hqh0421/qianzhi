@@ -63,7 +63,10 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
                 "web_api_fetch",
             ],
         )
-        self.assertEqual(definitions["rpa"].tools, ["run_browser_task", "cancel_browser_task"])
+        self.assertEqual(
+            definitions["rpa"].tools,
+            ["run_browser_task", "get_browser_task", "cancel_browser_task"],
+        )
         self.assertTrue(set(definitions["rpa"].tools).issubset(registry_names))
         self.assertTrue(
             {
@@ -250,6 +253,7 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
 
         for section in (
             "工作方式",
+            "任务规划与执行状态（强制）",
             "专业能力路由",
             "委派契约",
             "动态工具与外部集成",
@@ -271,6 +275,9 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("如果子智能体返回 `[需要澄清]`", prompt)
         self.assertIn("`executionStrategy=auto`", prompt)
         self.assertIn("`plan_and_execute`", prompt)
+        self.assertIn("owner、依赖关系和可核验的 successCriteria", prompt)
+        self.assertIn("`ok=true` 只表示调用成功", prompt)
+        self.assertIn("不得无限重试或无限重规划", prompt)
         self.assertIn("回答专业问题时默认不使用 emoji", prompt)
         self.assertIn("仅当用户明确要求", prompt)
         for definition in create_default_subagent_registry().list():
@@ -297,6 +304,9 @@ class SuperAgentToolPolicyTests(unittest.TestCase):
         self.assertIn("验收标准", definitions["skill"].system_prompt)
         self.assertIn("真实运行记录和 trace", definitions["workflow"].system_prompt)
         for definition in definitions.values():
+            self.assertIn("子任务规划与执行状态（强制）", definition.system_prompt)
+            self.assertIn("只执行运行时给出的当前步骤", definition.system_prompt)
+            self.assertIn("不得执行本领域职责之外的动作", definition.system_prompt)
             self.assertIn("意图确认协议（强制）", definition.system_prompt)
             self.assertIn("`[需要澄清]`", definition.system_prompt)
             self.assertIn("确认前状态：若尚未执行", definition.system_prompt)

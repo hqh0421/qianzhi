@@ -16,7 +16,8 @@ import {
 
 const llm: CatalogModel = {
   id: 'llm-1', name: 'Alpha Chat', type: 'llm', modelId: 'alpha-chat', baseUrl: '', fullUrl: null, apiKey: '',
-  temperature: 0.7, maxTokens: 12000, contextWindow: 128000, thinkingMode: false, isDefault: true, enabled: true, createdAt: 'now',
+  temperature: 0.7, maxTokens: 12000, contextWindow: 128000, thinkingMode: false, multimodalEnabled: false,
+  isDefault: true, enabled: true, createdAt: 'now',
 }
 const embedding: CatalogModel = { ...llm, id: 'embed-1', name: 'Vector One', type: 'text-embedding', modelId: 'vector-1', isDefault: false, enabled: false }
 const provider: CatalogProvider = {
@@ -34,6 +35,7 @@ test.describe('model settings pure model', () => {
     expect(createAddModelForm(provider)).toEqual({
       mode: 'create', providerId: 'alpha', name: '', modelId: '', type: 'llm', baseUrl: 'https://alpha.test/v1',
       fullUrl: false, apiKey: '', temperature: 0.7, maxTokens: 12000, contextWindow: 128000, thinkingMode: false,
+      multimodalEnabled: false,
     })
     expect(createEditModelForm(provider, llm)).toMatchObject({
       mode: 'edit', modelIdValue: 'llm-1', providerId: 'alpha', name: 'Alpha Chat', baseUrl: 'https://alpha.test/v1', fullUrl: false,

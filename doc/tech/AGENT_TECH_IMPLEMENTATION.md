@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-更新时间：2026-07-31
+更新时间：2026-09-01
 
 AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)。
 
@@ -631,6 +631,58 @@ flowchart TD
 V1 当前实现是独立规划调用、执行循环和一次重规划，不具备计划步骤级持久 checkpoint；完整可插拔
 `AgentStrategy`、时间旅行、跨实例恢复和 evaluator-optimizer 仍属于 V2，文档不得提前宣称完成。
 
+#### 6.1.2.1 通用规划引擎目标架构（2026-09-01）
+
+Plan-and-Execute 是复杂智能体任务的通用执行模式，不属于 RPA 专用能力。规划权分为两层：全局主
+Agent 是全局计划的 owner，负责跨领域任务图、委派、审批和最终交付；领域子智能体只拥有其被委派
+步骤内部的局部计划。Planner 是无工具、无状态的结构化计划生成组件，不直接执行动作、推进状态或
+宣布完成。
+
+```text
+Super Agent / Global Plan Owner
+  -> Global Planner（按需、无工具、结构化输出）
+  -> Plan Runtime（唯一状态权威）
+       -> Domain Sub-agent / Local Planner
+       -> Step Executor
+       -> Domain Verifier
+       -> Stall / Loop Detector
+       -> Local Repair or Bounded Replan
+  -> Final Judge
+```
+
+核心约束：
+
+- 模型只能提出或修订计划，不能直接修改`pending/ready/running/verifying/done/blocked/failed/skipped`
+  状态；状态由Plan Runtime持有并持久化。
+- 工具`ok=true`只代表调用成功，不能直接推进计划。领域Verifier必须返回统一Observation：
+  `outcome/stateChanged/evidence/failureCode/retryable/requiresReplan`；只有`outcome=passed`才能推进。
+- 全局计划步骤声明`owner/dependencies/successCriteria`；局部计划不得修改其他领域步骤或全局目标。
+- 失败优先修复当前步骤，只能修改当前及后续pending步骤；已验证步骤冻结。整体重规划有硬上限。
+- Runtime根据动作指纹、URL/资源版本、Observation和状态摘要检测无进展与循环，不能只依赖工具报错。
+- 长任务上下文只保留目标、当前步骤、最近动作、已确认事实、失败路径、阻塞点和下一目标；完整轨迹
+  写入trace/checkpoint，不反复灌入模型上下文。
+- 全部步骤完成后仍需Final Judge按整体成功条件检查证据覆盖；Judge不通过时返回缺口，不从头重跑。
+
+首期通用协议位于`backend/app/core/agent/plan_runtime.py`。迁移顺序为：通用PlanState与Observation
+协议 -> 子智能体执行循环接入 -> 局部重规划和停滞检测 -> RPA/Workflow等领域Verifier -> 全局计划
+与Final Judge。现有`_request_subagent_plan()`保留为局部Planner，后续全局Planner由`AgentRuntime`
+按跨领域复杂度按需调用。
+
+当前实现状态（2026-09-01）：
+
+- `PlanRuntimeState`已经统一维护计划版本、当前步骤、步骤状态、尝试次数、Observation、动作指纹和
+  轻量上下文账本；审批快照、步骤checkpoint和结束状态均持久化完整Plan Runtime。
+- 子智能体Plan-and-Execute已经接入通用Runtime；每轮只收到当前步骤，Verifier通过后才推进，失败
+  优先停留当前步骤并最多局部重规划一次。已验证步骤在修订计划中冻结。
+- 工作区超级智能体按确定性复杂度选择ReAct或Plan-and-Execute。复杂监督任务先做无工具全局规划，
+  全局Runtime调度领域owner；简单任务不增加规划调用。
+- 已接入默认领域Verifier注册表：RPA显式识别`partial/waiting_login/verification`，Workflow识别
+  DAG Validation和子任务Final Judge；其他领域先使用统一工具Observation适配器。
+- 已接入动作指纹与无状态变化计数，重复动作或连续无进展触发有界重规划；旧工具正文只在模型输入
+  副本中压缩，持久trace仍保留完整记录。
+- 子任务和全局任务结束均经过确定性Final Judge，只有全部必需步骤存在`passed`证据才返回计划成功。
+  后续可在评测证明有收益时叠加独立模型Judge，但不能替代确定性门禁。
+
 ### 6.1.3 2026-07-07 主页面 Agent 运行验证
 
 本轮排查主页面连续对话，确认当前运行路径如下：
@@ -966,3 +1018,18 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - https://openai.github.io/openai-agents-python/tools/
 - https://openai.github.io/openai-agents-python/running_agents/
 - https://langchain-ai.github.io/langgraph/agents/tools/
+## 13. 系统提示词工程专项
+
+系统提示词是 Agent 产品的核心运行时技术，决定角色边界、工具选择、执行状态、权限处理、验证和最终交付。
+本专题已经从本文拆分为独立的[系统提示词工程、运行时装配与评测架构](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)。
+
+专项文档基于 CL4R1T4S 中 Codex、Claude、Cursor、Cline、Devin、Manus、Replit、Windsurf、Bolt、Lovable
+和 ZCode 等样本，详细定义 Prompt 分层、PromptBlock/Composer/Manifest、标准写作规范、主 Agent 与
+子智能体模板、工具契约、执行状态机、上下文生命周期、安全与隐私、明鉴评测、版本治理和分阶段实施方案。
+
+本文只保留以下总架构约束：
+
+- Agent Runtime 负责执行、状态、审批、预算和 verifier，不能把硬门禁下放给自然语言提示词；
+- Prompt 通过确定性的 profile 和 block 装配，不再在 Runtime 中零散拼接；
+- Prompt 变更必须经过 golden suite、明鉴 Experiment、人工审阅、灰度和可回滚版本治理；
+- 生产实现进展继续在本文和项目总览维护，Prompt 规范与研究结论只在专项文档维护。

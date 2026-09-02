@@ -29,6 +29,7 @@ CONFIRMATION_REQUIRED_TOOLS = frozenset(
 )
 
 _READ_ONLY_TABLE_OPERATIONS = frozenset({"list_tables", "get_schema", "query_rows", "get_row"})
+_RPA_CONFIRMATION_ACTIONS = frozenset({"upload", "save_draft", "submit"})
 _ALWAYS_CONFIRMATION_TOOL_PREFIXES = (
     "workflow_tool_",
     "gmail_create_draft_",
@@ -68,6 +69,15 @@ def requires_confirmation(
     if dry_run:
         return False
     if tool_name.startswith(_ALWAYS_CONFIRMATION_TOOL_PREFIXES):
+        return True
+    if tool_name == "run_browser_task" and any(
+        str(step.get("action") or "") in _RPA_CONFIRMATION_ACTIONS
+        for step in (
+            list(arguments.get("steps") or [])
+            + list((arguments.get("workflowDefinition") or arguments.get("workflow_definition") or {}).get("steps") or [])
+        )
+        if isinstance(step, dict)
+    ):
         return True
     if approval_mode == "full_access":
         return False

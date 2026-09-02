@@ -24,14 +24,23 @@ from app.core.agent.abort import AbortError, AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.plan_runtime import (
+    PlanRuntimeState,
+    compact_plan_execution_messages,
+    create_default_plan_verifier_registry,
+    judge_plan_completion,
+    render_plan_ledger,
+)
 from app.core.agent.subagent import (
     SubAgentDefinition,
     SubAgentInput,
     SubAgentRegistry,
     _collect_block_id_mapping,
     _latest_workflow_preview,
+    _request_subagent_plan,
     run_subagent,
 )
+from app.core.agent.subagent_strategy import render_current_plan_step, render_subagent_execution_plan
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
@@ -877,14 +886,11 @@ class AgentRuntime:
                 messages.insert(0, {"role": "system", "content": f"你是一个智能助手。{react_prefix}"})
 
         elif execution_mode == "plan_and_execute":
-            # Plan & Execute 模式：两阶段执行
-            # 阶段 1：让 LLM 生成执行计划
+            # The runtime, not the model transcript, owns plan state.
             plan_prefix = (
                 "\n\n## 执行模式：Plan & Execute\n"
-                "请先输出一个 JSON 执行计划，格式如下：\n"
-                '```json\n{"steps": ["步骤1描述", "步骤2描述", ...]}\n```\n'
-                "然后按照计划逐步执行。每完成一步，输出该步的执行结果。\n"
-                "如果某步执行失败，可以调整后续计划。"
+                "全局计划由Plan Runtime管理。你每轮只能执行运行时提供的当前步骤；"
+                "不得自行跳步、修改完成状态或输出另一份计划。"
             )
             if messages and messages[0].get("role") == "system":
                 messages[0]["content"] = messages[0].get("content", "") + plan_prefix
@@ -900,6 +906,15 @@ class AgentRuntime:
         fatal_errors: list[str] = []
         consecutive_failures = 0  # 连续失败计数器，防止无限重试
         total_tokens = {"prompt": 0, "completion": 0, "total": 0}
+        global_plan: dict[str, Any] | None = None
+        global_plan_runtime: PlanRuntimeState | None = None
+        global_plan_source = ""
+        global_replan_count = 0
+        global_plan_verifiers = create_default_plan_verifier_registry()
+        global_task = next(
+            (str(item.get("content") or "") for item in reversed(messages) if item.get("role") == "user"),
+            "",
+        )
         last_content = ""
         context_window, context_window_source = _infer_context_window(model_name, model_config)
         max_completion_tokens = _completion_budget(model_config)
@@ -932,6 +947,37 @@ class AgentRuntime:
             )
             current_workflow_preview = resume_extra.get("workflowPreview", current_workflow_preview)
             current_block_id_mapping.update(resume_extra.get("blockIdMapping") or {})
+            stored_global_plan = resume_extra.get("globalPlanRuntime")
+            if isinstance(stored_global_plan, dict):
+                global_plan_runtime = PlanRuntimeState.model_validate(stored_global_plan)
+                global_plan = global_plan_runtime.model_dump(by_alias=True, mode="json")
+                global_plan_source = str(resume_extra.get("globalPlanSource") or "resume")
+                global_replan_count = int(resume_extra.get("globalReplanCount") or 0)
+
+        if execution_mode == "plan_and_execute" and global_plan_runtime is None:
+            global_plan, clarification, plan_tokens, global_plan_source = await _request_subagent_plan(
+                system_prompt=str(messages[0].get("content") or ""),
+                task=global_task,
+                model_name=model_name,
+                model_config=model_config,
+            )
+            for key in total_tokens:
+                total_tokens[key] += plan_tokens.get(key, 0)
+            if clarification:
+                return AgentRuntimeRunResponse(
+                    content=clarification,
+                    status="succeeded",
+                    model=model_name,
+                    tokens=total_tokens,
+                )
+            if global_plan is not None:
+                global_plan_runtime = PlanRuntimeState.from_plan(global_plan)
+                messages[0]["content"] += render_subagent_execution_plan(global_plan)
+                await _emit_progress(progress_callback, {
+                    "type": "global_plan_created",
+                    "stepCount": len(global_plan_runtime.steps),
+                    "source": global_plan_source,
+                })
 
         async def pause_for_approval(
             *,
@@ -966,6 +1012,13 @@ class AgentRuntime:
                 "webSearchCallCount": web_search_call_count,
                 "workflowPreview": current_workflow_preview,
                 "blockIdMapping": current_block_id_mapping,
+                "globalPlanRuntime": (
+                    global_plan_runtime.model_dump(by_alias=True, mode="json")
+                    if global_plan_runtime is not None
+                    else None
+                ),
+                "globalPlanSource": global_plan_source,
+                "globalReplanCount": global_replan_count,
             }
             if existing_state:
                 await update_runtime_state(
@@ -1017,11 +1070,62 @@ class AgentRuntime:
                 errors=[],
             )
 
+        async def checkpoint_global_plan(current_step: int) -> None:
+            """Persist the program-owned plan after every verified transition."""
+            nonlocal runtime_state_id
+            if (
+                global_plan_runtime is None
+                or not save_state
+                or session is None
+                or not conversation_id
+            ):
+                return
+            from app.services.agent_runtime_state_service import (
+                generate_runtime_state_id,
+                save_runtime_state,
+                update_runtime_state,
+            )
+
+            extra = {
+                "tokens": total_tokens,
+                "allToolCalls": [call.model_dump(by_alias=True) for call in all_tool_calls],
+                "successfulToolCounts": successful_tool_counts,
+                "webSearchCallCount": web_search_call_count,
+                "workflowPreview": current_workflow_preview,
+                "blockIdMapping": current_block_id_mapping,
+                "globalPlanRuntime": global_plan_runtime.model_dump(by_alias=True, mode="json"),
+                "globalPlanSource": global_plan_source,
+                "globalReplanCount": global_replan_count,
+            }
+            if runtime_state_id:
+                await update_runtime_state(
+                    session,
+                    runtime_state_id,
+                    messages=messages,
+                    current_step=current_step,
+                    status="running",
+                    extra=extra,
+                )
+            else:
+                runtime_state_id = generate_runtime_state_id()
+                await save_runtime_state(
+                    session,
+                    conversation_id=conversation_id,
+                    messages=messages,
+                    current_step=current_step,
+                    status="running",
+                    workflow_id=request.workflow_id,
+                    user_id=trusted_actor_id,
+                    extra=extra,
+                    state_id=runtime_state_id,
+                )
+
         for step in range(start_step, effective_max_steps):
             # Abort 检查：每步开始前检测取消信号
             if abort_signal and abort_signal.is_aborted:
                 logger.info("AgentRuntime run aborted at step %d", step)
                 break
+            tool_count_before_step = len(all_tool_calls)
             estimated_tokens = _estimate_payload_tokens(messages, openai_tools)
             estimated_total_with_completion = estimated_tokens["total"] + max_completion_tokens
             input_budget = max(0, context_window - max_completion_tokens)
@@ -1086,8 +1190,22 @@ class AgentRuntime:
                     finish_reason = "tool_calls"
                     replay_tool_calls = None
                 else:
+                    execution_messages = messages
+                    if global_plan_runtime is not None:
+                        global_plan_runtime.start_current_step()
+                        execution_messages = [
+                            *compact_plan_execution_messages(messages),
+                            {
+                                "role": "system",
+                                "content": render_current_plan_step(
+                                    global_plan_runtime.model_dump(by_alias=True, mode="json"),
+                                    global_plan_runtime.current_step_index,
+                                ),
+                            },
+                            {"role": "system", "content": render_plan_ledger(global_plan_runtime)},
+                        ]
                     content, tokens, api_tool_calls, finish_reason = await self._call_model_streaming(
-                        messages, model_name, model_config, openai_tools, request,
+                        execution_messages, model_name, model_config, openai_tools, request,
                         abort_signal=abort_signal,
                         progress_callback=progress_callback,
                     )
@@ -1300,6 +1418,8 @@ class AgentRuntime:
 
                     name = tc["name"]
                     arguments = tc["arguments"]
+                    if global_plan_runtime is not None:
+                        global_plan_runtime.record_action_fingerprint(name, arguments)
                     if name == "edit_workflow":
                         arguments.pop("workflow_id", None)
                         arguments.pop("workspace_id", None)
@@ -1740,7 +1860,80 @@ class AgentRuntime:
                             ),
                         })
                         consecutive_failures = 0
+
+                if global_plan_runtime is not None:
+                    current_global_step = global_plan_runtime.current_step()
+                    current_results = [
+                        call.result for call in all_tool_calls[tool_count_before_step:]
+                    ]
+                    if current_global_step is not None and current_results:
+                        observation = global_plan_verifiers.verify(
+                            str(current_global_step.owner or "super_agent"),
+                            current_global_step,
+                            current_results,
+                        )
+                        global_plan_runtime.apply_observation(observation)
+                        await checkpoint_global_plan(step + 1)
+                        if observation.outcome == "passed":
+                            messages.append({
+                                "role": "system",
+                                "content": (
+                                    f"全局计划步骤 {current_global_step.id} 已通过Verifier并完成。"
+                                    "下一轮只执行新的当前步骤。"
+                                ),
+                            })
+                        elif observation.outcome == "blocked":
+                            last_content = "全局计划当前步骤被外部状态阻塞，需要用户操作后继续。"
+                            break
+                        else:
+                            should_replan = (
+                                observation.requires_replan
+                                or global_plan_runtime.is_repeating()
+                                or global_plan_runtime.stagnant_observations >= 3
+                                or observation.outcome == "failed"
+                            )
+                            if should_replan and global_replan_count < 1:
+                                revised_plan, clarification, replan_tokens, revised_source = (
+                                    await _request_subagent_plan(
+                                        system_prompt=str(messages[0].get("content") or ""),
+                                        task=global_task,
+                                        model_name=model_name,
+                                        model_config=model_config,
+                                        previous_plan=global_plan_runtime.model_dump(
+                                            by_alias=True, mode="json"
+                                        ),
+                                        observations=[{
+                                            "stepId": current_global_step.id,
+                                            **observation.model_dump(by_alias=True, mode="json"),
+                                        }],
+                                    )
+                                )
+                                for key in total_tokens:
+                                    total_tokens[key] += replan_tokens.get(key, 0)
+                                global_replan_count += 1
+                                if clarification:
+                                    last_content = clarification
+                                    break
+                                if revised_plan is not None:
+                                    global_plan_runtime.apply_revised_plan(revised_plan)
+                                    global_plan_source = revised_source
+                                    await checkpoint_global_plan(step + 1)
+                                    await _emit_progress(progress_callback, {
+                                        "type": "global_plan_replanned",
+                                        "replanCount": global_replan_count,
+                                        "stepCount": len(global_plan_runtime.steps),
+                                        "source": revised_source,
+                                    })
             else:
+                if global_plan_runtime is not None and not global_plan_runtime.completed:
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            "全局计划尚未通过最终验收，不能提前结束。"
+                            "请执行当前计划步骤；若确有外部阻塞，请明确说明阻塞证据。"
+                        ),
+                    })
+                    continue
                 # 模型没有返回 tool_calls，循环结束
                 break
 
@@ -1771,6 +1964,14 @@ class AgentRuntime:
                     str(exc)[:200],
                 )
         structured = self._extract_structured(last_content)
+        global_judgement = (
+            judge_plan_completion(global_plan_runtime)
+            if global_plan_runtime is not None
+            else None
+        )
+        if global_plan_runtime is not None:
+            structured["globalPlanRuntime"] = global_plan_runtime.model_dump(by_alias=True, mode="json")
+            structured["finalJudge"] = global_judgement.model_dump(by_alias=True, mode="json")
         if all_tool_calls and "toolCalls" not in structured:
             structured["toolCalls"] = [call.model_dump(by_alias=True) for call in all_tool_calls]
         citations = _collect_citations_from_tool_calls(all_tool_calls)
@@ -1781,8 +1982,10 @@ class AgentRuntime:
             status = "aborted"
             if abort_signal.reason:
                 all_errors.append(f"任务已取消: {abort_signal.reason}")
-        elif fatal_errors:
+        elif fatal_errors or (global_judgement is not None and not global_judgement.passed):
             status = "failed"
+            if global_judgement is not None and not global_judgement.passed:
+                all_errors.append("global_plan_final_judge_failed")
         else:
             status = "succeeded"
 
@@ -1826,7 +2029,16 @@ class AgentRuntime:
                         current_step=step + 1,
                         status=status,
                         error_message=error_msg,
-                        extra={"approvalAudit": approval_audit} if approval_audit else {},
+                        extra={
+                            **({"approvalAudit": approval_audit} if approval_audit else {}),
+                            "globalPlanRuntime": (
+                                global_plan_runtime.model_dump(by_alias=True, mode="json")
+                                if global_plan_runtime is not None
+                                else None
+                            ),
+                            "globalPlanSource": global_plan_source,
+                            "globalReplanCount": global_replan_count,
+                        },
                     )
                 else:
                     # 创建新状态
@@ -1841,6 +2053,13 @@ class AgentRuntime:
                         extra={
                             "tool_call_count": len(all_tool_calls),
                             "total_tokens": total_tokens,
+                            "globalPlanRuntime": (
+                                global_plan_runtime.model_dump(by_alias=True, mode="json")
+                                if global_plan_runtime is not None
+                                else None
+                            ),
+                            "globalPlanSource": global_plan_source,
+                            "globalReplanCount": global_replan_count,
                         },
                     )
                     runtime_state_id = state_info["id"]

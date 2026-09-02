@@ -1,0 +1,32 @@
+{
+  "analysis": {
+    "id": "agentic-browser-rpa-2026-09-01",
+    "timestamp": "2026-09-01T00:00:00+08:00",
+    "market": "agentic browser RPA",
+    "market_size": {"tam": {"value": "Unknown", "confidence": "low"}, "sam": {"value": "Unknown", "confidence": "low"}, "som": {"value": "Unknown", "confidence": "low"}},
+    "growth_rate": {"value": "Unknown", "confidence": "low"},
+    "key_trends": [
+      {"trend": "hybrid DOM and visual execution", "confidence": "high", "source": {"url": "https://docs.stagehand.dev/v3/basics/agent", "source_name": "Stagehand", "fetched_at": "2026-09-01"}},
+      {"trend": "deterministic execution with bounded AI healing", "confidence": "high", "source": {"url": "https://docs.uipath.com/agents/automation-cloud/latest/user-guide-ha/what-is-healing-agent", "source_name": "UiPath", "fetched_at": "2026-09-01"}},
+      {"trend": "persistent orchestration across robots, agents, APIs, and humans", "confidence": "high", "source": {"url": "https://docs.uipath.com/maestro/automation-cloud/latest/user-guide/overview", "source_name": "UiPath", "fetched_at": "2026-09-01"}},
+      {"trend": "open reproducible browser-agent benchmarks and trajectory traces", "confidence": "high", "source": {"url": "https://github.com/browser-use/benchmark", "source_name": "Browser Use", "fetched_at": "2026-09-01"}}
+    ],
+    "key_players": [
+      {"name": "Browser Use", "market_share": "Unknown", "confidence": "high", "source": {"url": "https://github.com/browser-use/browser-use", "source_name": "Browser Use", "fetched_at": "2026-09-01"}},
+      {"name": "Stagehand", "market_share": "Unknown", "confidence": "high", "source": {"url": "https://docs.stagehand.dev/v3/basics/agent", "source_name": "Stagehand", "fetched_at": "2026-09-01"}},
+      {"name": "Skyvern", "market_share": "Unknown", "confidence": "high", "source": {"url": "https://github.com/Skyvern-AI/skyvern", "source_name": "Skyvern", "fetched_at": "2026-09-01"}},
+      {"name": "UiPath", "market_share": "Unknown", "confidence": "high", "source": {"url": "https://docs.uipath.com/maestro/automation-cloud/latest/user-guide/overview", "source_name": "UiPath", "fetched_at": "2026-09-01"}}
+    ],
+    "opportunities": [{"opportunity": "combine a controlled deterministic executor with bounded semantic and visual proposal drivers", "confidence": "high", "basis": "cross-source architecture comparison"}],
+    "threats": [{"threat": "unbounded autonomous browser loops remain difficult to reproduce, govern, and recover", "confidence": "medium", "source": {"url": "https://developers.openai.com/api/docs/guides/tools-computer-use", "source_name": "OpenAI", "fetched_at": "2026-09-01"}}]
+  },
+  "search_record": {
+    "search_queries_used": ["agentic browser RPA architecture tools stability 2026", "browser automation healing orchestration official 2026"],
+    "sources_accessed": [
+      {"url": "https://docs.stagehand.dev/v3/basics/agent", "title": "Stagehand Agent", "used_for": "hybrid execution trend"},
+      {"url": "https://docs.uipath.com/agents/automation-cloud/latest/user-guide-ha/what-is-healing-agent", "title": "UiPath Healing Agent", "used_for": "healing trend"},
+      {"url": "https://github.com/browser-use/benchmark", "title": "Browser Use Benchmark", "used_for": "evaluation trend"}
+    ]
+  },
+  "last_updated": "2026-09-01T00:00:00+08:00"
+}

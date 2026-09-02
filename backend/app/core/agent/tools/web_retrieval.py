@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import tempfile
@@ -17,10 +18,18 @@ from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from redis.asyncio import Redis
 from pydantic import Field, model_validator
+from redis.asyncio import Redis
 
 from app.config import settings
+from app.core.agent.rpa_healing import healing_commands
+from app.core.agent.rpa_login_detection import (
+    extract_screenshot_base64,
+    strip_screenshot_payloads,
+    vision_login_required,
+)
+from app.core.agent.rpa_verification import build_rpa_write_audit, classify_rpa_failure, verify_browser_task
+from app.core.agent.rpa_workflow import compile_rpa_workflow, replay_rpa_workflow
 from app.core.agent.tools.browser import (
     _browser_launch_args,
     _browser_use_extract,
@@ -41,7 +50,11 @@ from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutio
 from app.core.agent.tools.web_fetch import _is_private_host, _web_fetch
 from app.core.agent.tools.web_search import _web_search
 from app.schemas.model import BaseSchema
+from app.services import identity_service
+from app.services.rpa_browser_task_service import RpaBrowserTaskService
 from app.services.rpa_worker_service import RpaWorkerError, RpaWorkerService
+
+logger = logging.getLogger(__name__)
 
 RouteMode = Literal["auto", "simple", "rpa"]
 RetrievalIntent = Literal["auto", "search", "read", "site_search", "interact", "download"]
@@ -50,12 +63,18 @@ WorkflowAction = Literal[
     "wait_for",
     "click",
     "fill_search",
+    "fill_field",
     "select",
     "scroll",
     "paginate",
     "extract",
     "download_public_file",
+    "upload",
+    "save_draft",
+    "submit",
 ]
+
+_RPA_WRITE_ACTIONS = frozenset({"fill_field", "upload", "save_draft", "submit"})
 
 _WRITE_ACTION_PATTERN = re.compile(
     r"(提交|确认提交|支付|付款|购买|下单|删除|发布|发送|上传|注册|注销|保存修改|"
@@ -63,9 +82,13 @@ _WRITE_ACTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _ACCESS_CONTROL_PATTERN = re.compile(
-    r"(验证码|人机验证|二次验证|请先登录|需要登录|登录后|无权访问|访问被拒绝|"
+    # 中文站点的登录/访问控制文案高度碎片化（"扫码登录""登录超时，请重新登录"等），
+    # 词表只负责拦下高频文案；漏网情况由视觉登录检测兜底（_vision_login_required）。
+    r"(验证码|人机验证|二次验证|身份验证|请先登录|需要登录|登录后|无权访问|访问被拒绝|"
+    r"扫码登录|二维码登录|微信登录|账号登录|登录超时|重新登录|登录已过期|登录失效|"
+    r"会话过期|会话已过期|"
     r"\bcaptcha\b|\blog[\s-]?in\b|\bsign[\s-]?in\b|\bunauthorized\b|\bforbidden\b|"
-    r"\baccess denied\b)",
+    r"\baccess denied\b|\bsession expired\b|\blog back in\b|\bscan to log\b)",
     re.IGNORECASE,
 )
 _TARGET_NETWORK_FAILURE_PATTERN = re.compile(
@@ -104,6 +127,18 @@ def _rpa_max_download_bytes() -> int:
     return _bounded_env_int("RPA_MAX_DOWNLOAD_BYTES", 10 * 1024 * 1024, 1024, 50 * 1024 * 1024)
 
 
+def _rpa_session_idle_seconds() -> int:
+    return _bounded_env_int("RPA_SESSION_IDLE_SECONDS", 1800, 60, 86_400)
+
+
+def _rpa_session_max_lifetime_ms() -> int:
+    return _bounded_env_int("STEEL_SESSION_MAX_LIFETIME_MS", 86_400_000, 60_000, 86_400_000)
+
+
+def _rpa_session_registry_seconds() -> int:
+    return max(60, _rpa_session_max_lifetime_ms() // 1000)
+
+
 _RPA_SEMAPHORE = asyncio.Semaphore(_rpa_concurrency())
 _HOSTED_RPA_SESSIONS: dict[str, dict[str, Any]] = {}
 
@@ -114,6 +149,24 @@ def _shared_rpa_sessions_enabled() -> bool:
 
 def _rpa_session_key(session_id: str) -> str:
     return f"qianzhi:rpa:session:{session_id}"
+
+
+def _rpa_scope_key(workspace_id: str, actor_user_id: str, origin: str) -> str:
+    identity = f"{workspace_id}\0{actor_user_id}\0{origin.lower()}"
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    return f"qianzhi:rpa:scope:{digest}"
+
+
+async def _save_scope_index(client: Redis, session_id: str, data: dict[str, Any], ttl_seconds: int) -> None:
+    await client.set(
+        _rpa_scope_key(
+            str(data.get("workspaceId") or "default"),
+            str(data.get("actorUserId") or "anonymous"),
+            _normalized_origin(str(data.get("targetUrl") or "")),
+        ),
+        session_id,
+        ex=ttl_seconds,
+    )
 
 
 def _rpa_session_redis() -> Redis:
@@ -136,10 +189,35 @@ async def _save_hosted_session(session_id: str, data: dict[str, Any], ttl_second
         conversation_id = str(data.get("conversationId") or "")
         if conversation_id:
             await client.set(f"qianzhi:rpa:conversation:{conversation_id}", session_id, ex=ttl_seconds)
+        await _save_scope_index(client, session_id, data, ttl_seconds)
     except Exception as exc:
         # Redis outage degrades to the process-local cache; Steel remains usable.
         logger.warning("RPA shared session write failed; using process-local fallback: %s", type(exc).__name__)
         return
+    finally:
+        await client.aclose()
+
+
+async def _touch_hosted_session(session_id: str, data: dict[str, Any]) -> None:
+    """Apply sliding idle expiry whenever an owned browser session is actively used."""
+    # Live View interactions happen inside Steel's cross-origin iframe and cannot
+    # refresh this control-plane index. Keep the index for the absolute session
+    # lifetime; Steel itself enforces the shorter activity-aware idle timeout.
+    ttl_seconds = _rpa_session_registry_seconds()
+    data["expiresAt"] = monotonic() + ttl_seconds
+    _HOSTED_RPA_SESSIONS[session_id] = data
+    if not _shared_rpa_sessions_enabled():
+        return
+    client = _rpa_session_redis()
+    try:
+        session_key = _rpa_session_key(session_id)
+        await client.set(session_key, json.dumps(data), ex=ttl_seconds)
+        conversation_id = str(data.get("conversationId") or "")
+        if conversation_id:
+            await client.set(f"qianzhi:rpa:conversation:{conversation_id}", session_id, ex=ttl_seconds)
+        await _save_scope_index(client, session_id, data, ttl_seconds)
+    except Exception as exc:
+        logger.warning("RPA shared session refresh failed; using process-local fallback: %s", type(exc).__name__)
     finally:
         await client.aclose()
 
@@ -191,6 +269,32 @@ async def _find_conversation_session(conversation_id: str) -> tuple[str, dict[st
     return (session_id, data) if data else None
 
 
+async def _find_scoped_session(
+    *, workspace_id: str, actor_user_id: str, origin: str
+) -> tuple[str, dict[str, Any]] | None:
+    for session_id, data in _HOSTED_RPA_SESSIONS.items():
+        if (
+            data.get("workspaceId") == workspace_id
+            and data.get("actorUserId") == actor_user_id
+            and _normalized_origin(str(data.get("targetUrl") or "")) == origin
+        ):
+            return session_id, data
+    if not _shared_rpa_sessions_enabled():
+        return None
+    client = _rpa_session_redis()
+    try:
+        session_id = await client.get(_rpa_scope_key(workspace_id, actor_user_id, origin))
+        if not session_id:
+            return None
+    except Exception as exc:
+        logger.warning("RPA scoped session lookup failed: %s", type(exc).__name__)
+        return None
+    finally:
+        await client.aclose()
+    data = await _get_hosted_session(session_id)
+    return (session_id, data) if data else None
+
+
 async def _delete_hosted_session(session_id: str) -> dict[str, Any] | None:
     data = _HOSTED_RPA_SESSIONS.pop(session_id, None)
     if not _shared_rpa_sessions_enabled():
@@ -208,6 +312,14 @@ async def _delete_hosted_session(session_id: str) -> dict[str, Any] | None:
             index_key = f"qianzhi:rpa:conversation:{conversation_id}"
             if await client.get(index_key) == session_id:
                 await client.delete(index_key)
+        if data:
+            scope_key = _rpa_scope_key(
+                str(data.get("workspaceId") or "default"),
+                str(data.get("actorUserId") or "anonymous"),
+                _normalized_origin(str(data.get("targetUrl") or "")),
+            )
+            if await client.get(scope_key) == session_id:
+                await client.delete(scope_key)
         return data
     except Exception as exc:
         logger.warning("RPA shared session cleanup failed: %s", type(exc).__name__)
@@ -235,8 +347,9 @@ async def _create_hosted_login_session(
     api_key = os.environ.get("STEEL_API_KEY", "").strip()
     if api_key:
         headers["steel-api-key"] = api_key
-    timeout_ms = _bounded_env_int("STEEL_SESSION_TIMEOUT_MS", 900_000, 60_000, 3_600_000)
-    body: dict[str, Any] = {"timeout": timeout_ms, "inactivityTimeout": timeout_ms}
+    timeout_ms = _rpa_session_max_lifetime_ms()
+    inactivity_timeout_ms = _rpa_session_idle_seconds() * 1000
+    body: dict[str, Any] = {"timeout": timeout_ms, "inactivityTimeout": inactivity_timeout_ms}
     async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
         created = await client.post(f"{steel_url}/v1/sessions", headers=headers, json=body)
         created.raise_for_status()
@@ -279,9 +392,9 @@ async def _create_hosted_login_session(
         "workspaceId": workspace_id,
         "conversationId": conversation_id,
         "targetUrl": url,
-        "expiresAt": monotonic() + (timeout_ms / 1000),
+        "expiresAt": monotonic() + _rpa_session_registry_seconds(),
     }
-    await _save_hosted_session(session_id, stored_session, max(60, timeout_ms // 1000))
+    await _save_hosted_session(session_id, stored_session, _rpa_session_registry_seconds())
     return {
         "provider": "steel",
         "sessionId": session_id,
@@ -318,27 +431,113 @@ def _worker_commands(url: str, steps: list[dict[str, Any]], *, new_session: bool
         elif action in {"click", "paginate"}:
             for _ in range(int(step.get("repeat") or 1)):
                 commands.append({"action": "click", "selector": selector})
-        elif action == "fill_search":
-            commands.append({"action": "fill", "selector": selector, "value": str(step.get("value") or "")})
+        elif action in {"fill_search", "fill_field"}:
+            commands.append(
+                {
+                    "action": "fill",
+                    "semanticAction": action,
+                    "selector": selector,
+                    "value": str(step.get("value") or ""),
+                    "snapshotId": str(step.get("snapshot_id") or step.get("snapshotId") or ""),
+                    "expectedText": str(step.get("expected_text") or step.get("expectedText") or ""),
+                }
+            )
         elif action == "select":
             commands.append({"action": "select", "selector": selector, "value": str(step.get("value") or "")})
         elif action == "scroll":
             commands.append({"action": "scroll", "distance": int(step.get("distance") or 800)})
         elif action == "wait_for":
-            commands.append({"action": "wait", "ms": int(step.get("wait_ms") or 500)})
+            expected_text = str(
+                step.get("expected_text") or step.get("expectedText") or step.get("value") or ""
+            )
+            commands.append(
+                {
+                    "action": "wait_for",
+                    "selector": selector or "body",
+                    "expectedText": expected_text,
+                }
+            )
+        elif action == "upload":
+            commands.append(
+                {
+                    "action": "upload",
+                    "selector": selector,
+                    "filePath": str(step.get("file_ref") or step.get("fileRef") or ""),
+                    "snapshotId": str(step.get("snapshot_id") or step.get("snapshotId") or ""),
+                    "expectedText": str(step.get("expected_text") or step.get("expectedText") or ""),
+                    "idempotencyKey": str(step.get("idempotency_key") or step.get("idempotencyKey") or ""),
+                }
+            )
+        elif action in {"save_draft", "submit"}:
+            commands.append(
+                {
+                    "action": "click",
+                    "semanticAction": action,
+                    "selector": selector,
+                    "snapshotId": str(step.get("snapshot_id") or step.get("snapshotId") or ""),
+                    "expectedText": str(step.get("expected_text") or step.get("expectedText") or ""),
+                    "idempotencyKey": str(step.get("idempotency_key") or step.get("idempotencyKey") or ""),
+                }
+            )
         elif action == "extract":
             commands.append({"action": "snapshot"})
         else:
             raise RpaWorkerError(f"RPA Worker暂不支持动作：{action}")
     if not commands or commands[-1].get("action") != "snapshot":
         commands.append({"action": "snapshot"})
+    # 末尾截图供视觉登录检测兜底；Worker 单次运行最多 20 条命令，超限时放弃截图。
+    if len(commands) < 20:
+        commands.append({"action": "screenshot"})
     return commands
+
+
+async def _audit_rpa_write(
+    session: Any | None,
+    *,
+    workspace_id: str,
+    actor_user_id: str,
+    browser_session_id: str,
+    requested_steps: list[dict[str, Any]],
+    worker_steps: list[dict[str, Any]],
+) -> dict[str, Any]:
+    metadata = build_rpa_write_audit(requested_steps, worker_steps)
+    if session is not None and actor_user_id not in {"", "anonymous"}:
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=actor_user_id,
+            action="rpa.browser_write_executed",
+            resource_type="rpa_browser_session",
+            resource_id=hashlib.sha256(browser_session_id.encode("utf-8")).hexdigest()[:24],
+            metadata=metadata,
+        )
+    return metadata
 
 
 class BrowserWorkflowStep(BaseSchema):
     action: WorkflowAction = Field(description="受约束浏览器动作")
-    selector: str | None = Field(default=None, max_length=500, description="Playwright locator 选择器")
-    value: str | None = Field(default=None, max_length=1000, description="搜索词或下拉选项值")
+    selector: str | None = Field(
+        default=None,
+        max_length=500,
+        description="定位器；可用快照@e引用或稳定的CSS/text=文本选择器",
+    )
+    value: str | None = Field(
+        default=None,
+        max_length=1000,
+        description="输入/选择值；wait_for时也兼容作为等待文本",
+    )
+    file_ref: str | None = Field(
+        default=None, alias="fileRef", max_length=1000, description="已授权并暂存于RPA上传区的文件路径"
+    )
+    snapshot_id: str | None = Field(
+        default=None, alias="snapshotId", max_length=128, description="使用@e ref时必须绑定的快照版本"
+    )
+    expected_text: str | None = Field(
+        default=None, alias="expectedText", max_length=500, description="动作完成后页面必须出现的文本"
+    )
+    idempotency_key: str | None = Field(
+        default=None, alias="idempotencyKey", min_length=8, max_length=128, description="写入动作防重复键"
+    )
     url: str | None = Field(default=None, max_length=2000, description="goto 动作的同源 URL")
     repeat: int = Field(default=1, ge=1, le=10, description="paginate 重复次数")
     distance: int = Field(default=800, ge=-5000, le=5000, description="scroll 垂直距离")
@@ -352,18 +551,33 @@ class BrowserWorkflowStep(BaseSchema):
         if (
             self.action
             in {
-                "wait_for",
                 "click",
                 "fill_search",
+                "fill_field",
                 "select",
                 "paginate",
                 "download_public_file",
+                "upload",
+                "save_draft",
+                "submit",
             }
             and not self.selector
         ):
             raise ValueError(f"{self.action} 动作需要 selector")
-        if self.action in {"fill_search", "select"} and self.value is None:
+        if self.action == "wait_for" and not self.selector and not self.expected_text and not self.value:
+            raise ValueError("wait_for 动作需要 selector、expectedText 或 value（等待文本）")
+        if self.action == "wait_for" and not self.expected_text and self.value:
+            self.expected_text = self.value
+        if self.action in {"fill_search", "fill_field", "select"} and self.value is None:
             raise ValueError(f"{self.action} 动作需要 value")
+        if self.action == "upload" and not self.file_ref:
+            raise ValueError("upload 动作需要 fileRef")
+        if self.action in {"upload", "save_draft", "submit"} and not self.idempotency_key:
+            raise ValueError(f"{self.action} 动作需要 idempotencyKey")
+        if self.action in {"save_draft", "submit"} and not self.expected_text:
+            raise ValueError(f"{self.action} 动作需要 expectedText 作为执行后验证条件")
+        if (self.selector or "").startswith("@e") and not self.snapshot_id:
+            raise ValueError("使用元素 ref 的动作必须提供 snapshotId")
         return self
 
 
@@ -423,21 +637,68 @@ class BrowserTaskInput(BaseSchema):
     )
     max_steps: int = Field(default=10, alias="maxSteps", ge=1, le=20, description="AI 浏览器最大步数")
     timeout_seconds: int = Field(default=60, alias="timeoutSeconds", ge=10, le=120)
+    success_criteria: dict[str, Any] = Field(
+        default_factory=dict,
+        alias="successCriteria",
+        description="独立结果验证条件：text_contains、text_not_contains、minimum_text_length",
+    )
+    workflow_definition: dict[str, Any] | None = Field(
+        default=None,
+        alias="workflowDefinition",
+        description="此前成功任务生成的 rpa-workflow/v1 定义；提供时优先确定性回放",
+    )
+    workflow_inputs: dict[str, Any] = Field(
+        default_factory=dict,
+        alias="workflowInputs",
+        description="确定性回放所需参数；值只在执行时绑定，不写入workflow定义",
+    )
     browser_session_id: str | None = Field(
         default=None,
         alias="browserSessionId",
         max_length=128,
         description="继续上一次Steel浏览器会话；只能使用工具先前返回的sessionId",
     )
+    keep_session: bool = Field(
+        default=True,
+        alias="keepSession",
+        description="任务完成后是否保留托管浏览器和登录态；默认保留至会话TTL，用户取消时立即回收",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def infer_url_from_goto_step(cls, value: Any) -> Any:
+        """Tolerate an LLM omitting the duplicated top-level URL.
+
+        The deterministic workflow already carries the authoritative URL on
+        its first goto step, so rejecting this payload only causes a costly
+        model repair round without improving safety.
+        """
+        if not isinstance(value, dict) or value.get("url"):
+            return value
+        for step in value.get("steps") or []:
+            if isinstance(step, dict) and step.get("action") == "goto" and step.get("url"):
+                return {**value, "url": step["url"]}
+        return value
 
 
 class CancelBrowserTaskInput(BaseSchema):
-    browser_session_id: str = Field(
+    browser_session_id: str | None = Field(
+        default=None,
         alias="browserSessionId",
-        min_length=1,
         max_length=128,
         description="run_browser_task返回的云端浏览器sessionId",
     )
+    task_id: str | None = Field(default=None, alias="taskId", max_length=64, description="持久化RPA任务ID")
+
+    @model_validator(mode="after")
+    def validate_identifier(self) -> "CancelBrowserTaskInput":
+        if not self.browser_session_id and not self.task_id:
+            raise ValueError("browserSessionId 和 taskId 至少提供一个")
+        return self
+
+
+class GetBrowserTaskInput(BaseSchema):
+    task_id: str = Field(alias="taskId", min_length=1, max_length=64, description="持久化RPA任务ID")
 
 
 @dataclass
@@ -1208,14 +1469,160 @@ async def _web_retrieve(payload: dict[str, Any], session: Any | None) -> AgentTo
         )
 
 
+async def _start_durable_rpa_task(
+    session: Any | None,
+    *,
+    task_id: str,
+    workspace_id: str,
+    actor_user_id: str,
+    conversation_id: str,
+    browser_session_id: str,
+    url: str,
+    objective: str,
+    execution_mode: str,
+) -> Any | None:
+    if session is None:
+        return None
+    async with session.begin_nested():
+        service = RpaBrowserTaskService(session)
+        await service.expire_stale(older_than_seconds=_bounded_env_int("RPA_TASK_STALE_SECONDS", 900, 60, 86_400))
+        return await service.start(
+            task_id=task_id,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            conversation_id=conversation_id,
+            browser_session_id=browser_session_id,
+            origin=_normalized_origin(url),
+            objective=objective,
+            execution_mode=execution_mode,
+        )
+
+
+async def _record_durable_rpa_result(
+    session: Any | None,
+    task: Any | None,
+    *,
+    status: str,
+    worker_steps: list[dict[str, Any]],
+    failure_code: str | None = None,
+    workflow_definition: dict[str, Any] | None = None,
+) -> None:
+    if session is None or task is None:
+        return
+    async with session.begin_nested():
+        await RpaBrowserTaskService(session).record_result(
+            task,
+            status=status,
+            worker_steps=worker_steps,
+            failure_code=failure_code,
+            workflow_definition=workflow_definition,
+        )
+
+
+def _durable_task_payload(task: Any) -> dict[str, Any]:
+    steps = sorted(list(task.steps or []), key=lambda item: item.sequence)
+    return {
+        "taskId": task.id,
+        "status": task.status,
+        "origin": task.origin,
+        "objective": task.objective,
+        "executionMode": task.execution_mode,
+        "failureCode": task.failure_code,
+        "checkpoint": task.checkpoint or {},
+        "workflowDefinition": task.workflow_definition or None,
+        "steps": [
+            {
+                "sequence": step.sequence,
+                "action": step.action,
+                "status": step.status,
+                "snapshotId": step.snapshot_id,
+                "navigationVersion": step.navigation_version,
+                "failureCode": step.failure_code,
+                "postconditionPassed": step.postcondition_passed,
+                "durationMs": step.duration_ms,
+            }
+            for step in steps
+        ],
+    }
+
+
+async def _get_browser_task(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
+    if session is None:
+        return AgentToolExecutionResult(ok=False, summary="RPA任务存储不可用")
+    task = await RpaBrowserTaskService(session).get_owned(
+        str(payload.get("task_id") or ""),
+        workspace_id=str(payload.get("workspace_id") or "default"),
+        actor_user_id=str(payload.get("actor_user_id") or "anonymous"),
+    )
+    if task is None:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="RPA任务不存在或不属于当前用户",
+            data={"status": "failed", "reasonCode": "rpa_task_not_available"},
+        )
+    return AgentToolExecutionResult(ok=True, summary="已读取RPA任务状态", data=_durable_task_payload(task))
+
+
+def _waiting_login_result(
+    *,
+    url: str,
+    objective: str,
+    has_write_actions: bool,
+    browser_session_id: str,
+    public_browser: dict[str, Any],
+    worker_steps: list[dict[str, Any]],
+    write_audit: dict[str, Any] | None,
+    run_id: str,
+    detection: str,
+) -> AgentToolExecutionResult:
+    return AgentToolExecutionResult(
+        ok=True,
+        summary="该网站需要用户登录；请在下方安全浏览器中完成登录，完成后告诉我继续",
+        data={
+            "status": "waiting_login",
+            "reasonCode": "user_login_required",
+            "requiresUserAction": True,
+            "userAction": "login_in_hosted_browser",
+            "targetOrigin": _normalized_origin(url),
+            "objective": objective,
+            "readOnly": not has_write_actions,
+            "engine": "agent_browser",
+            "browserSessionId": browser_session_id,
+            "hostedBrowser": public_browser,
+            "steps": worker_steps,
+            "writeAudit": write_audit,
+            "loginDetection": detection,
+            "taskId": run_id,
+        },
+    )
+
+
 async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
-    """Run one read-only browser objective through deterministic or semantic OSS engines."""
+    """Run one policy-constrained browser objective through the isolated worker."""
     objective = str(payload.get("objective") or "").strip()
     url = str(payload.get("url") or "").strip()
     valid, reason = _validate_public_http_url(url)
     if not valid:
         return AgentToolExecutionResult(ok=False, summary=f"浏览器任务拒绝访问：{reason}", errors=[reason])
-    steps = list(payload.get("steps") or [])
+    workflow_definition = payload.get("workflow_definition") or payload.get("workflowDefinition")
+    workflow_replay = bool(workflow_definition)
+    try:
+        steps = (
+            replay_rpa_workflow(
+                dict(workflow_definition),
+                url=url,
+                inputs=dict(payload.get("workflow_inputs") or payload.get("workflowInputs") or {}),
+            )
+            if workflow_replay
+            else list(payload.get("steps") or [])
+        )
+    except ValueError as exc:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="RPA Workflow 无法安全回放",
+            data={"status": "failed", "reasonCode": str(exc), "executionMode": "deterministic_replay"},
+        )
+    has_write_actions = any(str(step.get("action") or "") in _RPA_WRITE_ACTIONS for step in steps)
     if settings.rpa_worker_enabled and os.environ.get("STEEL_BROWSER_URL", "").strip():
         actor_user_id = str(payload.get("actor_user_id") or "anonymous")
         workspace_id = str(payload.get("workspace_id") or "default")
@@ -1223,8 +1630,20 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
         browser_session_id = str(payload.get("browser_session_id") or "").strip()
         if not browser_session_id and conversation_id:
             active_session = await _find_conversation_session(conversation_id)
-            if active_session:
+            if active_session and (
+                active_session[1].get("workspaceId") == workspace_id
+                and active_session[1].get("actorUserId") == actor_user_id
+                and _normalized_origin(str(active_session[1].get("targetUrl") or "")) == _normalized_origin(url)
+            ):
                 browser_session_id = active_session[0]
+        if not browser_session_id:
+            scoped_session = await _find_scoped_session(
+                workspace_id=workspace_id,
+                actor_user_id=actor_user_id,
+                origin=_normalized_origin(url),
+            )
+            if scoped_session:
+                browser_session_id = scoped_session[0]
         new_session = not browser_session_id
         if new_session:
             create_kwargs = {"actor_user_id": actor_user_id, "workspace_id": workspace_id}
@@ -1241,15 +1660,27 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
         if not session_data or (
             session_data.get("actorUserId") != actor_user_id
             or session_data.get("workspaceId") != workspace_id
-            or (session_data.get("conversationId") and session_data.get("conversationId") != conversation_id)
+            or _normalized_origin(str(session_data.get("targetUrl") or "")) != _normalized_origin(url)
         ):
             return AgentToolExecutionResult(
                 ok=False,
                 summary="浏览器会话不存在、已过期或不属于当前用户",
                 data={"status": "failed", "reasonCode": "browser_session_not_available"},
             )
+        await _touch_hosted_session(browser_session_id, session_data)
         commands = _worker_commands(url, steps, new_session=new_session)
         run_id = uuid.uuid4().hex
+        durable_task = await _start_durable_rpa_task(
+            session,
+            task_id=run_id,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            conversation_id=conversation_id,
+            browser_session_id=browser_session_id,
+            url=url,
+            objective=objective,
+            execution_mode="deterministic_replay" if workflow_replay else "agent_planned",
+        )
         worker = RpaWorkerService()
         try:
             async with _RPA_SEMAPHORE:
@@ -1266,9 +1697,15 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
         except asyncio.CancelledError:
             with suppress(RpaWorkerError):
                 await worker.cancel(run_id)
+            await _record_durable_rpa_result(
+                session, durable_task, status="cancelled", worker_steps=[], failure_code="user_cancelled"
+            )
             await _release_hosted_session(browser_session_id)
             raise
         except RpaWorkerError as exc:
+            await _record_durable_rpa_result(
+                session, durable_task, status="failed", worker_steps=[], failure_code="worker_failed"
+            )
             await _release_hosted_session(browser_session_id)
             return AgentToolExecutionResult(
                 ok=False,
@@ -1278,6 +1715,7 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                     "reasonCode": "rpa_worker_unavailable",
                     "engine": "agent_browser",
                     "sessionReleased": True,
+                    "taskId": run_id,
                 },
                 errors=[str(exc)],
             )
@@ -1285,33 +1723,114 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
             str(step.get("stdout") or "") + " " + str(step.get("stderr") or "")
             for step in worker_result.get("steps") or []
         )
+        screenshot_b64 = extract_screenshot_base64(worker_result.get("steps"))
+        strip_screenshot_payloads(worker_result.get("steps"))
+        await _touch_hosted_session(browser_session_id, session_data)
         public_browser = {
             "provider": "steel",
             "sessionId": browser_session_id,
             "liveViewUrl": session_data["liveViewUrl"],
         }
+        write_audit = (
+            await _audit_rpa_write(
+                session,
+                workspace_id=workspace_id,
+                actor_user_id=actor_user_id,
+                browser_session_id=browser_session_id,
+                requested_steps=steps,
+                worker_steps=list(worker_result.get("steps") or []),
+            )
+            if has_write_actions
+            else None
+        )
         if _ACCESS_CONTROL_PATTERN.search(output_text):
-            return AgentToolExecutionResult(
-                ok=True,
-                summary="该网站需要用户登录；请在下方安全浏览器中完成登录，完成后告诉我继续",
-                data={
-                    "status": "waiting_login",
-                    "reasonCode": "user_login_required",
-                    "requiresUserAction": True,
-                    "userAction": "login_in_hosted_browser",
-                    "targetOrigin": _normalized_origin(url),
-                    "objective": objective,
-                    "readOnly": True,
-                    "engine": "agent_browser",
-                    "browserSessionId": browser_session_id,
-                    "hostedBrowser": public_browser,
-                    "steps": worker_result.get("steps") or [],
-                },
+            await _record_durable_rpa_result(
+                session,
+                durable_task,
+                status="waiting_login",
+                worker_steps=list(worker_result.get("steps") or []),
+            )
+            return _waiting_login_result(
+                url=url,
+                objective=objective,
+                has_write_actions=has_write_actions,
+                browser_session_id=browser_session_id,
+                public_browser=public_browser,
+                worker_steps=worker_result.get("steps") or [],
+                write_audit=write_audit,
+                run_id=run_id,
+                detection="regex",
             )
         if worker_result.get("status") != "succeeded":
-            await _release_hosted_session(browser_session_id)
             timed_out = any(bool(step.get("timedOut")) for step in worker_result.get("steps") or [])
             target_unreachable = bool(_TARGET_NETWORK_FAILURE_PATTERN.search(output_text))
+            explicit_failure = next(
+                (str(step.get("failureCode")) for step in worker_result.get("steps") or [] if step.get("failureCode")),
+                "",
+            )
+            failure_code = explicit_failure or classify_rpa_failure(output_text)
+            recovery_commands = healing_commands(failure_code, attempt=1, has_write_actions=has_write_actions)
+            if recovery_commands and not target_unreachable:
+                with suppress(RpaWorkerError):
+                    recovery = await worker.run(
+                        run_id=uuid.uuid4().hex,
+                        workspace_id=re.sub(r"[^A-Za-z0-9_-]", "-", workspace_id)[:128] or "default",
+                        user_id=re.sub(r"[^A-Za-z0-9_-]", "-", actor_user_id)[:128] or "anonymous",
+                        browser_session_id=browser_session_id,
+                        cdp_url=session_data["cdpUrl"],
+                        allowed_domains=[urlparse(url).hostname or ""],
+                        commands=recovery_commands,
+                        timeout_seconds=min(int(payload.get("timeout_seconds") or 60), 30),
+                    )
+                    if recovery.get("status") == "succeeded":
+                        await _record_durable_rpa_result(
+                            session,
+                            durable_task,
+                            status="partial",
+                            worker_steps=[
+                                *list(worker_result.get("steps") or []),
+                                *list(recovery.get("steps") or []),
+                            ],
+                            failure_code=failure_code,
+                        )
+                        return AgentToolExecutionResult(
+                            ok=True,
+                            summary="浏览器步骤失败后已完成一次受限恢复观察；请使用新快照修正目标后继续",
+                            data={
+                                "status": "partial",
+                                "reasonCode": "rpa_bounded_healing_completed",
+                                "failureCode": failure_code,
+                                "engine": "agent_browser",
+                                "readOnly": True,
+                                "browserSessionId": browser_session_id,
+                                "hostedBrowser": public_browser,
+                                "steps": worker_result.get("steps") or [],
+                                "healing": {
+                                    "attempt": 1,
+                                    "maxAttempts": 1,
+                                    "commands": recovery_commands,
+                                    "steps": recovery.get("steps") or [],
+                                },
+                                "sessionReleased": False,
+                                "taskId": run_id,
+                            },
+                        )
+            # A page/selector/command failure does not imply that the hosted
+            # browser or its login state is unusable. Release only when the
+            # session itself is known lost (or the worker timed out).
+            fatal_failure = timed_out or target_unreachable or failure_code in {
+                "session_lost",
+                "worker_timeout",
+            }
+            if fatal_failure:
+                await _release_hosted_session(browser_session_id)
+            await _record_durable_rpa_result(
+                session,
+                durable_task,
+                status="timed_out" if timed_out else "failed",
+                worker_steps=list(worker_result.get("steps") or []),
+                failure_code=failure_code,
+            )
             return AgentToolExecutionResult(
                 ok=False,
                 summary=(
@@ -1320,7 +1839,11 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                     else (
                         "目标网站当前无法从云端浏览器访问，已跳过该站点并回收浏览器会话"
                         if target_unreachable
-                        else "云端浏览器执行失败，浏览器会话已回收"
+                        else (
+                            "浏览器动作未完成，会话已保留；请基于新快照修正后继续"
+                            if not fatal_failure
+                            else "云端浏览器执行失败，浏览器会话已回收"
+                        )
                     )
                 ),
                 data={
@@ -1328,11 +1851,18 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                     "reasonCode": (
                         "rpa_worker_timeout"
                         if timed_out
-                        else "target_site_unreachable" if target_unreachable else "rpa_worker_failed"
+                        else "target_site_unreachable"
+                        if target_unreachable
+                        else "rpa_worker_failed"
                     ),
+                    "failureCode": failure_code,
                     "engine": "agent_browser",
+                    "browserSessionId": None if fatal_failure else browser_session_id,
+                    "hostedBrowser": {} if fatal_failure else public_browser,
                     "steps": worker_result.get("steps") or [],
-                    "sessionReleased": True,
+                    "writeAudit": write_audit,
+                    "sessionReleased": fatal_failure,
+                    "taskId": run_id,
                 },
                 errors=[
                     "target site is unreachable from the browser runner"
@@ -1340,8 +1870,70 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                     else "agent-browser command failed"
                 ],
             )
+        # 视觉兜底：正则词表拦不下来的登录页（如"扫码登录"），交给多模态模型看截图判断。
+        if screenshot_b64 and await vision_login_required(
+            session,
+            workspace_id=workspace_id,
+            screenshot_base64=screenshot_b64,
+            url=url,
+        ):
+            await _record_durable_rpa_result(
+                session,
+                durable_task,
+                status="waiting_login",
+                worker_steps=list(worker_result.get("steps") or []),
+            )
+            return _waiting_login_result(
+                url=url,
+                objective=objective,
+                has_write_actions=has_write_actions,
+                browser_session_id=browser_session_id,
+                public_browser=public_browser,
+                worker_steps=worker_result.get("steps") or [],
+                write_audit=write_audit,
+                run_id=run_id,
+                detection="vision",
+            )
         completed = bool(steps and str(steps[-1].get("action") or "") == "extract")
-        if completed:
+        verification = (
+            verify_browser_task(
+                list(worker_result.get("steps") or []),
+                dict(payload.get("success_criteria") or payload.get("successCriteria") or {}),
+            )
+            if completed
+            else None
+        )
+        if completed and not verification["passed"]:
+            await _record_durable_rpa_result(
+                session,
+                durable_task,
+                status="partial",
+                worker_steps=list(worker_result.get("steps") or []),
+                failure_code="verification_failed",
+            )
+            return AgentToolExecutionResult(
+                ok=False,
+                summary="浏览器动作已执行，但独立结果验证未通过；会话保留以便修正或重试",
+                data={
+                    "status": "partial",
+                    "reasonCode": "verification_failed",
+                    "failureCode": "verification_failed",
+                    "engine": "agent_browser",
+                    "objective": objective,
+                    "url": url,
+                    "readOnly": not has_write_actions,
+                    "browserSessionId": browser_session_id,
+                    "hostedBrowser": public_browser,
+                    "steps": worker_result.get("steps") or [],
+                    "writeAudit": write_audit,
+                    "verification": verification,
+                    "sessionReleased": False,
+                    "taskId": run_id,
+                },
+            )
+        keep_session = bool(payload.get("keep_session", payload.get("keepSession", True)))
+        release_on_completion = completed and not keep_session
+        if release_on_completion:
             with suppress(RpaWorkerError):
                 await worker.run(
                     run_id=uuid.uuid4().hex,
@@ -1354,10 +1946,24 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                     timeout_seconds=10,
                 )
             await _release_hosted_session(browser_session_id)
+        workflow_draft = (
+            compile_rpa_workflow(objective=objective, url=url, steps=steps)
+            if completed and verification and verification["passed"]
+            else None
+        )
+        await _record_durable_rpa_result(
+            session,
+            durable_task,
+            status="succeeded" if completed else "partial",
+            worker_steps=list(worker_result.get("steps") or []),
+            workflow_definition=workflow_draft,
+        )
         return AgentToolExecutionResult(
             ok=True,
             summary=(
                 "云端浏览器任务已完成，浏览器会话已回收"
+                if release_on_completion
+                else "云端浏览器任务已完成，登录会话已保留，可继续执行后续任务"
                 if completed
                 else "已观察当前网页；请根据快照继续提供点击、筛选或提取步骤"
             ),
@@ -1367,11 +1973,28 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                 "engine": "agent_browser",
                 "objective": objective,
                 "url": url,
-                "readOnly": True,
-                "browserSessionId": None if completed else browser_session_id,
-                "hostedBrowser": {} if completed else public_browser,
+                "readOnly": not has_write_actions,
+                "browserSessionId": None if release_on_completion else browser_session_id,
+                "hostedBrowser": {} if release_on_completion else public_browser,
                 "steps": worker_result.get("steps") or [],
-                "sessionReleased": completed,
+                "writeAudit": write_audit,
+                "verification": verification,
+                "workflowDraft": workflow_draft,
+                "executionMode": "deterministic_replay" if workflow_replay else "agent_planned",
+                "sessionReleased": release_on_completion,
+                "taskId": run_id,
+            },
+        )
+
+    if has_write_actions:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="受控写入必须使用已启用的隔离 RPA Worker，当前运行环境不可执行写入",
+            data={
+                "status": "failed",
+                "reasonCode": "rpa_write_runtime_unavailable",
+                "failureCode": "worker_failed",
+                "readOnly": False,
             },
         )
 
@@ -1387,7 +2010,12 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
         return AgentToolExecutionResult(
             ok=result.ok,
             summary=result.summary,
-            data={"status": "succeeded" if result.ok else "failed", "engine": "playwright", "readOnly": True, **(result.data or {})},
+            data={
+                "status": "succeeded" if result.ok else "failed",
+                "engine": "playwright",
+                "readOnly": True,
+                **(result.data or {}),
+            },
             errors=result.errors,
         )
 
@@ -1406,9 +2034,7 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
         },
         session,
     )
-    result_text = " ".join(
-        [result.summary, *(result.errors or []), str((result.data or {}).get("result") or "")]
-    )
+    result_text = " ".join([result.summary, *(result.errors or []), str((result.data or {}).get("result") or "")])
     if not result.ok and _ACCESS_CONTROL_PATTERN.search(result_text):
         hosted_session: dict[str, str] | None = None
         hosted_error = ""
@@ -1430,7 +2056,7 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
                 "userAction": "login_in_hosted_browser",
                 "targetOrigin": _normalized_origin(url),
                 "objective": objective,
-                "readOnly": True,
+                "readOnly": not has_write_actions,
                 "hostedBrowser": hosted_session or {},
                 "hostedBrowserError": hosted_error,
             },
@@ -1443,7 +2069,7 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
             "engine": "browser_use",
             "objective": objective,
             "url": url,
-            "readOnly": True,
+            "readOnly": not has_write_actions,
             **(result.data or {}),
         },
         errors=result.errors,
@@ -1451,14 +2077,34 @@ async def _run_browser_task(payload: dict[str, Any], session: Any | None) -> Age
 
 
 async def _cancel_browser_task(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
-    del session
     browser_session_id = str(payload.get("browser_session_id") or "").strip()
+    task_id = str(payload.get("task_id") or "").strip()
     actor_user_id = str(payload.get("actor_user_id") or "anonymous")
     workspace_id = str(payload.get("workspace_id") or "default")
+    durable_task = None
+    if task_id and session is not None:
+        durable_task = await RpaBrowserTaskService(session).get_owned(
+            task_id, workspace_id=workspace_id, actor_user_id=actor_user_id
+        )
+        if durable_task is None:
+            return AgentToolExecutionResult(
+                ok=False,
+                summary="RPA任务不存在或不属于当前用户",
+                data={"status": "failed", "reasonCode": "rpa_task_not_available"},
+            )
+        if not browser_session_id and durable_task.conversation_id:
+            active_session = await _find_conversation_session(durable_task.conversation_id)
+            if active_session:
+                browser_session_id = active_session[0]
+    if not browser_session_id:
+        return AgentToolExecutionResult(
+            ok=False,
+            summary="RPA任务对应的浏览器会话已结束",
+            data={"status": "failed", "reasonCode": "browser_session_not_available"},
+        )
     session_data = await _get_hosted_session(browser_session_id)
     if not session_data or (
-        session_data.get("actorUserId") != actor_user_id
-        or session_data.get("workspaceId") != workspace_id
+        session_data.get("actorUserId") != actor_user_id or session_data.get("workspaceId") != workspace_id
     ):
         return AgentToolExecutionResult(
             ok=False,
@@ -1477,6 +2123,11 @@ async def _cancel_browser_task(payload: dict[str, Any], session: Any | None) -> 
             timeout_seconds=10,
         )
     await _release_hosted_session(browser_session_id)
+    if durable_task is not None:
+        async with session.begin_nested():
+            await RpaBrowserTaskService(session).cancel_owned(
+                task_id, workspace_id=workspace_id, actor_user_id=actor_user_id
+            )
     return AgentToolExecutionResult(
         ok=True,
         summary="RPA任务已取消，云端浏览器会话已回收",
@@ -1484,12 +2135,24 @@ async def _cancel_browser_task(payload: dict[str, Any], session: Any | None) -> 
             "status": "cancelled",
             "reasonCode": "user_cancelled",
             "browserSessionId": browser_session_id,
+            "taskId": task_id or None,
             "sessionReleased": True,
         },
     )
 
 
 def register_web_retrieval_tools(registry: AgentToolRegistry) -> None:
+    registry.register(
+        AgentToolDefinition(
+            name="get_browser_task",
+            title="查询浏览器任务",
+            description="按taskId查询当前用户的持久化RPA任务、步骤、检查点及可回放工作流；不返回会话密钥或敏感字段值。",
+            category="browser",
+            input_model=GetBrowserTaskInput,
+            executor=_get_browser_task,
+            defer_loading=False,
+        )
+    )
     registry.register(
         AgentToolDefinition(
             name="cancel_browser_task",
@@ -1504,11 +2167,12 @@ def register_web_retrieval_tools(registry: AgentToolRegistry) -> None:
     registry.register(
         AgentToolDefinition(
             name="run_browser_task",
-            title="执行只读浏览器任务",
+            title="执行受控浏览器任务",
             description=(
                 "执行一个受控云端浏览器目标。默认通过agent-browser远程CDP连接自托管Steel；"
-                "首次调用返回页面快照和browserSessionId，后续携带该ID与动作步骤继续，最后以extract完成并回收会话。"
-                "当前仅允许同站点的读取、点击、筛选、翻页和提取。"
+                "首次调用返回页面快照和browserSessionId，后续携带该ID与动作步骤继续；以extract完成后默认保留登录会话至TTL。"
+                "支持同站点读取、点击、筛选、翻页、普通字段填写，以及审批后的上传、保存草稿和提交；"
+                "删除、付款、发送、发布、权限与安全设置仍禁止。"
             ),
             category="browser",
             input_model=BrowserTaskInput,
