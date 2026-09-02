@@ -1,5 +1,7 @@
 # V1 智能体库与智能生成产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V1.0
 
 更新时间：2026-08-23
@@ -10,7 +12,7 @@
 
 关联模块：[通用超级智能体与会话](02-agent-conversation.md)、[插件与集成](07-plugins-integrations.md)、[运行与治理](08-operations-governance.md)
 
-技术方案：[AI 生成子智能体技术方案](../../tech/AI_AGENT_GENERATION_ARCHITECTURE.md)
+技术方案：[AI 生成子智能体技术方案](../../tech/agent/AI_AGENT_GENERATION_ARCHITECTURE.md)
 
 ## 1. 结论摘要
 
@@ -256,7 +258,7 @@ V2 即使调整内部 SDK 或正式 Agent Definition，也必须：
 - 工具的名称、描述和参数 schema 来自 Workflow Tool 发布记录；模型不能获得或覆盖内部 `workflowId`、发布版本和工作区参数。
 - Workflow Tool 停用、切换版本或权限变化后，新运行按最新有效绑定计算；已经开始的运行继续使用启动时解析出的不可变版本。
 - 子智能体调用 Workflow Tool 时继续复用审批、预算、调用链、SSE、停止、trace 和失败恢复能力。
-- 完整产品口径见[工作流自动化产品规划](03-workflow-automation.md)，实现方案见[Workflow-as-Tool 技术架构](../../tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)。
+- 完整产品口径见[工作流自动化产品规划](03-workflow-automation.md)，实现方案见[Workflow-as-Tool 技术架构](../../tech/workflow/WORKFLOW_AS_TOOL_ARCHITECTURE.md)。
 
 ### 8.3 权限计算
 
@@ -443,4 +445,4 @@ V1 采用“能力目录驱动的生成编译器”：
 6. 用户查看能力、风险、测试结果和 diff 后确认发布。
 7. 发布产生不可变 revision，可选绑定为超级智能体一级子智能体。
 
-模型不直接获得发布权限，不生成 Python，不创建任意 callable schema，不决定最终审批策略。完整模块、数据结构、接口、安全和测试方案见[AI 生成子智能体技术方案](../../tech/AI_AGENT_GENERATION_ARCHITECTURE.md)。
+模型不直接获得发布权限，不生成 Python，不创建任意 callable schema，不决定最终审批策略。完整模块、数据结构、接口、安全和测试方案见[AI 生成子智能体技术方案](../../tech/agent/AI_AGENT_GENERATION_ARCHITECTURE.md)。

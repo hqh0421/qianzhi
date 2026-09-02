@@ -1,5 +1,7 @@
 # V2 平台整体安全产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 ## 文档基本信息
 
 - 文档版本：v1.0
@@ -16,7 +18,7 @@
 
 状态：方案已确认；当前代码具备基础认证、工作区权限、凭据加密和审计能力，但完整多租户安全、密钥管理、RPA Viewer 隔离与安全运营仍属于 V2-A 生产门禁。
 
-关联文档：[生产运行与治理](08-production-governance.md)、[超级智能体 RPA](11-super-agent-rpa.md)、[技术安全架构](../../tech/PLATFORM_SECURITY_ARCHITECTURE.md)
+关联文档：[生产运行与治理](08-production-governance.md)、[超级智能体 RPA](11-super-agent-rpa.md)、[技术安全架构](../../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md)
 
 ## 1. 项目概述
 

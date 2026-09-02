@@ -96,3 +96,21 @@ pnpm accept:v1
 ## 内部脚本
 
 `dev-celery-worker.ps1` 由 `dev.ps1` 调用，不作为独立用户入口。
+
+## 文档治理脚本
+
+以下 `.mjs` 文件是使用 Node.js ES Module 格式编写的文档维护工具，不是产品运行代码或烟测脚本：
+
+| 脚本 | 用途 |
+| :--- | :--- |
+| `standardize-docs.mjs` | 维护 `doc/tech` 模块目录、修复迁移后的文档引用，并为 `doc/` 下文档补齐统一版本元数据 |
+| `check-markdown-links.mjs` | 扫描 `doc/` 下 Markdown 本地链接，发现不存在的目标时返回失败状态 |
+
+统一执行入口：
+
+```powershell
+pnpm docs:standardize
+pnpm docs:check
+```
+
+历史 RPA 基础设施和产品层登录烟测脚本已在验收完成后删除。后续持续回归由自动化测试和部署验收门禁承接。

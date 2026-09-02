@@ -1,12 +1,14 @@
 # 用户管理专项进度
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-08-23
 
 状态：V1 ToC 主链已封板；本文仅跟踪 V2 企业身份、权限与安全运营缺口。
 
 产品方案：[用户管理](../prd/USER_MANAGEMENT.md)
 
-技术方案：[用户管理与权限](../tech/USER_MANAGEMENT_REFERENCE.md)
+技术方案：[用户管理与权限](../tech/platform/USER_MANAGEMENT_REFERENCE.md)
 
 ## 当前基线
 

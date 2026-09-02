@@ -1,5 +1,7 @@
 # V1 用户与工作区产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 更新时间：2026-07-20
 
 状态：V1 账号、会话、工作区和基础资源隔离主链已封板
@@ -104,4 +106,4 @@ V1 使用固定角色：
 
 现有 `user → workspace_member → workspace → resource` 关系保持不变，在 workspace 之上增加企业和组织目录；认证、授权与审计分别演进，避免把组织、角色和会话耦合为一个模块。
 
-详细跨版本方案见 [../USER_MANAGEMENT.md](../USER_MANAGEMENT.md)，技术基线见 [../../tech/USER_MANAGEMENT_REFERENCE.md](../../tech/USER_MANAGEMENT_REFERENCE.md)。
+详细跨版本方案见 [../USER_MANAGEMENT.md](../USER_MANAGEMENT.md)，技术基线见 [../../tech/USER_MANAGEMENT_REFERENCE.md](../../tech/platform/USER_MANAGEMENT_REFERENCE.md)。

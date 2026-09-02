@@ -1,5 +1,7 @@
 # RPA 浏览器智能体方案调研
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 研究资料｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 日期：2026-09-01  
 范围：Browser Use、Stagehand、Playwright MCP、Skyvern、OpenAI Computer Use、UiPath，以及千智现状。
 

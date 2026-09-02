@@ -1,14 +1,16 @@
 # 动态页面抓取专项进度
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-08-31
 
 状态：已提升为 V2-A 首批 P0；优先修复 URL 获取与 `web_fetch` 失败主链，再完成降级、展示和生产治理。
 
-技术方案：[动态页面抓取与双路径联网](../tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)
+技术方案：[动态页面抓取与双路径联网](../tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)
 
 V2 优先计划：[联网获取与 Skill 执行可靠性专项](../prd/v2/10-web-and-skill-reliability.md)
 
-超级智能体 RPA：[产品规划](../prd/v2/11-super-agent-rpa.md)、[技术架构](../tech/SUPER_AGENT_RPA_ARCHITECTURE.md)
+超级智能体 RPA：[产品规划](../prd/v2/11-super-agent-rpa.md)、[技术架构](../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md)
 
 ## 当前基线
 

@@ -1,5 +1,7 @@
 # 参考项目调研索引
 
+> 文档元数据：文档版本 1.0｜适用产品版本 跨版本｜状态 参考资料｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 创建时间：2026-06-10
 更新时间：2026-09-02（补充 CL4R1T4S Agent 系统提示词样本库；原调研内容按历史快照保留）
 
@@ -35,7 +37,7 @@
 - RPA Framework 用于参考任务输入输出、Vault/秘密边界、Work Items、下载文件和失败状态；不整体安装其跨桌面、云服务和文档活动库。
 - Browser Use 保留为未知页面的 AI 末级兜底，不作为默认搜索路径。本地重点参考 `browser_use/agent/views.py`、`browser_use/agent/service.py`、`browser_use/browser/watchdogs/security_watchdog.py` 和 `browser_use/tools/registry/service.py`。
 - Skyvern（https://github.com/Skyvern-AI/skyvern）可参考视觉 LLM 与工作流设计，但核心采用 AGPL-3.0 且运行栈较重，当前不克隆、不复制代码、不引入依赖。
-- 详细架构和采用边界见[动态页面抓取技术方案](../tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)；
+- 详细架构和采用边界见[动态页面抓取技术方案](../tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)；
   实施状态和验收证据见[动态页面抓取进度台账](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)的 DPC-010 至 DPC-013。
 
 ## SaaS 插件市场与授权参考（2026-07-30）
@@ -53,7 +55,7 @@
 
 推荐界面状态链：`市场条目 → 已安装 → 已配置 → 已授权 → 已启用 → 对 Agent / Workflow 暴露`。
 “安装”不得自动授予 Gmail、飞书或钉钉的用户/企业权限；账号授权必须在独立的“应用授权”页完成。
-具体数据模型、OAuth 和审批策略见 [SaaS 连接器与授权架构方案](../tech/SAAS_CONNECTOR_ARCHITECTURE.md)。
+具体数据模型、OAuth 和审批策略见 [SaaS 连接器与授权架构方案](../tech/integrations/SAAS_CONNECTOR_ARCHITECTURE.md)。
 
 钉钉实现额外以开放平台官方 API 契约为准：DWS 仓库用于验证输入/分页/认证恢复等产品模式，
 应用 access token、机器人群消息和待办接口则由千智服务端 Adapter 固定封装。这样既保留官方参考价值，

@@ -1,5 +1,7 @@
 # V2 Agent SDK、Harness 与高码开发产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V2.0
 
 更新时间：2026-08-28
@@ -10,7 +12,7 @@
 
 V2 首批优先项：[联网获取与 Skill 执行可靠性](10-web-and-skill-reliability.md)。Skill Runner 的稳定性、统一运行事件和用户可观测展示先于 Agent Package/CLI 扩展落地。
 
-V1 技术基线：[AI 生成子智能体技术方案](../../tech/AI_AGENT_GENERATION_ARCHITECTURE.md)
+V1 技术基线：[AI 生成子智能体技术方案](../../tech/agent/AI_AGENT_GENERATION_ARCHITECTURE.md)
 
 ## 1. 结论
 
@@ -245,7 +247,7 @@ Phase 1 骨架：
 - 通用 Runner 与 Workflow 专用校验解耦。
 - `AgentStrategy` 协议、`react` 兼容实现和 V1 行为回归测试。
 - `Agent Draft Spec V1` 迁移器和兼容回归测试。
-- 将现有六个内置领域子智能体迁入内部 SDK。
+- 将现有七个内置领域子智能体迁入内部 SDK。
 
 ### 11.3 V2-B：运行策略与声明式高码标准
 

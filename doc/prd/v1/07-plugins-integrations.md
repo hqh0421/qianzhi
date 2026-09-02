@@ -1,5 +1,7 @@
 # V1 插件、Skill 与 MCP 生态产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V1.1
 
 更新时间：2026-08-23（按 Registry 搜索、安装预览和当前 trace 能力复核）
@@ -218,4 +220,4 @@ V1 的目标不是立刻建设完整商业市场，而是先完成“从主流�
 - 不在缺少版本留存时实现自动静默升级。
 - 不把 MCP 的 tool 子集描述为完整 MCP Host。
 
-技术依据：[../../tech/PLUGIN_INTEGRATION_ARCHITECTURE.md](../../tech/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[../../tech/CONFIGURATION_STRATEGY.md](../../tech/CONFIGURATION_STRATEGY.md)。
+技术依据：[../../tech/PLUGIN_INTEGRATION_ARCHITECTURE.md](../../tech/integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[../../tech/CONFIGURATION_STRATEGY.md](../../tech/platform/CONFIGURATION_STRATEGY.md)。

@@ -1,10 +1,12 @@
 # RAG 专项进度
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-08-23
 
 状态：V1 知识库与 RAG 主链已封板；本文仅跟踪生产质量和 V2 增强。
 
-技术方案：[RAG 技术实现](../tech/RAG_TECH_IMPLEMENTATION.md)
+技术方案：[RAG 技术实现](../tech/knowledge/RAG_TECH_IMPLEMENTATION.md)
 
 Graph 专项：[Graph RAG 与知识图谱](GRAPH_RAG_PROGRESS.md)
 

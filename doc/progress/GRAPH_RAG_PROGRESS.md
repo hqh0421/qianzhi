@@ -1,10 +1,12 @@
 # Graph RAG 与知识图谱专项进度
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-08-23
 
 状态：V1 P0/P1/P2 基础闭环已完成；本文仅跟踪扩大质量样本和生产规模验证。
 
-技术方案：[知识图谱与 Graph RAG](../tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
+技术方案：[知识图谱与 Graph RAG](../tech/knowledge/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md)
 
 基础 RAG：[RAG 专项](RAG_PROGRESS.md)
 

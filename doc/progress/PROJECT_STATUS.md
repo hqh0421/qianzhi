@@ -1,5 +1,7 @@
 # 千智项目进度总览
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-08-28
 
 状态：V1 功能与工程基线已封板；后续新增能力和生产化治理统一进入 V2。
@@ -70,7 +72,7 @@
 
 | 领域 | V2 承接范围 | 当前维护入口 |
 | :--- | :--- | :--- |
-| 平台整体安全 | 零信任、身份与租户隔离、KMS信封加密、Secret治理、运行时/网络隔离、安全审计、供应链与事件响应；SEC-P0未通过前阻断多租户生产发布 | [安全产品规划](../prd/v2/12-platform-security.md)、[整体安全技术架构](../tech/PLATFORM_SECURITY_ARCHITECTURE.md) |
+| 平台整体安全 | 零信任、身份与租户隔离、KMS信封加密、Secret治理、运行时/网络隔离、安全审计、供应链与事件响应；SEC-P0未通过前阻断多租户生产发布 | [安全产品规划](../prd/v2/12-platform-security.md)、[整体安全技术架构](../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) |
 | 身份与权限 | 企业组织、SSO/SCIM/MFA、自定义 RBAC、服务账号、完整 IDOR 与安全运营 | [用户管理台账](USER_MANAGEMENT_PROGRESS.md) |
 | Agent | Skill 触发/执行稳定性与可观测展示、固定评测集与阈值、完整 iteration trace、运行链路后端落库、会话历史恢复与运行日志溯源、统一 lifecycle、长任务恢复和高码开发 | [V2 首批 P0](../prd/v2/10-web-and-skill-reliability.md)、[V2 生产运行与治理](../prd/v2/08-production-governance.md)、[V2 Agent 高码开发](../prd/v2/09-agent-code-development.md)、[附件 QA 台账](AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 工作流 | 持久队列、跨实例恢复、完整 revision、事务补偿、企业审批、触发器、压测与灰度 | [工作流生产化台账](WORKFLOW_PRODUCTION_PROGRESS.md) |

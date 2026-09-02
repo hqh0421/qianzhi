@@ -1,5 +1,7 @@
 # 千智代码事实基线
 
+> 文档元数据：文档版本 1.0｜适用产品版本 跨版本｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](README.md)
+
 校准日期：2026-08-23
 事实源：当前工作区 `backend/app/`、`backend/runtimes/`、`backend/migrations/`、`frontend/` 与自动化测试
 用途：统一产品、技术、架构和进度文档中的当前实现口径；本文是“代码事实”的跨模块摘要，不是技术细节说明书。
@@ -121,12 +123,12 @@ FastAPI
 - `workspace_agent` 前置确定性保守路由：首轮、高置信、单领域、只读的 research /
   knowledge / file / data 请求可直达对应子智能体；多轮、写操作、工作流、Skill、跨领域、附件/资源上下文、
   审批恢复和低置信请求进入超级智能体。
-- workflow、knowledge、research、file、data、skill 六个内置子智能体已实现；主智能体默认
-  只持有六个子智能体入口和 `search_tools` / `load_tool_detail`，不直接持有领域内部工具。
+- workflow、knowledge、research、rpa、file、data、skill 七个内置子智能体已实现；主智能体默认
+  只持有七个子智能体入口和 `search_tools` / `load_tool_detail`，不直接持有领域内部工具。
   开放网络工具只属于 research，
   主智能体不能直接调用 `web_search`、`web_fetch`、站内搜索、公开 API 复现或浏览器提取。
 - 工作区自定义智能体（`workspace_agents`）发布后可绑定到超级智能体，作为额外子智能体运行；
-  其 `toolNames` 由发布时的工具目录决定，不受上述 8 个内置入口限制（详见 `doc/tech/AGENT_V1_ARCHITECTURE_BASELINE.md` 变更控制）。
+  其 `toolNames` 由发布时的工具目录决定，不受上述 9 个内置入口限制（详见 `doc/tech/agent/AGENT_ARCHITECTURE.md` 变更控制）。
 - research / knowledge 预执行结果固定升级超级智能体审核；file / data 只有在执行成功、
   内容非空且无需续传/审批时直接返回。升级时预执行调用、引用和 token 消耗合并到最终响应。
 - 路由决策通过 `structured.routeDecision`、消息 metadata 和
@@ -134,9 +136,9 @@ FastAPI
 - Agent 与工具失败可降级为 Observation；模型或传输致命错误才终止整轮。
 - 主 Agent 与工作流 Copilot 共用强制意图确认协议；模糊指代、多种合理解释或缺少用户偏好时，
   确认前不调用执行型工具、不委派执行任务、不写入，只读查询不能替用户做选择。
-- 六个内置子智能体、发布智能体和内联 Agent 共用子智能体确认协议；任务契约不完整时返回
+- 七个内置子智能体、发布智能体和内联 Agent 共用子智能体确认协议；任务契约不完整时返回
   `[需要澄清]`。快速路径识别该标记后升级超级智能体，由统一入口向用户二次确认。
-- 六个内置子智能体默认 `executionStrategy=auto`；确定性复杂度评分让简单任务直接进入 ReAct，
+- 七个内置子智能体默认 `executionStrategy=auto`；确定性复杂度评分让简单任务直接进入 ReAct，
   复杂任务先进行独立无工具规划，再进入执行循环。主 Agent可显式覆盖，工作区自定义/内联 Agent
   可配置 `auto / react / plan_and_execute`，缺失时默认 `auto`。
 - Plan-and-Execute 计划最多 8 步；工具失败或显式计划失效信号最多触发一次重规划。策略决策、

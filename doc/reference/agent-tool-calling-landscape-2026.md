@@ -1,5 +1,7 @@
 # 主流 Agent 工具调用形态调研（2026-07）
 
+> 文档元数据：文档版本 1.0｜适用产品版本 跨版本｜状态 参考资料｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-07-16（确认作为行业调研保留，不作为实现完成度依据）
 
 > 本文描述 2026-07 调研快照。千智已经实现的工具、MCP 和 Skill 边界以[代码事实基线](../CODE_SYNC_BASELINE.md)及插件技术文档为准。
@@ -12,8 +14,8 @@
 
 同时把这个问题放回千智当前文档体系里，方便和已有实现文档一起看：
 
-- 内部实现：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
-- 工作流能力来源：`doc/tech/NODE_ELEMENTS.md`
+- 内部实现：`doc/tech/agent/AGENT_TECH_IMPLEMENTATION.md`
+- 工作流能力来源：`doc/tech/workflow/NODE_ELEMENTS.md`
 - 参考项目总览：`doc/reference/reference-projects-research.md`
 
 ## 2. 结论摘要
@@ -171,7 +173,7 @@ MCP 官方文档把它定义为连接 AI 应用与外部数据源、工具和系
 
 与千智现有文档里的判断一致：
 
-- `doc/tech/NODE_ELEMENTS.md` 已明确把 skill 和 MCP 看作动态工具层，而不是新的节点体系。
+- `doc/tech/workflow/NODE_ELEMENTS.md` 已明确把 skill 和 MCP 看作动态工具层，而不是新的节点体系。
 
 ## 5.2 n8n
 
@@ -277,9 +279,9 @@ MCP 官方文档把它定义为连接 AI 应用与外部数据源、工具和系
 
 ## 8. 可与本调研一起阅读的仓库文档
 
-- `doc/tech/AGENT_TECH_IMPLEMENTATION.md`
-- `doc/tech/NODE_ELEMENTS.md`
-- `doc/tech/backend-architecture.md`
+- `doc/tech/agent/AGENT_TECH_IMPLEMENTATION.md`
+- `doc/tech/workflow/NODE_ELEMENTS.md`
+- `doc/tech/platform/backend-architecture.md`
 - `doc/reference/reference-projects-research.md`
 
 ## 9. 外部参考链接

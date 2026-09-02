@@ -1,5 +1,7 @@
 # 千智 V2 产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V2.0
 
 更新时间：2026-08-28
@@ -42,7 +44,7 @@ V2 回答的问题是：
 | 模块 | V2 目标 |
 | :--- | :--- |
 | 用户与工作区 | 企业组织、细粒度权限、服务账号、SSO/SCIM/MFA 和完整资源隔离 |
-| Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理、运行链路持久化与会话/日志双向溯源，以及固定路由/委派评测集和质量阈值；详见[生产运行与治理](08-production-governance.md) |
+| Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理、运行链路持久化与会话/日志双向溯源、职责模型与漏斗式验收，以及固定路由/委派评测集和质量阈值；详见[生产运行与治理](08-production-governance.md)和[职责模型与漏斗式验收](14-agent-model-policy-and-acceptance.md) |
 | Agent SDK、Harness 与高码开发 | 内部 SDK 重构、Harness runtime hooks、V1 草稿/场景包迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[统一规划](09-agent-code-development.md) |
 | 工作流 | 版本、乐观锁、事务、幂等、资源授权、发布与回滚；详见[工作流生产化](03-workflow-production.md) |
 | 知识库与文件 | 大规模异步处理、版本治理、权限继承、引用追踪、数据保留与清理 |
@@ -99,8 +101,8 @@ V2 按依赖关系推进，不按页面或模块平均铺开：
 | 专项 | 产品/进度入口 |
 | :--- | :--- |
 | 联网获取与 Skill 执行可靠性 | [V2 首批 P0 专项](10-web-and-skill-reliability.md) |
-| 超级智能体 RPA | [RPA 产品规划](11-super-agent-rpa.md)、[技术架构](../../tech/SUPER_AGENT_RPA_ARCHITECTURE.md) |
-| 平台整体安全 | [V2 安全产品规划](12-platform-security.md)、[整体安全技术架构](../../tech/PLATFORM_SECURITY_ARCHITECTURE.md) |
+| 超级智能体 RPA | [RPA 产品规划](11-super-agent-rpa.md)、[技术架构](../../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md) |
+| 平台整体安全 | [V2 安全产品规划](12-platform-security.md)、[整体安全技术架构](../../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) |
 | Agent SDK、Harness 与高码 | [Agent 统一规划](09-agent-code-development.md) |
 | 工作流生产化 | [工作流规划](03-workflow-production.md)、[进度台账](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 生产运行与治理 | [生产治理](08-production-governance.md) |
@@ -108,6 +110,7 @@ V2 按依赖关系推进，不按页面或模块平均铺开：
 | RAG / Graph RAG | [RAG 台账](../../progress/RAG_PROGRESS.md)、[Graph RAG 台账](../../progress/GRAPH_RAG_PROGRESS.md) |
 | 动态网页 | [动态页面抓取台账](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
 | 会话附件交互 | [拖拽上传与资源浮层优化](13-conversation-attachment-experience.md) |
+| Agent 职责模型与验收 | [职责模型与漏斗式验收](14-agent-model-policy-and-acceptance.md)、[技术实现](../../tech/agent/AGENT_TECH_IMPLEMENTATION.md) |
 
 专项文档只维护本领域未完成范围和验收证据；跨模块优先级与最终状态统一进入
 [项目总览](../../progress/PROJECT_STATUS.md)。

@@ -1,5 +1,7 @@
 # 千智 V1 产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V1.3
 
 更新时间：2026-08-23
@@ -90,7 +92,7 @@ V1 不追求一次性成为完整低代码平台或企业生产平台，已经�
 
 V1 主智能体默认只持有 `workflow`、`knowledge`、`research`、`file`、`data`、`skill`
 六个子智能体入口和 `search_tools`、`load_tool_detail` 两个受控发现入口。详细的不变量、
-工具所有权和变更门禁见 [V1 超级智能体架构基线](../../tech/AGENT_V1_ARCHITECTURE_BASELINE.md)。
+工具所有权和变更门禁见 [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)。
 
 ## 5. 模块规划
 

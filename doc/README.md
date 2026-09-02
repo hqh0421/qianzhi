@@ -1,10 +1,12 @@
 # 千智项目文档
 
+> 文档元数据：文档版本 1.0｜适用产品版本 跨版本｜状态 规范性总入口｜更新时间 2026-09-02｜上级入口 [文档总入口](README.md)
+
 `doc/` 是千智项目文档的统一入口，按功能模块和文档类型组织。
 
 代码事实校准入口：[`doc/CODE_SYNC_BASELINE.md`](CODE_SYNC_BASELINE.md)。产品、技术架构与进度的一一对应关系见[总映射](TECH_PROGRESS_MAP.md)。当表述冲突时，以当前代码、数据库迁移、测试和该基线为准。
 
-V1 Agent 架构冻结入口：[`doc/tech/AGENT_V1_ARCHITECTURE_BASELINE.md`](tech/AGENT_V1_ARCHITECTURE_BASELINE.md)。
+Agent 规范性总架构入口：[`doc/tech/agent/AGENT_ARCHITECTURE.md`](tech/agent/AGENT_ARCHITECTURE.md)。版本信息与变更状态在文档内部维护。
 主智能体工具面、子智能体工具所有权、快速路径和审核门禁的修改必须同步更新产品、技术、
 事实基线、进度台账与回归测试，不能只修改提示词或单篇文档。
 
@@ -71,28 +73,28 @@ V2 生产化与高码专项：
 
 | 模块 | 文档 | 说明 |
 | :--- | :--- | :--- |
-| Agent / Copilot | [`doc/tech/AGENT_TECH_IMPLEMENTATION.md`](tech/AGENT_TECH_IMPLEMENTATION.md) | AgentRuntime 内核、主从多智能体、统一入口 |
-| Agent Harness | [`doc/tech/AGENT_HARNESS_ARCHITECTURE.md`](tech/AGENT_HARNESS_ARCHITECTURE.md) | 高码场景组装层：create_agent、middleware、backend、场景包 |
-| AI 生成子智能体 | [`doc/tech/AI_AGENT_GENERATION_ARCHITECTURE.md`](tech/AI_AGENT_GENERATION_ARCHITECTURE.md) | 主流方案调研、能力目录、结构化草稿、校验、测试与发布 |
-| 工作流引擎 | [`doc/tech/WORKFLOW_EXECUTION_ENGINE.md`](tech/WORKFLOW_EXECUTION_ENGINE.md) | 执行引擎方案、节点 handler 契约、DAG 校验 |
-| 工作流输入契约 | [`doc/tech/WORKFLOW_NODE_INPUT_CONTRACT.md`](tech/WORKFLOW_NODE_INPUT_CONTRACT.md) | 节点定义、生成同构、入口输入、单节点依赖推导与变更门禁 |
-| 工作流工具 | [`doc/tech/NODE_ELEMENTS.md`](tech/NODE_ELEMENTS.md) | 能力来源、核心节点 + 动态工具生态 |
-| 节点开发 | [`doc/tech/NODE_DEV_STANDARDS.md`](tech/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |
-| 知识库 / RAG | [`doc/tech/RAG_TECH_IMPLEMENTATION.md`](tech/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
-| 文件系统 | [`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`](tech/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 工作区/资产域隔离、14 个 Agent 文件工具、API |
-| 动态页面抓取 | [`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md`](tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 简单联网 A、复杂 RPA B、公开接口发现与安全边界 |
-| 超级智能体 RPA | [`doc/tech/SUPER_AGENT_RPA_ARCHITECTURE.md`](tech/SUPER_AGENT_RPA_ARCHITECTURE.md) | Browser Task、确定性执行、语义自愈、审批、登录态与 Browser Runner |
-| 会话系统 | [`doc/tech/CONVERSATION_SYSTEM.md`](tech/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
-| 插件集成 | [`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
-| SaaS 连接器 | [`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`](tech/SAAS_CONNECTOR_ARCHITECTURE.md) | 七家可运行 Connector/MCP 的 OAuth、凭据、连接器与治理架构 |
-| 插件市场 | [`doc/tech/THIRD_PARTY_APP_MARKETPLACE.md`](tech/THIRD_PARTY_APP_MARKETPLACE.md) | 三方应用目录、安装、授权、发布物与运行时绑定结构 |
-| Skill 执行 | [`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`](tech/SKILL_RUNNER_ARCHITECTURE.md) | 独立 runner、脚本执行、产物回传与 MinIO 隔离 |
-| 内置 Skill | [`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`](tech/BUILTIN_SKILLS_ARCHITECTURE.md) | Codex Skill 盘点、内置目录、版本与工作区物化方案 |
-| 配置体系 | [`doc/tech/CONFIGURATION_STRATEGY.md`](tech/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
-| 用户管理 | [`doc/tech/USER_MANAGEMENT_REFERENCE.md`](tech/USER_MANAGEMENT_REFERENCE.md) | Dify/Sim/RAGFlow 参考、Cookie 会话、工作区隔离与权限架构 |
-| 技术栈 | [`doc/tech/TECH_STACK_SELECTION.md`](tech/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
-| 后端架构 | [`doc/tech/backend-architecture.md`](tech/backend-architecture.md) | 当前后端分层、API、数据模型与基础设施 |
-| SSE 传输规范 | [`doc/tech/SSE_TRANSPORT.md`](tech/SSE_TRANSPORT.md) | 流式接口必须浏览器直连 FastAPI，禁止经过 Next 代理 |
+| Agent / Copilot | [`doc/tech/agent/AGENT_TECH_IMPLEMENTATION.md`](tech/agent/AGENT_TECH_IMPLEMENTATION.md) | AgentRuntime 内核、主从多智能体、统一入口 |
+| Agent Harness | [`doc/tech/agent/AGENT_HARNESS_ARCHITECTURE.md`](tech/agent/AGENT_HARNESS_ARCHITECTURE.md) | 高码场景组装层：create_agent、middleware、backend、场景包 |
+| AI 生成子智能体 | [`doc/tech/agent/AI_AGENT_GENERATION_ARCHITECTURE.md`](tech/agent/AI_AGENT_GENERATION_ARCHITECTURE.md) | 主流方案调研、能力目录、结构化草稿、校验、测试与发布 |
+| 工作流引擎 | [`doc/tech/workflow/WORKFLOW_EXECUTION_ENGINE.md`](tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) | 执行引擎方案、节点 handler 契约、DAG 校验 |
+| 工作流输入契约 | [`doc/tech/workflow/WORKFLOW_NODE_INPUT_CONTRACT.md`](tech/workflow/WORKFLOW_NODE_INPUT_CONTRACT.md) | 节点定义、生成同构、入口输入、单节点依赖推导与变更门禁 |
+| 工作流工具 | [`doc/tech/workflow/NODE_ELEMENTS.md`](tech/workflow/NODE_ELEMENTS.md) | 能力来源、核心节点 + 动态工具生态 |
+| 节点开发 | [`doc/tech/workflow/NODE_DEV_STANDARDS.md`](tech/workflow/NODE_DEV_STANDARDS.md) | 节点开发规范、四步走流程、schema 字段 |
+| 知识库 / RAG | [`doc/tech/knowledge/RAG_TECH_IMPLEMENTATION.md`](tech/knowledge/RAG_TECH_IMPLEMENTATION.md) | RAG 架构、检索管线、索引策略 |
+| 文件系统 | [`doc/tech/platform/FILE_SYSTEM_IMPLEMENTATION.md`](tech/platform/FILE_SYSTEM_IMPLEMENTATION.md) | MinIO 工作区/资产域隔离、14 个 Agent 文件工具、API |
+| 动态页面抓取 | [`doc/tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md`](tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 简单联网 A、复杂 RPA B、公开接口发现与安全边界 |
+| 超级智能体 RPA | [`doc/tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md`](tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md) | Browser Task、确定性执行、语义自愈、审批、登录态与 Browser Runner |
+| 会话系统 | [`doc/tech/agent/CONVERSATION_SYSTEM.md`](tech/agent/CONVERSATION_SYSTEM.md) | 多 surface 隔离、并发锁、标题生成、幂等 |
+| 插件集成 | [`doc/tech/integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md`](tech/integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md) | MCP/Skill/动态工具、工具发现 |
+| SaaS 连接器 | [`doc/tech/integrations/SAAS_CONNECTOR_ARCHITECTURE.md`](tech/integrations/SAAS_CONNECTOR_ARCHITECTURE.md) | 七家可运行 Connector/MCP 的 OAuth、凭据、连接器与治理架构 |
+| 插件市场 | [`doc/tech/integrations/THIRD_PARTY_APP_MARKETPLACE.md`](tech/integrations/THIRD_PARTY_APP_MARKETPLACE.md) | 三方应用目录、安装、授权、发布物与运行时绑定结构 |
+| Skill 执行 | [`doc/tech/skills/SKILL_RUNNER_ARCHITECTURE.md`](tech/skills/SKILL_RUNNER_ARCHITECTURE.md) | 独立 runner、脚本执行、产物回传与 MinIO 隔离 |
+| 内置 Skill | [`doc/tech/skills/BUILTIN_SKILLS_ARCHITECTURE.md`](tech/skills/BUILTIN_SKILLS_ARCHITECTURE.md) | Codex Skill 盘点、内置目录、版本与工作区物化方案 |
+| 配置体系 | [`doc/tech/platform/CONFIGURATION_STRATEGY.md`](tech/platform/CONFIGURATION_STRATEGY.md) | 分层配置、模型目录、密钥管理 |
+| 用户管理 | [`doc/tech/platform/USER_MANAGEMENT_REFERENCE.md`](tech/platform/USER_MANAGEMENT_REFERENCE.md) | Dify/Sim/RAGFlow 参考、Cookie 会话、工作区隔离与权限架构 |
+| 技术栈 | [`doc/tech/platform/TECH_STACK_SELECTION.md`](tech/platform/TECH_STACK_SELECTION.md) | 前后端技术选型、分层架构 |
+| 后端架构 | [`doc/tech/platform/backend-architecture.md`](tech/platform/backend-architecture.md) | 当前后端分层、API、数据模型与基础设施 |
+| SSE 传输规范 | [`doc/tech/platform/SSE_TRANSPORT.md`](tech/platform/SSE_TRANSPORT.md) | 流式接口必须浏览器直连 FastAPI，禁止经过 Next 代理 |
 
 ### 进度台账
 
@@ -101,7 +103,7 @@ V2 生产化与高码专项：
 | 文档 | 说明 |
 | :--- | :--- |
 | [`doc/progress/PROJECT_STATUS.md`](progress/PROJECT_STATUS.md) | 项目总台账 — 模块状态、前后端分工、优先级、已知问题 |
-| [`doc/tech/FRONTEND_ARCHITECTURE.md`](tech/FRONTEND_ARCHITECTURE.md) | 前端活架构、既定重构结论与当前结构债务 |
+| [`doc/tech/frontend/FRONTEND_ARCHITECTURE.md`](tech/frontend/FRONTEND_ARCHITECTURE.md) | 前端活架构、既定重构结论与当前结构债务 |
 | [`doc/progress/RAG_PROGRESS.md`](progress/RAG_PROGRESS.md) | RAG 开发进度 — 模块详情、Dify/RAGFlow 对标 |
 | [`doc/progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md`](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | 超级智能体附件问答优化 — 日志基线、主流对标、P0/P1/P2 开发与验收清单 |
 | [`doc/progress/USER_MANAGEMENT_PROGRESS.md`](progress/USER_MANAGEMENT_PROGRESS.md) | 用户管理台账 — 认证、工作区隔离、成员和权限开发计划 |
@@ -120,21 +122,21 @@ V2 生产化与高码专项：
 ## 推荐连读
 
 - **想了解产品全貌**：`doc/prd/v1/README.md`
-- **想了解 Agent 核心**：`doc/tech/AGENT_TECH_IMPLEMENTATION.md`
-- **想了解 Agent Harness 与高码场景**：`doc/tech/AGENT_HARNESS_ARCHITECTURE.md` → `doc/prd/v2/09-agent-code-development.md`
-- **想了解工作流**：`doc/tech/WORKFLOW_NODE_INPUT_CONTRACT.md` → `doc/tech/NODE_ELEMENTS.md` → `doc/tech/WORKFLOW_EXECUTION_ENGINE.md`
-- **想了解 RAG**：`doc/tech/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
-- **想了解知识图谱 / Graph RAG**：`doc/tech/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md` + `doc/progress/GRAPH_RAG_PROGRESS.md`
-- **想了解文件系统**：`doc/tech/FILE_SYSTEM_IMPLEMENTATION.md`
-- **想了解动态页面抓取**：`doc/tech/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
-- **想建设超级智能体 RPA**：`doc/prd/v2/11-super-agent-rpa.md` → `doc/tech/SUPER_AGENT_RPA_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
-- **想了解会话系统**：`doc/tech/CONVERSATION_SYSTEM.md`
-- **想了解插件集成**：`doc/tech/PLUGIN_INTEGRATION_ARCHITECTURE.md`
-- **想规划钉钉、Gmail、飞书连接器**：`doc/tech/SAAS_CONNECTOR_ARCHITECTURE.md`
-- **想完善三方应用插件市场**：`doc/tech/THIRD_PARTY_APP_MARKETPLACE.md`
-- **想了解可执行 Skill**：`doc/tech/SKILL_RUNNER_ARCHITECTURE.md`
-- **想了解内置通用 Skill**：`doc/tech/BUILTIN_SKILLS_ARCHITECTURE.md`
-- **想了解用户、工作区与权限**：`doc/prd/USER_MANAGEMENT.md` → `doc/tech/USER_MANAGEMENT_REFERENCE.md` → `doc/progress/USER_MANAGEMENT_PROGRESS.md`
+- **想了解 Agent 核心**：`doc/tech/agent/AGENT_TECH_IMPLEMENTATION.md`
+- **想了解 Agent Harness 与高码场景**：`doc/tech/agent/AGENT_HARNESS_ARCHITECTURE.md` → `doc/prd/v2/09-agent-code-development.md`
+- **想了解工作流**：`doc/tech/workflow/WORKFLOW_NODE_INPUT_CONTRACT.md` → `doc/tech/workflow/NODE_ELEMENTS.md` → `doc/tech/workflow/WORKFLOW_EXECUTION_ENGINE.md`
+- **想了解 RAG**：`doc/tech/knowledge/RAG_TECH_IMPLEMENTATION.md` + `doc/progress/RAG_PROGRESS.md`
+- **想了解知识图谱 / Graph RAG**：`doc/tech/knowledge/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md` + `doc/progress/GRAPH_RAG_PROGRESS.md`
+- **想了解文件系统**：`doc/tech/platform/FILE_SYSTEM_IMPLEMENTATION.md`
+- **想了解动态页面抓取**：`doc/tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
+- **想建设超级智能体 RPA**：`doc/prd/v2/11-super-agent-rpa.md` → `doc/tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md` → `doc/progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md`
+- **想了解会话系统**：`doc/tech/agent/CONVERSATION_SYSTEM.md`
+- **想了解插件集成**：`doc/tech/integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md`
+- **想规划钉钉、Gmail、飞书连接器**：`doc/tech/integrations/SAAS_CONNECTOR_ARCHITECTURE.md`
+- **想完善三方应用插件市场**：`doc/tech/integrations/THIRD_PARTY_APP_MARKETPLACE.md`
+- **想了解可执行 Skill**：`doc/tech/skills/SKILL_RUNNER_ARCHITECTURE.md`
+- **想了解内置通用 Skill**：`doc/tech/skills/BUILTIN_SKILLS_ARCHITECTURE.md`
+- **想了解用户、工作区与权限**：`doc/prd/USER_MANAGEMENT.md` → `doc/tech/platform/USER_MANAGEMENT_REFERENCE.md` → `doc/progress/USER_MANAGEMENT_PROGRESS.md`
 - **想看行业调研**：`doc/reference/agent-tool-calling-landscape-2026.md`
 
 ---

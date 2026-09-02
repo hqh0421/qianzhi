@@ -1,5 +1,7 @@
 # V2 会话附件交互优化
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V2.0
 
 更新时间：2026-09-01
@@ -118,5 +120,5 @@ V1 已支持用户通过附件按钮选择本地文件，并将对话附件创�
 
 - [V1 通用超级智能体与会话产品规划](../v1/02-agent-conversation.md)
 - [V1 文件资产产品规划](../v1/05-file-assets.md)
-- [前端架构指南](../../tech/FRONTEND_ARCHITECTURE.md)
-- [文件系统技术实现](../../tech/FILE_SYSTEM_IMPLEMENTATION.md)
+- [前端架构指南](../../tech/frontend/FRONTEND_ARCHITECTURE.md)
+- [文件系统技术实现](../../tech/platform/FILE_SYSTEM_IMPLEMENTATION.md)

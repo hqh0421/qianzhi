@@ -1,5 +1,7 @@
 # V1 模型与配置产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 更新时间：2026-08-23
 状态：V1 模型配置主链已封板
 实现口径：工作区模型目录、默认模型、Provider 测试、加密 BYOK，以及停用前的工作流/智能体/知识库引用影响分析已落地；插件/MCP 的统一 Credentials 保险库属于 V2。
@@ -35,8 +37,6 @@
 - 知识库创建时选择 Embedding；检索可选 Rerank。
 - 指定模型不可用时，只在规则明确时回退默认模型，并向用户说明。
 - 被资源引用的配置停用或删除前展示影响范围。
-- Agent 支持按主智能体、规划器、执行器、验收器四种职责绑定已启用 LLM。
-- 职责绑定留空、停用或不可用时继承工作区默认 LLM；运行链路记录降级事件。
 
 ### 3.3 密钥与配置
 
@@ -76,7 +76,6 @@
 - 自动模型路由、质量竞价和复杂 fallback 编排。
 - 企业密钥托管系统的完整轮换控制台。
 - 每个用户独立覆盖工作区模型权限。
-- 模型组合评测、排行榜和最优方案推荐；这些能力由独立评测中心负责。
 
 ## 8. 后续演进
 
@@ -85,4 +84,4 @@
 - 企业模型白名单、预算和调用配额。
 - 按场景的模型路由、降级和容灾策略。
 
-技术依据：[../../tech/CONFIGURATION_STRATEGY.md](../../tech/CONFIGURATION_STRATEGY.md)、[../../tech/TECH_STACK_SELECTION.md](../../tech/TECH_STACK_SELECTION.md)。
+技术依据：[../../tech/CONFIGURATION_STRATEGY.md](../../tech/platform/CONFIGURATION_STRATEGY.md)、[../../tech/TECH_STACK_SELECTION.md](../../tech/platform/TECH_STACK_SELECTION.md)。

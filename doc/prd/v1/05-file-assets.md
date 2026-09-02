@@ -1,5 +1,7 @@
 # V1 文件资产产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 更新时间：2026-08-23
 
 状态：V1 文件资产主链已封板
@@ -87,4 +89,4 @@
 - 企业外链策略、审批、水印和下载审计。
 - 对象级 ACL 与外部存储连接器。
 
-技术依据：[../../tech/FILE_SYSTEM_IMPLEMENTATION.md](../../tech/FILE_SYSTEM_IMPLEMENTATION.md)。
+技术依据：[../../tech/FILE_SYSTEM_IMPLEMENTATION.md](../../tech/platform/FILE_SYSTEM_IMPLEMENTATION.md)。

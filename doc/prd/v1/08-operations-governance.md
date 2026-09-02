@@ -1,5 +1,7 @@
 # V1 运行与治理产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 更新时间：2026-08-23
 状态：V1 运行与治理基线已封板
 实现口径：V1 以演示过程清楚、可停止、错误可理解为目标；SSE 状态、工作流运行/步骤/Trace、审批恢复、Checkpoint、普通 Run 显式停止和失败重试已形成基线。完整 Agent iteration trace、告警、跨实例恢复和企业审计进入 [V2 生产运行与治理](../v2/08-production-governance.md)。
@@ -131,4 +133,4 @@ queued → running → succeeded
 - `run_id` - 工作流运行 ID
 - `agent_session_id` - 智能体会话 ID
 
-技术依据：[../../tech/SSE_TRANSPORT.md](../../tech/SSE_TRANSPORT.md)、[../../tech/WORKFLOW_EXECUTION_ENGINE.md](../../tech/WORKFLOW_EXECUTION_ENGINE.md)、[../../tech/AGENT_TECH_IMPLEMENTATION.md](../../tech/AGENT_TECH_IMPLEMENTATION.md)、[../../tech/LOGGING_ARCHITECTURE.md](../../tech/LOGGING_ARCHITECTURE.md)。
+技术依据：[../../tech/SSE_TRANSPORT.md](../../tech/platform/SSE_TRANSPORT.md)、[../../tech/WORKFLOW_EXECUTION_ENGINE.md](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md)、[../../tech/AGENT_TECH_IMPLEMENTATION.md](../../tech/agent/AGENT_TECH_IMPLEMENTATION.md)、[../../tech/LOGGING_ARCHITECTURE.md](../../tech/platform/LOGGING_ARCHITECTURE.md)。

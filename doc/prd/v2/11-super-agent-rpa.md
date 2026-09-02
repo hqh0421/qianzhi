@@ -1,12 +1,14 @@
 # V2 超级智能体 RPA 产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 版本：V2.0
 
 更新时间：2026-08-28
 
 状态：V2-B1内部开发闭环已完成；内置RPA Skill仅由RPA子智能体使用，主智能体代码路由直接委派RPA；受控Tool、agent-browser Worker、自托管Steel、`waiting_login`/恢复、Live View、结构化步骤、取消/超时/回收及真实Docker端到端冒烟均已验收。**RPA用户隔离仍为P0生产阻断项，完成鉴权Live View网关、专用运行时网络和跨用户越权测试前不得开放生产。**
 
-技术方案：[超级智能体 RPA 技术架构](../../tech/SUPER_AGENT_RPA_ARCHITECTURE.md)
+技术方案：[超级智能体 RPA 技术架构](../../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md)
 
 进度入口：[动态页面抓取专项](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)
 
@@ -261,7 +263,7 @@ Browser Task 在会话中显示：
 
 P0通过后才继续P1；如果agent-browser远程CDP或License验证不通过，回退现有Playwright Driver，不影响Steel和产品交互层。P0-P4构成首个内部预览里程碑，Profile作为下一里程碑，避免首期同时承担凭据持久化风险。
 
-当前证据：`agent-browser 0.33.1`已固定并通过自托管Steel真实容器的`open/snapshot/get url/close/release`跨命令冒烟；GitHub公开登录页已验证返回`waiting_login + browserSessionId + Live View`并在取消后回收，Apache-2.0许可证已核验。Worker先校验`steel-browser`服务名，再固定解析为容器IP连接9223 CDP discovery端点，以兼容Chrome对非IP Host Header的限制。CLI明确不允许远程CDP与自身`--allowed-domains`同时使用，因此域名控制由千智Tool校验每个目标URL，Worker在每个动作后执行当前URL守卫，并在越域后、任何快照进入模型前停止；生产还需在Browser Runtime网络层阻断私网与metadata地址。基础设施冒烟为`scripts/rpa-smoke.ps1`，产品层登录冒烟为`scripts/rpa-backend-smoke.py`。
+当前证据：`agent-browser 0.33.1`已固定并通过自托管Steel真实容器的`open/snapshot/get url/close/release`跨命令冒烟；GitHub公开登录页已验证返回`waiting_login + browserSessionId + Live View`并在取消后回收，Apache-2.0许可证已核验。Worker先校验`steel-browser`服务名，再固定解析为容器IP连接9223 CDP discovery端点，以兼容Chrome对非IP Host Header的限制。CLI明确不允许远程CDP与自身`--allowed-domains`同时使用，因此域名控制由千智Tool校验每个目标URL，Worker在每个动作后执行当前URL守卫，并在越域后、任何快照进入模型前停止；生产还需在Browser Runtime网络层阻断私网与metadata地址。历史基础设施与产品层登录烟测均已完成，一次性烟测脚本在验收后移除，后续回归由自动化测试与部署验收承接。
 
 ### V2-B1：只读 Browser Task
 

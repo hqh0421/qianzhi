@@ -4,4 +4,4 @@
 
 安全边界：内部Bearer Token、CDP主机白名单、域名白名单、固定命令映射、无Shell、输入/输出大小限制、超时、取消和非root用户。
 
-开发环境启动后运行 `scripts/rpa-smoke.ps1`，验证Steel Session、远程CDP、agent-browser快照、关闭和会话释放的完整基础设施链路。
+基础设施链路通过自动化测试与部署验收验证 Steel Session、远程 CDP、agent-browser 快照、关闭和会话释放；历史一次性烟测脚本已在验收完成后移除。

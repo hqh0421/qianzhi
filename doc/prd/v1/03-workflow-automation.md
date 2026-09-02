@@ -1,5 +1,7 @@
 # V1 工作流自动化产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 更新时间：2026-08-23
 状态：V1 工作流功能与工程基线已封板
 
@@ -16,7 +18,7 @@
 - 数字、布尔、文件、数组和对象必须保留类型，运行请求使用结构化 JSON，不以拼接文本代替表单数据。
 - AI 生成结果必须经过与手动配置相同的规范化和校验，不能因模型字段写法不同产生不同运行行为。
 
-以上原则不得被后续 UI 重构、模型提示词调整或兼容逻辑改变。技术权威契约见[工作流节点定义、生成与运行输入统一契约](../../tech/WORKFLOW_NODE_INPUT_CONTRACT.md)。
+以上原则不得被后续 UI 重构、模型提示词调整或兼容逻辑改变。技术权威契约见[工作流节点定义、生成与运行输入统一契约](../../tech/workflow/WORKFLOW_NODE_INPUT_CONTRACT.md)。
 
 ### 0.1 封板原则
 
@@ -252,4 +254,4 @@ P0 节点族：
 
 上述生产化能力的验收口径统一见 [V2 工作流生产化](../v2/03-workflow-production.md)。
 
-技术依据：[Workflow-as-Tool 技术架构](../../tech/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[../../tech/WORKFLOW_EXECUTION_ENGINE.md](../../tech/WORKFLOW_EXECUTION_ENGINE.md)、[../../tech/NODE_ELEMENTS.md](../../tech/NODE_ELEMENTS.md)、[../../tech/NODE_DEV_STANDARDS.md](../../tech/NODE_DEV_STANDARDS.md)。
+技术依据：[Workflow-as-Tool 技术架构](../../tech/workflow/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[../../tech/WORKFLOW_EXECUTION_ENGINE.md](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md)、[../../tech/NODE_ELEMENTS.md](../../tech/workflow/NODE_ELEMENTS.md)、[../../tech/NODE_DEV_STANDARDS.md](../../tech/workflow/NODE_DEV_STANDARDS.md)。

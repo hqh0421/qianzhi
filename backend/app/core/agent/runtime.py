@@ -702,6 +702,15 @@ class AgentRuntime:
         reviewer_role_model = await resolve_role_model(session, request.workspace_id, "reviewer", model_config)
         model_config = main_role_model.config
         model_name = request.model or (model_config.model if model_config else "mock-agent")
+        await _emit_progress(progress_callback, {
+            "type": "agent_model_policy_resolved",
+            "roles": {
+                "main": {"model": getattr(main_role_model.config, "model", model_name), "inherited": main_role_model.inherited},
+                "planner": {"model": getattr(planner_role_model.config, "model", model_name), "inherited": planner_role_model.inherited},
+                "executor": {"model": getattr(executor_role_model.config, "model", model_name), "inherited": executor_role_model.inherited},
+                "reviewer": {"model": getattr(reviewer_role_model.config, "model", model_name), "inherited": reviewer_role_model.inherited},
+            },
+        })
         messages = _normalize_messages([message.model_dump() for message in request.messages])
         current_workflow_preview = initial_workflow_preview
         current_block_id_mapping = dict(initial_block_id_mapping or {})
@@ -1513,7 +1522,16 @@ class AgentRuntime:
                         )))
                         hard_gate = validate_subagent_result(sub_result)
                         retry_count = 0
-                        while not hard_gate.passed and retry_count < retry_limit and not sub_result.approval_required:
+                        has_successful_tool_effect = any(
+                            isinstance(call.get("result"), dict) and call["result"].get("ok")
+                            for call in sub_result.tool_calls
+                        )
+                        while (
+                            not hard_gate.passed
+                            and retry_count < retry_limit
+                            and not sub_result.approval_required
+                            and not has_successful_tool_effect
+                        ):
                             retry_count += 1
                             repair_task = (
                                 f"{delegated_task}\n\n[硬校验未通过，第 {retry_count}/{retry_limit} 次纠错] "
@@ -1548,6 +1566,12 @@ class AgentRuntime:
                             "errors": hard_gate.errors,
                             "retryCount": retry_count,
                         }
+                        if not hard_gate.passed:
+                            sub_result.ok = False
+                            sub_result.execution_report["ok"] = False
+                            sub_result.errors.extend(
+                                f"acceptance_hard_gate:{error}" for error in hard_gate.errors
+                            )
                         if hard_gate.passed and sub_result.ok and reviewer_role_model.config is not None:
                             review = await cognitive_review(
                                 task=delegated_task,

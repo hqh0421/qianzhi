@@ -1,5 +1,7 @@
 # V1 知识库与 RAG 产品规划
 
+> 文档元数据：文档版本 1.0｜适用产品版本 V1｜状态 已封板｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
 更新时间：2026-08-23
 状态：V1 知识库与 RAG 主链已封板
 
@@ -87,4 +89,4 @@
 - 多模态文档理解、表格与图片的精细引用。
 - 企业知识权限、数据保留和敏感内容策略。
 
-技术依据：[../../tech/RAG_TECH_IMPLEMENTATION.md](../../tech/RAG_TECH_IMPLEMENTATION.md)，进度依据：[../../progress/RAG_PROGRESS.md](../../progress/RAG_PROGRESS.md)。
+技术依据：[../../tech/RAG_TECH_IMPLEMENTATION.md](../../tech/knowledge/RAG_TECH_IMPLEMENTATION.md)，进度依据：[../../progress/RAG_PROGRESS.md](../../progress/RAG_PROGRESS.md)。

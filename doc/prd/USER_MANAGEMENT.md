@@ -1,5 +1,7 @@
 # 用户管理产品方案：ToC 基线与 ToB 演进
 
+> 文档元数据：文档版本 1.0｜适用产品版本 跨版本｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+
 更新时间：2026-08-23
 状态：V1 ToC 基线已封板，ToB 企业能力进入 V2
 
@@ -170,7 +172,7 @@ ToB 模式不只是增加“企业版”菜单，而是新增组织身份、策�
 
 ## 8. 关联文档
 
-- 技术架构：[`doc/tech/USER_MANAGEMENT_REFERENCE.md`](../tech/USER_MANAGEMENT_REFERENCE.md)
+- 技术架构：[`doc/tech/platform/USER_MANAGEMENT_REFERENCE.md`](../tech/platform/USER_MANAGEMENT_REFERENCE.md)
 - 开发进度：[`doc/progress/USER_MANAGEMENT_PROGRESS.md`](../progress/USER_MANAGEMENT_PROGRESS.md)
-- 配置与密钥：[`doc/tech/CONFIGURATION_STRATEGY.md`](../tech/CONFIGURATION_STRATEGY.md)
+- 配置与密钥：[`doc/tech/platform/CONFIGURATION_STRATEGY.md`](../tech/platform/CONFIGURATION_STRATEGY.md)
 - 产品总览：[`doc/prd/v1.md`](v1.md)
