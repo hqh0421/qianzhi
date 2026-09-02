@@ -4,6 +4,7 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.v1.identity import (
@@ -19,6 +20,8 @@ from app.libs.logging import get_logger
 from app.schemas.model import (
     ModelCatalogRequest,
     ModelCatalogResponse,
+    AgentModelPolicy,
+    AgentModelPolicyResponse,
     ModelConfigRequest,
     ModelConfigResponse,
     ModelEnabledRequest,
@@ -32,6 +35,8 @@ from app.services.model_service import (
     test_model_connection,
     test_model_multimodal,
 )
+from app.models.identity import Workspace
+from app.models.model_config import ModelConfig
 from app.services.resource_impact_service import ResourceImpactService
 
 logger = get_logger("api.model")
@@ -193,6 +198,74 @@ async def save_model_catalog(
     except Exception:
         await session.rollback()
         logger.exception("Save model catalog failed")
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/agent-policy", response_model=AgentModelPolicyResponse)
+async def get_agent_model_policy(
+    _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
+):
+    session = session_factory.create_session()
+    try:
+        workspace = await session.get(Workspace, current_workspace_id())
+        return AgentModelPolicyResponse(
+            policy=AgentModelPolicy.model_validate((workspace.agent_model_policy if workspace else {}) or {})
+        )
+    finally:
+        await session.close()
+
+
+@router.put("/agent-policy", response_model=AgentModelPolicyResponse)
+async def save_agent_model_policy(
+    body: AgentModelPolicy,
+    context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    session = session_factory.create_session()
+    workspace_id = current_workspace_id()
+    try:
+        workspace = await session.get(Workspace, workspace_id)
+        if workspace is None:
+            raise HTTPException(status_code=404, detail="工作区不存在")
+        selected_ids = {
+            value for value in (
+                body.main_model_id,
+                body.planner_model_id,
+                body.executor_model_id,
+                body.reviewer_model_id,
+            ) if value
+        }
+        if selected_ids:
+            rows = (await session.execute(
+                select(ModelConfig.id).where(
+                    ModelConfig.workspace_id == workspace_id,
+                    ModelConfig.model_type == "llm",
+                    ModelConfig.enabled.is_(True),
+                    ModelConfig.id.in_(selected_ids),
+                )
+            )).scalars().all()
+            if set(rows) != selected_ids:
+                raise HTTPException(status_code=422, detail="职责模型必须是当前工作区已启用的 LLM")
+        workspace.agent_model_policy = body.model_dump(mode="json")
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="model.agent_policy.saved",
+            resource_type="workspace",
+            resource_id=workspace_id,
+            metadata={"configuredRoles": sum(bool(value) for value in selected_ids), "retryLimit": body.hard_gate_retry_limit},
+        )
+        await session.commit()
+        return AgentModelPolicyResponse(policy=body)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Save agent model policy failed")
         raise
     finally:
         await session.close()

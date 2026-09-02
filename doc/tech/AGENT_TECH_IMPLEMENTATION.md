@@ -1033,3 +1033,28 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Prompt 通过确定性的 profile 和 block 装配，不再在 Runtime 中零散拼接；
 - Prompt 变更必须经过 golden suite、明鉴 Experiment、人工审阅、灰度和可回滚版本治理；
 - 生产实现进展继续在本文和项目总览维护，Prompt 规范与研究结论只在专项文档维护。
+# 职责模型与漏斗式验收（2026-09-02 增量）
+
+Agent Runtime 在原有 supervisor/subagent 链路上增加工作区级 `agent_model_policy`，不改变一级委派边界。运行开始时解析四个逻辑模型角色：
+
+```text
+main      → 主循环、工具选择、最终答复
+planner   → Plan-and-Execute 的隔离规划调用
+executor  → 专业子智能体 ReAct / Plan-and-Execute 执行
+reviewer  → 主智能体名义下的压缩三态验收调用
+```
+
+角色绑定只引用 `model_configs.id`。解析时必须同时满足同工作区、`llm` 类型和启用状态；否则继承工作区默认 LLM。这样模型配置中心负责可用模型与逻辑角色绑定，运行时负责解析，不把供应商参数复制进 Agent 定义。
+
+子智能体完成后的结果链路如下：
+
+```text
+SubAgentResult（结构化 JSON 包络）
+  → hard gate：字段/类型/状态/空结果/错误标记 + 领域确定性校验
+  → 失败：携带错误日志纠错，最多 2 次
+  → 通过：压缩为目标、摘要、关键证据、失败项和状态
+  → reviewer：passed / rejected / needs_information + confidence
+  → confidence < 0.7 或 needs_information：交回统一入口请求用户确认
+```
+
+重试必须受幂等边界约束：已成功的写操作不得仅因输出格式错误而盲目重放。验收结果写入 `executionReport.acceptanceHardGate` 和 `executionReport.cognitiveAcceptance`，用于运行诊断；模型组合评测不在本服务实现。

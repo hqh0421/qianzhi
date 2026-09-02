@@ -5,8 +5,10 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
+from app.core.agent.prompts import PromptBlock, compose_prompt
 from app.services.agent_attachment_service import format_agent_attachment_context
 from app.services.agent_profiles.super_agent_profile import (
+    build_default_super_agent_prompt_manifest,
     build_default_super_agent_system_prompt,
     build_default_super_agent_user_message,
 )
@@ -50,9 +52,7 @@ def build_skill_catalog_section(skills: list[Any]) -> str:
         "下面只提供名称和触发描述。任务匹配时，先通过 `load_user_skill` 加载完整指令，"
         "不要仅凭摘要假装已经使用 Skill。已有匹配 Skill 时不得擅自创建功能重复的新 Skill；"
         "executable=false 或 trust!=verified 时，应检查并报告缺失条件，而不是搜索普通代码执行工具。\n"
-        "<available_skills>\n"
-        + "\n".join(entries)
-        + "\n</available_skills>"
+        "<available_skills>\n" + "\n".join(entries) + "\n</available_skills>"
     )
 
 
@@ -60,17 +60,35 @@ def build_workspace_agent_system_prompt(
     workspace_id: str | None,
     skills: list[Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    prompt = build_default_super_agent_system_prompt() + "\n当前运行位置：工作区新对话入口。"
+    base_prompt = build_default_super_agent_system_prompt()
+    base_manifest = build_default_super_agent_prompt_manifest()
+    runtime_blocks = [
+        PromptBlock("workspace.super.base", base_manifest.profile_version, "super_agent", 10, base_prompt),
+        PromptBlock("workspace.location", "2.0", "runtime", 100, "当前运行位置：工作区新对话入口。"),
+    ]
     if workspace_id:
-        prompt += f"\n当前工作区 ID: {workspace_id}"
+        runtime_blocks.append(
+            PromptBlock("workspace.identity", "2.0", "runtime", 110, f"当前工作区 ID: {workspace_id}")
+        )
     skill_items = [skill for skill in (skills or []) if _is_supervisor_visible_skill(skill)]
-    prompt += build_skill_catalog_section(skill_items)
+    skill_catalog = build_skill_catalog_section(skill_items)
+    if skill_catalog:
+        runtime_blocks.append(PromptBlock("workspace.skill_catalog", "2.0", "runtime", 120, skill_catalog))
+    prompt, runtime_manifest = compose_prompt(runtime_blocks, profile_version=base_manifest.profile_version)
     metadata = {
         "workspaceId": workspace_id,
         "mode": "workspace_super_agent",
         "upfrontPolicy": "whitelist+discovery",
         "skillCatalogCount": len(skill_items),
         "skillCatalogNames": [str(getattr(skill, "name", "")) for skill in skill_items[:50]],
+        "promptManifest": {
+            "profileVersion": runtime_manifest.profile_version,
+            "blockIds": list(runtime_manifest.block_ids),
+            "blockVersions": list(runtime_manifest.block_versions),
+            "contentHash": runtime_manifest.content_hash,
+            "chars": runtime_manifest.chars,
+            "baseContentHash": base_manifest.content_hash,
+        },
     }
     return prompt, metadata
 
@@ -109,19 +127,13 @@ def extract_skill_execution_metadata(tool_calls: list[Any]) -> dict[str, Any]:
             }
         )
     selected = next(
-        (
-            item
-            for item in executions
-            if item["action"] in {"load_user_skill", "run_user_skill"} and item["ok"]
-        ),
+        (item for item in executions if item["action"] in {"load_user_skill", "run_user_skill"} and item["ok"]),
         None,
     )
     return {
         "selectedSkill": selected["skillName"] if selected else None,
         "loadedSkills": [
-            item["skillName"]
-            for item in executions
-            if item["action"] == "load_user_skill" and item["ok"]
+            item["skillName"] for item in executions if item["action"] == "load_user_skill" and item["ok"]
         ],
         "skillExecutions": executions,
     }
@@ -138,10 +150,7 @@ def build_workspace_agent_user_message(
     if attachment_context:
         message = f"{message}\n\n{attachment_context}"
     parsed_items = parsed_attachments or []
-    image_items = [
-        item for item in parsed_items
-        if item.get("isImage") and item.get("storageUrl")
-    ]
+    image_items = [item for item in parsed_items if item.get("isImage") and item.get("storageUrl")]
     if image_items:
         content: list[dict[str, Any]] = [{"type": "text", "text": message}]
         content.extend(

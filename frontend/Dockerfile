@@ -1,12 +1,22 @@
-FROM node:22-alpine AS builder
+FROM node:22-alpine AS dependencies
 
 WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY frontend/package.json frontend/package.json
 
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=qianzhi-frontend-pnpm,target=/root/.local/share/pnpm/store \
+    export npm_config_registry=https://registry.npmmirror.com && \
+    corepack enable && pnpm install --frozen-lockfile
 
+FROM dependencies AS development
+COPY frontend frontend
+ENV NODE_ENV=development \
+    NEXT_TELEMETRY_DISABLED=1
+EXPOSE 8080
+CMD ["pnpm", "--filter", "@qianzhi/frontend", "exec", "next", "dev", "-p", "8080", "--turbopack"]
+
+FROM dependencies AS builder
 COPY frontend frontend
 
 ENV NEXT_TELEMETRY_DISABLED=1

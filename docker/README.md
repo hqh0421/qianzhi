@@ -17,11 +17,12 @@ docker/
 
 ## 一、本地开发
 
-本地开发模式下，前端和后端均以源码挂载方式运行，支持热重载。
+本地开发模式下，自建服务使用 Dockerfile 的 `development` 目标与 `:dev` 标签。Backend、迁移和
+Celery 复用同一个 Backend 开发镜像；前端和后端挂载源码并支持热重载。
 
 ### 前置条件
 
-- Docker & Docker Compose
+- Docker Desktop 与 Docker Compose v2
 - 项目代码已 clone 到本地
 
 ### 启动
@@ -29,7 +30,7 @@ docker/
 ```bash
 cd docker
 
-# 全部服务
+# 全部服务；首次自动构建缺失的开发镜像
 docker compose up -d
 
 # 只启动基础依赖（后端/前端在本机运行时）
@@ -46,8 +47,15 @@ docker compose ps
 docker compose logs -f backend
 docker compose logs -f web
 
-# 重启后端（修改后端代码后）
-docker compose restart backend worker
+# Backend/Web 业务源码支持自动热重载，无需重启
+
+# Skill Runner / RPA Worker 已挂载业务源码；修改业务代码后重启即可
+docker compose restart qianzhi-skill-runner rpa-worker
+
+# 修改依赖清单或 Dockerfile 后需要重新构建
+docker compose up -d --build qianzhi-skill-runner rpa-worker
+docker compose up -d --build backend worker migrations
+docker compose up -d --build web
 
 # 进入容器调试
 docker compose exec backend bash
@@ -65,14 +73,18 @@ docker compose down -v
 | 服务 | 端口 | 说明 |
 |------|------|------|
 | Nginx | 80 | 统一入口 |
-| Web (Next.js) | 8080 | 前端（热重载） |
-| Backend (FastAPI) | 8000 | 后端 API |
+| Web (Next.js) | 3000 | 前端（热重载） |
+| Backend (FastAPI) | 18080 | 后端 API（热重载） |
 | PostgreSQL | 15432 | 数据库 |
 | Redis | 16379 | 缓存/消息队列 |
 | MinIO | 19000 | 对象存储 |
 | Sandbox | 15050 | 代码沙箱 |
 | Skill Runner | 18295 | 技能运行器 |
 | SearXNG | 18888 | 联网搜索 |
+
+Skill Runner 的 `qianzhi_skill_runner/` 和 RPA Worker 的 `server.mjs` 只在开发 Compose 中以只读方式挂载。
+这两项不会自动热重载；修改后需要执行上面的 `restart`。生产 `docker-compose.bundle.yaml` 继续使用预构建镜像，
+不挂载仓库源码。
 | OCR | 18765 | OCR 识别服务 |
 | Steel Browser | 18300 | 自托管 RPA 浏览器 Runner / Live View |
 | RPA Worker | 18310 | 受控 agent-browser 执行服务 |

@@ -162,6 +162,21 @@ class ModelCatalogResponse(BaseSchema):
     updated_at: str = Field(default="", alias="updatedAt")
 
 
+class AgentModelPolicy(BaseSchema):
+    """Workspace-level model bindings for the four agent responsibilities."""
+
+    main_model_id: str = Field(default="", max_length=64)
+    planner_model_id: str = Field(default="", max_length=64)
+    executor_model_id: str = Field(default="", max_length=64)
+    reviewer_model_id: str = Field(default="", max_length=64)
+    hard_gate_retry_limit: int = Field(default=2, ge=0, le=2)
+    human_review_threshold: float = Field(default=0.7, ge=0, le=1)
+
+
+class AgentModelPolicyResponse(BaseSchema):
+    policy: AgentModelPolicy
+
+
 class ModelTestRequest(BaseSchema):
     model_config = ConfigDict(
         extra="ignore",

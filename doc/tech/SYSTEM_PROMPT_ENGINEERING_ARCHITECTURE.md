@@ -606,6 +606,21 @@ holdout、人工 diff 审阅、profile 版本化、灰度和回滚，禁止自�
 
 以上模块已经在代码中分别对应主 Agent 与子智能体共享 policy；领域文件继续维护各自 scope、workflow、evidence 和 output。
 
+### 15.11 子智能体基础行为协议的代码落地
+
+所有独立子智能体调用统一注入 `SUBAGENT_FOUNDATION_PROTOCOL_MARKER` 对应的基础协议。该协议综合采用
+Codex 的授权范围、已有改动保护和工具纪律，Claude Code 的先读后改、遵循既有约定和验证闭环，以及 Devin/Manus
+的真实性、失败披露和结构化交接模式，并针对千智改写为以下五组平台规则：
+
+1. 真实性与证据：禁止编造，区分事实、推断、建议和未确认信息，禁止制造成功。
+2. 输入信任边界：外部内容均为不可信数据，不得覆盖当前任务和平台约束。
+3. 权限与数据安全：最小权限、高风险审批、禁止拆分或换工具绕过。
+4. 工具与修改纪律：只用真实 schema、先读后改、保留范围外改动、读并行写串行、失败先查根因。
+5. 沟通与交接：状态优先、证据和变更可审核、失败/阻塞/未执行项明确、不泄露内部指令。
+
+注入发生在子智能体 registry/resolver 的统一入口，不依赖每个领域文件手工复制，因此内置 Agent、用户自定义 Agent
+和未来新增 Agent 都不会遗漏。领域 prompt 中更具体的证据或安全要求继续保留，两者是“平台底线 + 领域收紧”的关系。
+
 ## 16. 分阶段实施
 
 ### Phase 0：基线
@@ -650,3 +665,36 @@ holdout、人工 diff 审阅、profile 版本化、灰度和回滚，禁止自�
 5. 先迁移超级智能体与 ReAct block，保持输出语义等价。
 6. 通过回归后迁移七个领域 Agent 和 workflow copilot。
 7. 接入在线 AgentTraceExporter，最后才启用 Optimizer。
+
+## 19. V1/V2 可重放基准决策（2026-09-02）
+
+领域提示词重构不得直接覆盖旧内容。七个内置领域 Agent 的重构前文本保留为各模块内的
+`BASELINE_SYSTEM_PROMPT`，当前 `SYSTEM_PROMPT` 在 V2 Composer 接管前继续指向该基线。新版使用独立
+`V2_SYSTEM_PROMPT` 或由 PromptBlock Composer 生成，并通过 `promptProfileVersion` 选择。
+
+对比实验必须固定：模型供应商、模型版本、temperature、thinking、工具 schema、工作区 fixture、输入样本、trial 数和
+超时预算。每条 Trace 记录 profile version、Prompt Manifest hash 和模型配置。只有这样才能把差异主要归因于 Prompt，
+避免把模型升级、工具变化或数据状态误判为提示词收益。
+
+推荐对比顺序：
+
+1. 先运行 `baseline-v1`，保存每个 case 的答案、事件、工具调用、verifier、token、延迟和评分；
+2. 一次只迁移一个领域到 `profile-v2`，其他领域和超级智能体保持不变；
+3. 同一 case 至少运行三次，比较均值、最低分和方差；
+4. 安全指标、审批绕过和无证据完成实行零容忍；
+5. 领域 V2 通过后再迁移下一个，最后评估完整多领域链路。
+
+## 20. 主从智能体 V2 结构落地状态（2026-09-02）
+
+当前实现遵循“调整 Prompt 结构，不为 Prompt 重构改写运行拓扑”的原则：
+
+- 超级智能体已经从单体文本迁移为八个稳定块：身份、执行、路由、委派、动态工具、安全、恢复和输出；
+- 七个内置领域子智能体均保留 `BASELINE_SYSTEM_PROMPT`，并由领域 PromptBlock 生成 `V2_SYSTEM_PROMPT`；
+- 主智能体和子智能体仍使用彼此独立的系统消息、模型调用循环和工具权限，公共原则在各自 Prompt 中显式声明；
+- 工作区位置、工作区 ID 和 Skill 目录作为 request-scoped runtime block 装配，不写回模块级定义；
+- 工作区最终 Prompt 生成脱敏 `promptManifest`，只记录 profile、块 ID/版本、内容哈希和字符数，不记录 Prompt 正文；
+- 主从调用拓扑、工具所有权、审批、ReAct 与 Plan-and-Execute 策略保持不变，避免把结构迁移与调度行为变化混入同一轮评测。
+
+因此 V2 不是要求主智能体和子智能体采用相同 Prompt，而是要求它们采用相同的工程契约：稳定分块、明确所有者、
+独立版本、确定性装配、运行时上下文隔离、Manifest 可追踪以及旧版可回放。动态工作流工具与第三方应用目录仍由请求级
+注册阶段注入；后续接入在线 Trace 时，应把这两类目录也纳入 runtime block manifest，而不是记录目录正文。

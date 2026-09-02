@@ -1,6 +1,7 @@
 import { ArrowUpRight, CircleHelp, Plus, Search } from 'lucide-react'
 import { modelTypeLabels, type CatalogModel, type CatalogModelType, type CatalogProvider, type ModelCatalog } from '@/lib/model-catalog'
 import DefaultModelSelect from '@/features/model-settings/components/default-model-select'
+import AgentModelPolicyPanel from '@/features/model-settings/components/agent-model-policy'
 import ProviderCard from '@/features/model-settings/components/provider-card'
 import ProviderIcon from '@/features/model-settings/components/provider-icon'
 import { CredentialConfigModal, DeleteModelConfirmModal, DeleteProviderConfirmModal, ModelConfigModal } from '@/features/model-settings/components/provider-modals'
@@ -96,6 +97,8 @@ export function ModelSettingsView(props: ModelSettingsViewProps) {
             })}
           </div>
         </section>
+
+        <AgentModelPolicyPanel catalog={catalog} />
 
         <section className="configuredSection">
           <div className="regionHead configuredHead">

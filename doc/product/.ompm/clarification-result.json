@@ -1,0 +1,45 @@
+{
+  "scenario": "iteration",
+  "collected_info": {
+    "current_feature_desc": "现有超级主智能体委派专业子智能体，模型配置中心维护工作区模型目录与默认模型。",
+    "ui_state": "沿用 frontend/app/settings/models 与 model-settings 现有页面。",
+    "iteration_goal": "按主智能体、规划器、执行器、验收器四种职责配置模型，并接入漏斗式验收。",
+    "acceptance_architecture": "代码硬校验后自动纠错，主智能体基于压缩摘要和证据链做三态认知验收，低置信度时请求用户确认。",
+    "hard_gate_retry_limit": 2,
+    "fallback_policy": "职责模型留空、停用或不可用时继承工作区默认 LLM，并记录降级事件。",
+    "evaluation_scope": "评测中心由其他产品实现，本仓库仅保留可观测数据，不实现模型组合评测。",
+    "documentation_scope": "直接增量更新现有 Agent 架构文档。"
+  },
+  "pending_items": [
+    {
+      "field": "task_specific_validation_rules",
+      "reason": "首版采用通用规则与可扩展规则契约，具体业务规则后续按任务类型补充。"
+    },
+    {
+      "field": "eighty_percent_error_reduction",
+      "reason": "该效果目标尚未验证，需由外部评测中心基于真实任务集验证。"
+    }
+  ],
+  "prd_plan": {
+    "chapters_planned": [
+      "行业对标",
+      "项目概述",
+      "业务分析",
+      "功能需求",
+      "非功能性需求",
+      "用户体验流程",
+      "项目风险",
+      "合规建议",
+      "原型设计",
+      "成功指标"
+    ],
+    "key_decisions": [
+      "按四种职责角色配置模型",
+      "硬校验失败最多自动重试两次",
+      "职责模型缺失时继承默认 LLM",
+      "不在本仓库建设评测中心"
+    ],
+    "user_approved": true,
+    "approved_at": "2026-09-02T00:00:00+08:00"
+  }
+}

@@ -14,12 +14,30 @@ export type ModelConnectionTestPayload = {
   modelId: string
 }
 
+export type AgentModelPolicy = {
+  mainModelId: string
+  plannerModelId: string
+  executorModelId: string
+  reviewerModelId: string
+  hardGateRetryLimit: number
+  humanReviewThreshold: number
+}
+
 export const modelSettingsPaths = {
   catalog: '/model/catalog',
   test: '/model/providers/test',
   defaults: '/model/catalog/default',
   enabled: (modelId: string) => `/model/catalog/models/${modelId}/enabled`,
   impact: (modelId: string) => `/model/catalog/models/${modelId}/impact`,
+  agentPolicy: '/model/agent-policy',
+}
+
+export function getAgentModelPolicy() {
+  return apiGet<{ policy?: AgentModelPolicy; error?: string }>(modelSettingsPaths.agentPolicy)
+}
+
+export function saveAgentModelPolicy(policy: AgentModelPolicy) {
+  return apiPut<{ policy?: AgentModelPolicy; error?: string }>(modelSettingsPaths.agentPolicy, policy)
 }
 
 export function createDefaultModelPayload(modelId: string, modelType: CatalogModelType) {

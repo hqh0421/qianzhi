@@ -69,6 +69,7 @@ venv/
 .python-version
 uv.lock
 !backend/uv.lock
+!backend/runtimes/skill_runner/uv.lock
 
 # Celery
 celerybeat-schedule

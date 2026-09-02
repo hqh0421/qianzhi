@@ -4,10 +4,19 @@
 #   2. 弱口令(postgres/minioadmin/dify-sandbox)全部改为从 .env 插值。
 #   3. Redis 启用 requirepass;沙箱增加 no-new-privileges / pids_limit / mem_limit。
 # 用法:
-#   启动:docker compose up -d
+#   首次启动/依赖变化:docker compose up -d --build
+#   日常启动:docker compose up -d
 #   重启后端(代码改动后):docker compose restart backend worker
 #   查看日志:docker compose logs -f backend
 #   停止:docker compose down
+
+x-backend-dev-image: &backend-dev-image
+  image: qianzhi-backend:dev
+  pull_policy: never
+  build:
+    context: ../backend
+    dockerfile: Dockerfile
+    target: development
 
 services:
   # Nginx 反向代理
@@ -28,17 +37,24 @@ services:
 
   # Next.js 前端(开发模式:挂载源码 + 热重载)
   web:
-    image: node:22-alpine
+    image: qianzhi-web:dev
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      target: development
     container_name: qianzhi-web
     working_dir: /app
-    command: sh -c "apk add --no-cache tzdata && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && echo 'Asia/Shanghai' > /etc/timezone && corepack enable && pnpm install && pnpm exec next dev -p 8080 --turbopack"
     expose:
       - "8080"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:3000:8080"
     volumes:
-      - ../frontend:/app
-      - web_node_modules:/app/node_modules
+      - ../frontend:/app/frontend
+      # 宿主机 node_modules 不完整且与镜像内 .pnpm 版本可能对不上，
+      # 用卷保留镜像构建时的完整依赖（锁文件变化时需删除该卷重建）。
+      - web_node_modules:/app/frontend/node_modules
+      - web_next_cache:/app/frontend/.next
     environment:
       - BACKEND_API_URL=http://backend:8000
       - TZ=Asia/Shanghai
@@ -46,19 +62,19 @@ services:
 
   # 数据库迁移是 API/Worker 的启动门禁,避免模型与表结构漂移。
   migrations:
-    image: python:3.12-slim
+    <<: *backend-dev-image
     working_dir: /app
     command: >
-      sh -c "pip install uv &&
-             uv sync &&
-             uv run python -m alembic upgrade head &&
-             uv run python -m alembic check"
+      sh -c "python -m alembic upgrade head &&
+             python -m alembic check"
     depends_on:
       db:
         condition: service_healthy
     volumes:
-      - ../backend:/app
-      - backend_venv:/app/.venv
+      - ../backend/app:/app/app
+      - ../backend/migrations:/app/migrations
+      - ../backend/alembic.ini:/app/alembic.ini:ro
+      - ../backend/.env:/app/.env:ro
     environment:
       - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
       - APP_ENV=development
@@ -67,17 +83,14 @@ services:
 
   # FastAPI 后端(开发模式:挂载源码 + uvicorn --reload)
   backend:
-    image: python:3.12-slim
+    <<: *backend-dev-image
     container_name: qianzhi-backend
     working_dir: /app
-    command: >
-      sh -c "pip install uv &&
-             uv sync &&
-             uv run uvicorn app.main:app --host 0.0.0.0 --port 8888 --reload"
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     expose:
-      - "8888"
+      - "8000"
     ports:
-      - "127.0.0.1:8888:8888"
+      - "127.0.0.1:18080:8000"
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -92,8 +105,10 @@ services:
       searxng:
         condition: service_started
     volumes:
-      - ../backend:/app
-      - backend_venv:/app/.venv
+      - ../backend/app:/app/app
+      - ../backend/builtin_skills:/app/builtin_skills:ro
+      - ../backend/logs:/app/logs
+      - ../backend/.env:/app/.env:ro
     environment:
       - SECRET_KEY=${SECRET_KEY:?请在 .env 配置 SECRET_KEY}
       - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
@@ -107,6 +122,9 @@ services:
       - SEARXNG_URL=http://searxng:8080
       - APP_ENV=development
       - DEBUG=true
+      - APP_PUBLIC_URL=${APP_PUBLIC_URL:-http://localhost:3000}
+      - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:-http://localhost:3000}
+      - INTEGRATION_OAUTH_PROXY_URL=${INTEGRATION_OAUTH_PROXY_URL:-}
       # 自助注册默认关闭(2026-08-27 安全审计);本地如需注册,在 .env 设 AUTH_ALLOW_REGISTRATION=true
       - AUTH_ALLOW_REGISTRATION=${AUTH_ALLOW_REGISTRATION:-false}
       - CODE_SANDBOX_ENABLED=true
@@ -170,10 +188,16 @@ services:
 
   # 工作区 Skill 脚本执行服务:不持有数据库或 MinIO 凭据,不映射公网端口。
   qianzhi-skill-runner:
+    image: qianzhi-skill-runner:dev
+    pull_policy: never
     build:
       context: ../backend/runtimes/skill_runner
       dockerfile: Dockerfile
     container_name: qianzhi-skill-runner
+    volumes:
+      # 开发模式挂载业务源码；修改 Python 文件后只需重启本服务。
+      # pyproject.toml 或 Dockerfile 变化仍需重新构建镜像。
+      - ../backend/runtimes/skill_runner/qianzhi_skill_runner:/app/qianzhi_skill_runner:ro
     environment:
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
       - SKILL_RUNNER_MAX_TIMEOUT_SECONDS=120
@@ -207,10 +231,16 @@ services:
 
   # 受控浏览动作执行层：不启动本地Chrome，只连接Steel提供的远程CDP。
   rpa-worker:
+    image: qianzhi-rpa-worker:dev
+    pull_policy: never
     build:
       context: ../backend/runtimes/rpa_worker
       dockerfile: Dockerfile
     container_name: qianzhi-rpa-worker
+    volumes:
+      # 开发模式挂载入口源码；修改 server.mjs 后只需重启本服务。
+      # package-lock.json、package.json 或 Dockerfile 变化仍需重新构建镜像。
+      - ../backend/runtimes/rpa_worker/server.mjs:/app/server.mjs:ro
     environment:
       - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:-change-me-rpa-worker}
       - RPA_WORKER_ALLOWED_CDP_HOSTS=steel-browser
@@ -243,13 +273,12 @@ services:
 
   # Celery Worker(开发模式:挂载源码 + 热重载)
   worker:
-    image: python:3.12-slim
+    <<: *backend-dev-image
     container_name: qianzhi-worker
     working_dir: /app
     command: >
-      sh -c "pip install uv &&
-             uv sync &&
-             uv run celery -A app.tasks worker --loglevel=info --autoreload"
+      watchfiles --filter python --target-type command
+      'celery -A app.tasks worker --loglevel=info' app
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -262,8 +291,10 @@ services:
       searxng:
         condition: service_started
     volumes:
-      - ../backend:/app
-      - backend_venv:/app/.venv
+      - ../backend/app:/app/app
+      - ../backend/builtin_skills:/app/builtin_skills:ro
+      - ../backend/logs:/app/logs
+      - ../backend/.env:/app/.env:ro
     environment:
       - SECRET_KEY=${SECRET_KEY:?请在 .env 配置 SECRET_KEY}
       - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
@@ -404,8 +435,8 @@ volumes:
   redisdata:
   minio_data:
   searxng_data:
+  web_next_cache:
   web_node_modules:
-  backend_venv:
 
 networks:
   skill_runner_internal:

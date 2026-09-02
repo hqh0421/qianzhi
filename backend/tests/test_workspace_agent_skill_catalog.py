@@ -43,6 +43,15 @@ def test_workspace_prompt_exposes_lightweight_enabled_skill_catalog() -> None:
     assert "不得擅自创建" in prompt
     assert metadata["skillCatalogCount"] == 1
     assert metadata["skillCatalogNames"] == ["stock-monitor"]
+    assert metadata["promptManifest"]["profileVersion"] == "v2"
+    assert metadata["promptManifest"]["blockIds"] == [
+        "workspace.super.base",
+        "workspace.location",
+        "workspace.identity",
+        "workspace.skill_catalog",
+    ]
+    assert len(metadata["promptManifest"]["contentHash"]) == 64
+    assert len(metadata["promptManifest"]["baseContentHash"]) == 64
 
 
 def test_workspace_prompt_escapes_untrusted_skill_metadata() -> None:

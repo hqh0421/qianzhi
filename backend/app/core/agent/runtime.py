@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortError, AbortSignal
+from app.core.agent.acceptance import cognitive_review, validate_subagent_result
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
@@ -41,6 +42,7 @@ from app.core.agent.subagent import (
     run_subagent,
 )
 from app.core.agent.subagent_strategy import render_current_plan_step, render_subagent_execution_plan
+from app.core.agent.model_policy import load_agent_model_policy, resolve_role_model
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
@@ -693,6 +695,12 @@ class AgentRuntime:
             resume_state_id: 恢复状态 ID（从指定状态继续执行）
             save_state: 是否保存运行时状态（需要 conversation_id）
         """
+        workspace_model_policy = await load_agent_model_policy(session, request.workspace_id)
+        main_role_model = await resolve_role_model(session, request.workspace_id, "main", model_config)
+        planner_role_model = await resolve_role_model(session, request.workspace_id, "planner", model_config)
+        executor_role_model = await resolve_role_model(session, request.workspace_id, "executor", model_config)
+        reviewer_role_model = await resolve_role_model(session, request.workspace_id, "reviewer", model_config)
+        model_config = main_role_model.config
         model_name = request.model or (model_config.model if model_config else "mock-agent")
         messages = _normalize_messages([message.model_dump() for message in request.messages])
         current_workflow_preview = initial_workflow_preview
@@ -958,8 +966,8 @@ class AgentRuntime:
             global_plan, clarification, plan_tokens, global_plan_source = await _request_subagent_plan(
                 system_prompt=str(messages[0].get("content") or ""),
                 task=global_task,
-                model_name=model_name,
-                model_config=model_config,
+                model_name=getattr(planner_role_model.config, "model", model_name),
+                model_config=planner_role_model.config,
             )
             for key in total_tokens:
                 total_tokens[key] += plan_tokens.get(key, 0)
@@ -1476,12 +1484,13 @@ class AgentRuntime:
                             or arguments.get("executionStrategy")
                         )
 
+                        delegated_task = arguments.get("task", "")
                         sub_result = await run_subagent(
                             subagent_def,
-                            arguments.get("task", ""),
+                            delegated_task,
                             tool_registry=subagent_tool_registry,
-                            model_name=model_name,
-                            model_config=model_config,
+                            model_name=getattr(executor_role_model.config, "model", model_name),
+                            model_config=executor_role_model.config,
                             workflow_id=request.workflow_id,
                             workspace_id=request.workspace_id,
                             actor_user_id=trusted_actor_id,
@@ -1499,6 +1508,68 @@ class AgentRuntime:
                             resume_snapshot=replay_subagent_snapshots.get(tc["id"]),
                             preapproved_tool_names=set(trusted_tool_names),
                         )
+                        retry_limit = min(2, max(0, int(
+                            workspace_model_policy.get("hard_gate_retry_limit", workspace_model_policy.get("hardGateRetryLimit", 2))
+                        )))
+                        hard_gate = validate_subagent_result(sub_result)
+                        retry_count = 0
+                        while not hard_gate.passed and retry_count < retry_limit and not sub_result.approval_required:
+                            retry_count += 1
+                            repair_task = (
+                                f"{delegated_task}\n\n[硬校验未通过，第 {retry_count}/{retry_limit} 次纠错] "
+                                + "；".join(hard_gate.errors)
+                                + "。请修正后返回完整结果，不要重复已成功且不可幂等的写操作。"
+                            )
+                            sub_result = await run_subagent(
+                                subagent_def,
+                                repair_task,
+                                tool_registry=subagent_tool_registry,
+                                model_name=getattr(executor_role_model.config, "model", model_name),
+                                model_config=executor_role_model.config,
+                                workflow_id=request.workflow_id,
+                                workspace_id=request.workspace_id,
+                                actor_user_id=trusted_actor_id,
+                                conversation_id=conversation_id,
+                                session=session,
+                                progress_callback=progress_callback,
+                                abort_signal=abort_signal,
+                                max_steps_override=max_steps_override,
+                                execution_strategy_override=execution_strategy_override,
+                                dry_run=request.dry_run,
+                                initial_workflow_preview=current_workflow_preview,
+                                initial_block_id_mapping=current_block_id_mapping,
+                                approved_tool_call_keys=request.approved_tool_call_keys,
+                                approval_mode=request.approval_mode,
+                                preapproved_tool_names=set(trusted_tool_names),
+                            )
+                            hard_gate = validate_subagent_result(sub_result)
+                        sub_result.execution_report["acceptanceHardGate"] = {
+                            "passed": hard_gate.passed,
+                            "errors": hard_gate.errors,
+                            "retryCount": retry_count,
+                        }
+                        if hard_gate.passed and sub_result.ok and reviewer_role_model.config is not None:
+                            review = await cognitive_review(
+                                task=delegated_task,
+                                result=sub_result,
+                                model_config=reviewer_role_model.config,
+                            )
+                            threshold = float(workspace_model_policy.get(
+                                "human_review_threshold", workspace_model_policy.get("humanReviewThreshold", 0.7)
+                            ))
+                            sub_result.execution_report["cognitiveAcceptance"] = {
+                                "decision": review.decision,
+                                "reason": review.reason,
+                                "confidence": review.confidence,
+                                "humanReviewRequired": review.confidence < threshold or review.decision == "needs_information",
+                            }
+                            for key in total_tokens:
+                                total_tokens[key] += review.tokens.get(key, 0)
+                            if review.decision == "rejected":
+                                sub_result.ok = False
+                                sub_result.errors.append(f"cognitive_acceptance:{review.reason}")
+                            elif review.confidence < threshold or review.decision == "needs_information":
+                                sub_result.content += f"\n\n[需要用户确认] {review.reason}"
                         if sub_result.approval_required:
                             return (
                                 AgentRuntimeToolCall(

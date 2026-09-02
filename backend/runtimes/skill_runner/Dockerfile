@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libcairo2 \
         libpango-1.0-0 \
         libpangocairo-1.0-0 \
-        libgdk-pixbuf2.0-0 \
+        libgdk-pixbuf-2.0-0 \
         libffi-dev \
         shared-mime-info \
         libxml2-dev \
@@ -39,18 +39,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         dnsutils \
         iputils-ping \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir uv \
+    && pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple uv \
     && groupadd --gid 10001 qianzhi \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin qianzhi
 
-COPY pyproject.toml ./
-RUN --mount=type=cache,target=/root/.cache/uv \
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,id=qianzhi-skill-runner-uv,target=/root/.cache/uv \
     mkdir -p qianzhi_skill_runner && \
     touch qianzhi_skill_runner/__init__.py && \
-    uv pip install --system . && \
+    UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple uv sync --frozen --no-dev && \
     rm -rf qianzhi_skill_runner
 
 COPY qianzhi_skill_runner ./qianzhi_skill_runner
+
+ENV PATH="/app/.venv/bin:${PATH}"
 
 USER 10001:10001
 

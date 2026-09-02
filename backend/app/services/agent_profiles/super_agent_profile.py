@@ -8,6 +8,7 @@ from app.core.agent.prompt_policies import (
     build_main_agent_clarification_protocol,
     build_main_agent_execution_protocol,
 )
+from app.core.agent.prompts import PromptBlock, PromptManifest, compose_prompt, select_prompt_profile
 from app.schemas.agent_runtime import AgentRuntimeToolConfig
 
 DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
@@ -34,7 +35,7 @@ def get_default_super_agent_allowed_tool_names() -> set[str]:
     return set(DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES)
 
 
-def build_default_super_agent_system_prompt() -> str:
+def _render_baseline_super_agent_system_prompt() -> str:
     clarification_protocol = build_main_agent_clarification_protocol()
     execution_protocol = build_main_agent_execution_protocol()
     return f"""你是千智的超级智能体，也是面向用户的统一任务入口。
@@ -116,8 +117,64 @@ def build_default_super_agent_system_prompt() -> str:
 3. 区分已核验事实、基于证据的推断和建议；时效信息注明适用时间，重要外部事实保留可核验来源。
 4. 输出默认使用中文，表达直接、清晰、可执行；除非用户需要，不展示内部推理、工具参数规划或冗长过程。
 5. 回答专业问题时默认不使用 emoji 或装饰性表情符号，以保持专业、克制的表达；仅当用户明确要求，
-   或 emoji 对内容含义、分类标注确有必要时使用。
+    或 emoji 对内容含义、分类标注确有必要时使用。
 """
+
+
+BASELINE_SYSTEM_PROMPT = _render_baseline_super_agent_system_prompt()
+
+
+def _build_v2_super_agent_prompt() -> tuple[str, PromptManifest]:
+    """Compose the supervisor prompt as stable, independently versioned sections."""
+    headings = (
+        "## 一、工作方式",
+        "## 二、专业能力路由",
+        "## 三、委派契约",
+        "## 四、动态工具与外部集成",
+        "## 五、安全与权限",
+        "## 六、失败与恢复",
+        "## 七、最终回答",
+    )
+    source = BASELINE_SYSTEM_PROMPT.strip()
+    starts = [source.index(heading) for heading in headings]
+    block_ids = (
+        "super.identity",
+        "super.execution",
+        "super.routing",
+        "super.delegation",
+        "super.dynamic_tools",
+        "super.safety",
+        "super.recovery",
+        "super.output",
+    )
+    contents = [source[: starts[0]].strip()]
+    contents.extend(
+        source[start : starts[index + 1] if index + 1 < len(starts) else None].strip()
+        for index, start in enumerate(starts)
+    )
+    blocks = tuple(
+        PromptBlock(block_id, "2.0", "super_agent", index * 10, content)
+        for index, (block_id, content) in enumerate(zip(block_ids, contents, strict=True), start=1)
+    )
+    return compose_prompt(blocks, profile_version="v2")
+
+
+V2_SYSTEM_PROMPT, V2_PROMPT_MANIFEST = _build_v2_super_agent_prompt()
+
+
+def build_default_super_agent_system_prompt() -> str:
+    return select_prompt_profile(baseline=BASELINE_SYSTEM_PROMPT, v2=V2_SYSTEM_PROMPT)
+
+
+def build_default_super_agent_prompt_manifest() -> PromptManifest:
+    """Return a non-secret manifest for diagnostics and evaluation attribution."""
+    if build_default_super_agent_system_prompt() == V2_SYSTEM_PROMPT:
+        return V2_PROMPT_MANIFEST
+    _, manifest = compose_prompt(
+        (PromptBlock("super.baseline", "1.0", "super_agent", 10, BASELINE_SYSTEM_PROMPT),),
+        profile_version="baseline-v1",
+    )
+    return manifest
 
 
 def build_default_super_agent_user_message(

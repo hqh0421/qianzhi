@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     model_http_retry_max_delay_ms: int = 8000
     model_http_trust_env: bool = False
     agent_max_completion_tokens: int = 12000
+    # Versioned system prompts: baseline-v1 is replayable; v2 uses PromptBlock composition.
+    agent_prompt_profile_version: str = "v2"
 
     # SearXNG 联网搜索配置
     searxng_url: str = "http://searxng:8080"

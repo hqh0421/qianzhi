@@ -1,7 +1,7 @@
 # Qianzhi 脚本
 
-所有脚本从仓库根目录运行。开发要求 Docker Desktop、Python 3.12、uv、Node.js 22、
-pnpm 10 和 PowerShell。
+所有脚本从仓库根目录运行。容器化开发只要求 Docker Desktop、Compose v2 和 PowerShell；
+Python、uv、Node.js 与 pnpm 版本由开发镜像统一提供。
 
 ## 开发启动
 
@@ -15,7 +15,9 @@ pnpm 10 和 PowerShell。
 .\scripts\dev.ps1 -OAuthProxyUrl "http://127.0.0.1:12334"
 ```
 
-启动内容：Docker 基础设施、FastAPI、Celery Worker 和 Next.js。主要地址为：
+启动脚本会先用 `docker image inspect` 检查四个自建 `:dev` 镜像，缺少哪个就显式构建哪个；全部存在时
+跳过构建。随后使用 `up --no-build` 启动，因此不会尝试从镜像仓库拉取开发标签。启动内容包括基础设施、
+FastAPI、Celery Worker、Next.js、Skill Runner 和 RPA Worker。主要地址为：
 
 | 服务 | 地址 |
 | :--- | :--- |
@@ -27,8 +29,28 @@ pnpm 10 和 PowerShell。
 | Sandbox / Skill Runner | http://localhost:18194 / http://localhost:18295 |
 | SearXNG / PaddleOCR | http://localhost:18888 / http://localhost:18765 |
 
-启动前会同步后端开发依赖、升级数据库到 Alembic head，并执行 ORM/迁移差异门禁。
-脚本也会预检 Docker Compose v2、uv 和 pnpm；缺失时在启动任何服务前退出。
+数据库迁移由一次性 `migrations` 容器执行。Backend、迁移与 Celery 共用
+`qianzhi-backend:dev`；Web 使用 `qianzhi-web:dev`。脚本只预检 Docker Compose v2。
+
+Backend 与 Web 源码修改由容器自动热重载，不需要重新构建镜像。Skill Runner 与 RPA Worker
+挂载业务源码，但不启用内部 watcher，修改后执行：
+
+Skill Runner 与 RPA Worker 在开发 Compose 中挂载业务源码，但不启用容器内热重载。修改
+`backend/runtimes/skill_runner/qianzhi_skill_runner/` 或 `backend/runtimes/rpa_worker/server.mjs` 后执行：
+
+```powershell
+docker compose -f .\docker\docker-compose.yaml restart qianzhi-skill-runner rpa-worker
+```
+
+修改 `pyproject.toml`、`package.json`、锁文件或 Dockerfile 后，必须重新构建对应服务：
+
+```powershell
+docker compose -f .\docker\docker-compose.yaml up -d --build backend worker migrations
+docker compose -f .\docker\docker-compose.yaml up -d --build web
+docker compose -f .\docker\docker-compose.yaml up -d --build qianzhi-skill-runner rpa-worker
+```
+
+开发镜像不要由生产 `v1` 镜像重新打标签代替：开发目标包含热重载和开发依赖，而生产目标只包含运行依赖。
 
 ## 停止
 

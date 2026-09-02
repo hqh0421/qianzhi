@@ -200,6 +200,15 @@
 .catalogEmpty { padding: 24px 12px; color: #98a2b3; font-size: 12px; text-align: center; }
 
 .configuredSection { margin-top: 34px; }
+.agentModelPolicyPanel { margin-top: 34px; }
+.agentPolicyHead { align-items: center; }
+.agentPolicyGrid { margin-top: 16px; padding: 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; border: 1px solid #dee0e3; border-radius: 8px; background: #f8fafc; }
+.agentPolicyRole { display: grid; gap: 8px; }
+.agentPolicyRole > span { display: grid; gap: 3px; }
+.agentPolicyRole strong { color: #1f2329; font-size: 14px; font-weight: 500; }
+.agentPolicyRole small { color: #8f959e; font-size: 12px; }
+.agentPolicyRole select { width: 100%; height: 40px; padding: 0 10px; border: 1px solid #d0d3d8; border-radius: 6px; background: #fff; color: #1f2329; }
+.agentPolicyFoot { margin-top: 10px; display: flex; justify-content: space-between; gap: 16px; color: #646a73; font-size: 12px; }
 .configuredHead { margin-bottom: 16px; }
 .configuredProviderList { display: grid; gap: 16px; }
 .providerCard { overflow: hidden; border: 1px solid #dee0e3; border-radius: 8px; background: #fff; }
@@ -416,6 +425,7 @@
   .providerContent { padding: 0 14px 20px; }
   .defaultModelForm { padding: 18px; }
   .defaultModelRow { grid-template-columns: 1fr; gap: 7px; }
+  .agentPolicyGrid { grid-template-columns: 1fr; }
   .providerStatusBar,
   .providerModelItem,
   .providerModelToolbar { align-items: flex-start; flex-direction: column; }

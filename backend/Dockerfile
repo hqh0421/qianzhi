@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm AS base
 
 WORKDIR /app
 
@@ -24,14 +24,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN groupadd --gid 10000 qianzhi \
     && useradd --uid 10000 --gid 10000 --no-create-home --shell /usr/sbin/nologin qianzhi
 
-# 安装 uv 包管理器
-RUN pip install --no-cache-dir uv
+# 安装 uv 包管理器（PyPI 官方源直连不稳定，走腾讯云镜像，与上面 apt 源一致）
+RUN pip install --no-cache-dir -i https://mirrors.tencent.com/pypi/simple uv
 
-# 复制依赖文件
+# 开发目标：包含测试/格式化依赖，源码由开发 Compose 挂载。
+FROM base AS development
 COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,id=qianzhi-backend-uv,target=/root/.cache/uv \
+    UV_DEFAULT_INDEX=https://mirrors.tencent.com/pypi/simple uv sync --frozen --extra dev
+COPY . .
+ENV PATH="/app/.venv/bin:${PATH}" \
+    BROWSER_USE_EXECUTABLE_PATH=/usr/bin/chromium \
+    BROWSER_USE_DISABLE_EXTENSIONS=1 \
+    HOME=/tmp
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"]
 
-# 安装依赖
-RUN uv sync --frozen --no-dev
+# 生产目标：只包含生产依赖和不可变应用代码。
+FROM base AS production
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,id=qianzhi-backend-uv,target=/root/.cache/uv \
+    UV_DEFAULT_INDEX=https://mirrors.tencent.com/pypi/simple uv sync --frozen --no-dev
 
 # 复制应用代码
 COPY . .

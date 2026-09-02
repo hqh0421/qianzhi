@@ -7,7 +7,8 @@ ENV NODE_ENV=production \
     AGENT_BROWSER_MAX_OUTPUT=30000
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts=false && npm cache clean --force
+RUN --mount=type=cache,id=qianzhi-rpa-worker-npm,target=/root/.npm \
+    npm ci --omit=dev --ignore-scripts=false
 
 COPY server.mjs ./
 

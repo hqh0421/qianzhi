@@ -208,56 +208,10 @@ export function useAgentChatStream() {
               }, contextKey)
               break
             }
-            case 'subagent:started': {
-              useConversationStore.getState().appendGenerationActivity({
-                title: `启动 ${parsed.data?.name || '子智能体'} 子智能体`,
-                detail: String(parsed.data?.task || ''),
-                kind: 'subagent',
-                timestamp: Date.now(),
-              }, contextKey)
-              break
-            }
-            case 'subagent:model_step': {
-              const toolCalls = (parsed.data?.toolCalls as string[]) || []
-              let detail = `第 ${parsed.data?.step || 0}/${parsed.data?.maxSteps || 0} 步`
-              if (toolCalls.length) detail += `，调用: ${toolCalls.join(', ')}`
-              useConversationStore.getState().appendGenerationActivity({
-                title: `${parsed.data?.name || '子智能体'} 分析中`,
-                detail,
-                kind: 'subagent',
-                timestamp: Date.now(),
-              }, contextKey)
-              break
-            }
-            case 'subagent:tool_started': {
-              useConversationStore.getState().appendGenerationActivity({
-                title: `${parsed.data?.name || '子智能体'} 调用 ${parsed.data?.tool || '工具'}`,
-                detail: '正在执行...',
-                kind: 'tool',
-                timestamp: Date.now(),
-              }, contextKey)
-              break
-            }
-            case 'subagent:tool_completed': {
-              const ok = Boolean(parsed.data?.ok)
-              useConversationStore.getState().appendGenerationActivity({
-                title: `${parsed.data?.tool || '工具'} ${ok ? '完成' : '失败'}`,
-                detail: String(parsed.data?.summary || ''),
-                kind: ok ? 'success' : 'error',
-                timestamp: Date.now(),
-              }, contextKey)
-              break
-            }
-            case 'subagent:completed': {
-              const ok = Boolean(parsed.data?.ok)
-              useConversationStore.getState().appendGenerationActivity({
-                title: `${parsed.data?.name || '子智能体'} 子智能体${ok ? '完成' : '失败'}`,
-                detail: `执行了 ${parsed.data?.toolCallCount || 0} 个工具，耗时 ${parsed.data?.durationMs || 0}ms`,
-                kind: ok ? 'success' : 'error',
-                timestamp: Date.now(),
-              }, contextKey)
-              break
-            }
+            // subagent:* 结构化帧不再在这里转成 activity：后端对同一事件还会发
+            // 'activity' 帧（agent.py / workflow_generate_stream.py 双发），
+            // 两个分支都渲染会导致每条子智能体进度在界面上重复出现。
+            // activity 帧是唯一展示源（与 workflow 页一致）。
             case 'chunk': {
               const text = (parsed.data?.text as string) || ''
               if (text) callbacks?.onChunk?.(text)
