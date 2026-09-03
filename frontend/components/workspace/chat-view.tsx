@@ -166,25 +166,21 @@ export function ChatView({
   }, [orderedMessages, lastAssistantIndex])
 
   const isNearBottom = useRef(true)
+  const lastScrollTop = useRef(0)
+
+  useEffect(() => {
+    isNearBottom.current = true
+    lastScrollTop.current = 0
+  }, [conversationViewKey])
 
   useEffect(() => {
     const container = messagesRef.current
     if (!container) return
-    if (generating || isNearBottom.current) {
-      container.scrollTo({ top: container.scrollHeight, behavior: generating ? 'auto' : 'smooth' })
+    if (isNearBottom.current) {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'instant' })
+      lastScrollTop.current = container.scrollTop
     }
-  }, [orderedMessages.length, generating, lastAssistantContent, generationSteps, generationActivities])
-
-  useEffect(() => {
-    const container = messagesRef.current
-    if (!container) return
-    const handleScroll = () => {
-      const threshold = 100
-      isNearBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < threshold
-    }
-    container.addEventListener('scroll', handleScroll)
-    return () => container.removeEventListener('scroll', handleScroll)
-  }, [])
+  }, [conversationViewKey, orderedMessages.length, generating, lastAssistantContent, generationSteps, generationActivities])
 
   useEffect(() => {
     setActiveHistoryMessageId(userMessages.at(-1)?.id ?? null)
@@ -196,6 +192,7 @@ export function ChatView({
     if (!input || !input.value.trim() || generating) return
     const refs = selectedResourceRefs.length > 0 ? selectedResourceRefs : undefined
     const surface: AgentSurface = deriveSurface(selectedResourceRefs)
+    isNearBottom.current = true
     onSend(input.value.trim(), attachedFiles.length > 0 ? attachedFiles : undefined, refs, surface)
     input.value = ''
     setInputValue('')
@@ -205,6 +202,7 @@ export function ChatView({
 
   function handleSuggestionClick(label: string) {
     if (generating) return
+    isNearBottom.current = true
     onSend(label)
   }
 
@@ -214,6 +212,7 @@ export function ChatView({
       ? await onRewind(messageId)
       : editUserMessage(messageId)
     if (!originalContent) return false
+    isNearBottom.current = true
     onSend(nextContent)
     return true
   }
@@ -229,6 +228,7 @@ export function ChatView({
   }
 
   function handleHistorySelect(messageId: string) {
+    isNearBottom.current = false
     setActiveHistoryMessageId(messageId)
     const container = messagesRef.current
     const message = document.getElementById(`chat-message-${messageId}`)
@@ -247,6 +247,10 @@ export function ChatView({
   }
 
   function handleMessagesScroll(event: React.UIEvent<HTMLDivElement>) {
+    const container = event.currentTarget
+    const scrollingUp = container.scrollTop < lastScrollTop.current
+    isNearBottom.current = !scrollingUp && container.scrollHeight - container.scrollTop - container.clientHeight < 8
+    lastScrollTop.current = container.scrollTop
     const containerRect = event.currentTarget.getBoundingClientRect()
     const threshold = containerRect.top + Math.min(180, containerRect.height * 0.35)
     let activeId = userMessages[0]?.id ?? null

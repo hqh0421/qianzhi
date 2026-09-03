@@ -923,6 +923,15 @@ gap: 4px;
   transition: grid-template-rows 0.18s ease;
 }
 
+.canvasPane:has(.terminalPanel.expanded) {
+  grid-template-rows: 0 0 minmax(0, 1fr);
+}
+
+.canvasPane:has(.terminalPanel.expanded) .workflowMainGrid,
+.canvasPane:has(.terminalPanel.expanded) .terminalResizeHandle {
+  visibility: hidden;
+}
+
 .canvasPane:has(.terminalPanel.collapsed) {
   grid-template-rows: minmax(0, 1fr) 0 45px;
 }
@@ -10373,22 +10382,6 @@ textarea {
 .terminalCheckpointRow button { align-items: center; background: #fff; border: 1px solid #d6deed; border-radius: 7px; color: #4569d4; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 11px; gap: 5px; padding: 5px 9px; }
 .terminalCheckpointRow button:hover { background: #f5f8ff; border-color: #b9c8ee; }
 .terminalCheckpointRow button:disabled { cursor: not-allowed; opacity: .55; }
-.terminalArtifacts { display: grid; gap: 8px; margin: 0 12px 10px; padding: 10px; border: 1px solid #c7e5d2; border-radius: 8px; background: #f6fef9; }
-.terminalArtifacts > header { display: flex; align-items: center; gap: 8px; }
-.terminalArtifacts > header > span { display: inline-flex; padding: 6px; border-radius: 6px; background: #dcfae6; color: #087443; }
-.terminalArtifacts > header > div { display: grid; gap: 1px; }
-.terminalArtifacts strong { color: #344054; font-size: 12px; }
-.terminalArtifacts small { color: #667085; font-size: 10px; }
-.terminalArtifactFiles { display: grid; gap: 5px; }
-.terminalArtifactFiles > div { display: grid; grid-template-columns: minmax(0, 1fr) 28px 28px; align-items: center; gap: 5px; padding: 7px 8px; border: 1px solid #d5eadc; border-radius: 6px; background: #fff; }
-.terminalArtifactFiles span { display: grid; min-width: 0; gap: 1px; }
-.terminalArtifactFiles strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.terminalArtifactFiles button, .terminalArtifacts details > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px; border: 0; border-radius: 5px; background: transparent; color: #087443; }
-.terminalArtifactFiles button:hover, .terminalArtifacts details > button:hover { background: #ecfdf3; }
-.terminalArtifacts details { position: relative; border-top: 1px solid #d5eadc; padding-top: 7px; color: #475467; font-size: 11px; }
-.terminalArtifacts details summary { cursor: pointer; font-weight: 600; }
-.terminalArtifacts details > button { position: absolute; top: 3px; right: 0; font-size: 10px; }
-.terminalArtifacts pre { max-height: 180px; margin: 7px 0 0; overflow: auto; padding: 9px; border-radius: 6px; background: #101828; color: #d0d5dd; font-size: 10px; }
 /* ── 首页设计稿：智能工作台落地页 ─────────────────────────────── */
 .simShell {
   grid-template-columns: 244px minmax(0, 1fr);

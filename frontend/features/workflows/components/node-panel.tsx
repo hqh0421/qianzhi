@@ -63,7 +63,7 @@ export function NodePanel({
         <button className="nodeActionButton" disabled={ctrl.isRunningNode} onClick={() => ctrl.onRunSelectedNode?.('debug')} type="button">
           <Bug size={14} /> 调试当前节点
         </button>
-        <button className="nodeActionButton.primary" disabled={ctrl.isRunningNode} onClick={() => ctrl.onRunSelectedNode?.('run')} type="button">
+        <button className="nodeActionButton primary" disabled={ctrl.isRunningNode} onClick={() => ctrl.onRunSelectedNode?.('run')} type="button">
           <Play size={14} /> 执行当前节点
         </button>
       </div>
