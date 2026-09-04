@@ -124,17 +124,7 @@ class MockBackend(BackendProtocol):
             routes = data.get("routes", [])
             result: list[MockRoute] = []
             for raw in routes:
-                name = raw.get("name") or _derive_tool_name(
-                    raw.get("method", ""), raw.get("path", "")
-                )
-                result.append(
-                    MockRoute(
-                        name=name,
-                        method=raw.get("method", "GET"),
-                        path=raw.get("path", ""),
-                        description=raw.get("description", ""),
-                    )
-                )
+                result.append(_parse_route(raw))
             logger.info(
                 "MockBackend discovered %d routes for scenario %s",
                 len(result),
@@ -225,7 +215,7 @@ def _parse_route(raw: dict[str, Any]) -> MockRoute:
         params.append(_parse_param(pname, pdef, "query"))
     for pname, pdef in req.get("body", {}).items():
         params.append(_parse_param(pname, pdef, "body"))
-    write = method in {"POST", "PUT", "PATCH", "DELETE"}
+    write = bool(raw.get("write")) or method not in {"GET", "HEAD", "OPTIONS"}
     return MockRoute(
         name=name,
         method=method,
@@ -285,6 +275,7 @@ def _build_tool_definition(backend: MockBackend, route: MockRoute) -> AgentToolD
         executor=executor,
         params={"route": _route_to_dict(route)},
         defer_loading=False,
+        requires_approval=route.write,
     )
 
 

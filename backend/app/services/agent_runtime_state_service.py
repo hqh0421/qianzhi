@@ -50,7 +50,12 @@ async def save_runtime_state(
         保存的状态信息 dict
     """
     state_id = state_id or generate_runtime_state_id()
-    
+    from app.core.agent.framework.lifecycle import active_lifecycle
+
+    lifecycle = active_lifecycle.get()
+    if lifecycle:
+        extra = {**(extra or {}), "agentLifecycle": lifecycle.checkpoint()}
+
     state = AgentRuntimeState(
         id=state_id,
         conversation_id=conversation_id,
@@ -63,15 +68,15 @@ async def save_runtime_state(
         error_message=error_message,
         extra=extra or {},
     )
-    
+
     session.add(state)
     await session.flush()
-    
+
     logger.info(
         "save_runtime_state: id=%s conversation=%s step=%d status=%s messages=%d",
         state_id, conversation_id, current_step, status, len(messages)
     )
-    
+
     return {
         "id": state.id,
         "conversation_id": state.conversation_id,
@@ -104,7 +109,7 @@ async def get_latest_runtime_state(
         )
     result = await session.execute(stmt.order_by(AgentRuntimeState.created_at.desc()).limit(1))
     state = result.scalar_one_or_none()
-    
+
     if state:
         logger.info(
             "get_latest_runtime_state: found id=%s step=%d status=%s",
@@ -115,7 +120,7 @@ async def get_latest_runtime_state(
             "get_latest_runtime_state: not found for conversation=%s",
             conversation_id
         )
-    
+
     return state
 
 
@@ -166,11 +171,11 @@ async def update_runtime_state(
         select(AgentRuntimeState).where(AgentRuntimeState.id == state_id)
     )
     state = result.scalar_one_or_none()
-    
+
     if not state:
         logger.warning("update_runtime_state: state not found id=%s", state_id)
         return False
-    
+
     if messages is not None:
         state.messages = messages
     if current_step is not None:
@@ -182,10 +187,15 @@ async def update_runtime_state(
     if error_message is not None:
         state.error_message = error_message
     if extra is not None:
+        from app.core.agent.framework.lifecycle import active_lifecycle
+
+        lifecycle = active_lifecycle.get()
+        if lifecycle:
+            extra = {**extra, "agentLifecycle": lifecycle.checkpoint()}
         state.extra = extra
-    
+
     await session.flush()
-    
+
     logger.info(
         "update_runtime_state: id=%s step=%d status=%s messages=%d",
         state_id,
@@ -193,7 +203,7 @@ async def update_runtime_state(
         state.status,
         len(state.messages) if state.messages else 0
     )
-    
+
     return True
 
 
@@ -220,19 +230,19 @@ async def cleanup_old_states(
         .offset(keep_count)
     )
     ids_to_delete = [row[0] for row in result.all()]
-    
+
     if not ids_to_delete:
         return 0
-    
+
     from sqlalchemy import delete
     await session.execute(
         delete(AgentRuntimeState).where(AgentRuntimeState.id.in_(ids_to_delete))
     )
     await session.flush()
-    
+
     logger.info(
         "cleanup_old_states: conversation=%s deleted=%d kept=%d",
         conversation_id, len(ids_to_delete), keep_count
     )
-    
+
     return len(ids_to_delete)

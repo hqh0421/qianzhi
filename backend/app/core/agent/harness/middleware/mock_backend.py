@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from app.core.agent.harness.backends.protocol import BackendProtocol
@@ -18,12 +20,17 @@ class MockBackendMiddleware(AgentMiddleware):
         self.backend = backend
         self.auto_reset = auto_reset
         self.tools: list[AgentToolDefinition] = backend.list_tools()
+        self.configuration_key = hashlib.sha256(json.dumps({
+            "backend": type(backend).__qualname__, "base_url": getattr(backend, "base_url", None),
+            "scenario": getattr(backend, "scenario", None), "auto_reset": auto_reset,
+            "tools": [(t.name, t.params, t.requires_approval) for t in self.tools],
+        }, sort_keys=True).encode()).hexdigest()
 
     async def before_agent(
         self,
         context: dict[str, Any],
         state: dict[str, Any],
     ) -> dict[str, Any]:
-        if self.auto_reset:
+        if self.auto_reset and not context.get("resuming") and not context.get("parent_run_id"):
             self.backend.reset()
         return state

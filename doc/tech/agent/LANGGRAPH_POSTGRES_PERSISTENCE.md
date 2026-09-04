@@ -1,0 +1,95 @@
+# 原生 Agent 的 PostgreSQL 持久执行
+
+> 2026-09-03｜状态：可选原生路径已接入并完成首批真实数据库故障验证；默认平台链迁移与生产发布尚未完成。
+
+`PostgresAgentPersistence` 复用上游 AsyncPostgresSaver，同时提供跨进程运行互斥、工具执行账本和人工核对记录。图执行使用 `durability="sync"`，在推进下一步前等待检查点提交。宿主业务 session 不再承担原生图检查点的提交职责。
+
+## 接入和迁移
+
+依赖固定在 backend 的 langchain extra：LangGraph 1.2.11、langgraph-checkpoint-postgres 3.1.2、psycopg 3.3.5；完整制品来源与哈希在 backend/uv.lock。
+
+```python
+from app.core.agent.postgres_persistence import PostgresAgentPersistence
+from app.core.agent.harness import create_langgraph_agent
+
+storage = PostgresAgentPersistence(host_database_dsn, schema="qianzhi_agent_runtime")
+
+# 仅部署迁移阶段显式执行，日常服务启动不自动建表。
+async with storage.open(setup=True):
+    pass
+
+async with storage.open() as opened:
+    agent = create_langgraph_agent(
+        definition, model=host_model, tools=host_tools, revision="code-v1",
+        checkpointer=opened.checkpointer, persistence=opened,
+    )
+    result = await agent.run(messages, context=authenticated_context)
+```
+
+checkpointer 和 persistence 必须来自同一个已打开的资源对象；仅传入一个外部 checkpointer 不会自动获得账本与跨进程互斥。持久路径拒绝 context.session，防止先记录成功、宿主事务随后回滚；平台式工具通过 context.session_factory 接入：工厂返回每次调用一个独立会话的异步上下文管理器，工具适配器在成功调用返回后提交该会话、失败调用回滚，业务提交先于账本完成记录；未提供工厂时工具收到空会话，需要会话的工具以失败结果返回，不隐藏缺口。失败调用的失败结果本身仍被账本记录。既有平台默认链仍是整次运行共享事务，尚未迁移。schema 只能由宿主配置，名称严格校验，SQL 标识符使用 psycopg Identifier；所有业务参数绑定传递。上游表与新增账本均位于专属 schema，未对旧平台状态表做数据迁移。
+
+连接要求支持 PostgreSQL session 语义，不能把持有会话锁的连接放进 transaction-mode 代理池。每个运行持有一条专属锁/账本连接，checkpointer 使用另一条连接；容量和连接池治理仍需 B2 测量。连接建立设置 5 秒超时。Windows 的 psycopg 异步连接需要 SelectorEventLoop；测试使用 asyncio.Runner 的 loop_factory，应用宿主需明确配置，库不修改全局事件循环。
+
+## 三种状态与恢复行为
+
+| 故障位置 | PostgreSQL 证据 | 恢复行为 |
+| --- | --- | --- |
+| 工具执行前 | 先持久化 started 记录 | 尚无结果时不盲目重放，进入核对流程 |
+| 工具结果已记录，图节点检查点尚未提交 | completed 与完整工具结果 | 复用结果推进图，工具不再执行 |
+| 外部副作用已发生，但结果尚未记录 | started，外部结果未知 | 抛出 UncertainToolExecutionError；必须由宿主核对外部事实 |
+
+账本身份由 thread、上游 execution task/namespace 和 tool call ID 组合；另以配置指纹、工具名和最终参数校验一致性。不同图任务重复使用同一个模型 call ID 会产生不同记录，避免错误复用上轮结果。completed 表示工具调用结果已被记录，不保证业务结果一定成功；工具返回的失败结果同样被保留。
+
+通过 PostgreSQL session advisory lock 同时只允许一个进程推进相同 Agent thread。第二个进程得到 RunAlreadyActiveError；进程退出或连接丢失时数据库释放锁。模型/工具边界检查持锁连接，连接异常不会自动改用新连接继续写。这个机制没有队列调度、租约 TTL、网络分区 fencing 或外部服务的 exactly-once 保证。
+
+## 结果不确定时的闭环
+
+```python
+unresolved = await agent.uncertain_tools(context=authenticated_context)
+
+# 宿主查明外部操作已经完成，提供真实结果及证据：
+await agent.reconcile_tool(
+    unresolved[0]["execution_key"], context=authenticated_context,
+    evidence=host_verified_evidence, result=host_verified_tool_result,
+)
+
+# 或者宿主已经查明外部操作没有发生，明确允许下一次重试：
+await agent.reconcile_tool(
+    execution_key, context=authenticated_context,
+    evidence=host_verified_no_effect_evidence, confirmed_no_effect=True,
+)
+```
+
+两个选择互斥，证据不可为空。核对操作在同一 thread 锁下验证绑定的 checkpoint，并在一个事务中写入 actor、证据、选择和结果；再修改该条 started 记录。记录外部结果后复用结果；确认无副作用后允许同一执行身份重试。核对方法只提供给可信宿主，不接受模型自行判断，平台权限路由和核对 UI 尚未接入。库无法自动证明宿主提供的外部证据真实性。
+
+## 真实验证范围
+
+测试使用用户启动的 PostgreSQL **16.15**，固定离线模型，并以独立 autocommit 连接向测试副作用表写入数据，确保副作用不与图或账本共享事务。每轮使用随机 qz_align schema，结束后只删除该测试 schema。测试不停止用户的数据库服务，不改业务表。门禁默认改在与开发库隔离的专用数据库 `qianzhi_alignment` 运行（默认派生连接首次自动创建；显式 `QIANZHI_ALIGNMENT_POSTGRES_DSN` 覆盖时不创建）：上游 saver setup 的 `CREATE INDEX CONCURRENTLY` 等待同库全部事务，开发库中默认链运行端点全程持有的共享事务曾使本门禁全部超时。
+
+实测覆盖：
+
+最新联合回归 `128 passed in 84.06s`，包含 111 项主链/原生/差分门禁、4 项事务顺序单测及下列十三项真实 PostgreSQL 验证；Ruff 与补丁检查通过。
+
+1. 真实连接与服务版本读取。
+2. 进程 A 暂停审批并退出，进程 B 恢复；仅产生一次副作用，再次恢复被拒绝。
+3. 结果写入账本后、图检查点提交前直接退出进程；新进程恢复不重复工具。
+4. 独立副作用提交后直接退出进程；重试明确失败且不重复执行；核对外部表后记录证据并完成恢复。
+5. 持锁进程被终止后，新进程获得运行权。
+6. 两个真实进程竞争批准同一调用，仅一个执行成功，副作用为一次。
+7. 相同模型 call ID 出现在新的图任务中，两个真实操作分别执行，不误用缓存结果。
+8. 工具开始记录提交后、实际写入前退出进程；核对无副作用后审计放行，最终只执行一次。
+9. 拒绝携带共享未提交 session 的持久执行，副作用为零。
+10. 平台式工具（只 flush、依赖宿主会话）经 session_factory 独立会话提交，结果对独立连接可见，账本无未决项。
+11. 业务事务提交后、账本完成记录前退出进程；重放报不确定错误，核对已提交业务行后恢复，副作用仅一次。
+12. 失败工具调用的已刷写行随该调用会话回滚，运行完成且账本记录失败结果，无残留副作用。
+13. 持久运行未提供会话工厂时工具收到空会话，以失败结果完成，不产生副作用。
+
+运行（工作目录 backend）：
+
+```powershell
+.venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_postgres_persistence.py -q -p no:cacheprovider
+```
+
+默认读取本地 backend/.env 的数据库服务器地址，并把库名替换为专用数据库 `qianzhi_alignment`（不存在时自动创建一次）；凭据不输出；可通过 QIANZHI_ALIGNMENT_POSTGRES_DSN 指定完整测试连接，此时不自动创建任何数据库。仅当 host 为 localhost 时，测试显式使用 IPv4 以避免本机未监听的 IPv6 路径等待。连接失败会使门禁失败，不静默跳过或用替身替代。[机器报告](../../../backend/evals/langchain_alignment/postgres-report.json)记录数据库名、服务版本、依赖版本、源码摘要、故障场景和清理状态。
+
+尚未验证数据库服务宕机/主从切换、网络分区、外部 HTTP 服务幂等、长稳/吞吐/连接数、全局成本账本及全平台租户审批接入。故障注入是终止测试客户端进程，不是终止数据库服务器；不能以本批结果宣布生产稳定性完成。

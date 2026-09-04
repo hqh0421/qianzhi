@@ -1,150 +1,67 @@
-# Agent Harness 当前架构与 V2 演进边界
+# Agent Harness 实现与高码复用
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 文档版本 2.0｜适用 V2｜更新 2026-09-03｜状态：内部 SDK 基础实现，生产治理独立验收。
 
-版本：1.1
+三层职责以[三层架构与实施方案](AGENT_THREE_LAYER_ARCHITECTURE.md)为准；[高码工具链规划](../../prd/v2/09-agent-code-development.md)维护 Package/CLI/Git/发布范围。
 
-更新时间：2026-08-24
+新增 `create_langgraph_agent()` 可选高码入口，直接复用原生 LangChain/LangGraph；其结果、检查点和恢复协议见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。下文 `create_agent()` 的当前实现描述仍指既有平台 Runtime，不将两条路径的能力混为一体。
 
-状态：Phase 1 内部预览已实现；不属于 V1 超级智能体生产基线
+## 1. 定位
 
-产品来源：[V2 Agent SDK、Harness 与高码开发](../../prd/v2/09-agent-code-development.md)
+Harness 是 Framework 之上的 Agent 能力组装层，复用 Runtime 执行。它服务正式 Agent 能力与高码开发，不限于 Mock 场景，也不另写执行循环。
 
-事实来源：[代码事实基线](../../CODE_SYNC_BASELINE.md)、`backend/app/core/agent/harness/`、
-`backend/tests/test_agent_harness.py`
+| 层 | 当前代码 | 职责 |
+| --- | --- | --- |
+| Framework | `framework/contracts.py`、`framework/middleware.py`、现有工具/子智能体定义 | AgentDefinition、可信执行上下文、生命周期事件、结果兼容协议、扩展协议 |
+| Runtime | `runtime.py`、`subagent.py`、`framework/lifecycle.py`、状态服务 | 执行驱动、请求隔离、审批、取消、检查点、恢复 |
+| Harness | `harness/create_agent.py`、`middleware/context.py`、`backends/` | 定义解析、能力组合、上下文策略、环境适配 |
 
-## 1. 决策
+`runtime.py` 暂时承载基础 loop 与策略执行，逻辑边界先于物理目录搬迁。Framework 结果协议复用 `AgentRuntimeRunResponse`，不建立第二种返回格式。
 
-千智采用三层 Agent 架构：
+## 2. 高码入口
 
-| 层级 | 职责 | 当前实现 | 版本边界 |
-| :--- | :--- | :--- | :--- |
-| Framework | Tool、子智能体和 Registry 抽象 | `AgentToolDefinition`、`AgentToolRegistry`、`SubAgentDefinition`、`SubAgentRegistry` | V1 已冻结 |
-| Runtime | 多轮模型、工具、委派、审批与状态执行 | `AgentRuntime.run()`、`run_subagent()` | V1 主链已冻结，生产治理进入 V2 |
-| Harness | 面向开发者的组装和场景验证 | `create_agent()`、`MockBackend`、场景 loader/runner | Phase 1 内部预览；正式产品属于 V2 |
+- `create_agent()`：组装可信工具实现、已注册 `tool_refs`、一级子智能体、middleware 和审批约束。
+- `create_agent_from_definition()`：将内部 SDK schema v1 的 `AgentDefinition` 与宿主提供的工具实现组装为同一 `HarnessAgent`。
+- `HarnessAgent.run(context=AgentExecutionContext(...))`：接收宿主已认证的工作区、会话、执行用户、数据库、模型、事件回调和取消信号。
+- `approval_state_id`、`approved_tool_call_keys`、拒绝建议与 `resume_state_id` 传给现有 Runtime。历史 `resume_state_id` 参数实际表示 conversation ID，必须与当前会话一致。
 
-Harness 必须复用 Runtime，不重写 tool loop，不改变 V1 八入口、领域工具所有权、
-审核路径和子智能体默认不递归等不变量。
+不声明工具的 Harness 不继承全部系统工具或子智能体。新增工具禁止覆盖已注册名字；无效引用和不支持的配置明确失败。
 
-## 2. 当前代码结构
+## 3. 生命周期与安全
 
-```text
-backend/app/core/agent/harness/
-├── create_agent.py
-├── state.py
-├── subagent_spec.py
-├── backends/
-│   ├── protocol.py
-│   └── mock.py
-├── middleware/
-│   ├── base.py
-│   ├── filesystem.py
-│   ├── mock_backend.py
-│   ├── patch_tool_calls.py
-│   └── subagents.py
-└── scenarios/
-    ├── loader.py
-    └── runner.py
-```
+Runtime 驱动 before-agent、model request/response、tool before/after、after-agent。每次运行以 ContextVar 保存独立状态；子智能体继承策略并建立独立运行状态和父子事件关联。
 
-配套入口：
+- before-agent 返回的消息被消费；model request 可调整上下文、收窄工具，不能增加或改写授权工具 schema。
+- model response 可调整文本，工具调用与 token 核算仍由 Runtime 持有。
+- tool before 得到调用副本，可拒绝，不能在审批后改参数；tool after 可调整摘要，不能伪造执行成功或审批结果。
+- after-agent 按逆序执行，终态由 Runtime 确定；主 Agent 可消费返回内容，清理失败不覆盖原异常。
 
-- `agent-scenarios/forex-assistant/`：当前唯一仓库内示例；
-- `scripts/run-scenario.py`：加载并运行场景；
-- `backend/tests/test_agent_harness.py`：场景加载与工具/一级子智能体注入回归。
+长期对齐 A1 增量：规划与最终汇总模型调用也接入 model request/response；单个 after-agent 失败不会阻止其他清理器执行，清理失败时生命周期终态不报告成功。子智能体同样消费 after-agent 的内容变更。上游节点状态更新/跳转等仍未完整对齐，见[实施程度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
+- middleware 是可信、无共享运行状态的内部 Python 扩展。第三方代码不能通过 middleware 绕过平台沙箱要求。
+- `permissions` 支持 `deny` / `require_approval`；旧 `mode: interrupt` 转换为强制审批。`interrupt_on` 只能收紧审批，不能解除工具原有约束。
 
-不存在 `profiles/`、Workspace/Filesystem/Sandbox backend、Skills/Memory/Permissions middleware；
-文档和调用方不得把这些 V2 目标写成当前能力。
+模型侧隐藏工具只改变可见性，不代替授权；真正禁止执行必须使用权限策略与平台工具范围。可信 middleware 需要将影响恢复的配置编码到 `configuration_key`，且不能在实例属性保存单次运行状态。
 
-## 3. 当前执行契约
+Mock POST/PUT/PATCH/DELETE 路由自动携带 `requires_approval`；恢复或执行子智能体时不重置 Mock backend。Mock 的 URL 仍仅接受受信内部配置，不能将其描述为任意用户 URL 的生产 HTTP backend。
 
-### 3.1 `create_agent()`
+## 4. 上下文能力
 
-`create_agent()` 返回 `HarnessAgent`，而不是裸 `AgentRuntime`。包装器负责：
+`ContextMiddleware(memory=..., skills={名称: 内容}, max_tool_chars=...)` 消费宿主已鉴权的内容：记忆进入上下文，Skills 按名称渐进读取，长工具观察归档到运行 state.extra 并通过 `read_agent_context` 分页读取。保留原始 tool_call_id 和完整归档，不伪造被省略字段。
 
-1. 收集调用方工具、MockBackend 工具和一级子智能体；
-2. 构造 `AgentRuntimeRunRequest`；
-3. 通过 `extra_tools` / `extra_subagents` 注入现有 Runtime；
-4. 调用 `AgentRuntime.run()`。
+该机制是确定性长工具结果卸载，不宣称已经实现模型摘要或总 token 预算治理。存储跟随运行快照，不是跨会话长期记忆服务。
 
-`model`、`system_prompt`、`max_steps` 和 `execution_mode` 已参与请求。`skills`、`memory`、
-`permissions`、`interrupt_on`、`state_schema` 当前仅保留接口位置，不能作为已执行治理规则。
+`skills=[路径]`、`memory=[路径]` 和自定义 `state_schema` 明确拒绝，不再静默接受无效配置。任意本机路径、独立 Workspace/Filesystem/Sandbox backend、自动提取跨会话记忆仍待独立实现和验收；现有文件/Skill/RPA 工具可通过已注册能力引用复用。
 
-### 3.2 Runtime 注入
+## 5. 恢复边界
 
-Runtime 在请求级 registry 中注册 `extra_tools` 和 `extra_subagents`。注入只影响当前运行，
-不会持久化为工作区 Agent，也不会修改系统六领域子智能体定义。
+已完成工具轮次和计划状态转移沿用 `agent_runtime_state_service` 保存。快照包含生命周期版本、配置指纹和 state.extra；审批重放原始调用，普通恢复还原工具结果与计划状态。缺失/不兼容快照明确失败，不自动开始新任务。
 
-一级子智能体仍通过 Runtime 既有 function-tool 委派执行。子智能体只获得自己声明的工具，
-不会获得父级子智能体 registry，因此保持默认不递归。
+事务由宿主提交。当前不承诺独立事务持久化、进程崩溃后的 exactly-once、跨实例租约或外部副作用回滚；这些属于[生产治理](../../prd/v2/08-production-governance.md)。工具副作用与数据库提交之间仍需业务幂等/补偿。
 
-### 3.3 Middleware
+## 6. 场景与验收
 
-`AgentMiddleware` 定义了 `before_agent`、model request/response、tool execution 和
-`after_agent` 接口，但当前 `HarnessAgent.run()` 只调用 `before_agent`。其余 hook 尚未接入
-Runtime 循环；权限、trace、摘要等能力不能仅通过声明 middleware 获得。
+旧场景 loader/runner 保留兼容入口。外汇写场景现在需有效数据库会话与显式审批，不得为通过演示绕过门禁。当前 `run_eval` 尚不是独立质量评分系统。
 
-### 3.4 MockBackend
-
-`MockBackend` 将 `mock-routes.yaml` 或 mock-server 发现结果转换为 `AgentToolDefinition`，
-并通过 HTTP 执行。当前安全边界是内部受控演示：
-
-- 场景包和 base URL 来自仓库或受信配置；
-- 它不是面向任意用户 URL 的通用 HTTP 工具；
-- 写路由的 `write` 元数据尚未自动转化为 Runtime 审批策略；
-- 生产使用前必须接入统一 URL 安全、权限、凭据和审计策略。
-
-### 3.5 场景包与 Runner
-
-当前 loader 支持：
-
-- `agent.yaml`；
-- `prompts/system.md`；
-- `mock-routes.yaml`；
-- `demo.yaml`；
-- 可选 `evals/*.yaml` 读取。
-
-Runner 当前只校验工具是否调用、回复是否包含指定文本和场景级工具断言。
-`run_eval()` 复用 demo 结果，不是独立 rubric、质量评分或生产准入评测。
-
-## 4. 与 V1 正式架构的边界
-
-正式 Agent 架构以 [Agent 总体架构](AGENT_ARCHITECTURE.md)为准。
-Harness Phase 1：
-
-- 不进入首页统一超级智能体主链；
-- 不改变确定性保守路由；
-- 不扩大主智能体八入口；
-- 不改变领域工具所有权；
-- 不提供公共 Agent Package、CLI 或市场；
-- 不作为 V1 封板退出条件。
-
-任何让 Harness 配置影响正式工作区权限、审批或持久化 Agent Definition 的变化，都必须进入
-V2 设计和架构评审。
-
-## 5. V2 实现顺序
-
-1. 定义统一 `AgentDefinition`、`AgentExecutionContext`、事件和结果契约；
-2. 把 Runtime 的 model/tool/after 生命周期开放为类型化 hook；
-3. 实现默认固定顺序的 permissions、trace、memory、summarization middleware；
-4. 实现 Workspace、Filesystem、Sandbox backend，并复用平台鉴权和审计；
-5. 将 V1 Draft Spec 与 Phase 1 场景包迁移到同一 Agent Package schema；
-6. 提供 CLI、机器可读 eval、版本、签名、发布和回滚；
-7. 演示中心消费正式 Package，不建立平行配置模型。
-
-## 6. V2 验收门禁
-
-- Phase 1 场景包可通过迁移器无损升级；
-- middleware 顺序、短路、异常和权限交集有自动化测试；
-- 写操作不能因 mock、tool 注入或自定义 middleware 绕过审批；
-- 场景 eval 输出稳定的机器可读结果和非零失败退出码；
-- 自定义代码只能在 Sandbox backend 执行；
-- 主 Agent、子智能体和工具形成可检索 trace；
-- 包版本不可变，可 diff、审批和回滚。
-
-## 7. 维护规则
-
-- 当前实现变化先更新代码和测试，再更新本文与代码事实基线；
-- 产品范围和分期只维护在 V2 统一规划，不在本文复制用户故事和竞品表；
-- 框架对比与行业调研维护在 `AGENT_FRAMEWORK_COMPARISON.md` 和 `doc/reference/`；
-- 不用目标代码示例代替真实文件索引；不存在的类、目录和 hook 必须明确标为 V2。
+- 示例：`backend/examples/harness_agent.py`。
+- 回归：`backend/tests/test_agent_three_layer.py`、`test_agent_harness.py`、`test_agent_approval_resume.py`。
+- 实施证据：[三层架构验收记录](../../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md)。

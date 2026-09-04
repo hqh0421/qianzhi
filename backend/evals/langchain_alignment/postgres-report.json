@@ -1,0 +1,78 @@
+{
+  "generated_at": "2026-09-03T07:08:40.496906+00:00",
+  "cases": [
+    {
+      "id": "approval_process_restart",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "crash_after_ledger_before_checkpoint",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "uncertain_effect_and_audited_reconciliation",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "process_ownership_and_crash_release",
+      "status": "passed"
+    },
+    {
+      "id": "cross_process_approval_race",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "same_call_id_distinct_graph_tasks",
+      "status": "passed",
+      "effects": 2
+    },
+    {
+      "id": "audited_no_effect_retry",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "shared_session_rejected",
+      "status": "passed",
+      "effects": 0
+    },
+    {
+      "id": "platform_tool_own_session_commit",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "business_commit_before_ledger_reconciliation",
+      "status": "passed",
+      "effects": 1
+    },
+    {
+      "id": "failed_platform_tool_rollback",
+      "status": "passed",
+      "effects": 0
+    },
+    {
+      "id": "durable_without_factory_no_session",
+      "status": "passed",
+      "effects": 0
+    }
+  ],
+  "database": "qianzhi_alignment",
+  "packages": {
+    "langgraph-checkpoint-postgres": "3.1.2",
+    "psycopg": "3.3.5",
+    "langgraph": "1.2.11"
+  },
+  "source_sha256": {
+    "app/core/agent/postgres_persistence.py": "c6cd45ff575b42a67fdb783e0117424442d9288bf0fbebf326eda17513a338ae",
+    "app/core/agent/langgraph_runtime.py": "9e1cbb45292febf039aff53608dc8d593f8783388723cbc9cbb516a0773a06c6",
+    "app/core/agent/framework/langchain_tools.py": "2c6cb18dcebee0bc1ac6cd15e34a699a5347438702d45109833cad7f8bdbf06a",
+    "evals/langchain_alignment/postgres_worker.py": "0f0d0fe15a14bd12fd5c986fb9f247de69916c62943470f138eed9a3f76627c2"
+  },
+  "server_version": "16.15 (Debian 16.15-1.pgdg12+2)",
+  "test_schema_removed": true
+}

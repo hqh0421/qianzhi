@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict
 
@@ -48,6 +49,7 @@ class AgentToolDefinition:
     oauth: dict[str, Any] | None = None
     exposed: bool = True
     input_schema_override: dict[str, Any] | None = None
+    requires_approval: bool = False
 
 
 def _strip_unknown_fields(model_cls: type[BaseModel], payload: dict[str, Any]) -> dict[str, Any]:
@@ -139,7 +141,22 @@ class AgentToolRegistry:
             executor_payload = validated.model_dump()
             if runtime_context:
                 executor_payload.update(runtime_context)
-            return await definition.executor(executor_payload, session)
+            from app.core.agent.framework.lifecycle import active_lifecycle
+
+            lifecycle = active_lifecycle.get()
+            call = {"name": tool_name, "arguments": deepcopy(cleaned)}
+            if lifecycle:
+                lifecycle.check_tool(tool_name)
+                for mw in lifecycle.middleware:
+                    await mw.before_tool_execution(deepcopy(lifecycle.context), deepcopy(call))
+            result = await definition.executor(executor_payload, session)
+            if lifecycle:
+                output = result.to_dict()
+                for mw in reversed(lifecycle.middleware):
+                    output = await mw.on_tool_execution(deepcopy(lifecycle.context), deepcopy(call), deepcopy(output))
+                # The hook may enrich observations but cannot forge success or approvals.
+                result.summary = str(output.get("summary", result.summary))
+            return result
         except Exception as exc:
             return AgentToolExecutionResult(
                 ok=False,

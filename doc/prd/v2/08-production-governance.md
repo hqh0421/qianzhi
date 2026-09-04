@@ -14,6 +14,8 @@ V2 建立真实客户业务长期运行所需的可靠性、安全性和运维�
 
 ## 2. P0 范围
 
+Agent 的机制分层由[三层基础架构](../../tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md)统一：Framework 定义行为与扩展协议，Runtime 驱动执行/审批/恢复，Harness 组装能力。三层基础实现的回归通过不等于本节队列、事务持久性、跨实例恢复或生产 SLO 已通过。
+
 - Celery/Redis 或等价可靠队列，API 与长任务执行解耦。
 - 统一取消、超时、有限重试、并发限制、幂等和补偿机制。
 - Agent、工作流、知识库解析和外部回调使用统一 lifecycle 与状态模型。

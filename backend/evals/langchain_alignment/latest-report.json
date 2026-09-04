@@ -1,0 +1,723 @@
+{
+  "generated_at": "2026-09-03T07:09:53.028725+00:00",
+  "scope": "8 deterministic offline behaviors; in-memory storage; not production or ecosystem coverage",
+  "environment": {
+    "platform": "Windows-11-10.0.26100-SP0",
+    "driver_python": "3.12.13",
+    "upstream_packages": {
+      "langchain": "1.3.18",
+      "langchain-core": "1.6.1",
+      "langgraph": "1.2.11",
+      "langgraph-checkpoint": "4.2.0",
+      "deepagents": "0.7.13",
+      "pydantic": "2.13.5"
+    },
+    "installed_upstream_packages": {
+      "annotated-types": "0.8.0",
+      "anthropic": "1.3.0",
+      "anyio": "4.15.0",
+      "bracex": "3.0.1",
+      "certifi": "2026.7.22",
+      "cffi": "2.1.1",
+      "charset-normalizer": "3.5.1",
+      "cryptography": "50.0.1",
+      "deepagents": "0.7.13",
+      "distro": "1.9.0",
+      "docstring-parser": "0.18.0",
+      "filetype": "1.2.0",
+      "google-auth": "2.57.0",
+      "google-genai": "2.22.0",
+      "h11": "0.16.0",
+      "httpcore": "1.0.9",
+      "httpcore2": "2.12.0",
+      "httpx": "0.28.1",
+      "httpx2": "2.12.0",
+      "idna": "3.19",
+      "jiter": "0.16.0",
+      "jsonpatch": "1.33",
+      "jsonpointer": "3.1.1",
+      "langchain": "1.3.18",
+      "langchain-anthropic": "1.7.0",
+      "langchain-core": "1.6.1",
+      "langchain-google-genai": "4.4.0",
+      "langchain-protocol": "0.0.19",
+      "langgraph": "1.2.11",
+      "langgraph-checkpoint": "4.2.0",
+      "langgraph-prebuilt": "1.1.0",
+      "langgraph-sdk": "0.4.4",
+      "langsmith": "0.12.1",
+      "orjson": "3.12.0",
+      "ormsgpack": "1.12.2",
+      "packaging": "26.3",
+      "pyasn1": "0.6.4",
+      "pyasn1-modules": "0.4.2",
+      "pycparser": "3.0",
+      "pydantic": "2.13.5",
+      "pydantic-core": "2.46.5",
+      "pyyaml": "6.0.3",
+      "requests": "2.34.2",
+      "requests-toolbelt": "1.0.0",
+      "sniffio": "1.3.1",
+      "tenacity": "9.1.4",
+      "truststore": "0.10.4",
+      "typing-extensions": "4.16.0",
+      "typing-inspection": "0.4.4",
+      "urllib3": "2.7.0",
+      "uuid-utils": "0.17.0",
+      "wcmatch": "11.0.1",
+      "websockets": "16.1.1",
+      "xxhash": "4.0.1",
+      "zstandard": "0.25.0"
+    },
+    "installed_versions_match_lock": true
+  },
+  "sha256": {
+    "uv.lock": "ba2abeeb5cf34e45608ec423c914db3c15634dd4a23bc47e68a2171907d0f310",
+    "cases.json": "a45ea11bc88699a88211bca3e1a8345c55f123576430146ee954e181949a3d26",
+    "common.py": "ecb19545d5f85c5e459788d911996c96efe0f640d024477025ec46a5cd793e86",
+    "upstream.py": "57bed1dce15d6ab35dfa2ae9c40db302ddcfc45c74b3b12dc25708bcf0fa4647",
+    "qianzhi.py": "9f47376a8c60740e2013a1aae5ec753ad7d13ef01ed19dc02f898ca0ff0f970d",
+    "compare.py": "62b2ec258dbee5bf9e1c603031b335c2d3f406ae982a3fce76e8ebba35ae72fa",
+    "native.py": "df56a7280d8fbe5881ab6a92dc30cd84e1556e28a1c37d8178623a7b56100fdf",
+    "native_safety.py": "63f228653ef1197bf99743ad7f9afc3b6a9cf3148cd1798c68a3ef3378641ce6"
+  },
+  "qianzhi_source_sha256": {
+    "app/core/agent/abort.py": "d2e2932f144601b031734a75358783d9adac253a498ebfdf1a7410201b3ede19",
+    "app/core/agent/acceptance.py": "f42bac8c52d2f856fa9fc272ca463581dad631f73b382d5bbce637af0ba04c0b",
+    "app/core/agent/agents/__init__.py": "bcea676dd4aa53edd2453a13d44d64ce6eaf9576341d495632b95695d78ef668",
+    "app/core/agent/agents/data_agent.py": "cf892656c06cb0d280e59ab95881620bf51859131340e2d178245583cb6e9eef",
+    "app/core/agent/agents/file_agent.py": "b242cafd0786019897800f2bb233a4a7c0ce61c3696a98fdeefaf28e94dbbba5",
+    "app/core/agent/agents/knowledge_agent.py": "5bd19102e85ad655d5f06d476dffa365fa700776a482b31142648f49e0ebc2af",
+    "app/core/agent/agents/research_agent.py": "08e0aa35b2ab6440f0b12477130e66adac20fba98d201587f96abef6a31ceb20",
+    "app/core/agent/agents/rpa_agent.py": "ec0103f12d3b7c44dd1c47f2a23aa8526225a616679f99395d31cef0f99e7360",
+    "app/core/agent/agents/skill_agent.py": "53a0bf5e7d57cfd3eb8b9a6b559d183aecfbd5f59053b447aba966ba209927cc",
+    "app/core/agent/agents/workflow_agent.py": "62027c31d740972769e35276a7baad215fdbcc4fa4b6dd1d161d325dbf30acf8",
+    "app/core/agent/copilot_payload.py": "8caff03093077976a42830b0749338735ec4a3228b39032c035fb41a711c6a58",
+    "app/core/agent/dynamic_tools/__init__.py": "5bb42c2bf05e56317e908851ad13904b45cda7bf8e9e466e9c0064c9c4ff00f8",
+    "app/core/agent/dynamic_tools/executors/common.py": "77ace7e2107d5113069eefea196504103f454f36b499130403184e1706bb9b0b",
+    "app/core/agent/dynamic_tools/executors/http_executor.py": "bb5b2fcf6ff43e4a7f7564b52807ff06f75d4223f7ba6729968ed67d837583dc",
+    "app/core/agent/dynamic_tools/executors/mcp_executor.py": "86731756783c921e081fc451498873846b00fde187bd35ecb40773d4b432a413",
+    "app/core/agent/dynamic_tools/executors/skill_executor.py": "a979e1631680cde4ebb234363acb2f44266eb21b472abb8cd281630006c2a3d2",
+    "app/core/agent/dynamic_tools/executors/unsupported_executor.py": "7697ff552718baa1fb2029e40e1a797a2d654db82decb1aa6f2f87643ac2a22a",
+    "app/core/agent/dynamic_tools/registry_provider.py": "e20ee0d31171150461a9eea4e6a1e21514b64fec908b3d3162814db7c114ecef",
+    "app/core/agent/dynamic_tools/schema_builder.py": "46704f39e9808d59842800b8f063b63388463ba29443597d7c94cad2654f1265",
+    "app/core/agent/dynamic_tools/service.py": "c93effaac51c5deed4456f82778829978a302b9a0f610bd1bd8df32967f768b9",
+    "app/core/agent/framework/__init__.py": "36010d42763d327765b35e6f3e1cb2fbb5051350e0dc45933622ecfd75caad09",
+    "app/core/agent/framework/contracts.py": "1c5dc3fc0df9c373b3fcbd090e393c96c5e0540b12b67023eeea71f45245446a",
+    "app/core/agent/framework/langchain_tools.py": "2c6cb18dcebee0bc1ac6cd15e34a699a5347438702d45109833cad7f8bdbf06a",
+    "app/core/agent/framework/lifecycle.py": "b75ed852d4d8e927f0fd4f23332a00ab730ccf05abc2bd5420d2ff8370c1ab37",
+    "app/core/agent/framework/middleware.py": "31b035f5ebf3687a96adb6b863886125d3010ef103251bc3ac6c57f1028e6122",
+    "app/core/agent/harness/__init__.py": "aa432fb963c67c66c769886f2479f2c13c6c08e21158b2a2068a698ef735133d",
+    "app/core/agent/harness/backends/__init__.py": "50fba4aceb592009a4ec1d99097dfea212234d0d4af64f086afb810ada642f03",
+    "app/core/agent/harness/backends/mock.py": "a96ad1847cfcb69021a3fe36aba4e0b08682f1ce2664c34067da24c077c585e6",
+    "app/core/agent/harness/backends/protocol.py": "7cc6dc351cd83a673a778b2958b2f74cbdade9cdf9025987ed46983e95ab2855",
+    "app/core/agent/harness/create_agent.py": "2234786518162c94f8f0d0d8f7fb197c365183c0e5b93c778aa18585a111d13e",
+    "app/core/agent/harness/langgraph.py": "15eb7b81ad28653f1d7c9e3450dafad99c66ba7ff28a00dd27bf97cfcf4fb23c",
+    "app/core/agent/harness/middleware/__init__.py": "728b8c1f9a22f1fc4545f0eb84781d69e34a2c7fbe2212afdac65fa1b6163c76",
+    "app/core/agent/harness/middleware/base.py": "33386813f3718bd0c27c026646199bf0fc64d81ede69dcee7b40139d7c662ae0",
+    "app/core/agent/harness/middleware/context.py": "df91af11110f8fab2ae9cfc2337c39552d65ed44f83e790181ad055bcbe95118",
+    "app/core/agent/harness/middleware/filesystem.py": "46fa14a98c9733234f09df790d56e35a4f3bcec3a4d3da83fe55dd806cc2f448",
+    "app/core/agent/harness/middleware/mock_backend.py": "b5309a3b93dc8294a982578d7b48ef924b921e6ed23020781a41fd8e4a8e8167",
+    "app/core/agent/harness/middleware/patch_tool_calls.py": "890282d03d458aebe19fb39094ca13b28b9849c2125404343131bb7d602142a0",
+    "app/core/agent/harness/middleware/subagents.py": "c6815a2c39f393a1674b3dd9dc677e2285f4e072b2175b51e89cafc48001298f",
+    "app/core/agent/harness/scenarios/__init__.py": "cfacaa4f272f8fbede7b7fff381930ff8ae00a59ad83fe6ab20a0e7ff8c65779",
+    "app/core/agent/harness/scenarios/loader.py": "204b92573c7d7fad6d622cc4eea49afa2b265d422f78a7beaabf4292ec836a0f",
+    "app/core/agent/harness/scenarios/runner.py": "89d935827a55954ef53367ebdb1ba8a4b171c85757b58263d3e367bde05c314d",
+    "app/core/agent/harness/state.py": "8e40c38808609b76d3dd4704b0d1f73ca41af6ed6ab67bb1ceadc997dc62dff3",
+    "app/core/agent/harness/subagent_spec.py": "2d5ebcc443e64749acc740a033685c9bf49a9e5ee158d81170fcaa17730a9d76",
+    "app/core/agent/langgraph_runtime.py": "9e1cbb45292febf039aff53608dc8d593f8783388723cbc9cbb516a0773a06c6",
+    "app/core/agent/mcp_client.py": "af7ebcaeb18721e7f5234b0fbf287fa66e6c151e4b4d913320f3965ae0c92af5",
+    "app/core/agent/model_policy.py": "113d2c4da39fd25f0181caacc27e538ce3ad57e13c96d1621f9c0b7952c3cec7",
+    "app/core/agent/node_catalog.py": "cce10ccae907071a3a49389b9bd70f2636e68def0d9413fe6a346851adcca4da",
+    "app/core/agent/plan_runtime.py": "cd573d53bab2810680b7f88793078630f2fa07c2cb790147696a49e3a0cda3a5",
+    "app/core/agent/postgres_persistence.py": "c6cd45ff575b42a67fdb783e0117424442d9288bf0fbebf326eda17513a338ae",
+    "app/core/agent/prompt_policies.py": "019572605e9cddc12cd7dfaf86e20aae6e9fdc8415621146dd089a97ef9cc9a6",
+    "app/core/agent/prompts/__init__.py": "3a35d309cd28d1fc10145bfcbda3e82488f03f5c04de319e5beca5453cee26a4",
+    "app/core/agent/prompts/composer.py": "3a0daa05ca2bb34e318008406c06a50344b328a812ca166b4160b3e7cd3f0e31",
+    "app/core/agent/prompts/model.py": "3a9128451d8bbbc519c3602674e556b0e39e8718efbf2ecd7d1ae780d8218752",
+    "app/core/agent/rpa_healing.py": "0ead3d1b33aab2b25661fd6b0260b7975b06ef2f77b906cf2969d684b6df3c8c",
+    "app/core/agent/rpa_login_detection.py": "1c4de7f682da5cb72f63ff33588f95c9e3295709c24d20f01f472bf68b6ed1b8",
+    "app/core/agent/rpa_verification.py": "7ff8f4ab648da9407c4c3f1cc365a759c134349a45fc39bc6678b8c6c775a6c9",
+    "app/core/agent/rpa_workflow.py": "77682476221704a72e965ddcf95fb090e4ab4ed563cf69f9796e6be7eb32f826",
+    "app/core/agent/runtime.py": "6fc3215483ff176ba9323da3607e4f58964e1d2b61d718f089854b2f0d360255",
+    "app/core/agent/subagent.py": "5b4b4ba718b61fc9b09cd1e70f92de55f53ddb405e03f51c6a1a0ad64ba9ca43",
+    "app/core/agent/subagent_strategy.py": "f3ed9f793f117d0366802738ccb0c816a511636f719d35bb443e9bd95db8a067",
+    "app/core/agent/subagent_tooling.py": "fc6175797d7108d15b350f75a86f2333977abffeb71016e65ef8f9b5717ac710",
+    "app/core/agent/tool_catalog.py": "086bbcc699674ef56ce382ad02878faef356f395ed7785e6039acf2bdb4d71bd",
+    "app/core/agent/tool_descriptions.py": "3a33ef3ec6583ff7498724962b1802f01fca3c6717732734898710bdf58ef094",
+    "app/core/agent/tool_safety.py": "e8d769887180d2f454572dad14d1d5d30f41277662d0fbffb0834bcbc3b2ac06",
+    "app/core/agent/tools/__init__.py": "acec8c948471002691832a0b9819b4736ab5e23b7e4b2a558a7ba8d11ac04d1c",
+    "app/core/agent/tools/browser.py": "512390697615efa12083a582fb05c893958f1ddf23fab9e22c96f8aa34babead",
+    "app/core/agent/tools/discovery.py": "dea176774a66c263f7df1e87ff0745cb295d097adae909c921fedfb824071ae2",
+    "app/core/agent/tools/dynamic_web.py": "3240344bae97daf20413de32b8e8c8cabded2e301e638aaec0084da8a4217134",
+    "app/core/agent/tools/edit_workflow/__init__.py": "9a4245115464d0cdc153efc0d21190bbeeb55031f186f16d6d9e7de85e0d15c9",
+    "app/core/agent/tools/edit_workflow/builders.py": "69512c90a83a7042742690fc8a8e52a83dee72688465f84d7bd729081e7102b7",
+    "app/core/agent/tools/edit_workflow/engine.py": "4b81654cc7ea85ae7cd25b1f5d242cf23b961166c0a690c332e44093d93b4236",
+    "app/core/agent/tools/edit_workflow/executor.py": "6f835b9554929f24096ea2dee122cb34ef4934a313db0e8a85ba7d68747f6aab",
+    "app/core/agent/tools/edit_workflow/helpers.py": "d2452c086073a65b5245e3214ca7ccc349141c929fd251ac2938bbd09bb2f570",
+    "app/core/agent/tools/edit_workflow/lint.py": "01b4d157fbd69bbd529fa97e6edb114c02592290bd1360ad9328ead7fd14c99a",
+    "app/core/agent/tools/edit_workflow/operations.py": "657733ef69f69a551f21478dc373e3d5da5d11b95179ff18b752d7c7cd659be7",
+    "app/core/agent/tools/edit_workflow/schemas.py": "c9254a11c54ea9f5ef196e4eb41dfa3d4d235424f2cf206572d687a4fe3f89c9",
+    "app/core/agent/tools/edit_workflow/validation.py": "31ecbe92299a081f09d12a46be8b4c111dddac484e21164a7e1243899ffed186",
+    "app/core/agent/tools/file/__init__.py": "27828bc21cdab96b5a979ddca897a6afe101593f5aaaca21e67b950c86b8143f",
+    "app/core/agent/tools/file/docx_style_utils.py": "0d7cfbe80c359d4c9af8ab1c6ac860e8b1a03d35605c843f6b60b29ed6e5bb27",
+    "app/core/agent/tools/file/file_analyze_docx_template.py": "461fee6e1d13d09f1f793085e386ff38ecb1609b3b5c48cb38add278670f930c",
+    "app/core/agent/tools/file/file_append.py": "4bc3eff362ddb959ec52a3f9d2e5e1f7261a56dd8ba1e3952d719431e375494c",
+    "app/core/agent/tools/file/file_compress.py": "0a9574655eea570f089f7a08e4dbc3fe4df8663741dff62dd8f2089bf24de051",
+    "app/core/agent/tools/file/file_create_folder.py": "a3385b0389c9754f626aeec5237eb5504261cfb4ad9a51f72ee4d748ec65aba0",
+    "app/core/agent/tools/file/file_decompress.py": "5ea50f6f5b374999ea8ef93d8bcd079b21e08be34d3d97dddaf85a7363295a82",
+    "app/core/agent/tools/file/file_delete.py": "056731fdc75aaecef982e7e3db42fadb0145eab55083a11fb66f98ccd262e42d",
+    "app/core/agent/tools/file/file_fetch.py": "a4d0243ad5f275bdd3510585205bfac657c9772a951c7a298672fd3ddf2a1973",
+    "app/core/agent/tools/file/file_generate_docx.py": "ad2eb8480dde3b01a9774023e90cfc60bfeb2671c13349a587e70ea1b4b677a2",
+    "app/core/agent/tools/file/file_get_content.py": "c45d64af014ecc4083b82db3ea56db2e79bfdf1b237228691c809b06e5e87779",
+    "app/core/agent/tools/file/file_list.py": "99a2e7d68eeeab13327073ad7d3a596fa25b771e2ba5149529f96f624da37a1f",
+    "app/core/agent/tools/file/file_manage_sharing.py": "729b5a7485aa9f0fa1d51f93ed532d10ea5b181ca89f3a72234484d25cc4d07a",
+    "app/core/agent/tools/file/file_move.py": "7271f73118ad367aba8b0849783a585172f2f096987b1c75d7646f8a847ef3a4",
+    "app/core/agent/tools/file/file_patch.py": "f0bd8839d19a6a02384042356e5cfd80a74223d57e150388c74c409b2b65bd19",
+    "app/core/agent/tools/file/file_read.py": "7527735940eefcb8bf935254038196e4788dfad20caa3e2991357c941437aefa",
+    "app/core/agent/tools/file/file_rename.py": "9230dd744b7321f84b3027aebce03a5f4f20b8e848b9f533687a86051d2ab41b",
+    "app/core/agent/tools/file/file_write.py": "52c4e6f06570d21c3058d0858b084326baf66b5e7d980e8a69488d30958ad405",
+    "app/core/agent/tools/file/parser.py": "f9de4110ea61f2b70dd59491c08f0838af8056412556d731af1c48fe136b4747",
+    "app/core/agent/tools/knowledge.py": "4cce4612e5487a410cd76098e8caccc32da7b9b831f2f468ffce78043a8eaf3b",
+    "app/core/agent/tools/payload_normalization.py": "57b12b62d07d8014a69d54e902322556d16420b13b86fffb6e955fb5e99ee368",
+    "app/core/agent/tools/registry.py": "d03ef2d5c404f1c568590200a30b5ad982f42b1b5e436dd6716bf8bc7bd7baa3",
+    "app/core/agent/tools/table.py": "d2ff7ef13e8ba8d810c1679a4f789aafd34c997b1e96d2d5ecbba7fc34ca3473",
+    "app/core/agent/tools/web_fetch.py": "51126421a9fa0a3d4631c0113adabe909e490f0b20f9189b82342897b057524a",
+    "app/core/agent/tools/web_retrieval.py": "dac2e2fc42ff125ce65b25138b135c53b84fb69c201607c4d7963c8ba02f960e",
+    "app/core/agent/tools/web_search.py": "2e2652635b5ae5cc85bf1cd4eeccb4158196c6ec787f6f5c8db114a8a475ed5c",
+    "app/core/agent/tools/workflow.py": "50395de2776edce3826e79344713bb5407001c265b11097f017428af116d33c2"
+  },
+  "summary": {
+    "aligned": 5,
+    "unsupported": 3,
+    "different": 0,
+    "error": 0,
+    "baseline_error": 0
+  },
+  "cases": [
+    {
+      "id": "text",
+      "capability": "F02",
+      "status": "aligned",
+      "expected": {
+        "answer": "done",
+        "model_calls": 1,
+        "executions": [],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "text",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "text",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "single_tool",
+      "capability": "H01",
+      "status": "aligned",
+      "expected": {
+        "answer": "done:alpha",
+        "model_calls": 2,
+        "executions": [
+          "alpha"
+        ],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "single_tool",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha",
+          "model_calls": 2,
+          "executions": [
+            "alpha"
+          ],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "single_tool",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha",
+          "model_calls": 2,
+          "executions": [
+            "alpha"
+          ],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "multiple_tools",
+      "capability": "H01",
+      "status": "aligned",
+      "expected": {
+        "answer": "done:alpha,beta",
+        "model_calls": 2,
+        "executions": [
+          "alpha",
+          "beta"
+        ],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "multiple_tools",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha,beta",
+          "model_calls": 2,
+          "executions": [
+            "alpha",
+            "beta"
+          ],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "multiple_tools",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha,beta",
+          "model_calls": 2,
+          "executions": [
+            "alpha",
+            "beta"
+          ],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "model_context",
+      "capability": "F03",
+      "status": "aligned",
+      "expected": {
+        "answer": "governed",
+        "model_calls": 1,
+        "executions": [],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "model_context",
+        "status": "observed",
+        "observation": {
+          "answer": "governed",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "model_context",
+        "status": "observed",
+        "observation": {
+          "answer": "governed",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "approval_resume",
+      "capability": "R02",
+      "status": "aligned",
+      "expected": {
+        "answer": "done:approved-value",
+        "model_calls": 2,
+        "executions": [
+          "approved-value"
+        ],
+        "tool_pairs_valid": true,
+        "paused_before_execution": true
+      },
+      "upstream": {
+        "id": "approval_resume",
+        "status": "observed",
+        "observation": {
+          "answer": "done:approved-value",
+          "model_calls": 2,
+          "executions": [
+            "approved-value"
+          ],
+          "tool_pairs_valid": true,
+          "paused_before_execution": true
+        }
+      },
+      "qianzhi": {
+        "id": "approval_resume",
+        "status": "observed",
+        "observation": {
+          "answer": "done:approved-value",
+          "model_calls": 2,
+          "executions": [
+            "approved-value"
+          ],
+          "tool_pairs_valid": true,
+          "paused_before_execution": true
+        }
+      }
+    },
+    {
+      "id": "model_short_circuit",
+      "capability": "F04",
+      "status": "unsupported",
+      "expected": {
+        "answer": "cached",
+        "model_calls": 0,
+        "executions": [],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "model_short_circuit",
+        "status": "observed",
+        "observation": {
+          "answer": "cached",
+          "model_calls": 0,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "model_short_circuit",
+        "status": "unsupported",
+        "reason": "F04: no wrap-model handler or short-circuit protocol"
+      }
+    },
+    {
+      "id": "checkpoint_history",
+      "capability": "R07",
+      "status": "unsupported",
+      "expected": {
+        "has_history": true,
+        "has_checkpoint_ids": true,
+        "answer": "done"
+      },
+      "upstream": {
+        "id": "checkpoint_history",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "has_history": true,
+          "has_checkpoint_ids": true
+        }
+      },
+      "qianzhi": {
+        "id": "checkpoint_history",
+        "status": "unsupported",
+        "reason": "R07: no checkpoint history API"
+      }
+    },
+    {
+      "id": "deepagent_files",
+      "capability": "H06",
+      "status": "unsupported",
+      "expected": {
+        "written_and_read": true,
+        "answer": "file:alignment-content",
+        "model_calls": 3
+      },
+      "upstream": {
+        "id": "deepagent_files",
+        "status": "observed",
+        "observation": {
+          "answer": "file:alignment-content",
+          "model_calls": 3,
+          "written_and_read": true
+        }
+      },
+      "qianzhi": {
+        "id": "deepagent_files",
+        "status": "unsupported",
+        "reason": "H06: no compatible state filesystem backend"
+      }
+    }
+  ],
+  "native_summary": {
+    "aligned": 7,
+    "unsupported": 1,
+    "different": 0,
+    "error": 0,
+    "baseline_error": 0
+  },
+  "native_cases": [
+    {
+      "id": "text",
+      "capability": "F02",
+      "status": "aligned",
+      "expected": {
+        "answer": "done",
+        "model_calls": 1,
+        "executions": [],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "text",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "text",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "single_tool",
+      "capability": "H01",
+      "status": "aligned",
+      "expected": {
+        "answer": "done:alpha",
+        "model_calls": 2,
+        "executions": [
+          "alpha"
+        ],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "single_tool",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha",
+          "model_calls": 2,
+          "executions": [
+            "alpha"
+          ],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "single_tool",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha",
+          "model_calls": 2,
+          "executions": [
+            "alpha"
+          ],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "multiple_tools",
+      "capability": "H01",
+      "status": "aligned",
+      "expected": {
+        "answer": "done:alpha,beta",
+        "model_calls": 2,
+        "executions": [
+          "alpha",
+          "beta"
+        ],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "multiple_tools",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha,beta",
+          "model_calls": 2,
+          "executions": [
+            "alpha",
+            "beta"
+          ],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "multiple_tools",
+        "status": "observed",
+        "observation": {
+          "answer": "done:alpha,beta",
+          "model_calls": 2,
+          "executions": [
+            "alpha",
+            "beta"
+          ],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "model_context",
+      "capability": "F03",
+      "status": "aligned",
+      "expected": {
+        "answer": "governed",
+        "model_calls": 1,
+        "executions": [],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "model_context",
+        "status": "observed",
+        "observation": {
+          "answer": "governed",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "model_context",
+        "status": "observed",
+        "observation": {
+          "answer": "governed",
+          "model_calls": 1,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "approval_resume",
+      "capability": "R02",
+      "status": "aligned",
+      "expected": {
+        "answer": "done:approved-value",
+        "model_calls": 2,
+        "executions": [
+          "approved-value"
+        ],
+        "tool_pairs_valid": true,
+        "paused_before_execution": true
+      },
+      "upstream": {
+        "id": "approval_resume",
+        "status": "observed",
+        "observation": {
+          "answer": "done:approved-value",
+          "model_calls": 2,
+          "executions": [
+            "approved-value"
+          ],
+          "tool_pairs_valid": true,
+          "paused_before_execution": true
+        }
+      },
+      "qianzhi": {
+        "id": "approval_resume",
+        "status": "observed",
+        "observation": {
+          "answer": "done:approved-value",
+          "model_calls": 2,
+          "executions": [
+            "approved-value"
+          ],
+          "tool_pairs_valid": true,
+          "paused_before_execution": true
+        }
+      }
+    },
+    {
+      "id": "model_short_circuit",
+      "capability": "F04",
+      "status": "aligned",
+      "expected": {
+        "answer": "cached",
+        "model_calls": 0,
+        "executions": [],
+        "tool_pairs_valid": true
+      },
+      "upstream": {
+        "id": "model_short_circuit",
+        "status": "observed",
+        "observation": {
+          "answer": "cached",
+          "model_calls": 0,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      },
+      "qianzhi": {
+        "id": "model_short_circuit",
+        "status": "observed",
+        "observation": {
+          "answer": "cached",
+          "model_calls": 0,
+          "executions": [],
+          "tool_pairs_valid": true
+        }
+      }
+    },
+    {
+      "id": "checkpoint_history",
+      "capability": "R07",
+      "status": "aligned",
+      "expected": {
+        "has_history": true,
+        "has_checkpoint_ids": true,
+        "answer": "done"
+      },
+      "upstream": {
+        "id": "checkpoint_history",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "has_history": true,
+          "has_checkpoint_ids": true
+        }
+      },
+      "qianzhi": {
+        "id": "checkpoint_history",
+        "status": "observed",
+        "observation": {
+          "answer": "done",
+          "has_history": true,
+          "has_checkpoint_ids": true
+        }
+      }
+    },
+    {
+      "id": "deepagent_files",
+      "capability": "H06",
+      "status": "unsupported",
+      "expected": {
+        "written_and_read": true,
+        "answer": "file:alignment-content",
+        "model_calls": 3
+      },
+      "upstream": {
+        "id": "deepagent_files",
+        "status": "observed",
+        "observation": {
+          "answer": "file:alignment-content",
+          "model_calls": 3,
+          "written_and_read": true
+        }
+      },
+      "qianzhi": {
+        "id": "deepagent_files",
+        "status": "unsupported",
+        "reason": "H06: Deep Agents backend adapter pending"
+      }
+    }
+  ]
+}

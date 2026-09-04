@@ -11,6 +11,9 @@
 
 ## 0. 术语约定
 
+V2 基础架构采用 Harness → Framework → Runtime，详见[三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md)。
+这是全平台共享的能力分层，与下面的产品角色拓扑正交；高码开发直接复用 Harness，Package/CLI/Git 属于配套工具链。
+
 - **全局主 Agent**：仅指内置 `workspace_agent` 的跨领域监督者，负责统一会话、委派、审核和最终交付。
 - **工作流局部编排器**：指 `workflow_copilot`。它只服务当前工作流上下文，不称为“主 Agent”。
 - **工作流子智能体**：指全局主 Agent 或工作流局部编排器调用的 `workflow` 子智能体，负责实际查询、

@@ -25,6 +25,8 @@ from app.core.agent.acceptance import cognitive_review, validate_subagent_result
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, runtime_lifecycle
+from app.core.agent.model_policy import load_agent_model_policy, resolve_role_model
 from app.core.agent.plan_runtime import (
     PlanRuntimeState,
     compact_plan_execution_messages,
@@ -42,7 +44,6 @@ from app.core.agent.subagent import (
     run_subagent,
 )
 from app.core.agent.subagent_strategy import render_current_plan_step, render_subagent_execution_plan
-from app.core.agent.model_policy import load_agent_model_policy, resolve_role_model
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
@@ -666,6 +667,7 @@ def _build_main_agent_allowed_tool_names(
 class AgentRuntime:
     """Runs an agentic loop: model → tool_calls → execute → feed back → repeat."""
 
+    @runtime_lifecycle
     async def run(
         self,
         request: AgentRuntimeRunRequest,
@@ -683,6 +685,7 @@ class AgentRuntime:
         trusted_actor_id: str | None = None,
         extra_tools: Sequence[AgentToolDefinition] | None = None,
         extra_subagents: Sequence[SubAgentDefinition] | None = None,
+        strict_tool_scope: bool = False,
     ) -> AgentRuntimeRunResponse:
         """Run the agent loop.
 
@@ -705,10 +708,11 @@ class AgentRuntime:
         await _emit_progress(progress_callback, {
             "type": "agent_model_policy_resolved",
             "roles": {
-                "main": {"model": getattr(main_role_model.config, "model", model_name), "inherited": main_role_model.inherited},
-                "planner": {"model": getattr(planner_role_model.config, "model", model_name), "inherited": planner_role_model.inherited},
-                "executor": {"model": getattr(executor_role_model.config, "model", model_name), "inherited": executor_role_model.inherited},
-                "reviewer": {"model": getattr(reviewer_role_model.config, "model", model_name), "inherited": reviewer_role_model.inherited},
+                role: {"model": getattr(resolved.config, "model", model_name), "inherited": resolved.inherited}
+                for role, resolved in (
+                    ("main", main_role_model), ("planner", planner_role_model),
+                    ("executor", executor_role_model), ("reviewer", reviewer_role_model),
+                )
             },
         })
         messages = _normalize_messages([message.model_dump() for message in request.messages])
@@ -721,6 +725,9 @@ class AgentRuntime:
         start_step = 0
         conversation_id = getattr(request, "conversation_id", None)
         resume_extra: dict[str, Any] = {}
+        lifecycle = active_lifecycle.get()
+        if (approval_state_id or resume_state_id) and (session is None or not conversation_id):
+            raise ValueError("恢复需要有效的数据库会话和 conversation_id。")
         approval_rejected = False
         approval_audit: dict[str, Any] = {}
         if approval_state_id and session:
@@ -741,6 +748,8 @@ class AgentRuntime:
                 await update_runtime_state(session, saved_state.id, status="expired")
                 raise ValueError("该审批请求已超过 30 分钟有效期，请重新发起任务。")
             resume_extra = dict(saved_state.extra or {})
+            if lifecycle:
+                lifecycle.restore(resume_extra.get("agentLifecycle"))
             required_keys = set(resume_extra.get("approvalKeys") or [])
             if not required_keys:
                 raise ValueError("审批凭证已失效，请刷新后重试。")
@@ -806,7 +815,9 @@ class AgentRuntime:
             await update_runtime_state(session, saved_state.id, status="running")
         elif resume_state_id and session:
             from app.services.agent_runtime_state_service import get_latest_runtime_state
-            saved_state = await get_latest_runtime_state(session, resume_state_id)
+            if resume_state_id != conversation_id:
+                raise ValueError("恢复会话必须与当前 conversation_id 一致。")
+            saved_state = await get_latest_runtime_state(session, resume_state_id, workspace_id=request.workspace_id)
             if saved_state and saved_state.status in ("running", "aborted", "failed"):
                 logger.info(
                     "Agent runtime resuming from state: id=%s step=%d messages=%d",
@@ -815,11 +826,14 @@ class AgentRuntime:
                 messages = _normalize_messages(saved_state.messages)
                 start_step = saved_state.current_step
                 runtime_state_id = saved_state.id
+                resume_extra = dict(saved_state.extra or {})
+                if lifecycle:
+                    lifecycle.restore(resume_extra.get("agentLifecycle"))
             else:
-                logger.info(
-                    "Agent runtime resume: no valid state found for %s, starting fresh",
-                    resume_state_id
-                )
+                raise ValueError("没有可恢复的运行状态；请显式发起新任务。")
+
+        if lifecycle:
+            messages = await lifecycle.before(messages)
 
         full_registry = await load_agent_tool_registry(
             session=session,
@@ -830,9 +844,13 @@ class AgentRuntime:
         # built; otherwise an injected subagent cannot receive its declared
         # injected tools.
         for extra_tool in extra_tools or ():
+            if full_registry.get(extra_tool.name):
+                raise ValueError(f"Injected tool conflicts with registered tool: {extra_tool.name}")
             full_registry.register(extra_tool)
         default_subagent_registry = create_default_subagent_registry()
         for extra_subagent in extra_subagents or ():
+            if default_subagent_registry.get(extra_subagent.name) or full_registry.get(extra_subagent.name):
+                raise ValueError(f"Injected subagent conflicts with registered name: {extra_subagent.name}")
             default_subagent_registry.register(extra_subagent)
         if isinstance(session, AsyncSession):
             await _attach_bound_workspace_agents(
@@ -845,6 +863,20 @@ class AgentRuntime:
             default_subagent_registry,
             requested_tool_names,
         )
+        if strict_tool_scope:
+            unknown = requested_tool_names - {
+                tool.name for tool in full_registry.list()
+            } - {agent.name for agent in default_subagent_registry.list()}
+            if unknown:
+                raise ValueError(f"Unresolved Agent tool references: {sorted(unknown)}")
+            scoped_children = SubAgentRegistry()
+            for child in subagent_registry.list():
+                if child.name in requested_tool_names:
+                    missing = set(child.tools) - {tool.name for tool in full_registry.list()}
+                    if missing:
+                        raise ValueError(f"Unresolved subagent tool references: {sorted(missing)}")
+                    scoped_children.register(child)
+            subagent_registry = scoped_children
         # A main-agent request cannot bypass delegation by explicitly asking
         # for any tool owned by a child agent, even when that child is not
         # included in the current request's visible subagent list.
@@ -856,7 +888,9 @@ class AgentRuntime:
         subagent_tool_registry = _build_subagent_tool_registry(full_registry, subagent_registry)
 
         registry = full_registry
-        if requested_tool_names:
+        if strict_tool_scope:
+            registry = registry.filtered(requested_tool_names)
+        elif requested_tool_names:
             allowed_tool_names = _build_main_agent_allowed_tool_names(
                 registry,
                 requested_tool_names,
@@ -946,7 +980,7 @@ class AgentRuntime:
         replay_content = ""
         replay_subagent_snapshots: dict[str, dict[str, Any]] = {}
         if resume_extra:
-            if not approval_rejected:
+            if not approval_rejected and "pendingToolCalls" in resume_extra:
                 replay_tool_calls = list(resume_extra.get("pendingToolCalls") or [])
                 replay_content = str(resume_extra.get("content") or "")
                 replay_subagent_snapshots = dict(resume_extra.get("subagentSnapshots") or {})
@@ -1088,11 +1122,10 @@ class AgentRuntime:
             )
 
         async def checkpoint_global_plan(current_step: int) -> None:
-            """Persist the program-owned plan after every verified transition."""
+            """Persist completed tool rounds and verified plan transitions."""
             nonlocal runtime_state_id
             if (
-                global_plan_runtime is None
-                or not save_state
+                not save_state
                 or session is None
                 or not conversation_id
             ):
@@ -1110,7 +1143,9 @@ class AgentRuntime:
                 "webSearchCallCount": web_search_call_count,
                 "workflowPreview": current_workflow_preview,
                 "blockIdMapping": current_block_id_mapping,
-                "globalPlanRuntime": global_plan_runtime.model_dump(by_alias=True, mode="json"),
+                "globalPlanRuntime": (
+                    global_plan_runtime.model_dump(by_alias=True, mode="json") if global_plan_runtime else None
+                ),
                 "globalPlanSource": global_plan_source,
                 "globalReplanCount": global_replan_count,
             }
@@ -1137,6 +1172,7 @@ class AgentRuntime:
                     state_id=runtime_state_id,
                 )
 
+        resume_step = start_step
         for step in range(start_step, effective_max_steps):
             # Abort 检查：每步开始前检测取消信号
             if abort_signal and abort_signal.is_aborted:
@@ -1221,10 +1257,14 @@ class AgentRuntime:
                             },
                             {"role": "system", "content": render_plan_ledger(global_plan_runtime)},
                         ]
+                    execution_messages, model_tools = await model_request(execution_messages, openai_tools)
                     content, tokens, api_tool_calls, finish_reason = await self._call_model_streaming(
-                        execution_messages, model_name, model_config, openai_tools, request,
+                        execution_messages, model_name, model_config, model_tools, request,
                         abort_signal=abort_signal,
                         progress_callback=progress_callback,
+                    )
+                    content, tokens, api_tool_calls, finish_reason = await model_response(
+                        content, tokens, api_tool_calls, finish_reason,
                     )
             except AbortError:
                 logger.info("AgentRuntime model call aborted at step %d", step + 1)
@@ -1396,6 +1436,7 @@ class AgentRuntime:
                             tc["arguments"],
                             dry_run=request.dry_run,
                             approval_mode=request.approval_mode,
+                            definition=registry.get(tc["name"]),
                         )
                         and tc["name"] not in trusted_tool_names
                         and pending_key not in request.approved_tool_call_keys
@@ -1518,7 +1559,9 @@ class AgentRuntime:
                             preapproved_tool_names=set(trusted_tool_names),
                         )
                         retry_limit = min(2, max(0, int(
-                            workspace_model_policy.get("hard_gate_retry_limit", workspace_model_policy.get("hardGateRetryLimit", 2))
+                            workspace_model_policy.get(
+                                "hard_gate_retry_limit", workspace_model_policy.get("hardGateRetryLimit", 2)
+                            )
                         )))
                         hard_gate = validate_subagent_result(sub_result)
                         retry_count = 0
@@ -1585,7 +1628,9 @@ class AgentRuntime:
                                 "decision": review.decision,
                                 "reason": review.reason,
                                 "confidence": review.confidence,
-                                "humanReviewRequired": review.confidence < threshold or review.decision == "needs_information",
+                                "humanReviewRequired": (
+                                    review.confidence < threshold or review.decision == "needs_information"
+                                ),
                             }
                             for key in total_tokens:
                                 total_tokens[key] += review.tokens.get(key, 0)
@@ -1935,6 +1980,9 @@ class AgentRuntime:
                             all_errors.extend(errors)
 
                 # 连续失败保护：如果本轮所有工具都失败，累计连续失败次数
+                resume_step = step + 1
+                if global_plan_runtime is None:
+                    await checkpoint_global_plan(resume_step)
                 step_ok = any(call.result.get("ok") for call in all_tool_calls[-len(tool_calls_to_execute):])
                 if step_ok:
                     consecutive_failures = 0
@@ -2121,10 +2169,15 @@ class AgentRuntime:
                         session,
                         state_id=runtime_state_id,
                         messages=messages,
-                        current_step=step + 1,
+                        current_step=resume_step,
                         status=status,
                         error_message=error_msg,
                         extra={
+                            "tokens": total_tokens,
+                            "allToolCalls": [call.model_dump(by_alias=True) for call in all_tool_calls],
+                            "successfulToolCounts": successful_tool_counts,
+                            "workflowPreview": current_workflow_preview,
+                            "blockIdMapping": current_block_id_mapping,
                             **({"approvalAudit": approval_audit} if approval_audit else {}),
                             "globalPlanRuntime": (
                                 global_plan_runtime.model_dump(by_alias=True, mode="json")
@@ -2141,11 +2194,16 @@ class AgentRuntime:
                         session,
                         conversation_id=conversation_id,
                         messages=messages,
-                        current_step=step + 1,
+                        current_step=resume_step,
                         status=status,
                         workflow_id=request.workflow_id,
                         error_message=error_msg,
                         extra={
+                            "tokens": total_tokens,
+                            "allToolCalls": [call.model_dump(by_alias=True) for call in all_tool_calls],
+                            "successfulToolCounts": successful_tool_counts,
+                            "workflowPreview": current_workflow_preview,
+                            "blockIdMapping": current_block_id_mapping,
                             "tool_call_count": len(all_tool_calls),
                             "total_tokens": total_tokens,
                             "globalPlanRuntime": (
@@ -2162,6 +2220,8 @@ class AgentRuntime:
                 await cleanup_old_states(session, conversation_id, keep_count=3)
             except Exception as e:
                 logger.warning("Failed to save runtime state: %s", e)
+                if lifecycle and lifecycle.middleware:
+                    raise
 
         return AgentRuntimeRunResponse(
             content=summary,
@@ -2593,14 +2653,16 @@ class AgentRuntime:
             ),
         })
         for attempt in range(2):
-            content, _, _, finish_reason = await self._call_model(
-                synthesis_messages,
+            model_messages, _ = await model_request(synthesis_messages, None)
+            content, tokens, calls, finish_reason = await self._call_model(
+                model_messages,
                 model_name,
                 model_config,
                 tools=None,
                 request=request,
                 abort_signal=abort_signal,
             )
+            content, _, _, finish_reason = await model_response(content, tokens, calls, finish_reason)
             if (content or "").strip():
                 return content.strip()
             logger.warning(

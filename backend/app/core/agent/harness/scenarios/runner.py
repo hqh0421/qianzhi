@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from app.core.agent.framework import AgentExecutionContext
 from app.core.agent.harness.create_agent import HarnessAgent, create_agent
 from app.core.agent.harness.scenarios.loader import ScenarioPackage
 from app.libs.logging import get_logger
@@ -50,7 +51,10 @@ class ScenarioRunner:
             name=package.id,
         )
 
-    async def run_demo(self, package: ScenarioPackage, demo_name: str | None = None) -> DemoResult:
+    async def run_demo(
+        self, package: ScenarioPackage, demo_name: str | None = None,
+        *, context: AgentExecutionContext | None = None,
+    ) -> DemoResult:
         demo = package.demo
         if not demo:
             return DemoResult(ok=False, errors=["场景包缺少 demo.yaml"])
@@ -68,7 +72,18 @@ class ScenarioRunner:
         for step in steps:
             user_text = step.get("user", "")
             messages.append({"role": "user", "content": user_text})
-            response = await agent.run(messages)
+            try:
+                response = await agent.run(messages, **({"context": context} if context else {}))
+            except Exception as exc:
+                errors.append(f"步骤 {step.get('id')}: {exc}")
+                step_results.append({"id": step.get("id"), "ok": False, "errors": [str(exc)], "tool_calls": []})
+                break
+            status = getattr(response, "status", "succeeded")
+            if status not in {"succeeded", "completed"}:
+                error = f"步骤 {step.get('id')}: runtime status={status}; 需要宿主处理审批/恢复或失败"
+                errors.append(error)
+                step_results.append({"id": step.get("id"), "ok": False, "errors": [error], "tool_calls": []})
+                break
             assistant_content = getattr(response, "content", "")
             messages.append({"role": "assistant", "content": assistant_content})
 

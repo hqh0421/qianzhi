@@ -1,0 +1,10 @@
+[
+  {"id": "text", "capability": "F02", "kind": "text", "expected": {"answer": "done", "model_calls": 1, "executions": [], "tool_pairs_valid": true}},
+  {"id": "single_tool", "capability": "H01", "kind": "tools", "values": ["alpha"], "expected": {"answer": "done:alpha", "model_calls": 2, "executions": ["alpha"], "tool_pairs_valid": true}},
+  {"id": "multiple_tools", "capability": "H01", "kind": "tools", "values": ["alpha", "beta"], "expected": {"answer": "done:alpha,beta", "model_calls": 2, "executions": ["alpha", "beta"], "tool_pairs_valid": true}},
+  {"id": "model_context", "capability": "F03", "kind": "context", "expected": {"answer": "governed", "model_calls": 1, "executions": [], "tool_pairs_valid": true}},
+  {"id": "approval_resume", "capability": "R02", "kind": "approval", "values": ["approved-value"], "expected": {"answer": "done:approved-value", "model_calls": 2, "executions": ["approved-value"], "tool_pairs_valid": true, "paused_before_execution": true}},
+  {"id": "model_short_circuit", "capability": "F04", "kind": "short_circuit", "expected": {"answer": "cached", "model_calls": 0, "executions": [], "tool_pairs_valid": true}},
+  {"id": "checkpoint_history", "capability": "R07", "kind": "history", "expected": {"has_history": true, "has_checkpoint_ids": true, "answer": "done"}},
+  {"id": "deepagent_files", "capability": "H06", "kind": "files", "expected": {"written_and_read": true, "answer": "file:alignment-content", "model_calls": 3}}
+]

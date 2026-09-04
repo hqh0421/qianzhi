@@ -1,0 +1,212 @@
+"""Disposable subprocess used to prove durable recovery after real process termination."""
+
+import asyncio
+import json
+import os
+import sys
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import psycopg
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from pydantic import BaseModel
+from sqlalchemy import text
+
+from app.core.agent.framework import AgentDefinition, AgentExecutionContext
+from app.core.agent.harness import create_langgraph_agent
+from app.core.agent.postgres_persistence import PostgresAgentPersistence, PostgresRunLease
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+
+
+class Model(BaseChatModel):
+    tool: str = "persist_effect"
+
+    @property
+    def _llm_type(self):
+        return "postgres-offline-model"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        if messages[-1].type == "tool":
+            answer = AIMessage(content="durably done")
+        else:
+            answer = AIMessage(content="", tool_calls=[{
+                "id": "fixed-model-call-id", "name": self.tool, "args": {"value": "one"},
+            }])
+        return ChatResult(generations=[ChatGeneration(message=answer)])
+
+
+class Input(BaseModel):
+    value: str
+
+
+async def platform_execute(payload, session, conversation):
+    """Mimics platform tools: writes through the supplied host session and only flushes."""
+    if session is None:
+        return AgentToolExecutionResult(ok=False, summary="platform tool requires a host session")
+    if os.environ.get("QIANZHI_ALIGNMENT_TOOL_FAIL") == "1":
+        await session.execute(
+            text("INSERT INTO test_effects (conversation, value) VALUES (:conversation, :value)"),
+            {"conversation": conversation, "value": payload["value"]},
+        )
+        await session.flush()
+        return AgentToolExecutionResult(ok=False, summary="deliberate failure after flush")
+    await session.execute(
+        text("INSERT INTO test_effects (conversation, value) VALUES (:conversation, :value)"),
+        {"conversation": conversation, "value": payload["value"]},
+    )
+    await session.flush()
+    return AgentToolExecutionResult(ok=True, summary="platform effect flushed")
+
+
+async def main(action, schema, conversation):
+    dsn = os.environ["QIANZHI_ALIGNMENT_POSTGRES_DSN"]
+    platform = action.startswith("platform_")
+    async with PostgresAgentPersistence(dsn, schema=schema).open() as storage:
+        engine = None
+        factory = None
+        if platform and os.environ.get("QIANZHI_ALIGNMENT_NO_FACTORY") != "1":
+            from psycopg.conninfo import conninfo_to_dict
+            from sqlalchemy.engine import URL
+            from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+            from sqlalchemy.pool import NullPool
+
+            parts = conninfo_to_dict(dsn)
+            url = URL.create(
+                "postgresql+asyncpg", username=parts.get("user"), password=parts.get("password"),
+                host=parts.get("hostaddr") or parts.get("host"), port=parts.get("port"),
+                database=parts.get("dbname"),
+            )
+            engine = create_async_engine(
+                url, poolclass=NullPool,
+                connect_args={"server_settings": {"search_path": f"{schema},pg_catalog"}},
+            )
+            session_maker = async_sessionmaker(engine, expire_on_commit=False)
+
+            @asynccontextmanager
+            async def host_session():
+                session = session_maker()
+                try:
+                    yield session
+                finally:
+                    await session.close()
+                    if os.environ.get("QIANZHI_ALIGNMENT_CRASH_AFTER_COMMIT") == "1":
+                        # Die between the business commit and the ledger completion record.
+                        os._exit(74)
+
+            factory = host_session
+
+        try:
+            if platform:
+                async def execute(payload, session):
+                    return await platform_execute(payload, session, conversation)
+
+                tool_name = "platform_effect"
+            else:
+                async def execute(payload, session):
+                    if action == "crash_before_effect":
+                        os._exit(73)
+                    # An independent committed effect: it does not share a transaction with checkpoints or the ledger.
+                    with psycopg.connect(dsn, autocommit=True, options=f"-c search_path={schema},pg_catalog") as effect:
+                        effect.execute("INSERT INTO test_effects (conversation, value) VALUES (%s, %s)",
+                                       (conversation, payload["value"]))
+                    if action == "crash_after_effect":
+                        os._exit(71)
+                    return AgentToolExecutionResult(ok=True, summary="effect recorded")
+
+                tool_name = "persist_effect"
+
+            if action == "crash_after_ledger":
+                original = PostgresRunLease.execute_tool
+
+                async def crash_after_record(*args, **kwargs):
+                    await original(*args, **kwargs)
+                    os._exit(72)
+
+                PostgresRunLease.execute_tool = crash_after_record
+            agent = create_langgraph_agent(
+                AgentDefinition(name="postgres-evaluation", tools=(tool_name,), max_steps=10),
+                model=Model(tool=tool_name), tools=[AgentToolDefinition(
+                    name=tool_name, title="Effect", description="Record a test effect", category="harness",
+                    input_model=Input, executor=execute, requires_approval=True,
+                )], checkpointer=storage.checkpointer, persistence=storage, revision="postgres-v1",
+            )
+            ctx = AgentExecutionContext(workspace_id="alignment", conversation_id=conversation,
+                                        actor_user_id="owner", session_factory=factory)
+            if action == "hold_lease":
+                async with storage.lease(agent._config(ctx)["configurable"]["thread_id"]):
+                    print("LEASE_READY", flush=True)
+                    await asyncio.Event().wait()
+            elif action in {"start", "shared_session", "platform_start"}:
+                if action == "shared_session":
+                    ctx = replace(ctx, session=object())
+                result = await agent.run([{"role": "user", "content": "perform action"}], context=ctx)
+            elif action in {"reconcile", "reconcile_no_effect"}:
+                unresolved = await agent.uncertain_tools(context=ctx)
+                assert len(unresolved) == 1
+                with psycopg.connect(dsn, options=f"-c search_path={schema},pg_catalog") as evidence:
+                    count = evidence.execute("SELECT count(*) FROM test_effects WHERE conversation = %s",
+                                             (conversation,)).fetchone()[0]
+                if action == "reconcile_no_effect":
+                    assert count == 0
+                    await agent.reconcile_tool(
+                        unresolved[0]["execution_key"], context=ctx, confirmed_no_effect=True,
+                        evidence="Verified no committed effect row after the worker exited before executing the write",
+                    )
+                else:
+                    assert count == 1
+                    await agent.reconcile_tool(
+                        unresolved[0]["execution_key"], context=ctx,
+                        evidence="Verified exactly one committed row in the independent test_effects table",
+                        result={"ok": True, "summary": "effect recorded"},
+                    )
+                print(json.dumps({"status": "reconciled"}), flush=True)
+                return
+            elif action == "platform_reconcile":
+                unresolved = await agent.uncertain_tools(context=ctx)
+                assert len(unresolved) == 1
+                with psycopg.connect(dsn, options=f"-c search_path={schema},pg_catalog") as evidence:
+                    count = evidence.execute("SELECT count(*) FROM test_effects WHERE conversation = %s",
+                                             (conversation,)).fetchone()[0]
+                assert count == 1
+                await agent.reconcile_tool(
+                    unresolved[0]["execution_key"], context=ctx,
+                    evidence="Verified exactly one committed test_effects row written through the tool's own session",
+                    result={"ok": True, "summary": "platform effect flushed"},
+                )
+                print(json.dumps({"status": "reconciled"}), flush=True)
+                return
+            else:
+                history = await agent.history(context=ctx)
+                latest = history[0]
+                if latest.interrupts:
+                    result = await agent.resume({item.id: "approve" for item in latest.interrupts}, context=ctx)
+                else:
+                    result = await agent.retry(context=ctx)
+            history = await agent.history(context=ctx)
+            output = {"status": result.status, "history_count": len(history),
+                      "interrupts": len(result.interrupts), "pid": os.getpid()}
+            if platform:
+                output["uncertain"] = len(await agent.uncertain_tools(context=ctx))
+            print(json.dumps(output), flush=True)
+        finally:
+            if engine is not None:
+                await engine.dispose()
+
+
+if __name__ == "__main__":
+    try:
+        # psycopg asynchronous I/O on Windows requires SelectorEventLoop.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop if os.name == "nt" else None) as runner:
+            runner.run(main(*sys.argv[1:]))
+    except Exception as exc:
+        # Do not print a connection string, secret-bearing environment or database contents.
+        print(json.dumps({"status": "error", "type": type(exc).__name__, "message": str(exc)}), flush=True)
+        sys.exit(2)

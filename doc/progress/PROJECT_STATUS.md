@@ -6,13 +6,26 @@
 
 状态：V1 功能与工程基线已封板；后续新增能力和生产化治理统一进入 V2。
 
-## 2026-08-24 Agent Harness Phase 1 内部骨架
+## 2026-09-03 Agent 三层架构实施
+
+总目标已按用户要求扩展为接近 LangChain/LangGraph/Deep Agents 的架构、行为与稳定性，当前仍为**进行中**。下列基础改造仅是首阶段，不能代表 99% 对齐；统一实施程度与证据见[长期对齐进度](AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
+
+- Framework / Runtime / Harness 已从高码工具链规划中独立为全平台基础架构；高码直接复用 Harness。
+- 已实现版本化内部定义、可信执行上下文、Runtime 生命周期、主子运行隔离、严格工具注入、Mock 写审批和配置指纹恢复。
+- ContextMiddleware 提供宿主授权内容的记忆/Skill 读取和长工具观察归档；没有开放任意本机路径或新的代码执行沙箱。
+- 本地回归 101 项、Ruff 与补丁检查通过，见[三层验收记录](../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md)。完整 Package/CLI/Git、跨实例生产恢复和供应链治理仍按原 V2 专项推进。
+- 后续 A1 生命周期回归累计 105 项通过；A0 已更新三个参考仓库、建立固定上游依赖环境与差分基准。首批八项为五项一致、三项未支持，阶段门禁通过不代表全对齐；最新报告与未完成项统一见专项进度。
+- A2 已提供原生 LangChain/LangGraph 可选高码入口，并完成后端依赖安装及 111 项联合回归；原生路径八项差分为七项一致、一项未支持。平台默认链未迁移，生产稳定性验收仍未完成，细节见[原生适配](../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)。
+- B1 已接入 PostgreSQL checkpointer、跨进程互斥和工具结果账本/核对审计；本地真实 PostgreSQL 九项故障与事务边界测试通过，联合回归累计 120 项。默认链/共享 session 工具迁移、DB 宕机与长稳仍未完成，见[持久执行方案](../tech/agent/LANGGRAPH_POSTGRES_PERSISTENCE.md)。
+- B1 第二批：持久路径落地平台工具事务契约（session_factory 每次调用独立会话、成功提交/失败回滚、业务提交先于账本完成记录，含真实崩溃窗口与回滚验证），真实 PostgreSQL 门禁扩至十三项并隔离到专用数据库 `qianzhi_alignment`，联合回归累计 128 项。默认链运行端点全程持有共享事务的缺陷已登记，修复归入默认链迁移批，见[长期对齐进度](AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
+
+## 2026-08-24 Agent Harness Phase 1 内部骨架（历史基线）
 
 - 新增 `backend/app/core/agent/harness/`，提供 `create_agent()`、`MockBackend`、基础 middleware
   协议和场景包 loader/runner；首个 `agent-scenarios/forex-assistant/` 用于内部 mock 演示验证。
 - Harness 通过 `extra_tools` / `extra_subagents` 复用现有 `AgentRuntime`，不替换 V1 已冻结的
   Framework + Runtime，也不开放子智能体递归。
-- 当前仅定义 `before_agent` 基础调用；runtime hooks、skills、memory、permissions、完整评测、
+- 当时仅定义 `before_agent` 基础调用；runtime hooks、skills、memory、permissions、完整评测、
   Workspace/Sandbox backend 和 Agent Package 属于 V2，不作为 V1 封板退出条件。
 
 本文是项目唯一跨模块进度总览。已完成事项只保留最终结论和验收证据，不再维护逐日开发流水；仍在推进的专项才保留独立台账。代码、迁移和测试仍是最终事实来源，跨模块实现摘要见[代码事实基线](../CODE_SYNC_BASELINE.md)。

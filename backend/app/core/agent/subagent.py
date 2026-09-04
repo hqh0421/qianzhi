@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortSignal
+from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, subagent_lifecycle
 from app.core.agent.plan_runtime import (
     PlanRuntimeState,
     compact_plan_execution_messages,
@@ -211,6 +212,7 @@ async def _emit_progress(callback: ProgressCallback | None, event: dict[str, Any
         await result
 
 
+@subagent_lifecycle
 async def run_subagent(
     definition: SubAgentDefinition,
     task: str,
@@ -351,6 +353,10 @@ async def run_subagent(
             plan_runtime = PlanRuntimeState.from_plan(active_plan)
             plan_runtime.current_step_index = plan_step_index
 
+    lifecycle = active_lifecycle.get()
+    if lifecycle:
+        messages = await lifecycle.before(messages)
+
     selected_strategy = str(strategy_metadata.get("selected") or strategy_decision.selected)
     if selected_strategy == "plan_and_execute" and not resume_snapshot:
         active_plan, clarification, plan_tokens, plan_source = await _request_subagent_plan(
@@ -429,8 +435,12 @@ async def run_subagent(
                         {"role": "system", "content": render_current_plan_step(active_plan, plan_step_index)},
                         {"role": "system", "content": render_plan_ledger(plan_runtime)},
                     ]
+                execution_messages, model_tools = await model_request(execution_messages, sub_tools)
                 content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
-                    execution_messages, model_name, model_config, sub_tools
+                    execution_messages, model_name, model_config, model_tools
+                )
+                content, tokens, api_tool_calls, finish_reason = await model_response(
+                    content, tokens, api_tool_calls, finish_reason,
                 )
         except Exception as exc:
             error_message = f"子智能体模型调用失败：{str(exc)[:500]}"
@@ -535,6 +545,7 @@ async def run_subagent(
                         tc["arguments"],
                         dry_run=dry_run,
                         approval_mode=approval_mode,
+                        definition=tool_registry.get(tc["name"]),
                     )
                     and tc["name"] not in trusted_tool_names
                     and pending_key not in approved_keys
@@ -1430,12 +1441,14 @@ async def _request_subagent_plan(
         observations=observations,
     )
     try:
-        content, tokens, _, _ = await _call_subagent_model(
+        messages, _ = await model_request(messages, None)
+        content, tokens, calls, finish_reason = await _call_subagent_model(
             messages,
             model_name,
             model_config,
             tools=None,
         )
+        content, tokens, _, _ = await model_response(content, tokens, calls, finish_reason)
     except Exception as exc:
         logger.warning("Sub-agent planner call failed, using bounded fallback plan: %s", str(exc)[:500])
         plan, _ = parse_subagent_plan("", task)

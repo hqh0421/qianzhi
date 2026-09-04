@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "id": "approval_guards",
+      "status": "passed"
+    },
+    {
+      "id": "rejection_and_deny",
+      "status": "passed"
+    },
+    {
+      "id": "mutation_after_approval",
+      "status": "passed"
+    },
+    {
+      "id": "parallel_approvals",
+      "status": "passed"
+    },
+    {
+      "id": "concurrent_resume",
+      "status": "passed"
+    },
+    {
+      "id": "model_budget_on_resume",
+      "status": "passed"
+    },
+    {
+      "id": "retry_budget",
+      "status": "passed"
+    },
+    {
+      "id": "cancellation_during_model",
+      "status": "passed"
+    },
+    {
+      "id": "tool_schema_and_factory",
+      "status": "passed"
+    },
+    {
+      "id": "failed_model_retry_preserves_completed_tool",
+      "status": "passed"
+    }
+  ]
+}

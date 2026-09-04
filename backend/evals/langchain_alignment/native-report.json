@@ -1,0 +1,86 @@
+{
+  "cases": [
+    {
+      "id": "text",
+      "status": "observed",
+      "observation": {
+        "answer": "done",
+        "model_calls": 1,
+        "executions": [],
+        "tool_pairs_valid": true
+      }
+    },
+    {
+      "id": "single_tool",
+      "status": "observed",
+      "observation": {
+        "answer": "done:alpha",
+        "model_calls": 2,
+        "executions": [
+          "alpha"
+        ],
+        "tool_pairs_valid": true
+      }
+    },
+    {
+      "id": "multiple_tools",
+      "status": "observed",
+      "observation": {
+        "answer": "done:alpha,beta",
+        "model_calls": 2,
+        "executions": [
+          "alpha",
+          "beta"
+        ],
+        "tool_pairs_valid": true
+      }
+    },
+    {
+      "id": "model_context",
+      "status": "observed",
+      "observation": {
+        "answer": "governed",
+        "model_calls": 1,
+        "executions": [],
+        "tool_pairs_valid": true
+      }
+    },
+    {
+      "id": "approval_resume",
+      "status": "observed",
+      "observation": {
+        "answer": "done:approved-value",
+        "model_calls": 2,
+        "executions": [
+          "approved-value"
+        ],
+        "tool_pairs_valid": true,
+        "paused_before_execution": true
+      }
+    },
+    {
+      "id": "model_short_circuit",
+      "status": "observed",
+      "observation": {
+        "answer": "cached",
+        "model_calls": 0,
+        "executions": [],
+        "tool_pairs_valid": true
+      }
+    },
+    {
+      "id": "checkpoint_history",
+      "status": "observed",
+      "observation": {
+        "answer": "done",
+        "has_history": true,
+        "has_checkpoint_ids": true
+      }
+    },
+    {
+      "id": "deepagent_files",
+      "status": "unsupported",
+      "reason": "H06: Deep Agents backend adapter pending"
+    }
+  ]
+}

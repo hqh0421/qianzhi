@@ -58,6 +58,7 @@ def requires_confirmation(
     *,
     dry_run: bool = False,
     approval_mode: str = "risk_only",
+    definition: Any = None,
 ) -> bool:
     """Decide whether this exact call needs user confirmation.
 
@@ -66,6 +67,13 @@ def requires_confirmation(
     executable tool call, and ``risk_only`` keeps the conservative v1
     side-effect classification.
     """
+    from app.core.agent.framework.lifecycle import active_lifecycle
+
+    lifecycle = active_lifecycle.get()
+    if lifecycle and lifecycle.needs_approval(tool_name):
+        return True
+    if definition and definition.requires_approval:
+        return True
     if dry_run:
         return False
     if tool_name.startswith(_ALWAYS_CONFIRMATION_TOOL_PREFIXES):
@@ -74,7 +82,9 @@ def requires_confirmation(
         str(step.get("action") or "") in _RPA_CONFIRMATION_ACTIONS
         for step in (
             list(arguments.get("steps") or [])
-            + list((arguments.get("workflowDefinition") or arguments.get("workflow_definition") or {}).get("steps") or [])
+            + list(
+                (arguments.get("workflowDefinition") or arguments.get("workflow_definition") or {}).get("steps") or []
+            )
         )
         if isinstance(step, dict)
     ):

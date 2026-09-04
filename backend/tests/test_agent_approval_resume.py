@@ -1,6 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
 from pydantic import BaseModel
 
 from app.core.agent.runtime import AgentRuntime
@@ -12,6 +13,22 @@ from app.core.agent.tools.registry import (
     AgentToolRegistry,
 )
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest
+
+
+@pytest.fixture(autouse=True)
+def default_role_models(monkeypatch):
+    # These tests use an object() session and fake persistence. Model policy is
+    # independently covered; do not ask this fake session to query Workspace.
+    from app.core.agent.model_policy import ResolvedRoleModel
+
+    async def policy(*_args):
+        return {}
+
+    async def role(_session, _workspace, name, config):
+        return ResolvedRoleModel(config, True, name)
+
+    monkeypatch.setattr("app.core.agent.runtime.load_agent_model_policy", policy)
+    monkeypatch.setattr("app.core.agent.runtime.resolve_role_model", role)
 
 
 class _DeleteInput(BaseModel):

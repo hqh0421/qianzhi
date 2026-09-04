@@ -152,8 +152,11 @@ FastAPI
 - 完整 trace tree、统一工具预算策略和可学习路由尚未生产化；当前使用确定性置信规则作为固定基线。
 - `backend/app/core/agent/harness/` 已有内部 Phase 1 骨架：`create_agent()` 可把额外工具和
   一级子智能体注入现有 `AgentRuntime`，`MockBackend` 与场景包 loader/runner 支持外汇示例。
-  该骨架不属于 V1 超级智能体生产基线；runtime middleware hooks、skills、memory、permissions、
-  完整 eval、Workspace/Sandbox backend 和 Agent Package 均归入 V2。
+  2026-09-03 V2 增量已接入 Framework 契约、Runtime lifecycle、配置指纹、恢复范围校验、
+  Harness 高码入口和 ContextMiddleware（宿主授权记忆/Skill 内容、长工具结果归档）。
+  权限 deny/require_approval 与 Mock 写操作审批已执行；无效路径配置明确拒绝。
+  完整 eval、跨会话记忆、Workspace/Sandbox backend、Agent Package/CLI/Git 和跨实例生产恢复仍待验收。
+  当前边界见[三层方案](tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md)。
 
 ## 6. 文件与附件事实
 

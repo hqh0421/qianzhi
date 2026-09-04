@@ -12,6 +12,8 @@ V1 当前规范性拓扑、工具所有权与变更门禁以
 
 ## 1. 结论摘要
 
+2026-09-03 增量：三层职责、已接通生命周期、高码入口和恢复边界见[三层方案](AGENT_THREE_LAYER_ARCHITECTURE.md)与[Harness 当前实现](AGENT_HARNESS_ARCHITECTURE.md)。下文早期“待补 lifecycle”描述不覆盖本次已实现范围；完整生产 trace、队列和跨实例恢复仍待治理专项。
+
 当前千智后端已经具备一套**可复用的 AgentRuntime 内核**，包括：
 - 多步 tool calling loop
 - 全局主 Agent + 子智能体调度

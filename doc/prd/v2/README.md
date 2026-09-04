@@ -43,9 +43,10 @@ V2 回答的问题是：
 
 | 模块 | V2 目标 |
 | :--- | :--- |
+| Agent 三层基础架构 | 全平台 Harness → Framework → Runtime：统一契约、执行生命周期与恢复、能力组装；详见[技术方案](../../tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md) |
 | 用户与工作区 | 企业组织、细粒度权限、服务账号、SSO/SCIM/MFA 和完整资源隔离 |
 | Agent 与会话 | 统一 lifecycle、长任务恢复、并发治理、上下文与消息治理、运行链路持久化与会话/日志双向溯源、职责模型与漏斗式验收，以及固定路由/委派评测集和质量阈值；详见[生产运行与治理](08-production-governance.md)和[职责模型与漏斗式验收](14-agent-model-policy-and-acceptance.md) |
-| Agent SDK、Harness 与高码开发 | 内部 SDK 重构、Harness runtime hooks、V1 草稿/场景包迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[统一规划](09-agent-code-development.md) |
+| Agent 高码开发与工具链 | 直接复用 Harness；V1 草稿/场景包迁移、Agent Package、CLI、Git 同步、版本兼容与受控代码扩展；详见[工具链规划](09-agent-code-development.md) |
 | 工作流 | 版本、乐观锁、事务、幂等、资源授权、发布与回滚；详见[工作流生产化](03-workflow-production.md) |
 | 知识库与文件 | 大规模异步处理、版本治理、权限继承、引用追踪、数据保留与清理 |
 | 模型与 Credentials | 企业凭据中心、密钥轮换、配额、成本、模型路由与降级 |
@@ -103,7 +104,9 @@ V2 按依赖关系推进，不按页面或模块平均铺开：
 | 联网获取与 Skill 执行可靠性 | [V2 首批 P0 专项](10-web-and-skill-reliability.md) |
 | 超级智能体 RPA | [RPA 产品规划](11-super-agent-rpa.md)、[技术架构](../../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md) |
 | 平台整体安全 | [V2 安全产品规划](12-platform-security.md)、[整体安全技术架构](../../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) |
-| Agent SDK、Harness 与高码 | [Agent 统一规划](09-agent-code-development.md) |
+| Agent 三层基础架构 | [技术方案](../../tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md)、[验收记录](../../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md) |
+| Agent 对齐 LangChain 系列 | [长期目标与实施程度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)：架构、行为与稳定性逐批对齐，整体未完成 |
+| Agent 高码开发与工具链 | [复用 Harness 的工具链规划](09-agent-code-development.md) |
 | 工作流生产化 | [工作流规划](03-workflow-production.md)、[进度台账](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
 | 生产运行与治理 | [生产治理](08-production-governance.md) |
 | 企业身份与权限 | [用户管理演进](../USER_MANAGEMENT.md)、[进度台账](../../progress/USER_MANAGEMENT_PROGRESS.md) |

@@ -17,6 +17,8 @@
 
 ## 1. 结论摘要
 
+2026-09-03 校正：三层规范与实施顺序统一到[三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md)。LangChain 提供基础 Agent loop 和 middleware，LangGraph 提供持久执行机制，Deep Agents 组装默认能力。外部源码细节保留原调研版本快照，不承诺随上游自动更新。
+
 千智的"高码框架"（`backend/app/core/agent/` 的 `AgentRuntime` + `SubAgentDefinition`/`SubAgentRegistry` + 六个领域子智能体 + 统一入口）在形态上属于 **OpenAI Agents SDK / LangChain AgentExecutor 同代**的多轮 function-calling 架构：
 
 - 全局主 Agent 多步 ReAct tool-calling loop；工作流局部编排器复用同一 runtime；子智能体按复杂度
@@ -30,16 +32,16 @@
 
 1. **无独立执行图/状态机抽象**：LangGraph 用 StateGraph + checkpointer 把"状态转移 + 持久化 + 恢复"变成一等公民；千智的循环是命令式 `for step in range(...)`，resume 靠全量消息快照，无时间旅行、无图级可视化。
 2. **完整策略对象仍缺失**：子智能体已有确定性策略决策、独立规划调用、执行事件和一次重规划，
-   但仍由命令式 runner 承载；主 `AgentRuntime` 的 `plan_and_execute` 仍只是 prompt 前缀。
+   主 `AgentRuntime` 已接入 Plan Runtime、步骤校验与检查点，但仍由命令式 runner 承载。
    与 Codex / Claude / LangGraph 的可插拔策略、状态机和持久 checkpoint 仍有差距。
-3. **生命周期形态不同**：Codex / Claude Agent 是"长活会话 + 可接管命令式进程"（交互式、可中断可续跑）；千智是"每轮 HTTP 请求的短活循环 + 状态落库"，更接近 SaaS 平台形态。这不是差距而是形态选择，但说明主流治理能力（逐 token checkpoint、human-in-the-loop 中断点、审计 replay）需要按平台形态自建。
+3. **生命周期形态不同**：Codex / Claude Agent 是"长活会话 + 可接管命令式进程"（交互式、可中断可续跑）；千智是"每轮 HTTP 请求的短活循环 + 状态落库"，更接近 SaaS 平台形态。这不是差距而是形态选择，但说明主流治理能力（步骤级 checkpoint、human-in-the-loop 中断点、审计 replay）需要按平台形态自建。
 4. **观测链路弱**：OpenAI Agents SDK 的 tracing、LangSmith、OpenTelemetry 都是"开箱即用"的 span 树；千智是自研轻量 span/事件流，无标准导出。
 5. **运行时环境抽象缺位**：Codex/Claude 有 sandbox 或权限沙盒（文件/命令/网络最小权限）；千智当前是"请求级工具审批（risk_only 三模式）"，无独立的代码/命令执行沙箱。V2 已把受控代码扩展列入计划。
 
 **优先优化方向（详见第 6 节）**：
 
 - P0：把 V1 子智能体有界混合策略升级为可校验、可持久的 `AgentStrategy` 对象，
-  并把 resume 从全量快照升级为"计划步骤级 checkpoint + 时间旅行"。
+  并优先验证计划/工具步骤 checkpoint 的持久恢复；时间旅行后置，不作为三层基础改造门禁。
 - P0：接入标准观测（OpenTelemetry / 自研 trace 树导出），让子智能体 span 与工具 span 形成可检索树。
 - P1：给运行时补充 token 级滑窗压缩与工具结果摘要治理，替换"仅会话层 15 轮摘要 + loop 内预警"。
 - P1：明确手写代码执行与命令执行的安全边界（沙箱或独立 runner，对齐 V2-D）。
@@ -72,7 +74,7 @@ flowchart LR
 - `AgentRuntime.run()`（`core/agent/runtime.py:646`）是命令式 `for step in range(start_step, effective_max_steps)` 循环（:946）：模型调用 → 解析 tool_calls → 执行工具 → 结果作为 tool message 回灌 → 下一轮。
 - 终止条件：模型返回空 tool_calls（:1655）、步数耗尽、abort 信号（:948-950）。
 - 主 `AgentRuntime.execution_mode` 支持 `react / plan_and_execute / function_calling / single_turn`；其中主运行时的
-  `plan_and_execute` 仍通过 system prompt 前缀拼装。子智能体另有 `executionStrategy`，`auto` 通过确定性
+  `plan_and_execute` 已由程序持有计划状态、步骤执行与验收。子智能体另有 `executionStrategy`，`auto` 通过确定性
   评分选择 ReAct 或独立“规划调用 → 执行循环”，并保留一次重规划硬上限。
 - 错误分层：模型调用异常 → `fatal_errors` 终止；工具失败 → 结构化 Observation 进 `all_errors`，不影响终态（:826-828）；连续 ≥3 轮全失败注入恢复提示（:1640-1654）。
 
@@ -200,7 +202,7 @@ flowchart LR
 
 - `langchain-core`（`libs/core/langchain_core/`）：`runnables/`（base / config / retry / fallbacks / branch / router / passthrough——即 LCEL 管道原语）、`tools/`（base / structured / convert——BaseTool 与工具适配）。
 - **legacy AgentExecutor 已迁出主包**：`libs/langchain/langchain_classic/agents/` 下保留 `AgentExecutor`（agent.py）、`mrkl`、`react`、`tool_calling_agent`、`openai_functions_*` 等旧实现；主包不再承载 agent 运行时。
-- 分工现状：LangChain = 模型/工具/提示/生态抽象层；Agent 运行时职责已移交 LangGraph（`create_agent()`）与 DeepAgents（opinionated harness）。新项目官方推荐 LangGraph/DeepAgents 而非 legacy AgentExecutor。
+- 分工现状：LangChain create_agent 提供基础 Agent loop 和 middleware；LangGraph 承担状态与持久执行，Deep Agents 在 LangChain 之上组装能力。create_agent 属于 LangChain，Deep Agents 不建立第二个执行引擎。
 
 ### 3.7 一页对比表
 
@@ -225,7 +227,7 @@ flowchart LR
 
 | 差异点 | 主流框架 | 千智当前 | 影响 |
 | :--- | :--- | :--- | :--- |
-| 循环实现 | LangGraph 是显式状态机（StateGraph + reducer + checkpointer）；OpenAI/Codex/Claude 是模型 tool loop | 主循环仍是命令式 `for step`；子智能体增加独立规划阶段和有界重规划 | 已能混合执行，但无图级可视化、计划步骤 checkpoint 或时间旅行 |
+| 循环实现 | LangGraph 是显式状态机（StateGraph + reducer + checkpointer）；OpenAI/Codex/Claude 是模型 tool loop | 主循环仍是命令式 `for step`，主子智能体均已有 Plan Runtime | 已有计划步骤 checkpoint；无通用图级可视化或时间旅行 |
 | 策略对象 | OpenAI Agent 是纯配置对象；DeepAgents 有 Agent 基类；Codex 有配置层 | `SubAgentDefinition.execution_strategy` + 确定性 decision 已落地，但尚非统一可插拔状态机 | V2 继续升级为正式 `AgentStrategy` |
 | 终止条件 | 模型自停 + 步数/预算 | 模型自停 + 步数 + 预算 + 连续失败恢复 | 接近；千智多了"连续失败≥3 次注入恢复"这一安全网 |
 
@@ -279,9 +281,9 @@ flowchart LR
 千智不是"没有多智能体"，也不是"循环跑不起来"。差距的本质有三层：
 
 1. **完整抽象仍缺失**：V1 已把子智能体策略选择、计划和重规划做成独立模块与结构化事件，但主流框架
-   会进一步把状态转移、持久恢复和观测做成可编程、可替换对象。千智仍无法按计划步骤恢复、回滚或时间旅行。
+   会进一步把状态转移、持久恢复和观测做成可编程、可替换对象。千智已有计划步骤状态和恢复，跨实例持久性、通用回滚与时间旅行仍需独立验收。
 2. **运行时与业务耦合**：千智把工具所有权、审批、路由、步数预算全部绑在 `workspace_agent` 链路上，通用内核与业务策略的边界靠文档约定维护（V1 基线的八入口、不变量）。主流框架用配置/策略对象天然解耦。
-3. **生产治理未闭环**：逐 token checkpoint、human-in-the-loop 断点、可检索 trace、标准观测导出、代码执行沙箱——这些是主流框架"企业级"标签背后的真实能力，千智或没有、或只到首版。这与 [AGENT_TECH_IMPLEMENTATION.md](AGENT_TECH_IMPLEMENTATION.md) 第 4 节的结论一致：下一步重点不是堆工具，而是 trace、lifecycle、资源上下文与外部集成治理。
+3. **生产治理未闭环**：步骤级 checkpoint、human-in-the-loop 断点、可检索 trace、标准观测导出、代码执行沙箱——这些是主流框架"企业级"标签背后的真实能力，千智或没有、或只到首版。这与 [AGENT_TECH_IMPLEMENTATION.md](AGENT_TECH_IMPLEMENTATION.md) 第 4 节的结论一致：下一步重点不是堆工具，而是 trace、lifecycle、资源上下文与外部集成治理。
 
 需要说明：Codex / Claude Code 的"长活交互式进程"形态与千智的"SaaS 每请求循环"形态不同，前者不是千智必须照搬的目标；要学的是它们把治理能力（审批、沙箱、会话恢复、观测）做成**可组合层**的方式。
 
@@ -294,8 +296,8 @@ flowchart LR
 ### P0（建议优先做，与 V2-A 对齐）
 
 1. **执行策略插件化（AgentStrategy）**：在 V1 `auto / react / plan_and_execute` 有界混合执行基础上，
-   抽象统一状态、计划步骤 checkpoint、事件和恢复协议；同时替换主 `AgentRuntime` 仍存在的 prompt-only 模式。
-2. **resume 升级为步级 checkpoint + 时间旅行**：在 `agent_runtime_state_service` 全量快照基础上，增加"步级 checkpoint + 快照 diff/回滚"；至少支持"审批前回滚到该步执行前"。LangGraph checkpointer + time travel 是参照。
+   复用已有 Plan Runtime，统一行为策略与执行机制边界；生命周期与高码入口已进入三层基础实现，完整策略插件协议按场景扩展。
+2. **持久恢复优先，时间旅行后置**：先验证工具轮次、审批和计划检查点恢复，补齐事务提交、幂等与跨实例租约；快照 diff/分支调试按需求后续实现。状态回退不会撤销外部工具副作用，不能代替业务补偿。
 3. **观测标准化**：把自研 span/事件映射到统一 trace 模型（可导出 OTLP 或提供可检索 trace API），子智能体 span + 工具 span + 引用形成完整树。OpenAI Agents SDK tracing / LangSmith 为参照。
 
 ### P1（生产化补齐）
@@ -313,7 +315,7 @@ flowchart LR
 
 ### 不建议做的
 
-- 不引入 LangGraph 作为运行依赖重写现有循环——当前命令式循环能力完整，重写成本高且会破坏 V1 不变量；应借鉴其**状态/持久化/恢复**的建模方式，而不是替换运行时。
+- 上游复用选型进入长期对齐专项：比较 LangGraph/Deep Agents 适配与继续自研的行为差异和维护成本；保留 V1 权限与工具所有权回归，不预先排除接入上游运行依赖。
 - 不照搬 Codex/Claude 的 CLI 长活进程形态——千智是 SaaS 平台，短活循环 + 状态落库是正确的形态选择。
 - 不给子智能体开放默认递归——V1 明确禁止，评测证明收益前维持。
 

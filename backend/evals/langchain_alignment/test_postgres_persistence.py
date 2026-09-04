@@ -1,0 +1,275 @@
+"""Opt-in real PostgreSQL validation. Never substitute a fake database or silently skip."""
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from importlib.metadata import version
+from pathlib import Path
+from uuid import uuid4
+
+import psycopg
+import pytest
+from dotenv import dotenv_values
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from app.core.agent.postgres_persistence import PostgresAgentPersistence
+
+ROOT = Path(__file__).resolve().parent
+
+
+ALIGNMENT_DATABASE = "qianzhi_alignment"
+
+
+def _connection_options(dsn):
+    options = conninfo_to_dict(dsn)
+    # This local development server listens on IPv4; IPv6 localhost silently stalls without a timeout.
+    if options.get("host") == "localhost":
+        options["hostaddr"] = "127.0.0.1"
+    options["connect_timeout"] = "5"
+    return options
+
+
+def ensure_alignment_database(options):
+    """Isolate the gate from development traffic on the same server.
+
+    The upstream saver setup runs CREATE INDEX CONCURRENTLY, which waits for every
+    transaction in the same database. Development agent runs hold their shared
+    session open for the whole run, so the gate must not share that database.
+    """
+    maintenance = dict(options, dbname="postgres")
+    with psycopg.connect(make_conninfo(**maintenance), autocommit=True) as conn:
+        exists = conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (ALIGNMENT_DATABASE,)).fetchone()
+        if not exists:
+            try:
+                conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(ALIGNMENT_DATABASE)))
+            except psycopg.errors.DuplicateDatabase:
+                pass
+
+
+def database_dsn():
+    explicit = os.environ.get("QIANZHI_ALIGNMENT_POSTGRES_DSN")
+    if explicit:
+        # A host-supplied DSN is used exactly as given; nothing is created for it.
+        return make_conninfo(**_connection_options(explicit))
+    values = dotenv_values(Path(__file__).resolve().parents[2] / ".env")
+    options = _connection_options(values["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1))
+    options["dbname"] = ALIGNMENT_DATABASE
+    ensure_alignment_database(options)
+    return make_conninfo(**options)
+
+
+def test_postgres_available():
+    try:
+        with psycopg.connect(database_dsn(), connect_timeout=4) as conn:
+            assert conn.execute("SELECT 1").fetchone() == (1,)
+    except psycopg.OperationalError:
+        raise AssertionError("Local PostgreSQL is unavailable; real persistence gate cannot pass") from None
+
+
+@pytest.fixture(scope="module")
+def database():
+    dsn = database_dsn()
+    schema = "qz_align_" + uuid4().hex
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "cases": [],
+              "database": conninfo_to_dict(dsn).get("dbname"),
+              "packages": {name: version(name) for name in ("langgraph-checkpoint-postgres", "psycopg", "langgraph")},
+              "source_sha256": {name: hashlib.sha256((ROOT.parents[1] / name).read_bytes()).hexdigest() for name in (
+                  "app/core/agent/postgres_persistence.py", "app/core/agent/langgraph_runtime.py",
+                  "app/core/agent/framework/langchain_tools.py", "evals/langchain_alignment/postgres_worker.py",
+              )}}
+
+    async def setup():
+        async with PostgresAgentPersistence(dsn, schema=schema).open(setup=True):
+            pass
+
+    try:
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop if os.name == "nt" else None) as runner:
+            runner.run(asyncio.wait_for(setup(), timeout=25))
+        with psycopg.connect(dsn, autocommit=True, options=f"-c search_path={schema},pg_catalog") as conn:
+            report["server_version"] = conn.execute("SHOW server_version").fetchone()[0]
+            conn.execute("CREATE TABLE test_effects (id bigint GENERATED ALWAYS AS IDENTITY, "
+                         "conversation text NOT NULL, value text NOT NULL)")
+        yield {"dsn": dsn, "schema": schema, "report": report}
+    finally:
+        # Only the randomly generated schema owned by this fixture can be removed.
+        assert re.fullmatch(r"qz_align_[a-f0-9]{32}", schema)
+        with psycopg.connect(dsn, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
+        report["test_schema_removed"] = True
+        (ROOT / "postgres-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def command(database, action, conversation):
+    return [sys.executable, str(ROOT / "postgres_worker.py"), action, database["schema"], conversation]
+
+
+def environment(database, **extra):
+    return dict(os.environ, QIANZHI_ALIGNMENT_POSTGRES_DSN=database["dsn"], PYTHONIOENCODING="utf-8",
+                LANGSMITH_TRACING="false", LANGCHAIN_TRACING_V2="false", LANGSMITH_API_KEY="", **extra)
+
+
+def worker(database, action, conversation, expected=0, extra=None):
+    completed = subprocess.run(command(database, action, conversation), cwd=ROOT.parents[1],
+                               env=environment(database, **(extra or {})), capture_output=True, encoding="utf-8",
+                               timeout=35)
+    allowed = expected if isinstance(expected, tuple) else (expected,)
+    assert completed.returncode in allowed, (completed.stdout[-2500:], completed.stderr[-2500:])
+    if expected in (71, 72, 73, 74):
+        return None
+    return json.loads(completed.stdout.strip().splitlines()[-1])
+
+
+def effect_count(database, conversation):
+    with psycopg.connect(database["dsn"], options=f"-c search_path={database['schema']},pg_catalog") as conn:
+        return conn.execute("SELECT count(*) FROM test_effects WHERE conversation = %s", (conversation,)).fetchone()[0]
+
+
+def test_approval_survives_process_restart(database):
+    pending = worker(database, "start", "restart")
+    assert pending["status"] == "waiting_approval" and effect_count(database, "restart") == 0
+    complete = worker(database, "recover", "restart")
+    assert complete["status"] == "succeeded" and complete["history_count"] > 2
+    assert complete["pid"] != pending["pid"] and effect_count(database, "restart") == 1
+    assert worker(database, "recover", "restart", expected=2)["type"] == "ValueError"
+    assert effect_count(database, "restart") == 1
+    database["report"]["cases"].append({"id": "approval_process_restart", "status": "passed", "effects": 1})
+
+
+def test_recorded_result_survives_crash_before_graph_checkpoint(database):
+    worker(database, "start", "recorded-window")
+    worker(database, "crash_after_ledger", "recorded-window", expected=72)
+    assert effect_count(database, "recorded-window") == 1
+    assert worker(database, "recover", "recorded-window")["status"] == "succeeded"
+    assert effect_count(database, "recorded-window") == 1
+    database["report"]["cases"].append({"id": "crash_after_ledger_before_checkpoint", "status": "passed", "effects": 1})
+
+
+def test_unknown_effect_requires_evidence_and_never_auto_repeats(database):
+    worker(database, "start", "uncertain-window")
+    worker(database, "crash_after_effect", "uncertain-window", expected=71)
+    assert effect_count(database, "uncertain-window") == 1
+    failure = worker(database, "recover", "uncertain-window", expected=2)
+    assert failure["type"] == "UncertainToolExecutionError"
+    assert effect_count(database, "uncertain-window") == 1
+    assert worker(database, "reconcile", "uncertain-window")["status"] == "reconciled"
+    assert worker(database, "recover", "uncertain-window")["status"] == "succeeded"
+    assert effect_count(database, "uncertain-window") == 1
+    with psycopg.connect(database["dsn"], options=f"-c search_path={database['schema']},pg_catalog") as conn:
+        assert conn.execute("SELECT count(*) FROM agent_tool_reconciliations").fetchone()[0] == 1
+    database["report"]["cases"].append({"id": "uncertain_effect_and_audited_reconciliation",
+                                       "status": "passed", "effects": 1})
+
+
+def test_process_lock_releases_after_owner_is_terminated(database):
+    owner = subprocess.Popen(command(database, "hold_lease", "lock-owner"), cwd=ROOT.parents[1],
+                             env=environment(database), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, encoding="utf-8")
+    ready, lines = threading.Event(), []
+
+    def read_ready():
+        for line in owner.stdout:
+            lines.append(line)
+            if line.strip() == "LEASE_READY":
+                ready.set()
+                return
+
+    threading.Thread(target=read_ready, daemon=True).start()
+    try:
+        assert ready.wait(12), lines
+        blocked = worker(database, "start", "lock-owner", expected=2)
+        assert blocked["type"] == "RunAlreadyActiveError"
+    finally:
+        owner.terminate()
+        owner.wait(timeout=10)
+    assert worker(database, "start", "lock-owner")["status"] == "waiting_approval"
+    database["report"]["cases"].append({"id": "process_ownership_and_crash_release", "status": "passed"})
+
+
+def test_two_processes_race_to_approve_only_one_executes(database):
+    worker(database, "start", "approval-race")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(worker, database, "recover", "approval-race", expected=(0, 2)) for _ in range(2)]
+        results = [future.result() for future in futures]
+    assert sum(row["status"] == "succeeded" for row in results) == 1, results
+    loser = next(row for row in results if row["status"] == "error")
+    assert loser["type"] in {"ValueError", "RunAlreadyActiveError"}
+    assert effect_count(database, "approval-race") == 1
+    database["report"]["cases"].append({"id": "cross_process_approval_race", "status": "passed", "effects": 1})
+
+
+def test_reused_model_call_id_is_a_new_effect_in_a_new_graph_task(database):
+    for _ in range(2):
+        assert worker(database, "start", "reused-call-id")["status"] == "waiting_approval"
+        assert worker(database, "recover", "reused-call-id")["status"] == "succeeded"
+    assert effect_count(database, "reused-call-id") == 2
+    database["report"]["cases"].append({"id": "same_call_id_distinct_graph_tasks", "status": "passed", "effects": 2})
+
+
+def test_reconciliation_can_allow_retry_only_after_no_effect_is_confirmed(database):
+    worker(database, "start", "no-effect-window")
+    worker(database, "crash_before_effect", "no-effect-window", expected=73)
+    assert effect_count(database, "no-effect-window") == 0
+    assert worker(database, "recover", "no-effect-window", expected=2)["type"] == "UncertainToolExecutionError"
+    assert worker(database, "reconcile_no_effect", "no-effect-window")["status"] == "reconciled"
+    assert worker(database, "recover", "no-effect-window")["status"] == "succeeded"
+    assert effect_count(database, "no-effect-window") == 1
+    database["report"]["cases"].append({"id": "audited_no_effect_retry", "status": "passed", "effects": 1})
+
+
+def test_shared_uncommitted_session_is_rejected(database):
+    assert worker(database, "shared_session", "uncommitted-session", expected=2)["type"] == "ValueError"
+    assert effect_count(database, "uncommitted-session") == 0
+    database["report"]["cases"].append({"id": "shared_session_rejected", "status": "passed", "effects": 0})
+
+
+def test_platform_tool_commits_in_own_session_before_ledger(database):
+    pending = worker(database, "platform_start", "platform-commit")
+    assert pending["status"] == "waiting_approval" and effect_count(database, "platform-commit") == 0
+    complete = worker(database, "platform_recover", "platform-commit")
+    assert complete["status"] == "succeeded" and complete["uncertain"] == 0
+    # The row was committed by the tool's own session and is visible to an independent connection.
+    assert effect_count(database, "platform-commit") == 1
+    database["report"]["cases"].append({"id": "platform_tool_own_session_commit", "status": "passed", "effects": 1})
+
+
+def test_business_commit_before_ledger_crash_requires_reconciliation(database):
+    worker(database, "platform_start", "platform-window")
+    # Dies after the business transaction committed but before the ledger recorded completion.
+    worker(database, "platform_recover", "platform-window", expected=74,
+           extra={"QIANZHI_ALIGNMENT_CRASH_AFTER_COMMIT": "1"})
+    assert effect_count(database, "platform-window") == 1
+    failure = worker(database, "platform_recover", "platform-window", expected=2)
+    assert failure["type"] == "UncertainToolExecutionError"
+    assert effect_count(database, "platform-window") == 1
+    assert worker(database, "platform_reconcile", "platform-window")["status"] == "reconciled"
+    assert worker(database, "platform_recover", "platform-window")["status"] == "succeeded"
+    assert effect_count(database, "platform-window") == 1
+    database["report"]["cases"].append({"id": "business_commit_before_ledger_reconciliation",
+                                        "status": "passed", "effects": 1})
+
+
+def test_failed_platform_tool_call_rolls_back_its_session(database):
+    worker(database, "platform_start", "platform-rollback", extra={"QIANZHI_ALIGNMENT_TOOL_FAIL": "1"})
+    complete = worker(database, "platform_recover", "platform-rollback",
+                      extra={"QIANZHI_ALIGNMENT_TOOL_FAIL": "1"})
+    assert complete["status"] == "succeeded" and complete["uncertain"] == 0
+    # The flushed row belonged to a failed call and must not survive its rollback.
+    assert effect_count(database, "platform-rollback") == 0
+    database["report"]["cases"].append({"id": "failed_platform_tool_rollback", "status": "passed", "effects": 0})
+
+
+def test_durable_run_without_factory_never_borrows_a_session(database):
+    worker(database, "platform_start", "platform-nofactory", extra={"QIANZHI_ALIGNMENT_NO_FACTORY": "1"})
+    complete = worker(database, "platform_recover", "platform-nofactory",
+                      extra={"QIANZHI_ALIGNMENT_NO_FACTORY": "1"})
+    assert complete["status"] == "succeeded" and complete["uncertain"] == 0
+    assert effect_count(database, "platform-nofactory") == 0
+    database["report"]["cases"].append({"id": "durable_without_factory_no_session", "status": "passed", "effects": 0})

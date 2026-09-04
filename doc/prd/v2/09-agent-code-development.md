@@ -1,4 +1,4 @@
-# V2 Agent SDK、Harness 与高码开发产品规划
+# V2 Agent 高码开发与工具链产品规划
 
 > 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
 
@@ -6,7 +6,10 @@
 
 更新时间：2026-08-28
 
-状态：V1 Harness Phase 1 仅作内部预览；正式 SDK、Harness、Agent Package 与治理统一由 V2 承接
+状态：三层基础架构与内部 SDK 已启动实施；本文件维护复用 Harness 的 Package、CLI、Git 与发布工具链。
+
+架构来源：[Framework / Runtime / Harness 三层方案](../../tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md)。
+Harness 是全平台 Agent 能力组装层，高码开发直接调用 Harness，不另写执行引擎。基础架构的当前事实以[Harness 实现](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md)为准；下文完整 Package、迁移链、发布与企业治理仍为产品目标。
 
 前置能力：[V1 智能体库与智能生成](../v1/09-agent-library-builder.md)
 
@@ -16,9 +19,9 @@ V1 技术基线：[AI 生成子智能体技术方案](../../tech/agent/AI_AGENT_
 
 ## 1. 结论
 
-千智当前有一套可供项目内部开发者使用的子智能体代码骨架，但还没有形成面向用户、合作方或第三方开发者的高码开发标准。
+千智已在原内部骨架之上建立三层基础契约和 Harness 高码入口；面向用户、合作方或第三方开发者的完整包安装、发布与兼容标准仍按本文推进。
 
-当前内部方式是：
+历史内部方式（迁移兼容来源）是：
 
 1. 在 `backend/app/core/agent/agents/` 下新增 Python 模块。
 2. 模块导出一个 `SubAgentDefinition` 类型的 `DEFINITION`。
@@ -28,7 +31,7 @@ V1 技术基线：[AI 生成子智能体技术方案](../../tech/agent/AI_AGENT_
 现有 `SubAgentDefinition` 已包含名称、委派描述、系统提示词、工具列表、最大模型步数和工具并行数，
 当前支撑 workflow、knowledge、research、file、data、skill 六个系统内置子智能体。
 
-这套方式是**内部代码骨架**，还不是稳定的**内部 SDK**，更不是完整的**高码接入标准**。它还缺少通用运行上下文、类型化事件与结果、可注入定义提供器、业务校验解耦、包清单、稳定 schema、SDK/CLI、动态加载、版本兼容、同步、发布、回滚、签名和供应链治理。因此内部 SDK 重构与高码能力整体进入 V2。
+原方式是内部代码骨架。V2 三层基础实现已补内部 AgentDefinition schema v1、可信运行上下文、生命周期事件与结果兼容协议、Harness 组装入口；可注入定义提供器、完整业务校验解耦、Package 清单、CLI、动态安装、版本发布、签名和供应链治理仍属于本规划目标，不能因内部 SDK 基础实现而标记完成。
 
 ## 2. V2 产品目标
 
@@ -220,7 +223,7 @@ V2 可以先交付纯声明式高码标准，再根据真实需求开放受支�
 
 ### 11.1 Harness Phase 1 兼容与演进
 
-Harness 是 Runtime 之上的开发者组装层，不是新的执行引擎。V1 验证期已落地内部
+Harness 位于 Framework 之上，组装 Agent 默认行为、上下文和环境能力，并复用 Runtime。高码开发是它的一个消费入口。V1 验证期已落地内部
 Phase 1 骨架：
 
 - `create_agent()` 将额外工具和一级子智能体注入现有 `AgentRuntime`；
@@ -239,7 +242,9 @@ Phase 1 骨架：
 新增场景的目标是验证可复用标准，不以场景数量作为生产完成度。默认保持一级委派，
 不开放无限递归子智能体。
 
-### 11.2 V2-A：内部 SDK 与兼容迁移
+### 11.2 V2-A：三层基础架构与内部 SDK
+
+优先交付版本化契约、Runtime 生命周期/恢复门禁和 Harness 高码复用闭环。内部 SDK schema v1 不等同于完整 Agent Package；历史 Draft Spec 转换、Definition Provider 和发布版本迁移继续按下列目标验收。
 
 - 正式 Agent Definition 与版本策略。
 - AgentExecutionContext、类型化事件和结果。
@@ -249,7 +254,9 @@ Phase 1 骨架：
 - `Agent Draft Spec V1` 迁移器和兼容回归测试。
 - 将现有七个内置领域子智能体迁入内部 SDK。
 
-### 11.3 V2-B：运行策略与声明式高码标准
+### 11.3 V2-B：Harness 能力与声明式高码标准
+
+先让联网/Skill 主链复用上下文策略与运行治理，再推进工具链。主 Runtime 已有 Plan Runtime，重点是统一策略协议、恢复质量和回归，不重复实现一个 prompt-only 到状态机的迁移。
 
 - 实现并评测 `plan_and_execute`，包括计划状态、重规划和断点恢复。
 - 根据真实场景验证后再开放 evaluator-optimizer 与确定性工作流策略。
@@ -266,7 +273,7 @@ Phase 1 骨架：
 - CI 检查与经授权的自动同步。
 - 多环境发布和兼容性报告。
 
-### 11.5 V2-D：受控代码扩展
+### 11.5 高码专项 D：受控代码扩展（不新增全局 V2-D 波次）
 
 - 独立代码沙箱和受支持语言。
 - 依赖构建、扫描、配额和运行审计。

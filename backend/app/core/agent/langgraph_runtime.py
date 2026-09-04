@@ -1,0 +1,169 @@
+"""Native LangGraph execution with tenant-bound checkpoint and tool entry points."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import AsyncExitStack
+from dataclasses import dataclass
+from weakref import WeakValueDictionary
+
+from langchain.agents import AgentState, create_agent
+from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware.types import ExtendedModelResponse
+from langgraph.types import Command
+
+from app.core.agent.framework.contracts import AgentExecutionContext
+from app.core.agent.framework.langchain_tools import HostInvocation, digest, get_host, host_invocation
+
+# Same-process exclusion also covers separately constructed Harness objects sharing a saver.
+_thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+class BoundAgentState(AgentState):
+    qianzhi_binding: str
+    qianzhi_model_calls: int
+
+
+class HostModelBoundary(AgentMiddleware):
+    async def awrap_model_call(self, request, handler):
+        host = get_host()
+        if host.persistence_lease is not None:
+            await host.persistence_lease.check_owned()
+        if host.model_calls >= host.definition.max_steps:
+            raise RuntimeError("Agent model-call budget exhausted")
+        host.model_calls += 1
+        result = await handler(request)
+        return ExtendedModelResponse(
+            model_response=result, command=Command(update={"qianzhi_model_calls": host.model_calls}),
+        )
+
+
+@dataclass(frozen=True)
+class GraphRunResult:
+    status: str
+    state: dict
+    interrupts: tuple
+
+    @property
+    def content(self):
+        messages = self.state.get("messages", [])
+        return messages[-1].content if messages else ""
+
+
+class LangGraphRuntime:
+    def __init__(
+        self, definition, model, tools, *, checkpointer, middleware, revision, tool_fingerprint, persistence=None,
+    ):
+        self.definition = definition
+        self.persistence = persistence
+        self.binding = digest({"definition": definition.model_dump(), "revision": revision, "tools": tool_fingerprint})
+        self._graph = create_agent(
+            model=model, tools=tools, system_prompt=definition.system_prompt or None,
+            middleware=[*middleware, HostModelBoundary()], state_schema=BoundAgentState, checkpointer=checkpointer,
+        )
+
+    def _config(self, context):
+        if not isinstance(context, AgentExecutionContext) or not all((
+            context.workspace_id, context.conversation_id, context.actor_user_id,
+        )):
+            raise PermissionError("Authenticated workspace, conversation and actor are required")
+        thread_id = digest(["qianzhi-langgraph-v1", self.definition.name, context.workspace_id,
+                            context.conversation_id, context.actor_user_id])
+        return {"configurable": {"thread_id": thread_id}, "recursion_limit": self.definition.max_steps * 8 + 20}
+
+    def _validate_snapshot(self, snapshot):
+        if snapshot.values and snapshot.values.get("qianzhi_binding") != self.binding:
+            raise PermissionError("Checkpoint Agent definition or host revision has changed")
+
+    async def run(self, messages, *, context: AgentExecutionContext):
+        return await self._invoke(messages, context=context, decisions=None)
+
+    async def resume(self, decisions: dict[str, str], *, context: AgentExecutionContext):
+        """Authenticated host chooses approve/reject per pending interrupt ID."""
+        return await self._invoke(None, context=context, decisions=decisions)
+
+    async def retry(self, *, context: AgentExecutionContext):
+        """Resume a failed graph task; completed tool nodes use the saved state."""
+        return await self._invoke(None, context=context, decisions=None, retry=True)
+
+    async def _invoke(self, messages, *, context, decisions, retry=False):
+        config = self._config(context)
+        if self.persistence is not None and context.session is not None:
+            raise ValueError("Durable tool executors must own their commit boundary; a shared session is unsupported")
+        thread_id = config["configurable"]["thread_id"]
+        lock = _thread_locks.setdefault(thread_id, asyncio.Lock())
+        async with lock, AsyncExitStack() as resources:
+            lease = await resources.enter_async_context(self.persistence.lease(thread_id)) if self.persistence else None
+            snapshot = await self._graph.aget_state(config)
+            self._validate_snapshot(snapshot)
+            pending = {item.id: item for item in snapshot.interrupts}
+            if retry:
+                if pending or not snapshot.next:
+                    raise ValueError("Retry requires a failed task without pending approvals")
+                value = None
+            elif decisions is None:
+                if snapshot.next:
+                    raise ValueError("Thread has unfinished execution; use resume instead of submitting new messages")
+                value = {"messages": messages, "qianzhi_binding": self.binding}
+            else:
+                if not pending or set(decisions) != set(pending):
+                    raise ValueError("Decisions must match all current pending interrupt IDs")
+                payload = {}
+                for key, decision in decisions.items():
+                    item = pending[key].value
+                    if decision not in ("approve", "reject") or item.get("kind") != "qianzhi_tool_approval":
+                        raise ValueError("Only approve/reject of Harness tool approvals is supported")
+                    payload[key] = {"decision": decision, "approval_key": item["approval_key"]}
+                value = Command(resume=payload)
+            host = HostInvocation(context, self.definition, self.binding, thread_id,
+                                  model_calls=snapshot.values.get("qianzhi_model_calls", 0), persistence_lease=lease)
+            host.check_cancelled()
+            token = host_invocation.set(host)
+            try:
+                state = await self._execute(value, config, context.abort_signal)
+            finally:
+                host_invocation.reset(token)
+            interruptions = tuple(state.get("__interrupt__", ()))
+            return GraphRunResult("waiting_approval" if interruptions else "succeeded", state, interruptions)
+
+    async def _execute(self, value, config, abort_signal):
+        if abort_signal is None:
+            return await self._graph.ainvoke(value, config, durability="sync")
+        invocation = asyncio.create_task(self._graph.ainvoke(value, config, durability="sync"))
+        cancellation = asyncio.create_task(abort_signal.wait())
+        try:
+            await asyncio.wait((invocation, cancellation), return_when=asyncio.FIRST_COMPLETED)
+            if cancellation.done() and abort_signal.is_aborted:
+                raise asyncio.CancelledError("Agent host cancelled this invocation")
+            return await invocation
+        finally:
+            invocation.cancel()
+            cancellation.cancel()
+            await asyncio.gather(invocation, cancellation, return_exceptions=True)
+
+    async def history(self, *, context: AgentExecutionContext):
+        config = self._config(context)
+        snapshot = await self._graph.aget_state(config)
+        self._validate_snapshot(snapshot)
+        return [item async for item in self._graph.aget_state_history(config)]
+
+    async def uncertain_tools(self, *, context: AgentExecutionContext):
+        return await self._ledger_action(context, None)
+
+    async def reconcile_tool(self, execution_key, *, context, evidence, result=None, confirmed_no_effect=False):
+        """Trusted host supplies external evidence; this is never an automatic retry policy."""
+        return await self._ledger_action(context, execution_key, evidence=evidence, result=result,
+                                         confirmed_no_effect=confirmed_no_effect)
+
+    async def _ledger_action(self, context, execution_key, **resolution):
+        if self.persistence is None:
+            raise ValueError("This Agent has no durable execution ledger")
+        config = self._config(context)
+        async with self.persistence.lease(config["configurable"]["thread_id"]) as lease:
+            snapshot = await self._graph.aget_state(config)
+            if not snapshot.values:
+                raise ValueError("Reconciliation requires an existing bound Agent checkpoint")
+            self._validate_snapshot(snapshot)
+            if execution_key is None:
+                return await lease.uncertain_tools()
+            return await lease.reconcile(execution_key, actor=context.actor_user_id, **resolution)

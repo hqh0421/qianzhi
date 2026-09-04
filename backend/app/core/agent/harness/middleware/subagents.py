@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from app.core.agent.harness.middleware.base import AgentMiddleware
-from app.core.agent.subagent import SubAgentDefinition
+
+if TYPE_CHECKING:
+    from app.core.agent.subagent import SubAgentDefinition
 
 
 class SubAgentMiddleware(AgentMiddleware):

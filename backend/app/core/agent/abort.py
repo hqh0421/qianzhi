@@ -37,6 +37,10 @@ class AbortSignal:
     def is_aborted(self) -> bool:
         return self._event.is_set()
 
+    async def wait(self) -> None:
+        """Wake an execution owner when cancellation is requested."""
+        await self._event.wait()
+
     def abort(self, reason: str = "user_cancelled") -> None:
         """触发取消信号。"""
         self.reason = reason
