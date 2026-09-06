@@ -14,8 +14,9 @@ from app.core.agent.agents.research_agent import DEFINITION as RESEARCH_DEFINITI
 from app.core.agent.agents.rpa_agent import DEFINITION as RPA_DEFINITION
 from app.core.agent.agents.skill_agent import DEFINITION as SKILL_DEFINITION
 from app.core.agent.agents.workflow_agent import DEFINITION as WORKFLOW_DEFINITION
-from app.core.agent.prompt_policies import append_subagent_clarification_protocol
+from app.core.agent.prompts import validate_prompt_quality
 from app.core.agent.subagent import SubAgentRegistry
+from app.services.agent_profiles.subagent_profile import build_subagent_runtime_prompt
 
 
 def register_default_subagents(registry: SubAgentRegistry) -> None:
@@ -31,13 +32,16 @@ def register_default_subagents(registry: SubAgentRegistry) -> None:
         DATA_DEFINITION,
         SKILL_DEFINITION,
     ):
+        runtime_prompt, prompt_manifest = build_subagent_runtime_prompt(definition.name, definition.system_prompt)
+        validate_prompt_quality(runtime_prompt, prompt_manifest, role="subagent")
         registry.register(
             replace(
                 definition,
-                system_prompt=append_subagent_clarification_protocol(definition.system_prompt),
+                system_prompt=runtime_prompt,
                 execution_strategy="auto",
                 tools=list(definition.tools),
                 upfront_tools=list(definition.upfront_tools),
+                prompt_manifest=prompt_manifest,
             )
         )
 

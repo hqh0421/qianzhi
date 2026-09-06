@@ -18,6 +18,11 @@
 - A2 已提供原生 LangChain/LangGraph 可选高码入口，并完成后端依赖安装及 111 项联合回归；原生路径八项差分为七项一致、一项未支持。平台默认链未迁移，生产稳定性验收仍未完成，细节见[原生适配](../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)。
 - B1 已接入 PostgreSQL checkpointer、跨进程互斥和工具结果账本/核对审计；本地真实 PostgreSQL 九项故障与事务边界测试通过，联合回归累计 120 项。默认链/共享 session 工具迁移、DB 宕机与长稳仍未完成，见[持久执行方案](../tech/agent/LANGGRAPH_POSTGRES_PERSISTENCE.md)。
 - B1 第二批：持久路径落地平台工具事务契约（session_factory 每次调用独立会话、成功提交/失败回滚、业务提交先于账本完成记录，含真实崩溃窗口与回滚验证），真实 PostgreSQL 门禁扩至十三项并隔离到专用数据库 `qianzhi_alignment`，联合回归累计 128 项。默认链运行端点全程持有共享事务的缺陷已登记，修复归入默认链迁移批，见[长期对齐进度](AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
+- A2 第二批：工作区 `ModelConfig`/provider 已可直接适配原生 LangChain 模型，复用平台端点、参数、思考与工具协议；配置指纹绑定 checkpoint。适配及原生入口 6 项、旧 Harness/Runtime 核心 64 项回归通过。平台状态事件映射与默认链迁移仍未完成。
+- A2 第三批：原生路径已统一请求内 run/model/tool/approval 事件 envelope、连续序号和成功/审批等待/失败/取消终态，回调与运行结果携带同一事件集；相关原生单测 15 项、旧核心回归 64 项通过。独立事件持久化、跨进程游标重放和默认链迁移仍未完成。
+- A2 第四批：租户绑定 `agent_run_events`、复合会话外键、跨进程原子去重、安全元数据白名单、`after` 游标重放 API 和 30 天有界保留任务完成；事件本地回归 9 项、真实 PostgreSQL 跨进程门禁 1 项、Native/模型适配 10 项及相关 Agent 95 项通过，开发库已升至 Alembic 唯一 head `20260906_0059`。Rank 1 后端闭环完成；前端续传随默认链迁移进入 Rank 2。
+- Rank 2 第一批：默认 Runtime、子智能体、knowledge/file 直连聊天、自动标题和上下文摘要统一在外部模型等待前结束活动事务，失败事务回滚；默认 Runtime 已通过真实 PostgreSQL `pg_stat_activity` 门禁，不再在模型回调期间保持 `idle in transaction`。原生默认链迁移、工具独立 session 和前端事件续传仍在进行中。
+- Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 
 ## 2026-08-24 Agent Harness Phase 1 内部骨架（历史基线）
 

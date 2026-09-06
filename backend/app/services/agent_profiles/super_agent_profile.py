@@ -8,7 +8,13 @@ from app.core.agent.prompt_policies import (
     build_main_agent_clarification_protocol,
     build_main_agent_execution_protocol,
 )
-from app.core.agent.prompts import PromptBlock, PromptManifest, compose_prompt, select_prompt_profile
+from app.core.agent.prompts import (
+    PromptBlock,
+    PromptManifest,
+    compose_prompt,
+    select_prompt_profile,
+    validate_prompt_quality,
+)
 from app.schemas.agent_runtime import AgentRuntimeToolConfig
 
 DEFAULT_SUPER_AGENT_ALLOWED_TOOL_NAMES = (
@@ -160,6 +166,7 @@ def _build_v2_super_agent_prompt() -> tuple[str, PromptManifest]:
 
 
 V2_SYSTEM_PROMPT, V2_PROMPT_MANIFEST = _build_v2_super_agent_prompt()
+V2_PROMPT_QUALITY = validate_prompt_quality(V2_SYSTEM_PROMPT, V2_PROMPT_MANIFEST, role="super_agent")
 
 
 def build_default_super_agent_system_prompt() -> str:

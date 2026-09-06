@@ -52,7 +52,7 @@ FastAPI
 | :--- | :--- | :--- |
 | 身份与工作区 | `/api/v1/auth` | 注册、登录、refresh、退出、密码、工作区、成员、邀请、能力、审计、审计导出 |
 | 模型 | `/api/v1/model` | 工作区模型目录、默认模型、Provider 测试、BYOK、停用影响分析与确认门禁 |
-| Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度、动态工具 |
+| Agent | `/api/v1/agents` | 普通与 SSE 对话、运行时调度、动态工具、租户绑定运行事件游标重放及有界保留 |
 | Agent Registry | `/api/v1/agents/registry` | MCP Server/Tool、Skill 管理、内置子智能体、Workspace Agent 定义/发布/绑定/运行 |
 | Agent Sessions | `/api/v1/agents/sessions` | 多 surface 会话解析 |
 | 集成目录 | `/api/v1/integrations` | 插件目录/安装、厂商配置、OAuth 回调、Connection、动作绑定/执行、验收、升级/回滚、统一动作 Trace |
@@ -69,7 +69,7 @@ FastAPI
 当前 ORM 包含：
 
 - 身份：`users`、`workspaces`、`workspace_members`、`auth_sessions`、`password_reset_tokens`、`workspace_invitations`、`audit_logs`。
-- Agent 与会话：`conversations`、`conversation_messages`、`agent_runtime_states`；
+- Agent 与会话：`conversations`、`conversation_messages`、`agent_runtime_states`、`agent_run_events`；
   以及 `workspace_agents`、`workspace_agent_revisions`、`workspace_agent_bindings`（工作区自定义智能体定义与绑定）。
 - 工作流：`workflows`、`workflow_nodes`、`workflow_edges`、`workflow_runs`、`workflow_step_runs`、`workflow_checkpoints`、
   `workflow_schedules`、`workflow_tools`、`workflow_tool_revisions`、`workflow_tool_api_keys`。
@@ -148,6 +148,7 @@ FastAPI
   待审批工具，而是写入拒绝 Observation、持久化 `approvalAudit` 并让 Agent 按建议重新规划。前端
   新增实现收口在 `features/conversations`，首页只保留统一发送装配，未新增 CSS。
 - 会话和消息持久化到 PostgreSQL，支持会话并发锁、自动标题、基础幂等和上下文压缩。
+- 默认 Runtime、子智能体、knowledge/file 直连聊天、自动标题和上下文摘要在外部模型等待前结束活动数据库事务；写入采用 step-scoped transaction，不能再假设整轮失败会回滚之前已提交的步骤。
 - 新空对话采用懒创建，没有用户消息时不持久化空会话。
 - 完整 trace tree、统一工具预算策略和可学习路由尚未生产化；当前使用确定性置信规则作为固定基线。
 - `backend/app/core/agent/harness/` 已有内部 Phase 1 骨架：`create_agent()` 可把额外工具和

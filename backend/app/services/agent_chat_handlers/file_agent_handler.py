@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentCitation
 from app.services.agent_attachment_service import parse_agent_attachments
@@ -65,23 +66,29 @@ async def handle_file_agent_chat(
     )
 
     await emit_progress(progress_callback, {"type": "model_step_started", "step": 1})
-    await emit_progress(progress_callback, {
-        "type": "model_step_completed",
-        "step": 1,
-        "toolCalls": ["parse_files"],
-    })
+    await emit_progress(
+        progress_callback,
+        {
+            "type": "model_step_completed",
+            "step": 1,
+            "toolCalls": ["parse_files"],
+        },
+    )
     await emit_progress(progress_callback, {"type": "tool_started", "tool": "parse_files"})
     parsed_files = await parse_agent_attachments(
         request.attachments,
         session=session,
         workspace_id=branch.workspace_id,
     )
-    await emit_progress(progress_callback, {
-        "type": "tool_completed",
-        "tool": "parse_files",
-        "ok": True,
-        "summary": f"已解析 {len(parsed_files)} 个文件",
-    })
+    await emit_progress(
+        progress_callback,
+        {
+            "type": "tool_completed",
+            "tool": "parse_files",
+            "ok": True,
+            "summary": f"已解析 {len(parsed_files)} 个文件",
+        },
+    )
     history_rows = await session_context.repository.list_messages(
         session_context.conversation.id,
         session_context.conversation.workspace_id,
@@ -89,6 +96,7 @@ async def handle_file_agent_chat(
     )
     # 使用上下文压缩服务
     from app.services.context_compression_service import compress_if_needed
+
     history_messages = await compress_if_needed(
         session,
         session_context.conversation,
@@ -98,16 +106,20 @@ async def handle_file_agent_chat(
     messages = _build_file_messages(history_messages, request.prompt, parsed_files)
 
     await emit_progress(progress_callback, {"type": "model_step_started", "step": 2})
+    await release_transaction_before_external_wait(session)
     response_text, token_count, model_name = await complete_text_turn(
         messages=messages,
         model_config=model_config,
         mock_text=_build_mock_file_response(request.prompt, parsed_files),
     )
-    await emit_progress(progress_callback, {
-        "type": "model_step_completed",
-        "step": 2,
-        "contentPreview": response_text[:240],
-    })
+    await emit_progress(
+        progress_callback,
+        {
+            "type": "model_step_completed",
+            "step": 2,
+            "contentPreview": response_text[:240],
+        },
+    )
     citations = _build_file_citations(parsed_files)
     trace = log_agent_turn_end(
         branch,

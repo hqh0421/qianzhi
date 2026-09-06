@@ -11,10 +11,10 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger
 from app.models.conversation import Conversation, ConversationMessage
-from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.agent_runtime import AgentRuntimeMessage
 
 logger = get_logger("service.context_compression")
@@ -44,8 +44,7 @@ async def compress_if_needed(
     """
     # 过滤有效消息
     valid_messages = [
-        msg for msg in messages
-        if msg.role in {"user", "assistant", "system"} and (msg.content or "").strip()
+        msg for msg in messages if msg.role in {"user", "assistant", "system"} and (msg.content or "").strip()
     ]
 
     # 检查是否需要压缩
@@ -53,13 +52,17 @@ async def compress_if_needed(
     if total_turns <= COMPRESSION_THRESHOLD_TURNS:
         logger.debug(
             "No compression needed: conversation=%s turns=%d threshold=%d",
-            conversation.id, total_turns, COMPRESSION_THRESHOLD_TURNS,
+            conversation.id,
+            total_turns,
+            COMPRESSION_THRESHOLD_TURNS,
         )
         return _to_runtime_messages(valid_messages)
 
     logger.info(
         "Compression triggered: conversation=%s turns=%d threshold=%d",
-        conversation.id, total_turns, COMPRESSION_THRESHOLD_TURNS,
+        conversation.id,
+        total_turns,
+        COMPRESSION_THRESHOLD_TURNS,
     )
 
     # 计算要压缩的消息范围
@@ -80,6 +83,7 @@ async def compress_if_needed(
         new_summary = existing_summary
     else:
         # 生成新摘要
+        await release_transaction_before_external_wait(session)
         new_summary = await _generate_summary(
             to_compress=to_compress,
             existing_summary=existing_summary,
@@ -87,7 +91,6 @@ async def compress_if_needed(
         )
 
         # 保存摘要到 conversation.memory
-        repository = ConversationRepository(session)
         memory = conversation.memory or {}
         memory["context_summary"] = new_summary
         memory["summary_hash"] = content_hash
@@ -100,7 +103,9 @@ async def compress_if_needed(
 
         logger.info(
             "Summary generated and cached: conversation=%s hash=%s length=%d",
-            conversation.id, content_hash, len(new_summary),
+            conversation.id,
+            content_hash,
+            len(new_summary),
         )
 
     # 构建压缩后的消息列表
@@ -108,17 +113,22 @@ async def compress_if_needed(
 
     # 添加摘要作为 system 消息
     if new_summary:
-        result.append(AgentRuntimeMessage(
-            role="system",
-            content=f"[对话历史摘要]\n{new_summary}",
-        ))
+        result.append(
+            AgentRuntimeMessage(
+                role="system",
+                content=f"[对话历史摘要]\n{new_summary}",
+            )
+        )
 
     # 添加保留的最近消息
     result.extend(_to_runtime_messages(to_keep))
 
     logger.info(
         "Compression complete: conversation=%s original=%d compressed=%d kept=%d",
-        conversation.id, len(valid_messages), len(to_compress), len(to_keep),
+        conversation.id,
+        len(valid_messages),
+        len(to_compress),
+        len(to_keep),
     )
 
     return result
@@ -148,7 +158,9 @@ async def _generate_summary(
         prompt_parts.append(f"之前的对话摘要:\n{existing_summary}\n")
     prompt_parts.append("新的对话内容:")
     prompt_parts.append("\n".join(conversation_text))
-    prompt_parts.append("\n请生成一个简洁的对话摘要，保留关键信息、决策和上下文。摘要应该帮助理解对话历史，但不需要包含所有细节。")
+    prompt_parts.append(
+        "\n请生成一个简洁的对话摘要，保留关键信息、决策和上下文。摘要应该帮助理解对话历史，但不需要包含所有细节。"
+    )
 
     prompt = "\n".join(prompt_parts)
 

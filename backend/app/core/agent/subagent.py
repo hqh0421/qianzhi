@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.agent.abort import AbortSignal
+from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, subagent_lifecycle
 from app.core.agent.plan_runtime import (
     PlanRuntimeState,
@@ -136,6 +137,7 @@ class SubAgentDefinition:
     max_steps: int = 5  # 子智能体最大 LLM 步数
     max_parallel_tools: int = 3  # 单步最大并行工具数（1 = 顺序执行）
     execution_strategy: Literal["auto", "react", "plan_and_execute"] = "react"
+    prompt_manifest: Any | None = None  # final runtime prompt attribution; never contains prompt text
 
 
 @dataclass
@@ -248,9 +250,7 @@ async def run_subagent(
 
     # 确定实际使用的 max_steps
     effective_max_steps = (
-        min(max_steps_override, definition.max_steps)
-        if max_steps_override is not None
-        else definition.max_steps
+        min(max_steps_override, definition.max_steps) if max_steps_override is not None else definition.max_steps
     )
     strategy_decision = resolve_subagent_execution_strategy(
         task,
@@ -263,8 +263,7 @@ async def run_subagent(
     strategy_score_at_start = int(strategy_metadata.get("score") or 0)
 
     logger.info(
-        "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d "
-        "strategy=%s score=%d dryRun=%s",
+        "Sub-agent spanStart: spanId=%s name=%s task=%s tools=%s maxSteps=%d strategy=%s score=%d dryRun=%s",
         span_id,
         definition.name,
         safe_log_preview(task, 200),
@@ -274,24 +273,28 @@ async def run_subagent(
         strategy_score_at_start,
         dry_run,
     )
-    await _emit_progress(progress_callback, {
-        "type": "subagent_started",
-        "spanId": span_id,
-        "name": definition.name,
-        "task": safe_log_preview(task, 200),
-        "executionStrategy": selected_at_start,
-        "strategyScore": strategy_score_at_start,
-    })
-    await _emit_progress(progress_callback, {
-        "type": "subagent_strategy_selected",
-        "spanId": span_id,
-        "name": definition.name,
-        **strategy_metadata,
-    })
-
-    current_time = datetime.now(ZoneInfo(settings.app_timezone)).strftime(
-        "%Y-%m-%d %H:%M:%S"
+    await _emit_progress(
+        progress_callback,
+        {
+            "type": "subagent_started",
+            "spanId": span_id,
+            "name": definition.name,
+            "task": safe_log_preview(task, 200),
+            "executionStrategy": selected_at_start,
+            "strategyScore": strategy_score_at_start,
+        },
     )
+    await _emit_progress(
+        progress_callback,
+        {
+            "type": "subagent_strategy_selected",
+            "spanId": span_id,
+            "name": definition.name,
+            **strategy_metadata,
+        },
+    )
+
+    current_time = datetime.now(ZoneInfo(settings.app_timezone)).strftime("%Y-%m-%d %H:%M:%S")
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
@@ -359,6 +362,7 @@ async def run_subagent(
 
     selected_strategy = str(strategy_metadata.get("selected") or strategy_decision.selected)
     if selected_strategy == "plan_and_execute" and not resume_snapshot:
+        await release_transaction_before_external_wait(session)
         active_plan, clarification, plan_tokens, plan_source = await _request_subagent_plan(
             system_prompt=messages[0]["content"],
             task=task,
@@ -377,18 +381,21 @@ async def run_subagent(
                 "planSource": "clarification",
                 "replanCount": 0,
             }
-            await _emit_progress(progress_callback, {
-                "type": "subagent_completed",
-                "spanId": span_id,
-                "name": definition.name,
-                "ok": True,
-                "needsContinuation": False,
-                "toolCallCount": 0,
-                "errorCount": 0,
-                "tokens": total_tokens,
-                "durationMs": int((time.time() - span_start) * 1000),
-                "executionReport": execution_report,
-            })
+            await _emit_progress(
+                progress_callback,
+                {
+                    "type": "subagent_completed",
+                    "spanId": span_id,
+                    "name": definition.name,
+                    "ok": True,
+                    "needsContinuation": False,
+                    "toolCallCount": 0,
+                    "errorCount": 0,
+                    "tokens": total_tokens,
+                    "durationMs": int((time.time() - span_start) * 1000),
+                    "executionReport": execution_report,
+                },
+            )
             return SubAgentResult(
                 ok=True,
                 content=clarification,
@@ -398,13 +405,16 @@ async def run_subagent(
         if active_plan is not None:
             plan_runtime = PlanRuntimeState.from_plan(active_plan)
             messages[0]["content"] += render_subagent_execution_plan(active_plan)
-            await _emit_progress(progress_callback, {
-                "type": "subagent_plan_created",
-                "spanId": span_id,
-                "name": definition.name,
-                "stepCount": len(active_plan.get("steps") or []),
-                "source": plan_source,
-            })
+            await _emit_progress(
+                progress_callback,
+                {
+                    "type": "subagent_plan_created",
+                    "spanId": span_id,
+                    "name": definition.name,
+                    "stepCount": len(active_plan.get("steps") or []),
+                    "source": plan_source,
+                },
+            )
 
     for step in range(start_step, effective_max_steps):
         if abort_signal and abort_signal.is_aborted:
@@ -425,6 +435,7 @@ async def run_subagent(
             replay_tool_calls = None
         try:
             if not replaying_approved_calls:
+                await release_transaction_before_external_wait(session)
                 execution_messages = messages
                 if selected_strategy == "plan_and_execute" and active_plan is not None:
                     if plan_runtime is not None:
@@ -440,7 +451,10 @@ async def run_subagent(
                     execution_messages, model_name, model_config, model_tools
                 )
                 content, tokens, api_tool_calls, finish_reason = await model_response(
-                    content, tokens, api_tool_calls, finish_reason,
+                    content,
+                    tokens,
+                    api_tool_calls,
+                    finish_reason,
                 )
         except Exception as exc:
             error_message = f"子智能体模型调用失败：{str(exc)[:500]}"
@@ -454,17 +468,20 @@ async def run_subagent(
             )
             all_errors.append(error_message)
             last_content = error_message
-            await _emit_progress(progress_callback, {
-                "type": "subagent_model_step",
-                "spanId": span_id,
-                "name": definition.name,
-                "step": step + 1,
-                "maxSteps": effective_max_steps,
-                "toolCalls": [],
-                "tokens": {},
-                "finishReason": "error",
-                "durationMs": int((time.time() - step_start) * 1000),
-            })
+            await _emit_progress(
+                progress_callback,
+                {
+                    "type": "subagent_model_step",
+                    "spanId": span_id,
+                    "name": definition.name,
+                    "step": step + 1,
+                    "maxSteps": effective_max_steps,
+                    "toolCalls": [],
+                    "tokens": {},
+                    "finishReason": "error",
+                    "durationMs": int((time.time() - step_start) * 1000),
+                },
+            )
             break
         last_content = content
         for k in total_tokens:
@@ -484,17 +501,20 @@ async def run_subagent(
             finish_reason or "",
         )
         if not replaying_approved_calls:
-            await _emit_progress(progress_callback, {
-                "type": "subagent_model_step",
-                "spanId": span_id,
-                "name": definition.name,
-                "step": step + 1,
-                "maxSteps": effective_max_steps,
-                "toolCalls": [tc.get("name") for tc in (api_tool_calls or [])],
-                "tokens": tokens,
-                "finishReason": finish_reason,
-                "durationMs": step_duration_ms,
-            })
+            await _emit_progress(
+                progress_callback,
+                {
+                    "type": "subagent_model_step",
+                    "spanId": span_id,
+                    "name": definition.name,
+                    "step": step + 1,
+                    "maxSteps": effective_max_steps,
+                    "toolCalls": [tc.get("name") for tc in (api_tool_calls or [])],
+                    "tokens": tokens,
+                    "finishReason": finish_reason,
+                    "durationMs": step_duration_ms,
+                },
+            )
 
         if api_tool_calls:
             for tc in api_tool_calls:
@@ -641,9 +661,7 @@ async def run_subagent(
                 if tool_limit is not None:
                     reserved = tool_budget_reservations.get(tool_name, 0)
                     if reserved >= tool_limit:
-                        budget_limit_notifications[tool_name] = (
-                            budget_limit_notifications.get(tool_name, 0) + 1
-                        )
+                        budget_limit_notifications[tool_name] = budget_limit_notifications.get(tool_name, 0) + 1
                         result = AgentToolExecutionResult(
                             ok=True,
                             summary=f"子智能体本轮 {tool_name} 已达到系统最大调用次数，请基于已有结果继续完成任务。",
@@ -657,13 +675,16 @@ async def run_subagent(
                     tool_budget_reservations[tool_name] = reserved + 1
 
                 tool_start = time.time()
-                await _emit_progress(progress_callback, {
-                    "type": "subagent_tool_started",
-                    "spanId": span_id,
-                    "name": definition.name,
-                    "tool": tool_name,
-                    "arguments": arguments,
-                })
+                await _emit_progress(
+                    progress_callback,
+                    {
+                        "type": "subagent_tool_started",
+                        "spanId": span_id,
+                        "name": definition.name,
+                        "tool": tool_name,
+                        "arguments": arguments,
+                    },
+                )
 
                 try:
                     if tool_name == "search_tools":
@@ -747,17 +768,21 @@ async def run_subagent(
                                     sub_tools.append(schema)
                                     existing_names.add(loaded_name)
 
-                    all_tool_calls.append({
-                        "name": tool_name,
-                        "arguments": arguments,
-                        "result": result_dict,
-                        "durationMs": tool_duration_ms,
-                    })
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc["id"],
-                        "content": json.dumps(result_dict, ensure_ascii=False, default=str),
-                    })
+                    all_tool_calls.append(
+                        {
+                            "name": tool_name,
+                            "arguments": arguments,
+                            "result": result_dict,
+                            "durationMs": tool_duration_ms,
+                        }
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": json.dumps(result_dict, ensure_ascii=False, default=str),
+                        }
+                    )
 
                     log_fn = logger.info if result.ok else logger.warning
                     log_fn(
@@ -768,16 +793,19 @@ async def run_subagent(
                         tool_duration_ms,
                         safe_log_preview(result.summary, 200),
                     )
-                    await _emit_progress(progress_callback, {
-                        "type": "subagent_tool_completed",
-                        "spanId": span_id,
-                        "name": definition.name,
-                        "tool": tool_name,
-                        "ok": result.ok,
-                        "summary": result.summary,
-                        "errors": result.errors or [],
-                        "durationMs": tool_duration_ms,
-                    })
+                    await _emit_progress(
+                        progress_callback,
+                        {
+                            "type": "subagent_tool_completed",
+                            "spanId": span_id,
+                            "name": definition.name,
+                            "tool": tool_name,
+                            "ok": result.ok,
+                            "summary": result.summary,
+                            "errors": result.errors or [],
+                            "durationMs": tool_duration_ms,
+                        },
+                    )
 
                     if _is_effective_tool_failure(tool_name, result):
                         step_had_tool_failure = True
@@ -820,17 +848,21 @@ async def run_subagent(
                                     sub_tools.append(schema)
                                     existing_names.add(loaded_name)
 
-                    all_tool_calls.append({
-                        "name": tool_name,
-                        "arguments": arguments,
-                        "result": result_dict,
-                        "durationMs": tool_duration_ms,
-                    })
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc["id"],
-                        "content": json.dumps(result_dict, ensure_ascii=False),
-                    })
+                    all_tool_calls.append(
+                        {
+                            "name": tool_name,
+                            "arguments": arguments,
+                            "result": result_dict,
+                            "durationMs": tool_duration_ms,
+                        }
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": json.dumps(result_dict, ensure_ascii=False),
+                        }
+                    )
 
                     log_fn = logger.info if result.ok else logger.warning
                     log_fn(
@@ -841,16 +873,19 @@ async def run_subagent(
                         tool_duration_ms,
                         safe_log_preview(result.summary, 200),
                     )
-                    await _emit_progress(progress_callback, {
-                        "type": "subagent_tool_completed",
-                        "spanId": span_id,
-                        "name": definition.name,
-                        "tool": tool_name,
-                        "ok": result.ok,
-                        "summary": result.summary,
-                        "errors": result.errors or [],
-                        "durationMs": tool_duration_ms,
-                    })
+                    await _emit_progress(
+                        progress_callback,
+                        {
+                            "type": "subagent_tool_completed",
+                            "spanId": span_id,
+                            "name": definition.name,
+                            "tool": tool_name,
+                            "ok": result.ok,
+                            "summary": result.summary,
+                            "errors": result.errors or [],
+                            "durationMs": tool_duration_ms,
+                        },
+                    )
 
                     if _is_effective_tool_failure(tool_name, result):
                         step_had_tool_failure = True
@@ -886,17 +921,27 @@ async def run_subagent(
                 aggregate = plan_verifiers.verify(definition.name, completed_step, step_tool_results)
                 plan_runtime.apply_observation(aggregate)
                 plan_step_index = plan_runtime.current_step_index
-                active_plan = plan_runtime.model_dump(by_alias=True, mode="json", exclude={
-                    "recent_fingerprints", "stagnant_observations", "confirmed_facts", "failed_paths", "blockers"
-                })
+                active_plan = plan_runtime.model_dump(
+                    by_alias=True,
+                    mode="json",
+                    exclude={
+                        "recent_fingerprints",
+                        "stagnant_observations",
+                        "confirmed_facts",
+                        "failed_paths",
+                        "blockers",
+                    },
+                )
                 if aggregate.outcome == "passed" and completed_step is not None:
-                    messages.append({
-                        "role": "system",
-                        "content": (
-                            f"计划步骤 {completed_step.id} 已通过 Verifier，"
-                            "运行时已将该步骤标记为完成。下一轮只执行新的当前步骤。"
-                        ),
-                    })
+                    messages.append(
+                        {
+                            "role": "system",
+                            "content": (
+                                f"计划步骤 {completed_step.id} 已通过 Verifier，"
+                                "运行时已将该步骤标记为完成。下一轮只执行新的当前步骤。"
+                            ),
+                        }
+                    )
                 else:
                     step_had_tool_failure = True
                 if aggregate.requires_replan or plan_runtime.is_repeating() or plan_runtime.stagnant_observations >= 3:
@@ -923,6 +968,7 @@ async def run_subagent(
                 ]
                 replan_reason = "tool_failure" if step_had_tool_failure else "plan_invalidated_by_observation"
                 replan_reasons.append(replan_reason)
+                await release_transaction_before_external_wait(session)
                 revised_plan, clarification, replan_tokens, revised_source = await _request_subagent_plan(
                     system_prompt=messages[0]["content"],
                     task=task,
@@ -943,23 +989,34 @@ async def run_subagent(
                         plan_runtime = PlanRuntimeState.from_plan(revised_plan)
                     else:
                         plan_runtime.apply_revised_plan(revised_plan)
-                    active_plan = plan_runtime.model_dump(by_alias=True, mode="json", exclude={
-                        "recent_fingerprints", "stagnant_observations", "confirmed_facts", "failed_paths", "blockers"
-                    })
+                    active_plan = plan_runtime.model_dump(
+                        by_alias=True,
+                        mode="json",
+                        exclude={
+                            "recent_fingerprints",
+                            "stagnant_observations",
+                            "confirmed_facts",
+                            "failed_paths",
+                            "blockers",
+                        },
+                    )
                     plan_step_index = plan_runtime.current_step_index
                     plan_source = revised_source
                     messages[0]["content"] += render_subagent_execution_plan(
                         revised_plan,
                         revision=replan_count,
                     )
-                    await _emit_progress(progress_callback, {
-                        "type": "subagent_replanned",
-                        "spanId": span_id,
-                        "name": definition.name,
-                        "replanCount": replan_count,
-                        "stepCount": len(revised_plan.get("steps") or []),
-                        "source": revised_source,
-                    })
+                    await _emit_progress(
+                        progress_callback,
+                        {
+                            "type": "subagent_replanned",
+                            "spanId": span_id,
+                            "name": definition.name,
+                            "replanCount": replan_count,
+                            "stepCount": len(revised_plan.get("steps") or []),
+                            "source": revised_source,
+                        },
+                    )
         else:
             if (
                 selected_strategy == "plan_and_execute"
@@ -973,8 +1030,7 @@ async def run_subagent(
                 exhausted_tools = sorted(
                     name
                     for name, reserved in tool_budget_reservations.items()
-                    if SUBAGENT_TOOL_CALL_LIMITS.get(name) is not None
-                    and reserved >= SUBAGENT_TOOL_CALL_LIMITS[name]
+                    if SUBAGENT_TOOL_CALL_LIMITS.get(name) is not None and reserved >= SUBAGENT_TOOL_CALL_LIMITS[name]
                 )
                 if exhausted_tools:
                     # 预算耗尽后再催"调用工具"只会逼出更多无效步骤：让模型直接收敛。
@@ -1003,7 +1059,12 @@ async def run_subagent(
 
     # ── 构建结构化执行报告（供主智能体精确续传）──────────────────
     execution_report = _build_execution_report(
-        all_tool_calls, definition.name, workflow_id, ok, needs_continuation, all_errors,
+        all_tool_calls,
+        definition.name,
+        workflow_id,
+        ok,
+        needs_continuation,
+        all_errors,
     )
     if definition.name == "research":
         source_failures = execution_report.get("failures") or []
@@ -1019,15 +1080,17 @@ async def run_subagent(
             ]
         else:
             execution_report["status"] = "succeeded" if ok else "failed"
-    execution_report.update({
-        "executionStrategy": strategy_metadata,
-        "plan": active_plan,
-        "planSource": plan_source or None,
-        "replanCount": replan_count,
-        "replanReasons": replan_reasons,
-        "planStepIndex": plan_step_index,
-        "planRuntime": plan_runtime.model_dump(by_alias=True, mode="json") if plan_runtime is not None else None,
-    })
+    execution_report.update(
+        {
+            "executionStrategy": strategy_metadata,
+            "plan": active_plan,
+            "planSource": plan_source or None,
+            "replanCount": replan_count,
+            "replanReasons": replan_reasons,
+            "planStepIndex": plan_step_index,
+            "planRuntime": plan_runtime.model_dump(by_alias=True, mode="json") if plan_runtime is not None else None,
+        }
+    )
     if plan_runtime is not None:
         final_judgement = judge_plan_completion(plan_runtime)
         execution_report["finalJudge"] = final_judgement.model_dump(by_alias=True, mode="json")
@@ -1067,11 +1130,7 @@ async def run_subagent(
     # outer workflow copilot owns the user confirmation/apply step, so asking
     # the main agent to delegate again can only create duplicate preview calls.
     preview_ready = (
-        dry_run
-        and definition.name == "workflow"
-        and edited_workflow
-        and ok
-        and not execution_report.get("dagIssues")
+        dry_run and definition.name == "workflow" and edited_workflow and ok and not execution_report.get("dagIssues")
     )
     if preview_ready:
         needs_continuation = False
@@ -1111,22 +1170,25 @@ async def run_subagent(
         total_tokens,
         span_duration_ms,
     )
-    await _emit_progress(progress_callback, {
-        "type": "subagent_completed",
-        "spanId": span_id,
-        "name": definition.name,
-        "ok": ok,
-        "needsContinuation": needs_continuation,
-        "toolCallCount": len(all_tool_calls),
-        "errorCount": len(all_errors),
-        "tokens": total_tokens,
-        "durationMs": span_duration_ms,
-        "executionStrategy": selected_strategy,
-        "strategyScore": strategy_metadata.get("score", 0),
-        "planStepCount": len((active_plan or {}).get("steps") or []),
-        "replanCount": replan_count,
-        "executionReport": execution_report,
-    })
+    await _emit_progress(
+        progress_callback,
+        {
+            "type": "subagent_completed",
+            "spanId": span_id,
+            "name": definition.name,
+            "ok": ok,
+            "needsContinuation": needs_continuation,
+            "toolCallCount": len(all_tool_calls),
+            "errorCount": len(all_errors),
+            "tokens": total_tokens,
+            "durationMs": span_duration_ms,
+            "executionStrategy": selected_strategy,
+            "strategyScore": strategy_metadata.get("score", 0),
+            "planStepCount": len((active_plan or {}).get("steps") or []),
+            "replanCount": replan_count,
+            "executionReport": execution_report,
+        },
+    )
 
     return SubAgentResult(
         ok=ok,
@@ -1187,11 +1249,13 @@ def _build_execution_report(
         data = result.get("data", {})
         if isinstance(data, dict) and data.get("skippedItems"):
             for skip in data["skippedItems"]:
-                skipped.append({
-                    "tool": name,
-                    "type": skip.get("type", ""),
-                    "reason": skip.get("reason", ""),
-                })
+                skipped.append(
+                    {
+                        "tool": name,
+                        "type": skip.get("type", ""),
+                        "reason": skip.get("reason", ""),
+                    }
+                )
 
     report: dict[str, Any] = {
         "agentName": agent_name,
@@ -1289,9 +1353,7 @@ async def _auto_validate_workflow(
     try:
         workflow = _latest_workflow_preview(tool_calls or []) if dry_run else None
         if workflow is None and session is not None:
-            workflow = await workflow_service.get_workflow_db(
-                session, workflow_id, tenant_id=workspace_id
-            )
+            workflow = await workflow_service.get_workflow_db(session, workflow_id, tenant_id=workspace_id)
         if not workflow:
             return {
                 "ok": False,
@@ -1326,8 +1388,8 @@ async def _auto_validate_workflow(
                             or b.get("blockId")
                             or b.get("edgeId")
                             or (
-                                f'{b.get("source")}[{b.get("sourceHandle") or "-"}]'
-                                f'→{b.get("target")}[{b.get("targetHandle") or "-"}]'
+                                f"{b.get('source')}[{b.get('sourceHandle') or '-'}]"
+                                f"→{b.get('target')}[{b.get('targetHandle') or '-'}]"
                                 if b.get("source") or b.get("target")
                                 else b.get("reference")
                             )
@@ -1419,8 +1481,7 @@ def _tool_result_invalidates_plan(result: dict[str, Any]) -> bool:
     if not isinstance(data, dict):
         return False
     return any(
-        data.get(key) is True
-        for key in ("requiresReplan", "planInvalidated", "changedSincePlan", "staleObservation")
+        data.get(key) is True for key in ("requiresReplan", "planInvalidated", "changedSincePlan", "staleObservation")
     )
 
 
@@ -1482,11 +1543,16 @@ async def _call_subagent_model(
             tools=tools,
             thinking_level=thinking_level,
         )
-        return response.text, {
-            "prompt": response.input_tokens,
-            "completion": response.output_tokens,
-            "total": response.input_tokens + response.output_tokens,
-        }, response.tool_calls, response.finish_reason
+        return (
+            response.text,
+            {
+                "prompt": response.input_tokens,
+                "completion": response.output_tokens,
+                "total": response.input_tokens + response.output_tokens,
+            },
+            response.tool_calls,
+            response.finish_reason,
+        )
 
     provider = create_provider("mock", "local://mock", "")
     response = await provider.chat_completion(
@@ -1494,8 +1560,13 @@ async def _call_subagent_model(
         messages=messages,
         thinking_level=thinking_level,
     )
-    return response.text, {
-        "prompt": response.input_tokens,
-        "completion": response.output_tokens,
-        "total": response.input_tokens + response.output_tokens,
-    }, response.tool_calls, response.finish_reason
+    return (
+        response.text,
+        {
+            "prompt": response.input_tokens,
+            "completion": response.output_tokens,
+            "total": response.input_tokens + response.output_tokens,
+        },
+        response.tool_calls,
+        response.finish_reason,
+    )

@@ -55,6 +55,7 @@ class AgentExecutionContext:
     model_config: Any = None
     progress_callback: Any = None
     abort_signal: Any = None
+    event_store: Any = None
 
 
 class AgentEvent(BaseModel):
@@ -66,3 +67,17 @@ class AgentEvent(BaseModel):
     phase: Literal["started", "finished"]
     status: str
     agent_name: str | None = None
+
+
+class NativeAgentEvent(BaseModel):
+    """Stable platform envelope emitted by the native LangGraph runtime."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["run", "model", "tool", "approval"]
+    phase: Literal["started", "completed", "required"]
+    status: Literal["running", "succeeded", "failed", "aborted", "waiting_approval"]
+    run_id: str
+    sequence: int = Field(ge=1)
+    name: str | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)

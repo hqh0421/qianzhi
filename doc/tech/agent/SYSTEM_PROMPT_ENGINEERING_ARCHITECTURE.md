@@ -700,3 +700,10 @@ Codex 的授权范围、已有改动保护和工具纪律，Claude Code 的先�
 因此 V2 不是要求主智能体和子智能体采用相同 Prompt，而是要求它们采用相同的工程契约：稳定分块、明确所有者、
 独立版本、确定性装配、运行时上下文隔离、Manifest 可追踪以及旧版可回放。动态工作流工具与第三方应用目录仍由请求级
 注册阶段注入；后续接入在线 Trace 时，应把这两类目录也纳入 runtime block manifest，而不是记录目录正文。
+
+## 21. 静态质量门禁与最终运行归因（2026-09-06）
+
+- 新增确定性 Prompt 质量门禁，检查 Manifest hash/字符数、角色公共协议唯一性、字符预算、提示注入边界、审批不可绕过、证据后完成和有限恢复；主 V2 Prompt 在加载时、七个内置子智能体在注册时强制执行。
+- 子智能体最终 Prompt 改为领域、基础安全、执行、澄清四层 block 统一组装。此前公共协议通过字符串追加、未进入领域 Manifest 的追踪缺口已修复；现在 Manifest 对应实际送模全文。
+- 原生 Runtime 的 run started 事件只记录 Prompt hash 和字符数，不保存正文或秘密，为后续固定数据集与 profile 对照提供归因键。
+- 本轮属于 Phase 1 工程闭环和 Phase 3 的最小归因前置，不代表 Phase 2 文案收益或 Phase 4 灰度优化完成。尚未建立真实模型 baseline experiment、跨模型多 trial、token/延迟/方差阈值和在线 TraceExporter，因此不得宣称 V2 Prompt 效果优于 baseline-v1。

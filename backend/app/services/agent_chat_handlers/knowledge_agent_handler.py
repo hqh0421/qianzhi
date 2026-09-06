@@ -6,12 +6,12 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.schemas.agent_runtime import AgentCitation
 from app.schemas.knowledge import RetrieveRequest
 from app.services.agent_branch_resolver import AgentBranch
 from app.services.agent_chat_handlers.common import (
-    build_history_messages,
     complete_text_turn,
     emit_progress,
     log_agent_turn_end,
@@ -67,20 +67,26 @@ async def handle_knowledge_agent_chat(
     )
 
     await emit_progress(progress_callback, {"type": "model_step_started", "step": 1})
-    await emit_progress(progress_callback, {
-        "type": "model_step_completed",
-        "step": 1,
-        "toolCalls": ["retrieve_knowledge"],
-    })
+    await emit_progress(
+        progress_callback,
+        {
+            "type": "model_step_completed",
+            "step": 1,
+            "toolCalls": ["retrieve_knowledge"],
+        },
+    )
     await emit_progress(progress_callback, {"type": "tool_started", "tool": "retrieve_knowledge"})
     knowledge_context = await _resolve_knowledge_context(branch.workspace_id, request)
     hit_count = sum(len(item.get("hits", [])) for item in knowledge_context)
-    await emit_progress(progress_callback, {
-        "type": "tool_completed",
-        "tool": "retrieve_knowledge",
-        "ok": True,
-        "summary": f"知识检索完成，命中 {hit_count} 条内容",
-    })
+    await emit_progress(
+        progress_callback,
+        {
+            "type": "tool_completed",
+            "tool": "retrieve_knowledge",
+            "ok": True,
+            "summary": f"知识检索完成，命中 {hit_count} 条内容",
+        },
+    )
     history_rows = await session_context.repository.list_messages(
         session_context.conversation.id,
         session_context.conversation.workspace_id,
@@ -88,6 +94,7 @@ async def handle_knowledge_agent_chat(
     )
     # 使用上下文压缩服务
     from app.services.context_compression_service import compress_if_needed
+
     history_messages = await compress_if_needed(
         session,
         session_context.conversation,
@@ -97,16 +104,20 @@ async def handle_knowledge_agent_chat(
     messages = _build_knowledge_messages(history_messages, request.prompt, knowledge_context)
 
     await emit_progress(progress_callback, {"type": "model_step_started", "step": 2})
+    await release_transaction_before_external_wait(session)
     response_text, token_count, model_name = await complete_text_turn(
         messages=messages,
         model_config=model_config,
         mock_text=_build_mock_knowledge_response(request.prompt, knowledge_context),
     )
-    await emit_progress(progress_callback, {
-        "type": "model_step_completed",
-        "step": 2,
-        "contentPreview": response_text[:240],
-    })
+    await emit_progress(
+        progress_callback,
+        {
+            "type": "model_step_completed",
+            "step": 2,
+            "contentPreview": response_text[:240],
+        },
+    )
     citations = _build_knowledge_citations(knowledge_context)
     trace = log_agent_turn_end(
         branch,
@@ -262,7 +273,9 @@ async def _resolve_knowledge_context(workspace_id: str, request: AgentChatReques
     return contexts
 
 
-def _build_knowledge_messages(history_messages, prompt: str, knowledge_context: list[dict[str, Any]]) -> list[dict[str, str]]:
+def _build_knowledge_messages(
+    history_messages, prompt: str, knowledge_context: list[dict[str, Any]]
+) -> list[dict[str, str]]:
     system = (
         "你是千智知识库助手。\n"
         "你的职责是基于知识库检索结果回答问题、做摘要和引用整理。\n"
@@ -275,7 +288,9 @@ def _build_knowledge_messages(history_messages, prompt: str, knowledge_context: 
         hit_blocks = []
         for hit in item.get("hits", []):
             hit_blocks.append(
-                f"文档: {hit.get('documentName') or hit.get('documentId')}\n分数: {hit.get('score')}\n内容: {hit.get('content')}"
+                f"文档: {hit.get('documentName') or hit.get('documentId')}\n"
+                f"分数: {hit.get('score')}\n"
+                f"内容: {hit.get('content')}"
             )
         merged_context = item.get("context") or "\n\n".join(hit_blocks)
         route_note = f"\n检索路由: {item.get('retrievalRoute', 'vector_first')}"

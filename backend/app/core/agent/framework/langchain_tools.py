@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -14,14 +15,23 @@ from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 from pydantic import create_model
 
-from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext
+from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
 from app.core.agent.tool_safety import requires_confirmation
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 
-RESERVED = frozenset({
-    "qianzhi_call_id", "workspace_id", "workspaceId", "conversation_id", "conversationId",
-    "actor_user_id", "trusted_actor_id", "session", "runtime",
-})
+RESERVED = frozenset(
+    {
+        "qianzhi_call_id",
+        "workspace_id",
+        "workspaceId",
+        "conversation_id",
+        "conversationId",
+        "actor_user_id",
+        "trusted_actor_id",
+        "session",
+        "runtime",
+    }
+)
 
 
 @dataclass
@@ -33,10 +43,31 @@ class HostInvocation:
     model_calls: int = 0
     persistence_lease: object = None
     tool_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    run_id: str = ""
+    events: list[NativeAgentEvent] = field(default_factory=list)
 
     def check_cancelled(self):
         if self.context.abort_signal is not None and self.context.abort_signal.is_aborted:
             raise asyncio.CancelledError("Agent host cancelled this invocation")
+
+    async def emit(self, event_type, phase, status, *, name=None, detail=None):
+        event = NativeAgentEvent(
+            type=event_type,
+            phase=phase,
+            status=status,
+            run_id=self.run_id,
+            sequence=len(self.events) + 1,
+            name=name,
+            detail=detail or {},
+        )
+        self.events.append(event)
+        if self.context.event_store is not None:
+            await self.context.event_store.append(event, context=self.context, thread_id=self.thread_id)
+        callback = self.context.progress_callback
+        if callback is not None:
+            result = callback(event.model_dump())
+            if inspect.isawaitable(result):
+                await result
 
 
 host_invocation: ContextVar[HostInvocation | None] = ContextVar("langgraph_host_invocation", default=None)
@@ -64,7 +95,8 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
     if definition.input_model.model_config.get("extra") == "allow":
         raise ValueError("LangGraph tool inputs must not allow arbitrary extra fields")
     schema = create_model(
-        f"{definition.input_model.__name__}WithCallId", __base__=definition.input_model,
+        f"{definition.input_model.__name__}WithCallId",
+        __base__=definition.input_model,
         qianzhi_call_id=(Annotated[str, InjectedToolCallId], ...),
     )
 
@@ -79,11 +111,27 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
             raise PermissionError("Model arguments contain host-reserved fields")
         arguments = definition.input_model.model_validate(kwargs).model_dump(mode="json")
         if "require_approval" in rules or requires_confirmation(
-            definition.name, arguments, definition=definition,
+            definition.name,
+            arguments,
+            definition=definition,
         ):
             key = digest([host.thread_id, host.binding, qianzhi_call_id, definition.name, arguments])
-            decision = interrupt({"kind": "qianzhi_tool_approval", "tool": definition.name,
-                                  "arguments": arguments, "call_id": qianzhi_call_id, "approval_key": key})
+            await host.emit(
+                "approval",
+                "required",
+                "waiting_approval",
+                name=definition.name,
+                detail={"call_id": qianzhi_call_id},
+            )
+            decision = interrupt(
+                {
+                    "kind": "qianzhi_tool_approval",
+                    "tool": definition.name,
+                    "arguments": arguments,
+                    "call_id": qianzhi_call_id,
+                    "approval_key": key,
+                }
+            )
             if not isinstance(decision, dict) or decision.get("approval_key") != key:
                 raise PermissionError("Approval no longer matches the final tool call")
             if decision.get("decision") == "reject":
@@ -95,14 +143,20 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
             host.check_cancelled()
 
             async def operation():
+                await host.emit("tool", "started", "running", name=definition.name, detail={"call_id": qianzhi_call_id})
                 context_payload = {
-                    "workspace_id": host.context.workspace_id, "workspaceId": host.context.workspace_id,
-                    "conversation_id": host.context.conversation_id, "conversationId": host.context.conversation_id,
+                    "workspace_id": host.context.workspace_id,
+                    "workspaceId": host.context.workspace_id,
+                    "conversation_id": host.context.conversation_id,
+                    "conversationId": host.context.conversation_id,
                     "trusted_actor_id": host.context.actor_user_id,
                 }
                 if host.persistence_lease is None:
                     result = await registry.execute(
-                        definition.name, arguments, session=host.context.session, runtime_context=context_payload,
+                        definition.name,
+                        arguments,
+                        session=host.context.session,
+                        runtime_context=context_payload,
                     )
                 elif host.context.session_factory is None:
                     result = await registry.execute(definition.name, arguments, runtime_context=context_payload)
@@ -113,12 +167,22 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                     # result itself is still recorded by the ledger.
                     async with host.context.session_factory() as session:
                         result = await registry.execute(
-                            definition.name, arguments, session=session, runtime_context=context_payload,
+                            definition.name,
+                            arguments,
+                            session=session,
+                            runtime_context=context_payload,
                         )
                         if result.ok:
                             await session.commit()
                         else:
                             await session.rollback()
+                await host.emit(
+                    "tool",
+                    "completed",
+                    "succeeded" if result.ok else "failed",
+                    name=definition.name,
+                    detail={"call_id": qianzhi_call_id, "ok": result.ok},
+                )
                 return json.dumps(result.to_dict(), ensure_ascii=False)
 
             if host.persistence_lease is None:
@@ -128,9 +192,15 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                 raise RuntimeError("Durable tools require native graph execution identity")
             execution_key = digest([info.checkpoint_ns, info.task_id, qianzhi_call_id])
             return await host.persistence_lease.execute_tool(
-                execution_key, digest([host.binding, definition.name, arguments]), definition.name, operation,
+                execution_key,
+                digest([host.binding, definition.name, arguments]),
+                definition.name,
+                operation,
             )
 
     return StructuredTool(
-        name=definition.name, description=definition.description, args_schema=schema, coroutine=execute,
+        name=definition.name,
+        description=definition.description,
+        args_schema=schema,
+        coroutine=execute,
     )

@@ -37,10 +37,12 @@ from app.schemas.agent_tool import (
     DynamicToolUpsertRequest,
 )
 from app.services import agent_chat_service
+from app.services.agent_event_store import replay_agent_events
 from app.services.model_service import ModelConfigService
 
 logger = get_logger("api.agent")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
+
 
 class BatchToolCallItem(BaseModel):
     tool: str
@@ -62,6 +64,48 @@ class BatchToolCallResponse(BaseModel):
 
 class AgentChatWrapper(BaseModel):
     result: AgentChatResponse
+
+
+@router.get("/events")
+async def list_agent_run_events(
+    conversation_id: str = Query(alias="conversationId", min_length=1, max_length=80),
+    after: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    _: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+):
+    """Replay persisted events for one conversation in the authenticated workspace."""
+    session = session_factory.create_session()
+    try:
+        result = await replay_agent_events(
+            session,
+            workspace_id=current_workspace_id(),
+            conversation_id=conversation_id,
+            after_id=after,
+            limit=limit,
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        rows, next_cursor, has_more = result
+        return {
+            "events": [
+                {
+                    "id": row.id,
+                    "runId": row.run_id,
+                    "sequence": row.sequence,
+                    "type": row.event_type,
+                    "phase": row.phase,
+                    "status": row.status,
+                    "name": row.name,
+                    "detail": row.detail,
+                    "createdAt": row.created_at,
+                }
+                for row in rows
+            ],
+            "nextCursor": next_cursor,
+            "hasMore": has_more,
+        }
+    finally:
+        await session.close()
 
 
 @router.get("/tools", response_model=AgentToolListResponse)
@@ -159,12 +203,14 @@ async def batch_invoke_tools(
     try:
         for i, call in enumerate(body.calls):
             if should_stop:
-                results.append(AgentToolExecuteResponse(
-                    tool=call.tool,
-                    ok=False,
-                    summary="已跳过（前序调用失败）",
-                    errors=["前序调用失败，已停止执行"],
-                ))
+                results.append(
+                    AgentToolExecuteResponse(
+                        tool=call.tool,
+                        ok=False,
+                        summary="已跳过（前序调用失败）",
+                        errors=["前序调用失败，已停止执行"],
+                    )
+                )
                 continue
             try:
                 workspace_id = current_workspace_id()
@@ -192,23 +238,27 @@ async def batch_invoke_tools(
                 results.append(AgentToolExecuteResponse(tool=call.tool, **result.to_dict()))
             except ValueError as exc:
                 failed += 1
-                results.append(AgentToolExecuteResponse(
-                    tool=call.tool,
-                    ok=False,
-                    summary=f"参数错误: {str(exc)[:100]}",
-                    errors=[str(exc)],
-                ))
+                results.append(
+                    AgentToolExecuteResponse(
+                        tool=call.tool,
+                        ok=False,
+                        summary=f"参数错误: {str(exc)[:100]}",
+                        errors=[str(exc)],
+                    )
+                )
                 if body.stop_on_failure:
                     should_stop = True
             except Exception as exc:
                 failed += 1
                 logger.exception("Batch tool call failed: %s", call.tool)
-                results.append(AgentToolExecuteResponse(
-                    tool=call.tool,
-                    ok=False,
-                    summary=f"执行异常: {str(exc)[:100]}",
-                    errors=[str(exc)],
-                ))
+                results.append(
+                    AgentToolExecuteResponse(
+                        tool=call.tool,
+                        ok=False,
+                        summary=f"执行异常: {str(exc)[:100]}",
+                        errors=[str(exc)],
+                    )
+                )
                 if body.stop_on_failure:
                     should_stop = True
         all_success = all(r.ok for r in results)
@@ -340,6 +390,7 @@ async def resume_agent_runtime(
 
         # Load the last saved state
         from app.services.agent_runtime_state_service import get_latest_runtime_state
+
         saved_state = await get_latest_runtime_state(
             session,
             body.conversation_id,
@@ -347,24 +398,22 @@ async def resume_agent_runtime(
         )
 
         if not saved_state:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No saved state found for conversation {body.conversation_id}"
-            )
+            raise HTTPException(status_code=404, detail=f"No saved state found for conversation {body.conversation_id}")
 
         if saved_state.status not in ("running", "aborted", "failed"):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot resume state with status: {saved_state.status}"
-            )
+            raise HTTPException(status_code=400, detail=f"Cannot resume state with status: {saved_state.status}")
 
         logger.info(
             "Resuming from state: id=%s step=%d messages=%d status=%s",
-            saved_state.id, saved_state.current_step, len(saved_state.messages), saved_state.status
+            saved_state.id,
+            saved_state.current_step,
+            len(saved_state.messages),
+            saved_state.status,
         )
 
         # Build a minimal request to continue from saved state
         from app.schemas.agent_runtime import AgentRuntimeRunRequest
+
         request = AgentRuntimeRunRequest(
             conversationId=body.conversation_id,
             workflowId=saved_state.workflow_id,
@@ -774,18 +823,20 @@ async def run_agent_chat_stream(
                     yield _activity(f"{event.get('name')} 分析中", detail, kind="subagent", step_id="executing")
                 elif event_type == "subagent_strategy_selected":
                     selected = str(event.get("selected") or "react")
-                    yield _sse_data({
-                        "type": "subagent:strategy_selected",
-                        "data": {
-                            "spanId": event.get("spanId"),
-                            "name": event.get("name"),
-                            "requested": event.get("requested"),
-                            "selected": selected,
-                            "score": event.get("score", 0),
-                            "signals": event.get("signals") or [],
-                            "reason": event.get("reason"),
-                        },
-                    })
+                    yield _sse_data(
+                        {
+                            "type": "subagent:strategy_selected",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "requested": event.get("requested"),
+                                "selected": selected,
+                                "score": event.get("score", 0),
+                                "signals": event.get("signals") or [],
+                                "reason": event.get("reason"),
+                            },
+                        }
+                    )
                     yield _activity(
                         f"{event.get('name')} 选择执行策略",
                         "Plan-and-Execute" if selected == "plan_and_execute" else "ReAct（低延迟）",
@@ -794,16 +845,18 @@ async def run_agent_chat_stream(
                     )
                 elif event_type in {"subagent_plan_created", "subagent_replanned"}:
                     replanned = event_type == "subagent_replanned"
-                    yield _sse_data({
-                        "type": "subagent:replanned" if replanned else "subagent:plan_created",
-                        "data": {
-                            "spanId": event.get("spanId"),
-                            "name": event.get("name"),
-                            "stepCount": event.get("stepCount", 0),
-                            "replanCount": event.get("replanCount", 0),
-                            "source": event.get("source"),
-                        },
-                    })
+                    yield _sse_data(
+                        {
+                            "type": "subagent:replanned" if replanned else "subagent:plan_created",
+                            "data": {
+                                "spanId": event.get("spanId"),
+                                "name": event.get("name"),
+                                "stepCount": event.get("stepCount", 0),
+                                "replanCount": event.get("replanCount", 0),
+                                "source": event.get("source"),
+                            },
+                        }
+                    )
                     yield _activity(
                         f"{event.get('name')} {'修订' if replanned else '生成'}执行计划",
                         f"共 {event.get('stepCount', 0)} 步",
@@ -975,7 +1028,7 @@ async def run_agent_chat_stream(
 
 def _chunk_text(text: str, size: int = 12):
     for start in range(0, len(text), size):
-        yield text[start:start + size]
+        yield text[start : start + size]
 
 
 def _sse_data(payload: dict) -> str:

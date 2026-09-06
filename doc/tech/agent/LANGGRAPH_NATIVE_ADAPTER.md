@@ -1,6 +1,6 @@
 # LangChain / LangGraph 原生高码适配
 
-> 2026-09-03｜状态：可选高码路径已实现并验证；平台默认 Runtime 尚未迁移。
+> 2026-09-06｜状态：可选高码路径、平台 ModelConfig/provider 适配、运行事件及租户绑定持久重放已实现并通过本地回归；平台默认 Runtime 尚未迁移。
 
 `create_langgraph_agent()` 直接使用 LangChain `create_agent()` 与 LangGraph 编译图，避免重新实现 wrap、图状态和检查点历史。现有 `create_agent()` 继续提供平台当前行为；两者的结果及恢复协议目前不同，不能当作无缝替换。迁移目标仍是统一执行路径，先守住工具所有权、身份、审批与状态迁移边界。
 
@@ -8,7 +8,7 @@
 
 | 层 | 当前实现 | 所有权 |
 | --- | --- | --- |
-| Framework | `backend/app/core/agent/framework/langchain_tools.py` | 将 AgentToolDefinition 转为 StructuredTool，隐藏调用 ID，验证最终参数及宿主权限 |
+| Framework | `backend/app/core/agent/framework/langchain_tools.py`、`langchain_model.py` | 将 AgentToolDefinition 转为 StructuredTool；将工作区 ModelConfig 适配为 LangChain BaseChatModel，并继续复用平台 provider |
 | Runtime | `backend/app/core/agent/langgraph_runtime.py` | 原生图执行、上下文绑定、审批恢复、失败任务重试、取消、模型预算、历史读取 |
 | Harness | `backend/app/core/agent/harness/langgraph.py` | 从版本化定义与宿主提供的模型、工具、checkpointer、middleware 组装原生执行对象 |
 
@@ -34,7 +34,7 @@ uv sync --frozen --project backend --extra dev --extra langchain
 from app.core.agent.harness import create_langgraph_agent
 
 agent = create_langgraph_agent(
-    definition, model=host_chat_model, tools=host_tools,
+    definition, model_config=workspace_model_config, tools=host_tools,
     checkpointer=host_checkpointer, revision="agent-code-v1",
     middleware=trusted_langchain_middleware,
 )
@@ -47,7 +47,20 @@ history = await agent.history(context=authenticated_context)
 result = await agent.retry(context=authenticated_context)
 ```
 
-`model` 是宿主构造的 LangChain 模型对象；尚未自动转换现有 ModelConfig/provider。`checkpointer` 必须显式提供，示例采用 InMemorySaver。结果保留原生消息、状态与 interrupts，不伪装为旧 AgentRuntimeRunResponse。当前支持 react/function_calling；其他 execution_mode 明确拒绝。
+宿主可传现有工作区 `model_config`，适配器会复用平台 provider、端点、运行参数、思考配置与工具调用协议；也可继续显式传入原生 LangChain `model`，二者必须且只能提供一个。模型配置（包括凭据轮换）的非明文指纹会进入 checkpoint binding，配置改变后拒绝误恢复旧状态。当前 bridge 为异步实现，支持 `ainvoke`/`astream`，不提供同步调用和 stop sequence。`checkpointer` 必须显式提供，示例采用 InMemorySaver。结果保留原生消息、状态与 interrupts，不伪装为旧 AgentRuntimeRunResponse。当前支持 react/function_calling；其他 execution_mode 明确拒绝。
+
+## 运行事件与持久重放
+
+原生 Runtime 通过 `AgentExecutionContext.progress_callback` 发出统一 `NativeAgentEvent`，同时在 `GraphRunResult.events` 返回同一批不可变事件。每次 run/resume/retry 使用独立 `run_id`，`sequence` 从 1 连续递增：
+
+- `run`：固定以 `started/running` 开始，且只产生一个 `completed` 终态；终态映射为 `succeeded`、`waiting_approval`、`failed` 或 `aborted`。
+- `model`：每次模型调用发出 started/completed，记录本次累计 attempt；模型异常映射为 failed。
+- `approval`：工具中断前发出 required/waiting_approval，不包含模型不可见的宿主身份和密钥。
+- `tool`：实际执行才发出 started/completed；工具结果的 `ok=false` 映射为 failed。
+
+宿主需要持久观测时，为执行上下文注入 `PostgresAgentEventStore(session_factory.get_session_maker())`。Runtime 会先等待独立短事务写入 `agent_run_events`，再投递 `progress_callback`；同一 `run_id + sequence` 由唯一约束和 `ON CONFLICT DO NOTHING` 原子去重。持久层采用字段白名单，不保存原始 Prompt、工具正文、凭据或审批密钥。
+
+客户端通过 `GET /api/v1/agents/events?conversationId=<id>&after=<event-id>&limit=<n>` 重放。接口复用工作区身份和 `workflow.run` 权限，先校验会话归属，再按数据库事件 ID 升序分页；数据库复合外键同时约束 `conversation_id + workspace_id`。两个独立进程的重复写入、跨连接分页、跨租户拒绝和字段脱敏已通过真实 PostgreSQL 门禁。默认 30 天的有界清理由应用生命周期任务执行，并通过 `FOR UPDATE SKIP LOCKED` 支持多实例协作。前端断线续传须随默认链迁移接入，不能以 checkpoint history 替代。
 
 ## 权限和恢复约束
 
@@ -67,4 +80,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。持久路径的平台工具事务契约（session_factory、提交顺序、失败回滚）也已验证；默认链仍是整次运行共享事务，其端点级缺陷已登记在[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。下一步补既有模型/provider 与平台状态/事件 API 适配，以及数据库断连/网络分区故障，再决定默认链切换。流式事件、状态编辑/分叉、通用子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距，见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。持久路径的平台工具事务契约（session_factory、提交顺序、失败回滚）及事件跨进程持久重放/保留门禁均已验证。Rank 2 第一批已让默认 Runtime、子智能体和直连模型入口在外部模型等待前结束活动事务，主 Runtime 的真实 PostgreSQL 门禁不再出现 `idle in transaction`；这不等于默认链已原生化或工具 session 已完全隔离。下一步迁移默认链并接入前端断线续传；状态编辑/分叉、通用子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。

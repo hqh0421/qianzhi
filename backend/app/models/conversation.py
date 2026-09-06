@@ -12,6 +12,7 @@ class Conversation(Base):
 
     __tablename__ = "conversations"
     __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_conversations_id_workspace"),
         UniqueConstraint(
             "workspace_id",
             "surface",
@@ -40,7 +41,9 @@ class Conversation(Base):
     memory: Mapped[dict] = mapped_column(JSONB, default=dict)
     pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
     messages: Mapped[list["ConversationMessage"]] = relationship(
         back_populates="conversation",
@@ -55,7 +58,9 @@ class ConversationMessage(Base):
     __tablename__ = "conversation_messages"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
-    conversation_id: Mapped[str] = mapped_column(String(80), ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(80), ForeignKey("conversations.id", ondelete="CASCADE"), index=True
+    )
     surface: Mapped[str] = mapped_column(String(50), default="workflow_copilot", index=True)
     scope_type: Mapped[str] = mapped_column(String(32), default="workflow", index=True)
     scope_id: Mapped[str] = mapped_column(String(128), default="", index=True)

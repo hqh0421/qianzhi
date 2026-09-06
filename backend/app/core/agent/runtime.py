@@ -24,6 +24,7 @@ from app.core.agent.abort import AbortError, AbortSignal
 from app.core.agent.acceptance import cognitive_review, validate_subagent_result
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
+from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, runtime_lifecycle
 from app.core.agent.model_policy import load_agent_model_policy, resolve_role_model
@@ -415,14 +416,16 @@ def _build_subagent_tool_schemas(subagent_registry: SubAgentRegistry) -> list[di
     """为每个子智能体生成一个主智能体可调用的工具 schema。"""
     tools = []
     for agent in subagent_registry.list():
-        tools.append({
-            "type": "function",
-            "function": {
-                "name": agent.name,
-                "description": agent.description,
-                "parameters": SubAgentInput.model_json_schema(),
-            },
-        })
+        tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": agent.name,
+                    "description": agent.description,
+                    "parameters": SubAgentInput.model_json_schema(),
+                },
+            }
+        )
     return tools
 
 
@@ -456,11 +459,7 @@ def _collect_subagent_internal_tool_names(
     subagent_registry: SubAgentRegistry,
 ) -> set[str]:
     """Collect globally child-owned tools before filtering visible agents."""
-    return {
-        tool_name
-        for definition in subagent_registry.list()
-        for tool_name in definition.tools
-    }
+    return {tool_name for definition in subagent_registry.list() for tool_name in definition.tools}
 
 
 def _attach_workflow_tools_to_subagent(
@@ -532,11 +531,7 @@ def _attach_integration_tools_to_workflow_subagent(
     if workflow_agent is None:
         return
     integration_tools = sorted(
-        (
-            tool for tool in registry.list()
-            if tool.exposed
-            and (tool.category or "").lower() == "integration"
-        ),
+        (tool for tool in registry.list() if tool.exposed and (tool.category or "").lower() == "integration"),
         key=lambda item: item.name,
     )
     if not integration_tools:
@@ -551,14 +546,16 @@ def _attach_integration_tools_to_workflow_subagent(
     catalog = []
     for tool in integration_tools:
         schema = tool.input_schema_override or tool.input_model.model_json_schema()
-        catalog.append({
-            "tool": tool.name,
-            "service": tool.service,
-            "title": " ".join(str(tool.title or tool.name).split())[:100],
-            "description": " ".join(str(tool.description or "").split())[:240],
-            "approvalMode": (tool.params or {}).get("approvalMode"),
-            "inputs": sorted(str(key) for key in (schema.get("properties") or {})),
-        })
+        catalog.append(
+            {
+                "tool": tool.name,
+                "service": tool.service,
+                "title": " ".join(str(tool.title or tool.name).split())[:100],
+                "description": " ".join(str(tool.description or "").split())[:240],
+                "approvalMode": (tool.params or {}).get("approvalMode"),
+                "inputs": sorted(str(key) for key in (schema.get("properties") or {})),
+            }
+        )
     catalog_json = json.dumps(catalog, ensure_ascii=False, separators=(",", ":"))
     integration_prompt = (
         "\n\n## 当前成员可用的第三方应用动作\n"
@@ -572,13 +569,11 @@ def _attach_integration_tools_to_workflow_subagent(
     start = existing_prompt.find(marker)
     if start >= 0:
         block_start = existing_prompt.rfind("\n\n## 当前成员可用的第三方应用动作", 0, start)
-        prefix = existing_prompt[:block_start if block_start >= 0 else start]
+        prefix = existing_prompt[: block_start if block_start >= 0 else start]
         suffix_start = existing_prompt.find("</workflow_integration_catalog>", start)
         suffix = ""
         if block_start < 0 and suffix_start >= 0:
-            suffix = existing_prompt[
-                suffix_start + len("</workflow_integration_catalog>"):
-            ]
+            suffix = existing_prompt[suffix_start + len("</workflow_integration_catalog>") :]
         workflow_agent.system_prompt = prefix + integration_prompt.lstrip("\n") + suffix
     else:
         workflow_agent.system_prompt += integration_prompt
@@ -589,13 +584,12 @@ def _resolve_subagent_scope(
     requested_tool_names: set[str],
 ) -> tuple[SubAgentRegistry, set[str]]:
     """Filter visible children while retaining global child-tool ownership."""
-    subagent_internal_tools = _collect_subagent_internal_tool_names(
-        default_subagent_registry
-    )
+    subagent_internal_tools = _collect_subagent_internal_tool_names(default_subagent_registry)
     visible_subagents = default_subagent_registry.list()
     if requested_tool_names:
         visible_subagents = [
-            agent for agent in visible_subagents
+            agent
+            for agent in visible_subagents
             if agent.name in requested_tool_names or agent.name.startswith("workspace_agent_")
         ]
     visible_registry = SubAgentRegistry()
@@ -635,15 +629,19 @@ async def _attach_bound_workspace_agents(
                 )
                 if workflow_tool is None:
                     continue
-                tool_registry.register(workflow_tool_service.build_tool_definition(
-                    workflow_tool,
-                    revision_id=str(item.get("revisionId") or ""),
-                    registry_name_override=str(item.get("registryName") or ""),
-                ))
-        subagent_registry.register(draft_spec_v1_to_subagent_definition(
-            revision.snapshot,
-            runtime_name=f"workspace_agent_{binding.agent_id}_r{binding.revision}",
-        ))
+                tool_registry.register(
+                    workflow_tool_service.build_tool_definition(
+                        workflow_tool,
+                        revision_id=str(item.get("revisionId") or ""),
+                        registry_name_override=str(item.get("registryName") or ""),
+                    )
+                )
+        subagent_registry.register(
+            draft_spec_v1_to_subagent_definition(
+                revision.snapshot,
+                runtime_name=f"workspace_agent_{binding.agent_id}_r{binding.revision}",
+            )
+        )
 
 
 def _build_main_agent_allowed_tool_names(
@@ -658,8 +656,7 @@ def _build_main_agent_allowed_tool_names(
         allowed.update(
             tool.name
             for tool in registry.list()
-            if is_deferred_for_main_agent(tool)
-            and tool.name not in subagent_internal_tools
+            if is_deferred_for_main_agent(tool) and tool.name not in subagent_internal_tools
         )
     return allowed
 
@@ -705,16 +702,21 @@ class AgentRuntime:
         reviewer_role_model = await resolve_role_model(session, request.workspace_id, "reviewer", model_config)
         model_config = main_role_model.config
         model_name = request.model or (model_config.model if model_config else "mock-agent")
-        await _emit_progress(progress_callback, {
-            "type": "agent_model_policy_resolved",
-            "roles": {
-                role: {"model": getattr(resolved.config, "model", model_name), "inherited": resolved.inherited}
-                for role, resolved in (
-                    ("main", main_role_model), ("planner", planner_role_model),
-                    ("executor", executor_role_model), ("reviewer", reviewer_role_model),
-                )
+        await _emit_progress(
+            progress_callback,
+            {
+                "type": "agent_model_policy_resolved",
+                "roles": {
+                    role: {"model": getattr(resolved.config, "model", model_name), "inherited": resolved.inherited}
+                    for role, resolved in (
+                        ("main", main_role_model),
+                        ("planner", planner_role_model),
+                        ("executor", executor_role_model),
+                        ("reviewer", reviewer_role_model),
+                    )
+                },
             },
-        })
+        )
         messages = _normalize_messages([message.model_dump() for message in request.messages])
         current_workflow_preview = initial_workflow_preview
         current_block_id_mapping = dict(initial_block_id_mapping or {})
@@ -815,13 +817,16 @@ class AgentRuntime:
             await update_runtime_state(session, saved_state.id, status="running")
         elif resume_state_id and session:
             from app.services.agent_runtime_state_service import get_latest_runtime_state
+
             if resume_state_id != conversation_id:
                 raise ValueError("恢复会话必须与当前 conversation_id 一致。")
             saved_state = await get_latest_runtime_state(session, resume_state_id, workspace_id=request.workspace_id)
             if saved_state and saved_state.status in ("running", "aborted", "failed"):
                 logger.info(
                     "Agent runtime resuming from state: id=%s step=%d messages=%d",
-                    saved_state.id, saved_state.current_step, len(saved_state.messages)
+                    saved_state.id,
+                    saved_state.current_step,
+                    len(saved_state.messages),
                 )
                 messages = _normalize_messages(saved_state.messages)
                 start_step = saved_state.current_step
@@ -864,9 +869,11 @@ class AgentRuntime:
             requested_tool_names,
         )
         if strict_tool_scope:
-            unknown = requested_tool_names - {
-                tool.name for tool in full_registry.list()
-            } - {agent.name for agent in default_subagent_registry.list()}
+            unknown = (
+                requested_tool_names
+                - {tool.name for tool in full_registry.list()}
+                - {agent.name for agent in default_subagent_registry.list()}
+            )
             if unknown:
                 raise ValueError(f"Unresolved Agent tool references: {sorted(unknown)}")
             scoped_children = SubAgentRegistry()
@@ -986,8 +993,7 @@ class AgentRuntime:
                 replay_subagent_snapshots = dict(resume_extra.get("subagentSnapshots") or {})
             total_tokens.update(resume_extra.get("tokens") or {})
             all_tool_calls.extend(
-                AgentRuntimeToolCall.model_validate(item)
-                for item in (resume_extra.get("allToolCalls") or [])
+                AgentRuntimeToolCall.model_validate(item) for item in (resume_extra.get("allToolCalls") or [])
             )
             successful_tool_counts.update(resume_extra.get("successfulToolCounts") or {})
             web_search_call_count = int(
@@ -1006,6 +1012,7 @@ class AgentRuntime:
                 global_replan_count = int(resume_extra.get("globalReplanCount") or 0)
 
         if execution_mode == "plan_and_execute" and global_plan_runtime is None:
+            await release_transaction_before_external_wait(session)
             global_plan, clarification, plan_tokens, global_plan_source = await _request_subagent_plan(
                 system_prompt=str(messages[0].get("content") or ""),
                 task=global_task,
@@ -1024,11 +1031,14 @@ class AgentRuntime:
             if global_plan is not None:
                 global_plan_runtime = PlanRuntimeState.from_plan(global_plan)
                 messages[0]["content"] += render_subagent_execution_plan(global_plan)
-                await _emit_progress(progress_callback, {
-                    "type": "global_plan_created",
-                    "stepCount": len(global_plan_runtime.steps),
-                    "source": global_plan_source,
-                })
+                await _emit_progress(
+                    progress_callback,
+                    {
+                        "type": "global_plan_created",
+                        "stepCount": len(global_plan_runtime.steps),
+                        "source": global_plan_source,
+                    },
+                )
 
         async def pause_for_approval(
             *,
@@ -1124,11 +1134,7 @@ class AgentRuntime:
         async def checkpoint_global_plan(current_step: int) -> None:
             """Persist completed tool rounds and verified plan transitions."""
             nonlocal runtime_state_id
-            if (
-                not save_state
-                or session is None
-                or not conversation_id
-            ):
+            if not save_state or session is None or not conversation_id:
                 return
             from app.services.agent_runtime_state_service import (
                 generate_runtime_state_id,
@@ -1184,9 +1190,8 @@ class AgentRuntime:
             input_budget = max(0, context_window - max_completion_tokens)
             input_budget_remaining = input_budget - estimated_tokens["total"]
             context_remaining_after_request = context_window - estimated_total_with_completion
-            budget_risk = (
-                estimated_total_with_completion > context_window
-                or (input_budget > 0 and estimated_tokens["total"] > int(input_budget * 0.85))
+            budget_risk = estimated_total_with_completion > context_window or (
+                input_budget > 0 and estimated_tokens["total"] > int(input_budget * 0.85)
             )
             token_log_fn = logger.warning if budget_risk else logger.info
             token_log_fn(
@@ -1212,20 +1217,23 @@ class AgentRuntime:
                 estimated_tokens["messageChars"],
                 estimated_tokens["toolChars"],
             )
-            await _emit_progress(progress_callback, {
-                "type": "model_step_started",
-                "step": step + 1,
-                "maxSteps": request.max_steps,
-                "workflowId": request.workflow_id,
-                "messageCount": len(messages),
-                "tokenBudget": {
-                    "estimatedInputTokens": estimated_tokens["total"],
-                    "maxCompletionTokens": max_completion_tokens,
-                    "contextWindow": context_window,
-                    "inputBudgetRemaining": input_budget_remaining,
-                    "risk": budget_risk,
+            await _emit_progress(
+                progress_callback,
+                {
+                    "type": "model_step_started",
+                    "step": step + 1,
+                    "maxSteps": request.max_steps,
+                    "workflowId": request.workflow_id,
+                    "messageCount": len(messages),
+                    "tokenBudget": {
+                        "estimatedInputTokens": estimated_tokens["total"],
+                        "maxCompletionTokens": max_completion_tokens,
+                        "contextWindow": context_window,
+                        "inputBudgetRemaining": input_budget_remaining,
+                        "risk": budget_risk,
+                    },
                 },
-            })
+            )
             logger.info(
                 "Agent runtime model step start: workflow=%s step=%d/%d messages=%d",
                 request.workflow_id or "",
@@ -1243,6 +1251,7 @@ class AgentRuntime:
                     finish_reason = "tool_calls"
                     replay_tool_calls = None
                 else:
+                    await release_transaction_before_external_wait(session)
                     execution_messages = messages
                     if global_plan_runtime is not None:
                         global_plan_runtime.start_current_step()
@@ -1259,12 +1268,19 @@ class AgentRuntime:
                         ]
                     execution_messages, model_tools = await model_request(execution_messages, openai_tools)
                     content, tokens, api_tool_calls, finish_reason = await self._call_model_streaming(
-                        execution_messages, model_name, model_config, model_tools, request,
+                        execution_messages,
+                        model_name,
+                        model_config,
+                        model_tools,
+                        request,
                         abort_signal=abort_signal,
                         progress_callback=progress_callback,
                     )
                     content, tokens, api_tool_calls, finish_reason = await model_response(
-                        content, tokens, api_tool_calls, finish_reason,
+                        content,
+                        tokens,
+                        api_tool_calls,
+                        finish_reason,
                     )
             except AbortError:
                 logger.info("AgentRuntime model call aborted at step %d", step + 1)
@@ -1281,25 +1297,26 @@ class AgentRuntime:
                 )
                 all_errors.append(error_message)
                 fatal_errors.append(error_message)
-                await _emit_progress(progress_callback, {
-                    "type": "model_step_completed",
-                    "step": step + 1,
-                    "maxSteps": request.max_steps,
-                    "workflowId": request.workflow_id,
-                    "status": "error",
-                    "error": error_message,
-                    "toolCalls": [],
-                    "tokens": {},
-                })
+                await _emit_progress(
+                    progress_callback,
+                    {
+                        "type": "model_step_completed",
+                        "step": step + 1,
+                        "maxSteps": request.max_steps,
+                        "workflowId": request.workflow_id,
+                        "status": "error",
+                        "error": error_message,
+                        "toolCalls": [],
+                        "tokens": {},
+                    },
+                )
                 last_content = error_message
                 break
             last_content = content
             for k in total_tokens:
                 total_tokens[k] += tokens.get(k, 0)
             completion_budget_pct = (
-                round(tokens.get("completion", 0) * 100 / max_completion_tokens, 2)
-                if max_completion_tokens
-                else 0
+                round(tokens.get("completion", 0) * 100 / max_completion_tokens, 2) if max_completion_tokens else 0
             )
             prompt_context_remaining = context_window - tokens.get("prompt", 0) - max_completion_tokens
             logger.info(
@@ -1372,23 +1389,26 @@ class AgentRuntime:
                 safe_log_preview(content),
             )
             if not replaying_approved_calls:
-                await _emit_progress(progress_callback, {
-                    "type": "model_step_completed",
-                    "step": step + 1,
-                    "maxSteps": request.max_steps,
-                    "workflowId": request.workflow_id,
-                    "toolCalls": [call.get("name") for call in (api_tool_calls or [])],
-                    "tokens": tokens,
-                    "finishReason": finish_reason,
-                    "tokenBudget": {
-                        "estimatedInputTokens": estimated_tokens["total"],
-                        "maxCompletionTokens": max_completion_tokens,
-                        "contextWindow": context_window,
-                        "completionBudgetPct": completion_budget_pct,
-                        "cumulativeTokens": dict(total_tokens),
+                await _emit_progress(
+                    progress_callback,
+                    {
+                        "type": "model_step_completed",
+                        "step": step + 1,
+                        "maxSteps": request.max_steps,
+                        "workflowId": request.workflow_id,
+                        "toolCalls": [call.get("name") for call in (api_tool_calls or [])],
+                        "tokens": tokens,
+                        "finishReason": finish_reason,
+                        "tokenBudget": {
+                            "estimatedInputTokens": estimated_tokens["total"],
+                            "maxCompletionTokens": max_completion_tokens,
+                            "contextWindow": context_window,
+                            "completionBudgetPct": completion_budget_pct,
+                            "cumulativeTokens": dict(total_tokens),
+                        },
+                        "contentPreview": safe_log_preview(content, 240),
                     },
-                    "contentPreview": safe_log_preview(content, 240),
-                })
+                )
 
             # 如果模型返回了 tool_calls，执行它们
             last_step_had_tool_calls = bool(api_tool_calls)
@@ -1502,13 +1522,16 @@ class AgentRuntime:
                         len(json.dumps(arguments, ensure_ascii=False, default=str)),
                         safe_log_preview(arguments, 2000),
                     )
-                    await _emit_progress(progress_callback, {
-                        "type": "tool_started",
-                        "step": step + 1,
-                        "workflowId": request.workflow_id,
-                        "tool": name,
-                        "arguments": arguments,
-                    })
+                    await _emit_progress(
+                        progress_callback,
+                        {
+                            "type": "tool_started",
+                            "step": step + 1,
+                            "workflowId": request.workflow_id,
+                            "tool": name,
+                            "arguments": arguments,
+                        },
+                    )
 
                     # 子智能体调度：检测是否为子智能体工具
                     subagent_def = subagent_registry.get(name)
@@ -1529,9 +1552,8 @@ class AgentRuntime:
                                 max_steps_override = max(1, min(50, int(raw_max_steps)))
                             except (ValueError, TypeError):
                                 max_steps_override = None
-                        execution_strategy_override = (
-                            arguments.get("execution_strategy")
-                            or arguments.get("executionStrategy")
+                        execution_strategy_override = arguments.get("execution_strategy") or arguments.get(
+                            "executionStrategy"
                         )
 
                         delegated_task = arguments.get("task", "")
@@ -1558,11 +1580,17 @@ class AgentRuntime:
                             resume_snapshot=replay_subagent_snapshots.get(tc["id"]),
                             preapproved_tool_names=set(trusted_tool_names),
                         )
-                        retry_limit = min(2, max(0, int(
-                            workspace_model_policy.get(
-                                "hard_gate_retry_limit", workspace_model_policy.get("hardGateRetryLimit", 2)
-                            )
-                        )))
+                        retry_limit = min(
+                            2,
+                            max(
+                                0,
+                                int(
+                                    workspace_model_policy.get(
+                                        "hard_gate_retry_limit", workspace_model_policy.get("hardGateRetryLimit", 2)
+                                    )
+                                ),
+                            ),
+                        )
                         hard_gate = validate_subagent_result(sub_result)
                         retry_count = 0
                         has_successful_tool_effect = any(
@@ -1612,18 +1640,19 @@ class AgentRuntime:
                         if not hard_gate.passed:
                             sub_result.ok = False
                             sub_result.execution_report["ok"] = False
-                            sub_result.errors.extend(
-                                f"acceptance_hard_gate:{error}" for error in hard_gate.errors
-                            )
+                            sub_result.errors.extend(f"acceptance_hard_gate:{error}" for error in hard_gate.errors)
                         if hard_gate.passed and sub_result.ok and reviewer_role_model.config is not None:
+                            await release_transaction_before_external_wait(session)
                             review = await cognitive_review(
                                 task=delegated_task,
                                 result=sub_result,
                                 model_config=reviewer_role_model.config,
                             )
-                            threshold = float(workspace_model_policy.get(
-                                "human_review_threshold", workspace_model_policy.get("humanReviewThreshold", 0.7)
-                            ))
+                            threshold = float(
+                                workspace_model_policy.get(
+                                    "human_review_threshold", workspace_model_policy.get("humanReviewThreshold", 0.7)
+                                )
+                            )
                             sub_result.execution_report["cognitiveAcceptance"] = {
                                 "decision": review.decision,
                                 "reason": review.reason,
@@ -1699,9 +1728,7 @@ class AgentRuntime:
                         cache_key = _tool_cache_key(name, arguments)
                         tool_budget = TOOL_CALL_BUDGETS.get(name)
                         tool_budget_usage = (
-                            web_search_call_count
-                            if name == "web_search"
-                            else successful_tool_counts.get(name, 0)
+                            web_search_call_count if name == "web_search" else successful_tool_counts.get(name, 0)
                         )
                         if name in TOOL_CALL_BUDGETS and cache_key in tool_result_cache:
                             cached_result = tool_result_cache[cache_key]
@@ -1712,10 +1739,7 @@ class AgentRuntime:
                                 errors=None,
                             )
                             result_dict = result.to_dict()
-                        elif (
-                            tool_budget is not None
-                            and tool_budget_usage >= tool_budget
-                        ):
+                        elif tool_budget is not None and tool_budget_usage >= tool_budget:
                             result = AgentToolExecutionResult(
                                 ok=True,
                                 summary=(
@@ -1761,9 +1785,7 @@ class AgentRuntime:
                             }:
                                 data = result.data if isinstance(result.data, dict) else {}
                                 installed = (
-                                    data.get("installedSkill")
-                                    if isinstance(data.get("installedSkill"), dict)
-                                    else {}
+                                    data.get("installedSkill") if isinstance(data.get("installedSkill"), dict) else {}
                                 )
                                 skill_name = (
                                     data.get("skillName")
@@ -1792,9 +1814,9 @@ class AgentRuntime:
                             quality = data.get("quality") if isinstance(data, dict) else None
                             if isinstance(quality, dict):
                                 tool_trace["quality"] = quality
-                            cache_hit = cache_key in tool_result_cache and str(
-                                result.summary
-                            ).startswith("复用本轮已有")
+                            cache_hit = cache_key in tool_result_cache and str(result.summary).startswith(
+                                "复用本轮已有"
+                            )
                             limit_reached = isinstance(data, dict) and bool(data.get("limitReached"))
                             counts_toward_budget = True
                             if name in {
@@ -1814,9 +1836,7 @@ class AgentRuntime:
                                 tool_result_cache[cache_key] = result_dict
                             max_calls = TOOL_CALL_BUDGETS[name]
                             used_calls = (
-                                web_search_call_count
-                                if name == "web_search"
-                                else successful_tool_counts.get(name, 0)
+                                web_search_call_count if name == "web_search" else successful_tool_counts.get(name, 0)
                             )
                             tool_trace["budget"] = {
                                 "tool": name,
@@ -1859,16 +1879,19 @@ class AgentRuntime:
                         safe_log_preview(result.summary),
                         safe_log_preview(result_dict),
                     )
-                    await _emit_progress(progress_callback, {
-                        "type": "tool_completed",
-                        "step": step + 1,
-                        "workflowId": request.workflow_id,
-                        "tool": name,
-                        "ok": result.ok,
-                        "summary": result.summary,
-                        "errors": result.errors or [],
-                        "trace": tool_trace,
-                    })
+                    await _emit_progress(
+                        progress_callback,
+                        {
+                            "type": "tool_completed",
+                            "step": step + 1,
+                            "workflowId": request.workflow_id,
+                            "tool": name,
+                            "ok": result.ok,
+                            "summary": result.summary,
+                            "errors": result.errors or [],
+                            "trace": tool_trace,
+                        },
+                    )
 
                     tool_call = AgentRuntimeToolCall(name=name, arguments=arguments, result=result_dict)
                     errors = []
@@ -1903,8 +1926,7 @@ class AgentRuntime:
 
                     # 并行执行所有工具，return_exceptions=True 确保单个工具异常不中断其他工具
                     results = await asyncio.gather(
-                        *[execute_with_semaphore(tc) for tc in tool_calls_to_execute],
-                        return_exceptions=True
+                        *[execute_with_semaphore(tc) for tc in tool_calls_to_execute], return_exceptions=True
                     )
 
                     # 处理结果
@@ -1928,11 +1950,13 @@ class AgentRuntime:
                                 },
                             )
                             all_tool_calls.append(tool_call)
-                            messages.append({
-                                "role": "tool",
-                                "tool_call_id": tc["id"],
-                                "content": json.dumps(tool_call.result, ensure_ascii=False),
-                            })
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": tc["id"],
+                                    "content": json.dumps(tool_call.result, ensure_ascii=False),
+                                }
+                            )
                             all_errors.append(error_msg)
                         else:
                             tool_call, errors, approval_payload = result
@@ -1945,11 +1969,13 @@ class AgentRuntime:
                                     subagent_snapshots={tc["id"]: approval_payload["snapshot"]},
                                 )
                             all_tool_calls.append(tool_call)
-                            messages.append({
-                                "role": "tool",
-                                "tool_call_id": tc["id"],
-                                "content": json.dumps(tool_call.result, ensure_ascii=False),
-                            })
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": tc["id"],
+                                    "content": json.dumps(tool_call.result, ensure_ascii=False),
+                                }
+                            )
                             if errors:
                                 all_errors.extend(errors)
                 else:
@@ -1971,11 +1997,13 @@ class AgentRuntime:
                                 subagent_snapshots={tc["id"]: approval_payload["snapshot"]},
                             )
                         all_tool_calls.append(tool_call)
-                        messages.append({
-                            "role": "tool",
-                            "tool_call_id": tc["id"],
-                            "content": json.dumps(tool_call.result, ensure_ascii=False),
-                        })
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc["id"],
+                                "content": json.dumps(tool_call.result, ensure_ascii=False),
+                            }
+                        )
                         if errors:
                             all_errors.extend(errors)
 
@@ -1983,7 +2011,7 @@ class AgentRuntime:
                 resume_step = step + 1
                 if global_plan_runtime is None:
                     await checkpoint_global_plan(resume_step)
-                step_ok = any(call.result.get("ok") for call in all_tool_calls[-len(tool_calls_to_execute):])
+                step_ok = any(call.result.get("ok") for call in all_tool_calls[-len(tool_calls_to_execute) :])
                 if step_ok:
                     consecutive_failures = 0
                 else:
@@ -1995,20 +2023,20 @@ class AgentRuntime:
                             consecutive_failures,
                             request.workflow_id or "",
                         )
-                        messages.append({
-                            "role": "system",
-                            "content": (
-                                "最近多次工具调用均失败。不要重复相同调用；请尝试可用的替代工具、"
-                                "调整参数，或基于已知信息完成剩余步骤并明确说明限制。"
-                            ),
-                        })
+                        messages.append(
+                            {
+                                "role": "system",
+                                "content": (
+                                    "最近多次工具调用均失败。不要重复相同调用；请尝试可用的替代工具、"
+                                    "调整参数，或基于已知信息完成剩余步骤并明确说明限制。"
+                                ),
+                            }
+                        )
                         consecutive_failures = 0
 
                 if global_plan_runtime is not None:
                     current_global_step = global_plan_runtime.current_step()
-                    current_results = [
-                        call.result for call in all_tool_calls[tool_count_before_step:]
-                    ]
+                    current_results = [call.result for call in all_tool_calls[tool_count_before_step:]]
                     if current_global_step is not None and current_results:
                         observation = global_plan_verifiers.verify(
                             str(current_global_step.owner or "super_agent"),
@@ -2018,13 +2046,15 @@ class AgentRuntime:
                         global_plan_runtime.apply_observation(observation)
                         await checkpoint_global_plan(step + 1)
                         if observation.outcome == "passed":
-                            messages.append({
-                                "role": "system",
-                                "content": (
-                                    f"全局计划步骤 {current_global_step.id} 已通过Verifier并完成。"
-                                    "下一轮只执行新的当前步骤。"
-                                ),
-                            })
+                            messages.append(
+                                {
+                                    "role": "system",
+                                    "content": (
+                                        f"全局计划步骤 {current_global_step.id} 已通过Verifier并完成。"
+                                        "下一轮只执行新的当前步骤。"
+                                    ),
+                                }
+                            )
                         elif observation.outcome == "blocked":
                             last_content = "全局计划当前步骤被外部状态阻塞，需要用户操作后继续。"
                             break
@@ -2036,20 +2066,24 @@ class AgentRuntime:
                                 or observation.outcome == "failed"
                             )
                             if should_replan and global_replan_count < 1:
-                                revised_plan, clarification, replan_tokens, revised_source = (
-                                    await _request_subagent_plan(
-                                        system_prompt=str(messages[0].get("content") or ""),
-                                        task=global_task,
-                                        model_name=model_name,
-                                        model_config=model_config,
-                                        previous_plan=global_plan_runtime.model_dump(
-                                            by_alias=True, mode="json"
-                                        ),
-                                        observations=[{
+                                await release_transaction_before_external_wait(session)
+                                (
+                                    revised_plan,
+                                    clarification,
+                                    replan_tokens,
+                                    revised_source,
+                                ) = await _request_subagent_plan(
+                                    system_prompt=str(messages[0].get("content") or ""),
+                                    task=global_task,
+                                    model_name=model_name,
+                                    model_config=model_config,
+                                    previous_plan=global_plan_runtime.model_dump(by_alias=True, mode="json"),
+                                    observations=[
+                                        {
                                             "stepId": current_global_step.id,
                                             **observation.model_dump(by_alias=True, mode="json"),
-                                        }],
-                                    )
+                                        }
+                                    ],
                                 )
                                 for key in total_tokens:
                                     total_tokens[key] += replan_tokens.get(key, 0)
@@ -2061,34 +2095,36 @@ class AgentRuntime:
                                     global_plan_runtime.apply_revised_plan(revised_plan)
                                     global_plan_source = revised_source
                                     await checkpoint_global_plan(step + 1)
-                                    await _emit_progress(progress_callback, {
-                                        "type": "global_plan_replanned",
-                                        "replanCount": global_replan_count,
-                                        "stepCount": len(global_plan_runtime.steps),
-                                        "source": revised_source,
-                                    })
+                                    await _emit_progress(
+                                        progress_callback,
+                                        {
+                                            "type": "global_plan_replanned",
+                                            "replanCount": global_replan_count,
+                                            "stepCount": len(global_plan_runtime.steps),
+                                            "source": revised_source,
+                                        },
+                                    )
             else:
                 if global_plan_runtime is not None and not global_plan_runtime.completed:
-                    messages.append({
-                        "role": "system",
-                        "content": (
-                            "全局计划尚未通过最终验收，不能提前结束。"
-                            "请执行当前计划步骤；若确有外部阻塞，请明确说明阻塞证据。"
-                        ),
-                    })
+                    messages.append(
+                        {
+                            "role": "system",
+                            "content": (
+                                "全局计划尚未通过最终验收，不能提前结束。"
+                                "请执行当前计划步骤；若确有外部阻塞，请明确说明阻塞证据。"
+                            ),
+                        }
+                    )
                     continue
                 # 模型没有返回 tool_calls，循环结束
                 break
 
         # ── 构建结果 ──
         was_aborted = abort_signal is not None and abort_signal.is_aborted
-        needs_final_synthesis = (
-            not was_aborted
-            and last_step_had_tool_calls
-            and len(all_tool_calls) > 0
-        )
+        needs_final_synthesis = not was_aborted and last_step_had_tool_calls and len(all_tool_calls) > 0
         if needs_final_synthesis:
             try:
+                await release_transaction_before_external_wait(session)
                 synthesis = await self._synthesize_final_answer(
                     messages=messages,
                     model_name=model_name,
@@ -2107,11 +2143,7 @@ class AgentRuntime:
                     str(exc)[:200],
                 )
         structured = self._extract_structured(last_content)
-        global_judgement = (
-            judge_plan_completion(global_plan_runtime)
-            if global_plan_runtime is not None
-            else None
-        )
+        global_judgement = judge_plan_completion(global_plan_runtime) if global_plan_runtime is not None else None
         if global_plan_runtime is not None:
             structured["globalPlanRuntime"] = global_plan_runtime.model_dump(by_alias=True, mode="json")
             structured["finalJudge"] = global_judgement.model_dump(by_alias=True, mode="json")
@@ -2145,14 +2177,17 @@ class AgentRuntime:
             total_tokens,
             safe_log_preview(summary),
         )
-        await _emit_progress(progress_callback, {
-            "type": "runtime_completed",
-            "workflowId": request.workflow_id,
-            "status": status,
-            "toolCallCount": len(all_tool_calls),
-            "errorCount": len(all_errors),
-            "tokens": total_tokens,
-        })
+        await _emit_progress(
+            progress_callback,
+            {
+                "type": "runtime_completed",
+                "workflowId": request.workflow_id,
+                "status": status,
+                "toolCallCount": len(all_tool_calls),
+                "errorCount": len(all_errors),
+                "tokens": total_tokens,
+            },
+        )
 
         # ── 保存/更新 runtime 状态（用于 resume）──
         if save_state and conversation_id and session:
@@ -2161,6 +2196,7 @@ class AgentRuntime:
                 save_runtime_state,
                 update_runtime_state,
             )
+
             try:
                 error_msg = all_errors[-1] if all_errors else None
                 if runtime_state_id:
@@ -2275,11 +2311,16 @@ class AgentRuntime:
                 abort_signal=abort_signal,
                 model_name=model_name,
             )
-            return response.text, {
-                "prompt": response.input_tokens,
-                "completion": response.output_tokens,
-                "total": response.input_tokens + response.output_tokens,
-            }, response.tool_calls, response.finish_reason
+            return (
+                response.text,
+                {
+                    "prompt": response.input_tokens,
+                    "completion": response.output_tokens,
+                    "total": response.input_tokens + response.output_tokens,
+                },
+                response.tool_calls,
+                response.finish_reason,
+            )
 
         provider = create_provider("mock", "local://mock", "")
         response = await provider.chat_completion(
@@ -2291,11 +2332,16 @@ class AgentRuntime:
             thinking_level=thinking_level,
             previous_interaction_id=request.previous_interaction_id if request else None,
         )
-        return response.text, {
-            "prompt": response.input_tokens,
-            "completion": response.output_tokens,
-            "total": response.input_tokens + response.output_tokens,
-        }, response.tool_calls, response.finish_reason
+        return (
+            response.text,
+            {
+                "prompt": response.input_tokens,
+                "completion": response.output_tokens,
+                "total": response.input_tokens + response.output_tokens,
+            },
+            response.tool_calls,
+            response.finish_reason,
+        )
 
     async def _call_model_streaming(
         self,
@@ -2563,11 +2609,16 @@ class AgentRuntime:
                     args = {}
                 tool_calls_list.append({"id": tc["id"], "name": tc["name"], "arguments": args})
 
-        stream_result = collected_text, {
-            "prompt": input_tokens,
-            "completion": output_tokens,
-            "total": input_tokens + output_tokens,
-        }, tool_calls_list, finish_reason
+        stream_result = (
+            collected_text,
+            {
+                "prompt": input_tokens,
+                "completion": output_tokens,
+                "total": input_tokens + output_tokens,
+            },
+            tool_calls_list,
+            finish_reason,
+        )
         return await _retry_empty_response_once(stream_result, reason="stream_completed")
 
     async def _abortable_chat(
@@ -2644,14 +2695,16 @@ class AgentRuntime:
         abort_signal: AbortSignal | None = None,
     ) -> str:
         synthesis_messages = list(messages)
-        synthesis_messages.append({
-            "role": "system",
-            "content": (
-                "You have already executed the necessary tools. "
-                "Do not call any more tools. "
-                "Based only on the conversation and tool results above, provide the final user-facing answer now."
-            ),
-        })
+        synthesis_messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "You have already executed the necessary tools. "
+                    "Do not call any more tools. "
+                    "Based only on the conversation and tool results above, provide the final user-facing answer now."
+                ),
+            }
+        )
         for attempt in range(2):
             model_messages, _ = await model_request(synthesis_messages, None)
             content, tokens, calls, finish_reason = await self._call_model(

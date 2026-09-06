@@ -42,7 +42,10 @@ class Settings(BaseSettings):
     smtp_use_ssl: bool = False
     # Comma-separated security recipients. Empty keeps alerts disabled.
     audit_alert_emails: str = ""
-    audit_alert_actions: str = "auth.password_reset_completed,auth.password_changed,auth.session_revoked,workspace.member.removed,workspace.owner.transferred,workspace.invitation.revoked"
+    audit_alert_actions: str = (
+        "auth.password_reset_completed,auth.password_changed,auth.session_revoked,"
+        "workspace.member.removed,workspace.owner.transferred,workspace.invitation.revoked"
+    )
     audit_alert_dedup_seconds: int = 300
     api_encryption_key: str = ""
     debug: bool = True
@@ -73,6 +76,9 @@ class Settings(BaseSettings):
     model_http_retry_max_delay_ms: int = 8000
     model_http_trust_env: bool = False
     agent_max_completion_tokens: int = 12000
+    agent_event_retention_days: int = 30
+    agent_event_retention_interval_seconds: int = 6 * 60 * 60
+    agent_event_retention_batch_size: int = 5000
     # Versioned system prompts: baseline-v1 is replayable; v2 uses PromptBlock composition.
     agent_prompt_profile_version: str = "v2"
 

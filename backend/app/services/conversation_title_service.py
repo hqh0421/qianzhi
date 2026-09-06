@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.model.openai_provider import create_provider
 from app.libs.logging import get_logger, safe_log_preview
 from app.models.conversation import Conversation
@@ -51,6 +52,7 @@ async def auto_title_after_first_turn(
         if memory.get("autoTitleGenerated"):
             return None
 
+        await release_transaction_before_external_wait(session)
         title = await _generate_title(user_prompt, assistant_response, model_config)
         if not title:
             return None

@@ -1,13 +1,23 @@
 """Opt-in high-code Harness backed by the actual LangChain/LangGraph engine."""
 
 from app.core.agent.framework.contracts import AgentDefinition
+from app.core.agent.framework.langchain_model import create_langchain_chat_model, model_config_fingerprint
 from app.core.agent.framework.langchain_tools import adapt_tool
 from app.core.agent.langgraph_runtime import LangGraphRuntime
 from app.core.agent.tools.registry import AgentToolRegistry
 
 
 def create_langgraph_agent(
-    definition: AgentDefinition, *, model, tools, checkpointer, revision: str, middleware=(), persistence=None,
+    definition: AgentDefinition,
+    *,
+    model=None,
+    model_config=None,
+    model_provider=None,
+    tools,
+    checkpointer,
+    revision: str,
+    middleware=(),
+    persistence=None,
 ) -> LangGraphRuntime:
     """The trusted host resolves identity, tool implementations, model and persistence.
 
@@ -16,6 +26,11 @@ def create_langgraph_agent(
     """
     if not revision or checkpointer is None:
         raise ValueError("Explicit host revision and checkpointer are required")
+    if (model is None) == (model_config is None):
+        raise ValueError("Provide exactly one of model or model_config")
+    if model_config is not None:
+        model = create_langchain_chat_model(model_config, provider=model_provider)
+        revision = f"{revision}:model:{model_config_fingerprint(model_config)}"
     if persistence is not None and persistence.checkpointer is not checkpointer:
         raise ValueError("Checkpointer must belong to the supplied open persistence resources")
     if definition.execution_mode not in ("react", "function_calling"):
@@ -33,8 +48,15 @@ def create_langgraph_agent(
     for tool in available.values():
         registry.register(tool)
     return LangGraphRuntime(
-        definition, model, [adapt_tool(available[name], registry) for name in definition.tools],
-        checkpointer=checkpointer, middleware=middleware, revision=revision, persistence=persistence,
-        tool_fingerprint=[(name, available[name].requires_approval, available[name].input_model.model_json_schema())
-                          for name in definition.tools],
+        definition,
+        model,
+        [adapt_tool(available[name], registry) for name in definition.tools],
+        checkpointer=checkpointer,
+        middleware=middleware,
+        revision=revision,
+        persistence=persistence,
+        tool_fingerprint=[
+            (name, available[name].requires_approval, available[name].input_model.model_json_schema())
+            for name in definition.tools
+        ],
     )

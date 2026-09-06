@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
+from uuid import uuid4
 from weakref import WeakValueDictionary
 
 from langchain.agents import AgentState, create_agent
@@ -14,6 +15,7 @@ from langgraph.types import Command
 
 from app.core.agent.framework.contracts import AgentExecutionContext
 from app.core.agent.framework.langchain_tools import HostInvocation, digest, get_host, host_invocation
+from app.core.agent.prompts.quality import prompt_attribution
 
 # Same-process exclusion also covers separately constructed Harness objects sharing a saver.
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
@@ -32,9 +34,16 @@ class HostModelBoundary(AgentMiddleware):
         if host.model_calls >= host.definition.max_steps:
             raise RuntimeError("Agent model-call budget exhausted")
         host.model_calls += 1
-        result = await handler(request)
+        await host.emit("model", "started", "running", detail={"attempt": host.model_calls})
+        try:
+            result = await handler(request)
+        except BaseException:
+            await host.emit("model", "completed", "failed", detail={"attempt": host.model_calls})
+            raise
+        await host.emit("model", "completed", "succeeded", detail={"attempt": host.model_calls})
         return ExtendedModelResponse(
-            model_response=result, command=Command(update={"qianzhi_model_calls": host.model_calls}),
+            model_response=result,
+            command=Command(update={"qianzhi_model_calls": host.model_calls}),
         )
 
 
@@ -43,6 +52,7 @@ class GraphRunResult:
     status: str
     state: dict
     interrupts: tuple
+    events: tuple = ()
 
     @property
     def content(self):
@@ -52,23 +62,47 @@ class GraphRunResult:
 
 class LangGraphRuntime:
     def __init__(
-        self, definition, model, tools, *, checkpointer, middleware, revision, tool_fingerprint, persistence=None,
+        self,
+        definition,
+        model,
+        tools,
+        *,
+        checkpointer,
+        middleware,
+        revision,
+        tool_fingerprint,
+        persistence=None,
     ):
         self.definition = definition
         self.persistence = persistence
         self.binding = digest({"definition": definition.model_dump(), "revision": revision, "tools": tool_fingerprint})
         self._graph = create_agent(
-            model=model, tools=tools, system_prompt=definition.system_prompt or None,
-            middleware=[*middleware, HostModelBoundary()], state_schema=BoundAgentState, checkpointer=checkpointer,
+            model=model,
+            tools=tools,
+            system_prompt=definition.system_prompt or None,
+            middleware=[*middleware, HostModelBoundary()],
+            state_schema=BoundAgentState,
+            checkpointer=checkpointer,
         )
 
     def _config(self, context):
-        if not isinstance(context, AgentExecutionContext) or not all((
-            context.workspace_id, context.conversation_id, context.actor_user_id,
-        )):
+        if not isinstance(context, AgentExecutionContext) or not all(
+            (
+                context.workspace_id,
+                context.conversation_id,
+                context.actor_user_id,
+            )
+        ):
             raise PermissionError("Authenticated workspace, conversation and actor are required")
-        thread_id = digest(["qianzhi-langgraph-v1", self.definition.name, context.workspace_id,
-                            context.conversation_id, context.actor_user_id])
+        thread_id = digest(
+            [
+                "qianzhi-langgraph-v1",
+                self.definition.name,
+                context.workspace_id,
+                context.conversation_id,
+                context.actor_user_id,
+            ]
+        )
         return {"configurable": {"thread_id": thread_id}, "recursion_limit": self.definition.max_steps * 8 + 20}
 
     def _validate_snapshot(self, snapshot):
@@ -115,16 +149,37 @@ class LangGraphRuntime:
                         raise ValueError("Only approve/reject of Harness tool approvals is supported")
                     payload[key] = {"decision": decision, "approval_key": item["approval_key"]}
                 value = Command(resume=payload)
-            host = HostInvocation(context, self.definition, self.binding, thread_id,
-                                  model_calls=snapshot.values.get("qianzhi_model_calls", 0), persistence_lease=lease)
-            host.check_cancelled()
+            host = HostInvocation(
+                context,
+                self.definition,
+                self.binding,
+                thread_id,
+                model_calls=snapshot.values.get("qianzhi_model_calls", 0),
+                persistence_lease=lease,
+                run_id=uuid4().hex,
+            )
             token = host_invocation.set(host)
             try:
-                state = await self._execute(value, config, context.abort_signal)
+                await host.emit(
+                    "run",
+                    "started",
+                    "running",
+                    name=self.definition.name,
+                    detail={"prompt": prompt_attribution(self.definition.system_prompt)},
+                )
+                try:
+                    host.check_cancelled()
+                    state = await self._execute(value, config, context.abort_signal)
+                except BaseException as exc:
+                    status = "aborted" if isinstance(exc, asyncio.CancelledError) else "failed"
+                    await host.emit("run", "completed", status, name=self.definition.name)
+                    raise
+                interruptions = tuple(state.get("__interrupt__", ()))
+                status = "waiting_approval" if interruptions else "succeeded"
+                await host.emit("run", "completed", status, name=self.definition.name)
             finally:
                 host_invocation.reset(token)
-            interruptions = tuple(state.get("__interrupt__", ()))
-            return GraphRunResult("waiting_approval" if interruptions else "succeeded", state, interruptions)
+            return GraphRunResult(status, state, interruptions, tuple(host.events))
 
     async def _execute(self, value, config, abort_signal):
         if abort_signal is None:
@@ -152,8 +207,9 @@ class LangGraphRuntime:
 
     async def reconcile_tool(self, execution_key, *, context, evidence, result=None, confirmed_no_effect=False):
         """Trusted host supplies external evidence; this is never an automatic retry policy."""
-        return await self._ledger_action(context, execution_key, evidence=evidence, result=result,
-                                         confirmed_no_effect=confirmed_no_effect)
+        return await self._ledger_action(
+            context, execution_key, evidence=evidence, result=result, confirmed_no_effect=confirmed_no_effect
+        )
 
     async def _ledger_action(self, context, execution_key, **resolution):
         if self.persistence is None:
