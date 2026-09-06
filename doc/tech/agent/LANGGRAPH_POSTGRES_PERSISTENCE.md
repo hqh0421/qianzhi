@@ -4,6 +4,8 @@
 
 `PostgresAgentPersistence` 复用上游 AsyncPostgresSaver，同时提供跨进程运行互斥、工具执行账本和人工核对记录。图执行使用 `durability="sync"`，在推进下一步前等待检查点提交。宿主业务 session 不再承担原生图检查点的提交职责。
 
+生产部署由 Alembic `20260906_0060` 预建 `qianzhi_agent_runtime`，结构固定对应 `langgraph-checkpoint-postgres` 3.1.2 的 migrations 0..9；API lifespan 只以 `setup=False` 打开进程级 saver，并验证版本及账本表。未升级数据库时启动直接失败，不在请求或启动阶段机会式执行上游 DDL。`setup=True` 仅用于隔离评测和显式初始化。
+
 ## 接入和迁移
 
 依赖固定在 backend 的 langchain extra：LangGraph 1.2.11、langgraph-checkpoint-postgres 3.1.2、psycopg 3.3.5；完整制品来源与哈希在 backend/uv.lock。

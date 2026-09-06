@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     agent_event_retention_days: int = 30
     agent_event_retention_interval_seconds: int = 6 * 60 * 60
     agent_event_retention_batch_size: int = 5000
+    agent_langgraph_schema: str = "qianzhi_agent_runtime"
     # Versioned system prompts: baseline-v1 is replayable; v2 uses PromptBlock composition.
     agent_prompt_profile_version: str = "v2"
 

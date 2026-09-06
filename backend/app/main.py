@@ -34,6 +34,7 @@ from app.api.v1 import (
 from app.config import settings
 from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
 from app.services.agent_event_store import agent_event_retention_loop
+from app.services.agent_native_runtime_resources import agent_native_runtime_resources
 from app.services.object_storage_service import ObjectStorageService
 from app.services.workflow_schedule_service import scheduler_loop
 
@@ -102,10 +103,15 @@ async def lifespan(app: FastAPI):
     # V1 single-instance scheduler. Distributed coordination remains a V2 concern.
     schedule_task = asyncio.create_task(scheduler_loop())
     event_retention_task = asyncio.create_task(agent_event_retention_loop())
-    yield
-    schedule_task.cancel()
-    event_retention_task.cancel()
-    await asyncio.gather(schedule_task, event_retention_task, return_exceptions=True)
+    try:
+        await agent_native_runtime_resources.start()
+        logger.info("Native Agent runtime persistence initialized")
+        yield
+    finally:
+        schedule_task.cancel()
+        event_retention_task.cancel()
+        await asyncio.gather(schedule_task, event_retention_task, return_exceptions=True)
+        await agent_native_runtime_resources.stop()
 
     # TODO: 关闭 Redis 连接
     logger.info("=== Qianzhi API stopped ===")

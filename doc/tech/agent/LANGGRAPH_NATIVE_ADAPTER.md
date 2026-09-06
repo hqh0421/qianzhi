@@ -12,7 +12,7 @@
 | Runtime | `backend/app/core/agent/langgraph_runtime.py` | 原生图执行、上下文绑定、审批恢复、失败任务重试、取消、模型预算、历史读取 |
 | Harness | `backend/app/core/agent/harness/langgraph.py` | 从版本化定义与宿主提供的模型、工具、checkpointer、middleware 组装原生执行对象 |
 
-后端新增 `langchain` 可选依赖组：LangChain 1.3.18、LangGraph 1.2.11。已完成完整后端 lock、安装和运行验证；版本集合核对没有升级或删除旧包。uv 同时将旧镜像制品地址规范为当前默认的 PyPI 官方地址，因此锁文件文本变更较大。Deep Agents 仍只安装在独立评测环境，未声称其完整后端依赖与能力已接入。
+LangChain 1.3.18、LangGraph 1.2.11、`langgraph-checkpoint-postgres` 3.1.2 与 psycopg 3 已从可选 extra 提升为后端正式生产依赖。完整 lock 固定版本，既有生产镜像的 `uv sync --frozen --no-dev` 会直接安装。Deep Agents 仍只安装在独立评测环境，未声称其完整后端依赖与能力已接入。
 
 ## 使用
 
@@ -80,4 +80,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。持久路径的平台工具事务契约（session_factory、提交顺序、失败回滚）及事件跨进程持久重放/保留门禁均已验证。Rank 2 第一批已让默认 Runtime、子智能体和直连模型入口在外部模型等待前结束活动事务，主 Runtime 的真实 PostgreSQL 门禁不再出现 `idle in transaction`；这不等于默认链已原生化或工具 session 已完全隔离。下一步迁移默认链并接入前端断线续传；状态编辑/分叉、通用子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已先修复默认路径模型等待事务，再由 Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一打开/关闭进程级 saver，schema 缺失或过旧时拒绝启动。持久事件跨进程重放/保留门禁也已验证。这些前置不等于默认链已原生化或工具 session 已完全隔离。下一步迁移默认链并接入前端断线续传；状态编辑/分叉、通用子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。

@@ -55,6 +55,7 @@
 - 当前文件/Skill/RPA 工具已有各自服务；优先复用，Filesystem backend 与 Sandbox backend 不能仅靠类名宣称隔离成立。
 - V2 主提示词及内置子智能体最终运行 Prompt 已具备确定性 Manifest 和静态安全/预算门禁；这只证明工程可追踪和防回归，固定真实任务质量、跨模型对照与灰度阈值仍未完成。
 - 默认链已先关闭模型等待期间的共享事务：主 Runtime、子智能体和直连聊天入口在规划/模型/复核/总结前采用 step-scoped transaction，真实 PostgreSQL 已验证主 Runtime 回调期间不处于 `idle in transaction`。
+- Native Runtime 的固定版本依赖已进入生产安装；上游 PostgreSQL saver/工具账本由 Alembic `20260906_0060` 建表，API 进程级生命周期统一持有并校验资源，不再把 checkpointer 当作高码调用者自行拼装的临时对象。
 - 三层架构不是“已完善”：默认生产链尚未迁移到原生路径；工具独立 session、前端事件续传、B2 调度容量、跨会话 Store、强隔离 Backend 和 Package/CLI 均未闭环。优先级与证据见长期对齐进度的 2026-09-06 审计。
 - 实施证据归档为[三层架构验收记录](../../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md)。
 

@@ -88,7 +88,7 @@
 | Rank | 类别 | 事项 | 依据与完成边界 |
 | --- | --- | --- | --- |
 | 1 | Must | 租户绑定的持久事件日志与游标重放 | **后端闭环完成**：独立表、复合租户外键、跨进程原子去重、安全白名单、跨连接 `after` 游标/IDOR 及有界保留任务均经真实 PostgreSQL 验证；前端续传随 Rank 2 默认链接入 |
-| 2 | Must | 默认 Agent 主链迁移与共享 session 长事务修复 | **进行中**：模型等待边界已改为 step-scoped commit/失败事务 rollback，默认 Runtime 的真实 PostgreSQL 门禁通过；仍须迁移原生主链、隔离工具会话、接入前端续传并补全端点级回归 |
+| 2 | Must | 默认 Agent 主链迁移与共享 session 长事务修复 | **进行中**：模型等待边界已修复；Native 依赖已进入生产安装，固定 saver/工具账本 schema 由 Alembic 管理且进程级资源生命周期已接通。仍须迁移主链、隔离工具会话、接入前端续传并补全端点级回归 |
 | 3 | Must | B2 队列、租约、deadline、幂等和容量门禁 | 长任务与跨实例正确性的生产前置条件；须覆盖网络分区、租约 fencing、取消传播和固定负载 |
 | 4 | Must | 强隔离 Sandbox/Filesystem Backend | Harness H06 仍为 S0；未完成前不能开放不可信代码、模板或任意文件环境 |
 | 5 | Should | Prompt 固定任务集与跨模型发布阈值 | 本批只闭环静态安全/结构门禁；回答质量、工具选择、成本和方差仍须真实模型评测 |
@@ -97,7 +97,17 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 最新批次闭环记录（Rank 2 第一批：默认链模型等待事务边界）
+## 5. 最新批次闭环记录（Rank 2 第二批：Native 生产依赖与持久资源）
+
+- 已完成：把已锁定的 LangChain 1.3.18、LangGraph 1.2.11、`langgraph-checkpoint-postgres` 3.1.2 和 psycopg 3 从可选 extra 提升为后端正式依赖；生产镜像既有 `uv sync --frozen --no-dev` 会直接安装，不再出现代码已接入但镜像无法导入。
+- 数据库基线：Alembic `20260906_0060` 建立 `qianzhi_agent_runtime` checkpoint、blob、write、上游迁移账本、工具执行账本和人工核对表；结构对应固定 saver 的 migrations 0..9。索引在 Alembic 事务内一次性创建，API 启动不运行机会式 DDL。
+- 资源所有权：新增 API 进程级 Native Runtime 资源管理器，在 FastAPI lifespan 中打开一次上游 PostgreSQL saver、关闭时统一释放；请求后续只借用该资源，不各自创建第二套 checkpointer。
+- 启动门禁：`PostgresAgentPersistence.open(setup=False)` 会核对上游 migration 版本及工具账本表，未执行 Alembic 或 schema 过旧时 fail closed，并提示先升级数据库。`setup=True` 只保留给显式评测/迁移场景。
+- 静态证据：依赖锁重新解析成功，范围内 Ruff 和补丁检查通过；Alembic 只有唯一 head `20260906_0060`，开发 PostgreSQL 已实际从 `0059` 升到 `0060`。按用户要求本批不运行测试。
+- 边界：这是默认链切换的生产前置，不宣称 `/chat` 已由 LangGraph 执行；原生工具仍须补齐动态 schema、子智能体审批恢复和旧响应映射，完成后才能切换默认入口。
+- 下一步：先把主链固定 Profile 和子智能体委派适配为 Native tool/subgraph，再复用 `agent_run_events`/SSE 输出兼容响应；通过可回滚配置完成默认入口切换。
+
+## 6. 上一批闭环记录（Rank 2 第一批：默认链模型等待事务边界）
 
 - 已完成：新增默认链事务边界助手；活动事务在规划、模型执行、认知复核、重规划和最终总结等外部等待前提交，SQLAlchemy 失败事务改为回滚，避免连接以 `idle in transaction` 占用连接池或阻塞并发 DDL。
 - 覆盖范围：主 `AgentRuntime`、`run_subagent()`、knowledge/file 直连聊天、自动标题和长上下文摘要均复用同一助手；不建立第二套数据库或模型抽象。
@@ -106,7 +116,7 @@
 - 边界：这只关闭 Rank 2 的共享事务第一批，不代表默认 Agent 已迁移到原生 LangGraph；共享工具 session 的彻底隔离、旧新路径差分、前端事件续传和回滚开关仍待闭环。
 - 下一步：复用 Rank 1 的 `agent_run_events` 和现有 SSE，把默认主链迁入统一 Native Runtime；迁移期间保持 API/审批/工具所有权兼容，并补齐端点级 PostgreSQL 与断线续传验收。
 
-## 6. 上一批闭环记录（A2 第四批：持久事件日志与游标重放）
+## 7. 历史批次闭环记录（A2 第四批：持久事件日志与游标重放）
 
 - 已完成：新增 `agent_run_events` 独立追加日志和 Alembic `20260906_0059`；`conversation_id + workspace_id` 复合外键从数据库层阻止跨租户错绑，删除会话级联清理事件。
 - 写入契约：`AgentExecutionContext.event_store` 由宿主注入；Native Runtime 在进度回调前等待短事务落库。`run_id + sequence` 唯一约束配合 PostgreSQL `ON CONFLICT DO NOTHING`，重试不会产生重复事件。
@@ -117,7 +127,7 @@
 - 边界：Rank 1 后端闭环不代表 R06 整项达到 S3；可选 Native 路径尚未切为平台默认链，前端当前也没有消费这套 Native 持久事件。二者必须在 Rank 2 一起接入并验证断线续传。
 - 下一步：进入 Rank 2，迁移默认 Agent 主链并消除模型等待期间共享 session 长事务；迁移时复用本批事件存储与现有 SSE，不建立第二套事件协议。
 
-## 7. 历史批次闭环记录（Prompt 静态质量与最终 Manifest）
+## 8. 历史批次闭环记录（Prompt 静态质量与最终 Manifest）
 
 - 已完成：建立 `validate_prompt_quality()` 固定门禁，校验 Prompt/Manifest 一致性、字符预算、公共协议唯一性、注入防护、审批不可绕过、完成证据和有限恢复；V2 超级智能体在模块加载时、七个内置子智能体在注册时 fail closed。
 - 修复事实缺口：子智能体过去先生成领域 V2 Manifest、再用字符串追加公共安全/执行/澄清协议，最终送模 Prompt 与 Manifest 不一致；现在通过四个确定性 block 统一组装，最终 Manifest 覆盖实际完整 Prompt。
@@ -126,7 +136,7 @@
 - 边界：静态门禁不证明模型回答质量改善，不把测试条数当作任务成功率；固定真实任务集、同模型多 trial、token/延迟/方差和灰度回滚仍未完成，Q04 保持 S0。
 - 下一步：Prompt 方向准备固定任务集，但不在没有真实模型对照时宣称优化收益；Runtime 主线按优先级推进持久事件与默认链迁移。
 
-## 8. 历史批次闭环记录（A2 第三批：运行状态与请求内事件映射）
+## 9. 历史批次闭环记录（A2 第三批：运行状态与请求内事件映射）
 
 - 已完成：新增冻结的 `NativeAgentEvent` envelope；原生 Runtime 为 run/model/tool/approval 产生连续 sequence 和独立 run_id，并将同一批事件同时送入 `progress_callback` 与 `GraphRunResult.events`。
 - 终态规则：成功、审批等待、模型失败、工具失败及预取消均有确定性映射；每次调用固定一个 run started 和一个 run completed，预取消也不会丢失 aborted 终态。
@@ -134,7 +144,7 @@
 - 边界：事件当前只保证请求内有序与结果一致，尚未写入独立持久事件日志；不能用 checkpoint history 冒充跨进程游标重放。本批不宣称默认链已迁移。
 - 下一步：设计并闭环租户绑定的持久事件存储与游标重放，再开始默认链迁移评估及共享 session 长事务修复。
 
-## 9. 历史批次闭环记录（A2 第二批：ModelConfig/provider bridge）
+## 10. 历史批次闭环记录（A2 第二批：ModelConfig/provider bridge）
 
 - 已完成：新增 `QianzhiLangChainChatModel`，将工作区 `ModelConfig` 适配为 LangChain `BaseChatModel`，继续复用现有 Qianzhi provider，不另建供应商注册表；覆盖消息转换、工具 schema/调用、temperature/max_tokens、thinking、usage、finish reason 和流式文本。
 - Harness 接入：`create_langgraph_agent()` 支持 `model` 或 `model_config` 二选一；配置路径自动构造 bridge，模型和凭据变化的非明文指纹进入 revision/checkpoint binding。
@@ -143,7 +153,7 @@
 - 尚存差距：平台运行状态/事件映射、默认链迁移、真实供应商集成门禁、DB 服务故障、网络分区、队列/租约、长稳和真实任务质量未完成。
 - 下一步：闭环运行状态/事件映射，定义统一序列、终态和持久重放契约；之后开始默认链迁移评估，并修复共享 session 长事务问题。
 
-## 10. 历史批次闭环记录（B1 第二批）
+## 11. 历史批次闭环记录（B1 第二批）
 
 - 已完成：持久路径的平台工具事务契约落地。`AgentExecutionContext` 新增 `session_factory`；工具适配在持久模式下为每次调用提供独立会话，成功调用提交业务事务、失败调用回滚，业务提交先于账本完成记录。共享 session 与持久模式并存的拒绝保持不变。
 - 门禁隔离：真实 PostgreSQL 门禁改在专用数据库 `qianzhi_alignment` 运行（默认派生连接首次自动创建；显式 `QIANZHI_ALIGNMENT_POSTGRES_DSN` 覆盖时不创建）。起因：上游 saver setup 的 `CREATE INDEX CONCURRENTLY` 等待同库全部事务，开发库中的运行长事务曾使本门禁八项全部超时。

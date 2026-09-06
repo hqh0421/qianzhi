@@ -42,10 +42,13 @@ class PostgresRunLease:
             (self.thread_id, execution_key, fingerprint, tool_name),
         )
         if await inserted.fetchone() is None:
-            row = await (await self.connection.execute(
-                "SELECT fingerprint, status, result FROM agent_tool_executions "
-                "WHERE thread_id = %s AND execution_key = %s", (self.thread_id, execution_key),
-            )).fetchone()
+            row = await (
+                await self.connection.execute(
+                    "SELECT fingerprint, status, result FROM agent_tool_executions "
+                    "WHERE thread_id = %s AND execution_key = %s",
+                    (self.thread_id, execution_key),
+                )
+            ).fetchone()
             if row["fingerprint"] != fingerprint:
                 raise PermissionError("Saved tool execution does not match current arguments/configuration")
             if row["status"] == "completed":
@@ -63,7 +66,8 @@ class PostgresRunLease:
     async def uncertain_tools(self):
         cursor = await self.connection.execute(
             "SELECT execution_key, tool_name, fingerprint, created_at FROM agent_tool_executions "
-            "WHERE thread_id = %s AND status = 'started' ORDER BY created_at", (self.thread_id,),
+            "WHERE thread_id = %s AND status = 'started' ORDER BY created_at",
+            (self.thread_id,),
         )
         return await cursor.fetchall()
 
@@ -77,17 +81,25 @@ class PostgresRunLease:
                 raise ValueError("Recorded result requires ok and summary fields")
             result = json.dumps(result, ensure_ascii=False)
         async with self.connection.transaction():
-            row = await (await self.connection.execute(
-                "SELECT status FROM agent_tool_executions WHERE thread_id = %s AND execution_key = %s FOR UPDATE",
-                (self.thread_id, execution_key),
-            )).fetchone()
+            row = await (
+                await self.connection.execute(
+                    "SELECT status FROM agent_tool_executions WHERE thread_id = %s AND execution_key = %s FOR UPDATE",
+                    (self.thread_id, execution_key),
+                )
+            ).fetchone()
             if row is None or row["status"] != "started":
                 raise ValueError("Only an unresolved tool execution can be reconciled")
             await self.connection.execute(
                 "INSERT INTO agent_tool_reconciliations "
                 "(thread_id, execution_key, actor, evidence, resolution, result) VALUES (%s,%s,%s,%s,%s,%s)",
-                (self.thread_id, execution_key, actor, evidence,
-                 "retry_confirmed_no_effect" if confirmed_no_effect else "record_result", result),
+                (
+                    self.thread_id,
+                    execution_key,
+                    actor,
+                    evidence,
+                    "retry_confirmed_no_effect" if confirmed_no_effect else "record_result",
+                    result,
+                ),
             )
             if confirmed_no_effect:
                 await self.connection.execute(
@@ -97,7 +109,8 @@ class PostgresRunLease:
             else:
                 await self.connection.execute(
                     "UPDATE agent_tool_executions SET status = 'completed', result = %s, updated_at = now() "
-                    "WHERE thread_id = %s AND execution_key = %s", (result, self.thread_id, execution_key),
+                    "WHERE thread_id = %s AND execution_key = %s",
+                    (result, self.thread_id, execution_key),
                 )
 
 
@@ -113,8 +126,12 @@ class PostgresAgentPersistence:
 
     async def _connect(self):
         return await AsyncConnection.connect(
-            self._conninfo, autocommit=True, prepare_threshold=0, row_factory=dict_row,
-            connect_timeout=5, options=f"-c search_path={self.schema},pg_catalog",
+            self._conninfo,
+            autocommit=True,
+            prepare_threshold=0,
+            row_factory=dict_row,
+            connect_timeout=5,
+            options=f"-c search_path={self.schema},pg_catalog",
         )
 
     @asynccontextmanager
@@ -146,11 +163,34 @@ class PostgresAgentPersistence:
                     )
                 finally:
                     await connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
+            await self._validate_schema(connection, saver)
             self.checkpointer = saver
             try:
                 yield self
             finally:
                 self.checkpointer = None
+
+    async def _validate_schema(self, connection, saver) -> None:
+        """Fail startup when Alembic has not installed the pinned saver schema."""
+        try:
+            row = await (await connection.execute("SELECT max(v) AS version FROM checkpoint_migrations")).fetchone()
+            relations = await (
+                await connection.execute(
+                    "SELECT to_regclass('agent_tool_executions') AS executions, "
+                    "to_regclass('agent_tool_reconciliations') AS reconciliations"
+                )
+            ).fetchone()
+        except Exception as exc:
+            raise RuntimeError(
+                "LangGraph persistence schema is missing; run Alembic upgrade before API startup"
+            ) from exc
+        expected = len(saver.MIGRATIONS) - 1
+        actual = int(row["version"]) if row and row["version"] is not None else -1
+        if actual < expected or not all(relations.values()):
+            raise RuntimeError(
+                f"LangGraph persistence schema is outdated (expected migration {expected}, found {actual}); "
+                "run Alembic upgrade before API startup"
+            )
 
     @asynccontextmanager
     async def lease(self, thread_id):
