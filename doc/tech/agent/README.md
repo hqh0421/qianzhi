@@ -1,15 +1,19 @@
-# Agent 模块技术架构索引
+# Agent 模块文档索引
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
 
-- [Agent 总体架构](AGENT_ARCHITECTURE.md)：规范性总架构、角色边界、工具所有权和验收不变量。
-- [Agent Runtime 实现](AGENT_TECH_IMPLEMENTATION.md)：运行循环、工具调用、状态和实现细节。
-- [系统提示词工程](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)：提示词分层、组合和治理。
-- [会话系统](CONVERSATION_SYSTEM.md)：会话、消息、上下文和恢复。
-- [Agent 三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md)：Framework / Runtime / Harness 职责、实施顺序和验收边界。
-- [Agent Harness](AGENT_HARNESS_ARCHITECTURE.md)：能力组装、内部 SDK 与高码复用实现。
-- [LangGraph 原生适配](LANGGRAPH_NATIVE_ADAPTER.md)：可选高码入口、宿主工具/审批边界、原生检查点及迁移限制。
-- [原生 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)：真实检查点、跨进程互斥、工具结果账本与故障核对流程。
-- [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md)：智能体定义生成、发布和运行边界。
-- [超级智能体 RPA](SUPER_AGENT_RPA_ARCHITECTURE.md)：浏览器任务、登录接管与恢复。
-- [Agent 框架比较](AGENT_FRAMEWORK_COMPARISON.md)：参考架构与技术取舍，属于参考性文档。
+| 类型 | 文件 | 唯一职责 |
+| :--- | :--- | :--- |
+| 主架构 | [Agent 总体架构](AGENT_ARCHITECTURE.md) | 固定 Core、灵活 Profile、执行模式和治理不变量 |
+| 实现说明 | [Agent 技术实现](AGENT_TECH_IMPLEMENTATION.md) | 当前代码、路由、工具所有权、迁移和缺口 |
+| 专项规范 | [三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md) | Harness / Framework / Runtime 职责 |
+| 专项规范 | [Agent Harness](AGENT_HARNESS_ARCHITECTURE.md) | 能力组装、内部 SDK、高码入口和上下文策略 |
+| 专项规范 | [会话系统](CONVERSATION_SYSTEM.md) | 会话、消息、并发、幂等和恢复 |
+| 专项规范 | [系统提示词工程](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) | Prompt 组装、版本、Manifest 和评测 |
+| 专项规范 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | 草稿、校验、试运行和发布 |
+| 专项规范 | [Browser RPA](SUPER_AGENT_RPA_ARCHITECTURE.md) | Browser Task、Runner、回放、自愈和审批 |
+| 可选适配 | [LangGraph 原生适配](LANGGRAPH_NATIVE_ADAPTER.md) | 可选上游执行路径的适配边界 |
+| 可选适配 | [LangGraph PostgreSQL](LANGGRAPH_POSTGRES_PERSISTENCE.md) | 可选路径的持久执行 |
+| 参考 | [框架比较](AGENT_FRAMEWORK_COMPARISON.md) | 外部框架事实和技术取舍，不代表已实现 |
+
+产品范围见[V2 产品规划](../../prd/v2/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。

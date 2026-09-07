@@ -2,6 +2,8 @@
 
 > 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
 
+> 文档职责：只维护联网与 Skill 的产品问题、范围、优先级和验收。抓取链路见[动态页面技术架构](../../tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)，Skill 执行见[Skill Runner](../../tech/skills/SKILL_RUNNER_ARCHITECTURE.md)，当前状态见[动态页面进度](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)。
+
 版本：V2.0
 
 更新时间：2026-08-28
@@ -83,4 +85,3 @@ V2 首轮优先处理以下两条用户可直接感知的主链，完成前不�
 - 联网：`backend/app/core/agent/tools/web_fetch.py`、`web_retrieval.py`、`dynamic_web.py`、搜索节点及对应测试。
 - Skill：`backend/app/services/workspace_skill_runner_service.py`、`workspace_skill_service.py`、Agent payload/handler、会话工具调用展示及对应测试。
 - 共同基础：Agent Runtime 的 Run/Step/Trace、结构化错误、SSE 事件、指标与审计。
-

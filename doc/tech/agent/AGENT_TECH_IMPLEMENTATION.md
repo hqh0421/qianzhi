@@ -2,6 +2,8 @@
 
 > 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
 
+> 文档职责：当前代码映射、兼容路径、迁移记录和实现缺口。规范性 Core/Profile 边界以[Agent 总体架构](AGENT_ARCHITECTURE.md)为准；本文中的历史目标图不得覆盖主架构。
+
 更新时间：2026-09-01
 
 AI 生成子智能体专项方案见 [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)。

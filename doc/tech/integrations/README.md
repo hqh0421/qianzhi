@@ -1,10 +1,14 @@
-# Integrations 模块技术架构索引
+# Integrations 模块文档索引
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
 
-- [插件集成](PLUGIN_INTEGRATION_ARCHITECTURE.md)
-- [SaaS 连接器](SAAS_CONNECTOR_ARCHITECTURE.md)
-- [第三方应用市场](THIRD_PARTY_APP_MARKETPLACE.md)
-- [集成资源参数设计](INTEGRATION_RESOURCE_PARAMETER_DESIGN.md)
-- [动态页面抓取](DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)
-- [Notion/MCP/钉钉鉴权 POC](NOTION_MCP_DINGTALK_USER_AUTH_POC.md)
+| 类型 | 文件 | 唯一职责 |
+| :--- | :--- | :--- |
+| 主架构 | [插件与集成](PLUGIN_INTEGRATION_ARCHITECTURE.md) | Tool、MCP、Skill 和动态能力的注册、发现与治理 |
+| 专项规范 | [SaaS 连接器](SAAS_CONNECTOR_ARCHITECTURE.md) | Provider Adapter、OAuth、凭据和调用生命周期 |
+| 专项规范 | [第三方应用市场](THIRD_PARTY_APP_MARKETPLACE.md) | 目录、安装、版本、发布物和运行绑定 |
+| 专项规范 | [资源参数](INTEGRATION_RESOURCE_PARAMETER_DESIGN.md) | 外部动作资源选择和参数契约 |
+| 专项规范 | [动态页面](DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | 搜索、抓取和 Browser 路径的边界 |
+| POC | [授权 POC](NOTION_MCP_DINGTALK_USER_AUTH_POC.md) | 特定厂商验证，不承担通用架构 |
+
+产品范围见[产品对应矩阵](../../TECH_PROGRESS_MAP.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。

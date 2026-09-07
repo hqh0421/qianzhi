@@ -1,6 +1,8 @@
-# V2 Agent 三层架构与实施方案
+# Agent Core 三层职责与实施方案
 
-> 版本 1.1｜2026-09-06｜状态：三层基础改造和局部原生适配已实施；生产闭环未完成｜本文件是三层职责与迁移顺序的规范入口。
+> 文档版本 2.0｜适用版本：V2｜状态：三层基础改造和局部原生适配已实施，生产闭环未完成｜更新时间：2026-09-07｜上级入口：[Agent 总体架构](AGENT_ARCHITECTURE.md)
+
+本文只定义 Agent Core 内部 Harness、Framework、Runtime 的职责和迁移门禁；Profile、执行模式和 Agent 模块总体不变量由[Agent 总体架构](AGENT_ARCHITECTURE.md)统一定义。
 
 ## 1. 决策与范围
 

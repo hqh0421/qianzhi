@@ -1,6 +1,8 @@
 # Agent Harness 实现与高码复用
 
-> 文档版本 2.0｜适用 V2｜更新 2026-09-03｜状态：内部 SDK 基础实现，生产治理独立验收。
+> 文档版本 2.1｜适用版本：V2｜状态：专项实现说明｜更新时间：2026-09-07｜上级入口：[Agent 总体架构](AGENT_ARCHITECTURE.md)
+
+本文只负责 Harness 的能力组装、高码入口和上下文实现，不重复定义 Agent Core、Profile 总模型或产品范围。
 
 三层职责以[三层架构与实施方案](AGENT_THREE_LAYER_ARCHITECTURE.md)为准；[高码工具链规划](../../prd/v2/09-agent-code-development.md)维护 Package/CLI/Git/发布范围。
 

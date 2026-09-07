@@ -2,6 +2,8 @@
 
 > 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
 
+> 文档职责：只维护高码开发的用户范围、交付物和产品验收。Harness、Framework、Runtime、代码目录和接口契约由[Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)及[Harness 实现](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md)负责；现存技术段落仅作为待迁移历史记录，不构成第二套架构。
+
 版本：V2.0
 
 更新时间：2026-08-28

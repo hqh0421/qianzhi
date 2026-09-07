@@ -1,6 +1,10 @@
-# Skills 模块技术架构索引
+# Skills 模块文档索引
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
 
-- [内置 Skills 架构](BUILTIN_SKILLS_ARCHITECTURE.md)
-- [Skill Runner 架构](SKILL_RUNNER_ARCHITECTURE.md)
+| 类型 | 文件 | 唯一职责 |
+| :--- | :--- | :--- |
+| 主架构 | [Skill Runner](SKILL_RUNNER_ARCHITECTURE.md) | Skill 发现、隔离执行、资源配额和产物回传 |
+| 专项规范 | [内置 Skills](BUILTIN_SKILLS_ARCHITECTURE.md) | 内置目录、版本、物化和交付 |
+
+Profile 如何引用 Skill 见[Agent 总体架构](../agent/AGENT_ARCHITECTURE.md)，产品范围见[联网与 Skill 可靠性](../../prd/v2/10-web-and-skill-reliability.md)。

@@ -1,54 +1,69 @@
 # 千智技术架构总入口
 
-> 文档元数据：文档版本 2.0｜适用产品版本 V2｜状态 规范性总入口｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+> 文档版本 3.0｜适用版本：V2｜状态：规范性技术入口｜更新时间：2026-09-07｜上级入口：[文档总入口](../README.md)
 
-`doc/tech/` 只维护架构、契约、边界和开发规范；跨模块完成度与最终验收进入[项目总览](../progress/PROJECT_STATUS.md)，只有未闭环专项保留独立台账。代码事实冲突时，以代码、迁移、测试和[代码事实基线](../CODE_SYNC_BASELINE.md)为准。
+本页定义 V2 技术架构的共同边界并导航到各模块唯一主架构。产品范围见[产品文档入口](../prd/README.md)，实现状态见[项目进度总览](../progress/PROJECT_STATUS.md)。
 
-## 阅读规则
+## 1. V2 总体技术原则
 
-1. 先从产品文档确认版本范围，再阅读对应技术架构。
-2. 技术文档中的“当前实现”只做摘要，并链接项目总览或仍在推进的唯一专项台账。
-3. 调研比较不能写成已实现能力；长期调研移入 `doc/reference/`。
-4. 同一能力不得在多篇技术文档维护独立状态表。
+1. Agent 采用固定 Core 与灵活 Profile；场景扩展不能复制 Runtime。
+2. Harness → Framework → Runtime 是 Agent Core 内部职责分层，不是三套生产执行引擎。
+3. Profile 负责声明能力组合，Runtime 负责强制执行权限、审批、状态和生命周期。
+4. Direct、ReAct、Plan-and-Execute 和 Workflow 共享工具协议、状态、事件、Trace 和错误语义。
+5. Workflow 承担确定性执行；Agent 承担理解、动态决策和异常恢复。
+6. Tool、Skill、MCP、Connector 和 Workflow-as-Tool 通过统一注册与授权边界暴露。
+7. AI OS、Managed VM、Desktop Edge Runtime 和通用 Computer Runtime 不属于 V2 技术范围。
 
-## 文档管理标准
+## 2. 总体结构
 
-1. `doc/tech/README.md` 是唯一总入口；新增技术架构必须先归入模块目录并登记到对应模块索引，再挂到本页。
-2. 总架构和持续维护文档使用中性文件名，文件名不包含 V1/V2；版本信息只写在正文元数据中。
-3. 每篇文档必须在一级标题后包含：`文档版本`、`适用产品版本`、`状态`、`更新时间`、`上级入口`。
-4. 文档版本使用 `主版本.次版本`：架构边界或兼容性变化升级主版本，补充说明和非破坏性调整升级次版本。
-5. 产品范围写入 `doc/prd/v2/`，技术设计写入 `doc/tech/<module>/`，实现进度写入 `doc/progress/`，调研材料写入 `doc/reference/`。
-6. 移动或重命名文档必须同步修复全仓引用并通过 Markdown 本地链接检查；禁止保留两个内容重叠的“总架构”。
+```text
+Product Surface / API / Workflow Node
+                 │
+          Agent Definition
+                 │
+              Profile
+                 │ 组装
+              Harness
+                 │
+             Framework
+                 │
+        Stable Agent Runtime
+        ├── direct / react / plan-and-execute
+        ├── model / tool / subagent
+        ├── state / checkpoint / resume
+        ├── permission / approval
+        └── event / trace / evaluation
+                 │
+        Capability Registries
+        ├── Tool / MCP / Connector
+        ├── Skill
+        ├── Workflow-as-Tool
+        ├── Knowledge / File
+        └── Browser RPA
+```
 
-## 模块入口
+## 3. 大模块与唯一主架构
 
-| 模块 | 模块索引 | 负责范围 |
-| :--- | :--- | :--- |
-| Agent | [agent](agent/README.md) | 主从架构、运行时、会话、提示词、Harness、RPA |
-| Workflow | [workflow](workflow/README.md) | 执行引擎、节点契约、Workflow-as-Tool |
-| Knowledge | [knowledge](knowledge/README.md) | RAG 与 Graph RAG |
-| Platform | [platform](platform/README.md) | 后端、安全、配置、文件、日志、SSE、用户权限 |
-| Integrations | [integrations](integrations/README.md) | 插件、SaaS、MCP、动态网页和应用市场 |
-| Skills | [skills](skills/README.md) | 内置 Skill 与隔离执行器 |
-| Frontend | [frontend](frontend/README.md) | 前端分层、状态和交互架构 |
-
-## 产品对应的技术架构
-
-| 产品能力 | 主技术文档 | 补充规范 | 主进度台账 |
+| 大模块 | 唯一主架构 | 主文件负责 | 细节文件入口 |
 | :--- | :--- | :--- | :--- |
-| 用户、工作区、权限 | [用户管理与权限](platform/USER_MANAGEMENT_REFERENCE.md) | [配置与密钥](platform/CONFIGURATION_STRATEGY.md) | [用户管理](../progress/USER_MANAGEMENT_PROGRESS.md) |
-| 平台整体安全 | [整体安全技术架构](platform/PLATFORM_SECURITY_ARCHITECTURE.md) | [用户管理与权限](platform/USER_MANAGEMENT_REFERENCE.md)、[配置与密钥](platform/CONFIGURATION_STRATEGY.md)、[日志](platform/LOGGING_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| 全局主 Agent、工作流局部编排器、子智能体与会话 | [Agent 总体架构](agent/AGENT_ARCHITECTURE.md)、[Agent Runtime](agent/AGENT_TECH_IMPLEMENTATION.md)、[系统提示词工程](agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[会话系统](agent/CONVERSATION_SYSTEM.md) | [SSE](platform/SSE_TRANSPORT.md)、[主流 Agent 框架对比](agent/AGENT_FRAMEWORK_COMPARISON.md) | [项目总览](../progress/PROJECT_STATUS.md)、[附件 QA](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
-| 智能体库与生成 | [AI Agent 生成](agent/AI_AGENT_GENERATION_ARCHITECTURE.md) | V1 基线、Agent Runtime | [项目总览](../progress/PROJECT_STATUS.md) |
-| Agent SDK、Harness 与高码开发 | [Agent Harness](agent/AGENT_HARNESS_ARCHITECTURE.md)、[AI Agent 生成](agent/AI_AGENT_GENERATION_ARCHITECTURE.md) | [V2 统一规划](../prd/v2/09-agent-code-development.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| 工作流、流程应用 | [统一节点输入契约](workflow/WORKFLOW_NODE_INPUT_CONTRACT.md)、[Workflow-as-Tool](workflow/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[执行引擎](workflow/WORKFLOW_EXECUTION_ENGINE.md) | [节点体系](workflow/NODE_ELEMENTS.md)、[节点开发规范](workflow/NODE_DEV_STANDARDS.md)、[联网查询节点](workflow/WORKFLOW_SEARCH_NODE.md) | [工作流生产化](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |
-| 知识库、RAG、Graph RAG | [RAG](knowledge/RAG_TECH_IMPLEMENTATION.md)、[Graph RAG](knowledge/GRAPH_RAG_KNOWLEDGE_GRAPH_ARCHITECTURE.md) | [文件系统](platform/FILE_SYSTEM_IMPLEMENTATION.md) | [RAG](../progress/RAG_PROGRESS.md)、[Graph RAG](../progress/GRAPH_RAG_PROGRESS.md) |
-| 文件与附件 | [文件系统](platform/FILE_SYSTEM_IMPLEMENTATION.md) | RAG、Agent Runtime | [附件 QA](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
-| 插件、Skill、MCP | [插件集成](integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md)、[Skill Runner](skills/SKILL_RUNNER_ARCHITECTURE.md)、[内置 Skill](skills/BUILTIN_SKILLS_ARCHITECTURE.md) | [配置与密钥](platform/CONFIGURATION_STRATEGY.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| SaaS 连接器和市场 | [SaaS 连接器](integrations/SAAS_CONNECTOR_ARCHITECTURE.md)、[第三方市场](integrations/THIRD_PARTY_APP_MARKETPLACE.md) | [资源参数](integrations/INTEGRATION_RESOURCE_PARAMETER_DESIGN.md)、[授权 POC](integrations/NOTION_MCP_DINGTALK_USER_AUTH_POC.md) | [项目总览](../progress/PROJECT_STATUS.md)、[V2](../prd/v2/README.md) |
-| 动态网页与联网 | [动态页面抓取](integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [联网查询节点](workflow/WORKFLOW_SEARCH_NODE.md) | [动态页面抓取](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
-| 超级智能体 RPA | [超级智能体 RPA](agent/SUPER_AGENT_RPA_ARCHITECTURE.md) | [RPA 产品规划](../prd/v2/11-super-agent-rpa.md)、[动态页面抓取](integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md) | [动态页面抓取](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
-| 平台基础与运行治理 | [技术栈](platform/TECH_STACK_SELECTION.md)、[后端架构](platform/backend-architecture.md) | [日志](platform/LOGGING_ARCHITECTURE.md)、[SSE](platform/SSE_TRANSPORT.md)、[配置](platform/CONFIGURATION_STRATEGY.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| 前端架构 | [前端架构指南](frontend/FRONTEND_ARCHITECTURE.md) | Feature-sliced 分层规则、Controller/API/Store 模式、重构结论、路由映射与结构债务 | [项目总览](../progress/PROJECT_STATUS.md) |
+| Agent Core 与 Profile | [Agent 总体架构](agent/AGENT_ARCHITECTURE.md) | 固定 Core、Profile、执行模式、治理不变量 | [Agent 模块索引](agent/README.md) |
+| Workflow | [工作流执行引擎](workflow/WORKFLOW_EXECUTION_ENGINE.md) | DAG、状态机、节点执行和恢复 | [Workflow 模块索引](workflow/README.md) |
+| Knowledge | [RAG 技术实现](knowledge/RAG_TECH_IMPLEMENTATION.md) | 摄取、索引、检索、引用和数据边界 | [Knowledge 模块索引](knowledge/README.md) |
+| Integrations | [插件与集成架构](integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md) | Tool、MCP、Connector 的统一注册与治理 | [Integrations 模块索引](integrations/README.md) |
+| Skills | [Skill Runner](skills/SKILL_RUNNER_ARCHITECTURE.md) | Skill 发现、隔离执行和产物 | [Skills 模块索引](skills/README.md) |
+| Platform | [后端架构](platform/backend-architecture.md) | API、服务、数据和基础设施边界 | [Platform 模块索引](platform/README.md) |
+| Frontend | [前端架构](frontend/FRONTEND_ARCHITECTURE.md) | 前端分层、状态、API 和交互边界 | [Frontend 模块索引](frontend/README.md) |
 
-完整的产品—技术—进度一一对应关系见[总映射](../TECH_PROGRESS_MAP.md)。
+## 4. 细节文档分类
+
+- **主架构**：定义模块总边界和长期稳定契约，每个大模块只有一篇。
+- **专项规范**：描述主架构中的一个接口、子系统或安全边界，不重复模块总览。
+- **实现说明**：映射当前代码、兼容层和迁移，不重新定义架构。
+- **参考比较**：记录外部方案和取舍，不可作为已实现事实。
+- **验收记录**：保存某次测试证据，不承担持续设计职责。
+
+## 5. 变更控制
+
+改变 Core/Profile 边界、执行语义、工具授权、状态恢复、审批顺序或模块所有权属于架构变更，必须同步更新：对应产品主文件、技术主架构、[全量对应矩阵](../TECH_PROGRESS_MAP.md)、代码事实基线、状态台账和回归测试。
+
+完整产品—技术—状态关系见[全量对应矩阵](../TECH_PROGRESS_MAP.md)。
