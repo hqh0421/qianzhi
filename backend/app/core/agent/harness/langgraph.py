@@ -56,7 +56,13 @@ def create_langgraph_agent(
         revision=revision,
         persistence=persistence,
         tool_fingerprint=[
-            (name, available[name].requires_approval, available[name].input_model.model_json_schema())
+            (
+                name,
+                available[name].requires_approval,
+                available[name].input_schema_override
+                if available[name].input_schema_override is not None
+                else available[name].input_model.model_json_schema(),
+            )
             for name in definition.tools
         ],
     )

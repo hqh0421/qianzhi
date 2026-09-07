@@ -65,11 +65,11 @@ result = await agent.retry(context=authenticated_context)
 ## 权限和恢复约束
 
 - 必须由已认证宿主传入 workspace、conversation、actor。内部 thread_id 从三者及 Agent 名称生成；调用者不能传任意 LangGraph config/Command 读取另一范围。
-- 工具集合必须与定义完全一致；重复、未解析工具、自带工具的 middleware 均拒绝。仅支持类型化 input_model；schema override、允许任意 extra、声明宿主保留字段的工具需要先迁移。
+- 工具集合必须与定义完全一致；重复、未解析工具、自带工具的 middleware 均拒绝。类型化 `input_model` 与平台动态工具的 `input_schema_override` 均受支持：后者以原始 JSON Schema 暴露给模型，同时用收紧为 `extra=forbid` 的运行模型注入 call ID 并二次验证。非对象 schema、开放 `additionalProperties` 或声明宿主保留字段时 fail closed。
 - 输入 schema 不暴露注入的 call ID。身份与 session 来自请求局部 ContextVar，执行时覆盖为宿主值；模型不能指定。
 - deny 优先；写工具使用现有 requires_confirmation 分类及 requires_approval 元数据。中断发生在实际工具入口、最终参数校验之后，批准绑定具体参数、调用 ID、thread 与配置指纹。
 - resume 仅接受当前全部 interrupt ID 的 approve/reject 决策。审批之后 middleware 改写参数会导致指纹不匹配并拒绝执行。编辑、部分批准、自定义中断恢复尚未提供。
-- checkpoint 中保存定义指纹；schema/策略或 revision 改变拒绝读取和恢复。工具实现、模型配置或 middleware 配置变化必须由宿主提升 revision。
+- checkpoint 中保存定义指纹；类型化 schema 或动态 JSON Schema override 的任何变化都会改变 binding，旧 checkpoint 因而拒绝恢复。工具实现、模型配置或 middleware 配置变化必须由宿主提升 revision。
 - 基础模式在同进程相同 thread 上互斥；传入 PostgresAgentPersistence 后增加数据库 session advisory lock 和工具结果账本，并已验证真实进程竞争。基础模式串行访问宿主 AsyncSession；持久模式拒绝共享 session，平台式工具经 context.session_factory 获得每次调用独立的会话，成功调用提交、失败调用回滚，业务提交先于账本完成记录，真实崩溃窗口已验证。容量与网络分区治理尚未完成。
 - 模型包装最内层执行预算校验；成功模型节点的计数进入图状态，审批恢复保留累计计数，外层重试不能在同次 invocation 绕过预算。模型失败后的尝试次数尚无独立持久账本，不代表全局成本精确记账。
 - AbortSignal.wait 将取消传播至运行中的图任务。Python 任务取消不能撤销外部副作用，工具幂等仍需 B1/B2 完成。
@@ -80,4 +80,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已先修复默认路径模型等待事务，再由 Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一打开/关闭进程级 saver，schema 缺失或过旧时拒绝启动。持久事件跨进程重放/保留门禁也已验证。这些前置不等于默认链已原生化或工具 session 已完全隔离。下一步迁移默认链并接入前端断线续传；状态编辑/分叉、通用子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已修复默认路径模型等待事务与工具级独立 Session，并补齐 Native 对工作区 MCP、动态 HTTP/Skill、用户工作流工具所需 JSON Schema override 的适配。Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一打开/关闭进程级 saver，schema 缺失或过旧时拒绝启动。持久事件跨进程重放/保留门禁也已验证。这些前置不等于默认链已原生化。下一步补齐子智能体 Native 委派与旧响应映射，再灰度迁移默认链并接入前端断线续传；状态编辑/分叉、通用子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。

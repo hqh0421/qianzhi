@@ -7,13 +7,14 @@ import hashlib
 import inspect
 import json
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Annotated
+from typing import Annotated, Any
 
 from langchain_core.tools import InjectedToolCallId, StructuredTool
 from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
-from pydantic import create_model
+from pydantic import Field, create_model
 
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
 from app.core.agent.tool_safety import requires_confirmation
@@ -73,6 +74,18 @@ class HostInvocation:
 host_invocation: ContextVar[HostInvocation | None] = ContextVar("langgraph_host_invocation", default=None)
 
 
+class HostStructuredTool(StructuredTool):
+    """StructuredTool that can expose an exact host-owned JSON Schema."""
+
+    model_schema_override: dict[str, Any] | None = Field(default=None, exclude=True)
+
+    @property
+    def tool_call_schema(self):
+        if self.model_schema_override is None:
+            return super().tool_call_schema
+        return {**deepcopy(self.model_schema_override), "description": self.description}
+
+
 def get_host() -> HostInvocation:
     host = host_invocation.get()
     if host is None:
@@ -86,17 +99,33 @@ def digest(value) -> str:
 
 
 def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> StructuredTool:
+    model_schema_override = None
+    input_model = definition.input_model
     if definition.input_schema_override is not None:
-        raise ValueError("LangGraph adapter requires a typed input_model; schema overrides need explicit migration")
+        model_schema_override = deepcopy(definition.input_schema_override)
+        if model_schema_override.get("type", "object") != "object" or not isinstance(
+            model_schema_override.get("properties", {}), dict
+        ):
+            raise ValueError("LangGraph tool schema override must describe an object")
+        reserved_properties = RESERVED & set(model_schema_override.get("properties", {}))
+        if reserved_properties:
+            raise ValueError(f"Tool schema exposes host-reserved fields: {sorted(reserved_properties)}")
+        if model_schema_override.get("additionalProperties") is True:
+            raise ValueError("LangGraph tool schema override must not allow arbitrary extra fields")
+        input_model = type(
+            f"{definition.input_model.__name__}NativeSafe",
+            (definition.input_model,),
+            {"model_config": {**definition.input_model.model_config, "extra": "forbid"}},
+        )
     for name, info in definition.input_model.model_fields.items():
         names = {item for item in (name, info.alias, info.validation_alias) if isinstance(item, str)}
         if names & RESERVED:
             raise ValueError(f"Tool schema exposes host-reserved field: {name}")
-    if definition.input_model.model_config.get("extra") == "allow":
+    if definition.input_schema_override is None and definition.input_model.model_config.get("extra") == "allow":
         raise ValueError("LangGraph tool inputs must not allow arbitrary extra fields")
-    schema = create_model(
+    args_schema = create_model(
         f"{definition.input_model.__name__}WithCallId",
-        __base__=definition.input_model,
+        __base__=input_model,
         qianzhi_call_id=(Annotated[str, InjectedToolCallId], ...),
     )
 
@@ -198,9 +227,10 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                 operation,
             )
 
-    return StructuredTool(
+    return HostStructuredTool(
         name=definition.name,
         description=definition.description,
-        args_schema=schema,
+        args_schema=args_schema,
         coroutine=execute,
+        model_schema_override=model_schema_override,
     )

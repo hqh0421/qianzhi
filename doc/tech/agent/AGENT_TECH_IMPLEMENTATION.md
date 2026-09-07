@@ -876,6 +876,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - 全局主 Agent 多步 tool loop
 - 全局主 Agent 和子智能体并行工具执行（对齐 Sim 的 Promise.allSettled 模式：asyncio.gather + Semaphore + return_exceptions=True）
 - 默认 Runtime 工具级独立 Session 与事务边界（成功提交；失败、异常和审批暂停回滚；所有路径关闭连接）
+- Native LangGraph 已支持平台动态工具 JSON Schema override，覆盖工作区 MCP、动态 HTTP/Skill 和用户工作流工具；模型可见 schema 保真，call ID 与宿主身份继续隐藏注入
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造
