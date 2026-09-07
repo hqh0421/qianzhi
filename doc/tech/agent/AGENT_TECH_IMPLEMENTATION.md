@@ -878,6 +878,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - 默认 Runtime 工具级独立 Session 与事务边界（成功提交；失败、异常和审批暂停回滚；所有路径关闭连接）
 - Native LangGraph 已支持平台动态工具 JSON Schema override，覆盖工作区 MCP、动态 HTTP/Skill 和用户工作流工具；模型可见 schema 保真，call ID 与宿主身份继续隐藏注入
 - Native `GraphRunResult` 已可投影为现有 `AgentRuntimeRunResponse`：正文、工具调用、引用、Token、错误和审批卡片保持公共协议，原生 checkpoint state 不向产品层泄露
+- Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造

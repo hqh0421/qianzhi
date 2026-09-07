@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 
@@ -136,6 +137,101 @@ async def test_approval_and_tool_events_map_to_platform_statuses(tool_ok, tool_s
         ("tool", "started", "running"),
         ("tool", "completed", tool_status),
     ]
+
+
+@pytest.mark.asyncio
+async def test_public_native_approval_is_scope_and_key_bound():
+    executions = []
+
+    async def execute(payload, session):
+        executions.append(payload["value"])
+        return AgentToolExecutionResult(ok=True, summary="done")
+
+    agent = create_langgraph_agent(
+        AgentDefinition(name="public-approval", tools=("action",)),
+        model=Model(request_tool=True),
+        tools=[
+            AgentToolDefinition(
+                name="action",
+                title="Action",
+                description="Act",
+                category="test",
+                input_model=Input,
+                executor=execute,
+                requires_approval=True,
+            )
+        ],
+        checkpointer=InMemorySaver(),
+        revision="v1",
+    )
+    active_context = context([])
+    pending = await agent.run([{"role": "user", "content": "go"}], context=active_context)
+    approval_id = f"native:{pending.thread_id}"
+    approval_key = pending.interrupts[0].value["approval_key"]
+
+    with pytest.raises(PermissionError, match="does not belong"):
+        await agent.resume_public(
+            approval_id="native:another-thread",
+            decision="approve",
+            approval_keys={approval_key},
+            context=active_context,
+        )
+    with pytest.raises(PermissionError, match="no longer match"):
+        await agent.resume_public(
+            approval_id=approval_id,
+            decision="approve",
+            approval_keys={"stale-key"},
+            context=active_context,
+        )
+
+    result = await agent.resume_public(
+        approval_id=approval_id,
+        decision="approve",
+        approval_keys={approval_key},
+        context=active_context,
+    )
+    assert result.status == "succeeded"
+    assert executions == ["x"]
+
+
+@pytest.mark.asyncio
+async def test_public_native_rejection_preserves_feedback_without_execution():
+    executions = []
+
+    async def execute(payload, session):
+        executions.append(payload)
+        return AgentToolExecutionResult(ok=True, summary="done")
+
+    agent = create_langgraph_agent(
+        AgentDefinition(name="public-rejection", tools=("action",)),
+        model=Model(request_tool=True),
+        tools=[
+            AgentToolDefinition(
+                name="action",
+                title="Action",
+                description="Act",
+                category="test",
+                input_model=Input,
+                executor=execute,
+                requires_approval=True,
+            )
+        ],
+        checkpointer=InMemorySaver(),
+        revision="v1",
+    )
+    active_context = AgentExecutionContext(workspace_id="w", conversation_id="reject", actor_user_id="u")
+    pending = await agent.run([{"role": "user", "content": "go"}], context=active_context)
+    result = await agent.resume_public(
+        approval_id=f"native:{pending.thread_id}",
+        decision="reject",
+        feedback="改为只读查询",
+        context=active_context,
+    )
+
+    assert result.status == "succeeded"
+    assert executions == []
+    tool_messages = [message for message in result.state["messages"] if message.type == "tool"]
+    assert "改为只读查询" in json.loads(tool_messages[-1].content)["summary"]
 
 
 @pytest.mark.asyncio

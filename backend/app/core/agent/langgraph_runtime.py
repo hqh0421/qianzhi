@@ -114,9 +114,44 @@ class LangGraphRuntime:
     async def run(self, messages, *, context: AgentExecutionContext):
         return await self._invoke(messages, context=context, decisions=None)
 
-    async def resume(self, decisions: dict[str, str], *, context: AgentExecutionContext):
+    async def resume(self, decisions: dict[str, str | dict], *, context: AgentExecutionContext):
         """Authenticated host chooses approve/reject per pending interrupt ID."""
         return await self._invoke(None, context=context, decisions=decisions)
+
+    async def resume_public(
+        self,
+        *,
+        approval_id: str,
+        decision: str,
+        context: AgentExecutionContext,
+        approval_keys: set[str] | None = None,
+        feedback: str | None = None,
+    ):
+        """Translate the existing public approval contract to Native interrupts."""
+        config = self._config(context)
+        expected_id = f"native:{config['configurable']['thread_id']}"
+        if approval_id != expected_id:
+            raise PermissionError("Approval does not belong to this authenticated Agent thread")
+        if decision not in {"approve", "reject"}:
+            raise ValueError("Native approval decision must be approve or reject")
+        snapshot = await self._graph.aget_state(config)
+        self._validate_snapshot(snapshot)
+        pending = {item.id: item for item in snapshot.interrupts}
+        if not pending:
+            raise ValueError("Native Agent has no pending approvals")
+        current_keys = {
+            str(item.value.get("approval_key") or "")
+            for item in pending.values()
+            if isinstance(item.value, dict) and item.value.get("kind") == "qianzhi_tool_approval"
+        }
+        if len(current_keys) != len(pending) or "" in current_keys:
+            raise ValueError("Native Agent contains unsupported pending interrupts")
+        if decision == "approve" and set(approval_keys or ()) != current_keys:
+            raise PermissionError("Approved tool keys no longer match pending Native calls")
+        decisions = {
+            interrupt_id: {"decision": decision, "feedback": feedback or ""} for interrupt_id in pending
+        }
+        return await self.resume(decisions, context=context)
 
     async def retry(self, *, context: AgentExecutionContext):
         """Resume a failed graph task; completed tool nodes use the saved state."""
@@ -145,11 +180,21 @@ class LangGraphRuntime:
                 if not pending or set(decisions) != set(pending):
                     raise ValueError("Decisions must match all current pending interrupt IDs")
                 payload = {}
-                for key, decision in decisions.items():
+                for key, raw_decision in decisions.items():
                     item = pending[key].value
+                    if isinstance(raw_decision, dict):
+                        decision = str(raw_decision.get("decision") or "")
+                        feedback = str(raw_decision.get("feedback") or "")
+                    else:
+                        decision = raw_decision
+                        feedback = ""
                     if decision not in ("approve", "reject") or item.get("kind") != "qianzhi_tool_approval":
                         raise ValueError("Only approve/reject of Harness tool approvals is supported")
-                    payload[key] = {"decision": decision, "approval_key": item["approval_key"]}
+                    payload[key] = {
+                        "decision": decision,
+                        "approval_key": item["approval_key"],
+                        "feedback": feedback,
+                    }
                 value = Command(resume=payload)
             host = HostInvocation(
                 context,

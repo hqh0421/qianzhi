@@ -55,6 +55,8 @@ result = await agent.retry(context=authenticated_context)
 
 审批中断映射成现有 `approvalRequests` 卡片字段，同时保留 Native thread、run 与 interrupt IDs，供后续 Native resume 路由使用。映射层只输出公共响应字段，不复制 graph state 或 checkpoint。该层只解决响应协议；Native resume 入口接通前不得单独开启默认链灰度。
 
+`LangGraphRuntime.resume_public()` 已把现有 `approvalId + approvalKeys + decision + feedback` 转成 Native interrupt decisions。`approvalId` 必须等于当前认证 workspace/conversation/actor 推导出的 thread 标识；批准时客户端 keys 必须与当前全部 pending calls 精确一致。拒绝无需伪造批准 key，反馈进入拒绝 ToolMessage 供模型重新规划，真实工具不会执行。底层 `resume()` 仍保留给可信高码宿主。
+
 ## 运行事件与持久重放
 
 原生 Runtime 通过 `AgentExecutionContext.progress_callback` 发出统一 `NativeAgentEvent`，同时在 `GraphRunResult.events` 返回同一批不可变事件。每次 run/resume/retry 使用独立 `run_id`，`sequence` 从 1 连续递增：
@@ -74,7 +76,7 @@ result = await agent.retry(context=authenticated_context)
 - 工具集合必须与定义完全一致；重复、未解析工具、自带工具的 middleware 均拒绝。类型化 `input_model` 与平台动态工具的 `input_schema_override` 均受支持：后者以原始 JSON Schema 暴露给模型，同时用收紧为 `extra=forbid` 的运行模型注入 call ID 并二次验证。非对象 schema、开放 `additionalProperties` 或声明宿主保留字段时 fail closed。
 - 输入 schema 不暴露注入的 call ID。身份与 session 来自请求局部 ContextVar，执行时覆盖为宿主值；模型不能指定。
 - deny 优先；写工具使用现有 requires_confirmation 分类及 requires_approval 元数据。中断发生在实际工具入口、最终参数校验之后，批准绑定具体参数、调用 ID、thread 与配置指纹。
-- resume 仅接受当前全部 interrupt ID 的 approve/reject 决策。审批之后 middleware 改写参数会导致指纹不匹配并拒绝执行。编辑、部分批准、自定义中断恢复尚未提供。
+- 内部 resume 仅接受当前全部 interrupt ID 的 approve/reject 决策；公共 resume 额外绑定认证 thread 与当前全部 approval keys。审批之后 middleware 改写参数会导致指纹不匹配并拒绝执行。编辑、部分批准、自定义中断恢复尚未提供。
 - checkpoint 中保存定义指纹；类型化 schema 或动态 JSON Schema override 的任何变化都会改变 binding，旧 checkpoint 因而拒绝恢复。工具实现、模型配置或 middleware 配置变化必须由宿主提升 revision。
 - 基础模式在同进程相同 thread 上互斥；传入 PostgresAgentPersistence 后增加数据库 session advisory lock 和工具结果账本，并已验证真实进程竞争。基础模式串行访问宿主 AsyncSession；持久模式拒绝共享 session，平台式工具经 context.session_factory 获得每次调用独立的会话，成功调用提交、失败调用回滚，业务提交先于账本完成记录，真实崩溃窗口已验证。容量与网络分区治理尚未完成。
 - 模型包装最内层执行预算校验；成功模型节点的计数进入图状态，审批恢复保留累计计数，外层重试不能在同次 invocation 绕过预算。模型失败后的尝试次数尚无独立持久账本，不代表全局成本精确记账。

@@ -164,7 +164,11 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
             if not isinstance(decision, dict) or decision.get("approval_key") != key:
                 raise PermissionError("Approval no longer matches the final tool call")
             if decision.get("decision") == "reject":
-                return json.dumps({"ok": False, "summary": "Tool execution rejected by the user"})
+                feedback = str(decision.get("feedback") or "").strip()
+                summary = "Tool execution rejected by the user"
+                if feedback:
+                    summary += f": {feedback[:500]}"
+                return json.dumps({"ok": False, "summary": summary})
             if decision.get("decision") != "approve":
                 raise PermissionError("Unsupported approval decision")
         # Serialize access to the host's database session. Approval interrupts occur before this lock.
