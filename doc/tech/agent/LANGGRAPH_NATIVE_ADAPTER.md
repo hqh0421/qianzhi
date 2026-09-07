@@ -47,7 +47,13 @@ history = await agent.history(context=authenticated_context)
 result = await agent.retry(context=authenticated_context)
 ```
 
-宿主可传现有工作区 `model_config`，适配器会复用平台 provider、端点、运行参数、思考配置与工具调用协议；也可继续显式传入原生 LangChain `model`，二者必须且只能提供一个。模型配置（包括凭据轮换）的非明文指纹会进入 checkpoint binding，配置改变后拒绝误恢复旧状态。当前 bridge 为异步实现，支持 `ainvoke`/`astream`，不提供同步调用和 stop sequence。`checkpointer` 必须显式提供，示例采用 InMemorySaver。结果保留原生消息、状态与 interrupts，不伪装为旧 AgentRuntimeRunResponse。当前支持 react/function_calling；其他 execution_mode 明确拒绝。
+宿主可传现有工作区 `model_config`，适配器会复用平台 provider、端点、运行参数、思考配置与工具调用协议；也可继续显式传入原生 LangChain `model`，二者必须且只能提供一个。模型配置（包括凭据轮换）的非明文指纹会进入 checkpoint binding，配置改变后拒绝误恢复旧状态。当前 bridge 为异步实现，支持 `ainvoke`/`astream`，不提供同步调用和 stop sequence。`checkpointer` 必须显式提供，示例采用 InMemorySaver。Core 保留原生消息、状态与 interrupts；现有 API 通过 `map_native_run_response()` 投影为统一公共响应，不直接暴露 checkpoint state。当前支持 react/function_calling；其他 execution_mode 明确拒绝。
+
+## 公共响应兼容层
+
+`core/agent/native_response.py` 按 LangChain 标准消息契约，从 `AIMessage.tool_calls` 与配对的 `ToolMessage.tool_call_id` 重建有序工具调用，从 `AIMessage.usage_metadata` 汇总 Token，并兼容文本 content blocks；工具结果继续复用现有 Citation 提取规则。
+
+审批中断映射成现有 `approvalRequests` 卡片字段，同时保留 Native thread、run 与 interrupt IDs，供后续 Native resume 路由使用。映射层只输出公共响应字段，不复制 graph state 或 checkpoint。该层只解决响应协议；Native resume 入口接通前不得单独开启默认链灰度。
 
 ## 运行事件与持久重放
 

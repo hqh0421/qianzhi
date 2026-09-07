@@ -53,6 +53,8 @@ class GraphRunResult:
     state: dict
     interrupts: tuple
     events: tuple = ()
+    run_id: str = ""
+    thread_id: str = ""
 
     @property
     def content(self):
@@ -179,7 +181,14 @@ class LangGraphRuntime:
                 await host.emit("run", "completed", status, name=self.definition.name)
             finally:
                 host_invocation.reset(token)
-            return GraphRunResult(status, state, interruptions, tuple(host.events))
+            return GraphRunResult(
+                status,
+                state,
+                interruptions,
+                tuple(host.events),
+                run_id=host.run_id,
+                thread_id=thread_id,
+            )
 
     async def _execute(self, value, config, abort_signal):
         if abort_signal is None:

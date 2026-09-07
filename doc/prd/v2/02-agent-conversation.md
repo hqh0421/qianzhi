@@ -336,6 +336,7 @@ Trace 中保留策略选择、复杂度评分、计划步骤数和重规划原�
 - 高影响写操作继续使用预览、确认、校验和 checkpoint。
 - 工具失败不得污染同一任务中后续步骤；数据库事务和恢复规则由[技术架构](../../tech/agent/AGENT_ARCHITECTURE.md)统一定义，产品文档不重复实现细节。
 - 工作区已授权的 MCP、动态工具和用户工作流工具迁移执行内核后必须保持原参数约束，不得出现工具可见但无法调用；schema 适配细节统一见[Native LangGraph 适配](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)。
+- 执行内核迁移前后，正文、引用、工具摘要、Token、错误和审批卡片的产品协议保持兼容；内部状态映射规则统一见[Native LangGraph 适配](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)。
 
 ## 12. V1 产品规则
 

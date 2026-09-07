@@ -12,6 +12,7 @@ pytest.importorskip("langchain", reason="Install the langchain extra to run nati
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.langchain_tools import adapt_tool
 from app.core.agent.harness import create_langgraph_agent
+from app.core.agent.native_response import map_native_run_response
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
 
@@ -122,6 +123,10 @@ def test_native_graph_executes_tool_with_dynamic_schema_and_injected_call_id() -
     )
 
     assert result.status == "succeeded"
+    projected = map_native_run_response(result, model="dynamic-model")
+    assert projected.status == "succeeded"
+    assert projected.content == "done"
+    assert projected.tool_calls[0].name == "dynamic_search"
     assert len(executions) == 1
     assert executions[0]["query"] == "qianzhi"
     assert executions[0]["workspace_id"] == "w1"

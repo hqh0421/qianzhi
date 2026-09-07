@@ -25,6 +25,7 @@
 - H02 首批闭环：主智能体已支持对同批只读 `research`/`knowledge` 子任务进行有界异步 fan-out，每个 Worker 使用独立数据库 Session，结果按委派顺序交回主智能体统一验收；写操作、审批、恢复、混合批次和未声明能力保持串行。相关 Agent 回归 49 项和 Ruff 定向检查通过。
 - Rank 2 工具事务闭环：默认 `workspace_agent` 与 Workflow Copilot 为每次普通工具或串行子智能体调用创建独立 Session；成功结果提交，失败、异常和审批暂停回滚，所有路径关闭连接。相关 Agent 回归 56 项通过。
 - Rank 2 Native 动态工具闭环：LangGraph 适配层已支持 `input_schema_override`，工作区 MCP、动态 HTTP/Skill 和用户工作流工具可保留模型可见 JSON Schema；非对象、开放额外参数或宿主保留字段继续拒绝，schema 变化同步改变 checkpoint binding。Native 相关回归 18 项通过。
+- Rank 2 Native 响应兼容闭环：`GraphRunResult` 可投影为现有公共响应，覆盖正文/content blocks、工具调用关联、引用、Token、错误和审批卡片，同时不暴露 checkpoint state；Native 相关回归 19 项通过。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 
