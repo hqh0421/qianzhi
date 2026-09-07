@@ -101,7 +101,7 @@ class LangGraphRuntime:
                 "qianzhi-langgraph-v1",
                 self.definition.name,
                 context.workspace_id,
-                context.conversation_id,
+                context.thread_scope_id or context.conversation_id,
                 context.actor_user_id,
             ]
         )

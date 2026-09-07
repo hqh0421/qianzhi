@@ -18,8 +18,10 @@ __all__ = [
     "create_agent",
     "HarnessAgent",
     "MockBackend",
+    "NativeSubAgentSpec",
     "QianzhiAgentState",
     "SubAgentSpec",
+    "build_native_subagent_specs",
 ]
 
 
@@ -30,4 +32,12 @@ def __getattr__(name):
 
         globals()[name] = create_langgraph_agent
         return create_langgraph_agent
+    if name in {"NativeSubAgentSpec", "build_native_subagent_specs"}:
+        from app.core.agent.framework.langchain_subagents import NativeSubAgentSpec, build_native_subagent_specs
+
+        globals().update(
+            NativeSubAgentSpec=NativeSubAgentSpec,
+            build_native_subagent_specs=build_native_subagent_specs,
+        )
+        return globals()[name]
     raise AttributeError(name)

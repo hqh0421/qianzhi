@@ -97,14 +97,23 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（R02：Native 公共审批恢复）
+## 5. 当前闭环目标（H02/F05：Native Supervisor 只读子智能体）
+
+- 状态：本批闭环完成。
+- 对齐模板：LangChain `subagents as tools` / supervisor 模式；中心 Agent 控制主流程、向隔离子 Agent 传递有界任务，并统一综合最终结果。
+- 本批范围：把一级 `read_only` 专业 Agent 编译为 Native StructuredTool；父子使用相同认证宿主但隔离 checkpoint thread scope；子工具严格白名单；真实 conversation ID 保持事件归属；结果只回传主 Agent。
+- 退出条件：真实离线 Native 父子图完成委派、工具执行与综合；父子 thread 隔离且事件同属真实会话；写/审批子智能体和缺失工具 fail closed；产品/技术/进度同步；独立提交并推送 `v2`。
+- 验证：Native 相关回归 `28 passed`；Ruff 定向检查和 `git diff --check` 通过。
+- 非目标：带副作用的 `workflow/file/data/skill/rpa` 子智能体、父子审批传播、递归委派、跨实例 fan-out、默认 API 切换和前端断线续传。
+
+### 上一闭环（R02：Native 公共审批恢复）
 
 - 状态：本批闭环完成。
 - 对齐基线：LangGraph interrupt/resume 恢复语义与平台现有 `approvalId + approvalKeys + decision + feedback` 产品协议。
 - 本批范围：从认证 workspace/conversation/actor 确定性派生 Native approval ID；批准必须精确匹配当前全部 pending keys；拒绝反馈进入 ToolMessage 供模型重规划且不执行真实工具；内部 interrupt IDs 不由客户端自行指定。
 - 退出条件：跨 thread 拒绝、过期 key 拒绝、批准执行一次、拒绝零执行和反馈保留回归通过；产品/技术/进度同步；独立提交并推送 `v2`。
 - 验证：Native 相关回归 `21 passed`；Ruff 定向检查通过。
-- 非目标：把 Native runtime 接入默认 API 选择器、子智能体子图、审批编辑/部分批准和前端断线续传。
+- 非目标：把 Native runtime 接入默认 API 选择器、带副作用子智能体、审批编辑/部分批准和前端断线续传。
 
 ## 6. 历史批次闭环记录（F02/F06：Native 公共响应兼容）
 
@@ -113,7 +122,7 @@
 - 本批范围：映射成功正文、工具参数/结果、引用、Token、工具错误；将 Native approvals 投影为现有审批卡片字段并保留 thread/run/interrupt 不透明标识；禁止输出完整 graph state。
 - 退出条件：成功、失败工具、审批暂停和真实 Native 图结果投影回归通过；产品、总架构、实现说明和专项进度同步；独立提交并推送 `v2`。
 - 验证：Native 相关回归 `19 passed`；Ruff 定向检查通过。
-- 非目标：Native resume API 路由、子智能体子图、默认入口灰度开关和前端断线续传。
+- 非目标：Native resume API 路由、带副作用子智能体、默认入口灰度开关和前端断线续传。
 
 ## 7. 历史批次闭环记录（F06：Native 动态工具 Schema 兼容）
 
@@ -123,7 +132,7 @@
 - 安全边界：非对象 schema、`additionalProperties=true`、顶层宿主保留字段和无 override 的 `extra=allow` 输入均 fail closed。
 - 退出条件：schema 保真、安全拒绝、真实 Native 图工具执行、产品/技术/进度同步、独立提交并推送 `v2`。
 - 验证：Native 相关回归 `18 passed`；Ruff 定向检查通过。
-- 非目标：子智能体 Native 子图、旧响应完整映射、默认入口切换和前端事件续传。
+- 非目标：子智能体 Native 委派、旧响应完整映射、默认入口切换和前端事件续传；其中一级只读委派已由后续批次补齐。
 
 ## 8. 历史批次闭环记录（R01：默认 Runtime 工具独立事务）
 
@@ -150,8 +159,8 @@
 - 资源所有权：新增 API 进程级 Native Runtime 资源管理器，在 FastAPI lifespan 中打开一次上游 PostgreSQL saver、关闭时统一释放；请求后续只借用该资源，不各自创建第二套 checkpointer。
 - 启动门禁：`PostgresAgentPersistence.open(setup=False)` 会核对上游 migration 版本及工具账本表，未执行 Alembic 或 schema 过旧时 fail closed，并提示先升级数据库。`setup=True` 只保留给显式评测/迁移场景。
 - 静态证据：依赖锁重新解析成功，范围内 Ruff 和补丁检查通过；Alembic 只有唯一 head `20260906_0060`，开发 PostgreSQL 已实际从 `0059` 升到 `0060`。按用户要求本批不运行测试。
-- 边界：这是默认链切换的生产前置，不宣称 `/chat` 已由 LangGraph 执行；原生工具仍须补齐动态 schema、子智能体审批恢复和旧响应映射，完成后才能切换默认入口。
-- 下一步：先把主链固定 Profile 和子智能体委派适配为 Native tool/subgraph，再复用 `agent_run_events`/SSE 输出兼容响应；通过可回滚配置完成默认入口切换。
+- 边界：这是默认链切换的生产前置，不宣称 `/chat` 已由 LangGraph 执行；该批次之后已陆续补齐动态 schema、公共响应、公共审批恢复和一级只读子智能体，带副作用子智能体仍待迁移。
+- 下一步：补齐带副作用子智能体的审批/幂等边界，再通过可回滚配置迁移默认入口并复用 `agent_run_events`/SSE。
 
 ## 11. 历史批次闭环记录（Rank 2 第一批：默认链模型等待事务边界）
 

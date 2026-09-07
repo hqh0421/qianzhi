@@ -125,6 +125,8 @@ Runtime 支持统一协议下的多种执行策略：
 5. 子智能体结果只作为 Observation 返回；主智能体负责冲突判断、补充委派、降级、最终验收和用户交付。
 6. V2 仍禁止子智能体递归创建子智能体，避免预算、权限与循环失控。
 
+原生 LangGraph 路径已落地首批一级只读子智能体：专业 Agent 作为主 Agent 的工具运行，只接收有界任务，使用独立 checkpoint thread scope，结果回到主 Agent 综合；真实 conversation 身份继续用于事件归属。带副作用子智能体及父子审批传播尚未迁移，具体边界见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。
+
 当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；更大规模的队列、租约、deadline 与跨实例调度属于 B2，不由本地异步 fan-out 替代。
 
 ## 7. 状态、恢复与副作用

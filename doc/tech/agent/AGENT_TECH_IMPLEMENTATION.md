@@ -307,6 +307,7 @@ flowchart LR
 | 工具 discovery / deferred loading | 有 | 全局主 Agent 与子智能体都已接入 |
 | 并行工具执行 | 有（Sim 所有 provider 原生 Promise.allSettled） | 已对齐：全局主 Agent `return_exceptions=True` + 子智能体 `asyncio.gather + Semaphore` |
 | 主 Agent 并发委派 | Orchestrator–Worker / parallel fan-out | 首批落地：同批 `read_only` 的 `research`、`knowledge` 可有界并发；独立 Session、失败隔离、按调用顺序聚合；其他批次串行 |
+| Native supervisor 子智能体 | LangChain subagents as tools | 首批落地：一级只读专业 Agent 作为 StructuredTool，父子 checkpoint scope 隔离、工具精确白名单、结果回主 Agent 综合 |
 | chat/session 抽象 | 通用 | conversation 已泛化，但各 branch 行为仍有差异 |
 | 统一 trace / lifecycle | 有 | 首版已具备，仍未完整统一 |
 
@@ -341,6 +342,8 @@ flowchart LR
   - `AgentRuntime.run(..., tool_session_factory=...)` 为每个并发 Worker 创建独立 Session，结束时回滚只读事务并关闭连接
   - 默认 `workspace_agent` 与 Workflow Copilot 已统一注入 `tool_session_factory`；普通工具和串行子智能体也采用每调用独立事务，成功提交，失败/异常/审批暂停回滚并关闭
   - 同一模型轮次只有全部调用均为并发安全子智能体时才 fan-out；`max_parallel_tools` 限制并发数，`asyncio.gather(return_exceptions=True)` 隔离失败并保持原调用顺序
+  - Native Harness 通过 `build_native_subagent_specs()` 将一级 `read_only` 定义编译为子 Agent 工具；每次调用只传有界 `task`，从父 run/call 派生独立 `thread_scope_id`
+  - Native 父子仍共享认证宿主和真实 `conversation_id`，因此事件归属与租户外键保持一致；带副作用、审批、递归子智能体在构建阶段拒绝
 
 - 仍未完全对齐的点：
   - 目前没有做到像 Sim 那样更细粒度的 integration 级 `list_*` / `load_*` 专用协议
@@ -879,6 +882,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native LangGraph 已支持平台动态工具 JSON Schema override，覆盖工作区 MCP、动态 HTTP/Skill 和用户工作流工具；模型可见 schema 保真，call ID 与宿主身份继续隐藏注入
 - Native `GraphRunResult` 已可投影为现有 `AgentRuntimeRunResponse`：正文、工具调用、引用、Token、错误和审批卡片保持公共协议，原生 checkpoint state 不向产品层泄露
 - Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
+- Native supervisor 已支持一级只读专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写/审批子智能体尚未迁移
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造
@@ -968,6 +972,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | :--- | :--- |
 | `backend/app/core/agent/runtime.py` | 通用 agent runtime 内核 |
 | `backend/app/core/agent/subagent.py` | 子智能体框架 |
+| `backend/app/core/agent/framework/langchain_subagents.py` | Native 一级只读子智能体定义解析与 Agent-as-tool 适配 |
 | `backend/app/core/agent/subagent_tooling.py` | 子智能体 discovery/load 渐进注入公共层 |
 | `backend/app/core/agent/agents/workflow_agent.py` | workflow 子智能体 |
 | `backend/app/core/agent/agents/knowledge_agent.py` | knowledge 子智能体 |

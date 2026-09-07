@@ -49,6 +49,7 @@ class AgentExecutionContext:
 
     workspace_id: str | None = None
     conversation_id: str | None = None
+    thread_scope_id: str | None = None
     actor_user_id: str | None = None
     session: Any = None
     session_factory: Any = None
