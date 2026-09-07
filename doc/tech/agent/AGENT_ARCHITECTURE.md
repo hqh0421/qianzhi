@@ -112,6 +112,21 @@ Runtime 支持统一协议下的多种执行策略：
 
 当前具体主/子 Agent 清单、快速路径和工具名见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)，避免把易变实现固化在总架构中。
 
+### 6.1 Supervisor–Workers 异步并发契约
+
+多领域任务采用 Supervisor–Workers：主智能体拆分任务、判断依赖、授权执行、汇总结果并完成最终验收；子智能体只执行收到的有界任务，不拥有主流程推进权。该模式对齐 LangGraph Orchestrator–Worker 的“动态分发—独立 Worker 状态—统一聚合—主节点综合”语义。
+
+并发不是子智能体的默认权利，而是 Runtime 的受控调度能力：
+
+1. 只有同一阶段、彼此独立、声明为 `read_only` 的子智能体调用可以异步并发；当前首批开放 `research` 与 `knowledge`。
+2. 每个并发 Worker 使用独立数据库 Session 和独立短期上下文；不得并发共享可变 Session、Workflow Preview 或块 ID 映射。
+3. Runtime 使用请求级 `max_parallel_tools` 作为 fan-out 上限；结果按原始委派顺序回灌，单个 Worker 失败不取消其他 Worker。
+4. 混合普通工具、写操作、审批、恢复、存在前后依赖或未显式声明并发安全的批次一律串行。
+5. 子智能体结果只作为 Observation 返回；主智能体负责冲突判断、补充委派、降级、最终验收和用户交付。
+6. V2 仍禁止子智能体递归创建子智能体，避免预算、权限与循环失控。
+
+当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；更大规模的队列、租约、deadline 与跨实例调度属于 B2，不由本地异步 fan-out 替代。
+
 ## 7. 状态、恢复与副作用
 
 - Task、Session 与 Run 使用独立标识；恢复必须绑定原工作区、用户、会话、定义版本和配置指纹。

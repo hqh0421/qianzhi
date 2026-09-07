@@ -18,6 +18,7 @@ from app.core.agent.runtime import (
 )
 from app.core.agent.subagent import run_subagent
 from app.core.agent.subagent_strategy import resolve_subagent_execution_strategy
+from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_runtime import (
     AgentRuntimeMessage,
@@ -270,6 +271,7 @@ async def run_workspace_agent_runtime(
         runtime_request,
         model_config=model_config,
         session=session,
+        subagent_session_factory=session_factory.create_session,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         approval_state_id=approval_id,

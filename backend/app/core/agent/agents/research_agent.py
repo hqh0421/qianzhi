@@ -134,4 +134,5 @@ DEFINITION = SubAgentDefinition(
     ],
     max_steps=15,
     max_parallel_tools=3,
+    concurrency_mode="read_only",
 )

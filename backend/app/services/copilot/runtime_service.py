@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.abort import AbortSignal
 from app.core.agent.runtime import AgentRuntime
+from app.db.session_factory import session_factory
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest
 
 
@@ -46,6 +47,7 @@ async def run_workflow_copilot_runtime(
         runtime_request,
         model_config=model_config,
         session=session,
+        subagent_session_factory=session_factory.create_session,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         initial_workflow_preview=initial_workflow_preview,

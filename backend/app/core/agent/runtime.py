@@ -51,6 +51,7 @@ from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
 from app.core.model.provider import resolve_openai_reasoning_effort, resolve_thinking_level
+from app.db.session_factory import close_session_safely, rollback_session_safely
 from app.libs.logging import get_logger, safe_log_preview
 from app.schemas.agent_runtime import (
     AgentCitation,
@@ -62,6 +63,7 @@ from app.schemas.agent_runtime import (
 logger = get_logger("agent.runtime")
 
 ProgressCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
+SessionFactory = Callable[[], AsyncSession]
 MAX_WEB_SEARCH_CALLS_PER_RUN = 15
 MAX_WEB_FETCH_CALLS_PER_RUN = 3
 MAX_BROWSER_DISCOVERY_CALLS_PER_RUN = 2
@@ -78,6 +80,40 @@ TOOL_CALL_BUDGETS = {
     "web_retrieve": MAX_WEB_RETRIEVE_CALLS_PER_RUN,
     "browser_workflow_run": MAX_BROWSER_WORKFLOW_CALLS_PER_RUN,
 }
+
+
+def _parallel_subagent_limit(
+    tool_calls: list[dict[str, Any]],
+    *,
+    registry: SubAgentRegistry,
+    requested_limit: int,
+    has_isolated_sessions: bool,
+) -> int:
+    """Return a safe supervisor-worker fan-out limit.
+
+    Parallel execution is opt-in per specialist and requires an isolated DB
+    session per worker. Mixed batches and side-effecting specialists remain
+    serial so the supervisor retains deterministic state ownership.
+    """
+    if requested_limit <= 1 or len(tool_calls) <= 1 or not has_isolated_sessions:
+        return 1
+    definitions = [registry.get(str(call.get("name") or "")) for call in tool_calls]
+    if any(definition is None or definition.concurrency_mode != "read_only" for definition in definitions):
+        return 1
+    return min(requested_limit, len(tool_calls))
+
+
+async def _run_with_isolated_session(
+    session_factory: SessionFactory,
+    operation: Callable[[AsyncSession], Awaitable[Any]],
+) -> Any:
+    """Run one read-only worker with request-external DB session ownership."""
+    worker_session = session_factory()
+    try:
+        return await operation(worker_session)
+    finally:
+        await rollback_session_safely(worker_session)
+        await close_session_safely(worker_session)
 REACT_EXECUTION_PROMPT = (
     "\n\n## 执行模式：ReAct\n"
     "你需要按照 ReAct 思路工作：先判断当前状态和下一步行动，"
@@ -671,6 +707,7 @@ class AgentRuntime:
         *,
         model_config=None,
         session: AsyncSession | None = None,
+        subagent_session_factory: SessionFactory | None = None,
         progress_callback: ProgressCallback | None = None,
         abort_signal: AbortSignal | None = None,
         resume_state_id: str | None = None,
@@ -690,6 +727,7 @@ class AgentRuntime:
             request: 运行请求
             model_config: 模型配置
             session: 数据库 session
+            subagent_session_factory: 为并发子智能体创建隔离数据库 session
             progress_callback: 进度回调
             abort_signal: 取消信号
             resume_state_id: 恢复状态 ID（从指定状态继续执行）
@@ -1479,6 +1517,8 @@ class AgentRuntime:
                 # 定义单个工具执行函数
                 async def execute_single_tool(
                     tc: dict[str, Any],
+                    *,
+                    execution_session: AsyncSession | None = None,
                 ) -> tuple[AgentRuntimeToolCall, list[str], dict[str, Any] | None]:
                     """执行单个工具并返回结果。
 
@@ -1495,6 +1535,7 @@ class AgentRuntime:
                         )
 
                     name = tc["name"]
+                    active_session = execution_session or session
                     arguments = tc["arguments"]
                     if global_plan_runtime is not None:
                         global_plan_runtime.record_action_fingerprint(name, arguments)
@@ -1567,7 +1608,7 @@ class AgentRuntime:
                             workspace_id=request.workspace_id,
                             actor_user_id=trusted_actor_id,
                             conversation_id=conversation_id,
-                            session=session,
+                            session=active_session,
                             progress_callback=progress_callback,
                             abort_signal=abort_signal,
                             max_steps_override=max_steps_override,
@@ -1619,7 +1660,7 @@ class AgentRuntime:
                                 workspace_id=request.workspace_id,
                                 actor_user_id=trusted_actor_id,
                                 conversation_id=conversation_id,
-                                session=session,
+                                session=active_session,
                                 progress_callback=progress_callback,
                                 abort_signal=abort_signal,
                                 max_steps_override=max_steps_override,
@@ -1642,7 +1683,7 @@ class AgentRuntime:
                             sub_result.execution_report["ok"] = False
                             sub_result.errors.extend(f"acceptance_hard_gate:{error}" for error in hard_gate.errors)
                         if hard_gate.passed and sub_result.ok and reviewer_role_model.config is not None:
-                            await release_transaction_before_external_wait(session)
+                            await release_transaction_before_external_wait(active_session)
                             review = await cognitive_review(
                                 task=delegated_task,
                                 result=sub_result,
@@ -1773,7 +1814,7 @@ class AgentRuntime:
                             result = await registry.execute(
                                 name,
                                 arguments,
-                                session=session,
+                                session=active_session,
                                 runtime_context=runtime_context,
                             )
                             result_dict = result.to_dict()
@@ -1902,12 +1943,20 @@ class AgentRuntime:
 
                 # 限制并行工具执行数量
                 tool_calls_to_execute = api_tool_calls[: request.max_steps - step]
-                max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
-                if any(
-                    tc.get("name") == "edit_workflow" or subagent_registry.get(str(tc.get("name") or ""))
-                    for tc in tool_calls_to_execute
-                ):
-                    max_parallel = 1
+                contains_subagent = any(
+                    subagent_registry.get(str(tc.get("name") or "")) for tc in tool_calls_to_execute
+                )
+                if contains_subagent:
+                    max_parallel = _parallel_subagent_limit(
+                        tool_calls_to_execute,
+                        registry=subagent_registry,
+                        requested_limit=request.max_parallel_tools,
+                        has_isolated_sessions=subagent_session_factory is not None,
+                    )
+                else:
+                    max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
+                    if any(tc.get("name") == "edit_workflow" for tc in tool_calls_to_execute):
+                        max_parallel = 1
 
                 if max_parallel > 1:
                     # 并行执行（对齐 Sim 的 Promise.allSettled 模式）
@@ -1922,6 +1971,14 @@ class AgentRuntime:
 
                     async def execute_with_semaphore(tc: dict[str, Any]):
                         async with semaphore:
+                            if contains_subagent and subagent_session_factory is not None:
+                                return await _run_with_isolated_session(
+                                    subagent_session_factory,
+                                    lambda worker_session: execute_single_tool(
+                                        tc,
+                                        execution_session=worker_session,
+                                    ),
+                                )
                             return await execute_single_tool(tc)
 
                     # 并行执行所有工具，return_exceptions=True 确保单个工具异常不中断其他工具

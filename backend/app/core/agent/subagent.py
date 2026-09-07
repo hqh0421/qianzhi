@@ -136,6 +136,7 @@ class SubAgentDefinition:
     upfront_tools: list[str] = field(default_factory=list)  # 高频工具直接注入完整 schema
     max_steps: int = 5  # 子智能体最大 LLM 步数
     max_parallel_tools: int = 3  # 单步最大并行工具数（1 = 顺序执行）
+    concurrency_mode: Literal["serial", "read_only"] = "serial"  # 主智能体并发调度契约
     execution_strategy: Literal["auto", "react", "plan_and_execute"] = "react"
     prompt_manifest: Any | None = None  # final runtime prompt attribution; never contains prompt text
 

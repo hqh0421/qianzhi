@@ -442,3 +442,6 @@ Trace 中保留策略选择、复杂度评分、计划步骤数和重规划原�
 - [OpenAI Agents SDK：Agent orchestration](https://openai.github.io/openai-agents-python/multi_agent/)
 - [LangChain：Subagents](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents)
 - [Google ADK：Making it easy to build multi-agent applications](https://developers.googleblog.com/agent-development-kit-easy-to-build-multi-agent-applications/)
+当多个子任务处于同一阶段、没有结果依赖且均为只读时，平台允许主智能体一次委派并异步并发执行；例如同时查询内部知识库与公开网络资料。用户看到一个统一任务，子任务状态可分别展示，全部返回后仍由主智能体统一核验和交付。
+
+以下情况必须串行：任一子任务会写入或删除数据、需要用户审批、依赖前一步结果、可能操作同一资源，或平台尚未声明该专业子智能体可安全并发。任一并发子任务失败时，保留其他已完成结果，由主智能体决定重试、替代或降级，不让子智能体自行扩大任务范围。

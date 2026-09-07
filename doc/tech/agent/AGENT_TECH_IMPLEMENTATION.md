@@ -306,6 +306,7 @@ flowchart LR
 | 工具白名单/受控暴露 | 有 | 已具备，默认监督型 Agent profile 已开始收敛 |
 | 工具 discovery / deferred loading | 有 | 全局主 Agent 与子智能体都已接入 |
 | 并行工具执行 | 有（Sim 所有 provider 原生 Promise.allSettled） | 已对齐：全局主 Agent `return_exceptions=True` + 子智能体 `asyncio.gather + Semaphore` |
+| 主 Agent 并发委派 | Orchestrator–Worker / parallel fan-out | 首批落地：同批 `read_only` 的 `research`、`knowledge` 可有界并发；独立 Session、失败隔离、按调用顺序聚合；其他批次串行 |
 | chat/session 抽象 | 通用 | conversation 已泛化，但各 branch 行为仍有差异 |
 | 统一 trace / lifecycle | 有 | 首版已具备，仍未完整统一 |
 
@@ -336,6 +337,9 @@ flowchart LR
   - 全局主 Agent prompt 中的工具目录不再展开全部 deferred 工具参数
   - 六个领域子智能体均采用 `upfront_tools` + discovery/load 模式，默认不一次注入全部内部工具 schema
   - 全局主 Agent 和子智能体都已采用“先摘要、后详情”的渐进式工具注入策略
+  - 主 Runtime 的子智能体定义增加 `concurrency_mode`；默认 `serial`，仅显式声明 `read_only` 才能参与并发
+  - `AgentRuntime.run(..., subagent_session_factory=...)` 为每个并发 Worker 创建独立 Session，结束时回滚只读事务并关闭连接
+  - 同一模型轮次只有全部调用均为并发安全子智能体时才 fan-out；`max_parallel_tools` 限制并发数，`asyncio.gather(return_exceptions=True)` 隔离失败并保持原调用顺序
 
 - 仍未完全对齐的点：
   - 目前没有做到像 Sim 那样更细粒度的 integration 级 `list_*` / `load_*` 专用协议
