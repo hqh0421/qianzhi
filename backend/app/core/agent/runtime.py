@@ -114,6 +114,30 @@ async def _run_with_isolated_session(
     finally:
         await rollback_session_safely(worker_session)
         await close_session_safely(worker_session)
+
+
+async def _run_with_tool_session(
+    session_factory: SessionFactory,
+    operation: Callable[[AsyncSession], Awaitable[Any]],
+    *,
+    succeeded: Callable[[Any], bool],
+) -> Any:
+    """Execute one default-runtime tool in its own transaction boundary."""
+    tool_session = session_factory()
+    try:
+        outcome = await operation(tool_session)
+        if succeeded(outcome):
+            await tool_session.commit()
+        else:
+            await rollback_session_safely(tool_session)
+        return outcome
+    except BaseException:
+        await rollback_session_safely(tool_session)
+        raise
+    finally:
+        await close_session_safely(tool_session)
+
+
 REACT_EXECUTION_PROMPT = (
     "\n\n## 执行模式：ReAct\n"
     "你需要按照 ReAct 思路工作：先判断当前状态和下一步行动，"
@@ -707,7 +731,7 @@ class AgentRuntime:
         *,
         model_config=None,
         session: AsyncSession | None = None,
-        subagent_session_factory: SessionFactory | None = None,
+        tool_session_factory: SessionFactory | None = None,
         progress_callback: ProgressCallback | None = None,
         abort_signal: AbortSignal | None = None,
         resume_state_id: str | None = None,
@@ -727,7 +751,7 @@ class AgentRuntime:
             request: 运行请求
             model_config: 模型配置
             session: 数据库 session
-            subagent_session_factory: 为并发子智能体创建隔离数据库 session
+            tool_session_factory: 为每次工具/子智能体调用创建独立数据库 session
             progress_callback: 进度回调
             abort_signal: 取消信号
             resume_state_id: 恢复状态 ID（从指定状态继续执行）
@@ -1951,7 +1975,7 @@ class AgentRuntime:
                         tool_calls_to_execute,
                         registry=subagent_registry,
                         requested_limit=request.max_parallel_tools,
-                        has_isolated_sessions=subagent_session_factory is not None,
+                        has_isolated_sessions=tool_session_factory is not None,
                     )
                 else:
                     max_parallel = min(request.max_parallel_tools, len(tool_calls_to_execute))
@@ -1971,12 +1995,23 @@ class AgentRuntime:
 
                     async def execute_with_semaphore(tc: dict[str, Any]):
                         async with semaphore:
-                            if contains_subagent and subagent_session_factory is not None:
+                            if contains_subagent and tool_session_factory is not None:
                                 return await _run_with_isolated_session(
-                                    subagent_session_factory,
+                                    tool_session_factory,
                                     lambda worker_session: execute_single_tool(
                                         tc,
                                         execution_session=worker_session,
+                                    ),
+                                )
+                            if tool_session_factory is not None:
+                                return await _run_with_tool_session(
+                                    tool_session_factory,
+                                    lambda tool_session: execute_single_tool(
+                                        tc,
+                                        execution_session=tool_session,
+                                    ),
+                                    succeeded=lambda outcome: bool(
+                                        outcome[2] is None and outcome[0].result.get("ok")
                                     ),
                                 )
                             return await execute_single_tool(tc)
@@ -2044,7 +2079,19 @@ class AgentRuntime:
                         step + 1,
                     )
                     for tc_index, tc in enumerate(tool_calls_to_execute):
-                        tool_call, errors, approval_payload = await execute_single_tool(tc)
+                        if tool_session_factory is not None:
+                            tool_call, errors, approval_payload = await _run_with_tool_session(
+                                tool_session_factory,
+                                lambda tool_session, current=tc: execute_single_tool(
+                                    current,
+                                    execution_session=tool_session,
+                                ),
+                                succeeded=lambda outcome: bool(
+                                    outcome[2] is None and outcome[0].result.get("ok")
+                                ),
+                            )
+                        else:
+                            tool_call, errors, approval_payload = await execute_single_tool(tc)
                         if approval_payload:
                             return await pause_for_approval(
                                 pending_tool_calls=tool_calls_to_execute[tc_index:],

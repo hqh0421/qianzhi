@@ -23,6 +23,7 @@
 - A2 第四批：租户绑定 `agent_run_events`、复合会话外键、跨进程原子去重、安全元数据白名单、`after` 游标重放 API 和 30 天有界保留任务完成；事件本地回归 9 项、真实 PostgreSQL 跨进程门禁 1 项、Native/模型适配 10 项及相关 Agent 95 项通过，开发库已升至 Alembic 唯一 head `20260906_0059`。Rank 1 后端闭环完成；前端续传随默认链迁移进入 Rank 2。
 - Rank 2 第一批：默认 Runtime、子智能体、knowledge/file 直连聊天、自动标题和上下文摘要统一在外部模型等待前结束活动事务，失败事务回滚；默认 Runtime 已通过真实 PostgreSQL `pg_stat_activity` 门禁，不再在模型回调期间保持 `idle in transaction`。原生默认链迁移、工具独立 session 和前端事件续传仍在进行中。
 - H02 首批闭环：主智能体已支持对同批只读 `research`/`knowledge` 子任务进行有界异步 fan-out，每个 Worker 使用独立数据库 Session，结果按委派顺序交回主智能体统一验收；写操作、审批、恢复、混合批次和未声明能力保持串行。相关 Agent 回归 49 项和 Ruff 定向检查通过。
+- Rank 2 工具事务闭环：默认 `workspace_agent` 与 Workflow Copilot 为每次普通工具或串行子智能体调用创建独立 Session；成功结果提交，失败、异常和审批暂停回滚，所有路径关闭连接。相关 Agent 回归 56 项通过。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 

@@ -47,7 +47,7 @@ async def run_workflow_copilot_runtime(
         runtime_request,
         model_config=model_config,
         session=session,
-        subagent_session_factory=session_factory.create_session,
+        tool_session_factory=session_factory.create_session,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         initial_workflow_preview=initial_workflow_preview,

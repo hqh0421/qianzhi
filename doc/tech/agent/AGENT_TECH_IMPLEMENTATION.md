@@ -338,7 +338,8 @@ flowchart LR
   - 六个领域子智能体均采用 `upfront_tools` + discovery/load 模式，默认不一次注入全部内部工具 schema
   - 全局主 Agent 和子智能体都已采用“先摘要、后详情”的渐进式工具注入策略
   - 主 Runtime 的子智能体定义增加 `concurrency_mode`；默认 `serial`，仅显式声明 `read_only` 才能参与并发
-  - `AgentRuntime.run(..., subagent_session_factory=...)` 为每个并发 Worker 创建独立 Session，结束时回滚只读事务并关闭连接
+  - `AgentRuntime.run(..., tool_session_factory=...)` 为每个并发 Worker 创建独立 Session，结束时回滚只读事务并关闭连接
+  - 默认 `workspace_agent` 与 Workflow Copilot 已统一注入 `tool_session_factory`；普通工具和串行子智能体也采用每调用独立事务，成功提交，失败/异常/审批暂停回滚并关闭
   - 同一模型轮次只有全部调用均为并发安全子智能体时才 fan-out；`max_parallel_tools` 限制并发数，`asyncio.gather(return_exceptions=True)` 隔离失败并保持原调用顺序
 
 - 仍未完全对齐的点：
@@ -874,6 +875,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - workflow / knowledge / research / file / data / skill 六个子智能体
 - 全局主 Agent 多步 tool loop
 - 全局主 Agent 和子智能体并行工具执行（对齐 Sim 的 Promise.allSettled 模式：asyncio.gather + Semaphore + return_exceptions=True）
+- 默认 Runtime 工具级独立 Session 与事务边界（成功提交；失败、异常和审批暂停回滚；所有路径关闭连接）
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造

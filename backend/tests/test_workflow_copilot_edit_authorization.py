@@ -107,6 +107,7 @@ def test_workflow_copilot_runtime_passes_narrow_preapproval(monkeypatch):
     assert result is sentinel
     assert captured["request"].approval_mode == "risk_only"
     assert captured["kwargs"]["preapproved_tool_names"] == {"edit_workflow"}
+    assert callable(captured["kwargs"]["tool_session_factory"])
 
 
 def test_workflow_subagent_uses_request_scoped_persistence_context(monkeypatch):

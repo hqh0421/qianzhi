@@ -271,7 +271,7 @@ async def run_workspace_agent_runtime(
         runtime_request,
         model_config=model_config,
         session=session,
-        subagent_session_factory=session_factory.create_session,
+        tool_session_factory=session_factory.create_session,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         approval_state_id=approval_id,
