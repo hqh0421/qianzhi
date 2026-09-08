@@ -27,7 +27,8 @@
 - Rank 2 Native 动态工具闭环：LangGraph 适配层已支持 `input_schema_override`，工作区 MCP、动态 HTTP/Skill 和用户工作流工具可保留模型可见 JSON Schema；非对象、开放额外参数或宿主保留字段继续拒绝，schema 变化同步改变 checkpoint binding。Native 相关回归 18 项通过。
 - Rank 2 Native 响应兼容闭环：`GraphRunResult` 可投影为现有公共响应，覆盖正文/content blocks、工具调用关联、引用、Token、错误和审批卡片，同时不暴露 checkpoint state；Native 相关回归 19 项通过。
 - Rank 2 Native 审批恢复闭环：公共 `approvalId/approvalKeys/approve|reject/feedback` 已适配 Native interrupts；恢复绑定认证 thread 和当前全部审批键，拒绝反馈回灌模型但不执行工具。Native 相关回归 21 项通过。
-- Rank 2 Native 只读子智能体闭环：主 Agent 已可按 LangChain `subagents as tools` 模式调用一级只读专业 Agent；子 Agent 只接收有界任务，拥有精确工具白名单和独立 checkpoint thread scope，事件仍归属真实会话，结果由主 Agent 综合。带副作用子智能体、父子审批传播和递归委派仍未迁移。Native 相关回归 28 项、Ruff 与补丁检查通过。
+- Rank 2 Native 只读子智能体闭环：主 Agent 已可按 LangChain `subagents as tools` 模式调用一级只读专业 Agent；子 Agent 只接收有界任务，拥有精确工具白名单和独立 checkpoint thread scope，事件仍归属真实会话，结果由主 Agent 综合。该批完成时副作用审批尚未迁移，现已由下一闭环补齐；递归委派仍未开放。Native 相关回归 28 项、Ruff 与补丁检查通过。
+- Rank 2 Native 副作用子智能体审批闭环：父 Agent 可把子 Agent 内部一个或多个工具审批聚合到主会话；聚合 key 绑定父 thread/call、任务及全部子审批键，恢复时重新核对子 checkpoint，再映射批准或拒绝。批准只执行一次，拒绝零执行；父工具重放复用已完成子 checkpoint，不重复副作用；审批编辑、部分批准和递归委派仍未开放。Native 子智能体及相邻回归 35 项通过。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 

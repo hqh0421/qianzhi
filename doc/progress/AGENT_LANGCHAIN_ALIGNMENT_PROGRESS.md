@@ -97,7 +97,16 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（H02/F05：Native Supervisor 只读子智能体）
+## 5. 当前闭环目标（R02/H02：Native 子智能体审批传播）
+
+- 状态：本批闭环完成。
+- 对齐模板：LangGraph interrupt/resume 与 LangChain supervisor `subagents as tools` 组合语义；子图暂停不绕过主会话授权，恢复精确回到原子 checkpoint。
+- 本批范围：开放带副作用一级子智能体；稳定派生父子 thread scope；把子 Agent 当前全部工具 interrupts 聚合为父线程审批，展示实际子工具/参数；批准或拒绝重新核对聚合 key 后映射回子 interrupts。
+- 退出条件：审批前零副作用、批准一次执行、拒绝零执行、父 Agent 恢复综合、父工具重放复用已完成子 checkpoint、产品/技术/进度同步、独立提交并推送 `v2`。
+- 验证：Native 子智能体及相邻响应、事件、事务回归 `35 passed`；Ruff 定向检查和 `git diff --check` 通过。
+- 非目标：审批编辑、部分批准、递归子智能体、跨实例 fan-out、默认 API 切换和前端断线续传。
+
+### 上一闭环（H02/F05：Native Supervisor 只读子智能体）
 
 - 状态：本批闭环完成。
 - 对齐模板：LangChain `subagents as tools` / supervisor 模式；中心 Agent 控制主流程、向隔离子 Agent 传递有界任务，并统一综合最终结果。
@@ -113,7 +122,7 @@
 - 本批范围：从认证 workspace/conversation/actor 确定性派生 Native approval ID；批准必须精确匹配当前全部 pending keys；拒绝反馈进入 ToolMessage 供模型重规划且不执行真实工具；内部 interrupt IDs 不由客户端自行指定。
 - 退出条件：跨 thread 拒绝、过期 key 拒绝、批准执行一次、拒绝零执行和反馈保留回归通过；产品/技术/进度同步；独立提交并推送 `v2`。
 - 验证：Native 相关回归 `21 passed`；Ruff 定向检查通过。
-- 非目标：把 Native runtime 接入默认 API 选择器、带副作用子智能体、审批编辑/部分批准和前端断线续传。
+- 非目标：把 Native runtime 接入默认 API 选择器、审批编辑/部分批准和前端断线续传；带副作用子智能体审批已由后续批次补齐。
 
 ## 6. 历史批次闭环记录（F02/F06：Native 公共响应兼容）
 
@@ -122,7 +131,7 @@
 - 本批范围：映射成功正文、工具参数/结果、引用、Token、工具错误；将 Native approvals 投影为现有审批卡片字段并保留 thread/run/interrupt 不透明标识；禁止输出完整 graph state。
 - 退出条件：成功、失败工具、审批暂停和真实 Native 图结果投影回归通过；产品、总架构、实现说明和专项进度同步；独立提交并推送 `v2`。
 - 验证：Native 相关回归 `19 passed`；Ruff 定向检查通过。
-- 非目标：Native resume API 路由、带副作用子智能体、默认入口灰度开关和前端断线续传。
+- 非目标：Native resume API 路由、带副作用子智能体、默认入口灰度开关和前端断线续传；前两项已由后续批次补齐。
 
 ## 7. 历史批次闭环记录（F06：Native 动态工具 Schema 兼容）
 
@@ -160,7 +169,7 @@
 - 启动门禁：`PostgresAgentPersistence.open(setup=False)` 会核对上游 migration 版本及工具账本表，未执行 Alembic 或 schema 过旧时 fail closed，并提示先升级数据库。`setup=True` 只保留给显式评测/迁移场景。
 - 静态证据：依赖锁重新解析成功，范围内 Ruff 和补丁检查通过；Alembic 只有唯一 head `20260906_0060`，开发 PostgreSQL 已实际从 `0059` 升到 `0060`。按用户要求本批不运行测试。
 - 边界：这是默认链切换的生产前置，不宣称 `/chat` 已由 LangGraph 执行；该批次之后已陆续补齐动态 schema、公共响应、公共审批恢复和一级只读子智能体，带副作用子智能体仍待迁移。
-- 下一步：补齐带副作用子智能体的审批/幂等边界，再通过可回滚配置迁移默认入口并复用 `agent_run_events`/SSE。
+- 下一步：通过可回滚配置迁移默认入口并复用 `agent_run_events`/SSE；随后补齐前端断线续传和端点级 PostgreSQL 门禁。
 
 ## 11. 历史批次闭环记录（Rank 2 第一批：默认链模型等待事务边界）
 

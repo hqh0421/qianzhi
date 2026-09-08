@@ -94,6 +94,7 @@ def create_langgraph_agent(
             (
                 spec.definition.name,
                 "subagent",
+                spec.concurrency_mode,
                 spec.definition.model_dump(mode="json"),
                 [
                     (

@@ -76,15 +76,31 @@ def map_native_run_response(result: GraphRunResult, *, model: str) -> AgentRunti
         value = item.value if isinstance(getattr(item, "value", None), dict) else {}
         if value.get("kind") != "qianzhi_tool_approval":
             continue
-        interrupt_payloads.append(
-            {
-                "tool": str(value.get("tool") or ""),
-                "arguments": dict(value.get("arguments") or {}),
-                "approvalKey": str(value.get("approval_key") or ""),
-                "interruptId": str(item.id),
-            }
-        )
-    approval_keys = [item["approvalKey"] for item in interrupt_payloads]
+        base = {
+            "approvalKey": str(value.get("approval_key") or ""),
+            "interruptId": str(item.id),
+        }
+        nested = value.get("nested_approvals")
+        if isinstance(nested, list) and nested:
+            interrupt_payloads.extend(
+                {
+                    **base,
+                    "tool": str(child.get("tool") or ""),
+                    "arguments": dict(child.get("arguments") or {}),
+                    "subagent": str(value.get("tool") or ""),
+                }
+                for child in nested
+                if isinstance(child, dict)
+            )
+        else:
+            interrupt_payloads.append(
+                {
+                    **base,
+                    "tool": str(value.get("tool") or ""),
+                    "arguments": dict(value.get("arguments") or {}),
+                }
+            )
+    approval_keys = list(dict.fromkeys(item["approvalKey"] for item in interrupt_payloads))
     approval_requests = [
         {**item, "approvalId": approval_id, "approvalKeys": approval_keys} for item in interrupt_payloads
     ]

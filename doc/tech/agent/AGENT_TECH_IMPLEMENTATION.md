@@ -343,7 +343,7 @@ flowchart LR
   - 默认 `workspace_agent` 与 Workflow Copilot 已统一注入 `tool_session_factory`；普通工具和串行子智能体也采用每调用独立事务，成功提交，失败/异常/审批暂停回滚并关闭
   - 同一模型轮次只有全部调用均为并发安全子智能体时才 fan-out；`max_parallel_tools` 限制并发数，`asyncio.gather(return_exceptions=True)` 隔离失败并保持原调用顺序
   - Native Harness 通过 `build_native_subagent_specs()` 将一级 `read_only` 定义编译为子 Agent 工具；每次调用只传有界 `task`，从父 run/call 派生独立 `thread_scope_id`
-  - Native 父子仍共享认证宿主和真实 `conversation_id`，因此事件归属与租户外键保持一致；带副作用、审批、递归子智能体在构建阶段拒绝
+  - Native 父子仍共享认证宿主和真实 `conversation_id`，因此事件归属与租户外键保持一致；带副作用子工具在子 checkpoint 中暂停，父线程以绑定全部子审批键的聚合 interrupt 精确恢复
 
 - 仍未完全对齐的点：
   - 目前没有做到像 Sim 那样更细粒度的 integration 级 `list_*` / `load_*` 专用协议
@@ -882,7 +882,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native LangGraph 已支持平台动态工具 JSON Schema override，覆盖工作区 MCP、动态 HTTP/Skill 和用户工作流工具；模型可见 schema 保真，call ID 与宿主身份继续隐藏注入
 - Native `GraphRunResult` 已可投影为现有 `AgentRuntimeRunResponse`：正文、工具调用、引用、Token、错误和审批卡片保持公共协议，原生 checkpoint state 不向产品层泄露
 - Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
-- Native supervisor 已支持一级只读专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写/审批子智能体尚未迁移
+- Native supervisor 已支持一级专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写工具的批准/拒绝通过父线程聚合 interrupt 映射回子 checkpoint
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造

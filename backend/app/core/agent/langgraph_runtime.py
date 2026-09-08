@@ -157,6 +157,17 @@ class LangGraphRuntime:
         """Resume a failed graph task; completed tool nodes use the saved state."""
         return await self._invoke(None, context=context, decisions=None, retry=True)
 
+    async def current_result(self, *, context: AgentExecutionContext) -> GraphRunResult | None:
+        """Read an authenticated child result so a parent tool replay stays idempotent."""
+        config = self._config(context)
+        snapshot = await self._graph.aget_state(config)
+        self._validate_snapshot(snapshot)
+        if not snapshot.values:
+            return None
+        interruptions = tuple(snapshot.interrupts)
+        status = "waiting_approval" if interruptions else ("failed" if snapshot.next else "succeeded")
+        return GraphRunResult(status, snapshot.values, interruptions, thread_id=config["configurable"]["thread_id"])
+
     async def _invoke(self, messages, *, context, decisions, retry=False):
         config = self._config(context)
         if self.persistence is not None and context.session is not None:

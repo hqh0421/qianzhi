@@ -58,13 +58,13 @@ result = await agent.retry(context=authenticated_context)
 
 `LangGraphRuntime.resume_public()` 已把现有 `approvalId + approvalKeys + decision + feedback` 转成 Native interrupt decisions。`approvalId` 必须等于当前认证 workspace/conversation/actor 推导出的 thread 标识；批准时客户端 keys 必须与当前全部 pending calls 精确一致。拒绝无需伪造批准 key，反馈进入拒绝 ToolMessage 供模型重新规划，真实工具不会执行。底层 `resume()` 仍保留给可信高码宿主。
 
-## Supervisor 与只读子智能体
+## Supervisor 与一级子智能体
 
 原生路径按照 LangChain `subagents as tools` 模式把专业 Agent 暴露给主 Agent：主 Agent 保持任务推进和最终交付权，只向子智能体传递有界 `task`，子智能体在独立短期上下文中运行，并把最终摘要作为工具 Observation 返回主 Agent。子智能体不直接面向用户，也不能接管主会话。
 
-首批只接入声明为 `read_only` 的 `research`、`knowledge` 一类一级子智能体。构建时要求子智能体名称与主 Agent Definition 工具清单完全一致，子智能体内部工具也必须从宿主 Registry 精确解析；缺失工具、审批工具、带副作用或递归子智能体均 fail closed。每次调用从宿主上下文派生唯一 `thread_scope_id`，因此父子 checkpoint 隔离；事件仍保留真实 `conversation_id`，确保租户归属、重放和外键不被伪造的子会话标识破坏。
+一级子智能体构建时要求名称与主 Agent Definition 工具清单完全一致，内部工具也必须从宿主 Registry 精确解析；缺失工具和递归子智能体 fail closed。每次调用从父 thread、工具 call ID、子智能体名称和任务内容派生稳定 `thread_scope_id`，因此父子 checkpoint 隔离，父运行恢复后仍能定位同一个子 checkpoint，同一 call ID 被错误复用于其他任务时也不会串用结果；事件继续保留真实 `conversation_id`，确保租户归属、重放和外键不被伪造的子会话标识破坏。
 
-当前实现保证上下文隔离和主控收口，但不把写操作审批、父子 interrupt 传播、递归委派或跨实例 fan-out 视为已完成。带副作用的 `workflow/file/data/skill/rpa` 子智能体继续走既有默认 Runtime，直到审批与幂等契约完成原生对齐。
+带副作用子智能体的审批采用父线程聚合中断：子 Agent 先停在自己的一个或多个工具 interrupts；父 Agent 将实际子工具和参数投影到主会话，但只暴露一个绑定父 thread、父 call ID、任务和全部子审批键的聚合 key。用户批准或拒绝后，父工具重放会重新核对子 checkpoint 和聚合 key，再将同一决定映射回当前全部子 interrupts。批准执行一次，拒绝不执行真实工具，客户端不能指定内部 interrupt ID；若子 Agent 已完成但父工具结果尚未落 checkpoint，重放直接复用子结果，不重新触发副作用。当前仍不包含审批编辑、部分批准、递归委派或跨实例 fan-out。
 
 ## 运行事件与持久重放
 
@@ -97,4 +97,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已修复默认路径模型等待事务与工具级独立 Session，并补齐 Native 动态工具 Schema、公共响应、公共审批恢复及一级只读子智能体委派。Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一管理 saver。持久事件跨进程重放/保留门禁也已验证。这些前置不等于默认链已原生化。下一步应补齐带副作用子智能体的审批/幂等边界，再通过可回滚开关灰度迁移默认链并接入前端断线续传；状态编辑/分叉、递归子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已修复默认路径模型等待事务与工具级独立 Session，并补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体及其副作用审批传播。Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一管理 saver。持久事件跨进程重放/保留门禁也已验证。这些前置不等于默认链已原生化。下一步通过可回滚开关灰度迁移默认链，并接入前端断线续传和端点级 PostgreSQL 门禁；状态编辑/分叉、递归子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。
