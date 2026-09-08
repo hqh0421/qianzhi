@@ -29,7 +29,8 @@
 - Rank 2 Native 审批恢复闭环：公共 `approvalId/approvalKeys/approve|reject/feedback` 已适配 Native interrupts；恢复绑定认证 thread 和当前全部审批键，拒绝反馈回灌模型但不执行工具。Native 相关回归 21 项通过。
 - Rank 2 Native 只读子智能体闭环：主 Agent 已可按 LangChain `subagents as tools` 模式调用一级只读专业 Agent；子 Agent 只接收有界任务，拥有精确工具白名单和独立 checkpoint thread scope，事件仍归属真实会话，结果由主 Agent 综合。该批完成时副作用审批尚未迁移，现已由下一闭环补齐；递归委派仍未开放。Native 相关回归 28 项、Ruff 与补丁检查通过。
 - Rank 2 Native 副作用子智能体审批闭环：父 Agent 可把子 Agent 内部一个或多个工具审批聚合到主会话；聚合 key 绑定父 thread/call、任务及全部子审批键，恢复时重新核对子 checkpoint，再映射批准或拒绝。批准只执行一次，拒绝零执行；父工具重放复用已完成子 checkpoint，不重复副作用；审批编辑、部分批准和递归委派仍未开放。Native 子智能体及相邻回归 35 项通过。
-- Rank 2 Native 主链灰度入口闭环：`workspace_agent` 监督路径增加部署级 `legacy|native` 选择器，默认 Legacy；Native 组装固定超级 Agent Profile、请求级子 Profile、进程级 PostgreSQL saver、独立工具 Session、持久事件和现有公共响应/审批。未支持的策略、审批模式和主 Agent deferred tools fail closed，不做请求级静默回退；联合回归 57 项通过，真实端点 PostgreSQL 门禁和默认值切换仍待后续。
+- Rank 2 Native 主链灰度入口闭环：`workspace_agent` 监督路径增加部署级 `legacy|native` 选择器，默认 Legacy；Native 组装固定超级 Agent Profile、请求级子 Profile、进程级 PostgreSQL saver、独立工具 Session、持久事件和现有公共响应/审批。该批完成时未支持的策略、审批模式和主 Agent deferred tools fail closed；deferred tools 已由下一闭环补齐。联合回归 57 项通过，真实端点 PostgreSQL 门禁和默认值切换仍待后续。
+- Rank 2 Native deferred tools 闭环：主 Agent 的全部授权动态工具预注册在 ToolNode，但模型初始只见 discovery/子智能体；`load_tool_detail` 成功后由 middleware 从 checkpoint ToolMessage 恢复 allowlist 内精确工具。越权加载名被忽略，Runtime 重建及审批暂停/恢复后可见性保持，完整 Schema、审批和账本继续复用 Native adapter。workspace/Native 联合回归 57 项通过。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 

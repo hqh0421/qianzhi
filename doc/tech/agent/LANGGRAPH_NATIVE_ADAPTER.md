@@ -8,7 +8,7 @@
 
 | 层 | 当前实现 | 所有权 |
 | --- | --- | --- |
-| Framework | `backend/app/core/agent/framework/langchain_tools.py`、`langchain_model.py` | 将 AgentToolDefinition 转为 StructuredTool；将工作区 ModelConfig 适配为 LangChain BaseChatModel，并继续复用平台 provider |
+| Framework | `backend/app/core/agent/framework/langchain_tools.py`、`langchain_model.py`、`langchain_deferred_tools.py` | 适配 StructuredTool 与工作区模型，并按 checkpoint 加载记录收窄每轮模型可见工具 |
 | Runtime | `backend/app/core/agent/langgraph_runtime.py` | 原生图执行、上下文绑定、审批恢复、失败任务重试、取消、模型预算、历史读取 |
 | Harness | `backend/app/core/agent/harness/langgraph.py` | 从版本化定义与宿主提供的模型、工具、checkpointer、middleware 组装原生执行对象 |
 | Subagent adapter | `backend/app/core/agent/framework/langchain_subagents.py` | 把一级只读专业 Agent 编译为主 Agent 可调用的隔离 StructuredTool |
@@ -52,7 +52,13 @@ result = await agent.retry(context=authenticated_context)
 
 `workspace_agent` 已接入进程级运行时选择器。默认 `AGENT_RUNTIME_BACKEND=legacy` 保持现网行为；显式设为 `native` 后，监督路径按请求组装固定超级 Agent Profile、请求级专业子 Profile、直接 discovery tools、进程级 PostgreSQL saver、独立工具 Session、持久事件与公共响应。审批恢复继续使用现有 `approvalId/approvedToolCallKeys/approvalDecision/approvalFeedback`，不新增产品 API。
 
-这是显式、可回滚的第一阶段灰度，不是全量默认切换。Native 模式当前只接受 `react + risk_only + 显式 ModelConfig`；若任务选择 Plan-and-Execute、身份不完整，或工作区存在尚不能静态绑定的主 Agent 延迟工具，则请求 fail closed，不在同一请求中静默回落 Legacy。回滚方式是恢复 `AGENT_RUNTIME_BACKEND=legacy` 并重启 API；已有 Native checkpoint 不会被 Legacy 路径误读。
+这是显式、可回滚的第一阶段灰度，不是全量默认切换。Native 模式当前只接受 `react + risk_only + 显式 ModelConfig`；任务选择 Plan-and-Execute 或身份不完整时请求 fail closed，不在同一请求中静默回落 Legacy。回滚方式是恢复 `AGENT_RUNTIME_BACKEND=legacy` 并重启 API；已有 Native checkpoint 不会被 Legacy 路径误读。
+
+### 主 Agent deferred tools
+
+Native 主 Agent 对齐现有 `search_tools → load_tool_detail → 精确调用` 协议。所有宿主授权的 deferred tools 在 ToolNode 注册，以保证加载后可执行；`DeferredToolMiddleware` 在每次模型调用前收窄模型可见集合：首轮仅暴露子智能体和 discovery tools，之后只加入成功 `load_tool_detail` ToolMessage 的 `data.loadedNames` 中、且同时属于宿主 deferred allowlist 的名称。模型或工具结果声明的越权名称会被忽略。
+
+已加载集合不保存在 Python 实例或进程缓存中，而是从 checkpoint messages 重建。因此审批暂停、进程切换和恢复仍得到同一工具视图；工具完整 Schema、宿主身份注入、审批和执行账本继续由既有 Native adapter 负责。middleware 只控制模型可见性，不能扩大 ToolNode 的注册范围或宿主授权。
 
 宿主可传现有工作区 `model_config`，适配器会复用平台 provider、端点、运行参数、思考配置与工具调用协议；也可继续显式传入原生 LangChain `model`，二者必须且只能提供一个。模型配置（包括凭据轮换）的非明文指纹会进入 checkpoint binding，配置改变后拒绝误恢复旧状态。当前 bridge 为异步实现，支持 `ainvoke`/`astream`，不提供同步调用和 stop sequence。`checkpointer` 必须显式提供，示例采用 InMemorySaver。Core 保留原生消息、状态与 interrupts；现有 API 通过 `map_native_run_response()` 投影为统一公共响应，不直接暴露 checkpoint state。当前支持 react/function_calling；其他 execution_mode 明确拒绝。
 
@@ -103,4 +109,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已修复默认路径模型等待事务与工具级独立 Session，并补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体及其副作用审批传播。Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一管理 saver。`workspace_agent` 已具有默认关闭的可回滚 Native 灰度入口，但尚未完成真实端点 PostgreSQL 验收和默认值切换。下一步补齐 deferred main tool/Plan-and-Execute 兼容、端点级门禁和前端断线续传；状态编辑/分叉、递归子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已修复默认路径模型等待事务与工具级独立 Session，并补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播和主 Agent deferred loading。Alembic `20260906_0060` 固定上游 saver migrations 0..9 和工具账本表；FastAPI lifespan 统一管理 saver。`workspace_agent` 已具有默认关闭的可回滚 Native 灰度入口，但尚未完成真实端点 PostgreSQL 验收和默认值切换。下一步补齐 Plan-and-Execute 兼容、端点级门禁和前端断线续传；状态编辑/分叉、递归子图、Deep Agents backend/Store/Skills、长稳与真实任务质量仍有差距。

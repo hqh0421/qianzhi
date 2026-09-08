@@ -200,6 +200,8 @@ V2 当前迁移边界：原生执行路径已支持一级专业子智能体作�
 
 运行时迁移不改变产品入口和响应结构。V2 先通过部署级开关灰度 Native 主链，默认继续使用稳定 Legacy 主链；同一请求不会在失败后偷偷切换执行内核。若 Native 尚不支持当前任务能力，产品明确返回不可执行状态，由运维回滚灰度，而不是丢弃或重建会话状态。技术门禁与回滚方式见[Workspace 主链灰度](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#workspace-主链灰度)。
 
+工作区动态工具在 Native 主链中继续保持按需加载：用户和主 Agent 先搜索候选能力，再加载选中工具详情；未加载工具的完整参数不会提前进入模型上下文。审批暂停和恢复不会丢失已加载工具，技术实现见[主 Agent deferred tools](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#主-agent-deferred-tools)。
+
 ### 6.5 S3：进入确定性工作流
 
 适用条件：

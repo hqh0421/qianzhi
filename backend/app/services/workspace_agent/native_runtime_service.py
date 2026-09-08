@@ -11,6 +11,7 @@ from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
+from app.core.agent.framework.langchain_deferred_tools import DeferredToolMiddleware
 from app.core.agent.framework.langchain_subagents import build_native_subagent_specs
 from app.core.agent.harness import create_langgraph_agent
 from app.core.agent.native_response import map_native_run_response
@@ -67,18 +68,17 @@ async def run_native_workspace_agent(
     _attach_integration_tools_to_workflow_subagent(registry, subagents)
 
     child_tool_names = {name for definition in subagents.list() for name in definition.tools}
-    unsupported_deferred = sorted(
-        tool.name
-        for tool in registry.list()
-        if tool.name not in child_tool_names
-        and tool.name not in _DIRECT_SUPERVISOR_TOOLS
-        and tool.exposed
-        and is_deferred_for_main_agent(tool)
+    deferred_main_tools = sorted(
+        (
+            tool
+            for tool in registry.list()
+            if tool.name not in child_tool_names
+            and tool.name not in _DIRECT_SUPERVISOR_TOOLS
+            and tool.exposed
+            and is_deferred_for_main_agent(tool)
+        ),
+        key=lambda tool: tool.name,
     )
-    if unsupported_deferred:
-        raise ValueError(
-            "Native workspace Agent cannot yet bind deferred main tools: " + ", ".join(unsupported_deferred)
-        )
 
     specs = build_native_subagent_specs(subagents.list(), registry)
     direct_tools = []
@@ -87,7 +87,10 @@ async def run_native_workspace_agent(
         if tool is None:
             raise ValueError(f"Native supervisor tool is not registered: {name}")
         direct_tools.append(tool)
-    tool_names = tuple([spec.definition.name for spec in specs] + list(_DIRECT_SUPERVISOR_TOOLS))
+    direct_tools.extend(deferred_main_tools)
+    upfront_names = tuple([spec.definition.name for spec in specs] + list(_DIRECT_SUPERVISOR_TOOLS))
+    deferred_names = tuple(tool.name for tool in deferred_main_tools)
+    tool_names = (*upfront_names, *deferred_names)
     definition = AgentDefinition(
         name="workspace_supervisor",
         system_prompt=system_prompt,
@@ -101,9 +104,10 @@ async def run_native_workspace_agent(
         model_config=model_config,
         tools=direct_tools,
         subagents=specs,
+        middleware=(DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),),
         checkpointer=persistence.checkpointer,
         persistence=persistence,
-        revision="workspace-supervisor-native-v1",
+        revision="workspace-supervisor-native-v2",
     )
     await release_transaction_before_external_wait(session)
     context = AgentExecutionContext(

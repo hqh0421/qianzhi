@@ -884,6 +884,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
 - Native supervisor 已支持一级专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写工具的批准/拒绝通过父线程聚合 interrupt 映射回子 checkpoint
 - `workspace_agent` 监督路径已有 `AGENT_RUNTIME_BACKEND=legacy|native` 显式选择器；Native 请求复用固定 Profile、PostgreSQL saver、独立工具 Session、持久事件和公共审批/响应，默认仍为 Legacy
+- Native 主 Agent 已通过 LangChain `awrap_model_call + request.override(tools=...)` 对齐两阶段 deferred loading；初始隐藏动态工具，加载成功后从 checkpoint ToolMessage 重建精确可见集合，审批恢复不依赖进程内状态
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造
@@ -974,6 +975,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | `backend/app/core/agent/runtime.py` | 通用 agent runtime 内核 |
 | `backend/app/core/agent/subagent.py` | 子智能体框架 |
 | `backend/app/core/agent/framework/langchain_subagents.py` | Native 一级只读子智能体定义解析与 Agent-as-tool 适配 |
+| `backend/app/core/agent/framework/langchain_deferred_tools.py` | Native 主 Agent deferred tool 模型可见性 middleware |
 | `backend/app/core/agent/subagent_tooling.py` | 子智能体 discovery/load 渐进注入公共层 |
 | `backend/app/core/agent/agents/workflow_agent.py` | workflow 子智能体 |
 | `backend/app/core/agent/agents/knowledge_agent.py` | knowledge 子智能体 |

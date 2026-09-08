@@ -1,7 +1,6 @@
 import asyncio
 from types import SimpleNamespace
 
-import pytest
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
@@ -77,7 +76,12 @@ def test_workspace_runtime_uses_explicit_native_backend(monkeypatch) -> None:
 
 def test_native_workspace_backend_builds_fixed_profile_and_public_response(monkeypatch) -> None:
     registry = AgentToolRegistry()
-    for tool in (_tool("search_tools"), _tool("load_tool_detail"), _tool("web_search", category="research")):
+    for tool in (
+        _tool("search_tools"),
+        _tool("load_tool_detail"),
+        _tool("web_search", category="research"),
+        _tool("external_action", deferred=True),
+    ):
         registry.register(tool)
     subagents = SubAgentRegistry()
     subagents.register(
@@ -103,6 +107,8 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         captured["definition"] = definition
         captured["subagents"] = kwargs["subagents"]
         captured["persistence"] = kwargs["persistence"]
+        captured["tools"] = kwargs["tools"]
+        captured["middleware"] = kwargs["middleware"]
         return FakeRuntime()
 
     async def release(_session):
@@ -154,49 +160,20 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
     assert response.content == "native complete"
     assert response.structured["native"] is True
     assert captured["definition"].system_prompt == "fixed profile"
-    assert captured["definition"].tools == ("research", "search_tools", "load_tool_detail")
+    assert captured["definition"].tools == (
+        "research",
+        "search_tools",
+        "load_tool_detail",
+        "external_action",
+    )
     assert captured["subagents"][0].definition.tools == ("web_search",)
+    assert [tool.name for tool in captured["tools"]] == [
+        "search_tools",
+        "load_tool_detail",
+        "external_action",
+    ]
+    assert len(captured["middleware"]) == 1
     assert captured["messages"][-1] == {"role": "user", "content": "new task"}
     assert captured["context"].session is None
     assert captured["context"].session_factory is not None
     assert captured["released"] is True
-
-
-def test_native_workspace_backend_fails_closed_for_deferred_main_tool(monkeypatch) -> None:
-    registry = AgentToolRegistry()
-    for tool in (_tool("search_tools"), _tool("load_tool_detail"), _tool("external_action", deferred=True)):
-        registry.register(tool)
-
-    async def load_registry(**kwargs):
-        return registry
-
-    monkeypatch.setattr(
-        "app.services.workspace_agent.native_runtime_service.load_agent_tool_registry",
-        load_registry,
-    )
-    monkeypatch.setattr(
-        "app.services.workspace_agent.native_runtime_service.create_default_subagent_registry",
-        SubAgentRegistry,
-    )
-
-    with pytest.raises(ValueError, match="deferred main tools: external_action"):
-        asyncio.run(
-            run_native_workspace_agent(
-                workspace_id="w1",
-                conversation_id="c1",
-                actor_user_id="u1",
-                system_prompt="fixed profile",
-                history_messages=[],
-                user_message="task",
-                max_steps=5,
-                model_config=SimpleNamespace(model="test-model"),
-                session=None,
-                progress_callback=None,
-                abort_signal=None,
-                approval_mode="risk_only",
-                approval_id=None,
-                approval_decision=None,
-                approved_tool_call_keys=set(),
-                approval_feedback=None,
-            )
-        )
