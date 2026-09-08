@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
@@ -267,16 +268,40 @@ async def run_workspace_agent_runtime(
         approvalDecision=approval_decision,
         approvalFeedback=approval_feedback,
     )
-    response = await AgentRuntime().run(
-        runtime_request,
-        model_config=model_config,
-        session=session,
-        tool_session_factory=session_factory.create_session,
-        progress_callback=progress_callback,
-        abort_signal=abort_signal,
-        approval_state_id=approval_id,
-        trusted_actor_id=trusted_actor_id,
-    )
+    if settings.agent_runtime_backend == "native":
+        if supervisor_strategy.selected != "react":
+            raise ValueError("Native workspace Agent currently supports only the react strategy")
+        from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
+
+        response = await run_native_workspace_agent(
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            actor_user_id=trusted_actor_id,
+            system_prompt=system_prompt,
+            history_messages=history_messages,
+            user_message=user_message,
+            max_steps=effective_max_steps,
+            model_config=model_config,
+            session=session,
+            progress_callback=progress_callback,
+            abort_signal=abort_signal,
+            approval_mode=approval_mode,
+            approval_id=approval_id,
+            approval_decision=approval_decision,
+            approved_tool_call_keys=approved_tool_call_keys or set(),
+            approval_feedback=approval_feedback,
+        )
+    else:
+        response = await AgentRuntime().run(
+            runtime_request,
+            model_config=model_config,
+            session=session,
+            tool_session_factory=session_factory.create_session,
+            progress_callback=progress_callback,
+            abort_signal=abort_signal,
+            approval_state_id=approval_id,
+            trusted_actor_id=trusted_actor_id,
+        )
     route_meta = {
         "executionMode": "supervisor",
         "targetAgent": decision.target_agent,

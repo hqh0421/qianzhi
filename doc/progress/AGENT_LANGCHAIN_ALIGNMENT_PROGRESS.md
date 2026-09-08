@@ -97,7 +97,17 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（R02/H02：Native 子智能体审批传播）
+## 5. 当前闭环目标（F06/R01：Workspace Native 灰度入口）
+
+- 状态：本批闭环完成。
+- 对齐基线：Strangler/feature-toggle 渐进迁移与 LangGraph 持久 thread 语义；执行内核按部署选择，同一请求不跨内核静默回退，checkpoint 不混用。
+- 本批范围：增加默认 `legacy` 的 `AGENT_RUNTIME_BACKEND`；Native 监督路径组装固定超级 Agent Profile、请求级子 Profile、直接 discovery tools、进程级 saver、独立工具 Session、持久事件、公共响应和审批恢复。
+- 安全门禁：仅 `react + risk_only + 显式 ModelConfig`；身份不完整、未解析工具和不能静态绑定的主 Agent deferred tools fail closed。
+- 退出条件：选择器确实绕开 Legacy；Profile/身份/会话/响应组装回归；不支持能力拒绝；产品/技术/进度同步；独立提交并推送 `v2`。
+- 验证：workspace 路由/审批与 Native 子智能体、响应、事件、事务联合回归 `57 passed`；Ruff 定向检查和 `git diff --check` 通过。
+- 非目标：把开关默认值改为 Native、Plan-and-Execute、动态主工具注入、真实端点 PostgreSQL 门禁和前端断线续传。
+
+### 上一闭环（R02/H02：Native 子智能体审批传播）
 
 - 状态：本批闭环完成。
 - 对齐模板：LangGraph interrupt/resume 与 LangChain supervisor `subagents as tools` 组合语义；子图暂停不绕过主会话授权，恢复精确回到原子 checkpoint。

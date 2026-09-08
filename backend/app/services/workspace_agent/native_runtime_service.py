@@ -1,0 +1,137 @@
+"""Native LangGraph backend for the fixed workspace supervisor Profile."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.agent.abort import AbortSignal
+from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.db_transaction import release_transaction_before_external_wait
+from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.framework import AgentDefinition, AgentExecutionContext
+from app.core.agent.framework.langchain_subagents import build_native_subagent_specs
+from app.core.agent.harness import create_langgraph_agent
+from app.core.agent.native_response import map_native_run_response
+from app.core.agent.runtime import (
+    _attach_bound_workspace_agents,
+    _attach_integration_tools_to_workflow_subagent,
+    _attach_workflow_tools_to_subagent,
+)
+from app.core.agent.tool_catalog import is_deferred_for_main_agent
+from app.db.session_factory import session_factory
+from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
+from app.services.agent_event_store import PostgresAgentEventStore
+from app.services.agent_native_runtime_resources import agent_native_runtime_resources
+
+_DIRECT_SUPERVISOR_TOOLS = ("search_tools", "load_tool_detail")
+
+
+async def run_native_workspace_agent(
+    *,
+    workspace_id: str | None,
+    conversation_id: str | None,
+    actor_user_id: str | None,
+    system_prompt: str,
+    history_messages: list[AgentRuntimeMessage],
+    user_message: str,
+    max_steps: int,
+    model_config: Any | None,
+    session: AsyncSession | None,
+    progress_callback,
+    abort_signal: AbortSignal | None,
+    approval_mode: str,
+    approval_id: str | None,
+    approval_decision: str | None,
+    approved_tool_call_keys: set[str],
+    approval_feedback: str | None,
+) -> AgentRuntimeRunResponse:
+    """Build and execute one request-scoped Native supervisor without widening scope."""
+    if not workspace_id or not conversation_id or not actor_user_id:
+        raise PermissionError("Native workspace Agent requires workspace, conversation and actor")
+    if model_config is None:
+        raise ValueError("Native workspace Agent requires an explicit model configuration")
+    if approval_mode != "risk_only":
+        raise ValueError("Native workspace Agent currently supports risk_only approval mode")
+
+    registry = await load_agent_tool_registry(
+        session=session,
+        workspace_id=workspace_id,
+        actor_user_id=actor_user_id,
+    )
+    subagents = create_default_subagent_registry()
+    if isinstance(session, AsyncSession):
+        await _attach_bound_workspace_agents(session, workspace_id, subagents, registry)
+    _attach_workflow_tools_to_subagent(registry, subagents)
+    _attach_integration_tools_to_workflow_subagent(registry, subagents)
+
+    child_tool_names = {name for definition in subagents.list() for name in definition.tools}
+    unsupported_deferred = sorted(
+        tool.name
+        for tool in registry.list()
+        if tool.name not in child_tool_names
+        and tool.name not in _DIRECT_SUPERVISOR_TOOLS
+        and tool.exposed
+        and is_deferred_for_main_agent(tool)
+    )
+    if unsupported_deferred:
+        raise ValueError(
+            "Native workspace Agent cannot yet bind deferred main tools: " + ", ".join(unsupported_deferred)
+        )
+
+    specs = build_native_subagent_specs(subagents.list(), registry)
+    direct_tools = []
+    for name in _DIRECT_SUPERVISOR_TOOLS:
+        tool = registry.get(name)
+        if tool is None:
+            raise ValueError(f"Native supervisor tool is not registered: {name}")
+        direct_tools.append(tool)
+    tool_names = tuple([spec.definition.name for spec in specs] + list(_DIRECT_SUPERVISOR_TOOLS))
+    definition = AgentDefinition(
+        name="workspace_supervisor",
+        system_prompt=system_prompt,
+        tools=tool_names,
+        max_steps=max_steps,
+        execution_mode="react",
+    )
+    persistence = agent_native_runtime_resources.persistence
+    runtime = create_langgraph_agent(
+        definition,
+        model_config=model_config,
+        tools=direct_tools,
+        subagents=specs,
+        checkpointer=persistence.checkpointer,
+        persistence=persistence,
+        revision="workspace-supervisor-native-v1",
+    )
+    await release_transaction_before_external_wait(session)
+    context = AgentExecutionContext(
+        workspace_id=workspace_id,
+        conversation_id=conversation_id,
+        actor_user_id=actor_user_id,
+        session_factory=session_factory.create_session,
+        model_config=model_config,
+        progress_callback=progress_callback,
+        abort_signal=abort_signal,
+        event_store=PostgresAgentEventStore(session_factory.create_session),
+    )
+    if approval_id:
+        if approval_decision is None:
+            raise ValueError("Native approval resume requires an explicit decision")
+        result = await runtime.resume_public(
+            approval_id=approval_id,
+            decision=approval_decision,
+            approval_keys=approved_tool_call_keys,
+            feedback=approval_feedback,
+            context=context,
+        )
+    else:
+        result = await runtime.run(
+            [
+                *[message.model_dump(mode="json") for message in history_messages],
+                {"role": "user", "content": user_message},
+            ],
+            context=context,
+        )
+    return map_native_run_response(result, model=model_config.model)
