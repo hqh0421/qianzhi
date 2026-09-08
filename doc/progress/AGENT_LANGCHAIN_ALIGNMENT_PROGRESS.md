@@ -97,7 +97,16 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（F04/F06：Native deferred tool loading）
+## 5. 当前闭环目标（F04/H01：Native middleware-owned tools）
+
+- 状态：本批闭环完成。
+- 对齐基线：LangChain AgentMiddleware 工具组合与官方 `TodoListMiddleware.write_todos` 状态扩展；Middleware 可提供工具，但平台 Definition 继续掌握可执行能力清单。
+- 本批范围：识别 middleware tools，将宿主/子智能体/middleware 三类来源做互斥校验；要求名称精确匹配 `AgentDefinition.tools`；由上游 create_agent 注册 middleware 工具；Schema/描述进入 binding。
+- 退出条件：官方 Todo 工具真实图执行并写入 checkpoint state；未声明和跨来源冲突拒绝；契约变化拒绝旧 checkpoint；技术、产品与进度文档同步；独立提交并推送 `v2`。
+- 验证：middleware tools 与 workspace/Native 相邻能力联合回归 `57 passed`；Ruff 定向检查和 `git diff --check` 通过。
+- 非目标：仅凭 Todo 工具可用宣称 Native Plan-and-Execute 完成；强制初始计划、步骤完成验证、有限重规划、默认值切换仍属后续。
+
+### 上一闭环（F04/F06：Native deferred tool loading）
 
 - 状态：本批闭环完成。
 - 对齐基线：LangChain `AgentMiddleware.awrap_model_call` / `ModelRequest.override(tools=...)` 动态工具可见性，结合平台既有 `search_tools → load_tool_detail` 协议。

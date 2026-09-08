@@ -885,6 +885,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native supervisor 已支持一级专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写工具的批准/拒绝通过父线程聚合 interrupt 映射回子 checkpoint
 - `workspace_agent` 监督路径已有 `AGENT_RUNTIME_BACKEND=legacy|native` 显式选择器；Native 请求复用固定 Profile、PostgreSQL saver、独立工具 Session、持久事件和公共审批/响应，默认仍为 Legacy
 - Native 主 Agent 已通过 LangChain `awrap_model_call + request.override(tools=...)` 对齐两阶段 deferred loading；初始隐藏动态工具，加载成功后从 checkpoint ToolMessage 重建精确可见集合，审批恢复不依赖进程内状态
+- Native Harness 已支持 LangChain middleware-owned tools：工具必须显式声明在 `AgentDefinition.tools`，三类工具来源冲突 fail closed，Schema/描述进入 binding；官方 `TodoListMiddleware.write_todos` 的 checkpoint 状态已通过真实图回归，但强制计划完成门禁尚未接入
 - workflow Copilot 历史消息闭环
 - workflow run 首版 trace 可视化与持久化
 - workflow 主链已完成 discovery / load tool detail 基础改造

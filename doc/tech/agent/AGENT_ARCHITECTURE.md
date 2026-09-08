@@ -50,6 +50,8 @@ Core 的逻辑职责采用 Harness → Framework → Runtime：
 - Framework 定义可版本化契约、执行上下文、事件/结果协议以及 Tool/Model/Middleware 接口。
 - Runtime 驱动真实生命周期、模型和工具调用、状态、审批、取消与恢复。
 
+Middleware 可以扩展状态、模型边界和受控工具，但不获得隐式能力。Middleware-owned tool 必须显式进入版本化 Definition，与宿主工具和子智能体名称互斥，其 Schema/描述参与状态兼容指纹；Profile 移除或修改 Middleware 后，旧 checkpoint 必须拒绝误恢复。
+
 三层是职责边界，不要求物理代码完全分成三个包，也不允许形成第二套生产执行记录。
 
 ## 4. 灵活 Profile

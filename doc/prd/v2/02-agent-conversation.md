@@ -202,6 +202,8 @@ V2 当前迁移边界：原生执行路径已支持一级专业子智能体作�
 
 工作区动态工具在 Native 主链中继续保持按需加载：用户和主 Agent 先搜索候选能力，再加载选中工具详情；未加载工具的完整参数不会提前进入模型上下文。审批暂停和恢复不会丢失已加载工具，技术实现见[主 Agent deferred tools](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#主-agent-deferred-tools)。
 
+Native 复杂任务规划仍处于迁移中。底层已经能够安全装配官方计划工具并持久保存计划状态，但在“必须先形成计划、未完成项不得伪装完成、有限重规划”门禁全部验证前，产品仍保持 Legacy Plan-and-Execute，不把计划工具可调用等同于功能完成。技术状态见[原生适配](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#验证与下一步)。
+
 ### 6.5 S3：进入确定性工作流
 
 适用条件：

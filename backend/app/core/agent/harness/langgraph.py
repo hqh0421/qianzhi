@@ -37,8 +37,10 @@ def create_langgraph_agent(
         raise ValueError("Checkpointer must belong to the supplied open persistence resources")
     if definition.execution_mode not in ("react", "function_calling"):
         raise ValueError("Native adapter currently supports react/function_calling only")
-    if any(getattr(item, "tools", None) for item in middleware):
-        raise ValueError("Register middleware tools explicitly through the host tool registry")
+    middleware_tools = [tool for item in middleware for tool in (getattr(item, "tools", None) or ())]
+    middleware_tool_names = {getattr(tool, "name", "") for tool in middleware_tools}
+    if "" in middleware_tool_names or len(middleware_tool_names) != len(middleware_tools):
+        raise ValueError("Native middleware tools must have unique non-empty names")
     registry = AgentToolRegistry()
     available = {}
     for tool in tools:
@@ -46,10 +48,15 @@ def create_langgraph_agent(
             raise ValueError(f"Duplicate host tool: {tool.name}")
         available[tool.name] = tool
     subagent_names = {spec.definition.name for spec in subagents}
-    if len(subagent_names) != len(subagents) or set(available) & subagent_names:
-        raise ValueError("Native tool and subagent names must be unique")
-    if set(available) | subagent_names != set(definition.tools):
-        raise ValueError("Host tools must exactly match AgentDefinition.tools")
+    declared_sources = [set(available), subagent_names, middleware_tool_names]
+    if len(subagent_names) != len(subagents) or any(
+        declared_sources[left] & declared_sources[right]
+        for left in range(len(declared_sources))
+        for right in range(left + 1, len(declared_sources))
+    ):
+        raise ValueError("Native host, subagent and middleware tool names must be unique")
+    if set().union(*declared_sources) != set(definition.tools):
+        raise ValueError("Host, subagent and middleware tools must exactly match AgentDefinition.tools")
     for tool in available.values():
         registry.register(tool)
     child_runtimes = {
@@ -74,6 +81,7 @@ def create_langgraph_agent(
                 child_runtimes[name],
             )
             for name in definition.tools
+            if name not in middleware_tool_names
         ],
         checkpointer=checkpointer,
         middleware=middleware,
@@ -107,5 +115,14 @@ def create_langgraph_agent(
                 ],
             )
             for spec in subagents
+        ]
+        + [
+            (
+                tool.name,
+                "middleware",
+                tool.args_schema.model_json_schema() if getattr(tool, "args_schema", None) is not None else None,
+                tool.description,
+            )
+            for tool in middleware_tools
         ],
     )
