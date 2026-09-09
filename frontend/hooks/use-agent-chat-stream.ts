@@ -3,6 +3,10 @@
  */
 
 import { useCallback, useRef } from 'react'
+import {
+  canApplyAgentReplay,
+  replayAgentEvents,
+} from '@/features/conversations/model/agent-event-replay'
 import { csrfHeaders } from '@/lib/api'
 import { directStreamApiUrl } from '@/lib/api-config'
 import type { AgentChatInput, AgentChatResult } from '@/hooks/use-agent-chat'
@@ -27,6 +31,8 @@ interface ChatStreamCallbacks {
     selectedSkill?: string | null
     loadedSkills?: string[]
     skillExecutions?: AgentChatResult['skillExecutions']
+    status?: string
+    recovered?: boolean
   }) => void
   onError?: (error: string) => void
   onApprovalRequired?: (approval: {
@@ -47,6 +53,29 @@ export function useAgentChatStream() {
     abortControllersRef.current.get(contextKey)?.abort()
     const abortController = new AbortController()
     abortControllersRef.current.set(contextKey, abortController)
+
+    const recoverInterruptedStream = async () => {
+      if (!input.conversationId) return false
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const conv = useConversationStore.getState()
+        const snapshot = conv.getContextSnapshot(contextKey)
+        if (!canApplyAgentReplay(snapshot, input.conversationId)) return false
+        const replay = await replayAgentEvents(input.conversationId)
+        for (const step of replay.steps) conv.upsertGenerationStep(step, contextKey)
+        for (const activity of replay.activities) conv.appendGenerationActivity(activity, contextKey)
+        if (['succeeded', 'waiting_approval'].includes(replay.terminalStatus || '')) {
+          callbacks?.onDone?.({
+            conversationId: input.conversationId,
+            status: replay.terminalStatus,
+            recovered: true,
+          })
+          return true
+        }
+        if (['failed', 'aborted'].includes(replay.terminalStatus || '')) return false
+        await new Promise((resolve) => window.setTimeout(resolve, 500 * (attempt + 1)))
+      }
+      return false
+    }
 
     try {
       const body: Record<string, unknown> = {
@@ -231,7 +260,9 @@ export function useAgentChatStream() {
                 selectedSkill: parsed.data?.selectedSkill as string | null | undefined,
                 loadedSkills: parsed.data?.loadedSkills as string[] | undefined,
                 skillExecutions: parsed.data?.skillExecutions as AgentChatResult['skillExecutions'],
+                status: parsed.data?.status as string | undefined,
               })
+              if (input.conversationId) void replayAgentEvents(input.conversationId).catch(() => undefined)
               break
             }
             case 'error': {
@@ -245,9 +276,14 @@ export function useAgentChatStream() {
           }
         }
       }
-      if (!doneEmitted) callbacks?.onDone?.({})
+      if (!doneEmitted) throw new Error('流式连接已中断，任务仍可能在后台运行，请稍后重试恢复')
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
+      try {
+        if (await recoverInterruptedStream()) return
+      } catch {
+        // Preserve the original transport error when event replay is also unavailable.
+      }
       callbacks?.onError?.(error instanceof Error ? error.message : '对话请求失败')
     } finally {
       if (abortControllersRef.current.get(contextKey) === abortController) {

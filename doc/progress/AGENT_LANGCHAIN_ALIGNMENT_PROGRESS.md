@@ -97,15 +97,22 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（F06/R01/R02/R06：真实 PostgreSQL 端点组合验收）
+## 5. 当前闭环目标（R06：前端 SSE 断线游标续传）
 
 - 状态：本批闭环完成。
-- 对齐基线：LangGraph PostgreSQL durable execution、范围绑定 checkpoint 与千智既有 FastAPI/Starlette 公共端点协议；确定性模型只替代外部供应商，Handler、事务、saver、event store 和跨连接读取保持真实。
-- 本批范围：建立可选真实 PostgreSQL 端点门禁；覆盖同步审批消息提交、SSE、事件分页重放、公共批准恢复和测试 Schema 清理；恢复时重建当前工作区 Profile，保持 checkpoint binding 一致，Profile 真变化时仍 fail closed。
-- 退出条件：`/chat → /events → approval resume` 与 `/chat/stream → /events` 两条路径在真实 PostgreSQL 通过；已有跨进程持久故障门禁重跑；普通全量回归、Ruff、补丁检查通过；产品、技术与进度文档同步；独立提交并推送 `v2`。
-- 验证：PostgreSQL 17.11 上端点组合门禁 `1 passed in 31.96s`；既有可用性 + 12 个跨进程/事务场景报告全部通过且随机 Schema 已清理；普通后端全量回归 `840 passed, 4 skipped`，Ruff 与补丁检查通过。
-- 非目标：完整应用 pgvector 能力验收、把 Native 改为默认后端、前端断线续传、真实模型质量、跨实例队列/租约和完整生产发布门禁。
-- 下一闭环：前端按 `conversationId + after cursor` 接入断线事件重放，并验证重连去重、生成态合并和跨会话隔离；完成后再做 Native 默认值切换与回滚发布门禁。
+- 对齐基线：千智既有浏览器直连 FastAPI SSE 拓扑与 LangGraph durable event replay；持久事件恢复运行进度，持久会话消息恢复用户可见正文，两类来源不混用。
+- 本批范围：按 workspace/conversation 保存 `after` 高水位；正常 `done` 后推进游标，异常 EOF/网络错误最多三次有界重放；只投影最新 run；分页重叠 ID 去重；合并前绑定原 `contextKey + conversationId + isGenerating`。
+- 退出条件：验证分页游标推进、重复恢复去重、最新 run 选择、失败工具状态、生成态合并和跨会话拒绝；TypeScript 与 SSE 直连门禁通过；产品、技术与进度文档同步；独立提交并推送 `v2`。
+- 验证：重放投影/游标 5 项、相邻 conversation store 2 项共 `7 passed`；TypeScript `--noEmit`、Next.js 15.5.24 生产构建与 SSE transport guard 通过。构建仍报告既有 `experimental.turbo` 弃用及双 lockfile 警告；仓库当前 ESLint 9 无 `eslint.config.*`，无法作为本批门禁，未将工具配置缺失误报为代码通过。
+- 非目标：把 Native 改为默认后端、重放正文或审批密钥、无限轮询、跨标签页同会话并发、OTel/树形关联、真实模型质量和完整生产发布门禁。
+- 下一闭环：以部署级配置把 `workspace_agent` 默认后端切至 Native，验证启动 fail-closed、Legacy 回滚、灰度发布检查及端到端浏览器主路径；不同时扩张 AIOS、递归子智能体或不可信代码能力。
+
+### 上一闭环（F06/R01/R02/R06：真实 PostgreSQL 端点组合验收）
+
+- 状态：本批闭环完成。
+- 对齐基线：LangGraph PostgreSQL durable execution、范围绑定 checkpoint 与千智既有 FastAPI/Starlette 公共端点协议。
+- 本批范围：真实 Handler、事务、saver、event store 与跨连接读取覆盖同步审批、SSE、事件分页重放和公共批准恢复；恢复重建当前 Profile。
+- 验证：PostgreSQL 17.11 端点组合 `1 passed in 31.96s`；既有可用性 + 12 个跨进程/事务场景全部通过；普通后端 `840 passed, 4 skipped`，Ruff 与补丁检查通过。
 
 ### 上一闭环（F06/R01/R06：Native 公共 API/SSE 适配）
 

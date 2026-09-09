@@ -36,6 +36,8 @@
 7. `model_text_chunk` 必须实时转发为 `chunk`。
 8. 不得为了统一 API 封装、同源化、SSR、部署适配或前端重构而改变 SSE 传输拓扑；相关重构必须运行 `pnpm --filter @qianzhi/frontend test:stream-transport`。
 9. `window.location.origin` 只能用于“生产网关直接把流路径转发 FastAPI”的同源部署，开发环境禁止使用它构造流地址。
+10. Agent 正常收到 `done` 后必须通过 `GET /agents/events?conversationId=<id>&after=<cursor>` 推进本地事件高水位；非用户主动取消的断流执行最多三次短时有界重放。重放只恢复最新 run 的步骤、活动和终态，正文与审批卡片从持久会话消息恢复。
+11. 事件游标必须按 `workspaceId + conversationId` 隔离并仅在完整分页成功后推进；重叠页按持久事件 ID 去重。只有原始 `contextKey` 仍绑定该会话且 `isGenerating=true` 时允许合并重放状态，禁止写入后来切换到的会话。
 
 ## 架构决策（不可在普通重构中修改）
 
@@ -49,6 +51,8 @@ Next.js Route Handler 能返回 `ReadableStream`，但端到端实时性还受 N
 - 请求仍处于 Pending 时，步骤、活动或文本已持续更新。
 - FastAPI 不可达时明确报错，不会改走 Next.js。
 - 停止生成能够中断连接和后端任务。
+- 模拟流连接在 `done` 前断开后，成功或审批等待终态可由事件游标恢复；失败、取消和仍在运行不会伪装成功。
+- 同一游标重复恢复不产生重复活动，后台会话恢复不会污染当前可见会话。
 
 ## 后续研究边界
 

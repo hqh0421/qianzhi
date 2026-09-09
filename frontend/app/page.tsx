@@ -1082,19 +1082,21 @@ export default function HomePage() {
           conversation.setConversationId(meta.conversationId, chatContextKey)
           void loadSidebarConversations()
         }
-        conversation.updateLastAssistantMessage(streamedText || '回复为空', {
-          toolCalls: meta?.toolCalls as any,
-          workflowDiff: meta?.workflowDiff as any,
-          metadata: {
-            citations: meta?.citations || [],
-            generationSteps: completedSteps,
-            generationActivities: completedActivities,
-            approvalRequests: meta?.approvalRequests || [],
-            selectedSkill: meta?.selectedSkill || null,
-            loadedSkills: meta?.loadedSkills || [],
-            skillExecutions: meta?.skillExecutions || [],
-          },
-        }, chatContextKey)
+        if (!meta?.recovered) {
+          conversation.updateLastAssistantMessage(streamedText || '回复为空', {
+            toolCalls: meta?.toolCalls as any,
+            workflowDiff: meta?.workflowDiff as any,
+            metadata: {
+              citations: meta?.citations || [],
+              generationSteps: completedSteps,
+              generationActivities: completedActivities,
+              approvalRequests: meta?.approvalRequests || [],
+              selectedSkill: meta?.selectedSkill || null,
+              loadedSkills: meta?.loadedSkills || [],
+              skillExecutions: meta?.skillExecutions || [],
+            },
+          }, chatContextKey)
+        }
         if (meta?.workflow) {
           const wf = meta.workflow as unknown as WorkflowDefinition
           // 关键修复：判断是编辑已有工作流还是创建新工作流

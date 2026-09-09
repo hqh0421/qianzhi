@@ -125,4 +125,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools、Plan-and-Execute 完成门禁、公共 API/SSE 适配及真实 PostgreSQL 端点组合门禁。`workspace_agent` 仍是默认关闭的可回滚 Native 灰度入口；下一批是前端事件游标续传，完成后才进入默认值切换与发布门禁。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools、Plan-and-Execute 完成门禁、公共 API/SSE 适配、真实 PostgreSQL 端点组合门禁及前端事件游标续传。`workspace_agent` 仍是默认关闭的可回滚 Native 灰度入口；下一批进入默认值切换与回滚发布门禁。

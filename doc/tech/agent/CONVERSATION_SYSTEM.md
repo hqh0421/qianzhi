@@ -224,6 +224,8 @@ Agent 公共对话入口另见[Native LangGraph 适配](LANGGRAPH_NATIVE_ADAPTER
 - Chunk、步骤、活动和完成事件始终显式传入原始 `contextKey`，因此后台会话快照可持续更新。
 - 选择历史会话时捕获目标 `contextKey`；消息历史响应显式写回该目标，不能隐式写入后来切换到的当前会话。
 - 如果目标快照仍为 `isGenerating=true`，忽略持久化历史响应，避免较旧的数据库消息覆盖正在增长的本地流式内容。
+- Agent 流正常完成后只同步 `workspace + conversation` 事件游标；异常 EOF 或网络错误时，按该游标短时重放最新 Native run。投影只合并步骤、活动与终态，完整正文和审批 metadata 在结束生成态后从会话消息重新加载。
+- 重放前同时校验 `conversationId`、请求发起时的 `contextKey` 与 `isGenerating`；分页重叠事件按数据库事件 ID 去重。`failed/aborted/running` 不触发成功完成回调。
 
 ### 12.2 侧栏容量方案
 
