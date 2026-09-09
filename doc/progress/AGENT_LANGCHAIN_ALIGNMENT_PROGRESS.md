@@ -97,15 +97,22 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（F05/H02：Native Plan-and-Execute 完成门禁）
+## 5. 当前闭环目标（F06/R01/R06：Native 公共 API/SSE 适配）
+
+- 状态：本批闭环完成。
+- 对齐基线：LangGraph durable execution 的脱敏持久事件与千智既有 FastAPI/Starlette SSE 公共协议；内部 Runtime envelope 与产品协议分层，不要求前端感知执行内核。
+- 本批范围：同步 `/agents/chat` 对 `waiting_approval` 提交而非回滚；Native model/tool 事件映射到既有步骤与活动事件；脱敏 approval 事实不直接外发，待完整作用域审批凭证形成后发布一次，并与 Legacy 事件去重。
+- 退出条件：确定性端点测试覆盖同步审批提交、Native SSE 步骤、权威审批、完成终态和连接清理；相邻事件/持久化回归、Ruff、补丁检查通过；产品、技术与进度文档同步；独立提交并推送 `v2`。
+- 验证：公共契约与相邻回归 `24 passed`，Ruff 通过。显式启用真实 PostgreSQL 门禁后，`localhost:15432` 拒绝连接，故数据库组合验收未完成且不计为代码通过证据。
+- 非目标：启动或安装数据库基础设施、把 Native 改为默认后端、前端断线续传、真实模型质量、跨实例队列/租约和完整生产发布门禁。
+- 下一闭环：先恢复专用 PostgreSQL 验收环境，补 `/chat + /chat/stream + /events + approval resume` 的真实端点组合门禁；全部通过后再接前端游标续传，仍不提前切换默认值。
+
+### 上一闭环（F05/H02：Native Plan-and-Execute 完成门禁）
 
 - 状态：本批闭环完成。
 - 对齐基线：LangChain 1.3.18 `TodoListMiddleware` / `PlanningState` / `write_todos` Command，叠加千智固定 Core 对复杂任务的计划所有权和确定性完成判定。
 - 本批范围：Native 工作区路径接收现有 `react|plan_and_execute` 策略；计划模式首轮只开放计划工具；按当前用户轮次隔离计划与执行证据；成功 Observation 才能完成步骤；已完成步骤冻结；结构性重规划最多一次；未建立或未完成计划禁止成功收尾；审批恢复沿用原 checkpoint 计划。
-- 退出条件：真实 Native 图验证计划前工具隐藏、完整计划执行成功、无计划/未完成/失败工具 fail closed、第二次结构重规划拒绝、新任务不复用旧证据、公共审批恢复不中断计划；产品、技术与进度文档同步；独立提交并推送 `v2`。
-- 验证：本批新增 9 项计划状态机回归；与 middleware tools、deferred tools、workspace Native、子智能体、动态 Schema、事件、响应、事务、模型适配和原生入口联合回归 `72 passed`；Ruff 与补丁检查通过。
-- 非目标：把 Native 改为默认后端、端点级真实 PostgreSQL、前端断线续传、真实模型计划质量、跨实例队列/租约和完整生产发布门禁。
-- 下一闭环：默认链切换前的端点级 PostgreSQL + 公共 API/SSE 验收；验证通过后再决定默认值和前端续传接入，不把本地 InMemorySaver 回归外推为生产完成。
+- 验证：本批新增 9 项计划状态机回归；相邻联合回归 `72 passed`；Ruff 与补丁检查通过。
 
 ### 上一闭环（F04/H01：Native middleware-owned tools）
 

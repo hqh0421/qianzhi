@@ -195,6 +195,8 @@ async with ConversationLockContext(conversation_id):
 | `/conversations/{conversation_id}/messages` | POST | 添加消息 |
 | `/conversations/{conversation_id}/messages/{message_id}/tail` | DELETE | 回退到指定用户输入，删除该输入及其后的会话尾部 |
 
+Agent 公共对话入口另见[Native LangGraph 适配](LANGGRAPH_NATIVE_ADAPTER.md#运行事件与持久重放)：同步 `/agents/chat` 与 SSE `/agents/chat/stream` 对 `waiting_approval` 均按可恢复业务状态提交，不按失败回滚；SSE 保持 `step:* / activity / chunk / approval:required / done` 公共协议，内部 Native 事件不直接泄漏给产品层。
+
 ## 12. 输入历史与原位编辑
 
 - `ChatView` 右侧展示当前会话中的用户输入，点击条目可滚动定位原消息；当前所在输入使用蓝色文字和短横标记。

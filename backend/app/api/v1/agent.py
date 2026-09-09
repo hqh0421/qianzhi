@@ -477,7 +477,7 @@ async def run_agent_chat(
             idempotency_key=x_idempotency_key,
             trusted_actor_id=context.user.id if context.user else None,
         )
-        if result.status == "succeeded":
+        if result.status in {"succeeded", "waiting_approval"}:
             await session.commit()
         else:
             await session.rollback()
@@ -528,6 +528,7 @@ async def run_agent_chat_stream(
         executing_started = False
         executing_failed = False
         _streamed_any_text = False
+        emitted_approval_keys: set[str] = set()
         heartbeat_index = 0
         try:
             yield _activity("收到请求", body.prompt[:120], kind="start", step_id="analyzing")
@@ -576,6 +577,9 @@ async def run_agent_chat_stream(
                     yield _activity("持续处理中", message, kind="heartbeat", step_id=step_id)
                     continue
 
+                event = _normalize_native_progress_event(event)
+                if event is None:
+                    continue
                 event_type = event.get("type")
                 if event_type == "route_decided":
                     execution_mode = str(event.get("executionMode") or "supervisor")
@@ -755,6 +759,7 @@ async def run_agent_chat_stream(
                             },
                         }
                     )
+                    emitted_approval_keys.add(_approval_event_key(event))
                     yield _activity("等待审批", detail, kind="info", step_id="executing")
                 elif event_type == "approval_rejected":
                     yield _sse_data(
@@ -944,6 +949,20 @@ async def run_agent_chat_stream(
             else:
                 await session.rollback()
 
+            # Native approval events are deliberately minimal persisted facts.
+            # Publish the authoritative public payload only after the runtime
+            # has produced its scope-bound approval id, key set and arguments.
+            for approval_request in result.approval_requests:
+                if _approval_event_key(approval_request) in emitted_approval_keys:
+                    continue
+                yield _sse_data({"type": "approval:required", "data": approval_request})
+                yield _activity(
+                    "等待审批",
+                    f"调用 {approval_request.get('tool') or '工具'}，等待你的确认",
+                    kind="info",
+                    step_id="executing",
+                )
+
             if planning_started:
                 yield _sse_data({"type": "step:completed", "data": {"stepId": "analyzing", "status": "completed"}})
             if executing_started:
@@ -1029,6 +1048,44 @@ async def run_agent_chat_stream(
 def _chunk_text(text: str, size: int = 12):
     for start in range(0, len(text), size):
         yield text[start : start + size]
+
+
+def _normalize_native_progress_event(event: dict) -> dict | None:
+    """Adapt persisted NativeAgentEvent envelopes to the stable public SSE protocol."""
+    event_type = event.get("type")
+    phase = event.get("phase")
+    detail = event.get("detail") if isinstance(event.get("detail"), dict) else {}
+    if event_type == "model":
+        if phase == "started":
+            return {"type": "model_step_started", "step": detail.get("attempt", 1)}
+        if phase == "completed":
+            return {"type": "model_step_completed", "step": detail.get("attempt", 1)}
+    if event_type == "tool":
+        if phase == "started":
+            return {"type": "tool_started", "tool": event.get("name") or "tool"}
+        if phase == "completed":
+            ok = event.get("status") == "succeeded" and detail.get("ok", True) is not False
+            return {
+                "type": "tool_completed",
+                "tool": event.get("name") or "tool",
+                "ok": ok,
+                "summary": detail.get("summary") or "",
+                "trace": detail.get("trace") or {},
+            }
+    if event_type in {"run", "approval"}:
+        return None
+    return event
+
+
+def _approval_event_key(event: dict) -> str:
+    approval_key = event.get("approvalKey")
+    if approval_key:
+        return str(approval_key)
+    return json.dumps(
+        {"tool": event.get("tool"), "arguments": event.get("arguments") or {}},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
 
 
 def _sse_data(payload: dict) -> str:
