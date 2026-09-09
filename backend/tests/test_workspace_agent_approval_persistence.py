@@ -93,6 +93,77 @@ def test_waiting_approval_requests_are_persisted_with_assistant_message(monkeypa
     assert added_messages[-1]["metadata"]["citations"][0]["url"] == "https://example.com/a-share"
 
 
+def test_native_approval_resume_rebuilds_profile_for_checkpoint_binding(monkeypatch):
+    captured: dict = {}
+
+    class _Repository:
+        async def add_message(self, _conversation, **_kwargs):
+            return SimpleNamespace()
+
+        async def list_messages(self, *_args, **_kwargs):
+            return []
+
+    conversation = SimpleNamespace(id="conversation-native-resume", workspace_id="workspace-native")
+    session_context = SimpleNamespace(conversation=conversation, repository=_Repository())
+
+    async def resolve_session(*_args, **_kwargs):
+        return session_context
+
+    async def get_state(*_args, **_kwargs):
+        return None
+
+    async def list_skills(*_args, **_kwargs):
+        return []
+
+    async def run_runtime(**kwargs):
+        captured.update(kwargs)
+        return AgentRuntimeRunResponse(content="完成", status="succeeded", model="mock-agent", tokens={})
+
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.resolve_agent_session",
+        resolve_session,
+    )
+    monkeypatch.setattr("app.services.agent_runtime_state_service.get_runtime_state", get_state)
+    monkeypatch.setattr(
+        "app.repositories.workspace_skill_repository.WorkspaceSkillRepository.list",
+        list_skills,
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime",
+        run_runtime,
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.settings.agent_runtime_backend",
+        "native",
+    )
+
+    asyncio.run(
+        handle_workspace_agent_chat(
+            SimpleNamespace(execute=True, add=lambda *_args: None),
+            AgentBranch(
+                surface="workspace_agent",
+                scope_type="workspace",
+                scope_id="workspace-native",
+                workflow_id=None,
+                workspace_id="workspace-native",
+            ),
+            AgentChatRequest(
+                surface="workspace_agent",
+                prompt="批准",
+                workspaceId="workspace-native",
+                conversationId="conversation-native-resume",
+                approvalId="native:thread",
+                approvalDecision="approve",
+                approvedToolCallKeys={"key-1"},
+            ),
+        )
+    )
+
+    assert captured["system_prompt"]
+    assert "workspace-native" in captured["system_prompt"]
+    assert captured["approval_id"] == "native:thread"
+
+
 def test_workspace_agent_forwards_server_trusted_actor_to_runtime(monkeypatch):
     captured: dict = {}
 
@@ -119,10 +190,19 @@ def test_workspace_agent_forwards_server_trusted_actor_to_runtime(monkeypatch):
     async def skip_title(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr("app.services.agent_chat_handlers.workspace_agent_handler.resolve_agent_session", resolve_session)
-    monkeypatch.setattr("app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime", run_runtime)
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.resolve_agent_session",
+        resolve_session,
+    )
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime",
+        run_runtime,
+    )
     monkeypatch.setattr("app.services.context_compression_service.compress_if_needed", compress_history)
-    monkeypatch.setattr("app.services.agent_chat_handlers.workspace_agent_handler.auto_title_after_first_turn", skip_title)
+    monkeypatch.setattr(
+        "app.services.agent_chat_handlers.workspace_agent_handler.auto_title_after_first_turn",
+        skip_title,
+    )
 
     asyncio.run(
         handle_workspace_agent_chat(

@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.services import workflow_service
 from app.services.agent_attachment_service import parse_agent_attachments
@@ -165,6 +166,20 @@ async def handle_workspace_agent_chat(
         system_prompt = ""
         user_message = ""
         prompt_meta = {"approvalResume": True}
+        if settings.agent_runtime_backend == "native":
+            enabled_skills = []
+            if hasattr(session, "execute"):
+                from app.repositories.workspace_skill_repository import WorkspaceSkillRepository
+
+                enabled_skills = await WorkspaceSkillRepository(session).list(
+                    branch.workspace_id,
+                    enabled_only=True,
+                )
+            system_prompt, native_prompt_meta = build_workspace_agent_system_prompt(
+                branch.workspace_id,
+                enabled_skills,
+            )
+            prompt_meta = {**native_prompt_meta, "approvalResume": True}
         context_meta = {"approvalId": request.approval_id}
     else:
         await session_context.repository.add_message(

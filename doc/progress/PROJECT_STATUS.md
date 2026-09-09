@@ -33,7 +33,7 @@
 - Rank 2 Native deferred tools 闭环：主 Agent 的全部授权动态工具预注册在 ToolNode，但模型初始只见 discovery/子智能体；`load_tool_detail` 成功后由 middleware 从 checkpoint ToolMessage 恢复 allowlist 内精确工具。越权加载名被忽略，Runtime 重建及审批暂停/恢复后可见性保持，完整 Schema、审批和账本继续复用 Native adapter。workspace/Native 联合回归 57 项通过。
 - Native middleware tools 前置闭环：Harness 允许上游 Middleware 提供工具，但要求显式列入版本化 Definition，并与宿主/子智能体工具互斥；工具 Schema/描述进入 checkpoint binding。官方 `TodoListMiddleware.write_todos` 已在真实 Native 图中写入持久计划状态，未声明、名称冲突和契约变化恢复均 fail closed；联合回归 57 项通过，Native Plan-and-Execute 的强制完成门禁仍待下一批。
 - Native Plan-and-Execute 闭环：基于 LangChain 1.3.18 `TodoListMiddleware` 增加固定 Core 完成门禁；复杂任务首轮只开放计划工具，当前轮成功执行证据才允许完成步骤，错误结果不计证据，已完成步骤冻结，结构性重规划最多一次，未完成计划不能成功结束；新任务隔离旧计划证据，公共审批恢复保留当前计划。Native 相邻联合回归 72 项通过；默认值切换、真实端点 PostgreSQL 和前端事件续传仍待下一批。
-- Native 公共 API/SSE 闭环：同步 `/agents/chat` 修正为提交 `waiting_approval` 可恢复状态；Native model/tool envelope 适配为既有 `step:* / activity` SSE，审批仅在完整公共凭证形成后发布并与 Legacy 去重。公共契约及相邻回归 24 项、Ruff 通过；真实 PostgreSQL 门禁因本机 `localhost:15432` 未启动而未完成，默认后端保持 Legacy。
+- Native 公共 API/SSE 闭环：同步 `/agents/chat` 修正为提交 `waiting_approval` 可恢复状态；Native model/tool envelope 适配为既有 `step:* / activity` SSE，审批仅在完整公共凭证形成后发布并与 Legacy 去重。后续真实 PostgreSQL 端点门禁发现并修复审批恢复时空 Profile 导致 checkpoint binding 变化的问题；当前 `/chat + /chat/stream + /events + approval resume` 组合测试通过，PostgreSQL 17.11 的 13 项持久故障门禁亦通过。默认后端保持 Legacy，下一步接入前端事件游标续传。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 

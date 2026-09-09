@@ -105,6 +105,8 @@ Native 主 Agent 对齐现有 `search_tools → load_tool_detail → 精确调�
 
 公共 `/agents/chat/stream` 不直接暴露内部 envelope：`model started/completed` 与 `tool started/completed` 被适配为现有 `step:*`、`activity` 事件，正文继续使用 `chunk`，终态继续使用 `done`。内部 `approval required` 只是一条脱敏持久事实，不直接推给产品层；Runtime 生成绑定 workspace/conversation/actor 的完整 `approvalId/approvalKeys/arguments` 后，SSE 才发布一次权威 `approval:required`。Legacy 已发出的同 key 审批会被去重。同步 `/agents/chat` 与 SSE 都在 `succeeded|waiting_approval` 时提交会话消息，避免审批卡片因回滚丢失。
 
+审批恢复会重新组装当前工作区 Profile，而不是以空 system prompt 重建 Native Agent；checkpoint binding 因而能在 Profile 未变化时继续，在 Skill/Profile 配置确实变化时 fail closed。真实 PostgreSQL 端点门禁使用确定性模型但保留实际 Handler、Postgres saver、事件表和独立数据库连接，覆盖 `/chat → /events → approval resume` 与 `/chat/stream → /events` 两条路径、审批消息提交、事件游标分页及随机测试 Schema 清理。
+
 ## 权限和恢复约束
 
 - 必须由已认证宿主传入 workspace、conversation、actor。内部 thread_id 从三者及 Agent 名称生成；调用者不能传任意 LangGraph config/Command 读取另一范围。
@@ -123,4 +125,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools、Plan-and-Execute 完成门禁及公共 API/SSE 适配。`workspace_agent` 仍是默认关闭的可回滚 Native 灰度入口；本轮本地 PostgreSQL 服务未启动，端点与真实 saver/event store 的组合验收未通过环境前置门禁，因此默认值切换、前端断线续传和真实端点 PostgreSQL 仍属后续，不能用确定性端点回归替代。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools、Plan-and-Execute 完成门禁、公共 API/SSE 适配及真实 PostgreSQL 端点组合门禁。`workspace_agent` 仍是默认关闭的可回滚 Native 灰度入口；下一批是前端事件游标续传，完成后才进入默认值切换与发布门禁。

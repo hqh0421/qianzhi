@@ -97,15 +97,22 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（F06/R01/R06：Native 公共 API/SSE 适配）
+## 5. 当前闭环目标（F06/R01/R02/R06：真实 PostgreSQL 端点组合验收）
+
+- 状态：本批闭环完成。
+- 对齐基线：LangGraph PostgreSQL durable execution、范围绑定 checkpoint 与千智既有 FastAPI/Starlette 公共端点协议；确定性模型只替代外部供应商，Handler、事务、saver、event store 和跨连接读取保持真实。
+- 本批范围：建立可选真实 PostgreSQL 端点门禁；覆盖同步审批消息提交、SSE、事件分页重放、公共批准恢复和测试 Schema 清理；恢复时重建当前工作区 Profile，保持 checkpoint binding 一致，Profile 真变化时仍 fail closed。
+- 退出条件：`/chat → /events → approval resume` 与 `/chat/stream → /events` 两条路径在真实 PostgreSQL 通过；已有跨进程持久故障门禁重跑；普通全量回归、Ruff、补丁检查通过；产品、技术与进度文档同步；独立提交并推送 `v2`。
+- 验证：PostgreSQL 17.11 上端点组合门禁 `1 passed in 31.96s`；既有可用性 + 12 个跨进程/事务场景报告全部通过且随机 Schema 已清理；普通后端全量回归 `840 passed, 4 skipped`，Ruff 与补丁检查通过。
+- 非目标：完整应用 pgvector 能力验收、把 Native 改为默认后端、前端断线续传、真实模型质量、跨实例队列/租约和完整生产发布门禁。
+- 下一闭环：前端按 `conversationId + after cursor` 接入断线事件重放，并验证重连去重、生成态合并和跨会话隔离；完成后再做 Native 默认值切换与回滚发布门禁。
+
+### 上一闭环（F06/R01/R06：Native 公共 API/SSE 适配）
 
 - 状态：本批闭环完成。
 - 对齐基线：LangGraph durable execution 的脱敏持久事件与千智既有 FastAPI/Starlette SSE 公共协议；内部 Runtime envelope 与产品协议分层，不要求前端感知执行内核。
-- 本批范围：同步 `/agents/chat` 对 `waiting_approval` 提交而非回滚；Native model/tool 事件映射到既有步骤与活动事件；脱敏 approval 事实不直接外发，待完整作用域审批凭证形成后发布一次，并与 Legacy 事件去重。
-- 退出条件：确定性端点测试覆盖同步审批提交、Native SSE 步骤、权威审批、完成终态和连接清理；相邻事件/持久化回归、Ruff、补丁检查通过；产品、技术与进度文档同步；独立提交并推送 `v2`。
-- 验证：公共契约与相邻回归 `24 passed`，Ruff 通过。显式启用真实 PostgreSQL 门禁后，`localhost:15432` 拒绝连接，故数据库组合验收未完成且不计为代码通过证据。
-- 非目标：启动或安装数据库基础设施、把 Native 改为默认后端、前端断线续传、真实模型质量、跨实例队列/租约和完整生产发布门禁。
-- 下一闭环：先恢复专用 PostgreSQL 验收环境，补 `/chat + /chat/stream + /events + approval resume` 的真实端点组合门禁；全部通过后再接前端游标续传，仍不提前切换默认值。
+- 本批范围：同步 `/agents/chat` 对 `waiting_approval` 提交而非回滚；Native model/tool 事件映射到既有步骤与活动事件；完整作用域审批凭证形成后发布一次，并与 Legacy 事件去重。
+- 验证：公共契约与相邻回归 `24 passed`，Ruff 通过；当批 PostgreSQL 服务未启动，真实组合门禁由当前闭环补齐。
 
 ### 上一闭环（F05/H02：Native Plan-and-Execute 完成门禁）
 
