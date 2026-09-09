@@ -1,6 +1,6 @@
 # 千智 Agent 总体架构
 
-> 文档版本 3.0｜适用版本：V2｜状态：规范性主架构｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
+> 文档版本 3.0｜适用版本：V2｜状态：规范性主架构｜更新时间：2026-09-09｜上级入口：[技术架构总入口](../README.md)
 
 本文是 Agent 大模块唯一规范性主架构。它定义固定 Core、灵活 Profile、执行模式和强制治理边界；代码映射与迁移细节见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)，三层内部职责见[三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md)。
 
@@ -99,6 +99,8 @@ Runtime 支持统一协议下的多种执行策略：
 | Workflow | 重复、稳定、可审计流程 | 版本化 DAG/状态机确定性执行 |
 
 执行策略可以由 Profile 提供默认值，由可信调用方在允许范围内覆盖。策略选择不得改变工具授权范围。当前路由算法和实现状态属于实现说明，不在本文复制。
+
+Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，但完成权属于固定 Core：新任务必须先建立计划才开放执行工具；计划未全部完成、缺少成功工具证据或超出有限重规划预算时不得返回成功。Profile 只负责选择 `auto/react/plan_and_execute`，不能关闭这些完成门禁。具体状态机见[原生 LangGraph 适配](LANGGRAPH_NATIVE_ADAPTER.md#native-plan-and-execute-完成门禁)。
 
 ## 6. Agent 拓扑与能力所有权
 

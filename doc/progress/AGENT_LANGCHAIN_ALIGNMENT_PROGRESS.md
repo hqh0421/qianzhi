@@ -1,6 +1,6 @@
 # Agent 对齐 LangChain 系列长期实施进度
 
-> 更新：2026-09-06｜状态：进行中｜目标：架构、执行行为与生产稳定性逐步接近 LangChain / LangGraph / Deep Agents。
+> 更新：2026-09-09｜状态：进行中｜目标：架构、执行行为与生产稳定性逐步接近 LangChain / LangGraph / Deep Agents。
 
 ## 1. 目标与完成口径
 
@@ -97,7 +97,17 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（F04/H01：Native middleware-owned tools）
+## 5. 当前闭环目标（F05/H02：Native Plan-and-Execute 完成门禁）
+
+- 状态：本批闭环完成。
+- 对齐基线：LangChain 1.3.18 `TodoListMiddleware` / `PlanningState` / `write_todos` Command，叠加千智固定 Core 对复杂任务的计划所有权和确定性完成判定。
+- 本批范围：Native 工作区路径接收现有 `react|plan_and_execute` 策略；计划模式首轮只开放计划工具；按当前用户轮次隔离计划与执行证据；成功 Observation 才能完成步骤；已完成步骤冻结；结构性重规划最多一次；未建立或未完成计划禁止成功收尾；审批恢复沿用原 checkpoint 计划。
+- 退出条件：真实 Native 图验证计划前工具隐藏、完整计划执行成功、无计划/未完成/失败工具 fail closed、第二次结构重规划拒绝、新任务不复用旧证据、公共审批恢复不中断计划；产品、技术与进度文档同步；独立提交并推送 `v2`。
+- 验证：本批新增 9 项计划状态机回归；与 middleware tools、deferred tools、workspace Native、子智能体、动态 Schema、事件、响应、事务、模型适配和原生入口联合回归 `72 passed`；Ruff 与补丁检查通过。
+- 非目标：把 Native 改为默认后端、端点级真实 PostgreSQL、前端断线续传、真实模型计划质量、跨实例队列/租约和完整生产发布门禁。
+- 下一闭环：默认链切换前的端点级 PostgreSQL + 公共 API/SSE 验收；验证通过后再决定默认值和前端续传接入，不把本地 InMemorySaver 回归外推为生产完成。
+
+### 上一闭环（F04/H01：Native middleware-owned tools）
 
 - 状态：本批闭环完成。
 - 对齐基线：LangChain AgentMiddleware 工具组合与官方 `TodoListMiddleware.write_todos` 状态扩展；Middleware 可提供工具，但平台 Definition 继续掌握可执行能力清单。

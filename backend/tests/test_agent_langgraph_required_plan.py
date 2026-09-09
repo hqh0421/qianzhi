@@ -1,0 +1,432 @@
+import asyncio
+from typing import ClassVar
+
+import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import BaseModel
+
+from app.core.agent.framework import AgentDefinition, AgentExecutionContext
+from app.core.agent.framework.langchain_required_plan import RequiredPlanMiddleware
+from app.core.agent.harness import create_langgraph_agent
+from app.core.agent.native_response import map_native_run_response
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
+
+
+class EmptyInput(BaseModel):
+    pass
+
+
+def _context(conversation_id: str = "c1") -> AgentExecutionContext:
+    return AgentExecutionContext(
+        workspace_id="w1",
+        conversation_id=conversation_id,
+        actor_user_id="u1",
+    )
+
+
+def _execution_tool(
+    executions: list[str], *, ok: bool = True, requires_approval: bool = False
+) -> AgentToolDefinition:
+    async def execute(_payload, _session):
+        executions.append("work")
+        return AgentToolExecutionResult(ok=ok, summary="work completed" if ok else "work failed")
+
+    return AgentToolDefinition(
+        name="do_work",
+        title="Do work",
+        description="Produce execution evidence",
+        category="test",
+        input_model=EmptyInput,
+        executor=execute,
+        defer_loading=False,
+        requires_approval=requires_approval,
+    )
+
+
+class CompletingPlanModel(BaseChatModel):
+    bound_names: tuple[str, ...] = ()
+    observed: ClassVar[list[tuple[str, ...]]] = []
+
+    @property
+    def _llm_type(self):
+        return "required-plan-completing-test"
+
+    def bind_tools(self, tools, **kwargs):
+        names = tuple(tool.name for tool in tools)
+        self.observed.append(names)
+        return self.model_copy(update={"bound_names": names})
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        last_user = max(
+            (index for index, message in enumerate(messages) if isinstance(message, HumanMessage)),
+            default=-1,
+        )
+        tool_names = [
+            message.name
+            for message in messages[last_user + 1 :]
+            if isinstance(message, ToolMessage)
+        ]
+        if not tool_names:
+            assert self.bound_names == ("write_todos",)
+            message = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "plan-1",
+                        "name": "write_todos",
+                        "args": {"todos": [{"content": "执行工作", "status": "in_progress"}]},
+                    }
+                ],
+            )
+        elif tool_names == ["write_todos"]:
+            assert set(self.bound_names) == {"do_work", "write_todos"}
+            message = AIMessage(
+                content="", tool_calls=[{"id": "work-1", "name": "do_work", "args": {}}]
+            )
+        elif tool_names == ["write_todos", "do_work"]:
+            message = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "plan-2",
+                        "name": "write_todos",
+                        "args": {"todos": [{"content": "执行工作", "status": "completed"}]},
+                    }
+                ],
+            )
+        else:
+            message = AIMessage(content="verified result")
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+class IncompletePlanModel(CompletingPlanModel):
+    @property
+    def _llm_type(self):
+        return "required-plan-incomplete-test"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        if not any(isinstance(message, ToolMessage) for message in messages):
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="premature"))])
+
+
+class NoPlanModel(CompletingPlanModel):
+    @property
+    def _llm_type(self):
+        return "required-plan-missing-test"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        assert self.bound_names == ("write_todos",)
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="skipped plan"))])
+
+
+class ReplanningModel(CompletingPlanModel):
+    @property
+    def _llm_type(self):
+        return "required-plan-replanning-test"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        last_user = max(
+            (index for index, message in enumerate(messages) if isinstance(message, HumanMessage)),
+            default=-1,
+        )
+        results = [
+            message
+            for message in messages[last_user + 1 :]
+            if isinstance(message, ToolMessage)
+        ]
+        if not results:
+            call = {
+                "id": "plan-a",
+                "name": "write_todos",
+                "args": {"todos": [{"content": "方案 A", "status": "in_progress"}]},
+            }
+        elif [item.name for item in results] == ["write_todos"]:
+            call = {"id": "work-a", "name": "do_work", "args": {}}
+        elif [item.name for item in results] == ["write_todos", "do_work"]:
+            call = {
+                "id": "plan-b",
+                "name": "write_todos",
+                "args": {"todos": [{"content": "方案 B", "status": "in_progress"}]},
+            }
+        elif [item.name for item in results] == ["write_todos", "do_work", "write_todos"]:
+            call = {"id": "work-b", "name": "do_work", "args": {}}
+        elif len(results) == 4:
+            call = {
+                "id": "plan-c",
+                "name": "write_todos",
+                "args": {"todos": [{"content": "方案 C", "status": "in_progress"}]},
+            }
+        elif getattr(results[-1], "status", "success") == "error":
+            call = {
+                "id": "plan-complete",
+                "name": "write_todos",
+                "args": {"todos": [{"content": "方案 B", "status": "completed"}]},
+            }
+        else:
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="bounded"))])
+        return ChatResult(
+            generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))]
+        )
+
+
+class CompletedStepMutationModel(CompletingPlanModel):
+    @property
+    def _llm_type(self):
+        return "required-plan-completed-step-test"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        last_user = max(
+            (index for index, message in enumerate(messages) if isinstance(message, HumanMessage)),
+            default=-1,
+        )
+        results = [
+            message
+            for message in messages[last_user + 1 :]
+            if isinstance(message, ToolMessage)
+        ]
+        names = [item.name for item in results]
+        if not results:
+            call = {
+                "id": "plan-start",
+                "name": "write_todos",
+                "args": {
+                    "todos": [
+                        {"content": "步骤 A", "status": "in_progress"},
+                        {"content": "步骤 B", "status": "pending"},
+                    ]
+                },
+            }
+        elif names == ["write_todos"]:
+            call = {"id": "work-a", "name": "do_work", "args": {}}
+        elif names == ["write_todos", "do_work"]:
+            call = {
+                "id": "complete-a",
+                "name": "write_todos",
+                "args": {
+                    "todos": [
+                        {"content": "步骤 A", "status": "completed"},
+                        {"content": "步骤 B", "status": "in_progress"},
+                    ]
+                },
+            }
+        elif len(results) == 3:
+            call = {
+                "id": "move-a",
+                "name": "write_todos",
+                "args": {
+                    "todos": [
+                        {"content": "步骤 B", "status": "in_progress"},
+                        {"content": "步骤 A", "status": "completed"},
+                    ]
+                },
+            }
+        elif getattr(results[-1], "status", "success") == "error" and len(results) == 4:
+            call = {"id": "work-b", "name": "do_work", "args": {}}
+        elif names[-1] == "do_work":
+            call = {
+                "id": "complete-b",
+                "name": "write_todos",
+                "args": {
+                    "todos": [
+                        {"content": "步骤 A", "status": "completed"},
+                        {"content": "步骤 B", "status": "completed"},
+                    ]
+                },
+            }
+        else:
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="frozen"))])
+        return ChatResult(
+            generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))]
+        )
+
+
+def _agent(
+    model,
+    saver=None,
+    executions=None,
+    *,
+    execution_ok: bool = True,
+    requires_approval: bool = False,
+):
+    executions = executions if executions is not None else []
+    return create_langgraph_agent(
+        AgentDefinition(
+            name="planner",
+            tools=("write_todos", "do_work"),
+            max_steps=8,
+            execution_mode="plan_and_execute",
+        ),
+        model=model,
+        tools=[
+            _execution_tool(
+                executions,
+                ok=execution_ok,
+                requires_approval=requires_approval,
+            )
+        ],
+        middleware=(RequiredPlanMiddleware(),),
+        checkpointer=saver or InMemorySaver(),
+        revision="required-plan-v1",
+    )
+
+
+def test_required_plan_hides_execution_until_plan_and_requires_verified_completion() -> None:
+    executions: list[str] = []
+    CompletingPlanModel.observed.clear()
+    result = asyncio.run(
+        _agent(CompletingPlanModel(), executions=executions).run(
+            [{"role": "user", "content": "complete a complex task"}], context=_context()
+        )
+    )
+
+    assert result.status == "succeeded"
+    assert result.content == "verified result"
+    assert result.state["todos"] == [{"content": "执行工作", "status": "completed"}]
+    assert result.state["qianzhi_plan_replans"] == 0
+    assert executions == ["work"]
+    assert CompletingPlanModel.observed[0] == ("write_todos",)
+
+
+@pytest.mark.parametrize(
+    ("model", "message"),
+    [
+        (NoPlanModel(), "before creating a plan"),
+        (IncompletePlanModel(), "incomplete todos"),
+    ],
+)
+def test_required_plan_fails_closed_on_missing_or_incomplete_plan(model, message) -> None:
+    with pytest.raises(RuntimeError, match=message):
+        asyncio.run(
+            _agent(model).run(
+                [{"role": "user", "content": "complete a complex task"}], context=_context()
+            )
+        )
+
+
+def test_failed_tool_result_cannot_be_used_as_completion_evidence() -> None:
+    with pytest.raises(RuntimeError, match="incomplete todos"):
+        asyncio.run(
+            _agent(CompletingPlanModel(), execution_ok=False).run(
+                [{"role": "user", "content": "complete a complex task"}], context=_context()
+            )
+        )
+
+
+def test_plan_mode_requires_guard_and_guard_is_rejected_for_react() -> None:
+    common = {
+        "model": CompletingPlanModel(),
+        "tools": [_execution_tool([])],
+        "checkpointer": InMemorySaver(),
+        "revision": "required-plan-v1",
+    }
+    with pytest.raises(ValueError, match="requires exactly one"):
+        create_langgraph_agent(
+            AgentDefinition(
+                name="planner",
+                tools=("do_work",),
+                execution_mode="plan_and_execute",
+            ),
+            middleware=(),
+            **common,
+        )
+    with pytest.raises(ValueError, match="only valid"):
+        create_langgraph_agent(
+            AgentDefinition(name="planner", tools=("write_todos", "do_work")),
+            middleware=(RequiredPlanMiddleware(),),
+            **common,
+        )
+
+
+def test_new_user_turn_resets_completed_plan_state() -> None:
+    saver = InMemorySaver()
+    executions: list[str] = []
+    first = _agent(CompletingPlanModel(), saver=saver, executions=executions)
+    asyncio.run(first.run([{"role": "user", "content": "first task"}], context=_context()))
+    second = _agent(CompletingPlanModel(), saver=saver, executions=executions)
+    result = asyncio.run(
+        second.run([{"role": "user", "content": "second task"}], context=_context())
+    )
+
+    assert result.status == "succeeded"
+    assert executions == ["work", "work"]
+    assert result.state["qianzhi_plan_replans"] == 0
+
+
+def test_required_plan_allows_only_one_structural_replan() -> None:
+    executions: list[str] = []
+    result = asyncio.run(
+        _agent(ReplanningModel(), executions=executions).run(
+            [{"role": "user", "content": "adapt once"}], context=_context()
+        )
+    )
+
+    plan_messages = [
+        message
+        for message in result.state["messages"]
+        if isinstance(message, ToolMessage) and message.name == "write_todos"
+    ]
+    assert result.status == "succeeded"
+    assert result.content == "bounded"
+    assert result.state["todos"] == [{"content": "方案 B", "status": "completed"}]
+    assert result.state["qianzhi_plan_replans"] == 1
+    assert executions == ["work", "work"]
+    assert sum(message.status == "error" for message in plan_messages) == 1
+
+
+def test_required_plan_survives_public_approval_resume() -> None:
+    executions: list[str] = []
+    runtime = _agent(
+        CompletingPlanModel(),
+        executions=executions,
+        requires_approval=True,
+    )
+    context = _context()
+    waiting = asyncio.run(
+        runtime.run([{"role": "user", "content": "approved complex task"}], context=context)
+    )
+    public = map_native_run_response(waiting, model="test-model")
+
+    assert waiting.status == "waiting_approval"
+    assert waiting.state["todos"] == [{"content": "执行工作", "status": "in_progress"}]
+    assert executions == []
+
+    result = asyncio.run(
+        runtime.resume_public(
+            approval_id=public.structured["approvalId"],
+            decision="approve",
+            approval_keys=set(public.structured["approvalRequests"][0]["approvalKeys"]),
+            context=context,
+        )
+    )
+    assert result.status == "succeeded"
+    assert result.state["todos"] == [{"content": "执行工作", "status": "completed"}]
+    assert executions == ["work"]
+
+
+def test_completed_plan_step_is_frozen_and_each_step_needs_fresh_evidence() -> None:
+    executions: list[str] = []
+    result = asyncio.run(
+        _agent(CompletedStepMutationModel(), executions=executions).run(
+            [{"role": "user", "content": "complete two steps"}], context=_context()
+        )
+    )
+
+    errors = [
+        message
+        for message in result.state["messages"]
+        if isinstance(message, ToolMessage)
+        and message.name == "write_todos"
+        and message.status == "error"
+    ]
+    assert result.status == "succeeded"
+    assert result.content == "frozen"
+    assert result.state["todos"] == [
+        {"content": "步骤 A", "status": "completed"},
+        {"content": "步骤 B", "status": "completed"},
+    ]
+    assert executions == ["work", "work"]
+    assert len(errors) == 1

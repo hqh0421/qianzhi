@@ -1,8 +1,8 @@
 # 千智项目进度总览
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-09｜上级入口 [文档总入口](../README.md)
 
-更新时间：2026-08-28
+更新时间：2026-09-09
 
 状态：V1 功能与工程基线已封板；后续新增能力和生产化治理统一进入 V2。
 
@@ -32,6 +32,7 @@
 - Rank 2 Native 主链灰度入口闭环：`workspace_agent` 监督路径增加部署级 `legacy|native` 选择器，默认 Legacy；Native 组装固定超级 Agent Profile、请求级子 Profile、进程级 PostgreSQL saver、独立工具 Session、持久事件和现有公共响应/审批。该批完成时未支持的策略、审批模式和主 Agent deferred tools fail closed；deferred tools 已由下一闭环补齐。联合回归 57 项通过，真实端点 PostgreSQL 门禁和默认值切换仍待后续。
 - Rank 2 Native deferred tools 闭环：主 Agent 的全部授权动态工具预注册在 ToolNode，但模型初始只见 discovery/子智能体；`load_tool_detail` 成功后由 middleware 从 checkpoint ToolMessage 恢复 allowlist 内精确工具。越权加载名被忽略，Runtime 重建及审批暂停/恢复后可见性保持，完整 Schema、审批和账本继续复用 Native adapter。workspace/Native 联合回归 57 项通过。
 - Native middleware tools 前置闭环：Harness 允许上游 Middleware 提供工具，但要求显式列入版本化 Definition，并与宿主/子智能体工具互斥；工具 Schema/描述进入 checkpoint binding。官方 `TodoListMiddleware.write_todos` 已在真实 Native 图中写入持久计划状态，未声明、名称冲突和契约变化恢复均 fail closed；联合回归 57 项通过，Native Plan-and-Execute 的强制完成门禁仍待下一批。
+- Native Plan-and-Execute 闭环：基于 LangChain 1.3.18 `TodoListMiddleware` 增加固定 Core 完成门禁；复杂任务首轮只开放计划工具，当前轮成功执行证据才允许完成步骤，错误结果不计证据，已完成步骤冻结，结构性重规划最多一次，未完成计划不能成功结束；新任务隔离旧计划证据，公共审批恢复保留当前计划。Native 相邻联合回归 72 项通过；默认值切换、真实端点 PostgreSQL 和前端事件续传仍待下一批。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 

@@ -72,6 +72,7 @@ def test_workspace_runtime_uses_explicit_native_backend(monkeypatch) -> None:
     assert result.structured["native"] is True
     assert result.structured["routeDecision"]["executionMode"] == "supervisor"
     assert captured["actor_user_id"] == "u1"
+    assert captured["execution_strategy"] == "react"
 
 
 def test_native_workspace_backend_builds_fixed_profile_and_public_response(monkeypatch) -> None:
@@ -154,6 +155,7 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
             approval_decision=None,
             approved_tool_call_keys=set(),
             approval_feedback=None,
+            execution_strategy="plan_and_execute",
         )
     )
 
@@ -164,15 +166,18 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         "research",
         "search_tools",
         "load_tool_detail",
+        "write_todos",
         "external_action",
     )
+    assert captured["definition"].execution_mode == "plan_and_execute"
     assert captured["subagents"][0].definition.tools == ("web_search",)
     assert [tool.name for tool in captured["tools"]] == [
         "search_tools",
         "load_tool_detail",
         "external_action",
     ]
-    assert len(captured["middleware"]) == 1
+    assert len(captured["middleware"]) == 2
+    assert captured["middleware"][0].qianzhi_required_plan is True
     assert captured["messages"][-1] == {"role": "user", "content": "new task"}
     assert captured["context"].session is None
     assert captured["context"].session_factory is not None

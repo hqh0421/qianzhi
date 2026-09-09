@@ -269,8 +269,6 @@ async def run_workspace_agent_runtime(
         approvalFeedback=approval_feedback,
     )
     if settings.agent_runtime_backend == "native":
-        if supervisor_strategy.selected != "react":
-            raise ValueError("Native workspace Agent currently supports only the react strategy")
         from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
 
         response = await run_native_workspace_agent(
@@ -290,6 +288,7 @@ async def run_workspace_agent_runtime(
             approval_decision=approval_decision,
             approved_tool_call_keys=approved_tool_call_keys or set(),
             approval_feedback=approval_feedback,
+            execution_strategy=supervisor_strategy.selected,
         )
     else:
         response = await AgentRuntime().run(

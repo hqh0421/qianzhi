@@ -35,8 +35,15 @@ def create_langgraph_agent(
         revision = f"{revision}:model:{model_config_fingerprint(model_config)}"
     if persistence is not None and persistence.checkpointer is not checkpointer:
         raise ValueError("Checkpointer must belong to the supplied open persistence resources")
-    if definition.execution_mode not in ("react", "function_calling"):
-        raise ValueError("Native adapter currently supports react/function_calling only")
+    if definition.execution_mode not in ("react", "function_calling", "plan_and_execute"):
+        raise ValueError("Native adapter currently supports react/function_calling/plan_and_execute only")
+    required_plan_middleware = [
+        item for item in middleware if getattr(item, "qianzhi_required_plan", False)
+    ]
+    if definition.execution_mode == "plan_and_execute" and len(required_plan_middleware) != 1:
+        raise ValueError("Native plan_and_execute requires exactly one required-plan middleware")
+    if definition.execution_mode != "plan_and_execute" and required_plan_middleware:
+        raise ValueError("Required-plan middleware is only valid for plan_and_execute")
     middleware_tools = [tool for item in middleware for tool in (getattr(item, "tools", None) or ())]
     middleware_tool_names = {getattr(tool, "name", "") for tool in middleware_tools}
     if "" in middleware_tool_names or len(middleware_tool_names) != len(middleware_tools):
@@ -124,5 +131,10 @@ def create_langgraph_agent(
                 tool.description,
             )
             for tool in middleware_tools
+        ]
+        + [
+            (item.__class__.__qualname__, getattr(item, "binding_fingerprint", None))
+            for item in middleware
+            if getattr(item, "binding_fingerprint", None) is not None
         ],
     )

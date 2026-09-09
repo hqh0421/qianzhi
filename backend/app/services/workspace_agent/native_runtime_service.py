@@ -12,6 +12,7 @@ from app.core.agent.db_transaction import release_transaction_before_external_wa
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.langchain_deferred_tools import DeferredToolMiddleware
+from app.core.agent.framework.langchain_required_plan import RequiredPlanMiddleware
 from app.core.agent.framework.langchain_subagents import build_native_subagent_specs
 from app.core.agent.harness import create_langgraph_agent
 from app.core.agent.native_response import map_native_run_response
@@ -47,6 +48,7 @@ async def run_native_workspace_agent(
     approval_decision: str | None,
     approved_tool_call_keys: set[str],
     approval_feedback: str | None,
+    execution_strategy: str,
 ) -> AgentRuntimeRunResponse:
     """Build and execute one request-scoped Native supervisor without widening scope."""
     if not workspace_id or not conversation_id or not actor_user_id:
@@ -55,6 +57,8 @@ async def run_native_workspace_agent(
         raise ValueError("Native workspace Agent requires an explicit model configuration")
     if approval_mode != "risk_only":
         raise ValueError("Native workspace Agent currently supports risk_only approval mode")
+    if execution_strategy not in {"react", "plan_and_execute"}:
+        raise ValueError("Native workspace Agent received an unsupported execution strategy")
 
     registry = await load_agent_tool_registry(
         session=session,
@@ -88,7 +92,12 @@ async def run_native_workspace_agent(
             raise ValueError(f"Native supervisor tool is not registered: {name}")
         direct_tools.append(tool)
     direct_tools.extend(deferred_main_tools)
-    upfront_names = tuple([spec.definition.name for spec in specs] + list(_DIRECT_SUPERVISOR_TOOLS))
+    planning_tool_names = ("write_todos",) if execution_strategy == "plan_and_execute" else ()
+    upfront_names = tuple(
+        [spec.definition.name for spec in specs]
+        + list(_DIRECT_SUPERVISOR_TOOLS)
+        + list(planning_tool_names)
+    )
     deferred_names = tuple(tool.name for tool in deferred_main_tools)
     tool_names = (*upfront_names, *deferred_names)
     definition = AgentDefinition(
@@ -96,7 +105,7 @@ async def run_native_workspace_agent(
         system_prompt=system_prompt,
         tools=tool_names,
         max_steps=max_steps,
-        execution_mode="react",
+        execution_mode=execution_strategy,
     )
     persistence = agent_native_runtime_resources.persistence
     runtime = create_langgraph_agent(
@@ -104,10 +113,13 @@ async def run_native_workspace_agent(
         model_config=model_config,
         tools=direct_tools,
         subagents=specs,
-        middleware=(DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),),
+        middleware=(
+            *((RequiredPlanMiddleware(),) if execution_strategy == "plan_and_execute" else ()),
+            DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),
+        ),
         checkpointer=persistence.checkpointer,
         persistence=persistence,
-        revision="workspace-supervisor-native-v2",
+        revision="workspace-supervisor-native-v3",
     )
     await release_transaction_before_external_wait(session)
     context = AgentExecutionContext(

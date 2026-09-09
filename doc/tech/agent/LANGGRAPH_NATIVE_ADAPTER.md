@@ -1,6 +1,6 @@
 # LangChain / LangGraph 原生高码适配
 
-> 2026-09-07｜状态：可选高码路径、平台 ModelConfig/provider 适配、运行事件、租户绑定持久重放及首批只读子智能体委派已实现并通过本地回归；平台默认 Runtime 尚未迁移。
+> 2026-09-09｜状态：可选高码路径、平台 ModelConfig/provider、持久事件、子智能体与强制 Plan-and-Execute 契约已通过本地回归；平台默认 Runtime 尚未迁移。
 
 `create_langgraph_agent()` 直接使用 LangChain `create_agent()` 与 LangGraph 编译图，避免重新实现 wrap、图状态和检查点历史。现有 `create_agent()` 继续提供平台当前行为；两者的结果及恢复协议目前不同，不能当作无缝替换。迁移目标仍是统一执行路径，先守住工具所有权、身份、审批与状态迁移边界。
 
@@ -52,7 +52,7 @@ result = await agent.retry(context=authenticated_context)
 
 `workspace_agent` 已接入进程级运行时选择器。默认 `AGENT_RUNTIME_BACKEND=legacy` 保持现网行为；显式设为 `native` 后，监督路径按请求组装固定超级 Agent Profile、请求级专业子 Profile、直接 discovery tools、进程级 PostgreSQL saver、独立工具 Session、持久事件与公共响应。审批恢复继续使用现有 `approvalId/approvedToolCallKeys/approvalDecision/approvalFeedback`，不新增产品 API。
 
-这是显式、可回滚的第一阶段灰度，不是全量默认切换。Native 模式当前只接受 `react + risk_only + 显式 ModelConfig`；任务选择 Plan-and-Execute 或身份不完整时请求 fail closed，不在同一请求中静默回落 Legacy。回滚方式是恢复 `AGENT_RUNTIME_BACKEND=legacy` 并重启 API；已有 Native checkpoint 不会被 Legacy 路径误读。
+这是显式、可回滚的第一阶段灰度，不是全量默认切换。Native 模式当前接受 `react|plan_and_execute + risk_only + 显式 ModelConfig`；身份不完整、策略未知或契约缺失时请求 fail closed，不在同一请求中静默回落 Legacy。回滚方式是恢复 `AGENT_RUNTIME_BACKEND=legacy` 并重启 API；已有 Native checkpoint 不会被 Legacy 路径误读。
 
 ### 主 Agent deferred tools
 
@@ -60,7 +60,19 @@ Native 主 Agent 对齐现有 `search_tools → load_tool_detail → 精确调�
 
 已加载集合不保存在 Python 实例或进程缓存中，而是从 checkpoint messages 重建。因此审批暂停、进程切换和恢复仍得到同一工具视图；工具完整 Schema、宿主身份注入、审批和执行账本继续由既有 Native adapter 负责。middleware 只控制模型可见性，不能扩大 ToolNode 的注册范围或宿主授权。
 
-宿主可传现有工作区 `model_config`，适配器会复用平台 provider、端点、运行参数、思考配置与工具调用协议；也可继续显式传入原生 LangChain `model`，二者必须且只能提供一个。模型配置（包括凭据轮换）的非明文指纹会进入 checkpoint binding，配置改变后拒绝误恢复旧状态。当前 bridge 为异步实现，支持 `ainvoke`/`astream`，不提供同步调用和 stop sequence。`checkpointer` 必须显式提供，示例采用 InMemorySaver。Core 保留原生消息、状态与 interrupts；现有 API 通过 `map_native_run_response()` 投影为统一公共响应，不直接暴露 checkpoint state。当前支持 react/function_calling；其他 execution_mode 明确拒绝。
+### Native Plan-and-Execute 完成门禁
+
+复杂任务由现有确定性策略选择器进入 `plan_and_execute`。Harness 要求该模式精确装配一个 `RequiredPlanMiddleware`；普通 ReAct 禁止误装。它复用 LangChain 1.3.18 的 `TodoListMiddleware`、`PlanningState` 和 `write_todos` Command 语义，同时由固定 Core 增加以下不可由 Profile 绕过的约束：
+
+1. 每个新用户任务记录本轮消息起点；旧任务的 todo 和工具结果不能成为新任务计划或完成证据。审批/中断恢复不创建新任务，因此继续使用原计划。
+2. 本轮首次成功写入计划前，模型只看到 `write_todos`，不能提前调用宿主、子智能体或 deferred tools；初始计划为 1–8 个唯一非空步骤，恰有一个 `in_progress`，且没有伪造的 `completed`。
+3. 完成步骤只接受本轮、上次成功计划更新之后的成功非规划 ToolMessage；`status=error` 或宿主结果 `ok=false` 不算证据，一条成功结果最多完成一个步骤。已完成步骤不可删除、改名或重新打开。
+4. 未完成计划必须保持一个当前步骤；结构性修改只允许作用于未完成部分且整轮最多一次。第二次结构性重规划返回工具错误，模型只能沿用有效计划或如实失败。
+5. 模型无工具调用准备结束时，Core 检查本轮已建立计划、全部 todo 已完成且存在成功执行证据；任一条件不满足即失败，不把流畅文本投影为成功响应。
+
+计划状态、重规划次数和本轮边界均进入 LangGraph checkpoint；Middleware 配置进入 binding fingerprint，变更后旧 checkpoint fail closed。工作区 Native 组装把 `write_todos` 作为 middleware-owned upfront tool，与宿主/子智能体工具继续做名称互斥和 Definition 精确匹配。该闭环验证的是确定性执行契约，不代表模型规划质量、真实供应商效果或默认链生产发布已经完成。
+
+宿主可传现有工作区 `model_config`，适配器会复用平台 provider、端点、运行参数、思考配置与工具调用协议；也可继续显式传入原生 LangChain `model`，二者必须且只能提供一个。模型配置（包括凭据轮换）的非明文指纹会进入 checkpoint binding，配置改变后拒绝误恢复旧状态。当前 bridge 为异步实现，支持 `ainvoke`/`astream`，不提供同步调用和 stop sequence。`checkpointer` 必须显式提供，示例采用 InMemorySaver。Core 保留原生消息、状态与 interrupts；现有 API 通过 `map_native_run_response()` 投影为统一公共响应，不直接暴露 checkpoint state。当前支持 `react`、`function_calling`，以及强制装配计划门禁的 `plan_and_execute`；`single_turn` 和缺少对应契约的模式明确拒绝。
 
 ## 公共响应兼容层
 
@@ -109,4 +121,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading，以及声明式 middleware-owned tools。`workspace_agent` 已具有默认关闭的可回滚 Native 灰度入口，但尚未完成真实端点 PostgreSQL 验收和默认值切换。下一步基于已接通的官方 Todo/Planning middleware 完成强制计划状态与完成门禁，再做端点级验收和前端断线续传；当前不能仅因 `write_todos` 可运行就宣称 Plan-and-Execute 完成。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools，以及 Native Plan-and-Execute 的强制计划/证据/完成/有限重规划门禁。`workspace_agent` 已具有默认关闭的可回滚 Native 灰度入口，但尚未完成真实端点 PostgreSQL 验收、前端断线续传和默认值切换；这些是下一批，不能用本地确定性模型回归替代生产发布证据。

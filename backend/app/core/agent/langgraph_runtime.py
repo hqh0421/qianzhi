@@ -187,6 +187,16 @@ class LangGraphRuntime:
                 if snapshot.next:
                     raise ValueError("Thread has unfinished execution; use resume instead of submitting new messages")
                 value = {"messages": messages, "qianzhi_binding": self.binding}
+                if self.definition.execution_mode == "plan_and_execute":
+                    value.update(
+                        {
+                            "todos": [],
+                            "qianzhi_plan_replans": 0,
+                            "qianzhi_plan_start_message_index": len(
+                                snapshot.values.get("messages", [])
+                            ),
+                        }
+                    )
             else:
                 if not pending or set(decisions) != set(pending):
                     raise ValueError("Decisions must match all current pending interrupt IDs")

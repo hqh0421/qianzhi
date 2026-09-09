@@ -1,6 +1,6 @@
 # V2 通用超级智能体与会话产品规划
 
-> 文档版本 2.0｜适用版本：V2｜状态：继承基线并按 Core/Profile 演进｜更新时间：2026-09-07｜上级入口：[V2 产品规划](README.md)
+> 文档版本 2.0｜适用版本：V2｜状态：继承基线并按 Core/Profile 演进｜更新时间：2026-09-09｜上级入口：[V2 产品规划](README.md)
 
 > 继承说明：下文完整保留 V1 超级智能体与会话产品基线；V2 的新增总原则是“固定 Agent Core + 灵活 Profile”，以[V2 总规划](README.md#3-v2-产品架构)为准，技术实现统一见[Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)。若下文历史执行清单与新总架构冲突，以新总架构为准。
 
@@ -202,7 +202,7 @@ V2 当前迁移边界：原生执行路径已支持一级专业子智能体作�
 
 工作区动态工具在 Native 主链中继续保持按需加载：用户和主 Agent 先搜索候选能力，再加载选中工具详情；未加载工具的完整参数不会提前进入模型上下文。审批暂停和恢复不会丢失已加载工具，技术实现见[主 Agent deferred tools](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#主-agent-deferred-tools)。
 
-Native 复杂任务规划仍处于迁移中。底层已经能够安全装配官方计划工具并持久保存计划状态，但在“必须先形成计划、未完成项不得伪装完成、有限重规划”门禁全部验证前，产品仍保持 Legacy Plan-and-Execute，不把计划工具可调用等同于功能完成。技术状态见[原生适配](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#验证与下一步)。
+Native 复杂任务规划已完成后端确定性契约闭环：复杂任务必须先形成内部计划才可执行；只有当前任务的成功工具结果能作为步骤完成依据；未完成项、失败工具结果或超过一次结构性重规划均不得伪装成功；审批恢复保留原计划，新用户任务不复用旧计划证据。产品仍保持统一会话、审批和结果协议，不展示模型思维过程。默认链切换、真实端点 PostgreSQL、前端断线续传与真实模型质量门禁仍未完成，因此当前仍是默认关闭的 Native 灰度能力。技术细节见[Native Plan-and-Execute 完成门禁](../../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md#native-plan-and-execute-完成门禁)。
 
 ### 6.5 S3：进入确定性工作流
 
