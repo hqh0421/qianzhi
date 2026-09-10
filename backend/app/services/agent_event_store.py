@@ -61,9 +61,14 @@ def _safe_event_detail(event: NativeAgentEvent) -> dict[str, Any]:
     """Persist only contract metadata; raw prompts, credentials and approval keys stay ephemeral."""
     if event.type == "run":
         prompt = event.detail.get("prompt")
-        if not isinstance(prompt, dict):
-            return {}
-        return {"prompt": {key: prompt[key] for key in ("content_hash", "chars") if key in prompt}}
+        detail = {
+            key: event.detail[key]
+            for key in ("deadline_ms", "reason")
+            if event.detail.get(key) is not None
+        }
+        if isinstance(prompt, dict):
+            detail["prompt"] = {key: prompt[key] for key in ("content_hash", "chars") if key in prompt}
+        return detail
     allowed_keys = {
         "model": ("attempt",),
         "tool": ("call_id", "ok"),

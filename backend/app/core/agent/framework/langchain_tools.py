@@ -16,6 +16,7 @@ from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 from pydantic import Field, create_model
 
+from app.core.agent.abort import AbortError
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
 from app.core.agent.tool_safety import requires_confirmation
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
@@ -49,7 +50,10 @@ class HostInvocation:
 
     def check_cancelled(self):
         if self.context.abort_signal is not None and self.context.abort_signal.is_aborted:
-            raise asyncio.CancelledError("Agent host cancelled this invocation")
+            raise AbortError(
+                reason=getattr(self.context.abort_signal, "reason", "") or "cancelled",
+                context="native_host",
+            )
 
     async def emit(self, event_type, phase, status, *, name=None, detail=None):
         event = NativeAgentEvent(

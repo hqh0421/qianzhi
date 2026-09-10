@@ -11,13 +11,16 @@ Sim 对齐参考：apps/sim/app/api/copilot/chat/abort/route.ts
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
 from app.libs.logging import get_logger
 
 logger = get_logger("agent.abort")
+T = TypeVar("T")
 
 
 @dataclass
@@ -32,17 +35,56 @@ class AbortSignal:
     _event: asyncio.Event = field(default_factory=asyncio.Event)
     reason: str = ""
     aborted_at: float = 0.0
+    deadline_monotonic: float | None = None
 
     @property
     def is_aborted(self) -> bool:
+        self._expire_deadline_if_needed()
         return self._event.is_set()
 
     async def wait(self) -> None:
         """Wake an execution owner when cancellation is requested."""
-        await self._event.wait()
+        if self.is_aborted:
+            return
+        if self.deadline_monotonic is None:
+            await self._event.wait()
+            return
+        remaining = self.remaining_seconds
+        if remaining is None or remaining <= 0:
+            self._expire_deadline_if_needed()
+            return
+        try:
+            await asyncio.wait_for(self._event.wait(), timeout=remaining)
+        except asyncio.TimeoutError:
+            self._expire_deadline_if_needed()
+
+    @property
+    def remaining_seconds(self) -> float | None:
+        """Monotonic time left for the whole request; never extends on children."""
+        if self.deadline_monotonic is None:
+            return None
+        return max(0.0, self.deadline_monotonic - time.monotonic())
+
+    def set_deadline(self, timeout_seconds: float) -> None:
+        """Apply a request deadline, retaining an existing earlier deadline."""
+        if timeout_seconds <= 0:
+            raise ValueError("Agent deadline must be positive")
+        candidate = time.monotonic() + timeout_seconds
+        if self.deadline_monotonic is None or candidate < self.deadline_monotonic:
+            self.deadline_monotonic = candidate
+
+    def _expire_deadline_if_needed(self) -> None:
+        if (
+            not self._event.is_set()
+            and self.deadline_monotonic is not None
+            and time.monotonic() >= self.deadline_monotonic
+        ):
+            self.abort("deadline_exceeded")
 
     def abort(self, reason: str = "user_cancelled") -> None:
         """触发取消信号。"""
+        if self._event.is_set():
+            return
         self.reason = reason
         self.aborted_at = time.time()
         self._event.set()
@@ -53,8 +95,39 @@ class AbortSignal:
 
         在 runtime 循环的每个 step 和每个 tool call 前调用。
         """
-        if self._event.is_set():
+        if self.is_aborted:
             raise AbortError(reason=self.reason, context=context)
+
+
+async def await_with_abort(
+    awaitable: Awaitable[T],
+    signal: AbortSignal | None,
+    *,
+    context: str,
+) -> T:
+    """Cancel one blocking boundary when the shared request signal fires."""
+    if signal is None:
+        return await awaitable
+    try:
+        signal.check(context)
+    except AbortError:
+        if inspect.iscoroutine(awaitable):
+            awaitable.close()
+        raise
+    operation = asyncio.ensure_future(awaitable)
+    cancellation = asyncio.create_task(signal.wait())
+    try:
+        done, _ = await asyncio.wait((operation, cancellation), return_when=asyncio.FIRST_COMPLETED)
+        if cancellation in done and signal.is_aborted:
+            operation.cancel()
+            await asyncio.gather(operation, return_exceptions=True)
+            raise AbortError(reason=signal.reason, context=context)
+        return operation.result()
+    finally:
+        if not operation.done():
+            operation.cancel()
+        cancellation.cancel()
+        await asyncio.gather(operation, cancellation, return_exceptions=True)
 
 
 class AbortError(Exception):

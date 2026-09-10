@@ -131,7 +131,8 @@ Native 主 Agent 对齐现有 `search_tools → load_tool_detail → 精确调�
 - checkpoint 中保存定义指纹；类型化 schema 或动态 JSON Schema override 的任何变化都会改变 binding，旧 checkpoint 因而拒绝恢复。工具实现、模型配置或 middleware 配置变化必须由宿主提升 revision。
 - 基础模式在同进程相同 thread 上互斥；传入 PostgresAgentPersistence 后增加数据库 session advisory lock 和工具结果账本，并已验证真实进程竞争。基础模式串行访问宿主 AsyncSession；持久模式拒绝共享 session，平台式工具经 context.session_factory 获得每次调用独立的会话，成功调用提交、失败调用回滚，业务提交先于账本完成记录，真实崩溃窗口已验证。容量与网络分区治理尚未完成。
 - 模型包装最内层执行预算校验；成功模型节点的计数进入图状态，审批恢复保留累计计数，外层重试不能在同次 invocation 绕过预算。模型失败后的尝试次数尚无独立持久账本，不代表全局成本精确记账。
-- AbortSignal.wait 将取消传播至运行中的图任务。Python 任务取消不能撤销外部副作用，工具幂等仍需 B1/B2 完成。
+- Workspace 入口为每次请求设置单调时钟 deadline；同一 `AbortSignal` 由主图、一级子图、模型与工具边界共享，子 Profile 不重新计时。图调用与信号竞速，到期时取消本地 invocation，写入脱敏 `deadline_ms` 起始元数据和 `reason=deadline_exceeded` 终态，并向公共协议投影为 `aborted`。
+- 显式用户取消沿用同一传播通道，但保留原取消原因；先触发的原因不可被后续 deadline 覆盖。Python 任务取消不能撤销已经提交的外部副作用，工具幂等、跨进程租约与 fencing 仍需 B2 后续批次完成。
 
 middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶意 Python 的隔离沙箱。原生返回/历史包含状态，宿主仍需按平台要求脱敏和控制暴露。
 

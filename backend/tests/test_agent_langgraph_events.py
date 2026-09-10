@@ -11,6 +11,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from app.core.agent.abort import AbortSignal
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_langgraph_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
@@ -266,6 +267,33 @@ async def test_cancel_maps_to_aborted_terminal_event():
         checkpointer=InMemorySaver(),
         revision="v1",
     )
-    with pytest.raises(asyncio.CancelledError):
-        await agent.run([{"role": "user", "content": "go"}], context=context(emitted, Signal()))
+    result = await agent.run([{"role": "user", "content": "go"}], context=context(emitted, Signal()))
+    assert result.status == "aborted"
+    assert emitted[-1]["status"] == "aborted"
+
+
+@pytest.mark.asyncio
+async def test_request_deadline_cancels_native_graph_and_emits_aborted_terminal_event(monkeypatch):
+    emitted = []
+    signal = AbortSignal()
+    signal.set_deadline(0.01)
+    agent = create_langgraph_agent(
+        AgentDefinition(name="deadline-events"),
+        model=Model(),
+        tools=[],
+        checkpointer=InMemorySaver(),
+        revision="v1",
+    )
+
+    async def slow_graph(*args, **kwargs):
+        await asyncio.sleep(60)
+        raise AssertionError("deadline should cancel the graph invocation")
+
+    monkeypatch.setattr(agent._graph, "ainvoke", slow_graph)
+
+    result = await agent.run([{"role": "user", "content": "go"}], context=context(emitted, signal))
+
+    assert result.status == "aborted"
+    assert signal.reason == "deadline_exceeded"
+    assert emitted[-1]["type"] == "run"
     assert emitted[-1]["status"] == "aborted"

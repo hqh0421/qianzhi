@@ -13,6 +13,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ExtendedModelResponse
 from langgraph.types import Command
 
+from app.core.agent.abort import AbortError
 from app.core.agent.framework.contracts import AgentExecutionContext
 from app.core.agent.framework.langchain_tools import HostInvocation, digest, get_host, host_invocation
 from app.core.agent.prompts.quality import prompt_attribution
@@ -37,8 +38,9 @@ class HostModelBoundary(AgentMiddleware):
         await host.emit("model", "started", "running", detail={"attempt": host.model_calls})
         try:
             result = await handler(request)
-        except BaseException:
-            await host.emit("model", "completed", "failed", detail={"attempt": host.model_calls})
+        except BaseException as exc:
+            status = "aborted" if isinstance(exc, (asyncio.CancelledError, AbortError)) else "failed"
+            await host.emit("model", "completed", status, detail={"attempt": host.model_calls})
             raise
         await host.emit("model", "completed", "succeeded", detail={"attempt": host.model_calls})
         return ExtendedModelResponse(
@@ -228,16 +230,41 @@ class LangGraphRuntime:
             )
             token = host_invocation.set(host)
             try:
+                remaining_seconds = getattr(context.abort_signal, "remaining_seconds", None)
                 await host.emit(
                     "run",
                     "started",
                     "running",
                     name=self.definition.name,
-                    detail={"prompt": prompt_attribution(self.definition.system_prompt)},
+                    detail={
+                        "prompt": prompt_attribution(self.definition.system_prompt),
+                        "deadline_ms": (
+                            max(0, int(remaining_seconds * 1000))
+                            if remaining_seconds is not None
+                            else None
+                        ),
+                    },
                 )
                 try:
                     host.check_cancelled()
                     state = await self._execute(value, config, context.abort_signal)
+                except AbortError:
+                    await host.emit(
+                        "run",
+                        "completed",
+                        "aborted",
+                        name=self.definition.name,
+                        detail={"reason": getattr(context.abort_signal, "reason", "") or "cancelled"},
+                    )
+                    aborted_snapshot = await self._graph.aget_state(config)
+                    return GraphRunResult(
+                        "aborted",
+                        aborted_snapshot.values or {},
+                        tuple(aborted_snapshot.interrupts),
+                        tuple(host.events),
+                        run_id=host.run_id,
+                        thread_id=thread_id,
+                    )
                 except BaseException as exc:
                     status = "aborted" if isinstance(exc, asyncio.CancelledError) else "failed"
                     await host.emit("run", "completed", status, name=self.definition.name)
@@ -264,7 +291,10 @@ class LangGraphRuntime:
         try:
             await asyncio.wait((invocation, cancellation), return_when=asyncio.FIRST_COMPLETED)
             if cancellation.done() and abort_signal.is_aborted:
-                raise asyncio.CancelledError("Agent host cancelled this invocation")
+                raise AbortError(
+                    reason=getattr(abort_signal, "reason", "") or "cancelled",
+                    context="native_graph",
+                )
             return await invocation
         finally:
             invocation.cancel()

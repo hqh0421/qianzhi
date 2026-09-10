@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
+from app.core.agent.abort import AbortError
 from app.core.agent.langgraph_runtime import GraphRunResult
 from app.core.agent.subagent import SubAgentDefinition, SubAgentRegistry
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
@@ -73,6 +74,35 @@ def test_workspace_runtime_uses_explicit_native_backend(monkeypatch) -> None:
     assert result.structured["routeDecision"]["executionMode"] == "supervisor"
     assert captured["actor_user_id"] == "u1"
     assert captured["execution_strategy"] == "react"
+    assert captured["abort_signal"].remaining_seconds is not None
+    assert 0 < captured["abort_signal"].remaining_seconds <= 600.001
+
+
+def test_workspace_runtime_maps_legacy_deadline_to_public_aborted_response(monkeypatch) -> None:
+    class DeadlineLegacy:
+        async def run(self, *args, abort_signal, **kwargs):
+            abort_signal.abort("deadline_exceeded")
+            raise AbortError("deadline_exceeded", "legacy_model")
+
+    monkeypatch.setattr("app.services.workspace_agent.runtime_service.settings.agent_runtime_backend", "legacy")
+    monkeypatch.setattr("app.services.workspace_agent.runtime_service.AgentRuntime", DeadlineLegacy)
+
+    result = asyncio.run(
+        run_workspace_agent_runtime(
+            workspace_id="w1",
+            conversation_id="c1",
+            trusted_actor_id="u1",
+            system_prompt="system",
+            history_messages=[],
+            user_message="请分析这个复杂问题",
+            max_steps=5,
+            model_config=SimpleNamespace(model="test-model"),
+        )
+    )
+
+    assert result.status == "aborted"
+    assert result.errors == ["deadline_exceeded"]
+    assert "执行时限" in result.content
 
 
 def test_native_workspace_backend_builds_fixed_profile_and_public_response(monkeypatch) -> None:

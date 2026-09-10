@@ -8,6 +8,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from app.core.agent.abort import AbortSignal
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.langchain_subagents import build_native_subagent_specs
 from app.core.agent.harness import create_langgraph_agent
@@ -119,7 +120,7 @@ def test_native_supervisor_delegates_to_isolated_first_level_subagent() -> None:
 
     class Store:
         async def append(self, event, *, context, thread_id):
-            stored_events.append((context.conversation_id, thread_id, event.name))
+            stored_events.append((context.conversation_id, thread_id, event.name, context.abort_signal))
 
     registry = _registry(executions)
     specs = build_native_subagent_specs(
@@ -135,6 +136,8 @@ def test_native_supervisor_delegates_to_isolated_first_level_subagent() -> None:
         revision="supervisor-v1",
     )
     sentinel_session = object()
+    signal = AbortSignal()
+    signal.set_deadline(30)
     result = asyncio.run(
         agent.run(
             [{"role": "user", "content": "核验版本"}],
@@ -144,6 +147,7 @@ def test_native_supervisor_delegates_to_isolated_first_level_subagent() -> None:
                 actor_user_id="u1",
                 session=sentinel_session,
                 event_store=Store(),
+                abort_signal=signal,
             ),
         )
     )
@@ -154,8 +158,9 @@ def test_native_supervisor_delegates_to_isolated_first_level_subagent() -> None:
     delegated = [message for message in result.state["messages"] if message.type == "tool"]
     payload = json.loads(delegated[-1].content)
     assert payload == {"ok": True, "summary": "research finding", "subagent": "research"}
-    assert {conversation_id for conversation_id, _, _ in stored_events} == {"c1"}
-    assert len({thread_id for _, thread_id, _ in stored_events}) == 2
+    assert {conversation_id for conversation_id, _, _, _ in stored_events} == {"c1"}
+    assert len({thread_id for _, thread_id, _, _ in stored_events}) == 2
+    assert {id(event_signal) for _, _, _, event_signal in stored_events} == {id(signal)}
 
 
 def test_native_subagent_compiler_rejects_missing_scope() -> None:

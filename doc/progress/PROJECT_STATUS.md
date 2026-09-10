@@ -36,6 +36,7 @@
 - Native 公共 API/SSE 闭环：同步 `/agents/chat` 修正为提交 `waiting_approval` 可恢复状态；Native model/tool envelope 适配为既有 `step:* / activity` SSE，审批仅在完整公共凭证形成后发布并与 Legacy 去重。后续真实 PostgreSQL 端点门禁发现并修复审批恢复时空 Profile 导致 checkpoint binding 变化的问题；`/chat + /chat/stream + /events + approval resume` 组合测试及 PostgreSQL 17.11 的 13 项持久故障门禁通过。该批当时保留 Legacy 默认，后续已补齐续传和 Native 默认切换。
 - Native 前端断线续传闭环：Agent 流正常结束后按 workspace/conversation 推进持久事件游标，异常断流最多三次短时重放最新 run；重叠事件 ID 去重，只有原 `contextKey` 的生成态可合并步骤/活动，正文与审批从持久消息恢复，失败/取消/运行中不伪装成功。TypeScript、Next.js 生产构建、SSE 直连门禁与 7 项相邻状态回归通过；该批当时保留 Legacy 默认，现已由默认主链闭环补齐。
 - Native 默认主链与发布回滚闭环：V2 配置、环境示例及 Compose 默认切至 Native；Native schema 缺失/过旧时 API 启动 fail closed，显式 Legacy 回滚完全跳过 Native 存储。后端全量 `844 passed, 4 skipped`，Ruff、前端类型检查、SSE 直连门禁、7 项续传状态回归与 Chromium 工作区聊天主路径通过；生产分阶段真实流量观察和回滚演练仍未执行，不宣称全量生产稳定。
+- B2 请求 deadline 首批闭环：Workspace Agent 为每次请求建立可配置的单调时钟 deadline，Legacy/Native 主 Agent、一级子智能体、规划/复核模型和工具调用共享同一 `AbortSignal`，派生执行不能延长预算；到期取消本地等待并以 `aborted / deadline_exceeded` 写入脱敏事件和公共响应。后端全量 `851 passed, 4 skipped`，范围 Ruff 与补丁检查通过；跨实例 worker 取消、租约 fencing、容量排队及已提交外部副作用核对仍属后续批次。
 - Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；该批当时未运行测试，默认 `/chat` 切换现已由后续闭环完成。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 

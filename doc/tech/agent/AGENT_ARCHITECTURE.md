@@ -131,7 +131,13 @@ Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，
 
 原生 LangGraph 路径已落地一级专业子智能体：专业 Agent 作为主 Agent 的工具运行，只接收有界任务，使用独立 checkpoint thread scope，结果回到主 Agent 综合；真实 conversation 身份继续用于事件归属。带副作用子智能体产生的工具审批通过父线程聚合中断呈现和恢复，批准/拒绝绑定当前全部子审批项；审批编辑、部分批准和递归委派仍未开放，具体边界见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。
 
-当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；更大规模的队列、租约、deadline 与跨实例调度属于 B2，不由本地异步 fan-out 替代。
+当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；更大规模的队列、租约、容量门禁与跨实例调度属于 B2，不由本地异步 fan-out 替代。
+
+### 6.2 请求级共享执行预算
+
+一次用户请求只创建一个可信 `AbortSignal` 和单调时钟 deadline。主 Agent、一级子智能体、规划/复核模型以及普通工具调用共享同一截止时间；派生上下文只能继承或缩短预算，不能重新计时或延长。Core 必须在所有长等待边界同时监听业务调用与取消信号，到期后取消本地任务并返回稳定的 `aborted / deadline_exceeded`，而不是让 Profile 自行决定超时语义。
+
+这项约束不承诺撤销已经提交的外部副作用。写工具仍必须使用幂等键、事务账本或人工核对；跨进程 worker 的租约 TTL、fencing 和容量排队属于 B2 后续批次。
 
 V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开关，不做单请求静默回退：两者都消费同一固定 Profile 和公共产品协议，但 checkpoint 状态不混用。Native 能力或启动门禁未满足时明确失败；灰度异常由部署配置整体回滚，避免一次会话在两套执行状态之间漂移。发布细节见[Workspace 主链灰度](LANGGRAPH_NATIVE_ADAPTER.md#workspace-主链灰度)。
 
@@ -158,6 +164,7 @@ V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开
 7. Native 或兼容 Runtime 的内部状态不得直接成为产品 API；必须投影到统一公共响应，并保留恢复所需的不透明标识。
 8. 恢复、取消、失败和等待审批都是正式生命周期终态或暂停态，不能伪装为成功。
 9. 自定义 Agent 只能引用已发布并绑定到当前工作区的能力快照。
+10. Profile 和子智能体不得重置请求 deadline；超时、用户取消和宿主取消都由 Core 映射为统一终态并保留可信原因。
 
 ## 9. 技术文档分工
 

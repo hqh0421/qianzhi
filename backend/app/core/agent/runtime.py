@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.agent.abort import AbortError, AbortSignal
+from app.core.agent.abort import AbortError, AbortSignal, await_with_abort
 from app.core.agent.acceptance import cognitive_review, validate_subagent_result
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
@@ -1075,11 +1075,15 @@ class AgentRuntime:
 
         if execution_mode == "plan_and_execute" and global_plan_runtime is None:
             await release_transaction_before_external_wait(session)
-            global_plan, clarification, plan_tokens, global_plan_source = await _request_subagent_plan(
-                system_prompt=str(messages[0].get("content") or ""),
-                task=global_task,
-                model_name=getattr(planner_role_model.config, "model", model_name),
-                model_config=planner_role_model.config,
+            global_plan, clarification, plan_tokens, global_plan_source = await await_with_abort(
+                _request_subagent_plan(
+                    system_prompt=str(messages[0].get("content") or ""),
+                    task=global_task,
+                    model_name=getattr(planner_role_model.config, "model", model_name),
+                    model_config=planner_role_model.config,
+                ),
+                abort_signal,
+                context="supervisor_plan",
             )
             for key in total_tokens:
                 total_tokens[key] += plan_tokens.get(key, 0)
@@ -1708,10 +1712,14 @@ class AgentRuntime:
                             sub_result.errors.extend(f"acceptance_hard_gate:{error}" for error in hard_gate.errors)
                         if hard_gate.passed and sub_result.ok and reviewer_role_model.config is not None:
                             await release_transaction_before_external_wait(active_session)
-                            review = await cognitive_review(
-                                task=delegated_task,
-                                result=sub_result,
-                                model_config=reviewer_role_model.config,
+                            review = await await_with_abort(
+                                cognitive_review(
+                                    task=delegated_task,
+                                    result=sub_result,
+                                    model_config=reviewer_role_model.config,
+                                ),
+                                abort_signal,
+                                context=f"subagent_review:{name}",
                             )
                             threshold = float(
                                 workspace_model_policy.get(
@@ -1835,11 +1843,15 @@ class AgentRuntime:
                                     runtime_context["current_workflow"] = current_workflow_preview
                                 if current_block_id_mapping:
                                     runtime_context["block_id_mapping"] = current_block_id_mapping
-                            result = await registry.execute(
-                                name,
-                                arguments,
-                                session=active_session,
-                                runtime_context=runtime_context,
+                            result = await await_with_abort(
+                                registry.execute(
+                                    name,
+                                    arguments,
+                                    session=active_session,
+                                    runtime_context=runtime_context,
+                                ),
+                                abort_signal,
+                                context=f"tool:{name}",
                             )
                             result_dict = result.to_dict()
                             if result.ok and name in {
@@ -2176,18 +2188,22 @@ class AgentRuntime:
                                     clarification,
                                     replan_tokens,
                                     revised_source,
-                                ) = await _request_subagent_plan(
-                                    system_prompt=str(messages[0].get("content") or ""),
-                                    task=global_task,
-                                    model_name=model_name,
-                                    model_config=model_config,
-                                    previous_plan=global_plan_runtime.model_dump(by_alias=True, mode="json"),
-                                    observations=[
-                                        {
-                                            "stepId": current_global_step.id,
-                                            **observation.model_dump(by_alias=True, mode="json"),
-                                        }
-                                    ],
+                                ) = await await_with_abort(
+                                    _request_subagent_plan(
+                                        system_prompt=str(messages[0].get("content") or ""),
+                                        task=global_task,
+                                        model_name=model_name,
+                                        model_config=model_config,
+                                        previous_plan=global_plan_runtime.model_dump(by_alias=True, mode="json"),
+                                        observations=[
+                                            {
+                                                "stepId": current_global_step.id,
+                                                **observation.model_dump(by_alias=True, mode="json"),
+                                            }
+                                        ],
+                                    ),
+                                    abort_signal,
+                                    context="supervisor_replan",
                                 )
                                 for key in total_tokens:
                                     total_tokens[key] += replan_tokens.get(key, 0)

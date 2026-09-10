@@ -1,7 +1,7 @@
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     model_http_retry_max_delay_ms: int = 8000
     model_http_trust_env: bool = False
     agent_max_completion_tokens: int = 12000
+    agent_run_timeout_seconds: float = Field(default=600, gt=0, le=3600)
     agent_event_retention_days: int = 30
     agent_event_retention_interval_seconds: int = 6 * 60 * 60
     agent_event_retention_batch_size: int = 5000

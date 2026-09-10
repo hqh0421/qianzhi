@@ -78,6 +78,31 @@ async def test_postgres_store_drops_raw_or_secret_event_detail():
 
 
 @pytest.mark.asyncio
+async def test_postgres_store_keeps_safe_deadline_terminal_metadata() -> None:
+    session = WriteSession()
+    store = PostgresAgentEventStore(lambda: session)
+    event = NativeAgentEvent(
+        type="run",
+        phase="completed",
+        status="aborted",
+        run_id="run-deadline",
+        sequence=4,
+        detail={"deadline_ms": 600000, "reason": "deadline_exceeded", "secret": "drop-me"},
+    )
+
+    await store.append(
+        event,
+        context=AgentExecutionContext(workspace_id="w1", conversation_id="c1", actor_user_id="u1"),
+        thread_id="thread-hash",
+    )
+
+    assert session.statements[0].compile().params["detail"] == {
+        "deadline_ms": 600000,
+        "reason": "deadline_exceeded",
+    }
+
+
+@pytest.mark.asyncio
 async def test_postgres_store_rejects_unbound_context():
     store = PostgresAgentEventStore(lambda: WriteSession())
     event = NativeAgentEvent(type="run", phase="started", status="running", run_id="r", sequence=1)

@@ -107,3 +107,19 @@ def test_native_failed_tool_result_keeps_error_without_failing_projection() -> N
     assert response.content == "未找到记录"
     assert response.errors == ["missing"]
     assert response.tool_calls[0].result["ok"] is False
+
+
+def test_native_aborted_result_preserves_public_terminal_status() -> None:
+    response = map_native_run_response(
+        GraphRunResult(
+            status="aborted",
+            state={"messages": []},
+            interrupts=(),
+            run_id="run-timeout",
+            thread_id="thread-timeout",
+        ),
+        model="test-model",
+    )
+
+    assert response.status == "aborted"
+    assert response.structured["nativeRunId"] == "run-timeout"

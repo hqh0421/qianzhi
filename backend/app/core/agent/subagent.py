@@ -23,7 +23,7 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.agent.abort import AbortSignal
+from app.core.agent.abort import AbortError, AbortSignal, await_with_abort
 from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, subagent_lifecycle
 from app.core.agent.plan_runtime import (
@@ -364,11 +364,15 @@ async def run_subagent(
     selected_strategy = str(strategy_metadata.get("selected") or strategy_decision.selected)
     if selected_strategy == "plan_and_execute" and not resume_snapshot:
         await release_transaction_before_external_wait(session)
-        active_plan, clarification, plan_tokens, plan_source = await _request_subagent_plan(
-            system_prompt=messages[0]["content"],
-            task=task,
-            model_name=model_name,
-            model_config=model_config,
+        active_plan, clarification, plan_tokens, plan_source = await await_with_abort(
+            _request_subagent_plan(
+                system_prompt=messages[0]["content"],
+                task=task,
+                model_name=model_name,
+                model_config=model_config,
+            ),
+            abort_signal,
+            context=f"subagent_plan:{definition.name}",
         )
         for key in total_tokens:
             total_tokens[key] += plan_tokens.get(key, 0)
@@ -448,8 +452,10 @@ async def run_subagent(
                         {"role": "system", "content": render_plan_ledger(plan_runtime)},
                     ]
                 execution_messages, model_tools = await model_request(execution_messages, sub_tools)
-                content, tokens, api_tool_calls, finish_reason = await _call_subagent_model(
-                    execution_messages, model_name, model_config, model_tools
+                content, tokens, api_tool_calls, finish_reason = await await_with_abort(
+                    _call_subagent_model(execution_messages, model_name, model_config, model_tools),
+                    abort_signal,
+                    context=f"subagent_model:{definition.name}",
                 )
                 content, tokens, api_tool_calls, finish_reason = await model_response(
                     content,
@@ -457,6 +463,8 @@ async def run_subagent(
                     api_tool_calls,
                     finish_reason,
                 )
+        except AbortError:
+            raise
         except Exception as exc:
             error_message = f"子智能体模型调用失败：{str(exc)[:500]}"
             logger.warning(
@@ -708,12 +716,18 @@ async def run_subagent(
                                 runtime_context["current_workflow"] = current_workflow_preview
                             if current_block_id_mapping:
                                 runtime_context["block_id_mapping"] = current_block_id_mapping
-                        result = await tool_registry.execute(
-                            tool_name,
-                            arguments,
-                            session=session,
-                            runtime_context=runtime_context,
+                        result = await await_with_abort(
+                            tool_registry.execute(
+                                tool_name,
+                                arguments,
+                                session=session,
+                                runtime_context=runtime_context,
+                            ),
+                            abort_signal,
+                            context=f"subagent_tool:{definition.name}:{tool_name}",
                         )
+                except AbortError:
+                    raise
                 except Exception as exc:
                     result = AgentToolExecutionResult(
                         ok=False,
@@ -970,13 +984,17 @@ async def run_subagent(
                 replan_reason = "tool_failure" if step_had_tool_failure else "plan_invalidated_by_observation"
                 replan_reasons.append(replan_reason)
                 await release_transaction_before_external_wait(session)
-                revised_plan, clarification, replan_tokens, revised_source = await _request_subagent_plan(
-                    system_prompt=messages[0]["content"],
-                    task=task,
-                    model_name=model_name,
-                    model_config=model_config,
-                    previous_plan=active_plan,
-                    observations=observations,
+                revised_plan, clarification, replan_tokens, revised_source = await await_with_abort(
+                    _request_subagent_plan(
+                        system_prompt=messages[0]["content"],
+                        task=task,
+                        model_name=model_name,
+                        model_config=model_config,
+                        previous_plan=active_plan,
+                        observations=observations,
+                    ),
+                    abort_signal,
+                    context=f"subagent_replan:{definition.name}",
                 )
                 for key in total_tokens:
                     total_tokens[key] += replan_tokens.get(key, 0)

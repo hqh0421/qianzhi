@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.core.agent.abort import AbortSignal
+from app.core.agent.abort import AbortError, AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.prompt_policies import is_subagent_clarification_request
@@ -41,6 +41,18 @@ async def _emit_route_progress(progress_callback, event: dict[str, Any]) -> None
     result = progress_callback(event)
     if result is not None:
         await result
+
+
+def _aborted_response(signal: AbortSignal, model_config: Any | None) -> AgentRuntimeRunResponse:
+    reason = signal.reason or "cancelled"
+    content = "任务已超过系统执行时限，请缩小任务范围后重试。" if reason == "deadline_exceeded" else "任务已被取消。"
+    return AgentRuntimeRunResponse(
+        content=content,
+        status="aborted",
+        model=getattr(model_config, "model", "") or "unknown",
+        tokens={"prompt": 0, "completion": 0, "total": 0},
+        errors=[reason],
+    )
 
 
 def _nested_runtime_tool_calls(tool_calls: list[dict[str, Any]]) -> list[AgentRuntimeToolCall]:
@@ -84,18 +96,23 @@ async def _run_specialist_fast_path(
         return None, {"escalationReason": "specialist_not_found"}
     child_registry = full_registry.filtered(set(definition.tools))
     model_name = model_config.model if model_config else "mock-agent"
-    sub_result = await run_subagent(
-        definition,
-        task,
-        tool_registry=child_registry,
-        model_name=model_name,
-        model_config=model_config,
-        workspace_id=workspace_id,
-        session=session,
-        progress_callback=progress_callback,
-        abort_signal=abort_signal,
-        approval_mode="risk_only",
-    )
+    try:
+        sub_result = await run_subagent(
+            definition,
+            task,
+            tool_registry=child_registry,
+            model_name=model_name,
+            model_config=model_config,
+            workspace_id=workspace_id,
+            session=session,
+            progress_callback=progress_callback,
+            abort_signal=abort_signal,
+            approval_mode="risk_only",
+        )
+    except AbortError:
+        if abort_signal is None:
+            raise
+        return _aborted_response(abort_signal, model_config), {"deadlineOrCancellation": True}
     nested_calls = _nested_runtime_tool_calls(sub_result.tool_calls)
     citations = _collect_citations_from_tool_calls(nested_calls)
     evidence_specialist = target in {"knowledge", "research"}
@@ -189,6 +206,8 @@ async def run_workspace_agent_runtime(
     has_resource_refs: bool = False,
     trusted_actor_id: str | None = None,
 ) -> AgentRuntimeRunResponse:
+    abort_signal = abort_signal or AbortSignal()
+    abort_signal.set_deadline(settings.agent_run_timeout_seconds)
     decision = route_workspace_agent_request(
         routing_prompt if routing_prompt is not None else user_message,
         has_attachments=has_attachments,
@@ -268,39 +287,42 @@ async def run_workspace_agent_runtime(
         approvalDecision=approval_decision,
         approvalFeedback=approval_feedback,
     )
-    if settings.agent_runtime_backend == "native":
-        from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
+    try:
+        if settings.agent_runtime_backend == "native":
+            from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
 
-        response = await run_native_workspace_agent(
-            workspace_id=workspace_id,
-            conversation_id=conversation_id,
-            actor_user_id=trusted_actor_id,
-            system_prompt=system_prompt,
-            history_messages=history_messages,
-            user_message=user_message,
-            max_steps=effective_max_steps,
-            model_config=model_config,
-            session=session,
-            progress_callback=progress_callback,
-            abort_signal=abort_signal,
-            approval_mode=approval_mode,
-            approval_id=approval_id,
-            approval_decision=approval_decision,
-            approved_tool_call_keys=approved_tool_call_keys or set(),
-            approval_feedback=approval_feedback,
-            execution_strategy=supervisor_strategy.selected,
-        )
-    else:
-        response = await AgentRuntime().run(
-            runtime_request,
-            model_config=model_config,
-            session=session,
-            tool_session_factory=session_factory.create_session,
-            progress_callback=progress_callback,
-            abort_signal=abort_signal,
-            approval_state_id=approval_id,
-            trusted_actor_id=trusted_actor_id,
-        )
+            response = await run_native_workspace_agent(
+                workspace_id=workspace_id,
+                conversation_id=conversation_id,
+                actor_user_id=trusted_actor_id,
+                system_prompt=system_prompt,
+                history_messages=history_messages,
+                user_message=user_message,
+                max_steps=effective_max_steps,
+                model_config=model_config,
+                session=session,
+                progress_callback=progress_callback,
+                abort_signal=abort_signal,
+                approval_mode=approval_mode,
+                approval_id=approval_id,
+                approval_decision=approval_decision,
+                approved_tool_call_keys=approved_tool_call_keys or set(),
+                approval_feedback=approval_feedback,
+                execution_strategy=supervisor_strategy.selected,
+            )
+        else:
+            response = await AgentRuntime().run(
+                runtime_request,
+                model_config=model_config,
+                session=session,
+                tool_session_factory=session_factory.create_session,
+                progress_callback=progress_callback,
+                abort_signal=abort_signal,
+                approval_state_id=approval_id,
+                trusted_actor_id=trusted_actor_id,
+            )
+    except AbortError:
+        response = _aborted_response(abort_signal, model_config)
     route_meta = {
         "executionMode": "supervisor",
         "targetAgent": decision.target_agent,
