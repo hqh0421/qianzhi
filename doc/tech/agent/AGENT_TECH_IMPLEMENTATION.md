@@ -1,6 +1,6 @@
 # Agent 技术实现与通用化对齐方案
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-09｜上级入口 [技术架构总入口](../README.md)
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-10｜上级入口 [技术架构总入口](../README.md)
 
 > 文档职责：当前代码映射、兼容路径、迁移记录和实现缺口。规范性 Core/Profile 边界以[Agent 总体架构](AGENT_ARCHITECTURE.md)为准；本文中的历史目标图不得覆盖主架构。
 
@@ -883,7 +883,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native `GraphRunResult` 已可投影为现有 `AgentRuntimeRunResponse`：正文、工具调用、引用、Token、错误和审批卡片保持公共协议，原生 checkpoint state 不向产品层泄露
 - Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
 - Native supervisor 已支持一级专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写工具的批准/拒绝通过父线程聚合 interrupt 映射回子 checkpoint
-- `workspace_agent` 监督路径已有 `AGENT_RUNTIME_BACKEND=legacy|native` 显式选择器；Native 请求复用固定 Profile、PostgreSQL saver、独立工具 Session、持久事件和公共审批/响应，默认仍为 Legacy
+- `workspace_agent` 监督路径以 `AGENT_RUNTIME_BACKEND=native` 为 V2 默认；Native 请求复用固定 Profile、PostgreSQL saver、独立工具 Session、持久事件和公共审批/响应；显式 `legacy` 启动不连接 Native 存储，作为独立回滚路径
 - Native 主 Agent 已通过 LangChain `awrap_model_call + request.override(tools=...)` 对齐两阶段 deferred loading；初始隐藏动态工具，加载成功后从 checkpoint ToolMessage 重建精确可见集合，审批恢复不依赖进程内状态
 - Native Harness 已支持 LangChain middleware-owned tools，并在 `plan_and_execute` 下装配固定 `RequiredPlanMiddleware`：新任务先计划后开放执行工具，完成步骤要求当前轮成功 Observation，错误结果不能冒充证据，已完成步骤冻结，结构性重规划最多一次，未完成计划不能成功收尾；计划与审批恢复共用 checkpoint，新用户轮次不复用旧证据
 - workflow Copilot 历史消息闭环

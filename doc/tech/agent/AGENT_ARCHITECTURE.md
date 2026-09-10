@@ -1,6 +1,6 @@
 # 千智 Agent 总体架构
 
-> 文档版本 3.0｜适用版本：V2｜状态：规范性主架构｜更新时间：2026-09-09｜上级入口：[技术架构总入口](../README.md)
+> 文档版本 3.0｜适用版本：V2｜状态：规范性主架构｜更新时间：2026-09-10｜上级入口：[技术架构总入口](../README.md)
 
 本文是 Agent 大模块唯一规范性主架构。它定义固定 Core、灵活 Profile、执行模式和强制治理边界；代码映射与迁移细节见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)，三层内部职责见[三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md)。
 
@@ -133,7 +133,7 @@ Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，
 
 当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；更大规模的队列、租约、deadline 与跨实例调度属于 B2，不由本地异步 fan-out 替代。
 
-默认主链迁移采用进程级显式开关，不做单请求静默回退：Legacy 与 Native 都消费同一固定 Profile 和公共产品协议，但 checkpoint 状态不混用。Native 能力门禁未满足时明确失败；灰度异常由部署配置整体回滚，避免一次会话在两套执行状态之间漂移。
+V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开关，不做单请求静默回退：两者都消费同一固定 Profile 和公共产品协议，但 checkpoint 状态不混用。Native 能力或启动门禁未满足时明确失败；灰度异常由部署配置整体回滚，避免一次会话在两套执行状态之间漂移。发布细节见[Workspace 主链灰度](LANGGRAPH_NATIVE_ADAPTER.md#workspace-主链灰度)。
 
 动态工具遵循“宿主预注册执行能力、模型按需获得可见 Schema”的双层边界。Profile 与授权决定最大可执行集合；模型首轮只看 discovery 和稳定入口，只有 checkpoint 中存在成功加载记录的 allowlist 工具才在后续轮次可见。可见性 middleware 不能注册新工具或扩大宿主授权。
 

@@ -1,6 +1,6 @@
 # Agent 对齐 LangChain 系列长期实施进度
 
-> 更新：2026-09-09｜状态：进行中｜目标：架构、执行行为与生产稳定性逐步接近 LangChain / LangGraph / Deep Agents。
+> 更新：2026-09-10｜状态：进行中｜目标：架构、执行行为与生产稳定性逐步接近 LangChain / LangGraph / Deep Agents。
 
 ## 1. 目标与完成口径
 
@@ -34,7 +34,7 @@
 
 隔离环境已建立在 `backend/evals/langchain_alignment/`，完整传递依赖、下载源和制品哈希固定在 uv.lock；实际导入并运行 LangChain 1.3.18、LangGraph 1.2.11、Deep Agents 0.7.13。发行包与默认分支源码分别记录，不将版本相同当成内容哈希相同。复现与测量边界见[差分说明](../../backend/evals/langchain_alignment/README.md)，完整观察见[机器报告](../../backend/evals/langchain_alignment/latest-report.json)。
 
-首批八项按路径分别记录：默认 Runtime 五项一致、三项未支持；新增原生高码路径七项一致、一项未支持。后端已加入可选 langchain 依赖组并完成锁定、安装和集成测试。[原生适配](../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)位于应用代码中，可由高码显式调用；平台默认 Runtime、现有 provider 与运行状态 API 尚未迁移，不合并两条路径的完成程度。
+首批八项按路径分别记录：当时的 Legacy Runtime 五项一致、三项未支持；新增原生高码路径七项一致、一项未支持。后端随后已将 langchain 依赖提升为生产依赖，并完成 provider、公共状态 API 与 V2 默认 Native 主链迁移。[原生适配](../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)保留两条路径的差分事实，不因默认值切换合并或重写历史分母。
 
 ## 3. 对齐矩阵（24 项，初始盘点）
 
@@ -45,13 +45,13 @@
 | F03 | 节点式生命周期 | S1 | A1 已补规划/汇总 hooks、所有清理器执行、主异常优先与失败终态回归 | 上游节点状态更新/跳转语义、完整模型调用覆盖差分；本批通过不代表整项等效 |
 | F04 | wrap middleware/短路/重试 | S1 | 原生高码路径直接复用上游 wrap，短路差分和重试预算检查通过 | 默认链迁移、完整状态命令/重试组合、失败预算持久性 |
 | F05 | 策略与图/子图组合 | S1 | ReAct / Plan Runtime | 通用状态转移、reducer、可组合策略与业务解耦 |
-| F06 | 上游兼容适配层 | S2 | 原生 Harness/Runtime/tool adapter；ModelConfig/provider bridge 的消息、工具调用、参数、流式、敏感字段和原生图 E2E 离线回归通过 | 平台状态事件映射、默认链迁移、真实供应商集成；不是无缝替代 |
-| R01 | 检查点与持久事务 | S2 | 原生路径接入 PostgreSQL saver；默认 Runtime 模型等待释放事务，且普通工具/串行子智能体采用独立 Session 的成功提交、失败回滚契约 | 默认链仍未迁移原生检查点；全端点 PostgreSQL、DB 服务故障与外部副作用门禁 |
+| F06 | 上游兼容适配层 | S2 | 原生 Harness/Runtime/tool adapter；ModelConfig/provider bridge、公共状态事件和 V2 默认主链接入通过 | 真实供应商集成与扩展差分；不是生态无缝替代 |
+| R01 | 检查点与持久事务 | S2 | 默认 Native 主链接入 PostgreSQL saver；模型等待释放事务，且工具/串行子智能体采用独立 Session 的成功提交、失败回滚契约 | 全端点 PostgreSQL、DB 服务故障与外部副作用门禁 |
 | R02 | 人工中断与精确恢复 | S2 | 内存行为基线 + 真实 PostgreSQL 跨进程批准/竞争/重放验证 | 平台审批路由和多租户集成、编辑/拒绝的全量持久化门禁 |
 | R03 | 跨实例调度/租约 | S1 | PostgreSQL 会话锁，真实进程竞争与持锁进程退出接管通过 | 队列调度、租约 TTL、网络分区 fencing、容量与平台接入 |
 | R04 | 重试/幂等/副作用 | S1 | 持久工具账本；已记录结果重放；未知结果停止并经有审计核对恢复；业务事务已提交而账本未记录的窗口、失败调用回滚均经真实进程验证 | 外部服务幂等、补偿、核对权限/UI；不保证 exactly-once |
 | R05 | 取消/超时/预算 | S1 | AbortSignal 与局部步数预算 | 统一 deadline、取消传播、重试/子调用成本累计 |
-| R06 | 流式事件与观测 | S2 | SSE、外层生命周期事件；原生路径 run/model/tool/approval 有序事件；租户绑定事件表、跨进程幂等、跨连接游标/IDOR 和保留任务真实 PostgreSQL 门禁通过 | 默认链统一、前端断线续传、OTel/树形关联 |
+| R06 | 流式事件与观测 | S2 | 默认 Native SSE；run/model/tool/approval 有序事件；租户绑定事件表、跨进程幂等、跨连接游标/IDOR、保留任务与前端有界续传通过 | OTel/树形关联与生产流量门禁 |
 | R07 | 状态历史/分叉 | S1 | 原生路径已提供范围绑定的历史读取，内存图差分通过 | 默认链、inspect/update/fork、安全分叉与副作用边界 |
 | H01 | 高码组装与工具范围 | S2 | 示例、严格引用/冲突回归 | 声明式完整 schema 与兼容适配 |
 | H02 | 规划与受控委派 | S2 | 一级委派、Plan Runtime；只读 `research`/`knowledge` 有界 fan-out、独立 Session、失败隔离与确定性聚合回归通过 | 写任务 DAG/资源冲突检测、跨实例预算与完整上游行为对照 |
@@ -73,8 +73,8 @@
 | --- | --- | --- |
 | A0 基线与证据 | 首批局部闭环 | 最新源码、固定发行包隔离环境、完整依赖 lock 和 8 项差分 runner 已具备；全矩阵差分集仍需扩展 |
 | A1 生命周期可靠性 | 本批局部闭环 | 规划/汇总 hooks、全部清理器执行、失败不伪装成功；4 项新增回归 + 101 项基线通过，F03 整项仍为 S1 |
-| A2 可组合 Framework | 第四批局部闭环，继续推进 | 原生高码路径、ModelConfig/provider bridge、有序事件及租户绑定持久重放已通过真实数据库门禁；默认链与前端续传未完成 |
-| B1 持久执行 | 第二批局部闭环，继续推进 | PostgreSQL saver/账本/进程锁/核对审计与真实客户端故障验证已具备；持久路径平台工具事务契约（session_factory、提交顺序、失败回滚）已验证；门禁隔离至专用数据库；provider/状态事件适配、DB 服务故障及默认链迁移未完成 |
+| A2 可组合 Framework | 默认链闭环，继续扩展 | 原生高码路径、ModelConfig/provider bridge、有序事件、租户绑定持久重放、前端续传及默认 Native 主链已完成；真实供应商和扩展差分仍待验证 |
+| B1 持久执行 | 默认链闭环，继续故障治理 | PostgreSQL saver/账本/进程锁/核对审计、真实客户端故障、平台工具事务及默认 Native 接入已验证；DB 服务故障与生产灰度仍未完成 |
 | B2 调度与容量 | 未开始 | 队列/租约/幂等/超时，与固定负载故障测试闭环 |
 | C Harness 对齐 | 未开始 | Skills/Store/上下文/backend/委派逐项达到 S3，不绕过平台安全 |
 | D 高码与质量闭环 | 未开始 | Package/CLI/兼容迁移，差分/真实任务/长稳/发布验收 |
@@ -88,7 +88,7 @@
 | Rank | 类别 | 事项 | 依据与完成边界 |
 | --- | --- | --- | --- |
 | 1 | Must | 租户绑定的持久事件日志与游标重放 | **后端闭环完成**：独立表、复合租户外键、跨进程原子去重、安全白名单、跨连接 `after` 游标/IDOR 及有界保留任务均经真实 PostgreSQL 验证；前端续传随 Rank 2 默认链接入 |
-| 2 | Must | 默认 Agent 主链迁移与共享 session 长事务修复 | **进行中**：模型等待边界已修复；Native 依赖已进入生产安装，固定 saver/工具账本 schema 由 Alembic 管理且进程级资源生命周期已接通。仍须迁移主链、隔离工具会话、接入前端续传并补全端点级回归 |
+| 2 | Must | 默认 Agent 主链迁移与共享 session 长事务修复 | **本轮闭环完成**：模型等待与工具事务边界、Native 生产依赖/schema/进程资源、公共端点、前端续传、默认值、启动 fail-closed 和 Legacy 回滚均已接通；生产灰度观察归入后续发布运维 |
 | 3 | Must | B2 队列、租约、deadline、幂等和容量门禁 | 长任务与跨实例正确性的生产前置条件；须覆盖网络分区、租约 fencing、取消传播和固定负载 |
 | 4 | Must | 强隔离 Sandbox/Filesystem Backend | Harness H06 仍为 S0；未完成前不能开放不可信代码、模板或任意文件环境 |
 | 5 | Should | Prompt 固定任务集与跨模型发布阈值 | 本批只闭环静态安全/结构门禁；回答质量、工具选择、成本和方差仍须真实模型评测 |
@@ -97,15 +97,22 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（R06：前端 SSE 断线游标续传）
+## 5. 当前闭环目标（F06/R01/R06：Native 默认主链发布）
+
+- 状态：本批闭环完成。
+- 对齐模板：部署级 Feature Flag、分阶段放量、明确回滚阈值与上线后监控基线；公共产品协议不感知执行内核。
+- 本批范围：把代码、环境示例和 Compose 默认值切到 Native；Native schema 不可用时启动失败；显式 Legacy 模式完全跳过 Native 存储；补齐默认值、启动、释放及浏览器聊天主路径门禁。
+- 退出条件：默认 Native 与显式 Legacy 均有自动化证据；公共 SSE 主路径通过真实 Chromium；产品、技术与进度文档同步；独立提交并推送 `v2`。
+- 验证：后端全量 `844 passed, 4 skipped`，范围内 Ruff 通过；前端 TypeScript、SSE 直连门禁、7 项续传状态回归及 Chromium + Next.js 公共 SSE 工作区聊天主路径 `1 passed`。Next.js 编译与 21 个静态页面生成成功，但本机缺少创建 standalone 符号链接的 Windows 权限，最终复制阶段 EPERM，未记为生产构建通过。上一闭环真实 PostgreSQL `/chat + /chat/stream + /events + approval resume` 及 12 个持久场景继续作为数据库证据；当前机器无 Docker，未重跑全栈浏览器环境，未将协议桩 E2E 冒充真实后端验收。
+- 非目标：AIOS、递归子智能体、不可信代码能力、真实模型质量、OTel/树形关联或生产全量放量。
+- 下一闭环：进入 B2 第一批，定义并实现请求级 deadline/取消预算向主 Agent、子智能体和工具调用的统一传播；先补确定性门禁，再安排跨实例租约与故障注入。
+
+### 上一闭环（R06：前端 SSE 断线游标续传）
 
 - 状态：本批闭环完成。
 - 对齐基线：千智既有浏览器直连 FastAPI SSE 拓扑与 LangGraph durable event replay；持久事件恢复运行进度，持久会话消息恢复用户可见正文，两类来源不混用。
 - 本批范围：按 workspace/conversation 保存 `after` 高水位；正常 `done` 后推进游标，异常 EOF/网络错误最多三次有界重放；只投影最新 run；分页重叠 ID 去重；合并前绑定原 `contextKey + conversationId + isGenerating`。
-- 退出条件：验证分页游标推进、重复恢复去重、最新 run 选择、失败工具状态、生成态合并和跨会话拒绝；TypeScript 与 SSE 直连门禁通过；产品、技术与进度文档同步；独立提交并推送 `v2`。
-- 验证：重放投影/游标 5 项、相邻 conversation store 2 项共 `7 passed`；TypeScript `--noEmit`、Next.js 15.5.24 生产构建与 SSE transport guard 通过。构建仍报告既有 `experimental.turbo` 弃用及双 lockfile 警告；仓库当前 ESLint 9 无 `eslint.config.*`，无法作为本批门禁，未将工具配置缺失误报为代码通过。
-- 非目标：把 Native 改为默认后端、重放正文或审批密钥、无限轮询、跨标签页同会话并发、OTel/树形关联、真实模型质量和完整生产发布门禁。
-- 下一闭环：以部署级配置把 `workspace_agent` 默认后端切至 Native，验证启动 fail-closed、Legacy 回滚、灰度发布检查及端到端浏览器主路径；不同时扩张 AIOS、递归子智能体或不可信代码能力。
+- 验证：重放投影/游标 5 项、相邻 conversation store 2 项共 `7 passed`；TypeScript `--noEmit`、Next.js 15.5.24 生产构建与 SSE transport guard 通过。
 
 ### 上一闭环（F06/R01/R02/R06：真实 PostgreSQL 端点组合验收）
 

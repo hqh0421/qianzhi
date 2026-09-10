@@ -187,6 +187,10 @@ def test_ambiguous_general_question_falls_back_to_supervisor() -> None:
 
 
 def test_knowledge_result_always_escalates_to_supervisor(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.workspace_agent.runtime_service.settings.agent_runtime_backend",
+        "legacy",
+    )
     events: list[dict] = []
     captured_user_message: list[str] = []
     specialist_call = AgentRuntimeToolCall(
@@ -253,6 +257,10 @@ def test_knowledge_result_always_escalates_to_supervisor(monkeypatch) -> None:
 
 
 def test_research_result_always_escalates_to_supervisor(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.workspace_agent.runtime_service.settings.agent_runtime_backend",
+        "legacy",
+    )
     events: list[dict] = []
     captured_user_message: list[str] = []
     specialist_call = AgentRuntimeToolCall(

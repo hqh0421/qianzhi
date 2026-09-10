@@ -450,6 +450,68 @@ test.describe('FR-000 visual baseline', () => {
     await expect.poll(() => messageRequests).toBe(1)
   })
 
+  test('workspace chat completes through the stable Native public stream contract', async ({ page }) => {
+    const conversationId = 'native-default-browser-conversation'
+    let streamRequest: Record<string, unknown> | null = null
+
+    await page.route('**/api/v1/conversations/conversations', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      return json(route, {
+        conversation: {
+          id: conversationId,
+          title: '验证 Native 默认主链',
+          surface: 'workspace_agent',
+          pinned: false,
+          createdAt: '2026-09-10T00:00:00Z',
+          updatedAt: '2026-09-10T00:00:00Z',
+        },
+      })
+    })
+    await page.route(`**/api/v1/conversations/conversations/${conversationId}/messages`, (route) => json(route, {
+      messages: [
+        {
+          id: 'native-default-user-message',
+          role: 'user',
+          content: '请验证默认主链',
+          createdAt: '2026-09-10T00:00:00Z',
+        },
+        {
+          id: 'native-default-assistant-message',
+          role: 'assistant',
+          content: 'Native 默认主链已完成。',
+          createdAt: '2026-09-10T00:00:01Z',
+        },
+      ],
+    }))
+    await page.route('**/api/v1/agents/chat/stream', async (route) => {
+      streamRequest = route.request().postDataJSON() as Record<string, unknown>
+      const frames = [
+        { type: 'step:started', data: { stepId: 'model-1', label: '模型执行' } },
+        { type: 'activity', data: { title: '模型执行', detail: 'Native runtime', kind: 'analysis' } },
+        { type: 'chunk', data: { text: 'Native 默认主链已完成。' } },
+        { type: 'step:completed', data: { stepId: 'model-1', status: 'completed' } },
+        { type: 'done', data: { conversationId, status: 'succeeded' } },
+      ]
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream; charset=utf-8',
+        body: `${frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('')}data: [DONE]\n\n`,
+      })
+    })
+
+    await page.goto('/chat/new')
+    await page.getByPlaceholder('你想完成什么工作？交给千智来处理').fill('请验证默认主链')
+    await page.getByTitle('发送').click()
+
+    await expect(page.getByText('Native 默认主链已完成。')).toBeVisible()
+    await expect.poll(() => streamRequest).toMatchObject({
+      surface: 'workspace_agent',
+      prompt: '请验证默认主链',
+      conversationId,
+      approvalMode: 'risk_only',
+    })
+  })
+
   test('switching conversations closes the previous citation sidebar', async ({ page }) => {
     await page.route('**/api/v1/conversations/conversations?**', (route) => json(route, {
       conversations: [

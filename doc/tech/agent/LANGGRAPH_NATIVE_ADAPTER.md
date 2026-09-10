@@ -1,6 +1,6 @@
 # LangChain / LangGraph 原生高码适配
 
-> 2026-09-09｜状态：可选高码路径、平台 ModelConfig/provider、持久事件、子智能体与强制 Plan-and-Execute 契约已通过本地回归；平台默认 Runtime 尚未迁移。
+> 2026-09-10｜状态：Native 已成为 V2 `workspace_agent` 默认 Runtime；平台 ModelConfig/provider、持久事件、子智能体与强制 Plan-and-Execute 契约已接入，Legacy 仅作显式部署回滚。
 
 `create_langgraph_agent()` 直接使用 LangChain `create_agent()` 与 LangGraph 编译图，避免重新实现 wrap、图状态和检查点历史。现有 `create_agent()` 继续提供平台当前行为；两者的结果及恢复协议目前不同，不能当作无缝替换。迁移目标仍是统一执行路径，先守住工具所有权、身份、审批与状态迁移边界。
 
@@ -50,9 +50,23 @@ result = await agent.retry(context=authenticated_context)
 
 ### Workspace 主链灰度
 
-`workspace_agent` 已接入进程级运行时选择器。默认 `AGENT_RUNTIME_BACKEND=legacy` 保持现网行为；显式设为 `native` 后，监督路径按请求组装固定超级 Agent Profile、请求级专业子 Profile、直接 discovery tools、进程级 PostgreSQL saver、独立工具 Session、持久事件与公共响应。审批恢复继续使用现有 `approvalId/approvedToolCallKeys/approvalDecision/approvalFeedback`，不新增产品 API。
+`workspace_agent` 使用进程级运行时选择器。V2 默认 `AGENT_RUNTIME_BACKEND=native`，监督路径按请求组装固定超级 Agent Profile、请求级专业子 Profile、直接 discovery tools、进程级 PostgreSQL saver、独立工具 Session、持久事件与公共响应。审批恢复继续使用现有 `approvalId/approvedToolCallKeys/approvalDecision/approvalFeedback`，不新增产品 API。
 
-这是显式、可回滚的第一阶段灰度，不是全量默认切换。Native 模式当前接受 `react|plan_and_execute + risk_only + 显式 ModelConfig`；身份不完整、策略未知或契约缺失时请求 fail closed，不在同一请求中静默回落 Legacy。回滚方式是恢复 `AGENT_RUNTIME_BACKEND=legacy` 并重启 API；已有 Native checkpoint 不会被 Legacy 路径误读。
+Native 模式当前接受 `react|plan_and_execute + risk_only + 显式 ModelConfig`；身份不完整、策略未知或契约缺失时请求 fail closed，不在同一请求中静默回落 Legacy。Native 进程启动时必须成功打开并校验 LangGraph PostgreSQL schema，缺失或过旧会阻止 API 就绪；显式 `AGENT_RUNTIME_BACKEND=legacy` 则完全跳过 Native 持久资源，使存储故障时的回滚路径不被同一故障阻断。两套 Runtime 的 checkpoint 不混用。
+
+#### 默认切换发布门禁
+
+本次属于兼容公共 API 的 Minor 变更，采用部署级 Feature Flag + 分阶段放量：已有生产组先显式固定 `legacy`，再按“内部/白名单 → 5%–10% → 50% → 全量”逐组改为 `native`；新部署或未配置环境使用 V2 默认 Native。每阶段至少核对启动就绪、聊天成功率、等待审批/恢复、SSE 中断恢复、错误率和 p95 延迟，未达到部署基线不得继续放量。
+
+回滚动作固定为把目标部署的 `AGENT_RUNTIME_BACKEND` 改为 `legacy` 并重启 API；发生 P0 授权/跨租户问题、无法恢复的审批或 checkpoint 错误、错误率超过 1%、p95 超过既有基线两倍时立即回滚。回滚后新请求走 Legacy，Native checkpoint 原样保留但不由 Legacy 读取；禁止同一请求自动降级。
+
+发布前检查项：
+
+- [x] 默认配置、环境示例和 Compose 传递均为 Native，Legacy 值仍可显式选择。
+- [x] Native schema 不可用时启动 fail closed；Legacy 模式不连接 Native 存储。
+- [x] Native/Legacy 选择器、公共响应、审批恢复和事件重放的自动化回归通过。
+- [x] Chromium + Next.js 的工作区聊天主路径验证公共 SSE 请求、正文和成功终态。
+- [ ] 生产灰度各阶段的真实流量指标、24 小时观察和回滚演练；未完成前不声明全量生产稳定。
 
 ### 主 Agent deferred tools
 
@@ -101,7 +115,7 @@ Native 主 Agent 对齐现有 `search_tools → load_tool_detail → 精确调�
 
 宿主需要持久观测时，为执行上下文注入 `PostgresAgentEventStore(session_factory.get_session_maker())`。Runtime 会先等待独立短事务写入 `agent_run_events`，再投递 `progress_callback`；同一 `run_id + sequence` 由唯一约束和 `ON CONFLICT DO NOTHING` 原子去重。持久层采用字段白名单，不保存原始 Prompt、工具正文、凭据或审批密钥。
 
-客户端通过 `GET /api/v1/agents/events?conversationId=<id>&after=<event-id>&limit=<n>` 重放。接口复用工作区身份和 `workflow.run` 权限，先校验会话归属，再按数据库事件 ID 升序分页；数据库复合外键同时约束 `conversation_id + workspace_id`。两个独立进程的重复写入、跨连接分页、跨租户拒绝和字段脱敏已通过真实 PostgreSQL 门禁。默认 30 天的有界清理由应用生命周期任务执行，并通过 `FOR UPDATE SKIP LOCKED` 支持多实例协作。前端断线续传须随默认链迁移接入，不能以 checkpoint history 替代。
+客户端通过 `GET /api/v1/agents/events?conversationId=<id>&after=<event-id>&limit=<n>` 重放。接口复用工作区身份和 `workflow.run` 权限，先校验会话归属，再按数据库事件 ID 升序分页；数据库复合外键同时约束 `conversation_id + workspace_id`。两个独立进程的重复写入、跨连接分页、跨租户拒绝和字段脱敏已通过真实 PostgreSQL 门禁。默认 30 天的有界清理由应用生命周期任务执行，并通过 `FOR UPDATE SKIP LOCKED` 支持多实例协作。前端已按 workspace/conversation 保存高水位并在异常断流后做最多三次有界重放；正文和审批仍从持久会话消息恢复，不能以 checkpoint history 替代。
 
 公共 `/agents/chat/stream` 不直接暴露内部 envelope：`model started/completed` 与 `tool started/completed` 被适配为现有 `step:*`、`activity` 事件，正文继续使用 `chunk`，终态继续使用 `done`。内部 `approval required` 只是一条脱敏持久事实，不直接推给产品层；Runtime 生成绑定 workspace/conversation/actor 的完整 `approvalId/approvalKeys/arguments` 后，SSE 才发布一次权威 `approval:required`。Legacy 已发出的同 key 审批会被去重。同步 `/agents/chat` 与 SSE 都在 `succeeded|waiting_approval` 时提交会话消息，避免审批卡片因回滚丢失。
 
@@ -125,4 +139,4 @@ middleware 和工具实现是可信 Python 扩展，上述措施不是任意恶�
 
 A2 阶段快照：联合回归 **111 passed in 25.43s**：105 项原链基线、2 项真实后端环境集成、4 项差分/原生门禁。当前累计口径见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。门禁内部执行固定八项：旧 Runtime 五项一致、三项未支持；原生高码路径七项一致、一项 Deep Agents backend 未支持。十组原生边界检查涵盖跨范围/配置恢复拒绝、批准/拒绝、参数篡改、多审批、并发重复恢复、恢复预算、middleware 重试预算、运行中取消、工具 schema、模型失败后不重复已完成工具。全部使用确定性模型与内存 checkpointer。
 
-后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools、Plan-and-Execute 完成门禁、公共 API/SSE 适配、真实 PostgreSQL 端点组合门禁及前端事件游标续传。`workspace_agent` 仍是默认关闭的可回滚 Native 灰度入口；下一批进入默认值切换与回滚发布门禁。
+后续 B1 已接入[真实 PostgreSQL 持久执行](LANGGRAPH_POSTGRES_PERSISTENCE.md)，具备检查点、工具账本、进程互斥和核对记录；已验证客户端进程退出、工具提交窗口和审批竞争。Rank 2 已补齐 Native 动态工具 Schema、公共响应、公共审批恢复、一级子智能体、副作用审批传播、主 Agent deferred loading、声明式 middleware-owned tools、Plan-and-Execute 完成门禁、公共 API/SSE 适配、真实 PostgreSQL 端点组合门禁、前端事件游标续传及默认入口切换。生产灰度的真实流量观察与回滚演练仍须在部署环境完成。

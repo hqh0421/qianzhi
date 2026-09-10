@@ -41,6 +41,23 @@ from app.services.workflow_schedule_service import scheduler_loop
 logger = get_logger("main")
 
 
+async def start_agent_runtime_resources() -> bool:
+    """Start Native-only resources and propagate readiness failures."""
+    if settings.agent_runtime_backend == "legacy":
+        logger.warning("Workspace Agent runtime: legacy (explicit rollback mode)")
+        return False
+
+    await agent_native_runtime_resources.start()
+    logger.info("Workspace Agent runtime: native; persistence initialized")
+    return True
+
+
+async def stop_agent_runtime_resources(started: bool) -> None:
+    """Release Native resources only when this process acquired them."""
+    if started:
+        await agent_native_runtime_resources.stop()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期：启动时初始化资源，关闭时清理。"""
@@ -103,15 +120,17 @@ async def lifespan(app: FastAPI):
     # V1 single-instance scheduler. Distributed coordination remains a V2 concern.
     schedule_task = asyncio.create_task(scheduler_loop())
     event_retention_task = asyncio.create_task(agent_event_retention_loop())
+    native_runtime_started = False
     try:
-        await agent_native_runtime_resources.start()
-        logger.info("Native Agent runtime persistence initialized")
+        # Native is fail-closed: a missing or stale LangGraph schema aborts API
+        # startup. Explicit Legacy rollback does not depend on Native storage.
+        native_runtime_started = await start_agent_runtime_resources()
         yield
     finally:
         schedule_task.cancel()
         event_retention_task.cancel()
         await asyncio.gather(schedule_task, event_retention_task, return_exceptions=True)
-        await agent_native_runtime_resources.stop()
+        await stop_agent_runtime_resources(native_runtime_started)
 
     # TODO: 关闭 Redis 连接
     logger.info("=== Qianzhi API stopped ===")

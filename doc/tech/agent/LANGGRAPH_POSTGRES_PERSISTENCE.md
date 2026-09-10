@@ -1,6 +1,6 @@
 # 原生 Agent 的 PostgreSQL 持久执行
 
-> 2026-09-03｜状态：可选原生路径已接入并完成首批真实数据库故障验证；默认平台链迁移与生产发布尚未完成。
+> 2026-09-10｜状态：Native 已成为 V2 默认平台链并完成首批真实数据库故障验证；生产灰度与容量治理继续推进。
 
 `PostgresAgentPersistence` 复用上游 AsyncPostgresSaver，同时提供跨进程运行互斥、工具执行账本和人工核对记录。图执行使用 `durability="sync"`，在推进下一步前等待检查点提交。宿主业务 session 不再承担原生图检查点的提交职责。
 
@@ -28,7 +28,7 @@ async with storage.open() as opened:
     result = await agent.run(messages, context=authenticated_context)
 ```
 
-checkpointer 和 persistence 必须来自同一个已打开的资源对象；仅传入一个外部 checkpointer 不会自动获得账本与跨进程互斥。持久路径拒绝 context.session，防止先记录成功、宿主事务随后回滚；平台式工具通过 context.session_factory 接入：工厂返回每次调用一个独立会话的异步上下文管理器，工具适配器在成功调用返回后提交该会话、失败调用回滚，业务提交先于账本完成记录；未提供工厂时工具收到空会话，需要会话的工具以失败结果返回，不隐藏缺口。失败调用的失败结果本身仍被账本记录。既有平台默认链仍是整次运行共享事务，尚未迁移。schema 只能由宿主配置，名称严格校验，SQL 标识符使用 psycopg Identifier；所有业务参数绑定传递。上游表与新增账本均位于专属 schema，未对旧平台状态表做数据迁移。
+checkpointer 和 persistence 必须来自同一个已打开的资源对象；仅传入一个外部 checkpointer 不会自动获得账本与跨进程互斥。持久路径拒绝 context.session，防止先记录成功、宿主事务随后回滚；平台式工具通过 context.session_factory 接入：工厂返回每次调用一个独立会话的异步上下文管理器，工具适配器在成功调用返回后提交该会话、失败调用回滚，业务提交先于账本完成记录；未提供工厂时工具收到空会话，需要会话的工具以失败结果返回，不隐藏缺口。失败调用的失败结果本身仍被账本记录。V2 默认 `workspace_agent` 已迁入这条 Native 持久路径；显式 Legacy 回滚继续使用其独立事务实现。schema 只能由宿主配置，名称严格校验，SQL 标识符使用 psycopg Identifier；所有业务参数绑定传递。上游表与新增账本均位于专属 schema，未对旧平台状态表做数据迁移。
 
 连接要求支持 PostgreSQL session 语义，不能把持有会话锁的连接放进 transaction-mode 代理池。每个运行持有一条专属锁/账本连接，checkpointer 使用另一条连接；容量和连接池治理仍需 B2 测量。连接建立设置 5 秒超时。Windows 的 psycopg 异步连接需要 SelectorEventLoop；测试使用 asyncio.Runner 的 loop_factory，应用宿主需明确配置，库不修改全局事件循环。
 

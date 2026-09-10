@@ -81,8 +81,8 @@ class Settings(BaseSettings):
     agent_event_retention_interval_seconds: int = 6 * 60 * 60
     agent_event_retention_batch_size: int = 5000
     agent_langgraph_schema: str = "qianzhi_agent_runtime"
-    # Explicit rollback switch for the workspace super-agent migration.
-    agent_runtime_backend: Literal["legacy", "native"] = "legacy"
+    # Native is the V2 default; deployments can explicitly select Legacy for rollback.
+    agent_runtime_backend: Literal["legacy", "native"] = "native"
     # Versioned system prompts: baseline-v1 is replayable; v2 uses PromptBlock composition.
     agent_prompt_profile_version: str = "v2"
 

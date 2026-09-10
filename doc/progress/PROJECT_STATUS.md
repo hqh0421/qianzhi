@@ -1,8 +1,8 @@
 # 千智项目进度总览
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-09｜上级入口 [文档总入口](../README.md)
+> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-10｜上级入口 [文档总入口](../README.md)
 
-更新时间：2026-09-09
+更新时间：2026-09-10
 
 状态：V1 功能与工程基线已封板；后续新增能力和生产化治理统一进入 V2。
 
@@ -15,7 +15,7 @@
 - ContextMiddleware 提供宿主授权内容的记忆/Skill 读取和长工具观察归档；没有开放任意本机路径或新的代码执行沙箱。
 - 本地回归 101 项、Ruff 与补丁检查通过，见[三层验收记录](../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md)。完整 Package/CLI/Git、跨实例生产恢复和供应链治理仍按原 V2 专项推进。
 - 后续 A1 生命周期回归累计 105 项通过；A0 已更新三个参考仓库、建立固定上游依赖环境与差分基准。首批八项为五项一致、三项未支持，阶段门禁通过不代表全对齐；最新报告与未完成项统一见专项进度。
-- A2 已提供原生 LangChain/LangGraph 可选高码入口，并完成后端依赖安装及 111 项联合回归；原生路径八项差分为七项一致、一项未支持。平台默认链未迁移，生产稳定性验收仍未完成，细节见[原生适配](../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)。
+- A2 当时提供原生 LangChain/LangGraph 可选高码入口，并完成后端依赖安装及 111 项联合回归；原生路径八项差分为七项一致、一项未支持。该阶段尚未迁移默认链，现已由 Rank 2 默认主链闭环补齐；生产稳定性验收仍未完成，细节见[原生适配](../tech/agent/LANGGRAPH_NATIVE_ADAPTER.md)。
 - B1 已接入 PostgreSQL checkpointer、跨进程互斥和工具结果账本/核对审计；本地真实 PostgreSQL 九项故障与事务边界测试通过，联合回归累计 120 项。默认链/共享 session 工具迁移、DB 宕机与长稳仍未完成，见[持久执行方案](../tech/agent/LANGGRAPH_POSTGRES_PERSISTENCE.md)。
 - B1 第二批：持久路径落地平台工具事务契约（session_factory 每次调用独立会话、成功提交/失败回滚、业务提交先于账本完成记录，含真实崩溃窗口与回滚验证），真实 PostgreSQL 门禁扩至十三项并隔离到专用数据库 `qianzhi_alignment`，联合回归累计 128 项。默认链运行端点全程持有共享事务的缺陷已登记，修复归入默认链迁移批，见[长期对齐进度](AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
 - A2 第二批：工作区 `ModelConfig`/provider 已可直接适配原生 LangChain 模型，复用平台端点、参数、思考与工具协议；配置指纹绑定 checkpoint。适配及原生入口 6 项、旧 Harness/Runtime 核心 64 项回归通过。平台状态事件映射与默认链迁移仍未完成。
@@ -29,13 +29,14 @@
 - Rank 2 Native 审批恢复闭环：公共 `approvalId/approvalKeys/approve|reject/feedback` 已适配 Native interrupts；恢复绑定认证 thread 和当前全部审批键，拒绝反馈回灌模型但不执行工具。Native 相关回归 21 项通过。
 - Rank 2 Native 只读子智能体闭环：主 Agent 已可按 LangChain `subagents as tools` 模式调用一级只读专业 Agent；子 Agent 只接收有界任务，拥有精确工具白名单和独立 checkpoint thread scope，事件仍归属真实会话，结果由主 Agent 综合。该批完成时副作用审批尚未迁移，现已由下一闭环补齐；递归委派仍未开放。Native 相关回归 28 项、Ruff 与补丁检查通过。
 - Rank 2 Native 副作用子智能体审批闭环：父 Agent 可把子 Agent 内部一个或多个工具审批聚合到主会话；聚合 key 绑定父 thread/call、任务及全部子审批键，恢复时重新核对子 checkpoint，再映射批准或拒绝。批准只执行一次，拒绝零执行；父工具重放复用已完成子 checkpoint，不重复副作用；审批编辑、部分批准和递归委派仍未开放。Native 子智能体及相邻回归 35 项通过。
-- Rank 2 Native 主链灰度入口闭环：`workspace_agent` 监督路径增加部署级 `legacy|native` 选择器，默认 Legacy；Native 组装固定超级 Agent Profile、请求级子 Profile、进程级 PostgreSQL saver、独立工具 Session、持久事件和现有公共响应/审批。该批完成时未支持的策略、审批模式和主 Agent deferred tools fail closed；deferred tools 已由下一闭环补齐。联合回归 57 项通过，真实端点 PostgreSQL 门禁和默认值切换仍待后续。
+- Rank 2 Native 主链灰度入口闭环：`workspace_agent` 监督路径增加部署级 `legacy|native` 选择器；该批当时默认 Legacy，现已由默认主链闭环切至 Native。Native 组装固定超级 Agent Profile、请求级子 Profile、进程级 PostgreSQL saver、独立工具 Session、持久事件和现有公共响应/审批；后续也已补齐 deferred tools 与真实端点 PostgreSQL 门禁。
 - Rank 2 Native deferred tools 闭环：主 Agent 的全部授权动态工具预注册在 ToolNode，但模型初始只见 discovery/子智能体；`load_tool_detail` 成功后由 middleware 从 checkpoint ToolMessage 恢复 allowlist 内精确工具。越权加载名被忽略，Runtime 重建及审批暂停/恢复后可见性保持，完整 Schema、审批和账本继续复用 Native adapter。workspace/Native 联合回归 57 项通过。
 - Native middleware tools 前置闭环：Harness 允许上游 Middleware 提供工具，但要求显式列入版本化 Definition，并与宿主/子智能体工具互斥；工具 Schema/描述进入 checkpoint binding。官方 `TodoListMiddleware.write_todos` 已在真实 Native 图中写入持久计划状态，未声明、名称冲突和契约变化恢复均 fail closed；联合回归 57 项通过，Native Plan-and-Execute 的强制完成门禁仍待下一批。
-- Native Plan-and-Execute 闭环：基于 LangChain 1.3.18 `TodoListMiddleware` 增加固定 Core 完成门禁；复杂任务首轮只开放计划工具，当前轮成功执行证据才允许完成步骤，错误结果不计证据，已完成步骤冻结，结构性重规划最多一次，未完成计划不能成功结束；新任务隔离旧计划证据，公共审批恢复保留当前计划。Native 相邻联合回归 72 项通过；默认值切换、真实端点 PostgreSQL 和前端事件续传仍待下一批。
-- Native 公共 API/SSE 闭环：同步 `/agents/chat` 修正为提交 `waiting_approval` 可恢复状态；Native model/tool envelope 适配为既有 `step:* / activity` SSE，审批仅在完整公共凭证形成后发布并与 Legacy 去重。后续真实 PostgreSQL 端点门禁发现并修复审批恢复时空 Profile 导致 checkpoint binding 变化的问题；当前 `/chat + /chat/stream + /events + approval resume` 组合测试通过，PostgreSQL 17.11 的 13 项持久故障门禁亦通过。默认后端保持 Legacy，下一步接入前端事件游标续传。
-- Native 前端断线续传闭环：Agent 流正常结束后按 workspace/conversation 推进持久事件游标，异常断流最多三次短时重放最新 run；重叠事件 ID 去重，只有原 `contextKey` 的生成态可合并步骤/活动，正文与审批从持久消息恢复，失败/取消/运行中不伪装成功。TypeScript、Next.js 生产构建、SSE 直连门禁与 7 项相邻状态回归通过；默认后端仍保持 Legacy，下一步进入默认切换和回滚发布门禁。
-- Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；按用户要求未运行测试。默认 `/chat` 切换仍待下一批。
+- Native Plan-and-Execute 闭环：基于 LangChain 1.3.18 `TodoListMiddleware` 增加固定 Core 完成门禁；复杂任务首轮只开放计划工具，当前轮成功执行证据才允许完成步骤，错误结果不计证据，已完成步骤冻结，结构性重规划最多一次，未完成计划不能成功结束；新任务隔离旧计划证据，公共审批恢复保留当前计划。Native 相邻联合回归 72 项通过；该批遗留的默认值、真实端点和前端续传现已由后续闭环补齐。
+- Native 公共 API/SSE 闭环：同步 `/agents/chat` 修正为提交 `waiting_approval` 可恢复状态；Native model/tool envelope 适配为既有 `step:* / activity` SSE，审批仅在完整公共凭证形成后发布并与 Legacy 去重。后续真实 PostgreSQL 端点门禁发现并修复审批恢复时空 Profile 导致 checkpoint binding 变化的问题；`/chat + /chat/stream + /events + approval resume` 组合测试及 PostgreSQL 17.11 的 13 项持久故障门禁通过。该批当时保留 Legacy 默认，后续已补齐续传和 Native 默认切换。
+- Native 前端断线续传闭环：Agent 流正常结束后按 workspace/conversation 推进持久事件游标，异常断流最多三次短时重放最新 run；重叠事件 ID 去重，只有原 `contextKey` 的生成态可合并步骤/活动，正文与审批从持久消息恢复，失败/取消/运行中不伪装成功。TypeScript、Next.js 生产构建、SSE 直连门禁与 7 项相邻状态回归通过；该批当时保留 Legacy 默认，现已由默认主链闭环补齐。
+- Native 默认主链与发布回滚闭环：V2 配置、环境示例及 Compose 默认切至 Native；Native schema 缺失/过旧时 API 启动 fail closed，显式 Legacy 回滚完全跳过 Native 存储。后端全量 `844 passed, 4 skipped`，Ruff、前端类型检查、SSE 直连门禁、7 项续传状态回归与 Chromium 工作区聊天主路径通过；生产分阶段真实流量观察和回滚演练仍未执行，不宣称全量生产稳定。
+- Rank 2 第二批：LangChain/LangGraph/PostgreSQL saver 已从可选 extra 提升为正式生产依赖；Alembic `20260906_0060` 固定上游 checkpoint migrations 0..9 及工具账本 schema，API lifespan 统一持有 saver，并在 schema 缺失/过旧时 fail closed。依赖锁、Ruff、补丁检查和开发库升级完成；该批当时未运行测试，默认 `/chat` 切换现已由后续闭环完成。
 - Prompt 工程闭环：V2 主提示词与七个内置子智能体最终运行 Prompt 已加入 Manifest 一致性、预算、公共协议和安全不变量强制门禁；子智能体公共协议现纳入最终 Manifest，原生 run 事件记录非正文 hash/字符数。相关回归 71 项、原生回归 15 项通过；真实模型质量评测和优化收益仍未验证。
 
 ## 2026-08-24 Agent Harness Phase 1 内部骨架（历史基线）
