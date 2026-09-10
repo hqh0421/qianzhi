@@ -5,16 +5,28 @@ from __future__ import annotations
 import json
 import re
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection, sql
 from psycopg.rows import dict_row
 
 from app.core.agent.framework.langchain_tools import digest
+from app.libs.logging import get_logger
+
+logger = get_logger("agent.postgres_persistence")
 
 
 class RunAlreadyActiveError(RuntimeError):
     pass
+
+
+class AgentCapacityExceededError(RuntimeError):
+    pass
+
+
+class RunLeaseLostError(RuntimeError):
+    """The worker no longer owns the durable fencing token for this thread."""
 
 
 class UncertainToolExecutionError(RuntimeError):
@@ -26,20 +38,37 @@ def advisory_key(value):
 
 
 class PostgresRunLease:
-    def __init__(self, connection, thread_id):
+    def __init__(self, connection, thread_id, *, owner_id, fencing_token, capacity_slot):
         self.connection = connection
         self.thread_id = thread_id
+        self.owner_id = owner_id
+        self.fencing_token = fencing_token
+        self.capacity_slot = capacity_slot
 
     async def check_owned(self):
-        # A session advisory lock cannot survive loss of this exact connection.
-        await self.connection.execute("SELECT 1")
+        # This query proves both connection liveness and ownership of the latest fencing epoch.
+        row = await (
+            await self.connection.execute(
+                "SELECT owner_id, fencing_token, released_at FROM agent_run_leases WHERE thread_id = %s",
+                (self.thread_id,),
+            )
+        ).fetchone()
+        if (
+            row is None
+            or row["owner_id"] != self.owner_id
+            or row["fencing_token"] != self.fencing_token
+            or row["released_at"] is not None
+        ):
+            raise RunLeaseLostError("Agent run lease is no longer owned by this worker")
 
     async def execute_tool(self, execution_key, fingerprint, tool_name, operation):
         await self.check_owned()
         inserted = await self.connection.execute(
-            "INSERT INTO agent_tool_executions (thread_id, execution_key, fingerprint, tool_name, status) "
-            "VALUES (%s, %s, %s, %s, 'started') ON CONFLICT DO NOTHING RETURNING execution_key",
-            (self.thread_id, execution_key, fingerprint, tool_name),
+            "INSERT INTO agent_tool_executions "
+            "(thread_id, execution_key, fingerprint, tool_name, status, fencing_token) "
+            "VALUES (%s, %s, %s, %s, 'started', %s) "
+            "ON CONFLICT DO NOTHING RETURNING execution_key",
+            (self.thread_id, execution_key, fingerprint, tool_name, self.fencing_token),
         )
         if await inserted.fetchone() is None:
             row = await (
@@ -56,14 +85,18 @@ class PostgresRunLease:
             raise UncertainToolExecutionError(f"Tool outcome requires reconciliation: {execution_key}")
         # autocommit persists 'started' BEFORE external effects. Exceptions deliberately leave it unresolved.
         result = await operation()
-        await self.connection.execute(
+        await self.check_owned()
+        completed = await self.connection.execute(
             "UPDATE agent_tool_executions SET status = 'completed', result = %s, updated_at = now() "
-            "WHERE thread_id = %s AND execution_key = %s AND fingerprint = %s",
-            (result, self.thread_id, execution_key, fingerprint),
+            "WHERE thread_id = %s AND execution_key = %s AND fingerprint = %s AND fencing_token = %s",
+            (result, self.thread_id, execution_key, fingerprint, self.fencing_token),
         )
+        if completed.rowcount != 1:
+            raise RunLeaseLostError("Tool result rejected because the run fencing token changed")
         return result
 
     async def uncertain_tools(self):
+        await self.check_owned()
         cursor = await self.connection.execute(
             "SELECT execution_key, tool_name, fingerprint, created_at FROM agent_tool_executions "
             "WHERE thread_id = %s AND status = 'started' ORDER BY created_at",
@@ -72,6 +105,7 @@ class PostgresRunLease:
         return await cursor.fetchall()
 
     async def reconcile(self, execution_key, *, actor, evidence, result=None, confirmed_no_effect=False):
+        await self.check_owned()
         if not isinstance(evidence, str) or not evidence.strip():
             raise ValueError("Reconciliation requires evidence from the authenticated host")
         if confirmed_no_effect == (result is not None):
@@ -117,11 +151,20 @@ class PostgresRunLease:
 class PostgresAgentPersistence:
     """Host-owned resources. setup=True is an explicit migration, never an implicit startup action."""
 
-    def __init__(self, conninfo: str, *, schema: str = "qianzhi_agent_runtime"):
+    def __init__(
+        self,
+        conninfo: str,
+        *,
+        schema: str = "qianzhi_agent_runtime",
+        max_concurrent_runs: int = 32,
+    ):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", schema):
             raise ValueError("Invalid PostgreSQL runtime schema name")
+        if not 1 <= max_concurrent_runs <= 1024:
+            raise ValueError("Native Agent concurrency must be between 1 and 1024")
         self._conninfo = conninfo
         self.schema = schema
+        self.max_concurrent_runs = max_concurrent_runs
         self.checkpointer = None
 
     async def _connect(self):
@@ -161,6 +204,22 @@ class PostgresAgentPersistence:
                         "execution_key text NOT NULL, actor text NOT NULL, evidence text NOT NULL, "
                         "resolution text NOT NULL, result text, created_at timestamptz NOT NULL DEFAULT now())",
                     )
+                    await connection.execute("CREATE SEQUENCE IF NOT EXISTS agent_run_fencing_tokens AS BIGINT")
+                    await connection.execute(
+                        "CREATE TABLE IF NOT EXISTS agent_run_leases ("
+                        "thread_id text PRIMARY KEY, fencing_token bigint NOT NULL, owner_id text NOT NULL, "
+                        "capacity_slot integer NOT NULL, acquired_at timestamptz NOT NULL DEFAULT now(), "
+                        "released_at timestamptz)"
+                    )
+                    await connection.execute(
+                        "ALTER TABLE agent_tool_executions ADD COLUMN IF NOT EXISTS fencing_token bigint"
+                    )
+                    await connection.execute(
+                        "UPDATE agent_tool_executions SET fencing_token = 0 WHERE fencing_token IS NULL"
+                    )
+                    await connection.execute(
+                        "ALTER TABLE agent_tool_executions ALTER COLUMN fencing_token SET NOT NULL"
+                    )
                 finally:
                     await connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
             await self._validate_schema(connection, saver)
@@ -177,7 +236,12 @@ class PostgresAgentPersistence:
             relations = await (
                 await connection.execute(
                     "SELECT to_regclass('agent_tool_executions') AS executions, "
-                    "to_regclass('agent_tool_reconciliations') AS reconciliations"
+                    "to_regclass('agent_tool_reconciliations') AS reconciliations, "
+                    "to_regclass('agent_run_leases') AS leases, "
+                    "to_regclass('agent_run_fencing_tokens') AS fencing_tokens, "
+                    "EXISTS (SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'agent_tool_executions' "
+                    "AND column_name = 'fencing_token' AND is_nullable = 'NO') AS tool_fencing_column"
                 )
             ).fetchone()
         except Exception as exc:
@@ -201,5 +265,48 @@ class PostgresAgentPersistence:
             row = await (await connection.execute("SELECT pg_try_advisory_lock(%s) AS owned", (key,))).fetchone()
             if not row["owned"]:
                 raise RunAlreadyActiveError("Another process owns this Agent thread")
-            # Closing the dedicated connection releases ownership, including on process death.
-            yield PostgresRunLease(connection, thread_id)
+            capacity_slot = None
+            start_slot = abs(advisory_key([self.schema, thread_id, "capacity-start"])) % self.max_concurrent_runs
+            for offset in range(self.max_concurrent_runs):
+                slot = (start_slot + offset) % self.max_concurrent_runs
+                slot_key = advisory_key([self.schema, "run-capacity", slot])
+                slot_row = await (
+                    await connection.execute("SELECT pg_try_advisory_lock(%s) AS owned", (slot_key,))
+                ).fetchone()
+                if slot_row["owned"]:
+                    capacity_slot = slot
+                    break
+            if capacity_slot is None:
+                raise AgentCapacityExceededError("Native Agent run capacity is exhausted")
+            owner_id = uuid4().hex
+            lease_row = await (
+                await connection.execute(
+                    "INSERT INTO agent_run_leases "
+                    "(thread_id, fencing_token, owner_id, capacity_slot, acquired_at, released_at) "
+                    "VALUES (%s, nextval('agent_run_fencing_tokens'), %s, %s, now(), NULL) "
+                    "ON CONFLICT (thread_id) DO UPDATE SET "
+                    "fencing_token = excluded.fencing_token, owner_id = excluded.owner_id, "
+                    "capacity_slot = excluded.capacity_slot, acquired_at = now(), released_at = NULL "
+                    "RETURNING fencing_token",
+                    (thread_id, owner_id, capacity_slot),
+                )
+            ).fetchone()
+            lease = PostgresRunLease(
+                connection,
+                thread_id,
+                owner_id=owner_id,
+                fencing_token=lease_row["fencing_token"],
+                capacity_slot=capacity_slot,
+            )
+            try:
+                yield lease
+            finally:
+                try:
+                    await connection.execute(
+                        "UPDATE agent_run_leases SET released_at = now() "
+                        "WHERE thread_id = %s AND owner_id = %s AND fencing_token = %s",
+                        (thread_id, owner_id, lease.fencing_token),
+                    )
+                except Exception as exc:
+                    # Closing this exact connection still releases both advisory locks.
+                    logger.warning("Failed to mark Agent run lease released: %s", type(exc).__name__)

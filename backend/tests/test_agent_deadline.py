@@ -44,3 +44,24 @@ async def test_abortable_boundary_cancels_inflight_operation() -> None:
         await await_with_abort(operation(), signal, context="test_operation")
 
     assert cancelled.is_set()
+
+
+@pytest.mark.asyncio
+async def test_deadline_wait_rechecks_an_early_timer_callback(monkeypatch) -> None:
+    signal = AbortSignal(deadline_monotonic=10.0)
+    monotonic_values = iter((9.0, 9.0, 9.5, 10.0))
+    timer_calls = 0
+
+    async def early_timeout(awaitable, *, timeout):
+        nonlocal timer_calls
+        timer_calls += 1
+        awaitable.close()
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr("app.core.agent.abort._monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr("app.core.agent.abort.asyncio.wait_for", early_timeout)
+
+    await signal.wait()
+
+    assert timer_calls == 1
+    assert signal.reason == "deadline_exceeded"

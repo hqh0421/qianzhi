@@ -193,6 +193,56 @@ def test_process_lock_releases_after_owner_is_terminated(database):
     database["report"]["cases"].append({"id": "process_ownership_and_crash_release", "status": "passed"})
 
 
+def test_fencing_token_advances_and_stale_owner_is_rejected(database):
+    first = worker(database, "lease_once", "fencing-epoch")
+    second = worker(database, "lease_once", "fencing-epoch")
+    assert second["fencing_token"] > first["fencing_token"]
+    stale = worker(database, "invalidate_lease", "fencing-stale", expected=2)
+    assert stale["type"] == "RunLeaseLostError"
+    fenced_tool = worker(database, "fence_during_tool", "fencing-tool", expected=2)
+    assert fenced_tool["type"] == "RunLeaseLostError"
+    database["report"]["cases"].append({
+        "id": "monotonic_fencing_and_stale_owner_tool_rejection",
+        "status": "passed",
+    })
+
+
+def test_cross_process_capacity_admission_releases_after_exit(database):
+    extra = {"QIANZHI_ALIGNMENT_MAX_CONCURRENT_RUNS": "1"}
+    owner = subprocess.Popen(
+        command(database, "hold_lease", "capacity-owner"),
+        cwd=ROOT.parents[1],
+        env=environment(database, **extra),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    ready, lines = threading.Event(), []
+
+    def read_ready():
+        for line in owner.stdout:
+            lines.append(line)
+            if line.strip() == "LEASE_READY":
+                ready.set()
+                return
+
+    threading.Thread(target=read_ready, daemon=True).start()
+    try:
+        assert ready.wait(12), lines
+        blocked = worker(database, "lease_once", "capacity-blocked", expected=2, extra=extra)
+        assert blocked["type"] == "AgentCapacityExceededError"
+    finally:
+        owner.terminate()
+        owner.wait(timeout=10)
+    admitted = worker(database, "lease_once", "capacity-blocked", extra=extra)
+    assert admitted["status"] == "leased" and admitted["capacity_slot"] == 0
+    database["report"]["cases"].append({
+        "id": "cross_process_capacity_admission_and_crash_release",
+        "status": "passed",
+    })
+
+
 def test_two_processes_race_to_approve_only_one_executes(database):
     worker(database, "start", "approval-race")
     with ThreadPoolExecutor(max_workers=2) as pool:

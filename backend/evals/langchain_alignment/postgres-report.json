@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-09T07:12:31.167940+00:00",
+  "generated_at": "2026-09-10T09:05:10.985862+00:00",
   "cases": [
     {
       "id": "approval_process_restart",
@@ -18,6 +18,14 @@
     },
     {
       "id": "process_ownership_and_crash_release",
+      "status": "passed"
+    },
+    {
+      "id": "monotonic_fencing_and_stale_owner_tool_rejection",
+      "status": "passed"
+    },
+    {
+      "id": "cross_process_capacity_admission_and_crash_release",
       "status": "passed"
     },
     {
@@ -68,10 +76,10 @@
     "langgraph": "1.2.11"
   },
   "source_sha256": {
-    "app/core/agent/postgres_persistence.py": "f399dc12ea4dfed59c4d30341b3678b9d203142422cbd625116eca855480c6db",
-    "app/core/agent/langgraph_runtime.py": "42f3a451d6dbb2ceb348d95fbe2168b08bf693f7421c5c5795b4590df4e49188",
-    "app/core/agent/framework/langchain_tools.py": "9ebc41f7f05b388d161934e40ad76bbcef18cda19dd4702e3f43c8c46334c474",
-    "evals/langchain_alignment/postgres_worker.py": "83da8a6153a8d29ba544e6df7180e0892ca4ac9a234906fc9b88540f2995c189"
+    "app/core/agent/postgres_persistence.py": "8afdffb5f3687dc6f156cdd089b9657f9d07396bbc1df80af2112b64451a0d5f",
+    "app/core/agent/langgraph_runtime.py": "ac8f962725e299cde91398a713b846855a5a5c53321bed596ac026e685e83779",
+    "app/core/agent/framework/langchain_tools.py": "2a70150e9b89080376f32a676b0a1228c673443611a3ce6f37eb18a301a9923f",
+    "evals/langchain_alignment/postgres_worker.py": "5810b6c70476b94a0de1e3e3a7a801876c6f05b3970ffe746f0918f930d5a5e1"
   },
   "server_version": "17.11",
   "test_schema_removed": true

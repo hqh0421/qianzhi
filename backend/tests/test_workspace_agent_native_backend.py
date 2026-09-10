@@ -1,11 +1,17 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortError
 from app.core.agent.langgraph_runtime import GraphRunResult
+from app.core.agent.postgres_persistence import (
+    AgentCapacityExceededError,
+    RunAlreadyActiveError,
+    RunLeaseLostError,
+)
 from app.core.agent.subagent import SubAgentDefinition, SubAgentRegistry
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
@@ -103,6 +109,47 @@ def test_workspace_runtime_maps_legacy_deadline_to_public_aborted_response(monke
     assert result.status == "aborted"
     assert result.errors == ["deadline_exceeded"]
     assert "执行时限" in result.content
+
+
+@pytest.mark.parametrize(
+    ("error", "reason", "message"),
+    [
+        (AgentCapacityExceededError("capacity exhausted"), "agent_capacity_exceeded", "稍后重试"),
+        (RunAlreadyActiveError("active"), "run_already_active", "正在执行"),
+        (RunLeaseLostError("lost"), "run_lease_lost", "执行权已失效"),
+    ],
+)
+def test_workspace_runtime_maps_native_lease_rejection_to_public_failure(
+    monkeypatch,
+    error,
+    reason,
+    message,
+) -> None:
+    async def run_native(**kwargs):
+        raise error
+
+    monkeypatch.setattr("app.services.workspace_agent.runtime_service.settings.agent_runtime_backend", "native")
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.run_native_workspace_agent",
+        run_native,
+    )
+
+    result = asyncio.run(
+        run_workspace_agent_runtime(
+            workspace_id="w1",
+            conversation_id="c1",
+            trusted_actor_id="u1",
+            system_prompt="system",
+            history_messages=[],
+            user_message="请完成这个复杂任务",
+            max_steps=5,
+            model_config=SimpleNamespace(model="test-model"),
+        )
+    )
+
+    assert result.status == "failed"
+    assert result.errors == [reason]
+    assert message in result.content
 
 
 def test_native_workspace_backend_builds_fixed_profile_and_public_response(monkeypatch) -> None:

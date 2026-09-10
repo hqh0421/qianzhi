@@ -10,6 +10,11 @@ from app.config import settings
 from app.core.agent.abort import AbortError, AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
+from app.core.agent.postgres_persistence import (
+    AgentCapacityExceededError,
+    RunAlreadyActiveError,
+    RunLeaseLostError,
+)
 from app.core.agent.prompt_policies import is_subagent_clarification_request
 from app.core.agent.runtime import (
     AgentRuntime,
@@ -49,6 +54,21 @@ def _aborted_response(signal: AbortSignal, model_config: Any | None) -> AgentRun
     return AgentRuntimeRunResponse(
         content=content,
         status="aborted",
+        model=getattr(model_config, "model", "") or "unknown",
+        tokens={"prompt": 0, "completion": 0, "total": 0},
+        errors=[reason],
+    )
+
+
+def _runtime_rejected_response(reason: str, model_config: Any | None) -> AgentRuntimeRunResponse:
+    messages = {
+        "agent_capacity_exceeded": "当前智能体任务较多，请稍后重试。",
+        "run_already_active": "当前会话已有任务正在执行，请等待完成后重试。",
+        "run_lease_lost": "任务执行权已失效，为避免重复操作，本轮已停止。请确认结果后重试。",
+    }
+    return AgentRuntimeRunResponse(
+        content=messages[reason],
+        status="failed",
         model=getattr(model_config, "model", "") or "unknown",
         tokens={"prompt": 0, "completion": 0, "total": 0},
         errors=[reason],
@@ -323,6 +343,12 @@ async def run_workspace_agent_runtime(
             )
     except AbortError:
         response = _aborted_response(abort_signal, model_config)
+    except AgentCapacityExceededError:
+        response = _runtime_rejected_response("agent_capacity_exceeded", model_config)
+    except RunAlreadyActiveError:
+        response = _runtime_rejected_response("run_already_active", model_config)
+    except RunLeaseLostError:
+        response = _runtime_rejected_response("run_lease_lost", model_config)
     route_meta = {
         "executionMode": "supervisor",
         "targetAgent": decision.target_agent,

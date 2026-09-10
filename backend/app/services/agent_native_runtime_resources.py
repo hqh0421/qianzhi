@@ -41,6 +41,7 @@ class AgentNativeRuntimeResources:
             persistence = PostgresAgentPersistence(
                 build_langgraph_conninfo(settings.database_url),
                 schema=settings.agent_langgraph_schema,
+                max_concurrent_runs=settings.agent_native_max_concurrent_runs,
             )
             try:
                 await stack.enter_async_context(persistence.open(setup=False))

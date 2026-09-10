@@ -69,7 +69,12 @@ async def platform_execute(payload, session, conversation):
 async def main(action, schema, conversation):
     dsn = os.environ["QIANZHI_ALIGNMENT_POSTGRES_DSN"]
     platform = action.startswith("platform_")
-    async with PostgresAgentPersistence(dsn, schema=schema).open() as storage:
+    max_concurrent_runs = int(os.environ.get("QIANZHI_ALIGNMENT_MAX_CONCURRENT_RUNS", "32"))
+    async with PostgresAgentPersistence(
+        dsn,
+        schema=schema,
+        max_concurrent_runs=max_concurrent_runs,
+    ).open() as storage:
         engine = None
         factory = None
         if platform and os.environ.get("QIANZHI_ALIGNMENT_NO_FACTORY") != "1":
@@ -140,10 +145,52 @@ async def main(action, schema, conversation):
             )
             ctx = AgentExecutionContext(workspace_id="alignment", conversation_id=conversation,
                                         actor_user_id="owner", session_factory=factory)
+            thread_id = agent._config(ctx)["configurable"]["thread_id"]
             if action == "hold_lease":
-                async with storage.lease(agent._config(ctx)["configurable"]["thread_id"]):
+                async with storage.lease(thread_id):
                     print("LEASE_READY", flush=True)
                     await asyncio.Event().wait()
+            elif action == "lease_once":
+                async with storage.lease(thread_id) as lease:
+                    print(json.dumps({
+                        "status": "leased",
+                        "fencing_token": lease.fencing_token,
+                        "capacity_slot": lease.capacity_slot,
+                    }), flush=True)
+                    return
+            elif action == "invalidate_lease":
+                async with storage.lease(thread_id) as lease:
+                    with psycopg.connect(
+                        dsn,
+                        autocommit=True,
+                        options=f"-c search_path={schema},pg_catalog",
+                    ) as fault:
+                        fault.execute(
+                            "UPDATE agent_run_leases SET fencing_token = fencing_token + 1 WHERE thread_id = %s",
+                            (thread_id,),
+                        )
+                    await lease.check_owned()
+            elif action == "fence_during_tool":
+                async with storage.lease(thread_id) as lease:
+                    async def lose_ownership():
+                        with psycopg.connect(
+                            dsn,
+                            autocommit=True,
+                            options=f"-c search_path={schema},pg_catalog",
+                        ) as fault:
+                            fault.execute(
+                                "UPDATE agent_run_leases SET fencing_token = fencing_token + 1 "
+                                "WHERE thread_id = %s",
+                                (thread_id,),
+                            )
+                        return json.dumps({"ok": True, "summary": "must not commit"})
+
+                    await lease.execute_tool(
+                        "fenced-tool-call",
+                        "fenced-fingerprint",
+                        "fenced-tool",
+                        lose_ownership,
+                    )
             elif action in {"start", "shared_session", "platform_start"}:
                 if action == "shared_session":
                     ctx = replace(ctx, session=object())

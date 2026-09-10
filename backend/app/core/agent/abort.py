@@ -21,6 +21,7 @@ from app.libs.logging import get_logger
 
 logger = get_logger("agent.abort")
 T = TypeVar("T")
+_monotonic = time.monotonic
 
 
 @dataclass
@@ -44,32 +45,35 @@ class AbortSignal:
 
     async def wait(self) -> None:
         """Wake an execution owner when cancellation is requested."""
-        if self.is_aborted:
-            return
-        if self.deadline_monotonic is None:
-            await self._event.wait()
-            return
-        remaining = self.remaining_seconds
-        if remaining is None or remaining <= 0:
-            self._expire_deadline_if_needed()
-            return
-        try:
-            await asyncio.wait_for(self._event.wait(), timeout=remaining)
-        except asyncio.TimeoutError:
-            self._expire_deadline_if_needed()
+        while not self.is_aborted:
+            if self.deadline_monotonic is None:
+                await self._event.wait()
+                continue
+            remaining = self.remaining_seconds
+            if remaining is None:
+                continue
+            if remaining <= 0:
+                self.abort("deadline_exceeded")
+                continue
+            try:
+                await asyncio.wait_for(self._event.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                # Timer callbacks can run fractionally before time.monotonic reaches
+                # the target on some event loops. Re-check instead of returning early.
+                continue
 
     @property
     def remaining_seconds(self) -> float | None:
         """Monotonic time left for the whole request; never extends on children."""
         if self.deadline_monotonic is None:
             return None
-        return max(0.0, self.deadline_monotonic - time.monotonic())
+        return max(0.0, self.deadline_monotonic - _monotonic())
 
     def set_deadline(self, timeout_seconds: float) -> None:
         """Apply a request deadline, retaining an existing earlier deadline."""
         if timeout_seconds <= 0:
             raise ValueError("Agent deadline must be positive")
-        candidate = time.monotonic() + timeout_seconds
+        candidate = _monotonic() + timeout_seconds
         if self.deadline_monotonic is None or candidate < self.deadline_monotonic:
             self.deadline_monotonic = candidate
 
@@ -77,7 +81,7 @@ class AbortSignal:
         if (
             not self._event.is_set()
             and self.deadline_monotonic is not None
-            and time.monotonic() >= self.deadline_monotonic
+            and _monotonic() >= self.deadline_monotonic
         ):
             self.abort("deadline_exceeded")
 

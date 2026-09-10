@@ -82,6 +82,7 @@ class Settings(BaseSettings):
     agent_event_retention_interval_seconds: int = 6 * 60 * 60
     agent_event_retention_batch_size: int = 5000
     agent_langgraph_schema: str = "qianzhi_agent_runtime"
+    agent_native_max_concurrent_runs: int = Field(default=32, gt=0, le=1024)
     # Native is the V2 default; deployments can explicitly select Legacy for rollback.
     agent_runtime_backend: Literal["legacy", "native"] = "native"
     # Versioned system prompts: baseline-v1 is replayable; v2 uses PromptBlock composition.

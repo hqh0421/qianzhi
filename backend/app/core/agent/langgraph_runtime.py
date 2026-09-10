@@ -248,6 +248,8 @@ class LangGraphRuntime:
                 try:
                     host.check_cancelled()
                     state = await self._execute(value, config, context.abort_signal)
+                    if lease is not None:
+                        await lease.check_owned()
                 except AbortError:
                     await host.emit(
                         "run",
