@@ -882,7 +882,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native LangGraph 已支持平台动态工具 JSON Schema override，覆盖工作区 MCP、动态 HTTP/Skill 和用户工作流工具；模型可见 schema 保真，call ID 与宿主身份继续隐藏注入
 - Native `GraphRunResult` 已可投影为现有 `AgentRuntimeRunResponse`：正文、工具调用、引用、Token、错误和审批卡片保持公共协议，原生 checkpoint state 不向产品层泄露
 - Workspace Agent 入口统一注入默认 600 秒请求 deadline；Legacy 与 Native 的主 Agent、一级子智能体、规划/复核模型和工具等待都复用同一个 `AbortSignal`。到期返回 `aborted` 与稳定 `deadline_exceeded`，事件存储只保留剩余毫秒和终止原因白名单；部署可通过 `AGENT_RUN_TIMEOUT_SECONDS` 收紧或调整上限
-- Native 持久层以 PostgreSQL advisory lock 同时占用 thread 锁和跨实例容量槽，每次接管通过 sequence 生成单调 fencing token；模型/工具/最终成功前核验 owner + token，工具账本完成更新绑定 token。容量、重复运行和失权分别映射为稳定公共错误；`AGENT_NATIVE_MAX_CONCURRENT_RUNS` 默认 32，所有 API 实例必须一致
+- Native 持久层以 PostgreSQL advisory lock 同时占用 thread 锁和跨实例容量槽，每次接管通过 sequence 生成单调 fencing token；模型/工具/最终成功前核验 owner + token，工具账本完成更新绑定 token。容量、重复运行和失权分别映射为稳定公共错误；`AGENT_NATIVE_MAX_CONCURRENT_RUNS` 默认 32，`AGENT_NATIVE_CAPACITY_WAIT_SECONDS` 默认 1 秒且服从请求 deadline，所有 API 实例必须一致
 - Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
 - Native supervisor 已支持一级专业 Agent 作为工具：父子上下文/checkpoint scope 隔离，子工具白名单精确解析，结果只回主 Agent；写工具的批准/拒绝通过父线程聚合 interrupt 映射回子 checkpoint
 - `workspace_agent` 监督路径以 `AGENT_RUNTIME_BACKEND=native` 为 V2 默认；Native 请求复用固定 Profile、PostgreSQL saver、独立工具 Session、持久事件和公共审批/响应；显式 `legacy` 启动不连接 Native 存储，作为独立回滚路径

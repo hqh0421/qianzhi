@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from psycopg import AsyncConnection, sql
+from psycopg import AsyncConnection, InterfaceError, OperationalError, sql
 from psycopg.rows import dict_row
 
+from app.core.agent.abort import AbortSignal, await_with_abort
 from app.core.agent.framework.langchain_tools import digest
 from app.libs.logging import get_logger
 
@@ -22,7 +25,16 @@ class RunAlreadyActiveError(RuntimeError):
 
 
 class AgentCapacityExceededError(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str = "Native Agent run capacity is exhausted",
+        *,
+        waited_seconds: float = 0,
+        retry_after_seconds: int = 1,
+    ):
+        self.waited_seconds = waited_seconds
+        self.retry_after_seconds = retry_after_seconds
+        super().__init__(message)
 
 
 class RunLeaseLostError(RuntimeError):
@@ -47,12 +59,15 @@ class PostgresRunLease:
 
     async def check_owned(self):
         # This query proves both connection liveness and ownership of the latest fencing epoch.
-        row = await (
-            await self.connection.execute(
-                "SELECT owner_id, fencing_token, released_at FROM agent_run_leases WHERE thread_id = %s",
-                (self.thread_id,),
-            )
-        ).fetchone()
+        try:
+            row = await (
+                await self.connection.execute(
+                    "SELECT owner_id, fencing_token, released_at FROM agent_run_leases WHERE thread_id = %s",
+                    (self.thread_id,),
+                )
+            ).fetchone()
+        except (InterfaceError, OperationalError) as exc:
+            raise RunLeaseLostError("Agent run lease connection was lost") from exc
         if (
             row is None
             or row["owner_id"] != self.owner_id
@@ -157,14 +172,18 @@ class PostgresAgentPersistence:
         *,
         schema: str = "qianzhi_agent_runtime",
         max_concurrent_runs: int = 32,
+        capacity_wait_seconds: float = 1,
     ):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", schema):
             raise ValueError("Invalid PostgreSQL runtime schema name")
         if not 1 <= max_concurrent_runs <= 1024:
             raise ValueError("Native Agent concurrency must be between 1 and 1024")
+        if not 0 <= capacity_wait_seconds <= 30:
+            raise ValueError("Native Agent capacity wait must be between 0 and 30 seconds")
         self._conninfo = conninfo
         self.schema = schema
         self.max_concurrent_runs = max_concurrent_runs
+        self.capacity_wait_seconds = capacity_wait_seconds
         self.checkpointer = None
 
     async def _connect(self):
@@ -256,8 +275,36 @@ class PostgresAgentPersistence:
                 "run Alembic upgrade before API startup"
             )
 
+    async def _try_capacity_slot(self, connection, thread_id):
+        start_slot = abs(advisory_key([self.schema, thread_id, "capacity-start"])) % self.max_concurrent_runs
+        for offset in range(self.max_concurrent_runs):
+            slot = (start_slot + offset) % self.max_concurrent_runs
+            slot_key = advisory_key([self.schema, "run-capacity", slot])
+            slot_row = await (
+                await connection.execute("SELECT pg_try_advisory_lock(%s) AS owned", (slot_key,))
+            ).fetchone()
+            if slot_row["owned"]:
+                return slot
+        return None
+
+    async def _acquire_capacity_slot(self, connection, thread_id, abort_signal):
+        started = time.monotonic()
+        while True:
+            capacity_slot = await self._try_capacity_slot(connection, thread_id)
+            if capacity_slot is not None:
+                return capacity_slot
+            waited = time.monotonic() - started
+            remaining = self.capacity_wait_seconds - waited
+            if remaining <= 0:
+                raise AgentCapacityExceededError(waited_seconds=waited)
+            await await_with_abort(
+                asyncio.sleep(min(0.05, remaining)),
+                abort_signal,
+                context="native_capacity_admission",
+            )
+
     @asynccontextmanager
-    async def lease(self, thread_id):
+    async def lease(self, thread_id, *, abort_signal: AbortSignal | None = None):
         if self.checkpointer is None:
             raise RuntimeError("Persistence resources must be opened before execution")
         async with await self._connect() as connection:
@@ -265,19 +312,7 @@ class PostgresAgentPersistence:
             row = await (await connection.execute("SELECT pg_try_advisory_lock(%s) AS owned", (key,))).fetchone()
             if not row["owned"]:
                 raise RunAlreadyActiveError("Another process owns this Agent thread")
-            capacity_slot = None
-            start_slot = abs(advisory_key([self.schema, thread_id, "capacity-start"])) % self.max_concurrent_runs
-            for offset in range(self.max_concurrent_runs):
-                slot = (start_slot + offset) % self.max_concurrent_runs
-                slot_key = advisory_key([self.schema, "run-capacity", slot])
-                slot_row = await (
-                    await connection.execute("SELECT pg_try_advisory_lock(%s) AS owned", (slot_key,))
-                ).fetchone()
-                if slot_row["owned"]:
-                    capacity_slot = slot
-                    break
-            if capacity_slot is None:
-                raise AgentCapacityExceededError("Native Agent run capacity is exhausted")
+            capacity_slot = await self._acquire_capacity_slot(connection, thread_id, abort_signal)
             owner_id = uuid4().hex
             lease_row = await (
                 await connection.execute(

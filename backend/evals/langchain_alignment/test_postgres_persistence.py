@@ -208,7 +208,10 @@ def test_fencing_token_advances_and_stale_owner_is_rejected(database):
 
 
 def test_cross_process_capacity_admission_releases_after_exit(database):
-    extra = {"QIANZHI_ALIGNMENT_MAX_CONCURRENT_RUNS": "1"}
+    extra = {
+        "QIANZHI_ALIGNMENT_MAX_CONCURRENT_RUNS": "1",
+        "QIANZHI_ALIGNMENT_CAPACITY_WAIT_SECONDS": "0.2",
+    }
     owner = subprocess.Popen(
         command(database, "hold_lease", "capacity-owner"),
         cwd=ROOT.parents[1],
@@ -232,13 +235,60 @@ def test_cross_process_capacity_admission_releases_after_exit(database):
         assert ready.wait(12), lines
         blocked = worker(database, "lease_once", "capacity-blocked", expected=2, extra=extra)
         assert blocked["type"] == "AgentCapacityExceededError"
+        assert blocked["waited_seconds"] >= 0.2
+        assert blocked["retry_after_seconds"] == 1
     finally:
         owner.terminate()
         owner.wait(timeout=10)
     admitted = worker(database, "lease_once", "capacity-blocked", extra=extra)
     assert admitted["status"] == "leased" and admitted["capacity_slot"] == 0
     database["report"]["cases"].append({
-        "id": "cross_process_capacity_admission_and_crash_release",
+        "id": "bounded_capacity_backpressure_and_crash_release",
+        "status": "passed",
+    })
+
+
+def test_database_terminated_lease_loses_ownership_and_new_epoch_recovers(database):
+    owner = subprocess.Popen(
+        command(database, "hold_check_lease", "database-disconnect"),
+        cwd=ROOT.parents[1],
+        env=environment(database),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    ready, lease_info, lines = threading.Event(), {}, []
+
+    def read_ready():
+        for line in owner.stdout:
+            lines.append(line)
+            if line.startswith("LEASE_BACKEND "):
+                lease_info.update(json.loads(line.removeprefix("LEASE_BACKEND ")))
+                ready.set()
+
+    reader = threading.Thread(target=read_ready, daemon=True)
+    reader.start()
+    try:
+        assert ready.wait(12), lines
+        with psycopg.connect(database["dsn"], autocommit=True) as admin:
+            terminated = admin.execute(
+                "SELECT pg_terminate_backend(%s)",
+                (lease_info["pid"],),
+            ).fetchone()[0]
+        assert terminated is True
+        owner.wait(timeout=12)
+        reader.join(timeout=2)
+        failure = json.loads(lines[-1])
+        assert owner.returncode == 2 and failure["type"] == "RunLeaseLostError"
+    finally:
+        if owner.poll() is None:
+            owner.terminate()
+            owner.wait(timeout=10)
+    recovered = worker(database, "lease_once", "database-disconnect")
+    assert recovered["fencing_token"] > lease_info["fencing_token"]
+    database["report"]["cases"].append({
+        "id": "database_disconnect_loses_lease_and_new_epoch_recovers",
         "status": "passed",
     })
 

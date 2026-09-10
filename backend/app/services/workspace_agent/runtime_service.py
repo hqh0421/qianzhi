@@ -343,8 +343,14 @@ async def run_workspace_agent_runtime(
             )
     except AbortError:
         response = _aborted_response(abort_signal, model_config)
-    except AgentCapacityExceededError:
+    except AgentCapacityExceededError as exc:
         response = _runtime_rejected_response("agent_capacity_exceeded", model_config)
+        response.structured.update(
+            {
+                "capacityWaitMs": max(0, int(exc.waited_seconds * 1000)),
+                "retryAfterSeconds": exc.retry_after_seconds,
+            }
+        )
     except RunAlreadyActiveError:
         response = _runtime_rejected_response("run_already_active", model_config)
     except RunLeaseLostError:

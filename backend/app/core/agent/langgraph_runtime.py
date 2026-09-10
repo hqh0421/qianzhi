@@ -177,7 +177,13 @@ class LangGraphRuntime:
         thread_id = config["configurable"]["thread_id"]
         lock = _thread_locks.setdefault(thread_id, asyncio.Lock())
         async with lock, AsyncExitStack() as resources:
-            lease = await resources.enter_async_context(self.persistence.lease(thread_id)) if self.persistence else None
+            lease = (
+                await resources.enter_async_context(
+                    self.persistence.lease(thread_id, abort_signal=context.abort_signal)
+                )
+                if self.persistence
+                else None
+            )
             snapshot = await self._graph.aget_state(config)
             self._validate_snapshot(snapshot)
             pending = {item.id: item for item in snapshot.interrupts}

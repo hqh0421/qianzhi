@@ -150,6 +150,9 @@ def test_workspace_runtime_maps_native_lease_rejection_to_public_failure(
     assert result.status == "failed"
     assert result.errors == [reason]
     assert message in result.content
+    if reason == "agent_capacity_exceeded":
+        assert result.structured["capacityWaitMs"] == 0
+        assert result.structured["retryAfterSeconds"] == 1
 
 
 def test_native_workspace_backend_builds_fixed_profile_and_public_response(monkeypatch) -> None:

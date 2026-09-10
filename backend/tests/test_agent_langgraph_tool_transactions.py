@@ -91,7 +91,7 @@ class FakePersistence:
         self._lease = lease
 
     @asynccontextmanager
-    async def lease(self, thread_id):
+    async def lease(self, thread_id, **kwargs):
         yield self._lease
 
 

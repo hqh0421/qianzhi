@@ -1,6 +1,8 @@
 import pytest
 
+from app.core.agent.abort import AbortError, AbortSignal
 from app.core.agent.postgres_persistence import (
+    AgentCapacityExceededError,
     PostgresAgentPersistence,
     PostgresRunLease,
     RunLeaseLostError,
@@ -22,6 +24,11 @@ class OwnershipConnection:
 
     async def execute(self, query, params=None):
         return Cursor(self.row)
+
+
+class FullCapacityConnection:
+    async def execute(self, query, params=None):
+        return Cursor({"owned": False})
 
 
 def lease(connection):
@@ -48,3 +55,37 @@ async def test_run_lease_accepts_only_current_unreleased_fencing_owner():
 def test_persistence_rejects_invalid_cross_instance_capacity(capacity):
     with pytest.raises(ValueError, match="concurrency"):
         PostgresAgentPersistence("postgresql://unused", max_concurrent_runs=capacity)
+
+
+@pytest.mark.asyncio
+async def test_capacity_wait_is_bounded_and_reports_wait_time():
+    persistence = PostgresAgentPersistence(
+        "postgresql://unused",
+        max_concurrent_runs=1,
+        capacity_wait_seconds=0.01,
+    )
+
+    with pytest.raises(AgentCapacityExceededError) as raised:
+        await persistence._acquire_capacity_slot(FullCapacityConnection(), "thread-1", None)
+
+    assert raised.value.waited_seconds >= 0.01
+
+
+@pytest.mark.asyncio
+async def test_capacity_wait_obeys_request_deadline():
+    persistence = PostgresAgentPersistence(
+        "postgresql://unused",
+        max_concurrent_runs=1,
+        capacity_wait_seconds=1,
+    )
+    signal = AbortSignal()
+    signal.set_deadline(0.01)
+
+    with pytest.raises(AbortError, match="deadline_exceeded"):
+        await persistence._acquire_capacity_slot(FullCapacityConnection(), "thread-1", signal)
+
+
+@pytest.mark.parametrize("wait_seconds", [-0.1, 30.1])
+def test_persistence_rejects_invalid_capacity_wait(wait_seconds):
+    with pytest.raises(ValueError, match="capacity wait"):
+        PostgresAgentPersistence("postgresql://unused", capacity_wait_seconds=wait_seconds)

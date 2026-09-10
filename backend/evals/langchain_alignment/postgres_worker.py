@@ -70,10 +70,12 @@ async def main(action, schema, conversation):
     dsn = os.environ["QIANZHI_ALIGNMENT_POSTGRES_DSN"]
     platform = action.startswith("platform_")
     max_concurrent_runs = int(os.environ.get("QIANZHI_ALIGNMENT_MAX_CONCURRENT_RUNS", "32"))
+    capacity_wait_seconds = float(os.environ.get("QIANZHI_ALIGNMENT_CAPACITY_WAIT_SECONDS", "1"))
     async with PostgresAgentPersistence(
         dsn,
         schema=schema,
         max_concurrent_runs=max_concurrent_runs,
+        capacity_wait_seconds=capacity_wait_seconds,
     ).open() as storage:
         engine = None
         factory = None
@@ -150,6 +152,16 @@ async def main(action, schema, conversation):
                 async with storage.lease(thread_id):
                     print("LEASE_READY", flush=True)
                     await asyncio.Event().wait()
+            elif action == "hold_check_lease":
+                async with storage.lease(thread_id) as lease:
+                    backend = await (await lease.connection.execute("SELECT pg_backend_pid() AS pid")).fetchone()
+                    print(
+                        "LEASE_BACKEND "
+                        + json.dumps({"pid": backend["pid"], "fencing_token": lease.fencing_token}),
+                        flush=True,
+                    )
+                    await asyncio.sleep(2)
+                    await lease.check_owned()
             elif action == "lease_once":
                 async with storage.lease(thread_id) as lease:
                     print(json.dumps({
@@ -255,5 +267,10 @@ if __name__ == "__main__":
             runner.run(main(*sys.argv[1:]))
     except Exception as exc:
         # Do not print a connection string, secret-bearing environment or database contents.
-        print(json.dumps({"status": "error", "type": type(exc).__name__, "message": str(exc)}), flush=True)
+        output = {"status": "error", "type": type(exc).__name__, "message": str(exc)}
+        if hasattr(exc, "waited_seconds"):
+            output["waited_seconds"] = exc.waited_seconds
+        if hasattr(exc, "retry_after_seconds"):
+            output["retry_after_seconds"] = exc.retry_after_seconds
+        print(json.dumps(output), flush=True)
         sys.exit(2)
