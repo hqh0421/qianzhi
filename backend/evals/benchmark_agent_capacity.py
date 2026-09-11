@@ -28,8 +28,8 @@ class CapacityBenchmarkConfig:
     capacity_slots: int = 2
     concurrent_runs: int = 8
     rounds: int = 5
-    lease_hold_ms: int = 250
-    capacity_wait_ms: int = 100
+    lease_hold_ms: int = 300
+    capacity_wait_ms: int = 200
     connection_sample_ms: int = 10
 
     def validate(self) -> None:
@@ -214,7 +214,10 @@ async def run_benchmark(dsn: str, config: CapacityBenchmarkConfig) -> dict[str, 
                 started = time.perf_counter()
                 thread_id = f"capacity-benchmark:{token}:{round_index}:{run_index}"
                 try:
-                    async with persistence.lease(thread_id):
+                    async with persistence.admitted_lease(
+                        thread_id,
+                        tenant_id=f"capacity-tenant-{run_index % 2}",
+                    ):
                         wait_ms = (time.perf_counter() - started) * 1000
                         active_leases += 1
                         peak_active_leases = max(peak_active_leases, active_leases)
@@ -256,6 +259,7 @@ async def run_benchmark(dsn: str, config: CapacityBenchmarkConfig) -> dict[str, 
             source_paths = (
                 "evals/benchmark_agent_capacity.py",
                 "app/core/agent/postgres_persistence.py",
+                "app/core/agent/postgres_admission_queue.py",
             )
             report = {
                 "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -295,8 +299,8 @@ def main() -> int:
     parser.add_argument("--capacity-slots", type=int, default=2)
     parser.add_argument("--concurrent-runs", type=int, default=8)
     parser.add_argument("--rounds", type=int, default=5)
-    parser.add_argument("--lease-hold-ms", type=int, default=250)
-    parser.add_argument("--capacity-wait-ms", type=int, default=100)
+    parser.add_argument("--lease-hold-ms", type=int, default=300)
+    parser.add_argument("--capacity-wait-ms", type=int, default=200)
     parser.add_argument("--connection-sample-ms", type=int, default=10)
     parser.add_argument("--output-path", type=Path)
     args = parser.parse_args()

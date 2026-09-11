@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID, uuid4
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 from app.core.agent.framework.langchain_tools import digest
 
@@ -82,16 +85,52 @@ class PostgresAdmissionQueue:
             raise ValueError("Invalid PostgreSQL runtime schema name")
         self._conninfo = conninfo
         self.schema = schema
+        self._claim_lock = asyncio.Lock()
+        self._pool = None
+
+    def _connection_kwargs(self):
+        return {
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+            "connect_timeout": 5,
+            "options": f"-c search_path={self.schema},pg_catalog",
+        }
 
     async def _connect(self):
-        return await AsyncConnection.connect(
+        return await AsyncConnection.connect(self._conninfo, **self._connection_kwargs())
+
+    async def start(self):
+        if self._pool is not None:
+            raise RuntimeError("Admission queue resources are already open")
+        pool = AsyncConnectionPool(
             self._conninfo,
-            autocommit=True,
-            prepare_threshold=0,
-            row_factory=dict_row,
-            connect_timeout=5,
-            options=f"-c search_path={self.schema},pg_catalog",
+            min_size=2,
+            max_size=2,
+            open=False,
+            kwargs=self._connection_kwargs(),
         )
+        try:
+            await pool.open(wait=True)
+        except BaseException:
+            await pool.close()
+            raise
+        self._pool = pool
+
+    async def close(self):
+        pool, self._pool = self._pool, None
+        if pool is not None:
+            await pool.close()
+
+    @asynccontextmanager
+    async def _short_connection(self):
+        """Borrow a transient queue connection without owning it while waiting."""
+        if self._pool is None:
+            async with await self._connect() as connection:
+                yield connection
+        else:
+            async with self._pool.connection() as connection:
+                yield connection
 
     async def enqueue(
         self,
@@ -99,13 +138,14 @@ class PostgresAdmissionQueue:
         tenant_id: str,
         thread_id: str,
         ttl_seconds: float = 30,
+        reuse_existing: bool = True,
     ) -> AdmissionTicket:
         tenant_id = _validate_identity("tenant_id", tenant_id)
         thread_id = _validate_identity("thread_id", thread_id)
         ttl_seconds = _validate_seconds("ttl_seconds", ttl_seconds, minimum=1, maximum=3600)
         for _ in range(2):
             ticket_id = uuid4()
-            async with await self._connect() as connection:
+            async with self._short_connection() as connection:
                 await connection.execute(
                     "UPDATE agent_admission_tickets SET status = 'expired', updated_at = now() "
                     "WHERE thread_id = %s AND status IN ('queued', 'claimed') AND expires_at <= now()",
@@ -132,7 +172,7 @@ class PostgresAdmissionQueue:
                 ).fetchone()
                 if existing is None:
                     continue
-                if existing["tenant_id"] != tenant_id:
+                if existing["tenant_id"] != tenant_id or not reuse_existing:
                     raise AdmissionTicketConflictError("An active admission ticket already exists for this thread")
                 return _ticket(existing)
         raise AdmissionTicketConflictError("Admission ticket state changed concurrently; retry the request")
@@ -140,7 +180,7 @@ class PostgresAdmissionQueue:
     async def get(self, *, tenant_id: str, ticket_id: str) -> AdmissionTicket | None:
         tenant_id = _validate_identity("tenant_id", tenant_id)
         ticket_id = _validate_uuid("ticket_id", ticket_id)
-        async with await self._connect() as connection:
+        async with self._short_connection() as connection:
             row = await (
                 await connection.execute(
                     "SELECT * FROM agent_admission_tickets WHERE ticket_id = %s AND tenant_id = %s",
@@ -152,7 +192,7 @@ class PostgresAdmissionQueue:
     async def cancel(self, *, tenant_id: str, ticket_id: str) -> AdmissionTicket | None:
         tenant_id = _validate_identity("tenant_id", tenant_id)
         ticket_id = _validate_uuid("ticket_id", ticket_id)
-        async with await self._connect() as connection:
+        async with self._short_connection() as connection:
             row = await (
                 await connection.execute(
                     "UPDATE agent_admission_tickets SET status = 'cancelled', claim_token = NULL, "
@@ -164,7 +204,7 @@ class PostgresAdmissionQueue:
         return _ticket(row) if row else None
 
     async def expire_stale(self) -> int:
-        async with await self._connect() as connection:
+        async with self._short_connection() as connection:
             cursor = await connection.execute(
                 "UPDATE agent_admission_tickets SET status = 'expired', claim_token = NULL, "
                 "claimed_by = NULL, claim_expires_at = NULL, updated_at = now() "
@@ -175,37 +215,72 @@ class PostgresAdmissionQueue:
     async def claim_next(self, *, worker_id: str, claim_seconds: float = 15) -> AdmissionTicket | None:
         worker_id = _validate_identity("worker_id", worker_id)
         claim_seconds = _validate_seconds("claim_seconds", claim_seconds, minimum=1, maximum=300)
+        return await self._claim_candidate(worker_id=worker_id, claim_seconds=claim_seconds)
+
+    async def claim_if_next(
+        self,
+        *,
+        tenant_id: str,
+        ticket_id: str,
+        worker_id: str,
+        claim_seconds: float = 15,
+    ) -> AdmissionTicket | None:
+        """Claim one caller-owned ticket only when it is the fair global head."""
+        tenant_id = _validate_identity("tenant_id", tenant_id)
+        ticket_id = _validate_uuid("ticket_id", ticket_id)
+        worker_id = _validate_identity("worker_id", worker_id)
+        claim_seconds = _validate_seconds("claim_seconds", claim_seconds, minimum=1, maximum=300)
+        return await self._claim_candidate(
+            worker_id=worker_id,
+            claim_seconds=claim_seconds,
+            tenant_id=tenant_id,
+            ticket_id=ticket_id,
+        )
+
+    async def _claim_candidate(
+        self,
+        *,
+        worker_id: str,
+        claim_seconds: float,
+        tenant_id: str | None = None,
+        ticket_id: str | None = None,
+    ) -> AdmissionTicket | None:
         claim_token = uuid4()
         scheduler_key = _advisory_key([self.schema, "admission-scheduler"])
-        async with await self._connect() as connection, connection.transaction():
+        # Local contenders wait on an asyncio primitive instead of accumulating
+        # PostgreSQL sessions behind the cross-process scheduler lock.
+        async with self._claim_lock, self._short_connection() as connection, connection.transaction():
             await connection.execute("SELECT pg_advisory_xact_lock(%s)", (scheduler_key,))
             await connection.execute(
-                "UPDATE agent_admission_tickets SET status = 'expired', claim_token = NULL, "
-                "claimed_by = NULL, claim_expires_at = NULL, updated_at = now() "
-                "WHERE status IN ('queued', 'claimed') AND expires_at <= now()"
-            )
+                    "UPDATE agent_admission_tickets SET status = 'expired', claim_token = NULL, "
+                    "claimed_by = NULL, claim_expires_at = NULL, updated_at = now() "
+                    "WHERE status IN ('queued', 'claimed') AND expires_at <= now()"
+                )
             await connection.execute(
-                "UPDATE agent_admission_tickets SET status = 'queued', claim_token = NULL, "
-                "claimed_by = NULL, claim_expires_at = NULL, updated_at = now() "
-                "WHERE status = 'claimed' AND claim_expires_at <= now() AND expires_at > now()"
-            )
+                    "UPDATE agent_admission_tickets SET status = 'queued', claim_token = NULL, "
+                    "claimed_by = NULL, claim_expires_at = NULL, updated_at = now() "
+                    "WHERE status = 'claimed' AND claim_expires_at <= now() AND expires_at > now()"
+                )
             candidate = await (
                 await connection.execute(
-                    "SELECT ticket_id FROM agent_admission_tickets AS ticket "
-                    "WHERE ticket.status = 'queued' AND ticket.expires_at > now() "
-                    "ORDER BY (SELECT count(*) FROM agent_admission_tickets AS active "
-                    "          WHERE active.tenant_id = ticket.tenant_id AND active.status = 'claimed'), "
-                    "ticket.created_at, ticket.ticket_id FOR UPDATE SKIP LOCKED LIMIT 1"
+                        "SELECT ticket_id, tenant_id FROM agent_admission_tickets AS ticket "
+                        "WHERE ticket.status = 'queued' AND ticket.expires_at > now() "
+                        "ORDER BY (SELECT count(*) FROM agent_admission_tickets AS active "
+                        "          WHERE active.tenant_id = ticket.tenant_id AND active.status = 'claimed'), "
+                        "ticket.created_at, ticket.ticket_id FOR UPDATE SKIP LOCKED LIMIT 1"
                 )
             ).fetchone()
-            if candidate is None:
+            if candidate is None or (
+                ticket_id is not None
+                and (str(candidate["ticket_id"]) != ticket_id or candidate["tenant_id"] != tenant_id)
+            ):
                 return None
             claimed = await (
                 await connection.execute(
-                    "UPDATE agent_admission_tickets SET status = 'claimed', claim_token = %s, claimed_by = %s, "
-                    "claim_expires_at = now() + %s * interval '1 second', updated_at = now() "
-                    "WHERE ticket_id = %s AND status = 'queued' RETURNING *",
-                    (claim_token, worker_id, claim_seconds, candidate["ticket_id"]),
+                        "UPDATE agent_admission_tickets SET status = 'claimed', claim_token = %s, "
+                        "claimed_by = %s, claim_expires_at = now() + %s * interval '1 second', "
+                        "updated_at = now() WHERE ticket_id = %s AND status = 'queued' RETURNING *",
+                        (claim_token, worker_id, claim_seconds, candidate["ticket_id"]),
                 )
             ).fetchone()
         return _ticket(claimed) if claimed else None
@@ -219,7 +294,7 @@ class PostgresAdmissionQueue:
     async def _finish_claim(self, ticket_id: str, claim_token: str, *, status: str) -> AdmissionTicket:
         ticket_id = _validate_uuid("ticket_id", ticket_id)
         claim_token = _validate_uuid("claim_token", claim_token)
-        async with await self._connect() as connection:
+        async with self._short_connection() as connection:
             row = await (
                 await connection.execute(
                     "UPDATE agent_admission_tickets SET status = %s, claim_token = NULL, claimed_by = NULL, "

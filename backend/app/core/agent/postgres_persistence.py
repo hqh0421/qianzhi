@@ -15,7 +15,7 @@ from psycopg.rows import dict_row
 
 from app.core.agent.abort import AbortSignal, await_with_abort
 from app.core.agent.framework.langchain_tools import digest
-from app.core.agent.postgres_admission_queue import PostgresAdmissionQueue
+from app.core.agent.postgres_admission_queue import AdmissionTicketConflictError, PostgresAdmissionQueue
 from app.libs.logging import get_logger
 
 logger = get_logger("agent.postgres_persistence")
@@ -186,6 +186,7 @@ class PostgresAgentPersistence:
         self.max_concurrent_runs = max_concurrent_runs
         self.capacity_wait_seconds = capacity_wait_seconds
         self.admission_queue = PostgresAdmissionQueue(conninfo, schema=schema)
+        self._admission_handoff_slots = asyncio.Semaphore(max_concurrent_runs)
         self.checkpointer = None
 
     async def _connect(self):
@@ -267,11 +268,13 @@ class PostgresAgentPersistence:
                 finally:
                     await connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
             await self._validate_schema(connection, saver)
+            await self.admission_queue.start()
             self.checkpointer = saver
             try:
                 yield self
             finally:
                 self.checkpointer = None
+                await self.admission_queue.close()
 
     async def _validate_schema(self, connection, saver) -> None:
         """Fail startup when Alembic has not installed the pinned saver schema."""
@@ -329,6 +332,39 @@ class PostgresAgentPersistence:
                 context="native_capacity_admission",
             )
 
+    async def _record_lease(self, connection, thread_id, capacity_slot):
+        owner_id = uuid4().hex
+        lease_row = await (
+            await connection.execute(
+                "INSERT INTO agent_run_leases "
+                "(thread_id, fencing_token, owner_id, capacity_slot, acquired_at, released_at) "
+                "VALUES (%s, nextval('agent_run_fencing_tokens'), %s, %s, now(), NULL) "
+                "ON CONFLICT (thread_id) DO UPDATE SET "
+                "fencing_token = excluded.fencing_token, owner_id = excluded.owner_id, "
+                "capacity_slot = excluded.capacity_slot, acquired_at = now(), released_at = NULL "
+                "RETURNING fencing_token",
+                (thread_id, owner_id, capacity_slot),
+            )
+        ).fetchone()
+        return PostgresRunLease(
+            connection,
+            thread_id,
+            owner_id=owner_id,
+            fencing_token=lease_row["fencing_token"],
+            capacity_slot=capacity_slot,
+        )
+
+    async def _release_lease(self, connection, lease):
+        try:
+            await connection.execute(
+                "UPDATE agent_run_leases SET released_at = now() "
+                "WHERE thread_id = %s AND owner_id = %s AND fencing_token = %s",
+                (lease.thread_id, lease.owner_id, lease.fencing_token),
+            )
+        except Exception as exc:
+            # Closing this exact connection still releases both advisory locks.
+            logger.warning("Failed to mark Agent run lease released: %s", type(exc).__name__)
+
     @asynccontextmanager
     async def lease(self, thread_id, *, abort_signal: AbortSignal | None = None):
         if self.checkpointer is None:
@@ -339,35 +375,144 @@ class PostgresAgentPersistence:
             if not row["owned"]:
                 raise RunAlreadyActiveError("Another process owns this Agent thread")
             capacity_slot = await self._acquire_capacity_slot(connection, thread_id, abort_signal)
-            owner_id = uuid4().hex
-            lease_row = await (
-                await connection.execute(
-                    "INSERT INTO agent_run_leases "
-                    "(thread_id, fencing_token, owner_id, capacity_slot, acquired_at, released_at) "
-                    "VALUES (%s, nextval('agent_run_fencing_tokens'), %s, %s, now(), NULL) "
-                    "ON CONFLICT (thread_id) DO UPDATE SET "
-                    "fencing_token = excluded.fencing_token, owner_id = excluded.owner_id, "
-                    "capacity_slot = excluded.capacity_slot, acquired_at = now(), released_at = NULL "
-                    "RETURNING fencing_token",
-                    (thread_id, owner_id, capacity_slot),
-                )
-            ).fetchone()
-            lease = PostgresRunLease(
-                connection,
-                thread_id,
-                owner_id=owner_id,
-                fencing_token=lease_row["fencing_token"],
-                capacity_slot=capacity_slot,
-            )
+            lease = await self._record_lease(connection, thread_id, capacity_slot)
             try:
                 yield lease
             finally:
-                try:
-                    await connection.execute(
-                        "UPDATE agent_run_leases SET released_at = now() "
-                        "WHERE thread_id = %s AND owner_id = %s AND fencing_token = %s",
-                        (thread_id, owner_id, lease.fencing_token),
+                await self._release_lease(connection, lease)
+
+    @asynccontextmanager
+    async def admitted_lease(self, thread_id, *, tenant_id: str, abort_signal: AbortSignal | None = None):
+        """Wait via short queue transactions, then hand one claim to a run lease."""
+        if self.checkpointer is None:
+            raise RuntimeError("Persistence resources must be opened before execution")
+        if abort_signal is not None:
+            abort_signal.check("native_capacity_admission")
+        if self.capacity_wait_seconds == 0:
+            async with self.lease(thread_id, abort_signal=abort_signal) as lease:
+                yield lease
+            return
+        try:
+            ticket = await self.admission_queue.enqueue(
+                tenant_id=tenant_id,
+                thread_id=thread_id,
+                ttl_seconds=max(1, self.capacity_wait_seconds + 10),
+                reuse_existing=False,
+            )
+        except AdmissionTicketConflictError as exc:
+            raise RunAlreadyActiveError("Another request owns this Agent thread admission") from exc
+        started = time.monotonic()
+        worker_id = uuid4().hex
+        completed = False
+        try:
+            while True:
+                waited = time.monotonic() - started
+                remaining = self.capacity_wait_seconds - waited
+                if remaining <= 0:
+                    raise AgentCapacityExceededError(waited_seconds=waited)
+                claimed = await await_with_abort(
+                    self.admission_queue.claim_if_next(
+                        tenant_id=tenant_id,
+                        ticket_id=ticket.ticket_id,
+                        worker_id=worker_id,
+                    ),
+                    abort_signal,
+                    context="native_capacity_admission",
+                )
+                if claimed is None:
+                    remaining = self.capacity_wait_seconds - (time.monotonic() - started)
+                    if remaining <= 0:
+                        raise AgentCapacityExceededError(waited_seconds=time.monotonic() - started)
+                    await await_with_abort(
+                        asyncio.sleep(min(0.05, remaining)),
+                        abort_signal,
+                        context="native_capacity_admission",
                     )
+                    continue
+
+                lease = await self._handoff_admission_claim(
+                    thread_id,
+                    ticket_id=ticket.ticket_id,
+                    claim_token=claimed.claim_token,
+                    started=started,
+                    abort_signal=abort_signal,
+                )
+                if lease is None:
+                    remaining = self.capacity_wait_seconds - (time.monotonic() - started)
+                    if remaining <= 0:
+                        raise AgentCapacityExceededError(waited_seconds=time.monotonic() - started)
+                    await await_with_abort(
+                        asyncio.sleep(min(0.05, remaining)),
+                        abort_signal,
+                        context="native_capacity_admission",
+                    )
+                    continue
+                completed = True
+                try:
+                    yield lease
+                finally:
+                    try:
+                        await self._release_lease(lease.connection, lease)
+                    finally:
+                        await lease.connection.close()
+                return
+        finally:
+            if not completed:
+                try:
+                    await self.admission_queue.cancel(tenant_id=tenant_id, ticket_id=ticket.ticket_id)
                 except Exception as exc:
-                    # Closing this exact connection still releases both advisory locks.
-                    logger.warning("Failed to mark Agent run lease released: %s", type(exc).__name__)
+                    logger.warning("Failed to cancel Agent admission ticket: %s", type(exc).__name__)
+
+    async def _handoff_admission_claim(
+        self,
+        thread_id,
+        *,
+        ticket_id,
+        claim_token,
+        started,
+        abort_signal,
+    ):
+        remaining = self.capacity_wait_seconds - (time.monotonic() - started)
+        if remaining <= 0:
+            raise AgentCapacityExceededError(waited_seconds=time.monotonic() - started)
+        try:
+            await await_with_abort(
+                asyncio.wait_for(self._admission_handoff_slots.acquire(), timeout=remaining),
+                abort_signal,
+                context="native_capacity_handoff",
+            )
+        except TimeoutError as exc:
+            raise AgentCapacityExceededError(waited_seconds=time.monotonic() - started) from exc
+        connection = None
+        try:
+            remaining = self.capacity_wait_seconds - (time.monotonic() - started)
+            if remaining <= 0:
+                raise AgentCapacityExceededError(waited_seconds=time.monotonic() - started)
+            try:
+                connection = await await_with_abort(
+                    asyncio.wait_for(self._connect(), timeout=remaining),
+                    abort_signal,
+                    context="native_capacity_lease_connection",
+                )
+            except TimeoutError as exc:
+                raise AgentCapacityExceededError(waited_seconds=time.monotonic() - started) from exc
+            key = advisory_key([self.schema, thread_id])
+            row = await (
+                await connection.execute("SELECT pg_try_advisory_lock(%s) AS owned", (key,))
+            ).fetchone()
+            if not row["owned"]:
+                raise RunAlreadyActiveError("Another process owns this Agent thread")
+            capacity_slot = await self._try_capacity_slot(connection, thread_id)
+            if capacity_slot is None:
+                await self.admission_queue.requeue(ticket_id=ticket_id, claim_token=claim_token)
+                await connection.close()
+                return None
+            lease = await self._record_lease(connection, thread_id, capacity_slot)
+            await self.admission_queue.complete(ticket_id=ticket_id, claim_token=claim_token)
+            return lease
+        except BaseException:
+            if connection is not None:
+                await connection.close()
+            raise
+        finally:
+            self._admission_handoff_slots.release()

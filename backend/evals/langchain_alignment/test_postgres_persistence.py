@@ -20,7 +20,7 @@ from dotenv import dotenv_values
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from app.core.agent.postgres_admission_queue import AdmissionClaimLostError
+from app.core.agent.postgres_admission_queue import AdmissionClaimLostError, AdmissionTicketConflictError
 from app.core.agent.postgres_persistence import PostgresAgentPersistence
 
 ROOT = Path(__file__).resolve().parent
@@ -303,6 +303,12 @@ def test_admission_tickets_are_tenant_fair_cancellable_and_restart_recoverable(d
         tenant_b_first = await queue.enqueue(tenant_id="tenant-b", thread_id="ticket-b-1")
         duplicate = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-a-1")
         assert duplicate.ticket_id == tenant_a_first.ticket_id
+        with pytest.raises(AdmissionTicketConflictError):
+            await queue.enqueue(
+                tenant_id="tenant-a",
+                thread_id="ticket-a-1",
+                reuse_existing=False,
+            )
 
         first_claim = await queue.claim_next(worker_id="worker-1")
         second_claim = await queue.claim_next(worker_id="worker-2")
@@ -352,6 +358,31 @@ def test_admission_tickets_are_tenant_fair_cancellable_and_restart_recoverable(d
         for item in concurrent_claims:
             await queue.complete(ticket_id=item.ticket_id, claim_token=item.claim_token)
 
+        caller_owned_first = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-owned-a")
+        caller_owned_second = await queue.enqueue(tenant_id="tenant-b", thread_id="ticket-owned-b")
+        assert await queue.claim_if_next(
+            tenant_id="tenant-b",
+            ticket_id=caller_owned_second.ticket_id,
+            worker_id="worker-owned-b",
+        ) is None
+        owned_claim = await queue.claim_if_next(
+            tenant_id="tenant-a",
+            ticket_id=caller_owned_first.ticket_id,
+            worker_id="worker-owned-a",
+        )
+        assert owned_claim.ticket_id == caller_owned_first.ticket_id
+        await queue.complete(ticket_id=owned_claim.ticket_id, claim_token=owned_claim.claim_token)
+        second_owned_claim = await queue.claim_if_next(
+            tenant_id="tenant-b",
+            ticket_id=caller_owned_second.ticket_id,
+            worker_id="worker-owned-b",
+        )
+        assert second_owned_claim.ticket_id == caller_owned_second.ticket_id
+        await queue.complete(
+            ticket_id=second_owned_claim.ticket_id,
+            claim_token=second_owned_claim.claim_token,
+        )
+
         expiring = await queue.enqueue(tenant_id="tenant-b", thread_id="ticket-expire")
         async with await queue._connect() as connection:
             await connection.execute(
@@ -366,6 +397,63 @@ def test_admission_tickets_are_tenant_fair_cancellable_and_restart_recoverable(d
         runner.run(scenario())
     database["report"]["cases"].append({
         "id": "durable_tenant_fair_admission_ticket_state_machine",
+        "status": "passed",
+    })
+
+
+def test_admission_ticket_hands_off_to_capacity_lease_without_wait_connection(database):
+    async def scenario():
+        persistence = PostgresAgentPersistence(
+            database["dsn"],
+            schema=database["schema"],
+            max_concurrent_runs=1,
+            capacity_wait_seconds=1,
+        )
+        async with persistence.open():
+            owner_entered = asyncio.Event()
+            owner_release = asyncio.Event()
+            waiter_entered = asyncio.Event()
+            waiter_release = asyncio.Event()
+            result = {}
+
+            async def owner():
+                async with persistence.lease("admission-owner"):
+                    owner_entered.set()
+                    await owner_release.wait()
+
+            async def waiter():
+                async with persistence.admitted_lease(
+                    "admission-waiter",
+                    tenant_id="tenant-runtime",
+                ) as lease:
+                    async with await persistence.admission_queue._connect() as connection:
+                        row = await (
+                            await connection.execute(
+                                "SELECT status FROM agent_admission_tickets "
+                                "WHERE thread_id = %s ORDER BY created_at DESC LIMIT 1",
+                                ("admission-waiter",),
+                            )
+                        ).fetchone()
+                    result.update(status=row["status"], capacity_slot=lease.capacity_slot)
+                    waiter_entered.set()
+                    await waiter_release.wait()
+
+            owner_task = asyncio.create_task(owner())
+            await owner_entered.wait()
+            waiter_task = asyncio.create_task(waiter())
+            await asyncio.sleep(0.1)
+            assert not waiter_task.done()
+            owner_release.set()
+            await owner_task
+            await asyncio.wait_for(waiter_entered.wait(), timeout=1)
+            assert result == {"status": "completed", "capacity_slot": 0}
+            waiter_release.set()
+            await waiter_task
+
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop if os.name == "nt" else None) as runner:
+        runner.run(scenario())
+    database["report"]["cases"].append({
+        "id": "admission_ticket_to_capacity_lease_handoff",
         "status": "passed",
     })
 

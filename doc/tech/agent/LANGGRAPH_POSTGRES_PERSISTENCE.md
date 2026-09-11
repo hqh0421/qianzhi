@@ -1,6 +1,6 @@
 # 原生 Agent 的 PostgreSQL 持久执行
 
-> 2026-09-11｜状态：Native 已成为 V2 默认平台链；持久 admission ticket 状态机原语已落地，公共 Runtime 接入与数据库级故障治理继续推进。
+> 2026-09-11｜状态：Native 已成为 V2 默认平台链；持久 admission ticket 已接入 Runtime，公共排队接口与数据库级故障治理继续推进。
 
 `PostgresAgentPersistence` 复用上游 AsyncPostgresSaver，同时提供跨进程运行互斥、工具执行账本和人工核对记录。图执行使用 `durability="sync"`，在推进下一步前等待检查点提交。宿主业务 session 不再承担原生图检查点的提交职责。
 
@@ -35,7 +35,7 @@ async with storage.open() as opened:
 
 checkpointer 和 persistence 必须来自同一个已打开的资源对象；仅传入一个外部 checkpointer 不会自动获得账本与跨进程互斥。持久路径拒绝 context.session，防止先记录成功、宿主事务随后回滚；平台式工具通过 context.session_factory 接入：工厂返回每次调用一个独立会话的异步上下文管理器，工具适配器在成功调用返回后提交该会话、失败调用回滚，业务提交先于账本完成记录；未提供工厂时工具收到空会话，需要会话的工具以失败结果返回，不隐藏缺口。失败调用的失败结果本身仍被账本记录。V2 默认 `workspace_agent` 已迁入这条 Native 持久路径；显式 Legacy 回滚继续使用其独立事务实现。schema 只能由宿主配置，名称严格校验，SQL 标识符使用 psycopg Identifier；所有业务参数绑定传递。上游表与新增账本均位于专属 schema，未对旧平台状态表做数据迁移。
 
-连接要求支持 PostgreSQL session 语义，不能把持有会话锁和容量槽的连接放进 transaction-mode 代理池。每个运行持有一条专属租约/账本连接，checkpointer 使用另一条连接；固定突发负载已证明等待准入的请求也各自持有连接，因此连接预算不能只按活动容量槽计算。连接建立设置 5 秒超时。Windows 的 psycopg 异步连接需要 SelectorEventLoop；测试使用 asyncio.Runner 的 loop_factory，应用宿主需明确配置，库不修改全局事件循环。
+连接要求支持 PostgreSQL session 语义，不能把持有会话锁和容量槽的连接放进 transaction-mode 代理池。每个活动运行持有一条专属租约/账本连接，checkpointer 使用另一条连接；等待请求只借用每进程 2 条预热队列短连接，并在进程内串行 claim 事务，不能持有运行租约连接。连接建立设置 5 秒超时。Windows 的 psycopg 异步连接需要 SelectorEventLoop；测试使用 asyncio.Runner 的 loop_factory，应用宿主需明确配置，库不修改全局事件循环。
 
 ## 三种状态与恢复行为
 
@@ -49,19 +49,19 @@ checkpointer 和 persistence 必须来自同一个已打开的资源对象；仅
 
 ## 跨实例所有权与容量准入
 
-每次 Native 运行在同一条专属 PostgreSQL 连接上持有两类 session advisory lock：thread 锁保证同一会话只被一个进程推进；容量槽锁把所有 API 实例的活动运行限制在 `AGENT_NATIVE_MAX_CONCURRENT_RUNS`。相同 thread 已占用立即返回 `RunAlreadyActiveError`；容量满时按 50ms 间隔重试，最多等待 `AGENT_NATIVE_CAPACITY_WAIT_SECONDS`（默认 1 秒），且全过程监听更早的请求 deadline/取消信号。到期返回携带实际等待毫秒和建议重试秒数的 `AgentCapacityExceededError`，公共响应只暴露安全字段。所有实例必须使用相同配置。
+每次 Native 运行最终在同一条专属 PostgreSQL 连接上持有两类 session advisory lock：thread 锁保证同一会话只被一个进程推进；容量槽锁把所有 API 实例的活动运行限制在 `AGENT_NATIVE_MAX_CONCURRENT_RUNS`。Runtime 先持久化票据并按公平队首领取，再在有界 handoff 槽中尝试两类锁；容量未就绪便退回票据，等待期间仅轮询短事务。相同 thread 已运行或已有活动票据立即返回 `RunAlreadyActiveError`；最多等待 `AGENT_NATIVE_CAPACITY_WAIT_SECONDS`（默认 1 秒），且全过程监听更早的请求 deadline/取消信号。到期返回携带实际等待毫秒和建议重试秒数的 `AgentCapacityExceededError`，公共响应只暴露安全字段。所有实例必须使用相同配置。
 
-这是一层有界背压，不是持久任务队列：等待者没有跨实例 FIFO、公平性、优先级或服务重启恢复，API 也不会无限占用连接。需要长时间排队、离线执行或优先级调度的任务必须进入后续独立队列设计，不能把 admission polling 扩成隐式队列。
+这是一层使用持久票据的有界同步背压，不是用户可见的离线任务队列：内部具备跨实例持久状态和租户公平顺序，但请求超时后会取消票据，尚无公共状态查询、取消或断线继续等待。需要长时间离线执行或优先级调度的任务必须在公共任务协议完成后启用，不能只扩大同步请求等待时间。
 
 ## 持久 admission ticket 状态机
 
 `PostgresAdmissionQueue` 已提供独立于运行租约的持久调度原语。票据状态固定为 `queued → claimed → completed`，`queued/claimed` 均可转为 `cancelled` 或在任务 deadline 后转为 `expired`；同一 thread 通过部分唯一索引最多保留一个活动票据。相同 tenant/thread 重试返回原活动票据，不同租户不能读取或复用；票据标识和 claim token 均在 Core 边界验证为 UUID。
 
-`claim_next()` 在短事务中持有数据库级调度 advisory xact lock，先过期任务 deadline、再把已失效但任务仍有效的 claim 退回 `queued`，然后按“当前 claimed 数较少的租户优先；相同负载按创建时间 FIFO”选择下一票据。领取产生新的不可伪造 token 和短期 `claim_expires_at`；完成或退回必须同时匹配票据、活动状态、token、claim 时限和任务时限。旧 Worker 的 token 在领取失效后不能完成票据，新 Worker 可重新领取，因此进程重启不会把票据永久卡死。
+`claim_next()` 和 Runtime 使用的 `claim_if_next()` 在短事务中持有数据库级调度 advisory xact lock，先过期任务 deadline、再把已失效但任务仍有效的 claim 退回 `queued`，然后按“当前 claimed 数较少的租户优先；相同负载按创建时间 FIFO”选择下一票据。后者只有在调用方自己的票据确为全局公平队首时才领取，避免请求拿走别人的票。领取产生新的不可伪造 token 和短期 `claim_expires_at`；完成或退回必须同时匹配票据、活动状态、token、claim 时限和任务时限。旧 Worker 的 token 在领取失效后不能完成票据，新 Worker 可重新领取，因此进程重启不会把票据永久卡死。
 
 队列的每个方法只使用短连接/短事务，等待状态不持有运行租约连接。这里的 claim 时限只保护“调度器把票据交给 Worker”这一小段交接，不允许据此抢占正在执行模型或工具的运行租约；真正运行仍以 PostgreSQL session advisory lock 和 fencing token 为所有权真源。
 
-当前公共 Runtime 尚未消费该队列：聊天容量满时仍执行既有有界等待并返回 `agent_capacity_exceeded`，前端也不展示虚假的排队状态。下一批必须把票据领取与 thread/容量租约原子衔接，并补齐用户范围的查询/取消、请求断开、Worker 重启和连接占用端到端门禁后，才能启用产品排队体验。
+默认 Native Runtime 已通过 `admitted_lease()` 消费该队列。claim 仍有效时才可进入 handoff；取得 thread/容量锁并写入 fencing lease 后完成票据，容量竞争失败则退回，异常/超时/取消则取消活动票据。运行连接只在 claim 获准后建立，票据完成后才交给模型与工具。公共聊天容量满时仍返回 `agent_capacity_exceeded`，前端不展示虚假的排队状态；下一批补用户范围查询/取消、请求断开后继续等待及 Worker 重启端到端门禁。
 
 获得两类锁后，持久层从 PostgreSQL sequence 分配单调递增 fencing token，并把 `thread_id + owner_id + token + slot` 写入 `agent_run_leases`。模型边界、工具执行前、核对操作和最终成功前都检查当前 owner/token；工具完成账本的 UPDATE 同时绑定 token。若另一个所有者已推进 fencing epoch，旧 Worker 得到 `RunLeaseLostError`，不能把本轮投影为成功。连接关闭或进程退出会由 PostgreSQL 自动释放两类锁，后续请求取得新 token；释放时间是审计元数据，不是所有权真源。
 
@@ -93,7 +93,7 @@ await agent.reconcile_tool(
 
 实测覆盖：
 
-本轮真实 PostgreSQL 门禁 `17 passed in 191.74s`；后端全量和静态门禁见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。十七项真实验证如下：
+本轮真实 PostgreSQL 门禁 `18 passed in 198.70s`；后端全量和静态门禁见[长期进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。十八项真实验证如下：
 
 1. 真实连接与服务版本读取。
 2. 进程 A 暂停审批并退出，进程 B 恢复；仅产生一次副作用，再次恢复被拒绝。
@@ -103,15 +103,16 @@ await agent.reconcile_tool(
 6. 同一 thread 重新接管时 fencing token 单调递增；故障注入篡改 token 后旧 owner 及其工具完成记录均被拒绝。
 7. 单槽容量被进程 A 占用时进程 B 有界等待后明确拒绝并返回等待/重试提示；终止 A 后槽位自动释放，B 可进入。
 8. 数据库主动终止持租约连接时旧 Worker 统一失权；同一 thread 随后以更高 fencing token 恢复。
-9. admission ticket 重复入队幂等；租户公平领取；取消/任务过期；错误与过期 claim token 被拒绝；两个并发领取不重复；旧 Worker claim 失效后新 Worker 可重新领取。
-10. 两个真实进程竞争批准同一调用，仅一个执行成功，副作用为一次。
-11. 相同模型 call ID 出现在新的图任务中，两个真实操作分别执行，不误用缓存结果。
-12. 工具开始记录提交后、实际写入前退出进程；核对无副作用后审计放行，最终只执行一次。
-13. 拒绝携带共享未提交 session 的持久执行，副作用为零。
-14. 平台式工具（只 flush、依赖宿主会话）经 session_factory 独立会话提交，结果对独立连接可见，账本无未决项。
-15. 业务事务提交后、账本完成记录前退出进程；重放报不确定错误，核对已提交业务行后恢复，副作用仅一次。
-16. 失败工具调用的已刷写行随该调用会话回滚，运行完成且账本记录失败结果，无残留副作用。
-17. 持久运行未提供会话工厂时工具收到空会话，以失败结果完成，不产生副作用。
+9. admission ticket 重复入队幂等；Runtime 重复入队冲突；租户公平领取；调用方不能越过公平队首；取消/任务过期；错误与过期 claim token 被拒绝；两个并发领取不重复；旧 Worker claim 失效后新 Worker 可重新领取。
+10. 单槽被占用时 Runtime 票据保持等待；释放后完成 claim→thread/容量 lease 交接，票据成为 completed。
+11. 两个真实进程竞争批准同一调用，仅一个执行成功，副作用为一次。
+12. 相同模型 call ID 出现在新的图任务中，两个真实操作分别执行，不误用缓存结果。
+13. 工具开始记录提交后、实际写入前退出进程；核对无副作用后审计放行，最终只执行一次。
+14. 拒绝携带共享未提交 session 的持久执行，副作用为零。
+15. 平台式工具（只 flush、依赖宿主会话）经 session_factory 独立会话提交，结果对独立连接可见，账本无未决项。
+16. 业务事务提交后、账本完成记录前退出进程；重放报不确定错误，核对已提交业务行后恢复，副作用仅一次。
+17. 失败工具调用的已刷写行随该调用会话回滚，运行完成且账本记录失败结果，无残留副作用。
+18. 持久运行未提供会话工厂时工具收到空会话，以失败结果完成，不产生副作用。
 
 运行（工作目录 backend）：
 
@@ -123,9 +124,9 @@ await agent.reconcile_tool(
 
 ## 固定负载容量基线
 
-`benchmark_agent_capacity.py` 对真实 PostgreSQL 发起硬边界固定突发负载。2026-09-11 本机基线使用 PostgreSQL 17.11、2 个容量槽、每轮 8 个并发尝试、5 轮、租约持有 250ms、容量等待 100ms：40 次尝试中 10 次完成、30 次容量拒绝、异常为 0，拒绝率 75%；峰值活动租约为 2；完成吞吐 5.345 次/秒；准入等待 P50/P95 为 109.422/136.37ms；拒绝等待 P50/P95 为 109/125ms；带基准标签的 PostgreSQL 连接从 1 条基线升到 9 条峰值。完整环境、原始指标、结构门禁与源码哈希见[机器报告](../../../backend/evals/langchain_alignment/capacity-benchmark-report.json)。
+`benchmark_agent_capacity.py` 对真实 PostgreSQL 发起硬边界固定突发负载。2026-09-11 handoff 基线使用 PostgreSQL 17.11、2 个容量槽、每轮 8 个并发尝试、5 轮、租约持有 300ms、容量等待 200ms：40 次尝试中 10 次完成、30 次容量拒绝、异常为 0，拒绝率 75%；峰值活动租约为 2；完成吞吐 4.749 次/秒；准入等待 P50/P95 为 101.711/145.338ms；拒绝等待 P50/P95 为 188/203ms；带基准标签的 PostgreSQL 连接从 3 条预热基线升到 6 条峰值，增量 3。完整环境、原始指标、结构门禁与源码哈希见[机器报告](../../../backend/evals/langchain_alignment/capacity-benchmark-report.json)。
 
-该结果证明容量锁严格生效，也证明当前短时 polling 会让每个等待者占用一条数据库连接。它是单台开发机上的固定突发负载，不是生产 SLA、持续吞吐上限或多实例网络结论。下一步应设计可持久、可取消、按租户公平且等待期间不占租约连接的 admission ticket/队列；在该队列落地前不提高默认等待上限。TTL 接管不能从本报告推出，仍维持 PostgreSQL session 锁为所有权真源。
+该结果证明容量锁严格生效，且等待请求不再按 8 个并发线性增加租约连接；连接增量由最多 2 条活动 lease/handoff 与短暂观测重叠构成。它是单台开发机上的固定突发负载，不是生产 SLA、持续吞吐上限或多实例网络结论。下一步补公共票据查询/取消和多实例持续负载；TTL 接管不能从本报告推出，仍维持 PostgreSQL session 锁为所有权真源。
 
 运行（工作目录 backend，并显式提供隔离数据库 DSN）：
 
@@ -135,4 +136,4 @@ await agent.reconcile_tool(
   --output-path evals/langchain_alignment/capacity-benchmark-report.json
 ```
 
-尚未验证数据库服务整体宕机/主从切换、真实网络分区、外部 HTTP 服务 fencing/幂等、多实例持续吞吐与长稳、持久公平队列、全局成本账本及全平台租户审批接入。故障注入包含终止测试客户端进程、租约行 token 篡改和数据库主动终止单条租约连接，不是终止数据库服务器；固定负载也只是开发机短时基线，不能以本批结果宣布生产稳定性完成。
+尚未验证数据库服务整体宕机/主从切换、真实网络分区、外部 HTTP 服务 fencing/幂等、多实例持续吞吐与长稳、公共排队协议、全局成本账本及全平台租户审批接入。故障注入包含终止测试客户端进程、租约行 token 篡改和数据库主动终止单条租约连接，不是终止数据库服务器；固定负载也只是开发机短时基线，不能以本批结果宣布生产稳定性完成。

@@ -30,6 +30,12 @@ async def test_admission_claim_rejects_invalid_worker_contract_before_connect():
         await queue.claim_next(worker_id="")
     with pytest.raises(ValueError, match="claim_seconds"):
         await queue.claim_next(worker_id="worker", claim_seconds=301)
+    with pytest.raises(ValueError, match="ticket_id must be a UUID"):
+        await queue.claim_if_next(
+            tenant_id="tenant",
+            ticket_id="invalid",
+            worker_id="worker",
+        )
     with pytest.raises(ValueError, match="claim_token must be a UUID"):
         await queue.complete(ticket_id="00000000-0000-0000-0000-000000000000", claim_token="invalid")
 

@@ -179,7 +179,11 @@ class LangGraphRuntime:
         async with lock, AsyncExitStack() as resources:
             lease = (
                 await resources.enter_async_context(
-                    self.persistence.lease(thread_id, abort_signal=context.abort_signal)
+                    self.persistence.admitted_lease(
+                        thread_id,
+                        tenant_id=context.workspace_id,
+                        abort_signal=context.abort_signal,
+                    )
                 )
                 if self.persistence
                 else None
