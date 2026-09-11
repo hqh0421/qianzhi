@@ -20,6 +20,7 @@ from dotenv import dotenv_values
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from app.core.agent.postgres_admission_queue import AdmissionClaimLostError
 from app.core.agent.postgres_persistence import PostgresAgentPersistence
 
 ROOT = Path(__file__).resolve().parent
@@ -83,7 +84,8 @@ def database():
               "packages": {name: version(name) for name in ("langgraph-checkpoint-postgres", "psycopg", "langgraph")},
               "source_sha256": {name: hashlib.sha256((ROOT.parents[1] / name).read_bytes()).hexdigest() for name in (
                   "app/core/agent/postgres_persistence.py", "app/core/agent/langgraph_runtime.py",
-                  "app/core/agent/framework/langchain_tools.py", "evals/langchain_alignment/postgres_worker.py",
+                  "app/core/agent/framework/langchain_tools.py", "app/core/agent/postgres_admission_queue.py",
+                  "evals/langchain_alignment/postgres_worker.py",
               )}}
 
     async def setup():
@@ -289,6 +291,81 @@ def test_database_terminated_lease_loses_ownership_and_new_epoch_recovers(databa
     assert recovered["fencing_token"] > lease_info["fencing_token"]
     database["report"]["cases"].append({
         "id": "database_disconnect_loses_lease_and_new_epoch_recovers",
+        "status": "passed",
+    })
+
+
+def test_admission_tickets_are_tenant_fair_cancellable_and_restart_recoverable(database):
+    async def scenario():
+        queue = PostgresAgentPersistence(database["dsn"], schema=database["schema"]).admission_queue
+        tenant_a_first = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-a-1")
+        tenant_a_second = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-a-2")
+        tenant_b_first = await queue.enqueue(tenant_id="tenant-b", thread_id="ticket-b-1")
+        duplicate = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-a-1")
+        assert duplicate.ticket_id == tenant_a_first.ticket_id
+
+        first_claim = await queue.claim_next(worker_id="worker-1")
+        second_claim = await queue.claim_next(worker_id="worker-2")
+        assert first_claim.ticket_id == tenant_a_first.ticket_id
+        assert second_claim.ticket_id == tenant_b_first.ticket_id
+
+        cancelled = await queue.cancel(tenant_id="tenant-a", ticket_id=tenant_a_second.ticket_id)
+        assert cancelled.status == "cancelled"
+        with pytest.raises(AdmissionClaimLostError):
+            await queue.complete(
+                ticket_id=first_claim.ticket_id,
+                claim_token="00000000-0000-0000-0000-000000000000",
+            )
+        assert (
+            await queue.complete(ticket_id=first_claim.ticket_id, claim_token=first_claim.claim_token)
+        ).status == "completed"
+        assert (
+            await queue.complete(ticket_id=second_claim.ticket_id, claim_token=second_claim.claim_token)
+        ).status == "completed"
+
+        recoverable = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-recover")
+        abandoned_claim = await queue.claim_next(worker_id="worker-before-restart", claim_seconds=15)
+        assert abandoned_claim.ticket_id == recoverable.ticket_id
+        async with await queue._connect() as connection:
+            await connection.execute(
+                "UPDATE agent_admission_tickets SET claim_expires_at = now() - interval '1 second' "
+                "WHERE ticket_id = %s",
+                (recoverable.ticket_id,),
+            )
+        with pytest.raises(AdmissionClaimLostError):
+            await queue.complete(
+                ticket_id=abandoned_claim.ticket_id,
+                claim_token=abandoned_claim.claim_token,
+            )
+        reclaimed = await queue.claim_next(worker_id="worker-after-restart")
+        assert reclaimed.ticket_id == recoverable.ticket_id
+        assert reclaimed.claim_token != abandoned_claim.claim_token
+        await queue.complete(ticket_id=reclaimed.ticket_id, claim_token=reclaimed.claim_token)
+
+        concurrent_a = await queue.enqueue(tenant_id="tenant-a", thread_id="ticket-concurrent-a")
+        concurrent_b = await queue.enqueue(tenant_id="tenant-b", thread_id="ticket-concurrent-b")
+        concurrent_claims = await asyncio.gather(
+            queue.claim_next(worker_id="worker-concurrent-1"),
+            queue.claim_next(worker_id="worker-concurrent-2"),
+        )
+        assert {item.ticket_id for item in concurrent_claims} == {concurrent_a.ticket_id, concurrent_b.ticket_id}
+        for item in concurrent_claims:
+            await queue.complete(ticket_id=item.ticket_id, claim_token=item.claim_token)
+
+        expiring = await queue.enqueue(tenant_id="tenant-b", thread_id="ticket-expire")
+        async with await queue._connect() as connection:
+            await connection.execute(
+                "UPDATE agent_admission_tickets SET expires_at = now() - interval '1 second' "
+                "WHERE ticket_id = %s",
+                (expiring.ticket_id,),
+            )
+        assert await queue.expire_stale() == 1
+        assert (await queue.get(tenant_id="tenant-b", ticket_id=expiring.ticket_id)).status == "expired"
+
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop if os.name == "nt" else None) as runner:
+        runner.run(scenario())
+    database["report"]["cases"].append({
+        "id": "durable_tenant_fair_admission_ticket_state_machine",
         "status": "passed",
     })
 

@@ -131,7 +131,7 @@ Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，
 
 原生 LangGraph 路径已落地一级专业子智能体：专业 Agent 作为主 Agent 的工具运行，只接收有界任务，使用独立 checkpoint thread scope，结果回到主 Agent 综合；真实 conversation 身份继续用于事件归属。带副作用子智能体产生的工具审批通过父线程聚合中断呈现和恢复，批准/拒绝绑定当前全部子审批项；审批编辑、部分批准和递归委派仍未开放，具体边界见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。
 
-当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；固定突发负载容量基线已经建立，证明等待请求仍逐个占用数据库连接。持久公平/优先级队列与跨实例故障治理属于 B2 后续批次，不由本地异步 fan-out 或延长 admission polling 替代。
+当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；固定突发负载容量基线已经建立，证明等待请求仍逐个占用数据库连接。持久 admission ticket 状态机已提供短事务入队、租户公平领取、取消、过期和领取失效恢复原语，但尚未接管公共 Runtime；运行租约交接、用户范围 API/前端、优先级与跨实例故障治理属于 B2 后续批次，不由本地异步 fan-out 或延长 admission polling 替代。
 
 ### 6.2 请求级共享执行预算
 
@@ -155,6 +155,7 @@ V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开
 - Native 持久运行必须先获得 thread 所有权和平台容量槽；每次接管生成单调 fencing token，模型边界、工具账本提交和成功终态都必须核验当前 token。
 - 旧 Worker、重复恢复或失去数据库连接的 Worker 不得继续提交成功。容量已满、会话运行中和租约失效必须投影为稳定公共错误，不允许静默换实例继续。
 - 容量等待必须有部署级硬上限并服从更早的请求 deadline/取消信号；Core 禁止无限排队，Profile 不能扩大等待时间。
+- 持久排队只能通过 Core 定义的 admission ticket 状态机：同一 thread 最多一个活动票据，领取以不可伪造 token 绑定 Worker，过期领取可重新分配，旧 token 不能完成票据；票据 claim TTL 只保护调度交接，绝不是运行租约 TTL。
 
 ## 8. 安全与治理不变量
 

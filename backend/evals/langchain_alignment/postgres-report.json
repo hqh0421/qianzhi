@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-10T09:39:41.897241+00:00",
+  "generated_at": "2026-09-11T02:34:45.834709+00:00",
   "cases": [
     {
       "id": "approval_process_restart",
@@ -30,6 +30,10 @@
     },
     {
       "id": "database_disconnect_loses_lease_and_new_epoch_recovers",
+      "status": "passed"
+    },
+    {
+      "id": "durable_tenant_fair_admission_ticket_state_machine",
       "status": "passed"
     },
     {
@@ -80,9 +84,10 @@
     "langgraph": "1.2.11"
   },
   "source_sha256": {
-    "app/core/agent/postgres_persistence.py": "c6d86ea48420ee8958c5e207e724c96d672775a5884a089835fe1f77a76935aa",
+    "app/core/agent/postgres_persistence.py": "e1b754e86c9e4cbc9de8021c4d9441d2b4cd821f63b5284296e312fb2bb10d0b",
     "app/core/agent/langgraph_runtime.py": "df155af549ffd2d6c33f1f4ab1b1c6ac616a486da483c40bc32a4bd7736c0dbe",
     "app/core/agent/framework/langchain_tools.py": "2a70150e9b89080376f32a676b0a1228c673443611a3ce6f37eb18a301a9923f",
+    "app/core/agent/postgres_admission_queue.py": "66d7905e6a459d93290925d13234389887aba9201b0246439634e0c2695af410",
     "evals/langchain_alignment/postgres_worker.py": "83840a6ea420ac24259379ffdb70f2c018ce903abe3e5a64c41c56556996888c"
   },
   "server_version": "17.11",

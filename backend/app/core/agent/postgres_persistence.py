@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 
 from app.core.agent.abort import AbortSignal, await_with_abort
 from app.core.agent.framework.langchain_tools import digest
+from app.core.agent.postgres_admission_queue import PostgresAdmissionQueue
 from app.libs.logging import get_logger
 
 logger = get_logger("agent.postgres_persistence")
@@ -184,6 +185,7 @@ class PostgresAgentPersistence:
         self.schema = schema
         self.max_concurrent_runs = max_concurrent_runs
         self.capacity_wait_seconds = capacity_wait_seconds
+        self.admission_queue = PostgresAdmissionQueue(conninfo, schema=schema)
         self.checkpointer = None
 
     async def _connect(self):
@@ -231,6 +233,29 @@ class PostgresAgentPersistence:
                         "released_at timestamptz)"
                     )
                     await connection.execute(
+                        "CREATE TABLE IF NOT EXISTS agent_admission_tickets ("
+                        "ticket_id uuid PRIMARY KEY, tenant_id text NOT NULL, thread_id text NOT NULL, "
+                        "status text NOT NULL CHECK "
+                        "(status IN ('queued','claimed','completed','cancelled','expired')), "
+                        "claim_token uuid, claimed_by text, claim_expires_at timestamptz, "
+                        "created_at timestamptz NOT NULL DEFAULT now(), "
+                        "updated_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, "
+                        "CHECK ((status = 'claimed') = (claim_token IS NOT NULL AND claimed_by IS NOT NULL "
+                        "AND claim_expires_at IS NOT NULL)))"
+                    )
+                    await connection.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_admission_active_thread "
+                        "ON agent_admission_tickets (thread_id) WHERE status IN ('queued','claimed')"
+                    )
+                    await connection.execute(
+                        "CREATE INDEX IF NOT EXISTS ix_agent_admission_dispatch "
+                        "ON agent_admission_tickets (status, created_at, ticket_id)"
+                    )
+                    await connection.execute(
+                        "CREATE INDEX IF NOT EXISTS ix_agent_admission_tenant_status "
+                        "ON agent_admission_tickets (tenant_id, status)"
+                    )
+                    await connection.execute(
                         "ALTER TABLE agent_tool_executions ADD COLUMN IF NOT EXISTS fencing_token bigint"
                     )
                     await connection.execute(
@@ -257,6 +282,7 @@ class PostgresAgentPersistence:
                     "SELECT to_regclass('agent_tool_executions') AS executions, "
                     "to_regclass('agent_tool_reconciliations') AS reconciliations, "
                     "to_regclass('agent_run_leases') AS leases, "
+                    "to_regclass('agent_admission_tickets') AS admission_tickets, "
                     "to_regclass('agent_run_fencing_tokens') AS fencing_tokens, "
                     "EXISTS (SELECT 1 FROM information_schema.columns "
                     "WHERE table_schema = current_schema() AND table_name = 'agent_tool_executions' "

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-11T02:06:33.203805+00:00",
+  "generated_at": "2026-09-11T02:41:26.257086+00:00",
   "profile": {
     "capacity_slots": 2,
     "concurrent_runs": 8,
@@ -18,7 +18,7 @@
   },
   "source_sha256": {
     "evals/benchmark_agent_capacity.py": "075ff33024f57205ac2ceab0b74c3fb433efadc9d9a867b8c7f793a203a2916a",
-    "app/core/agent/postgres_persistence.py": "c6d86ea48420ee8958c5e207e724c96d672775a5884a089835fe1f77a76935aa"
+    "app/core/agent/postgres_persistence.py": "e1b754e86c9e4cbc9de8021c4d9441d2b4cd821f63b5284296e312fb2bb10d0b"
   },
   "metrics": {
     "offered_runs": 40,
@@ -27,26 +27,26 @@
     "rejected_runs": 30,
     "error_runs": 0,
     "rejection_rate": 0.75,
-    "elapsed_ms": 1787.908,
-    "completion_throughput_per_second": 5.593,
+    "elapsed_ms": 1870.761,
+    "completion_throughput_per_second": 5.345,
     "admission_wait_ms": {
-      "mean": 93.059,
-      "p50": 90.238,
-      "p95": 106.586,
-      "max": 106.586
+      "mean": 113.008,
+      "p50": 109.422,
+      "p95": 136.37,
+      "max": 136.37
     },
     "rejection_wait_ms": {
-      "mean": 109.5,
+      "mean": 110.9,
       "p50": 109.0,
-      "p95": 110.0,
-      "max": 110.0
+      "p95": 125.0,
+      "max": 125.0
     },
     "peak_active_leases": 2,
     "connections": {
       "baseline": 1,
       "peak": 9,
       "peak_delta": 8,
-      "samples": 1214
+      "samples": 847
     },
     "errors": []
   },
@@ -80,7 +80,7 @@
       {
         "name": "connection_sampling_recorded",
         "passed": true,
-        "observed": 1214,
+        "observed": 847,
         "expected_min": 1
       },
       {
