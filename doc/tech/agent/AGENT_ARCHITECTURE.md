@@ -131,7 +131,7 @@ Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，
 
 原生 LangGraph 路径已落地一级专业子智能体：专业 Agent 作为主 Agent 的工具运行，只接收有界任务，使用独立 checkpoint thread scope，结果回到主 Agent 综合；真实 conversation 身份继续用于事件归属。带副作用子智能体产生的工具审批通过父线程聚合中断呈现和恢复，批准/拒绝绑定当前全部子审批项；审批编辑、部分批准和递归委派仍未开放，具体边界见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。
 
-当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；持久优先级队列、固定负载容量测量与跨实例故障治理属于 B2 后续批次，不由本地异步 fan-out 替代。
+当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)；固定突发负载容量基线已经建立，证明等待请求仍逐个占用数据库连接。持久公平/优先级队列与跨实例故障治理属于 B2 后续批次，不由本地异步 fan-out 或延长 admission polling 替代。
 
 ### 6.2 请求级共享执行预算
 

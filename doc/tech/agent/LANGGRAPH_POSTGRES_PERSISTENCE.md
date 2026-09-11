@@ -1,6 +1,6 @@
 # 原生 Agent 的 PostgreSQL 持久执行
 
-> 2026-09-10｜状态：Native 已成为 V2 默认平台链；跨实例所有权、fencing 与容量准入已完成真实数据库故障验证，生产灰度与网络分区治理继续推进。
+> 2026-09-11｜状态：Native 已成为 V2 默认平台链；跨实例所有权、fencing、容量准入与固定突发负载基线已闭环，持久公平队列和数据库级故障治理继续推进。
 
 `PostgresAgentPersistence` 复用上游 AsyncPostgresSaver，同时提供跨进程运行互斥、工具执行账本和人工核对记录。图执行使用 `durability="sync"`，在推进下一步前等待检查点提交。宿主业务 session 不再承担原生图检查点的提交职责。
 
@@ -35,7 +35,7 @@ async with storage.open() as opened:
 
 checkpointer 和 persistence 必须来自同一个已打开的资源对象；仅传入一个外部 checkpointer 不会自动获得账本与跨进程互斥。持久路径拒绝 context.session，防止先记录成功、宿主事务随后回滚；平台式工具通过 context.session_factory 接入：工厂返回每次调用一个独立会话的异步上下文管理器，工具适配器在成功调用返回后提交该会话、失败调用回滚，业务提交先于账本完成记录；未提供工厂时工具收到空会话，需要会话的工具以失败结果返回，不隐藏缺口。失败调用的失败结果本身仍被账本记录。V2 默认 `workspace_agent` 已迁入这条 Native 持久路径；显式 Legacy 回滚继续使用其独立事务实现。schema 只能由宿主配置，名称严格校验，SQL 标识符使用 psycopg Identifier；所有业务参数绑定传递。上游表与新增账本均位于专属 schema，未对旧平台状态表做数据迁移。
 
-连接要求支持 PostgreSQL session 语义，不能把持有会话锁和容量槽的连接放进 transaction-mode 代理池。每个运行持有一条专属租约/账本连接，checkpointer 使用另一条连接；连接池规模和固定负载仍需 B2 测量。连接建立设置 5 秒超时。Windows 的 psycopg 异步连接需要 SelectorEventLoop；测试使用 asyncio.Runner 的 loop_factory，应用宿主需明确配置，库不修改全局事件循环。
+连接要求支持 PostgreSQL session 语义，不能把持有会话锁和容量槽的连接放进 transaction-mode 代理池。每个运行持有一条专属租约/账本连接，checkpointer 使用另一条连接；固定突发负载已证明等待准入的请求也各自持有连接，因此连接预算不能只按活动容量槽计算。连接建立设置 5 秒超时。Windows 的 psycopg 异步连接需要 SelectorEventLoop；测试使用 asyncio.Runner 的 loop_factory，应用宿主需明确配置，库不修改全局事件循环。
 
 ## 三种状态与恢复行为
 
@@ -110,4 +110,18 @@ await agent.reconcile_tool(
 
 默认读取本地 backend/.env 的数据库服务器地址，并把库名替换为专用数据库 `qianzhi_alignment`（不存在时自动创建一次）；凭据不输出；可通过 QIANZHI_ALIGNMENT_POSTGRES_DSN 指定完整测试连接，此时不自动创建任何数据库。仅当 host 为 localhost 时，测试显式使用 IPv4 以避免本机未监听的 IPv6 路径等待。连接失败会使门禁失败，不静默跳过或用替身替代。[机器报告](../../../backend/evals/langchain_alignment/postgres-report.json)记录数据库名、服务版本、依赖版本、源码摘要、故障场景和清理状态。
 
-尚未验证数据库服务整体宕机/主从切换、真实网络分区、外部 HTTP 服务 fencing/幂等、长稳/吞吐/连接数、持久公平队列、全局成本账本及全平台租户审批接入。故障注入包含终止测试客户端进程、租约行 token 篡改和数据库主动终止单条租约连接，不是终止数据库服务器；不能以本批结果宣布生产稳定性完成。
+## 固定负载容量基线
+
+`benchmark_agent_capacity.py` 对真实 PostgreSQL 发起硬边界固定突发负载。2026-09-11 本机基线使用 PostgreSQL 17.11、2 个容量槽、每轮 8 个并发尝试、5 轮、租约持有 250ms、容量等待 100ms：40 次尝试中 10 次完成、30 次容量拒绝、异常为 0，拒绝率 75%；峰值活动租约为 2；完成吞吐 5.593 次/秒；准入等待 P50/P95 为 90.238/106.586ms；拒绝等待 P50/P95 为 109/110ms；带基准标签的 PostgreSQL 连接从 1 条基线升到 9 条峰值。完整环境、原始指标、结构门禁与源码哈希见[机器报告](../../../backend/evals/langchain_alignment/capacity-benchmark-report.json)。
+
+该结果证明容量锁严格生效，也证明当前短时 polling 会让每个等待者占用一条数据库连接。它是单台开发机上的固定突发负载，不是生产 SLA、持续吞吐上限或多实例网络结论。下一步应设计可持久、可取消、按租户公平且等待期间不占租约连接的 admission ticket/队列；在该队列落地前不提高默认等待上限。TTL 接管不能从本报告推出，仍维持 PostgreSQL session 锁为所有权真源。
+
+运行（工作目录 backend，并显式提供隔离数据库 DSN）：
+
+```powershell
+.venv/Scripts/python.exe -m evals.benchmark_agent_capacity `
+  --dsn $env:QIANZHI_ALIGNMENT_POSTGRES_DSN `
+  --output-path evals/langchain_alignment/capacity-benchmark-report.json
+```
+
+尚未验证数据库服务整体宕机/主从切换、真实网络分区、外部 HTTP 服务 fencing/幂等、多实例持续吞吐与长稳、持久公平队列、全局成本账本及全平台租户审批接入。故障注入包含终止测试客户端进程、租约行 token 篡改和数据库主动终止单条租约连接，不是终止数据库服务器；固定负载也只是开发机短时基线，不能以本批结果宣布生产稳定性完成。

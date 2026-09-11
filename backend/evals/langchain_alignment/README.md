@@ -1,6 +1,6 @@
 # LangChain 系列行为差分基线
 
-真实 PostgreSQL 门禁单独运行 `test_postgres_persistence.py`，使用后端的 langchain extra 和宿主 PostgreSQL 服务器；不会在独立上游环境里伪造数据库。门禁默认在与开发库隔离的专用数据库 `qianzhi_alignment` 运行（默认派生连接首次自动创建；`QIANZHI_ALIGNMENT_POSTGRES_DSN` 覆盖时不创建），避免开发流量的运行长事务阻塞上游 `CREATE INDEX CONCURRENTLY`。十三项连接/跨进程/提交窗口/竞争/核对/事务边界/平台工具事务检查的范围、安装和清理规则见[持久执行方案](../../../doc/tech/agent/LANGGRAPH_POSTGRES_PERSISTENCE.md)，结果见 postgres-report.json。它与下文八项模型行为差分分别报告。
+真实 PostgreSQL 门禁单独运行 `test_postgres_persistence.py`，使用后端的 langchain extra 和宿主 PostgreSQL 服务器；不会在独立上游环境里伪造数据库。门禁默认在与开发库隔离的专用数据库 `qianzhi_alignment` 运行（默认派生连接首次自动创建；`QIANZHI_ALIGNMENT_POSTGRES_DSN` 覆盖时不创建），避免开发流量的运行长事务阻塞上游 `CREATE INDEX CONCURRENTLY`。十六项连接/跨进程/提交窗口/竞争/核对/事务边界/平台工具事务检查的范围、安装和清理规则见[持久执行方案](../../../doc/tech/agent/LANGGRAPH_POSTGRES_PERSISTENCE.md)，结果见 postgres-report.json。它与下文八项模型行为差分分别报告。
 
 此目录是独立验证环境，不改变后端应用的依赖。PyPI 发行包固定为 LangChain 1.3.18、LangGraph 1.2.11、Deep Agents 0.7.13；完整依赖、下载源与制品哈希由 `uv.lock` 固定。它们与参考源码中的包版本相同，但不假定 wheel 内容等于默认分支 commit。
 
@@ -23,6 +23,16 @@ uv sync --frozen --project backend/evals/langchain_alignment --python backend/.v
 .venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_alignment.py -q -p no:cacheprovider
 .venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_native.py -q -p no:cacheprovider
 ```
+
+容量基准使用显式 DSN，不读取或输出凭据。默认固定负载为 2 个容量槽、每轮 8 个并发尝试、5 轮、每个已准入租约持有 250ms、最多等待 100ms：
+
+```powershell
+.venv/Scripts/python.exe -m evals.benchmark_agent_capacity `
+  --dsn $env:QIANZHI_ALIGNMENT_POSTGRES_DSN `
+  --output-path evals/langchain_alignment/capacity-benchmark-report.json
+```
+
+报告记录准入/拒绝等待、完成吞吐、峰值活动租约、`pg_stat_activity` 连接占用、环境与源码哈希，并删除随机测试 schema。结构门禁只验证容量和记账不变量，不用单台开发机的延迟作为生产阈值。
 
 阶段回归通过不代表差分全通过。新缺口、异常、基线变化都会失败；已登记缺口被修复时也会失败，要求人工核对证据并更新门禁。`latest-report.json` 分开保存默认链和原生高码路径的八项结果、环境版本、完整已安装上游版本与 lock 核验、测试输入/适配脚本/千智 Agent 源码摘要。报告是本次工作树的证据，修改代码后必须重新生成。
 
