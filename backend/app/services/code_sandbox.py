@@ -142,6 +142,7 @@ class QianzhiCodeSandbox:
         code: str,
         input_data: dict[str, Any],
         timeout_seconds: float | None = None,
+        enable_network: bool | None = None,
     ) -> CodeSandboxResult:
         started_at = time.time()
         normalized = language.lower().strip()
@@ -163,7 +164,12 @@ class QianzhiCodeSandbox:
             sorted(input_data.keys()),
             safe_log_preview(input_data),
         )
-        response_data = await self._request(language=running_language, code=runner, timeout_seconds=timeout_seconds)
+        response_data = await self._request(
+            language=running_language,
+            code=runner,
+            timeout_seconds=timeout_seconds,
+            enable_network=enable_network,
+        )
         data = response_data.get("data") or {}
         stdout = str(data.get("stdout") or "")
         error = data.get("error")
@@ -189,14 +195,27 @@ class QianzhiCodeSandbox:
         )
         return CodeSandboxResult(ok=True, stdout=visible_stdout, result=result)
 
-    async def _request(self, *, language: str, code: str, timeout_seconds: float | None = None) -> dict[str, Any]:
+    async def _request(
+        self,
+        *,
+        language: str,
+        code: str,
+        timeout_seconds: float | None = None,
+        enable_network: bool | None = None,
+    ) -> dict[str, Any]:
         url = settings.code_execution_endpoint.rstrip("/") + "/v1/sandbox/run"
         headers = {"X-Api-Key": settings.code_execution_api_key}
+        # None follows the platform default; an explicit False tightens the
+        # platform network policy but can never widen it.
+        effective_network = (
+            settings.code_execution_enable_network if enable_network is None else
+            (settings.code_execution_enable_network and enable_network)
+        )
         payload = {
             "language": language,
             "code": code,
             "preload": "",
-            "enable_network": settings.code_execution_enable_network,
+            "enable_network": effective_network,
         }
         read_timeout = timeout_seconds or settings.code_execution_read_timeout
         timeout = httpx.Timeout(
@@ -211,7 +230,7 @@ class QianzhiCodeSandbox:
             language,
             len(code or ""),
             hashlib.sha256((code or "").encode("utf-8")).hexdigest()[:16],
-            settings.code_execution_enable_network,
+            effective_network,
             settings.code_execution_connect_timeout,
             read_timeout,
             settings.code_execution_write_timeout,

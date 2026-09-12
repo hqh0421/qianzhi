@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from app.config import settings
 from app.core.agent.harness.backends import EnvironmentQuota, PlatformEnvironmentBackend
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
@@ -58,8 +59,16 @@ class FakeSandbox:
         self.ok = ok
         self.error = error
 
-    async def run(self, *, language, code, input_data, timeout_seconds=None):
-        self.record.append({"language": language, "code": code, "input": input_data, "timeout": timeout_seconds})
+    async def run(self, *, language, code, input_data, timeout_seconds=None, enable_network=None):
+        self.record.append(
+            {
+                "language": language,
+                "code": code,
+                "input": input_data,
+                "timeout": timeout_seconds,
+                "enable_network": enable_network,
+            }
+        )
         if self.error:
             from app.services.code_sandbox import CodeSandboxResult
 
@@ -229,9 +238,14 @@ def test_code_tool_uses_sandbox_and_truncates_output():
 
     first, second = asyncio.run(main())
     assert first.ok and first.data["stdout"] == "hell"
-    assert first.data["result"] == {"sum": 42}
+    # char limit 4 also bounds the rendered result: the object is dropped and
+    # only a bounded preview survives so the model context cannot be flooded
+    assert first.data["result"] is None
+    assert first.data["resultTruncated"] is True
+    assert len(first.data["resultPreview"]) == 4
     assert second.ok is False and "额度" in second.summary
     assert len(record) == 1 and record[0]["language"] == "python"
+    assert record[0]["enable_network"] == settings.code_execution_enable_network
 
 
 def test_code_failure_maps_to_deterministic_observation():
@@ -251,6 +265,74 @@ def test_code_failure_maps_to_deterministic_observation():
     result = asyncio.run(main())
     assert result.ok is False
     assert "boom" in result.summary
+
+
+def test_code_network_override_can_only_tighten():
+    record: list = []
+
+    class PolicySandbox(FakeSandbox):
+        pass
+
+    registry = build_registry([])
+    tightened = PlatformEnvironmentBackend(
+        registry,
+        code_sandbox=PolicySandbox(record),
+        network_tool_names=(),
+        code_enable_network=False,
+    )
+    tools = {tool.name: tool for tool in tightened.list_tools()}
+
+    import asyncio
+
+    async def main():
+        return await tools["run_code"].executor({"language": "python", "code": "x"}, None)
+
+    asyncio.run(main())
+    assert record[0]["enable_network"] is False
+
+    # None follows the platform setting; an explicit True can never widen it.
+    record.clear()
+    permissive = PlatformEnvironmentBackend(
+        build_registry([]),
+        code_sandbox=PolicySandbox(record),
+        network_tool_names=(),
+        code_enable_network=True,
+    )
+    tools = {tool.name: tool for tool in permissive.list_tools()}
+
+    async def main2():
+        return await tools["run_code"].executor({"language": "python", "code": "x"}, None)
+
+    asyncio.run(main2())
+    assert record[0]["enable_network"] == settings.code_execution_enable_network
+
+
+def test_oversized_result_is_dropped_with_preview_only():
+    class HugeResultSandbox(FakeSandbox):
+        async def run(self, **kwargs):
+            from app.services.code_sandbox import CodeSandboxResult
+
+            return CodeSandboxResult(ok=True, stdout="done", result={"blob": "x" * 5000})
+
+    registry = build_registry([])
+    backend = PlatformEnvironmentBackend(
+        registry,
+        quota=EnvironmentQuota(code_output_char_limit=100),
+        code_sandbox=HugeResultSandbox([]),
+        network_tool_names=(),
+    )
+    tools = {tool.name: tool for tool in backend.list_tools()}
+
+    import asyncio
+
+    async def main():
+        return await tools["run_code"].executor({"language": "python", "code": "x"}, None)
+
+    result = asyncio.run(main())
+    assert result.ok
+    assert result.data["result"] is None
+    assert result.data["resultTruncated"] is True
+    assert len(result.data["resultPreview"]) == 100
 
 
 def test_invalid_code_input_is_rejected_without_sandbox_call():

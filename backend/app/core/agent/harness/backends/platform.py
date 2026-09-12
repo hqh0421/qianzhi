@@ -11,6 +11,11 @@ H06 的第一批：把已有平台能力（工作区文件工具、代码沙箱�
 
 并发边界：配额计数属于后端实例。严格按运行隔离时，每次并发运行应构造独立
 后端实例；顺序复用同一实例时，配额随每次新运行重置（恢复运行保留余量）。
+
+装配边界：环境后端面向宿主显式提供工具的原生高码路径（`create_langgraph_agent`）
+或不含同名工具的独立注册表。legacy 运行时会自动装载平台静态注册表并向其注入
+Harness 工具，同名包装工具会触发"工具替换冲突"保护（这是有意的安全边界，
+防止宿主静默替换平台工具定义）；legacy 场景请仅注入平台注册表没有的新能力。
 """
 
 from __future__ import annotations
@@ -92,8 +97,16 @@ class PlatformEnvironmentBackend(BackendProtocol):
         network_tool_names: tuple[str, ...] = ("web_fetch",),
         include_code_execution: bool = True,
         code_sandbox=None,
+        code_enable_network: bool | None = None,
     ) -> None:
         self.quota = quota or EnvironmentQuota()
+        # The backend may only tighten the platform network policy for sandbox
+        # code, never widen it: None follows settings, False forces it off.
+        self._code_enable_network = (
+            settings.code_execution_enable_network
+            if code_enable_network is None
+            else (settings.code_execution_enable_network and code_enable_network)
+        )
         self._budget = _RunBudget()
         self._tool_names: tuple[str, ...] = tuple(file_tool_names) + tuple(network_tool_names)
         missing = [name for name in self._tool_names if registry.get(name) is None]
@@ -257,6 +270,7 @@ class PlatformEnvironmentBackend(BackendProtocol):
                 code=validated.code,
                 input_data=dict(validated.input_data),
                 timeout_seconds=self.quota.code_timeout_seconds,
+                enable_network=self._code_enable_network,
             )
         except Exception as exc:
             return AgentToolExecutionResult(
@@ -268,17 +282,22 @@ class PlatformEnvironmentBackend(BackendProtocol):
         stdout = str(sandbox_result.stdout or "")[: self.quota.code_output_char_limit]
         result_payload: Any = sandbox_result.result
         rendered = json.dumps(result_payload, ensure_ascii=False, default=str) if result_payload is not None else ""
+        oversized = len(rendered) > self.quota.code_output_char_limit
+        # An oversized result object is dropped entirely so the model context
+        # can never be flooded; only the bounded preview survives.
+        data = {
+            "stdout": stdout,
+            "result": None if oversized else result_payload,
+            "resultPreview": rendered[: self.quota.code_output_char_limit],
+            "resultTruncated": oversized,
+        }
         return AgentToolExecutionResult(
             ok=bool(sandbox_result.ok),
             summary=(
                 f"代码执行{'成功' if sandbox_result.ok else '失败'}"
                 + (f"：{str(sandbox_result.error or '')[:200]}" if sandbox_result.error else "")
             ),
-            data={
-                "stdout": stdout,
-                "result": result_payload,
-                "resultPreview": rendered[: self.quota.code_output_char_limit],
-            },
+            data=data,
             errors=[str(sandbox_result.error)[:200]] if sandbox_result.error else None,
         )
 
