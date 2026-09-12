@@ -232,7 +232,10 @@ def test_native_factory_attaches_budget_to_execution_registry():
             if any(message.type == "tool" for message in messages):
                 message = AIMessage(content="done")
             else:
-                message = AIMessage(content="", tool_calls=[{"id": "c1", "name": "file_write", "args": {"content": "x"}}])
+                message = AIMessage(
+                    content="",
+                    tool_calls=[{"id": "c1", "name": "file_write", "args": {"content": "x"}}],
+                )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
     class TwoCallModel(Model):
@@ -246,7 +249,6 @@ def test_native_factory_attaches_budget_to_execution_registry():
                 )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-    registry = build_registry(record)
     budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=1))
     agent = create_langgraph_agent(
         AgentDefinition(name="quota-native", tools=("file_read",)),
