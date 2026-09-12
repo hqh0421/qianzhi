@@ -58,14 +58,14 @@
 | H03 | 上下文压缩/卸载 | S1 | 长工具结果归档读取 | token 预算、摘要质量、tool pair 完整性、多模态 |
 | H04 | Skills 渐进加载 | S1 | 宿主授权的内容字典读取 | 标准 Skill 来源/schema/版本与真实执行关联 |
 | H05 | 长期记忆 | S1 | 本轮宿主文本/状态内容 | 跨会话 Store、namespace/权限、保留策略 |
-| H06 | 文件系统/沙箱 backend | S0 | Mock；已有平台工具，不等于完整 backend | 统一环境接口、配额、文件/网络隔离、供应商适配 |
+| H06 | 文件系统/沙箱 backend | S1 | `PlatformEnvironmentBackend` 以 reuse-only 统一注册文件工具、出站防护联网工具与既有代码沙箱；per-run 操作/字节/次数配额在副作用前强制，超限返回确定性 Observation；缺工具或禁用沙箱构造即拒绝 | 会话/跨运行配额治理、真实沙箱集成门禁、供应商适配与逃逸回归 |
 | H07 | Package/CLI/开发生命周期 | S0 | Python 内部示例 | init/validate/eval、包迁移、发布/回滚/兼容 |
 | Q01 | 上游差分行为基准 | S1 | 固定八项：默认链 5 一致/3 未支持，原生路径 7 一致/1 未支持；另有 10 组边界检查 | 扩展全矩阵、审批编辑、状态更新、真实故障用例；边界回归不计上游差分覆盖 |
 | Q02 | 真实持久化与故障注入 | S1 | PostgreSQL 17.11 的 18 项真实门禁覆盖子进程退出、提交窗口、竞争、fencing、容量背压、租约断连、持久 ticket 状态机与 lease handoff；专用 qianzhi_alignment 隔离开发流量 | DB 整体宕机/主从切换、真实网络分区、外部服务与完整多租户端到端门禁 |
 | Q03 | 并发/长稳/性能基准 | S1 | PostgreSQL 17.11 单机固定突发负载报告，记录准入/拒绝等待、完成吞吐、峰值租约和连接占用 | 多实例固定硬件矩阵、资源/成本、持续吞吐与 24h 长稳 |
 | Q04 | 真实任务质量与发布门禁 | S0 | 无上游对照数据集 | 同模型/工具的固定任务集、置信区间、回滚证据 |
 
-当前分布：S0=3，S1=12，S2=9，S3=0，S4=0；不换算百分比。R03 已完成真实多进程所有权、fencing、容量准入、单机固定突发负载、持久 ticket 状态机及 Runtime lease handoff，但没有用户排队 API、网络分区或多实例持续负载证据，因此仍为 S2。Q03 因可复现机器报告维持 S1，不代表已建立生产容量阈值。H02、R01 和 R05 同样已有局部闭环，仍无完整上游差分和生产故障门禁。R06 的 Native 持久事件、默认链和前端续传已接通，仍缺 OTel 与生产流量门禁；F06 已迁移默认链，但尚无真实供应商和完整扩展差分，均不能提升为 S3。
+当前分布：S0=2，S1=13，S2=9，S3=0，S4=0；不换算百分比。R03 已完成真实多进程所有权、fencing、容量准入、单机固定突发负载、持久 ticket 状态机及 Runtime lease handoff，但没有用户排队 API、网络分区或多实例持续负载证据，因此仍为 S2。Q03 因可复现机器报告维持 S1，不代表已建立生产容量阈值。H02、R01 和 R05 同样已有局部闭环，仍无完整上游差分和生产故障门禁。R06 的 Native 持久事件、默认链和前端续传已接通，仍缺 OTel 与生产流量门禁；F06 已迁移默认链，但尚无真实供应商和完整扩展差分，均不能提升为 S3。
 
 ## 4. 实施批次与依赖
 
@@ -97,7 +97,18 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（R03/Q02/Q03/B2 第五批之二：ticket → lease handoff）
+## 5. 当前闭环目标（H06 第一批：平台环境后端）
+
+- 状态：本批局部闭环完成。
+- 对齐模板：环境后端只复用已注册宿主能力（reuse-only），不打开新的本机路径/URL/数据库入口；代码执行只经既有 `QianzhiCodeSandbox` 服务；资源消耗按运行记账并在副作用前强制；审批与工具所有权语义继承原始定义。
+- 本批范围：新增 `harness/backends/platform.py`（`PlatformEnvironmentBackend` + `EnvironmentQuota` + `PlatformEnvironmentMiddleware`）。文件能力包装注册的 file_* 工具定义（同 schema 同审批标记，仅换配额执行器）；联网能力包装出站防护的 `web_fetch`/`web_search`；`run_code` 经沙箱服务执行 python/javascript，输出截断、超时受配额约束；缺工具、禁用沙箱时构造即失败（fail closed）。
+- 退出条件：配额（文件操作数/写入字节/联网次数/代码次数）确定性生效且超限返回 ok=False Observation 而非异常；被拒调用不得触达底层工具；每次新运行重置预算、审批恢复保留余量；注册表缺工具或 `code_sandbox_enabled=false` 时构造拒绝；产品、技术与进度文档同步；独立提交并推送 `v2`。
+- 验证：新增 `tests/test_harness_platform_backend.py` 11 项（fail-closed 构造、reuse-only 包装、操作/字节记账、写入预算副作用前拒绝、联网配额、runtime_context 透传、代码输出截断、失败映射确定性 Observation、非法参数不触达沙箱、中间件重置/恢复语义、底层异常转 Observation）全部通过；后端全量 `883 passed, 4 skipped`；修改范围 Ruff 通过。
+- 边界：配额计数属于后端实例，并发运行需各自构造实例（顺序复用按运行重置）；代码沙箱的真实集成门禁（网络隔离、资源配额、逃逸回归）与跨运行/跨会话配额治理未做；`file_write` 字节预检只覆盖文本 content，不覆盖二进制路径。
+- 非目标：任意本机路径访问、独立容器供应商适配、不可信模板隔离（V2 P0 由工作流域承接）、跨会话记忆。
+- 下一闭环：与真实沙箱服务的集成门禁（配额、网络开关、超时），以及高码示例把环境后端接入 `create_agent()` 的端到端场景。
+
+### 上一闭环（R03/Q02/Q03/B2 第五批之二：ticket → lease handoff）
 
 - 状态：本批局部闭环完成。
 - 对齐模板：Runtime 只能领取自己的公平队首票据；等待不持有运行租约连接；claim 有效期内取得 thread/容量锁与 fencing lease 后才完成票据；容量竞争失败退回，异常/超时/取消清理活动票据；相同 thread 并发请求不得共享或取消对方票据；公共超时语义保持兼容。
@@ -351,5 +362,5 @@
 本批复现命令（工作目录 backend）：
 
 ```powershell
-.venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_postgres_persistence.py evals/langchain_alignment/test_alignment.py evals/langchain_alignment/test_native.py tests/test_agent_langgraph_adapter.py tests/test_agent_langgraph_tool_transactions.py tests/test_agent_lifecycle_reliability.py tests/test_agent_three_layer.py tests/test_agent_harness.py tests/test_agent_approval_resume.py tests/test_plan_runtime.py tests/test_agent_runtime_state_scope.py tests/test_agent_v1_guardrails.py tests/test_super_agent_tool_policy.py tests/test_subagent_execution_strategy.py tests/test_workspace_agent_run_service.py tests/test_agent_model_policy.py tests/test_agent_node_definition_execution.py tests/test_tool_discovery.py tests/test_workspace_agent_approval_persistence.py tests/test_workspace_agent_tool_registry.py tests/test_agent_acceptance.py tests/test_builtin_agent_catalog.py tests/test_workspace_agent_routing.py -q -p no:cacheprovider
+.venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_postgres_persistence.py evals/langchain_alignment/test_alignment.py evals/langchain_alignment/test_native.py tests/test_agent_langgraph_adapter.py tests/test_agent_langgraph_tool_transactions.py tests/test_agent_lifecycle_reliability.py tests/test_agent_three_layer.py tests/test_agent_harness.py tests/test_harness_platform_backend.py tests/test_agent_approval_resume.py tests/test_plan_runtime.py tests/test_agent_runtime_state_scope.py tests/test_agent_v1_guardrails.py tests/test_super_agent_tool_policy.py tests/test_subagent_execution_strategy.py tests/test_workspace_agent_run_service.py tests/test_agent_model_policy.py tests/test_agent_node_definition_execution.py tests/test_tool_discovery.py tests/test_workspace_agent_approval_persistence.py tests/test_workspace_agent_tool_registry.py tests/test_agent_acceptance.py tests/test_builtin_agent_catalog.py tests/test_workspace_agent_routing.py -q -p no:cacheprovider
 ```

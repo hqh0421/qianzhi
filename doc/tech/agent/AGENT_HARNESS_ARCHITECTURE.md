@@ -52,7 +52,7 @@ Mock POST/PUT/PATCH/DELETE 路由自动携带 `requires_approval`；恢复或执
 
 该机制是确定性长工具结果卸载，不宣称已经实现模型摘要或总 token 预算治理。存储跟随运行快照，不是跨会话长期记忆服务。
 
-`skills=[路径]`、`memory=[路径]` 和自定义 `state_schema` 明确拒绝，不再静默接受无效配置。任意本机路径、独立 Workspace/Filesystem/Sandbox backend、自动提取跨会话记忆仍待独立实现和验收；现有文件/Skill/RPA 工具可通过已注册能力引用复用。
+`skills=[路径]`、`memory=[路径]` 和自定义 `state_schema` 明确拒绝，不再静默接受无效配置。独立 Workspace/Filesystem/Sandbox backend 第一批已落地：`harness/backends/platform.py` 的 `PlatformEnvironmentBackend` 以 reuse-only 方式统一注册文件工具、出站防护联网工具与既有代码沙箱，按运行强制操作/字节/次数配额，缺工具或禁用沙箱时构造拒绝。任意本机路径仍明确拒绝；跨会话记忆与真实沙箱逃逸回归仍待实现。
 
 ## 5. 恢复边界
 
