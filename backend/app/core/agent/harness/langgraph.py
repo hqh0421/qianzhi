@@ -20,6 +20,7 @@ def create_langgraph_agent(
     middleware=(),
     persistence=None,
     subagents: tuple[NativeSubAgentSpec, ...] = (),
+    resource_budget=None,
 ) -> LangGraphRuntime:
     """The trusted host resolves identity, tool implementations, model and persistence.
 
@@ -66,6 +67,8 @@ def create_langgraph_agent(
         raise ValueError("Host, subagent and middleware tools must exactly match AgentDefinition.tools")
     for tool in available.values():
         registry.register(tool)
+    if resource_budget is not None:
+        registry.attach_resource_budget(resource_budget)
     child_runtimes = {
         spec.definition.name: create_langgraph_agent(
             spec.definition,
@@ -74,6 +77,7 @@ def create_langgraph_agent(
             checkpointer=checkpointer,
             revision=f"{revision}:subagent:{spec.definition.name}",
             persistence=persistence,
+            resource_budget=resource_budget,
         )
         for spec in subagents
     }

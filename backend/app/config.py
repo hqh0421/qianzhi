@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     agent_native_capacity_wait_seconds: float = Field(default=1, ge=0, le=30)
     # Native is the V2 default; deployments can explicitly select Legacy for rollback.
     agent_runtime_backend: Literal["legacy", "native"] = "native"
+    # Per-run environment resource quotas (file ops / write bytes / network calls)
+    # enforced inside AgentToolRegistry.execute before any tool side effect.
+    agent_environment_quota_enabled: bool = False
+    agent_environment_quota_max_file_operations: int = 40
+    agent_environment_quota_max_file_bytes: int = 4_000_000
+    agent_environment_quota_max_network_requests: int = 10
     # Versioned system prompts: baseline-v1 is replayable; v2 uses PromptBlock composition.
     agent_prompt_profile_version: str = "v2"
 

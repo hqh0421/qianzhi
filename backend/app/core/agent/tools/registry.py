@@ -75,6 +75,11 @@ def _strip_unknown_fields(model_cls: type[BaseModel], payload: dict[str, Any]) -
 class AgentToolRegistry:
     def __init__(self):
         self._tools: dict[str, AgentToolDefinition] = {}
+        self._resource_budget = None
+
+    def attach_resource_budget(self, budget) -> None:
+        """Per-run environment quota ledger; see app.core.agent.environment_quota."""
+        self._resource_budget = budget
 
     def register(self, definition: AgentToolDefinition) -> None:
         self._tools[definition.name] = definition
@@ -90,6 +95,8 @@ class AgentToolRegistry:
         for tool in self._tools.values():
             if tool.name in allowed_tool_names:
                 filtered_registry.register(tool)
+        # Subagent child views inherit the run's environment budget.
+        filtered_registry._resource_budget = self._resource_budget
         return filtered_registry
 
     async def execute(
@@ -141,6 +148,10 @@ class AgentToolRegistry:
             executor_payload = validated.model_dump()
             if runtime_context:
                 executor_payload.update(runtime_context)
+            if self._resource_budget is not None:
+                rejection = self._resource_budget.check_and_reserve(tool_name, executor_payload)
+                if rejection is not None:
+                    return rejection
             from app.core.agent.framework.lifecycle import active_lifecycle
 
             lifecycle = active_lifecycle.get()
@@ -150,6 +161,8 @@ class AgentToolRegistry:
                 for mw in lifecycle.middleware:
                     await mw.before_tool_execution(deepcopy(lifecycle.context), deepcopy(call))
             result = await definition.executor(executor_payload, session)
+            if self._resource_budget is not None:
+                self._resource_budget.account_read_bytes(tool_name, result)
             if lifecycle:
                 output = result.to_dict()
                 for mw in reversed(lifecycle.middleware):

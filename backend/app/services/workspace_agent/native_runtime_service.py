@@ -108,11 +108,18 @@ async def run_native_workspace_agent(
         execution_mode=execution_strategy,
     )
     persistence = agent_native_runtime_resources.persistence
+    from app.core.agent.environment_quota import RunResourceBudget, resolve_agent_environment_quota
+
+    resource_budget = None
+    quota = resolve_agent_environment_quota()
+    if quota is not None:
+        resource_budget = RunResourceBudget(quota=quota)
     runtime = create_langgraph_agent(
         definition,
         model_config=model_config,
         tools=direct_tools,
         subagents=specs,
+        resource_budget=resource_budget,
         middleware=(
             *((RequiredPlanMiddleware(),) if execution_strategy == "plan_and_execute" else ()),
             DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),

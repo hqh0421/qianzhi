@@ -21,12 +21,13 @@ Harness 工具，同名包装工具会触发"工具替换冲突"保护（这是�
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
+from app.core.agent.environment_quota import EnvironmentQuota, RunResourceBudget  # re-exported for harness callers
 from app.core.agent.harness.backends.protocol import BackendProtocol
 from app.core.agent.harness.middleware.mock_backend import MockBackendMiddleware
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
@@ -44,35 +45,6 @@ NETWORK_TOOLS: frozenset[str] = frozenset({"web_fetch", "web_search"})
 CODE_TOOL_NAME = "run_code"
 
 _QUOTA_EXHAUSTED_SUMMARY = "环境资源额度已用尽，本次运行不能再执行该类操作。"
-
-
-@dataclass(frozen=True)
-class EnvironmentQuota:
-    """Per-run resource budgets enforced host-side, before any side effect."""
-
-    max_file_operations: int = 40
-    max_file_bytes: int = 4_000_000
-    max_network_requests: int = 10
-    max_code_executions: int = 5
-    code_timeout_seconds: float = 30.0
-    code_output_char_limit: int = 20_000
-    code_max_source_chars: int = 100_000
-
-
-@dataclass
-class _RunBudget:
-    file_operations: int = 0
-    file_bytes: int = 0
-    network_requests: int = 0
-    code_executions: int = 0
-
-    def snapshot(self) -> dict[str, int]:
-        return {
-            "fileOperations": self.file_operations,
-            "fileBytes": self.file_bytes,
-            "networkRequests": self.network_requests,
-            "codeExecutions": self.code_executions,
-        }
 
 
 class RunCodeInput(BaseModel):
@@ -100,6 +72,7 @@ class PlatformEnvironmentBackend(BackendProtocol):
         code_enable_network: bool | None = None,
     ) -> None:
         self.quota = quota or EnvironmentQuota()
+        self._code_executions = 0
         # The backend may only tighten the platform network policy for sandbox
         # code, never widen it: None follows settings, False forces it off.
         self._code_enable_network = (
@@ -107,7 +80,7 @@ class PlatformEnvironmentBackend(BackendProtocol):
             if code_enable_network is None
             else (settings.code_execution_enable_network and code_enable_network)
         )
-        self._budget = _RunBudget()
+        self._budget = RunResourceBudget(quota=self.quota)
         self._tool_names: tuple[str, ...] = tuple(file_tool_names) + tuple(network_tool_names)
         missing = [name for name in self._tool_names if registry.get(name) is None]
         if missing:
@@ -134,7 +107,8 @@ class PlatformEnvironmentBackend(BackendProtocol):
 
     def reset(self) -> None:
         """Fresh per-run budget; the middleware calls this before new runs."""
-        self._budget = _RunBudget()
+        self._budget = RunResourceBudget(quota=self.quota)
+        self._code_executions = 0
 
     async def execute_tool(
         self,
@@ -164,48 +138,6 @@ class PlatformEnvironmentBackend(BackendProtocol):
 
         return replace(definition, executor=executor)
 
-    def _is_network_tool(self, name: str) -> bool:
-        return name in NETWORK_TOOLS
-
-    def _is_file_tool(self, name: str) -> bool:
-        return name not in NETWORK_TOOLS and name != CODE_TOOL_NAME
-
-    def _reject_over_budget(self, tool_name: str, payload: dict[str, Any]) -> AgentToolExecutionResult | None:
-        budget = self._budget
-        if self._is_file_tool(tool_name):
-            if budget.file_operations >= self.quota.max_file_operations:
-                return AgentToolExecutionResult(ok=False, summary=_QUOTA_EXHAUSTED_SUMMARY)
-            if tool_name in FILE_WRITE_TOOLS:
-                incoming = len(str(payload.get("content") or "").encode("utf-8"))
-                if budget.file_bytes + incoming > self.quota.max_file_bytes:
-                    return AgentToolExecutionResult(
-                        ok=False,
-                        summary=(
-                            f"环境写入额度不足：本次约 {incoming} 字节，"
-                            f"已用 {budget.file_bytes}/{self.quota.max_file_bytes} 字节。"
-                        ),
-                    )
-        elif self._is_network_tool(tool_name):
-            if budget.network_requests >= self.quota.max_network_requests:
-                return AgentToolExecutionResult(ok=False, summary=_QUOTA_EXHAUSTED_SUMMARY)
-        else:
-            if budget.code_executions >= self.quota.max_code_executions:
-                return AgentToolExecutionResult(ok=False, summary=_QUOTA_EXHAUSTED_SUMMARY)
-        return None
-
-    def _account_call(self, tool_name: str, payload: dict[str, Any], result: AgentToolExecutionResult) -> None:
-        budget = self._budget
-        if self._is_file_tool(tool_name):
-            budget.file_operations += 1
-            if tool_name in FILE_WRITE_TOOLS:
-                budget.file_bytes += len(str(payload.get("content") or "").encode("utf-8"))
-            elif isinstance(result.data, dict) and isinstance(result.data.get("size"), int):
-                budget.file_bytes += int(result.data["size"])
-        elif self._is_network_tool(tool_name):
-            budget.network_requests += 1
-        else:
-            budget.code_executions += 1
-
     async def _run_shared_tool(
         self,
         tool_name: str,
@@ -222,7 +154,7 @@ class PlatformEnvironmentBackend(BackendProtocol):
                 ok=False,
                 summary=f"环境工具 {tool_name} 不在当前注册表中",
             )
-        rejection = self._reject_over_budget(tool_name, payload)
+        rejection = self._budget.check_and_reserve(tool_name, payload)
         if rejection is not None:
             return rejection
         if runtime_context:
@@ -235,14 +167,13 @@ class PlatformEnvironmentBackend(BackendProtocol):
                 summary=f"环境工具 {tool_name} 执行失败：{str(exc)[:200]}",
                 errors=[str(exc)[:200]],
             )
-        self._account_call(tool_name, payload, result)
+        self._budget.account_read_bytes(tool_name, result)
         return result
 
     async def _run_code(self, payload: dict[str, Any]) -> AgentToolExecutionResult:
         if self._code_sandbox is None:
             return AgentToolExecutionResult(ok=False, summary="代码执行环境未启用")
-        budget = self._budget
-        if budget.code_executions >= self.quota.max_code_executions:
+        if self._code_executions >= self.quota.max_code_executions:
             return AgentToolExecutionResult(ok=False, summary=_QUOTA_EXHAUSTED_SUMMARY)
         code = str(payload.get("code") or "")
         if len(code) > self.quota.code_max_source_chars:
@@ -278,7 +209,7 @@ class PlatformEnvironmentBackend(BackendProtocol):
                 summary=f"代码沙箱调用失败：{str(exc)[:200]}",
                 errors=[str(exc)[:200]],
             )
-        budget.code_executions += 1
+        self._code_executions += 1
         stdout = str(sandbox_result.stdout or "")[: self.quota.code_output_char_limit]
         result_payload: Any = sandbox_result.result
         rendered = json.dumps(result_payload, ensure_ascii=False, default=str) if result_payload is not None else ""
@@ -320,7 +251,7 @@ class PlatformEnvironmentBackend(BackendProtocol):
         )
 
     def budget_snapshot(self) -> dict[str, int]:
-        return self._budget.snapshot()
+        return {**self._budget.snapshot(), "codeExecutions": self._code_executions}
 
 
 class PlatformEnvironmentMiddleware(MockBackendMiddleware):

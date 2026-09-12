@@ -52,7 +52,7 @@ Mock POST/PUT/PATCH/DELETE 路由自动携带 `requires_approval`；恢复或执
 
 该机制是确定性长工具结果卸载，不宣称已经实现模型摘要或总 token 预算治理。存储跟随运行快照，不是跨会话长期记忆服务。
 
-`skills=[路径]`、`memory=[路径]` 和自定义 `state_schema` 明确拒绝，不再静默接受无效配置。独立 Workspace/Filesystem/Sandbox backend 前两批已落地：`harness/backends/platform.py` 的 `PlatformEnvironmentBackend` 以 reuse-only 方式统一注册文件工具、出站防护联网工具与既有代码沙箱，按运行强制操作/字节/次数配额，缺工具或禁用沙箱时构造拒绝；`run_code` 网络策略只能相对平台默认收紧，超限结果对象整体丢弃并保留有界 preview；真实沙箱集成门禁（双语言执行、超时、配额、不可达）以 `QIANZHI_RUN_INTEGRATION_TESTS=1` 运行，高码示例见 `examples/platform_environment.py`（原生 Harness 路径；legacy 注入同名包装工具会被防替换冲突拒绝）。任意本机路径仍明确拒绝；跨会话记忆、Runtime 层配额下沉与逃逸回归仍待实现。
+`skills=[路径]`、`memory=[路径]` 和自定义 `state_schema` 明确拒绝，不再静默接受无效配置。独立 Workspace/Filesystem/Sandbox backend 前两批已落地：`harness/backends/platform.py` 的 `PlatformEnvironmentBackend` 以 reuse-only 方式统一注册文件工具、出站防护联网工具与既有代码沙箱，按运行强制操作/字节/次数配额，缺工具或禁用沙箱时构造拒绝；`run_code` 网络策略只能相对平台默认收紧，超限结果对象整体丢弃并保留有界 preview；真实沙箱集成门禁（双语言执行、超时、配额、不可达）以 `QIANZHI_RUN_INTEGRATION_TESTS=1` 运行，高码示例见 `examples/platform_environment.py`（原生 Harness 路径；legacy 注入同名包装工具会被防替换冲突拒绝）。第三批完成 Runtime 层配额下沉：`AgentToolRegistry.execute` 挂载 `RunResourceBudget` 在副作用前检查并预留，legacy 与原生链（含子智能体）平台自有工具统一受 `AGENT_ENVIRONMENT_QUOTA_*` 治理，不再依赖 Harness 注入包装。任意本机路径仍明确拒绝；跨会话记忆与逃逸回归仍待实现。
 
 ## 5. 恢复边界
 

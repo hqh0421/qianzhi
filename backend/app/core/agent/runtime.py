@@ -744,6 +744,7 @@ class AgentRuntime:
         extra_tools: Sequence[AgentToolDefinition] | None = None,
         extra_subagents: Sequence[SubAgentDefinition] | None = None,
         strict_tool_scope: bool = False,
+        resource_quota=None,
     ) -> AgentRuntimeRunResponse:
         """Run the agent loop.
 
@@ -925,6 +926,14 @@ class AgentRuntime:
             )
         _attach_workflow_tools_to_subagent(full_registry, default_subagent_registry)
         _attach_integration_tools_to_workflow_subagent(full_registry, default_subagent_registry)
+        if resource_quota is None:
+            from app.core.agent.environment_quota import resolve_agent_environment_quota
+
+            resource_quota = resolve_agent_environment_quota()
+        if resource_quota is not None:
+            from app.core.agent.environment_quota import RunResourceBudget
+
+            full_registry.attach_resource_budget(RunResourceBudget(quota=resource_quota))
         requested_tool_names = _resolve_requested_tool_names(request)
         subagent_registry, subagent_internal_tools = _resolve_subagent_scope(
             default_subagent_registry,

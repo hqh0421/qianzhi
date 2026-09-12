@@ -97,18 +97,21 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（H06 第二批：真实沙箱门禁、网络收紧与大结果治理）
+## 5. 当前闭环目标（H06 第三批：Runtime 层配额下沉）
 
-- 状态：本批局部闭环完成。第一批（reuse-only 统一环境面与按运行配额）结论见文末"上一闭环"。
+- 状态：本批局部闭环完成。第一、二批（reuse-only 统一环境面、按运行配额、真实沙箱门禁与网络收紧）结论见文末"上一闭环"。
 - 对齐模板：环境后端只复用已注册宿主能力（reuse-only），不打开新的本机路径/URL/数据库入口；代码执行只经既有 `QianzhiCodeSandbox` 服务；资源消耗按运行记账并在副作用前强制；审批与工具所有权语义继承原始定义。
-- 本批范围（第二批）：`QianzhiCodeSandbox.run` 支持按调用 `enable_network` 覆盖（后端只能收紧平台策略、不能放大）；超限代码结果对象整体丢弃、仅保留有界 preview 与 `resultTruncated` 标记，模型上下文不可被结果洪泛；新增 6 项真实沙箱集成门禁（`QIANZHI_RUN_INTEGRATION_TESTS=1`，含真实 python/javascript 执行、后端超时包含失控代码、真实执行配额、服务不可达确定性 Observation、非法输入不触达沙箱）与高码端到端示例 `examples/platform_environment.py`（原生 Harness 路径装配环境后端）。
+- 本批范围（第三批）：配额从 Harness 包装下沉为 Runtime 注册表域能力——`AgentToolRegistry` 增加运行账本挂载点，`execute` 在副作用前同步检查并预留（写入字节按 payload 预留、读入字节按结果补充），`filtered()` 子视图继承账本；legacy `AgentRuntime.run` 与原生 `create_langgraph_agent`（含子智能体递归与默认监督链）共享 `app/core/agent/environment_quota.py` 的 `EnvironmentQuota`/`RunResourceBudget`，部署开关 `AGENT_ENVIRONMENT_QUOTA_ENABLED`（默认关闭）与上限由配置决定； Harness 后端去重为复用同一共享账本。平台自有工具在两条执行链上从此都受配额治理，且不触碰 legacy 工具防替换边界。
+- 上一批范围（第二批）：`QianzhiCodeSandbox.run` 支持按调用 `enable_network` 覆盖（后端只能收紧平台策略、不能放大）；超限代码结果对象整体丢弃、仅保留有界 preview 与 `resultTruncated` 标记，模型上下文不可被结果洪泛；新增 6 项真实沙箱集成门禁（`QIANZHI_RUN_INTEGRATION_TESTS=1`，含真实 python/javascript 执行、后端超时包含失控代码、真实执行配额、服务不可达确定性 Observation、非法输入不触达沙箱）与高码端到端示例 `examples/platform_environment.py`（原生 Harness 路径装配环境后端）。
 - 装配边界澄清：legacy 运行时自动装载平台静态注册表，向其注入同名包装工具会触发"工具替换冲突"保护（有意的防替换安全边界）；环境后端面向宿主显式供工具的原生高码路径，示例与文档已同步该约束。
 - 本批范围：新增 `harness/backends/platform.py`（`PlatformEnvironmentBackend` + `EnvironmentQuota` + `PlatformEnvironmentMiddleware`）。文件能力包装注册的 file_* 工具定义（同 schema 同审批标记，仅换配额执行器）；联网能力包装出站防护的 `web_fetch`/`web_search`；`run_code` 经沙箱服务执行 python/javascript，输出截断、超时受配额约束；缺工具、禁用沙箱时构造即失败（fail closed）。
 - 退出条件：配额（文件操作数/写入字节/联网次数/代码次数）确定性生效且超限返回 ok=False Observation 而非异常；被拒调用不得触达底层工具；每次新运行重置预算、审批恢复保留余量；注册表缺工具或 `code_sandbox_enabled=false` 时构造拒绝；产品、技术与进度文档同步；独立提交并推送 `v2`。
-- 验证：第二批在真实沙箱上 `6 passed`（20 秒，覆盖双语言执行、超时、配额、不可达与非法输入）；单元门禁扩至 13 项（新增网络收紧/跟随、超限结果丢弃）；后端全量 `885 passed, 10 skipped`；修改范围 Ruff 通过。第一批验证：`tests/test_harness_platform_backend.py` 11 项（fail-closed 构造、reuse-only 包装、操作/字节记账、写入预算副作用前拒绝、联网配额、runtime_context 透传、代码输出截断、失败映射确定性 Observation、非法参数不触达沙箱、中间件重置/恢复语义、底层异常转 Observation）；当时全量 `883 passed, 4 skipped`。
-- 边界：配额计数属于后端实例，并发运行需各自构造实例（顺序复用按运行重置）；沙箱出网行为由沙箱服务自身治理，本批只保证"只能收紧"的传递契约；`file_write` 字节预检只覆盖文本 content，不覆盖二进制路径；逃逸回归与独立容器供应商适配未做。
+- 验证：第三批新增 `tests/test_agent_runtime_resource_quota.py` 8 项（注册表级副作用前拒绝与字节预留、校验阶段仍生效、字节预算、联网/未分类分类、filtered 继承、settings 门控、legacy 全链配额生效、原生工厂账本透传及同轮第二次调用被拒）；后端全量 `893 passed, 10 skipped`；修改范围 Ruff 通过。第二批验证：真实沙箱 `6 passed`（20 秒，覆盖双语言执行、超时、配额、不可达与非法输入）；单元门禁扩至 13 项；全量 `885 passed, 10 skipped`。第一批验证：`tests/test_harness_platform_backend.py` 11 项（fail-closed 构造、reuse-only 包装、操作/字节记账、写入预算副作用前拒绝、联网配额、runtime_context 透传、代码输出截断、失败映射确定性 Observation、非法参数不触达沙箱、中间件重置/恢复语义、底层异常转 Observation）；当时全量 `883 passed, 4 skipped`。
+- 边界：Runtime 账本按运行实例挂载；Harness 后端在宿主自供工具的独立路径上仍持自身账本（两条机制共用同一配额定义，勿在同一次运行叠加）；进入执行的调用即消耗操作配额（异常失败同样计数）；沙箱出网行为由沙箱服务自身治理，本批只保证"只能收紧"的传递契约；`file_write` 字节预检只覆盖文本 content，不覆盖二进制路径；逃逸回归与独立容器供应商适配未做。
 - 非目标：任意本机路径访问、不可信模板隔离（V2 P0 由工作流域承接）、跨会话记忆。
-- 下一闭环：把平台文件/联网工具的配额治理下沉为 Runtime 注册表层的能力（legacy 注入防替换边界之外），以及独立沙箱供应商适配与逃逸回归。
+- 下一闭环：独立沙箱供应商适配与逃逸回归（文件系统/网络/资源维度），以及配额消耗的可观测展示（公共事件/响应字段）。
+
+### 上一闭环（H06 第二批：真实沙箱门禁、网络收紧与大结果治理）
 
 ### 上一闭环（H06 第一批：平台环境后端）
 
