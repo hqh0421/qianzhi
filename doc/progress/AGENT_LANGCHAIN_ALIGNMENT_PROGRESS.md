@@ -58,14 +58,14 @@
 | H03 | 上下文压缩/卸载 | S1 | 长工具结果归档读取 | token 预算、摘要质量、tool pair 完整性、多模态 |
 | H04 | Skills 渐进加载 | S1 | 宿主授权的内容字典读取 | 标准 Skill 来源/schema/版本与真实执行关联 |
 | H05 | 长期记忆 | S1 | 本轮宿主文本/状态内容 | 跨会话 Store、namespace/权限、保留策略 |
-| H06 | 文件系统/沙箱 backend | S1 | `PlatformEnvironmentBackend` 以 reuse-only 统一注册文件工具、出站防护联网工具与既有代码沙箱；per-run 操作/字节/次数配额在副作用前强制，超限返回确定性 Observation；缺工具或禁用沙箱构造即拒绝 | 会话/跨运行配额治理、真实沙箱集成门禁、供应商适配与逃逸回归 |
+| H06 | 文件系统/沙箱 backend | S2 | `PlatformEnvironmentBackend` 以 reuse-only 统一注册文件工具、出站防护联网工具与既有代码沙箱；per-run 操作/字节/次数配额在 Runtime 注册表层强制（两条执行链含子智能体）；真实沙箱集成门禁（双语言/超时/配额/不可达）与隔离实证门禁（网络收紧 syscall 阻断、凭据不泄漏、文件系统掩蔽）通过 | 跨运行/会话配额治理、配额可观测展示、多供应商适配矩阵 |
 | H07 | Package/CLI/开发生命周期 | S0 | Python 内部示例 | init/validate/eval、包迁移、发布/回滚/兼容 |
 | Q01 | 上游差分行为基准 | S1 | 固定八项：默认链 5 一致/3 未支持，原生路径 7 一致/1 未支持；另有 10 组边界检查 | 扩展全矩阵、审批编辑、状态更新、真实故障用例；边界回归不计上游差分覆盖 |
 | Q02 | 真实持久化与故障注入 | S1 | PostgreSQL 17.11 的 18 项真实门禁覆盖子进程退出、提交窗口、竞争、fencing、容量背压、租约断连、持久 ticket 状态机与 lease handoff；专用 qianzhi_alignment 隔离开发流量 | DB 整体宕机/主从切换、真实网络分区、外部服务与完整多租户端到端门禁 |
 | Q03 | 并发/长稳/性能基准 | S1 | PostgreSQL 17.11 单机固定突发负载报告，记录准入/拒绝等待、完成吞吐、峰值租约和连接占用 | 多实例固定硬件矩阵、资源/成本、持续吞吐与 24h 长稳 |
 | Q04 | 真实任务质量与发布门禁 | S0 | 无上游对照数据集 | 同模型/工具的固定任务集、置信区间、回滚证据 |
 
-当前分布：S0=2，S1=13，S2=9，S3=0，S4=0；不换算百分比。R03 已完成真实多进程所有权、fencing、容量准入、单机固定突发负载、持久 ticket 状态机及 Runtime lease handoff，但没有用户排队 API、网络分区或多实例持续负载证据，因此仍为 S2。Q03 因可复现机器报告维持 S1，不代表已建立生产容量阈值。H02、R01 和 R05 同样已有局部闭环，仍无完整上游差分和生产故障门禁。R06 的 Native 持久事件、默认链和前端续传已接通，仍缺 OTel 与生产流量门禁；F06 已迁移默认链，但尚无真实供应商和完整扩展差分，均不能提升为 S3。
+当前分布：S0=2，S1=12，S2=10，S3=0，S4=0；不换算百分比。R03 已完成真实多进程所有权、fencing、容量准入、单机固定突发负载、持久 ticket 状态机及 Runtime lease handoff，但没有用户排队 API、网络分区或多实例持续负载证据，因此仍为 S2。Q03 因可复现机器报告维持 S1，不代表已建立生产容量阈值。H06 已具备统一环境面、Runtime 层配额、真实沙箱集成与隔离实证门禁，但无多供应商矩阵与跨会话配额治理，保持 S2。H02、R01 和 R05 同样已有局部闭环，仍无完整上游差分和生产故障门禁。R06 的 Native 持久事件、默认链和前端续传已接通，仍缺 OTel 与生产流量门禁；F06 已迁移默认链，但尚无真实供应商和完整扩展差分，均不能提升为 S3。
 
 ## 4. 实施批次与依赖
 
@@ -97,21 +97,22 @@
 
 结论：三层职责和局部实现已经建立，但整体未完善；Framework/Runtime 多数能力仍为 S1/S2，Harness 的 Backend、Store、Package/CLI 仍有明显缺口。Prompt V2 已完成模块化与可回放结构，本批补齐静态质量门禁和最终运行 Prompt 归因，但尚无证据称真实任务质量已优化。
 
-## 5. 当前闭环目标（H06 第三批：Runtime 层配额下沉）
+## 5. 当前闭环目标（H06 第四批：沙箱隔离实证门禁）
 
-- 状态：本批局部闭环完成。第一、二批（reuse-only 统一环境面、按运行配额、真实沙箱门禁与网络收紧）结论见文末"上一闭环"。
+- 状态：本批局部闭环完成。第一至三批（reuse-only 统一环境面、按运行配额、真实沙箱集成门禁、Runtime 层配额下沉）结论见文末"上一闭环"。
 - 对齐模板：环境后端只复用已注册宿主能力（reuse-only），不打开新的本机路径/URL/数据库入口；代码执行只经既有 `QianzhiCodeSandbox` 服务；资源消耗按运行记账并在副作用前强制；审批与工具所有权语义继承原始定义。
-- 本批范围（第三批）：配额从 Harness 包装下沉为 Runtime 注册表域能力——`AgentToolRegistry` 增加运行账本挂载点，`execute` 在副作用前同步检查并预留（写入字节按 payload 预留、读入字节按结果补充），`filtered()` 子视图继承账本；legacy `AgentRuntime.run` 与原生 `create_langgraph_agent`（含子智能体递归与默认监督链）共享 `app/core/agent/environment_quota.py` 的 `EnvironmentQuota`/`RunResourceBudget`，部署开关 `AGENT_ENVIRONMENT_QUOTA_ENABLED`（默认关闭）与上限由配置决定； Harness 后端去重为复用同一共享账本。平台自有工具在两条执行链上从此都受配额治理，且不触碰 legacy 工具防替换边界。
+- 本批范围（第四批）：新增 `tests/test_harness_sandbox_isolation.py` 四项真实沙箱隔离门禁（`QIANZHI_RUN_INTEGRATION_TESTS=1`）：per-request `enable_network=false` 在沙箱 syscall 层被强制阻断（含网络开启的阳性对照，证明负向不空洞）；沙箱自身凭据（API key）不进入代码环境/输出/结果；代码视角的文件系统被掩蔽（`/etc/passwd`、`/proc`、`/dependencies`、`/conf` 挂载均不可见）；被阻断的出网尝试经平台环境后端映射为确定性 Observation 且计入运行配额。已文档化边界：掩蔽文件系统无 CA 存储，沙箱代码对外 HTTPS 会证书校验失败，需网络的代码应面向 HTTP 端点。
+- 上一批范围（第三批）：配额从 Harness 包装下沉为 Runtime 注册表域能力——`AgentToolRegistry` 增加运行账本挂载点，`execute` 在副作用前同步检查并预留（写入字节按 payload 预留、读入字节按结果补充），`filtered()` 子视图继承账本；legacy `AgentRuntime.run` 与原生 `create_langgraph_agent`（含子智能体递归与默认监督链）共享 `app/core/agent/environment_quota.py` 的 `EnvironmentQuota`/`RunResourceBudget`，部署开关 `AGENT_ENVIRONMENT_QUOTA_ENABLED`（默认关闭）与上限由配置决定； Harness 后端去重为复用同一共享账本。平台自有工具在两条执行链上从此都受配额治理，且不触碰 legacy 工具防替换边界。
 - 上一批范围（第二批）：`QianzhiCodeSandbox.run` 支持按调用 `enable_network` 覆盖（后端只能收紧平台策略、不能放大）；超限代码结果对象整体丢弃、仅保留有界 preview 与 `resultTruncated` 标记，模型上下文不可被结果洪泛；新增 6 项真实沙箱集成门禁（`QIANZHI_RUN_INTEGRATION_TESTS=1`，含真实 python/javascript 执行、后端超时包含失控代码、真实执行配额、服务不可达确定性 Observation、非法输入不触达沙箱）与高码端到端示例 `examples/platform_environment.py`（原生 Harness 路径装配环境后端）。
 - 装配边界澄清：legacy 运行时自动装载平台静态注册表，向其注入同名包装工具会触发"工具替换冲突"保护（有意的防替换安全边界）；环境后端面向宿主显式供工具的原生高码路径，示例与文档已同步该约束。
 - 本批范围：新增 `harness/backends/platform.py`（`PlatformEnvironmentBackend` + `EnvironmentQuota` + `PlatformEnvironmentMiddleware`）。文件能力包装注册的 file_* 工具定义（同 schema 同审批标记，仅换配额执行器）；联网能力包装出站防护的 `web_fetch`/`web_search`；`run_code` 经沙箱服务执行 python/javascript，输出截断、超时受配额约束；缺工具、禁用沙箱时构造即失败（fail closed）。
 - 退出条件：配额（文件操作数/写入字节/联网次数/代码次数）确定性生效且超限返回 ok=False Observation 而非异常；被拒调用不得触达底层工具；每次新运行重置预算、审批恢复保留余量；注册表缺工具或 `code_sandbox_enabled=false` 时构造拒绝；产品、技术与进度文档同步；独立提交并推送 `v2`。
-- 验证：第三批新增 `tests/test_agent_runtime_resource_quota.py` 8 项（注册表级副作用前拒绝与字节预留、校验阶段仍生效、字节预算、联网/未分类分类、filtered 继承、settings 门控、legacy 全链配额生效、原生工厂账本透传及同轮第二次调用被拒）；后端全量 `893 passed, 10 skipped`；修改范围 Ruff 通过。第二批验证：真实沙箱 `6 passed`（20 秒，覆盖双语言执行、超时、配额、不可达与非法输入）；单元门禁扩至 13 项；全量 `885 passed, 10 skipped`。第一批验证：`tests/test_harness_platform_backend.py` 11 项（fail-closed 构造、reuse-only 包装、操作/字节记账、写入预算副作用前拒绝、联网配额、runtime_context 透传、代码输出截断、失败映射确定性 Observation、非法参数不触达沙箱、中间件重置/恢复语义、底层异常转 Observation）；当时全量 `883 passed, 4 skipped`。
+- 验证：第四批真实沙箱隔离门禁 `4 passed`；后端全量 `893 passed, 14 skipped`（未开开关时隔离门禁按 4 项 skip）。第三批新增 `tests/test_agent_runtime_resource_quota.py` 8 项（注册表级副作用前拒绝与字节预留、校验阶段仍生效、字节预算、联网/未分类分类、filtered 继承、settings 门控、legacy 全链配额生效、原生工厂账本透传及同轮第二次调用被拒）；后端全量 `893 passed, 10 skipped`；修改范围 Ruff 通过。第二批验证：真实沙箱 `6 passed`（20 秒，覆盖双语言执行、超时、配额、不可达与非法输入）；单元门禁扩至 13 项；全量 `885 passed, 10 skipped`。第一批验证：`tests/test_harness_platform_backend.py` 11 项（fail-closed 构造、reuse-only 包装、操作/字节记账、写入预算副作用前拒绝、联网配额、runtime_context 透传、代码输出截断、失败映射确定性 Observation、非法参数不触达沙箱、中间件重置/恢复语义、底层异常转 Observation）；当时全量 `883 passed, 4 skipped`。
 - 边界：Runtime 账本按运行实例挂载；Harness 后端在宿主自供工具的独立路径上仍持自身账本（两条机制共用同一配额定义，勿在同一次运行叠加）；进入执行的调用即消耗操作配额（异常失败同样计数）；沙箱出网行为由沙箱服务自身治理，本批只保证"只能收紧"的传递契约；`file_write` 字节预检只覆盖文本 content，不覆盖二进制路径；逃逸回归与独立容器供应商适配未做。
 - 非目标：任意本机路径访问、不可信模板隔离（V2 P0 由工作流域承接）、跨会话记忆。
-- 下一闭环：独立沙箱供应商适配与逃逸回归（文件系统/网络/资源维度），以及配额消耗的可观测展示（公共事件/响应字段）。
+- 下一闭环：配额消耗的可观测展示（公共事件/响应字段）与独立沙箱供应商适配；H06 逃逸回归已由本批关闭（基于 dify-sandbox 0.2.12 单容器实证，非多供应商矩阵）。
 
-### 上一闭环（H06 第二批：真实沙箱门禁、网络收紧与大结果治理）
+### 上一闭环（H06 第三批：Runtime 层配额下沉）
 
 ### 上一闭环（H06 第一批：平台环境后端）
 
@@ -369,5 +370,5 @@
 本批复现命令（工作目录 backend）：
 
 ```powershell
-.venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_postgres_persistence.py evals/langchain_alignment/test_alignment.py evals/langchain_alignment/test_native.py tests/test_agent_langgraph_adapter.py tests/test_agent_langgraph_tool_transactions.py tests/test_agent_lifecycle_reliability.py tests/test_agent_three_layer.py tests/test_agent_harness.py tests/test_harness_platform_backend.py tests/test_agent_approval_resume.py tests/test_plan_runtime.py tests/test_agent_runtime_state_scope.py tests/test_agent_v1_guardrails.py tests/test_super_agent_tool_policy.py tests/test_subagent_execution_strategy.py tests/test_workspace_agent_run_service.py tests/test_agent_model_policy.py tests/test_agent_node_definition_execution.py tests/test_tool_discovery.py tests/test_workspace_agent_approval_persistence.py tests/test_workspace_agent_tool_registry.py tests/test_agent_acceptance.py tests/test_builtin_agent_catalog.py tests/test_workspace_agent_routing.py -q -p no:cacheprovider
+.venv/Scripts/python.exe -m pytest evals/langchain_alignment/test_postgres_persistence.py evals/langchain_alignment/test_alignment.py evals/langchain_alignment/test_native.py tests/test_agent_langgraph_adapter.py tests/test_agent_langgraph_tool_transactions.py tests/test_agent_lifecycle_reliability.py tests/test_agent_three_layer.py tests/test_agent_harness.py tests/test_harness_platform_backend.py tests/test_harness_sandbox_isolation.py tests/test_agent_approval_resume.py tests/test_plan_runtime.py tests/test_agent_runtime_state_scope.py tests/test_agent_v1_guardrails.py tests/test_super_agent_tool_policy.py tests/test_subagent_execution_strategy.py tests/test_workspace_agent_run_service.py tests/test_agent_model_policy.py tests/test_agent_node_definition_execution.py tests/test_tool_discovery.py tests/test_workspace_agent_approval_persistence.py tests/test_workspace_agent_tool_registry.py tests/test_agent_acceptance.py tests/test_builtin_agent_catalog.py tests/test_workspace_agent_routing.py -q -p no:cacheprovider
 ```
