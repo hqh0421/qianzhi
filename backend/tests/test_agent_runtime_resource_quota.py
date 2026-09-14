@@ -269,3 +269,133 @@ def test_native_factory_attaches_budget_to_execution_registry():
     assert tool_completed[0].status == "succeeded"
     assert tool_completed[1].status == "failed"
     assert budget.snapshot()["fileOperations"] == 1
+
+
+# ── observability (H06 batch 5) ──────────────────────────────────────────────
+
+
+def test_usage_payload_carries_consumption_and_limits():
+    budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=3, max_file_bytes=500))
+    budget.file_operations = 2
+    budget.file_bytes = 120
+    usage = budget.usage()
+    assert usage["fileOperations"] == 2
+    assert usage["fileBytes"] == 120
+    assert usage["networkRequests"] == 0
+    assert usage["limits"] == {"maxFileOperations": 3, "maxFileBytes": 500, "maxNetworkRequests": 10}
+
+
+def test_legacy_response_exposes_environment_quota(monkeypatch):
+    from app.core.agent.runtime import AgentRuntime
+    from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunRequest, AgentRuntimeToolConfig
+
+    record: list = []
+
+    async def load_registry(**kwargs):
+        return build_registry(record)
+
+    calls = {"model": 0}
+
+    async def scripted_model(*args, **kwargs):
+        calls["model"] += 1
+        if calls["model"] >= 3:
+            return "done", {"prompt": 1, "completion": 1, "total": 2}, [], "stop"
+        return "", {"prompt": 1, "completion": 1, "total": 2}, [
+            {"id": f"c{calls['model']}", "name": "file_read", "arguments": {"file_id": "f1"}}
+        ], "tool_calls"
+
+    monkeypatch.setattr("app.core.agent.runtime.load_agent_tool_registry", load_registry)
+    monkeypatch.setattr("app.core.agent.runtime.resolve_role_model", _stub_role_model)
+    monkeypatch.setattr("app.core.agent.runtime.load_agent_model_policy", _stub_policy)
+    monkeypatch.setattr(AgentRuntime, "_call_model_streaming", scripted_model)
+    monkeypatch.setattr(settings, "agent_environment_quota_enabled", True)
+
+    runtime = AgentRuntime()
+    request = AgentRuntimeRunRequest(
+        messages=[AgentRuntimeMessage(role="user", content="loop tools")],
+        tools=[AgentRuntimeToolConfig(name="file_read")],
+        maxSteps=6,
+    )
+    result = run(runtime.run(request, model_config=None, save_state=False))
+    usage = result.structured.get("environmentQuota")
+    assert usage is not None, "quota usage must be observable on the public response"
+    assert usage["fileOperations"] == 2
+    assert usage["limits"]["maxFileOperations"] == 40
+    # disabled quota must not attach the field at all
+    monkeypatch.setattr(settings, "agent_environment_quota_enabled", False)
+    calls["model"] = 0
+    record.clear()
+    result_off = run(
+        AgentRuntime().run(
+            AgentRuntimeRunRequest(
+                messages=[AgentRuntimeMessage(role="user", content="q")],
+                tools=[AgentRuntimeToolConfig(name="file_read")],
+                maxSteps=6,
+            ),
+            model_config=None,
+            save_state=False,
+        )
+    )
+    assert "environmentQuota" not in result_off.structured
+
+
+def test_native_terminal_event_and_whitelist_carry_usage():
+    pytest.importorskip("langchain_core", reason="Install the langchain extra to run native adapter tests")
+
+    from langchain_core.language_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.core.agent.framework import AgentDefinition, AgentExecutionContext
+    from app.core.agent.harness import create_langgraph_agent
+    from app.services.agent_event_store import _safe_event_detail
+
+    record: list = []
+
+    class Model(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "usage-native-test"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if any(message.type == "tool" for message in messages):
+                message = AIMessage(content="done")
+            else:
+                message = AIMessage(
+                    content="",
+                    tool_calls=[{"id": "c1", "name": "file_read", "args": {"file_id": "f1"}}],
+                )
+            return ChatResult(generations=[ChatGeneration(message=message)])
+
+    budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=5))
+    agent = create_langgraph_agent(
+        AgentDefinition(name="usage-native", tools=("file_read",)),
+        model=Model(),
+        tools=[make_tool("file_read", record, result_size=100)],
+        checkpointer=InMemorySaver(),
+        revision="usage-v1",
+        resource_budget=budget,
+    )
+    context = AgentExecutionContext(workspace_id="w", conversation_id="c", actor_user_id="u")
+    result = run(agent.run([{"role": "user", "content": "go"}], context=context))
+    terminal = [event for event in result.events if event.type == "run" and event.phase == "completed"][-1]
+    assert terminal.detail["environment"]["fileOperations"] == 1
+    assert terminal.detail["environment"]["limits"]["maxFileOperations"] == 5
+
+    persisted = _safe_event_detail(terminal)
+    assert persisted["environment"] == terminal.detail["environment"]
+    # no budget -> no environment detail at all
+    bare = create_langgraph_agent(
+        AgentDefinition(name="usage-bare", tools=("file_read",)),
+        model=Model(),
+        tools=[make_tool("file_read", record, result_size=100)],
+        checkpointer=InMemorySaver(),
+        revision="usage-v1",
+    )
+    bare_result = run(bare.run([{"role": "user", "content": "go"}], context=context))
+    bare_terminal = [event for event in bare_result.events if event.type == "run" and event.phase == "completed"][-1]
+    assert "environment" not in bare_terminal.detail

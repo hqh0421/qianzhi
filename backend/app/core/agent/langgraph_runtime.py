@@ -76,9 +76,11 @@ class LangGraphRuntime:
         revision,
         tool_fingerprint,
         persistence=None,
+        resource_budget=None,
     ):
         self.definition = definition
         self.persistence = persistence
+        self.resource_budget = resource_budget
         self.binding = digest({"definition": definition.model_dump(), "revision": revision, "tools": tool_fingerprint})
         self._graph = create_agent(
             model=model,
@@ -88,6 +90,12 @@ class LangGraphRuntime:
             state_schema=BoundAgentState,
             checkpointer=checkpointer,
         )
+
+    def _usage_detail(self) -> dict:
+        # Consumption counts and limits only; no tool payloads or credentials.
+        if self.resource_budget is None:
+            return {}
+        return {"environment": self.resource_budget.usage()}
 
     def _config(self, context):
         if not isinstance(context, AgentExecutionContext) or not all(
@@ -279,11 +287,15 @@ class LangGraphRuntime:
                     )
                 except BaseException as exc:
                     status = "aborted" if isinstance(exc, asyncio.CancelledError) else "failed"
-                    await host.emit("run", "completed", status, name=self.definition.name)
+                    await host.emit(
+                        "run", "completed", status, name=self.definition.name, detail=self._usage_detail()
+                    )
                     raise
                 interruptions = tuple(state.get("__interrupt__", ()))
                 status = "waiting_approval" if interruptions else "succeeded"
-                await host.emit("run", "completed", status, name=self.definition.name)
+                await host.emit(
+                    "run", "completed", status, name=self.definition.name, detail=self._usage_detail()
+                )
             finally:
                 host_invocation.reset(token)
             return GraphRunResult(

@@ -68,6 +68,10 @@ def _safe_event_detail(event: NativeAgentEvent) -> dict[str, Any]:
         }
         if isinstance(prompt, dict):
             detail["prompt"] = {key: prompt[key] for key in ("content_hash", "chars") if key in prompt}
+        environment = event.detail.get("environment")
+        if isinstance(environment, dict):
+            # Quota usage is consumption counts and integer limits only by construction.
+            detail["environment"] = environment
         return detail
     allowed_keys = {
         "model": ("attempt",),

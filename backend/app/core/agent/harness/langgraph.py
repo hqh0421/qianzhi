@@ -98,6 +98,7 @@ def create_langgraph_agent(
         middleware=middleware,
         revision=revision,
         persistence=persistence,
+        resource_budget=resource_budget,
         tool_fingerprint=[
             (
                 name,

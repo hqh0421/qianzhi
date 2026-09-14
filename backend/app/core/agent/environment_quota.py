@@ -79,6 +79,20 @@ class RunResourceBudget:
             "networkRequests": self.network_requests,
         }
 
+    def usage(self) -> dict:
+        """Public observability payload: consumption plus the enforced limits.
+
+        Counts and limits only — never tool arguments, paths or credentials.
+        """
+        return {
+            **self.snapshot(),
+            "limits": {
+                "maxFileOperations": self.quota.max_file_operations,
+                "maxFileBytes": self.quota.max_file_bytes,
+                "maxNetworkRequests": self.quota.max_network_requests,
+            },
+        }
+
     def check_and_reserve(self, tool_name: str, payload: dict) -> AgentToolExecutionResult | None:
         """Reserve the operation synchronously; a rejection must precede any side effect."""
         if is_network_tool(tool_name):

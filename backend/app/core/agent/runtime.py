@@ -930,10 +930,12 @@ class AgentRuntime:
             from app.core.agent.environment_quota import resolve_agent_environment_quota
 
             resource_quota = resolve_agent_environment_quota()
+        resource_budget = None
         if resource_quota is not None:
             from app.core.agent.environment_quota import RunResourceBudget
 
-            full_registry.attach_resource_budget(RunResourceBudget(quota=resource_quota))
+            resource_budget = RunResourceBudget(quota=resource_quota)
+            full_registry.attach_resource_budget(resource_budget)
         requested_tool_names = _resolve_requested_tool_names(request)
         subagent_registry, subagent_internal_tools = _resolve_subagent_scope(
             default_subagent_registry,
@@ -1193,16 +1195,19 @@ class AgentRuntime:
                         **request_payload,
                     },
                 )
+            approval_structured = {
+                "approvalId": runtime_state_id,
+                "approvalRequests": public_requests,
+            }
+            if resource_budget is not None:
+                approval_structured["environmentQuota"] = resource_budget.usage()
             return AgentRuntimeRunResponse(
                 content="操作已暂停，等待你批准后继续执行。",
                 status="waiting_approval",
                 model=model_name,
                 tokens=total_tokens,
                 toolCalls=all_tool_calls,
-                structured={
-                    "approvalId": runtime_state_id,
-                    "approvalRequests": public_requests,
-                },
+                structured=approval_structured,
                 errors=[],
             )
 
@@ -2388,6 +2393,8 @@ class AgentRuntime:
                 if lifecycle and lifecycle.middleware:
                     raise
 
+        if resource_budget is not None:
+            structured = {**structured, "environmentQuota": resource_budget.usage()}
         return AgentRuntimeRunResponse(
             content=summary,
             status=status,
