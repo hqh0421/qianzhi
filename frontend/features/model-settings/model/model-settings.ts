@@ -104,6 +104,9 @@ export function countProviderTypes(providers: CatalogProvider[]) {
     llm: providers.filter((provider) => provider.supportedTypes.includes('llm')).length,
     'text-embedding': providers.filter((provider) => provider.supportedTypes.includes('text-embedding')).length,
     rerank: providers.filter((provider) => provider.supportedTypes.includes('rerank')).length,
+    'image-generation': providers.filter((provider) => provider.supportedTypes.includes('image-generation')).length,
+    'video-generation': providers.filter((provider) => provider.supportedTypes.includes('video-generation')).length,
+    tts: providers.filter((provider) => provider.supportedTypes.includes('tts')).length,
   }
 }
 

@@ -53,7 +53,10 @@ test.describe('model settings pure model', () => {
   test('filters and counts provider capabilities from searched providers', () => {
     expect(filterProvidersByType(catalog.providers, 'all')).toEqual(catalog.providers)
     expect(filterProvidersByType(catalog.providers, 'rerank')).toEqual([rerankProvider])
-    expect(countProviderTypes(catalog.providers)).toEqual({ all: 2, llm: 1, 'text-embedding': 1, rerank: 1 })
+    expect(countProviderTypes(catalog.providers)).toEqual({
+      all: 2, llm: 1, 'text-embedding': 1, rerank: 1,
+      'image-generation': 0, 'video-generation': 0, tts: 0,
+    })
   })
 
   test('derives enabled counts, defaults and options in provider order', () => {

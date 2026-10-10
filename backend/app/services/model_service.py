@@ -25,7 +25,7 @@ from app.models.model_config import ModelConfig
 from app.repositories.model_provider_repository import ModelProviderConfigRepository
 from app.repositories.model_repository import ModelConfigRepository
 from app.schemas.model import ModelCatalogRequest, ModelCatalogResponse
-from app.services.model_provider_catalog import DEFAULT_PROVIDER_META
+from app.services.model_provider_catalog import ALL_MODEL_TYPES, DEFAULT_PROVIDER_META, MEDIA_MODEL_TYPES
 from app.utils.datetime import format_datetime
 
 logger = get_logger("service.model")
@@ -215,9 +215,9 @@ class ModelConfigService:
                 credential_api_key = mask_secret(latest.api_key)
             supported_types = list(
                 (meta or {}).get("supportedTypes")
-                or (record.supported_types if record else ["llm", "text-embedding", "rerank"])
+                or (record.supported_types if record else list(ALL_MODEL_TYPES))
             )
-            for model_type in ("llm", "text-embedding", "rerank"):
+            for model_type in ALL_MODEL_TYPES:
                 has_configured_type = any(item.model_type == model_type for item in provider_configs)
                 if has_configured_type and model_type not in supported_types:
                     supported_types.append(model_type)
@@ -294,7 +294,7 @@ class ModelConfigService:
             description=str(meta.get("description") or "工作区自定义 OpenAI 兼容模型服务。"),
             short_label=str(meta.get("shortLabel") or "API"),
             vendor=str(meta.get("vendor") or "openai-compatible"),
-            supported_types=list(meta.get("supportedTypes") or ["llm", "text-embedding", "rerank"]),
+            supported_types=list(meta.get("supportedTypes") or list(ALL_MODEL_TYPES)),
             credential_base_url=base_url,
             credential_full_url=False,
             credential_api_key=normalized_api_key,
@@ -363,7 +363,7 @@ class ModelConfigService:
 
         # Clear first so the partial unique default index is never violated
         # while this full-catalog transaction moves a default to another row.
-        for model_type in ("llm", "text-embedding", "rerank"):
+        for model_type in ALL_MODEL_TYPES:
             await self._repo.clear_default_flags(model_type, workspace_id)
 
         for provider in body.providers:
@@ -557,6 +557,12 @@ async def test_model_connection(
     if not normalized_api_key:
         logger.warning("Test failed: missing API key for provider=%s", provider_id)
         return False, "缺少访问密钥。"
+
+    if model_type in MEDIA_MODEL_TYPES:
+        # 媒体生成类型的执行协议（异步任务提交/轮询/产物）随媒体生成节点落地；
+        # 当前仅做配置校验，不发起真实调用，避免用对话协议测出假失败。
+        logger.info("Media model saved without live test: provider=%s type=%s model=%s", provider_id, model_type, model)
+        return True, "媒体生成模型配置已保存。该类型的连通性测试将随媒体生成能力（期二）一并开放，本次未发起真实调用。"
 
     try:
         logger.info(

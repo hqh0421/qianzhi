@@ -47,7 +47,7 @@ type ModelSettingsViewProps = {
   onToggleModel: (model: CatalogModel, enabled: boolean) => void
 }
 
-const defaultModelTypes = ['llm', 'text-embedding', 'rerank'] as const
+const defaultModelTypes = ['llm', 'text-embedding', 'rerank', 'image-generation', 'video-generation', 'tts'] as const
 
 export function ModelSettingsView(props: ModelSettingsViewProps) {
   const {
@@ -141,7 +141,7 @@ export function ModelSettingsView(props: ModelSettingsViewProps) {
             <input aria-label="搜索可选供应商" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="搜索供应商或模型" />
           </label>
           <div className="modelTypeFilters" aria-label="按模型类型筛选" role="group">
-            {(['all', 'llm', 'text-embedding', 'rerank'] as const).map((type) => (
+            {(['all', 'llm', 'text-embedding', 'rerank', 'image-generation', 'video-generation', 'tts'] as const).map((type) => (
               <button aria-pressed={modelTypeFilter === type} className={modelTypeFilter === type ? 'active' : ''} key={type} onClick={() => onModelTypeFilterChange(type)} type="button">
                 {type === 'all' ? 'All' : modelTypeLabels[type]}<span>{providerTypeCounts[type]}</span>
               </button>

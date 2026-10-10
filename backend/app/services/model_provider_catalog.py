@@ -1,12 +1,23 @@
 """Built-in model provider catalog aligned with the local RAGFlow reference.
 
-Only capabilities supported by Qianzhi's current runtime are exposed here:
-LLM, text embedding and rerank. Providers that use a non OpenAI-compatible
-native protocol can still be connected through a compatible gateway or a full
-request URL configured by the workspace.
+Runtime-executable capabilities are still LLM, text embedding and rerank. The
+media generation types (image-generation / video-generation / tts) are exposed
+for configuration only, so workspaces can pre-register media models and agents
+can reference a stable type taxonomy; their execution protocol (async task
+submit/poll/artifact) ships together with the media generation nodes.
+Providers that use a non OpenAI-compatible native protocol can still be
+connected through a compatible gateway or a full request URL configured by the
+workspace.
 """
 
 from __future__ import annotations
+
+# Types with a live execution path in the current runtime.
+CHAT_MODEL_TYPES: tuple[str, ...] = ("llm", "text-embedding", "rerank")
+# Media generation types: configurable now, executable once the media
+# generation protocol lands (AI 影视生产 PRD 期二需求一).
+MEDIA_MODEL_TYPES: tuple[str, ...] = ("image-generation", "video-generation", "tts")
+ALL_MODEL_TYPES: tuple[str, ...] = CHAT_MODEL_TYPES + MEDIA_MODEL_TYPES
 
 
 def _provider(
@@ -30,15 +41,15 @@ def _provider(
 
 
 DEFAULT_PROVIDER_META: dict[str, dict[str, object]] = {
-    "openai": _provider("OpenAI", "O", ("llm", "text-embedding"), "https://api.openai.com/v1", "https://platform.openai.com/docs", "openai"),
+    "openai": _provider("OpenAI", "O", ("llm", "text-embedding", "image-generation", "tts"), "https://api.openai.com/v1", "https://platform.openai.com/docs", "openai"),
     "anthropic": _provider("Anthropic", "A", ("llm",), "https://api.anthropic.com", "https://docs.anthropic.com", "anthropic"),
-    "gemini": _provider("Gemini", "G", ("llm", "text-embedding"), "https://generativelanguage.googleapis.com/v1beta/openai", "https://ai.google.dev/gemini-api/docs/openai"),
+    "gemini": _provider("Gemini", "G", ("llm", "text-embedding", "image-generation"), "https://generativelanguage.googleapis.com/v1beta/openai", "https://ai.google.dev/gemini-api/docs/openai"),
     "deepseek": _provider("DeepSeek", "D", ("llm",), "https://api.deepseek.com/v1", "https://api-docs.deepseek.com"),
     "moonshot": _provider("Moonshot", "M", ("llm",), "https://api.moonshot.cn/v1", "https://platform.moonshot.cn/docs"),
     "fastembed": _provider("FastEmbed", "FE", ("text-embedding",), "", "https://qdrant.github.io/fastembed/"),
     "builtin": _provider("Builtin", "BI", ("text-embedding",), "", "https://github.com/infiniflow/ragflow"),
-    "tongyi-qianwen": _provider("Tongyi-Qianwen", "Q", ("llm", "text-embedding", "rerank"), "https://dashscope.aliyuncs.com/compatible-mode/v1", "https://help.aliyun.com/zh/model-studio"),
-    "zhipu-ai": _provider("ZHIPU-AI", "Z", ("llm", "text-embedding"), "https://open.bigmodel.cn/api/paas/v4", "https://open.bigmodel.cn/dev/api"),
+    "tongyi-qianwen": _provider("Tongyi-Qianwen", "Q", ("llm", "text-embedding", "rerank", "image-generation", "tts"), "https://dashscope.aliyuncs.com/compatible-mode/v1", "https://help.aliyun.com/zh/model-studio"),
+    "zhipu-ai": _provider("ZHIPU-AI", "Z", ("llm", "text-embedding", "image-generation", "video-generation"), "https://open.bigmodel.cn/api/paas/v4", "https://open.bigmodel.cn/dev/api"),
     "xai": _provider("xAI", "x", ("llm",), "https://api.x.ai/v1", "https://docs.x.ai"),
     "mistral": _provider("Mistral", "Mi", ("llm", "text-embedding"), "https://api.mistral.ai/v1", "https://docs.mistral.ai"),
     "azure-openai": _provider("Azure-OpenAI", "Az", ("llm", "text-embedding"), "", "https://learn.microsoft.com/azure/ai-services/openai"),
@@ -50,10 +61,10 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, object]] = {
     "vllm": _provider("VLLM", "VL", ("llm", "text-embedding"), "http://localhost:8000/v1", "https://docs.vllm.ai"),
     "xinference": _provider("Xinference", "Xi", ("llm", "text-embedding", "rerank"), "http://localhost:9997/v1", "https://inference.readthedocs.io"),
     "modelscope": _provider("ModelScope", "MS", ("llm", "text-embedding", "rerank"), "", "https://modelscope.cn/docs"),
-    "volcengine": _provider("VolcEngine", "V", ("llm", "text-embedding"), "https://ark.cn-beijing.volces.com/api/v3", "https://www.volcengine.com/docs/82379"),
+    "volcengine": _provider("VolcEngine", "V", ("llm", "text-embedding", "image-generation", "video-generation", "tts"), "https://ark.cn-beijing.volces.com/api/v3", "https://www.volcengine.com/docs/82379"),
     "baichuan": _provider("BaiChuan", "BC", ("llm", "text-embedding"), "", "https://platform.baichuan-ai.com/docs"),
     "jina": _provider("Jina", "J", ("text-embedding", "rerank"), "https://api.jina.ai/v1", "https://jina.ai/embeddings"),
-    "minimax": _provider("MiniMax", "MM", ("llm",), "https://api.minimaxi.com/v1", "https://platform.minimaxi.com/document"),
+    "minimax": _provider("MiniMax", "MM", ("llm", "video-generation", "tts"), "https://api.minimaxi.com/v1", "https://platform.minimaxi.com/document"),
     "nvidia": _provider("NVIDIA", "N", ("llm", "text-embedding", "rerank"), "https://integrate.api.nvidia.com/v1", "https://build.nvidia.com/explore/discover"),
     "cohere": _provider("Cohere", "C", ("llm", "text-embedding", "rerank"), "https://api.cohere.com/compatibility/v1", "https://docs.cohere.com"),
     "togetherai": _provider("TogetherAI", "T", ("llm", "text-embedding", "rerank"), "https://api.together.xyz/v1", "https://docs.together.ai"),
@@ -71,7 +82,7 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, object]] = {
     "gpustack": _provider("GPUStack", "GS", ("llm", "text-embedding", "rerank"), "", "https://docs.gpustack.ai"),
     "gitee-ai": _provider("GiteeAI", "GA", ("llm", "text-embedding", "rerank"), "https://ai.gitee.com/v1", "https://ai.gitee.com/docs"),
     "deepinfra": _provider("DeepInfra", "DI", ("llm", "text-embedding"), "https://api.deepinfra.com/v1/openai", "https://deepinfra.com/docs"),
-    "ai-302": _provider("302.AI", "302", ("llm", "text-embedding", "rerank"), "https://api.302.ai/v1", "https://302.ai"),
+    "ai-302": _provider("302.AI", "302", ("llm", "text-embedding", "rerank", "image-generation", "video-generation", "tts"), "https://api.302.ai/v1", "https://302.ai"),
     "cometapi": _provider("CometAPI", "Co", ("llm", "text-embedding"), "https://api.cometapi.com/v1", "https://api.cometapi.com/docs"),
     "deerapi": _provider("DeerAPI", "De", ("llm", "text-embedding"), "https://api.deerapi.com/v1", "https://deerapi.com"),
     "jiekou-ai": _provider("Jiekou.AI", "JK", ("llm", "text-embedding", "rerank"), "https://api.jiekou.ai/openai", "https://jiekou.ai"),
@@ -85,9 +96,9 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, object]] = {
     "futurmix": _provider("FuturMix", "FM", ("llm", "text-embedding", "rerank"), "https://futurmix.ai/v1", "https://futurmix.ai"),
     "ragcon": _provider("RAGcon", "RC", ("llm", "text-embedding", "rerank"), "", "https://github.com/infiniflow/ragflow"),
     "xiaomi": _provider("Xiaomi", "XM", ("llm",), "https://api.xiaomimimo.com/v1", "https://platform.xiaomimimo.com"),
-    "new-api": _provider("New API", "NA", ("llm", "text-embedding", "rerank"), "", "https://github.com/QuantumNous/new-api"),
+    "new-api": _provider("New API", "NA", ("llm", "text-embedding", "rerank", "image-generation", "video-generation", "tts"), "", "https://github.com/QuantumNous/new-api"),
     "ollama": _provider("Ollama", "Ol", ("llm", "text-embedding"), "http://localhost:11434/v1", "https://ollama.com/library", "ollama"),
-    "openai-compatible": _provider("OpenAI-API-Compatible", "API", ("llm", "text-embedding", "rerank"), "", "https://platform.openai.com/docs/api-reference"),
+    "openai-compatible": _provider("OpenAI-API-Compatible", "API", ("llm", "text-embedding", "rerank", "image-generation", "video-generation", "tts"), "", "https://platform.openai.com/docs/api-reference"),
     "perplexity": _provider("Perplexity", "Pe", ("text-embedding",), "https://api.perplexity.ai", "https://docs.perplexity.ai"),
     "google-cloud": _provider("Google Cloud", "GC", ("llm", "text-embedding"), "", "https://cloud.google.com/vertex-ai/generative-ai/docs"),
 }

@@ -432,8 +432,8 @@ class SetDefaultRequest(BaseModel):
     )
     model_type: str = Field(
         ...,
-        pattern="^(llm|text-embedding|rerank)$",
-        description="模型类型：llm / text-embedding / rerank",
+        pattern="^(llm|text-embedding|rerank|image-generation|video-generation|tts)$",
+        description="模型类型：llm / text-embedding / rerank / image-generation / video-generation / tts",
     )
 
 

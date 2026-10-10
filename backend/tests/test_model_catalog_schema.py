@@ -25,8 +25,51 @@ def test_builtin_provider_catalog_tracks_ragflow_reference():
         "new-api",
         "openai-compatible",
     } <= set(DEFAULT_PROVIDER_META)
-    allowed_types = {"llm", "text-embedding", "rerank"}
-    assert all(set(meta["supportedTypes"]) <= allowed_types for meta in DEFAULT_PROVIDER_META.values())
+    chat_types = {"llm", "text-embedding", "rerank"}
+    media_types = {"image-generation", "video-generation", "tts"}
+    assert all(set(meta["supportedTypes"]) <= chat_types | media_types for meta in DEFAULT_PROVIDER_META.values())
+    # 媒体生成类型当前仅开放配置（执行协议随媒体生成节点落地），核心供应商必须声明
+    for provider_id in ("volcengine", "openai", "openai-compatible"):
+        assert set(DEFAULT_PROVIDER_META[provider_id]["supportedTypes"]) & media_types
+
+
+def test_catalog_accepts_media_generation_model_types():
+    payload = {
+        "providers": [
+            {
+                "id": "volcengine",
+                "name": "VolcEngine",
+                "supportedTypes": ["llm", "image-generation", "video-generation", "tts"],
+                "credentialBaseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+                "models": [
+                    _model("seedream", model_type="image-generation"),
+                    _model("jimeng-video", model_type="video-generation"),
+                    _model("doubao-tts", model_type="tts"),
+                ],
+            }
+        ]
+    }
+    catalog = ModelCatalogRequest.model_validate(payload)
+    assert [model.type for model in catalog.providers[0].models] == [
+        "image-generation",
+        "video-generation",
+        "tts",
+    ]
+
+
+def test_catalog_rejects_media_model_type_not_supported_by_provider():
+    payload = {
+        "providers": [
+            {
+                "id": "chat-only",
+                "name": "Chat only",
+                "supportedTypes": ["llm"],
+                "models": [_model("seedream", model_type="image-generation")],
+            }
+        ]
+    }
+    with pytest.raises(ValueError, match="supportedTypes"):
+        ModelCatalogRequest.model_validate(payload)
 
 
 def test_catalog_accepts_long_ragflow_model_identifier():

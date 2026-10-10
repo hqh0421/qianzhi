@@ -64,7 +64,7 @@ class ModelConfigResponse(BaseSchema):
 class CatalogModelItem(BaseSchema):
     id: str = Field(..., min_length=1, max_length=64, pattern="^[A-Za-z0-9_-]+$")
     name: str = Field(..., min_length=1, max_length=200)
-    type: str = Field(..., pattern="^(llm|text-embedding|rerank)$")
+    type: str = Field(..., pattern="^(llm|text-embedding|rerank|image-generation|video-generation|tts)$")
     model_id: str = Field(..., min_length=1, max_length=255, alias="modelId")
     base_url: str = Field(default="", max_length=500, alias="baseUrl")
     is_full_url: bool | None = Field(default=None, alias="fullUrl")
@@ -115,7 +115,8 @@ class CatalogProviderItem(BaseSchema):
 
     @model_validator(mode="after")
     def validate_model_contract(self):
-        allowed_types = {"llm", "text-embedding", "rerank"}
+        # 与 model_provider_catalog.ALL_MODEL_TYPES 对齐；schema 层独立声明避免反向依赖服务层。
+        allowed_types = {"llm", "text-embedding", "rerank", "image-generation", "video-generation", "tts"}
         supported_types = set(self.supported_types)
         if len(supported_types) != len(self.supported_types) or not supported_types <= allowed_types:
             raise ValueError("supportedTypes 包含重复或不支持的模型类型")
@@ -186,7 +187,7 @@ class ModelTestRequest(BaseSchema):
     )
 
     provider_id: str = Field(..., pattern="^[a-z][a-z0-9_-]{0,63}$")
-    model_type: str = Field(default="llm", pattern="^(llm|text-embedding|rerank)$")
+    model_type: str = Field(default="llm", pattern="^(llm|text-embedding|rerank|image-generation|video-generation|tts)$")
     base_url: str = Field(..., min_length=1, max_length=500)
     is_full_url: bool = Field(default=False, alias="fullUrl")
     model: str = Field(..., min_length=1, max_length=255)
