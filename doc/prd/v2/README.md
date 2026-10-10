@@ -56,6 +56,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 12 | [平台整体安全](12-platform-security.md) | 隔离、凭据、权限、审计和生产安全门禁 | [安全技术架构](../../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) |
 | 13 | [会话附件体验](13-conversation-attachment-experience.md) | 多轮资源上下文、上传体验和恢复一致性 | [会话系统](../../tech/agent/CONVERSATION_SYSTEM.md) |
 | 14 | [Agent 模型职责与验收](14-agent-model-policy-and-acceptance.md) | main/planner/executor/reviewer 和漏斗式验收 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md) |
+| 15 | [AI 影视生产（媒体生成）](15-ai-video-production.md) | 媒体生成模型类型、生成节点、媒体资产、用量配额与媒体质检 | [配置与密钥](../../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
 
 ## 5. 版本验收原则
 
