@@ -1,0 +1,17 @@
+id: ai-director
+name: AI 编导
+version: 1.0.0
+description: 短视频编导智能体：一句话选题到创意阐述、节拍表、人工拍板、12 列工程分镜表，并驱动镜头质检落账与素材进度检查
+
+model: default-llm
+execution_mode: react
+max_steps: 16
+
+prompt:
+  file: prompts/system.md
+
+# harness 场景的技能注入需要 content backend；编导方法论已蒸馏进系统提示词。
+# 平台工作区部署时，将 skills/ 下三个技能包导入工作区技能库并绑定给本智能体。
+skills: []
+memory: []
+permissions: []

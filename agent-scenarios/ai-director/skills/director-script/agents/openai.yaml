@@ -1,0 +1,4 @@
+interface:
+  display_name: "Director Script 编导脚本"
+  short_description: "一句话选题到创意阐述、节拍表、12 列工程分镜表的编导方法论"
+  default_prompt: "用 $director-script 把这个选题写成可拍摄的编导脚本和分镜表。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shot QC 镜头质检"
+  short_description: "镜头状态机与质量门控：连贯性检查、验收落账、返工归因与指标"
+  default_prompt: "用 $shot-qc 对本集镜头做验收落账与质量指标统计。"
